@@ -81,19 +81,15 @@ public sealed class IlGen
         return new IlBlock(acc);
     }
 
+    // The type of a local declared as declared: a double is computed as a float, and a Rune is its code point, so a local that holds one is a float or an int
+    // (no local is declared as a double; il-spec §3)
+    private IlType LocalType(TypeSym declared) =>
+        declared.Kind == TypeKind.Double || declared.Kind == TypeKind.Rune ? _il.ValueType(declared) : _il.Type(declared);
+
     private IlStat Stat(BoundStat s)
     {
-        if (s is BoundLocalDecl decl)
-        {
-            // A double is computed as a float, and a Rune is its code point: a local that holds one is a float or an int (no local is declared as a double; il-spec §3)
-            var type = decl.DeclaredType.Kind == TypeKind.Double || decl.DeclaredType.Kind == TypeKind.Rune ? _il.ValueType(decl.DeclaredType) : _il.Type(decl.DeclaredType);
-            return new IlLocal(decl.Local.IlName, decl.Init != null ? Expr(decl.Init) : null, type, At(decl.Pos));
-        }
-        if (s is BoundCellDecl cell)
-        {
-            var type = cell.DeclaredType.Kind == TypeKind.Double || cell.DeclaredType.Kind == TypeKind.Rune ? _il.ValueType(cell.DeclaredType) : _il.Type(cell.DeclaredType);
-            return new IlCellLocal(cell.Local.IlName, cell.Init != null ? Expr(cell.Init) : null, type, At(cell.Pos));
-        }
+        if (s is BoundLocalDecl decl) return new IlLocal(decl.Local.IlName, decl.Init != null ? Expr(decl.Init) : null, LocalType(decl.DeclaredType), At(decl.Pos));
+        if (s is BoundCellDecl cell) return new IlCellLocal(cell.Local.IlName, cell.Init != null ? Expr(cell.Init) : null, LocalType(cell.DeclaredType), At(cell.Pos));
         if (s is BoundExprStat stat)
         {
             if (stat.E is BoundOutCall dropped) return OutCall(null, dropped, At(stat.Pos));
@@ -183,9 +179,9 @@ public sealed class IlGen
             _nextLambda = f.NextLambda;
             var parameters = new List<string>();
             foreach (var p in f.Params) parameters.Add(p.IlName);
-            var captures = new List<string>();
-            foreach (var c in f.Captures) captures.Add(c.IlName);
-            lifted.Add(new IlLifted(id, _il.Type(f.Type!), parameters, captures, Block(f.Body)));
+            var captures = new List<IlCapture>();
+            foreach (var c in f.Captures) captures.Add(new IlCapture(c.IlName, LocalType(c.Type)));
+            lifted.Add(new IlLifted(id, _il.Type(f.Type!), parameters, captures, Block(f.Body), At(f.Lambda!.Pos)));
         }
         _function = body;
         _nextLambda = functions[0].NextLambda;
@@ -202,12 +198,13 @@ public sealed class IlGen
         return id;
     }
 
-    // A function value the IL makes (it captures nothing): the closure of a function lifted with the next number of the function being built
-    private IlExpr Made(List<string> parameters, IlBlock body, IlType type)
+    // A function value the IL makes (it captures nothing) for the expression at pos: the closure of a function lifted with the next number of the function
+    // being built
+    private IlExpr Made(List<string> parameters, IlBlock body, IlType type, int pos)
     {
         var id = _il.Lambda(_function!, _nextLambda);
         _nextLambda++;
-        _lifted!.Add(new IlLifted(id, type, parameters, new List<string>(), body));
+        _lifted!.Add(new IlLifted(id, type, parameters, new List<IlCapture>(), body, At(pos)));
         return new IlMakeClosure(id, new List<string>(), type, null);
     }
 
@@ -258,7 +255,7 @@ public sealed class IlGen
             return new IlInvoke(Expr(call.Recv), il.Method(call.Method), args, null, null);
         }
         if (e is BoundBinary binary) return Binary(binary);
-        if (e is BoundEqualityFunction comparing) return EqualityFunction(comparing.Element);
+        if (e is BoundEqualityFunction comparing) return EqualityFunction(comparing.Element, comparing.Pos);
         // The equality of two records or two record structs is a function of their type (il-spec §10)
         if (e is BoundEquality same)
         {
@@ -312,7 +309,7 @@ public sealed class IlGen
             foreach (var a in invoke.Args) args.Add(Expr(a));
             return new IlDynCall(Expr(invoke.Callee), args, null, null);
         }
-        if (e is BoundMethodGroup group) return MethodGroupAs(group.Method, group.Type, new IlMethodGroup(il.Method(group.Method), null, null));
+        if (e is BoundMethodGroup group) return MethodGroupAs(group.Method, group.Type, new IlMethodGroup(il.Method(group.Method), null, null), group.Pos);
         if (e is BoundMakeClosure closure)
         {
             var cells = new List<string>();
@@ -462,7 +459,7 @@ public sealed class IlGen
 
     // The function of two values of t that says whether they are equal (BoundEqualityFunction): the equality member of a struct or a tuple,
     // or a closure for a `T?` and a KeyValuePair, which have no declaration to hold one
-    private IlExpr EqualityFunction(TypeSym t)
+    private IlExpr EqualityFunction(TypeSym t, int pos)
     {
         var element = _il.ValueType(t);
         var function = IlType.Function(TypePair(element), IlType.Bool);
@@ -470,7 +467,7 @@ public sealed class IlGen
         var parameters = new List<string>();
         parameters.Add(Names.Temp("x"));
         parameters.Add(Names.Temp("y"));
-        return Made(parameters, Equality.Function(t, _il), function);
+        return Made(parameters, Equality.Function(t, _il), function, pos);
     }
 
     private static bool IsFloating(TypeSym t)
@@ -499,7 +496,7 @@ public sealed class IlGen
         var joined = Builtins.IsJoin(m) && call.Args.Count == 2 ? call.Args[1].Type : null;
         // The List a sort orders is the receiver, or the first argument of TinySystem.List.Sort
         var subject = call.Recv != null ? call.Recv.Type : call.Args.Count > 0 ? call.Args[0].Type : null;
-        return BuiltinCall(m, subject, recv, args, joined);
+        return BuiltinCall(m, subject, recv, args, joined, call.Pos);
     }
 
     // The same integer as a value of another integer type: the type goes on the IL node, which runs as it did.
@@ -679,19 +676,19 @@ public sealed class IlGen
 
     // The IL of a call of a built-in method: its runtime operation (Symbol.Row) on the receiver (null for a static method) and then the arguments.
     // subject is the type of the receiver, or of the first argument of a static method. joined is the type of the values of a string.Join that takes them as one List or array
-    private IlExpr BuiltinCall(Symbol m, TypeSym? subject, IlExpr? recv, List<IlExpr> args, TypeSym? joined)
+    private IlExpr BuiltinCall(Symbol m, TypeSym? subject, IlExpr? recv, List<IlExpr> args, TypeSym? joined, int pos)
     {
         if (Builtins.HasOut(m)) return OutBuiltinCall(m, subject, recv, args);
         if (Builtins.IsJoin(m)) return Join(joined, args);
         var all = recv != null ? Prepend(recv, args) : args;
         var op = m.Row!.Op;
-        if (op == BuiltinOp.ListSort) return SortCall(subject, all);
+        if (op == BuiltinOp.ListSort) return SortCall(subject, all, pos);
         return new IlCall(op, all, null, null);
     }
 
     // The order of List.Sort without a comparison (and TinySystem.List.Sort) is .NET's default comparer. A uint enum is in unsigned order, so
     // it becomes a sort that passes a closure with that comparison
-    private IlExpr SortCall(TypeSym? listType, List<IlExpr> args)
+    private IlExpr SortCall(TypeSym? listType, List<IlExpr> args, int pos)
     {
         var elem = TypeFacts.ElementOf(listType);
         if (elem == null || elem.Kind != TypeKind.Enum || !TypeFacts.IsUIntEnum(elem)) return new IlCall(BuiltinOp.ListSort, args, null, null);
@@ -703,7 +700,7 @@ public sealed class IlGen
         var comparison = IlType.Function(TypePair(elemType), IlType.Int);
         var returned = new List<IlStat>();
         returned.Add(new IlReturn(compare, null));
-        return new IlCall(BuiltinOp.ListSortBy, Two(args[0], Made(parameters, new IlBlock(returned), comparison)), null, null);
+        return new IlCall(BuiltinOp.ListSortBy, Two(args[0], Made(parameters, new IlBlock(returned), comparison, pos)), null, null);
     }
 
     // The IL of a call of a method that gives a second value through an out parameter (Builtins.HasOut), the call of an IlCallOut whose targets are [found, value]:
@@ -976,7 +973,7 @@ public sealed class IlGen
     // A method group at a delegate type that returns a wider type than the method is a closure that calls the method:
     // the closure has the signature of the delegate, and the conversion of the result is a node in its body.
     // group is the IL of the method group of method, and target the type of function value it is taken as
-    private IlExpr MethodGroupAs(Symbol? method, TypeSym? target, IlExpr group)
+    private IlExpr MethodGroupAs(Symbol? method, TypeSym? target, IlExpr group, int pos)
     {
         if (!(group is IlMethodGroup) || method == null || target == null || target.Kind != TypeKind.Delegate) return group;
         if (target.Ret == null || method.Type == null || target.Ret.Kind == TypeKind.Void || target.Ret.Canon == method.Type.Canon) return group;
@@ -995,7 +992,7 @@ public sealed class IlGen
         var body = new List<IlStat>();
         body.Add(new IlTemp(Names.Temp("r"), call, call.Ty!, null));
         body.Add(new IlReturn(new IlUpcast(new IlVar(Names.Temp("r"), call.Ty, null), WithoutAnnotation(_il.ValueType(target.Ret)), null), null));
-        return Made(parameters, new IlBlock(body), _il.Type(target));
+        return Made(parameters, new IlBlock(body), _il.Type(target), pos);
     }
 
 

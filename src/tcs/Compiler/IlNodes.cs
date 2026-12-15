@@ -1047,7 +1047,7 @@ public static class IlNodes
 public sealed class IlHash
 {
     // The format of the hash: gen-ilnodes.py derives it from the records and from how it hashes them, so a change of either changes every hash
-    public const int Format = 794441449;
+    public const int Format = 212591893;
     private readonly Hasher _h = new Hasher(Format);
     private readonly int _anchor;
     // Whether positions are hashed: a hash without them is the same when only the layout of the text changed
@@ -1354,7 +1354,8 @@ public sealed class IlHash
             _h.Hash(nIlLifted.Id.Hash);
             Type(nIlLifted.Type);
             Strs(nIlLifted.Params);
-            Strs(nIlLifted.Captures);
+            Captures(nIlLifted.Captures);
+            Pos(nIlLifted.Origin);
             return;
         }
         if (node is IlMakeClosure nIlMakeClosure)
@@ -1568,6 +1569,16 @@ public sealed class IlHash
     {
         _h.Int(items.Count);
         foreach (var s in items) Str(s);
+    }
+
+    private void Captures(List<IlCapture> items)
+    {
+        _h.Int(items.Count);
+        foreach (var c in items)
+        {
+            Str(c.Name);
+            Type(c.Type);
+        }
     }
 
     private void NullableStrs(List<string?> items)

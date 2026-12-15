@@ -112,7 +112,7 @@ public class IlOrderCheckTests
     private static List<string> FoundWithAFunction(params IlStat[] stats)
     {
         var fn = Hand.Lambda("P", "M", 0);
-        var lifted = new IlLifted(fn, IlType.Function(new List<IlType>(), IlType.Int), new List<string>(), new List<string>(), new IlBlock(stats.ToList()));
+        var lifted = new IlLifted(fn, IlType.Function(new List<IlType>(), IlType.Int), new List<string>(), new List<IlCapture>(), new IlBlock(stats.ToList()), null);
         return Found(new List<IlLifted> { lifted }, new IlLocal("f", new IlMakeClosure(fn, new List<string>(), null, null), null, null));
     }
 

@@ -135,7 +135,7 @@ public class UnrelatedDeclarationTests
     }
 
     // The functions a C text defines, by name: each definition from the line of its return type to its closing brace
-    private static Dictionary<string, string> CFunctions(string text)
+    internal static Dictionary<string, string> CFunctions(string text)
     {
         var functions = new Dictionary<string, string>();
         foreach (Match m in Regex.Matches(text, @"^[A-Za-z_][^\n;{}()]*\n([A-Za-z_][A-Za-z0-9_]*)\([^\n]*\)\n\{\n.*?^\}\n", RegexOptions.Multiline | RegexOptions.Singleline))

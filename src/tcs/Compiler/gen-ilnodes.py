@@ -256,7 +256,7 @@ PART_CHILDREN = {'IlArm': 2}
 SCALAR = {
     'string': 'Str({})', 'int': '_h.Int({})', 'float': '_h.Float({})', 'bool': '_h.Int({} ? 1 : 0)',
     'IlType': 'Type({})', 'IlType?': 'Type({})', 'EntityId': '_h.Hash({}.Hash)', 'IlLabel': 'Label({})', 'IlPos?': 'Pos({})',
-    'List<string>': 'Strs({})', 'List<string?>': 'NullableStrs({})',
+    'List<string>': 'Strs({})', 'List<string?>': 'NullableStrs({})', 'List<IlCapture>': 'Captures({})',
     # The operation of a built-in call: its number in the table (BuiltinTable.cs), which the table's hash pins
     'BuiltinOp': '_h.Int((int){})',
 }
@@ -400,6 +400,16 @@ lines.append('''
     {
         _h.Int(items.Count);
         foreach (var s in items) Str(s);
+    }
+
+    private void Captures(List<IlCapture> items)
+    {
+        _h.Int(items.Count);
+        foreach (var c in items)
+        {
+            Str(c.Name);
+            Type(c.Type);
+        }
     }
 
     private void NullableStrs(List<string?> items)

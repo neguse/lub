@@ -349,7 +349,7 @@ public class IlTypeCheckTests
         var fn = Hand.Lambda("Holder", "F", 0);
         var closure = new IlMakeClosure(fn, new List<string>(), func, null);
         var program = ProgramDeclaring(new IlLocal("f", closure, func, null));
-        program.Lambdas.Add(new IlLifted(fn, func, new List<string>(), new List<string>(), body));
+        program.Lambdas.Add(new IlLifted(fn, func, new List<string>(), new List<IlCapture>(), body, null));
         program.Classes[0].Methods[0].ReturnType = IlType.Int;
         AssertOnePlace(program, "int goes to a place of object");
     }

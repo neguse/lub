@@ -246,15 +246,14 @@ public sealed class FunctionCompiler
         Finish();
     }
 
-    /// <summary>A lifted function (a function value): parameter types come from the delegate type ft, and its captures are the cells caps (names and inner types),
-    /// in the order its closure passes them.</summary>
-    public void CompileLifted(IlLifted fn, VType ft, List<NamedType> caps, string file, int line)
+    /// <summary>A lifted function (a function value), from its own entry of ExportResult.Lambdas: its parameters and return value are those of its function
+    /// type, its captures the cells it lists, in the order its closure passes them, and its position where it is written.</summary>
+    public void CompileLifted(IlLifted fn)
     {
         // Reload maps a live closure by its content (tcs_migrate.c)
         _f.Print = _m.Content(fn.Id).A;
-        // A function value may have no position, so start from the line where it was made
-        _f.File = file;
-        if (line > 0) _f.Lines.Add(new LinePc(0, line));
+        var ft = _m.Map(fn.Type);
+        LineAt(fn.Origin);
         _returnType = ft.Ret!;
         if (fn.Params.Count != ft.Params.Count)
         {
@@ -264,10 +263,11 @@ public sealed class FunctionCompiler
         var ps = new List<VType>();
         foreach (var p in ft.Params) ps.Add(p);
         Prologue(null, fn.Params, ps, null, false);
-        for (int i = 0; i < caps.Count; i++)
+        for (int i = 0; i < fn.Captures.Count; i++)
         {
-            _scopes[0][caps[i].Name] = Var.OfCap(i, caps[i].Type);
-            _f.Caps.Add(Info(VType.OfCell(caps[i].Type)));
+            var inner = _m.Map(fn.Captures[i].Type);
+            _scopes[0][fn.Captures[i].Name] = Var.OfCap(i, inner);
+            _f.Caps.Add(Info(VType.OfCell(inner)));
         }
         Block(fn.Body, false);
         Finish();
@@ -2773,32 +2773,32 @@ public sealed class FunctionCompiler
         return CallTail(Op.CALLD, block, _m.TypeIndex(ft), ft.Ret!, dest);
     }
 
-    /// <summary>A function value: compiles the lifted function as a function of its own, and makes its closure over the cells the IL names.</summary>
+    /// <summary>A function value: names the lifted function, which is compiled from its own entry like any other function, and makes its closure over
+    /// the cells the IL names. ft is the type the value is taken as, which is the function's own.</summary>
     private Val MakeClosure(IlMakeClosure c, VType ft, Val? dest)
     {
         var fn = _m.Lambda(c.Fn);
-        var capInfo = new List<NamedType>();
+        if (!VType.Same(ft, _m.Map(fn.Type)) || c.Cells.Count != fn.Captures.Count)
+        {
+            _m.Fail.Internal(_f.Name + ": a closure is taken as another type than its function's, or passes other cells");
+            return BadVal();
+        }
         var capVars = new List<Var>();
+        var cellTypes = new List<VType>();
         for (int i = 0; i < c.Cells.Count; i++)
         {
             var v = Lookup(c.Cells[i]);
-            if (v == null || v.K == VarKind.Reg)
+            if (v == null || v.K == VarKind.Reg || !VType.Same(v.Type, _m.Map(fn.Captures[i].Type)))
             {
-                _m.Fail.Internal(_f.Name + ": the captured " + c.Cells[i] + " is not a cell");
+                _m.Fail.Internal(_f.Name + ": the captured " + c.Cells[i] + " is not a cell of what the function captures");
                 return BadVal();
             }
-            // The lifted function knows the cell by the name it captures it as
-            capInfo.Add(new NamedType(fn.Captures[i], v.Type));
             capVars.Add(v);
+            cellTypes.Add(VType.OfCell(v.Type));
         }
         // The function is named by its identity: the function it is made in and its number there
         string owner = _labels.Owner(c.Fn);
-        string file = _f.File;
-        int line = _lastLine;
-        var index = _m.Request(Names.Display(owner, _labels.Name(c.Fn)),
-            def => new FunctionCompiler(_m, def, owner).CompileLifted(fn, ft, capInfo, file, line));
-        var cellTypes = new List<VType>();
-        foreach (var ci in capInfo) cellTypes.Add(VType.OfCell(ci.Type));
+        var index = _m.Request(Names.Display(owner, _labels.Name(c.Fn)), def => new FunctionCompiler(_m, def, owner).CompileLifted(fn));
         var block = Block(cellTypes);
         for (int i = 0; i < capVars.Count; i++)
             Emit(Op.MOV, block + i, CellOf(capVars[i]));

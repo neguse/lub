@@ -3,13 +3,16 @@ using System.Text;
 namespace TinyCs.Backends.Tests;
 
 /// <summary>Where the parts of a tcs VM module are (the reader of docs/tcs/vm-design.md §9.2), for the tests that read a module or change bytes of it:
-/// each function's identity, imports, register kinds and code, with the byte offsets they are at.</summary>
+/// each function's identity, imports, register kinds and code, with the byte offsets they are at, and its path in the debug tables.</summary>
 internal sealed class TcsbLayout
 {
     public sealed record Import(int Kind, int At, ulong Key, int Leaf);
 
     // Registers: the parameter count, then the kind and type of each register, return value and capture, as text
-    public sealed record Function(string Name, int KeyAt, ulong Key, List<Import> Imports, string Registers, int CodeAt, int CodeCount);
+    public sealed record Function(string Name, int KeyAt, ulong Key, List<Import> Imports, string Registers, int CodeAt, int CodeCount)
+    {
+        public string Path = "";
+    }
 
     public readonly List<Function> Functions = [];
 
@@ -94,6 +97,10 @@ internal sealed class TcsbLayout
             r.Bytes(8 * r.I32());
             Functions.Add(new Function(name, keyAt, key, imports, registers.ToString(), codeAt, words));
         }
+        // The entry, then the debug tables: the path of each function first
+        r.I32();
+        if (r.I32() != Functions.Count) return;
+        foreach (var f in Functions) f.Path = strings[r.I32()];
     }
 
     public Function Named(string name) => Functions.Single(f => f.Name == name);

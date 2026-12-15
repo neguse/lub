@@ -318,6 +318,11 @@ public sealed class CEmitter
         if (Fail.Failed) return "";
         bool lib = _emitLib;
         var entry = _emitEntry;
+        foreach (var fn in _program.Lambdas)
+        {
+            EmitLifted(fn);
+            if (Fail.Failed) return "";
+        }
         EmitStructMembers();
         EmitDispatchers();
         EmitForeignDispatchers();
@@ -2910,80 +2915,75 @@ public sealed class CEmitter
         return $"{closure.Element!.CName} (*{name})({parameters})";
     }
 
-    // IlMakeClosure → the lifted function as a static function, and the closure over the cells the IL names. A closure value is
+    // A lifted function (ExportResult.Lambdas), from its own entry like any other function: a static function of its function type that takes the cells it
+    // captures first, in the order its closure passes them
+    private void EmitLifted(IlLifted fn)
+    {
+        var type = _facts.Map(fn.Type);
+        if (type.Kind != CTypeKind.Closure || fn.Params.Count != type.Parameters!.Count)
+        {
+            Fail.Internal("a lifted function whose type is not a function of its parameters");
+            return;
+        }
+        var fnName = Names.CMethod(_labels.Owner(fn.Id), _labels.Name(fn.Id));
+        var declParts = new List<string>();
+        declParts.Add("void **");
+        foreach (var p in type.Parameters) declParts.Add(p.CName);
+        _closureDecls.Add($"static {type.Element!.CName} {fnName}({string.Join(", ", declParts)});");
+        _scopes.Clear();
+        _scopeOrder.Clear();
+        PushScope();
+        BeginFunction();
+        Line($"static {type.Element!.CName}");
+        var paramParts = new List<string>();
+        paramParts.Add("void **cells");
+        for (var i = 0; i < fn.Params.Count; i++)
+            paramParts.Add($"{type.Parameters[i].CName} v_{Names.C(fn.Params[i])}_{i}");
+        Line($"{fnName}({string.Join(", ", paramParts)})");
+        Line("{");
+        _indent++;
+        for (var i = 0; i < fn.Params.Count; i++)
+            AddVariable(fn.Params[i], new Variable($"v_{Names.C(fn.Params[i])}_{i}", type.Parameters[i]));
+        for (var i = 0; i < fn.Captures.Count; i++)
+        {
+            var cellType = _facts.Map(fn.Captures[i].Type);
+            var cellVar = new Variable($"cell_{Names.C(fn.Captures[i].Name)}", cellType);
+            cellVar.Boxed = true;
+            Line($"{cellType.CName} *{cellVar.CName} = ({cellType.CName} *)cells[{i}];");
+            AddVariable(fn.Captures[i].Name, cellVar);
+        }
+        var paramFacts = new List<ParameterFact>();
+        for (var i = 0; i < fn.Params.Count; i++)
+            paramFacts.Add(new ParameterFact(fn.Params[i], type.Parameters[i], null));
+        _currentMethodFact = new MethodFact("<closure>", fnName, true, type.Element!, paramFacts, null!);
+        EmitStats(fn.Body.Stats);
+        _indent--;
+        Line("}");
+        Line();
+        PopScope();
+        FlushPendingClosures();
+    }
+
+    // IlMakeClosure → the closure of the lifted function (emitted from its own entry: EmitLifted) over the cells the IL names. A closure value is
     // TcsClosure { fn, cells[] }
     private string RenderMakeClosure(IlMakeClosure closure, CType target)
     {
         var fn = _lambdas[closure.Fn];
-        var targetParams = target.Parameters!;
-        if (fn.Params.Count != targetParams.Count)
+        if (!CType.Same(target, _facts.Map(fn.Type)) || closure.Cells.Count != fn.Captures.Count)
         {
-            Fail.Internal("closure arity mismatch with target type");
+            Fail.Internal("a closure is taken as another type than its function's, or passes other cells");
             return "";
         }
         // The function is named by its identity: the function the closure is made in and its number there
         var fnName = Names.CMethod(_labels.Owner(fn.Id), _labels.Name(fn.Id));
         var capturedCells = new List<Variable>();
-        foreach (var name in closure.Cells)
+        for (var i = 0; i < closure.Cells.Count; i++)
         {
-            var cell = Resolve(name);
-            if (!cell.Boxed) Fail.Internal("the captured " + name + " is not a cell");
+            var cell = Resolve(closure.Cells[i]);
+            if (!cell.Boxed || !CType.Same(cell.Type, _facts.Map(fn.Captures[i].Type)))
+                Fail.Internal("the captured " + closure.Cells[i] + " is not a cell of what the function captures");
             capturedCells.Add(cell);
         }
-
-        // Emit the lifted function to a side buffer (does not pollute the current function)
-        var declParts = new List<string>();
-        declParts.Add("void **");
-        foreach (var p in targetParams) declParts.Add(p.CName);
-        var declParams = string.Join(", ", declParts);
-        _closureDecls.Add(
-            $"static {target.Element!.CName} {fnName}({declParams});");
-        var saved = _output.Count;
-        var savedIndent = _indent;
-        _indent = 0;
-        Line($"static {target.Element!.CName}");
-        var paramParts = new List<string>();
-        paramParts.Add("void **cells");
-        for (var i = 0; i < fn.Params.Count; i++)
-            paramParts.Add($"{targetParams[i].CName} v_{Names.C(fn.Params[i])}_{i}");
-        var paramList = string.Join(", ", paramParts);
-        Line($"{fnName}({paramList})");
-        Line("{");
-        _indent++;
-        PushScope();
-        for (var i = 0; i < fn.Params.Count; i++)
-            AddVariable(fn.Params[i],
-                new Variable($"v_{Names.C(fn.Params[i])}_{i}",
-                    targetParams[i]));
-        for (var i = 0; i < fn.Captures.Count; i++)
-        {
-            var name = fn.Captures[i];
-            var outer = capturedCells[i];
-            var cellVar = new Variable($"cell_{Names.C(name)}", outer.Type);
-            cellVar.Boxed = true;
-            Line($"{outer.Type.CName} *{cellVar.CName} = ({outer.Type.CName} *)cells[{i}];");
-            AddVariable(name, cellVar);
-        }
-        var outerFact = _currentMethodFact;
-        var paramFacts = new List<ParameterFact>();
-        for (var i = 0; i < fn.Params.Count; i++)
-            paramFacts.Add(new ParameterFact(fn.Params[i], targetParams[i], null));
-        _currentMethodFact = new MethodFact("<closure>", fnName, true,
-            target.Element!, paramFacts, null!);
-        EmitStats(fn.Body.Stats);
-        _currentMethodFact = outerFact;
-        PopScope();
-        _indent--;
-        Line("}");
-        Line();
-        _indent = savedIndent;
-        var codeParts = new List<string>();
-        for (var i = saved; i < _output.Count; i++) codeParts.Add(_output[i]);
-        var code = string.Join("", codeParts);
-        while (_output.Count > saved) _output.RemoveAt(_output.Count - 1);
-        // A closure made in the initial value of a field is written in every constructor, and is one function
-        if (_liftedClosures.Add(fnName)) _pendingClosures.Add(code);
-
         var make = new List<string>();
         var closTemp = Temp("closure");
         make.Add($"TcsClosure *{closTemp} = tcs_gc_new_closure(" +

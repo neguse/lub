@@ -38,7 +38,9 @@ public class ClosureConversionTests
         Assert.Single(body.Stats.OfType<IlLocal>(), s => s.Name == "c");
         var closure = Closures(body).Single();
         Assert.Equal(["b", "a"], closure.Cells);
-        Assert.Equal(closure.Cells, Fn(program, closure).Captures);
+        Assert.Equal(closure.Cells, Fn(program, closure).Captures.Select(c => c.Name));
+        // The function knows what is in each cell it captures
+        Assert.All(Fn(program, closure).Captures, c => Assert.Equal(IlType.Int, c.Type));
         Assert.Equal("{ IlReturn(IlBin(AddNum, IlCellVar(\"b\"), IlCellVar(\"a\"))) }", IlNodes.Dump(Fn(program, closure).Body, program.Labels));
     }
 
