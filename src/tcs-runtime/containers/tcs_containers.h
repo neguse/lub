@@ -364,13 +364,6 @@ TCS_CONTAINERS_API TcsFault tcs_dict_keys(TcsHeap *heap, const TcsDict *dict,
 TCS_CONTAINERS_API TcsFault tcs_dict_values(TcsHeap *heap, const TcsDict *dict,
                                             TcsList *to);
 
-/* Entry index alone, into to, a dictionary of the same kind (a KeyValuePair
- * that outlives its iteration). to is made by the caller, which owns the
- * header */
-TCS_CONTAINERS_API TcsFault tcs_dict_copy_entry(TcsHeap *heap,
-                                                const TcsDict *dict,
-                                                int32_t index, TcsDict *to);
-
 /* Lays the values out again at value_size bytes each, moving each with move
  * (a reload changed the shape of the value type) */
 TCS_CONTAINERS_API TcsFault tcs_dict_relayout(TcsHeap *heap, TcsDict *dict,

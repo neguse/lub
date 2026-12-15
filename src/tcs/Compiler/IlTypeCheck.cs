@@ -186,7 +186,7 @@ public static class IlTypeCheck
             case IlStructCopy copy:
                 if (copy.E.Ty == null) return "copy of null";
                 var copied = copy.Nullable && copy.E.Ty.IsNullableValue ? copy.E.Ty.Elem : copy.E.Ty;
-                return copied.Kind == IlTypeKind.Struct ? null : "copy of " + Show(copy.E.Ty);
+                return copied.Kind == IlTypeKind.Struct || copied.Kind == IlTypeKind.KeyValuePair ? null : "copy of " + Show(copy.E.Ty);
         }
         return null;
     }

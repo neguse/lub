@@ -20,14 +20,15 @@ namespace Tcs;
 // like any local, so the positions are final only after it: run before, the rule would miss the values the order pass moves into temporaries.
 // A property stays a place through order, which finds its receiver once for a read and a write (`p.P += 1`), and becomes its calls here.
 //
-// Copy points (il-spec §10). A value of a mutable struct, or of a `T?` of one, is copied where it
+// Copy points (il-spec §10). A value of a mutable struct or of a `T?` of one, or a KeyValuePair (TypeFacts.IsCopiedValue), is copied where it
 //   - goes into a place: the initial value of a local (also a temporary), the value of an assignment (a property takes it as the argument of its set accessor);
 //   - is passed: an argument of a call, of a constructor, of a function value, of a built-in method; an element of a new tuple;
 //     the parameter of a function value, which takes the value as the caller has it (copied where the body starts);
 //   - is returned;
 //   - is the receiver of a method or of an accessor and is not a variable (PlaceArg): the method works on the copy, and what it writes is dropped.
 // A new value is not copied: nothing else reads it (BoundTypes.IsFresh). The result of a call is copied like any other value: the IL does not say a callee returns a new one.
-// The element a foreach reads and the source of a `with` on a struct go into a local (Desugar.cs), which copies them.
+// The element a foreach reads and the source of a `with` on a struct go into a local (Desugar.cs), which copies them. The KeyValuePair a foreach reads
+// from the slot of a Dictionary (DictPair) is copied there too: the value the slot has then, which is what the variable keeps when the Dictionary writes the slot again.
 // A value of a readonly struct is never copied, since nothing can write it.
 public sealed class ValueSemantics : BoundRewriter
 {
@@ -323,10 +324,9 @@ public sealed class ValueSemantics : BoundRewriter
     // The value at a copy point
     private static BoundExpr Copied(BoundExpr value)
     {
-        var t = value.Type;
-        if (!TypeFacts.IsMutableStruct(t.Kind == TypeKind.Nullable ? t.Elem : t) || BoundTypes.IsFresh(value)) return value;
+        if (!TypeFacts.IsCopiedValue(value.Type) || BoundTypes.IsFresh(value)) return value;
         // A value that is wrapped into a `T?` is copied before the wrap: the copy is of the struct
         if (value is BoundNullableWrap wrap) return wrap with { E = Copied(wrap.E) };
-        return new BoundCopy(value, t, value.Pos);
+        return new BoundCopy(value, value.Type, value.Pos);
     }
 }

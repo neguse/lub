@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace Tcs;
 
 // The check of the exit form of the value semantics pass (ValueSemantics.cs) on a tree of the stage Explicit: a value of a struct the program can change
-// (or of a `T?` of one) is a value of its own at every copy point (il-spec §10). There it is a copy (BoundCopy), a new value nothing else reads (BoundTypes.IsFresh),
+// (or of a `T?` of one), and a KeyValuePair (TypeFacts.IsCopiedValue), is a value of its own at every copy point (il-spec §10). There it is a copy (BoundCopy), a new value nothing else reads (BoundTypes.IsFresh),
 // or the wrap into a `T?` of one of these. The copy points are the initial value of a local, the value of an assignment (but to a discard, and but the values
 // of a call that writes places), the value returned, an argument of a call, of a constructor, of a function value, of a built-in method and of a runtime
 // operation, an element of a new tuple, the value a set accessor is given, and the receiver of a method or an accessor of a struct that is not a variable
@@ -72,8 +72,7 @@ public static class CopyCheck
 
         private static bool IsOwn(BoundExpr value)
         {
-            var t = value.Type;
-            if (!TypeFacts.IsMutableStruct(t.Kind == TypeKind.Nullable ? t.Elem : t) || BoundTypes.IsFresh(value)) return true;
+            if (!TypeFacts.IsCopiedValue(value.Type) || BoundTypes.IsFresh(value)) return true;
             return value is BoundNullableWrap wrap && IsOwn(wrap.E);
         }
     }

@@ -334,18 +334,6 @@ static void tcs_dict_check_or_fault(TcsDict *dict, uint32_t version) {
     tcs_fault(fault);
 }
 
-/* A KeyValuePair of a foreach that a closure captures: its entry alone, so
- * that later changes to the Dictionary do not reach it */
-static TcsDict *tcs_dict_entry_copy_or_fault(TcsDict *dict, int32_t index) {
-  TcsDict *copy =
-      tcs_gc_alloc(TCS_KIND_DICT, TCS_GC_HEADER(dict)->layout, sizeof(*copy));
-  TcsFault fault;
-  if ((fault = tcs_dict_copy_entry(&tcs_heap, dict, index, copy)) !=
-      TCS_FAULT_NONE)
-    tcs_fault(fault);
-  return copy;
-}
-
 /* `dict.Keys` and the elements of a HashSet: a List of elements of
  * element_size bytes (layout) */
 static TcsList *tcs_dict_keys_or_fault(TcsDict *dict, size_t element_size,

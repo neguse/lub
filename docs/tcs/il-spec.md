@@ -171,6 +171,7 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
 - explicit ctor は `IlStaticCall("S", "new(float)", args)` (名前は `new` と parameter の型): zero 値 → field initializer →
   本文の順。`new S()` は ctor を通らない zero 値 (IlNewObj、initializer も
   走らない)。record struct の positional ctor は宣言順の代入
+- KeyValuePair は `Key` と `Value` の 2 つの field を持つ struct で、field は書き換えられない。copy 地点は struct と同じで、foreach が Dictionary の slot から読む pair (`DictPair`) も反復変数の初期値として copy する。slot は後で Dictionary が書き換えうるので、反復変数とそれを capture した lambda が持つのは読んだ時の pair である。C は pair を key と value の struct の値で、tcs VM は葉の register で持ち、どちらも slot を指さない
 - タプルは struct (`Item1` からの field)。IL に専用の型は無い。代入や引数渡しなどの copy 地点も struct と同じで、literal の要素と分解の成分は要素ごとに copy 地点になる。
   分解は左辺の受け手と添字、右辺、左から順の代入の順に評価する (`(a[0], a[0]) = (1, 2)` は 2 が残る)。
   左辺が配列の要素 (とその中の struct の field) のときは、要素の場所を右辺より先に求めるので、null の配列と範囲外の添字は右辺を評価する前に fault する (C# と同じ順序)。object の field への代入の受け手の null は、右辺の後の代入で fault する。

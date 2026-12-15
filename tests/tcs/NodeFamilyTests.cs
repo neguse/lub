@@ -179,6 +179,25 @@ public class NodeFamilyTests
         Assert.Equal("a returned value of a struct is not a value of its own: LocalPlace", CopyCheck.Violation(returned));
     }
 
+    // The KeyValuePair a foreach reads from the slot of a Dictionary is a value of its own where the loop variable takes it (CopyCheck):
+    // the Dictionary can write the slot later, and the variable keeps the pair it was given
+    [Fact]
+    public void APairReadFromTheSlotOfADictionary_IsAValueOfItsOwn()
+    {
+        var c = Bound("""
+            using System.Collections.Generic;
+            public static class P
+            {
+                public static int F(Dictionary<int, int> d) { int s = 0; foreach (var kv in d) s += kv.Value; return s; }
+                public static void Main() { }
+            }
+            """);
+        var core = new Desugar(c.Declarations!.Interner).Body(Body(c, "F"));
+        var ordered = new Order(false).Body(core);
+        Assert.Equal("", CopyCheck.Violation(new ValueSemantics().Body(ordered)));
+        Assert.Equal("the initial value of kv of a struct is not a value of its own: BoundOp", CopyCheck.Violation(ordered));
+    }
+
     // A local a desugar rule adds is declared at the top of the sequence, scope, labeled statement or loop the rule makes, and read only inside it (Desugar.Violation).
     // The rules of `??` and of a switch keep to it; a rule that declares its temporary in the block around its statement, or reads it after its sequence, does not
     [Fact]
