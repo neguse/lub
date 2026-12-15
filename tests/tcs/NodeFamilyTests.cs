@@ -140,6 +140,24 @@ public class NodeFamilyTests
         Assert.Equal("", BoundVerifier.Violation(BoundStage.Core, tree));
     }
 
+    // The exit form of order (OrderCheck): an operation is only the whole value of a statement. An element read faults, so it is an operation:
+    // the value of a local, but not an operand of an addition
+    [Fact]
+    public void AnOperationThatIsNotTheWholeValueOfItsStatement_IsNotOfTheExitFormOfOrder()
+    {
+        var a = new LocalSym("a", Int);
+        var t = new LocalSym("t", Int);
+        BoundExpr Element() => new ElementPlace(new LocalPlace(a, Int, BoundPos.None), Lit(0), Int, BoundPos.None);
+        var held = new BoundBlock([new BoundLocalDecl(t, Element(), Int, BoundPos.None),
+            new BoundReturn(new BoundBinary(BoundBinaryOp.IntAdd, new LocalPlace(t, Int, BoundPos.None), Lit(1), Int, BoundPos.None), BoundPos.None)]);
+        Assert.Equal("", OrderCheck.Violation(held));
+        var inside = new BoundBlock([new BoundReturn(new BoundBinary(BoundBinaryOp.IntAdd, Element(), Lit(1), Int, BoundPos.None), BoundPos.None)]);
+        Assert.Equal("an operation is not the whole value of its statement: ElementPlace", OrderCheck.Violation(inside));
+        // Nor the condition of an if
+        var cond = new BoundBlock([new BoundIf(new BoundBinary(BoundBinaryOp.IntEq, Element(), Lit(1), TypeSym.BoolType, BoundPos.None), new BoundBlock([]), null, BoundPos.None)]);
+        Assert.Equal("an operation is not the whole value of its statement: ElementPlace", OrderCheck.Violation(cond));
+    }
+
     // A local a desugar rule adds is declared at the top of the sequence, scope, labeled statement or loop the rule makes, and read only inside it (Desugar.Violation).
     // The rules of `??` and of a switch keep to it; a rule that declares its temporary in the block around its statement, or reads it after its sequence, does not
     [Fact]
@@ -168,8 +186,8 @@ public class NodeFamilyTests
         Assert.Equal("the local <p0> a rule added is read outside the node that declares it", Desugar.Violation(either, leaked));
     }
 
-    // Every body of tcs itself, the largest program the tests have, goes through each pass and the verifier of the stage the pass gives (IlExport, with Session.VerifyStages):
-    // a tree with a kind its stage does not have is an internal error of the export
+    // Every body of tcs itself, the largest program the tests have, goes through each pass and the verifier of the stage the pass gives (IlExport, with Session.VerifyStages),
+    // and the trees of order and copy through the check of the exit form of order (OrderCheck): a tree that fails one is an internal error of the export
     [Fact]
     public void EveryCorpusBody_PassesEveryStageVerifier()
     {

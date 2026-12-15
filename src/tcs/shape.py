@@ -106,7 +106,7 @@ LAYERS = {
                ["shared", "ast", "symbols", "bound"]),
     "flow": (compiler("Flow.cs"), ["shared", "symbols", "bound"]),
     "assemble": (compiler("Assemble.cs"), ["shared", "symbols", "bound", "binder"]),
-    "lowering": (compiler("Instantiate.cs", "Desugar.cs", "Order.cs", "OrderTables.cs", "Copy.cs", "IlGen.cs", "IlCaptures.cs"),
+    "lowering": (compiler("Instantiate.cs", "Desugar.cs", "Order.cs", "OrderTables.cs", "OrderCheck.cs", "Copy.cs", "IlGen.cs", "IlCaptures.cs"),
                  ["shared", "symbols", "bound", "binder", "assemble", "il"]),
     "il": (compiler("Il.cs", "IlNodes.cs", "IlType.cs", "IlTypes.cs", "IlTyped.cs", "IlTyping.cs", "IlTypeCheck.cs", "IlOrderCheck.cs",
                     "IlLiterals.cs", "IlNames.cs", "IlEntry.cs"), ["shared"]),
@@ -479,6 +479,10 @@ PREDICATES = [
      lambda: test_named("ACall_NamesItsMethodByItsSymbol_WhateverOverloadsThereAre")),
     ("order-one-place", "evaluation order と fault の地点を決めるのは order の pass だけ (backend に順の判断が無い)", False,
      lambda: find(EMITTERS, r"\b(WritesDestLast|MayRead|CSequence|IlNullChecks)\b")),
+    ("order-tables", "order は effect の表と手順の表で決め、構文の形を見る述語を持たない。出口の形 (operation は文の根だけ) を OrderCheck が確かめる", True,
+     lambda: find(compiler("Order.cs"), r"\b(Acts|IsStable|TakesOperation|Faults|ReadsMembers|NeedsCheck|MayNeedCheck|WrittenInExpression)\b")
+     + [f"{COMPILER}/{n}: no such file" for n in ["OrderTables.cs", "OrderCheck.cs"] if not exists(COMPILER + "/" + n)]
+     + test_named("AnOperationThatIsNotTheWholeValueOfItsStatement_IsNotOfTheExitFormOfOrder")),
     ("no-lua-nodes", "Lua backend に由来する node (IlIife、IlTable、IlMultiAssign、IlRepeat) が無い", True,
      lambda: find(files(COMPILER, ".cs") + EMITTERS, r"\b(IlIife|IlTable|IlMultiAssign|IlRepeat)\b")),
     ("instantiate-depth", "instantiate が止まることは type argument の入れ子の深さの上限で保証し、超えたらその参照の位置の error にする", True,
