@@ -78,6 +78,10 @@ public sealed class Lookup
         string name = e.Name;
         // Built-in type names, as in int.Parse
         if (e.Predef) return new Found(RefKind.Type, PredefStatic(name, e));
+        string qualifier = _b.File!.AliasQualifier(e);
+        if (qualifier == "global") return Rooted(e);
+        // A name qualified with a using alias, which the parser refused: an error without a report
+        if (qualifier != "") return new Found(RefKind.Error, TypeSym.ErrorType);
         if (e.TypeArgs == null)
         {
             var l = _b.LookupLocal(name, e);
@@ -146,7 +150,28 @@ public sealed class Lookup
         if (bclKey != null) return new Found(RefKind.Type, _c.Interner.Bcl(bclKey));
         // namespace
         if (_c.Namespaces.Contains(name) || name == "System" || name == "TinySystem") return new Found(RefKind.Namespace, TypeSym.ErrorType);
+        // Every type inherits the members of object, which the subset leaves out
+        if (_b.Type != null && e.TypeArgs == null && IsObjectMemberName(name))
+        {
+            string? owner = BclOwnerOf(_b.Type.SelfType(), false, name);
+            Refuse(Refusal.Api((owner ?? "object") + "." + name, Reason.Runtime), e);
+            return new Found(RefKind.Error, TypeSym.ErrorType);
+        }
         Error("CS0103", "The name '" + name + "' does not exist in the current context", e);
+        return new Found(RefKind.Error, TypeSym.ErrorType);
+    }
+
+    // A name written after `global::`: a type or a namespace of the global namespace, which no local or member of the name hides
+    private Found Rooted(NameSyntax e)
+    {
+        TypeDeclSym? t;
+        if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(e.Name, TypeArgCount(e)), out t) && t.Outer == null)
+        {
+            _c.UseLibrary(_b.File!, t);
+            return new Found(RefKind.Type, _c.Interner.OfDecl(t, TypeArgsOf(e)));
+        }
+        if (_c.Namespaces.Contains(e.Name) || e.Name == "System" || e.Name == "TinySystem") return new Found(RefKind.Namespace, TypeSym.ErrorType);
+        Error("CS0400", "The type or namespace name '" + e.Name + "' could not be found in the global namespace", e);
         return new Found(RefKind.Error, TypeSym.ErrorType);
     }
 
@@ -245,6 +270,43 @@ public sealed class Lookup
             if (!m.IsStatic && !m.IsConst && m.Kind != SymKind.EnumMember) return false;
         }
         return true;
+    }
+
+    // The methods named name of the interfaces t inherits, each from the nearest interface on its path that has the name.
+    // A method that one of them hides (it is of an interface another one inherits) is not one of them, as C# hides it on every path
+    private static List<Symbol> InheritedMethods(TypeDeclSym t, string name)
+    {
+        var found = new List<Symbol>();
+        CollectInheritedMethods(t, name, found);
+        var visible = new List<Symbol>();
+        foreach (var m in found)
+        {
+            bool hidden = false;
+            foreach (var other in found)
+            {
+                if (other.Owner != m.Owner && other.Owner!.Implements(m.Owner!)) hidden = true;
+            }
+            if (!hidden) visible.Add(m);
+        }
+        return visible;
+    }
+
+    private static void CollectInheritedMethods(TypeDeclSym t, string name, List<Symbol> into)
+    {
+        foreach (var i in t.Interfaces)
+        {
+            if (i.Decl == null) continue;
+            List<Symbol>? own;
+            if (!i.Decl.ByName.TryGetValue(name, out own))
+            {
+                CollectInheritedMethods(i.Decl, name, into);
+                continue;
+            }
+            foreach (var m in own)
+            {
+                if (m.Kind == SymKind.Method && !into.Contains(m)) into.Add(m);
+            }
+        }
     }
 
     private static bool HasInheritedMember(TypeDeclSym t, string name)
@@ -451,7 +513,9 @@ public sealed class Lookup
             }
             if (rt.Kind == TypeKind.Interface && !isStatic)
             {
-                // Members of inherited interfaces
+                // Members of inherited interfaces. The methods of the name in all of them are one group: two interfaces it inherits can each have some
+                var inherited = InheritedMethods(rt.Decl, name);
+                if (inherited.Count > 1 && inherited[0].Owner != inherited[inherited.Count - 1].Owner) return Group(inherited, false);
                 foreach (var bi in rt.Decl.Interfaces)
                 {
                     if (bi.Decl != null && (bi.Decl.Lookup(name) != null || HasInheritedMember(bi.Decl, name))) return Member(e, recvType, bi, name, false);

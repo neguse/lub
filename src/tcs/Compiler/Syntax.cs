@@ -556,6 +556,9 @@ public sealed class SyntaxFile
     // Whether a name is written as a verbatim identifier (`@name`). Its text is the same either way; only a rule that depends on how the name is spelled reads this
     public bool Verbatim(NameSyntax n) => Source.Bytes[Tokens.Start[n.First]] == '@';
 
+    // What a simple name of an expression is qualified with: `global` for `global::N`, the alias A for `A::N` (the parser reads the name alone and refuses an alias), "" for none
+    public string AliasQualifier(NameSyntax n) => n.First >= 2 && Tokens.Kind[n.First - 1] == TokenKind.Punct && Tokens.Text[n.First - 1] == "::" ? Tokens.Text[n.First - 2] : "";
+
     // Whether the null-forgiving `x!` is written right after the expression. It has no runtime meaning; it is kept for the C# rules on where `!` may be written.
     // It follows a primary or a postfix expression: after an operator's expression, the `!` is its last operand's
     public bool NullForgiving(Syntax e)

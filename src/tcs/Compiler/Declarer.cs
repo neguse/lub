@@ -843,7 +843,11 @@ public sealed class Declarer
             {
                 TypeDeclSym? decl;
                 if (IsRooted(n)) _c.TypesByFullName.TryGetValue(Compilation.TypeKey(qual + "." + n.Name, arity), out decl);
-                else decl = FindTypeInNamespaceOrType(qual, n.Name, arity, scope);
+                else
+                {
+                    qual = WithAliasTarget(qual, scope);
+                    decl = FindTypeInNamespaceOrType(qual, n.Name, arity, scope);
+                }
                 if (decl != null) return Instantiate(decl, args, scope.File, n);
                 if (IsLibraryNamespace(qual))
                 {
@@ -881,6 +885,8 @@ public sealed class Declarer
         {
             if (found.Kind == TypeKind.TypeParam) return found;
             if (found.Decl != null) return Instantiate(found.Decl, args, scope.File, n);
+            // A using alias of a type of the library outside the subset
+            if (found.IsBcl) return BclTypeMention(found.BclKey, scope.File, n);
             return found;
         }
         // Only TinySystem.Random is mapped. The Random visible with only using System is System.Random
@@ -894,6 +900,12 @@ public sealed class Declarer
         if (builtin != null) return builtin;
         string? bclKey = BclTypeKey(n.Name, arity, scope);
         if (bclKey != null) return BclTypeMention(bclKey, scope.File, n);
+        // Runtime: no output binds the members of a value when the program runs
+        if (n.Name == "dynamic" && arity == 0)
+        {
+            _c.Refuse(Refusal.Syntax("DynamicType", Reason.Runtime), scope.File, n);
+            return TypeSym.ErrorType;
+        }
         _c.Error("CS0246", "The type or namespace name '" + n.Name + "' could not be found (are you missing a using directive or an assembly reference?)", scope.File, n);
         return TypeSym.ErrorType;
     }
@@ -924,18 +936,19 @@ public sealed class Declarer
         return null;
     }
 
+    // A dotted qualification whose head is a using alias, with the head replaced by the alias target (a namespace or a type)
+    private static string WithAliasTarget(string qual, TypeScope scope)
+    {
+        if (scope.Aliases == null) return qual;
+        var parts = qual.Split('.');
+        string? target;
+        if (!scope.Aliases.TryGetValue(parts[0], out target)) return qual;
+        parts[0] = target;
+        return string.Join(".", parts);
+    }
+
     private TypeDeclSym? FindTypeInNamespaceOrType(string qual, string name, int arity, TypeScope scope)
     {
-        // If the head of the qualification is a using alias, replace it with the alias target (namespace or type)
-        if (scope.Aliases != null)
-        {
-            var parts = qual.Split('.');
-            if (scope.Aliases.TryGetValue(parts[0], out var target))
-            {
-                parts[0] = target;
-                qual = string.Join(".", parts);
-            }
-        }
         if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(qual + "." + name, arity), out var t)) return t;
         // Relative to the current namespace
         string ns = scope.Namespace;
@@ -1114,9 +1127,11 @@ public sealed class Declarer
         {
             var st = Builtins.StaticType(_c.Interner, last);
             if (st != null) return st;
-            return BuiltinType(last, null, qual);
+            var bt = BuiltinType(last, null, qual);
+            if (bt != null) return bt;
         }
-        return null;
+        // A type of the library outside the subset, which is refused where the alias names it
+        return BclCatalog.TypeDisplay(target) != null ? _c.Interner.Bcl(target) : null;
     }
 
     // An unqualified built-in type name is visible only when its namespace is used or the code is written inside that namespace

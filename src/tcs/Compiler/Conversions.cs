@@ -609,7 +609,9 @@ public sealed class Conversions
         }
         if (found == null)
         {
-            Error("CS0123", "No overload for '" + cands[0].Name + "' matches delegate '" + del.Display() + "'", at);
+            // Semantic: a method whose parameters take the delegate's by a reference conversion (the variance of a method group) is not mapped
+            if (_b.Overloads.FindMethodForDelegateByVariance(cands, del) != null) _c.Refuse(Refusal.Syntax("MethodGroupVariance", Reason.Semantic), _b.File!, at);
+            else Error("CS0123", "No overload for '" + cands[0].Name + "' matches delegate '" + del.Display() + "'", at);
             return e;
         }
         // TinySystem.Text methods are intrinsics and have no function value

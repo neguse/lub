@@ -233,8 +233,9 @@ public sealed class OperatorBinder
         var rt = b.Type;
         if (lt.IsError || rt.IsError)
             return Done(e, x, y, a, b, op == "==" || op == "!=" || op == "<" || op == ">" || op == "<=" || op == ">=" ? TypeSym.BoolType : TypeSym.ErrorType, null, null, origin, afterA, afterB);
-        // Delegate combination (multicast) is not mapped
-        if ((op == "+" || op == "-") && lt.Kind == TypeKind.Delegate && (rt.Kind == TypeKind.Delegate || rt.Kind == TypeKind.MethodGroup || rt.Kind == TypeKind.Lambda))
+        // Delegate combination (multicast) is not mapped; null is the delegate of no method
+        if ((op == "+" || op == "-") && (lt.Kind == TypeKind.Delegate && (rt.Kind == TypeKind.Delegate || rt.Kind == TypeKind.MethodGroup || rt.Kind == TypeKind.Lambda || rt.Kind == TypeKind.Null)
+            || lt.Kind == TypeKind.Null && rt.Kind == TypeKind.Delegate))
         {
             _c.Refuse(Refusal.Syntax("DelegateCombine", Reason.Runtime), _b.File!, e);
             return Done(e, x, y, a, b, lt, null, null, origin, afterA, afterB);

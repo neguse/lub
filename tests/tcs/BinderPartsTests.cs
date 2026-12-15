@@ -129,6 +129,21 @@ public class BinderPartsTests
         Assert.Equal(7, constant.Const!.I);
     }
 
+    // A name after `global::` is a type or a namespace of the global namespace, which a local of the name does not hide
+    [Fact]
+    public void LookupOfANameAfterGlobal_FindsOnlyWhatTheGlobalNamespaceHas()
+    {
+        var f = new Fixture();
+        var type = f.B.Lookup.Name((NameSyntax)f.Parse("global::Box"));
+        Assert.Equal(RefKind.Type, type.Kind);
+        Assert.Equal("Box", type.Type.Name);
+
+        int mark = f.Mark();
+        var local = f.B.Lookup.Name((NameSyntax)f.Parse("global::n"));
+        Assert.Equal(RefKind.Error, local.Kind);
+        Assert.Equal(new List<string> { "CS0400" }, f.Codes(mark));
+    }
+
     [Fact]
     public void LookupOfANameThatIsNotThereReports()
     {

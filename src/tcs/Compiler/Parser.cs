@@ -2270,7 +2270,7 @@ public sealed class Parser
             }
             return new UnsupportedSyntax(q, Last, q, "", null);
         }
-        // global::X.Y in an expression is read the same as X.Y (hiding a namespace with the same name as a user type is not handled)
+        // global::X.Y in an expression is the name X.Y, which lookup reads after its `global::` (SyntaxFile.AliasQualifier)
         if (IsContextual("global") && IsPAt(1, "::") && IsIdentAt(2))
         {
             Advance();

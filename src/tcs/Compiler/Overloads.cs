@@ -584,7 +584,13 @@ public sealed class Overloads
     // ---- Function values and operators ----
 
     // Method matching a delegate signature (same parameter types; return value the same or a reference conversion)
-    public Symbol? FindMethodForDelegate(List<Symbol> cands, TypeSym del)
+    public Symbol? FindMethodForDelegate(List<Symbol> cands, TypeSym del) => MethodForDelegate(cands, del, false);
+
+    /// <summary>cands のうち、delegate の型 del の parameter を、参照の変換で受け取る parameter を持つ method (C# の method group の variance)。subset はこの変換を持たない。</summary>
+    public Symbol? FindMethodForDelegateByVariance(List<Symbol> cands, TypeSym del) => MethodForDelegate(cands, del, true);
+
+    // variance: a parameter of the method can take the delegate's by an implicit reference conversion
+    private Symbol? MethodForDelegate(List<Symbol> cands, TypeSym del, bool variance)
     {
         foreach (var m in cands)
         {
@@ -592,7 +598,10 @@ public sealed class Overloads
             bool ok = true;
             for (int i = 0; i < m.ParamCount; i++)
             {
-                if (m.Params![i].Type.Canon != del.Args[i].Canon || m.Params[i].IsOut) ok = false;
+                var p = m.Params![i].Type;
+                var d = del.Args[i];
+                bool fits = p.Canon == d.Canon || variance && p.IsReferenceLike && d.IsReferenceLike && _b.Conv.IsImplicitlyConvertible(d, p);
+                if (!fits || m.Params[i].IsOut) ok = false;
             }
             if (!ok) continue;
             if (m.Type.Canon != del.Ret!.Canon && !(del.Ret!.Kind == TypeKind.Void) && !(m.Type.IsReferenceLike && _b.Conv.IsImplicitlyConvertible(m.Type, del.Ret))) continue;
