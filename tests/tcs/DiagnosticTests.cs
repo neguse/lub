@@ -346,7 +346,7 @@ public class DiagnosticTests
     [InlineData("static string X = $\"[{s:a\uFEFF}]\";")]
     public void Interpolation_FormatSpecifierEndingInWhitespace_IsCS8088(string declaration)
     {
-        var source = "public enum E { M } public class P { } public class T { const string A = \"a\"; static string s = \"x\"; static int n = 3; static float f = 1; static E e; static bool b; static P p = new P(); " + declaration + " }";
+        var source = "public enum E { M } public class P { public override string ToString() => \"p\"; } public class T { const string A = \"a\"; static string s = \"x\"; static int n = 3; static float f = 1; static E e; static bool b; static P p = new P(); " + declaration + " }";
         var file = new Tcs.SourceFile("A.cs", source, Tcs.SourceRole.User);
         var expected = new List<string>();
         for (int at = source.IndexOf(':'); at >= 0; at = source.IndexOf(':', at + 1))

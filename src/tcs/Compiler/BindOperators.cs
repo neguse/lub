@@ -535,8 +535,9 @@ public sealed class OperatorBinder
         }
         if (!lt.IsNullable)
         {
-            Error("CS0019", "Operator '??' cannot be applied to operands of type '" + lt.Display() + "'", e);
             b = _b.Exprs.Synthesize(e.Right);
+            // As for the other binary operators, an operand that is an error has no type to report the operator with
+            if (!b.Type.IsError) Error("CS0019", "Operator '??' cannot be applied to operands of type '" + lt.Display() + "'", e);
             return Done(e, x, b, a, b, lt, null, null, origin, afterA, _b.Temps.Count);
         }
         var inner = lt.Kind == TypeKind.Nullable ? lt.Elem : lt;
@@ -880,9 +881,10 @@ public sealed class OperatorBinder
         }
         if (op == "??=")
         {
-            if (!tt.IsNullable && !tt.IsError) Error("CS0019", "Operator '??=' cannot be applied to operand of type '" + tt.Display() + "'", e);
             var inner = tt.Kind == TypeKind.Nullable ? tt.Elem : tt;
             var fallback = _b.Exprs.Bind(e.Value, inner);
+            // As for `??`, an operand that is an error has no type to report the operator with
+            if (!tt.IsNullable && !tt.IsError && !fallback.Type.IsError) Error("CS0019", "Operator '??=' cannot be applied to operand of type '" + tt.Display() + "'", e);
             // The value of a ??= b (b also T?) is T?
             var type = tt.Kind == TypeKind.Nullable && fallback.Type.Kind == TypeKind.Nullable ? tt : inner;
             fallback = _b.Conv.Coerce(fallback, type, e.Value);

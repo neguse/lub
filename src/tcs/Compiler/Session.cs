@@ -148,8 +148,8 @@ public sealed class Session
                 }
                 // Once there are no files left to reparse, gather them in the same step
                 Gather();
-                _phase = HasSyntaxError(_c!.Diags) ? PhaseEmit : PhaseDeclare;
-                _declareMark = _c.Diags.Items.Count;
+                _phase = PhaseDeclare;
+                _declareMark = _c!.Diags.Items.Count;
                 return false;
             case PhaseDeclare:
                 _declarer = new Declarer(_c!);
@@ -266,10 +266,6 @@ public sealed class Session
             foreach (var o in flow.UnassignedAtEnd) c.Error("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", body.File, body.Member);
         }
     }
-
-    // A text that does not parse is not declared or bound. The parser keeps no node for what it could not read, and the gaps would
-    // be reported again as names, types and bodies that are missing
-    private static bool HasSyntaxError(Diagnostics diags) => diags.CSharpErrorSince(0);
 
     // A library the program does not use is not a part of it, so what declaring that library reports (from mark on) is not reported.
     // A global type of the program can take a name the library's signatures write (a `Dictionary<K, V>` of its own), which a compile that uses the library reports

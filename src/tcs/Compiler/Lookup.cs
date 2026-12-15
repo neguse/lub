@@ -382,6 +382,8 @@ public sealed class Lookup
     {
         // A type that is an error (or a BCL type outside the subset, refused where it was named) has no members to miss
         if (rt.IsError) return OfBclType(e, rt, name);
+        // A name that is missing (`x.`, which the parser reported) names no member to miss
+        if (name == "") return new Found(RefKind.Error, TypeSym.ErrorType);
         if (rt.Kind == TypeKind.Tuple && !isStatic)
         {
             var el = TupleElement(rt, name);

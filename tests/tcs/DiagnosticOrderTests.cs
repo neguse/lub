@@ -1,8 +1,9 @@
 namespace TinyCs.Tests;
 
 // The diagnostics of a compile are sorted by (file in the order the host gave them, start offset, code, message), and a diagnostic that is the same
-// in all of these is reported once. A construct that fails to bind is an error type, a body with no node for it, or a statement with an error, and what
-// follows from it reports nothing more: a diagnostic that only an earlier error caused does not exist
+// in all of these is reported once. A construct that fails to parse is a missing name, a missing type, a missing body or an expression the parser kept
+// nothing of, and one that fails to bind is an error type, a body with no node for it, or a statement with an error: what follows from it reports nothing more,
+// so a diagnostic that only an earlier error caused does not exist
 public class DiagnosticOrderTests
 {
     // The C# error of the binder (CS0029) and the refusal of the subset checks (TCS1001) at one place are sorted by code, two refusals there by message.
@@ -141,6 +142,130 @@ public class DiagnosticOrderTests
                 "(6,21): error TCS1001: unsupported syntax: BoxedValuePattern(int)",
             ]
         },
+        // A member whose name is missing after its type is incomplete and declares nothing: no member named '', no field of type void, no type that is a name read after it
+        {
+            """
+            public class P
+            {
+                static void? F;
+                static int? ? V = 7;
+                public static void? Main() { }
+            }
+            """,
+            [
+                "(3,16): error CS1001: Identifier expected",
+                "(3,19): error CS1001: Identifier expected",
+                "(4,17): error CS1001: Identifier expected",
+                "(4,21): error CS1001: Identifier expected",
+                "(5,23): error CS1001: Identifier expected",
+                "(5,29): error CS1001: Identifier expected",
+            ]
+        },
+        // A body that is missing (the parameters stop before it) is not the body of a member declared without one
+        {
+            """
+            public class P
+            {
+                static void F(int? ? v) { }
+            }
+            """,
+            [
+                "(3,24): error CS1001: Identifier expected",
+                "(3,27): error CS1001: Identifier expected",
+                "(3,29): error CS1031: Type expected",
+            ]
+        },
+        // A list with an element the parser could not read has no count: the call, the delegate invocation, the overload outside the subset,
+        // the element of a dictionary initializer, the deconstruction, the indexing and the lambda it is the list of report nothing about it
+        {
+            """
+            using System.Collections.Generic;
+            public class C { public C(int v) { } }
+            public static class P
+            {
+                static int Read(int x) => x;
+                public static void Run(int[] a)
+                {
+                    int r = Read(7,);
+                    var c = new C(7,);
+                    System.Func<int, int> f = x => x;
+                    int s = f(7,);
+                    System.Console.WriteLine(7,);
+                    var d = new Dictionary<int, int> { { 1, 2, }, { 1, , 2 } };
+                    var (p, q,) = (3, 4);
+                    int i, j, k;
+                    (i, (j, k,)) = (3, (4, 5));
+                    int e = a[1,];
+                    System.Func<int, int> g = (x,) => x;
+                }
+            }
+            """,
+            [
+                "(8,24): error CS1525: Invalid expression term ')'",
+                "(9,25): error CS1525: Invalid expression term ')'",
+                "(11,21): error CS1525: Invalid expression term ')'",
+                "(12,36): error CS1525: Invalid expression term ')'",
+                "(13,52): error CS1525: Invalid expression term '}'",
+                "(13,60): error CS1525: Invalid expression term ','",
+                "(14,19): error CS1001: Identifier expected",
+                "(16,19): error CS1525: Invalid expression term ')'",
+                "(17,21): error CS1525: Invalid expression term ']'",
+                "(18,38): error CS1001: Identifier expected",
+            ]
+        },
+        // A name, an operand, a pattern, the type of a creation, a format and a constant the parser could not read bind to nothing that is reported:
+        // no clash of two missing parameter names, no member '' of a type or a namespace, no operator on an error, no constant expected, no target-typed new()
+        {
+            """
+            public static class P
+            {
+                static void Use(int, int) { }
+                public static void Run(object o, int n, int? m)
+                {
+                    var x = new int ?? ();
+                    m ??= ;
+                    var y = n. ;
+                    var z = o is ;
+                    var w = n is > ;
+                    var q = new ;
+                    var s = n.ToString(;
+                    const int c = ;
+                    var u = System. ;
+                }
+                enum E { A = , B }
+            }
+            """,
+            [
+                "(3,24): error CS1001: Identifier expected",
+                "(3,29): error CS1001: Identifier expected",
+                "(6,25): error CS1526: A new expression requires an argument list or an initializer",
+                "(6,29): error CS1525: Invalid expression term ')'",
+                "(7,15): error CS1525: Invalid expression term ';'",
+                "(8,20): error CS1001: Identifier expected",
+                "(9,22): error CS1525: Invalid expression term ';'",
+                "(10,24): error CS1525: Invalid expression term ';'",
+                "(11,21): error CS1031: Type expected",
+                "(12,28): error CS1525: Invalid expression term ';'",
+                "(13,23): error CS1525: Invalid expression term ';'",
+                "(14,25): error CS1001: Identifier expected",
+                "(16,18): error CS1525: Invalid expression term ','",
+            ]
+        },
+        // An expression that is missing before a keyword ends before it: the statement the keyword starts is read as one, not as the rest of an expression
+        {
+            """
+            public static class P
+            {
+                static int Read(int x) => x;
+                public static int Run()
+                {
+                    Read(
+                    return 0;
+                }
+            }
+            """,
+            ["(7,9): error CS1525: Invalid expression term 'return'"]
+        },
     };
 
     [Theory]
@@ -148,6 +273,29 @@ public class DiagnosticOrderTests
     public void ADiagnosticOnlyAnEarlierErrorCaused_DoesNotExist(string source, string[] expected)
     {
         Assert.Equal(expected, Checker.Check([source]).Errors);
+    }
+
+    // A syntax error does not hide what the rest of the program has: the refusal of the `as` and the C# error of another member are reported beside it
+    [Fact]
+    public void ASyntaxError_DoesNotHideARefusalOrACSharpErrorElsewhere()
+    {
+        var result = Checker.Check(["""
+            public static class Q
+            {
+                public static int Bad() { int x = ; return 0; }
+                public static object Box() { object o = new Q2(); return o as Q2; }
+                public static int Wrong() { string s = 1; return 0; }
+            }
+            public class Q2 { }
+            """]);
+
+        Assert.Equal(
+            [
+                "(3,39): error CS1525: Invalid expression term ';'",
+                "(4,62): error TCS1001: unsupported syntax: as Q2",
+                "(5,44): error CS0029: Cannot implicitly convert type 'int' to 'string'",
+            ],
+            result.Errors);
     }
 
     // A C# error does not hide a refusal elsewhere: `tcs check` reports the `as` the binder has no node for beside it

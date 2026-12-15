@@ -630,7 +630,8 @@ public sealed class BinderState : TempSource
     {
         // A local whose type the binder gave (var, a pattern's variable, a lambda's parameter) and that holds a double is refused where it is declared
         if (!typed && !l.IsParam && Refusable && Subset.HoldsDouble(l.Type)) C.Refuse(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), File!, at);
-        if (l.Name == "_") return;
+        // A discard declares no name, and neither does a name that is missing (the parser reported it)
+        if (l.Name == "_" || l.Name == "") return;
         CheckClash(l.Name, at);
         l.IlName = l.Name;
         l.Depth = Depth;

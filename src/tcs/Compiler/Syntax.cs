@@ -129,6 +129,7 @@ public sealed record OperatorSyntax(int First, int Last, int Head, int Mods, Typ
 public sealed record ParamSyntax(int First, int Last, int Head, int Mods, List<AttributeSyntax>? Attrs, TypeSyntax? Type, string Name, ExprSyntax? Default) : Syntax;
 
 // The body of a method, a constructor, an operator or an accessor: a block, or the expression after `=>` (Arrow). It does not have the `=>` and the `;`
+// A body that is missing (neither a body nor `;` is written where it goes) has neither and no tokens: the parser reported it, and the member is not one without a body
 public sealed record BodySyntax(int First, int Last, BlockSyntax? Block, ExprSyntax? Arrow) : Syntax;
 
 // ---- types ----

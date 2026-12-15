@@ -554,7 +554,8 @@ public sealed class Declarer
     /// <summary>interface の method か property の宣言 m が本体を持つ (既定の実装)。実装する型はそれを実装しなくてよい。</summary>
     public static bool IsDefaultImplementation(Syntax m)
     {
-        if (m is MethodSyntax method) return method.Body != null;
+        // A missing body (BodySyntax) implements nothing
+        if (m is MethodSyntax method) return method.Body != null && (method.Body.Block != null || method.Body.Arrow != null);
         if (m is PropertySyntax property) return !IsAutoAccessor(property.Get) || !IsAutoAccessor(property.Set) || property.Init != null;
         return false;
     }

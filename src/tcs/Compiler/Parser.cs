@@ -687,7 +687,7 @@ public sealed class Parser
         return keyword;
     }
 
-    // A member of the type ownerName of kind ownerKind (DeclKinds), or null for a member that is read and refused
+    // A member of the type ownerName of kind ownerKind (DeclKinds), or null for a member that is read and refused or is incomplete (Declared)
     private MemberSyntax? Member(string ownerName, int ownerKind)
     {
         int lead = _i;
@@ -797,6 +797,7 @@ public sealed class Parser
         // Explicit interface implementation (I.M)
         int nameTok = _i;
         int namePos = CurPos;
+        // A member whose name is missing after its type is incomplete, as in C#: what follows is read as the member it would be, and it declares nothing (Declared)
         string memberName = ExpectIdent();
         // The interface name may have qualifiers and type arguments (`I<U>.F`, `A.I.M`, `IDictionary<int, T>.this[...]`)
         int ifaceSave = _i;
@@ -852,7 +853,7 @@ public sealed class Parser
             var ps = Params();
             var constraints = Constraints(typeParams);
             var body = MethodBody();
-            return new MethodSyntax(lead, Last, head, mods, attrs, type, memberName, typeParams, ps, constraints, body);
+            return Declared(memberName, new MethodSyntax(lead, Last, head, mods, attrs, type, memberName, typeParams, ps, constraints, body));
         }
         if (IsP("{") || IsP("=>"))
         {
@@ -864,7 +865,7 @@ public sealed class Parser
                 var value = Expression();
                 var get = new AccessorSyntax(getFirst, Last, 0, "get", new BodySyntax(value.First, value.Last, null, value));
                 Expect(";");
-                return new PropertySyntax(lead, Last, head, mods, type, memberName, get, null, null, true);
+                return Declared(memberName, new PropertySyntax(lead, Last, head, mods, type, memberName, get, null, null, true));
             }
             AccessorSyntax? getter = null;
             AccessorSyntax? setter = null;
@@ -907,7 +908,7 @@ public sealed class Parser
                 init = VariableInitializer();
                 Expect(";");
             }
-            return new PropertySyntax(lead, Last, head, mods, type, memberName, getter, setter, init, false);
+            return Declared(memberName, new PropertySyntax(lead, Last, head, mods, type, memberName, getter, setter, init, false));
         }
         // field
         var vars = new List<VarDeclaratorSyntax>();
@@ -923,8 +924,11 @@ public sealed class Parser
             vars.Add(new VarDeclaratorSyntax(v, Last, vName, vInit));
         }
         Expect(";");
-        return new FieldSyntax(lead, Last, head, mods, attrs, type, vars);
+        return Declared(memberName, new FieldSyntax(lead, Last, head, mods, attrs, type, vars));
     }
+
+    // The member m, or null when its name is missing: the member is incomplete, and nothing declares or binds it
+    private static MemberSyntax? Declared(string name, MemberSyntax m) => name != "" ? m : null;
 
     private ExprSyntax VariableInitializer()
     {
@@ -945,7 +949,7 @@ public sealed class Parser
         return Expression();
     }
 
-    // Body of a method, a constructor or an operator: a block, an expression body, or none (`;`)
+    // Body of a method, a constructor or an operator: a block, an expression body, none (`;`), or a missing one (BodySyntax)
     private BodySyntax? MethodBody()
     {
         if (IsP("{"))
@@ -972,8 +976,10 @@ public sealed class Parser
             Expect(";");
             return new BodySyntax(arrow.First, arrow.Last, null, arrow);
         }
-        Expect(";");
-        return null;
+        if (Accept(";")) return null;
+        // Neither a body nor the `;` of a member without one: the body is missing, which is the error, and the member is not one declared without a body
+        Error("CS1003", "Syntax error, ';' expected");
+        return new BodySyntax(_i, Last, null, null);
     }
 
     // The parameters in parentheses (null when there is none)
@@ -1551,12 +1557,18 @@ public sealed class Parser
                     Advance();
                     targets = Add(targets, (Syntax)new DiscardPatternSyntax(t, Last));
                 }
-                else
+                else if (IsIdent())
                 {
                     // The type var is not written at the name: it has no token
                     var varType = new TypeNameSyntax(t, t - 1, t, "var", null, null, false);
-                    string name = ExpectIdent();
+                    string name = _t.Text[Advance()];
                     targets = Add(targets, (Syntax)new DeclPatternSyntax(t, Last, t, varType, name));
+                }
+                else
+                {
+                    // A target that is missing is an expression the parser could not read, as in the form without var
+                    Error("CS1001", "Identifier expected");
+                    targets = Add(targets, (Syntax)new UnsupportedSyntax(t, Last, t, "", null));
                 }
                 if (!Accept(",")) break;
             }
@@ -1998,11 +2010,12 @@ public sealed class Parser
         return false;
     }
 
-    private LambdaSyntax Lambda()
+    private ExprSyntax Lambda()
     {
         int first = _i;
         bool isStatic = AcceptKw("static");
         List<ParamSyntax>? ps = null;
+        bool missing = false;
         if (IsIdent())
         {
             int p = _i;
@@ -2025,6 +2038,7 @@ public sealed class Parser
                     TypeSyntax? type = null;
                     if (IsP("(") || IsPredefTypeKeywordAt(0) || IsIdent() && !IsPAt(1, ",") && !IsPAt(1, ")")) type = Type();
                     string name = ExpectIdent();
+                    if (type == null && name == "") missing = true;
                     ps = Add(ps, new ParamSyntax(p, Last, p, mods, null, type, name, null));
                     if (!Accept(",")) break;
                 }
@@ -2032,13 +2046,13 @@ public sealed class Parser
             Expect(")");
         }
         Expect("=>");
-        if (IsP("{"))
-        {
-            var block = Block();
-            return new LambdaSyntax(first, Last, isStatic, ps, null, block);
-        }
-        var e = Expression();
-        return new LambdaSyntax(first, Last, isStatic, ps, e, null);
+        BlockSyntax? block = null;
+        ExprSyntax? value = null;
+        if (IsP("{")) block = Block();
+        else value = Expression();
+        // A lambda with a parameter that is missing (`(x,) => x`) has no parameter list to match a delegate with: it is an expression the parser kept nothing of, as a missing argument is
+        if (missing) return new UnsupportedSyntax(first, Last, first, "", null);
+        return new LambdaSyntax(first, Last, isStatic, ps, value, block);
     }
 
     private ExprSyntax ConditionalExpression()
@@ -2301,7 +2315,9 @@ public sealed class Parser
                 }
         }
         Error("CS1525", "Invalid expression term '" + text + "'");
-        if (CurKind != TokenKind.End && !IsP(";") && !IsP(")") && !IsP("}")) Advance();
+        // A token that ends a statement or a list, separates its elements or starts a block is after the missing expression: it is left to what reads the construct around it,
+        // so a list goes on past `,` and a body starts at `{`
+        if (CurKind != TokenKind.End && !IsP(";") && !IsP(",") && !IsP(")") && !IsP("]") && !IsP("}") && !IsP("{")) Advance();
         return new UnsupportedSyntax(first, Last, first, "", null);
     }
 
@@ -2452,8 +2468,8 @@ public sealed class Parser
             Advance();
             return new NameSyntax(first, Last, k, null, true);
         }
+        // A keyword that starts no expression starts what follows it (a statement, a declaration, `else`): the missing expression is before it
         Error("CS1525", "Invalid expression term '" + k + "'");
-        Advance();
         return new UnsupportedSyntax(first, Last, first, "", null);
     }
 
@@ -2494,8 +2510,9 @@ public sealed class Parser
         var type = TryType(true);
         if (type == null)
         {
+            // A creation without the type it makes is an expression the parser could not read (not a target-typed `new()`)
             Error("CS1031", "Type expected");
-            return new NewSyntax(first, Last, null, null, null, false, false);
+            return new UnsupportedSyntax(first, Last, first, "", null);
         }
         // `new T` needs an argument list or an initializer after it, so a ? right before one is the nullable suffix (`new int?()`), not a conditional
         if (IsP("?") && (IsPAt(1, "(") || IsPAt(1, "{")))

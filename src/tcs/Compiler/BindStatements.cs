@@ -308,7 +308,8 @@ public sealed class StatementBinder
                 l.IsConst = true;
                 if (v.Init == null) Error("CS0145", "A const field requires a value to be provided", v);
                 else if (init.Const != null) l.ConstVal = init.Const;
-                else if (t.Kind != TypeKind.Double && !t.IsError && t.CanBeConst) Error("CS0133", "The expression being assigned to '" + v.Name + "' must be constant", v);
+                // A value that is an error (one the parser could not read included) was reported where it is, and is no value to require constant
+                else if (t.Kind != TypeKind.Double && !t.IsError && t.CanBeConst && !IsError(init)) Error("CS0133", "The expression being assigned to '" + v.Name + "' must be constant", v);
             }
             if (v.Init == null && !l.IsConst) BinderState.Track(l);
             // The declarator is written before its initializer
@@ -321,6 +322,8 @@ public sealed class StatementBinder
             acc.Add(new BoundLocalDecl(l, v.Init != null ? _b.Val(init, v.Init) : null, display ? LocalDisplayType(s, l.Type) : l.Type, origin));
         }
     }
+
+    private static bool IsError(Operand value) => value.IsBound && value.Type.IsError;
 
     // A reference-type local declared with var gets a nullable annotation in a #nullable enable context (as Roslyn displays it)
     private TypeSym LocalDisplayType(LocalDeclSyntax decl, TypeSym t)
@@ -338,6 +341,17 @@ public sealed class StatementBinder
 
     // The number of targets of a list of deconstruction targets
     private static int TargetCount(Syntax list) => list is DeconstructSyntax d && d.Targets != null ? d.Targets.Count : 0;
+
+    // Whether a list of deconstruction targets has an expression the parser kept nothing of, as the missing one of `(a, b,)`: the list has no count to check (CallBinder.HasErrorArg)
+    private static bool HasErrorTarget(Syntax list)
+    {
+        if (!(list is DeconstructSyntax d) || d.Targets == null) return false;
+        foreach (var t in d.Targets)
+        {
+            if (t is UnsupportedSyntax) return true;
+        }
+        return false;
+    }
 
     // Type of a deconstruction target (the declared type for a declaration, null for anything else)
     private TypeSym? TargetType(Syntax t)
@@ -398,7 +412,7 @@ public sealed class StatementBinder
             foreach (var p in vt.Decl.RecordParams) elems.Add(p.Type.Subst(vt.Args, null));
         }
         else if (!vt.IsError) _c.Refuse(Refusal.Syntax("deconstruction of " + vt.Display(), Reason.Semantic), _b.File!, targets);
-        if (elems != null && elems.Count != count) Error("CS8132", "Cannot deconstruct into " + count + " variables", targets);
+        if (elems != null && elems.Count != count && !HasErrorTarget(targets)) Error("CS8132", "Cannot deconstruct into " + count + " variables", targets);
         if (_b.Refusable) _b.RefuseDouble(targets, vt, null, null);
         var bound = new DeconstructTarget(targets);
         bound.Items = new List<DeconstructTarget>();
@@ -472,7 +486,7 @@ public sealed class StatementBinder
                     bound.Items = new List<DeconstructTarget>();
                     if (et.Kind != TypeKind.Tuple || et.Args!.Count != count)
                     {
-                        if (!et.IsError) _c.Refuse(Refusal.Syntax("nested deconstruction of " + et.Display(), Reason.Semantic), _b.File!, tgt);
+                        if (!et.IsError && !HasErrorTarget(nested)) _c.Refuse(Refusal.Syntax("nested deconstruction of " + et.Display(), Reason.Semantic), _b.File!, tgt);
                         return bound;
                     }
                     bound.Type = et;

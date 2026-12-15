@@ -30,6 +30,18 @@ public sealed class CallBinder
     // The number of arguments a call, a creation or a constructor initializer writes
     public static int ArgCount(List<ArgSyntax>? args) => args != null ? args.Count : 0;
 
+    // Whether an argument is an expression the parser kept nothing of (UnsupportedSyntax): one it could not read, as the missing one of `f(1,)`, or one it refused.
+    // That was reported where it is, and the arguments have no count and no types to check the call against
+    public static bool HasErrorArg(List<ArgSyntax>? args)
+    {
+        if (args == null) return false;
+        foreach (var a in args)
+        {
+            if (a.Value is UnsupportedSyntax) return true;
+        }
+        return false;
+    }
+
     // The name a NameSyntax or a MemberAccessSyntax writes ("" for another expression)
     private static string NameOf(ExprSyntax e)
     {
@@ -115,11 +127,12 @@ public sealed class CallBinder
             bool refusedHere = _b.RefusedHere;
             args = new ArgList(e, null);
             m = Resolve(cands, args, recvType, callee, explicitArgs);
-            // Enum.ToString formats are only the constants "G" / "F" / "D" (lowercase too)
-            if (m != null && m.Builtin == "Enum.ToStringFormat" && !IsEnumFormatConstant(args.Ops[0]))
+            // Enum.ToString formats are only the constants "G" / "F" / "D" (lowercase too).
+            // A format the parser kept nothing of was reported where it is (HasErrorArg)
+            if (m != null && m.Builtin == "Enum.ToStringFormat" && !IsEnumFormatConstant(args.Ops[0]) && !HasErrorArg(e.Args))
                 _c.Refuse(Refusal.Api("System.Enum.ToString", Reason.Runtime), _b.File!, receiver != null ? receiver : e);
             // Numeric ToString(format) accepts only constant standard formats (same as interpolation formats)
-            else if (m != null && (m.Builtin == "Float.ToStringFormat" || m.Builtin == "Int.ToStringFormat") && !IsNumberFormatConstant(args.Ops[0], m.Builtin == "Float.ToStringFormat"))
+            else if (m != null && (m.Builtin == "Float.ToStringFormat" || m.Builtin == "Int.ToStringFormat") && !IsNumberFormatConstant(args.Ops[0], m.Builtin == "Float.ToStringFormat") && !HasErrorArg(e.Args))
                 _c.Refuse(Refusal.Api((m.Builtin == "Float.ToStringFormat" ? "float" : "int") + ".ToString", Reason.Runtime), _b.File!, receiver != null ? receiver : e);
             // If no instance method applies, look for extension methods (C# §12.8.10.3)
             if (m == null && receiver != null && !typeReceiver && callee is MemberAccessSyntax named && !named.Conditional
@@ -659,7 +672,7 @@ public sealed class CallBinder
         else on = chain != null ? new Operand(chain.Inner, chain.InnerType, null) : callee;
         var ps = ct.Args!;
         int n = ArgCount(e.Args);
-        if (n != ps.Count) Error("CS1593", "Delegate '" + ct.Display() + "' does not take " + n + " arguments", e);
+        if (n != ps.Count && !HasErrorArg(e.Args)) Error("CS1593", "Delegate '" + ct.Display() + "' does not take " + n + " arguments", e);
         var given = new List<Operand>();
         for (int i = 0; i < n; i++)
         {

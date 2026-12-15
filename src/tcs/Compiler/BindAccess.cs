@@ -114,6 +114,12 @@ public sealed class AccessBinder
         string name = e.Name;
         if (e.Conditional) return ConditionalMember(e, recv, origin);
         var rt = recv.Type;
+        // A name that is missing (`System.`, which the parser reported) names nothing in a namespace, as in a type (Lookup.Member)
+        if (name == "" && recv.E is BoundNamespace)
+        {
+            Last = new Found(RefKind.Error, TypeSym.ErrorType);
+            return _b.Bad(TypeSym.ErrorType, origin);
+        }
         if (recv.E is BoundNamespace && (recvNode is NameSyntax || recvNode is MemberAccessSyntax))
         {
             string ns = Lookup.NamespaceText(recvNode);
@@ -329,6 +335,16 @@ public sealed class AccessBinder
 
     // ---- Indexers ----
 
+    // Whether an index is an expression the parser kept nothing of, as the missing one of `a[1,]` (CallBinder.HasErrorArg)
+    private static bool HasErrorIndex(IndexSyntax e)
+    {
+        foreach (var i in e.Indices)
+        {
+            if (i is UnsupportedSyntax) return true;
+        }
+        return false;
+    }
+
     // `recv[index]` of an array, a List, a Dictionary or a Utf8Bytes
     public Operand Index(IndexSyntax e, int origin)
     {
@@ -340,7 +356,8 @@ public sealed class AccessBinder
             if (!rt.IsNullable && !rt.IsError) Error("CS0023", "Operator '?' cannot be applied to operand of type '" + rt.Display() + "'", e);
             if (rt.Kind == TypeKind.Nullable) rt = rt.Elem;
         }
-        if (e.Indices.Count != 1 && !rt.IsError)
+        // An index the parser kept nothing of leaves the indices no count to check (CallBinder.HasErrorArg)
+        if (e.Indices.Count != 1 && !rt.IsError && !HasErrorIndex(e))
         {
             Error("CS0022", "Wrong number of indices inside []", e);
             return _b.Bad(TypeSym.ErrorType, origin);

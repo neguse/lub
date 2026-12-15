@@ -157,6 +157,8 @@ public sealed class Overloads
             applicable.Add(m);
             inferred.Add(margs);
         }
+        // An argument the parser kept nothing of leaves the call nothing to choose by, and that was reported (CallBinder.HasErrorArg)
+        if (applicable.Count == 0 && CallBinder.HasErrorArg(args.Args)) return null;
         if (applicable.Count == 0)
         {
             string name = cands.Count > 0 ? cands[0].Name : "?";
@@ -189,6 +191,7 @@ public sealed class Overloads
             if (i == best) continue;
             if (Better(applicable[best], applicable[i], args, recvType, inferred[best], inferred[i]) <= 0)
             {
+                if (CallBinder.HasErrorArg(args.Args)) return null;
                 Error("CS0121", "The call is ambiguous between the following methods or properties: '" + applicable[best].Name + "'", at);
                 return null;
             }

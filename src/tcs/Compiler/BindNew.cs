@@ -372,6 +372,17 @@ public sealed class NewBinder
 
     private static int Count(ArrayInitSyntax init) => init.Elems != null ? init.Elems.Count : 0;
 
+    // Whether the arguments `{ ... }` of one Add have an expression the parser kept nothing of, as the missing one of `{ k, v, }`: they have no count to check (CallBinder.HasErrorArg)
+    private static bool HasErrorArg(ArrayInitSyntax init)
+    {
+        if (init.Elems == null) return false;
+        foreach (var e in init.Elems)
+        {
+            if (e is UnsupportedSyntax) return true;
+        }
+        return false;
+    }
+
     // `{ M = v, [k] = v }`
     private List<InitItem> ObjectItems(ObjectInitSyntax init, TypeSym t)
     {
@@ -459,7 +470,7 @@ public sealed class NewBinder
                     if (Count(arguments) != 1)
                     {
                         foreach (var arg in arguments.Elems!) _b.Exprs.Synthesize(arg);
-                        Error("CS1501", "No overload for method 'Add' takes " + Count(arguments) + " arguments", arguments);
+                        if (!HasErrorArg(arguments)) Error("CS1501", "No overload for method 'Add' takes " + Count(arguments) + " arguments", arguments);
                         continue;
                     }
                     item = arguments.Elems![0];
@@ -480,7 +491,7 @@ public sealed class NewBinder
                     bound.Value = _b.Exprs.Check(value, t.Arg(1));
                     bound.ValueSyntax = value;
                 }
-                else Error("CS7036", "Dictionary initializer element must be { key, value }", item);
+                else if (!(item is ArrayInitSyntax broken && HasErrorArg(broken))) Error("CS7036", "Dictionary initializer element must be { key, value }", item);
             }
             else if (!t.IsError)
             {

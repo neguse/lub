@@ -535,7 +535,8 @@ public sealed class Binder
             }
             else
             {
-                _c.Error("CS0133", "The expression being assigned to '" + m.Name + "' must be constant", m.Decl!.Value);
+                // A value that is an error (one the parser could not read included) was reported where it is, and is no value to require constant
+                if (!value.Type.IsError) _c.Error("CS0133", "The expression being assigned to '" + m.Name + "' must be constant", m.Decl!.Value);
                 SetConstant(m, ConstValue.OfInt(0));
             }
         }
@@ -756,14 +757,14 @@ public sealed class Binder
                     _b.Calls.Resolve(t.Ctors, new ArgList(decl.Init, null), null, decl.Init, null);
                 }
             }
-            if (decl.Body != null)
+            if (decl.Body == null) RequireBody(decl, decl.Mods, ctor, t.Name);
+            else if (decl.Body.Block != null || decl.Body.Arrow != null)
             {
                 _b.ReturnType = TypeSym.VoidType;
                 var body = decl.Body.Block != null ? BlockBody(decl, decl.Body.Block, ParamsOf(ctor)) : ExpressionBody(decl, decl.Body.Arrow!, TypeSym.VoidType, ParamsOf(ctor));
                 _c.Bodies.Of[ctor] = body;
                 KeepFlow(decl, body, mark, "");
             }
-            else RequireBody(decl, decl.Mods, ctor, t.Name);
         }
     }
 
@@ -919,7 +920,8 @@ public sealed class Binder
         return r;
     }
 
-    // The body of a method or an operator (decl), with the modifiers written on it and the name a diagnostic about a missing body shows
+    // The body of a method or an operator (decl), with the modifiers written on it and the name a diagnostic about a member without a body shows.
+    // A body that is missing (BodySyntax) has nothing to bind, and its member is not one written without a body
     private void BindMethodBody(Syntax decl, BodySyntax? written, int mods, Symbol m, TypeSym ret, string name)
     {
         int mark = _c.Diags.Items.Count;
@@ -937,7 +939,7 @@ public sealed class Binder
             _c.Bodies.Of[m] = body;
             KeepFlow(decl, body, mark, "");
         }
-        else if (!_b.Type!.IsInterface) RequireBody(decl, mods, m, name);
+        else if (written == null && !_b.Type!.IsInterface) RequireBody(decl, mods, m, name);
     }
 
     // A method, operator or constructor of a class or struct declares a body unless it is abstract, extern or partial (CS0501).
@@ -981,8 +983,9 @@ public sealed class Binder
             var value = ValueBody(decl, decl.Init, f.Type, false, false, null);
             _c.Bodies.Initials[f] = _valueBody!;
             if (value.Const != null) found = value.Const;
-            // Do not fold double constants (double is outside the subset and already reported at the type; decimal is a type error)
-            else if (f.Type.Kind == TypeKind.Double || f.Type.IsError || !f.Type.CanBeConst) { }
+            // Do not fold double constants (double is outside the subset and already reported at the type; decimal is a type error).
+            // A value that is an error (one the parser could not read included) was reported where it is, and is no value to require constant
+            else if (f.Type.Kind == TypeKind.Double || f.Type.IsError || !f.Type.CanBeConst || value.Type.IsError) { }
             else _c.Error("CS0133", "The expression being assigned to '" + f.Name + "' must be constant", _b.File!, decl.Init);
         }
         SetConstant(f, found);
