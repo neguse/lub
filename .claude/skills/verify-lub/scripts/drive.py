@@ -233,8 +233,12 @@ def main():
         stopped = True
     except Exception as e:
         armed = False
-        out.write(f"! drive.py failed: {e!r}\n")
-        traceback.print_exc()
+        # A stop signal can surface as another error from inside the library it landed in (a Condition's lock)
+        if requested:
+            out.write("! interrupted\n")
+        else:
+            out.write(f"! drive.py failed: {e!r}\n")
+            traceback.print_exc()
         failed += 1
         stopped = True
     finally:
@@ -258,8 +262,8 @@ def main():
         err.close()
     try:
         print(f"{proof / (name + '.transcript')}: {failed} failed, lub exit {code}", flush=True)
-    except BrokenPipeError:
-        # Whoever read this line left (| head); the transcript holds the result
+    except OSError:
+        # Whoever read this line left (| head) or it has no room (/dev/full); the transcript holds the result
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
     sys.exit(0 if failed == 0 and code == 0 else 1)
 

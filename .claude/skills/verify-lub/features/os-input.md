@@ -18,7 +18,7 @@
 
 Preconditions:
 
-- Linux で、`Xvfb`、`xdotool`、ImageMagick の `import` がある。
+- Linux で、`Xvfb`、`xdotool`、ImageMagick の `import`、util-linux の `setpriv` がある。
 - `doctor.sh` が ok。
 - `R=$(.claude/skills/verify-lub/scripts/new-run.sh os-input)` と `.claude/skills/verify-lub/scripts/log-events.sh $R` (受けた event を全部 1 行ずつ書き、Escape で終わる `OnEvent` を足す)。
 

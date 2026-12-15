@@ -63,7 +63,7 @@ $S/scripts/drive.py $R $S/features/template-game.cmds -- --fixed-dt 0.02
 - 最後まで、期限、止める signal (SIGINT、SIGTERM、SIGHUP、SIGQUIT、SIGUSR1、SIGUSR2、SIGALRM、何度続けて来ても)、`drive.py` の error のどれでも、transcript の最後に `# exit` を書く。途中で止めたときは `! interrupted`、error は `! drive.py failed`。記録の file 名は `--name` で変えられる (既定は script の名前)。
 - ゲームを変換する tcs は、いつもこの checkout の `build-tcs/tcs.dll` と `cs-lib/`。環境変数の `LUB_TCS` と `LUB_CS_LIB` は使わない (transcript の 2 行目に使った tcs が出る)。
 
-窓を出して OS の入力 (X server → SDL → `OnEvent`) を通すときだけは `os-input.sh` を使う (features/os-input.md)。Linux だけで、Xvfb を自分で起こすので、ほかの display には触れない。Xvfb と lub は `setpriv --pdeathsig` で起こすので、script がどう終わっても (signal が続けて来ても、SIGKILL でも) 一緒に終わる。
+窓を出して OS の入力 (X server → SDL → `OnEvent`) を通すときだけは `os-input.sh` を使う (features/os-input.md)。Linux だけで、Xvfb を自分で起こすので、ほかの display には触れない。Xvfb、lub、script の各行は `setpriv --pdeathsig` で起こし、起きた側が親がまだ script かを確かめるので、script がどう終わっても (signal が続けて来ても、起こした直後の SIGKILL でも) 一緒に終わる。
 
 人が見たいときは `--headless` を外して自分で `lub` を起動すればよいが、それは確かめる手順ではない。
 
@@ -102,7 +102,7 @@ lub と Xvfb は、それを起こした `drive.py` と `os-input.sh` が終わ�
 | `doctor.sh [<backend>]` | 動かせる状態かを読むだけで確かめる |
 | `drive.py <run> <script> [options] [-- <lub args>]` | `--control` で命令の列を流し、記録を `proof/` に書く |
 | `log-events.sh <run> [<file>]` | ゲームの複製に、受けた入力 event を全部書いて Escape で終わる `OnEvent` を足す |
-| `os-input.sh <run> <xdotool script> [<backend>]` | Xvfb の窓で lub を動かし、xdotool で本物の X の入力を送る (Linux)。ゲームの build を `OS_INPUT_READY_TIMEOUT` 秒 (既定 300) 待つ。script の後もゲームが終わらなければ止めて exit 1 |
+| `os-input.sh <run> <xdotool script> [<backend>]` | Xvfb の窓で lub を動かし、xdotool で本物の X の入力を送る (Linux)。ゲームの build を `OS_INPUT_READY_TIMEOUT` 秒 (既定 300) 待つ。script の 1 行 (`sleep` も) は `OS_INPUT_STEP_TIMEOUT` 秒 (既定 60) までで、過ぎれば exit 1。script の後もゲームが終わらなければ止めて exit 1 |
 | `cleanup.sh <run>` | 証拠のほかを消す |
 
 `features/*.cmds` と `features/*.xdo` は、features の各 file が使う命令の列。
