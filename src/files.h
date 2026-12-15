@@ -32,7 +32,8 @@ typedef struct FileStat {
   FileKind kind;
   uint64_t size;
   // Changes when the content may have changed. Callers compare it and never
-  // read meaning into it: a host file's is its modification time.
+  // read meaning into it: a host file's is its modification time (where an OS
+  // change notification would go), a packed file's its CRC-32.
   int64_t version;
 } FileStat;
 
@@ -60,7 +61,7 @@ typedef struct FileSource FileSource;
 typedef struct FileSourceOps {
   bool (*stat)(const FileSource *s, const char *path, FileStat *out);
   // The whole file, NUL-terminated (the NUL is not counted in *len). Free
-  // with SDL_free.
+  // with files_free.
   char *(*read)(const FileSource *s, const char *path, size_t *len,
                 FileError *err);
   bool (*list)(const FileSource *s, const char *path, FileList *out,
@@ -98,7 +99,7 @@ typedef struct FilePack {
 } FilePack;
 
 struct FileSource {
-  const FileSourceOps *ops; // which of the two this is
+  const FileSourceOps *ops; // the host's or the pack's: which member is set
   union {
     FileHost host;
     FilePack pack;

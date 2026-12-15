@@ -477,9 +477,12 @@ static int count_lines(const char *text) {
   return n;
 }
 
-bool vm_project_check(const char *csproj) {
+bool vm_project_check(const char *arg) {
+  // A command-line argument: relative to the working directory
+  char csproj[1024];
+  files_from_cwd(arg, csproj, sizeof(csproj));
   if (!file_exists(csproj)) {
-    SDL_Log("lub check: %s does not exist", csproj);
+    SDL_Log("lub check: %s does not exist", arg);
     return false;
   }
   VmProject proj;
