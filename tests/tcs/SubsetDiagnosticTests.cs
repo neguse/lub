@@ -1286,4 +1286,102 @@ public class SubsetDiagnosticTests
         Assert.Contains("(10,13): error TCS1001: unsupported syntax: UIntArithmetic", result.Errors[2]);
         Assert.Contains("(10,13): error TCS1001: unsupported syntax: ValueBoxing(uint)", result.Errors[3]);
     }
+
+    // Forms C# has that the subset leaves out, reported as such (not as an error of C#): a member of object named without a receiver, the dynamic type,
+    // a method group whose method takes the delegate's parameters by a reference conversion, the removal of null from a delegate,
+    // a using alias of a library type outside the subset, and a name that alias qualifies
+    public static TheoryData<string, string[]> LeftOutForms => new()
+    {
+        {
+            """
+            public class C
+            {
+                public bool Same(object o) => GetType() == o.GetType();
+            }
+            """,
+            [
+                "(3,35): error TCS1002: unsupported API: object.GetType",
+                "(3,48): error TCS1002: unsupported API: object.GetType",
+            ]
+        },
+        {
+            "public static class P { public static object Run() { dynamic d = 5; return d; } }",
+            ["(1,54): error TCS1001: unsupported syntax: DynamicType"]
+        },
+        {
+            """
+            public delegate void Act<T>(T value);
+            public static class P
+            {
+                static void Print(object value) { }
+                public static void Run() { Act<string> log = Print; }
+            }
+            """,
+            [
+                "(1,8): error TCS1001: unsupported syntax: DelegateDeclaration",
+                "(5,50): error TCS1001: unsupported syntax: MethodGroupVariance",
+            ]
+        },
+        {
+            "public static class P { public static System.Action Run(System.Action a) => a - null; }",
+            ["(1,77): error TCS1001: unsupported syntax: DelegateCombine"]
+        },
+        {
+            """
+            using L = System.Collections.ArrayList;
+            using S = System.Net.Sockets;
+            public class C { L items; S::Socket socket; }
+            """,
+            [
+                "(3,18): error TCS1002: unsupported API: System.Collections.ArrayList",
+                "(3,27): error TCS1001: unsupported syntax: AliasQualifiedName",
+                "(3,30): error TCS1002: unsupported API: System.Net.Sockets.Socket",
+            ]
+        },
+    };
+
+    [Theory]
+    [MemberData(nameof(LeftOutForms))]
+    public void AFormCSharpHas_IsReportedAsLeftOut(string source, string[] expected)
+    {
+        Assert.Equal(expected, Checker.Check([source]).Errors);
+    }
+
+    // A refused declaration still declares what it declares, which the tables of the declarations and of the bodies read as they read any other:
+    // the base list and the members of a later part of a partial type, and the signature and the body of a conversion operator
+    public static TheoryData<string, string[]> DeclaredRefusedParts => new()
+    {
+        {
+            """
+            partial class X { }
+            partial class X : System.IComparable { protected int Count; }
+            """,
+            [
+                "(1,1): error TCS1001: unsupported syntax: PartialTypeDeclaration",
+                "(2,1): error TCS1001: unsupported syntax: PartialTypeDeclaration",
+                "(2,26): error TCS1002: unsupported API: System.IComparable",
+                "(2,40): error TCS1001: unsupported syntax: ProtectedMember",
+            ]
+        },
+        {
+            """
+            public class W
+            {
+                public static implicit operator long(W w) { return default; }
+            }
+            """,
+            [
+                "(3,5): error TCS1001: unsupported syntax: ConversionOperatorDeclaration",
+                "(3,37): error TCS1001: unsupported syntax: LongType (numbers are int and float)",
+                "(3,56): error TCS1001: unsupported syntax: default of long",
+            ]
+        },
+    };
+
+    [Theory]
+    [MemberData(nameof(DeclaredRefusedParts))]
+    public void ARefusedDeclaration_GoesThroughTheTablesOfWhatItDeclares(string source, string[] expected)
+    {
+        Assert.Equal(expected, Checker.Check([source]).Errors);
+    }
 }

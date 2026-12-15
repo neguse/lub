@@ -721,6 +721,8 @@ public sealed class ParamSym
     public DeclRef? Decl;
     public bool HasDefault;
     public bool IsThis;
+    // A `params` parameter, which the subset refuses: the forms of a call that only its expanded form applies to are not in the symbol table
+    public bool IsParams;
 
     public ParamSym(string name, TypeSym type)
     {
@@ -884,6 +886,9 @@ public sealed class TypeDeclSym
     public TypeDeclSym? BaseClass;
     // A --ref attribute declaration (inherits System.Attribute). Used only for name resolution
     public bool IsAttribute;
+    // A base type written on the declaration was refused (a base class, a type of the library outside the subset): what C# finds through it
+    // (members, conversions, operators, an indexer, an enumerator, the implementations of interface members) is not in the symbol table
+    public bool RefusedBase;
     public List<Symbol> Members = new List<Symbol>();
     public Dictionary<string, List<Symbol>> ByName = new Dictionary<string, List<Symbol>>();
     public List<TypeSym> Interfaces = new List<TypeSym>();

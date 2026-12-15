@@ -89,6 +89,7 @@ public static class SyntaxNodes
         else if (node is TupleSyntax) EachTuple((TupleSyntax)node, f);
         else if (node is TypeofSyntax) EachTypeof((TypeofSyntax)node, f);
         else if (node is CheckedSyntax) EachChecked((CheckedSyntax)node, f);
+        else if (node is ElementsPatternSyntax) EachElementsPattern((ElementsPatternSyntax)node, f);
         else if (node is RelPatternSyntax) EachRelPattern((RelPatternSyntax)node, f);
         else if (node is NotPatternSyntax) EachNotPattern((NotPatternSyntax)node, f);
         else if (node is AndPatternSyntax) EachAndPattern((AndPatternSyntax)node, f);
@@ -646,6 +647,14 @@ public static class SyntaxNodes
         f(node.Inner);
     }
 
+    private static void EachElementsPattern(ElementsPatternSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Elems != null)
+        {
+            foreach (var x in node.Elems) f(x);
+        }
+    }
+
     private static void EachRelPattern(RelPatternSyntax node, System.Action<Syntax> f)
     {
         f(node.Value);
@@ -713,6 +722,8 @@ public static class SyntaxNodes
         if (node is PropertySyntax propertyNode) return propertyNode.Head;
         if (node is CtorSyntax ctorNode) return ctorNode.Head;
         if (node is OperatorSyntax operatorNode) return operatorNode.Head;
+        if (node is EventSyntax eventNode) return eventNode.Head;
+        if (node is IndexerSyntax indexerNode) return indexerNode.Head;
         if (node is ArrayTypeSyntax arraytypeNode) return arraytypeNode.AtToken;
         if (node is AndPatternSyntax andpatternNode) return At(andpatternNode.Left);
         if (node is OrPatternSyntax orpatternNode) return At(orpatternNode.Left);
@@ -785,6 +796,8 @@ public static class SyntaxNodes
         if (node is CtorSyntax) return "CtorSyntax";
         if (node is CtorInitSyntax) return "CtorInitSyntax";
         if (node is OperatorSyntax) return "OperatorSyntax";
+        if (node is EventSyntax) return "EventSyntax";
+        if (node is IndexerSyntax) return "IndexerSyntax";
         if (node is ArrayTypeSyntax) return "ArrayTypeSyntax";
         if (node is TupleTypeSyntax) return "TupleTypeSyntax";
         if (node is DeconstructSyntax) return "DeconstructSyntax";
@@ -812,6 +825,7 @@ public static class SyntaxNodes
         if (node is CheckedSyntax) return "CheckedSyntax";
         if (node is VarPatternSyntax) return "VarPatternSyntax";
         if (node is DiscardPatternSyntax) return "DiscardPatternSyntax";
+        if (node is ElementsPatternSyntax) return "ElementsPatternSyntax";
         if (node is RelPatternSyntax) return "RelPatternSyntax";
         if (node is NotPatternSyntax) return "NotPatternSyntax";
         if (node is AndPatternSyntax) return "AndPatternSyntax";

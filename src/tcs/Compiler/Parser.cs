@@ -484,7 +484,7 @@ public sealed class Parser
         List<TypeParamSyntax>? typeParams = null;
         if (IsKw("delegate"))
         {
-            Unsupported(Refusal.Declaration("DelegateDeclaration", Reason.Semantic), CurPos);
+            Unsupported(Refusal.Syntax("DelegateDeclaration", Reason.Semantic), CurPos);
             Advance();
             TypeSyntax? ret = null;
             ParamListSyntax? plist = null;
@@ -687,7 +687,51 @@ public sealed class Parser
         return keyword;
     }
 
-    // A member of the type ownerName of kind ownerKind (DeclKinds), or null for a member that is read and refused
+    // The rest of an indexer after `this`: its parameters, and its accessors or its expression body
+    private void SkipIndexer()
+    {
+        if (IsP("[")) SkipBalanced("[", "]");
+        if (IsP("{")) SkipBalanced("{", "}");
+        else
+        {
+            while (!IsP(";") && CurKind != TokenKind.End) Advance();
+            Accept(";");
+        }
+    }
+
+    // An event, from its type: the field form (`event D E;`, `event D A = x, B;`) or the form with an add / remove block (`event D E { ... }`, `event D I.E { ... }`).
+    // The names it declares are kept; its type, initial values and accessors are read and not kept. Null when it has no name
+    private EventSyntax? Event(int lead, int head, int mods)
+    {
+        Type();
+        List<string>? names = null;
+        while (IsIdent())
+        {
+            string name = _t.Text[Advance()];
+            while (IsP(".") && IsIdentAt(1))
+            {
+                Advance();
+                name = name + "." + _t.Text[Advance()];
+            }
+            names = Add(names, name);
+            if (IsP("{"))
+            {
+                SkipBalanced("{", "}");
+                break;
+            }
+            while (!IsP(",") && !IsP(";") && !IsP("}") && CurKind != TokenKind.End)
+            {
+                if (IsP("(")) SkipBalanced("(", ")");
+                else if (IsP("{")) SkipBalanced("{", "}");
+                else Advance();
+            }
+            if (!Accept(",")) break;
+        }
+        Accept(";");
+        return names != null ? new EventSyntax(lead, Last, head, mods, names) : null;
+    }
+
+    // A member of the type ownerName of kind ownerKind (DeclKinds), or null for a member that is read and refused or is incomplete (Declared)
     private MemberSyntax? Member(string ownerName, int ownerKind)
     {
         int lead = _i;
@@ -730,32 +774,20 @@ public sealed class Parser
             MethodBody();
             return null;
         }
+        // A conversion operator (`implicit operator T(S s)`), which the declarations refuse: its operator is the keyword written before `operator`
         if ((mods & (Mods.Implicit | Mods.Explicit)) != 0 && IsKw("operator"))
         {
-            Unsupported(Refusal.Declaration("ConversionOperatorDeclaration", Reason.Semantic), pos);
             Advance();
-            Type();
-            Params();
-            MethodBody();
-            return null;
+            var target = Type();
+            var cps = Params();
+            var cbody = MethodBody();
+            return new OperatorSyntax(lead, Last, head, mods, target, (mods & Mods.Implicit) != 0 ? "implicit" : "explicit", cps, cbody);
         }
         if (mods != 0 && (mods & Mods.Event) != 0)
         {
             // Runtime: a delegate is one closure, with no multicast
-            Unsupported(Refusal.Declaration("EventDeclaration", Reason.Runtime), pos);
-            // Field form (`event D E;`, `event D E = x;`) or the form with an add / remove block
-            while (!IsP(";") && !IsP("}") && CurKind != TokenKind.End)
-            {
-                if (IsP("{"))
-                {
-                    SkipBalanced("{", "}");
-                    return null;
-                }
-                if (IsP("(")) SkipBalanced("(", ")");
-                else Advance();
-            }
-            Accept(";");
-            return null;
+            Unsupported(Refusal.Syntax("EventDeclaration", Reason.Runtime), pos);
+            return Event(lead, head, mods);
         }
         // ref return (outside the subset; the type is read without ref)
         if (IsKw("ref"))
@@ -783,20 +815,15 @@ public sealed class Parser
         if (IsKw("this") && IsPAt(1, "["))
         {
             bool structOwner = ownerKind == DeclKinds.Struct || ownerKind == DeclKinds.RecordStruct;
-            Unsupported(Refusal.Declaration(structOwner ? "StructMember(IndexerDeclaration)" : "member: IndexerDeclaration", Reason.Semantic), CurPos);
+            Unsupported(Refusal.Syntax(structOwner ? "StructMember(IndexerDeclaration)" : "member: IndexerDeclaration", Reason.Semantic), CurPos);
             Advance();
-            SkipBalanced("[", "]");
-            if (IsP("{")) SkipBalanced("{", "}");
-            else
-            {
-                while (!IsP(";") && CurKind != TokenKind.End) Advance();
-                Accept(";");
-            }
-            return null;
+            SkipIndexer();
+            return new IndexerSyntax(lead, Last, head, mods, "");
         }
         // Explicit interface implementation (I.M)
         int nameTok = _i;
         int namePos = CurPos;
+        // A member whose name is missing after its type is incomplete, as in C#: what follows is read as the member it would be, and it declares nothing (Declared)
         string memberName = ExpectIdent();
         // The interface name may have qualifiers and type arguments (`I<U>.F`, `A.I.M`, `IDictionary<int, T>.this[...]`)
         int ifaceSave = _i;
@@ -807,23 +834,17 @@ public sealed class Parser
         }
         if (IsP(".") && (IsIdentAt(1) || IsKwAt(1, "this")))
         {
-            Unsupported(Refusal.Declaration("ExplicitInterfaceImplementation", Reason.Semantic), namePos);
+            Unsupported(Refusal.Syntax("ExplicitInterfaceImplementation", Reason.Semantic), namePos);
             string iface = memberName;
             while (IsP(".") && (IsIdentAt(1) || IsKwAt(1, "this")))
             {
                 Advance();
                 if (IsKw("this"))
                 {
-                    // Explicitly implemented indexer: skip it
+                    // An explicitly implemented indexer: the indexer of the interface it names
                     Advance();
-                    if (IsP("[")) SkipBalanced("[", "]");
-                    if (IsP("{")) SkipBalanced("{", "}");
-                    else
-                    {
-                        while (!IsP(";") && CurKind != TokenKind.End) Advance();
-                        Accept(";");
-                    }
-                    return null;
+                    SkipIndexer();
+                    return new IndexerSyntax(lead, Last, head, mods, iface);
                 }
                 memberName = ExpectIdent();
                 if (IsP("<") && !IsGenericMethodStart())
@@ -852,7 +873,7 @@ public sealed class Parser
             var ps = Params();
             var constraints = Constraints(typeParams);
             var body = MethodBody();
-            return new MethodSyntax(lead, Last, head, mods, attrs, type, memberName, typeParams, ps, constraints, body);
+            return Declared(memberName, new MethodSyntax(lead, Last, head, mods, attrs, type, memberName, typeParams, ps, constraints, body));
         }
         if (IsP("{") || IsP("=>"))
         {
@@ -864,7 +885,7 @@ public sealed class Parser
                 var value = Expression();
                 var get = new AccessorSyntax(getFirst, Last, 0, "get", new BodySyntax(value.First, value.Last, null, value));
                 Expect(";");
-                return new PropertySyntax(lead, Last, head, mods, type, memberName, get, null, null, true);
+                return Declared(memberName, new PropertySyntax(lead, Last, head, mods, type, memberName, get, null, null, true));
             }
             AccessorSyntax? getter = null;
             AccessorSyntax? setter = null;
@@ -907,7 +928,7 @@ public sealed class Parser
                 init = VariableInitializer();
                 Expect(";");
             }
-            return new PropertySyntax(lead, Last, head, mods, type, memberName, getter, setter, init, false);
+            return Declared(memberName, new PropertySyntax(lead, Last, head, mods, type, memberName, getter, setter, init, false));
         }
         // field
         var vars = new List<VarDeclaratorSyntax>();
@@ -923,8 +944,11 @@ public sealed class Parser
             vars.Add(new VarDeclaratorSyntax(v, Last, vName, vInit));
         }
         Expect(";");
-        return new FieldSyntax(lead, Last, head, mods, attrs, type, vars);
+        return Declared(memberName, new FieldSyntax(lead, Last, head, mods, attrs, type, vars));
     }
+
+    // The member m, or null when its name is missing: the member is incomplete, and nothing declares or binds it
+    private static MemberSyntax? Declared(string name, MemberSyntax m) => name != "" ? m : null;
 
     private ExprSyntax VariableInitializer()
     {
@@ -945,7 +969,7 @@ public sealed class Parser
         return Expression();
     }
 
-    // Body of a method, a constructor or an operator: a block, an expression body, or none (`;`)
+    // Body of a method, a constructor or an operator: a block, an expression body, none (`;`), or a missing one (BodySyntax)
     private BodySyntax? MethodBody()
     {
         if (IsP("{"))
@@ -972,8 +996,10 @@ public sealed class Parser
             Expect(";");
             return new BodySyntax(arrow.First, arrow.Last, null, arrow);
         }
-        Expect(";");
-        return null;
+        if (Accept(";")) return null;
+        // Neither a body nor the `;` of a member without one: the body is missing, which is the error, and the member is not one declared without a body
+        Error("CS1003", "Syntax error, ';' expected");
+        return new BodySyntax(_i, Last, null, null);
     }
 
     // The parameters in parentheses (null when there is none)
@@ -1108,8 +1134,8 @@ public sealed class Parser
             TypeNameSyntax? alias = null;
             if (!rooted && IsPAt(1, "::") && IsIdentAt(2))
             {
-                // A name qualified with a using alias (`S::Socket`, outside the subset). Read the same as `S.Socket`
-                if (!speculative) Unsupported(Refusal.Declaration("AliasQualifiedName", Reason.Semantic), CurPos);
+                // A name qualified with a using alias (`S::Socket`, outside the subset). Read the same as `S.Socket`, which names the type in the alias target
+                if (!speculative) Unsupported(Refusal.Syntax("AliasQualifiedName", Reason.Semantic), CurPos);
                 int a = _i;
                 string aliasName = _t.Text[Advance()];
                 alias = new TypeNameSyntax(a, Last, a, aliasName, null, null, false);
@@ -1551,12 +1577,18 @@ public sealed class Parser
                     Advance();
                     targets = Add(targets, (Syntax)new DiscardPatternSyntax(t, Last));
                 }
-                else
+                else if (IsIdent())
                 {
                     // The type var is not written at the name: it has no token
                     var varType = new TypeNameSyntax(t, t - 1, t, "var", null, null, false);
-                    string name = ExpectIdent();
+                    string name = _t.Text[Advance()];
                     targets = Add(targets, (Syntax)new DeclPatternSyntax(t, Last, t, varType, name));
+                }
+                else
+                {
+                    // A target that is missing is an expression the parser could not read, as in the form without var
+                    Error("CS1001", "Identifier expected");
+                    targets = Add(targets, (Syntax)new UnsupportedSyntax(t, Last, t, "", null));
                 }
                 if (!Accept(",")) break;
             }
@@ -1998,11 +2030,12 @@ public sealed class Parser
         return false;
     }
 
-    private LambdaSyntax Lambda()
+    private ExprSyntax Lambda()
     {
         int first = _i;
         bool isStatic = AcceptKw("static");
         List<ParamSyntax>? ps = null;
+        bool missing = false;
         if (IsIdent())
         {
             int p = _i;
@@ -2025,6 +2058,7 @@ public sealed class Parser
                     TypeSyntax? type = null;
                     if (IsP("(") || IsPredefTypeKeywordAt(0) || IsIdent() && !IsPAt(1, ",") && !IsPAt(1, ")")) type = Type();
                     string name = ExpectIdent();
+                    if (type == null && name == "") missing = true;
                     ps = Add(ps, new ParamSyntax(p, Last, p, mods, null, type, name, null));
                     if (!Accept(",")) break;
                 }
@@ -2032,13 +2066,13 @@ public sealed class Parser
             Expect(")");
         }
         Expect("=>");
-        if (IsP("{"))
-        {
-            var block = Block();
-            return new LambdaSyntax(first, Last, isStatic, ps, null, block);
-        }
-        var e = Expression();
-        return new LambdaSyntax(first, Last, isStatic, ps, e, null);
+        BlockSyntax? block = null;
+        ExprSyntax? value = null;
+        if (IsP("{")) block = Block();
+        else value = Expression();
+        // A lambda with a parameter that is missing (`(x,) => x`) has no parameter list to match a delegate with: it is an expression the parser kept nothing of, as a missing argument is
+        if (missing) return new UnsupportedSyntax(first, Last, first, "", null);
+        return new LambdaSyntax(first, Last, isStatic, ps, value, block);
     }
 
     private ExprSyntax ConditionalExpression()
@@ -2256,7 +2290,7 @@ public sealed class Parser
             }
             return new UnsupportedSyntax(q, Last, q, "", null);
         }
-        // global::X.Y in an expression is read the same as X.Y (hiding a namespace with the same name as a user type is not handled)
+        // global::X.Y in an expression is the name X.Y, which lookup reads after its `global::` (SyntaxFile.AliasQualifier)
         if (IsContextual("global") && IsPAt(1, "::") && IsIdentAt(2))
         {
             Advance();
@@ -2264,8 +2298,8 @@ public sealed class Parser
         }
         else if (IsIdent() && IsPAt(1, "::") && IsIdentAt(2))
         {
-            // A name qualified with a using alias (`S::Socket.Create()`, outside the subset)
-            Unsupported(Refusal.Declaration("AliasQualifiedName", Reason.Semantic), CurPos);
+            // A name qualified with a using alias (`S::Socket.Create()`, outside the subset): the name after it is an error that is not reported
+            Unsupported(Refusal.Syntax("AliasQualifiedName", Reason.Semantic), CurPos);
             Advance();
             Advance();
         }
@@ -2301,7 +2335,9 @@ public sealed class Parser
                 }
         }
         Error("CS1525", "Invalid expression term '" + text + "'");
-        if (CurKind != TokenKind.End && !IsP(";") && !IsP(")") && !IsP("}")) Advance();
+        // A token that ends a statement or a list, separates its elements or starts a block is after the missing expression: it is left to what reads the construct around it,
+        // so a list goes on past `,` and a body starts at `{`
+        if (CurKind != TokenKind.End && !IsP(";") && !IsP(",") && !IsP(")") && !IsP("]") && !IsP("}") && !IsP("{")) Advance();
         return new UnsupportedSyntax(first, Last, first, "", null);
     }
 
@@ -2452,8 +2488,8 @@ public sealed class Parser
             Advance();
             return new NameSyntax(first, Last, k, null, true);
         }
+        // A keyword that starts no expression starts what follows it (a statement, a declaration, `else`): the missing expression is before it
         Error("CS1525", "Invalid expression term '" + k + "'");
-        Advance();
         return new UnsupportedSyntax(first, Last, first, "", null);
     }
 
@@ -2494,8 +2530,9 @@ public sealed class Parser
         var type = TryType(true);
         if (type == null)
         {
+            // A creation without the type it makes is an expression the parser could not read (not a target-typed `new()`)
             Error("CS1031", "Type expected");
-            return new NewSyntax(first, Last, null, null, null, false, false);
+            return new UnsupportedSyntax(first, Last, first, "", null);
         }
         // `new T` needs an argument list or an initializer after it, so a ? right before one is the nullable suffix (`new int?()`), not a conditional
         if (IsP("?") && (IsPAt(1, "(") || IsPAt(1, "{")))
@@ -3004,17 +3041,14 @@ public sealed class Parser
             var inner = Pattern(PatternConstant.Conditional);
             if (Accept(")")) return inner;
             _i = save;
-            // Tuple pattern (`(1, 2)`, `(Sum: var s, Count: var c)`). Skipped (pattern variables inside it are not declared)
-            Unsupported(Refusal.Declaration("TuplePattern", Reason.Semantic), CurPos);
-            SkipBalanced("(", ")");
-            return new DiscardPatternSyntax(first, Last);
+            // Tuple pattern (`(1, 2)`, `(Sum: var s, Count: var c)`)
+            Unsupported(Refusal.Syntax("TuplePattern", Reason.Semantic), CurPos);
+            return Elements(first, "(", ")");
         }
         if (IsP("["))
         {
-            Unsupported(Refusal.Declaration("ListPattern", Reason.Semantic), CurPos);
-            SkipBalanced("[", "]");
-            // A pattern without tokens, after the list
-            return new DiscardPatternSyntax(_i, Last);
+            Unsupported(Refusal.Syntax("ListPattern", Reason.Semantic), CurPos);
+            return Elements(first, "[", "]");
         }
         if (IsP("{")) return PropertyPattern(null);
         if (IsIdent() && CurText == "_")
@@ -3051,6 +3085,45 @@ public sealed class Parser
         else if (constant == PatternConstant.Coalescing) constantValue = NullCoalescing();
         else constantValue = BinaryExpression(RelationalPrec);
         return new ConstPatternSyntax(first, Last, constantValue);
+    }
+
+    // The subpatterns of a tuple pattern or a list pattern, from its open bracket on: they are kept for the variables they declare.
+    // The name of a tuple element (`Sum:`) is not kept, and a slice of a list (`..`, `.. p`) is its pattern or a discard.
+    // Brackets whose elements do not read as patterns are skipped and give a discard: what reading them reported is dropped
+    private PatternSyntax Elements(int first, string open, string close)
+    {
+        int diags = _diags.Items.Count;
+        int refused = _refused.Items.Count;
+        int lastError = _lastErrorPos;
+        Advance();
+        List<PatternSyntax>? elems = null;
+        while (!IsP(close) && CurKind != TokenKind.End)
+        {
+            if (IsIdent() && IsPAt(1, ":"))
+            {
+                Advance();
+                Advance();
+            }
+            if (IsP(".."))
+            {
+                int slice = _i;
+                Advance();
+                elems = Add(elems, IsP(",") || IsP(close) ? new DiscardPatternSyntax(slice, Last) : Pattern(PatternConstant.Conditional));
+            }
+            else elems = Add(elems, Pattern(PatternConstant.Conditional));
+            if (!Accept(",")) break;
+        }
+        if (IsP(close) && _diags.Items.Count == diags)
+        {
+            Advance();
+            return new ElementsPatternSyntax(first, Last, elems);
+        }
+        _diags.Truncate(diags);
+        _refused.Truncate(refused);
+        _lastErrorPos = lastError;
+        _i = first;
+        SkipBalanced(open, close);
+        return new DiscardPatternSyntax(first, Last);
     }
 
     // The tokens of a type pattern read as the expression of a constant: a name, a qualified name, a predefined type (null for another type, which is no expression).

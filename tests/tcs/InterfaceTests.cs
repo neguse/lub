@@ -87,6 +87,32 @@ public class InterfaceTests
             .Select(e => e[1..e.IndexOf(',')] + " " + e.Split(' ')[2].TrimEnd(':'))
             .Order()];
 
+    // The methods of one name that two interfaces an interface inherits have are one group: a call chooses among all of them
+    [Fact]
+    public void MethodsOfOneName_InTwoInheritedInterfaces_AreOneGroup()
+    {
+        var result = TestHelper.CompileAndRunVm("""
+            public interface IInteger { int Add(int i); }
+            public interface IFloat { int Add(float f); }
+            public interface INumber : IInteger, IFloat { }
+            public class N : INumber
+            {
+                public int Add(int i) => 1;
+                public int Add(float f) => 2;
+            }
+            public class T
+            {
+                public static string Test()
+                {
+                    INumber n = new N();
+                    return n.Add(1) + ":" + n.Add(1.5f);
+                }
+            }
+            """,
+            "T.Test()");
+        Assert.Equal("1:2", result);
+    }
+
     [Fact]
     public void Interface_ClassImplementation()
     {

@@ -148,8 +148,8 @@ public sealed class Session
                 }
                 // Once there are no files left to reparse, gather them in the same step
                 Gather();
-                _phase = HasSyntaxError(_c!.Diags) ? PhaseEmit : PhaseDeclare;
-                _declareMark = _c.Diags.Items.Count;
+                _phase = PhaseDeclare;
+                _declareMark = _c!.Diags.Items.Count;
                 return false;
             case PhaseDeclare:
                 _declarer = new Declarer(_c!);
@@ -167,7 +167,6 @@ public sealed class Session
                 AnalyzeFlow(_c!, binder.Flows);
                 if (KeepDeclarations) Binder = binder;
                 DropUnusedLibraries(_c!, _declareMark);
-                if (HasUndeclared(_c!.Diags)) DropCSharpErrorsFrom(_c.Diags, _declareMark);
                 _phase = PhaseEmit;
                 return false;
             case PhaseEmit:
@@ -267,10 +266,6 @@ public sealed class Session
         }
     }
 
-    // A text that does not parse is not declared or bound. The parser keeps no node for what it could not read, and the gaps would
-    // be reported again as names, types and bodies that are missing
-    private static bool HasSyntaxError(Diagnostics diags) => diags.CSharpErrorSince(0);
-
     // A library the program does not use is not a part of it, so what declaring that library reports (from mark on) is not reported.
     // A global type of the program can take a name the library's signatures write (a `Dictionary<K, V>` of its own), which a compile that uses the library reports
     private static void DropUnusedLibraries(Compilation c, int mark)
@@ -287,69 +282,6 @@ public sealed class Session
             kept.Add(d);
         }
         c.Diags.Items = kept;
-    }
-
-    // Whether a refusal kept out of the symbol table what the refused form declares (the members of another part of a partial type,
-    // a base class, operators, events, the expanded form of params, the variables of a pattern, the value of a constant)
-    private static bool HasUndeclared(Diagnostics diags)
-    {
-        foreach (var d in diags.Items)
-        {
-            if (d.Row != null && d.Row.Undeclared) return true;
-        }
-        return false;
-    }
-
-    // Then a lookup, conversion, overload or implementation check can miss what C# has, so the C# errors of such misses
-    // (reported from mark on, by declaration and binding) are not reported
-    private static void DropCSharpErrorsFrom(Diagnostics diags, int mark)
-    {
-        var kept = new List<Diagnostic>();
-        for (int i = 0; i < diags.Items.Count; i++)
-        {
-            var d = diags.Items[i];
-            if (i >= mark && IsCascadeError(d.Code))
-            {
-                if (d.IsError) diags.ErrorCount--;
-                continue;
-            }
-            kept.Add(d);
-        }
-        diags.Items = kept;
-    }
-
-    // The C# errors of a miss: name lookup, member, overload, conversion, operator, constant, reachability, interface implementation
-    private static bool IsCascadeError(string code)
-    {
-        switch (code)
-        {
-            case "CS0019":
-            case "CS0021":
-            case "CS0022":
-            case "CS0023":
-            case "CS0029":
-            case "CS0030":
-            case "CS0103":
-            case "CS0117":
-            case "CS0123":
-            case "CS0150":
-            case "CS0161":
-            case "CS0165":
-            case "CS0234":
-            case "CS0246":
-            case "CS0266":
-            case "CS0305":
-            case "CS0428":
-            case "CS0535":
-            case "CS0815":
-            case "CS1061":
-            case "CS1501":
-            case "CS1503":
-            case "CS1579":
-            case "CS1660":
-                return true;
-        }
-        return false;
     }
 
     private void Finish()

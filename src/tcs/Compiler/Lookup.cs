@@ -78,6 +78,10 @@ public sealed class Lookup
         string name = e.Name;
         // Built-in type names, as in int.Parse
         if (e.Predef) return new Found(RefKind.Type, PredefStatic(name, e));
+        string qualifier = _b.File!.AliasQualifier(e);
+        if (qualifier == "global") return Rooted(e);
+        // A name qualified with a using alias, which the parser refused: an error without a report
+        if (qualifier != "") return new Found(RefKind.Error, TypeSym.ErrorType);
         if (e.TypeArgs == null)
         {
             var l = _b.LookupLocal(name, e);
@@ -108,6 +112,13 @@ public sealed class Lookup
                 return f;
             }
             cur = cur.Outer;
+        }
+        // The top-level statements are a part of the partial type Program: its members are named there without a type, as in a static member of it
+        var program = _b.Type == null ? TopLevelProgram() : null;
+        if (program != null)
+        {
+            var members = program.Lookup(name);
+            if (members != null) return MemberRef(e, null, program, members, false, true);
         }
         // Types
         var tsym = _d.LookupTypeByName(name, TypeArgCount(e), _b.Scope!);
@@ -146,8 +157,48 @@ public sealed class Lookup
         if (bclKey != null) return new Found(RefKind.Type, _c.Interner.Bcl(bclKey));
         // namespace
         if (_c.Namespaces.Contains(name) || name == "System" || name == "TinySystem") return new Found(RefKind.Namespace, TypeSym.ErrorType);
-        Error("CS0103", "The name '" + name + "' does not exist in the current context", e);
+        // Every type inherits the members of object, which the subset leaves out
+        if (_b.Type != null && e.TypeArgs == null && IsObjectMemberName(name))
+        {
+            string? owner = BclOwnerOf(_b.Type.SelfType(), false, name);
+            Refuse(Refusal.Api((owner ?? "object") + "." + name, Reason.Runtime), e);
+            return new Found(RefKind.Error, TypeSym.ErrorType);
+        }
+        // A name of a member that a refused base of the type or of a type it is nested in has: an error without a report
+        if (!InRefusedBase()) Error("CS0103", "The name '" + name + "' does not exist in the current context", e);
         return new Found(RefKind.Error, TypeSym.ErrorType);
+    }
+
+    // A name written after `global::`: a type or a namespace of the global namespace, which no local or member of the name hides
+    private Found Rooted(NameSyntax e)
+    {
+        TypeDeclSym? t;
+        if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(e.Name, TypeArgCount(e)), out t) && t.Outer == null)
+        {
+            _c.UseLibrary(_b.File!, t);
+            return new Found(RefKind.Type, _c.Interner.OfDecl(t, TypeArgsOf(e)));
+        }
+        if (_c.Namespaces.Contains(e.Name) || e.Name == "System" || e.Name == "TinySystem") return new Found(RefKind.Namespace, TypeSym.ErrorType);
+        Error("CS0400", "The type or namespace name '" + e.Name + "' could not be found in the global namespace", e);
+        return new Found(RefKind.Error, TypeSym.ErrorType);
+    }
+
+    // Whether the type being bound, or a type it is nested in, has a refused base (TypeDeclSym.RefusedBase)
+    private bool InRefusedBase()
+    {
+        for (var t = _b.Type; t != null; t = t.Outer)
+        {
+            if (t.RefusedBase) return true;
+        }
+        return false;
+    }
+
+    // The partial type Program that a source of the program declares in the global namespace (null: none). C# makes the top-level statements a member of it
+    private TypeDeclSym? TopLevelProgram()
+    {
+        TypeDeclSym? t;
+        if (!_c.TypesByFullName.TryGetValue("Program", out t) || (t.Modifiers & Mods.Partial) == 0 || t.IsRef || _c.File(t.Decl).IsLibrary) return null;
+        return t;
     }
 
     /// <summary>単純名か member access の e に書いた型引数 (無ければ null)。</summary>
@@ -245,6 +296,43 @@ public sealed class Lookup
             if (!m.IsStatic && !m.IsConst && m.Kind != SymKind.EnumMember) return false;
         }
         return true;
+    }
+
+    // The methods named name of the interfaces t inherits, each from the nearest interface on its path that has the name.
+    // A method that one of them hides (it is of an interface another one inherits) is not one of them, as C# hides it on every path
+    private static List<Symbol> InheritedMethods(TypeDeclSym t, string name)
+    {
+        var found = new List<Symbol>();
+        CollectInheritedMethods(t, name, found);
+        var visible = new List<Symbol>();
+        foreach (var m in found)
+        {
+            bool hidden = false;
+            foreach (var other in found)
+            {
+                if (other.Owner != m.Owner && other.Owner!.Implements(m.Owner!)) hidden = true;
+            }
+            if (!hidden) visible.Add(m);
+        }
+        return visible;
+    }
+
+    private static void CollectInheritedMethods(TypeDeclSym t, string name, List<Symbol> into)
+    {
+        foreach (var i in t.Interfaces)
+        {
+            if (i.Decl == null) continue;
+            List<Symbol>? own;
+            if (!i.Decl.ByName.TryGetValue(name, out own))
+            {
+                CollectInheritedMethods(i.Decl, name, into);
+                continue;
+            }
+            foreach (var m in own)
+            {
+                if (m.Kind == SymKind.Method && !into.Contains(m)) into.Add(m);
+            }
+        }
     }
 
     private static bool HasInheritedMember(TypeDeclSym t, string name)
@@ -382,6 +470,8 @@ public sealed class Lookup
     {
         // A type that is an error (or a BCL type outside the subset, refused where it was named) has no members to miss
         if (rt.IsError) return OfBclType(e, rt, name);
+        // A name that is missing (`x.`, which the parser reported) names no member to miss
+        if (name == "") return new Found(RefKind.Error, TypeSym.ErrorType);
         if (rt.Kind == TypeKind.Tuple && !isStatic)
         {
             var el = TupleElement(rt, name);
@@ -449,7 +539,9 @@ public sealed class Lookup
             }
             if (rt.Kind == TypeKind.Interface && !isStatic)
             {
-                // Members of inherited interfaces
+                // Members of inherited interfaces. The methods of the name in all of them are one group: two interfaces it inherits can each have some
+                var inherited = InheritedMethods(rt.Decl, name);
+                if (inherited.Count > 1 && inherited[0].Owner != inherited[inherited.Count - 1].Owner) return Group(inherited, false);
                 foreach (var bi in rt.Decl.Interfaces)
                 {
                     if (bi.Decl != null && (bi.Decl.Lookup(name) != null || HasInheritedMember(bi.Decl, name))) return Member(e, recvType, bi, name, false);
@@ -475,7 +567,8 @@ public sealed class Lookup
         }
         string? bclOwner = BclOwnerOf(rt, isStatic, name);
         if (bclOwner != null) Refuse(Refusal.Api(bclOwner + "." + name + (bclOwner == "string" ? StringApiHint(name) : ""), Reason.Runtime), e);
-        else Error("CS1061", "'" + rt.Display() + "' does not contain a definition for '" + name + "'", e);
+        // A member that a refused base of the type has: an error without a report
+        else if (!TypeFacts.HasRefusedBase(rt)) Error("CS1061", "'" + rt.Display() + "' does not contain a definition for '" + name + "'", e);
         // For BCL members whose value type is known, keep the type so the following expression can be checked too (.Length of string.Empty etc.)
         return new Found(RefKind.Error, bclOwner == "string" && name == "Empty" ? TypeSym.StringType : TypeSym.ErrorType);
     }

@@ -298,7 +298,9 @@ public sealed class PatternBinder
                     _b.DropRefusals(refused, refusedHere, refusals);
                     _b.DropTemps(temps);
                     bool host = IsHostEnumMember(given);
-                    if (value.Const == null && !host) Error("CS0150", "A constant value is expected", relational.Value);
+                    // A constant as a double, which the subset refuses where its type is written, has no value here: the pattern has no node, and is not reported
+                    if (value.Const == null && given.Const != null && target.Kind == TypeKind.Double) _b.Fail("constant of " + target.Name);
+                    else if (value.Const == null && !host && !value.Type.IsError) Error("CS0150", "A constant value is expected", relational.Value);
                     // NaN compares false with every value, so a relational pattern cannot use it as its bound
                     else if (value.Const != null && value.Const.IsNaN()) Error("CS8782", "Relational patterns may not be used for a floating-point NaN.", relational.Value);
                     if (!target.IsNumeric && target.Kind != TypeKind.Enum && !target.IsError) Error("CS8781", "Relational patterns may not be used for a value of type '" + target.Display() + "'", p);
@@ -358,6 +360,17 @@ public sealed class PatternBinder
                         r.Local = l;
                     }
                     return r;
+                }
+            case ElementsPatternSyntax elements:
+                {
+                    // A tuple or a list pattern, which the parser refused: its subpatterns declare their variables, against an input whose type is an error,
+                    // and the pattern has no node
+                    if (elements.Elems != null)
+                    {
+                        foreach (var element in elements.Elems) Pattern(element, TypeSym.ErrorType, false, false);
+                    }
+                    _b.Fail("tuple or list pattern");
+                    return new Pat(p, PatKind.Discard, input);
                 }
         }
         Error("CS8504", "Pattern is not supported", p);
@@ -605,7 +618,9 @@ public sealed class PatternBinder
         if (c == null && p.HostValue != null) c = ConstValue.OfInt(p.HostValue.I);
         if (c == null || !IsPlain(input))
         {
-            _b.Refuse("pattern constant on " + input.Name, value);
+            // A constant the parser kept nothing of (`o is ;`) was reported where it is
+            if (x is UnsupportedSyntax) _b.Fail("pattern constant on " + input.Name);
+            else _b.Refuse("pattern constant on " + input.Name, value);
             return null;
         }
         var held = TypeFacts.UnwrapNullable(input);

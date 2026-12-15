@@ -25,6 +25,32 @@ public sealed class OperatorBinder
         return new BoundBad(type, origin);
     }
 
+    // Whether the operand type t, or a constraint of the type parameter t, declares the operator name (op_Addition) as a declaration the subset refused:
+    // an operator it has no row for, or one of an interface. The operation that C# gives it has no node, and is not reported (the declaration was)
+    private bool RefusedOperator(TypeSym t, string name)
+    {
+        var held = TypeFacts.UnwrapNullable(t);
+        if (held.Decl != null) return DeclaresRefusedOperator(held.Decl, name);
+        var cs = _b.Conv.ConstraintsOf(held);
+        if (cs == null) return false;
+        foreach (var c in cs)
+        {
+            if (c.Decl != null && DeclaresRefusedOperator(c.Decl, name)) return true;
+        }
+        return false;
+    }
+
+    private static bool DeclaresRefusedOperator(TypeDeclSym d, string name)
+    {
+        var ops = d.Lookup(name);
+        if (ops == null) return false;
+        foreach (var o in ops)
+        {
+            if (o.Operator != "" && (d.IsInterface || !Declarer.IsSupportedOperator(o.Operator, o.ParamCount))) return true;
+        }
+        return false;
+    }
+
     // ---- Unary ----
 
     public Operand Unary(UnarySyntax e)
@@ -45,6 +71,7 @@ public sealed class OperatorBinder
         else a = _b.Exprs.Synthesize(e.Operand);
         var t = a.Type;
         if (t.IsError) return UnaryDone(e, a, t, null, null, origin);
+        if (RefusedOperator(t, "op_" + Declarer.OperatorName(op, 1))) return _b.Bad(TypeSym.ErrorType, origin);
         if (t.Kind == TypeKind.Nullable && (op == "-" || op == "!" || op == "~" || op == "+"))
         {
             // Lifted unary operators
@@ -164,6 +191,7 @@ public sealed class OperatorBinder
         var origin = _b.Pos(e);
         var target = _b.Lvalues.Target(operand);
         var t = target.Type;
+        if (RefusedOperator(t, "op_" + Declarer.OperatorName(text, 1))) return _b.Bad(t, origin);
         if (!t.IsError && !(t.IsNumeric || t.Kind == TypeKind.Enum) && !(t.Kind == TypeKind.Nullable && t.Elem.IsNumeric))
             Error("CS0023", "Operator '" + text + "' cannot be applied to operand of type '" + t.Display() + "'", e);
         if (_b.Refusable) RefuseStep(e, t);
@@ -233,8 +261,9 @@ public sealed class OperatorBinder
         var rt = b.Type;
         if (lt.IsError || rt.IsError)
             return Done(e, x, y, a, b, op == "==" || op == "!=" || op == "<" || op == ">" || op == "<=" || op == ">=" ? TypeSym.BoolType : TypeSym.ErrorType, null, null, origin, afterA, afterB);
-        // Delegate combination (multicast) is not mapped
-        if ((op == "+" || op == "-") && lt.Kind == TypeKind.Delegate && (rt.Kind == TypeKind.Delegate || rt.Kind == TypeKind.MethodGroup || rt.Kind == TypeKind.Lambda))
+        // Delegate combination (multicast) is not mapped; null is the delegate of no method
+        if ((op == "+" || op == "-") && (lt.Kind == TypeKind.Delegate && (rt.Kind == TypeKind.Delegate || rt.Kind == TypeKind.MethodGroup || rt.Kind == TypeKind.Lambda || rt.Kind == TypeKind.Null)
+            || lt.Kind == TypeKind.Null && rt.Kind == TypeKind.Delegate))
         {
             _c.Refuse(Refusal.Syntax("DelegateCombine", Reason.Runtime), _b.File!, e);
             return Done(e, x, y, a, b, lt, null, null, origin, afterA, afterB);
@@ -252,6 +281,8 @@ public sealed class OperatorBinder
                 return Done(e, x, y, a, b, cand.Type.Subst(oa, null), cand, null, origin, afterA, afterB);
             }
         }
+        string opName = "op_" + Declarer.OperatorName(op, 2);
+        if (RefusedOperator(lt, opName) || RefusedOperator(rt, opName)) return _b.Bad(TypeSym.ErrorType, origin);
         switch (op)
         {
             case "+":
@@ -535,8 +566,9 @@ public sealed class OperatorBinder
         }
         if (!lt.IsNullable)
         {
-            Error("CS0019", "Operator '??' cannot be applied to operands of type '" + lt.Display() + "'", e);
             b = _b.Exprs.Synthesize(e.Right);
+            // As for the other binary operators, an operand that is an error has no type to report the operator with
+            if (!b.Type.IsError) Error("CS0019", "Operator '??' cannot be applied to operands of type '" + lt.Display() + "'", e);
             return Done(e, x, b, a, b, lt, null, null, origin, afterA, _b.Temps.Count);
         }
         var inner = lt.Kind == TypeKind.Nullable ? lt.Elem : lt;
@@ -880,9 +912,10 @@ public sealed class OperatorBinder
         }
         if (op == "??=")
         {
-            if (!tt.IsNullable && !tt.IsError) Error("CS0019", "Operator '??=' cannot be applied to operand of type '" + tt.Display() + "'", e);
             var inner = tt.Kind == TypeKind.Nullable ? tt.Elem : tt;
             var fallback = _b.Exprs.Bind(e.Value, inner);
+            // As for `??`, an operand that is an error has no type to report the operator with
+            if (!tt.IsNullable && !tt.IsError && !fallback.Type.IsError) Error("CS0019", "Operator '??=' cannot be applied to operand of type '" + tt.Display() + "'", e);
             // The value of a ??= b (b also T?) is T?
             var type = tt.Kind == TypeKind.Nullable && fallback.Type.Kind == TypeKind.Nullable ? tt : inner;
             fallback = _b.Conv.Coerce(fallback, type, e.Value);

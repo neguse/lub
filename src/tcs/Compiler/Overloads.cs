@@ -157,8 +157,12 @@ public sealed class Overloads
             applicable.Add(m);
             inferred.Add(margs);
         }
+        // An argument the parser kept nothing of leaves the call nothing to choose by, and that was reported (CallBinder.HasErrorArg)
+        if (applicable.Count == 0 && CallBinder.HasErrorArg(args.Args)) return null;
         if (applicable.Count == 0)
         {
+            // What a refused declaration gives the call is not in the symbol table: no method is chosen, and nothing is reported
+            if (AppliesThroughRefused(cands, args, recvType)) return null;
             string name = cands.Count > 0 ? cands[0].Name : "?";
             if (cands.Count > 0 && cands[0].Kind == SymKind.Ctor) name = cands[0].Owner != null ? cands[0].Owner!.Name : "?";
             bool anyArity = false;
@@ -189,6 +193,7 @@ public sealed class Overloads
             if (i == best) continue;
             if (Better(applicable[best], applicable[i], args, recvType, inferred[best], inferred[i]) <= 0)
             {
+                if (CallBinder.HasErrorArg(args.Args)) return null;
                 Error("CS0121", "The call is ambiguous between the following methods or properties: '" + applicable[best].Name + "'", at);
                 return null;
             }
@@ -202,6 +207,28 @@ public sealed class Overloads
         }
         args.TypeArgs = inferred[best];
         return chosen;
+    }
+
+    // Whether a candidate can apply to the arguments through a declaration the subset refused: in the expanded form of its `params` parameter,
+    // or with an argument that converts to its parameter only through a refused base or a conversion operator (TypeFacts.ConvertsThroughRefused)
+    private static bool AppliesThroughRefused(List<Symbol> cands, ArgList args, TypeSym? recvType)
+    {
+        int n = args.Count;
+        foreach (var m in cands)
+        {
+            if (m.Params == null) continue;
+            foreach (var p in m.Params)
+            {
+                if (p.IsParams) return true;
+            }
+            if (n > m.ParamCount) continue;
+            for (int i = 0; i < n; i++)
+            {
+                var a = args.Ops[i];
+                if (a.IsBound && a.Type != null && TypeFacts.ConvertsThroughRefused(a.Type, m.Params[i].Type.Subst(recvType != null ? recvType.Args : null, null))) return true;
+            }
+        }
+        return false;
     }
 
     // If the name of a built-in method (or a TinySystem.Linq extension method) exists in the .NET BCL, the display name of the type that declares it
@@ -581,7 +608,13 @@ public sealed class Overloads
     // ---- Function values and operators ----
 
     // Method matching a delegate signature (same parameter types; return value the same or a reference conversion)
-    public Symbol? FindMethodForDelegate(List<Symbol> cands, TypeSym del)
+    public Symbol? FindMethodForDelegate(List<Symbol> cands, TypeSym del) => MethodForDelegate(cands, del, false);
+
+    /// <summary>cands のうち、delegate の型 del の parameter を、参照の変換で受け取る parameter を持つ method (C# の method group の variance)。subset はこの変換を持たない。</summary>
+    public Symbol? FindMethodForDelegateByVariance(List<Symbol> cands, TypeSym del) => MethodForDelegate(cands, del, true);
+
+    // variance: a parameter of the method can take the delegate's by an implicit reference conversion
+    private Symbol? MethodForDelegate(List<Symbol> cands, TypeSym del, bool variance)
     {
         foreach (var m in cands)
         {
@@ -589,7 +622,10 @@ public sealed class Overloads
             bool ok = true;
             for (int i = 0; i < m.ParamCount; i++)
             {
-                if (m.Params![i].Type.Canon != del.Args[i].Canon || m.Params[i].IsOut) ok = false;
+                var p = m.Params![i].Type;
+                var d = del.Args[i];
+                bool fits = p.Canon == d.Canon || variance && p.IsReferenceLike && d.IsReferenceLike && _b.Conv.IsImplicitlyConvertible(d, p);
+                if (!fits || m.Params[i].IsOut) ok = false;
             }
             if (!ok) continue;
             if (m.Type.Canon != del.Ret!.Canon && !(del.Ret!.Kind == TypeKind.Void) && !(m.Type.IsReferenceLike && _b.Conv.IsImplicitlyConvertible(m.Type, del.Ret))) continue;

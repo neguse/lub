@@ -119,9 +119,20 @@ public sealed record CtorSyntax(int First, int Last, int Head, int Mods, string 
 // `: this(...)` or `: base(...)` (Keyword is "" when neither was written), from the `:`
 public sealed record CtorInitSyntax(int First, int Last, string Keyword, List<ArgSyntax>? Args) : Syntax;
 
-// A user-defined operator (`public static V operator +(V a, V b)`)
+// A user-defined operator (`public static V operator +(V a, V b)`), and a conversion operator (`public static implicit operator V(int n)`), whose Op is
+// `implicit` or `explicit` and whose Return is the type it converts to
 // At: Head
 public sealed record OperatorSyntax(int First, int Last, int Head, int Mods, TypeSyntax Return, string Op, List<ParamSyntax>? Params, BodySyntax? Body) : MemberSyntax;
+
+// An event (`event D E;`, `event D A = x, B;`, `event D E { add { } remove { } }`): the names it declares (`I.E` for an explicit implementation).
+// Its type, initial values and accessors are read and not kept
+// At: Head
+public sealed record EventSyntax(int First, int Last, int Head, int Mods, List<string> Names) : MemberSyntax;
+
+// An indexer (`T this[int i] { get; set; }`). Interface is the interface an explicit implementation names (`I.this[...]`), and "" for another indexer.
+// Its type, parameters and accessors are read and not kept
+// At: Head
+public sealed record IndexerSyntax(int First, int Last, int Head, int Mods, string Interface) : MemberSyntax;
 
 // A parameter of a method, a constructor, an operator, a record, a delegate or a lambda (Type is null for a lambda parameter without one),
 // and an element of a tuple type (Name is "" when it has none). Mods has out, ref, in, this, params, readonly
@@ -129,6 +140,7 @@ public sealed record OperatorSyntax(int First, int Last, int Head, int Mods, Typ
 public sealed record ParamSyntax(int First, int Last, int Head, int Mods, List<AttributeSyntax>? Attrs, TypeSyntax? Type, string Name, ExprSyntax? Default) : Syntax;
 
 // The body of a method, a constructor, an operator or an accessor: a block, or the expression after `=>` (Arrow). It does not have the `=>` and the `;`
+// A body that is missing (neither a body nor `;` is written where it goes) has neither and no tokens: the parser reported it, and the member is not one without a body
 public sealed record BodySyntax(int First, int Last, BlockSyntax? Block, ExprSyntax? Arrow) : Syntax;
 
 // ---- types ----
@@ -323,8 +335,12 @@ public sealed record DeclPatternSyntax(int First, int Last, int AtToken, TypeSyn
 // `var x` as a pattern
 public sealed record VarPatternSyntax(int First, int Last, string Name) : PatternSyntax;
 
-// `_`; also a pattern the parser reported and skipped (a tuple pattern, a list pattern)
+// `_`; also a tuple or a list pattern whose elements the parser could not read as patterns, which it reported and skipped
 public sealed record DiscardPatternSyntax(int First, int Last) : PatternSyntax;
+
+// A tuple pattern `(p, Name: q)` or a list pattern `[p, .. q]`, which the parser reports: their subpatterns, kept for the variables they declare
+// (a slice is its pattern, or a discard)
+public sealed record ElementsPatternSyntax(int First, int Last, List<PatternSyntax>? Elems) : PatternSyntax;
 
 // `< e`, `<= e`, `> e`, `>= e`
 public sealed record RelPatternSyntax(int First, int Last, string Op, ExprSyntax Value) : PatternSyntax;
@@ -554,6 +570,9 @@ public sealed class SyntaxFile
 
     // Whether a name is written as a verbatim identifier (`@name`). Its text is the same either way; only a rule that depends on how the name is spelled reads this
     public bool Verbatim(NameSyntax n) => Source.Bytes[Tokens.Start[n.First]] == '@';
+
+    // What a simple name of an expression is qualified with: `global` for `global::N`, the alias A for `A::N` (the parser reads the name alone and refuses an alias), "" for none
+    public string AliasQualifier(NameSyntax n) => n.First >= 2 && Tokens.Kind[n.First - 1] == TokenKind.Punct && Tokens.Text[n.First - 1] == "::" ? Tokens.Text[n.First - 2] : "";
 
     // Whether the null-forgiving `x!` is written right after the expression. It has no runtime meaning; it is kept for the C# rules on where `!` may be written.
     // It follows a primary or a postfix expression: after an operator's expression, the `!` is its last operand's

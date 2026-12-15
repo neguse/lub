@@ -186,6 +186,30 @@ public static class TypeFacts
         return r;
     }
 
+    // Whether the declaration of t, or of the T of a `T?`, has a refused base (TypeDeclSym.RefusedBase): a lookup on it that misses can miss what C# finds through that base
+    public static bool HasRefusedBase(TypeSym t)
+    {
+        var d = UnwrapNullable(t).Decl;
+        return d != null && d.RefusedBase;
+    }
+
+    // Whether t, or the T of a `T?`, declares a conversion operator, which the subset refuses (its declaration still declares it)
+    public static bool DeclaresConversion(TypeSym t)
+    {
+        var d = UnwrapNullable(t).Decl;
+        return d != null && (d.Lookup("op_Implicit") != null || d.Lookup("op_Explicit") != null);
+    }
+
+    // The name of the member an indexer (`this[...]`) declares, which the subset refuses where it is written: one member of the error type for all the indexers of a type
+    public const string IndexerName = "this[]";
+
+    // Whether t declares an indexer
+    public static bool DeclaresIndexer(TypeSym t) => t.Decl != null && t.Decl.Lookup(IndexerName) != null;
+
+    // Whether a conversion from `from` to `to` that the table of conversions does not have can be one a refused declaration gives:
+    // through a refused base of either type, or by a conversion operator either declares. Such a miss is an error without a report
+    public static bool ConvertsThroughRefused(TypeSym from, TypeSym to) => HasRefusedBase(from) || HasRefusedBase(to) || DeclaresConversion(from) || DeclaresConversion(to);
+
     // Whether the type declares ToString()
     public static bool HasToStringOverride(TypeSym t)
     {

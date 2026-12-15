@@ -308,7 +308,8 @@ public sealed class StatementBinder
                 l.IsConst = true;
                 if (v.Init == null) Error("CS0145", "A const field requires a value to be provided", v);
                 else if (init.Const != null) l.ConstVal = init.Const;
-                else if (t.Kind != TypeKind.Double && !t.IsError && t.CanBeConst) Error("CS0133", "The expression being assigned to '" + v.Name + "' must be constant", v);
+                // A value that is an error (one the parser could not read included) was reported where it is, and is no value to require constant
+                else if (t.Kind != TypeKind.Double && !t.IsError && t.CanBeConst && !IsError(init)) Error("CS0133", "The expression being assigned to '" + v.Name + "' must be constant", v);
             }
             if (v.Init == null && !l.IsConst) BinderState.Track(l);
             // The declarator is written before its initializer
@@ -321,6 +322,8 @@ public sealed class StatementBinder
             acc.Add(new BoundLocalDecl(l, v.Init != null ? _b.Val(init, v.Init) : null, display ? LocalDisplayType(s, l.Type) : l.Type, origin));
         }
     }
+
+    private static bool IsError(Operand value) => value.IsBound && value.Type.IsError;
 
     // A reference-type local declared with var gets a nullable annotation in a #nullable enable context (as Roslyn displays it)
     private TypeSym LocalDisplayType(LocalDeclSyntax decl, TypeSym t)
@@ -338,6 +341,17 @@ public sealed class StatementBinder
 
     // The number of targets of a list of deconstruction targets
     private static int TargetCount(Syntax list) => list is DeconstructSyntax d && d.Targets != null ? d.Targets.Count : 0;
+
+    // Whether a list of deconstruction targets has an expression the parser kept nothing of, as the missing one of `(a, b,)`: the list has no count to check (CallBinder.HasErrorArg)
+    private static bool HasErrorTarget(Syntax list)
+    {
+        if (!(list is DeconstructSyntax d) || d.Targets == null) return false;
+        foreach (var t in d.Targets)
+        {
+            if (t is UnsupportedSyntax) return true;
+        }
+        return false;
+    }
 
     // Type of a deconstruction target (the declared type for a declaration, null for anything else)
     private TypeSym? TargetType(Syntax t)
@@ -398,7 +412,7 @@ public sealed class StatementBinder
             foreach (var p in vt.Decl.RecordParams) elems.Add(p.Type.Subst(vt.Args, null));
         }
         else if (!vt.IsError) _c.Refuse(Refusal.Syntax("deconstruction of " + vt.Display(), Reason.Semantic), _b.File!, targets);
-        if (elems != null && elems.Count != count) Error("CS8132", "Cannot deconstruct into " + count + " variables", targets);
+        if (elems != null && elems.Count != count && !HasErrorTarget(targets)) Error("CS8132", "Cannot deconstruct into " + count + " variables", targets);
         if (_b.Refusable) _b.RefuseDouble(targets, vt, null, null);
         var bound = new DeconstructTarget(targets);
         bound.Items = new List<DeconstructTarget>();
@@ -458,7 +472,7 @@ public sealed class StatementBinder
                 {
                     bool isVar = IsVarName(decl.Type);
                     var lt = isVar ? et : _d.ResolveType(decl.Type, _b.Scope!);
-                    if (!isVar && !_b.Conv.IsImplicitlyConvertible(et, lt)) Error("CS0029", "Cannot implicitly convert type '" + et.Display() + "' to '" + lt.Display() + "'", tgt);
+                    if (!isVar && !_b.Conv.IsImplicitlyConvertible(et, lt)) NoConversion(et, lt, tgt);
                     var l = new LocalSym(decl.Name, lt);
                     _b.Declare(tgt, l, !isVar);
                     bound.Local = l;
@@ -472,7 +486,7 @@ public sealed class StatementBinder
                     bound.Items = new List<DeconstructTarget>();
                     if (et.Kind != TypeKind.Tuple || et.Args!.Count != count)
                     {
-                        if (!et.IsError) _c.Refuse(Refusal.Syntax("nested deconstruction of " + et.Display(), Reason.Semantic), _b.File!, tgt);
+                        if (!et.IsError && !HasErrorTarget(nested)) _c.Refuse(Refusal.Syntax("nested deconstruction of " + et.Display(), Reason.Semantic), _b.File!, tgt);
                         return bound;
                     }
                     bound.Type = et;
@@ -484,8 +498,16 @@ public sealed class StatementBinder
         // Any other target is an expression
         bound.Place = _b.Lvalues.Target((ExprSyntax)tgt);
         bound.End = _b.Temps.Count;
-        if (!_b.Conv.IsImplicitlyConvertible(et, bound.Place.Type)) Error("CS0029", "Cannot implicitly convert type '" + et.Display() + "' to '" + bound.Place.Type.Display() + "'", tgt);
+        if (!_b.Conv.IsImplicitlyConvertible(et, bound.Place.Type)) NoConversion(et, bound.Place.Type, tgt);
         return bound;
+    }
+
+    // A value of the type from that does not convert implicitly to the type to of where it goes (at). A conversion a refused declaration can give
+    // has no node, and is not reported (the declaration was)
+    private void NoConversion(TypeSym from, TypeSym to, Syntax at)
+    {
+        if (TypeFacts.ConvertsThroughRefused(from, to)) _b.Fail("conversion from " + from.Name + " to " + to.Name);
+        else Error("CS0029", "Cannot implicitly convert type '" + from.Display() + "' to '" + to.Display() + "'", at);
     }
 
     // A tuple written on the right gives each target its own element
@@ -741,7 +763,9 @@ public sealed class StatementBinder
             case TypeKind.Error:
                 break;
             default:
-                Error("CS1579", "foreach statement cannot operate on variables of type '" + ct.Display() + "'", s.Collection);
+                // The enumerator of a type with a refused base can be its base's: the loop has no node, and is not reported (the base was)
+                if (TypeFacts.HasRefusedBase(ct)) _b.Fail("foreach over " + ct.Name);
+                else Error("CS1579", "foreach statement cannot operate on variables of type '" + ct.Display() + "'", s.Collection);
                 break;
         }
         int afterCollection = _b.Temps.Count;
@@ -767,7 +791,7 @@ public sealed class StatementBinder
                     if (nm.Type != null)
                     {
                         var declared = _d.ResolveType(nm.Type, _b.Scope!);
-                        if (!_b.Conv.IsImplicitlyConvertible(lt, declared)) Error("CS0029", "Cannot implicitly convert type '" + lt.Display() + "' to '" + declared.Display() + "'", nm);
+                        if (!_b.Conv.IsImplicitlyConvertible(lt, declared)) NoConversion(lt, declared, nm);
                         lt = declared;
                     }
                 }
@@ -783,7 +807,12 @@ public sealed class StatementBinder
             if (!IsVarName(s.Type))
             {
                 vt = _d.ResolveType(s.Type!, _b.Scope!);
-                if (!_b.Conv.IsExplicitlyConvertible(elem, vt)) Error("CS0030", "Cannot convert type '" + elem.Display() + "' to '" + vt.Display() + "'", s);
+                if (!_b.Conv.IsExplicitlyConvertible(elem, vt))
+                {
+                    // A conversion a refused declaration can give has no node, and is not reported (the declaration was)
+                    if (TypeFacts.ConvertsThroughRefused(elem, vt)) _b.Fail("cast from " + elem.Name + " to " + vt.Name);
+                    else Error("CS0030", "Cannot convert type '" + elem.Display() + "' to '" + vt.Display() + "'", s);
+                }
                 else if (elem.Canon != vt.Canon && !elem.IsError && !vt.IsError)
                 {
                     // The value of the variable: a cast that explicitly converts the element to its type (the same conversion as C#'s foreach; checked with the same rules as a cast).
