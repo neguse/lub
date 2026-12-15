@@ -74,6 +74,10 @@ done
 
 unset WAYLAND_DISPLAY WAYLAND_SOCKET
 export XDG_RUNTIME_DIR="$run/xdg"
+# With no address, libdbus falls back to X11 autolaunch while DISPLAY is set: where libdbus is built with it (Debian,
+# Ubuntu) and dbus-launch is installed, SDL's session bus connect would start a dbus-daemon and write
+# ~/.dbus/session-bus/. An address that is no socket fails the connect instead
+export DBUS_SESSION_BUS_ADDRESS="unix:path=/dev/null"
 # The .NET debug pipes, the caches and the game's save/ stay in the run, as with drive.py (a caller's TMPDIR may
 # point outside /tmp)
 export TMPDIR="$run/xdg/tmp" XDG_CACHE_HOME="$run/xdg/cache" XDG_DATA_HOME="$run/xdg/data"
