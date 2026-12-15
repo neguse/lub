@@ -3,10 +3,27 @@
 # so the input goes the way a player's does (X server -> SDL -> OnEvent / Input.*), which --control skips.
 #   os-input.sh <run> <xdotool script> [<backend>]
 # Each line of the script is either the arguments of one xdotool command (WINDOW is replaced by lub's window; split on
-# blanks, no quotes or globs; not exec or behave, which start processes of their own)
-# or "sleep <seconds>", or "screenshot <name>" (the screen to <run>/proof/<name>.png); blank lines and "#" lines are skipped.
+# blanks, no quotes or globs), or "sleep <seconds>", or "screenshot <name>" (the screen to <run>/proof/<name>.png);
+# blank lines and "#" lines are skipped. Each line may take OS_INPUT_STEP_TIMEOUT seconds (default 60).
 # Writes <run>/proof/os-input.stdout (what the game printed), os-input.stderr and os-input.command (how lub was started).
 set -euo pipefail
+# The work runs in its own user, pid and network namespaces: when they end, the kernel ends everything in them,
+# whatever it forked, and the X display there (an abstract socket) is seen by nothing outside, so it can never take or
+# serve the user's display or another run's. This outer shell owns one process, unshare, whose death ends them all:
+# setpriv ties it to this shell (SIGKILL included), and the sh checks this shell is still its parent after that, as a
+# shell killed before the prctl would leave it running. A stop signal here kills it at once
+if [ -z "${OS_INPUT_IN_NS:-}" ]; then
+  export OS_INPUT_IN_NS=1
+  setpriv --pdeathsig KILL sh -c '[ "$PPID" = "$0" ] || exit 1; exec "$@"' "$$" \
+    unshare --map-current-user --pid --net --kill-child "$0" "$@" &
+  ns=$!
+  stop() { kill -9 "$ns" 2>/dev/null; exit "$1"; }
+  trap 'stop 129' HUP; trap 'stop 130' INT; trap 'stop 131' QUIT; trap 'stop 138' USR1; trap 'stop 140' USR2
+  trap 'stop 142' ALRM; trap 'stop 143' TERM
+  rc=0
+  wait "$ns" || rc=$?
+  exit "$rc"
+fi
 repo="$(cd "$(dirname "$0")/../../../.." && pwd)"
 run="$(cd "${1:?usage: os-input.sh <run> <xdotool script> [<backend>]}" && pwd)"
 script="$(cd "$(dirname "${2:?}")" && pwd)/$(basename "$2")"
@@ -18,7 +35,8 @@ entry="$(basename "${projects[0]}")"
 ready_timeout="${OS_INPUT_READY_TIMEOUT:-300}"
 step_timeout="${OS_INPUT_STEP_TIMEOUT:-60}"
 for t in "$ready_timeout" "$step_timeout"; do
-  [[ "$t" =~ ^[1-9][0-9]*$ ]] || { echo "os-input: OS_INPUT_READY_TIMEOUT and OS_INPUT_STEP_TIMEOUT are whole seconds, not '$t'" >&2; exit 1; }
+  # Spelled out, not [1-9], which a locale can widen; six digits keep the arithmetic far from overflow
+  [[ "$t" =~ ^[123456789][0123456789]{0,5}$ ]] || { echo "os-input: OS_INPUT_READY_TIMEOUT and OS_INPUT_STEP_TIMEOUT are whole seconds, not '$t'" >&2; exit 1; }
 done
 
 unset WAYLAND_DISPLAY WAYLAND_SOCKET
@@ -26,19 +44,11 @@ export XDG_RUNTIME_DIR="$run/xdg"
 # Always this checkout's tcs and cs-lib, as drive.py does
 export LUB_TCS="dotnet $repo/build-tcs/tcs.dll" LUB_CS_LIB="$repo/cs-lib"
 
-# What this script starts dies with it however it dies (a second signal during the trap, SIGKILL), by the kernel:
-# the trap below is only the polite path. lub's tcs guard ends tcs when lub goes. After setting that, the started
-# process checks its parent is still this script: if the script died before (between fork and prctl), it ends at once.
-# Start it as "( exec "${OWN[@]}" cmd ... ) &", so this script is its parent
-OWN=(setpriv --pdeathsig KILL sh -c '[ "$PPID" = "$0" ] || exit 1; exec "$@"' "$$")
-# A stop signal ends the script within a step's poll (bash would wait out a foreground child first)
-trap 'exit 130' INT
-trap 'exit 131' QUIT
+# Stop signals go to the outer shell, which ends the namespace; the trap below is the polite end of a run that
+# finishes, which lets lub end with its own exit code
 
-# -displayfd lets Xvfb pick a free display, so this never takes the user's display or another run's.
-# Its cwd is the run, so a leftover is found by cwd like the rest. It listens only on the abstract socket, so even a
-# killed Xvfb leaves no /tmp/.X11-unix file
-(cd "$run/xdg" && exec "${OWN[@]}" Xvfb -displayfd 5 -screen 0 1280x720x24 -nolisten tcp -nolisten unix \
+# Only the abstract socket, which is this namespace's own, so Xvfb writes nothing to /tmp/.X11-unix
+(cd "$run/xdg" && exec Xvfb -displayfd 5 -screen 0 1280x720x24 -nolisten tcp -nolisten unix \
   5>"$run/xdg/display" >"$proof/os-input.xvfb" 2>&1) &
 xvfb=$!
 for _ in $(seq 1 50); do [ -s "$run/xdg/display" ] && break; sleep 0.2; done
@@ -54,13 +64,13 @@ stop_lub() {
 finish() {
   [ -n "$lub" ] && stop_lub
   kill "$xvfb" 2>/dev/null
-  # Only these two: a running step dies with this script (OWN), and waiting for it would hold a stop for its length
+  # Only these two: a running step dies with the namespace, and waiting for it would hold a stop for its length
   wait "$xvfb" ${lub:+"$lub"} 2>/dev/null || true
 }
 trap finish EXIT
 
 echo "$repo/build-release-linux/lub $entry --backend $backend (DISPLAY=$DISPLAY, LUB_TCS=$LUB_TCS)" >"$proof/os-input.command"
-(cd "$run/game" && exec "${OWN[@]}" "$repo/build-release-linux/lub" "$entry" --backend "$backend" \
+(cd "$run/game" && exec "$repo/build-release-linux/lub" "$entry" --backend "$backend" \
   >"$proof/os-input.stdout" 2>"$proof/os-input.stderr") &
 lub=$!
 win=""
@@ -86,7 +96,7 @@ xdotool windowfocus --sync "$win"
 # One step of the script, with a deadline: a step that blocks (xdotool search --sync on a window that never comes)
 # must not keep the run alive
 step() {
-  ( exec "${OWN[@]}" "$@" ) &
+  "$@" </dev/null &
   local p=$! i=0 rc=0
   while kill -0 "$p" 2>/dev/null && [ "$i" -lt "$((step_timeout * 10))" ]; do sleep 0.1; i=$((i + 1)); done
   if kill -0 "$p" 2>/dev/null; then
@@ -98,19 +108,15 @@ step() {
 }
 
 while IFS= read -r line || [ -n "$line" ]; do
-  case "$line" in
-    ''|'#'*) continue ;;
-    sleep\ *) step sleep "${line#sleep }"; continue ;;
-    screenshot\ *) step import -window root "$proof/${line#screenshot }.png"; continue ;;
-  esac
-  # Words split on blanks, with no globs and no quotes, so the line is what xdotool gets
-  read -ra args <<<"${line//WINDOW/$win}"
+  # Words split on blanks (a CRLF file too), with no globs and no quotes, so the line is what the command gets
+  read -ra args <<<"${line%$'\r'}" || true
+  [ "${#args[@]}" -gt 0 ] || continue
   case "${args[0]}" in
-    # They start processes of their own that would outlive the run
-    exec|behave|behave_screen_edge) echo "os-input: xdotool ${args[0]} is not allowed in a script" >&2; exit 1 ;;
+    '#'*) continue ;;
+    sleep) step sleep "${args[@]:1}" ;;
+    screenshot) step import -window root "$proof/${args[*]:1}.png" ;;
+    *) step xdotool "${args[@]//WINDOW/$win}"; sleep 0.2 ;;
   esac
-  step xdotool "${args[@]}"
-  sleep 0.2
 done <"$script"
 
 sleep 1
