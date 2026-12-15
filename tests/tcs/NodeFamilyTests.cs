@@ -158,6 +158,27 @@ public class NodeFamilyTests
         Assert.Equal("an operation is not the whole value of its statement: ElementPlace", OrderCheck.Violation(cond));
     }
 
+    // After value semantics a value of a mutable struct is a value of its own at every copy point (CopyCheck): the tree the pass gives holds it,
+    // and the same tree before the pass, where a local and the value returned are read from another local, does not
+    [Fact]
+    public void AValueOfAStructAtACopyPoint_IsAValueOfItsOwn()
+    {
+        var c = Bound("""
+            public struct S { public int X; }
+            public static class P
+            {
+                public static S F(S s) { var t = s; t.X = 1; return t; }
+                public static void Main() { }
+            }
+            """);
+        var core = new Desugar(c.Declarations!.Interner).Body(Body(c, "F"));
+        var ordered = new Order(false).Body(core);
+        Assert.Equal("", CopyCheck.Violation(new ValueSemantics().Body(ordered)));
+        Assert.Equal("the initial value of t of a struct is not a value of its own: LocalPlace", CopyCheck.Violation(ordered));
+        var returned = new BoundBlock([ordered.Stats[ordered.Stats.Count - 1]]);
+        Assert.Equal("a returned value of a struct is not a value of its own: LocalPlace", CopyCheck.Violation(returned));
+    }
+
     // A local a desugar rule adds is declared at the top of the sequence, scope, labeled statement or loop the rule makes, and read only inside it (Desugar.Violation).
     // The rules of `??` and of a switch keep to it; a rule that declares its temporary in the block around its statement, or reads it after its sequence, does not
     [Fact]
