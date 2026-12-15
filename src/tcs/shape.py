@@ -84,7 +84,8 @@ def find_text(paths, pattern):
 def test_methods():
     out = set()
     for directory, _, names in os.walk(os.path.join(ROOT, "tests")):
-        if "/obj" not in directory and "/bin" not in directory:
+        parts = os.path.relpath(directory, ROOT).split(os.sep)
+        if "obj" not in parts and "bin" not in parts:
             for n in names:
                 if n.endswith(".cs"):
                     out |= set(re.findall(r"\bvoid\s+(\w+)\s*\(", read(os.path.join(directory, n))))
@@ -511,7 +512,7 @@ PREDICATES = [
      + find(files(COMPILER, ".cs"), r"\bChecks\.Program\(|\bDeferred\b|_deferred\b")),
     ("binder-no-syntax", "binder は syntax の node を作らない", False,
      lambda: find([p for p in files(COMPILER, ".cs") if p not in layer("ast")], r"\bnew\s+\w+Syntax\s*\(")),
-    ("overload-unique", "overload resolution は unique に決まるときだけ選び、決まらなければ止める", False,
+    ("overload-unique", "overload resolution は unique に決まるときだけ選び、決まらなければ止める", True,
      lambda: test_named("OverloadResolutionChoosesNothingWhenNoCandidateIsBest")),
     ("no-diff", "compiler は差分を求める処理を持たない (reload の可否と static の評価し直しは VM が決める)", False,
      lambda: [p + " exists" for p in ["src/tcs/VmBackend/ReloadRules.cs", "src/tcs/VmBackend/ReloadPlan.cs"] if exists(p)]

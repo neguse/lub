@@ -121,7 +121,7 @@ public sealed class Overloads
         return _b.Conv.ImplicitKind(op.Const, t, p) >= 0;
     }
 
-    /// <summary>候補 cands のうち、引数 args の呼び出しが指す method。1 つに決まらなければ診断を出して null。explicitArgs は、書かれた型引数 (`M&lt;int&gt;(x)`)。選んだ method の型引数は args.TypeArgs。</summary>
+    /// <summary>候補 cands のうち、引数 args の呼び出しが指す method: 当てはまる候補のうち、ほかのどれよりも良いもの。当てはまるものが無いか、最良が 1 つに決まらなければ、診断を出して null。explicitArgs は、書かれた型引数 (`M&lt;int&gt;(x)`)。選んだ method の型引数は args.TypeArgs。</summary>
     public Symbol? Choose(List<Symbol> cands, ArgList args, TypeSym? recvType, Syntax at, List<TypeSym>? explicitArgs)
     {
         int n = args.Count;
@@ -183,14 +183,14 @@ public sealed class Overloads
             int cmp = Better(applicable[i], applicable[best], args, recvType, inferred[i], inferred[best]);
             if (cmp > 0) best = i;
         }
-        // Ambiguity check
+        // The candidate the tournament kept is the one to choose only when it is better than every other: otherwise no candidate is best, and none is chosen
         for (int i = 0; i < applicable.Count; i++)
         {
             if (i == best) continue;
             if (Better(applicable[best], applicable[i], args, recvType, inferred[best], inferred[i]) <= 0)
             {
                 Error("CS0121", "The call is ambiguous between the following methods or properties: '" + applicable[best].Name + "'", at);
-                break;
+                return null;
             }
         }
         var chosen = applicable[best];
@@ -601,40 +601,78 @@ public sealed class Overloads
     // Type arguments of the type of the operator chosen by UserOperator
     public List<TypeSym>? OperatorOwnerArgs;
 
-    /// <summary>型 lt と rt の operand に当てはまる、program が宣言する二項 operator (両方の型の候補のうち、変換がより良いもの)。無ければ null。a、b は operand の構文。</summary>
-    public Symbol? UserOperator(string name, ExprSyntax a, Operand x, ExprSyntax b, Operand y, TypeSym lt, TypeSym rt)
+    /// <summary>型 lt と rt の operand に当てはまる、program が宣言する二項 operator name (両方の型の候補) のうち、ほかのどれよりも変換が良いもの。
+    /// 当てはまるものが無ければ null。当てはまるものがあって最良が 1 つに決まらなければ、at に CS0034 を出し、ambiguous にして null。a、b は operand の構文、op は書いた operator。</summary>
+    public Symbol? UserOperator(string name, string op, ExprSyntax a, Operand x, ExprSyntax b, Operand y, TypeSym lt, TypeSym rt, Syntax at, out bool ambiguous)
     {
         var cands = new List<Symbol>();
         AddOperatorCands(lt, name, cands);
         if (rt.Decl != lt.Decl) AddOperatorCands(rt, name, cands);
-        Symbol? best = null;
-        List<TypeSym>? bestArgs = null;
+        var applicable = new List<Symbol>();
+        var owners = new List<List<TypeSym>?>();
         foreach (var c in cands)
         {
             if (c.ParamCount != 2) continue;
             // For operators of a generic type, substitute the type's type arguments into the parameters
             var ownerArgs = c.Owner == lt.Decl ? lt.Args : c.Owner == rt.Decl ? rt.Args : null;
-            var p0 = c.Params![0].Type.Subst(ownerArgs, null);
-            var p1 = c.Params[1].Type.Subst(ownerArgs, null);
-            if (_b.Conv.ImplicitKind(x.Const, lt, p0) < 0 || _b.Conv.ImplicitKind(y.Const, rt, p1) < 0) continue;
-            if (best == null)
-            {
-                best = c;
-                bestArgs = ownerArgs;
-            }
-            else
-            {
-                int c1 = BetterConversion(a, x.Type, p0, best.Params![0].Type.Subst(bestArgs, null));
-                int c2 = BetterConversion(b, y.Type, p1, best.Params[1].Type.Subst(bestArgs, null));
-                if (c1 >= 0 && c2 >= 0 && (c1 > 0 || c2 > 0))
-                {
-                    best = c;
-                    bestArgs = ownerArgs;
-                }
-            }
+            if (_b.Conv.ImplicitKind(x.Const, lt, c.Params![0].Type.Subst(ownerArgs, null)) < 0 || _b.Conv.ImplicitKind(y.Const, rt, c.Params[1].Type.Subst(ownerArgs, null)) < 0) continue;
+            applicable.Add(c);
+            owners.Add(ownerArgs);
         }
-        OperatorOwnerArgs = bestArgs;
-        return best;
+        var operands = new List<ExprSyntax> { a, b };
+        var types = new List<TypeSym> { x.Type, y.Type };
+        int best = BestOperator(applicable, owners, operands, types);
+        ambiguous = best < 0 && applicable.Count > 0;
+        if (ambiguous) Error("CS0034", "Operator '" + op + "' is ambiguous on operands of type '" + lt.Display() + "' and '" + rt.Display() + "'", at);
+        OperatorOwnerArgs = best >= 0 ? owners[best] : null;
+        return best >= 0 ? applicable[best] : null;
+    }
+
+    /// <summary>型 t の operand に当てはまる、t が宣言する単項 operator name のうち、ほかのどれよりも変換が良いもの。
+    /// 当てはまるものが無ければ null。最良が 1 つに決まらなければ、at に CS0035 を出し、ambiguous にして null。</summary>
+    public Symbol? UserUnaryOperator(string name, string op, ExprSyntax a, Operand x, TypeSym t, Syntax at, out bool ambiguous)
+    {
+        var cands = new List<Symbol>();
+        AddOperatorCands(t, name, cands);
+        var applicable = new List<Symbol>();
+        var owners = new List<List<TypeSym>?>();
+        foreach (var c in cands)
+        {
+            if (c.ParamCount != 1 || _b.Conv.ImplicitKind(x.Const, t, c.Params![0].Type.Subst(t.Args, null)) < 0) continue;
+            applicable.Add(c);
+            owners.Add(t.Args);
+        }
+        int best = BestOperator(applicable, owners, new List<ExprSyntax> { a }, new List<TypeSym> { x.Type });
+        ambiguous = best < 0 && applicable.Count > 0;
+        if (ambiguous) Error("CS0035", "Operator '" + op + "' is ambiguous on an operand of type '" + t.Display() + "'", at);
+        return best >= 0 ? applicable[best] : null;
+    }
+
+    // The index of the operator of applicable whose parameters take the operands better than every other operator's (-1 if there is none):
+    // better for some operand and worse for none. owners are the type arguments each operator's parameters are read with
+    private int BestOperator(List<Symbol> applicable, List<List<TypeSym>?> owners, List<ExprSyntax> operands, List<TypeSym> types)
+    {
+        for (int i = 0; i < applicable.Count; i++)
+        {
+            bool best = true;
+            for (int j = 0; j < applicable.Count && best; j++)
+            {
+                if (j == i) continue;
+                bool better = false;
+                for (int k = 0; k < operands.Count; k++)
+                {
+                    var pi = applicable[i].Params![k].Type.Subst(owners[i], null);
+                    var pj = applicable[j].Params![k].Type.Subst(owners[j], null);
+                    if (pi.Canon == pj.Canon) continue;
+                    int c = BetterConversion(operands[k], types[k], pi, pj);
+                    if (c < 0) best = false;
+                    if (c > 0) better = true;
+                }
+                if (!better) best = false;
+            }
+            if (best) return i;
+        }
+        return -1;
     }
 
     private static void AddOperatorCands(TypeSym t, string name, List<Symbol> into)
@@ -643,17 +681,5 @@ public sealed class Overloads
         var list = t.Decl.Lookup(name);
         if (list == null) return;
         foreach (var m in list) into.Add(m);
-    }
-
-    public static Symbol? FindUserOperator(TypeSym t, string name, int arity)
-    {
-        if (t.Decl == null) return null;
-        var list = t.Decl.Lookup(name);
-        if (list == null) return null;
-        foreach (var m in list)
-        {
-            if (m.ParamCount == arity) return m;
-        }
-        return null;
     }
 }
