@@ -592,6 +592,36 @@ public sealed class SyntaxFile
         return r;
     }
 
+    // The tokens of the bodies of the file (Bodies of every declaration, and the top-level statements), as first and last token of each, in token order.
+    // Every other token is a signature token (SignatureTokens)
+    public List<int> BodyRanges()
+    {
+        var bodies = new List<Syntax>();
+        foreach (var d in Decls)
+        {
+            foreach (var b in Bodies(d)) bodies.Add(b);
+        }
+        if (Root.Statements != null)
+        {
+            foreach (var st in Root.Statements) bodies.Add(st);
+        }
+        var sorted = new List<Syntax>();
+        foreach (var x in bodies)
+        {
+            if (x.Last < x.First) continue;
+            int at = sorted.Count;
+            while (at > 0 && sorted[at - 1].First > x.First) at--;
+            sorted.Insert(at, x);
+        }
+        var r = new List<int>();
+        foreach (var x in sorted)
+        {
+            r.Add(x.First);
+            r.Add(x.Last);
+        }
+        return r;
+    }
+
     // The parts of a declaration that its signature leaves out, in source order: its bodies and the declarations inside it
     private List<Syntax> Excluded(MemberSyntax d)
     {
@@ -695,6 +725,47 @@ public sealed class SyntaxFile
             else return null;
         }
         return n;
+    }
+}
+
+// The signature tokens of one parse: the tokens outside every body, counted in order. While the signature text of a file is the same, its k-th signature token is
+// the same token in every parse of it, whatever its bodies are, so a position Declare reports is kept as a signature token (AnchorKind.Signature).
+// Made from a SyntaxFile on demand, and kept by whoever asks (the parse keeps nothing it computes after it is made)
+public sealed class SignatureTokens
+{
+    private readonly SyntaxFile _file;
+    // The first and last token of each body, in token order
+    private readonly List<int> _bodies;
+
+    public SignatureTokens(SyntaxFile file)
+    {
+        _file = file;
+        _bodies = file.BodyRanges();
+    }
+
+    /// <summary>token が signature の token の何番目か。body の token は -1。</summary>
+    public int Ordinal(int token)
+    {
+        int before = 0;
+        for (int i = 0; i < _bodies.Count; i += 2)
+        {
+            if (_bodies[i] > token) break;
+            if (_bodies[i + 1] >= token) return -1;
+            before += _bodies[i + 1] - _bodies[i] + 1;
+        }
+        return token - before;
+    }
+
+    /// <summary>ordinal 番目の signature の token の、file の中の byte の位置。</summary>
+    public int Start(int ordinal)
+    {
+        int token = ordinal;
+        for (int i = 0; i < _bodies.Count; i += 2)
+        {
+            if (_bodies[i] > token) break;
+            token += _bodies[i + 1] - _bodies[i] + 1;
+        }
+        return _file.Tokens.Start[token];
     }
 }
 

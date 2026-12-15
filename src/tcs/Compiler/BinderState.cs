@@ -175,8 +175,8 @@ public interface TempSource
 }
 
 // What the binder refused: the first thing of a statement of a body that has no bound node, and the statement (of the body's top level, or the expression of a body that is one)
-// (File, Start and End: where the statement is written). Failed: it has no node because of an error reported already, which the compile may have elsewhere (BinderState.Fail)
-public sealed record BodyRefusal(Diagnostic Diagnostic, SourceFile File, int Start, int End, bool Failed);
+// (Start and End: where the statement is written, as offsets from At). Failed: it has no node because of an error reported already, which the compile may have elsewhere (BinderState.Fail)
+public sealed record BodyRefusal(Remark Remark, Anchor At, int Start, int End, bool Failed);
 
 // The state the parts of the binder share: where binding is (the type, the member, the scopes of locals, the lambda), the body being bound
 // (its temporaries, what was refused in it), and the parts themselves.
@@ -319,8 +319,11 @@ public sealed class BinderState : TempSource
         }
         if (held) Out.Refuse(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), File!, at);
     }
-    // Where the body being bound starts, in its file: the anchor the positions of its nodes are relative to (BoundPos)
-    public int Anchor;
+    // Where the body being bound starts, in its file: the anchor the positions of its nodes are relative to (BoundPos).
+    // The body keeps where it starts as BodyStart bytes from BodyWhere (BoundBody.Where)
+    public int BodyPos;
+    public Anchor BodyWhere;
+    public int BodyStart;
     // The file of the syntax being bound: of the body, or of the declaration whose initial value or default value is being bound
     public SyntaxFile? File;
     // The static fields and properties the initial value being bound names (null: not an initial value)
@@ -355,7 +358,7 @@ public sealed class BinderState : TempSource
     // ---- Positions ----
 
     // The position of a syntax node of the body being bound, relative to its anchor
-    public int Pos(Syntax node) => File!.Pos(node) - Anchor;
+    public int Pos(Syntax node) => File!.Pos(node) - BodyPos;
 
     // ---- Operands ----
 
@@ -420,7 +423,7 @@ public sealed class BinderState : TempSource
             if (sym.IsPrivate && !File!.Source.IsRef) Error("CS0122", "'" + sym.Owner.SelfType().FullDisplay() + "." + sym.Name + "' is inaccessible due to its protection level", at);
         }
         else if (type == null || type.Decl == null || !type.Decl.IsRef) return;
-        Out.HostUses.Add(new HostUse(File!.Source, File.Pos(at), ExprDepth + deeper, sym, sym == null ? type : null));
+        Out.UseOfHost(File!, at, ExprDepth + deeper, sym, sym == null ? type : null);
     }
 
     // A static field or property the initial value being bound names
@@ -441,7 +444,9 @@ public sealed class BinderState : TempSource
         {
             if (Refused == null) Refused = new List<BodyRefusal>();
             var statement = Statement ?? At;
-            Refused.Add(new BodyRefusal(Diagnostic.Of(Refusal.Syntax(what, Reason.Semantic), File!.Source, File.Pos(At)), File.Source, File.Pos(statement), File.End(statement), failed));
+            int start;
+            var where = Out.Where(File!, statement, out start);
+            Refused.Add(new BodyRefusal(Out.RemarkOf(Refusal.Syntax(what, Reason.Semantic), File!, At), where, start, start + File!.End(statement) - File.Pos(statement), failed));
         }
         RefusedHere = true;
         Refusals++;

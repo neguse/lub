@@ -83,7 +83,7 @@ public sealed class Lookup
         // Semantic: a name qualified with a using alias (`S::X`) is not implemented. It is refused at the alias, and is an error
         if (qualifier != "")
         {
-            if (_b.Refusable) _b.Out.Diags.Refuse(Refusal.Syntax("AliasQualifiedName", Reason.Semantic), _b.File.Source, _b.File.Tokens.Start[e.First - 2]);
+            if (_b.Refusable) _b.Out.RefuseAt(Refusal.Syntax("AliasQualifiedName", Reason.Semantic), _b.File, e.First - 2);
             return new Found(RefKind.Error, TypeSym.ErrorType);
         }
         if (e.TypeArgs == null)

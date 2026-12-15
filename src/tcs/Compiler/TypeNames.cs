@@ -14,12 +14,13 @@ public sealed class TypeScope
     public List<string>? MethodTypeParams;
     // where T : struct of method type arguments (same order as MethodTypeParams)
     public List<bool>? MethodTypeParamStruct;
-    // The file the syntax being resolved is written in
-    public SyntaxFile File;
+    // The file the syntax being resolved is written in, by its index among the files of the compile (Compilation.Syntax): a scope is part of what Declare gives,
+    // which outlives the parse it was made from
+    public int File;
     // using X = A.B;
     public Dictionary<string, string>? Aliases;
 
-    public TypeScope(SyntaxFile file, string ns, List<string> usings)
+    public TypeScope(int file, string ns, List<string> usings)
     {
         File = file;
         Namespace = ns;
@@ -114,6 +115,9 @@ public sealed class TypeNames
 
     /// <summary>partial な型の後の宣言に書いた member m の名前を解決する scope を決める。</summary>
     public void MemberScope(Symbol m, TypeScope scope) => _memberScopes[m] = scope;
+
+    // The file a scope is written in, in the parse of the compile
+    private SyntaxFile FileOf(TypeScope scope) => _c.Syntax[scope.File];
 
     // The scope that resolves the names written in a declared type (closed instances, made after binding, resolve no names)
     public TypeScope ScopeOf(TypeDeclSym t) => _scopes[t];
@@ -223,7 +227,7 @@ public sealed class TypeNames
     public TypeSym ResolveParamType(TypeSyntax n, TypeScope scope)
     {
         if (!IsVoid(n)) return ResolveType(n, scope);
-        _out.Error("CS1536", "Invalid parameter type 'void'", scope.File, n);
+        _out.Error("CS1536", "Invalid parameter type 'void'", FileOf(scope), n);
         return TypeSym.ErrorType;
     }
 
@@ -232,13 +236,13 @@ public sealed class TypeNames
         _typeDepth++;
         var t = ResolveTypeCore(n, scope);
         _typeDepth--;
-        var file = scope.File;
+        var file = FileOf(scope);
         // A Dictionary or a HashSet is refused where its type is written: no value of it can be made, and no backend has the type
         var key = file.Source.IsRef || file.Source.IsLibrary ? null : Subset.KeyRefusal(t);
         // Runtime: no output has keys of value equality, float or delegate types
         if (key != null) _out.Refuse(Refusal.Syntax(key, Reason.Runtime), file, n);
         // A type of the host that is written is a use of it (the type syntax of declarations uses host types too)
-        if (n is TypeNameSyntax && t.Decl != null && t.Decl.IsRef) _out.HostUses.Add(new HostUse(file.Source, file.Pos(n), _typeDepth, null, t));
+        if (n is TypeNameSyntax && t.Decl != null && t.Decl.IsRef) _out.UseOfHost(file, n, _typeDepth, null, t);
         // A type of a library that is written is a use of it, and a tuple type is one of System.ValueTuple
         if (t.Kind == TypeKind.Tuple) _out.UseTuple(file, t.Args!.Count);
         else _out.UseLibrary(file, t.Decl);
@@ -250,13 +254,13 @@ public sealed class TypeNames
         switch (n)
         {
             case PredefTypeSyntax predef:
-                return Predefined(predef.Name, scope.File, predef);
+                return Predefined(predef.Name, FileOf(scope), predef);
             case ArrayTypeSyntax array:
                 {
                     var elem = ResolveType(array.Elem, scope);
                     if (!array.MultiDim) return _c.Interner.ArrayOf(elem);
                     // A refused type is an error type: what uses it was refused with it
-                    _out.Refuse(Refusal.Syntax("MultiDimensionalArray", Reason.Semantic), scope.File, array);
+                    _out.Refuse(Refusal.Syntax("MultiDimensionalArray", Reason.Semantic), FileOf(scope), array);
                     return TypeSym.ErrorType;
                 }
             case NullableTypeSyntax nullable:
@@ -283,24 +287,24 @@ public sealed class TypeNames
                     }
                     var t = _c.Interner.Tuple(elements, names);
                     // Reject tuples with 8 or more elements. A refused type is an error type: what uses it was refused with it
-                    if (tuple.Elems.Count <= 7 || scope.File.Source.IsRef || scope.File.Source.IsLibrary) return t;
-                    _out.Refuse(Refusal.Syntax("TupleArity", Reason.Semantic), scope.File, tuple);
+                    if (tuple.Elems.Count <= 7 || FileOf(scope).Source.IsRef || FileOf(scope).Source.IsLibrary) return t;
+                    _out.Refuse(Refusal.Syntax("TupleArity", Reason.Semantic), FileOf(scope), tuple);
                     return TypeSym.ErrorType;
                 }
             case TypeNameSyntax name:
                 return ResolveTypeName(name, scope);
             case RefTypeSyntax:
             case ScopedTypeSyntax:
-                return ResolveType(Unwrapped(n, scope.File), scope);
+                return ResolveType(Unwrapped(n, FileOf(scope)), scope);
             case PointerTypeSyntax pointer:
                 {
                     // Runtime: IL has no pointers
                     ResolveType(pointer.Elem, scope);
-                    if (Refusable(scope.File)) _out.Refuse(Refusal.Syntax("PointerType", Reason.Runtime), scope.File, pointer);
+                    if (Refusable(FileOf(scope))) _out.Refuse(Refusal.Syntax("PointerType", Reason.Runtime), FileOf(scope), pointer);
                     return TypeSym.ErrorType;
                 }
         }
-        _out.Error("CS0246", "The type or namespace name could not be found", scope.File, n);
+        _out.Error("CS0246", "The type or namespace name could not be found", FileOf(scope), n);
         return TypeSym.ErrorType;
     }
 
@@ -371,8 +375,8 @@ public sealed class TypeNames
     public TypeSym ResolveTypeName(TypeNameSyntax n, TypeScope scope)
     {
         // Semantic: a name qualified with a using alias (`S::X`) is not implemented. It is refused at the alias, and resolved as the name in the alias target
-        var alias = AliasQualifier(n, scope.File);
-        if (alias != null && Refusable(scope.File)) _out.Refuse(Refusal.Syntax("AliasQualifiedName", Reason.Semantic), scope.File, alias);
+        var alias = AliasQualifier(n, FileOf(scope));
+        if (alias != null && Refusable(FileOf(scope))) _out.Refuse(Refusal.Syntax("AliasQualifiedName", Reason.Semantic), FileOf(scope), alias);
         var args = TypeArgs(n, scope);
         int arity = args == null ? 0 : args.Count;
         if (n.Qualifier != null)
@@ -388,14 +392,14 @@ public sealed class TypeNames
                     qual = WithAliasTarget(qual, scope);
                     decl = FindTypeInNamespaceOrType(qual, n.Name, arity, scope);
                 }
-                if (decl != null) return Instantiate(decl, args, scope.File, n);
+                if (decl != null) return Instantiate(decl, args, FileOf(scope), n);
                 if (IsLibraryNamespace(qual))
                 {
                     var bt = BuiltinType(n.Name, args, qual);
                     if (bt != null) return bt;
                 }
                 string qualKey = qual + "." + BclMetadataName(n.Name, arity);
-                if (BclCatalog.TypeDisplay(qualKey) != null) return BclTypeMention(qualKey, scope.File, n);
+                if (BclCatalog.TypeDisplay(qualKey) != null) return BclTypeMention(qualKey, FileOf(scope), n);
             }
             var outerType = ResolveType(n.Qualifier, scope);
             if (outerType.Kind == TypeKind.Dict && (n.Name == "KeyCollection" || n.Name == "ValueCollection"))
@@ -406,47 +410,47 @@ public sealed class TypeNames
             {
                 foreach (var nested in outerType.Decl.Nested)
                 {
-                    if (nested.Name == n.Name && nested.TypeParams.Count == arity) return Instantiate(nested, args, scope.File, n);
+                    if (nested.Name == n.Name && nested.TypeParams.Count == arity) return Instantiate(nested, args, FileOf(scope), n);
                 }
             }
-            _out.Error("CS0246", "The type or namespace name '" + n.Name + "' could not be found", scope.File, n);
+            _out.Error("CS0246", "The type or namespace name '" + n.Name + "' could not be found", FileOf(scope), n);
             return TypeSym.ErrorType;
         }
         if (n.Rooted)
         {
-            if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(n.Name, arity), out var rootType) && rootType.Outer == null) return Instantiate(rootType, args, scope.File, n);
+            if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(n.Name, arity), out var rootType) && rootType.Outer == null) return Instantiate(rootType, args, FileOf(scope), n);
             var rootBuiltin = BuiltinType(n.Name, args, null);
             if (rootBuiltin != null) return rootBuiltin;
-            _out.Error("CS0400", "The type or namespace name '" + n.Name + "' could not be found in the global namespace", scope.File, n);
+            _out.Error("CS0400", "The type or namespace name '" + n.Name + "' could not be found in the global namespace", FileOf(scope), n);
             return TypeSym.ErrorType;
         }
         var found = LookupTypeByName(n.Name, arity, scope);
         if (found != null)
         {
             if (found.Kind == TypeKind.TypeParam) return found;
-            if (found.Decl != null) return Instantiate(found.Decl, args, scope.File, n);
+            if (found.Decl != null) return Instantiate(found.Decl, args, FileOf(scope), n);
             // A using alias of a type of the library outside the subset
-            if (found.IsBcl) return BclTypeMention(found.BclKey, scope.File, n);
+            if (found.IsBcl) return BclTypeMention(found.BclKey, FileOf(scope), n);
             return found;
         }
         // Only TinySystem.Random is mapped. The Random visible with only using System is System.Random
         if (n.Name == "Random" && arity == 0 && !scope.Usings.Contains("TinySystem") && scope.Usings.Contains("System"))
         {
             // Semantic: the sequence of System.Random cannot be reproduced. TinySystem.Random gives the same one on every output
-            _out.Refuse(Refusal.Api("System.Random (use TinySystem.Random)", Reason.Semantic), scope.File, n);
+            _out.Refuse(Refusal.Api("System.Random (use TinySystem.Random)", Reason.Semantic), FileOf(scope), n);
             return TypeSym.ErrorType;
         }
         var builtin = BuiltinVisible(n.Name, scope) ? BuiltinType(n.Name, args, null) : null;
         if (builtin != null) return builtin;
         string? bclKey = BclTypeKey(n.Name, arity, scope);
-        if (bclKey != null) return BclTypeMention(bclKey, scope.File, n);
+        if (bclKey != null) return BclTypeMention(bclKey, FileOf(scope), n);
         // Runtime: no output binds the members of a value when the program runs
         if (n.Name == "dynamic" && arity == 0)
         {
-            _out.Refuse(Refusal.Syntax("DynamicType", Reason.Runtime), scope.File, n);
+            _out.Refuse(Refusal.Syntax("DynamicType", Reason.Runtime), FileOf(scope), n);
             return TypeSym.ErrorType;
         }
-        _out.Error("CS0246", "The type or namespace name '" + n.Name + "' could not be found (are you missing a using directive or an assembly reference?)", scope.File, n);
+        _out.Error("CS0246", "The type or namespace name '" + n.Name + "' could not be found (are you missing a using directive or an assembly reference?)", FileOf(scope), n);
         return TypeSym.ErrorType;
     }
 
@@ -593,7 +597,7 @@ public sealed class TypeNames
                     // A type parameter of a type that the type being resolved is nested in, where that type is refused (NestedTypeInGenericType)
                     if (cur != scope.Type)
                     {
-                        if (Refusable(scope.File)) return TypeSym.ErrorType;
+                        if (Refusable(FileOf(scope))) return TypeSym.ErrorType;
                         break;
                     }
                     var written = _c.DeclOf(cur);

@@ -17,40 +17,42 @@ public enum SiteKind
     Refused,
 }
 
-public sealed record BodySite(SiteKind Kind, TypeDeclSym? Type, Symbol? Member, SyntaxFile? File);
+// File is the file of top-level statements (its index among the files of the compile)
+public sealed record BodySite(SiteKind Kind, TypeDeclSym? Type, Symbol? Member, int File);
 
-// A body whose flow the session analyses: the body, the syntax of the member it is of and the file it is written in (where a diagnostic about the whole body is reported),
+// A body whose flow the session analyses: the body, where the member it is of is reported (Offset bytes from At: a diagnostic about the whole body),
 // and for a body that gives a value the name CS0161 shows for it ("" for a body that gives none)
 public sealed class FlowBody
 {
     public readonly BoundBody Body;
-    public readonly SyntaxFile File;
-    public readonly Syntax Member;
+    public readonly Anchor At;
+    public readonly int Offset;
     public readonly string Giving;
 
-    public FlowBody(BoundBody body, SyntaxFile file, Syntax member, string giving)
+    public FlowBody(BoundBody body, Anchor at, int offset, string giving)
     {
         Body = body;
-        File = file;
-        Member = member;
+        At = at;
+        Offset = offset;
         Giving = giving;
     }
 }
 
 // What binding one site gives, and nothing else is written by it: the bound body (null: the member is written without a body), the locals of its parameters,
 // what it reports (its diagnostics, the host and the libraries it names), what it refused (which the session reports when nothing else explains it),
-// the body the session gives the flow analysis (null: none), and for top-level statements the type the entry point they are returns
+// the body the session gives the flow analysis (null: none), and for top-level statements the type the entry point they are returns.
+// It holds no parse and no position in a file: every position is relative to the declaration of the site (or the top-level statements)
 public sealed class BodyBind
 {
     public readonly BodySite Site;
     public readonly BoundBody? Body;
     public readonly List<LocalSym>? Params;
-    public readonly Reports Reports;
+    public readonly Reported Reports;
     public readonly List<BodyRefusal> Refused;
     public readonly FlowBody? Analyzed;
     public readonly TypeSym? Returns;
 
-    public BodyBind(BodySite site, BoundBody? body, List<LocalSym>? parameters, Reports reports, List<BodyRefusal> refused, FlowBody? analyzed, TypeSym? returns)
+    public BodyBind(BodySite site, BoundBody? body, List<LocalSym>? parameters, Reported reports, List<BodyRefusal> refused, FlowBody? analyzed, TypeSym? returns)
     {
         Site = site;
         Body = body;
@@ -90,6 +92,7 @@ public sealed class BodyBinder
         TypeSym? returns = null;
         var t = site.Type;
         var m = site.Member;
+        Site(site);
         switch (site.Kind)
         {
             case SiteKind.Initial:
@@ -145,7 +148,7 @@ public sealed class BodyBinder
                     break;
                 }
             case SiteKind.TopLevel:
-                body = BindTopLevel(site.File!, out flow);
+                body = BindTopLevel(site.File, out flow);
                 returns = _b.ReturnType;
                 break;
             case SiteKind.HostInitial:
@@ -160,7 +163,24 @@ public sealed class BodyBinder
                 }
         }
         NameLocals(site);
-        return new BodyBind(site, body, parameters, _b.Out, _refused, flow, returns);
+        return new BodyBind(site, body, parameters, _b.Out.Taken(), _refused, flow, returns);
+    }
+
+    // What the bind reports is at positions relative to the declaration of the site, or to the top-level statements of its file: what the bind gives is the same
+    // wherever an edit outside them moves them
+    private void Site(BodySite site)
+    {
+        if (site.Kind == SiteKind.TopLevel)
+        {
+            var file = _c.Syntax[site.File];
+            var statements = file.Root.Statements!;
+            _b.Out.Site(new Anchor(AnchorKind.Statements, site.File, 0, 0), file.Tokens.Start[statements[0].First], file.End(statements[statements.Count - 1]));
+            return;
+        }
+        var d = site.Member!.Decl!.Value;
+        var decl = _c.Member(d);
+        var written = _c.FileOf(d);
+        _b.Out.Site(new Anchor(AnchorKind.Site, d.File, d.Ordinal, 0), written.Tokens.Start[decl.First], written.End(decl));
     }
 
     // The names of the locals the site declares (LocalNames), in the member it is written in. The locals of --ref declarations are not output
@@ -169,7 +189,7 @@ public sealed class BodyBinder
         if (site.Kind == SiteKind.HostInitial) return;
         if (site.Kind == SiteKind.TopLevel)
         {
-            var file = site.File!;
+            var file = _c.Syntax[site.File];
             LocalNames.AssignBody(file, file.Root, file.Root.Statements, _b.DeclarationsIn(file), _b.PatternsIn(file));
             return;
         }
@@ -193,7 +213,10 @@ public sealed class BodyBinder
         _b.Declared = null;
         _b.MemberSyntax = member;
         _b.ChainPos = BoundPos.None;
-        _b.Anchor = anchor != null ? _b.File!.Pos(anchor) : 0;
+        _b.BodyPos = anchor != null ? _b.File!.Pos(anchor) : 0;
+        int start = 0;
+        _b.BodyWhere = anchor != null ? _b.Out.Where(_b.File!, anchor, out start) : new Anchor(AnchorKind.None, -1, -1, 0);
+        _b.BodyStart = start;
         _b.Facts = new BodyFacts();
         _b.Exprs.Reset();
     }
@@ -206,7 +229,7 @@ public sealed class BodyBinder
         {
             foreach (var r in _b.Refused) _refused.Add(r);
         }
-        var body = new BoundBody(_b.Refusals > _b.BodyRefusals ? null : block, _b.Temps.Count, _b.File != null ? _b.File.Source : null, _b.Anchor);
+        var body = new BoundBody(_b.Refusals > _b.BodyRefusals ? null : block, _b.Temps.Count, _b.BodyWhere, _b.BodyStart);
         _b.EndBody();
         body.EntryReferences = _b.Facts.EntryReferences;
         body.Collects = _b.Facts.Collects;
@@ -320,7 +343,9 @@ public sealed class BodyBinder
     private FlowBody? KeepFlow(Syntax member, BoundBody body, string giving)
     {
         if (body.Block == null || _b.Out.Diags.CSharpErrorSince(0)) return null;
-        return new FlowBody(body, _b.File!, member, giving);
+        int offset;
+        var at = _b.Out.Where(_b.File!, member, out offset);
+        return new FlowBody(body, at, offset, giving);
     }
 
     // ---- Where binding is ----
@@ -330,7 +355,7 @@ public sealed class BodyBinder
     {
         _b.Type = t;
         _b.Scope = _b.TypeNames.ScopeOf(t, member);
-        _b.File = _b.Scope.File;
+        _b.File = _c.Syntax[_b.Scope.File];
         _b.Member = member;
         _b.Static = isStatic;
         _b.Locals = new LocalScope(null);
@@ -570,9 +595,10 @@ public sealed class BodyBinder
 
     // ---- Top-level statements ----
 
-    // Top-level statements (in a static context, outside any type)
-    private BoundBody BindTopLevel(SyntaxFile file, out FlowBody? flow)
+    // Top-level statements (in a static context, outside any type) of the file at index
+    private BoundBody BindTopLevel(int index, out FlowBody? flow)
     {
+        var file = _c.Syntax[index];
         var unit = file.Root;
         var statements = unit.Statements!;
         var usings = new List<string>();
@@ -589,7 +615,7 @@ public sealed class BodyBinder
         }
         _b.Type = null;
         _b.File = file;
-        _b.Scope = new TypeScope(file, "", usings);
+        _b.Scope = new TypeScope(index, "", usings);
         _b.Scope.UsingLevels = new List<string>();
         foreach (var u in usings) _b.Scope.UsingLevels.Add("");
         _b.Scope.Aliases = _b.TypeNames.CollectAliases(unit.Usings, null);
@@ -667,7 +693,9 @@ public sealed class BodyBinder
         outer.Declared = _b.Declared;
         outer.MemberSyntax = _b.MemberSyntax;
         outer.ChainPos = _b.ChainPos;
-        outer.Anchor = _b.Anchor;
+        outer.BodyPos = _b.BodyPos;
+        outer.BodyWhere = _b.BodyWhere;
+        outer.BodyStart = _b.BodyStart;
         outer.Facts = _b.Facts;
         return outer;
     }
@@ -684,7 +712,9 @@ public sealed class BodyBinder
         _b.Declared = outer.Declared;
         _b.MemberSyntax = outer.MemberSyntax;
         _b.ChainPos = outer.ChainPos;
-        _b.Anchor = outer.Anchor;
+        _b.BodyPos = outer.BodyPos;
+        _b.BodyWhere = outer.BodyWhere;
+        _b.BodyStart = outer.BodyStart;
         _b.Facts = outer.Facts;
     }
 }
@@ -703,5 +733,7 @@ public sealed class OuterBody
     public Syntax? MemberSyntax;
     public BodyFacts Facts = new BodyFacts();
     public int ChainPos;
-    public int Anchor;
+    public int BodyPos;
+    public Anchor BodyWhere;
+    public int BodyStart;
 }

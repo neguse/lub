@@ -732,8 +732,9 @@ def writer_members():
 AFTER_DECLARE = ["binder", "flow", "assemble", "lowering", "il", "image", "vm", "c"]
 
 
-# What a compile reports, which is not a part of the symbol table: the diagnostics, the uses of the host, the libraries the program uses (a set of files)
-OUTPUT = re.compile(r"\b(Diagnostics|Diagnostic|Reports|HostUse|BodyRefusal)\b|^HashSet<SourceFile>")
+# What a compile reports, which is not a part of the symbol table: the diagnostics (as shown, and as a kept layer remarks them), the uses of the host,
+# the libraries the program uses (a set of files)
+OUTPUT = re.compile(r"\b(Diagnostics|Diagnostic|Remarks|Remark|Reports|Reported|HostUse|BodyRefusal)\b|^HashSet<SourceFile>")
 
 
 @functools.lru_cache(None)
@@ -948,7 +949,7 @@ def flow_is_a_function():
     paths = layer("flow") + [COMPILER + "/Reach.cs"]
     entry = find(layer("flow"), r"\bpublic\s+static\s+FlowResult\s+Analyze\s*\(\s*BoundBody\s+\w+\s*\)")
     return (([] if entry else ["no Flow.Analyze(BoundBody) that gives a FlowResult"])
-            + find(paths, r"\b(Diagnostics|SourceFile)\??\s+\w+\s*[;,)=]|\bnew\s+Diagnostics\s*\(")
+            + find(paths, r"\b(Diagnostics|Remarks|SourceFile)\??\s+\w+\s*[;,)=]|\bnew\s+(Diagnostics|Remarks)\s*\(")
             + find(paths, r"\bstatic\s+(readonly\s+)?[\w<>?,\[\]]+\s+\w+\s*(;|=(?![=>]))")
             + find(paths, r"\.(?!_)\w+\s*(=(?![=>])|\+\+|--|\+=|-=)")
             + test_named("FlowAnalysis_IsAFunctionOfOneBoundBody"))
@@ -999,7 +1000,8 @@ def diagnostics_read():
     added and never read back, but where the session takes the diagnostics of a part as they are (a loop that adds every one), and where it decides which
     outputs run and gives the sorted diagnostics (the member that calls Sorted)."""
     adders = {"Error", "Refuse", "Add"}
-    readers = {m.name for m in outline(COMPILER + "/Text.cs") if m.owner == "Diagnostics" and m.kind != "ctor"} - adders
+    lists = {"Diagnostics", "Remarks"}
+    readers = {m.name for m in outline(COMPILER + "/Text.cs") if m.owner in lists and m.kind != "ctor"} - adders
     near = re.compile(r"\.\s*(" + "|".join(sorted(readers)) + r")\b")
     hits = []
     for p in ALL_CS:
@@ -1010,9 +1012,10 @@ def diagnostics_read():
             if not near.search(line):
                 continue
             for m in re.finditer(RECEIVER + r"([A-Za-z_]\w*)\b", line):
-                if m.group(2) not in readers or type_name(receiver_type(p, i, m.group(1))) != "Diagnostics":
+                if m.group(2) not in readers or type_name(receiver_type(p, i, m.group(1))) not in lists:
                     continue
-                if re.match(r"\s*foreach\s*\(\s*var\s+(\w+)\s+in\s+[\w.!]+\.Items\s*\)\s*[\w.!]+\.Add\(\s*\1\s*\)\s*;\s*$", line):
+                # Taken whole, each as it is or resolved against the parse of the compile (Compilation.Shown)
+                if re.match(r"\s*foreach\s*\(\s*var\s+(\w+)\s+in\s+[\w.!]+\.Items\s*\)\s*[\w.!]+\.Add\(\s*(?:\1|[\w.!]+\.Shown\(\s*\1\s*\))\s*\)\s*;\s*$", line):
                     continue
                 if m.group(2) == "Items" and re.search(r"\bnew\s+\w+\s*\([^;]*" + re.escape(m.group(1)) + r"\s*\.\s*Items\b", line):
                     continue  # what a part reported, given whole as its result
@@ -1030,7 +1033,7 @@ def deferred_refusals():
     hits = []
     for p in ALL_CS:
         for m in outline(p):
-            if m.kind == "type" and re.search(r"\brecord\s+\w+\s*\([^)]*\bDiagnostic\s+\w+", m.text):
+            if m.kind == "type" and re.search(r"\brecord\s+\w+\s*\([^)]*\b(Diagnostic|Remark)\s+\w+", m.text):
                 hits.append(f"{p}:{m.line}: {m.name} holds a diagnostic to report later")
             elif m.kind in ("field", "property") and re.search(r"\bbool\b", member_type(m)) and re.match(r"(Refused|Failed)\w*$", m.name) \
                     and p in layer("binder") + layer("program"):

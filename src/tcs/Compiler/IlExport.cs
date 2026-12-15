@@ -528,14 +528,11 @@ public sealed class IlExporter
         var enums = new List<ExEnum>();
         foreach (var f in _emitted)
         {
-            // In order of position in the file (at the same position, the outer expression comes first)
-            var uses = new List<HostUse>();
+            // In order of position in the file (at the same position, the outer expression comes first), which the order of the uses is (Session)
             foreach (var u in _c.HostUses)
             {
-                if (u.File == f) uses.Add(u);
+                if (_c.File(u.At) == f) UseForeign(u, result, enums);
             }
-            SortByPosition(uses);
-            foreach (var u in uses) UseForeign(u, result, enums);
         }
         int k = 0;
         while (k < _pending.Count)
@@ -578,22 +575,6 @@ public sealed class IlExporter
             }
         }
         foreach (var e in enums) result.EnumTypes.Add(e);
-    }
-
-    // Ascending by position; at the same position, shallower first (insertion sort keeps the order of equal keys)
-    private static void SortByPosition(List<HostUse> uses)
-    {
-        for (int i = 1; i < uses.Count; i++)
-        {
-            var x = uses[i];
-            int j = i - 1;
-            while (j >= 0 && (uses[j].Pos > x.Pos || uses[j].Pos == x.Pos && uses[j].Depth > x.Depth))
-            {
-                uses[j + 1] = uses[j];
-                j--;
-            }
-            uses[j + 1] = x;
-        }
     }
 
     // Two host methods of one host name do not reach here: Declarer refuses two declarations with one host name, a call of an overload is MethodOverload,
@@ -855,7 +836,7 @@ public sealed class IlExporter
         if (!Verified(BoundStage.Explicit, explicitForms, BoundStage.Ordered, ordered) || !OrderHolds("value semantics", explicitForms) || !CopiesHold(explicitForms)) return null;
         var functions = ClosureConversion.Convert(explicitForms, body.Lambdas.Count > 0);
         if (body.Lambdas.Count > 0 && !Lifted(functions, explicitForms)) return null;
-        return new IlGen(_il, body.File, body.Anchor).Function(functions, fn, _lambdas);
+        return new IlGen(_il, _c.File(body.Where), _c.Pos(body.Where) + body.Start).Function(functions, fn, _lambdas);
     }
 
     // Whether the functions closure conversion gave have the kinds of the stage Lifted and its exit form (ClosureConversion.Violation)

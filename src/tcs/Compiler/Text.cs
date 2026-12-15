@@ -183,6 +183,81 @@ public sealed class Diagnostic
     }
 }
 
+// What a position kept from one compile to the next is relative to: a point of the parse that the compile that shows the position finds again in its own parse.
+// A layer the session keeps (Declare and the constants pass, the bind of a site) holds a position as an Anchor and a byte offset from it, never as an offset in a file,
+// so an edit that moves the code leaves what the layer gave as it was; the layers after them, which run each compile, report at the anchors of what they read.
+// File indexes the files of the compile, as a declaration position (DeclRef) does: a kept value is used only by a compile with the same files in the same order.
+public enum AnchorKind
+{
+    // Where nothing is written (a diagnostic about the program)
+    None,
+    // Token Index of file File counted among its signature tokens, the tokens outside every body (SignatureTokens). Declare and the constants pass read
+    // signature tokens only, and what they give is kept while the signature text of every file is the same
+    Signature,
+    // Where the declaration position (File, Index, Part) is reported (DeclPlaces.Pos of the DeclRef)
+    Declared,
+    // The first token of the declaration Decls[Index] of file File: the site a member is bound in. The bind keeps what it gives while the text of the declaration is the same
+    Site,
+    // The first top-level statement of file File. The bind of the top-level statements keeps what it gives while their text is the same
+    Statements,
+}
+
+public readonly record struct Anchor(AnchorKind Kind, int File, int Index, int Part);
+
+// A diagnostic as a layer the session keeps reports it: Offset bytes from At, an anchor the compile that shows it finds in its own parse (Compilation.Shown)
+public sealed class Remark
+{
+    public readonly string Code;
+    public readonly string Message;
+    public readonly bool IsError;
+    // The row of the subset's table that refused a form C# has (null: C#'s verdict on the program)
+    public readonly Refusal? Row;
+    public readonly Anchor At;
+    public readonly int Offset;
+
+    public Remark(string code, string message, bool isError, Refusal? row, Anchor at, int offset)
+    {
+        Code = code;
+        Message = message;
+        IsError = isError;
+        Row = row;
+        At = at;
+        Offset = offset;
+    }
+
+    public bool IsRefusal => Row != null;
+
+    public Outputs Blocks => Row == null ? Outputs.Both : Row.Blocks;
+
+    public bool Stops(Outputs output) => IsError && (Blocks & output) != 0;
+
+    public override string ToString() => At.Kind + " " + At.File + ":" + At.Index + "." + At.Part + "+" + Offset + ": " + (IsError ? "error" : "warning") + " " + Code + ": " + Message;
+}
+
+// The remarks of a layer the session keeps, in the order they were made
+public sealed class Remarks
+{
+    public List<Remark> Items = new List<Remark>();
+
+    public void Add(Remark r) => Items.Add(r);
+
+    /// <summary>mark 番目から後に、C# の error (subset が断ったのではない error) があるか。</summary>
+    public bool CSharpErrorSince(int mark)
+    {
+        for (int i = mark; i < Items.Count; i++)
+        {
+            if (Items[i].IsError && !Items[i].IsRefusal) return true;
+        }
+        return false;
+    }
+
+    // Discard the remarks from a trial binding
+    public void Truncate(int count)
+    {
+        while (Items.Count > count) Items.RemoveAt(Items.Count - 1);
+    }
+}
+
 public sealed class Diagnostics
 {
     public List<Diagnostic> Items = new List<Diagnostic>();

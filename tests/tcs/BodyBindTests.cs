@@ -129,8 +129,8 @@ public class BodyBindTests
         return sites;
     }
 
-    // What names a site in any compile of the same files: its kind, and the identity of its member or the path of the file of its top-level statements
-    private static string Key(BodySite site) => site.Kind + " " + (site.Member != null ? site.Member.Id!.Hash.Key() + " " + site.Member.Name : site.File!.Source.Path);
+    // What names a site in any compile of the same files: its kind, and the identity of its member or the file of its top-level statements
+    private static string Key(BodySite site) => site.Kind + " " + (site.Member != null ? site.Member.Id!.Hash.Key() + " " + site.Member.Name : "file " + site.File);
 
     // A binder of the same files that has bound no body: the files as parsed, declared again, and their constants worked out again
     private static (Binder, Compilation) Fresh(Compilation compiled)
@@ -157,7 +157,7 @@ public class BodyBindTests
         if (body == null) sb.Append("no body\n");
         else
         {
-            sb.Append("tree ").Append(body.Block != null ? body.Bound().Key() : "none").Append(" temps ").Append(body.Temps).Append(" at ").Append(body.Anchor)
+            sb.Append("tree ").Append(body.Block != null ? body.Bound().Key() : "none").Append(" temps ").Append(body.Temps).Append(" at ").Append(body.Where).Append('+').Append(body.Start)
                 .Append(" const ").Append(body.Const?.ToString() ?? "-").Append(" collects ").Append(body.Collects).Append('\n');
             foreach (var l in body.Locals) Local(sb, l);
             foreach (var f in body.Lambdas)
@@ -178,12 +178,12 @@ public class BodyBindTests
         foreach (var d in bound.Reports.Diags.Items) sb.Append(" diag ").Append(d).Append('\n');
         foreach (var u in bound.Reports.HostUses)
         {
-            sb.Append(" host ").Append(u.File.Path).Append('@').Append(u.Pos).Append('/').Append(u.Depth).Append(' ')
+            sb.Append(" host ").Append(u.At).Append('+').Append(u.Offset).Append('/').Append(u.Depth).Append(' ')
                 .Append(u.Sym != null ? u.Sym.Name : u.Type!.FullDisplay()).Append('\n');
         }
-        foreach (var f in bound.Reports.Libraries.Select(f => f.Path).Order(StringComparer.Ordinal)) sb.Append(" library ").Append(f).Append('\n');
-        foreach (var r in bound.Refused) sb.Append(" refused ").Append(r.Diagnostic).Append(' ').Append(r.Start).Append('-').Append(r.End).Append(r.Failed ? " failed" : "").Append('\n');
-        if (bound.Analyzed != null) sb.Append(" flow ").Append(bound.Analyzed.Giving).Append(" of ").Append(bound.Analyzed.File.Pos(bound.Analyzed.Member)).Append('\n');
+        foreach (var f in bound.Reports.Libraries.Order()) sb.Append(" library ").Append(f).Append('\n');
+        foreach (var r in bound.Refused) sb.Append(" refused ").Append(r.Remark).Append(' ').Append(r.At).Append('+').Append(r.Start).Append('-').Append(r.End).Append(r.Failed ? " failed" : "").Append('\n');
+        if (bound.Analyzed != null) sb.Append(" flow ").Append(bound.Analyzed.Giving).Append(" of ").Append(bound.Analyzed.At).Append('+').Append(bound.Analyzed.Offset).Append('\n');
         if (bound.Returns != null) sb.Append(" returns ").Append(bound.Returns.FullDisplay()).Append('\n');
         return sb.ToString();
     }
