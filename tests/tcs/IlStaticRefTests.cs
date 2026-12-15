@@ -216,12 +216,13 @@ public class IlStaticRefTests
         foreach (var child in IlNodes.Children(node)) Collect(child, into);
     }
 
-    // A collection call on struct elements carries only the values: the equality and the copy of the element follow from its type
+    // A collection call on struct elements carries the values, and an operation that compares elements carries how it compares them as its last argument:
+    // for a struct, its equality member. The backends compare as the IL says, not by the element type
     [Theory]
-    [InlineData("bool", "Data.list.Contains(new S())", BuiltinOp.ListContains, 2)]
-    [InlineData("int", "Data.list.IndexOf(new S())", BuiltinOp.ListIndexOf, 2)]
-    [InlineData("bool", "Data.list.Remove(new S())", BuiltinOp.ListRemove, 2)]
-    [InlineData("bool", "Data.queue.Contains(new S())", BuiltinOp.QueueContains, 2)]
+    [InlineData("bool", "Data.list.Contains(new S())", BuiltinOp.ListContains, 3)]
+    [InlineData("int", "Data.list.IndexOf(new S())", BuiltinOp.ListIndexOf, 3)]
+    [InlineData("bool", "Data.list.Remove(new S())", BuiltinOp.ListRemove, 3)]
+    [InlineData("bool", "Data.queue.Contains(new S())", BuiltinOp.QueueContains, 3)]
     [InlineData("System.Collections.Generic.List<S>", "Data.list.GetRange(0, 1)", BuiltinOp.ListGetRange, 3)]
     [InlineData("System.Collections.Generic.List<S>", "new System.Collections.Generic.List<S>(Data.list)", BuiltinOp.ListCopy, 1)]
     public void CollectionCallOnStructElementsTakesOnlyValues(string type, string expr, BuiltinOp op, int count)
@@ -237,6 +238,32 @@ public class IlStaticRefTests
         var call = Assert.IsType<IlCall>(Returned(program));
         Assert.Equal(op, call.Op);
         Assert.Equal(count, call.Args.Count);
+        if (BuiltinTable.Row(op).Params[count - 1] == BuiltinParam.Equality)
+        {
+            var equality = Assert.IsType<IlMethodGroup>(call.Args[count - 1]);
+            Assert.Equal(IlRefKind.Equality, equality.Method.Kind);
+            Assert.Equal("S", equality.Method.Owner);
+        }
+    }
+
+    // Elements of other types are compared in a way (ElementEquality) the call carries as an int literal: as EqualityComparer<T>.Default compares
+    [Theory]
+    [InlineData("int", ElementEquality.Value)]
+    [InlineData("float", ElementEquality.Float)]
+    [InlineData("string", ElementEquality.Text)]
+    [InlineData("object", ElementEquality.Object)]
+    [InlineData("R", ElementEquality.Object)]
+    [InlineData("C", ElementEquality.Identity)]
+    public void ACollectionOfOtherElements_IsSearchedInAWay(string element, ElementEquality way)
+    {
+        var program = Program("bool", "Data.list.Contains(default(" + element + "))", $$"""
+            public record R(int X);
+            public class C { }
+            public class Data { public static System.Collections.Generic.List<{{element}}> list = new System.Collections.Generic.List<{{element}}>(); }
+            """);
+        var call = Assert.IsType<IlCall>(Returned(program));
+        var lit = Assert.IsType<IlLit>(call.Args[2]);
+        Assert.Equal((int)way, lit.I);
     }
 
     // No variable node names a type: every static reference has its own node

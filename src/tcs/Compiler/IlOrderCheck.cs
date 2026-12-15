@@ -263,8 +263,8 @@ public sealed class IlOrderCheck
             // The zero value of a struct is a value
             case IlNewObj made:
                 return !(made.Ctor.Name == Names.New && IsStruct(made.Ty));
-            // The equality of two structs compares their fields
-            case IlStaticCall stat: return stat.Callee.Name != "op_Equality";
+            case IlStaticCall:
+                return true;
             // A built-in operation is one when its row says so (BuiltinTable)
             case IlCall call: return BuiltinTable.Row(call.Op).Effect == Effect.Operation;
             case IlLiftedBin lifted: return lifted.Op == IlLiftedOp.DivInt || lifted.Op == IlLiftedOp.RemInt;

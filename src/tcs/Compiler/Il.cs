@@ -43,6 +43,7 @@ public enum IlRefKind
     Setter,
     Constructor,
     Equality,
+    Inequality,
 }
 
 // A reference to an entity (a type, a field, a method, an accessor, a constructor) as an IL node holds it: the symbols of the entity.

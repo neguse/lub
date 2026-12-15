@@ -233,6 +233,13 @@ public sealed class IlGen
             return new IlInvoke(Expr(call.Recv), il.Method(call.Method), args, null, null);
         }
         if (e is BoundBinary binary) return Binary(binary);
+        if (e is BoundEqualityFunction comparing) return EqualityFunction(comparing.Element);
+        // The equality of two records or two record structs is a function of their type (il-spec §10)
+        if (e is BoundEquality same)
+        {
+            var decl = same.L.Type.Decl!;
+            return new IlStaticCall(same.Equal ? il.Equality(decl) : il.Inequality(decl), Two(Expr(same.L), Expr(same.R)), IlType.Bool, null);
+        }
         if (e is BoundNonNull check)
         {
             var value = Expr(check.E);
@@ -372,13 +379,6 @@ public sealed class IlGen
                 if (bin.L.Type.Kind == TypeKind.Enum || bin.R.Type.Kind == TypeKind.Enum) return WrapToResult(bin.Type, IlTyping.Bin(bin.Op == BoundBinaryOp.IntAdd ? IlBinOp.AddNum : IlBinOp.Sub, l, r, null));
                 break;
         }
-        // The equality of a record struct is a function of the type (il-spec §10)
-        if (bin.Op == BoundBinaryOp.ValueEq || bin.Op == BoundBinaryOp.ValueNe)
-        {
-            var same = new IlStaticCall(bin.L.Type.Decl != null ? _il.Equality(bin.L.Type.Decl) : IlNames.Named(IlRefKind.Equality, bin.L.Type.Name, "op_Equality"), Two(l, r), IlType.Bool, null);
-            if (bin.Op == BoundBinaryOp.ValueEq) return same;
-            return IlTyping.Un(IlUnOp.Not, same, null);
-        }
         if (bin.Op == BoundBinaryOp.StringConcat) return IlTyping.Bin(IlBinOp.Concat, l, r, null);
         var op = IlOp(bin.Op);
         if (op != IlBinOp.Eq && op != IlBinOp.Ne) return IlTyping.Bin(op, l, r, null);
@@ -414,6 +414,21 @@ public sealed class IlGen
                 }
         }
         return IlTyping.NumericConvert(Expr(number.E), IlType.Float, false, null);
+    }
+
+    // The function of two values of t that says whether they are equal (BoundEqualityFunction): the equality member of a struct, or a closure for a `T?`
+    private IlExpr EqualityFunction(TypeSym t)
+    {
+        var element = _il.ValueType(t);
+        var function = new IlType(IlTypeKind.Func, "System.Func<" + element.Text + ", " + element.Text + ", bool>");
+        function.Args.Add(element);
+        function.Args.Add(element);
+        function.Ret = IlType.Bool;
+        if (t.Kind != TypeKind.Nullable) return new IlMethodGroup(_il.Equality(t.Decl!), function, null);
+        var parameters = new List<string>();
+        parameters.Add(Names.Temp("x"));
+        parameters.Add(Names.Temp("y"));
+        return IlCaptures.Closure(NextClosure(), parameters, Equality.Function(t, _il), null, function, null);
     }
 
     private static bool IsFloating(TypeSym t)
@@ -520,8 +535,6 @@ public sealed class IlGen
             case BoundBinaryOp.EnumEq:
             case BoundBinaryOp.StringEq:
             case BoundBinaryOp.RefEq:
-            // == on the IL compares the members of two records
-            case BoundBinaryOp.RecordEq:
                 return IlBinOp.Eq;
             case BoundBinaryOp.IntNe:
             case BoundBinaryOp.FloatNe:
@@ -529,7 +542,6 @@ public sealed class IlGen
             case BoundBinaryOp.EnumNe:
             case BoundBinaryOp.StringNe:
             case BoundBinaryOp.RefNe:
-            case BoundBinaryOp.RecordNe:
                 return IlBinOp.Ne;
             case BoundBinaryOp.IntLt:
             case BoundBinaryOp.FloatLt:

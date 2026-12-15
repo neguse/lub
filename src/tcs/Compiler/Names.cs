@@ -218,6 +218,7 @@ public static class Names
 
     /// <summary>struct の member ごとの等価 (型の関数) の型の中の text。</summary>
     public const string Equality = "op_Equality";
+    public const string Inequality = "op_Inequality";
 
     /// <summary>型 owner の member の display (`Game.Add(int,int)`): VM の関数と static の名前で、C の名前の元である。</summary>
     public static string Display(string owner, string member) => owner + "." + member;
@@ -855,11 +856,7 @@ public static class Names
 
     public static string CInit(string type) => "tcs_init_" + C(type);
 
-    public static string CRecordEq(string type) => "tcs_eq_C_" + C(type);
-
     public static string CStructCtor(string type) => "tcs_ctor_S_" + C(type);
-
-    public static string CStructEq(string type) => "tcs_eq_S_" + C(type);
 
     public static string CClassLayout(string type) => "tcs_layout_C_" + C(type);
 

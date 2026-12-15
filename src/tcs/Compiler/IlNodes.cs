@@ -920,6 +920,7 @@ public static class IlNodes
         if (v == IlRefKind.Setter) return "Setter";
         if (v == IlRefKind.Constructor) return "Constructor";
         if (v == IlRefKind.Equality) return "Equality";
+        if (v == IlRefKind.Inequality) return "Inequality";
         return "" + (int)v;
     }
 

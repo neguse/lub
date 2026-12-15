@@ -314,7 +314,7 @@ public sealed class CEmitter
         EmitStructMembers();
         EmitDispatchers();
         EmitForeignDispatchers();
-        EmitRecordEquality();
+        EmitObjectEquality();
         EmitStaticInitializer();
         if (lib)
         {
@@ -326,6 +326,7 @@ public sealed class CEmitter
         if (Fail.Failed) return "";
         var text = string.Join("", _output)
             .Replace(ClosureDeclMarker, string.Join("\n", _closureDecls))
+            .Replace(ObjectEqualityMarker, _objectEquality ? $"static bool {ObjectEqualName}(void *a, void *b);" : "")
             .Replace(LiteralsMarker, string.Join("\n", _literalDecls))
             .Replace(TypeTableMarker, TypeTableBytes());
         // The types of the program are checked before they are written, so this is a type the emitter made itself
@@ -572,7 +573,7 @@ public sealed class CEmitter
             }
         }
         EmitStructMemberPrototypes();
-        EmitRecordEqualityPrototypes();
+        Line(ObjectEqualityMarker);
         EmitForeignPrototypes();
         Line(ClosureDeclMarker);
     }
@@ -1507,18 +1508,6 @@ public sealed class CEmitter
             && (leftType.Kind == CTypeKind.Nullable || rightType.Kind == CTypeKind.Nullable))
             return RenderNullableEquality(binary, leftType, rightType);
 
-        // Record ==/!= is structural equality
-        if (binary.Op == IlBinOp.Eq || binary.Op == IlBinOp.Ne)
-        {
-            var recordType = RecordEqualityType(leftType, rightType);
-            if (recordType != null)
-            {
-                var recordC = CType.Ref(recordType).CName;
-                var negate = binary.Op == IlBinOp.Ne ? "!" : "";
-                return "(" + negate + Names.CRecordEq(recordType) + "((" + recordC + ")" + left + ", (" + recordC + ")" + right + "))";
-            }
-        }
-
         if (binary.Op == IlBinOp.And || binary.Op == IlBinOp.Or)
             return RenderBinaryOperation(binary.Op, left, right, leftType, rightType);
         return RenderBinaryOperation(binary.Op, left, right, leftType, rightType);
@@ -1649,6 +1638,12 @@ public sealed class CEmitter
     {
         if (call.Op == BuiltinOp.ListGet || call.Op == BuiltinOp.DictGet) return RenderElement(call);
         // Reference comparison between object / interface values. C's == compares references, so it is written the same as IlBin Eq
+        // The equality of two objects by what they are at run time
+        if (call.Op == BuiltinOp.ObjectEquals)
+        {
+            _objectEquality = true;
+            return $"{ObjectEqualName}({RenderExpr(call.Args[0])}, {RenderExpr(call.Args[1])})";
+        }
         if (call.Op == BuiltinOp.RefEq)
             return RenderBinary(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], IlType.Bool, null));
         var type = TypeOf(call);
@@ -1985,26 +1980,25 @@ public sealed class CEmitter
             string.Join(", ", all) + ")";
     }
 
-    // Equality for List searches (EqualityComparer<T>.Default: for float, NaN equals NaN)
-    private string EqualExpr(CType type, string left, string right)
+    // Whether two elements a and b are equal, as an operation that compares elements is given (its `eq` argument): a way (ElementEquality) or a function of two
+    // elements, which is put in f (a statement added to sb) before the loop that calls it
+    private string ElementEqual(IlExpr equality, CType elem, string a, string b, List<string> sb, string f)
     {
-        var kind = type.Kind;
-        if (kind == CTypeKind.I32 || kind == CTypeKind.Bool) return $"({left} == {right})";
-        if (kind == CTypeKind.F32) return $"tcs_float_equals({left}, {right})";
-        if (kind == CTypeKind.String) return $"tcs_string_equal({left}, {right})";
-        if (kind == CTypeKind.Ref && IsRecordClass(type.Name!))
-            return $"{Names.CRecordEq(type.Name!)}({left}, {right})";
-        if (kind == CTypeKind.Ref || kind == CTypeKind.Array || kind == CTypeKind.List || kind == CTypeKind.Queue
-            || kind == CTypeKind.HashSet || kind == CTypeKind.Dict || kind == CTypeKind.Closure
-            || kind == CTypeKind.Random)
-            return $"({left} == {right})";
-        if (kind == CTypeKind.Nullable) return NullableEqualExpr(type, left, right, true);
-        // Struct values compare memberwise (C# ValueType.Equals / record struct ==)
-        if (kind == CTypeKind.StructVal)
-            return $"({{ {type.CName} eq_l = {left}; {type.CName} eq_r = {right}; " +
-                $"{Names.CStructEq(type.Name!)}(&eq_l, &eq_r); }})";
-        Fail.Internal($"equality is not supported for {type.Display()}");
-        return "";
+        if (!(equality is IlLit way))
+        {
+            var type = CType.Closure(CType.Bool, new List<CType> { elem, elem });
+            sb.Add($"TcsClosure *{f} = (TcsClosure *){RenderAt(equality, type)}; ");
+            return CallClosure(f, type, new List<string> { a, b });
+        }
+        switch ((ElementEquality)way.I)
+        {
+            case ElementEquality.Float: return $"tcs_float_equals({a}, {b})";
+            case ElementEquality.Text: return $"tcs_string_equal({a}, {b})";
+            case ElementEquality.Object:
+                _objectEquality = true;
+                return $"{ObjectEqualName}({a}, {b})";
+        }
+        return $"({a} == {b})";
     }
 
     // Three-way comparison for sort. For float, NaN is the smallest, as in Single.CompareTo
@@ -2093,11 +2087,13 @@ public sealed class CEmitter
                     var found = Temp("found");
                     var i = Temp("i");
                     var v = Temp("v");
-                    return $"({{ {head}{elem.CName} {target} = {RenderAt(call.Args[1], elem)}; " +
+                    var compare = new List<string>();
+                    var equal = ElementEqual(call.Args[2], elem, v, target, compare, Temp("fn"));
+                    return $"({{ {head}{elem.CName} {target} = {RenderAt(call.Args[1], elem)}; " + JoinParts(compare) +
                         $"bool {found} = false; tcs_nonnull({q}); " +
                         $"for (int32_t {i} = 0; {i} < tcs_queue_count({q}); {i}++) {{ " +
                         $"{elem.CName} {v} = *({elem.CName} *)tcs_queue_at_or_fault({q}, {i}); " +
-                        $"if ({EqualExpr(elem, v, target)}) {{ {found} = true; break; }} }} {found}; }})";
+                        $"if ({equal}) {{ {found} = true; break; }} }} {found}; }})";
                 }
             default:
                 Fail.Internal($"unsupported Queue operation: {BuiltinTable.Row(call.Op).Name} ({type.Display()})");
@@ -2169,7 +2165,8 @@ public sealed class CEmitter
                     var target = Temp("target");
                     var r = Temp("index");
                     sb.Add($"{elem.CName} {target} = {RenderAt(args[1], elem)}; int32_t {r} = -1; ");
-                    sb.Add(ListLoop($"if ({EqualExpr(elem, v, target)}) {{ {r} = {i}; break; }}", false, n, len, s, i, elem, v, at));
+                    var equal = ElementEqual(args[2], elem, v, target, sb, f);
+                    sb.Add(ListLoop($"if ({equal}) {{ {r} = {i}; break; }}", false, n, len, s, i, elem, v, at));
                     if (op == BuiltinOp.ListContains) return $"({{ {JoinParts(sb)}{r} >= 0; }})";
                     if (op == BuiltinOp.ListIndexOf) return $"({{ {JoinParts(sb)}{r}; }})";
                     return $"({{ {JoinParts(sb)}if ({r} >= 0) tcs_list_remove_at_or_fault({s}, {r}); {r} >= 0; }})";
@@ -3204,27 +3201,27 @@ public sealed class CEmitter
 
     // Equality of T? with T? / T? with T / T? with null. The default is lifted Eq (IEEE
     // == for float); equals is Nullable<T>.Equals (inner values via EqualityComparer<T>.Default)
-    private string NullableEqualExpr(CType type, string left, string right,
-        bool equals = false)
+    private static string NullableEqualExpr(string left, string right)
     {
-        string inner;
-        if (!equals && type.Element!.Kind == CTypeKind.F32)
-            inner = $"({left}.v == {right}.v)";
-        else
-            inner = FieldEqualExpr(type.Element!, $"{left}.v", $"{right}.v");
-        return $"({left}.has == {right}.has && (!{left}.has || {inner}))";
+        return $"({left}.has == {right}.has && (!{left}.has || ({left}.v == {right}.v)))";
     }
 
     private string RenderNullableEquality(IlBin binary, CType leftType, CType rightType)
     {
         var negate = binary.Op == IlBinOp.Ne ? "!" : "";
+        // A `T?` compared with null: whether it has no value
+        if (IlLiterals.IsNull(binary.L) || IlLiterals.IsNull(binary.R))
+        {
+            var held = IlLiterals.IsNull(binary.L) ? binary.R : binary.L;
+            return $"({negate}!({RenderExpr(held)}).has)";
+        }
         var nullable = leftType.Kind == CTypeKind.Nullable ? leftType : rightType;
         var l = Temp("eq_lhs");
         var r = Temp("eq_rhs");
         var sb = new List<string>();
         sb.Add($"{nullable.CName} {l} = {RenderAt(binary.L, nullable)}; ");
         sb.Add($"{nullable.CName} {r} = {RenderAt(binary.R, nullable)}; ");
-        return $"({{ {string.Join("", sb)}{negate}{NullableEqualExpr(nullable, l, r)}; }})";
+        return $"({{ {string.Join("", sb)}{negate}{NullableEqualExpr(l, r)}; }})";
     }
 
     private string RenderLiftedBin(IlLiftedBin lifted)
@@ -3862,18 +3859,6 @@ public sealed class CEmitter
             return RenderArgumentsCall(StructCtorFunction(st, ctor), type,
                 values);
         }
-        if (member == "op_Equality")
-        {
-            if (args.Count != 2)
-            {
-                return "";
-            }
-            var left = Temp("eq_l");
-            var right = Temp("eq_r");
-            return "({ " + type.CName + " " + left + " = " + RenderExpr(args[0]) + "; " +
-                type.CName + " " + right + " = " + RenderExpr(args[1]) + "; " +
-                Names.CStructEq(st.Name) + "(&" + left + ", &" + right + "); })";
-        }
         var fact = _facts.Method(st.Name, member);
         if (fact.IsStatic) return RenderMethodCall(fact, null, args);
         var outArguments = TakeOutArguments();
@@ -3907,89 +3892,19 @@ public sealed class CEmitter
     }
 
     // ==== tcs2c/CEmitter.Records.cs ====
-    // record class: structural equality (==/!=) and with expressions. In C these become a comparison function per record type and
-    // a copy using the runtime layout (runtime type).
+    // record class: the equality of an object by its runtime type, and with expressions (a copy using the runtime layout). The equality of two records is
+    // the equality member of their class, a function of the IL like any other
 
-    private bool IsRecordClass(string name)
-    {
-        ExClass? cls;
-        if (!_classes.TryGetValue(name, out cls)) return false;
-        return cls.IsRecord;
-    }
-
-    // If both sides of ==/!= are class references and there is a record in the static type's chain, it is structural equality
-    private string? RecordEqualityType(CType left, CType right)
-    {
-        if (left.Kind != CTypeKind.Ref || right.Kind != CTypeKind.Ref) return null;
-        string? common = null;
-        if (IsAncestorOrSame(left.Name!, right.Name!)) common = left.Name!;
-        else if (IsAncestorOrSame(right.Name!, left.Name!)) common = right.Name!;
-        return common != null && IsRecordClass(common) ? common : null;
-    }
-
-    private void EmitRecordEqualityPrototypes()
-    {
-        // In the order of _facts.Structs keys (= the order of _program.Structs; does not rely on Dictionary enumeration order)
-        foreach (var info in _program.Structs)
-        {
-            var st = info.Name;
-            Line($"static bool {Names.CStructEq(st)}(const {Names.CType(st)} *a, " +
-                $"const {Names.CType(st)} *b);");
-        }
-        foreach (var cls in _program.Classes)
-        {
-            if (!cls.IsRecord) continue;
-            Line($"static bool {Names.CRecordEq(cls.Name)}({Names.CType(cls.Name)} *a, " +
-                $"{Names.CType(cls.Name)} *b);");
-        }
-    }
-
-    // Equality expression for one field (a->f and b->f, or a.f and b.f). Like C#'s synthesized Equals /
-    // ValueType.Equals, it compares with EqualityComparer<T>.Default
-    private string FieldEqualExpr(CType type, string left, string right)
-    {
-        if (type.Kind == CTypeKind.F32) return $"tcs_float_equals({left}, {right})";
-        if (type.Kind == CTypeKind.String) return $"tcs_string_equal({left}, {right})";
-        if (type.Kind == CTypeKind.Ref && IsRecordClass(type.Name!))
-            return $"{Names.CRecordEq(type.Name!)}({left}, {right})";
-        if (type.Kind == CTypeKind.StructVal) return $"{Names.CStructEq(type.Name!)}(&{left}, &{right})";
-        if (type.Kind == CTypeKind.Nullable) return NullableEqualExpr(type, left, right, true);
-        // object and interface fields are compared by runtime type (value equality if the inner value is a record)
-        if (IsRuntimeEqualityType(type)) return $"{ObjectEqualName}({left}, {right})";
-        return $"({left} == {right})";
-    }
-
+    // Equality of object values (EqualityComparer<object>.Default, the ObjectEquals operation and the Object way of comparing elements): the same runtime type,
+    // plus the inner value for string and box, the equality member of a record (Equality.cs), and reference equality for other classes. It is written only when
+    // the C uses it: its declaration goes to the marker the declarations leave for it
     private const string ObjectEqualName = "tcs_eq_object";
+    private const string ObjectEqualityMarker = "/*__TCS2C_OBJECT_EQUALITY__*/";
+    private bool _objectEquality;
 
-    private bool IsRuntimeEqualityType(CType type)
-    {
-        return type.Kind == CTypeKind.Object || type.Kind == CTypeKind.Ref && IsInterface(type.Name!);
-    }
-
-    // Whether a record or struct field has an object or interface type (whether tcs_eq_object is needed)
-    private bool NeedsObjectEquality()
-    {
-        foreach (var st in _program.Structs)
-        {
-            foreach (var f in st.Fields)
-            {
-                if (IsRuntimeEqualityType(_facts.Map(f.Type))) return true;
-            }
-        }
-        foreach (var cls in _program.Classes)
-        {
-            if (!cls.IsRecord) continue;
-            foreach (var field in cls.Fields)
-            {
-                if (!field.IsStatic && IsRuntimeEqualityType(_facts.Field(cls.Name, field.Name).Type)) return true;
-            }
-        }
-        return false;
-    }
-
-    // Equality of object values (EqualityComparer<object>.Default): the same runtime type, plus the inner value for string and box, value equality for records, and reference equality for other classes
     private void EmitObjectEquality()
     {
+        if (!_objectEquality) return;
         Line("static bool");
         Line($"{ObjectEqualName}(void *a, void *b)");
         Line("{");
@@ -4007,7 +3922,7 @@ public sealed class CEmitter
         foreach (var cls in _program.Classes)
         {
             if (!cls.IsRecord || cls.IsInterface) continue;
-            Line($"case {Names.CTypeId(cls.Name)}: return {Names.CRecordEq(cls.Name)}(" +
+            Line($"case {Names.CTypeId(cls.Name)}: return {Names.CMethod(cls.Name, Names.Equality)}(" +
                 $"({Names.CType(cls.Name)} *)a, ({Names.CType(cls.Name)} *)b);");
         }
         Line("default: return false;");
@@ -4015,67 +3930,6 @@ public sealed class CEmitter
         _indent--;
         Line("}");
         Line();
-    }
-
-    private void EmitRecordEquality()
-    {
-        if (NeedsObjectEquality()) EmitObjectEquality();
-        // Data structs compare memberwise (same as C# ValueType.Equals)
-        foreach (var st in _program.Structs)
-        {
-            var cName = Names.CType(st.Name);
-            Line("static bool");
-            Line($"{Names.CStructEq(st.Name)}(const {cName} *a, const {cName} *b)");
-            Line("{");
-            _indent++;
-            var parts = new List<string>();
-            foreach (var f in st.Fields)
-                parts.Add(FieldEqualExpr(_facts.Map(f.Type),
-                    $"a->{Names.CField(f.Name)}", $"b->{Names.CField(f.Name)}"));
-            Line("return " + (parts.Count == 0 ? "true" : string.Join(" && ", parts)) + ";");
-            _indent--;
-            Line("}");
-            Line();
-        }
-        foreach (var cls in _program.Classes)
-        {
-            if (!cls.IsRecord) continue;
-            var cName = Names.CType(cls.Name);
-            Line("static bool");
-            Line($"{Names.CRecordEq(cls.Name)}({cName} *a, {cName} *b)");
-            Line("{");
-            _indent++;
-            Line("if (a == b) return true;");
-            Line("if (a == NULL || b == NULL) return false;");
-            Line("if (a->type_id != b->type_id) return false;");
-            // Derived records go to the comparison function of the runtime type (checks all fields)
-            var derived = new List<ExClass>();
-            foreach (var c in _program.Classes)
-            {
-                if (c.Name != cls.Name && IsAncestorOrSame(cls.Name, c.Name)) derived.Add(c);
-            }
-            if (derived.Count > 0)
-            {
-                Line("switch (a->type_id) {");
-                foreach (var d in derived)
-                    Line($"case {Names.CTypeId(d.Name)}: return {Names.CRecordEq(d.Name)}(" +
-                        $"({Names.CType(d.Name)} *)a, ({Names.CType(d.Name)} *)b);");
-                Line("default: break;");
-                Line("}");
-            }
-            var parts = new List<string>();
-            foreach (var link in ChainRootFirst(cls.Name))
-                foreach (var field in link.Fields)
-                {
-                    if (field.IsStatic) continue;
-                    parts.Add(FieldEqualExpr(_facts.Field(link.Name, field.Name).Type,
-                        $"a->{Names.CField(field.Name)}", $"b->{Names.CField(field.Name)}"));
-                }
-            Line("return " + (parts.Count == 0 ? "true" : string.Join(" && ", parts)) + ";");
-            _indent--;
-            Line("}");
-            Line();
-        }
     }
 
     // IlClone: a new object of the layout and the type of the source at run time, with its bytes

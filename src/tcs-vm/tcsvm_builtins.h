@@ -18,6 +18,7 @@
   X(FloatToInt, "", "", 0)                                                     \
   X(IntToChar, "i", "i", char_cast)                                            \
   X(RefEq, "", "", 0)                                                          \
+  X(ObjectEquals, "oo", "b", object_equals)                                    \
   X(CompareInt, "", "", 0)                                                     \
   X(CompareFloat, "", "", 0)                                                   \
   X(MathMinInt, "ii", "i", m_min_i)                                            \
@@ -91,9 +92,9 @@
   X(ListInsert, "", "", 0)                                                     \
   X(ListRemoveAt, "", "", 0)                                                   \
   X(ListClear, "", "", 0)                                                      \
-  X(ListContains, "Le", "b", list_contains)                                    \
-  X(ListIndexOf, "Le", "i", list_indexof)                                      \
-  X(ListRemove, "Le", "b", list_remove)                                        \
+  X(ListContains, "Lei", "b", list_contains)                                   \
+  X(ListIndexOf, "Lei", "i", list_indexof)                                     \
+  X(ListRemove, "Lei", "b", list_remove)                                       \
   X(ListFindIndex, "LF", "i", list_findindex)                                  \
   X(ListRemoveAll, "LF", "i", list_removeall)                                  \
   X(ListGetRange, "Lii", "r", list_getrange)                                   \
@@ -126,7 +127,7 @@
   X(QueueEnqueue, "Q", "i", queue_enqueue)                                     \
   X(QueueDequeue, "Q", "", queue_dequeue)                                      \
   X(QueuePeek, "Q", "i", queue_front)                                          \
-  X(QueueContains, "Qe", "b", queue_contains)                                  \
+  X(QueueContains, "Qei", "b", queue_contains)                                 \
   X(QueueCount, "Q", "i", queue_count)                                         \
   X(QueueClear, "Q", "", queue_clear)                                          \
   X(QueueVersion, "Q", "i", queue_version)                                     \
@@ -152,5 +153,12 @@
   X(GetEnv, "s", "s", os_getenv)                                               \
   X(GcCollect, "", "", 0)                                                      \
   X(NoMatch, "", "", switch_nomatch)
+
+/* The ways an operation compares two elements (ElementEquality) */
+#define TVM_EQ_VALUE 0
+#define TVM_EQ_FLOAT 1
+#define TVM_EQ_TEXT 2
+#define TVM_EQ_IDENTITY 3
+#define TVM_EQ_OBJECT 4
 
 #endif

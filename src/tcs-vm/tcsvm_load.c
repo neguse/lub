@@ -1250,11 +1250,6 @@ static bool verify_proto(TvmVm *vm, TvmProto *f) {
         return vfail(&v, "bad box operands");
       break;
     }
-    case TVM_OP_EQ_REC:
-      if (!reg(&v, a, TVM_K_BOOL) || !reg(&v, b, TVM_K_REF) ||
-          !reg(&v, c, TVM_K_REF))
-        return false;
-      break;
     case TVM_OP_CLONE:
       if (!reg_type(&v, b, TVM_T_CLASS) ||
           !dest(&v, a, &(TvmRegInfo){TVM_K_REF, v.f->regs[b].type}))

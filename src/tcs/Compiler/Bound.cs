@@ -506,6 +506,15 @@ public record BoundNullableWrap(BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
 // The value a `T?` has. It faults when it has none
 // Stages: from Explicit
 public record BoundNullableValue(BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
+// Whether L and R, values of one record class or one struct, are equal (Equal) or differ: the call of the synthesized equality member of their type
+// (op_Equality or op_Inequality), which compares their members. Made by the value semantics pass from `==` and `!=` of records and record structs
+// Stages: from Explicit
+public record BoundEquality(BoundExpr L, BoundExpr R, bool Equal, TypeSym Type, int Pos) : BoundExpr;
+// The function of two values of Element that says whether they are equal, which a runtime operation that compares elements is given (List.Contains):
+// the equality member of a struct, or for a `T?` whether both have no value or both have equal values. An element of any other type is compared in a way
+// (ElementEquality) the operation is given as a constant. Made by the value semantics pass
+// Stages: from Explicit
+public record BoundEqualityFunction(TypeSym Element, TypeSym Type, int Pos) : BoundExpr;
 // A call of a function value: `callee(args)`. It finds a null Callee after the arguments
 public record BoundInvoke(BoundExpr Callee, List<BoundExpr> Args, TypeSym Type, int Pos) : BoundExpr;
 // The statements of Before, then the value of Value. It is made where an expression needs something done first:

@@ -16,6 +16,7 @@ public enum BuiltinOp
     FloatToInt,
     IntToChar,
     RefEq,
+    ObjectEquals,
     CompareInt,
     CompareFloat,
     MathMinInt,
@@ -180,6 +181,22 @@ public enum BuiltinParam
     Elem,
     Key,
     Value,
+    Equality,
+}
+
+/// <summary>要素を比べる操作 (引数の種類 Equality) が 2 つの要素を比べる方法。番号は src/tcs-vm/tcsvm_builtins.h の TVM_EQ_* と同じ。</summary>
+public enum ElementEquality
+{
+    // The same value: an int, a bool, a char, an enum
+    Value,
+    // As float.Equals: the same number, or two NaNs
+    Float,
+    // The same text: two strings (or two nulls)
+    Text,
+    // The same object (or two nulls)
+    Identity,
+    // By what they are at run time (ObjectEquals): the same object; or of one type, and a string of the same text, a box of the same value, a record with equal members
+    Object,
 }
 
 /// <summary>操作が何をするか。Pure は operand だけで値が決まり、fault せず、何も書かない。ReadsHeap は書き込みが変えうるもの (null でない object の field) を読み、fault しない。
@@ -198,7 +215,7 @@ public sealed record BuiltinRow(BuiltinOp Op, string Name, BuiltinParam[] Params
 public static class BuiltinTable
 {
     /// <summary>表の hash (FNV-1a、32 bit)。module の header に入り、VM は自分の表の hash と違う module を読まない。</summary>
-    public const int Hash = -114283722;
+    public const int Hash = -693695029;
 
     private static List<BuiltinRow>? _rows;
 
@@ -239,6 +256,7 @@ public static class BuiltinTable
         if (p == BuiltinParam.Elem) return "elem";
         if (p == BuiltinParam.Key) return "key";
         if (p == BuiltinParam.Value) return "value";
+        if (p == BuiltinParam.Equality) return "eq";
         return "";
     }
 
@@ -276,29 +294,31 @@ public static class BuiltinTable
         var p27 = new BuiltinParam[] { BuiltinParam.List, BuiltinParam.Elem };
         var p28 = new BuiltinParam[] { BuiltinParam.List, BuiltinParam.Int };
         var p29 = new BuiltinParam[] { BuiltinParam.List };
-        var p30 = new BuiltinParam[] { BuiltinParam.Seq, BuiltinParam.Elem };
-        var p31 = new BuiltinParam[] { BuiltinParam.Seq, BuiltinParam.Fn };
-        var p32 = new BuiltinParam[] { BuiltinParam.List, BuiltinParam.Fn };
-        var p33 = new BuiltinParam[] { BuiltinParam.List, BuiltinParam.Int, BuiltinParam.Int };
-        var p34 = new BuiltinParam[] { BuiltinParam.Seq };
-        var p35 = new BuiltinParam[] { BuiltinParam.Dict, BuiltinParam.Key };
-        var p36 = new BuiltinParam[] { BuiltinParam.Dict, BuiltinParam.Key, BuiltinParam.Value };
-        var p37 = new BuiltinParam[] { BuiltinParam.Dict };
-        var p38 = new BuiltinParam[] { BuiltinParam.Dict, BuiltinParam.Int };
-        var p39 = new BuiltinParam[] { BuiltinParam.Set, BuiltinParam.Elem };
-        var p40 = new BuiltinParam[] { BuiltinParam.Set };
-        var p41 = new BuiltinParam[] { BuiltinParam.Queue, BuiltinParam.Elem };
-        var p42 = new BuiltinParam[] { BuiltinParam.Queue };
-        var p43 = new BuiltinParam[] { BuiltinParam.Queue, BuiltinParam.Int, BuiltinParam.Int };
-        var p44 = new BuiltinParam[] { BuiltinParam.Queue, BuiltinParam.Int };
-        var p45 = new BuiltinParam[] { };
-        var p46 = new BuiltinParam[] { BuiltinParam.Utf8, BuiltinParam.Int };
-        var p47 = new BuiltinParam[] { BuiltinParam.Utf8, BuiltinParam.Int, BuiltinParam.Int };
-        var p48 = new BuiltinParam[] { BuiltinParam.Utf8 };
-        var p49 = new BuiltinParam[] { BuiltinParam.String, BuiltinParam.Int, BuiltinParam.Int };
-        var p50 = new BuiltinParam[] { BuiltinParam.Random };
-        var p51 = new BuiltinParam[] { BuiltinParam.Random, BuiltinParam.Int, BuiltinParam.Int };
-        var p52 = new BuiltinParam[] { BuiltinParam.Text };
+        var p30 = new BuiltinParam[] { BuiltinParam.Seq, BuiltinParam.Elem, BuiltinParam.Equality };
+        var p31 = new BuiltinParam[] { BuiltinParam.List, BuiltinParam.Elem, BuiltinParam.Equality };
+        var p32 = new BuiltinParam[] { BuiltinParam.Seq, BuiltinParam.Fn };
+        var p33 = new BuiltinParam[] { BuiltinParam.List, BuiltinParam.Fn };
+        var p34 = new BuiltinParam[] { BuiltinParam.List, BuiltinParam.Int, BuiltinParam.Int };
+        var p35 = new BuiltinParam[] { BuiltinParam.Seq };
+        var p36 = new BuiltinParam[] { BuiltinParam.Dict, BuiltinParam.Key };
+        var p37 = new BuiltinParam[] { BuiltinParam.Dict, BuiltinParam.Key, BuiltinParam.Value };
+        var p38 = new BuiltinParam[] { BuiltinParam.Dict };
+        var p39 = new BuiltinParam[] { BuiltinParam.Dict, BuiltinParam.Int };
+        var p40 = new BuiltinParam[] { BuiltinParam.Set, BuiltinParam.Elem };
+        var p41 = new BuiltinParam[] { BuiltinParam.Set };
+        var p42 = new BuiltinParam[] { BuiltinParam.Queue, BuiltinParam.Elem };
+        var p43 = new BuiltinParam[] { BuiltinParam.Queue };
+        var p44 = new BuiltinParam[] { BuiltinParam.Queue, BuiltinParam.Elem, BuiltinParam.Equality };
+        var p45 = new BuiltinParam[] { BuiltinParam.Queue, BuiltinParam.Int, BuiltinParam.Int };
+        var p46 = new BuiltinParam[] { BuiltinParam.Queue, BuiltinParam.Int };
+        var p47 = new BuiltinParam[] { };
+        var p48 = new BuiltinParam[] { BuiltinParam.Utf8, BuiltinParam.Int };
+        var p49 = new BuiltinParam[] { BuiltinParam.Utf8, BuiltinParam.Int, BuiltinParam.Int };
+        var p50 = new BuiltinParam[] { BuiltinParam.Utf8 };
+        var p51 = new BuiltinParam[] { BuiltinParam.String, BuiltinParam.Int, BuiltinParam.Int };
+        var p52 = new BuiltinParam[] { BuiltinParam.Random };
+        var p53 = new BuiltinParam[] { BuiltinParam.Random, BuiltinParam.Int, BuiltinParam.Int };
+        var p54 = new BuiltinParam[] { BuiltinParam.Text };
         var rows = new List<BuiltinRow>();
         rows.Add(new BuiltinRow(BuiltinOp.IntDiv, "IntDiv", p0, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.IntRem, "IntRem", p0, false, Effect.Operation));
@@ -310,6 +330,7 @@ public static class BuiltinTable
         rows.Add(new BuiltinRow(BuiltinOp.FloatToInt, "FloatToInt", p3, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.IntToChar, "IntToChar", p1, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.RefEq, "RefEq", p4, false, Effect.Pure));
+        rows.Add(new BuiltinRow(BuiltinOp.ObjectEquals, "ObjectEquals", p4, false, Effect.Pure));
         rows.Add(new BuiltinRow(BuiltinOp.CompareInt, "CompareInt", p0, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.CompareFloat, "CompareFloat", p2, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.MathMinInt, "MathMinInt", p0, false, Effect.Operation));
@@ -385,65 +406,65 @@ public static class BuiltinTable
         rows.Add(new BuiltinRow(BuiltinOp.ListClear, "ListClear", p29, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.ListContains, "ListContains", p30, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.ListIndexOf, "ListIndexOf", p30, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.ListRemove, "ListRemove", p27, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.ListFindIndex, "ListFindIndex", p31, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.ListRemoveAll, "ListRemoveAll", p32, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.ListGetRange, "ListGetRange", p33, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.ListCopy, "ListCopy", p34, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.ListRemove, "ListRemove", p31, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.ListFindIndex, "ListFindIndex", p32, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.ListRemoveAll, "ListRemoveAll", p33, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.ListGetRange, "ListGetRange", p34, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.ListCopy, "ListCopy", p35, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.ListSort, "ListSort", p29, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.ListSortBy, "ListSortBy", p32, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.ListSortBy, "ListSortBy", p33, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.ListVersion, "ListVersion", p29, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.ListCheck, "ListCheck", p33, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.DictGet, "DictGet", p35, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.DictSet, "DictSet", p36, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.DictAdd, "DictAdd", p36, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.DictRemove, "DictRemove", p35, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.DictContainsKey, "DictContainsKey", p35, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.DictTryGet, "DictTryGet", p36, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.DictCount, "DictCount", p37, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.DictClear, "DictClear", p37, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.DictKeys, "DictKeys", p37, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.DictValues, "DictValues", p37, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.DictVersion, "DictVersion", p37, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.DictCheck, "DictCheck", p38, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.DictUsed, "DictUsed", p37, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.DictLive, "DictLive", p38, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.DictPair, "DictPair", p38, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.HashSetAdd, "HashSetAdd", p39, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.HashSetRemove, "HashSetRemove", p39, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.HashSetContains, "HashSetContains", p39, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.HashSetCount, "HashSetCount", p40, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.HashSetClear, "HashSetClear", p40, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.HashSetToList, "HashSetToList", p40, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.QueueEnqueue, "QueueEnqueue", p41, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.QueueDequeue, "QueueDequeue", p42, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.QueuePeek, "QueuePeek", p42, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.QueueContains, "QueueContains", p41, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.QueueCount, "QueueCount", p42, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.QueueClear, "QueueClear", p42, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.QueueVersion, "QueueVersion", p42, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.QueueCheck, "QueueCheck", p43, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.QueueAt, "QueueAt", p44, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.ListCheck, "ListCheck", p34, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.DictGet, "DictGet", p36, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.DictSet, "DictSet", p37, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.DictAdd, "DictAdd", p37, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.DictRemove, "DictRemove", p36, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.DictContainsKey, "DictContainsKey", p36, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.DictTryGet, "DictTryGet", p37, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.DictCount, "DictCount", p38, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.DictClear, "DictClear", p38, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.DictKeys, "DictKeys", p38, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.DictValues, "DictValues", p38, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.DictVersion, "DictVersion", p38, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.DictCheck, "DictCheck", p39, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.DictUsed, "DictUsed", p38, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.DictLive, "DictLive", p39, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.DictPair, "DictPair", p39, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.HashSetAdd, "HashSetAdd", p40, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.HashSetRemove, "HashSetRemove", p40, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.HashSetContains, "HashSetContains", p40, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.HashSetCount, "HashSetCount", p41, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.HashSetClear, "HashSetClear", p41, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.HashSetToList, "HashSetToList", p41, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.QueueEnqueue, "QueueEnqueue", p42, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.QueueDequeue, "QueueDequeue", p43, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.QueuePeek, "QueuePeek", p43, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.QueueContains, "QueueContains", p44, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.QueueCount, "QueueCount", p43, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.QueueClear, "QueueClear", p43, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.QueueVersion, "QueueVersion", p43, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.QueueCheck, "QueueCheck", p45, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.QueueAt, "QueueAt", p46, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.Utf8New, "Utf8New", p8, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.Utf8Default, "Utf8Default", p45, false, Effect.Pure));
-        rows.Add(new BuiltinRow(BuiltinOp.Utf8At, "Utf8At", p46, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.Utf8Slice, "Utf8Slice", p47, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.Utf8ToString, "Utf8ToString", p48, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.Utf8Default, "Utf8Default", p47, false, Effect.Pure));
+        rows.Add(new BuiltinRow(BuiltinOp.Utf8At, "Utf8At", p48, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.Utf8Slice, "Utf8Slice", p49, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.Utf8ToString, "Utf8ToString", p50, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.RuneCount, "RuneCount", p8, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.RuneSubstring, "RuneSubstring", p49, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.RuneSubstring, "RuneSubstring", p51, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.RuneNext, "RuneNext", p9, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.RandomShared, "RandomShared", p45, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.RandomShared, "RandomShared", p47, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.RandomSeed, "RandomSeed", p1, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.RandomAutoSeed, "RandomAutoSeed", p50, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.RandomNext, "RandomNext", p51, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.RandomRange, "RandomRange", p51, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.RandomNextFloat, "RandomNextFloat", p50, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.Write, "Write", p52, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.WriteLine, "WriteLine", p52, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.WriteLineEmpty, "WriteLineEmpty", p45, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.RandomAutoSeed, "RandomAutoSeed", p52, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.RandomNext, "RandomNext", p53, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.RandomRange, "RandomRange", p53, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.RandomNextFloat, "RandomNextFloat", p52, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.Write, "Write", p54, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.WriteLine, "WriteLine", p54, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.WriteLineEmpty, "WriteLineEmpty", p47, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.GetEnv, "GetEnv", p8, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.GcCollect, "GcCollect", p45, false, Effect.Operation));
-        rows.Add(new BuiltinRow(BuiltinOp.NoMatch, "NoMatch", p45, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.GcCollect, "GcCollect", p47, false, Effect.Operation));
+        rows.Add(new BuiltinRow(BuiltinOp.NoMatch, "NoMatch", p47, false, Effect.Operation));
         _rows = rows;
         return rows;
     }

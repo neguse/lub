@@ -171,8 +171,6 @@
   X(UNBOX_I32) /* a = (int) b (faults unless it is box type #c) */             \
   X(UNBOX_F32)                                                                 \
   X(UNBOX_B)                                                                   \
-  X(EQ_REC)  /* a = b == c (value equality by runtime type; records field by   \
-                field) */                                                      \
   X(CLONE)   /* a = shallow copy of b (record with) */                         \
   X(CHR)     /* a = 1-byte string (b is 0..255) */                             \
   X(CALLR)   /* Calls runtime function #c with the arguments in a.., return    \

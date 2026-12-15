@@ -21,12 +21,12 @@ public static class EffectTable
         if (e is StructFieldPlace) return Effect.Pure;
         if (e is FieldPlace field) return (field.Recv is ThisValue) ? Effect.ReadsHeap : Effect.Operation;
         // A call of an accessor runs it (from the stage Explicit, where a property is its accessors)
-        if (e is BoundCall || e is BoundNonNull || e is BoundInvoke || e is BoundGet || e is BoundSet) return Effect.Operation;
+        if (e is BoundCall || e is BoundNonNull || e is BoundInvoke || e is BoundGet || e is BoundSet || e is BoundEquality) return Effect.Operation;
         if (e is BoundBinary bin)
         {
-            if (Faults(bin.Op)) return Effect.Operation;
-            // The equality of two records reads their members
-            return bin.Op == BoundBinaryOp.RecordEq || bin.Op == BoundBinaryOp.RecordNe ? Effect.ReadsHeap : Effect.Pure;
+            // The equality of two records, and of two record structs, is a call of the equality member of their type
+            if (Faults(bin.Op) || BoundTypes.ComparesByMember(bin)) return Effect.Operation;
+            return Effect.Pure;
         }
         // A receiver passed by reference is its place, which the operation it is the receiver of reads and writes
         if (e is BoundDefault || e is BoundLambda || e is BoundMethodGroup || e is BoundTuple || e is BoundCopy || e is BoundConditional || e is PlaceArg) return Effect.Pure;
@@ -58,7 +58,7 @@ public static class EffectTable
         if (e is FieldPlace field) return !(field.Recv is ThisValue);
         if (e is StructFieldPlace part) return Holds(part.Recv);
         if (e is BoundCall || e is BoundNonNull || e is ElementPlace || e is PropertyPlace || e is StaticPlace) return true;
-        if (e is BoundBinary bin) return Faults(bin.Op) || Holds(bin.L) || Holds(bin.R);
+        if (e is BoundBinary bin) return Faults(bin.Op) || BoundTypes.ComparesByMember(bin) || Holds(bin.L) || Holds(bin.R);
         if (e is BoundConversion conv) return Faults(conv.Kind) || Holds(conv.E);
         if (e is BoundCopy copy) return Holds(copy.E);
         if (Of(e) == Effect.Operation) return true;
