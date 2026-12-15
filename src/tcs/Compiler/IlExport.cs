@@ -292,9 +292,13 @@ public sealed class IlExporter
     // The bodies the binder bound
     private readonly Bodies _bodies;
 
-    public IlExporter(Compilation c, ProgramSet set, ConstTable consts, Bodies bodies)
+    private readonly List<HostUse> _hostUses;
+
+    // hostUses: what the program names of the host, in the order the export lists them
+    public IlExporter(Compilation c, ProgramSet set, ConstTable consts, Bodies bodies, List<HostUse> hostUses)
     {
         _c = c;
+        _hostUses = hostUses;
         _consts = consts;
         _bodies = bodies;
         Instances = set.Instances;
@@ -529,7 +533,7 @@ public sealed class IlExporter
         foreach (var f in _emitted)
         {
             // In order of position in the file (at the same position, the outer expression comes first), which the order of the uses is (Session)
-            foreach (var u in _c.HostUses)
+            foreach (var u in _hostUses)
             {
                 if (_c.File(u.At) == f) UseForeign(u, result, enums);
             }
@@ -701,7 +705,7 @@ public sealed class IlExporter
     // Host functions of non-generic classes and interfaces read with --ref (public static methods of classes, and interface methods that take the receiver as the first argument)
     private void HostSurface(ExportResult result)
     {
-        foreach (var t in _c.Types)
+        foreach (var t in _c.Symbols.Types)
         {
             if (!t.IsRef) continue;
             if ((t.DeclKind == TypeDeclKind.Class || t.DeclKind == TypeDeclKind.Interface) && t.TypeParams.Count == 0)
@@ -720,7 +724,7 @@ public sealed class IlExporter
     // The types a file declares, in the order they are declared (a nested type after the type it is nested in)
     private void CollectTypes(SourceFile file, List<TypeDeclSym> into, bool structs, bool classes, bool enums)
     {
-        foreach (var t in _c.Types)
+        foreach (var t in _c.Symbols.Types)
         {
             if (_c.File(t.Decl) != file) continue;
             if (structs && t.IsStruct) into.Add(t);
@@ -734,7 +738,7 @@ public sealed class IlExporter
     private List<TypeDeclSym> InOrder(SourceFile file)
     {
         var into = new List<TypeDeclSym>();
-        foreach (var t in _c.Types)
+        foreach (var t in _c.Symbols.Types)
         {
             if (t.Outer == null && _c.File(t.Decl) == file) InOrder(t, file, into);
         }

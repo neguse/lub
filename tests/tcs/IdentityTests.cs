@@ -63,7 +63,7 @@ public class IdentityTests
         return session.Declarations!;
     }
 
-    private static TypeDeclSym TypeOf(Compilation c, string name) => c.Types.Single(t => t.Name == name);
+    private static TypeDeclSym TypeOf(Compilation c, string name) => c.Symbols.Types.Single(t => t.Name == name);
 
     private static bool SameHash(Hash128 a, Hash128 b) => Identity.SameHash(a, b);
 
@@ -80,7 +80,7 @@ public class IdentityTests
             Add(t.WithoutAnnotation());
             Add(t.Canon);
         }
-        foreach (var d in c.Types)
+        foreach (var d in c.Symbols.Types)
         {
             Add(d.SelfType());
             foreach (var i in d.Interfaces) Add(i);
@@ -116,7 +116,7 @@ public class IdentityTests
         // A type parameter of a method is not the type parameter of a type at the same position
         Assert.NotSame(types.TypeParam("T", 0, true, false).Canon, types.TypeParam("T", 0, false, false).Canon);
         // A closed instance is the generic with its type arguments, and a tuple is the library's ValueTuple of its elements
-        var instances = new Instances(c.Types, c.Interner, c.Ids, c);
+        var instances = new Instances(c.Symbols.Types, c.Interner, c.Ids, c);
         Assert.Same(instances.Decl(box, [TypeSym.IntType])!.Closed!.Canon, types.OfDecl(box, [TypeSym.IntType]).Canon);
         Assert.Same(instances.Close(p.Lookup("Pair")![0].Type).Canon, p.Lookup("Unnamed")![0].Type.Canon);
         // Over every type the declarations name: two types are the same object of Canon exactly when their Ids are equal
@@ -131,11 +131,58 @@ public class IdentityTests
         }
     }
 
+    // The types a body names are interned in the session: a second compile of the same program in one session, which binds every body again and closes
+    // every instance again, finds the very objects the first one made, of a built-in type, of a library generic, of a declared class, of a generic type the
+    // program closes and of a tuple. An edit of a signature declares the files again, and the types of the new symbol table are new objects
+    [Fact]
+    public void CompilingTwiceInOneSession_GivesTheSameTypeObjects()
+    {
+        const string program = """
+            using System.Collections.Generic;
+            public class C { public int V; }
+            public class Box<T> { public T Value; public Box(T v) { Value = v; } }
+            public static class P
+            {
+                public static void Main()
+                {
+                    int n = 1;
+                    var list = new List<int>();
+                    var c = new C();
+                    var box = new Box<int>(n);
+                    (int, string) pair = (n, "a");
+                    System.Console.WriteLine(n + list.Count + c.V + box.Value + pair.Item1);
+                }
+            }
+            """;
+        var session = NewSession(program);
+        session.ExportOnly = true;
+        Assert.True(session.Compile().Ok);
+        var first = Locals(session);
+        Assert.True(session.Compile().Ok);
+        var second = Locals(session);
+        Assert.Equal(["n", "list", "c", "box", "pair"], first.Select(l => l.Name));
+        for (int i = 0; i < first.Count; i++) Assert.Same(first[i].Type, second[i].Type);
+        Assert.Same(TypeSym.IntType, second[0].Type);
+        session.SetSource("p.cs", program.Replace("public int V;", "public int V; public int W;"));
+        Assert.True(session.Compile().Ok);
+        Assert.True(session.Redeclared);
+        var third = Locals(session);
+        Assert.NotSame(first[2].Type, third[2].Type);
+        Assert.True(SameHash(first[2].Type.Id, third[2].Type.Id));
+    }
+
+    // The locals of P.Main as the last compile bound it
+    private static List<LocalSym> Locals(Session session)
+    {
+        var main = session.Declarations!.Symbols.Types.Single(t => t.Name == "P").Members.Single(m => m.Name == "Main");
+        return session.Bodies!.Body(main)!.Locals.Where(l => !l.IsParam && !l.IsTemp && l.Name != "").ToList();
+    }
+
     // Every declaration of the program, with its identity
     private static List<(string Name, EntityId Id)> Entities(Compilation c)
     {
         var r = new List<(string, EntityId)>();
-        foreach (var d in c.Types)
+        foreach (var d in c.Symbols.Types)
         {
             if (c.File(d.Decl).Path != "p.cs") continue;
             r.Add((d.FullName, d.Id));
@@ -201,7 +248,7 @@ public class IdentityTests
     public void AClosedInstance_IsItsGenericWithTheTypeArguments()
     {
         var c = Declared(NewSession(Program));
-        var instances = new Instances(c.Types, c.Interner, c.Ids, c);
+        var instances = new Instances(c.Symbols.Types, c.Interner, c.Ids, c);
         var box = TypeOf(c, "Box");
         var closed = instances.Decl(box, [TypeSym.IntType])!;
         Assert.Same(c.Ids.Instance(box.Id, [TypeSym.IntType.Id]), closed.Id);

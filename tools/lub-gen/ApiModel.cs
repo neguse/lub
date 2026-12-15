@@ -475,7 +475,7 @@ public static class ApiModelLoader
     private static List<TypeDeclSym> TopLevel(Compilation c, string ns)
     {
         var r = new List<TypeDeclSym>();
-        foreach (var t in c.Types)
+        foreach (var t in c.Symbols.Types)
         {
             if (t.Outer == null && t.Namespace == ns && t.IsRef) r.Add(t);
         }

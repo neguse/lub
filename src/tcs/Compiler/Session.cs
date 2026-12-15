@@ -21,9 +21,56 @@ public sealed class SessionFile
     }
 }
 
+// What one compile reports, which the session gathers from what each layer gave, at positions in the parse of the compile
+public sealed class CompileReports
+{
+    public readonly Diagnostics Diags = new Diagnostics();
+    // What the program names of the host (the types and members of --ref declarations), in the order the export lists them (Session.SortHostUses)
+    public readonly List<HostUse> HostUses = new List<HostUse>();
+    // The libraries the program uses: those a source of the program imports with a using, and those a name written in a source or a --ref declaration resolves into.
+    // Every library is declared, so that the symbol table does not depend on bodies; only these have their bodies bound and their declarations output
+    public readonly HashSet<SourceFile> UsedLibraries = new HashSet<SourceFile>();
+
+    // What a layer reported goes to the compile: its remarks at their positions in the parse of the compile c
+    public void Add(Compilation c, Reported output)
+    {
+        foreach (var d in output.Diags.Items) Diags.Add(c.Shown(d));
+        foreach (var u in output.HostUses) HostUses.Add(u);
+        foreach (var f in output.Libraries) UsedLibraries.Add(c.Files[f]);
+    }
+}
+
+// What Declare and the constants pass made of the files of a compile: the symbol table, the constants and the bodies of their values, and what each reported.
+// The session keeps it while the signature text of every file is the same (SyntaxFile.SameSignatureText): it holds no parse, and its positions are anchors
+public sealed class Declared
+{
+    // The files it was made of, in the order of the compile, and the parse of each the next compile compares its signatures with
+    public readonly List<SessionFile> Files;
+    public readonly List<SyntaxFile> Parses;
+    public readonly SymbolTable Symbols;
+    public readonly Reported Declare;
+    public readonly ConstTable Consts;
+    // The bodies of the defaults of the parameters and of the values of the const fields
+    public readonly Bodies Constants;
+    public readonly Reported ConstantsReported;
+
+    public Declared(List<SessionFile> files, List<SyntaxFile> parses, SymbolTable symbols, Reported declare, ConstTable consts, Bodies constants, Reported constantsReported)
+    {
+        Files = files;
+        Parses = parses;
+        Symbols = symbols;
+        Declare = declare;
+        Consts = consts;
+        Constants = constants;
+        ConstantsReported = constantsReported;
+    }
+}
+
 // An incremental compile session. Add, replace, and remove files, then compile.
-// Parsing is redone only for files whose contents changed; declaration, binding, and output are redone every time on the parsed trees, which nothing writes to.
-// A compile is split into Steps: parsing each changed file one at a time, compliance check and tree assembly, declaration, constants, binding, output.
+// Parsing is redone only for files whose contents changed. Declaration and the constants are redone only when the signature text of a file changed or the files changed
+// (Declared): otherwise the compile reads the symbol table, the constants and what they reported as the last compile made them, at the positions of its own parse.
+// Binding and output are redone every time.
+// A compile is split into Steps: parsing each changed file one at a time, gathering the files, declaration, constants, binding, output.
 // The output depends on the mode: ExportOnly gives IL, CheckOnly checks IL building, and otherwise only binding and compliance diagnostics.
 // The host calls Step repeatedly and can do other work between Steps (receiving new edits, tcs2c GC frame boundaries)
 public sealed class Session
@@ -32,12 +79,19 @@ public sealed class Session
     private string _entry = "";
     // The identities of the entities, interned across the compiles of the session
     private readonly Identity _identity = new Identity();
+    // The types, interned across the compiles of the session while the symbol table is the same (TypeTable.Reset)
+    private readonly TypeTable _types = new TypeTable();
+    // What the last compile that finished declared (null: none yet)
+    private Declared? _declared;
 
     // State of an in-progress compile
     private int _phase;
     private Compilation? _c;
-    private Declarer? _declarer;
-    private ConstTable? _consts;
+    private CompileReports _out = new CompileReports();
+    // What this compile declares (null until Declare and the constants ran, unless it is what the last compile declared), and what Declare reported
+    private Declared? _now;
+    private Reported? _declare;
+    private List<SessionFile>? _included;
     private Bodies? _bodies;
     private CompileResult _result = new CompileResult();
     // Number of diagnostics before declaration
@@ -45,6 +99,8 @@ public sealed class Session
 
     // Number of files parsed in the last compile (measures how well incremental compilation works)
     public int ParsedFiles;
+    // Whether the last compile declared the files, or read what the compile before it declared
+    public bool Redeclared;
     // How many compiles have finished
     public int Revision;
     // Produce the input for tcs c and tcs vm (type metadata and body IL)
@@ -64,6 +120,8 @@ public sealed class Session
     public ConstTable? Consts;
     // The binder that bound them (kept with them)
     public Binder? Binder;
+    // What the compile reported, kept with them
+    public CompileReports? Gathered;
 
     private const int PhaseIdle = 0;
     private const int PhaseParse = 1;
@@ -122,18 +180,21 @@ public sealed class Session
         _files.Add(new SessionFile(path, text, role));
     }
 
-    // Start a compile (if a previous compile is in progress, discard it and start over)
+    // Start a compile (if a previous compile is in progress, discard it and start over: what the session keeps is what the last compile that finished made)
     public void Start()
     {
         _phase = PhaseParse;
         _c = null;
-        _declarer = null;
-        _consts = null;
+        _out = new CompileReports();
+        _now = null;
+        _declare = null;
+        _included = null;
         _bodies = null;
         Declarations = null;
         Bodies = null;
         Consts = null;
         Binder = null;
+        Gathered = null;
         ParsedFiles = 0;
     }
 
@@ -154,25 +215,41 @@ public sealed class Session
                 // Once there are no files left to reparse, gather them in the same step
                 Gather();
                 _phase = PhaseDeclare;
-                _declareMark = _c!.Diags.Items.Count;
+                _declareMark = _out.Diags.Items.Count;
                 return false;
             case PhaseDeclare:
-                _declarer = new Declarer(_c!);
-                _declarer.DeclareAll();
-                Add(_c!, _c!.Reports.Taken());
-                _phase = PhaseConstants;
-                return false;
-            case PhaseConstants:
-                // The constants are made from the signatures, before any body is bound: the bodies only read them
-                _consts = Constants(_c!, _declarer!.TypeNames, _bodies!);
+                if (_now == null)
+                {
+                    var declare = Reports.Of(_c!);
+                    new Declarer(_c!, declare).DeclareAll();
+                    _declare = declare.Taken();
+                    _out.Add(_c!, _declare);
+                    _phase = PhaseConstants;
+                    return false;
+                }
+                _out.Add(_c!, _now.Declare);
+                _out.Add(_c!, _now.ConstantsReported);
+                _bodies!.AddConstants(_now.Constants);
                 _phase = PhaseBind;
                 return false;
+            case PhaseConstants:
+                {
+                    // The constants are made from the signatures, before any body is bound: the bodies only read them
+                    var constants = new Bodies();
+                    var output = Reports.Of(_c!);
+                    var consts = Binder.Constants(_c!, constants, output, new List<Diagnostic>(_out.Diags.Items));
+                    _now = new Declared(_included!, _c!.Syntax, _c.Symbols, _declare!, consts, constants, output.Taken());
+                    _out.Add(_c!, _now.ConstantsReported);
+                    _bodies!.AddConstants(constants);
+                    _phase = PhaseBind;
+                    return false;
+                }
             case PhaseBind:
                 var flows = new List<FlowBody>();
-                var binder = BindBodies(_c!, _declarer!.TypeNames, _consts!, _bodies!, flows);
-                AnalyzeFlow(_c!, flows);
+                var binder = BindBodies(_c!, _now!.Consts, _bodies!, flows, _out);
+                AnalyzeFlow(_c!, flows, _out);
                 if (KeepDeclarations) Binder = binder;
-                DropUnusedLibraries(_c!, _declareMark);
+                DropUnusedLibraries(_out, _declareMark);
                 _phase = PhaseEmit;
                 return false;
             case PhaseEmit:
@@ -202,22 +279,14 @@ public sealed class Session
         ParsedFiles++;
     }
 
-    // A file the compile reads: its source and syntax, in the order of the files, and the diagnostics of its parse
-    private static void Include(Compilation c, SyntaxFile f)
-    {
-        c.Files.Add(f.Source);
-        c.Syntax.Add(f);
-        foreach (var d in f.Diagnostics) c.Diags.Add(d);
-    }
-
     // Put the parsed trees into the compilation in the order: user sources, --ref, libraries.
     // Every library is declared, so that which declarations the symbol table has never depends on a body. A library that declares a type a source of the program
-    // declares too (under the same key of TypesByFullName, which would be a second declaration of it) is left out: the program brings its own version of it
+    // declares too (under the same key of TypesByFullName, which would be a second declaration of it) is left out: the program brings its own version of it.
+    // The symbol table is what the last compile declared when the files are the same and their signatures read the same; else Declare makes a new one
     private void Gather()
     {
-        var c = new Compilation(_identity);
-        _c = c;
-        _bodies = new Bodies();
+        var included = new List<SessionFile>();
+        var used = new List<SyntaxFile>();
         var userTypes = new HashSet<string>();
         var userUsings = new HashSet<string>();
         for (int role = 0; role < 2; role++)
@@ -226,7 +295,7 @@ public sealed class Session
             {
                 if (f.Role != role) continue;
                 var syntax = f.Syntax!;
-                Include(c, syntax);
+                included.Add(f);
                 if (role == 0) CollectDeclarations(syntax, syntax.Root.Usings, syntax.Root.Members, "", new HashSet<string>(), userTypes, userUsings);
             }
         }
@@ -243,63 +312,92 @@ public sealed class Session
                 if (userTypes.Contains(t)) replaced = true;
             }
             if (replaced) continue;
-            Include(c, syntax);
+            included.Add(f);
             foreach (var ns in libNamespaces)
             {
-                if (Imports(userUsings, ns)) c.UsedLibraries.Add(syntax.Source);
+                if (Imports(userUsings, ns)) used.Add(syntax);
             }
         }
+        var syntaxes = new List<SyntaxFile>();
+        foreach (var f in included) syntaxes.Add(f.Syntax!);
+        bool same = SameDeclarations(included, syntaxes);
+        Redeclared = !same;
+        if (same)
+        {
+            // The types of the last compile's closed instances are of that compile only
+            _types.Forget();
+            _now = _declared;
+        }
+        var symbols = same ? _declared!.Symbols : new SymbolTable();
+        if (!same) _types.Reset(symbols.TypesByFullName);
+        var c = new Compilation(syntaxes, symbols, _types, _identity);
+        _c = c;
+        _included = included;
+        _bodies = new Bodies();
+        foreach (var f in syntaxes)
+        {
+            foreach (var d in f.Diagnostics) _out.Diags.Add(d);
+        }
+        foreach (var f in used) _out.UsedLibraries.Add(f.Source);
     }
 
-    /// <summary>
-    /// program の body を 1 つずつ bind し、結果を bodies と compile (診断、host の使用、使う library) に足す。flow を解析する body は flows に足す。
-    /// 各 bind は、宣言と定数とその層までの診断だけを読む。program の body の後に、それらが使う library の body を、最後に --ref の宣言の初期値を bind する。
-    /// </summary>
-    /// <summary>定数の pass: 表を作り、その報告を compile に足す。</summary>
-    public static ConstTable Constants(Compilation c, TypeNames names, Bodies bodies)
+    // Whether the files are those the last compile declared, in the same order, each with the same signature text as when it was declared
+    private bool SameDeclarations(List<SessionFile> files, List<SyntaxFile> syntaxes)
+    {
+        var d = _declared;
+        if (d == null || d.Files.Count != files.Count) return false;
+        for (int i = 0; i < files.Count; i++)
+        {
+            if (d.Files[i] != files[i]) return false;
+            var was = d.Parses[i];
+            var now = syntaxes[i];
+            if (was == now) continue;
+            if (was.Source.Path != now.Source.Path || was.Source.Role != now.Source.Role || !SyntaxFile.SameSignatureText(was, now)) return false;
+        }
+        return true;
+    }
+
+    /// <summary>定数の pass: 表を作り、定数の body を bodies に、その報告を into に足す。</summary>
+    public static ConstTable Constants(Compilation c, Bodies bodies, CompileReports into)
     {
         var output = Reports.Of(c);
-        var consts = Binder.Constants(c, names, bodies, output, new List<Diagnostic>(c.Diags.Items));
-        Add(c, output.Taken());
+        var consts = Binder.Constants(c, bodies, output, new List<Diagnostic>(into.Diags.Items));
+        into.Add(c, output.Taken());
         return consts;
     }
 
-    public static Binder BindBodies(Compilation c, TypeNames names, ConstTable consts, Bodies bodies, List<FlowBody> flows)
+    /// <summary>
+    /// program の body を 1 つずつ bind し、結果を bodies と into (診断、host の使用、使う library) に足す。flow を解析する body は flows に足す。
+    /// 各 bind は、宣言と定数とその層までの診断だけを読む。program の body の後に、それらが使う library の body を、最後に --ref の宣言の初期値を bind する。
+    /// </summary>
+    public static Binder BindBodies(Compilation c, ConstTable consts, Bodies bodies, List<FlowBody> flows, CompileReports into)
     {
-        var binder = new Binder(c, names, consts, bodies.Defaults);
+        var binder = new Binder(c, consts, bodies.Defaults);
         var refused = new List<BodyRefusal>();
-        foreach (var site in binder.ProgramSites()) Take(c, bodies, binder.Bind(site), refused, flows);
+        foreach (var site in binder.ProgramSites()) Take(c, bodies, binder.Bind(site), refused, flows, into);
         var units = Reports.Of(c);
         binder.OneTopLevelUnit(units);
-        Add(c, units.Taken());
-        // The bodies of a library are bound when the program uses it, which the program's own bodies, bound by now, decide (Compilation.UsedLibraries)
-        foreach (var site in binder.LibrarySites(c.UsedLibraries)) Take(c, bodies, binder.Bind(site), refused, flows);
-        foreach (var site in binder.HostSites()) Take(c, bodies, binder.Bind(site), refused, flows);
+        into.Add(c, units.Taken());
+        // The bodies of a library are bound when the program uses it, which the program's own bodies, bound by now, decide (CompileReports.UsedLibraries)
+        foreach (var site in binder.LibrarySites(into.UsedLibraries)) Take(c, bodies, binder.Bind(site), refused, flows, into);
+        foreach (var site in binder.HostSites()) Take(c, bodies, binder.Bind(site), refused, flows, into);
         // What the binds refused is reported when nothing the compile reported explains it
-        foreach (var r in Binder.ReportRefused(refused, c.Diags.Items, c)) c.Diags.Add(c.Shown(r));
+        foreach (var r in Binder.ReportRefused(refused, into.Diags.Items, c)) into.Diags.Add(c.Shown(r));
         return binder;
     }
 
     // What the bind of one site gives goes to the bodies and to the compile
-    private static void Take(Compilation c, Bodies bodies, BodyBind bound, List<BodyRefusal> refused, List<FlowBody> flows)
+    private static void Take(Compilation c, Bodies bodies, BodyBind bound, List<BodyRefusal> refused, List<FlowBody> flows, CompileReports into)
     {
         bodies.Add(bound, c.Files);
-        Add(c, bound.Reports);
+        into.Add(c, bound.Reports);
         foreach (var r in bound.Refused) refused.Add(r);
         if (bound.Analyzed != null) flows.Add(bound.Analyzed);
     }
 
-    // What a layer reported goes to the compile: its remarks at their positions in the parse of the compile
-    private static void Add(Compilation c, Reported output)
-    {
-        foreach (var d in output.Diags.Items) c.Diags.Add(c.Shown(d));
-        foreach (var u in output.HostUses) c.HostUses.Add(u);
-        foreach (var f in output.Libraries) c.UsedLibraries.Add(c.Files[f]);
-    }
-
     // The flow analysis (Flow.cs) of each body the binder gives for it. Flow says where in the body a diagnostic is (BoundPos.None for nowhere):
     // each goes to the diagnostics of the compile at that position of the body
-    private static void AnalyzeFlow(Compilation c, List<FlowBody> bodies)
+    private static void AnalyzeFlow(Compilation c, List<FlowBody> bodies, CompileReports into)
     {
         foreach (var body in bodies)
         {
@@ -307,17 +405,17 @@ public sealed class Session
             var b = body.Body;
             foreach (var d in flow.Diagnostics)
             {
-                if (d.Pos != BoundPos.None && b.Where.Kind != AnchorKind.None) c.Diags.Add(c.Shown(new Remark(d.Code, d.Message, true, null, b.Where, b.Start + d.Pos)));
-                else c.Diags.Error(d.Code, d.Message, null, 0);
+                if (d.Pos != BoundPos.None && b.Where.Kind != AnchorKind.None) into.Diags.Add(c.Shown(new Remark(d.Code, d.Message, true, null, b.Where, b.Start + d.Pos)));
+                else into.Diags.Error(d.Code, d.Message, null, 0);
             }
-            if (flow.EndReachable && body.Giving != "") c.Diags.Add(c.Shown(new Remark("CS0161", "'" + body.Giving + "': not all code paths return a value", true, null, body.At, body.Offset)));
-            foreach (var o in flow.UnassignedAtEnd) c.Diags.Add(c.Shown(new Remark("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", true, null, body.At, body.Offset)));
+            if (flow.EndReachable && body.Giving != "") into.Diags.Add(c.Shown(new Remark("CS0161", "'" + body.Giving + "': not all code paths return a value", true, null, body.At, body.Offset)));
+            foreach (var o in flow.UnassignedAtEnd) into.Diags.Add(c.Shown(new Remark("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", true, null, body.At, body.Offset)));
         }
     }
 
     // A library the program does not use is not a part of it, so what declaring that library reports (from mark on) is not reported.
     // A global type of the program can take a name the library's signatures write (a `Dictionary<K, V>` of its own), which a compile that uses the library reports
-    private static void DropUnusedLibraries(Compilation c, int mark)
+    private static void DropUnusedLibraries(CompileReports c, int mark)
     {
         var kept = new List<Diagnostic>();
         for (int i = 0; i < c.Diags.Items.Count; i++)
@@ -335,9 +433,8 @@ public sealed class Session
 
     // The uses of the host in the order the export lists them: by file, by position in the file, and at one position the outer one first.
     // The sort is stable, so uses at one position and depth keep the order they were found in
-    private static void SortHostUses(Compilation c)
+    private static void SortHostUses(Compilation c, List<HostUse> uses)
     {
-        var uses = c.HostUses;
         var file = new List<int>();
         var pos = new List<int>();
         var signatures = new Dictionary<int, SignatureTokens>();
@@ -380,15 +477,16 @@ public sealed class Session
     private void Finish()
     {
         var c = _c!;
+        var o = _out;
         var result = new CompileResult();
-        SortHostUses(c);
+        SortHostUses(c, o.HostUses);
         // Assemble reads the summaries of the bodies that have a tree, so what it refuses is reported beside C#'s errors.
         // Lowering needs a program that is C#: a refusal leaves its body without IL, and C#'s error leaves no program to lower
         if (ExportOnly || CheckOnly)
         {
-            bool csharp = !c.Diags.CSharpErrorSince(0);
-            var set = Assemble.Program(c.Files, c.UsedLibraries, c.Types, _bodies!, c.Interner, c.Ids, c);
-            foreach (var d in set.Diagnostics) c.Diags.Add(c.Shown(d));
+            bool csharp = !o.Diags.CSharpErrorSince(0);
+            var set = Assemble.Program(c.Files, o.UsedLibraries, c.Symbols.Types, _bodies!, c.Interner, c.Ids, c);
+            foreach (var d in set.Diagnostics) o.Diags.Add(c.Shown(d));
             // A program whose generics cannot be closed has no IL. A refusal of a form that only the C output cannot have leaves the IL whole
             bool closed = true;
             foreach (var d in set.Diagnostics)
@@ -398,12 +496,12 @@ public sealed class Session
             ExportResult? export = null;
             if (closed && csharp)
             {
-                var exporter = new IlExporter(c, set, _consts!, _bodies!);
+                var exporter = new IlExporter(c, set, _now!.Consts, _bodies!, o.HostUses);
                 exporter.VerifyStages = VerifyStages;
                 export = exporter.Export();
             }
             // IL made from a program with errors can be partial, so it is checked only for a program without them
-            bool whole = c.Diags.ErrorCount == 0;
+            bool whole = o.Diags.ErrorCount == 0;
             if (export != null && ExportOnly)
             {
                 result.Export = export;
@@ -416,14 +514,14 @@ public sealed class Session
             {
                 var entryErrors = new List<string>();
                 if (_entry != "") EntryClass.Resolve(c, _entry, entryErrors);
-                foreach (var e in entryErrors) c.Diags.Add(Diagnostic.Plain(e));
+                foreach (var e in entryErrors) o.Diags.Add(Diagnostic.Plain(e));
                 if (whole && export != null)
                 {
-                    foreach (var ie in export.InternalErrors) c.Diags.Add(Diagnostic.Plain("internal: " + ie));
+                    foreach (var ie in export.InternalErrors) o.Diags.Add(Diagnostic.Plain("internal: " + ie));
                 }
             }
         }
-        result.Diagnostics = c.Diags.Sorted(c.Files);
+        result.Diagnostics = o.Diags.Sorted(c.Files);
         foreach (var d in result.Diagnostics)
         {
             if (d.IsError) result.ErrorCount++;
@@ -434,11 +532,14 @@ public sealed class Session
         {
             Declarations = c;
             Bodies = _bodies;
-            Consts = _consts;
+            Consts = _now!.Consts;
+            Gathered = o;
         }
+        // What this compile declared is what the next one compares with: each file as this compile parsed it
+        _declared = new Declared(_included!, c.Syntax, _now!.Symbols, _now.Declare, _now.Consts, _now.Constants, _now.ConstantsReported);
         _c = null;
-        _declarer = null;
-        _consts = null;
+        _now = null;
+        _included = null;
         _bodies = null;
     }
 
@@ -453,7 +554,7 @@ public sealed class Session
         return false;
     }
 
-    // The namespaces the file declares, the types it declares outside any type (by Compilation.DeclKey), and the names its usings are written with
+    // The namespaces the file declares, the types it declares outside any type (by SymbolTable.DeclKey), and the names its usings are written with
     private static void CollectDeclarations(SyntaxFile file, List<UsingSyntax>? usings, List<MemberSyntax>? members, string ns, HashSet<string> namespaces, HashSet<string> types, HashSet<string> usingNames)
     {
         if (usings != null)
@@ -469,7 +570,7 @@ public sealed class Session
                 namespaces.Add(inner);
                 CollectDeclarations(file, n.Usings, n.Members, inner, namespaces, types, usingNames);
             }
-            else if (m is TypeDeclSyntax t && t.Name != "") types.Add(Compilation.DeclKey(file.Source, ns == "" ? t.Name : ns + "." + t.Name, t.TypeParams != null ? t.TypeParams.Count : 0));
+            else if (m is TypeDeclSyntax t && t.Name != "") types.Add(SymbolTable.DeclKey(file.Source, ns == "" ? t.Name : ns + "." + t.Name, t.TypeParams != null ? t.TypeParams.Count : 0));
         }
     }
 }

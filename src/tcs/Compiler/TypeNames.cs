@@ -3,57 +3,41 @@ using TinySystem.Text;
 
 namespace Tcs;
 
-// Context for resolving types (position within a declaration)
+// Context for resolving types (position within a declaration). A scope is made whole and never written: Declare keeps the scopes of the declared types in the symbol table
 public sealed class TypeScope
 {
-    public TypeDeclSym? Type;
-    public string Namespace;
-    public List<string> Usings;
+    public readonly TypeDeclSym? Type;
+    public readonly string Namespace;
+    public readonly List<string> Usings;
     // Namespace in which each Usings element was written ("" is the compilation unit). Used to search extension methods from the inner scope outward
-    public List<string>? UsingLevels;
-    public List<string>? MethodTypeParams;
+    public readonly List<string>? UsingLevels;
+    public readonly List<string>? MethodTypeParams;
     // where T : struct of method type arguments (same order as MethodTypeParams)
-    public List<bool>? MethodTypeParamStruct;
+    public readonly List<bool>? MethodTypeParamStruct;
     // The file the syntax being resolved is written in, by its index among the files of the compile (Compilation.Syntax): a scope is part of what Declare gives,
     // which outlives the parse it was made from
-    public int File;
+    public readonly int File;
     // using X = A.B;
-    public Dictionary<string, string>? Aliases;
+    public readonly Dictionary<string, string>? Aliases;
 
-    public TypeScope(int file, string ns, List<string> usings)
+    public TypeScope(int file, string ns, List<string> usings, List<string>? usingLevels, TypeDeclSym? type, Dictionary<string, string>? aliases,
+        List<string>? methodTypeParams, List<bool>? methodTypeParamStruct)
     {
         File = file;
         Namespace = ns;
         Usings = usings;
+        UsingLevels = usingLevels;
+        Type = type;
+        Aliases = aliases;
+        MethodTypeParams = methodTypeParams;
+        MethodTypeParamStruct = methodTypeParamStruct;
     }
 
-    public TypeScope WithType(TypeDeclSym t)
-    {
-        var s = new TypeScope(File, Namespace, Usings);
-        s.UsingLevels = UsingLevels;
-        s.Type = t;
-        s.MethodTypeParams = MethodTypeParams;
-        s.MethodTypeParamStruct = MethodTypeParamStruct;
-        s.Aliases = Aliases;
-        return s;
-    }
+    public TypeScope WithType(TypeDeclSym t) => new TypeScope(File, Namespace, Usings, UsingLevels, t, Aliases, MethodTypeParams, MethodTypeParamStruct);
 
-    public TypeScope WithMethodTypeParams(List<string>? tps)
-    {
-        var s = new TypeScope(File, Namespace, Usings);
-        s.UsingLevels = UsingLevels;
-        s.Type = Type;
-        s.MethodTypeParams = tps;
-        s.Aliases = Aliases;
-        return s;
-    }
+    public TypeScope WithMethodTypeParams(List<string>? tps) => new TypeScope(File, Namespace, Usings, UsingLevels, Type, Aliases, tps, null);
 
-    public TypeScope WithMethodTypeParams(List<string>? tps, List<bool>? structs)
-    {
-        var s = WithMethodTypeParams(tps);
-        s.MethodTypeParamStruct = structs;
-        return s;
-    }
+    public TypeScope WithMethodTypeParams(List<string>? tps, List<bool>? structs) => new TypeScope(File, Namespace, Usings, UsingLevels, Type, Aliases, tps, structs);
 }
 
 // A declaration of a partial type after its first: where it is written, and the scope that resolves the names written in it
@@ -74,60 +58,42 @@ public sealed class TypePart
 public sealed class TypeNames
 {
     private readonly Compilation _c;
-    // Where resolving reports: the compile's for Declare, the body's for the bind of a body
+    // Where resolving reports: Declare's for Declare, the bind's for the bind of a site
     private readonly Reports _out;
-    // The scope of each declared type, which the names written in it are resolved in
-    private readonly Dictionary<TypeDeclSym, TypeScope> _scopes;
-    // The scope of a member written in a later declaration of a partial type
-    private readonly Dictionary<Symbol, TypeScope> _memberScopes;
     // How deep the type syntax being resolved is nested in the type syntax around it
     private int _typeDepth;
-    // global usings of all files (excluding aliases)
-    public readonly List<string> GlobalUsings;
 
-    public TypeNames(Compilation c)
+    /// <summary>compile c の symbol table の scope で名前を解決し、output に報告するもの。scope は Declare が決め (Scope、MemberScope)、その後は誰も書かない。</summary>
+    public TypeNames(Compilation c, Reports output)
     {
         _c = c;
-        _out = c.Reports;
-        _scopes = new Dictionary<TypeDeclSym, TypeScope>();
-        _memberScopes = new Dictionary<Symbol, TypeScope>();
-        GlobalUsings = new List<string>();
-    }
-
-    // The names Declare resolved, resolved again in the bind of one body, which reports into out: the scopes are those Declare gave, and nothing writes them after Declare
-    private TypeNames(TypeNames declared, Reports output)
-    {
-        _c = declared._c;
         _out = output;
-        _scopes = declared._scopes;
-        _memberScopes = declared._memberScopes;
-        GlobalUsings = declared.GlobalUsings;
     }
-
-    /// <summary>Declare が決めた scope で名前を解決し、out に報告するもの (body の bind が使う)。</summary>
-    public TypeNames ReportingTo(Reports output) => new TypeNames(this, output);
 
     // Whether the forms written in file are refused where the subset has no row for them: --ref declarations and the libraries tcs ships are what they are
     public static bool Refusable(SyntaxFile file) => !file.Source.IsRef && !file.Source.IsLibrary;
 
-    /// <summary>宣言した型 t の名前を解決する scope を決める。</summary>
-    public void Scope(TypeDeclSym t, TypeScope scope) => _scopes[t] = scope;
+    /// <summary>宣言した型 t の名前を解決する scope を決める (Declare)。</summary>
+    public void Scope(TypeDeclSym t, TypeScope scope) => _c.Symbols.Scopes[t] = scope;
 
-    /// <summary>partial な型の後の宣言に書いた member m の名前を解決する scope を決める。</summary>
-    public void MemberScope(Symbol m, TypeScope scope) => _memberScopes[m] = scope;
+    /// <summary>partial な型の後の宣言に書いた member m の名前を解決する scope を決める (Declare)。</summary>
+    public void MemberScope(Symbol m, TypeScope scope) => _c.Symbols.MemberScopes[m] = scope;
+
+    // The global usings of all files (excluding aliases)
+    public List<string> GlobalUsings => _c.Symbols.GlobalUsings;
 
     // The file a scope is written in, in the parse of the compile
     private SyntaxFile FileOf(TypeScope scope) => _c.Syntax[scope.File];
 
     // The scope that resolves the names written in a declared type (closed instances, made after binding, resolve no names)
-    public TypeScope ScopeOf(TypeDeclSym t) => _scopes[t];
+    public TypeScope ScopeOf(TypeDeclSym t) => _c.Symbols.Scopes[t];
 
     // The scope that resolves the names written in the member m of t (null: in t itself): that of the declaration of t that m is written in
     public TypeScope ScopeOf(TypeDeclSym t, Symbol? m)
     {
         TypeScope? part;
-        if (m != null && _memberScopes.TryGetValue(m, out part)) return part;
-        return _scopes[t];
+        if (m != null && _c.Symbols.MemberScopes.TryGetValue(m, out part)) return part;
+        return _c.Symbols.Scopes[t];
     }
 
     public const string StaticUsingPrefix = "static:";
@@ -140,7 +106,7 @@ public sealed class TypeNames
         {
             if (!u.StartsWith(StaticUsingPrefix)) continue;
             string name = u.Replace(StaticUsingPrefix, "");
-            if (_c.TypesByFullName.TryGetValue(name, out var t)) result.Add(t);
+            if (_c.Symbols.TypesByFullName.TryGetValue(name, out var t)) result.Add(t);
         }
         return result;
     }
@@ -386,7 +352,7 @@ public sealed class TypeNames
             if (qual != null)
             {
                 TypeDeclSym? decl;
-                if (IsRooted(n)) _c.TypesByFullName.TryGetValue(Compilation.TypeKey(qual + "." + n.Name, arity), out decl);
+                if (IsRooted(n)) _c.Symbols.TypesByFullName.TryGetValue(SymbolTable.TypeKey(qual + "." + n.Name, arity), out decl);
                 else
                 {
                     qual = WithAliasTarget(qual, scope);
@@ -418,7 +384,7 @@ public sealed class TypeNames
         }
         if (n.Rooted)
         {
-            if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(n.Name, arity), out var rootType) && rootType.Outer == null) return Instantiate(rootType, args, FileOf(scope), n);
+            if (_c.Symbols.TypesByFullName.TryGetValue(SymbolTable.TypeKey(n.Name, arity), out var rootType) && rootType.Outer == null) return Instantiate(rootType, args, FileOf(scope), n);
             var rootBuiltin = BuiltinType(n.Name, args, null);
             if (rootBuiltin != null) return rootBuiltin;
             _out.Error("CS0400", "The type or namespace name '" + n.Name + "' could not be found in the global namespace", FileOf(scope), n);
@@ -503,12 +469,12 @@ public sealed class TypeNames
 
     public TypeDeclSym? FindTypeInNamespaceOrType(string qual, string name, int arity, TypeScope scope)
     {
-        if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(qual + "." + name, arity), out var t)) return t;
+        if (_c.Symbols.TypesByFullName.TryGetValue(SymbolTable.TypeKey(qual + "." + name, arity), out var t)) return t;
         // Relative to the current namespace
         string ns = scope.Namespace;
         while (ns != "")
         {
-            if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(ns + "." + qual + "." + name, arity), out var t2)) return t2;
+            if (_c.Symbols.TypesByFullName.TryGetValue(SymbolTable.TypeKey(ns + "." + qual + "." + name, arity), out var t2)) return t2;
             ns = ParentNamespace(ns);
         }
         return null;
@@ -572,7 +538,7 @@ public sealed class TypeNames
     // Look up by name and type argument count (`Queue` and `Queue<T>` are different types with the same name)
     public TypeDeclSym? TypeByFullName(string full, int arity)
     {
-        return _c.TypesByFullName.TryGetValue(Compilation.TypeKey(full, arity), out var t) ? t : null;
+        return _c.Symbols.TypesByFullName.TryGetValue(SymbolTable.TypeKey(full, arity), out var t) ? t : null;
     }
 
     public TypeSym? LookupTypeByName(string name, int arity, TypeScope scope)
@@ -675,7 +641,7 @@ public sealed class TypeNames
     // Target of a using alias (a user type, or a BCL / TinySystem type)
     public TypeSym? ResolveAlias(string target)
     {
-        if (_c.TypesByFullName.TryGetValue(target, out var t)) return _c.Interner.OfDecl(t, null);
+        if (_c.Symbols.TypesByFullName.TryGetValue(target, out var t)) return _c.Interner.OfDecl(t, null);
         var parts = target.Split('.');
         string last = parts[parts.Length - 1];
         string qual = ParentNamespace(target);

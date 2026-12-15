@@ -435,7 +435,7 @@ public sealed class Assemble
 /// <summary>
 /// program の closed な instance (型と generic な method) の集まり。assemble だけが作り、assemble の後 (Freeze) は引くだけ: 無いものを引くのは compiler の不具合で、Missed に残る。
 /// </summary>
-public sealed class Instances
+public sealed class Instances : Closer
 {
     private readonly List<TypeDeclSym> _declared;
     private readonly Identity _ids;
@@ -746,21 +746,11 @@ public sealed class Instances
         var name = Names.ClosedName(open, closedArgs);
         if (!Within(closedArgs, name)) return null;
         var outer = open.Outer;
-        var t = open.Close(id, name, outer != null ? outer.FullName + "." + name : open.Namespace != "" ? open.Namespace + "." + name : name, closedArgs);
-        _types[id] = t;
-        Types.Add(t);
         // A type a member of the instance has is named where the member is declared
         var at = _at;
         int offset = _offset;
         At(open.Decl);
-        foreach (var i in open.Interfaces) t.Interfaces.Add(Apply(i, closedArgs, null));
-        if (open.RecordParams != null)
-        {
-            t.RecordParams = new List<ParamSym>();
-            foreach (var p in open.RecordParams) t.RecordParams.Add(Param(p, closedArgs, null));
-        }
-        foreach (var m in open.Members) t.AddMember(Member(m, t, m.Name, closedArgs, null));
-        foreach (var ctor in open.Ctors) t.AddCtor(Member(ctor, t, name, closedArgs, null));
+        var t = open.Close(id, name, outer != null ? outer.FullName + "." + name : open.Namespace != "" ? open.Namespace + "." + name : name, closedArgs, this);
         // The closed generic methods of the interfaces the type implements are made in it too
         int known = _interfaceMethods.Count;
         for (int k = 0; k < known; k++) Implement(t, _interfaceMethods[k]);
@@ -776,16 +766,14 @@ public sealed class Instances
         return _ids.Instance(generic, ids);
     }
 
-    private ParamSym Param(ParamSym p, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs)
+    /// <summary>closed な型 t (identity id) ができた。以後、それを名指す所はそれを引く。</summary>
+    public void Made(EntityId id, TypeDeclSym t)
     {
-        var r = new ParamSym(p.Name, Apply(p.Type, typeArgs, methodArgs));
-        r.IsOut = p.IsOut;
-        r.IsByRef = p.IsByRef;
-        r.Decl = p.Decl;
-        r.HasDefault = p.HasDefault;
-        r.IsThis = p.IsThis;
-        return r;
+        _types[id] = t;
+        Types.Add(t);
     }
+
+    public ParamSym Param(ParamSym p, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs) => new ParamSym(p, Apply(p.Type, typeArgs, methodArgs));
 
     // The identity of the member m of owner closed with methodArgs: the open member's instance with the type arguments of owner (when owner is closed), then methodArgs
     private EntityId MemberId(Symbol m, TypeDeclSym owner, List<TypeSym>? methodArgs)
@@ -803,47 +791,32 @@ public sealed class Instances
     }
 
     // The member m with its types substituted, as a member of owner. Where it is declared is where a type it has is named
-    private Symbol Member(Symbol m, TypeDeclSym owner, string name, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs)
+    public Symbol Member(Symbol m, TypeDeclSym owner, string name, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs)
     {
         var at = _at;
         int offset = _offset;
         if (m.Owner != null && m.IsDeclared) At(m.Decl!.Value);
-        var s = new Symbol(m.Kind, name, Apply(m.Type, typeArgs, methodArgs), m, methodArgs);
-        s.Id = MemberId(m, owner, methodArgs);
-        s.Owner = owner;
-        s.IsStatic = m.IsStatic;
+        var type = Apply(m.Type, typeArgs, methodArgs);
+        var id = MemberId(m, owner, methodArgs);
+        List<ParamSym>? parameters = null;
         if (m.Params != null)
         {
-            s.Params = new List<ParamSym>();
-            foreach (var p in m.Params) s.Params.Add(Param(p, typeArgs, methodArgs));
+            parameters = new List<ParamSym>();
+            foreach (var p in m.Params) parameters.Add(Param(p, typeArgs, methodArgs));
         }
-        s.DeclaredAs(m);
-        s.IsConst = m.IsConst;
-        s.HasGetter = m.HasGetter;
-        s.HasSetter = m.HasSetter;
-        s.IsAuto = m.IsAuto;
-        s.IsInit = m.IsInit;
-        s.IsReadonly = m.IsReadonly;
-        s.Builtin = m.Builtin;
-        s.BuiltinOwner = m.BuiltinOwner;
-        s.IsExtension = m.IsExtension;
-        s.TypeRef = m.TypeRef;
-        // A generic method of a generic type stays generic in the closed type: it is closed where a call names its own type arguments
-        if (m.TypeParams != null && methodArgs == null)
+        // A generic method of a generic type stays generic in the closed type: its constraints are closed with the type's arguments
+        List<List<TypeSym>>? constraints = null;
+        if (m.TypeParams != null && methodArgs == null && m.TypeParamConstraints != null)
         {
-            s.TypeParams = m.TypeParams;
-            s.TypeParamClass = m.TypeParamClass;
-            if (m.TypeParamConstraints != null)
+            constraints = new List<List<TypeSym>>();
+            foreach (var list in m.TypeParamConstraints)
             {
-                s.TypeParamConstraints = new List<List<TypeSym>>();
-                foreach (var list in m.TypeParamConstraints)
-                {
-                    var closed = new List<TypeSym>();
-                    foreach (var c in list) closed.Add(Apply(c, typeArgs, null));
-                    s.TypeParamConstraints.Add(closed);
-                }
+                var closed = new List<TypeSym>();
+                foreach (var c in list) closed.Add(Apply(c, typeArgs, null));
+                constraints.Add(closed);
             }
         }
+        var s = new Symbol(m, owner, name, type, id, parameters, methodArgs, constraints);
         At(at, offset);
         return s;
     }

@@ -23,6 +23,13 @@ public sealed class Bodies
     public TypeSym? TopLevelReturn;
     public SourceFile? TopLevelFile;
 
+    /// <summary>定数の pass が bind した body (parameter の default と const の field の値) を置く。</summary>
+    public void AddConstants(Bodies constants)
+    {
+        foreach (var kv in constants.Defaults) Defaults[kv.Key] = kv.Value;
+        foreach (var kv in constants.Initials) Initials[kv.Key] = kv.Value;
+    }
+
     /// <summary>bind した site の body を、その site が何の body かで置く。files は compile の file。</summary>
     public void Add(BodyBind bound, List<SourceFile> files)
     {

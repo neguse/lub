@@ -161,10 +161,9 @@ public static class Builtins
         Add(d, owner, Const("PI", "Math.PI", R));
     }
 
-    // The members of the built-in types, by owner key and name, made once per compile (their types are types of the compile)
-    private static Dictionary<string, List<Symbol>> Catalog(TypeTable types)
+    // The members of the built-in types, by owner key and name, made with the table of types (TypeTable.Reset) whose types they have
+    public static Dictionary<string, List<Symbol>> Catalog(TypeTable types)
     {
-        if (types.Catalog != null) return types.Catalog;
         var d = new Dictionary<string, List<Symbol>>();
         var I = TypeSym.IntType;
         var F = TypeSym.FloatType;
@@ -370,7 +369,6 @@ public static class Builtins
         // delegate
         Add(d, "Delegate", Method("Invoke", "Delegate.Invoke", V, false));
 
-        types.Catalog = d;
         return d;
     }
 
@@ -453,8 +451,7 @@ public static class Builtins
     {
         string? owner = OwnerKey(recv, isStatic);
         if (owner == null) return null;
-        var table = Catalog(types);
-        if (table.TryGetValue(owner + "." + name, out var list)) return list;
+        if (types.Catalog.TryGetValue(owner + "." + name, out var list)) return list;
         return null;
     }
 

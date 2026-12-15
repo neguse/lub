@@ -50,7 +50,7 @@ public class BinderPartsTests
             Assert.True(result.Ok, string.Join("\n", result.Diagnostics));
             C = session.Declarations!;
             Symbol? host = null;
-            foreach (var t in C.Types)
+            foreach (var t in C.Symbols.Types)
             {
                 if (t.Name != "P") continue;
                 foreach (var m in t.Members)

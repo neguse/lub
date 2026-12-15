@@ -9,7 +9,14 @@ public class FlowTests
 {
     private static readonly TypeSym Int = TypeSym.IntType;
     private static readonly TypeSym Bool = TypeSym.BoolType;
-    private readonly TypeTable types = new TypeTable(null);
+    private readonly TypeTable types = Types();
+
+    private static TypeTable Types()
+    {
+        var t = new TypeTable();
+        t.Reset(null);
+        return t;
+    }
 
     private static LocalSym Local(string name, TypeSym type, bool tracked)
     {
@@ -599,7 +606,7 @@ public class FlowTests
 
     private static BoundBody BodyOf(Session c, string member)
     {
-        var m = c.Declarations!.Types.Single(t => t.Name == "P").Members.Single(x => x.Name == member);
+        var m = c.Declarations!.Symbols.Types.Single(t => t.Name == "P").Members.Single(x => x.Name == member);
         return (member == "G" ? c.Bodies!.Getter(m) : c.Bodies!.Body(m))!;
     }
 

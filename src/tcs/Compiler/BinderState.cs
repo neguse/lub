@@ -333,11 +333,11 @@ public sealed class BinderState : TempSource
     // Binding a lambda to find what it returns: what it binds is dropped
     public bool Trial;
 
-    /// <summary>1 つの bind の状態: symbol table c、Declare が解決した名前 names、定数 consts を読み、output に報告する。</summary>
-    public BinderState(Compilation c, TypeNames names, ConstSource consts, Reports output)
+    /// <summary>1 つの bind の状態: compile c (symbol table と、Declare が決めた名前の scope)、定数 consts を読み、output に報告する。</summary>
+    public BinderState(Compilation c, ConstSource consts, Reports output)
     {
         C = c;
-        TypeNames = names.ReportingTo(output);
+        TypeNames = new TypeNames(c, output);
         Consts = consts;
         Out = output;
         Exprs = new ExprBinder(this);

@@ -615,10 +615,9 @@ public sealed class BodyBinder
         }
         _b.Type = null;
         _b.File = file;
-        _b.Scope = new TypeScope(index, "", usings);
-        _b.Scope.UsingLevels = new List<string>();
-        foreach (var u in usings) _b.Scope.UsingLevels.Add("");
-        _b.Scope.Aliases = _b.TypeNames.CollectAliases(unit.Usings, null);
+        var levels = new List<string>();
+        foreach (var u in usings) levels.Add("");
+        _b.Scope = new TypeScope(index, "", usings, levels, null, _b.TypeNames.CollectAliases(unit.Usings, null), null, null);
         _b.Member = null;
         _b.Static = true;
         _b.Locals = new LocalScope(null);

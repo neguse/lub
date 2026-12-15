@@ -1487,9 +1487,10 @@ PREDICATES = [
      + test_named("EditingOneBody_KeepsTheSymbolTable")),
     # EveryObjectOfTheSymbolTable_IsAsDeclaredAfterBindFlowAssembleAndExport: declare a program with a generic class and method, an interface, a record,
     # a struct, an enum, a tuple, a lambda and a library; dump by reflection every instance field, public and private, of every object the symbol table
-    # reaches (its types, its interner, every TypeSym, Symbol, TypeDeclSym, ParamSym and EntityId, into lists and dictionaries), each object named by
-    # reference; bind every body, run flow on them, assemble and export; the dump is the same
-    ("symbols-frozen", "symbol table は Declare の後に書かれない (flow、lowering、IL、image は symbol を書かない)", False,
+    # reaches (its types, every TypeSym, Symbol, TypeDeclSym, ParamSym, TypeScope and EntityId, into lists and dictionaries), each object named by
+    # reference; bind every body, run flow on them, assemble and export; the dump is the same. The interner of types is the session's (types-interned),
+    # which interns the types of bodies as they are bound: the dump names it and does not read it
+    ("symbols-frozen", "symbol table は Declare の後に書かれない (flow、lowering、IL、image は symbol を書かない)", True,
      lambda: outputs_held() + symbols_written_after_declare()
      + test_named("EveryObjectOfTheSymbolTable_IsAsDeclaredAfterBindFlowAssembleAndExport", (r"BindingFlags\.NonPublic", "dump the private fields"),
                   (r"\bFlow\.Analyze\(", "run flow analysis"), (r"\bAssemble\.Program\(", "assemble"), (r"\.Export\(\)", "export"))),
@@ -1506,7 +1507,7 @@ PREDICATES = [
                                                         r'\.Order\s*\+\s*"', strings=True)),
     # CompilingTwiceInOneSession_GivesTheSameTypeObjects: compile one program twice with one Session; int, List<int>, a declared class, a closed
     # generic Box<int> and a tuple (int, string) are the same TypeSym objects (by reference) in the second compile as in the first
-    ("types-interned", "型は session の中で intern し、compile の中では参照の同一性で比べる", False,
+    ("types-interned", "型は session の中で intern し、compile の中では参照の同一性で比べる", True,
      lambda: interner_only(r"\bnew\s+TypeSym\s*\(|\bTypeSym\.Same\(|\bSameType\(") + interner_per_session()
      + test_named("InternedTypes_AreEqualExactlyWhenTheirIdsAre")
      + test_named("CompilingTwiceInOneSession_GivesTheSameTypeObjects", (r"\.Compile\(\)[\s\S]*\.Compile\(\)", "compile twice"),

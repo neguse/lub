@@ -554,6 +554,92 @@ public sealed class SyntaxFile
         return h.Finish();
     }
 
+    /// <summary>
+    /// a と b の signature の text が同じか: 各宣言の signature の token (body と内側の宣言の外の token) と、その間の空白と comment が、宣言の順に同じ。
+    /// 宣言と宣言の間、宣言と body の間の空白は比べない。同じなら、宣言は同じ順に同じ数あり、signature の token の何番目かも、宣言の中の位置も同じである。
+    /// </summary>
+    public static bool SameSignatureText(SyntaxFile a, SyntaxFile b)
+    {
+        if (a.Decls.Count != b.Decls.Count) return false;
+        var ra = a.SignatureRuns();
+        var rb = b.SignatureRuns();
+        if (ra.Count != rb.Count) return false;
+        var ba = a.Source.Bytes;
+        var bb = b.Source.Bytes;
+        for (int i = 0; i < ra.Count; i += 2)
+        {
+            int n = ra[i + 1] - ra[i];
+            if (rb[i + 1] - rb[i] != n) return false;
+            for (int k = 0; k < n; k++)
+            {
+                if (ba[ra[i] + k] != bb[rb[i] + k]) return false;
+            }
+        }
+        return true;
+    }
+
+    // The text of the signatures, as the byte ranges (start, end) of the runs of signature tokens: those outside every declaration, then those of each declaration in Decls order.
+    // A run is the tokens between two parts the signature leaves out, from the start of its first token to the end of its last
+    private List<int> SignatureRuns()
+    {
+        var runs = new List<int>();
+        var outside = new List<Syntax>();
+        if (Root.Members != null)
+        {
+            foreach (var m in Root.Members) outside.Add(m);
+        }
+        if (Root.Statements != null)
+        {
+            foreach (var st in Root.Statements) outside.Add(st);
+        }
+        Runs(Root.First, Root.Last, outside, runs);
+        foreach (var d in Decls)
+        {
+            runs.Add(-1);
+            runs.Add(-1);
+            Runs(d.First, d.Last, Excluded(d), runs);
+        }
+        return runs;
+    }
+
+    // Adds the runs of the tokens first to last without the tokens of the nodes of skip (inside the range, not overlapping)
+    private void Runs(int first, int last, List<Syntax> skip, List<int> runs)
+    {
+        var sorted = new List<Syntax>();
+        foreach (var x in skip)
+        {
+            if (x.Last < x.First) continue;
+            int at = sorted.Count;
+            while (at > 0 && sorted[at - 1].First > x.First) at--;
+            sorted.Insert(at, x);
+        }
+        int k = 0;
+        int i = first;
+        int start = -1;
+        while (i <= last)
+        {
+            if (k < sorted.Count && sorted[k].First == i)
+            {
+                if (start >= 0)
+                {
+                    runs.Add(Tokens.Start[start]);
+                    runs.Add(Tokens.End[i - 1]);
+                    start = -1;
+                }
+                i = sorted[k].Last + 1;
+                k++;
+                continue;
+            }
+            if (start < 0) start = i;
+            i++;
+        }
+        if (start >= 0)
+        {
+            runs.Add(Tokens.Start[start]);
+            runs.Add(Tokens.End[last]);
+        }
+    }
+
     // The bodies of a declaration: each is hashed by BodyHash, and its tokens are not in the declaration's signature
     public List<Syntax> Bodies(MemberSyntax d)
     {

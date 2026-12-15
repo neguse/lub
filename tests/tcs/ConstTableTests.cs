@@ -59,14 +59,14 @@ public class ConstTableTests
         var c = session.Declarations!;
         var consts = session.Consts!;
         var sb = new StringBuilder();
-        foreach (var t in c.Types)
+        foreach (var t in c.Symbols.Types)
         {
             foreach (var m in t.Members)
             {
                 if (m.Kind == SymKind.EnumMember || m.Kind == SymKind.Field && m.IsConst) sb.Append(t.Name).Append('.').Append(m.Name).Append(" = ").Append(Value(consts.Of(m))).Append('\n');
             }
         }
-        foreach (var t in c.Types)
+        foreach (var t in c.Symbols.Types)
         {
             foreach (var m in t.Members)
             {

@@ -80,7 +80,7 @@ public sealed class CallBinder
         else calleeOp = _b.Exprs.Synthesize(callee, true);
         // list.Count(pred): for a member that cannot be called (a property), look for an extension method visible here
         if (callee is MemberAccessSyntax member && (_b.Access.Last.Kind == RefKind.Field || _b.Access.Last.Kind == RefKind.Property) && !(calleeOp.E is BoundMethods) && calleeOp.Type.Kind != TypeKind.Delegate
-            && _c.Extensions.TryGetValue(member.Name, out var extCands) && _b.Overloads.AnyVisibleExtension(extCands))
+            && _c.Symbols.Extensions.TryGetValue(member.Name, out var extCands) && _b.Overloads.AnyVisibleExtension(extCands))
         {
             var chain = BinderState.Chain(calleeOp.E);
             var on = _b.Access.LastRecv;
@@ -148,7 +148,7 @@ public sealed class CallBinder
                 _b.Out.Refuse(Refusal.Api((m.Builtin == "Float.ToStringFormat" ? "float" : "int") + ".ToString", Reason.Runtime), _b.File!, receiver != null ? receiver : e);
             // If no instance method applies, look for extension methods (C# §12.8.10.3)
             if (m == null && receiver != null && !typeReceiver && callee is MemberAccessSyntax named && !named.Conditional
-                && _c.Extensions.TryGetValue(named.Name, out var fallback) && _b.Overloads.AnyVisibleExtension(fallback))
+                && _c.Symbols.Extensions.TryGetValue(named.Name, out var fallback) && _b.Overloads.AnyVisibleExtension(fallback))
             {
                 _b.Out.Diags.Truncate(diagMark);
                 // The arguments are bound again: what the first binding noted about them, made and refused goes with its diagnostics
