@@ -125,6 +125,10 @@ public class BoundStructsDifferentialTests
     // Called on a value they work on a copy: what they write is dropped
     [InlineData("h.Items[0].Inc(); x = h.Items[0].Bump(5); h.Auto.Inc(); x += h.Auto.Bump(1); h.Fixed.Inc(); x += h.Fixed.Bump(2); Echo(a).Inc(); x += V.Make(4).Bump(1) + a.Moved(2).Bump(1);")]
     [InlineData("x = h.Items[0].Counted + h.Auto.Counted + h.Fixed.Counted + new RO(4).Twice();")]
+    // A property pattern reads the members of a value: an accessor works on a copy of a member it reads and of an input that is not a local. A local input is the variable
+    [InlineData("x = h is { Val: { Counted: 4 } } ? 1 : 0; x += h is { S: { A: { Counted: 1 } } } ? 2 : 0; x += a is { Counted: 2 } ? 4 : 0;")]
+    [InlineData("x = h.Val is { Counted: 4 } ? 1 : 0; x += h.Arr[1] is { Counted: 6 } ? 2 : 0; x += Holder.Shared is { Counted: 1 } ? 4 : 0; x += h.S.A is { Counted: 1, Y: 0 } ? 8 : 0;")]
+    [InlineData("switch (h.Val) { case { Counted: 4 }: x = 1; break; } x += h.Val switch { { Counted: 4 } => 2, _ => 0 }; V? n = h.Val; x += n is { Counted: 4 } ? 4 : 0; Show(n.Value);")]
     // A struct in a struct in an object: the whole path is one place
     [InlineData("var s = new Seg(a, h.Val); s.A.X = 20; s.B.Inc(); s.Swap(); Show(s.A); Show(s.B); h.S = s; s.A.Y = 0; h.S.A.Inc();")]
     // A struct parameter is the callee's own
