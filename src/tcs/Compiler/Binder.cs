@@ -480,12 +480,12 @@ public sealed class Binder
         return found;
     }
 
-    // Binding enters the type t, at its member member (null: the type itself), whose syntax is written in the file of the type
+    // Binding enters the type t, at its member member (null: the type itself), whose syntax is written in the declaration of the type that has it
     private void EnterType(TypeDeclSym t, Symbol? member, bool isStatic)
     {
         _b.Type = t;
-        _b.Scope = _d.ScopeOf(t);
-        _b.File = _c.FileOf(t.Decl);
+        _b.Scope = _d.ScopeOf(t, member);
+        _b.File = _b.Scope.File;
         _b.Member = member;
         _b.Static = isStatic;
         _b.Locals = new LocalScope(null);

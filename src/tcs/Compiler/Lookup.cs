@@ -113,6 +113,13 @@ public sealed class Lookup
             }
             cur = cur.Outer;
         }
+        // The top-level statements are a part of the partial type Program: its members are named there without a type, as in a static member of it
+        var program = _b.Type == null ? TopLevelProgram() : null;
+        if (program != null)
+        {
+            var members = program.Lookup(name);
+            if (members != null) return MemberRef(e, null, program, members, false, true);
+        }
         // Types
         var tsym = _d.LookupTypeByName(name, TypeArgCount(e), _b.Scope!);
         if (tsym != null)
@@ -173,6 +180,14 @@ public sealed class Lookup
         if (_c.Namespaces.Contains(e.Name) || e.Name == "System" || e.Name == "TinySystem") return new Found(RefKind.Namespace, TypeSym.ErrorType);
         Error("CS0400", "The type or namespace name '" + e.Name + "' could not be found in the global namespace", e);
         return new Found(RefKind.Error, TypeSym.ErrorType);
+    }
+
+    // The partial type Program that a source of the program declares in the global namespace (null: none). C# makes the top-level statements a member of it
+    private TypeDeclSym? TopLevelProgram()
+    {
+        TypeDeclSym? t;
+        if (!_c.TypesByFullName.TryGetValue("Program", out t) || (t.Modifiers & Mods.Partial) == 0 || t.IsRef || _c.File(t.Decl).IsLibrary) return null;
+        return t;
     }
 
     /// <summary>単純名か member access の e に書いた型引数 (無ければ null)。</summary>

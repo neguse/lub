@@ -55,6 +55,19 @@ public sealed class TypeScope
     }
 }
 
+// A declaration of a partial type after its first: where it is written, and the scope that resolves the names written in it
+public sealed class TypePart
+{
+    public readonly DeclRef Decl;
+    public readonly TypeScope Scope;
+
+    public TypePart(DeclRef decl, TypeScope scope)
+    {
+        Decl = decl;
+        Scope = scope;
+    }
+}
+
 // Declarations of the whole program
 public sealed class Compilation : DeclPlaces
 {
@@ -214,6 +227,10 @@ public sealed class Declarer
     private readonly Compilation _c;
     // The scope of each declared type, which the names written in it are resolved in
     private readonly Dictionary<TypeDeclSym, TypeScope> _scopes = new Dictionary<TypeDeclSym, TypeScope>();
+    // The declarations of a partial type after its first, in the order they are written (a type written once has none)
+    private readonly Dictionary<TypeDeclSym, List<TypePart>> _parts = new Dictionary<TypeDeclSym, List<TypePart>>();
+    // The scope of a member written in such a later declaration
+    private readonly Dictionary<Symbol, TypeScope> _memberScopes = new Dictionary<Symbol, TypeScope>();
     // How deep the type syntax being resolved is nested in the type syntax around it
     private int _typeDepth;
     private Dictionary<string, string>? _aliases;
@@ -449,13 +466,29 @@ public sealed class Declarer
             foreach (var tp in n.TypeParams) t.TypeParams.Add(tp.Name);
         }
         string key = Compilation.DeclKey(file.Source, full, t.TypeParams.Count);
-        if (_c.TypesByFullName.ContainsKey(key))
+        // Semantic: one type written in parts is not implemented. A later part still declares its members, nested types and bases in the type of its name
+        if ((n.Mods & Mods.Partial) != 0) _c.Refuse(Refusal.Syntax("PartialTypeDeclaration", Reason.Semantic), file, n);
+        TypeDeclSym? declared;
+        if (_c.TypesByFullName.TryGetValue(key, out declared))
         {
-            if ((n.Mods & Mods.Partial) != 0) _c.Refuse(Refusal.Declaration("PartialTypeDeclaration", Reason.Semantic), file, n);
+            if ((n.Mods & Mods.Partial) != 0)
+            {
+                var part = new TypeScope(file, ns, usings);
+                part.UsingLevels = levels;
+                part.Type = declared;
+                part.Aliases = _aliases;
+                List<TypePart>? parts;
+                if (!_parts.TryGetValue(declared, out parts))
+                {
+                    parts = new List<TypePart>();
+                    _parts[declared] = parts;
+                }
+                parts.Add(new TypePart(at, part));
+                DeclareNested(at, n, ns, usings, levels, declared);
+            }
             else _c.Error("CS0101", "The namespace '" + ns + "' already contains a definition for '" + n.Name + "'", file, n);
             return;
         }
-        if ((n.Mods & Mods.Partial) != 0) _c.Refuse(Refusal.Declaration("PartialTypeDeclaration", Reason.Semantic), file, n);
         _c.TypesByFullName[key] = t;
         _c.Types.Add(t);
         if (outer != null) outer.Nested.Add(t);
@@ -471,15 +504,18 @@ public sealed class Declarer
                 if (a.Name == "Flags" || a.Name == "System.Flags" || a.Name == "FlagsAttribute") t.IsFlags = true;
             }
         }
-        // Nested types
-        if (n.Members != null)
+        DeclareNested(at, n, ns, usings, levels, t);
+    }
+
+    // The types declared inside the declaration n of the type t, which is at the declaration position at
+    private void DeclareNested(DeclRef at, TypeDeclSyntax n, string ns, List<string> usings, List<string> levels, TypeDeclSym t)
+    {
+        if (n.Members == null) return;
+        int ordinal = at.Ordinal + 1;
+        foreach (var m in n.Members)
         {
-            int ordinal = at.Ordinal + 1;
-            foreach (var m in n.Members)
-            {
-                if (m is TypeDeclSyntax nested && nested.Name != "") DeclareType(new DeclRef(at.File, ordinal, DeclRef.Whole), nested, ns, usings, levels, t);
-                ordinal = SyntaxFile.After(m, ordinal);
-            }
+            if (m is TypeDeclSyntax nested && nested.Name != "") DeclareType(new DeclRef(at.File, ordinal, DeclRef.Whole), nested, ns, usings, levels, t);
+            ordinal = SyntaxFile.After(m, ordinal);
         }
     }
 
@@ -533,6 +569,18 @@ public sealed class Declarer
                 else if (!IsSupportedOperator(op.Op, op.Params == null ? 0 : op.Params.Count)) _c.Refuse(Refusal.Declaration("OperatorDeclaration(" + op.Op + ")", Reason.Semantic), file, m);
                 return;
         }
+    }
+
+    // The partial method of t that the partial method s declares again (null: none)
+    private static Symbol? OtherPartial(TypeDeclSym t, Symbol s)
+    {
+        var same = t.Lookup(s.Name);
+        if (same == null) return null;
+        foreach (var other in same)
+        {
+            if (other.Kind == SymKind.Method && other.Id == s.Id && (other.Modifiers & Mods.Partial) != 0) return other;
+        }
+        return null;
     }
 
     // The modifiers written on a member of a type
@@ -631,6 +679,21 @@ public sealed class Declarer
     // The scope that resolves the names written in a declared type (closed instances, made after binding, resolve no names)
     public TypeScope ScopeOf(TypeDeclSym t) => _scopes[t];
 
+    // The scope that resolves the names written in the member m of t (null: in t itself): that of the declaration of t that m is written in
+    public TypeScope ScopeOf(TypeDeclSym t, Symbol? m)
+    {
+        TypeScope? part;
+        if (m != null && _memberScopes.TryGetValue(m, out part)) return part;
+        return _scopes[t];
+    }
+
+    // The declarations of t after its first, when it is a partial type written more than once (null: none)
+    private List<TypePart>? PartsOf(TypeDeclSym t)
+    {
+        List<TypePart>? parts;
+        return _parts.TryGetValue(t, out parts) ? parts : null;
+    }
+
     // The identity of a namespace by its full name (null for the global namespace)
     private EntityId? NamespaceId(string ns)
     {
@@ -673,34 +736,42 @@ public sealed class Declarer
             }
             return;
         }
-        if (n.Bases != null)
+        DeclareBases(t, n.Bases, scope);
+        var parts = PartsOf(t);
+        if (parts == null) return;
+        foreach (var part in parts) DeclareBases(t, ((TypeDeclSyntax)_c.Member(part.Decl)).Bases, part.Scope);
+    }
+
+    // The base list written on a declaration of t, whose names scope resolves: the interfaces t implements, and a base class, which the subset refuses
+    private void DeclareBases(TypeDeclSym t, List<TypeSyntax>? bases, TypeScope scope)
+    {
+        if (bases == null) return;
+        var file = scope.File;
+        foreach (var b in bases)
         {
-            foreach (var b in n.Bases)
+            // Attribute declarations from --ref (: Attribute). Attributes are used only for name resolution and emit no IL
+            if (t.IsRef && b is TypeNameSyntax bn && bn.Name == "Attribute" && (bn.Qualifier == null || bn.Qualifier.Name == "System"))
             {
-                // Attribute declarations from --ref (: Attribute). Attributes are used only for name resolution and emit no IL
-                if (t.IsRef && b is TypeNameSyntax bn && bn.Name == "Attribute" && (bn.Qualifier == null || bn.Qualifier.Name == "System"))
-                {
-                    t.IsAttribute = true;
-                    continue;
-                }
-                var bt = ResolveType(b, scope);
-                if (t.IsRef && bt.Decl != null && !bt.Decl.IsInterface && !bt.Decl.IsEnum && t.BaseClass == null)
-                {
-                    // Inheritance of --ref host data classes (host declarations are not diagnosed)
-                    t.BaseClass = bt.Decl;
-                    continue;
-                }
-                if (bt.Kind == TypeKind.Interface) t.Interfaces.Add(bt);
-                // `: object` is the same as writing no base
-                else if (bt.Kind == TypeKind.Object && !t.IsInterface) continue;
-                // User attribute classes (inheriting System.Attribute)
-                else if (bt.IsBcl && bt.BclKey == "System.Attribute" && !t.IsInterface)
-                    _c.Refuse(Refusal.Declaration("ClassInheritance(System.Attribute)", Reason.Semantic), file, b);
-                else if (!bt.IsError)
-                {
-                    if (t.IsInterface) _c.Error("CS0527", "Type '" + bt.Display() + "' in interface list is not an interface", file, b);
-                    else _c.Refuse(Refusal.Declaration("ClassInheritance(" + bt.FullDisplay() + ")", Reason.Semantic), file, b);
-                }
+                t.IsAttribute = true;
+                continue;
+            }
+            var bt = ResolveType(b, scope);
+            if (t.IsRef && bt.Decl != null && !bt.Decl.IsInterface && !bt.Decl.IsEnum && t.BaseClass == null)
+            {
+                // Inheritance of --ref host data classes (host declarations are not diagnosed)
+                t.BaseClass = bt.Decl;
+                continue;
+            }
+            if (bt.Kind == TypeKind.Interface) t.Interfaces.Add(bt);
+            // `: object` is the same as writing no base
+            else if (bt.Kind == TypeKind.Object && !t.IsInterface) continue;
+            // User attribute classes (inheriting System.Attribute)
+            else if (bt.IsBcl && bt.BclKey == "System.Attribute" && !t.IsInterface)
+                _c.Refuse(Refusal.Declaration("ClassInheritance(System.Attribute)", Reason.Semantic), file, b);
+            else if (!bt.IsError)
+            {
+                if (t.IsInterface) _c.Error("CS0527", "Type '" + bt.Display() + "' in interface list is not an interface", file, b);
+                else _c.Refuse(Refusal.Declaration("ClassInheritance(" + bt.FullDisplay() + ")", Reason.Semantic), file, b);
             }
         }
     }
@@ -1275,7 +1346,7 @@ public sealed class Declarer
     private void CheckReadonlyPlacement(TypeDeclSym t, MemberSyntax m, Symbol s)
     {
         if (t.IsRef) return;
-        var file = _c.FileOf(t.Decl);
+        var file = _c.FileOf(s.Decl!.Value);
         AccessorSyntax? get = null;
         AccessorSyntax? set = null;
         if (m is PropertySyntax property)
@@ -1345,7 +1416,7 @@ public sealed class Declarer
                         s.IsStatic = true;
                         s.IsConst = true;
                         s.Decl = new DeclRef(t.Decl.File, ordinal, DeclRef.Whole);
-                        CheckDuplicate(t, s, em);
+                        CheckDuplicate(t, s, file, em);
                         t.AddMember(s);
                     }
                     ordinal = SyntaxFile.After(m, ordinal);
@@ -1385,10 +1456,29 @@ public sealed class Declarer
             ctor.Decl = new DeclRef(t.Decl.File, t.Decl.Ordinal, DeclRef.ParamList);
             t.AddCtor(ctor);
         }
+        DeclarePart(t, t.Decl, n, scope);
+        var parts = PartsOf(t);
+        if (parts == null) return;
+        foreach (var part in parts)
+        {
+            int members = t.Members.Count;
+            int ctors = t.Ctors.Count;
+            DeclarePart(t, part.Decl, (TypeDeclSyntax)_c.Member(part.Decl), part.Scope);
+            for (int i = members; i < t.Members.Count; i++) _memberScopes[t.Members[i]] = part.Scope;
+            for (int i = ctors; i < t.Ctors.Count; i++) _memberScopes[t.Ctors[i]] = part.Scope;
+        }
+    }
+
+    // The members written in the declaration n of t, which is at the declaration position decl and whose names scope resolves
+    private void DeclarePart(TypeDeclSym t, DeclRef decl, TypeDeclSyntax n, TypeScope scope)
+    {
         if (n.Members == null) return;
+        var file = scope.File;
+        // The declarations inside the type follow it in the file's declarations (SyntaxFile.Decls)
+        int ordinal = decl.Ordinal + 1;
         foreach (var m in n.Members)
         {
-            var at = new DeclRef(t.Decl.File, ordinal, DeclRef.Whole);
+            var at = new DeclRef(decl.File, ordinal, DeclRef.Whole);
             ordinal = SyntaxFile.After(m, ordinal);
             if (Refusable(file)) RefuseMember(n, m, file);
             switch (m)
@@ -1416,7 +1506,7 @@ public sealed class Declarer
                             s.Decl = new DeclRef(at.File, at.Ordinal, k);
                             s.Modifiers = field.Mods;
                             if (s.IsConst && v.Init == null) _c.Error("CS0145", "A const field requires a value to be provided", file, v);
-                            CheckDuplicate(t, s, v);
+                            CheckDuplicate(t, s, file, v);
                             t.AddMember(s);
                         }
                         break;
@@ -1449,7 +1539,7 @@ public sealed class Declarer
                         s.IsAuto = getAuto && setAuto && !t.IsInterface;
                         if (t.IsInterface) s.IsAuto = false;
                         CheckReadonlyPlacement(t, property, s);
-                        CheckDuplicate(t, s, property);
+                        CheckDuplicate(t, s, file, property);
                         t.AddMember(s);
                         break;
                     }
@@ -1481,6 +1571,20 @@ public sealed class Declarer
                         s.Type = ResolveReturnType(method.Return, mscope);
                         s.Params = Params(method.Params, mscope, at, true);
                         s.Id = _c.Ids.Method(t.Id, s.Name, s.TypeParams != null ? s.TypeParams.Count : 0, ParamKeys(s.Params));
+                        // The two declarations of a partial method (of a partial type, which is refused) are one method: the declaration with the body declares it
+                        var partial = (method.Mods & Mods.Partial) != 0 ? OtherPartial(t, s) : null;
+                        if (partial != null)
+                        {
+                            if (s.HasBody)
+                            {
+                                partial.Decl = at;
+                                partial.HasBody = true;
+                                partial.Params = s.Params;
+                                partial.Modifiers = method.Mods;
+                                _memberScopes[partial] = scope;
+                            }
+                            break;
+                        }
                         CheckReadonlyPlacement(t, method, s);
                         if (s.Params.Count > 0 && s.Params[0].IsThis)
                         {
@@ -1564,7 +1668,7 @@ public sealed class Declarer
     // An interface operator is a static abstract member, which tcs does not support
     private void CheckOperator(TypeDeclSym t, OperatorSyntax m, Symbol s)
     {
-        var file = _c.FileOf(t.Decl);
+        var file = _c.FileOf(s.Decl!.Value);
         if ((m.Mods & Mods.Public) == 0 || (m.Mods & Mods.Static) == 0)
         {
             var types = new List<string>();
@@ -1748,12 +1852,12 @@ public sealed class Declarer
         return false;
     }
 
-    // at is the declaration of s, a member of t
-    private void CheckDuplicate(TypeDeclSym t, Symbol s, Syntax at)
+    // at is the declaration of s, a member of t, written in file
+    private void CheckDuplicate(TypeDeclSym t, Symbol s, SyntaxFile file, Syntax at)
     {
         var existing = t.Lookup(s.Name);
         if (existing != null)
-            _c.Error("CS0102", "The type '" + t.Name + "' already contains a definition for '" + s.Name + "'", _c.FileOf(t.Decl), at);
+            _c.Error("CS0102", "The type '" + t.Name + "' already contains a definition for '" + s.Name + "'", file, at);
     }
 
     // The parameters written on the declaration decl, which is written in scope.File
