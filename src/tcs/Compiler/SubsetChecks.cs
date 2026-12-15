@@ -79,8 +79,10 @@ public sealed class SubsetChecks
 
     private void Report(Refusal r, Syntax at) => Found(Diagnostic.Of(r, _b.File!.Source, _b.File.Pos(at)));
 
-    // A report about syntax of the file given (what is decided when binding ends)
+    // A report about syntax of the file given, or at a declaration (what is decided when binding ends)
     private void Report(Refusal r, SyntaxFile file, Syntax at) => Found(Diagnostic.Of(r, file.Source, file.Pos(at)));
+
+    private void Report(Refusal r, DeclRef at) => Found(Diagnostic.Of(r, _c.File(at), _c.Pos(at)));
 
     private static Syntax Unwrap(Syntax e)
     {
@@ -241,7 +243,7 @@ public sealed class SubsetChecks
     // and so are the values of the members of an enum
     public void IntLiteral(Syntax n, TypeSym type, ConstValue c, bool exactMin)
     {
-        if (Subset.IsUInt(type) && c.I < 0 && !exactMin && !(_b.Type != null && _b.Type.Decl.Kind == DeclKinds.Enum))
+        if (Subset.IsUInt(type) && c.I < 0 && !exactMin && !(_b.Type != null && _b.Type.IsEnum))
             Report(Refusal.Syntax("UIntRange", Reason.Runtime), n);
     }
 
@@ -479,10 +481,11 @@ public sealed class SubsetChecks
         else if (!refInput || type.Decl == null || generic && (type.Decl.IsRef || IsVariant(type.Decl))) Report(Refusal.Syntax("InterfaceTypeTest", Reason.Runtime), at);
     }
 
-    private static bool IsVariant(TypeDeclSym t)
+    private bool IsVariant(TypeDeclSym t)
     {
-        if (t.Decl.TypeParams == null) return false;
-        foreach (var tp in t.Decl.TypeParams)
+        var typeParams = _c.DeclOf(t).TypeParams;
+        if (typeParams == null) return false;
+        foreach (var tp in typeParams)
         {
             if ((tp.Variance & (Mods.In | Mods.Out)) != 0) return true;
         }
@@ -511,7 +514,7 @@ public sealed class SubsetChecks
         List<ConstraintSyntax>? constraints = null;
         if (tp.IsMethodParam)
         {
-            if (_b.Member != null && _b.Member.Decl is MethodSyntax method)
+            if (_b.Member != null && _c.DeclOf(_b.Member) is MethodSyntax method)
             {
                 typeParams = method.TypeParams;
                 constraints = method.Constraints;
@@ -519,8 +522,9 @@ public sealed class SubsetChecks
         }
         else if (_b.Type != null)
         {
-            typeParams = _b.Type.Decl.TypeParams;
-            constraints = _b.Type.Decl.Constraints;
+            var written = _c.DeclOf(_b.Type);
+            typeParams = written.TypeParams;
+            constraints = written.Constraints;
         }
         if (typeParams == null || tp.Index >= typeParams.Count) return false;
         return (Constraints.Flags(typeParams, constraints, tp.Index) & 1) != 0;
@@ -562,7 +566,7 @@ public sealed class SubsetChecks
         {
             Symbol? method = null;
             bool main = false;
-            if (_b.Member != null && _b.Member.Decl is MethodSyntax declared)
+            if (_b.Member != null && _c.DeclOf(_b.Member) is MethodSyntax declared)
             {
                 method = _b.Member;
                 main = declared.Name == "Main" && (declared.Mods & Mods.Static) != 0;
@@ -678,7 +682,7 @@ public sealed class SubsetChecks
         }
         foreach (var t in _c.Types)
         {
-            if (t.IsRef || t.File.IsLibrary) continue;
+            if (t.IsRef || _c.File(t.Decl).IsLibrary) continue;
             CheckTypeDeclaration(t);
         }
         // A Main that collects runs with no caller below it: a caller would hold references the collection of the C output does not know
@@ -688,17 +692,17 @@ public sealed class SubsetChecks
         }
     }
 
-    // The type syntax in the base list that refers to decl (the type declaration if there is none)
-    private static Syntax BaseTypeNode(TypeDeclSym t, TypeDeclSym decl)
+    // The type syntax in the base list of the type declaration written that refers to decl (the type declaration if there is none)
+    private static Syntax BaseTypeNode(TypeDeclSyntax written, TypeDeclSym decl)
     {
-        if (t.Decl.Bases != null)
+        if (written.Bases != null)
         {
-            foreach (var b in t.Decl.Bases)
+            foreach (var b in written.Bases)
             {
                 if (b is TypeNameSyntax name && (name.Name == decl.Name || name.Name.EndsWith("." + decl.Name))) return b;
             }
         }
-        return t.Decl;
+        return written;
     }
 
     private void CheckTypeDeclaration(TypeDeclSym t)
@@ -707,16 +711,16 @@ public sealed class SubsetChecks
         {
             // If a user type implements a host (--ref) interface, calls of the C output by the host name (snake_case) do not reach the implementation.
             // The VM calls it by the C# name
-            if (i.Decl != null && i.Decl.IsRef) Report(Refusal.Syntax("RefInterfaceImplementation(" + i.FullDisplay() + ")", Reason.Runtime, Outputs.C), t.Syntax, BaseTypeNode(t, i.Decl));
+            if (i.Decl != null && i.Decl.IsRef) Report(Refusal.Syntax("RefInterfaceImplementation(" + i.FullDisplay() + ")", Reason.Runtime, Outputs.C), _c.FileOf(t.Decl), BaseTypeNode(_c.DeclOf(t), i.Decl));
         }
         if (!t.IsInterface && !t.IsEnum) CheckInterfaceMembers(t);
         foreach (var m in t.Members)
         {
             // Runtime: the host calls a method of a --ref interface by its C# name, so a type implements one method of each name of it
-            if (m.Kind == SymKind.Method && m.Decl is MethodSyntax && Subset.ImplementsRefInterfaceOverload(t, m)) Report(Refusal.Syntax("MethodOverload", Reason.Runtime), m.DeclFile!, m.Decl);
+            if (m.Kind == SymKind.Method && _c.DeclOf(m) is MethodSyntax && Subset.ImplementsRefInterfaceOverload(t, m)) Report(Refusal.Syntax("MethodOverload", Reason.Runtime), m.Decl!.Value);
         }
         // Records with a Utf8Bytes field are left out (.NET record value equality compares the byte[] inside Utf8Bytes by reference)
-        if (t.IsRecord && Subset.HasUtf8BytesField(t.SelfType())) Report(Refusal.Syntax("Utf8BytesInRecord", Reason.Semantic), t.Syntax, t.Decl);
+        if (t.IsRecord && Subset.HasUtf8BytesField(t.SelfType())) Report(Refusal.Syntax("Utf8BytesInRecord", Reason.Semantic), t.Decl);
     }
 
     // Whether the interface members are implemented (CS0535)
@@ -729,7 +733,8 @@ public sealed class SubsetChecks
             foreach (var member in d.Members)
             {
                 // A member with a default implementation needs none (it is refused where it is written)
-                if (member.IsStatic || member.Decl != null && Compliance.IsDefaultImplementation(member.Decl)) continue;
+                var written = _c.DeclOf(member);
+                if (member.IsStatic || written != null && Compliance.IsDefaultImplementation(written)) continue;
                 bool found = false;
                 foreach (var cand in t.Members)
                 {
@@ -740,7 +745,7 @@ public sealed class SubsetChecks
                 }
                 if (found) continue;
                 var shown = member.Kind == SymKind.Method ? d.Name + "." + member.Name + "(" + Subset.ParamList(member, iface) + ")" : d.Name + "." + member.Name;
-                _c.Error("CS0535", "'" + t.Name + "' does not implement interface member '" + shown + "'", t.Syntax, t.Decl);
+                _c.Error("CS0535", "'" + t.Name + "' does not implement interface member '" + shown + "'", t.Decl);
             }
         }
     }

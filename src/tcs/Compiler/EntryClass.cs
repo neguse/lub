@@ -36,7 +36,7 @@ public static class EntryClass
             errors.Add("entry class is reference-only (--ref): " + entry);
             return null;
         }
-        if (found.DeclKind != DeclKinds.Class && found.DeclKind != DeclKinds.RecordClass)
+        if (!found.IsClass)
         {
             errors.Add("entry class must be a class or record class: " + found.FullName);
             return null;

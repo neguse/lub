@@ -932,7 +932,7 @@ public class BoundTreeTests
     public void AMemberOfAType_IsNamedByItsSymbolAndItsRole()
     {
         var program = "public class Box { public int F; int v; public int Value { get { return v; } set { v = value; } } public Box(int f) { F = f; } public Box() { } }"
-            + " public static class P { public static int Read(Box b) { return b.F; } public static int Get(Box b) { return b.Value; } public static void Set(Box b) { b.Value = 1; }"
+            + " public static class P { public static int Read(Box b) { return b.F; } public static int ReadAgain(Box b) { return b.F; } public static int Get(Box b) { return b.Value; } public static void Set(Box b) { b.Value = 1; }"
             + " public static Box Make() { return new Box(2); } public static void Main() { } }";
         var export = Exported(program);
         var field = Assert.IsType<IlField>(IlShape.Returned(MethodOf(export, "P", "Read").Body!)).Field;
@@ -952,8 +952,7 @@ public class BoundTreeTests
         Assert.Equal(SymKind.Ctor, ctor.Member!.Kind);
         Assert.Equal(1, ctor.Member.ParamCount);
         // An entity has one reference, wherever it is named
-        Assert.Same(field, field.Member.Ref);
-        Assert.Same(getter, getter.Member.GetterRef);
+        Assert.Same(field, Assert.IsType<IlField>(IlShape.Returned(MethodOf(export, "P", "ReadAgain").Body!)).Field);
     }
 
     // A tuple is a value of the library's ValueTuple: a program compiled without the library is refused where the tuple is written

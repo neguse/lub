@@ -66,14 +66,38 @@ public static class Builtins
         return s;
     }
 
-    private static Symbol Const(string name, string id, TypeSym t, ConstValue v)
+    private static Symbol Const(string name, string id, TypeSym t)
     {
         var s = new Symbol(SymKind.Field, name, t);
         s.Builtin = id;
         s.IsStatic = true;
         s.IsConst = true;
-        s.ConstVal = v;
         return s;
+    }
+
+    // The values of the constants of the built-in types, by their catalog id. Made once: compiles on other threads read it
+    private static readonly Dictionary<string, ConstValue> Constants = ConstantValues();
+
+    private static Dictionary<string, ConstValue> ConstantValues()
+    {
+        var d = new Dictionary<string, ConstValue>();
+        d["Math.PI"] = ConstValue.OfFloat(3.1415927f);
+        d["Int.MaxValue"] = ConstValue.OfInt(2147483647);
+        d["Int.MinValue"] = ConstValue.OfInt(-2147483647 - 1);
+        d["Float.MaxValue"] = ConstValue.OfFloat(float.MaxValue);
+        d["Float.MinValue"] = ConstValue.OfFloat(float.MinValue);
+        d["Float.PositiveInfinity"] = ConstValue.OfFloat(float.PositiveInfinity);
+        d["Float.NegativeInfinity"] = ConstValue.OfFloat(float.NegativeInfinity);
+        d["Float.NaN"] = ConstValue.OfFloat(float.NaN);
+        d["Float.Epsilon"] = ConstValue.OfFloat(float.Epsilon);
+        return d;
+    }
+
+    /// <summary>組み込みの型の定数 (catalog の id) の値。定数でない member は null。</summary>
+    public static ConstValue? Constant(string id)
+    {
+        ConstValue? v;
+        return Constants.TryGetValue(id, out v) ? v : null;
     }
 
     // A member whose call is the runtime operation op
@@ -134,7 +158,7 @@ public static class Builtins
         Add(d, BuiltinOp.MathRoundDigits, owner, P(P(Method("Round", "Math.RoundDigits", R, true), "x", R), "digits", I));
         Add(d, BuiltinOp.MathLogBase, owner, P(P(Method("Log", "Math.LogBase", R, true), "x", R), "newBase", R));
         // System.Math.PI is a const double and TinySystem.Math.PI a const float. A double is carried as a float, so both hold the float value
-        Add(d, owner, Const("PI", "Math.PI", R, ConstValue.OfFloat(3.1415927f)));
+        Add(d, owner, Const("PI", "Math.PI", R));
     }
 
     // The members of the built-in types, by owner key and name, made once per compile (their types are types of the compile)
@@ -243,15 +267,15 @@ public static class Builtins
         Add(d, BuiltinOp.GetEnv, "Environment", P(Method("GetEnvironmentVariable", "Environment.GetEnvironmentVariable", S, true), "variable", S));
         // GC.Collect(): collects at this point. Only in the body of the entry method (the binder reports any other place; il-spec §13)
         Add(d, BuiltinOp.GcCollect, "GC", Method("Collect", "GC.Collect", V, true));
-        Add(d, "int.static", Const("MaxValue", "Int.MaxValue", I, ConstValue.OfInt(2147483647)));
-        Add(d, "int.static", Const("MinValue", "Int.MinValue", I, ConstValue.OfInt(-2147483647 - 1)));
+        Add(d, "int.static", Const("MaxValue", "Int.MaxValue", I));
+        Add(d, "int.static", Const("MinValue", "Int.MinValue", I));
         Add(d, BuiltinOp.FloatTryParse, "float.static", POut(P(Method("TryParse", "Float.TryParse", B, true), "s", S), "result", F));
-        Add(d, "float.static", Const("MaxValue", "Float.MaxValue", F, ConstValue.OfFloat(float.MaxValue)));
-        Add(d, "float.static", Const("MinValue", "Float.MinValue", F, ConstValue.OfFloat(float.MinValue)));
-        Add(d, "float.static", Const("PositiveInfinity", "Float.PositiveInfinity", F, ConstValue.OfFloat(float.PositiveInfinity)));
-        Add(d, "float.static", Const("NegativeInfinity", "Float.NegativeInfinity", F, ConstValue.OfFloat(float.NegativeInfinity)));
-        Add(d, "float.static", Const("NaN", "Float.NaN", F, ConstValue.OfFloat(float.NaN)));
-        Add(d, "float.static", Const("Epsilon", "Float.Epsilon", F, ConstValue.OfFloat(float.Epsilon)));
+        Add(d, "float.static", Const("MaxValue", "Float.MaxValue", F));
+        Add(d, "float.static", Const("MinValue", "Float.MinValue", F));
+        Add(d, "float.static", Const("PositiveInfinity", "Float.PositiveInfinity", F));
+        Add(d, "float.static", Const("NegativeInfinity", "Float.NegativeInfinity", F));
+        Add(d, "float.static", Const("NaN", "Float.NaN", F));
+        Add(d, "float.static", Const("Epsilon", "Float.Epsilon", F));
         Add(d, BuiltinOp.CharIsDigit, "char.static", P(Method("IsDigit", "Char.IsDigit", B, true), "c", C));
         Add(d, BuiltinOp.CharIsLetter, "char.static", P(Method("IsLetter", "Char.IsLetter", B, true), "c", C));
         Add(d, BuiltinOp.CharIsLetterOrDigit, "char.static", P(Method("IsLetterOrDigit", "Char.IsLetterOrDigit", B, true), "c", C));

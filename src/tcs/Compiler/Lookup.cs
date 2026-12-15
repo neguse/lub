@@ -459,7 +459,7 @@ public sealed class Lookup
             if (first.Kind == SymKind.Method) return Group(builtins, false);
             var f = new Found(first.Kind == SymKind.Field ? RefKind.Field : RefKind.Property, first.Type.Subst(rt.Args, null));
             f.Sym = first;
-            if (first.IsConst && first.ConstVal != null) f.Const = first.ConstVal;
+            if (first.IsConst) f.Const = _c.Consts.Of(first);
             return f;
         }
         // Extension methods

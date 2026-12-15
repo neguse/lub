@@ -530,7 +530,7 @@ public sealed class ExprBinder
         if (list == null) return false;
         foreach (var m in list)
         {
-            if (m.Kind == SymKind.Method && m.ParamCount == 0 && m.Decl is MethodSyntax method && (method.Mods & Mods.Override) != 0) return true;
+            if (m.Kind == SymKind.Method && m.ParamCount == 0 && m.IsDeclared && (m.Modifiers & Mods.Override) != 0) return true;
         }
         return false;
     }

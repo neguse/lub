@@ -64,14 +64,14 @@ public sealed class Assemble
 
     /// <summary>
     /// program の closed な instance の全部と、type argument ごとに形の無い使い方の診断。files は compile の file の順、types は宣言した型の全部 (宣言の順)。
-    /// body は summary だけを読む。
+    /// body は summary だけを読む。places は宣言がどの file のどこにあるか (診断の位置) を答える。
     /// </summary>
-    public static ProgramSet Program(List<SourceFile> files, List<TypeDeclSym> types, Bodies bodies, TypeTable interner, Identity ids)
+    public static ProgramSet Program(List<SourceFile> files, List<TypeDeclSym> types, Bodies bodies, TypeTable interner, Identity ids, DeclPlaces places)
     {
-        var instances = new Instances(types, interner, ids);
+        var instances = new Instances(types, interner, ids, places);
         var a = new Assemble(instances, bodies);
         instances.Report = a._diagnostics;
-        if (instances.Any) a.Run(files, types);
+        if (instances.Any) a.Run(files, types, places);
         instances.Freeze();
         return new ProgramSet(instances, a._diagnostics);
     }
@@ -93,15 +93,15 @@ public sealed class Assemble
 
     // The bodies in the order the export turns them into IL (IlExporter.Export): the types the files declare, then the closed types and methods in the order
     // they are made (the types first), then the interfaces, until nothing is new; then the top-level statements and the defaults of host methods
-    private void Run(List<SourceFile> files, List<TypeDeclSym> types)
+    private void Run(List<SourceFile> files, List<TypeDeclSym> types, DeclPlaces places)
     {
-        _instances.CloseDeclarations();
+        _instances.SignatureInstances();
         var emitted = Emitted(files);
         foreach (var f in emitted)
         {
             foreach (var t in types)
             {
-                if (t.File == f && (t.IsStruct || t.IsClass || t.IsInterface)) _exported.Add(t);
+                if (places.File(t.Decl) == f && (t.IsStruct || t.IsClass || t.IsInterface)) _exported.Add(t);
             }
         }
         foreach (var t in _exported)
@@ -165,7 +165,7 @@ public sealed class Assemble
     {
         var open = t.Open != null ? t.Open : t;
         var args = t.OpenArgs;
-        var members = Declared(open);
+        var members = open.Members;
         foreach (var declared in members)
         {
             bool field = declared.Kind == SymKind.Field;
@@ -224,17 +224,15 @@ public sealed class Assemble
     {
         var owners = new List<TypeDeclSym>();
         owners.Add(t);
-        foreach (var i in t.AllInterfaces())
+        foreach (var i in _instances.AllInterfaces(t))
         {
             if (i.Decl != null) owners.Add(i.Decl);
         }
         foreach (var owner in owners)
         {
             bool inherited = owner != t;
-            int count = owner.Members.Count;
-            for (int k = 0; k < count; k++)
+            foreach (var member in _instances.Members(owner))
             {
-                var member = owner.Members[k];
                 if (member.Kind != SymKind.Method || member.TypeParams != null || inherited && member.IsStatic || member.Operator != "") continue;
                 Defaults(member, member.Owner!.OpenArgs, member.MethodArgs);
             }
@@ -246,17 +244,6 @@ public sealed class Assemble
         var declared = Bodies.Declared(fn);
         if (declared.Params == null) return;
         foreach (var p in declared.Params) Unit(_bodies.Default(p), typeArgs, methodArgs);
-    }
-
-    // The members the type declares, in the order they are declared (not the closed generic methods made in it)
-    private static List<Symbol> Declared(TypeDeclSym t)
-    {
-        var r = new List<Symbol>();
-        foreach (var m in t.Members)
-        {
-            if (m.MethodArgs == null) r.Add(m);
-        }
-        return r;
     }
 
     // A member of the declaration as a member of the type t (the member of the closed type at the same position)
@@ -407,11 +394,16 @@ public sealed class Instances
 {
     private readonly List<TypeDeclSym> _declared;
     private readonly Identity _ids;
+    private readonly DeclPlaces _places;
     // The identity of a closed type → the closed type; the identity of a closed method → the closed method
     private readonly Dictionary<EntityId, TypeDeclSym> _types = new Dictionary<EntityId, TypeDeclSym>();
     private readonly Dictionary<EntityId, Symbol> _methods = new Dictionary<EntityId, Symbol>();
     // The closed generic methods of interfaces: each is made in every type that implements the interface
     private readonly List<Symbol> _interfaceMethods = new List<Symbol>();
+    // The closed form of each type that has parts (Close), by TypeSym.Serial
+    private readonly List<TypeSym?> _closed = new List<TypeSym?>();
+    // The closed generic methods made in each type, in the order they were made: members of the type that its declaration does not list
+    private readonly Dictionary<TypeDeclSym, List<Symbol>> _madeIn = new Dictionary<TypeDeclSym, List<Symbol>>();
     private bool _frozen;
     // The reference being read: an instance too deep is reported there
     private SourceFile? _file;
@@ -429,11 +421,12 @@ public sealed class Instances
     // What was looked up after assemble and not found: a bug of the compiler (assemble did not make what a body names)
     public readonly List<string> Missed = new List<string>();
 
-    public Instances(List<TypeDeclSym> declared, TypeTable interner, Identity ids)
+    public Instances(List<TypeDeclSym> declared, TypeTable interner, Identity ids, DeclPlaces places)
     {
         _declared = declared;
         Interner = interner;
         _ids = ids;
+        _places = places;
         bool any = false;
         foreach (var t in declared)
         {
@@ -458,6 +451,8 @@ public sealed class Instances
         _file = file;
         _pos = pos;
     }
+
+    private void At(DeclRef d) => At(_places.File(d), _places.Pos(d));
 
     /// <summary>
     /// 型の入れ子の深さ: type argument を持たない型は 0、持つ型 (closed な instance、generic な型、List、配列、`T?`、delegate) は 1 + type argument の深さの最大。
@@ -498,31 +493,73 @@ public sealed class Instances
         return false;
     }
 
-    /// <summary>program が宣言する generic でない型の signature (member の型、parameter の型、実装する interface) を closed にする。closed な tree が指す symbol は closed な型だけを持つ。</summary>
-    public void CloseDeclarations()
+    /// <summary>
+    /// program が宣言する generic でない型の signature (member の型、parameter の型、実装する interface) が名指す closed な instance を作る。signature は宣言のまま変えない:
+    /// 後の段は、signature の型の closed な形を Close で引く。
+    /// </summary>
+    public void SignatureInstances()
     {
         foreach (var t in _declared)
         {
             if (t.TypeParams.Count > 0 || t.IsRef) continue;
-            At(t.File, t.Pos);
-            for (int i = 0; i < t.Interfaces.Count; i++) t.Interfaces[i] = Close(t.Interfaces[i]);
+            At(t.Decl);
+            foreach (var i in t.Interfaces) Close(i);
             if (t.RecordParams != null)
             {
-                foreach (var p in t.RecordParams) p.Type = Close(p.Type);
+                foreach (var p in t.RecordParams) Close(p.Type);
             }
-            // A closed generic method made on the way is closed already
-            int members = t.Members.Count;
-            for (int i = 0; i < members; i++) CloseSignature(t, t.Members[i]);
-            foreach (var ctor in t.Ctors) CloseSignature(t, ctor);
+            foreach (var m in t.Members) SignatureInstances(m);
+            foreach (var ctor in t.Ctors) SignatureInstances(ctor);
         }
     }
 
-    private void CloseSignature(TypeDeclSym t, Symbol s)
+    private void SignatureInstances(Symbol s)
     {
-        At(t.File, s.Pos);
-        s.Type = Close(s.Type);
+        At(s.Decl!.Value);
+        Close(s.Type);
         if (s.Params == null) return;
-        foreach (var p in s.Params) p.Type = Close(p.Type);
+        foreach (var p in s.Params) Close(p.Type);
+    }
+
+    /// <summary>型 t の member: 宣言した member (closed な型なら、それを閉じた member) と、t の中に作った closed な generic method (作った順)。</summary>
+    public List<Symbol> Members(TypeDeclSym t)
+    {
+        var r = new List<Symbol>();
+        foreach (var m in t.Members) r.Add(m);
+        List<Symbol>? made;
+        if (_madeIn.TryGetValue(t, out made))
+        {
+            foreach (var m in made) r.Add(m);
+        }
+        return r;
+    }
+
+    /// <summary>
+    /// 型 t が実装する interface の全部を、TypeDeclSym.AllInterfaces と同じ順で、closed な形で並べたもの。宣言した signature は generic な interface を宣言のまま名指すので、
+    /// ここで閉じる (closed な instance の interface は作ったときに閉じてある)。
+    /// </summary>
+    public List<TypeSym> AllInterfaces(TypeDeclSym t)
+    {
+        var result = new List<TypeSym>();
+        var visited = new List<TypeDeclSym>();
+        TypeDeclSym? cur = t;
+        while (cur != null)
+        {
+            for (int i = cur.Interfaces.Count - 1; i >= 0; i--) AddInterface(Close(cur.Interfaces[i]), visited, result);
+            cur = cur.BaseClass;
+        }
+        var reversed = new List<TypeSym>();
+        for (int i = result.Count - 1; i >= 0; i--) reversed.Add(result[i]);
+        return reversed;
+    }
+
+    private void AddInterface(TypeSym iface, List<TypeDeclSym> visited, List<TypeSym> result)
+    {
+        if (iface.Decl == null || visited.Contains(iface.Decl)) return;
+        visited.Add(iface.Decl);
+        var bases = iface.Decl.Interfaces;
+        for (int i = bases.Count - 1; i >= 0; i--) AddInterface(Close(bases[i]), visited, result);
+        result.Add(iface);
     }
 
     // ---- Types ----
@@ -531,15 +568,12 @@ public sealed class Instances
     public TypeSym Close(TypeSym t)
     {
         if (t.Args == null && t.Ret == null) return t;
-        if (t.ClosedBy == this) return t.ClosedForm!;
-        var r = CloseCore(t);
-        // Only a type that names a generic of this program is given its closed form to keep: a type with nothing to close can be one every compile shares
-        // (the signature of a built-in member), which must not hold on to this compile
-        if (r != t)
-        {
-            t.ClosedForm = r;
-            t.ClosedBy = this;
-        }
+        int i = t.Serial;
+        while (_closed.Count <= i) _closed.Add(null);
+        var r = _closed[i];
+        if (r != null) return r;
+        r = CloseCore(t);
+        _closed[i] = r;
         return r;
     }
 
@@ -664,23 +698,13 @@ public sealed class Instances
         var name = Names.ClosedName(open, closedArgs);
         if (!Within(closedArgs, name)) return null;
         var outer = open.Outer;
-        var t = open.Close(id, name, outer != null ? outer.FullName + "." + name : open.Namespace != "" ? open.Namespace + "." + name : name, open.Namespace);
-        t.IlName = Names.ClosedType(open, closedArgs);
-        t.Outer = outer;
-        t.Scope = open.Scope;
-        t.IsStatic = open.IsStatic;
-        t.Order = open.Order;
-        t.IsImmutable = open.IsImmutable;
-        t.MembersDeclared = true;
-        t.Open = open;
-        t.OpenArgs = closedArgs;
-        t.Closed = Interner.OfDecl(t, null);
+        var t = open.Close(id, name, outer != null ? outer.FullName + "." + name : open.Namespace != "" ? open.Namespace + "." + name : name, closedArgs);
         _types[id] = t;
         Types.Add(t);
         // A type a member of the instance has is named where the member is declared
         var file = _file;
         int pos = _pos;
-        At(open.File, open.Pos);
+        At(open.Decl);
         foreach (var i in open.Interfaces) t.Interfaces.Add(Apply(i, closedArgs, null));
         if (open.RecordParams != null)
         {
@@ -709,8 +733,8 @@ public sealed class Instances
         var r = new ParamSym(p.Name, Apply(p.Type, typeArgs, methodArgs));
         r.IsOut = p.IsOut;
         r.IsByRef = p.IsByRef;
-        r.Default = p.Default;
-        r.DefaultFile = p.DefaultFile;
+        r.Decl = p.Decl;
+        r.HasDefault = p.HasDefault;
         r.IsThis = p.IsThis;
         return r;
     }
@@ -735,8 +759,8 @@ public sealed class Instances
     {
         var file = _file;
         int pos = _pos;
-        if (m.Owner != null && m.IsDeclared) At(m.Owner.File, m.Pos);
-        var s = new Symbol(m.Kind, name, Apply(m.Type, typeArgs, methodArgs));
+        if (m.Owner != null && m.IsDeclared) At(m.Decl!.Value);
+        var s = new Symbol(m.Kind, name, Apply(m.Type, typeArgs, methodArgs), m, methodArgs);
         s.Id = MemberId(m, owner, methodArgs);
         s.Owner = owner;
         s.IsStatic = m.IsStatic;
@@ -747,7 +771,6 @@ public sealed class Instances
         }
         s.DeclaredAs(m);
         s.IsConst = m.IsConst;
-        s.ConstVal = m.ConstVal;
         s.HasGetter = m.HasGetter;
         s.HasSetter = m.HasSetter;
         s.IsAuto = m.IsAuto;
@@ -756,9 +779,7 @@ public sealed class Instances
         s.Builtin = m.Builtin;
         s.BuiltinOwner = m.BuiltinOwner;
         s.IsExtension = m.IsExtension;
-        s.ConstState = m.ConstState;
         s.TypeRef = m.TypeRef;
-        s.Open = m;
         // A generic method of a generic type stays generic in the closed type: it is closed where a call names its own type arguments
         if (m.TypeParams != null && methodArgs == null)
         {
@@ -808,7 +829,7 @@ public sealed class Instances
         if (s.Owner == d) return s;
         if (d.Open == s.Owner) return d.Members[s.Slot];
         Symbol? declared = null;
-        foreach (var i in d.AllInterfaces())
+        foreach (var i in AllInterfaces(d))
         {
             if (i.Decl == s.Owner) declared = s;
             else if (i.Decl != null && i.Decl.Open == s.Owner) declared = i.Decl.Members[s.Slot];
@@ -856,9 +877,14 @@ public sealed class Instances
     private Symbol? Add(Symbol generic, TypeDeclSym owner, List<TypeSym> closedArgs)
     {
         var s = Member(generic, owner, Names.ClosedMethodName(generic, closedArgs), null, closedArgs);
-        s.MethodArgs = closedArgs;
         _methods[s.Id!] = s;
-        owner.AddMember(s);
+        List<Symbol>? made;
+        if (!_madeIn.TryGetValue(owner, out made))
+        {
+            made = new List<Symbol>();
+            _madeIn[owner] = made;
+        }
+        made.Add(s);
         Methods.Add(s);
         if (owner.IsInterface)
         {
@@ -879,7 +905,7 @@ public sealed class Instances
         if (type.IsInterface) return;
         var iface = declared.Owner!;
         bool implements = false;
-        foreach (var i in type.AllInterfaces())
+        foreach (var i in AllInterfaces(type))
         {
             if (i.Decl == iface) implements = true;
         }
@@ -895,10 +921,10 @@ public sealed class Instances
     }
 
     // The generic method of an interface that a method of a class implements (the method itself when there is none)
-    private static Symbol InterfaceMethod(Symbol m)
+    private Symbol InterfaceMethod(Symbol m)
     {
         if (m.IsStatic || m.Owner == null || m.Owner.IsInterface) return m;
-        foreach (var iface in m.Owner.AllInterfaces())
+        foreach (var iface in AllInterfaces(m.Owner))
         {
             foreach (var cand in iface.Decl!.Members)
             {
