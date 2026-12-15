@@ -25,6 +25,10 @@ public class BinderPartsTests
             static int Both(int a, float b) { return 1; }
             static int Both(float a, int b) { return 2; }
             static T Same<T>(T x) { return x; }
+            static int Either(string s) { return 1; }
+            static int Either(Box b) { return 2; }
+            static int Gen<T>(T a, int b) { return 1; }
+            static int Gen<T>(int a, T b) { return 2; }
             public static int Host(Box b, int n, string s, float f) { return 0; }
             public static void Main() { }
         }
@@ -176,12 +180,17 @@ public class BinderPartsTests
         Assert.Empty(f.Codes(mark));
     }
 
-    [Fact]
-    public void OverloadResolutionChoosesNothingWhenNoCandidateIsBest()
+    // Each candidate is better for one argument and worse for another, null converts to either reference type, two generic methods each infer a type argument
+    // that makes the call exact: no candidate is best, and C# reports CS0121
+    [Theory]
+    [InlineData("Both(n, n)")]
+    [InlineData("Either(null)")]
+    [InlineData("Gen(n, n)")]
+    public void OverloadResolutionChoosesNothingWhenNoCandidateIsBest(string call)
     {
         var f = new Fixture();
         int mark = f.Mark();
-        Assert.Null(Chosen(f, "Both(n, n)"));
+        Assert.Null(Chosen(f, call));
         Assert.Equal(new List<string> { "CS0121" }, f.Codes(mark));
     }
 

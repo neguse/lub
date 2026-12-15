@@ -936,7 +936,8 @@ public class BoundTreeTests
     // ---- References to entities ----
 
     // A node names an entity by its symbols, not by a name: a method is its owner, its name and the types of its parameters,
-    // whatever other methods of that name the type has
+    // whatever other methods of that name the type has. Its identity and the names the outputs give it (the export entry and the C function)
+    // are the same whether the type has other methods of that name or not
     [Fact]
     public void ACall_NamesItsMethodByItsSymbol_WhateverOverloadsThereAre()
     {
@@ -950,6 +951,13 @@ public class BoundTreeTests
             Assert.Equal("F", callee.Member!.Name);
             Assert.Equal([TypeKind.Int], callee.Member.Params!.Select(p => p.Type.Kind));
         }
+        Assert.Equal(alone.Member!.Id!.Hash, among.Member!.Id!.Hash);
+        Assert.Equal(alone.Full, among.Full);
+        Assert.Equal(Names.CMethod(alone.Owner, alone.Name), Names.CMethod(among.Owner, among.Name));
+        // The other methods of the name have names of their own
+        var other = Assert.IsType<IlStaticCall>(IlShape.Returned(BodyOf(WithMembers("static int F(float v) { return 2; } static int F(int v) { return v; } public static int Run() { return F(1f); } public static void Main() { }"), "Run"))).Callee;
+        Assert.NotEqual(alone.Full, other.Full);
+        Assert.NotEqual(alone.Member.Id.Hash, other.Member!.Id!.Hash);
     }
 
     // A field, an accessor and a constructor are named by the symbol of the member and its role

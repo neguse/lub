@@ -242,8 +242,10 @@ public class BodyBindTests
         }
     }
 
+    // tcs itself: every body in order, in another order and again, and a spread of them (one in every 300, of each kind of site) each alone,
+    // by a binder of the same files that has bound nothing before it
     [Fact]
-    public void EveryBodyOfTcs_BindsTheSame_InAnyOrder_AndAgain()
+    public void EveryBodyOfTcs_BindsTheSame_InAnyOrder_AndAgain_AndASpreadOfThemAlone()
     {
         var inputs = new TcsInputs();
         inputs.ReferenceFile(Path.Combine(TestRepo.Root, "src/tcs/Api/TcsFiles.cs"));
@@ -266,6 +268,14 @@ public class BodyBindTests
         var inOrder = new Dictionary<string, string>();
         foreach (var site in sites) inOrder[Key(site)] = Print(binder.Bind(site));
         foreach (var site in Shuffled(sites, 24)) Assert.Equal(inOrder[Key(site)], Print(binder.Bind(site)));
+        var alone = sites.Where((s, i) => i % 300 == 0).ToList();
+        foreach (var kind in sites.Select(s => s.Kind).Distinct().Order()) alone.Add(sites.Last(s => s.Kind == kind));
+        foreach (var site in alone)
+        {
+            var (fresh, declared) = Fresh(c);
+            var same = Sites(fresh, declared).Single(s => Key(s) == Key(site));
+            Assert.Equal(inOrder[Key(site)], Print(fresh.Bind(same)));
+        }
     }
 
     // The body the compile kept for a site
