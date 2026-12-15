@@ -36,6 +36,7 @@ public sealed class Declarer
         for (int i = 0; i < _c.Syntax.Count; i++)
         {
             var file = _c.Syntax[i];
+            RefuseUsings(file.Root.Usings, file);
             var usings = new List<string>();
             var levels = new List<string>();
             TypeNames.CollectUsings(file.Root.Usings, usings, levels, "");
@@ -147,6 +148,7 @@ public sealed class Declarer
             {
                 string inner = ns == "" ? nsSyntax.Name : ns + "." + nsSyntax.Name;
                 AddNamespace(inner);
+                RefuseUsings(nsSyntax.Usings, _c.Syntax[fileIndex]);
                 var innerUsings = new List<string>();
                 foreach (var u in usings) innerUsings.Add(u);
                 var innerLevels = new List<string>();
@@ -165,12 +167,37 @@ public sealed class Declarer
         }
     }
 
+    // The rows of the table of using directives the directives written (of a file or of a namespace) have none for
+    private void RefuseUsings(List<UsingSyntax>? written, SyntaxFile file)
+    {
+        if (written == null || !TypeNames.Refusable(file)) return;
+        foreach (var u in written)
+        {
+            // Semantic: a using written for every file is not implemented (they are the usings of each file)
+            if (u.Global) _c.Refuse(Refusal.Syntax("global using", Reason.Semantic), file, u);
+            // Semantic: an alias of a constructed generic type is not implemented. It is refused at its `<`
+            if (u.TypeArgs != null) _c.Diags.Refuse(Refusal.Syntax("generic using alias", Reason.Semantic), file.Source, file.Tokens.Start[u.TypeArgs[0].First - 1]);
+        }
+    }
+
+    // The token of the keyword k written among the modifiers of a declaration whose modifiers start at the token head
+    private static int ModifierToken(SyntaxFile file, int head, string k)
+    {
+        int i = head;
+        while (!(file.Tokens.Kind[i] == TokenKind.Keyword && file.Tokens.Text[i] == k)) i++;
+        return i;
+    }
+
     // The type declared by n, which is at the declaration position at
     private void DeclareType(DeclRef at, TypeDeclSyntax n, string ns, List<string> usings, List<string> levels, TypeDeclSym? outer)
     {
         var file = _c.FileOf(at);
         if (TypeNames.Refusable(file))
         {
+            // Semantic: the escape rules of a ref struct are not checked, so C# programs it rejects would pass. Refused at its `ref`
+            if ((n.Mods & Mods.Ref) != 0) _c.Diags.Refuse(Refusal.Syntax("RefStructDeclaration", Reason.Semantic), file.Source, file.Tokens.Start[ModifierToken(file, n.Head, "ref")]);
+            // Semantic: delegates are Func and Action only. Refused at its `delegate`
+            if ((n.Mods & Mods.Delegate) != 0) _c.Diags.Refuse(Refusal.Syntax("DelegateDeclaration", Reason.Semantic), file.Source, file.Tokens.Start[ModifierToken(file, n.Head, "delegate")]);
             // Semantic: a type nested in a generic type is generic in the type parameters of what it is nested in, which is not implemented.
             // Those type parameters are error types inside it (LookupTypeByName)
             if (outer != null && InGeneric(outer)) _c.Refuse(Refusal.Syntax("NestedTypeInGenericType", Reason.Semantic), file, n);
@@ -641,9 +668,11 @@ public sealed class Declarer
         {
             int members = t.Members.Count;
             int ctors = t.Ctors.Count;
+            int refused = t.RefusedMembers.Count;
             DeclarePart(t, part.Decl, (TypeDeclSyntax)_c.Member(part.Decl), part.Scope);
             for (int i = members; i < t.Members.Count; i++) TypeNames.MemberScope(t.Members[i], part.Scope);
             for (int i = ctors; i < t.Ctors.Count; i++) TypeNames.MemberScope(t.Ctors[i], part.Scope);
+            for (int i = refused; i < t.RefusedMembers.Count; i++) TypeNames.MemberScope(t.RefusedMembers[i], part.Scope);
         }
     }
 
@@ -834,6 +863,7 @@ public sealed class Declarer
                         if (s.IsStatic)
                         {
                             _c.Refuse(Refusal.Syntax("StaticConstructor", Reason.Semantic), file, ctor);
+                            if (TypeNames.Refusable(file)) t.RefusedMembers.Add(s);
                             break;
                         }
                         foreach (var other in t.Ctors)
@@ -845,6 +875,21 @@ public sealed class Declarer
                             }
                         }
                         t.AddCtor(s);
+                        break;
+                    }
+                // Runtime: the GC has no finalization. The destructor is the method Finalize, which no program can call
+                case DestructorSyntax destructor:
+                    {
+                        if (!TypeNames.Refusable(file)) break;
+                        _c.Refuse(Refusal.Syntax("DestructorDeclaration", Reason.Runtime), file, destructor);
+                        var s = new Symbol(SymKind.Method, "Finalize", TypeSym.VoidType);
+                        s.Owner = t;
+                        s.Decl = at;
+                        s.Modifiers = destructor.Mods;
+                        s.HasBody = destructor.Body != null;
+                        s.Params = new List<ParamSym>();
+                        s.Id = _c.Ids.Method(t.Id, s.Name, 0, ParamKeys(s.Params));
+                        t.RefusedMembers.Add(s);
                         break;
                     }
                 case OperatorSyntax op:

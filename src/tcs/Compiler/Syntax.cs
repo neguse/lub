@@ -66,8 +66,9 @@ public static class DeclKinds
 // The file: its using directives, its namespaces and types, and its top-level statements
 public sealed record CompilationUnitSyntax(int First, int Last, List<UsingSyntax>? Usings, List<MemberSyntax>? Members, List<StmtSyntax>? Statements) : Syntax;
 
-// `using A.B;`, `using static A.B;`, `using X = A.B;`, `global using ...`. Name is the dotted name; Alias is "" without one
-public sealed record UsingSyntax(int First, int Last, string Alias, string Name, bool Static, bool Global) : Syntax;
+// `using A.B;`, `using static A.B;`, `using X = A.B;`, `global using ...`. Name is the dotted name; Alias is "" without one.
+// TypeArgs: the type arguments of the name an alias names (`using L = List<int>;`)
+public sealed record UsingSyntax(int First, int Last, string Alias, string Name, bool Static, bool Global, List<TypeSyntax>? TypeArgs) : Syntax;
 
 // `namespace A.B { ... }`, or `namespace A.B;` (FileScoped)
 public sealed record NamespaceSyntax(int First, int Last, string Name, bool FileScoped, List<UsingSyntax>? Usings, List<MemberSyntax>? Members) : MemberSyntax;
@@ -116,6 +117,10 @@ public sealed record MethodSyntax(int First, int Last, int Head, int Mods, List<
 // At: Head
 public sealed record CtorSyntax(int First, int Last, int Head, int Mods, string Name, List<ParamSyntax>? Params, CtorInitSyntax? Init, BodySyntax? Body) : MemberSyntax;
 
+// A destructor (`~C() { }`), reported at its `~`
+// At: Tilde
+public sealed record DestructorSyntax(int First, int Last, int Head, int Mods, int Tilde, string Name, List<ParamSyntax>? Params, BodySyntax? Body) : MemberSyntax;
+
 // `: this(...)` or `: base(...)` (Keyword is "" when neither was written), from the `:`
 public sealed record CtorInitSyntax(int First, int Last, string Keyword, List<ArgSyntax>? Args) : Syntax;
 
@@ -162,6 +167,15 @@ public sealed record NullableTypeSyntax(int First, int Last, TypeSyntax Elem) : 
 // `(int a, string b)`: each element is a ParamSyntax
 public sealed record TupleTypeSyntax(int First, int Last, List<ParamSyntax> Elems) : TypeSyntax;
 
+// `T*`, the type of the variables of a fixed statement
+public sealed record PointerTypeSyntax(int First, int Last, TypeSyntax Elem) : TypeSyntax;
+
+// `ref T` and `ref readonly T` (Readonly): the type of a ref local and of what a ref return gives
+public sealed record RefTypeSyntax(int First, int Last, bool Readonly, TypeSyntax Elem) : TypeSyntax;
+
+// `scoped T`, of a local or a parameter (`scoped ref T` is scoped of a ref type)
+public sealed record ScopedTypeSyntax(int First, int Last, TypeSyntax Elem) : TypeSyntax;
+
 // ---- statements ----
 
 public sealed record BlockSyntax(int First, int Last, List<StmtSyntax>? Stmts) : StmtSyntax;
@@ -183,8 +197,8 @@ public sealed record DoSyntax(int First, int Last, StmtSyntax Body, ExprSyntax C
 // Init: a LocalDeclSyntax, or ExprStmtSyntax of each expression
 public sealed record ForSyntax(int First, int Last, List<StmtSyntax>? Init, ExprSyntax? Cond, List<ExprSyntax>? Updates, StmtSyntax Body) : StmtSyntax;
 
-// `foreach (T x in e)`; `foreach (var (a, b) in e)` (Var, Targets) and `foreach ((int a, int b) in e)` (Targets)
-public sealed record ForeachSyntax(int First, int Last, TypeSyntax? Type, string Name, bool Var, List<TargetSyntax>? Targets, ExprSyntax Collection, StmtSyntax Body) : StmtSyntax;
+// `foreach (T x in e)`; `foreach (var (a, b) in e)` (Var, Targets) and `foreach ((int a, int b) in e)` (Targets). Await: `await foreach`, which enumerates asynchronously
+public sealed record ForeachSyntax(int First, int Last, TypeSyntax? Type, string Name, bool Var, List<TargetSyntax>? Targets, ExprSyntax Collection, StmtSyntax Body, bool Await) : StmtSyntax;
 
 // A name a foreach deconstructs into, with its type when one is written
 public sealed record TargetSyntax(int First, int Last, TypeSyntax? Type, string Name) : Syntax;
@@ -205,10 +219,46 @@ public sealed record DefaultLabelSyntax(int First, int Last) : SwitchLabelSyntax
 
 public sealed record EmptySyntax(int First, int Last) : StmtSyntax;
 
-// What the parser read but keeps nothing of: a statement outside the subset (What: `try`, `goto`, ..., `local function` with the function),
-// and an expression it reported (What is ""). A local function is reported at its name (AtToken), the others at their first token
-// At: AtToken
-public sealed record UnsupportedSyntax(int First, int Last, int AtToken, string What, MethodSyntax? Function) : StmtSyntax, ExprSyntax;
+// `goto L;` (Label), `goto case e;` (Case) and `goto default;` (neither)
+public sealed record GotoSyntax(int First, int Last, string Label, ExprSyntax? Case) : StmtSyntax;
+
+// `L: s`. A label right before the end of its block labels an EmptySyntax that has no tokens
+public sealed record LabeledSyntax(int First, int Last, string Label, StmtSyntax Stmt) : StmtSyntax;
+
+// `try { } catch (T x) when (e) { } finally { }`
+public sealed record TrySyntax(int First, int Last, BlockSyntax Block, List<CatchSyntax>? Catches, BlockSyntax? Finally) : StmtSyntax;
+
+// `catch`, `catch (T)` and `catch (T x)` (Name is "" without a variable), with the filter `when (e)`
+public sealed record CatchSyntax(int First, int Last, TypeSyntax? Type, string Name, ExprSyntax? Filter, BlockSyntax Block) : Syntax;
+
+// `throw e;`, and `throw;` (Value null)
+public sealed record ThrowSyntax(int First, int Last, ExprSyntax? Value) : StmtSyntax;
+
+// `lock (e) s`
+public sealed record LockSyntax(int First, int Last, ExprSyntax Value, StmtSyntax Body) : StmtSyntax;
+
+// `using (T x = e) s` and `using (e) s`, and the declaration `using T x = e;`, which has no Body: Decl is the local declaration, Value the expression.
+// Await: `await using`, which disposes asynchronously
+public sealed record UsingStmtSyntax(int First, int Last, bool Await, LocalDeclSyntax? Decl, ExprSyntax? Value, StmtSyntax? Body) : StmtSyntax;
+
+// `fixed (T* p = e) s`
+public sealed record FixedSyntax(int First, int Last, LocalDeclSyntax Decl, StmtSyntax Body) : StmtSyntax;
+
+// `unsafe { }`
+public sealed record UnsafeSyntax(int First, int Last, BlockSyntax Block) : StmtSyntax;
+
+// `checked { }` (Checked) and `unchecked { }`
+public sealed record CheckedBlockSyntax(int First, int Last, bool Checked, BlockSyntax Block) : StmtSyntax;
+
+// `yield return e;`, and `yield break;` (Break)
+public sealed record YieldSyntax(int First, int Last, bool Break, ExprSyntax? Value) : StmtSyntax;
+
+// A local function, reported at its name
+// At: NameToken
+public sealed record LocalFunctionSyntax(int First, int Last, int NameToken, MethodSyntax Function) : StmtSyntax;
+
+// An expression the parser could not read, which it reported: a missing operand or argument, a token that starts no expression, a creation without its type
+public sealed record MissingSyntax(int First, int Last) : ExprSyntax;
 
 // ---- expressions ----
 
@@ -244,14 +294,22 @@ public sealed record MemberAccessSyntax(int First, int Last, ExprSyntax Receiver
 
 public sealed record CallSyntax(int First, int Last, ExprSyntax Callee, List<ArgSyntax>? Args) : ExprSyntax;
 
-// An argument: an expression, or for `out` a DeclPatternSyntax (`out var x`, `out int x`) or a DiscardPatternSyntax. Mods: Mods.Out, Mods.Ref, Mods.In
-public sealed record ArgSyntax(int First, int Last, int Mods, Syntax Value) : Syntax;
+// An argument: an expression, or for `out` a DeclPatternSyntax (`out var x`, `out int x`) or a DiscardPatternSyntax. Mods: Mods.Out, Mods.Ref, Mods.In.
+// Name: the name of a named argument (`count: 5`, from the name), or ""
+public sealed record ArgSyntax(int First, int Last, string Name, int Mods, Syntax Value) : Syntax;
 
 // `e[i]`, `e?[i]` (Conditional)
 public sealed record IndexSyntax(int First, int Last, ExprSyntax Receiver, List<ExprSyntax> Indices, bool Conditional) : ExprSyntax;
 
-// `new T(args) { init }`, `new(args)` (Type null), `new T { init }` (no Parens), `new { ... }` (Anonymous)
-public sealed record NewSyntax(int First, int Last, TypeSyntax? Type, List<ArgSyntax>? Args, ExprSyntax? Init, bool Parens, bool Anonymous) : ExprSyntax;
+// `new T(args) { init }`, `new(args)` (Type null), `new T { init }` (no Parens)
+public sealed record NewSyntax(int First, int Last, TypeSyntax? Type, List<ArgSyntax>? Args, ExprSyntax? Init, bool Parens) : ExprSyntax;
+
+// `new { A = 1, x.B }`, reported at its brace: each member is a MemberInitSyntax or the expression whose name it takes
+// At: Brace
+public sealed record AnonymousObjectSyntax(int First, int Last, int Brace, List<Syntax>? Members) : ExprSyntax;
+
+// `stackalloc T[n] { ... }`, `stackalloc[] { ... }` (Elem null)
+public sealed record StackallocSyntax(int First, int Last, TypeSyntax? Elem, ExprSyntax? Length, ArrayInitSyntax? Init) : ExprSyntax;
 
 // `new T[n]`, `new T[] { ... }`, `new[] { ... }` (Elem null)
 public sealed record NewArraySyntax(int First, int Last, TypeSyntax? Elem, ExprSyntax? Length, ArrayInitSyntax? Init) : ExprSyntax;
@@ -272,8 +330,15 @@ public sealed record CollectionInitSyntax(int First, int Last, List<ExprSyntax>?
 // `[a, b]`
 public sealed record CollectionExprSyntax(int First, int Last, List<ExprSyntax>? Elems) : ExprSyntax;
 
-// `-e`, `+e`, `!e`, `~e`
+// `..e`, an element of a collection expression
+public sealed record SpreadSyntax(int First, int Last, ExprSyntax Value) : ExprSyntax;
+
+// `-e`, `+e`, `!e`, `~e`, and `^e` (from the end), `&e` (an address), `*e` (what a pointer points at)
 public sealed record UnarySyntax(int First, int Last, string Op, ExprSyntax Operand) : ExprSyntax;
+
+// `a..b`, `..b`, `a..` and `..`, reported at its operator
+// At: OpToken
+public sealed record RangeSyntax(int First, int Last, ExprSyntax? Left, int OpToken, ExprSyntax? Right) : ExprSyntax;
 
 // `++e`, `--e`
 public sealed record PrefixSyntax(int First, int Last, string Op, ExprSyntax Operand) : ExprSyntax;
@@ -298,8 +363,9 @@ public sealed record CastSyntax(int First, int Last, TypeSyntax Type, ExprSyntax
 // A lambda: its body is an expression or a block
 public sealed record LambdaSyntax(int First, int Last, bool Static, List<ParamSyntax>? Params, ExprSyntax? Expr, BlockSyntax? Block) : ExprSyntax;
 
-// `this`, and `base`
 public sealed record ThisSyntax(int First, int Last) : ExprSyntax;
+
+public sealed record BaseSyntax(int First, int Last) : ExprSyntax;
 
 public sealed record SwitchExprSyntax(int First, int Last, ExprSyntax Value, List<SwitchArmSyntax>? Arms) : ExprSyntax;
 
@@ -314,6 +380,27 @@ public sealed record ParenSyntax(int First, int Last, ExprSyntax Inner) : ExprSy
 public sealed record WithSyntax(int First, int Last, ExprSyntax Value, ExprSyntax Init) : ExprSyntax;
 
 public sealed record TypeofSyntax(int First, int Last, TypeSyntax Type) : ExprSyntax;
+
+public sealed record SizeofSyntax(int First, int Last, TypeSyntax Type) : ExprSyntax;
+
+// `delegate (int x) { }`, and `delegate { }` (Params null)
+public sealed record AnonymousMethodSyntax(int First, int Last, ParamListSyntax? Params, BlockSyntax Block) : ExprSyntax;
+
+// `throw e` as an expression
+public sealed record ThrowExprSyntax(int First, int Last, ExprSyntax Value) : ExprSyntax;
+
+// `ref e`, which a ref local, a ref return and a ref assignment take
+public sealed record RefExprSyntax(int First, int Last, ExprSyntax Value) : ExprSyntax;
+
+// `from x in xs where ... select ...`: its clauses in order
+public sealed record QuerySyntax(int First, int Last, List<QueryClauseSyntax> Clauses) : ExprSyntax;
+
+// A clause of a query, from its keyword: `from T x in e`, `let x = e`, `where e`, `join T x in e on e equals e into y`, `orderby e ascending, e`, `select e`,
+// `group e by e`, `into x`. Name is the variable it declares ("" for none), Into the name after `into` of a join ("" for none), Exprs its expressions in order
+public sealed record QueryClauseSyntax(int First, int Last, string Keyword, TypeSyntax? Type, string Name, List<ExprSyntax>? Exprs, string Into) : Syntax;
+
+// `await e`
+public sealed record AwaitSyntax(int First, int Last, ExprSyntax Operand) : ExprSyntax;
 
 // `checked(e)` (Checked) and `unchecked(e)`
 public sealed record CheckedSyntax(int First, int Last, bool Checked, ExprSyntax Inner) : ExprSyntax;
@@ -335,12 +422,11 @@ public sealed record DeclPatternSyntax(int First, int Last, int AtToken, TypeSyn
 // `var x` as a pattern
 public sealed record VarPatternSyntax(int First, int Last, string Name) : PatternSyntax;
 
-// `_`; also a tuple or a list pattern whose elements the parser could not read as patterns, which it reported and skipped
 public sealed record DiscardPatternSyntax(int First, int Last) : PatternSyntax;
 
-// A tuple pattern `(p, Name: q)` or a list pattern `[p, .. q]`, which the parser reports: their subpatterns, kept for the variables they declare
-// (a slice is its pattern, or a discard)
-public sealed record ElementsPatternSyntax(int First, int Last, List<PatternSyntax>? Elems) : PatternSyntax;
+// A tuple pattern `(p, Name: q)`, or a list pattern `[p, .. q]` (List): their subpatterns (a slice is its pattern, or a discard).
+// Elements the parser could not read as patterns are skipped, and the pattern has none of them
+public sealed record ElementsPatternSyntax(int First, int Last, bool List, List<PatternSyntax>? Elems) : PatternSyntax;
 
 // `< e`, `<= e`, `> e`, `>= e`
 public sealed record RelPatternSyntax(int First, int Last, string Op, ExprSyntax Value) : PatternSyntax;
@@ -475,6 +561,7 @@ public sealed class SyntaxFile
         if (d is MethodSyntax m && m.Body != null) r.Add(m.Body);
         else if (d is CtorSyntax c && c.Body != null) r.Add(c.Body);
         else if (d is OperatorSyntax o && o.Body != null) r.Add(o.Body);
+        else if (d is DestructorSyntax x && x.Body != null) r.Add(x.Body);
         else if (d is PropertySyntax p)
         {
             if (p.Get != null && p.Get.Body != null) r.Add(p.Get.Body);

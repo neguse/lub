@@ -65,8 +65,7 @@ public sealed class NewBinder
     public Operand New(NewSyntax e, TypeSym? expected)
     {
         var origin = _b.Pos(e);
-        // Anonymous type creation expressions (outside the subset; already reported by syntax)
-        if (e.Anonymous) return Done(e, _b.Bad(TypeSym.ErrorType, origin), null);
+        _b.Calls.RefuseNamedArguments(e.Args);
         TypeSym t;
         if (e.Type != null)
         {
@@ -378,7 +377,7 @@ public sealed class NewBinder
         if (init.Elems == null) return false;
         foreach (var e in init.Elems)
         {
-            if (e is UnsupportedSyntax) return true;
+            if (e is MissingSyntax) return true;
         }
         return false;
     }

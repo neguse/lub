@@ -43,6 +43,55 @@ public class SyntaxHashTests
         }
         """";
 
+    // Forms the parser reads into nodes and the tables after it refuse: each is kept with its parts
+    private const string RefusedForms = """
+        public static class R
+        {
+            public static System.Collections.Generic.IEnumerable<int> Items(int n)
+            {
+                try { n++; } catch (System.Exception e) when (e != null) { n--; } catch { } finally { n = 0; }
+                lock (Gate) { n++; }
+                using (var r = Open()) { n++; }
+                using var q = Open();
+                await using (Open()) { }
+                await foreach (var (a, b) in Pairs) { }
+                fixed (int* p = &n, z = null) { *p = 1; }
+                unsafe { n--; }
+                checked { n++; }
+                unchecked { n--; }
+                static int Twice<T>(int x) where T : class => x * 2;
+                await Twice<string>(n);
+            done:
+                if (n > 0) goto done;
+                switch (n) { case 1: goto case 2; case 2: goto default; default: break; }
+                yield return n;
+                yield break;
+                throw;
+            }
+            static ref int Ref(scoped ref int x) => ref x;
+            public static int Values(int[] xs, System.Collections.Generic.List<int> ys, int n)
+            {
+                var a = xs[^1] + ^n + xs[1..^2].Length + (0..).Start + (..n).End + (..).End;
+                var b = typeof(int).Name + sizeof(int) + *&n + new { X = 1, ys.Count }.X + base.F();
+                int[] c = [1, ..ys];
+                System.Func<int, int> d = delegate (int x) { return x; };
+                System.Action e = delegate { };
+                var f = n > 0 ? n : throw new System.Exception("negative");
+                var g = from y in ys join z in ys on y equals z into zs let w = y * 2 where w > 1 orderby w descending, y select w into v group v by v % 2;
+                ref int h = ref xs[0];
+                h = ref xs[1];
+                var i = stackalloc int[3] { 1, 2, 3 };
+                var j = stackalloc[] { 1 };
+                if (a is (1, Sum: var s) or [1, .., var last] || (a, b) is (+, )) return s + last;
+                ref int k = ref xs[0];
+                ref readonly int l = ref xs[1];
+                scoped ref int m = ref k;
+                S::List<S::Queue<int>> o = null;
+                return Use(b: 1, a: S::X.Y);
+            }
+        }
+        """;
+
     // The source files the corpus parses: tcs itself, the library it ships, the API and the sample programs
     private static List<string> Corpus()
     {
@@ -116,7 +165,7 @@ public class SyntaxHashTests
     [Fact]
     public void TriviaEdit_KeepsEverySyntaxHash()
     {
-        var texts = new List<string> { Forms };
+        var texts = new List<string> { Forms, RefusedForms };
         foreach (var path in Corpus()) texts.Add(File.ReadAllText(path));
         int decls = 0;
         foreach (var text in texts)

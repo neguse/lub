@@ -340,7 +340,7 @@ public sealed class AccessBinder
     {
         foreach (var i in e.Indices)
         {
-            if (i is UnsupportedSyntax) return true;
+            if (i is MissingSyntax) return true;
         }
         return false;
     }
@@ -363,6 +363,12 @@ public sealed class AccessBinder
             return _b.Bad(TypeSym.ErrorType, origin);
         }
         var idx = e.Indices[0];
+        // Semantic: no Index. An index from the end is refused as one
+        if (idx is UnarySyntax hat && hat.Op == "^")
+        {
+            _b.Exprs.Synthesize(hat.Operand);
+            return _b.RefusedValue(hat, "IndexExpression", Reason.Semantic);
+        }
         TypeSym key;
         TypeSym type;
         switch (rt.Kind)

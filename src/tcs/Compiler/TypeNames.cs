@@ -289,9 +289,39 @@ public sealed class TypeNames
                 }
             case TypeNameSyntax name:
                 return ResolveTypeName(name, scope);
+            case RefTypeSyntax:
+            case ScopedTypeSyntax:
+                return ResolveType(Unwrapped(n, scope.File), scope);
+            case PointerTypeSyntax pointer:
+                {
+                    // Runtime: IL has no pointers
+                    ResolveType(pointer.Elem, scope);
+                    if (Refusable(scope.File)) _out.Refuse(Refusal.Syntax("PointerType", Reason.Runtime), scope.File, pointer);
+                    return TypeSym.ErrorType;
+                }
         }
         _out.Error("CS0246", "The type or namespace name could not be found", scope.File, n);
         return TypeSym.ErrorType;
+    }
+
+    /// <summary>型 n から ref (`ref T`、`ref readonly T`) と scoped (`scoped T`) を除いた型。除いたものはそれぞれ書いた所で断る (file の形を断るとき)。</summary>
+    public TypeSyntax Unwrapped(TypeSyntax n, SyntaxFile file)
+    {
+        while (true)
+        {
+            // Runtime: IL has no managed references, and no lifetimes
+            if (n is RefTypeSyntax reference)
+            {
+                if (Refusable(file)) _out.Refuse(Refusal.Syntax("RefType", Reason.Runtime), file, n);
+                n = reference.Elem;
+            }
+            else if (n is ScopedTypeSyntax scoped)
+            {
+                if (Refusable(file)) _out.Refuse(Refusal.Syntax("ScopedType", Reason.Runtime), file, n);
+                n = scoped.Elem;
+            }
+            else return n;
+        }
     }
 
     // A predefined type (written at at, in file)
@@ -340,6 +370,9 @@ public sealed class TypeNames
 
     public TypeSym ResolveTypeName(TypeNameSyntax n, TypeScope scope)
     {
+        // Semantic: a name qualified with a using alias (`S::X`) is not implemented. It is refused at the alias, and resolved as the name in the alias target
+        var alias = AliasQualifier(n, scope.File);
+        if (alias != null && Refusable(scope.File)) _out.Refuse(Refusal.Syntax("AliasQualifiedName", Reason.Semantic), scope.File, alias);
         var args = TypeArgs(n, scope);
         int arity = args == null ? 0 : args.Count;
         if (n.Qualifier != null)
@@ -421,6 +454,16 @@ public sealed class TypeNames
     public static bool IsLibraryNamespace(string ns)
     {
         return ns == "System" || ns.StartsWith("System.") || ns == "TinySystem" || ns.StartsWith("TinySystem.");
+    }
+
+    // The alias a qualified name starts with (`S` of `S::A.B`; null when it starts with none, or with `global::`)
+    private static TypeNameSyntax? AliasQualifier(TypeNameSyntax n, SyntaxFile file)
+    {
+        if (n.Qualifier == null) return null;
+        var cur = n.Qualifier;
+        while (cur.Qualifier != null) cur = cur.Qualifier;
+        int next = cur.Last + 1;
+        return next < file.Tokens.Count && file.Tokens.Kind[next] == TokenKind.Punct && file.Tokens.Text[next] == "::" ? cur : null;
     }
 
     // Whether it is a qualified name starting with global::

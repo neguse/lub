@@ -365,6 +365,7 @@ public class DiagnosticOrderTests
                 {
                     if (xs is [_, var second, ..]) return second;
                     if (t is (var a, var b)) return a + b;
+                    if (t is (1, +)) return 1;
                     return 0;
                 }
             }
@@ -372,6 +373,7 @@ public class DiagnosticOrderTests
             [
                 "(6,19): error TCS1001: unsupported syntax: ListPattern",
                 "(7,18): error TCS1001: unsupported syntax: TuplePattern",
+                "(8,18): error TCS1001: unsupported syntax: TuplePattern",
             ]
         },
         // A refused event and a refused indexer declare their members, of an error type: their uses, and the implementations of an interface's, report nothing more
@@ -439,7 +441,8 @@ public class DiagnosticOrderTests
                 "(8,46): error TCS1001: unsupported syntax: InterfaceOperatorDeclaration",
             ]
         },
-        // A name qualified with a refused alias names what the alias target has, and `global::` names the type that a parameter of the name hides
+        // A name qualified with a refused alias names what the alias target has, and `global::` names the type that a parameter of the name hides.
+        // Each alias is refused where it is written, in the type of a local and in the type a new makes
         {
             """
             using G = System.Collections.Generic;
@@ -454,7 +457,7 @@ public class DiagnosticOrderTests
                 }
             }
             """,
-            ["(8,9): error TCS1001: unsupported syntax: AliasQualifiedName"]
+            ["(8,9): error TCS1001: unsupported syntax: AliasQualifiedName", "(8,31): error TCS1001: unsupported syntax: AliasQualifiedName"]
         },
         // A type parameter of a refused explicit implementation has the constraints of the member it implements: its conversions are errors that are not reported
         {
@@ -497,6 +500,266 @@ public class DiagnosticOrderTests
                 "(5,44): error CS0029: Cannot implicitly convert type 'int' to 'string'",
             ],
             result.Errors);
+    }
+
+    // A refused static constructor and a refused destructor declare nothing a program can name, and their bodies bind: what the subset leaves out in them
+    // and C#'s errors in them are reported, as Roslyn reports the error
+    [Fact]
+    public void TheBodyOfARefusedStaticConstructorOrDestructor_ReportsWhatIsInIt()
+    {
+        var result = Checker.Check(["""
+            public class C
+            {
+                static C() { double d = 1; }
+                ~C() { string s = 1; }
+            }
+            """]);
+
+        Assert.Equal(
+            [
+                "(3,5): error TCS1001: unsupported syntax: StaticConstructor",
+                "(3,18): error TCS1001: unsupported syntax: DoubleType (numbers are int and float)",
+                "(4,5): error TCS1001: unsupported syntax: DestructorDeclaration",
+                "(4,23): error CS0029: Cannot implicitly convert type 'int' to 'string'",
+            ],
+            result.Errors);
+    }
+
+    // The statement table of the binder refuses each statement it has no row for where it is written. What the statement declares is declared (the variable of
+    // a using declaration in the rest of its block), and the statements and expressions inside it bind: their C# errors are those Roslyn reports, and a type the
+    // subset leaves out (the exception a catch or a throw names) is refused where it is written
+    [Fact]
+    public void TheStatementTable_RefusesWhatItHasNoRowFor_AndBindsWhatIsInIt()
+    {
+        var result = Checker.Check(["""
+            using System;
+            using System.Collections.Generic;
+            public class R { public void Dispose() { } }
+            public static class P
+            {
+                static readonly string Gate = "";
+                public static IEnumerable<int> Items(int n)
+                {
+                    yield return n;
+                    yield break;
+                }
+                public static async void Wait(int n)
+                {
+                    await n;
+                    await using (var r = new R()) { string f = 5; }
+                    await foreach (var x in Items(n)) { string g = x; }
+                }
+                public static int Run(int n)
+                {
+                    try { string a = 1; } catch (Exception e) when (e != null) { int b = ""; } finally { n++; }
+                    lock (Gate) { string c = 2; }
+                    using (var r = new R()) { string d = 3; }
+                    using var q = new R();
+                    q.Missing();
+                    checked { n = n + 1; }
+                    unchecked { n = n * 2; }
+                    unsafe { n--; }
+                    int Twice(int x) => x * 2;
+                    if (n > 3) goto done;
+                    n = Twice(n);
+                done:
+                    if (n < 0) throw new Exception("negative");
+                    return n;
+                }
+            }
+            """]);
+
+        Assert.Equal(
+            [
+                "(9,9): error TCS1001: unsupported syntax: YieldReturnStatement",
+                "(10,9): error TCS1001: unsupported syntax: YieldBreakStatement",
+                "(14,9): error TCS1001: unsupported syntax: AwaitExpression",
+                "(15,9): error TCS1001: unsupported syntax: AwaitExpression",
+                "(15,52): error CS0029: Cannot implicitly convert type 'int' to 'string'",
+                "(16,9): error TCS1001: unsupported syntax: AwaitExpression",
+                "(20,9): error TCS1001: unsupported syntax: TryStatement",
+                "(20,26): error CS0029: Cannot implicitly convert type 'int' to 'string'",
+                "(20,38): error TCS1002: unsupported API: System.Exception",
+                "(20,78): error CS0029: Cannot implicitly convert type 'string' to 'int'",
+                "(21,9): error TCS1001: unsupported syntax: LockStatement",
+                "(21,34): error CS0029: Cannot implicitly convert type 'int' to 'string'",
+                "(22,9): error TCS1001: unsupported syntax: UsingStatement",
+                "(22,46): error CS0029: Cannot implicitly convert type 'int' to 'string'",
+                "(23,9): error TCS1001: unsupported syntax: UsingDeclaration",
+                "(24,9): error CS1061: 'R' does not contain a definition for 'Missing'",
+                "(25,9): error TCS1001: unsupported syntax: CheckedStatement",
+                "(26,9): error TCS1001: unsupported syntax: UncheckedStatement",
+                "(27,9): error TCS1001: unsupported syntax: UnsafeStatement",
+                "(28,13): error TCS1001: unsupported syntax: LocalFunctionStatement",
+                "(29,20): error TCS1001: unsupported syntax: GotoStatement",
+                "(31,5): error TCS1001: unsupported syntax: LabeledStatement",
+                "(32,20): error TCS1001: unsupported syntax: ThrowStatement",
+                "(32,30): error TCS1002: unsupported API: System.Exception",
+            ],
+            result.Errors);
+    }
+
+    // The expression table of the binder refuses each expression it has no row for where it is written (a range and an index from the end at their operators,
+    // an anonymous type at its brace, a named argument at its name), and the expression is an error. What is inside binds: its C# errors are those Roslyn
+    // reports, and a type the subset leaves out (the exception a throw makes) is refused. An attribute's arguments are not bound: typeof in them makes no Type
+    [Fact]
+    public void TheExpressionTable_RefusesWhatItHasNoRowFor_AndBindsWhatIsInIt()
+    {
+        var result = Checker.Check(["""
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using G = System.Collections.Generic;
+            public class B { public virtual int F() => 1; }
+            [System.Diagnostics.DebuggerTypeProxy(typeof(B))]
+            public class D : B
+            {
+                public override int F() => base.F() + 1;
+                static int Use(int a, int b) => a - b;
+                public static int Run(int[] xs, List<int> ys, int n)
+                {
+                    int last = xs[^1];
+                    int hat = ^n;
+                    var part = xs[1..n];
+                    var all = 0..;
+                    var name = typeof(D).Name;
+                    int size = sizeof(int);
+                    var p = &n;
+                    var q = new { X = 1, ys.Count };
+                    List<int> zs = [1, ..ys];
+                    Func<int, int> f = delegate (int x) { string s = x; return x; };
+                    int r = n > 0 ? n : throw new Exception("negative");
+                    var odd = from y in ys where y % 2 == 1 select y * 2;
+                    ref int first = ref xs[0];
+                    first = ref xs[1];
+                    G::List<int> g = null;
+                    return Use(b: 1, a: n);
+                }
+            }
+            """]);
+
+        Assert.Equal(
+            [
+                "(5,18): error TCS1001: unsupported syntax: VirtualMember",
+                "(7,18): error TCS1001: unsupported syntax: ClassInheritance(B)",
+                "(9,5): error TCS1001: unsupported syntax: OverrideMember",
+                "(9,32): error TCS1001: unsupported syntax: BaseMemberAccess",
+                "(13,23): error TCS1001: unsupported syntax: IndexExpression",
+                "(14,19): error TCS1001: unsupported syntax: unary '^'",
+                "(15,24): error TCS1001: unsupported syntax: RangeExpression",
+                "(16,20): error TCS1001: unsupported syntax: RangeExpression",
+                "(17,20): error TCS1001: unsupported syntax: TypeOfExpression",
+                "(18,20): error TCS1001: unsupported syntax: expression: SizeOfExpression",
+                "(19,17): error TCS1001: unsupported syntax: unary '&'",
+                "(20,21): error TCS1001: unsupported syntax: AnonymousObjectCreationExpression",
+                "(21,28): error TCS1001: unsupported syntax: SpreadElement",
+                "(22,28): error TCS1001: unsupported syntax: expression: AnonymousMethodExpression",
+                "(22,58): error CS0029: Cannot implicitly convert type 'int' to 'string'",
+                "(23,29): error TCS1001: unsupported syntax: expression: ThrowExpression",
+                "(23,39): error TCS1002: unsupported API: System.Exception",
+                "(24,19): error TCS1001: unsupported syntax: QueryExpression",
+                "(25,9): error TCS1001: unsupported syntax: RefType",
+                "(26,17): error TCS1001: unsupported syntax: ref assignment",
+                "(27,9): error TCS1001: unsupported syntax: AliasQualifiedName",
+                "(28,20): error TCS1001: unsupported syntax: NamedArgument",
+                "(28,26): error TCS1001: unsupported syntax: NamedArgument",
+            ],
+            result.Errors);
+    }
+
+    // The type table refuses `ref`, `ref readonly` and `scoped` where they are written, on a member, a parameter and a local (a `ref var` local is of the type
+    // its initial value gives), and a name qualified with a using alias at the alias, wherever the type is written (in type arguments too)
+    [Fact]
+    public void TheTypeTable_RefusesRefScopedAndAliasQualifiedTypes_WhereTheyAreWritten()
+    {
+        var result = Checker.Check(["""
+            using S = System.Collections.Generic;
+            public static class P
+            {
+                static int[] Xs = new int[3];
+                static ref int First() => ref Xs[0];
+                static ref readonly int Last => ref Xs[2];
+                static int Read(scoped in int x) => x;
+                public static int Run(S::List<int> list)
+                {
+                    ref int a = ref Xs[1];
+                    ref var b = ref Xs[2];
+                    scoped ref int c = ref a;
+                    ref int Pick() => ref Xs[0];
+                    var made = new S::List<S::Queue<int>>();
+                    return a + b + c + Pick() + list.Count;
+                }
+            }
+            """]);
+
+        Assert.Equal(
+            [
+                "(5,12): error TCS1001: unsupported syntax: RefType",
+                "(6,12): error TCS1001: unsupported syntax: RefType",
+                "(7,21): error TCS1001: unsupported syntax: InParameter",
+                "(7,21): error TCS1001: unsupported syntax: ScopedType",
+                "(8,27): error TCS1001: unsupported syntax: AliasQualifiedName",
+                "(10,9): error TCS1001: unsupported syntax: RefType",
+                "(11,9): error TCS1001: unsupported syntax: RefType",
+                "(12,9): error TCS1001: unsupported syntax: ScopedType",
+                "(12,16): error TCS1001: unsupported syntax: RefType",
+                "(13,9): error TCS1001: unsupported syntax: RefType",
+                "(13,17): error TCS1001: unsupported syntax: LocalFunctionStatement",
+                "(14,24): error TCS1001: unsupported syntax: AliasQualifiedName",
+                "(14,32): error TCS1001: unsupported syntax: AliasQualifiedName",
+            ],
+            result.Errors);
+    }
+
+    // The declaration table refuses the using directives and the type declarations it has no row for where they are written: a global using at its start,
+    // a generic alias at its `<` (in a file and in a namespace), a ref struct at its `ref` and a delegate at its `delegate`, after the modifiers before them
+    [Fact]
+    public void TheDeclarationTable_RefusesUsingsAndTypeDeclarations_WhereTheyAreWritten()
+    {
+        var result = Checker.Check(["""
+            global using System.Text;
+            using L = System.Collections.Generic.List<int>;
+            namespace N
+            {
+                using M = System.Collections.Generic.Dictionary<string, int>;
+                public ref struct Span2 { public int X; }
+                public readonly ref partial struct Span3 { }
+                public delegate int Op(int a, int b);
+                internal delegate T Make<T>() where T : class;
+                public static class P
+                {
+                    public static int Run(Op op) => op(1, 2);
+                }
+            }
+            """]);
+
+        Assert.Equal(
+            [
+                "(1,1): error TCS1001: unsupported syntax: global using",
+                "(2,42): error TCS1001: unsupported syntax: generic using alias",
+                "(5,52): error TCS1001: unsupported syntax: generic using alias",
+                "(6,12): error TCS1001: unsupported syntax: RefStructDeclaration",
+                "(7,5): error TCS1001: unsupported syntax: PartialTypeDeclaration",
+                "(7,21): error TCS1001: unsupported syntax: RefStructDeclaration",
+                "(8,12): error TCS1001: unsupported syntax: DelegateDeclaration",
+                "(9,14): error TCS1001: unsupported syntax: DelegateDeclaration",
+            ],
+            result.Errors);
+    }
+
+    // A namespace holds no statement, which C# rejects: the parser reads it, reports CS0116 where it starts (as Roslyn does), and it declares nothing
+    [Fact]
+    public void AStatementInANamespace_IsCS0116()
+    {
+        var result = Checker.Check(["""
+            namespace N
+            {
+                Run();
+                public class C { public static void Run() { } }
+            }
+            """]);
+
+        Assert.Equal(["(3,5): error CS0116: A namespace cannot directly contain members such as fields, methods or statements"], result.Errors);
     }
 
     // A C# error does not hide a refusal elsewhere: `tcs check` reports the `as` the binder has no node for beside it

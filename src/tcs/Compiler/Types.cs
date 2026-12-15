@@ -890,6 +890,8 @@ public sealed class TypeDeclSym
     // (members, conversions, operators, an indexer, an enumerator, the implementations of interface members) is not in the symbol table
     public bool RefusedBase;
     public List<Symbol> Members = new List<Symbol>();
+    // The members of refused declarations that nothing can name (a static constructor, a destructor): only their bodies are bound, for what they report
+    public List<Symbol> RefusedMembers = new List<Symbol>();
     public Dictionary<string, List<Symbol>> ByName = new Dictionary<string, List<Symbol>>();
     public List<TypeSym> Interfaces = new List<TypeSym>();
     public List<string> TypeParams = new List<string>();

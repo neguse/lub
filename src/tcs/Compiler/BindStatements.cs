@@ -67,13 +67,13 @@ public sealed class StatementBinder
         return new BoundBlock(stats);
     }
 
-    /// <summary>block の文 statements のうち、parser が断った local function の名前を、block 全体で見える ErrorType の local として宣言する。
+    /// <summary>block の文 statements のうち、文の表が断る local function の名前を、block 全体で見える ErrorType の local として宣言する。
     /// その名前を使う所は、断った宣言が理由で bind できないので、何も報告しない。</summary>
     public void DeclareRefusedFunctions(List<StmtSyntax> statements)
     {
         foreach (var s in statements)
         {
-            if (s is UnsupportedSyntax refused && refused.Function != null) _b.DeclareLocal(new LocalSym(refused.Function.Name, TypeSym.ErrorType), s, true);
+            if (s is LocalFunctionSyntax local) _b.DeclareLocal(new LocalSym(local.Function.Name, TypeSym.ErrorType), s, true);
         }
     }
 
@@ -118,8 +118,9 @@ public sealed class StatementBinder
         _b.At = at;
     }
 
-    // The body of a local function, which is outside the subset: it is bound only for the diagnostics of the API and the syntax in it
-    private void UnsupportedLocalFunction(MethodSyntax fn)
+    /// <summary>表に行の無い関数 (local function、匿名 method) の body を、報告するもののために bind する。type parameter typeParams と parameter ps (型を書かないものは ErrorType)、
+    /// 戻り値の型 ret (null: ErrorType) を持つ。bind したものは捨てる。</summary>
+    public void RefusedFunction(List<TypeParamSyntax>? typeParams, List<ParamSyntax>? ps, TypeSyntax? ret, BlockSyntax? block, ExprSyntax? arrow)
     {
         var saveLocals = _b.Locals;
         var saveReturn = _b.ReturnType;
@@ -131,19 +132,19 @@ public sealed class StatementBinder
         _b.Locals.IsLambda = true;
         _b.BreakTarget = JumpTarget.None;
         _b.ContinueTarget = JumpTarget.None;
-        if (fn.TypeParams != null && _b.Scope != null)
+        if (typeParams != null && _b.Scope != null)
         {
             var tps = new List<string>();
             if (_b.Scope.MethodTypeParams != null)
             {
                 foreach (var t in _b.Scope.MethodTypeParams) tps.Add(t);
             }
-            foreach (var tp in fn.TypeParams) tps.Add(tp.Name);
+            foreach (var tp in typeParams) tps.Add(tp.Name);
             _b.Scope = _b.Scope.WithMethodTypeParams(tps);
         }
-        if (fn.Params != null)
+        if (ps != null)
         {
-            foreach (var p in fn.Params)
+            foreach (var p in ps)
             {
                 var pt = p.Type != null ? _names.ResolveParamType(p.Type, _b.Scope!) : TypeSym.ErrorType;
                 var ls = new LocalSym(p.Name, pt);
@@ -151,15 +152,15 @@ public sealed class StatementBinder
                 _b.Declare(p, ls, true);
             }
         }
-        var ret = _names.ResolveReturnType(fn.Return, _b.Scope!);
-        _b.ReturnType = ret;
-        // What the body is bound to is dropped: the statement it is declared by has no bound tree
+        var returns = ret != null ? _names.ResolveReturnType(ret, _b.Scope!) : TypeSym.ErrorType;
+        _b.ReturnType = returns;
+        // What the body is bound to is dropped: what declares the function has no bound tree
         var stats = new List<BoundStat>();
-        if (fn.Body != null && fn.Body.Block != null) Block(fn.Body.Block);
-        else if (fn.Body != null && fn.Body.Arrow != null)
+        if (block != null) Block(block);
+        else if (arrow != null)
         {
-            if (ret.Kind == TypeKind.Void) _b.Exprs.ExprStatement(fn.Body.Arrow, BoundPos.None, stats);
-            else _b.Exprs.Check(fn.Body.Arrow, ret);
+            if (returns.Kind == TypeKind.Void) _b.Exprs.ExprStatement(arrow, BoundPos.None, stats);
+            else _b.Exprs.Check(arrow, returns);
         }
         _b.Locals = saveLocals;
         _b.ReturnType = saveReturn;
@@ -175,10 +176,10 @@ public sealed class StatementBinder
         {
             case EmptySyntax:
                 return;
-            // The parser refused the statement
-            case UnsupportedSyntax refused:
-                _b.Fail("statement Unsupported");
-                if (refused.Function != null) UnsupportedLocalFunction(refused.Function);
+            // Semantic: IL has only structured jumps. The label has no row, and the statement it labels is in the tree
+            case LabeledSyntax labeled:
+                if (_b.Refusable) _b.Out.Refuse(Refusal.Syntax("LabeledStatement", Reason.Semantic), _b.File!, s);
+                Statement(labeled.Stmt, acc);
                 return;
             case LocalDeclSyntax local:
                 LocalDecl(local, origin, acc, true);
@@ -243,7 +244,8 @@ public sealed class StatementBinder
                 For(forLoop, origin, acc);
                 return;
             case ForeachSyntax each:
-                Foreach(each, origin, acc);
+                if (each.Await) AwaitForeach(each);
+                else Foreach(each, origin, acc);
                 return;
             case BreakSyntax:
                 CheckJumpTarget(_b.BreakTarget, s);
@@ -260,8 +262,124 @@ public sealed class StatementBinder
                 Switch(choice, origin, acc);
                 return;
         }
+        if (RefusedStatement(s)) return;
         Error("CS1002", "Unexpected statement", s);
         _b.Refuse("statement " + SyntaxNodes.Name(s));
+    }
+
+    // ---- The statements the table has no row for ----
+
+    // A statement the table has no row for is refused where it is written, and the body has no tree. What it declares is declared,
+    // and the statements and expressions inside it bind for what they report, as C# binds them (their nodes are dropped)
+    private bool RefusedStatement(StmtSyntax s)
+    {
+        switch (s)
+        {
+            case LocalFunctionSyntax local:
+                Refuse(s, "LocalFunctionStatement", Reason.Semantic);
+                var fn = local.Function;
+                RefusedFunction(fn.TypeParams, fn.Params, fn.Return, fn.Body != null ? fn.Body.Block : null, fn.Body != null ? fn.Body.Arrow : null);
+                return true;
+            case GotoSyntax jump:
+                Refuse(s, "GotoStatement", Reason.Semantic);
+                if (jump.Case != null) _b.Exprs.Synthesize(jump.Case);
+                return true;
+            case ThrowSyntax thrown:
+                // Runtime: no exceptions (where .NET throws, the program faults)
+                Refuse(s, "ThrowStatement", Reason.Runtime);
+                if (thrown.Value != null) _b.Exprs.Synthesize(thrown.Value);
+                return true;
+            case TrySyntax attempt:
+                Refuse(s, "TryStatement", Reason.Runtime);
+                Block(attempt.Block);
+                if (attempt.Catches != null)
+                {
+                    foreach (var c in attempt.Catches)
+                    {
+                        _b.PushScope();
+                        var caught = c.Type != null ? _names.ResolveType(c.Type, _b.Scope!) : TypeSym.ErrorType;
+                        if (c.Name != "") _b.DeclareLocal(new LocalSym(c.Name, caught), c, true);
+                        if (c.Filter != null) _b.Exprs.Check(c.Filter, TypeSym.BoolType);
+                        Block(c.Block);
+                        _b.PopScope();
+                    }
+                }
+                if (attempt.Finally != null) Block(attempt.Finally);
+                return true;
+            case LockSyntax locked:
+                // Runtime: one thread, no monitors
+                Refuse(s, "LockStatement", Reason.Runtime);
+                _b.Exprs.Synthesize(locked.Value);
+                Embedded(locked.Body);
+                return true;
+            case UsingStmtSyntax used:
+                // Runtime: no tasks for `await using`. Semantic: no disposal
+                if (used.Await) Refuse(s, "AwaitExpression", Reason.Runtime);
+                else Refuse(s, used.Body != null ? "UsingStatement" : "UsingDeclaration", Reason.Semantic);
+                // The variables of a using declaration are those of the block it is in, and those of a using statement of its body
+                if (used.Body != null) _b.PushScope();
+                if (used.Decl != null) LocalDecl(used.Decl, _b.Pos(used.Decl), new List<BoundStat>(), true);
+                if (used.Value != null) _b.Exprs.Synthesize(used.Value);
+                if (used.Body != null)
+                {
+                    Embedded(used.Body);
+                    _b.PopScope();
+                }
+                return true;
+            case FixedSyntax pinned:
+                // Runtime: no pointers
+                Refuse(s, "FixedStatement", Reason.Runtime);
+                _b.PushScope();
+                LocalDecl(pinned.Decl, _b.Pos(pinned.Decl), new List<BoundStat>(), true);
+                Embedded(pinned.Body);
+                _b.PopScope();
+                return true;
+            case UnsafeSyntax block:
+                Refuse(s, "UnsafeStatement", Reason.Runtime);
+                Block(block.Block);
+                return true;
+            case CheckedBlockSyntax context:
+                {
+                    // Semantic: only checked(e) is implemented
+                    Refuse(s, context.Checked ? "CheckedStatement" : "UncheckedStatement", Reason.Semantic);
+                    bool saveUnchecked = _b.Unchecked;
+                    bool saveChecked = _b.CheckedOps;
+                    _b.Unchecked = !context.Checked;
+                    _b.CheckedOps = context.Checked;
+                    Block(context.Block);
+                    _b.Unchecked = saveUnchecked;
+                    _b.CheckedOps = saveChecked;
+                    return true;
+                }
+            case YieldSyntax yield:
+                // Semantic: no iterators
+                Refuse(s, yield.Break ? "YieldBreakStatement" : "YieldReturnStatement", Reason.Semantic);
+                if (yield.Value != null) _b.Exprs.Synthesize(yield.Value);
+                return true;
+        }
+        return false;
+    }
+
+    private void Refuse(StmtSyntax s, string what, Reason reason) => _b.RefuseForm(s, what, reason);
+
+    // `await foreach`, which the table has no row for (Runtime: no tasks): its variables are of an error type, and its body binds for what it reports
+    private void AwaitForeach(ForeachSyntax each)
+    {
+        Refuse(each, "AwaitExpression", Reason.Runtime);
+        var saveBreak = _b.BreakTarget;
+        var saveContinue = _b.ContinueTarget;
+        _b.BreakTarget = JumpTarget.Here;
+        _b.ContinueTarget = JumpTarget.Here;
+        _b.PushScope();
+        if (each.Targets != null)
+        {
+            foreach (var t in each.Targets) _b.DeclareLocal(new LocalSym(t.Name, TypeSym.ErrorType), t, true);
+        }
+        else _b.DeclareLocal(new LocalSym(each.Name, TypeSym.ErrorType), each, true);
+        Embedded(each.Body);
+        _b.PopScope();
+        _b.BreakTarget = saveBreak;
+        _b.ContinueTarget = saveContinue;
     }
 
     private void CheckJumpTarget(JumpTarget target, Syntax s)
@@ -310,8 +428,10 @@ public sealed class StatementBinder
     // display: the type the declaration shows is the type as written (a `var` of a reference type has the annotation of its context); a for shows the type of the local
     private void LocalDecl(LocalDeclSyntax s, int origin, List<BoundStat> acc, bool display)
     {
-        bool isVar = IsVarName(s.Type) && _names.LookupTypeByName("var", 0, _b.Scope!) == null;
-        TypeSym? declared = isVar ? null : _names.ResolveType(s.Type, _b.Scope!);
+        // `ref var x` and `scoped var x` are refused where `ref` and `scoped` are written, and the local is of the type the rest of it gives
+        var written = _names.Unwrapped(s.Type, _b.File!);
+        bool isVar = IsVarName(written) && _names.LookupTypeByName("var", 0, _b.Scope!) == null;
+        TypeSym? declared = isVar ? null : _names.ResolveType(written, _b.Scope!);
         if (s.Const && isVar) Error("CS0822", "Implicitly-typed variables cannot be constant", s.Type);
         else if (s.Const && declared != null && !declared.CanBeConst)
             Error("CS0283", "The type '" + declared.Display() + "' cannot be declared const", s.Type);
@@ -398,7 +518,7 @@ public sealed class StatementBinder
         if (!(list is DeconstructSyntax d) || d.Targets == null) return false;
         foreach (var t in d.Targets)
         {
-            if (t is UnsupportedSyntax) return true;
+            if (t is MissingSyntax) return true;
         }
         return false;
     }

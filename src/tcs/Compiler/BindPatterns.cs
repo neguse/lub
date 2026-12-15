@@ -363,13 +363,13 @@ public sealed class PatternBinder
                 }
             case ElementsPatternSyntax elements:
                 {
-                    // A tuple or a list pattern, which the parser refused: its subpatterns declare their variables, against an input whose type is an error,
-                    // and the pattern has no node
+                    // Semantic: tuple and list patterns are not implemented. The pattern is refused, and has no node:
+                    // its subpatterns declare their variables, against an input whose type is an error
+                    _b.RefuseForm(p, elements.List ? "ListPattern" : "TuplePattern", Reason.Semantic);
                     if (elements.Elems != null)
                     {
                         foreach (var element in elements.Elems) Pattern(element, TypeSym.ErrorType, false, false);
                     }
-                    _b.Fail("tuple or list pattern");
                     return new Pat(p, PatKind.Discard, input);
                 }
         }
@@ -619,7 +619,7 @@ public sealed class PatternBinder
         if (c == null || !IsPlain(input))
         {
             // A constant the parser kept nothing of (`o is ;`) was reported where it is
-            if (x is UnsupportedSyntax) _b.Fail("pattern constant on " + input.Name);
+            if (x is MissingSyntax) _b.Fail("pattern constant on " + input.Name);
             else _b.Refuse("pattern constant on " + input.Name, value);
             return null;
         }

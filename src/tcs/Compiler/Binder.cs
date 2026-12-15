@@ -112,6 +112,7 @@ public sealed class Binder : ConstSource
         {
             if (_c.DeclOf(ctor) is CtorSyntax) sites.Add(new BodySite(SiteKind.Ctor, t, ctor, null));
         }
+        foreach (var m in t.RefusedMembers) sites.Add(new BodySite(SiteKind.Refused, t, m, null));
     }
 
     // The top-level statements are the body of the one entry point, so only one compilation unit may have them.

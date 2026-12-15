@@ -455,6 +455,20 @@ public sealed class BinderState : TempSource
         At = outer;
     }
 
+    /// <summary>表に行の無い形 at を、行 what (理由 reason) で断る。表が当たる bind なら at に報告し、body は木を持たない。</summary>
+    public void RefuseForm(Syntax at, string what, Reason reason)
+    {
+        if (Refusable) Out.Refuse(Refusal.Syntax(what, reason), File!, at);
+        Fail(what);
+    }
+
+    /// <summary>表に行の無い式 at を行 what (理由 reason) で断り、その値 (誤りの値) を返す。</summary>
+    public Operand RefusedValue(Syntax at, string what, Reason reason)
+    {
+        RefuseForm(at, what, reason);
+        return new Operand(new BoundBad(TypeSym.ErrorType, Pos(at)), TypeSym.ErrorType, null);
+    }
+
     // The body has something the bound tree has no node for because of an error reported already (C#'s error, or a refusal where the syntax was read or a type resolved):
     // the body has no tree, and nothing more is said of it in its statement. The error can be one another layer or another body reported, so the bind keeps what has no node,
     // and it is reported only in a compile that has no error that stops every output (Binder.ReportRefused)

@@ -80,8 +80,12 @@ public sealed class Lookup
         if (e.Predef) return new Found(RefKind.Type, PredefStatic(name, e));
         string qualifier = _b.File!.AliasQualifier(e);
         if (qualifier == "global") return Rooted(e);
-        // A name qualified with a using alias, which the parser refused: an error without a report
-        if (qualifier != "") return new Found(RefKind.Error, TypeSym.ErrorType);
+        // Semantic: a name qualified with a using alias (`S::X`) is not implemented. It is refused at the alias, and is an error
+        if (qualifier != "")
+        {
+            if (_b.Refusable) _b.Out.Diags.Refuse(Refusal.Syntax("AliasQualifiedName", Reason.Semantic), _b.File.Source, _b.File.Tokens.Start[e.First - 2]);
+            return new Found(RefKind.Error, TypeSym.ErrorType);
+        }
         if (e.TypeArgs == null)
         {
             var l = _b.LookupLocal(name, e);
