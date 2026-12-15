@@ -785,7 +785,7 @@ public sealed class IlExporter
     // Everything the export turns into IL is a body the binder bound: a body of statements (a method, a constructor, an accessor, the top-level statements),
     // a body that is one expression (`=> e`), or an expression that is not in a body (the initial value of a field, the default value of a parameter).
     // Each goes bound tree → closed instance → desugar → order → value semantics → IL. With VerifyStages, the tree each pass gives is checked against its stage (BoundVerifier),
-    // and the exit forms of desugar (Desugar.Violation) and of order (OrderCheck, after order and after value semantics).
+    // and the exit forms of desugar (Desugar.Violation), of order (OrderCheck, after order and after value semantics) and of value semantics (CopyCheck).
     // One the binder refused has no IL (null)
     private IlBlock? Ordered(BoundBody body)
     {
@@ -812,7 +812,7 @@ public sealed class IlExporter
         var ordered = new Order(body.ThisWrittenInExpression).Body(core);
         if (!Verified(BoundStage.Ordered, ordered, BoundStage.Core, core) || !OrderHolds("order", ordered)) return null;
         var explicitForms = new ValueSemantics().Body(ordered);
-        if (!Verified(BoundStage.Explicit, explicitForms, BoundStage.Ordered, ordered) || !OrderHolds("value semantics", explicitForms)) return null;
+        if (!Verified(BoundStage.Explicit, explicitForms, BoundStage.Ordered, ordered) || !OrderHolds("value semantics", explicitForms) || !CopiesHold(explicitForms)) return null;
         return new IlGen(_il, body.File, body.Anchor).Block(explicitForms);
     }
 
@@ -823,6 +823,16 @@ public sealed class IlExporter
         var broken = OrderCheck.Violation(tree);
         if (broken == "") return true;
         _internal.Add(pass + ": " + broken);
+        return false;
+    }
+
+    // Whether a value of a struct is a value of its own at every copy point of the tree the value semantics pass gave (CopyCheck)
+    private bool CopiesHold(BoundBlock tree)
+    {
+        if (!VerifyStages) return true;
+        var broken = CopyCheck.Violation(tree);
+        if (broken == "") return true;
+        _internal.Add("value semantics: " + broken);
         return false;
     }
 

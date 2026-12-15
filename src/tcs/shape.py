@@ -120,7 +120,7 @@ LAYERS = {
                ["shared", "ast", "symbols", "program", "constants", "bound"]),
     "flow": (compiler("Flow.cs"), ["shared", "symbols", "bound"]),
     "assemble": (compiler("Assemble.cs"), ["shared", "symbols", "bound", "binder"]),
-    "lowering": (compiler("Instantiate.cs", "Desugar.cs", "Order.cs", "OrderTables.cs", "OrderCheck.cs", "ValueSemantics.cs", "Equality.cs", "IlGen.cs", "IlCaptures.cs"),
+    "lowering": (compiler("Instantiate.cs", "Desugar.cs", "Order.cs", "OrderTables.cs", "OrderCheck.cs", "ValueSemantics.cs", "CopyCheck.cs", "Equality.cs", "IlGen.cs", "IlCaptures.cs"),
                  ["shared", "symbols", "bound", "binder", "assemble", "il"]),
     "il": (compiler("Il.cs", "IlNodes.cs", "IlType.cs", "IlTyped.cs", "IlTyping.cs", "IlTypeCheck.cs", "IlOrderCheck.cs",
                     "IlLiterals.cs", "IlNames.cs", "IlEntry.cs"), ["shared"]),
@@ -658,7 +658,9 @@ PREDICATES = [
      lambda: find(compiler("IlGen.cs"), r"\b(PropertyPlace|IndexerPlace|BoundConversion|BoundConversionKind|RecordEq|RecordNe|ValueEq|ValueNe)\b")),
     ("value-semantics", "value semantics の pass が等価と copy を明示し、emitter は型から等価を選ばない", True,
      lambda: find(EMITTERS, r"\b(StructFind|EqualExpr|FieldEqualExpr|ValueEq|RecordEqualityType)\s*\(|\bOp\.EQ_REC\b|\b(CStructEq|CRecordEq)\b")
-     + find(layer("c") + layer("vm"), r"\.Elem!?\.IsAggregate\)\s*return\s+(StructFind|Find|new LibCall)")),
+     + find(layer("c") + layer("vm"), r"\.Elem!?\.IsAggregate\)\s*return\s+(StructFind|Find|new LibCall)")
+     + test_named("Elements_CompareAsEqualityComparerDefault")
+     + test_named("AValueOfAStructAtACopyPoint_IsAValueOfItsOwn")),
     ("bound-no-syntax-kinds", "bound tree は parenthesized expression、identifier、member access という syntax の kind を持たない", True,
      bound_syntax_kinds),
     ("no-il-inlining", "IL の上の inlining は持たない", True,
