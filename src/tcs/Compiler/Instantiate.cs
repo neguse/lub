@@ -97,7 +97,7 @@ public sealed class Instantiator : TempSource
         r.Ordinal = l.Ordinal;
         r.Function = l.Function;
         r.CapturedAndWritten = l.CapturedAndWritten;
-        r.WrittenInExpression = l.WrittenInExpression;
+        r.WrittenAfterInit = l.WrittenAfterInit;
         _locals[l] = r;
         return r;
     }

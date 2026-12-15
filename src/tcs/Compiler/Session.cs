@@ -52,7 +52,7 @@ public sealed class Session
     public bool CheckOnly;
     // Keep the bound declarations (type and member symbols, syntax trees) in Declarations. Used by the tool that reads API descriptions (lub-gen)
     public bool KeepDeclarations;
-    // Check the tree each lowering pass gives against its stage (BoundVerifier) and the exit forms of the desugar and order passes (Desugar.Violation, Order.Violation).
+    // Check the tree each lowering pass gives against its stage (BoundVerifier) and the exit forms of the desugar and order passes (Desugar.Violation, OrderCheck).
     // Those are checks of the compiler itself: the sessions of the Api turn them on when TCS_VERIFY is 1 (TcsCompile.Verify), which the test runner sets for the tests.
     // The checks of the IL (IlTypeCheck, IlOrderCheck) run on every compile, because they protect both backends
     public bool VerifyStages;

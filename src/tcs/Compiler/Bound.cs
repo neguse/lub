@@ -68,9 +68,10 @@ public sealed class LocalSym
     public LambdaSym? Function;
     // Written by a function value other than the one that declares it: a call can change it (any call may run that function value)
     public bool CapturedAndWritten;
-    // Written while an expression is evaluated (an assignment, an out argument, a method that can change a struct, in the position of a value; a target of a deconstruction;
-    // the variable of a pattern, which the test writes): a later operand of an expression can change it after an earlier operand read it
-    public bool WrittenInExpression;
+    // Written anywhere but by the initializer of its declaration (an assignment, an out argument, a method that can change a struct, a target of a deconstruction,
+    // the variable of a pattern, which the test writes). A local that is not keeps the value it is declared with: no operation can change it.
+    // A pass that makes a local and writes it after its declaration says so
+    public bool WrittenAfterInit;
 
     public LocalSym(string name, TypeSym type)
     {
@@ -368,6 +369,9 @@ public record BoundItems(List<BoundExpr> Items, TypeSym Type, int Pos) : BoundEx
 public record BoundEntries(List<BoundExpr> Pairs, TypeSym Type, int Pos) : BoundExpr;
 // A new List that has the elements of Source: a List or an array, or the keys or the values of a Dictionary. It faults when Source is null
 public record BoundListCopy(BoundExpr Source, TypeSym Type, int Pos) : BoundExpr;
+// The number of elements of E: an array, a List, or the Keys or the Values of a Dictionary (what a foreach walks by index). It faults when E is null
+// Stages: from Core
+public record BoundCount(BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
 // A new array of Length elements, each the default value of the element type
 public record BoundNewArray(BoundExpr Length, TypeSym Type, int Pos) : BoundExpr;
 public record BoundBinary(BoundBinaryOp Op, BoundExpr L, BoundExpr R, TypeSym Type, int Pos) : BoundExpr;
@@ -424,7 +428,7 @@ public record BoundLambda(LambdaSym Lambda, List<LocalSym> Params, BoundBlock Bo
 // OwnerArgs is the type arguments of the generic type that declares the method, and TypeArgs those of a generic method (each null when there is none)
 public record BoundMethodGroup(Symbol Method, List<TypeSym>? OwnerArgs, List<TypeSym>? TypeArgs, TypeSym Type, int Pos) : BoundExpr;
 // A runtime operation of the built-in table (BuiltinTable) on Args, which a lowering pass names directly: what a foreach reads of its collection
-// (its version, its slots, the next rune of a string). It acts as its row's Effect says. An operation that gives a second value is the call of a BoundOutCall
+// (its version, its slots, the next rune of a string), the Add of an initializer. It acts as its row's Effect says. An operation that gives a second value is the call of a BoundOutCall
 // Stages: from Core
 public record BoundOp(BuiltinOp Op, List<BoundExpr> Args, TypeSym Type, int Pos) : BoundExpr;
 // A new tuple of these values, evaluated in order. A tuple is a struct whose fields are Item1, Item2, ...

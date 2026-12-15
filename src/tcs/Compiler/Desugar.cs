@@ -254,10 +254,12 @@ public sealed class Desugar : BoundRewriter, TempSource
         return new BoundOp(op, args, type, origin);
     }
 
-    // The position of a foreach, from 0
+    // The position of a foreach, from 0. Each step writes it
     private BoundExpr Zero(int origin, List<BoundStat> stats)
     {
-        return Temp(new BoundConst(ConstValue.OfInt(0), TypeSym.IntType, origin), stats);
+        var at = Temp(new BoundConst(ConstValue.OfInt(0), TypeSym.IntType, origin), stats);
+        ((LocalPlace)at).Local.WrittenAfterInit = true;
+        return at;
     }
 
     private static BoundExpr Less(BoundExpr a, BoundExpr b, int origin)
@@ -272,11 +274,11 @@ public sealed class Desugar : BoundRewriter, TempSource
         return new BoundExprStat(new BoundAssign((Place)at, next, TypeSym.IntType, origin), origin);
     }
 
-    // The count of the elements of an array, a List, a Queue, or the Keys or the Values of a Dictionary (as a C# program reads it)
+    // The count of the elements of an array, a List, a Queue, or the Keys or the Values of a Dictionary
     private static BoundExpr Count(BoundExpr items, int origin)
     {
-        var member = Builtins.Lookup(items.Type.Table!, items.Type, items.Type.Kind == TypeKind.Array ? "Length" : "Count", false)![0];
-        return new BoundBuiltinMember(items, member, TypeSym.IntType, origin);
+        if (items.Type.Kind == TypeKind.Queue) return Op(BuiltinOp.QueueCount, TypeSym.IntType, origin, items);
+        return new BoundCount(items, TypeSym.IntType, origin);
     }
 
     // `if (!cond) leave label`
@@ -429,13 +431,9 @@ public sealed class Desugar : BoundRewriter, TempSource
             return new BoundSequence(before, array, type, origin);
         }
         var collection = Temp(new BoundNewCollection(type, origin), before);
-        var add = Builtins.Lookup(type.Table!, type, "Add", false)![0];
-        foreach (var item in items.Items)
-        {
-            var given = new List<BoundExpr>();
-            given.Add(Expr(item));
-            before.Add(new BoundExprStat(new BoundBuiltinCall(collection, add, given, null, add.Type, item.Pos), item.Pos));
-        }
+        var add = type.Kind == TypeKind.HashSet ? BuiltinOp.HashSetAdd : BuiltinOp.ListAdd;
+        var added = type.Kind == TypeKind.HashSet ? TypeSym.BoolType : TypeSym.VoidType;
+        foreach (var item in items.Items) before.Add(new BoundExprStat(Op(add, added, item.Pos, collection, Expr(item)), item.Pos));
         return new BoundSequence(before, collection, type, origin);
     }
 
@@ -445,13 +443,10 @@ public sealed class Desugar : BoundRewriter, TempSource
         var origin = pairs.Pos;
         var before = new List<BoundStat>();
         var dict = Temp(new BoundNewCollection(pairs.Type, origin), before);
-        var add = Builtins.Lookup(pairs.Type.Table!, pairs.Type, "Add", false)![0];
         for (int i = 0; i + 1 < pairs.Pairs.Count; i += 2)
         {
-            var given = new List<BoundExpr>();
-            given.Add(Expr(pairs.Pairs[i]));
-            given.Add(Expr(pairs.Pairs[i + 1]));
-            before.Add(new BoundExprStat(new BoundBuiltinCall(dict, add, given, null, add.Type, pairs.Pairs[i].Pos), pairs.Pairs[i].Pos));
+            var at = pairs.Pairs[i].Pos;
+            before.Add(new BoundExprStat(Op(BuiltinOp.DictAdd, TypeSym.VoidType, at, dict, Expr(pairs.Pairs[i]), Expr(pairs.Pairs[i + 1])), at));
         }
         return new BoundSequence(before, dict, pairs.Type, origin);
     }
@@ -672,6 +667,8 @@ public sealed class Desugar : BoundRewriter, TempSource
         var before = new List<BoundStat>();
         var input = Temp(Expr(choice.Input), before);
         var result = new LocalPlace(NewLocal(choice.Type), choice.Type, choice.Pos);
+        // The arm that matches writes it
+        result.Local.WrittenAfterInit = true;
         var conds = new List<BoundExpr>();
         var bodies = new List<BoundBlock>();
         BoundBlock? otherwise = null;
@@ -911,7 +908,7 @@ public sealed class Desugar : BoundRewriter, TempSource
     }
 
     // A get accessor that can change a struct is called on holder, inside a test. When holder is in a temporary of this pass, that temporary is written
-    // inside an expression (LocalSym.WrittenInExpression): the binder says so of its own locals, and the order pass reads it
+    // after its declaration (LocalSym.WrittenAfterInit): the binder says so of its own locals, and the order pass reads it
     private void Changed(BoundExpr holder)
     {
         var root = holder;
@@ -921,7 +918,7 @@ public sealed class Desugar : BoundRewriter, TempSource
             else if (root is PropertyPlace property && property.Recv != null && property.Recv.Type.IsValueType) root = property.Recv;
             else break;
         }
-        if (root is LocalPlace local && _made.Contains(local.Local)) local.Local.WrittenInExpression = true;
+        if (root is LocalPlace local && _made.Contains(local.Local)) local.Local.WrittenAfterInit = true;
     }
 
     /// <summary>この pass の新しい temporary に value を置く。宣言は acc に足す。</summary>

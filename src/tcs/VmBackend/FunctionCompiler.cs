@@ -581,11 +581,33 @@ public sealed class FunctionCompiler
         LineAt(local.Origin);
         var type = _m.Map(local.Type);
         var v = dest != null && VType.Same(dest.Type, type) ? ExprAs(local.Init, type, dest) : ExprAs(local.Init, type, null);
+        // A value that is the registers of a variable is read by the instruction that takes it, after the later operations run, and one of them may write the variable:
+        // the value is copied into a register of its own here, where the temporary reads it
+        if (dest == null && later.Count > 0 && OfVariable(v))
+        {
+            var own = Temp(v.Type);
+            Store(own, v);
+            v = own;
+        }
         LineAt(origin);
         _pending = later;
         if (dest == null || dest == v) return v;
         Store(dest, v);
         return dest;
+    }
+
+    // Whether v is (a part of) the registers of a variable. Any other register an expression gives is written once in its statement
+    private bool OfVariable(Val v)
+    {
+        if (v.Regs.Count == 0) return false;
+        foreach (var scope in _scopes)
+        {
+            foreach (var x in scope.Values)
+            {
+                if (x.K == VarKind.Reg && x.Val!.Regs.Contains(v.Regs[0])) return true;
+            }
+        }
+        return false;
     }
 
     // The arguments of a call, each into its registers of the block that starts at `at`. The arguments do nothing, so the order they are written in is free:
@@ -1007,17 +1029,10 @@ public sealed class FunctionCompiler
             var vr = Lookup(v.Name);
             if (vr != null)
             {
-                // Writes the result straight to the local. with / initializers / `??` and so on write dest before evaluating the rest, so
-                // if a right-hand side that does not write dest only with its last instruction reads the local, go through a temp
-                // The operation of a temporary that is read here is what writes the local
-                int waiting = PendingRead(value);
-                var written = waiting >= 0 ? _pending[waiting].Init : value;
-                if (vr.K == VarKind.Reg && (WritesDestLast(written) || !MayRead(written, v.Name)))
-                    ExprAs(value, vr.Type, vr.Val!);
-                else if (vr.K == VarKind.Reg)
-                    Store(vr.Val!, ExprAs(value, vr.Type, null));
-                else
-                    WriteVar(vr, ExprAs(value, vr.Type, null));
+                // Writes the result straight to the register of the local. An IL expression does nothing, and the code of each kind reads all of its operands
+                // before it writes its destination (a branch writes it once on each path), so the value may read the local it is written to
+                if (vr.K == VarKind.Reg) ExprAs(value, vr.Type, vr.Val!);
+                else WriteVar(vr, ExprAs(value, vr.Type, null));
                 return;
             }
         }
@@ -1039,36 +1054,6 @@ public sealed class FunctionCompiler
         var place = PlaceOf(tgt);
         var val = ExprAs(value, place.Type, null);
         StorePlace(place, val);
-    }
-
-    // Expressions that evaluate their children into temps and write dest only with the last instruction (dest is not passed to the children)
-    private static bool WritesDestLast(IlExpr e)
-    {
-        switch (e)
-        {
-            case IlLit:
-            case IlVar:
-            case IlField:
-            case IlIndex:
-            case IlLen:
-            case IlUn:
-            case IlNumericConvert:
-                return true;
-            case IlBin b:
-                return b.Op != IlBinOp.And && b.Op != IlBinOp.Or;
-        }
-        return false;
-    }
-
-    // Whether the variable name occurs inside node (an IL expression or statement). Counts by name, so it is conservative
-    private static bool MayRead(object node, string name)
-    {
-        if (node is IlVar x) return x.Name == name;
-        foreach (var c in IlNodes.Children(node))
-        {
-            if (MayRead(c, name)) return true;
-        }
-        return false;
     }
 
     private void WriteVar(Var v, Val val)

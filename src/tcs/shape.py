@@ -69,6 +69,17 @@ def find(paths, pattern, strings=False):
     return hits
 
 
+def find_text(paths, pattern):
+    """file:line for each line of the text of paths, comments and strings included, that matches pattern."""
+    rx = re.compile(pattern)
+    hits = []
+    for p in paths:
+        for i, line in enumerate(read(p).split("\n"), 1):
+            if rx.search(line):
+                hits.append(f"{p}:{i}: {line.strip()[:120]}")
+    return hits
+
+
 @functools.lru_cache(None)
 def test_methods():
     out = set()
@@ -107,7 +118,7 @@ LAYERS = {
                ["shared", "ast", "symbols", "constants", "bound"]),
     "flow": (compiler("Flow.cs"), ["shared", "symbols", "bound"]),
     "assemble": (compiler("Assemble.cs"), ["shared", "symbols", "bound", "binder"]),
-    "lowering": (compiler("Instantiate.cs", "Desugar.cs", "Order.cs", "Copy.cs", "IlGen.cs", "IlCaptures.cs"),
+    "lowering": (compiler("Instantiate.cs", "Desugar.cs", "Order.cs", "OrderTables.cs", "OrderCheck.cs", "Copy.cs", "IlGen.cs", "IlCaptures.cs"),
                  ["shared", "symbols", "bound", "binder", "assemble", "il"]),
     "il": (compiler("Il.cs", "IlNodes.cs", "IlType.cs", "IlTypes.cs", "IlTyped.cs", "IlTyping.cs", "IlTypeCheck.cs", "IlOrderCheck.cs",
                     "IlLiterals.cs", "IlNames.cs", "IlEntry.cs"), ["shared"]),
@@ -478,8 +489,17 @@ PREDICATES = [
      lambda: test_named("AFunctionValue_IsNumberedInTheBodyItIsWrittenIn")),
     ("method-identity", "method の identity は owner、name、parameter の型で、overload の数に依らない", True,
      lambda: test_named("ACall_NamesItsMethodByItsSymbol_WhateverOverloadsThereAre")),
-    ("order-one-place", "evaluation order と fault の地点を決めるのは order の pass だけ (backend に順の判断が無い)", False,
-     lambda: find(EMITTERS, r"\b(WritesDestLast|MayRead|CSequence|IlNullChecks)\b")),
+    ("order-one-place", "evaluation order と fault の地点を決めるのは order の pass だけ (backend に順の判断が無い)", True,
+     lambda: find(EMITTERS, r"\b(WritesDestLast|MayRead|CSequence|IlNullChecks)\b")
+     # The C emitter writes a store, a read and a call as one C expression of its operands: no temporary holds an operand only to evaluate it before another
+     + find_text(EMITTERS, r"\bC# order\b|\bevaluation order\b|\boperand acts\b|\b[Ee]valuate (the )?(receiver|index|key|value|arguments?)\b")
+     + find(layer("c"), r'\bTemp\("(stored|slot|place|index_sequence|dict|key|sep|join_item|set|set_value|parse_text|arg|base_arg|host_arg|utf8_index|count)"\)', strings=True)
+     # The VM emitter runs a temporary's operation where it is read: a read it gives as the registers of a variable is not held past a later operation
+     + test_named("AVariableReadBeforeAnOperationThatWritesIt_GivesItsValueFromBeforeTheOperation")),
+    ("order-tables", "order は effect の表と手順の表で決め、構文の形を見る述語を持たない。出口の形 (operation は文の根だけ) を OrderCheck が確かめる", True,
+     lambda: find(compiler("Order.cs"), r"\b(Acts|IsStable|TakesOperation|Faults|ReadsMembers|NeedsCheck|MayNeedCheck|WrittenInExpression)\b")
+     + [f"{COMPILER}/{n}: no such file" for n in ["OrderTables.cs", "OrderCheck.cs"] if not exists(COMPILER + "/" + n)]
+     + test_named("AnOperationThatIsNotTheWholeValueOfItsStatement_IsNotOfTheExitFormOfOrder")),
     ("no-lua-nodes", "Lua backend に由来する node (IlIife、IlTable、IlMultiAssign、IlRepeat) が無い", True,
      lambda: find(files(COMPILER, ".cs") + EMITTERS, r"\b(IlIife|IlTable|IlMultiAssign|IlRepeat)\b")),
     ("instantiate-depth", "instantiate が止まることは type argument の入れ子の深さの上限で保証し、超えたらその参照の位置の error にする", True,
@@ -577,7 +597,7 @@ PREDICATES = [
     ("places-one-entrance", "binder は bound tree の place (変数を表す node) を代入の先の入口 (Lvalues) でだけ作る", True,
      lambda: find([p for p in layer("binder") if not p.endswith("/Lvalues.cs")],
                   r"\bnew\s+(LocalPlace|ThisPlace|ThisValue|FieldPlace|StaticPlace|PropertyPlace|ElementPlace|IndexerPlace|DiscardPlace)\s*\(")),
-    ("instantiate-no-lookup", "instantiate は symbol table と conversion の表を引くが、name の lookup と overload resolution はしない", False,
+    ("instantiate-no-lookup", "instantiate は symbol table と conversion の表を引くが、name の lookup と overload resolution はしない", True,
      lambda: find(LOWERING, r"\b(Lookup|Overloads)\b")),
     ("relative-positions", "AST より後ろは位置を宣言か body の先頭からの相対で持ち、診断は位置の基準と一緒に持つ", False,
      lambda: find(layer("bound") + layer("flow") + layer("lowering") + layer("il"), r"\b(IlPos|SourceFile)\b")

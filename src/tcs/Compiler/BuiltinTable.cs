@@ -178,10 +178,12 @@ public enum BuiltinParam
     Value,
 }
 
-/// <summary>操作が何をするか。Pure は operand だけで値が決まり、fault せず、何も書かない。Operation は fault しうるか、何かを書くか、program の code を走らせる。</summary>
+/// <summary>操作が何をするか。Pure は operand だけで値が決まり、fault せず、何も書かない。ReadsHeap は書き込みが変えうるもの (null でない object の field) を読み、fault しない。
+/// Operation は fault しうるか、何かを書くか、program の code を走らせる。表の行は Pure か Operation で、ReadsHeap は order の effect の表 (OrderTables.cs) が node に与える。</summary>
 public enum Effect
 {
     Pure,
+    ReadsHeap,
     Operation,
 }
 

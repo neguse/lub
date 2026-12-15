@@ -308,6 +308,7 @@ public sealed class IlGen
         if (e is BoundNewCollection collection) return NewCollection(collection.Type);
         if (e is BoundNewArray array) return NewArray(array.Type.Elem, Expr(array.Length));
         if (e is BoundListCopy copy) return new IlCall(BuiltinOp.ListCopy, One(Expr(copy.Source)), null, null);
+        if (e is BoundCount count) return new IlLen(Expr(count.E), null, null);
         if (e is BoundOp op)
         {
             var args = new List<IlExpr>();

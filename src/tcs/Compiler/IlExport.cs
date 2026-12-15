@@ -706,7 +706,7 @@ public sealed class IlExporter
     // Everything the export turns into IL is a body the binder bound: a body of statements (a method, a constructor, an accessor, the top-level statements),
     // a body that is one expression (`=> e`), or an expression that is not in a body (the initial value of a field, the default value of a parameter).
     // Each goes bound tree → closed instance → desugar → order → copies → IL. With VerifyStages, the tree each pass gives is checked against its stage (BoundVerifier),
-    // and the exit forms of desugar (Desugar.Violation) and of order (Order.Violation).
+    // and the exit forms of desugar (Desugar.Violation) and of order (OrderCheck, after order and after copies).
     // One the binder refused has no IL (null)
     private IlBlock? Ordered(BoundBody body)
     {
@@ -731,16 +731,20 @@ public sealed class IlExporter
             return null;
         }
         var ordered = new Order(_function, body.ThisWrittenInExpression).Body(core);
-        var broken = VerifyStages ? Order.Violation(ordered) : "";
-        if (broken != "")
-        {
-            _internal.Add("order: " + broken);
-            return null;
-        }
-        if (!Verified(BoundStage.Ordered, ordered, BoundStage.Core, core)) return null;
+        if (!Verified(BoundStage.Ordered, ordered, BoundStage.Core, core) || !OrderHolds("order", ordered)) return null;
         var copied = new Copy(_function).Body(ordered);
-        if (!Verified(BoundStage.Explicit, copied, BoundStage.Ordered, ordered)) return null;
+        if (!Verified(BoundStage.Explicit, copied, BoundStage.Ordered, ordered) || !OrderHolds("copy", copied)) return null;
         return new IlGen(_il, body.File, body.Anchor).Block(copied);
+    }
+
+    // Whether the tree a pass gave has the exit form of the order pass (OrderCheck): the copy pass replaces a node only by one of the same effect, so it keeps it
+    private bool OrderHolds(string pass, BoundBlock tree)
+    {
+        if (!VerifyStages) return true;
+        var broken = OrderCheck.Violation(tree);
+        if (broken == "") return true;
+        _internal.Add(pass + ": " + broken);
+        return false;
     }
 
     // Whether the tree a pass gave has only kinds of its stage. A tree with another kind is a bug of the pass that made it: an internal error, and no IL.

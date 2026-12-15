@@ -42,20 +42,22 @@ public class LocalFactsTests
     private static LocalSym Local(BoundBody body, string name) => body.Locals.Concat(body.Lambdas.SelectMany(f => f.Locals)).Single(l => l.Name == name);
 
     [Fact]
-    public void ALocalWrittenOnlyByStatements_IsStable()
+    public void ALocalOnlyItsDeclarationWrites_IsNotWrittenAfterInit()
     {
-        var b = Local(Body(Bound(Program), "Statement"), "b");
-        Assert.False(b.WrittenInExpression);
-        Assert.False(b.CapturedAndWritten);
+        var body = Body(Bound(Program), "Statement");
+        Assert.False(Local(body, "c").WrittenAfterInit);
+        Assert.False(Local(body, "a").WrittenAfterInit);
+        Assert.False(Local(body, "c").CapturedAndWritten);
     }
 
     [Theory]
+    [InlineData("Statement", "b")]
     [InlineData("InExpression", "b")]
     [InlineData("OutArgument", "n")]
     [InlineData("Pattern", "s")]
-    public void ALocalAnExpressionWrites_IsWrittenInExpression(string method, string local)
+    public void ALocalAStatementOrAnExpressionWrites_IsWrittenAfterInit(string method, string local)
     {
-        Assert.True(Local(Body(Bound(Program), method), local).WrittenInExpression);
+        Assert.True(Local(Body(Bound(Program), method), local).WrittenAfterInit);
     }
 
     [Fact]
@@ -63,8 +65,9 @@ public class LocalFactsTests
     {
         var body = Body(Bound(Program), "Lambda");
         Assert.True(Local(body, "b").CapturedAndWritten);
-        Assert.False(Local(body, "b").WrittenInExpression);
+        Assert.True(Local(body, "b").WrittenAfterInit);
         Assert.False(Local(body, "r").CapturedAndWritten);
+        Assert.False(Local(body, "r").WrittenAfterInit);
         Assert.True(Local(body, "r").Captured);
     }
 
@@ -72,14 +75,14 @@ public class LocalFactsTests
     public void AMethodThatCanChangeAStruct_WritesTheVariableItIsCalledOn()
     {
         var c = Bound(Program);
-        // Get is readonly and Bump is a statement: s is stable in Struct
-        Assert.False(Local(Body(c, "Struct"), "s").WrittenInExpression);
+        // Bump can change s: it writes s, though as a statement
+        Assert.True(Local(Body(c, "Struct"), "s").WrittenAfterInit);
         // A value passed to a parameter is a copy: the call does not write s
-        Assert.False(Local(Body(c, "Mutating"), "s").WrittenInExpression);
-        // Next can change s, and it is called inside an expression
-        Assert.True(Local(Body(c, "Changing"), "s").WrittenInExpression);
+        Assert.False(Local(Body(c, "Mutating"), "s").WrittenAfterInit);
+        // Next can change s
+        Assert.True(Local(Body(c, "Changing"), "s").WrittenAfterInit);
         // x.ToString() of a struct argument may change it: a generic body counts it, whatever it is closed with
-        Assert.True(Local(Body(c, "Generic"), "x").WrittenInExpression);
+        Assert.True(Local(Body(c, "Generic"), "x").WrittenAfterInit);
     }
 
     [Fact]

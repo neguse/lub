@@ -124,6 +124,11 @@ public sealed class Copy : BoundRewriter
             var args = Passed(builtin.Args);
             return args == builtin.Args ? builtin : builtin with { Args = args };
         }
+        if (mapped is BoundOp op)
+        {
+            var args = Passed(op.Args);
+            return args == op.Args ? op : op with { Args = args };
+        }
         if (mapped is BoundTuple tuple)
         {
             var passed = Passed(tuple.Items);
