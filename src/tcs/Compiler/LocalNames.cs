@@ -3,77 +3,26 @@ using System.Collections.Generic;
 namespace Tcs;
 
 // IL names (IlName) of local bindings (local variables / parameters / foreach variables / pattern designations / lambda parameters).
-// The binder gives them when everything is bound: locals maps each declaration (by its first token) to the local it declares.
+// The bind of a body gives them when the body is bound: locals maps each declaration of the body (by its first token) to the local it declares.
 // A local keeps its C# name: IL names types by their paths and the receiver and the locals the compiler makes by names no identifier has (Names).
-// Pattern designations of one name in one member are forward-declared together, so each after the first gets `_2`, `_3`, ... that no identifier of the member has
+// Pattern designations of one name in one body are forward-declared together, so each after the first gets `_2`, `_3`, ... that no identifier of the member has
 public static class LocalNames
 {
-    // Assigns local names for all members of the file (including nested types) and for top-level statements.
-    // patterns are the declarations that are pattern designations. Most members have no two designations of one name: those keep every name, and only the others
+    // Assigns the names of the locals of one body. scope is the member the body is written in, or for top-level statements (statements) the compilation unit.
+    // patterns are the declarations that are pattern designations. Most bodies have no two designations of one name: those keep every name, and only the others
     // are walked for the order of their designations
-    public static void AssignUnit(SyntaxFile file, Dictionary<int, LocalSym> locals, HashSet<int> patterns)
+    public static void AssignBody(SyntaxFile file, Syntax scope, List<StmtSyntax>? statements, Dictionary<int, LocalSym> locals, HashSet<int> patterns)
     {
         var firsts = new List<int>();
         foreach (var kv in locals) firsts.Add(kv.Key);
-        firsts.Sort((x, y) => x - y);
-        var root = file.Root;
-        if (root.Members != null)
-        {
-            foreach (var m in root.Members) AssignMember(file, m, locals, patterns, firsts);
-        }
-        if (root.Statements != null && root.Statements.Count > 0)
-        {
-            // The scope of top-level statements is the whole compilation unit
-            var inScope = new List<int>();
-            foreach (var st in root.Statements) Within(firsts, st, inScope);
-            if (inScope.Count == 0) return;
-            if (!RenamesAny(inScope, locals, patterns)) return;
-            var collector = new DeclCollector(locals);
-            foreach (var st in root.Statements) collector.Collect(st);
-            Assign(file, root, collector.Decls, locals);
-        }
-    }
-
-    private static void AssignMember(SyntaxFile file, MemberSyntax m, Dictionary<int, LocalSym> locals, HashSet<int> patterns, List<int> firsts)
-    {
-        if (m is NamespaceSyntax ns)
-        {
-            if (ns.Members != null)
-            {
-                foreach (var x in ns.Members) AssignMember(file, x, locals, patterns, firsts);
-            }
-            return;
-        }
-        if (m is TypeDeclSyntax t)
-        {
-            // Positional parameters of a record are members (not handled here)
-            if (t.Members != null)
-            {
-                foreach (var x in t.Members) AssignMember(file, x, locals, patterns, firsts);
-            }
-            return;
-        }
-        if (m is EnumMemberSyntax) return;
-        var inScope = new List<int>();
-        Within(firsts, m, inScope);
-        if (inScope.Count == 0 || !RenamesAny(inScope, locals, patterns)) return;
+        if (firsts.Count == 0 || !RenamesAny(firsts, locals, patterns)) return;
         var collector = new DeclCollector(locals);
-        collector.Collect(m);
-        Assign(file, m, collector.Decls, locals);
-    }
-
-    // The declarations (by first token, of the sorted firsts) inside the tokens of scope
-    private static void Within(List<int> firsts, Syntax scope, List<int> into)
-    {
-        int lo = 0;
-        int hi = firsts.Count;
-        while (lo < hi)
+        if (statements != null)
         {
-            int mid = (lo + hi) / 2;
-            if (firsts[mid] < scope.First) lo = mid + 1;
-            else hi = mid;
+            foreach (var st in statements) collector.Collect(st);
         }
-        for (int i = lo; i < firsts.Count && firsts[i] <= scope.Last; i++) into.Add(firsts[i]);
+        else collector.Collect(scope);
+        Assign(file, scope, collector.Decls, locals);
     }
 
     // Gives each declaration of a scope its own name, and whether two of its pattern designations have one name (then Assign renames them, in the order of the tree)
@@ -167,7 +116,7 @@ public static class LocalNames
     {
         HashSet<string>? taken = null;
         foreach (var d in decls) locals[d.First].IlName = locals[d.First].Name;
-        // Pattern designations are forward-declared before the switch or if, so designations with the same name in the same member
+        // Pattern designations are forward-declared before the switch or if, so designations with the same name in the same body
         // (`case A x: ... case B x:`) get different names (the C backend looks up locals by name; T283)
         var patternNames = new List<string>();
         foreach (var d in decls)

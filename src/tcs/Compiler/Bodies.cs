@@ -3,6 +3,7 @@ using System.Collections.Generic;
 namespace Tcs;
 
 // The bodies of the program after binding, by the symbol each is the body of: what the binder gives the passes after it, next to the symbol table.
+// The constants pass writes the defaults and the values of the const fields; the session adds the result of the bind of each other site (Add)
 // A member of a closed generic type, and a closed generic method, has the bodies of the declaration it closes (Declared)
 public sealed class Bodies
 {
@@ -21,6 +22,37 @@ public sealed class Bodies
     public BoundBody? TopLevel;
     public TypeSym? TopLevelReturn;
     public SourceFile? TopLevelFile;
+
+    /// <summary>bind した site の body を、その site が何の body かで置く。</summary>
+    public void Add(BodyBind bound)
+    {
+        var site = bound.Site;
+        var m = site.Member;
+        if (bound.Params != null) Params[m!] = bound.Params;
+        if (bound.Body == null) return;
+        switch (site.Kind)
+        {
+            case SiteKind.Initial:
+            case SiteKind.HostInitial:
+                Initials[m!] = bound.Body;
+                break;
+            case SiteKind.Getter:
+                Getters[m!] = bound.Body;
+                break;
+            case SiteKind.Setter:
+                Setters[m!] = bound.Body;
+                break;
+            case SiteKind.Method:
+            case SiteKind.Ctor:
+                Of[m!] = bound.Body;
+                break;
+            case SiteKind.TopLevel:
+                TopLevel = bound.Body;
+                TopLevelReturn = bound.Returns;
+                TopLevelFile = site.File!.Source;
+                break;
+        }
+    }
 
     /// <summary>symbol s が閉じる宣言の symbol (program が宣言した symbol なら s 自身)。</summary>
     public static Symbol Declared(Symbol s)

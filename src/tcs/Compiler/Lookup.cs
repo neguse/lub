@@ -60,7 +60,7 @@ public sealed class Lookup
 
     private void Error(string code, string message, Syntax at) => _b.Error(code, message, at);
 
-    private void Refuse(Refusal r, Syntax at) => _c.Refuse(r, _b.File!, at);
+    private void Refuse(Refusal r, Syntax at) => _b.Out.Refuse(r, _b.File!, at);
 
     private static Found Group(List<Symbol> cands, bool extension)
     {
@@ -124,7 +124,7 @@ public sealed class Lookup
         var tsym = _names.LookupTypeByName(name, TypeArgCount(e), _b.Scope!);
         if (tsym != null)
         {
-            _c.UseLibrary(_b.File!, tsym.Decl);
+            _b.Out.UseLibrary(_b.File!, tsym.Decl);
             return new Found(RefKind.Type, tsym.Decl != null && e.TypeArgs != null ? _c.Interner.OfDecl(tsym.Decl, TypeArgsOf(e)) : tsym);
         }
         // Static members of using static types
@@ -175,7 +175,7 @@ public sealed class Lookup
         TypeDeclSym? t;
         if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(e.Name, TypeArgCount(e)), out t) && t.Outer == null)
         {
-            _c.UseLibrary(_b.File!, t);
+            _b.Out.UseLibrary(_b.File!, t);
             return new Found(RefKind.Type, _c.Interner.OfDecl(t, TypeArgsOf(e)));
         }
         if (_c.Namespaces.Contains(e.Name) || e.Name == "System" || e.Name == "TinySystem") return new Found(RefKind.Namespace, TypeSym.ErrorType);
@@ -261,13 +261,13 @@ public sealed class Lookup
             f.Sym = first;
             _b.UseOfHost(e, first, null, 0);
             // The host holds the values of host (--ref) enums (they may not be numbers). They are referenced by name instead of being folded to constants
-            if (!owner.IsRef) f.Const = _b.Decls.EnumValue(first);
+            if (!owner.IsRef) f.Const = _b.Consts.EnumValue(first);
             return f;
         }
         if (first.Kind == SymKind.Field)
         {
             f = new Found(RefKind.Field, first.Type);
-            if (first.IsConst) f.Const = _b.Decls.ConstOfField(first);
+            if (first.IsConst) f.Const = _b.Consts.ConstOfField(first);
         }
         else f = new Found(RefKind.Property, first.Type);
         f.Sym = first;
@@ -580,7 +580,7 @@ public sealed class Lookup
         if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(full, TypeArgCount(e)), out var td))
         {
             // A qualified name (`TinySystem.Linq.Enumerable`) is how a program uses a library without importing it
-            _c.UseLibrary(_b.File!, td);
+            _b.Out.UseLibrary(_b.File!, td);
             return new Found(RefKind.Type, _c.Interner.OfDecl(td, TypeArgsOf(e)));
         }
         TypeSym? st;

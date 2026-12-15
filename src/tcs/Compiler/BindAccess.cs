@@ -58,7 +58,7 @@ public sealed class AccessBinder
         if (!IsPlain(type)) _b.Refuse("name of type " + type.Name, type);
         // A const local is a local the program never writes. An out parameter is a local the body writes before it returns
         if (f.Kind == RefKind.Local) return new Operand(_b.Lvalues.Local(f.Local!, type, origin), type, f.Const);
-        if (f.Kind == RefKind.EnumMember && s != null && _b.Decls.Constant(s) != null) return new Operand(new BoundConst(ConstValue.OfInt(_b.Decls.Constant(s)!.I), type, origin), type, f.Const);
+        if (f.Kind == RefKind.EnumMember && s != null && _b.Consts.Constant(s) != null) return new Operand(new BoundConst(ConstValue.OfInt(_b.Consts.Constant(s)!.I), type, origin), type, f.Const);
         if (f.Kind == RefKind.Field || f.Kind == RefKind.Property)
         {
             if (f.Kind == RefKind.Property && IsAccessed(s))
@@ -77,13 +77,13 @@ public sealed class AccessBinder
     // A const field (not an enum member) whose value is known: a name of it is its value
     private bool IsConstant(Symbol? s)
     {
-        return s != null && s.IsConst && s.Kind != SymKind.EnumMember && _b.Decls.Constant(s) != null;
+        return s != null && s.IsConst && s.Kind != SymKind.EnumMember && _b.Consts.Constant(s) != null;
     }
 
     // A const field is its value: an int, a float, a bool or a string
     private BoundExpr Constant(Symbol s, TypeSym type, int origin)
     {
-        var c = _b.Decls.Constant(s)!;
+        var c = _b.Consts.Constant(s)!;
         if (s.Type.Kind == type.Kind)
         {
             if ((type.Kind == TypeKind.Int || type.Kind == TypeKind.Char || type.Kind == TypeKind.Byte) && c.Kind == ConstKind.Int) return new BoundConst(c, type, origin);
@@ -102,7 +102,7 @@ public sealed class AccessBinder
 
     public Operand Member(MemberAccessSyntax e, int origin)
     {
-        int diagMark = _c.Diags.Items.Count;
+        int diagMark = _b.Out.Diags.Items.Count;
         var recv = _b.Exprs.BindOpen(e.Receiver, null);
         return MemberOn(e, recv, true, diagMark, origin);
     }
@@ -140,7 +140,7 @@ public sealed class AccessBinder
             // Color Color rule (C# §12.8.7.2): for a value whose type has the same name as the value, static members of the type are looked up from the type
             recv = new Operand(new BoundTypeName(rt, recv.E.Pos), rt, null);
             // The diagnostic for referring to an instance member in a static context (CS0120) is withdrawn, since it is read as the type
-            if (recvFresh) _c.Diags.Truncate(diagMark);
+            if (recvFresh) _b.Out.Diags.Truncate(diagMark);
         }
         bool isStatic = recv.E is BoundTypeName;
         var chain = BinderState.Chain(recv.E);
@@ -218,7 +218,7 @@ public sealed class AccessBinder
         var recvNode = ma.Receiver;
         if (IsConstant(s)) return new Operand(Constant(s!, type, origin), type, f.Const);
         if (!IsPlain(type)) _b.Refuse("member of type " + type.Name, type);
-        if (s != null && s.Kind == SymKind.EnumMember && _b.Decls.Constant(s) != null) return new Operand(new BoundConst(ConstValue.OfInt(_b.Decls.Constant(s)!.I), type, origin), type, f.Const);
+        if (s != null && s.Kind == SymKind.EnumMember && _b.Consts.Constant(s) != null) return new Operand(new BoundConst(ConstValue.OfInt(_b.Consts.Constant(s)!.I), type, origin), type, f.Const);
         if (s != null && s.Builtin != "") return new Operand(BuiltinMember(ma, f, s, on, isStatic, origin), type, f.Const);
         if (f.Kind != RefKind.Field && f.Kind != RefKind.Property || s == null) return No("member", type, origin, f.Const);
         if (f.Kind == RefKind.Property && IsAccessed(s))
@@ -381,7 +381,7 @@ public sealed class AccessBinder
                 type = TypeSym.ByteType;
                 break;
             case TypeKind.String:
-                _c.Refuse(Refusal.Api("string.this[]" + Lookup.StringApiHint("this[]"), Reason.Runtime), _b.File!, e);
+                _b.Out.Refuse(Refusal.Api("string.this[]" + Lookup.StringApiHint("this[]"), Reason.Runtime), _b.File!, e);
                 _b.Exprs.Synthesize(idx);
                 return _b.Bad(TypeSym.ErrorType, origin);
             case TypeKind.Error:

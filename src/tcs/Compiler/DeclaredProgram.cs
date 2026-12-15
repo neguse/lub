@@ -29,17 +29,20 @@ public sealed class Compilation : DeclPlaces
     // Type resolution context per type declaration
     // Extension methods of static classes (by name)
     public Dictionary<string, List<Symbol>> Extensions = new Dictionary<string, List<Symbol>>();
-    // What the program names of the host (the types and members of --ref declarations), in the order binding found them
+    // What the program names of the host (the types and members of --ref declarations): what Declare found, then what the bind of each body found, in the order of the bodies
     public List<HostUse> HostUses = new List<HostUse>();
     // The libraries the program uses: those a source of the program imports with a using, and those a name written in a source or a --ref declaration resolves into.
     // Every library is declared, so that the symbol table does not depend on bodies; only these have their bodies bound and their declarations output.
     // This is what the program's text and binding found, not a part of the symbol table
     public readonly HashSet<SourceFile> UsedLibraries = new HashSet<SourceFile>();
+    // Where Declare reports: the diagnostics, the uses of the host and the libraries of the compile. The bind of a body reports into its own (Reports.Of)
+    public readonly Reports Reports;
 
     public Compilation(Identity ids)
     {
         Interner = new TypeTable(TypesByFullName);
         Ids = ids;
+        Reports = new Reports(this, Diags, HostUses, UsedLibraries);
     }
 
     // An error at the syntax at, which is written in file
@@ -119,20 +122,49 @@ public sealed class Compilation : DeclPlaces
 
     public SourceFile File(DeclRef d) => Files[d.File];
 
+    // Where a diagnostic at the declaration is reported
+    public int Pos(DeclRef d) => FileOf(d).Pos(Node(d));
+}
+
+// What resolving the names written in a file and binding report: the diagnostics, the types and members of the host named (HostUse), and the libraries the names resolve into.
+// Declare reports into those of the compile (Compilation.Reports). The bind of a body reports into its own (Of), which are a part of what the bind gives, and the session adds them to the compile's
+public sealed class Reports
+{
+    private readonly Compilation _c;
+    public readonly Diagnostics Diags;
+    public readonly List<HostUse> HostUses;
+    public readonly HashSet<SourceFile> Libraries;
+
+    public Reports(Compilation c, Diagnostics diags, List<HostUse> hostUses, HashSet<SourceFile> libraries)
+    {
+        _c = c;
+        Diags = diags;
+        HostUses = hostUses;
+        Libraries = libraries;
+    }
+
+    /// <summary>空の報告の先 (body の bind が自分の結果に持つもの)。</summary>
+    public static Reports Of(Compilation c) => new Reports(c, new Diagnostics(), new List<HostUse>(), new HashSet<SourceFile>());
+
+    // An error at the syntax at, which is written in file
+    public void Error(string code, string message, SyntaxFile file, Syntax at) => Diags.Error(code, message, file.Source, file.Pos(at));
+
+    public void Refuse(Refusal r, SyntaxFile file, Syntax at) => Diags.Refuse(r, file.Source, file.Pos(at));
+
+    // An error at the declaration at
+    public void Error(string code, string message, DeclRef at) => Diags.Error(code, message, _c.File(at), _c.Pos(at));
+
     // A name written in the file from resolves to the type decl: a library's type named in a source of the program, or in a --ref declaration whose values
     // the program receives (a tuple a host method returns), makes the program use that library. A name a library writes uses nothing
     public void UseLibrary(SyntaxFile from, TypeDeclSym? decl)
     {
         if (decl == null || from.Source.IsLibrary) return;
-        var file = File(decl.Decl);
-        if (file.IsLibrary) UsedLibraries.Add(file);
+        var file = _c.File(decl.Decl);
+        if (file.IsLibrary) Libraries.Add(file);
     }
 
     // A tuple of count elements written in the file from is a value of the library's System.ValueTuple
-    public void UseTuple(SyntaxFile from, int count) => UseLibrary(from, Interner.TupleDecl(count));
-
-    // Where a diagnostic at the declaration is reported
-    public int Pos(DeclRef d) => FileOf(d).Pos(Node(d));
+    public void UseTuple(SyntaxFile from, int count) => UseLibrary(from, _c.Interner.TupleDecl(count));
 }
 
 // A type or a member of the host (a --ref declaration) that the program names: where it is written, how deep the name is nested in what is written around it

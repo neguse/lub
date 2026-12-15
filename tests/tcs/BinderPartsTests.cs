@@ -73,11 +73,11 @@ public class BinderPartsTests
         public List<string> Codes(int mark)
         {
             var r = new List<string>();
-            for (int i = mark; i < C.Diags.Items.Count; i++) r.Add(C.Diags.Items[i].Code);
+            for (int i = mark; i < B.Out.Diags.Items.Count; i++) r.Add(B.Out.Diags.Items[i].Code);
             return r;
         }
 
-        public int Mark() => C.Diags.Items.Count;
+        public int Mark() => B.Out.Diags.Items.Count;
     }
 
     // ---- lookup ----

@@ -216,7 +216,7 @@ public static class Constants
         if (overflow || isLong)
         {
             // Runtime: integers are i32
-            b.C.Refuse(Refusal.Syntax("integer literal out of the int / uint range", Reason.Runtime), b.File!, e);
+            b.Out.Refuse(Refusal.Syntax("integer literal out of the int / uint range", Reason.Runtime), b.File!, e);
         }
         type = unsigned || big ? TypeSym.UIntType : TypeSym.IntType;
         // An L literal is long (in overload resolution, as in .NET, it does not match int overloads)
@@ -239,8 +239,8 @@ public static class Constants
             if (last == 'd' || last == 'D' || last == 'm' || last == 'M') digits = u.Slice(0, u.Length - 1).ToString();
             // Reject decimal and double literals (tcs numbers are i32 and f32)
             // Runtime: numbers are i32 and f32
-            if (last == 'm' || last == 'M') b.C.Refuse(Refusal.Syntax("DecimalLiteral", Reason.Runtime), b.File!, e);
-            else b.C.Refuse(Refusal.Syntax("DoubleLiteral (write a float literal with the f suffix)", Reason.Runtime), b.File!, e);
+            if (last == 'm' || last == 'M') b.Out.Refuse(Refusal.Syntax("DecimalLiteral", Reason.Runtime), b.File!, e);
+            else b.Out.Refuse(Refusal.Syntax("DoubleLiteral (write a float literal with the f suffix)", Reason.Runtime), b.File!, e);
         }
         float v = 0f;
         if (!float.TryParse(digits, out v)) b.Error("CS1013", "Invalid number", e);

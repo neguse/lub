@@ -163,13 +163,13 @@ public sealed class Session
                 return false;
             case PhaseConstants:
                 // The constants are made from the signatures, before any body is bound: the bodies only read them
-                _consts = Binder.Constants(_c!, _declarer!.TypeNames, _bodies!);
+                _consts = Constants(_c!, _declarer!.TypeNames, _bodies!);
                 _phase = PhaseBind;
                 return false;
             case PhaseBind:
-                var binder = new Binder(_c!, _declarer!.TypeNames, _consts!, _bodies!);
-                binder.BindAll();
-                AnalyzeFlow(_c!, binder.Flows);
+                var flows = new List<FlowBody>();
+                var binder = BindBodies(_c!, _declarer!.TypeNames, _consts!, _bodies!, flows);
+                AnalyzeFlow(_c!, flows);
                 if (KeepDeclarations) Binder = binder;
                 DropUnusedLibraries(_c!, _declareMark);
                 _phase = PhaseEmit;
@@ -253,6 +253,49 @@ public sealed class Session
                 if (Imports(userUsings, ns)) c.UsedLibraries.Add(syntax.Source);
             }
         }
+    }
+
+    /// <summary>
+    /// program の body を 1 つずつ bind し、結果を bodies と compile (診断、host の使用、使う library) に足す。flow を解析する body は flows に足す。
+    /// 各 bind は、宣言と定数とその層までの診断だけを読む。program の body の後に、それらが使う library の body を、最後に --ref の宣言の初期値を bind する。
+    /// </summary>
+    /// <summary>定数の pass: 表を作り、その報告を compile に足す。</summary>
+    public static ConstTable Constants(Compilation c, TypeNames names, Bodies bodies)
+    {
+        var output = Reports.Of(c);
+        var consts = Binder.Constants(c, names, bodies, output, new List<Diagnostic>(c.Diags.Items));
+        Add(c, output);
+        return consts;
+    }
+
+    public static Binder BindBodies(Compilation c, TypeNames names, ConstTable consts, Bodies bodies, List<FlowBody> flows)
+    {
+        var binder = new Binder(c, names, consts, bodies.Defaults);
+        var refused = new List<BodyRefusal>();
+        foreach (var site in binder.ProgramSites()) Take(c, bodies, binder.Bind(site), refused, flows);
+        binder.OneTopLevelUnit(c.Reports);
+        // The bodies of a library are bound when the program uses it, which the program's own bodies, bound by now, decide (Compilation.UsedLibraries)
+        foreach (var site in binder.LibrarySites(c.UsedLibraries)) Take(c, bodies, binder.Bind(site), refused, flows);
+        foreach (var site in binder.HostSites()) Take(c, bodies, binder.Bind(site), refused, flows);
+        // What the binds refused is reported when nothing the compile reported explains it
+        Binder.ReportRefused(refused, c.Diags.Items, c.Diags);
+        return binder;
+    }
+
+    // What the bind of one site gives goes to the bodies and to the compile
+    private static void Take(Compilation c, Bodies bodies, BodyBind bound, List<BodyRefusal> refused, List<FlowBody> flows)
+    {
+        bodies.Add(bound);
+        Add(c, bound.Reports);
+        foreach (var r in bound.Refused) refused.Add(r);
+        if (bound.Analyzed != null) flows.Add(bound.Analyzed);
+    }
+
+    private static void Add(Compilation c, Reports output)
+    {
+        foreach (var d in output.Diags.Items) c.Diags.Add(d);
+        foreach (var u in output.HostUses) c.HostUses.Add(u);
+        foreach (var f in output.Libraries) c.UsedLibraries.Add(f);
     }
 
     // The flow analysis (Flow.cs) of each body the binder gives for it. Flow says where in the body a diagnostic is (BoundPos.None for nowhere):

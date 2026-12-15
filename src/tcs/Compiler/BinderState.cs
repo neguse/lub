@@ -148,6 +148,26 @@ public enum JumpTarget
     OutsideLambda,
 }
 
+// The constants a bind reads. The bind of a body reads the table the constants pass made (Binder); the constants pass reads itself, and works a constant out when it is read first
+public interface ConstSource
+{
+    /// <summary>定数 s (const の field、enum の member、組み込みの型の定数) の値。値の無い定数は null。</summary>
+    ConstValue? Constant(Symbol s);
+
+    /// <summary>enum の member m の値。</summary>
+    ConstValue EnumValue(Symbol m);
+
+    /// <summary>const の field f の値 (値の無いものは null)。</summary>
+    ConstValue? ConstOfField(Symbol f);
+
+    /// <summary>parameter p に書いた default が値を持つか、その値 (p の型の定数。null は型の default の値)、default を bind した body。</summary>
+    bool HasDefault(ParamSym p);
+
+    ConstValue? Default(ParamSym p);
+
+    BoundBody? DefaultBody(ParamSym p);
+}
+
 /// <summary>body の temporary を作るもの。</summary>
 public interface TempSource
 {
@@ -155,8 +175,8 @@ public interface TempSource
 }
 
 // What the binder refused: the first thing of a statement of a body that has no bound node, and the statement (of the body's top level, or the expression of a body that is one)
-// (File, Start and End: where the statement is written)
-public sealed record BodyRefusal(Diagnostic Diagnostic, SourceFile File, int Start, int End);
+// (File, Start and End: where the statement is written). Failed: it has no node because of an error reported already, which the compile may have elsewhere (BinderState.Fail)
+public sealed record BodyRefusal(Diagnostic Diagnostic, SourceFile File, int Start, int End, bool Failed);
 
 // The state the parts of the binder share: where binding is (the type, the member, the scopes of locals, the lambda), the body being bound
 // (its temporaries, what was refused in it), and the parts themselves.
@@ -176,7 +196,10 @@ public sealed class BinderState : TempSource
     public readonly NewBinder News;
     public readonly PatternBinder Pats;
     public readonly StatementBinder Stmts;
-    public readonly Binder Decls;
+    // The constants binding reads: the table the constants pass made, or (in the constants pass) the pass, which works one out when it is read first
+    public readonly ConstSource Consts;
+    // Where the bind reports: its diagnostics, the host and the libraries it names
+    public readonly Reports Out;
 
     // ---- Where binding is ----
 
@@ -247,7 +270,7 @@ public sealed class BinderState : TempSource
         foreach (var sign in Facts.Signs)
         {
             // Only the sign of string.CompareOrdinal's value is guaranteed, so it can only be used as an operand of a comparison with 0
-            if (!sign.Compared) C.Refuse(Refusal.Syntax("CompareOrdinalValue", Reason.Semantic), sign.File, sign.Call);
+            if (!sign.Compared) Out.Refuse(Refusal.Syntax("CompareOrdinalValue", Reason.Semantic), sign.File, sign.Call);
         }
     }
 
@@ -267,10 +290,10 @@ public sealed class BinderState : TempSource
             bool name = x is NameSyntax;
             bool ok = x is DeclPatternSyntax || x is DiscardPatternSyntax || (x is NameSyntax discard && discard.Name == "_" && local == null)
                 || (name && local != null && !local.IsParam && !local.Captured);
-            if (!ok) C.Refuse(Refusal.Syntax("OutArgumentNotDeclaration", Reason.Runtime), f.File, a);
+            if (!ok) Out.Refuse(Refusal.Syntax("OutArgumentNotDeclaration", Reason.Runtime), f.File, a);
             else if (name && local != null)
             {
-                if (outLocals.Contains(local)) C.Refuse(Refusal.Syntax("OutArgumentDuplicate", Reason.Runtime), f.File, a);
+                if (outLocals.Contains(local)) Out.Refuse(Refusal.Syntax("OutArgumentDuplicate", Reason.Runtime), f.File, a);
                 else outLocals.Add(local);
             }
         }
@@ -294,7 +317,7 @@ public sealed class BinderState : TempSource
                 if (Subset.HoldsDouble(a)) held = true;
             }
         }
-        if (held) C.Refuse(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), File!, at);
+        if (held) Out.Refuse(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), File!, at);
     }
     // Where the body being bound starts, in its file: the anchor the positions of its nodes are relative to (BoundPos)
     public int Anchor;
@@ -307,11 +330,13 @@ public sealed class BinderState : TempSource
     // Binding a lambda to find what it returns: what it binds is dropped
     public bool Trial;
 
-    public BinderState(Compilation c, TypeNames names, Binder decls)
+    /// <summary>1 つの bind の状態: symbol table c、Declare が解決した名前 names、定数 consts を読み、output に報告する。</summary>
+    public BinderState(Compilation c, TypeNames names, ConstSource consts, Reports output)
     {
         C = c;
-        TypeNames = names;
-        Decls = decls;
+        TypeNames = names.ReportingTo(output);
+        Consts = consts;
+        Out = output;
         Exprs = new ExprBinder(this);
         Lookup = new Lookup(this);
         Access = new AccessBinder(this);
@@ -325,7 +350,7 @@ public sealed class BinderState : TempSource
         Stmts = new StatementBinder(this);
     }
 
-    public void Error(string code, string message, Syntax at) => C.Error(code, message, File!, at);
+    public void Error(string code, string message, Syntax at) => Out.Error(code, message, File!, at);
 
     // ---- Positions ----
 
@@ -395,7 +420,7 @@ public sealed class BinderState : TempSource
             if (sym.IsPrivate && !File!.Source.IsRef) Error("CS0122", "'" + sym.Owner.SelfType().FullDisplay() + "." + sym.Name + "' is inaccessible due to its protection level", at);
         }
         else if (type == null || type.Decl == null || !type.Decl.IsRef) return;
-        C.HostUses.Add(new HostUse(File!.Source, File.Pos(at), ExprDepth + deeper, sym, sym == null ? type : null));
+        Out.HostUses.Add(new HostUse(File!.Source, File.Pos(at), ExprDepth + deeper, sym, sym == null ? type : null));
     }
 
     // A static field or property the initial value being bound names
@@ -408,13 +433,15 @@ public sealed class BinderState : TempSource
     // ---- Refusals ----
 
     // The body being bound has something the bound tree has no node for (Semantic: no lowering of it is implemented). The first one of each statement of the body is kept, with where it is written
-    public void Refuse(string what)
+    public void Refuse(string what) => Keep(what, false);
+
+    private void Keep(string what, bool failed)
     {
         if (!RefusedHere && At != null)
         {
             if (Refused == null) Refused = new List<BodyRefusal>();
             var statement = Statement ?? At;
-            Refused.Add(new BodyRefusal(Diagnostic.Of(Refusal.Syntax(what, Reason.Semantic), File!.Source, File.Pos(At)), File.Source, File.Pos(statement), File.End(statement)));
+            Refused.Add(new BodyRefusal(Diagnostic.Of(Refusal.Syntax(what, Reason.Semantic), File!.Source, File.Pos(At)), File.Source, File.Pos(statement), File.End(statement), failed));
         }
         RefusedHere = true;
         Refusals++;
@@ -429,17 +456,9 @@ public sealed class BinderState : TempSource
     }
 
     // The body has something the bound tree has no node for because of an error reported already (C#'s error, or a refusal where the syntax was read or a type resolved):
-    // the body has no tree, and nothing more is said of it in its statement. Without an error that stops every output reported first, what has no node is refused
-    public void Fail(string what)
-    {
-        if (!C.Diags.StopsEveryOutput())
-        {
-            Refuse(what);
-            return;
-        }
-        RefusedHere = true;
-        Refusals++;
-    }
+    // the body has no tree, and nothing more is said of it in its statement. The error can be one another layer or another body reported, so the bind keeps what has no node,
+    // and it is reported only in a compile that has no error that stops every output (Binder.ReportRefused)
+    public void Fail(string what) => Keep(what, true);
 
     // Refuses what has no bound node, unless it is so because about is or has an error type: then the error that made it so was reported
     public void Refuse(string what, TypeSym about)
@@ -629,7 +648,7 @@ public sealed class BinderState : TempSource
     public void DeclareLocal(LocalSym l, Syntax at, bool typed)
     {
         // A local whose type the binder gave (var, a pattern's variable, a lambda's parameter) and that holds a double is refused where it is declared
-        if (!typed && !l.IsParam && Refusable && Subset.HoldsDouble(l.Type)) C.Refuse(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), File!, at);
+        if (!typed && !l.IsParam && Refusable && Subset.HoldsDouble(l.Type)) Out.Refuse(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), File!, at);
         // A discard declares no name, and neither does a name that is missing (the parser reported it)
         if (l.Name == "_" || l.Name == "") return;
         CheckClash(l.Name, at);

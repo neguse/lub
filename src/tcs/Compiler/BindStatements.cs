@@ -118,6 +118,56 @@ public sealed class StatementBinder
         _b.At = at;
     }
 
+    // The body of a local function, which is outside the subset: it is bound only for the diagnostics of the API and the syntax in it
+    private void UnsupportedLocalFunction(MethodSyntax fn)
+    {
+        var saveLocals = _b.Locals;
+        var saveReturn = _b.ReturnType;
+        var saveScope = _b.Scope;
+        var saveBreak = _b.BreakTarget;
+        var saveContinue = _b.ContinueTarget;
+        _b.Locals = new LocalScope(_b.Locals);
+        // Names inside a local function can hide outer locals, as in lambdas (C# 8)
+        _b.Locals.IsLambda = true;
+        _b.BreakTarget = JumpTarget.None;
+        _b.ContinueTarget = JumpTarget.None;
+        if (fn.TypeParams != null && _b.Scope != null)
+        {
+            var tps = new List<string>();
+            if (_b.Scope.MethodTypeParams != null)
+            {
+                foreach (var t in _b.Scope.MethodTypeParams) tps.Add(t);
+            }
+            foreach (var tp in fn.TypeParams) tps.Add(tp.Name);
+            _b.Scope = _b.Scope.WithMethodTypeParams(tps);
+        }
+        if (fn.Params != null)
+        {
+            foreach (var p in fn.Params)
+            {
+                var pt = p.Type != null ? _names.ResolveParamType(p.Type, _b.Scope!) : TypeSym.ErrorType;
+                var ls = new LocalSym(p.Name, pt);
+                ls.IsParam = true;
+                _b.Declare(p, ls, true);
+            }
+        }
+        var ret = _names.ResolveReturnType(fn.Return, _b.Scope!);
+        _b.ReturnType = ret;
+        // What the body is bound to is dropped: the statement it is declared by has no bound tree
+        var stats = new List<BoundStat>();
+        if (fn.Body != null && fn.Body.Block != null) Block(fn.Body.Block);
+        else if (fn.Body != null && fn.Body.Arrow != null)
+        {
+            if (ret.Kind == TypeKind.Void) _b.Exprs.ExprStatement(fn.Body.Arrow, BoundPos.None, stats);
+            else _b.Exprs.Check(fn.Body.Arrow, ret);
+        }
+        _b.Locals = saveLocals;
+        _b.ReturnType = saveReturn;
+        _b.Scope = saveScope;
+        _b.BreakTarget = saveBreak;
+        _b.ContinueTarget = saveContinue;
+    }
+
     private void StatementAt(StmtSyntax s, List<BoundStat> acc)
     {
         var origin = _b.Pos(s);
@@ -128,7 +178,7 @@ public sealed class StatementBinder
             // The parser refused the statement
             case UnsupportedSyntax refused:
                 _b.Fail("statement Unsupported");
-                if (refused.Function != null) _b.Decls.UnsupportedLocalFunction(refused.Function);
+                if (refused.Function != null) UnsupportedLocalFunction(refused.Function);
                 return;
             case LocalDeclSyntax local:
                 LocalDecl(local, origin, acc, true);
@@ -411,7 +461,7 @@ public sealed class StatementBinder
             elems = new List<TypeSym>();
             foreach (var p in vt.Decl.RecordParams) elems.Add(p.Type.Subst(vt.Args, null));
         }
-        else if (!vt.IsError) _c.Refuse(Refusal.Syntax("deconstruction of " + vt.Display(), Reason.Semantic), _b.File!, targets);
+        else if (!vt.IsError) _b.Out.Refuse(Refusal.Syntax("deconstruction of " + vt.Display(), Reason.Semantic), _b.File!, targets);
         if (elems != null && elems.Count != count && !HasErrorTarget(targets)) Error("CS8132", "Cannot deconstruct into " + count + " variables", targets);
         if (_b.Refusable) _b.RefuseDouble(targets, vt, null, null);
         var bound = new DeconstructTarget(targets);
@@ -486,7 +536,7 @@ public sealed class StatementBinder
                     bound.Items = new List<DeconstructTarget>();
                     if (et.Kind != TypeKind.Tuple || et.Args!.Count != count)
                     {
-                        if (!et.IsError && !HasErrorTarget(nested)) _c.Refuse(Refusal.Syntax("nested deconstruction of " + et.Display(), Reason.Semantic), _b.File!, tgt);
+                        if (!et.IsError && !HasErrorTarget(nested)) _b.Out.Refuse(Refusal.Syntax("nested deconstruction of " + et.Display(), Reason.Semantic), _b.File!, tgt);
                         return bound;
                     }
                     bound.Type = et;
@@ -758,7 +808,7 @@ public sealed class StatementBinder
                 over = TypeKind.Queue;
                 break;
             case TypeKind.String:
-                _c.Refuse(Refusal.Api("string.GetEnumerator" + Lookup.StringApiHint("GetEnumerator"), Reason.Runtime), _b.File!, s.Collection);
+                _b.Out.Refuse(Refusal.Api("string.GetEnumerator" + Lookup.StringApiHint("GetEnumerator"), Reason.Runtime), _b.File!, s.Collection);
                 break;
             case TypeKind.Error:
                 break;
@@ -779,7 +829,7 @@ public sealed class StatementBinder
         {
             // foreach (var (k, v) in dict) and sequences of tuples
             bool tupleElems = elem.Kind == TypeKind.Tuple && ct.Kind != TypeKind.Dict;
-            if (ct.Kind != TypeKind.Dict && !tupleElems) _c.Refuse(Refusal.Syntax("foreach deconstruction", Reason.Semantic), _b.File!, s);
+            if (ct.Kind != TypeKind.Dict && !tupleElems) _b.Out.Refuse(Refusal.Syntax("foreach deconstruction", Reason.Semantic), _b.File!, s);
             parts = new List<LocalSym>();
             for (int i = 0; i < s.Targets.Count; i++)
             {
