@@ -119,8 +119,9 @@ public record IlField(IlExpr Recv, IlRef Field, IlType? Ty, IlPos? Origin) : IlE
 // A place or a call that follows a reference takes its receiver through this node unless the receiver cannot be null (the order pass puts it, Compiler/Order.cs; the IL check requires it, Compiler/IlTypeCheck.cs)
 public record IlNonNull(IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// Element place: recv[idx]. PlusOne means a List / array index (idx stays 0-based as in C#; out of range faults), false means a Dictionary key.
-public record IlIndex(IlExpr Recv, IlExpr Idx, bool PlusOne, IlType? Ty, IlPos? Origin) : IlExpr;
+// An element of an array: recv[idx] (idx is 0-based as in C#; a null array and an index out of range fault). A place: it is read, and written as the target of an assignment.
+// An element of a List and the value of a key of a Dictionary are runtime operations (IlCall of ListGet, ListSet, DictGet, DictSet)
+public record IlIndex(IlExpr Recv, IlExpr Idx, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Length (List.Count / string.Length / array.Length)
 public record IlLen(IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;

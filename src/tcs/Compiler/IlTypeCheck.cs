@@ -231,8 +231,7 @@ public static class IlTypeCheck
         var recv = index.Recv.Ty;
         if (recv == null) return "index of null";
         recv = WithoutAnnotation(recv);
-        if (recv.Kind == IlTypeKind.Dict) return PlaceRule(recv.Args[0], index.Idx);
-        if (IsSequence(recv) || recv.Kind == IlTypeKind.String || recv.Kind == IlTypeKind.Utf8Bytes) return IsInteger(index.Idx.Ty) ? null : "index is " + Show(index.Idx.Ty);
+        if (recv.Kind == IlTypeKind.Array) return IsInteger(index.Idx.Ty) ? null : "index is " + Show(index.Idx.Ty);
         return "index of " + Show(recv);
     }
 

@@ -85,6 +85,8 @@
   X(CharIsLower, "i", "b", ch_lower)                                           \
   X(CharToUpper, "i", "i", ch_toupper)                                         \
   X(CharToLower, "i", "i", ch_tolower)                                         \
+  X(ListGet, "", "", 0)                                                        \
+  X(ListSet, "", "", 0)                                                        \
   X(ListAdd, "", "", 0)                                                        \
   X(ListInsert, "", "", 0)                                                     \
   X(ListRemoveAt, "", "", 0)                                                   \
@@ -100,6 +102,8 @@
   X(ListSortBy, "", "", 0)                                                     \
   X(ListVersion, "", "", 0)                                                    \
   X(ListCheck, "", "", 0)                                                      \
+  X(DictGet, "", "", 0)                                                        \
+  X(DictSet, "", "", 0)                                                        \
   X(DictAdd, "", "", 0)                                                        \
   X(DictRemove, "", "", 0)                                                     \
   X(DictContainsKey, "", "", 0)                                                \

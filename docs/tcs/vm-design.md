@@ -211,7 +211,7 @@ IL のノードのいくつかは、添字の写し方の印を持つ、List の
 | IL | VM での扱い |
 |---|---|
 | `IlLit` (literal の値: Null、Bool、Int、Float、String) | 型付きの定数 (`LDK` の bit、string の定数、`LDNULL`) にする。float の位置の Int は float の値にする |
-| `IlIndex.PlusOne` | 添字は 0 始まりのまま読む。範囲は命令が必ず検査する |
+| `IlIndex` (配列の要素) と `IlCall` の `ListGet`、`ListSet` | 添字は 0 始まりのまま読む。範囲は命令が必ず検査する |
 | `IlLen`、`IlCall` の `ListAdd` / `ListRemoveAt` / `ListClear` | List の長さと List の命令 (`LIST_LEN`、`LIST_ADD_*`、`LIST_REMOVE_AT`、`LIST_CLEAR`) |
 | `IlCall` の `DictClear` | runtime の clear の呼び出し |
 | `IlTemp` (1 度だけ読まれる一時の変数) | register を割り当てず、その operation を、読む所が値を欲しい register (呼び出しの引数の塊の slot、代入先の local、演算の operand) に直接書かせる。emitter は operation を走らせずに覚えておき、次のどちらか早い方で命令にする: その変数を読む所、または、ほかの命令か label を 1 つでも出す直前 (その場合は変数自身の register に置く)。どちらでも、変数の文と operation の間に、そこで走るはずのなかった命令は入らない。呼び出しの引数は何もしない式なので、覚えている変数を読む引数を先に、変数の順に書く |

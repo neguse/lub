@@ -32,7 +32,7 @@ public class IlGameCoreTests
         var array = IlNodes.Dump(methods[0].Body!);
         var list = IlNodes.Dump(methods[1].Body!);
         Assert.Contains("IlNewArray(\"float\", IlLit(Int, 2))", array);
-        Assert.Contains("IlAssign(IlIndex(IlVar(\"<p0>\"), IlLit(Int, 1), True), IlLit(Float, 2.0))", array);
+        Assert.Contains("IlAssign(IlIndex(IlVar(\"<p0>\"), IlLit(Int, 1)), IlLit(Float, 2.0))", array);
         Assert.Contains("IlNewList(\"float\")", list);
         Assert.Equal(2, list.Split("ListAdd").Length - 1);
     }

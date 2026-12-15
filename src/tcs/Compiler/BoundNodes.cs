@@ -3391,6 +3391,7 @@ public sealed class BoundVerifier
         if (node is ThisPlace) return;
         if (node is IndexerPlace indexerplaceNode)
         {
+            if (!(_stage == BoundStage.Bound || _stage == BoundStage.Closed || _stage == BoundStage.Core || _stage == BoundStage.Ordered)) Found(node);
             Walk(indexerplaceNode.Recv);
             Walk(indexerplaceNode.Index);
             return;

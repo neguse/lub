@@ -282,8 +282,8 @@ public sealed class IlGen
         }
         if (e is BoundMethodGroup group) return MethodGroupAs(group.Method, group.Type, new IlMethodGroup(il.Method(group.Method), null, null));
         if (e is BoundLambda function) return Lambda(function);
-        if (e is ElementPlace element) return Element(element.Recv.Type, Expr(element.Recv), Expr(element.Index));
-        if (e is IndexerPlace indexed) return Element(indexed.Recv.Type, Expr(indexed.Recv), Expr(indexed.Index));
+        // An element of an array (the elements of the other collections are runtime operations, BoundOp)
+        if (e is ElementPlace element) return IlTyping.Index(Expr(element.Recv), Expr(element.Index), null);
         if (e is BoundBuiltinMember member) return BuiltinMember(member.Member, member.Recv.Type, Expr(member.Recv))!;
         if (e is BoundBuiltinCall builtin) return Builtin(builtin);
         if (e is BoundFormat format)
@@ -735,15 +735,6 @@ public sealed class IlGen
             cur = cur.BaseClass;
         }
         return false;
-    }
-
-    // The IL of `recv[index]`, from the IL of the receiver (of type rt) and of the index
-    private static IlExpr Element(TypeSym? rt, IlExpr recv, IlExpr index)
-    {
-        if (TypeFacts.IsUtf8Bytes(rt)) return new IlCall(BuiltinOp.Utf8At, Two(recv, index), null, null);
-        // The Keys and the Values of a Dictionary are a List the runtime made (a foreach reads them by index)
-        bool plusOne = TypeFacts.IsList(rt) || TypeFacts.IsArray(rt) || TypeFacts.IsDictCollection(rt);
-        return IlTyping.Index(recv, index, plusOne, null);
     }
 
 

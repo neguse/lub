@@ -117,6 +117,9 @@ ROWS = [
     ('CharToLower', 'char', O, ('i', 'i', 'ch_tolower')),
 
     # List
+    # The element at an index (of a List, or of the Keys or the Values of a Dictionary), and its write: what `list[i]` reads and writes. They find an index out of range
+    ('ListGet', 'seq int', O, None),
+    ('ListSet', 'list int elem', O, None),
     ('ListAdd', 'list elem', O, None),
     ('ListInsert', 'list int elem', O, None),
     ('ListRemoveAt', 'list int', O, None),
@@ -135,6 +138,9 @@ ROWS = [
     ('ListCheck', 'list int int', O, None),
 
     # Dictionary
+    # The value of a key, which faults when the key is not there, and its write (which adds the key when it is not there): what `d[k]` reads and writes
+    ('DictGet', 'dict key', O, None),
+    ('DictSet', 'dict key value', O, None),
     ('DictAdd', 'dict key value', O, None),
     ('DictRemove', 'dict key', O, None),
     ('DictContainsKey', 'dict key', O, None),

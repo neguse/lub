@@ -627,7 +627,7 @@ public static class IlNodes
         if (node is IlIndex nIlIndex)
         {
             var n = nIlIndex;
-            return "IlIndex(" + Dump(n.Recv) + ", " + Dump(n.Idx) + ", " + (n.PlusOne ? "True" : "False") + ")";
+            return "IlIndex(" + Dump(n.Recv) + ", " + Dump(n.Idx) + ")";
         }
         if (node is IlLen nIlLen)
         {
@@ -1010,7 +1010,7 @@ public static class IlNodes
 public sealed class IlHash
 {
     // The format of the hash: gen-ilnodes.py derives it from the records and from how it hashes them, so a change of either changes every hash
-    public const int Format = 954906109;
+    public const int Format = 464818659;
     private readonly Hasher _h = new Hasher(Format);
     private readonly int _anchor;
     private readonly Dictionary<IlLabel, int> _labels = new Dictionary<IlLabel, int>();
@@ -1150,7 +1150,6 @@ public sealed class IlHash
         if (node is IlIndex nIlIndex)
         {
             _h.Int(4);
-            _h.Int(nIlIndex.PlusOne ? 1 : 0);
             Type(nIlIndex.Ty);
             Pos(nIlIndex.Origin);
             return;
