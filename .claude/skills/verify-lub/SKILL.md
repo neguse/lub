@@ -29,8 +29,8 @@ export LUB_TCS="dotnet $REPO/build-tcs/tcs.dll" LUB_CS_LIB=$REPO/cs-lib
 R=$(mktemp -d $REPO/.verify/<name>-XXXX)   # 証拠を置く directory
 ```
 
-- `LUB_TCS` を決めないと、lub は checkout の tcs を `dotnet run` で起こす。遅く、同時に動かすと tcs の build 同士がぶつかって失敗する。`LUB_CS_LIB` を決めないと、checkout の外や深い directory から起動したときに `cs-lib` が見つからず、`Vec3` や `Gfx` が無いという変換の error になる。
-- lub は**ゲームの directory で**起動する。ゲームは asset (`data/...`) を作業 directory から読むので、ほかの directory から起動すると shader が読めず、error も出さずにゲームが進まない。
+- `LUB_TCS` を決めないと、lub は checkout の tcs を `dotnet run` で起こす。遅く、同時に動かすと tcs の build 同士がぶつかって失敗する。配布版の lub は隣の tcs を使うので、これは checkout で動かすときだけ要る。`LUB_CS_LIB` は `lider_player` に要る: lub は実行ファイルの 1 つ上の directory の `cs-lib` を探すので、`lider/build/player/` にある player からは見つからず、`Vec3` や `Gfx` が無いという変換の error になる。
+- lub は**ゲームの directory で**起動する。ゲームは asset (`data/...`) を起動した directory からの相対 path で読む決まりなので (`docs/manual/09-io.md`)、ほかの directory から起動すると shader が読めず、error も出さずにゲームが進まない。
 
 最初の命令の答えが来たら使える状態になっている (lub は最初の変換が終わるまで命令を読まない)。
 
