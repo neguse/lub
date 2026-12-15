@@ -2,7 +2,8 @@
 # Linux only: run lub with a window on a private Xvfb display and send real X input with xdotool,
 # so the input goes the way a player's does (X server -> SDL -> OnEvent / Input.*), which --control skips.
 #   os-input.sh <run> <xdotool script> [<backend>]
-# Each line of the script is either the arguments of one xdotool command (WINDOW is replaced by lub's window)
+# Each line of the script is either the arguments of one xdotool command (WINDOW is replaced by lub's window; split on
+# blanks, no quotes or globs; not exec or behave, which start processes of their own)
 # or "sleep <seconds>", or "screenshot <name>" (the screen to <run>/proof/<name>.png); blank lines and "#" lines are skipped.
 # Writes <run>/proof/os-input.stdout (what the game printed), os-input.stderr and os-input.command (how lub was started).
 set -euo pipefail
@@ -16,6 +17,9 @@ projects=("$run"/game/*.csproj)
 entry="$(basename "${projects[0]}")"
 ready_timeout="${OS_INPUT_READY_TIMEOUT:-300}"
 step_timeout="${OS_INPUT_STEP_TIMEOUT:-60}"
+for t in "$ready_timeout" "$step_timeout"; do
+  [[ "$t" =~ ^[1-9][0-9]*$ ]] || { echo "os-input: OS_INPUT_READY_TIMEOUT and OS_INPUT_STEP_TIMEOUT are whole seconds, not '$t'" >&2; exit 1; }
+done
 
 unset WAYLAND_DISPLAY WAYLAND_SOCKET
 export XDG_RUNTIME_DIR="$run/xdg"
@@ -32,8 +36,9 @@ trap 'exit 130' INT
 trap 'exit 131' QUIT
 
 # -displayfd lets Xvfb pick a free display, so this never takes the user's display or another run's.
-# Its cwd is the run, so a leftover is found by cwd like the rest
-(cd "$run/xdg" && exec "${OWN[@]}" Xvfb -displayfd 5 -screen 0 1280x720x24 -nolisten tcp \
+# Its cwd is the run, so a leftover is found by cwd like the rest. It listens only on the abstract socket, so even a
+# killed Xvfb leaves no /tmp/.X11-unix file
+(cd "$run/xdg" && exec "${OWN[@]}" Xvfb -displayfd 5 -screen 0 1280x720x24 -nolisten tcp -nolisten unix \
   5>"$run/xdg/display" >"$proof/os-input.xvfb" 2>&1) &
 xvfb=$!
 for _ in $(seq 1 50); do [ -s "$run/xdg/display" ] && break; sleep 0.2; done
@@ -98,8 +103,13 @@ while IFS= read -r line || [ -n "$line" ]; do
     sleep\ *) step sleep "${line#sleep }"; continue ;;
     screenshot\ *) step import -window root "$proof/${line#screenshot }.png"; continue ;;
   esac
-  # shellcheck disable=SC2086
-  step xdotool ${line//WINDOW/$win}
+  # Words split on blanks, with no globs and no quotes, so the line is what xdotool gets
+  read -ra args <<<"${line//WINDOW/$win}"
+  case "${args[0]}" in
+    # They start processes of their own that would outlive the run
+    exec|behave|behave_screen_edge) echo "os-input: xdotool ${args[0]} is not allowed in a script" >&2; exit 1 ;;
+  esac
+  step xdotool "${args[@]}"
   sleep 0.2
 done <"$script"
 
