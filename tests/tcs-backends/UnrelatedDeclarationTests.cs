@@ -138,105 +138,21 @@ public class UnrelatedDeclarationTests
         return symbols;
     }
 
-    // The functions of a module by name (the reader of docs/tcs/vm-design.md §9.2)
+    // The functions of a module by name
     private static Dictionary<string, Code> Functions(byte[] module)
     {
-        var r = new Reader(module);
-        Assert.Equal(0x42534354, r.I32());
-        r.I32();
-        r.I32();
-        r.I32();
-        var strings = new List<string>();
-        for (int n = r.I32(), i = 0; i < n; i++) strings.Add(Encoding.UTF8.GetString(r.Bytes(r.I32())));
-        for (int n = r.I32(), i = 0; i < n; i++)
-        {
-            r.Bytes(r.I32());
-            r.U64();
-        }
-        var classFields = new List<int>();
-        int types = r.I32();
-        for (int i = 0; i < types; i++)
-        {
-            int kind = r.U8();
-            r.I32();
-            r.I32();
-            r.U8();
-            if (kind == 1 || kind == 2)
-            {
-                int fields = r.U16();
-                for (int k = 0; k < fields; k++)
-                {
-                    r.I32();
-                    r.U8();
-                    r.U16();
-                }
-                if (kind == 1)
-                {
-                    classFields.Add(fields);
-                    r.Bytes(2 * r.U16());
-                    r.Bytes(4 * r.U16());
-                }
-            }
-            else if (kind == 3 || kind == 5 || kind == 12 || kind == 13) r.Bytes(3);
-            else if (kind == 6) r.Bytes(6);
-            else if (kind == 7)
-            {
-                r.Bytes(3 * r.U16());
-                r.Bytes(3 * r.U16());
-            }
-            else if (kind == 10) r.U8();
-            else if (kind == 11) r.Bytes(8 * r.I32());
-        }
-        r.Bytes(8 * types);
-        foreach (var n in classFields) r.Bytes(8 * n);
-        r.Bytes(14 * r.I32());
-        r.Bytes(13 * r.I32());
-        r.Bytes(3 * r.I32());
-        r.Bytes(19 * r.I32());
         var functions = new Dictionary<string, Code>();
-        for (int n = r.I32(), i = 0; i < n; i++)
+        foreach (var f in new TcsbLayout(module).Functions)
         {
-            var name = strings[r.I32()];
-            r.I32();
-            r.I32();
-            r.U64();
-            int parameters = r.U16(), rets = r.U16(), regs = r.U16();
             var imports = new StringBuilder();
-            for (int k = r.U16(); k > 0; k--)
+            foreach (var i in f.Imports)
             {
-                int kind = r.U8();
-                imports.Append(kind).Append(':').Append(r.U64().ToString("x16"));
-                // An import of a field or a static names a leaf of it
-                if (kind == 2 || kind == 3) imports.Append('.').Append(r.U16());
+                imports.Append(i.Kind).Append(':').Append(i.Key.ToString("x16"));
+                if (i.Kind == 2 || i.Kind == 3) imports.Append('.').Append(i.Leaf);
                 imports.Append(' ');
             }
-            var registers = new StringBuilder().Append(parameters).Append(';');
-            for (int k = 0; k < regs + rets; k++) registers.Append(r.U8()).Append('/').Append(r.U16()).Append(' ');
-            for (int k = r.U16(); k > 0; k--) registers.Append(r.U8()).Append('/').Append(r.U16()).Append(' ');
-            var words = Convert.ToHexString(r.Bytes(8 * r.I32()));
-            r.Bytes(8 * r.I32());
-            functions[name] = new Code(words, registers.ToString(), imports.ToString(), functions.Count);
+            functions[f.Name] = new Code(Convert.ToHexString(module, f.CodeAt, 8 * f.CodeCount), f.Registers, imports.ToString(), functions.Count);
         }
         return functions;
-    }
-
-    private sealed class Reader(byte[] bytes)
-    {
-        private int _at;
-
-        public int U8() => bytes[_at++];
-
-        public int U16() => U8() | U8() << 8;
-
-        public int I32() => U16() | U16() << 16;
-
-        public ulong U64() => (uint)I32() | (ulong)(uint)I32() << 32;
-
-        public byte[] Bytes(int n)
-        {
-            var b = bytes[_at..(_at + n)];
-            _at += n;
-            return b;
-        }
     }
 }

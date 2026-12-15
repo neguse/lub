@@ -198,7 +198,7 @@
   X(TRACE)     /* --trace: marks that line #imm was passed (index into the     \
                   module's trace line table) */                                \
   X(TVAL) /* --trace: records assigned value leaf #b (register a) to value     \
-             location #c */
+             location #cx (c and x: 24 bits) */
 
 enum {
 #define TVM_OP_ENUM(name) TVM_OP_##name,

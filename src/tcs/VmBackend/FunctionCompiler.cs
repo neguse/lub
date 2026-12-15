@@ -783,7 +783,8 @@ public sealed class FunctionCompiler
         var v = Expr(target);
         if (_m.Fail.Failed || v.Regs.Count == 0 || v.Regs.Count > 64) return;
         int site = _m.Import(_f, VImport.TraceValue, _m.TraceValue(origin.File, origin.Line, origin.Col, label, v.Type, v.Regs.Count));
-        for (int k = 0; k < v.Regs.Count; k++) Emit(Op.TVAL, v.Regs[k], k, site);
+        // The location takes c and x (24 bits)
+        for (int k = 0; k < v.Regs.Count; k++) Emit(Op.TVAL, v.Regs[k], k, site & 0xFFFF, site >> 16);
     }
 
     // How the target is written in C# ("" for ones that cannot be read again).

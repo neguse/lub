@@ -655,6 +655,8 @@ public sealed class ModuleBuilder
         int i;
         if (_selectorIndex.TryGetValue(key, out i)) return i;
         i = _selectors.Count;
+        // CALLI holds the selector in its 16-bit c after loading
+        if (i > 0xFFFF) Fail.Limit("more than 65536 interface methods");
         _selectors.Add(new SelectorInfo(methodName, ft, key));
         _selectorIndex[key] = i;
         TypeIndex(ft);
@@ -700,6 +702,8 @@ public sealed class ModuleBuilder
         int i;
         if (_builtinIndex.TryGetValue(n, out i)) return i;
         i = _calls.Count;
+        // CALLR holds the entry in its 16-bit c after loading
+        if (i > 0xFFFF) Fail.Limit("more than 65536 runtime and host functions");
         _calls.Add(new RuntimeCall(false, n, ""));
         _builtinIndex[n] = i;
         return i;
@@ -711,6 +715,7 @@ public sealed class ModuleBuilder
         int i;
         if (_hostIndex.TryGetValue(name, out i)) return i;
         i = _calls.Count;
+        if (i > 0xFFFF) Fail.Limit("more than 65536 runtime and host functions");
         _calls.Add(new RuntimeCall(true, 0, name));
         _hostIndex[name] = i;
         return i;
@@ -791,7 +796,8 @@ public sealed class ModuleBuilder
         return Named(f, kind, of[leaf] - 1, entry, leaf);
     }
 
-    // The import of f for what key stands for in a kind (the entry, or a leaf of the entry); f names each at most once
+    // The import of f for what key stands for in a kind (the entry, or a leaf of the entry); f names each at most once. An import's number counts only
+    // the imports of its kind, so that the operands of one kind reach as many as their width holds whatever else the function names
     private int Named(FunctionDef f, int kind, int key, int entry, int leaf)
     {
         var by = _namedBy[kind];
@@ -802,13 +808,25 @@ public sealed class ModuleBuilder
             at.Add(0);
         }
         if (by[key] == f.Index + 1) return at[key];
-        int i = f.ImportKinds.Count;
+        int i = f.KindCounts[kind];
+        if (i > ImportLimit(kind)) Fail.Limit(f.Name + ": more than " + (ImportLimit(kind) + 1) + " imports of one kind");
+        f.KindCounts[kind] = i + 1;
         f.ImportKinds.Add(kind);
         f.ImportEntries.Add(entry);
         f.ImportLeaves.Add(leaf);
         by[key] = f.Index + 1;
         at[key] = i;
         return i;
+    }
+
+    // The largest number of an import of a kind, as its operand holds it (docs/tcs/vm-design.md §7.1): a type is also a register type, where 0xFFFF
+    // is no type, a trace value location takes c and x (24 bits), and a static, a string constant and a trace line are an immediate (32 bits)
+    private static int ImportLimit(int kind)
+    {
+        if (kind == VImport.Type) return 0xFFFE;
+        if (kind == VImport.TraceValue) return 0xFFFFFF;
+        if (kind == VImport.Static || kind == VImport.Const || kind == VImport.TraceLine) return 0x7FFFFFFE;
+        return 0xFFFF;
     }
 
     // ---- static ----
@@ -998,7 +1016,8 @@ public sealed class ModuleBuilder
         return index;
     }
 
-    /// <summary>Index of an assignment value location (#c of TVAL). One location written twice (an initial value in every constructor) is one entry.</summary>
+    /// <summary>Index of an assignment value location (TVAL names it, in its 24 bits of c and x). One location written twice (an initial value in every
+    /// constructor) is one entry.</summary>
     public int TraceValue(string path, int line, int col, string label, VType type, int leaves)
     {
         var site = new TraceValueSite(VmTrace.Normalize(path), line, col, label, type, leaves);
@@ -1006,6 +1025,7 @@ public sealed class ModuleBuilder
         int i;
         if (_traceValueIndex.TryGetValue(key, out i)) return i;
         i = _traceValues.Count;
+        if (i > 0xFFFFFF) Fail.Limit("more than 16777216 --trace value locations");
         _traceValues.Add(site);
         _traceValueKeys.Add(key);
         _traceValueIndex[key] = i;
@@ -1161,11 +1181,6 @@ public sealed class ModuleBuilder
                 Fail.Internal("function " + f.Name + " has no body");
                 return w;
             }
-            if (f.ImportKinds.Count > 0xFFFF)
-            {
-                Fail.Limit(f.Name + ": too many imports");
-                return w;
-            }
             VBytes.I32(w, Str(f.Name));
             VBytes.I32(w, Str(f.File));
             VBytes.I32(w, f.Print);
@@ -1175,7 +1190,7 @@ public sealed class ModuleBuilder
             VBytes.U16(w, f.Regs.Count);
             // The imports: a kind and the identity of the entry it names (a call is a runtime function or a host function), and the leaf inside it for a
             // field and a static
-            VBytes.U16(w, f.ImportKinds.Count);
+            VBytes.I32(w, f.ImportKinds.Count);
             for (int i = 0; i < f.ImportKinds.Count; i++)
             {
                 int kind = f.ImportKinds[i];

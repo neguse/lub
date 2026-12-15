@@ -172,15 +172,20 @@ static uint32_t fnv(uint32_t h, const char *text) {
   return h;
 }
 
-static uint32_t op_abi_hash(void) {
-  static const char *const names[] = {
+static const char *const op_names[] = {
 #define TVM_OP_NAME(name) #name,
-      TVM_OPS(TVM_OP_NAME)
+    TVM_OPS(TVM_OP_NAME)
 #undef TVM_OP_NAME
-  };
+};
+
+static const char *op_name(uint32_t op) {
+  return op < sizeof op_names / sizeof op_names[0] ? op_names[op] : "?";
+}
+
+static uint32_t op_abi_hash(void) {
   uint32_t h = 2166136261u;
-  for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
-    h = fnv(h, names[i]);
+  for (size_t i = 0; i < sizeof op_names / sizeof op_names[0]; i++) {
+    h = fnv(h, op_names[i]);
     h = fnv(h, ",");
   }
   return h;
@@ -318,7 +323,7 @@ typedef struct LoadKeys {
   uint64_t *consts, *types, *fields, *selectors, *calls, *statics, *funcs;
   uint32_t nconsts; /* the module's (the names of enum members come after) */
   uint32_t nfields;
-  uint16_t *nimports; /* per function */
+  uint32_t *nimports; /* per function */
   TvmImport **imports;
 } LoadKeys;
 
@@ -337,24 +342,46 @@ static void keys_free(LoadKeys *k, uint32_t nfuncs) {
   free(k->nimports);
 }
 
-/* Where an instruction names an import, and of which kind (-1: it names none).
-   *in_imm: the import is the immediate (else the c operand). An LDK with x = 1
-   loads a type (the enum a runtime function reads) as an i32 */
-static int import_kind(uint64_t ins, bool *in_imm) {
-  *in_imm = false;
+/* What each kind of import names, for the messages of link */
+static const char *const import_kind_names[IMPORT_KINDS] = {
+    "function",
+    "type",
+    "static",
+    "field",
+    "string constant",
+    "selector",
+    "runtime function",
+    "host function",
+    "--trace line location",
+    "--trace value location"};
+
+/* The kind an import's number counts among: a call names a runtime or a host
+ * function, numbered together */
+static int numbered_as(int kind) {
+  return kind == IMPORT_HOST ? IMPORT_BUILTIN : kind;
+}
+
+/* Where an instruction holds the number of an import */
+typedef enum { OPERAND_C, OPERAND_C24, OPERAND_IMM } OperandAt;
+
+/* Which kind of import an instruction names, and where it holds it (-1: it
+   names none). An LDK with x = 1 loads a type (the enum a runtime function
+   reads) as an i32. TVAL holds its value location in c and x (24 bits) */
+static int import_kind(uint64_t ins, OperandAt *at) {
+  *at = OPERAND_C;
   switch ((uint32_t)(ins & 0xFF)) {
   case TVM_OP_LDK:
-    *in_imm = true;
+    *at = OPERAND_IMM;
     return ins >> 56 == 1 ? IMPORT_TYPE : -1;
   case TVM_OP_LDSTR:
-    *in_imm = true;
+    *at = OPERAND_IMM;
     return IMPORT_CONST;
   case TVM_OP_LDS:
   case TVM_OP_STS:
-    *in_imm = true;
+    *at = OPERAND_IMM;
     return IMPORT_STATIC;
   case TVM_OP_TRACE:
-    *in_imm = true;
+    *at = OPERAND_IMM;
     return IMPORT_TRACE_LINE;
   case TVM_OP_NEW:
   case TVM_OP_NEWARR:
@@ -388,29 +415,54 @@ static int import_kind(uint64_t ins, bool *in_imm) {
   case TVM_OP_CALLI:
     return IMPORT_SELECTOR;
   case TVM_OP_TVAL:
+    *at = OPERAND_C24;
     return IMPORT_TRACE_VALUE;
   default:
     return -1;
   }
 }
 
-static bool map_all(KeyMap *m, const uint64_t *keys, uint32_t n) {
+/* The entry of each identity of a table. 0, or 1 when out of memory, or 2 with
+ * *dup set when two entries have one identity */
+static int map_all(KeyMap *m, const uint64_t *keys, uint32_t n, uint64_t *dup) {
   if (!keymap_init(m, n))
-    return false;
+    return 1;
   for (uint32_t i = 0; i < n; i++)
-    if (!keymap_put(m, keys[i], i))
-      return false;
-  return true;
+    if (!keymap_put(m, keys[i], i)) {
+      *dup = keys[i];
+      return 2;
+    }
+  return 0;
+}
+
+/* The imports of the function being linked, by kind: order lists them by the
+   kind they are numbered among (start[k] is where kind k begins, count[k] how
+   many it has), and res and owner hold what each resolved to: the entry, and
+   for a field leaf the leaf of the class and the class */
+typedef struct LinkImports {
+  uint32_t *order, *res;
+  uint16_t *owner;
+  uint32_t start[IMPORT_KINDS], count[IMPORT_KINDS];
+} LinkImports;
+
+/* The import that number n of kind names (UINT32_MAX when there is none) */
+static uint32_t numbered(const LinkImports *li, int kind, uint32_t n) {
+  int nk = numbered_as(kind);
+  return n < li->count[nk] ? li->order[li->start[nk] + n] : UINT32_MAX;
 }
 
 /* An import of the type of a register: the type's index */
-static bool link_info(TvmRegInfo *info, const TvmImport *imp,
-                      const uint32_t *res, uint16_t n) {
+static bool link_info(TvmVm *vm, const TvmProto *f, const char *what,
+                      uint32_t i, TvmRegInfo *info, const LinkImports *li) {
   if (info->kind != TVM_K_REF || info->type == TVM_NO_TYPE)
     return true;
-  if (info->type >= n || imp[info->type].kind != IMPORT_TYPE)
+  uint32_t at = numbered(li, IMPORT_TYPE, info->type);
+  if (at == UINT32_MAX) {
+    tvm_set_error(vm, "%s: %s %u names type import %u, but the function has %u",
+                  f->name, what, i, info->type, li->count[IMPORT_TYPE]);
     return false;
-  info->type = (uint16_t)res[info->type];
+  }
+  info->type = (uint16_t)li->res[at];
   return true;
 }
 
@@ -429,18 +481,19 @@ static bool link(TvmVm *vm, LoadKeys *k) {
   uint64_t *host_keys = (uint64_t *)calloc(cap, 8);
   uint32_t *builtin_at = (uint32_t *)calloc(cap, 4);
   uint32_t *host_at = (uint32_t *)calloc(cap, 4);
-  /* The entry of each import of the function being linked, and the class of a
-   * field leaf */
   uint32_t most = 1;
   for (uint32_t fi = 0; fi < vm->nfuncs; fi++)
     if (k->nimports[fi] > most)
       most = k->nimports[fi];
-  uint32_t *res = (uint32_t *)calloc(most, 4);
-  uint16_t *owner = (uint16_t *)calloc(most, 2);
+  LinkImports li;
+  memset(&li, 0, sizeof li);
+  li.order = (uint32_t *)calloc(most, 4);
+  li.res = (uint32_t *)calloc(most, 4);
+  li.owner = (uint16_t *)calloc(most, 2);
   uint32_t nf = 0, nbuiltins = 0, nhosts = 0;
   TvmDebug *d = vm->debug;
   if (!fields || !builtin_keys || !host_keys || !builtin_at || !host_at ||
-      !res || !owner) {
+      !li.order || !li.res || !li.owner) {
     tvm_set_error(vm, "out of memory");
     goto done;
   }
@@ -468,32 +521,71 @@ static bool link(TvmVm *vm, LoadKeys *k) {
       host_at[nhosts++] = i;
     }
   }
-  if (!map_all(&maps[IMPORT_FUNCTION], k->funcs, vm->nfuncs) ||
-      !map_all(&maps[IMPORT_TYPE], k->types, vm->ntypes) ||
-      !map_all(&maps[IMPORT_STATIC], k->statics, vm->nstatic_fields) ||
-      !map_all(&maps[IMPORT_FIELD], k->fields, nf) ||
-      !map_all(&maps[IMPORT_CONST], k->consts, k->nconsts) ||
-      !map_all(&maps[IMPORT_SELECTOR], k->selectors, vm->nselectors) ||
-      !map_all(&maps[IMPORT_BUILTIN], builtin_keys, nbuiltins) ||
-      !map_all(&maps[IMPORT_HOST], host_keys, nhosts) ||
-      !map_all(&maps[IMPORT_TRACE_LINE], d ? d->line_keys : NULL,
-               d && d->line_keys ? d->nlines : 0) ||
-      !map_all(&maps[IMPORT_TRACE_VALUE], d ? d->val_keys : NULL,
-               d && d->val_keys ? d->nvals : 0)) {
-    tvm_set_error(vm, "two entries of a table have one identity");
-    goto done;
+  const uint64_t *table_keys[IMPORT_KINDS] = {k->funcs,
+                                              k->types,
+                                              k->statics,
+                                              k->fields,
+                                              k->consts,
+                                              k->selectors,
+                                              builtin_keys,
+                                              host_keys,
+                                              d ? d->line_keys : NULL,
+                                              d ? d->val_keys : NULL};
+  uint32_t table_sizes[IMPORT_KINDS] = {vm->nfuncs,
+                                        vm->ntypes,
+                                        vm->nstatic_fields,
+                                        nf,
+                                        k->nconsts,
+                                        vm->nselectors,
+                                        nbuiltins,
+                                        nhosts,
+                                        d && d->line_keys ? d->nlines : 0,
+                                        d && d->val_keys ? d->nvals : 0};
+  for (int kind = 0; kind < IMPORT_KINDS; kind++) {
+    uint64_t dup = 0;
+    int mapped =
+        map_all(&maps[kind], table_keys[kind], table_sizes[kind], &dup);
+    if (mapped == 1) {
+      tvm_set_error(vm, "out of memory");
+      goto done;
+    }
+    if (mapped == 2) {
+      tvm_set_error(vm, "two entries of the %s table have the identity %016llx",
+                    import_kind_names[kind], (unsigned long long)dup);
+      goto done;
+    }
   }
   for (uint32_t fi = 0; fi < vm->nfuncs; fi++) {
     TvmProto *f = &vm->funcs[fi];
-    uint16_t n = k->nimports[fi];
+    uint32_t n = k->nimports[fi];
     const TvmImport *imp = k->imports[fi];
+    /* Number the imports within their kinds */
+    memset(li.count, 0, sizeof li.count);
     for (uint32_t i = 0; i < n; i++) {
-      uint32_t v = imp[i].kind < IMPORT_KINDS
-                       ? keymap_get(&maps[imp[i].kind], imp[i].key)
-                       : KEYMAP_NONE;
+      if (imp[i].kind >= IMPORT_KINDS) {
+        tvm_set_error(vm, "%s: import %u has kind %u, which names no table",
+                      f->name, i, imp[i].kind);
+        goto done;
+      }
+      li.count[numbered_as(imp[i].kind)]++;
+    }
+    for (uint32_t kind = 0, at = 0; kind < IMPORT_KINDS; kind++) {
+      li.start[kind] = at;
+      at += li.count[kind];
+    }
+    uint32_t placed[IMPORT_KINDS] = {0};
+    for (uint32_t i = 0; i < n; i++) {
+      int nk = numbered_as(imp[i].kind);
+      li.order[li.start[nk] + placed[nk]++] = i;
+    }
+    for (uint32_t i = 0; i < n; i++) {
+      uint32_t v = keymap_get(&maps[imp[i].kind], imp[i].key);
       if (v == KEYMAP_NONE) {
-        tvm_set_error(vm, "%s: import %u (kind %u) names no entry", f->name, i,
-                      imp[i].kind);
+        tvm_set_error(vm,
+                      "%s: import %u names the %s of identity %016llx, which "
+                      "the module does not have",
+                      f->name, i, import_kind_names[imp[i].kind],
+                      (unsigned long long)imp[i].key);
         goto done;
       }
       if (imp[i].kind == IMPORT_BUILTIN)
@@ -512,7 +604,7 @@ static bool link(TvmVm *vm, LoadKeys *k) {
                         vm->types[lf->type].fields[lf->field].name, lf->leaves);
           goto done;
         }
-        owner[i] = lf->type;
+        li.owner[i] = lf->type;
         v = lf->first + imp[i].leaf;
       } else if (imp[i].kind == IMPORT_STATIC) {
         /* The slot of the leaf */
@@ -528,65 +620,85 @@ static bool link(TvmVm *vm, LoadKeys *k) {
         }
         v = sf->slot + imp[i].leaf;
       }
-      res[i] = v;
+      li.res[i] = v;
     }
     for (uint32_t i = 0; i < f->nregs; i++)
-      if (!link_info(&f->regs[i], imp, res, n))
-        goto bad_function;
+      if (!link_info(vm, f, "register", i, &f->regs[i], &li))
+        goto done;
     for (uint32_t i = 0; i < f->nret; i++)
-      if (!link_info(&f->rets[i], imp, res, n))
-        goto bad_function;
+      if (!link_info(vm, f, "return value", i, &f->rets[i], &li))
+        goto done;
     for (uint32_t i = 0; i < f->ncaps; i++)
-      if (!link_info(&f->caps[i], imp, res, n))
-        goto bad_function;
+      if (!link_info(vm, f, "capture", i, &f->caps[i], &li))
+        goto done;
     for (uint32_t pc = 0; pc < f->ncode; pc++) {
       uint64_t ins = f->code[pc];
       uint32_t op = (uint32_t)(ins & 0xFF);
-      bool in_imm;
-      int kind = import_kind(ins, &in_imm);
+      OperandAt where;
+      int kind = import_kind(ins, &where);
       if (kind < 0)
         continue;
-      uint32_t at =
-          in_imm ? (uint32_t)(ins >> 24) : (uint32_t)(ins >> 40) & 0xFFFF;
-      if (at >= n || !(imp[at].kind == kind ||
-                       (kind == IMPORT_BUILTIN && imp[at].kind == IMPORT_HOST)))
-        goto bad_function;
-      uint32_t v = res[at];
+      uint32_t num = where == OPERAND_IMM   ? (uint32_t)(ins >> 24)
+                     : where == OPERAND_C24 ? (uint32_t)(ins >> 40)
+                                            : (uint32_t)(ins >> 40) & 0xFFFF;
+      uint32_t at = numbered(&li, kind, num);
+      if (at == UINT32_MAX) {
+        tvm_set_error(vm,
+                      "%s: instruction %u (%s) names %s import %u, but the "
+                      "function has %u",
+                      f->name, pc, op_name(op), import_kind_names[kind], num,
+                      li.count[numbered_as(kind)]);
+        goto done;
+      }
+      uint32_t v = li.res[at];
       if (kind == IMPORT_FIELD) {
         /* The object (a of a store, b of a load) is of the field's class */
         bool store = op >= TVM_OP_STF_I32 && op <= TVM_OP_STF_REF;
         uint32_t obj = (uint32_t)(ins >> (store ? 8 : 24)) & 0xFFFF;
         if (obj >= f->nregs || f->regs[obj].kind != TVM_K_REF ||
-            f->regs[obj].type != owner[at])
-          goto bad_function;
+            f->regs[obj].type != li.owner[at]) {
+          tvm_set_error(vm,
+                        "%s: instruction %u (%s) reads a field of %s from "
+                        "register %u, which does not hold one",
+                        f->name, pc, op_name(op), vm->types[li.owner[at]].name,
+                        obj);
+          goto done;
+        }
+      }
+      uint32_t most_value = where == OPERAND_IMM   ? UINT32_MAX
+                            : where == OPERAND_C24 ? 0xFFFFFFu
+                                                   : 0xFFFFu;
+      if (v > most_value) {
+        tvm_set_error(vm,
+                      "%s: instruction %u (%s) names %s %u, past the %u its "
+                      "operand holds",
+                      f->name, pc, op_name(op), import_kind_names[kind], v,
+                      most_value);
+        goto done;
       }
       if (op == TVM_OP_LDK)
         f->code[pc] = (ins & 0xFFFFFFull) | (uint64_t)v << 24;
-      else if (in_imm)
+      else if (where == OPERAND_IMM)
         f->code[pc] = (ins & 0xFFFFFFull) | (uint64_t)v << 24 |
                       (ins & 0xFF00000000000000ull);
-      else if (v > 0xFFFF)
-        goto bad_function;
+      else if (where == OPERAND_C24)
+        f->code[pc] = (ins & 0xFFFFFFFFFFull) | (uint64_t)v << 40;
       else
         f->code[pc] = (ins & ~(0xFFFFull << 40)) | (uint64_t)v << 40;
     }
-    continue;
-  bad_function:
-    tvm_set_error(vm, "%s: an operand or a register names no entry of its kind",
-                  f->name);
-    goto done;
   }
   ok = true;
 done:
   for (int i = 0; i < IMPORT_KINDS; i++)
     keymap_free(&maps[i]);
   free(fields);
-  free(owner);
+  free(li.order);
+  free(li.res);
+  free(li.owner);
   free(builtin_keys);
   free(host_keys);
   free(builtin_at);
   free(host_at);
-  free(res);
   return ok;
 }
 
@@ -767,7 +879,7 @@ static bool parse(TvmVm *vm, Reader *r, LoadKeys *k) {
     goto bad;
   vm->funcs = (TvmProto *)calloc(n ? n : 1, sizeof(TvmProto));
   k->funcs = (uint64_t *)calloc(n ? n : 1, sizeof(uint64_t));
-  k->nimports = (uint16_t *)calloc(n ? n : 1, sizeof(uint16_t));
+  k->nimports = (uint32_t *)calloc(n ? n : 1, sizeof(uint32_t));
   k->imports = (TvmImport **)calloc(n ? n : 1, sizeof(TvmImport *));
   if (!vm->funcs || !k->funcs || !k->nimports || !k->imports)
     goto bad;
@@ -782,7 +894,7 @@ static bool parse(TvmVm *vm, Reader *r, LoadKeys *k) {
     f->nret = rd_u16(r);
     f->nregs = rd_u16(r);
     /* What the code names: a kind and an identity each */
-    uint16_t ni = rd_u16(r);
+    uint32_t ni = rd_u32(r);
     if (!count_ok(r, ni, 9))
       goto bad;
     k->nimports[i] = ni;
@@ -1204,9 +1316,11 @@ static bool verify_proto(TvmVm *vm, TvmProto *f) {
       f->trace_self = (uint16_t)a;
       break;
     case TVM_OP_TVAL: {
-      if (!vm->debug || c >= vm->debug->nvals)
-        return vfail(&v, "trace value %u out of range", c);
-      const TvmTraceVal *tv = &vm->debug->vals[c];
+      /* The value location takes c and x */
+      uint32_t site = (uint32_t)(ins >> 40);
+      if (!vm->debug || site >= vm->debug->nvals)
+        return vfail(&v, "trace value %u out of range", site);
+      const TvmTraceVal *tv = &vm->debug->vals[site];
       if (b >= tv->nleaves || a >= f->nregs ||
           f->regs[a].kind != tvm_debug_val_leaf_kind(vm, tv, b))
         return vfail(&v, "trace value leaf does not match");
