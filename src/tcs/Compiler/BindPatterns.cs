@@ -619,7 +619,7 @@ public sealed class PatternBinder
         if (c == null || !IsPlain(input))
         {
             // A constant the parser kept nothing of (`o is ;`) was reported where it is
-            if (x is UnsupportedSyntax) _b.Fail("pattern constant on " + input.Name);
+            if (x is MissingSyntax) _b.Fail("pattern constant on " + input.Name);
             else _b.Refuse("pattern constant on " + input.Name, value);
             return null;
         }

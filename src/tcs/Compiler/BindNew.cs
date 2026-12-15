@@ -378,7 +378,7 @@ public sealed class NewBinder
         if (init.Elems == null) return false;
         foreach (var e in init.Elems)
         {
-            if (e is UnsupportedSyntax) return true;
+            if (e is MissingSyntax) return true;
         }
         return false;
     }

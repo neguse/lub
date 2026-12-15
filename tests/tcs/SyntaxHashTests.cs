@@ -43,6 +43,34 @@ public class SyntaxHashTests
         }
         """";
 
+    // Forms the parser reads into nodes and the tables after it refuse: each is kept with its parts
+    private const string RefusedForms = """
+        public static class R
+        {
+            public static System.Collections.Generic.IEnumerable<int> Items(int n)
+            {
+                try { n++; } catch (System.Exception e) when (e != null) { n--; } catch { } finally { n = 0; }
+                lock (Gate) { n++; }
+                using (var r = Open()) { n++; }
+                using var q = Open();
+                await using (Open()) { }
+                await foreach (var (a, b) in Pairs) { }
+                fixed (int* p = &n, z = null) { *p = 1; }
+                unsafe { n--; }
+                checked { n++; }
+                unchecked { n--; }
+                static int Twice<T>(int x) where T : class => x * 2;
+                await Twice<string>(n);
+            done:
+                if (n > 0) goto done;
+                switch (n) { case 1: goto case 2; case 2: goto default; default: break; }
+                yield return n;
+                yield break;
+                throw;
+            }
+        }
+        """;
+
     // The source files the corpus parses: tcs itself, the library it ships, the API and the sample programs
     private static List<string> Corpus()
     {
@@ -116,7 +144,7 @@ public class SyntaxHashTests
     [Fact]
     public void TriviaEdit_KeepsEverySyntaxHash()
     {
-        var texts = new List<string> { Forms };
+        var texts = new List<string> { Forms, RefusedForms };
         foreach (var path in Corpus()) texts.Add(File.ReadAllText(path));
         int decls = 0;
         foreach (var text in texts)

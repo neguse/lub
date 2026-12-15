@@ -71,10 +71,22 @@ public static class SyntaxNodes
         else if (node is OperatorSyntax) EachOperator((OperatorSyntax)node, f);
         else if (node is ArrayTypeSyntax) EachArrayType((ArrayTypeSyntax)node, f);
         else if (node is TupleTypeSyntax) EachTupleType((TupleTypeSyntax)node, f);
+        else if (node is PointerTypeSyntax) EachPointerType((PointerTypeSyntax)node, f);
         else if (node is DeconstructSyntax) EachDeconstruct((DeconstructSyntax)node, f);
         else if (node is DoSyntax) EachDo((DoSyntax)node, f);
         else if (node is TargetSyntax) EachTarget((TargetSyntax)node, f);
-        else if (node is UnsupportedSyntax) EachUnsupported((UnsupportedSyntax)node, f);
+        else if (node is GotoSyntax) EachGoto((GotoSyntax)node, f);
+        else if (node is LabeledSyntax) EachLabeled((LabeledSyntax)node, f);
+        else if (node is TrySyntax) EachTry((TrySyntax)node, f);
+        else if (node is CatchSyntax) EachCatch((CatchSyntax)node, f);
+        else if (node is ThrowSyntax) EachThrow((ThrowSyntax)node, f);
+        else if (node is LockSyntax) EachLock((LockSyntax)node, f);
+        else if (node is UsingStmtSyntax) EachUsingStmt((UsingStmtSyntax)node, f);
+        else if (node is FixedSyntax) EachFixed((FixedSyntax)node, f);
+        else if (node is UnsafeSyntax) EachUnsafe((UnsafeSyntax)node, f);
+        else if (node is CheckedBlockSyntax) EachCheckedBlock((CheckedBlockSyntax)node, f);
+        else if (node is YieldSyntax) EachYield((YieldSyntax)node, f);
+        else if (node is LocalFunctionSyntax) EachLocalFunction((LocalFunctionSyntax)node, f);
         else if (node is DefaultSyntax) EachDefault((DefaultSyntax)node, f);
         else if (node is NewArraySyntax) EachNewArray((NewArraySyntax)node, f);
         else if (node is ArrayInitSyntax) EachArrayInit((ArrayInitSyntax)node, f);
@@ -89,6 +101,7 @@ public static class SyntaxNodes
         else if (node is SwitchArmSyntax) EachSwitchArm((SwitchArmSyntax)node, f);
         else if (node is TupleSyntax) EachTuple((TupleSyntax)node, f);
         else if (node is TypeofSyntax) EachTypeof((TypeofSyntax)node, f);
+        else if (node is AwaitSyntax) EachAwait((AwaitSyntax)node, f);
         else if (node is CheckedSyntax) EachChecked((CheckedSyntax)node, f);
         else if (node is ElementsPatternSyntax) EachElementsPattern((ElementsPatternSyntax)node, f);
         else if (node is RelPatternSyntax) EachRelPattern((RelPatternSyntax)node, f);
@@ -532,6 +545,11 @@ public static class SyntaxNodes
         foreach (var x in node.Elems) f(x);
     }
 
+    private static void EachPointerType(PointerTypeSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Elem);
+    }
+
     private static void EachDeconstruct(DeconstructSyntax node, System.Action<Syntax> f)
     {
         if (node.Targets != null)
@@ -552,9 +570,75 @@ public static class SyntaxNodes
         if (node.Type != null) f(node.Type);
     }
 
-    private static void EachUnsupported(UnsupportedSyntax node, System.Action<Syntax> f)
+    private static void EachGoto(GotoSyntax node, System.Action<Syntax> f)
     {
-        if (node.Function != null) f(node.Function);
+        if (node.Case != null) f(node.Case);
+    }
+
+    private static void EachLabeled(LabeledSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Stmt);
+    }
+
+    private static void EachTry(TrySyntax node, System.Action<Syntax> f)
+    {
+        f(node.Block);
+        if (node.Catches != null)
+        {
+            foreach (var x in node.Catches) f(x);
+        }
+        if (node.Finally != null) f(node.Finally);
+    }
+
+    private static void EachCatch(CatchSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Type != null) f(node.Type);
+        if (node.Filter != null) f(node.Filter);
+        f(node.Block);
+    }
+
+    private static void EachThrow(ThrowSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Value != null) f(node.Value);
+    }
+
+    private static void EachLock(LockSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Value);
+        f(node.Body);
+    }
+
+    private static void EachUsingStmt(UsingStmtSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Decl != null) f(node.Decl);
+        if (node.Value != null) f(node.Value);
+        if (node.Body != null) f(node.Body);
+    }
+
+    private static void EachFixed(FixedSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Decl);
+        f(node.Body);
+    }
+
+    private static void EachUnsafe(UnsafeSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Block);
+    }
+
+    private static void EachCheckedBlock(CheckedBlockSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Block);
+    }
+
+    private static void EachYield(YieldSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Value != null) f(node.Value);
+    }
+
+    private static void EachLocalFunction(LocalFunctionSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Function);
     }
 
     private static void EachDefault(DefaultSyntax node, System.Action<Syntax> f)
@@ -652,6 +736,11 @@ public static class SyntaxNodes
         f(node.Type);
     }
 
+    private static void EachAwait(AwaitSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Operand);
+    }
+
     private static void EachChecked(CheckedSyntax node, System.Action<Syntax> f)
     {
         f(node.Inner);
@@ -720,8 +809,8 @@ public static class SyntaxNodes
         if (node is PredefTypeSyntax predeftypeNode) return predeftypeNode.First;
         if (node is ParamSyntax paramNode) return paramNode.Head;
         if (node is NullLiteralSyntax nullliteralNode) return nullliteralNode.First;
-        if (node is UnsupportedSyntax unsupportedNode) return unsupportedNode.AtToken;
         if (node is ExprSyntax) return node.First;
+        if (node is LocalFunctionSyntax localfunctionNode) return localfunctionNode.NameToken;
         if (node is StmtSyntax) return node.First;
         if (node is MethodSyntax methodNode) return methodNode.Head;
         if (node is TypePatternSyntax typepatternNode) return At(typepatternNode.Type);
@@ -812,12 +901,25 @@ public static class SyntaxNodes
         if (node is IndexerSyntax) return "IndexerSyntax";
         if (node is ArrayTypeSyntax) return "ArrayTypeSyntax";
         if (node is TupleTypeSyntax) return "TupleTypeSyntax";
+        if (node is PointerTypeSyntax) return "PointerTypeSyntax";
         if (node is DeconstructSyntax) return "DeconstructSyntax";
         if (node is DoSyntax) return "DoSyntax";
         if (node is TargetSyntax) return "TargetSyntax";
         if (node is DefaultLabelSyntax) return "DefaultLabelSyntax";
         if (node is EmptySyntax) return "EmptySyntax";
-        if (node is UnsupportedSyntax) return "UnsupportedSyntax";
+        if (node is GotoSyntax) return "GotoSyntax";
+        if (node is LabeledSyntax) return "LabeledSyntax";
+        if (node is TrySyntax) return "TrySyntax";
+        if (node is CatchSyntax) return "CatchSyntax";
+        if (node is ThrowSyntax) return "ThrowSyntax";
+        if (node is LockSyntax) return "LockSyntax";
+        if (node is UsingStmtSyntax) return "UsingStmtSyntax";
+        if (node is FixedSyntax) return "FixedSyntax";
+        if (node is UnsafeSyntax) return "UnsafeSyntax";
+        if (node is CheckedBlockSyntax) return "CheckedBlockSyntax";
+        if (node is YieldSyntax) return "YieldSyntax";
+        if (node is LocalFunctionSyntax) return "LocalFunctionSyntax";
+        if (node is MissingSyntax) return "MissingSyntax";
         if (node is FloatLiteralSyntax) return "FloatLiteralSyntax";
         if (node is DefaultSyntax) return "DefaultSyntax";
         if (node is NewArraySyntax) return "NewArraySyntax";
@@ -834,6 +936,7 @@ public static class SyntaxNodes
         if (node is SwitchArmSyntax) return "SwitchArmSyntax";
         if (node is TupleSyntax) return "TupleSyntax";
         if (node is TypeofSyntax) return "TypeofSyntax";
+        if (node is AwaitSyntax) return "AwaitSyntax";
         if (node is CheckedSyntax) return "CheckedSyntax";
         if (node is VarPatternSyntax) return "VarPatternSyntax";
         if (node is DiscardPatternSyntax) return "DiscardPatternSyntax";

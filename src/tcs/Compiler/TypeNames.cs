@@ -289,6 +289,13 @@ public sealed class TypeNames
                 }
             case TypeNameSyntax name:
                 return ResolveTypeName(name, scope);
+            case PointerTypeSyntax pointer:
+                {
+                    // Runtime: IL has no pointers
+                    ResolveType(pointer.Elem, scope);
+                    if (Refusable(scope.File)) _out.Refuse(Refusal.Syntax("PointerType", Reason.Runtime), scope.File, pointer);
+                    return TypeSym.ErrorType;
+                }
         }
         _out.Error("CS0246", "The type or namespace name could not be found", scope.File, n);
         return TypeSym.ErrorType;

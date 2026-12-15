@@ -340,7 +340,7 @@ public sealed class AccessBinder
     {
         foreach (var i in e.Indices)
         {
-            if (i is UnsupportedSyntax) return true;
+            if (i is MissingSyntax) return true;
         }
         return false;
     }

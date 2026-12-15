@@ -150,8 +150,15 @@ public sealed class ExprBinder
             Error("CS0622", "Can only use array initializer expressions to assign to array types", elements);
             return Bound(e, _b.Bad(TypeSym.ErrorType, _b.Pos(e)));
         }
+        // Runtime: one thread and no tasks. What it waits for binds for what it reports
+        if (e is AwaitSyntax waited)
+        {
+            _b.RefuseForm(e, "AwaitExpression", Reason.Runtime);
+            Synthesize(waited.Operand);
+            return new Operand(new BoundBad(TypeSym.ErrorType, _b.Pos(e)), TypeSym.ErrorType, null);
+        }
         // What the parser could not read, or read and refused: it reported it
-        if (e is UnsupportedSyntax unsupported) return Bound(e, _b.Bad(TypeSym.ErrorType, _b.Pos(unsupported)));
+        if (e is MissingSyntax missing) return Bound(e, _b.Bad(TypeSym.ErrorType, _b.Pos(missing)));
         Error("CS1525", "Invalid expression term", e);
         return Bound(e, _b.Bad(TypeSym.ErrorType, _b.Pos(e)));
     }
@@ -236,7 +243,8 @@ public sealed class ExprBinder
         if (e is SwitchExprSyntax) return "SwitchExpr";
         if (e is CheckedSyntax) return "Checked";
         if (e is TypeofSyntax) return "Typeof";
-        if (e is UnsupportedSyntax) return "Unsupported";
+        if (e is AwaitSyntax) return "Await";
+        if (e is MissingSyntax) return "Missing";
         return SyntaxNodes.Name(e);
     }
 
@@ -320,7 +328,7 @@ public sealed class ExprBinder
             if (built is BoundConversion taken && taken.Kind == BoundConversionKind.FromNullable && taken.E is BoundCompoundAssign) built = taken.E;
         }
         else if (IsStatementExpression(e)) built = _b.Val(op, e);
-        else if (e is UnsupportedSyntax) return;
+        else if (e is MissingSyntax) return;
         else
         {
             _b.Refuse("expression statement " + FormName(e), e);
@@ -333,7 +341,7 @@ public sealed class ExprBinder
     public void CheckStatementExpression(ExprSyntax e)
     {
         // Expressions outside the subset (throw expressions, await, etc.) are reported by syntax already
-        if (!IsStatementExpression(e) && !(e is UnsupportedSyntax)) Error("CS0201", "Only assignment, call, increment, decrement, and new object expressions can be used as a statement", e);
+        if (!IsStatementExpression(e) && !(e is MissingSyntax)) Error("CS0201", "Only assignment, call, increment, decrement, and new object expressions can be used as a statement", e);
     }
 
     // ---- Literals ----
@@ -866,7 +874,7 @@ public sealed class ExprBinder
     }
 
     // Whether e is an expression that can be a statement: an assignment, a call, ++ / --, or new (`x with { }` counts as a call)
-    private static bool IsStatementExpression(ExprSyntax e) => e is AssignSyntax || e is CallSyntax || e is WithSyntax || e is PostfixSyntax || e is PrefixSyntax || e is NewSyntax;
+    private static bool IsStatementExpression(ExprSyntax e) => e is AssignSyntax || e is CallSyntax || e is WithSyntax || e is PostfixSyntax || e is PrefixSyntax || e is NewSyntax || e is AwaitSyntax;
 
     /// <summary>lambda の parameter の数。</summary>
     public static int ParamCount(LambdaSyntax lambda) => lambda.Params != null ? lambda.Params.Count : 0;

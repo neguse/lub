@@ -355,13 +355,14 @@ public class DiagnosticTests
         Assert.Equal(expected, result.Errors);
     }
 
-    // A local function in the initializer of a for (which C# does not take there) is refused where it is read, and nothing more is said of it
+    // A local function in the initializer of a for, where C# declares only variables, is malformed text: its parameters are arguments of the declarator,
+    // reported where they start (CS1528, as Roslyn reports it), and the for is read on after its body, and nothing more is said of it
     [Fact]
-    public void LocalFunctionInForInitializer_IsRefusedOnly()
+    public void LocalFunctionInForInitializer_IsCS1528Only()
     {
         var source = "public static class P\n{\n    public static void Main()\n    {\n        for (int F() => 0;;;) { break; }\n    }\n}\n";
         var result = Checker.Check([source], ["A.cs"]);
-        Assert.Equal(["A.cs(5,18): error TCS1001: unsupported syntax: LocalFunctionStatement"], result.Errors);
+        Assert.Equal(["A.cs(5,19): error CS1528: Expected ; or = (cannot specify constructor arguments in declaration)"], result.Errors);
     }
 
     // Whitespace before the end of a format, and a character that is not whitespace in C# (U+200B, U+001F), are not trailing whitespace
@@ -676,12 +677,15 @@ public class DiagnosticTests
             }
             """]);
 
+        // The lock binds what it locks: `new object()` is left out of the subset too
         Assert.False(result.Success);
-        Assert.Equal(5, result.Errors.Count);
+        Assert.Equal(6, result.Errors.Count);
         Assert.Equal(4, result.Errors.Count(
             error => error.Contains("PartialTypeDeclaration")));
         Assert.Single(result.Errors,
             error => error.Contains("LockStatement"));
+        Assert.Single(result.Errors,
+            error => error.Contains("unsupported API: object"));
     }
 
     // nameof is a C# constant expression (identifier name), and both backends fold it into a string (T250)

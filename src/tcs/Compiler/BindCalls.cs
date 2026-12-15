@@ -30,14 +30,14 @@ public sealed class CallBinder
     // The number of arguments a call, a creation or a constructor initializer writes
     public static int ArgCount(List<ArgSyntax>? args) => args != null ? args.Count : 0;
 
-    // Whether an argument is an expression the parser kept nothing of (UnsupportedSyntax): one it could not read, as the missing one of `f(1,)`, or one it refused.
+    // Whether an argument is an expression the parser kept nothing of (MissingSyntax): one it could not read, as the missing one of `f(1,)`, or one it refused.
     // That was reported where it is, and the arguments have no count and no types to check the call against
     public static bool HasErrorArg(List<ArgSyntax>? args)
     {
         if (args == null) return false;
         foreach (var a in args)
         {
-            if (a.Value is UnsupportedSyntax) return true;
+            if (a.Value is MissingSyntax) return true;
         }
         return false;
     }

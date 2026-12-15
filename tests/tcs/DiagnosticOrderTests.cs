@@ -522,6 +522,80 @@ public class DiagnosticOrderTests
             result.Errors);
     }
 
+    // The statement table of the binder refuses each statement it has no row for where it is written. What the statement declares is declared (the variable of
+    // a using declaration in the rest of its block), and the statements and expressions inside it bind: their C# errors are those Roslyn reports, and a type the
+    // subset leaves out (the exception a catch or a throw names) is refused where it is written
+    [Fact]
+    public void TheStatementTable_RefusesWhatItHasNoRowFor_AndBindsWhatIsInIt()
+    {
+        var result = Checker.Check(["""
+            using System;
+            using System.Collections.Generic;
+            public class R { public void Dispose() { } }
+            public static class P
+            {
+                static readonly string Gate = "";
+                public static IEnumerable<int> Items(int n)
+                {
+                    yield return n;
+                    yield break;
+                }
+                public static async void Wait(int n)
+                {
+                    await n;
+                    await using (var r = new R()) { string f = 5; }
+                    await foreach (var x in Items(n)) { string g = x; }
+                }
+                public static int Run(int n)
+                {
+                    try { string a = 1; } catch (Exception e) when (e != null) { int b = ""; } finally { n++; }
+                    lock (Gate) { string c = 2; }
+                    using (var r = new R()) { string d = 3; }
+                    using var q = new R();
+                    q.Missing();
+                    checked { n = n + 1; }
+                    unchecked { n = n * 2; }
+                    unsafe { n--; }
+                    int Twice(int x) => x * 2;
+                    if (n > 3) goto done;
+                    n = Twice(n);
+                done:
+                    if (n < 0) throw new Exception("negative");
+                    return n;
+                }
+            }
+            """]);
+
+        Assert.Equal(
+            [
+                "(9,9): error TCS1001: unsupported syntax: YieldReturnStatement",
+                "(10,9): error TCS1001: unsupported syntax: YieldBreakStatement",
+                "(14,9): error TCS1001: unsupported syntax: AwaitExpression",
+                "(15,9): error TCS1001: unsupported syntax: AwaitExpression",
+                "(15,52): error CS0029: Cannot implicitly convert type 'int' to 'string'",
+                "(16,9): error TCS1001: unsupported syntax: AwaitExpression",
+                "(20,9): error TCS1001: unsupported syntax: TryStatement",
+                "(20,26): error CS0029: Cannot implicitly convert type 'int' to 'string'",
+                "(20,38): error TCS1002: unsupported API: System.Exception",
+                "(20,78): error CS0029: Cannot implicitly convert type 'string' to 'int'",
+                "(21,9): error TCS1001: unsupported syntax: LockStatement",
+                "(21,34): error CS0029: Cannot implicitly convert type 'int' to 'string'",
+                "(22,9): error TCS1001: unsupported syntax: UsingStatement",
+                "(22,46): error CS0029: Cannot implicitly convert type 'int' to 'string'",
+                "(23,9): error TCS1001: unsupported syntax: UsingDeclaration",
+                "(24,9): error CS1061: 'R' does not contain a definition for 'Missing'",
+                "(25,9): error TCS1001: unsupported syntax: CheckedStatement",
+                "(26,9): error TCS1001: unsupported syntax: UncheckedStatement",
+                "(27,9): error TCS1001: unsupported syntax: UnsafeStatement",
+                "(28,13): error TCS1001: unsupported syntax: LocalFunctionStatement",
+                "(29,20): error TCS1001: unsupported syntax: GotoStatement",
+                "(31,5): error TCS1001: unsupported syntax: LabeledStatement",
+                "(32,20): error TCS1001: unsupported syntax: ThrowStatement",
+                "(32,30): error TCS1002: unsupported API: System.Exception",
+            ],
+            result.Errors);
+    }
+
     // A C# error does not hide a refusal elsewhere: `tcs check` reports the `as` the binder has no node for beside it
     [Fact]
     public void ACSharpError_DoesNotHideARefusalElsewhere()

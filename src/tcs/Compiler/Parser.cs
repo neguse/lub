@@ -1357,7 +1357,7 @@ public sealed class Parser
                         return new DoSyntax(first, Last, body, cond);
                     }
                 case "for": return ForStatement();
-                case "foreach": return ForeachStatement();
+                case "foreach": return ForeachStatement(first, false);
                 case "break":
                     {
                         Advance();
@@ -1382,20 +1382,42 @@ public sealed class Parser
                     if (!IsSwitchExpressionStatement()) return SwitchStatement();
                     break;
                 case "throw":
-                case "try":
-                case "goto":
+                    {
+                        Advance();
+                        ExprSyntax? value = null;
+                        if (!IsP(";")) value = Expression();
+                        Expect(";");
+                        return new ThrowSyntax(first, Last, value);
+                    }
+                case "try": return TryStatement();
+                case "goto": return GotoStatement();
                 case "lock":
-                case "using":
-                case "fixed":
+                    {
+                        Advance();
+                        Expect("(");
+                        var value = Expression();
+                        Expect(")");
+                        var body = EmbeddedStatement();
+                        return new LockSyntax(first, Last, value, body);
+                    }
+                case "using": return UsingStatement(first, false);
+                case "fixed": return FixedStatement();
                 case "unsafe":
+                    if (!IsPAt(1, "{")) break;
+                    {
+                        Advance();
+                        var block = Block();
+                        return new UnsafeSyntax(first, Last, block);
+                    }
                 case "checked":
                 case "unchecked":
-                case "yield":
-                    if (CurText == "checked" || CurText == "unchecked")
                     {
-                        if (IsPAt(1, "(")) break;
+                        if (!IsPAt(1, "{")) break;
+                        bool isChecked = CurText == "checked";
+                        Advance();
+                        var block = Block();
+                        return new CheckedBlockSyntax(first, Last, isChecked, block);
                     }
-                    return UnsupportedStatement(CurText);
                 case "const":
                     {
                         Advance();
@@ -1405,14 +1427,13 @@ public sealed class Parser
                     }
             }
         }
-        // A labeled statement (`done: ...`, a goto target): report the label and read the statement
+        // A labeled statement (`done: ...`, a goto target)
         if (CurKind == TokenKind.Ident && IsPAt(1, ":"))
         {
-            Unsupported(Refusal.Syntax("LabeledStatement", Reason.Semantic), pos);
+            string label = _t.Text[Advance()];
             Advance();
-            Advance();
-            if (IsP("}")) return new EmptySyntax(_i, Last);
-            return Statement();
+            var labeled = IsP("}") ? new EmptySyntax(_i, Last) : Statement();
+            return new LabeledSyntax(first, Last, label, labeled);
         }
         // scoped local (a lifetime annotation for ref structs)
         if (IsContextual("scoped") && (IsIdentAt(1) || IsKwAt(1, "ref")))
@@ -1422,8 +1443,33 @@ public sealed class Parser
             Advance();
             return Statement();
         }
-        if (IsContextual("yield") && (IsKwAt(1, "return") || IsKwAt(1, "break"))) return UnsupportedStatement("yield");
-        if (IsContextual("await")) return UnsupportedStatement("await");
+        if (IsContextual("yield") && (IsKwAt(1, "return") || IsKwAt(1, "break")))
+        {
+            Advance();
+            bool isBreak = _t.Text[Advance()] == "break";
+            ExprSyntax? value = null;
+            if (!isBreak && !IsP(";")) value = Expression();
+            Expect(";");
+            return new YieldSyntax(first, Last, isBreak, value);
+        }
+        // `await using` and `await foreach` dispose and enumerate asynchronously
+        if (IsContextual("await") && IsKwAt(1, "using"))
+        {
+            Advance();
+            return UsingStatement(first, true);
+        }
+        if (IsContextual("await") && IsKwAt(1, "foreach"))
+        {
+            Advance();
+            return ForeachStatement(first, true);
+        }
+        // A statement that starts with `await` is an await expression (not the declaration of a local of a type named await)
+        if (IsContextual("await"))
+        {
+            var awaited = Expression();
+            Expect(";");
+            return new ExprStmtSyntax(first, Last, awaited);
+        }
         // ref local (outside the subset; the type is read without ref)
         if (IsKw("ref") && !IsPAt(1, "("))
         {
@@ -1441,13 +1487,13 @@ public sealed class Parser
             }
             _i = save;
         }
-        // static / async local function (skip the modifiers and report it the same as the declaration).
-        // A local variable takes neither modifier (C# has no static local), so each is CS0106 there
-        if ((IsKw("static") || IsContextual("async")) && !IsPAt(1, "."))
+        // static / async / unsafe local function (skip the modifiers and read the declaration).
+        // A local variable takes none of these modifiers (C# has no static local), so each is CS0106 there
+        if ((IsKw("static") || IsKw("unsafe") || IsContextual("async")) && !IsPAt(1, "."))
         {
             int save = _i;
             var modifiers = new List<int>();
-            while (IsKw("static") || IsContextual("async")) modifiers.Add(Advance());
+            while (IsKw("static") || IsKw("unsafe") || IsContextual("async")) modifiers.Add(Advance());
             if (IsLocalDeclarationStart())
             {
                 var decl = LocalDeclaration(false);
@@ -1481,7 +1527,7 @@ public sealed class Parser
         if (IsLocalDeclarationStart())
         {
             var decl = LocalDeclaration(false);
-            if (decl is UnsupportedSyntax) return decl;
+            if (decl is LocalFunctionSyntax) return decl;
             Expect(";");
             return decl;
         }
@@ -1586,7 +1632,7 @@ public sealed class Parser
                 {
                     // A target that is missing is an expression the parser could not read, as in the form without var
                     Error("CS1001", "Identifier expected");
-                    targets = Add(targets, (Syntax)new UnsupportedSyntax(t, Last, t, "", null));
+                    targets = Add(targets, (Syntax)new MissingSyntax(t, Last));
                 }
                 if (!Accept(",")) break;
             }
@@ -1620,98 +1666,92 @@ public sealed class Parser
         return false;
     }
 
-    // Names of statements outside the subset (matching Roslyn's SyntaxKind names)
-    private string StatementSyntaxName(string what)
-    {
-        switch (what)
-        {
-            case "using": return IsPAt(1, "(") ? "UsingStatement" : "UsingDeclaration";
-            case "yield": return IsKwAt(1, "break") ? "YieldBreakStatement" : "YieldReturnStatement";
-            case "await": return "AwaitExpression";
-            case "try": return "TryStatement";
-            case "throw": return "ThrowStatement";
-            case "goto": return "GotoStatement";
-            case "lock": return "LockStatement";
-            case "fixed": return "FixedStatement";
-            case "unsafe": return "UnsafeStatement";
-            case "checked": return "CheckedStatement";
-            case "unchecked": return "UncheckedStatement";
-        }
-        return what;
-    }
-
-    // Exceptions, tasks, monitors and pointers are not in the runtime (no exceptions: where .NET throws, the program faults). The others are not implemented
-    private static Reason StatementReason(string what)
-    {
-        switch (what)
-        {
-            case "await":
-            case "try":
-            case "throw":
-            case "lock":
-            case "fixed":
-            case "unsafe":
-                return Reason.Runtime;
-        }
-        return Reason.Semantic;
-    }
-
-    private UnsupportedSyntax UnsupportedStatement(string what)
+    // `try { } catch (T x) when (e) { } finally { }`
+    private TrySyntax TryStatement()
     {
         int first = _i;
-        Unsupported(Refusal.Syntax(StatementSyntaxName(what), StatementReason(what)), CurPos);
-        // The try block is read (syntax outside the subset inside it is reported too). It is not kept in the tree
-        if (what == "try" && IsPAt(1, "{"))
+        Advance();
+        var block = Block();
+        List<CatchSyntax>? catches = null;
+        while (IsKw("catch"))
+        {
+            int c = _i;
+            Advance();
+            TypeSyntax? type = null;
+            string name = "";
+            if (Accept("("))
+            {
+                type = Type();
+                if (IsIdent()) name = _t.Text[Advance()];
+                Expect(")");
+            }
+            ExprSyntax? filter = null;
+            if (IsContextual("when"))
+            {
+                Advance();
+                Expect("(");
+                filter = Expression();
+                Expect(")");
+            }
+            var handler = Block();
+            catches = Add(catches, new CatchSyntax(c, Last, type, name, filter, handler));
+        }
+        BlockSyntax? final = null;
+        if (AcceptKw("finally")) final = Block();
+        return new TrySyntax(first, Last, block, catches, final);
+    }
+
+    // `goto L;`, `goto case e;`, `goto default;`
+    private GotoSyntax GotoStatement()
+    {
+        int first = _i;
+        Advance();
+        string label = "";
+        ExprSyntax? value = null;
+        if (AcceptKw("case")) value = Expression();
+        else if (!AcceptKw("default")) label = ExpectIdent();
+        Expect(";");
+        return new GotoSyntax(first, Last, label, value);
+    }
+
+    // `using (T x = e) s`, `using (e) s` and `using T x = e;`, from first (the `await` of `await using`, or the `using`)
+    private UsingStmtSyntax UsingStatement(int first, bool isAwait)
+    {
+        Advance();
+        LocalDeclSyntax? decl = null;
+        ExprSyntax? value = null;
+        if (Accept("("))
+        {
+            int start = _i;
+            if (IsLocalDeclarationStart()) decl = LocalDeclarationOf(start, Type(), false);
+            else value = Expression();
+            Expect(")");
+            var body = EmbeddedStatement();
+            return new UsingStmtSyntax(first, Last, isAwait, decl, value, body);
+        }
+        int declFirst = _i;
+        decl = LocalDeclarationOf(declFirst, Type(), false);
+        Expect(";");
+        return new UsingStmtSyntax(first, Last, isAwait, decl, null, null);
+    }
+
+    // `fixed (T* p = e, q = f) s`
+    private FixedSyntax FixedStatement()
+    {
+        int first = _i;
+        Advance();
+        Expect("(");
+        int decl = _i;
+        var type = Type();
+        while (IsP("*"))
         {
             Advance();
-            Block();
-            while (IsKw("catch"))
-            {
-                Advance();
-                if (IsP("(")) SkipBalanced("(", ")");
-                if (IsContextual("when"))
-                {
-                    Advance();
-                    if (IsP("(")) SkipBalanced("(", ")");
-                }
-                if (!IsP("{")) break;
-                Block();
-            }
-            if (IsKw("finally"))
-            {
-                Advance();
-                if (IsP("{")) Block();
-            }
-            return new UnsupportedSyntax(first, Last, first, what, null);
+            type = new PointerTypeSyntax(type.First, Last, type);
         }
-        // Skip to the end of the statement
-        int depth = 0;
-        while (CurKind != TokenKind.End)
-        {
-            if (IsP("{")) depth++;
-            else if (IsP("}"))
-            {
-                if (depth == 0) break;
-                depth--;
-                if (depth == 0)
-                {
-                    Advance();
-                    if (IsKw("catch") || IsKw("finally"))
-                    {
-                        while (!IsP("{") && CurKind != TokenKind.End) Advance();
-                        continue;
-                    }
-                    break;
-                }
-            }
-            else if (IsP(";") && depth == 0)
-            {
-                Advance();
-                break;
-            }
-            Advance();
-        }
-        return new UnsupportedSyntax(first, Last, first, what, null);
+        var vars = LocalDeclarationOf(decl, type, false);
+        Expect(")");
+        var body = EmbeddedStatement();
+        return new FixedSyntax(first, Last, vars, body);
     }
 
     private bool IsLocalDeclarationStart()
@@ -1744,7 +1784,6 @@ public sealed class Parser
         int first = _i;
         var type = Type();
         int nameTok = _i;
-        int namePos = CurPos;
         string name = ExpectIdent();
         List<TypeParamSyntax>? localTypeParams = null;
         if (IsP("<"))
@@ -1762,16 +1801,35 @@ public sealed class Parser
         }
         if (IsP("("))
         {
-            // local function
-            Unsupported(Refusal.Syntax("LocalFunctionStatement", Reason.Semantic), namePos);
             int head = _i;
             var ps = Params();
             var constraints = Constraints(localTypeParams);
             var body = MethodBody();
-            // The body is bound only for the subset check (it is not emitted)
             var function = new MethodSyntax(first, Last, head, 0, null, type, name, localTypeParams, ps, constraints, body);
-            return new UnsupportedSyntax(first, Last, nameTok, "local function", function);
+            return new LocalFunctionSyntax(first, Last, nameTok, function);
         }
+        return Declarators(first, type, nameTok, name, isConst);
+    }
+
+    // The declaration of the locals of the type written from first, whose declarators start at the current token, where a local function cannot be declared
+    // (in a for, a using, a fixed). Parameters after the first name are reported where they start (as C# reads them, they are arguments of the declarator),
+    // and they are read with the body a local function would have
+    private LocalDeclSyntax LocalDeclarationOf(int first, TypeSyntax type, bool isConst)
+    {
+        int nameTok = _i;
+        string name = ExpectIdent();
+        if (IsP("("))
+        {
+            Error("CS1528", "Expected ; or = (cannot specify constructor arguments in declaration)");
+            Params();
+            if (IsP("=>") || IsP("{")) MethodBody();
+        }
+        return Declarators(first, type, nameTok, name, isConst);
+    }
+
+    // The declarators of a local declaration from first, whose first name (at nameTok) is read
+    private LocalDeclSyntax Declarators(int first, TypeSyntax type, int nameTok, string name, bool isConst)
+    {
         var vars = new List<VarDeclaratorSyntax>();
         ExprSyntax? firstInit = null;
         if (Accept("=")) firstInit = VariableInitializer();
@@ -1811,7 +1869,8 @@ public sealed class Parser
         List<StmtSyntax>? init = null;
         if (!IsP(";"))
         {
-            if (IsLocalDeclarationStart()) init = Add(init, LocalDeclaration(false));
+            int decl = _i;
+            if (IsLocalDeclarationStart()) init = Add(init, (StmtSyntax)LocalDeclarationOf(decl, Type(), false));
             else
             {
                 while (true)
@@ -1841,9 +1900,9 @@ public sealed class Parser
         return new ForSyntax(first, Last, init, cond, updates, body);
     }
 
-    private ForeachSyntax ForeachStatement()
+    // From first: the `await` of `await foreach`, or the `foreach`
+    private ForeachSyntax ForeachStatement(int first, bool isAwait)
     {
-        int first = _i;
         Advance();
         Expect("(");
         TypeSyntax? type = null;
@@ -1884,7 +1943,7 @@ public sealed class Parser
         var collection = Expression();
         Expect(")");
         var body = EmbeddedStatement();
-        return new ForeachSyntax(first, Last, type, name, isVar, targets, collection, body);
+        return new ForeachSyntax(first, Last, type, name, isVar, targets, collection, body, isAwait);
     }
 
     private SwitchSyntax SwitchStatement()
@@ -2069,7 +2128,7 @@ public sealed class Parser
         if (IsP("{")) block = Block();
         else value = Expression();
         // A lambda with a parameter that is missing (`(x,) => x`) has no parameter list to match a delegate with: it is an expression the parser kept nothing of, as a missing argument is
-        if (missing) return new UnsupportedSyntax(first, Last, first, "", null);
+        if (missing) return new MissingSyntax(first, Last);
         return new LambdaSyntax(first, Last, isStatic, ps, value, block);
     }
 
@@ -2221,10 +2280,10 @@ public sealed class Parser
         }
         if (IsContextual("await"))
         {
-            // Runtime: one thread and no tasks
-            Unsupported(Refusal.Syntax("AwaitExpression", Reason.Runtime), CurPos);
+            int first = _i;
             Advance();
-            return UnaryExpression();
+            var operand = UnaryExpression();
+            return new AwaitSyntax(first, Last, operand);
         }
         return PostfixExpression(PrimaryExpression());
     }
@@ -2286,7 +2345,7 @@ public sealed class Parser
                 else if (depth == 0 && (IsP(";") || IsP(","))) break;
                 Advance();
             }
-            return new UnsupportedSyntax(q, Last, q, "", null);
+            return new MissingSyntax(q, Last);
         }
         // global::X.Y in an expression is the name X.Y, which lookup reads after its `global::` (SyntaxFile.AliasQualifier)
         if (IsContextual("global") && IsPAt(1, "::") && IsIdentAt(2))
@@ -2336,7 +2395,7 @@ public sealed class Parser
         // A token that ends a statement or a list, separates its elements or starts a block is after the missing expression: it is left to what reads the construct around it,
         // so a list goes on past `,` and a body starts at `{`
         if (CurKind != TokenKind.End && !IsP(";") && !IsP(",") && !IsP(")") && !IsP("]") && !IsP("}") && !IsP("{")) Advance();
-        return new UnsupportedSyntax(first, Last, first, "", null);
+        return new MissingSyntax(first, Last);
     }
 
     // `<` in an expression: type arguments if it can be read as type arguments and is followed by a token allowed by the C# rules (null when it is not)
@@ -2466,7 +2525,7 @@ public sealed class Parser
                     {
                         AcceptKw("readonly");
                         UnaryExpression();
-                        return new UnsupportedSyntax(first, Last, first, "", null);
+                        return new MissingSyntax(first, Last);
                     }
                     // Element type and length of stackalloc T[n] { ... }
                     if (k == "stackalloc")
@@ -2477,7 +2536,7 @@ public sealed class Parser
                     if (IsP("(")) SkipBalanced("(", ")");
                     if (IsP("{")) SkipBalanced("{", "}");
                     if (k == "throw") UnaryExpression();
-                    return new UnsupportedSyntax(first, Last, first, "", null);
+                    return new MissingSyntax(first, Last);
                 }
         }
         if (IsPredefTypeName(k))
@@ -2488,7 +2547,7 @@ public sealed class Parser
         }
         // A keyword that starts no expression starts what follows it (a statement, a declaration, `else`): the missing expression is before it
         Error("CS1525", "Invalid expression term '" + k + "'");
-        return new UnsupportedSyntax(first, Last, first, "", null);
+        return new MissingSyntax(first, Last);
     }
 
     private ExprSyntax NewExpression()
@@ -2530,7 +2589,7 @@ public sealed class Parser
         {
             // A creation without the type it makes is an expression the parser could not read (not a target-typed `new()`)
             Error("CS1031", "Type expected");
-            return new UnsupportedSyntax(first, Last, first, "", null);
+            return new MissingSyntax(first, Last);
         }
         // `new T` needs an argument list or an initializer after it, so a ? right before one is the nullable suffix (`new int?()`), not a conditional
         if (IsP("?") && (IsPAt(1, "(") || IsPAt(1, "{")))

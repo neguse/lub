@@ -166,6 +166,9 @@ public sealed record NullableTypeSyntax(int First, int Last, TypeSyntax Elem) : 
 // `(int a, string b)`: each element is a ParamSyntax
 public sealed record TupleTypeSyntax(int First, int Last, List<ParamSyntax> Elems) : TypeSyntax;
 
+// `T*`, the type of the variables of a fixed statement
+public sealed record PointerTypeSyntax(int First, int Last, TypeSyntax Elem) : TypeSyntax;
+
 // ---- statements ----
 
 public sealed record BlockSyntax(int First, int Last, List<StmtSyntax>? Stmts) : StmtSyntax;
@@ -187,8 +190,8 @@ public sealed record DoSyntax(int First, int Last, StmtSyntax Body, ExprSyntax C
 // Init: a LocalDeclSyntax, or ExprStmtSyntax of each expression
 public sealed record ForSyntax(int First, int Last, List<StmtSyntax>? Init, ExprSyntax? Cond, List<ExprSyntax>? Updates, StmtSyntax Body) : StmtSyntax;
 
-// `foreach (T x in e)`; `foreach (var (a, b) in e)` (Var, Targets) and `foreach ((int a, int b) in e)` (Targets)
-public sealed record ForeachSyntax(int First, int Last, TypeSyntax? Type, string Name, bool Var, List<TargetSyntax>? Targets, ExprSyntax Collection, StmtSyntax Body) : StmtSyntax;
+// `foreach (T x in e)`; `foreach (var (a, b) in e)` (Var, Targets) and `foreach ((int a, int b) in e)` (Targets). Await: `await foreach`, which enumerates asynchronously
+public sealed record ForeachSyntax(int First, int Last, TypeSyntax? Type, string Name, bool Var, List<TargetSyntax>? Targets, ExprSyntax Collection, StmtSyntax Body, bool Await) : StmtSyntax;
 
 // A name a foreach deconstructs into, with its type when one is written
 public sealed record TargetSyntax(int First, int Last, TypeSyntax? Type, string Name) : Syntax;
@@ -209,10 +212,47 @@ public sealed record DefaultLabelSyntax(int First, int Last) : SwitchLabelSyntax
 
 public sealed record EmptySyntax(int First, int Last) : StmtSyntax;
 
-// What the parser read but keeps nothing of: a statement outside the subset (What: `try`, `goto`, ..., `local function` with the function),
-// and an expression it reported (What is ""). A local function is reported at its name (AtToken), the others at their first token
-// At: AtToken
-public sealed record UnsupportedSyntax(int First, int Last, int AtToken, string What, MethodSyntax? Function) : StmtSyntax, ExprSyntax;
+// `goto L;` (Label), `goto case e;` (Case) and `goto default;` (neither)
+public sealed record GotoSyntax(int First, int Last, string Label, ExprSyntax? Case) : StmtSyntax;
+
+// `L: s`. A label right before the end of its block labels an EmptySyntax that has no tokens
+public sealed record LabeledSyntax(int First, int Last, string Label, StmtSyntax Stmt) : StmtSyntax;
+
+// `try { } catch (T x) when (e) { } finally { }`
+public sealed record TrySyntax(int First, int Last, BlockSyntax Block, List<CatchSyntax>? Catches, BlockSyntax? Finally) : StmtSyntax;
+
+// `catch`, `catch (T)` and `catch (T x)` (Name is "" without a variable), with the filter `when (e)`
+public sealed record CatchSyntax(int First, int Last, TypeSyntax? Type, string Name, ExprSyntax? Filter, BlockSyntax Block) : Syntax;
+
+// `throw e;`, and `throw;` (Value null)
+public sealed record ThrowSyntax(int First, int Last, ExprSyntax? Value) : StmtSyntax;
+
+// `lock (e) s`
+public sealed record LockSyntax(int First, int Last, ExprSyntax Value, StmtSyntax Body) : StmtSyntax;
+
+// `using (T x = e) s` and `using (e) s`, and the declaration `using T x = e;`, which has no Body: Decl is the local declaration, Value the expression.
+// Await: `await using`, which disposes asynchronously
+public sealed record UsingStmtSyntax(int First, int Last, bool Await, LocalDeclSyntax? Decl, ExprSyntax? Value, StmtSyntax? Body) : StmtSyntax;
+
+// `fixed (T* p = e) s`
+public sealed record FixedSyntax(int First, int Last, LocalDeclSyntax Decl, StmtSyntax Body) : StmtSyntax;
+
+// `unsafe { }`
+public sealed record UnsafeSyntax(int First, int Last, BlockSyntax Block) : StmtSyntax;
+
+// `checked { }` (Checked) and `unchecked { }`
+public sealed record CheckedBlockSyntax(int First, int Last, bool Checked, BlockSyntax Block) : StmtSyntax;
+
+// `yield return e;`, and `yield break;` (Break)
+public sealed record YieldSyntax(int First, int Last, bool Break, ExprSyntax? Value) : StmtSyntax;
+
+// A local function, reported at its name
+// At: NameToken
+public sealed record LocalFunctionSyntax(int First, int Last, int NameToken, MethodSyntax Function) : StmtSyntax;
+
+// An expression the parser kept nothing of, which it reported: one it could not read (a missing operand or argument, a token that starts no expression,
+// a creation without its type), or one it read and refused
+public sealed record MissingSyntax(int First, int Last) : ExprSyntax;
 
 // ---- expressions ----
 
@@ -318,6 +358,9 @@ public sealed record ParenSyntax(int First, int Last, ExprSyntax Inner) : ExprSy
 public sealed record WithSyntax(int First, int Last, ExprSyntax Value, ExprSyntax Init) : ExprSyntax;
 
 public sealed record TypeofSyntax(int First, int Last, TypeSyntax Type) : ExprSyntax;
+
+// `await e`
+public sealed record AwaitSyntax(int First, int Last, ExprSyntax Operand) : ExprSyntax;
 
 // `checked(e)` (Checked) and `unchecked(e)`
 public sealed record CheckedSyntax(int First, int Last, bool Checked, ExprSyntax Inner) : ExprSyntax;
