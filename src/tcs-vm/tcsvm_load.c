@@ -728,12 +728,16 @@ static bool parse(TvmVm *vm, Reader *r, LoadKeys *k) {
   if (!count_ok(r, n, 4))
     goto bad;
   vm->strings = (char **)calloc(n ? n : 1, sizeof(char *));
+  if (!vm->strings)
+    goto oom;
   vm->nstrings = n;
   for (uint32_t i = 0; i < vm->nstrings && !r->bad; i++) {
     uint32_t len = rd_u32(r);
     if (!count_ok(r, len, 1))
       goto bad;
     vm->strings[i] = (char *)malloc(len + 1);
+    if (!vm->strings[i])
+      goto oom;
     memcpy(vm->strings[i], r->p, len);
     vm->strings[i][len] = '\0';
     r->p += len;
@@ -747,7 +751,7 @@ static bool parse(TvmVm *vm, Reader *r, LoadKeys *k) {
   vm->consts = (TvmString **)calloc(n ? n : 1, sizeof(TvmString *));
   k->consts = (uint64_t *)calloc(n ? n : 1, sizeof(uint64_t));
   if (!vm->consts || !k->consts)
-    goto bad;
+    goto oom;
   vm->nconsts = n;
   k->nconsts = n;
   for (uint32_t i = 0; i < vm->nconsts && !r->bad; i++) {
@@ -756,7 +760,7 @@ static bool parse(TvmVm *vm, Reader *r, LoadKeys *k) {
       goto bad;
     TvmString *s = (TvmString *)tvm_alloc_fixed(sizeof(TvmString) + len + 1);
     if (!s)
-      goto bad;
+      goto oom;
     vm->consts[i] = s;
     s->len = (int32_t)len;
     memcpy(STR_DATA(s), r->p, len);
@@ -778,6 +782,8 @@ static bool parse(TvmVm *vm, Reader *r, LoadKeys *k) {
   if (!count_ok(r, vm->ntypes, 8))
     goto bad;
   k->types = (uint64_t *)calloc(vm->ntypes ? vm->ntypes : 1, sizeof(uint64_t));
+  if (!k->types)
+    goto oom;
   for (uint32_t i = 0; i < vm->ntypes; i++) {
     k->types[i] = rd_u64(r);
     if (vm->types[i].tkind == TVM_T_CLASS)
@@ -786,6 +792,8 @@ static bool parse(TvmVm *vm, Reader *r, LoadKeys *k) {
   if (!count_ok(r, k->nfields, 8))
     goto bad;
   k->fields = (uint64_t *)calloc(k->nfields ? k->nfields : 1, sizeof(uint64_t));
+  if (!k->fields)
+    goto oom;
   for (uint32_t i = 0; i < k->nfields; i++)
     k->fields[i] = rd_u64(r);
   vm->type_ids =
@@ -794,22 +802,20 @@ static bool parse(TvmVm *vm, Reader *r, LoadKeys *k) {
       (uint32_t *)calloc(vm->ntypes ? vm->ntypes : 1, sizeof(uint32_t));
   vm->iface_checks = (TvmIfaceCheck *)calloc(vm->ntypes ? vm->ntypes : 1,
                                              sizeof(TvmIfaceCheck));
-  if (!vm->type_ids || !vm->enum_names || !vm->iface_checks) {
-    tvm_set_error(vm, "out of memory");
-    return false;
-  }
+  if (!vm->type_ids || !vm->enum_names || !vm->iface_checks)
+    goto oom;
   if (!tvm_bind_host_types(vm))
     return false;
-  if (!enum_name_consts(vm)) {
-    tvm_set_error(vm, "out of memory");
-    return false;
-  }
+  if (!enum_name_consts(vm))
+    goto oom;
 
   n = rd_u32(r);
   if (!count_ok(r, n, 14))
     goto bad;
   vm->selectors = (TvmSelector *)calloc(n ? n : 1, sizeof(TvmSelector));
   k->selectors = (uint64_t *)calloc(n ? n : 1, sizeof(uint64_t));
+  if (!vm->selectors || !k->selectors)
+    goto oom;
   vm->nselectors = n;
   for (uint32_t i = 0; i < n; i++) {
     vm->selectors[i].name = str_at(vm, rd_u32(r));
@@ -825,6 +831,8 @@ static bool parse(TvmVm *vm, Reader *r, LoadKeys *k) {
   vm->intrinsics =
       (const TvmIntrinsic **)calloc(n ? n : 1, sizeof(TvmIntrinsic *));
   k->calls = (uint64_t *)calloc(n ? n : 1, sizeof(uint64_t));
+  if (!vm->intrinsics || !k->calls)
+    goto oom;
   vm->nintrinsics = n;
   for (uint32_t i = 0; i < n && !r->bad; i++) {
     uint8_t kind = rd_u8(r);
@@ -854,8 +862,8 @@ static bool parse(TvmVm *vm, Reader *r, LoadKeys *k) {
     goto bad;
   vm->static_info = rd_infos(r, n);
   vm->statics = (TvmSlot *)calloc(n ? n : 1, sizeof(TvmSlot));
-  if (!vm->static_info)
-    goto bad;
+  if (!vm->static_info || !vm->statics)
+    goto failed;
   vm->nstatics = n;
   n = rd_u32(r);
   if (!count_ok(r, n, 19))
@@ -864,7 +872,7 @@ static bool parse(TvmVm *vm, Reader *r, LoadKeys *k) {
       (TvmStaticField *)calloc(n ? n : 1, sizeof(TvmStaticField));
   k->statics = (uint64_t *)calloc(n ? n : 1, sizeof(uint64_t));
   if (!vm->static_fields || !k->statics)
-    goto bad;
+    goto oom;
   vm->nstatic_fields = n;
   for (uint32_t i = 0; i < n; i++) {
     vm->static_fields[i].name = str_at(vm, rd_u32(r));
@@ -882,7 +890,7 @@ static bool parse(TvmVm *vm, Reader *r, LoadKeys *k) {
   k->nimports = (uint32_t *)calloc(n ? n : 1, sizeof(uint32_t));
   k->imports = (TvmImport **)calloc(n ? n : 1, sizeof(TvmImport *));
   if (!vm->funcs || !k->funcs || !k->nimports || !k->imports)
-    goto bad;
+    goto oom;
   vm->nfuncs = n;
   for (uint32_t i = 0; i < vm->nfuncs && !r->bad; i++) {
     TvmProto *f = &vm->funcs[i];
@@ -900,7 +908,7 @@ static bool parse(TvmVm *vm, Reader *r, LoadKeys *k) {
     k->nimports[i] = ni;
     k->imports[i] = (TvmImport *)calloc(ni ? ni : 1, sizeof(TvmImport));
     if (!k->imports[i])
-      goto bad;
+      goto oom;
     for (uint32_t m = 0; m < ni; m++) {
       TvmImport *imp = &k->imports[i][m];
       imp->kind = rd_u8(r);
@@ -913,17 +921,21 @@ static bool parse(TvmVm *vm, Reader *r, LoadKeys *k) {
     f->ncaps = rd_u16(r);
     f->caps = rd_infos(r, f->ncaps);
     if (!f->regs || !f->rets || !f->caps)
-      goto bad;
+      goto failed;
     f->ncode = rd_u32(r);
     if (!count_ok(r, f->ncode, 8))
       goto bad;
     f->code = (uint64_t *)calloc(f->ncode ? f->ncode : 1, sizeof(uint64_t));
+    if (!f->code)
+      goto oom;
     for (uint32_t k = 0; k < f->ncode; k++)
       f->code[k] = rd_u64(r);
     f->nlines = rd_u32(r);
     if (!count_ok(r, f->nlines, 8))
       goto bad;
     f->lines = (TvmLine *)calloc(f->nlines ? f->nlines : 1, sizeof(TvmLine));
+    if (!f->lines)
+      goto oom;
     for (uint32_t k = 0; k < f->nlines; k++) {
       f->lines[k].pc = rd_u32(r);
       f->lines[k].line = rd_u32(r);
@@ -933,11 +945,14 @@ static bool parse(TvmVm *vm, Reader *r, LoadKeys *k) {
   if (r->bad)
     goto bad;
   /* Per-function paths and --trace tables (tcsvm_debug.c) */
-  if (!tvm_debug_read(vm, r)) {
-    tvm_set_error(vm, "bad debug tables");
-    return false;
-  }
-  return true;
+  return tvm_debug_read(vm, r);
+failed:
+  /* rd_infos returns NULL for a truncated table and when out of memory */
+  if (r->bad)
+    goto bad;
+oom:
+  tvm_set_error(vm, "out of memory");
+  return false;
 bad:
   tvm_set_error(vm, "truncated or malformed .tcsb");
   return false;

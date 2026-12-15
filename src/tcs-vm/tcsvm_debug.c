@@ -60,17 +60,14 @@ static uint64_t rd_key(TcsReader *r) {
   return lo | (hi << 32);
 }
 
-bool tvm_debug_read(TvmVm *vm, TcsReader *r) {
-  TvmDebug *d = (TvmDebug *)calloc(1, sizeof(TvmDebug));
-  if (!d)
-    return false;
-  vm->debug = d;
-  if (r->p >= r->end) /* Module without the tables (old tcs) */
-    return true;
+/* Reads the tables; false when they are malformed */
+static bool read_tables(TvmVm *vm, TvmDebug *d, TcsReader *r, bool *oom) {
   uint32_t n = tcs_rd_u32(r);
   if (n != vm->nfuncs || !tcs_rd_count_ok(r, n, 4))
     return false;
   d->func_paths = (const char **)calloc(n ? n : 1, sizeof(char *));
+  if (!d->func_paths)
+    goto oom;
   for (uint32_t i = 0; i < n; i++)
     d->func_paths[i] = dstr(vm, tcs_rd_u32(r));
   n = tcs_rd_u32(r);
@@ -86,12 +83,11 @@ bool tvm_debug_read(TvmVm *vm, TcsReader *r) {
   d->prof_allocs = (uint32_t *)calloc(n ? n : 1, sizeof(uint32_t));
   d->prof_hit = (uint8_t *)calloc(n ? n : 1, 1);
   d->prof_hits = (uint32_t *)calloc(n ? n : 1, sizeof(uint32_t));
-  if (!d->line_files || !d->line_nums || !d->hit || !d->hits || !d->prof_ns ||
-      !d->prof_bytes || !d->prof_allocs || !d->prof_hit || !d->prof_hits)
-    return false;
   d->line_keys = (uint64_t *)calloc(n ? n : 1, sizeof(uint64_t));
-  if (!d->line_keys)
-    return false;
+  if (!d->line_files || !d->line_nums || !d->hit || !d->hits || !d->prof_ns ||
+      !d->prof_bytes || !d->prof_allocs || !d->prof_hit || !d->prof_hits ||
+      !d->line_keys)
+    goto oom;
   for (uint32_t i = 0; i < n; i++) {
     d->line_files[i] = dstr(vm, tcs_rd_u32(r));
     d->line_nums[i] = tcs_rd_u32(r);
@@ -100,12 +96,12 @@ bool tvm_debug_read(TvmVm *vm, TcsReader *r) {
   n = tcs_rd_u32(r);
   if (!tcs_rd_count_ok(r, n, 29))
     return false;
-  d->nvals = n;
   d->vals = (TvmTraceVal *)calloc(n ? n : 1, sizeof(TvmTraceVal));
   d->dirty = (uint32_t *)calloc(n ? n : 1, sizeof(uint32_t));
   d->val_keys = (uint64_t *)calloc(n ? n : 1, sizeof(uint64_t));
   if (!d->vals || !d->dirty || !d->val_keys)
-    return false;
+    goto oom;
+  d->nvals = n;
   for (uint32_t i = 0; i < n; i++) {
     TvmTraceVal *v = &d->vals[i];
     v->file = dstr(vm, tcs_rd_u32(r));
@@ -119,15 +115,38 @@ bool tvm_debug_read(TvmVm *vm, TcsReader *r) {
     if (v->nleaves == 0 || v->nleaves > 64)
       return false;
     v->buf = (TvmSlot *)calloc(v->nleaves, sizeof(TvmSlot));
+    if (!v->buf)
+      goto oom;
   }
   n = tcs_rd_u32(r);
   if (!tcs_rd_count_ok(r, n, 4))
     return false;
-  d->nclasses = n;
   d->classes = (const char **)calloc(n ? n : 1, sizeof(char *));
+  if (!d->classes)
+    goto oom;
+  d->nclasses = n;
   for (uint32_t i = 0; i < n; i++)
     d->classes[i] = dstr(vm, tcs_rd_u32(r));
   return !r->bad;
+oom:
+  *oom = true;
+  return false;
+}
+
+bool tvm_debug_read(TvmVm *vm, TcsReader *r) {
+  TvmDebug *d = (TvmDebug *)calloc(1, sizeof(TvmDebug));
+  if (!d) {
+    tvm_set_error(vm, "out of memory");
+    return false;
+  }
+  vm->debug = d;
+  if (r->p >= r->end) /* Module without the tables (old tcs) */
+    return true;
+  bool oom = false;
+  if (read_tables(vm, d, r, &oom))
+    return true;
+  tvm_set_error(vm, "%s", oom ? "out of memory" : "bad debug tables");
+  return false;
 }
 
 /* Kind of leaf k of the value location (for a struct, the leaf of the type) */

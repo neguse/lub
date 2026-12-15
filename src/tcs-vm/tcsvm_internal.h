@@ -422,6 +422,8 @@ struct TvmVm {
 /* New type table version (unique across VMs; tcsvm_host.c) */
 uint32_t tvm_next_types_version(void);
 
+/* Reads the per-function paths and the --trace tables; on failure sets the
+ * error (malformed tables, or out of memory) and returns false */
 bool tvm_debug_read(TvmVm *vm, TcsReader *r);
 void tvm_debug_free(TvmDebug *d);
 uint8_t tvm_debug_val_leaf_kind(TvmVm *vm, const TvmTraceVal *v, uint32_t k);

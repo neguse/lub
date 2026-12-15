@@ -80,6 +80,28 @@ public static class TcsVm
             var shown = expected.Take(2).Concat(expected.TakeLast(2)).Select(e => $"{e.Line} x = {e.Value}\n");
             run.Check(output.Stdout == $"values {expected.Count}\n" + string.Concat(shown), "the recorded values differ:\n" + output.Text);
         });
+        // Loading refuses a module with an error at every allocation that fails, and releases what it took (allocations fail through the linker's
+        // --wrap, which is GNU ld's)
+        if (site.Linux)
+        {
+            yield return new Test("tcs.vm.load-alloc-failure", ["tcs", "tcs-scripts"], async run =>
+            {
+                var exe = await HostProgram(run, Path.Combine(dir, "loadfail", "loadfail_test.c"),
+                    ["-std=c11", "-O1", "-g", "-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc"]);
+                var modules = new List<string>();
+                foreach (var name in new[] { "Closures", "Collections", "Objects", "Strings" })
+                {
+                    // Traced, so that the --trace tables are loaded too
+                    var source = Path.Combine(dir, name + ".cs");
+                    var module = Path.Combine(run.Temp, name + ".tcsb");
+                    await run.MustTcs(["vm", "--entry", name, "--trace", source, source, "-o", module]);
+                    modules.Add(module);
+                }
+                var output = await run.Must(exe, modules.ToArray());
+                run.Check(output.Stdout == string.Concat(modules.Select(m => Path.GetFileName(m) + ": refused at every failed allocation, then loaded\n")),
+                    "loading did not refuse every failed allocation:\n" + output.Text);
+            });
+        }
         // Viewing part of a large array: tvm_inspect spends no effort on the elements outside the requested range
         yield return Hosted("inspect", ["vm", "--export", "Game.*", "Game.cs"], []);
         // The cost per line: the time and the allocations of the --trace lines and the GC pauses, as fixed values with the test clock
