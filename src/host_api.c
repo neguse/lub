@@ -200,6 +200,7 @@ static bool open_state_dir(const LubHostOpts *opts) {
   return state_dir_open(dir);
 }
 
+#ifndef __EMSCRIPTEN__
 static void write_exit_file(int32_t code);
 
 // A hook of the game has not returned, and the tcs VM cannot stop it, so the
@@ -218,6 +219,7 @@ static void hang(const char *hook, int seconds) {
   SDL_Log("lub: %s; --debug lets a hook take as long as it takes", why);
   _Exit(1);
 }
+#endif
 
 LubContext *lub_host_create(const LubHostOpts *opts) {
   // For the .NET host (dotnet/Lub), this is the entry point to SDL.
@@ -297,8 +299,10 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
   if (!proc->window ||
       (SDL_GetWindowFlags(proc->window) & SDL_WINDOW_INPUT_FOCUS))
     input_fold(&app->input, &(InputEvent){.kind = INPUT_FOCUS_GAINED});
+#ifndef __EMSCRIPTEN__
   if (!opts || !opts->debug)
     watchdog_start(hang);
+#endif
   return lub_api_ctx(app);
 }
 
