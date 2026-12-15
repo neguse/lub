@@ -157,6 +157,8 @@ public sealed class LocalFacts
     // e is in the position of a value: a local it writes is written inside an expression
     private void Value(BoundExpr e)
     {
+        // The most frequent nodes have no operand, and write nothing
+        if (e is LocalPlace || e is BoundConst) return;
         if (e is BoundSequence seq)
         {
             var own = new List<LocalSym>();

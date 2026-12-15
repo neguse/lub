@@ -371,6 +371,8 @@ public sealed class Desugar : BoundRewriter, TempSource
 
     public BoundExpr Expr(BoundExpr e)
     {
+        // The most frequent nodes have no child: each construct is not tested on them
+        if (e is LocalPlace || e is BoundConst) return e;
         if (e is BoundIsPattern test) return Is(test);
         if (e is BoundSwitchExpr choice) return SwitchValue(choice);
         if (e is BoundCoalesce either) return Coalesce(either);
