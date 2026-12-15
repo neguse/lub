@@ -21,37 +21,6 @@ static bool path_is_absolute(const char *p) {
   return p[0] == '/' || p[0] == '\\' || (p[0] && p[1] == ':');
 }
 
-bool tcs_resolve_cs_lib(char *out, size_t outsz) {
-  const char *env = SDL_getenv("LUB_CS_LIB");
-  if (env && env[0]) {
-    SDL_PathInfo info;
-    if (SDL_GetPathInfo(env, &info) && info.type == SDL_PATHTYPE_DIRECTORY) {
-      SDL_strlcpy(out, env, outsz);
-      return true;
-    }
-    SDL_Log("LUB_CS_LIB is not a directory: %s", env);
-    return false;
-  }
-  const char *cands[2] = {"cs-lib", NULL};
-  char exe_dir[900] = "";
-  const char *base_path = SDL_GetBasePath();
-  if (base_path) {
-    char root[768];
-    path_parent_dir(base_path, root, sizeof(root));
-    SDL_snprintf(exe_dir, sizeof(exe_dir), "%s/cs-lib", root);
-    cands[1] = exe_dir;
-  }
-  for (int i = 0; i < 2; i++) {
-    SDL_PathInfo info;
-    if (cands[i] && SDL_GetPathInfo(cands[i], &info) &&
-        info.type == SDL_PATHTYPE_DIRECTORY) {
-      SDL_strlcpy(out, cands[i], outsz);
-      return true;
-    }
-  }
-  return false;
-}
-
 typedef struct SourceList {
   char **v;
   int n, cap;
@@ -344,18 +313,16 @@ bool vm_project_open(VmProject *proj, const char *csproj) {
     SDL_snprintf(lub_dir, sizeof(lub_dir), "%s/.lub", abs_dir);
   SDL_snprintf(proj->out_tcsb, sizeof(proj->out_tcsb), "%s/%s.tcsb", lub_dir,
                proj->entry);
-  if (tcs_resolve_cs_lib(proj->cs_lib, sizeof(proj->cs_lib))) {
-    char abs_lib[900];
-    files_from_cwd(proj->cs_lib, abs_lib, sizeof(abs_lib));
-    SDL_strlcpy(proj->cs_lib, abs_lib, sizeof(proj->cs_lib));
-    SDL_snprintf(proj->stub, sizeof(proj->stub), "%s/lub_stub.cs",
-                 proj->cs_lib);
-    if (!file_exists(proj->stub))
-      proj->stub[0] = '\0';
+  // cs-lib comes through the file layer: the pack embedded in lub, or the
+  // directory --mount gives it. Its files are named by where they really are
+  // (cs-lib/... in the pack), so that diagnostics and an editor point at them
+  if (!files_real_path(NULL, "cs-lib", proj->cs_lib, sizeof(proj->cs_lib)))
+    SDL_strlcpy(proj->cs_lib, "cs-lib", sizeof(proj->cs_lib));
+  SDL_snprintf(proj->stub, sizeof(proj->stub), "%s/lub_stub.cs", proj->cs_lib);
+  if (!file_exists(proj->stub)) {
+    SDL_Log("%s is missing; compiling without the lub API", proj->stub);
+    proj->stub[0] = proj->cs_lib[0] = '\0';
   }
-  if (!proj->stub[0])
-    SDL_Log("cs-lib/lub_stub.cs not found (set LUB_CS_LIB to the cs-lib "
-            "directory); compiling without lub API stub");
   char abs_csproj[640];
   files_from_cwd(csproj, abs_csproj, sizeof(abs_csproj));
   return collect_refs(proj, abs_csproj, 0);

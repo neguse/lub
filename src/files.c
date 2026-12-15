@@ -1,8 +1,10 @@
 // The file layer (src/files.h).
 #include "files.h"
 #include <SDL3/SDL.h>
+#include <string.h>
 
 static FileMounts g_mounts;
+static int compare_entries(const void *a, const void *b);
 
 static bool is_absolute(const char *p) {
   return p[0] == '/' || p[0] == '\\' || (p[0] && p[1] == ':');
@@ -262,7 +264,323 @@ void files_host(FileSource *out, const char *dir) {
 }
 
 // Absolute paths
-static const FileSource g_machine = {&host_ops, {""}};
+static const FileSource g_machine = {&host_ops, {.host = {""}}};
+
+// ---- Packs ----
+
+// The entry named path, or NULL
+static const FilePackEntry *pack_find(const FilePack *p, const char *path) {
+  size_t n = SDL_strlen(path);
+  int lo = 0, hi = p->count;
+  while (lo < hi) {
+    int mid = (lo + hi) / 2;
+    const FilePackEntry *e = &p->entries[mid];
+    size_t m = e->name_len < n ? e->name_len : n;
+    int c = SDL_memcmp(e->name, path, m);
+    if (c == 0)
+      c = e->name_len < n ? -1 : e->name_len > n ? 1 : 0;
+    if (c == 0)
+      return e;
+    if (c < 0)
+      lo = mid + 1;
+    else
+      hi = mid;
+  }
+  return NULL;
+}
+
+// Whether entry e is under the directory path ("" is the top)
+static bool pack_under(const FilePackEntry *e, const char *path, size_t n) {
+  return n == 0 || (e->name_len > n && e->name[n] == '/' &&
+                    SDL_memcmp(e->name, path, n) == 0);
+}
+
+static bool pack_is_dir(const FilePack *p, const char *path) {
+  size_t n = SDL_strlen(path);
+  for (int i = 0; i < p->count; i++)
+    if (pack_under(&p->entries[i], path, n))
+      return true;
+  return false;
+}
+
+static bool pack_stat(const FileSource *s, const char *path, FileStat *out) {
+  const FilePackEntry *e = pack_find(&s->pack, path);
+  if (e)
+    *out = (FileStat){FILE_REGULAR, e->size, e->crc};
+  else if (pack_is_dir(&s->pack, path))
+    *out = (FileStat){FILE_DIRECTORY, 0, 0};
+  else
+    *out = (FileStat){FILE_MISSING, 0, 0};
+  return out->kind != FILE_MISSING;
+}
+
+static char *pack_read(const FileSource *s, const char *path, size_t *len,
+                       FileError *err) {
+  const FilePackEntry *e = pack_find(&s->pack, path);
+  char *bytes = e ? (char *)SDL_malloc((size_t)e->size + 1) : NULL;
+  if (!bytes) {
+    if (err)
+      SDL_snprintf(err->text, sizeof(err->text), "cannot read %s: %s", path,
+                   e ? "out of memory" : "it is not in the pack");
+    return NULL;
+  }
+  SDL_memcpy(bytes, e->data, e->size);
+  bytes[e->size] = '\0';
+  *len = e->size;
+  return bytes;
+}
+
+static bool pack_list(const FileSource *s, const char *path, FileList *out,
+                      FileError *err) {
+  *out = (FileList){NULL, 0};
+  size_t n = SDL_strlen(path);
+  if (n && !pack_is_dir(&s->pack, path)) {
+    if (err)
+      SDL_snprintf(err->text, sizeof(err->text), "%s is not a directory", path);
+    return false;
+  }
+  int cap = 0;
+  for (int i = 0; i < s->pack.count; i++) {
+    const FilePackEntry *e = &s->pack.entries[i];
+    if (!pack_under(e, path, n))
+      continue;
+    const char *rest = e->name + (n ? n + 1 : 0);
+    size_t rest_len = e->name_len - (size_t)(rest - e->name);
+    const char *slash = (const char *)memchr(rest, '/', rest_len);
+    size_t name_len = slash ? (size_t)(slash - rest) : rest_len;
+    // A directory is named by each entry under it; the entries are sorted, so
+    // those come one after another
+    if (slash && out->count > 0 &&
+        out->entries[out->count - 1].kind == FILE_DIRECTORY &&
+        SDL_strlen(out->entries[out->count - 1].name) == name_len &&
+        SDL_memcmp(out->entries[out->count - 1].name, rest, name_len) == 0)
+      continue;
+    if (out->count == cap) {
+      cap = cap ? cap * 2 : 16;
+      FileEntry *grown = (FileEntry *)SDL_realloc(
+          out->entries, sizeof(FileEntry) * (size_t)cap);
+      if (!grown) {
+        files_list_free(out);
+        return false;
+      }
+      out->entries = grown;
+    }
+    char *name = SDL_strndup(rest, name_len);
+    if (!name) {
+      files_list_free(out);
+      return false;
+    }
+    out->entries[out->count++] =
+        (FileEntry){name, slash ? FILE_DIRECTORY : FILE_REGULAR};
+  }
+  if (out->count > 1)
+    SDL_qsort(out->entries, (size_t)out->count, sizeof(FileEntry),
+              compare_entries);
+  return true;
+}
+
+static bool pack_real_path(const FileSource *s, const char *path, char *out,
+                           size_t cap) {
+  (void)s;
+  (void)path;
+  (void)out;
+  (void)cap;
+  return false;
+}
+
+static bool pack_write(const FileSource *s, const char *path, const void *data,
+                       size_t len, FileError *err) {
+  (void)s;
+  (void)path;
+  (void)data;
+  (void)len;
+  if (err)
+    SDL_strlcpy(err->text,
+                "it is in a pack embedded in lub, which is read-only",
+                sizeof(err->text));
+  return false;
+}
+
+static bool pack_remove(const FileSource *s, const char *path, FileError *err) {
+  return pack_write(s, path, NULL, 0, err);
+}
+
+static const FileSourceOps pack_ops = {pack_stat,      pack_read,  pack_list,
+                                       pack_real_path, pack_write, pack_remove};
+
+static uint32_t le16(const uint8_t *p) { return (uint32_t)p[0] | p[1] << 8; }
+static uint32_t le32(const uint8_t *p) {
+  return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 |
+         (uint32_t)p[3] << 24;
+}
+
+static int compare_pack_entries(const void *a, const void *b) {
+  const FilePackEntry *x = (const FilePackEntry *)a;
+  const FilePackEntry *y = (const FilePackEntry *)b;
+  size_t m = x->name_len < y->name_len ? x->name_len : y->name_len;
+  int c = SDL_memcmp(x->name, y->name, m);
+  return c ? c : (x->name_len > y->name_len) - (x->name_len < y->name_len);
+}
+
+// The zip's end of central directory, the central directory, and for each
+// entry its local header, which says where the data starts. Directory entries
+// (a name ending with '/') are left out: a directory is what names are under.
+bool files_pack(FileSource *out, const void *blob, size_t len, FileError *err) {
+  const uint8_t *z = (const uint8_t *)blob;
+  // The end record is the last 22 bytes, unless a comment (up to 65535
+  // bytes) follows it
+  const uint8_t *end = NULL;
+  size_t lowest = len > 22 + 65535 ? len - 22 - 65535 : 0;
+  for (size_t i = len >= 22 ? len - 21 : 0; !end && i-- > lowest;)
+    if (le32(z + i) == 0x06054b50)
+      end = z + i;
+  if (!end) {
+    SDL_strlcpy(err->text, "the pack is not a zip", sizeof(err->text));
+    return false;
+  }
+  uint32_t count = le16(end + 10), dir_size = le32(end + 12),
+           dir_at = le32(end + 16);
+  if ((size_t)dir_at + dir_size > len) {
+    SDL_strlcpy(err->text, "the pack's directory is outside it",
+                sizeof(err->text));
+    return false;
+  }
+  FilePackEntry *entries =
+      (FilePackEntry *)SDL_calloc(count ? count : 1, sizeof(FilePackEntry));
+  if (!entries) {
+    SDL_strlcpy(err->text, "out of memory", sizeof(err->text));
+    return false;
+  }
+  int n = 0;
+  const uint8_t *c = z + dir_at, *dir_end = c + dir_size;
+  for (uint32_t i = 0; i < count; i++) {
+    if (c + 46 > dir_end || le32(c) != 0x02014b50)
+      goto bad;
+    uint32_t method = le16(c + 10), crc = le32(c + 16), packed = le32(c + 20),
+             size = le32(c + 24), name_len = le16(c + 28),
+             extra_len = le16(c + 30), comment_len = le16(c + 32),
+             local_at = le32(c + 42);
+    const char *name = (const char *)c + 46;
+    if (c + 46 + name_len > dir_end || (size_t)local_at + 30 > len ||
+        le32(z + local_at) != 0x04034b50)
+      goto bad;
+    size_t data_at = (size_t)local_at + 30 + le16(z + local_at + 26) +
+                     le16(z + local_at + 28);
+    c += 46 + name_len + extra_len + comment_len;
+    if (name_len > 0 && name[name_len - 1] == '/')
+      continue;
+    if (method != 0 || packed != size) {
+      SDL_snprintf(err->text, sizeof(err->text),
+                   "%.*s in the pack is compressed (method %u): a pack holds "
+                   "only stored entries",
+                   (int)name_len, name, (unsigned)method);
+      SDL_free(entries);
+      return false;
+    }
+    if (data_at + size > len)
+      goto bad;
+    entries[n++] = (FilePackEntry){name, name_len, z + data_at, size, crc};
+  }
+  SDL_qsort(entries, (size_t)n, sizeof(FilePackEntry), compare_pack_entries);
+  out->ops = &pack_ops;
+  out->pack = (FilePack){entries, n};
+  return true;
+bad:
+  SDL_strlcpy(err->text, "the pack is not a well-formed zip",
+              sizeof(err->text));
+  SDL_free(entries);
+  return false;
+}
+
+// ---- Mounts ----
+
+// Whether the first n bytes of s hold any of chars
+static bool has_any(const char *s, size_t n, const char *chars) {
+  for (size_t i = 0; i < n; i++)
+    if (SDL_strchr(chars, s[i]))
+      return true;
+  return false;
+}
+
+static FileMount *mount_find(const char *prefix) {
+  for (int i = 0; i < g_mounts.count; i++)
+    if (SDL_strcmp(g_mounts.items[i].prefix, prefix) == 0)
+      return &g_mounts.items[i];
+  return NULL;
+}
+
+bool files_mount(const char *overrides, FileError *err) {
+  static bool mounted;
+  if (mounted) {
+    SDL_strlcpy(err->text, "the mounts are set once", sizeof(err->text));
+    return false;
+  }
+  mounted = true;
+  FileMount *lib = &g_mounts.items[g_mounts.count++];
+  SDL_strlcpy(lib->prefix, "cs-lib", sizeof(lib->prefix));
+  FileError pack_err;
+  if (!files_pack(&lib->source, lub_cs_lib_pack, lub_cs_lib_pack_size,
+                  &pack_err)) {
+    SDL_snprintf(err->text, sizeof(err->text), "cs-lib: %s", pack_err.text);
+    return false;
+  }
+  // The prefixes --mount gave, to refuse one given twice
+  char given[FILES_MOUNTS_MAX][FILES_PREFIX_MAX];
+  int ngiven = 0;
+  for (const char *line = overrides; line && *line;) {
+    const char *nl = SDL_strchr(line, '\n');
+    size_t len = nl ? (size_t)(nl - line) : SDL_strlen(line);
+    char arg[FILES_PATH_MAX];
+    SDL_snprintf(arg, sizeof(arg), "%.*s", (int)len, line);
+    line = nl ? nl + 1 : NULL;
+    char *eq = SDL_strchr(arg, '=');
+    size_t prefix_len = eq ? (size_t)(eq - arg) : 0;
+    if (!eq || prefix_len == 0 || !eq[1] || prefix_len >= FILES_PREFIX_MAX ||
+        has_any(arg, prefix_len, "/\\:")) {
+      SDL_snprintf(err->text, sizeof(err->text),
+                   "--mount %s: give <prefix>=<dir>, where the prefix is the "
+                   "first segment of a path (cs-lib)",
+                   arg);
+      return false;
+    }
+    *eq = '\0';
+    const char *prefix = arg, *dir = eq + 1;
+    if (!SDL_strcmp(prefix, ".") || !SDL_strcmp(prefix, "..") ||
+        !SDL_strcmp(prefix, "save")) {
+      SDL_snprintf(err->text, sizeof(err->text),
+                   "--mount %s=%s: %s cannot be a prefix", prefix, dir, prefix);
+      return false;
+    }
+    for (int i = 0; i < ngiven; i++) {
+      if (SDL_strcmp(given[i], prefix) == 0) {
+        SDL_snprintf(err->text, sizeof(err->text),
+                     "--mount gives %s twice: a prefix has one source", prefix);
+        return false;
+      }
+    }
+    char abs[FILES_PATH_MAX];
+    files_from_cwd(dir, abs, sizeof(abs));
+    SDL_PathInfo info;
+    if (!SDL_GetPathInfo(abs, &info) || info.type != SDL_PATHTYPE_DIRECTORY) {
+      SDL_snprintf(err->text, sizeof(err->text),
+                   "--mount %s=%s: %s is not a directory", prefix, dir, abs);
+      return false;
+    }
+    FileMount *m = mount_find(prefix);
+    if (!m) {
+      if (g_mounts.count == FILES_MOUNTS_MAX) {
+        SDL_strlcpy(err->text, "--mount: too many prefixes", sizeof(err->text));
+        return false;
+      }
+      m = &g_mounts.items[g_mounts.count++];
+      SDL_strlcpy(m->prefix, prefix, sizeof(m->prefix));
+    }
+    files_host(&m->source, abs);
+    if (ngiven < FILES_MOUNTS_MAX)
+      SDL_strlcpy(given[ngiven++], prefix, sizeof(given[0]));
+  }
+  return true;
+}
 
 // ---- Resolution ----
 
@@ -320,6 +638,8 @@ bool files_list(const FileSource *root, const char *path, FileList *out,
   return s && s->ops->list(s, rest, out, err);
 }
 
+void files_free(void *bytes) { SDL_free(bytes); }
+
 void files_list_free(FileList *list) {
   for (int i = 0; i < list->count; i++)
     SDL_free(list->entries[i].name);
@@ -334,15 +654,28 @@ bool files_real_path(const FileSource *root, const char *path, char *out,
   return s && s->ops->real_path(s, rest, out, cap);
 }
 
+// A pack says why it refuses, and this names the path the game gave
+static bool refused(const FileSource *s, const char *what, const char *path,
+                    FileError *err) {
+  if (s->ops == &pack_ops && err) {
+    char why[sizeof(err->text)];
+    SDL_strlcpy(why, err->text, sizeof(why));
+    SDL_snprintf(err->text, sizeof(err->text), "cannot %s %s: %s", what, path,
+                 why);
+  }
+  return false;
+}
+
 bool files_write(const FileSource *root, const char *path, const void *data,
                  size_t len, FileError *err) {
   char rest[FILES_PATH_MAX];
   const FileSource *s = resolve(root, path, rest, sizeof(rest), err);
-  return s && s->ops->write(s, rest, data, len, err);
+  return s && (s->ops->write(s, rest, data, len, err) ||
+               refused(s, "write", path, err));
 }
 
 bool files_remove(const FileSource *root, const char *path, FileError *err) {
   char rest[FILES_PATH_MAX];
   const FileSource *s = resolve(root, path, rest, sizeof(rest), err);
-  return s && s->ops->remove(s, rest, err);
+  return s && (s->ops->remove(s, rest, err) || refused(s, "remove", path, err));
 }

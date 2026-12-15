@@ -53,7 +53,6 @@ public static class Control
         var original = File.ReadAllText(source);
 
         var env = new Dictionary<string, string?>();
-        env["LUB_CS_LIB"] = site.Path_("cs-lib");
         var lub = run.Control(site.Lub, ["Game.csproj"], env, dir);
         try
         {
@@ -163,7 +162,6 @@ public static class Control
             .Replace("t = t + dt;", "t = Sys.Seconds();\n        Console.WriteLine(\"seconds=\" + t);")
             .Replace("App.Config(new ConfigOpts { Width = 1280, Height = 720 });", "App.Config(new ConfigOpts { Width = 1280, Height = 720 });\n        Console.WriteLine(\"seconds=\" + Sys.Seconds());"));
         var env = new Dictionary<string, string?>();
-        env["LUB_CS_LIB"] = site.Path_("cs-lib");
         foreach (var (key, value) in extraEnv ?? []) env[key] = value;
         var lub = run.Control(site.Lub, ["Game.csproj", "--fixed-dt", FixedDt], env, dir);
         try
@@ -196,7 +194,6 @@ public static class Control
                 + "    public static void OnInit()");
         File.WriteAllText(source, original);
         var env = new Dictionary<string, string?>();
-        env["LUB_CS_LIB"] = site.Path_("cs-lib");
         var limit = TimeSpan.FromSeconds(30);
 
         // The build goes into the state directory, and the project gets none
@@ -448,7 +445,6 @@ public static class Control
         await Prepare.Lub(run);
         var site = run.Site;
         var env = new Dictionary<string, string?>();
-        env["LUB_CS_LIB"] = site.Path_("cs-lib");
 
         var dir = Path.Combine(run.Temp, "game");
         CopyTree(site.Path_("templates", "game"), dir);
@@ -624,7 +620,6 @@ public static class Control
         var original = File.ReadAllText(bird);
 
         var env = new Dictionary<string, string?>();
-        env["LUB_CS_LIB"] = site.Path_("cs-lib");
         env["LIDER_GAME"] = Path.Combine(dir, "flappy", "Flappy.csproj");
         env["LIDER_HOME"] = site.Path_("lider");
         env["LIDER_ACTIVE"] = "1";

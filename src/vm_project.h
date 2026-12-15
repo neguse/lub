@@ -5,7 +5,7 @@
 // It reads only the basename (entry class) and the ProjectReferences with the
 // attribute Lub="Source".
 // Inputs are all *.cs under the csproj directory and the referenced
-// directories, plus the cs-lib implementation.
+// directories, plus the cs-lib implementation (src/files.h).
 // *.ref.cs are not compiled; they are given to tcs as references (type-only
 // declarations).
 #include <SDL3/SDL.h>
@@ -18,8 +18,9 @@ typedef struct VmProject {
   // <dir>/.lub/<Entry>.tcsb (written by tcs), or the place of the build in
   // the state directory (src/state_dir.h)
   char out_tcsb[640];
-  char stub[960];   // cs-lib/lub_stub.cs ("" if none)
-  char cs_lib[900]; // cs-lib ("" if none)
+  char stub[960];   // <cs_lib>/lub_stub.cs ("" if none)
+  char cs_lib[900]; // cs-lib as the inputs name it: "cs-lib" (the pack
+                    // embedded in lub) or the directory --mount gives it
   char dirs[VM_PROJECT_MAX_DIRS]
            [512]; // Directories to search for sources (entry first)
   int ndirs;
@@ -57,9 +58,3 @@ bool vm_project_check(const char *csproj);
 // Free with tcs_free_sources.
 char **tcs_glob_sources(const char *dir, int *count);
 void tcs_free_sources(char **sources, int count);
-
-// Resolves the cs-lib directory and writes it to out.
-// The priority is the LUB_CS_LIB environment variable (no fallback if set),
-// cs-lib in cwd, then cs-lib one level above the executable. false if not
-// found.
-bool tcs_resolve_cs_lib(char *out, size_t outsz);

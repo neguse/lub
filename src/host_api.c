@@ -249,6 +249,19 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
   }
   if (!open_state_dir(opts))
     return NULL;
+  char mounts[4096] = "";
+  FileError mount_err;
+  if (opts && opts->mounts.len > 0 &&
+      !lub_str_copy(opts->mounts, mounts, sizeof(mounts))) {
+    SDL_Log("lub: --mount: too long");
+    state_dir_close();
+    return NULL;
+  }
+  if (!files_mount(mounts, &mount_err)) {
+    SDL_Log("lub: %s", mount_err.text);
+    state_dir_close();
+    return NULL;
+  }
   if (!SDL_Init(SDL_INIT_VIDEO)) {
     SDL_Log("SDL_Init failed: %s", SDL_GetError());
     state_dir_close();

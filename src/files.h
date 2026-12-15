@@ -81,9 +81,28 @@ typedef struct FileHost {
   char dir[FILES_PATH_MAX]; // absolute, without a trailing '/'
 } FileHost;
 
+// One file of a pack: its bytes are in the blob
+typedef struct FilePackEntry {
+  const char *name; // '/'-separated, not NUL-terminated
+  size_t name_len;
+  const uint8_t *data;
+  uint32_t size;
+  uint32_t crc; // CRC-32 of the data, from the zip: the version
+} FilePackEntry;
+
+// A set of files in one blob: a zip whose entries are stored (not
+// compressed). It is read-only, and it has no real path.
+typedef struct FilePack {
+  const FilePackEntry *entries; // ascending by name
+  int count;
+} FilePack;
+
 struct FileSource {
-  const FileSourceOps *ops;
-  FileHost host;
+  const FileSourceOps *ops; // which of the two this is
+  union {
+    FileHost host;
+    FilePack pack;
+  };
 };
 
 // A source on a prefix: the first segment of a relative path
@@ -92,11 +111,27 @@ typedef struct FileMount {
   FileSource source;
 } FileMount;
 
-// The mounts of the process
+// The mounts of the process: cs-lib on the pack embedded in lub, unless
+// --mount gives its prefix a host directory
 typedef struct FileMounts {
   FileMount items[FILES_MOUNTS_MAX];
   int count;
 } FileMounts;
+
+// cs-lib as a zip of stored entries (cmake/CsLibPack.cmake)
+extern const unsigned char lub_cs_lib_pack[];
+extern const size_t lub_cs_lib_pack_size;
+
+// Sets the mounts of the process, once, before anything reads: cs-lib on the
+// pack embedded in lub, then each line "<prefix>=<dir>" of overrides (--mount),
+// which gives the prefix a host directory in place of what it had. dir is
+// relative to the working directory. false with err for a malformed line, a
+// prefix given twice, a dir that is not a directory, or a second call.
+bool files_mount(const char *overrides, FileError *err);
+
+// A pack as a source. The blob stays the caller's and must outlive the source.
+// false with err when the blob is not a zip, or an entry is compressed.
+bool files_pack(FileSource *out, const void *blob, size_t len, FileError *err);
 
 // A host directory as a source. dir is absolute.
 void files_host(FileSource *out, const char *dir);
@@ -119,11 +154,13 @@ void files_normalize(const char *in, char *out, size_t cap);
 // there is no app (the tcs worker, lub check): a relative path outside every
 // mount then fails.
 bool files_stat(const FileSource *root, const char *path, FileStat *out);
+// Free the result with files_free (SDL_free)
 char *files_read(const FileSource *root, const char *path, size_t *len,
                  FileError *err);
 bool files_list(const FileSource *root, const char *path, FileList *out,
                 FileError *err);
 void files_list_free(FileList *list);
+void files_free(void *bytes);
 bool files_real_path(const FileSource *root, const char *path, char *out,
                      size_t cap);
 bool files_write(const FileSource *root, const char *path, const void *data,

@@ -34,7 +34,6 @@ public static class Virtual
     {
         await Prepare.Lub(run);
         var env = new Dictionary<string, string?>();
-        env["LUB_CS_LIB"] = run.Site.Path_("cs-lib");
         var tmp = Path.Combine(run.Temp, "tmp");
         var data = Path.Combine(run.Temp, "data");
         Directory.CreateDirectory(tmp);

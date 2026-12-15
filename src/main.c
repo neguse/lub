@@ -1,4 +1,5 @@
 #define SDL_MAIN_USE_CALLBACKS 1
+#include "files.h"
 #include "player_args.h"
 #include "vm_project.h"
 #include "watchdog.h"
@@ -134,6 +135,10 @@ static void print_usage(void) {
           "  --debug                    a person is debugging: a call into the "
           "game may\n"
           "                             take any time (below)\n"
+          "  --mount PREFIX=DIR         serve the game's paths under PREFIX "
+          "from DIR\n"
+          "                             (--mount cs-lib=cs-lib: edit cs-lib "
+          "with hot reload)\n"
           "  --virtual                  a run for a program to drive: the "
           "switches below,\n"
           "                             each unless the command line gives it "
@@ -213,6 +218,12 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   if (argc > 1 && strcmp(argv[1], "check") == 0) {
     if (argc != 3 || !has_extension(argv[2], ".csproj")) {
       SDL_Log("usage: lub check <entry>.csproj");
+      return SDL_APP_FAILURE;
+    }
+    // No host is made, so the mounts are set here (cs-lib: the pack)
+    FileError err;
+    if (!files_mount("", &err)) {
+      SDL_Log("lub: %s", err.text);
       return SDL_APP_FAILURE;
     }
     return vm_project_check(argv[2]) ? SDL_APP_SUCCESS : SDL_APP_FAILURE;

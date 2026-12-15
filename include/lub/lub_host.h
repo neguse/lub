@@ -52,6 +52,10 @@ typedef struct LubHostOpts {
   // The directory the game's relative paths go to (src/files.h): the
   // directory of its project. len 0 = the working directory at the start.
   LubStr root;
+  // Lines "<prefix>=<dir>" (--mount): each gives a prefix of the game's paths
+  // a directory of this machine, in place of what it has (cs-lib: the pack
+  // embedded in lub). len 0 = none.
+  LubStr mounts;
 } LubHostOpts;
 
 // Initializes SDL and the runtime and creates a context.
