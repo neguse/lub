@@ -1007,17 +1007,10 @@ public sealed class FunctionCompiler
             var vr = Lookup(v.Name);
             if (vr != null)
             {
-                // Writes the result straight to the local. with / initializers / `??` and so on write dest before evaluating the rest, so
-                // if a right-hand side that does not write dest only with its last instruction reads the local, go through a temp
-                // The operation of a temporary that is read here is what writes the local
-                int waiting = PendingRead(value);
-                var written = waiting >= 0 ? _pending[waiting].Init : value;
-                if (vr.K == VarKind.Reg && (WritesDestLast(written) || !MayRead(written, v.Name)))
-                    ExprAs(value, vr.Type, vr.Val!);
-                else if (vr.K == VarKind.Reg)
-                    Store(vr.Val!, ExprAs(value, vr.Type, null));
-                else
-                    WriteVar(vr, ExprAs(value, vr.Type, null));
+                // Writes the result straight to the register of the local. An IL expression does nothing, and the code of each kind reads all of its operands
+                // before it writes its destination (a branch writes it once on each path), so the value may read the local it is written to
+                if (vr.K == VarKind.Reg) ExprAs(value, vr.Type, vr.Val!);
+                else WriteVar(vr, ExprAs(value, vr.Type, null));
                 return;
             }
         }
@@ -1039,36 +1032,6 @@ public sealed class FunctionCompiler
         var place = PlaceOf(tgt);
         var val = ExprAs(value, place.Type, null);
         StorePlace(place, val);
-    }
-
-    // Expressions that evaluate their children into temps and write dest only with the last instruction (dest is not passed to the children)
-    private static bool WritesDestLast(IlExpr e)
-    {
-        switch (e)
-        {
-            case IlLit:
-            case IlVar:
-            case IlField:
-            case IlIndex:
-            case IlLen:
-            case IlUn:
-            case IlNumericConvert:
-                return true;
-            case IlBin b:
-                return b.Op != IlBinOp.And && b.Op != IlBinOp.Or;
-        }
-        return false;
-    }
-
-    // Whether the variable name occurs inside node (an IL expression or statement). Counts by name, so it is conservative
-    private static bool MayRead(object node, string name)
-    {
-        if (node is IlVar x) return x.Name == name;
-        foreach (var c in IlNodes.Children(node))
-        {
-            if (MayRead(c, name)) return true;
-        }
-        return false;
     }
 
     private void WriteVar(Var v, Val val)

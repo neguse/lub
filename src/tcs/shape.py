@@ -477,7 +477,7 @@ PREDICATES = [
      lambda: test_named("AFunctionValue_IsNumberedInTheBodyItIsWrittenIn")),
     ("method-identity", "method の identity は owner、name、parameter の型で、overload の数に依らない", True,
      lambda: test_named("ACall_NamesItsMethodByItsSymbol_WhateverOverloadsThereAre")),
-    ("order-one-place", "evaluation order と fault の地点を決めるのは order の pass だけ (backend に順の判断が無い)", False,
+    ("order-one-place", "evaluation order と fault の地点を決めるのは order の pass だけ (backend に順の判断が無い)", True,
      lambda: find(EMITTERS, r"\b(WritesDestLast|MayRead|CSequence|IlNullChecks)\b")),
     ("order-tables", "order は effect の表と手順の表で決め、構文の形を見る述語を持たない。出口の形 (operation は文の根だけ) を OrderCheck が確かめる", True,
      lambda: find(compiler("Order.cs"), r"\b(Acts|IsStable|TakesOperation|Faults|ReadsMembers|NeedsCheck|MayNeedCheck|WrittenInExpression)\b")
