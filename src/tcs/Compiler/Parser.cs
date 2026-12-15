@@ -332,11 +332,10 @@ public sealed class Parser
         int head = _i;
         int mods = Modifiers();
         if (IsTypeDeclStart()) return TypeDecl(lead, head, mods, attrs);
-        // Top-level statements are not in the subset
+        // A namespace holds no statement (top-level statements are written before the namespaces of their file): C# rejects it. It is read, and declares nothing
         if (CurKind != TokenKind.End)
         {
-            // Semantic: C# rejects a statement here
-            Unsupported(Refusal.Syntax("top-level statement", Reason.Semantic), CurPos);
+            _diags.Error("CS0116", "A namespace cannot directly contain members such as fields, methods or statements", _file, CurPos);
             Statement();
         }
         return null;

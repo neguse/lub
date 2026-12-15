@@ -747,6 +747,21 @@ public class DiagnosticOrderTests
             result.Errors);
     }
 
+    // A namespace holds no statement, which C# rejects: the parser reads it, reports CS0116 where it starts (as Roslyn does), and it declares nothing
+    [Fact]
+    public void AStatementInANamespace_IsCS0116()
+    {
+        var result = Checker.Check(["""
+            namespace N
+            {
+                Run();
+                public class C { public static void Run() { } }
+            }
+            """]);
+
+        Assert.Equal(["(3,5): error CS0116: A namespace cannot directly contain members such as fields, methods or statements"], result.Errors);
+    }
+
     // A C# error does not hide a refusal elsewhere: `tcs check` reports the `as` the binder has no node for beside it
     [Fact]
     public void ACSharpError_DoesNotHideARefusalElsewhere()
