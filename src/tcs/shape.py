@@ -439,6 +439,23 @@ def one_runtime():
     return hits
 
 
+# The kinds of the bound tree that are a construct C# defines by other statements and expressions (Desugar.cs makes those of them)
+CONSTRUCTS = r"Bound(While|DoWhile|Foreach|Break|Continue|Switch|SwitchSection|SwitchExpr|SwitchArm|Case|IsPattern|Coalesce|With|Items|Entries|Record|\w+Pattern)"
+
+
+def core_constructs():
+    """A construct kind that a tree of the stage Core may have, and a pass after desugar or an emitter that names one."""
+    src = code(COMPILER + "/Bound.cs")
+    kinds = re.findall(r"^public record (" + CONSTRUCTS + r")\(", src, re.M)
+    hits = [] if kinds else ["no construct kind in Bound.cs"]
+    for k in kinds:
+        stages = re.search(r"\n// Stages: ([^\n]*)\npublic record " + k[0] + r"\(", read(COMPILER + "/Bound.cs"))
+        if not stages or stages.group(1) != "to Closed":
+            hits.append(f"{k[0]} is in a stage after Closed")
+    after = [p for p in LOWERING if not p.endswith(("/Instantiate.cs", "/Desugar.cs"))] + EMITTERS
+    return hits + find(after, r"\b" + CONSTRUCTS + r"\b")
+
+
 # (id, what holds, enforced, check). The text quotes issue #1168 where it states the property.
 
 PREDICATES = [
@@ -450,7 +467,7 @@ PREDICATES = [
      lambda: find(files(COMPILER, ".cs"), r"\bSpecializer\b")),
     ("lowering-total", "lowering は total: instantiate、pattern、order、copy、IL を作る段に、断る出口が無い", True,
      lambda: find(LOWERING, r"\bRefus|\bFail\b|Diagnostic|\bReport\(")),
-    ("emitters-total", "emitter に「IL にできない」を表す出口が無い (出力の上限と compiler の不具合の assert だけ)", False,
+    ("emitters-total", "emitter に「IL にできない」を表す出口が無い (出力の上限と compiler の不具合の assert だけ)", True,
      lambda: find(EMITTERS, r"\bFail\.Report\b") + test_named("EveryAcceptedProgram_EmitsOnBothBackends")),
     ("il-no-names", "IL と export の項に、entity を指す name の文字列が無い", False,
      il_string_fields),
@@ -584,8 +601,12 @@ PREDICATES = [
      lambda: test_named("EveryCorpusBody_PassesEveryStageVerifier")),
     ("lowering-is-a-function", "IL は bound tree の hash を key に持つ: 等しい bound tree からは等しい IL ができる", False,
      lambda: test_named("LoweringAnEqualInput_GivesAnEqualIlFunction")),
-    ("desugared", "分岐、loop、foreach、as、with の desugar は lowering の pass にあり、IL はそれらの node を持たない", False,
-     lambda: il_kinds(r"Il(While|Do|NumericFor|Foreach\w*|As|With|Switch\w*)")),
+    # IlAs is not the construct: it is the one test of a type that gives the object as that type (the tcs VM types every register, so it narrows only by a test)
+    ("desugared", "分岐、loop、foreach、with の desugar は lowering の pass にあり、IL はそれらの node を持たない", True,
+     lambda: il_kinds(r"Il(While|Do|NumericFor|Foreach\w*|With|Switch\w*|Break|Continue|ArrayOf|NewRecord)")),
+    ("core-constructs", "C# がほかの文と式で定義する構文 (loop、foreach、switch、pattern、??、with、初期化子、配列の literal) は desugar の後に残らない: "
+     "stage Core の検査がそれらを断り、order、copy、IL を作る段、emitter はそれらを読まない", True,
+     core_constructs),
     ("il-ops-at-roots", "IL の操作 (call、allocation、store、check) は文の根にしか置けず、fault しうる場所としない場所の区別を IL の型で表す", False,
      il_ops_are_roots),
     ("builtins-by-number", "組み込みの操作は 1 つの表にあり、IL は表の操作を指し、VM と C は番号で結ぶ", True,
