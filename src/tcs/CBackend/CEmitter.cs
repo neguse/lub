@@ -324,7 +324,10 @@ public sealed class CEmitter
         else
             EmitEntryPoint(entry);
         if (Fail.Failed) return "";
+        var structs = StructDefinitions();
+        if (Fail.Failed) return "";
         var text = string.Join("", _output)
+            .Replace(StructsMarker, structs)
             .Replace(ClosureDeclMarker, string.Join("\n", _closureDecls))
             .Replace(ObjectEqualityMarker, _objectEquality ? $"static bool {ObjectEqualName}(void *a, void *b);" : "")
             .Replace(LiteralsMarker, string.Join("\n", _literalDecls))
@@ -442,7 +445,7 @@ public sealed class CEmitter
         foreach (var cls in _program.Classes)
             Line("typedef struct " + Names.CType(cls.Name) + " " + Names.CType(cls.Name) + ";");
         Line();
-        EmitStructTypedefs();
+        Line(StructsMarker);
         Line("typedef struct TcsObjectHeader {");
         _indent++;
         Line("uint32_t type_id;");
@@ -696,11 +699,6 @@ public sealed class CEmitter
             DeclareLocal(local.Name, declared, zero);
             return;
         }
-        if (local.Init is IlCall pair && pair.Op == BuiltinOp.DictPair)
-        {
-            DeclarePair(local.Name, pair);
-            return;
-        }
         // The local has its declared type. Without one, it has the type of its initial value
         var declaredType = local.Type != null ? _facts.TryMap(local.Type) : null;
         var type = declaredType != null ? declaredType : TypeOf(local.Init);
@@ -710,30 +708,6 @@ public sealed class CEmitter
             return;
         }
         DeclareLocal(local.Name, type, RenderAt(local.Init, type));
-    }
-
-    // A KeyValuePair a foreach takes from the slot of a Dictionary: its key and its value in two C locals. One that a closure captures is a copy of the slot alone
-    // (a Dictionary of that one pair), so that what the Dictionary does later does not change it
-    private void DeclarePair(string name, IlCall pair)
-    {
-        var dictType = TypeOf(pair.Args[0]);
-        var valueType = dictType.Element!;
-        var dict = RenderExpr(pair.Args[0]);
-        var slot = RenderExpr(pair.Args[1]);
-        var pairName = "kv_" + Names.C(name) + "_" + _serial;
-        _serial++;
-        var variable = new Variable(pairName, CType.Kvp(dictType.KeyType!, valueType));
-        if (_capturedNames.Contains(name))
-        {
-            variable.Snapshot = true;
-            Line("TcsDict *" + pairName + " = tcs_dict_entry_copy_or_fault((TcsDict *)" + dict + ", " + slot + ");");
-        }
-        else
-        {
-            Line("TcsKey " + pairName + "_key = tcs_dict_entry((TcsDict *)" + dict + ", " + slot + ")->key;");
-            Line(valueType.CName + " " + pairName + "_value = *(" + valueType.CName + " *)tcs_dict_value((TcsDict *)" + dict + ", " + slot + ");");
-        }
-        AddVariable(name, variable);
     }
 
     // Declare a local (including foreach iteration variables). A name captured by a closure gets a new heap cell per declaration (a separate variable per iteration)
@@ -1399,23 +1373,6 @@ public sealed class CEmitter
     private string RenderField(IlField field)
     {
         var receiver = TypeOf(field.Recv);
-        if (receiver.Kind == CTypeKind.Kvp && field.Recv is IlVar kvpVar)
-        {
-            // The KeyValuePair of a foreach is a copy of the entry: its key and value in two locals, or, when a closure captures it, a
-            // Dictionary that holds the entry alone (Snapshot)
-            var pair = Resolve(kvpVar.Name);
-            var key = pair.Snapshot ? "tcs_dict_entry(" + pair.CName + ", 0)->key" : pair.CName + "_key";
-            var value = pair.Snapshot ? "tcs_dict_value(" + pair.CName + ", 0)" : "&" + pair.CName + "_value";
-            if (field.Field.Name == "Key")
-            {
-                if (receiver.KeyType!.Kind == CTypeKind.String || receiver.KeyType.Kind == CTypeKind.Ref)
-                    return "((" + receiver.KeyType.CName + ")" + key + ".p)";
-                return "((" + receiver.KeyType.CName + ")" + key + ".i)";
-            }
-            if (field.Field.Name == "Value") return "(*(" + receiver.Element!.CName + " *)" + value + ")";
-            Fail.Internal("unknown KeyValuePair member: " + field.Field.Name);
-            return "";
-        }
         if (receiver.Kind == CTypeKind.StructVal)
             return RenderStructPlace(field.Recv) + "." + Names.CField(field.Field.Name);
         if (receiver.Kind != CTypeKind.Ref)
@@ -1903,16 +1860,8 @@ public sealed class CEmitter
         {
             foreach (var v in scope.Values)
             {
-                // A captured local is a pointer to its cell, and a captured KeyValuePair of a foreach a pointer to its Dictionary
-                if (v.Type.Kind == CTypeKind.Kvp && !v.Snapshot)
-                {
-                    // A KeyValuePair of a foreach: the key and the value in two locals
-                    if (HasRefs(v.Type.KeyType!) == "true") locals.Add($"{{ &{v.CName}_key.p, &tcs_layout_ptr }}");
-                    var valueLayout = LayoutRef(v.Type.Element!);
-                    if (valueLayout != "NULL") locals.Add($"{{ &{v.CName}_value, {valueLayout} }}");
-                    continue;
-                }
-                var layout = v.Boxed || v.Snapshot ? "&tcs_layout_ptr" : LayoutRef(v.Type);
+                // A captured local is a pointer to its cell
+                var layout = v.Boxed ? "&tcs_layout_ptr" : LayoutRef(v.Type);
                 if (Fail.Failed) return "";
                 if (layout != "NULL") locals.Add($"{{ &{v.CName}, {layout} }}");
             }
@@ -2453,6 +2402,17 @@ public sealed class CEmitter
     // ==== CEmitter.Intrinsics ====
     // Map the built-in operations of IlCall (BuiltinTable) to the C runtime: a call of its function, or a few lines of C
 
+    // The KeyValuePair of the entry at a slot of a Dictionary: a new value of the struct of the pair, with the key and the value the entry has now
+    private string RenderDictPair(IlCall call, CType pair)
+    {
+        var dictType = TypeOf(call.Args[0]);
+        var keyType = dictType.KeyType!;
+        var entry = "((TcsDict *)" + RenderExpr(call.Args[0]) + ", " + RenderExpr(call.Args[1]) + ")";
+        var key = "(" + keyType.CName + ")tcs_dict_entry" + entry + "->key" + (keyType.Kind == CTypeKind.String || keyType.Kind == CTypeKind.Ref ? ".p" : ".i");
+        var value = "*(" + dictType.Element!.CName + " *)tcs_dict_value" + entry;
+        return "((" + pair.CName + "){ ." + Names.CField("Key") + " = " + key + ", ." + Names.CField("Value") + " = " + value + " })";
+    }
+
     // The operations that are calls of a C runtime function, or a few lines of C, by family
     private string RenderIntrinsic(IlCall call)
     {
@@ -2473,6 +2433,7 @@ public sealed class CEmitter
             case BuiltinOp.StringByteLength: return "(int32_t)((TcsString *)tcs_nonnull(" + RenderExpr(args[0]) + "))->length";
             case BuiltinOp.DictUsed: return "(int32_t)((TcsDict *)" + RenderExpr(args[0]) + ")->used";
             case BuiltinOp.DictLive: return "tcs_dict_entry((TcsDict *)" + RenderExpr(args[0]) + ", " + RenderExpr(args[1]) + ")->live";
+            case BuiltinOp.DictPair: return RenderDictPair(call, type);
             case BuiltinOp.RandomSeed: return $"tcs_random_seed_shared((uint32_t)({RenderExpr(args[0])}))";
             case BuiltinOp.RandomNext:
             case BuiltinOp.RandomRange:
@@ -2933,7 +2894,7 @@ public sealed class CEmitter
         {
             if (!_capturedNames.Contains(key)) continue;
             var old = scope[key];
-            if (old.Boxed || old.Type.Kind == CTypeKind.Kvp) continue;
+            if (old.Boxed) continue;
             var cell = new Variable($"c_{old.CName}", old.Type);
             cell.Boxed = true;
             Line($"{old.Type.CName} *{cell.CName} = " +
@@ -2991,15 +2952,14 @@ public sealed class CEmitter
         var outerLifted = _bodyLifted;
         _body = fnName;
         _bodyLifted = 0;
-        // Captures = the enclosing boxed variables referenced by the closure body and copies of iteration
-        // KeyValuePairs. Those referenced by nested closures are included too, since they are passed in through the lifted function's
-        // cells
+        // Captures = the enclosing boxed variables referenced by the closure body. Those referenced by nested closures are included too,
+        // since they are passed in through the lifted function's cells
         var capturedNames = new List<string>();
         var capturedCells = new List<Variable>();
         foreach (var name in closure.Free)
         {
             var cell = TryResolve(name);
-            if (cell != null && (cell.Boxed || cell.Snapshot))
+            if (cell != null && cell.Boxed)
             {
                 capturedNames.Add(name);
                 capturedCells.Add(cell);
@@ -3036,9 +2996,7 @@ public sealed class CEmitter
             var outer = capturedCells[i];
             var cellVar = new Variable($"cell_{Names.C(name)}", outer.Type);
             cellVar.Boxed = outer.Boxed;
-            cellVar.Snapshot = outer.Snapshot;
-            var pointer = outer.Snapshot ? "TcsDict *" : $"{outer.Type.CName} *";
-            Line($"{pointer}{cellVar.CName} = ({pointer})cells[{i}];");
+            Line($"{outer.Type.CName} *{cellVar.CName} = ({outer.Type.CName} *)cells[{i}];");
             AddVariable(name, cellVar);
         }
         // Turn parameters / locals captured by closures inside this closure into cells, the same as
@@ -3451,14 +3409,21 @@ public sealed class CEmitter
     // C-side emit for structs: typedef generation. Value types lower to plain
     // C structs without pointers, and copying works by value assignment.
 
-    // struct typedefs. struct-in-struct needs complete types for value embedding, so
-    // inner ones come first (structs cannot be cyclic, so this always resolves)
-    private void EmitStructTypedefs()
+    private const string StructsMarker = "/*__TCS2C_STRUCTS__*/";
+
+    // The C structs of values: the structs of the program and of the KeyValuePairs (ContractFacts.Pair), with the struct of each one's `T?`, then their GC layouts.
+    // A struct held by value needs its complete type, so each comes after the structs it holds (structs cannot be cyclic, so this always resolves).
+    // They are written when the whole program has been emitted (StructsMarker), since a KeyValuePair has its struct where its type is first mapped
+    private string StructDefinitions()
     {
-        if (_program.Structs.Count == 0)
-            return;
+        var all = new List<ExStruct>();
+        foreach (var s in _program.Structs) all.Add(s);
+        foreach (var s in _facts.Pairs) all.Add(s);
+        var saved = _output.Count;
+        var savedIndent = _indent;
+        _indent = 0;
         var pending = new List<ExStruct>();
-        foreach (var s in _program.Structs) pending.Add(s);
+        foreach (var s in all) pending.Add(s);
         var emitted = new HashSet<string>();
         while (pending.Count > 0)
         {
@@ -3469,6 +3434,7 @@ public sealed class CEmitter
                 foreach (var f in pending[i].Fields)
                 {
                     var embedded = _facts.Map(f.Type);
+                    if (embedded.Kind == CTypeKind.Nullable) embedded = embedded.Element!;
                     if (embedded.Kind == CTypeKind.StructVal && !emitted.Contains(embedded.Name!))
                     {
                         ready = false;
@@ -3480,7 +3446,7 @@ public sealed class CEmitter
             if (nextIndex < 0)
             {
                 Fail.Internal("struct dependency cycle");
-                return;
+                return "";
             }
             var next = pending[nextIndex];
             pending.RemoveAt(nextIndex);
@@ -3496,6 +3462,20 @@ public sealed class CEmitter
                 CType.Nullable(CType.Struct(next.Name)).CName + ";");
             Line();
         }
+        foreach (var st in all)
+        {
+            EmitLayout(Names.CStructLayout(st.Name), Names.CStructOffsets(st.Name), Names.CType(st.Name), StructPointerSlots(st.Name));
+            var option = CType.Nullable(CType.Struct(st.Name));
+            var optionSlots = new List<string>();
+            foreach (var inner in StructPointerSlots(st.Name))
+                optionSlots.Add("offsetof(" + option.CName + ", v) + " + inner);
+            EmitLayout(Names.CNullableLayout(st.Name), Names.CNullableOffsets(st.Name), option.CName, optionSlots);
+        }
+        _indent = savedIndent;
+        var parts = new List<string>();
+        for (var i = saved; i < _output.Count; i++) parts.Add(_output[i]);
+        while (_output.Count > saved) _output.RemoveAt(_output.Count - 1);
+        return string.Join("", parts);
     }
 
     // The lvalue of a place that mutates the receiver (method self / store to a field), and
@@ -3575,10 +3555,6 @@ public sealed class CEmitter
                     Names.CField(field.Field.Name);
             if (receiverType.Kind == CTypeKind.Ref)
                 return "(" + RenderExpr(field.Recv) + ")->" + Names.CField(field.Field.Name);
-            if (receiverType.Kind == CTypeKind.Kvp)
-                // struct value in a KeyValuePair (read only — C# rejects writes to kv.Value.F
-                // with CS1612, and a method of it runs on a copy: its receiver is no IlByRef)
-                return RenderField(field);
             Fail.Internal(
                 "unsupported struct place receiver: " + receiverType.Display());
             return "";
@@ -5424,18 +5400,9 @@ public sealed class CEmitter
             + "{ sizeof(" + cName + "), " + slots.Count + ", " + offsetsName + " };");
     }
 
-    // Called after the struct typedefs (EmitStructTypedefs) and class definitions
+    // The layouts of the classes, after their definitions (those of the structs are in StructDefinitions)
     private void EmitLayouts()
     {
-        foreach (var st in _program.Structs)
-        {
-            EmitLayout(Names.CStructLayout(st.Name), Names.CStructOffsets(st.Name), Names.CType(st.Name), StructPointerSlots(st.Name));
-            var option = CType.Nullable(CType.Struct(st.Name));
-            var optionSlots = new List<string>();
-            foreach (var inner in StructPointerSlots(st.Name))
-                optionSlots.Add("offsetof(" + option.CName + ", v) + " + inner);
-            EmitLayout(Names.CNullableLayout(st.Name), Names.CNullableOffsets(st.Name), option.CName, optionSlots);
-        }
         foreach (var cls in _program.Classes)
             EmitLayout(Names.CClassLayout(cls.Name), Names.CClassOffsets(cls.Name), Names.CType(cls.Name), ClassPointerSlots(cls.Name));
         Line();
@@ -5646,16 +5613,8 @@ public sealed class CEmitter
         }
         else
         {
-            ExStruct? st = null;
-            foreach (var s in StructInfos)
-            {
-                if (s.Name == t.Name)
-                {
-                    st = s;
-                    break;
-                }
-            }
-            if (st == null)
+            ExStruct? st;
+            if (!_facts.Structs.TryGetValue(t.Name!, out st))
             {
                 Fail.Internal("type table: no fields for " + t.CName);
                 return TypeTable.NoType;
@@ -5714,8 +5673,6 @@ public sealed class Variable
     public string CName;
     public CType Type;
     public bool Boxed;
-    // Copy of a foreach KeyValuePair (a node that is a GC object). Closures capture this pointer directly, without a cell
-    public bool Snapshot;
 
     public Variable(string cName, CType type)
     {

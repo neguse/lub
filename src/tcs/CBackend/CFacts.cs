@@ -65,6 +65,8 @@ public sealed class ContractFacts
 {
     public Dictionary<string, ExClass> Classes = new Dictionary<string, ExClass>();
     public Dictionary<string, ExStruct> Structs = new Dictionary<string, ExStruct>();
+    // The structs of the KeyValuePairs (Pair), also in Structs
+    public List<ExStruct> Pairs = new List<ExStruct>();
     private Dictionary<string, ExEnum> _enums = new Dictionary<string, ExEnum>();
     private Dictionary<string, MethodFact> _methods = new Dictionary<string, MethodFact>();
     private Dictionary<string, FieldFact> _fields = new Dictionary<string, FieldFact>();
@@ -267,7 +269,7 @@ public sealed class ContractFacts
             case IlTypeKind.Queue:
                 return CType.Queue(Map(t.Elem));
             case IlTypeKind.List: return CType.List(Map(t.Elem));
-            case IlTypeKind.KeyValuePair: return CType.Kvp(Map(t.Args[0]), Map(t.Args[1]));
+            case IlTypeKind.KeyValuePair: return Pair(t);
         }
         // What C does not have: an interface of the host, and what is outside the subset
         _fail.Internal("unsupported IL type: " + t.Text);
@@ -300,6 +302,28 @@ public sealed class ContractFacts
             cur = Classes[cur].BaseName;
         }
         return false;
+    }
+
+    // A KeyValuePair is a C struct of its key and its value: the same kind of C value as a struct of the program (GC layout, T?, cells, List elements, parameters).
+    // There is one struct for each pair of C types (two IL types that differ only in the `?` of a reference are one C type), made where the type is first mapped.
+    // The name holds the keys of the C types, whose `:` no type of the program has in its name. Pairs keeps the order they were made in: the struct of a pair
+    // comes after the structs of its key and its value
+    private CType Pair(IlType t)
+    {
+        var key = Map(t.Args[0]);
+        var value = Map(t.Args[1]);
+        var name = "System.Collections.Generic.KeyValuePair<" + key.Key + ", " + value.Key + ">";
+        if (!Structs.ContainsKey(name))
+        {
+            var st = new ExStruct();
+            st.Name = name;
+            st.Fields.Add(new ExField("Key", t.Args[0], false, null, null));
+            st.Fields.Add(new ExField("Value", t.Args[1], false, null, null));
+            st.LayoutHash = "0";
+            Structs[name] = st;
+            Pairs.Add(st);
+        }
+        return CType.Struct(name);
     }
 
     private static CType MakeNullable(CType element)

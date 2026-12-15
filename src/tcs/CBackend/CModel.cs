@@ -48,7 +48,6 @@ public enum CTypeKind
     HashSet,
     Null,
     Dict,
-    Kvp,
     Closure,
     StructVal,
     Nullable,
@@ -109,7 +108,6 @@ public sealed class CType
     public static CType Queue(CType element) => new CType(CTypeKind.Queue, null, element, null, null);
     public static CType HashSet(CType element) => new CType(CTypeKind.HashSet, null, element, null, null);
     public static CType Dict(CType key, CType value) => new CType(CTypeKind.Dict, null, value, key, null);
-    public static CType Kvp(CType key, CType value) => new CType(CTypeKind.Kvp, null, value, key, null);
     // Function value. Element = return type (may be void), Parameters = parameter types
     public static CType Closure(CType ret, List<CType> parameters) => new CType(CTypeKind.Closure, null, ret, null, parameters);
     // Nullable<T> (value types only). In C, { bool has; T v; }
@@ -225,7 +223,6 @@ public sealed class CType
             case CTypeKind.HashSet: return "HashSet";
             case CTypeKind.Null: return "Null";
             case CTypeKind.Dict: return "Dict";
-            case CTypeKind.Kvp: return "Kvp";
             case CTypeKind.Closure: return "Closure";
             case CTypeKind.StructVal: return "StructVal";
             case CTypeKind.Nullable: return "Nullable";

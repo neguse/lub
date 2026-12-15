@@ -297,19 +297,6 @@ TCS_CONTAINERS_API TcsFault tcs_dict_values(TcsHeap *heap, const TcsDict *dict,
   return TCS_FAULT_NONE;
 }
 
-TCS_CONTAINERS_API TcsFault tcs_dict_copy_entry(TcsHeap *heap,
-                                                const TcsDict *dict,
-                                                int32_t index, TcsDict *to) {
-  void *entries = heap->storage(heap, dict->entry_size);
-  if (entries == NULL)
-    return TCS_FAULT_ALLOCATION;
-  memcpy(entries, tcs_dict_entry(dict, index), dict->entry_size);
-  tcs_dict_init(to, dict->key_kind, dict->value_size, dict->set);
-  to->entries = entries;
-  to->count = to->used = to->capacity = 1;
-  return TCS_FAULT_NONE;
-}
-
 TCS_CONTAINERS_API TcsFault tcs_dict_relayout(TcsHeap *heap, TcsDict *dict,
                                               uint32_t value_size,
                                               TcsMoveFn move, void *ctx) {

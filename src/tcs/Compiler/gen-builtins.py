@@ -23,8 +23,8 @@ PARAMS = {
 }
 
 # The ways an operation that compares elements (an `eq` argument) compares two of them, as EqualityComparer<T>.Default does for the element type T.
-# The compiler chooses one from T (ValueSemantics.cs); the runtime and the backends compare as the way says. An element of a struct or of a `T?` is compared
-# by a function of two elements instead (its equality member)
+# The compiler chooses one from T (ValueSemantics.cs); the runtime and the backends compare as the way says. An element of a struct, a tuple, a KeyValuePair
+# or a `T?` is compared by a function of two elements instead (Equality.cs)
 EQUALITY = [
     ('Value', 'The same value: an int, a bool, a char, an enum'),
     ('Float', 'As float.Equals: the same number, or two NaNs'),

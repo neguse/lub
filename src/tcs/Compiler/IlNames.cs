@@ -137,6 +137,21 @@ public sealed class IlNames
         return r;
     }
 
+    private IlRef? _pairKey;
+    private IlRef? _pairValue;
+
+    /// <summary>KeyValuePair の Key (key が true) か Value への参照。組み込みの型の member で、型の中の名前だけを持つ。</summary>
+    public IlRef PairField(bool key)
+    {
+        if (key)
+        {
+            if (_pairKey == null) _pairKey = new IlRef(IlRefKind.Field, null, null, "", "Key");
+            return _pairKey;
+        }
+        if (_pairValue == null) _pairValue = new IlRef(IlRefKind.Field, null, null, "", "Value");
+        return _pairValue;
+    }
+
     /// <summary>method の型の中の text (Names.Method)。export の項と参照が同じ text を 1 度だけ作る。</summary>
     public string MethodText(Symbol method)
     {

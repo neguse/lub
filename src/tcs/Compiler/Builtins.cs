@@ -504,6 +504,16 @@ public static class Builtins
         return false;
     }
 
+    /// <summary>要素を比べる操作か (List.Contains、IndexOf、Remove、Queue.Contains)。比べ方の引数 (`eq`) を受け、value semantics の pass がそれを足す。</summary>
+    public static bool ComparesElements(BuiltinRow row)
+    {
+        foreach (var p in row.Params)
+        {
+            if (p == BuiltinParam.Equality) return true;
+        }
+        return false;
+    }
+
     /// <summary>string.Join か (どの形でも)。</summary>
     public static bool IsJoin(Symbol m)
     {

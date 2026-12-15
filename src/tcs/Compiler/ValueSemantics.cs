@@ -8,7 +8,7 @@ namespace Tcs;
 //   - an element of a List or of a Dictionary (and a byte of a Utf8Bytes) is read and written by the runtime operation of its collection (BoundOp: ListGet, ListSet, ...);
 //   - `==` and `!=` of two records of one class, and of two values of one record struct, are a call of the equality member of their type (BoundEquality),
 //     which compares their members; `==` of a record and the null literal is whether it is null;
-//   - a runtime operation that compares elements (List.Contains, IndexOf, Remove, Queue.Contains) is given how it compares them (Comparing);
+//   - a runtime operation that compares elements (its row takes how: List.Contains, IndexOf, Remove, Queue.Contains) is given how it compares them (Comparing);
 //   - a conversion is its explicit form, by its kind (Converted): a box, an unbox, a widening or a cast of an object, `as`, a conversion of a number,
 //     a wrap into a `T?` or the value of one, or the runtime operation that makes the text of a value or faults on a number;
 //   - a value is copied where C# copies it (BoundCopy).
@@ -20,14 +20,15 @@ namespace Tcs;
 // like any local, so the positions are final only after it: run before, the rule would miss the values the order pass moves into temporaries.
 // A property stays a place through order, which finds its receiver once for a read and a write (`p.P += 1`), and becomes its calls here.
 //
-// Copy points (il-spec §10). A value of a mutable struct, or of a `T?` of one, is copied where it
+// Copy points (il-spec §10). A value of a mutable struct or of a `T?` of one, or a KeyValuePair (TypeFacts.IsCopiedValue), is copied where it
 //   - goes into a place: the initial value of a local (also a temporary), the value of an assignment (a property takes it as the argument of its set accessor);
 //   - is passed: an argument of a call, of a constructor, of a function value, of a built-in method; an element of a new tuple;
 //     the parameter of a function value, which takes the value as the caller has it (copied where the body starts);
 //   - is returned;
 //   - is the receiver of a method or of an accessor and is not a variable (PlaceArg): the method works on the copy, and what it writes is dropped.
 // A new value is not copied: nothing else reads it (BoundTypes.IsFresh). The result of a call is copied like any other value: the IL does not say a callee returns a new one.
-// The element a foreach reads and the source of a `with` on a struct go into a local (Desugar.cs), which copies them.
+// The element a foreach reads and the source of a `with` on a struct go into a local (Desugar.cs), which copies them. The KeyValuePair a foreach reads
+// from the slot of a Dictionary (DictPair) is copied there too: the value the slot has then, which is what the variable keeps when the Dictionary writes the slot again.
 // A value of a readonly struct is never copied, since nothing can write it.
 public sealed class ValueSemantics : BoundRewriter
 {
@@ -145,7 +146,7 @@ public sealed class ValueSemantics : BoundRewriter
         if (mapped is BoundBuiltinCall builtin)
         {
             var args = Passed(builtin.Args);
-            if (builtin.Method.Row != null && ComparesElements(builtin.Method.Row.Op))
+            if (builtin.Method.Row != null && Builtins.ComparesElements(builtin.Method.Row))
             {
                 args = new List<BoundExpr>(args);
                 // The collection is the receiver, or the first argument of the method of TinySystem that names it
@@ -199,18 +200,14 @@ public sealed class ValueSemantics : BoundRewriter
         return Copied(recv);
     }
 
-    private static bool ComparesElements(BuiltinOp op)
-    {
-        return op == BuiltinOp.ListContains || op == BuiltinOp.ListIndexOf || op == BuiltinOp.ListRemove || op == BuiltinOp.QueueContains;
-    }
-
     // How a runtime operation compares two elements of the type, as EqualityComparer<T>.Default does: a way (ElementEquality) for a number, a string and a reference,
-    // and a function of two elements for a struct and a `T?`. An object, an interface and a record are compared by what they are at run time, which for a record
-    // is its members (there is no inheritance, so both are of its class)
+    // and a function of two elements for a value of parts: a struct, a tuple, a KeyValuePair and a `T?`. An object, an interface and a record are compared by what
+    // they are at run time, which for a record is its members (there is no inheritance, so both are of its class)
     private static BoundExpr Comparing(TypeSym element, int at)
     {
         var t = element.WithoutAnnotation();
-        if (t.Kind == TypeKind.Nullable || t.Kind == TypeKind.Struct || t.Kind == TypeKind.Tuple) return new BoundEqualityFunction(t, TypeSym.ObjectType, at);
+        if (t.Kind == TypeKind.Nullable || t.Kind == TypeKind.Struct || t.Kind == TypeKind.Tuple || t.Kind == TypeKind.KeyValuePair)
+            return new BoundEqualityFunction(t, TypeSym.ObjectType, at);
         ElementEquality way;
         if (t.Kind == TypeKind.Float || t.Kind == TypeKind.Double) way = ElementEquality.Float;
         else if (t.Kind == TypeKind.String) way = ElementEquality.Text;
@@ -323,10 +320,9 @@ public sealed class ValueSemantics : BoundRewriter
     // The value at a copy point
     private static BoundExpr Copied(BoundExpr value)
     {
-        var t = value.Type;
-        if (!TypeFacts.IsMutableStruct(t.Kind == TypeKind.Nullable ? t.Elem : t) || BoundTypes.IsFresh(value)) return value;
+        if (!TypeFacts.IsCopiedValue(value.Type) || BoundTypes.IsFresh(value)) return value;
         // A value that is wrapped into a `T?` is copied before the wrap: the copy is of the struct
         if (value is BoundNullableWrap wrap) return wrap with { E = Copied(wrap.E) };
-        return new BoundCopy(value, t, value.Pos);
+        return new BoundCopy(value, value.Type, value.Pos);
     }
 }

@@ -141,6 +141,14 @@ public static class TypeFacts
         return !t.Decl!.IsReadonly;
     }
 
+    // A value that is copied where C# copies a value (il-spec §10): a value of a mutable struct or of a `T?` of one, and a KeyValuePair,
+    // which is read from the slot of a Dictionary that the Dictionary can write later
+    public static bool IsCopiedValue(TypeSym t)
+    {
+        var u = t.Kind == TypeKind.Nullable ? t.Elem : t;
+        return IsMutableStruct(u) || u.Kind == TypeKind.KeyValuePair;
+    }
+
     // Element of a List / array
     public static TypeSym? ElementOf(TypeSym? t)
     {

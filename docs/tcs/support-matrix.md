@@ -726,7 +726,7 @@ BCL の型は既定で通さない。下の一覧で対応している型と mem
 | `SortedList<TK, TV>` | **-** | |
 | `SortedDictionary<TK, TV>` | **-** | TCS1002 |
 | `SortedSet<T>` | **-** | |
-| `KeyValuePair<TK, TV>` | **P** | foreach 内で暗黙使用。`Key` / `Value` |
+| `KeyValuePair<TK, TV>` | **P** | foreach 内で暗黙使用。`Key` / `Value`。List と Queue の要素の等価 (`Contains` など) と、struct と record の member の等価は、key と value をそれぞれ `EqualityComparer<T>.Default` で比べる (ValueType.Equals) |
 | `IEnumerable<T>` | **N/A** | Roslyn 型チェックのみ。型を書くのは可、member は TCS1002 |
 | `ICollection<T>` | **N/A** | 同上 |
 | `IList<T>` | **N/A** | 同上 |
@@ -922,7 +922,7 @@ Dictionary の `Keys` / `Values` も受け手にでき (`d.Values.Where(..).Orde
 | `u.ToString()` | **Y** | byte 列の string。文字の途中で切った slice の壊れた並びは U+FFFD になる (.NET の `Encoding.UTF8` と同じ位置で同じ個数) |
 
 `Runes.RuneCount(s)` の static の形と `s?.RuneCount()` も同じ。`Utf8Bytes?` は user の struct の `T?` と同じで、`n == null`、`n?.Length`、`n?[i]`、`n?.Slice(a, b)`、`n?.ToString()`、`n.Value` が使える。`u == null` と `u?.Length` は C# の compile error (CS0019 / CS0023)。
-`object` への変換は TCS1001 `StructBoxing`。連結・補間・`Console.WriteLine` は `ToString()` の文字列 (byte の text) を書く (`Utf8Bytes?` は user の struct の `T?` と同じく TCS1001)。`Utf8Bytes` を値として持つ record は TCS1001 `Utf8BytesInRecord` (等価が揃わない)。`List<Utf8Bytes>` の `Contains` / `IndexOf` / `Remove` は TCS1002 (要素の等価が揃わない)。method group は TCS1001 `TextApiMethodGroup`。Dictionary の key は TCS1001 (struct と同じ)。
+`object` への変換は TCS1001 `StructBoxing`。連結・補間・`Console.WriteLine` は `ToString()` の文字列 (byte の text) を書く (`Utf8Bytes?` は user の struct の `T?` と同じく TCS1001)。`Utf8Bytes` を値として持つ record (struct、tuple、KeyValuePair、`T?` の中に持つものも) は TCS1001 `Utf8BytesInRecord` (等価が揃わない)。要素に `Utf8Bytes` を値として持つ List と Queue の `Contains` / `IndexOf` / `Remove` (`TinySystem.List.Contains` も) は TCS1002 (要素の等価が揃わない)。method group は TCS1001 `TextApiMethodGroup`。Dictionary の key は TCS1001 (struct と同じ)。
 
 ## 21. System.IO
 
