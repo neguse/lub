@@ -1346,4 +1346,42 @@ public class SubsetDiagnosticTests
     {
         Assert.Equal(expected, Checker.Check([source]).Errors);
     }
+
+    // A refused declaration still declares what it declares, which the tables of the declarations and of the bodies read as they read any other:
+    // the base list and the members of a later part of a partial type, and the signature and the body of a conversion operator
+    public static TheoryData<string, string[]> DeclaredRefusedParts => new()
+    {
+        {
+            """
+            partial class X { }
+            partial class X : System.IComparable { protected int Count; }
+            """,
+            [
+                "(1,1): error TCS1001: unsupported syntax: PartialTypeDeclaration",
+                "(2,1): error TCS1001: unsupported syntax: PartialTypeDeclaration",
+                "(2,26): error TCS1002: unsupported API: System.IComparable",
+                "(2,40): error TCS1001: unsupported syntax: ProtectedMember",
+            ]
+        },
+        {
+            """
+            public class W
+            {
+                public static implicit operator long(W w) { return default; }
+            }
+            """,
+            [
+                "(3,5): error TCS1001: unsupported syntax: ConversionOperatorDeclaration",
+                "(3,37): error TCS1001: unsupported syntax: LongType (numbers are int and float)",
+                "(3,56): error TCS1001: unsupported syntax: default of long",
+            ]
+        },
+    };
+
+    [Theory]
+    [MemberData(nameof(DeclaredRefusedParts))]
+    public void ARefusedDeclaration_GoesThroughTheTablesOfWhatItDeclares(string source, string[] expected)
+    {
+        Assert.Equal(expected, Checker.Check([source]).Errors);
+    }
 }
