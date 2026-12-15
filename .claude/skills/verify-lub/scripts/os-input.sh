@@ -21,7 +21,7 @@ if [ -z "${OS_INPUT_IN_NS:-}" ]; then
   # A descriptor the caller left open (a directory under /run/user) would be a way out of the namespace below
   for fd in /proc/$$/fd/*; do
     n="${fd##*/}"
-    if [ "$n" -gt 2 ] && [ "$n" != 255 ]; then eval "exec $n>&-"; fi
+    if [ "$n" -gt 2 ]; then eval "exec $n>&-"; fi
   done
   # /tmp is replaced inside, so a checkout there would vanish
   case "$(cd "$(dirname "$0")" && pwd -P)/" in /tmp/*) echo "os-input: the checkout must not be under /tmp" >&2; exit 1 ;; esac
@@ -50,6 +50,8 @@ if [ -z "${OS_INPUT_LOCKED:-}" ]; then
   unset XAUTHORITY DBUS_SESSION_BUS_ADDRESS
   mount -t tmpfs tmpfs /tmp
   if [ -d "/run/user/$OS_INPUT_UID" ]; then mount -t tmpfs tmpfs "/run/user/$OS_INPUT_UID"; fi
+  # No input device of the machine is even opened: SDL would open each to read its id before ignoring it
+  if [ -d /dev/input ]; then mount -t tmpfs tmpfs /dev/input; fi
   export OS_INPUT_LOCKED=1
   exec unshare --user --map-user="$OS_INPUT_UID" --map-group="$OS_INPUT_GID" --mount "$0" "$@"
 fi
@@ -70,8 +72,10 @@ done
 
 unset WAYLAND_DISPLAY WAYLAND_SOCKET
 export XDG_RUNTIME_DIR="$run/xdg"
-# Caches stay in the run, as with drive.py (the private /tmp already holds the .NET debug pipes)
-export XDG_CACHE_HOME="$run/xdg/cache"
+# The .NET debug pipes and the caches stay in the run, as with drive.py (a caller's TMPDIR may point outside /tmp)
+export TMPDIR="$run/xdg/tmp" XDG_CACHE_HOME="$run/xdg/cache"
+# Input comes only from the xdotool script: attached gamepads are ignored and hidraw is left alone, as with drive.py
+export SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x0000/0x0000 SDL_JOYSTICK_HIDAPI=0
 # Only the Xvfb here: if it cannot be reached, SDL must fail rather than try KMSDRM on the machine's real GPU
 export SDL_VIDEO_DRIVER=x11
 # Always this checkout's tcs and cs-lib, as drive.py does

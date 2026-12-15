@@ -28,7 +28,7 @@ if [ -x "$lider" ] && [ -x "$lub" ]; then
   if [ "$lider" -ot "$lub" ]; then echo "warn lider player is older than lub (for features/lider.md, run lider/scripts/build-player.sh)"; else ok "lider player: $lider"; fi
 fi
 
-if command -v dotnet >/dev/null; then ok "dotnet: $(dotnet --version)"; else ng "no dotnet on PATH"; fi
+if command -v dotnet >/dev/null; then ok "dotnet: $(DOTNET_CLI_TELEMETRY_OPTOUT=1 dotnet --version)"; else ng "no dotnet on PATH"; fi
 if [ -f "$tcs" ]; then
   stale="$(find "$repo/src/tcs" "$repo/src/tcs-system" -type f -name '*.cs' -newer "$tcs" -not -path '*/bin/*' -not -path '*/obj/*' -print -quit 2>/dev/null)"
   if [ -n "$stale" ]; then ng "tcs is older than $stale (run scripts/build-tcs-dotnet.sh)"; else ok "tcs: $tcs"; fi

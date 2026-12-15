@@ -9,8 +9,8 @@ The script has one item per line:
   # ...           a comment; blank lines are skipped
 Capture paths are relative to <run>/game, so write them as ../proof/<name>.png.
 
-lub runs headless with no display (DISPLAY and WAYLAND_* unset, XDG_RUNTIME_DIR=<run>/xdg; TMPDIR and XDG_CACHE_HOME
-in it too),
+lub runs headless with no display and no session bus (DISPLAY, WAYLAND_* and DBUS_SESSION_BUS_ADDRESS unset,
+XDG_RUNTIME_DIR=<run>/xdg; TMPDIR and XDG_CACHE_HOME in it too) and ignores attached gamepads,
 so nothing reaches the desktop of the machine.
 Writes <run>/proof/<name>.transcript (> sent, < received, $ shell, = its exit code) and <name>.stderr.
 Exits 0 only when every command answered ok and lub exited 0.
@@ -63,12 +63,16 @@ def main():
             sys.exit(f"drive.py: {game} has {len(projects)} .csproj files; give --entry")
         entry = projects[0].name
 
-    env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET")}
+    env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DBUS_SESSION_BUS_ADDRESS")}
     env["XDG_RUNTIME_DIR"] = str(run / "xdg")
     # What the run writes besides its proof stays in the run: tcs's .NET debug pipes (TMPDIR) and the Vulkan
     # validation and mesa shader caches (XDG_CACHE_HOME), which would otherwise go to /tmp and ~/.cache
     env["TMPDIR"] = str(run / "xdg" / "tmp")
     env["XDG_CACHE_HOME"] = str(run / "xdg" / "cache")
+    # Input comes only from --control: SDL ignores every attached gamepad (allowed: only 0000/0000, which none is) and
+    # leaves hidraw alone, so a pad on the machine neither feeds the game nor gets its lights or rumble changed
+    env["SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"] = "0x0000/0x0000"
+    env["SDL_JOYSTICK_HIDAPI"] = "0"
     # Always this checkout's tcs and cs-lib: an exported LUB_TCS from another checkout would test another compiler
     env["LUB_TCS"] = "dotnet " + str(REPO / "build-tcs" / "tcs.dll")
     env["LUB_CS_LIB"] = str(REPO / "cs-lib")
@@ -144,7 +148,7 @@ def main():
 
     def shell(sh):
         """Runs a $ line with the same deadline as a command and no stdin; nothing it started outlives it."""
-        with tempfile.TemporaryFile("w+", encoding="utf-8") as log:
+        with tempfile.TemporaryFile("w+", encoding="utf-8", dir=env["TMPDIR"]) as log:
             p = subprocess.Popen(sh, shell=True, cwd=game, env=env, stdin=subprocess.DEVNULL, stdout=log,
                                  stderr=subprocess.STDOUT, start_new_session=True)
             try:
