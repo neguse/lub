@@ -1,5 +1,3 @@
-using System.Text;
-
 namespace LubTest.Tests;
 
 /// <summary>The developer tools of the lub CLI that work with tcs as a child process: `lub check`, the cleanup of the child, and reading its frames.</summary>
@@ -13,7 +11,6 @@ public static class DevTools
             foreach (var how in new[] { "exit", "kill" })
                 yield return new Test($"tools.tcs-process-cleanup.{launcher}.{how}", ["tools", "process"], run => ProcessCleanup(run, launcher, how));
         }
-        yield return new Test("tools.tcs-pipeline", ["tools", "process"], Pipeline);
     }
 
     private static void Write(string path, string text)
@@ -195,27 +192,5 @@ public static class DevTools
         }
         var all = await run.Exec("ps", ["-axo", "pid=,command="]);
         return string.Join("\n", all.Text.Split('\n').Where(l => l.Contains(text, StringComparison.Ordinal) && !l.Contains("ps -axo", StringComparison.Ordinal)));
-    }
-
-    /// <summary>lub takes the frames out of the standard output of the tcs child process (tests/c/tcs_pipeline_smoke.c).
-    /// Instead of tcs vm --watch, a fake that writes frames in one write and then waits is given as LUB_TCS: this program started with `fake-tcs`.</summary>
-    private static async Task Pipeline(Run run)
-    {
-        var site = run.Site;
-        await Prepare.Target(run, "lub_tcs_pipeline_smoke");
-        // LUB_TCS is split on spaces
-        var self = Path.Combine(AppContext.BaseDirectory, "lub-test.dll").Replace('\\', '/');
-        run.Check(!self.Contains(' '), "the path of the test runner has a space: " + self);
-        var output = await run.Exec(site.Exe("lub_tcs_pipeline_smoke"), [], new Dictionary<string, string?> { ["LUB_TCS"] = "dotnet " + self + " fake-tcs" },
-            timeout: TimeSpan.FromMinutes(2));
-        run.Check(output.Ok, "lub_tcs_pipeline_smoke exited with " + output.ExitCode);
-    }
-
-    /// <summary>What the fake tcs writes: a frame of an unknown kind, a diff, and a compile error, in a single write.
-    /// The body of the unknown frame has lines that look like frame headers, and multi-byte UTF-8: unless lub skips the body by its byte count, a fake diff appears.</summary>
-    public static byte[] FakeTcsOutput()
-    {
-        static string Frame(string kind, string body) => $"@@tcs_{kind} {Encoding.UTF8.GetByteCount(body)}\n{body}";
-        return Encoding.UTF8.GetBytes(Frame("future_kind", "@@tcs_vm_batch 5\nWRONG\n\u2713") + Frame("vm_batch", "QUJDREVG") + Frame("build_failed", "oops!"));
     }
 }

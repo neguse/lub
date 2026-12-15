@@ -4,11 +4,10 @@
 // with tcs (src/tcs/shipped.txt) embedded.
 // Its state is the static data of the one translation unit that includes the
 // generated C, and it is not reentrant, so exactly one thread calls these
-// functions: the worker of src/tcs_build.c, or on the web, where there are no
+// functions: the worker of src/tcs_worker.c, or on the web, where there are no
 // threads, the main thread.
 // A fault inside the compiler does not end the process: the request that
 // faulted fails, and the compiler takes the next one.
-#include <stdbool.h>
 #include <stddef.h>
 
 #ifdef __cplusplus
@@ -24,10 +23,10 @@ typedef struct TcsWord {
 // Runs one request of src/tcs/Cli/Sessions.cs (open, update, close; the
 // sessions stay open between calls) and returns its reply lines.
 // The reply is malloc'd and NUL-terminated; *len does not count the NUL.
-// When tcs faulted, the reply is an error and *faulted is set: the session of
-// the request is in an unknown state, so its owner opens it again.
-char *tcs_compiler_session(const TcsWord *words, int nwords, size_t *len,
-                           bool *faulted);
+// When tcs faulted, the kind of the reply (its first line) is "faulted",
+// followed by an error line: the session of the request is in an unknown
+// state, and its owner opens it again.
+char *tcs_compiler_session(const TcsWord *words, int nwords, size_t *len);
 
 // Runs `tcs check <args>` and returns its exit code (0: no diagnostics).
 // The diagnostics go to stderr.

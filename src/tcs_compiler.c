@@ -88,23 +88,20 @@ static TcsString *word_string(const TcsWord *w) {
   return tcs_files_string(w->data, w->len);
 }
 
-char *tcs_compiler_session(const TcsWord *words, int nwords, size_t *len,
-                           bool *faulted) {
+char *tcs_compiler_session(const TcsWord *words, int nwords, size_t *len) {
   start();
   reply_len = 0;
   reply_add("", 0);
   capturing = true;
-  *faulted = false;
   if (setjmp(fault_return) == 0) {
     for (int i = 0; i < nwords; i++)
       tcs_entry_Tcs_Sessions_Arg(word_string(&words[i]));
     tcs_entry_Tcs_Sessions_Call();
   } else {
     tcs_lib_unwind();
-    *faulted = true;
     reply_len = 0;
     char line[160];
-    snprintf(line, sizeof line, "error\nrevision 0\nerror tcs faulted: %s\n",
+    snprintf(line, sizeof line, "faulted\nrevision 0\nerror tcs faulted: %s\n",
              fault_kind);
     reply_add(line, strlen(line));
   }

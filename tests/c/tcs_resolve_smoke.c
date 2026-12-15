@@ -1,8 +1,8 @@
-// Smoke test for tcs_build path resolution.
+// Smoke test for the cs-lib resolution of src/vm_project.c.
 // Windows '\' separators can be checked as strings even on Linux.
 // Run with the repository root as cwd.
 #include "../../src/path_util.h"
-#include "../../src/tcs_build.h"
+#include "../../src/vm_project.h"
 #include <SDL3/SDL.h>
 #include <string.h>
 

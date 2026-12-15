@@ -1,7 +1,7 @@
 // Smoke test for tcs_glob_sources.
 // Checks the implicit glob of a csproj directory (**/*.cs, excluding bin / obj
 // / hidden directories) with a fixture of real files.
-#include "../../src/tcs_build.h"
+#include "../../src/vm_project.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 #include <string.h>
