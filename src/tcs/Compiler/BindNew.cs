@@ -125,7 +125,7 @@ public sealed class NewBinder
                 if (n == 0) kind = KindList;
                 else if (n == 1)
                 {
-                    single = _b.Exprs.Argument(e.Args![0].Value, null);
+                    single = _b.Calls.Argument(e.Args![0].Value, null);
                     var st = single.Type;
                     if (st.Kind == TypeKind.Int)
                     {
@@ -156,12 +156,12 @@ public sealed class NewBinder
             case TypeKind.Utf8Bytes:
                 kind = KindUtf8Bytes;
                 if (n > 1) Error("CS1729", "'Utf8Bytes' does not contain a constructor that takes " + n + " arguments", e);
-                else if (n == 1) single = _b.Exprs.Argument(e.Args![0].Value, TypeSym.StringType);
+                else if (n == 1) single = _b.Calls.Argument(e.Args![0].Value, TypeSym.StringType);
                 break;
             case TypeKind.Random:
                 kind = KindRandom;
                 if (n > 1) Error("CS1729", "'Random' does not contain a constructor that takes " + n + " arguments", e);
-                else if (n == 1) single = _b.Exprs.Argument(e.Args![0].Value, TypeSym.IntType);
+                else if (n == 1) single = _b.Calls.Argument(e.Args![0].Value, TypeSym.IntType);
                 break;
             case TypeKind.Error:
                 _b.Calls.PreBind(new ArgList(e, null));
@@ -170,7 +170,7 @@ public sealed class NewBinder
                 // Delegate creation expressions (`new Action<int>(M)`, `new D(lambda)`, `new D(d)`) are the same as converting the argument to the delegate
                 if (n == 1 && e.Init == null)
                 {
-                    var function = _b.Exprs.Argument(e.Args![0].Value, t);
+                    var function = _b.Calls.Argument(e.Args![0].Value, t);
                     var same = new Operand(function.E, t, function.Const);
                     if (_b.Refusable) _b.RefuseDouble(e, t, null, null);
                     return same;
@@ -330,7 +330,7 @@ public sealed class NewBinder
             // An argument without ref, out and in is an expression
             if (arg.Mods == 0 && arg.Value is ExprSyntax written)
             {
-                held = _b.Exprs.Bind(written, t.Elem);
+                held = _b.Exprs.Synthesize(written, t.Elem);
                 var from = held.Type;
                 if (!from.IsError && _b.Conv.ImplicitKind(held.Const, from, t.Elem) < 0) Error("CS1503", "Argument 1: cannot convert from '" + from.Display() + "' to '" + t.Elem.Display() + "'", written);
                 else held = _b.Conv.Coerce(held, t.Elem, written);

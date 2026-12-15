@@ -244,14 +244,14 @@ public sealed class OperatorBinder
         if ((op == "==" || op == "!=") && IsDefaultLiteral(e.Left))
         {
             b = _b.Exprs.Synthesize(e.Right);
-            a = _b.Exprs.Bind(e.Left, b.Type);
+            a = _b.Exprs.Synthesize(e.Left, b.Type);
             afterA = _b.Temps.Count;
         }
         else if ((op == "==" || op == "!=") && IsDefaultLiteral(e.Right))
         {
             a = _b.Exprs.Synthesize(e.Left);
             afterA = _b.Temps.Count;
-            b = _b.Exprs.Bind(e.Right, a.Type);
+            b = _b.Exprs.Synthesize(e.Right, a.Type);
         }
         else
         {
@@ -566,7 +566,7 @@ public sealed class OperatorBinder
         Operand b;
         if (lt.IsError)
         {
-            b = _b.Exprs.Bind(e.Right, expected);
+            b = expected != null ? _b.Exprs.Synthesize(e.Right, expected) : _b.Exprs.Synthesize(e.Right);
             return Done(e, x, b, a, b, TypeSym.ErrorType, null, origin, afterA, _b.Temps.Count);
         }
         if (!lt.IsNullable)
@@ -577,7 +577,7 @@ public sealed class OperatorBinder
             return Done(e, x, b, a, b, lt, null, origin, afterA, _b.Temps.Count);
         }
         var inner = lt.Kind == TypeKind.Nullable ? lt.Elem : lt;
-        b = _b.Exprs.Bind(e.Right, inner);
+        b = _b.Exprs.Synthesize(e.Right, inner);
         int afterB = _b.Temps.Count;
         var y = b;
         var rt = b.Type;
@@ -907,7 +907,7 @@ public sealed class OperatorBinder
             if (targetNode is MemberAccessSyntax member && member.Conditional) Error("CS0131", "The left-hand side of an assignment must be a variable, property or indexer", targetNode);
             Operand value;
             if (e.Value is ArrayInitSyntax init) value = _b.News.ArrayInitializer(init, tt);
-            else value = _b.Conv.Coerce(_b.Exprs.Bind(e.Value, tt), tt, e.Value);
+            else value = _b.Exprs.Check(e.Value, tt);
             var place = _b.Lvalues.Place(target, targetNode);
             if (_b.Refusable) RefuseAssign(e, tt, tt);
             var t = place.Type;
@@ -918,7 +918,7 @@ public sealed class OperatorBinder
         if (op == "??=")
         {
             var inner = tt.Kind == TypeKind.Nullable ? tt.Elem : tt;
-            var fallback = _b.Exprs.Bind(e.Value, inner);
+            var fallback = _b.Exprs.Synthesize(e.Value, inner);
             // As for `??`, an operand that is an error has no type to report the operator with
             if (!tt.IsNullable && !tt.IsError && !fallback.Type.IsError) Error("CS0019", "Operator '??=' cannot be applied to operand of type '" + tt.Display() + "'", e);
             // The value of a ??= b (b also T?) is T?

@@ -60,12 +60,12 @@ public sealed class CallBinder
         if (callee is MemberAccessSyntax invoked && invoked.Name == "Invoke" && invoked.TypeArgs == null)
         {
             // d.Invoke(x) and d?.Invoke(x) are delegate invocations
-            var target = _b.Exprs.BindOpen(invoked.Receiver, null);
+            var target = _b.Exprs.Synthesize(invoked.Receiver, true);
             if (target.Type.Kind == TypeKind.Delegate) return Invoke(e, invoked.Receiver, target, invoked.Conditional, origin);
             // Invoke is a member of something else, named on the receiver that is bound
             calleeOp = _b.Access.MemberOn(invoked, target, false, _b.Out.Diags.Items.Count, _b.Pos(callee));
         }
-        else calleeOp = _b.Exprs.BindOpen(callee, null);
+        else calleeOp = _b.Exprs.Synthesize(callee, true);
         // list.Count(pred): for a member that cannot be called (a property), look for an extension method visible here
         if (callee is MemberAccessSyntax member && (_b.Access.Last.Kind == RefKind.Field || _b.Access.Last.Kind == RefKind.Property) && !(calleeOp.E is BoundMethods) && calleeOp.Type.Kind != TypeKind.Delegate
             && _c.Extensions.TryGetValue(member.Name, out var extCands) && _b.Overloads.AnyVisibleExtension(extCands))
@@ -523,7 +523,7 @@ public sealed class CallBinder
             if (!op.IsBound && a is ExprSyntax value)
             {
                 int first = _b.Temps.Count;
-                op = _b.Exprs.Bind(value, pt);
+                op = _b.Exprs.Synthesize(value, pt);
                 NoteTemps(args, i, first);
             }
             if (keep) args.Raw!.Add(op);
@@ -672,6 +672,18 @@ public sealed class CallBinder
         return new BoundConst(v, type, at);
     }
 
+    /// <summary>引数に書いたもの value を、型 target の場所の値として (null なら自分の型で) bind する。out の引数を取らない呼び出しに書いた `out var x` と `out _` は式ではない (CS1525)。</summary>
+    public Operand Argument(Syntax value, TypeSym? target)
+    {
+        if (value is ExprSyntax e) return target != null ? _b.Exprs.Check(e, target) : _b.Exprs.Synthesize(e);
+        var outer = _b.At;
+        _b.At = value;
+        Error("CS1525", "Invalid expression term", value);
+        var op = _b.Bad(TypeSym.ErrorType, _b.Pos(value));
+        _b.At = outer;
+        return op;
+    }
+
     // ---- Function values ----
 
     // `f(args)`: a call of a function value, each argument of the type of its parameter. link: `d?.Invoke(args)`, which holds d and calls it when it is not null
@@ -698,7 +710,7 @@ public sealed class CallBinder
         for (int i = 0; i < n; i++)
         {
             var arg = e.Args![i];
-            var value = _b.Exprs.Argument(arg.Value, i < ps.Count ? ps[i] : null);
+            var value = Argument(arg.Value, i < ps.Count ? ps[i] : null);
             given.Add(value);
             if (_b.Refusable) _b.RefuseDouble(arg, value.Type, null, null);
         }

@@ -128,9 +128,9 @@ public sealed class PatternBinder
             var p = Pattern(arm.Pattern, it, false, false);
             pats.Add(p);
             Operand when = new Operand();
-            if (arm.When != null) when = _b.Exprs.BindCondition(arm.When);
+            if (arm.When != null) when = _b.Exprs.Check(arm.When, TypeSym.BoolType);
             cases.Add(Case(p, arm.When, arm.When != null ? _b.Val(when, arm.When) : null, inputType));
-            var value = _b.Exprs.Bind(arm.Value, expected);
+            var value = expected != null ? _b.Exprs.Synthesize(arm.Value, expected) : _b.Exprs.Synthesize(arm.Value);
             _b.PopScope();
             values.Add(value);
             var at = value.Type;
@@ -201,7 +201,7 @@ public sealed class PatternBinder
         int save = _b.Out.Diags.Items.Count;
         int temps = _b.Temps.Count;
         _b.Quiet++;
-        var operand = _b.Exprs.Bind(written.Value, input);
+        var operand = _b.Exprs.Synthesize(written.Value, input);
         var underlying = _b.Conv.Cast(written, operand, written.Value, input.Elem, _b.Pos(written));
         _b.Quiet--;
         _b.DropTemps(temps);
@@ -292,7 +292,7 @@ public sealed class PatternBinder
                     bool refusedHere = _b.RefusedHere;
                     int refusals = _b.Refusals;
                     int temps = _b.Temps.Count;
-                    var written = _b.Exprs.Bind(relational.Value, target);
+                    var written = _b.Exprs.Synthesize(relational.Value, target);
                     var given = CastToInputAsUnderlying(written, relational.Value, narrowed ? target : input);
                     var value = _b.Conv.Classify(given, target, relational.Value);
                     _b.DropRefusals(refused, refusedHere, refusals);
@@ -387,7 +387,7 @@ public sealed class PatternBinder
         bool refusedHere = _b.RefusedHere;
         int refusals = _b.Refusals;
         int temps = _b.Temps.Count;
-        var written = valueSyntax is ExprSyntax expr ? _b.Exprs.Bind(expr, target.Kind == TypeKind.Object || target.Kind == TypeKind.Interface ? null : target) : NoExpression(valueSyntax);
+        var written = valueSyntax is ExprSyntax expr ? (target.Kind == TypeKind.Object || target.Kind == TypeKind.Interface ? _b.Exprs.Synthesize(expr) : _b.Exprs.Synthesize(expr, target)) : NoExpression(valueSyntax);
         var valueInput = narrowed ? target : input;
         var value = CastToInputAsUnderlying(written, valueSyntax, valueInput);
         _b.DropRefusals(refused, refusedHere, refusals);

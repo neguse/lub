@@ -103,7 +103,7 @@ public sealed class AccessBinder
     public Operand Member(MemberAccessSyntax e, int origin)
     {
         int diagMark = _b.Out.Diags.Items.Count;
-        var recv = _b.Exprs.BindOpen(e.Receiver, null);
+        var recv = _b.Exprs.Synthesize(e.Receiver, true);
         return MemberOn(e, recv, true, diagMark, origin);
     }
 
@@ -348,7 +348,7 @@ public sealed class AccessBinder
     // `recv[index]` of an array, a List, a Dictionary or a Utf8Bytes
     public Operand Index(IndexSyntax e, int origin)
     {
-        var recv = _b.Exprs.BindOpen(e.Receiver, null);
+        var recv = _b.Exprs.Synthesize(e.Receiver, true);
         var chain = BinderState.Chain(recv.E);
         var rt = chain != null ? chain.InnerType : recv.Type;
         if (e.Conditional)

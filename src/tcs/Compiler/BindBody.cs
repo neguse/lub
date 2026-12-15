@@ -276,7 +276,7 @@ public sealed class BodyBinder
         }
         else
         {
-            _written = _b.Exprs.Bind(expr, type);
+            _written = _b.Exprs.Synthesize(expr, type);
             value = _b.Conv.Coerce(_written, type, expr);
         }
         if (quiet) _b.Quiet--;

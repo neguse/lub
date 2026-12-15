@@ -382,6 +382,38 @@ public class BinderPartsTests
     }
 
     [Fact]
+    public void SynthesizeTowardAType_GivesItToWhatHasNoTypeOfItsOwn_AndConvertsNothing()
+    {
+        var f = new Fixture();
+        int mark = f.Mark();
+        // `default` takes the type of where it goes
+        var zero = f.B.Exprs.Synthesize(f.Parse("default"), TypeSym.IntType);
+        Assert.Equal(TypeKind.Int, zero.Type.Kind);
+        Assert.Equal(0, zero.Const!.I);
+        // A value that has a type keeps it: the caller converts it its own way (a cast, an operator, a pattern)
+        var n = f.B.Exprs.Synthesize(f.Parse("n"), TypeSym.FloatType);
+        Assert.Equal(TypeKind.Int, n.Type.Kind);
+        Assert.IsType<LocalPlace>(n.E);
+        // Check is that, then the implicit conversion
+        Assert.Equal(TypeKind.Float, f.B.Exprs.Check(f.Parse("n"), TypeSym.FloatType).E.Type.Kind);
+        Assert.Empty(f.Codes(mark));
+    }
+
+    [Fact]
+    public void SynthesizeOfAReceiver_LeavesItsConditionalAccessOpenForWhatGoesOn()
+    {
+        var f = new Fixture();
+        int mark = f.Mark();
+        // `b?.F` as a value is closed: null when b is null, and an int? (the int the field holds) otherwise
+        var closed = f.B.Exprs.Synthesize(f.Parse("b?.F"));
+        Assert.IsType<BoundConditionalAccess>(closed.E);
+        Assert.Equal(TypeKind.Nullable, closed.Type.Kind);
+        // As the receiver of `.F.ToString()` and the like, what follows goes on inside the `?.`
+        Assert.IsType<BoundChain>(f.B.Exprs.Synthesize(f.Parse("b?.F"), true).E);
+        Assert.Empty(f.Codes(mark));
+    }
+
+    [Fact]
     public void CheckGivesATargetTypedExpressionItsType()
     {
         var f = new Fixture();

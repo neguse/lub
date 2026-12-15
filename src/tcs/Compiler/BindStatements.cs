@@ -191,7 +191,7 @@ public sealed class StatementBinder
                 return;
             case IfSyntax branch:
                 {
-                    var cond = _b.Exprs.BindCondition(branch.Cond);
+                    var cond = _b.Exprs.Check(branch.Cond, TypeSym.BoolType);
                     var then = Embedded(branch.Then);
                     BoundBlock? otherwise = null;
                     if (branch.Else != null) otherwise = Embedded(branch.Else);
@@ -205,7 +205,7 @@ public sealed class StatementBinder
                     _b.BreakTarget = JumpTarget.Here;
                     _b.ContinueTarget = JumpTarget.Here;
                     _b.PushScope();
-                    var cond = _b.Exprs.BindCondition(loop.Cond);
+                    var cond = _b.Exprs.Check(loop.Cond, TypeSym.BoolType);
                     _b.Depth++;
                     var body = Embedded(loop.Body);
                     _b.Depth--;
@@ -226,7 +226,7 @@ public sealed class StatementBinder
                     _b.Depth++;
                     var body = Embedded(doLoop.Body);
                     _b.Depth--;
-                    var cond = _b.Exprs.BindCondition(doLoop.Cond);
+                    var cond = _b.Exprs.Check(doLoop.Cond, TypeSym.BoolType);
                     _b.PopScope();
                     _b.BreakTarget = saveBreak;
                     _b.ContinueTarget = saveContinue;
@@ -746,7 +746,7 @@ public sealed class StatementBinder
             }
         }
         Operand cond = new Operand();
-        if (s.Cond != null) cond = _b.Exprs.BindCondition(s.Cond);
+        if (s.Cond != null) cond = _b.Exprs.Check(s.Cond, TypeSym.BoolType);
         _b.Depth++;
         var body = Embedded(s.Body);
         _b.Depth--;
@@ -1111,7 +1111,7 @@ public sealed class StatementBinder
                 }
                 var guard = ((CaseLabelSyntax)label).When;
                 BoundExpr? when = null;
-                if (guard != null) when = _b.Val(_b.Exprs.BindCondition(guard), guard);
+                if (guard != null) when = _b.Val(_b.Exprs.Check(guard, TypeSym.BoolType), guard);
                 cases.Add(_b.Pats.Case(pats[k], guard, when, inputType));
                 k++;
             }
