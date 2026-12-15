@@ -140,6 +140,34 @@ public class NodeFamilyTests
         Assert.Equal("", BoundVerifier.Violation(BoundStage.Core, tree));
     }
 
+    // A local a desugar rule adds is declared at the top of the sequence, scope, labeled statement or loop the rule makes, and read only inside it (Desugar.Violation).
+    // The rules of `??` and of a switch keep to it; a rule that declares its temporary in the block around its statement, or reads it after its sequence, does not
+    [Fact]
+    public void ALocalADesugarRuleAdds_IsReadOnlyInsideTheNodeThatDeclaresIt()
+    {
+        var c = Bound("""
+            public static class P
+            {
+                static object A() { return null; }
+                public static object Either(object b) { return A() ?? b; }
+                public static int Choose(int n) { switch (n) { case 1: return 2; } return 0; }
+                public static void Main() { }
+            }
+            """);
+        foreach (var name in new[] { "Either", "Choose" })
+        {
+            var closed = Body(c, name);
+            Assert.Equal("", Desugar.Violation(closed, new Desugar(c.Interner).Body(closed)));
+        }
+        var either = Body(c, "Either");
+        var seq = Assert.IsType<BoundSequence>(Assert.IsType<BoundReturn>(new Desugar(c.Interner).Body(either).Stats[0]).Value);
+        var held = Assert.IsType<BoundLocalDecl>(seq.Before[0]);
+        var hoisted = new BoundBlock([held, new BoundReturn(seq.Value, BoundPos.None)]);
+        Assert.Equal("the local <p0> a rule added is declared outside a sequence, a scope, a labeled statement and a loop", Desugar.Violation(either, hoisted));
+        var leaked = new BoundBlock([new BoundExprStat(seq, BoundPos.None), new BoundReturn(new LocalPlace(held.Local, held.Local.Type, BoundPos.None), BoundPos.None)]);
+        Assert.Equal("the local <p0> a rule added is read outside the node that declares it", Desugar.Violation(either, leaked));
+    }
+
     // Every body of tcs itself, the largest program the tests have, goes through each pass and the verifier of the stage the pass gives (IlExport, with Session.VerifyStages):
     // a tree with a kind its stage does not have is an internal error of the export
     [Fact]

@@ -953,7 +953,7 @@ public sealed class CallBinder
             _b.Refuse("print of " + value.Type.Name);
             return null;
         }
-        if ((IsInteger(t) && t.Kind != TypeKind.Char || t.Kind == TypeKind.String) && Conversions.ToStringOf(t) == null) return value;
+        if ((IsInteger(t) && t.Kind != TypeKind.Char || t.Kind == TypeKind.String) && ToStringOf(t) == null) return value;
         // A value of a type that has no text is given as it is: the backends say which of them they write
         var text = Conversions.TextFor(_c.Interner, value, origin, _b);
         return text != null ? text : value;

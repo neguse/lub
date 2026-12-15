@@ -440,7 +440,7 @@ def one_runtime():
 
 
 # The kinds of the bound tree that are a construct C# defines by other statements and expressions (Desugar.cs makes those of them)
-CONSTRUCTS = r"Bound(While|DoWhile|Foreach|Break|Continue|Switch|SwitchSection|SwitchExpr|SwitchArm|Case|IsPattern|Coalesce|With|Items|Entries|Record|\w+Pattern)"
+CONSTRUCTS = r"Bound(While|DoWhile|Foreach|Break|Continue|Switch|SwitchSection|SwitchExpr|SwitchArm|Case|IsPattern|Coalesce|ConditionalAccess|With|Items|Entries|Record|ObjectInit|Interpolation|InterpHole|\w+Pattern)"
 
 
 def core_constructs():
@@ -604,7 +604,7 @@ PREDICATES = [
     # IlAs is not the construct: it is the one test of a type that gives the object as that type (the tcs VM types every register, so it narrows only by a test)
     ("desugared", "分岐、loop、foreach、with の desugar は lowering の pass にあり、IL はそれらの node を持たない", True,
      lambda: il_kinds(r"Il(While|Do|NumericFor|Foreach\w*|With|Switch\w*|Break|Continue|ArrayOf|NewRecord)")),
-    ("core-constructs", "C# がほかの文と式で定義する構文 (loop、foreach、switch、pattern、??、with、初期化子、配列の literal) は desugar の後に残らない: "
+    ("core-constructs", "C# がほかの文と式で定義する構文 (loop、foreach、switch、pattern、??、?.、with、初期化子、配列の literal、文字列の補間) は desugar の後に残らない: "
      "stage Core の検査がそれらを断り、order、copy、IL を作る段、emitter はそれらを読まない", True,
      core_constructs),
     ("il-ops-at-roots", "IL の操作 (call、allocation、store、check) は文の根にしか置けず、fault しうる場所としない場所の区別を IL の型で表す", False,

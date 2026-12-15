@@ -5,14 +5,16 @@ namespace Tcs;
 // The desugar pass: bound tree of the stage Closed → bound tree of the stage Core. Each construct that C# defines by other statements and expressions
 // becomes those, and no later pass or emitter knows the construct.
 // A pattern becomes a test that is an ordinary expression (==, <, a type test, && and ||), a switch statement a chain of ifs, and a switch expression
-// a chain of ifs that write a temporary, in a sequence (BoundSequence) whose value is that temporary.
+// a chain of ifs that write a temporary, in a sequence (BoundSequence) whose value is that temporary. `?.` becomes its receiver in its hole and a conditional
+// on that (an if, as a statement), an object initializer the object in its hole and the writes of its members, and an interpolated string the concatenation
+// of the text of each part.
 //
 // This runs before the order pass. A decision is evaluated lazily (a case is tested only when the ones before it failed, a `when` only when its pattern matched,
 // an arm only when it is chosen) and writes variables (the pattern variables). Lowered first, all of that is in forms the order pass already orders:
 // &&, ||, if, and the statements of a sequence. So the order pass has no rule about patterns, and the temporaries and the null checks it adds for a `when`
 // or for a member a property pattern reads land inside the branch that evaluates them.
 // A rule makes the locals that hold the state of its construct (the input of a decision), and never puts the value of an operation in a temporary
-// to fix an order: that is the order pass's.
+// to fix an order: that is the order pass's. It declares them at the top of the sequence, scope, labeled statement or loop it makes, and reads them only inside it (Violation).
 //
 // The input is evaluated once: into the pattern variable, or into a temporary, or in place when the test reads it once.
 // A local is read in place by `is` however many times the test reads it: nothing between two reads of one test can write it.
@@ -20,11 +22,18 @@ namespace Tcs;
 // A type is tested once, where the decision reaches it: a pattern that reads the input as an object of a narrower type (its variable, its members,
 // the right side of an `and`) takes it as that type (BoundConversionKind.As, the one test of the type) and then tests that it is not null,
 // and a case tests nothing before the cases ahead of it failed.
-public sealed class Desugar : BoundRewriter
+public sealed class Desugar : BoundRewriter, TempSource
 {
+    // The types the text of a value names a member of (Conversions.TextFor)
+    private readonly TypeTable _types;
     private int _temps;
     // The temporaries this pass made
     private readonly List<LocalSym> _made = new List<LocalSym>();
+
+    public Desugar(TypeTable types)
+    {
+        _types = types;
+    }
 
     public BoundBlock Body(BoundBlock body)
     {
@@ -51,6 +60,7 @@ public sealed class Desugar : BoundRewriter
         else if (s is BoundForeach each) Foreach(each, acc);
         else if (s is BoundBreak) acc.Add(Break(s.Pos));
         else if (s is BoundContinue) acc.Add(Continue(s.Pos));
+        else if (s is BoundExprStat run && run.E is BoundConditionalAccess access && access.Type.Kind == TypeKind.Void) ConditionalStatement(access, run.Pos, acc);
         else acc.Add(Stat(s));
     }
 
@@ -323,17 +333,16 @@ public sealed class Desugar : BoundRewriter
         }
         if (conds.Count > 0) stats.Add(Chain(conds, bodies, otherwise, choice.Pos));
         else if (otherwise != null) stats.Add(new BoundScope(otherwise, choice.Pos));
-        if (jumps.Break != null)
+        // The temporaries and the variables of the cases are those of the switch: they end with it
+        var scoped = new BoundScope(new BoundBlock(stats), choice.Pos);
+        if (jumps.Break == null)
         {
-            // The temporaries and the variables of the cases are those of the switch
-            var scope = new List<BoundStat>();
-            scope.Add(new BoundScope(new BoundBlock(stats), choice.Pos));
-            acc.Add(new BoundLabeled(jumps.Break, new BoundBlock(scope), choice.Pos));
+            acc.Add(scoped);
+            return;
         }
-        else
-        {
-            foreach (var st in stats) acc.Add(st);
-        }
+        var scope = new List<BoundStat>();
+        scope.Add(scoped);
+        acc.Add(new BoundLabeled(jumps.Break, new BoundBlock(scope), choice.Pos));
     }
 
     // `if (conds[0]) bodies[0] else if (conds[1]) bodies[1] ... else otherwise`
@@ -362,13 +371,18 @@ public sealed class Desugar : BoundRewriter
 
     public BoundExpr Expr(BoundExpr e)
     {
+        // The most frequent nodes have no child: each construct is not tested on them
+        if (e is LocalPlace || e is BoundConst) return e;
         if (e is BoundIsPattern test) return Is(test);
         if (e is BoundSwitchExpr choice) return SwitchValue(choice);
         if (e is BoundCoalesce either) return Coalesce(either);
+        if (e is BoundConditionalAccess access) return ConditionalAccess(access);
         if (e is BoundWith copied) return With(copied);
         if (e is BoundItems items) return Items(items);
         if (e is BoundEntries pairs) return Entries(pairs);
         if (e is BoundRecord record) return Record(record);
+        if (e is BoundObjectInit created) return ObjectInit(created);
+        if (e is BoundInterpolation text) return Interpolation(text);
         if (e is BoundSequence seq)
         {
             var before = new List<BoundStat>();
@@ -457,6 +471,16 @@ public sealed class Desugar : BoundRewriter
         return new BoundSequence(before, made, record.Type, origin);
     }
 
+    // `new T(...) { ... }` of a type of the program: the new object in its hole, then each member of the hole written and each element added in order
+    private BoundExpr ObjectInit(BoundObjectInit created)
+    {
+        var source = Expr(created.Source);
+        var before = new List<BoundStat>();
+        before.Add(new BoundLocalDecl(created.Hole, source, created.Hole.Type, source.Pos));
+        foreach (var s in created.Inits) Stat(s, before);
+        return new BoundSequence(before, new LocalPlace(created.Hole, created.Hole.Type, source.Pos), created.Type, created.Pos);
+    }
+
     private static void Store(List<BoundStat> acc, Place target, BoundExpr value)
     {
         acc.Add(new BoundExprStat(new BoundAssign(target, value, target.Type, value.Pos), value.Pos));
@@ -486,6 +510,74 @@ public sealed class Desugar : BoundRewriter
         else test = NotNull(held, origin);
         BoundExpr chosen = new BoundConditional(test, value, right, either.Type, origin);
         return before.Count == 0 ? chosen : new BoundSequence(before, chosen, either.Type, origin);
+    }
+
+    // ---- Interpolation ----
+
+    // `$"a{x}b"`: the text of each part, concatenated in order. A hole that is a string alone is concatenated with the empty text: a null string is the empty text
+    private BoundExpr Interpolation(BoundInterpolation text)
+    {
+        var origin = text.Pos;
+        BoundExpr? result = null;
+        foreach (var part in text.Parts)
+        {
+            var piece = part is BoundInterpHole hole ? Text(hole) : Expr(part);
+            result = result == null ? piece : new BoundBinary(BoundBinaryOp.StringConcat, result, piece, TypeSym.StringType, origin);
+        }
+        var empty = new BoundConst(ConstValue.OfString(""), TypeSym.StringType, origin);
+        if (result == null) return empty;
+        if (text.Parts.Count == 1 && text.Parts[0] is BoundInterpHole only && only.Format == "" && !only.Aligned && only.Value.Type.Kind == TypeKind.String)
+            return new BoundBinary(BoundBinaryOp.StringConcat, empty, result, TypeSym.StringType, origin);
+        return result;
+    }
+
+    // The text of a hole: its value in its format (a number or an enum), or the text the type gives it (Conversions.TextFor: a call of the ToString() it declares,
+    // a conversion), with spaces added to make it its width
+    private BoundExpr Text(BoundInterpHole hole)
+    {
+        var origin = hole.Pos;
+        BoundExpr text = hole.Format != "" ? new BoundFormat(hole.Value, hole.Format, TypeSym.StringType, origin) : Conversions.TextFor(_types, hole.Value, origin, this)!;
+        if (hole.Aligned) text = new BoundPad(text, hole.Width, TypeSym.StringType, origin);
+        return Expr(text);
+    }
+
+    // ---- `?.` ----
+
+    // `r?.rest`: r evaluated once into the hole, and when that is not null (a `T?`: has a value) the value of rest, and else null
+    private BoundExpr ConditionalAccess(BoundConditionalAccess access)
+    {
+        var origin = access.Pos;
+        var before = new List<BoundStat>();
+        before.Add(Hold(access));
+        var none = new BoundConst(new ConstValue(ConstKind.Null), access.Type, origin);
+        return new BoundSequence(before, new BoundConditional(Present(access), Expr(access.WhenNotNull), none, access.Type, origin), access.Type, origin);
+    }
+
+    // `r?.M();`: r evaluated once into the hole, declared in a scope of its own, and M called when that is not null
+    private void ConditionalStatement(BoundConditionalAccess access, int origin, List<BoundStat> acc)
+    {
+        var stats = new List<BoundStat>();
+        stats.Add(Hold(access));
+        var then = new List<BoundStat>();
+        if (access.WhenNotNull is BoundConditionalAccess inner) ConditionalStatement(inner, access.Pos, then);
+        else then.Add(new BoundExprStat(Expr(access.WhenNotNull), access.Pos));
+        stats.Add(new BoundIf(Present(access), new BoundBlock(then), null, access.Pos));
+        acc.Add(new BoundScope(new BoundBlock(stats), origin));
+    }
+
+    // The hole of a `?.` takes its receiver
+    private BoundStat Hold(BoundConditionalAccess access)
+    {
+        var recv = Expr(access.Recv);
+        return new BoundLocalDecl(access.Hole, recv, access.Hole.Type, recv.Pos);
+    }
+
+    // The hole of a `?.` is not null (a `T?`: has a value)
+    private static BoundExpr Present(BoundConditionalAccess access)
+    {
+        var held = new LocalPlace(access.Hole, access.Hole.Type, access.Recv.Pos);
+        if (held.Type.Kind == TypeKind.Nullable) return new BoundUnary(BoundUnaryOp.HasValue, held, TypeSym.BoolType, access.Pos);
+        return NotNull(held, access.Pos);
     }
 
     // `input is pattern`
@@ -832,11 +924,101 @@ public sealed class Desugar : BoundRewriter
         if (root is LocalPlace local && _made.Contains(local.Local)) local.Local.WrittenInExpression = true;
     }
 
-    // A temporary that has the value, declared in acc
-    private BoundExpr Temp(BoundExpr value, List<BoundStat> acc)
+    /// <summary>この pass の新しい temporary に value を置く。宣言は acc に足す。</summary>
+    public BoundExpr Temp(BoundExpr value, List<BoundStat> acc)
     {
         var local = NewLocal(value.Type);
         acc.Add(new BoundLocalDecl(local, value, value.Type, value.Pos));
         return new LocalPlace(local, value.Type, value.Pos);
+    }
+
+    // ---- Check of the exit form ----
+
+    /// <summary>desugar の出口の検査: rule が足した local (core が宣言し、closed が宣言しない local) は、それを宣言する sequence、scope、labeled statement、loop の中でだけ読まれる。
+    /// rule はそれらの node の直下で local を宣言し、その node の外に local を読む式を置かない。違反した所の説明を返す (無ければ "")。
+    /// stage Core に無い kind は BoundVerifier が確かめる。</summary>
+    public static string Violation(BoundBlock closed, BoundBlock core)
+    {
+        var walk = new RuleLocals(closed, core);
+        walk.Walk(core);
+        return walk.Found;
+    }
+}
+
+// The walk of Desugar.Violation over a tree of the stage Core
+internal sealed class RuleLocals
+{
+    // The locals the tree declares that the tree before desugar does not: the locals a rule added
+    private readonly HashSet<LocalSym> _added = new HashSet<LocalSym>();
+    // The node (its number) that declares each local a rule added, and the numbers of the nodes the walk is inside
+    private readonly Dictionary<LocalSym, int> _home = new Dictionary<LocalSym, int>();
+    private readonly List<int> _inside = new List<int>();
+    private int _nodes;
+    // The locals the tree before desugar declares, and where Collect puts what it finds
+    private readonly HashSet<LocalSym> _before = new HashSet<LocalSym>();
+    private HashSet<LocalSym> _into;
+    // The walks of one child, made once: BoundNodes.Each gives them each child of a node
+    private readonly System.Action<object> _collect;
+    private readonly System.Action<object> _walk;
+    public string Found = "";
+
+    public RuleLocals(BoundBlock closed, BoundBlock core)
+    {
+        _collect = x => Collect(x);
+        _walk = x => Walk(x);
+        _into = _before;
+        Collect(closed);
+        _into = _added;
+        Collect(core);
+    }
+
+    private void Collect(object node)
+    {
+        if (node is BoundLocalDecl decl && !_before.Contains(decl.Local)) _into.Add(decl.Local);
+        BoundNodes.Each(node, _collect);
+    }
+
+    // The statements at the top of a node a rule declares its locals in: a local declared there is read inside the node
+    private static List<BoundStat>? Top(object node)
+    {
+        if (node is BoundSequence seq) return seq.Before;
+        if (node is BoundScope scope) return scope.Body.Stats;
+        if (node is BoundLabeled labeled) return labeled.Body.Stats;
+        if (node is BoundLoop loop) return loop.Body.Stats;
+        return null;
+    }
+
+    public void Walk(object node)
+    {
+        if (Found != "") return;
+        var top = Top(node);
+        if (top != null)
+        {
+            int n = _nodes;
+            _nodes++;
+            foreach (var s in top)
+            {
+                if (s is BoundLocalDecl d && _added.Contains(d.Local)) _home[d.Local] = n;
+            }
+            _inside.Add(n);
+            BoundNodes.Each(node, _walk);
+            _inside.RemoveAt(_inside.Count - 1);
+            return;
+        }
+        if (node is BoundLocalDecl decl && _added.Contains(decl.Local) && !_home.ContainsKey(decl.Local))
+        {
+            Found = "the local " + decl.Local.Name + " a rule added is declared outside a sequence, a scope, a labeled statement and a loop";
+            return;
+        }
+        if (node is LocalPlace read && _added.Contains(read.Local))
+        {
+            int home;
+            if (!_home.TryGetValue(read.Local, out home) || !_inside.Contains(home))
+            {
+                Found = "the local " + read.Local.Name + " a rule added is read outside the node that declares it";
+                return;
+            }
+        }
+        BoundNodes.Each(node, _walk);
     }
 }

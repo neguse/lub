@@ -262,7 +262,7 @@ public sealed class ExprBinder
         var origin = chain.At;
         BoundExpr value = chain.Inner;
         bool ok = true;
-        for (int i = chain.Tests.Count - 1; i >= 0 && ok; i--)
+        for (int i = chain.Holes.Count - 1; i >= 0 && ok; i--)
         {
             // A value of a value type is the `T?` that has it
             if (value.Type.IsValueType && !IsNullable(value.Type))
@@ -281,8 +281,7 @@ public sealed class ExprBinder
                 ok = false;
                 break;
             }
-            BoundExpr none = new BoundConst(new ConstValue(ConstKind.Null), value.Type, origin);
-            value = new BoundSequence(chain.Befores[i], new BoundConditional(chain.Tests[i], value, none, value.Type, origin), value.Type, origin);
+            value = new BoundConditionalAccess(chain.Recvs[i], chain.Holes[i], value, value.Type, origin);
         }
         if (ok && value.Type.Canon != whole.Canon)
         {
@@ -292,26 +291,17 @@ public sealed class ExprBinder
         return new Operand(ok ? value : new BoundBad(whole, origin), whole, null);
     }
 
-    // A chain as a statement (`a?.M();`): the call runs when a is not null, and what it gives is dropped
-    private void CloseStatement(BoundChain chain, List<BoundStat> acc)
+    // A chain as a statement (`a?.M();`): the call runs when a is not null, and what it gives is dropped (each `?.` is a BoundConditionalAccess of the type void)
+    private void CloseStatement(BoundChain chain, int origin, List<BoundStat> acc)
     {
-        var origin = chain.At;
         var built = chain.Inner;
         if (!(built is BoundCall || built is BoundBuiltinCall || built is BoundInvoke || built is BoundOutCall))
         {
             _b.Refuse("conditional access as a statement");
             return;
         }
-        var stats = new List<BoundStat>();
-        stats.Add(new BoundExprStat(built, origin));
-        for (int i = chain.Tests.Count - 1; i >= 0; i--)
-        {
-            var outer = new List<BoundStat>();
-            foreach (var b in chain.Befores[i]) outer.Add(b);
-            outer.Add(new BoundIf(chain.Tests[i], new BoundBlock(stats), null, origin));
-            stats = outer;
-        }
-        foreach (var s in stats) acc.Add(s);
+        for (int i = chain.Holes.Count - 1; i >= 0; i--) built = new BoundConditionalAccess(chain.Recvs[i], chain.Holes[i], built, TypeSym.VoidType, chain.At);
+        acc.Add(new BoundExprStat(built, origin));
     }
 
     // ---- Expression statements ----
@@ -324,7 +314,7 @@ public sealed class ExprBinder
         // `a?.M();`: the call runs when a is not null, and what it gives is dropped
         if ((e is CallSyntax || e is WithSyntax) && op.E is BoundChain chain)
         {
-            CloseStatement(chain, acc);
+            CloseStatement(chain, origin, acc);
             return;
         }
         if (op.E is BoundChain open) op = Close(open, op.Type);
@@ -453,68 +443,58 @@ public sealed class ExprBinder
 
     // ---- Interpolation ----
 
-    // `$"a{x}b"`: the concatenation of its parts, each hole as text. An interpolation of one hole alone is still text: a null string is the empty text.
+    // `$"a{x}b"`: its parts in order, each literal text a string constant and each hole a BoundInterpHole (desugar makes the text of each and concatenates them).
     // As in C# 10, the interpolated string is a constant when every hole is a non-null string constant with no alignment or format
     private Operand Interpolation(InterpolatedSyntax e)
     {
         var origin = _b.Pos(e);
         bool constant = true;
         string folded = "";
-        BoundExpr? result = null;
-        int parts = 0;
-        bool text = false;
+        var parts = new List<BoundExpr>();
         if (e.Parts != null)
         {
             foreach (var written in e.Parts)
             {
-                BoundExpr piece;
                 if (written is InterpTextSyntax literal)
                 {
                     folded += literal.Value;
-                    piece = new BoundConst(ConstValue.OfString(literal.Value), TypeSym.StringType, origin);
-                    text = true;
+                    parts.Add(new BoundConst(ConstValue.OfString(literal.Value), TypeSym.StringType, origin));
+                    continue;
                 }
-                else
+                var part = (InterpHoleSyntax)written;
+                var hole = Synthesize(part.Expr);
+                CheckStringifiable(hole.Type, part.Expr);
+                // Alignment must be a literal (or a negative literal) (expressions cannot be embedded in the format string)
+                if (part.Align != null && !(part.Align is IntLiteralSyntax || part.Align is UnarySyntax negated && negated.Op == "-" && negated.Operand is IntLiteralSyntax))
+                    _c.Refuse(Refusal.Syntax("NonConstantAlignment", Reason.Semantic), _b.File!, part);
+                // Format precision must be digits only
+                if (Constants.IsMalformedFormatSpecifier(part.Format)) _c.Refuse(Refusal.Syntax("MalformedFormatSpecifier", Reason.Semantic), _b.File!, part);
+                // Formats that cannot be mapped (custom formats such as "0.00", C, P, etc.) are rejected rather than silently producing a different string
+                else if (part.Format != "" && !IsSupportedHoleFormat(hole.Type, part.Format))
+                    _c.Refuse(Refusal.Syntax("UnsupportedFormatSpecifier(" + part.Format + ")", Reason.Runtime), _b.File!, part);
+                ConstValue? width = null;
+                if (part.Align != null)
                 {
-                    var part = (InterpHoleSyntax)written;
-                    var hole = Synthesize(part.Expr);
-                    CheckStringifiable(hole.Type, part.Expr);
-                    // Alignment must be a literal (or a negative literal) (expressions cannot be embedded in the format string)
-                    if (part.Align != null && !(part.Align is IntLiteralSyntax || part.Align is UnarySyntax negated && negated.Op == "-" && negated.Operand is IntLiteralSyntax))
-                        _c.Refuse(Refusal.Syntax("NonConstantAlignment", Reason.Semantic), _b.File!, part);
-                    // Format precision must be digits only
-                    if (Constants.IsMalformedFormatSpecifier(part.Format)) _c.Refuse(Refusal.Syntax("MalformedFormatSpecifier", Reason.Semantic), _b.File!, part);
-                    // Formats that cannot be mapped (custom formats such as "0.00", C, P, etc.) are rejected rather than silently producing a different string
-                    else if (part.Format != "" && !IsSupportedHoleFormat(hole.Type, part.Format))
-                        _c.Refuse(Refusal.Syntax("UnsupportedFormatSpecifier(" + part.Format + ")", Reason.Runtime), _b.File!, part);
-                    ConstValue? width = null;
-                    if (part.Align != null)
-                    {
-                        var aligned = Check(part.Align, TypeSym.IntType);
-                        width = aligned.Const;
-                        if (width == null) Error("CS0150", "A constant value is expected", part.Align);
-                    }
-                    if (part.Align == null && part.Format == "" && hole.Const != null && hole.Const.Kind == ConstKind.String) folded += hole.Const.S;
-                    else constant = false;
-                    var ht = IlTypes.UnwrapNullable(hole.Type);
-                    // A bool, a string, a char, a Rune and a type that declares ToString() have one text: a format changes nothing
-                    bool formatted = part.Format != "" && !(ht.Kind == TypeKind.Rune || ht.Kind == TypeKind.Bool || ht.Kind == TypeKind.String || ht.Kind == TypeKind.Char || IlTypes.HasToStringOverride(ht));
-                    piece = formatted ? _b.Conv.Formatted(hole, part.Expr, part.Format, origin, "interpolation format") : _b.Conv.Text(hole, part.Expr, origin, "interpolation of ");
-                    if (formatted || hole.Type.Kind != TypeKind.String) text = true;
-                    if (part.Align != null)
-                    {
-                        if (width == null || width.Kind != ConstKind.Int) _b.Refuse("interpolation alignment");
-                        else piece = new BoundPad(piece, width.I, TypeSym.StringType, origin);
-                        text = true;
-                    }
+                    var aligned = Check(part.Align, TypeSym.IntType);
+                    width = aligned.Const;
+                    if (width == null) Error("CS0150", "A constant value is expected", part.Align);
                 }
-                parts++;
-                result = result == null ? piece : new BoundBinary(BoundBinaryOp.StringConcat, result, piece, TypeSym.StringType, origin);
+                if (part.Align == null && part.Format == "" && hole.Const != null && hole.Const.Kind == ConstKind.String) folded += hole.Const.S;
+                else constant = false;
+                var ht = IlTypes.UnwrapNullable(hole.Type);
+                // A bool, a string, a char, a Rune and a type that declares ToString() have one text: a format changes nothing
+                bool formatted = part.Format != "" && !(ht.Kind == TypeKind.Rune || ht.Kind == TypeKind.Bool || ht.Kind == TypeKind.String || ht.Kind == TypeKind.Char || IlTypes.HasToStringOverride(ht));
+                var value = formatted ? _b.Conv.Formattable(hole, part.Expr, part.Format, origin, "interpolation format") : _b.Conv.Textual(hole, part.Expr, origin, "interpolation of ");
+                int w = 0;
+                if (part.Align != null)
+                {
+                    if (width == null || width.Kind != ConstKind.Int) _b.Refuse("interpolation alignment");
+                    else w = width.I;
+                }
+                parts.Add(new BoundInterpHole(value != null ? value : new BoundBad(TypeSym.StringType, origin), formatted ? part.Format : "", part.Align != null, w, TypeSym.StringType, origin));
             }
         }
-        if (result == null) result = new BoundConst(ConstValue.OfString(""), TypeSym.StringType, origin);
-        // One hole that is a string: the concatenation with the empty text makes a null string the empty text
-        else if (parts == 1 && !text) result = new BoundBinary(BoundBinaryOp.StringConcat, new BoundConst(ConstValue.OfString(""), TypeSym.StringType, origin), result, TypeSym.StringType, origin);
+        BoundExpr result = parts.Count > 0 ? new BoundInterpolation(parts, TypeSym.StringType, origin) : new BoundConst(ConstValue.OfString(""), TypeSym.StringType, origin);
         return new Operand(result, TypeSym.StringType, constant ? ConstValue.OfString(folded) : null);
     }
 

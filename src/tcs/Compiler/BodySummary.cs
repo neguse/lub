@@ -565,7 +565,8 @@ public sealed class UseWalk
             Type(lone.Type);
         }
         else if (e is BoundFormat format) Expr(format.E);
-        else if (e is BoundPad pad) Expr(pad.E);
+        else if (e is BoundInterpolation text) Exprs(text.Parts);
+        else if (e is BoundInterpHole hole) InterpHole(hole);
         else if (e is BoundCompoundAssign compound)
         {
             Place(compound.Target);
@@ -641,6 +642,54 @@ public sealed class UseWalk
             }
             Type(sx.Type);
         }
+        else if (e is BoundConditionalAccess access) ConditionalAccess(access);
+        else if (e is BoundObjectInit created) ObjectInit(created);
+    }
+
+    // `r?.rest`: the hole and r are a statement of their own, at the position of r (desugar declares the hole there), and rest is in the statement around
+    private void ConditionalAccess(BoundConditionalAccess access)
+    {
+        var outer = _at;
+        if (access.Recv.Pos != BoundPos.None) _at = access.Recv.Pos;
+        Local(access.Hole);
+        Expr(access.Recv);
+        _at = outer;
+        Expr(access.WhenNotNull);
+        Type(access.Type);
+    }
+
+    // An object with an initializer: the hole and the new object are a statement of their own, at the position of the object (desugar declares the hole there),
+    // then the statements that write its members
+    private void ObjectInit(BoundObjectInit created)
+    {
+        var outer = _at;
+        if (created.Source.Pos != BoundPos.None) _at = created.Source.Pos;
+        Local(created.Hole);
+        Expr(created.Source);
+        _at = outer;
+        Stats(created.Inits);
+        Type(created.Type);
+    }
+
+    // A hole of an interpolated string, with the text desugar makes of its value (Conversions.TextFor). An object whose type declares ToString() is held in a temporary,
+    // a statement at the position of the value; the text of a value whose type names a type parameter is decided by its argument
+    private void InterpHole(BoundInterpHole hole)
+    {
+        var value = hole.Value;
+        var t = value.Type;
+        bool declared = hole.Format == "" && BoundTypes.ToStringOf(t) != null;
+        if (declared && !t.IsValueType)
+        {
+            var outer = _at;
+            if (value.Pos != BoundPos.None) _at = value.Pos;
+            Type(t);
+            Expr(value);
+            _at = outer;
+            return;
+        }
+        Expr(value);
+        if (declared) Type(t);
+        else if (hole.Format == "" && t.ContainsTypeParam()) Uses.Add(new TextUse(t, false, At(hole.Pos)));
     }
 
     // An operand of a concatenation: the text of a value of a type parameter is decided by its argument (Instantiator.ConcatOperand)

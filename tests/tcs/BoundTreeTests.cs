@@ -722,7 +722,7 @@ public class BoundTreeTests
     [Fact]
     public void ACase_TakesItsVariableWhenTheDecisionReachesIt()
     {
-        Assert.Equal("{ IlLocal(\"<p0>\", IlVar(\"s\"), \"IShape\"); IlLocal(\"q\", null, \"Sq\"); IlLabeled(L0, { IlLabeled(L1, { IlAssign(IlVar(\"q\"), IlAs(IlVar(\"<p0>\"))); IlIf([(IlUn(Not, IlBin(Ne, IlVar(\"q\"), IlLit(Null, null))), { IlLeave(L1) })], null); IlTemp(\"<t0>\", IlField(IlNonNull(IlVar(\"q\")), \"W\"), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlIf([(IlUn(Not, IlBin(Gt, IlVar(\"<t0>\"), IlVar(\"<t1>\"))), { IlLeave(L1) })], null); IlScope({ IlReturn(IlField(IlNonNull(IlVar(\"q\")), \"W\")) }) }); IlScope({ IlIf([(IlIsType(IlVar(\"<p0>\"), \"Tri\"), { IlReturn(IlLit(Int, 3)) }), (IlBin(Eq, IlVar(\"<p0>\"), IlLit(Null, null)), { IlReturn(IlUn(Neg, IlLit(Int, 1))) })], null) }) }); IlReturn(IlLit(Int, 0)) }", Body(Patterns, "Cases"));
+        Assert.Equal("{ IlScope({ IlLocal(\"<p0>\", IlVar(\"s\"), \"IShape\"); IlLocal(\"q\", null, \"Sq\"); IlLabeled(L0, { IlLabeled(L1, { IlAssign(IlVar(\"q\"), IlAs(IlVar(\"<p0>\"))); IlIf([(IlUn(Not, IlBin(Ne, IlVar(\"q\"), IlLit(Null, null))), { IlLeave(L1) })], null); IlTemp(\"<t0>\", IlField(IlNonNull(IlVar(\"q\")), \"W\"), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlIf([(IlUn(Not, IlBin(Gt, IlVar(\"<t0>\"), IlVar(\"<t1>\"))), { IlLeave(L1) })], null); IlScope({ IlReturn(IlField(IlNonNull(IlVar(\"q\")), \"W\")) }) }); IlScope({ IlIf([(IlIsType(IlVar(\"<p0>\"), \"Tri\"), { IlReturn(IlLit(Int, 3)) }), (IlBin(Eq, IlVar(\"<p0>\"), IlLit(Null, null)), { IlReturn(IlUn(Neg, IlLit(Int, 1))) })], null) }) }) }); IlReturn(IlLit(Int, 0)) }", Body(Patterns, "Cases"));
     }
 
     // A switch expression writes the value of the arm it chooses to a temporary. Without an arm for everything, the else is the fault
@@ -1739,12 +1739,12 @@ public class BoundTreeTests
         Assert.Equal("{ IlLocal(\"<p0>\", IlNewHashSet(\"System.Collections.Generic.HashSet<int>\"), \"System.Collections.Generic.HashSet<int>\"); IlCallStat(IlCall(\"HashSetAdd\", [IlVar(\"<p0>\"), IlLit(Int, 1)])); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlCallStat(IlCall(\"HashSetAdd\", [IlVar(\"<p0>\"), IlVar(\"<t0>\")])); IlReturn(IlVar(\"<p0>\")) }", Body(Rest, "Set"));
     }
 
-    // `a?.b` evaluates a once and reads b under the test that a is not null
+    // `a?.b` evaluates a once and reads b under the test that a is not null. As a statement, a is held in a scope of its own
     [Fact]
     public void AConditionalAccess_IsATestOnTheReceiverHeldOnce()
     {
         Assert.Equal("{ IlLocal(\"<b0>\", IlVar(\"b\"), \"Box\"); IlLocal(\"<t0>\", null, \"int?\"); IlIf([(IlBin(Ne, IlVar(\"<b0>\"), IlLit(Null, null)), { IlLocal(\"<b1>\", IlField(IlNonNull(IlVar(\"<b0>\")), \"Next\"), \"Box\"); IlLocal(\"<t1>\", null, \"int?\"); IlIf([(IlBin(Ne, IlVar(\"<b1>\"), IlLit(Null, null)), { IlTemp(\"<t2>\", IlField(IlNonNull(IlVar(\"<b1>\")), \"F\"), \"int\"); IlAssign(IlVar(\"<t1>\"), IlNullableWrap(IlVar(\"<t2>\"), \"int\")) })], { IlAssign(IlVar(\"<t1>\"), IlLit(Null, null)) }); IlAssign(IlVar(\"<t0>\"), IlVar(\"<t1>\")) })], { IlAssign(IlVar(\"<t0>\"), IlLit(Null, null)) }); IlReturn(IlVar(\"<t0>\")) }", Body(Rest, "Linked"));
-        Assert.Equal("{ IlLocal(\"<b0>\", IlVar(\"b\"), \"Box\"); IlIf([(IlBin(Ne, IlVar(\"<b0>\"), IlLit(Null, null)), { IlTemp(\"<t0>\", IlField(IlNonNull(IlVar(\"<b0>\")), \"Next\"), \"Box\"); IlCallStat(IlInvoke(IlNonNull(IlVar(\"<t0>\")), \"Get()\", [])) })], null) }", Body(Rest, "LinkedCall"));
+        Assert.Equal("{ IlScope({ IlLocal(\"<b0>\", IlVar(\"b\"), \"Box\"); IlIf([(IlBin(Ne, IlVar(\"<b0>\"), IlLit(Null, null)), { IlTemp(\"<t0>\", IlField(IlNonNull(IlVar(\"<b0>\")), \"Next\"), \"Box\"); IlCallStat(IlInvoke(IlNonNull(IlVar(\"<t0>\")), \"Get()\", [])) })], null) }) }", Body(Rest, "LinkedCall"));
     }
 
     // A pattern on a `T?` is a lifted test, and a variable of a value type takes the value when the pattern matches

@@ -641,47 +641,59 @@ public sealed class Conversions
     // The text of a value (BoundConversionKind): a string is its own text, and a value of another type is converted. what starts the reason when the type has no text here
     public BoundExpr Text(Operand operand, Syntax at, int origin, string what)
     {
+        var value = Textual(operand, at, origin, what);
+        if (value == null) return new BoundBad(TypeSym.StringType, origin);
+        return TextFor(_c.Interner, value, origin, _b)!;
+    }
+
+    // The value of the operand when it has a text here (TextFor), and else null: refused, with what starting the reason
+    public BoundExpr? Textual(Operand operand, Syntax at, int origin, string what)
+    {
         var t = operand.Type;
         if (!IsPlain(t))
         {
             _b.Refuse(what + t.Name);
-            return new BoundBad(TypeSym.StringType, origin);
+            return null;
         }
         var value = _b.Val(operand, at);
         if (value.Type.Canon != t.Canon)
         {
             _b.Refuse(what + value.Type.Name);
-            return new BoundBad(TypeSym.StringType, origin);
+            return null;
         }
-        var text = TextFor(_c.Interner, value, origin, _b);
-        if (text != null) return text;
+        if (HasText(value.Type)) return value;
         _b.Refuse(what + t.Name);
-        return new BoundBad(TypeSym.StringType, origin);
+        return null;
     }
 
     // The text of a number or of an enum in a format (`{n:F2}`, `n.ToString("F2")`). The format is one the type has
     public BoundExpr Formatted(Operand operand, Syntax at, string format, int origin, string what)
     {
+        var value = Formattable(operand, at, format, origin, what);
+        if (value == null) return new BoundBad(TypeSym.StringType, origin);
+        return new BoundFormat(value, format, TypeSym.StringType, origin);
+    }
+
+    // The value of the operand when it has a text in the format, and else null: refused, with what starting the reason
+    public BoundExpr? Formattable(Operand operand, Syntax at, string format, int origin, string what)
+    {
         var t = operand.Type;
         if (!IsPlain(t))
         {
             _b.Refuse(what + " of " + t.Name);
-            return new BoundBad(TypeSym.StringType, origin);
+            return null;
         }
         var held = IlTypes.UnwrapNullable(t);
         bool named = held.Kind == TypeKind.Enum && IlTypes.EnumTypeRef(held) != null && (format == "G" || format == "g" || format == "F" || format == "f" || format == "D" || format == "d");
         if (!named && Builtins.NumberFormatSpec(t, format) == null)
         {
             _b.Refuse(what + " " + format + " of " + t.Name);
-            return new BoundBad(TypeSym.StringType, origin);
+            return null;
         }
         var value = _b.Val(operand, at);
-        if (value.Type.Canon != t.Canon)
-        {
-            _b.Refuse(what + " of " + value.Type.Name);
-            return new BoundBad(TypeSym.StringType, origin);
-        }
-        return new BoundFormat(value, format, TypeSym.StringType, origin);
+        if (value.Type.Canon == t.Canon) return value;
+        _b.Refuse(what + " of " + value.Type.Name);
+        return null;
     }
 
     /// <summary>値の文字列。文字列を持たない型の値なら null。temps は、値を 1 度だけ持つための temporary を作る。</summary>
@@ -734,22 +746,6 @@ public sealed class Conversions
             default: return false;
         }
         return true;
-    }
-
-    // The ToString() a class or a struct of the program declares, or null
-    public static Symbol? ToStringOf(TypeSym t)
-    {
-        if (t.Decl == null || t.Decl.IsRef || t.Kind != TypeKind.Class && t.Kind != TypeKind.Struct) return null;
-        Symbol? method = null;
-        var named = t.Decl.Lookup("ToString");
-        if (named != null)
-        {
-            foreach (var c in named)
-            {
-                if (c.Kind == SymKind.Method && c.ParamCount == 0 && !c.IsStatic) method = c;
-            }
-        }
-        return method;
     }
 
     // The text of a value whose type declares ToString(): what it returns, and the empty text when that is null.

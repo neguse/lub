@@ -280,4 +280,20 @@ public static class BoundTypes
     {
         return t != null && (t.Kind == TypeKind.Int || t.Kind == TypeKind.Char || t.Kind == TypeKind.Enum);
     }
+
+    // The ToString() a class or a struct of the program declares, or null
+    public static Symbol? ToStringOf(TypeSym t)
+    {
+        if (t.Decl == null || t.Decl.IsRef || t.Kind != TypeKind.Class && t.Kind != TypeKind.Struct) return null;
+        Symbol? method = null;
+        var named = t.Decl.Lookup("ToString");
+        if (named != null)
+        {
+            foreach (var c in named)
+            {
+                if (c.Kind == SymKind.Method && c.ParamCount == 0 && !c.IsStatic) method = c;
+            }
+        }
+        return method;
+    }
 }

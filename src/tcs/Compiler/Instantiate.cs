@@ -624,11 +624,6 @@ public sealed class Instantiator : TempSource
             var inner = Expr(format.E);
             return inner == format.E ? e : format with { E = inner };
         }
-        if (e is BoundPad pad)
-        {
-            var inner = Expr(pad.E);
-            return inner == pad.E ? e : pad with { E = inner };
-        }
         if (e is BoundCompoundAssign compound)
         {
             var target = Place(compound.Target);
@@ -732,6 +727,32 @@ public sealed class Instantiator : TempSource
             var t = Type(sx.Type);
             return input == sx.Input && arms == null && t == sx.Type ? e : new BoundSwitchExpr(input, arms != null ? arms : sx.Arms, t, sx.Pos);
         }
+        if (e is BoundConditionalAccess access)
+        {
+            var recv = Expr(access.Recv);
+            var hole = Local(access.Hole);
+            var value = Expr(access.WhenNotNull);
+            var t = Type(access.Type);
+            return recv == access.Recv && hole == access.Hole && value == access.WhenNotNull && t == access.Type ? e : new BoundConditionalAccess(recv, hole, value, t, access.Pos);
+        }
+        if (e is BoundObjectInit created)
+        {
+            var source = Expr(created.Source);
+            var hole = Local(created.Hole);
+            var inits = Stats(created.Inits);
+            var t = Type(created.Type);
+            return source == created.Source && hole == created.Hole && inits == created.Inits && t == created.Type ? e : new BoundObjectInit(source, hole, inits, t, created.Pos);
+        }
+        if (e is BoundInterpolation text)
+        {
+            var parts = Exprs(text.Parts);
+            return parts == text.Parts ? e : new BoundInterpolation(parts, text.Type, text.Pos);
+        }
+        if (e is BoundInterpHole part)
+        {
+            var value = Expr(part.Value);
+            return value == part.Value ? e : part with { Value = value };
+        }
         return e;
     }
 
@@ -812,7 +833,7 @@ public sealed class Instantiator : TempSource
             var value = Expr(marked.E);
             var vt = value.Type;
             if (vt.Kind == TypeKind.TypeParam) return conv;
-            var declared = Conversions.ToStringOf(vt);
+            var declared = BoundTypes.ToStringOf(vt);
             BoundExpr checkedValue = vt.IsValueType ? value : new BoundNonNull(value, vt, marked.Pos);
             if (declared != null) return new BoundCall(checkedValue, declared, new List<BoundExpr>(), null, null, TypeSym.StringType, conv.Pos);
             if (vt.Kind == TypeKind.String) return checkedValue;

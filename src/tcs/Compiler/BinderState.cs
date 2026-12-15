@@ -45,12 +45,12 @@ public record BoundRunes(BoundExpr Text, TypeSym Type, int Pos) : BoundExpr, Bou
 // It stands for a place too (a target that cannot be written)
 public record BoundBad(TypeSym Type, int Pos) : Place;
 
-// `a?.b.c(d)` while it is bound. Each `?.` holds its receiver in a temporary (Befores) and tests it (Tests); Inner is what follows the last `?.`, on the receiver it holds.
-// The expression that ends the chain closes it (ExprBinder.Close): a holds, and when it is not null the value is Inner, and else null
+// `a?.b.c(d)` while it is bound. Each `?.` has its receiver (Recvs) and the hole it is held in (Holes); Inner is what follows the last `?.`, on the receiver it holds.
+// The expression that ends the chain closes it (ExprBinder.Close) into a BoundConditionalAccess for each `?.`, from the last one out
 public sealed class BoundChain : BoundExpr
 {
-    public List<List<BoundStat>> Befores = new List<List<BoundStat>>();
-    public List<BoundExpr> Tests = new List<BoundExpr>();
+    public List<BoundExpr> Recvs = new List<BoundExpr>();
+    public List<LocalSym> Holes = new List<LocalSym>();
     public BoundExpr Inner;
     // The type Inner has for the binder (the type of the chain is the `T?` of it for a value type)
     public TypeSym InnerType;

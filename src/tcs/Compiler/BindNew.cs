@@ -27,7 +27,7 @@ public sealed class InitItem
 }
 
 // Creation: `new T(args)`, the initializers that follow it, arrays, and the creation forms that are another node (`new T?(v)`, a delegate creation, `new int()`).
-// An object with an initializer is the object held once, then each member set in order (a BoundSequence).
+// An object with an initializer is the object held once in a hole, then each member of the hole set in order (a BoundObjectInit).
 public sealed class NewBinder
 {
     private readonly BinderState _b;
@@ -227,11 +227,13 @@ public sealed class NewBinder
         }
         var made = Creation(e, t, kind, ctor, args, single, origin);
         if (init == null) return Done(e, made, args);
-        var before = new List<BoundStat>();
-        var held = _b.Temp(_b.Val(made, e), before);
+        var source = _b.Val(made, e);
+        var hole = _b.TempLocal(source.Type);
+        var held = _b.Lvalues.Local(hole, source.Type, source.Pos);
         var members = Initializer(init, t);
-        Members(held, members, before);
-        return Done(e, new Operand(new BoundSequence(before, held, t, origin), t, null), args);
+        var inits = new List<BoundStat>();
+        Members(held, members, inits);
+        return Done(e, new Operand(new BoundObjectInit(source, hole, inits, t, origin), t, null), args);
     }
 
     // What the subset leaves out of a creation is looked for once it is bound

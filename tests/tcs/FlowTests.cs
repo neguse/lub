@@ -228,6 +228,26 @@ public class FlowTests
         Assert.False(AssignedAfter(Do(new BoundCompoundAssign(BoundBinaryOp.Coalesce, Read(n), new BoundSequence([Do(Set(x))], Read(n), obj, BoundPos.None), null, false, obj, BoundPos.None))));
     }
 
+    // `r?.rest` evaluates r, and rest only when r is not null
+    [Fact]
+    public void ConditionalAccess_MayNotEvaluateWhatFollows()
+    {
+        var obj = TypeSym.ObjectType;
+        var hole = Local("<b0>", obj, false);
+        Assert.False(AssignedAfter(Do(new BoundConditionalAccess(Read(n), hole, new BoundSequence([Do(Set(x))], Read(hole), obj, BoundPos.None), obj, BoundPos.None))));
+        Assert.True(AssignedAfter(Do(new BoundConditionalAccess(new BoundSequence([Do(Set(x))], Read(n), obj, BoundPos.None), hole, Read(hole), obj, BoundPos.None))));
+    }
+
+    // An object with an initializer evaluates the new object, then each statement of its initializer
+    [Fact]
+    public void ObjectInit_RunsEachStatementOfItsInitializer()
+    {
+        var obj = TypeSym.ObjectType;
+        var hole = Local("<b0>", obj, false);
+        Assert.True(AssignedAfter(Do(new BoundObjectInit(Read(n), hole, [Do(Read(hole)), Do(Set(x))], obj, BoundPos.None))));
+        Assert.True(AssignedAfter(Do(new BoundObjectInit(new BoundSequence([Do(Set(x))], Read(n), obj, BoundPos.None), hole, [], obj, BoundPos.None))));
+    }
+
     // ---- Statements ----
 
     [Fact]
