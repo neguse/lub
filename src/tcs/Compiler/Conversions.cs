@@ -263,7 +263,7 @@ public sealed class Conversions
         // The conversion of a constant is the constant
         var folded = e.Const != null ? Constants.FoldConversion(e.Const, from, to) : null;
         var built = build ? Implicit(e, to, folded != null ? ConvKind.Identity : kind, folded, at) : e.E;
-        if (_b.Checks.Checking(at)) _b.Checks.Converted(at, from, to, text);
+        if (_b.Refusable) RefuseConversion(at, from, to, text);
         return new Operand(built, to, folded);
     }
 
@@ -625,13 +625,9 @@ public sealed class Conversions
         else if (found.Kind != SymKind.Method || !found.IsStatic || found.Builtin != "" || found.Owner == null || found.Owner.IsRef) _b.Refuse("method group", at);
         else if (found.TypeParams != null && found.TypeParams.Count > 0 && typeArgs == null) _b.Refuse("method group of a generic method without type arguments", at);
         else built = new BoundMethodGroup(found, OwnerArgs(found, named is MemberAccessSyntax && group.Recv != null ? group.Recv.Type : null), typeArgs, del, origin);
-        if (_b.Checks.Checking(at))
-        {
-            // The name of a method has its symbol from here on
-            _b.Checks.TypeArguments(at, typeArgs);
-            _b.Checks.MainReference(found, at);
-            _b.Checks.DoubleType(at, del);
-        }
+        _b.NamesMethod(found, at);
+        // The name of a method has its symbol from here on
+        if (_b.Refusable) _b.RefuseDouble(at, del, null, typeArgs);
         if (built == null) built = new BoundBad(del, origin);
         return new Operand(built, del, null);
     }
@@ -763,5 +759,130 @@ public sealed class Conversions
         BoundExpr none = new BoundConst(new ConstValue(ConstKind.Null), value.Type, origin);
         BoundExpr text = new BoundConditional(new BoundBinary(BoundBinaryOp.RefNe, held, none, TypeSym.BoolType, origin), new BoundCall(held, method, new List<BoundExpr>(), null, null, TypeSym.StringType, origin), empty, TypeSym.StringType, origin);
         return new BoundSequence(before, new BoundCoalesce(text, empty, TypeSym.StringType, origin), TypeSym.StringType, origin);
+    }
+
+    // ---- The rows of the conversion and text tables the subset leaves out ----
+
+    // An implicit conversion the binder made at at, from the type src to the type to (text: the value is written as text). One that puts a struct into
+    // object / interface is left out (except, for a struct that overrides ToString, where the value is written as text), and so is one that puts a value type
+    // other than int / float / bool (char, byte, enum, etc.) into object (except where the value is written as text)
+    private void RefuseConversion(Syntax at, TypeSym src, TypeSym to, bool text)
+    {
+        _b.RefuseDouble(at, to, null, null);
+        if (!Subset.IsReferenceTarget(to)) return;
+        if (Subset.IsBoxedStruct(src))
+        {
+            if (!(!TypeFacts.IsNullableValueType(src) && TypeFacts.HasToStringOverride(src) && text)) _c.Refuse(Refusal.Syntax("StructBoxing", Reason.Runtime), _b.File!, at);
+            return;
+        }
+        var u = TypeFacts.UnwrapNullable(src);
+        if (!u.IsValueType || u.Kind == TypeKind.Int || u.Kind == TypeKind.Float || u.Kind == TypeKind.Bool) return;
+        if (text) return;
+        _c.Refuse(Refusal.Syntax("ValueBoxing(" + u.FullDisplay() + ")", Reason.Runtime), _b.File!, at);
+    }
+
+    /// <summary>cast n (n の値を型 to にする)。src は operand の変換前の型、implicitly は cast が暗黙の変換でもあるとき。</summary>
+    public void RefuseCast(Syntax n, TypeSym src, TypeSym to, bool implicitly)
+    {
+        if (_b.CheckedOps && Subset.IsCheckedConversion(src, to)) _c.Refuse(Refusal.Syntax("CheckedOperation", Reason.Semantic), _b.File!, n);
+        if (!implicitly && Subset.IsBoxedStruct(src) && Subset.IsReferenceTarget(to)) _c.Refuse(Refusal.Syntax("StructBoxing", Reason.Runtime), _b.File!, n);
+        RefuseRefTypeTest(src, to, n, true);
+    }
+
+    /// <summary>`as` n: 型 src の値を型 to として試す。</summary>
+    public void RefuseAs(Syntax n, TypeSym src, TypeSym to)
+    {
+        RefuseInterfaceTypeTest(src, to, n);
+        RefuseRefTypeTest(src, to, n, false);
+        _b.RefuseDouble(n, to, null, null);
+    }
+
+    /// <summary>text として書く値 e (operand of string +、Console.WriteLine の引数)。t は書いた値の型、boxed はそれを object か interface に変換したとき。
+    /// ToString の無い struct は boxing で、text の無い型は断る。</summary>
+    public void RefuseText(Syntax e, TypeSym t, bool boxed)
+    {
+        while (e is ParenSyntax paren) e = paren.Inner;
+        var x = e;
+        var u = TypeFacts.UnwrapNullable(t);
+        // The text of a KeyValuePair (C# writes [key, value]) is not implemented
+        if (u.Kind == TypeKind.KeyValuePair)
+        {
+            _c.Refuse(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), _b.File!, x);
+            return;
+        }
+        if (Subset.IsBoxedStruct(t) && (TypeFacts.IsNullableValueType(t) || !TypeFacts.HasToStringOverride(u)))
+        {
+            if (!boxed) _c.Refuse(Refusal.Syntax("StructBoxing", Reason.Runtime), _b.File!, x);
+            return;
+        }
+        // Rune is only written as the value itself (Rune? is excluded)
+        if (u.Kind == TypeKind.Rune && TypeFacts.IsNullableValueType(t)) _c.Refuse(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), _b.File!, x);
+        // Types that have no text (class / interface without ToString, collections, delegates)
+        if ((u.Kind == TypeKind.Class || u.Kind == TypeKind.Interface) && u.Decl != null && !TypeFacts.HasToStringOverride(u)) _c.Refuse(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), _b.File!, x);
+        if (u.Kind == TypeKind.List || u.Kind == TypeKind.Dict || u.Kind == TypeKind.Array || u.Kind == TypeKind.HashSet || u.Kind == TypeKind.Queue || u.Kind == TypeKind.Delegate)
+            _c.Refuse(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), _b.File!, x);
+    }
+
+    /// <summary>型 input の値が interface の型 type か (pattern、as) を at で試す。class の値の interface は、その runtime の型が実装する interface の表で決まる。
+    /// 表を持たない入力 (参照型でない) と、表が答えられない interface は断る。</summary>
+    public void RefuseInterfaceTypeTest(TypeSym? input, TypeSym? type, Syntax at)
+    {
+        if (type == null || type.Kind != TypeKind.Interface) return;
+        bool refInput = input != null && (input.Kind == TypeKind.Class || input.Kind == TypeKind.Interface || input.Kind == TypeKind.Object || input.Kind == TypeKind.String
+            || input.Kind == TypeKind.TypeParam && IsClassConstrained(input));
+        bool generic = type.Decl != null && type.Decl.TypeParams.Count > 0;
+        // Non-generic --ref interfaces have a separate name (tcs check and tcs c reject them, and the tcs VM decides by the type table; object-model §10.6)
+        if (refInput && !generic && type.Decl != null && type.Decl.IsRef) _c.Refuse(Refusal.Syntax("RefInterfaceTypeTest(" + type.FullDisplay() + ")", Reason.Runtime, Outputs.C), _b.File!, at);
+        // Runtime: the list holds the closed interfaces of the program. A generic --ref interface is not in it, and .NET matches a variant interface also by
+        // the interfaces its variance converts to (a C : I<string> is an I<object> for `interface I<out T>`), which the list does not hold
+        else if (!refInput || type.Decl == null || generic && (type.Decl.IsRef || IsVariant(type.Decl))) _c.Refuse(Refusal.Syntax("InterfaceTypeTest", Reason.Runtime), _b.File!, at);
+    }
+
+    private bool IsVariant(TypeDeclSym t)
+    {
+        var typeParams = _c.DeclOf(t).TypeParams;
+        if (typeParams == null) return false;
+        foreach (var tp in typeParams)
+        {
+            if ((tp.Variance & (Mods.In | Mods.Out)) != 0) return true;
+        }
+        return false;
+    }
+
+    /// <summary>--ref の class への型の test と cast (cast では generic でない --ref の interface にも) を at で断る。値を実行の時に調べるもの (参照型か型引数の入力で、暗黙の変換が無い) だけ。
+    /// generic な --ref の class は、どの出力でも runtime の型を持たない。generic でないものは tcs check と tcs c が断り、tcs VM は型の表で決める。</summary>
+    public void RefuseRefTypeTest(TypeSym? input, TypeSym? type, Syntax at, bool cast)
+    {
+        if (input == null || type == null || type.Decl == null || !type.Decl.IsRef) return;
+        bool generic = type.Decl.TypeParams.Count > 0;
+        if (type.Kind != TypeKind.Class && !(cast && !generic && type.Kind == TypeKind.Interface)) return;
+        bool runtime = input.Kind == TypeKind.Object || input.Kind == TypeKind.Class || input.Kind == TypeKind.Interface
+            || input.Kind == TypeKind.String || input.Kind == TypeKind.TypeParam;
+        if (!runtime || input.Canon == type.Canon || Subset.ImplicitReference(input, type)) return;
+        if (generic) _c.Refuse(Refusal.Syntax(cast ? "UnverifiableCast(" + type.FullDisplay() + ")" : "TypeTestWithoutRuntimeType", Reason.Runtime), _b.File!, at);
+        else _c.Refuse(Refusal.Syntax((cast ? "RefCast(" : "RefTypeTest(") + type.FullDisplay() + ")", Reason.Runtime, Outputs.C), _b.File!, at);
+    }
+
+    // Whether the type argument is constrained to reference types (`where T : class`), read off the declaration of the member or type being bound
+    private bool IsClassConstrained(TypeSym tp)
+    {
+        List<TypeParamSyntax>? typeParams = null;
+        List<ConstraintSyntax>? constraints = null;
+        if (tp.IsMethodParam)
+        {
+            if (_b.Member != null && _c.DeclOf(_b.Member) is MethodSyntax method)
+            {
+                typeParams = method.TypeParams;
+                constraints = method.Constraints;
+            }
+        }
+        else if (_b.Type != null)
+        {
+            var written = _c.DeclOf(_b.Type);
+            typeParams = written.TypeParams;
+            constraints = written.Constraints;
+        }
+        if (typeParams == null || tp.Index >= typeParams.Count) return false;
+        return (Constraints.Flags(typeParams, constraints, tp.Index) & 1) != 0;
     }
 }

@@ -74,17 +74,17 @@ public class BodySummaryTests
     {
         var summary = Body(Bound(Program), "Plain").Summary()!;
         Assert.Empty(summary.Uses);
-        Assert.False(summary.ReferencesEntry);
+        Assert.Empty(summary.EntryReferences);
         Assert.False(summary.Collects);
     }
 
     [Fact]
     public void ABodyThatCallsMainOrGcCollect_SaysSo()
     {
-        Assert.True(Body(Bound(Program), "Entry").Summary()!.ReferencesEntry);
+        Assert.Single(Body(Bound(Program), "Entry").Summary()!.EntryReferences);
         var collects = Body(Bound("using System;\npublic static class P { public static void Main() { GC.Collect(); } }"), "Main").Summary()!;
         Assert.True(collects.Collects);
-        Assert.False(collects.ReferencesEntry);
+        Assert.Empty(collects.EntryReferences);
     }
 
     [Fact]

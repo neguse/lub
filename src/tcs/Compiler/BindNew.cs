@@ -172,7 +172,7 @@ public sealed class NewBinder
                 {
                     var function = _b.Exprs.Argument(e.Args![0].Value, t);
                     var same = new Operand(function.E, t, function.Const);
-                    if (_b.Checks.Checking(e)) _b.Checks.Bound(e, t, null);
+                    if (_b.Refusable) _b.RefuseDouble(e, t, null, null);
                     return same;
                 }
                 _b.Calls.PreBind(new ArgList(e, null));
@@ -189,7 +189,7 @@ public sealed class NewBinder
                     var zero = n == 0 && e.Init == null && !t.IsNullable ? Constants.DefaultConst(t) : null;
                     if (zero != null)
                     {
-                        if (_b.Checks.Checking(e)) _b.Checks.Bound(e, t, null);
+                        if (_b.Refusable) _b.RefuseDouble(e, t, null, null);
                         var value = DefaultFor(t, origin);
                         if (value == null) return No("default of " + t.Name, t, origin);
                         return new Operand(value, t, zero);
@@ -239,7 +239,7 @@ public sealed class NewBinder
     // What the subset leaves out of a creation is looked for once it is bound
     private Operand Done(NewSyntax e, Operand made, ArgList? args)
     {
-        if (_b.Checks.Checking(e)) _b.Checks.New(e, made.Type, args != null ? args.TypeArgs : null);
+        if (_b.Refusable) _b.RefuseDouble(e, made.Type, null, args != null ? args.TypeArgs : null);
         return made;
     }
 
@@ -405,7 +405,7 @@ public sealed class NewBinder
                 bound.Member = member;
                 var mt = member.Type.Subst(t.Args, null);
                 bound.Type = mt;
-                if (_b.Checks.Checking(set)) _b.Checks.DoubleType(set, mt);
+                if (_b.Refusable) _b.RefuseDouble(set, mt, null, null);
                 if (nestedInit)
                 {
                     // Nested initializer: initializes the existing member's object / collection
@@ -691,7 +691,7 @@ public sealed class NewBinder
             if (length.Const == null) Error("CS0150", "A constant value is expected", e.Length);
             else if (length.Const.Kind == ConstKind.Int && length.Const.I != Count(e.Init)) Error("CS0847", "An array initializer of length '" + length.Const.I + "' is expected", e.Init);
         }
-        if (_b.Checks.Checking(e)) _b.Checks.NewArray(e, type);
+        if (_b.Refusable) _b.RefuseDouble(e, type, null, null);
         if (elem.IsError) return _b.Bad(TypeSym.ErrorType, origin);
         if (e.Init != null)
         {
@@ -750,7 +750,7 @@ public sealed class NewBinder
             else if (i == 0 && firstBound) elements.Add(_b.Conv.Coerce(first, elem, x));
             else elements.Add(_b.Exprs.Check(x, elem));
         }
-        if (_b.Checks.Checking(init)) _b.Checks.DoubleType(init, _c.Interner.ArrayOf(elem));
+        if (_b.Refusable) _b.RefuseDouble(init, _c.Interner.ArrayOf(elem), null, null);
         return elements;
     }
 

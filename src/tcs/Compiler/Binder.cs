@@ -32,6 +32,7 @@ sealed class OuterBody
     public List<LocalSym> Temps = new List<LocalSym>();
     public List<BoundStat>? Declared;
     public Syntax? MemberSyntax;
+    public BodyFacts Facts = new BodyFacts();
     public int ChainPos;
     public int Anchor;
 }
@@ -122,7 +123,6 @@ public sealed class Binder
             foreach (var ctor in t.Ctors) BindDefaults(t, ctor);
         }
         ReportRefused();
-        _b.Checks.Decide();
     }
 
     // The default values written on the parameters of the method, operator or constructor m of t (a record's positional parameters are those of its positional constructor).
@@ -180,7 +180,6 @@ public sealed class Binder
         {
             if (t.IsRef && !t.IsEnum) BindRefInitials(t);
         }
-        _b.Checks.Program();
         ReportRefused();
         // The names of the locals in the IL (pattern variables of one name in one member are told apart)
         foreach (var file in _c.Syntax)
@@ -206,7 +205,7 @@ public sealed class Binder
                 var local = new LocalSym(m.Params[i].Name, m.Params[i].Type);
                 local.IsParam = true;
                 local.IsOut = m.Params[i].IsOut;
-                _b.DeclareLocal(local, written[i]);
+                _b.DeclareLocal(local, written[i], true);
             }
         }
         return _b;
@@ -238,6 +237,7 @@ public sealed class Binder
         _b.MemberSyntax = member;
         _b.ChainPos = BoundPos.None;
         _b.Anchor = anchor != null ? _b.File!.Pos(anchor) : 0;
+        _b.Facts = new BodyFacts();
         _b.Exprs.Reset();
     }
 
@@ -250,6 +250,9 @@ public sealed class Binder
             foreach (var r in _b.Refused) _refused.Add(r);
         }
         var body = new BoundBody(_b.Refusals > _b.BodyRefusals ? null : block, _b.Temps.Count, _b.File != null ? _b.File.Source : null, _b.Anchor);
+        _b.EndBody();
+        body.EntryReferences = _b.Facts.EntryReferences;
+        body.Collects = _b.Facts.Collects;
         LocalFacts.Of(body, parameters);
         return body;
     }
@@ -569,6 +572,7 @@ public sealed class Binder
         outer.MemberSyntax = _b.MemberSyntax;
         outer.ChainPos = _b.ChainPos;
         outer.Anchor = _b.Anchor;
+        outer.Facts = _b.Facts;
         return outer;
     }
 
@@ -585,6 +589,7 @@ public sealed class Binder
         _b.MemberSyntax = outer.MemberSyntax;
         _b.ChainPos = outer.ChainPos;
         _b.Anchor = outer.Anchor;
+        _b.Facts = outer.Facts;
     }
 
     // Whether v is the largest value of the integral type t, so that v + 1 does not fit in t. A uint keeps its 32 bits in the int
@@ -650,7 +655,7 @@ public sealed class Binder
         if (positional == null) return null;
         // The parameters are written in the declaration of the type, as the member is
         var written = _c.DeclOf(t).Positional!.Params!;
-        for (int i = 0; i < positional.Count; i++) _b.DeclareLocal(positional[i], written[i]);
+        for (int i = 0; i < positional.Count; i++) _b.DeclareLocal(positional[i], written[i], true);
         return positional;
     }
 
@@ -771,7 +776,7 @@ public sealed class Binder
         _b.InInitAccessor = acc.Keyword == "init";
         _b.InReadonlyAccessor = (acc.Mods & Mods.Readonly) != 0;
         _b.PushScope();
-        if (value != null) _b.DeclareLocal(value, acc);
+        if (value != null) _b.DeclareLocal(value, acc, true);
         int mark = _c.Diags.Items.Count;
         if (acc.Body != null && acc.Body.Block != null)
         {
@@ -821,7 +826,7 @@ public sealed class Binder
             ls.IsOut = m.Params[i].IsOut;
             // An out parameter is not assigned where the body starts, and the body assigns it before it returns
             if (ls.IsOut) BinderState.Track(ls);
-            _b.Declare(p, ls);
+            _b.Declare(p, ls, true);
         }
     }
 
@@ -878,7 +883,7 @@ public sealed class Binder
                 var pt = p.Type != null ? _d.ResolveParamType(p.Type, _b.Scope!) : TypeSym.ErrorType;
                 var ls = new LocalSym(p.Name, pt);
                 ls.IsParam = true;
-                _b.Declare(p, ls);
+                _b.Declare(p, ls, true);
             }
         }
         var ret = _d.ResolveReturnType(fn.Return, _b.Scope!);

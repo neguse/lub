@@ -81,6 +81,9 @@ public sealed class LocalSym
     }
 }
 
+/// <summary>body が entry の形の method (static な Main) を名指す所: 名指す method と、body の先頭からの位置。</summary>
+public sealed record EntryReference(Symbol Main, int Pos);
+
 // One body after binding: its bound tree, or null when it has something no bound node says (the binder reports the first such thing of each of its statements).
 // Temps is how many temporaries (`<bN>`) the binder made in it: a pass that makes more goes on from there.
 // The positions of its nodes are relative to Anchor, where the body starts in File (its block, its expression, its first statement)
@@ -95,6 +98,10 @@ public sealed class BoundBody
     public List<LocalSym> Locals = new List<LocalSym>();
     public List<LambdaSym> Lambdas = new List<LambdaSym>();
     public bool ThisWrittenInExpression;
+    // What the binder writes about the entry, also of a body without a tree: where the body names a static method called Main (the entry point C# takes),
+    // and whether the body, outside its lambdas, calls GC.Collect (the collection runs in the frame of this function). Assemble reads them (E14)
+    public List<EntryReference> EntryReferences = new List<EntryReference>();
+    public bool Collects;
 
     // For an initial value: the value when it is a constant, and the static fields and properties its expression names (in the order they were bound)
     public ConstValue? Const;
@@ -115,7 +122,7 @@ public sealed class BoundBody
     /// 木から 1 度だけ作る。木の無い body は null。</summary>
     public BodySummary? Summary()
     {
-        if (_summary == null && Block != null) _summary = BodySummary.Of(Block);
+        if (_summary == null && Block != null) _summary = BodySummary.Of(Block, EntryReferences, Collects);
         return _summary;
     }
 

@@ -263,6 +263,70 @@ public sealed class Declarer
         foreach (var t in _c.Types) MarkImmutable(t);
         CheckHostNames();
         CheckStructCycles();
+        foreach (var t in _c.Types)
+        {
+            if (Refusable(_c.FileOf(t.Decl))) CheckImplementations(t);
+        }
+    }
+
+    // What a type of the program implements, once every member is declared: the members of its interfaces (CS0535), and the rows of the declaration table
+    // that read its members and interfaces
+    private void CheckImplementations(TypeDeclSym t)
+    {
+        foreach (var i in t.Interfaces)
+        {
+            // If a user type implements a host (--ref) interface, calls of the C output by the host name (snake_case) do not reach the implementation.
+            // The VM calls it by the C# name
+            if (i.Decl != null && i.Decl.IsRef) _c.Refuse(Refusal.Syntax("RefInterfaceImplementation(" + i.FullDisplay() + ")", Reason.Runtime, Outputs.C), _c.FileOf(t.Decl), BaseTypeNode(_c.DeclOf(t), i.Decl));
+        }
+        if (!t.IsInterface && !t.IsEnum) CheckInterfaceMembers(t);
+        foreach (var m in t.Members)
+        {
+            // Runtime: the host calls a method of a --ref interface by its C# name, so a type implements one method of each name of it
+            if (m.Kind == SymKind.Method && _c.DeclOf(m) is MethodSyntax && Subset.ImplementsRefInterfaceOverload(t, m)) _c.Refuse(Refusal.Syntax("MethodOverload", Reason.Runtime), m.Decl!.Value);
+        }
+        // Records with a Utf8Bytes field are left out (.NET record value equality compares the byte[] inside Utf8Bytes by reference)
+        if (t.IsRecord && Subset.HasUtf8BytesField(t.SelfType())) _c.Refuse(Refusal.Syntax("Utf8BytesInRecord", Reason.Semantic), t.Decl);
+    }
+
+    // The type syntax in the base list of the type declaration written that refers to decl (the type declaration if there is none)
+    private static Syntax BaseTypeNode(TypeDeclSyntax written, TypeDeclSym decl)
+    {
+        if (written.Bases != null)
+        {
+            foreach (var b in written.Bases)
+            {
+                if (b is TypeNameSyntax name && (name.Name == decl.Name || name.Name.EndsWith("." + decl.Name))) return b;
+            }
+        }
+        return written;
+    }
+
+    // Whether the interface members are implemented (CS0535)
+    private void CheckInterfaceMembers(TypeDeclSym t)
+    {
+        foreach (var iface in t.AllInterfaces())
+        {
+            var d = iface.Decl!;
+            if (d.IsRef) continue;
+            foreach (var member in d.Members)
+            {
+                // A member with a default implementation needs none (it is refused where it is written)
+                var written = _c.DeclOf(member);
+                if (member.IsStatic || written != null && IsDefaultImplementation(written)) continue;
+                bool found = false;
+                foreach (var cand in t.Members)
+                {
+                    // An explicit implementation (`void I.M()`, refused where it is written) implements the member too
+                    if (cand.Name != member.Name && cand.Name != d.Name + "." + member.Name || cand.IsStatic) continue;
+                    if (member.Kind == SymKind.Property && cand.Kind == SymKind.Property) found = true;
+                    if (member.Kind == SymKind.Method && cand.Kind == SymKind.Method && Subset.SameParams(cand, member, iface)) found = true;
+                }
+                if (found) continue;
+                var shown = member.Kind == SymKind.Method ? d.Name + "." + member.Name + "(" + Subset.ParamList(member, iface) + ")" : d.Name + "." + member.Name;
+                _c.Error("CS0535", "'" + t.Name + "' does not implement interface member '" + shown + "'", t.Decl);
+            }
+        }
     }
 
     public const string StaticUsingPrefix = "static:";
@@ -364,6 +428,12 @@ public sealed class Declarer
     private void DeclareType(DeclRef at, TypeDeclSyntax n, string ns, List<string> usings, List<string> levels, TypeDeclSym? outer)
     {
         var file = _c.FileOf(at);
+        if (Refusable(file))
+        {
+            if (outer != null && InGeneric(outer)) _c.Refuse(Refusal.Declaration("NestedTypeInGenericType", Reason.Semantic), file, n);
+            // An empty primary parameter list of a record struct is a parameterless struct constructor, which tcs does not run (`new R()` is the zero value)
+            if (n.Kind == DeclKinds.RecordStruct && n.Positional != null && (n.Positional.Params == null || n.Positional.Params.Count == 0)) _c.Refuse(Refusal.Syntax("StructMember(ConstructorDeclaration)", Reason.Semantic), file, n);
+        }
         string full;
         if (outer != null) full = outer.FullName + "." + n.Name;
         else full = ns == "" ? n.Name : ns + "." + n.Name;
@@ -413,6 +483,139 @@ public sealed class Declarer
         }
     }
 
+    // Whether the forms written in file are refused where the subset has no row for them: --ref declarations and the libraries tcs ships are what they are
+    private static bool Refusable(SyntaxFile file) => !file.Source.IsRef && !file.Source.IsLibrary;
+
+    // Whether t or a type it is nested in is generic
+    private static bool InGeneric(TypeDeclSym t)
+    {
+        for (var o = t; o != null; o = o.Outer)
+        {
+            if (o.TypeParams.Count > 0) return true;
+        }
+        return false;
+    }
+
+    // The rows of the declaration table a member m of the type written owner has none for: hiding and inheritance modifiers,
+    // the parameterless constructor of a struct, interface fields, default implementations and operators, `this(...)` initializers, [Conditional]
+    private void RefuseMember(TypeDeclSyntax owner, MemberSyntax m, SyntaxFile file)
+    {
+        if (m is TypeDeclSyntax || m is EnumMemberSyntax) return;
+        bool isClass = owner.Kind == DeclKinds.Class || owner.Kind == DeclKinds.RecordClass;
+        bool isStruct = owner.Kind == DeclKinds.Struct || owner.Kind == DeclKinds.RecordStruct;
+        int mods = Modifiers(m);
+        if ((mods & Mods.New) != 0) _c.Refuse(Refusal.Syntax("NewMemberHiding", Reason.Semantic), file, m);
+        else if ((isClass || isStruct) && !IsToStringOverride(m))
+        {
+            string inherit = InheritanceModifierName(mods);
+            if (inherit != "") _c.Refuse(Refusal.Syntax(inherit, Reason.Semantic), file, m);
+        }
+        if (isStruct && m is CtorSyntax c && (mods & Mods.Static) == 0 && c.Params == null) _c.Refuse(Refusal.Syntax("StructMember(ConstructorDeclaration)", Reason.Semantic), file, m);
+        if (owner.Kind == DeclKinds.Interface && m is FieldSyntax) _c.Refuse(Refusal.Syntax("InterfaceField", Reason.Semantic), file, m);
+        switch (m)
+        {
+            case FieldSyntax field:
+                RefuseAttributes(field.Attrs, file);
+                return;
+            case PropertySyntax property:
+                if (owner.Kind == DeclKinds.Interface && IsDefaultImplementation(property)) _c.Refuse(Refusal.Syntax("InterfaceDefaultMember", Reason.Semantic), file, m);
+                return;
+            case MethodSyntax method:
+                RefuseAttributes(method.Attrs, file);
+                if (owner.Kind == DeclKinds.Interface && IsDefaultImplementation(method)) _c.Refuse(Refusal.Syntax("InterfaceDefaultMember", Reason.Semantic), file, m);
+                return;
+            case CtorSyntax ctor:
+                if (ctor.Init != null && ctor.Init.Keyword == "this") _c.Refuse(Refusal.Syntax("ThisConstructorInitializer", Reason.Semantic), file, ctor.Init);
+                return;
+            case OperatorSyntax op:
+                // Operator overloads are only binary + - * / % and unary -
+                if (owner.Kind == DeclKinds.Interface) _c.Refuse(Refusal.Declaration("InterfaceOperatorDeclaration", Reason.Semantic), file, m);
+                else if (!IsSupportedOperator(op.Op, op.Params == null ? 0 : op.Params.Count)) _c.Refuse(Refusal.Declaration("OperatorDeclaration(" + op.Op + ")", Reason.Semantic), file, m);
+                return;
+        }
+    }
+
+    // The modifiers written on a member of a type
+    private static int Modifiers(MemberSyntax m)
+    {
+        switch (m)
+        {
+            case FieldSyntax field: return field.Mods;
+            case PropertySyntax property: return property.Mods;
+            case MethodSyntax method: return method.Mods;
+            case CtorSyntax ctor: return ctor.Mods;
+            case OperatorSyntax op: return op.Mods;
+        }
+        return 0;
+    }
+
+    private static bool IsAutoAccessor(AccessorSyntax? acc) => acc == null || acc.Body == null;
+
+    /// <summary>interface の method か property の宣言 m が本体を持つ (既定の実装)。実装する型はそれを実装しなくてよい。</summary>
+    public static bool IsDefaultImplementation(Syntax m)
+    {
+        if (m is MethodSyntax method) return method.Body != null;
+        if (m is PropertySyntax property) return !IsAutoAccessor(property.Get) || !IsAutoAccessor(property.Set) || property.Init != null;
+        return false;
+    }
+
+    // `public override string ToString()` (sealed is an inheritance keyword, so it is not allowed)
+    private static bool IsToStringOverride(MemberSyntax m) =>
+        m is MethodSyntax method && method.Name == "ToString" && method.Params == null && (method.Mods & Mods.Override) != 0 && (method.Mods & Mods.Sealed) == 0;
+
+    private static string InheritanceModifierName(int mods)
+    {
+        if ((mods & Mods.Override) != 0) return "OverrideMember";
+        if ((mods & Mods.Virtual) != 0) return "VirtualMember";
+        if ((mods & Mods.Abstract) != 0) return "AbstractMember";
+        if ((mods & Mods.Sealed) != 0) return "SealedMember";
+        if ((mods & Mods.Protected) != 0) return "ProtectedMember";
+        return "";
+    }
+
+    private static bool IsSupportedOperator(string op, int arity)
+    {
+        if (arity == 2) return op == "+" || op == "-" || op == "*" || op == "/" || op == "%";
+        return arity == 1 && op == "-";
+    }
+
+    // [Conditional] would drop calls by a symbol the build defines, which tcs has none of
+    private void RefuseAttributes(List<AttributeSyntax>? attrs, SyntaxFile file)
+    {
+        if (attrs == null) return;
+        foreach (var a in attrs)
+        {
+            if (SimpleAttributeName(a.Name) == "Conditional") _c.Refuse(Refusal.Syntax("ConditionalAttribute", Reason.Semantic), file, a);
+        }
+    }
+
+    // System.Diagnostics.ConditionalAttribute → Conditional
+    private static string SimpleAttributeName(string text)
+    {
+        var parts = text.Split('.');
+        string last = parts[parts.Length - 1];
+        if (last.EndsWith("Attribute") && last != "Attribute")
+        {
+            var b = new Utf8Bytes(last);
+            last = b.Slice(0, b.Length - 9).ToString();
+        }
+        return last;
+    }
+
+    // The rows of the parameter table a parameter p has none for: the caller-information attributes, and `out` where it can only be written on a method or an operator
+    private void RefuseParameter(ParamSyntax p, bool outAllowed, SyntaxFile file)
+    {
+        if (p.Attrs != null)
+        {
+            foreach (var a in p.Attrs)
+            {
+                string name = SimpleAttributeName(a.Name);
+                if (name == "CallerArgumentExpression" || name == "CallerMemberName" || name == "CallerLineNumber" || name == "CallerFilePath") _c.Refuse(Refusal.Syntax("CallerInfoAttribute(" + name + ")", Reason.Semantic), file, a);
+            }
+        }
+        if ((p.Mods & Mods.Out) != 0 && !outAllowed) _c.Refuse(Refusal.Syntax("OutParameter", Reason.Semantic), file, p);
+    }
+
     // The kind of type n declares, as the symbol table names it
     private static TypeDeclKind KindOf(TypeDeclSyntax n)
     {
@@ -452,6 +655,11 @@ public sealed class Declarer
         var n = _c.DeclOf(t);
         t.TypeParamConstraints = ResolveConstraints(n.TypeParams, n.Constraints, scope, false);
         t.TypeParamClass = ClassFlags(n.TypeParams, n.Constraints);
+        // The parameters of a delegate declaration, where `out` cannot be written
+        if ((t.Modifiers & Mods.Delegate) != 0 && Refusable(file) && n.DelegateParams != null && n.DelegateParams.Params != null)
+        {
+            foreach (var p in n.DelegateParams.Params) RefuseParameter(p, false, file);
+        }
         if (t.IsEnum)
         {
             t.EnumBase = TypeSym.IntType;
@@ -1166,6 +1374,7 @@ public sealed class Declarer
         {
             var at = new DeclRef(t.Decl.File, ordinal, DeclRef.Whole);
             ordinal = SyntaxFile.After(m, ordinal);
+            if (Refusable(file)) RefuseMember(n, m, file);
             switch (m)
             {
                 case FieldSyntax field:
@@ -1254,7 +1463,7 @@ public sealed class Declarer
                             s.TypeParamClass = ClassFlags(method.TypeParams, method.Constraints);
                         }
                         s.Type = ResolveReturnType(method.Return, mscope);
-                        s.Params = Params(method.Params, mscope, at);
+                        s.Params = Params(method.Params, mscope, at, true);
                         s.Id = _c.Ids.Method(t.Id, s.Name, s.TypeParams != null ? s.TypeParams.Count : 0, ParamKeys(s.Params));
                         CheckReadonlyPlacement(t, method, s);
                         if (s.Params.Count > 0 && s.Params[0].IsThis)
@@ -1268,7 +1477,7 @@ public sealed class Declarer
                             list.Add(s);
                         }
                         // --ref host declarations are not diagnosed
-                        // override / virtual / abstract are reported by the syntax compliance check (Compliance)
+                        // override / virtual / abstract are refused where the member is declared (RefuseMember)
                         var sameName = t.Lookup(s.Name);
                         if (sameName != null)
                         {
@@ -1293,7 +1502,7 @@ public sealed class Declarer
                         s.Decl = at;
                         s.Modifiers = ctor.Mods;
                         s.HasBody = ctor.Body != null;
-                        s.Params = Params(ctor.Params, scope, at);
+                        s.Params = Params(ctor.Params, scope, at, false);
                         s.Id = _c.Ids.Ctor(t.Id, ParamKeys(s.Params));
                         CheckReadonlyPlacement(t, ctor, s);
                         if (s.IsStatic)
@@ -1322,7 +1531,7 @@ public sealed class Declarer
                         s.Operator = op.Op;
                         s.HasBody = op.Body != null;
                         s.Type = ResolveReturnType(op.Return, scope);
-                        s.Params = Params(op.Params, scope, at);
+                        s.Params = Params(op.Params, scope, at, true);
                         // An operator is the method of its metadata name (op_Addition), as in C#
                         s.Id = _c.Ids.Method(t.Id, s.Name, 0, ParamKeys(s.Params));
                         CheckReadonlyPlacement(t, op, s);
@@ -1532,7 +1741,8 @@ public sealed class Declarer
     }
 
     // The parameters written on the declaration decl, which is written in scope.File
-    private List<ParamSym> Params(List<ParamSyntax>? written, TypeScope scope, DeclRef decl)
+    // outAllowed: the parameters are of a method or an operator, where `out` can be written
+    private List<ParamSym> Params(List<ParamSyntax>? written, TypeScope scope, DeclRef decl, bool outAllowed)
     {
         var result = new List<ParamSym>();
         if (written == null) return result;
@@ -1550,6 +1760,7 @@ public sealed class Declarer
             if ((p.Mods & Mods.Ref) != 0) _c.Refuse(Refusal.Syntax("RefParameter", Reason.Runtime), scope.File, p);
             if ((p.Mods & Mods.In) != 0) _c.Refuse(Refusal.Syntax("InParameter", Reason.Runtime), scope.File, p);
             if ((p.Mods & Mods.Params) != 0) _c.Refuse(Refusal.Declaration("ParamsParameter", Reason.Semantic), scope.File, p);
+            if (Refusable(scope.File)) RefuseParameter(p, outAllowed, scope.File);
             result.Add(ps);
         }
         return result;

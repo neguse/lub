@@ -76,7 +76,7 @@ public static class Builtins
     }
 
     // The values of the constants of the built-in types, by their catalog id. Made once: compiles on other threads read it
-    private static readonly Dictionary<string, ConstValue> Constants = ConstantValues();
+    private static readonly Dictionary<string, ConstValue> ConstantsById = ConstantValues();
 
     private static Dictionary<string, ConstValue> ConstantValues()
     {
@@ -97,7 +97,7 @@ public static class Builtins
     public static ConstValue? Constant(string id)
     {
         ConstValue? v;
-        return Constants.TryGetValue(id, out v) ? v : null;
+        return ConstantsById.TryGetValue(id, out v) ? v : null;
     }
 
     // A member whose call is the runtime operation op

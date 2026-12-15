@@ -73,7 +73,7 @@ public sealed class StatementBinder
     {
         foreach (var s in statements)
         {
-            if (s is UnsupportedSyntax refused && refused.Function != null) _b.DeclareLocal(new LocalSym(refused.Function.Name, TypeSym.ErrorType), s);
+            if (s is UnsupportedSyntax refused && refused.Function != null) _b.DeclareLocal(new LocalSym(refused.Function.Name, TypeSym.ErrorType), s, true);
         }
     }
 
@@ -312,7 +312,7 @@ public sealed class StatementBinder
             }
             if (v.Init == null && !l.IsConst) BinderState.Track(l);
             // The declarator is written before its initializer
-            _b.Declare(v, l);
+            _b.Declare(v, l, !isVar);
             if (!IsPlain(l.Type))
             {
                 _b.Refuse("local of type " + l.Type.Name);
@@ -382,7 +382,7 @@ public sealed class StatementBinder
             elements = new List<Operand>();
             elementTemps = new List<int>();
             vt = _b.Exprs.TupleElements(tuple, expected, elements, elementTemps);
-            if (expected == null && _b.Checks.Checking(tuple)) _b.Checks.Bound(tuple, vt, null);
+            if (expected == null && _b.Refusable) _b.RefuseDouble(tuple, vt, null, null);
         }
         else
         {
@@ -399,7 +399,7 @@ public sealed class StatementBinder
         }
         else if (!vt.IsError) _c.Refuse(Refusal.Syntax("deconstruction of " + vt.Display(), Reason.Semantic), _b.File!, targets);
         if (elems != null && elems.Count != count) Error("CS8132", "Cannot deconstruct into " + count + " variables", targets);
-        if (_b.Checks.Checking(targets)) _b.Checks.DoubleType(targets, vt);
+        if (_b.Refusable) _b.RefuseDouble(targets, vt, null, null);
         var bound = new DeconstructTarget(targets);
         bound.Items = new List<DeconstructTarget>();
         for (int i = 0; i < count; i++) bound.Items.Add(Target(targets.Targets![i], elems != null && i < elems.Count ? elems[i] : TypeSym.ErrorType));
@@ -452,7 +452,7 @@ public sealed class StatementBinder
             case DiscardPatternSyntax:
                 bound.Discard = true;
                 bound.Type = et;
-                if (_b.Checks.Checking(tgt)) _b.Checks.DoubleType(tgt, et);
+                if (_b.Refusable) _b.RefuseDouble(tgt, et, null, null);
                 return bound;
             case DeclPatternSyntax decl:
                 {
@@ -460,7 +460,7 @@ public sealed class StatementBinder
                     var lt = isVar ? et : _d.ResolveType(decl.Type, _b.Scope!);
                     if (!isVar && !_b.Conv.IsImplicitlyConvertible(et, lt)) Error("CS0029", "Cannot implicitly convert type '" + et.Display() + "' to '" + lt.Display() + "'", tgt);
                     var l = new LocalSym(decl.Name, lt);
-                    _b.Declare(tgt, l);
+                    _b.Declare(tgt, l, !isVar);
                     bound.Local = l;
                     bound.Type = lt;
                     return bound;
@@ -476,7 +476,7 @@ public sealed class StatementBinder
                         return bound;
                     }
                     bound.Type = et;
-                    if (_b.Checks.Checking(tgt)) _b.Checks.DoubleType(tgt, et);
+                    if (_b.Refusable) _b.RefuseDouble(tgt, et, null, null);
                     for (int i = 0; i < count; i++) bound.Items.Add(Target(nested.Targets![i], et.Args[i]));
                     return bound;
                 }
@@ -773,7 +773,7 @@ public sealed class StatementBinder
                 }
                 else lt = i == 0 && ct.Kind == TypeKind.Dict ? ct.Arg(0) : ct.Kind == TypeKind.Dict ? ct.Arg(1) : TypeSym.ErrorType;
                 var l = new LocalSym(nm.Name, lt);
-                _b.Declare(nm, l);
+                _b.Declare(nm, l, BinderState.Typed(nm.Type));
                 parts.Add(l);
             }
         }
@@ -796,12 +796,12 @@ public sealed class StatementBinder
                     // The element is written nowhere: the cast and its operand are where the foreach is
                     var read = new Operand(_b.Lvalues.Local(item, elem, _b.Pos(s)), elem, null);
                     converted = _b.Conv.Cast(s, read, s, vt, _b.Pos(s));
-                    if (_b.Checks.Checking(s)) _b.Checks.CastOnly(s, elem, vt, _b.Conv.ImplicitKind(null, elem, vt) >= 0 && elem.Canon != vt.Canon);
+                    if (_b.Refusable) _b.Conv.RefuseCast(s, elem, vt, _b.Conv.ImplicitKind(null, elem, vt) >= 0 && elem.Canon != vt.Canon);
                 }
             }
             local = new LocalSym(s.Name, vt);
             // The variable is written before the collection
-            _b.Declare(s, local);
+            _b.Declare(s, local, BinderState.Typed(s.Type));
         }
         // The collection is outside the loop: only a break or continue in the body jumps to it
         var saveBreak = _b.BreakTarget;
@@ -1005,7 +1005,7 @@ public sealed class StatementBinder
                 if (!(label is CaseLabelSyntax)) continue;
                 var pattern = ((CaseLabelSyntax)label).Pattern;
                 var p = _b.Pats.Pattern(pattern, gt, false, false);
-                if (_b.Checks.Checking(pattern)) _b.Checks.Pattern(p, gt);
+                if (_b.Refusable) _b.Pats.RefusePattern(p, gt);
                 pats.Add(p);
             }
             var cases = new List<BoundCase>();

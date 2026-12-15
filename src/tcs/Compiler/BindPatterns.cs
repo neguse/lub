@@ -19,7 +19,7 @@ public enum PatKind
 }
 
 // A pattern as the binder read it for the input it is tested on: its kind (a type syntax that names a constant is a constant pattern), the type it tests or the type of its input,
-// its variable, its constant, and its parts. The pattern of the bound tree is made from it (PatternBinder.Case), and what the subset leaves out of it is read off it (SubsetChecks.Pattern)
+// its variable, its constant, and its parts. The pattern of the bound tree is made from it (PatternBinder.Case), and what the subset leaves out of it is read off it (RefusePattern)
 public sealed class Pat
 {
     public PatternSyntax Syntax;
@@ -89,7 +89,7 @@ public sealed class PatternBinder
         var input = _b.Exprs.Synthesize(e.Value);
         var it = input.Type;
         var p = Pattern(e.Pattern, it, e.TypeTest, false);
-        if (_b.Checks.Checking(e)) _b.Checks.Is(e, p, it);
+        if (_b.Refusable) RefusePattern(p, it);
         var c = Case(p, null, null, DecisionInput(input, e.Value));
         if (c.Local != null)
         {
@@ -148,7 +148,11 @@ public sealed class PatternBinder
             result = TypeSym.ErrorType;
         }
         for (int i = 0; i < values.Count; i++) values[i] = _b.Conv.Coerce(values[i], result, written[i].Value);
-        if (_b.Checks.Checking(e)) _b.Checks.Switch(e, pats, it, result);
+        if (_b.Refusable)
+        {
+            foreach (var arm in pats) RefusePattern(arm, it);
+            _b.RefuseDouble(e, result, null, null);
+        }
         if (!IsPlain(result) || written.Count == 0)
         {
             _b.Refuse("switch expression of type " + result.Name);
@@ -250,7 +254,7 @@ public sealed class PatternBinder
                 {
                     var l = new LocalSym(variable.Name, input);
                     BinderState.Track(l);
-                    _b.Declare(p, l);
+                    _b.Declare(p, l, false);
                     var r = new Pat(p, PatKind.Var, input);
                     r.Local = l;
                     return r;
@@ -273,7 +277,7 @@ public sealed class PatternBinder
                     CheckTypeTest(input, t, p);
                     var l = new LocalSym(decl.Name, t);
                     BinderState.Track(l);
-                    _b.Declare(p, l);
+                    _b.Declare(p, l, BinderState.Typed(decl.Type));
                     var r = new Pat(p, PatKind.Decl, t);
                     r.Local = l;
                     return r;
@@ -350,7 +354,7 @@ public sealed class PatternBinder
                         // The type of the variable is the type of the input when it matches (T for a value-type T? input when no type is written)
                         var l = new LocalSym(property.Name, property.Type == null && t.Kind == TypeKind.Nullable ? t.Elem : t);
                         BinderState.Track(l);
-                        _b.Declare(p, l);
+                        _b.Declare(p, l, property.Type != null);
                         r.Local = l;
                     }
                     return r;
@@ -662,4 +666,133 @@ public sealed class PatternBinder
         }
         return new BoundPropertyPattern(target, members, origin);
     }
+
+    // ---- The rows of the pattern table the subset leaves out ----
+
+    /// <summary>is、case、switch 式の arm の pattern p。input は入力の型。</summary>
+    public void RefusePattern(Pat p, TypeSym? input)
+    {
+        RefusePatternTypes(p);
+        RefuseTypeTests(p, input);
+        RefuseBoxedValues(p, input, null);
+    }
+
+    // Every pattern has the type of its input
+    private void RefusePatternTypes(Pat? p)
+    {
+        if (p == null) return;
+        _b.RefuseDouble(p.Syntax, p.Type, p.Local, null);
+        switch (p.Kind)
+        {
+            case PatKind.Not:
+                RefusePatternTypes(p.A);
+                return;
+            case PatKind.And:
+            case PatKind.Or:
+                RefusePatternTypes(p.A);
+                RefusePatternTypes(p.B);
+                return;
+            case PatKind.Prop:
+                if (p.Members != null)
+                {
+                    foreach (var sub in p.Members)
+                    {
+                        _b.RefuseDouble(sub.Syntax, sub.Type, null, null);
+                        RefusePatternTypes(sub.Pattern);
+                    }
+                }
+                return;
+        }
+    }
+
+    private void RefuseTypeTests(Pat? p, TypeSym? input)
+    {
+        if (p == null) return;
+        switch (p.Kind)
+        {
+            case PatKind.Type:
+            case PatKind.Decl:
+                _b.Conv.RefuseInterfaceTypeTest(input, p.Type, p.Syntax);
+                _b.Conv.RefuseRefTypeTest(input, p.Type, p.Syntax, false);
+                return;
+            case PatKind.Prop:
+                if (p.Typed)
+                {
+                    _b.Conv.RefuseInterfaceTypeTest(input, p.Type, p.Syntax);
+                    _b.Conv.RefuseRefTypeTest(input, p.Type, p.Syntax, false);
+                }
+                if (p.Members != null)
+                {
+                    foreach (var sub in p.Members) RefuseTypeTests(sub.Pattern, sub.Type);
+                }
+                return;
+            case PatKind.And:
+            case PatKind.Or:
+                RefuseTypeTests(p.A, input);
+                RefuseTypeTests(p.B, input);
+                return;
+            case PatKind.Not:
+                RefuseTypeTests(p.A, input);
+                return;
+        }
+    }
+
+    // Type tests on numbers (int / float) stored in object, and forms that read number and bool values stored in object with a pattern (`o is int`, `o is int x`, `o is 5`,
+    // `b is bool z`, `b is true`, `o is bool and true`). IL does not distinguish int and float in object (both are number), the C backend does not support them,
+    // and the VM cannot extract the value. Extract the value with a cast (`(int)o`). `o is bool` and string patterns are not covered.
+    // boxed is that type, on the right side of an `and` after the left side has confirmed that the object value is a bool
+    private void RefuseBoxedValues(Pat? p, TypeSym? input, TypeSym? boxed)
+    {
+        if (p == null || input == null) return;
+        bool fromObject = input.Kind == TypeKind.Object;
+        var at = p.Syntax;
+        switch (p.Kind)
+        {
+            case PatKind.Type:
+                if (fromObject && IsNumberType(p.Type)) RefuseBoxedValue(p.Type, at);
+                return;
+            case PatKind.Decl:
+                if (fromObject && (IsNumberType(p.Type) || IsBoolType(p.Type))) RefuseBoxedValue(p.Type, at);
+                else if (boxed != null) RefuseBoxedValue(boxed, at);
+                return;
+            case PatKind.Prop:
+                if (fromObject && (IsNumberType(p.Type) || (IsBoolType(p.Type) && at is PropertyPatternSyntax prop && (prop.Name != "" || (prop.Subs != null && prop.Subs.Count > 0)))))
+                    RefuseBoxedValue(p.Type, at);
+                return;
+            case PatKind.Const:
+                {
+                    var vt = p.Value.IsBound ? p.Value.Type : null;
+                    if (fromObject && (IsNumberType(vt) || IsBoolType(vt))) RefuseBoxedValue(vt!, at);
+                    else if (boxed != null) RefuseBoxedValue(boxed, at);
+                    return;
+                }
+            case PatKind.Var:
+            case PatKind.Rel:
+                if (boxed != null) RefuseBoxedValue(boxed, at);
+                return;
+            case PatKind.And:
+                {
+                    RefuseBoxedValues(p.A, input, boxed);
+                    bool typeTest = p.A != null && (p.A.Kind == PatKind.Type || p.A.Kind == PatKind.Decl);
+                    // Type tests on numbers were already reported on the left. For bool, it is reported when the right pattern reads the value
+                    var narrowed = boxed;
+                    if (narrowed == null && fromObject && typeTest && IsBoolType(p.A!.Type)) narrowed = p.A.Type;
+                    RefuseBoxedValues(p.B, typeTest ? p.A!.Type : input, narrowed);
+                    return;
+                }
+            case PatKind.Or:
+                RefuseBoxedValues(p.A, input, boxed);
+                RefuseBoxedValues(p.B, input, boxed);
+                return;
+            case PatKind.Not:
+                RefuseBoxedValues(p.A, input, boxed);
+                return;
+        }
+    }
+
+    private void RefuseBoxedValue(TypeSym t, Syntax at) => _c.Refuse(Refusal.Syntax("BoxedValuePattern(" + t.FullDisplay() + ")", Reason.Runtime), _b.File!, at);
+
+    private static bool IsNumberType(TypeSym? t) => t != null && t.IsNumeric;
+
+    private static bool IsBoolType(TypeSym? t) => t != null && t.Kind == TypeKind.Bool;
 }

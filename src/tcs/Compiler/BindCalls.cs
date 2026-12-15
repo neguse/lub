@@ -79,7 +79,7 @@ public sealed class CallBinder
                 if (a.Value is ExprSyntax value) _b.Exprs.Synthesize(value);
             }
         }
-        if (_b.Checks.Checking(e)) _b.Checks.Call(e, null, null, null, TypeSym.ErrorType);
+        if (_b.Refusable) RefuseCall(e, null, null, null, TypeSym.ErrorType);
         return _b.Bad(TypeSym.ErrorType, origin);
     }
 
@@ -108,8 +108,9 @@ public sealed class CallBinder
         else
         {
             int diagMark = _c.Diags.Items.Count;
-            int foundMark = _b.Checks.Mark();
-            int mainMark = _b.Checks.MainMark();
+            int entryMark = _b.Facts.EntryReferences.Count;
+            int outMark = _b.Facts.OutCalls.Count;
+            int signMark = _b.Facts.Signs.Count;
             int refused = _b.Refused != null ? _b.Refused.Count : 0;
             bool refusedHere = _b.RefusedHere;
             args = new ArgList(e, null);
@@ -126,7 +127,9 @@ public sealed class CallBinder
             {
                 _c.Diags.Truncate(diagMark);
                 // The arguments are bound again: what the first binding noted about them, made and refused goes with its diagnostics
-                _b.Checks.Truncate(foundMark, mainMark);
+                while (_b.Facts.EntryReferences.Count > entryMark) _b.Facts.EntryReferences.RemoveAt(_b.Facts.EntryReferences.Count - 1);
+                while (_b.Facts.OutCalls.Count > outMark) _b.Facts.OutCalls.RemoveAt(_b.Facts.OutCalls.Count - 1);
+                while (_b.Facts.Signs.Count > signMark) _b.Facts.Signs.RemoveAt(_b.Facts.Signs.Count - 1);
                 _b.DropTemps(argTemps);
                 if (_b.Refused != null)
                 {
@@ -140,7 +143,7 @@ public sealed class CallBinder
         }
         if (m == null)
         {
-            if (_b.Checks.Checking(e)) _b.Checks.Call(e, null, null, null, TypeSym.ErrorType);
+            if (_b.Refusable) RefuseCall(e, null, null, null, TypeSym.ErrorType);
             return _b.Bad(TypeSym.ErrorType, origin);
         }
         _b.UseOfHost(e, m, null, 0);
@@ -169,7 +172,14 @@ public sealed class CallBinder
             recvFirst = false;
         }
         OrderTemps(args, recvTemps, argTemps, recvFirst);
-        if (_b.Checks.Checking(e)) _b.Checks.Call(e, m, args, receiver != null ? recvOp.Type : null, ret);
+        _b.NamesMethod(m, e);
+        if (m.Builtin == "GC.Collect" && _b.Lambda == null && _b.Quiet == 0) _b.Facts.Collects = true;
+        if (_b.Refusable)
+        {
+            RefuseCall(e, m, args, receiver != null ? recvOp.Type : null, ret);
+            // Only the sign of string.CompareOrdinal's value is guaranteed: the value is for a comparison with 0 (decided when the bind of the body ends)
+            if (m.Builtin == "String.CompareOrdinal" && e is CallSyntax compared) _b.Facts.Signs.Add(new SignValue(built.E, _b.File!, compared));
+        }
         return chain != null ? _b.Access.Continue(chain, built) : built;
     }
 
@@ -292,7 +302,7 @@ public sealed class CallBinder
             }
         }
         var c = ConstValue.OfString(nonName == null ? NameOf(arg) : "");
-        if (_b.Checks.Checking(e)) _b.Checks.Call(e, null, null, null, TypeSym.StringType);
+        if (_b.Refusable) RefuseCall(e, null, null, null, TypeSym.StringType);
         // nameof is the name, a constant
         return new Operand(new BoundConst(c, TypeSym.StringType, origin), TypeSym.StringType, c);
     }
@@ -351,7 +361,7 @@ public sealed class CallBinder
             Error("CS8858", "The receiver type '" + t.Display() + "' is not a valid record type and is not a struct type", e);
         List<InitItem>? items = null;
         if (!t.IsError) items = _b.News.Initializer(e.Init, t);
-        if (_b.Checks.Checking(e)) _b.Checks.Call(e, null, null, null, t);
+        if (_b.Refusable) RefuseCall(e, null, null, null, t);
         if (!(IsObject(t) && t.Kind == TypeKind.Class && t.Decl!.IsRecord || IsStruct(t) && t.Kind == TypeKind.Struct)) return No("with on " + t.Name, t, origin);
         var copied = _b.Val(src, e.Value);
         if (copied.Type.Canon != t.Canon) return No("with on " + copied.Type.Name, t, origin);
@@ -457,7 +467,7 @@ public sealed class CallBinder
                 TypeSym? declared = i < args.Ops.Count ? args.Ops[i].Type : null;
                 var l = new LocalSym(declaration.Name, declared ?? TypeSym.ErrorType);
                 BinderState.Track(l);
-                _b.Declare(declaration, l);
+                _b.Declare(declaration, l, BinderState.Typed(declaration.Type));
             }
         }
     }
@@ -482,16 +492,16 @@ public sealed class CallBinder
                     var lt = args.Ops[i].Type ?? pt;
                     var l = new LocalSym(declaration.Name, lt);
                     BinderState.Track(l);
-                    _b.Declare(declaration, l);
+                    _b.Declare(declaration, l, BinderState.Typed(declaration.Type));
                     args.Ops[i] = new Operand(_b.Lvalues.Local(l, lt, _b.Pos(declaration)), lt, null);
                 }
                 else if (a is DiscardPatternSyntax)
                 {
                     args.Ops[i] = new Operand(null!, pt, null);
-                    if (_b.Checks.Checking(a)) _b.Checks.DoubleType(a, pt);
+                    if (_b.Refusable) _b.RefuseDouble(a, pt, null, null);
                 }
                 if (keep) args.Raw!.Add(args.Ops[i]);
-                if (_b.Checks.Checking(at)) _b.Checks.DoubleType(at, pt);
+                if (_b.Refusable) _b.RefuseDouble(at, pt, null, null);
                 continue;
             }
             var op = args.Ops[i];
@@ -511,7 +521,7 @@ public sealed class CallBinder
             if (printed || joined && i == 1 || args.Recv != null && i == 0) args.Ops[i] = _b.Conv.Classify(op, pt, a);
             else args.Ops[i] = _b.Conv.Coerce(op, pt, a);
             _b.TextValue = false;
-            if (_b.Checks.Checking(at)) _b.Checks.DoubleType(at, pt);
+            if (_b.Refusable) _b.RefuseDouble(at, pt, null, null);
         }
     }
 
@@ -656,10 +666,10 @@ public sealed class CallBinder
             var arg = e.Args![i];
             var value = _b.Exprs.Argument(arg.Value, i < ps.Count ? ps[i] : null);
             given.Add(value);
-            if (_b.Checks.Checking(arg)) _b.Checks.DoubleType(arg, value.Type);
+            if (_b.Refusable) _b.RefuseDouble(arg, value.Type, null, null);
         }
         var type = ct.Ret!;
-        if (_b.Checks.Checking(e)) _b.Checks.Call(e, null, null, null, chain != null ? ExprBinder.Lift(_c.Interner, type) : type);
+        if (_b.Refusable) RefuseCall(e, null, null, null, chain != null ? ExprBinder.Lift(_c.Interner, type) : type);
         var built = InvokeNode(e, calleeNode, on, property, given, type, origin);
         return chain != null ? _b.Access.Continue(chain, built) : built;
     }
@@ -1000,5 +1010,79 @@ public sealed class CallBinder
         if (given == null) return new Operand(new BoundBad(type, origin), type, null);
         if (given.Count != 1 || outs.Count != 1) return No("builtin " + m.Builtin, type, origin);
         return new Operand(new BoundOutCall(new BoundBuiltinCall(recv, m, given, null, type, origin), outs, type, origin), type, null);
+    }
+
+    // ---- The rows of the catalog the subset leaves out ----
+
+    // A call: m the method chosen (null for none), args its arguments, recvType the type of the receiver, type the type of the call
+    private void RefuseCall(ExprSyntax call, Symbol? m, ArgList? args, TypeSym? recvType, TypeSym type)
+    {
+        // Only a call written as one has a method chosen (`with` has none)
+        if (m != null && args != null && call is CallSyntax written) RefuseMethod(written, m, args, recvType);
+        _b.RefuseDouble(call, type, null, args != null ? args.TypeArgs : null);
+    }
+
+    // A call, after overload resolution chose its method and converted its arguments
+    private void RefuseMethod(CallSyntax call, Symbol m, ArgList args, TypeSym? recvType)
+    {
+        int shift = args.Recv != null ? 1 : 0;
+        // GC.Collect() is written in the body of a static Main or in top-level statements, outside lambdas:
+        // the only place where every reference the running code holds is a local of one known function (il-spec §13).
+        // Runtime, C output only: the collection of the C output knows only those locals. The VM saves its frames, whose registers are roots
+        if (m.Builtin == "GC.Collect")
+        {
+            bool main = _b.Member != null && _c.DeclOf(_b.Member) is MethodSyntax declared && declared.Name == "Main" && (declared.Mods & Mods.Static) != 0;
+            bool topLevel = _b.Member == null && _b.Type == null;
+            if (_b.Lambda != null || !(topLevel || main)) _c.Refuse(Refusal.Syntax("GcCollectOutsideMain", Reason.Runtime, Outputs.C), _b.File!, call);
+        }
+        // The `out` arguments of a method of the program are decided when the bind of the body ends, when every capture is known (BinderState.EndBody)
+        if (m.Kind == SymKind.Method && m.Builtin == "" && m.Owner != null && !m.Owner.IsRef && call.Args != null && AnyOut(call.Args))
+        {
+            var outs = new List<LocalSym?>();
+            for (int i = 0; i < call.Args.Count; i++)
+            {
+                var op = args.Ops[i + shift];
+                outs.Add((call.Args[i].Mods & Mods.Out) != 0 && op.IsBound && op.E is LocalPlace named ? named.Local : null);
+            }
+            _b.Facts.OutCalls.Add(new OutCall(_b.File!, call, outs));
+        }
+        // `?.ToString()` on Rune? is outside the subset
+        if (m.Builtin == "Rune.ToString" && call.Callee is MemberAccessSyntax conditional && conditional.Conditional) _c.Refuse(Refusal.Syntax("UnsupportedToString(System.Text.Rune)", Reason.Semantic), _b.File!, call);
+        // Console.WriteLine writes its arguments as text
+        if ((m.Builtin == "Console.WriteLine" || m.Builtin == "Console.Write") && call.Args != null && args.Raw != null)
+        {
+            for (int i = 0; i < call.Args.Count; i++)
+            {
+                var a = call.Args[i];
+                if (!args.Raw[i].IsBound) continue;
+                var written = args.Raw[i].Type;
+                var given = args.Ops[i].Type;
+                _b.Conv.RefuseText(a.Value, written, written.Canon != given.Canon && Subset.IsReferenceTarget(given));
+            }
+        }
+        // string.Join elements must be of a type that has a text
+        if ((m.Builtin == "String.Join" || m.Builtin == "String.JoinAny") && call.Args != null && call.Args.Count == 2 && args.Raw != null)
+        {
+            var values = args.Raw[1].Type;
+            // A type parameter is decided when the method is closed (assemble checks each instance)
+            var elem = values != null ? Builtins.JoinElementWithoutText(values) : null;
+            if (elem != null) _c.Refuse(Refusal.Syntax("UnsupportedToString(" + elem.FullDisplay() + ")", Reason.Semantic), _b.File!, call.Args[1].Value);
+        }
+        // Contains / IndexOf / Remove on a List whose elements contain Utf8Bytes are left out (.NET equality compares the byte[] inside Utf8Bytes by reference)
+        if ((m.Builtin == "List.Contains" || m.Builtin == "List.IndexOf" || m.Builtin == "List.Remove") && call.Callee is MemberAccessSyntax)
+        {
+            if (recvType != null && recvType.Kind == TypeKind.List && Subset.ContainsUtf8Bytes(recvType.Elem))
+                _c.Refuse(Refusal.Api("System.Collections.Generic.List<T>." + m.Name, Reason.Semantic), _b.File!, call.Callee);
+        }
+        if (m.Kind == SymKind.Method && m.Builtin == "" && m.Owner != null && m.Owner.IsRef && Subset.HostOverloadCount(m) > 1) _c.Refuse(Refusal.Syntax("MethodOverload", Reason.Runtime), _b.File!, call.Callee);
+    }
+
+    private static bool AnyOut(List<ArgSyntax> args)
+    {
+        foreach (var a in args)
+        {
+            if ((a.Mods & Mods.Out) != 0) return true;
+        }
+        return false;
     }
 }

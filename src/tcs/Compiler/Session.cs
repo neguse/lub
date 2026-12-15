@@ -248,12 +248,6 @@ public sealed class Session
                 if (Imports(userUsings, ns)) c.UsedLibraries.Add(syntax.Source);
             }
         }
-        // Compliance checks decided by syntax alone (TCS1001). --ref declarations and libraries are excluded
-        var compliance = new Compliance(c.Diags);
-        for (int i = 0; i < c.Syntax.Count; i++)
-        {
-            if (!c.Files[i].IsRef && !c.Files[i].IsLibrary) compliance.CheckUnit(c.Syntax[i]);
-        }
     }
 
     // The flow analysis (Flow.cs) of each body the binder gives for it. Flow says where in the body a diagnostic is (BoundPos.None for nowhere):
@@ -362,14 +356,21 @@ public sealed class Session
     {
         var c = _c!;
         var result = new CompileResult();
+        // Assemble reads the summaries of the bodies that have a tree, so what it refuses is reported beside C#'s errors.
         // Lowering needs a program that is C#: a refusal leaves its body without IL, and C#'s error leaves no program to lower
-        if ((ExportOnly || CheckOnly) && !c.Diags.CSharpErrorSince(0))
+        if (ExportOnly || CheckOnly)
         {
+            bool csharp = !c.Diags.CSharpErrorSince(0);
             var set = Assemble.Program(c.Files, c.UsedLibraries, c.Types, c.Bodies, c.Interner, c.Ids, c);
             foreach (var d in set.Diagnostics) c.Diags.Add(d);
-            // A program whose generics cannot be closed has no IL
+            // A program whose generics cannot be closed has no IL. A refusal of a form that only the C output cannot have leaves the IL whole
+            bool closed = true;
+            foreach (var d in set.Diagnostics)
+            {
+                if (d.Stops(Outputs.Vm)) closed = false;
+            }
             ExportResult? export = null;
-            if (set.Diagnostics.Count == 0)
+            if (closed && csharp)
             {
                 var exporter = new IlExporter(c, set, _consts!);
                 exporter.VerifyStages = VerifyStages;
