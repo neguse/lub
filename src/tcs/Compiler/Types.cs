@@ -796,6 +796,10 @@ public sealed class Symbol
         && (Owner != null && Owner.IsInterface || IsDeclared && !IsPositional && !(IsBodiless || !HasGetter && !HasSetter && !IsInit));
     // A property written as `T P => e;`
     public bool IsExpressionBodied;
+    // An event (a field it declares), which the declaration table refuses: what adds or removes a handler is an error that is not reported
+    public bool IsEvent;
+    // The interface an explicit implementation names (`void I.M()`), which the declaration table refuses (null: the member is no explicit implementation)
+    public TypeSym? Implements;
     // A property whose set accessor is written before its get accessor
     public bool SetterFirst;
 

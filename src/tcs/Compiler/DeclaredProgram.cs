@@ -89,6 +89,10 @@ public sealed class Compilation : DeclPlaces
                 return ctor.Params![d.Part];
             case OperatorSyntax op:
                 return op.Params![d.Part];
+            case EventSyntax ev:
+                return ev.Vars[d.Part];
+            case IndexerSyntax indexer:
+                return indexer.Params![d.Part];
         }
         var positional = ((TypeDeclSyntax)m).Positional!;
         return d.Part == DeclRef.ParamList ? positional : positional.Params![d.Part];

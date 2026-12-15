@@ -130,12 +130,8 @@ public sealed class Conversions
 
     public bool IsImplicitlyConvertible(TypeSym from, TypeSym to) => ImplicitKind(null, from, to) >= 0;
 
-    // Whether a conversion from `from` to `to` that the table does not have can be one a refused declaration gives (TypeFacts.ConvertsThroughRefused),
-    // or one by the constraints that a type parameter of an explicit interface implementation, which is refused, takes from the member it implements
-    private bool ThroughRefused(TypeSym from, TypeSym to) => TypeFacts.ConvertsThroughRefused(from, to) || OfExplicitImplementation(from) || OfExplicitImplementation(to);
-
-    private bool OfExplicitImplementation(TypeSym t) =>
-        t.Kind == TypeKind.TypeParam && t.IsMethodParam && _b.Member != null && _c.DeclOf(_b.Member) is MethodSyntax m && m.Name.Contains(".");
+    // Whether a conversion from `from` to `to` that the table does not have can be one a refused declaration gives (TypeFacts.ConvertsThroughRefused)
+    private static bool ThroughRefused(TypeSym from, TypeSym to) => TypeFacts.ConvertsThroughRefused(from, to);
 
     // Tuples with the same number of elements, each implicitly convertible
     public bool IsTupleElementConvertible(TypeSym from, TypeSym to)

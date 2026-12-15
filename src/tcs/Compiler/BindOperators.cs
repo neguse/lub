@@ -911,6 +911,13 @@ public sealed class OperatorBinder
             return new Operand(new BoundAssign(_b.Lvalues.Discard(value.Type, origin), value, value.Type, origin), dropped.Type, null);
         }
         var target = _b.Lvalues.Target(targetNode);
+        // An event's add and remove, which the declaration table refused: the handler converts to the type of the event, and what it gives is an error that is not reported
+        if ((op == "+=" || op == "-=") && IsEvent(target.E))
+        {
+            _b.Exprs.Check(e.Value, target.Type);
+            _b.Fail("event accessor");
+            return new Operand(new BoundBad(target.Type, origin), target.Type, null);
+        }
         // C# does not allow the null-forgiving `!` on the target of an assignment (it does on ++ / -- and out arguments)
         var forgiven = _b.File!.NullForgivingNode(targetNode);
         if (forgiven != null) Error("CS8598", "The suppression operator is not allowed in this context", forgiven);
@@ -951,6 +958,10 @@ public sealed class OperatorBinder
         if (_b.Refusable) RefuseAssign(e, tt, tt);
         return new Operand(CompoundNode(e, target, b, sym, origin), tt, null);
     }
+
+    // Whether a target is a field of an event
+    private static bool IsEvent(BoundExpr target) =>
+        target is FieldPlace field && field.Field.IsEvent || target is StructFieldPlace part && part.Field.IsEvent || target is StaticPlace stat && stat.Field.IsEvent;
 
     // The operand of the compound assignment e, converted to what its operator takes
     private Operand _compounded;

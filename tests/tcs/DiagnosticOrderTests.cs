@@ -459,7 +459,8 @@ public class DiagnosticOrderTests
             """,
             ["(8,9): error TCS1001: unsupported syntax: AliasQualifiedName", "(8,31): error TCS1001: unsupported syntax: AliasQualifiedName"]
         },
-        // A type parameter of a refused explicit implementation has the constraints of the member it implements: its conversions are errors that are not reported
+        // A type parameter of a refused explicit implementation has the constraints of the member it implements, with the type arguments of the interface it names,
+        // as in C#: its conversion to the class of its constraint is the one C# has, which the subset has no node for, as anywhere else
         {
             """
             public interface I<Z> { void H<T>(T t) where T : Z; }
@@ -468,7 +469,7 @@ public class DiagnosticOrderTests
                 void I<string>.H<T>(T t) { string s = t; }
             }
             """,
-            ["(4,10): error TCS1001: unsupported syntax: ExplicitInterfaceImplementation"]
+            ["(4,10): error TCS1001: unsupported syntax: ExplicitInterfaceImplementation", "(4,43): error TCS1001: unsupported syntax: conversion from T to string"]
         },
     };
 
@@ -760,6 +761,61 @@ public class DiagnosticOrderTests
             """]);
 
         Assert.Equal(["(3,5): error CS0116: A namespace cannot directly contain members such as fields, methods or statements"], result.Errors);
+    }
+
+    // A refused event declares its fields of the type it is written with, and a refused indexer its type and parameters: their initial values and accessors bind,
+    // with the C# errors Roslyn reports there (the column of the lambda's parameter error is the lambda's). Adding a handler converts it to the event's type,
+    // and is an error that is not reported; an event of an interface and an element through an indexer are errors that are not reported.
+    // A type parameter of an explicit implementation has the constraint of the method it implements (`new()`)
+    [Fact]
+    public void ARefusedEventOrIndexer_DeclaresItsTypeAndBindsItsBodies()
+    {
+        var result = Checker.Check(["""
+            using System;
+            public interface INotify { event Action<int> Changed; int this[int i] { get; } }
+            public interface IMake { T Make<T>() where T : new(); }
+            public class Model : INotify, IMake
+            {
+                int _last;
+                public event Action<int> Changed = x => { string s = x; };
+                public event Action Done { add { _last = value; } remove { } }
+                public int this[int i] { get => "x"; set { _last = value + i; } }
+                public string this[string key] => key + _last;
+                event Action<int> INotify.Changed { add { } remove { } }
+                int INotify.this[int i] => i;
+                T IMake.Make<T>() => new T();
+                public void Touch() { Changed?.Invoke(1); }
+            }
+            public static class P
+            {
+                public static int Run(Model m, INotify n)
+                {
+                    m.Changed += (string x) => { };
+                    n.Changed -= null;
+                    return m[1] + n[2];
+                }
+            }
+            public struct Pulse { public event Action Beat; public void Hook(Pulse p) { p.Beat += () => { }; } }
+            """]);
+
+        Assert.Equal(
+            [
+                "(2,28): error TCS1001: unsupported syntax: EventDeclaration",
+                "(2,59): error TCS1001: unsupported syntax: member: IndexerDeclaration",
+                "(7,5): error TCS1001: unsupported syntax: EventDeclaration",
+                "(7,58): error CS0029: Cannot implicitly convert type 'int' to 'string'",
+                "(8,5): error TCS1001: unsupported syntax: EventDeclaration",
+                "(8,46): error CS0029: Cannot implicitly convert type 'Action' to 'int'",
+                "(9,16): error TCS1001: unsupported syntax: member: IndexerDeclaration",
+                "(9,37): error CS0029: Cannot implicitly convert type 'string' to 'int'",
+                "(10,19): error TCS1001: unsupported syntax: member: IndexerDeclaration",
+                "(11,5): error TCS1001: unsupported syntax: EventDeclaration",
+                "(12,9): error TCS1001: unsupported syntax: ExplicitInterfaceImplementation",
+                "(13,7): error TCS1001: unsupported syntax: ExplicitInterfaceImplementation",
+                "(20,23): error CS1678: Parameter 1 is declared as type 'string' but should be 'int'",
+                "(25,23): error TCS1001: unsupported syntax: EventDeclaration",
+            ],
+            result.Errors);
     }
 
     // A C# error does not hide a refusal elsewhere: `tcs check` reports the `as` the binder has no node for beside it

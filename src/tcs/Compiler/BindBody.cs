@@ -134,6 +134,13 @@ public sealed class BodyBinder
                     EnterType(t!, m, m!.IsStatic);
                     if (decl is CtorSyntax ctor) BindMethodBody(decl, ctor.Body, ctor.Mods, m, TypeSym.VoidType, t!.Name, out parameters, out flow);
                     else if (decl is DestructorSyntax destructor) BindMethodBody(decl, destructor.Body, destructor.Mods, m, TypeSym.VoidType, "~" + t!.Name, out parameters, out flow);
+                    else if (decl is IndexerSyntax indexer) BindIndexer(indexer, m);
+                    else if (_c.Member(m.Decl!.Value) is EventSyntax ev)
+                    {
+                        // The add and remove accessors of an event, each with the handler (`value`) of the event's type
+                        if (ev.Add != null) BindAccessor(ev.Add, TypeSym.VoidType, Handler(m), out _);
+                        if (ev.Remove != null) BindAccessor(ev.Remove, TypeSym.VoidType, Handler(m), out _);
+                    }
                     parameters = null;
                     break;
                 }
@@ -444,6 +451,32 @@ public sealed class BodyBinder
     }
 
     // Gives the body of the accessor, or null for one that is written without a body
+    // The accessors of an indexer, which the declaration table refused, in the scope of its parameters: get gives its type, and set takes `value` of it
+    private void BindIndexer(IndexerSyntax indexer, Symbol m)
+    {
+        _b.PushScope();
+        if (indexer.Params != null)
+        {
+            for (int i = 0; i < indexer.Params.Count && i < m.ParamCount; i++)
+            {
+                var local = new LocalSym(m.Params![i].Name, m.Params[i].Type);
+                local.IsParam = true;
+                _b.Declare(indexer.Params[i], local, true);
+            }
+        }
+        if (indexer.Get != null) BindAccessor(indexer.Get, m.Type, null, out _);
+        if (indexer.Set != null) BindAccessor(indexer.Set, TypeSym.VoidType, Handler(m), out _);
+        _b.PopScope();
+    }
+
+    // The parameter `value` of a set or an add or remove accessor of m
+    private static LocalSym Handler(Symbol m)
+    {
+        var value = new LocalSym("value", m.Type);
+        value.IsParam = true;
+        return value;
+    }
+
     private BoundBody? BindAccessor(AccessorSyntax acc, TypeSym ret, LocalSym? value, out FlowBody? flow)
     {
         flow = null;
