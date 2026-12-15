@@ -265,27 +265,45 @@ public class BinderPartsTests
     [Fact]
     public void FoldingGivesTheValueOfAnOperatorOnConstants()
     {
-        Assert.Equal(1.5f, Constants.FoldFloat("+", ConstValue.OfFloat(1f), ConstValue.OfFloat(0.5f))!.F);
-        Assert.True(Constants.FoldCompare("<", ConstValue.OfInt(1), ConstValue.OfInt(2))!.B);
-        Assert.False(Constants.FoldNot(ConstValue.OfBool(true))!.B);
-        Assert.Equal(-6, Constants.FoldComplement(ConstValue.OfInt(5))!.I);
-        Assert.False(Constants.FoldLogical("&&", ConstValue.OfBool(true), ConstValue.OfBool(false))!.B);
-        Assert.True(Constants.FoldLogical("||", ConstValue.OfBool(true), ConstValue.OfBool(false))!.B);
-        Assert.Equal("ab", Constants.FoldConcat(ConstValue.OfString("a"), ConstValue.OfString("b"))!.S);
-        Assert.True(Constants.FoldEqual("==", ConstValue.OfString("a"), ConstValue.OfString("a"))!.B);
-        Assert.True(Constants.FoldEqual("!=", ConstValue.OfInt(1), ConstValue.OfInt(2))!.B);
-        Assert.Equal(2f, Constants.FoldConversion(ConstValue.OfInt(2), TypeSym.IntType, TypeSym.FloatType)!.F);
+        var f = new Fixture();
+        var at = f.Parse("0");
+        TypeSym I = TypeSym.IntType, F = TypeSym.FloatType, B = TypeSym.BoolType, S = TypeSym.StringType;
+        Assert.Equal(1.5f, Constants.Fold("+", ConstValue.OfFloat(1f), F, ConstValue.OfFloat(0.5f), F, F, f.B, at)!.F);
+        Assert.True(Constants.Fold("<", ConstValue.OfInt(1), I, ConstValue.OfInt(2), I, B, f.B, at)!.B);
+        Assert.False(Constants.Fold("!", ConstValue.OfBool(true), B, B, f.B, at)!.B);
+        Assert.Equal(-6, Constants.Fold("~", ConstValue.OfInt(5), I, I, f.B, at)!.I);
+        Assert.False(Constants.Fold("&&", ConstValue.OfBool(true), B, ConstValue.OfBool(false), B, B, f.B, at)!.B);
+        Assert.True(Constants.Fold("||", ConstValue.OfBool(true), B, ConstValue.OfBool(false), B, B, f.B, at)!.B);
+        Assert.Equal("ab", Constants.Fold("+", ConstValue.OfString("a"), S, ConstValue.OfString("b"), S, S, f.B, at)!.S);
+        Assert.True(Constants.Fold("==", ConstValue.OfString("a"), S, ConstValue.OfString("a"), S, B, f.B, at)!.B);
+        Assert.True(Constants.Fold("!=", ConstValue.OfInt(1), I, ConstValue.OfInt(2), I, B, f.B, at)!.B);
+        Assert.Equal(2f, Constants.Fold(Constants.Implicit, ConstValue.OfInt(2), I, F, null, null)!.F);
+        Assert.Equal(2f, Constants.Fold(Constants.Explicit, ConstValue.OfInt(2), I, F, null, null)!.F);
     }
 
     [Fact]
     public void FoldingGivesNoValueWhenAnOperandIsNotAConstant()
     {
-        Assert.Null(Constants.FoldFloat("+", null, ConstValue.OfFloat(1f)));
-        Assert.Null(Constants.FoldCompare("<", ConstValue.OfInt(1), null));
-        Assert.Null(Constants.FoldNot(null));
-        Assert.Null(Constants.FoldLogical("&&", ConstValue.OfBool(true), null));
-        Assert.Null(Constants.FoldConcat(ConstValue.OfString("a"), null));
-        Assert.Null(Constants.FoldEqual("==", null, null));
+        var f = new Fixture();
+        var at = f.Parse("0");
+        TypeSym I = TypeSym.IntType, F = TypeSym.FloatType, B = TypeSym.BoolType, S = TypeSym.StringType;
+        Assert.Null(Constants.Fold("+", null, F, ConstValue.OfFloat(1f), F, F, f.B, at));
+        Assert.Null(Constants.Fold("<", ConstValue.OfInt(1), I, null, I, B, f.B, at));
+        Assert.Null(Constants.Fold("!", null, B, B, f.B, at));
+        Assert.Null(Constants.Fold("&&", ConstValue.OfBool(true), B, null, B, B, f.B, at));
+        Assert.Null(Constants.Fold("+", ConstValue.OfString("a"), S, null, S, S, f.B, at));
+        Assert.Null(Constants.Fold("==", null, S, null, S, B, f.B, at));
+        Assert.Null(Constants.Fold(Constants.Implicit, null, I, F, null, null));
+    }
+
+    [Fact]
+    public void FoldingGivesNoValueToAnOperatorOnAnEnumOrALiftedOperator()
+    {
+        var f = new Fixture();
+        var at = f.Parse("0");
+        var nullable = f.B.C.Interner.NullableOf(TypeSym.IntType);
+        Assert.Null(Constants.Fold("+", ConstValue.OfInt(1), nullable, ConstValue.OfInt(2), nullable, nullable, f.B, at));
+        Assert.Null(Constants.Fold("-", ConstValue.OfInt(1), nullable, nullable, f.B, at));
     }
 
     [Fact]

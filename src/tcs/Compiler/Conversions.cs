@@ -296,7 +296,7 @@ public sealed class Conversions
             return e;
         }
         // The conversion of a constant is the constant
-        var folded = e.Const != null ? Constants.FoldConversion(e.Const, from, to) : null;
+        var folded = Constants.Fold(Constants.Implicit, e.Const, from, to, _b, at);
         var built = build ? Implicit(e, to, folded != null ? ConvKind.Identity : kind, folded, at) : e.E;
         if (_b.Refusable) RefuseConversion(at, from, to, text);
         return new Operand(built, to, folded);
@@ -359,7 +359,7 @@ public sealed class Conversions
             var origin = _b.Pos(at);
             BoundExpr number;
             // The conversion of a constant is the constant the binder folded
-            if (inner is BoundConst lit && lit.Value.Kind == ConstKind.Int) number = new BoundConst(ConstValue.OfFloat((float)lit.Value.I), target, origin);
+            if (inner is BoundConst lit && lit.Value.Kind == ConstKind.Int) number = new BoundConst(Constants.Fold(Constants.Implicit, lit.Value, lit.Type, TypeSym.FloatType, _b, at)!, target, origin);
             else if (inner is BoundConst flit && flit.Value.Kind == ConstKind.Float) number = new BoundConst(flit.Value, target, origin);
             else if (IsFloat(inner.Type)) number = inner.Type.Canon == target.Canon ? inner : new BoundConversion(BoundConversionKind.Same, inner, target, origin);
             else if (IsInteger(inner.Type) || inner.Type.Kind == TypeKind.Enum) number = new BoundConversion(BoundConversionKind.IntToFloat, inner, target, origin);
@@ -374,7 +374,7 @@ public sealed class Conversions
             var origin = _b.Pos(at);
             if (IsNullable(inner.Type)) return IsInteger(inner.Type.Elem) ? new BoundConversion(BoundConversionKind.LiftedIntToFloat, inner, to, origin) : No(what, to, e, at);
             if (!IsInteger(inner.Type)) return No(what, to, e, at);
-            BoundExpr number = inner is BoundConst c && c.Value.Kind == ConstKind.Int ? new BoundConst(ConstValue.OfFloat((float)c.Value.I), to.Elem, origin) : new BoundConversion(BoundConversionKind.IntToFloat, inner, to.Elem, origin);
+            BoundExpr number = inner is BoundConst c && c.Value.Kind == ConstKind.Int ? new BoundConst(Constants.Fold(Constants.Implicit, c.Value, c.Type, TypeSym.FloatType, _b, at)!, to.Elem, origin) : new BoundConversion(BoundConversionKind.IntToFloat, inner, to.Elem, origin);
             return ToNullable(number, to, origin);
         }
         return No("conversion " + kind, to, e, at);
@@ -417,7 +417,7 @@ public sealed class Conversions
         }
         if (IsFloat(to) && IsInteger(value.Type))
         {
-            if (value is BoundConst lit && lit.Value.Kind == ConstKind.Int) return new BoundConst(ConstValue.OfFloat((float)lit.Value.I), to, origin);
+            if (value is BoundConst lit && lit.Value.Kind == ConstKind.Int) return new BoundConst(Constants.Fold(Constants.Implicit, lit.Value, lit.Type, TypeSym.FloatType, null, null)!, to, origin);
             return new BoundConversion(BoundConversionKind.IntToFloat, value, to, origin);
         }
         return Widened(value, to, origin);
@@ -437,12 +437,6 @@ public sealed class Conversions
 
     // ---- Explicit conversions ----
 
-    // The kinds of explicit conversion a constant is folded under
-    private const int ExplicitSame = 0;
-    private const int ExplicitIntToFloat = 1;
-    private const int ExplicitFloatToInt = 2;
-    private const int ExplicitIntToChar = 3;
-
     /// <summary>`(to)operand` の変換。cast は cast の構文 (その位置に診断を出す)、at は operand の構文。</summary>
     public Operand Cast(Syntax cast, Operand operand, Syntax at, TypeSym to, int origin)
     {
@@ -453,40 +447,22 @@ public sealed class Conversions
             var function = Coerce(operand, to, at);
             return CastNode(cast, function, function, at, to, null, origin);
         }
-        ConstValue? c = null;
         int implicitKind = ImplicitKind(operand.Const, from, to);
         if (implicitKind >= 0)
         {
             var converted = Classify(operand, to, at);
             // C# has no constant of a nullable value type other than null, so a cast of a value to one is not a constant expression
-            if (converted.Const != null && (to.Kind != TypeKind.Nullable || converted.Const.Kind == ConstKind.Null)) c = converted.Const;
-            return CastNode(cast, operand, converted, at, to, c, origin);
+            bool constant = converted.Const != null && (to.Kind != TypeKind.Nullable || converted.Const.Kind == ConstKind.Null);
+            return CastNode(cast, operand, converted, at, to, constant ? converted.Const : null, origin);
         }
         // Explicit conversion
         if (from.IsNumeric && to.IsNumeric || from.Kind == TypeKind.Enum && to.IsIntegral || from.IsIntegral && to.Kind == TypeKind.Enum || from.Kind == TypeKind.Enum && to.Kind == TypeKind.Enum)
         {
             var v = operand.Const;
             // Conversion to byte is allowed only for integer constants 0..255 (including conversions from float). Runtime: a byte is an i32 that does not wrap
-            if (to.Kind == TypeKind.Byte && from.Kind == TypeKind.Float && !(v != null && v.Kind == ConstKind.Int && v.I >= 0 && v.I <= 255))
+            if (to.Kind == TypeKind.Byte && !(v != null && v.Kind == ConstKind.Int && v.I >= 0 && v.I <= 255))
                 _c.Refuse(Refusal.Syntax("ByteNarrowing", Reason.Runtime), _b.File!, cast);
-            int kind = ExplicitSame;
-            if (from.Kind == TypeKind.Float && to.IsIntegral) kind = ExplicitFloatToInt;
-            else if (from.IsIntegral && to.Kind == TypeKind.Float) kind = ExplicitIntToFloat;
-            else if (to.Kind == TypeKind.Char && from.Kind != TypeKind.Byte) kind = ExplicitIntToChar;
-            else if (to.Kind == TypeKind.Byte)
-            {
-                if (!(v != null && v.Kind == ConstKind.Int && v.I >= 0 && v.I <= 255))
-                    _c.Refuse(Refusal.Syntax("ByteNarrowing", Reason.Runtime), _b.File!, cast);
-            }
-            if (v != null)
-            {
-                if (kind == ExplicitSame && v.Kind == ConstKind.Int) c = to.Kind == TypeKind.Enum ? Constants.EnumConst(v, to) : v;
-                // A double constant is carried as a float, so the value is already the float one
-                else if (from.Kind == TypeKind.Double && to.Kind == TypeKind.Float && v.Kind == ConstKind.Float) c = v;
-                else if (kind == ExplicitIntToFloat && v.Kind == ConstKind.Int) c = ConstValue.OfFloat(Constants.IntToFloat(v.I));
-                else if (kind == ExplicitIntToChar && v.Kind == ConstKind.Int && v.I >= 0 && v.I <= 255) c = v;
-            }
-            return CastNode(cast, operand, operand, at, to, c, origin);
+            return CastNode(cast, operand, operand, at, to, Constants.Fold(Constants.Explicit, v, from, to, _b, cast), origin);
         }
         if (from.Kind == TypeKind.Nullable && from.Elem.Canon == to.Canon) return CastNode(cast, operand, operand, at, to, null, origin);
         if (from.Kind == TypeKind.Object || from.Kind == TypeKind.Interface || from.Kind == TypeKind.TypeParam)

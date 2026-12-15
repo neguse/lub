@@ -89,7 +89,7 @@ public sealed class AccessBinder
             if ((type.Kind == TypeKind.Int || type.Kind == TypeKind.Char || type.Kind == TypeKind.Byte) && c.Kind == ConstKind.Int) return new BoundConst(c, type, origin);
             if (IsFloat(type) && c.Kind == ConstKind.Float) return new BoundConst(c, type, origin);
             // A float const written as an integer
-            if (IsFloat(type) && c.Kind == ConstKind.Int) return new BoundConst(ConstValue.OfFloat((float)c.I), type, origin);
+            if (IsFloat(type) && c.Kind == ConstKind.Int) return new BoundConst(Constants.Fold(Constants.Implicit, c, TypeSym.IntType, TypeSym.FloatType, _b, null)!, type, origin);
             if ((type.Kind == TypeKind.UInt || type.Kind == TypeKind.Short) && c.Kind == ConstKind.Int) return new BoundConst(c, type, origin);
             if (type.Kind == TypeKind.Bool && c.Kind == ConstKind.Bool) return new BoundConst(c, type, origin);
             if (type.Kind == TypeKind.String && c.Kind == ConstKind.String) return new BoundConst(c, type, origin);

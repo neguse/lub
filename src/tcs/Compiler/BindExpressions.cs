@@ -454,8 +454,8 @@ public sealed class ExprBinder
     private Operand Interpolation(InterpolatedSyntax e)
     {
         var origin = _b.Pos(e);
-        bool constant = true;
-        string folded = "";
+        // The value while every part so far is a constant: the concatenation of the parts
+        ConstValue? folded = ConstValue.OfString("");
         var parts = new List<BoundExpr>();
         if (e.Parts != null)
         {
@@ -463,8 +463,9 @@ public sealed class ExprBinder
             {
                 if (written is InterpTextSyntax literal)
                 {
-                    folded += literal.Value;
-                    parts.Add(new BoundConst(ConstValue.OfString(literal.Value), TypeSym.StringType, origin));
+                    var text = ConstValue.OfString(literal.Value);
+                    folded = Constants.Fold("+", folded, TypeSym.StringType, text, TypeSym.StringType, TypeSym.StringType, _b, e);
+                    parts.Add(new BoundConst(text, TypeSym.StringType, origin));
                     continue;
                 }
                 var part = (InterpHoleSyntax)written;
@@ -485,8 +486,8 @@ public sealed class ExprBinder
                     width = aligned.Const;
                     if (width == null) Error("CS0150", "A constant value is expected", part.Align);
                 }
-                if (part.Align == null && part.Format == "" && hole.Const != null && hole.Const.Kind == ConstKind.String) folded += hole.Const.S;
-                else constant = false;
+                if (part.Align == null && part.Format == "" && hole.Type.Kind == TypeKind.String) folded = Constants.Fold("+", folded, TypeSym.StringType, hole.Const, hole.Type, TypeSym.StringType, _b, e);
+                else folded = null;
                 var ht = TypeFacts.UnwrapNullable(hole.Type);
                 // A bool, a string, a char, a Rune and a type that declares ToString() have one text: a format changes nothing
                 bool formatted = part.Format != "" && !(ht.Kind == TypeKind.Rune || ht.Kind == TypeKind.Bool || ht.Kind == TypeKind.String || ht.Kind == TypeKind.Char || TypeFacts.HasToStringOverride(ht));
@@ -501,7 +502,7 @@ public sealed class ExprBinder
             }
         }
         BoundExpr result = parts.Count > 0 ? new BoundInterpolation(parts, TypeSym.StringType, origin) : new BoundConst(ConstValue.OfString(""), TypeSym.StringType, origin);
-        return new Operand(result, TypeSym.StringType, constant ? ConstValue.OfString(folded) : null);
+        return new Operand(result, TypeSym.StringType, folded);
     }
 
     // Whether an interpolation hole's format can be mapped to the same string as .NET. bool / string / char / Rune and types with ToString do not use the format (.NET also ignores it unless the type is IFormattable)

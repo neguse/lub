@@ -600,7 +600,7 @@ PREDICATES = [
      + test_named("InternedTypes_AreEqualExactlyWhenTheirIdsAre")),
 
     # binder and diagnostics
-    ("one-entrance", "conversion、lvalue、constant folding は、それぞれ 1 つの入口を持つ", False,
+    ("one-entrance", "conversion、lvalue、constant folding は、それぞれ 1 つの入口を持つ", True,
      lambda: find([p for p in layer("binder") if not p.endswith("/Conversions.cs")], r"\bnew\s+BoundConversion\s*\(")
      + find(files(COMPILER, ".cs"), r"\bConstants\.Fold\w+\(") + lvalue_entrances()),
     ("places-one-entrance", "binder は bound tree の place (変数を表す node) を代入の先の入口 (Lvalues) でだけ作る", True,
