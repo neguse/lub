@@ -26,8 +26,9 @@ endif()
 # Compiled dependencies are pinned as git submodules under third_party/ so
 # their sources live at stable in-tree paths. Run
 #   git submodule update --init
-# after cloning. Pinned versions: SDL release-3.4.16, Box2D 4f5245d (8 commits
-# after v3.2.0), Box3D c49bcc6 (54 commits after v0.1.0).
+# after cloning. Pinned versions: SDL 00268e7 (36 commits after release-3.4.22
+# on release-3.4.x), Box2D 4f5245d (8 commits after v3.2.0), Box3D c49bcc6 (54
+# commits after v0.1.0).
 if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL/CMakeLists.txt)
   message(FATAL_ERROR "Submodules are missing. Run: git submodule update --init")
 endif()
