@@ -44,11 +44,15 @@ public static class VBytes
     /// <summary>A string with one character per byte (the form passed to the host's WriteBinaryAtomic and to standard output).</summary>
     public static string ToByteString(List<int> bytes)
     {
+        // The string of one character of each byte, made once for the call: a byte takes its string rather than a new one.
+        // It is not kept after the call, so it adds nothing to the heap a compile leaves
+        var chars = new List<string>();
+        for (int c = 0; c < 256; c++) chars.Add(((char)c).ToString());
         var parts = new List<string>();
         var chunk = new List<string>();
         foreach (var b in bytes)
         {
-            chunk.Add(((char)b).ToString());
+            chunk.Add(chars[b]);
             if (chunk.Count == 4096)
             {
                 parts.Add(string.Join("", chunk));
