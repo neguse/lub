@@ -156,14 +156,12 @@ public static class IlTypeCheck
             case IlNullableValue value: return NullableOperand(value.E) ? null : "operand of IlNullableValue is not T?";
             case IlNullableGetOrDefault get: return NullableOperand(get.E) ? null : "operand of IlNullableGetOrDefault is not T?";
             case IlTernary ternary: return IsBool(ternary.Cond.Ty) ? null : "condition is " + Show(ternary.Cond.Ty);
-            case IlWhile loop: return IsBool(loop.Cond.Ty) ? null : "condition is " + Show(loop.Cond.Ty);
             case IlIf branch:
                 foreach (var arm in branch.Arms)
                 {
                     if (!IsBool(arm.Cond.Ty)) return "condition is " + Show(arm.Cond.Ty);
                 }
                 return null;
-            case IlNumericFor counted: return IsInteger(counted.Start.Ty) && IsInteger(counted.Limit.Ty) ? null : "bounds of IlNumericFor are not integers (" + Show(counted.Start.Ty) + ", " + Show(counted.Limit.Ty) + ")";
             case IlIndex index: return IndexRule(index);
             case IlLen len: return IsSequence(len.E.Ty) || IsKind(len.E.Ty, IlTypeKind.String) ? null : "length of " + Show(len.E.Ty);
             case IlForeachList each: return IsSequence(each.Coll.Ty) || IsKind(each.Coll.Ty, IlTypeKind.HashSet) || IsKind(each.Coll.Ty, IlTypeKind.Queue) ? null : "IlForeachList over " + Show(each.Coll.Ty);

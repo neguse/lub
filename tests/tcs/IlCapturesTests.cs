@@ -37,19 +37,19 @@ public class IlCapturesTests
     public void DeclarationInAnInnerBlockEndsWithTheBlock()
     {
         var inner = Block(new IlLocal("t", IlLiterals.Int(1), null, null), new IlAssign(Var("t"), Var("u"), null));
-        var body = Block(new IlDo(inner, null), new IlReturn(Var("t"), null));
+        var body = Block(new IlScope(inner, null), new IlReturn(Var("t"), null));
         Assert.Equal(["u", "t"], Running(body).Free);
     }
 
     [Fact]
     public void LoopVariablesAndTemporariesAreLocals()
     {
-        var loop = new IlNumericFor("i", Var("from"), Var("to"), false, Block(new IlAssign(Var("s"), Var("i"), null)), null);
+        var loop = new IlLoop(new IlLabel(), Block(new IlLocal("i", Var("from"), IlType.Int, null), new IlAssign(Var("s"), Var("i"), null)), null);
         var each = new IlForeachList("item", Var("list"), Block(new IlAssign(Var("s"), Var("item"), null)), null);
         var m = new IlTemp("m", Var("pair"), IlType.Int, null);
         var n = new IlLocal("n", Var("m"), IlType.Int, null);
         var body = Block(loop, each, m, n, new IlReturn(Var("n"), null));
-        Assert.Equal(["from", "to", "s", "list", "pair"], Running(body).Free);
+        Assert.Equal(["from", "s", "list", "pair"], Running(body).Free);
     }
 
     // The statements of a labeled statement are in the scope around it: a local declared in it is still there after it
@@ -58,7 +58,7 @@ public class IlCapturesTests
     {
         var labeled = new IlLabeled(new IlLabel(), Block(new IlLocal("t", Var("u"), IlType.Int, null)), null);
         Assert.Equal(["u"], Running(Block(labeled, new IlReturn(Var("t"), null))).Free);
-        var scope = new IlDo(Block(new IlLocal("t", Var("u"), IlType.Int, null)), null);
+        var scope = new IlScope(Block(new IlLocal("t", Var("u"), IlType.Int, null)), null);
         Assert.Equal(["u", "t"], Running(Block(scope, new IlReturn(Var("t"), null))).Free);
     }
 

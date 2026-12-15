@@ -96,14 +96,7 @@ public sealed class IlOrderCheck
                 }
                 if (branch.Else != null) Block(branch.Else);
                 return;
-            case IlWhile loop:
-                Operand(loop.Cond, s);
-                Block(loop.Body);
-                if (loop.Trailer != null) Block(loop.Trailer);
-                return;
-            case IlNumericFor loop:
-                Operand(loop.Start, s);
-                Operand(loop.Limit, s);
+            case IlLoop loop:
                 Block(loop.Body);
                 return;
             case IlForeachList each:
@@ -118,7 +111,7 @@ public sealed class IlOrderCheck
                 Operand(each.Str, s);
                 Block(each.Body);
                 return;
-            case IlDo scope:
+            case IlScope scope:
                 Block(scope.Body);
                 return;
             case IlLabeled labeled:

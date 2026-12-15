@@ -100,8 +100,7 @@ builder が自分で組み立てた式は、literal、文字列化の呼び出�
 | `IlNumericConvert` の Value | 数値、数値の `T?`、object、型引数の値 |
 | `IlWith` の Src | class か struct (`--ref` の型は名前で引くので通す) |
 | `IlDynCall` の Callee | delegate |
-| `IlTernary`、`IlIf` の枝、`IlWhile` の条件 | bool |
-| `IlNumericFor` の Start と Limit | 整数 |
+| `IlTernary`、`IlIf` の枝 | bool |
 | `IlIndex` の Idx | 受け手が List、配列、Dictionary の Keys と Values、string、Utf8Bytes なら整数。Dictionary なら key の型の場所 |
 | `IlLen` の E | List、配列、Dictionary の Keys と Values、string |
 | `IlForeachList` の Coll | List、配列、Dictionary の Keys と Values、HashSet、Queue |
@@ -193,16 +192,15 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlAssign(Target, Value) | place への store (§10) |
 | IlCallOut(Targets, Call) | 場所も書く呼び出し (out 引数を持つ呼び出し)。Call が走り、その後で `Targets` = [戻り値 (void なら無し), out...] の local が値を受け取る。Call は out を除いた引数の呼び出しで、out の順は `ExMethod.OutParameters` の順。`IntTryParse` / `FloatTryParse` と `DictTryGet` も同じ形 (Targets = [見つかったか, 値]) |
 | IlLabeled(Label, Body) | Body の文の並び。中の `IlLeave(Label)` がこの文の終わりへ進む。Body は scope ではない (中で宣言した local は外の block のもの)。switch 文の途中の break と、operation を持つ条件の短絡 (il-spec §4) がこれになる。tcs VM は終わりの label への jump、C は後ろの label への goto |
-| IlLeave(Label) | それを囲む `IlLabeled(Label)` の終わりへ進む。loop の break / continue とは別で、loop をまたいでもよい |
+| IlLeave(Label) | それを囲む `IlLabeled(Label)` か `IlLoop(Label)` の終わりへ進む。loop をまたいでもよい |
 | IlCallStat(Call) | 呼び出し文 |
 | IlIf(Arms, Else?) | if/elseif 連鎖 |
-| IlWhile(Cond, Body, Trailer?) | while。Trailer は body の後、次の test の前に走る (body が continue しても走る): for の incrementors と、do-while の test (条件は true の literal で、Trailer の最後が `IlIf(!cond) { IlBreak }`)。Trailer の中の IlBreak は loop を抜ける |
-| IlNumericFor(Var, Start, Limit, Inclusive, Body) | 数値 for 最適化形。int の Var を Start にし、`Var < Limit` (Inclusive なら `Var <= Limit`) の間、本文の後に Var を 1 増やして (wrap する) 繰り返す。Limit は Start の後に 1 回だけ評価する。制御変数が int か char か int を元にする enum (`++` が 32 bit の符号つきの加算だけになる型) で、比較が int どうし (char と enum も) で、Limit が for の間に変わらず (定数か、lambda を含む member の本体のどこでも書かれない局所変数)、本文が制御変数に書かず捕捉もしないと builder が示せた場合のみ現れる。backend は比較を C# の条件のまま素の for にしてよい (while + 単一変数と観測等価) |
+| IlLoop(Label, Body) | Body を繰り返す。中の `IlLeave(Label)` (と return) だけが抜ける。Body は scope で、回るたびに新しい: そこで宣言した local は回ごとに別の変数で、closure はその回のものを捕まえる。C# の while、for、do は、条件を満たさなければ抜ける `IlIf` を body の先頭か最後に持つ IlLoop で、continue は body を囲む `IlLabeled` を抜ける |
 | IlForeachList(Var, Coll, Body) | List / 配列 / Queue の foreach (反復変数は反復ごと §7)。List と Queue は長さと変更の回数を始めに読み、反復に進むたびに (終わりを見つける回も) 比べて、変わっていれば fault する |
 | IlForeachDict(Var, Coll, Body) | Dictionary の foreach (KeyValuePair 相当) |
 | IlForeachRunes(Var, Str, Body) | `string.EnumerateRunes()` の foreach (runtime/utf8 で code point を読む) |
-| IlBreak / IlContinue / IlReturn(Value?) | 制御 (§8)。IlBreak と IlContinue は最も内側の loop のもの |
-| IlDo(Body) | スコープ隔離 (temp local) |
+| IlBreak / IlContinue / IlReturn(Value?) | 制御 (§8)。IlBreak と IlContinue は最も内側の foreach のもの |
+| IlScope(Body) | Body を scope にする: そこで宣言した local はそこで終わる |
 
 ## C backend が負う義務
 

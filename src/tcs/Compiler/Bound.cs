@@ -40,7 +40,7 @@ public static class BoundPos
     public const int None = -1;
 }
 
-// What a labeled statement is left by: a BoundLeave names the BoundLabeled it leaves by this object
+// What a labeled statement or a loop is left by: a BoundLeave names the BoundLabeled or the BoundLoop it leaves by this object
 public sealed class BoundLabel
 {
 }
@@ -151,9 +151,9 @@ public enum BoundStage
     Bound,
     // Instantiate.cs: the tree of one closed instance
     Closed,
-    // Desugar.cs: every construct C# defines by other statements and expressions is written as those (a decision over an input, `??`)
+    // Desugar.cs: every construct C# defines by other statements and expressions is written as those (a decision over an input, a loop, `??`)
     Core,
-    // Order.cs: no sequence, compound assignment, deconstruction or loop that tests after its body is left
+    // Order.cs: no sequence, compound assignment or deconstruction is left
     Ordered,
     // Copy.cs: every copy of a value is a BoundCopy
     Explicit,
@@ -478,13 +478,11 @@ public record BoundLocalDecl(LocalSym Local, BoundExpr? Init, TypeSym DeclaredTy
 public record BoundExprStat(BoundExpr E, int Pos) : BoundStat;
 public record BoundIf(BoundExpr Cond, BoundBlock Then, BoundBlock? Else, int Pos) : BoundStat;
 // Step is the increments of a `for`: it runs after the body and before the next test, also when the body continues. Null for a `while`
+// Stages: to Closed
 public record BoundWhile(BoundExpr Cond, BoundBlock Body, BoundBlock? Step, int Pos) : BoundStat;
 // `do body while (cond)`: the body, then the test, and again while it is true. A continue in the body goes to the test
-// Stages: to Core
+// Stages: to Closed
 public record BoundDoWhile(BoundBlock Body, BoundExpr Cond, int Pos) : BoundStat;
-// A counting loop: Local goes from Start up to Limit (to Limit itself when Inclusive), by one. Start is evaluated once.
-// The body does not write Local, and nothing writes Limit during the loop (Limit is a literal or a local)
-public record BoundCount(LocalSym Local, BoundExpr Start, BoundExpr Limit, bool Inclusive, BoundBlock Body, int Pos) : BoundStat;
 // The statements of an inner scope: the locals declared in it end with it (the variable of a `for`)
 public record BoundScope(BoundBlock Body, int Pos) : BoundStat;
 // `foreach`: Local is each element of Collection in turn. Collection is evaluated once, before the first element.
@@ -506,7 +504,11 @@ public record BoundSwitch(BoundExpr Input, List<BoundSwitchSection> Sections, in
 // The statements of Body, which a BoundLeave of Label inside it leaves. Body is not a scope of its own: a local declared in it is one of the block around it
 // Stages: from Core
 public record BoundLabeled(BoundLabel Label, BoundBlock Body, int Pos) : BoundStat;
-// Goes to the end of the BoundLabeled of Label, which is around it in the same body
+// Body again and again, until a BoundLeave of Label inside it leaves it (or a return). Body is a scope, which each time round starts anew
+// (a local declared in it is a new variable each time). Every loop of C# is one: the test that ends it is an if that leaves it
+// Stages: from Core
+public record BoundLoop(BoundLabel Label, BoundBlock Body, int Pos) : BoundStat;
+// Goes to the end of the BoundLabeled or the BoundLoop of Label, which is around it in the same body
 // Stages: from Core
 public record BoundLeave(BoundLabel Label, int Pos) : BoundStat;
 // The fault of a switch expression none of whose arms matched

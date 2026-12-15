@@ -188,14 +188,6 @@ public sealed class Instantiator : TempSource
             var cond = Expr(repeat.Cond);
             return cond == repeat.Cond && body == repeat.Body ? s : new BoundDoWhile(body, cond, repeat.Pos);
         }
-        if (s is BoundCount count)
-        {
-            var local = Local(count.Local);
-            var start = Expr(count.Start);
-            var limit = Expr(count.Limit);
-            var body = Block(count.Body);
-            return local == count.Local && start == count.Start && limit == count.Limit && body == count.Body ? s : new BoundCount(local, start, limit, count.Inclusive, body, count.Pos);
-        }
         if (s is BoundScope scope)
         {
             var body = Block(scope.Body);

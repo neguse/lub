@@ -59,7 +59,6 @@ public sealed class Reach
             end = end || _continued[_continued.Count - 1];
             return Pop() || end && !IsConstant(repeat.Cond, true);
         }
-        if (s is BoundCount count) return Loop(count.Body);
         if (s is BoundForeach each) return Loop(each.Body);
         if (s is BoundScope scope) return Block(scope.Body);
         if (s is BoundSwitch choice) return Switch(choice);

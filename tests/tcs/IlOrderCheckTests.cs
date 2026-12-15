@@ -79,22 +79,20 @@ public class IlOrderCheckTests
         Assert.Empty(Found(Return(new IlBin(IlBinOp.And, flag, new IlBin(IlBinOp.Lt, A, B, IlType.Bool, null), IlType.Bool, null))));
     }
 
-    // A condition, the bounds of a loop and the collection of a foreach are operands
+    // A condition and the collection of a foreach are operands
     [Fact]
     public void ACondition_DoesNothing()
     {
         var g = new IlStaticCall(IlNames.Named(IlRefKind.Method, "P", "G"), new List<IlExpr>(), IlType.Bool, null);
         var empty = new IlBlock(new List<IlStat>());
         Assert.Single(Found(new IlIf(new List<IlArm> { new IlArm(g, empty) }, null, null)));
-        Assert.Single(Found(new IlWhile(g, empty, null, null)));
-        Assert.Single(Found(new IlNumericFor("i", Call("F"), A, false, empty, null)));
         var flag = new IlVar("c", IlType.Bool, null);
         Assert.Empty(Found(new IlIf(new List<IlArm> { new IlArm(flag, empty) }, null, null)));
         // The statements inside are checked as those of the body
         var inner = new IlBlock(new List<IlStat> { Return(Add(Call("F"), A)) });
         Assert.Single(Found(new IlIf(new List<IlArm> { new IlArm(flag, inner) }, null, null)));
         Assert.Single(Found(new IlLabeled(new IlLabel(), inner, null)));
-        Assert.Single(Found(new IlWhile(flag, empty, inner, null)));
+        Assert.Single(Found(new IlLoop(new IlLabel(), inner, null)));
     }
 
     // The body of a function value is a body of its own

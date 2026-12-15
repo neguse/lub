@@ -493,12 +493,6 @@ public static class BoundNodes
             f(dowhileNode.Body);
             f(dowhileNode.Cond);
         }
-        else if (node is BoundCount countNode)
-        {
-            f(countNode.Start);
-            f(countNode.Limit);
-            f(countNode.Body);
-        }
         else if (node is BoundDeconstruct deconstructNode)
         {
             foreach (var x in deconstructNode.Targets) f(x);
@@ -508,6 +502,10 @@ public static class BoundNodes
         else if (node is BoundLabeled labeledNode)
         {
             f(labeledNode.Body);
+        }
+        else if (node is BoundLoop loopNode)
+        {
+            f(loopNode.Body);
         }
         else if (node is BoundLeave)
         {
@@ -589,9 +587,9 @@ public static class BoundNodes
         if (node is BoundOrPattern) return "BoundOrPattern";
         if (node is BoundDiscardPattern) return "BoundDiscardPattern";
         if (node is BoundDoWhile) return "BoundDoWhile";
-        if (node is BoundCount) return "BoundCount";
         if (node is BoundDeconstruct) return "BoundDeconstruct";
         if (node is BoundLabeled) return "BoundLabeled";
+        if (node is BoundLoop) return "BoundLoop";
         if (node is BoundLeave) return "BoundLeave";
         if (node is BoundNoMatch) return "BoundNoMatch";
         return "?";
@@ -955,14 +953,6 @@ public static class BoundRewrite
             if (newBody.Stats == dowhileNode.Body.Stats && newCond == dowhileNode.Cond) return dowhileNode;
             return dowhileNode with { Body = newBody, Cond = newCond };
         }
-        if (s is BoundCount countNode)
-        {
-            var newStart = r.Expr(countNode.Start);
-            var newLimit = r.Expr(countNode.Limit);
-            var newBody = r.Block(countNode.Body);
-            if (newStart == countNode.Start && newLimit == countNode.Limit && newBody.Stats == countNode.Body.Stats) return countNode;
-            return countNode with { Start = newStart, Limit = newLimit, Body = newBody };
-        }
         if (s is BoundDeconstruct deconstructNode)
         {
             var newTargets = Places(deconstructNode.Targets, r);
@@ -976,6 +966,12 @@ public static class BoundRewrite
             var newBody = r.Block(labeledNode.Body);
             if (newBody.Stats == labeledNode.Body.Stats) return labeledNode;
             return labeledNode with { Body = newBody };
+        }
+        if (s is BoundLoop loopNode)
+        {
+            var newBody = r.Block(loopNode.Body);
+            if (newBody.Stats == loopNode.Body.Stats) return loopNode;
+            return loopNode with { Body = newBody };
         }
         return s;
     }
@@ -1197,7 +1193,7 @@ public static class BoundRewrite
 public sealed class BoundHash
 {
     // The format of the hash: gen-boundnodes.py derives it from the records and from how it hashes them, so a change of either changes every hash
-    public const int Format = 1928353269;
+    public const int Format = 1620055266;
     private readonly Hasher _h = new Hasher(Format);
     private readonly Dictionary<LocalSym, int> _locals = new Dictionary<LocalSym, int>();
     private readonly Dictionary<BoundLabel, int> _labels = new Dictionary<BoundLabel, int>();
@@ -1281,7 +1277,7 @@ public sealed class BoundHash
         }
         if (node is BoundReturn returnNode)
         {
-            _h.Int(66);
+            _h.Int(65);
             _h.Int(returnNode.Value != null ? 1 : 0);
             _h.Int(returnNode.Pos);
             if (returnNode.Value != null) Tree(returnNode.Value);
@@ -1449,7 +1445,7 @@ public sealed class BoundHash
         }
         if (node is BoundForeach foreachNode)
         {
-            _h.Int(65);
+            _h.Int(64);
             Local(foreachNode.Local);
             _h.Int(foreachNode.Pos);
             Tree(foreachNode.Collection);
@@ -1502,7 +1498,7 @@ public sealed class BoundHash
         }
         if (node is BoundScope scopeNode)
         {
-            _h.Int(64);
+            _h.Int(63);
             _h.Int(scopeNode.Pos);
             Tree(scopeNode.Body);
             return;
@@ -1526,7 +1522,7 @@ public sealed class BoundHash
         }
         if (node is BoundSwitch switchNode)
         {
-            _h.Int(68);
+            _h.Int(67);
             _h.Int(switchNode.Sections.Count);
             _h.Int(switchNode.Pos);
             Tree(switchNode.Input);
@@ -1820,20 +1816,9 @@ public sealed class BoundHash
             Tree(dowhileNode.Cond);
             return;
         }
-        if (node is BoundCount countNode)
-        {
-            _h.Int(63);
-            Local(countNode.Local);
-            _h.Int(countNode.Inclusive ? 1 : 0);
-            _h.Int(countNode.Pos);
-            Tree(countNode.Start);
-            Tree(countNode.Limit);
-            Tree(countNode.Body);
-            return;
-        }
         if (node is BoundDeconstruct deconstructNode)
         {
-            _h.Int(67);
+            _h.Int(66);
             _h.Int(deconstructNode.Targets.Count);
             _h.Int(deconstructNode.Values.Count);
             _h.Int(deconstructNode.Pos);
@@ -1844,10 +1829,18 @@ public sealed class BoundHash
         }
         if (node is BoundLabeled labeledNode)
         {
-            _h.Int(69);
+            _h.Int(68);
             Label(labeledNode.Label);
             _h.Int(labeledNode.Pos);
             Tree(labeledNode.Body);
+            return;
+        }
+        if (node is BoundLoop loopNode)
+        {
+            _h.Int(69);
+            Label(loopNode.Label);
+            _h.Int(loopNode.Pos);
+            Tree(loopNode.Body);
             return;
         }
         if (node is BoundLeave leaveNode)
@@ -1933,7 +1926,7 @@ public sealed class BoundHash
         }
         if (node is BoundReturn returnNode)
         {
-            _h.Int(66);
+            _h.Int(65);
             _h.Int(returnNode.Value != null ? 1 : 0);
             _h.Int(returnNode.Pos);
             return;
@@ -2074,7 +2067,7 @@ public sealed class BoundHash
         }
         if (node is BoundForeach foreachNode)
         {
-            _h.Int(65);
+            _h.Int(64);
             Local(foreachNode.Local);
             _h.Int(foreachNode.Pos);
             return;
@@ -2120,7 +2113,7 @@ public sealed class BoundHash
         }
         if (node is BoundScope scopeNode)
         {
-            _h.Int(64);
+            _h.Int(63);
             _h.Int(scopeNode.Pos);
             return;
         }
@@ -2141,7 +2134,7 @@ public sealed class BoundHash
         }
         if (node is BoundSwitch switchNode)
         {
-            _h.Int(68);
+            _h.Int(67);
             _h.Int(switchNode.Sections.Count);
             _h.Int(switchNode.Pos);
             return;
@@ -2394,17 +2387,9 @@ public sealed class BoundHash
             _h.Int(dowhileNode.Pos);
             return;
         }
-        if (node is BoundCount countNode)
-        {
-            _h.Int(63);
-            Local(countNode.Local);
-            _h.Int(countNode.Inclusive ? 1 : 0);
-            _h.Int(countNode.Pos);
-            return;
-        }
         if (node is BoundDeconstruct deconstructNode)
         {
-            _h.Int(67);
+            _h.Int(66);
             _h.Int(deconstructNode.Targets.Count);
             _h.Int(deconstructNode.Values.Count);
             _h.Int(deconstructNode.Pos);
@@ -2412,9 +2397,16 @@ public sealed class BoundHash
         }
         if (node is BoundLabeled labeledNode)
         {
-            _h.Int(69);
+            _h.Int(68);
             Label(labeledNode.Label);
             _h.Int(labeledNode.Pos);
+            return;
+        }
+        if (node is BoundLoop loopNode)
+        {
+            _h.Int(69);
+            Label(loopNode.Label);
+            _h.Int(loopNode.Pos);
             return;
         }
         if (node is BoundLeave leaveNode)
@@ -2729,6 +2721,7 @@ public sealed class BoundVerifier
         }
         if (node is BoundWhile whileNode)
         {
+            if (!(_stage == BoundStage.Bound || _stage == BoundStage.Closed)) Found(node);
             Walk(whileNode.Cond);
             Walk(whileNode.Body);
             if (whileNode.Step != null) Walk(whileNode.Step);
@@ -2918,16 +2911,9 @@ public sealed class BoundVerifier
         }
         if (node is BoundDoWhile dowhileNode)
         {
-            if (!(_stage == BoundStage.Bound || _stage == BoundStage.Closed || _stage == BoundStage.Core)) Found(node);
+            if (!(_stage == BoundStage.Bound || _stage == BoundStage.Closed)) Found(node);
             Walk(dowhileNode.Body);
             Walk(dowhileNode.Cond);
-            return;
-        }
-        if (node is BoundCount countNode)
-        {
-            Walk(countNode.Start);
-            Walk(countNode.Limit);
-            Walk(countNode.Body);
             return;
         }
         if (node is BoundDeconstruct deconstructNode)
@@ -2942,6 +2928,12 @@ public sealed class BoundVerifier
         {
             if (!(_stage == BoundStage.Core || _stage == BoundStage.Ordered || _stage == BoundStage.Explicit)) Found(node);
             Walk(labeledNode.Body);
+            return;
+        }
+        if (node is BoundLoop loopNode)
+        {
+            if (!(_stage == BoundStage.Core || _stage == BoundStage.Ordered || _stage == BoundStage.Explicit)) Found(node);
+            Walk(loopNode.Body);
             return;
         }
         if (node is BoundLeave)

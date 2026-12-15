@@ -108,15 +108,14 @@ public static class IlTyped
         if (s is IlAssign nIlAssign) return nIlAssign with { Origin = origin };
         if (s is IlCallStat nIlCallStat) return nIlCallStat with { Origin = origin };
         if (s is IlIf nIlIf) return nIlIf with { Origin = origin };
-        if (s is IlWhile nIlWhile) return nIlWhile with { Origin = origin };
-        if (s is IlNumericFor nIlNumericFor) return nIlNumericFor with { Origin = origin };
+        if (s is IlLoop nIlLoop) return nIlLoop with { Origin = origin };
         if (s is IlForeachList nIlForeachList) return nIlForeachList with { Origin = origin };
         if (s is IlForeachDict nIlForeachDict) return nIlForeachDict with { Origin = origin };
         if (s is IlForeachRunes nIlForeachRunes) return nIlForeachRunes with { Origin = origin };
         if (s is IlBreak nIlBreak) return nIlBreak with { Origin = origin };
         if (s is IlContinue nIlContinue) return nIlContinue with { Origin = origin };
         if (s is IlReturn nIlReturn) return nIlReturn with { Origin = origin };
-        if (s is IlDo nIlDo) return nIlDo with { Origin = origin };
+        if (s is IlScope nIlScope) return nIlScope with { Origin = origin };
         if (s is IlLabeled nIlLabeled) return nIlLabeled with { Origin = origin };
         if (s is IlLeave nIlLeave) return nIlLeave with { Origin = origin };
         if (s is IlCallOut nIlCallOut) return nIlCallOut with { Origin = origin };

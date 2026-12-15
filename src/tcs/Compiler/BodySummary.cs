@@ -312,13 +312,6 @@ public sealed class UseWalk
             Block(repeat.Body);
             Expr(repeat.Cond);
         }
-        else if (s is BoundCount count)
-        {
-            Local(count.Local);
-            Expr(count.Start);
-            Expr(count.Limit);
-            Block(count.Body);
-        }
         else if (s is BoundScope scope) Block(scope.Body);
         else if (s is BoundForeach each)
         {

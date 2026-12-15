@@ -1,9 +1,7 @@
 namespace TinyCs.Backends.Tests;
 
-// A for lowered to a numeric for (IlNumericFor) gives the same result as the for desugared to while.
-// Writes to the upper bound variable and the control variable (a tuple deconstruction target, a write from another lambda) are not missed.
-// The upper bound comparison stays C#'s i < limit / i <= limit (the int.MinValue / int.MaxValue boundaries and the wrapping increment).
-// A for whose control variable and comparison are not int does not become a numeric for:
+// A for that counts gives what C# gives: writes to the upper bound variable and the control variable (a tuple deconstruction target, a write from another lambda)
+// are seen, the upper bound comparison is C#'s i < limit / i <= limit (the int.MinValue / int.MaxValue boundaries and the wrapping increment),
 // an enum control variable wraps at the width of its underlying type and an enum of uint compares as unsigned.
 // The expected value is the stdout of the same program run on CoreCLR
 public class NumericForDifferentialTests
@@ -290,55 +288,4 @@ public class NumericForDifferentialTests
             """, "P");
         Assert.Equal("2147483647\n-2147483648", output);
     }
-
-    // Only a for whose control variable and comparison are int, and whose body writes to neither the upper bound variable nor the control variable, becomes a numeric for.
-    // An ordinary for (the upper bound is a local variable or a constant, i++ / i += 1) stays a numeric for
-    [Fact]
-    public void NumericFor_LowersOnlyProvablyEquivalentLoops()
-    {
-        var session = new Tcs.Session("") { ExportOnly = true };
-        session.SetSource("p.cs", """
-            public enum Small : byte { A, Z = 255 }
-            public enum Wide { A, Z = 9 }
-            public static class P
-            {
-                public static int Numeric(int n, int[] a)
-                {
-                    int s = 0;
-                    for (int i = 0; i < n; i++) s += a[i];
-                    for (int i = 1; i <= n; i += 1) s += i;
-                    for (int i = n; i < 10; i++) s += i;
-                    Wide last = Wide.Z;
-                    for (Wide w = Wide.A; w <= last; w++) s += (int)w;
-                    for (char c = 'a'; c <= 'z'; c++) s += c;
-                    return s;
-                }
-                public static int General(int n)
-                {
-                    int s = 0, x = 0;
-                    for (int i = 0; i < n; i++) (n, x) = (x, n);
-                    int m = 3;
-                    for (int i = 0; i < m; i++) (i, x) = (x, i);
-                    for (int i = 0; i < 2.5f; i++) s++;
-                    for (float f = 0; f < 3; f++) s++;
-                    for (int? k = 0; k < 3; k++) s++;
-                    for (Small e = Small.A; e < Small.Z; e++) s++;
-                    return s + x;
-                }
-            }
-            """);
-        var result = session.Compile();
-        Assert.True(result.Ok, string.Join("\n", result.Diagnostics));
-        var il = Tcs.TcsToVm.IlText(result.Export!);
-        var methods = il.Split("  method ");
-        var numeric = methods.Single(m => m.StartsWith("static Numeric("));
-        var general = methods.Single(m => m.StartsWith("static General("));
-        Assert.Equal(5, Count(numeric, "IlNumericFor("));
-        Assert.Equal(0, Count(numeric, "IlWhile("));
-        Assert.Equal(0, Count(general, "IlNumericFor("));
-        Assert.Equal(6, Count(general, "IlWhile("));
-    }
-
-    private static int Count(string text, string word) =>
-        (text.Length - text.Replace(word, "").Length) / word.Length;
 }

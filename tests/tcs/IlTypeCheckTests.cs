@@ -540,23 +540,21 @@ public class IlTypeCheckTests
     }
 
     [Fact]
-    public void ConditionIsBoolAndBoundsAndIndexesAreIntegers()
+    public void ConditionIsBoolAndIndexesAreIntegers()
     {
         var one = IlLiterals.Int(1);
         var empty = new IlBlock(new List<IlStat>());
         var list = IlType.Of1(IlTypeKind.List, "List<int>", IlType.Int);
         var floating = new IlLit(IlLitKind.Float, 0, 1f, "", IlType.Float, null);
-        AssertOneNode(new IlWhile(one, empty, null, null), "condition is int");
         AssertOneNode(new IlIf(new List<IlArm> { new IlArm(one, empty) }, null, null), "condition is int");
         AssertOneNode(new IlLocal("x", new IlTernary(one, one, one, IlType.Int, null), IlType.Int, null), "condition is int");
-        AssertOneNode(new IlNumericFor("i", one, floating, false, empty, null), "bounds of IlNumericFor are not integers (int, float)");
         AssertOneNode(new IlLocal("x", new IlIndex(new IlVar("l", list, null), floating, false, IlType.Int, null), IlType.Int, null), "index is float");
         AssertOneNode(new IlLocal("x", new IlIndex(one, one, false, IlType.Int, null), IlType.Int, null), "index of int");
         AssertOneNode(new IlLocal("x", new IlLen(one, IlType.Int, null), IlType.Int, null), "length of int");
         AssertOneNode(new IlForeachList("v", one, empty, null), "IlForeachList over int");
         AssertOneNode(new IlForeachDict("v", one, empty, null), "IlForeachDict over int");
         AssertOneNode(new IlForeachRunes("v", one, empty, null), "IlForeachRunes over int");
-        Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlWhile(True, empty, null, null))));
+        Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLoop(new IlLabel(), empty, null))));
     }
 
     // A key of a dictionary is a place of the key type
