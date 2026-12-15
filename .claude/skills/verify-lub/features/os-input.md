@@ -18,19 +18,20 @@
 
 Preconditions:
 
-- Linux で、`Xvfb`、`xdotool`、ImageMagick の `import`、util-linux の `setpriv` と `unshare` があり、特権の無い user namespace の中で mount できる (`unshare --map-root-user --mount true` が通る)。checkout が `/tmp` の下に無い。
-- `doctor.sh` が ok。
-- `R=$(.claude/skills/verify-lub/scripts/new-run.sh os-input)` と `.claude/skills/verify-lub/scripts/log-events.sh $R` (受けた event を全部 1 行ずつ書き、Escape で終わる `OnEvent` を足す)。
+- Linux で、`Xvfb`、`xdotool`、ImageMagick の `import` がある。
+- `doctor.sh` が ok で、SKILL.md の Launch の変数を決めてある。
+- 動かすのは `features/input-echo` (受けた event を全部 1 行ずつ書き、Escape で終わるゲーム)。
 
-- **送る.** `.claude/skills/verify-lub/scripts/os-input.sh $R .claude/skills/verify-lub/features/os-input.xdo`。自分の namespace の中に Xvfb を起こし、窓ありの lub に `a`、`shift+b`、space、(100, 50) での左と右の click、wheel の上と下、Escape を送る。
-- **key.** `proof/os-input.stdout` に `ev 2 key=4 typed=97` と `ev 3 key=4 typed=97` (`a` の down と up)、`ev 2 key=5 typed=66` (Shift を押した `b` は `B`)、`ev 2 key=44 typed=32` (space)。
+- **送る.** `cd $S/features/input-echo && $S/scripts/os-input.sh $R $S/features/os-input.xdo $LUB Game.csproj --backend sdlgpu:lavapipe`。自分用の Xvfb を起こし、窓ありの lub に `a`、`shift+b`、space、(100, 50) での左と右の click、wheel の上と下、Escape を送る。
+- **key.** `$R/os-input.stdout` に `ev 2 key=4 typed=97` と `ev 3 key=4 typed=97` (`a` の down と up)、`ev 2 key=5 typed=66` (Shift を押した `b` は `B`)、`ev 2 key=44 typed=32` (space)。
 - **mouse.** `ev 4 ... button=1 x=100 y=50` と `ev 5 ... button=1`、`button=3` も同じ。wheel は `ev 7 ... dy=1` と `dy=-1`。
-- **終わる.** 最後に `ev 2 key=41` (Escape を押した) が来る (lub が終わる前に離した `ev 3 key=41` が続くこともある)。その後 `lub exit 0`、`os-input.sh` も exit 0。`proof/os-input.png` は Escape の前の画面。最初の `ev 9` (`Other`) は送った入力より前に来る event で、送った入力ではない。
+- **終わる.** 最後に `ev 2 key=41` (Escape を押した) が来る (lub が終わる前に離した `ev 3 key=41` が続くこともある)。`os-input.sh` は lub の終了コード 0 で終わる。`$R/os-input.png` は Escape の前の画面。最初の `ev 9` (`Other`) は送った入力より前に来る event で、送った入力ではない。
 
 ## Gotchas
 
 - Linux の X11 だけ。Wayland、macOS、Windows の OS の入力はこの手順では確かめていない。
-- `--headless` と `--control` は OS の入力を読まないので付けない。`os-input.sh` は付けずに起動する。
-- 窓は最初の build の前に出る。`os-input.sh` は stderr の `<path>.tcsb ready` を待ってから送る。build が error だと lub は直るのを待ち続けるので、`os-input.sh` は `OS_INPUT_READY_TIMEOUT` 秒で exit 1 にする。
-- template のゲームは入力を受けてもログを書かないので、`log-events.sh` を当てないと証拠が残らない。
+- `--virtual`、`--headless`、`--control` は OS の入力を読まないので付けない。変換の出力とセーブは、`os-input.sh` が `--state-dir` で一時 directory に向け、終わると消す。
+- 窓、音、bus が機械の desktop に行かないように、`os-input.sh` は SDL を X11 だけにし (`SDL_VIDEO_DRIVER=x11`)、Wayland の socket を探す `XDG_RUNTIME_DIR` を空の directory にし、音を dummy にし、bus の address を繋がらない先にする。Xvfb は `-displayfd` で空いた display 番号を自分で選ぶので、同時に動かしてもぶつからない。
+- 窓は最初の build の前に出る。`os-input.sh` は lub の出力の `<path>.tcsb ready` を待ってから送る。変換が error だと lub は直るのを待ち続けるので、300 秒で exit 1 にする。
+- template のゲームは入力を受けてもログを書かないので、証拠が残らない。`features/input-echo` を使う。
 - Escape で終わらないゲームは、`os-input.sh` が最後に自分の起こした lub を止め (`lub still running after the script`)、exit 1 になる。

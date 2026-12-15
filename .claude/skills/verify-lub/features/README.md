@@ -5,15 +5,16 @@ lub を利用者がどう使うかと、それぞれを確かめる手順の正�
 ## 前提
 
 - `doctor.sh` が `doctor: ok` を返している (SKILL.md の Doctor)。
-- run ごとに `new-run.sh` で新しい directory を作る。repo の `templates/game` や `lider/samples` を直接動かさない。
+- SKILL.md の Launch の変数 (`REPO`、`S`、`LUB`、`LUB_TCS`、`LUB_CS_LIB`、`R`) を決めてある。
+- repo の source を書き換える手順 (hot reload、lider) は、ゲームを `$R` に複製して動かす。ほかは repo の source をそのまま `--virtual` で動かす (何も書かない)。
 - 人が起こした lub や lider は動かさない。動かすのは、その run の `drive.py` か `os-input.sh` が起こしたものだけ。
 
 ## 動かし方の決まり
 
 - 入力は `--control` の `key` / `text` / `mouse` / `pad` か、OS の入力 (`os-input.sh`) で入れる。ゲームの値を書き換えて代えない。
-- `--fixed-dt 0.02` を付け、同じ命令の列が同じ画像を撮るようにする。
+- `--virtual` で動かす。dt は 1/60 に決まり、同じ命令の列が同じ値と同じ画像になる。
 - key の名前は `Input.KeyDown` と同じで、修飾 key は `"left ctrl"`、`"left shift"`、`"left alt"`。
-- 撮る path は `../proof/<name>.png`。
+- 撮る path は名前だけ (`<name>.png`)。`drive.py` が `$R` の下に書く。
 
 ## 証拠と、確かめなかったことの報告
 

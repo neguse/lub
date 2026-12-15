@@ -1,36 +1,38 @@
 ---
 name: verify-lub
-description: lub のゲーム、hot reload、lider (エディタ)、窓ありの OS 入力を、利用者と同じ道で実際に動かして確かめ、画像と命令の記録を証拠に残す。lub の変更が動くことを示すとき、PR の検証、バグの再現に使う。GPU も display も無い機械でも動く (Linux で確かめた手順)。
+description: lub のゲーム、hot reload、lider (エディタ)、窓ありの OS 入力を、利用者と同じ道で実際に動かして確かめ、画像と命令の記録を証拠に残す。lub の変更が動くことを示すとき、PR の検証、バグの再現に使う。GPU も display も無い機械でも動く。
 ---
 
 # verify-lub
 
-lub (`lub <Entry>.csproj`) を窓を出さずに起動し、`--control` の命令で frame を進め、入力を入れ、撮り、値を読み、reload を待つ。
-専用の道具は作らない。動かすのは利用者と同じ `lub` で、この skill の script はその起動と記録だけをする。
-命令と答えの形は `docs/manual/11-export-and-run.md` の「program から動かす」にある。何を確かめるかは [features/README.md](features/README.md) にある。
-
-この skill は Linux (lavapipe) だけで動く。`drive.py` は Linux の kernel の機能で lub の後片付けを守り、`os-input.sh` は Xvfb を使う。macOS と Windows では、lub に `--control` を直に渡して同じ命令を送れる (`--backend` は `docs/develop.md` の表の組、`metal`、`d3d12:warp`) が、この skill の script は使えない。
+`lub <Entry>.csproj --virtual` で起動すると、lub は窓を出さず、標準入力の命令で frame を進め、入力を入れ、撮り、値を読み、reload を待つ。
+`--virtual` の run は、決まった dt で進み、その OS の CPU の device で描き、変換の出力もセーブも自分の一時 directory に書いて終わるときに消す。同じ source を複製せずに、いくつでも同時に動かせる。
+命令と答えの形、`--virtual` が何の switch をまとめているかは `docs/manual/11-export-and-run.md` にある。何を確かめるかは [features/README.md](features/README.md) にある。
 
 ## Launch
 
-コマンドはどれも repo の root で走らせる。`S=.claude/skills/verify-lub` はその root からの path。
-
-一度だけ build する。lub (`build-release-linux/lub`) と、ゲームを変換する tcs (`build-tcs/tcs.dll`) ができる。新しい checkout や worktree では、先に submodule を取る。
+コマンドは repo の root から書く。新しい checkout や worktree では、先に submodule を取り、一度だけ build する。
 
 ```sh
 git submodule update --init
-scripts/build-release.sh
-scripts/build-tcs-dotnet.sh
+scripts/build-release.sh        # build-release-linux/lub
+scripts/build-tcs-dotnet.sh     # build-tcs/tcs.dll (ゲームを変換する tcs)
 ```
 
-確かめるたびに、run の directory を作る。ゲームの複製 (`game/`)、証拠 (`proof/`)、空の runtime directory (`xdg/`) が入る。複製を動かすので、repo のゲームも、ほかの run も書き換えない。
+確かめるたびに、次を決める。
 
 ```sh
-S=.claude/skills/verify-lub
-R=$($S/scripts/new-run.sh <name> [<game dir>])   # 既定のゲームは templates/game
+REPO=$PWD
+S=$REPO/.claude/skills/verify-lub
+LUB=$REPO/build-release-linux/lub
+export LUB_TCS="dotnet $REPO/build-tcs/tcs.dll" LUB_CS_LIB=$REPO/cs-lib
+R=$(mktemp -d $REPO/.verify/<name>-XXXX)   # 証拠を置く directory
 ```
 
-起動は `drive.py` がする (下の Drive)。lub は `.csproj` を渡すと最初の build が終わるまで命令を読まないので、最初の命令の答えが来たら使える状態になっている。最初の build はゲームの変換を待つ (template のゲームで数秒から数十秒)。
+- `LUB_TCS` を決めないと、lub は checkout の tcs を `dotnet run` で起こす。遅く、同時に動かすと tcs の build 同士がぶつかって失敗する。`LUB_CS_LIB` を決めないと、checkout の外や深い directory から起動したときに `cs-lib` が見つからず、`Vec3` や `Gfx` が無いという変換の error になる。
+- lub は**ゲームの directory で**起動する。ゲームは asset (`data/...`) を作業 directory から読むので、ほかの directory から起動すると shader が読めず、error も出さずにゲームが進まない。
+
+最初の命令の答えが来たら使える状態になっている (lub は最初の変換が終わるまで命令を読まない)。
 
 ## Doctor
 
@@ -40,39 +42,39 @@ R=$($S/scripts/new-run.sh <name> [<game dir>])   # 既定のゲームは templat
 $S/scripts/doctor.sh [<backend>]
 ```
 
-lub と tcs が build してあり、source より新しく、lub に `--control` があり、選んだ device (既定は `sdlgpu:lavapipe` の lavapipe の ICD) が入っていれば `doctor: ok`。`NG` の行は直し方を書いている。
-`doctor.sh` は lub の version を見ない (lub に `--version` は無い)。build の新しさは source の更新時刻との比較で見る。
+lub と tcs が build してあり、source より新しく、選んだ device (既定は `sdlgpu:lavapipe` の lavapipe の ICD) が入っていれば `doctor: ok`。`NG` の行は直し方を書いている。
 
 ## Drive
 
-命令の列を file に書き、`drive.py` に渡す。1 行に 1 つ送り、その答えを待ってから次を送る。
+命令を流すだけなら、pipe で足りる。
 
 ```sh
-$S/scripts/drive.py $R $S/features/template-game.cmds -- --fixed-dt 0.02
+cd templates/game
+printf '%s\n' '{"cmd":"run","frames":10,"capture":"'$R'/ten.png"}' '{"cmd":"quit"}' | $LUB Game.csproj --virtual
 ```
 
-- `{"cmd":...}` の行は lub に送る。`$ <shell>` の行は `game/` で shell を走らせる (reload の前にファイルを直す)。`#` の行と空の行は飛ばす。
-- 撮る path は `game/` からの相対なので、`"capture":"../proof/<name>.png"` と書く。
-- lub は `--headless --control --backend sdlgpu:lavapipe` で起動し、`DISPLAY`、`WAYLAND_DISPLAY`、`WAYLAND_SOCKET`、`DBUS_SESSION_BUS_ADDRESS` を外し (利用者の session bus にも system bus にも繋がない)、`XDG_RUNTIME_DIR` を run の `xdg/` にする。`TMPDIR` (tcs の .NET が作る debug の pipe)、`XDG_CACHE_HOME` (Vulkan の validation と mesa の shader の cache)、`XDG_DATA_HOME` (ゲームの `save/<名前>/`) も run の `xdg/` の下にするので、`/tmp` にも `~/.cache` にも `~/.local/share` にも書かず、利用者のセーブデータを読みも上書きもしない (`$` の行の出力を溜める一時 file も同じ)。headless の lub は gamepad も音の device も開かない (入力は `--control` からだけで、音は null の device に行く)。tcs の .NET の LTTng の tracer も切る。lavapipe は `/dev/udmabuf` を開くが、本物の GPU (`/dev/dri`) は開かない。machine の desktop には何も出ない。
-- `--backend` を変えるときは `--backend <組>` か `LUB_VERIFY_BACKEND`。lub に足す引数は `--` の後 (`--fixed-dt 0.02` を付けると同じ命令の列が同じ画像を撮る)。
-- lider のように別の player と entry を使うときは `--lub`、`--entry`、`--env K=V` (features/lider.md)。
-- 全部の命令が `"ok":true` を返し、`$` の行が全部終了コード 0 で、lub が終了コード 0 で終われば exit 0。
-- 1 つの命令は、送ってから答えまで (途中の event を含めて) `--timeout` 秒 (既定 600) まで。過ぎると lub を止め、残りの命令は送らない。最後の命令の後に lub が終わるのも同じ秒数まで待ち、過ぎれば止める。
-- `$` の行も同じ秒数まで。標準入力は空で、その行が残したもの (`cmd &`、`setsid`、`nohup`) も、行が終わったところで止める。
-- lub は `drive.py` がどう終わっても (SIGKILL でも) 一緒に終わり、lub が起こした tcs もそれで終わる。Linux の kernel の機能 (`PR_SET_PDEATHSIG`、subreaper) で守るので、`drive.py` は Linux だけで動く。
-- 最後まで、期限、止める signal (SIGINT、SIGTERM、SIGHUP、SIGQUIT、SIGUSR1、SIGUSR2、SIGALRM、何度続けて来ても)、`drive.py` の error のどれでも、transcript の最後に `# exit` を書く。途中で止めたときは `! interrupted`、error は `! drive.py failed`。記録の file 名は `--name` で変えられる (既定は script の名前)。
-- ゲームを変換する tcs は、いつもこの checkout の `build-tcs/tcs.dll` と `cs-lib/`。環境変数の `LUB_TCS` と `LUB_CS_LIB` は使わない (transcript の 2 行目に使った tcs が出る)。
+命令の途中で file を直すとき (hot reload) と、記録を残すときは `drive.py` を使う。1 行送り、その答えを待ってから次へ進む。
 
-窓を出して OS の入力 (X server → SDL → `OnEvent`) を通すときだけは `os-input.sh` を使う (features/os-input.md)。Linux だけで、中身は自分の user、mount、pid、network の namespace (`unshare`) の中で動く。そこで起こした Xvfb は外から見えないので、ほかの display を取ることも、ほかの client に使われることもない。中では `/tmp` と `/run/user/<uid>` を空の tmpfs に替え、`XAUTHORITY` を消し、`DBUS_SESSION_BUS_ADDRESS` を socket でない `/dev/null` にし (空のままだと、libdbus が X11 の autolaunch を持つ機械 (Debian、Ubuntu の `dbus-x11`) で dbus-daemon を起こし `~/.dbus/session-bus/` に書く)、その後は利用者の uid の入れ子の namespace で動く (その tmpfs は中から外せない)。そのため利用者の X の socket にも session bus にも届かない (lub が送る screensaver の inhibit も利用者の session に届かない)。SDL は X11 だけを使うので、Xvfb に繋がらなければ本物の GPU や画面には行かず失敗する。Xvfb は GLX 無しで起こすので、Xvfb も本物の GPU (`/dev/dri`) を開かない。`TMPDIR`、cache、ゲームの `save/` は、`drive.py` と同じく run の中に置く (呼んだ側の `TMPDIR` は使わない)。`/dev/input`、`/dev/snd`、`/dev/shm`、`/run/pulse` も空の tmpfs にし、`PULSE_SERVER` を消し、SDL には繋がった gamepad も hidraw も使わせないので、機械の入力と音の device は開かず (ゲームの音は null の device に行く)、機械の共有 memory にも書かない。tcs の .NET の LTTng の tracer も切る。始める前に、呼んだ側から受け継いだ file descriptor (0 から 2 のほかは 255 も含めて全部) を閉じるので、それを通って外に出ることもない。そのため checkout は `/tmp` の下に置けず、xdotool の script は始める前に run の `xdg/` に写してから読む。namespace が終われば、中で起きたものは何が fork したものでも kernel が全部止めるので、script がどう終わっても (signal が続けて来ても、SIGKILL でも) 中の process は残らず、`/tmp/.X11-unix` にも file を残さない。ただし xdotool の `exec` の行は、機械全体の socket (system bus、docker、`/run` のほかの socket、`$HOME` の下の socket) には届くので、そこに頼んで起こしたものは run の後も残る。止める signal を受けると、すぐ止めて 128 + signal の番号で終わる。
+```sh
+cd templates/game
+$S/scripts/drive.py $S/features/template-game.cmds $R -- $LUB Game.csproj --virtual > $R/transcript.txt 2> $R/stderr.txt
+```
 
-人が見たいときは `--headless` を外して自分で `lub` を起動すればよいが、それは確かめる手順ではない。
+- `{"cmd":...}` の行は lub に送る。`$ <shell>` の行は作業 directory (ゲームの directory) で shell を走らせる。`#` の行と空の行は飛ばす。
+- `"capture"` の相対 path は `$R` の下に書く。
+- 全部の命令が `"ok":true` を返し、`$` の行が全部終了コード 0 で、lub が終了コード 0 で終われば exit 0。最後の行は `# <失敗の数> failed, lub exit <code>`。
+- `drive.py` は期限を持たない。ゲームが hook (`OnFrame` など) から 10 秒戻らなければ、lub が失敗の答え (`... has not returned in 10 seconds`) を返して終了コード 1 で終わる。`drive.py` が止められれば標準入力が閉じ、lub も終わる。全体を区切りたいときは `timeout <秒> $S/scripts/drive.py ...` とする。
+- 個別の switch は `--virtual` の後ろに書けば勝つ: `--virtual --backend vulkan:lavapipe`、`--virtual --fixed-dt 0.02`。セーブを証拠に残すときは `--virtual --state-dir $R/state` (`$R/state/save/<名前>/` に残る)。人が窓で見るときは `--virtual --window`。
+- source を書き換える手順 (hot reload、lider) だけは、ゲームを `$R` に複製してから動かす。repo の source を書き換えないためで、ほかの手順は複製しない。
+
+窓を出して OS の入力 (X server → SDL → `OnEvent`) を通すときだけは `os-input.sh` を使う ([features/os-input.md](features/os-input.md))。`--virtual` ではなく、自分用の Xvfb に窓を出す。
 
 ## Evidence
 
-証拠は `$R/proof/` に残り、片付けても消えない。
+証拠は `$R` に残す。
 
-- `<script>.transcript`: 起動の command 行、送った命令 (`>`)、受けた行 (`<`、ゲームのログと error の event を含む)、shell (`$`) とその終了コード (`=`)、lub の終了コード。
-- `<script>.stderr`: lub のログ (どの backend と device で描いたか、build の出力)。
+- `transcript.txt`: 送った命令 (`>`)、受けた行 (`<`、ゲームのログと error の event を含む)、shell (`$`) とその終了コード (`=`)、最後に失敗の数と lub の終了コード。
+- `stderr.txt`: lub のログ (どの backend と device で描いたか、変換の出力)。
 - 撮った PNG。
 
 証拠にするときは次を守る。
@@ -84,25 +86,18 @@ $S/scripts/drive.py $R $S/features/template-game.cmds -- --fixed-dt 0.02
 
 ## Cleanup
 
-```sh
-$S/scripts/cleanup.sh $R
-```
+`--virtual` の run は、終われば何も残さない (変換の出力とセーブは一時 directory ごと消える)。片付けるのは、自分で `$R` に作ったゲームの複製と `--state-dir` の directory だけで、証拠 (`transcript.txt`、`stderr.txt`、PNG) は残す。
 
-ゲームの複製 (`.lub/` を含む) と `xdg/` (ゲームの `save/` を含む) を消し、`proof/` を残して中身を出す。
-lub と Xvfb は、それを起こした `drive.py` と `os-input.sh` が終わらせる。ほかのものは止めない。名前で process を止めない。
-残りうるのは 3 つだけで、lub、tcs、Xvfb はどれでも残らず、run の外に file も書かない (lider だけは、lider 自身の変換の出力を checkout の `lider/src/.lub/` に置く。git には無視される。features/lider.md)。`drive.py` が SIGKILL (または上に無い signal) で止められたときに動いていた `$` の行が起こしたもの、`$` の行がほかの daemon に渡したもの (`systemd-run --user`、`at`、docker)、`os-input.sh` の xdotool の `exec` の行が機械全体の daemon (system bus、docker) に渡したものである。この 3 つとは別に、lub が crash したときは、OS の設定 (`/proc/sys/kernel/core_pattern`) しだいで core が run の外 (`systemd-coredump` なら `coredumpctl list lub` で見える) に残る。crash の証拠なので消さない。残ったものは、自分が起こしたもの (cwd がその run の中) の pid だけを止める。ゲームのコードが固まった lub は SIGTERM では終わらない (SDL が quit の event にするが、固まった loop は読まない) ので、`kill -9` にする。
+- lub は `drive.py` や pipe の相手が終われば終わる。名前で process を止めない。止めるのは自分が起こした pid だけ。
+- lub が SIGKILL されるか crash したときだけ、一時 directory (`$TMPDIR` の `lub*`) が残る。crash の core は OS の設定しだいで別に残る (`coredumpctl list lub`)。証拠なので消さない。
+- lider は自分の変換の出力を checkout の `lider/src/.lub/` に置く (git には無視される。[features/lider.md](features/lider.md))。
 
 ## Helpers
 
-どれも repo の root から `$S/scripts/<name>` で呼ぶ。
-
 | script | すること |
 | --- | --- |
-| `new-run.sh <name> [<game dir>]` | run の directory を `.verify/` の下に作り、path を出す |
-| `doctor.sh [<backend>]` | 動かせる状態かを読むだけで確かめる |
-| `drive.py <run> <script> [options] [-- <lub args>]` | `--control` で命令の列を流し、記録を `proof/` に書く |
-| `log-events.sh <run> [<file>]` | ゲームの複製に、受けた入力 event を全部書いて Escape で終わる `OnEvent` を足す |
-| `os-input.sh <run> <xdotool script> [<backend>]` | Xvfb の窓で lub を動かし、xdotool で本物の X の入力を送る (Linux)。ゲームの build を `OS_INPUT_READY_TIMEOUT` 秒 (既定 300) 待つ。script の 1 行 (`sleep` も) は `OS_INPUT_STEP_TIMEOUT` 秒 (既定 60) までで、過ぎれば exit 1。期限はどちらも整数の秒。xdotool の行は空白で区切るだけで、引用符や glob は解かない。空の行と `#` で始まる行は飛ばす。script の後もゲームが終わらなければ止めて exit 1 |
-| `cleanup.sh <run>` | 証拠のほかを消す |
+| `scripts/doctor.sh [<backend>]` | 動かせる状態かを読むだけで確かめる |
+| `scripts/drive.py <file.cmds> <proof dir> -- <lub> <Entry>.csproj --virtual [...]` | 命令の列を 1 行ずつ流し、`$` の行を挟み、記録を標準出力に書く |
+| `scripts/os-input.sh <proof dir> <file.xdo> <lub> <Entry>.csproj [...]` | 自分用の Xvfb の窓で lub を動かし、xdotool で本物の X の入力を送る (Linux) |
 
-`features/*.cmds` と `features/*.xdo` は、features の各 file が使う命令の列。
+`features/*.cmds` と `features/*.xdo` は、features の各 file が使う命令の列。`features/input-echo/` は、受けた入力を書き出すだけのゲーム。

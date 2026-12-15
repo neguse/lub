@@ -1,4 +1,4 @@
-# Real X input to a game patched by scripts/log-events.sh: keys (with the typed character), buttons, the wheel, then Escape quits.
+# Real X input to features/input-echo: keys (with the typed character), buttons, the wheel, then Escape quits.
 key --window WINDOW a
 key --window WINDOW shift+b
 key --window WINDOW space

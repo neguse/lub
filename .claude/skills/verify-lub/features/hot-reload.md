@@ -17,12 +17,12 @@
 
 Preconditions:
 
-- `doctor.sh` が ok。
-- `R=$(.claude/skills/verify-lub/scripts/new-run.sh hot-reload)`。
+- `doctor.sh` が ok で、SKILL.md の Launch の変数を決めてある。
+- `cp -r templates/game $R/game && rm -rf $R/game/bin $R/game/obj`。source を書き換えるので、複製を動かす。
 
-- **直す前.** `.claude/skills/verify-lub/scripts/drive.py $R .claude/skills/verify-lub/features/hot-reload.cmds -- --fixed-dt 0.02`。`proof/reload-before.png` の背景は濃い紺 (左上の画素が `(13, 13, 38)`)。
+- **直す前.** `cd $R/game && $S/scripts/drive.py $S/features/hot-reload.cmds $R -- $LUB Game.csproj --virtual > $R/transcript.txt 2> $R/stderr.txt`。`$R/reload-before.png` の背景は濃い紺 (左上の画素が `(13, 13, 38)`)。
 - **直して当てる.** `$ sed` の行で背景色を赤にし、毎 frame `t=` を書く行を足す。`{"cmd":"wait","for":"reload"}` の答えが `"reload":"applied"` で、`frame` は進まない。
-- **新しいコードで動く.** 次の `run` 2 frame で `{"event":"log","frame":11,"text":"t=0.21999997"}` と frame 12 の行が出る。`t` は reload の前から続いている (値が残った)。`proof/reload-after.png` の左上の画素が `(255, 0, 0)`。
+- **新しいコードで動く.** 次の `run` 2 frame で `{"event":"log","frame":11,"text":"t=0.18333334"}` と frame 12 の行 (`t=0.2`) が出る。`t` は reload の前から続いている (値が残った)。`$R/reload-after.png` の左上の画素が `(255, 0, 0)`。
 - **通らない source.** `this is not C#` を足して `wait reload` すると `"reload":"build_failed"` と、`errors` に `error CS1003` と行番号。次の `run` でも `t=` の行が出て、古いコードが動いている。
 
 ## Gotchas

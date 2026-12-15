@@ -18,17 +18,17 @@
 
 Preconditions:
 
-- `doctor.sh` が ok。
-- `R=$(.claude/skills/verify-lub/scripts/new-run.sh template-game)`。
+- `doctor.sh` が ok で、SKILL.md の Launch の変数を決めてある。
 
-- **起動と落下.** `.claude/skills/verify-lub/scripts/drive.py $R .claude/skills/verify-lub/features/template-game.cmds -- --fixed-dt 0.02`。最初の `run` 10 frame の後の `inspect` で、`velocityY` が負 (`-1.6`)。`proof/template-before.png` に立方体と柱。
-- **space で羽ばたく.** script の `key` space down の後の `run` 1 frame で、`inspect` の `velocityY` が正 (`2.84`) になる。
-- **上がり続ける.** さらに 10 frame の後、`playerY` が羽ばたく前より大きい (`-0.176` から `0.27`)。`proof/template-after.png` で立方体が上にある。
-- **終わる.** `quit` に `{"ok":true,...}`、transcript の最後が `# exit 0`。
-- **click.** `.cmds` の `key` space の 2 行を `{"cmd":"mouse","button":1,"down":true}` と `false` に替えると、同じ値 (`velocityY` が `-1.6` から `2.84`) になる。
+- **起動と落下.** `cd templates/game && $S/scripts/drive.py $S/features/template-game.cmds $R -- $LUB Game.csproj --virtual > $R/transcript.txt 2> $R/stderr.txt`。最初の `run` 10 frame の後の `inspect` で、`velocityY` が負 (`-1.333333`)。`$R/template-before.png` に立方体と柱。
+- **space で羽ばたく.** script の `key` space down の後の `run` 1 frame で、`inspect` の `velocityY` が正 (`2.866667`) になる。
+- **上がり続ける.** さらに 10 frame の後、`playerY` が羽ばたく前より大きい (`-0.1222222` から `0.281111`)。`$R/template-after.png` で立方体が上にある。
+- **終わる.** `quit` に `{"ok":true,...}`、transcript の最後が `# 0 failed, lub exit 0`。
+- **click.** `.cmds` の `key` space の 2 行を `{"cmd":"mouse","button":1,"down":true}` と `false` に替えると、同じ値 (`velocityY` が `-1.333333` から `2.866667`) になる。
 
 ## Gotchas
 
 - 羽ばたきは `Input.KeyPressed` / `Input.MousePressed` (押した瞬間) で読み、frame ごとに latch される。down と up を `run` を挟まずに送っても、次の frame で 1 回羽ばたく。押したままにしても 2 回目は羽ばたかないので、もう一度羽ばたかせるときは離してから押す。
-- `--fixed-dt` を外すと、値も画像も run ごとに変わる。数値を比べるときは付ける。
+- 上の値は `--virtual` の dt (1/60) のもの。`--fixed-dt` を別の値にすると変わる。
+- ゲームの directory の外から起動すると shader が読めず、`velocityY` も `playerY` も 0 のまま進まない (error は出ない)。
 - 長く動かすときは、`inspect` の `dead` も読む。`dead` の間の羽ばたきは、羽ばたきではなくやり直し (`playerY` と `velocityY` が 0 に戻る) になる。

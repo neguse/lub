@@ -1,6 +1,6 @@
 # lider (the editor) on a copy of its flappy sample: Ctrl+P, a file name and Enter open Bird.cs,
 # a typed line goes in front, Ctrl+S saves it to the game copy.
-{"cmd":"run","frames":30,"capture":"../proof/lider-start.png"}
+{"cmd":"run","frames":30,"capture":"lider-start.png"}
 # Ctrl+P: both keys down in one frame, up in the next
 {"cmd":"key","key":"left ctrl","down":true}
 {"cmd":"key","key":"p","down":true}
@@ -9,7 +9,7 @@
 {"cmd":"key","key":"left ctrl","down":false}
 {"cmd":"run","frames":3}
 {"cmd":"text","text":"Bird.cs\n"}
-{"cmd":"run","frames":5,"capture":"../proof/lider-opened.png"}
+{"cmd":"run","frames":5,"capture":"lider-opened.png"}
 # The focused window holds one LiderCore.Document (Bird.cs)
 {"cmd":"inspect","path":"Lider.shownFocus.Content.Tabs"}
 {"cmd":"text","text":"// typed\n"}
@@ -19,7 +19,7 @@
 {"cmd":"run","frames":1}
 {"cmd":"key","key":"s","down":false}
 {"cmd":"key","key":"left ctrl","down":false}
-{"cmd":"run","frames":3,"capture":"../proof/lider-saved.png"}
+{"cmd":"run","frames":3,"capture":"lider-saved.png"}
 # The save reached the file
 $ head -2 Bird.cs
 {"cmd":"quit"}
