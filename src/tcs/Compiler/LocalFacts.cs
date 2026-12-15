@@ -211,6 +211,16 @@ public sealed class LocalFacts
             Value(access.WhenNotNull);
             return;
         }
+        if (e is BoundObjectInit created)
+        {
+            // The hole is its own, as the local of a sequence is: only its statements write it, before its value is read
+            var held = new List<LocalSym>();
+            held.Add(created.Hole);
+            Declared(created.Hole);
+            Value(created.Source);
+            Stats(created.Inits, held);
+            return;
+        }
         // An expression with no operand writes nothing: every write is to a place the expression has as an operand
         var ops = BoundNodes.Operands(e);
         if (ops.Count == 0) return;

@@ -371,6 +371,7 @@ public sealed class Desugar : BoundRewriter
         if (e is BoundItems items) return Items(items);
         if (e is BoundEntries pairs) return Entries(pairs);
         if (e is BoundRecord record) return Record(record);
+        if (e is BoundObjectInit created) return ObjectInit(created);
         if (e is BoundSequence seq)
         {
             var before = new List<BoundStat>();
@@ -457,6 +458,16 @@ public sealed class Desugar : BoundRewriter
             Store(before, new FieldPlace(made, record.Members[i], value.Type, value.Pos), value);
         }
         return new BoundSequence(before, made, record.Type, origin);
+    }
+
+    // `new T(...) { ... }` of a type of the program: the new object in its hole, then each member of the hole written and each element added in order
+    private BoundExpr ObjectInit(BoundObjectInit created)
+    {
+        var source = Expr(created.Source);
+        var before = new List<BoundStat>();
+        before.Add(new BoundLocalDecl(created.Hole, source, created.Hole.Type, source.Pos));
+        foreach (var s in created.Inits) Stat(s, before);
+        return new BoundSequence(before, new LocalPlace(created.Hole, created.Hole.Type, source.Pos), created.Type, created.Pos);
     }
 
     private static void Store(List<BoundStat> acc, Place target, BoundExpr value)

@@ -440,7 +440,7 @@ def one_runtime():
 
 
 # The kinds of the bound tree that are a construct C# defines by other statements and expressions (Desugar.cs makes those of them)
-CONSTRUCTS = r"Bound(While|DoWhile|Foreach|Break|Continue|Switch|SwitchSection|SwitchExpr|SwitchArm|Case|IsPattern|Coalesce|ConditionalAccess|With|Items|Entries|Record|\w+Pattern)"
+CONSTRUCTS = r"Bound(While|DoWhile|Foreach|Break|Continue|Switch|SwitchSection|SwitchExpr|SwitchArm|Case|IsPattern|Coalesce|ConditionalAccess|With|Items|Entries|Record|ObjectInit|\w+Pattern)"
 
 
 def core_constructs():

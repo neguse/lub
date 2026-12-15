@@ -485,6 +485,12 @@ public sealed class Flow
             Maybe(access.WhenNotNull);
             return;
         }
+        if (e is BoundObjectInit created)
+        {
+            Expr(created.Source);
+            foreach (var s in created.Inits) Stat(s);
+            return;
+        }
         foreach (var x in BoundNodes.Operands(e)) Expr(x);
     }
 

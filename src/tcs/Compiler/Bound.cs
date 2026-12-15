@@ -351,6 +351,10 @@ public record BoundHostOperator(string Op, List<BoundExpr> Operands, TypeSym Typ
 // Src is evaluated and copied (it faults when it is null) before the first value is evaluated, and the values are evaluated in order
 // Stages: to Closed
 public record BoundWith(BoundExpr Src, List<Symbol> Members, List<BoundExpr> Values, TypeSym Type, int Pos) : BoundExpr;
+// `new T(args) { M = v, N = { X = w }, L = { a, b } }` of a class or a struct the program declares: Source (the new object) evaluated into Hole, then the statements
+// of Inits in order, which write the members of Hole and add to the lists it has; the value is Hole
+// Stages: to Closed
+public record BoundObjectInit(BoundExpr Source, LocalSym Hole, List<BoundStat> Inits, TypeSym Type, int Pos) : BoundExpr;
 // A new object of the record class of E with the members E has: the copy a `with` makes before it sets members. It faults when E is null
 // Stages: from Core
 public record BoundClone(BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
@@ -425,8 +429,8 @@ public record BoundCopy(BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
 // A call of a function value: `callee(args)`. It finds a null Callee after the arguments
 public record BoundInvoke(BoundExpr Callee, List<BoundExpr> Args, TypeSym Type, int Pos) : BoundExpr;
 // The statements of Before, then the value of Value. It is made where an expression needs something done first:
-// by the builder for what is defined as steps on a value held once (an object with an initializer, the text of an object that declares ToString()),
-// and by a lowering pass (a temporary for a value read more than once, the write of a pattern variable, the arms of a switch expression, `?.`).
+// by the builder for what is defined as steps on a value held once (the text of an object that declares ToString()),
+// and by a lowering pass (a temporary for a value read more than once, the write of a pattern variable, the arms of a switch expression, `?.`, an initializer).
 // A local that Before declares is read only by Before and by Value
 // Stages: to Core
 public record BoundSequence(List<BoundStat> Before, BoundExpr Value, TypeSym Type, int Pos) : BoundExpr;

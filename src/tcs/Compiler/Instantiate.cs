@@ -740,6 +740,14 @@ public sealed class Instantiator : TempSource
             var t = Type(access.Type);
             return recv == access.Recv && hole == access.Hole && value == access.WhenNotNull && t == access.Type ? e : new BoundConditionalAccess(recv, hole, value, t, access.Pos);
         }
+        if (e is BoundObjectInit created)
+        {
+            var source = Expr(created.Source);
+            var hole = Local(created.Hole);
+            var inits = Stats(created.Inits);
+            var t = Type(created.Type);
+            return source == created.Source && hole == created.Hole && inits == created.Inits && t == created.Type ? e : new BoundObjectInit(source, hole, inits, t, created.Pos);
+        }
         return e;
     }
 
