@@ -1,0 +1,67 @@
+// Io.Stat / List / Remove / RealPath, on the same file layer as Io.Load*.
+// A relative path is in the directory of the project (tests/cs). cs-lib/... is in the pack embedded in lub: it can be read and listed, has no real path, and cannot be written or removed.
+using System;
+using Lub;
+
+public static class TestIoFiles
+{
+    static int step;
+
+    // .lub/ is already in gitignore. The test removes what it made
+    const string root = ".lub/io_files";
+
+    public static void OnFrame(float dt)
+    {
+        Check.Frame();
+        var s = step;
+        step++;
+        if (s == 0)
+        {
+            Io.SaveText(root + "/b.txt", "bb");
+            Io.SaveText(root + "/a/c.txt", "c");
+            Io.Stat(root + "/b.txt", out var file, out var size, out _);
+            Check.That(file == Io.Kind.File && size == 2, "Stat of a file: " + file + " " + size);
+            Io.Stat(root + "/a", out var dir, out _, out _);
+            Check.That(dir == Io.Kind.Directory, "Stat of a directory: " + dir);
+            Io.Stat(root + "/missing.txt", out var missing, out var zero, out var none);
+            Check.That(missing == Io.Kind.Missing && zero == 0 && none == 0, "Stat of a missing path");
+            Io.List(root, out var names);
+            Check.That(names == "a/\nb.txt\n", "List of a directory: " + names);
+            Io.List(root + "/b.txt", out var notDir);
+            Check.That(notDir == null, "List of a file is null");
+            Io.RealPath(root + "/a/c.txt", out var real);
+            Check.That(real != null && real.EndsWith("/tests/cs/.lub/io_files/a/c.txt"), "RealPath is in the project: " + real);
+            Check.That(!Io.Remove(root + "/a", out var full) && full != null, "Remove of a directory that is not empty");
+            Check.That(Io.Remove(root + "/b.txt", out _), "Remove of a file");
+            Io.Stat(root + "/b.txt", out var removed, out _, out _);
+            Check.That(removed == Io.Kind.Missing, "the removed file is still there");
+            Check.That(!Io.Remove(root + "/b.txt", out var gone) && gone != null, "Remove of a missing file");
+            Check.That(Io.Remove(root + "/a/c.txt", out _) && Io.Remove(root + "/a", out _), "Remove of a file and an empty directory");
+        }
+        else if (s == 1)
+        {
+            Io.Stat("cs-lib/lub_stub.cs", out var stub, out var size, out _);
+            Check.That(stub == Io.Kind.File && size > 0, "cs-lib/lub_stub.cs is not in the pack");
+            Io.LoadText("cs-lib/lub_stub.cs", out var text, out _, out var status, out _);
+            Check.That(status == Io.Status.Ready && text != null && text.Contains("public static class Io"), "LoadText of cs-lib/lub_stub.cs");
+            Io.List("cs-lib", out var lib);
+            Check.That(lib != null && lib.Contains("lub_stub.cs\n") && lib.Contains("lubx/\n"), "List of cs-lib: " + lib);
+            Io.RealPath("cs-lib/lub_stub.cs", out var packed);
+            Check.That(packed == null, "cs-lib/lub_stub.cs has a real path: " + packed);
+            Check.That(!Io.Remove("cs-lib/lub_stub.cs", out var readOnly) && readOnly != null && readOnly.Contains("read-only"), "Remove in cs-lib: " + readOnly);
+            Check.Error("save to cs-lib", "read-only");
+            Io.SaveText("cs-lib/lubx/Added.cs", "public static class Added { }");
+        }
+        else
+        {
+            Io.Stat("cs-lib/lubx/Added.cs", out var added, out _, out _);
+            Check.That(added == Io.Kind.Missing, "a failed save added a file to cs-lib");
+            Check.Pass();
+        }
+    }
+
+    public static ErrorAction OnError(string message)
+    {
+        return Check.OnError(message);
+    }
+}

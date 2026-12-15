@@ -8,12 +8,6 @@
 #include <lub/lub_vm.h>
 #include <stdbool.h>
 #include <string.h>
-#ifdef _WIN32
-#include <direct.h>
-#define chdir _chdir
-#else
-#include <unistd.h>
-#endif
 
 // Entry point of the lub executable.
 // Games are run by the tcs VM player (src/vm_player.c); this code only
@@ -28,9 +22,8 @@ static bool has_extension(const char *path, const char *ext) {
 // Decide the entry to pass to the tcs VM player.
 // If entry is a sample name (samples/<name>/), use the .csproj inside it.
 // If there is no entry, run the .tcsb (a lub export snapshot) next to the
-// executable (the resource location in an app bundle), with that directory as
-// cwd. Set *argv to the arguments to pass to the VM player. false if there is
-// no entry to run.
+// executable (the resource location in an app bundle). Set *argv to the
+// arguments to pass to the VM player. false if there is no entry to run.
 static char g_vm_entry[1024];
 static char *g_vm_argv[64];
 static SDL_EnumerationResult SDLCALL find_tcsb(void *out, const char *dir,
@@ -38,7 +31,7 @@ static SDL_EnumerationResult SDLCALL find_tcsb(void *out, const char *dir,
   (void)dir;
   size_t len = SDL_strlen(name);
   if (len > 5 && SDL_strcasecmp(name + len - 5, ".tcsb") == 0) {
-    SDL_strlcpy((char *)out, name, sizeof(g_vm_entry));
+    SDL_strlcpy((char *)out, name, 256);
     return SDL_ENUM_SUCCESS;
   }
   return SDL_ENUM_CONTINUE;
@@ -61,14 +54,16 @@ static bool resolve_entry(int *argc, char ***argvp) {
   }
   if (entry < 0) {
     // Launch without an entry (a distributed snapshot): the .tcsb next to the
-    // executable
+    // executable, by its absolute path, so that the directory of the
+    // executable is the game's root (src/files.h)
     const char *base = SDL_GetBasePath();
     if (exporting || !base || n + 2 > (int)SDL_arraysize(g_vm_argv))
       return false;
-    g_vm_entry[0] = 0;
-    SDL_EnumerateDirectory(base, find_tcsb, g_vm_entry);
-    if (!g_vm_entry[0] || chdir(base) != 0)
+    char name[256] = "";
+    SDL_EnumerateDirectory(base, find_tcsb, name);
+    if (!name[0])
       return false;
+    SDL_snprintf(g_vm_entry, sizeof(g_vm_entry), "%s%s", base, name);
     g_vm_argv[0] = argv[0];
     g_vm_argv[1] = g_vm_entry;
     for (int i = 1; i < n; ++i)
@@ -186,16 +181,6 @@ static void print_usage(void) {
           virtual_, WATCHDOG_SECONDS);
 }
 
-// iOS apps start with cwd "/".
-// Relative paths are always resolved against the bundle.
-static void enter_bundle(void) {
-#ifdef SDL_PLATFORM_IOS
-  const char *base = SDL_GetBasePath();
-  if (base && chdir(base) != 0)
-    SDL_Log("chdir to %s failed", base);
-#endif
-}
-
 SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   (void)appstate;
 
@@ -206,7 +191,6 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   // first), so the user's setting still applies.
   SDL_SetHint(SDL_HINT_ASSERT, "abort");
 
-  enter_bundle();
   if (argc > 1 &&
       (strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0)) {
     print_usage();

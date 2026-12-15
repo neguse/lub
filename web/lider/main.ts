@@ -108,10 +108,12 @@ async function fetchSample(name: string): Promise<Files> {
 async function fetchShared(): Promise<Files> {
   const list = await fetchSampleList();
   const got = await Promise.all(
-    list.shared.map(async (p): Promise<[string, Uint8Array]> => [
-      p,
-      await fetchBytes(BASE + p),
-    ]),
+    list.shared.map(
+      async (p): Promise<[string, Uint8Array]> => [
+        p,
+        await fetchBytes(BASE + p),
+      ],
+    ),
   );
   return new Map(got);
 }
@@ -154,10 +156,12 @@ async function fetchBytes(url: string): Promise<Uint8Array> {
 
 async function fetchTree(paths: string[]): Promise<Map<string, Uint8Array>> {
   const got = await Promise.all(
-    paths.map(async (p): Promise<[string, Uint8Array]> => [
-      p,
-      await fetchBytes(FS_URL + p),
-    ]),
+    paths.map(
+      async (p): Promise<[string, Uint8Array]> => [
+        p,
+        await fetchBytes(FS_URL + p),
+      ],
+    ),
   );
   return new Map(got);
 }

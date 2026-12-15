@@ -10,6 +10,7 @@
 #include "controller.h"
 #include "pick.h"
 #include "profile.h"
+#include "shader_cache.h"
 #include "state_dir.h"
 #include "ui.h"
 #include "watchdog.h"
@@ -296,6 +297,7 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
   char abs_root[FILES_PATH_MAX];
   files_from_cwd(root, abs_root, sizeof(abs_root));
   files_host(&app->root, abs_root);
+  shader_cache_set_root(app->root.host.dir);
   if (opts) {
     app->digest.enabled = opts->digest;
     app->readback_fixed_latency = opts->readback_fixed_latency;

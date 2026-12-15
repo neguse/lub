@@ -43,9 +43,16 @@ void shader_cache_key(ShaderTargetBackend target, const char *const *sources,
 }
 
 static char g_dir[1024];
+static char g_read_dir[1024] = SHADER_CACHE_DEFAULT_DIR;
 
 void shader_cache_set_dir(const char *dir) {
   SDL_strlcpy(g_dir, dir, sizeof(g_dir));
+}
+
+void shader_cache_set_root(const char *root) {
+  size_t n = SDL_strlen(root);
+  SDL_snprintf(g_read_dir, sizeof(g_read_dir), "%s%s%s", root,
+               n && root[n - 1] == '/' ? "" : "/", SHADER_CACHE_DEFAULT_DIR);
 }
 
 static bool cache_path(const char *key, bool for_write, char *out, size_t cap) {
@@ -53,7 +60,7 @@ static bool cache_path(const char *key, bool for_write, char *out, size_t cap) {
   if (!*dir) {
     if (for_write)
       return false;
-    dir = SHADER_CACHE_DEFAULT_DIR;
+    dir = g_read_dir;
   }
   if (for_write && !SDL_CreateDirectory(dir))
     return false;

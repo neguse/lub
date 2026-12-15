@@ -19,6 +19,7 @@
     "TestResourceSweptMessage",
     "TestResourceSweepDefault",
     "TestDeferredData",
+    "TestIoFiles",
     "TestIoText",
     "TestIoMissing",
     "TestPick",

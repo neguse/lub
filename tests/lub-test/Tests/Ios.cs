@@ -17,6 +17,8 @@ public static class Ios
     private static readonly SemaphoreSlim Simulator = new(1, 1);
     private static string? _device;
     private static string? _data;
+    // The installed app bundle: the module is passed by its absolute path, since an iOS app starts in /
+    private static string? _app;
 
     public static IEnumerable<Test> All(Site site)
     {
@@ -55,8 +57,9 @@ public static class Ios
         await Prepare.CsTests(run);
         var app = site.Path_("build-ios", "lub.app");
         run.Check(Directory.Exists(app), app + " is missing (build it with scripts/build-ios.sh)");
-        var cache = Path.Combine(app, "cache", "shader");
-        if (Directory.Exists(Path.Combine(app, "cache"))) Directory.Delete(Path.Combine(app, "cache"), true);
+        // The caches go where the module's root reads them: tests/cs (the project of tests/cs/.lub/all.tcsb), as in a snapshot
+        var cache = Path.Combine(app, "tests", "cs", "cache", "shader");
+        if (Directory.Exists(Path.Combine(app, "tests", "cs", "cache"))) Directory.Delete(Path.Combine(app, "tests", "cs", "cache"), true);
         Directory.CreateDirectory(cache);
         foreach (var name in tests)
         {
@@ -93,6 +96,9 @@ public static class Ios
         var container = await Simctl(run, "get_app_container", _device!, Bundle, "data");
         run.Check(container.Ok, "the data container of the app was not found");
         _data = container.Stdout.Trim();
+        var bundle = await Simctl(run, "get_app_container", _device!, Bundle, "app");
+        run.Check(bundle.Ok, "the bundle of the installed app was not found");
+        _app = bundle.Stdout.Trim();
     }
 
     private static async Task Capture(Run run, string name)
@@ -115,8 +121,8 @@ public static class Ios
         run.Check(File.Exists(mark) && File.ReadAllText(mark).Trim() == "0", "the test did not write exit code 0");
     }
 
-    // The module inside the app
-    private static string Entry() => "tests/cs/.lub/all.tcsb";
+    // The module inside the installed app
+    private static string Entry() => Path.Combine(_app!, "tests", "cs", ".lub", "all.tcsb");
 
     /// <summary>Launches the app and waits until it ends. How it ended is only in the log of SpringBoard ("Process exited: ... voluntary", or the signal or watchdog that ended it):
     /// the test fails unless the app exited by itself. On failure, what is known about the launch goes to the log.</summary>
