@@ -35,7 +35,6 @@ public sealed class FunctionCompiler
     /// <summary>Variables appended after the return values at each return (the self of a struct instance method, out arguments).</summary>
     private List<Var> _extraRets = new List<Var>();
     private HashSet<int> _labelTargets = new HashSet<int>();
-    private List<string> _captured = new List<string>();
     private VType _returnType = VType.Void;
     private int _lastLine = -1;
     // --trace: the previous statement (in a statement sequence split from the same syntax, the line is recorded only at the first one)
@@ -77,7 +76,7 @@ public sealed class FunctionCompiler
                 ins.Add(types[i]);
             }
         }
-        Prologue(method.Body, method.IsStatic ? null : VType.OfClass(_className), names, ins, outs, false);
+        Prologue(method.IsStatic ? null : VType.OfClass(_className), names, ins, outs, false);
         Block(method.Body, false);
         Finish();
     }
@@ -106,7 +105,7 @@ public sealed class FunctionCompiler
                 ins.Add(types[i]);
             }
         }
-        Prologue(method.Body, method.IsStatic ? null : VType.OfStruct(_className), names, ins, outs, !method.IsStatic);
+        Prologue(method.IsStatic ? null : VType.OfStruct(_className), names, ins, outs, !method.IsStatic);
         Block(method.Body, false);
         Finish();
     }
@@ -120,7 +119,6 @@ public sealed class FunctionCompiler
         foreach (var t in ctor.ParameterTypes) types.Add(_m.Map(t));
         foreach (var l in _m.Leaves(selfType)) _f.Rets.Add(_m.Info(l.Type));
         var body = ctor.Body != null ? ctor.Body : new IlBlock(new List<IlStat>());
-        _captured = IlCaptures.CapturedIn(WithInitializers(body, initializers));
         _scopes.Add(new Dictionary<string, Var>());
         var parameters = new List<Val>();
         for (int i = 0; i < ctor.Parameters.Count; i++) parameters.Add(NewVal(types[i]));
@@ -128,7 +126,7 @@ public sealed class FunctionCompiler
         for (int i = 0; i < ctor.Parameters.Count; i++)
         {
             string name = ctor.Parameters[i];
-            _scopes[0][name] = _captured.Contains(name) ? NewCell(parameters[i]) : Var.OfReg(parameters[i]);
+            _scopes[0][name] = Var.OfReg(parameters[i]);
         }
         var selfVar = Declare(Names.This, selfType, null);
         _extraRets.Add(selfVar);
@@ -150,7 +148,7 @@ public sealed class FunctionCompiler
             foreach (var t in ctor.ParameterTypes) types.Add(_m.Map(t));
             foreach (var p in ctor.Parameters) names.Add(p);
         }
-        Prologue(WithInitializers(body, initializers), VType.OfClass(_className), names, types, null, false);
+        Prologue(VType.OfClass(_className), names, types, null, false);
         foreach (var field in initializers) InitField(field);
         if (ctor != null && ctor.BaseArgs.Count > 0)
         {
@@ -159,18 +157,6 @@ public sealed class FunctionCompiler
         }
         Block(body, false);
         Finish();
-    }
-
-    // The code a constructor runs: the field initializers, then the body. A record's initializers read the parameters, so a lambda in one captures them
-    private static IlBlock WithInitializers(IlBlock body, List<ExField> initializers)
-    {
-        var stats = new List<IlStat>();
-        foreach (var field in initializers)
-        {
-            foreach (var st in field.Init!.Stats) stats.Add(st);
-        }
-        foreach (var st in body.Stats) stats.Add(st);
-        return new IlBlock(stats);
     }
 
     /// <summary>A function that collects the initializers of a class's static fields ("C.&lt;static&gt;").</summary>
@@ -211,7 +197,7 @@ public sealed class FunctionCompiler
     public void CompileFieldInit(ExField field, ExCtor? positional)
     {
         _returnType = _m.Map(field.Type);
-        Prologue(field.Init!, positional != null ? VType.OfClass(_className) : null, new List<string>(), new List<VType>(), null, false);
+        Prologue(positional != null ? VType.OfClass(_className) : null, new List<string>(), new List<VType>(), null, false);
         if (positional != null)
         {
             for (int i = 0; i < positional.Parameters.Count; i++)
@@ -225,43 +211,35 @@ public sealed class FunctionCompiler
         Finish();
     }
 
-    /// <summary>Lambda: parameter types come from the delegate type ft, and captures from the names in caps and their inner types.</summary>
-    public void CompileLambda(IlClosure c, VType ft, List<NamedType> caps, string file, int line)
+    /// <summary>A lifted function (a function value): parameter types come from the delegate type ft, and its captures are the cells caps (names and inner types),
+    /// in the order its closure passes them.</summary>
+    public void CompileLifted(IlLifted fn, VType ft, List<NamedType> caps, string file, int line)
     {
-        // An expression-bodied lambda may have no position, so start from the line where it was created
+        // A function value may have no position, so start from the line where it was made
         _f.File = file;
         if (line > 0) _f.Lines.Add(new LinePc(0, line));
-        object body = c.Body != null ? c.Body : c.ExprBody!;
         _returnType = ft.Ret!;
-        if (c.Params.Count != ft.Params.Count)
+        if (fn.Params.Count != ft.Params.Count)
         {
             _m.Fail.Internal(_f.Name + ": lambda arity");
             return;
         }
         var ps = new List<VType>();
         foreach (var p in ft.Params) ps.Add(p);
-        Prologue(body, null, c.Params, ps, null, false);
+        Prologue(null, fn.Params, ps, null, false);
         for (int i = 0; i < caps.Count; i++)
         {
             _scopes[0][caps[i].Name] = Var.OfCap(i, caps[i].Type);
             _f.Caps.Add(_m.Info(VType.OfCell(caps[i].Type)));
         }
-        if (c.Body != null) Block(c.Body, false);
-        else
-        {
-            LineE(c.ExprBody!);
-            if (ft.Ret!.Tag == VT.Void) Expr(c.ExprBody!, null, true);
-            else EmitReturn(c.ExprBody!);
-            EndStatement();
-        }
+        Block(fn.Body, false);
         Finish();
     }
 
-    /// <summary>Places the parameters in registers and moves parameters captured by closures into cells. outs are the out parameters (made into locals and
-    /// returned at each return), and selfOut returns the struct's self at each return.</summary>
-    private void Prologue(object body, VType? selfType, List<string> names, List<VType> types, List<NamedType>? outs, bool selfOut)
+    /// <summary>Places the parameters in registers. outs are the out parameters (made into locals and returned at each return), and selfOut returns
+    /// the struct's self at each return.</summary>
+    private void Prologue(VType? selfType, List<string> names, List<VType> types, List<NamedType>? outs, bool selfOut)
     {
-        _captured = IlCaptures.CapturedIn(body);
         _scopes.Add(new Dictionary<string, Var>());
         var pnames = new List<string>();
         var pvals = new List<Val>();
@@ -284,7 +262,7 @@ public sealed class FunctionCompiler
             foreach (var l in _m.Leaves(_returnType)) _f.Rets.Add(_m.Info(l.Type));
         }
         for (int i = 0; i < pnames.Count; i++)
-            _scopes[0][pnames[i]] = _captured.Contains(pnames[i]) ? NewCell(pvals[i]) : Var.OfReg(pvals[i]);
+            _scopes[0][pnames[i]] = Var.OfReg(pvals[i]);
         // After the return values come the out values, and last the struct's self (same order as the caller's StructCall)
         if (outs != null)
         {
@@ -302,7 +280,8 @@ public sealed class FunctionCompiler
         EndStatement();
     }
 
-    private Var NewCell(Val init)
+    // A new cell with the value init (IlCellLocal)
+    private Var Cell(Val init)
     {
         var cellType = VType.OfCell(init.Type);
         int reg = NewReg(cellType);
@@ -660,22 +639,22 @@ public sealed class FunctionCompiler
         return null;
     }
 
-    /// <summary>Declares a new variable. A name captured by a closure lives in a cell.</summary>
+    /// <summary>Declares a new variable in registers.</summary>
     private Var Declare(string name, VType type, IlExpr? init)
     {
-        Var v;
-        if (_captured.Contains(name))
-        {
-            var val = init == null ? ZeroTemp(type) : ExprAs(init, type, null);
-            v = NewCell(val);
-        }
-        else
-        {
-            var val = NewVal(type);
-            if (init != null) ExprAs(init, type, val);
-            else EmitZero(val);
-            v = Var.OfReg(val);
-        }
+        var val = NewVal(type);
+        if (init != null) ExprAs(init, type, val);
+        else EmitZero(val);
+        var v = Var.OfReg(val);
+        _scopes[_scopes.Count - 1][name] = v;
+        return v;
+    }
+
+    /// <summary>Declares a captured local (IlCellLocal): a new cell with the value of init.</summary>
+    private Var DeclareCell(string name, VType type, IlExpr? init)
+    {
+        var val = init == null ? ZeroTemp(type) : ExprAs(init, type, null);
+        var v = Cell(val);
         _scopes[_scopes.Count - 1][name] = v;
         return v;
     }
@@ -687,7 +666,8 @@ public sealed class FunctionCompiler
         return v;
     }
 
-    private int CellReg(Var v)
+    // The register of the cell of a captured local (a capture is loaded from the closure)
+    private int CellOf(Var v)
     {
         if (v.K == VarKind.Cell) return v.Reg;
         if (v.K == VarKind.Cap)
@@ -778,10 +758,15 @@ public sealed class FunctionCompiler
             if (Names.IsMade(v.Name)) return "";
             return v.Name;
         }
+        if (e is IlCellVar cell)
+        {
+            if (Names.IsMade(cell.Name)) return "";
+            return cell.Name;
+        }
         if (e is IlStaticField own) return own.Field.Owner == _className ? own.Field.Name : Names.Display(own.Field.Owner, own.Field.Name);
         if (e is IlField f)
         {
-            if (f.Recv is IlVar owner && owner.Name == Names.This) return f.Field.Name;
+            if (f.Recv is IlVar owner && owner.Name == Names.This || f.Recv is IlCellVar thisCell && thisCell.Name == Names.ThisCell) return f.Field.Name;
             string recv = TraceLabel(f.Recv);
             return recv == "" ? "" : recv + "." + f.Field.Name;
         }
@@ -823,6 +808,11 @@ public sealed class FunctionCompiler
             }
             Declare(local.Name, type, local.Init);
             if (local.Init != null) TraceValue(new IlVar(local.Name, null, local.Origin), local.Origin);
+        }
+        else if (s is IlCellLocal cell)
+        {
+            DeclareCell(cell.Name, _m.Map(cell.Type!), cell.Init);
+            if (cell.Init != null) TraceValue(new IlCellVar(cell.Name, cell.Type, cell.Origin), cell.Origin);
         }
         else if (s is IlAssign discard && discard.Target is IlVar dv && dv.Name == "_" && Lookup("_") == null)
         {
@@ -946,7 +936,7 @@ public sealed class FunctionCompiler
     {
         if (v.K == VarKind.Reg) return v.Val!;
         var cregs = new List<int>();
-        cregs.Add(CellReg(v));
+        cregs.Add(CellOf(v));
         return LoadPlace(Place.Make(v.Type, "field", 0, new Val(VType.OfCell(v.Type), cregs), null, null, 0, null), null);
     }
 
@@ -1040,9 +1030,9 @@ public sealed class FunctionCompiler
     private void Assign(IlExpr target, IlExpr value)
     {
         var tgt = target;
-        if (tgt is IlVar v)
+        if (tgt is IlVar || tgt is IlCellVar)
         {
-            var vr = Lookup(v.Name);
+            var vr = Lookup(VarName(tgt));
             if (vr != null)
             {
                 // Writes the result straight to the register of the local. An IL expression does nothing, and the code of each kind reads all of its operands
@@ -1060,19 +1050,22 @@ public sealed class FunctionCompiler
     private void WriteVar(Var v, Val val)
     {
         if (v.K == VarKind.Reg) Store(v.Val!, val);
-        else StoreCell(CellReg(v), v.Type, Convert(val, v.Type));
+        else StoreCell(CellOf(v), v.Type, Convert(val, v.Type));
     }
+
+    // The name of a local (IlVar) or of the cell of a captured one (IlCellVar)
+    private static string VarName(IlExpr e) => e is IlVar v ? v.Name : ((IlCellVar)e).Name;
 
     private Place PlaceOf(IlExpr e)
     {
-        if (e is IlVar v)
+        if (e is IlVar || e is IlCellVar)
         {
-            var vr = Lookup(v.Name);
+            var vr = Lookup(VarName(e));
             if (vr != null)
             {
                 if (vr.K == VarKind.Reg) return Place.Make(vr.Type, "local", 0, vr.Val, null, null, 0, null);
                 var cregs = new List<int>();
-                cregs.Add(CellReg(vr));
+                cregs.Add(CellOf(vr));
                 return Place.Make(vr.Type, "field", 0, new Val(VType.OfCell(vr.Type), cregs), null, null, 0, null);
             }
         }
@@ -1398,14 +1391,14 @@ public sealed class FunctionCompiler
             Emit(Op.LDNULL, v.Reg);
             return v;
         }
-        if (e is IlClosure c)
+        if (e is IlMakeClosure c)
         {
             if (to.Tag != VT.Func)
             {
                 _m.Fail.Internal(_f.Name + ": lambda as " + to.Display());
                 return BadVal();
             }
-            return Closure(c, to, dest);
+            return MakeClosure(c, to, dest);
         }
         if (e is IlMethodGroup g)
         {
@@ -1562,6 +1555,7 @@ public sealed class FunctionCompiler
             }
             return LoadPlace(PlaceOf(e), dest);
         }
+        if (e is IlCellVar) return LoadPlace(PlaceOf(e), dest);
         if (e is IlNewQueue nq)
         {
             var t = _m.Map(nq.Type);
@@ -1831,7 +1825,7 @@ public sealed class FunctionCompiler
             Emit(Op.CLONE, d0.Reg, src.Reg);
             return d0;
         }
-        if (e is IlClosure || e is IlMethodGroup)
+        if (e is IlMakeClosure || e is IlMethodGroup)
         {
             _m.Fail.Internal(_f.Name + ": delegate without a target type");
             return BadVal();
@@ -2471,7 +2465,7 @@ public sealed class FunctionCompiler
         var block = new IlBlock(stats);
         var ps = new List<VType>();
         foreach (var p in ft.Params) ps.Add(p);
-        Prologue(block, VType.OfClass(_className), names, ps, null, false);
+        Prologue(VType.OfClass(_className), names, ps, null, false);
         Block(block, false);
         Finish();
     }
@@ -2738,47 +2732,39 @@ public sealed class FunctionCompiler
         return CallTail(Op.CALLD, block, _m.TypeIndex(ft), ft.Ret!, dest);
     }
 
-    /// <summary>lambda: makes the body a separate function and puts the cells of the captured variables into the closure.</summary>
-    private Val Closure(IlClosure c, VType ft, Val? dest)
+    /// <summary>A function value: compiles the lifted function as a function of its own, and makes its closure over the cells the IL names.</summary>
+    private Val MakeClosure(IlMakeClosure c, VType ft, Val? dest)
     {
-        // Sorts by name (ordinal) (stable insertion sort)
-        var sorted = new List<string>();
-        foreach (var name in c.Free)
-        {
-            int at = sorted.Count;
-            while (at > 0 && string.CompareOrdinal(sorted[at - 1], name) > 0) at--;
-            sorted.Insert(at, name);
-        }
         var capInfo = new List<NamedType>();
         var capVars = new List<Var>();
-        foreach (var name in sorted)
+        for (int i = 0; i < c.Cells.Count; i++)
         {
-            var v = Lookup(name);
-            if (v != null)
+            var v = Lookup(c.Cells[i]);
+            if (v == null || v.K == VarKind.Reg)
             {
-                if (v.K == VarKind.Reg)
-                {
-                    _m.Fail.Internal(_f.Name + ": captured " + name + " is not in a cell");
-                    return BadVal();
-                }
-                capInfo.Add(new NamedType(name, v.Type));
-                capVars.Add(v);
+                _m.Fail.Internal(_f.Name + ": the captured " + c.Cells[i] + " is not a cell");
+                return BadVal();
             }
+            // The lifted function knows the cell by the name it captures it as
+            capInfo.Add(new NamedType(c.Fn.Captures[i], v.Type));
+            capVars.Add(v);
         }
-        // The name is the body the closure is written in, its number in that body, and a fingerprint of its own body (the key reload uses to map live closures to lambdas in the new version. tcsvm_reload.c)
+        // The name is the body the closure is made in, its number there, and a fingerprint of the function (the key reload uses to map live closures to
+        // the functions of the new version. tcsvm_reload.c)
         var hasher = new Hasher(ModuleBuilder.Version);
-        hasher.Bytes(new Utf8Bytes(IlNodes.Dump(c)));
+        hasher.Bytes(new Utf8Bytes(IlNodes.Dump(c.Fn)));
         var print = VBytes.Hex8(hasher.Finish().A);
-        var lambdaName = (_body != "" ? _body : _f.Name) + "<lambda" + c.Ordinal + ":" + print + ">";
+        var lambdaName = (_body != "" ? _body : _f.Name) + "<lambda" + c.Fn.Ordinal + ":" + print + ">";
         string file = _f.File;
         int line = _lastLine;
+        var fn = c.Fn;
         var index = _m.Request(lambdaName,
-            def => new FunctionCompiler(_m, def, _className).CompileLambda(c, ft, capInfo, file, line));
+            def => new FunctionCompiler(_m, def, _className).CompileLifted(fn, ft, capInfo, file, line));
         var cellTypes = new List<VType>();
         foreach (var ci in capInfo) cellTypes.Add(VType.OfCell(ci.Type));
         var block = Block(cellTypes);
         for (int i = 0; i < capVars.Count; i++)
-            Emit(Op.MOV, block + i, CellReg(capVars[i]));
+            Emit(Op.MOV, block + i, CellOf(capVars[i]));
         var d = dest != null ? dest : Temp(ft);
         Emit(Op.CLOSURE, d.Reg, block, index);
         return d;
@@ -2986,7 +2972,7 @@ public sealed class FunctionCompiler
     {
         if (i >= c.Args.Count) return VType.Void;
         var a = c.Args[i];
-        if (a is IlClosure || a is IlMethodGroup) return VType.Void;
+        if (a is IlMakeClosure || a is IlMethodGroup) return VType.Void;
         return TypeOf(a);
     }
 
@@ -3923,9 +3909,9 @@ public sealed class FunctionCompiler
     private void AssignTarget(IlExpr target, Val v)
     {
         if (target is IlVar uv && uv.Name == "_" && Lookup("_") == null) return;
-        if (target is IlVar tv)
+        if (target is IlVar || target is IlCellVar)
         {
-            var existing = Lookup(tv.Name);
+            var existing = Lookup(VarName(target));
             if (existing != null)
             {
                 WriteVar(existing, Convert(v, existing.Type));

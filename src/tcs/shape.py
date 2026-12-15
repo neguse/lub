@@ -120,7 +120,7 @@ LAYERS = {
                ["shared", "ast", "symbols", "program", "constants", "bound"]),
     "flow": (compiler("Flow.cs"), ["shared", "symbols", "bound"]),
     "assemble": (compiler("Assemble.cs"), ["shared", "symbols", "bound", "binder"]),
-    "lowering": (compiler("Instantiate.cs", "Desugar.cs", "Order.cs", "OrderTables.cs", "OrderCheck.cs", "ValueSemantics.cs", "CopyCheck.cs", "Equality.cs", "IlGen.cs", "IlCaptures.cs"),
+    "lowering": (compiler("Instantiate.cs", "Desugar.cs", "Order.cs", "OrderTables.cs", "OrderCheck.cs", "ValueSemantics.cs", "CopyCheck.cs", "Equality.cs", "IlGen.cs", "ClosureConversion.cs"),
                  ["shared", "symbols", "bound", "binder", "assemble", "il"]),
     "il": (compiler("Il.cs", "IlNodes.cs", "IlType.cs", "IlTyped.cs", "IlTyping.cs", "IlTypeCheck.cs", "IlOrderCheck.cs",
                     "IlLiterals.cs", "IlNames.cs", "IlEntry.cs"), ["shared"]),
@@ -651,9 +651,12 @@ PREDICATES = [
     ("builtins-by-number", "組み込みの操作は 1 つの表にあり、IL は表の操作を指し、VM と C は番号で結ぶ", True,
      lambda: find(layer("il"), r"\brecord\s+IlCall\s*\(\s*string\b") + find(EMITTERS, r"\bnew\s+LibCall\s*\(\s*\"", strings=True)
      + find(["src/tcs-vm/tcsvm_load.c"], r"tvm_intrinsics\[\w+\]\.name") + find(ALL_CS, r"\bIlBuiltins\b|\b(Intrinsic|IntrinsicNames|IntrinsicPrefixes)\(")),
-    ("closure-conversion", "closure conversion は lowering の pass で、IL の lambda は持ち上げた関数を指し、emitter は capture の cell を作らない", False,
+    ("closure-conversion", "closure conversion は lowering の pass で、IL の lambda は持ち上げた関数を指し、emitter は capture の cell を作らない", True,
      lambda: il_expressions_holding(r"\b(IlBlock|IlStat|IlStmt)\b")
-     + find(files(COMPILER, ".cs") + EMITTERS, r"\b(IlCaptures|NewCell|CellReg|BoxCapturedParameters|_captured\w*)\b")),
+     + find(files(COMPILER, ".cs") + EMITTERS, r"\b(IlCaptures|NewCell|CellReg|BoxCapturedParameters|_captured\w*)\b")
+     + ([] if find(LOWERING, r"\bclass\s+ClosureConversion\b") else ["no ClosureConversion pass in the lowering"])
+     + ([] if re.search(r"\n// Stages: to Explicit\npublic record BoundLambda\(", read(COMPILER + "/Bound.cs")) else ["BoundLambda is in the stage Lifted"])
+     + test_named("ACapturedLocal_IsACellThatTheFunctionValueCaptures")),
     ("value-semantics-pass", "value semantics の pass が accessor、要素の読み書き、変換、等価、copy を明示し、IL を作る段はそれらを決めない (place の property と要素、変換、等価の node を読まない)", True,
      lambda: find(compiler("IlGen.cs"), r"\b(PropertyPlace|IndexerPlace|BoundConversion|BoundConversionKind|RecordEq|RecordNe|ValueEq|ValueNe)\b")),
     ("value-semantics", "value semantics の pass が等価と copy を明示し、emitter は型から等価を選ばず、local の値の持ち方を初期値から選ばない (KeyValuePair は C でも key と value の struct)。"

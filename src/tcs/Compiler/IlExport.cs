@@ -813,7 +813,23 @@ public sealed class IlExporter
         if (!Verified(BoundStage.Ordered, ordered, BoundStage.Core, core) || !OrderHolds("order", ordered)) return null;
         var explicitForms = new ValueSemantics().Body(ordered);
         if (!Verified(BoundStage.Explicit, explicitForms, BoundStage.Ordered, ordered) || !OrderHolds("value semantics", explicitForms) || !CopiesHold(explicitForms)) return null;
-        return new IlGen(_il, body.File, body.Anchor).Block(explicitForms);
+        var functions = ClosureConversion.Convert(explicitForms, body.Lambdas.Count > 0);
+        if (body.Lambdas.Count > 0 && !Lifted(functions, explicitForms)) return null;
+        return new IlGen(_il, body.File, body.Anchor).Function(functions);
+    }
+
+    // Whether the functions closure conversion gave have the kinds of the stage Lifted and its exit form (ClosureConversion.Violation)
+    private bool Lifted(List<LoweredFunction> functions, BoundBlock input)
+    {
+        if (!VerifyStages) return true;
+        foreach (var f in functions)
+        {
+            if (!Verified(BoundStage.Lifted, f.Body, BoundStage.Explicit, f.Lambda == null ? input : null)) return false;
+        }
+        var broken = ClosureConversion.Violation(functions);
+        if (broken == "") return true;
+        _internal.Add(broken);
+        return false;
     }
 
     // Whether the tree a pass gave has the exit form of the order pass (OrderCheck): the value semantics pass replaces a node only by one of the same effect, so it keeps it

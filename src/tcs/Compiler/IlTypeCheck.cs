@@ -99,7 +99,7 @@ public static class IlTypeCheck
     {
         if (place == null || value == null || value.Ty == null) return null;
         // A closure and a method group take the delegate type of their place
-        if (value is IlClosure || value is IlMethodGroup) return null;
+        if (value is IlMakeClosure || value is IlMethodGroup) return null;
         if (Same(place, value.Ty)) return null;
         // `T` goes to a `T?` place through IlNullableWrap
         if (IsNullableValue(place) && !IsNullableValue(value.Ty)) return Show(value.Ty) + " goes to a place of " + Show(place) + " without a wrap";
@@ -137,8 +137,9 @@ public static class IlTypeCheck
     // An expression whose value is never null: a checked one, a new object, a function made here, and the receiver of the running method
     private static bool CannotBeNull(IlExpr e)
     {
-        if (e is IlNonNull || e is IlNewObj || e is IlClosure || e is IlMethodGroup) return true;
+        if (e is IlNonNull || e is IlNewObj || e is IlMakeClosure || e is IlMethodGroup) return true;
         if (e is IlVar v) return v.Name == Names.This;
+        if (e is IlCellVar cell) return cell.Name == Names.ThisCell;
         return false;
     }
 
@@ -359,7 +360,7 @@ public static class IlTypeCheck
             // A function or a Random a built-in calls is checked for null where it is given
             case BuiltinParam.Fn: return !CallNeedsCheck(arg) && (arg.Ty == null || Plain(arg.Ty).Kind == IlTypeKind.Func);
             // A way of comparing (ElementEquality) elements of one part, or a function of two elements
-            case BuiltinParam.Equality: return arg is IlLit way && way.Kind == IlLitKind.Int && !ElementOfParts(args[0]) || arg is IlMethodGroup || arg is IlClosure;
+            case BuiltinParam.Equality: return arg is IlLit way && way.Kind == IlLitKind.Int && !ElementOfParts(args[0]) || arg is IlMethodGroup || arg is IlMakeClosure;
             case BuiltinParam.Random: return !CallNeedsCheck(arg) && arg.Ty != null && Plain(arg.Ty).Kind == IlTypeKind.Random;
             case BuiltinParam.Elem: return Part(args, 0, arg);
             case BuiltinParam.Key: return Part(args, 0, arg);
@@ -493,9 +494,9 @@ internal sealed class IlPlaceWalk
             if (node is IlLocal local && local.Type == null && (local.Init == null ? local.Name != "_" : local.Init.Ty == null))
                 _found.Add(Where + ": local " + local.Name + " has no type");
         }
-        // A return inside a closure gives its value to that one, not to the method
+        // A return inside a lifted function gives its value to that one, not to the method
         var outer = Returns;
-        if (node is IlClosure closure) Returns = closure.Ty != null ? closure.Ty.Ret : null;
+        if (node is IlMakeClosure closure) Returns = closure.Ty != null ? closure.Ty.Ret : null;
         IlNodes.Each(node, _walk);
         Returns = outer;
     }
@@ -505,9 +506,9 @@ internal sealed class IlPlaceWalk
     {
         if (node is IlAssign a) Place(a.Target.Ty, a.Value, node);
         if (node is IlLocal declared) Place(declared.Type, declared.Init, node);
+        if (node is IlCellLocal cell) Place(cell.Type, cell.Init, node);
         if (node is IlTemp temp) Place(temp.Type, temp.Init, node);
         if (node is IlReturn ret) Place(Returns, ret.Value, node);
-        if (node is IlClosure closure && closure.Ty != null) Place(closure.Ty.Ret, closure.ExprBody, node);
         if (node is IlTernary ternary)
         {
             Place(ternary.Ty, ternary.T, node);

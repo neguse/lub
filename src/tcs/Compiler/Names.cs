@@ -210,6 +210,9 @@ public static class Names
     /// <summary>instance member の receiver の、IL の local の名前。`&lt;` を持つので、program の local の名前とは別である。</summary>
     public const string This = "<this>";
 
+    /// <summary>closure conversion が作る、関数値が `this` を読む cell の名前。</summary>
+    public const string ThisCell = "<cell this>";
+
     /// <summary>compiler が作る local (一時の値、compiler が作る関数の parameter) の名前: `&lt;` と role (`&lt;t3&gt;`)。program の local の名前とは別である。</summary>
     public static string Temp(string role) => "<" + role + ">";
 

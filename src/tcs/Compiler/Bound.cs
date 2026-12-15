@@ -167,6 +167,9 @@ public enum BoundStage
     Ordered,
     // ValueSemantics.cs: a property is read and written by calls of its accessors, and every copy of a value is a BoundCopy
     Explicit,
+    // ClosureConversion.cs: no function value is nested in a body. Each is a function of its own (LoweredFunction), made by BoundMakeClosure over the cells it captures,
+    // and a captured local is a cell (BoundCellDecl, CellPlace)
+    Lifted,
 }
 
 // The built-in operators, one entry for each pair of an operator and the type it works on
@@ -322,6 +325,9 @@ public interface Place : BoundExpr
 
 // A local variable, a parameter, or a temporary a lowering pass made
 public record LocalPlace(LocalSym Local, TypeSym Type, int Pos) : Place;
+// The variable a captured local is: the content of its cell (a cell this function declares, or one it captures)
+// Stages: from Lifted
+public record CellPlace(LocalSym Local, TypeSym Type, int Pos) : Place;
 // `this` of a struct: the variable the struct the method is called on is in (`this` of a class is ThisValue)
 public record ThisPlace(TypeSym Type, int Pos) : Place;
 // An instance field of an object of a class (an auto property is its field). Recv is the object
@@ -458,7 +464,12 @@ public record BoundTypeTest(BoundExpr E, TypeSym Target, TypeSym Type, int Pos) 
 // A function value: its parameters and its body, which is a body of its own nested in the body that makes the value. Making the value runs nothing.
 // The body reads and writes the locals of the bodies around it: it has the variables themselves, not their values, so it sees a later write and its writes are seen.
 // Two evaluations make two values that call the same function over the same variables
+// Stages: to Explicit
 public record BoundLambda(LambdaSym Lambda, List<LocalSym> Params, BoundBlock Body, TypeSym Type, int Pos) : BoundExpr;
+// A function value of the function lifted out of Lambda (ClosureConversion.cs), over the cells of this function that it captures, in the order it lists them.
+// Making it runs nothing
+// Stages: from Lifted
+public record BoundMakeClosure(LambdaSym Lambda, List<LocalSym> Cells, TypeSym Type, int Pos) : BoundExpr;
 // A static method the program declares, as a function value: the function that calls it, with the parameters and the result of Type.
 // OwnerArgs is the type arguments of the generic type that declares the method, and TypeArgs those of a generic method (each null when there is none)
 public record BoundMethodGroup(Symbol Method, List<TypeSym>? OwnerArgs, List<TypeSym>? TypeArgs, TypeSym Type, int Pos) : BoundExpr;
@@ -584,6 +595,10 @@ public record BoundBlock(List<BoundStat> Stats);
 // DeclaredType is the type the declaration shows (a `var` of a reference type has the annotation of its context)
 public record BoundLocalDecl(LocalSym Local, BoundExpr? Init, TypeSym DeclaredType, int Pos) : BoundStat;
 public record BoundExprStat(BoundExpr E, int Pos) : BoundStat;
+// The declaration of a captured local: a new cell, with the value of Init (the default value without one). Each time it runs it makes a new cell, so a function value
+// made in one iteration of a loop captures the variable of that iteration
+// Stages: from Lifted
+public record BoundCellDecl(LocalSym Local, BoundExpr? Init, TypeSym DeclaredType, int Pos) : BoundStat;
 public record BoundIf(BoundExpr Cond, BoundBlock Then, BoundBlock? Else, int Pos) : BoundStat;
 // Step is the increments of a `for`: it runs after the body and before the next test, also when the body continues. Null for a `while`
 // Stages: to Closed

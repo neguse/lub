@@ -176,11 +176,19 @@ public static class IlNodes
             var n = nIlIsPrimType;
             if (n.E != null) r.Add(n.E);
         }
-        else if (node is IlClosure nIlClosure)
+        else if (node is IlLifted nIlLifted)
         {
-            var n = nIlClosure;
+            var n = nIlLifted;
             if (n.Body != null) r.Add(n.Body);
-            if (n.ExprBody != null) r.Add(n.ExprBody);
+        }
+        else if (node is IlMakeClosure nIlMakeClosure)
+        {
+            var n = nIlMakeClosure;
+            if (n.Fn != null) r.Add(n.Fn);
+        }
+        else if (node is IlCellVar nIlCellVar)
+        {
+            var n = nIlCellVar;
         }
         else if (node is IlMethodGroup nIlMethodGroup)
         {
@@ -247,6 +255,11 @@ public static class IlNodes
         {
             var n = nIlClone;
             if (n.E != null) r.Add(n.E);
+        }
+        else if (node is IlCellLocal nIlCellLocal)
+        {
+            var n = nIlCellLocal;
+            if (n.Init != null) r.Add(n.Init);
         }
         else if (node is IlTemp nIlTemp)
         {
@@ -440,11 +453,18 @@ public static class IlNodes
             var n = nIlIsPrimType;
             if (n.E != null) f(n.E);
         }
-        else if (node is IlClosure nIlClosure)
+        else if (node is IlLifted nIlLifted)
         {
-            var n = nIlClosure;
+            var n = nIlLifted;
             if (n.Body != null) f(n.Body);
-            if (n.ExprBody != null) f(n.ExprBody);
+        }
+        else if (node is IlMakeClosure nIlMakeClosure)
+        {
+            var n = nIlMakeClosure;
+            if (n.Fn != null) f(n.Fn);
+        }
+        else if (node is IlCellVar)
+        {
         }
         else if (node is IlMethodGroup)
         {
@@ -511,6 +531,11 @@ public static class IlNodes
             var n = nIlClone;
             if (n.E != null) f(n.E);
         }
+        else if (node is IlCellLocal nIlCellLocal)
+        {
+            var n = nIlCellLocal;
+            if (n.Init != null) f(n.Init);
+        }
         else if (node is IlTemp nIlTemp)
         {
             var n = nIlTemp;
@@ -571,7 +596,9 @@ public static class IlNodes
         if (node is IlRefCast) return "IlRefCast";
         if (node is IlIsType) return "IlIsType";
         if (node is IlIsPrimType) return "IlIsPrimType";
-        if (node is IlClosure) return "IlClosure";
+        if (node is IlLifted) return "IlLifted";
+        if (node is IlMakeClosure) return "IlMakeClosure";
+        if (node is IlCellVar) return "IlCellVar";
         if (node is IlMethodGroup) return "IlMethodGroup";
         if (node is IlUpcast) return "IlUpcast";
         if (node is IlAs) return "IlAs";
@@ -587,6 +614,7 @@ public static class IlNodes
         if (node is IlClone) return "IlClone";
         if (node is IlBlock) return "IlBlock";
         if (node is IlLocal) return "IlLocal";
+        if (node is IlCellLocal) return "IlCellLocal";
         if (node is IlTemp) return "IlTemp";
         if (node is IlAssign) return "IlAssign";
         if (node is IlCallStat) return "IlCallStat";
@@ -734,10 +762,20 @@ public static class IlNodes
             var n = nIlIsPrimType;
             return "IlIsPrimType(" + Dump(n.E) + ", " + IlPrimTypeName(n.Type) + ")";
         }
-        if (node is IlClosure nIlClosure)
+        if (node is IlLifted nIlLifted)
         {
-            var n = nIlClosure;
-            return "IlClosure(" + Strs(n.Params) + ", " + Dump(n.Body) + ", " + Dump(n.ExprBody) + ")";
+            var n = nIlLifted;
+            return "IlLifted(" + Strs(n.Params) + ", " + Dump(n.Body) + ")";
+        }
+        if (node is IlMakeClosure nIlMakeClosure)
+        {
+            var n = nIlMakeClosure;
+            return "IlMakeClosure(" + Dump(n.Fn) + ")";
+        }
+        if (node is IlCellVar nIlCellVar)
+        {
+            var n = nIlCellVar;
+            return "IlCellVar(" + Str(n.Name) + ")";
         }
         if (node is IlMethodGroup nIlMethodGroup)
         {
@@ -815,6 +853,11 @@ public static class IlNodes
         {
             var n = nIlLocal;
             return "IlLocal(" + Str(n.Name) + ", " + Dump(n.Init) + ", " + TypeStr(n.Type) + ")";
+        }
+        if (node is IlCellLocal nIlCellLocal)
+        {
+            var n = nIlCellLocal;
+            return "IlCellLocal(" + Str(n.Name) + ", " + Dump(n.Init) + ", " + TypeStr(n.Type) + ")";
         }
         if (node is IlTemp nIlTemp)
         {
@@ -1011,7 +1054,7 @@ public static class IlNodes
 public sealed class IlHash
 {
     // The format of the hash: gen-ilnodes.py derives it from the records and from how it hashes them, so a change of either changes every hash
-    public const int Format = 464818659;
+    public const int Format = 1261721811;
     private readonly Hasher _h = new Hasher(Format);
     private readonly int _anchor;
     private readonly Dictionary<IlLabel, int> _labels = new Dictionary<IlLabel, int>();
@@ -1081,13 +1124,13 @@ public sealed class IlHash
         }
         if (node is IlBlock nIlBlock)
         {
-            _h.Int(40);
+            _h.Int(42);
             _h.Int(nIlBlock.Stats.Count);
             return;
         }
         if (node is IlLocal nIlLocal)
         {
-            _h.Int(41);
+            _h.Int(43);
             Str(nIlLocal.Name);
             _h.Int(nIlLocal.Init != null ? 1 : 0);
             Type(nIlLocal.Type);
@@ -1114,14 +1157,14 @@ public sealed class IlHash
         }
         if (node is IlReturn nIlReturn)
         {
-            _h.Int(48);
+            _h.Int(51);
             _h.Int(nIlReturn.Value != null ? 1 : 0);
             Pos(nIlReturn.Origin);
             return;
         }
         if (node is IlIf nIlIf)
         {
-            _h.Int(46);
+            _h.Int(49);
             _h.Int(nIlIf.Arms.Count);
             _h.Int(nIlIf.Else != null ? 1 : 0);
             Pos(nIlIf.Origin);
@@ -1129,13 +1172,13 @@ public sealed class IlHash
         }
         if (node is IlAssign nIlAssign)
         {
-            _h.Int(43);
+            _h.Int(46);
             Pos(nIlAssign.Origin);
             return;
         }
         if (node is IlCallStat nIlCallStat)
         {
-            _h.Int(44);
+            _h.Int(47);
             Pos(nIlCallStat.Origin);
             return;
         }
@@ -1293,21 +1336,33 @@ public sealed class IlHash
             Pos(nIlIsPrimType.Origin);
             return;
         }
-        if (node is IlClosure nIlClosure)
+        if (node is IlLifted nIlLifted)
         {
             _h.Int(26);
-            _h.Int(nIlClosure.Ordinal);
-            Strs(nIlClosure.Params);
-            _h.Int(nIlClosure.Body != null ? 1 : 0);
-            _h.Int(nIlClosure.ExprBody != null ? 1 : 0);
-            Strs(nIlClosure.Free);
-            Type(nIlClosure.Ty);
-            Pos(nIlClosure.Origin);
+            _h.Int(nIlLifted.Ordinal);
+            Strs(nIlLifted.Params);
+            Strs(nIlLifted.Captures);
+            return;
+        }
+        if (node is IlMakeClosure nIlMakeClosure)
+        {
+            _h.Int(27);
+            Strs(nIlMakeClosure.Cells);
+            Type(nIlMakeClosure.Ty);
+            Pos(nIlMakeClosure.Origin);
+            return;
+        }
+        if (node is IlCellVar nIlCellVar)
+        {
+            _h.Int(28);
+            Str(nIlCellVar.Name);
+            Type(nIlCellVar.Ty);
+            Pos(nIlCellVar.Origin);
             return;
         }
         if (node is IlMethodGroup nIlMethodGroup)
         {
-            _h.Int(27);
+            _h.Int(29);
             Ref(nIlMethodGroup.Method);
             Type(nIlMethodGroup.Ty);
             Pos(nIlMethodGroup.Origin);
@@ -1315,21 +1370,21 @@ public sealed class IlHash
         }
         if (node is IlUpcast nIlUpcast)
         {
-            _h.Int(28);
+            _h.Int(30);
             Type(nIlUpcast.Ty);
             Pos(nIlUpcast.Origin);
             return;
         }
         if (node is IlAs nIlAs)
         {
-            _h.Int(29);
+            _h.Int(31);
             Type(nIlAs.Ty);
             Pos(nIlAs.Origin);
             return;
         }
         if (node is IlStructCopy nIlStructCopy)
         {
-            _h.Int(30);
+            _h.Int(32);
             _h.Int(nIlStructCopy.Nullable ? 1 : 0);
             Type(nIlStructCopy.Ty);
             Pos(nIlStructCopy.Origin);
@@ -1337,14 +1392,14 @@ public sealed class IlHash
         }
         if (node is IlByRef nIlByRef)
         {
-            _h.Int(31);
+            _h.Int(33);
             Type(nIlByRef.Ty);
             Pos(nIlByRef.Origin);
             return;
         }
         if (node is IlNullableWrap nIlNullableWrap)
         {
-            _h.Int(32);
+            _h.Int(34);
             Type(nIlNullableWrap.Type);
             Type(nIlNullableWrap.Ty);
             Pos(nIlNullableWrap.Origin);
@@ -1352,28 +1407,28 @@ public sealed class IlHash
         }
         if (node is IlNullableHasValue nIlNullableHasValue)
         {
-            _h.Int(33);
+            _h.Int(35);
             Type(nIlNullableHasValue.Ty);
             Pos(nIlNullableHasValue.Origin);
             return;
         }
         if (node is IlNullableValue nIlNullableValue)
         {
-            _h.Int(34);
+            _h.Int(36);
             Type(nIlNullableValue.Ty);
             Pos(nIlNullableValue.Origin);
             return;
         }
         if (node is IlNullableGetOrDefault nIlNullableGetOrDefault)
         {
-            _h.Int(35);
+            _h.Int(37);
             Type(nIlNullableGetOrDefault.Ty);
             Pos(nIlNullableGetOrDefault.Origin);
             return;
         }
         if (node is IlLiftedBin nIlLiftedBin)
         {
-            _h.Int(36);
+            _h.Int(38);
             _h.Int((int)nIlLiftedBin.Op);
             Type(nIlLiftedBin.Ty);
             Pos(nIlLiftedBin.Origin);
@@ -1381,7 +1436,7 @@ public sealed class IlHash
         }
         if (node is IlLiftedUn nIlLiftedUn)
         {
-            _h.Int(37);
+            _h.Int(39);
             _h.Int((int)nIlLiftedUn.Op);
             Type(nIlLiftedUn.Ty);
             Pos(nIlLiftedUn.Origin);
@@ -1389,7 +1444,7 @@ public sealed class IlHash
         }
         if (node is IlCast nIlCast)
         {
-            _h.Int(38);
+            _h.Int(40);
             Ref(nIlCast.Type);
             Type(nIlCast.Ty);
             Pos(nIlCast.Origin);
@@ -1397,14 +1452,23 @@ public sealed class IlHash
         }
         if (node is IlClone nIlClone)
         {
-            _h.Int(39);
+            _h.Int(41);
             Type(nIlClone.Ty);
             Pos(nIlClone.Origin);
             return;
         }
+        if (node is IlCellLocal nIlCellLocal)
+        {
+            _h.Int(44);
+            Str(nIlCellLocal.Name);
+            _h.Int(nIlCellLocal.Init != null ? 1 : 0);
+            Type(nIlCellLocal.Type);
+            Pos(nIlCellLocal.Origin);
+            return;
+        }
         if (node is IlTemp nIlTemp)
         {
-            _h.Int(42);
+            _h.Int(45);
             Str(nIlTemp.Name);
             Type(nIlTemp.Type);
             Pos(nIlTemp.Origin);
@@ -1412,34 +1476,34 @@ public sealed class IlHash
         }
         if (node is IlLoop nIlLoop)
         {
-            _h.Int(47);
+            _h.Int(50);
             Label(nIlLoop.Label);
             Pos(nIlLoop.Origin);
             return;
         }
         if (node is IlScope nIlScope)
         {
-            _h.Int(49);
+            _h.Int(52);
             Pos(nIlScope.Origin);
             return;
         }
         if (node is IlLabeled nIlLabeled)
         {
-            _h.Int(50);
+            _h.Int(53);
             Label(nIlLabeled.Label);
             Pos(nIlLabeled.Origin);
             return;
         }
         if (node is IlLeave nIlLeave)
         {
-            _h.Int(51);
+            _h.Int(54);
             Label(nIlLeave.Label);
             Pos(nIlLeave.Origin);
             return;
         }
         if (node is IlCallOut nIlCallOut)
         {
-            _h.Int(52);
+            _h.Int(55);
             _h.Int(nIlCallOut.Targets.Count);
             Pos(nIlCallOut.Origin);
             return;

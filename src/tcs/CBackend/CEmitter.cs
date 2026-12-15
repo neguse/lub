@@ -29,7 +29,6 @@ public sealed class CEmitter
     private List<string> _pendingClosures = new List<string>();
     private List<string> _closureDecls = new List<string>();
     private const string ClosureDeclMarker = "/*__TCS2C_CLOSURE_DECLS__*/";
-    private HashSet<string> _capturedNames = new HashSet<string>();
     // The C function of the body being emitted, and how many lifted functions (closures, comparators) it has so far.
     // A lifted function is named from the two, so its name does not depend on the other bodies
     private string _body = "";
@@ -621,7 +620,6 @@ public sealed class CEmitter
         BeginBody(Names.CMethod(fact.ClassName, method.Name));
         _scopes.Clear();
         _scopeOrder.Clear();
-        if (method.Body != null) CaptureNamesIn(method.Body);
         PushScope();
         if (selfVar != null) AddVariable(Names.This, selfVar);
         for (int i = 0; i < _currentMethodFact.Parameters.Count; i++)
@@ -634,7 +632,6 @@ public sealed class CEmitter
         Line(Names.CMethod(fact.ClassName, method.Name) + "(" + ParameterList(_currentMethodFact) + ")");
         Line("{");
         _indent++;
-        BoxCapturedParameters();
         // An out parameter is a plain local in the body, and its value is written to the caller at each return. The caller's receiver is a stack temporary, so no write barrier is needed
         foreach (var parameter in _currentMethodFact.OutParameters)
             DeclareLocal(parameter.Name, parameter.Type, ZeroInit(parameter.Type));
@@ -662,6 +659,7 @@ public sealed class CEmitter
         switch (stat)
         {
             case IlLocal local: EmitLocal(local); break;
+            case IlCellLocal cell: EmitCellLocal(cell); break;
             case IlTemp temp: EmitLocal(new IlLocal(temp.Name, temp.Init, temp.Type, temp.Origin)); break;
             case IlAssign assign: EmitAssign(assign); break;
             case IlCallStat call:
@@ -710,18 +708,28 @@ public sealed class CEmitter
         DeclareLocal(local.Name, type, RenderAt(local.Init, type));
     }
 
-    // Declare a local (including foreach iteration variables). A name captured by a closure gets a new heap cell per declaration (a separate variable per iteration)
+    // Declare a captured local (IlCellLocal): a new heap cell each time it runs (a separate variable per iteration)
+    private void DeclareCell(string name, CType type, string value)
+    {
+        var cell = new Variable("c_" + Names.C(name) + "_" + _serial++, type);
+        cell.Boxed = true;
+        AddVariable(name, cell);
+        Line(type.CName + " *" + cell.CName + " = tcs_gc_new_cell(sizeof(*" + cell.CName + "), " + LayoutRef(type) + ");");
+        Line("*" + cell.CName + " = " + value + ";");
+    }
+
+    private void EmitCellLocal(IlCellLocal cell)
+    {
+        var type = _facts.Map(cell.Type!);
+        DeclareCell(cell.Name, type, cell.Init != null ? RenderAt(cell.Init, type) : ZeroInit(type));
+    }
+
+    // The name of a local (IlVar) or of the cell of a captured one (IlCellVar); null for any other expression
+    private static string? LocalName(IlExpr e) => e is IlVar v ? v.Name : e is IlCellVar c ? c.Name : null;
+
+    // Declare a local (including foreach iteration variables)
     private void DeclareLocal(string name, CType type, string value)
     {
-        if (_capturedNames.Contains(name))
-        {
-            var cell = new Variable("c_" + Names.C(name) + "_" + _serial++, type);
-            cell.Boxed = true;
-            AddVariable(name, cell);
-            Line(type.CName + " *" + cell.CName + " = tcs_gc_new_cell(sizeof(*" + cell.CName + "), " + LayoutRef(type) + ");");
-            Line("*" + cell.CName + " = " + value + ";");
-            return;
-        }
         var variable = new Variable("v_" + Names.C(name) + "_" + _serial++, type);
         AddVariable(name, variable);
         Line(type.CName + " " + variable.CName + " = " + value + ";");
@@ -734,9 +742,10 @@ public sealed class CEmitter
 
         switch (assign.Target)
         {
-            case IlVar variable:
+            case IlVar:
+            case IlCellVar:
                 {
-                    var target = Resolve(variable.Name);
+                    var target = Resolve(LocalName(assign.Target)!);
                     Line(target.Boxed ? "(*" + target.CName + ") = " + value + ";" : target.CName + " = " + value + ";");
                     // A capture cell is a heap object: a reference store marks the owner dirty
                     if (target.Boxed && NeedsBarrier(targetType)) Line("tcs_wb(" + target.CName + ");");
@@ -1112,7 +1121,8 @@ public sealed class CEmitter
         {
             case IlLit:
             case IlVar:
-            case IlClosure:
+            case IlCellVar:
+            case IlMakeClosure:
             case IlMethodGroup:
                 return true;
             case IlUpcast up:
@@ -1170,7 +1180,7 @@ public sealed class CEmitter
 
 
 
-    // Render with an explicit C cast if an upcast is needed. Closures can only be generated in a typed context (IlClosure has no parameter types)
+    // Render with an explicit C cast if an upcast is needed. Closures can only be generated in a typed context (IlMakeClosure has no parameter types)
     // A value as a value of a wider type: a box or a typed reference for object, a C cast for a class or an interface
     private string RenderUpcast(IlUpcast up)
     {
@@ -1229,7 +1239,7 @@ public sealed class CEmitter
     {
         if (place.Kind == CTypeKind.Closure)
         {
-            if (expr is IlClosure closure) return RenderClosure(closure, place);
+            if (expr is IlMakeClosure closure) return RenderMakeClosure(closure, place);
             // Passed by value, so no struct parameter copy (CopyTypes) is needed
             if (expr is IlMethodGroup group) return RenderStaticGroupThunk(group.Method.Owner, group.Method.Name, place);
         }
@@ -1294,9 +1304,10 @@ public sealed class CEmitter
         switch (expr)
         {
             case IlLit literal: return RenderLiteral(literal);
-            case IlVar variable:
+            case IlVar:
+            case IlCellVar:
                 {
-                    var cell = Resolve(variable.Name);
+                    var cell = Resolve(LocalName(expr)!);
                     if (cell.Boxed) return "(*" + cell.CName + ")";
                     return cell.CName;
                 }
@@ -1365,7 +1376,7 @@ public sealed class CEmitter
 
     private CType TypeOfPlace(IlExpr expr)
     {
-        if (expr is IlVar || expr is IlField || expr is IlStaticField || expr is IlIndex) return TypeOf(expr);
+        if (expr is IlVar || expr is IlCellVar || expr is IlField || expr is IlStaticField || expr is IlIndex) return TypeOf(expr);
         Fail.Internal("expression is not a place: " + IlNodes.Name(expr));
         return CType.Void;
     }
@@ -1902,7 +1913,7 @@ public sealed class CEmitter
 
     // ==== CEmitter.Lists.cs ====
     // Expand List.* (the List surface of TinySystem) into an inline loop per element type.
-    // Closures are typed with the caller's element type (IlClosure has no parameter types), and the return type is
+    // Closures are typed with the caller's element type (IlMakeClosure has no parameter types), and the return type is
     // inferred from the body. Sort is the runtime introsort plus a lifted comparison function per call site.
     // LINQ is not here, since TinySystem/Linq.cs is compiled as user code
 
@@ -2274,17 +2285,17 @@ public sealed class CEmitter
             return;
         }
         IlCall? tryGet = null;
-        IlVar? foundVar = null;
-        IlVar? valueVar = null;
+        string? foundVar = null;
+        string? valueVar = null;
         if (multi.Call is IlCall single
             && (single.Op == BuiltinOp.DictTryGet || single.Op == BuiltinOp.IntTryParse || single.Op == BuiltinOp.FloatTryParse)
             && multi.Targets.Count == 2
-            && multi.Targets[0] is IlVar first
-            && multi.Targets[1] is IlVar second)
+            && LocalName(multi.Targets[0]) != null
+            && LocalName(multi.Targets[1]) != null)
         {
             tryGet = single;
-            foundVar = first;
-            valueVar = second;
+            foundVar = LocalName(multi.Targets[0]);
+            valueVar = LocalName(multi.Targets[1]);
         }
         if (tryGet == null || foundVar == null || valueVar == null)
         {
@@ -2301,15 +2312,19 @@ public sealed class CEmitter
         if (Fail.Failed) return;
         var dictType = TypeOf(tryGet.Args[0]); var valueType = dictType.Element!;
 
-        var found = Resolve(foundVar.Name);
-        var value = Resolve(valueVar.Name);
+        var found = Resolve(foundVar);
+        var value = Resolve(valueVar);
         var dict = RenderExpr(tryGet.Args[0]);
         var fallbackTemp = Temp("fallback");
         Line($"{valueType.CName} {fallbackTemp} = " +
             $"{RenderAt(tryGet.Args[2], valueType)};");
-        Line($"{found.CName} = tcs_dict_tryget_or_fault({dict}, " +
+        // A captured local is the content of its cell (a heap object, so a reference written to it marks the cell)
+        var foundPlace = found.Boxed ? "(*" + found.CName + ")" : found.CName;
+        var valuePointer = value.Boxed ? value.CName : "&" + value.CName;
+        Line($"{foundPlace} = tcs_dict_tryget_or_fault({dict}, " +
             $"{DictKey(dictType.KeyType!, tryGet.Args[1])}, " +
-            $"&{value.CName}, &{fallbackTemp});");
+            $"{valuePointer}, &{fallbackTemp});");
+        if (value.Boxed && NeedsBarrier(valueType)) Line("tcs_wb(" + value.CName + ");");
     }
 
     private void EmitOutWrites()
@@ -2383,11 +2398,11 @@ public sealed class CEmitter
         return true;
     }
 
-    private void EmitTryParse(IlCall call, CType parsedType, IlVar foundVar, IlVar valueVar)
+    private void EmitTryParse(IlCall call, CType parsedType, string foundVar, string valueVar)
     {
         if (Fail.Failed) return;
-        var found = Resolve(foundVar.Name);
-        var value = Resolve(valueVar.Name);
+        var found = Resolve(foundVar);
+        var value = Resolve(valueVar);
         var text = RenderExpr(call.Args[0]);
         var fallback = RenderAt(call.Args[1], parsedType);
         var helper = CType.Same(parsedType, CType.I32) ? "tcs_try_parse_i32" : "tcs_try_parse_f32";
@@ -2873,37 +2888,6 @@ public sealed class CEmitter
 
     // ==== CEmitter.Closures.cs ====
 
-    // ---- closure: capture-by-variable (il-spec §7) ----
-    // The locals / params of a function (method / closure) that its closures capture are boxed into heap cells (T *).
-    // The names come from the IL (IlCaptures): start anew with the closures inside body
-    private void CaptureNamesIn(object? body)
-    {
-        _capturedNames = new HashSet<string>();
-        AddCapturedNames(body);
-    }
-
-    private void AddCapturedNames(object? body)
-    {
-        foreach (var name in IlCaptures.CapturedIn(body)) _capturedNames.Add(name);
-    }
-
-    private void BoxCapturedParameters()
-    {
-        var scope = _scopes[_scopes.Count - 1];
-        foreach (var key in _scopeOrder[_scopeOrder.Count - 1])
-        {
-            if (!_capturedNames.Contains(key)) continue;
-            var old = scope[key];
-            if (old.Boxed) continue;
-            var cell = new Variable($"c_{old.CName}", old.Type);
-            cell.Boxed = true;
-            Line($"{old.Type.CName} *{cell.CName} = " +
-                $"tcs_gc_new_cell(sizeof(*{cell.CName}), {LayoutRef(old.Type)});");
-            Line($"*{cell.CName} = {old.CName};");
-            scope[key] = cell;
-        }
-    }
-
     private void FlushPendingClosures()
     {
         foreach (var code in _pendingClosures) _output.Add(code);
@@ -2935,35 +2919,30 @@ public sealed class CEmitter
         return $"{closure.Element!.CName} (*{name})({parameters})";
     }
 
-    // IlClosure → lifted static function + cell bindings. A closure value is
+    // IlMakeClosure → the lifted function as a static function, and the closure over the cells the IL names. A closure value is
     // TcsClosure { fn, cells[] }
-    private string RenderClosure(IlClosure closure, CType target)
+    private string RenderMakeClosure(IlMakeClosure closure, CType target)
     {
+        var fn = closure.Fn;
         var targetParams = target.Parameters!;
-        if (closure.Params.Count != targetParams.Count)
+        if (fn.Params.Count != targetParams.Count)
         {
             Fail.Internal("closure arity mismatch with target type");
             return "";
         }
-        // The function is named by the body the closure is written in and its number there
+        // The function is named by the body the closure is made in and its number there
         if (_body == "") Fail.Internal("a closure is lifted outside a body");
-        var fnName = "tcs_closure" + closure.Ordinal + "_of_" + _body;
+        var fnName = "tcs_closure" + fn.Ordinal + "_of_" + _body;
         var outerBody = _body;
         var outerLifted = _bodyLifted;
         _body = fnName;
         _bodyLifted = 0;
-        // Captures = the enclosing boxed variables referenced by the closure body. Those referenced by nested closures are included too,
-        // since they are passed in through the lifted function's cells
-        var capturedNames = new List<string>();
         var capturedCells = new List<Variable>();
-        foreach (var name in closure.Free)
+        foreach (var name in closure.Cells)
         {
-            var cell = TryResolve(name);
-            if (cell != null && cell.Boxed)
-            {
-                capturedNames.Add(name);
-                capturedCells.Add(cell);
-            }
+            var cell = Resolve(name);
+            if (!cell.Boxed) Fail.Internal("the captured " + name + " is not a cell");
+            capturedCells.Add(cell);
         }
 
         // Emit the lifted function to a side buffer (does not pollute the current function)
@@ -2979,51 +2958,34 @@ public sealed class CEmitter
         Line($"static {target.Element!.CName}");
         var paramParts = new List<string>();
         paramParts.Add("void **cells");
-        for (var i = 0; i < closure.Params.Count; i++)
-            paramParts.Add($"{targetParams[i].CName} v_{Names.C(closure.Params[i])}_{i}");
+        for (var i = 0; i < fn.Params.Count; i++)
+            paramParts.Add($"{targetParams[i].CName} v_{Names.C(fn.Params[i])}_{i}");
         var paramList = string.Join(", ", paramParts);
         Line($"{fnName}({paramList})");
         Line("{");
         _indent++;
         PushScope();
-        for (var i = 0; i < closure.Params.Count; i++)
-            AddVariable(closure.Params[i],
-                new Variable($"v_{Names.C(closure.Params[i])}_{i}",
+        for (var i = 0; i < fn.Params.Count; i++)
+            AddVariable(fn.Params[i],
+                new Variable($"v_{Names.C(fn.Params[i])}_{i}",
                     targetParams[i]));
-        for (var i = 0; i < capturedNames.Count; i++)
+        for (var i = 0; i < fn.Captures.Count; i++)
         {
-            var name = capturedNames[i];
+            var name = fn.Captures[i];
             var outer = capturedCells[i];
             var cellVar = new Variable($"cell_{Names.C(name)}", outer.Type);
-            cellVar.Boxed = outer.Boxed;
+            cellVar.Boxed = true;
             Line($"{outer.Type.CName} *{cellVar.CName} = ({outer.Type.CName} *)cells[{i}];");
             AddVariable(name, cellVar);
         }
-        // Turn parameters / locals captured by closures inside this closure into cells, the same as
-        // for methods
-        var outerCaptured = _capturedNames;
-        CaptureNamesIn(closure.Body);
-        AddCapturedNames(closure.ExprBody);
-        BoxCapturedParameters();
-        if (closure.ExprBody != null)
-        {
-            if (CType.Same(target.Element, CType.Void))
-                Line($"{RenderExpr(closure.ExprBody)};");
-            else
-                Line($"return {RenderAt(closure.ExprBody, target.Element!)};");
-        }
-        else
-        {
-            var outerFact = _currentMethodFact;
-            var paramFacts = new List<ParameterFact>();
-            for (var i = 0; i < closure.Params.Count; i++)
-                paramFacts.Add(new ParameterFact(closure.Params[i], targetParams[i], null));
-            _currentMethodFact = new MethodFact("<closure>", fnName, true,
-                target.Element!, paramFacts, null!);
-            EmitStats(closure.Body!.Stats);
-            _currentMethodFact = outerFact;
-        }
-        _capturedNames = outerCaptured;
+        var outerFact = _currentMethodFact;
+        var paramFacts = new List<ParameterFact>();
+        for (var i = 0; i < fn.Params.Count; i++)
+            paramFacts.Add(new ParameterFact(fn.Params[i], targetParams[i], null));
+        _currentMethodFact = new MethodFact("<closure>", fnName, true,
+            target.Element!, paramFacts, null!);
+        EmitStats(fn.Body.Stats);
+        _currentMethodFact = outerFact;
         _body = outerBody;
         _bodyLifted = outerLifted;
         PopScope();
@@ -3041,7 +3003,7 @@ public sealed class CEmitter
         var make = new List<string>();
         var closTemp = Temp("closure");
         make.Add($"TcsClosure *{closTemp} = tcs_gc_new_closure(" +
-            $"(void *){fnName}, {capturedNames.Count}); ");
+            $"(void *){fnName}, {capturedCells.Count}); ");
         for (var i = 0; i < capturedCells.Count; i++)
             make.Add($"{closTemp}->cells[{i}] = (void *){capturedCells[i].CName}; ");
         return $"({{ {string.Join("", make)}{closTemp}; }})";
@@ -3486,16 +3448,17 @@ public sealed class CEmitter
     private string RenderOwnedStructPlace(IlExpr expr,
         List<string> setup, out string? owner)
     {
-        if (expr is IlVar v)
+        var name = LocalName(expr);
+        if (name != null)
         {
-            if (v.Name == Names.This && _structSelfOwner)
+            if (name == Names.This && _structSelfOwner)
             {
-                var selfPlace = RenderStructPlace(v);
+                var selfPlace = RenderStructPlace(expr);
                 owner = "v_owner";
                 return selfPlace;
             }
-            var varPlace = RenderStructPlace(v);
-            var cell = Resolve(v.Name);
+            var varPlace = RenderStructPlace(expr);
+            var cell = Resolve(name);
             owner = cell.Boxed ? cell.CName : null;
             return varPlace;
         }
@@ -3539,9 +3502,10 @@ public sealed class CEmitter
     // makes it a statement-expression and it is no longer an lvalue)
     private string RenderStructPlace(IlExpr expr)
     {
-        if (expr is IlVar v)
+        var name = LocalName(expr);
+        if (name != null)
         {
-            var variable = Resolve(v.Name);
+            var variable = Resolve(name);
             return variable.Boxed ? "(*" + variable.CName + ")" : variable.CName;
         }
         // An element is its slot. A struct value in a Dictionary is read only (C# rejects writes with CS1612)
@@ -3767,7 +3731,6 @@ public sealed class CEmitter
         _currentMethod = _currentMethodFact.Metadata;
         _scopes.Clear();
         _scopeOrder.Clear();
-        CaptureNamesIn(ctorBody);
         PushScope();
         for (int i = 0; i < parameters.Count; i++)
             AddVariable(parameters[i].Name,
@@ -3790,7 +3753,6 @@ public sealed class CEmitter
         Line($"{type.CName} *v_self = &self_value;");
         Line("void *v_owner = NULL; (void)v_owner;");
         _structSelfOwner = true;
-        BoxCapturedParameters();
         foreach (var field in st.Fields)
         {
             if (field.Init == null) continue;
@@ -3954,20 +3916,7 @@ public sealed class CEmitter
                 Line($"{Names.CInit(symbol)}({parameters})");
                 Line("{");
                 _indent++;
-                // this and the arguments captured by closures in the ctor (base arguments / field initializers / body)
-                // are boxed into cells, the same as for methods
-                _capturedNames = new HashSet<string>();
-                if (ctor != null)
-                {
-                    foreach (var a in ctor.BaseArgs) AddCapturedNames(a);
-                }
-                foreach (var f in cls.Fields)
-                {
-                    if (!f.IsStatic) AddCapturedNames(f.Init);
-                }
-                if (ctor != null) AddCapturedNames(ctor.Body);
                 AddVariable(Names.This, new Variable("object", CType.Ref(cls.Name)));
-                BoxCapturedParameters();
                 string? baseName = cls.BaseName;
                 if (baseName != null)
                 {
@@ -4573,16 +4522,17 @@ public sealed class CEmitter
             {
                 var targetExpr = multi.Targets[output];
                 output++;
-                if (targetExpr is IlVar target)
+                var target = LocalName(targetExpr);
+                if (target != null)
                 {
-                    if (target.Name == "_" && TryResolve(target.Name) == null)
+                    if (target == "_" && TryResolve(target) == null)
                     {
                         var discard = Temp("discard");
                         Line(type.CName + " " + discard + ";");
                         values.Add("&" + discard);
                         continue;
                     }
-                    Variable variable = Resolve(target.Name);
+                    Variable variable = Resolve(target);
                     values.Add(variable.Boxed ? variable.CName : "&" + variable.CName);
                     if (variable.Boxed && NeedsBarrier(type)) Line("tcs_wb(" + variable.CName + ");");
                 }
@@ -4605,17 +4555,18 @@ public sealed class CEmitter
             Line(hostCall + ";");
             return true;
         }
-        if (!(multi.Targets[0] is IlVar retTarget))
+        var retTarget = LocalName(multi.Targets[0]);
+        if (retTarget == null)
         {
             Fail.Internal("foreign return target must be a local");
             return true;
         }
-        if (retTarget.Name == "_" && TryResolve(retTarget.Name) == null)
+        if (retTarget == "_" && TryResolve(retTarget) == null)
         {
             Line(hostCall + ";");
             return true;
         }
-        Variable ret = Resolve(retTarget.Name);
+        Variable ret = Resolve(retTarget);
         Line(ret.Boxed ? "(*" + ret.CName + ") = " + hostCall + ";" : ret.CName + " = " + hostCall + ";");
         if (ret.Boxed && NeedsBarrier(returnType)) Line("tcs_wb(" + ret.CName + ");");
         return true;

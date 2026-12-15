@@ -63,6 +63,9 @@ public sealed class IlOrderCheck
             case IlLocal local:
                 if (local.Init != null) Whole(local.Init, s);
                 return;
+            case IlCellLocal cell:
+                if (cell.Init != null) Whole(cell.Init, s);
+                return;
             case IlTemp temp:
                 Whole(temp.Init, s);
                 return;
@@ -81,7 +84,7 @@ public sealed class IlOrderCheck
             case IlCallOut call:
                 foreach (var target in call.Targets)
                 {
-                    if (!(target is IlVar)) _found.Add(_where + ": a call writes a place that is not a local: " + IlNodes.Dump(s));
+                    if (!(target is IlVar || target is IlCellVar)) _found.Add(_where + ": a call writes a place that is not a local: " + IlNodes.Dump(s));
                 }
                 Whole(call.Call, s);
                 return;
@@ -180,11 +183,10 @@ public sealed class IlOrderCheck
     // An expression that is not the whole value of a statement does nothing, and neither does anything inside it. The body of a function value is a body of its own
     private void Operand(IlExpr e, object at)
     {
-        if (e is IlVar || e is IlLit) return;
-        if (e is IlClosure closure)
+        if (e is IlVar || e is IlCellVar || e is IlLit) return;
+        if (e is IlMakeClosure closure)
         {
-            if (closure.Body != null) Block(closure.Body);
-            if (closure.ExprBody != null) Whole(closure.ExprBody, closure);
+            Block(closure.Fn.Body);
             return;
         }
         if (IsOperation(e))
@@ -209,7 +211,7 @@ public sealed class IlOrderCheck
             if (IsStruct(field.Recv.Ty)) PlaceOperands(field.Recv, at);
             else Receiver(field.Recv, at);
         }
-        else if (!(place is IlVar || place is IlStaticField)) Operand(place, at);
+        else if (!(place is IlVar || place is IlCellVar || place is IlStaticField)) Operand(place, at);
     }
 
     private static IlExpr Unchecked(IlExpr recv)
@@ -217,10 +219,10 @@ public sealed class IlOrderCheck
         return recv is IlNonNull check ? check.E : recv;
     }
 
-    // A local, or a part of a struct that is in one
+    // A local (a captured one too), or a part of a struct that is in one
     private static bool IsLocal(IlExpr place)
     {
-        if (place is IlVar) return true;
+        if (place is IlVar || place is IlCellVar) return true;
         return place is IlField field && IsStruct(field.Recv.Ty) && IsLocal(field.Recv);
     }
 

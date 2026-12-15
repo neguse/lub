@@ -62,13 +62,13 @@ tcs/
     Order.cs             bound tree の上で、operand を評価する順と、null の receiver を見つける地点を決める。何かをする node (operation) を文の値の全体にし、それ以外の位置の operation を左から順に一時の変数に置く。compound assignment を read、演算、write に開き、値の位置の代入、out 引数を持つ呼び出し、文の並びを持つ式を文にする。必要な時だけ評価する operand に operation があれば、条件の位置では label の付いた文を抜ける jump に、ほかでは if が一時の変数に書く文にする。lambda の body は、外側の body に入れ子の body として同じ規則で order する。struct の値が変数 (その場で書き換わる格納場所) か値かで読む時点を分け、変数に対する method の呼び出しと field への代入は、場所を見つける値 (object、配列と添字) を先に評価する。分解 (deconstruction)、`??=`、HashSet の初期化子もここで文に開く
     ValueSemantics.cs    order を通した bound tree の上で、値について C# がすることを明示する: property の読み書きを accessor の呼び出し (BoundGet、BoundSet) に、変換を種類ごとの node (BoundBox、BoundNumConvert など) に、List と Dictionary の要素の読み書きを runtime の操作に、record と struct の等価を型の等価の member の呼び出しにし、要素を比べる組み込みの操作に比べ方の引数を足し、struct の値を copy する地点 (il-spec §10) に BoundCopy を置く。IL の IlStructCopy は、ここが置いた BoundCopy と、method group を呼ぶ closure の parameter の copy (IlGen.cs) から出る
     CopyCheck.cs         value semantics の出口の形の検査: struct の値は copy する地点のどれでも自分だけの値 (BoundCopy か新しい値) である
+    ClosureConversion.cs value semantics を通した bound tree の関数値を、それぞれ自分の関数 (LoweredFunction) に持ち上げ、関数値を捕捉する cell の上の closure (BoundMakeClosure) にする。関数値が使う local は cell (宣言 BoundCellDecl、読み書き CellPlace) で、捕捉される parameter は関数の先頭で cell に写す。関数値の無い body は歩かない
     Equality.cs          record と struct の等価の member (op_Equality、op_Inequality) の IL の本体: member を layout の順に EqualityComparer<T>.Default の決まりで比べる
     Il.cs                IL の型。entity を指す node は symbol への参照 (IlRef) を持ち、IlNames.cs が作る。名前の text は Names.cs (名前の text を作る唯一の module。C# の表示、host の名前、C の識別子) が作る。IlType.cs (IL の型)、IlTyping.cs (operand から型が決まる式)、IlLiterals.cs (literal と数の text)、IlNames.cs、LocalNames.cs (IL の名前の決まり) は道具
     IlGen.cs             order と copy を通した bound tree から IL を作る。IL と型から IL の形を決める道具 (組み込みの呼び出し、型の test、text、既定値、cast) もここにある
     IlNodes.cs、IlTyped.cs  IL の node の子の列挙、診断用のテキスト、木の hash、型と位置を替えた写し (gen-ilnodes.py が Il.cs から作る。古いとテスト tools.gen-ilnodes が落ちる)
     IlTypeCheck.cs       export した IL が IL の決まり (式と local の型、演算の operand の型、値が入る場所の型、参照を辿る受け手の null の検査) に合うことの検査
     IlOrderCheck.cs      export した IL が operand を評価する順に依らないことの検査: 文は operation を高々 1 つ、その値の全体として行い、operand は何もしない (il-spec §4)
-    IlCaptures.cs        closure が外から捕捉する変数の名前
     IlEntry.cs           program の entry (static void Main() を持つ class) を決める
     IlExport.cs          tcs c と tcs vm への入力 (型ごとの metadata と本文の IL)
     Assemble.cs          program が持つ generic の閉じた instance (型と method の symbol) を、body の要約 (BodySummary.cs) だけを読んで lowering の前に全部作り、型引数ごとに形の無い使い方を断る

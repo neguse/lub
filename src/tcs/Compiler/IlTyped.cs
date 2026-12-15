@@ -35,7 +35,8 @@ public static class IlTyped
         if (e is IlRefCast nIlRefCast) return nIlRefCast with { Ty = ty };
         if (e is IlIsType nIlIsType) return nIlIsType with { Ty = ty };
         if (e is IlIsPrimType nIlIsPrimType) return nIlIsPrimType with { Ty = ty };
-        if (e is IlClosure nIlClosure) return nIlClosure with { Ty = ty };
+        if (e is IlMakeClosure nIlMakeClosure) return nIlMakeClosure with { Ty = ty };
+        if (e is IlCellVar nIlCellVar) return nIlCellVar with { Ty = ty };
         if (e is IlMethodGroup nIlMethodGroup) return nIlMethodGroup with { Ty = ty };
         if (e is IlUpcast nIlUpcast) return nIlUpcast with { Ty = ty };
         if (e is IlAs nIlAs) return nIlAs with { Ty = ty };
@@ -81,7 +82,8 @@ public static class IlTyped
         if (e is IlRefCast nIlRefCast) return nIlRefCast with { Origin = origin };
         if (e is IlIsType nIlIsType) return nIlIsType with { Origin = origin };
         if (e is IlIsPrimType nIlIsPrimType) return nIlIsPrimType with { Origin = origin };
-        if (e is IlClosure nIlClosure) return nIlClosure with { Origin = origin };
+        if (e is IlMakeClosure nIlMakeClosure) return nIlMakeClosure with { Origin = origin };
+        if (e is IlCellVar nIlCellVar) return nIlCellVar with { Origin = origin };
         if (e is IlMethodGroup nIlMethodGroup) return nIlMethodGroup with { Origin = origin };
         if (e is IlUpcast nIlUpcast) return nIlUpcast with { Origin = origin };
         if (e is IlAs nIlAs) return nIlAs with { Origin = origin };
@@ -102,6 +104,7 @@ public static class IlTyped
     public static IlStat WithOrigin(IlStat s, IlPos? origin)
     {
         if (s is IlLocal nIlLocal) return nIlLocal with { Origin = origin };
+        if (s is IlCellLocal nIlCellLocal) return nIlCellLocal with { Origin = origin };
         if (s is IlTemp nIlTemp) return nIlTemp with { Origin = origin };
         if (s is IlAssign nIlAssign) return nIlAssign with { Origin = origin };
         if (s is IlCallStat nIlCallStat) return nIlCallStat with { Origin = origin };
