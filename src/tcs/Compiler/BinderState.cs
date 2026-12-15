@@ -198,6 +198,15 @@ public sealed class BinderState : TempSource
     public List<BoundStat>? Declared;
     // The position of the outermost expression of the `?.` chain being bound
     public int ChainPos;
+    // Where the body names a static Main, and whether it calls GC.Collect outside its lambdas (BoundBody)
+    public List<EntryReference> EntryReferences = new List<EntryReference>();
+    public bool Collects;
+
+    /// <summary>at が method m を名指す。m が static な Main なら、body の entry の参照として覚える (試しの bind のものは覚えない)。</summary>
+    public void NamesMethod(Symbol m, Syntax at)
+    {
+        if (Quiet == 0 && m.Kind == SymKind.Method && m.IsStatic && m.Builtin == "" && m.Name == "Main") EntryReferences.Add(new EntryReference(m, Pos(at)));
+    }
     // Where the body being bound starts, in its file: the anchor the positions of its nodes are relative to (BoundPos)
     public int Anchor;
     // The file of the syntax being bound: of the body, or of the declaration whose initial value or default value is being bound

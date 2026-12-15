@@ -26,7 +26,7 @@ sealed class Finding
 // What the subset leaves out. The binder looks at a construct for it where it binds it, from what it just decided about it (its type, its symbol, its operands).
 // The facts about types are in Subset.cs. What it finds is added to the diagnostics when binding ends (Program). What depends on the rest of the program is decided then:
 // an `out` argument (a lambda further on may capture the local), a string.CompareOrdinal call (the comparison it is an operand of is bound after it),
-// a local that holds a double (reported once on a line), and a reference to a Main that collects.
+// and a local that holds a double (reported once on a line).
 // What is found while binding is written in the file being bound (BinderState.File); what is decided at the end is reported in the file it was found in
 public sealed class SubsetChecks
 {
@@ -36,10 +36,6 @@ public sealed class SubsetChecks
     private readonly List<Finding> _found = new List<Finding>();
     // Program is adding the findings to the diagnostics: what is decided then is reported there
     private bool _deciding;
-    // References to methods named Main (the method, and the report the reference gives if that Main collects), and the methods whose body calls GC.Collect()
-    private readonly List<Symbol> _mainRefs = new List<Symbol>();
-    private readonly List<Diagnostic> _mainRefsAt = new List<Diagnostic>();
-    private readonly List<Symbol> _collecting = new List<Symbol>();
     // string.CompareOrdinal calls that are operands of a comparison with 0, and their files. A call is told from the other calls of its file by its first and last tokens
     private readonly List<CallSyntax> _comparedWithZero = new List<CallSyntax>();
     private readonly List<SourceFile> _comparedFiles = new List<SourceFile>();
@@ -58,17 +54,10 @@ public sealed class SubsetChecks
     /// <summary>今までに見つけたものの数。式を bind する前に取り、式について見つけたものを、その部分について見つけたものの前に置くのに使う。</summary>
     public int Mark() => _found.Count;
 
-    public int MainMark() => _mainRefs.Count;
-
     /// <summary>bind し直す引数について見つけたものを捨てる。</summary>
-    public void Truncate(int found, int main)
+    public void Truncate(int found)
     {
         while (_found.Count > found) _found.RemoveAt(_found.Count - 1);
-        while (_mainRefs.Count > main)
-        {
-            _mainRefs.RemoveAt(_mainRefs.Count - 1);
-            _mainRefsAt.RemoveAt(_mainRefsAt.Count - 1);
-        }
     }
 
     private void Found(Diagnostic d)
@@ -137,14 +126,6 @@ public sealed class SubsetChecks
             if (d.File == file && d.Line == line && d.Message.StartsWith("unsupported syntax: DoubleType")) return true;
         }
         return false;
-    }
-
-    /// <summary>名前 at が、Main という名前の method s を指す。</summary>
-    public void MainReference(Symbol s, Syntax at)
-    {
-        if (s.Kind != SymKind.Method || s.Builtin != "" || s.Name != "Main") return;
-        _mainRefs.Add(s);
-        _mainRefsAt.Add(Diagnostic.Of(Refusal.Syntax("CallToCollectingMain", Reason.Runtime, Outputs.C), _b.File!.Source, _b.File.Pos(at)));
     }
 
     // ---- Checks: operators ----
@@ -552,7 +533,6 @@ public sealed class SubsetChecks
         // Only a call written as one has a method chosen (`with` has none)
         if (m != null && args != null && call is CallSyntax written) Method(written, m, args, recvType);
         Double(call, type, null, args != null ? args.TypeArgs : null);
-        if (m != null) MainReference(m, call);
     }
 
     // A call, after overload resolution chose its method and converted its arguments
@@ -564,16 +544,9 @@ public sealed class SubsetChecks
         // Runtime, C output only: the collection of the C output knows only those locals. The VM saves its frames, whose registers are roots
         if (m.Builtin == "GC.Collect")
         {
-            Symbol? method = null;
-            bool main = false;
-            if (_b.Member != null && _c.DeclOf(_b.Member) is MethodSyntax declared)
-            {
-                method = _b.Member;
-                main = declared.Name == "Main" && (declared.Mods & Mods.Static) != 0;
-            }
-            bool topLevel = method == null && _b.Type == null;
+            bool main = _b.Member != null && _c.DeclOf(_b.Member) is MethodSyntax declared && declared.Name == "Main" && (declared.Mods & Mods.Static) != 0;
+            bool topLevel = _b.Member == null && _b.Type == null;
             if (_b.Lambda != null || !(topLevel || main)) Report(Refusal.Syntax("GcCollectOutsideMain", Reason.Runtime, Outputs.C), call);
-            else if (method != null && !_collecting.Contains(method)) _collecting.Add(method);
         }
         bool later = m.Builtin == "String.CompareOrdinal";
         bool user = m.Kind == SymKind.Method && m.Builtin == "" && m.Owner != null && !m.Owner.IsRef && call.Args != null;
@@ -676,11 +649,6 @@ public sealed class SubsetChecks
         {
             if (t.IsRef || _c.File(t.Decl).IsLibrary) continue;
             CheckTypeDeclaration(t);
-        }
-        // A Main that collects runs with no caller below it: a caller would hold references the collection of the C output does not know
-        for (int i = 0; i < _mainRefs.Count; i++)
-        {
-            if (_collecting.Contains(_mainRefs[i])) Found(_mainRefsAt[i]);
         }
     }
 

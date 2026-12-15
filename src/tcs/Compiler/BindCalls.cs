@@ -109,7 +109,7 @@ public sealed class CallBinder
         {
             int diagMark = _c.Diags.Items.Count;
             int foundMark = _b.Checks.Mark();
-            int mainMark = _b.Checks.MainMark();
+            int entryMark = _b.EntryReferences.Count;
             int refused = _b.Refused != null ? _b.Refused.Count : 0;
             bool refusedHere = _b.RefusedHere;
             args = new ArgList(e, null);
@@ -126,7 +126,8 @@ public sealed class CallBinder
             {
                 _c.Diags.Truncate(diagMark);
                 // The arguments are bound again: what the first binding noted about them, made and refused goes with its diagnostics
-                _b.Checks.Truncate(foundMark, mainMark);
+                _b.Checks.Truncate(foundMark);
+                while (_b.EntryReferences.Count > entryMark) _b.EntryReferences.RemoveAt(_b.EntryReferences.Count - 1);
                 _b.DropTemps(argTemps);
                 if (_b.Refused != null)
                 {
@@ -169,6 +170,8 @@ public sealed class CallBinder
             recvFirst = false;
         }
         OrderTemps(args, recvTemps, argTemps, recvFirst);
+        _b.NamesMethod(m, e);
+        if (m.Builtin == "GC.Collect" && _b.Lambda == null && _b.Quiet == 0) _b.Collects = true;
         if (_b.Checks.Checking(e)) _b.Checks.Call(e, m, args, receiver != null ? recvOp.Type : null, ret);
         return chain != null ? _b.Access.Continue(chain, built) : built;
     }

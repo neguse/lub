@@ -625,11 +625,11 @@ public sealed class Conversions
         else if (found.Kind != SymKind.Method || !found.IsStatic || found.Builtin != "" || found.Owner == null || found.Owner.IsRef) _b.Refuse("method group", at);
         else if (found.TypeParams != null && found.TypeParams.Count > 0 && typeArgs == null) _b.Refuse("method group of a generic method without type arguments", at);
         else built = new BoundMethodGroup(found, OwnerArgs(found, named is MemberAccessSyntax && group.Recv != null ? group.Recv.Type : null), typeArgs, del, origin);
+        _b.NamesMethod(found, at);
         if (_b.Checks.Checking(at))
         {
             // The name of a method has its symbol from here on
             _b.Checks.TypeArguments(at, typeArgs);
-            _b.Checks.MainReference(found, at);
             _b.Checks.DoubleType(at, del);
         }
         if (built == null) built = new BoundBad(del, origin);

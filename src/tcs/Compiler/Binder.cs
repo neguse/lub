@@ -238,6 +238,8 @@ public sealed class Binder
         _b.MemberSyntax = member;
         _b.ChainPos = BoundPos.None;
         _b.Anchor = anchor != null ? _b.File!.Pos(anchor) : 0;
+        _b.EntryReferences = new List<EntryReference>();
+        _b.Collects = false;
         _b.Exprs.Reset();
     }
 
@@ -250,6 +252,8 @@ public sealed class Binder
             foreach (var r in _b.Refused) _refused.Add(r);
         }
         var body = new BoundBody(_b.Refusals > _b.BodyRefusals ? null : block, _b.Temps.Count, _b.File != null ? _b.File.Source : null, _b.Anchor);
+        body.EntryReferences = _b.EntryReferences;
+        body.Collects = _b.Collects;
         LocalFacts.Of(body, parameters);
         return body;
     }

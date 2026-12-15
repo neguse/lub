@@ -83,8 +83,38 @@ public sealed class Assemble
         instances.Report = a._diagnostics;
         var emitted = Emitted(files, usedLibraries);
         if (instances.Any) a.Run(emitted, program, places);
+        a.CollectingEntries();
         instances.Freeze();
         return new ProgramSet(instances, a._diagnostics, emitted);
+    }
+
+    // A Main whose body collects (GC.Collect in the frame of the entry, which the C output can collect in) runs with nothing below it:
+    // a caller's references would not be roots of that collection. So no body of the program names it (E14: Runtime, C output only).
+    // These are the binder's facts of each body (BoundBody.EntryReferences, Collects), which a body without a tree has too
+    private void CollectingEntries()
+    {
+        var collecting = new HashSet<Symbol>();
+        foreach (var kv in _bodies.Of)
+        {
+            var m = kv.Key;
+            if (m.Kind == SymKind.Method && m.IsStatic && m.Name == "Main" && kv.Value.Collects) collecting.Add(m);
+        }
+        if (collecting.Count == 0) return;
+        foreach (var body in _bodies.Of.Values) NamesCollectingEntry(body, collecting);
+        foreach (var body in _bodies.Getters.Values) NamesCollectingEntry(body, collecting);
+        foreach (var body in _bodies.Setters.Values) NamesCollectingEntry(body, collecting);
+        foreach (var body in _bodies.Initials.Values) NamesCollectingEntry(body, collecting);
+        foreach (var body in _bodies.Defaults.Values) NamesCollectingEntry(body, collecting);
+        if (_bodies.TopLevel != null) NamesCollectingEntry(_bodies.TopLevel, collecting);
+    }
+
+    private void NamesCollectingEntry(BoundBody body, HashSet<Symbol> collecting)
+    {
+        if (body.File == null || body.File.IsRef || body.File.IsLibrary) return;
+        foreach (var r in body.EntryReferences)
+        {
+            if (collecting.Contains(r.Main)) _diagnostics.Add(Diagnostic.Of(Refusal.Syntax("CallToCollectingMain", Reason.Runtime, Outputs.C), body.File, body.Anchor + r.Pos));
+        }
     }
 
     /// <summary>宣言を IL に出す file: program が使う library、次に program の source (--ref の宣言と、使わない library は出さない)。</summary>

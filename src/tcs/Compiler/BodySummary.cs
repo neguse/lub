@@ -56,24 +56,23 @@ public sealed class BodySummary
 {
     // In the order the substitution of the body (Instantiator) meets them; a type the body has more than once is there once, where it is first
     public readonly List<GenericUse> Uses;
-    // The body names a static method called Main (a call, or a method as a function value): the entry point C# takes
-    public readonly bool ReferencesEntry;
-    // The body calls GC.Collect
+    // The binder's facts about the entry (BoundBody.EntryReferences, BoundBody.Collects), which assemble reads beside the uses
+    public readonly List<EntryReference> EntryReferences;
     public readonly bool Collects;
     private bool _hashed;
     private Hash128 _hash;
 
-    private BodySummary(List<GenericUse> uses, bool referencesEntry, bool collects)
+    private BodySummary(List<GenericUse> uses, List<EntryReference> entryReferences, bool collects)
     {
         Uses = uses;
-        ReferencesEntry = referencesEntry;
+        EntryReferences = entryReferences;
         Collects = collects;
     }
 
     // The format of UsesHash: change it when what is hashed changes
-    private const int Format = 2;
+    private const int Format = 3;
 
-    /// <summary>H(Uses, ReferencesEntry, Collects): assemble が body から読むものの hash。必要なときに作る。</summary>
+    /// <summary>H(Uses, EntryReferences, Collects): assemble が body から読むものの hash。必要なときに作る。</summary>
     public Hash128 UsesHash
     {
         get
@@ -157,7 +156,12 @@ public sealed class BodySummary
             }
             h.Int(u.Pos);
         }
-        h.Int(ReferencesEntry ? 1 : 0);
+        h.Int(EntryReferences.Count);
+        foreach (var r in EntryReferences)
+        {
+            Member(h, r.Main);
+            h.Int(r.Pos);
+        }
         h.Int(Collects ? 1 : 0);
         return h.Finish();
     }
@@ -193,12 +197,12 @@ public sealed class BodySummary
         foreach (var t in list) h.Hash(t.Id);
     }
 
-    /// <summary>木 body (binder が作った段の木) の要約。</summary>
-    public static BodySummary Of(BoundBlock body)
+    /// <summary>木 body (binder が作った段の木) の要約。entryReferences と collects は、binder がその body について書いたこと。</summary>
+    public static BodySummary Of(BoundBlock body, List<EntryReference> entryReferences, bool collects)
     {
         var walk = new UseWalk();
         walk.Block(body);
-        return new BodySummary(walk.Uses, walk.ReferencesEntry, walk.Collects);
+        return new BodySummary(walk.Uses, entryReferences, collects);
     }
 
     // Whether a type names a type parameter, or a generic type the program declares (a tuple is one: a ValueTuple), anywhere in it
@@ -223,8 +227,6 @@ public sealed class BodySummary
 public sealed class UseWalk
 {
     public readonly List<GenericUse> Uses = new List<GenericUse>();
-    public bool ReferencesEntry;
-    public bool Collects;
     // The types recorded so far (a type is recorded where it is first met)
     private HashSet<TypeSym>? _types;
     // The start of the statement being walked
@@ -451,7 +453,6 @@ public sealed class UseWalk
                 if (call.Recv.Type.Kind == TypeKind.TypeParam) Uses.Add(new ConstrainedCallUse(call.Recv.Type, call.Method, At(call.Pos)));
             }
             else Static(call.Method, call.OwnerArgs, call.TypeArgs, call.Pos);
-            if (IsEntry(call.Method)) ReferencesEntry = true;
         }
         else if (e is BoundBinary binary)
         {
@@ -503,7 +504,6 @@ public sealed class UseWalk
             if (builtin.Recv != null) Expr(builtin.Recv);
             Exprs(builtin.Args);
             Type(builtin.Type);
-            if (builtin.Method.Builtin == "GC.Collect") Collects = true;
             if (builtin.Recv != null && builtin.Recv.Type.Kind == TypeKind.TypeParam) Uses.Add(new ConstrainedCallUse(builtin.Recv.Type, builtin.Method, At(builtin.Pos)));
             if ((builtin.Method.Builtin == "String.Join" || builtin.Method.Builtin == "String.JoinAny") && builtin.Args.Count == 2 && builtin.Args[1].Type.ContainsTypeParam())
                 Uses.Add(new JoinUse(builtin.Args[1].Type, At(builtin.Pos)));
@@ -594,7 +594,6 @@ public sealed class UseWalk
         {
             Static(group.Method, group.OwnerArgs, group.TypeArgs, group.Pos);
             Type(group.Type);
-            if (IsEntry(group.Method)) ReferencesEntry = true;
         }
         else if (e is BoundTuple tuple)
         {
@@ -723,7 +722,6 @@ public sealed class UseWalk
         else Uses.Add(new ConvertUse(conv.Kind, conv.E.Type, conv.Type, At(conv.Pos)));
     }
 
-    private static bool IsEntry(Symbol m) => m.Name == "Main" && m.IsStatic && m.Builtin == "";
 
     private static bool IsEquality(BoundBinaryOp op)
     {

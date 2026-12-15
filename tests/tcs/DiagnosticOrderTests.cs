@@ -170,4 +170,26 @@ public class DiagnosticOrderTests
             ],
             result.Errors);
     }
+
+    // A C# error does not hide what assemble refuses elsewhere: a call of a Main that collects is reported beside it
+    [Fact]
+    public void ACSharpError_DoesNotHideWhatAssembleRefuses()
+    {
+        var result = Checker.Check(["""
+            using System;
+            public static class P
+            {
+                public static void Main() { GC.Collect(); }
+                public static void Again() { Main(); }
+                public static int Bad() { string s = 1; return 0; }
+            }
+            """]);
+
+        Assert.Equal(
+            [
+                "(5,34): error TCS1001: unsupported syntax: CallToCollectingMain",
+                "(6,42): error CS0029: Cannot implicitly convert type 'int' to 'string'",
+            ],
+            result.Errors);
+    }
 }
