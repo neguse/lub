@@ -171,7 +171,7 @@ public class NodeFamilyTests
                 public static void Main() { }
             }
             """);
-        var core = new Desugar(c.Interner).Body(Body(c, "F"));
+        var core = new Desugar(c.Declarations!.Interner).Body(Body(c, "F"));
         var ordered = new Order(false).Body(core);
         Assert.Equal("", CopyCheck.Violation(new ValueSemantics().Body(ordered)));
         Assert.Equal("the initial value of t of a struct is not a value of its own: LocalPlace", CopyCheck.Violation(ordered));
