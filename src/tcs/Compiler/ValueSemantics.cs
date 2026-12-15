@@ -5,6 +5,7 @@ namespace Tcs;
 // The value semantics pass: the one place that makes explicit what C# does with values. It runs on the ordered tree, after the order pass, and gives the tree
 // of the stage Explicit:
 //   - a property is read by a call of its get accessor (BoundGet), and written by a call of its set accessor with the value (BoundSet);
+//   - an element of a List or of a Dictionary (and a byte of a Utf8Bytes) is read and written by the runtime operation of its collection (BoundOp: ListGet, ListSet, ...);
 //   - a conversion is its explicit form, by its kind (Converted): a box, an unbox, a widening or a cast of an object, `as`, a conversion of a number,
 //     a wrap into a `T?` or the value of one, or the runtime operation that makes the text of a value or faults on a number;
 //   - a value is copied where C# copies it (BoundCopy).
@@ -86,6 +87,15 @@ public sealed class ValueSemantics : BoundRewriter
             var recv = property.Recv != null ? Receiver(Expr(property.Recv)) : null;
             return new BoundSet(recv, property.Property, Copied(Expr(assign.Value)), TypeSym.VoidType, assign.Pos);
         }
+        // An element of a collection takes it as the value its runtime operation writes
+        if (assign.Target is IndexerPlace indexed)
+        {
+            var args = new List<BoundExpr>();
+            args.Add(Expr(indexed.Recv));
+            args.Add(Expr(indexed.Index));
+            args.Add(Copied(Expr(assign.Value)));
+            return new BoundOp(indexed.Recv.Type.Kind == TypeKind.Dict ? BuiltinOp.DictSet : BuiltinOp.ListSet, args, TypeSym.VoidType, assign.Pos);
+        }
         var target = Place(assign.Target);
         var value = Expr(assign.Value);
         // What is read only to find a fault is dropped, and a call that writes places gives its values to the places itself
@@ -114,6 +124,8 @@ public sealed class ValueSemantics : BoundRewriter
             var args = Passed(call.Args);
             return recv == call.Recv && args == call.Args ? call : call with { Recv = recv, Args = args };
         }
+        // A read of an element of a collection is its runtime operation
+        if (mapped is IndexerPlace element) return Op(Getter(element.Recv.Type), element.Type, element.Pos, element.Recv, element.Index);
         // A read of a property is a call of its get accessor
         if (mapped is PropertyPlace property) return new BoundGet(property.Recv != null ? Receiver(property.Recv) : null, property.Property, property.Type, property.Pos);
         if (mapped is BoundNew made)
@@ -231,6 +243,23 @@ public sealed class ValueSemantics : BoundRewriter
     {
         var args = new List<BoundExpr>();
         args.Add(a);
+        return new BoundOp(op, args, type, at);
+    }
+
+    // The runtime operation that reads an element of a collection of the type: a byte of a Utf8Bytes, the value of a key of a Dictionary,
+    // the element at an index of a List (or of the Keys or the Values of a Dictionary, which are Lists the runtime made)
+    private static BuiltinOp Getter(TypeSym collection)
+    {
+        if (collection.Kind == TypeKind.Utf8Bytes) return BuiltinOp.Utf8At;
+        if (collection.Kind == TypeKind.Dict) return BuiltinOp.DictGet;
+        return BuiltinOp.ListGet;
+    }
+
+    private static BoundOp Op(BuiltinOp op, TypeSym type, int at, BoundExpr a, BoundExpr b)
+    {
+        var args = new List<BoundExpr>();
+        args.Add(a);
+        args.Add(b);
         return new BoundOp(op, args, type, at);
     }
 

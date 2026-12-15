@@ -101,7 +101,7 @@ builder が自分で組み立てた式は、literal、文字列化の呼び出�
 | `IlClone` の E | class |
 | `IlDynCall` の Callee | delegate |
 | `IlTernary`、`IlIf` の枝 | bool |
-| `IlIndex` の Idx | 受け手が List、配列、Dictionary の Keys と Values、string、Utf8Bytes なら整数。Dictionary なら key の型の場所 |
+| `IlIndex` の Recv と Idx | 配列と整数 |
 | `IlLen` の E | List、配列、Dictionary の Keys と Values、string |
 | `IlCall` の引数 | 組み込みの操作の表 (`Compiler/BuiltinTable.cs`) の行が書く個数と種類 (要素、key、value は、最初の引数の容器が持つ型の場所。backend が変換のときに読む引数は literal。関数と Random は null の検査を通したもの) |
 | `IlStructCopy` の E | struct (Nullable なら、その `T?`)。`T?` へ包む値は、包む前に copy する |
@@ -143,7 +143,7 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlField(Recv, Field) | field place 読み (il-spec §10)。Field は field (auto property と record の positional parameter はその field。KeyValuePair の Key と Value、Utf8Bytes の Length は組み込みの member) への参照。class の field の Recv は IlNonNull を通すか、null にならない式 |
 | IlNonNull(E) | 参照 E の null の検査。null なら fault、そうでなければ E の値 (il-spec §9) |
 | IlStaticField(Field) | program が宣言した型の static field (static auto property も) の place。読みと、代入の target。Field の Owner は型の export の項の名前、Name は field の名前 (`ExField.Name`) |
-| IlIndex(Recv, Idx, PlusOne) | 要素 place。PlusOne が真なら List / 配列の 0 始まりの添字、偽なら Dictionary の key |
+| IlIndex(Recv, Idx) | 配列の要素の place (0 始まりの添字)。List の要素と Dictionary の key の値は組み込みの操作 (`ListGet`、`ListSet`、`DictGet`、`DictSet`) で読み書きする |
 | IlLen(E) | List.Count / 配列の Length |
 | IlBin(Op, L, R) | 型解決済み二項演算 (§4-6)。op は AddNum / Concat / Sub / Mul / DivNum (float の除算) / RemNum (float の剰余) / Eq / Ne / Lt / Le / Gt / Ge / And / Or / BitAnd / BitOr / BitXor / Shl / Shr。整数の除算と剰余は IlCall(IntDiv / IntRem)、float→int cast は IlCall(FloatToInt) (0 方向 truncation)、`(char)x` は IlCall(IntToChar) (0〜255 の外は fault。char / byte と範囲内の定数からの cast には付かない)。And / Or は bool の短絡。Concat は null の string を空の文字列として連結する。Shl / Shr は C# 意味論 (count & 31、Shr は算術。tcs VM は `SHL_I32` / `SHR_I32`、C は `tcs_shl` / `tcs_shr`) |
 | IlUn(Op, E) | Neg / Not / BitNot / ToFloat (ToFloat は IlLiftedUn でだけ使う) |

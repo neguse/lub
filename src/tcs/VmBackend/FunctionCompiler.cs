@@ -785,13 +785,16 @@ public sealed class FunctionCompiler
             string recv = TraceLabel(f.Recv);
             return recv == "" ? "" : recv + "." + f.Field.Name;
         }
-        if (e is IlIndex ix)
-        {
-            string recv = TraceLabel(ix.Recv);
-            string idx = ix.Idx is IlLit lit ? IlLiterals.Display(lit) : TraceLabel(ix.Idx);
-            return recv == "" || idx == "" ? "" : recv + "[" + idx + "]";
-        }
+        if (e is IlIndex ix) return ElementLabel(ix.Recv, ix.Idx);
+        if (e is IlCall get && (get.Op == BuiltinOp.ListGet || get.Op == BuiltinOp.DictGet)) return ElementLabel(get.Args[0], get.Args[1]);
         return "";
+    }
+
+    private string ElementLabel(IlExpr recv0, IlExpr index)
+    {
+        string recv = TraceLabel(recv0);
+        string idx = index is IlLit lit ? IlLiterals.Display(lit) : TraceLabel(index);
+        return recv == "" || idx == "" ? "" : recv + "[" + idx + "]";
     }
 
     private void Stat(IlStat s)
@@ -834,6 +837,14 @@ public sealed class FunctionCompiler
         else if (s is IlCallStat call)
         {
             Expr(call.Call, null, true);
+            // The write of an element is traced as an assignment to it: the value it has after the write
+            if (call.Call is IlCall store && (store.Op == BuiltinOp.ListSet || store.Op == BuiltinOp.DictSet))
+            {
+                var read = new List<IlExpr>();
+                read.Add(store.Args[0]);
+                read.Add(store.Args[1]);
+                TraceValue(new IlCall(store.Op == BuiltinOp.ListSet ? BuiltinOp.ListGet : BuiltinOp.DictGet, read, store.Args[2].Ty, null), call.Origin);
+            }
         }
         else if (s is IlIf iff)
         {
@@ -1041,21 +1052,6 @@ public sealed class FunctionCompiler
                 return;
             }
         }
-        if (tgt is IlIndex di && !di.PlusOne)
-        {
-            var dt = TypeOf(di.Recv);
-            if (dt.Tag == VT.Dict)
-            {
-                // As in C#, evaluates the key and then the value before storing
-                var dict = Expr(di.Recv);
-                var key = ExprAs(di.Idx, dt.Key!, null);
-                var dv = ExprAs(value, dt.Value!, null);
-                var at = Temp(VType.Int);
-                Emit(Op.DICT_INS, at.Reg, dict.Reg, key.Reg);
-                StorePlace(Place.Make(dt.Value!, "dict", 0, null, dict, at, 0, null), dv);
-                return;
-            }
-        }
         var place = PlaceOf(tgt);
         var val = ExprAs(value, place.Type, null);
         StorePlace(place, val);
@@ -1113,13 +1109,6 @@ public sealed class FunctionCompiler
                 var ai = ExprAs(idx.Idx, VType.Int, null);
                 return Place.Make(collType.Elem!, "elem", 0, null, arr, ai, 0, collType);
             }
-            if (collType.Tag == VT.List)
-            {
-                var list = Expr(idx.Recv);
-                var li = ExprAs(idx.Idx, VType.Int, null);
-                return Place.Make(collType.Elem!, "list", 0, null, list, li, 0, collType);
-            }
-            if (collType.Tag == VT.Dict) return DictPlace(idx, collType, false);
             _m.Fail.Internal($"{_f.Name}: index of {collType.Display()} is not in the VM yet");
             return Place.Make(VType.Int, "local", 0, BadVal(), null, null, 0, null);
         }
@@ -1160,13 +1149,36 @@ public sealed class FunctionCompiler
     }
 
     /// <summary>Entry for a Dictionary key. Reading a missing key faults (DICT_FIND); writing adds it (DICT_INS).</summary>
-    private Place DictPlace(IlIndex idx, VType d, bool insert)
+    // The element of a List (or of the Keys or the Values of a Dictionary) at an index
+    private Place ListPlace(IlExpr list, IlExpr index)
     {
-        var dict = Expr(idx.Recv);
-        var key = ExprAs(idx.Idx, d.Key!, null);
+        var collType = TypeOf(list);
+        var l = Expr(list);
+        var i = ExprAs(index, VType.Int, null);
+        return Place.Make(collType.Elem!, "list", 0, null, l, i, 0, collType);
+    }
+
+    // The slot of a key of a Dictionary, which faults when the key is not there
+    private Place DictPlace(IlExpr dict, IlExpr key)
+    {
+        var d = TypeOf(dict);
+        var dv = Expr(dict);
+        var k = ExprAs(key, d.Key!, null);
         var at = Temp(VType.Int);
-        Emit(insert ? Op.DICT_INS : Op.DICT_FIND, at.Reg, dict.Reg, key.Reg);
-        return Place.Make(d.Value!, "dict", 0, null, dict, at, 0, null);
+        Emit(Op.DICT_FIND, at.Reg, dv.Reg, k.Reg);
+        return Place.Make(d.Value!, "dict", 0, null, dv, at, 0, null);
+    }
+
+    // The write of a value to a key of a Dictionary, which adds the key when it is not there. As in C#, the key and then the value are evaluated before the store
+    private void DictStore(IlExpr dict, IlExpr key, IlExpr value)
+    {
+        var dt = TypeOf(dict);
+        var d = Expr(dict);
+        var k = ExprAs(key, dt.Key!, null);
+        var v = ExprAs(value, dt.Value!, null);
+        var at = Temp(VType.Int);
+        Emit(Op.DICT_INS, at.Reg, d.Reg, k.Reg);
+        StorePlace(Place.Make(dt.Value!, "dict", 0, null, d, at, 0, null), v);
     }
 
     private int LeafIndex(List<Leaf> leaves, string field)
@@ -2237,6 +2249,20 @@ public sealed class FunctionCompiler
 
     private Val Call(IlCall c, Val? dest, bool discard)
     {
+        // An element of a List (or of the Keys or the Values of a Dictionary) and the value of a key of a Dictionary: the read of their place, and its write
+        if (c.Op == BuiltinOp.ListGet) return LoadPlace(ListPlace(c.Args[0], c.Args[1]), dest);
+        if (c.Op == BuiltinOp.DictGet) return LoadPlace(DictPlace(c.Args[0], c.Args[1]), dest);
+        if (c.Op == BuiltinOp.ListSet)
+        {
+            var place = ListPlace(c.Args[0], c.Args[1]);
+            StorePlace(place, ExprAs(c.Args[2], place.Type, null));
+            return new Val(VType.Void, new List<int>());
+        }
+        if (c.Op == BuiltinOp.DictSet)
+        {
+            DictStore(c.Args[0], c.Args[1], c.Args[2]);
+            return new Val(VType.Void, new List<int>());
+        }
         if (c.Op == BuiltinOp.IntRem || c.Op == BuiltinOp.IntDiv || c.Op == BuiltinOp.CheckedAdd || c.Op == BuiltinOp.CheckedSub
             || c.Op == BuiltinOp.CheckedMul)
         {

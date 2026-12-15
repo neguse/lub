@@ -524,24 +524,24 @@ public class IlTypeCheckTests
     {
         var one = IlLiterals.Int(1);
         var empty = new IlBlock(new List<IlStat>());
-        var list = IlType.Of1(IlTypeKind.List, "List<int>", IlType.Int);
+        var array = IlType.Of1(IlTypeKind.Array, "int[]", IlType.Int);
         var floating = new IlLit(IlLitKind.Float, 0, 1f, "", IlType.Float, null);
         AssertOneNode(new IlIf(new List<IlArm> { new IlArm(one, empty) }, null, null), "condition is int");
         AssertOneNode(new IlLocal("x", new IlTernary(one, one, one, IlType.Int, null), IlType.Int, null), "condition is int");
-        AssertOneNode(new IlLocal("x", new IlIndex(new IlVar("l", list, null), floating, false, IlType.Int, null), IlType.Int, null), "index is float");
-        AssertOneNode(new IlLocal("x", new IlIndex(one, one, false, IlType.Int, null), IlType.Int, null), "index of int");
+        AssertOneNode(new IlLocal("x", new IlIndex(new IlVar("a", array, null), floating, IlType.Int, null), IlType.Int, null), "index is float");
+        AssertOneNode(new IlLocal("x", new IlIndex(one, one, IlType.Int, null), IlType.Int, null), "index of int");
         AssertOneNode(new IlLocal("x", new IlLen(one, IlType.Int, null), IlType.Int, null), "length of int");
         Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLoop(new IlLabel(), empty, null))));
     }
 
-    // A key of a dictionary is a place of the key type
+    // A key of a dictionary is a place of the key type (the key the runtime operation that reads its value takes)
     [Fact]
     public void DictionaryIndexHasTheKeyType()
     {
         var dict = new IlType(IlTypeKind.Dict, "Dictionary<string, int>");
         dict.Args.Add(IlType.String);
         dict.Args.Add(IlType.Int);
-        AssertOneNode(new IlLocal("x", new IlIndex(new IlVar("d", dict, null), IlLiterals.Int(1), false, IlType.Int, null), IlType.Int, null), "int goes to a place of string");
+        AssertOneNode(new IlLocal("x", new IlCall(BuiltinOp.DictGet, new List<IlExpr> { new IlVar("d", dict, null), IlLiterals.Int(1) }, IlType.Int, null), IlType.Int, null), "argument 1 of DictGet is int");
     }
 
     // A struct is copied as the struct: a value that goes to a `T?` is copied before it is wrapped

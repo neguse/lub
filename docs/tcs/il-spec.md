@@ -268,7 +268,7 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
 - `GC.Collect()` は `IlCall(GcCollect, [])`。その場で回収する。回収は普段、tcs の関数が 1 つも走っていない時 (host が frame の境界で呼ぶ時) にしか走らないので、`Main` が 1 回走るだけの長い program はこれで途中に回収を挟む。
   C の出力で書けるのは入口の method (static の `Main` か top-level の文) の本体の直下だけで、その `Main` を program の中から呼ぶことも method group として使うこともできない (binder が診断にし、`tcs c` だけを止める)。走っている tcs の関数がその 1 つだけなので、参照を持つ local が全部分かる。tcs VM ではどこに書いてもよい。
   C は、その時点で見えている local のうち参照を持つもの (参照、closure が捕まえた local の cell、参照を持つ struct。foreach が回しているものも local である) の場所を `tcs_gc_collect_here` に渡し、回収は動かした object を指す local を書き換える。tcs VM は命令 `GC_COLLECT` で、frame を保存してから回収する (register が root)。C の module と混ぜて動かすとき (shared heap) の tcs VM の `GC_COLLECT` は何もしない
-- `Dictionary.Add(key, value)` は `IlCall(DictAdd, [dict, key, value])` で、既にある key は fault する (`duplicate-key`)。Dictionary の初期化子の項も Add と同じ。`dict[key] = value` (IlAssign と IlIndex) は無ければ足し、あれば上書きする
+- `Dictionary.Add(key, value)` は `IlCall(DictAdd, [dict, key, value])` で、既にある key は fault する (`duplicate-key`)。Dictionary の初期化子の項も Add と同じ。`dict[key] = value` (`IlCall(DictSet, [dict, key, value])`) は無ければ足し、あれば上書きする。`dict[key]` の読み (`DictGet`) は key が無ければ fault する
   比較関数が不整合で走査が区間の外に出る位置で、.NET は例外、tcs は fault になる
 - 数学関数は全 backend とプラットフォームでビット一致する。Sqrt / Floor / Ceil / Abs / Round は IEEE-754 で値が決まる。超越関数 (Sin / Cos / Tan / Exp / Log / Atan2 / Pow) は runtime/math の 1 つの C の実装 (tcs VM は link し、C は生成 C に埋め込む。.NET は TinySystem.Math の同じ手順の C# 版) が値を決める。
   digest workload は数学関数を使わない（perf の libm 排除方針と同一）

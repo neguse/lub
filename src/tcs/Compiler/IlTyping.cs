@@ -63,9 +63,9 @@ public static class IlTyping
         return new IlTernary(cond, whenTrue, whenFalse, type, origin);
     }
 
-    public static IlExpr Index(IlExpr recv, IlExpr index, bool plusOne, IlPos? origin)
+    public static IlExpr Index(IlExpr recv, IlExpr index, IlPos? origin)
     {
-        return new IlIndex(recv, index, plusOne, ElementType(recv.Ty), origin);
+        return new IlIndex(recv, index, ElementType(recv.Ty), origin);
     }
 
     // The type of `recv[i]` for the collections whose element type is in their type

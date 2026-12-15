@@ -660,7 +660,11 @@ public sealed class CEmitter
             case IlLocal local: EmitLocal(local); break;
             case IlTemp temp: EmitLocal(new IlLocal(temp.Name, temp.Init, temp.Type, temp.Origin)); break;
             case IlAssign assign: EmitAssign(assign); break;
-            case IlCallStat call: Line(RenderExpr(call.Call) + ";"); break;
+            case IlCallStat call:
+                // The write of an element of a List or of a key of a Dictionary
+                if (call.Call is IlCall store && (store.Op == BuiltinOp.ListSet || store.Op == BuiltinOp.DictSet)) EmitElementStore(store);
+                else Line(RenderExpr(call.Call) + ";");
+                break;
             case IlIf conditional: EmitIf(conditional); break;
             case IlLoop loop: EmitLoop(loop); break;
             case IlLabeled labeled: EmitLabeled(labeled); break;
@@ -798,23 +802,32 @@ public sealed class CEmitter
                 }
             case IlIndex index:
                 {
-                    if (!index.PlusOne && TypeOf(index.Recv).Kind == CTypeKind.Dict)
-                    {
-                        // tcs_dict_put_or_fault checks for a null receiver
-                        var dictType = TypeOf(index.Recv); var slotType = dictType.Element!;
-                        Line("*(" + slotType.CName + " *)tcs_dict_put_or_fault(" + RenderExpr(index.Recv) + ", " + DictKey(dictType.KeyType!, index.Idx) + ") = " + value + ";");
-                        return;
-                    }
-                    var sequenceType = RequireSequence(index);
-                    var sequence = Owner(sequenceType, RenderExpr(index.Recv), targetType);
-                    // Storing to an index of a List counts as a change for a foreach over it
-                    var at = sequenceType.Kind == CTypeKind.Array ? "tcs_array_at" : "tcs_list_set_at_or_fault";
-                    Line("*(" + sequenceType.ElementCName + " *)" + at + "(" + sequence + ", " + RenderExpr(index.Idx) + ") = " + value + ";");
-                    if (NeedsBarrier(targetType)) Line("tcs_wb(" + sequence + ");");
+                    var arrayType = TypeOf(index.Recv);
+                    var array = Owner(arrayType, RenderExpr(index.Recv), targetType);
+                    Line("*(" + arrayType.ElementCName + " *)tcs_array_at(" + array + ", " + RenderExpr(index.Idx) + ") = " + value + ";");
+                    if (NeedsBarrier(targetType)) Line("tcs_wb(" + array + ");");
                     return;
                 }
         }
         Fail.Internal("unsupported assignment place: " + IlNodes.Name(assign.Target));
+    }
+
+    // `list[i] = v` (ListSet) and `d[k] = v` (DictSet)
+    private void EmitElementStore(IlCall store)
+    {
+        var collType = TypeOf(store.Args[0]);
+        var elemType = collType.Element!;
+        var value = RenderAt(store.Args[2], elemType);
+        if (store.Op == BuiltinOp.DictSet)
+        {
+            // tcs_dict_put_or_fault checks for a null receiver
+            Line("*(" + elemType.CName + " *)tcs_dict_put_or_fault(" + RenderExpr(store.Args[0]) + ", " + DictKey(collType.KeyType!, store.Args[1]) + ") = " + value + ";");
+            return;
+        }
+        var list = Owner(collType, RenderExpr(store.Args[0]), elemType);
+        // Storing to an index of a List counts as a change for a foreach over it
+        Line("*(" + collType.ElementCName + " *)tcs_list_set_at_or_fault(" + list + ", " + RenderExpr(store.Args[1]) + ") = " + value + ";");
+        if (NeedsBarrier(elemType)) Line("tcs_wb(" + list + ");");
     }
 
     // The object a store of a value of type stored writes into. The write barrier of a store that needs one names the object again, so then it is a C local
@@ -1446,27 +1459,17 @@ public sealed class CEmitter
 
     private string RenderIndex(IlIndex index)
     {
-        if (!index.PlusOne && TypeOf(index.Recv).Kind == CTypeKind.Dict)
-        {
-            var dictType = TypeOf(index.Recv); var valueType = dictType.Element!;
-            if (dictType.KeyType == null) return "";
-            return "(*(" + valueType.CName + " *)tcs_dict_at_or_fault(" + RenderExpr(index.Recv) + ", " +
-                DictKey(dictType.KeyType!, index.Idx) + "))";
-        }
-        var sequenceType = RequireSequence(index);
-        var at = sequenceType.Kind == CTypeKind.Array
-            ? "tcs_array_at" : "tcs_list_at_or_fault";
-        return "(*(" + sequenceType.ElementCName + " *)" + at + "(" + RenderExpr(index.Recv) + ", " + RenderExpr(index.Idx) + "))";
+        var arrayType = TypeOf(index.Recv);
+        return "(*(" + arrayType.ElementCName + " *)tcs_array_at(" + RenderExpr(index.Recv) + ", " + RenderExpr(index.Idx) + "))";
     }
 
-    private CType RequireSequence(IlIndex index)
+    // The element of a List at an index (ListGet), the value of a key of a Dictionary (DictGet)
+    private string RenderElement(IlCall get)
     {
-        if (!index.PlusOne)
-        {
-            Fail.Internal("only 0-based array/List indexing is supported");
-            return CType.Array(CType.Void);
-        }
-        return TypeOf(index.Recv);
+        var collType = TypeOf(get.Args[0]);
+        if (get.Op == BuiltinOp.DictGet)
+            return "(*(" + collType.Element!.CName + " *)tcs_dict_at_or_fault(" + RenderExpr(get.Args[0]) + ", " + DictKey(collType.KeyType!, get.Args[1]) + "))";
+        return "(*(" + collType.ElementCName + " *)tcs_list_at_or_fault(" + RenderExpr(get.Args[0]) + ", " + RenderExpr(get.Args[1]) + "))";
     }
 
     private string RenderLength(IlLen length)
@@ -1644,6 +1647,7 @@ public sealed class CEmitter
 
     private string RenderCall(IlCall call)
     {
+        if (call.Op == BuiltinOp.ListGet || call.Op == BuiltinOp.DictGet) return RenderElement(call);
         // Reference comparison between object / interface values. C's == compares references, so it is written the same as IlBin Eq
         if (call.Op == BuiltinOp.RefEq)
             return RenderBinary(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], IlType.Bool, null));
@@ -3541,15 +3545,12 @@ public sealed class CEmitter
                 return fieldOwner + "->" + Names.CField(field.Field.Name);
             }
         }
-        if (expr is IlIndex index && index.PlusOne)
+        if (expr is IlIndex index)
         {
-            var sequenceType = RequireSequence(index);
+            var arrayType = TypeOf(index.Recv);
             var indexOwner = Temp("owner");
-            setup.Add(sequenceType.CName + " " + indexOwner + " = " + RenderExpr(index.Recv) + "; ");
-            var at = sequenceType.Kind == CTypeKind.Array
-                ? "tcs_array_at" : "tcs_list_at_or_fault";
-            var place = "(*(" + sequenceType.ElementCName + " *)" + at + "(" +
-                indexOwner + ", " + RenderExpr(index.Idx) + "))";
+            setup.Add(arrayType.CName + " " + indexOwner + " = " + RenderExpr(index.Recv) + "; ");
+            var place = "(*(" + arrayType.ElementCName + " *)tcs_array_at(" + indexOwner + ", " + RenderExpr(index.Idx) + "))";
             owner = indexOwner;
             return place;
         }

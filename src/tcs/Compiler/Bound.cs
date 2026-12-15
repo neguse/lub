@@ -339,7 +339,9 @@ public record PropertyPlace(BoundExpr? Recv, Symbol Property, List<TypeSym>? Typ
 // An element of an array: `recv[index]`. The read and the write find a null Recv and an index out of range
 public record ElementPlace(BoundExpr Recv, BoundExpr Index, TypeSym Type, int Pos) : Place;
 // An element of a List or a Dictionary (by its key), or a byte of a Utf8Bytes: `recv[index]`. The read and the write are operations of the runtime,
-// which find a null Recv, an index out of range and (the read) a key that is not there. It stays a place through the order pass, as a property does
+// which find a null Recv, an index out of range and (the read) a key that is not there. It stays a place through the order pass, as a property does,
+// and the value semantics pass makes it those operations
+// Stages: to Ordered
 public record IndexerPlace(BoundExpr Recv, BoundExpr Index, TypeSym Type, int Pos) : Place;
 // A place that drops what is written to it: `out _`, `_` of a deconstruction
 public record DiscardPlace(TypeSym Type, int Pos) : Place;
