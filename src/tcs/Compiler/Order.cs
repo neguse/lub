@@ -2,42 +2,42 @@ using System.Collections.Generic;
 
 namespace Tcs;
 
-// The order pass: the one place that decides in what order a body evaluates its operands and where it faults.
-// C# evaluates the operands of a node from left to right. After this pass no node depends on that: what acts (runs code of the program, writes something,
-// makes an object, or can fault) is an operation, a statement runs at most one operation, and every operand is an expression that does nothing.
+// The order pass: the one place that decides in what order a body evaluates its operands and where it faults. It decides by two tables (OrderTables.cs):
+// the effect table says what each node does by itself, and the step table says, for each construct, the sequence C# specifies (where its place is
+// located and checked, read, its values evaluated, where it operates or writes). After this pass no node depends on the order of its operands: a statement
+// runs at most one operation, and every operand is an expression that does nothing.
 // An operation is the whole value of its statement: the initial value of a local, the value assigned to a local, the value returned, or an expression statement.
-// An operation in any other position goes to a temporary, in order; an operand to its left whose value it could change (one that is not stable:
-// not a literal, `this`, a local nothing writes meanwhile, a temporary) goes to a temporary before it.
-// The right operand of `&&` and `||` and the arms of `?:` are evaluated only when they are needed: when one has an operation, the choice becomes
+//
+// The walk. Each construct gives its operands in the order of its steps. An operand that holds an operation is opened first: its operations become statements,
+// each into a temporary, before the construct. An operand to the left of one that has statements, and every operand up to the last one that holds an operation,
+// goes to a temporary before them unless it is stable (Stable). The check of the object a place or a receiver is in (BoundNonNull) is an operand of the
+// construct when its step comes before the values, and goes to a temporary when something that acts comes after it; when its step comes right before
+// the step that reads, writes or runs on the place, it stays on that step. The element of an array a struct is in is read and dropped where it is found,
+// when something that acts comes after it; else the step that reads or writes the place finds a null array and an index out of range itself.
+// A value of a built-in type (a string, an array, a collection) has no BoundNonNull: the operation that takes it finds the null, so the operation is what acts.
+//
+// Conditions. The right operand of `&&` and `||` and the arms of `?:` are evaluated only when they are needed: when one has an operation, the choice becomes
 // statements. In the position of a condition (of an if) it is a jump: each operand is tested in turn and leaves a labeled statement,
 // so the condition is never made a value. Anywhere else the value goes to a temporary that an if writes.
-// The check for a null receiver (BoundNonNull) goes where C# finds the null: a field read checks right after the receiver, a call and a field write check after the arguments and the value.
-// A value of a built-in type (a string, an array, a collection) has no BoundNonNull: the operation that takes it finds the null, so the operation is what acts.
-// A compound assignment (`x op= v`, `++`, `--`) is opened here into a read, the operation and a write, after the operands of its target are made safe to evaluate twice.
-// An assignment in the position of a value becomes a statement before the expression that uses it, and its value a stable expression (the value written, or for `x++` the value read).
-// A call that also writes places (out arguments) becomes a statement too: its operands are evaluated as those of the call, then the call runs, then its value and the values for the places are written.
-// C# evaluates the operands of an out place with the other arguments, from left to right; a place is a local or a discard here, which has none.
 //
+// Assignments. A compound assignment (`x op= v`, `++`, `--`, `??=`) is opened here into a read, the operation and a write: its place is read and written,
+// so the operands that find it are evaluated once. An assignment in the position of a value becomes a statement before the expression that uses it,
+// and its value a stable expression (the value written, or for `x++` the value read).
+// A call that also writes places (out arguments) becomes a statement too: its operands are evaluated as those of the call, then the call runs, then its value and
+// the values for the places are written. C# evaluates the operands of an out place with the other arguments, from left to right; a place is a local or a discard here, which has none.
 // A sequence (BoundSequence, what a lowering pass makes of an expression that needs statements) is opened the same way: its statements, in order, then its value.
 //
-// The locals that are not stable: a later operand can change one after an earlier operand read it. That is a fact of the local, not of the place
-// it is read: the binder writes it when the bind of the body ends (LocalSym.WrittenInExpression and CapturedAndWritten; LocalFacts says when each holds).
-// A read of one is pinned like any other value that changes. A statement this pass makes from an expression writes only such locals and its own temporaries,
-// which are read only after it.
+// Locals. Whether a later operand can change a local an earlier one read is a fact of the local, not of the place it is read: the binder writes it when
+// the bind of the body ends (LocalSym.WrittenInExpression and CapturedAndWritten; LocalFacts says when each holds). A statement this pass makes from an
+// expression writes only such locals and its own temporaries, which are read only after it.
 //
 // Function values. The body of a function value (BoundLambda) is a body of its own: it is ordered by the same rules, nested in the body that makes the value,
 // and its temporaries are numbered on with those of the body around it. Making the value does nothing and its value does not change, so it is a stable operand.
-// A call of a function value (BoundInvoke) is a call on a receiver: the value, the arguments, then the call, which finds a null value.
 //
 // Structs. A value of a struct is in a variable or is a value (Places). A read of a variable is like a read of a local: it does nothing, and it is stable when
 // nothing can write the variable meanwhile. A field of a struct is part of the struct: it is stable when the struct is.
-// A place generalizes: `a.b.c` through fields of structs is one place, and its operands are the values that find it (the object the outermost struct is in,
-// or the array and the index of the element it is). The object a struct is in is checked where the place is found, before what comes after (the value of
-// an assignment, the arguments of a call), because C# takes the place of the struct first; an element of an array a place is inside is read once there
-// (and dropped) when something that comes after acts, so that a null array and an index out of range fault there too.
 // A method or an accessor called on a variable of a struct is called on the variable, not on its value: the operands of the place are evaluated, then the arguments,
-// and the call reads and writes the variable as it is then (C# §12.6.6). The same holds for a built-in method on a variable of a value type (`x.CompareTo(y)`).
-// Called on a value, the receiver is one more operand, evaluated first.
+// and the call reads and writes the variable as it is then (C# §12.6.6). Called on a value, the receiver is one more operand, evaluated first.
 // `this` of a struct is not stable when a field of it is written, or a method that can change it is called on it, inside an expression (BoundBody.ThisWrittenInExpression).
 public sealed class Order
 {
@@ -70,19 +70,20 @@ public sealed class Order
     {
         if (s is BoundLocalDecl decl)
         {
+            // A local takes the value of an operation as it is made
             acc.Add(decl.Init == null ? decl : decl with { Init = Value(decl.Init, acc) });
         }
         else if (s is BoundExprStat stat)
         {
             if (stat.E is BoundOutCall call) OutCall(call, acc);
             else if (stat.E is BoundAssign assign) acc.Add(stat with { E = Assign(assign, acc) });
-            else if (stat.E is BoundCompoundAssign coalesce && coalesce.Op == BoundBinaryOp.Coalesce && coalesce.Operator == null) CoalesceAssign(coalesce, acc, false);
+            else if (stat.E is BoundCompoundAssign coalesce && IsCoalesce(coalesce)) CoalesceAssign(coalesce, acc, false);
             else if (stat.E is BoundCompoundAssign compound) acc.Add(stat with { E = Compound(compound, acc, false, out BoundExpr read) });
             else
             {
                 // What is left of an expression whose operations are statements already does nothing
                 var value = Value(stat.E, acc);
-                if (Acts(value)) acc.Add(stat with { E = value });
+                if (EffectTable.Holds(value)) acc.Add(stat with { E = value });
             }
         }
         else if (s is BoundIf branch) If(branch, acc);
@@ -93,7 +94,7 @@ public sealed class Order
         {
             acc.Add(ret.Value == null ? ret : ret with { Value = Value(ret.Value, acc) });
         }
-        else if (s is BoundDeconstruct multi) MultiAssign(multi, acc);
+        else if (s is BoundDeconstruct multi) Deconstruct(multi, acc);
         else acc.Add(s);
     }
 
@@ -140,8 +141,8 @@ public sealed class Order
     private static bool Jumps(BoundExpr cond)
     {
         if (cond is BoundUnary not && not.Op == BoundUnaryOp.BoolNot) return Jumps(not.E);
-        if (!(cond is BoundBinary bin) || bin.Op != BoundBinaryOp.BoolAnd && bin.Op != BoundBinaryOp.BoolOr) return false;
-        return Acts(bin.R) || Jumps(bin.L);
+        if (!(cond is BoundBinary bin) || !Lazy(bin.Op)) return false;
+        return EffectTable.Holds(bin.R) || Jumps(bin.L);
     }
 
     // The statements that test cond and leave `target` when it is false, up to its last test:
@@ -194,83 +195,270 @@ public sealed class Order
         return new BoundIf(cond, new BoundBlock(leave), null, origin);
     }
 
-    // A deconstruction: the operands of every target, in order (each one evaluated now, into a temporary unless it is stable); then the right side;
-    // then one assignment for each target, in order
-    private void MultiAssign(BoundDeconstruct multi, List<BoundStat> acc)
+    // The operators that evaluate their right operand only when the left one does not decide the value
+    private static bool Lazy(BoundBinaryOp op)
     {
-        var places = new List<Place>();
-        foreach (var target in multi.Targets)
-        {
-            if (target is DiscardPlace)
-            {
-                places.Add(target);
-                continue;
-            }
-            var place = Twice(target, acc);
-            // An element of an array that is a target, or that a target is inside, is found here, before the right side:
-            // a null array and an index out of range fault before the right side is evaluated (C# takes the place of the element first)
-            var element = place is ElementPlace whole ? whole : InnerElement(place, false);
-            if (element != null) acc.Add(new BoundExprStat(new BoundAssign(new DiscardPlace(element.Type, element.Pos), element, element.Type, element.Pos), element.Pos));
-            places.Add(place);
-        }
-        foreach (var b in multi.Before.Stats) Stat(b, acc);
-        for (int i = 0; i < places.Count; i++)
-        {
-            if (places[i] is DiscardPlace) continue;
-            var value = Stored(places[i], Value(multi.Values[i], acc), acc);
-            acc.Add(new BoundExprStat(new BoundAssign(places[i], value, places[i].Type, multi.Pos), multi.Pos));
-        }
+        return op == BoundBinaryOp.BoolAnd || op == BoundBinaryOp.BoolOr;
     }
 
-    // ---- Assignments ----
+    // `l && r` and `l || r`: r is evaluated only when l does not decide. When r has an operation, it goes under an if that writes the value to a temporary
+    private BoundExpr ShortCircuit(BoundBinary bin, List<BoundStat> acc)
+    {
+        if (!EffectTable.Holds(bin.R)) return bin with { L = Pure(bin.L, acc), R = Value(bin.R, acc) };
+        var left = Value(bin.L, acc);
+        var inner = new List<BoundStat>();
+        var right = Value(bin.R, inner);
+        var result = Pin(left, acc);
+        inner.Add(new BoundExprStat(new BoundAssign(result, right, bin.Type, bin.Pos), bin.Pos));
+        BoundExpr test = result;
+        if (bin.Op == BoundBinaryOp.BoolOr) test = new BoundUnary(BoundUnaryOp.BoolNot, result, bin.Type, bin.Pos);
+        acc.Add(new BoundIf(test, new BoundBlock(inner), null, bin.Pos));
+        return result;
+    }
+
+    // `c ? a : b`: only the chosen arm is evaluated. When an arm has an operation, the arms go under an if and the value to a temporary
+    private BoundExpr Conditional(BoundConditional choice, List<BoundStat> acc)
+    {
+        if (!EffectTable.Holds(choice.WhenTrue) && !EffectTable.Holds(choice.WhenFalse))
+            return choice with { Cond = Pure(choice.Cond, acc), WhenTrue = Value(choice.WhenTrue, acc), WhenFalse = Value(choice.WhenFalse, acc) };
+        var result = Declare(choice.Type, choice.Pos, acc);
+        var whenTrue = new List<BoundStat>();
+        var whenFalse = new List<BoundStat>();
+        whenTrue.Add(new BoundExprStat(new BoundAssign(result, choice.WhenTrue, choice.Type, choice.Pos), choice.Pos));
+        whenFalse.Add(new BoundExprStat(new BoundAssign(result, choice.WhenFalse, choice.Type, choice.Pos), choice.Pos));
+        If(new BoundIf(choice.Cond, new BoundBlock(whenTrue), new BoundBlock(whenFalse), choice.Pos), acc);
+        return result;
+    }
+
+    // ---- Expressions ----
+
+    // The expression that gives the value of e after the statements added to acc have run
+    private BoundExpr Value(BoundExpr e, List<BoundStat> acc)
+    {
+        // The nodes a body is mostly made of come first. A node with no operand has nothing to order
+        if (e is LocalPlace || e is BoundConst || e is ThisValue || e is ThisPlace) return e;
+        if (e is BoundSequence seq)
+        {
+            foreach (var s in seq.Before) Stat(s, acc);
+            return Value(seq.Value, acc);
+        }
+        if (e is BoundConditional choice) return Conditional(choice, acc);
+        if (e is BoundBinary lazy && Lazy(lazy.Op)) return ShortCircuit(lazy, acc);
+        if (e is BoundAssign assign) return AssignValue(assign, acc);
+        if (e is BoundCompoundAssign coalesce && IsCoalesce(coalesce)) return CoalesceAssign(coalesce, acc, true)!;
+        if (e is BoundCompoundAssign compound) return CompoundValue(compound, acc);
+        if (e is BoundOutCall outs) return OutCall(outs, acc)!;
+        // The body of a function value is a body of its own: its statements stay in it
+        if (e is BoundLambda function) return function with { Body = Block(function.Body) };
+        // The copy of the value an operation gives is of the value it gives: the operation stays its operand
+        if (e is BoundCopy own) return own with { E = Value(own.E, acc) };
+        // A check is the operation of its own node: what it checks does nothing
+        if (e is BoundNonNull check) return check with { E = Pure(check.E, acc) };
+        return Construct(e, StepTable.Of(e, _places), acc);
+    }
+
+    // A construct by its steps: the operands it locates its place or its receiver by, its check, its values and the read of its variable, in the order
+    // of the steps; then the node made of the ordered operands
+    private BoundExpr Construct(BoundExpr e, Step[] steps, List<BoundStat> acc)
+    {
+        if (e is FieldPlace field)
+        {
+            // A field of a struct value is part of it: the value is the operand
+            if (field.Recv.Type.IsValueType) return field with { Recv = Pure(field.Recv, acc) };
+            return field with { Recv = Receiver(field.Recv, steps, None, acc, Slot.Receiver, out List<BoundExpr> no) };
+        }
+        if (e is PropertyPlace property)
+        {
+            if (property.Recv == null) return property;
+            if (Variable(property.Recv, steps) is Place variable)
+            {
+                OnVariable(variable, steps, None, acc, out BoundExpr on);
+                return property with { Recv = on };
+            }
+            return property with { Recv = Receiver(property.Recv, steps, None, acc, Slot.Receiver, out List<BoundExpr> no) };
+        }
+        if (e is BoundClone clone) return clone with { E = Receiver(clone.E, steps, None, acc, Slot.Receiver, out List<BoundExpr> no) };
+        if (e is BoundCall call)
+        {
+            if (call.Recv == null) return call with { Args = Operands(call.Args, acc) };
+            if (Variable(call.Recv, steps) is Place variable)
+            {
+                var given = OnVariable(variable, steps, call.Args, acc, out BoundExpr on);
+                return call with { Recv = on, Args = given };
+            }
+            var recv = Receiver(call.Recv, steps, call.Args, acc, Slot.Receiver, out List<BoundExpr> args);
+            return call with { Recv = recv, Args = args };
+        }
+        if (e is BoundInvoke invoke)
+        {
+            var callee = Receiver(invoke.Callee, steps, invoke.Args, acc, Slot.Receiver, out List<BoundExpr> args);
+            return invoke with { Callee = callee, Args = args };
+        }
+        if (e is BoundBuiltinCall builtin)
+        {
+            if (builtin.Recv != null && Variable(builtin.Recv, steps) is Place variable)
+            {
+                var given = OnVariable(variable, steps, builtin.Args, acc, out BoundExpr on);
+                return builtin with { Recv = on, Args = given };
+            }
+            if (builtin.Recv != null && steps[0] == Step.Locate)
+            {
+                // The receiver is an argument of the runtime operation: a new one is made into a temporary first
+                var recv = Receiver(builtin.Recv, steps, builtin.Args, acc, Slot.Value, out List<BoundExpr> args);
+                return builtin with { Recv = recv, Args = args };
+            }
+            // The operation finds a null receiver itself. A function it is given is checked where it is given: that check is the operation's own
+            var parts = new List<BoundExpr>();
+            if (builtin.Recv != null) parts.Add(builtin.Recv);
+            foreach (var a in builtin.Args) parts.Add(a);
+            var kinds = new List<Slot>();
+            foreach (var p in parts) kinds.Add((p is BoundNonNull) ? Slot.Check : Slot.Value);
+            var ops = Ordered(parts, kinds, acc, null, 0);
+            if (builtin.Recv == null) return builtin with { Args = ops };
+            var taken = Take(ops);
+            return builtin with { Recv = taken, Args = ops };
+        }
+        if (e is BoundBinary bin)
+        {
+            var ops = Operands(Two(bin.L, bin.R), acc);
+            return bin with { L = ops[0], R = ops[1] };
+        }
+        if (e is BoundLifted lifted)
+        {
+            var ops = Operands(Two(lifted.L, lifted.R), acc);
+            return lifted with { L = ops[0], R = ops[1] };
+        }
+        if (e is ElementPlace element)
+        {
+            var ops = Operands(Two(element.Recv, element.Index), acc);
+            return element with { Recv = ops[0], Index = ops[1] };
+        }
+        if (e is IndexerPlace indexed)
+        {
+            var ops = Operands(Two(indexed.Recv, indexed.Index), acc);
+            return indexed with { Recv = ops[0], Index = ops[1] };
+        }
+        if (e is BoundTuple tuple) return tuple with { Items = Operands(tuple.Items, acc) };
+        if (e is BoundNew made) return made with { Args = Operands(made.Args, acc) };
+        if (e is BoundOp op) return op with { Args = Operands(op.Args, acc) };
+        if (e is BoundHostOperator computed) return computed with { Operands = Operands(computed.Operands, acc) };
+        // A node with one operand that it does nothing to but read: the operand does nothing
+        if (e is BoundFormat format) return format with { E = Pure(format.E, acc) };
+        if (e is BoundPad pad) return pad with { E = Pure(pad.E, acc) };
+        if (e is BoundLiftedUnary lone) return lone with { E = Pure(lone.E, acc) };
+        if (e is BoundUnary unary) return unary with { E = Pure(unary.E, acc) };
+        if (e is BoundConversion conv) return conv with { E = Pure(conv.E, acc) };
+        if (e is BoundTypeTest test) return test with { E = Pure(test.E, acc) };
+        if (e is BoundBuiltinMember member) return member with { Recv = Pure(member.Recv, acc) };
+        if (e is BoundNewArray array) return array with { Length = Pure(array.Length, acc) };
+        if (e is BoundListCopy copy) return copy with { Source = Pure(copy.Source, acc) };
+        if (e is BoundCount count) return count with { E = Pure(count.E, acc) };
+        return e;
+    }
+
+    private static readonly List<BoundExpr> None = new List<BoundExpr>();
+
+    private static List<BoundExpr> Two(BoundExpr a, BoundExpr b)
+    {
+        var r = new List<BoundExpr>();
+        r.Add(a);
+        r.Add(b);
+        return r;
+    }
+
+    // e as the variable an operation runs on, when its steps take one (a struct that is in a variable: it is located and checked before the values), and else null
+    private Place? Variable(BoundExpr e, Step[] steps)
+    {
+        if (steps[0] != Step.Locate || !StepTable.ChecksBeforeValue(steps)) return null;
+        return VariableOf(e);
+    }
+
+    // An operation on an object (a receiver): the receiver is located, then the values. The check of the receiver comes where the steps put it:
+    // before the values (an operand of its own), or on the step that reads or runs on the object. Gives the ordered receiver, and the ordered values in values.
+    // kind is what the receiver is to the operation when it is not checked already: the object it runs on (Receiver), or one more operand (Value)
+    private BoundExpr Receiver(BoundExpr recv, Step[] steps, List<BoundExpr> after, List<BoundStat> acc, Slot kind, out List<BoundExpr> values)
+    {
+        bool before = StepTable.ChecksBeforeValue(steps) && EffectTable.MayBeNull(recv);
+        var parts = new List<BoundExpr>();
+        var kinds = new List<Slot>();
+        // A check it has already is its own
+        if (before) Add(new BoundNonNull(recv, recv.Type, recv.Pos), Slot.Check, parts, kinds);
+        else Add(recv, (recv is BoundNonNull) ? Slot.Check : kind, parts, kinds);
+        foreach (var a in after) Add(a, Slot.Value, parts, kinds);
+        var ops = Ordered(parts, kinds, acc, null, 0);
+        var ordered = Take(ops);
+        values = ops;
+        return before ? ordered : Checked(ordered);
+    }
+
+    // An operation on a variable of a struct: the operands that find the variable (with the check of what it is in), then the values; and for an operation that
+    // is an expression over the value of the variable, the read of the variable after the values. Gives the ordered values, and in on the variable or its value
+    private List<BoundExpr> OnVariable(Place variable, Step[] steps, List<BoundExpr> after, List<BoundStat> acc, out BoundExpr on)
+    {
+        var values = Located(variable, steps, after, acc, out Place place);
+        on = place;
+        // The read of the variable is an operand of the expression: a read that can fault is an operation of its own
+        if (StepTable.ReadsAfterValue(steps) && EffectTable.Holds(place)) on = Pin(place, acc);
+        return values;
+    }
+
+    // ---- Places ----
 
     // A place is where an assignment writes and what a method of a struct is called on: a local, a static field, a field of an object, a property,
     // an element of a collection, and a field or a property of a struct that is in a variable.
     // Its operands are the values that find it: the receiver of a field or of a property of an object, the receiver and the index of an element.
-    // inside says the place is one a struct is in (the place asked for is a field of it): the object such a struct is in is checked here
-    private void PlaceOperands(BoundExpr place, bool inside, List<BoundExpr> r)
+    // inside says the check of the object the place is in is an operand of its own (its step comes before the values), not made by the step that reads, writes
+    // or runs on the place. The object a variable of a struct is in is always checked where the variable is found: C# takes the place of the struct first
+    private void PlaceOperands(BoundExpr place, bool inside, List<BoundExpr> r, List<Slot> kinds)
     {
         if (place is FieldPlace field)
         {
             if (field.Recv.Type.IsValueType)
             {
-                if (_places.IsVariable(field.Recv)) PlaceOperands(field.Recv, true, r);
-                else r.Add(field.Recv);
+                if (_places.IsVariable(field.Recv)) PlaceOperands(field.Recv, true, r, kinds);
+                else Add(field.Recv, Slot.Value, r, kinds);
             }
-            else r.Add(inside && MayNeedCheck(field.Recv) ? new BoundNonNull(field.Recv, field.Recv.Type, field.Recv.Pos) : field.Recv);
+            else if (inside && !(field.Recv is ThisValue)) Add(new BoundNonNull(field.Recv, field.Recv.Type, field.Recv.Pos), Slot.Check, r, kinds);
+            else Add(field.Recv, Slot.Value, r, kinds);
         }
         else if (place is PropertyPlace property)
         {
             if (property.Recv == null) return;
-            if (property.Recv.Type.IsValueType && _places.IsVariable(property.Recv)) PlaceOperands(property.Recv, true, r);
-            else r.Add(property.Recv);
+            if (property.Recv.Type.IsValueType && _places.IsVariable(property.Recv)) PlaceOperands(property.Recv, true, r, kinds);
+            else Add(property.Recv, Slot.Value, r, kinds);
         }
         else if (place is ElementPlace element)
         {
-            r.Add(element.Recv);
-            r.Add(element.Index);
+            Add(element.Recv, Slot.Value, r, kinds);
+            Add(element.Index, Slot.Value, r, kinds);
         }
         else if (place is IndexerPlace indexed)
         {
-            r.Add(indexed.Recv);
-            r.Add(indexed.Index);
+            Add(indexed.Recv, Slot.Value, r, kinds);
+            Add(indexed.Index, Slot.Value, r, kinds);
         }
     }
 
+    private static void Add(BoundExpr e, Slot kind, List<BoundExpr> r, List<Slot> kinds)
+    {
+        r.Add(e);
+        kinds.Add(kind);
+    }
+
     // The place with its operands ordered (ops has them in the order PlaceOperands gave them, and the ones used are taken from its front).
-    // The receiver of a field or of a property of an object is checked here; an element finds a null receiver and a bad index itself, when it is read or written
+    // The receiver of a field or of a property of an object is checked here, unless it is checked already
     private Place PlaceOf(Place place, List<BoundExpr> ops)
     {
         if (place is FieldPlace field)
         {
             if (!field.Recv.Type.IsValueType) return field with { Recv = Checked(Take(ops)) };
-            return field with { Recv = Variable(field.Recv) is Place inner ? PlaceOf(inner, ops) : Take(ops) };
+            return field with { Recv = VariableOf(field.Recv) is Place inner ? PlaceOf(inner, ops) : Take(ops) };
         }
         if (place is PropertyPlace property)
         {
             if (property.Recv == null) return property;
             if (!property.Recv.Type.IsValueType) return property with { Recv = Checked(Take(ops)) };
-            return property with { Recv = Variable(property.Recv) is Place inner ? PlaceOf(inner, ops) : Take(ops) };
+            return property with { Recv = VariableOf(property.Recv) is Place inner ? PlaceOf(inner, ops) : Take(ops) };
         }
         if (place is ElementPlace element)
         {
@@ -288,9 +476,9 @@ public sealed class Order
     }
 
     // e as a place when it is a variable (a struct a method or a field of it is in), and else null
-    private Place? Variable(BoundExpr e)
+    private Place? VariableOf(BoundExpr e)
     {
-        if (!_places.IsVariable(e)) return null;
+        if (!e.Type.IsValueType || !_places.IsVariable(e)) return null;
         return e is Place place ? place : null;
     }
 
@@ -310,68 +498,59 @@ public sealed class Order
         return null;
     }
 
-    // The operands of a place, then what comes after it (the value of an assignment, the arguments of a call on it), in that order:
-    // gives the ordered place in ordered and returns what comes after, ordered.
-    // inside says the place is the receiver of a call (a struct in a variable)
-    private List<BoundExpr> PlaceThen(Place place, bool inside, List<BoundExpr> after, List<BoundStat> acc, out Place ordered)
+    // The operands of a place, then what comes after it (the value of an assignment, the arguments of a call on it), in the order of the steps:
+    // gives the ordered place in ordered and returns what comes after, ordered. When the steps check the place before the values, the element of an array
+    // the place is inside is found there: it is read and dropped when something that acts comes after it
+    private List<BoundExpr> Located(Place place, Step[] steps, List<BoundExpr> after, List<BoundStat> acc, out Place ordered)
+    {
+        bool inside = StepTable.ChecksBeforeValue(steps);
+        var parts = new List<BoundExpr>();
+        var kinds = new List<Slot>();
+        PlaceOperands(place, inside, parts, kinds);
+        int n = parts.Count;
+        var element = InnerElement(place, inside);
+        if (element != null) Add(element, Slot.Probe, parts, kinds);
+        foreach (var a in after) Add(a, Slot.Value, parts, kinds);
+        var ops = Ordered(parts, kinds, acc, place, n);
+        var rest = new List<BoundExpr>();
+        for (int i = element != null ? n + 1 : n; i < ops.Count; i++) rest.Add(ops[i]);
+        ordered = PlaceOf(place, ops);
+        return rest;
+    }
+
+    // A place that is read and then written: its operands are evaluated once, into temporaries unless they are stable. The check of the object it is in
+    // is made by the read
+    private Place Twice(Place place, List<BoundStat> acc)
     {
         var parts = new List<BoundExpr>();
-        PlaceOperands(place, inside, parts);
-        int n = parts.Count;
-        if (InnerElement(place, inside) == null)
+        var kinds = new List<Slot>();
+        PlaceOperands(place, false, parts, kinds);
+        var found = Ordered(parts, kinds, acc, null, 0);
+        for (int i = 0; i < found.Count; i++)
         {
-            foreach (var a in after) parts.Add(a);
-            var ops = Operands(parts, acc, n, false);
-            var rest = new List<BoundExpr>();
-            for (int i = n; i < ops.Count; i++) rest.Add(ops[i]);
-            ordered = PlaceOf(place, ops);
-            return rest;
+            if (!Stable(found[i])) found[i] = Pin(found[i], acc);
         }
-        // The place is inside an element of an array: the element is found before what comes after acts
-        var found = Operands(parts, acc, n, false);
-        var scratch = new List<BoundStat>();
-        var then = Operands(after, scratch);
-        bool acts = scratch.Count > 0;
-        if (acts)
-        {
-            for (int i = 0; i < found.Count; i++)
-            {
-                if (!IsStable(found[i])) found[i] = Pin(found[i], acc);
-            }
-        }
-        ordered = PlaceOf(place, found);
-        if (acts)
-        {
-            var element = InnerElement(ordered, inside)!;
-            acc.Add(new BoundExprStat(new BoundAssign(new DiscardPlace(element.Type, element.Pos), element, element.Type, element.Pos), element.Pos));
-        }
-        foreach (var st in scratch) acc.Add(st);
-        return then;
+        return PlaceOf(place, found);
     }
 
-    // `target = value`: the operands of the target, then the value, then the write (with the check of the receiver of a field or of a property).
-    // The write to an element faults after the value too (a null collection, an index out of range): it is the write itself that finds them.
-    // The write is the operation of the statement, so the value does nothing; a local takes the value of an operation as it is made
+    // ---- Assignments ----
+
+    // `target = value`, by the steps of its target: the operands of the target, then the value, then the write (with the check of the receiver of a field or
+    // of a property). The write to an element faults after the value too: it is the write itself that finds a null collection and an index out of range.
+    // A write that is an operation takes a value that does nothing; a local takes the value of an operation as it is made
     private BoundAssign Assign(BoundAssign assign, List<BoundStat> acc)
     {
-        if (TakesOperation(assign.Target)) return assign with { Value = Value(assign.Value, acc) };
-        var values = new List<BoundExpr>();
-        values.Add(assign.Value);
-        var ordered = PlaceThen(assign.Target, false, values, acc, out Place place);
-        return assign with { Target = place, Value = ordered[0] };
-    }
-
-    // A place that takes the value of an operation as it is made: a local, a part of a struct that is in one, and a discard. A write to one does nothing but the write
-    private static bool TakesOperation(BoundExpr target)
-    {
-        if (target is LocalPlace || target is DiscardPlace) return true;
-        return target is FieldPlace field && field.Recv.Type.IsValueType && TakesOperation(field.Recv);
+        if (EffectTable.OfWrite(assign.Target) != Effect.Operation) return assign with { Value = Value(assign.Value, acc) };
+        var given = new List<BoundExpr>();
+        given.Add(assign.Value);
+        var values = Located(assign.Target, StepTable.Of(assign, _places), given, acc, out Place place);
+        return assign with { Target = place, Value = values[0] };
     }
 
     // The value written to a place: a write that is itself an operation (to a field of an object, an element, a static field, a property) takes a value that does nothing
-    private BoundExpr Stored(BoundExpr target, BoundExpr value, List<BoundStat> acc)
+    private BoundExpr Stored(Place target, BoundExpr value, List<BoundStat> acc)
     {
-        return !TakesOperation(target) && Acts(value) ? Pin(value, acc) : value;
+        return EffectTable.OfWrite(target) == Effect.Operation && EffectTable.Holds(value) ? Pin(value, acc) : value;
     }
 
     // `target = value` whose value is used: the assignment becomes a statement, and its value is the value assigned (not a second read of the target).
@@ -380,22 +559,23 @@ public sealed class Order
     {
         var ordered = Assign(assign, acc);
         var value = ordered.Value;
-        if (!IsStable(value) || value is BoundConst lit && lit.Value.Kind == ConstKind.Null) value = Pin(value, acc);
+        if (!Stable(value) || value is BoundConst lit && lit.Value.Kind == ConstKind.Null) value = Pin(value, acc);
         acc.Add(new BoundExprStat(ordered with { Value = value }, assign.Pos));
         return value;
     }
 
-    // `target op= value`: the operands of the target once, then the read of the target (which finds a null receiver, a bad index), then the value, then the write.
-    // The target is evaluated twice, so its operands are made stable first
-    // With pinRead the value read from the target is stable in the result (a temporary): what the value of `x++` is. read is that value
+    private static bool IsCoalesce(BoundCompoundAssign compound)
+    {
+        return compound.Op == BoundBinaryOp.Coalesce && compound.Operator == null;
+    }
+
+    // `target op= value`: the operands of the target once, then the read of the target (which finds a null receiver, a bad index), then the value,
+    // then the operation and the write. With pinRead the value read from the target is stable in the result (a temporary): what the value of `x++` is. read is that value
     private BoundAssign Compound(BoundCompoundAssign compound, List<BoundStat> acc, bool pinRead, out BoundExpr read)
     {
         var target = Twice(compound.Target, acc);
-        var parts = new List<BoundExpr>();
-        parts.Add(target);
-        parts.Add(compound.Value);
-        var ops = Operands(parts, acc);
-        if (pinRead && !IsStable(ops[0])) ops[0] = Pin(ops[0], acc);
+        var ops = Operands(Two(target, compound.Value), acc);
+        if (pinRead && !Stable(ops[0])) ops[0] = Pin(ops[0], acc);
         read = ops[0];
         BoundExpr written;
         // An operator the program declares is a call of its method; on a `T?` the operator of T is lifted
@@ -405,23 +585,9 @@ public sealed class Order
         return new BoundAssign(target, Stored(target, written, acc), compound.Type, compound.Pos);
     }
 
-    // A place that is evaluated twice (read, then written): its operands are evaluated once, into temporaries unless they are stable
-    private Place Twice(Place place, List<BoundStat> acc)
-    {
-        var places = new List<BoundExpr>();
-        PlaceOperands(place, false, places);
-        var found = Operands(places, acc, places.Count, false);
-        for (int i = 0; i < found.Count; i++)
-        {
-            if (!IsStable(found[i])) found[i] = Pin(found[i], acc);
-        }
-        return PlaceOf(place, found);
-    }
-
     // `target op= value`, `++` and `--` whose value is used: the assignment becomes a statement. Its value is the value written, or the value read (`x++`)
     private BoundExpr CompoundValue(BoundCompoundAssign compound, List<BoundStat> acc)
     {
-        if (compound.Op == BoundBinaryOp.Coalesce && compound.Operator == null) return CoalesceAssign(compound, acc, true)!;
         var opened = Compound(compound, acc, compound.ValueIsOld, out BoundExpr read);
         if (compound.ValueIsOld)
         {
@@ -429,7 +595,7 @@ public sealed class Order
             return read;
         }
         var written = opened.Value;
-        if (!IsStable(written)) written = Pin(written, acc);
+        if (!Stable(written)) written = Pin(written, acc);
         acc.Add(new BoundExprStat(opened with { Value = written }, compound.Pos));
         return written;
     }
@@ -440,7 +606,7 @@ public sealed class Order
     {
         var target = Twice(compound.Target, acc);
         // The test reads the target: a read that is an operation goes to a temporary
-        Place held = used || Acts(target) ? Pin(target, acc) : target;
+        Place held = used || EffectTable.Holds(target) ? Pin(target, acc) : target;
         var origin = compound.Pos;
         BoundExpr none;
         if (compound.Type.Kind == TypeKind.Nullable) none = new BoundUnary(BoundUnaryOp.BoolNot, new BoundUnary(BoundUnaryOp.HasValue, held, TypeSym.BoolType, origin), TypeSym.BoolType, origin);
@@ -455,6 +621,39 @@ public sealed class Order
         inner.Add(new BoundExprStat(new BoundAssign(target, Stored(target, value, inner), compound.Type, origin), origin));
         acc.Add(new BoundIf(none, new BoundBlock(inner), null, origin));
         return used ? held : null;
+    }
+
+    // A deconstruction, by the steps of each target: the operands of every target, in order (each one evaluated now, into a temporary unless it is stable),
+    // with its check when it comes before the value (an element of an array that is a target, or that a target is inside, is found here: a null array and
+    // an index out of range fault before the right side is evaluated); then the right side; then one assignment for each target, in order
+    private void Deconstruct(BoundDeconstruct multi, List<BoundStat> acc)
+    {
+        var places = new List<Place>();
+        foreach (var target in multi.Targets)
+        {
+            if (target is DiscardPlace)
+            {
+                places.Add(target);
+                continue;
+            }
+            var place = Twice(target, acc);
+            var element = place is ElementPlace whole ? whole : InnerElement(place, false);
+            if (element != null && StepTable.ChecksBeforeValue(StepTable.OfTarget(target))) acc.Add(Dropped(element));
+            places.Add(place);
+        }
+        foreach (var b in multi.Before.Stats) Stat(b, acc);
+        for (int i = 0; i < places.Count; i++)
+        {
+            if (places[i] is DiscardPlace) continue;
+            var value = Stored(places[i], Value(multi.Values[i], acc), acc);
+            acc.Add(new BoundExprStat(new BoundAssign(places[i], value, places[i].Type, multi.Pos), multi.Pos));
+        }
+    }
+
+    // The statement that reads an element and drops it: it faults on a null array and an index out of range
+    private static BoundStat Dropped(ElementPlace element)
+    {
+        return new BoundExprStat(new BoundAssign(new DiscardPlace(element.Type, element.Pos), element, element.Type, element.Pos), element.Pos);
     }
 
     // A call that also writes places: the operands of the call, then one statement that calls and writes the value of the call to a temporary and the other values to the places.
@@ -484,197 +683,52 @@ public sealed class Order
         return new LocalPlace(temp, type, origin);
     }
 
-    // ---- Expressions ----
+    // ---- Operands ----
 
-    // The expression that gives the value of e after the statements added to acc have run
-    private BoundExpr Value(BoundExpr e, List<BoundStat> acc)
+    // What an operand of a construct is to it. A check (Check) is the construct's own: the check of the object a place or a receiver is in, or of a function
+    // a built-in operation is given; it stays where it is when nothing that acts comes after it. A probe (Probe) is the element of an array a place is inside,
+    // read only to fault: it is read and dropped when something that acts comes after it, and else left to the step that reads or writes the place.
+    // A receiver (Receiver) is the object an operation runs on: a new one stays where it is when nothing that acts comes after it (it is made, then the operation runs on it)
+    private enum Slot
     {
-        // The nodes a body is mostly made of come first. A node with no operand has nothing to order
-        if (e is LocalPlace || e is BoundConst || e is ThisValue || e is ThisPlace) return e;
-        if (e is FieldPlace field) return field with { Recv = Receiver(field.Recv, acc) };
-        // The get accessor is a call with no arguments: it finds a null receiver right after the receiver.
-        // On a variable of a struct it is called on the variable
-        if (e is PropertyPlace property)
-        {
-            if (property.Recv == null) return property;
-            if (property.Recv.Type.IsValueType && Variable(property.Recv) is Place variable)
-            {
-                PlaceThen(variable, true, new List<BoundExpr>(), acc, out Place on);
-                return property with { Recv = on };
-            }
-            return property with { Recv = Receiver(property.Recv, acc) };
-        }
-        if (e is BoundCall call)
-        {
-            // A method called on a variable of a struct is called on the variable: the operands of the place, then the arguments
-            if (call.Recv != null && call.Recv.Type.IsValueType && Variable(call.Recv) is Place variable)
-            {
-                var given = PlaceThen(variable, true, call.Args, acc, out Place on);
-                return call with { Recv = on, Args = given };
-            }
-            var parts = new List<BoundExpr>();
-            if (call.Recv != null) parts.Add(call.Recv);
-            foreach (var a in call.Args) parts.Add(a);
-            var ops = Operands(parts, acc, 0, call.Recv != null);
-            if (call.Recv == null) return call with { Args = ops };
-            var recv = ops[0];
-            ops.RemoveAt(0);
-            return call with { Recv = Checked(recv), Args = ops };
-        }
-        if (e is BoundBinary bin)
-        {
-            if (Lazy(bin.Op)) return ShortCircuit(bin, acc);
-            var parts = new List<BoundExpr>();
-            parts.Add(bin.L);
-            parts.Add(bin.R);
-            var ops = Operands(parts, acc);
-            return bin with { L = ops[0], R = ops[1] };
-        }
-        if (e is BoundCopy own) return own with { E = Value(own.E, acc) };
-        if (e is BoundFormat format) return format with { E = Pure(format.E, acc) };
-        if (e is BoundPad pad) return pad with { E = Pure(pad.E, acc) };
-        if (e is BoundLiftedUnary lone) return lone with { E = Pure(lone.E, acc) };
-        if (e is BoundLifted lifted)
-        {
-            var parts = new List<BoundExpr>();
-            parts.Add(lifted.L);
-            parts.Add(lifted.R);
-            var ops = Operands(parts, acc);
-            return lifted with { L = ops[0], R = ops[1] };
-        }
-        if (e is BoundTuple tuple) return tuple with { Items = Operands(tuple.Items, acc) };
-        if (e is BoundUnary unary) return unary with { E = Pure(unary.E, acc) };
-        if (e is BoundConversion conv) return conv with { E = Pure(conv.E, acc) };
-        if (e is BoundTypeTest test) return test with { E = Pure(test.E, acc) };
-        if (e is BoundNonNull check) return check with { E = Pure(check.E, acc) };
-        if (e is BoundSequence seq)
-        {
-            foreach (var s in seq.Before) Stat(s, acc);
-            return Value(seq.Value, acc);
-        }
-        if (e is BoundConditional choice) return Conditional(choice, acc);
-        if (e is BoundAssign assign) return AssignValue(assign, acc);
-        if (e is BoundCompoundAssign compound) return CompoundValue(compound, acc);
-        // The copy of a record object finds a null source right after it is evaluated
-        if (e is BoundClone clone) return clone with { E = Receiver(clone.E, acc) };
-        if (e is BoundOutCall outs) return OutCall(outs, acc)!;
-        // The body of a function value is a body of its own: its statements stay in it
-        if (e is BoundLambda function) return function with { Body = Block(function.Body) };
-        if (e is BoundInvoke invoke)
-        {
-            var parts = new List<BoundExpr>();
-            parts.Add(invoke.Callee);
-            foreach (var a in invoke.Args) parts.Add(a);
-            var ops = Operands(parts, acc);
-            var callee = ops[0];
-            ops.RemoveAt(0);
-            return invoke with { Callee = Checked(callee), Args = ops };
-        }
-        if (e is ElementPlace element)
-        {
-            var parts = new List<BoundExpr>();
-            parts.Add(element.Recv);
-            parts.Add(element.Index);
-            var ops = Operands(parts, acc);
-            return element with { Recv = ops[0], Index = ops[1] };
-        }
-        if (e is IndexerPlace indexed)
-        {
-            var parts = new List<BoundExpr>();
-            parts.Add(indexed.Recv);
-            parts.Add(indexed.Index);
-            var ops = Operands(parts, acc);
-            return indexed with { Recv = ops[0], Index = ops[1] };
-        }
-        if (e is BoundBuiltinMember member) return member with { Recv = Pure(member.Recv, acc) };
-        if (e is BoundBuiltinCall builtin)
-        {
-            var parts = new List<BoundExpr>();
-            if (builtin.Recv != null) parts.Add(builtin.Recv);
-            foreach (var a in builtin.Args) parts.Add(a);
-            // A built-in method called on a variable of a value type takes the value the variable has after the arguments
-            if (builtin.Recv != null && builtin.Recv.Type.IsValueType && Variable(builtin.Recv) is Place variable)
-            {
-                var given = PlaceThen(variable, true, builtin.Args, acc, out Place on);
-                // The IL of these is not a call but an expression over the value of the variable: a read that can fault is an operation of its own
-                BoundExpr taken = Builtins.IsExpression(builtin.Method) && Acts(on) ? Pin(on, acc) : on;
-                return builtin with { Recv = taken, Args = given };
-            }
-            // A method of a Random is called on the object: it finds a null one after the arguments, as a method of the program does
-            bool checkedRecv = builtin.Recv != null && builtin.Recv.Type.Kind == TypeKind.Random;
-            var ops = Operands(parts, acc, parts.Count, false);
-            if (builtin.Recv == null) return builtin with { Args = ops };
-            var recv = ops[0];
-            ops.RemoveAt(0);
-            return builtin with { Recv = checkedRecv ? Checked(recv) : recv, Args = ops };
-        }
-        if (e is BoundNew made) return made with { Args = Operands(made.Args, acc) };
-        if (e is BoundOp op) return op with { Args = Operands(op.Args, acc) };
-        if (e is BoundNewArray array) return array with { Length = Pure(array.Length, acc) };
-        if (e is BoundHostOperator computed) return computed with { Operands = Operands(computed.Operands, acc) };
-        if (e is BoundListCopy copy) return copy with { Source = Pure(copy.Source, acc) };
-        if (e is BoundCount count) return count with { E = Pure(count.E, acc) };
-        return e;
+        Value,
+        Check,
+        Probe,
+        Receiver,
     }
 
-    // The operators that evaluate their right operand only when the left one does not decide the value
-    private static bool Lazy(BoundBinaryOp op)
-    {
-        return op == BoundBinaryOp.BoolAnd || op == BoundBinaryOp.BoolOr;
-    }
-
-    // `l && r` and `l || r`: r is evaluated only when l does not decide. When r has an operation, it goes under an if that writes the value to a temporary
-    private BoundExpr ShortCircuit(BoundBinary bin, List<BoundStat> acc)
-    {
-        if (!Acts(bin.R)) return bin with { L = Pure(bin.L, acc), R = Value(bin.R, acc) };
-        var left = Value(bin.L, acc);
-        var inner = new List<BoundStat>();
-        var right = Value(bin.R, inner);
-        var result = Pin(left, acc);
-        inner.Add(new BoundExprStat(new BoundAssign(result, right, bin.Type, bin.Pos), bin.Pos));
-        BoundExpr test = result;
-        if (bin.Op == BoundBinaryOp.BoolOr) test = new BoundUnary(BoundUnaryOp.BoolNot, result, bin.Type, bin.Pos);
-        acc.Add(new BoundIf(test, new BoundBlock(inner), null, bin.Pos));
-        return result;
-    }
-
-    // `c ? a : b`: only the chosen arm is evaluated. When an arm has an operation, the arms go under an if and the value to a temporary
-    private BoundExpr Conditional(BoundConditional choice, List<BoundStat> acc)
-    {
-        if (!Acts(choice.WhenTrue) && !Acts(choice.WhenFalse))
-            return choice with { Cond = Pure(choice.Cond, acc), WhenTrue = Value(choice.WhenTrue, acc), WhenFalse = Value(choice.WhenFalse, acc) };
-        var result = Declare(choice.Type, choice.Pos, acc);
-        var whenTrue = new List<BoundStat>();
-        var whenFalse = new List<BoundStat>();
-        whenTrue.Add(new BoundExprStat(new BoundAssign(result, choice.WhenTrue, choice.Type, choice.Pos), choice.Pos));
-        whenFalse.Add(new BoundExprStat(new BoundAssign(result, choice.WhenFalse, choice.Type, choice.Pos), choice.Pos));
-        If(new BoundIf(choice.Cond, new BoundBlock(whenTrue), new BoundBlock(whenFalse), choice.Pos), acc);
-        return result;
-    }
-
-    // The operands of one node, in the order C# evaluates them: each one an expression that does nothing.
-    // An operation goes to a temporary, after the operands to its left that it could change
+    // The operands of one node, in the order C# evaluates them: each one an expression that does nothing
     private List<BoundExpr> Operands(List<BoundExpr> parts, List<BoundStat> acc)
     {
-        return Operands(parts, acc, 0, false);
+        var kinds = new List<Slot>();
+        foreach (var p in parts) kinds.Add(Slot.Value);
+        return Ordered(parts, kinds, acc, null, 0);
     }
 
-    // own is how many of the first operands may be a check that is the node's own (of the object a place is in, of a function a built-in method calls).
-    // received says the first operand is the receiver of a call: a new object stays the receiver (it is made, then the call runs on it) when no operation comes after it
-    private List<BoundExpr> Operands(List<BoundExpr> parts, List<BoundStat> acc, int own, bool received)
+    // The operands of a construct in the order of its steps. An operation goes to a temporary, after the operands to its left that it could change.
+    // place and n: the place whose operands are the first n parts, which a probe among the parts is the element of (null when there is no probe)
+    private List<BoundExpr> Ordered(List<BoundExpr> parts, List<Slot> kinds, List<BoundStat> acc, Place? place, int n)
     {
         var ops = new List<BoundExpr>();
+        // Whether the probe has been read: it is read at most once
+        bool probed = false;
         // The statements of one operand. Most operands have none, and the next operand takes the list that is still empty
         var before = new List<BoundStat>();
         for (int i = 0; i < parts.Count; i++)
         {
+            if (kinds[i] == Slot.Probe)
+            {
+                ops.Add(parts[i]);
+                continue;
+            }
             var value = Value(parts[i], before);
             // The statements of this operand run after the operands to its left are evaluated
             if (before.Count > 0)
             {
                 for (int j = 0; j < i; j++)
                 {
-                    if (!IsStable(ops[j])) ops[j] = Pin(ops[j], acc);
+                    if (kinds[j] == Slot.Probe) probed = Probe(probed, place!, ops, n, acc);
+                    else if (!Stable(ops[j])) ops[j] = Pin(ops[j], acc);
                 }
                 foreach (var b in before) acc.Add(b);
                 before = new List<BoundStat>();
@@ -684,27 +738,32 @@ public sealed class Order
         int last = -1;
         for (int i = 0; i < ops.Count; i++)
         {
-            if (Acts(ops[i])) last = i;
+            if (kinds[i] != Slot.Probe && EffectTable.Holds(ops[i])) last = i;
         }
         if (last < 0) return ops;
-        // A check of the node's own that no operation comes after stays an operand
+        // A check of the construct's own, and a new object an operation runs on, that no operation comes after stays an operand
         int pinned = last;
-        if (last < own && ops[last] is BoundNonNull || last == 0 && received && IsNewObject(ops[0])) pinned = last - 1;
+        if (kinds[last] == Slot.Check || kinds[last] == Slot.Receiver && IsNewObject(ops[last])) pinned = last - 1;
         for (int j = 0; j <= pinned; j++)
         {
-            if (!IsStable(ops[j])) ops[j] = Pin(ops[j], acc);
+            if (kinds[j] == Slot.Probe) probed = Probe(probed, place!, ops, n, acc);
+            else if (!Stable(ops[j])) ops[j] = Pin(ops[j], acc);
         }
         return ops;
     }
 
-    // The receiver of a read (of a field, of a property, of the source of a `with`): an expression that does nothing, checked for null.
-    // A check it has already stays its check, and a new object stays the receiver: it is made, then read, with nothing in between
-    private BoundExpr Receiver(BoundExpr recv, List<BoundStat> acc)
+    // Reads the element a place is inside and drops it, once: its operands are the first n operands, ordered so far
+    private bool Probe(bool probed, Place place, List<BoundExpr> ops, int n, List<BoundStat> acc)
     {
-        if (recv is BoundNonNull check) return check with { E = Pure(check.E, acc) };
-        var value = Value(recv, acc);
-        if (IsNewObject(value)) return value;
-        return Checked(Acts(value) ? Pin(value, acc) : value);
+        if (probed) return true;
+        var found = new List<BoundExpr>();
+        for (int j = 0; j < n; j++)
+        {
+            if (!Stable(ops[j])) ops[j] = Pin(ops[j], acc);
+            found.Add(ops[j]);
+        }
+        acc.Add(Dropped(InnerElement(PlaceOf(place, found), true)!));
+        return true;
     }
 
     private static bool IsNewObject(BoundExpr e)
@@ -716,7 +775,7 @@ public sealed class Order
     private BoundExpr Pure(BoundExpr e, List<BoundStat> acc)
     {
         var value = Value(e, acc);
-        return Acts(value) ? Pin(value, acc) : value;
+        return EffectTable.Holds(value) ? Pin(value, acc) : value;
     }
 
     private LocalPlace Pin(BoundExpr e, List<BoundStat> acc)
@@ -728,116 +787,28 @@ public sealed class Order
         return new LocalPlace(temp, e.Type, e.Pos);
     }
 
-    // ---- The properties of an ordered expression ----
-
-    // An ordered receiver that may be null: not `this`, not a checked one, not a new object, not a function value made in place
-    private static bool NeedsCheck(BoundExpr recv)
-    {
-        return !recv.Type.IsValueType && !(recv is ThisValue || recv is BoundNonNull || recv is BoundNew || recv is BoundLambda || recv is BoundMethodGroup);
-    }
-
-    // A receiver, before it is ordered, that may get a check: a new object is never null, but the one that went to a temporary is checked as any local is
-    private static bool MayNeedCheck(BoundExpr recv)
-    {
-        return !recv.Type.IsValueType && !(recv is ThisValue);
-    }
-
     private static BoundExpr Checked(BoundExpr recv)
     {
-        return NeedsCheck(recv) ? new BoundNonNull(recv, recv.Type, recv.Pos) : recv;
+        return EffectTable.MayBeNull(recv) ? new BoundNonNull(recv, recv.Type, recv.Pos) : recv;
     }
 
-    // An operation that can fault
-    private static bool Faults(BoundBinaryOp op)
-    {
-        return op == BoundBinaryOp.IntDiv || op == BoundBinaryOp.IntRem || op == BoundBinaryOp.IntAddChecked || op == BoundBinaryOp.IntSubChecked || op == BoundBinaryOp.IntMulChecked;
-    }
-
-    // An operation that reads the members of the objects it is given: what it gives changes when something writes them
-    private static bool ReadsMembers(BoundBinaryOp op)
-    {
-        return op == BoundBinaryOp.RecordEq || op == BoundBinaryOp.RecordNe;
-    }
-
-    // A conversion that can fault: a cast to a narrower type of object, the number in an object that holds another type, a float with no int, an int with no char, a `T?` with no value
-    private static bool Faults(BoundConversionKind kind)
-    {
-        return kind == BoundConversionKind.Cast || kind == BoundConversionKind.Unbox || kind == BoundConversionKind.FloatToInt || kind == BoundConversionKind.IntToChar || kind == BoundConversionKind.FromNullable;
-    }
+    // ---- Stable operands ----
 
     /// <summary>e の値が、同じ node のほかの operand が何をしても変わらず、e 自身は何もしないか。</summary>
-    public bool IsStable(BoundExpr e)
+    public bool Stable(BoundExpr e)
     {
         if (e is BoundConst) return true;
         if (e is LocalPlace local) return !local.Local.WrittenInExpression && !local.Local.CapturedAndWritten;
-        if (e is ThisValue) return true;
         if (e is ThisPlace) return !_thisUnstable;
-        if (e is BoundDefault) return true;
-        // A field of a struct is part of the value of the struct
-        if (e is FieldPlace part0 && part0.Recv.Type.IsValueType) return IsStable(part0.Recv);
-        if (e is BoundCopy own) return IsStable(own.E);
-        // The text of a value in a format, and with spaces added, is made from the value alone
-        if (e is BoundFormat format) return IsStable(format.E);
-        if (e is BoundPad pad) return IsStable(pad.E);
-        if (e is BoundTuple tuple)
-        {
-            foreach (var x in tuple.Items)
-            {
-                if (!IsStable(x)) return false;
-            }
-            return true;
-        }
         // A function value made later is the same function over the same variables. Two evaluations make two objects, which only an operation
         // on the identity of a function value could tell apart, and the bound tree has none (no ==, no key of a Dictionary)
-        if (e is BoundLambda || e is BoundMethodGroup) return true;
-        // A pair of a Dictionary is a value that does not change
-        if (e is BoundBuiltinMember part && part.Recv.Type.Kind == TypeKind.KeyValuePair) return IsStable(part.Recv);
-        if (e is BoundUnary unary) return unary.Op != BoundUnaryOp.IntNegChecked && IsStable(unary.E);
-        if (e is BoundConversion conv) return !Faults(conv.Kind) && IsStable(conv.E);
-        if (e is BoundTypeTest test) return IsStable(test.E);
-        if (e is BoundBinary bin) return !Faults(bin.Op) && !ReadsMembers(bin.Op) && IsStable(bin.L) && IsStable(bin.R);
-        if (e is BoundLifted lifted) return !Faults(lifted.Op) && IsStable(lifted.L) && IsStable(lifted.R);
-        if (e is BoundLiftedUnary lone) return IsStable(lone.E);
-        if (e is BoundConditional choice) return IsStable(choice.Cond) && IsStable(choice.WhenTrue) && IsStable(choice.WhenFalse);
-        return false;
-    }
-
-    /// <summary>e が何かをするか: program の code を走らせる、何かを書く、fault しうる。</summary>
-    public static bool Acts(BoundExpr e)
-    {
-        // The nodes a body is mostly made of come first
-        if (e is LocalPlace || e is BoundConst || e is ThisValue || e is ThisPlace) return false;
-        // A field read does nothing itself: what can fault is the check of its receiver, which every object but `this` gets
-        // (this answers the same before the check is put, so that a field of an object is known to be an operation before it is ordered)
-        if (e is FieldPlace field) return !field.Recv.Type.IsValueType && !(field.Recv is ThisValue) || Acts(field.Recv);
-        if (e is BoundCall || e is BoundNonNull) return true;
-        if (e is BoundBinary bin) return Faults(bin.Op) || Acts(bin.L) || Acts(bin.R);
-        if (e is BoundDefault) return false;
-        // Making a function value runs nothing: its body runs when it is called
-        if (e is BoundLambda || e is BoundMethodGroup) return false;
-        // A call of a function value runs it, and faults on a null one
-        if (e is BoundInvoke) return true;
-        // A static field read may run the initializers of its type
-        if (e is StaticPlace || e is PropertyPlace || e is BoundAssign || e is BoundCompoundAssign) return true;
-        // The Key and the Value of a pair read a value that is never null
-        if (e is BoundBuiltinMember part && part.Recv.Type.Kind == TypeKind.KeyValuePair) return Acts(part.Recv);
-        // An element faults on a null collection, an index out of range, a key that is not there. A built-in member faults on a null receiver
-        if (e is ElementPlace || e is IndexerPlace || e is BoundBuiltinMember || e is BoundOutCall) return true;
-        // A built-in method is the runtime operation of its row (BuiltinTable): an Operation acts. A method with no row becomes other nodes, and acts as a call does
-        if (e is BoundBuiltinCall builtin && (builtin.Method.Row == null || builtin.Method.Row.Effect == Effect.Operation)) return true;
-        if (e is BoundOp op && BuiltinTable.Row(op.Op).Effect == Effect.Operation) return true;
-        // What a lowering pass opens: it has statements
-        if (e is BoundSequence) return true;
-        // A constructor runs, and each evaluation makes another object. An array faults on a negative length, and a copy on a null source
-        if (e is BoundNew || e is BoundNewCollection || e is BoundNewArray || e is BoundClone || e is BoundListCopy || e is BoundCount) return true;
-        if (e is BoundLifted lifted && Faults(lifted.Op)) return true;
-        if (e is BoundUnary unary && unary.Op == BoundUnaryOp.IntNegChecked) return true;
-        if (e is BoundConversion conv && Faults(conv.Kind)) return true;
+        if (e is BoundLambda) return true;
+        if (EffectTable.Of(e) != Effect.Pure) return false;
         foreach (var x in BoundNodes.Operands(e))
         {
-            if (Acts(x)) return true;
+            if (!Stable(x)) return false;
         }
-        return false;
+        return true;
     }
 
     // ---- Check of the exit form ----

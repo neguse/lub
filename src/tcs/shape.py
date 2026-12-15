@@ -106,7 +106,7 @@ LAYERS = {
                ["shared", "ast", "symbols", "bound"]),
     "flow": (compiler("Flow.cs"), ["shared", "symbols", "bound"]),
     "assemble": (compiler("Assemble.cs"), ["shared", "symbols", "bound", "binder"]),
-    "lowering": (compiler("Instantiate.cs", "Desugar.cs", "Order.cs", "Copy.cs", "IlGen.cs", "IlCaptures.cs"),
+    "lowering": (compiler("Instantiate.cs", "Desugar.cs", "Order.cs", "OrderTables.cs", "Copy.cs", "IlGen.cs", "IlCaptures.cs"),
                  ["shared", "symbols", "bound", "binder", "assemble", "il"]),
     "il": (compiler("Il.cs", "IlNodes.cs", "IlType.cs", "IlTypes.cs", "IlTyped.cs", "IlTyping.cs", "IlTypeCheck.cs", "IlOrderCheck.cs",
                     "IlLiterals.cs", "IlNames.cs", "IlEntry.cs"), ["shared"]),

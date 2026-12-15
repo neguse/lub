@@ -242,8 +242,9 @@ cs += [f'    {n},' for n in names]
 cs += ['}', '', '/// <summary>組み込みの操作が受ける引数の種類 (Compiler/gen-builtins.py の PARAMS)。</summary>', 'public enum BuiltinParam', '{']
 cs += [f'    {v},' for v in dict.fromkeys(PARAMS.values())]
 cs += ['}', '',
-       '/// <summary>操作が何をするか。Pure は operand だけで値が決まり、fault せず、何も書かない。Operation は fault しうるか、何かを書くか、program の code を走らせる。</summary>',
-       'public enum Effect', '{', '    Pure,', '    Operation,', '}', '',
+       '/// <summary>操作が何をするか。Pure は operand だけで値が決まり、fault せず、何も書かない。ReadsHeap は書き込みが変えうるもの (null でない object の field) を読み、fault しない。',
+       '/// Operation は fault しうるか、何かを書くか、program の code を走らせる。表の行は Pure か Operation で、ReadsHeap は order の effect の表 (OrderTables.cs) が node に与える。</summary>',
+       'public enum Effect', '{', '    Pure,', '    ReadsHeap,', '    Operation,', '}', '',
        '/// <summary>組み込みの操作の表の 1 行。Params は引数の種類で、Rest なら最後の種類が 0 個以上続く。</summary>',
        'public sealed record BuiltinRow(BuiltinOp Op, string Name, BuiltinParam[] Params, bool Rest, Effect Effect);', '',
        '/// <summary>組み込みの操作の表。catalog は BCL の member を行に写し、IL は行の操作を持ち、order と IL の検査は行の Effect と Params を読み、VM と C は番号で結ぶ。</summary>',
