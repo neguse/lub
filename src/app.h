@@ -3,6 +3,7 @@
 #include "backend_choice.h"
 #include "capture.h"
 #include "digest.h"
+#include "files.h"
 #include "input.h"
 #include "lub/lub_api.h"
 #include "pass.h"
@@ -171,6 +172,9 @@ typedef struct LubAppHooks {
 
 typedef struct App {
   Process *proc;
+  // Where the app's relative paths go (src/files.h): the directory of its
+  // project. Fixed when the app is made
+  FileSource root;
 
   PassState pass;
   ProfileState profile;
@@ -309,8 +313,3 @@ bool app_frame_waits_for_gpu(App *app);
 // (whether to advance resource_frame).
 void app_frame_end(App *app, bool frame_ok);
 void app_shutdown(App *app);
-
-// Returns mtime of `path` in nanoseconds since epoch (sub-second precision;
-// SDL_GetPathInfo on Windows). Returns 0 if the file does not exist or stat
-// fails. Used by the lub_io_* file cache.
-int64_t app_file_mtime_ns(const char *path);

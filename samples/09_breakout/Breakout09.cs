@@ -357,9 +357,9 @@ public static class Breakout09
         step = stepNow;
         stepNow.Frame(dt, _ => UpdateGame(stepNow.KeyPressed("r")));
 
-        Io.LoadText("samples/09_breakout/data/09_breakout.vs.slang",
+        Io.LoadText("data/09_breakout.vs.slang",
             out var vs, out var vsv, out _, out _);
-        Io.LoadText("samples/09_breakout/data/09_breakout.fs.slang",
+        Io.LoadText("data/09_breakout.fs.slang",
             out var fs, out var fsv, out _, out _);
         if (vs == null || fs == null) return;
 

@@ -274,6 +274,15 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
     state_dir_close();
     return NULL;
   }
+  // After android_prepare, which makes its copy of the game the working
+  // directory
+  char root[FILES_PATH_MAX] = ".";
+  if (opts && opts->root.len > 0 &&
+      !lub_str_copy(opts->root, root, sizeof(root)))
+    SDL_strlcpy(root, ".", sizeof(root));
+  char abs_root[FILES_PATH_MAX];
+  files_from_cwd(root, abs_root, sizeof(abs_root));
+  files_host(&app->root, abs_root);
   if (opts) {
     app->digest.enabled = opts->digest;
     app->readback_fixed_latency = opts->readback_fixed_latency;

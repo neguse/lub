@@ -47,14 +47,14 @@ public static class Gltf08
     {
         tAccum = tAccum + dt * 0.96f;
 
-        Io.LoadText("samples/08_gltf/data/08_gltf.vs.slang",
+        Io.LoadText("data/08_gltf.vs.slang",
             out var vs, out var verVs, out _, out _);
-        Io.LoadText("samples/08_gltf/data/08_gltf.fs.slang",
+        Io.LoadText("data/08_gltf.fs.slang",
             out var fs, out var verFs, out _, out _);
         if (vs == null || fs == null) return;
         var shader = Gfx.UseShader("gltf_sh", vs, fs, verVs * 31 + verFs);
 
-        Io.LoadGltf("samples/08_gltf/data/08_box.glb",
+        Io.LoadGltf("data/08_box.glb",
             out var mesh, out var meshVer, out _, out _);
         if (mesh == null) return;
 

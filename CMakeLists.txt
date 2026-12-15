@@ -293,6 +293,8 @@ list(APPEND LUB_SOURCES src/backend_webgpu.c)
 # Generated shader cache (required data for players without slang)
 list(APPEND LUB_SOURCES src/shader_cache.c)
 list(APPEND LUB_SOURCES src/path_util.c)
+# Every path a game gives goes through the file layer (src/files.h)
+list(APPEND LUB_SOURCES src/files.c)
 # --control (src/controller.h): every player that takes it runs the commands with the same code
 list(APPEND LUB_SOURCES src/control.c src/controller.c)
 # The command line of the players (the tcs VM player and a game made with tcs c), the place a run writes (--state-dir), and the watchdog of the game's hooks
@@ -640,6 +642,7 @@ if(LUB_HAS_COMPILER)
     src/tcs_worker.c
     src/state_dir.c
     src/path_util.c
+    src/files.c
   )
   target_link_libraries(lub_tcs_sources_smoke PRIVATE SDL3::SDL3 lub_compiler)
   target_include_directories(lub_tcs_sources_smoke PRIVATE src)
@@ -650,6 +653,7 @@ if(LUB_HAS_COMPILER)
     src/tcs_worker.c
     src/state_dir.c
     src/path_util.c
+    src/files.c
   )
   target_link_libraries(lub_tcs_resolve_smoke PRIVATE SDL3::SDL3 lub_compiler)
   target_include_directories(lub_tcs_resolve_smoke PRIVATE src)
@@ -660,6 +664,7 @@ if(LUB_HAS_COMPILER)
     src/tcs_worker.c
     src/state_dir.c
     src/path_util.c
+    src/files.c
   )
   target_link_libraries(lub_vm_project_smoke PRIVATE SDL3::SDL3 lub_compiler)
   target_include_directories(lub_vm_project_smoke PRIVATE src)

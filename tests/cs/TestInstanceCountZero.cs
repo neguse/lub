@@ -37,8 +37,8 @@ public static class TestInstanceCountZero
         }
         frames++;
         Check.That(frames < 300, "readback " + stage + " never became ready");
-        Io.LoadText("tests/cs/data/test_instance_count_zero.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("tests/cs/data/test_instance_count_zero.fs.slang", out var fs, out var verFs, out _, out _);
+        Io.LoadText("data/test_instance_count_zero.vs.slang", out var vs, out var verVs, out _, out _);
+        Io.LoadText("data/test_instance_count_zero.fs.slang", out var fs, out var verFs, out _, out _);
         Check.That(vs != null && fs != null, "shader source missing");
         var s = Gfx.UseShader("ic_sh", vs!, fs!, verVs ^ verFs);
         // A triangle that covers the whole screen

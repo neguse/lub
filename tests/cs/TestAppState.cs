@@ -76,7 +76,7 @@ public static class TestAppState
         var rtA = Target("a");
         var rtB = Target("b");
         if (rtA == null || rtB == null) return;
-        const string module = "tests/cs/.lub/all.tcsb";
+        const string module = ".lub/all.tcsb";
         var a = App.Use("a", module, "TestAppStateChild");
         var b = App.Use("b", module, "TestAppStateChild");
         if (frame == 0)

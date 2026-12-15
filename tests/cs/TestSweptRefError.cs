@@ -31,8 +31,8 @@ public static class TestSweptRefError
     {
         Check.Frame();
         frame++;
-        Io.LoadText("tests/cs/data/test_swept_ref_error.vs.slang", out var vs, out _, out _, out _);
-        Io.LoadText("tests/cs/data/test_swept_ref_error.fs.slang", out var fs, out _, out _, out _);
+        Io.LoadText("data/test_swept_ref_error.vs.slang", out var vs, out _, out _, out _);
+        Io.LoadText("data/test_swept_ref_error.fs.slang", out var fs, out _, out _, out _);
         if (vs == null || fs == null)
             return;
         if (frame == 1)

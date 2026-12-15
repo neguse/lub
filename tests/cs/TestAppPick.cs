@@ -53,7 +53,7 @@ public static class TestAppPick
         var sh = TestAppPickChild.Shader("app_pick_parent");
         Check.That(rt != null && sh != null, "resources");
         if (rt == null || sh == null) return;
-        var child = App.Use("child", "tests/cs/.lub/all.tcsb", "TestAppPickChild");
+        var child = App.Use("child", ".lub/all.tcsb", "TestAppPickChild");
         Check.That(App.Step(child, rt, dt), "Step failed");
         // The opener also draws 3 planes to its own main (they must not mix into the draw indices of the opened app)
         Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex });

@@ -49,6 +49,9 @@ typedef struct LubHostOpts {
   // no hook is timed (src/watchdog.h). Otherwise a hook that the player marks
   // and that has not returned in 10 seconds ends the process with exit code 1.
   bool debug;
+  // The directory the game's relative paths go to (src/files.h): the
+  // directory of its project. len 0 = the working directory at the start.
+  LubStr root;
 } LubHostOpts;
 
 // Initializes SDL and the runtime and creates a context.

@@ -468,7 +468,7 @@ public static class Sfb12
         var heroModel = Mat4.Identity();
         if (Environment.GetEnvironmentVariable("LUB_SFB_GLTF") != null)
         {
-            Io.LoadGltf("samples/12_sfb/data/12_avocado.gltf",
+            Io.LoadGltf("data/12_avocado.gltf",
                 out var meshObj, out var meshVer, out _, out _);
             if (meshObj != null)
             {
@@ -626,9 +626,9 @@ public static class Sfb12
 
     static ShaderRef? Shader2(string key, string vsPath, string fsPath)
     {
-        Io.LoadText("samples/12_sfb/data/" + vsPath,
+        Io.LoadText("data/" + vsPath,
             out var vs, out var vsv, out _, out _);
-        Io.LoadText("samples/12_sfb/data/" + fsPath,
+        Io.LoadText("data/" + fsPath,
             out var fs, out var fsv, out _, out _);
         if (vs == null || fs == null) return null;
         return Gfx.UseShader(key, vs, fs, vsv * 31 + fsv);

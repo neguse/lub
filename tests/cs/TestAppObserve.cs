@@ -39,7 +39,7 @@ public static class TestAppObserve
             new TextureOpts { Target = true, Filter = Gfx.Filter.Nearest });
         Check.That(rt != null, "UseTexture failed");
         if (rt == null) return;
-        var child = App.Use("child", "tests/cs/.lub/all.tcsb", "TestAppObserveChild");
+        var child = App.Use("child", ".lub/all.tcsb", "TestAppObserveChild");
         if (frame == 0)
         {
             // An app that has not loaded a module yet is empty

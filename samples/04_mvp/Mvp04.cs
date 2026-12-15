@@ -31,9 +31,9 @@ public static class Mvp04
     public static void OnFrame(float dt)
     {
         t = t + dt;
-        Io.LoadText("samples/04_mvp/data/04_mvp.vs.slang",
+        Io.LoadText("data/04_mvp.vs.slang",
             out var vs, out var vsv, out _, out _);
-        Io.LoadText("samples/04_mvp/data/04_mvp.fs.slang",
+        Io.LoadText("data/04_mvp.fs.slang",
             out var fs, out var fsv, out _, out _);
         if (vs == null || fs == null) return;
 

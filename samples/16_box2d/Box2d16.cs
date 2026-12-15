@@ -142,9 +142,9 @@ public static class Box2d16
             boxCount = boxCount + 1;
         }
 
-        Io.LoadText("samples/16_box2d/data/16_color.vs.slang",
+        Io.LoadText("data/16_color.vs.slang",
             out var vs, out var vsv, out _, out _);
-        Io.LoadText("samples/16_box2d/data/16_color.fs.slang",
+        Io.LoadText("data/16_color.fs.slang",
             out var fs, out var fsv, out _, out _);
         if (vs == null || fs == null) return;
         var shader = Gfx.UseShader("box2d16_color", vs, fs, vsv * 31 + fsv);

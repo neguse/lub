@@ -1637,6 +1637,11 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
     SDL_Log("lub: under --control, the run command captures (not --capture)");
     return false;
   }
+  // The game's relative paths go to the directory of its project, wherever
+  // lub was started (src/files.h)
+  static char root[FILES_PATH_MAX];
+  files_project_dir(module, root, sizeof(root));
+  opts->root = (LubStr){root, (int32_t)strlen(root)};
 #ifdef VM_PROJECT
   if (p->controlled && p->exporting) {
     SDL_Log("lub: export runs no frames, so it takes no --control");

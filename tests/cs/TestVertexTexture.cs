@@ -45,8 +45,8 @@ public static class TestVertexTexture
         }
         frames++;
         Check.That(frames < 300, "read_texture never became ready");
-        Io.LoadText("tests/cs/data/test_vertex_texture.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("tests/cs/data/test_vertex_texture.fs.slang", out var fs, out var verFs, out _, out _);
+        Io.LoadText("data/test_vertex_texture.vs.slang", out var vs, out var verVs, out _, out _);
+        Io.LoadText("data/test_vertex_texture.fs.slang", out var fs, out var verFs, out _, out _);
         Check.That(vs != null && fs != null, "shader source missing");
         if (vs == null || fs == null) return;
         var sh = Gfx.UseShader("sh", vs, fs, verVs ^ verFs);

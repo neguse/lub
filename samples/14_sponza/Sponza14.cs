@@ -20,7 +20,7 @@ public static class Sponza14
 {
     const float modelScale = 0.002f;
     const int shadowSize = 2048;
-    const string assetFull = "samples/14_sponza/data/Sponza/Sponza.gltf";
+    const string assetFull = "data/Sponza/Sponza.gltf";
 
     static int rtW = 1280;
     static int rtH = 720;
@@ -603,9 +603,9 @@ public static class Sponza14
 
     static ShaderRef? Shader2(string key, string vsPath, string fsPath)
     {
-        Io.LoadText("samples/14_sponza/data/" + vsPath,
+        Io.LoadText("data/" + vsPath,
             out var v, out var vv, out _, out _);
-        Io.LoadText("samples/14_sponza/data/" + fsPath,
+        Io.LoadText("data/" + fsPath,
             out var f, out var fv, out _, out _);
         if (v == null || f == null) return null;
         return Gfx.UseShader(key, v, f, vv * 31 + fv);

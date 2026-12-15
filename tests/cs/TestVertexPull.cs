@@ -12,8 +12,8 @@ public static class TestVertexPull
 
     public static void OnFrame(float dt)
     {
-        Io.LoadText("tests/cs/data/test_vertex_pull.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("tests/cs/data/test_indexed_draw.fs.slang", out var fs, out var verFs, out _, out _);
+        Io.LoadText("data/test_vertex_pull.vs.slang", out var vs, out var verVs, out _, out _);
+        Io.LoadText("data/test_indexed_draw.fs.slang", out var fs, out var verFs, out _, out _);
         if (vs == null || fs == null)
             return;
         var s = Gfx.UseShader("sh", vs, fs, verVs ^ verFs);

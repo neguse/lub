@@ -41,7 +41,7 @@ struct FSIn { float4 pos : SV_Position; };
     public static void OnFrame(float dt)
     {
         Check.Frame();
-        Io.LoadText("tests/cs/data/test_compute_uniform_block.cs.slang", out var cs, out var verCs, out _, out _);
+        Io.LoadText("data/test_compute_uniform_block.cs.slang", out var cs, out var verCs, out _, out _);
         if (cs == null)
             return;
         var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Fs, 1);

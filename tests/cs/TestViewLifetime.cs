@@ -9,7 +9,7 @@ using Lub;
 
 public static class TestViewLifetime
 {
-    const string fontPath = "samples/data/fonts/MPLUS1p-subset.ttf";
+    const string fontPath = "../../samples/data/fonts/MPLUS1p-subset.ttf";
     // Code points of "い" and "ほ"
     const int cpI = 0x3044;
     const int cpHo = 0x307B;
@@ -180,7 +180,7 @@ public static class TestViewLifetime
         Phys2d.Debug(right, new DebugOpts { Shapes = true, Bounds = true });
         Same(dbg.Polygons, polygons, "phys2d debug polygons");
 
-        var path = "tests/cs/.lub/view_lifetime.txt";
+        var path = ".lub/view_lifetime.txt";
         Io.SaveText(path, "first content");
         Io.LoadBytes(path, out var bytes, out _, out _, out _);
         Io.SaveText(path, "second content, longer than the first");

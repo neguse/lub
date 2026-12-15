@@ -45,13 +45,13 @@ public static class Postprocess05
 
     public static void OnFrame(float dt)
     {
-        Io.LoadText("samples/05_postprocess/data/05_offscreen.vs.slang",
+        Io.LoadText("data/05_offscreen.vs.slang",
             out var ovs, out var ovsv, out _, out _);
-        Io.LoadText("samples/05_postprocess/data/05_offscreen.fs.slang",
+        Io.LoadText("data/05_offscreen.fs.slang",
             out var ofs, out var ofsv, out _, out _);
-        Io.LoadText("samples/05_postprocess/data/05_post.vs.slang",
+        Io.LoadText("data/05_post.vs.slang",
             out var pvs, out var pvsv, out _, out _);
-        Io.LoadText("samples/05_postprocess/data/05_post.fs.slang",
+        Io.LoadText("data/05_post.fs.slang",
             out var pfs, out var pfsv, out _, out _);
         if (ovs == null || ofs == null || pvs == null || pfs == null) return;
 

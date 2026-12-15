@@ -7,7 +7,8 @@
 // Opening with ?gist=<gist id or URL> makes the files of the public gist the project and starts with only the game, without showing lider (F1 to edit).
 // That project is copied to a per-gist key and is not written to the regular project.
 // Opening with #sample=<sample name> makes the lub sample (samples/<name>) the project ("サンプル" in the menu).
-// Samples read files by paths from the lub root, like samples/<name>/data/..., so the project is placed at the same location in MEMFS and the game's cwd is set to HOME, which corresponds to the root.
+// A game reads files by paths relative to its project directory (lub opens the module lider builds in <project>/.lub/ with that directory as its root).
+// Samples also read samples/data/ (../data/ from a sample), so a sample is placed at samples/<name> under HOME, which has the layout of the lub root.
 // That project is also copied to a per-sample key.
 import { unzipSync, zipSync } from "fflate";
 import { initSlang } from "../lib/slang-bridge";
@@ -36,8 +37,6 @@ const LIDER = "Lider";
 // Location of the project being edited (path from HOME). Samples are placed in samples/<name>
 let PROJECT_DIR = "project";
 let GAME = `${HOME}/${PROJECT_DIR}`;
-// Where the game reads files by relative path. Samples read from HOME, which corresponds to the lub root
-let CWD = GAME;
 const DRAFTS_DIR = "drafts";
 const DRAFTS = `${HOME}/${DRAFTS_DIR}`;
 const FLAPPY = "samples/flappy/";
@@ -116,12 +115,10 @@ async function fetchSample(name: string): Promise<Files> {
 async function fetchShared(): Promise<Files> {
   const list = await fetchSampleList();
   const got = await Promise.all(
-    list.shared.map(
-      async (p): Promise<[string, Uint8Array]> => [
-        p,
-        await fetchBytes(BASE + p),
-      ],
-    ),
+    list.shared.map(async (p): Promise<[string, Uint8Array]> => [
+      p,
+      await fetchBytes(BASE + p),
+    ]),
   );
   return new Map(got);
 }
@@ -164,12 +161,10 @@ async function fetchBytes(url: string): Promise<Uint8Array> {
 
 async function fetchTree(paths: string[]): Promise<Map<string, Uint8Array>> {
   const got = await Promise.all(
-    paths.map(
-      async (p): Promise<[string, Uint8Array]> => [
-        p,
-        await fetchBytes(FS_URL + p),
-      ],
-    ),
+    paths.map(async (p): Promise<[string, Uint8Array]> => [
+      p,
+      await fetchBytes(FS_URL + p),
+    ]),
   );
   return new Map(got);
 }
@@ -671,7 +666,6 @@ async function main() {
   if (sample) {
     PROJECT_DIR = `samples/${sample}`;
     GAME = `${HOME}/${PROJECT_DIR}`;
-    CWD = HOME;
   }
   // Another sample (or your own project) starts by reopening the page
   window.addEventListener("hashchange", () => location.reload());
@@ -755,8 +749,6 @@ async function main() {
   // The SDL window starts at the App.Config size, so the canvas size is passed in (Gfx.Size returns it)
   window.dispatchEvent(new Event("resize"));
   canvas.focus();
-  // Where the game looks for files it reads by relative path (switched after lub finishes starting)
-  m.FS.chdir(CWD);
   persist(m.FS, keys);
   watch(m, mtimes(m.FS));
   if (gist) showHint();

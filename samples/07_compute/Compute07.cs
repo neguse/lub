@@ -19,11 +19,11 @@ public static class Compute07
 
     public static void OnFrame(float dt)
     {
-        Io.LoadText("samples/07_compute/data/07_gen_verts.cs.slang",
+        Io.LoadText("data/07_gen_verts.cs.slang",
             out var cs, out var csv, out _, out _);
-        Io.LoadText("samples/07_compute/data/07_render.vs.slang",
+        Io.LoadText("data/07_render.vs.slang",
             out var vs, out var vsv, out _, out _);
-        Io.LoadText("samples/07_compute/data/07_render.fs.slang",
+        Io.LoadText("data/07_render.fs.slang",
             out var fs, out var fsv, out _, out _);
         if (cs == null || vs == null || fs == null) return;
 

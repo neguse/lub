@@ -28,9 +28,9 @@ public static class TestStoragePreserve
         frames++;
         Check.That(frames < 300, "test_storage_preserve: readback never became ready");
 
-        Io.LoadText("tests/cs/data/test_storage_preserve.cs.slang", out var cs, out var verCs, out _, out _);
-        Io.LoadText("tests/cs/data/test_storage_preserve.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("tests/cs/data/test_storage_preserve.fs.slang", out var fs, out var verFs, out _, out _);
+        Io.LoadText("data/test_storage_preserve.cs.slang", out var cs, out var verCs, out _, out _);
+        Io.LoadText("data/test_storage_preserve.vs.slang", out var vs, out var verVs, out _, out _);
+        Io.LoadText("data/test_storage_preserve.fs.slang", out var fs, out var verFs, out _, out _);
         Check.That(cs != null && vs != null && fs != null, "test_storage_preserve: shader source missing");
         if (cs == null || vs == null || fs == null) return;
         var shC = Gfx.UseShaderCompute("cs", cs, verCs);

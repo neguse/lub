@@ -10,7 +10,7 @@ public static class TestIoText
 
     // Remains after the test finishes (C# cannot delete files).
     // .lub/ is already in gitignore
-    const string root = "tests/cs/.lub/io_text";
+    const string root = ".lub/io_text";
     const string path = root + "/nested/scores.txt";
 
     public static void OnFrame(float dt)

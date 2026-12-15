@@ -46,8 +46,8 @@ public static class TestUnboundBindings
         frames++;
         Check.That(frames < 300, "readback never became ready");
 
-        Io.LoadText("tests/cs/data/test_unbound_bindings.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("tests/cs/data/test_unbound_bindings.fs.slang", out var fs, out var verFs, out _, out _);
+        Io.LoadText("data/test_unbound_bindings.vs.slang", out var vs, out var verVs, out _, out _);
+        Io.LoadText("data/test_unbound_bindings.fs.slang", out var fs, out var verFs, out _, out _);
         Check.That(vs != null && fs != null, "shader source missing");
         var sh = Gfx.UseShader("sh", vs!, fs!, verVs ^ verFs);
         var texOpts = new TextureOpts { Filter = Gfx.Filter.Nearest, Wrap = Gfx.Wrap.Clamp };

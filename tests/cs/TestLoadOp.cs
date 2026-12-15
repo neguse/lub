@@ -19,8 +19,8 @@ public static class TestLoadOp
 
     public static void OnFrame(float dt)
     {
-        Io.LoadText("tests/cs/data/test_load_op.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("tests/cs/data/test_load_op.fs.slang", out var fs, out var verFs, out _, out _);
+        Io.LoadText("data/test_load_op.vs.slang", out var vs, out var verVs, out _, out _);
+        Io.LoadText("data/test_load_op.fs.slang", out var fs, out var verFs, out _, out _);
         if (vs == null || fs == null)
             return;
         var s = Gfx.UseShader("sh", vs, fs, verVs ^ verFs);

@@ -36,11 +36,11 @@ public static class TestSeparateSampler
         Check.Frame();
         frames++;
         Check.That(frames < 300, "test_separate_sampler: read_texture never became ready");
-        Io.LoadText("tests/cs/data/test_separate_sampler.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("tests/cs/data/test_separate_sampler.fs.slang", out var separateFs, out var verSeparate, out _, out _);
-        Io.LoadText("tests/cs/data/test_separate_sampler_macro.fs.slang", out var macroFs, out var verMacro, out _, out _);
-        Io.LoadText("tests/cs/data/test_separate_sampler_shared.fs.slang", out var sharedFs, out _, out _, out _);
-        Io.LoadText("tests/cs/data/test_separate_sampler_extra.fs.slang", out var extraFs, out _, out _, out _);
+        Io.LoadText("data/test_separate_sampler.vs.slang", out var vs, out var verVs, out _, out _);
+        Io.LoadText("data/test_separate_sampler.fs.slang", out var separateFs, out var verSeparate, out _, out _);
+        Io.LoadText("data/test_separate_sampler_macro.fs.slang", out var macroFs, out var verMacro, out _, out _);
+        Io.LoadText("data/test_separate_sampler_shared.fs.slang", out var sharedFs, out _, out _, out _);
+        Io.LoadText("data/test_separate_sampler_extra.fs.slang", out var extraFs, out _, out _, out _);
         if (vs == null || separateFs == null || macroFs == null || sharedFs == null || extraFs == null)
             return;
 

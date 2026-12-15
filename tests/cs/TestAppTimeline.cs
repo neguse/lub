@@ -58,7 +58,7 @@ public static class TestAppTimeline
             new TextureOpts { Target = true, Filter = Gfx.Filter.Nearest });
         Check.That(rt != null, "UseTexture failed");
         if (rt == null) return;
-        var child = App.Use("child", "tests/cs/.lub/all.tcsb", "TestAppTimelineChild");
+        var child = App.Use("child", ".lub/all.tcsb", "TestAppTimelineChild");
         if (frame == 8)
         {
             Check.That(timeline.Count == 8, $"Count is {timeline.Count}, want 8");

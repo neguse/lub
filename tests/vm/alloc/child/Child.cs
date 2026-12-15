@@ -16,7 +16,7 @@ public static class Child
     public static void OnFrame(float dt)
     {
         sb ??= new SpriteBatch("alloc_sb", 64, 64);
-        text ??= new Text("alloc_text", "samples/data/fonts/MPLUS1p-subset.ttf", 16);
+        text ??= new Text("alloc_text", System.Environment.GetEnvironmentVariable("LUB_REPO") + "/samples/data/fonts/MPLUS1p-subset.ttf", 16);
         Keep = new int[8];
         Tint = Color.Rgb(1, 0.5f, 0.25f);
         Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex });
@@ -37,4 +37,5 @@ public static class Child
     public static Rect Area;
     public static Vec3d Point;
     public static Quat3d Turn;
+    // The test measures the lines above by number. It runs on a copy of the project, so the font is read from the repository (LUB_REPO).
 }

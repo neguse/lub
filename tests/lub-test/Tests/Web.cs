@@ -144,19 +144,21 @@ public static class Web
         }
     }
 
-    /// <summary>The files the tests read, as base64 by their path in the page's file system.
+    /// <summary>The files the tests read, as base64 by their path in the page's file system, which has the layout of the repository from its root.
     /// tests/cs is one program, so every test is given every file that any C# in tests/cs may read: the paths are picked from the C# string literals,
-    /// and those that do not exist (such as the ones made at run time) are left out. Io.LoadText and LoadBytes read them by the same paths relative to the root.
+    /// and those that do not exist (such as the ones made at run time) are left out. Io.LoadText and LoadBytes read them by the same paths, relative to tests/cs (the project of the module).
     /// The module of all of tests/cs goes with them; the entry is chosen with --entry.</summary>
     private static Dictionary<string, string> Files(Site site)
     {
         var files = new Dictionary<string, string>();
-        foreach (var source in Directory.GetFiles(site.Path_("tests", "cs"), "*.cs").Order(StringComparer.Ordinal))
+        var project = site.Path_("tests", "cs");
+        foreach (var source in Directory.GetFiles(project, "*.cs").Order(StringComparer.Ordinal))
         {
-            foreach (Match m in Regex.Matches(File.ReadAllText(source), "\"((?:[\\w.-]+/)+[\\w.-]+)\""))
+            foreach (Match m in Regex.Matches(File.ReadAllText(source), "\"((?:[\\w.-]+/)*[\\w.-]+)\""))
             {
-                var path = site.Path_(m.Groups[1].Value.Split('/'));
-                if (!files.ContainsKey("/" + m.Groups[1].Value) && File.Exists(path)) files["/" + m.Groups[1].Value] = Convert.ToBase64String(File.ReadAllBytes(path));
+                var path = Path.GetFullPath(Path.Combine(project, m.Groups[1].Value));
+                var key = "/" + Path.GetRelativePath(site.Root, path).Replace('\\', '/');
+                if (!files.ContainsKey(key) && File.Exists(path)) files[key] = Convert.ToBase64String(File.ReadAllBytes(path));
             }
         }
         files["/tests/cs/.lub/all.tcsb"] = Convert.ToBase64String(File.ReadAllBytes(Prepare.AllTcsb(site)));

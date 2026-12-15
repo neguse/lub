@@ -81,11 +81,11 @@ public static class TestDrawStateReuse
         frames++;
         Check.That(frames < 300, "test_draw_state_reuse: readback never became ready");
 
-        Io.LoadText("tests/cs/data/test_draw_state_reuse.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("tests/cs/data/test_draw_state_reuse.fs.slang", out var fs, out var verFs, out _, out _);
-        Io.LoadText("tests/cs/data/test_draw_state_reuse_other.vs.slang", out var vs2, out var verVs2, out _, out _);
-        Io.LoadText("tests/cs/data/test_draw_state_reuse_other.fs.slang", out var fs2, out var verFs2, out _, out _);
-        Io.LoadText("tests/cs/data/test_draw_state_reuse_tex.fs.slang", out var fs3, out var verFs3, out _, out _);
+        Io.LoadText("data/test_draw_state_reuse.vs.slang", out var vs, out var verVs, out _, out _);
+        Io.LoadText("data/test_draw_state_reuse.fs.slang", out var fs, out var verFs, out _, out _);
+        Io.LoadText("data/test_draw_state_reuse_other.vs.slang", out var vs2, out var verVs2, out _, out _);
+        Io.LoadText("data/test_draw_state_reuse_other.fs.slang", out var fs2, out var verFs2, out _, out _);
+        Io.LoadText("data/test_draw_state_reuse_tex.fs.slang", out var fs3, out var verFs3, out _, out _);
         if (vs == null || fs == null || vs2 == null || fs2 == null || fs3 == null)
             return;
         var sh = Gfx.UseShader("sh", vs, fs, verVs ^ verFs);

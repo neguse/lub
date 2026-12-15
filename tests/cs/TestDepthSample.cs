@@ -13,10 +13,10 @@ public static class TestDepthSample
 
     public static void OnFrame(float dt)
     {
-        Io.LoadText("tests/cs/data/test_depth_sample.vs.slang", out var wvs, out var ver1, out _, out _);
-        Io.LoadText("tests/cs/data/test_depth_sample.fs.slang", out var wfs, out var ver2, out _, out _);
-        Io.LoadText("tests/cs/data/test_depth_sample_read.vs.slang", out var rvs, out var ver3, out _, out _);
-        Io.LoadText("tests/cs/data/test_depth_sample_read.fs.slang", out var rfs, out var ver4, out _, out _);
+        Io.LoadText("data/test_depth_sample.vs.slang", out var wvs, out var ver1, out _, out _);
+        Io.LoadText("data/test_depth_sample.fs.slang", out var wfs, out var ver2, out _, out _);
+        Io.LoadText("data/test_depth_sample_read.vs.slang", out var rvs, out var ver3, out _, out _);
+        Io.LoadText("data/test_depth_sample_read.fs.slang", out var rfs, out var ver4, out _, out _);
         if (wvs == null || wfs == null || rvs == null || rfs == null)
             return;
         var writeSh = Gfx.UseShader("sh_w", wvs, wfs, ver1 ^ ver2);

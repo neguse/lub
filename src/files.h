@@ -1,0 +1,131 @@
+#pragma once
+// The file layer: the one answer to "where is this path really" for every path
+// a game gives (Io, App.Use, App.Inputs) and for the inputs of a build.
+//
+//   relative      the root of the app: the directory of its project
+//   <prefix>/...  the source mounted on that prefix
+//   absolute      the machine's file system
+//
+// A path resolves to exactly one source. Nothing is searched and nothing is
+// layered. save/<name>/... is not a path of this layer (src/api_io.c).
+// Command-line arguments are not game paths: files_from_cwd turns them into
+// absolute paths against the working directory.
+//
+// The mounts are set once at startup (files_mount) and never change after, so
+// the main thread and the tcs worker read them without a lock. The root is the
+// app's (App.root), fixed when the app is made.
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define FILES_PATH_MAX 1024
+#define FILES_PREFIX_MAX 64
+#define FILES_MOUNTS_MAX 8
+
+typedef enum FileKind {
+  FILE_MISSING,
+  FILE_REGULAR,
+  FILE_DIRECTORY,
+} FileKind;
+
+typedef struct FileStat {
+  FileKind kind;
+  uint64_t size;
+  // Changes when the content may have changed. Callers compare it and never
+  // read meaning into it: a host file's is its modification time.
+  int64_t version;
+} FileStat;
+
+typedef struct FileError {
+  char text[512];
+} FileError;
+
+// One entry of a directory
+typedef struct FileEntry {
+  char *name;
+  FileKind kind;
+} FileEntry;
+
+// The entries of a directory, ascending by name (files_list_free frees them)
+typedef struct FileList {
+  FileEntry *entries;
+  int count;
+} FileList;
+
+typedef struct FileSource FileSource;
+
+// What a source answers. path is relative to the source's top, '/'-separated,
+// with no "." segment and no leading '/' ("" is the top); for the machine's
+// file system it is absolute.
+typedef struct FileSourceOps {
+  bool (*stat)(const FileSource *s, const char *path, FileStat *out);
+  // The whole file, NUL-terminated (the NUL is not counted in *len). Free
+  // with SDL_free.
+  char *(*read)(const FileSource *s, const char *path, size_t *len,
+                FileError *err);
+  bool (*list)(const FileSource *s, const char *path, FileList *out,
+               FileError *err);
+  // The absolute path of the file on this machine, or false when the source
+  // has none
+  bool (*real_path)(const FileSource *s, const char *path, char *out,
+                    size_t cap);
+  // Replaces the file with data (its parent directories are made)
+  bool (*write)(const FileSource *s, const char *path, const void *data,
+                size_t len, FileError *err);
+  // Removes a file or an empty directory
+  bool (*remove)(const FileSource *s, const char *path, FileError *err);
+} FileSourceOps;
+
+// A directory of this machine. It answers everything
+typedef struct FileHost {
+  char dir[FILES_PATH_MAX]; // absolute, without a trailing '/'
+} FileHost;
+
+struct FileSource {
+  const FileSourceOps *ops;
+  FileHost host;
+};
+
+// A source on a prefix: the first segment of a relative path
+typedef struct FileMount {
+  char prefix[FILES_PREFIX_MAX];
+  FileSource source;
+} FileMount;
+
+// The mounts of the process
+typedef struct FileMounts {
+  FileMount items[FILES_MOUNTS_MAX];
+  int count;
+} FileMounts;
+
+// A host directory as a source. dir is absolute.
+void files_host(FileSource *out, const char *dir);
+
+// The directory of a project, made absolute against the working directory:
+// the directory of a .csproj or a .tcsb, or of the directory that holds
+// `.lub/` when the .tcsb is a build in it (where lub and lider build a
+// project).
+void files_project_dir(const char *entry, char *out, size_t cap);
+
+// A command-line argument as an absolute path, against the working directory
+// ("." and ".." folded, '\' read as '/').
+void files_from_cwd(const char *arg, char *out, size_t cap);
+
+// Folds "." and "..", and reads '\' as '/'. A leading ".." of a relative path
+// is kept.
+void files_normalize(const char *in, char *out, size_t cap);
+
+// The operations on a path a game gives. root is the app's root, or NULL where
+// there is no app (the tcs worker, lub check): a relative path outside every
+// mount then fails.
+bool files_stat(const FileSource *root, const char *path, FileStat *out);
+char *files_read(const FileSource *root, const char *path, size_t *len,
+                 FileError *err);
+bool files_list(const FileSource *root, const char *path, FileList *out,
+                FileError *err);
+void files_list_free(FileList *list);
+bool files_real_path(const FileSource *root, const char *path, char *out,
+                     size_t cap);
+bool files_write(const FileSource *root, const char *path, const void *data,
+                 size_t len, FileError *err);
+bool files_remove(const FileSource *root, const char *path, FileError *err);

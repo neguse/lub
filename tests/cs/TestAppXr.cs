@@ -63,7 +63,7 @@ public static class TestAppXr
         var right = Gfx.UseTexture("right", 4, 4, Gfx.PixelFormat.Rgba8, null, 1, opts);
         Check.That(rt != null && left != null && right != null, "UseTexture failed");
         if (rt == null || left == null || right == null) return;
-        var child = App.Use("child", "tests/cs/.lub/all.tcsb", "TestAppXrChild");
+        var child = App.Use("child", ".lub/all.tcsb", "TestAppXrChild");
         var input = new StepInput();
         if (frame >= 4)
         {

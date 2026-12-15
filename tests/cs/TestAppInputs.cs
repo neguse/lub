@@ -7,7 +7,7 @@ public static class TestAppInputs
 {
     public static void OnFrame(float dt)
     {
-        var inputs = App.Inputs("tests/cs/TestAppInputs.csproj");
+        var inputs = App.Inputs("TestAppInputs.csproj");
         if (Sys.IsWeb())
         {
             Check.That(inputs == null, "test_app_inputs: the web player cannot read a .csproj");
@@ -22,7 +22,7 @@ public static class TestAppInputs
         Check.That(inputs.Refs.Contains("/cs-lib/lub_stub.cs\n"), "test_app_inputs: the stub is not a ref");
         Check.That(inputs.Dirs.Contains("/tests/cs\n") && !inputs.Dirs.Contains("cs-lib"),
             "test_app_inputs: dirs " + inputs.Dirs);
-        Check.That(App.Inputs("tests/cs/Missing.csproj") == null, "test_app_inputs: a missing .csproj has inputs");
+        Check.That(App.Inputs("Missing.csproj") == null, "test_app_inputs: a missing .csproj has inputs");
         Check.Pass();
     }
 

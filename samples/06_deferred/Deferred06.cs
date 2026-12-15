@@ -46,13 +46,13 @@ public static class Deferred06
 
     public static void OnFrame(float dt)
     {
-        Io.LoadText("samples/06_deferred/data/06_gbuffer.vs.slang",
+        Io.LoadText("data/06_gbuffer.vs.slang",
             out var gvs, out var gvsv, out _, out _);
-        Io.LoadText("samples/06_deferred/data/06_gbuffer.fs.slang",
+        Io.LoadText("data/06_gbuffer.fs.slang",
             out var gfs, out var gfsv, out _, out _);
-        Io.LoadText("samples/06_deferred/data/06_view.vs.slang",
+        Io.LoadText("data/06_view.vs.slang",
             out var vvs, out var vvsv, out _, out _);
-        Io.LoadText("samples/06_deferred/data/06_view.fs.slang",
+        Io.LoadText("data/06_view.fs.slang",
             out var vfs, out var vfsv, out _, out _);
         if (gvs == null || gfs == null || vvs == null || vfs == null)
         {

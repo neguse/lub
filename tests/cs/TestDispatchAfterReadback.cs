@@ -48,9 +48,9 @@ public static class TestDispatchAfterReadback
         frame++;
         Check.That(frame < 300, $"verified {verified} of {frames} frames");
 
-        Io.LoadText("tests/cs/data/test_dispatch_after_readback.cs.slang", out var cs, out var verCs, out _, out _);
-        Io.LoadText("tests/cs/data/test_dispatch_after_readback.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("tests/cs/data/test_dispatch_after_readback.fs.slang", out var fs, out var verFs, out _, out _);
+        Io.LoadText("data/test_dispatch_after_readback.cs.slang", out var cs, out var verCs, out _, out _);
+        Io.LoadText("data/test_dispatch_after_readback.vs.slang", out var vs, out var verVs, out _, out _);
+        Io.LoadText("data/test_dispatch_after_readback.fs.slang", out var fs, out var verFs, out _, out _);
         Check.That(cs != null && vs != null && fs != null, "shader source missing");
         if (cs == null || vs == null || fs == null) return;
         var shC = Gfx.UseShaderCompute("cs", cs, verCs);

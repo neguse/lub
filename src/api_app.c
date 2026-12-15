@@ -78,10 +78,17 @@ LubStatus lub_app_use(LubContext *ctx, LubStr key, LubStr module, LubStr entry,
   if (key.len <= 0 || !lub_str_copy(key, want.key, sizeof(want.key)))
     return lub_api_fail(app, "app_use: key must be 1 to %d bytes",
                         LUB_KEY_MAX - 1);
+  char module_path[sizeof(want.module)];
   if (module.len <= 0 ||
-      !lub_str_copy(module, want.module, sizeof(want.module)))
+      !lub_str_copy(module, module_path, sizeof(module_path)))
     return lub_api_fail(app, "app_use: module must be 1 to %d bytes",
                         (int)sizeof(want.module) - 1);
+  // The module is a path of the game; the player opens it where it really is
+  // (src/files.h)
+  if (!files_real_path(&app->root, module_path, want.module,
+                       sizeof(want.module)))
+    return lub_api_fail(app, "app_use: %s is not a file of this machine",
+                        module_path);
   if (!lub_str_copy(entry, want.entry, sizeof(want.entry)))
     return lub_api_fail(app, "app_use: entry is too long");
   if (!app->open_apps)
@@ -117,6 +124,10 @@ LubStatus lub_app_use(LubContext *ctx, LubStr key, LubStr module, LubStr entry,
       return lub_api_fail(app, "app_use: out of memory");
     }
     want.app->opened_by = app;
+    // The opened app's relative paths go to its own project
+    char root[FILES_PATH_MAX];
+    files_project_dir(want.module, root, sizeof(root));
+    files_host(&want.app->root, root);
     want.handle = ++s->next_handle;
     o = &s->e[s->n++];
     *o = want;
@@ -367,9 +378,13 @@ LubStatus lub_app_inputs(LubContext *ctx, LubStr csproj, LubProjectInputs *out,
   *has = false;
   if (!app->app_hooks || !app->app_hooks->inputs)
     return LUB_OK;
-  char path[1024];
+  // The .csproj is a path of the game: the inputs are the files where it really
+  // is (src/files.h)
+  char path[1024], real[FILES_PATH_MAX];
   SDL_snprintf(path, sizeof(path), "%.*s", (int)csproj.len, csproj.ptr);
-  *has = app->app_hooks->inputs(path, out);
+  if (!files_real_path(&app->root, path, real, sizeof(real)))
+    return LUB_OK;
+  *has = app->app_hooks->inputs(real, out);
   return LUB_OK;
 }
 

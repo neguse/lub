@@ -76,8 +76,8 @@ public static class TestBlend
     {
         Check.Frame();
         Check.That(frame < 300, "test_blend: readback never became ready");
-        Io.LoadText("tests/cs/data/test_buffer_recording_order.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("tests/cs/data/test_buffer_recording_order.fs.slang", out var fs, out var verFs, out _, out _);
+        Io.LoadText("data/test_buffer_recording_order.vs.slang", out var vs, out var verVs, out _, out _);
+        Io.LoadText("data/test_buffer_recording_order.fs.slang", out var fs, out var verFs, out _, out _);
         if (vs == null || fs == null)
             return;
         sh = Gfx.UseShader("sh", vs, fs, verVs ^ verFs);

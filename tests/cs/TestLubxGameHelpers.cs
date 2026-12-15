@@ -29,7 +29,7 @@ public static class TestLubxGameHelpers
 {
     const int sweepFrames = 2;
     // The wav read by Assets.Wav
-    const string wavPath = "tests/cs/data/test_audio_decode.wav";
+    const string wavPath = "data/test_audio_decode.wav";
 
     static int frame;
     static int? wavHandle;

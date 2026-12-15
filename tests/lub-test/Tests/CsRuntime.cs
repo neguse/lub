@@ -84,7 +84,8 @@ public static class CsRuntime
         return output;
     }
 
-    /// <summary>Runs one entry on .NET execution and returns the output.</summary>
+    /// <summary>Runs one entry on .NET execution and returns the output.
+    /// .NET execution has no project file when it runs: its relative paths go to the working directory, which is tests/cs as for the tcs VM player.</summary>
     public static async Task<Output> OnDotnet(Run run, string entry, IEnumerable<string> args, IDictionary<string, string?>? env = null)
     {
         await Prepare.DotnetCsTests(run);
@@ -92,7 +93,7 @@ public static class CsRuntime
         foreach (var (key, value) in env ?? new Dictionary<string, string?>()) all[key] = value;
         Output output;
         using (await OneAtATime(entry))
-            output = await run.Headless(Prepare.DotnetTests(run.Site), ["--entry", entry, .. args], run.Site.Backend, all);
+            output = await run.Headless(Prepare.DotnetTests(run.Site), ["--entry", entry, .. args], run.Site.Backend, all, run.Site.Path_("tests", "cs"));
         run.Check(output.Ok, $"{entry} (.NET) exited with {output.ExitCode}");
         return output;
     }
