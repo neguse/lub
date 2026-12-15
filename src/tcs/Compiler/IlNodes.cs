@@ -270,32 +270,6 @@ public static class IlNodes
             var n = nIlLoop;
             if (n.Body != null) r.Add(n.Body);
         }
-        else if (node is IlForeachList nIlForeachList)
-        {
-            var n = nIlForeachList;
-            if (n.Coll != null) r.Add(n.Coll);
-            if (n.Body != null) r.Add(n.Body);
-        }
-        else if (node is IlForeachDict nIlForeachDict)
-        {
-            var n = nIlForeachDict;
-            if (n.Coll != null) r.Add(n.Coll);
-            if (n.Body != null) r.Add(n.Body);
-        }
-        else if (node is IlForeachRunes nIlForeachRunes)
-        {
-            var n = nIlForeachRunes;
-            if (n.Str != null) r.Add(n.Str);
-            if (n.Body != null) r.Add(n.Body);
-        }
-        else if (node is IlBreak nIlBreak)
-        {
-            var n = nIlBreak;
-        }
-        else if (node is IlContinue nIlContinue)
-        {
-            var n = nIlContinue;
-        }
         else if (node is IlScope nIlScope)
         {
             var n = nIlScope;
@@ -573,30 +547,6 @@ public static class IlNodes
             var n = nIlLoop;
             if (n.Body != null) f(n.Body);
         }
-        else if (node is IlForeachList nIlForeachList)
-        {
-            var n = nIlForeachList;
-            if (n.Coll != null) f(n.Coll);
-            if (n.Body != null) f(n.Body);
-        }
-        else if (node is IlForeachDict nIlForeachDict)
-        {
-            var n = nIlForeachDict;
-            if (n.Coll != null) f(n.Coll);
-            if (n.Body != null) f(n.Body);
-        }
-        else if (node is IlForeachRunes nIlForeachRunes)
-        {
-            var n = nIlForeachRunes;
-            if (n.Str != null) f(n.Str);
-            if (n.Body != null) f(n.Body);
-        }
-        else if (node is IlBreak)
-        {
-        }
-        else if (node is IlContinue)
-        {
-        }
         else if (node is IlScope nIlScope)
         {
             var n = nIlScope;
@@ -672,11 +622,6 @@ public static class IlNodes
         if (node is IlArm) return "IlArm";
         if (node is IlIf) return "IlIf";
         if (node is IlLoop) return "IlLoop";
-        if (node is IlForeachList) return "IlForeachList";
-        if (node is IlForeachDict) return "IlForeachDict";
-        if (node is IlForeachRunes) return "IlForeachRunes";
-        if (node is IlBreak) return "IlBreak";
-        if (node is IlContinue) return "IlContinue";
         if (node is IlReturn) return "IlReturn";
         if (node is IlScope) return "IlScope";
         if (node is IlLabeled) return "IlLabeled";
@@ -930,31 +875,6 @@ public static class IlNodes
             var n = nIlLoop;
             return "IlLoop(" + ("L" + n.Label.Number) + ", " + Dump(n.Body) + ")";
         }
-        if (node is IlForeachList nIlForeachList)
-        {
-            var n = nIlForeachList;
-            return "IlForeachList(" + Str(n.Var) + ", " + Dump(n.Coll) + ", " + Dump(n.Body) + ")";
-        }
-        if (node is IlForeachDict nIlForeachDict)
-        {
-            var n = nIlForeachDict;
-            return "IlForeachDict(" + Str(n.Var) + ", " + Dump(n.Coll) + ", " + Dump(n.Body) + ")";
-        }
-        if (node is IlForeachRunes nIlForeachRunes)
-        {
-            var n = nIlForeachRunes;
-            return "IlForeachRunes(" + Str(n.Var) + ", " + Dump(n.Str) + ", " + Dump(n.Body) + ")";
-        }
-        if (node is IlBreak nIlBreak)
-        {
-            var n = nIlBreak;
-            return "IlBreak(" + "" + ")";
-        }
-        if (node is IlContinue nIlContinue)
-        {
-            var n = nIlContinue;
-            return "IlContinue(" + "" + ")";
-        }
         if (node is IlReturn nIlReturn)
         {
             var n = nIlReturn;
@@ -1137,7 +1057,7 @@ public static class IlNodes
 public sealed class IlHash
 {
     // The format of the hash: gen-ilnodes.py derives it from the records and from how it hashes them, so a change of either changes every hash
-    public const int Format = 1597594492;
+    public const int Format = 680669108;
     private readonly Hasher _h = new Hasher(Format);
     private readonly int _anchor;
     private readonly Dictionary<IlLabel, int> _labels = new Dictionary<IlLabel, int>();
@@ -1240,7 +1160,7 @@ public sealed class IlHash
         }
         if (node is IlReturn nIlReturn)
         {
-            _h.Int(56);
+            _h.Int(51);
             _h.Int(nIlReturn.Value != null ? 1 : 0);
             Pos(nIlReturn.Origin);
             return;
@@ -1558,62 +1478,29 @@ public sealed class IlHash
             Pos(nIlLoop.Origin);
             return;
         }
-        if (node is IlForeachList nIlForeachList)
-        {
-            _h.Int(51);
-            Str(nIlForeachList.Var);
-            Pos(nIlForeachList.Origin);
-            return;
-        }
-        if (node is IlForeachDict nIlForeachDict)
-        {
-            _h.Int(52);
-            Str(nIlForeachDict.Var);
-            Pos(nIlForeachDict.Origin);
-            return;
-        }
-        if (node is IlForeachRunes nIlForeachRunes)
-        {
-            _h.Int(53);
-            Str(nIlForeachRunes.Var);
-            Pos(nIlForeachRunes.Origin);
-            return;
-        }
-        if (node is IlBreak nIlBreak)
-        {
-            _h.Int(54);
-            Pos(nIlBreak.Origin);
-            return;
-        }
-        if (node is IlContinue nIlContinue)
-        {
-            _h.Int(55);
-            Pos(nIlContinue.Origin);
-            return;
-        }
         if (node is IlScope nIlScope)
         {
-            _h.Int(57);
+            _h.Int(52);
             Pos(nIlScope.Origin);
             return;
         }
         if (node is IlLabeled nIlLabeled)
         {
-            _h.Int(58);
+            _h.Int(53);
             Label(nIlLabeled.Label);
             Pos(nIlLabeled.Origin);
             return;
         }
         if (node is IlLeave nIlLeave)
         {
-            _h.Int(59);
+            _h.Int(54);
             Label(nIlLeave.Label);
             Pos(nIlLeave.Origin);
             return;
         }
         if (node is IlCallOut nIlCallOut)
         {
-            _h.Int(60);
+            _h.Int(55);
             _h.Int(nIlCallOut.Targets.Count);
             Pos(nIlCallOut.Origin);
             return;

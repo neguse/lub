@@ -82,8 +82,8 @@ public sealed class IlGen
     {
         if (s is BoundLocalDecl decl)
         {
-            // A double is computed as a float: a temporary that holds one is a float (no local is declared as a double; il-spec §3)
-            var type = decl.DeclaredType.Kind == TypeKind.Double ? IlType.Float : IlTypes.Type(decl.DeclaredType);
+            // A double is computed as a float, and a Rune is its code point: a local that holds one is a float or an int (no local is declared as a double; il-spec §3)
+            var type = decl.DeclaredType.Kind == TypeKind.Double || decl.DeclaredType.Kind == TypeKind.Rune ? IlTypes.ValueType(decl.DeclaredType) : IlTypes.Type(decl.DeclaredType);
             return new IlLocal(decl.Local.IlName, decl.Init != null ? Expr(decl.Init) : null, type, At(decl.Pos));
         }
         if (s is BoundExprStat stat)
@@ -107,25 +107,9 @@ public sealed class IlGen
         if (s is BoundLoop loop) return new IlLoop(Label(loop.Label), Block(loop.Body), At(loop.Pos));
         if (s is BoundLeave leave) return new IlLeave(_ilLabels[leave.Label], At(leave.Pos));
         if (s is BoundNoMatch) return new IlCallStat(new IlCall(BuiltinOp.NoMatch, new List<IlExpr>(), IlType.Void, null), null);
-        if (s is BoundForeach each)
-        {
-            var collection = Expr(each.Collection);
-            if (each.Collection.Type.Kind == TypeKind.Dict) return new IlForeachDict(each.Local.IlName, collection, Block(each.Body), At(each.Pos));
-            if (each.Collection.Type.Kind == TypeKind.String) return new IlForeachRunes(each.Local.IlName, collection, Block(each.Body), At(each.Pos));
-            if (each.Collection.Type.Kind == TypeKind.HashSet)
-            {
-                // The loop goes over the elements the set has when it starts: making their List is an operation, a statement of its own before the loop
-                var elements = HashSetElements(collection);
-                var looped = new List<IlStat>();
-                looped.Add(new IlTemp(Names.Temp("elements"), elements, elements.Ty!, At(each.Pos)));
-                looped.Add(new IlForeachList(each.Local.IlName, new IlVar(Names.Temp("elements"), elements.Ty, null), Block(each.Body), At(each.Pos)));
-                return new IlScope(new IlBlock(looped), At(each.Pos));
-            }
-            return new IlForeachList(each.Local.IlName, collection, Block(each.Body), At(each.Pos));
-        }
-        if (s is BoundReturn ret) return new IlReturn(ret.Value != null ? Expr(ret.Value) : null, At(ret.Pos));
-        if (s is BoundBreak) return new IlBreak(At(s.Pos));
-        return new IlContinue(At(s.Pos));
+        // Every statement is one of the above or a return (the stage Explicit has no other)
+        var ret = (BoundReturn)s;
+        return new IlReturn(ret.Value != null ? Expr(ret.Value) : null, At(ret.Pos));
     }
 
     // The IL label of a label of the tree, numbered in the order they are made
@@ -340,6 +324,12 @@ public sealed class IlGen
             return new IlNewDict(IlTypes.Type(pairs.Type.Arg(0)), IlTypes.Type(pairs.Type.Arg(1)), entries, null, null);
         }
         if (e is BoundListCopy copy) return new IlCall(BuiltinOp.ListCopy, One(Expr(copy.Source)), null, null);
+        if (e is BoundOp op)
+        {
+            var args = new List<IlExpr>();
+            foreach (var a in op.Args) args.Add(Expr(a));
+            return new IlCall(op.Op, args, ValueTypeOf(op.Type), null);
+        }
         // Negation in a checked context faults on int.MinValue (il-spec §5)
         if (e is BoundUnary negated && negated.Op == BoundUnaryOp.IntNegChecked) return new IlCall(BuiltinOp.CheckedNeg, One(Expr(negated.E)), null, null);
         if (e is BoundUnary has && has.Op == BoundUnaryOp.HasValue) return IlTyping.NullableHasValue(Expr(has.E), null);
@@ -764,7 +754,8 @@ public sealed class IlGen
     private static IlExpr Element(TypeSym? rt, IlExpr recv, IlExpr index)
     {
         if (IlTypes.IsUtf8Bytes(rt)) return new IlCall(BuiltinOp.Utf8At, Two(recv, index), null, null);
-        bool plusOne = IlTypes.IsList(rt) || IlTypes.IsArray(rt);
+        // The Keys and the Values of a Dictionary are a List the runtime made (a foreach reads them by index)
+        bool plusOne = IlTypes.IsList(rt) || IlTypes.IsArray(rt) || IlTypes.IsDictCollection(rt);
         return IlTyping.Index(recv, index, plusOne, null);
     }
 
@@ -885,14 +876,6 @@ public sealed class IlGen
         if (recv == null) return StaticCall(setter, One(value), IlType.Void);
         if (IlTypes.IsUserStruct(set.Recv!.Type)) return new IlStaticCall(setter, Two(recv, value), IlType.Void, null);
         return new IlInvoke(recv, setter, One(value), IlType.Void, null);
-    }
-
-    // The elements a HashSet has now, as a new List
-    private static IlExpr HashSetElements(IlExpr set)
-    {
-        // `HashSet<T>?` is the same type as `HashSet<T>`
-        var type = set.Ty != null ? WithoutAnnotation(set.Ty) : null;
-        return new IlCall(BuiltinOp.HashSetToList, One(set), type != null && type.Kind == IlTypeKind.HashSet ? IlType.Of1(IlTypeKind.List, "System.Collections.Generic.List<" + type.Args[0].Text + ">", type.Args[0]) : null, null);
     }
 
     // The type of a primitive type test (null for other types)

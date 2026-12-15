@@ -25,7 +25,6 @@ public sealed class FunctionCompiler
     private List<BlockUse> _blocksInUse = new List<BlockUse>();
     // The enclosing loops and break scopes (the innermost is last)
     // break jumps to the last target, and continue jumps to the innermost loop that has a continue
-    private List<LoopLabels> _loops = new List<LoopLabels>();
     // The end of each labeled statement the function is inside
     private Dictionary<IlLabel, Label> _labelEnds = new Dictionary<IlLabel, Label>();
     // The temporaries whose operation has not run yet, in the order of their statements. A temporary that is read once has no register of its own
@@ -836,28 +835,6 @@ public sealed class FunctionCompiler
         {
             Loop(loop);
         }
-        else if (s is IlForeachList fl)
-        {
-            ForeachList(fl);
-        }
-        else if (s is IlBreak)
-        {
-            if (_loops.Count == 0)
-            {
-                _m.Fail.Internal("break outside loop");
-                return;
-            }
-            Jump(Op.JMP, _loops[_loops.Count - 1].Break);
-        }
-        else if (s is IlContinue)
-        {
-            if (_loops.Count == 0)
-            {
-                _m.Fail.Internal("continue outside loop");
-                return;
-            }
-            Jump(Op.JMP, _loops[_loops.Count - 1].Continue);
-        }
         else if (s is IlReturn ret)
         {
             EmitReturn(ret.Value);
@@ -865,14 +842,6 @@ public sealed class FunctionCompiler
         else if (s is IlCallOut ma)
         {
             CallOut(ma);
-        }
-        else if (s is IlForeachDict fd)
-        {
-            ForeachDict(fd);
-        }
-        else if (s is IlForeachRunes fr)
-        {
-            ForeachRunes(fr);
         }
         else if (s is IlScope scope)
         {
@@ -897,11 +866,9 @@ public sealed class FunctionCompiler
         EndStatement();
     }
 
-    // Where a statement that only jumps goes: a break, a continue and a leave (null for any other statement)
+    // Where a statement that only jumps goes: a leave (null for any other statement)
     private Label? JumpTarget(IlStat s)
     {
-        if (s is IlBreak && _loops.Count > 0) return _loops[_loops.Count - 1].Break;
-        if (s is IlContinue && _loops.Count > 0) return _loops[_loops.Count - 1].Continue;
         if (s is IlLeave leave) return _labelEnds[leave.Label];
         return null;
     }
@@ -1023,134 +990,11 @@ public sealed class FunctionCompiler
         EndStatement();
     }
 
-    /// <summary>foreach (List / array). The iteration variable is new for each iteration (il-spec §7).
-    /// The length is read again on each iteration (elements the body adds are visited too).</summary>
-    private void ForeachList(IlForeachList fl)
-    {
-        _scopes.Add(new Dictionary<string, Var>());
-        var collType = TypeOf(fl.Coll);
-        VType elem;
-        if (collType.Tag == VT.Array) elem = collType.Elem!;
-        else if (collType.Tag == VT.List) elem = collType.Elem!;
-        else if (collType.Tag == VT.Queue)
-        {
-            ForeachQueue(fl, collType);
-            return;
-        }
-        else
-        {
-            _m.Fail.Internal($"{_f.Name}: foreach over {collType.Display()} is not in the VM yet");
-            return;
-        }
-        var coll = NewVal(collType);
-        ExprAs(fl.Coll, collType, coll);
-        var i = NewVal(VType.Int);
-        EmitImm(Op.LDK, i.Reg, 0);
-        var n = NewVal(VType.Int);
-        // A List counts its changes. The loop reads the count and the length at the start and checks them
-        // before each step, also the step that finds the end, so a change inside the body faults unless the body leaves the loop (as in .NET).
-        // The length of an array does not change, so it is read once as well
-        var version = NewVal(VType.Int);
-        Emit(collType.Tag == VT.Array ? Op.ARR_LEN : Op.LIST_LEN, n.Reg, coll.Reg);
-        if (collType.Tag == VT.List) Emit(Op.LIST_VER, version.Reg, coll.Reg);
-        EndStatement();
-        var top = new Label();
-        var cont = new Label();
-        var exit = new Label();
-        Mark(top);
-        TracePoint(fl.Origin);
-        if (collType.Tag == VT.List) Emit(Op.LIST_CHK, coll.Reg, version.Reg, n.Reg);
-        Jump(Op.JF_LT_I32, exit, i.Reg, n.Reg);
-        _scopes.Add(new Dictionary<string, Var>());
-        var item = LoadPlace(collType.Tag == VT.Array
-            ? Place.Make(elem, "elem", 0, null, coll, i, 0, collType)
-            : Place.Make(elem, "list", 0, null, coll, i, 0, collType), null);
-        var v = _captured.Contains(fl.Var) ? NewCell(item) : Var.OfReg(CopyToNew(item));
-        _scopes[_scopes.Count - 1][fl.Var] = v;
-        EndStatement();
-        _loops.Add(new LoopLabels(exit, cont));
-        Block(fl.Body);
-        _loops.RemoveAt(_loops.Count - 1);
-        _scopes.RemoveAt(_scopes.Count - 1);
-        Mark(cont);
-        Emit(Op.ADDI_I32, i.Reg, i.Reg, 1);
-        Jump(Op.JMP, top);
-        Mark(exit);
-        _scopes.RemoveAt(_scopes.Count - 1);
-    }
-
-    /// <summary>foreach over a Queue, from the first element. The count and the version of the items are read at the start and checked
-    /// before each step (Dequeue and Clear move the version, Enqueue the count), as for a List.</summary>
-    private void ForeachQueue(IlForeachList fl, VType qt)
-    {
-        var q = NewVal(qt);
-        ExprAs(fl.Coll, qt, q);
-        var i = NewVal(VType.Int);
-        EmitImm(Op.LDK, i.Reg, 0);
-        var n = NewVal(VType.Int);
-        Emit(Op.CALLR, q.Reg, n.Reg, _m.Builtin(BuiltinOp.QueueCount));
-        // QueueCheck takes the queue, the version and the count in consecutive registers that live through the loop
-        var a0 = NewVal(qt);
-        var a1 = NewVal(VType.Int);
-        var a2 = NewVal(VType.Int);
-        if (a1.Reg != a0.Reg + 1 || a2.Reg != a0.Reg + 2)
-        {
-            _m.Fail.Internal($"{_f.Name}: queue foreach registers");
-            return;
-        }
-        Emit(Op.MOV, a0.Reg, q.Reg);
-        Emit(Op.CALLR, q.Reg, a1.Reg, _m.Builtin(BuiltinOp.QueueVersion));
-        Emit(Op.MOV, a2.Reg, n.Reg);
-        EndStatement();
-        var top = new Label();
-        var cont = new Label();
-        var exit = new Label();
-        Mark(top);
-        TracePoint(fl.Origin);
-        Emit(Op.CALLR, a0.Reg, 0, _m.Builtin(BuiltinOp.QueueCheck));
-        Jump(Op.JF_LT_I32, exit, i.Reg, n.Reg);
-        _scopes.Add(new Dictionary<string, Var>());
-        var at = QueueCall(BuiltinOp.QueueAt, q, i);
-        var item = LoadPlace(Place.Make(qt.Elem!, "list", 0, null, q, at, 0, qt), null);
-        var v = _captured.Contains(fl.Var) ? NewCell(item) : Var.OfReg(CopyToNew(item));
-        _scopes[_scopes.Count - 1][fl.Var] = v;
-        EndStatement();
-        _loops.Add(new LoopLabels(exit, cont));
-        Block(fl.Body);
-        _loops.RemoveAt(_loops.Count - 1);
-        _scopes.RemoveAt(_scopes.Count - 1);
-        Mark(cont);
-        Emit(Op.ADDI_I32, i.Reg, i.Reg, 1);
-        Jump(Op.JMP, top);
-        Mark(exit);
-        _scopes.RemoveAt(_scopes.Count - 1);
-    }
-
     private Val CopyToNew(Val v)
     {
         var d = NewVal(v.Type);
         Store(d, v);
         return d;
-    }
-
-    // Whether anything inside node assigns to a variable of this name or declares one (a declaration shadows it: conservatively a separate counter)
-    private static bool AssignsVar(object node, string name)
-    {
-        if (node is IlAssign assign && assign.Target is IlVar assigned && assigned.Name == name) return true;
-        if (node is IlCallOut multi)
-        {
-            foreach (var t in multi.Targets)
-            {
-                if (t is IlVar target && target.Name == name) return true;
-            }
-        }
-        if (node is IlLocal local && local.Name == name) return true;
-        if (node is IlForeachList each && each.Var == name) return true;
-        foreach (var child in IlNodes.Children(node))
-        {
-            if (AssignsVar(child, name)) return true;
-        }
-        return false;
     }
 
     // ---- Assignment and storage locations ----
@@ -2504,6 +2348,8 @@ public sealed class FunctionCompiler
             Emit(Op.DICT_HAS, d.Reg, d0.Reg, key.Reg);
             return d;
         }
+        var step = ForeachStep(c, dest);
+        if (step != null) return step;
         Val? lib = Library(c, dest);
         if (lib != null) return lib;
         _m.Fail.Internal($"{_f.Name}: call '{BuiltinTable.Row(c.Op).Name}' is not in the VM yet");
@@ -3727,6 +3573,104 @@ public sealed class FunctionCompiler
 
     /// <summary>List.Contains / IndexOf for struct elements (per-leaf equality, same as EqualityComparer&lt;T&gt;.Default).</summary>
     // A runtime function of a Queue that gives an index (q, and arg when there is one)
+    // What a foreach reads of its collection besides its elements, and the element of a Queue and the pair of a Dictionary (null for any other operation).
+    // The collection is a local the loop holds, which the reads before the loop found not null
+    private Val? ForeachStep(IlCall c, Val? dest)
+    {
+        switch (c.Op)
+        {
+            case BuiltinOp.ListVersion:
+                {
+                    var list = Expr(c.Args[0], null, false);
+                    var d = dest ?? Temp(VType.Int);
+                    Emit(Op.LIST_VER, d.Reg, list.Reg);
+                    return d;
+                }
+            case BuiltinOp.ListCheck:
+                {
+                    var list = Expr(c.Args[0], null, false);
+                    var version = ExprAs(c.Args[1], VType.Int, null);
+                    var n = ExprAs(c.Args[2], VType.Int, null);
+                    Emit(Op.LIST_CHK, list.Reg, version.Reg, n.Reg);
+                    return new Val(VType.Void, new List<int>());
+                }
+            case BuiltinOp.QueueVersion:
+                {
+                    var q = Expr(c.Args[0], null, false);
+                    return Store2(dest ?? Temp(VType.Int), QueueCall(c.Op, q, null));
+                }
+            case BuiltinOp.QueueCheck:
+                {
+                    // QueueCheck takes the queue, the version and the count in consecutive registers
+                    var q = Expr(c.Args[0], null, false);
+                    var b = Block(P4Lists.Types3(q.Type, VType.Int, VType.Int));
+                    Emit(Op.MOV, b, q.Reg);
+                    ExprAs(c.Args[1], VType.Int, new Val(VType.Int, P4Lists.Reg(b + 1)));
+                    ExprAs(c.Args[2], VType.Int, new Val(VType.Int, P4Lists.Reg(b + 2)));
+                    Emit(Op.CALLR, b, 0, _m.Builtin(BuiltinOp.QueueCheck));
+                    return new Val(VType.Void, new List<int>());
+                }
+            case BuiltinOp.QueueAt:
+                {
+                    var q = Expr(c.Args[0], null, false);
+                    var i = ExprAs(c.Args[1], VType.Int, null);
+                    var at = QueueCall(BuiltinOp.QueueAt, q, i);
+                    return LoadPlace(Place.Make(q.Type.Elem!, "list", 0, null, q, at, 0, q.Type), dest);
+                }
+            case BuiltinOp.StringByteLength:
+                {
+                    var text = ExprAs(c.Args[0], VType.String, null);
+                    var d = dest ?? Temp(VType.Int);
+                    Emit(Op.CALLR, text.Reg, d.Reg, _m.Builtin(BuiltinOp.StringByteLength));
+                    return d;
+                }
+            case BuiltinOp.DictVersion:
+                {
+                    var dict = Expr(c.Args[0], null, false);
+                    var d = dest ?? Temp(VType.Int);
+                    Emit(Op.CALLR, dict.Reg, d.Reg, _m.Builtin(BuiltinOp.DictVersion));
+                    return d;
+                }
+            case BuiltinOp.DictCheck:
+                {
+                    // DictCheck takes the Dictionary and the version in consecutive registers
+                    var dict = Expr(c.Args[0], null, false);
+                    var b = Block(P4Lists.Types2(dict.Type, VType.Int));
+                    Emit(Op.MOV, b, dict.Reg);
+                    ExprAs(c.Args[1], VType.Int, new Val(VType.Int, P4Lists.Reg(b + 1)));
+                    Emit(Op.CALLR, b, 0, _m.Builtin(BuiltinOp.DictCheck));
+                    return new Val(VType.Void, new List<int>());
+                }
+            case BuiltinOp.DictUsed:
+                {
+                    var dict = Expr(c.Args[0], null, false);
+                    var d = dest ?? Temp(VType.Int);
+                    Emit(Op.DICT_USED, d.Reg, dict.Reg);
+                    return d;
+                }
+            case BuiltinOp.DictLive:
+                {
+                    var dict = Expr(c.Args[0], null, false);
+                    var i = ExprAs(c.Args[1], VType.Int, null);
+                    var d = dest ?? Temp(VType.Bool);
+                    Emit(Op.DICT_LIVE, d.Reg, dict.Reg, i.Reg);
+                    return d;
+                }
+            case BuiltinOp.DictPair:
+                {
+                    var dict = Expr(c.Args[0], null, false);
+                    var dt = dict.Type;
+                    var i = ExprAs(c.Args[1], VType.Int, null);
+                    var kv = dest ?? Temp(VType.OfKvp(dt.Key!, dt.Value!));
+                    var keyLeaves = _m.Leaves(dt.Key!).Count;
+                    Emit(Op.DICT_LDK, kv.Regs[0], dict.Reg, i.Reg);
+                    LoadPlace(Place.Make(dt.Value!, "dict", 0, null, dict, i, 0, null), new Val(dt.Value!, P5Regs.From(kv.Regs, keyLeaves)));
+                    return kv;
+                }
+        }
+        return null;
+    }
+
     private Val QueueCall(BuiltinOp op, Val q, Val? arg)
     {
         var d = Temp(VType.Int);
@@ -3772,40 +3716,6 @@ public sealed class FunctionCompiler
         EmitImm(Op.LDK, d.Reg, index ? -1 : 0);
         Mark(end);
         return d;
-    }
-
-    /// <summary>foreach (var r in s.EnumerateRunes()): per rune (an integer code point).</summary>
-    private void ForeachRunes(IlForeachRunes fr)
-    {
-        _scopes.Add(new Dictionary<string, Var>());
-        var str = NewVal(VType.String);
-        ExprAs(fr.Str, VType.String, str);
-        var len = NewVal(VType.Int);
-        Emit(Op.CALLR, str.Reg, len.Reg, _m.Builtin(BuiltinOp.StringByteLength));
-        var pos = NewVal(VType.Int);
-        EmitImm(Op.LDK, pos.Reg, 0);
-        EndStatement();
-        var top = new Label();
-        var exit = new Label();
-        Mark(top);
-        Jump(Op.JF_LT_I32, exit, pos.Reg, len.Reg);
-        var args = Block(P4Lists.Types2(VType.String, VType.Int));
-        Emit(Op.MOV, args, str.Reg);
-        Emit(Op.MOV, args + 1, pos.Reg);
-        var rets = Block(P4Lists.Types2(VType.Int, VType.Int));
-        Emit(Op.CALLR, args, rets, _m.Builtin(BuiltinOp.RuneNext));
-        Emit(Op.MOV, pos.Reg, rets);
-        _scopes.Add(new Dictionary<string, Var>());
-        var rune = new Val(VType.Int, P4Lists.Reg(rets + 1));
-        _scopes[_scopes.Count - 1][fr.Var] = _captured.Contains(fr.Var) ? NewCell(rune) : Var.OfReg(CopyToNew(rune));
-        EndStatement();
-        _loops.Add(new LoopLabels(exit, top));
-        Block(fr.Body);
-        _loops.RemoveAt(_loops.Count - 1);
-        _scopes.RemoveAt(_scopes.Count - 1);
-        Jump(Op.JMP, top);
-        Mark(exit);
-        _scopes.RemoveAt(_scopes.Count - 1);
     }
 
     // ---- Nullable (il-spec §3) ----
@@ -4068,6 +3978,18 @@ public sealed class FunctionCompiler
             var found = TryCall(tc, out Val value);
             AssignTarget(ma.Targets[0], found);
             AssignTarget(ma.Targets[1], value);
+            return;
+        }
+        if (call0 is IlCall next && next.Op == BuiltinOp.RuneNext && ma.Targets.Count == 2)
+        {
+            // [rune, position after it] = RuneNext(text, position): the runtime function gives the position, then the rune
+            var args = Block(P4Lists.Types2(VType.String, VType.Int));
+            ExprAs(next.Args[0], VType.String, new Val(VType.String, P4Lists.Reg(args)));
+            ExprAs(next.Args[1], VType.Int, new Val(VType.Int, P4Lists.Reg(args + 1)));
+            var rets = Block(P4Lists.Types2(VType.Int, VType.Int));
+            Emit(Op.CALLR, args, rets, _m.Builtin(BuiltinOp.RuneNext));
+            AssignTarget(ma.Targets[0], new Val(VType.Int, P4Lists.Reg(rets + 1)));
+            AssignTarget(ma.Targets[1], new Val(VType.Int, P4Lists.Reg(rets)));
             return;
         }
         if (call0 is IlHostCall hcall)
@@ -4345,67 +4267,6 @@ public sealed class FunctionCompiler
         return dest == null ? v : Store2(dest, v);
     }
 
-    // ---- Dictionary foreach (insertion order) ----
-
-    private void ForeachDict(IlForeachDict fd)
-    {
-        _scopes.Add(new Dictionary<string, Var>());
-        var dt = TypeOf(fd.Coll);
-        if (dt.Tag != VT.Dict)
-        {
-            _m.Fail.Internal($"{_f.Name}: foreach over non-Dictionary");
-            return;
-        }
-        var dict = NewVal(dt);
-        ExprAs(fd.Coll, dt, dict);
-        var i = NewVal(VType.Int);
-        EmitImm(Op.LDK, i.Reg, 0);
-        var n = NewVal(VType.Int);
-        var live = NewVal(VType.Bool);
-        // Enumeration is in insertion order (support-matrix §18). Adding a key midway faults (detected with the version)
-        // dict and the version are needed for the whole loop, so they live in dedicated consecutive registers rather than in a block reused between statements
-        var a0 = NewVal(dt);
-        var a1 = NewVal(VType.Int);
-        if (a1.Reg != a0.Reg + 1)
-        {
-            _m.Fail.Internal($"{_f.Name}: dictionary foreach registers");
-            return;
-        }
-        var args = a0.Reg;
-        Emit(Op.MOV, args, dict.Reg);
-        Emit(Op.CALLR, args, args + 1, _m.Builtin(BuiltinOp.DictVersion));
-        EndStatement();
-        var top = new Label();
-        var cont = new Label();
-        var exit = new Label();
-        Mark(top);
-        Emit(Op.CALLR, args, 0, _m.Builtin(BuiltinOp.DictCheck));
-        Emit(Op.DICT_USED, n.Reg, dict.Reg);
-        Jump(Op.JF_LT_I32, exit, i.Reg, n.Reg);
-        Emit(Op.DICT_LIVE, live.Reg, dict.Reg, i.Reg);
-        Jump(Op.JF, cont, live.Reg);
-        _scopes.Add(new Dictionary<string, Var>());
-        var kvt = VType.OfKvp(dt.Key!, dt.Value!);
-        var kv = NewVal(kvt);
-        var keyLeaves = _m.Leaves(dt.Key!).Count;
-        Emit(Op.DICT_LDK, kv.Regs[0], dict.Reg, i.Reg);
-        LoadPlace(Place.Make(dt.Value!, "dict", 0, null, dict, i, 0, null), new Val(dt.Value!, P5Regs.From(kv.Regs, keyLeaves)));
-        Var kvar;
-        if (_captured.Contains(fd.Var)) kvar = NewCell(kv);
-        else kvar = Var.OfReg(kv);
-        _scopes[_scopes.Count - 1][fd.Var] = kvar;
-        EndStatement();
-        _loops.Add(new LoopLabels(exit, cont));
-        Block(fd.Body);
-        _loops.RemoveAt(_loops.Count - 1);
-        _scopes.RemoveAt(_scopes.Count - 1);
-        Mark(cont);
-        Emit(Op.ADDI_I32, i.Reg, i.Reg, 1);
-        Jump(Op.JMP, top);
-        Mark(exit);
-        _scopes.RemoveAt(_scopes.Count - 1);
-    }
-
     /// <summary>Random instance methods (il-spec §13): NextFloat(), Next(min, max) (the upper end excluded), Range(min, max) (both ends included). The Random is the first argument.</summary>
     private Val RandomCall(IlCall c, Val? dest)
     {
@@ -4526,19 +4387,6 @@ public sealed class BlockUse
     {
         Key = key;
         Base = b;
-    }
-}
-
-/// <summary>break and continue targets of a loop.</summary>
-public sealed class LoopLabels
-{
-    public Label Break;
-    public Label Continue;
-
-    public LoopLabels(Label brk, Label cont)
-    {
-        Break = brk;
-        Continue = cont;
     }
 }
 

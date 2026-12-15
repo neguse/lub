@@ -12,7 +12,8 @@ namespace Tcs;
 // Copy points (il-spec §10). A value of a mutable struct, or of a `T?` of one, is copied where it
 //   - goes into a place: the initial value of a local (also a temporary), the value of an assignment (a property takes it as the argument of its set accessor);
 //   - is passed: an argument of a call, of a constructor, of a function value, of a built-in method; an element of a new List, array or tuple;
-//     a value a `with` sets; the parameter of a function value and the variable of a foreach, which take an element as the runtime has it (copied where the body starts);
+//     a value a `with` sets; the parameter of a function value, which takes the value as the caller has it (copied where the body starts);
+//   - is the element a foreach reads: it goes into the variable, a local (Desugar.cs);
 //   - is returned;
 //   - is the receiver of a method or of an accessor and is not a variable (Places): the method works on the copy, and what it writes is dropped.
 // A new value is not copied: nothing else reads it (IsFresh). The result of a call is copied like any other value: the IL does not say a callee returns a new one.
@@ -54,15 +55,6 @@ public sealed class Copy : BoundRewriter
             else e = Expr(stat.E);
             return e == stat.E ? stat : stat with { E = e };
         }
-        if (s is BoundForeach each)
-        {
-            var locals = new List<LocalSym>();
-            locals.Add(each.Local);
-            var collection = Expr(each.Collection);
-            var body = Entered(locals, Block(each.Body), each.Pos);
-            if (collection == each.Collection && body.Stats == each.Body.Stats) return each;
-            return each with { Collection = collection, Body = body };
-        }
         if (s is BoundReturn ret)
         {
             if (ret.Value == null) return ret;
@@ -72,8 +64,7 @@ public sealed class Copy : BoundRewriter
         return BoundRewrite.Stat(s, this);
     }
 
-    // The body of a function value or of a foreach, with each of these locals that holds a mutable struct copied first:
-    // the local has the value as the runtime passed it, which is the element itself
+    // The body of a function value, with each of its parameters that holds a mutable struct copied first: the parameter has the value as the caller passed it
     private static BoundBlock Entered(List<LocalSym> locals, BoundBlock body, int origin)
     {
         var stats = new List<BoundStat>();

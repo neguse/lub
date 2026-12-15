@@ -336,19 +336,6 @@ public record IlIf(List<IlArm> Arms, IlBlock? Else, IlPos? Origin) : IlStat;
 // a local declared in it is a new variable each time (a closure that captures it captures that one). Every loop of C# is one, whose test is an IlIf that leaves it
 public record IlLoop(IlLabel Label, IlBlock Body, IlPos? Origin) : IlStat;
 
-// foreach (List / array)
-public record IlForeachList(string Var, IlExpr Coll, IlBlock Body, IlPos? Origin) : IlStat;
-
-// foreach (Dictionary). The iteration variable is a KeyValuePair
-public record IlForeachDict(string Var, IlExpr Coll, IlBlock Body, IlPos? Origin) : IlStat;
-
-// foreach over string.EnumerateRunes() (Var is the integer code point of each rune; decoding is in runtime/utf8)
-public record IlForeachRunes(string Var, IlExpr Str, IlBlock Body, IlPos? Origin) : IlStat;
-
-public record IlBreak(IlPos? Origin) : IlStat;
-
-public record IlContinue(IlPos? Origin) : IlStat;
-
 public record IlReturn(IlExpr? Value, IlPos? Origin) : IlStat;
 
 // The statements of Body in a scope of their own: a local declared in it ends with it

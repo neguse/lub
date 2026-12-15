@@ -99,18 +99,6 @@ public sealed class IlOrderCheck
             case IlLoop loop:
                 Block(loop.Body);
                 return;
-            case IlForeachList each:
-                Operand(each.Coll, s);
-                Block(each.Body);
-                return;
-            case IlForeachDict each:
-                Operand(each.Coll, s);
-                Block(each.Body);
-                return;
-            case IlForeachRunes each:
-                Operand(each.Str, s);
-                Block(each.Body);
-                return;
             case IlScope scope:
                 Block(scope.Body);
                 return;

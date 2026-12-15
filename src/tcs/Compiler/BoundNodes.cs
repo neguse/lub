@@ -175,6 +175,10 @@ public static class BoundNodes
         else if (node is BoundMethodGroup)
         {
         }
+        else if (node is BoundOp opNode)
+        {
+            foreach (var x in opNode.Args) r.Add(x);
+        }
         else if (node is BoundTuple tupleNode)
         {
             foreach (var x in tupleNode.Items) r.Add(x);
@@ -433,6 +437,10 @@ public static class BoundNodes
         else if (node is BoundMethodGroup)
         {
         }
+        else if (node is BoundOp opNode)
+        {
+            foreach (var x in opNode.Args) f(x);
+        }
         else if (node is BoundTuple tupleNode)
         {
             foreach (var x in tupleNode.Items) f(x);
@@ -573,6 +581,7 @@ public static class BoundNodes
         if (node is BoundTypeTest) return "BoundTypeTest";
         if (node is BoundLambda) return "BoundLambda";
         if (node is BoundMethodGroup) return "BoundMethodGroup";
+        if (node is BoundOp) return "BoundOp";
         if (node is BoundTuple) return "BoundTuple";
         if (node is BoundDefault) return "BoundDefault";
         if (node is BoundCopy) return "BoundCopy";
@@ -824,6 +833,12 @@ public static class BoundRewrite
             var newBody = r.Block(lambdaNode.Body);
             if (newBody.Stats == lambdaNode.Body.Stats) return lambdaNode;
             return lambdaNode with { Body = newBody };
+        }
+        if (e is BoundOp opNode)
+        {
+            var newArgs = Exprs(opNode.Args, r);
+            if (newArgs == opNode.Args) return opNode;
+            return opNode with { Args = newArgs };
         }
         if (e is BoundTuple tupleNode)
         {
@@ -1193,7 +1208,7 @@ public static class BoundRewrite
 public sealed class BoundHash
 {
     // The format of the hash: gen-boundnodes.py derives it from the records and from how it hashes them, so a change of either changes every hash
-    public const int Format = 1620055266;
+    public const int Format = 1267123914;
     private readonly Hasher _h = new Hasher(Format);
     private readonly Dictionary<LocalSym, int> _locals = new Dictionary<LocalSym, int>();
     private readonly Dictionary<BoundLabel, int> _labels = new Dictionary<BoundLabel, int>();
@@ -1242,7 +1257,7 @@ public sealed class BoundHash
         }
         if (node is BoundBlock blockNode)
         {
-            _h.Int(57);
+            _h.Int(58);
             _h.Int(blockNode.Stats.Count);
             foreach (var x in blockNode.Stats) Tree(x);
             return;
@@ -1270,14 +1285,14 @@ public sealed class BoundHash
         }
         if (node is BoundExprStat exprstatNode)
         {
-            _h.Int(59);
+            _h.Int(60);
             _h.Int(exprstatNode.Pos);
             Tree(exprstatNode.E);
             return;
         }
         if (node is BoundReturn returnNode)
         {
-            _h.Int(65);
+            _h.Int(66);
             _h.Int(returnNode.Value != null ? 1 : 0);
             _h.Int(returnNode.Pos);
             if (returnNode.Value != null) Tree(returnNode.Value);
@@ -1285,7 +1300,7 @@ public sealed class BoundHash
         }
         if (node is BoundIf ifNode)
         {
-            _h.Int(60);
+            _h.Int(61);
             _h.Int(ifNode.Else != null ? 1 : 0);
             _h.Int(ifNode.Pos);
             Tree(ifNode.Cond);
@@ -1295,7 +1310,7 @@ public sealed class BoundHash
         }
         if (node is BoundLocalDecl localdeclNode)
         {
-            _h.Int(58);
+            _h.Int(59);
             Local(localdeclNode.Local);
             _h.Int(localdeclNode.Init != null ? 1 : 0);
             Type(localdeclNode.DeclaredType);
@@ -1364,7 +1379,7 @@ public sealed class BoundHash
         }
         if (node is BoundCase caseNode)
         {
-            _h.Int(46);
+            _h.Int(47);
             LocalOrNone(caseNode.Local);
             _h.Int(caseNode.When != null ? 1 : 0);
             Tree(caseNode.Pattern);
@@ -1373,7 +1388,7 @@ public sealed class BoundHash
         }
         if (node is BoundTypePattern typepatternNode)
         {
-            _h.Int(50);
+            _h.Int(51);
             Type(typepatternNode.Target);
             _h.Int(typepatternNode.Pos);
             return;
@@ -1390,14 +1405,14 @@ public sealed class BoundHash
         }
         if (node is BoundConstPattern constpatternNode)
         {
-            _h.Int(48);
+            _h.Int(49);
             _h.Int(constpatternNode.Pos);
             Tree(constpatternNode.Value);
             return;
         }
         if (node is BoundIsPattern ispatternNode)
         {
-            _h.Int(43);
+            _h.Int(44);
             LocalOrNone(ispatternNode.Local);
             Type(ispatternNode.Type);
             _h.Int(ispatternNode.Pos);
@@ -1407,7 +1422,7 @@ public sealed class BoundHash
         }
         if (node is BoundSwitchSection switchsectionNode)
         {
-            _h.Int(47);
+            _h.Int(48);
             _h.Int(switchsectionNode.Cases.Count);
             _h.Int(switchsectionNode.Default ? 1 : 0);
             _h.Int(switchsectionNode.Pos);
@@ -1445,7 +1460,7 @@ public sealed class BoundHash
         }
         if (node is BoundForeach foreachNode)
         {
-            _h.Int(64);
+            _h.Int(65);
             Local(foreachNode.Local);
             _h.Int(foreachNode.Pos);
             Tree(foreachNode.Collection);
@@ -1482,7 +1497,7 @@ public sealed class BoundHash
         }
         if (node is BoundWhile whileNode)
         {
-            _h.Int(61);
+            _h.Int(62);
             _h.Int(whileNode.Step != null ? 1 : 0);
             _h.Int(whileNode.Pos);
             Tree(whileNode.Cond);
@@ -1492,20 +1507,20 @@ public sealed class BoundHash
         }
         if (node is BoundBreak breakNode)
         {
-            _h.Int(72);
+            _h.Int(73);
             _h.Int(breakNode.Pos);
             return;
         }
         if (node is BoundScope scopeNode)
         {
-            _h.Int(63);
+            _h.Int(64);
             _h.Int(scopeNode.Pos);
             Tree(scopeNode.Body);
             return;
         }
         if (node is BoundContinue continueNode)
         {
-            _h.Int(73);
+            _h.Int(74);
             _h.Int(continueNode.Pos);
             return;
         }
@@ -1522,7 +1537,7 @@ public sealed class BoundHash
         }
         if (node is BoundSwitch switchNode)
         {
-            _h.Int(67);
+            _h.Int(68);
             _h.Int(switchNode.Sections.Count);
             _h.Int(switchNode.Pos);
             Tree(switchNode.Input);
@@ -1541,7 +1556,7 @@ public sealed class BoundHash
         }
         if (node is BoundInvoke invokeNode)
         {
-            _h.Int(41);
+            _h.Int(42);
             _h.Int(invokeNode.Args.Count);
             Type(invokeNode.Type);
             _h.Int(invokeNode.Pos);
@@ -1701,9 +1716,19 @@ public sealed class BoundHash
             _h.Int(methodgroupNode.Pos);
             return;
         }
-        if (node is BoundTuple tupleNode)
+        if (node is BoundOp opNode)
         {
             _h.Int(38);
+            _h.Int((int)opNode.Op);
+            _h.Int(opNode.Args.Count);
+            Type(opNode.Type);
+            _h.Int(opNode.Pos);
+            foreach (var x in opNode.Args) Tree(x);
+            return;
+        }
+        if (node is BoundTuple tupleNode)
+        {
+            _h.Int(39);
             _h.Int(tupleNode.Items.Count);
             Type(tupleNode.Type);
             _h.Int(tupleNode.Pos);
@@ -1712,14 +1737,14 @@ public sealed class BoundHash
         }
         if (node is BoundDefault defaultNode)
         {
-            _h.Int(39);
+            _h.Int(40);
             Type(defaultNode.Type);
             _h.Int(defaultNode.Pos);
             return;
         }
         if (node is BoundCopy copyNode)
         {
-            _h.Int(40);
+            _h.Int(41);
             Type(copyNode.Type);
             _h.Int(copyNode.Pos);
             Tree(copyNode.E);
@@ -1727,7 +1752,7 @@ public sealed class BoundHash
         }
         if (node is BoundSequence sequenceNode)
         {
-            _h.Int(42);
+            _h.Int(43);
             _h.Int(sequenceNode.Before.Count);
             Type(sequenceNode.Type);
             _h.Int(sequenceNode.Pos);
@@ -1737,7 +1762,7 @@ public sealed class BoundHash
         }
         if (node is BoundSwitchExpr switchexprNode)
         {
-            _h.Int(44);
+            _h.Int(45);
             _h.Int(switchexprNode.Arms.Count);
             Type(switchexprNode.Type);
             _h.Int(switchexprNode.Pos);
@@ -1747,14 +1772,14 @@ public sealed class BoundHash
         }
         if (node is BoundSwitchArm switcharmNode)
         {
-            _h.Int(45);
+            _h.Int(46);
             Tree(switcharmNode.Case);
             Tree(switcharmNode.Value);
             return;
         }
         if (node is BoundRelationalPattern relationalpatternNode)
         {
-            _h.Int(49);
+            _h.Int(50);
             _h.Int((int)relationalpatternNode.Op);
             _h.Int(relationalpatternNode.Pos);
             Tree(relationalpatternNode.Value);
@@ -1762,7 +1787,7 @@ public sealed class BoundHash
         }
         if (node is BoundPropertyPattern propertypatternNode)
         {
-            _h.Int(51);
+            _h.Int(52);
             TypeOrNone(propertypatternNode.Target);
             _h.Int(propertypatternNode.Members.Count);
             _h.Int(propertypatternNode.Pos);
@@ -1771,7 +1796,7 @@ public sealed class BoundHash
         }
         if (node is BoundMemberPattern memberpatternNode)
         {
-            _h.Int(52);
+            _h.Int(53);
             Sym(memberpatternNode.Member);
             _h.Int(memberpatternNode.Accessed ? 1 : 0);
             Type(memberpatternNode.Type);
@@ -1780,14 +1805,14 @@ public sealed class BoundHash
         }
         if (node is BoundNotPattern notpatternNode)
         {
-            _h.Int(53);
+            _h.Int(54);
             _h.Int(notpatternNode.Pos);
             Tree(notpatternNode.Pattern);
             return;
         }
         if (node is BoundAndPattern andpatternNode)
         {
-            _h.Int(54);
+            _h.Int(55);
             TypeOrNone(andpatternNode.Narrowed);
             _h.Int(andpatternNode.Pos);
             Tree(andpatternNode.Left);
@@ -1796,7 +1821,7 @@ public sealed class BoundHash
         }
         if (node is BoundOrPattern orpatternNode)
         {
-            _h.Int(55);
+            _h.Int(56);
             _h.Int(orpatternNode.Pos);
             Tree(orpatternNode.Left);
             Tree(orpatternNode.Right);
@@ -1804,13 +1829,13 @@ public sealed class BoundHash
         }
         if (node is BoundDiscardPattern discardpatternNode)
         {
-            _h.Int(56);
+            _h.Int(57);
             _h.Int(discardpatternNode.Pos);
             return;
         }
         if (node is BoundDoWhile dowhileNode)
         {
-            _h.Int(62);
+            _h.Int(63);
             _h.Int(dowhileNode.Pos);
             Tree(dowhileNode.Body);
             Tree(dowhileNode.Cond);
@@ -1818,7 +1843,7 @@ public sealed class BoundHash
         }
         if (node is BoundDeconstruct deconstructNode)
         {
-            _h.Int(66);
+            _h.Int(67);
             _h.Int(deconstructNode.Targets.Count);
             _h.Int(deconstructNode.Values.Count);
             _h.Int(deconstructNode.Pos);
@@ -1829,7 +1854,7 @@ public sealed class BoundHash
         }
         if (node is BoundLabeled labeledNode)
         {
-            _h.Int(68);
+            _h.Int(69);
             Label(labeledNode.Label);
             _h.Int(labeledNode.Pos);
             Tree(labeledNode.Body);
@@ -1837,7 +1862,7 @@ public sealed class BoundHash
         }
         if (node is BoundLoop loopNode)
         {
-            _h.Int(69);
+            _h.Int(70);
             Label(loopNode.Label);
             _h.Int(loopNode.Pos);
             Tree(loopNode.Body);
@@ -1845,14 +1870,14 @@ public sealed class BoundHash
         }
         if (node is BoundLeave leaveNode)
         {
-            _h.Int(70);
+            _h.Int(71);
             Label(leaveNode.Label);
             _h.Int(leaveNode.Pos);
             return;
         }
         if (node is BoundNoMatch nomatchNode)
         {
-            _h.Int(71);
+            _h.Int(72);
             _h.Int(nomatchNode.Pos);
             return;
         }
@@ -1895,7 +1920,7 @@ public sealed class BoundHash
         }
         if (node is BoundBlock blockNode)
         {
-            _h.Int(57);
+            _h.Int(58);
             _h.Int(blockNode.Stats.Count);
             return;
         }
@@ -1920,27 +1945,27 @@ public sealed class BoundHash
         }
         if (node is BoundExprStat exprstatNode)
         {
-            _h.Int(59);
+            _h.Int(60);
             _h.Int(exprstatNode.Pos);
             return;
         }
         if (node is BoundReturn returnNode)
         {
-            _h.Int(65);
+            _h.Int(66);
             _h.Int(returnNode.Value != null ? 1 : 0);
             _h.Int(returnNode.Pos);
             return;
         }
         if (node is BoundIf ifNode)
         {
-            _h.Int(60);
+            _h.Int(61);
             _h.Int(ifNode.Else != null ? 1 : 0);
             _h.Int(ifNode.Pos);
             return;
         }
         if (node is BoundLocalDecl localdeclNode)
         {
-            _h.Int(58);
+            _h.Int(59);
             Local(localdeclNode.Local);
             _h.Int(localdeclNode.Init != null ? 1 : 0);
             Type(localdeclNode.DeclaredType);
@@ -1999,14 +2024,14 @@ public sealed class BoundHash
         }
         if (node is BoundCase caseNode)
         {
-            _h.Int(46);
+            _h.Int(47);
             LocalOrNone(caseNode.Local);
             _h.Int(caseNode.When != null ? 1 : 0);
             return;
         }
         if (node is BoundTypePattern typepatternNode)
         {
-            _h.Int(50);
+            _h.Int(51);
             Type(typepatternNode.Target);
             _h.Int(typepatternNode.Pos);
             return;
@@ -2022,13 +2047,13 @@ public sealed class BoundHash
         }
         if (node is BoundConstPattern constpatternNode)
         {
-            _h.Int(48);
+            _h.Int(49);
             _h.Int(constpatternNode.Pos);
             return;
         }
         if (node is BoundIsPattern ispatternNode)
         {
-            _h.Int(43);
+            _h.Int(44);
             LocalOrNone(ispatternNode.Local);
             Type(ispatternNode.Type);
             _h.Int(ispatternNode.Pos);
@@ -2036,7 +2061,7 @@ public sealed class BoundHash
         }
         if (node is BoundSwitchSection switchsectionNode)
         {
-            _h.Int(47);
+            _h.Int(48);
             _h.Int(switchsectionNode.Cases.Count);
             _h.Int(switchsectionNode.Default ? 1 : 0);
             _h.Int(switchsectionNode.Pos);
@@ -2067,7 +2092,7 @@ public sealed class BoundHash
         }
         if (node is BoundForeach foreachNode)
         {
-            _h.Int(64);
+            _h.Int(65);
             Local(foreachNode.Local);
             _h.Int(foreachNode.Pos);
             return;
@@ -2100,26 +2125,26 @@ public sealed class BoundHash
         }
         if (node is BoundWhile whileNode)
         {
-            _h.Int(61);
+            _h.Int(62);
             _h.Int(whileNode.Step != null ? 1 : 0);
             _h.Int(whileNode.Pos);
             return;
         }
         if (node is BoundBreak breakNode)
         {
-            _h.Int(72);
+            _h.Int(73);
             _h.Int(breakNode.Pos);
             return;
         }
         if (node is BoundScope scopeNode)
         {
-            _h.Int(63);
+            _h.Int(64);
             _h.Int(scopeNode.Pos);
             return;
         }
         if (node is BoundContinue continueNode)
         {
-            _h.Int(73);
+            _h.Int(74);
             _h.Int(continueNode.Pos);
             return;
         }
@@ -2134,7 +2159,7 @@ public sealed class BoundHash
         }
         if (node is BoundSwitch switchNode)
         {
-            _h.Int(67);
+            _h.Int(68);
             _h.Int(switchNode.Sections.Count);
             _h.Int(switchNode.Pos);
             return;
@@ -2149,7 +2174,7 @@ public sealed class BoundHash
         }
         if (node is BoundInvoke invokeNode)
         {
-            _h.Int(41);
+            _h.Int(42);
             _h.Int(invokeNode.Args.Count);
             Type(invokeNode.Type);
             _h.Int(invokeNode.Pos);
@@ -2290,9 +2315,18 @@ public sealed class BoundHash
             _h.Int(methodgroupNode.Pos);
             return;
         }
-        if (node is BoundTuple tupleNode)
+        if (node is BoundOp opNode)
         {
             _h.Int(38);
+            _h.Int((int)opNode.Op);
+            _h.Int(opNode.Args.Count);
+            Type(opNode.Type);
+            _h.Int(opNode.Pos);
+            return;
+        }
+        if (node is BoundTuple tupleNode)
+        {
+            _h.Int(39);
             _h.Int(tupleNode.Items.Count);
             Type(tupleNode.Type);
             _h.Int(tupleNode.Pos);
@@ -2300,21 +2334,21 @@ public sealed class BoundHash
         }
         if (node is BoundDefault defaultNode)
         {
-            _h.Int(39);
+            _h.Int(40);
             Type(defaultNode.Type);
             _h.Int(defaultNode.Pos);
             return;
         }
         if (node is BoundCopy copyNode)
         {
-            _h.Int(40);
+            _h.Int(41);
             Type(copyNode.Type);
             _h.Int(copyNode.Pos);
             return;
         }
         if (node is BoundSequence sequenceNode)
         {
-            _h.Int(42);
+            _h.Int(43);
             _h.Int(sequenceNode.Before.Count);
             Type(sequenceNode.Type);
             _h.Int(sequenceNode.Pos);
@@ -2322,7 +2356,7 @@ public sealed class BoundHash
         }
         if (node is BoundSwitchExpr switchexprNode)
         {
-            _h.Int(44);
+            _h.Int(45);
             _h.Int(switchexprNode.Arms.Count);
             Type(switchexprNode.Type);
             _h.Int(switchexprNode.Pos);
@@ -2330,19 +2364,19 @@ public sealed class BoundHash
         }
         if (node is BoundSwitchArm)
         {
-            _h.Int(45);
+            _h.Int(46);
             return;
         }
         if (node is BoundRelationalPattern relationalpatternNode)
         {
-            _h.Int(49);
+            _h.Int(50);
             _h.Int((int)relationalpatternNode.Op);
             _h.Int(relationalpatternNode.Pos);
             return;
         }
         if (node is BoundPropertyPattern propertypatternNode)
         {
-            _h.Int(51);
+            _h.Int(52);
             TypeOrNone(propertypatternNode.Target);
             _h.Int(propertypatternNode.Members.Count);
             _h.Int(propertypatternNode.Pos);
@@ -2350,7 +2384,7 @@ public sealed class BoundHash
         }
         if (node is BoundMemberPattern memberpatternNode)
         {
-            _h.Int(52);
+            _h.Int(53);
             Sym(memberpatternNode.Member);
             _h.Int(memberpatternNode.Accessed ? 1 : 0);
             Type(memberpatternNode.Type);
@@ -2358,38 +2392,38 @@ public sealed class BoundHash
         }
         if (node is BoundNotPattern notpatternNode)
         {
-            _h.Int(53);
+            _h.Int(54);
             _h.Int(notpatternNode.Pos);
             return;
         }
         if (node is BoundAndPattern andpatternNode)
         {
-            _h.Int(54);
+            _h.Int(55);
             TypeOrNone(andpatternNode.Narrowed);
             _h.Int(andpatternNode.Pos);
             return;
         }
         if (node is BoundOrPattern orpatternNode)
         {
-            _h.Int(55);
+            _h.Int(56);
             _h.Int(orpatternNode.Pos);
             return;
         }
         if (node is BoundDiscardPattern discardpatternNode)
         {
-            _h.Int(56);
+            _h.Int(57);
             _h.Int(discardpatternNode.Pos);
             return;
         }
         if (node is BoundDoWhile dowhileNode)
         {
-            _h.Int(62);
+            _h.Int(63);
             _h.Int(dowhileNode.Pos);
             return;
         }
         if (node is BoundDeconstruct deconstructNode)
         {
-            _h.Int(66);
+            _h.Int(67);
             _h.Int(deconstructNode.Targets.Count);
             _h.Int(deconstructNode.Values.Count);
             _h.Int(deconstructNode.Pos);
@@ -2397,28 +2431,28 @@ public sealed class BoundHash
         }
         if (node is BoundLabeled labeledNode)
         {
-            _h.Int(68);
+            _h.Int(69);
             Label(labeledNode.Label);
             _h.Int(labeledNode.Pos);
             return;
         }
         if (node is BoundLoop loopNode)
         {
-            _h.Int(69);
+            _h.Int(70);
             Label(loopNode.Label);
             _h.Int(loopNode.Pos);
             return;
         }
         if (node is BoundLeave leaveNode)
         {
-            _h.Int(70);
+            _h.Int(71);
             Label(leaveNode.Label);
             _h.Int(leaveNode.Pos);
             return;
         }
         if (node is BoundNoMatch nomatchNode)
         {
-            _h.Int(71);
+            _h.Int(72);
             _h.Int(nomatchNode.Pos);
             return;
         }
@@ -2706,6 +2740,7 @@ public sealed class BoundVerifier
         }
         if (node is BoundForeach foreachNode)
         {
+            if (!(_stage == BoundStage.Bound || _stage == BoundStage.Closed)) Found(node);
             Walk(foreachNode.Collection);
             Walk(foreachNode.Body);
             return;
@@ -2727,13 +2762,21 @@ public sealed class BoundVerifier
             if (whileNode.Step != null) Walk(whileNode.Step);
             return;
         }
-        if (node is BoundBreak) return;
+        if (node is BoundBreak)
+        {
+            if (!(_stage == BoundStage.Bound || _stage == BoundStage.Closed)) Found(node);
+            return;
+        }
         if (node is BoundScope scopeNode)
         {
             Walk(scopeNode.Body);
             return;
         }
-        if (node is BoundContinue) return;
+        if (node is BoundContinue)
+        {
+            if (!(_stage == BoundStage.Bound || _stage == BoundStage.Closed)) Found(node);
+            return;
+        }
         if (node is BoundWith withNode)
         {
             Walk(withNode.Src);
@@ -2833,6 +2876,12 @@ public sealed class BoundVerifier
         if (node is BoundLambda lambdaNode)
         {
             Walk(lambdaNode.Body);
+            return;
+        }
+        if (node is BoundOp opNode)
+        {
+            if (!(_stage == BoundStage.Core || _stage == BoundStage.Ordered || _stage == BoundStage.Explicit)) Found(node);
+            foreach (var x in opNode.Args) Walk(x);
             return;
         }
         if (node is BoundTuple tupleNode)

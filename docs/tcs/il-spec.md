@@ -98,7 +98,7 @@ f32 / bool / enum / V）/ `T[]` / `List<T>` / `Queue<T>` / `HashSet<T>` / `Dicti
 
 ## 8. 制御フロー
 
-block / if / loop (`IlLoop`) / return と、label の付いた文 (`IlLabeled`) と、それと loop を抜ける `IlLeave` のみ（examples 決定 6）。foreach だけが、最も内側の foreach の break / continue を持つ。
+block / if / loop (`IlLoop`) / return と、label の付いた文 (`IlLabeled`) と、それと loop を抜ける `IlLeave` のみ（examples 決定 6）。foreach も同じ loop で、collection の版、長さ、slot を読む組み込みの操作 (`ListVersion`、`ListCheck`、`QueueAt`、`DictUsed`、`DictLive`、`DictPair`、`RuneNext` など) を呼ぶ。
 `IlLabeled` は文の並びで、中の `IlLeave` がその終わりへ進む (前へしか進まない)。switch 文の途中の break、loop の continue (body を囲む `IlLabeled` を抜ける)、operation を持つ条件の短絡がこれになる。while、for、do は、条件を満たさなければ抜ける `IlIf` を body の先頭 (do は最後) に持つ `IlLoop` である。
 goto は無い。例外機構は無い — try / throw はサブセット外（TCS1001 維持）で、
 実行時の異常は fault (§12) として扱う。
@@ -264,10 +264,10 @@ host は打ち切られた後に次の entry を呼べる: tcs VM は `tvm_call`
   文字列にできない要素 (`T?`、object) は `tcs check` が TCS1001 (`UnsupportedToString`) にする。generic の method を閉じて初めて決まる要素は、instantiate がその instance を同じ TCS1001 にする。
   つなぐ所は runtime/fmt の 1 つの C の実装 (`tcs_join_length` / `tcs_join_write`) で、実行系は要素の文字を返す関数を渡す
 - List.Sort の結果と比較関数の呼び出し列 (回数・順・引数) は .NET の introsort (dotnet/runtime の ArraySortHelper<T>。比較なしの float は NaN を先頭に寄せてから残りを並べる) と同じで、同値の要素の並びも一致する。runtime/sort の 1 つの C の実装 (`tcs_sort`。tcs VM は link し、C は生成 C に埋め込む) が並べる。
-- List と Queue の `IlForeachList` は、回している途中で自分が変わると fault する (`collection-modified`)。変更と見るのは .NET の List\<T\> / Queue\<T\> が列挙を無効にする操作と同じで、List は Add / Insert / RemoveAt / 要素を消した Remove と RemoveAll / Clear / Sort (要素が 1 個以下でも) / 添字への代入 (同じ値でも)、Queue は Enqueue / Dequeue / Clear。実行系は長さと変更の回数を始めに読み、反復に進むたびに (終わりを見つける回も) 比べる。回数を増やすのは長さが元に戻り得る操作 (消す操作、Clear、Sort、添字への代入) で、Add と Insert は長さで分かる。body が loop を抜ければ比べない。配列は見ない
+- List と Queue の foreach は、回している途中で自分が変わると fault する (`collection-modified`)。変更と見るのは .NET の List\<T\> / Queue\<T\> が列挙を無効にする操作と同じで、List は Add / Insert / RemoveAt / 要素を消した Remove と RemoveAll / Clear / Sort (要素が 1 個以下でも) / 添字への代入 (同じ値でも)、Queue は Enqueue / Dequeue / Clear。loop は長さと変更の回数を始めに読み (`ListVersion`、`QueueVersion`)、各回の後の step で比べる (`ListCheck`、`QueueCheck`。終わりを見つける回の前も比べる。最初の回の前は、変わりようが無いので比べない)。Dictionary の foreach は、key を足した順の slot を辿り、各回の後に版を比べる (`DictCheck`)。回数を増やすのは長さが元に戻り得る操作 (消す操作、Clear、Sort、添字への代入) で、Add と Insert は長さで分かる。body が loop を抜ければ比べない。配列は見ない
 - `GC.Collect()` は `IlCall(GcCollect, [])`。その場で回収する。回収は普段、tcs の関数が 1 つも走っていない時 (host が frame の境界で呼ぶ時) にしか走らないので、`Main` が 1 回走るだけの長い program はこれで途中に回収を挟む。
   C の出力で書けるのは入口の method (static の `Main` か top-level の文) の本体の直下だけで、その `Main` を program の中から呼ぶことも method group として使うこともできない (binder が診断にし、`tcs c` だけを止める)。走っている tcs の関数がその 1 つだけなので、参照を持つ local が全部分かる。tcs VM ではどこに書いてもよい。
-  C は、その時点で見えている local のうち参照を持つもの (参照、closure が捕まえた local の cell、参照を持つ struct、foreach が回しているもの) の場所を `tcs_gc_collect_here` に渡し、回収は動かした object を指す local を書き換える。tcs VM は命令 `GC_COLLECT` で、frame を保存してから回収する (register が root)。C の module と混ぜて動かすとき (shared heap) の tcs VM の `GC_COLLECT` は何もしない
+  C は、その時点で見えている local のうち参照を持つもの (参照、closure が捕まえた local の cell、参照を持つ struct。foreach が回しているものも local である) の場所を `tcs_gc_collect_here` に渡し、回収は動かした object を指す local を書き換える。tcs VM は命令 `GC_COLLECT` で、frame を保存してから回収する (register が root)。C の module と混ぜて動かすとき (shared heap) の tcs VM の `GC_COLLECT` は何もしない
 - `Dictionary.Add(key, value)` は `IlCall(DictAdd, [dict, key, value])` で、既にある key は fault する (`duplicate-key`)。Dictionary の初期化子の項も Add と同じ。`dict[key] = value` (IlAssign と IlIndex) は無ければ足し、あれば上書きする
   比較関数が不整合で走査が区間の外に出る位置で、.NET は例外、tcs は fault になる
 - 数学関数は全 backend とプラットフォームでビット一致する。Sqrt / Floor / Ceil / Abs / Round は IEEE-754 で値が決まる。超越関数 (Sin / Cos / Tan / Exp / Log / Atan2 / Pow) は runtime/math の 1 つの C の実装 (tcs VM は link し、C は生成 C に埋め込む。.NET は TinySystem.Math の同じ手順の C# 版) が値を決める。

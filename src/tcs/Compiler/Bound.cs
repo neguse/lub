@@ -151,7 +151,7 @@ public enum BoundStage
     Bound,
     // Instantiate.cs: the tree of one closed instance
     Closed,
-    // Desugar.cs: every construct C# defines by other statements and expressions is written as those (a decision over an input, a loop, `??`)
+    // Desugar.cs: every construct C# defines by other statements and expressions is written as those (a decision over an input, a loop, a foreach, `??`)
     Core,
     // Order.cs: no sequence, compound assignment or deconstruction is left
     Ordered,
@@ -334,7 +334,7 @@ public record BoundBuiltinMember(BoundExpr Recv, Symbol Member, TypeSym Type, in
 // a method of a Random is called on a receiver that is checked like the receiver of a method of the program.
 // Facade is the TinySystem type a static method is named on (`TinySystem.Math.Sqrt`), or null: the same method of the runtime under the name of that type
 public record BoundBuiltinCall(BoundExpr? Recv, Symbol Method, List<BoundExpr> Args, TypeSym? Facade, TypeSym Type, int Pos) : BoundExpr;
-// A call that also writes places (its `out` arguments): Call is the call with its other arguments (a BoundCall or a BoundBuiltinCall), and the callee gives
+// A call that also writes places (its `out` arguments): Call is the call with its other arguments (a BoundCall, a BoundBuiltinCall or a BoundOp), and the callee gives
 // one more value for each place of Outs, in the order of its out parameters. The places are written when the call has returned.
 // A place is a local or a discard, so it has no operands. After the order pass every place is a local
 public record BoundOutCall(BoundExpr Call, List<Place> Outs, TypeSym Type, int Pos) : BoundExpr;
@@ -399,6 +399,10 @@ public record BoundLambda(LambdaSym Lambda, List<LocalSym> Params, BoundBlock Bo
 // A static method the program declares, as a function value: the function that calls it, with the parameters and the result of Type.
 // OwnerArgs is the type arguments of the generic type that declares the method, and TypeArgs those of a generic method (each null when there is none)
 public record BoundMethodGroup(Symbol Method, List<TypeSym>? OwnerArgs, List<TypeSym>? TypeArgs, TypeSym Type, int Pos) : BoundExpr;
+// A runtime operation of the built-in table (BuiltinTable) on Args, which a lowering pass names directly: what a foreach reads of its collection
+// (its version, its slots, the next rune of a string). It acts as its row's Effect says. An operation that gives a second value is the call of a BoundOutCall
+// Stages: from Core
+public record BoundOp(BuiltinOp Op, List<BoundExpr> Args, TypeSym Type, int Pos) : BoundExpr;
 // A new tuple of these values, evaluated in order. A tuple is a struct whose fields are Item1, Item2, ...
 public record BoundTuple(List<BoundExpr> Items, TypeSym Type, int Pos) : BoundExpr;
 // The default value of a type that has no literal for it: a struct whose members all have their default values, the empty Utf8Bytes,
@@ -491,6 +495,7 @@ public record BoundScope(BoundBlock Body, int Pos) : BoundStat;
 // Over a HashSet, and over the keys or the values of a Dictionary, it reads the elements the collection has when the loop starts.
 // Over a Dictionary, Local is each pair of a key and its value, in the order the keys were added.
 // The loop finds a null collection itself
+// Stages: to Closed
 public record BoundForeach(LocalSym Local, BoundExpr Collection, BoundBlock Body, int Pos) : BoundStat;
 public record BoundReturn(BoundExpr? Value, int Pos) : BoundStat;
 // A deconstruction: each place of Targets takes the value of Values at the same index, in order, after the operands of every target are evaluated (in order)
@@ -514,5 +519,7 @@ public record BoundLeave(BoundLabel Label, int Pos) : BoundStat;
 // The fault of a switch expression none of whose arms matched
 // Stages: from Core
 public record BoundNoMatch(int Pos) : BoundStat;
+// Stages: to Closed
 public record BoundBreak(int Pos) : BoundStat;
+// Stages: to Closed
 public record BoundContinue(int Pos) : BoundStat;

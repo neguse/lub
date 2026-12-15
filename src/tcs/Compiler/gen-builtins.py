@@ -130,6 +130,9 @@ ROWS = [
     ('ListCopy', 'seq', O, ('L', 'r', 'list_copy')),
     ('ListSort', 'list', O, ('L', '', 'list_sort0')),
     ('ListSortBy', 'list fn', O, None),
+    # The version a foreach over a List reads before it starts, and the check at each step that the version and the count are still those
+    ('ListVersion', 'list', O, None),
+    ('ListCheck', 'list int int', O, None),
 
     # Dictionary
     ('DictAdd', 'dict key value', O, None),
@@ -144,6 +147,10 @@ ROWS = [
     # The version a foreach reads before it starts, and the check it does at each step
     ('DictVersion', 'dict', O, ('D', 'i', 'dict_version')),
     ('DictCheck', 'dict int', O, ('Di', '', 'dict_check')),
+    # The slots a foreach walks in the order the keys were added: how many there are (a removed key leaves its slot), whether one has a key, and its pair
+    ('DictUsed', 'dict', O, None),
+    ('DictLive', 'dict int', O, None),
+    ('DictPair', 'dict int', O, None),
 
     # HashSet (a Dictionary with no value in runtime/containers)
     ('HashSetAdd', 'set elem', O, ('Hk', 'b', 'hashset_add')),
@@ -162,11 +169,11 @@ ROWS = [
     ('QueueContains', 'queue elem', O, ('Qe', 'b', 'queue_contains')),
     ('QueueCount', 'queue', O, ('Q', 'i', 'queue_count')),
     ('QueueClear', 'queue', O, ('Q', '', 'queue_clear')),
-    # The VM walks a Queue (foreach, Contains of struct elements) with these: the version at the start, the check before each step,
-    # and the index in the List of the element counted from the first
-    ('QueueVersion', '', O, ('Q', 'i', 'queue_version')),
-    ('QueueCheck', '', O, ('Qii', '', 'queue_check')),
-    ('QueueAt', '', O, ('Qi', 'i', 'queue_at')),
+    # A foreach walks a Queue with these: the version at the start, the check at each step that the version and the count are still those,
+    # and the element counted from the first (the VM's function gives its index in the List of the items, which the VM also uses for Contains of struct elements)
+    ('QueueVersion', 'queue', O, ('Q', 'i', 'queue_version')),
+    ('QueueCheck', 'queue int int', O, ('Qii', '', 'queue_check')),
+    ('QueueAt', 'queue int', O, ('Qi', 'i', 'queue_at')),
 
     # Utf8Bytes, runes
     ('Utf8New', 'string', O, None),
@@ -176,7 +183,7 @@ ROWS = [
     ('Utf8ToString', 'utf8', O, ('sii', 's', 'u8_tostring')),
     ('RuneCount', 'string', O, ('s', 'i', 'rune_count')),
     ('RuneSubstring', 'string int int', O, ('sii', 's', 'rune_substring')),
-    # The rune at a byte position and the position after it, a step of a foreach over the runes of a string
+    # The rune at a byte position, and the position after it as the second value (an out argument): a step of a foreach over the runes of a string
     ('RuneNext', 'string int', O, ('si', 'ii', 'rune_next')),
 
     # Random

@@ -308,7 +308,7 @@ SCALAR = {
     'LocalSym': 'Local({})', 'LocalSym?': 'LocalOrNone({})', 'List<LocalSym>': 'Locals({})',
     'LambdaSym': 'Function({})',
     'BoundLabel': 'Label({})', 'ConstValue': 'Const({})',
-    'string': 'Str({})', 'int': '_h.Int({})', 'bool': '_h.Int({} ? 1 : 0)',
+    'string': 'Str({})', 'int': '_h.Int({})', 'bool': '_h.Int({} ? 1 : 0)', 'BuiltinOp': '_h.Int((int){})',
 }
 
 

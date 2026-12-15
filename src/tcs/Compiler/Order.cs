@@ -89,12 +89,6 @@ public sealed class Order
         else if (s is BoundLoop loop) acc.Add(loop with { Body = Block(loop.Body) });
         else if (s is BoundScope scope) acc.Add(scope with { Body = Block(scope.Body) });
         else if (s is BoundLabeled labeled) acc.Add(labeled with { Body = Block(labeled.Body) });
-        else if (s is BoundForeach each)
-        {
-            // The collection is evaluated once: its statements run before the loop
-            var collection = Pure(each.Collection, acc);
-            acc.Add(each with { Collection = collection, Body = Block(each.Body) });
-        }
         else if (s is BoundReturn ret)
         {
             acc.Add(ret.Value == null ? ret : ret with { Value = Value(ret.Value, acc) });
@@ -139,7 +133,7 @@ public sealed class Order
     {
         if (block.Stats.Count == 0) return false;
         var last = block.Stats[block.Stats.Count - 1];
-        return last is BoundReturn || last is BoundBreak || last is BoundContinue || last is BoundLeave;
+        return last is BoundReturn || last is BoundLeave;
     }
 
     // Whether a condition is tested by jumps: a `&&` or a `||` (under any `!`) whose right operand has an operation, or whose left operand is such a condition
@@ -642,6 +636,7 @@ public sealed class Order
             return builtin with { Recv = checkedRecv ? Checked(recv) : recv, Args = ops };
         }
         if (e is BoundNew made) return made with { Args = Operands(made.Args, acc) };
+        if (e is BoundOp op) return op with { Args = Operands(op.Args, acc) };
         if (e is BoundNewArray array) return array with { Length = Pure(array.Length, acc) };
         if (e is BoundItems items)
         {
@@ -872,6 +867,7 @@ public sealed class Order
         if (e is ElementPlace || e is IndexerPlace || e is BoundBuiltinMember || e is BoundOutCall) return true;
         // A built-in method is the runtime operation of its row (BuiltinTable): an Operation acts. A method with no row becomes other nodes, and acts as a call does
         if (e is BoundBuiltinCall builtin && (builtin.Method.Row == null || builtin.Method.Row.Effect == Effect.Operation)) return true;
+        if (e is BoundOp op && BuiltinTable.Row(op.Op).Effect == Effect.Operation) return true;
         // What a lowering pass opens: it has statements
         if (e is BoundSequence) return true;
         // A constructor runs, and each evaluation makes another object. An array faults on a negative length, and a copy on a null source
@@ -906,7 +902,6 @@ public sealed class Order
             else if (s is BoundLoop loop) v = Violation(loop.Body);
             else if (s is BoundScope scope) v = Violation(scope.Body);
             else if (s is BoundLabeled labeled) v = Violation(labeled.Body);
-            else if (s is BoundForeach each) v = Left(each.Collection) != "" ? Left(each.Collection) : Violation(each.Body);
             else if (s is BoundIf branch)
             {
                 v = Left(branch.Cond);

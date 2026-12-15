@@ -215,14 +215,14 @@ IL のノードのいくつかは、添字の写し方の印を持つ、List の
 | `IlLen`、`IlCall` の `ListAdd` / `ListRemoveAt` / `ListClear` | List の長さと List の命令 (`LIST_LEN`、`LIST_ADD_*`、`LIST_REMOVE_AT`、`LIST_CLEAR`) |
 | `IlCall` の `DictClear` | runtime の clear の呼び出し |
 | `IlTemp` (1 度だけ読まれる一時の変数) | register を割り当てず、その operation を、読む所が値を欲しい register (呼び出しの引数の塊の slot、代入先の local、演算の operand) に直接書かせる。emitter は operation を走らせずに覚えておき、次のどちらか早い方で命令にする: その変数を読む所、または、ほかの命令か label を 1 つでも出す直前 (その場合は変数自身の register に置く)。どちらでも、変数の文と operation の間に、そこで走るはずのなかった命令は入らない。呼び出しの引数は何もしない式なので、覚えている変数を読む引数を先に、変数の順に書く |
-| `IlLabeled` / `IlLeave` | 終わりの label と、そこへの `JMP`。`IlIf` の枝が jump (`IlLeave`、`IlBreak`、`IlContinue`) だけなら、条件の jump 1 つにする |
+| `IlLabeled` / `IlLeave` | 終わりの label と、そこへの `JMP`。`IlIf` の枝が jump (`IlLeave`) だけなら、条件の jump 1 つにする |
 | `IlLoop` | 最後の文が loop を抜ける `IlIf(c)` なら、逆の条件で先頭へ戻る jump 1 つにする。最初の文がそれなら、loop の前で 1 度 test し、body の後に同じ条件をもう 1 度 test して先頭へ戻る (1 周の jump は 1 つ)。IL の条件は何もしないので 2 か所で評価してよい。条件が比べる数の literal は、loop の前に 1 度 register に読む |
 | `IlBin` の int の AddNum / Sub で、片方が 16 bit に収まる int の literal | 1 つの `ADDI_I32` |
 | field の初期値の body | constructor と static initializer の中に、文、最後の値の順に展開する |
 | `IlTernary` | 分岐と結果の register |
 | `IlCallOut` (out 引数を持つ呼び出し) | 結果の register の列 (§8.2) |
 | `IlIsPrimType` (プリミティブの型 test) | box の型の検査 (`ISTYPE`)。値型の受け手は値の有無か常に真 |
-| `IlForeachDict` | entry の列を番号で辿る命令列 (`DICT_USED`、`DICT_LIVE`、`DICT_LDK`) |
+| foreach の組み込みの操作 (`IlCall` の `ListVersion`、`ListCheck`、`DictUsed`、`DictLive`、`DictPair`) | 命令 (`LIST_VER`、`LIST_CHK`、`DICT_USED`、`DICT_LIVE`、`DICT_LDK` と値の load)。`QueueVersion`、`QueueCheck`、`QueueAt`、`DictVersion`、`DictCheck`、`RuneNext` は runtime の関数の呼び出し |
 | `IlStructCopy` | 葉の `MOV` か、heap との間の葉の load / store |
 
 ## 8. 呼び出し規約

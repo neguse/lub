@@ -551,9 +551,6 @@ public class IlTypeCheckTests
         AssertOneNode(new IlLocal("x", new IlIndex(new IlVar("l", list, null), floating, false, IlType.Int, null), IlType.Int, null), "index is float");
         AssertOneNode(new IlLocal("x", new IlIndex(one, one, false, IlType.Int, null), IlType.Int, null), "index of int");
         AssertOneNode(new IlLocal("x", new IlLen(one, IlType.Int, null), IlType.Int, null), "length of int");
-        AssertOneNode(new IlForeachList("v", one, empty, null), "IlForeachList over int");
-        AssertOneNode(new IlForeachDict("v", one, empty, null), "IlForeachDict over int");
-        AssertOneNode(new IlForeachRunes("v", one, empty, null), "IlForeachRunes over int");
         Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLoop(new IlLabel(), empty, null))));
     }
 

@@ -103,8 +103,6 @@ builder が自分で組み立てた式は、literal、文字列化の呼び出�
 | `IlTernary`、`IlIf` の枝 | bool |
 | `IlIndex` の Idx | 受け手が List、配列、Dictionary の Keys と Values、string、Utf8Bytes なら整数。Dictionary なら key の型の場所 |
 | `IlLen` の E | List、配列、Dictionary の Keys と Values、string |
-| `IlForeachList` の Coll | List、配列、Dictionary の Keys と Values、HashSet、Queue |
-| `IlForeachDict` の Coll、`IlForeachRunes` の Str | Dictionary、string |
 | `IlCall` の引数 | 組み込みの操作の表 (`Compiler/BuiltinTable.cs`) の行が書く個数と種類 (要素、key、value は、最初の引数の容器が持つ型の場所。backend が変換のときに読む引数は literal。関数と Random は null の検査を通したもの) |
 | `IlStructCopy` の E | struct (Nullable なら、その `T?`)。`T?` へ包む値は、包む前に copy する |
 
@@ -196,10 +194,7 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlCallStat(Call) | 呼び出し文 |
 | IlIf(Arms, Else?) | if/elseif 連鎖 |
 | IlLoop(Label, Body) | Body を繰り返す。中の `IlLeave(Label)` (と return) だけが抜ける。Body は scope で、回るたびに新しい: そこで宣言した local は回ごとに別の変数で、closure はその回のものを捕まえる。C# の while、for、do は、条件を満たさなければ抜ける `IlIf` を body の先頭か最後に持つ IlLoop で、continue は body を囲む `IlLabeled` を抜ける |
-| IlForeachList(Var, Coll, Body) | List / 配列 / Queue の foreach (反復変数は反復ごと §7)。List と Queue は長さと変更の回数を始めに読み、反復に進むたびに (終わりを見つける回も) 比べて、変わっていれば fault する |
-| IlForeachDict(Var, Coll, Body) | Dictionary の foreach (KeyValuePair 相当) |
-| IlForeachRunes(Var, Str, Body) | `string.EnumerateRunes()` の foreach (runtime/utf8 で code point を読む) |
-| IlBreak / IlContinue / IlReturn(Value?) | 制御 (§8)。IlBreak と IlContinue は最も内側の foreach のもの |
+| IlReturn(Value?) | 制御 (§8) |
 | IlScope(Body) | Body を scope にする: そこで宣言した local はそこで終わる |
 
 ## C backend が負う義務
