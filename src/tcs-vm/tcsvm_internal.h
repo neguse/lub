@@ -15,7 +15,7 @@
 #include <stdint.h>
 
 #define TVM_MAGIC 0x42534354u /* "TCSB" */
-#define TVM_VERSION 10u
+#define TVM_VERSION 11u
 
 /* Kind of an entry of a module's table of the functions CALLR calls: a runtime
    operation by its number (tcsvm_builtins.h), or a host function by name */
@@ -153,6 +153,10 @@ typedef struct TvmDebug {
                           entries) */
   uint32_t nvals;
   TvmTraceVal *vals;
+  /* The identity of each line and value location, which the imports of the
+   * functions name (linking reads them) */
+  uint64_t *line_keys;
+  uint64_t *val_keys;
   uint32_t *dirty; /* Recorded value locations */
   uint32_t ndirty;
   uint32_t nclasses;

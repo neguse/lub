@@ -24,6 +24,8 @@ void tvm_debug_free(TvmDebug *d) {
   free(d->func_paths);
   free(d->line_files);
   free(d->line_nums);
+  free(d->line_keys);
+  free(d->val_keys);
   free(d->hit);
   free(d->hits);
   free(d->pair_line);
@@ -51,6 +53,13 @@ static const char *dstr(TvmVm *vm, uint32_t i) {
   return i < vm->nstrings ? vm->strings[i] : "";
 }
 
+/* An identity: the first 64 bits of the hash of the entry's identity text */
+static uint64_t rd_key(TcsReader *r) {
+  uint64_t lo = tcs_rd_u32(r);
+  uint64_t hi = tcs_rd_u32(r);
+  return lo | (hi << 32);
+}
+
 bool tvm_debug_read(TvmVm *vm, TcsReader *r) {
   TvmDebug *d = (TvmDebug *)calloc(1, sizeof(TvmDebug));
   if (!d)
@@ -65,7 +74,7 @@ bool tvm_debug_read(TvmVm *vm, TcsReader *r) {
   for (uint32_t i = 0; i < n; i++)
     d->func_paths[i] = dstr(vm, tcs_rd_u32(r));
   n = tcs_rd_u32(r);
-  if (!tcs_rd_count_ok(r, n, 8))
+  if (!tcs_rd_count_ok(r, n, 16))
     return false;
   d->nlines = n;
   d->line_files = (const char **)calloc(n ? n : 1, sizeof(char *));
@@ -80,16 +89,23 @@ bool tvm_debug_read(TvmVm *vm, TcsReader *r) {
   if (!d->line_files || !d->line_nums || !d->hit || !d->hits || !d->prof_ns ||
       !d->prof_bytes || !d->prof_allocs || !d->prof_hit || !d->prof_hits)
     return false;
+  d->line_keys = (uint64_t *)calloc(n ? n : 1, sizeof(uint64_t));
+  if (!d->line_keys)
+    return false;
   for (uint32_t i = 0; i < n; i++) {
     d->line_files[i] = dstr(vm, tcs_rd_u32(r));
     d->line_nums[i] = tcs_rd_u32(r);
+    d->line_keys[i] = rd_key(r);
   }
   n = tcs_rd_u32(r);
-  if (!tcs_rd_count_ok(r, n, 21))
+  if (!tcs_rd_count_ok(r, n, 29))
     return false;
   d->nvals = n;
   d->vals = (TvmTraceVal *)calloc(n ? n : 1, sizeof(TvmTraceVal));
   d->dirty = (uint32_t *)calloc(n ? n : 1, sizeof(uint32_t));
+  d->val_keys = (uint64_t *)calloc(n ? n : 1, sizeof(uint64_t));
+  if (!d->vals || !d->dirty || !d->val_keys)
+    return false;
   for (uint32_t i = 0; i < n; i++) {
     TvmTraceVal *v = &d->vals[i];
     v->file = dstr(vm, tcs_rd_u32(r));
@@ -99,6 +115,7 @@ bool tvm_debug_read(TvmVm *vm, TcsReader *r) {
     v->kind = tcs_rd_u8(r);
     v->type = tcs_rd_u16(r);
     v->nleaves = tcs_rd_u16(r);
+    d->val_keys[i] = rd_key(r);
     if (v->nleaves == 0 || v->nleaves > 64)
       return false;
     v->buf = (TvmSlot *)calloc(v->nleaves, sizeof(TvmSlot));

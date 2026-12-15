@@ -461,6 +461,25 @@ public sealed class LinePc
 }
 
 /// <summary>One function. Instructions are 64-bit words, with the lower 32 bits in CodeLo and the upper 32 bits in CodeHi.</summary>
+/// <summary>The kinds of the imports of a function (docs/tcs/vm-design.md §9.3): what an operand or the type of a register names.
+/// A call is a runtime function or a host function; the module writes it as one of the two.</summary>
+public static class VImport
+{
+    public const int Function = 0;
+    public const int Type = 1;
+    public const int Static = 2;
+    public const int Field = 3;
+    public const int Const = 4;
+    public const int Selector = 5;
+    public const int Call = 6;
+    public const int TraceLine = 8;
+    public const int TraceValue = 9;
+    // The kinds the module writes for a call
+    public const int Builtin = 6;
+    public const int Host = 7;
+    public const int Kinds = 10;
+}
+
 public sealed class FunctionDef
 {
     public string Name;
@@ -477,6 +496,13 @@ public sealed class FunctionDef
     public List<LinePc> Lines = new List<LinePc>();
     // Of a lifted function, the first word of the hash of its IL (0 for any other function)
     public int Print;
+    // What the code refers to (docs/tcs/vm-design.md §9.3): an operand that names an entry of a table of the module (a function, a type, a static,
+    // a field, a string constant, a selector, a runtime or host function, a --trace site) is the index of an import here, and so is the type of a register.
+    // An import is a kind (VImport) and the entry in the module's table (ModuleBuilder.Import); the module writes the identity of the entry, which the loader resolves
+    public List<int> ImportKinds = new List<int>();
+    public List<int> ImportEntries = new List<int>();
+    // Its place in the module's table of functions
+    public int Index;
     // The C# position last being compiled (the error location when the function could not be built)
     public IlPos? At;
     public System.Action<FunctionDef>? Compile;
@@ -485,4 +511,5 @@ public sealed class FunctionDef
     {
         Name = name;
     }
+
 }

@@ -9,14 +9,16 @@
      positions of c and x). Counted from the next instruction
 
    Operand notation: a/b/c are registers, #c is an immediate, @c is a leaf index
-   that link rewrites to a byte offset. The _I32 / _F32 / _B / _REF quadruples
-   must always be in this order (the emitter selects one by adding the kind
-   number) */
+   that link rewrites to a byte offset. In a module, an operand that names an
+   entry of a table (#c, #imm, @c) is an import of the function, which link
+   makes the entry's index (docs/tcs/vm-design.md §9.3). The _I32 / _F32 / _B /
+   _REF quadruples must always be in this order (the emitter selects one by
+   adding the kind number) */
 #define TVM_OPS(X)                                                             \
   X(NOP)                                                                       \
   X(GC_COLLECT) /* GC.Collect(): collects here */                              \
   X(MOV)        /* a = b */                                                    \
-  X(LDK)        /* a = imm32 (i32 / f32 bits / bool) */                        \
+  X(LDK)        /* a = imm32 (i32 / f32 bits / bool); x = 1: type #imm */      \
   X(LDNULL)     /* a = null */                                                 \
   X(LDSTR)      /* a = constant string #imm */                                 \
   X(ADD_I32)    /* a = b + c (wrap) */                                         \
