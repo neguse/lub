@@ -101,6 +101,7 @@ lub が書く行は UTF-8 で、文字列の中の UTF-8 でない byte (命令�
 
 lub は命令が言うときだけ frame を進め、reload を当てる。
 入力も命令だけから入り、OS の key、mouse、gamepad は届かない (窓を閉じることと大きさを変えることだけは届く)。
+frame loop の回り方も命令だけが決め、環境変数 `SDL_MAIN_CALLBACK_RATE` (SDL の hint) は効かない。
 そのため `--fixed-dt` と組めば、同じ命令の列は同じ frame に同じ入力を入れ、同じ画像を撮る。
 `--fixed-dt` のとき、ゲームが読む時計 (`Sys.Seconds`) は frame で進むので、命令の間に経った時間はゲームに見えない。
 それでも run ごとに変わるのは、seed を渡さない `TinySystem.Random` の列 (`new Random()` と、`Random.Seed` を呼ばない `Random.Shared`) と、かかった時間を測る値 (`Sys.TakeProfile`、`Sys.TakeGcPauses`、`Sys.TakeGpuPasses`、`Phys2d.Profile`、`Phys3d.Profile`) で、同じ画像にしたいゲームはこれらで絵を変えない。
@@ -193,6 +194,39 @@ lub 自身のログと、ほかに標準出力へ書かれたものは標準エ�
 - callback を受ける API (物理の query など) を callback の中から呼ぶ入れ子は、tcs VM の player では 200 段まで。201 段目の callback は呼ばれずに fault (`call-nesting`) になる。物理の query では、その query が null を返し、fault は event にならず lub のログに出る。tcs C の実行ファイルにはこの上限が無く、深すぎると上の再帰と同じに落ちる。
 - static field の初期化子が失敗すると、module が読めない tcs VM の player と同じに、ゲームは始まらないまま命令に答える (`OnInit` も `OnQuit` も呼ばない)。答えの `"errors"` は fault の種類。reload しないので、終わるまで始まらない。
 - `WorldCallbacks` の callback (`Filter`、`PreSolve`、`Friction`、`Restitution`) は渡せない。渡すと、渡したゲームの callback (`OnFrame` など) がエラー (`lub-callback-field: WorldCallbacks.Filter` など) で止まる。
+
+### Web の player から動かす
+
+Web の player の page (`web/player.html`) も、`--control` を付けて起動すると同じ命令を受け、同じ形の行を返す。
+標準入力と標準出力の代わりに、page の `window.lubControl` を使う。
+
+```js
+// 1 行の命令を渡し、lub が書いた行のうち、前の答えの後からこの命令の答えまでを順に受け取る (最後の行が答え)
+const lines = await window.lubControl.send('{"cmd":"run","frames":10,"capture":"/ten.png"}');
+// [..., '{"event":"log","frame":10,"text":"..."}', '{"ok":true,"frame":10}']
+```
+
+- player は postMessage の `setFiles` で起動し、`argv` に `--control` を入れる (`["Game.tcsb", "--control", "--fixed-dt", "0.02"]`)。
+  起動するのは最初の `setFiles` だけ。その後の `setFiles` は、file も `send` を受けるかどうかも変えない。
+- `send` は、page を読み込んでからならいつ呼んでもよい (`window.lubControl` は page が `playerReady` を送る前からある)。`setFiles` より前に送った行も、`setFiles` と同じ task の中で送った行も、page が持っておき、lub が受けられるようになってから順に渡す。
+- `setFiles` の `argv` に `--control` が無いと、それまでに送った `send` もその後の `send` も `the player was not started with --control` の error で reject される。
+- 命令は 1 行ずつ渡す。改行を含む文字列は reject される。ほかの文字は U+0000 も含めて UTF-8 の byte のまま lub に届き、標準入力の行と同じ答えになる。対になっていない surrogate (JavaScript の文字列には入りうる) は U+FFFD として届く。
+- 行の長さには、native と同じに memory のほかの限りは無い。lub の memory に入らない行は lub に届かず、その `send` だけが `lub has no memory for the line` の error で reject される。
+- `OnInit` が書いた行など、最初の答えより前の行は、最初の命令の結果に入る。
+- `capture` の path と reload で見る file は、page の file system (MEMFS) の path。撮った PNG は `window.FS.readFile(path)` で読む。
+- page は命令を順に受け、答えも順に返すので、答えを待たずに次の命令を送ってもよい。
+- 標準入力の終わりにあたるものは無い。終えるときは `quit` を送る。
+- lub が終わると、答えを受けていない `send` とその後の `send` は `lub ended` の error で reject される。native で標準出力が閉じるのにあたる。
+  - 最初に reject される `send` の error は、lub が最後の答えの後に書いた行を `lines` (文字列の配列) に持つ。native で標準出力の終わりの前に読める行にあたる。たとえば `OnInit` で `App.Quit` を呼ぶゲームなら、`OnInit` と `OnQuit` が書いた行が入る。ほかの error の `lines` は空。
+  - page が lub を動いているとみなすのは、lub が起動を終え (lub.js が lub の runtime を page に渡し、lub.wasm が読め、lub の `main` が戻る)、その後は browser の frame loop の 1 回ごとに lub の frame loop を 1 回終えている間だけ。そのため `quit`、ゲームの `App.Quit`、起動の失敗 (`--control` と `--capture` を組んだとき、WebGPU が使えない、lub.js か lub.wasm が読めないか lub のものでない)、wasm の abort や trap のどれでも、lub は終わる。
+  - page の script は lub の frame loop を止めない (emscripten の `Module.pauseMainLoop` を呼ばない)。止めると、page は lub が終わったとみなす。
+
+lub は browser の frame loop (`requestAnimationFrame`) の 1 回ごとに、命令が無ければ待ち、`run` なら 1 frame 進め、`wait` の `reload` なら 1 度 file を見る。
+`--control` の下では、`setFiles` の `env` に `SDL_MAIN_CALLBACK_RATE` があっても、lub の frame loop は browser の frame loop の 1 回ごとに回る。
+browser では GPU から画像を読むのを待って止まれないので、`capture` は画像が届いた後の回で答える。
+`send` が渡した行は次の回に取られ、答えは lub がその行を書いたときに `send` の結果になる。
+そのため page と lub の間で frame がずれることはなく、`--fixed-dt` と組めば同じ命令の列は同じ行と同じ画像を返す。
+描く device が違うので、画像は native の player と同じ byte にはならない。
 
 ## 配布物の書き出し (`lub export`)
 

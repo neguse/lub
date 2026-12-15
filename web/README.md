@@ -8,6 +8,7 @@
   右下のメニューから、Doc の page、サンプル (`#sample=<名前>`)、zip の保存と読み込みを開く。`?gist=<id か URL>` で公開の gist を開く。
 - `player.html` (`player/main.ts`): エディタを通らない tcs VM の player (`build/wasm/vm/lub.js`)。
   page を開いて postMessage (`setFiles`) で bytecode と file を渡すと起動する。`tests/cs` の検査が使う。
+  `argv` に `--control` を入れると、`window.lubControl.send(line)` で `--control` の命令を送れる (`docs/manual/11-export-and-run.md` の「Web の player から動かす」)。
 - `docs.html` (`docs/main.ts`): ガイド (`docs/manual/*.md`) と API reference (`cs-lib/lub_stub.cs` の doc comment)。
 - `lider.html`: 前の lider の page の URL。query と hash を付けたまま入口へ移る。
 
@@ -41,7 +42,7 @@ shader compile は C 側 (`src/shader.cpp`) の `EM_JS` shim から `window.slan
 エラーは `'\x02' + msg` 形式で Slang diagnostic として err_buf に届く。
 
 runtime の `Io` は MEMFS にあるファイルだけを読み、自分では取りに行かない。
-page は main() の前に、ゲームが読み得るファイルを fetch して `FS.writeFile` で置く (置き終わるまで run dependency で main() を待たせる)。
+page は main() の前に、ゲームが読み得るファイルを fetch して `FS.writeFile` で置く (page が lub.wasm を lub の runtime に渡すのを、取り終わるまで待つ)。
 サンプルの file の一覧 (`sample-assets.json`。`samples/<name>/**` の data と `.cs`、`samples/data/**`、entry class) は、dev では vite のミドルウェアが要求ごとに作り、build では `dist/` に書き出す (`vite.config.ts`)。
 C 側は次フレームの `stat()` で mtime 違いを検知して reload する (native と同じ hot-reload コード)。
 
