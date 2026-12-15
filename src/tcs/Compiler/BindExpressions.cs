@@ -43,33 +43,30 @@ public sealed class ExprBinder
     private void Error(string code, string message, Syntax at) => _b.Error(code, message, at);
 
     // ---- The two directions ----
+    // These are the only ways into binding an expression. Synthesize gives the type the expression has on its own. Check binds it for a place of a type, and converts it
+    // to that type: Check(e, T) is Synthesize(e, T) and then the implicit conversion to T (Conversions). A part that converts the value another way (a cast, an operator,
+    // the constant of a pattern) synthesizes it toward the type it converts to.
 
-    /// <summary>式 e を bind し、式が自分で持つ型を得る。</summary>
+    /// <summary>式 e を bind し、式が自分で持つ型を得る。e が終える `?.` の鎖は閉じる。</summary>
     public Operand Synthesize(ExprSyntax e) => Bind(e, null);
 
-    /// <summary>式 e を、型 target の場所の値として bind する (その型へ暗黙に変換する)。</summary>
-    public Operand Check(ExprSyntax e, TypeSym target)
-    {
-        return _b.Conv.Coerce(Bind(e, target), target, e);
-    }
+    /// <summary>
+    /// 式 e を、型 target の場所へ行く値として bind する。自分の型を持たない形 (lambda、`default`、`new()`、collection expression) は target を受け取り、
+    /// ?:、switch 式、tuple は部分にそれを渡す。値は target へ変換しない (変換は呼んだ側がする)。
+    /// </summary>
+    public Operand Synthesize(ExprSyntax e, TypeSym target) => Bind(e, target);
 
-    public Operand BindCondition(ExprSyntax e) => Check(e, TypeSym.BoolType);
+    /// <summary>
+    /// 式 e を bind し、式が自分で持つ型を得る。continued: e は member の参照、index、呼び出しの receiver で、それが e の `?.` の鎖を続ける (鎖を閉じない)。
+    /// </summary>
+    public Operand Synthesize(ExprSyntax e, bool continued) => continued ? BindAt(e, null, BoundPos.None) : Bind(e, null);
 
-    /// <summary>引数に書いたもの value を、型 target の場所の値として (null なら自分の型で) bind する。out の引数を取らない呼び出しに書いた `out var x` と `out _` は式ではない (CS1525)。</summary>
-    public Operand Argument(Syntax value, TypeSym? target)
-    {
-        if (value is ExprSyntax e) return target != null ? Check(e, target) : Synthesize(e);
-        var outer = _b.At;
-        _b.At = value;
-        Error("CS1525", "Invalid expression term", value);
-        var op = _b.Bad(TypeSym.ErrorType, _b.Pos(value));
-        _b.At = outer;
-        return op;
-    }
+    /// <summary>式 e を、型 target の場所の値として bind し、target へ暗黙に変換する。</summary>
+    public Operand Check(ExprSyntax e, TypeSym target) => _b.Conv.Coerce(Bind(e, target), target, e);
 
-    // Binds an expression. expected is the type a target-typed expression takes (a lambda, null, `default`, `new()`), or null; the result is not converted to it.
-    // A `?.` chain ends here
-    public Operand Bind(ExprSyntax e, TypeSym? expected)
+    // Binds an expression. expected is the type of the place the value goes to (null: none): a form without a type of its own takes it, and ?:, a switch expression
+    // and a tuple give it to their parts. The result is not converted to it. A `?.` chain ends here
+    private Operand Bind(ExprSyntax e, TypeSym? expected)
     {
         var op = BindTop(e, expected);
         if (op.E is BoundChain chain) return Close(chain, op.Type);
@@ -88,9 +85,6 @@ public sealed class ExprBinder
         _b.ChainPos = outer;
         return op;
     }
-
-    // Binds an expression that the caller goes on from inside a `?.` chain (the receiver of a member, of an index, of a call)
-    public Operand BindOpen(ExprSyntax e, TypeSym? expected) => BindAt(e, expected, BoundPos.None);
 
     private Operand BindAt(ExprSyntax e, TypeSym? expected, int origin)
     {
@@ -388,7 +382,7 @@ public sealed class ExprBinder
     }
 
     // (a, b): a tuple of the element types. If there is a target tuple type, convert the elements to its types
-    public Operand Tuple(TupleSyntax e, TypeSym? expected)
+    private Operand Tuple(TupleSyntax e, TypeSym? expected)
     {
         var origin = _b.Pos(e);
         var elements = new List<Operand>();
@@ -583,7 +577,7 @@ public sealed class ExprBinder
     private Operand BindConditional(ConditionalSyntax e, TypeSym? expected)
     {
         var origin = _b.Pos(e);
-        var cond = BindCondition(e.Cond);
+        var cond = Check(e.Cond, TypeSym.BoolType);
         bool bTarget = Overloads.IsTargetTyped(e.WhenTrue);
         bool cTarget = Overloads.IsTargetTyped(e.WhenFalse);
         Operand b;

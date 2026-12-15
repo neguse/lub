@@ -436,6 +436,17 @@ def binder_per_body():
             + test_named("EveryBody_BindsTheSame_InAnyOrder_AgainAndAlone") + test_named("EveryBodyOfTcs_BindsTheSame_InAnyOrder_AndAgain"))
 
 
+def expression_entrances():
+    """The public methods of the expression binder that bind an expression (an ExprSyntax to an Operand) are Synthesize and Check, and the parts call no other"""
+    body = class_body(COMPILER + "/BindExpressions.cs", "ExprBinder")
+    names = set(re.findall(r"\bpublic\s+Operand\s+(\w+)\s*\(\s*ExprSyntax\b", body))
+    return ([f"{COMPILER}/BindExpressions.cs: ExprBinder.{n} binds an expression" for n in sorted(names - {"Synthesize", "Check"})]
+            + [f"{COMPILER}/BindExpressions.cs: no ExprBinder.{n}" for n in sorted({"Synthesize", "Check"} - names)]
+            + find(layer("binder"), r"\bExprs\.(Bind|BindOpen|BindCondition|Argument)\(")
+            + test_named("SynthesizeTowardAType_GivesItToWhatHasNoTypeOfItsOwn_AndConvertsNothing")
+            + test_named("SynthesizeOfAReceiver_LeavesItsConditionalAccessOpenForWhatGoesOn"))
+
+
 ALL_CS = files(COMPILER, ".cs") + EMITTERS + files("src/tcs/Api", ".cs") + files("src/tcs/Cli", ".cs")
 VM_C = files("src/tcs-vm", ".c") + files("src/tcs-vm", ".h")
 MIGRATE = ["src/tcs-runtime/model/tcs_migrate.c", "src/tcs-runtime/model/tcs_migrate.h"]
@@ -621,6 +632,9 @@ PREDICATES = [
     ("binder-no-flow", "binder は flow を呼ばない (lambda の戻り値の型は Reach で決め、session が bind の結果に flow を呼ぶ)", True,
      lambda: find(layer("binder"), r"\bFlow\.\w+\(|\bFlowResult\b")
      + ([] if find(compiler("Session.cs"), r"\bFlow\.Analyze\(") else [f"{COMPILER}/Session.cs: no Flow.Analyze of the bound bodies"])),
+    ("expression-entrances", "式は、型を synthesize する向き (Synthesize) と、期待型に対して check する向き (Check) の 2 つで bind する。"
+     "Check は Synthesize と暗黙の変換で、ほかの変換をする所 (cast、演算子、pattern) は行く先の型へ Synthesize する", True,
+     expression_entrances),
     ("one-entrance", "conversion、lvalue、constant folding は、それぞれ 1 つの入口を持つ", True,
      lambda: find([p for p in layer("binder") if not p.endswith("/Conversions.cs")], r"\bnew\s+BoundConversion\s*\(")
      + find(files(COMPILER, ".cs"), r"\bConstants\.Fold\w+\(") + lvalue_entrances()),
