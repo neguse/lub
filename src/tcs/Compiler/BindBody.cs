@@ -13,6 +13,8 @@ public enum SiteKind
     Ctor,
     TopLevel,
     HostInitial,
+    // The body of a member of a refused declaration that nothing can name (TypeDeclSym.RefusedMembers): bound for what it reports, it has no tree
+    Refused,
 }
 
 public sealed record BodySite(SiteKind Kind, TypeDeclSym? Type, Symbol? Member, SyntaxFile? File);
@@ -126,6 +128,15 @@ public sealed class BodyBinder
             case SiteKind.Ctor:
                 body = BindCtor(t!, m!, out parameters, out flow);
                 break;
+            case SiteKind.Refused:
+                {
+                    var decl = _c.DeclOf(m!)!;
+                    EnterType(t!, m, m!.IsStatic);
+                    if (decl is CtorSyntax ctor) BindMethodBody(decl, ctor.Body, ctor.Mods, m, TypeSym.VoidType, t!.Name, out parameters, out flow);
+                    else if (decl is DestructorSyntax destructor) BindMethodBody(decl, destructor.Body, destructor.Mods, m, TypeSym.VoidType, "~" + t!.Name, out parameters, out flow);
+                    parameters = null;
+                    break;
+                }
             case SiteKind.TopLevel:
                 body = BindTopLevel(site.File!, out flow);
                 returns = _b.ReturnType;

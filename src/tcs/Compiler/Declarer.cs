@@ -641,9 +641,11 @@ public sealed class Declarer
         {
             int members = t.Members.Count;
             int ctors = t.Ctors.Count;
+            int refused = t.RefusedMembers.Count;
             DeclarePart(t, part.Decl, (TypeDeclSyntax)_c.Member(part.Decl), part.Scope);
             for (int i = members; i < t.Members.Count; i++) TypeNames.MemberScope(t.Members[i], part.Scope);
             for (int i = ctors; i < t.Ctors.Count; i++) TypeNames.MemberScope(t.Ctors[i], part.Scope);
+            for (int i = refused; i < t.RefusedMembers.Count; i++) TypeNames.MemberScope(t.RefusedMembers[i], part.Scope);
         }
     }
 
@@ -834,6 +836,7 @@ public sealed class Declarer
                         if (s.IsStatic)
                         {
                             _c.Refuse(Refusal.Syntax("StaticConstructor", Reason.Semantic), file, ctor);
+                            if (TypeNames.Refusable(file)) t.RefusedMembers.Add(s);
                             break;
                         }
                         foreach (var other in t.Ctors)
@@ -845,6 +848,21 @@ public sealed class Declarer
                             }
                         }
                         t.AddCtor(s);
+                        break;
+                    }
+                // Runtime: the GC has no finalization. The destructor is the method Finalize, which no program can call
+                case DestructorSyntax destructor:
+                    {
+                        if (!TypeNames.Refusable(file)) break;
+                        _c.Refuse(Refusal.Syntax("DestructorDeclaration", Reason.Runtime), file, destructor);
+                        var s = new Symbol(SymKind.Method, "Finalize", TypeSym.VoidType);
+                        s.Owner = t;
+                        s.Decl = at;
+                        s.Modifiers = destructor.Mods;
+                        s.HasBody = destructor.Body != null;
+                        s.Params = new List<ParamSym>();
+                        s.Id = _c.Ids.Method(t.Id, s.Name, 0, ParamKeys(s.Params));
+                        t.RefusedMembers.Add(s);
                         break;
                     }
                 case OperatorSyntax op:

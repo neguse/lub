@@ -499,6 +499,29 @@ public class DiagnosticOrderTests
             result.Errors);
     }
 
+    // A refused static constructor and a refused destructor declare nothing a program can name, and their bodies bind: what the subset leaves out in them
+    // and C#'s errors in them are reported, as Roslyn reports the error
+    [Fact]
+    public void TheBodyOfARefusedStaticConstructorOrDestructor_ReportsWhatIsInIt()
+    {
+        var result = Checker.Check(["""
+            public class C
+            {
+                static C() { double d = 1; }
+                ~C() { string s = 1; }
+            }
+            """]);
+
+        Assert.Equal(
+            [
+                "(3,5): error TCS1001: unsupported syntax: StaticConstructor",
+                "(3,18): error TCS1001: unsupported syntax: DoubleType (numbers are int and float)",
+                "(4,5): error TCS1001: unsupported syntax: DestructorDeclaration",
+                "(4,23): error CS0029: Cannot implicitly convert type 'int' to 'string'",
+            ],
+            result.Errors);
+    }
+
     // A C# error does not hide a refusal elsewhere: `tcs check` reports the `as` the binder has no node for beside it
     [Fact]
     public void ACSharpError_DoesNotHideARefusalElsewhere()

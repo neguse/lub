@@ -66,6 +66,7 @@ public static class SyntaxNodes
         else if (node is PropertySyntax) EachProperty((PropertySyntax)node, f);
         else if (node is AccessorSyntax) EachAccessor((AccessorSyntax)node, f);
         else if (node is CtorSyntax) EachCtor((CtorSyntax)node, f);
+        else if (node is DestructorSyntax) EachDestructor((DestructorSyntax)node, f);
         else if (node is CtorInitSyntax) EachCtorInit((CtorInitSyntax)node, f);
         else if (node is OperatorSyntax) EachOperator((OperatorSyntax)node, f);
         else if (node is ArrayTypeSyntax) EachArrayType((ArrayTypeSyntax)node, f);
@@ -494,6 +495,15 @@ public static class SyntaxNodes
         if (node.Body != null) f(node.Body);
     }
 
+    private static void EachDestructor(DestructorSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Params != null)
+        {
+            foreach (var x in node.Params) f(x);
+        }
+        if (node.Body != null) f(node.Body);
+    }
+
     private static void EachCtorInit(CtorInitSyntax node, System.Action<Syntax> f)
     {
         if (node.Args != null)
@@ -721,6 +731,7 @@ public static class SyntaxNodes
         if (node is TypeDeclSyntax typedeclNode) return typedeclNode.Head;
         if (node is PropertySyntax propertyNode) return propertyNode.Head;
         if (node is CtorSyntax ctorNode) return ctorNode.Head;
+        if (node is DestructorSyntax destructorNode) return destructorNode.Tilde;
         if (node is OperatorSyntax operatorNode) return operatorNode.Head;
         if (node is EventSyntax eventNode) return eventNode.Head;
         if (node is IndexerSyntax indexerNode) return indexerNode.Head;
@@ -794,6 +805,7 @@ public static class SyntaxNodes
         if (node is PropertySyntax) return "PropertySyntax";
         if (node is AccessorSyntax) return "AccessorSyntax";
         if (node is CtorSyntax) return "CtorSyntax";
+        if (node is DestructorSyntax) return "DestructorSyntax";
         if (node is CtorInitSyntax) return "CtorInitSyntax";
         if (node is OperatorSyntax) return "OperatorSyntax";
         if (node is EventSyntax) return "EventSyntax";

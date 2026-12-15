@@ -766,13 +766,11 @@ public sealed class Parser
         }
         if (IsP("~"))
         {
-            // Runtime: the GC has no finalization
-            Unsupported(Refusal.Syntax("DestructorDeclaration", Reason.Runtime), CurPos);
-            Advance();
-            ExpectIdent();
-            Params();
-            MethodBody();
-            return null;
+            int tilde = Advance();
+            string name = ExpectIdent();
+            var ps = Params();
+            var body = MethodBody();
+            return new DestructorSyntax(lead, Last, head, mods, tilde, name, ps, body);
         }
         // A conversion operator (`implicit operator T(S s)`), which the declarations refuse: its operator is the keyword written before `operator`
         if ((mods & (Mods.Implicit | Mods.Explicit)) != 0 && IsKw("operator"))

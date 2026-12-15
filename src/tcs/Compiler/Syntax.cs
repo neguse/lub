@@ -116,6 +116,10 @@ public sealed record MethodSyntax(int First, int Last, int Head, int Mods, List<
 // At: Head
 public sealed record CtorSyntax(int First, int Last, int Head, int Mods, string Name, List<ParamSyntax>? Params, CtorInitSyntax? Init, BodySyntax? Body) : MemberSyntax;
 
+// A destructor (`~C() { }`), reported at its `~`
+// At: Tilde
+public sealed record DestructorSyntax(int First, int Last, int Head, int Mods, int Tilde, string Name, List<ParamSyntax>? Params, BodySyntax? Body) : MemberSyntax;
+
 // `: this(...)` or `: base(...)` (Keyword is "" when neither was written), from the `:`
 public sealed record CtorInitSyntax(int First, int Last, string Keyword, List<ArgSyntax>? Args) : Syntax;
 
@@ -475,6 +479,7 @@ public sealed class SyntaxFile
         if (d is MethodSyntax m && m.Body != null) r.Add(m.Body);
         else if (d is CtorSyntax c && c.Body != null) r.Add(c.Body);
         else if (d is OperatorSyntax o && o.Body != null) r.Add(o.Body);
+        else if (d is DestructorSyntax x && x.Body != null) r.Add(x.Body);
         else if (d is PropertySyntax p)
         {
             if (p.Get != null && p.Get.Body != null) r.Add(p.Get.Body);
