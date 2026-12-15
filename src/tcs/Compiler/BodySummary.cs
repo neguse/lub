@@ -396,6 +396,11 @@ public sealed class UseWalk
             Expr(field.Recv);
             Type(field.Type);
         }
+        else if (p is StructFieldPlace part)
+        {
+            Expr(part.Recv);
+            Type(part.Type);
+        }
         else if (p is PropertyPlace property)
         {
             Type(property.Type);
@@ -610,6 +615,7 @@ public sealed class UseWalk
             Expr(own.E);
             Type(own.Type);
         }
+        else if (e is PlaceArg arg) Place(arg.Place);
         else if (e is BoundInvoke invoke)
         {
             Expr(invoke.Callee);

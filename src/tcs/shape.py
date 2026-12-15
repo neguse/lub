@@ -115,7 +115,7 @@ LAYERS = {
     "bound": (compiler("Bound.cs", "BoundNodes.cs", "BoundTypes.cs", "Reach.cs", "BodySummary.cs"), ["shared", "symbols"]),
     "binder": (compiler("Binder.cs", "BinderState.cs", "BindAccess.cs", "BindCalls.cs", "BindExpressions.cs", "BindNew.cs",
                         "BindOperators.cs", "BindPatterns.cs", "BindStatements.cs", "Lookup.cs", "Overloads.cs", "Conversions.cs",
-                        "Lvalues.cs", "Places.cs", "Constants.cs", "LocalNames.cs", "LocalFacts.cs", "Bodies.cs",
+                        "Lvalues.cs", "Constants.cs", "LocalNames.cs", "LocalFacts.cs", "Bodies.cs",
                         "EntryClass.cs"),
                ["shared", "ast", "symbols", "program", "constants", "bound"]),
     "flow": (compiler("Flow.cs"), ["shared", "symbols", "bound"]),
@@ -393,6 +393,11 @@ def lvalue_entrances():
     return (modules if len(modules) > 1 else []) + find(after, r"\b(Lvalues|Places)\.\w+\(")
 
 
+def variables_judged():
+    """A judgment of whether a struct is in a variable outside the binder's Lvalues: lowering, the IL and the emitters read PlaceArg."""
+    return find(LOWERING + layer("il") + EMITTERS, r"\b(IsVariable|IsStructPlace|VariableOf)\s*\(|\bnew\s+Places\b")
+
+
 def record_has(paths, name, wanted):
     """The record or class name declares each wanted member."""
     for p in paths:
@@ -600,7 +605,9 @@ PREDICATES = [
      + find(files(COMPILER, ".cs"), r"\bConstants\.Fold\w+\(") + lvalue_entrances()),
     ("places-one-entrance", "binder は bound tree の place (変数を表す node) を代入の先の入口 (Lvalues) でだけ作る", True,
      lambda: find([p for p in layer("binder") if not p.endswith("/Lvalues.cs")],
-                  r"\bnew\s+(LocalPlace|ThisPlace|ThisValue|FieldPlace|StaticPlace|PropertyPlace|ElementPlace|IndexerPlace|DiscardPlace)\s*\(")),
+                  r"\bnew\s+(LocalPlace|ThisPlace|ThisValue|FieldPlace|StructFieldPlace|StaticPlace|PropertyPlace|ElementPlace|IndexerPlace|DiscardPlace|PlaceArg)\s*\(")),
+    ("variables-by-kind", "struct が変数にあるか値かは binder の判断 (Lvalues) が決めて木に書き (PlaceArg、StructFieldPlace)、lowering、IL、emitter は kind を読む", False,
+     variables_judged),
     ("instantiate-no-lookup", "instantiate は symbol table と conversion の表を引くが、name の lookup と overload resolution はしない", True,
      lambda: find(LOWERING, r"\b(Lookup|Overloads)\b")),
     ("relative-positions", "AST より後ろは位置を宣言か body の先頭からの相対で持ち、診断は位置の基準と一緒に持つ", False,

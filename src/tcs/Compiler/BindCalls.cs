@@ -759,7 +759,7 @@ public sealed class CallBinder
             else return No("call receiver", type, origin);
         }
         else if (!(callee is NameSyntax) && !(callee is MemberAccessSyntax && typeReceiver)) return No("static callee", type, origin);
-        BoundExpr built = new BoundCall(recv, m, given, m.IsStatic ? ownerArgs : null, m.TypeParams != null && m.TypeParams.Count > 0 ? args.TypeArgs : null, type, origin);
+        BoundExpr built = new BoundCall(recv != null ? _b.Lvalues.Receiver(recv) : null, m, given, m.IsStatic ? ownerArgs : null, m.TypeParams != null && m.TypeParams.Count > 0 ? args.TypeArgs : null, type, origin);
         if (outs.Count > 0) built = new BoundOutCall(built, outs, type, origin);
         return new Operand(built, type, null);
     }
@@ -790,7 +790,7 @@ public sealed class CallBinder
         }
         // An out argument is given by a call that names the method on its receiver: the host gives the values after its result
         if (outs.Count > 0 && !(callee is MemberAccessSyntax)) return No("call of a method of a host type with out arguments", type, origin);
-        BoundExpr built = new BoundCall(recv, m, given, null, null, type, origin);
+        BoundExpr built = new BoundCall(recv != null ? _b.Lvalues.Receiver(recv) : null, m, given, null, null, type, origin);
         if (outs.Count > 0) built = new BoundOutCall(built, outs, type, origin);
         return new Operand(built, type, null);
     }
@@ -823,7 +823,8 @@ public sealed class CallBinder
             case "TypeParam.ToString":
                 {
                     if (count != 0 || rt.Kind != TypeKind.TypeParam) return No("builtin " + m.Builtin, type, origin);
-                    var held = _b.Val(recvOp, receiver);
+                    // A struct the argument is runs its ToString() on the variable
+                    var held = _b.Lvalues.Receiver(_b.Val(recvOp, receiver));
                     return new Operand(new BoundConversion(BoundConversionKind.HeldToText, new BoundNonNull(held, held.Type, origin), TypeSym.StringType, origin), type, null);
                 }
             case "Object.ToString":
@@ -867,7 +868,7 @@ public sealed class CallBinder
                     var given = Arguments(args, m, m.Params, rt.Args, null, 0, null, origin);
                     if (given == null) return new Operand(new BoundBad(type, origin), type, null);
                     if (given.Count != (m.Builtin == "Nullable.GetValueOrDefault" ? 0 : 1)) return No("builtin " + m.Builtin, type, origin);
-                    return new Operand(new BoundBuiltinCall(on, m, given, null, type, origin), type, null);
+                    return new Operand(new BoundBuiltinCall(_b.Lvalues.Receiver(on), m, given, null, type, origin), type, null);
                 }
             case "Random.Next":
             case "Random.NextFloat":
@@ -896,7 +897,7 @@ public sealed class CallBinder
                 if (list[i].Type.Kind == TypeKind.Char) list[i] = new BoundConversion(BoundConversionKind.CharToText, list[i], TypeSym.StringType, list[i].Pos);
             }
         }
-        return new Operand(new BoundBuiltinCall(recv, m, list, null, type, origin), type, null);
+        return new Operand(new BoundBuiltinCall(_b.Lvalues.Receiver(recv), m, list, null, type, origin), type, null);
     }
 
     // A runtime operation that calls a function it is given (a comparison, a predicate) finds a null one where it is given.

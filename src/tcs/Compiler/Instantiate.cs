@@ -323,6 +323,7 @@ public sealed class Instantiator : TempSource
     {
         if (p is LocalPlace read) return Read(read);
         if (p is FieldPlace field) return Field(field);
+        if (p is StructFieldPlace part) return Part(part);
         if (p is PropertyPlace property) return Property(property);
         if (p is StaticPlace stat) return StaticPlaceOf(stat);
         if (p is ElementPlace element) return Element(element);
@@ -370,6 +371,22 @@ public sealed class Instantiator : TempSource
         return recv == field.Recv && s == field.Field && t == field.Type ? field : new FieldPlace(recv, s, t, field.Pos);
     }
 
+    private StructFieldPlace Part(StructFieldPlace part)
+    {
+        var recv = Expr(part.Recv);
+        var s = Instance(part.Field, part.Recv.Type, recv.Type);
+        var t = Type(part.Type);
+        return recv == part.Recv && s == part.Field && t == part.Type ? part : new StructFieldPlace(recv, s, t, part.Pos);
+    }
+
+    // The receiver of a call on a variable of a type parameter: by reference when a struct closes it, and else the object the variable holds
+    private BoundExpr Variable(PlaceArg variable)
+    {
+        var place = Place(variable.Place);
+        if (!place.Type.IsValueType) return place;
+        return place == variable.Place ? variable : new PlaceArg(place, place.Type, variable.Pos);
+    }
+
     private Place Property(PropertyPlace property)
     {
         var t = Type(property.Type);
@@ -381,7 +398,12 @@ public sealed class Instantiator : TempSource
         var recv = Expr(property.Recv);
         var s = Instance(property.Property, property.Recv.Type, recv.Type);
         // A property of an interface that the argument implements as a field or as a property without accessors is that storage
-        if (s != property.Property && property.Recv.Type.Kind == TypeKind.TypeParam && s.Owner != null && !s.Owner.IsInterface && !s.IsCustomProperty) return new FieldPlace(recv, s, t, property.Pos);
+        if (s != property.Property && property.Recv.Type.Kind == TypeKind.TypeParam && s.Owner != null && !s.Owner.IsInterface && !s.IsCustomProperty)
+        {
+            var holder = recv is PlaceArg variable ? variable.Place : recv;
+            if (holder.Type.IsValueType) return new StructFieldPlace(holder, s, t, property.Pos);
+            return new FieldPlace(holder, s, t, property.Pos);
+        }
         return recv == property.Recv && s == property.Property && t == property.Type ? property : new PropertyPlace(recv, s, null, t, property.Pos);
     }
 
@@ -514,11 +536,13 @@ public sealed class Instantiator : TempSource
         {
             var inner = Expr(check.E);
             var t = Type(check.Type);
-            // A value of a value type is never null
-            if (check.E.Type.Kind == TypeKind.TypeParam && inner.Type.IsValueType && inner.Type.Kind != TypeKind.Nullable) return inner;
+            // A value of a value type is never null. The value of the variable a call would run on is its value
+            if (check.E.Type.Kind == TypeKind.TypeParam && inner.Type.IsValueType && inner.Type.Kind != TypeKind.Nullable) return inner is PlaceArg receiver ? receiver.Place : inner;
             return inner == check.E && t == check.Type ? e : new BoundNonNull(inner, t, check.Pos);
         }
         if (e is PropertyPlace property) return Property(property);
+        if (e is PlaceArg variable) return Variable(variable);
+        if (e is StructFieldPlace structField) return Part(structField);
         if (e is StaticPlace stat) return StaticPlaceOf(stat);
         if (e is BoundConditional choice)
         {
@@ -836,6 +860,8 @@ public sealed class Instantiator : TempSource
             var declared = BoundTypes.ToStringOf(vt);
             BoundExpr checkedValue = vt.IsValueType ? value : new BoundNonNull(value, vt, marked.Pos);
             if (declared != null) return new BoundCall(checkedValue, declared, new List<BoundExpr>(), null, null, TypeSym.StringType, conv.Pos);
+            // The text of any other value is made from its value
+            if (value is PlaceArg variable) value = variable.Place;
             if (vt.Kind == TypeKind.String) return checkedValue;
             if (vt.WithoutAnnotation().Kind == TypeKind.Object) return new BoundConversion(BoundConversionKind.HeldToText, checkedValue, TypeSym.StringType, conv.Pos);
             var text = Conversions.TextFor(_instances.Interner, value, conv.Pos, this);

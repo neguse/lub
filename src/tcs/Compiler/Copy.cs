@@ -6,7 +6,7 @@ namespace Tcs;
 //
 // Why a pass of its own, and why after order. Where a copy is taken is a rule about positions (il-spec §10): a value that goes into a place, to a parameter,
 // out of a function, is a value of its own. That rule does not depend on the order of evaluation, and the order pass does not depend on it:
-// the order pass only has to know which expressions are places (Places), which both passes read. The temporaries the order pass makes are places
+// the order pass only has to know which receivers are variables (PlaceArg), which both passes read. The temporaries the order pass makes are places
 // like any local, so the positions are final only after it: run before, the rule would miss the values the order pass moves into temporaries.
 //
 // Copy points (il-spec §10). A value of a mutable struct, or of a `T?` of one, is copied where it
@@ -14,19 +14,12 @@ namespace Tcs;
 //   - is passed: an argument of a call, of a constructor, of a function value, of a built-in method; an element of a new tuple;
 //     the parameter of a function value, which takes the value as the caller has it (copied where the body starts);
 //   - is returned;
-//   - is the receiver of a method or of an accessor and is not a variable (Places): the method works on the copy, and what it writes is dropped.
+//   - is the receiver of a method or of an accessor and is not a variable (PlaceArg): the method works on the copy, and what it writes is dropped.
 // A new value is not copied: nothing else reads it (BoundTypes.IsFresh). The result of a call is copied like any other value: the IL does not say a callee returns a new one.
 // The element a foreach reads and the source of a `with` on a struct go into a local (Desugar.cs), which copies them.
 // A value of a readonly struct is never copied, since nothing can write it.
 public sealed class Copy : BoundRewriter
 {
-    private readonly Places _places;
-
-    public Copy(Symbol? function)
-    {
-        _places = new Places(function);
-    }
-
     public BoundBlock Body(BoundBlock body)
     {
         return Block(body);
@@ -175,9 +168,9 @@ public sealed class Copy : BoundRewriter
     }
 
     // The receiver of a method or of an accessor of a struct: the variable itself, or a copy of a value
-    private BoundExpr Receiver(BoundExpr recv)
+    private static BoundExpr Receiver(BoundExpr recv)
     {
-        if (!recv.Type.IsValueType || _places.IsVariable(recv)) return recv;
+        if (!recv.Type.IsValueType || recv is PlaceArg) return recv;
         return Copied(recv);
     }
 

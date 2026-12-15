@@ -35,20 +35,19 @@ namespace Tcs;
 // Function values. The body of a function value (BoundLambda) is a body of its own: it is ordered by the same rules, nested in the body that makes the value,
 // and its temporaries are numbered on with those of the body around it. Making the value does nothing and its value does not change, so it is a stable operand.
 //
-// Structs. A value of a struct is in a variable or is a value (Places). A read of a variable is like a read of a local: it does nothing, and it is stable when
+// Structs. A value of a struct is in a variable or is a value. A read of a variable is like a read of a local: it does nothing, and it is stable when
 // nothing can write the variable meanwhile. A field of a struct is part of the struct: it is stable when the struct is.
-// A method or an accessor called on a variable of a struct is called on the variable, not on its value: the operands of the place are evaluated, then the arguments,
-// and the call reads and writes the variable as it is then (C# §12.6.6). Called on a value, the receiver is one more operand, evaluated first.
+// A method or an accessor called on a variable of a struct (a PlaceArg receiver) is called on the variable, not on its value: the operands of the place are evaluated,
+// then the arguments, and the call reads and writes the variable as it is then (C# §12.6.6). Called on a value, the receiver is one more operand, evaluated first:
+// the call runs on the temporary that holds the value.
 // `this` of a struct is not stable when a field of it is written, or a method that can change it is called on it, inside an expression (BoundBody.ThisWrittenInExpression).
 public sealed class Order
 {
-    private readonly Places _places;
     // Whether `this` of a struct is written inside an expression: then a read of it, or of a field of it, is not stable
     private readonly bool _thisUnstable;
 
-    public Order(Symbol? function, bool thisWritten)
+    public Order(bool thisWritten)
     {
-        _places = new Places(function);
         _thisUnstable = thisWritten;
     }
 
@@ -264,14 +263,11 @@ public sealed class Order
     // of the steps; then the node made of the ordered operands
     private BoundExpr Construct(BoundExpr e, List<BoundStat> acc)
     {
-        if (e is FieldPlace field)
-        {
-            // A field of a struct value is part of it: the value is the operand
-            if (field.Recv.Type.IsValueType) return field with { Recv = Pure(field.Recv, acc) };
-            return field with { Recv = Receiver(field.Recv, StepTable.Of(e, _places), None, acc, Slot.Receiver, out List<BoundExpr> no) };
-        }
+        // A field of a struct value is part of it: the value is the operand
+        if (e is StructFieldPlace part) return part with { Recv = Pure(part.Recv, acc) };
+        if (e is FieldPlace field) return field with { Recv = Receiver(field.Recv, StepTable.Of(e), None, acc, Slot.Receiver, out List<BoundExpr> no) };
         // The operations on an object or a variable read their steps; the other nodes evaluate their operands, then operate
-        if (e is BoundCall || e is PropertyPlace || e is BoundInvoke || e is BoundBuiltinCall || e is BoundClone) return OnObject(e, StepTable.Of(e, _places), acc);
+        if (e is BoundCall || e is PropertyPlace || e is BoundInvoke || e is BoundBuiltinCall || e is BoundClone) return OnObject(e, StepTable.Of(e), acc);
         if (e is BoundBinary bin)
         {
             var ops = Operands(Two(bin.L, bin.R), acc);
@@ -316,10 +312,10 @@ public sealed class Order
         if (e is PropertyPlace property)
         {
             if (property.Recv == null) return property;
-            if (Variable(property.Recv, steps) is Place variable)
+            if (property.Recv is PlaceArg variable)
             {
-                OnVariable(variable, steps, None, acc, out BoundExpr on);
-                return property with { Recv = on };
+                OnVariable(variable.Place, steps, None, acc, out BoundExpr on);
+                return property with { Recv = On(variable, on) };
             }
             return property with { Recv = Receiver(property.Recv, steps, None, acc, Slot.Receiver, out List<BoundExpr> no) };
         }
@@ -327,10 +323,10 @@ public sealed class Order
         if (e is BoundCall call)
         {
             if (call.Recv == null) return call with { Args = Operands(call.Args, acc) };
-            if (Variable(call.Recv, steps) is Place variable)
+            if (call.Recv is PlaceArg variable)
             {
-                var given = OnVariable(variable, steps, call.Args, acc, out BoundExpr on);
-                return call with { Recv = on, Args = given };
+                var given = OnVariable(variable.Place, steps, call.Args, acc, out BoundExpr on);
+                return call with { Recv = On(variable, on), Args = given };
             }
             var recv = Receiver(call.Recv, steps, call.Args, acc, Slot.Receiver, out List<BoundExpr> args);
             return call with { Recv = recv, Args = args };
@@ -342,10 +338,10 @@ public sealed class Order
         }
         if (e is BoundBuiltinCall builtin)
         {
-            if (builtin.Recv != null && Variable(builtin.Recv, steps) is Place variable)
+            if (builtin.Recv is PlaceArg variable)
             {
-                var given = OnVariable(variable, steps, builtin.Args, acc, out BoundExpr on);
-                return builtin with { Recv = on, Args = given };
+                var given = OnVariable(variable.Place, steps, builtin.Args, acc, out BoundExpr on);
+                return builtin with { Recv = On(variable, on), Args = given };
             }
             if (builtin.Recv != null && steps.Locates)
             {
@@ -377,11 +373,11 @@ public sealed class Order
         return r;
     }
 
-    // e as the variable an operation runs on, when its steps take one (a struct that is in a variable: it is located and checked before the values), and else null
-    private Place? Variable(BoundExpr e, Steps steps)
+    // The receiver an operation on a variable runs on, ordered: the variable, or the temporary its value was read into after the values (on)
+    private static PlaceArg On(PlaceArg variable, BoundExpr on)
     {
-        if (!steps.Locates || !steps.ChecksBeforeValue) return null;
-        return VariableOf(e);
+        var place = (Place)on;
+        return place == variable.Place ? variable : variable with { Place = place };
     }
 
     // An operation on an object (a receiver): the receiver is located, then the values. The check of the receiver comes where the steps put it:
@@ -389,6 +385,7 @@ public sealed class Order
     // kind is what the receiver is to the operation when it is not checked already: the object it runs on (Receiver), or one more operand (Value)
     private BoundExpr Receiver(BoundExpr recv, Steps steps, List<BoundExpr> after, List<BoundStat> acc, Slot kind, out List<BoundExpr> values)
     {
+        int mark = acc.Count;
         bool before = steps.ChecksBeforeValue && EffectTable.MayBeNull(recv);
         if (after.Count == 0 && !before)
         {
@@ -397,7 +394,7 @@ public sealed class Order
             if (recv is BoundNonNull own) return own with { E = Pure(own.E, acc) };
             var value = Value(recv, acc);
             if (kind == Slot.Receiver && IsNewObject(value)) return value;
-            return Checked(EffectTable.Holds(value) ? Pin(value, acc) : value);
+            return Held(EffectTable.Holds(value) ? Pin(value, acc) : value, kind, acc, mark);
         }
         var parts = new List<BoundExpr>();
         var kinds = new List<Slot>();
@@ -408,7 +405,38 @@ public sealed class Order
         var ops = Ordered(parts, kinds, acc, null, 0);
         var ordered = Take(ops);
         values = ops;
-        return before ? ordered : Checked(ordered);
+        if (before) return ordered;
+        return Held(ordered, kind, acc, mark);
+    }
+
+    // The ordered receiver of an operation, checked. A struct value that the statements added to acc since mark hold in a local of their own (a temporary,
+    // the local a sequence declares for its value), or in a part of one, is the variable the operation runs on: the value is that local's own (its declaration
+    // copies it), so what the operation writes to it is dropped with it, as C# drops what a method writes to a value
+    private static BoundExpr Held(BoundExpr recv, Slot kind, List<BoundStat> acc, int mark)
+    {
+        if (kind == Slot.Receiver && recv.Type.IsValueType && recv is Place place && DeclaredSince(place, acc, mark)) return new PlaceArg(place, place.Type, place.Pos);
+        return Checked(recv);
+    }
+
+    // Whether place is a local, or a part of a struct in one, that a statement of acc from mark declares
+    private static bool DeclaredSince(Place place, List<BoundStat> acc, int mark)
+    {
+        BoundExpr root = place;
+        while (root is StructFieldPlace part) root = part.Recv;
+        if (!(root is LocalPlace local)) return false;
+        for (int i = mark; i < acc.Count; i++)
+        {
+            if (acc[i] is BoundLocalDecl decl && decl.Local == local.Local) return true;
+        }
+        return false;
+    }
+
+    // A property of a struct value whose operands are ordered (from mark in acc): its receiver is the variable it runs on when it is held in a local of its own
+    private static Place HeldProperty(Place place, List<BoundStat> acc, int mark)
+    {
+        if (place is PropertyPlace property && property.Recv != null && !(property.Recv is PlaceArg) && property.Recv.Type.IsValueType && property.Recv is Place held && DeclaredSince(held, acc, mark))
+            return property with { Recv = new PlaceArg(held, held.Type, held.Pos) };
+        return place;
     }
 
     // An operation on a variable of a struct: the operands that find the variable (with the check of what it is in), then the values; and for an operation that
@@ -431,20 +459,21 @@ public sealed class Order
     // or runs on the place. The object a variable of a struct is in is always checked where the variable is found: C# takes the place of the struct first
     private void PlaceOperands(BoundExpr place, bool inside, List<BoundExpr> r, List<Slot> kinds)
     {
-        if (place is FieldPlace field)
+        if (place is StructFieldPlace part)
         {
-            if (field.Recv.Type.IsValueType)
-            {
-                if (_places.IsVariable(field.Recv)) PlaceOperands(field.Recv, true, r, kinds);
-                else Add(field.Recv, Slot.Value, r, kinds);
-            }
-            else if (inside && !(field.Recv is ThisValue)) Add(new BoundNonNull(field.Recv, field.Recv.Type, field.Recv.Pos), Slot.Check, r, kinds);
+            // A place is a variable (it is written, or an operation runs on it), so the struct it is a part of is a variable too
+            if (part.Recv is Place inner) PlaceOperands(inner, true, r, kinds);
+            else Add(part.Recv, Slot.Value, r, kinds);
+        }
+        else if (place is FieldPlace field)
+        {
+            if (inside && !(field.Recv is ThisValue)) Add(new BoundNonNull(field.Recv, field.Recv.Type, field.Recv.Pos), Slot.Check, r, kinds);
             else Add(field.Recv, Slot.Value, r, kinds);
         }
         else if (place is PropertyPlace property)
         {
             if (property.Recv == null) return;
-            if (property.Recv.Type.IsValueType && _places.IsVariable(property.Recv)) PlaceOperands(property.Recv, true, r, kinds);
+            if (property.Recv is PlaceArg variable) PlaceOperands(variable.Place, true, r, kinds);
             else Add(property.Recv, Slot.Value, r, kinds);
         }
         else if (place is ElementPlace element)
@@ -469,16 +498,14 @@ public sealed class Order
     // The receiver of a field or of a property of an object is checked here, unless it is checked already
     private Place PlaceOf(Place place, List<BoundExpr> ops)
     {
-        if (place is FieldPlace field)
-        {
-            if (!field.Recv.Type.IsValueType) return field with { Recv = Checked(Take(ops)) };
-            return field with { Recv = VariableOf(field.Recv) is Place inner ? PlaceOf(inner, ops) : Take(ops) };
-        }
+        if (place is StructFieldPlace part) return part with { Recv = part.Recv is Place inner ? PlaceOf(inner, ops) : Take(ops) };
+        if (place is FieldPlace field) return field with { Recv = Checked(Take(ops)) };
         if (place is PropertyPlace property)
         {
             if (property.Recv == null) return property;
+            if (property.Recv is PlaceArg variable) return property with { Recv = variable with { Place = PlaceOf(variable.Place, ops) } };
             if (!property.Recv.Type.IsValueType) return property with { Recv = Checked(Take(ops)) };
-            return property with { Recv = VariableOf(property.Recv) is Place inner ? PlaceOf(inner, ops) : Take(ops) };
+            return property with { Recv = Take(ops) };
         }
         if (place is ElementPlace element)
         {
@@ -495,13 +522,6 @@ public sealed class Order
         return place;
     }
 
-    // e as a place when it is a variable (a struct a method or a field of it is in), and else null
-    private Place? VariableOf(BoundExpr e)
-    {
-        if (!e.Type.IsValueType || !_places.IsVariable(e)) return null;
-        return e is Place place ? place : null;
-    }
-
     private static BoundExpr Take(List<BoundExpr> ops)
     {
         var first = ops[0];
@@ -513,8 +533,8 @@ public sealed class Order
     private ElementPlace? InnerElement(BoundExpr place, bool inside)
     {
         if (place is ElementPlace element) return inside ? element : null;
-        if (place is FieldPlace field && field.Recv.Type.IsValueType && _places.IsVariable(field.Recv)) return InnerElement(field.Recv, true);
-        if (place is PropertyPlace property && property.Recv != null && property.Recv.Type.IsValueType && _places.IsVariable(property.Recv)) return InnerElement(property.Recv, true);
+        if (place is StructFieldPlace part && part.Recv is Place inner) return InnerElement(inner, true);
+        if (place is PropertyPlace property && property.Recv is PlaceArg variable) return InnerElement(variable.Place, true);
         return null;
     }
 
@@ -523,6 +543,7 @@ public sealed class Order
     // the place is inside is found there: it is read and dropped when something that acts comes after it
     private List<BoundExpr> Located(Place place, Steps steps, List<BoundExpr> after, List<BoundStat> acc, out Place ordered)
     {
+        int mark = acc.Count;
         bool inside = steps.ChecksBeforeValue;
         var parts = new List<BoundExpr>();
         var kinds = new List<Slot>();
@@ -534,7 +555,7 @@ public sealed class Order
         var ops = Ordered(parts, kinds, acc, place, n);
         var rest = new List<BoundExpr>();
         for (int i = element != null ? n + 1 : n; i < ops.Count; i++) rest.Add(ops[i]);
-        ordered = PlaceOf(place, ops);
+        ordered = HeldProperty(PlaceOf(place, ops), acc, mark);
         return rest;
     }
 
@@ -542,6 +563,7 @@ public sealed class Order
     // write (between, the read and what comes after it). The check of the object it is in is made by the read
     private Place Twice(Place place, Writes between, List<BoundStat> acc)
     {
+        int mark = acc.Count;
         var parts = new List<BoundExpr>();
         var kinds = new List<Slot>();
         PlaceOperands(place, false, parts, kinds);
@@ -550,7 +572,7 @@ public sealed class Order
         {
             if (!Stable(found[i], between)) found[i] = Pin(found[i], acc);
         }
-        return PlaceOf(place, found);
+        return HeldProperty(PlaceOf(place, found), acc, mark);
     }
 
     // What runs between the read of a place and its write: the read, and the expressions that come after it
@@ -572,7 +594,7 @@ public sealed class Order
         if (EffectTable.OfWrite(assign.Target) != Effect.Operation) return assign with { Value = Value(assign.Value, acc) };
         var given = new List<BoundExpr>();
         given.Add(assign.Value);
-        var values = Located(assign.Target, StepTable.Of(assign, _places), given, acc, out Place place);
+        var values = Located(assign.Target, StepTable.Of(assign), given, acc, out Place place);
         return assign with { Target = place, Value = values[0] };
     }
 
@@ -868,6 +890,7 @@ public sealed class Order
         var effect = EffectTable.Of(e);
         if (effect == Effect.Operation || effect == Effect.ReadsHeap && writes.MayWriteHeap()) return false;
         if (e is FieldPlace field) return Stable(field.Recv, writes);
+        if (e is StructFieldPlace part) return Stable(part.Recv, writes);
         if (e is BoundBinary bin) return Stable(bin.L, writes) && Stable(bin.R, writes);
         if (e is BoundConversion conv) return Stable(conv.E, writes);
         if (e is BoundDefault || e is BoundMethodGroup) return true;

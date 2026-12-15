@@ -19,7 +19,9 @@ namespace Tcs;
 // the program uses, the tree with the type arguments substituted, in which no type parameter, no generic type and no tuple is left (a tuple is a closed ValueTuple struct).
 //
 // Values of structs. A struct is a value: a node of a struct type gives the value, and a place (Place: a local, a field, an element of an array) names where one is.
-// Which places are variables at run time is in Places.cs, when each is read in Order.cs, and where a value is copied (BoundCopy) in Copy.cs.
+// A method, an accessor or a built-in method called on a variable of a value type runs on the variable itself: its receiver is a PlaceArg, which the binder's
+// judge of variables (Lvalues) makes. Any other receiver of a value type is a value, and the call runs on a copy of it (Copy.cs places the copies).
+// When each place is read is in Order.cs.
 
 // Positions. Pos is where the syntax a node was bound from starts, as a byte offset from the anchor of its body (BoundBody.Anchor: where the body starts),
 // so a body that moves in its file keeps its tree. A node that no syntax was written for has BoundPos.None.
@@ -298,8 +300,7 @@ public enum BoundConversionKind
 // ---- Places ----
 
 // A variable, or a member that is read and written like one: what an assignment, an out argument and a deconstruction write, and what a method
-// of a struct is called on. Where it is a value, a place is read. The binder makes places only through Lvalues (the one judge of what can be written).
-// Which places are variables at run time (where a struct is changed in place) is in Places.cs
+// of a struct is called on (PlaceArg). Where it is a value, a place is read. The binder makes places only through Lvalues (the one judge of what can be written)
 public interface Place : BoundExpr
 {
 }
@@ -308,8 +309,11 @@ public interface Place : BoundExpr
 public record LocalPlace(LocalSym Local, TypeSym Type, int Pos) : Place;
 // `this` of a struct: the variable the struct the method is called on is in (`this` of a class is ThisValue)
 public record ThisPlace(TypeSym Type, int Pos) : Place;
-// An instance field of a class or of a struct (an auto property is its field). On a struct that is not in a variable (the value of a call) it is only read
+// An instance field of an object of a class (an auto property is its field). Recv is the object
 public record FieldPlace(BoundExpr Recv, Symbol Field, TypeSym Type, int Pos) : Place;
+// An instance field of a struct (an auto property is its field): a part of the struct Recv. When Recv is a variable (a place the binder judged one), the field is part of
+// the variable and is written in place; when Recv is a value (the value of a call, a readonly field outside its constructor), the field is part of the value and only read
+public record StructFieldPlace(BoundExpr Recv, Symbol Field, TypeSym Type, int Pos) : Place;
 // TypeArgs is the type arguments of the generic type that declares the field, as the use names them (null when that type is not generic)
 public record StaticPlace(Symbol Field, List<TypeSym>? TypeArgs, TypeSym Type, int Pos) : Place;
 // A property with accessors: reading it is a call of its get accessor, and assigning to it a call of its set accessor. Recv is null for a static property.
@@ -323,6 +327,10 @@ public record ElementPlace(BoundExpr Recv, BoundExpr Index, TypeSym Type, int Po
 public record IndexerPlace(BoundExpr Recv, BoundExpr Index, TypeSym Type, int Pos) : Place;
 // A place that drops what is written to it: `out _`, `_` of a deconstruction
 public record DiscardPlace(TypeSym Type, int Pos) : Place;
+// The receiver of a method, an accessor or a built-in method of a value type (or of a type parameter, which a struct may close) that is a variable: the call runs on
+// the variable itself, so what it writes stays there, and it reads the variable as it is when the call runs (C# §12.6.6). The binder's judge of variables (Lvalues)
+// makes it, and a lowering pass that calls on a local of its own. A receiver of a value type that is not one is a value: the call runs on a copy of it
+public record PlaceArg(Place Place, TypeSym Type, int Pos) : BoundExpr;
 
 // ---- Expressions ----
 

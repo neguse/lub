@@ -408,7 +408,7 @@ public sealed class Desugar : BoundRewriter, TempSource
         for (int i = 0; i < copied.Members.Count; i++)
         {
             var value = Expr(copied.Values[i]);
-            Store(before, new FieldPlace(made, copied.Members[i], value.Type, value.Pos), value);
+            Store(before, Field(made, copied.Members[i], value), value);
         }
         return new BoundSequence(before, made, copied.Type, origin);
     }
@@ -461,7 +461,7 @@ public sealed class Desugar : BoundRewriter, TempSource
         for (int i = 0; i < record.Members.Count; i++)
         {
             var value = Expr(record.Values[i]);
-            Store(before, new FieldPlace(made, record.Members[i], value.Type, value.Pos), value);
+            Store(before, Field(made, record.Members[i], value), value);
         }
         return new BoundSequence(before, made, record.Type, origin);
     }
@@ -474,6 +474,13 @@ public sealed class Desugar : BoundRewriter, TempSource
         before.Add(new BoundLocalDecl(created.Hole, source, created.Hole.Type, source.Pos));
         foreach (var s in created.Inits) Stat(s, before);
         return new BoundSequence(before, new LocalPlace(created.Hole, created.Hole.Type, source.Pos), created.Type, created.Pos);
+    }
+
+    // The field member of the new value in the temporary made, which value is written to: of an object, or a part of a struct
+    private static Place Field(BoundExpr made, Symbol member, BoundExpr value)
+    {
+        if (made.Type.IsValueType) return new StructFieldPlace(made, member, value.Type, value.Pos);
+        return new FieldPlace(made, member, value.Type, value.Pos);
     }
 
     private static void Store(List<BoundStat> acc, Place target, BoundExpr value)
@@ -889,8 +896,12 @@ public sealed class Desugar : BoundRewriter, TempSource
         foreach (var m in p.Members)
         {
             if (Reads(m.Pattern, m.Type) == 0) continue;
-            BoundExpr value = m.Member.Builtin != "" ? new BoundBuiltinMember(holder, m.Member, m.Type, origin)
-                : m.Accessed ? new PropertyPlace(holder, m.Member, null, m.Type, origin) : new FieldPlace(holder, m.Member, m.Type, origin);
+            BoundExpr value;
+            if (m.Member.Builtin != "") value = new BoundBuiltinMember(holder, m.Member, m.Type, origin);
+            // The accessor of a struct runs on the local the struct is in (above)
+            else if (m.Accessed) value = new PropertyPlace(holder.Type.IsValueType ? new PlaceArg((Place)holder, holder.Type, holder.Pos) : holder, m.Member, null, m.Type, origin);
+            else if (holder.Type.IsValueType) value = new StructFieldPlace(holder, m.Member, m.Type, origin);
+            else value = new FieldPlace(holder, m.Member, m.Type, origin);
             if (m.Accessed && holder.Type.IsValueType && LocalFacts.Mutates(m.Member)) Changed(holder);
             BoundExpr matched;
             if (Reads(m.Pattern, m.Type) <= 1) matched = Test(value, m.Pattern);
@@ -932,7 +943,8 @@ public sealed class Desugar : BoundRewriter, TempSource
         var root = holder;
         while (true)
         {
-            if (root is FieldPlace field && field.Recv.Type.IsValueType) root = field.Recv;
+            if (root is StructFieldPlace part) root = part.Recv;
+            else if (root is PlaceArg variable) root = variable.Place;
             else if (root is PropertyPlace property && property.Recv != null && property.Recv.Type.IsValueType) root = property.Recv;
             else break;
         }

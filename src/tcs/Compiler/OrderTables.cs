@@ -18,11 +18,8 @@ public static class EffectTable
         if (e is LocalPlace || e is BoundConst || e is ThisValue || e is ThisPlace) return Effect.Pure;
         // A field of a struct is part of the value of the struct. A field of an object is found through the object, which every object but `this` has
         // checked for null first: that check is the operation of the read (an object made in place is made by it)
-        if (e is FieldPlace field)
-        {
-            if (field.Recv.Type.IsValueType) return Effect.Pure;
-            return (field.Recv is ThisValue) ? Effect.ReadsHeap : Effect.Operation;
-        }
+        if (e is StructFieldPlace) return Effect.Pure;
+        if (e is FieldPlace field) return (field.Recv is ThisValue) ? Effect.ReadsHeap : Effect.Operation;
         if (e is BoundCall || e is BoundNonNull || e is BoundInvoke) return Effect.Operation;
         if (e is BoundBinary bin)
         {
@@ -30,7 +27,8 @@ public static class EffectTable
             // The equality of two records reads their members
             return bin.Op == BoundBinaryOp.RecordEq || bin.Op == BoundBinaryOp.RecordNe ? Effect.ReadsHeap : Effect.Pure;
         }
-        if (e is BoundDefault || e is BoundLambda || e is BoundMethodGroup || e is BoundTuple || e is BoundCopy || e is BoundConditional) return Effect.Pure;
+        // A receiver passed by reference is its place, which the operation it is the receiver of reads and writes
+        if (e is BoundDefault || e is BoundLambda || e is BoundMethodGroup || e is BoundTuple || e is BoundCopy || e is BoundConditional || e is PlaceArg) return Effect.Pure;
         // A static field read may run the initializers of its type, a property runs its accessor; an element faults on a null collection, an index out of range, a key that is not there
         if (e is StaticPlace || e is PropertyPlace || e is ElementPlace || e is IndexerPlace) return Effect.Operation;
         // What writes, and what a lowering pass made of statements
@@ -54,11 +52,8 @@ public static class EffectTable
     {
         if (e is LocalPlace || e is BoundConst || e is ThisValue || e is ThisPlace) return false;
         // The nodes a body is mostly made of are decided here as Of decides them, and walked without a list of their operands
-        if (e is FieldPlace field)
-        {
-            if (!field.Recv.Type.IsValueType) return !(field.Recv is ThisValue);
-            return Holds(field.Recv);
-        }
+        if (e is FieldPlace field) return !(field.Recv is ThisValue);
+        if (e is StructFieldPlace part) return Holds(part.Recv);
         if (e is BoundCall || e is BoundNonNull || e is ElementPlace || e is PropertyPlace || e is StaticPlace) return true;
         if (e is BoundBinary bin) return Faults(bin.Op) || Holds(bin.L) || Holds(bin.R);
         if (e is BoundConversion conv) return Faults(conv.Kind) || Holds(conv.E);
@@ -77,7 +72,7 @@ public static class EffectTable
     public static Effect OfWrite(Place target)
     {
         if (target is LocalPlace || target is DiscardPlace) return Effect.Pure;
-        if (target is FieldPlace field && field.Recv.Type.IsValueType && field.Recv is Place inner) return OfWrite(inner);
+        if (target is StructFieldPlace part && part.Recv is Place inner) return OfWrite(inner);
         return Effect.Operation;
     }
 
@@ -256,7 +251,8 @@ public sealed class Writes
         var root = place;
         while (true)
         {
-            if (root is FieldPlace field && field.Recv.Type.IsValueType) root = field.Recv;
+            if (root is PlaceArg variable) root = variable.Place;
+            else if (root is StructFieldPlace part) root = part.Recv;
             else if (root is PropertyPlace property && property.Recv != null && property.Recv.Type.IsValueType) root = property.Recv;
             else break;
         }
@@ -309,8 +305,8 @@ public static class StepTable
     // `o.F`, `o.P`, the copy a `with` makes: the object, its check, then the read (the get accessor, the copy)
     private static readonly Steps ObjectRead = new Steps(new Step[] { Step.Locate, Step.CheckPlace, Step.Read });
 
-    /// <summary>構文 construct の手順。代入の先、呼び出しの受け手、読む place の種類で決まる。places は変数を知る (struct の method は変数の上で呼ぶ)。</summary>
-    public static Steps Of(BoundExpr construct, Places places)
+    /// <summary>構文 construct の手順。代入の先、呼び出しの受け手、読む place の種類で決まる。受け手が変数 (PlaceArg) なら、呼び出しは変数の上で走る。</summary>
+    public static Steps Of(BoundExpr construct)
     {
         switch (construct)
         {
@@ -320,21 +316,23 @@ public static class StepTable
                 return Compound;
             case BoundOutCall:
                 return ValueWrite;
-            case FieldPlace field:
-                return field.Recv.Type.IsValueType ? ValueOperate : ObjectRead;
+            case StructFieldPlace:
+                return ValueOperate;
+            case FieldPlace:
+                return ObjectRead;
             case PropertyPlace property:
                 if (property.Recv == null) return ValueOperate;
-                return property.Recv.Type.IsValueType && places.IsVariable(property.Recv) ? VariableCall : ObjectRead;
+                return (property.Recv is PlaceArg) ? VariableCall : ObjectRead;
             case BoundClone:
                 return ObjectRead;
             case BoundCall call:
                 if (call.Recv == null) return ValueOperate;
-                return call.Recv.Type.IsValueType && places.IsVariable(call.Recv) ? VariableCall : ObjectCall;
+                return (call.Recv is PlaceArg) ? VariableCall : ObjectCall;
             case BoundInvoke:
                 return ObjectCall;
             case BoundBuiltinCall builtin:
                 if (builtin.Recv == null) return ValueOperate;
-                if (builtin.Recv.Type.IsValueType && places.IsVariable(builtin.Recv)) return Builtins.IsExpression(builtin.Method) ? VariableValue : VariableCall;
+                if (builtin.Recv is PlaceArg) return Builtins.IsExpression(builtin.Method) ? VariableValue : VariableCall;
                 // A method of a Random is called on the object, as a method of the program is. Any other built-in operation finds a null receiver itself
                 return builtin.Recv.Type.Kind == TypeKind.Random ? ObjectCall : ValueOperate;
         }
@@ -344,13 +342,14 @@ public static class StepTable
     /// <summary>`(t1, t2) = v` の 1 つの target の手順。</summary>
     public static Steps OfTarget(Place target)
     {
-        return (target is FieldPlace field && !field.Recv.Type.IsValueType || target is PropertyPlace property && property.Recv != null && !property.Recv.Type.IsValueType) ? ObjectTarget : Target;
+        return (target is FieldPlace || target is PropertyPlace property && property.Recv != null && !property.Recv.Type.IsValueType) ? ObjectTarget : Target;
     }
 
     // `target = v` by the kind of the target
     private static Steps Write(Place target)
     {
-        if (target is FieldPlace field) return field.Recv.Type.IsValueType ? VariableWrite : ObjectWrite;
+        if (target is StructFieldPlace) return VariableWrite;
+        if (target is FieldPlace) return ObjectWrite;
         if (target is PropertyPlace property) return property.Recv == null ? ValueWrite : property.Recv.Type.IsValueType ? VariableWrite : ObjectWrite;
         if (target is ElementPlace || target is IndexerPlace) return ElementWrite;
         return ValueWrite;
