@@ -1,11 +1,12 @@
 using System.Text;
 using Tcs;
 
-// The constants are a layer of their own: the binder makes them from the signatures before any body is bound, so no body has a say in a value
-// or in what working the values out reports, and the bodies only read them.
+// The constants (const fields, enum members, parameter defaults) are a layer of their own: the binder makes them from the signatures before any body is bound,
+// so no body has a say in a value or in what working the values out reports, and the bodies only read them.
 public class ConstTableTests
 {
-    // Constants that read each other in both orders, an enum member that reads a const, a cycle (CS0110) and an initializer that is not constant (CS0133).
+    // Constants that read each other in both orders, an enum member that reads a const, a cycle (CS0110), an initializer that is not constant (CS0133),
+    // and defaults of parameters: constant ones and one that is not (CS1736).
     // Main is the last declaration, so an edit of its body moves no other declaration
     private const string Program = """
         using System;
@@ -21,6 +22,7 @@ public class ConstTableTests
             public const int NotConstant = Make();
             public static int Make() { return 1; }
             public static int Scale(int n = -Size, Color c = Color.Blue) { return n * (int)c; }
+            public static int Odd(int n = Make()) { return n; }
         }
         public static class P
         {
@@ -41,6 +43,8 @@ public class ConstTableTests
         var before = Dump(Program);
         Assert.Contains("CS0110", before);
         Assert.Contains("CS0133", before);
+        Assert.Contains("CS1736", before);
+        Assert.Contains("Circle.Scale(n) = int -3\n", before);
         Assert.Equal(before, Dump(edited));
     }
 
@@ -60,6 +64,17 @@ public class ConstTableTests
             foreach (var m in t.Members)
             {
                 if (m.Kind == SymKind.EnumMember || m.Kind == SymKind.Field && m.IsConst) sb.Append(t.Name).Append('.').Append(m.Name).Append(" = ").Append(Value(consts.Of(m))).Append('\n');
+            }
+        }
+        foreach (var t in c.Types)
+        {
+            foreach (var m in t.Members)
+            {
+                if (m.Params == null) continue;
+                foreach (var p in m.Params)
+                {
+                    if (p.HasDefault) sb.Append(t.Name).Append('.').Append(m.Name).Append('(').Append(p.Name).Append(") = ").Append(consts.HasDefault(p) ? Value(consts.Default(p)) : "no value").Append('\n');
+                }
             }
         }
         foreach (var d in consts.Diagnostics) sb.Append(d).Append('\n');

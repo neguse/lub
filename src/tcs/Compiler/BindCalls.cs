@@ -615,8 +615,8 @@ public sealed class CallBinder
                 }
                 arg = zero;
             }
-            // C# takes only a constant, a default value or a new value of a struct as a default: it is built where the call is, as an argument written there would be
-            else arg = _b.Decls.ParameterDefault(method, p, origin);
+            // C# takes only a constant, a default value or a new value of a struct as a default: the constants pass has its value
+            else arg = _b.Decls.ParameterDefault(p, type, origin);
             // The binder converts an argument to the type of its parameter: another type here is a form of call not built yet (a params array)
             if (arg.Type.Canon != type.Canon)
             {

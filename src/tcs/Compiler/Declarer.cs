@@ -150,9 +150,6 @@ public sealed class Compilation : DeclPlaces
 
     public TypeDeclSyntax DeclOf(TypeDeclSym t) => (TypeDeclSyntax)Member(t.Decl);
 
-    // The default value written on the parameter p
-    public ExprSyntax DefaultOf(ParamSym p) => ((ParamSyntax)Node(p.Decl!.Value)).Default!;
-
     // The byte offsets in its file of the initial value written on the field or the property m; InitEnd is 0 when it has none
     public int InitPos(Symbol m)
     {

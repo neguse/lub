@@ -416,8 +416,7 @@ public static class ApiModelLoader
     private static List<string> _lines = new List<string>();
     // The declarations of the stub, which resolve where a symbol is declared (Compilation.Node)
     private static Compilation? _c;
-    // The bound bodies of the stub: where the values of its constants and of its parameter defaults are
-    private static Bodies? _bodies;
+    // The constants of the stub: the values of its consts, enum members and parameter defaults
     private static ConstTable? _consts;
 
     /// <summary>Reads the stub with the tcs compiler up to declarations (--ref) and builds the API surface. C# errors go to errors.</summary>
@@ -437,7 +436,6 @@ public static class ApiModelLoader
         var types = new List<ApiType>();
         if (c == null) return new ApiModel(namespaces, types);
         _c = c;
-        _bodies = c.Bodies;
         _consts = session.Consts;
 
         var members = TopLevel(c, RootNamespace);
@@ -601,8 +599,8 @@ public static class ApiModelLoader
                 ParamSyntax? pn = decl.Params != null && i < decl.Params.Count ? decl.Params[i] : null;
                 bool optional = p.HasDefault;
                 var dflt = new ConstVal(ValueKind.None);
-                var bound = _bodies != null ? _bodies.Default(p) : null;
-                if (bound != null && bound.Const != null) dflt = ConstVal.FromConst(bound.Const);
+                var value = _consts != null ? _consts.Default(p) : null;
+                if (value != null) dflt = ConstVal.FromConst(value);
                 var ap = new ApiParam(p.Name, Names.HostMember(p.Name), Resolve(p.Type), optional, p.IsOut,
                     pn == null ? -1 : ArrayLen(pn.Attrs), dflt);
                 ap.IsCount = pn != null && HasAttr(pn.Attrs, "LubCount");

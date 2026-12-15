@@ -25,7 +25,6 @@ sealed class OuterBody
 {
     public List<BodyRefusal>? Refused;
     public Syntax? Statement;
-    public SyntaxFile? StatementFile;
     public bool RefusedHere;
     public int Refusals;
     public int BodyRefusals;
@@ -42,7 +41,7 @@ sealed class OuterBody
 // expressions (ExprBinder: Synthesize and Check), statements, lookup, overload resolution, conversions, what can be written (Lvalues), constant folding,
 // and what the subset leaves out (SubsetChecks). When everything is bound, the flow of each body is analysed (Flow.cs).
 // The file of the syntax being bound (BinderState.File) goes with where binding is: entering a type or a member (EnterType), the top-level statements,
-// and the value of a member or a parameter that is bound from somewhere else (EnumValue, ConstOfField, ParameterDefault), which put it back after
+// and, in the constants pass, the value of a constant that another one reads (EnumValue, ConstOfField), which put it back after
 public sealed class Binder
 {
     private readonly Compilation _c;
@@ -56,6 +55,7 @@ public sealed class Binder
     // While the constants pass runs (null in a binder of the bodies): the values it has worked out, which _consts reads,
     // and the constants it is working out, of which reading one again is a cycle (CS0110)
     private readonly Dictionary<Symbol, ConstValue?>? _values;
+    private readonly Dictionary<ParamSym, ConstValue?>? _defaults;
     private readonly HashSet<Symbol>? _working;
 
     /// <summary>body を bind する binder。定数は constants の pass (Constants) が作ったものを読むだけにする。</summary>
@@ -67,28 +67,30 @@ public sealed class Binder
         _consts = consts;
     }
 
-    private Binder(Compilation c, Declarer d, ConstTable consts, Dictionary<Symbol, ConstValue?> values)
+    private Binder(Compilation c, Declarer d, ConstTable consts, Dictionary<Symbol, ConstValue?> values, Dictionary<ParamSym, ConstValue?> defaults)
     {
         _c = c;
         _d = d;
         _b = new BinderState(c, d, this);
         _consts = consts;
         _values = values;
+        _defaults = defaults;
         _working = new HashSet<Symbol>();
     }
 
     // ---- Constants ----
 
     /// <summary>
-    /// constants の pass: program の const の field と enum の member (--ref の宣言と library のものも) の値を、signature の token だけから、どの body も bind する前に求める。
-    /// 表の診断は、この pass が出したもの。
+    /// constants の pass: program の const の field と enum の member と parameter の default (--ref の宣言と library のものも) の値を、signature の token だけから、
+    /// どの body も bind する前に求める。表の診断は、この pass が出したもの。
     /// </summary>
     public static ConstTable Constants(Compilation c, Declarer d)
     {
         int mark = c.Diags.Items.Count;
         var values = new Dictionary<Symbol, ConstValue?>();
-        var consts = new ConstTable(values, new List<Diagnostic>());
-        new Binder(c, d, consts, values).BindConstants();
+        var defaults = new Dictionary<ParamSym, ConstValue?>();
+        var consts = new ConstTable(values, defaults, new List<Diagnostic>());
+        new Binder(c, d, consts, values, defaults).BindConstants();
         for (int i = mark; i < c.Diags.Items.Count; i++) consts.Diagnostics.Add(c.Diags.Items[i]);
         return consts;
     }
@@ -109,8 +111,45 @@ public sealed class Binder
                 if (m.Kind == SymKind.Field && m.IsConst) ConstOfField(m);
             }
         }
+        foreach (var t in _c.Types)
+        {
+            if (t.IsEnum) continue;
+            foreach (var m in t.Members)
+            {
+                if (m.Kind == SymKind.Method) BindDefaults(t, m);
+            }
+            foreach (var ctor in t.Ctors) BindDefaults(t, ctor);
+        }
         ReportRefused();
         _b.Checks.Decide();
+    }
+
+    // The default values written on the parameters of the method, operator or constructor m of t (a record's positional parameters are those of its positional constructor).
+    // Each is bound where it is written, as the body that returns it (Bodies.Defaults: the export gives it to the C output), and its value goes to the table.
+    // Those of --ref declarations report nothing: those files contain only declarations
+    private void BindDefaults(TypeDeclSym t, Symbol m)
+    {
+        if (m.Params == null) return;
+        bool host = _c.File(t.Decl).IsRef;
+        foreach (var p in m.Params)
+        {
+            if (!p.HasDefault) continue;
+            int mark = _c.Diags.Items.Count;
+            var written = (ParamSyntax)_c.Node(p.Decl!.Value);
+            // A positional parameter is written on the type, and its default is bound without the checks of the subset
+            bool positional = m.IsPositional && !host;
+            if (positional) EnterType(t, null, true);
+            else EnterType(t, m, host || m.IsStatic);
+            var value = ValueBody(positional ? _c.DeclOf(t) : _c.DeclOf(m)!, written.Default!, p.Type, false, positional, null);
+            _c.Bodies.Defaults[p] = _valueBody!;
+            var given = _valueBody!.Block != null ? ((BoundReturn)_valueBody.Block.Stats[0]).Value : null;
+            if (value.Const != null) _defaults![p] = value.Const;
+            // A member of a host enum is not a constant of C#, but the value its declaration gives is the one a call that leaves the argument out passes
+            else if (given is BoundConst named) _defaults![p] = named.Value;
+            else if (given != null && IsDefaultOfType(written.Default!, _written)) _defaults![p] = null;
+            if (host) _c.Diags.Truncate(mark);
+            else CheckParameterDefault(written, _written);
+        }
     }
 
     /// <summary>定数 s (const の field、enum の member、組み込みの型の定数) の値。値の無い定数は null。</summary>
@@ -135,10 +174,10 @@ public sealed class Binder
         {
             if (!t.IsEnum && IsLibrary(t) && _c.UsedLibraries.Contains(_c.File(t.Decl))) BindType(t);
         }
-        // Parameter default values and field initializers of --ref declarations (the C backend uses them for host declarations). These files contain only declarations, so errors are not reported
+        // Field initializers of --ref declarations (the C backend uses them for host declarations). These files contain only declarations, so errors are not reported
         foreach (var t in _c.Types)
         {
-            if (t.IsRef && !t.IsEnum) BindRefDefaults(t);
+            if (t.IsRef && !t.IsEnum) BindRefInitials(t);
         }
         CheckFlow();
         _b.Checks.Program();
@@ -191,7 +230,6 @@ public sealed class Binder
     {
         _b.Refused = null;
         _b.Statement = null;
-        _b.StatementFile = null;
         _b.RefusedHere = false;
         _b.BodyRefusals = _b.Refusals;
         _b.At = null;
@@ -249,7 +287,6 @@ public sealed class Binder
             {
                 _b.RefusedHere = false;
                 _b.Statement = s;
-                _b.StatementFile = _b.File;
                 _b.Stmts.Statement(s, stats);
             }
         }
@@ -271,7 +308,6 @@ public sealed class Binder
         BeginBody(member, expr);
         _b.At = expr;
         _b.Statement = expr;
-        _b.StatementFile = _b.File;
         var origin = _b.Pos(expr);
         var stats = new List<BoundStat>();
         if (ret.Kind == TypeKind.Void) _b.Exprs.ExprStatement(expr, origin, stats);
@@ -301,7 +337,6 @@ public sealed class Binder
         BeginBody(member, expr);
         _b.At = expr;
         _b.Statement = expr;
-        _b.StatementFile = _b.File;
         var outerReads = _b.Reads;
         _b.Reads = new List<Symbol>();
         if (quiet) _b.Quiet++;
@@ -370,7 +405,7 @@ public sealed class Binder
 
     // ---- Declarations ----
 
-    private void BindRefDefaults(TypeDeclSym t)
+    private void BindRefInitials(TypeDeclSym t)
     {
         int mark = _c.Diags.Items.Count;
         foreach (var m in t.Members)
@@ -378,18 +413,7 @@ public sealed class Binder
             var decl = _c.DeclOf(m);
             if (decl == null) continue;
             EnterType(t, m, true);
-            var written = WrittenParams(decl);
-            if ((m.Kind == SymKind.Method || m.Kind == SymKind.Ctor) && written != null && m.Params != null)
-            {
-                for (int i = 0; i < written.Count && i < m.Params.Count; i++)
-                {
-                    var p = written[i];
-                    if (p.Default == null || _c.Bodies.Defaults.ContainsKey(m.Params[i])) continue;
-                    ValueBody(decl, p.Default, m.Params[i].Type, false, false, null);
-                    _c.Bodies.Defaults[m.Params[i]] = _valueBody!;
-                }
-            }
-            else if (m.Kind == SymKind.Field && decl is VarDeclaratorSyntax field && field.Init != null && !_c.Bodies.Initials.ContainsKey(m))
+            if (m.Kind == SymKind.Field && decl is VarDeclaratorSyntax field && field.Init != null && !_c.Bodies.Initials.ContainsKey(m))
             {
                 ValueBody(decl, field.Init, m.Type, false, false, null);
                 _c.Bodies.Initials[m] = _valueBody!;
@@ -555,7 +579,6 @@ public sealed class Binder
         var outer = new OuterBody();
         outer.Refused = _b.Refused;
         outer.Statement = _b.Statement;
-        outer.StatementFile = _b.StatementFile;
         outer.RefusedHere = _b.RefusedHere;
         outer.Refusals = _b.Refusals;
         outer.BodyRefusals = _b.BodyRefusals;
@@ -574,7 +597,6 @@ public sealed class Binder
     {
         _b.Refused = outer.Refused;
         _b.Statement = outer.Statement;
-        _b.StatementFile = outer.StatementFile;
         _b.RefusedHere = outer.RefusedHere;
         _b.Refusals = outer.Refusals;
         _b.BodyRefusals = outer.BodyRefusals;
@@ -729,23 +751,6 @@ public sealed class Binder
                     break;
             }
         }
-        var typeDecl = _c.DeclOf(t);
-        if (t.RecordParams != null && typeDecl.Positional != null)
-        {
-            // Default values of record positional parameters
-            EnterType(t, null, true);
-            for (int i = 0; i < t.RecordParams.Count; i++)
-            {
-                var pn = typeDecl.Positional.Params![i];
-                if (pn.Default != null)
-                {
-                    // The default value of a positional parameter is bound without the checks
-                    ValueBody(typeDecl, pn.Default, t.RecordParams[i].Type, false, true, null);
-                    _c.Bodies.Defaults[t.RecordParams[i]] = _valueBody!;
-                    CheckParameterDefault(pn, _written);
-                }
-            }
-        }
         foreach (var ctor in t.Ctors)
         {
             // The positional constructor of a record is declared by its parameter list, and has no body written
@@ -810,11 +815,16 @@ public sealed class Binder
     // written is the value as bound, before it is converted to the type of the parameter
     private void CheckParameterDefault(ParamSyntax p, Operand written)
     {
-        var e = p.Default!;
-        while (e is ParenSyntax paren) e = paren.Inner;
-        if (written.Const != null || e is DefaultSyntax || written.Type.IsError) return;
-        if (e is NewSyntax made && written.Type.IsValueType && (made.Args == null || made.Args.Count == 0) && made.Init == null) return;
+        if (written.Const != null || IsDefaultOfType(p.Default!, written) || written.Type.IsError) return;
         _c.Error("CS1736", "Default parameter value for '" + p.Name + "' must be a compile-time constant", _b.File!, p.Default!);
+    }
+
+    // Whether the default value e (bound to written) is the default value of its type: `default`, `default(T)`, or `new S()` of a value type with no arguments
+    private static bool IsDefaultOfType(ExprSyntax e, Operand written)
+    {
+        while (e is ParenSyntax paren) e = paren.Inner;
+        if (e is DefaultSyntax) return true;
+        return e is NewSyntax made && written.Type.IsValueType && (made.Args == null || made.Args.Count == 0) && made.Init == null;
     }
 
     private void DeclareParams(Syntax decl, Symbol m)
@@ -833,56 +843,30 @@ public sealed class Binder
             // An out parameter is not assigned where the body starts, and the body assigns it before it returns
             if (ls.IsOut) BinderState.Track(ls);
             _b.Declare(p, ls);
-            if (p.Default != null)
-            {
-                ValueBody(decl, p.Default, m.Params[i].Type, false, false, null);
-                _c.Bodies.Defaults[m.Params[i]] = _valueBody!;
-                CheckParameterDefault(p, _written);
-            }
         }
     }
 
-    /// <summary>method m の parameter p の default の値 (木の node)。引数を省いた呼び出しが、その場に書いた引数と同じに bind する。</summary>
-    public BoundExpr ParameterDefault(Symbol? m, ParamSym p, int at)
+    /// <summary>
+    /// 引数を省いた呼び出し (位置 at) が渡す、parameter p の default の値 (型 type の node)。値は constants の pass が求めたものを読む。
+    /// </summary>
+    public BoundExpr ParameterDefault(ParamSym p, TypeSym type, int at)
     {
-        var saveFixed = _b.Fixed;
-        _b.Fixed = at;
-        var saveType = _b.Type;
-        var saveScope = _b.Scope;
-        var saveFile = _b.File;
-        var saveStatic = _b.Static;
-        var saveMember = _b.Member;
-        var saveLocals = _b.Locals;
-        var saveLambda = _b.Lambda;
-        var saveBreak = _b.BreakTarget;
-        var saveContinue = _b.ContinueTarget;
-        var saveDepth = _b.Depth;
-        var saveInit = _b.InstanceFieldInit;
-        int mark = _c.Diags.Items.Count;
-        if (m != null && m.Owner != null) EnterType(m.Owner, m, true);
-        // The value is written in the declaration of the parameter, which may be in another file than the call
-        _b.File = _c.FileOf(p.Decl!.Value);
-        var written = _c.DefaultOf(p);
-        _b.InstanceFieldInit = false;
-        _b.Quiet++;
-        var value = _b.Exprs.Check(written, p.Type);
-        _b.Quiet--;
-        _c.Diags.Truncate(mark);
-        // What the value has no node for is refused where it is written
-        var given = _b.Val(value, written);
-        _b.Type = saveType;
-        _b.Scope = saveScope;
-        _b.File = saveFile;
-        _b.Static = saveStatic;
-        _b.Member = saveMember;
-        _b.Locals = saveLocals;
-        _b.Lambda = saveLambda;
-        _b.BreakTarget = saveBreak;
-        _b.ContinueTarget = saveContinue;
-        _b.Depth = saveDepth;
-        _b.InstanceFieldInit = saveInit;
-        _b.Fixed = saveFixed;
-        return given;
+        // The initial value being bound reads, through the call, the constants the default names: reload runs it again when one of them changes
+        var bound = _c.Bodies.Default(p);
+        if (bound != null && bound.Reads != null)
+        {
+            foreach (var s in bound.Reads) _b.Read(s);
+        }
+        // A default that has no value has an error where it is written
+        if (!_consts.HasDefault(p)) return _b.Bad(type, at).E;
+        var v = _consts.Default(p);
+        if (v == null)
+        {
+            var zero = BoundTypes.DefaultFor(type, at);
+            return zero != null ? zero : _b.Bad(type, at).E;
+        }
+        if (v.Kind != ConstKind.Null && BoundTypes.IsNullable(type)) return new BoundConversion(BoundConversionKind.ToNullable, new BoundConst(v, type.Elem, at), type, at);
+        return new BoundConst(v, type, at);
     }
 
     /// <summary>subset の外の local function の body。中の API と構文の診断を出すためだけに bind する。</summary>

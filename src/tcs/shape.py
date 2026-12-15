@@ -560,8 +560,10 @@ PREDICATES = [
     ("constants-layer", "定数は symbol table の外の層にあり、symbol は定数の値を持たない。定数の表を作るのは binder の constants の pass だけで、表は書く method を持たない", True,
      lambda: find(layer("symbols"), r"\bpublic\s+(readonly\s+)?ConstValue\??\s+\w+\s*[;=]|\bConstState\b")
      + one_builder("ConstTable", "Binder") + find(layer("constants"), r"\bpublic\s+void\b")),
-    ("constants-from-signatures", "定数は signature の token だけから、どの body も bind する前に作る: body を直しても、定数の値と定数の層の診断は変わらない", True,
-     lambda: test_named("EditingOneBody_KeepsEveryConstantAndItsDiagnostics")),
+    ("constants-from-signatures", "定数 (const、enum の member、parameter の default) は signature の token だけから、どの body も bind する前に作る: body を直しても、定数の値と定数の層の診断は変わらない。"
+     "引数を省いた呼び出しは default を bind し直さず、表の値を読む", True,
+     lambda: test_named("EditingOneBody_KeepsEveryConstantAndItsDiagnostics")
+     + find(layer("binder") + layer("declare"), r"\bDefaultOf\(|\bFixed\b")),
     ("one-identity", "identity は declaration から 1 つの関数が決める (EntityId を作るのは Identity だけ)", True,
      lambda: one_builder("EntityId", "Identity")),
     ("types-interned", "型は session の中で intern し、compile の中では参照の同一性で比べる", True,
