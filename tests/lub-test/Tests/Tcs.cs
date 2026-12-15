@@ -8,8 +8,8 @@ namespace LubTest.Tests;
 public static class Tcs
 {
     private static readonly string[] Tests1 = [.. "ABCDEFGHIJKL".Select(c => c.ToString())];
-    private static readonly string[] Backends1 = [.. "ABCDEFG".Select(c => c.ToString())];
-    private static readonly string[] Backends2 = [.. "HIJKLMN".Select(c => c.ToString())];
+    private static readonly string[] Backends1 = [.. "ABC".Select(c => c.ToString())];
+    private static readonly string[] Backends2 = [.. "DEFGHIJKL".Select(c => c.ToString())];
 
     public static IEnumerable<Test> All(Site site)
     {
