@@ -6,7 +6,7 @@ public class VmExportTests
     [Fact]
     public void Exported_StopsWithTheReasonWhenTheIlBreaksARule()
     {
-        var result = new Tcs.CompileResult { Export = new Tcs.ExportResult() };
+        var result = new Tcs.CompileResult { Export = new Tcs.ExportResult(new Tcs.Identity(), new Tcs.Labels()) };
         result.Export.InternalErrors.Add("order: two operands of BoundCall act");
         var diagnostics = new List<Tcs.Diagnostic>();
 

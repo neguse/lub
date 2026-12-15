@@ -19,8 +19,8 @@ public static class IlTyping
     public static IlExpr NullableWrap(IlExpr e, IlType type, IlPos? origin)
     {
         // The integer types run as one integer: the wrapped value is the same value with the wrapped type
-        if (e.Ty != null && e.Ty.IsInteger && type.IsInteger && e.Ty.Text != type.Text) e = IlTyped.With(e, type);
-        return new IlNullableWrap(e, type, IlType.Of1(IlTypeKind.Nullable, type.Text + "?", type), origin);
+        if (e.Ty != null && e.Ty.IsInteger && type.IsInteger && !IlType.Same(e.Ty, type)) e = IlTyped.With(e, type);
+        return new IlNullableWrap(e, type, IlType.Of1(IlTypeKind.Nullable, type), origin);
     }
 
     public static IlExpr NullableHasValue(IlExpr e, IlPos? origin)
@@ -56,7 +56,7 @@ public static class IlTyping
     public static IlExpr Ternary(IlExpr cond, IlExpr whenTrue, IlExpr whenFalse, IlPos? origin)
     {
         IlType? type = null;
-        if (whenTrue.Ty != null && whenFalse.Ty != null && whenTrue.Ty.Text == whenFalse.Ty.Text) type = whenTrue.Ty;
+        if (whenTrue.Ty != null && whenFalse.Ty != null && IlType.Same(whenTrue.Ty, whenFalse.Ty)) type = whenTrue.Ty;
         // null takes the type of the other arm
         else if (IlLiterals.IsNull(whenFalse)) type = whenTrue.Ty;
         else if (IlLiterals.IsNull(whenTrue)) type = whenFalse.Ty;
@@ -97,7 +97,7 @@ public static class IlTyping
                 type = NullableFloat;
                 break;
             default:
-                if (l.Ty != null && r.Ty != null && l.Ty.Kind == IlTypeKind.Nullable && l.Ty.Text == r.Ty.Text) type = l.Ty;
+                if (l.Ty != null && r.Ty != null && l.Ty.Kind == IlTypeKind.Nullable && IlType.Same(l.Ty, r.Ty)) type = l.Ty;
                 break;
         }
         return new IlLiftedBin(op, l, r, type, origin);
@@ -111,7 +111,7 @@ public static class IlTyping
         return new IlLiftedUn(op, e, type, origin);
     }
 
-    private static readonly IlType NullableFloat = IlType.Of1(IlTypeKind.Nullable, "float?", IlType.Float);
+    private static readonly IlType NullableFloat = IlType.Of1(IlTypeKind.Nullable, IlType.Float);
 
     // The T of a `T?`
     private static IlType? Underlying(IlType? nullable)

@@ -4,9 +4,10 @@ namespace TinyCs.Tests;
 /// <summary>builder が組み立てる式の型が operand から決まること (Compiler/IlTyping.cs) を確かめる。</summary>
 public class IlTypingTests
 {
+    private static readonly HandEntities Hand = new HandEntities();
     private static IlExpr Var(IlType? type) => new IlVar("v", type, null);
 
-    private static string? TypeOf(IlExpr e) => e.Ty?.Text;
+    private static string? TypeOf(IlExpr e) => e.Ty != null ? IlType.Text(e.Ty, Hand.Labels) : null;
 
     [Fact]
     public void LiteralsCarryTheirTypes()
@@ -57,7 +58,7 @@ public class IlTypingTests
         Assert.Equal("bool", TypeOf(IlTyping.Bin(IlBinOp.Or, Var(IlType.Bool), Var(IlType.Bool), null)));
     }
 
-    private static IlType NullableInt => IlType.Of1(IlTypeKind.Nullable, "int?", IlType.Int);
+    private static IlType NullableInt => IlType.Of1(IlTypeKind.Nullable, IlType.Int);
 
     [Fact]
     public void NullableOperationsFollowTheWrappedType()
@@ -75,8 +76,9 @@ public class IlTypingTests
     [Fact]
     public void CastsAndTypeChecksHaveTheTypeTheyName()
     {
-        Assert.Equal("bool", TypeOf(IlTyping.IsType(Var(null), new IlType(IlTypeKind.Class, "C") { Name = "C" }, null)));
-        Assert.Equal("C", TypeOf(IlTyping.RefCast(Var(null), IlType.Named("C"), null)));
+        var c = IlType.Declared(IlTypeKind.Class, Hand.Type("C"));
+        Assert.Equal("bool", TypeOf(IlTyping.IsType(Var(null), c, null)));
+        Assert.Equal("C", TypeOf(IlTyping.RefCast(Var(null), c, null)));
         Assert.Equal("float", TypeOf(IlTyping.NumericConvert(Var(IlType.Int), IlType.Float, false, null)));
     }
 
@@ -98,7 +100,7 @@ public class IlTypingTests
     [Fact]
     public void IndexHasTheElementType()
     {
-        var ints = IlType.Of1(IlTypeKind.Array, "int[]", IlType.Int);
+        var ints = IlType.Of1(IlTypeKind.Array, IlType.Int);
         Assert.Equal("int", TypeOf(IlTyping.Index(Var(ints), IlLiterals.Int(0), null)));
         Assert.Null(TypeOf(IlTyping.Index(Var(IlType.String), IlLiterals.Int(0), null)));
         Assert.Null(TypeOf(IlTyping.Index(Var(null), IlLiterals.Int(0), null)));

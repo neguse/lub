@@ -19,7 +19,7 @@ public static class IlExport
         var errors = result.Diagnostics.Where(d => d.IsError).Select(d => d.ToString());
         if (result.Il == null)
         {
-            var failed = new Tcs.ExportResult();
+            var failed = new Tcs.ExportResult(new Tcs.Identity(), new Tcs.Labels());
             failed.Diagnostics.AddRange(errors);
             return failed;
         }

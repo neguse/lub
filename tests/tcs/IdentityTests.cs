@@ -182,16 +182,16 @@ public class IdentityTests
         var put = puts[0].Id!;
         Assert.Equal(EntityKind.Method, put.Kind);
         Assert.Same(box.Id, put.Owner);
-        Assert.Equal("Put", put.Name);
+        Assert.Equal("Put", put.DeclaredName);
         Assert.Equal(ParamMode.Out, puts[2].Id!.Params[0].Mode);
         Assert.Same(c.Ids.Method(box.Id, "Put", 0, [new ParamKey(box.SelfType().Args![0].Id, ParamMode.Value)]), put);
         // A type is owned by its namespace (none for the global one), and a generic method has its arity
         Assert.Null(box.Id.Owner);
         Assert.Equal(EntityKind.Namespace, TypeOf(c, "Color").Id.Owner!.Kind);
-        Assert.Equal("N", TypeOf(c, "Color").Id.Owner!.Name);
+        Assert.Equal("N", TypeOf(c, "Color").Id.Owner!.DeclaredName);
         Assert.Equal(1, box.Lookup("Map")![0].Id!.Arity);
         // An operator is the method of its metadata name
-        Assert.Equal("op_Addition", box.Lookup("op_Addition")![0].Id!.Name);
+        Assert.Equal("op_Addition", box.Lookup("op_Addition")![0].Id!.DeclaredName);
         // A redeclaration has the identity of the declaration it repeats (CS0111)
         var session = NewSession(Program.Replace("public void Put(int index) { }", "public void Put(int index) { }\n public void Put(int other) { }"));
         Assert.Contains(session.Compile().Diagnostics, d => d.Code == "CS0111");

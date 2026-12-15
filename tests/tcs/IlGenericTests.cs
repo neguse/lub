@@ -12,8 +12,9 @@ public class IlGenericTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Equal(2, program.Classes.Count);
-        var node = program.Classes.Single(c => c.Name != "Use");
-        Assert.Equal(node.Name, node.Fields[1].Type.Text);
+        var labels = program.Labels;
+        var node = program.Classes.Single(c => labels.Name(c.Id) != "Use");
+        Assert.Equal(labels.Name(node.Id), IlType.Text(node.Fields[1].Type, labels));
     }
 
     [Fact]
@@ -31,12 +32,13 @@ public class IlGenericTests
             }
             """]);
         Assert.Empty(program.Diagnostics);
-        Assert.DoesNotContain(program.Classes, c => c.Name == "Box");
+        var labels = program.Labels;
+        Assert.DoesNotContain(program.Classes, c => labels.Name(c.Id) == "Box");
         var boxes = program.Classes.Where(c => c.Fields.Count == 1).ToArray();
         Assert.Equal(2, boxes.Length);
-        Assert.Contains(boxes, c => c.Fields[0].Type.Text == "int");
-        Assert.Contains(boxes, c => c.Fields[0].Type.Text == "float");
-        Assert.All(boxes, c => Assert.Equal(c.Fields[0].Type.Text, c.Methods.Single().ReturnType.Text));
+        Assert.Contains(boxes, c => IlType.Text(c.Fields[0].Type, labels) == "int");
+        Assert.Contains(boxes, c => IlType.Text(c.Fields[0].Type, labels) == "float");
+        Assert.All(boxes, c => Assert.Equal(IlType.Text(c.Fields[0].Type, labels), IlType.Text(c.Methods.Single().ReturnType, labels)));
     }
 
     private const string BoxAndId = """
@@ -48,12 +50,13 @@ public class IlGenericTests
     {
         var program = IlExport.Export([BoxAndId + use]);
         Assert.Empty(program.Diagnostics);
+        var labels = program.Labels;
         var names = new List<string>();
-        foreach (var c in program.Classes) names.Add(c.Name);
-        foreach (var s in program.Structs) names.Add(s.Name);
+        foreach (var c in program.Classes) names.Add(labels.Name(c.Id));
+        foreach (var s in program.Structs) names.Add(labels.Name(s.Id));
         foreach (var c in program.Classes)
         {
-            foreach (var m in c.Methods) names.Add(c.Name + "." + m.Name);
+            foreach (var m in c.Methods) names.Add(labels.Name(c.Id) + "." + labels.Name(m.Id));
         }
         return names.ToArray();
     }
@@ -104,7 +107,7 @@ public class IlGenericTests
             public class Use { public static Box<A> X = new Box<A>(); public static Box_of_A Y = new Box_of_A(); }
             """]);
         Assert.Empty(program.Diagnostics);
-        Assert.Contains(program.Classes, c => c.Name == "Box<A>");
-        Assert.Contains(program.Classes, c => c.Name == "Box_of_A");
+        Assert.Contains(program.Classes, c => program.Labels.Name(c.Id) == "Box<A>");
+        Assert.Contains(program.Classes, c => program.Labels.Name(c.Id) == "Box_of_A");
     }
 }

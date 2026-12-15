@@ -41,7 +41,7 @@ public class IlBuiltVarTypeTests
     private static void Untyped(object node, List<string> into)
     {
         if (node is IlVar v && v.Ty == null) into.Add(v.Name);
-        if (node is IlField f && f.Ty == null) into.Add("." + f.Field.Name);
+        if (node is IlField f && f.Ty == null) into.Add("." + f.Field.DeclaredName);
         foreach (var child in IlNodes.Children(node)) Untyped(child, into);
     }
 
@@ -69,12 +69,12 @@ public class IlBuiltVarTypeTests
     public void TemporaryHasTheTypeOfItsValue()
     {
         var program = IlExport.Export([Source]);
-        var body = program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "Init").Body!;
+        var body = program.Classes.Single(c => program.Labels.Name(c.Id) == "Holder").Methods.Single(m => program.Labels.ShortName(m.Id) == "Init").Body!;
         var vars = new List<IlVar>();
         CollectVars(body, vars);
         var init = vars.First(v => v.Name == "<b0>");
         Assert.Equal(IlTypeKind.Class, init.Ty!.Kind);
-        Assert.Equal("Item", init.Ty.Name);
+        Assert.Equal("Item", program.Labels.Name(init.Ty.Def!));
     }
 
     [Theory]
@@ -90,7 +90,7 @@ public class IlBuiltVarTypeTests
     public void VariableHasTheTypeOfItsDeclaration(string method, string name, string kind)
     {
         var program = IlExport.Export([Source]);
-        var body = program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == method).Body!;
+        var body = program.Classes.Single(c => program.Labels.Name(c.Id) == "Holder").Methods.Single(m => program.Labels.ShortName(m.Id) == method).Body!;
         var vars = new List<IlVar>();
         CollectVars(body, vars);
         Assert.Empty(program.Diagnostics);

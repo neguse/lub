@@ -19,7 +19,7 @@ public class NamespaceTypeNameTests
     {
         var export = IlExport.Export([source]);
         Assert.Empty(export.Diagnostics);
-        return [.. export.Classes.Select(c => c.Name).OrderBy(n => n, StringComparer.Ordinal)];
+        return [.. export.Classes.Select(c => export.Labels.Name(c.Id)).OrderBy(n => n, StringComparer.Ordinal)];
     }
 
     [Fact]
@@ -146,12 +146,12 @@ public class NamespaceTypeNameTests
     {
         var result = IlExport.Export([TwoColors]);
         Assert.Empty(result.Diagnostics);
-        var names = result.Classes.Select(c => c.Name).OrderBy(n => n).ToArray();
+        var names = result.Classes.Select(c => result.Labels.Name(c.Id)).OrderBy(n => n).ToArray();
         Assert.Equal(["A.Color", "B.Color", "NsRepro"], names);
-        var a = result.Classes.Single(c => c.Name == "A.Color");
+        var a = result.Classes.Single(c => result.Labels.Name(c.Id) == "A.Color");
         Assert.Equal("A.Color", a.DisplayName);
         Assert.Equal("NsRepro",
-            result.Classes.Single(c => c.Name == "NsRepro").DisplayName);
+            result.Classes.Single(c => result.Labels.Name(c.Id) == "NsRepro").DisplayName);
     }
 
     // The IL name of a type does not depend on types in other files, so adding a type with the same name does not rename
@@ -164,9 +164,9 @@ public class NamespaceTypeNameTests
         var after = IlExport.Export([a, "namespace B { public class Color { public int V = 2; } }"]);
         Assert.Empty(before.Diagnostics);
         Assert.Empty(after.Diagnostics);
-        Assert.Contains(before.Classes, c => c.Name == "A.Color");
-        Assert.Contains(after.Classes, c => c.Name == "A.Color");
-        Assert.Contains(after.Classes, c => c.Name == "B.Color");
+        Assert.Contains(before.Classes, c => before.Labels.Name(c.Id) == "A.Color");
+        Assert.Contains(after.Classes, c => after.Labels.Name(c.Id) == "A.Color");
+        Assert.Contains(after.Classes, c => after.Labels.Name(c.Id) == "B.Color");
         var reasons = TcsVm.ReloadRules.RestartReasons(TcsVm.ReloadRules.TypesOf(before), TcsVm.ReloadRules.TypesOf(after));
         Assert.DoesNotContain(reasons, r => r.Contains("A.Color"));
     }

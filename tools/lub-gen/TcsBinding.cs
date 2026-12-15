@@ -176,9 +176,9 @@ internal sealed class TcsBindingGen
     public string Run()
     {
         var calls = new HashSet<string>();
-        foreach (var m in game.ForeignMethods) calls.Add(m.Name);
+        foreach (var m in game.ForeignMethods) calls.Add(game.Labels.Full(m.Id));
         var values = new HashSet<string>();
-        foreach (var v in game.ForeignValues) values.Add(v.Name);
+        foreach (var v in game.ForeignValues) values.Add(game.Labels.Full(v.Id));
         var functionNs = new List<ApiNamespace>();
         var functions = new List<ApiFunction>();
         foreach (var ns in model.Namespaces)
@@ -217,7 +217,7 @@ internal sealed class TcsBindingGen
             bool ext = false;
             foreach (var c in game.Classes)
             {
-                if (c.IsExternal && c.Name == Il(t.Name)) ext = true;
+                if (c.IsExternal && game.Labels.Name(c.Id) == Il(t.Name)) ext = true;
             }
             if (ext) external.Add(t);
         }
@@ -253,13 +253,13 @@ internal sealed class TcsBindingGen
                 ExForeignMethod? foreign = null;
                 foreach (var m in game.ForeignMethods)
                 {
-                    if (m.Receiver == Il(type.Name) && m.Name.EndsWith("." + method.HostName))
+                    if (m.Receiver != null && game.Labels.Name(m.Receiver) == Il(type.Name) && game.Labels.Full(m.Id).EndsWith("." + method.HostName))
                     {
                         foreign = m;
                         break;
                     }
                 }
-                if (foreign != null) Method(type, method, foreign.Name);
+                if (foreign != null) Method(type, method, game.Labels.Full(foreign.Id));
                 if (GenError.Failed) return "";
             }
         }
@@ -296,29 +296,29 @@ internal sealed class TcsBindingGen
         return output.ToString();
     }
 
-    private static bool HasFrame(ExClass c)
+    private bool HasFrame(ExClass c)
     {
         foreach (var m in c.Methods)
         {
-            if (m.IsStatic && m.CsName == "OnFrame") return true;
+            if (m.IsStatic && game.Labels.ShortName(m.Id) == "OnFrame") return true;
         }
         return false;
     }
 
-    private static ExMethod? StaticMethod(ExClass c, string name)
+    private ExMethod? StaticMethod(ExClass c, string name)
     {
         // The host names a hook by its C# name (tcs_entry_<Class>_<method>), so it must be the only method of that name
         ExMethod? found = null;
         int named = 0;
         foreach (var m in c.Methods)
         {
-            if (m.CsName != name) continue;
+            if (game.Labels.ShortName(m.Id) != name) continue;
             named++;
             if (m.IsStatic && found == null) found = m;
         }
         if (found != null && named > 1)
         {
-            GenError.Report(c.Name + "." + name + " has overloads; an entry must be the only method of its name");
+            GenError.Report(game.Labels.Name(c.Id) + "." + name + " has overloads; an entry must be the only method of its name");
             return null;
         }
         return found;
@@ -336,7 +336,7 @@ internal sealed class TcsBindingGen
             ExClass? entry = null;
             foreach (var c in game.Classes)
             {
-                if (!c.IsExternal && !c.IsInterface && (c.Name == entryName || c.DisplayName == entryName))
+                if (!c.IsExternal && !c.IsInterface && (game.Labels.Name(c.Id) == entryName || c.DisplayName == entryName))
                 {
                     entry = c;
                     break;
@@ -362,7 +362,7 @@ internal sealed class TcsBindingGen
         if (candidates.Count > 1)
         {
             var names = new List<string>();
-            foreach (var c in candidates) names.Add(c.Name);
+            foreach (var c in candidates) names.Add(game.Labels.Name(c.Id));
             GenError.Report("several classes have a static OnFrame (" + string.Join(", ", names) + "); pass --entry CLASS");
             return null;
         }
@@ -372,10 +372,10 @@ internal sealed class TcsBindingGen
     private ExMethod? EventHook(ExClass entry)
     {
         var found = StaticMethod(entry, "OnEvent");
-        if (found != null && (found.ReturnType.Text != "void" || found.Parameters.Count != 1
-            || found.ParameterTypes[0].Text != ApiModelLoader.RootNamespace + ".EventData"))
+        if (found != null && (IlType.Text(found.ReturnType, game.Labels) != "void" || found.Parameters.Count != 1
+            || IlType.Text(found.ParameterTypes[0], game.Labels) != ApiModelLoader.RootNamespace + ".EventData"))
         {
-            GenError.Report(entry.Name + ".OnEvent must be static void (Lub.EventData) to be an entry");
+            GenError.Report(game.Labels.Name(entry.Id) + ".OnEvent must be static void (Lub.EventData) to be an entry");
             return null;
         }
         return found;
@@ -383,14 +383,14 @@ internal sealed class TcsBindingGen
 
     private void Entry(ExClass entry, ExMethod? onEvent)
     {
-        Line("/* Entry class " + entry.Name + ": called by src/tcs_host.c. */");
+        Line("/* Entry class " + game.Labels.Name(entry.Id) + ": called by src/tcs_host.c. */");
         Line("#define LUB_TCS_ENTRY 1");
         Hook(entry, "OnInit", "on_init", "", "");
         Hook(entry, "OnFrame", "on_frame", "float dt", "dt");
         Hook(entry, "OnQuit", "on_quit", "", "");
         Line(onEvent == null
             ? "static void tcs_game_on_event(const LubEventData *e) { (void)e; }"
-            : "static void tcs_game_on_event(const LubEventData *e) { " + Names.CEntry(entry.Name, "OnEvent") + "(tcs_lub_from_EventData(e)); }");
+            : "static void tcs_game_on_event(const LubEventData *e) { " + Names.CEntry(game.Labels.Name(entry.Id), "OnEvent") + "(tcs_lub_from_EventData(e)); }");
         ErrorHook(entry);
     }
 
@@ -404,15 +404,15 @@ internal sealed class TcsBindingGen
             Line("static int32_t tcs_game_on_error(const char *message) { (void)message; return LUB_ERROR_ACTION_LOG; }");
             return;
         }
-        if (found.ReturnType.Text != ApiModelLoader.RootNamespace + ".ErrorAction" || found.Parameters.Count != 1
-            || found.ParameterTypes[0].Text != "string")
+        if (IlType.Text(found.ReturnType, game.Labels) != ApiModelLoader.RootNamespace + ".ErrorAction" || found.Parameters.Count != 1
+            || IlType.Text(found.ParameterTypes[0], game.Labels) != "string")
         {
-            GenError.Report(entry.Name + ".OnError must be static Lub.ErrorAction (string) to be an entry");
+            GenError.Report(game.Labels.Name(entry.Id) + ".OnError must be static Lub.ErrorAction (string) to be an entry");
             return;
         }
         Line("static int32_t tcs_game_on_error(const char *message) {");
         Line("  tcs_gc_call_depth++;");
-        Line("  int32_t action = (int32_t)" + Names.CMethod(entry.Name, found.Name) + "(tcs_string_new((const unsigned char *)message, strlen(message)));");
+        Line("  int32_t action = (int32_t)" + Names.CMethod(game.Labels.Name(entry.Id), game.Labels.Name(found.Id)) + "(tcs_string_new((const unsigned char *)message, strlen(message)));");
         Line("  tcs_gc_call_depth--;");
         Line("  tcs_lib_gc();");
         Line("  return action;\n}");
@@ -428,13 +428,13 @@ internal sealed class TcsBindingGen
             return;
         }
         int expected = parameter == "" ? 0 : 1;
-        if (found.ReturnType.Text != "void" || found.Parameters.Count != expected
-            || (expected == 1 && found.ParameterTypes[0].Text != "float"))
+        if (IlType.Text(found.ReturnType, game.Labels) != "void" || found.Parameters.Count != expected
+            || (expected == 1 && IlType.Text(found.ParameterTypes[0], game.Labels) != "float"))
         {
-            GenError.Report(entry.Name + "." + method + " must be static void " + (expected == 1 ? "(float)" : "()") + " to be an entry");
+            GenError.Report(game.Labels.Name(entry.Id) + "." + method + " must be static void " + (expected == 1 ? "(float)" : "()") + " to be an entry");
             return;
         }
-        Line(signature + " { " + Names.CEntry(entry.Name, method) + "(" + argument + "); }");
+        Line(signature + " { " + Names.CEntry(game.Labels.Name(entry.Id), method) + "(" + argument + "); }");
     }
 
     private void Handle(ApiType type)

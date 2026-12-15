@@ -119,19 +119,6 @@ public static class IlLiterals
 
     public static IlLit Str(string value) => new IlLit(IlLitKind.String, 0, 0f, value, IlType.String, null);
 
-    // Literal for a binder constant
-    public static IlLit Of(ConstValue c)
-    {
-        switch (c.Kind)
-        {
-            case ConstKind.Bool: return Bool(c.B);
-            case ConstKind.String: return Str(c.S);
-            case ConstKind.Int: return Int(c.I);
-            case ConstKind.Float: return Float(c.F);
-        }
-        return Null();
-    }
-
     public static bool IsNull(IlExpr? e) => e is IlLit l && l.Kind == IlLitKind.Null;
 
     // Display for diagnostics (null, true / false, decimal numbers, quoted and escaped strings)

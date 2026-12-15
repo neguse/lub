@@ -206,7 +206,7 @@ public sealed class IlGen
             if (lit.Value.Kind == ConstKind.Null) return IlLiterals.Null();
             // An enum member is its number, with the type of the enum
             if (lit.Type.Kind == TypeKind.Enum) return new IlLit(IlLitKind.Int, lit.Value.I, 0f, "", il.Type(lit.Type), null);
-            return IlLiterals.Of(lit.Value);
+            return Literal(lit.Value);
         }
         if (e is LocalPlace local)
         {
@@ -226,14 +226,14 @@ public sealed class IlGen
         {
             var args = new List<IlExpr>();
             foreach (var a in call.Args) args.Add(Expr(a));
-            if (call.Recv == null) return StaticCall(il.Method(call.Method), args, null);
+            if (call.Recv == null) return StaticCall(call.Method, il.Method(call.Method), args, null);
             // A method of a struct is a function of the type that takes the struct first (il-spec §10)
             if (TypeFacts.IsUserStruct(call.Recv.Type))
             {
                 var all = new List<IlExpr>();
                 all.Add(Expr(call.Recv));
                 foreach (var a in args) all.Add(a);
-                return StaticCall(il.Method(call.Method), all, null);
+                return StaticCall(call.Method, il.Method(call.Method), all, null);
             }
             return new IlInvoke(Expr(call.Recv), il.Method(call.Method), args, null, null);
         }
@@ -253,7 +253,7 @@ public sealed class IlGen
         if (e is BoundConditional choice) return IlTyping.Ternary(Expr(choice.Cond), Expr(choice.WhenTrue), Expr(choice.WhenFalse), null);
         if (e is BoundTypeTest test) return TypeCheck(Expr(test.E), test.E.Type, test.Target)!;
         // The get accessor of a static property is a function of its type (of the host, for a property of a host type)
-        if (e is BoundGet shared && shared.Recv == null) return StaticCall(il.Getter(shared.Property), new List<IlExpr>(), null);
+        if (e is BoundGet shared && shared.Recv == null) return StaticCall(shared.Property, il.Getter(shared.Property), new List<IlExpr>(), null);
         if (e is BoundGet get)
         {
             // The get accessor of a property of an object, or of a struct (a function of the type that takes the struct)
@@ -319,7 +319,7 @@ public sealed class IlGen
             foreach (var a in made.Args) args.Add(Expr(a));
             if (TypeFacts.IsUtf8Bytes(made.Type)) return NewUtf8Bytes(made.Type, args);
             // A Random is an object of the runtime (il-spec §13)
-            if (made.Type.Kind == TypeKind.Random) return new IlNewObj(IlNames.Named(IlRefKind.Constructor, "TinySystem.Random", Names.New), args, IlType.Random, null);
+            if (made.Type.Kind == TypeKind.Random) return new IlNewObj(_il.RandomCtor(), args, IlType.Random, null);
             if (TypeFacts.IsUserStruct(made.Type)) return NewStruct(made.Type, made.Ctor, args);
             return NewObject(made.Type, made.Ctor, args);
         }
@@ -363,6 +363,19 @@ public sealed class IlGen
         }
         // Every node is one of the above (a tuple is a closed ValueTuple struct by now): the cast faults on any other
         return Binary((BoundBinary)e);
+    }
+
+    // The literal of a constant of the binder
+    private static IlLit Literal(ConstValue c)
+    {
+        switch (c.Kind)
+        {
+            case ConstKind.Bool: return IlLiterals.Bool(c.B);
+            case ConstKind.String: return IlLiterals.Str(c.S);
+            case ConstKind.Int: return IlLiterals.Int(c.I);
+            case ConstKind.Float: return IlLiterals.Float(c.F);
+        }
+        return IlLiterals.Null();
     }
 
     private IlExpr Binary(BoundBinary bin)
@@ -432,10 +445,7 @@ public sealed class IlGen
     private IlExpr EqualityFunction(TypeSym t)
     {
         var element = _il.ValueType(t);
-        var function = new IlType(IlTypeKind.Func, "System.Func<" + element.Text + ", " + element.Text + ", bool>");
-        function.Args.Add(element);
-        function.Args.Add(element);
-        function.Ret = IlType.Bool;
+        var function = IlType.Function(TypePair(element), IlType.Bool);
         if (t.Kind != TypeKind.Nullable && t.Kind != TypeKind.KeyValuePair) return new IlMethodGroup(_il.Equality(t.Decl!), function, null);
         var parameters = new List<string>();
         parameters.Add(Names.Temp("x"));
@@ -595,7 +605,7 @@ public sealed class IlGen
             // The expression still has its checked type: a place of that type takes it as it is
             if (!built.Ty.IsInteger) return built;
             var checkedType = _il.ValueType(type!);
-            return checkedType.IsInteger && checkedType.Text != built.Ty.Text ? IlTyped.With(built, checkedType) : built;
+            return checkedType.IsInteger && !IlType.Same(checkedType, built.Ty) ? IlTyped.With(built, checkedType) : built;
         }
         // null has no type of its own: the place it goes to gives it one
         if (built is IlLit lit && lit.Kind == IlLitKind.Null) return built;
@@ -640,10 +650,10 @@ public sealed class IlGen
         return new IlStaticField(_il.Field(field), ValueTypeOf(field.Type), null);
     }
 
-    // A call of a function of a type the program declares. A function of a --ref type is a function of the host
-    private static IlExpr StaticCall(IlRef callee, List<IlExpr> args, IlType? ty)
+    // A call of the function callee of the member of a type the program declares. A function of a --ref type is a function of the host
+    private static IlExpr StaticCall(Symbol member, EntityId callee, List<IlExpr> args, IlType? ty)
     {
-        if (callee.Type != null && callee.Type.IsRef) return new IlHostCall(callee, args, ty, null);
+        if (member.Owner != null && member.Owner.IsRef) return new IlHostCall(callee, args, ty, null);
         return new IlStaticCall(callee, args, ty, null);
     }
 
@@ -670,10 +680,7 @@ public sealed class IlGen
         parameters.Add(Names.Temp("b"));
         var compare = new IlCall(BuiltinOp.CompareInt, Two(FlipSignBit(new IlVar(Names.Temp("a"), _il.Type(elem), null)), FlipSignBit(new IlVar(Names.Temp("b"), _il.Type(elem), null))), IlType.Int, null);
         var elemType = _il.Type(elem);
-        var comparison = new IlType(IlTypeKind.Func, "System.Func<" + elemType.Text + ", " + elemType.Text + ", int>");
-        comparison.Args.Add(elemType);
-        comparison.Args.Add(elemType);
-        comparison.Ret = IlType.Int;
+        var comparison = IlType.Function(TypePair(elemType), IlType.Int);
         var returned = new List<IlStat>();
         returned.Add(new IlReturn(compare, null));
         return new IlCall(BuiltinOp.ListSortBy, Two(args[0], Made(parameters, new IlBlock(returned), comparison)), null, null);
@@ -772,7 +779,7 @@ public sealed class IlGen
         var target = WithoutAnnotation(_il.ValueType(type!));
         if (target.Kind != IlTypeKind.Object && target.Kind != IlTypeKind.Interface && target.Kind != IlTypeKind.HostInterface && target.Kind != IlTypeKind.Class) return built;
         var source = WithoutAnnotation(built.Ty);
-        if (source.Kind == target.Kind && source.Text == target.Text) return built;
+        if (IlType.Same(source, target)) return built;
         return new IlUpcast(built, target, null);
     }
 
@@ -782,9 +789,9 @@ public sealed class IlGen
         if (operand.Ty == null || other.Ty == null) return operand;
         var mine = WithoutAnnotation(operand.Ty);
         var theirs = WithoutAnnotation(other.Ty);
-        if (!IsReferenceIl(mine) || !IsReferenceIl(theirs) || mine.Kind == theirs.Kind && mine.Text == theirs.Text) return operand;
+        if (!IsReferenceIl(mine) || !IsReferenceIl(theirs) || IlType.Same(mine, theirs)) return operand;
         if (mine.Kind == IlTypeKind.Object) return operand;
-        return new IlUpcast(operand, new IlType(IlTypeKind.Object, "object"), null);
+        return new IlUpcast(operand, IlType.Object, null);
     }
 
     private static bool IsReferenceIl(IlType t)
@@ -870,7 +877,7 @@ public sealed class IlGen
         var setter = _il.Setter(set.Property);
         var recv = set.Recv != null ? Expr(set.Recv) : null;
         var value = Expr(set.Value);
-        if (recv == null) return StaticCall(setter, One(value), IlType.Void);
+        if (recv == null) return StaticCall(set.Property, setter, One(value), IlType.Void);
         if (TypeFacts.IsUserStruct(set.Recv!.Type)) return new IlStaticCall(setter, Two(recv, value), IlType.Void, null);
         return new IlInvoke(recv, setter, One(value), IlType.Void, null);
     }
@@ -922,7 +929,7 @@ public sealed class IlGen
         to = WithoutAnnotation(to);
         var from = WithoutAnnotation(input.Ty);
         if (to.Kind != IlTypeKind.Class && to.Kind != IlTypeKind.Interface && to.Kind != IlTypeKind.HostInterface && to.Kind != IlTypeKind.String && !to.IsTypedCollection) return input;
-        if (from.Kind == to.Kind && from.Text == to.Text) return input;
+        if (IlType.Same(from, to)) return input;
         return new IlAs(input, to, null);
     }
 
@@ -964,7 +971,7 @@ public sealed class IlGen
             args.Add(!param.IsOut && TypeFacts.IsMutableStruct(param.Type) ? CopyIfMutableStruct(param.Type, arg) : arg);
         }
         // The call is the operation of one statement, and the value it gives is returned as the type of the delegate
-        IlExpr call = StaticCall(_il.Method(method), args, ValueTypeOf(method.Type));
+        IlExpr call = StaticCall(method, _il.Method(method), args, ValueTypeOf(method.Type));
         var body = new List<IlStat>();
         body.Add(new IlTemp(Names.Temp("r"), call, call.Ty!, null));
         body.Add(new IlReturn(new IlUpcast(new IlVar(Names.Temp("r"), call.Ty, null), WithoutAnnotation(_il.ValueType(target.Ret)), null), null));
@@ -1078,6 +1085,15 @@ public sealed class IlGen
     {
         var r = new List<IlExpr>();
         r.Add(a);
+        return r;
+    }
+
+    // The parameters of a function of two values of t
+    private static List<IlType> TypePair(IlType t)
+    {
+        var r = new List<IlType>();
+        r.Add(t);
+        r.Add(t);
         return r;
     }
 

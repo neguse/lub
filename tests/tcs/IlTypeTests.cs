@@ -5,24 +5,28 @@ namespace TinyCs.Tests;
 public class IlTypeTests
 {
     // One line per node kind, so that a failure shows the whole shape
-    private static string Shape(IlType t)
+    private static string Shape((IlType Type, Labels Labels) field) => Shape(field.Type, field.Labels);
+
+    private static string Shape(IlType t, Labels labels)
     {
-        string args = string.Join(", ", t.Args.Select(Shape));
+        string args = string.Join(", ", t.Args.Select(a => Shape(a, labels)));
         switch (t.Kind)
         {
-            case IlTypeKind.Named: return "Named:" + t.Text;
+            case IlTypeKind.Named: return "Named:" + IlType.Text(t, labels);
             case IlTypeKind.Class:
             case IlTypeKind.Struct:
             case IlTypeKind.Interface:
             case IlTypeKind.Enum:
-                return t.Kind + ":" + t.Name;
-            case IlTypeKind.Func: return "Func(" + args + ") -> " + (t.Ret != null ? Shape(t.Ret) : "void");
+                return t.Kind + ":" + labels.Name(t.Def!);
+            case IlTypeKind.Func: return "Func(" + args + ") -> " + (t.Ret != null ? Shape(t.Ret, labels) : "void");
         }
         return t.Args.Count == 0 ? t.Kind.ToString() : t.Kind + "(" + args + ")";
     }
 
-    // The type of the field `F` of class `Holder`, declared with the given type syntax
-    private static IlType FieldType(string type, string declarations = "")
+    private static string Text((IlType Type, Labels Labels) field) => IlType.Text(field.Type, field.Labels);
+
+    // The type of the field `F` of class `Holder`, declared with the given type syntax, and the labels of its export
+    private static (IlType Type, Labels Labels) FieldType(string type, string declarations = "")
     {
         var program = IlExport.Export(["""
             using System;
@@ -32,7 +36,7 @@ public class IlTypeTests
             #nullable enable
             """ + "\n" + declarations + "\npublic class Holder { public " + type + " F = default!; }"]);
         Assert.Empty(program.Diagnostics);
-        return program.Classes.Single(c => c.Name == "Holder").Fields.Single(f => f.Name == "F").Type;
+        return (program.Classes.Single(c => program.Labels.Name(c.Id) == "Holder").Fields.Single(f => program.Labels.Name(f.Id) == "F").Type, program.Labels);
     }
 
     [Theory]
@@ -44,7 +48,7 @@ public class IlTypeTests
     [InlineData("char", "Char")]
     [InlineData("byte", "Byte")]
     [InlineData("uint", "UInt")]
-    [InlineData("ushort", "Short")]
+    [InlineData("ushort", "UShort")]
     [InlineData("Utf8Bytes", "Utf8Bytes")]
     [InlineData("Random", "Random")]
     [InlineData("int[]", "Array(Int)")]
@@ -101,9 +105,9 @@ public class IlTypeTests
     {
         var program = IlExport.Export([Declared + "\npublic class Holder { public Game.Player P = new Game.Player(); public Game.Point Q; }"]);
         Assert.Empty(program.Diagnostics);
-        var holder = program.Classes.Single(c => c.Name == "Holder");
-        Assert.Contains(program.Classes, c => c.Name == holder.Fields[0].Type.Name);
-        Assert.Contains(program.Structs, s => s.Name == holder.Fields[1].Type.Name);
+        var holder = program.Classes.Single(c => program.Labels.Name(c.Id) == "Holder");
+        Assert.Contains(program.Classes, c => c.Id == holder.Fields[0].Type.Def);
+        Assert.Contains(program.Structs, s => s.Id == holder.Fields[1].Type.Def);
     }
 
     [Fact]
@@ -123,25 +127,25 @@ public class IlTypeTests
         Assert.Empty(program.Diagnostics);
         var body = program.Classes.Single().Methods.Single().Body!;
         var keys = body.Stats.OfType<IlLocal>().Single(l => l.Name == "keys");
-        Assert.Equal("DictKeys(Dict(String, Int))", Shape(keys.Type!));
-        Assert.Equal("System.Collections.Generic.Dictionary<string, int>.KeyCollection", keys.Type!.Text);
+        Assert.Equal("DictKeys(Dict(String, Int))", Shape(keys.Type!, program.Labels));
+        Assert.Equal("System.Collections.Generic.Dictionary<string, int>.KeyCollection", IlType.Text(keys.Type!, program.Labels));
     }
 
     [Fact]
     public void TextIsTheDisplayName()
     {
-        Assert.Equal("System.Collections.Generic.Dictionary<string, float[]>?", FieldType("Dictionary<string, float[]>?").Text);
-        Assert.Equal("System.Func<int, bool>", FieldType("Predicate<int>").Text);
-        Assert.Equal("Game.Player", FieldType("Game.Player", Declared).Text);
+        Assert.Equal("System.Collections.Generic.Dictionary<string, float[]>?", Text(FieldType("Dictionary<string, float[]>?")));
+        Assert.Equal("System.Func<int, bool>", Text(FieldType("Predicate<int>")));
+        Assert.Equal("Game.Player", Text(FieldType("Game.Player", Declared)));
     }
 
     // A generic type is in the IL only as its closed instances
     [Fact]
     public void GenericTypeIsItsClosedInstance()
     {
-        var t = FieldType("Box<int>", "public class Box<T> { public T Value = default!; }");
+        var (t, labels) = FieldType("Box<int>", "public class Box<T> { public T Value = default!; }");
         Assert.Equal("Class", t.Kind.ToString());
-        Assert.Equal("Box<int>", t.Name);
+        Assert.Equal("Box<int>", labels.Name(t.Def!));
     }
 
     [Fact]

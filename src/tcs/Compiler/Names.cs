@@ -207,6 +207,9 @@ public static class Names
     /// <summary>struct が宣言なしに持つ、値を作る constructor (record の positional な constructor も) の型の中の text。括弧を持たないので method の text とは別である。</summary>
     public const string StructCtor = "ctor";
 
+    /// <summary>struct の 0 の値 (IlNewObj が作る) の identity の名前。宣言が持てない名前で、constructor (StructCtor) とは別の entity である。</summary>
+    public const string ZeroValue = "<new>";
+
     /// <summary>instance member の receiver の、IL の local の名前。`&lt;` を持つので、program の local の名前とは別である。</summary>
     public const string This = "<this>";
 

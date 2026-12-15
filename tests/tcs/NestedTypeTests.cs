@@ -18,8 +18,8 @@ public class NestedTypeTests
             """;
         var export = IlExport.Export([source]);
         Assert.Empty(export.Diagnostics);
-        Assert.Contains(export.Classes, c => c.Name == "Game.Outer.Inner.Deep");
-        Assert.Contains(export.EnumTypes, e => e.Name == "Game.Outer.Kind");
+        Assert.Contains(export.Classes, c => export.Labels.Name(c.Id) == "Game.Outer.Inner.Deep");
+        Assert.Contains(export.EnumTypes, e => export.Labels.Name(e.Id) == "Game.Outer.Kind");
         Assert.Equal("3:2", TestHelper.CompileAndRunVm(source, "Game.Outer.Inner.Deep.V + \":\" + (int)Game.Outer.Kind.A"));
     }
 

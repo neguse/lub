@@ -38,7 +38,9 @@ tcs/
     Parser.cs            再帰下降の parser
     Types.cs             型、symbol、定数。型は compile ごとの TypeTable が intern して作り、作った後は変えない
     TypeFacts.cs         型の述語 (種類、何を持つか、値をなす member)。binder、lowering、export が聞く
-    Identity.cs          entity (namespace、型、member、閉じた instance) の identity (EntityId)。宣言から Identity の関数が決める
+    EntityId.cs          entity (namespace、型、member、accessor、閉じた instance) の identity (EntityId) の形
+    Identity.cs          identity を宣言から決める唯一の module。session が 1 つ持ち、export も同じ表を持つ
+    Labels.cs            IL と export が identity で名指す entity の text (label) の表。backend が書く名前の元で、参照ではない
     Signatures.cs        宣言の行の hash (Sig): 宣言を名指す body がそこから読むもの (kind、flag、名前、signature の型の identity。型は各 member の identity と Sig も)。bound body の hash が、名指す symbol ごとに入れる
     DeclaredProgram.cs   宣言した program (Compilation): file とその syntax、symbol table、診断、host の名前の使い道。Declare が作り、binder が読む
     TypeNames.cs         scope (TypeScope) と、そこに書いた型の名前の解決。Declare が signature の、binder が body の型を解決する
@@ -64,7 +66,7 @@ tcs/
     CopyCheck.cs         value semantics の出口の形の検査: struct の値は copy する地点のどれでも自分だけの値 (BoundCopy か新しい値) である
     ClosureConversion.cs value semantics を通した bound tree の関数値を、それぞれ自分の関数 (LoweredFunction) に持ち上げ、関数値を捕捉する cell の上の closure (BoundMakeClosure) にする。関数値が使う local は cell (宣言 BoundCellDecl、読み書き CellPlace) で、捕捉される parameter は関数の先頭で cell に写す。関数値の無い body は歩かない
     Equality.cs          record と struct の等価の member (op_Equality、op_Inequality) の IL の本体: member を layout の順に EqualityComparer<T>.Default の決まりで比べる
-    Il.cs                IL の型。entity を指す node は symbol への参照 (IlRef) を持ち、IlNames.cs が作る。名前の text は Names.cs (名前の text を作る唯一の module。C# の表示、host の名前、C の識別子) が作る。IlType.cs (IL の型)、IlTyping.cs (operand から型が決まる式)、IlLiterals.cs (literal と数の text)、IlNames.cs、LocalNames.cs (IL の名前の決まり) は道具
+    Il.cs                IL の型。entity を指す node は identity (EntityId) を持ち、symbol も名前の文字列も持たない。IL の型と identity は IlNames.cs が作り、label に Names.cs (名前の text を作る唯一の module。C# の表示、host の名前、C の識別子) の text を入れる。IlType.cs (IL の型)、IlTyping.cs (operand から型が決まる式)、IlLiterals.cs (literal と数の text)、LocalNames.cs (IL の名前の決まり) は道具
     IlGen.cs             order と copy を通した bound tree から IL を作る。IL と型から IL の形を決める道具 (組み込みの呼び出し、型の test、text、既定値、cast) もここにある
     IlNodes.cs、IlTyped.cs  IL の node の子の列挙、診断用のテキスト、木の hash、型と位置を替えた写し (gen-ilnodes.py が Il.cs から作る。古いとテスト tools.gen-ilnodes が落ちる)
     IlTypeCheck.cs       export した IL が IL の決まり (式と local の型、演算の operand の型、値が入る場所の型、参照を辿る受け手の null の検査) に合うことの検査

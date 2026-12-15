@@ -2,31 +2,32 @@ using System.Collections.Generic;
 
 namespace Tcs;
 
-// The IL forms of one compile: the IL type of each type, and the reference (IlRef) IL nodes hold to each entity, with the text the naming module (Names) gives.
+// The IL forms of one compile: the IL type of each type, and the identity IL nodes name each entity by, with its label (the text the naming module, Names, gives).
 // Each is made once per compile and kept here, not in the symbols: the symbol table is not written after it is declared
 public sealed class IlNames
 {
     // The IL type of each type, by TypeSym.Serial (unique among the types of one compile, the shared built-in types included)
     private readonly List<IlType?> _types = new List<IlType?>();
-    // The reference to each field, method, constructor and property (of a property: its field), and to the accessors of each property
-    private readonly Dictionary<Symbol, IlRef> _members = new Dictionary<Symbol, IlRef>();
-    private readonly Dictionary<Symbol, IlRef> _getters = new Dictionary<Symbol, IlRef>();
-    private readonly Dictionary<Symbol, IlRef> _setters = new Dictionary<Symbol, IlRef>();
+    // The identity of each method, constructor and field that has a label already
+    private readonly HashSet<EntityId> _labeled = new HashSet<EntityId>();
     // The text of each method in its type, which the export entry and the references share
     private readonly Dictionary<Symbol, string> _methodTexts = new Dictionary<Symbol, string>();
-    // The reference to each type, and to the constructor a type has without declaring one (of a new object, of a struct) and to the equality of a struct
-    private readonly Dictionary<TypeDeclSym, IlRef> _typeRefs = new Dictionary<TypeDeclSym, IlRef>();
-    private readonly Dictionary<TypeDeclSym, IlRef> _news = new Dictionary<TypeDeclSym, IlRef>();
-    private readonly Dictionary<TypeDeclSym, IlRef> _ctors = new Dictionary<TypeDeclSym, IlRef>();
-    private readonly Dictionary<TypeDeclSym, IlRef> _equalities = new Dictionary<TypeDeclSym, IlRef>();
-    private readonly Dictionary<TypeDeclSym, IlRef> _inequalities = new Dictionary<TypeDeclSym, IlRef>();
+    // The types whose equality the IL names, and the identity of the equality of each
+    private readonly Dictionary<TypeDeclSym, EntityId> _equalities = new Dictionary<TypeDeclSym, EntityId>();
 
     // The closed instances of the program (Assemble.cs): a generic type with type arguments is in IL the closed instance it names
     private readonly Instances _instances;
+    // The identities of the session, and the labels of the entities IL names
+    private readonly Identity _ids;
+    public readonly Labels Labels = new Labels();
+    // The namespace the members of the built-in types are named in (`KeyValuePair.Key`, the constructor of a Random)
+    private readonly EntityId _builtin;
 
-    public IlNames(Instances instances)
+    public IlNames(Instances instances, Identity ids)
     {
         _instances = instances;
+        _ids = ids;
+        _builtin = ids.Namespace(null, "<built-in>");
     }
 
     // The type as IL holds it: of a type that names a generic with type arguments, the closed instance (a signature names the generic as it is declared)
@@ -60,30 +61,29 @@ public sealed class IlNames
 
     private IlType PlainType(TypeSym t)
     {
-        string text = Names.TypeDisplayPlain(t);
         switch (t.Kind)
         {
-            case TypeKind.Void: return new IlType(IlTypeKind.Void, text);
-            case TypeKind.Int: return new IlType(IlTypeKind.Int, text);
-            case TypeKind.Float: return new IlType(IlTypeKind.Float, text);
-            case TypeKind.Bool: return new IlType(IlTypeKind.Bool, text);
-            case TypeKind.String: return new IlType(IlTypeKind.String, text);
-            case TypeKind.Object: return new IlType(IlTypeKind.Object, text);
-            case TypeKind.Char: return new IlType(IlTypeKind.Char, text);
-            case TypeKind.Byte: return new IlType(IlTypeKind.Byte, text);
-            case TypeKind.UInt: return new IlType(IlTypeKind.UInt, text);
-            case TypeKind.Short: return new IlType(IlTypeKind.Short, text);
-            case TypeKind.Utf8Bytes: return new IlType(IlTypeKind.Utf8Bytes, text);
-            case TypeKind.Random: return new IlType(IlTypeKind.Random, text);
-            case TypeKind.Nullable: return IlType.Of1(IlTypeKind.Nullable, text, Type(t.Elem));
-            case TypeKind.Array: return IlType.Of1(IlTypeKind.Array, text, Type(t.Elem));
-            case TypeKind.List: return IlType.Of1(IlTypeKind.List, text, Type(t.Elem));
-            case TypeKind.HashSet: return IlType.Of1(IlTypeKind.HashSet, text, Type(t.Elem));
-            case TypeKind.Queue: return IlType.Of1(IlTypeKind.Queue, text, Type(t.Elem));
+            case TypeKind.Void: return IlType.Void;
+            case TypeKind.Int: return IlType.Int;
+            case TypeKind.Float: return IlType.Float;
+            case TypeKind.Bool: return IlType.Bool;
+            case TypeKind.String: return IlType.String;
+            case TypeKind.Object: return IlType.Object;
+            case TypeKind.Char: return new IlType(IlTypeKind.Char);
+            case TypeKind.Byte: return new IlType(IlTypeKind.Byte);
+            case TypeKind.UInt: return new IlType(IlTypeKind.UInt);
+            case TypeKind.Short: return new IlType(t == TypeSym.SByteType ? IlTypeKind.SByte : t == TypeSym.UShortType ? IlTypeKind.UShort : IlTypeKind.Short);
+            case TypeKind.Utf8Bytes: return new IlType(IlTypeKind.Utf8Bytes);
+            case TypeKind.Random: return IlType.Random;
+            case TypeKind.Nullable: return IlType.Of1(IlTypeKind.Nullable, Type(t.Elem));
+            case TypeKind.Array: return IlType.Of1(IlTypeKind.Array, Type(t.Elem));
+            case TypeKind.List: return IlType.Of1(IlTypeKind.List, Type(t.Elem));
+            case TypeKind.HashSet: return IlType.Of1(IlTypeKind.HashSet, Type(t.Elem));
+            case TypeKind.Queue: return IlType.Of1(IlTypeKind.Queue, Type(t.Elem));
             case TypeKind.Dict:
             case TypeKind.KeyValuePair:
                 {
-                    var r = new IlType(t.Kind == TypeKind.Dict ? IlTypeKind.Dict : IlTypeKind.KeyValuePair, text);
+                    var r = new IlType(t.Kind == TypeKind.Dict ? IlTypeKind.Dict : IlTypeKind.KeyValuePair);
                     r.Args.Add(Type(t.Arg(0)));
                     r.Args.Add(Type(t.Arg(1)));
                     return r;
@@ -91,14 +91,14 @@ public sealed class IlNames
             case TypeKind.KeyCollection:
             case TypeKind.ValueCollection:
                 {
-                    var dict = new IlType(IlTypeKind.Dict, "System.Collections.Generic.Dictionary<" + Names.TypeDisplay(t.Arg(0)) + ", " + Names.TypeDisplay(t.Arg(1)) + ">");
+                    var dict = new IlType(IlTypeKind.Dict);
                     dict.Args.Add(Type(t.Arg(0)));
                     dict.Args.Add(Type(t.Arg(1)));
-                    return IlType.Of1(t.Kind == TypeKind.KeyCollection ? IlTypeKind.DictKeys : IlTypeKind.DictValues, text, dict);
+                    return IlType.Of1(t.Kind == TypeKind.KeyCollection ? IlTypeKind.DictKeys : IlTypeKind.DictValues, dict);
                 }
             case TypeKind.Delegate:
                 {
-                    var r = new IlType(IlTypeKind.Func, text);
+                    var r = new IlType(IlTypeKind.Func);
                     foreach (var a in t.Args!) r.Args.Add(Type(a));
                     if (t.Ret!.Kind != TypeKind.Void) r.Ret = Type(t.Ret);
                     return r;
@@ -110,49 +110,52 @@ public sealed class IlNames
                 {
                     var d = t.Decl;
                     if (d == null) break;
-                    if (d.IsRef && t.Kind == TypeKind.Interface)
-                    {
-                        var host = new IlType(IlTypeKind.HostInterface, text);
-                        host.Name = text;
-                        return host;
-                    }
+                    if (d.IsRef && t.Kind == TypeKind.Interface) return IlType.Declared(IlTypeKind.HostInterface, TypeRef(d));
                     // A generic type is not a type of the IL: it has IL only where it is closed (Assemble.cs)
                     if ((t.Args != null && t.Args.Count > 0) || d.TypeParams.Count > 0) break;
                     var kind = t.Kind == TypeKind.Class ? IlTypeKind.Class : t.Kind == TypeKind.Struct ? IlTypeKind.Struct : t.Kind == TypeKind.Interface ? IlTypeKind.Interface : IlTypeKind.Enum;
-                    var r = new IlType(kind, text);
-                    r.Name = Names.Type(d);
-                    return r;
+                    return IlType.Declared(kind, TypeRef(d));
                 }
         }
-        return new IlType(IlTypeKind.Named, text);
+        // A type no backend has (what is outside the subset, a generic that is not closed, a declaration whose symbol is missing), by how C# shows it.
+        // It has no declaration of the program, so its identity is a type of the built-in namespace
+        var shown = Names.TypeDisplayPlain(t);
+        var outside = _ids.Type(_builtin, shown, 0);
+        if (!Labels.Has(outside)) Labels.Type(outside, shown, shown);
+        return IlType.Declared(IlTypeKind.Named, outside);
     }
 
-    /// <summary>field、auto property (その field)、組み込みの型の値の member への参照。</summary>
-    public IlRef Field(Symbol field)
+    // The identity of a member with its label: of a member of a built-in type (which has no identity of its own), one in the built-in namespace
+    private EntityId Member(Symbol member, string owner, string name)
     {
-        IlRef? r;
-        if (_members.TryGetValue(field, out r)) return r;
-        r = new IlRef(IlRefKind.Field, field.Owner, field, Names.Owner(field), Names.Member(field));
-        _members[field] = r;
-        return r;
+        var id = member.Id != null ? member.Id : _ids.Field(_ids.Type(_builtin, owner, 0), name);
+        if (_labeled.Add(id)) Labels.Member(id, owner, name);
+        return id;
     }
 
-    private IlRef? _pairKey;
-    private IlRef? _pairValue;
-
-    /// <summary>KeyValuePair の Key (key が true) か Value への参照。組み込みの型の member で、型の中の名前だけを持つ。</summary>
-    public IlRef PairField(bool key)
+    /// <summary>field、auto property (その field)、組み込みの型の値の member の identity。</summary>
+    public EntityId Field(Symbol field)
     {
-        if (key)
-        {
-            if (_pairKey == null) _pairKey = new IlRef(IlRefKind.Field, null, null, "", "Key");
-            return _pairKey;
-        }
-        if (_pairValue == null) _pairValue = new IlRef(IlRefKind.Field, null, null, "", "Value");
-        return _pairValue;
+        return Member(field, Names.Owner(field), Names.Member(field));
     }
 
-    /// <summary>method の型の中の text (Names.Method)。export の項と参照が同じ text を 1 度だけ作る。</summary>
+    /// <summary>KeyValuePair の Key (key が true) か Value の identity。組み込みの型の member で、型の中の名前だけを label に持つ。</summary>
+    public EntityId PairField(bool key)
+    {
+        var id = _ids.Field(_ids.Type(_builtin, "KeyValuePair", 2), key ? "Key" : "Value");
+        if (_labeled.Add(id)) Labels.Member(id, "", key ? "Key" : "Value");
+        return id;
+    }
+
+    /// <summary>TinySystem.Random の object を作る constructor の identity (runtime の object、il-spec §13)。</summary>
+    public EntityId RandomCtor()
+    {
+        var id = _ids.Ctor(_ids.Type(_builtin, "TinySystem.Random", 0), new List<ParamKey>());
+        if (_labeled.Add(id)) Labels.Member(id, "TinySystem.Random", Names.New);
+        return id;
+    }
+
+    /// <summary>method の型の中の text (Names.Method)。export の項と label が同じ text を 1 度だけ作る。</summary>
     public string MethodText(Symbol method)
     {
         string? text;
@@ -162,101 +165,110 @@ public sealed class IlNames
         return text;
     }
 
-    /// <summary>method への参照。program が宣言した operator は operator の名前を持つ。</summary>
-    public IlRef Method(Symbol method)
+    /// <summary>method の identity。program が宣言した operator は operator の名前を label に持つ。</summary>
+    public EntityId Method(Symbol method)
     {
-        IlRef? r;
-        if (_members.TryGetValue(method, out r)) return r;
-        r = new IlRef(IlRefKind.Method, method.Owner, method, Names.Owner(method), MethodText(method));
-        _members[method] = r;
-        return r;
+        var id = Member(method, Names.Owner(method), MethodText(method));
+        Labels.Short(id, Names.Short(method));
+        return id;
     }
 
-    /// <summary>property の get accessor への参照。</summary>
-    public IlRef Getter(Symbol property)
+    /// <summary>property の get accessor の identity。</summary>
+    public EntityId Getter(Symbol property)
     {
-        IlRef? r;
-        if (_getters.TryGetValue(property, out r)) return r;
-        r = new IlRef(IlRefKind.Getter, property.Owner, property, Names.Owner(property), Names.Getter(property));
-        _getters[property] = r;
-        return r;
+        var id = _ids.Getter(Member(property, Names.Owner(property), Names.Member(property)));
+        if (_labeled.Add(id)) Labels.Member(id, Names.Owner(property), Names.Getter(property));
+        return id;
     }
 
-    /// <summary>property の set accessor への参照。</summary>
-    public IlRef Setter(Symbol property)
+    /// <summary>property の set accessor の identity。</summary>
+    public EntityId Setter(Symbol property)
     {
-        IlRef? r;
-        if (_setters.TryGetValue(property, out r)) return r;
-        r = new IlRef(IlRefKind.Setter, property.Owner, property, Names.Owner(property), Names.Setter(property));
-        _setters[property] = r;
-        return r;
+        var id = _ids.Setter(Member(property, Names.Owner(property), Names.Member(property)));
+        if (_labeled.Add(id)) Labels.Member(id, Names.Owner(property), Names.Setter(property));
+        return id;
     }
 
-    /// <summary>型 t の新しい object を作る constructor への参照 (IlNewObj)。ctor が null か record の positional なら、型が宣言なしに持つ constructor。</summary>
-    public IlRef New(TypeDeclSym t, Symbol? ctor)
+    /// <summary>型 t の新しい object を作る constructor の identity (IlNewObj)。ctor が null か record の positional なら、型が宣言なしに持つ constructor。</summary>
+    public EntityId New(TypeDeclSym t, Symbol? ctor)
     {
         if (ctor != null && ctor.Kind == SymKind.Ctor && !ctor.IsPositional && !t.IsStruct) return Ctor(t, ctor);
-        return Made(_news, t, IlRefKind.Constructor, Names.New);
+        // Of a struct, the zero value: a function apart from the constructor the struct has without declaring one (StructCtor)
+        if (t.IsStruct) return Made(_ids.Method(t.Id, Names.ZeroValue, 0, new List<ParamKey>()), Names.Type(t), Names.New);
+        return Made(t, ctor, Names.New);
     }
 
-    /// <summary>struct t の値を作る constructor (型の関数) への参照。ctor が null か record の positional なら、型が宣言なしに持つ constructor。</summary>
-    public IlRef StructCtor(TypeDeclSym t, Symbol? ctor)
+    /// <summary>struct t の値を作る constructor (型の関数) の identity。ctor が null か record の positional なら、型が宣言なしに持つ constructor。</summary>
+    public EntityId StructCtor(TypeDeclSym t, Symbol? ctor)
     {
         if (ctor != null && ctor.Kind == SymKind.Ctor && !ctor.IsPositional) return Ctor(t, ctor);
-        return Made(_ctors, t, IlRefKind.Constructor, Names.StructCtor);
+        return Made(t, ctor, Names.StructCtor);
     }
 
-    /// <summary>record class か struct の t の、member ごとの等価 (型の関数 op_Equality) への参照。等価を名指された型は、名指された順に Compared に残る。</summary>
-    public IlRef Equality(TypeDeclSym t)
+    /// <summary>record class か struct の t の、member ごとの等価 (型の関数 op_Equality) の identity。等価を名指された型は、名指された順に Compared に残る。</summary>
+    public EntityId Equality(TypeDeclSym t)
     {
-        if (!_equalities.ContainsKey(t)) Compared.Add(t);
-        return Made(_equalities, t, IlRefKind.Equality, Names.Equality);
+        EntityId? id;
+        if (_equalities.TryGetValue(t, out id)) return id;
+        Compared.Add(t);
+        id = Comparison(t, Names.Equality);
+        _equalities[t] = id;
+        return id;
     }
 
-    /// <summary>t の、member のどれかが違うか (型の関数 op_Inequality) への参照。</summary>
-    public IlRef Inequality(TypeDeclSym t)
+    /// <summary>t の、member のどれかが違うか (型の関数 op_Inequality) の identity。</summary>
+    public EntityId Inequality(TypeDeclSym t)
     {
-        if (!_equalities.ContainsKey(t)) Equality(t);
-        return Made(_inequalities, t, IlRefKind.Inequality, Names.Inequality);
+        Equality(t);
+        return Comparison(t, Names.Inequality);
+    }
+
+    // The equality member name of t: a static method that takes two values of t
+    private EntityId Comparison(TypeDeclSym t, string name)
+    {
+        var self = new ParamKey(t.SelfType().Id, ParamMode.Value);
+        var parameters = new List<ParamKey>();
+        parameters.Add(self);
+        parameters.Add(self);
+        var id = _ids.Method(t.Id, name, 0, parameters);
+        if (_labeled.Add(id)) Labels.Member(id, Names.Type(t), name);
+        return id;
     }
 
     /// <summary>等価の member を名指された型 (record class と struct)、名指された順。export がその member を作る。</summary>
     public readonly List<TypeDeclSym> Compared = new List<TypeDeclSym>();
 
-    /// <summary>型への参照。名前は export の項の名前。</summary>
-    public IlRef TypeRef(TypeDeclSym t)
+    /// <summary>型の identity。label は export の項の名前と C# の表示。--ref の interface は項を持たず、host が知る C# の表示を名前にする。</summary>
+    public EntityId TypeRef(TypeDeclSym t)
     {
-        IlRef? r;
-        if (_typeRefs.TryGetValue(t, out r)) return r;
-        var name = Names.Type(t);
-        r = new IlRef(IlRefKind.Type, t, null, name, name);
-        _typeRefs[t] = r;
-        return r;
+        if (Labels.Has(t.Id)) return t.Id;
+        var shown = Names.TypeDisplayPlain(t.SelfType());
+        Labels.Type(t.Id, t.IsRef && t.IsInterface ? shown : Names.Type(t), shown);
+        return t.Id;
     }
 
     // A constructor the type t declares
-    private IlRef Ctor(TypeDeclSym t, Symbol ctor)
+    private EntityId Ctor(TypeDeclSym t, Symbol ctor)
     {
-        IlRef? r;
-        if (_members.TryGetValue(ctor, out r)) return r;
-        r = new IlRef(IlRefKind.Constructor, t, ctor, Names.Type(t), Names.Ctor(ctor));
-        _members[ctor] = r;
-        return r;
+        var id = ctor.Id!;
+        if (_labeled.Add(id)) Labels.Member(id, Names.Type(t), Names.Ctor(ctor));
+        return id;
     }
 
-    // A function the type t has without declaring it, named name in t
-    private static IlRef Made(Dictionary<TypeDeclSym, IlRef> made, TypeDeclSym t, IlRefKind kind, string name)
+    // The constructor the type t has without declaring it (named name in t): the positional one of a record, or the one without parameters
+    private EntityId Made(TypeDeclSym t, Symbol? ctor, string name)
     {
-        IlRef? r;
-        if (made.TryGetValue(t, out r)) return r;
-        r = new IlRef(kind, t, null, Names.Type(t), name);
-        made[t] = r;
-        return r;
+        var id = ctor != null && ctor.Id != null ? ctor.Id : _ids.Ctor(t.Id, new List<ParamKey>());
+        if (_labeled.Add(id)) Labels.Member(id, Names.Type(t), name);
+        return id;
     }
 
-    /// <summary>symbol を持たない参照: export の項の名前から backend が組み立てる node と、symbol table なしに IL を組み立てるテストのためのもの。</summary>
-    public static IlRef Named(IlRefKind kind, string owner, string name)
+    /// <summary>export が自分で作る項 (top-level の文の型と Main、等価の member) の identity を、label と一緒に作る。</summary>
+    public EntityId Made(EntityId id, string owner, string name)
     {
-        return new IlRef(kind, null, null, owner, name);
+        if (_labeled.Add(id)) Labels.Member(id, owner, name);
+        return id;
     }
+
+    public Identity Ids => _ids;
 }

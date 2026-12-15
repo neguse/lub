@@ -60,10 +60,10 @@ public class IlNullCheckTests
     {
         foreach (var c in export.Classes)
         {
-            if (c.Name != owner) continue;
+            if (export.Labels.Name(c.Id) != owner) continue;
             foreach (var m in c.Methods)
             {
-                if (m.CsName == method) return IlNodes.Dump(m.Body);
+                if (export.Labels.ShortName(m.Id) == method) return IlNodes.Dump(m.Body, export.Labels);
             }
         }
         throw new Xunit.Sdk.XunitException("no method " + owner + "." + method);
@@ -175,10 +175,10 @@ public class IlNullCheckTests
         var export = Exported();
         foreach (var c in export.Classes)
         {
-            if (c.Name != "P") continue;
+            if (export.Labels.Name(c.Id) != "P") continue;
             foreach (var m in c.Methods)
             {
-                if (m.CsName != "Call") continue;
+                if (export.Labels.ShortName(m.Id) != "Call") continue;
                 var ret = (IlReturn)m.Body!.Stats[0];
                 var invoke = (IlInvoke)ret.Value!;
                 m.Body = new IlBlock(new List<IlStat> { ret with { Value = invoke with { Recv = ((IlNonNull)invoke.Recv).E } } });
@@ -193,10 +193,10 @@ public class IlNullCheckTests
         var export = Exported();
         foreach (var c in export.Classes)
         {
-            if (c.Name != "P") continue;
+            if (export.Labels.Name(c.Id) != "P") continue;
             foreach (var m in c.Methods)
             {
-                if (m.CsName != "Read") continue;
+                if (export.Labels.ShortName(m.Id) != "Read") continue;
                 var ret = (IlReturn)m.Body!.Stats[0];
                 var field = (IlField)ret.Value!;
                 var unchecked_ = field with { Recv = ((IlNonNull)field.Recv).E };

@@ -28,33 +28,36 @@ public static class IlTypeCheck
     private static void WalkProgram(ExportResult program, bool operands, List<string> found)
     {
         var w = new IlPlaceWalk(program, operands, found);
+        var l = program.Labels;
         foreach (var c in program.Classes)
         {
-            foreach (var f in c.Fields) WalkField(w, f, c.Name);
-            foreach (var m in c.Methods) WalkMethod(w, m, c.Name);
-            foreach (var ctor in c.Ctors) WalkCtor(w, ctor, c.Name, c.BaseName);
+            var owner = l.Name(c.Id);
+            foreach (var f in c.Fields) WalkField(w, f, owner, l);
+            foreach (var m in c.Methods) WalkMethod(w, m, owner, l);
+            foreach (var ctor in c.Ctors) WalkCtor(w, ctor, owner, c.Base, l);
         }
         foreach (var s in program.Structs)
         {
-            foreach (var f in s.Fields) WalkField(w, f, s.Name);
-            foreach (var f in s.StaticFields) WalkField(w, f, s.Name);
-            foreach (var m in s.Methods) WalkMethod(w, m, s.Name);
-            foreach (var ctor in s.Ctors) WalkCtor(w, ctor, s.Name, null);
+            var owner = l.Name(s.Id);
+            foreach (var f in s.Fields) WalkField(w, f, owner, l);
+            foreach (var f in s.StaticFields) WalkField(w, f, owner, l);
+            foreach (var m in s.Methods) WalkMethod(w, m, owner, l);
+            foreach (var ctor in s.Ctors) WalkCtor(w, ctor, owner, null, l);
         }
     }
 
-    private static void WalkField(IlPlaceWalk w, ExField f, string owner)
+    private static void WalkField(IlPlaceWalk w, ExField f, string owner, Labels l)
     {
         // The initial value is what the body of the field returns
-        w.Where = owner + "." + f.Name;
+        w.Where = owner + "." + l.Name(f.Id);
         w.Returns = f.Type;
         w.Walk(f.Init);
         w.Returns = null;
     }
 
-    private static void WalkMethod(IlPlaceWalk w, ExMethod m, string owner)
+    private static void WalkMethod(IlPlaceWalk w, ExMethod m, string owner, Labels l)
     {
-        w.Where = owner + "." + m.Name;
+        w.Where = owner + "." + l.Name(m.Id);
         w.Returns = m.ReturnType;
         w.Walk(m.Body);
         w.Returns = null;
@@ -65,12 +68,12 @@ public static class IlTypeCheck
         }
     }
 
-    private static void WalkCtor(IlPlaceWalk w, ExCtor ctor, string owner, string? baseName)
+    private static void WalkCtor(IlPlaceWalk w, ExCtor ctor, string owner, EntityId? baseType, Labels l)
     {
-        w.Where = owner + "." + ctor.Name;
+        w.Where = owner + "." + l.Name(ctor.Id);
         w.Returns = null;
         w.Walk(ctor.Body);
-        if (baseName != null) w.BaseArguments(baseName, ctor.BaseArgs);
+        if (baseType != null) w.BaseArguments(baseType, ctor.BaseArgs);
         foreach (var a in ctor.BaseArgs) w.Walk(a);
         for (int i = 0; i < ctor.ParameterDefaults.Count; i++)
         {
@@ -89,25 +92,32 @@ public static class IlTypeCheck
 
     private static bool IsBool(IlType? t) => t != null && t.Kind == IlTypeKind.Bool;
 
-    private static string Show(IlType? t) => t == null ? "null" : t.Text;
+    private static string Show(IlType? t, Labels labels) => t == null ? "null" : IlType.Text(t, labels);
 
     // ---- Places. The value that goes to a place has the type of the place: the builder puts the conversion in the IL ----
 
     private static bool IsNullableValue(IlType? t) => t != null && t.IsNullableValue;
 
-    internal static string? PlaceRule(IlType? place, IlExpr? value)
+    // Whether value can go to a place of type place as it is
+    private static bool Fits(IlType? place, IlExpr? value)
     {
-        if (place == null || value == null || value.Ty == null) return null;
+        if (place == null || value == null || value.Ty == null) return true;
         // A closure and a method group take the delegate type of their place
-        if (value is IlMakeClosure || value is IlMethodGroup) return null;
-        if (Same(place, value.Ty)) return null;
+        if (value is IlMakeClosure || value is IlMethodGroup) return true;
+        return Same(place, value.Ty);
+    }
+
+    internal static string? PlaceRule(IlType? place, IlExpr? value, Labels labels)
+    {
+        if (Fits(place, value)) return null;
+        var given = value!.Ty!;
         // `T` goes to a `T?` place through IlNullableWrap
-        if (IsNullableValue(place) && !IsNullableValue(value.Ty)) return Show(value.Ty) + " goes to a place of " + Show(place) + " without a wrap";
+        if (IsNullableValue(place) && !IsNullableValue(given)) return Show(given, labels) + " goes to a place of " + Show(place, labels) + " without a wrap";
         // IlUpcast converts to a wider type (a box for a value), IlAs to a narrower one
-        var to = WithoutAnnotation(place);
+        var to = WithoutAnnotation(place!);
         if (to.Kind == IlTypeKind.Object || to.Kind == IlTypeKind.Interface || to.Kind == IlTypeKind.HostInterface || to.Kind == IlTypeKind.Class || to.Kind == IlTypeKind.String)
-            return Show(value.Ty) + " goes to a place of " + Show(place) + " without a conversion";
-        return Show(value.Ty) + " goes to a place of " + Show(place);
+            return Show(given, labels) + " goes to a place of " + Show(place, labels) + " without a conversion";
+        return Show(given, labels) + " goes to a place of " + Show(place, labels);
     }
 
     // ---- Where a null is looked for ----
@@ -144,50 +154,50 @@ public static class IlTypeCheck
     }
 
     // The operands the other nodes take
-    internal static string? NodeRule(object node)
+    internal static string? NodeRule(object node, Labels labels)
     {
         switch (node)
         {
-            case IlCall call: return BuiltinRule(call);
-            case IlField field: return NeedsCheck(field.Recv) ? "field " + field.Field.Name + " of " + Show(field.Recv.Ty) + " that is not checked for null" : null;
-            case IlNonNull check: return IsReference(check.E) ? null : "IlNonNull of " + Show(check.E.Ty);
-            case IlLiftedBin lifted: return NullableOperand(lifted.L) && NullableOperand(lifted.R) ? LiftedBinaryRule(lifted) : "operands of a lifted operation are not T?";
-            case IlLiftedUn lifted: return NullableOperand(lifted.E) ? LiftedUnaryRule(lifted) : "operand of a lifted operation is not T?";
+            case IlCall call: return BuiltinRule(call, labels);
+            case IlField field: return NeedsCheck(field.Recv) ? "field " + labels.Name(field.Field) + " of " + Show(field.Recv.Ty, labels) + " that is not checked for null" : null;
+            case IlNonNull check: return IsReference(check.E) ? null : "IlNonNull of " + Show(check.E.Ty, labels);
+            case IlLiftedBin lifted: return NullableOperand(lifted.L) && NullableOperand(lifted.R) ? LiftedBinaryRule(lifted, labels) : "operands of a lifted operation are not T?";
+            case IlLiftedUn lifted: return NullableOperand(lifted.E) ? LiftedUnaryRule(lifted, labels) : "operand of a lifted operation is not T?";
             case IlNullableHasValue has: return NullableOperand(has.E) ? null : "operand of IlNullableHasValue is not T?";
             case IlNullableValue value: return NullableOperand(value.E) ? null : "operand of IlNullableValue is not T?";
             case IlNullableGetOrDefault get: return NullableOperand(get.E) ? null : "operand of IlNullableGetOrDefault is not T?";
-            case IlTernary ternary: return IsBool(ternary.Cond.Ty) ? null : "condition is " + Show(ternary.Cond.Ty);
+            case IlTernary ternary: return IsBool(ternary.Cond.Ty) ? null : "condition is " + Show(ternary.Cond.Ty, labels);
             case IlIf branch:
                 foreach (var arm in branch.Arms)
                 {
-                    if (!IsBool(arm.Cond.Ty)) return "condition is " + Show(arm.Cond.Ty);
+                    if (!IsBool(arm.Cond.Ty)) return "condition is " + Show(arm.Cond.Ty, labels);
                 }
                 return null;
-            case IlIndex index: return IndexRule(index);
-            case IlLen len: return IsSequence(len.E.Ty) || IsKind(len.E.Ty, IlTypeKind.String) ? null : "length of " + Show(len.E.Ty);
+            case IlIndex index: return IndexRule(index, labels);
+            case IlLen len: return IsSequence(len.E.Ty) || IsKind(len.E.Ty, IlTypeKind.String) ? null : "length of " + Show(len.E.Ty, labels);
             case IlIsType test:
-                if (!IsReference(test.E)) return "IlIsType of " + Show(test.E.Ty);
+                if (!IsReference(test.E)) return "IlIsType of " + Show(test.E.Ty, labels);
                 return IsKind(test.Target, IlTypeKind.Class) || IsKind(test.Target, IlTypeKind.Interface) || IsKind(test.Target, IlTypeKind.HostInterface) || test.Target.IsTypedCollection
-                    ? null : "IlIsType as " + Show(test.Target);
-            case IlCast cast: return IsReference(cast.E) ? null : "IlCast of " + Show(cast.E.Ty);
-            case IlAs narrowed: return IsReference(narrowed.E) ? null : "IlAs of " + Show(narrowed.E.Ty);
-            case IlRefCast cast: return IsReference(cast.Value) ? null : "IlRefCast of " + Show(cast.Value.Ty);
+                    ? null : "IlIsType as " + Show(test.Target, labels);
+            case IlCast cast: return IsReference(cast.E) ? null : "IlCast of " + Show(cast.E.Ty, labels);
+            case IlAs narrowed: return IsReference(narrowed.E) ? null : "IlAs of " + Show(narrowed.E.Ty, labels);
+            case IlRefCast cast: return IsReference(cast.Value) ? null : "IlRefCast of " + Show(cast.Value.Ty, labels);
             case IlNumericConvert convert:
                 var from = convert.Value.Ty;
                 if (from != null && from.IsNullableValue) from = from.Elem;
-                return IsNumber(from) || IsKind(from, IlTypeKind.Object) ? null : "IlNumericConvert of " + Show(convert.Value.Ty);
+                return IsNumber(from) || IsKind(from, IlTypeKind.Object) ? null : "IlNumericConvert of " + Show(convert.Value.Ty, labels);
             case IlDynCall dyn:
-                if (!IsKind(dyn.Callee.Ty, IlTypeKind.Func)) return "call of " + Show(dyn.Callee.Ty);
-                return CallNeedsCheck(dyn.Callee) ? "call of a " + Show(dyn.Callee.Ty) + " that is not checked for null" : null;
-            case IlInvoke invoke: return CallNeedsCheck(invoke.Recv) ? "call of " + invoke.Method.Name + " on a " + Show(invoke.Recv.Ty) + " that is not checked for null" : null;
+                if (!IsKind(dyn.Callee.Ty, IlTypeKind.Func)) return "call of " + Show(dyn.Callee.Ty, labels);
+                return CallNeedsCheck(dyn.Callee) ? "call of a " + Show(dyn.Callee.Ty, labels) + " that is not checked for null" : null;
+            case IlInvoke invoke: return CallNeedsCheck(invoke.Recv) ? "call of " + labels.Name(invoke.Method) + " on a " + Show(invoke.Recv.Ty, labels) + " that is not checked for null" : null;
             case IlClone clone:
-                if (!IsKind(clone.E.Ty, IlTypeKind.Class)) return "clone of " + Show(clone.E.Ty);
-                return NeedsCheck(clone.E) ? "clone of a " + Show(clone.E.Ty) + " that is not checked for null" : null;
-            case IlNullableWrap wrap: return IsValue(wrap.Type) ? null : "IlNullableWrap of " + Show(wrap.Type);
+                if (!IsKind(clone.E.Ty, IlTypeKind.Class)) return "clone of " + Show(clone.E.Ty, labels);
+                return NeedsCheck(clone.E) ? "clone of a " + Show(clone.E.Ty, labels) + " that is not checked for null" : null;
+            case IlNullableWrap wrap: return IsValue(wrap.Type) ? null : "IlNullableWrap of " + Show(wrap.Type, labels);
             case IlStructCopy copy:
                 if (copy.E.Ty == null) return "copy of null";
                 var copied = copy.Nullable && copy.E.Ty.IsNullableValue ? copy.E.Ty.Elem : copy.E.Ty;
-                return copied.Kind == IlTypeKind.Struct || copied.Kind == IlTypeKind.KeyValuePair ? null : "copy of " + Show(copy.E.Ty);
+                return copied.Kind == IlTypeKind.Struct || copied.Kind == IlTypeKind.KeyValuePair ? null : "copy of " + Show(copy.E.Ty, labels);
         }
         return null;
     }
@@ -212,28 +222,28 @@ public static class IlTypeCheck
 
     private static IlType? Inner(IlExpr e) => e.Ty != null && e.Ty.IsNullableValue ? e.Ty.Elem : null;
 
-    private static string? LiftedUnaryRule(IlLiftedUn lifted)
+    private static string? LiftedUnaryRule(IlLiftedUn lifted, Labels labels)
     {
         var inner = Inner(lifted.E);
         bool fits = lifted.Op == IlUnOp.Not ? IsBool(inner) : lifted.Op == IlUnOp.BitNot ? IsInteger(inner) : IsNumber(inner);
-        return fits ? null : "lifted " + IlNodes.IlUnOpName(lifted.Op) + " of " + Show(lifted.E.Ty);
+        return fits ? null : "lifted " + IlNodes.IlUnOpName(lifted.Op) + " of " + Show(lifted.E.Ty, labels);
     }
 
-    private static string? LiftedBinaryRule(IlLiftedBin lifted)
+    private static string? LiftedBinaryRule(IlLiftedBin lifted, Labels labels)
     {
         if (lifted.Op != IlLiftedOp.And && lifted.Op != IlLiftedOp.Or) return null;
         bool left = lifted.L.Ty == null || IsBool(Inner(lifted.L));
         bool right = lifted.R.Ty == null || IsBool(Inner(lifted.R));
-        return left && right ? null : "operands of lifted " + IlNodes.IlLiftedOpName(lifted.Op) + " are not bool? (" + Show(lifted.L.Ty) + ", " + Show(lifted.R.Ty) + ")";
+        return left && right ? null : "operands of lifted " + IlNodes.IlLiftedOpName(lifted.Op) + " are not bool? (" + Show(lifted.L.Ty, labels) + ", " + Show(lifted.R.Ty, labels) + ")";
     }
 
-    private static string? IndexRule(IlIndex index)
+    private static string? IndexRule(IlIndex index, Labels labels)
     {
         var recv = index.Recv.Ty;
         if (recv == null) return "index of null";
         recv = WithoutAnnotation(recv);
-        if (recv.Kind == IlTypeKind.Array) return IsInteger(index.Idx.Ty) ? null : "index is " + Show(index.Idx.Ty);
-        return "index of " + Show(recv);
+        if (recv.Kind == IlTypeKind.Array) return IsInteger(index.Idx.Ty) ? null : "index is " + Show(index.Idx.Ty, labels);
+        return "index of " + Show(recv, labels);
     }
 
     // An operand of a nullable operation is a `T?` of a value type, or the null literal
@@ -248,8 +258,8 @@ public static class IlTypeCheck
         a = WithoutAnnotation(a);
         b = WithoutAnnotation(b);
         if (a.Kind != b.Kind) return false;
-        // A type with parts is the same when its parts are: the display name carries the annotations of the parts
-        if (a.Args.Count == 0 && a.Ret == null && b.Args.Count == 0 && b.Ret == null) return a.Text == b.Text;
+        // A type with parts is the same when its parts are, and a type without parts when it is the same declaration (or the same built-in kind)
+        if (a.Args.Count == 0 && a.Ret == null && b.Args.Count == 0 && b.Ret == null) return a.Def == b.Def;
         if (a.Args.Count != b.Args.Count) return false;
         for (int i = 0; i < a.Args.Count; i++)
         {
@@ -259,20 +269,20 @@ public static class IlTypeCheck
         return Same(a.Ret, b.Ret);
     }
 
-    internal static string? UnaryRule(IlUn u)
+    internal static string? UnaryRule(IlUn u, Labels labels)
     {
         var t = u.E.Ty;
         switch (u.Op)
         {
-            case IlUnOp.Neg: return IsNumber(t) ? null : "negation of " + Show(t);
-            case IlUnOp.Not: return IsBool(t) ? null : "logical not of " + Show(t);
-            case IlUnOp.BitNot: return IsInteger(t) ? null : "bitwise not of " + Show(t);
-            case IlUnOp.ToFloat: return IsInteger(t) ? null : "conversion to float of " + Show(t);
+            case IlUnOp.Neg: return IsNumber(t) ? null : "negation of " + Show(t, labels);
+            case IlUnOp.Not: return IsBool(t) ? null : "logical not of " + Show(t, labels);
+            case IlUnOp.BitNot: return IsInteger(t) ? null : "bitwise not of " + Show(t, labels);
+            case IlUnOp.ToFloat: return IsInteger(t) ? null : "conversion to float of " + Show(t, labels);
         }
         return null;
     }
 
-    internal static string? BinaryRule(IlBin b)
+    internal static string? BinaryRule(IlBin b, Labels labels)
     {
         var l = b.L.Ty;
         var r = b.R.Ty;
@@ -288,25 +298,25 @@ public static class IlTypeCheck
             case IlBinOp.Gt:
             case IlBinOp.Ge:
                 // Both are integers or both are floats: an int that meets a float is converted in the IL
-                return IsInteger(l) && IsInteger(r) || IsFloat(l) && IsFloat(r) ? null : "operands of " + IlNodes.IlBinOpName(b.Op) + " are not two integers or two floats (" + Show(l) + ", " + Show(r) + ")";
+                return IsInteger(l) && IsInteger(r) || IsFloat(l) && IsFloat(r) ? null : "operands of " + IlNodes.IlBinOpName(b.Op) + " are not two integers or two floats (" + Show(l, labels) + ", " + Show(r, labels) + ")";
             case IlBinOp.And:
             case IlBinOp.Or:
-                return IsBool(l) && IsBool(r) ? null : "operands of " + IlNodes.IlBinOpName(b.Op) + " are not bool (" + Show(l) + ", " + Show(r) + ")";
+                return IsBool(l) && IsBool(r) ? null : "operands of " + IlNodes.IlBinOpName(b.Op) + " are not bool (" + Show(l, labels) + ", " + Show(r, labels) + ")";
             case IlBinOp.Concat:
-                return IsKind(l, IlTypeKind.String) && IsKind(r, IlTypeKind.String) ? null : "operands of Concat are not strings (" + Show(l) + ", " + Show(r) + ")";
+                return IsKind(l, IlTypeKind.String) && IsKind(r, IlTypeKind.String) ? null : "operands of Concat are not strings (" + Show(l, labels) + ", " + Show(r, labels) + ")";
             case IlBinOp.Eq:
             case IlBinOp.Ne:
                 // null takes the type of the other side. The integer types are one integer
                 if (l == null || r == null) return TakesItsTypeFromItsPlace(l == null ? b.L : b.R) ? null : "operand of " + IlNodes.IlBinOpName(b.Op) + " has no type";
                 // Two values of parts are compared by a function of the IL (Equality.cs), part by part
-                if (OfParts(l)) return "operands of " + IlNodes.IlBinOpName(b.Op) + " are values of parts (" + Show(l) + ")";
-                return Same(l, r) || IsInteger(l) && IsInteger(r) ? null : "operands of " + IlNodes.IlBinOpName(b.Op) + " are of two types (" + Show(l) + ", " + Show(r) + ")";
+                if (OfParts(l)) return "operands of " + IlNodes.IlBinOpName(b.Op) + " are values of parts (" + Show(l, labels) + ")";
+                return Same(l, r) || IsInteger(l) && IsInteger(r) ? null : "operands of " + IlNodes.IlBinOpName(b.Op) + " are of two types (" + Show(l, labels) + ", " + Show(r, labels) + ")";
             case IlBinOp.BitAnd:
             case IlBinOp.BitOr:
             case IlBinOp.BitXor:
             case IlBinOp.Shl:
             case IlBinOp.Shr:
-                return IsInteger(l) && IsInteger(r) ? null : "operands of " + IlNodes.IlBinOpName(b.Op) + " are not integers (" + Show(l) + ", " + Show(r) + ")";
+                return IsInteger(l) && IsInteger(r) ? null : "operands of " + IlNodes.IlBinOpName(b.Op) + " are not integers (" + Show(l, labels) + ", " + Show(r, labels) + ")";
         }
         return null;
     }
@@ -320,7 +330,7 @@ public static class IlTypeCheck
     // ---- Built-in operations: the arguments of a call are the ones its row of BuiltinTable takes ----
 
     /// <summary>組み込みの操作の呼び出しが、その行の引数の種類に合わない所の説明。合えば null。</summary>
-    public static string? BuiltinRule(IlCall call)
+    public static string? BuiltinRule(IlCall call, Labels labels)
     {
         var row = BuiltinTable.Row(call.Op);
         int n = row.Params.Length;
@@ -331,7 +341,7 @@ public static class IlTypeCheck
             if (!Takes(kind, call.Args, i))
             {
                 var given = call.Args[i].Ty;
-                return "argument " + i + " of " + row.Name + " is " + (given == null ? "null" : given.Text) + ", not " + BuiltinTable.ParamName(kind);
+                return "argument " + i + " of " + row.Name + " is " + Show(given, labels) + ", not " + BuiltinTable.ParamName(kind);
             }
         }
         return null;
@@ -407,7 +417,7 @@ public static class IlTypeCheck
         var owner = args[0].Ty;
         if (owner == null) return false;
         owner = Plain(owner);
-        return part < owner.Args.Count && PlaceRule(owner.Args[part], arg) == null;
+        return part < owner.Args.Count && Fits(owner.Args[part], arg);
     }
 
     // A value of parts: a struct (a tuple is one), a KeyValuePair, a Utf8Bytes, or a `T?` of one of these
@@ -447,9 +457,15 @@ internal sealed class IlPlaceWalk
 {
     private readonly bool _operands;
     private readonly List<string> _found;
-    private readonly Dictionary<string, ExClass> _classes = new Dictionary<string, ExClass>();
-    private readonly Dictionary<string, ExStruct> _structs = new Dictionary<string, ExStruct>();
-    private readonly Dictionary<string, ExForeignMethod> _foreign = new Dictionary<string, ExForeignMethod>();
+    // The entries the IL names, by identity: the constructors of the classes, of the structs, the methods (and whether each is of a struct), the functions of the host
+    private readonly Dictionary<EntityId, ExCtor> _classCtors = new Dictionary<EntityId, ExCtor>();
+    private readonly Dictionary<EntityId, ExCtor> _structCtors = new Dictionary<EntityId, ExCtor>();
+    private readonly Dictionary<EntityId, ExMethod> _methods = new Dictionary<EntityId, ExMethod>();
+    private readonly HashSet<EntityId> _structMethods = new HashSet<EntityId>();
+    private readonly Dictionary<EntityId, ExClass> _classes = new Dictionary<EntityId, ExClass>();
+    private readonly Dictionary<EntityId, ExForeignMethod> _foreign = new Dictionary<EntityId, ExForeignMethod>();
+    // The labels of the program, for the text of what is found
+    private readonly Labels _labels;
     public string Where = "";
     // The type a return gives its value to: of the method, of the closure, or of the field a body gives the initial value of. null where a return has no value
     public IlType? Returns;
@@ -462,16 +478,30 @@ internal sealed class IlPlaceWalk
         _walk = x => Walk(x);
         _operands = operands;
         _found = found;
-        foreach (var c in program.Classes) _classes[c.Name] = c;
-        foreach (var s in program.Structs) _structs[s.Name] = s;
-        foreach (var f in program.ForeignMethods) _foreign[f.Name] = f;
+        _labels = program.Labels;
+        foreach (var c in program.Classes)
+        {
+            _classes[c.Id] = c;
+            foreach (var k in c.Ctors) _classCtors[k.Id] = k;
+            foreach (var m in c.Methods) _methods[m.Id] = m;
+        }
+        foreach (var s in program.Structs)
+        {
+            foreach (var k in s.Ctors) _structCtors[k.Id] = k;
+            foreach (var m in s.Methods)
+            {
+                _methods[m.Id] = m;
+                _structMethods.Add(m.Id);
+            }
+        }
+        foreach (var f in program.ForeignMethods) _foreign[f.Id] = f;
     }
 
     public void Place(IlType? place, IlExpr? value, object? shown)
     {
         if (!_operands) return;
-        string? broken = IlTypeCheck.PlaceRule(place, value);
-        if (broken != null) _found.Add(Where + ": " + broken + ": " + IlNodes.Dump(shown));
+        string? broken = IlTypeCheck.PlaceRule(place, value, _labels);
+        if (broken != null) _found.Add(Where + ": " + broken + ": " + IlNodes.Dump(shown, _labels));
     }
 
     public void Walk(object? node)
@@ -480,16 +510,16 @@ internal sealed class IlPlaceWalk
         if (_operands)
         {
             string? broken = null;
-            if (node is IlUn u) broken = IlTypeCheck.UnaryRule(u);
-            if (node is IlBin b) broken = IlTypeCheck.BinaryRule(b);
-            if (broken == null) broken = IlTypeCheck.NodeRule(node);
-            if (broken != null) _found.Add(Where + ": " + broken + ": " + IlNodes.Dump(node));
+            if (node is IlUn u) broken = IlTypeCheck.UnaryRule(u, _labels);
+            if (node is IlBin b) broken = IlTypeCheck.BinaryRule(b, _labels);
+            if (broken == null) broken = IlTypeCheck.NodeRule(node, _labels);
+            if (broken != null) _found.Add(Where + ": " + broken + ": " + IlNodes.Dump(node, _labels));
             Places(node);
         }
         else
         {
             if (node is IlExpr e && e.Ty == null && !IlTypeCheck.TakesItsTypeFromItsPlace(e))
-                _found.Add(Where + ": " + IlNodes.Name(e) + " has no type: " + IlNodes.Dump(e));
+                _found.Add(Where + ": " + IlNodes.Name(e) + " has no type: " + IlNodes.Dump(e, _labels));
             // A local takes its type from its declaration or from its initial value. `_` with neither is a discard
             if (node is IlLocal local && local.Type == null && (local.Init == null ? local.Name != "_" : local.Init.Ty == null))
                 _found.Add(Where + ": local " + local.Name + " has no type");
@@ -517,104 +547,52 @@ internal sealed class IlPlaceWalk
         if (node is IlNullableWrap wrap) Place(wrap.Type, wrap.E, node);
         if (node is IlNullableGetOrDefault orDefault) Place(orDefault.Ty, orDefault.Default, node);
         if (node is IlDynCall dyn && dyn.Callee.Ty != null && dyn.Callee.Ty.Kind == IlTypeKind.Func) Arguments(dyn.Callee.Ty.Args, dyn.Args, 0, node);
-        if (node is IlNewObj creation && _classes.ContainsKey(creation.Ctor.Owner))
+        if (node is IlNewObj creation && _classCtors.ContainsKey(creation.Ctor))
         {
-            var ctor = CtorOf(_classes[creation.Ctor.Owner].Ctors, creation.Ctor.Name);
-            if (ctor != null) Arguments(ctor.ParameterTypes, creation.Args, 0, node);
+            Arguments(_classCtors[creation.Ctor].ParameterTypes, creation.Args, 0, node);
         }
         if (node is IlStaticCall call) StaticCall(call);
-        if (node is IlInvoke invoke && invoke.Recv.Ty != null)
+        if (node is IlInvoke invoke && invoke.Recv.Ty != null && _methods.ContainsKey(invoke.Method))
         {
-            var method = MethodOf(Unannotated(invoke.Recv.Ty).Name, invoke.Method.Name);
-            if (method != null) Arguments(method.ParameterTypes, invoke.Args, 0, node);
+            Arguments(_methods[invoke.Method].ParameterTypes, invoke.Args, 0, node);
         }
-        if (node is IlHostCall host && _foreign.ContainsKey(host.Callee.Full))
+        if (node is IlHostCall host && _foreign.ContainsKey(host.Callee))
         {
-            var method = _foreign[host.Callee.Full];
+            var method = _foreign[host.Callee];
             var types = new List<IlType>();
             foreach (var p in method.Parameters) if (!p.IsOut) types.Add(p.Type);
             Arguments(types, host.Args, method.Receiver != null ? 1 : 0, node);
         }
     }
 
-    private static IlType Unannotated(IlType t) => t.Kind == IlTypeKind.Nullable && !t.IsNullableValue ? t.Elem : t;
-
     // Arguments after the first `skip` (a receiver) go to the parameters in order. Fewer arguments than parameters leave the rest to the defaults
     private void Arguments(List<IlType> parameters, List<IlExpr> args, int skip, object shown)
     {
         if (_operands && args.Count - skip > parameters.Count)
-            _found.Add(Where + ": " + (args.Count - skip) + " arguments go to " + parameters.Count + " parameters: " + IlNodes.Dump(shown));
+            _found.Add(Where + ": " + (args.Count - skip) + " arguments go to " + parameters.Count + " parameters: " + IlNodes.Dump(shown, _labels));
         for (int i = 0; i + skip < args.Count && i < parameters.Count; i++) Place(parameters[i], args[i + skip], shown);
     }
 
     private void StaticCall(IlStaticCall call)
     {
-        if (_structs.ContainsKey(call.Callee.Owner))
+        if (_structCtors.ContainsKey(call.Callee))
         {
-            var st = _structs[call.Callee.Owner];
-            var ctor = CtorOf(st.Ctors, call.Callee.Name);
-            if (ctor != null)
-            {
-                Arguments(ctor.ParameterTypes, call.Args, 0, call);
-                return;
-            }
-            foreach (var m in st.Methods)
-            {
-                // A member of a struct takes the receiver first
-                if (m.Name == call.Callee.Name) Arguments(m.ParameterTypes, call.Args, m.IsStatic ? 0 : 1, call);
-            }
+            Arguments(_structCtors[call.Callee].ParameterTypes, call.Args, 0, call);
             return;
         }
-        var method = MethodOf(call.Callee.Owner, call.Callee.Name);
-        if (method != null) Arguments(method.ParameterTypes, call.Args, 0, call);
+        ExMethod? method;
+        if (!_methods.TryGetValue(call.Callee, out method)) return;
+        // A member of a struct takes the receiver first
+        Arguments(method.ParameterTypes, call.Args, _structMethods.Contains(call.Callee) && !method.IsStatic ? 1 : 0, call);
     }
 
-    public void BaseArguments(string baseName, List<IlExpr> args)
+    public void BaseArguments(EntityId baseType, List<IlExpr> args)
     {
-        if (!_classes.ContainsKey(baseName) || _classes[baseName].Ctors.Count == 0) return;
+        if (!_classes.ContainsKey(baseType) || _classes[baseType].Ctors.Count == 0) return;
         for (int i = 0; i < args.Count; i++)
         {
-            var types = _classes[baseName].Ctors[0].ParameterTypes;
+            var types = _classes[baseType].Ctors[0].ParameterTypes;
             if (i < types.Count) Place(types[i], args[i], args[i]);
         }
-    }
-
-    // The type of an instance field of a struct or of a class (looked up through the base classes). null when the program does not declare it
-    private IlType? FieldType(string owner, string name)
-    {
-        if (_structs.ContainsKey(owner))
-        {
-            foreach (var f in _structs[owner].Fields) if (f.Name == name) return f.Type;
-            return null;
-        }
-        if (!_classes.ContainsKey(owner)) return null;
-        var c = _classes[owner];
-        foreach (var f in c.Fields) if (f.Name == name && !f.IsStatic) return f.Type;
-        return c.BaseName != null ? FieldType(c.BaseName, name) : null;
-    }
-
-    private static ExCtor? CtorOf(List<ExCtor> ctors, string name)
-    {
-        foreach (var c in ctors) if (c.Name == name) return c;
-        return null;
-    }
-
-    // The method of a class or of an interface, looked up through the base classes and the inherited interfaces
-    private ExMethod? MethodOf(string owner, string name)
-    {
-        if (!_classes.ContainsKey(owner)) return null;
-        var c = _classes[owner];
-        foreach (var m in c.Methods) if (m.Name == name) return m;
-        if (c.BaseName != null)
-        {
-            var found = MethodOf(c.BaseName, name);
-            if (found != null) return found;
-        }
-        foreach (var i in c.Interfaces)
-        {
-            var found = MethodOf(i, name);
-            if (found != null) return found;
-        }
-        return null;
     }
 }

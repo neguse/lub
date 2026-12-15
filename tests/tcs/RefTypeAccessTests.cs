@@ -38,7 +38,7 @@ public class RefTypeAccessTests
 
         Assert.Empty(result.Diagnostics);
         Assert.Equal(["lub.app.quit", "lub.gfx.size"],
-            result.ForeignMethods.Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal));
+            result.ForeignMethods.Select(m => result.Labels.Full(m.Id)).OrderBy(n => n, StringComparer.Ordinal));
     }
 
     // Segments of a path mapped from a namespace are only lowercased, and are not changed even when spelled the same as a reserved word of another language (End → end).
@@ -52,7 +52,7 @@ public class RefTypeAccessTests
             ["namespace End { public static class Api { public static int Get() { return 0; } } }"]);
 
         Assert.Empty(result.Diagnostics);
-        Assert.Equal("end.api.get", Assert.Single(result.ForeignMethods).Name);
+        Assert.Equal("end.api.get", result.Labels.Full(Assert.Single(result.ForeignMethods).Id));
     }
 
     // A local with the same name as the head of a --ref path (such as hostapi from a namespace) can also be written.
@@ -106,10 +106,11 @@ public class RefTypeAccessTests
         var result = IlExport.Export([source], referenceSources: [refSource]);
 
         Assert.Empty(result.Diagnostics);
-        var status = result.ForeignMethods.Single(m => m.Receiver == "Readback");
-        Assert.EndsWith(".status", status.Name);
-        Assert.Equal("string", status.ReturnType.Text);
-        Assert.Null(result.ForeignMethods.Single(m => m.Name == "gfx.readback").Receiver);
+        var labels = result.Labels;
+        var status = result.ForeignMethods.Single(m => m.Receiver != null && labels.Name(m.Receiver) == "Readback");
+        Assert.EndsWith(".status", labels.Full(status.Id));
+        Assert.Equal("string", Tcs.IlType.Text(status.ReturnType, labels));
+        Assert.Null(result.ForeignMethods.Single(m => labels.Full(m.Id) == "gfx.readback").Receiver);
     }
 
     [Fact]
@@ -138,6 +139,6 @@ public class RefTypeAccessTests
         Assert.Empty(result.Warnings);
         var export = IlExport.Export([source], referenceSources: [refSource]);
         Assert.Empty(export.Diagnostics);
-        Assert.True(export.Classes.Single(c => c.Name == "EventData").IsExternal);
+        Assert.True(export.Classes.Single(c => export.Labels.Name(c.Id) == "EventData").IsExternal);
     }
 }

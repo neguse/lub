@@ -14,7 +14,7 @@ public class IlStaticRefTests
 
     private static IlExpr Returned(ExportResult program)
     {
-        var body = program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!;
+        var body = program.Classes.Single(c => program.Labels.Name(c.Id) == "Holder").Methods.Single(m => program.Labels.ShortName(m.Id) == "F").Body!;
         return IlShape.Returned(body);
     }
 
@@ -102,11 +102,12 @@ public class IlStaticRefTests
     [InlineData("bool", "Char.IsDigit(0)", "Char", "IsDigit(int)", 1)]
     public void CallOfAFunctionOfTheProgramNamesItsOwnerAndMethod(string type, string expr, string owner, string method, int args)
     {
-        var e = Returned(Program(type, expr, Functions));
+        var program = Program(type, expr, Functions);
+        var e = Returned(program);
         while (e is IlStructCopy copy) e = copy.E;
         var call = Assert.IsType<IlStaticCall>(e);
-        Assert.Equal(owner, call.Callee.Owner);
-        Assert.Equal(method, call.Callee.Name);
+        Assert.Equal(owner, program.Labels.Owner(call.Callee));
+        Assert.Equal(method, program.Labels.Name(call.Callee));
         Assert.Equal(args, call.Args.Count);
     }
 
@@ -116,12 +117,12 @@ public class IlStaticRefTests
     public void CallWithoutTheTypeNameIsTheSameNode(string cls, string from, string owner, string method)
     {
         var program = Program("int", "0", Functions);
-        var body = program.Classes.Single(c => c.Name == cls).Methods.Single(m => m.CsName == from).Body!;
+        var body = program.Classes.Single(c => program.Labels.Name(c.Id) == cls).Methods.Single(m => program.Labels.ShortName(m.Id) == from).Body!;
         IlExpr e = IlShape.Returned(body);
         if (e is IlBin sum) e = sum.L;
         var call = Assert.IsType<IlStaticCall>(e);
-        Assert.Equal(owner, call.Callee.Owner);
-        Assert.Equal(method, call.Callee.Name);
+        Assert.Equal(owner, program.Labels.Owner(call.Callee));
+        Assert.Equal(method, program.Labels.Name(call.Callee));
     }
 
     private const string Fields = """
@@ -144,27 +145,29 @@ public class IlStaticRefTests
     [InlineData("float", "Game.Origin.X", "Game.Origin", "X", "float")]
     public void StaticFieldNamesItsOwnerAndHasItsType(string type, string expr, string owner, string name, string ty)
     {
-        var field = Assert.IsType<IlStaticField>(Returned(Program(type, expr, Fields)));
-        Assert.Equal(owner, field.Field.Owner);
-        Assert.Equal(name, field.Field.Name);
-        Assert.Equal(ty, field.Ty!.Text);
+        var program = Program(type, expr, Fields);
+        var field = Assert.IsType<IlStaticField>(Returned(program));
+        Assert.Equal(owner, program.Labels.Owner(field.Field));
+        Assert.Equal(name, program.Labels.Name(field.Field));
+        Assert.Equal(ty, IlType.Text(field.Ty!, program.Labels));
     }
 
     [Fact]
     public void StaticFieldWithoutTheTypeNameIsTheSameNodeAsReadAndAsTarget()
     {
         var program = Program("int", "0", Fields);
-        var body = program.Classes.Single(c => c.Name == "Game.Counter").Methods.Single(m => m.CsName == "Own").Body!;
+        var body = program.Classes.Single(c => program.Labels.Name(c.Id) == "Game.Counter").Methods.Single(m => program.Labels.ShortName(m.Id) == "Own").Body!;
         var assign = body.Stats.OfType<IlAssign>().Single();
-        Assert.Equal("Count", Assert.IsType<IlStaticField>(assign.Target).Field.Name);
-        Assert.Equal("Game.Counter", Assert.IsType<IlStaticField>(Assert.IsType<IlReturn>(body.Stats.Last()).Value).Field.Owner);
+        Assert.Equal("Count", program.Labels.Name(Assert.IsType<IlStaticField>(assign.Target).Field));
+        Assert.Equal("Game.Counter", program.Labels.Owner(Assert.IsType<IlStaticField>(Assert.IsType<IlReturn>(body.Stats.Last()).Value).Field));
     }
 
     [Fact]
     public void CallOfAStaticDelegateFieldCallsTheValueOfTheField()
     {
-        var call = Assert.IsType<IlDynCall>(Returned(Program("int", "Game.Counter.Step(1)", Fields)));
-        Assert.Equal("Step", Assert.IsType<IlStaticField>(Assert.IsType<IlNonNull>(call.Callee).E).Field.Name);
+        var program = Program("int", "Game.Counter.Step(1)", Fields);
+        var call = Assert.IsType<IlDynCall>(Returned(program));
+        Assert.Equal("Step", program.Labels.Name(Assert.IsType<IlStaticField>(Assert.IsType<IlNonNull>(call.Callee).E).Field));
     }
 
     private const string Host = """
@@ -186,7 +189,7 @@ public class IlStaticRefTests
         Assert.Empty(program.Diagnostics);
         var stat = Assert.IsType<IlCallStat>(program.Classes.Single().Methods.Single().Body!.Stats.Single());
         var call = Assert.IsType<IlHostCall>(stat.Call);
-        Assert.Contains(program.ForeignMethods, m => m.Name == call.Callee.Full);
+        Assert.Contains(program.ForeignMethods, m => m.Id == call.Callee);
         Assert.Single(call.Args);
     }
 
@@ -198,7 +201,7 @@ public class IlStaticRefTests
         var calls = new List<IlHostCall>();
         Collect(program.Classes.Single().Methods.Single().Body!, calls);
         var call = Assert.Single(calls);
-        Assert.Contains(program.ForeignMethods, m => m.Name == call.Callee.Full);
+        Assert.Contains(program.ForeignMethods, m => m.Id == call.Callee);
     }
 
     [Fact]
@@ -206,8 +209,8 @@ public class IlStaticRefTests
     {
         var program = Program("int", "Eng.Gfx.Width", "", [Host]);
         var value = Assert.IsType<IlHostValue>(Returned(program));
-        Assert.Contains(program.ForeignValues, v => v.Name == value.Value.Full);
-        Assert.Equal("int", value.Ty!.Text);
+        Assert.Contains(program.ForeignValues, v => v.Id == value.Value);
+        Assert.Equal("int", IlType.Text(value.Ty!, program.Labels));
     }
 
     private static void Collect(object node, List<IlHostCall> into)
@@ -241,8 +244,9 @@ public class IlStaticRefTests
         if (BuiltinTable.Row(op).Params[count - 1] == BuiltinParam.Equality)
         {
             var equality = Assert.IsType<IlMethodGroup>(call.Args[count - 1]);
-            Assert.Equal(IlRefKind.Equality, equality.Method.Kind);
-            Assert.Equal("S", equality.Method.Owner);
+            Assert.Equal(EntityKind.Method, equality.Method.Kind);
+            Assert.Equal(Names.Equality, equality.Method.DeclaredName);
+            Assert.Equal("S", program.Labels.Owner(equality.Method));
         }
     }
 
@@ -301,9 +305,9 @@ public class IlStaticRefTests
             """], referenceSources: [Host]);
         Assert.Empty(program.Diagnostics);
         var types = new HashSet<string> { "Game", "Eng", "Eng.Gfx", "Eng_Gfx", "Gfx", "Holder" };
-        foreach (var c in program.Classes) types.Add(c.Name);
-        foreach (var s in program.Structs) types.Add(s.Name);
-        foreach (var e in program.Enums) types.Add(e);
+        foreach (var c in program.Classes) types.Add(program.Labels.Name(c.Id));
+        foreach (var s in program.Structs) types.Add(program.Labels.Name(s.Id));
+        foreach (var e in program.EnumTypes) types.Add(program.Labels.Name(e.Id));
         var names = new List<string>();
         foreach (var c in program.Classes)
             foreach (var m in c.Methods)

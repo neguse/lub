@@ -8,10 +8,11 @@
 ```csharp
 var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compiler/IlExport.cs)
 // result.Diagnostics: TCS 診断 (非空なら対象プログラムはサブセット外を含む)
+// result.Labels: identity ごとの text (label。下の「entity の参照」)。result.Ids: export を作った session の identity の表
 // result.Classes: List<ExClass>
-//   .Name / .BaseName            — 基底 class。継承は TCS1001 (il-spec §9) なので
-//                                  診断の無いプログラムでは null
-//   .Fields: (Name, Type, IsStatic, Init)  auto property は field として
+//   .Id / .Base                  — 型と基底 class の identity。継承は TCS1001 (il-spec §9) なので
+//                                  診断の無いプログラムでは Base は null
+//   .Fields: (Id, Type, IsStatic, Init)  auto property は field として
 //            現れる。Init は初期値を返す body (文の並びで、最後が値の IlReturn。無ければ null → default 値)
 //   .LayoutHash                  — migration metadata (il-spec §14)。
 //                                  instance field の (名前:型;) 列の Hasher (Compiler/Hash.cs) の hash の先頭 32 bit。
@@ -20,20 +21,20 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 //   .LazyStatics                 — static の初期化を始めでなく、static を初めて読み書きする時に
 //                                  1 度だけ行う型 (C# §15.5.6.2)。static の initializer に定数 (literal の
 //                                  組み合わせ) でないものがあると true。ExStruct も同じ field を持つ
-//   .Methods: (Name, IsStatic, Parameters, Body, ReturnType, ParameterTypes)
+//   .Methods: (Id, IsStatic, Parameters, Body, ReturnType, ParameterTypes)
 //     Body == null は IL 未対応 method (診断構文等)。backend は拒否してよい。
 //     custom property accessor は get_X/set_X 名でここに現れる (T224)
 //     interface の property を自動 property で実装する型の accessor も同じ名前で、本体は field の読み書き。
 //     interface は継承した member も自分の Methods に持つ
-//   .Ctors: explicit constructor (Name/Parameters/ParameterTypes/Body)。空なら
+//   .Ctors: explicit constructor (Id/Parameters/ParameterTypes/Body)。空なら
 //     default 初期化のみ。Body は field default + initializer 適用後に実行。
-//     Name は呼び出しの IlNewObj.Ctor.Name / IlStaticCall の Callee.Name と同じ (型が宣言なしに持つものと record の positional は `new`、宣言したものは `new(int)`)
+//     Id は呼び出しの IlNewObj.Ctor / IlStaticCall の Callee と同じ identity (label の名前は、型が宣言なしに持つものと record の positional が `new`、宣言したものが `new(int)`)
 //   .IsRecord: record class (T243)。positional parameter が Fields の先頭に
 //     並び (base へ渡すだけの parameter は C# 同様に合成しない)、Ctors の 1 つは
 //     それらへの代入 + base 引数。==/!= は構造等価 (backend が field 比較を
 //     生成、型が違えば false)、with は IlClone (実行時型の shallow copy) と member の代入
-//   .Interfaces: 実装する program の interface (継承したものも含む)。export の項の名前
-//   .HostInterfaces: 実装する --ref の module の interface。host での名前
+//   .Interfaces: 実装する program の interface (継承したものも含む) の identity
+//   .HostInterfaces: 実装する --ref の module の interface の identity (label の名前が host での名前)
 //   .HostValue: object が field の前に host の値を持つ (その class か base が --ref の data class。object-model §3)。
 //     型の表の HOST_VALUE の flag になる
 // result.Structs: List<ExStruct> — struct / record struct (il-spec §10)。
@@ -45,8 +46,8 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 //   (static field と static auto property。読み書きは IlStaticField("S", name))
 //   / Ctors (explicit または positional、IlStaticCall("S", "new(float)", args)。positional は `ctor`)
 //   / IsRecord (==/!= は IlStaticCall("S", "op_Equality") / IlStaticCall("S", "op_Inequality")。等価の member は比べる型と全部の record class の Methods にある)
-// result.Enums: enum 名 (hot reload の added field default 判定)
-// result.EnumTypes: List<ExEnum> — enum の定数表 (Name / MemberNames (user の enum は C# の名前、--ref の enum は host の名前) /
+// result.TopLevel: top-level の文の class の identity (無ければ null)
+// result.EnumTypes: List<ExEnum> — enum の定数表 (Id / MemberNames (user の enum は C# の名前、--ref の enum は host の名前) /
 //   MemberValues (int 値))。値を文字列にするときに引く。IL 上の enum の member の参照は値の Int の literal
 //   (Ty は enum の型) で、この表を引かない
 ```
@@ -58,20 +59,22 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 意味論は il-spec の該当節に従う。tcs VM と C の backend が読まない field はそう書く。
 
 型を持つ field (node の Type、ElementType、KeyType、ObjectType、TargetType と、export の field、引数、戻り値の型) は `IlType` (`Compiler/IlType.cs`) である。
-`IlTypes.Type` が検査済みの型 (`TypeSym`) から作り、種類 (`IlTypeKind`) で次を見分ける。
+`IlNames.Type` (`Compiler/IlNames.cs`) が検査済みの型 (`TypeSym`) から作り、種類 (`IlTypeKind`) で次を見分ける。
 
-- 組み込みの型: Void、Int、Float、Bool、String、Object、Char、Byte、UInt、Short、Utf8Bytes、Random。
-- 宣言した型: Class、Struct、Interface、Enum。program の型も `--ref` の型も tuple も同じで、`Name` は export の項 (`ExClass.Name` など) の名前で、型の C# の path (`Game.Player`、`N.Box<int>`。`Compiler/Names.cs` が作る)。
-- HostInterface: `--ref` の module の interface。host が宣言し、export に項は無い。`Name` は host での名前。
+- 組み込みの型: Void、Int、Float、Bool、String、Object、Char、Byte、UInt、Short、UShort、SByte、Utf8Bytes、Random。
+- 宣言した型: Class、Struct、Interface、Enum。program の型も `--ref` の型も tuple も同じで、`Def` は宣言の identity (closed な generic は instance の identity)。型は名前を持たず、export の項の名前と C# の表示 (`Game.Player`、`N.Box<int>`。`Compiler/Names.cs` が作る) は `Def` の label である。
+- HostInterface: `--ref` の module の interface。host が宣言し、export に項は無い。`Def` の label の名前は host での名前。
 - 形のある型: Array、Nullable、List、Dict、HashSet、Queue、KeyValuePair、DictKeys、DictValues、Func。要素や引数は `Args`、戻り値は `Ret`。
-- Named: どの backend にも無い型 (subset の外の double)。backend はそこで止める。
+- Named: どの backend にも無い型 (subset の外の double)。`Def` は組み込みの namespace の型の identity で、label が C# の表示。宣言の symbol が無い型 (診断のある program) は `Def` を持たない。backend はそこで止める。
 
-tcs VM と C は種類と `Name` を自分の型に写し、表示名から型を引かない。
-`IlType.Text` は型の表示名で、layout hash、lambda の本文の指紋、error の message に使う。
-entity (型、field、method、accessor、constructor) を指す node の field は `IlRef` (`Compiler/Il.cs`) で、entity の symbol (型の `TypeDeclSym` と member の `Symbol`、accessor なら property とその役) を持つ。名前の文字列は持たない。
-`IlRef` を作るのは `Compiler/IlNames.cs` だけで、entity ごとに 1 つ作り、text が要る所 (IL の text、C の識別子、tcs VM の module の名前の表) のための名前 (`Owner` は型の export の項の名前、`Name` は member の名前) を、名前の text を作る唯一の module `Compiler/Names.cs` から 1 度だけ得る。method の名前 (text) は `Names.Method` が宣言から決める: C# の名前 (keyword と同じ綴りなら `@` を付ける) と parameter の型 (`Add(int,List<Node>)`、out は `out int`、宣言した型は path、参照型の `?` は付けない)。型がほかに何を宣言しているかには依らないので、overload を足しても元の method の text は変わらない。識別子は `(` を持てないので、同じ型の 2 つの member が同じ text になることは無い。interface の method を実装する method は、その interface の method と同じ text を持つ (型の 1 つの slot である)。closed な generic method は名前の後に型引数を持つ (`Map<int,string>(List<int>)`)。closed な型の member で parameter の型が型 parameter を含むものは、閉じた型の後に宣言の型を持つ (`Put(int:!0)`。`Box<int>` の `Put(T)` と `Put(int)` を分ける)。宣言した constructor は `new(int)` (`new` という名前の method は `@new(int)`)、operator は metadata の名前の `op_Multiply(Vec,float)`。`ExMethod.CsName` は C# の名前で、host が method を名前で引く所 (下) が使う。
-下の表は `IlRef` を、それが指すものの名前で書く。
-型 (`IlType`) の宣言した型と、enum の型を渡す組み込みの呼び出し (`String.FormatEnum` の引数) は、export の項の名前の文字列で型を指す。
+tcs VM と C は種類と `Def` を自分の型に写し、表示名から型を引かない。
+2 つの型が同じかは `IlType.Same` が形と identity で比べる。`IlType.Text(t, labels)` は型の C# の表示で、layout hash、lambda の本文の指紋、error の message に使う。
+
+entity (型、field、method、accessor、constructor、host の関数と値) を指す node の field は `EntityId` (`Compiler/EntityId.cs`) で、`Compiler/Identity.cs` が宣言から決めた entity の identity である。IL と export の項は symbol も名前の文字列も持たない (`src/tcs/shape.py` の il-no-names)。
+identity は session の中で intern するので、backend と IL の検査は export の項を参照の同一性で引く。宣言の無い entity も、宣言が持てない名前の identity を持つ: accessor は property の identity の Getter と Setter、struct の 0 の値は constructor と別の `<new>`、top-level の文の型は `<top-level>`、record と struct の等価は 2 つの値を取る `op_Equality` と `op_Inequality`、組み込みの型の member は組み込みの namespace の型の member。backend が自分で作る項 (C の Utf8Bytes と KeyValuePair の struct) も、export が持つ session の identity の表 (`ExportResult.Ids`) から宣言できない namespace の identity を得る。
+text が要る所 (IL の text、C の識別子、tcs VM の module の名前の表、message) は、export の label の表 (`ExportResult.Labels`、`Compiler/Labels.cs`) を引く。label は参照ではない。IL を作る段 (`Compiler/IlNames.cs`) が entity ごとに 1 度、名前の text を作る唯一の module `Compiler/Names.cs` の text を入れる: member は持ち主 (型の export の項の名前) と型の中の名前、型は export の項の名前と C# の表示である。method の名前 (text) は `Names.Method` が宣言から決める: C# の名前 (keyword と同じ綴りなら `@` を付ける) と parameter の型 (`Add(int,List<Node>)`、out は `out int`、宣言した型は path、参照型の `?` は付けない)。型がほかに何を宣言しているかには依らないので、overload を足しても元の method の text は変わらない。識別子は `(` を持てないので、同じ型の 2 つの member が同じ text になることは無い。interface の method を実装する method は、その interface の method と同じ text を持つ (型の 1 つの slot である)。closed な generic method は名前の後に型引数を持つ (`Map<int,string>(List<int>)`)。closed な型の member で parameter の型が型 parameter を含むものは、閉じた型の後に宣言の型を持つ (`Put(int:!0)`。`Box<int>` の `Put(T)` と `Put(int)` を分ける)。宣言した constructor は `new(int)` (`new` という名前の method は `@new(int)`)、operator は metadata の名前の `op_Multiply(Vec,float)`。method の C# の名前 (`Labels.ShortName`) は、host が method を名前で引く所 (下) が使う。
+下の表は entity を、その label で書く。
+enum の型を渡す組み込みの呼び出し (`String.FormatEnum` の引数) は、export の項の名前の文字列で型を指す。
 
 ### 式 (IlExpr)
 
@@ -142,19 +145,19 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlVar(Name) | local / parameter / receiver (`<this>`)。compiler が作る local は `<t0>` のように `<` を持ち、program の local と同じ名前にならない。型や namespace の名前は入らない (static な参照は `IlStaticCall`、`IlStaticField`、`IlHostCall`、`IlHostValue`、enum の member は `IlLit`) |
 | IlField(Recv, Field) | field place 読み (il-spec §10)。Field は field (auto property と record の positional parameter はその field。KeyValuePair の Key と Value、Utf8Bytes の Length は組み込みの member) への参照。class の field の Recv は IlNonNull を通すか、null にならない式 |
 | IlNonNull(E) | 参照 E の null の検査。null なら fault、そうでなければ E の値 (il-spec §9) |
-| IlStaticField(Field) | program が宣言した型の static field (static auto property も) の place。読みと、代入の target。Field の Owner は型の export の項の名前、Name は field の名前 (`ExField.Name`) |
+| IlStaticField(Field) | program が宣言した型の static field (static auto property も) の place。読みと、代入の target。Field は field の identity で、その項 (`ExField`) が同じ identity を持つ |
 | IlIndex(Recv, Idx) | 配列の要素の place (0 始まりの添字)。List の要素と Dictionary の key の値は組み込みの操作 (`ListGet`、`ListSet`、`DictGet`、`DictSet`) で読み書きする |
 | IlLen(E) | List.Count / 配列の Length |
 | IlBin(Op, L, R) | 型解決済み二項演算 (§4-6)。op は AddNum / Concat / Sub / Mul / DivNum (float の除算) / RemNum (float の剰余) / Eq / Ne / Lt / Le / Gt / Ge / And / Or / BitAnd / BitOr / BitXor / Shl / Shr。整数の除算と剰余は IlCall(IntDiv / IntRem)、float→int cast は IlCall(FloatToInt) (0 方向 truncation)、`(char)x` は IlCall(IntToChar) (0〜255 の外は fault。char / byte と範囲内の定数からの cast には付かない)。And / Or は bool の短絡。Concat は null の string を空の文字列として連結する。Shl / Shr は C# 意味論 (count & 31、Shr は算術。tcs VM は `SHL_I32` / `SHR_I32`、C は `tcs_shl` / `tcs_shr`) |
 | IlUn(Op, E) | Neg / Not / BitNot / ToFloat (ToFloat は IlLiftedUn でだけ使う) |
 | IlTernary(Cond, T, F) | 条件式。tcs VM は分岐と結果の register、C は `?:` |
 | IlCall(Op, Args) | 組み込みの runtime の操作。Op は `BuiltinOp` で、受ける引数と、operation か値を作るだけか (Effect) は `Compiler/BuiltinTable.cs` の行が決める (検査が見る)。主なもの (§13: `Math*`、`String*`、`List*` (`ListAdd`、`ListRemoveAt` は 0 始まりの添字。`ListClear` と `DictClear` は receiver だけを引数に取り、runtime の clear になる)、`Dict*`、`HashSet*`、`Queue*`、`Char*`、`Utf8*`、`Random*` (Random を最初の引数に取る)、`WriteLine` / `WriteLineEmpty` / `Write` (Console.WriteLine / Write)、`GetEnv`、`IntParse` / `FloatParse` (int.Parse / float.Parse)、`CharToString` (char → 1 byte string)、`StringToUpper` / `StringToLower`、`FloatRem` (f32 の %)、`RefEq` (参照の比較)、`GcCollect` (GC.Collect)、`IntDiv`、`IntRem`、`IntToString` / `FloatToString` / `BoolToString` / `ValueToString` (文字列化) など)。数の型で違う runtime の関数になる操作は型ごとの行 (`MathMinInt` / `MathMinFloat`) で、省ける引数を持つ method は行が分かれる (`MathRound` / `MathRoundDigits`、`StringSplit` / `StringSplitWhite`、`ListSort` / `ListSortBy`) |
-| IlStaticCall(Callee, Args) | program が宣言した関数の呼び出し。Callee は method、accessor、struct の constructor、record と struct の等価 (`op_Equality`、`op_Inequality`。compiler が作る static な member) への参照で、Owner は型の export の項の名前 (`ExClass.Name` / `ExStruct.Name`)、Name はその method (`ExMethod.Name`) か constructor (`ExCtor.Name`) の名前。static method と static accessor (`get_X` / `set_X`) は引数だけ、struct の member は receiver を先頭に取る。class の instance method を Owner を決めて呼ぶ形 (文字列化で呼ぶ `ToString` の override) も receiver が先頭。組み込みと同じ名前の型 (`Char`、`Random`) でも program の関数を指す。--ref の型の関数はこの node にならない |
-| IlHostCall(Callee, Args) | host の関数 (--ref の型の method) の呼び出し。Callee.Full (`Owner.Name`) が関数の項の名前 (`ExForeignMethod.Name`)。static method は引数だけ、receiver を持つ method は receiver を先頭に取り、host の実装を直接呼ぶ。out を持つ関数は `IlCallOut` の Call に置く |
-| IlHostValue(Value) | host の値 (--ref の型の static field)。読むたびに host に聞く。Value.Full が値の項の名前 (`ExForeignValue.Name`) |
+| IlStaticCall(Callee, Args) | program が宣言した関数の呼び出し。Callee は method、accessor、struct の constructor、record と struct の等価 (`op_Equality`、`op_Inequality`。compiler が作る static な member) の identity で、その項 (`ExMethod` か `ExCtor`) が同じ identity を持つ。static method と static accessor (`get_X` / `set_X`) は引数だけ、struct の member は receiver を先頭に取る。class の instance method を Owner を決めて呼ぶ形 (文字列化で呼ぶ `ToString` の override) も receiver が先頭。組み込みと同じ名前の型 (`Char`、`Random`) でも program の関数を指す。--ref の型の関数はこの node にならない |
+| IlHostCall(Callee, Args) | host の関数 (--ref の型の method) の呼び出し。Callee は関数の identity で、その項 (`ExForeignMethod`) が同じ identity を持ち、label の `Labels.Full` (`持ち主.名前`) が host での名前。static method は引数だけ、receiver を持つ method は receiver を先頭に取り、host の実装を直接呼ぶ。out を持つ関数は `IlCallOut` の Call に置く |
+| IlHostValue(Value) | host の値 (--ref の型の static field)。読むたびに host に聞く。Value は値の identity で、その項 (`ExForeignValue`) が同じ identity を持ち、label の `Labels.Full` が host での名前 |
 | IlDynCall(Callee, Args) | 値の式 callee (delegate の変数、field、式) の呼び出し。Callee は IlNonNull を通すか、null にならない式 |
 | IlInvoke(Recv, Method, Args) | Method は method か accessor への参照 (Random の method は組み込みの操作の `IlCall`)。インスタンスメソッド (interface の呼び出しは実行時型で解決 §9)。Recv は IlNonNull を通すか、null にならない式 |
-| IlNewObj(Ctor, Args) | class 生成 (§9: default 初期化→ctor)。Ctor は constructor への参照で、Owner が型、Name が constructor の名前 (型が宣言なしに持つものは `new`)。struct は引数の無い zero 値 |
+| IlNewObj(Ctor, Args) | class 生成 (§9: default 初期化→ctor)。Ctor は constructor の identity で、label の持ち主が型、名前が constructor の名前 (型が宣言なしに持つものは `new`)。struct は引数の無い zero 値 (identity は struct の constructor と別の `<new>`) |
 | IlNewList(ElementType) | 新しい空の List。初期化子の要素は、作った List への `ListAdd` の呼び出しになる |
 | IlNewDict(KeyType, ValueType) | 新しい空の Dictionary。初期化子の組は、作った Dictionary への `DictAdd` の呼び出しになる (同じ key が 2 度あれば fault) |
 | IlNewArray(ElementType, Length) | 固定長配列生成 (§11)。要素は ElementType の default 値 (zero、struct の zero 値、null) で、tcs VM と C は zero で初期化する |
@@ -207,5 +210,5 @@ il-spec 付録 A。
 ## 未カバー（backend 側で拒否してよい）
 
 - Body == null の method（診断構文、method group 参照等）
-(2026-07-18 時点で契約は完備: top-level 文は export が作る class (`Result.TopLevelClass`。`TopLevel`) の static な `Main` の本体、entry は `Compiler/IlEntry.cs` が決める (`static void Main()` を持つ class。top-level 文があればそれ)、operator は
+(2026-07-18 時点で契約は完備: top-level 文は export が作る class (`ExportResult.TopLevel`。label は `TopLevel`) の static な `Main` の本体、entry は `Compiler/IlEntry.cs` が決める (`static void Main()` を持つ class。top-level 文があればそれ)、operator は
 `Names.Operator` の名前 (`op_Addition(V,V)`、`op_Multiply(V,float)` のように parameter の型を持つ) の static ExMethod として Methods に現れ、呼び出し箇所は IlStaticCall)

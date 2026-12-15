@@ -86,7 +86,7 @@ public class ObjectInitializerTests
         // A --ref class is a host type and is not emitted as an IL class.
         var export = IlExport.Export([source], referenceSources: [refSource]);
         Assert.Empty(export.Diagnostics);
-        Assert.All(export.Classes.Where(c => c.Name == "Opts"), c => Assert.True(c.IsExternal));
+        Assert.All(export.Classes.Where(c => export.Labels.Name(c.Id) == "Opts"), c => Assert.True(c.IsExternal));
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public class ObjectInitializerTests
         // A --ref class is a host type and is not emitted as an IL class.
         var export = IlExport.Export([source], referenceSources: [refSource]);
         Assert.Empty(export.Diagnostics);
-        Assert.All(export.Classes.Where(c => c.Name == "Opts"), c => Assert.True(c.IsExternal));
+        Assert.All(export.Classes.Where(c => export.Labels.Name(c.Id) == "Opts"), c => Assert.True(c.IsExternal));
     }
 
     // A nested initializer, as in C#, assigns to / calls Add on the existing member (it does not

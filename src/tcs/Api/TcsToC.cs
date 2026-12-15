@@ -73,14 +73,14 @@ public sealed class TcsToC
         return r;
     }
 
-    // Functions the C module exposes to the VM (public static methods of classes and interface methods of the types read from the input as --ref)
-    private List<ExHostFunction> HostSurface()
+    // The export whose HostFunctions are what the C module exposes to the VM (public static methods of classes and interface methods of the types read from the input as --ref)
+    private ExportResult HostSurface()
     {
         var session = new Session("");
         session.ExportOnly = true;
         foreach (var text in Inputs.Texts) session.Add("", text, 1);
         var export = session.Compile().Export;
-        if (export == null) return new List<ExHostFunction>();
-        return export.HostFunctions;
+        if (export == null) return new ExportResult(new Identity(), new Labels());
+        return export;
     }
 }

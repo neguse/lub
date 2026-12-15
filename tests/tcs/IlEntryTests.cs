@@ -58,12 +58,12 @@ public class IlEntryTests
     {
         var program = IlExport.Export(["System.Console.WriteLine(1);\n" + Game]);
         Assert.Empty(program.Diagnostics);
-        Assert.Equal("TopLevel", program.TopLevelClass);
-        var top = program.Classes.Single(c => c.Name == "TopLevel");
+        Assert.Equal("TopLevel", program.Labels.Name(program.TopLevel!));
+        var top = program.Classes.Single(c => program.Labels.Name(c.Id) == "TopLevel");
         var main = top.Methods.Single();
         Assert.True(main.IsStatic);
-        Assert.Equal("Main()", main.Name);
-        Assert.Equal("Main", main.CsName);
+        Assert.Equal("Main()", program.Labels.Name(main.Id));
+        Assert.Equal("Main", program.Labels.ShortName(main.Id));
         Assert.Single(main.Body!.Stats);
         Assert.Equal("TopLevel", IlEntry.Find(program, "", out string error));
         Assert.Equal("", error);

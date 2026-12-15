@@ -107,7 +107,7 @@ public static class VmEmitter
             var fresh = new List<ExField>();
             foreach (var f in o.Statics)
             {
-                if (f.Init != null && added.Contains(o.Name + "\n" + f.Name)) fresh.Add(f);
+                if (f.Init != null && added.Contains(o.Name + "\n" + m.Labels.Name(f.Id))) fresh.Add(f);
             }
             if (fresh.Count == 0) continue;
             string owner = o.Name;
@@ -122,6 +122,7 @@ public static class VmEmitter
     private static ModuleBuilder Build(ExportResult program, string entryClass, List<string> exports, List<string> traces, CFail fail)
     {
         var m = new ModuleBuilder(program, traces, fail);
+        var labels = program.Labels;
         var classes = new List<ExClass>();
         foreach (var c in program.Classes)
         {
@@ -130,9 +131,9 @@ public static class VmEmitter
         foreach (var c in program.Classes)
         {
             // The same goes for --ref stub classes (host data classes have no inheritance either)
-            if (!c.IsInterface && c.BaseName != null)
+            if (!c.IsInterface && c.Base != null)
             {
-                fail.Limit("class inheritance is outside TinyC#" + (c.IsExternal ? " (the --ref class " + c.Name + " has a base class)" : ""));
+                fail.Limit("class inheritance is outside TinyC#" + (c.IsExternal ? " (the --ref class " + labels.Name(c.Id) + " has a base class)" : ""));
                 return m;
             }
         }
@@ -140,7 +141,7 @@ public static class VmEmitter
         // --trace: classes declared in the recorded files (classes with only statics and no methods also become roots of the value tree and of the state snapshot)
         foreach (var c in classes)
         {
-            if (c.File != "" && m.IsTraced(c.File)) m.TraceClass(c.Name);
+            if (c.File != "" && m.IsTraced(c.File)) m.TraceClass(labels.Name(c.Id));
         }
 
         // Static initializers are listed first (the VM runs them in list order). Constant-only types first, lazy types after them
@@ -170,13 +171,13 @@ public static class VmEmitter
         }
         foreach (var c in classes)
         {
-            if (c.Name != entry) continue;
+            if (labels.Name(c.Id) != entry) continue;
             foreach (var x in c.Methods)
             {
-                if (x.Name != "Main()" || !x.IsStatic) continue;
-                var mc = c;
+                if (labels.Name(x.Id) != "Main()" || !x.IsStatic) continue;
+                string mc = labels.Name(c.Id);
                 var main = x;
-                m.Entry = m.Request(Names.Display(mc.Name, "Main()"), def => new FunctionCompiler(m, def, mc.Name).CompileMethod(main));
+                m.Entry = m.Request(Names.Display(mc, "Main()"), def => new FunctionCompiler(m, def, mc).CompileMethod(main));
             }
         }
         foreach (var export in exports)
@@ -192,7 +193,7 @@ public static class VmEmitter
             ExClass? cls = null;
             foreach (var c in classes)
             {
-                if (c.Name == head || c.DisplayName == head)
+                if (labels.Name(c.Id) == head || c.DisplayName == head)
                 {
                     cls = c;
                     break;
@@ -206,10 +207,10 @@ public static class VmEmitter
             string mname = ContractFacts.Sub(export, dot + 1, u.Length);
             foreach (var x in cls.Methods)
             {
-                if (!x.IsStatic || !(mname == "*" || x.CsName == mname || x.Name == mname)) continue;
-                var ec = cls;
+                if (!x.IsStatic || !(mname == "*" || labels.ShortName(x.Id) == mname || labels.Name(x.Id) == mname)) continue;
+                string ec = labels.Name(cls.Id);
                 var method = x;
-                m.Request(Names.Display(ec.Name, method.Name), def => new FunctionCompiler(m, def, ec.Name).CompileMethod(method));
+                m.Request(Names.Display(ec, labels.Name(method.Id)), def => new FunctionCompiler(m, def, ec).CompileMethod(method));
             }
         }
         // Per-module mixing (X-4): instance methods of classes that implement a --ref module's interface are called from the C module
@@ -220,9 +221,9 @@ public static class VmEmitter
             foreach (var x in c.Methods)
             {
                 if (x.IsStatic || x.Body == null) continue;
-                var hc = c;
+                string hc = labels.Name(c.Id);
                 var method = x;
-                m.Request(Names.Display(hc.Name, method.Name), def => new FunctionCompiler(m, def, hc.Name).CompileMethod(method));
+                m.Request(Names.Display(hc, labels.Name(method.Id)), def => new FunctionCompiler(m, def, hc).CompileMethod(method));
             }
         }
         // Reload hooks (hot-reload §8): the instance OnReload and the static OnReload of the entry type
@@ -231,11 +232,11 @@ public static class VmEmitter
         {
             foreach (var x in c.Methods)
             {
-                if (x.Name != "OnReload()") continue;
-                if (x.IsStatic && !(m.Entry >= 0 && m.Functions[m.Entry].Name == Names.Display(c.Name, "Main()"))) continue;
-                var rc = c;
+                if (labels.Name(x.Id) != "OnReload()") continue;
+                if (x.IsStatic && !(m.Entry >= 0 && m.Functions[m.Entry].Name == Names.Display(labels.Name(c.Id), "Main()"))) continue;
+                string rc = labels.Name(c.Id);
                 var method = x;
-                m.Request(Names.Display(rc.Name, method.Name), def => new FunctionCompiler(m, def, rc.Name).CompileMethod(method));
+                m.Request(Names.Display(rc, labels.Name(method.Id)), def => new FunctionCompiler(m, def, rc).CompileMethod(method));
             }
         }
         m.CompilePending();
@@ -269,7 +270,7 @@ public static class VmEmitter
                     if (f.IsStatic || f.Init == null) continue;
                     var field = f;
                     string typeName = name;
-                    m.Request(Names.FieldInit(typeName, field.Name), def => new FunctionCompiler(m, def, typeName).CompileFieldInit(field, positional));
+                    m.Request(Names.FieldInit(typeName, m.Labels.Name(field.Id)), def => new FunctionCompiler(m, def, typeName).CompileFieldInit(field, positional));
                     added = true;
                 }
             }

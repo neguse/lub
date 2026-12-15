@@ -39,7 +39,7 @@ public class TypeTableEntryTests
     private static int ClassFlags(string name)
     {
         var fail = new CFail();
-        var entry = TypeTable.ClassEntry(Exported.Classes.Single(c => c.Name == name), fail);
+        var entry = TypeTable.ClassEntry(Exported.Classes.Single(c => Exported.Labels.Name(c.Id) == name), Exported.Labels, fail);
         Assert.Equal("", fail.Error);
         Assert.Equal(TypeTable.Class, entry.TKind);
         Assert.Equal(name, entry.Name);
@@ -49,7 +49,7 @@ public class TypeTableEntryTests
     private static int StructFlags(string name)
     {
         var fail = new CFail();
-        var entry = TypeTable.StructEntry(Exported.Structs.Single(s => s.Name == name), fail);
+        var entry = TypeTable.StructEntry(Exported.Structs.Single(s => Exported.Labels.Name(s.Id) == name), Exported.Labels, fail);
         Assert.Equal("", fail.Error);
         Assert.Equal(TypeTable.Struct, entry.TKind);
         Assert.Equal(name, entry.Name);
@@ -81,10 +81,10 @@ public class TypeTableEntryTests
     [Fact]
     public void TheHashOfTheLayout_IsTheOneOfTheExport()
     {
-        var plain = Exported.Classes.Single(c => c.Name == "Plain");
+        var plain = Exported.Classes.Single(c => Exported.Labels.Name(c.Id) == "Plain");
         var fail = new CFail();
 
-        Assert.Equal(TypeTable.ParseLayoutHash(plain.LayoutHash, fail), TypeTable.ClassEntry(plain, fail).LayoutHash);
-        Assert.NotEqual(0, TypeTable.ClassEntry(plain, fail).LayoutHash);
+        Assert.Equal(TypeTable.ParseLayoutHash(plain.LayoutHash, fail), TypeTable.ClassEntry(plain, Exported.Labels, fail).LayoutHash);
+        Assert.NotEqual(0, TypeTable.ClassEntry(plain, Exported.Labels, fail).LayoutHash);
     }
 }

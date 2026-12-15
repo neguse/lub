@@ -5,13 +5,17 @@ namespace TinyCs.Tests;
 public class IlExprTypeTests
 {
     // The value of `return <expr>;` in the body of `static <type> F(...)`
-    private static IlExpr Returned(string returnType, string expr, string parameters = "", string declarations = "")
+    private static IlExpr Returned(string returnType, string expr, string parameters = "", string declarations = "") => Returned(returnType, expr, parameters, declarations, out _);
+
+    // The same, and the labels of its export
+    private static IlExpr Returned(string returnType, string expr, string parameters, string declarations, out Labels labels)
     {
         var program = IlExport.Export(["""
             using System.Collections.Generic;
             """ + "\n" + declarations + "\npublic class Holder { public int Field; public static int G(int v) { return v; } public static " + returnType + " F(" + parameters + ") { return " + expr + "; } }"]);
         Assert.Empty(program.Diagnostics);
-        var body = program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!;
+        var body = program.Classes.Single(c => program.Labels.Name(c.Id) == "Holder").Methods.Single(m => program.Labels.ShortName(m.Id) == "F").Body!;
+        labels = program.Labels;
         return IlShape.Returned(body);
     }
 
@@ -29,9 +33,9 @@ public class IlExprTypeTests
     [InlineData("List<float>", "new List<float>()", "", "System.Collections.Generic.List<float>")]
     public void ExpressionCarriesItsCheckedType(string returnType, string expr, string parameters, string type)
     {
-        var e = Returned(returnType, expr, parameters, "public static class Ext { }");
+        var e = Returned(returnType, expr, parameters, "public static class Ext { }", out var labels);
         Assert.NotNull(e.Ty);
-        Assert.Equal(type, e.Ty!.Text);
+        Assert.Equal(type, IlType.Text(e.Ty!, labels));
     }
 
     [Fact]
@@ -46,24 +50,24 @@ public class IlExprTypeTests
         Assert.Empty(program.Diagnostics);
         var value = Assert.IsType<IlReturn>(program.Classes.Single().Methods.Single().Body!.Stats.Last()).Value!;
         var typed = new List<string>();
-        Collect(value, typed);
+        Collect(value, typed, program.Labels);
         Assert.Contains("IlVar:int", typed);
         Assert.Contains("IlVar:float", typed);
         Assert.Contains("IlLit:int", typed);
-        Assert.Equal("float", value.Ty!.Text);
+        Assert.Equal("float", IlType.Text(value.Ty!, program.Labels));
     }
 
-    private static void Collect(object node, List<string> into)
+    private static void Collect(object node, List<string> into, Labels labels)
     {
-        if (node is IlExpr e && e.Ty != null) into.Add(IlNodes.Name(e) + ":" + e.Ty.Text);
-        foreach (var child in IlNodes.Children(node)) Collect(child, into);
+        if (node is IlExpr e && e.Ty != null) into.Add(IlNodes.Name(e) + ":" + IlType.Text(e.Ty, labels));
+        foreach (var child in IlNodes.Children(node)) Collect(child, into, labels);
     }
 
     [Fact]
     public void TypeIsNotPartOfTheDumpText()
     {
-        var e = Returned("int", "x + 1", "int x");
-        Assert.DoesNotContain("int", IlNodes.Dump(e));
+        var e = Returned("int", "x + 1", "int x", "", out var labels);
+        Assert.DoesNotContain("int", IlNodes.Dump(e, labels));
     }
 
     [Fact]
@@ -77,9 +81,9 @@ public class IlExprTypeTests
     public void DoubleValueIsFloat()
     {
         // MathF is not in the subset, and System.Math returns double: the IL value is f32
-        var e = Returned("float", "(float)System.Math.Sqrt(x)", "float x");
+        var e = Returned("float", "(float)System.Math.Sqrt(x)", "float x", "", out var labels);
         var types = new List<string>();
-        Collect(e, types);
+        Collect(e, types, labels);
         Assert.DoesNotContain(types, t => t.EndsWith(":double"));
         Assert.Contains("IlCall:float", types);
     }
@@ -100,7 +104,7 @@ public class IlExprTypeTests
             """]);
         Assert.Empty(program.Diagnostics);
         var typed = new List<string>();
-        foreach (var m in program.Classes.Single(c => c.Name == "Holder").Methods) Collect(m.Body!, typed);
+        foreach (var m in program.Classes.Single(c => program.Labels.Name(c.Id) == "Holder").Methods) Collect(m.Body!, typed, program.Labels);
         Assert.Contains("IlIsPrimType:bool", typed);
         Assert.Contains("IlAs:string", typed);
         // The Add of an element of a set gives a bool, which is dropped
@@ -156,10 +160,10 @@ public class IlExprTypeTests
         var untyped = new List<string>();
         foreach (var c in program.Classes)
             foreach (var m in c.Methods)
-                if (m.Body != null) UntypedCalls(m.Body, untyped);
+                if (m.Body != null) UntypedCalls(m.Body, untyped, program.Labels);
         foreach (var st in program.Structs)
             foreach (var m in st.Methods)
-                if (m.Body != null) UntypedCalls(m.Body, untyped);
+                if (m.Body != null) UntypedCalls(m.Body, untyped, program.Labels);
         Assert.Empty(untyped);
     }
 
@@ -202,19 +206,19 @@ public class IlExprTypeTests
         var untyped = new List<string>();
         foreach (var c in program.Classes)
             foreach (var m in c.Methods)
-                if (m.Body != null) Untyped(m.Body, untyped);
+                if (m.Body != null) Untyped(m.Body, untyped, program.Labels);
         Assert.Empty(untyped);
     }
 
-    private static void Untyped(object node, List<string> into)
+    private static void Untyped(object node, List<string> into, Labels labels)
     {
-        if (node is IlExpr e && e.Ty == null && !IlLiterals.IsNull(e)) into.Add(IlNodes.Dump(e));
-        foreach (var child in IlNodes.Children(node)) Untyped(child, into);
+        if (node is IlExpr e && e.Ty == null && !IlLiterals.IsNull(e)) into.Add(IlNodes.Dump(e, labels));
+        foreach (var child in IlNodes.Children(node)) Untyped(child, into, labels);
     }
 
-    private static void UntypedCalls(object node, List<string> into)
+    private static void UntypedCalls(object node, List<string> into, Labels labels)
     {
-        if (node is IlExpr e && e.Ty == null && (e is IlCall || e is IlStaticCall || e is IlHostCall || e is IlInvoke)) into.Add(IlNodes.Dump(e));
-        foreach (var child in IlNodes.Children(node)) UntypedCalls(child, into);
+        if (node is IlExpr e && e.Ty == null && (e is IlCall || e is IlStaticCall || e is IlHostCall || e is IlInvoke)) into.Add(IlNodes.Dump(e, labels));
+        foreach (var child in IlNodes.Children(node)) UntypedCalls(child, into, labels);
     }
 }

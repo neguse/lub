@@ -104,19 +104,20 @@ public class CNameTests
         var compiled = job.Run();
         Assert.True(compiled.Il != null, string.Join("\n", compiled.Blocking.Select(d => d.ToString())));
         var program = compiled.Il!;
+        var labels = program.Labels;
         var entities = new HashSet<string>();
         var types = new List<(string Name, List<ExField> Fields, List<ExMethod> Methods, List<ExCtor> Ctors)>();
-        foreach (var c in program.Classes) types.Add((c.Name, c.Fields, c.Methods, c.Ctors));
-        foreach (var s in program.Structs) types.Add((s.Name, [.. s.Fields, .. s.StaticFields], s.Methods, s.Ctors));
+        foreach (var c in program.Classes) types.Add((labels.Name(c.Id), c.Fields, c.Methods, c.Ctors));
+        foreach (var s in program.Structs) types.Add((labels.Name(s.Id), [.. s.Fields, .. s.StaticFields], s.Methods, s.Ctors));
         foreach (var t in types)
         {
             Assert.True(entities.Add(t.Name), "two types are " + t.Name);
-            foreach (var f in t.Fields) Assert.True(entities.Add(Names.Display(t.Name, f.Name)), "two fields are " + t.Name + "." + f.Name);
-            foreach (var m in t.Methods) Assert.True(entities.Add(Names.Display(t.Name, m.Name)), "two methods are " + t.Name + "." + m.Name);
-            foreach (var m in t.Methods) entities.Add(Names.Display(t.Name, m.CsName));
-            foreach (var x in t.Ctors) entities.Add(Names.Display(t.Name, x.Name));
+            foreach (var f in t.Fields) Assert.True(entities.Add(Names.Display(t.Name, labels.Name(f.Id))), "two fields are " + t.Name + "." + labels.Name(f.Id));
+            foreach (var m in t.Methods) Assert.True(entities.Add(Names.Display(t.Name, labels.Name(m.Id))), "two methods are " + t.Name + "." + labels.Name(m.Id));
+            foreach (var m in t.Methods) entities.Add(Names.Display(t.Name, labels.ShortName(m.Id)));
+            foreach (var x in t.Ctors) entities.Add(Names.Display(t.Name, labels.Name(x.Id)));
         }
-        foreach (var e in program.EnumTypes) Assert.True(entities.Add(e.Name), "two types are " + e.Name);
+        foreach (var e in program.EnumTypes) Assert.True(entities.Add(labels.Name(e.Id)), "two types are " + labels.Name(e.Id));
         // The C output declares the library's Utf8Bytes as a struct of its own
         entities.Add("TinySystem.Text.Utf8Bytes");
         foreach (var t in types)
