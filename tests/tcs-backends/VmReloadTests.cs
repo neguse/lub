@@ -335,6 +335,66 @@ public class VmReloadTests
         Assert.Equal("301 10", stdout);
     }
 
+    private static string NestedLambdas(string setup, string report) => Header + "public static class Game\n{\n"
+        + "static Func<Func<int>>? a; static Func<Func<int>>? b; static Func<Func<int>>? z; static Func<int>? f; static Func<int>? g; static Func<int>? h;\n"
+        + "static Func<Func<Func<int>>>? x; static Func<Func<Func<int>>>? y;\n"
+        + "public static void Setup() { " + setup + " }\npublic static void Frame() { }\npublic static void Report() { " + report + " }\n}\n";
+
+    /// <summary>A live closure of a lambda runs the lambda with its content, the content of the lambdas it makes included, and follows it when it moves.
+    /// A lambda is looked for only among the lambdas of the function its own enclosing lambda maps to. A reload and a state load map it the same way;
+    /// when no rule gives one lambda, the reload restarts and the state load is refused.</summary>
+    [Theory]
+    // Outer closures live: a lambda inserted in front differs from the live one only in the lambda it makes
+    [InlineData("a = () => () => 1;", "z = () => () => 9; a = () => () => 1;", "a!()()", "1")]
+    // Outer closures live, swapped
+    [InlineData("a = () => () => 1; b = () => () => 2;", "b = () => () => 2; a = () => () => 1;", "a!()() + \" \" + b!()()", "1 2")]
+    // Outer closure live, the lambda it makes edited in place: the new body runs
+    [InlineData("a = () => () => 1;", "a = () => () => 5;", "a!()()", "5")]
+    // Inner closures live, their enclosing lambdas swapped
+    [InlineData("Func<Func<int>> p = () => () => 1; Func<Func<int>> q = () => () => 2; f = p(); g = q();",
+        "Func<Func<int>> q = () => () => 2; Func<Func<int>> p = () => () => 1; g = q(); f = p();", "f!() + \" \" + g!()", "1 2")]
+    // Inner closure live, a lambda inserted in front of its enclosing lambda
+    [InlineData("Func<Func<int>> p = () => () => 1; f = p();", "h = () => 7; Func<Func<int>> p = () => () => 1; f = p();", "f!() + \" \" + (h == null)", "1 True")]
+    // Inner closure live, another enclosing lambda removed in front of its own
+    [InlineData("Func<Func<int>> p = () => () => 1; Func<Func<int>> q = () => () => 2; g = q();", "Func<Func<int>> q = () => () => 2; g = q();", "g!()", "2")]
+    // Inner closure live, its own enclosing lambda removed: nothing to run
+    [InlineData("Func<Func<int>> p = () => () => 1; Func<Func<int>> q = () => () => 2; f = p(); g = q();", "Func<Func<int>> q = () => () => 2; g = q();", "g!()", "restart")]
+    // Inner closure live, edited in place: the new body runs
+    [InlineData("Func<Func<int>> p = () => () => 1; f = p();", "Func<Func<int>> p = () => () => 5; f = p();", "f!()", "5")]
+    // The inner lambdas of two enclosing lambdas swapped: each live closure follows its content into the other enclosing lambda, with that lambda
+    [InlineData("Func<Func<int>> p = () => () => 1; Func<Func<int>> q = () => () => 2; f = p(); g = q();",
+        "Func<Func<int>> p = () => () => 2; Func<Func<int>> q = () => () => 1; f = p(); g = q();", "f!() + \" \" + g!()", "1 2")]
+    // Twins: enclosing lambdas of the same content over cells of their own, swapped and with a third inserted in front
+    [InlineData("{ int v = 1; a = () => () => v; } { int v = 2; b = () => () => v; } f = a(); g = b();",
+        "{ int v = 3; z = () => () => v; } { int v = 2; b = () => () => v; } { int v = 1; a = () => () => v; } f = a(); g = b();",
+        "f!() + \" \" + g!() + \" \" + a!()() + \" \" + b!()() + \" \" + (z == null)", "1 2 1 2 True")]
+    // Three levels: the innermost closures live, the outermost lambdas swapped
+    [InlineData("Func<Func<Func<int>>> p = () => () => () => 1; Func<Func<Func<int>>> q = () => () => () => 2; f = p()(); g = q()();",
+        "Func<Func<Func<int>>> q = () => () => () => 2; Func<Func<Func<int>>> p = () => () => () => 1; g = q()(); f = p()();", "f!() + \" \" + g!()", "1 2")]
+    // Three levels: the outermost closures live, swapped
+    [InlineData("x = () => () => () => 1; y = () => () => () => 2;", "y = () => () => () => 2; x = () => () => () => 1;", "x!()()() + \" \" + y!()()()", "1 2")]
+    // Three levels: the innermost closure live, a lambda inserted in front of the middle one
+    [InlineData("Func<Func<Func<int>>> p = () => () => () => 1; f = p()();",
+        "Func<Func<Func<int>>> p = () => { Func<int> w = () => 9; return () => () => 1; }; f = p()();", "f!()", "1")]
+    public void NestedClosures_MapToTheLambdaWithTheirContent_WithinWhatTheirEnclosingLambdaMapsTo(string v1Setup, string v2Setup, string report, string expected)
+    {
+        if (!Backends.VmEnabled) return;
+        var v1 = NestedLambdas(v1Setup, "");
+        var v2 = NestedLambdas(v2Setup, "Console.WriteLine(" + report + ");");
+        var reloaded = Backends.RunVmReload([v1], [v2], "Game");
+        var (_, code, stdout, stderr) = Backends.RunVmState([v1], [v2], "Game", 1, 1);
+        if (expected == "restart")
+        {
+            Assert.True(reloaded.ExitCode == 3, $"reload: exit {reloaded.ExitCode}\n{reloaded.Stdout}\n{reloaded.Stderr}");
+            Assert.True(code == 1 && stderr.Contains("this version has no function"), $"state load: exit {code}\n{stdout}\n{stderr}");
+            return;
+        }
+        Assert.True(reloaded.ExitCode == 0, reloaded.Stderr);
+        Assert.Equal(expected, reloaded.Stdout);
+        Assert.True(code == 0, stderr);
+        Assert.Equal(expected, stdout);
+    }
+
     [Fact]
     public void AddedStatics_RunTheirInitializers_UnlessTheOwnerIsStillUninitialized()
     {

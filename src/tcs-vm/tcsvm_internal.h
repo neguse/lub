@@ -227,8 +227,9 @@ typedef struct TvmProto {
   TvmLine *lines;
   uint16_t trace_self; /* For an instance method of a --trace class, the self
                           register + 1 (A of TRACE; 0 otherwise) */
-  uint32_t print;      /* Of a lambda, the fingerprint of its body (0 for any
-                          other function; tcs_map_func) */
+  uint32_t print;      /* Of a lambda, the fingerprint of its content: its
+                          body and the lambdas it makes (0 for any other
+                          function; tcs_map_func) */
 } TvmProto;
 
 typedef struct TvmFrame {

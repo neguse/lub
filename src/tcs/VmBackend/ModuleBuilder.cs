@@ -181,6 +181,8 @@ public sealed class ModuleBuilder
     private Dictionary<string, ExForeignValue> _foreignValues = new Dictionary<string, ExForeignValue>();
     // The functions lifted out of the bodies, by identity
     private Dictionary<EntityId, IlLifted> _lambdas = new Dictionary<EntityId, IlLifted>();
+    // The hash of the content of each lifted function hashed so far (Content)
+    private Dictionary<EntityId, Hash128> _contents = new Dictionary<EntityId, Hash128>();
 
     // The first error of the conversion this module is built in
     public readonly CFail Fail;
@@ -228,6 +230,19 @@ public sealed class ModuleBuilder
 
     /// <summary>The lifted function of this identity (an IlMakeClosure names one).</summary>
     public IlLifted Lambda(EntityId id) => _lambdas[id];
+
+    /// <summary>The hash of the content of a lifted function: its IL without positions, with each closure it makes hashed as the content of that
+    /// function. Reload maps a live closure by it (tcs_map_func), so two lifted functions that differ only in a function value they make differ.</summary>
+    public Hash128 Content(EntityId id)
+    {
+        Hash128 content;
+        if (_contents.TryGetValue(id, out content)) return content;
+        var h = new IlHash(inner => Content(inner));
+        h.Tree(_lambdas[id].Body);
+        content = h.Finish();
+        _contents[id] = content;
+        return content;
+    }
 
     /// <summary>Name of a class in the module's type table (the name written to the type table).</summary>
     public List<string> UsedClasses()

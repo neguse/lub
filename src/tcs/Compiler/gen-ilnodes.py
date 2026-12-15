@@ -266,8 +266,9 @@ for m in re.finditer(r'^public record (\w+)\((.*)\)(?: : (\w+))?;', src, re.M):
 
 
 # A closure names a function value made in the function being hashed (Identity.Lambda of that function): its number there is what tells it from
-# the others, so the hash of a function stays the same when a function value is written in front of the function value it is part of
-MEMBER_HASH = {('IlMakeClosure', 'Fn'): '_h.Int({}.Arity)'}
+# the others, so the hash of a function stays the same when a function value is written in front of the function value it is part of.
+# A hash of the content (IlHash(closures)) adds the content of the function the closure makes
+MEMBER_HASH = {('IlMakeClosure', 'Fn'): 'Closure({})'}
 
 
 def il_hash_field(typ, value):
@@ -304,6 +305,8 @@ lines.append('    private readonly bool _positions;')
 lines.append('    private readonly Dictionary<IlLabel, int> _labels = new Dictionary<IlLabel, int>();')
 lines.append('    // The walk of one child, made once: IlNodes.Each gives it each child of a node')
 lines.append('    private readonly System.Action<object> _tree;')
+lines.append('    // Of a hash of the content: the hash of the content of each function a closure makes')
+lines.append('    private readonly System.Func<EntityId, Hash128>? _closures;')
 lines.append('')
 lines.append('    /// <summary>anchor は body の先頭の byte offset。</summary>')
 lines.append('    public IlHash(int anchor)')
@@ -316,6 +319,14 @@ lines.append('')
 lines.append('    /// <summary>位置を入れない hash。</summary>')
 lines.append('    public IlHash()')
 lines.append('    {')
+lines.append('        _tree = x => Tree(x);')
+lines.append('    }')
+lines.append('')
+lines.append('    /// <summary>A hash of the content, without positions: a closure also adds the hash of the content of the function it makes (what closures returns),')
+lines.append('    /// so two trees hash the same only when the function values they make have the same content too.</summary>')
+lines.append('    public IlHash(System.Func<EntityId, Hash128> closures)')
+lines.append('    {')
+lines.append('        _closures = closures;')
 lines.append('        _tree = x => Tree(x);')
 lines.append('    }')
 lines.append('')
@@ -370,6 +381,13 @@ lines.append('''
             _labels[label] = n;
         }
         _h.Int(n);
+    }
+
+    // A closure is the number of the function value it makes, and in a hash of the content the content of that function
+    private void Closure(EntityId fn)
+    {
+        _h.Int(fn.Arity);
+        if (_closures != null) _h.Hash(_closures(fn));
     }
 
     // A position is where it is in the body; none is -1

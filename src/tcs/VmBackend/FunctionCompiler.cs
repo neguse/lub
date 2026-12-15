@@ -260,10 +260,8 @@ public sealed class FunctionCompiler
     /// in the order its closure passes them.</summary>
     public void CompileLifted(IlLifted fn, VType ft, List<NamedType> caps, string file, int line)
     {
-        // The hash of its IL without positions: reload maps a live closure whose function value has another number by it (tcs_migrate.c)
-        var content = new IlHash();
-        content.Tree(fn.Body);
-        _f.Print = content.Finish().A;
+        // Reload maps a live closure by its content (tcs_migrate.c)
+        _f.Print = _m.Content(fn.Id).A;
         // A function value may have no position, so start from the line where it was made
         _f.File = file;
         if (line > 0) _f.Lines.Add(new LinePc(0, line));

@@ -11,11 +11,12 @@
        array / List: element location
        Dictionary: key location, value location
        box: u8 element kind
-     Function table (the functions of the saved closures): u32 count, then per
-       function: name, u32 fingerprint of a lambda's body (0 for any other
-       function), u32 number of lambdas in its enclosing function (0 if it is
-       not a lambda), then for arguments, return values and captures each: u16
-       count and the locations
+     Function table (the functions of the saved closures, and the lambdas the
+       lambdas among them are made in): u32 count, then per function: name, u32
+       fingerprint of a lambda's content (its body and the lambdas it makes; 0
+       for any other function), u32 number of lambdas in its enclosing function
+       (0 if it is not a lambda), then for arguments, return values and
+       captures each: u16 count and the locations
      Object headers: u32 count, then per object: u32 type, u32 count (elements
        for arrays, List, and Dictionary, bytes for string, captures for
        closure), the bytes for string, the u32 function for closure
@@ -31,14 +32,14 @@
    Loading turns the type table and the function table into the descriptors a
    module has, and maps them onto the current module with the rule reload uses
    (runtime/model/tcs_migrate): types by name, fields by name with the same
-   kind and type name, closures by function name, body fingerprint, then
-   number. A class or struct whose shape differs is read as the state laid it
-   out and migrated with tcs_migrate_value; fields that get no value from the
-   state start at zero and then run their initializer. Checks that reference
-   targets fit the type of their location and that closure functions fit their
-   function type. Statics are not touched until the checks finish, so on
-   rejection the state is unchanged. Objects held by host handles are not
-   written (after loading, the handles still point to the previous objects). */
+   kind and type name, closures by the rule of tcs_map_func. A class or struct
+   whose shape differs is read as the state laid it out and migrated with
+   tcs_migrate_value; fields that get no value from the state start at zero and
+   then run their initializer. Checks that reference targets fit the type of
+   their location and that closure functions fit their function type. Statics
+   are not touched until the checks finish, so on rejection the state is
+   unchanged. Objects held by host handles are not written (after loading, the
+   handles still point to the previous objects). */
 #include "tcsvm_internal.h"
 
 #include <stdio.h>
@@ -268,7 +269,8 @@ static void save_infos(Save *sv, Buf *b, const TvmRegInfo *infos, uint16_t n) {
 }
 
 /* The state function number of a closure's function. What loading needs to
- * find the function in another version is written the first time */
+ * find the function in another version is written the first time, after the
+ * enclosing lambdas loading maps it through (tcs_map_func) */
 static uint32_t save_func(Save *sv, const TvmProto *f) {
   TvmVm *vm = sv->vm;
   uint32_t i = (uint32_t)(f - vm->funcs);
@@ -281,11 +283,14 @@ static uint32_t save_func(Save *sv, const TvmProto *f) {
     }
   }
   if (!sv->func_at[i]) {
+    uint32_t outer = tcs_func_outer(sv->module_funcs, vm->nfuncs, i);
+    if (outer != NONE)
+      save_func(sv, &vm->funcs[outer]);
     Buf *b = &sv->funcs;
     sv->func_at[i] = ++sv->nfuncs;
     put_str(b, f->name);
     put_u32(b, f->print);
-    put_u32(b, tcs_func_lambdas(sv->module_funcs, vm->nfuncs, f->name));
+    put_u32(b, sv->module_funcs[i].lambdas);
     save_infos(sv, b, f->regs, f->nparams);
     save_infos(sv, b, f->rets, f->nret);
     save_infos(sv, b, f->caps, f->ncaps);
@@ -527,8 +532,8 @@ typedef struct Load {
      the types it only names (tkind 0; up to nall) */
   TcsType *types;
   uint32_t ntypes, nall, captypes;
-  TcsFunc *funcs; /* Functions of the saved closures */
-  uint32_t *lambdas;
+  TcsFunc *funcs; /* Functions of the saved closures and their enclosing
+                     lambdas */
   uint32_t nfuncs;
   char **names; /* Every name read (the descriptors point into these) */
   uint32_t nnames, capnames;
@@ -731,9 +736,8 @@ static bool load_funcs(Load *ld) {
   if (!tcs_rd_count_ok(&ld->r, n, 18))
     return lfail(ld, "%s", "truncated state");
   ld->funcs = (TcsFunc *)calloc(n ? n : 1, sizeof(TcsFunc));
-  ld->lambdas = (uint32_t *)calloc(n ? n : 1, sizeof(uint32_t));
   ld->func_to = (uint32_t *)calloc(n ? n : 1, sizeof(uint32_t));
-  if (!ld->funcs || !ld->lambdas || !ld->func_to)
+  if (!ld->funcs || !ld->func_to)
     return lfail(ld, "%s", "out of memory");
   ld->nfuncs = n;
   for (uint32_t i = 0; i < n && !ld->failed; i++) {
@@ -741,7 +745,7 @@ static bool load_funcs(Load *ld) {
     if (!(f->name = rd_name(ld)))
       return false;
     f->print = tcs_rd_u32(&ld->r);
-    ld->lambdas[i] = tcs_rd_u32(&ld->r);
+    f->lambdas = tcs_rd_u32(&ld->r);
     f->params = rd_infos(ld, &f->nparams);
     f->rets = rd_infos(ld, &f->nrets);
     f->caps = rd_infos(ld, &f->ncaps);
@@ -779,9 +783,8 @@ static bool load_map(Load *ld) {
   if (!funcs)
     return lfail(ld, "%s", "out of memory");
   for (uint32_t i = 0; i < ld->nfuncs && !ld->failed; i++) {
-    ld->func_to[i] =
-        tcs_map_func(ld->types, ld->nall, &ld->funcs[i], ld->lambdas[i],
-                     vm->types, vm->ntypes, funcs, vm->nfuncs);
+    ld->func_to[i] = tcs_map_func(ld->types, ld->nall, ld->funcs, ld->nfuncs, i,
+                                  vm->types, vm->ntypes, funcs, vm->nfuncs);
     if (ld->func_to[i] == NONE)
       lfail(ld, "this version has no function %s with the same shape",
             ld->funcs[i].name);
@@ -1188,7 +1191,6 @@ static void load_free(Load *ld) {
     free((void *)ld->funcs[i].caps);
   }
   free(ld->funcs);
-  free(ld->lambdas);
   free(ld->func_to);
   tcs_model_free(ld->types, ld->types ? ld->nall : 0);
   for (uint32_t i = 0; i < ld->nnames; i++)

@@ -87,37 +87,51 @@ TCS_MODEL_API void tcs_migrate_value(const TcsMap *map, const TcsType *ot,
                                      const char *src, const TcsType *nt,
                                      char *dst);
 
-/* What a closure needs from a function: its name, the fingerprint of a lambda's
- * body (0 for any other function), and the (kind, type) of its arguments,
- * return values and captures */
+/* What a closure needs from a function: its name, the (kind, type) of its
+ * arguments, return values and captures, and for a lambda the fingerprint of
+ * its content (its body and the content of every lambda it makes) and the
+ * number of lambdas its enclosing function makes (it included). print and
+ * lambdas are 0 for any other function */
 typedef struct TcsFunc {
   const char *name;
-  uint32_t print;
+  uint32_t print, lambdas;
   uint16_t nparams, nrets, ncaps;
   const TcsInfo *params, *rets, *caps;
 } TcsFunc;
 
-/* The number of lambdas in the enclosing function of lambda name (name
- * included). 0 when name is not a lambda */
-TCS_MODEL_API uint32_t tcs_func_lambdas(const TcsFunc *funcs, uint32_t n,
-                                        const char *name);
+/* Sets lambdas of every function of funcs (all the functions of one version).
+ * 0 when out of memory */
+TCS_MODEL_API int tcs_func_count_lambdas(TcsFunc *funcs, uint32_t n);
 
-/* The function of the new version that a closure of old function f runs
-   (TCS_MAP_NONE when there is none). A lambda is named by its identity,
-   `outer<lambdaN>`: the function it is made in and its number there; its body
-   has a fingerprint apart from its name. The function must have the same
-   (kind, type name) of arguments, return values and captures, and be
-   1. the function of the same name, which for a lambda also has the same body
-      fingerprint, or
-   2. for a lambda, the only lambda of the same enclosing function with the same
-      body fingerprint (so it is found when lambdas are added before it), or
-   3. for a lambda whose body changed, the lambda with the same name, only
-      when the enclosing function has as many lambdas as before.
-   lambdas is tcs_func_lambdas of f in the old version. */
+/* The index in funcs of the enclosing function of lambda funcs[f], when that
+ * function is a lambda too (TCS_MAP_NONE otherwise, or when funcs does not
+ * have it) */
+TCS_MODEL_API uint32_t tcs_func_outer(const TcsFunc *funcs, uint32_t n,
+                                      uint32_t f);
+
+/* The function of the new version that a closure of old function oldfuncs[f]
+   runs (TCS_MAP_NONE when there is none). A lambda is named by its identity,
+   `outer<lambdaN>`: the function it is made in and its number there.
+   A function that is not a lambda maps to the function of the same name.
+   A lambda maps to one of the lambdas of the function its enclosing function
+   maps to: the function of the same name when the enclosing function is not a
+   lambda, and the one this rule gives when it is (oldfuncs holds the enclosing
+   lambdas of each lambda). So a lambda never moves into another enclosing
+   lambda than the one its own enclosing lambda maps to. Among those lambdas,
+   with the same (kind, type name) of arguments, return values and captures, it
+   is
+   1. the lambda with the same number and the same content, or
+   2. the only lambda with the same content (so it is found when lambdas are
+      added before it, removed, or swapped), or
+   3. when no lambda has its content, the lambda with the same number, only
+      when the enclosing function makes as many lambdas as before (the new body
+      takes effect).
+   Two lambdas with the same content run the same code, so rule 1 needs no
+   other lambda to lack that content. Without an answer the caller restarts */
 TCS_MODEL_API uint32_t tcs_map_func(const TcsType *oldtypes, uint32_t nold,
-                                    const TcsFunc *f, uint32_t lambdas,
-                                    const TcsType *newtypes, uint32_t nnew,
-                                    const TcsFunc *newfuncs,
+                                    const TcsFunc *oldfuncs, uint32_t noldfuncs,
+                                    uint32_t f, const TcsType *newtypes,
+                                    uint32_t nnew, const TcsFunc *newfuncs,
                                     uint32_t nnewfuncs);
 
 #endif

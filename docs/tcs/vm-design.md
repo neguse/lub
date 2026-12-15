@@ -286,7 +286,7 @@ selectors   interface の method (名前、関数型、identity)
 intrinsics  CALLR が呼ぶ関数: 組み込みの操作の番号か、host の関数の名前と、identity (VM に関数の無い番号と、登録の無い名前は読み込みエラー)
 statics     static の slot ごとの種類
 static fields  static の field (名前、先頭の slot、種類と型、identity)。reload が名前で static を移す
-functions   名前、source file、lambda の本文の指紋 (ほかの関数は 0)、identity、引数・戻り値・register の数、import の表 (種類と identity)、
+functions   名前、source file、lambda の内容の指紋 (ほかの関数は 0)、identity、引数・戻り値・register の数、import の表 (種類と identity)、
             register の種類表、戻り値と捕捉の種類、命令列、行の表 (命令の番号 → 行)
 entry       entry の関数の番号
 debug       関数ごとの path と、--trace の行と値の場所の表 (§14。場所ごとに identity)
@@ -399,12 +399,17 @@ initializer は新版の関数なので、型と heap が新版で揃った 3 �
 
 古い関数は残さず、生きている closure を新版の関数へ付け替える。古い関数を新版の上で動かすには、命令の operand (型、field の offset、関数、定数、static、selector、runtime の関数) を全部名前で引き直す link が要り、動いても編集が既存の closure に効かないため。
 
-対応の規則 (`runtime/model/tcs_migrate` の `tcs_map_func`。状態の読み込みが保存した closure の関数を決めるのも同じ関数)。lambda の名前は `外側の関数<lambdaN>` で、関数表は名前とは別に lambda の本文の指紋 (位置を除いた IL の hash の先頭の 32 bit) を持つ。どれも引数・戻り値・捕捉の (種類、型の名前) が同じことを条件にする:
+対応の規則 (`runtime/model/tcs_migrate` の `tcs_map_func`。状態の読み込みが保存した closure の関数を決めるのも同じ関数)。lambda の名前は `外側の関数<lambdaN>` で、関数表は名前とは別に lambda の内容の指紋を持つ。内容は、位置を除いた IL と、その lambda が作る lambda の内容である (`ModuleBuilder.Content` の hash の先頭の 32 bit)。だから、作る lambda だけが違う 2 つの lambda の指紋は違う。
 
-1. 同じ名前の関数 (lambda なら本文の指紋も同じもの)
-2. 同じ外側の関数の中で本文の指紋が同じ lambda がちょうど 1 つ (前に lambda を足しても対応する)
-3. 本文を変えた lambda は、外側の関数の lambda の数が変わらないときだけ同じ名前の lambda (新しい本文が効く)
+lambda でない関数は、同じ名前の関数に対応する。
+lambda は、外側の関数が対応する関数の lambda の中から選ぶ。外側の関数が lambda でなければ同じ名前の関数、lambda なら、外側の lambda がこの規則で対応する lambda である。だから lambda は、外側の lambda が対応する lambda とは別の lambda の中には移らない。
+その中で、引数・戻り値・捕捉の (種類、型の名前) が同じ lambda のうち:
 
+1. 同じ番号で、内容の指紋が同じ lambda
+2. 内容の指紋が同じ lambda がちょうど 1 つなら、それ (前に lambda を足した、消した、並べ替えたときも対応する)
+3. 内容の指紋が同じ lambda が無く、外側の関数の lambda の数が変わらないときは、同じ番号の lambda (新しい本文が効く)
+
+内容が同じ 2 つの lambda は同じ code を走らせるので、1 は、ほかに同じ内容の lambda があるかを問わない。
 どれにも当たらなければ、reload は `TVM_RESTART` を返し、状態の読み込みは断る。
 
 ## 13. host API
@@ -487,7 +492,7 @@ byte 列は address と layout に依らないので、別の VM にも、別の
 - 全部の static (struct の static は葉の並び)。
 - static から届く object。class の field、配列と List の要素、Dictionary の key と値 (足した順)、string の中身、closure の関数の名前と捕捉、box の値、host と共有する class の host の値。
 - 使った型の名前と形 (class と struct は field の名前と種類、容器は要素と key の種類。struct の場所は struct の型、参照の場所は宣言した型の名前)。
-- 保存した closure の関数の名前と形 (引数、戻り値、捕捉の種類と型の名前) と、同じ外側の関数にある lambda の数。
+- 保存した closure の関数と、その関数が lambda なら外側の lambda の、名前と形 (引数、戻り値、捕捉の種類と型の名前)、内容の指紋、同じ外側の関数にある lambda の数。
 - 検査 (§14) が object に振った通し番号。読み込んだ先の object に同じ番号を付け直すので、検査の id は読み込みの前後で変わらない。読み込んだ VM がその後に振る番号は、読み込んだ番号より大きい。弱く覚えた object (`tvm_inspect_pin`) は、同じ番号の読み込んだ object へ付け替える。
 
 書かないもの:
@@ -503,7 +508,7 @@ byte 列は address と layout に依らないので、別の VM にも、別の
 - class と struct の形が違えば、状態の layout の値に読んでから `tcs_migrate_value` で今の型へ移す。field を名前で対応させ、種類と型の名前が同じなら状態の値、違えば 0 の値にする。今の型に無い field は捨てる。struct の field は、その struct の形で同じに移す (struct の static、List と配列と Dictionary の struct の要素も同じ)。
 - 状態から値を移さなかった class の field (状態に無い field と、種類か型の変わった field) は、0 の値から始めて、確かめ終えた後に initializer を走らせる。initializer は `型.<init>field` の関数で、reload が走らせるのと同じもの。initializer の fault は警告で (`tvm_error` に残る)、その field は 0 の値のままになる。
 - 参照の先の object が置き場所の型 (field、要素、key、捕捉、static) に合うことを確かめる。
-- closure の関数は §12.4 の規則で今の module の関数に対応させる (同じ名前、本文の指紋、番号の順。引数、戻り値、捕捉の種類と型の名前が同じことが条件)。対応が無ければ断る。関数が closure の関数型に合うことも確かめる。
+- closure の関数は §12.4 の規則で今の module の関数に対応させる。対応が無ければ断る。関数が closure の関数型に合うことも確かめる。
 - static は名前で対応させる。今の module に無い static と、種類か型の変わった static は捨て、状態に無い static は今の値のまま残す。
 - 確かめ終わるまで static に触らない。断ったときは `TVM_LOAD_ERROR` を返し、状態は変わらず、理由は `tvm_error` にある。
 - Dictionary は key を入れ直して作るので、object を key にした Dictionary も読み込んだ先の address で引ける。

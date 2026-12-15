@@ -494,7 +494,7 @@ public sealed class FunctionDef
     public List<int> CodeLo = new List<int>();
     public List<int> CodeHi = new List<int>();
     public List<LinePc> Lines = new List<LinePc>();
-    // Of a lifted function, the first word of the hash of its IL (0 for any other function)
+    // Of a lifted function, the first word of the hash of its content, its IL and the content of the lifted functions it makes (ModuleBuilder.Content; 0 for any other function)
     public int Print;
     // What the code refers to (docs/tcs/vm-design.md §9.3): an operand that names an entry of a table of the module (a function, a type, a static,
     // a field, a string constant, a selector, a runtime or host function, a --trace site) is the index of an import here, and so is the type of a register.
