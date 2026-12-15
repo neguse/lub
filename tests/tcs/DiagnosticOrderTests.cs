@@ -365,6 +365,7 @@ public class DiagnosticOrderTests
                 {
                     if (xs is [_, var second, ..]) return second;
                     if (t is (var a, var b)) return a + b;
+                    if (t is (1, +)) return 1;
                     return 0;
                 }
             }
@@ -372,6 +373,7 @@ public class DiagnosticOrderTests
             [
                 "(6,19): error TCS1001: unsupported syntax: ListPattern",
                 "(7,18): error TCS1001: unsupported syntax: TuplePattern",
+                "(8,18): error TCS1001: unsupported syntax: TuplePattern",
             ]
         },
         // A refused event and a refused indexer declare their members, of an error type: their uses, and the implementations of an interface's, report nothing more

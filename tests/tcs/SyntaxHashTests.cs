@@ -81,6 +81,7 @@ public class SyntaxHashTests
                 h = ref xs[1];
                 var i = stackalloc int[3] { 1, 2, 3 };
                 var j = stackalloc[] { 1 };
+                if (a is (1, Sum: var s) or [1, .., var last] || (a, b) is (+, )) return s + last;
                 return Use(b: 1, a: S::X.Y);
             }
         }

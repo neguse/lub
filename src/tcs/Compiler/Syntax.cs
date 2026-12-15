@@ -415,12 +415,11 @@ public sealed record DeclPatternSyntax(int First, int Last, int AtToken, TypeSyn
 // `var x` as a pattern
 public sealed record VarPatternSyntax(int First, int Last, string Name) : PatternSyntax;
 
-// `_`; also a tuple or a list pattern whose elements the parser could not read as patterns, which it reported and skipped
 public sealed record DiscardPatternSyntax(int First, int Last) : PatternSyntax;
 
-// A tuple pattern `(p, Name: q)` or a list pattern `[p, .. q]`, which the parser reports: their subpatterns, kept for the variables they declare
-// (a slice is its pattern, or a discard)
-public sealed record ElementsPatternSyntax(int First, int Last, List<PatternSyntax>? Elems) : PatternSyntax;
+// A tuple pattern `(p, Name: q)`, or a list pattern `[p, .. q]` (List): their subpatterns (a slice is its pattern, or a discard).
+// Elements the parser could not read as patterns are skipped, and the pattern has none of them
+public sealed record ElementsPatternSyntax(int First, int Last, bool List, List<PatternSyntax>? Elems) : PatternSyntax;
 
 // `< e`, `<= e`, `> e`, `>= e`
 public sealed record RelPatternSyntax(int First, int Last, string Op, ExprSyntax Value) : PatternSyntax;

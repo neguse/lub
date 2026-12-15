@@ -3177,14 +3177,9 @@ public sealed class Parser
             if (Accept(")")) return inner;
             _i = save;
             // Tuple pattern (`(1, 2)`, `(Sum: var s, Count: var c)`)
-            Unsupported(Refusal.Syntax("TuplePattern", Reason.Semantic), CurPos);
-            return Elements(first, "(", ")");
+            return Elements(first, false);
         }
-        if (IsP("["))
-        {
-            Unsupported(Refusal.Syntax("ListPattern", Reason.Semantic), CurPos);
-            return Elements(first, "[", "]");
-        }
+        if (IsP("[")) return Elements(first, true);
         if (IsP("{")) return PropertyPattern(null);
         if (IsIdent() && CurText == "_")
         {
@@ -3222,13 +3217,14 @@ public sealed class Parser
         return new ConstPatternSyntax(first, Last, constantValue);
     }
 
-    // The subpatterns of a tuple pattern or a list pattern, from its open bracket on: they are kept for the variables they declare.
+    // A tuple pattern or a list pattern (list), from its open bracket on, with its subpatterns.
     // The name of a tuple element (`Sum:`) is not kept, and a slice of a list (`..`, `.. p`) is its pattern or a discard.
-    // Brackets whose elements do not read as patterns are skipped and give a discard: what reading them reported is dropped
-    private PatternSyntax Elements(int first, string open, string close)
+    // Brackets whose elements do not read as patterns are skipped, and the pattern has no subpatterns: what reading them reported is dropped
+    private PatternSyntax Elements(int first, bool list)
     {
+        string open = list ? "[" : "(";
+        string close = list ? "]" : ")";
         int diags = _diags.Items.Count;
-        int refused = _refused.Items.Count;
         int lastError = _lastErrorPos;
         Advance();
         List<PatternSyntax>? elems = null;
@@ -3251,14 +3247,13 @@ public sealed class Parser
         if (IsP(close) && _diags.Items.Count == diags)
         {
             Advance();
-            return new ElementsPatternSyntax(first, Last, elems);
+            return new ElementsPatternSyntax(first, Last, list, elems);
         }
         _diags.Truncate(diags);
-        _refused.Truncate(refused);
         _lastErrorPos = lastError;
         _i = first;
         SkipBalanced(open, close);
-        return new DiscardPatternSyntax(first, Last);
+        return new ElementsPatternSyntax(first, Last, list, null);
     }
 
     // The tokens of a type pattern read as the expression of a constant: a name, a qualified name, a predefined type (null for another type, which is no expression).
