@@ -510,7 +510,7 @@ PREDICATES = [
     ("no-check-pass", "unsupported は表に無いことで止まり、別の check の pass を持たない", False,
      lambda: [p + " exists" for p in compiler("Compliance.cs", "SubsetChecks.cs") if exists(p)]
      + find(files(COMPILER, ".cs"), r"\bChecks\.Program\(|\bDeferred\b|_deferred\b")),
-    ("binder-no-syntax", "binder は syntax の node を作らない", False,
+    ("binder-no-syntax", "binder は syntax の node を作らない", True,
      lambda: find([p for p in files(COMPILER, ".cs") if p not in layer("ast")], r"\bnew\s+\w+Syntax\s*\(")),
     ("overload-unique", "overload resolution は unique に決まるときだけ選び、決まらなければ止める", True,
      lambda: test_named("OverloadResolutionChoosesNothingWhenNoCandidateIsBest")),
