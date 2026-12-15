@@ -83,8 +83,6 @@ public sealed class Compilation : DeclPlaces
     public Dictionary<string, List<Symbol>> Extensions = new Dictionary<string, List<Symbol>>();
     // The bodies of the program after binding
     public Bodies Bodies = new Bodies();
-    // The values of the constants the signatures declare, which the binder works out
-    public readonly ConstTable Consts = new ConstTable();
     // What the program names of the host (the types and members of --ref declarations), in the order binding found them
     public List<HostUse> HostUses = new List<HostUse>();
     // The libraries the program uses: those a source of the program imports with a using, and those a name written in a source or a --ref declaration resolves into.

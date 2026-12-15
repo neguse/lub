@@ -438,7 +438,7 @@ public static class ApiModelLoader
         if (c == null) return new ApiModel(namespaces, types);
         _c = c;
         _bodies = c.Bodies;
-        _consts = c.Consts;
+        _consts = session.Consts;
 
         var members = TopLevel(c, RootNamespace);
         var rootEnums = new List<ApiEnum>();
@@ -527,8 +527,6 @@ public static class ApiModelLoader
             if (m.Kind == SymKind.Field && m.IsConst && IsPublic(FieldDecl(m)))
             {
                 var value = _consts != null ? _consts.Of(m) : null;
-                var initial = _bodies != null ? _bodies.Initial(m) : null;
-                if (value == null && initial != null) value = initial.Const;
                 consts.Add(new ApiConst(m.Name, Names.HostConst(m.Name), ConstVal.FromConst(value), Doc(m.Decl!.Value)));
             }
         }

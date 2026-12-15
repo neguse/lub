@@ -23,7 +23,7 @@ public sealed class SessionFile
 
 // An incremental compile session. Add, replace, and remove files, then compile.
 // Parsing is redone only for files whose contents changed; declaration, binding, and output are redone every time on the parsed trees, which nothing writes to.
-// A compile is split into Steps: parsing each changed file one at a time, compliance check and tree assembly, declaration, binding, output.
+// A compile is split into Steps: parsing each changed file one at a time, compliance check and tree assembly, declaration, constants, binding, output.
 // The output depends on the mode: ExportOnly gives IL, CheckOnly checks IL building, and otherwise only binding and compliance diagnostics.
 // The host calls Step repeatedly and can do other work between Steps (receiving new edits, tcs2c GC frame boundaries)
 public sealed class Session
@@ -37,6 +37,7 @@ public sealed class Session
     private int _phase;
     private Compilation? _c;
     private Declarer? _declarer;
+    private ConstTable? _consts;
     private CompileResult _result = new CompileResult();
     // Number of diagnostics before declaration
     private int _declareMark;
@@ -56,14 +57,17 @@ public sealed class Session
     // The checks of the IL (IlTypeCheck, IlOrderCheck) run on every compile, because they protect both backends
     public bool VerifyStages;
     public Compilation? Declarations;
+    // The constants the signatures declare (kept with them)
+    public ConstTable? Consts;
     // The binder that bound them (kept with them)
     public Binder? Binder;
 
     private const int PhaseIdle = 0;
     private const int PhaseParse = 1;
     private const int PhaseDeclare = 3;
-    private const int PhaseBind = 4;
-    private const int PhaseEmit = 5;
+    private const int PhaseConstants = 4;
+    private const int PhaseBind = 5;
+    private const int PhaseEmit = 6;
     public Session(string entry)
     {
         _entry = entry;
@@ -121,7 +125,9 @@ public sealed class Session
         _phase = PhaseParse;
         _c = null;
         _declarer = null;
+        _consts = null;
         Declarations = null;
+        Consts = null;
         Binder = null;
         ParsedFiles = 0;
     }
@@ -148,10 +154,15 @@ public sealed class Session
             case PhaseDeclare:
                 _declarer = new Declarer(_c!);
                 _declarer.DeclareAll();
+                _phase = PhaseConstants;
+                return false;
+            case PhaseConstants:
+                // The constants are made from the signatures, before any body is bound: the bodies only read them
+                _consts = Binder.Constants(_c!, _declarer!);
                 _phase = PhaseBind;
                 return false;
             case PhaseBind:
-                var binder = new Binder(_c!, _declarer!);
+                var binder = new Binder(_c!, _declarer!, _consts!);
                 binder.BindAll();
                 if (KeepDeclarations) Binder = binder;
                 DropUnusedLibraries(_c!, _declareMark);
@@ -342,7 +353,7 @@ public sealed class Session
             ExportResult? export = null;
             if (set.Diagnostics.Count == 0)
             {
-                var exporter = new IlExporter(c, set);
+                var exporter = new IlExporter(c, set, _consts!);
                 exporter.VerifyStages = VerifyStages;
                 export = exporter.Export();
             }
@@ -374,9 +385,14 @@ public sealed class Session
         }
         result.Ok = result.ErrorCount == 0;
         _result = result;
-        if (KeepDeclarations) Declarations = c;
+        if (KeepDeclarations)
+        {
+            Declarations = c;
+            Consts = _consts;
+        }
         _c = null;
         _declarer = null;
+        _consts = null;
     }
 
     // Whether one of the usings (the names they are written with: a namespace, the type of `using static`, the target of an alias) imports the namespace ns:

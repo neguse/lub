@@ -91,26 +91,27 @@ def compiler(*names):
     return [COMPILER + "/" + n for n in names]
 
 
-# source → AST → symbol table → bound tree → (flow analysis) → lowering → IL → image → VM emitter / C emitter.
+# source → AST → symbol table → constants → bound tree → (flow analysis) → lowering → IL → image → VM emitter / C emitter.
 # Each layer: its files, and the layers whose types it may name. The session drives the layers and may name every one.
 LAYERS = {
     "shared": (compiler("Text.cs", "Strings.cs", "Hash.cs", "BuiltinTable.cs"), []),
     "ast": (compiler("Lexer.cs", "Parser.cs", "Syntax.cs", "SyntaxNodes.cs"), ["shared"]),
     "symbols": (compiler("Types.cs", "Identity.cs", "Names.cs", "Signatures.cs"), ["shared"]),
     "declare": (compiler("Declarer.cs"), ["shared", "ast", "symbols"]),
+    "constants": (compiler("ConstTable.cs"), ["shared", "symbols"]),
     "bound": (compiler("Bound.cs", "BoundNodes.cs", "BoundTypes.cs", "Reach.cs", "BodySummary.cs"), ["shared", "symbols"]),
     "binder": (compiler("Binder.cs", "BinderState.cs", "BindAccess.cs", "BindCalls.cs", "BindExpressions.cs", "BindNew.cs",
                         "BindOperators.cs", "BindPatterns.cs", "BindStatements.cs", "Lookup.cs", "Overloads.cs", "Conversions.cs",
                         "Lvalues.cs", "Places.cs", "Constants.cs", "LocalNames.cs", "LocalFacts.cs", "Bodies.cs", "Builtins.cs", "BclCatalog.cs", "Subset.cs",
                         "SubsetChecks.cs", "Compliance.cs", "EntryClass.cs"),
-               ["shared", "ast", "symbols", "bound"]),
+               ["shared", "ast", "symbols", "constants", "bound"]),
     "flow": (compiler("Flow.cs"), ["shared", "symbols", "bound"]),
     "assemble": (compiler("Assemble.cs"), ["shared", "symbols", "bound", "binder"]),
     "lowering": (compiler("Instantiate.cs", "Desugar.cs", "Order.cs", "Copy.cs", "IlGen.cs", "IlCaptures.cs"),
                  ["shared", "symbols", "bound", "binder", "assemble", "il"]),
     "il": (compiler("Il.cs", "IlNodes.cs", "IlType.cs", "IlTypes.cs", "IlTyped.cs", "IlTyping.cs", "IlTypeCheck.cs", "IlOrderCheck.cs",
                     "IlLiterals.cs", "IlNames.cs", "IlEntry.cs"), ["shared"]),
-    "image": (compiler("IlExport.cs", "EnumSort.cs"), ["shared", "symbols", "assemble", "il"]),
+    "image": (compiler("IlExport.cs", "EnumSort.cs"), ["shared", "symbols", "constants", "assemble", "il"]),
     "vm": (files("src/tcs/VmBackend", ".cs"), ["shared", "image", "il"]),
     "c": (files("src/tcs/CBackend", ".cs"), ["shared", "image", "il"]),
     "session": (compiler("Session.cs", "Compiler.cs") + files("src/tcs/Api", ".cs") + files("src/tcs/Cli", ".cs"), None),
@@ -519,6 +520,8 @@ PREDICATES = [
      lambda: names_outside("symbols")),
     ("layer-declare", "Declare は AST と symbol table だけを名指す (body を bind する layer を名指さない)", False,
      lambda: names_outside("declare")),
+    ("layer-constants", "定数の表は symbol table だけを名指す (body を bind する layer を名指さない)", True,
+     lambda: names_outside("constants")),
     ("layer-bound", "bound tree は symbol を object で指し、上の layer (IL など) の型を名指さない", True,
      lambda: names_outside("bound")),
     ("layer-binder", "binder は AST、symbol table、bound tree だけを名指す (flow、lowering、IL、session を名指さない)", False,
@@ -554,8 +557,11 @@ PREDICATES = [
      + test_named("EditingOneBody_KeepsTheSymbolTable")),
     ("symbols-frozen", "symbol table は Declare の後に書かれない (flow、lowering、IL、image は symbol を書かない)", True,
      lambda: symbols_written_after_binding() + test_named("Compiling_LeavesTheSymbolTableAsDeclared")),
-    ("constants-layer", "定数は symbol table の外の層にあり、symbol は定数の値を持たない", True,
-     lambda: find(layer("symbols"), r"\bpublic\s+(readonly\s+)?ConstValue\??\s+\w+\s*[;=]|\bConstState\b")),
+    ("constants-layer", "定数は symbol table の外の層にあり、symbol は定数の値を持たない。定数の表を作るのは binder の constants の pass だけで、表は書く method を持たない", True,
+     lambda: find(layer("symbols"), r"\bpublic\s+(readonly\s+)?ConstValue\??\s+\w+\s*[;=]|\bConstState\b")
+     + one_builder("ConstTable", "Binder") + find(layer("constants"), r"\bpublic\s+void\b")),
+    ("constants-from-signatures", "定数は signature の token だけから、どの body も bind する前に作る: body を直しても、定数の値と定数の層の診断は変わらない", True,
+     lambda: test_named("EditingOneBody_KeepsEveryConstantAndItsDiagnostics")),
     ("one-identity", "identity は declaration から 1 つの関数が決める (EntityId を作るのは Identity だけ)", True,
      lambda: one_builder("EntityId", "Identity")),
     ("types-interned", "型は session の中で intern し、compile の中では参照の同一性で比べる", True,

@@ -20,7 +20,7 @@ sealed class FlowBody
     }
 }
 
-// The body being bound, kept while another one is bound in the middle of it (the value of a const or of an enum member that is read before its turn)
+// The body being bound, kept while another one is bound in the middle of it (the value of a const or of an enum member that the constants pass reads before its turn)
 sealed class OuterBody
 {
     public List<BodyRefusal>? Refused;
@@ -37,9 +37,9 @@ sealed class OuterBody
     public int Anchor;
 }
 
-// The binder: syntax and symbol table → the bound tree of every body of the program (Compilation.Bodies), and the diagnostics of binding.
-// This class walks the declarations (the members of each type, the top-level statements) and binds each body with the parts in BinderState:
-// expressions (ExprBinder: Synthesize and Check), statements, lookup, overload resolution, conversions, what can be written (Lvalues), constants,
+// The binder: syntax and symbol table → the constants the signatures declare (Constants), then the bound tree of every body of the program (Compilation.Bodies),
+// and the diagnostics of binding. This class walks the declarations (the members of each type, the top-level statements) and binds each body with the parts in BinderState:
+// expressions (ExprBinder: Synthesize and Check), statements, lookup, overload resolution, conversions, what can be written (Lvalues), constant folding,
 // and what the subset leaves out (SubsetChecks). When everything is bound, the flow of each body is analysed (Flow.cs).
 // The file of the syntax being bound (BinderState.File) goes with where binding is: entering a type or a member (EnterType), the top-level statements,
 // and the value of a member or a parameter that is bound from somewhere else (EnumValue, ConstOfField, ParameterDefault), which put it back after
@@ -51,32 +51,75 @@ public sealed class Binder
     private readonly List<FlowBody> _flows = new List<FlowBody>();
     // What the binder refused in the bodies of the program (not of --ref declarations, whose bodies are not output)
     private readonly List<BodyRefusal> _refused = new List<BodyRefusal>();
+    // The constants the signatures declare. A binder of the bodies only reads them: the constants pass made every one of them before
+    private readonly ConstTable _consts;
+    // While the constants pass runs (null in a binder of the bodies): the values it has worked out, which _consts reads,
+    // and the constants it is working out, of which reading one again is a cycle (CS0110)
+    private readonly Dictionary<Symbol, ConstValue?>? _values;
+    private readonly HashSet<Symbol>? _working;
 
-    public Binder(Compilation c, Declarer d)
+    /// <summary>body を bind する binder。定数は constants の pass (Constants) が作ったものを読むだけにする。</summary>
+    public Binder(Compilation c, Declarer d, ConstTable consts)
     {
         _c = c;
         _d = d;
         _b = new BinderState(c, d, this);
+        _consts = consts;
     }
+
+    private Binder(Compilation c, Declarer d, ConstTable consts, Dictionary<Symbol, ConstValue?> values)
+    {
+        _c = c;
+        _d = d;
+        _b = new BinderState(c, d, this);
+        _consts = consts;
+        _values = values;
+        _working = new HashSet<Symbol>();
+    }
+
+    // ---- Constants ----
+
+    /// <summary>
+    /// constants の pass: program の const の field と enum の member (--ref の宣言と library のものも) の値を、signature の token だけから、どの body も bind する前に求める。
+    /// 表の診断は、この pass が出したもの。
+    /// </summary>
+    public static ConstTable Constants(Compilation c, Declarer d)
+    {
+        int mark = c.Diags.Items.Count;
+        var values = new Dictionary<Symbol, ConstValue?>();
+        var consts = new ConstTable(values, new List<Diagnostic>());
+        new Binder(c, d, consts, values).BindConstants();
+        for (int i = mark; i < c.Diags.Items.Count; i++) consts.Diagnostics.Add(c.Diags.Items[i]);
+        return consts;
+    }
+
+    private void BindConstants()
+    {
+        // The values of --ref enums too (a name of a member of one is not a constant, but the stringification name table uses the values)
+        foreach (var t in _c.Types)
+        {
+            if (t.IsEnum) BindEnum(t);
+        }
+        // A const field whose value another one reads is worked out when it is read first
+        foreach (var t in _c.Types)
+        {
+            if (t.IsEnum) continue;
+            foreach (var m in t.Members)
+            {
+                if (m.Kind == SymKind.Field && m.IsConst) ConstOfField(m);
+            }
+        }
+        ReportRefused();
+        _b.Checks.Decide();
+    }
+
+    /// <summary>定数 s (const の field、enum の member、組み込みの型の定数) の値。値の無い定数は null。</summary>
+    public ConstValue? Constant(Symbol s) => s.Builtin != "" ? Builtins.Constant(s.Builtin) : _consts.Of(s);
 
     // ---- Whole program ----
 
     public void BindAll()
     {
-        // Also determine the values of --ref enums (the referencing side looks them up by name instead of folding them to values, but the stringification name table uses the values)
-        foreach (var t in _c.Types)
-        {
-            if (t.IsEnum) BindEnum(t);
-        }
-        // A const field is bound when it is first read. Binding them all first keeps that from happening inside a trial binding, which drops what it reports
-        foreach (var t in _c.Types)
-        {
-            if (t.IsRef || t.IsEnum) continue;
-            foreach (var m in t.Members)
-            {
-                if (m.Kind == SymKind.Field && m.IsConst && m.Decl != null) ConstOfField(m);
-            }
-        }
         foreach (var t in _c.Types)
         {
             if (t.IsRef || t.IsEnum || IsLibrary(t)) continue;
@@ -471,33 +514,39 @@ public sealed class Binder
     // Determine the value of m, whose previous member is prev (null for the first member). Binding is in the enum (its file and its scope)
     private void EnsureEnumValue(Symbol m, Symbol? prev)
     {
-        var consts = _c.Consts;
-        if (consts.Known(m)) return;
+        if (_consts.Known(m)) return;
         var em = (EnumMemberSyntax)_c.DeclOf(m)!;
         if (em.Value != null)
         {
-            consts.Begin(m);
+            _working!.Add(m);
             var outer = Outer();
             BeginBody(em, em.Value);
             var value = _b.Exprs.Check(em.Value, m.Owner!.EnumBase!);
             Restore(outer);
             if (value.Const != null && value.Const.Kind == ConstKind.Int)
             {
-                consts.Set(m, ConstValue.OfInt(value.Const.I));
+                SetConstant(m, ConstValue.OfInt(value.Const.I));
             }
             else
             {
                 _c.Error("CS0133", "The expression being assigned to '" + m.Name + "' must be constant", m.Decl!.Value);
-                consts.Set(m, ConstValue.OfInt(0));
+                SetConstant(m, ConstValue.OfInt(0));
             }
         }
-        else if (prev == null) consts.Set(m, ConstValue.OfInt(0));
-        else if (IsLargestOf(m.Owner!.EnumBase!, consts.Of(prev)!.I))
+        else if (prev == null) SetConstant(m, ConstValue.OfInt(0));
+        else if (IsLargestOf(m.Owner!.EnumBase!, _consts.Of(prev)!.I))
         {
             _c.Error("CS0543", "'" + m.Owner.Name + "." + m.Name + "': the enumerator value is too large to fit in its type", m.Decl!.Value);
-            consts.Set(m, ConstValue.OfInt(0));
+            SetConstant(m, ConstValue.OfInt(0));
         }
-        else consts.Set(m, ConstValue.OfInt(consts.Of(prev)!.I + 1));
+        else SetConstant(m, ConstValue.OfInt(_consts.Of(prev)!.I + 1));
+    }
+
+    // The constants pass has worked out the value of the constant s (null: it has none)
+    private void SetConstant(Symbol s, ConstValue? value)
+    {
+        _working!.Remove(s);
+        _values![s] = value;
     }
 
     // The body being bound is set aside while another one is bound
@@ -544,10 +593,10 @@ public sealed class Binder
         return v == (IlTypes.IsUnsignedInteger(t) ? -1 : int.MaxValue);
     }
 
-    /// <summary>enum の member m の値 (前の member の値に依るので、enum の先頭から順に決める)。</summary>
+    /// <summary>enum の member m の値 (前の member の値に依るので、constants の pass は enum の先頭から順に決める)。</summary>
     public ConstValue EnumValue(Symbol m)
     {
-        if (_c.Consts.Known(m)) return _c.Consts.Of(m)!;
+        if (_consts.Known(m)) return _consts.Of(m)!;
         var saveType = _b.Type;
         var saveScope = _b.Scope;
         var saveFile = _b.File;
@@ -568,10 +617,10 @@ public sealed class Binder
         foreach (var o in m.Owner!.Members)
         {
             if (o.Kind != SymKind.EnumMember) continue;
-            if (_c.Consts.Working(o))
+            if (_working!.Contains(o))
             {
                 _c.Error("CS0110", "The evaluation of the constant value for '" + o.Name + "' involves a circular definition", o.Decl!.Value);
-                _c.Consts.Set(o, ConstValue.OfInt(0));
+                SetConstant(o, ConstValue.OfInt(0));
             }
             EnsureEnumValue(o, prev);
             prev = o;
@@ -586,7 +635,7 @@ public sealed class Binder
         _b.Lambda = saveLambda;
         _b.BreakTarget = saveBreak;
         _b.ContinueTarget = saveContinue;
-        return _c.Consts.Of(m)!;
+        return _consts.Of(m)!;
     }
 
     // The initializer of the field or property m: an instance one reads no instance member (CS0236, CS0027), and in a record it reads the parameters of
@@ -643,7 +692,6 @@ public sealed class Binder
                         _c.Bodies.Initials[m] = _valueBody!;
                         KeepFlow(decl, _valueBody!, mark, "");
                     }
-                    else if (m.IsConst) ConstOfField(m);
                     break;
                 case SymKind.Property:
                     {
@@ -937,18 +985,17 @@ public sealed class Binder
         _c.Error("CS0501", "'" + _b.Type!.Name + "." + name + "(" + string.Join(", ", types) + ")' must declare a body because it is not marked abstract, extern, or partial", _b.File!, decl);
     }
 
-    /// <summary>const の field f の値。</summary>
+    /// <summary>const の field f の値 (constants の pass は、初めて読まれたときに求める)。</summary>
     public ConstValue? ConstOfField(Symbol f)
     {
-        var consts = _c.Consts;
-        if (consts.Known(f)) return consts.Of(f);
-        if (consts.Working(f))
+        if (_consts.Known(f)) return _consts.Of(f);
+        if (_working!.Contains(f))
         {
             _c.Error("CS0110", "The evaluation of the constant value for '" + f.Name + "' involves a circular definition", f.Decl!.Value);
-            consts.Set(f, null);
+            SetConstant(f, null);
             return null;
         }
-        consts.Begin(f);
+        _working!.Add(f);
         ConstValue? found = null;
         var saveType = _b.Type;
         var saveScope = _b.Scope;
@@ -970,7 +1017,7 @@ public sealed class Binder
             else if (f.Type.Kind == TypeKind.Double || f.Type.IsError || !f.Type.CanBeConst) { }
             else _c.Error("CS0133", "The expression being assigned to '" + f.Name + "' must be constant", _b.File!, decl.Init);
         }
-        consts.Set(f, found);
+        SetConstant(f, found);
         Restore(outer);
         _b.Type = saveType;
         _b.Scope = saveScope;
