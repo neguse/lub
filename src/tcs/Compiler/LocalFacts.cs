@@ -289,6 +289,8 @@ public sealed class LocalFacts
             var value = text.E is BoundNonNull marked ? marked.E : text.E;
             if (value.Type.Kind == TypeKind.TypeParam) WrittenPlace(value, inExpression, own);
         }
+        // The text desugar makes of a hole of an interpolated string is the text of its value
+        else if (e is BoundInterpHole hole && hole.Format == "" && hole.Value.Type.Kind == TypeKind.TypeParam) WrittenPlace(hole.Value, inExpression, own);
     }
 
     private void WrittenPlace(BoundExpr place, bool inExpression, List<LocalSym>? own)

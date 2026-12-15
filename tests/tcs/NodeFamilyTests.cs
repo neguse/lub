@@ -157,10 +157,10 @@ public class NodeFamilyTests
         foreach (var name in new[] { "Either", "Choose" })
         {
             var closed = Body(c, name);
-            Assert.Equal("", Desugar.Violation(closed, new Desugar().Body(closed)));
+            Assert.Equal("", Desugar.Violation(closed, new Desugar(c.Interner).Body(closed)));
         }
         var either = Body(c, "Either");
-        var seq = Assert.IsType<BoundSequence>(Assert.IsType<BoundReturn>(new Desugar().Body(either).Stats[0]).Value);
+        var seq = Assert.IsType<BoundSequence>(Assert.IsType<BoundReturn>(new Desugar(c.Interner).Body(either).Stats[0]).Value);
         var held = Assert.IsType<BoundLocalDecl>(seq.Before[0]);
         var hoisted = new BoundBlock([held, new BoundReturn(seq.Value, BoundPos.None)]);
         Assert.Equal("the local <p0> a rule added is declared outside a sequence, a scope, a labeled statement and a loop", Desugar.Violation(either, hoisted));

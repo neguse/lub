@@ -565,7 +565,8 @@ public sealed class UseWalk
             Type(lone.Type);
         }
         else if (e is BoundFormat format) Expr(format.E);
-        else if (e is BoundPad pad) Expr(pad.E);
+        else if (e is BoundInterpolation text) Exprs(text.Parts);
+        else if (e is BoundInterpHole hole) InterpHole(hole);
         else if (e is BoundCompoundAssign compound)
         {
             Place(compound.Target);
@@ -668,6 +669,27 @@ public sealed class UseWalk
         _at = outer;
         Stats(created.Inits);
         Type(created.Type);
+    }
+
+    // A hole of an interpolated string, with the text desugar makes of its value (Conversions.TextFor). An object whose type declares ToString() is held in a temporary,
+    // a statement at the position of the value; the text of a value whose type names a type parameter is decided by its argument
+    private void InterpHole(BoundInterpHole hole)
+    {
+        var value = hole.Value;
+        var t = value.Type;
+        bool declared = hole.Format == "" && BoundTypes.ToStringOf(t) != null;
+        if (declared && !t.IsValueType)
+        {
+            var outer = _at;
+            if (value.Pos != BoundPos.None) _at = value.Pos;
+            Type(t);
+            Expr(value);
+            _at = outer;
+            return;
+        }
+        Expr(value);
+        if (declared) Type(t);
+        else if (hole.Format == "" && t.ContainsTypeParam()) Uses.Add(new TextUse(t, false, At(hole.Pos)));
     }
 
     // An operand of a concatenation: the text of a value of a type parameter is decided by its argument (Instantiator.ConcatOperand)

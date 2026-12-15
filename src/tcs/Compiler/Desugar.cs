@@ -6,7 +6,8 @@ namespace Tcs;
 // becomes those, and no later pass or emitter knows the construct.
 // A pattern becomes a test that is an ordinary expression (==, <, a type test, && and ||), a switch statement a chain of ifs, and a switch expression
 // a chain of ifs that write a temporary, in a sequence (BoundSequence) whose value is that temporary. `?.` becomes its receiver in its hole and a conditional
-// on that (an if, as a statement).
+// on that (an if, as a statement), an object initializer the object in its hole and the writes of its members, and an interpolated string the concatenation
+// of the text of each part.
 //
 // This runs before the order pass. A decision is evaluated lazily (a case is tested only when the ones before it failed, a `when` only when its pattern matched,
 // an arm only when it is chosen) and writes variables (the pattern variables). Lowered first, all of that is in forms the order pass already orders:
@@ -21,11 +22,18 @@ namespace Tcs;
 // A type is tested once, where the decision reaches it: a pattern that reads the input as an object of a narrower type (its variable, its members,
 // the right side of an `and`) takes it as that type (BoundConversionKind.As, the one test of the type) and then tests that it is not null,
 // and a case tests nothing before the cases ahead of it failed.
-public sealed class Desugar : BoundRewriter
+public sealed class Desugar : BoundRewriter, TempSource
 {
+    // The types the text of a value names a member of (Conversions.TextFor)
+    private readonly TypeTable _types;
     private int _temps;
     // The temporaries this pass made
     private readonly List<LocalSym> _made = new List<LocalSym>();
+
+    public Desugar(TypeTable types)
+    {
+        _types = types;
+    }
 
     public BoundBlock Body(BoundBlock body)
     {
@@ -372,6 +380,7 @@ public sealed class Desugar : BoundRewriter
         if (e is BoundEntries pairs) return Entries(pairs);
         if (e is BoundRecord record) return Record(record);
         if (e is BoundObjectInit created) return ObjectInit(created);
+        if (e is BoundInterpolation text) return Interpolation(text);
         if (e is BoundSequence seq)
         {
             var before = new List<BoundStat>();
@@ -499,6 +508,35 @@ public sealed class Desugar : BoundRewriter
         else test = NotNull(held, origin);
         BoundExpr chosen = new BoundConditional(test, value, right, either.Type, origin);
         return before.Count == 0 ? chosen : new BoundSequence(before, chosen, either.Type, origin);
+    }
+
+    // ---- Interpolation ----
+
+    // `$"a{x}b"`: the text of each part, concatenated in order. A hole that is a string alone is concatenated with the empty text: a null string is the empty text
+    private BoundExpr Interpolation(BoundInterpolation text)
+    {
+        var origin = text.Pos;
+        BoundExpr? result = null;
+        foreach (var part in text.Parts)
+        {
+            var piece = part is BoundInterpHole hole ? Text(hole) : Expr(part);
+            result = result == null ? piece : new BoundBinary(BoundBinaryOp.StringConcat, result, piece, TypeSym.StringType, origin);
+        }
+        var empty = new BoundConst(ConstValue.OfString(""), TypeSym.StringType, origin);
+        if (result == null) return empty;
+        if (text.Parts.Count == 1 && text.Parts[0] is BoundInterpHole only && only.Format == "" && !only.Aligned && only.Value.Type.Kind == TypeKind.String)
+            return new BoundBinary(BoundBinaryOp.StringConcat, empty, result, TypeSym.StringType, origin);
+        return result;
+    }
+
+    // The text of a hole: its value in its format (a number or an enum), or the text the type gives it (Conversions.TextFor: a call of the ToString() it declares,
+    // a conversion), with spaces added to make it its width
+    private BoundExpr Text(BoundInterpHole hole)
+    {
+        var origin = hole.Pos;
+        BoundExpr text = hole.Format != "" ? new BoundFormat(hole.Value, hole.Format, TypeSym.StringType, origin) : Conversions.TextFor(_types, hole.Value, origin, this)!;
+        if (hole.Aligned) text = new BoundPad(text, hole.Width, TypeSym.StringType, origin);
+        return Expr(text);
     }
 
     // ---- `?.` ----
@@ -884,8 +922,8 @@ public sealed class Desugar : BoundRewriter
         if (root is LocalPlace local && _made.Contains(local.Local)) local.Local.WrittenInExpression = true;
     }
 
-    // A temporary that has the value, declared in acc
-    private BoundExpr Temp(BoundExpr value, List<BoundStat> acc)
+    /// <summary>この pass の新しい temporary に value を置く。宣言は acc に足す。</summary>
+    public BoundExpr Temp(BoundExpr value, List<BoundStat> acc)
     {
         var local = NewLocal(value.Type);
         acc.Add(new BoundLocalDecl(local, value, value.Type, value.Pos));

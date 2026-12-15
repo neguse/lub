@@ -390,7 +390,16 @@ public record BoundConditionalAccess(BoundExpr Recv, LocalSym Hole, BoundExpr Wh
 // The text of a number or of an enum in a format: `n.ToString("F2")`, `{n:F2}`. Format is the format as written
 public record BoundFormat(BoundExpr E, string Format, TypeSym Type, int Pos) : BoundExpr;
 // A text with spaces added to make it Width characters: before it, or after it when Width is negative (`{s,5}`)
+// Stages: from Core
 public record BoundPad(BoundExpr E, int Width, TypeSym Type, int Pos) : BoundExpr;
+// `$"a{x}b"`: the texts of Parts concatenated in order. A part is a literal text (a BoundConst string) or a hole (BoundInterpHole).
+// A hole that is a string alone is still text: a null string is the empty text
+// Stages: to Closed
+public record BoundInterpolation(List<BoundExpr> Parts, TypeSym Type, int Pos) : BoundExpr;
+// A hole of an interpolated string, `{value,width:format}`: the text of Value (Conversions.TextFor), or with a Format the text of a number or an enum in it (BoundFormat),
+// with spaces added to make it Width characters when Aligned (BoundPad)
+// Stages: to Closed
+public record BoundInterpHole(BoundExpr Value, string Format, bool Aligned, int Width, TypeSym Type, int Pos) : BoundExpr;
 // `cond ? whenTrue : whenFalse`: only the chosen arm is evaluated
 public record BoundConditional(BoundExpr Cond, BoundExpr WhenTrue, BoundExpr WhenFalse, TypeSym Type, int Pos) : BoundExpr;
 // `target = value`. Its value is the value assigned

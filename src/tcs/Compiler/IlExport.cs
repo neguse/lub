@@ -723,7 +723,7 @@ public sealed class IlExporter
             if (closing.Broken.Count > 0 || !Verified(BoundStage.Closed, closed, BoundStage.Bound, bound)) return null;
         }
         else if (Instances.Any && VerifyStages && new Instantiator(Instances, null, null, _temps).Body(bound) != bound) _internal.Add("instantiate: a body whose summary names nothing generic changes when it is closed");
-        var core = new Desugar().Body(closed);
+        var core = new Desugar(_c.Interner).Body(closed);
         if (!Verified(BoundStage.Core, core, BoundStage.Closed, closed)) return null;
         var held = VerifyStages ? Desugar.Violation(closed, core) : "";
         if (held != "")
