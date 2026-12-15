@@ -68,9 +68,9 @@ public class TupleTests
         Assert.False(result.Success);
     }
 
-    // The bundled ValueTuple is read only when there is tuple syntax
+    // Every compile declares the bundled ValueTuple, and only a tuple the program has makes a struct of it
     [Fact]
-    public void WithoutTuple_LibraryIsNotLoaded()
+    public void WithoutTuple_NoValueTupleIsExported()
     {
         var without = IlExport.Export(["public class P { public static int Run() { return 1; } }"]);
         Assert.Empty(without.Diagnostics);
@@ -78,6 +78,22 @@ public class TupleTests
         var with = IlExport.Export(["public class P { public static int Run() { var t = (1, 2); return t.Item1 + t.Item2; } }"]);
         Assert.Empty(with.Diagnostics);
         Assert.Contains(with.Structs, st => st.Name.Contains("ValueTuple"));
+    }
+
+    // A tuple returned by a --ref method is a ValueTuple even when the program writes no tuple and does not import System
+    [Fact]
+    public void TupleFromReference_WithoutTupleSyntax_IsExported()
+    {
+        static string Il(string usings)
+        {
+            var program = IlExport.Export([usings + "public static class P { public static void Main() { System.Console.WriteLine(Host.Pair().Item1); } }"],
+                referenceSources: ["public static class Host { public static (int, int) Pair() => default; }"]);
+            Assert.Empty(program.Diagnostics);
+            Assert.Empty(program.InternalErrors);
+            Assert.Contains(program.Structs, st => st.Name.Contains("ValueTuple"));
+            return Tcs.TcsToVm.IlText(program);
+        }
+        Assert.Equal(Il("using System;\n"), Il(""));
     }
 
     [Fact]

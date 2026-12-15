@@ -127,7 +127,7 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
 - 型は compile ごとの `TypeTable` (`Compilation.Interner`) だけが作る。同じ形の型は同じ object である。`?` の注釈と tuple の要素名は書いた形として型に残るが、型の同一性は `TypeSym.Canon` (canonical な型) が決め、2 つの型が同じ型であるのは `Canon` が同じ object のときだけである。閉じた instance は generic と型引数の型、tuple は library の `System.ValueTuple` の instance である。`TypeSym.Id` は canonical な型の 128 bit の hash で、compile の間ではこれで型を比べる
 - 宣言した entity (型、field、property、method、constructor、enum の member、閉じた instance) は、宣言から `Identity` が決めた `EntityId` を持つ: 種類、持ち主、名前、arity、parameter の型と渡し方。overload の数にも宣言の順にも依らない。`EntityId` は session の中で intern するので、compile の中では参照で比べ、compile の間では `Hash` で比べる。同じ identity の method と constructor を 2 度宣言すると CS0111
 - BCL と TinySystem の member は `Builtins.cs` の表で持つ。.NET に有るがサブセットに無い API を TCS1002 と報告するため、BCL の型と member の名前の表 `BclCatalog.cs` を参照アセンブリから生成して持つ (`tests/tcs/BclCatalogTests.cs`、`TCS_UPDATE_BCL=1` で作り直す)。どちらの表にも無い名前は C# の誤り (CS0103 など)
-- TinySystem のうち source で配る部分 (`TinySystem/Linq.cs`、`TinySystem/ValueTuple.cs`) は tcs と一緒に配る library として読む。`--ref` の host の stub は宣言だけを読み、本文は使わない
+- TinySystem のうち source で配る部分 (`TinySystem/Linq.cs`、`TinySystem/ValueTuple.cs`) は tcs と一緒に配る library として読む。どの compile も library を全部宣言するので、symbol table は body に依らない。library の body を bind して出力するのは、program がその library を使うとき (using で import する、program の書いた名前や tuple が library の宣言を指す) だけである。`--ref` の host の stub は宣言だけを読み、本文は使わない
 - collection (List / Queue / HashSet / Dictionary / 配列)、string、`Utf8Bytes` は binder が型の種類として知り、foreach、collection の初期化、添字を種類ごとの規則で束縛する
 
 ### 5.4 束縛と検査

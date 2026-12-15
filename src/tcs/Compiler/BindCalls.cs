@@ -54,9 +54,9 @@ public sealed class CallBinder
             calleeOp = _b.Access.MemberOn(invoked, target, false, _c.Diags.Items.Count, _b.Pos(callee));
         }
         else calleeOp = _b.Exprs.BindOpen(callee, null);
-        // list.Count(pred): for a member that cannot be called (a property), look for an extension method
+        // list.Count(pred): for a member that cannot be called (a property), look for an extension method visible here
         if (callee is MemberAccessSyntax member && (_b.Access.Last.Kind == RefKind.Field || _b.Access.Last.Kind == RefKind.Property) && !(calleeOp.E is BoundMethods) && calleeOp.Type.Kind != TypeKind.Delegate
-            && _c.Extensions.TryGetValue(member.Name, out var extCands))
+            && _c.Extensions.TryGetValue(member.Name, out var extCands) && _b.Overloads.AnyVisibleExtension(extCands))
         {
             var chain = BinderState.Chain(calleeOp.E);
             var on = _b.Access.LastRecv;

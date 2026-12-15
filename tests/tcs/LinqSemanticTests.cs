@@ -39,6 +39,53 @@ public class LinqSemanticTests
         Assert.True(unsupported.Count == 0, string.Join("\n", unsupported));
     }
 
+    // A library the program does not use closes nothing: Linq.cs's `List<float>` names the program's global `List<T>`, and still no `List<float>` of it is output
+    [Fact]
+    public void UnusedLibrary_MakesNoInstanceOfTheProgramsTypes()
+    {
+        var program = IlExport.Export(["""
+            public class List<T> { public T Only; public List(T x) { Only = x; } }
+            public static class P { public static int Run() { return new List<int>(3).Only; } }
+            """]);
+        Assert.Empty(program.Diagnostics);
+        var il = Tcs.TcsToVm.IlText(program);
+        Assert.Contains("class List<int>", il);
+        Assert.DoesNotContain("class List<float>", il);
+        Assert.DoesNotContain("class List<string>", il);
+    }
+
+    // Every compile declares the library. Its IL is output when the program uses it, by importing it or by naming it with a qualified name, and the two give the same IL
+    [Fact]
+    public void Library_IsOutputWhenUsed_ByAUsingOrAQualifiedName()
+    {
+        static string Il(string usings, string value)
+        {
+            var program = IlExport.Export([$$"""
+                using System.Collections.Generic;
+                {{usings}}
+                public static class P { public static int Run() { var xs = new List<int> { 3, 1, 2 }; return {{value}}; } }
+                """]);
+            Assert.Empty(program.Diagnostics);
+            return Tcs.TcsToVm.IlText(program);
+        }
+        var imported = Il("using TinySystem.Linq;", "xs.Sum() + Enumerable.Max(xs)");
+        Assert.Contains("TinySystem.Linq.Enumerable", imported);
+        Assert.Equal(imported, Il("", "TinySystem.Linq.Enumerable.Sum(xs) + TinySystem.Linq.Enumerable.Max(xs)"));
+        Assert.DoesNotContain("TinySystem.Linq.Enumerable", Il("", "xs.Count"));
+    }
+
+    // `TinySystem.Linq` that names a member of the program's own class `TinySystem` is that member, so the library is not output
+    [Fact]
+    public void Library_IsNotOutput_ForAMemberOfAUserClassNamedLikeIt()
+    {
+        var program = IlExport.Export(["""
+            public class TinySystem { public static int Linq = 3; }
+            public static class P { public static int Run() { return TinySystem.Linq; } }
+            """]);
+        Assert.Empty(program.Diagnostics);
+        Assert.DoesNotContain("TinySystem.Linq.Enumerable", Tcs.TcsToVm.IlText(program));
+    }
+
     [Fact]
     public void WhereSelectAnyAllCount()
     {

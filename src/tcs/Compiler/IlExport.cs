@@ -228,7 +228,8 @@ public sealed class IlExporter
     private readonly List<string> _internal = new List<string>();
     // Whether the tree each lowering pass gives is checked against its stage (Session.VerifyStages)
     public bool VerifyStages;
-    private readonly List<int> _emitted = new List<int>();
+    // The files whose declarations are output (ProgramSet.Emitted)
+    private readonly List<SourceFile> _emitted;
     // Struct type (display name) → (name, type) of instance fields. Used to expand into structs for the layout hash
     private readonly Dictionary<string, List<ExField>> _structLayouts = new Dictionary<string, List<ExField>>();
 
@@ -244,6 +245,7 @@ public sealed class IlExporter
     {
         _c = c;
         Instances = set.Instances;
+        _emitted = set.Emitted;
         _il = new IlNames(set.Instances);
     }
 
@@ -251,19 +253,10 @@ public sealed class IlExporter
     {
         var result = new ExportResult();
         HostSurface(result);
-        // Libraries come before user types
-        for (int i = 0; i < _c.Files.Count; i++)
-        {
-            if (_c.Files[i].IsLibrary) _emitted.Add(i);
-        }
-        for (int i = 0; i < _c.Files.Count; i++)
-        {
-            if (!_c.Files[i].IsLibrary && !_c.Files[i].IsRef) _emitted.Add(i);
-        }
         // Every type the program declares that is not generic, in the order of the files. A generic one has IL only where it is closed:
         // its bodies are built here once, for what the builder refuses in them
         var declared = new List<TypeDeclSym>();
-        foreach (var i in _emitted) CollectTypes(_c.Files[i], declared, true, true, false);
+        foreach (var f in _emitted) CollectTypes(f, declared, true, true, false);
         foreach (var t in declared)
         {
             if (t.TypeParams.Count > 0) OpenBodies(t);
@@ -289,9 +282,9 @@ public sealed class IlExporter
         // Structs of all files, then the enums, then for each file its classes and after them its interfaces. A closed type comes after the types
         // its generic is declared with (a nested one after the types nested in the same type, any other after the types of the file), in the order the instances were made.
         // The layout of a struct is expanded into the layout hash of what has a field of it, so the hashes are made when every struct is known
-        foreach (var i in _emitted)
+        foreach (var f in _emitted)
         {
-            var ordered = InOrder(_c.Files[i]);
+            var ordered = InOrder(f);
             foreach (var t in ordered)
             {
                 ExStruct? info;
@@ -302,10 +295,10 @@ public sealed class IlExporter
         foreach (var st in result.Structs) st.LayoutHash = LayoutHash(st.Fields);
 
         // Enum constant tables (values and names)
-        foreach (var i in _emitted)
+        foreach (var f in _emitted)
         {
             var enums = new List<TypeDeclSym>();
-            CollectTypes(_c.Files[i], enums, false, false, true);
+            CollectTypes(f, enums, false, false, true);
             foreach (var t in enums)
             {
                 var info = new ExEnum();
@@ -323,9 +316,9 @@ public sealed class IlExporter
             }
         }
 
-        foreach (var i in _emitted)
+        foreach (var f in _emitted)
         {
-            var ordered = InOrder(_c.Files[i]);
+            var ordered = InOrder(f);
             foreach (var t in ordered)
             {
                 ExClass? info;
@@ -365,15 +358,8 @@ public sealed class IlExporter
         return result;
     }
 
-    // Whether the file is one whose declarations are exported (a library or a source of the program, not a --ref declaration)
-    private bool IsEmitted(SourceFile? file)
-    {
-        foreach (var i in _emitted)
-        {
-            if (_c.Files[i] == file) return true;
-        }
-        return false;
-    }
+    // Whether the file is one whose declarations are exported (a library the program uses or a source of the program, not a --ref declaration)
+    private bool IsEmitted(SourceFile? file) => file != null && _emitted.Contains(file);
 
     private static bool HasComputedStaticInit(List<ExField> fields)
     {
@@ -415,13 +401,13 @@ public sealed class IlExporter
         }
         if (!anyRef) return;
         var enums = new List<ExEnum>();
-        foreach (var i in _emitted)
+        foreach (var f in _emitted)
         {
             // In order of position in the file (at the same position, the outer expression comes first)
             var uses = new List<HostUse>();
             foreach (var u in _c.HostUses)
             {
-                if (u.File == _c.Files[i]) uses.Add(u);
+                if (u.File == f) uses.Add(u);
             }
             SortByPosition(uses);
             foreach (var u in uses) UseForeign(u, result, enums);
