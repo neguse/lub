@@ -613,6 +613,7 @@ public sealed class Order
         if (e is BoundNewArray array) return array with { Length = Pure(array.Length, acc) };
         if (e is BoundHostOperator computed) return computed with { Operands = Operands(computed.Operands, acc) };
         if (e is BoundListCopy copy) return copy with { Source = Pure(copy.Source, acc) };
+        if (e is BoundCount count) return count with { E = Pure(count.E, acc) };
         return e;
     }
 
@@ -828,7 +829,7 @@ public sealed class Order
         // What a lowering pass opens: it has statements
         if (e is BoundSequence) return true;
         // A constructor runs, and each evaluation makes another object. An array faults on a negative length, and a copy on a null source
-        if (e is BoundNew || e is BoundNewCollection || e is BoundNewArray || e is BoundClone || e is BoundListCopy) return true;
+        if (e is BoundNew || e is BoundNewCollection || e is BoundNewArray || e is BoundClone || e is BoundListCopy || e is BoundCount) return true;
         if (e is BoundLifted lifted && Faults(lifted.Op)) return true;
         if (e is BoundUnary unary && unary.Op == BoundUnaryOp.IntNegChecked) return true;
         if (e is BoundConversion conv && Faults(conv.Kind)) return true;

@@ -569,7 +569,7 @@ PREDICATES = [
     ("places-one-entrance", "binder は bound tree の place (変数を表す node) を代入の先の入口 (Lvalues) でだけ作る", True,
      lambda: find([p for p in layer("binder") if not p.endswith("/Lvalues.cs")],
                   r"\bnew\s+(LocalPlace|ThisPlace|ThisValue|FieldPlace|StaticPlace|PropertyPlace|ElementPlace|IndexerPlace|DiscardPlace)\s*\(")),
-    ("instantiate-no-lookup", "instantiate は symbol table と conversion の表を引くが、name の lookup と overload resolution はしない", False,
+    ("instantiate-no-lookup", "instantiate は symbol table と conversion の表を引くが、name の lookup と overload resolution はしない", True,
      lambda: find(LOWERING, r"\b(Lookup|Overloads)\b")),
     ("relative-positions", "AST より後ろは位置を宣言か body の先頭からの相対で持ち、診断は位置の基準と一緒に持つ", False,
      lambda: find(layer("bound") + layer("flow") + layer("lowering") + layer("il"), r"\b(IlPos|SourceFile)\b")
