@@ -732,6 +732,14 @@ public sealed class Instantiator : TempSource
             var t = Type(sx.Type);
             return input == sx.Input && arms == null && t == sx.Type ? e : new BoundSwitchExpr(input, arms != null ? arms : sx.Arms, t, sx.Pos);
         }
+        if (e is BoundConditionalAccess access)
+        {
+            var recv = Expr(access.Recv);
+            var hole = Local(access.Hole);
+            var value = Expr(access.WhenNotNull);
+            var t = Type(access.Type);
+            return recv == access.Recv && hole == access.Hole && value == access.WhenNotNull && t == access.Type ? e : new BoundConditionalAccess(recv, hole, value, t, access.Pos);
+        }
         return e;
     }
 

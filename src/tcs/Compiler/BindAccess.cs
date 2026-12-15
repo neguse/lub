@@ -163,24 +163,16 @@ public sealed class AccessBinder
         return Continue(chain, MemberValue(e, found, on, false, chain, origin));
     }
 
-    // A `?.` of the chain: its receiver is evaluated once and held, and tested. Gives the receiver for what follows (of a `T?`: the value it has)
+    // A `?.` of the chain: its receiver is evaluated once into a hole, which what follows reads. Gives the receiver for what follows (of a `T?`: the value it has)
     public BoundExpr Hold(BoundChain chain, BoundExpr receiver)
     {
         var rt = receiver.Type;
-        var at = chain.At;
         if (!IsReference(rt) && !IsNullable(rt)) _b.Refuse("conditional access on " + rt.Name);
-        var before = new List<BoundStat>();
-        var held = _b.Temp(receiver, before);
-        BoundExpr some;
-        BoundExpr on = held;
-        if (IsNullable(rt))
-        {
-            some = new BoundUnary(BoundUnaryOp.HasValue, held, TypeSym.BoolType, at);
-            on = new BoundConversion(BoundConversionKind.FromNullable, held, rt.Elem, at);
-        }
-        else some = new BoundBinary(rt.Kind == TypeKind.String ? BoundBinaryOp.StringNe : BoundBinaryOp.RefNe, held, new BoundConst(new ConstValue(ConstKind.Null), rt, at), TypeSym.BoolType, at);
-        chain.Befores.Add(before);
-        chain.Tests.Add(some);
+        var hole = _b.TempLocal(rt);
+        BoundExpr on = _b.Lvalues.Local(hole, rt, receiver.Pos);
+        if (IsNullable(rt)) on = new BoundConversion(BoundConversionKind.FromNullable, on, rt.Elem, chain.At);
+        chain.Recvs.Add(receiver);
+        chain.Holes.Add(hole);
         chain.Inner = on;
         chain.InnerType = on.Type;
         return on;

@@ -641,6 +641,19 @@ public sealed class UseWalk
             }
             Type(sx.Type);
         }
+        else if (e is BoundConditionalAccess access) ConditionalAccess(access);
+    }
+
+    // `r?.rest`: the hole and r are a statement of their own, at the position of r (desugar declares the hole there), and rest is in the statement around
+    private void ConditionalAccess(BoundConditionalAccess access)
+    {
+        var outer = _at;
+        if (access.Recv.Pos != BoundPos.None) _at = access.Recv.Pos;
+        Local(access.Hole);
+        Expr(access.Recv);
+        _at = outer;
+        Expr(access.WhenNotNull);
+        Type(access.Type);
     }
 
     // An operand of a concatenation: the text of a value of a type parameter is decided by its argument (Instantiator.ConcatOperand)

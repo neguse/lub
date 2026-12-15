@@ -479,6 +479,12 @@ public sealed class Flow
             SwitchValue(value);
             return;
         }
+        if (e is BoundConditionalAccess access)
+        {
+            Expr(access.Recv);
+            Maybe(access.WhenNotNull);
+            return;
+        }
         foreach (var x in BoundNodes.Operands(e)) Expr(x);
     }
 

@@ -378,6 +378,11 @@ public record BoundConversion(BoundConversionKind Kind, BoundExpr E, TypeSym Typ
 // The right operand is evaluated only when the left one is null
 // Stages: to Closed
 public record BoundCoalesce(BoundExpr L, BoundExpr R, TypeSym Type, int Pos) : BoundExpr;
+// `recv?.rest`: Recv evaluated once into Hole, and when that is not null (a `T?`: has a value) the value of WhenNotNull, which reads Hole (a `T?` through FromNullable),
+// and else null of Type. A value of a value type is the `T?` that has it: WhenNotNull converts it. `a?.b?.c` is two of them, the second the WhenNotNull of the first.
+// As a statement (`a?.M();`) Type is void: WhenNotNull runs only when Recv is not null, and its value is dropped
+// Stages: to Closed
+public record BoundConditionalAccess(BoundExpr Recv, LocalSym Hole, BoundExpr WhenNotNull, TypeSym Type, int Pos) : BoundExpr;
 // The text of a number or of an enum in a format: `n.ToString("F2")`, `{n:F2}`. Format is the format as written
 public record BoundFormat(BoundExpr E, string Format, TypeSym Type, int Pos) : BoundExpr;
 // A text with spaces added to make it Width characters: before it, or after it when Width is negative (`{s,5}`)
@@ -420,8 +425,8 @@ public record BoundCopy(BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
 // A call of a function value: `callee(args)`. It finds a null Callee after the arguments
 public record BoundInvoke(BoundExpr Callee, List<BoundExpr> Args, TypeSym Type, int Pos) : BoundExpr;
 // The statements of Before, then the value of Value. It is made where an expression needs something done first:
-// by the builder for what is defined as steps on a value held once (an object with an initializer, `?.`, the text of an object that declares ToString()),
-// and by a lowering pass (a temporary for a value read more than once, the write of a pattern variable, the arms of a switch expression).
+// by the builder for what is defined as steps on a value held once (an object with an initializer, the text of an object that declares ToString()),
+// and by a lowering pass (a temporary for a value read more than once, the write of a pattern variable, the arms of a switch expression, `?.`).
 // A local that Before declares is read only by Before and by Value
 // Stages: to Core
 public record BoundSequence(List<BoundStat> Before, BoundExpr Value, TypeSym Type, int Pos) : BoundExpr;

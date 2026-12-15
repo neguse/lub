@@ -5,7 +5,8 @@ namespace Tcs;
 // The desugar pass: bound tree of the stage Closed → bound tree of the stage Core. Each construct that C# defines by other statements and expressions
 // becomes those, and no later pass or emitter knows the construct.
 // A pattern becomes a test that is an ordinary expression (==, <, a type test, && and ||), a switch statement a chain of ifs, and a switch expression
-// a chain of ifs that write a temporary, in a sequence (BoundSequence) whose value is that temporary.
+// a chain of ifs that write a temporary, in a sequence (BoundSequence) whose value is that temporary. `?.` becomes its receiver in its hole and a conditional
+// on that (an if, as a statement).
 //
 // This runs before the order pass. A decision is evaluated lazily (a case is tested only when the ones before it failed, a `when` only when its pattern matched,
 // an arm only when it is chosen) and writes variables (the pattern variables). Lowered first, all of that is in forms the order pass already orders:
@@ -51,6 +52,7 @@ public sealed class Desugar : BoundRewriter
         else if (s is BoundForeach each) Foreach(each, acc);
         else if (s is BoundBreak) acc.Add(Break(s.Pos));
         else if (s is BoundContinue) acc.Add(Continue(s.Pos));
+        else if (s is BoundExprStat run && run.E is BoundConditionalAccess access && access.Type.Kind == TypeKind.Void) ConditionalStatement(access, run.Pos, acc);
         else acc.Add(Stat(s));
     }
 
@@ -364,6 +366,7 @@ public sealed class Desugar : BoundRewriter
         if (e is BoundIsPattern test) return Is(test);
         if (e is BoundSwitchExpr choice) return SwitchValue(choice);
         if (e is BoundCoalesce either) return Coalesce(either);
+        if (e is BoundConditionalAccess access) return ConditionalAccess(access);
         if (e is BoundWith copied) return With(copied);
         if (e is BoundItems items) return Items(items);
         if (e is BoundEntries pairs) return Entries(pairs);
@@ -485,6 +488,45 @@ public sealed class Desugar : BoundRewriter
         else test = NotNull(held, origin);
         BoundExpr chosen = new BoundConditional(test, value, right, either.Type, origin);
         return before.Count == 0 ? chosen : new BoundSequence(before, chosen, either.Type, origin);
+    }
+
+    // ---- `?.` ----
+
+    // `r?.rest`: r evaluated once into the hole, and when that is not null (a `T?`: has a value) the value of rest, and else null
+    private BoundExpr ConditionalAccess(BoundConditionalAccess access)
+    {
+        var origin = access.Pos;
+        var before = new List<BoundStat>();
+        before.Add(Hold(access));
+        var none = new BoundConst(new ConstValue(ConstKind.Null), access.Type, origin);
+        return new BoundSequence(before, new BoundConditional(Present(access), Expr(access.WhenNotNull), none, access.Type, origin), access.Type, origin);
+    }
+
+    // `r?.M();`: r evaluated once into the hole, declared in a scope of its own, and M called when that is not null
+    private void ConditionalStatement(BoundConditionalAccess access, int origin, List<BoundStat> acc)
+    {
+        var stats = new List<BoundStat>();
+        stats.Add(Hold(access));
+        var then = new List<BoundStat>();
+        if (access.WhenNotNull is BoundConditionalAccess inner) ConditionalStatement(inner, access.Pos, then);
+        else then.Add(new BoundExprStat(Expr(access.WhenNotNull), access.Pos));
+        stats.Add(new BoundIf(Present(access), new BoundBlock(then), null, access.Pos));
+        acc.Add(new BoundScope(new BoundBlock(stats), origin));
+    }
+
+    // The hole of a `?.` takes its receiver
+    private BoundStat Hold(BoundConditionalAccess access)
+    {
+        var recv = Expr(access.Recv);
+        return new BoundLocalDecl(access.Hole, recv, access.Hole.Type, recv.Pos);
+    }
+
+    // The hole of a `?.` is not null (a `T?`: has a value)
+    private static BoundExpr Present(BoundConditionalAccess access)
+    {
+        var held = new LocalPlace(access.Hole, access.Hole.Type, access.Recv.Pos);
+        if (held.Type.Kind == TypeKind.Nullable) return new BoundUnary(BoundUnaryOp.HasValue, held, TypeSym.BoolType, access.Pos);
+        return NotNull(held, access.Pos);
     }
 
     // `input is pattern`

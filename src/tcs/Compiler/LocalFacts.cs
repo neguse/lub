@@ -81,17 +81,7 @@ public sealed class LocalFacts
             Declared(decl.Local);
             if (decl.Init != null) Value(decl.Init);
         }
-        else if (s is BoundExprStat stat)
-        {
-            // The write of an assignment or of a call that is a statement runs after everything else of the statement:
-            // it is a write inside an expression only when the statement is one of a sequence
-            if (stat.E is BoundAssign || stat.E is BoundCompoundAssign || stat.E is BoundOutCall || stat.E is BoundCall)
-            {
-                Written(stat.E, own != null, own);
-                Operands(stat.E);
-            }
-            else Value(stat.E);
-        }
+        else if (s is BoundExprStat stat) Run(stat.E, own);
         else if (s is BoundIf branch)
         {
             Value(branch.Cond);
@@ -144,6 +134,24 @@ public sealed class LocalFacts
         }
     }
 
+    // An expression that is a statement. The write of an assignment or of a call that is a statement runs after everything else of the statement:
+    // it is a write inside an expression only when the statement is one of a sequence. `a?.M();` declares its hole, evaluates a into it, and runs M as a statement
+    private void Run(BoundExpr e, List<LocalSym>? own)
+    {
+        if (e is BoundConditionalAccess access && access.Type.Kind == TypeKind.Void)
+        {
+            Declared(access.Hole);
+            Value(access.Recv);
+            Run(access.WhenNotNull, own);
+        }
+        else if (e is BoundAssign || e is BoundCompoundAssign || e is BoundOutCall || e is BoundCall)
+        {
+            Written(e, own != null, own);
+            Operands(e);
+        }
+        else Value(e);
+    }
+
     // ---- Expressions ----
 
     // e is in the position of a value: a local it writes is written inside an expression
@@ -193,6 +201,14 @@ public sealed class LocalFacts
                 Case(arm.Case, choice.Input);
                 Value(arm.Value);
             }
+            return;
+        }
+        if (e is BoundConditionalAccess access)
+        {
+            // Its hole is declared where the receiver is held, before the receiver is evaluated
+            Declared(access.Hole);
+            Value(access.Recv);
+            Value(access.WhenNotNull);
             return;
         }
         // An expression with no operand writes nothing: every write is to a place the expression has as an operand

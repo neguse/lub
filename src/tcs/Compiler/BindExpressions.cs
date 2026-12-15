@@ -262,7 +262,7 @@ public sealed class ExprBinder
         var origin = chain.At;
         BoundExpr value = chain.Inner;
         bool ok = true;
-        for (int i = chain.Tests.Count - 1; i >= 0 && ok; i--)
+        for (int i = chain.Holes.Count - 1; i >= 0 && ok; i--)
         {
             // A value of a value type is the `T?` that has it
             if (value.Type.IsValueType && !IsNullable(value.Type))
@@ -281,8 +281,7 @@ public sealed class ExprBinder
                 ok = false;
                 break;
             }
-            BoundExpr none = new BoundConst(new ConstValue(ConstKind.Null), value.Type, origin);
-            value = new BoundSequence(chain.Befores[i], new BoundConditional(chain.Tests[i], value, none, value.Type, origin), value.Type, origin);
+            value = new BoundConditionalAccess(chain.Recvs[i], chain.Holes[i], value, value.Type, origin);
         }
         if (ok && value.Type.Canon != whole.Canon)
         {
@@ -292,26 +291,17 @@ public sealed class ExprBinder
         return new Operand(ok ? value : new BoundBad(whole, origin), whole, null);
     }
 
-    // A chain as a statement (`a?.M();`): the call runs when a is not null, and what it gives is dropped
-    private void CloseStatement(BoundChain chain, List<BoundStat> acc)
+    // A chain as a statement (`a?.M();`): the call runs when a is not null, and what it gives is dropped (each `?.` is a BoundConditionalAccess of the type void)
+    private void CloseStatement(BoundChain chain, int origin, List<BoundStat> acc)
     {
-        var origin = chain.At;
         var built = chain.Inner;
         if (!(built is BoundCall || built is BoundBuiltinCall || built is BoundInvoke || built is BoundOutCall))
         {
             _b.Refuse("conditional access as a statement");
             return;
         }
-        var stats = new List<BoundStat>();
-        stats.Add(new BoundExprStat(built, origin));
-        for (int i = chain.Tests.Count - 1; i >= 0; i--)
-        {
-            var outer = new List<BoundStat>();
-            foreach (var b in chain.Befores[i]) outer.Add(b);
-            outer.Add(new BoundIf(chain.Tests[i], new BoundBlock(stats), null, origin));
-            stats = outer;
-        }
-        foreach (var s in stats) acc.Add(s);
+        for (int i = chain.Holes.Count - 1; i >= 0; i--) built = new BoundConditionalAccess(chain.Recvs[i], chain.Holes[i], built, TypeSym.VoidType, chain.At);
+        acc.Add(new BoundExprStat(built, origin));
     }
 
     // ---- Expression statements ----
@@ -324,7 +314,7 @@ public sealed class ExprBinder
         // `a?.M();`: the call runs when a is not null, and what it gives is dropped
         if ((e is CallSyntax || e is WithSyntax) && op.E is BoundChain chain)
         {
-            CloseStatement(chain, acc);
+            CloseStatement(chain, origin, acc);
             return;
         }
         if (op.E is BoundChain open) op = Close(open, op.Type);

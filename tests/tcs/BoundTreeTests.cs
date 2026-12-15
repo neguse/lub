@@ -1739,12 +1739,12 @@ public class BoundTreeTests
         Assert.Equal("{ IlLocal(\"<p0>\", IlNewHashSet(\"System.Collections.Generic.HashSet<int>\"), \"System.Collections.Generic.HashSet<int>\"); IlCallStat(IlCall(\"HashSetAdd\", [IlVar(\"<p0>\"), IlLit(Int, 1)])); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlCallStat(IlCall(\"HashSetAdd\", [IlVar(\"<p0>\"), IlVar(\"<t0>\")])); IlReturn(IlVar(\"<p0>\")) }", Body(Rest, "Set"));
     }
 
-    // `a?.b` evaluates a once and reads b under the test that a is not null
+    // `a?.b` evaluates a once and reads b under the test that a is not null. As a statement, a is held in a scope of its own
     [Fact]
     public void AConditionalAccess_IsATestOnTheReceiverHeldOnce()
     {
         Assert.Equal("{ IlLocal(\"<b0>\", IlVar(\"b\"), \"Box\"); IlLocal(\"<t0>\", null, \"int?\"); IlIf([(IlBin(Ne, IlVar(\"<b0>\"), IlLit(Null, null)), { IlLocal(\"<b1>\", IlField(IlNonNull(IlVar(\"<b0>\")), \"Next\"), \"Box\"); IlLocal(\"<t1>\", null, \"int?\"); IlIf([(IlBin(Ne, IlVar(\"<b1>\"), IlLit(Null, null)), { IlTemp(\"<t2>\", IlField(IlNonNull(IlVar(\"<b1>\")), \"F\"), \"int\"); IlAssign(IlVar(\"<t1>\"), IlNullableWrap(IlVar(\"<t2>\"), \"int\")) })], { IlAssign(IlVar(\"<t1>\"), IlLit(Null, null)) }); IlAssign(IlVar(\"<t0>\"), IlVar(\"<t1>\")) })], { IlAssign(IlVar(\"<t0>\"), IlLit(Null, null)) }); IlReturn(IlVar(\"<t0>\")) }", Body(Rest, "Linked"));
-        Assert.Equal("{ IlLocal(\"<b0>\", IlVar(\"b\"), \"Box\"); IlIf([(IlBin(Ne, IlVar(\"<b0>\"), IlLit(Null, null)), { IlTemp(\"<t0>\", IlField(IlNonNull(IlVar(\"<b0>\")), \"Next\"), \"Box\"); IlCallStat(IlInvoke(IlNonNull(IlVar(\"<t0>\")), \"Get()\", [])) })], null) }", Body(Rest, "LinkedCall"));
+        Assert.Equal("{ IlScope({ IlLocal(\"<b0>\", IlVar(\"b\"), \"Box\"); IlIf([(IlBin(Ne, IlVar(\"<b0>\"), IlLit(Null, null)), { IlTemp(\"<t0>\", IlField(IlNonNull(IlVar(\"<b0>\")), \"Next\"), \"Box\"); IlCallStat(IlInvoke(IlNonNull(IlVar(\"<t0>\")), \"Get()\", [])) })], null) }) }", Body(Rest, "LinkedCall"));
     }
 
     // A pattern on a `T?` is a lifted test, and a variable of a value type takes the value when the pattern matches
