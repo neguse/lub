@@ -69,7 +69,7 @@ public sealed class TypeSym
     public readonly bool IsStructParam;
     // Tuple element names
     public readonly List<string>? Names;
-    // Nullable annotation of a reference type (`string?`). It does not change meaning and appears only in the type notation for the C backend (IlTypes.Display).
+    // Nullable annotation of a reference type (`string?`). It does not change meaning and appears only in the type notation for the C backend (TypeFacts.Display).
     // An annotated type holds the type without the annotation (WithoutAnnotation)
     public readonly bool Annotated;
     private readonly TypeSym? _plain;
@@ -877,6 +877,8 @@ public sealed class TypeDeclSym
     public readonly int Modifiers;
     public TypeDeclSym? Outer;
     public bool IsStatic;
+    // A readonly struct: its value is never written in place
+    public bool IsReadonly;
     public bool IsRef;
     // Base class of a --ref type (inheritance of host data classes). User types have no inheritance
     public TypeDeclSym? BaseClass;
@@ -939,6 +941,7 @@ public sealed class TypeDeclSym
         Decl = open.Decl;
         Outer = open.Outer;
         IsStatic = open.IsStatic;
+        IsReadonly = open.IsReadonly;
         Order = open.Order;
         IsImmutable = open.IsImmutable;
         Open = open;

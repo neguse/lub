@@ -15,7 +15,7 @@ namespace Tcs;
 //     the parameter of a function value, which takes the value as the caller has it (copied where the body starts);
 //   - is returned;
 //   - is the receiver of a method or of an accessor and is not a variable (Places): the method works on the copy, and what it writes is dropped.
-// A new value is not copied: nothing else reads it (IsFresh). The result of a call is copied like any other value: the IL does not say a callee returns a new one.
+// A new value is not copied: nothing else reads it (BoundTypes.IsFresh). The result of a call is copied like any other value: the IL does not say a callee returns a new one.
 // The element a foreach reads and the source of a `with` on a struct go into a local (Desugar.cs), which copies them.
 // A value of a readonly struct is never copied, since nothing can write it.
 public sealed class Copy : BoundRewriter
@@ -69,7 +69,7 @@ public sealed class Copy : BoundRewriter
         var stats = new List<BoundStat>();
         foreach (var local in locals)
         {
-            if (!IlTypes.IsMutableStruct(local.Type)) continue;
+            if (!TypeFacts.IsMutableStruct(local.Type)) continue;
             var read = new LocalPlace(local, local.Type, origin);
             stats.Add(new BoundExprStat(new BoundAssign(read, new BoundCopy(read, local.Type, origin), local.Type, origin), origin));
         }
@@ -185,18 +185,9 @@ public sealed class Copy : BoundRewriter
     private static BoundExpr Copied(BoundExpr value)
     {
         var t = value.Type;
-        if (!IlTypes.IsMutableStruct(t.Kind == TypeKind.Nullable ? t.Elem : t) || IsFresh(value)) return value;
+        if (!TypeFacts.IsMutableStruct(t.Kind == TypeKind.Nullable ? t.Elem : t) || BoundTypes.IsFresh(value)) return value;
         // A value that is wrapped into a `T?` is copied before the wrap: the copy is of the struct
         if (value is BoundConversion wrap && wrap.Kind == BoundConversionKind.ToNullable) return wrap with { E = Copied(wrap.E) };
         return new BoundCopy(value, t, value.Pos);
-    }
-
-    /// <summary>e の値が、ほかのどこからも読まれない新しい値か。</summary>
-    public static bool IsFresh(BoundExpr e)
-    {
-        if (e is BoundNew || e is BoundCopy || e is BoundClone || e is BoundDefault || e is BoundTuple) return true;
-        if (e is BoundConst lit) return lit.Value.Kind == ConstKind.Null;
-        if (e is BoundConversion conv && conv.Kind == BoundConversionKind.ToNullable) return IsFresh(conv.E);
-        return false;
     }
 }

@@ -5,6 +5,15 @@ namespace Tcs;
 // What the bound tree has nodes for, as facts about types and symbols. The binder asks these where it makes a node; a body with something that has none is refused.
 public static class BoundTypes
 {
+    /// <summary>e の値が、ほかのどこからも読まれない新しい値か。</summary>
+    public static bool IsFresh(BoundExpr e)
+    {
+        if (e is BoundNew || e is BoundCopy || e is BoundClone || e is BoundDefault || e is BoundTuple) return true;
+        if (e is BoundConst lit) return lit.Value.Kind == ConstKind.Null;
+        if (e is BoundConversion conv && conv.Kind == BoundConversionKind.ToNullable) return IsFresh(conv.E);
+        return false;
+    }
+
     // The types whose values this builder handles so far: int, float, bool, string, char, byte, Utf8Bytes, the enums, the classes and interfaces the program declares,
     // and the arrays, Lists, Dictionaries, HashSets and Queues of these
     public static bool IsPlain(TypeSym? t)

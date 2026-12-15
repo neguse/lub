@@ -72,7 +72,7 @@ public sealed class Lvalues
         else if (value is StaticPlace stat) place = stat;
         else if (value is ElementPlace element) place = element;
         else if (value is PropertyPlace property) place = property;
-        else if (value is IndexerPlace indexed && !IlTypes.IsUtf8Bytes(indexed.Recv.Type)) place = indexed;
+        else if (value is IndexerPlace indexed && !TypeFacts.IsUtf8Bytes(indexed.Recv.Type)) place = indexed;
         if (place == null)
         {
             _b.Refuse("assignment target", x);

@@ -5,9 +5,9 @@ namespace Tcs;
 // What the subset leaves out of C#, as facts about types and symbols. The binder asks these where it binds a construct and reports what is left out.
 public static class Subset
 {
-    public static bool IsUInt(TypeSym? t) => t != null && IlTypes.UnwrapNullable(t).Kind == TypeKind.UInt;
+    public static bool IsUInt(TypeSym? t) => t != null && TypeFacts.UnwrapNullable(t).Kind == TypeKind.UInt;
 
-    public static bool IsByte(TypeSym? t) => t != null && IlTypes.UnwrapNullable(t).Kind == TypeKind.Byte;
+    public static bool IsByte(TypeSym? t) => t != null && TypeFacts.UnwrapNullable(t).Kind == TypeKind.Byte;
 
     // double is the type of a value that Math of System returns, and of nothing that holds a value: a variable, an element and a type argument are not double
     public static bool HoldsDouble(TypeSym? t)
@@ -27,7 +27,7 @@ public static class Subset
     // A value that is put into an object or an interface as a struct: no backend boxes one
     public static bool IsBoxedStruct(TypeSym t)
     {
-        var u = IlTypes.UnwrapNullable(t);
+        var u = TypeFacts.UnwrapNullable(t);
         return (u.Kind == TypeKind.Struct && u.Decl != null) || u.Kind == TypeKind.Utf8Bytes || u.Kind == TypeKind.Tuple;
     }
 
@@ -84,7 +84,7 @@ public static class Subset
     // Types that contain Utf8Bytes as a value (.NET equality compares the byte[] inside Utf8Bytes by reference)
     public static bool ContainsUtf8Bytes(TypeSym t)
     {
-        var u = IlTypes.UnwrapNullable(t);
+        var u = TypeFacts.UnwrapNullable(t);
         if (u.Kind == TypeKind.Utf8Bytes) return true;
         if (u.Kind == TypeKind.Tuple)
         {
@@ -100,7 +100,7 @@ public static class Subset
 
     public static bool HasUtf8BytesField(TypeSym t)
     {
-        foreach (var m in IlTypes.ValueMembers(t))
+        foreach (var m in TypeFacts.ValueMembers(t))
         {
             if (ContainsUtf8Bytes(m.Type)) return true;
         }
@@ -116,7 +116,7 @@ public static class Subset
         var k = t.Arg(0).WithoutAnnotation();
         if (k.Kind == TypeKind.TypeParam) return null;
         bool held = HasValueEquality(k);
-        bool other = IlTypes.IsNullableValueType(k) || k.Kind == TypeKind.Float || k.Kind == TypeKind.Double || k.Kind == TypeKind.Delegate || k.Kind == TypeKind.Object;
+        bool other = TypeFacts.IsNullableValueType(k) || k.Kind == TypeKind.Float || k.Kind == TypeKind.Double || k.Kind == TypeKind.Delegate || k.Kind == TypeKind.Object;
         if (t.Kind == TypeKind.HashSet) return held || other ? "UnsupportedHashSetElement(" + t.Arg(0).FullDisplay() + ")" : null;
         if (held) return "ValueEqualityDictionaryKey(" + t.Arg(0).FullDisplay() + ")";
         return other ? "UnsupportedDictionaryKey(" + t.Arg(0).FullDisplay() + ")" : null;
@@ -140,7 +140,7 @@ public static class Subset
 
     public static bool HasValueEquality(TypeSym t)
     {
-        var u = IlTypes.UnwrapNullable(t);
+        var u = TypeFacts.UnwrapNullable(t);
         switch (u.Kind)
         {
             case TypeKind.Struct:

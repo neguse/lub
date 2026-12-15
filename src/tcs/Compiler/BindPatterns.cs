@@ -538,12 +538,12 @@ public sealed class PatternBinder
                 }
             case PatKind.Rel:
                 {
-                    var held = IlTypes.UnwrapNullable(input);
+                    var held = TypeFacts.UnwrapNullable(input);
                     BoundBinaryOp op;
                     string text = ((RelPatternSyntax)syntax).Op;
                     bool known = text == "<" || text == "<=" || text == ">" || text == ">=";
                     if (!known || !IsPlain(input) || !OperatorBinder.OperatorOf(text, held.Kind == TypeKind.Enum ? TypeKind.Int : held.Kind, out op)) return NoPattern("pattern " + text + " on " + input.Name, syntax);
-                    if (IlTypes.IsUIntEnum(held)) op = Unsigned(op);
+                    if (TypeFacts.IsUIntEnum(held)) op = Unsigned(op);
                     var value = PatternConstant(p, input);
                     if (value == null) return new BoundDiscardPattern(origin);
                     if (value.Value.Kind == ConstKind.Null) return NoPattern("pattern " + text + " null", syntax);
@@ -604,7 +604,7 @@ public sealed class PatternBinder
             _b.Refuse("pattern constant on " + input.Name, value);
             return null;
         }
-        var held = IlTypes.UnwrapNullable(input);
+        var held = TypeFacts.UnwrapNullable(input);
         if (c.Kind == ConstKind.Null)
         {
             if (IsReference(input) || IsNullable(input)) return new BoundConst(c, input, origin);

@@ -120,7 +120,7 @@ public sealed class OperatorBinder
         var t = a.Type;
         if (!IsPlain(t) || !IsPlain(type)) return No("unary operand", type, origin);
         if (u.Op == "+") return _b.Val(a, u.Operand);
-        var held = IlTypes.UnwrapNullable(t);
+        var held = TypeFacts.UnwrapNullable(t);
         BoundUnaryOp op;
         if (u.Op == "-" && (held.Kind == TypeKind.Int || held.Kind == TypeKind.UInt)) op = _b.CheckedOps && t.Kind == TypeKind.Int ? BoundUnaryOp.IntNegChecked : BoundUnaryOp.IntNeg;
         else if (u.Op == "-" && IsFloat(held)) op = BoundUnaryOp.FloatNeg;
@@ -170,7 +170,7 @@ public sealed class OperatorBinder
         var place = _b.Lvalues.Place(target, operand);
         var pt = place.Type;
         bool up = text == "++";
-        var held = IlTypes.UnwrapNullable(pt);
+        var held = TypeFacts.UnwrapNullable(pt);
         BoundExpr one;
         BoundBinaryOp op;
         if (IsInteger(held) || held.Kind == TypeKind.Enum)
@@ -649,7 +649,7 @@ public sealed class OperatorBinder
             if (equality) op = bin.Op == "==" ? BoundBinaryOp.EnumEq : BoundBinaryOp.EnumNe;
             else if (!OperatorOf(bin.Op, TypeKind.Int, out op)) return No("operator " + bin.Op + " on " + lt.Name, type, origin);
             if (op == BoundBinaryOp.IntMul || op == BoundBinaryOp.IntDiv || op == BoundBinaryOp.IntRem || op == BoundBinaryOp.IntShl || op == BoundBinaryOp.IntShr) return No("operator " + bin.Op + " on " + lt.Name, type, origin);
-            if (IlTypes.IsUIntEnum(lt) || IlTypes.IsUIntEnum(rt)) op = Unsigned(op);
+            if (TypeFacts.IsUIntEnum(lt) || TypeFacts.IsUIntEnum(rt)) op = Unsigned(op);
         }
         else if (equality && (IsObject(lt) || lt.Kind == TypeKind.Object || lt.Kind == TypeKind.TypeParam) && (IsObject(rt) || rt.Kind == TypeKind.Object || rt.Kind == TypeKind.TypeParam))
         {
@@ -714,9 +714,9 @@ public sealed class OperatorBinder
         var lt = a.Type;
         var rt = b.Type;
         string what = "operator " + bin.Op + " on " + lt.Name + " and " + rt.Name;
-        var held = IlTypes.UnwrapNullable(IsNullable(lt) ? lt : rt);
+        var held = TypeFacts.UnwrapNullable(IsNullable(lt) ? lt : rt);
         bool comparison = bin.Op == "==" || bin.Op == "!=" || bin.Op == "<" || bin.Op == "<=" || bin.Op == ">" || bin.Op == ">=";
-        if (IlTypes.UnwrapNullable(lt).Canon != IlTypes.UnwrapNullable(rt).Canon && !(held.Kind == TypeKind.Enum && (IsInteger(IlTypes.UnwrapNullable(lt)) || IsInteger(IlTypes.UnwrapNullable(rt))))) return No(what, type, origin);
+        if (TypeFacts.UnwrapNullable(lt).Canon != TypeFacts.UnwrapNullable(rt).Canon && !(held.Kind == TypeKind.Enum && (IsInteger(TypeFacts.UnwrapNullable(lt)) || IsInteger(TypeFacts.UnwrapNullable(rt))))) return No(what, type, origin);
         BoundBinaryOp op;
         if (held.Kind == TypeKind.Bool && bin.Op == "&") op = BoundBinaryOp.TriAnd;
         else if (held.Kind == TypeKind.Bool && bin.Op == "|") op = BoundBinaryOp.TriOr;
@@ -746,7 +746,7 @@ public sealed class OperatorBinder
             ownerArgs = op.Owner.SelfType().Args;
             foreach (var o in operands)
             {
-                var t = IlTypes.UnwrapNullable(o.Type);
+                var t = TypeFacts.UnwrapNullable(o.Type);
                 if (t.Decl == op.Owner && t.Args != null)
                 {
                     ownerArgs = t.Args;
@@ -1036,12 +1036,12 @@ public sealed class OperatorBinder
             case ">>=": text = ">>"; break;
         }
         // The operation is the one of the numbers of the target: an integer type and an enum have those of an int, and a `T?` those of T (lifted)
-        var held = IlTypes.UnwrapNullable(t);
+        var held = TypeFacts.UnwrapNullable(t);
         BoundBinaryOp found;
         var kind = IsInteger(held) || held.Kind == TypeKind.Enum ? TypeKind.Int : held.Kind;
         if (text == "" || !OperatorOf(text, kind, out found)) return No("assignment " + assign.Op + " on " + t.Name, type, origin);
         var right = _b.Val(value, assign.Value);
-        var rk = IlTypes.UnwrapNullable(right.Type);
+        var rk = TypeFacts.UnwrapNullable(right.Type);
         bool fits = IsFloat(held) ? IsFloat(rk) : (IsInteger(rk) || rk.Kind == TypeKind.Enum);
         if (!fits) return No("assignment " + assign.Op + " of " + right.Type.Name + " to " + t.Name, type, origin);
         if (IsNullable(t) && !IsNullable(right.Type)) right = new BoundConversion(BoundConversionKind.ToNullable, right, _c.Interner.NullableOf(right.Type), origin);

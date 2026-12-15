@@ -108,7 +108,7 @@ def compiler(*names):
 LAYERS = {
     "shared": (compiler("Text.cs", "Strings.cs", "Hash.cs", "BuiltinTable.cs"), []),
     "ast": (compiler("Lexer.cs", "Parser.cs", "Syntax.cs", "SyntaxNodes.cs"), ["shared"]),
-    "symbols": (compiler("Types.cs", "Identity.cs", "Names.cs", "Signatures.cs"), ["shared"]),
+    "symbols": (compiler("Types.cs", "TypeFacts.cs", "Identity.cs", "Names.cs", "Signatures.cs"), ["shared"]),
     "declare": (compiler("Declarer.cs"), ["shared", "ast", "symbols"]),
     "constants": (compiler("ConstTable.cs"), ["shared", "symbols"]),
     "bound": (compiler("Bound.cs", "BoundNodes.cs", "BoundTypes.cs", "Reach.cs", "BodySummary.cs"), ["shared", "symbols"]),
@@ -121,7 +121,7 @@ LAYERS = {
     "assemble": (compiler("Assemble.cs"), ["shared", "symbols", "bound", "binder"]),
     "lowering": (compiler("Instantiate.cs", "Desugar.cs", "Order.cs", "OrderTables.cs", "OrderCheck.cs", "Copy.cs", "IlGen.cs", "IlCaptures.cs"),
                  ["shared", "symbols", "bound", "binder", "assemble", "il"]),
-    "il": (compiler("Il.cs", "IlNodes.cs", "IlType.cs", "IlTypes.cs", "IlTyped.cs", "IlTyping.cs", "IlTypeCheck.cs", "IlOrderCheck.cs",
+    "il": (compiler("Il.cs", "IlNodes.cs", "IlType.cs", "IlTyped.cs", "IlTyping.cs", "IlTypeCheck.cs", "IlOrderCheck.cs",
                     "IlLiterals.cs", "IlNames.cs", "IlEntry.cs"), ["shared"]),
     "image": (compiler("IlExport.cs", "EnumSort.cs"), ["shared", "symbols", "constants", "assemble", "il"]),
     "vm": (files("src/tcs/VmBackend", ".cs"), ["shared", "image", "il"]),

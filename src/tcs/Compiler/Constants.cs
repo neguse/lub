@@ -29,9 +29,9 @@ public static class Constants
     // An integer constant converted to an enum: wraps the value into the range of the underlying type (C#'s unchecked conversion; a value in range is unchanged)
     public static ConstValue EnumConst(ConstValue v, TypeSym to)
     {
-        var b = IlTypes.EnumUnderlying(to);
+        var b = TypeFacts.EnumUnderlying(to);
         if (b == null) return v;
-        int wrapped = IlTypes.WrapInteger(b, v.I);
+        int wrapped = TypeFacts.WrapInteger(b, v.I);
         return wrapped == v.I ? v : ConstValue.OfInt(wrapped);
     }
 

@@ -2,9 +2,9 @@ using System.Collections.Generic;
 
 namespace Tcs;
 
-// A body whose flow is analysed when everything is bound: the body, the syntax of the member it is of and the file it is written in (where a diagnostic about the whole body is reported),
+// A body whose flow the session analyses when everything is bound: the body, the syntax of the member it is of and the file it is written in (where a diagnostic about the whole body is reported),
 // and for a body that gives a value the name CS0161 shows for it ("" for a body that gives none)
-sealed class FlowBody
+public sealed class FlowBody
 {
     public BoundBody Body;
     public SyntaxFile File;
@@ -47,7 +47,8 @@ public sealed class Binder
     private readonly Compilation _c;
     private readonly Declarer _d;
     private readonly BinderState _b;
-    private readonly List<FlowBody> _flows = new List<FlowBody>();
+    /// <summary>flow を解析する body: binder が C# の error を出さずに bind し、bound tree を持つもの。session が全部を bind した後に解析する。</summary>
+    public readonly List<FlowBody> Flows = new List<FlowBody>();
     // What the binder refused in the bodies of the program (not of --ref declarations, whose bodies are not output)
     private readonly List<BodyRefusal> _refused = new List<BodyRefusal>();
     // The constants the signatures declare. A binder of the bodies only reads them: the constants pass made every one of them before
@@ -179,7 +180,6 @@ public sealed class Binder
         {
             if (t.IsRef && !t.IsEnum) BindRefInitials(t);
         }
-        CheckFlow();
         _b.Checks.Program();
         ReportRefused();
         // The names of the locals in the IL (pattern variables of one name in one member are told apart)
@@ -367,30 +367,9 @@ public sealed class Binder
 
     // ---- Flow ----
 
-    // The flow analysis (Flow.cs) of every body that has a bound tree: one the binder reported no C# error in, and that has nothing the bound tree has no node for.
+    // The flow analysis (Flow.cs) is of every body that has a bound tree: one the binder reported no C# error in, and that has nothing the bound tree has no node for.
     // A body without one has an error already (the binder's, or the unsupported syntax the compile reports for what was refused), and gets its flow diagnostics when that is fixed.
     // An error of the subset (TCS) leaves the body bound as C# binds it, and some of them stop only some backends: such a body is checked
-    private void CheckFlow()
-    {
-        foreach (var body in _flows)
-        {
-            var flow = Flow.Analyze(body.Body);
-            InFile(flow.Diagnostics, body.Body);
-            if (flow.EndReachable && body.Giving != "") _c.Error("CS0161", "'" + body.Giving + "': not all code paths return a value", body.File, body.Member);
-            foreach (var o in flow.UnassignedAtEnd) _c.Error("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", body.File, body.Member);
-        }
-        _flows.Clear();
-    }
-
-    // The flow analysis says where in the body a diagnostic is (BoundPos.None for nowhere): each goes to the diagnostics of the compile at that position of the file of the body
-    private void InFile(List<Diagnostic> found, BoundBody body)
-    {
-        foreach (var d in found)
-        {
-            if (d.Pos != BoundPos.None && body.File != null) _c.Diags.Error(d.Code, d.Message, body.File, body.Anchor + d.Pos);
-            else _c.Diags.Error(d.Code, d.Message, null, 0);
-        }
-    }
 
     /// <summary>診断の mark 番目から後に、C# の error が出ていないか (body を C# と同じに bind できた)。</summary>
     public bool BoundAsCSharp(int mark) => !_c.Diags.CSharpErrorSince(mark);
@@ -400,7 +379,7 @@ public sealed class Binder
     private void KeepFlow(Syntax member, BoundBody body, int mark, string giving)
     {
         if (body.Block == null || !BoundAsCSharp(mark)) return;
-        _flows.Add(new FlowBody(body, _b.File!, member, giving));
+        Flows.Add(new FlowBody(body, _b.File!, member, giving));
     }
 
     // ---- Declarations ----
@@ -611,8 +590,8 @@ public sealed class Binder
     // Whether v is the largest value of the integral type t, so that v + 1 does not fit in t. A uint keeps its 32 bits in the int
     private static bool IsLargestOf(TypeSym t, int v)
     {
-        if (IlTypes.IntegerBits(t) < 32) return IlTypes.WrapInteger(t, v + 1) != v + 1;
-        return v == (IlTypes.IsUnsignedInteger(t) ? -1 : int.MaxValue);
+        if (TypeFacts.IntegerBits(t) < 32) return TypeFacts.WrapInteger(t, v + 1) != v + 1;
+        return v == (TypeFacts.IsUnsignedInteger(t) ? -1 : int.MaxValue);
     }
 
     /// <summary>enum の member m の値 (前の member の値に依るので、constants の pass は enum の先頭から順に決める)。</summary>

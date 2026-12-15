@@ -515,27 +515,27 @@ public static class Builtins
     {
         if (values.Kind == TypeKind.KeyCollection) return values.Arg(0);
         if (values.Kind == TypeKind.ValueCollection) return values.Arg(1);
-        return IlTypes.ElementOf(values);
+        return TypeFacts.ElementOf(values);
     }
 
     /// <summary>string.Join が受ける値 values の要素の型で、文字列にできないもの (できれば null)。type parameter の要素は、閉じた所で決める。</summary>
     public static TypeSym? JoinElementWithoutText(TypeSym values)
     {
         var elem = JoinElement(values);
-        if (elem == null || elem.Kind == TypeKind.TypeParam || IlTypes.EnumTypeRef(elem) != null || JoinRow(elem) != null) return null;
+        if (elem == null || elem.Kind == TypeKind.TypeParam || TypeFacts.EnumTypeRef(elem) != null || JoinRow(elem) != null) return null;
         return elem;
     }
 
     /// <summary>要素の型が elem の値を string.Join でつなぐ操作 (JoinString、JoinInt など)。文字列にできない要素は null。enum の名前で書く要素 (JoinEnum) はここでは決めない。</summary>
     public static BuiltinRow? JoinRow(TypeSym elem)
     {
-        if (IlTypes.IsNullableValueType(elem)) return null;
+        if (TypeFacts.IsNullableValueType(elem)) return null;
         if (elem.Kind == TypeKind.String) return BuiltinTable.Row(BuiltinOp.JoinString);
-        if (IlTypes.IsChar(elem)) return BuiltinTable.Row(BuiltinOp.JoinChar);
+        if (TypeFacts.IsChar(elem)) return BuiltinTable.Row(BuiltinOp.JoinChar);
         if (elem.Kind == TypeKind.Bool) return BuiltinTable.Row(BuiltinOp.JoinBool);
-        if (IlTypes.IsFloating(elem)) return BuiltinTable.Row(BuiltinOp.JoinFloat);
+        if (TypeFacts.IsFloating(elem)) return BuiltinTable.Row(BuiltinOp.JoinFloat);
         // An enum whose names are not written (IlNames.EnumTypeRef) is its number
-        if (IlTypes.IsIntegral(elem) || elem.Kind == TypeKind.Enum) return BuiltinTable.Row(BuiltinOp.JoinInt);
+        if (TypeFacts.IsIntegral(elem) || elem.Kind == TypeKind.Enum) return BuiltinTable.Row(BuiltinOp.JoinInt);
         return null;
     }
 
@@ -543,10 +543,10 @@ public static class Builtins
     /// 精度は 9 桁までの数で、`G03` は `G3` と同じなので数として渡す。R は G と同じで、float の R は精度を使わない。</summary>
     public static string? NumberFormatSpec(TypeSym? type, string format)
     {
-        bool isFloat = IlTypes.IsFloating(type);
+        bool isFloat = TypeFacts.IsFloating(type);
         var u = new TinySystem.Text.Utf8Bytes(format);
         int n = u.Length;
-        if ((!isFloat && !IlTypes.IsIntegral(type)) || n == 0 || n > 10) return null;
+        if ((!isFloat && !TypeFacts.IsIntegral(type)) || n == 0 || n > 10) return null;
         for (int i = 1; i < n; i++)
         {
             if (u[i] < '0' || u[i] > '9') return null;

@@ -288,7 +288,7 @@ public sealed class AccessBinder
             return new BoundBuiltinMember(dict, s, type, origin);
         }
         // The number of keys or of values in a copy of them
-        if (s.Builtin == "Array.Length" && IlTypes.IsDictCollection(rt))
+        if (s.Builtin == "Array.Length" && TypeFacts.IsDictCollection(rt))
         {
             if (!IsPlain(rt) || type.Kind != TypeKind.Int) return NoMember(s, type, origin);
             var part = _b.Val(on, recvNode);
@@ -311,7 +311,7 @@ public sealed class AccessBinder
             }
             return new BoundBuiltinMember(pair, s, type, origin);
         }
-        if (!IsCollection(rt) && !IlTypes.IsUtf8Bytes(rt) || s.BuiltinOwner != BuiltinOwner(rt) || type.Kind != TypeKind.Int) return NoMember(s, type, origin);
+        if (!IsCollection(rt) && !TypeFacts.IsUtf8Bytes(rt) || s.BuiltinOwner != BuiltinOwner(rt) || type.Kind != TypeKind.Int) return NoMember(s, type, origin);
         switch (s.Builtin)
         {
             case "Utf8.Length":
@@ -393,7 +393,7 @@ public sealed class AccessBinder
     private Operand Element(IndexSyntax ea, Operand on, Operand index, TypeSym type, int origin)
     {
         var rt = on.Type;
-        bool bytes = IlTypes.IsUtf8Bytes(rt);
+        bool bytes = TypeFacts.IsUtf8Bytes(rt);
         if (!bytes && (!IsCollection(rt) || rt.Kind != TypeKind.Array && rt.Kind != TypeKind.List && rt.Kind != TypeKind.Dict)) return No("index of " + rt.Name, type, origin, null);
         // A byte of a Utf8Bytes is read by its index; it is not a place
         var elem = bytes ? type : rt.Kind == TypeKind.Dict ? rt.Arg(1) : rt.Elem;
