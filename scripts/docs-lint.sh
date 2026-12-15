@@ -93,7 +93,7 @@ done < <(awk -v q="'" '
 # the repo root, so a path that web/README.md writes relative to web/
 # (web/docs/main.ts) passes.
 # Paths into other directories are not checked: docs mention example paths
-# and install-relative paths (the tcs/tcs next to the executable).
+# and install-relative paths (bin/tcs/ of the release kit).
 path_exists_from() {
   local dir="$1" path="$2"
   while :; do

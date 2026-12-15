@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the lider player (native/CMakeLists.txt: the lub player library with kana-kanji conversion and file system operations statically linked in).
+# Builds the lider player (native/CMakeLists.txt: the lub player library and lub's tcs compiler, with kana-kanji conversion and file system operations statically linked in).
 #   scripts/build-player.sh        native (build/player/lider_player). Build lub first (scripts/build-release.sh)
 #   scripts/build-player.sh --web  web (build/player-web/web/lub.{js,wasm}). Build the lub wasm first (emcmake cmake --preset wasm-release). Requires emsdk and rustup's wasm32-unknown-emscripten
 # The lub build is used through find_package(lub) (lub_DIR).
@@ -23,17 +23,15 @@ keep_jamo() {
   find "$1/jamo" -path '*/release/*' \( -name libjamo_core.a -o -name jamo_core.lib \) -exec cp {} "$JAMO_CACHE/" \;
 }
 if [ "${1:-}" = --web ]; then
-  emcmake cmake -S "$root/native" -B "$root/build/player-web" -G Ninja -Dlub_DIR="${LUB_BUILD:-$lub/build/wasm}" ${jamo_args[@]+"${jamo_args[@]}"}
+  lub_build="${LUB_BUILD:-$lub/build/wasm}"
+  # The web lub build makes the tcs compiler only for a player that asks for it
+  cmake --build "$lub_build" --target lub_compiler
+  emcmake cmake -S "$root/native" -B "$root/build/player-web" -G Ninja -Dlub_DIR="$lub_build" ${jamo_args[@]+"${jamo_args[@]}"}
   cmake --build "$root/build/player-web" --target lider_player
   keep_jamo "$root/build/player-web"
 else
   lub_build="${LUB_BUILD:-$lub/build-release-linux}"
-  # If the C tcs (scripts/build-tcs-native.sh) exists, uses it to convert tcs to C (no dotnet needed)
-  tcs_native=""
-  for f in "$lub_build/tcs/tcs" "$lub_build/tcs/tcs.exe"; do
-    [ -f "$f" ] && tcs_native="$f"
-  done
-  cmake -S "$root/native" -B "$root/build/player" -G Ninja -Dlub_DIR="$lub_build" -DTCS_NATIVE="$tcs_native" ${jamo_args[@]+"${jamo_args[@]}"}
+  cmake -S "$root/native" -B "$root/build/player" -G Ninja -Dlub_DIR="$lub_build" ${jamo_args[@]+"${jamo_args[@]}"}
   cmake --build "$root/build/player" --target lider_player
   keep_jamo "$root/build/player"
 fi

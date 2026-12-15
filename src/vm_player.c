@@ -12,38 +12,39 @@
 //   [--control] [--state-dir DIR] [--debug] [--virtual]
 //   lub_vm <Entry>.csproj [...]
 //
-// When given a .csproj, it collects the inputs (src/vm_project.h), runs tcs vm
-// --watch in the background, and applies the diff on every save. After applying
+// When given a .csproj, it collects the inputs (src/vm_project.h), hands them
+// to the compiler thread (src/tcs_worker.h), which builds again on every save,
+// and applies the diff of each build. After applying
 // a diff it calls OnReload() of the entry, and on a save with compile errors it
 // calls OnBuildFailed(string errors). Both print one line to the log (`lub:
-// reloaded` / `lub: reload failed: ...`). If the diff has notes (tcs
-// reload_notes, e.g. initializer changes that do not reach live instances),
-// OnReloadNotes(string notes) is called after OnReload. A native library next
-// to X.ref.cs is loaded as an extension that registers its functions as VM host
-// functions (include/lub/lub_vm_extension.h).
+// reloaded` / `lub: reload failed: ...`). If the diff has notes (the
+// reload_notes frame, e.g. initializer changes that do not reach live
+// instances), OnReloadNotes(string notes) is called after OnReload. A native
+// library next to X.ref.cs is loaded as an extension that registers its
+// functions as VM host functions (include/lub/lub_vm_extension.h).
 //
 // The entry class is --entry (the IL name, with namespaces joined by '_'), or
 // the basename of the .tcsb if missing. OnFrame(float) is required; OnInit /
-// OnEvent(EventData) / OnQuit are optional. hot reload: when <Entry>.batch (the
-// vm_batch of tcs vm --watch, module and plan) appears, it is applied and
-// deleted. When <Entry>.errors (diagnostics of a build that did not pass)
-// appears, it is read and deleted, put into BuildError of App.Status, and
-// OnBuildFailed is called. For a diff that cannot be applied (restart) and a
-// rewrite of <Entry>.tcsb, a new VM is created after OnQuit and started from
-// OnInit. App.Restart also does the same recreation at the end of the frame.
-// Each recreation prints one line to the log (`lub: restarted`).
-// `lub export <os> <entry> -o <dir>` starts without using the screen or the
-// GPU, calls OnExport once after OnInit, and writes to dir the snapshot that
-// the player for that OS runs (backend_export.c). The game's OnExport is made
-// to use everything to be recorded because only the game knows all the shaders
-// and files it uses. Running a fixed number of frames does not guarantee that
-// every path is taken, so export does not run frames. The snapshot bytecode is
-// <Entry>.tcsb, and when the player starts without arguments, it runs the .tcsb
-// next to the executable (src/main.c). Errors (VM faults, the equivalent of C#
-// exceptions) are logged, and that frame is marked as failed and execution
-// continues. What to do on a fault is asked of static ErrorAction
-// OnError(string) of the entry class (Log if missing). If OnError itself fails
-// or returns anything other than Log, Abort (exits with exit code 1).
+// OnEvent(EventData) / OnQuit are optional. hot reload of a .tcsb: when
+// <Entry>.batch (a diff, module and plan) appears, it is applied and deleted.
+// When <Entry>.errors (diagnostics of a build that did not pass) appears, it is
+// read and deleted, put into BuildError of App.Status, and OnBuildFailed is
+// called. For a diff that cannot be applied (restart) and a rewrite of
+// <Entry>.tcsb, a new VM is created after OnQuit and started from OnInit.
+// App.Restart also does the same recreation at the end of the frame. Each
+// recreation prints one line to the log (`lub: restarted`). `lub export <os>
+// <entry> -o <dir>` starts without using the screen or the GPU, calls OnExport
+// once after OnInit, and writes to dir the snapshot that the player for that OS
+// runs (backend_export.c). The game's OnExport is made to use everything to be
+// recorded because only the game knows all the shaders and files it uses.
+// Running a fixed number of frames does not guarantee that every path is taken,
+// so export does not run frames. The snapshot bytecode is <Entry>.tcsb, and
+// when the player starts without arguments, it runs the .tcsb next to the
+// executable (src/main.c). Errors (VM faults, the equivalent of C# exceptions)
+// are logged, and that frame is marked as failed and execution continues. What
+// to do on a fault is asked of static ErrorAction OnError(string) of the entry
+// class (Log if missing). If OnError itself fails or returns anything other
+// than Log, Abort (exits with exit code 1).
 #include "api_internal.h"
 #include "app.h"
 #include "controller.h"
@@ -72,11 +73,11 @@
 #include "gen/vm_api_gen.c"
 #include "pass.h"
 #include "pick.h"
-#ifndef __EMSCRIPTEN__
-#define VM_PROJECT                                                             \
-  1 // Run from a .csproj (spawns a tcs child process; native only)
+#ifdef LUB_HAS_COMPILER
+// Run from a .csproj: the tcs compiler is linked in (lub_compiler)
+#define VM_PROJECT 1
 #include "backend.h"
-#include "tcs_build.h"
+#include "tcs_worker.h"
 #include "vm_project.h"
 #endif
 
@@ -127,20 +128,15 @@ typedef struct Player {
   ReloadEnd unstarted;
   // --control was given
   bool controlled;
-  // Inputs and tcs vm --watch when running from a .csproj
+  // Running from a .csproj, whose builds come from the compiler thread
   bool project_mode;
   char csproj[1024];
 #ifdef VM_PROJECT
   bool exporting; // lub export
-  VmProject project;
   TcsPipeline tcs;
-  // tcs vm --watch has written the module. Before that it writes no frame for
-  // a build that passes, after that one for every build that passes
-  bool tcs_wrote;
   // Body of reload_notes to attach to the next vm_batch
   char *notes;
   size_t notes_len;
-  uint64_t next_scan;
 #endif
 #ifdef __EMSCRIPTEN__
   bool shutting_down;
@@ -184,6 +180,7 @@ static Player g_player;
 
 static void call_reload(Player *p);
 static void call_build_failed(Player *p, const char *errors, size_t len);
+static void start_module(Player *p);
 
 static bool is_csproj(const char *path) {
   size_t n = strlen(path);
@@ -965,57 +962,17 @@ static void call_reload_notes(Player *p, const char *notes, size_t len) {
 }
 
 #ifdef VM_PROJECT
-// ---- Running from a .csproj (tcs vm --watch frames) ----
-
-static int b64_value(char c) {
-  if (c >= 'A' && c <= 'Z')
-    return c - 'A';
-  if (c >= 'a' && c <= 'z')
-    return c - 'a' + 26;
-  if (c >= '0' && c <= '9')
-    return c - '0' + 52;
-  if (c == '+')
-    return 62;
-  if (c == '/')
-    return 63;
-  return -1;
-}
-
-// Decodes base64 (stops at a newline or '=').
-// Returns the number of decoded bytes
-static size_t b64_decode(const char *in, size_t len, uint8_t *out) {
-  size_t n = 0;
-  uint32_t acc = 0;
-  int bits = 0;
-  for (size_t i = 0; i < len; i++) {
-    int v = b64_value(in[i]);
-    if (v < 0)
-      break;
-    acc = (acc << 6) | (uint32_t)v;
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      out[n++] = (uint8_t)(acc >> bits);
-    }
-  }
-  return n;
-}
+// ---- Running from a .csproj (the frames of src/tcs_worker.h) ----
 
 // notes is the body of reload_notes for the same diff (NULL if missing).
 // Passed to OnReloadNotes after applying and calling OnReload
-static void apply_vm_batch(Player *p, const char *text, size_t len,
+static void apply_vm_batch(Player *p, const char *batch, size_t len,
                            const char *notes, size_t notes_len) {
-  uint8_t *batch = (uint8_t *)SDL_malloc(len);
-  if (!batch)
-    return;
-  size_t size = b64_decode(text, len, batch);
   if (!p->lub.vm) {
-    SDL_free(batch);
     restart(p, "a batch arrived without a running VM");
     return;
   }
-  TvmStatus st = tvm_apply_batch(p->lub.vm, batch, size);
-  SDL_free(batch);
+  TvmStatus st = tvm_apply_batch(p->lub.vm, (const uint8_t *)batch, len);
   if (st == TVM_RESTART) {
     SDL_Log("lub: reload needs a restart: %s", tvm_error(p->lub.vm));
     restart(p, "restart required");
@@ -1042,14 +999,9 @@ static void apply_vm_batch(Player *p, const char *text, size_t len,
     call_reload_notes(p, notes, notes_len);
 }
 
-// Applies the frames written by tcs vm --watch in arrival order, up to the
-// first that ends a reload (p->reload_end)
+// Applies the frames of the builds in arrival order, up to the first that ends
+// a reload (p->reload_end)
 static void poll_project(Player *p) {
-  uint64_t now = SDL_GetTicks();
-  if (now >= p->next_scan) {
-    vm_project_scan(&p->project);
-    p->next_scan = now + 300;
-  }
   TcsFrameKind kind;
   char *body = NULL;
   size_t len = 0;
@@ -1064,13 +1016,18 @@ static void poll_project(Player *p) {
       body = NULL;
       continue;
     }
-    if (kind == TCS_FRAME_VM_BATCH)
+    if (kind == TCS_FRAME_MODULE) {
+      // The first build of an app opened with App.Use (the player's own goes
+      // through poll_start)
+      if (!p->lub.vm)
+        start_module(p);
+    } else if (kind == TCS_FRAME_VM_BATCH)
       apply_vm_batch(p, body, len, p->notes, p->notes_len);
     else if (kind == TCS_FRAME_RESTART_REQUIRED) {
       SDL_Log("lub: reload needs a restart:\n%s", body);
       restart(p, "restart required");
     } else if (kind == TCS_FRAME_BUILD_FAILED) {
-      // tcs writes the diagnostics to stderr
+      // The compiler thread logged the diagnostics
       SDL_Log("lub: reload failed: the build has errors, the running code is "
               "unchanged");
       status_text(&p->build_error, body, len);
@@ -1084,48 +1041,44 @@ static void poll_project(Player *p) {
   }
 }
 
-// Collects the inputs and runs tcs vm --watch. The game starts from the
-// module of its first build that passes (poll_start).
-static bool start_project(Player *p) {
-  if (!vm_project_open(&p->project, p->csproj))
+// Collects the inputs of p->csproj, loads the extensions next to its *.ref.cs,
+// and hands the project to the compiler thread. The game starts from the
+// module of its first build that passes. trace records the statements of the
+// game source (an app opened with App.Use; its opener observes it).
+static bool start_project(Player *p, bool trace, const char *entry) {
+  VmProject project;
+  if (!vm_project_open(&project, p->csproj)) {
+    vm_project_close(&project);
     return false;
-  SDL_strlcpy(p->game.cls, p->project.entry, sizeof(p->game.cls));
-  SDL_strlcpy(p->module, p->project.out_tcsb, sizeof(p->module));
-  vm_project_scan(&p->project);
-  for (int i = 0; i < p->project.nextensions; i++)
-    load_extension(p, p->project.extensions[i]);
-  const char *args[256];
-  int n = vm_project_args(&p->project, args, 256);
-  // A .tcsb from an earlier run is not this build
-  p->module_mtime = file_mtime(p->module);
-  if (!tcs_vm_pipeline_start(&p->tcs, args, n))
+  }
+  project.trace = trace;
+  SDL_strlcpy(p->game.cls, entry ? entry : project.entry, sizeof(p->game.cls));
+  SDL_strlcpy(p->module, project.out_tcsb, sizeof(p->module));
+  vm_project_scan(&project);
+  for (int i = 0; i < project.nextensions; i++)
+    load_extension(p, project.extensions[i]);
+  if (!tcs_vm_pipeline_start(&p->tcs, &project))
     return false;
   SDL_Log("tcs: compiling %s for the tcs VM ...", p->csproj);
   return true;
 }
 
-// export uses only the first build: waits until it is written, and stops tcs.
-// While it does not pass, waits for a fix to be saved.
-static bool export_first_build(Player *p) {
+// export uses only the first build: waits until it passes, and lets go of the
+// project. While it does not pass, waits for a fix to be saved.
+static void export_first_build(Player *p) {
   for (;;) {
-    int64_t mtime = file_mtime(p->module);
-    if (mtime >= 0 && mtime != p->module_mtime)
-      break;
-    if (!tcs_pipeline_alive(&p->tcs))
-      return false;
     TcsFrameKind kind;
     char *body = NULL;
     size_t len = 0;
-    while (tcs_pipeline_next_frame(&p->tcs, &kind, &body, &len))
-      SDL_free(body); // tcs also writes the diagnostics to stderr
-    if (SDL_GetTicks() >= p->next_scan) {
-      vm_project_scan(&p->project);
-      p->next_scan = SDL_GetTicks() + 300;
+    while (tcs_pipeline_next_frame(&p->tcs, &kind, &body, &len)) {
+      SDL_free(body);
+      if (kind == TCS_FRAME_MODULE) {
+        tcs_pipeline_stop(&p->tcs);
+        return;
+      }
     }
     SDL_Delay(50);
   }
-  tcs_pipeline_stop(&p->tcs);
-  return true;
 }
 
 #endif
@@ -1153,10 +1106,6 @@ static void poll_start(Player *p) {
   bool fresh = false;
 #ifdef VM_PROJECT
   if (p->project_mode) {
-    if (SDL_GetTicks() >= p->next_scan) {
-      vm_project_scan(&p->project);
-      p->next_scan = SDL_GetTicks() + 300;
-    }
     TcsFrameKind kind;
     char *body = NULL;
     size_t len = 0;
@@ -1167,16 +1116,13 @@ static void poll_start(Player *p) {
         reload_ended(p, RELOAD_BUILD_FAILED, NULL);
         return;
       }
-      // tcs writes the module before the frame of its build. The diff in it is
-      // from a module that is not running, so the module is loaded whole
-      fresh = kind == TCS_FRAME_VM_BATCH || kind == TCS_FRAME_RESTART_REQUIRED;
+      if (kind == TCS_FRAME_MODULE)
+        SDL_Log("tcs: %s ready (watching)", p->module);
+      // The module of a build is written before its frame. A diff is from a
+      // module that is not running, so the module after it is loaded whole
+      fresh = kind == TCS_FRAME_MODULE || kind == TCS_FRAME_VM_BATCH ||
+              kind == TCS_FRAME_RESTART_REQUIRED;
       SDL_free(body);
-    }
-    int64_t mtime = file_mtime(p->module);
-    if (!p->tcs_wrote && mtime >= 0 && mtime != p->module_mtime) {
-      SDL_Log("tcs: %s ready (watching)", p->module);
-      p->tcs_wrote = true;
-      fresh = true;
     }
   } else
 #endif
@@ -1210,19 +1156,6 @@ static void poll_start(Player *p) {
   }
   status_text(&p->build_error, NULL, 0);
   reload_ended(p, RELOAD_RESTARTED, NULL);
-}
-
-// Between the polls of the first build. A tcs that ended will not finish it,
-// so lub ends.
-static void first_build_wait(Player *p) {
-#ifdef VM_PROJECT
-  if (p->project_mode && !tcs_pipeline_alive(&p->tcs)) {
-    SDL_Log("lub: tcs ended before the game started");
-    lub_app_quit(p->ctx, 1);
-    return;
-  }
-#endif
-  SDL_Delay(10);
 }
 
 #ifdef VM_PROJECT
@@ -1278,34 +1211,9 @@ static void set_module(Player *p, const char *module, const char *entry) {
 // ---- Apps opened with App.Use (LubAppHooks) ----
 // An opened app has its own Player (VM, binding state, reload).
 // A .tcsb is run directly, and reloaded through the .batch next to it and on
-// rewrites of the .tcsb. A .csproj runs tcs vm --watch and runs from the frame
-// in which the first build finishes (it does not block waiting for the build).
-
-#ifdef VM_PROJECT
-// Collects the .csproj inputs of the opened app and runs tcs vm --watch.
-// The game source is compiled with --trace (the opener observes it).
-// app_step loads the module in the frame in which the build rewrote the .tcsb
-static void open_project(Player *p, const char *csproj, const char *entry) {
-  p->project_mode = true;
-  SDL_strlcpy(p->csproj, csproj, sizeof(p->csproj));
-  if (!vm_project_open(&p->project, p->csproj))
-    return;
-  p->project.trace = true;
-  SDL_strlcpy(p->game.cls, entry ? entry : p->project.entry,
-              sizeof(p->game.cls));
-  SDL_strlcpy(p->module, p->project.out_tcsb, sizeof(p->module));
-  vm_project_scan(&p->project);
-  for (int i = 0; i < p->project.nextensions; i++)
-    load_extension(p, p->project.extensions[i]);
-  const char *args[256];
-  int n = vm_project_args(&p->project, args, 256);
-  // Even if a .tcsb from a previous build remains, do not load it until this
-  // build rewrites it
-  p->module_mtime = file_mtime(p->module);
-  if (tcs_vm_pipeline_start(&p->tcs, args, n))
-    SDL_Log("tcs: compiling %s for the tcs VM ...", p->csproj);
-}
-#endif
+// rewrites of the .tcsb. A .csproj is built by the compiler thread and runs
+// from the frame in which its first build arrives (it does not block waiting
+// for the build).
 
 // Loads the module and calls OnInit.
 // App.Config applies only the other settings, without changing the backend and
@@ -1338,7 +1246,9 @@ static void *app_open(App *owner, App *child, const char *module,
   clear_hooks(&p->game);
   if (is_csproj(module)) {
 #ifdef VM_PROJECT
-    open_project(p, module, entry[0] ? entry : NULL);
+    p->project_mode = true;
+    SDL_strlcpy(p->csproj, module, sizeof(p->csproj));
+    start_project(p, true, entry[0] ? entry : NULL);
 #else
     SDL_Log("lub: this player cannot build %s (open the built .tcsb)", module);
 #endif
@@ -1359,14 +1269,9 @@ static bool app_step(void *player, float dt) {
       restart(p, "App.Restart was called");
   }
 #ifdef VM_PROJECT
-  if (p->project_mode) {
+  if (p->project_mode)
     poll_project(p);
-    // The first build, and the build after a module that failed to load, arrive
-    // as a .tcsb rewrite
-    int64_t mtime = file_mtime(p->module);
-    if (!p->lub.vm && mtime >= 0 && mtime != p->module_mtime)
-      start_module(p);
-  } else
+  else
 #endif
     poll_reload(p);
   return p->lub.vm && on_frame(p, dt);
@@ -1379,7 +1284,6 @@ static void app_close(void *player) {
 #ifdef VM_PROJECT
   if (p->project_mode) {
     tcs_pipeline_stop(&p->tcs);
-    vm_project_close(&p->project);
     SDL_free(p->notes);
   }
 #endif
@@ -1607,7 +1511,7 @@ static void control_first_build(Player *p) {
   if (p->reload_end == RELOAD_BUILD_FAILED || p->reload_end == RELOAD_FAILED)
     p->unstarted = p->reload_end;
   else if (p->reload_end == RELOAD_NONE)
-    first_build_wait(p);
+    SDL_Delay(10); // between the polls of the first build
 }
 
 static SDL_AppResult control_iterate_player(Player *p) {
@@ -1806,10 +1710,12 @@ SDL_AppResult lub_vm_app_init(int argc, char **argv,
   pick_set_sites(lub_api_app(p->ctx), vm_pick_sites, p);
   clear_hooks(&p->game);
 #ifdef VM_PROJECT
-  if (p->project_mode && !start_project(p))
+  if (p->project_mode && !start_project(p, false, NULL))
     return SDL_APP_FAILURE;
   if (p->exporting) {
-    if ((p->project_mode && !export_first_build(p)) || !load_module(p))
+    if (p->project_mode)
+      export_first_build(p);
+    if (!load_module(p))
       return SDL_APP_FAILURE;
     char name[320];
     SDL_snprintf(name, sizeof(name), "%s.tcsb", p->game.cls);
@@ -1887,7 +1793,7 @@ SDL_AppResult lub_vm_app_iterate(void) {
     if (p->reload_end == RELOAD_FAILED)
       lub_app_quit(p->ctx, 1);
     else if (p->reload_end != RELOAD_RESTARTED)
-      first_build_wait(p);
+      SDL_Delay(10); // between the polls of the first build
   } else {
 #ifdef VM_PROJECT
     if (p->project_mode)
@@ -1919,7 +1825,10 @@ void lub_vm_app_quit(SDL_AppResult result) {
   free_vm(p);
 #ifdef VM_PROJECT
   tcs_pipeline_stop(&p->tcs);
-  vm_project_close(&p->project);
+  // Before lub_host_destroy removes the state directory, which the build being
+  // run writes into. The apps opened with App.Use let go of their projects
+  // there too, after this
+  tcs_worker_stop();
 #endif
   int32_t code = lub_host_exit_code(p->ctx);
   if (result == SDL_APP_FAILURE && !lub_host_quit_requested(p->ctx)) {

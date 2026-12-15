@@ -1,8 +1,8 @@
-// A named tcs session (src/tcs/Cli/Sessions.cs). Opened with the tcs built into the lider player (Tcs.ref.cs).
+// A named tcs session (src/tcs/Cli/Sessions.cs). Opened with the tcs of lub that the lider player links (Tcs.ref.cs).
 // Different versions of the same program (such as the saved and edited versions) can be compiled side by side under different names.
 // When a compile succeeds, writes a module (.tcsb) or a batch (diff) to the path given at open. The game app (App.Use) reads it.
 // Results of requested compiles are received with Take.
-// Currently the compile runs right when requested (that frame stalls for the duration of the compile), so a Take after the request always receives the result.
+// The request waits for lub's compiler thread (that frame stalls for the duration of the compile), so a Take after the request always receives the result.
 using System.Collections.Generic;
 
 namespace LiderCore;
@@ -10,11 +10,12 @@ namespace LiderCore;
 // Result of one compile
 public class TcsResult
 {
-    // module (first build), batch (apply a diff), restart (reload the module), error (stays at the last successful version)
+    // module (first build), batch (apply a diff), restart (reload the module), error (stays at the last successful version),
+    // faulted (tcs itself failed; the session is in an unknown state, so it is opened again)
     public string Kind = "";
     // Number of successful compiles
     public int Revision;
-    // Diagnostic (when Kind is error)
+    // Diagnostic (when Kind is error or faulted)
     public readonly List<string> Errors = new List<string>();
     // Reason for recreating (when Kind is restart)
     public readonly List<string> Reasons = new List<string>();

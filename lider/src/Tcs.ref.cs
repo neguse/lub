@@ -1,7 +1,6 @@
 // Declarations of the tcs compiler (not compiled; passed with tcs's --ref).
-// The implementation is native/tcs/vm_tcs.c, statically linked by the lider player (native/CMakeLists.txt, native and web).
-// When running on lub's stock lub_vm, the neighboring Tcs.so (built by scripts/build-native.sh) is loaded as a native extension.
-// The request format is in src/tcs/Cli/Sessions.cs.
+// The implementation is lub's src/tcs_extension.c, which the lider player links and registers (native/main.c, native and web).
+// The request format is in lub's src/tcs/Cli/Sessions.cs.
 // lider uses it as in src/Core/TcsSession.cs.
 public static class Tcs
 {

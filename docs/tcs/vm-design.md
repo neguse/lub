@@ -64,7 +64,7 @@ C# source
   → VmEmitter (VmBackend): 式の型 + register 割り当て + 命令選択 + 行の表
   → module (.tcsb)  ── program 全体で 1 つ
         │
-        ├─ CLI: tcs vm -o game.tcsb、tcs vm --watch が reload の batch を stream (§13.3)
+        ├─ CLI: tcs vm -o game.tcsb。編集をまたぐ build は session が reload の batch を返す (§13.3)
         └─ web: playground の VM の session (TcsSession) が module と batch を player へ
               ↓
   tcsvm (C): load → verify → link → 実行 (reload は tvm_apply / tvm_apply_batch)
@@ -449,23 +449,27 @@ VM を組み込む host の流れ:
 
 1. `tvm_new` で VM を作り、`tvm_host` で host の関数を全部登録してから `tvm_load` で module を読む (static initializer が走る)
 2. entry の関数 (OnInit / OnFrame など、`tcs vm --export` で module に入れたもの) を `tvm_find` で引き、フレームごとに `tvm_call` で呼んでから `tvm_frame_end` を呼ぶ。frame を跨いで持つ object は `tvm_hold` の handle にする
-3. reload の batch (§13.3 の `vm_batch`、web では session の応答) を受け取ったら、フレーム境界で `tvm_apply_batch` を呼ぶ。`TVM_OK` なら関数を `tvm_find` で引き直す (警告は `tvm_error`)。`TVM_RESTART` なら新しい module (batch の中の module か `-o` の出力) で VM を作り直す。`TVM_LOAD_ERROR` なら旧版のまま続ける
+3. reload の batch (§13.3 の session の `batch`) を受け取ったら、フレーム境界で `tvm_apply_batch` を呼ぶ。`TVM_OK` なら関数を `tvm_find` で引き直す (警告は `tvm_error`)。`TVM_RESTART` なら新しい module (batch の中の module か、session が module の path に書いた出力) で VM を作り直す。`TVM_LOAD_ERROR` なら旧版のまま続ける
 4. `TVM_FAULT` は `tvm_error` が C# の trace を持つ。止めるか、次の reload を待つかは host が決める (§11)
 
 `tcsvm --lib CLASS N` は同じ流れの最小の host (Setup → (Frame → フレーム境界) × N → Report) で、`--reload K NEW.tcsb PLAN` / `--reload-batch K BATCH` で K 回目のフレームの後に新版を当てる。
 
-### 13.3 watch の stream
+### 13.3 編集をまたぐ build (session)
 
-`tcs vm --watch -o OUT.tcsb` は入力が変わるたびに直前の build からの reload を作り、`-o` を書き直してから、標準出力へ `@@tcs_<kind> <UTF-8 の byte 数>` の行と本文の組を書く。最初に通った build は `-o` を書くだけ。`--inputs-from LIST` は入力の一覧の file を読み、書き換わるたびに読み直す。
+host は名前を付けた session (`src/tcs/Cli/Sessions.cs`) を開き、編集ごとに変わった file を渡して build させる。
+request は `open <名前> <entry> <module の path> <batch の path> ...` (入力を全部渡す)、`update <名前> <消す file の数> [<path>]... [<path> <text>]...` (変わった file だけ渡す)、`close <名前>` の 3 つ。
+答えは行の列で、1 行目が種類、続けて `revision`、`error`、`reason`、`note` の行。
 
-| kind | 本文 | host の扱い |
+| 種類 | 書くもの | host の扱い |
 |---|---|---|
-| `vm_batch` | batch の byte 列 (u32 の module の長さ、module、u32 の計画の長さ、計画) を base64 にした 1 行と改行 | フレーム境界で `tvm_apply_batch` |
-| `reload_notes` | live に当てたが知らせたい変化 (instance の field の初期化子の変更など) の行。`vm_batch` の前に送る | 表示する |
-| `restart_required` | restart の理由の行 | `-o` を読み直して VM を作り直す。以後の差分はその build から作る |
-| `build_failed` | 診断の行 (stderr にも書く) | 表示する。最後に通った build のまま次の編集を待つ |
+| `module` | 最初に通った build の module を module の path に書く | module を読んで VM を作る |
+| `batch` | 差分の batch (u32 の module の長さ、module、u32 の計画の長さ、計画) を batch の path に、当てた後の module を module の path に書く。`note` の行は live に当てたが知らせたい変化 (instance の field の初期化子の変更など) | フレーム境界で `tvm_apply_batch` |
+| `restart` | 新しい module を module の path に書く。`reason` の行が理由 | module を読み直して VM を作り直す。以後の差分はその build から作る |
+| `error` | 何も書かない。`error` の行が診断 | 表示する。最後に通った build のまま次の編集を待つ |
 
-どの kind の本文も改行終端のテキスト行。検査はテストのランナーの `tcs.vm.watch` (`tests/lub-test/Tests/TcsVm.cs`)。
+C にした tcs を組み込んだ host では、tcs 自身の fault は種類 `faulted` の答えになり、その session の状態は分からないので開き直す (`src/tcs_compiler.h`)。
+lub は 1 つの thread で tcs を動かし、`.csproj` の入力を見張って `update` を送る (`src/tcs_worker.c`)。lider も同じ thread に request を渡す。
+検査はテストのランナーの `vm.reload` と `vm.restart-required` (`tests/vm/`)。
 
 ### 13.4 状態の保存と読み込み
 
@@ -541,7 +545,7 @@ reload は module ごと入れ替え、古い関数を残さない (§12.4) の�
 
 ### 15.3 増分 session
 
-- `TcsSession` (`Api/TcsSession.cs`) は最後に通った build を持ち、編集ごとに module (最初の build)、reload の batch、restart (新しい module と理由)、error (最後に通った build のまま) のどれかを返す。`tcs vm --watch` と、名前で持つ複数の session (`Sessions.cs`) が同じものを使う
+- `TcsSession` (`Api/TcsSession.cs`) は最後に通った build を持ち、編集ごとに module (最初の build)、reload の batch、restart (新しい module と理由)、error (最後に通った build のまま) のどれかを返す。名前で持つ複数の session (`Sessions.cs`、§13.3) がこれを使う
 - 編集を跨いで compile の session を持ち、内容の変わらないファイルは parse し直さない。束縛、IL、特殊化、emit は program 全体でやり直し、module は program 全体で 1 つ作る
 - 足した static は、最後に通った build の static の記述 (`VmDescription`) と新しい build を比べて求める
 

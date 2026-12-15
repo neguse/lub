@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds tcs converted to C with `tcs c` (src/tcs/build-native.sh) and places it in <build-dir>/tcs.
-# lub first uses tcs/tcs next to its executable (src/tcs_build.c). tcs reads the files shipped with it (runtime/, lib/) from the same dir.
+# The release kit ships it for tcs c (scripts/package-release.sh). tcs reads the files shipped with it (runtime/, lib/) from the same dir.
 # The tests tcs.native.* (tests/lub-test) check that the built tcs produces the same output as the .NET tcs. Building it requires the dotnet SDK and a C compiler. Using it does not.
 #
 # Usage: scripts/build-tcs-native.sh [build-dir]   (default build-release-linux)

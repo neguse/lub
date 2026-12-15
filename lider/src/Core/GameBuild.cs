@@ -1,9 +1,10 @@
-// Compiles one version of the game with the tcs built into the lider player (TcsSession).
+// Compiles one version of the game with the tcs of the lider player (TcsSession).
 // The saved version (named saved) uses the files on disk, and the edited version (named draft) uses the unsaved text (Unsaved) in place of the files on disk.
 // If the game is a .csproj, inputs are collected with the same rules lub uses to open a .csproj (App.Inputs); if it is a directory (web), the inputs are the .cs files under it and the cs-lib in env LIDER_CS_LIB.
 // The module goes to <game-dir>/.lub/<Entry>.tcsb (<Entry>.<name>.tcsb for versions other than saved), and diffs go to the .batch next to it. The game app opens and reads them.
 // Every frame, checks the versions of the input files (the Io.LoadText version; reloaded when the modification time changes) and the unsaved texts, and recompiles everything that changed in one batch.
 // If the game has not read the previous diff yet, waits until it does.
+// When tcs faults in the session, the next change opens the session again with every file.
 using System;
 using System.Collections.Generic;
 using Lub;
@@ -28,6 +29,8 @@ public class GameBuild
     string batchPath = "";
     readonly TcsSession session;
     bool opened;
+    // tcs faulted in the session: the next change opens it again
+    bool faulted;
     // Versions of the files passed to the compile ("d" plus the version for disk, "u" plus the text for unsaved text)
     readonly Dictionary<string, string> sent = new Dictionary<string, string>();
     List<string> sources = new List<string>();
@@ -94,6 +97,11 @@ public class GameBuild
             sent.Remove(path);
         if (paths.Count + removed.Count == 0)
             return;
+        if (faulted)
+        {
+            Open();
+            return;
+        }
         session.Update(removed, paths, texts);
         Take();
     }
@@ -120,6 +128,7 @@ public class GameBuild
         }
         session.Open(Entry, ModulePath, batchPath, new List<string>(), traces, refTexts, paths, texts);
         opened = true;
+        faulted = false;
         Take();
     }
 
@@ -130,7 +139,8 @@ public class GameBuild
             Console.WriteLine("lider: build " + Name + " " + r.Kind + " (revision " + r.Revision + ")");
             Results++;
             LastKind = r.Kind;
-            if (r.Kind == "error")
+            faulted = r.Kind == "faulted";
+            if (r.Kind == "error" || faulted)
             {
                 PendingErrors = string.Join("\n", r.Errors);
                 Console.WriteLine(PendingErrors);

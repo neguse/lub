@@ -20,17 +20,6 @@ using LubTest;
 //   --kit ARCHIVE    the release kit for the tests of label kit (lub-<target>.tar.gz or .zip)
 //   --update-goldens writes the captures of the golden tests as the new goldens
 //   --list           prints the selected tests and their labels without running them
-// lub-test fake-tcs: stands in for `tcs vm --watch` in the test of how lub reads the frames of its tcs child (Tests/DevTools.cs)
-if (args is ["fake-tcs", ..])
-{
-    using var stdout = Console.OpenStandardOutput();
-    var frames = LubTest.Tests.DevTools.FakeTcsOutput();
-    stdout.Write(frames, 0, frames.Length);
-    stdout.Flush();
-    Thread.Sleep(TimeSpan.FromMinutes(10));
-    return 0;
-}
-
 string root = AppContext.BaseDirectory;
 while (!File.Exists(Path.Combine(root, "tcs.slnx")))
     root = Path.GetDirectoryName(root) ?? throw new InvalidOperationException("the repo root was not found above " + AppContext.BaseDirectory);

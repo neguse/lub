@@ -12,8 +12,6 @@
 #include "files.c"
 #include "tcsvm.h"
 
-#include <time.h>
-
 static char *shipped_home;
 
 /* The VM string as a C string (malloc'd) */
@@ -70,16 +68,6 @@ static TvmStatus f_same_file(TvmVm *vm, TvmSlot *args, TvmSlot *rets,
   return TVM_OK;
 }
 
-static TvmStatus f_stamp(TvmVm *vm, TvmSlot *args, TvmSlot *rets, void *user) {
-  (void)user;
-  char *path = cstring(args[0].p);
-  char stamp[96];
-  tcs_files_stamp(path, stamp);
-  free(path);
-  rets[0].p = tvm_string_new(vm, stamp, strlen(stamp));
-  return TVM_OK;
-}
-
 /* A VM string is a byte sequence, so text and bytes are written the same way */
 static TvmStatus f_write(TvmVm *vm, TvmSlot *args, TvmSlot *rets, void *user) {
   (void)user;
@@ -109,21 +97,6 @@ static TvmStatus f_flush(TvmVm *vm, TvmSlot *args, TvmSlot *rets, void *user) {
   (void)rets;
   (void)user;
   fflush(stdout);
-  return TVM_OK;
-}
-
-static TvmStatus f_sleep(TvmVm *vm, TvmSlot *args, TvmSlot *rets, void *user) {
-  (void)vm;
-  (void)rets;
-  (void)user;
-#ifdef _WIN32
-  Sleep((DWORD)args[0].i);
-#else
-  struct timespec ts;
-  ts.tv_sec = args[0].i / 1000;
-  ts.tv_nsec = (long)(args[0].i % 1000) * 1000000L;
-  nanosleep(&ts, NULL);
-#endif
   return TVM_OK;
 }
 
@@ -169,13 +142,11 @@ int main(int argc, char **argv) {
   int ok = tvm_host(vm, "tcsfiles.read", "s", "s", f_read, NULL) &&
            tvm_host(vm, "tcsfiles.shipped", "s", "s", f_shipped, NULL) &&
            tvm_host(vm, "tcsfiles.same_file", "ss", "b", f_same_file, NULL) &&
-           tvm_host(vm, "tcsfiles.stamp", "s", "s", f_stamp, NULL) &&
            tvm_host(vm, "tcsfiles.write_text", "ss", "s", f_write, NULL) &&
            tvm_host(vm, "tcsfiles.write_bytes", "ss", "s", f_write, NULL) &&
            tvm_host(vm, "cliprocess.out", "s", "", f_out, stdout) &&
            tvm_host(vm, "cliprocess.err", "s", "", f_out, stderr) &&
-           tvm_host(vm, "cliprocess.flush", "", "", f_flush, NULL) &&
-           tvm_host(vm, "cliprocess.sleep", "i", "", f_sleep, NULL);
+           tvm_host(vm, "cliprocess.flush", "", "", f_flush, NULL);
   if (!ok) {
     fputs("tcs_on_vm: cannot register the host functions\n", stderr);
     return 2;

@@ -9,8 +9,6 @@ public static class TcsFiles
     public static string? Shipped(string name) { return null; }
     // Whether two paths point to the same existing file (including links and spelling differences on case-insensitive file systems)
     public static bool SameFile(string a, string b) { return false; }
-    // A stamp to compare for changes (modification time and size). "" for a missing file
-    public static string Stamp(string path) { return ""; }
     // Writes to a temporary file and then replaces the file. Returns the reason on failure ("" on success)
     public static string WriteText(string path, string text) { return ""; }
     // The same for bytes (one character per byte, 0 to 255; .tcsb and so on)

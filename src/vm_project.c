@@ -2,7 +2,7 @@
 #include "vm_project.h"
 #include "path_util.h"
 #include "state_dir.h"
-#include "tcs_build.h"
+#include "tcs_worker.h"
 #include <string.h>
 
 static bool file_exists(const char *path) {
@@ -62,6 +62,113 @@ static void path_absolute(const char *in, char *out, size_t outsz) {
   SDL_snprintf(joined, sizeof(joined), "%s%s", cwd ? cwd : "", in);
   SDL_free(cwd);
   path_normalize(joined, out, outsz);
+}
+
+bool tcs_resolve_cs_lib(char *out, size_t outsz) {
+  const char *env = SDL_getenv("LUB_CS_LIB");
+  if (env && env[0]) {
+    SDL_PathInfo info;
+    if (SDL_GetPathInfo(env, &info) && info.type == SDL_PATHTYPE_DIRECTORY) {
+      SDL_strlcpy(out, env, outsz);
+      return true;
+    }
+    SDL_Log("LUB_CS_LIB is not a directory: %s", env);
+    return false;
+  }
+  const char *cands[2] = {"cs-lib", NULL};
+  char exe_dir[900] = "";
+  const char *base_path = SDL_GetBasePath();
+  if (base_path) {
+    char root[768];
+    path_parent_dir(base_path, root, sizeof(root));
+    SDL_snprintf(exe_dir, sizeof(exe_dir), "%s/cs-lib", root);
+    cands[1] = exe_dir;
+  }
+  for (int i = 0; i < 2; i++) {
+    SDL_PathInfo info;
+    if (cands[i] && SDL_GetPathInfo(cands[i], &info) &&
+        info.type == SDL_PATHTYPE_DIRECTORY) {
+      SDL_strlcpy(out, cands[i], outsz);
+      return true;
+    }
+  }
+  return false;
+}
+
+typedef struct SourceList {
+  char **v;
+  int n, cap;
+} SourceList;
+
+typedef struct SourceWalk {
+  SourceList *list;
+  const char *abs; // Directory being scanned (absolute / relative to cwd)
+  const char *rel; // Relative to dir ("" = dir itself)
+  int depth;
+} SourceWalk;
+
+static void walk_sources(SourceList *list, const char *abs, const char *rel,
+                         int depth);
+
+static SDL_EnumerationResult source_entry(void *userdata, const char *dirname,
+                                          const char *fname) {
+  (void)dirname;
+  SourceWalk *w = (SourceWalk *)userdata;
+  char abs[1024], rel[1024];
+  SDL_snprintf(abs, sizeof(abs), "%s/%s", w->abs, fname);
+  if (w->rel[0])
+    SDL_snprintf(rel, sizeof(rel), "%s/%s", w->rel, fname);
+  else
+    SDL_strlcpy(rel, fname, sizeof(rel));
+  SDL_PathInfo info;
+  if (!SDL_GetPathInfo(abs, &info))
+    return SDL_ENUM_CONTINUE;
+  if (info.type == SDL_PATHTYPE_DIRECTORY) {
+    // DefaultItemExcludes of dotnet (bin / obj / hidden directories).
+    // bin / obj are excluded at any depth so that the generated files of nested
+    // projects (obj/*.AssemblyInfo.cs) are not picked up
+    if (fname[0] != '.' && SDL_strcmp(fname, "bin") != 0 &&
+        SDL_strcmp(fname, "obj") != 0)
+      walk_sources(w->list, abs, rel, w->depth + 1);
+  } else if (info.type == SDL_PATHTYPE_FILE && str_ends_with(fname, ".cs")) {
+    if (w->list->n == w->list->cap) {
+      int cap = w->list->cap ? w->list->cap * 2 : 16;
+      char **grown = (char **)SDL_realloc(w->list->v, cap * sizeof(char *));
+      if (!grown)
+        return SDL_ENUM_FAILURE;
+      w->list->v = grown;
+      w->list->cap = cap;
+    }
+    w->list->v[w->list->n++] = SDL_strdup(rel);
+  }
+  return SDL_ENUM_CONTINUE;
+}
+
+static void walk_sources(SourceList *list, const char *abs, const char *rel,
+                         int depth) {
+  if (depth > 32) // Prevents an endless loop on symlink cycles
+    return;
+  SourceWalk w = {list, abs, rel, depth};
+  SDL_EnumerateDirectory(abs, source_entry, &w);
+}
+
+static int cmp_str(const void *a, const void *b) {
+  return SDL_strcmp(*(char *const *)a, *(char *const *)b);
+}
+
+char **tcs_glob_sources(const char *dir, int *count) {
+  SourceList list = {0};
+  walk_sources(&list, dir, "", 0);
+  if (list.n > 1)
+    SDL_qsort(list.v, (size_t)list.n, sizeof(char *), cmp_str);
+  *count = list.n;
+  return list.v;
+}
+
+void tcs_free_sources(char **sources, int count) {
+  for (int i = 0; i < count; i++)
+    SDL_free(sources[i]);
+  SDL_free(sources);
 }
 
 static bool xml_space(char c) {
@@ -271,8 +378,8 @@ bool vm_project_open(VmProject *proj, const char *csproj) {
   add_dir(proj, abs_dir);
   // The build goes into .lub/ of the project, or with a state directory into
   // build/<project dir name>-<hash of the project dir>/ of it, so that runs of
-  // the same project at once do not share it (src/state_dir.h). It is created
-  // when the list is written (vm_project_scan). lub check writes nothing
+  // the same project at once do not share it (src/state_dir.h). tcs creates it
+  // when it writes the first build. lub check writes nothing
   char lub_dir[640];
   const char *state = state_dir();
   if (state) {
@@ -287,8 +394,6 @@ bool vm_project_open(VmProject *proj, const char *csproj) {
     SDL_snprintf(lub_dir, sizeof(lub_dir), "%s/.lub", abs_dir);
   SDL_snprintf(proj->out_tcsb, sizeof(proj->out_tcsb), "%s/%s.tcsb", lub_dir,
                proj->entry);
-  SDL_snprintf(proj->list_path, sizeof(proj->list_path), "%s/%s.inputs",
-               lub_dir, proj->entry);
   if (tcs_resolve_cs_lib(proj->cs_lib, sizeof(proj->cs_lib))) {
     char abs_lib[900];
     path_absolute(proj->cs_lib, abs_lib, sizeof(abs_lib));
@@ -412,70 +517,24 @@ static bool collect_sources(const VmProject *proj, TextBuf *inputs,
 bool vm_project_scan(VmProject *proj) {
   TextBuf inputs = {0}, refs = {0};
   collect_sources(proj, &inputs, &refs);
-  bool refs_changed = !proj->refs_text ||
-                      SDL_strcmp(proj->refs_text, refs.p ? refs.p : "") != 0;
-  if (refs_changed && proj->refs_text)
-    SDL_Log("lub: the set of *.ref.cs changed; restart lub to use it");
   if (!proj->refs_text) {
     proj->refs_text = refs.p ? refs.p : SDL_strdup("");
     refs.p = NULL;
     find_extensions(proj);
+  } else if (!proj->refs_stale &&
+             SDL_strcmp(proj->refs_text, refs.p ? refs.p : "") != 0) {
+    proj->refs_stale = true;
+    SDL_Log("lub: the set of *.ref.cs changed; restart lub to use it");
   }
   SDL_free(refs.p);
   const char *text = inputs.p ? inputs.p : "";
   bool changed = !proj->list_text || SDL_strcmp(proj->list_text, text) != 0;
   if (changed) {
-    char lub_dir[640];
-    path_dirname(proj->list_path, lub_dir, sizeof(lub_dir));
-    SDL_CreateDirectory(lub_dir);
-    SDL_IOStream *io = SDL_IOFromFile(proj->list_path, "wb");
-    if (io) {
-      SDL_WriteIO(io, text, SDL_strlen(text));
-      SDL_CloseIO(io);
-    } else {
-      SDL_Log("lub: cannot write %s: %s", proj->list_path, SDL_GetError());
-    }
     SDL_free(proj->list_text);
     proj->list_text = SDL_strdup(text);
   }
   SDL_free(inputs.p);
   return changed;
-}
-
-int vm_project_args(VmProject *proj, const char **args, int max) {
-  int n = 0;
-  args[n++] = "--inputs-from";
-  args[n++] = proj->list_path;
-  if (proj->stub[0]) {
-    args[n++] = "--ref";
-    args[n++] = proj->stub;
-  }
-  // *.ref.cs (copies the newline-separated refs_text, splits it, and points
-  // into it)
-  SDL_free(proj->refs_split);
-  proj->refs_split = SDL_strdup(proj->refs_text ? proj->refs_text : "");
-  for (char *line = proj->refs_split; line && *line && n < max - 10;) {
-    char *nl = SDL_strchr(line, '\n');
-    if (nl)
-      *nl = '\0';
-    args[n++] = "--ref";
-    args[n++] = line;
-    if (!nl)
-      break;
-    line = nl + 1;
-  }
-  args[n++] = "-o";
-  args[n++] = proj->out_tcsb;
-  SDL_snprintf(proj->export_, sizeof(proj->export_), "%s.*", proj->entry);
-  args[n++] = "--export";
-  args[n++] = proj->export_;
-  if (proj->trace) {
-    for (int i = 0; i < proj->ndirs && n < max - 2; i++) {
-      args[n++] = "--trace";
-      args[n++] = proj->dirs[i];
-    }
-  }
-  return n;
 }
 
 // Splits newline-separated text in place and appends it from args[n] on (with
@@ -538,6 +597,5 @@ bool vm_project_check(const char *csproj) {
 void vm_project_close(VmProject *proj) {
   SDL_free(proj->list_text);
   SDL_free(proj->refs_text);
-  SDL_free(proj->refs_split);
-  proj->list_text = proj->refs_text = proj->refs_split = NULL;
+  proj->list_text = proj->refs_text = NULL;
 }

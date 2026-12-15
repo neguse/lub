@@ -31,13 +31,8 @@ public static class Lider
     /// <summary>The kana-kanji conversion dictionary (not in the repository: lider/scripts/build-dict.sh makes it).</summary>
     private static string Dictionary(Run run) => Environment.GetEnvironmentVariable("JAMO_DICT") is { Length: > 0 } set ? set : run.Site.Path_("lider", "data", "mozc.dict");
 
-    private static async Task<Dictionary<string, string?>> Env(Run run)
-    {
-        var env = await Prepare.TcsEnv(run);
-        // The lider player is not next to the lub executable, so it is told where the cs-lib of lub is
-        env["LUB_CS_LIB"] = run.Site.Path_("cs-lib");
-        return env;
-    }
+    /// <summary>The lider player is not next to the lub executable, so it is told where the cs-lib of lub is.</summary>
+    private static Dictionary<string, string?> Env(Run run) => new() { ["LUB_CS_LIB"] = run.Site.Path_("cs-lib") };
 
     private static async Task Runtime(Run run, string source)
     {
@@ -54,7 +49,7 @@ public static class Lider
         // The game that lider opens (if any), and the file that the test opens in a window and rewrites (in game/ when it is part of the game)
         var game = Path.Combine(dir, "game", "Game.csproj");
         var target = File.Exists(Path.Combine(dir, "game", "Target.cs")) ? Path.Combine(dir, "game", "Target.cs") : Path.Combine(dir, "Target.cs");
-        var env = await Env(run);
+        var env = Env(run);
         env["LIDER_ROOT"] = dir;
         env["LIDER_GAME"] = File.Exists(game) ? game : "";
         env["LIDER_HOME"] = lider;
@@ -86,7 +81,7 @@ public static class Lider
         ];
         await run.MustTcs(["vm", .. sources, "--ref", site.Path_("cs-lib", "lub_stub.cs"), "--ref", Path.Combine(lider, "src", "Jamo.ref.cs"),
             "--ref", Path.Combine(lider, "src", "Fs.ref.cs"), "--export", entry + ".*", "-o", module]);
-        var env = await Env(run);
+        var env = Env(run);
         env["EDITOR_TEST_DIR"] = dir;
         env["LIDER_JAMO_USER"] = Path.Combine(dir, "jamo-user.dat");
         env["LIDER_JAMO_DICT"] = Dictionary(run);

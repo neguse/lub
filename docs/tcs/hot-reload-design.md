@@ -10,7 +10,7 @@ hot reload の目的はゲーム開発の反復 (挙動調整・数値チュー�
 
 | UC | 環境 | ループ | 受入条件 |
 |---|---|---|---|
-| UC1: Windows dev | Windows 上の C ホスト (lub 等) に組み込んだ tcs VM | Rider で C# 編集 → driver (`tcs vm --watch`) が compile と差分 → ホストがフレーム境界で batch を当てる (`tvm_apply_batch`) | method 編集が次 frame から見える。field 追加/削除でシーン状態 (instance の生存値) が保持される。適用は frame 境界で、失敗時は旧状態のまま続行。restart 判定時は理由を表示してシーン再起動導線へ |
+| UC1: Windows dev | Windows 上の C ホスト (lub 等) に組み込んだ tcs VM | Rider で C# 編集 → driver (lub の中の tcs の session) が compile と差分 → ホストがフレーム境界で batch を当てる (`tvm_apply_batch`) | method 編集が次 frame から見える。field 追加/削除でシーン状態 (instance の生存値) が保持される。適用は frame 境界で、失敗時は旧状態のまま続行。restart 判定時は理由を表示してシーン再起動導線へ |
 | UC2: web dev | browser の wasm の tcs (playground の VM の増分 session) と player の tcs VM (wasm) | エディタ編集 → 増分 session → player が batch を当てる | UC1 と同じ分類 (§5) と適用の約束 (§7)。編集から反映までを対話の速さに保つ |
 | UC3: Windows release | `tcs c` → C → ネイティブ静的リンク | reload の採否は D6 (§3 のオプション) | L1 以上を採る場合は §3 の該当受入条件。L0 なら reload なし |
 | UC4: web release | `tcs c` → C → wasm (emscripten 系 toolchain) | 同上 (D6) | 同上。C 出力が wasm target でビルド可能であることは release 側の課題で本設計の対象外 |
@@ -161,8 +161,8 @@ v2 の IL ──┘        │      ── 分類 (live の batch / requiresRest
 - restart の理由と評価し直す static は、旧版と新版の IL の metadata を見る compiler の `ReloadRules` が決める。release の編集分類 (L1: method body のみ live) も同じ出力から導く
 - 旧版の型、field、closure が新版のどれに当たるかは、runtime の 1 つの規則 (`runtime/model/tcs_migrate`。object-model §6) が型記述子から決める。reload と状態の読み込み (vm-design §13.4) が同じ関数を使うので、同じ編集は、当てても、保存して読み込んでも、値が同じに移る
 - metadata は IlExport (class / struct / enum の field、static と const、enum member、initializer の hash) と、module の型記述子を正とする
-- **ホスト統合契約**: ホスト側の義務は「受け取った batch をフレーム境界で当て、restart なら module を読み直す」のみ (vm-design §13.2)。旧版の保持・差分の計算・restart 判定・batch の生成はすべて driver 側 (UC1 では同一マシンの `tcs vm --watch`、UC2 では browser の増分 session)。この自己完結性が実機 dev への延長条件
-- **watch の stream (UC1)**: `tcs vm --watch` は標準出力へ `@@tcs_<kind> <UTF-8 の byte 数>\n` の行と本文の組を順に書く (kind は `vm_batch`、`reload_notes`、`restart_required`、`build_failed`。vm-design §13.3)。どの kind も、書く時点で `-o` の出力はその build で書き終えている。`restart_required` ではホストは出力を読み直して VM を起動し直し、driver は以後の差分をその build から作る。本文はどれも改行終端のテキスト行
+- **ホスト統合契約**: ホスト側の義務は「受け取った batch をフレーム境界で当て、restart なら module を読み直す」のみ (vm-design §13.2)。旧版の保持・差分の計算・restart 判定・batch の生成はすべて driver 側 (UC1 では lub が組み込んだ tcs の session、UC2 では browser の増分 session)。この自己完結性が実機 dev への延長条件
+- **session の答え (UC1)**: session は編集ごとに `module`、`batch`、`restart`、`error` のどれかで答える (vm-design §13.3)。どの答えも、返す時点で module の path の出力はその build で書き終えている。`restart` ではホストは module を読み直して VM を起動し直し、driver は以後の差分をその build から作る
 - reload の適用は 1 frame を超えるブロックになり得る (作り直しは heap の大きさに比例する)。dev 専用のヒッチとして許容する
 
 ## 10. backend に依らない規則
@@ -174,7 +174,7 @@ v2 の IL ──┘        │      ── 分類 (live の batch / requiresRest
 
 ## 11. restart の規則表と、本設計との差
 
-restart の規則は `ReloadRules` (`VmBackend/ReloadRules.cs`。IlExport の metadata) の 1 つで、`tcs vm --watch`、`tcs vm --reload-from`、web の増分 session が同じものを使う。
+restart の規則は `ReloadRules` (`VmBackend/ReloadRules.cs`。IlExport の metadata) の 1 つで、`tcs vm --reload-from` と編集をまたぐ session (lub と web) が同じものを使う。
 
 | 編集 | 分類 |
 |---|---|

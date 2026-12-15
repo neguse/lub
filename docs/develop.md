@@ -7,6 +7,7 @@
 - `liblub` (ライブラリ): `Lub API` の C/C++ 実装ライブラリ (描画・物理・音・入力・IO・グラフィックスバックエンド)
 - `player` (ライブラリ `lub_vm_player`): `liblub` と `tcs VM` でバイトコード (`.tcsb`) を動かす最小限の実行ライブラリ。`lub` CLI・`lider-player`・Web (`lub.wasm`)・外部 CMake プロジェクト (`find_package(lub)`) がリンクして使う
 - `lub` CLI (実行ファイル): プレイヤーの起動と `check` / `export` を持つコマンドライン入口
+- `lub_compiler` (ライブラリ): C にした tcs。desktop の `player` は、これを 1 つの thread で動かして `.csproj` を build する。Web・iOS・Android の player は持たない
 - `tcs`: TinyC# コンパイラ (`tcs vm` / `tcs c`) と VM
 - `Lub API` / `Lubx API`: API 定義の正本 (`cs-lib/lub_stub.cs`) と C# 便利層 (`cs-lib/`)
 - `lider` / `web`: ホットリロード対応の専用エディタ (`lider-player` 上で動く TinyC# アプリ) と Web 配信ページ
@@ -18,6 +19,7 @@ TinyC# のゲームは、用途に応じて 3 つの実行モードで共通の 
 #### `tcs VM` モード
 
 `tcs vm` でバイトコード (`.tcsb`) に変換し、`player` (`lub_vm_player`) 上で動かす。開発時のホットリロードに使う。
+`lub Game.csproj` は、自分の中の tcs (`lub_compiler`) で変換し、保存のたびに差分を作って当てる。
 
 ```mermaid
 flowchart LR
@@ -78,7 +80,7 @@ flowchart LR
 | 場所 | 役割 |
 | --- | --- |
 | `src/`, `include/` | `liblub`、`player` (`lub_vm_player`)、`lub` CLI (`src/main.c`) |
-| `src/tcs/` | TinyC# コンパイラ (`tcs vm` / `tcs c`)。.NET では `tcs.dll`、C では `tcs` |
+| `src/tcs/` | TinyC# コンパイラ (`tcs vm` / `tcs c`)。.NET では `tcs.dll`、C では `tcs`。lub の build が C にして組み込む (`src/tcs_compiler.c`) |
 | `src/tcs-vm/` | tcs VM |
 | `src/tcs-runtime/` | 標準 C 補助 (tcs VM と `tcs c` の出力が使う) |
 | `src/tcs-system/` | `TinySystem` (.NET で動かすときの型と、source で配る LINQ) |
@@ -102,8 +104,12 @@ flowchart LR
     - CMake
     - Ninja
     - C11 / C++17 対応コンパイラ (GCC / Clang / MSVC)
-    - .NET SDK
+    - .NET SDK (lub の build は、組み込む tcs を .NET の tcs で C にする)
         - [dotnetup](https://learn.microsoft.com/dotnet/core/tools/dotnetup) `dotnetup sdk install`
+    - bash
+- Windows
+    - clang-cl (Visual Studio の「C++ Clang tools」か LLVM)。C にした tcs は GNU C の文の式を使い、MSVC の cl では compile できないので、その 1 つの file だけを clang-cl で compile する
+    - bash は Git for Windows のもの
 - Linux
     - Vulkan loader と開発ヘッダ
         - Arch: `vulkan-icd-loader`

@@ -207,6 +207,7 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
     print_usage();
     return SDL_APP_SUCCESS;
   }
+#ifdef LUB_HAS_COMPILER
   // `lub check <entry>`: create neither a window nor a VM, and turn the tcs
   // result into the exit code
   if (argc > 1 && strcmp(argv[1], "check") == 0) {
@@ -216,6 +217,7 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
     }
     return vm_project_check(argv[2]) ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
   }
+#endif
   if (!resolve_entry(&argc, &argv)) {
     print_usage();
     return SDL_APP_FAILURE;

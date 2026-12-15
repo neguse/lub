@@ -91,9 +91,8 @@ tcs/
   Cli/                 CLI。引数を API の呼び出しに直し、結果を file、標準出力、標準エラー、終了 code に直す
     Cli.cs               引数の解釈と tcs check
     CRun.cs              tcs c
-    VmRun.cs             tcs vm と --watch
+    VmRun.cs             tcs vm
     Sessions.cs          名前で持つ複数の TcsSession の入口 (open、update、close。結果は host が指す path に書く)
-    HostMessage.cs       --watch の host への message
     CliProcess.cs        CLI が process に求める関数の宣言 (標準出力、標準エラー、待つ。C の build では --ref の stub)
     ToolText.cs          数の読み取り
   Native/              C の実装。files.c (OS の file の操作。文字列の型に依らない)、files_tcs.c (tcs c が作る module の文字列との橋渡し)、main.c (CLI の program)
@@ -185,10 +184,10 @@ tcs は 4 つの層に分かれ、依存は上から下の一方向である。
 | file | `Api/TcsFiles.cs` の宣言 | 読む、配る file を読む、同じ file か、変更の印、置き換えて書く。実装は tcs を動かす側が渡す |
 
 - file の実装は C に 1 つ (`Native/files.c`)、.NET に 1 つ (`Dotnet/Files.cs`) で、同じ振る舞いをする (テストのランナーの `tcs.native.files` が比べる)
-  - C: `files.c` は C の文字列と byte 数で受け渡し、文字列の型に依らない。`files_tcs.c` が、`tcs c` が作る module の文字列 (`TcsString`) との橋渡しをする。CLI の program (`main.c`) と、tcs を組み込む player が同じ 2 つを使う
+  - C: `files.c` は C の文字列と byte 数で受け渡し、文字列の型に依らない。`files_tcs.c` が、`tcs c` が作る module の文字列 (`TcsString`) との橋渡しをする。CLI の program (`main.c`) と、tcs を組み込む lub (`src/tcs_compiler.c`) が同じ 2 つを使う
   - tcs と一緒に配る file の置き場所は program ごとに違う。C の CLI は環境変数 `TCS_HOME` の dir か実行ファイルの dir から、.NET は `lib/` を埋め込んだ resource から、`runtime/` を実行ファイルの隣から読む
 - CLI が process に求めるもの (標準出力、標準エラー、待つ) は `Cli/CliProcess.cs` の宣言で、`Native/main.c` と `Dotnet/Process.cs` が実装する。C の CLI は Windows で標準入出力を binary mode にし、.NET と同じ改行を書く
-- program は引数を 1 つずつ `Cli.Arg` に渡し、`Cli.Step` を終了 code が返るまで繰り返し呼ぶ。C の build では entry から戻るたびに GC の frame の境界になるので、compile は Step ごとに 1 段だけ進め、仕事の状態は static field に置いて段をまたぐ。`tcs vm --watch` の待ちも Step の中の `CliProcess.Sleep` で、program の loop は同じ形のまま
+- program は引数を 1 つずつ `Cli.Arg` に渡し、`Cli.Step` を終了 code が返るまで繰り返し呼ぶ。C の build では entry から戻るたびに GC の frame の境界になるので、compile は Step ごとに 1 段だけ進め、仕事の状態は static field に置いて段をまたぐ
 - `tcs c --lib` の entry は string を受け取り、数を返せる。object は返せない (entry から戻る点が境界で、動くか消える)
 - API の job は結果を持たず、`Step` が返す (続く間は null)。旧世代にある job が結果を指すと、境界で結果が昇格するためである
 - 仕事は継承を使わずに型ごとの field (`CheckRun`、`CRun`、`VmRun`) に持って分ける。どれも API の job を 1 つ持ち、Step ごとに job の `Step` を 1 回呼ぶ
@@ -199,7 +198,7 @@ tcs は 4 つの層に分かれ、依存は上から下の一方向である。
 - compile は Step に分かれる: 変わったファイルの parse を 1 つずつ、組み立て (構文で決まる準拠検査を含む)、宣言、束縛と型で決まる準拠検査、出力。`Start` は途中の compile を捨てて始め直すので、host は Step の合間に新しい編集を受け取れる
 - 出力は mode で決まる。`ExportOnly` は tcs c と tcs vm への IL、`CheckOnly` は `tcs check` と analyzer の検査 (IL を組み立てて、組み立てられない本文も診断にする)、どちらでもなければ束縛と準拠の診断だけ
 - 診断は compile の終わりに session が 1 度だけ並べる (`Diagnostics.Sorted`): file (host が渡した順で、source、`--ref`、使う library)、file の中の位置、code、message の順で、まったく同じものは 1 つにする。並びは program だけで決まり、どの段がどの順に出したかに依らない。file を持たない診断 (generic を閉じられない、entry の class、compiler の内部の誤り) は最後に置く。CLI、analyzer、lub、lider はこの順で受け取る (`tcs check` は error を warning より先に書く)
-- 編集をまたいで続く tcs VM の build (`TcsSession`、`Api/TcsSession.cs`) は `Session` の上で、最後に通った build を持ち、編集ごとに reload の batch か restart を返す。診断のある編集は最後の build を変えない。`tcs vm --watch` と、名前で持つ複数の session (`Sessions.Call`。lub の lider の player が組み込む) が同じものを使う (`docs/tcs/vm-design.md`)
+- 編集をまたいで続く tcs VM の build (`TcsSession`、`Api/TcsSession.cs`) は `Session` の上で、最後に通った build を持ち、編集ごとに reload の batch か restart を返す。診断のある編集は最後の build を変えない。名前で持つ複数の session (`Sessions.Call`) がこれを使い、lub は C にした tcs を組み込んで、1 つの thread から呼ぶ (`docs/tcs/vm-design.md` §13.3)
 
 ## 8. サブセットで compiler を書くことの帰結
 

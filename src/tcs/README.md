@@ -100,7 +100,7 @@ scripts/tcs.sh c --entry Game game.cs -o game.c
 ```
 
 subcommand (`check` / `vm` / `c`) の無い呼び出しは usage を stderr に書いて exit 1 になる。
-`tcs vm` の option (`--export`、`--watch`、`--reload-from`、`--trace`、`--dump-il` など) は `tcs vm --help` と [`src/tcs-vm/README.md`](../tcs-vm/README.md)、`tcs c` の option (`--lib`、`--digest-f32`、`--vm-host` など) は `tcs c --help` と [`tests/tcs-backends/README.md`](../../tests/tcs-backends/README.md)。
+`tcs vm` の option (`--export`、`--reload-from`、`--trace`、`--dump-il` など) は `tcs vm --help` と [`src/tcs-vm/README.md`](../tcs-vm/README.md)、`tcs c` の option (`--lib`、`--digest-f32`、`--vm-host` など) は `tcs c --help` と [`tests/tcs-backends/README.md`](../../tests/tcs-backends/README.md)。
 
 `Math` の超越関数 (Sin / Cos / Tan / Exp / Log / Atan2 / Pow) は `runtime/math` の C 実装で、tcs VM、C、.NET (`src/tcs-system/tcs-system.props`) で bit 単位で同じ結果になる。
 Min / Max / Clamp / Abs / Sign / Round と、底つきの Log、Pow の引数の検査や NaN、-0 の扱いも `runtime/math` (`tcs_math.c`) にあり、tcs VM と C は同じ関数を呼ぶ。
@@ -109,7 +109,7 @@ enum の文字列化 (値から member の名前を引く所) は `runtime/model
 
 ### 準拠チェック
 
-出力を書かず、C# compile error と TinyC# 準拠診断だけを返す。警告またはエラーがあれば exit 1、問題がなければ exit 0。未対応の構文 (TCS1001) と API (TCS1002) は error で、`tcs vm` / `tcs c` (`--watch` と増分 session も) も出力を書かずに失敗する。BCL の型は既定で通さない。[support-matrix](../../docs/tcs/support-matrix.md) の一覧に無い型は TCS1002 になる。TinyC#固有の例外はenumと数値整数 (`char`を除く) の変換・等値比較だけで、同じC#エラーIDの通常の型不一致は失敗する。user の型の member 名は C# の識別子のまま IL の名前になる (`OnFrame` → `OnFrame`、enum メンバ `BigValue` → `BigValue`)。`--ref` 型 (host) の member だけ host の wire format に写す (`BeginPass` → `begin_pass`、enum メンバ `DontCare` → `DONT_CARE`、static アクセス `Lub.Gfx` → `lub.gfx`) ので、host の wire format が snake_case でも C# 側は C# の通常の名前で書ける (規則は `docs/tcs/support-matrix.md` の「名前規則」)。`self` と同名の宣言、`__` で始まる識別子、非 ASCII の識別子、`new` / `ctor` と同名の member、型名と namespace 名の `_` は TCS1001。名前は C# の識別子のまま IL に出るので、tcs は命名の流儀 (PascalCase / camelCase) を検査しない。
+出力を書かず、C# compile error と TinyC# 準拠診断だけを返す。警告またはエラーがあれば exit 1、問題がなければ exit 0。未対応の構文 (TCS1001) と API (TCS1002) は error で、`tcs vm` / `tcs c` (編集をまたぐ session も) も出力を書かずに失敗する。BCL の型は既定で通さない。[support-matrix](../../docs/tcs/support-matrix.md) の一覧に無い型は TCS1002 になる。TinyC#固有の例外はenumと数値整数 (`char`を除く) の変換・等値比較だけで、同じC#エラーIDの通常の型不一致は失敗する。user の型の member 名は C# の識別子のまま IL の名前になる (`OnFrame` → `OnFrame`、enum メンバ `BigValue` → `BigValue`)。`--ref` 型 (host) の member だけ host の wire format に写す (`BeginPass` → `begin_pass`、enum メンバ `DontCare` → `DONT_CARE`、static アクセス `Lub.Gfx` → `lub.gfx`) ので、host の wire format が snake_case でも C# 側は C# の通常の名前で書ける (規則は `docs/tcs/support-matrix.md` の「名前規則」)。`self` と同名の宣言、`__` で始まる識別子、非 ASCII の識別子、`new` / `ctor` と同名の member、型名と namespace 名の `_` は TCS1001。名前は C# の識別子のまま IL に出るので、tcs は命名の流儀 (PascalCase / camelCase) を検査しない。
 
 ```bash
 scripts/tcs.sh check tests/tcs/samples/hello.cs
@@ -148,13 +148,12 @@ C の host 関数の名前と VM への登録は `tests/tcs-backends/README.md` 
 scripts/tcs.sh check tests/tcs/samples/host_api_game.cs --ref tests/tcs/samples/host_api_stub.cs
 ```
 
-### 実行 trace と watch (`tcs vm --trace`、`tcs vm --watch`)
+### 実行 trace (`tcs vm --trace`)
 
 `tcs vm --trace <path-prefix>` は、入力 path (`/` 区切りに正規化) が prefix のどれかに path の segment 単位で一致するファイルの文と代入を、VM が記録できる形で module に入れる (prefix は繰り返して指定できる。`samples/game` は `samples/game/Game.cs` に一致し、`samples/gameover/Over.cs` には一致しない)。
 
-`tcs vm --watch -o out.tcsb` は入力 (と `--inputs-from` の一覧) を見張り、最初に通った build を `-o` に書く。
-以後の編集ごとに `-o` を書き直してから、前の build からの reload を標準出力へ `@@tcs_<kind> <UTF-8 の byte 数>` の行と本文の組で書く (kind は `vm_batch`、`restart_required`、`reload_notes`、`build_failed`)。
-live に当てられない変更 (既存 static の initializer と型、const の値、型の削除・種類の変更、enum member の削除・値の変更) は `restart_required` と理由の行になる。
+編集をまたぐ build は、名前を付けた session (`Cli/Sessions.cs`) が持つ。lub と lider は tcs を C にして組み込み、編集ごとに session へ request を渡す。
+live に当てられない変更 (既存 static の initializer と型、const の値、型の削除・種類の変更、enum member の削除・値の変更) は `restart` と理由の行になる。
 規則は `docs/tcs/hot-reload-design.md`、VM の reload は `docs/tcs/vm-design.md` の §12 と §13.3。
 
 ### tcs analyzer PoC

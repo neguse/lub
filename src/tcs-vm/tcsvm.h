@@ -98,9 +98,9 @@ void tvm_heap_refs(void *payload, void (*fn)(void *ctx, void **slot),
 /* A VM object is about to be freed */
 void tvm_heap_freed(void *payload);
 
-/* Applies a vm_batch from the tcs vm --watch stream (the base64-decoded bytes:
-   u32 module length, module, u32 plan length, plan). Returns the same as
-   tvm_apply */
+/* Applies a reload batch (what tcs vm --batch and a session of
+   src/tcs/Cli/Sessions.cs write: u32 module length, module, u32 plan length,
+   plan). Returns the same as tvm_apply */
 TvmStatus tvm_apply_batch(TvmVm *vm, const uint8_t *batch, size_t size);
 
 /* ---- host (docs/tcs/vm-design.md §8.5, §13) ----

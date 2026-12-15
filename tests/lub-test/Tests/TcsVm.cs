@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.RegularExpressions;
 
 namespace LubTest.Tests;
@@ -91,7 +90,6 @@ public static class TcsVm
                 run.Check(output.Text == File.ReadAllText(Path.Combine(mods, "expected.txt")), "the output differs from modules/expected.txt" + (stress.Length > 0 ? " under GC stress" : ""));
             }
         });
-        yield return new Test("tcs.vm.watch", ["tcs", "tcs-scripts"], Watch);
         yield return new Test("tcs.vm.fuzz-loader", ["tcs", "tcs-scripts", "fuzz"], FuzzLoader) { Timeout = TimeSpan.FromHours(6) };
 
         Test Program(string name, string[] sources, string entry, Func<Run, Task<string>> expected) =>
@@ -226,78 +224,5 @@ public static class TcsVm
         run.Log($"mutations {count}: load error {loadError}, fault {fault}, ok {ok}, timeout {timeout}, crashes {crashes.Count}");
         foreach (var crash in crashes.Take(5)) run.Log(crash);
         run.Check(crashes.Count == 0, crashes.Count + " mutated modules crashed the VM");
-    }
-
-    /// <summary>The stream of tcs vm --watch (docs/tcs/vm-design.md §13.3) as its reader sees it: after the first output, the input is rewritten to v2,
-    /// the vm_batch that arrives is applied with tcsvm --reload-batch and the output is the expected one; then an edit that removes a static initializer gives restart_required.</summary>
-    private static async Task Watch(Run run)
-    {
-        var site = run.Site;
-        await Prepare.TcsVm(run);
-        var host = site.Path_("tests", "tcs-vm", "host");
-        var source = Path.Combine(run.Temp, "Game.cs");
-        var module = Path.Combine(run.Temp, "game.tcsb");
-        File.Copy(Path.Combine(host, "ReloadV1.cs.txt"), source);
-        var tcs = await Prepare.Tcs(run);
-        var watch = run.Start(tcs[0], [.. tcs[1..], "vm", "--watch", "--export", "Game.*", source, "-o", module]);
-        try
-        {
-            // Replaces the input in one step, as an editor's save does: a watch that reads in the middle of a plain write sees a truncated file
-            void Save(string text)
-            {
-                File.WriteAllText(source + ".tmp", text);
-                File.Move(source + ".tmp", source, overwrite: true);
-            }
-            int read = 0;
-            // The next message of the stream: a `@@tcs_<kind> <UTF-8 byte count>` line, then the body
-            async Task<(string Kind, string Body)> Message()
-            {
-                for (int i = 0; i < 600; i++)
-                {
-                    var stdout = watch.Stdout[read..];
-                    int end = stdout.IndexOf('\n');
-                    if (end > 0)
-                    {
-                        var header = stdout[..end];
-                        run.Check(header.StartsWith("@@tcs_", StringComparison.Ordinal), "unexpected line " + header);
-                        var parts = header["@@tcs_".Length..].Split(' ');
-                        var rest = Encoding.UTF8.GetBytes(stdout[(end + 1)..]);
-                        int size = int.Parse(parts[1]);
-                        if (rest.Length >= size)
-                        {
-                            var body = Encoding.UTF8.GetString(rest, 0, size);
-                            read += end + 1 + body.Length;
-                            return (parts[0], body);
-                        }
-                    }
-                    run.Check(watch.Running, "tcs vm --watch ended");
-                    await Task.Delay(100);
-                }
-                throw new TestFailed("no message from tcs vm --watch");
-            }
-            // The first stderr line of watch ("watching") comes after the first output is written
-            for (int i = 0; i < 600 && !(File.Exists(module) && watch.Text.Contains("watching", StringComparison.Ordinal)); i++) await Task.Delay(100);
-            run.Check(File.Exists(module), "tcs vm --watch wrote no output");
-            var v1 = Path.Combine(run.Temp, "v1.tcsb");
-            File.Copy(module, v1);
-            await Task.Delay(200);
-            var v2 = File.ReadAllText(Path.Combine(host, "ReloadV2.cs.txt"));
-            Save(v2);
-            var (kind, body) = await Message();
-            run.Check(kind == "vm_batch", $"expected vm_batch, got {kind}: {body}");
-            var batch = Path.Combine(run.Temp, "v2.batch");
-            File.WriteAllBytes(batch, Convert.FromBase64String(body.Trim()));
-            var reloaded = await run.Must(Tcsvm(site), ["--lib", "Game", "4", "--reload-batch", "2", batch, v1]);
-            run.Check(reloaded.Stdout == File.ReadAllText(Path.Combine(host, "reload_expected.txt")), "the output after the reload differs from host/reload_expected.txt");
-            // An edit that removes a static initializer is a restart
-            await Task.Delay(200);
-            Save(v2.Replace(" = \"hello v2\"", ""));
-            (kind, body) = await Message();
-            run.Check(kind == "restart_required" && body.Contains("static initializer removed: Game.banner", StringComparison.Ordinal), $"expected restart_required, got {kind}: {body}");
-        }
-        finally
-        {
-            watch.Kill();
-        }
     }
 }

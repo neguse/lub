@@ -81,19 +81,6 @@ public static class TcsFiles
         }
     }
 
-    public static string Stamp(string path)
-    {
-        try
-        {
-            var info = new FileInfo(path);
-            return info.Exists ? $"{info.LastWriteTimeUtc.Ticks}:{info.Length}" : "";
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            return "";
-        }
-    }
-
     // lib/ is embedded in the assembly, and runtime/ is next to it
     public static string? Shipped(string name)
     {

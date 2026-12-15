@@ -7,7 +7,7 @@ lider 自身も lub の上で動く C# (TinyC#) で書いてあり、開発中�
 
 ```
 scripts/build-release.sh                 # lub
-lider/scripts/build-player.sh            # lider の player (要 cargo と dotnet)
+lider/scripts/build-player.sh            # lider の player (要 cargo)
 LIDER_GAME=$PWD/lider/samples/flappy/Flappy.csproj LIDER_HOME=$PWD/lider LIDER_ACTIVE=1 \
   lider/build/player/lider_player lider/src/Lider.csproj
 ```

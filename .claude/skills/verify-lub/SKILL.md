@@ -15,8 +15,7 @@ description: lub のゲーム、hot reload、lider (エディタ)、窓ありの
 
 ```sh
 git submodule update --init
-scripts/build-release.sh        # build-release-linux/lub
-scripts/build-tcs-dotnet.sh     # build-tcs/tcs.dll (ゲームを変換する tcs)
+scripts/build-release.sh        # build-release-linux/lub (ゲームを変換する tcs も中に入る)
 ```
 
 確かめるたびに、次を決める。
@@ -25,11 +24,11 @@ scripts/build-tcs-dotnet.sh     # build-tcs/tcs.dll (ゲームを変換する tc
 REPO=$PWD
 S=$REPO/.claude/skills/verify-lub
 LUB=$REPO/build-release-linux/lub
-export LUB_TCS="dotnet $REPO/build-tcs/tcs.dll" LUB_CS_LIB=$REPO/cs-lib
+export LUB_CS_LIB=$REPO/cs-lib
 R=$(mktemp -d $REPO/.verify/<name>-XXXX)   # 証拠を置く directory
 ```
 
-- `LUB_TCS` を決めないと、lub は checkout の tcs を `dotnet run` で起こす。遅く、同時に動かすと tcs の build 同士がぶつかって失敗する。配布版の lub は隣の tcs を使うので、これは checkout で動かすときだけ要る。`LUB_CS_LIB` は `lider_player` に要る: lub は実行ファイルの 1 つ上の directory の `cs-lib` を探すので、`lider/build/player/` にある player からは見つからず、`Vec3` や `Gfx` が無いという変換の error になる。
+- `LUB_CS_LIB` は `lider_player` に要る: lub は実行ファイルの 1 つ上の directory の `cs-lib` を探すので、`lider/build/player/` にある player からは見つからず、`Vec3` や `Gfx` が無いという変換の error になる。
 - lub は**ゲームの directory で**起動する。ゲームは asset (`data/...`) を起動した directory からの相対 path で読む決まりなので (`docs/manual/09-io.md`)、ほかの directory から起動すると shader が読めず、error も出さずにゲームが進まない。
 
 最初の命令の答えが来たら使える状態になっている (lub は最初の変換が終わるまで命令を読まない)。
@@ -42,7 +41,7 @@ R=$(mktemp -d $REPO/.verify/<name>-XXXX)   # 証拠を置く directory
 $S/scripts/doctor.sh [<backend>]
 ```
 
-lub と tcs が build してあり、source より新しく、選んだ device (既定は `sdlgpu:lavapipe` の lavapipe の ICD) が入っていれば `doctor: ok`。`NG` の行は直し方を書いている。
+lub が build してあり、source より新しく、選んだ device (既定は `sdlgpu:lavapipe` の lavapipe の ICD) が入っていれば `doctor: ok`。`NG` の行は直し方を書いている。
 
 ## Drive
 

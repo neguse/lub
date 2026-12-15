@@ -207,7 +207,8 @@ static void write_exit_file(int32_t code);
 // run ends here, on the watchdog's thread, while the main thread is still in
 // the hook. The program that drives lub reads a failed answer, not the end of
 // stdout. The line on stderr comes last: a stderr that nobody reads would
-// keep it waiting. The tcs child ends with lub (src/tcs_build.c).
+// keep it waiting. tcs runs on a thread of lub (src/tcs_worker.c), so it ends
+// here too.
 static void hang(const char *hook, int seconds) {
   char why[160];
   SDL_snprintf(why, sizeof(why),

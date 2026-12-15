@@ -279,36 +279,6 @@ TCS_FILES_FN char *tcs_files_write(const char *path, const char *data,
   return failure;
 }
 
-/* A stamp to compare for changes: modification time and size. "" for a path
- * that is not a file */
-TCS_FILES_FN void tcs_files_stamp(const char *path, char out[96]) {
-  out[0] = 0;
-#ifdef _WIN32
-  /* The last write time is in 100 ns units (stat's st_mtime is in seconds and
-   * misses saves of the same size within the same second) */
-  WIN32_FILE_ATTRIBUTE_DATA data;
-  int found = GetFileAttributesExA(path, GetFileExInfoStandard, &data) != 0;
-  if (!found || (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
-    return;
-  long long ticks = ((long long)data.ftLastWriteTime.dwHighDateTime << 32) |
-                    data.ftLastWriteTime.dwLowDateTime;
-  long long size = ((long long)data.nFileSizeHigh << 32) | data.nFileSizeLow;
-  snprintf(out, 96, "%lld:%lld", ticks, size);
-#else
-  struct stat st;
-  if (stat(path, &st) != 0 || (st.st_mode & S_IFMT) != S_IFREG)
-    return;
-#if defined(__APPLE__)
-  long long ns = (long long)st.st_mtimespec.tv_sec * 1000000000LL +
-                 st.st_mtimespec.tv_nsec;
-#else
-  long long ns =
-      (long long)st.st_mtim.tv_sec * 1000000000LL + st.st_mtim.tv_nsec;
-#endif
-  snprintf(out, 96, "%lld:%lld", ns, (long long)st.st_size);
-#endif
-}
-
 /* The dir of the files shipped with a program (with the separator after it):
  * the TCS_HOME environment variable, or the dir of the executable (argv0 if
  * the OS does not tell). malloc'd */
