@@ -128,7 +128,7 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
 
 - place への store は in-place 更新であり copy を伴わない
   （`s.F = v`、`a[i].X = v`）
-- copy 地点に `IlStructCopy` を置くのは Compiler で、`Compiler/Copy.cs` が、評価の順を決めた後の木 (`Compiler/Order.cs` が作った一時の変数を含む) の上で置く。変数 (その場で書き換わる格納場所) か値かは binder (`Compiler/Lvalues.cs`) が決め、method と accessor の受け手が変数なら `PlaceArg` として木に書く。IL では受け手の `IlByRef` で、backend はそれを読み、変数かどうかを自分では決めない
+- copy 地点に `IlStructCopy` を置くのは Compiler で、value semantics の pass (`Compiler/ValueSemantics.cs`) が、評価の順を決めた後の木 (`Compiler/Order.cs` が作った一時の変数を含む) の上で置く。変数 (その場で書き換わる格納場所) か値かは binder (`Compiler/Lvalues.cs`) が決め、method と accessor の受け手が変数なら `PlaceArg` として木に書く。IL では受け手の `IlByRef` で、backend はそれを読み、変数かどうかを自分では決めない
 - 値型 V の **copy 地点**（この列挙が規範。examples 決定 7）:
   1. 代入（`var p = q` / place への V 値の store）
   2. 引数渡し（値渡し）

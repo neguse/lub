@@ -2,12 +2,17 @@ using System.Collections.Generic;
 
 namespace Tcs;
 
-// The copy pass: the one place that decides where a value is copied (BoundCopy). It runs on the ordered tree, after the order pass.
+// The value semantics pass: the one place that makes explicit what C# does with values. It runs on the ordered tree, after the order pass, and gives the tree
+// of the stage Explicit:
+//   - a property is read by a call of its get accessor (BoundGet), and written by a call of its set accessor with the value (BoundSet);
+//   - a value is copied where C# copies it (BoundCopy).
+// Each rule replaces one node by one node of the same effect (a read of a property was an operation, and so is the call), so the tree keeps the exit form of order.
 //
 // Why a pass of its own, and why after order. Where a copy is taken is a rule about positions (il-spec §10): a value that goes into a place, to a parameter,
 // out of a function, is a value of its own. That rule does not depend on the order of evaluation, and the order pass does not depend on it:
 // the order pass only has to know which receivers are variables (PlaceArg), which both passes read. The temporaries the order pass makes are places
 // like any local, so the positions are final only after it: run before, the rule would miss the values the order pass moves into temporaries.
+// A property stays a place through order, which finds its receiver once for a read and a write (`p.P += 1`), and becomes its calls here.
 //
 // Copy points (il-spec §10). A value of a mutable struct, or of a `T?` of one, is copied where it
 //   - goes into a place: the initial value of a local (also a temporary), the value of an assignment (a property takes it as the argument of its set accessor);
@@ -18,14 +23,14 @@ namespace Tcs;
 // A new value is not copied: nothing else reads it (BoundTypes.IsFresh). The result of a call is copied like any other value: the IL does not say a callee returns a new one.
 // The element a foreach reads and the source of a `with` on a struct go into a local (Desugar.cs), which copies them.
 // A value of a readonly struct is never copied, since nothing can write it.
-public sealed class Copy : BoundRewriter
+public sealed class ValueSemantics : BoundRewriter
 {
     public BoundBlock Body(BoundBlock body)
     {
         return Block(body);
     }
 
-    // Each part of the tree is the part itself when nothing in it is copied (BoundRewrite): a body mostly has no copy point, and is not built again
+    // Each part of the tree is the part itself when nothing in it changes (BoundRewrite): a body mostly has no copy point and no property, and is not built again
 
     public BoundBlock Block(BoundBlock block) => BoundRewrite.Block(block, this);
 
@@ -71,9 +76,14 @@ public sealed class Copy : BoundRewriter
         return new BoundBlock(stats);
     }
 
-    // `target = value`: the target is a place (its operands are values), and the value goes into it
+    // `target = value`: the target is a place (its operands are values), and the value goes into it. A property takes it as the argument of its set accessor
     private BoundExpr Assign(BoundAssign assign)
     {
+        if (assign.Target is PropertyPlace property)
+        {
+            var recv = property.Recv != null ? Receiver(Expr(property.Recv)) : null;
+            return new BoundSet(recv, property.Property, Copied(Expr(assign.Value)), TypeSym.VoidType, assign.Pos);
+        }
         var target = Place(assign.Target);
         var value = Expr(assign.Value);
         // What is read only to find a fault is dropped, and a call that writes places gives its values to the places itself
@@ -101,7 +111,8 @@ public sealed class Copy : BoundRewriter
             var args = Passed(call.Args);
             return recv == call.Recv && args == call.Args ? call : call with { Recv = recv, Args = args };
         }
-        if (mapped is PropertyPlace property) return Property(property);
+        // A read of a property is a call of its get accessor
+        if (mapped is PropertyPlace property) return new BoundGet(property.Recv != null ? Receiver(property.Recv) : null, property.Property, property.Type, property.Pos);
         if (mapped is BoundNew made)
         {
             var args = Passed(made.Args);
@@ -135,20 +146,8 @@ public sealed class Copy : BoundRewriter
         return mapped;
     }
 
-    // A place: its operands are values, and a property of a struct value is called on a copy of it
-    public Place Place(Place p)
-    {
-        var mapped = BoundRewrite.Place(p, this);
-        if (mapped is PropertyPlace property) return Property(property);
-        return mapped;
-    }
-
-    private PropertyPlace Property(PropertyPlace property)
-    {
-        if (property.Recv == null) return property;
-        var recv = Receiver(property.Recv);
-        return recv == property.Recv ? property : property with { Recv = recv };
-    }
+    // A place that is written: its operands are values. The place a property is is written by its set accessor (Assign), and read by its get accessor (Expr)
+    public Place Place(Place p) => BoundRewrite.Place(p, this);
 
     private static List<BoundExpr> Passed(List<BoundExpr> values)
     {

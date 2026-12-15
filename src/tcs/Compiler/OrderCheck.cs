@@ -2,7 +2,7 @@ using System.Collections.Generic;
 
 namespace Tcs;
 
-// The check of the exit form of the order pass, on a tree of the stage Ordered and again on the tree the copy pass makes of it (which replaces a node only
+// The check of the exit form of the order pass, on a tree of the stage Ordered and again on the tree the value semantics pass makes of it (which replaces a node only
 // by one of the same effect). It reads the effect table (OrderTables.cs) and checks every statement:
 // 1. An operation is only the whole value of a statement: the initial value of a local, the value assigned to a local or to a part of a struct in one
 //    (a call that also writes places, as the value it gives), an expression statement, the value returned; or the statement is a write that is an operation
@@ -96,6 +96,15 @@ public static class OrderCheck
             else if (e is PropertyPlace property)
             {
                 if (property.Recv != null) Runs(property.Recv);
+            }
+            else if (e is BoundGet get)
+            {
+                if (get.Recv != null) Runs(get.Recv);
+            }
+            else if (e is BoundSet set)
+            {
+                if (set.Recv != null) Runs(set.Recv);
+                Nothing(set.Value);
             }
             else if (e is BoundCall call)
             {
