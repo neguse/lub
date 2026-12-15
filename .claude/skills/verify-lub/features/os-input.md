@@ -18,11 +18,11 @@
 
 Preconditions:
 
-- Linux で、`Xvfb`、`xdotool`、ImageMagick の `import`、util-linux の `setpriv` と `unshare` があり、特権の無い user namespace を作れる (`unshare --map-current-user true` が通る)。
+- Linux で、`Xvfb`、`xdotool`、ImageMagick の `import`、util-linux の `setpriv` と `unshare` があり、特権の無い user namespace の中で mount できる (`unshare --map-root-user --mount true` が通る)。checkout が `/tmp` の下に無い。
 - `doctor.sh` が ok。
 - `R=$(.claude/skills/verify-lub/scripts/new-run.sh os-input)` と `.claude/skills/verify-lub/scripts/log-events.sh $R` (受けた event を全部 1 行ずつ書き、Escape で終わる `OnEvent` を足す)。
 
-- **送る.** `.claude/skills/verify-lub/scripts/os-input.sh $R .claude/skills/verify-lub/features/os-input.xdo`。Xvfb を空いている display に起こし、窓ありの lub に `a`、`shift+b`、space、(100, 50) での左と右の click、wheel の上と下、Escape を送る。
+- **送る.** `.claude/skills/verify-lub/scripts/os-input.sh $R .claude/skills/verify-lub/features/os-input.xdo`。自分の namespace の中に Xvfb を起こし、窓ありの lub に `a`、`shift+b`、space、(100, 50) での左と右の click、wheel の上と下、Escape を送る。
 - **key.** `proof/os-input.stdout` に `ev 2 key=4 typed=97` と `ev 3 key=4 typed=97` (`a` の down と up)、`ev 2 key=5 typed=66` (Shift を押した `b` は `B`)、`ev 2 key=44 typed=32` (space)。
 - **mouse.** `ev 4 ... button=1 x=100 y=50` と `ev 5 ... button=1`、`button=3` も同じ。wheel は `ev 7 ... dy=1` と `dy=-1`。
 - **終わる.** 最後に `ev 2 key=41` (Escape を押した) が来る (lub が終わる前に離した `ev 3 key=41` が続くこともある)。その後 `lub exit 0`、`os-input.sh` も exit 0。`proof/os-input.png` は Escape の前の画面。最初の `ev 9` (`Other`) は送った入力より前に来る event で、送った入力ではない。

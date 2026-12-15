@@ -7,15 +7,25 @@
 # blank lines and "#" lines are skipped. Each line may take OS_INPUT_STEP_TIMEOUT seconds (default 60).
 # Writes <run>/proof/os-input.stdout (what the game printed), os-input.stderr and os-input.command (how lub was started).
 set -euo pipefail
-# The work runs in its own user, pid and network namespaces: when they end, the kernel ends everything in them,
+# A shell started with SIGINT and SIGQUIT ignored (a background job of another script) could not trap them below
+if [ -z "${OS_INPUT_SIGNALS:-}" ]; then
+  export OS_INPUT_SIGNALS=1
+  exec env --default-signal=INT,QUIT "$0" "$@"
+fi
+# The work runs in its own user, mount, pid and network namespaces: when they end, the kernel ends everything in them,
 # whatever it forked, and the X display there (an abstract socket) is seen by nothing outside, so it can never take or
 # serve the user's display or another run's. This outer shell owns one process, unshare, whose death ends them all:
 # setpriv ties it to this shell (SIGKILL included), and the sh checks this shell is still its parent after that, as a
 # shell killed before the prctl would leave it running. A stop signal here kills it at once
 if [ -z "${OS_INPUT_IN_NS:-}" ]; then
-  export OS_INPUT_IN_NS=1
+  # /tmp is replaced inside, so a checkout there would vanish
+  case "$(cd "$(dirname "$0")" && pwd -P)/" in /tmp/*) echo "os-input: the checkout must not be under /tmp" >&2; exit 1 ;; esac
+  # The xdotool script may live in /tmp too, so it goes into the run first
+  run_dir="$(cd "${1:?usage: os-input.sh <run> <xdotool script> [<backend>]}" && pwd)"
+  cp "${2:?usage: os-input.sh <run> <xdotool script> [<backend>]}" "$run_dir/xdg/os-input.xdo"
+  export OS_INPUT_IN_NS=1 OS_INPUT_UID="$(id -u)"
   setpriv --pdeathsig KILL sh -c '[ "$PPID" = "$0" ] || exit 1; exec "$@"' "$$" \
-    unshare --map-current-user --pid --net --kill-child "$0" "$@" &
+    unshare --map-root-user --mount --pid --net --kill-child "$0" "$run_dir" "$run_dir/xdg/os-input.xdo" "${@:3}" &
   ns=$!
   stop() { kill -9 "$ns" 2>/dev/null; exit "$1"; }
   trap 'stop 129' HUP; trap 'stop 130' INT; trap 'stop 131' QUIT; trap 'stop 138' USR1; trap 'stop 140' USR2
@@ -24,6 +34,13 @@ if [ -z "${OS_INPUT_IN_NS:-}" ]; then
   wait "$ns" || rc=$?
   exit "$rc"
 fi
+# The network namespace hides only abstract sockets. The user's sockets on the filesystem stay reachable: the X
+# sockets and locks in /tmp (a client whose display went away falls back to them) and the session bus and Wayland in
+# /run/user/<uid> (lub talks to the bus: a screensaver inhibit). Each gets a private, empty tmpfs here (root inside
+# maps to the user outside, so files written in the run stay theirs), and the variables pointing at them go
+unset XAUTHORITY DBUS_SESSION_BUS_ADDRESS
+mount -t tmpfs tmpfs /tmp
+if [ -d "/run/user/$OS_INPUT_UID" ]; then mount -t tmpfs tmpfs "/run/user/$OS_INPUT_UID"; fi
 repo="$(cd "$(dirname "$0")/../../../.." && pwd)"
 run="$(cd "${1:?usage: os-input.sh <run> <xdotool script> [<backend>]}" && pwd)"
 script="$(cd "$(dirname "${2:?}")" && pwd)/$(basename "$2")"
@@ -100,7 +117,7 @@ step() {
   local p=$! i=0 rc=0
   while kill -0 "$p" 2>/dev/null && [ "$i" -lt "$((step_timeout * 10))" ]; do sleep 0.1; i=$((i + 1)); done
   if kill -0 "$p" 2>/dev/null; then
-    kill -9 "$p"; wait "$p" 2>/dev/null || true
+    kill -9 "$p" 2>/dev/null; wait "$p" 2>/dev/null || true
     echo "os-input: step did not end in $step_timeout s: $*" >&2; exit 1
   fi
   wait "$p" || rc=$?
@@ -122,7 +139,7 @@ done <"$script"
 sleep 1
 stopped=0
 if kill -0 "$lub" 2>/dev/null; then echo "os-input: lub still running after the script; stopping it"; stop_lub; stopped=1; fi
-wait "$lub" && code=0 || code=$?
+wait "$lub" 2>/dev/null && code=0 || code=$?
 lub=""
 echo "$proof/os-input.stdout: lub exit $code"
 # A game the script did not end is not a pass, whatever lub's exit code after the stop
