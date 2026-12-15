@@ -872,11 +872,19 @@ public sealed class Desugar : BoundRewriter, TempSource
     }
 
     // The members of a property pattern in order, on holder, an object that is not null and is of the type the pattern tests (or a struct).
-    // A member is read once: into a temporary when its pattern reads it more than once
+    // A member is read once: into a temporary when its pattern reads it more than once.
+    // A pattern tests a value: an accessor of a struct runs on the local the input is in, or else on a copy of the struct in a temporary (a field, an element,
+    // a member the pattern around it reads), so that what it writes is not seen in the place the value was read from
     private BoundExpr Members(BoundExpr holder, BoundPropertyPattern p)
     {
         var origin = p.Pos;
         var type = TypeSym.BoolType;
+        if (holder.Type.IsValueType && !Simple(holder) && CallsAccessor(p))
+        {
+            var held = new List<BoundStat>();
+            var copy = Temp(holder, held);
+            return new BoundSequence(held, Members(copy, p), type, origin);
+        }
         BoundExpr? test = null;
         foreach (var m in p.Members)
         {
@@ -895,6 +903,16 @@ public sealed class Desugar : BoundRewriter, TempSource
             test = test == null ? matched : new BoundBinary(BoundBinaryOp.BoolAnd, test, matched, type, origin);
         }
         return test != null ? test : True(origin);
+    }
+
+    // Whether a property pattern calls the get accessor of a member it reads
+    private static bool CallsAccessor(BoundPropertyPattern p)
+    {
+        foreach (var m in p.Members)
+        {
+            if (m.Accessed && m.Member.Builtin == "" && Reads(m.Pattern, m.Type) > 0) return true;
+        }
+        return false;
     }
 
     // ---- Temporaries ----
