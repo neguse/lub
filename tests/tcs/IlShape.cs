@@ -36,4 +36,23 @@ public static class IlShape
         }
         return changed ? (IlExpr)ctor.Invoke(args.ToArray()) : e;
     }
+
+    /// <summary>The text of IL (IlNodes.Dump) with each closure written with the function it makes in its place: `IlMakeClosure(IlLifted(parameters, body))`.
+    /// A lifted function is a function of its own in the export; a test of what a body does with a function value reads both together.</summary>
+    public static string InPlace(ExportResult export, string dump)
+    {
+        var l = export.Labels;
+        while (true)
+        {
+            var before = dump;
+            foreach (var f in export.Lambdas)
+            {
+                var named = "IlMakeClosure(\"" + l.Name(f.Id) + "\")";
+                if (!dump.Contains(named)) continue;
+                var parameters = "[" + string.Join(", ", f.Params.Select(p => "\"" + p + "\"")) + "]";
+                dump = dump.Replace(named, "IlMakeClosure(IlLifted(" + parameters + ", " + IlNodes.Dump(f.Body, l) + "))");
+            }
+            if (dump == before) return dump;
+        }
+    }
 }

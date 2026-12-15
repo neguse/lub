@@ -111,6 +111,11 @@ public sealed class TcsToVm
             lines.Add("struct " + l.Name(s.Id));
             foreach (var f in s.Fields) lines.Add("  field " + l.Name(f.Id) + ": " + IlType.Text(f.Type, l));
         }
+        foreach (var f in program.Lambdas)
+        {
+            lines.Add("lambda " + l.Owner(f.Id) + "." + l.Name(f.Id) + "(" + string.Join(", ", f.Params) + "): " + IlType.Text(f.Type, l));
+            BlockLines(lines, f.Body, 1, l);
+        }
         var parts = new List<string>();
         foreach (var line in lines) parts.Add(line + "\n");
         return string.Join("", parts);

@@ -41,8 +41,6 @@ public sealed class FunctionCompiler
     private int _lastLine = -1;
     // --trace: the previous statement (in a statement sequence split from the same syntax, the line is recorded only at the first one)
     private IlStat? _prevTraceStat;
-    // The name of the body being compiled when it is not the function itself (the initial value of a field, compiled into a constructor or the initializer of the statics)
-    private string _body = "";
 
     public FunctionCompiler(ModuleBuilder m, FunctionDef f, string className)
     {
@@ -184,9 +182,7 @@ public sealed class FunctionCompiler
         {
             int slot = _m.Static(_className, _labels.Name(field.Id), out VType type);
             _scopes.Add(new Dictionary<string, Var>());
-            _body = Names.Display(_className, _labels.Name(field.Id));
             var v = InitValue(field.Init!, type, null);
-            _body = "";
             for (int k = 0; k < v.Regs.Count; k++) EmitImm(Op.STS, v.Regs[k], slot + k);
             _scopes.RemoveAt(_scopes.Count - 1);
             EndStatement();
@@ -218,6 +214,10 @@ public sealed class FunctionCompiler
     /// in the order its closure passes them.</summary>
     public void CompileLifted(IlLifted fn, VType ft, List<NamedType> caps, string file, int line)
     {
+        // The hash of its IL without positions: reload maps a live closure whose function value has another number by it (tcs_migrate.c)
+        var content = new IlHash();
+        content.Tree(fn.Body);
+        _f.Print = content.Finish().A;
         // A function value may have no position, so start from the line where it was made
         _f.File = file;
         if (line > 0) _f.Lines.Add(new LinePc(0, line));
@@ -2733,6 +2733,7 @@ public sealed class FunctionCompiler
     /// <summary>A function value: compiles the lifted function as a function of its own, and makes its closure over the cells the IL names.</summary>
     private Val MakeClosure(IlMakeClosure c, VType ft, Val? dest)
     {
+        var fn = _m.Lambda(c.Fn);
         var capInfo = new List<NamedType>();
         var capVars = new List<Var>();
         for (int i = 0; i < c.Cells.Count; i++)
@@ -2744,20 +2745,15 @@ public sealed class FunctionCompiler
                 return BadVal();
             }
             // The lifted function knows the cell by the name it captures it as
-            capInfo.Add(new NamedType(c.Fn.Captures[i], v.Type));
+            capInfo.Add(new NamedType(fn.Captures[i], v.Type));
             capVars.Add(v);
         }
-        // The name is the body the closure is made in, its number there, and a fingerprint of the function (the key reload uses to map live closures to
-        // the functions of the new version. tcsvm_reload.c)
-        var hasher = new Hasher(ModuleBuilder.Version);
-        hasher.Bytes(new Utf8Bytes(IlNodes.Dump(c.Fn, _labels)));
-        var print = VBytes.Hex8(hasher.Finish().A);
-        var lambdaName = (_body != "" ? _body : _f.Name) + "<lambda" + c.Fn.Ordinal + ":" + print + ">";
+        // The function is named by its identity: the function it is made in and its number there
+        string owner = _labels.Owner(c.Fn);
         string file = _f.File;
         int line = _lastLine;
-        var fn = c.Fn;
-        var index = _m.Request(lambdaName,
-            def => new FunctionCompiler(_m, def, _className).CompileLifted(fn, ft, capInfo, file, line));
+        var index = _m.Request(Names.Display(owner, _labels.Name(c.Fn)),
+            def => new FunctionCompiler(_m, def, owner).CompileLifted(fn, ft, capInfo, file, line));
         var cellTypes = new List<VType>();
         foreach (var ci in capInfo) cellTypes.Add(VType.OfCell(ci.Type));
         var block = Block(cellTypes);
@@ -2954,12 +2950,10 @@ public sealed class FunctionCompiler
     // `self.field = initial value`, in a scope of its own
     private void InitField(ExField field)
     {
-        _body = Names.Display(_className, _labels.Name(field.Id));
         _scopes.Add(new Dictionary<string, Var>());
         var place = PlaceOf(new IlField(new IlVar(Names.This, null, null), field.Id, field.Type, null));
         StorePlace(place, InitValue(field.Init!, place.Type, null));
         _scopes.RemoveAt(_scopes.Count - 1);
-        _body = "";
         EndStatement();
     }
 

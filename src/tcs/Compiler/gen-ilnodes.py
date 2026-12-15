@@ -1,7 +1,7 @@
 """Generates Compiler/IlNodes.cs from the records in Compiler/Il.cs.
 Writes the children of IL nodes (Children, Each), the text for diagnostics (Dump) in the order of the record members (excluding Origin),
 and the hash of a tree (IlHash).
-The Dump form is the same as the old C# version (IlDump.Node in tcsvm/Emitter, which wrote records via reflection): it is used for the fingerprint of lambda bodies.
+The Dump form is the same as the old C# version (IlDump.Node in tcsvm/Emitter, which wrote records via reflection).
 Also generates Compiler/IlTyped.cs: the copies of a node with its type (Ty) or its position (Origin) replaced, and the child expressions of an expression.
 Usage: python3 -I Compiler/gen-ilnodes.py (run it after changing the records in Il.cs)
        python3 -I Compiler/gen-ilnodes.py --check (writes nothing; fails when the generated files are not what Il.cs gives)"""
@@ -25,10 +25,9 @@ for m in re.finditer(r'^public record (\w+)\((.*)\)(?: : (\w+))?;', src, re.M):
     fields = []
     for p in [x.strip() for x in params.split(',') if x.strip()]:
         typ, fname = p.rsplit(' ', 1)
-        # Ty is not part of the text (the fingerprint of a lambda body does not change with it) and is not a child.
-        # Captures (and the Cells a closure passes them from) follow from the body, so they are not part of the text either. Ordinal is where a closure is among those of its body, not what it is:
-        # the fingerprint of a closure, and of a closure around it, stays the same when another closure is written before it
-        if fname == 'Origin' or fname == 'Ty' or fname == 'Captures' or fname == 'Cells' or fname == 'Ordinal':
+        # Ty is not part of the text and is not a child.
+        # Captures (and the Cells a closure passes them from) follow from the body, so they are not part of the text either
+        if fname == 'Origin' or fname == 'Ty' or fname == 'Captures' or fname == 'Cells':
             continue
         fields.append((typ, fname))
     records.append((name, fields))
@@ -111,7 +110,7 @@ lines.append('')
 lines.append('namespace Tcs;')
 lines.append('')
 lines.append('/// <summary>Child lists (Children) and diagnostic text (Dump) of IL nodes. Members follow the record declaration order (excluding Origin).')
-lines.append('/// Dump is used as the fingerprint of a lambda body (the key that maps live closures to the new version on reload).</summary>')
+lines.append('/// </summary>')
 lines.append('public static class IlNodes')
 lines.append('{')
 lines.append('    /// <summary>Children of a node (IL expressions and statements, IlBlock). For an if arm, the condition and the body.</summary>')
@@ -266,6 +265,11 @@ for m in re.finditer(r'^public record (\w+)\((.*)\)(?: : (\w+))?;', src, re.M):
     all_fields[m.group(1)] = [tuple(p.strip().rsplit(' ', 1)) for p in m.group(2).split(',') if p.strip()]
 
 
+# A closure names a function value made in the function being hashed (Identity.Lambda of that function): its number there is what tells it from
+# the others, so the hash of a function stays the same when a function value is written in front of the function value it is part of
+MEMBER_HASH = {('IlMakeClosure', 'Fn'): '_h.Int({}.Arity)'}
+
+
 def il_hash_field(typ, value):
     b = base(typ)
     if b in NODE:
@@ -286,6 +290,7 @@ lines.append('')
 lines.append('/// <summary>')
 lines.append('/// IL の木の hash。node ごとに record の番号と member を入れ、子は IlNodes.Each の順に続けて入れるので、hash が等しい 2 つの木は同じ木である。')
 lines.append('/// 型は形 (kind、宣言の identity、型の引数)、entity の参照は identity、label は木の中で初めて現れた順の番号、位置は body の先頭 (anchor) からの byte 数で入れる。')
+lines.append('/// closure (IlMakeClosure) は、作る関数の中での関数値の番号で入れる (関数値の identity の残りは、hash する関数の identity である)。')
 lines.append('/// 1 つの木は Tree で入れる。木を歩く pass は、歩くときに node ごとに Members を呼んでもよい (IlNodes.Each の順に歩くなら Tree と同じ hash になる)。')
 lines.append('/// </summary>')
 lines.append('public sealed class IlHash')
@@ -294,6 +299,8 @@ lines.append('    // The format of the hash: gen-ilnodes.py derives it from the 
 lines.append(f'    public const int Format = {FORMAT};')
 lines.append('    private readonly Hasher _h = new Hasher(Format);')
 lines.append('    private readonly int _anchor;')
+lines.append('    // Whether positions are hashed: a hash without them is the same when only the layout of the text changed')
+lines.append('    private readonly bool _positions;')
 lines.append('    private readonly Dictionary<IlLabel, int> _labels = new Dictionary<IlLabel, int>();')
 lines.append('    // The walk of one child, made once: IlNodes.Each gives it each child of a node')
 lines.append('    private readonly System.Action<object> _tree;')
@@ -302,6 +309,13 @@ lines.append('    /// <summary>anchor は body の先頭の byte offset。</summ
 lines.append('    public IlHash(int anchor)')
 lines.append('    {')
 lines.append('        _anchor = anchor;')
+lines.append('        _positions = true;')
+lines.append('        _tree = x => Tree(x);')
+lines.append('    }')
+lines.append('')
+lines.append('    /// <summary>位置を入れない hash。</summary>')
+lines.append('    public IlHash()')
+lines.append('    {')
 lines.append('        _tree = x => Tree(x);')
 lines.append('    }')
 lines.append('')
@@ -320,7 +334,8 @@ lines.append('    {')
 for name in common_first(names):
     if name in PART_CHILDREN:
         continue
-    stmts = [x for x in (il_hash_field(t, f'n{name}.{f}') for t, f in all_fields[name]) if x]
+    stmts = [x for x in ((MEMBER_HASH[(name, f)].format(f'n{name}.{f}') + ';' if (name, f) in MEMBER_HASH else il_hash_field(t, f'n{name}.{f}'))
+                         for t, f in all_fields[name]) if x]
     lines.append(f'        if (node is {name}{" n" + name if stmts else ""})')
     lines.append('        {')
     lines.append(f'            _h.Int({names.index(name)});')
@@ -358,7 +373,10 @@ lines.append('''
     }
 
     // A position is where it is in the body; none is -1
-    private void Pos(IlPos? p) => _h.Int(p != null ? p.Pos - _anchor : -1);
+    private void Pos(IlPos? p)
+    {
+        if (_positions) _h.Int(p != null ? p.Pos - _anchor : -1);
+    }
 
     private void Strs(List<string> items)
     {

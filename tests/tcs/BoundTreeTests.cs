@@ -77,7 +77,7 @@ public class BoundTreeTests
         {
             foreach (var m in c.Methods)
             {
-                if (export.Labels.Name(c.Id) == "P" && export.Labels.ShortName(m.Id) == method) return IlNodes.Dump(m.Body, export.Labels);
+                if (export.Labels.Name(c.Id) == "P" && export.Labels.ShortName(m.Id) == method) return IlShape.InPlace(export, IlNodes.Dump(m.Body, export.Labels));
             }
         }
         throw new Xunit.Sdk.XunitException("no method " + method);
@@ -907,17 +907,17 @@ public class BoundTreeTests
 
     // ---- The identity of a function value ----
 
-    private static List<int> Ordinals(object node)
+    // The number of each function value a node makes, then of those the function it makes makes, in the order they are written
+    private static List<int> Ordinals(ExportResult export, object node)
     {
         var found = new List<int>();
-        if (node is IlMakeClosure closure) found.Add(closure.Fn.Ordinal);
-        foreach (var child in IlNodes.Children(node)) found.AddRange(Ordinals(child));
+        if (node is IlMakeClosure closure)
+        {
+            found.Add(closure.Fn.Arity);
+            found.AddRange(Ordinals(export, export.Lambdas.Single(f => f.Id == closure.Fn).Body));
+        }
+        foreach (var child in IlNodes.Children(node)) found.AddRange(Ordinals(export, child));
         return found;
-    }
-
-    private static IlBlock BodyOf(string program, string method)
-    {
-        return MethodOf(Exported(program), "P", method).Body!;
     }
 
     // A function value is the n-th one written in its body: one written inside another counts in the body of that one.
@@ -926,14 +926,28 @@ public class BoundTreeTests
     public void AFunctionValue_IsNumberedInTheBodyItIsWrittenIn()
     {
         const string run = "public static int Run(List<int> l) { Func<int, Func<int, int>> add = a => b => a + b; l.Sort((x, y) => x - y); Func<int, int> one = v => v + 1; return add(1)(2) + one(3); }";
-        var alone = WithMembers(run + " public static void Main() { }");
+        var alone = Exported(WithMembers(run + " public static void Main() { }"));
+        var aloneRun = MethodOf(alone, "P", "Run");
         // The two closures of `add` (the outer one, then the one written inside it, which is the first of its own body), the comparison, `one`
-        Assert.Equal([0, 0, 1, 2], Ordinals(BodyOf(alone, "Run")));
-        var among = WithMembers("static Func<int, int> Before = v => v * 2; public static int Other() { Func<int> f = () => 1; Func<int> g = () => 2; return f() + g(); } " + run
-            + " public static int After() { Func<int> h = () => 3; return h(); } public static void Main() { }");
-        Assert.Equal([0, 0, 1, 2], Ordinals(BodyOf(among, "Run")));
-        Assert.Equal(Body(alone, "Run"), Body(among, "Run"));
-        Assert.Equal([0, 1], Ordinals(BodyOf(among, "Other")));
+        Assert.Equal([0, 0, 1, 2], Ordinals(alone, aloneRun.Body!));
+        // Each is a function value of the function it is written in: the three of Run, and the one written inside the first
+        var made = Closures(aloneRun.Body!);
+        Assert.All(made, c => Assert.Same(aloneRun.Id, c.Fn.Owner));
+        var inner = Closures(alone.Lambdas.Single(f => f.Id == made[0].Fn).Body).Single();
+        Assert.Same(made[0].Fn, inner.Fn.Owner);
+        var among = Exported(WithMembers("static Func<int, int> Before = v => v * 2; public static int Other() { Func<int> f = () => 1; Func<int> g = () => 2; return f() + g(); } " + run
+            + " public static int After() { Func<int> h = () => 3; return h(); } public static void Main() { }"));
+        Assert.Equal([0, 0, 1, 2], Ordinals(among, MethodOf(among, "P", "Run").Body!));
+        Assert.Equal(IlShape.InPlace(alone, IlNodes.Dump(aloneRun.Body, alone.Labels)), IlShape.InPlace(among, IlNodes.Dump(MethodOf(among, "P", "Run").Body, among.Labels)));
+        Assert.Equal([0, 1], Ordinals(among, MethodOf(among, "P", "Other").Body!));
+    }
+
+    private static List<IlMakeClosure> Closures(object node)
+    {
+        var found = new List<IlMakeClosure>();
+        if (node is IlMakeClosure closure) found.Add(closure);
+        foreach (var child in IlNodes.Children(node)) found.AddRange(Closures(child));
+        return found;
     }
 
     // ---- References to entities ----
@@ -1443,7 +1457,7 @@ public class BoundTreeTests
         foreach (var c in export.Classes)
         {
             if (export.Labels.Name(c.Id) != "C") continue;
-            foreach (var f in c.Fields) inits[export.Labels.Name(f.Id)] = f.Init != null ? IlNodes.Dump(f.Init, export.Labels) : "";
+            foreach (var f in c.Fields) inits[export.Labels.Name(f.Id)] = f.Init != null ? IlShape.InPlace(export, IlNodes.Dump(f.Init, export.Labels)) : "";
         }
         Assert.Equal("{ IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"<t0>\"), IlVar(\"<t1>\"))) }", inits["Count"]);
         Assert.Equal("{ IlLocal(\"<p0>\", IlNewList(\"int\"), \"System.Collections.Generic.List<int>\"); IlCallStat(IlCall(\"ListAdd\", [IlVar(\"<p0>\"), IlLit(Int, 1)])); IlCallStat(IlCall(\"ListAdd\", [IlVar(\"<p0>\"), IlLit(Int, 2)])); IlReturn(IlVar(\"<p0>\")) }", inits["Items"]);
@@ -1466,7 +1480,7 @@ public class BoundTreeTests
             Console.WriteLine(x + twice(Q.Arg()));
             public static class Q { public static int Arg() { return 1; } }
             """);
-        InOrder(IlNodes.Dump(MethodOf(export, "TopLevel", "Main").Body, export.Labels), "IlCellLocal(\"x\", IlStaticCall(\"Q\", \"Arg()\", [])", "IlLocal(\"twice\", IlMakeClosure(IlLifted([\"v\"]", "IlDynCall(IlNonNull(IlVar(\"twice\"))");
+        InOrder(IlShape.InPlace(export, IlNodes.Dump(MethodOf(export, "TopLevel", "Main").Body, export.Labels)), "IlCellLocal(\"x\", IlStaticCall(\"Q\", \"Arg()\", [])", "IlLocal(\"twice\", IlMakeClosure(IlLifted([\"v\"]", "IlDynCall(IlNonNull(IlVar(\"twice\"))");
     }
 
     // ---- Structs: places, copies, and the order of the operands of a place ----

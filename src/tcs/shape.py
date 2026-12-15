@@ -1372,7 +1372,7 @@ PREDICATES = [
     # The name an output gives a lifted function is its identity, made in Names: not a hash of its code (which is its version).
     # ALambda_KeepsItsNamesInTheIlTheVmAndC_WhenItsCodeChanges: compile `Func<int, int> f = x => x + 1;` in Main, then the same with `x => x + 2`:
     # the lifted function has the same name in the IL, the VM module and the C output both times
-    ("lambda-identity", "lambda の identity は、外側の body の identity と、その body の中の番号", False,
+    ("lambda-identity", "lambda の identity は、外側の body の identity と、その body の中の番号", True,
      lambda: test_named("AFunctionValue_IsNumberedInTheBodyItIsWrittenIn")
      + find(EMITTERS, r"\bIlNodes\.Dump\(") + find(EMITTERS, r'"<lambda|"tcs_closure|"_of_"', strings=True)
      + test_named("ALambda_KeepsItsNamesInTheIlTheVmAndC_WhenItsCodeChanges", (r"x \+ 2", "change the code of the lambda"))),
@@ -1598,7 +1598,7 @@ PREDICATES = [
      + find(["src/tcs-vm/tcsvm_load.c"], r"tvm_intrinsics\[\w+\]\.name") + find(ALL_CS, r"\bIlBuiltins\b|\b(Intrinsic|IntrinsicNames|IntrinsicPrefixes)\(")),
     # An IL expression reaches no statement through the records it holds: a closure names its lifted function, which is a body of its own,
     # and the name an emitter gives that function is made in Names
-    ("closure-conversion", "closure conversion は lowering の pass で、IL の lambda は持ち上げた関数を指し、emitter は capture の cell を作らない", False,
+    ("closure-conversion", "closure conversion は lowering の pass で、IL の lambda は持ち上げた関数を指し、emitter は capture の cell を作らない", True,
      lambda: il_reaching(r"\b(IlBlock|IlStat|IlStmt)\b") + find(EMITTERS, r'"<lambda|"tcs_closure|"_of_"', strings=True)
      + find(files(COMPILER, ".cs") + EMITTERS, r"\b(IlCaptures|NewCell|CellReg|BoxCapturedParameters|_captured\w*)\b")
      + ([] if find(LOWERING, r"\bclass\s+ClosureConversion\b") else ["no ClosureConversion pass in the lowering"])

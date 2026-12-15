@@ -68,7 +68,7 @@ var result = TinyCs.IlExport.Export(csharpSources);   // Tcs.ExportResult (Compi
 - Named: どの backend にも無い型 (subset の外の double)。`Def` は組み込みの namespace の型の identity で、label が C# の表示。宣言の symbol が無い型 (診断のある program) は `Def` を持たない。backend はそこで止める。
 
 tcs VM と C は種類と `Def` を自分の型に写し、表示名から型を引かない。
-2 つの型が同じかは `IlType.Same` が形と identity で比べる。`IlType.Text(t, labels)` は型の C# の表示で、layout hash、lambda の本文の指紋、error の message に使う。
+2 つの型が同じかは `IlType.Same` が形と identity で比べる。`IlType.Text(t, labels)` は型の C# の表示で、layout hash と error の message に使う。
 
 entity (型、field、method、accessor、constructor、host の関数と値) を指す node の field は `EntityId` (`Compiler/EntityId.cs`) で、`Compiler/Identity.cs` が宣言から決めた entity の identity である。IL と export の項は symbol も名前の文字列も持たない (`src/tcs/shape.py` の il-no-names)。
 identity は session の中で intern するので、backend と IL の検査は export の項を参照の同一性で引く。宣言の無い entity も、宣言が持てない名前の identity を持つ: accessor は property の identity の Getter と Setter、struct の 0 の値は constructor と別の `<new>`、top-level の文の型は `<top-level>`、record と struct の等価は 2 つの値を取る `op_Equality` と `op_Inequality`、組み込みの型の member は組み込みの namespace の型の member。backend が自分で作る項 (C の Utf8Bytes と KeyValuePair の struct) も、export が持つ session の identity の表 (`ExportResult.Ids`) から宣言できない namespace の identity を得る。
@@ -168,8 +168,8 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlByRef(Place) | 呼び出しが走る変数 (§10): struct の method と accessor、struct を受ける host の関数、値の型の組み込みの method の受け手が変数のとき、受け手はこの node である。呼び出しは走る時に Place を読み、struct の method と accessor は戻るときに Place に書く。値の受け手はこの node を持たず、呼び出しはその値の上で走る。tcs VM は Place の葉を呼び出しの block に置いて書き戻し (一度しか読まない一時の変数は、その値を置くだけ)、C は Place の address を渡す |
 | IlIsType(E, Target) | 型 test (null 偽 §9)。Target は Class (T またはその派生)、Interface か HostInterface (実装の test)、List (要素の型まで同じ List) |
 | IlIsPrimType(E, Type) | object の中の値のプリミティブの型 test。Type (`IlPrimType`) は String / Bool / Int / Float / Number (int か float)。tcs VM は box の型を見る。C は未対応 (emit error) |
-| IlMakeClosure(Fn, Cells) | 関数値。持ち上げた関数 Fn (IlLifted) の、この関数の cell Cells (Fn.Captures と同じ順) の上の closure。作ることは何も走らせない。tcs VM の関数の名前は `外側の関数<lambdaN:本文の指紋>`、C は `tcs_closureN_of_外側の関数` (N は Fn.Ordinal。field の初期値の body の closure は `型.field` を外側の名前にする)。Cells は診断用のテキストと本文の指紋に入らない |
-| IlLifted(Ordinal, Params, Captures, Body) | closure conversion (`Compiler/ClosureConversion.cs`) が body から持ち上げた関数: body に書かれた関数値か、IL がその body のために作る関数 (等価、比較、結果の型が広い delegate にした method)。Ordinal は、それを作る関数の関数値のうち何番目か (書かれた順。IL が作るものは書かれたものの後) で、その関数の identity と合わせて関数の identity になる。Captures は捕捉する cell の名前 (初めて使う順。入れ子の関数値が捕捉するものも含む)。Ordinal と Captures は診断用のテキストと本文の指紋に入らない。capture は変数単位 (§7) |
+| IlMakeClosure(Fn, Cells) | 関数値。持ち上げた関数 Fn の、この関数の cell Cells (Fn の Captures と同じ順) の上の closure。Fn はこの関数で作る関数値の identity (`Identity.Lambda`) で、関数は export の `Lambdas` にある。作ることは何も走らせない。Cells は診断用のテキストに入らない |
+| IlLifted(Id, Type, Params, Captures, Body) | closure conversion (`Compiler/ClosureConversion.cs`) が body から持ち上げた関数: body に書かれた関数値か、IL がその body のために作る関数 (等価、比較、結果の型が広い delegate にした method)。式ではなく、それ自身が 1 つの関数で、export の `Lambdas` に並ぶ。Id は、それを作る関数の identity と、その関数の関数値のうち何番目か (書かれた順。IL が作るものは書かれたものの後) の組 (`Identity.Lambda`)。Type は関数型。Captures は捕捉する cell の名前 (初めて使う順。入れ子の関数値が捕捉するものも含む) で、診断用のテキストに入らない。名前の text は identity から `Names.Lambda` が作る (`Run()<lambda0>`。field の初期値の中なら `<init>hp<lambda0>`)。tcs VM の関数の名前は型の display (`Game.Run()<lambda0>`)、C は `Names.CMethod` で、関数値の code が変わっても名前は変わらない。capture は変数単位 (§7) |
 | IlCellVar(Name) | 捕捉される local (§7) の変数: cell Name の中身。cell はこの関数が IlCellLocal で宣言したものか、捕捉したもの (IlLifted.Captures)。読み書きできる場所 |
 | IlMethodGroup(Method) | static method の method group (delegate への変換)。tcs VM は関数を指す closure、C は値渡しの thunk で、どちらも struct の parameter を値で渡す (§10) |
 | IlClone(E) | record class の object の shallow copy (実行時の型の layout と型の番号)。`with` は、これを一時変数に置き、member を順に代入する。record struct の `with` は値の copy への代入である |

@@ -23,9 +23,13 @@ public class IlOrderCheckTests
     }
 
     // What the check finds in a method P.M with these statements. Pt is a struct with the instance method Move
-    private static List<string> Found(params IlStat[] stats)
+    private static List<string> Found(params IlStat[] stats) => Found(new List<IlLifted>(), stats);
+
+    // Also with the lifted functions of the program
+    private static List<string> Found(List<IlLifted> lifted, params IlStat[] stats)
     {
         var program = Hand.Export();
+        program.Lambdas.AddRange(lifted);
         var p = new ExClass(Hand.Type("P"));
         p.Methods.Add(new ExMethod(Hand.Method("P", "M")) { IsStatic = true, Body = new IlBlock(stats.ToList()) });
         program.Classes.Add(p);
@@ -100,15 +104,16 @@ public class IlOrderCheckTests
     [Fact]
     public void TheBodyOfAFunctionValue_IsCheckedAsABody()
     {
-        var good = new IlBlock(new List<IlStat> { Return(Call("F")) });
-        var bad = new IlBlock(new List<IlStat> { Return(Add(Call("F"), A)) });
-        Assert.Empty(Found(new IlLocal("f", Closure(good), null, null)));
-        Assert.Single(Found(new IlLocal("f", Closure(bad), null, null)));
+        Assert.Empty(FoundWithAFunction(Return(Call("F"))));
+        Assert.Single(FoundWithAFunction(Return(Add(Call("F"), A))));
     }
 
-    private static IlMakeClosure Closure(IlBlock body)
+    // What the check finds in P.M, which makes a closure of a function value of its own whose body is these statements
+    private static List<string> FoundWithAFunction(params IlStat[] stats)
     {
-        return new IlMakeClosure(new IlLifted(0, new List<string>(), new List<string>(), body), new List<string>(), null, null);
+        var fn = Hand.Lambda("P", "M", 0);
+        var lifted = new IlLifted(fn, IlType.Function(new List<IlType>(), IlType.Int), new List<string>(), new List<string>(), new IlBlock(stats.ToList()));
+        return Found(new List<IlLifted> { lifted }, new IlLocal("f", new IlMakeClosure(fn, new List<string>(), null, null), null, null));
     }
 
     // The check of a receiver is the operation's own: the receiver and the arguments do nothing

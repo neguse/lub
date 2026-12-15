@@ -185,12 +185,14 @@ public enum IlPrimType
 public record IlIsPrimType(IlExpr E, IlPrimType Type, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // A function lifted out of a body (Compiler/ClosureConversion.cs): a function value written in it, or one the IL makes for it (an equality, a comparison,
-// a method taken as a delegate of a wider result). Ordinal is its number among the function values of the function it is made in: with the identity of that
-// function, the identity of this one. Captures are the cells it captures, in the order its closure (IlMakeClosure) passes them
-public record IlLifted(int Ordinal, List<string> Params, List<string> Captures, IlBlock Body);
+// a method taken as a delegate of a wider result). It is a function of its own, not part of the IL of the function it is made in: Id is the identity of that
+// function and its number among the function values made there (Identity.Lambda). Type is its function type, and Captures the cells it captures,
+// in the order its closure (IlMakeClosure) passes them
+public record IlLifted(EntityId Id, IlType Type, List<string> Params, List<string> Captures, IlBlock Body);
 
-// A function value: the closure of the lifted function Fn over the cells of this function named by Cells, in the order of Fn.Captures. Making it runs nothing
-public record IlMakeClosure(IlLifted Fn, List<string> Cells, IlType? Ty, IlPos? Origin) : IlExpr;
+// A function value: the closure of the lifted function Fn (an entry of ExportResult.Lambdas) over the cells of this function named by Cells, in the order of
+// the captures of Fn. Fn is a function value made in this function. Making it runs nothing
+public record IlMakeClosure(EntityId Fn, List<string> Cells, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // The variable a captured local is: the content of the cell Name, one this function declares (IlCellLocal) or one it captures. A place: it is read, and written
 public record IlCellVar(string Name, IlType? Ty, IlPos? Origin) : IlExpr;

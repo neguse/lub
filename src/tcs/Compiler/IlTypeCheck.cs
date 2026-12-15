@@ -44,6 +44,14 @@ public static class IlTypeCheck
             foreach (var m in s.Methods) WalkMethod(w, m, owner, l);
             foreach (var ctor in s.Ctors) WalkCtor(w, ctor, owner, null, l);
         }
+        // A return inside a lifted function gives its value to that one
+        foreach (var f in program.Lambdas)
+        {
+            w.Where = l.Owner(f.Id) + "." + l.Name(f.Id);
+            w.Returns = f.Type.Ret;
+            w.Walk(f.Body);
+            w.Returns = null;
+        }
     }
 
     private static void WalkField(IlPlaceWalk w, ExField f, string owner, Labels l)
@@ -467,7 +475,7 @@ internal sealed class IlPlaceWalk
     // The labels of the program, for the text of what is found
     private readonly Labels _labels;
     public string Where = "";
-    // The type a return gives its value to: of the method, of the closure, or of the field a body gives the initial value of. null where a return has no value
+    // The type a return gives its value to: of the method, of the lifted function, or of the field a body gives the initial value of. null where a return has no value
     public IlType? Returns;
 
     // The walk of one child, made once: IlNodes.Each gives it each child of a node
@@ -524,11 +532,7 @@ internal sealed class IlPlaceWalk
             if (node is IlLocal local && local.Type == null && (local.Init == null ? local.Name != "_" : local.Init.Ty == null))
                 _found.Add(Where + ": local " + local.Name + " has no type");
         }
-        // A return inside a lifted function gives its value to that one, not to the method
-        var outer = Returns;
-        if (node is IlMakeClosure closure) Returns = closure.Ty != null ? closure.Ty.Ret : null;
         IlNodes.Each(node, _walk);
-        Returns = outer;
     }
 
     // The places of one node

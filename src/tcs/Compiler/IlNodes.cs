@@ -5,7 +5,7 @@ using TinySystem.Text;
 namespace Tcs;
 
 /// <summary>Child lists (Children) and diagnostic text (Dump) of IL nodes. Members follow the record declaration order (excluding Origin).
-/// Dump is used as the fingerprint of a lambda body (the key that maps live closures to the new version on reload).</summary>
+/// </summary>
 public static class IlNodes
 {
     /// <summary>Children of a node (IL expressions and statements, IlBlock). For an if arm, the condition and the body.</summary>
@@ -184,7 +184,6 @@ public static class IlNodes
         else if (node is IlMakeClosure nIlMakeClosure)
         {
             var n = nIlMakeClosure;
-            if (n.Fn != null) r.Add(n.Fn);
         }
         else if (node is IlCellVar nIlCellVar)
         {
@@ -458,10 +457,8 @@ public static class IlNodes
             var n = nIlLifted;
             if (n.Body != null) f(n.Body);
         }
-        else if (node is IlMakeClosure nIlMakeClosure)
+        else if (node is IlMakeClosure)
         {
-            var n = nIlMakeClosure;
-            if (n.Fn != null) f(n.Fn);
         }
         else if (node is IlCellVar)
         {
@@ -766,12 +763,12 @@ public static class IlNodes
         if (node is IlLifted nIlLifted)
         {
             var n = nIlLifted;
-            return "IlLifted(" + Strs(n.Params) + ", " + Dump(n.Body, labels) + ")";
+            return "IlLifted(" + Name(n.Id, labels) + ", " + TypeStr(n.Type, labels) + ", " + Strs(n.Params) + ", " + Dump(n.Body, labels) + ")";
         }
         if (node is IlMakeClosure nIlMakeClosure)
         {
             var n = nIlMakeClosure;
-            return "IlMakeClosure(" + Dump(n.Fn, labels) + ")";
+            return "IlMakeClosure(" + Name(n.Fn, labels) + ")";
         }
         if (node is IlCellVar nIlCellVar)
         {
@@ -1044,14 +1041,17 @@ public static class IlNodes
 /// <summary>
 /// IL の木の hash。node ごとに record の番号と member を入れ、子は IlNodes.Each の順に続けて入れるので、hash が等しい 2 つの木は同じ木である。
 /// 型は形 (kind、宣言の identity、型の引数)、entity の参照は identity、label は木の中で初めて現れた順の番号、位置は body の先頭 (anchor) からの byte 数で入れる。
+/// closure (IlMakeClosure) は、作る関数の中での関数値の番号で入れる (関数値の identity の残りは、hash する関数の identity である)。
 /// 1 つの木は Tree で入れる。木を歩く pass は、歩くときに node ごとに Members を呼んでもよい (IlNodes.Each の順に歩くなら Tree と同じ hash になる)。
 /// </summary>
 public sealed class IlHash
 {
     // The format of the hash: gen-ilnodes.py derives it from the records and from how it hashes them, so a change of either changes every hash
-    public const int Format = 1726279739;
+    public const int Format = 420710230;
     private readonly Hasher _h = new Hasher(Format);
     private readonly int _anchor;
+    // Whether positions are hashed: a hash without them is the same when only the layout of the text changed
+    private readonly bool _positions;
     private readonly Dictionary<IlLabel, int> _labels = new Dictionary<IlLabel, int>();
     // The walk of one child, made once: IlNodes.Each gives it each child of a node
     private readonly System.Action<object> _tree;
@@ -1060,6 +1060,13 @@ public sealed class IlHash
     public IlHash(int anchor)
     {
         _anchor = anchor;
+        _positions = true;
+        _tree = x => Tree(x);
+    }
+
+    /// <summary>位置を入れない hash。</summary>
+    public IlHash()
+    {
         _tree = x => Tree(x);
     }
 
@@ -1334,7 +1341,8 @@ public sealed class IlHash
         if (node is IlLifted nIlLifted)
         {
             _h.Int(26);
-            _h.Int(nIlLifted.Ordinal);
+            _h.Hash(nIlLifted.Id.Hash);
+            Type(nIlLifted.Type);
             Strs(nIlLifted.Params);
             Strs(nIlLifted.Captures);
             return;
@@ -1342,6 +1350,7 @@ public sealed class IlHash
         if (node is IlMakeClosure nIlMakeClosure)
         {
             _h.Int(27);
+            _h.Int(nIlMakeClosure.Fn.Arity);
             Strs(nIlMakeClosure.Cells);
             Type(nIlMakeClosure.Ty);
             Pos(nIlMakeClosure.Origin);
@@ -1533,7 +1542,10 @@ public sealed class IlHash
     }
 
     // A position is where it is in the body; none is -1
-    private void Pos(IlPos? p) => _h.Int(p != null ? p.Pos - _anchor : -1);
+    private void Pos(IlPos? p)
+    {
+        if (_positions) _h.Int(p != null ? p.Pos - _anchor : -1);
+    }
 
     private void Strs(List<string> items)
     {

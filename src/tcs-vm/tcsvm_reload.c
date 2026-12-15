@@ -104,8 +104,8 @@ TcsFunc *tvm_funcs_describe(const TvmVm *vm) {
       (TcsFunc *)calloc(vm->nfuncs ? vm->nfuncs : 1, sizeof(TcsFunc));
   for (uint32_t i = 0; funcs && i < vm->nfuncs; i++) {
     const TvmProto *p = &vm->funcs[i];
-    funcs[i] = (TcsFunc){p->name, p->nparams, p->nret, p->ncaps,
-                         p->regs, p->rets,    p->caps};
+    funcs[i] = (TcsFunc){p->name,  p->print, p->nparams, p->nret,
+                         p->ncaps, p->regs,  p->rets,    p->caps};
   }
   return funcs;
 }

@@ -5,8 +5,9 @@ namespace Tcs;
 // One function of the stage Lifted: the body itself, or a function value lifted out of it. What a lowering pass gives that is not a tree.
 public sealed class LoweredFunction
 {
-    // The function value it is lifted from (null: the body itself)
+    // The function value it is lifted from (null: the body itself), and the function type of that value
     public readonly LambdaSym? Lambda;
+    public readonly TypeSym? Type;
     // The parameters a function value has, and those the body reads
     public readonly List<LocalSym> Params;
     // The cells it captures from the functions around it, in the order it first uses them: its closure (BoundMakeClosure) passes them in this order
@@ -15,9 +16,10 @@ public sealed class LoweredFunction
     // The number the next function value made for this function takes (IlGen makes some): after those written in it
     public readonly int NextLambda;
 
-    public LoweredFunction(LambdaSym? lambda, List<LocalSym> parameters, List<LocalSym> captures, BoundBlock body, int nextLambda)
+    public LoweredFunction(LambdaSym? lambda, TypeSym? type, List<LocalSym> parameters, List<LocalSym> captures, BoundBlock body, int nextLambda)
     {
         Lambda = lambda;
+        Type = type;
         Params = parameters;
         Captures = captures;
         Body = body;
@@ -76,7 +78,7 @@ public sealed class ClosureConversion : BoundRewriter
         var result = new List<LoweredFunction>();
         if (!hasLambdas)
         {
-            result.Add(new LoweredFunction(null, new List<LocalSym>(), new List<LocalSym>(), body, 0));
+            result.Add(new LoweredFunction(null, null, new List<LocalSym>(), new List<LocalSym>(), body, 0));
             return result;
         }
         var pass = new ClosureConversion();
@@ -86,12 +88,12 @@ public sealed class ClosureConversion : BoundRewriter
             var cell = pass._thisCell;
             pass._frame.Entry.Insert(0, new BoundCellDecl(cell, new ThisValue(cell.Type, BoundPos.None), cell.Type, BoundPos.None));
         }
-        result.Add(pass.Finish(pass._frame, converted));
+        result.Add(pass.Finish(pass._frame, null, converted));
         foreach (var f in pass._lifted) result.Add(f);
         return result;
     }
 
-    private LoweredFunction Finish(Frame frame, BoundBlock body)
+    private LoweredFunction Finish(Frame frame, TypeSym? type, BoundBlock body)
     {
         if (frame.Entry.Count > 0)
         {
@@ -99,7 +101,7 @@ public sealed class ClosureConversion : BoundRewriter
             foreach (var s in body.Stats) stats.Add(s);
             body = new BoundBlock(stats);
         }
-        return new LoweredFunction(frame.Lambda, frame.Parameters, frame.Captures, body, frame.NextLambda);
+        return new LoweredFunction(frame.Lambda, type, frame.Parameters, frame.Captures, body, frame.NextLambda);
     }
 
     // A captured parameter of the frame: a new cell, which takes the value of the parameter where the function starts.
@@ -213,7 +215,7 @@ public sealed class ClosureConversion : BoundRewriter
         var body = Block(function.Body);
         _frames.RemoveAt(_frames.Count - 1);
         _frame = outer;
-        _lifted.Add(Finish(frame, body));
+        _lifted.Add(Finish(frame, function.Type, body));
         foreach (var cell in frame.Captures) Use(cell);
         return new BoundMakeClosure(function.Lambda, frame.Captures, function.Type, function.Pos);
     }

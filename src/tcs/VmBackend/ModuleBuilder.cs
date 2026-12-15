@@ -124,7 +124,7 @@ public sealed class NamedType
 public sealed class ModuleBuilder
 {
     public const int Magic = 0x42534354; // "TCSB"
-    public const int Version = 9;
+    public const int Version = 10;
     public const int NoType = 0xFFFF;
 
     // Tables for lookup (not enumerated. The order is in the List below)
@@ -162,6 +162,8 @@ public sealed class ModuleBuilder
     private Dictionary<string, ExForeignMethod> _foreignMethods = new Dictionary<string, ExForeignMethod>();
     private List<string> _foreignOrder = new List<string>();
     private Dictionary<string, ExForeignValue> _foreignValues = new Dictionary<string, ExForeignValue>();
+    // The functions lifted out of the bodies, by identity
+    private Dictionary<EntityId, IlLifted> _lambdas = new Dictionary<EntityId, IlLifted>();
 
     // The first error of the conversion this module is built in
     public readonly CFail Fail;
@@ -199,7 +201,11 @@ public sealed class ModuleBuilder
         {
             _enums[Labels.Name(e.Id)] = e;
         }
+        foreach (var f in program.Lambdas) _lambdas[f.Id] = f;
     }
+
+    /// <summary>The lifted function of this identity (an IlMakeClosure names one).</summary>
+    public IlLifted Lambda(EntityId id) => _lambdas[id];
 
     /// <summary>Name of a class in the module's type table (the name written to the type table).</summary>
     public List<string> UsedClasses()
@@ -998,6 +1004,7 @@ public sealed class ModuleBuilder
             }
             VBytes.I32(w, Str(f.Name));
             VBytes.I32(w, Str(f.File));
+            VBytes.I32(w, f.Print);
             VBytes.U16(w, f.NParams);
             VBytes.U16(w, f.Rets.Count);
             VBytes.U16(w, f.Regs.Count);

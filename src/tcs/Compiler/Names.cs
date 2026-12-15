@@ -238,7 +238,14 @@ public static class Names
     public static string ReloadStatic(string owner) => owner + ".<reload-static>";
 
     /// <summary>型 owner の instance field の初期化子の VM の関数の名前 (`Game.&lt;init&gt;hp`)。</summary>
-    public static string FieldInit(string owner, string field) => owner + ".<init>" + field;
+    public static string FieldInit(string owner, string field) => Display(owner, FieldInitMember(field));
+
+    /// <summary>field の初期値を返す関数 (Identity.FieldInit) の型の中の text (`&lt;init&gt;hp`)。</summary>
+    public static string FieldInitMember(string field) => "<init>" + field;
+
+    /// <summary>関数の中の ordinal 番目の関数値 (Identity.Lambda) の型の中の text: その関数の型の中の text と番号 (`Run()&lt;lambda0&gt;`)。
+    /// 関数値の code に依らない (code は版で、名前ではない)。</summary>
+    public static string Lambda(string outer, int ordinal) => outer + "<lambda" + ordinal + ">";
 
     /// <summary>型 owner の static の初期化を始めたかの印の VM の static の名前 (`Game.&lt;init&gt;`)。</summary>
     public static string StaticInitFlag(string owner) => owner + ".<init>";
@@ -876,6 +883,9 @@ public static class Names
     public static string CStructOffsets(string type) => "tcs_offsets_S_" + C(type);
 
     public static string CNullableOffsets(string type) => "tcs_offsets_N_" + C(type);
+
+    /// <summary>List の並べ替えが要素を比べる C の関数名。比べ方 (mode) と要素の型 (CType.Key) の関数である。</summary>
+    public static string CComparator(string mode, string elementKey) => "tcs_cmp_" + C(mode + ":" + elementKey);
 
     /// <summary>host の関数 (wire name `lub.gfx.draw_rect`) の C の関数名。host が実装する名前で、wire name の `.` を `_` にする。</summary>
     public static string CHost(string wire) => "tcs_host_" + wire.Replace(".", "_");
