@@ -48,7 +48,7 @@ f32 / bool / enum / V）/ `T[]` / `List<T>` / `Queue<T>` / `HashSet<T>` / `Dicti
 - 式の operand は**厳密に左→右**で評価する。副作用は逐次で、backend が
   観測可能な並べ替えをしてはならない
 - IL は、operand を評価する順に依らない形で backend に渡る。何かをする node (program の code を走らせる、何かを書く、identity のある object を作る、fault しうる) を operation と呼ぶ。文は operation を高々 1 つ行い、式は何もしない。operation が現れるのは、文の値の全体としてだけである: local の初期値 (`IlLocal`、`IlTemp`)、local への代入の値 (`IlAssign`)、return の値 (`IlReturn`)、式文 (`IlCallStat`)、out を持つ呼び出し (`IlCallOut`)。object の field、要素、static field への代入は、文そのものが operation である。operation の operand と、ほかのすべての式 (if と loop の条件、loop の範囲、foreach の collection、operation である代入の値、引数) は何もしない
-  operation は、呼び出し (`IlInvoke`、`IlDynCall`、`IlStaticCall`、`IlHostCall`、Effect が Operation の `IlCall`)、static の値の読み (`IlStaticField`、`IlHostValue`)、fault しうる読みと変換 (`IlNonNull`、検査つきの受け手を持つ `IlField` と、その先の struct の field、`IlIndex`、`IlLen`、`IlNullableValue`、`IlCast`、`IlRefCast`、object から数を取り出す `IlNumericConvert`、整数の除算と剰余の lifted)、新しい object を作る式 (`IlNewObj`、`IlNewArray`、`IlNewList`、`IlNewDict`、`IlNewQueue`、`IlNewHashSet`、`IlClone`) である。struct の zero 値の `IlNewObj`、struct の `op_Equality`、Effect が Pure の組み込みの操作 (`IntToString` などの文字列化、書式、`FloatRem`、`RefEq`)、closure は値を作るだけなので入らない。組み込みの操作がどちらかは、組み込みの操作の表 (`Compiler/BuiltinTable.cs`) の行の Effect が決め、order も IL の検査もそれを読む
+  operation は、呼び出し (`IlInvoke`、`IlDynCall`、`IlStaticCall`、`IlHostCall`、Effect が Operation の `IlCall`)、static の値の読み (`IlStaticField`、`IlHostValue`)、fault しうる読みと変換 (`IlNonNull`、検査つきの受け手を持つ `IlField` と、その先の struct の field、`IlIndex`、`IlLen`、`IlNullableValue`、`IlCast`、`IlRefCast`、object から数を取り出す `IlNumericConvert`、整数の除算と剰余の lifted)、新しい object を作る式 (`IlNewObj`、`IlNewArray`、`IlNewList`、`IlNewDict`、`IlNewQueue`、`IlNewHashSet`、`IlClone`) である。struct の zero 値の `IlNewObj`、Effect が Pure の組み込みの操作 (`IntToString` などの文字列化、書式、`FloatRem`、`RefEq`)、closure は値を作るだけなので入らない。組み込みの操作がどちらかは、組み込みの操作の表 (`Compiler/BuiltinTable.cs`) の行の Effect が決め、order も IL の検査もそれを読む
   この形にするのは Compiler (`Compiler/Order.cs`) で、文の値の全体でない operation は、左から順に一時の変数 (`<tN>`) に置く。1 度だけ読まれる一時の変数は `IlTemp` で、同じ block の後ろの文が読む。operation より左にあって、その operation が値を変えうる operand (literal、`self`、その間に書かれない local、一時の変数のどれでもないもの) は、operation より前に一時の変数に置く。backend は文を 1 つずつ写し、式の中で順を決めない
   受け手の null の検査 (`IlNonNull`、§9) は、それを受ける operation 自身のもので、operand (何もしない) を読んだ後に来る。受け手は新しい object (`IlNewObj`) そのものでもよい: object を作ってから operation が走る。struct の instance method の受け手の変数 (場所) は、場所を見つける値 (field を持つ object、配列と添字) が operand になる
   必要な時だけ評価する operand (`and`、`or`、`IlTernary`、`IlNullableGetOrDefault` の既定値) も何もしない。そこに operation がある C# の式は文になる: 条件の位置 (if と loop の条件) では、operand を 1 つずつ test して label の付いた文 (`IlLabeled`) を抜ける (`IlLeave`) 形にし、条件を値にしない。ほかの位置では、if が一時の変数に値を書く
@@ -175,10 +175,8 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
   分解は左辺の受け手と添字、右辺、左から順の代入の順に評価する (`(a[0], a[0]) = (1, 2)` は 2 が残る)。
   左辺が配列の要素 (とその中の struct の field) のときは、要素の場所を右辺より先に求めるので、null の配列と範囲外の添字は右辺を評価する前に fault する (C# と同じ順序)。object の field への代入の受け手の null は、右辺の後の代入で fault する。
   タプルの型は library の `System.ValueTuple` を閉じた struct (`System.ValueTuple<int,float>` の形の名前) で、戻り値の宣言がタプルの method はその struct の値を返す (tcs VM は葉の register の列で、C は struct の値で返す)
-- 値等価は memberwise (ネスト struct は推移的)。record struct の `==` / `!=`
-  は `IlStaticCall("S", "op_Equality", [a, b])`、plain struct も List.Contains /
-  IndexOf / Remove (C# の EqualityComparer<T>.Default) で同じ等価を使う
-  (backend が要素の型から決める)。record struct の `with` は値の copy の一時変数と member への代入
+- 値等価は memberwise (ネスト struct は推移的)。record struct と record class の `==` / `!=` は、型の等価の member `IlStaticCall("S", "op_Equality", [a, b])` / `IlStaticCall("S", "op_Inequality", [a, b])` の呼び出しで、member は compiler が IL の関数として作る (`Compiler/Equality.cs`。member ごとに EqualityComparer<T>.Default で比べる)。record と null の literal の `==` は参照の比較である。
+  要素を比べる組み込みの操作 (List.Contains / IndexOf / Remove、Queue.Contains) は、比べ方を最後の引数に受ける: 数、string、参照の要素は方法 (`ElementEquality`: 同じ値、float.Equals、同じ text、同じ object、実行の時の型の等価) の int の literal、struct と `T?` の要素は 2 つの要素を比べる関数 (struct の等価の member)。compiler が要素の型から選び、backend と runtime は引数の通りに比べる。record struct の `with` は値の copy の一時変数と member への代入
 - `new S[n]` / `new int[n]` の要素は default 値 (struct は zero 値)。tcs VM と C は要素を zero の bit 列で初期化し、これがどの要素型でも default 値になる
 
 ## 11. 配列・List・Dictionary・string

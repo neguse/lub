@@ -792,11 +792,38 @@ static TvmStatus list_copy(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   return list_getrange(vm, args, r);
 }
 
-/* IndexOf (same equality as EqualityComparer<T>.Default) */
-static int32_t index_of(TvmVm *vm, const TcsList *l, const void *item) {
+/* Whether two elements are equal in the way the operation is given
+   (ElementEquality, TVM_EQ_*): the compiler chose it from the element type,
+   as EqualityComparer<T>.Default compares. kind is how an element is held */
+static bool elem_eq(TvmVm *vm, int32_t way, uint8_t kind, const void *a,
+                    const void *b) {
+  switch (way) {
+  case TVM_EQ_FLOAT: {
+    float x = *(const float *)a, y = *(const float *)b;
+    return x == y || (x != x && y != y);
+  }
+  case TVM_EQ_TEXT: {
+    const TvmString *x = *(const TvmString *const *)a;
+    const TvmString *y = *(const TvmString *const *)b;
+    return x == y || (x && y && tvm_str_eq(x, y));
+  }
+  case TVM_EQ_IDENTITY:
+    return *(const void *const *)a == *(const void *const *)b;
+  case TVM_EQ_OBJECT:
+    return tvm_object_eq(vm, *(const TvmObject *const *)a,
+                         *(const TvmObject *const *)b);
+  default:
+    return kind == TVM_K_BOOL ? *(const uint8_t *)a == *(const uint8_t *)b
+                              : *(const int32_t *)a == *(const int32_t *)b;
+  }
+}
+
+/* IndexOf, in the way of the third argument */
+static int32_t index_of(TvmVm *vm, const TcsList *l, const void *item,
+                        int32_t way) {
   const TvmType *t = TVM_TYPE(l);
   for (int32_t i = 0; i < l->length; i++)
-    if (tvm_value_eq(vm, t->elem_kind, t->elem_type, tcs_list_item(l, i), item))
+    if (elem_eq(vm, way, t->elem_kind, tcs_list_item(l, i), item))
       return i;
   return -1;
 }
@@ -804,21 +831,21 @@ static int32_t index_of(TvmVm *vm, const TcsList *l, const void *item) {
 static TvmStatus list_indexof(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TcsList *l = (const TcsList *)a[0].p;
   NONNULL_ARG(l);
-  r[0].i = index_of(vm, l, &a[1]);
+  r[0].i = index_of(vm, l, &a[1], a[2].i);
   return TVM_OK;
 }
 
 static TvmStatus list_contains(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TcsList *l = (const TcsList *)a[0].p;
   NONNULL_ARG(l);
-  r[0].i = index_of(vm, l, &a[1]) >= 0;
+  r[0].i = index_of(vm, l, &a[1], a[2].i) >= 0;
   return TVM_OK;
 }
 
 static TvmStatus list_remove(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   TcsList *l = (TcsList *)a[0].p;
   NONNULL_ARG(l);
-  int32_t i = index_of(vm, l, &a[1]);
+  int32_t i = index_of(vm, l, &a[1], a[2].i);
   TcsFault fault;
   r[0].i = i >= 0;
   if (i >= 0 && (fault = tcs_list_remove_at(l, i)) != TCS_FAULT_NONE)
@@ -1255,8 +1282,7 @@ static TvmStatus queue_contains(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
   const TvmType *t = TVM_TYPE(q);
   r[0].i = 0;
   for (int32_t i = q->head; i < q->items.length; i++)
-    if (tvm_value_eq(vm, t->elem_kind, t->elem_type,
-                     tcs_list_item(&q->items, i), &a[1])) {
+    if (elem_eq(vm, a[2].i, t->elem_kind, tcs_list_item(&q->items, i), &a[1])) {
       r[0].i = 1;
       break;
     }

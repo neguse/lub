@@ -365,14 +365,22 @@ public sealed class IlExporter
         return result;
     }
 
-    // The equality members (Equality.cs) of each type whose equality the IL names, in the order it was first named: a member of a type that compares
-    // the members of another names the equality of that one too, so the list grows while it is walked
+    // The equality members (Equality.cs) of every record class (the equality of an object by its runtime type compares a record by them), then of each other type
+    // whose equality the IL names, in the order it was first named: a member of a type that compares the members of another names the equality of that one too,
+    // so the list grows while it is walked
     private void EqualityMembers(ExportResult result)
     {
         var structs = new Dictionary<string, ExStruct>();
         foreach (var st in result.Structs) structs[st.Name] = st;
         var classes = new Dictionary<string, ExClass>();
         foreach (var c in result.Classes) classes[c.Name] = c;
+        var declOf = new Dictionary<ExClass, TypeDeclSym>();
+        foreach (var t in _classes.Keys) declOf[_classes[t]] = t;
+        foreach (var c in result.Classes)
+        {
+            TypeDeclSym? decl;
+            if (c.IsRecord && declOf.TryGetValue(c, out decl)) _il.Equality(decl);
+        }
         for (int i = 0; i < _il.Compared.Count; i++)
         {
             var t = _il.Compared[i];

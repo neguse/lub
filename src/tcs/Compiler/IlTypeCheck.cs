@@ -356,6 +356,8 @@ public static class IlTypeCheck
             case BuiltinParam.StringLit: return arg is IlLit text && text.Kind == IlLitKind.String;
             // A function or a Random a built-in calls is checked for null where it is given
             case BuiltinParam.Fn: return !CallNeedsCheck(arg) && (arg.Ty == null || Plain(arg.Ty).Kind == IlTypeKind.Func);
+            // A way of comparing (ElementEquality), or a function of two elements
+            case BuiltinParam.Equality: return arg is IlLit way && way.Kind == IlLitKind.Int || arg is IlMethodGroup || arg is IlClosure;
             case BuiltinParam.Random: return !CallNeedsCheck(arg) && arg.Ty != null && Plain(arg.Ty).Kind == IlTypeKind.Random;
             case BuiltinParam.Elem: return Part(args, 0, arg);
             case BuiltinParam.Key: return Part(args, 0, arg);

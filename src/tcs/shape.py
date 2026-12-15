@@ -656,8 +656,9 @@ PREDICATES = [
      + find(files(COMPILER, ".cs") + EMITTERS, r"\b(IlCaptures|NewCell|CellReg|BoxCapturedParameters|_captured\w*)\b")),
     ("value-semantics-pass", "value semantics の pass が accessor、要素の読み書き、変換、等価、copy を明示し、IL を作る段はそれらを決めない (place の property と要素、変換、等価の node を読まない)", True,
      lambda: find(compiler("IlGen.cs"), r"\b(PropertyPlace|IndexerPlace|BoundConversion|BoundConversionKind|RecordEq|RecordNe|ValueEq|ValueNe)\b")),
-    ("value-semantics", "value semantics の pass が等価と copy を明示し、emitter は型から等価を選ばない", False,
-     lambda: find(EMITTERS, r"\b(StructFind|EqualExpr|ValueEq)\s*\(|\bOp\.EQ_REC\b")),
+    ("value-semantics", "value semantics の pass が等価と copy を明示し、emitter は型から等価を選ばない", True,
+     lambda: find(EMITTERS, r"\b(StructFind|EqualExpr|FieldEqualExpr|ValueEq|RecordEqualityType)\s*\(|\bOp\.EQ_REC\b|\b(CStructEq|CRecordEq)\b")
+     + find(layer("c") + layer("vm"), r"\.Elem!?\.IsAggregate\)\s*return\s+(StructFind|Find|new LibCall)")),
     ("bound-no-syntax-kinds", "bound tree は parenthesized expression、identifier、member access という syntax の kind を持たない", True,
      bound_syntax_kinds),
     ("no-il-inlining", "IL の上の inlining は持たない", True,

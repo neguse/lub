@@ -856,11 +856,7 @@ public static class Names
 
     public static string CInit(string type) => "tcs_init_" + C(type);
 
-    public static string CRecordEq(string type) => "tcs_eq_C_" + C(type);
-
     public static string CStructCtor(string type) => "tcs_ctor_S_" + C(type);
-
-    public static string CStructEq(string type) => "tcs_eq_S_" + C(type);
 
     public static string CClassLayout(string type) => "tcs_layout_C_" + C(type);
 

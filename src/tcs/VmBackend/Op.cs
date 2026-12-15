@@ -154,7 +154,6 @@ public enum Op
     UNBOX_I32,
     UNBOX_F32,
     UNBOX_B,
-    EQ_REC,
     CLONE,
     CHR,
     CALLR,
@@ -180,5 +179,5 @@ public enum Op
 public static class OpAbi
 {
     /// <summary>FNV-1a of the name sequence (as a 32-bit pattern). The VM compares it with its own list when loading.</summary>
-    public const int Hash = 652739146;
+    public const int Hash = -300872043;
 }

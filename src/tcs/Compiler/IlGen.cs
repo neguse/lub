@@ -233,6 +233,7 @@ public sealed class IlGen
             return new IlInvoke(Expr(call.Recv), il.Method(call.Method), args, null, null);
         }
         if (e is BoundBinary binary) return Binary(binary);
+        if (e is BoundEqualityFunction comparing) return EqualityFunction(comparing.Element);
         // The equality of two records or two record structs is a function of their type (il-spec §10)
         if (e is BoundEquality same)
         {
@@ -413,6 +414,21 @@ public sealed class IlGen
                 }
         }
         return IlTyping.NumericConvert(Expr(number.E), IlType.Float, false, null);
+    }
+
+    // The function of two values of t that says whether they are equal (BoundEqualityFunction): the equality member of a struct, or a closure for a `T?`
+    private IlExpr EqualityFunction(TypeSym t)
+    {
+        var element = _il.ValueType(t);
+        var function = new IlType(IlTypeKind.Func, "System.Func<" + element.Text + ", " + element.Text + ", bool>");
+        function.Args.Add(element);
+        function.Args.Add(element);
+        function.Ret = IlType.Bool;
+        if (t.Kind != TypeKind.Nullable) return new IlMethodGroup(_il.Equality(t.Decl!), function, null);
+        var parameters = new List<string>();
+        parameters.Add(Names.Temp("x"));
+        parameters.Add(Names.Temp("y"));
+        return IlCaptures.Closure(NextClosure(), parameters, Equality.Function(t, _il), null, function, null);
     }
 
     private static bool IsFloating(TypeSym t)

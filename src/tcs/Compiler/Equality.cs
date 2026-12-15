@@ -47,6 +47,16 @@ public static class Equality
         return new IlBlock(body);
     }
 
+    /// <summary>t の 2 つの値 (parameter の x と y) が等しいかを返す関数の本体: 要素を比べる組み込みの操作が受ける関数 (struct の要素は型の member、`T?` の要素はこれ)。</summary>
+    public static IlBlock Function(TypeSym t, IlNames il)
+    {
+        var body = new List<IlStat>();
+        var type = il.ValueType(t);
+        new Comparer(body, true, il, new int[1]).Members(new IlVar(Names.Temp("x"), type, null), new IlVar(Names.Temp("y"), type, null), t);
+        body.Add(new IlReturn(IlLiterals.Bool(true), null));
+        return new IlBlock(body);
+    }
+
     private static List<IlExpr> Two(IlExpr a, IlExpr b)
     {
         var r = new List<IlExpr>();

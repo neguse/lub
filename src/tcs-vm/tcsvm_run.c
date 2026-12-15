@@ -821,9 +821,6 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
   UNBOX(f)
   CASE(UNBOX_B)
   UNBOX(i)
-  CASE(EQ_REC)
-  RA.i = tvm_object_eq(vm, (const TvmObject *)RB.p, (const TvmObject *)RC.p);
-  NEXT;
   CASE(CLONE) {
     NONNULL(RB.p);
     SAFEPOINT();

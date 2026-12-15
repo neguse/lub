@@ -2393,46 +2393,6 @@ public sealed class FunctionCompiler
         return EmitCall(Op.CALL, index, null, method, c.Args, dest);
     }
 
-    /// <summary>Value equality of struct / record struct (il-spec §10: per leaf. For float, NaN equals NaN as with Equals,
-    /// strings compare by content, record classes per field, and other refs by identity).</summary>
-    private Val ValueEq(IlExpr a, IlExpr b, VType t, Val? dest)
-    {
-        var l = ExprAs(a, t, null);
-        var r = ExprAs(b, t, null);
-        var d = dest != null ? dest : Temp(VType.Bool);
-        var no = new Label();
-        var end = new Label();
-        var leaves = _m.Leaves(t);
-        var eq = Temp(VType.Bool);
-        for (int k = 0; k < leaves.Count; k++)
-        {
-            var lt = leaves[k].Type;
-            if (VType.Same(lt, VType.Float))
-            {
-                // a == b || (a != a && b != b)
-                var same = new Label();
-                Jump(Op.JT_EQ_F32, same, l.Regs[k], r.Regs[k]);
-                Jump(Op.JT_EQ_F32, no, l.Regs[k], l.Regs[k]);
-                Jump(Op.JT_EQ_F32, no, r.Regs[k], r.Regs[k]);
-                Mark(same);
-                continue;
-            }
-            var cmpType = lt.Tag == VT.Class || lt.Tag == VT.Iface || lt.Tag == VT.Object || lt.Tag == VT.Box ? VType.Object : lt;
-            Op op = Compare(IlBinOp.Eq, cmpType, out bool swap0, out bool negate0);
-            // Record and object / interface leaves use value equality of the runtime type (EqualityComparer<T>.Default; if the inner value is a record, per field)
-            if (lt.Tag == VT.Class && _m.Classes[lt.Name].IsRecord) op = Op.EQ_REC;
-            if (lt.Tag == VT.Object || lt.Tag == VT.Iface || lt.Tag == VT.Box) op = Op.EQ_REC;
-            Emit(op, eq.Reg, l.Regs[k], r.Regs[k]);
-            Jump(Op.JF, no, eq.Reg);
-        }
-        EmitImm(Op.LDK, d.Reg, 1);
-        Jump(Op.JMP, end);
-        Mark(no);
-        EmitImm(Op.LDK, d.Reg, 0);
-        Mark(end);
-        return d;
-    }
-
     private string? StructMember(string st, string name, out ExMethod? method, out ExCtor? ctor)
     {
         method = null;
@@ -3145,7 +3105,8 @@ public sealed class FunctionCompiler
             case BuiltinOp.ListRemove:
                 {
                     var il = LibPlanArg(c, 0);
-                    if (il.Tag == VT.List && !il.Elem!.IsAggregate) return new LibCall(c.Op, P4Lists.Types2(il, il.Elem!), P4Lists.Types1(c.Op == BuiltinOp.ListIndexOf ? I : B));
+                    // Compared in a way (an int literal), the runtime searches; by a function, the loop is code here (Find)
+                    if (il.Tag == VT.List && c.Args[2] is IlLit) return new LibCall(c.Op, P4Lists.Types3(il, il.Elem!, I), P4Lists.Types1(c.Op == BuiltinOp.ListIndexOf ? I : B));
                     return null;
                 }
             case BuiltinOp.ListFindIndex:
@@ -3164,7 +3125,7 @@ public sealed class FunctionCompiler
             case BuiltinOp.QueueContains:
                 {
                     var ql = LibPlanArg(c, 0);
-                    if (ql.Tag == VT.Queue && !ql.Elem!.IsAggregate) return new LibCall(c.Op, P4Lists.Types2(ql, ql.Elem!), P4Lists.Types1(B));
+                    if (ql.Tag == VT.Queue && c.Args[2] is IlLit) return new LibCall(c.Op, P4Lists.Types3(ql, ql.Elem!, I), P4Lists.Types1(B));
                     return null;
                 }
         }
@@ -3235,16 +3196,16 @@ public sealed class FunctionCompiler
         if (op == BuiltinOp.ListContains || op == BuiltinOp.ListIndexOf || op == BuiltinOp.QueueContains)
         {
             var slt = TypeOf(c.Args[0]);
-            if ((slt.Tag == VT.List || slt.Tag == VT.Queue) && slt.Elem!.IsAggregate) return StructFind(c, slt, op == BuiltinOp.ListIndexOf, dest);
+            if ((slt.Tag == VT.List || slt.Tag == VT.Queue) && !(c.Args[2] is IlLit)) return Find(c, slt, op == BuiltinOp.ListIndexOf, dest);
         }
         if (op == BuiltinOp.ListRemove)
         {
             var rlt = TypeOf(c.Args[0]);
-            if (rlt.Tag == VT.List && rlt.Elem!.IsAggregate)
+            if (rlt.Tag == VT.List && !(c.Args[2] is IlLit))
             {
-                // Remove of a struct element: finds the index by value equality and, if found, does RemoveAt
+                // Remove compared by a function: finds the index and, if found, does RemoveAt
                 var list = CopyToTemp(Expr(c.Args[0]));
-                var at = Scoped(list, x => StructFind(new IlCall(op, P4Lists.ReplaceArg(c.Args, 0, x), IlType.Int, c.Origin), rlt, true, null));
+                var at = Scoped(list, x => Find(new IlCall(op, P4Lists.ReplaceArg(c.Args, 0, x), IlType.Int, c.Origin), rlt, true, null));
                 var d = dest ?? Temp(VType.Bool);
                 var none = new Label();
                 var end = new Label();
@@ -3621,10 +3582,17 @@ public sealed class FunctionCompiler
         return d;
     }
 
-    private Val StructFind(IlCall c, VType lt, bool index, Val? dest)
+    // The search of a List or a Queue (Contains, IndexOf) whose elements are compared by a function of two elements (the third argument: the equality member
+    // of a struct, or the closure of a `T?`): each element in turn, with the item, until the function says they are equal
+    private Val Find(IlCall c, VType lt, bool index, Val? dest)
     {
         var list = Expr(c.Args[0]);
         var item = CopyToTemp(ExprAs(c.Args[1], lt.Elem!));
+        var pair = new List<VType>();
+        pair.Add(lt.Elem!);
+        pair.Add(lt.Elem!);
+        var ft = VType.OfFunc(pair, VType.Bool);
+        var equal = CopyToTemp(ExprAs(c.Args[2], ft, null));
         var i = Temp(VType.Int);
         var n = Temp(VType.Int);
         var d = dest ?? Temp(index ? VType.Int : VType.Bool);
@@ -3639,7 +3607,18 @@ public sealed class FunctionCompiler
         Jump(Op.JF_LT_I32, notFound, i.Reg, n.Reg);
         var at = lt.Tag == VT.Queue ? QueueCall(BuiltinOp.QueueAt, list, i) : i;
         var elem = LoadPlace(Place.Make(lt.Elem!, "list", 0, null, list, at, 0, lt), null);
-        var eq = Scoped(elem, x => Scoped(item, y => ValueEq(x, y, lt.Elem!, null)));
+        // The call of the function: the function, then its two arguments, in one block
+        var withFn = new List<VType>();
+        withFn.Add(ft);
+        withFn.Add(lt.Elem!);
+        withFn.Add(lt.Elem!);
+        var block = Block(LeafTypes(withFn));
+        var fnLeaves = _m.Leaves(ft).Count;
+        var leaves = _m.Leaves(lt.Elem!).Count;
+        Store(new Val(ft, P3Regs.Range(block, fnLeaves)), equal);
+        Store(new Val(lt.Elem!, P3Regs.Range(block + fnLeaves, leaves)), elem);
+        Store(new Val(lt.Elem!, P3Regs.Range(block + fnLeaves + leaves, leaves)), item);
+        var eq = CallTail(Op.CALLD, block, _m.TypeIndex(ft), VType.Bool, null);
         Jump(Op.JT, found, eq.Reg);
         Emit(Op.ADDI_I32, i.Reg, i.Reg, 1);
         Jump(Op.JMP, top);
