@@ -552,7 +552,7 @@ PREDICATES = [
     ("declare-signatures", "symbol table は signature と layout を持ち、body を読まずに作る", True,
      lambda: find(compiler("Session.cs"), r"\bQualifiedPrefixes\b")
      + test_named("EditingOneBody_KeepsTheSymbolTable")),
-    ("symbols-frozen", "symbol table は Declare の後に書かれない (flow、lowering、IL、image は symbol を書かない)", False,
+    ("symbols-frozen", "symbol table は Declare の後に書かれない (flow、lowering、IL、image は symbol を書かない)", True,
      lambda: symbols_written_after_binding() + test_named("Compiling_LeavesTheSymbolTableAsDeclared")),
     ("constants-layer", "定数は symbol table の外の層にあり、symbol は定数の値を持たない", True,
      lambda: find(layer("symbols"), r"\bpublic\s+(readonly\s+)?ConstValue\??\s+\w+\s*[;=]|\bConstState\b")),
