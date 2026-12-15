@@ -11,6 +11,7 @@ public static class BoundTypes
         if (e is BoundNew || e is BoundCopy || e is BoundClone || e is BoundDefault || e is BoundTuple) return true;
         if (e is BoundConst lit) return lit.Value.Kind == ConstKind.Null;
         if (e is BoundConversion conv && conv.Kind == BoundConversionKind.ToNullable) return IsFresh(conv.E);
+        if (e is BoundNullableWrap wrap) return IsFresh(wrap.E);
         return false;
     }
 

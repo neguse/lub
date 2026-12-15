@@ -5,6 +5,8 @@ namespace Tcs;
 // The value semantics pass: the one place that makes explicit what C# does with values. It runs on the ordered tree, after the order pass, and gives the tree
 // of the stage Explicit:
 //   - a property is read by a call of its get accessor (BoundGet), and written by a call of its set accessor with the value (BoundSet);
+//   - a conversion is its explicit form, by its kind (Converted): a box, an unbox, a widening or a cast of an object, `as`, a conversion of a number,
+//     a wrap into a `T?` or the value of one, or the runtime operation that makes the text of a value or faults on a number;
 //   - a value is copied where C# copies it (BoundCopy).
 // Each rule replaces one node by one node of the same effect (a read of a property was an operation, and so is the call), so the tree keeps the exit form of order.
 //
@@ -105,6 +107,7 @@ public sealed class ValueSemantics : BoundRewriter
         }
         if (e is BoundAssign assign) return Assign(assign);
         var mapped = BoundRewrite.Expr(e, this);
+        if (mapped is BoundConversion conv) return Converted(conv);
         if (mapped is BoundCall call)
         {
             var recv = call.Recv != null ? Receiver(call.Recv) : null;
@@ -173,13 +176,82 @@ public sealed class ValueSemantics : BoundRewriter
         return Copied(recv);
     }
 
+    // A conversion as its explicit form, by its kind. Its operand is in its explicit form already
+    private static BoundExpr Converted(BoundConversion conv)
+    {
+        var e = conv.E;
+        var t = conv.Type;
+        var at = conv.Pos;
+        switch (conv.Kind)
+        {
+            case BoundConversionKind.Box: return new BoundBox(e, t, at);
+            case BoundConversionKind.Reference: return new BoundUpcast(e, t, at);
+            case BoundConversionKind.Cast: return new BoundCast(e, t, at);
+            case BoundConversionKind.As: return new BoundAs(e, t, at);
+            case BoundConversionKind.Unbox: return new BoundUnbox(e, t, at);
+            case BoundConversionKind.ToNullable: return new BoundNullableWrap(e, t, at);
+            case BoundConversionKind.FromNullable: return new BoundNullableValue(e, t, at);
+            case BoundConversionKind.IntToFloat: return new BoundNumConvert(NumConversion.ToFloat, e, t, at);
+            case BoundConversionKind.LiftedIntToFloat: return new BoundNumConvert(NumConversion.LiftedToFloat, e, t, at);
+            case BoundConversionKind.Integer: return new BoundNumConvert(NumConversion.Integer, e, t, at);
+            case BoundConversionKind.Same: return new BoundNumConvert(NumConversion.Same, e, t, at);
+            case BoundConversionKind.Narrow: return new BoundNumConvert(NumConversion.Narrow, e, t, at);
+            // A float with no int, and an int with no char, fault: the runtime converts them
+            case BoundConversionKind.FloatToInt: return Op(BuiltinOp.FloatToInt, t, at, e);
+            case BoundConversionKind.IntToChar: return Op(BuiltinOp.IntToChar, t, at, e);
+            // The text of a value is made by the runtime: the name of the member of an enum from the names of the enum, the text of a value whose type
+            // does not say what it holds from the value it holds (before any widening of it)
+            case BoundConversionKind.IntToText: return Op(BuiltinOp.IntToString, t, at, e);
+            case BoundConversionKind.FloatToText: return Op(BuiltinOp.FloatToString, t, at, e);
+            case BoundConversionKind.BoolToText: return Op(BuiltinOp.BoolToString, t, at, e);
+            case BoundConversionKind.CharToText: return Op(BuiltinOp.CharToString, t, at, e);
+            case BoundConversionKind.RuneToText: return Op(BuiltinOp.RuneToString, t, at, e);
+            case BoundConversionKind.EnumToText:
+                return Op(BuiltinOp.FormatEnum, t, at, e, Text(TypeFacts.EnumTypeRef(TypeFacts.UnwrapNullable(e.Type))!, at), Text("G", at));
+        }
+        return Op(BuiltinOp.ValueToString, t, at, Natural(e));
+    }
+
+    // The value before it was widened (to an object, an interface): the text of a value is of the value of its own type. A copy of a struct is of the struct
+    private static BoundExpr Natural(BoundExpr value)
+    {
+        if (value is BoundUpcast up) return Natural(up.E);
+        if (value is BoundBox box) return Natural(box.E);
+        // A cast of a value to object is its box
+        if (value is BoundCast cast && cast.Type.Kind == TypeKind.Object && cast.E.Type.IsValueType && cast.E.Type.Kind != TypeKind.Nullable) return Natural(cast.E);
+        if (value is BoundCopy copy && (copy.E is BoundUpcast || copy.E is BoundBox))
+        {
+            var inner = Natural(copy.E);
+            return new BoundCopy(inner, inner.Type, copy.Pos);
+        }
+        return value;
+    }
+
+    private static BoundOp Op(BuiltinOp op, TypeSym type, int at, BoundExpr a)
+    {
+        var args = new List<BoundExpr>();
+        args.Add(a);
+        return new BoundOp(op, args, type, at);
+    }
+
+    private static BoundOp Op(BuiltinOp op, TypeSym type, int at, BoundExpr a, BoundExpr b, BoundExpr c)
+    {
+        var args = new List<BoundExpr>();
+        args.Add(a);
+        args.Add(b);
+        args.Add(c);
+        return new BoundOp(op, args, type, at);
+    }
+
+    private static BoundConst Text(string s, int at) => new BoundConst(ConstValue.OfString(s), TypeSym.StringType, at);
+
     // The value at a copy point
     private static BoundExpr Copied(BoundExpr value)
     {
         var t = value.Type;
         if (!TypeFacts.IsMutableStruct(t.Kind == TypeKind.Nullable ? t.Elem : t) || BoundTypes.IsFresh(value)) return value;
         // A value that is wrapped into a `T?` is copied before the wrap: the copy is of the struct
-        if (value is BoundConversion wrap && wrap.Kind == BoundConversionKind.ToNullable) return wrap with { E = Copied(wrap.E) };
+        if (value is BoundNullableWrap wrap) return wrap with { E = Copied(wrap.E) };
         return new BoundCopy(value, t, value.Pos);
     }
 }

@@ -297,6 +297,21 @@ public enum BoundConversionKind
     HeldToText,
 }
 
+// How a number becomes a number of another type (BoundNumConvert)
+public enum NumConversion
+{
+    // An int as a float
+    ToFloat,
+    // An `int?` as a `float?`: the value it has as a float, and none stays none
+    LiftedToFloat,
+    // An integer of one type as the same number of another type that has it: a char, a byte or an enum as an int, an int as an enum, a byte as a char
+    Integer,
+    // The same number as a value of another type that holds it the same way: a float as a double (a double is computed as a float)
+    Same,
+    // An integer as the number of a narrower integer type that has the same low bits (on a `T?`, on the value it has)
+    Narrow,
+}
+
 // ---- Places ----
 
 // A variable, or a member that is read and written like one: what an assignment, an out argument and a deconstruction write, and what a method
@@ -397,6 +412,8 @@ public record BoundUnary(BoundUnaryOp Op, BoundExpr E, TypeSym Type, int Pos) : 
 public record BoundLifted(BoundBinaryOp Op, BoundExpr L, BoundExpr R, TypeSym Type, int Pos) : BoundExpr;
 // An operator on one `T?`: none stays none
 public record BoundLiftedUnary(BoundUnaryOp Op, BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
+// A conversion of E to Type, of the kind the binder chose. The value semantics pass makes it its explicit form (the kinds after BoundSet)
+// Stages: to Ordered
 public record BoundConversion(BoundConversionKind Kind, BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
 // `l ?? r`: l when it is not null, and else r. On a `T?` l is the value it has, and r is of the type T or `T?` of the result.
 // The right operand is evaluated only when the left one is null
@@ -461,6 +478,32 @@ public record BoundGet(BoundExpr? Recv, Symbol Property, TypeSym Type, int Pos) 
 // The call of the set accessor of Property on Recv (null for a static property) with Value: an assignment to a property, made a call by the value semantics pass
 // Stages: from Explicit
 public record BoundSet(BoundExpr? Recv, Symbol Property, BoundExpr Value, TypeSym Type, int Pos) : BoundExpr;
+// The explicit forms of the conversions (BoundConversion), which the value semantics pass makes. The text of a value, and the conversions that fault on a number,
+// are runtime operations (BoundOp: IntToString, FormatEnum, ValueToString, FloatToInt, IntToChar, ...)
+// An int, a float or a bool as an object: a new box that holds the value
+// Stages: from Explicit
+public record BoundBox(BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
+// The number an object holds, as an int or a float. It faults when the object holds something else
+// Stages: from Explicit
+public record BoundUnbox(BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
+// An object as a wider type: a class as an interface it implements, an interface as one it inherits, a reference as object. The object is the same one
+// Stages: from Explicit
+public record BoundUpcast(BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
+// An object as an object of the type (a cast). It faults when the object is of another type; null is of every type
+// Stages: from Explicit
+public record BoundCast(BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
+// The object when it is of the type, and null when it is not (`as`): the one test of a type that also gives the object as that type
+// Stages: from Explicit
+public record BoundAs(BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
+// A number as a number of another type, by Kind
+// Stages: from Explicit
+public record BoundNumConvert(NumConversion Kind, BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
+// A value of the type T as a `T?` that has it
+// Stages: from Explicit
+public record BoundNullableWrap(BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
+// The value a `T?` has. It faults when it has none
+// Stages: from Explicit
+public record BoundNullableValue(BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
 // A call of a function value: `callee(args)`. It finds a null Callee after the arguments
 public record BoundInvoke(BoundExpr Callee, List<BoundExpr> Args, TypeSym Type, int Pos) : BoundExpr;
 // The statements of Before, then the value of Value. It is made where an expression needs something done first:
