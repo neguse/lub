@@ -208,6 +208,7 @@ public sealed class ExHostFunction
 public sealed class IlExporter
 {
     private readonly Compilation _c;
+    private readonly ConstTable _consts;
     // The closed instances of the generics the program has (Assemble.cs): every one is made before the export starts
     private readonly Instances Instances;
     // The IL types and the references of the compile
@@ -236,14 +237,15 @@ public sealed class IlExporter
     // The value of an enum member (0 when the binder gave it none)
     private int Value(Symbol member)
     {
-        var v = _c.Consts.Of(member);
+        var v = _consts.Of(member);
         return v != null ? v.I : 0;
     }
 
-    // set is what assemble gave for the program: the program has no diagnostic of it
-    public IlExporter(Compilation c, ProgramSet set)
+    // set is what assemble gave for the program: the program has no diagnostic of it. consts are the constants the signatures declare
+    public IlExporter(Compilation c, ProgramSet set, ConstTable consts)
     {
         _c = c;
+        _consts = consts;
         Instances = set.Instances;
         _emitted = set.Emitted;
         _il = new IlNames(set.Instances);
@@ -310,7 +312,7 @@ public sealed class IlExporter
                     info.MemberNames.Add(m.Name);
                     info.MemberValues.Add(Value(m));
                 }
-                info.DescribeNames(t, _c.Consts);
+                info.DescribeNames(t, _consts);
                 result.Enums.Add(info.Name);
                 result.EnumTypes.Add(info);
             }
@@ -579,7 +581,7 @@ public sealed class IlExporter
                 info.MemberNames.Add(Names.HostConst(m.Name));
                 info.MemberValues.Add(value);
             }
-            info.DescribeNames(d, _c.Consts);
+            info.DescribeNames(d, _consts);
             int at;
             if (_enumKeys.TryGetValue(display, out at)) enums[at] = info;
             else

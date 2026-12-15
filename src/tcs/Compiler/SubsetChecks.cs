@@ -671,15 +671,7 @@ public sealed class SubsetChecks
     /// <summary>program 全体を bind した後に決まること。</summary>
     public void Program()
     {
-        _deciding = true;
-        int written = _c.Diags.Items.Count;
-        foreach (var f in _found)
-        {
-            if (f.Diag != null) Found(f.Diag);
-            else if (f.Call != null) CallLater(f);
-            // A local that holds a double, declared at f.Pos
-            else if (!DoubleReportedOnLineOf(f.File, f.Pos, written)) Found(Diagnostic.Of(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), f.File, f.Pos));
-        }
+        Decide();
         foreach (var t in _c.Types)
         {
             if (t.IsRef || _c.File(t.Decl).IsLibrary) continue;
@@ -689,6 +681,20 @@ public sealed class SubsetChecks
         for (int i = 0; i < _mainRefs.Count; i++)
         {
             if (_collecting.Contains(_mainRefs[i])) Found(_mainRefsAt[i]);
+        }
+    }
+
+    /// <summary>bind して見つけたものを診断にする (constants の pass は、自分が見つけたものを、終わるときにこれで出す)。</summary>
+    public void Decide()
+    {
+        _deciding = true;
+        int written = _c.Diags.Items.Count;
+        foreach (var f in _found)
+        {
+            if (f.Diag != null) Found(f.Diag);
+            else if (f.Call != null) CallLater(f);
+            // A local that holds a double, declared at f.Pos
+            else if (!DoubleReportedOnLineOf(f.File, f.Pos, written)) Found(Diagnostic.Of(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), f.File, f.Pos));
         }
     }
 

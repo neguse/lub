@@ -463,7 +463,7 @@ public sealed class Lookup
             if (first.Kind == SymKind.Method) return Group(builtins, false);
             var f = new Found(first.Kind == SymKind.Field ? RefKind.Field : RefKind.Property, first.Type.Subst(rt.Args, null));
             f.Sym = first;
-            if (first.IsConst) f.Const = _c.Consts.Of(first);
+            if (first.IsConst) f.Const = Builtins.Constant(first.Builtin);
             return f;
         }
         // Extension methods, when one of them is visible here: C# finds them only through the namespaces in scope, and every library's are declared

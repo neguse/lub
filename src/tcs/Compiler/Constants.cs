@@ -3,47 +3,6 @@ using TinySystem.Text;
 
 namespace Tcs;
 
-// The values of the constants the signatures declare: const fields and enum members, by their symbol. The binder works each out the first time it is read
-// (Binder.ConstOfField, Binder.EnumValue), so that the symbol table holds no value and is not written after it is declared.
-// A constant of a built-in type (int.MaxValue) is a row of the catalog, and has its value there (Builtins.Constant)
-public sealed class ConstTable
-{
-    // The value of each constant worked out (null when it has none: its initializer is not constant), and the constants being worked out:
-    // reading one of those again is a cycle (CS0110)
-    private readonly Dictionary<Symbol, ConstValue?> _values = new Dictionary<Symbol, ConstValue?>();
-    private readonly HashSet<Symbol> _working = new HashSet<Symbol>();
-
-    /// <summary>定数 s の値が決まっているか。</summary>
-    public bool Known(Symbol s) => _values.ContainsKey(s);
-
-    /// <summary>定数 s の値を決めている途中か (もう 1 度読むのは循環)。</summary>
-    public bool Working(Symbol s) => _working.Contains(s);
-
-    /// <summary>定数 s の値を決め始める。</summary>
-    public void Begin(Symbol s)
-    {
-        _working.Add(s);
-    }
-
-    /// <summary>定数 s の値を value に決める (null: 値が無い)。</summary>
-    public void Set(Symbol s, ConstValue? value)
-    {
-        _working.Remove(s);
-        _values[s] = value;
-    }
-
-    /// <summary>
-    /// 定数 s の値。閉じた型の member は、それが閉じる宣言の値。組み込みの型の定数は catalog の値。決まっていない (または値の無い) 定数は null。
-    /// </summary>
-    public ConstValue? Of(Symbol s)
-    {
-        if (s.Builtin != "") return Builtins.Constant(s.Builtin);
-        while (s.Open != null) s = s.Open;
-        ConstValue? v;
-        return _values.TryGetValue(s, out v) ? v : null;
-    }
-}
-
 // Constant folding: the value of a literal, and the value C# gives an operator or a conversion on constants. The value is what the binder decides with
 // (a constant that fits a narrower type converts to it, the size of an array, the value of a const); the bound tree keeps the expression as it is written.
 public static class Constants

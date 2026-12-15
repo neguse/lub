@@ -182,10 +182,8 @@ public sealed class BinderState : TempSource
 
     // What was refused in the body (null: nothing)
     public List<BodyRefusal>? Refused;
-    // The statement of the body's top level being bound (the expression of a body that is one): what a refusal is about.
-    // StatementFile is the file of the body it is in, which File is not while a default value written in another file is bound
+    // The statement of the body's top level being bound (the expression of a body that is one): what a refusal is about
     public Syntax? Statement;
-    public SyntaxFile? StatementFile;
     // How many times something was refused while this binder ran: a part of a body has a refusal when binding it makes this larger
     public int Refusals;
     // Refusals when the body being bound began: the body has no tree when binding it made Refusals larger
@@ -204,9 +202,6 @@ public sealed class BinderState : TempSource
     public int Anchor;
     // The file of the syntax being bound: of the body, or of the declaration whose initial value or default value is being bound
     public SyntaxFile? File;
-    // While a default value of a parameter is bound where a call leaves it out: the position of the call, which every node of the value has
-    // (the value is written in the declaration of the parameter, which may be in another file). BoundPos.None otherwise
-    public int Fixed = BoundPos.None;
     // The static fields and properties the initial value being bound names (null: not an initial value)
     public List<Symbol>? Reads;
     // How deep the expression being bound is nested in the expressions around it
@@ -238,7 +233,7 @@ public sealed class BinderState : TempSource
     // ---- Positions ----
 
     // The position of a syntax node of the body being bound, relative to its anchor
-    public int Pos(Syntax node) => Fixed != BoundPos.None ? Fixed : File!.Pos(node) - Anchor;
+    public int Pos(Syntax node) => File!.Pos(node) - Anchor;
 
     // ---- Operands ----
 
@@ -322,8 +317,7 @@ public sealed class BinderState : TempSource
         {
             if (Refused == null) Refused = new List<BodyRefusal>();
             var statement = Statement ?? At;
-            var statementFile = Statement != null ? StatementFile! : File!;
-            Refused.Add(new BodyRefusal(Diagnostic.Of(Refusal.Syntax(what, Reason.Semantic), File!.Source, File.Pos(At)), statementFile.Source, statementFile.Pos(statement), statementFile.End(statement)));
+            Refused.Add(new BodyRefusal(Diagnostic.Of(Refusal.Syntax(what, Reason.Semantic), File!.Source, File.Pos(At)), File.Source, File.Pos(statement), File.End(statement)));
         }
         RefusedHere = true;
         Refusals++;
