@@ -53,6 +53,8 @@ public sealed class Order
     }
 
     private int _temps;
+    // What anything may do: an operand stable across it is stable whatever comes after it
+    private readonly Writes _everything = Writes.Everything();
 
     public BoundBlock Body(BoundBlock body)
     {
@@ -255,70 +257,21 @@ public sealed class Order
         if (e is BoundCopy own) return own with { E = Value(own.E, acc) };
         // A check is the operation of its own node: what it checks does nothing
         if (e is BoundNonNull check) return check with { E = Pure(check.E, acc) };
-        return Construct(e, StepTable.Of(e, _places), acc);
+        return Construct(e, acc);
     }
 
     // A construct by its steps: the operands it locates its place or its receiver by, its check, its values and the read of its variable, in the order
     // of the steps; then the node made of the ordered operands
-    private BoundExpr Construct(BoundExpr e, Step[] steps, List<BoundStat> acc)
+    private BoundExpr Construct(BoundExpr e, List<BoundStat> acc)
     {
         if (e is FieldPlace field)
         {
             // A field of a struct value is part of it: the value is the operand
             if (field.Recv.Type.IsValueType) return field with { Recv = Pure(field.Recv, acc) };
-            return field with { Recv = Receiver(field.Recv, steps, None, acc, Slot.Receiver, out List<BoundExpr> no) };
+            return field with { Recv = Receiver(field.Recv, StepTable.Of(e, _places), None, acc, Slot.Receiver, out List<BoundExpr> no) };
         }
-        if (e is PropertyPlace property)
-        {
-            if (property.Recv == null) return property;
-            if (Variable(property.Recv, steps) is Place variable)
-            {
-                OnVariable(variable, steps, None, acc, out BoundExpr on);
-                return property with { Recv = on };
-            }
-            return property with { Recv = Receiver(property.Recv, steps, None, acc, Slot.Receiver, out List<BoundExpr> no) };
-        }
-        if (e is BoundClone clone) return clone with { E = Receiver(clone.E, steps, None, acc, Slot.Receiver, out List<BoundExpr> no) };
-        if (e is BoundCall call)
-        {
-            if (call.Recv == null) return call with { Args = Operands(call.Args, acc) };
-            if (Variable(call.Recv, steps) is Place variable)
-            {
-                var given = OnVariable(variable, steps, call.Args, acc, out BoundExpr on);
-                return call with { Recv = on, Args = given };
-            }
-            var recv = Receiver(call.Recv, steps, call.Args, acc, Slot.Receiver, out List<BoundExpr> args);
-            return call with { Recv = recv, Args = args };
-        }
-        if (e is BoundInvoke invoke)
-        {
-            var callee = Receiver(invoke.Callee, steps, invoke.Args, acc, Slot.Receiver, out List<BoundExpr> args);
-            return invoke with { Callee = callee, Args = args };
-        }
-        if (e is BoundBuiltinCall builtin)
-        {
-            if (builtin.Recv != null && Variable(builtin.Recv, steps) is Place variable)
-            {
-                var given = OnVariable(variable, steps, builtin.Args, acc, out BoundExpr on);
-                return builtin with { Recv = on, Args = given };
-            }
-            if (builtin.Recv != null && steps[0] == Step.Locate)
-            {
-                // The receiver is an argument of the runtime operation: a new one is made into a temporary first
-                var recv = Receiver(builtin.Recv, steps, builtin.Args, acc, Slot.Value, out List<BoundExpr> args);
-                return builtin with { Recv = recv, Args = args };
-            }
-            // The operation finds a null receiver itself. A function it is given is checked where it is given: that check is the operation's own
-            var parts = new List<BoundExpr>();
-            if (builtin.Recv != null) parts.Add(builtin.Recv);
-            foreach (var a in builtin.Args) parts.Add(a);
-            var kinds = new List<Slot>();
-            foreach (var p in parts) kinds.Add((p is BoundNonNull) ? Slot.Check : Slot.Value);
-            var ops = Ordered(parts, kinds, acc, null, 0);
-            if (builtin.Recv == null) return builtin with { Args = ops };
-            var taken = Take(ops);
-            return builtin with { Recv = taken, Args = ops };
-        }
+        // The operations on an object or a variable read their steps; the other nodes evaluate their operands, then operate
+        if (e is BoundCall || e is PropertyPlace || e is BoundInvoke || e is BoundBuiltinCall || e is BoundClone) return OnObject(e, StepTable.Of(e, _places), acc);
         if (e is BoundBinary bin)
         {
             var ops = Operands(Two(bin.L, bin.R), acc);
@@ -357,6 +310,63 @@ public sealed class Order
         return e;
     }
 
+    // An operation on an object or on a variable of a struct, by its steps
+    private BoundExpr OnObject(BoundExpr e, Steps steps, List<BoundStat> acc)
+    {
+        if (e is PropertyPlace property)
+        {
+            if (property.Recv == null) return property;
+            if (Variable(property.Recv, steps) is Place variable)
+            {
+                OnVariable(variable, steps, None, acc, out BoundExpr on);
+                return property with { Recv = on };
+            }
+            return property with { Recv = Receiver(property.Recv, steps, None, acc, Slot.Receiver, out List<BoundExpr> no) };
+        }
+        if (e is BoundClone clone) return clone with { E = Receiver(clone.E, steps, None, acc, Slot.Receiver, out List<BoundExpr> no) };
+        if (e is BoundCall call)
+        {
+            if (call.Recv == null) return call with { Args = Operands(call.Args, acc) };
+            if (Variable(call.Recv, steps) is Place variable)
+            {
+                var given = OnVariable(variable, steps, call.Args, acc, out BoundExpr on);
+                return call with { Recv = on, Args = given };
+            }
+            var recv = Receiver(call.Recv, steps, call.Args, acc, Slot.Receiver, out List<BoundExpr> args);
+            return call with { Recv = recv, Args = args };
+        }
+        if (e is BoundInvoke invoke)
+        {
+            var callee = Receiver(invoke.Callee, steps, invoke.Args, acc, Slot.Receiver, out List<BoundExpr> args);
+            return invoke with { Callee = callee, Args = args };
+        }
+        if (e is BoundBuiltinCall builtin)
+        {
+            if (builtin.Recv != null && Variable(builtin.Recv, steps) is Place variable)
+            {
+                var given = OnVariable(variable, steps, builtin.Args, acc, out BoundExpr on);
+                return builtin with { Recv = on, Args = given };
+            }
+            if (builtin.Recv != null && steps.Locates)
+            {
+                // The receiver is an argument of the runtime operation: a new one is made into a temporary first
+                var recv = Receiver(builtin.Recv, steps, builtin.Args, acc, Slot.Value, out List<BoundExpr> args);
+                return builtin with { Recv = recv, Args = args };
+            }
+            // The operation finds a null receiver itself. A function it is given is checked where it is given: that check is the operation's own
+            var parts = new List<BoundExpr>();
+            if (builtin.Recv != null) parts.Add(builtin.Recv);
+            foreach (var a in builtin.Args) parts.Add(a);
+            var kinds = new List<Slot>();
+            foreach (var p in parts) kinds.Add((p is BoundNonNull) ? Slot.Check : Slot.Value);
+            var ops = Ordered(parts, kinds, acc, null, 0);
+            if (builtin.Recv == null) return builtin with { Args = ops };
+            var taken = Take(ops);
+            return builtin with { Recv = taken, Args = ops };
+        }
+        return e;
+    }
+
     private static readonly List<BoundExpr> None = new List<BoundExpr>();
 
     private static List<BoundExpr> Two(BoundExpr a, BoundExpr b)
@@ -368,18 +378,27 @@ public sealed class Order
     }
 
     // e as the variable an operation runs on, when its steps take one (a struct that is in a variable: it is located and checked before the values), and else null
-    private Place? Variable(BoundExpr e, Step[] steps)
+    private Place? Variable(BoundExpr e, Steps steps)
     {
-        if (steps[0] != Step.Locate || !StepTable.ChecksBeforeValue(steps)) return null;
+        if (!steps.Locates || !steps.ChecksBeforeValue) return null;
         return VariableOf(e);
     }
 
     // An operation on an object (a receiver): the receiver is located, then the values. The check of the receiver comes where the steps put it:
     // before the values (an operand of its own), or on the step that reads or runs on the object. Gives the ordered receiver, and the ordered values in values.
     // kind is what the receiver is to the operation when it is not checked already: the object it runs on (Receiver), or one more operand (Value)
-    private BoundExpr Receiver(BoundExpr recv, Step[] steps, List<BoundExpr> after, List<BoundStat> acc, Slot kind, out List<BoundExpr> values)
+    private BoundExpr Receiver(BoundExpr recv, Steps steps, List<BoundExpr> after, List<BoundStat> acc, Slot kind, out List<BoundExpr> values)
     {
-        bool before = StepTable.ChecksBeforeValue(steps) && EffectTable.MayBeNull(recv);
+        bool before = steps.ChecksBeforeValue && EffectTable.MayBeNull(recv);
+        if (after.Count == 0 && !before)
+        {
+            // The receiver alone (a read): what Ordered gives for one operand, without its lists
+            values = after;
+            if (recv is BoundNonNull own) return own with { E = Pure(own.E, acc) };
+            var value = Value(recv, acc);
+            if (kind == Slot.Receiver && IsNewObject(value)) return value;
+            return Checked(EffectTable.Holds(value) ? Pin(value, acc) : value);
+        }
         var parts = new List<BoundExpr>();
         var kinds = new List<Slot>();
         // A check it has already is its own
@@ -394,12 +413,12 @@ public sealed class Order
 
     // An operation on a variable of a struct: the operands that find the variable (with the check of what it is in), then the values; and for an operation that
     // is an expression over the value of the variable, the read of the variable after the values. Gives the ordered values, and in on the variable or its value
-    private List<BoundExpr> OnVariable(Place variable, Step[] steps, List<BoundExpr> after, List<BoundStat> acc, out BoundExpr on)
+    private List<BoundExpr> OnVariable(Place variable, Steps steps, List<BoundExpr> after, List<BoundStat> acc, out BoundExpr on)
     {
         var values = Located(variable, steps, after, acc, out Place place);
         on = place;
         // The read of the variable is an operand of the expression: a read that can fault is an operation of its own
-        if (StepTable.ReadsAfterValue(steps) && EffectTable.Holds(place)) on = Pin(place, acc);
+        if (steps.ReadsAfterValue && EffectTable.Holds(place)) on = Pin(place, acc);
         return values;
     }
 
@@ -502,9 +521,9 @@ public sealed class Order
     // The operands of a place, then what comes after it (the value of an assignment, the arguments of a call on it), in the order of the steps:
     // gives the ordered place in ordered and returns what comes after, ordered. When the steps check the place before the values, the element of an array
     // the place is inside is found there: it is read and dropped when something that acts comes after it
-    private List<BoundExpr> Located(Place place, Step[] steps, List<BoundExpr> after, List<BoundStat> acc, out Place ordered)
+    private List<BoundExpr> Located(Place place, Steps steps, List<BoundExpr> after, List<BoundStat> acc, out Place ordered)
     {
-        bool inside = StepTable.ChecksBeforeValue(steps);
+        bool inside = steps.ChecksBeforeValue;
         var parts = new List<BoundExpr>();
         var kinds = new List<Slot>();
         PlaceOperands(place, inside, parts, kinds);
@@ -665,7 +684,7 @@ public sealed class Order
             }
             var place = Twice(target, between, acc);
             var element = place is ElementPlace whole ? whole : InnerElement(place, false);
-            if (element != null && StepTable.ChecksBeforeValue(StepTable.OfTarget(target))) acc.Add(Dropped(element));
+            if (element != null && StepTable.OfTarget(target).ChecksBeforeValue) acc.Add(Dropped(element));
             places.Add(place);
         }
         foreach (var b in multi.Before.Stats) Stat(b, acc);
@@ -727,14 +746,12 @@ public sealed class Order
     // The operands of one node, in the order C# evaluates them: each one an expression that does nothing
     private List<BoundExpr> Operands(List<BoundExpr> parts, List<BoundStat> acc)
     {
-        var kinds = new List<Slot>();
-        foreach (var p in parts) kinds.Add(Slot.Value);
-        return Ordered(parts, kinds, acc, null, 0);
+        return Ordered(parts, null, acc, null, 0);
     }
 
     // The operands of a construct in the order of its steps. An operation goes to a temporary, after the operands to its left that it could change.
     // place and n: the place whose operands are the first n parts, which a probe among the parts is the element of (null when there is no probe)
-    private List<BoundExpr> Ordered(List<BoundExpr> parts, List<Slot> kinds, List<BoundStat> acc, Place? place, int n)
+    private List<BoundExpr> Ordered(List<BoundExpr> parts, List<Slot>? kinds, List<BoundStat> acc, Place? place, int n)
     {
         var ops = new List<BoundExpr>();
         // Whether the probe has been read: it is read at most once
@@ -743,7 +760,7 @@ public sealed class Order
         var before = new List<BoundStat>();
         for (int i = 0; i < parts.Count; i++)
         {
-            if (kinds[i] == Slot.Probe)
+            if (kinds != null && kinds[i] == Slot.Probe)
             {
                 ops.Add(parts[i]);
                 continue;
@@ -755,7 +772,7 @@ public sealed class Order
                 var writes = Writes.Of(before);
                 for (int j = 0; j < i; j++)
                 {
-                    if (kinds[j] == Slot.Probe) probed = Probe(probed, place!, ops, n, acc);
+                    if (kinds != null && kinds[j] == Slot.Probe) probed = Probe(probed, place!, ops, n, acc);
                     else if (!Stable(ops[j], writes)) ops[j] = Pin(ops[j], acc);
                 }
                 foreach (var b in before) acc.Add(b);
@@ -764,35 +781,36 @@ public sealed class Order
             ops.Add(value);
         }
         int last = -1;
-        for (int i = 0; i < ops.Count; i++)
+        for (int i = ops.Count - 1; i >= 0 && last < 0; i--)
         {
-            if (kinds[i] != Slot.Probe && EffectTable.Holds(ops[i])) last = i;
+            if ((kinds == null || kinds[i] != Slot.Probe) && EffectTable.Holds(ops[i])) last = i;
         }
         if (last < 0) return ops;
         // A check of the construct's own, and a new object an operation runs on, that no operation comes after stays an operand
         int pinned = last;
-        if (kinds[last] == Slot.Check || kinds[last] == Slot.Receiver && IsNewObject(ops[last])) pinned = last - 1;
-        // Each operand up to there that does nothing must be stable across the operations to its right, which go to temporaries before the node
-        var stays = new List<bool>();
-        for (int j = 0; j <= pinned; j++) stays.Add(kinds[j] == Slot.Probe || !EffectTable.Holds(ops[j]));
+        if (kinds != null && (kinds[last] == Slot.Check || kinds[last] == Slot.Receiver && IsNewObject(ops[last]))) pinned = last - 1;
+        if (pinned < 0) return ops;
+        // Each operand up to there that holds an operation goes to a temporary, and so does each one that does nothing but is not stable across
+        // the operations to its right, which go to temporaries before the node
         for (int j = 0; j <= pinned; j++)
         {
-            if (kinds[j] == Slot.Probe) probed = Probe(probed, place!, ops, n, acc);
-            else if (!stays[j] || !Stable(ops[j], Right(ops, stays, j, pinned))) ops[j] = Pin(ops[j], acc);
+            if (kinds != null && kinds[j] == Slot.Probe) probed = Probe(probed, place!, ops, n, acc);
+            else if (j == last || EffectTable.Holds(ops[j]) || !Stable(ops[j], _everything) && !Stable(ops[j], Right(ops, kinds, j, pinned))) ops[j] = Pin(ops[j], acc);
         }
         return ops;
     }
 
     // The operations right of operand j, up to pinned: what runs after j is evaluated and before the node
-    private static Writes Right(List<BoundExpr> ops, List<bool> stays, int j, int pinned)
+    private static Writes Right(List<BoundExpr> ops, List<Slot>? kinds, int j, int pinned)
     {
         var right = new List<BoundExpr>();
         for (int k = j + 1; k <= pinned; k++)
         {
-            if (!stays[k]) right.Add(ops[k]);
+            if ((kinds == null || kinds[k] != Slot.Probe) && EffectTable.Holds(ops[k])) right.Add(ops[k]);
         }
         return Writes.OfAll(right);
     }
+
 
     // Reads the element a place is inside and drops it, once: its operands are the first n operands, ordered so far (each one in a temporary already
     // when what comes after the probe can change it)
@@ -849,6 +867,10 @@ public sealed class Order
         if (e is BoundLambda) return true;
         var effect = EffectTable.Of(e);
         if (effect == Effect.Operation || effect == Effect.ReadsHeap && writes.MayWriteHeap()) return false;
+        if (e is FieldPlace field) return Stable(field.Recv, writes);
+        if (e is BoundBinary bin) return Stable(bin.L, writes) && Stable(bin.R, writes);
+        if (e is BoundConversion conv) return Stable(conv.E, writes);
+        if (e is BoundDefault || e is BoundMethodGroup) return true;
         foreach (var x in BoundNodes.Operands(e))
         {
             if (!Stable(x, writes)) return false;

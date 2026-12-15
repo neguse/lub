@@ -53,8 +53,19 @@ public static class EffectTable
     public static bool Holds(BoundExpr e)
     {
         if (e is LocalPlace || e is BoundConst || e is ThisValue || e is ThisPlace) return false;
+        // The nodes a body is mostly made of are decided here as Of decides them, and walked without a list of their operands
+        if (e is FieldPlace field)
+        {
+            if (!field.Recv.Type.IsValueType) return !(field.Recv is ThisValue);
+            return Holds(field.Recv);
+        }
+        if (e is BoundCall || e is BoundNonNull || e is ElementPlace || e is PropertyPlace || e is StaticPlace) return true;
+        if (e is BoundBinary bin) return Faults(bin.Op) || Holds(bin.L) || Holds(bin.R);
+        if (e is BoundConversion conv) return Faults(conv.Kind) || Holds(conv.E);
+        if (e is BoundCopy copy) return Holds(copy.E);
         if (Of(e) == Effect.Operation) return true;
-        if (e is BoundLambda) return false;
+        if (e is BoundUnary unary) return Holds(unary.E);
+        if (e is BoundLambda || e is BoundDefault || e is BoundMethodGroup) return false;
         foreach (var x in BoundNodes.Operands(e))
         {
             if (Holds(x)) return true;
@@ -100,6 +111,17 @@ public sealed class Writes
     private readonly List<BoundStat>? _stats;
     private readonly List<BoundExpr>? _exprs;
     private bool _done;
+
+    // Whether it may write every local and the heap: what anything may do
+    private bool _all;
+
+    /// <summary>何でもしうる code の要約: これに対して stable な operand は、後に何が走っても stable。</summary>
+    public static Writes Everything()
+    {
+        var w = new Writes(null, null);
+        w._all = true;
+        return w;
+    }
     private readonly HashSet<LocalSym> _locals = new HashSet<LocalSym>();
     private bool _code;
     private bool _heap;
@@ -126,14 +148,21 @@ public sealed class Writes
     public bool MayWrite(LocalSym l)
     {
         Ensure();
-        return _locals.Contains(l) || _code && l.CapturedAndWritten;
+        return _all || _locals.Contains(l) || _code && l.CapturedAndWritten;
     }
 
     /// <summary>ReadsHeap の node が読むものを書きうるか: object や `this` の field、要素、static field を書くか、program の code を走らせる。</summary>
     public bool MayWriteHeap()
     {
         Ensure();
-        return _code || _heap;
+        return _all || _code || _heap;
+    }
+
+    /// <summary>もう 1 つの式を評価することを足す。</summary>
+    public void Add(BoundExpr e)
+    {
+        if (_done) Expr(e);
+        else _exprs!.Add(e);
     }
 
     private void Ensure()
@@ -257,31 +286,31 @@ public static class StepTable
 {
     // `x = v` (a local, a part of a struct in one), `S = v` (static: its initialization runs at the write), `F(out x)` (the out places hold their values after the call),
     // `a / b`, `new C(args)`, a static call, a built-in operation that finds a null receiver itself, an element read
-    private static readonly Step[] ValueOperate = { Step.Value, Step.Operate };
-    private static readonly Step[] ValueWrite = { Step.Value, Step.Write };
+    private static readonly Steps ValueOperate = new Steps(new Step[] { Step.Value, Step.Operate });
+    private static readonly Steps ValueWrite = new Steps(new Step[] { Step.Value, Step.Write });
     // `o.F = v`, `p.P = v`: the null object is found at the write, after v
-    private static readonly Step[] ObjectWrite = { Step.Locate, Step.Value, Step.CheckPlace, Step.Write };
+    private static readonly Steps ObjectWrite = new Steps(new Step[] { Step.Locate, Step.Value, Step.CheckPlace, Step.Write });
     // `a[i] = v`, `list[i] = v`, `d[k] = v`: the null collection and the index out of range are found at the write, after v
-    private static readonly Step[] ElementWrite = { Step.Locate, Step.Value, Step.Write };
+    private static readonly Steps ElementWrite = new Steps(new Step[] { Step.Locate, Step.Value, Step.Write });
     // `o.S.X = v`, `a[i].X = v`: the place of the struct is found before v (the null object, the index out of range)
-    private static readonly Step[] VariableWrite = { Step.Locate, Step.CheckPlace, Step.Value, Step.Write };
+    private static readonly Steps VariableWrite = new Steps(new Step[] { Step.Locate, Step.CheckPlace, Step.Value, Step.Write });
     // `place op= v`, `place++`, `place ??= v` (the value and the write only when the value read is null)
-    private static readonly Step[] Compound = { Step.Locate, Step.CheckPlace, Step.Read, Step.Value, Step.Operate, Step.Write };
+    private static readonly Steps Compound = new Steps(new Step[] { Step.Locate, Step.CheckPlace, Step.Read, Step.Value, Step.Operate, Step.Write });
     // A target of `(t1, t2) = v`: each target is located and checked, from left to right, before v; each is written after it, from left to right.
     // A field of an object is checked at its write
-    private static readonly Step[] Target = { Step.Locate, Step.CheckPlace, Step.Value, Step.Write };
-    private static readonly Step[] ObjectTarget = { Step.Locate, Step.Value, Step.CheckPlace, Step.Write };
+    private static readonly Steps Target = new Steps(new Step[] { Step.Locate, Step.CheckPlace, Step.Value, Step.Write });
+    private static readonly Steps ObjectTarget = new Steps(new Step[] { Step.Locate, Step.Value, Step.CheckPlace, Step.Write });
     // `o.M(args)`, `d(args)`, a method of a Random: the receiver, the arguments, then the call, which finds a null receiver
-    private static readonly Step[] ObjectCall = { Step.Locate, Step.Value, Step.CheckPlace, Step.Operate };
+    private static readonly Steps ObjectCall = new Steps(new Step[] { Step.Locate, Step.Value, Step.CheckPlace, Step.Operate });
     // `s.M(args)` on a variable of a struct: the variable is found (and its object checked) before the arguments, and the call reads and writes it as it is then
-    private static readonly Step[] VariableCall = { Step.Locate, Step.CheckPlace, Step.Value, Step.Operate };
+    private static readonly Steps VariableCall = new Steps(new Step[] { Step.Locate, Step.CheckPlace, Step.Value, Step.Operate });
     // A built-in on a variable of a value type whose operation is an expression over the value: the value the variable has after the arguments
-    private static readonly Step[] VariableValue = { Step.Locate, Step.CheckPlace, Step.Value, Step.Read, Step.Operate };
+    private static readonly Steps VariableValue = new Steps(new Step[] { Step.Locate, Step.CheckPlace, Step.Value, Step.Read, Step.Operate });
     // `o.F`, `o.P`, the copy a `with` makes: the object, its check, then the read (the get accessor, the copy)
-    private static readonly Step[] ObjectRead = { Step.Locate, Step.CheckPlace, Step.Read };
+    private static readonly Steps ObjectRead = new Steps(new Step[] { Step.Locate, Step.CheckPlace, Step.Read });
 
     /// <summary>構文 construct の手順。代入の先、呼び出しの受け手、読む place の種類で決まる。places は変数を知る (struct の method は変数の上で呼ぶ)。</summary>
-    public static Step[] Of(BoundExpr construct, Places places)
+    public static Steps Of(BoundExpr construct, Places places)
     {
         switch (construct)
         {
@@ -313,39 +342,42 @@ public static class StepTable
     }
 
     /// <summary>`(t1, t2) = v` の 1 つの target の手順。</summary>
-    public static Step[] OfTarget(Place target)
+    public static Steps OfTarget(Place target)
     {
         return (target is FieldPlace field && !field.Recv.Type.IsValueType || target is PropertyPlace property && property.Recv != null && !property.Recv.Type.IsValueType) ? ObjectTarget : Target;
     }
 
     // `target = v` by the kind of the target
-    private static Step[] Write(Place target)
+    private static Steps Write(Place target)
     {
         if (target is FieldPlace field) return field.Recv.Type.IsValueType ? VariableWrite : ObjectWrite;
         if (target is PropertyPlace property) return property.Recv == null ? ValueWrite : property.Recv.Type.IsValueType ? VariableWrite : ObjectWrite;
         if (target is ElementPlace || target is IndexerPlace) return ElementWrite;
         return ValueWrite;
     }
+}
 
-    /// <summary>手順で、place の検査が値より前の手順か (検査がその place を読む、書く、走る手順の直前なら、その手順が検査する)。</summary>
-    public static bool ChecksBeforeValue(Step[] steps)
-    {
-        for (int i = 0; i + 1 < steps.Length; i++)
-        {
-            if (steps[i] == Step.CheckPlace) return steps[i + 1] == Step.Value;
-        }
-        return false;
-    }
+// One row of the step table: the steps of a construct in order, and what the order pass reads of them
+public sealed class Steps
+{
+    public readonly Step[] Sequence;
+    // The steps start by locating a place or an object
+    public readonly bool Locates;
+    // The check of the place is a step before the values (not made by the step that reads, writes or runs on the place, which comes right after the check otherwise)
+    public readonly bool ChecksBeforeValue;
+    // The place is read after the values are evaluated (a built-in that is an expression over the value of a variable)
+    public readonly bool ReadsAfterValue;
 
-    /// <summary>手順が、値を評価した後に place を読むか (式である組み込みの操作は、引数の後の変数の値をとる)。</summary>
-    public static bool ReadsAfterValue(Step[] steps)
+    public Steps(Step[] sequence)
     {
+        Sequence = sequence;
+        Locates = sequence[0] == Step.Locate;
         bool value = false;
-        foreach (var s in steps)
+        for (int i = 0; i < sequence.Length; i++)
         {
-            if (s == Step.Value) value = true;
-            if (s == Step.Read && value) return true;
+            if (sequence[i] == Step.CheckPlace && i + 1 < sequence.Length) ChecksBeforeValue = sequence[i + 1] == Step.Value;
+            if (sequence[i] == Step.Value) value = true;
+            if (sequence[i] == Step.Read && value) ReadsAfterValue = true;
         }
-        return false;
     }
 }
