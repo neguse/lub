@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Builds lider's native extensions (the lub player loads src/Jamo.so next to src/Jamo.ref.cs; include/lub/lub_vm_extension.h).
-# Jamo.so: the kana-kanji conversion (third_party/jamo) session API (native/jamo/vm_jamo.c).
-# Fs.so: file system operations (native/fs/vm_fs.c).
-# The lider player (scripts/build-player.sh) has both built in statically, so this is only needed when running with the lub player (lub).
+# Builds lider's native extension (the lub player loads src/Jamo.so next to src/Jamo.ref.cs; include/lub/lub_vm_extension.h):
+# the kana-kanji conversion (third_party/jamo) session API (native/jamo/vm_jamo.c).
+# The lider player (scripts/build-player.sh) has it built in statically, so this is only needed when running with the lub player (lub).
 # The tcs compiler (Tcs.ref.cs) is only in the lider player: it is lub's own, and a second copy in a library would be a second tcs in the process.
 # Does not use lub symbols (lub passes a function table).
 # Requirements: cargo.
@@ -23,7 +22,4 @@ CARGO_TARGET_DIR="$out/cargo" cargo rustc --manifest-path "$jamo/Cargo.toml" \
   -I"$lub/include" -I"$lub/src/tcs-vm" -I"$jamo/jamo-core/include" \
   "$root/native/jamo/vm_jamo.c" "$out/cargo/$target/release/libjamo_core.a" \
   -lpthread -ldl -lm -o "$root/src/Jamo.so"
-"${CC:-cc}" -shared -fPIC -O2 \
-  -I"$lub/include" -I"$lub/src/tcs-vm" \
-  "$root/native/fs/vm_fs.c" -o "$root/src/Fs.so"
-echo "wrote src/Jamo.so and src/Fs.so ($target)"
+echo "wrote src/Jamo.so ($target)"

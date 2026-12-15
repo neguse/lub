@@ -1,6 +1,6 @@
 // Compiles one version of the game with the tcs of the lider player (TcsSession).
 // The saved version (named saved) uses the files on disk, and the edited version (named draft) uses the unsaved text (Unsaved) in place of the files on disk.
-// If the game is a .csproj, inputs are collected with the same rules lub uses to open a .csproj (App.Inputs); if it is a directory (web), the inputs are the .cs files under it and the cs-lib in env LIDER_CS_LIB.
+// If the game is a .csproj, inputs are collected with the same rules lub uses to open a .csproj (App.Inputs); if it is a directory (web), the inputs are the .cs files under it and cs-lib (cs-lib/..., which lub serves).
 // The module goes to <game-dir>/.lub/<Entry>.tcsb (<Entry>.<name>.tcsb for versions other than saved), and diffs go to the .batch next to it. The game app opens and reads them.
 // Every frame, checks the versions of the input files (the Io.LoadText version; reloaded when the modification time changes) and the unsaved texts, and recompiles everything that changed in one batch.
 // If the game has not read the previous diff yet, waits until it does.
@@ -167,17 +167,13 @@ public class GameBuild
         var found = new List<string>();
         var refFiles = new List<string>();
         Walk(Project, found, refFiles, 0);
-        var lib = Environment.GetEnvironmentVariable("LIDER_CS_LIB") ?? "";
-        if (lib != "")
-        {
-            var libFound = new List<string>();
-            Walk(lib, libFound, refFiles, 0);
-            foreach (var path in libFound)
-                if (path.EndsWith("/lub_stub.cs"))
-                    refFiles.Add(path);
-                else
-                    found.Add(path);
-        }
+        var libFound = new List<string>();
+        Walk("cs-lib", libFound, refFiles, 0);
+        foreach (var path in libFound)
+            if (path.EndsWith("/lub_stub.cs"))
+                refFiles.Add(path);
+            else
+                found.Add(path);
         var entry = Environment.GetEnvironmentVariable("LIDER_ENTRY") ?? EntryIn(found);
         if (entry == "")
             return false;

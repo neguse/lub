@@ -739,7 +739,7 @@ public static class EditorHost
         var info = Disk.Stat(path);
         if (info == null)
             return;
-        var stamp = info.Modified + ":" + info.Size;
+        var stamp = info.Version + ":" + info.Size;
         if (stamp == doc.DiskStamp)
             return;
         doc.DiskStamp = stamp;

@@ -3596,6 +3596,14 @@ public static unsafe partial class Io
         Error = 2,
     }
 
+    /// <summary>Stat が返す、path の先にあるものの種類。</summary>
+    public enum Kind
+    {
+        Missing = 0,
+        File = 1,
+        Directory = 2,
+    }
+
     public static void LoadText(string path, out string? text, out int version, out Lub.Io.Status status, out string? error)
     {
         var a = LubRuntime.Arena.Begin();
@@ -3648,6 +3656,80 @@ public static unsafe partial class Io
             version = o_version;
             status = (Lub.Io.Status)o_status;
             error = LubRuntime.StrOrNull(o_error);
+        }
+        finally
+        {
+            a.End();
+        }
+    }
+
+    /// <summary>path の先にあるものを見る。 kind は無いか、file か、directory か。size は file の byte 数 (2^31 - 1 で頭打ち)。 version は中身が変わったかもしれないときに変わる数で、前に見た値と比べるためだけに使う (machine の file は更新時刻から、lub に埋めた cs-lib は中身から作る)。無いときは kind が Missing で、size と version は 0。</summary>
+    public static void Stat(string path, out Lub.Io.Kind kind, out int size, out int version)
+    {
+        var a = LubRuntime.Arena.Begin();
+        try
+        {
+            int o_kind = default;
+            int o_size = default;
+            int o_version = default;
+            var st = LubNative.lub_io_stat(LubRuntime.Ctx, a.Str(path), &o_kind, &o_size, &o_version);
+            if (st != LubNative.LUB_NOT_FOUND) LubRuntime.Check(st);
+            kind = (Lub.Io.Kind)o_kind;
+            size = o_size;
+            version = o_version;
+        }
+        finally
+        {
+            a.End();
+        }
+    }
+
+    /// <summary>directory の中にあるものの名前を、名前の昇順に 1 行ずつ (改行で終わる行で) 返す。 directory の名前の後ろには `/` が付く。`.` と `..` は返さない。 directory でないか、読めないときは null。</summary>
+    public static void List(string path, out string? names)
+    {
+        var a = LubRuntime.Arena.Begin();
+        try
+        {
+            LubNative.LubStr o_names = default;
+            var st = LubNative.lub_io_list(LubRuntime.Ctx, a.Str(path), &o_names);
+            if (st != LubNative.LUB_NOT_FOUND) LubRuntime.Check(st);
+            names = LubRuntime.StrOrNull(o_names);
+        }
+        finally
+        {
+            a.End();
+        }
+    }
+
+    /// <summary>file か、空の directory を消す。消せたら true。消せないときは false で、error に理由が入る (無い、空でない directory、lub に埋めた cs-lib のように書けない所)。</summary>
+    public static bool Remove(string path, out string? error)
+    {
+        var a = LubRuntime.Arena.Begin();
+        try
+        {
+            LubNative.LubStr o_error = default;
+            bool o_out = default;
+            var st = LubNative.lub_io_remove(LubRuntime.Ctx, a.Str(path), &o_error, &o_out);
+            if (st != LubNative.LUB_NOT_FOUND) LubRuntime.Check(st);
+            error = LubRuntime.StrOrNull(o_error);
+            return o_out;
+        }
+        finally
+        {
+            a.End();
+        }
+    }
+
+    /// <summary>path が machine の file system のどこにあるかを、絶対 path で返す。相対 path は project の directory から、`cs-lib/` で始まる path は `--mount cs-lib=DIR` の DIR から引いた所。 machine の上に無いもの (lub に埋めた cs-lib) は null。その所に何かがあるかは見ない (Stat で見る)。</summary>
+    public static void RealPath(string path, out string? real)
+    {
+        var a = LubRuntime.Arena.Begin();
+        try
+        {
+            LubNative.LubStr o_real = default;
+            var st = LubNative.lub_io_real_path(LubRuntime.Ctx, a.Str(path), &o_real);
+            if (st != LubNative.LUB_NOT_FOUND) LubRuntime.Check(st);
+            real = LubRuntime.StrOrNull(o_real);
         }
         finally
         {
@@ -11121,6 +11203,18 @@ internal static unsafe partial class LubNative
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern int lub_io_load_bytes(void* ctx, LubStr @path, LubView* @bytes, int* @version, int* @status, LubStr* @error);
+
+    [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int lub_io_stat(void* ctx, LubStr @path, int* @kind, int* @size, int* @version);
+
+    [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int lub_io_list(void* ctx, LubStr @path, LubStr* @names);
+
+    [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int lub_io_remove(void* ctx, LubStr @path, LubStr* @error, bool* @out);
+
+    [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int lub_io_real_path(void* ctx, LubStr @path, LubStr* @real);
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern int lub_io_load_gltf(void* ctx, LubStr @path, LubGltfMesh* @mesh, bool* has_mesh, int* @version, int* @status, LubStr* @error);

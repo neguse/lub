@@ -1,7 +1,7 @@
 // Site entry (index.html): runs lider in the browser.
 // lider is bytecode built at build time (Lider.tcsb; lider/scripts/build-module.sh), run by the lider player (lider/scripts/build-player.sh --web).
 // The game (project) C# is compiled by the tcs that lider embeds in the player and opened as a separate app (env LIDER_GAME gets the project directory).
-// The lub cs-lib compiled along with it is placed in MEMFS (env LIDER_CS_LIB).
+// The lub cs-lib compiled along with it is the one the player embeds (cs-lib/...).
 // When lider saves a project .cs, its MEMFS mtime changes, so the page watches for that, formats the file, and writes it back (lider then recompiles it).
 // Project files are copied to IndexedDB on every save, and the next open starts from there.
 // Opening with ?gist=<gist id or URL> makes the files of the public gist the project and starts with only the game, without showing lider (F1 to edit).
@@ -25,13 +25,6 @@ const LIDER_MODULE_URL = BASE + "lider-wasm/Lider.tcsb";
 const PLAYER_URL = BASE + "lider-wasm/";
 // Placed in MEMFS in the same layout as the lider directory
 const HOME = "/lider";
-// lub cs-lib compiled together with the game (lub_stub.cs and the implementation)
-const CS_LIB = `${HOME}/cs-lib`;
-const CS_LIB_FILES = import.meta.glob("../../cs-lib/**/*.cs", {
-  query: "?raw",
-  import: "default",
-  eager: true,
-}) as Record<string, string>;
 // Entry the player runs (lider)
 const LIDER = "Lider";
 // Location of the project being edited (path from HOME). Samples are placed in samples/<name>
@@ -324,7 +317,6 @@ function start(
           Object.assign(m.ENV, {
             LIDER_HOME: HOME,
             LIDER_GAME: GAME,
-            LIDER_CS_LIB: CS_LIB,
             LIDER_ROOT: GAME,
             LIDER_OPEN: `${GAME}/${open}`,
             LIDER_FOLLOW_DISK: "1",
@@ -336,12 +328,6 @@ function start(
           // Places the project files under HOME (they do not overlap the paths the player's data file preloads, so this does not wait for that unpacking)
           m.FS.mkdirTree(DRAFTS);
           for (const [p, b] of tree) writeFile(m.FS, `${HOME}/${p}`, b);
-          for (const [p, text] of Object.entries(CS_LIB_FILES))
-            writeFile(
-              m.FS,
-              `${CS_LIB}/${p.replace(/^.*\/cs-lib\//, "")}`,
-              text,
-            );
           writeFile(m.FS, LIDER_MODULE, lider);
         },
       ],

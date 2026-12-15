@@ -594,6 +594,133 @@ LubStatus lub_io_save_text(LubContext *ctx, LubStr path, LubStr text) {
   return LUB_OK;
 }
 
+// Where Stat / List / Remove / RealPath look: a save is its file on this
+// machine (absolute), the rest goes through the file layer from the app's
+// root. false when path is a save path that is not there now (invalid, still
+// loading, unavailable): why is in err.
+static bool io_where(App *app, LubStr path, const FileSource **root, char *file,
+                     size_t cap, FileError *err) {
+  char key[1024];
+  if (!path.ptr || path.len <= 0 || memchr(path.ptr, 0, (size_t)path.len) ||
+      !lub_str_copy(path, key, sizeof(key))) {
+    SDL_strlcpy(err->text, "invalid path", sizeof(err->text));
+    return false;
+  }
+  SavePath save = save_resolve(key, file, cap);
+  if (save == SAVE_NONE) {
+    SDL_strlcpy(file, key, cap);
+    *root = &app->root;
+    return true;
+  }
+  *root = NULL;
+  if (save == SAVE_OK)
+    return true;
+  SDL_strlcpy(err->text,
+              save == SAVE_PENDING ? "the save directory is still loading"
+              : save == SAVE_UNAVAILABLE
+                  ? "the save directory is not available"
+                  : "invalid save path (save/<name>/<file>)",
+              sizeof(err->text));
+  return false;
+}
+
+// A string the game gets, valid until the end of the frame
+static LubStr io_frame_str(App *app, const char *text, size_t len) {
+  char *copy = (char *)malloc(len + 1);
+  if (!copy)
+    return (LubStr){NULL, 0};
+  memcpy(copy, text, len);
+  copy[len] = '\0';
+  app_frame_garbage_push(app, copy);
+  return (LubStr){copy, (int32_t)len};
+}
+
+LubStatus lub_io_stat(LubContext *ctx, LubStr path, int32_t *kind,
+                      int32_t *size, int32_t *version) {
+  App *app = lub_api_app(ctx);
+  *kind = LUB_IO_KIND_MISSING;
+  *size = 0;
+  *version = 0;
+  const FileSource *root;
+  char file[1024];
+  FileError err;
+  FileStat st;
+  if (!io_where(app, path, &root, file, sizeof(file), &err) ||
+      !files_stat(root, file, &st))
+    return LUB_OK;
+  *kind = st.kind == FILE_DIRECTORY ? LUB_IO_KIND_DIRECTORY : LUB_IO_KIND_FILE;
+  *size = st.size > INT32_MAX ? INT32_MAX : (int32_t)st.size;
+  *version = version_of((uint64_t)st.version);
+  return LUB_OK;
+}
+
+LubStatus lub_io_list(LubContext *ctx, LubStr path, LubStr *names) {
+  App *app = lub_api_app(ctx);
+  *names = (LubStr){NULL, 0};
+  const FileSource *root;
+  char file[1024];
+  FileError err;
+  FileList list;
+  if (!io_where(app, path, &root, file, sizeof(file), &err) ||
+      !files_list(root, file, &list, &err))
+    return LUB_OK;
+  size_t len = 0;
+  for (int i = 0; i < list.count; i++)
+    len += strlen(list.entries[i].name) + 2;
+  char *text = (char *)malloc(len + 1);
+  if (!text) {
+    files_list_free(&list);
+    return lub_api_fail(app, "io.list: out of memory");
+  }
+  size_t at = 0;
+  for (int i = 0; i < list.count; i++) {
+    size_t n = strlen(list.entries[i].name);
+    memcpy(text + at, list.entries[i].name, n);
+    at += n;
+    if (list.entries[i].kind == FILE_DIRECTORY)
+      text[at++] = '/';
+    text[at++] = '\n';
+  }
+  text[at] = '\0';
+  files_list_free(&list);
+  app_frame_garbage_push(app, text);
+  *names = (LubStr){text, (int32_t)at};
+  return LUB_OK;
+}
+
+LubStatus lub_io_remove(LubContext *ctx, LubStr path, LubStr *error,
+                        bool *out) {
+  App *app = lub_api_app(ctx);
+  *error = (LubStr){NULL, 0};
+  *out = false;
+  const FileSource *root;
+  char file[1024];
+  FileError err;
+  FileStat st;
+  if (io_where(app, path, &root, file, sizeof(file), &err)) {
+    if (!files_stat(root, file, &st))
+      SDL_snprintf(err.text, sizeof(err.text), "%s does not exist", file);
+    else if (files_remove(root, file, &err)) {
+      *out = true;
+      return LUB_OK;
+    }
+  }
+  *error = io_frame_str(app, err.text, strlen(err.text));
+  return LUB_OK;
+}
+
+LubStatus lub_io_real_path(LubContext *ctx, LubStr path, LubStr *real) {
+  App *app = lub_api_app(ctx);
+  *real = (LubStr){NULL, 0};
+  const FileSource *root;
+  char file[1024], where[FILES_PATH_MAX];
+  FileError err;
+  if (io_where(app, path, &root, file, sizeof(file), &err) &&
+      files_real_path(root, file, where, sizeof(where)))
+    *real = io_frame_str(app, where, strlen(where));
+  return LUB_OK;
+}
+
 LubStatus lub_io_load_bytes(LubContext *ctx, LubStr path, LubView *bytes,
                             int32_t *version, int32_t *status, LubStr *error) {
   App *app = lub_api_app(ctx);

@@ -77,7 +77,7 @@ public static class Lider
             .. Directory.GetFiles(site.Path_("cs-lib"), "*.cs", SearchOption.AllDirectories).Where(f => Path.GetFileName(f) != "lub_stub.cs").Order(StringComparer.Ordinal),
         ];
         await run.MustTcs(["vm", .. sources, "--ref", site.Path_("cs-lib", "lub_stub.cs"), "--ref", Path.Combine(lider, "src", "Jamo.ref.cs"),
-            "--ref", Path.Combine(lider, "src", "Fs.ref.cs"), "--export", entry + ".*", "-o", module]);
+            "--export", entry + ".*", "-o", module]);
         var env = new Dictionary<string, string?>();
         env["EDITOR_TEST_DIR"] = dir;
         env["LIDER_JAMO_USER"] = Path.Combine(dir, "jamo-user.dat");

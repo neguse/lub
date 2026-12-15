@@ -1131,6 +1131,51 @@ namespace Lub
             error = null;
         }
 
+        /// <summary>Stat が返す、path の先にあるものの種類。
+        /// </summary>
+        public enum Kind { Missing = 0, File = 1, Directory = 2 }
+
+        /// <summary>path の先にあるものを見る。
+        /// kind は無いか、file か、directory か。size は file の byte 数 (2^31 - 1 で頭打ち)。
+        /// version は中身が変わったかもしれないときに変わる数で、前に見た値と比べるためだけに使う (machine の file は更新時刻から、lub に埋めた cs-lib は中身から作る)。
+        /// 無いときは kind が Missing で、size と version は 0。
+        /// </summary>
+        public static void Stat(string path, out Kind kind, out int size,
+            out int version)
+        {
+            kind = Kind.Missing;
+            size = 0;
+            version = 0;
+        }
+
+        /// <summary>directory の中にあるものの名前を、名前の昇順に 1 行ずつ (改行で終わる行で) 返す。
+        /// directory の名前の後ろには `/` が付く。`.` と `..` は返さない。
+        /// directory でないか、読めないときは null。
+        /// </summary>
+        public static void List(string path, out string? names)
+        {
+            names = null;
+        }
+
+        /// <summary>file か、空の directory を消す。
+        /// 消せたら true。消せないときは false で、error に理由が入る (無い、空でない directory、lub に埋めた cs-lib のように書けない所)。
+        /// </summary>
+        public static bool Remove(string path, out string? error)
+        {
+            error = null;
+            return false;
+        }
+
+        /// <summary>path が machine の file system のどこにあるかを、絶対 path で返す。
+        /// 相対 path は project の directory から、`cs-lib/` で始まる path は `--mount cs-lib=DIR` の DIR から引いた所。
+        /// machine の上に無いもの (lub に埋めた cs-lib) は null。
+        /// その所に何かがあるかは見ない (Stat で見る)。
+        /// </summary>
+        public static void RealPath(string path, out string? real)
+        {
+            real = null;
+        }
+
         /// <summary>glTF (.gltf / .glb) を読む。
         /// 結果の mesh は interleave 系に渡す。
         /// 読み直しと version は .gltf / .glb の本体のファイルだけで決まり、.gltf が参照する外部の .bin だけを書き換えても読み直さない (書き出すツールはふつう .gltf と .bin を一緒に書く)。

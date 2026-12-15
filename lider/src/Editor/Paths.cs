@@ -1,5 +1,5 @@
 // File paths and the file system (a reduced version of Lite XL core's project dir and common path functions).
-// The project dir is the cwd at startup.
+// The project dir is the directory of the code lider shows (Lider sets it to its workspace), or else where lider's own relative paths go.
 using System;
 using System.Collections.Generic;
 using Lub;
@@ -9,11 +9,19 @@ namespace LiderEditor;
 public static class Paths
 {
     public static string ProjectDir = ".";
+    static bool projectDirSet;
 
     public static void Init()
     {
-        Disk.AbsolutePath(".", out var abs);
-        ProjectDir = abs ?? ".";
+        if (!projectDirSet)
+            SetProjectDir(".");
+    }
+
+    public static void SetProjectDir(string dir)
+    {
+        Disk.AbsolutePath(dir, out var abs);
+        ProjectDir = abs ?? dir;
+        projectDirSet = true;
     }
 
     public static bool IsAbsolute(string path)
@@ -88,7 +96,7 @@ public static class Paths
         return null;
     }
 
-    // Deletes the file. While lub has no API to delete files, it cannot delete (false)
+    // Deletes the file (false if it cannot)
     public static bool Remove(string path)
     {
         return Disk.Remove(path);

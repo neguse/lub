@@ -13,7 +13,6 @@
 // Alt + arrow moves to the adjacent window, Alt + Shift + arrow reorders, and Alt + number moves to the panel with that number. In non-XR the view slides until the focused panel is visible.
 // env:
 //   LIDER_GAME    Game to open. A .csproj or a directory (the .cs files under it; web) is compiled by lider (GameBuild); a .tcsb is opened as is
-//   LIDER_CS_LIB  Directory of lub's cs-lib, compiled together when LIDER_GAME is a directory
 //   LIDER_ENTRY   Entry class when LIDER_GAME is a directory (if missing, the static class that has OnFrame)
 //   LIDER_ROOT    Directory to search for the .cs files to lay out (default: the directory of the game's .csproj, or "." if LIDER_GAME is missing)
 //   LIDER_SIZE    Screen size ("widthxheight")
@@ -216,6 +215,8 @@ public static class Lider
         // LIDER_REWIND=0 disables recording
         Record(Environment.GetEnvironmentVariable("LIDER_REWIND"));
         Work = new Workspace(Environment.GetEnvironmentVariable("LIDER_ROOT") ?? GameDir());
+        // The editor's project is the code lider shows: lider does not see the working directory
+        Paths.SetProjectDir(Work.Root);
         Screens.Add(Work.CodeScreen);
         palette = new Screen("palette") { Position = new Vec3(0, 0, Space.R), Layout = new Stack { AlignX = 0, FromTop = true } };
         searchWindow = new Window(Search);
