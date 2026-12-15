@@ -33,7 +33,7 @@ lub bundles or links the following third-party components.
 
 | Component | Path | License | Source |
 |-----------|------|---------|--------|
-| SDL3 release-3.2.30 | third_party/SDL/ | zlib | https://github.com/libsdl-org/SDL |
+| SDL3 00268e7 (release-3.4.x の release-3.4.22 の 36 commit 後) | third_party/SDL/ | zlib | https://github.com/libsdl-org/SDL |
 | Box2D 4f5245d (v3.2.0 の 8 commit 後) | third_party/box2d/ | MIT | https://github.com/erincatto/box2d |
 | Box3D c49bcc6 (v0.1.0 の 54 commit 後) | third_party/box3d/ | MIT | https://github.com/erincatto/box3d |
 | OpenXR SDK 1.1.63 | third_party/openxr/ | Apache-2.0 / MIT | https://github.com/KhronosGroup/OpenXR-SDK |
