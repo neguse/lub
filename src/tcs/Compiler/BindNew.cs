@@ -344,12 +344,12 @@ public sealed class NewBinder
         List<InitItem>? items = null;
         if (e.Init != null) items = Initializer(e.Init, t);
         if (!IsNullable(t) || items != null && items.Count > 0 || n > 1) return No("new of " + t.Name, t, origin);
-        if (n == 0) return new Operand(new BoundConversion(BoundConversionKind.Cast, new BoundConst(new ConstValue(ConstKind.Null), t, origin), t, origin), t, null);
+        if (n == 0) return new Operand(Conversions.Null(t, origin), t, null);
         var a = e.Args![0];
         if (a.Mods != 0 || !held.IsBound) return No("new of " + t.Name, t, origin);
         var value = _b.Val(held, a.Value);
         if (value.Type.Canon != t.Elem.Canon) return No("new of " + t.Name + " from " + value.Type.Name, t, origin);
-        return new Operand(new BoundConversion(BoundConversionKind.ToNullable, value, t, origin), t, null);
+        return new Operand(Conversions.ToNullable(value, t, origin), t, null);
     }
 
     // ---- Initializers ----

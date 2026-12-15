@@ -633,7 +633,7 @@ public sealed class PatternBinder
             if (IsInteger(held) && c.Kind == ConstKind.Int) return new BoundConst(c, held, origin);
             if (held.Kind == TypeKind.Enum && c.Kind == ConstKind.Int) return new BoundConst(ConstValue.OfInt(c.I), held, origin);
             if (IsFloat(held) && c.Kind == ConstKind.Float) return new BoundConst(c, held, origin);
-            if (IsFloat(held) && c.Kind == ConstKind.Int) return new BoundConst(ConstValue.OfFloat((float)c.I), held, origin);
+            if (IsFloat(held) && c.Kind == ConstKind.Int) return new BoundConst(Constants.Fold(Constants.Implicit, c, TypeSym.IntType, TypeSym.FloatType, _b, value)!, held, origin);
             if (held.Kind == TypeKind.Bool && c.Kind == ConstKind.Bool) return new BoundConst(c, held, origin);
             if ((held.Kind == TypeKind.String || held.Kind == TypeKind.Object) && c.Kind == ConstKind.String) return new BoundConst(c, TypeSym.StringType, origin);
         }

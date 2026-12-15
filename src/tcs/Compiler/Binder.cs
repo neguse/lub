@@ -854,7 +854,7 @@ public sealed class Binder
             var zero = BoundTypes.DefaultFor(type, at);
             return zero != null ? zero : _b.Bad(type, at).E;
         }
-        if (v.Kind != ConstKind.Null && BoundTypes.IsNullable(type)) return new BoundConversion(BoundConversionKind.ToNullable, new BoundConst(v, type.Elem, at), type, at);
+        if (v.Kind != ConstKind.Null && BoundTypes.IsNullable(type)) return Conversions.ToNullable(new BoundConst(v, type.Elem, at), type, at);
         return new BoundConst(v, type, at);
     }
 

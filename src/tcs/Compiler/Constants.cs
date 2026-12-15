@@ -5,9 +5,64 @@ namespace Tcs;
 
 // Constant folding: the value of a literal, and the value C# gives an operator or a conversion on constants. The value is what the binder decides with
 // (a constant that fits a narrower type converts to it, the size of an array, the value of a const); the bound tree keeps the expression as it is written.
+// Fold is the one entrance: which operations have a constant value, and what it is, is decided here from the operation and the types of its operands.
 public static class Constants
 {
-    public static ConstValue? FoldConversion(ConstValue v, TypeSym from, TypeSym to)
+    // The operations Fold takes besides the operators of C# (written as their text): the implicit and the explicit conversion of the operand to the type of the result
+    public const string Implicit = "implicit";
+    public const string Explicit = "explicit";
+
+    /// <summary>単項の演算 op (演算子の text か Implicit、Explicit) を、型 xType の定数 x に施した値。型 type は演算の結果の型。定数でない、または C# が定数の値を与えない演算なら null。state は C# が報告すること (checked での overflow) を at に報告する。</summary>
+    public static ConstValue? Fold(string op, ConstValue? x, TypeSym xType, TypeSym type, BinderState? state, Syntax? at)
+    {
+        if (x == null) return null;
+        if (op == Implicit) return FoldConversion(x, xType, type);
+        if (op == Explicit) return FoldCast(x, xType, type);
+        if (op == "!") return type.Kind == TypeKind.Bool ? FoldNot(x) : null;
+        // The operators of the numbers are those of the promoted type: one of another type (an enum, a `T?`) has no constant value
+        if (!IsArithmetic(type)) return null;
+        if (op == "~") return FoldComplement(x);
+        if (op == "-" || op == "+") return FoldSign(state!, at!, op, x, type);
+        return null;
+    }
+
+    /// <summary>二項の演算子 op を、型 xType の定数 x と型 yType の定数 y に施した値。型 type は演算の結果の型。定数でない、または C# が定数の値を与えない演算なら null。state は C# が報告すること (定数の 0 での除算、checked での overflow) を at に報告する。</summary>
+    public static ConstValue? Fold(string op, ConstValue? x, TypeSym xType, ConstValue? y, TypeSym yType, TypeSym type, BinderState state, Syntax at)
+    {
+        if (x == null || y == null) return null;
+        switch (op)
+        {
+            case "&&":
+            case "||":
+                return FoldLogical(op, x, y);
+            // Equality of two values of one type: a bool, a string and an enum are equal by their values, and the numbers by the comparison of the promoted type
+            case "==":
+            case "!=":
+                if (xType.Kind == TypeKind.Bool && yType.Kind == TypeKind.Bool || xType.Kind == TypeKind.String && yType.Kind == TypeKind.String
+                    || xType.Kind == TypeKind.Enum && xType.Canon == yType.Canon) return FoldEqual(op, x, y);
+                return IsArithmetic(xType) && xType.Canon == yType.Canon ? FoldCompare(op, x, y) : null;
+            case "<":
+            case ">":
+            case "<=":
+            case ">=":
+                return IsArithmetic(xType) && xType.Canon == yType.Canon ? FoldCompare(op, x, y) : null;
+            case "+":
+                if (type.Kind == TypeKind.String) return FoldConcat(x, y);
+                break;
+        }
+        // An arithmetic, bitwise or shift operator of the promoted type, whose operands are of that type (the count of a shift is an int)
+        if (!IsArithmetic(type) || xType.Canon != type.Canon) return null;
+        if (op == "<<" || op == ">>" ? yType.Kind != TypeKind.Int : yType.Canon != type.Canon) return null;
+        return type.Kind == TypeKind.Float ? FoldFloat(op, x, y) : FoldInt(state, at, op, x, y, type);
+    }
+
+    // The types the operators of numbers work in (the promoted types)
+    private static bool IsArithmetic(TypeSym t)
+    {
+        return t.Kind == TypeKind.Int || t.Kind == TypeKind.UInt || t.Kind == TypeKind.Float || t.Kind == TypeKind.Long || t.Kind == TypeKind.Double;
+    }
+
+    private static ConstValue? FoldConversion(ConstValue v, TypeSym from, TypeSym to)
     {
         if (to.Kind == TypeKind.Float && v.Kind == ConstKind.Int) return ConstValue.OfFloat(IntToFloat(v.I));
         if (to.Kind == TypeKind.Nullable)
@@ -24,10 +79,24 @@ public static class Constants
         return null;
     }
 
-    public static float IntToFloat(int i) => i;
+    // The value of an explicit conversion of a constant between numbers and enums: the same integer (an enum wraps it into the range of its type),
+    // an int as a float, and an int in 0..255 as a char. A double constant is carried as a float, so as a float it is the same value. Any other has no constant value
+    private static ConstValue? FoldCast(ConstValue v, TypeSym from, TypeSym to)
+    {
+        if (!(from.IsNumeric && to.IsNumeric || from.Kind == TypeKind.Enum && to.IsIntegral || from.IsIntegral && to.Kind == TypeKind.Enum || from.Kind == TypeKind.Enum && to.Kind == TypeKind.Enum)) return null;
+        // A float as an integer goes toward zero at run time: it has no constant value here
+        if (from.Kind == TypeKind.Float && to.IsIntegral) return null;
+        if (from.IsIntegral && to.Kind == TypeKind.Float) return v.Kind == ConstKind.Int ? ConstValue.OfFloat(IntToFloat(v.I)) : null;
+        if (to.Kind == TypeKind.Char && from.Kind != TypeKind.Byte) return v.Kind == ConstKind.Int && v.I >= 0 && v.I <= 255 ? v : null;
+        if (v.Kind == ConstKind.Int) return to.Kind == TypeKind.Enum ? EnumConst(v, to) : v;
+        if (from.Kind == TypeKind.Double && to.Kind == TypeKind.Float && v.Kind == ConstKind.Float) return v;
+        return null;
+    }
+
+    private static float IntToFloat(int i) => i;
 
     // An integer constant converted to an enum: wraps the value into the range of the underlying type (C#'s unchecked conversion; a value in range is unchanged)
-    public static ConstValue EnumConst(ConstValue v, TypeSym to)
+    private static ConstValue EnumConst(ConstValue v, TypeSym to)
     {
         var b = TypeFacts.EnumUnderlying(to);
         if (b == null) return v;
@@ -181,15 +250,14 @@ public static class Constants
     }
 
     // The value of an int operator on two constants (null when either is not one, or the operation has no value). type is the type of the operation
-    public static ConstValue? FoldInt(BinderState state, BinarySyntax e, ConstValue? x, ConstValue? y, TypeSym? type)
+    private static ConstValue? FoldInt(BinderState state, Syntax e, string op, ConstValue x, ConstValue y, TypeSym type)
     {
-        if (x == null || y == null) return null;
         if (x.Kind != ConstKind.Int || y.Kind != ConstKind.Int) return null;
         int a = x.I;
         int b = y.I;
         int r = 0;
         bool overflow = false;
-        switch (e.Op)
+        switch (op)
         {
             case "+":
                 r = unchecked(a + b);
@@ -211,7 +279,7 @@ public static class Constants
                 }
                 if (a == -2147483647 - 1 && b == -1)
                 {
-                    if (!state.Unchecked && type != null && type.Kind == TypeKind.Int) state.Error("CS0220", "The operation overflows at compile time in checked mode", e);
+                    if (!state.Unchecked && type.Kind == TypeKind.Int) state.Error("CS0220", "The operation overflows at compile time in checked mode", e);
                     return null;
                 }
                 r = a / b;
@@ -233,14 +301,13 @@ public static class Constants
             default: return null;
         }
         // Overflow in an int constant expression is a compile error (uint etc. just fold to the value mapped to 32 bits)
-        if (overflow && !state.Unchecked && type != null && type.Kind == TypeKind.Int)
+        if (overflow && !state.Unchecked && type.Kind == TypeKind.Int)
             state.Error("CS0220", "The operation overflows at compile time in checked mode", e);
         return ConstValue.OfInt(r);
     }
 
-    public static ConstValue? FoldFloat(string op, ConstValue? x, ConstValue? y)
+    private static ConstValue? FoldFloat(string op, ConstValue x, ConstValue y)
     {
-        if (x == null || y == null) return null;
         if (x.Kind != ConstKind.Float || y.Kind != ConstKind.Float) return null;
         float a = x.F;
         float b = y.F;
@@ -257,17 +324,16 @@ public static class Constants
     }
 
     // The value of `!` on a constant
-    public static ConstValue? FoldNot(ConstValue? a)
+    private static ConstValue? FoldNot(ConstValue a)
     {
-        if (a == null || a.Kind != ConstKind.Bool) return null;
+        if (a.Kind != ConstKind.Bool) return null;
         return ConstValue.OfBool(!a.B);
     }
 
-    // The value of unary `-` or `+` (the text of e) on a constant of the promoted type. Negating the least int is an overflow where checked
-    public static ConstValue? FoldSign(BinderState state, UnarySyntax e, ConstValue? a, TypeSym type)
+    // The value of unary `-` or `+` (op) on a constant of the promoted type. Negating the least int is an overflow where checked
+    private static ConstValue FoldSign(BinderState state, Syntax e, string op, ConstValue a, TypeSym type)
     {
-        if (a == null) return null;
-        bool negate = e.Op == "-";
+        bool negate = op == "-";
         if (type.Kind == TypeKind.Float) return ConstValue.OfFloat(negate ? -a.F : a.F);
         int v = a.I;
         if (negate && v == -2147483647 - 1 && type.Kind == TypeKind.Int && !state.Unchecked)
@@ -276,36 +342,34 @@ public static class Constants
     }
 
     // The value of `~` on a constant
-    public static ConstValue? FoldComplement(ConstValue? a)
+    private static ConstValue FoldComplement(ConstValue a)
     {
-        return a != null ? ConstValue.OfInt(~a.I) : null;
+        return ConstValue.OfInt(~a.I);
     }
 
     // The value of `&&` or `||` on two bool constants
-    public static ConstValue? FoldLogical(string op, ConstValue? a, ConstValue? b)
+    private static ConstValue? FoldLogical(string op, ConstValue a, ConstValue b)
     {
-        if (a == null || b == null || a.Kind != ConstKind.Bool || b.Kind != ConstKind.Bool) return null;
+        if (a.Kind != ConstKind.Bool || b.Kind != ConstKind.Bool) return null;
         return ConstValue.OfBool(op == "&&" ? a.B && b.B : a.B || b.B);
     }
 
     // The value of `+` on two string constants
-    public static ConstValue? FoldConcat(ConstValue? a, ConstValue? b)
+    private static ConstValue? FoldConcat(ConstValue a, ConstValue b)
     {
-        if (a == null || b == null || a.Kind != ConstKind.String || b.Kind != ConstKind.String) return null;
+        if (a.Kind != ConstKind.String || b.Kind != ConstKind.String) return null;
         return ConstValue.OfString(a.S + b.S);
     }
 
     // The value of `==` or `!=` on two constants of the same type that is bool, string or an enum
-    public static ConstValue? FoldEqual(string op, ConstValue? a, ConstValue? b)
+    private static ConstValue FoldEqual(string op, ConstValue a, ConstValue b)
     {
-        if (a == null || b == null) return null;
         bool eq = a.Kind == ConstKind.Bool ? a.B == b.B : a.Kind == ConstKind.Int ? a.I == b.I : a.S == b.S;
         return ConstValue.OfBool(op == "==" ? eq : !eq);
     }
 
-    public static ConstValue? FoldCompare(string op, ConstValue? a, ConstValue? b)
+    private static ConstValue? FoldCompare(string op, ConstValue a, ConstValue b)
     {
-        if (a == null || b == null) return null;
         bool r;
         if (a.Kind == ConstKind.Int && b.Kind == ConstKind.Int)
         {
