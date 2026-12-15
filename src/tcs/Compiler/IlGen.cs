@@ -245,12 +245,6 @@ public sealed class IlGen
             return new IlStructCopy(value, own.Type.Kind == TypeKind.Nullable, value.Ty, null);
         }
         if (e is StaticPlace stat) return StaticField(stat.Field);
-        if (e is BoundRecord record)
-        {
-            var members = new List<IlOverride>();
-            for (int i = 0; i < record.Members.Count; i++) members.Add(new IlOverride(IlNames.Field(record.Members[i]), Expr(record.Values[i])));
-            return new IlNewRecord(IlTypes.Type(record.Type), members, null, null);
-        }
         if (e is BoundHostOperator computed)
         {
             var first = Expr(computed.Operands[0]);
@@ -301,28 +295,13 @@ public sealed class IlGen
             if (IlTypes.IsUserStruct(made.Type)) return NewStruct(made.Type, made.Ctor, args);
             return NewObject(made.Type, made.Ctor, args);
         }
-        if (e is BoundWith copied)
+        if (e is BoundClone clone)
         {
-            var overrides = new List<IlOverride>();
-            for (int i = 0; i < copied.Members.Count; i++) overrides.Add(new IlOverride(IlNames.Field(copied.Members[i]), Expr(copied.Values[i])));
-            return new IlWith(Expr(copied.Src), overrides, null, null);
+            var src = Expr(clone.E);
+            return new IlClone(src, src.Ty, null);
         }
         if (e is BoundNewCollection collection) return NewCollection(collection.Type);
         if (e is BoundNewArray array) return NewArray(array.Type.Elem, Expr(array.Length));
-        if (e is BoundItems items)
-        {
-            // The elements of a HashSet are added one by one (the order pass opens it): what is left has none
-            var elements = new List<IlExpr>();
-            foreach (var item in items.Items) elements.Add(Expr(item));
-            if (items.Type.Kind == TypeKind.Array) return new IlArrayOf(IlTypes.Type(items.Type.Elem), elements, null, null);
-            return new IlNewList(IlTypes.Type(items.Type.Elem), elements, null, null);
-        }
-        if (e is BoundEntries pairs)
-        {
-            var entries = new List<IlPair>();
-            for (int i = 0; i + 1 < pairs.Pairs.Count; i += 2) entries.Add(new IlPair(Expr(pairs.Pairs[i]), Expr(pairs.Pairs[i + 1])));
-            return new IlNewDict(IlTypes.Type(pairs.Type.Arg(0)), IlTypes.Type(pairs.Type.Arg(1)), entries, null, null);
-        }
         if (e is BoundListCopy copy) return new IlCall(BuiltinOp.ListCopy, One(Expr(copy.Source)), null, null);
         if (e is BoundOp op)
         {
@@ -711,8 +690,8 @@ public sealed class IlGen
     {
         if (IlTypes.IsQueue(t)) return new IlNewQueue(IlTypes.Type(t), IlTypes.Type(t), null);
         if (IlTypes.IsHashSet(t)) return new IlNewHashSet(IlTypes.Type(t), IlTypes.Type(t), null);
-        if (IlTypes.IsDict(t)) return new IlNewDict(IlTypes.Type(t.Arg(0)), IlTypes.Type(t.Arg(1)), new List<IlPair>(), null, null);
-        return new IlNewList(IlTypes.Type(t.Elem), new List<IlExpr>(), null, null);
+        if (IlTypes.IsDict(t)) return new IlNewDict(IlTypes.Type(t.Arg(0)), IlTypes.Type(t.Arg(1)), null, null);
+        return new IlNewList(IlTypes.Type(t.Elem), null, null);
     }
 
     // The IL of `new T[len]` (elem is T), from the IL of the length

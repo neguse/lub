@@ -179,9 +179,9 @@ public static class IlTypeCheck
                 if (!IsKind(dyn.Callee.Ty, IlTypeKind.Func)) return "call of " + Show(dyn.Callee.Ty);
                 return CallNeedsCheck(dyn.Callee) ? "call of a " + Show(dyn.Callee.Ty) + " that is not checked for null" : null;
             case IlInvoke invoke: return CallNeedsCheck(invoke.Recv) ? "call of " + invoke.Method.Name + " on a " + Show(invoke.Recv.Ty) + " that is not checked for null" : null;
-            case IlWith with:
-                if (!IsKind(with.Src.Ty, IlTypeKind.Class) && !IsKind(with.Src.Ty, IlTypeKind.Struct)) return "with of " + Show(with.Src.Ty);
-                return NeedsCheck(with.Src) ? "with of a " + Show(with.Src.Ty) + " that is not checked for null" : null;
+            case IlClone clone:
+                if (!IsKind(clone.E.Ty, IlTypeKind.Class)) return "clone of " + Show(clone.E.Ty);
+                return NeedsCheck(clone.E) ? "clone of a " + Show(clone.E.Ty) + " that is not checked for null" : null;
             case IlNullableWrap wrap: return IsValue(wrap.Type) ? null : "IlNullableWrap of " + Show(wrap.Type);
             case IlStructCopy copy:
                 if (copy.E.Ty == null) return "copy of null";
@@ -493,32 +493,8 @@ internal sealed class IlPlaceWalk
             Place(ternary.Ty, ternary.T, node);
             Place(ternary.Ty, ternary.F, node);
         }
-        if (node is IlNewList list)
-        {
-            foreach (var item in list.Items) Place(list.ElementType, item, node);
-        }
-        if (node is IlArrayOf elements)
-        {
-            foreach (var item in elements.Items) Place(elements.ElementType, item, node);
-        }
-        if (node is IlNewDict dict)
-        {
-            foreach (var pair in dict.Pairs)
-            {
-                Place(dict.KeyType, pair.Key, node);
-                Place(dict.ValueType, pair.Value, node);
-            }
-        }
         if (node is IlNullableWrap wrap) Place(wrap.Type, wrap.E, node);
         if (node is IlNullableGetOrDefault orDefault) Place(orDefault.Ty, orDefault.Default, node);
-        if (node is IlWith with && with.Src.Ty != null)
-        {
-            foreach (var o in with.Overrides) Place(FieldType(Unannotated(with.Src.Ty).Name, o.Member.Name), o.Value, node);
-        }
-        if (node is IlNewRecord made)
-        {
-            foreach (var member in made.Members) Place(FieldType(Unannotated(made.ObjectType).Name, member.Member.Name), member.Value, node);
-        }
         if (node is IlDynCall dyn && dyn.Callee.Ty != null && dyn.Callee.Ty.Kind == IlTypeKind.Func) Arguments(dyn.Callee.Ty.Args, dyn.Args, 0, node);
         if (node is IlNewObj creation && _classes.ContainsKey(creation.Ctor.Owner))
         {

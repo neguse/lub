@@ -11,13 +11,12 @@ namespace Tcs;
 //
 // Copy points (il-spec §10). A value of a mutable struct, or of a `T?` of one, is copied where it
 //   - goes into a place: the initial value of a local (also a temporary), the value of an assignment (a property takes it as the argument of its set accessor);
-//   - is passed: an argument of a call, of a constructor, of a function value, of a built-in method; an element of a new List, array or tuple;
-//     a value a `with` sets; the parameter of a function value, which takes the value as the caller has it (copied where the body starts);
-//   - is the element a foreach reads: it goes into the variable, a local (Desugar.cs);
+//   - is passed: an argument of a call, of a constructor, of a function value, of a built-in method; an element of a new tuple;
+//     the parameter of a function value, which takes the value as the caller has it (copied where the body starts);
 //   - is returned;
 //   - is the receiver of a method or of an accessor and is not a variable (Places): the method works on the copy, and what it writes is dropped.
 // A new value is not copied: nothing else reads it (IsFresh). The result of a call is copied like any other value: the IL does not say a callee returns a new one.
-// The source of a `with` on a struct is always copied: the copy is the value the `with` then writes.
+// The element a foreach reads and the source of a `with` on a struct go into a local (Desugar.cs), which copies them.
 // A value of a readonly struct is never copied, since nothing can write it.
 public sealed class Copy : BoundRewriter
 {
@@ -125,38 +124,15 @@ public sealed class Copy : BoundRewriter
             var args = Passed(builtin.Args);
             return args == builtin.Args ? builtin : builtin with { Args = args };
         }
-        if (mapped is BoundItems items)
-        {
-            var passed = Passed(items.Items);
-            return passed == items.Items ? items : items with { Items = passed };
-        }
         if (mapped is BoundTuple tuple)
         {
             var passed = Passed(tuple.Items);
             return passed == tuple.Items ? tuple : tuple with { Items = passed };
         }
-        if (mapped is BoundRecord record)
-        {
-            var passed = Passed(record.Values);
-            return passed == record.Values ? record : record with { Values = passed };
-        }
         if (mapped is BoundHostOperator computed)
         {
             var passed = Passed(computed.Operands);
             return passed == computed.Operands ? computed : computed with { Operands = passed };
-        }
-        if (mapped is BoundEntries entries)
-        {
-            // The values of the pairs go into the Dictionary (the keys are not structs that are copied)
-            var pairs = new List<BoundExpr>();
-            for (int i = 0; i < entries.Pairs.Count; i++) pairs.Add(i % 2 == 1 ? Copied(entries.Pairs[i]) : entries.Pairs[i]);
-            return entries with { Pairs = pairs };
-        }
-        if (mapped is BoundWith copied)
-        {
-            var src = copied.Src;
-            if (IlTypes.IsMutableStruct(src.Type) && !(src is BoundCopy)) src = new BoundCopy(src, src.Type, src.Pos);
-            return copied with { Src = src, Values = Passed(copied.Values) };
         }
         return mapped;
     }
@@ -213,7 +189,7 @@ public sealed class Copy : BoundRewriter
     /// <summary>e の値が、ほかのどこからも読まれない新しい値か。</summary>
     public static bool IsFresh(BoundExpr e)
     {
-        if (e is BoundNew || e is BoundCopy || e is BoundWith || e is BoundDefault || e is BoundTuple) return true;
+        if (e is BoundNew || e is BoundCopy || e is BoundClone || e is BoundDefault || e is BoundTuple) return true;
         if (e is BoundConst lit) return lit.Value.Kind == ConstKind.Null;
         if (e is BoundConversion conv && conv.Kind == BoundConversionKind.ToNullable) return IsFresh(conv.E);
         return false;

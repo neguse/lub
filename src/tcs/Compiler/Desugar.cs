@@ -365,6 +365,10 @@ public sealed class Desugar : BoundRewriter
         if (e is BoundIsPattern test) return Is(test);
         if (e is BoundSwitchExpr choice) return SwitchValue(choice);
         if (e is BoundCoalesce either) return Coalesce(either);
+        if (e is BoundWith copied) return With(copied);
+        if (e is BoundItems items) return Items(items);
+        if (e is BoundEntries pairs) return Entries(pairs);
+        if (e is BoundRecord record) return Record(record);
         if (e is BoundSequence seq)
         {
             var before = new List<BoundStat>();
@@ -372,6 +376,95 @@ public sealed class Desugar : BoundRewriter
             return seq with { Before = before, Value = Expr(seq.Value) };
         }
         return BoundRewrite.Expr(e, this);
+    }
+
+    // ---- Initializers and `with` ----
+    // Each is `Seq(t = created, the member stores and the Add calls on t in order, t)`: what is created is evaluated before the values, which are evaluated in order
+
+    // `src with { M = v, ... }`: the copy of a record object (which finds a null one), or the value of a record struct, then each member written in order.
+    // The copy is taken before the first value is evaluated: a value that changes the source does not change the copy
+    private BoundExpr With(BoundWith copied)
+    {
+        var origin = copied.Pos;
+        var src = Expr(copied.Src);
+        var before = new List<BoundStat>();
+        var made = Temp(copied.Type.IsValueType ? src : new BoundClone(src, copied.Type, origin), before);
+        for (int i = 0; i < copied.Members.Count; i++)
+        {
+            var value = Expr(copied.Values[i]);
+            Store(before, new FieldPlace(made, copied.Members[i], value.Type, value.Pos), value);
+        }
+        return new BoundSequence(before, made, copied.Type, origin);
+    }
+
+    // `new List<T> { a, b }`, `new HashSet<T> { a, b }`, `new T[] { a, b }`: the new collection, then each element added with Add (a HashSet drops one it has),
+    // or the new array of the count of the elements, then each element stored at its index
+    private BoundExpr Items(BoundItems items)
+    {
+        var origin = items.Pos;
+        var type = items.Type;
+        var before = new List<BoundStat>();
+        if (type.Kind == TypeKind.Array)
+        {
+            var array = Temp(new BoundNewArray(Int(items.Items.Count, origin), type, origin), before);
+            for (int i = 0; i < items.Items.Count; i++)
+            {
+                var value = Expr(items.Items[i]);
+                Store(before, new ElementPlace(array, Int(i, origin), type.Elem, value.Pos), value);
+            }
+            return new BoundSequence(before, array, type, origin);
+        }
+        var collection = Temp(new BoundNewCollection(type, origin), before);
+        var add = Builtins.Lookup(type.Table!, type, "Add", false)![0];
+        foreach (var item in items.Items)
+        {
+            var given = new List<BoundExpr>();
+            given.Add(Expr(item));
+            before.Add(new BoundExprStat(new BoundBuiltinCall(collection, add, given, null, add.Type, item.Pos), item.Pos));
+        }
+        return new BoundSequence(before, collection, type, origin);
+    }
+
+    // `new Dictionary<K, V> { { k, v }, ... }`: the new Dictionary, then each pair added with Add (the same key twice faults)
+    private BoundExpr Entries(BoundEntries pairs)
+    {
+        var origin = pairs.Pos;
+        var before = new List<BoundStat>();
+        var dict = Temp(new BoundNewCollection(pairs.Type, origin), before);
+        var add = Builtins.Lookup(pairs.Type.Table!, pairs.Type, "Add", false)![0];
+        for (int i = 0; i + 1 < pairs.Pairs.Count; i += 2)
+        {
+            var given = new List<BoundExpr>();
+            given.Add(Expr(pairs.Pairs[i]));
+            given.Add(Expr(pairs.Pairs[i + 1]));
+            before.Add(new BoundExprStat(new BoundBuiltinCall(dict, add, given, null, add.Type, pairs.Pairs[i].Pos), pairs.Pairs[i].Pos));
+        }
+        return new BoundSequence(before, dict, pairs.Type, origin);
+    }
+
+    // `new H { M = v, ... }` of a type of the host: a new object of a data class (its field initializers run) or the zero value of a struct, then each member written in order
+    private BoundExpr Record(BoundRecord record)
+    {
+        var origin = record.Pos;
+        var before = new List<BoundStat>();
+        BoundExpr created = record.Type.IsValueType ? new BoundDefault(record.Type, origin) : new BoundNew(null, new List<BoundExpr>(), record.Type, origin);
+        var made = Temp(created, before);
+        for (int i = 0; i < record.Members.Count; i++)
+        {
+            var value = Expr(record.Values[i]);
+            Store(before, new FieldPlace(made, record.Members[i], value.Type, value.Pos), value);
+        }
+        return new BoundSequence(before, made, record.Type, origin);
+    }
+
+    private static void Store(List<BoundStat> acc, Place target, BoundExpr value)
+    {
+        acc.Add(new BoundExprStat(new BoundAssign(target, value, target.Type, value.Pos), value.Pos));
+    }
+
+    private static BoundExpr Int(int value, int origin)
+    {
+        return new BoundConst(ConstValue.OfInt(value), TypeSym.IntType, origin);
     }
 
     // `l ?? r`: l evaluated once, and its value when it is not null (a `T?`: the value it has, or itself when the result is a `T?`), and else r

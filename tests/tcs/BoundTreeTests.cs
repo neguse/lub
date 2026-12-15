@@ -376,7 +376,7 @@ public class BoundTreeTests
     public void NewCollectionsAndArrays()
     {
         var body = Body(Collections, "Empty");
-        Assert.Equal("{ IlLocal(\"l\", IlNewList(\"int\", []), \"System.Collections.Generic.List<int>\"); IlLocal(\"d\", IlNewDict(\"string\", \"int\", []), \"System.Collections.Generic.Dictionary<string, int>\"); IlLocal(\"h\", IlNewHashSet(\"System.Collections.Generic.HashSet<int>\"), \"System.Collections.Generic.HashSet<int>\"); IlLocal(\"q\", IlNewQueue(\"System.Collections.Generic.Queue<string>\"), \"System.Collections.Generic.Queue<string>\"); IlLocal(\"none\", IlLit(Null, null), \"System.Collections.Generic.List<Bag>\"); IlIf([(IlBin(And, IlBin(And, IlBin(And, IlBin(And, IlBin(Ne, IlVar(\"l\"), IlLit(Null, null)), IlBin(Ne, IlVar(\"d\"), IlLit(Null, null))), IlBin(Ne, IlVar(\"h\"), IlLit(Null, null))), IlBin(Ne, IlVar(\"q\"), IlLit(Null, null))), IlBin(Eq, IlVar(\"none\"), IlLit(Null, null))), { IlCallStat(IlCall(\"ListClear\", [IlVar(\"l\")])) })], null); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlNewArray(\"float\", IlVar(\"<t0>\"))) }", body);
+        Assert.Equal("{ IlLocal(\"l\", IlNewList(\"int\"), \"System.Collections.Generic.List<int>\"); IlLocal(\"d\", IlNewDict(\"string\", \"int\"), \"System.Collections.Generic.Dictionary<string, int>\"); IlLocal(\"h\", IlNewHashSet(\"System.Collections.Generic.HashSet<int>\"), \"System.Collections.Generic.HashSet<int>\"); IlLocal(\"q\", IlNewQueue(\"System.Collections.Generic.Queue<string>\"), \"System.Collections.Generic.Queue<string>\"); IlLocal(\"none\", IlLit(Null, null), \"System.Collections.Generic.List<Bag>\"); IlIf([(IlBin(And, IlBin(And, IlBin(And, IlBin(And, IlBin(Ne, IlVar(\"l\"), IlLit(Null, null)), IlBin(Ne, IlVar(\"d\"), IlLit(Null, null))), IlBin(Ne, IlVar(\"h\"), IlLit(Null, null))), IlBin(Ne, IlVar(\"q\"), IlLit(Null, null))), IlBin(Eq, IlVar(\"none\"), IlLit(Null, null))), { IlCallStat(IlCall(\"ListClear\", [IlVar(\"l\")])) })], null); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlNewArray(\"float\", IlVar(\"<t0>\"))) }", body);
     }
 
     // ---- foreach, const, properties, conversions to an interface ----
@@ -1044,8 +1044,8 @@ public class BoundTreeTests
     [Fact]
     public void AWith_CopiesBeforeTheValues()
     {
-        Assert.Equal("{ IlLocal(\"<t0>\", IlWith(IlNonNull(IlVar(\"p\")), []), \"Pt\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"<t0>\")), \"X\"), IlVar(\"<t1>\")); IlAssign(IlField(IlNonNull(IlVar(\"<t0>\")), \"Tag\"), IlLit(String, \"t\")); IlReturn(IlVar(\"<t0>\")) }", Body(Casts, "Copy"));
-        Assert.Equal("{ IlLocal(\"<t0>\", IlWith(IlNonNull(IlVar(\"p\")), []), \"Pt\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"<t0>\")), \"X\"), IlVar(\"<t1>\")); IlTemp(\"<t2>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"<t0>\")), \"Y\"), IlVar(\"<t2>\")); IlReturn(IlVar(\"<t0>\")) }", Body(Casts, "CopyInOrder"));
+        Assert.Equal("{ IlLocal(\"<p0>\", IlClone(IlNonNull(IlVar(\"p\"))), \"Pt\"); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"<p0>\")), \"X\"), IlVar(\"<t0>\")); IlAssign(IlField(IlNonNull(IlVar(\"<p0>\")), \"Tag\"), IlLit(String, \"t\")); IlReturn(IlVar(\"<p0>\")) }", Body(Casts, "Copy"));
+        Assert.Equal("{ IlLocal(\"<p0>\", IlClone(IlNonNull(IlVar(\"p\"))), \"Pt\"); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"<p0>\")), \"X\"), IlVar(\"<t0>\")); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"<p0>\")), \"Y\"), IlVar(\"<t1>\")); IlReturn(IlVar(\"<p0>\")) }", Body(Casts, "CopyInOrder"));
     }
 
     // A value of a type of the host: its members are read and written as fields, its methods are called on it (checked after the arguments),
@@ -1070,7 +1070,7 @@ public class BoundTreeTests
         Assert.Empty(export.Diagnostics);
         var body = IlNodes.Dump(MethodOf(export, "P", "F").Body);
         Assert.Equal("{ IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"t\")), \"width\"), IlVar(\"<t0>\")); IlLocal(\"c\", IlStructCopy(IlBin(AddNum, IlStructCopy(IlVar(\"a\"), False), IlStructCopy(IlVar(\"b\"), False)), False), \"Vec\"); IlLocal(\"n\", null, \"int\"); IlCallOut([IlVar(\"n\")], IlHostCall(\"host.size\", [IlVar(\"t\")])); IlTemp(\"<t2>\", IlField(IlNonNull(IlVar(\"t\")), \"width\"), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"<t3>\", IlInvoke(IlNonNull(IlVar(\"t\")), \"area\", [IlVar(\"<t1>\")]), \"int\"); IlTemp(\"<t4>\", IlHostValue(\"host.count\"), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlVar(\"<t2>\"), IlVar(\"<t3>\")), IlVar(\"<t4>\")), IlField(IlVar(\"c\"), \"x\")), IlVar(\"n\"))) }", body);
-        Assert.Equal("{ IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlNewRecord(\"Tex\", [(\"width\", IlVar(\"<t0>\"))])) }", IlNodes.Dump(MethodOf(export, "P", "Made").Body));
+        Assert.Equal("{ IlLocal(\"<p0>\", IlNewObj(\"Tex\", [], \"new\"), \"Tex\"); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"<p0>\")), \"width\"), IlVar(\"<t0>\")); IlReturn(IlVar(\"<p0>\")) }", IlNodes.Dump(MethodOf(export, "P", "Made").Body));
     }
 
     // A static method the host declares is called by its name on the host
@@ -1277,7 +1277,7 @@ public class BoundTreeTests
     [Fact]
     public void TheElementsOfANewListOrArray_AreInOrder()
     {
-        Assert.Equal("{ IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlLocal(\"a\", IlArrayOf(\"int\", [IlVar(\"x\"), IlVar(\"<t0>\")]), \"int[]\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"<t2>\", IlIndex(IlVar(\"a\"), IlLit(Int, 0), True), \"int\"); IlReturn(IlNewList(\"int\", [IlVar(\"x\"), IlVar(\"<t1>\"), IlVar(\"<t2>\")])) }", Body(More, "Elements"));
+        Assert.Equal("{ IlLocal(\"<p0>\", IlNewArray(\"int\", IlLit(Int, 2)), \"int[]\"); IlAssign(IlIndex(IlVar(\"<p0>\"), IlLit(Int, 0), True), IlVar(\"x\")); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlIndex(IlVar(\"<p0>\"), IlLit(Int, 1), True), IlVar(\"<t0>\")); IlLocal(\"a\", IlVar(\"<p0>\"), \"int[]\"); IlLocal(\"<p1>\", IlNewList(\"int\"), \"System.Collections.Generic.List<int>\"); IlCallStat(IlCall(\"ListAdd\", [IlVar(\"<p1>\"), IlVar(\"x\")])); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlCallStat(IlCall(\"ListAdd\", [IlVar(\"<p1>\"), IlVar(\"<t1>\")])); IlTemp(\"<t2>\", IlIndex(IlVar(\"a\"), IlLit(Int, 0), True), \"int\"); IlCallStat(IlCall(\"ListAdd\", [IlVar(\"<p1>\"), IlVar(\"<t2>\")])); IlReturn(IlVar(\"<p1>\")) }", Body(More, "Elements"));
     }
 
     // A HashSet is walked over the List of the elements it has when the loop starts, the keys of a Dictionary over the copy the runtime gives,
@@ -1407,7 +1407,7 @@ public class BoundTreeTests
             foreach (var f in c.Fields) inits[f.Name] = f.Init != null ? IlNodes.Dump(f.Init) : "";
         }
         Assert.Equal("{ IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"<t0>\"), IlVar(\"<t1>\"))) }", inits["Count"]);
-        Assert.Equal("{ IlReturn(IlNewList(\"int\", [IlLit(Int, 1), IlLit(Int, 2)])) }", inits["Items"]);
+        Assert.Equal("{ IlLocal(\"<p0>\", IlNewList(\"int\"), \"System.Collections.Generic.List<int>\"); IlCallStat(IlCall(\"ListAdd\", [IlVar(\"<p0>\"), IlLit(Int, 1)])); IlCallStat(IlCall(\"ListAdd\", [IlVar(\"<p0>\"), IlLit(Int, 2)])); IlReturn(IlVar(\"<p0>\")) }", inits["Items"]);
         Assert.Equal("{ IlReturn(IlClosure([\"v\"], null, IlBin(AddNum, IlVar(\"v\"), IlLit(Int, 1)))) }", inits["Inc"]);
         Assert.Equal("{ IlReturn(IlBin(Concat, IlLit(String, \"n\"), IlCall(\"IntToString\", [IlLit(Int, 1)]))) }", inits["Name"]);
         Assert.Equal("{ IlReturn(IlLit(Null, null)) }", inits["Next"]);
@@ -1534,7 +1534,7 @@ public class BoundTreeTests
     [Fact]
     public void ARecordStruct_IsComparedByItsMembers()
     {
-        Assert.Equal("{ IlLocal(\"<t1>\", IlStaticCall(\"RP\", \"op_Equality\", [IlVar(\"p\"), IlVar(\"q\")]), \"bool\"); IlIf([(IlUn(Not, IlVar(\"<t1>\")), { IlTemp(\"<t0>\", IlWith(IlStructCopy(IlVar(\"q\"), False), [(\"A\", IlLit(Int, 3))]), \"RP\"); IlAssign(IlVar(\"<t1>\"), IlUn(Not, IlStaticCall(\"RP\", \"op_Equality\", [IlVar(\"p\"), IlVar(\"<t0>\")]))) })], null); IlReturn(IlVar(\"<t1>\")) }", Body(Structs, "Same"));
+        Assert.Equal("{ IlLocal(\"<t0>\", IlStaticCall(\"RP\", \"op_Equality\", [IlVar(\"p\"), IlVar(\"q\")]), \"bool\"); IlIf([(IlUn(Not, IlVar(\"<t0>\")), { IlLocal(\"<p0>\", IlStructCopy(IlVar(\"q\"), False), \"RP\"); IlAssign(IlField(IlVar(\"<p0>\"), \"A\"), IlLit(Int, 3)); IlAssign(IlVar(\"<t0>\"), IlUn(Not, IlStaticCall(\"RP\", \"op_Equality\", [IlVar(\"p\"), IlVar(\"<p0>\")]))) })], null); IlReturn(IlVar(\"<t0>\")) }", Body(Structs, "Same"));
     }
 
     // The variable of a foreach takes a copy of the element where the body starts, and the parameter of a function value takes the value as the caller passed it, which the body copies first
@@ -1735,8 +1735,8 @@ public class BoundTreeTests
     public void AnInitializer_SetsTheMembersInOrder()
     {
         Assert.Equal("{ IlLocal(\"<b0>\", IlNewObj(\"Box\", [], \"new\"), \"Box\"); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"<b0>\")), \"F\"), IlVar(\"<t0>\")); IlTemp(\"<t1>\", IlField(IlNonNull(IlVar(\"<b0>\")), \"Tags\"), \"System.Collections.Generic.List<int>\"); IlCallStat(IlCall(\"ListAdd\", [IlVar(\"<t1>\"), IlLit(Int, 1)])); IlAssign(IlField(IlField(IlNonNull(IlVar(\"<b0>\")), \"P\"), \"X\"), IlLit(Int, 2)); IlReturn(IlVar(\"<b0>\")) }", Body(Rest, "Made"));
-        Assert.Equal("{ IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlNewDict(\"string\", \"int\", [(IlLit(String, \"a\"), IlVar(\"<t0>\"))])) }", Body(Rest, "Pairs"));
-        Assert.Equal("{ IlLocal(\"<t0>\", IlNewHashSet(\"System.Collections.Generic.HashSet<int>\"), \"System.Collections.Generic.HashSet<int>\"); IlCallStat(IlCall(\"HashSetAdd\", [IlVar(\"<t0>\"), IlLit(Int, 1)])); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlCallStat(IlCall(\"HashSetAdd\", [IlVar(\"<t0>\"), IlVar(\"<t1>\")])); IlReturn(IlVar(\"<t0>\")) }", Body(Rest, "Set"));
+        Assert.Equal("{ IlLocal(\"<p0>\", IlNewDict(\"string\", \"int\"), \"System.Collections.Generic.Dictionary<string, int>\"); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlCallStat(IlCall(\"DictAdd\", [IlVar(\"<p0>\"), IlLit(String, \"a\"), IlVar(\"<t0>\")])); IlReturn(IlVar(\"<p0>\")) }", Body(Rest, "Pairs"));
+        Assert.Equal("{ IlLocal(\"<p0>\", IlNewHashSet(\"System.Collections.Generic.HashSet<int>\"), \"System.Collections.Generic.HashSet<int>\"); IlCallStat(IlCall(\"HashSetAdd\", [IlVar(\"<p0>\"), IlLit(Int, 1)])); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlCallStat(IlCall(\"HashSetAdd\", [IlVar(\"<p0>\"), IlVar(\"<t0>\")])); IlReturn(IlVar(\"<p0>\")) }", Body(Rest, "Set"));
     }
 
     // `a?.b` evaluates a once and reads b under the test that a is not null
