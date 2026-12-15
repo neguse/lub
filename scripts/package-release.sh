@@ -103,6 +103,7 @@ esac
 cp "$common/wasm/vm/lub.js" "$common/wasm/vm/lub.wasm" "$kit/bin/wasm/vm/"
 # createXR for using WebXR on your own page (docs/manual/12-xr.md). Shipped as a pair with the player, from the same commit
 cp web/xr.mjs "$kit/bin/wasm/"
+# The tcs CLI, for tcs c (the tcs C mode; lub and the lider player compile with the tcs inside them).
 # tcs reads the files shipped with it (runtime/, lib/) from the dir of the executable. tcs c embeds the C in runtime/ (core, math, etc.) into the generated C
 cp "$build/tcs/tcs$exe" "$kit/bin/tcs/"
 # lub-gen (TinyC#, converted to C with tcs c by scripts/build-lub-gen.sh). Shares lib/ with tcs

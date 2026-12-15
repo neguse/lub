@@ -5,7 +5,6 @@ public static class CliProcess
 {
     public static void Out(string text) { }
     public static void Err(string text) { }
-    // Flushes standard output (messages to the parent of --watch arrive in the order they were written)
+    // Flushes standard output
     public static void Flush() { }
-    public static void Sleep(int milliseconds) { }
 }

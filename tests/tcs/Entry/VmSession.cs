@@ -1,7 +1,7 @@
 namespace TinyCs.Vm;
 
 /// <summary>.NET entry point for the VM session that continues across edits (docs/tcs/vm-design.md §13.3): Tcs.TcsSession,
-/// the same as `tcs vm --watch`. Used by tests.
+/// the same as the sessions of `Sessions.cs`. Used by tests.
 /// Edits with diagnostics do not change the last build.</summary>
 public sealed class VmSession
 {

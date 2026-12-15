@@ -156,7 +156,7 @@ internal static partial class Backends
         }
     }
 
-    /// <summary>Runs a module in lib form and applies a batch (the VmSession / tcs vm --watch form) after the frames-th frame.</summary>
+    /// <summary>Runs a module in lib form and applies a batch (the VmSession / Sessions form) after the frames-th frame.</summary>
     public static (int ExitCode, string Stdout, string Stderr) RunVmBatch(byte[] module, byte[] batch, string cls, int frames)
     {
         var dir = Directory.CreateTempSubdirectory("tcsvm-batch-");

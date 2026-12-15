@@ -32,8 +32,8 @@ build-tcs-vm/tcsvm --lib Game 4 --reload 2 v2.tcsb v2.plan v1.tcsb
 ```
 
 restart が要る差分 (static の initializer の変更、型の削除、生きている lambda を消した等) は終了コード 3 で、理由を stderr に書く。
-`tcs vm --watch` は編集ごとに reload の batch を標準出力に流し、`--reload-batch K BATCH` で当てられる (`docs/tcs/vm-design.md` §13.3)。
-テストは `tests/tcs-backends` の `VmReloadTests` と `VmReloadCaseTests`、テストのランナーの `tcs.vm.watch`。
+`tcs vm --batch` と編集をまたぐ session (`docs/tcs/vm-design.md` §13.3) が書く batch は、`--reload-batch K BATCH` で当てられる。
+テストは `tests/tcs-backends` の `VmReloadTests` と `VmReloadCaseTests`。
 
 ## 範囲
 

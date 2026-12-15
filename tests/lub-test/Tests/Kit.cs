@@ -25,7 +25,7 @@ public static class Kit
             var shaders = Directory.GetFiles(Path.Combine(game, "out", "cache", "shader"), "*.lubshader");
             run.Check(shaders.Any(f => File.ReadAllText(f).Contains("@fragment", StringComparison.Ordinal)), "no WGSL in the shader cache of the page");
         });
-        // With no dotnet in PATH, the tcs of the kit checks the template
+        // With no dotnet in PATH, the lub of the kit checks the template with the tcs inside it
         yield return Make("check", async (run, kit) =>
         {
             var game = Template(run, kit);

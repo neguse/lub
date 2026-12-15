@@ -1,16 +1,11 @@
 namespace LubTest.Tests;
 
-/// <summary>The developer tools of the lub CLI that work with tcs as a child process: `lub check`, the cleanup of the child, and reading its frames.</summary>
+/// <summary>The developer tools of the lub CLI: `lub check`.</summary>
 public static class DevTools
 {
     public static IEnumerable<Test> All(Site site)
     {
         yield return new Test("tools.lub-check", ["tools"], LubCheck);
-        foreach (var launcher in new[] { "direct", "dotnet-run" })
-        {
-            foreach (var how in new[] { "exit", "kill" })
-                yield return new Test($"tools.tcs-process-cleanup.{launcher}.{how}", ["tools", "process"], run => ProcessCleanup(run, launcher, how));
-        }
     }
 
     private static void Write(string path, string text)
@@ -24,7 +19,7 @@ public static class DevTools
     {
         var site = run.Site;
         await Prepare.Lub(run);
-        var env = await Prepare.TcsEnv(run);
+        var env = new Dictionary<string, string?>();
         // It must work without a display
         env["DISPLAY"] = null;
         env["WAYLAND_DISPLAY"] = null;
@@ -116,81 +111,5 @@ public static class DevTools
 
         var missing = await Check(Path.Combine(work, "missing", "Missing.csproj"));
         run.Check(missing.ExitCode == 1, "a missing entry should exit 1, got " + missing.ExitCode);
-    }
-
-    /// <summary>The `tcs vm --watch` that `lub &lt;Entry&gt;.csproj` starts does not remain after lub ends.
-    /// tcs is started in 2 ways: directly (as the tcs of the release kit is), and by `dotnet run` with tcs as its child.
-    /// lub ends in 2 ways: by itself after a capture, and killed at once (SIGKILL, or TerminateProcess on Windows).
-    /// The processes are found by the name of the entry class in their command lines.</summary>
-    private static async Task ProcessCleanup(Run run, string launcher, string how)
-    {
-        var site = run.Site;
-        await Prepare.Lub(run);
-        var tcs = await Prepare.TcsEnv(run);
-        string token = "TcsCleanup" + Guid.NewGuid().ToString("N");
-        var dir = Path.Combine(run.Temp, token);
-        Write(Path.Combine(dir, token + ".csproj"), "");
-        Write(Path.Combine(dir, token + ".cs"), $$"""
-            using Lub;
-
-            public static class {{token}}
-            {
-                public static void OnInit()
-                {
-                    App.Config(new ConfigOpts { Width = 64, Height = 64 });
-                }
-
-                public static void OnFrame(float dt)
-                {
-                }
-            }
-            """);
-        // Without LUB_TCS, lub starts the tcs of the checkout with dotnet run
-        var env = new Dictionary<string, string?> { ["LUB_TCS"] = launcher == "direct" ? tcs["LUB_TCS"] : null };
-        // Killed at once, lub gets no capture, so that it does not end by itself
-        string[] capture = how == "exit" ? ["--capture", Path.Combine(dir, "out.png"), "--capture-frame", "5", "--fixed-dt", CsRuntime.FixedDt] : [];
-        // The pair the tests draw with here (WARP on Windows, whose CI has no GPU)
-        var lub = run.Start(site.Lub, run.GameArgs([Path.Combine(dir, token + ".csproj"), "--headless", .. capture], null), env);
-        if (how == "kill")
-        {
-            // The first output tcs writes: once it is there, tcs is running
-            var module = Path.Combine(dir, ".lub", token + ".tcsb");
-            for (int i = 0; i < 1800 && !File.Exists(module) && lub.Running; i++) await Task.Delay(100);
-            run.Check(File.Exists(module) && lub.Running, "lub ended before tcs wrote its output");
-            lub.Kill();
-            await lub.Wait(TimeSpan.FromSeconds(30));
-        }
-        else if (!await lub.Wait(TimeSpan.FromMinutes(3)))
-        {
-            lub.Kill();
-            run.Fail("lub did not exit");
-        }
-        string left = "";
-        for (int i = 0; i < 20; i++)
-        {
-            left = await ProcessesWith(run, token);
-            if (left == "") break;
-            await Task.Delay(500);
-        }
-        if (left == "") return;
-        foreach (var line in left.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-        {
-            if (!int.TryParse(line.TrimStart().Split(' ')[0], out int pid)) continue;
-            try { System.Diagnostics.Process.GetProcessById(pid).Kill(); } catch (Exception e) when (e is ArgumentException or InvalidOperationException) { }
-        }
-        run.Fail("still running after lub ended:\n" + left);
-    }
-
-    /// <summary>Lines of `<pid> <command line>` of the processes whose command line contains the text (not counting the one that lists them).</summary>
-    private static async Task<string> ProcessesWith(Run run, string text)
-    {
-        if (run.Site.Windows)
-        {
-            var listed = await run.Exec("powershell", ["-NoProfile", "-Command",
-                $"Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -like '*{text}*' -and $_.ProcessId -ne $PID }} | ForEach-Object {{ '{{0}} {{1}}' -f $_.ProcessId, $_.CommandLine }}"]);
-            return string.Join("\n", listed.Text.Split('\n').Select(l => l.Trim('\r', ' ')).Where(l => l != ""));
-        }
-        var all = await run.Exec("ps", ["-axo", "pid=,command="]);
-        return string.Join("\n", all.Text.Split('\n').Where(l => l.Contains(text, StringComparison.Ordinal) && !l.Contains("ps -axo", StringComparison.Ordinal)));
     }
 }

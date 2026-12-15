@@ -44,14 +44,6 @@ bool tcs_host_tcsfiles_same_file(TcsString *a, TcsString *b) {
   return same != 0;
 }
 
-TcsString *tcs_host_tcsfiles_stamp(TcsString *path) {
-  char *name = tcs_files_cstring(path);
-  char stamp[96];
-  tcs_files_stamp(name, stamp);
-  free(name);
-  return tcs_files_string(stamp, strlen(stamp));
-}
-
 TcsString *tcs_host_tcsfiles_write_text(TcsString *path, TcsString *text) {
   char *name = tcs_files_cstring(path);
   char *failure = tcs_files_write(name, (const char *)text->data, text->length);

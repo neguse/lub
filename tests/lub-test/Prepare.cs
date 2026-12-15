@@ -22,9 +22,6 @@ public static class Prepare
         return ["dotnet", site.Path_("build-tcs", "tcs.dll").Replace('\\', '/')];
     }
 
-    /// <summary>The environment for programs that start tcs themselves (lub, the scripts): LUB_TCS is the one name for "the tcs to use".</summary>
-    public static async Task<Dictionary<string, string?>> TcsEnv(Run run) => new() { ["LUB_TCS"] = string.Join(" ", await Tcs(run)) };
-
     /// <summary>The inputs of a C# program given to lub as a directory: every .cs under it (not in bin, obj or hidden directories), then the implementation sources of cs-lib
     /// (the same convention as the lub CLI). Paths are relative to the repo root, in a fixed order.</summary>
     public static List<string> Sources(Site site, string directory)

@@ -1,6 +1,6 @@
 namespace LubTest.Tests;
 
-/// <summary>The path where the tcs VM player runs from a .csproj (tests/vm/&lt;name&gt;/): tcs vm --watch, hot reload, OnBuildFailed, the inspection entries of apps opened with App.Use, native extensions.
+/// <summary>The path where the tcs VM player runs from a .csproj (tests/vm/&lt;name&gt;/): the build on the compiler thread, hot reload, OnBuildFailed, the inspection entries of apps opened with App.Use, native extensions.
 /// A test rewrites its files, so it is copied to a temporary directory and run there.
 /// If the test has an `env` file, its lines (NAME=VALUE) are added to the environment, and with a `backend` file it draws with that backend (Run.DirBackend).
 /// With expect.txt the run must exit with 0 and each of its lines must appear in the output; with expect-crash.txt the run must fail and each of its lines must appear.</summary>
@@ -33,7 +33,7 @@ public static class VmProjects
             await run.Must(Environment.GetEnvironmentVariable("CC") ?? "cc",
                 ["-shared", "-fPIC", "-O2", "-I" + site.Path_("include"), "-I" + site.Path_("src", "tcs-vm"), c, "-o", stem + ".so"]);
         }
-        var env = await Prepare.TcsEnv(run);
+        var env = new Dictionary<string, string?>();
         env["GAME_CS"] = Path.Combine(game, "Game.cs");
         env["LUB_CS_LIB"] = site.Path_("cs-lib");
         var envFile = Path.Combine(dir, "env");

@@ -25,7 +25,6 @@
 
 #include "files_tcs.c"
 
-#include <time.h>
 #ifdef _WIN32
 #include <fcntl.h>
 #endif
@@ -52,17 +51,6 @@ void tcs_host_cliprocess_err(TcsString *text) {
 }
 
 void tcs_host_cliprocess_flush(void) { fflush(stdout); }
-
-void tcs_host_cliprocess_sleep(int32_t milliseconds) {
-#ifdef _WIN32
-  Sleep((DWORD)milliseconds);
-#else
-  struct timespec ts;
-  ts.tv_sec = milliseconds / 1000;
-  ts.tv_nsec = (long)(milliseconds % 1000) * 1000000L;
-  nanosleep(&ts, NULL);
-#endif
-}
 
 /* If TCS_HEAP=1, print the maximum managed heap size between steps to stderr
  * (the gap between entries is a GC frame boundary) */

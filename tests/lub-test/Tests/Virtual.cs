@@ -6,7 +6,7 @@ namespace LubTest.Tests;
 
 /// <summary>`lub Game.csproj --virtual` (docs/manual/11-export-and-run.md): a run that a program drives by commands, that shows nothing, draws with the CPU device of the OS
 /// and keeps nothing. Each switch it names also works alone and wins over it. Runs of the same source directory at once share nothing and write nothing into it:
-/// the build, the saves and the temporary files of tcs go into the state directory (--state-dir, or a temporary one that goes when lub ends).
+/// the build and the saves go into the state directory (--state-dir, or a temporary one that goes when lub ends).
 /// A hook of the game that does not return ends lub with a failed answer, unless --debug, and --headless connects to no D-Bus.
 /// The platform's user data directory and the temporary directory point into the test's own, so a failure cannot write into the real ones.</summary>
 public static class Virtual
@@ -22,8 +22,7 @@ public static class Virtual
         yield return new Test("virtual.hang", Labels, Hang);
         yield return new Test("virtual.hang-debug", Labels, HangDebug);
         yield return new Test("virtual.hang-abandoned", Labels, HangAbandoned);
-        // The slow tcs is a shell script
-        if (!site.Windows) yield return new Test("virtual.slow-first-build", Labels, SlowFirstBuild);
+        yield return new Test("virtual.slow-first-build", Labels, SlowFirstBuild);
         if (site.Linux) yield return new Test("virtual.headless-bus", Labels, HeadlessBus);
     }
 
@@ -34,7 +33,7 @@ public static class Virtual
     private static async Task<Scratch> Prepare_(Run run)
     {
         await Prepare.Lub(run);
-        var env = await Prepare.TcsEnv(run);
+        var env = new Dictionary<string, string?>();
         env["LUB_CS_LIB"] = run.Site.Path_("cs-lib");
         var tmp = Path.Combine(run.Temp, "tmp");
         var data = Path.Combine(run.Temp, "data");
@@ -290,7 +289,7 @@ public static class Virtual
     }
 
     /// <summary>A frame that never ends: lub answers the run with a failure that names the hook, ends with 1 within the 10 seconds and a little,
-    /// removes its temporary state directory, and its tcs child does not outlive it.</summary>
+    /// and removes its temporary state directory.</summary>
     private static async Task Hang(Run run)
     {
         var scratch = await Prepare_(run);
@@ -311,34 +310,11 @@ public static class Virtual
             run.Check(code == 1, "lub exited with " + code);
             run.Check(lub.Stderr.Contains("lub: OnFrame has not returned in 10 seconds", StringComparison.Ordinal), "no line on stderr names the hook");
             Empty(run, scratch.Tmp, "the temporary directory after lub ended");
-            // The tcs child builds into the state directory, which was under scratch.Tmp
-            if (OperatingSystem.IsLinux())
-            {
-                var until = DateTime.UtcNow + TimeSpan.FromSeconds(5);
-                while (Children(scratch.Tmp).Count > 0 && DateTime.UtcNow < until) await Task.Delay(100);
-                run.Check(Children(scratch.Tmp).Count == 0, "the tcs child outlived lub: " + string.Join(", ", Children(scratch.Tmp)));
-            }
         }
         finally
         {
             lub.Kill();
         }
-    }
-
-    /// <summary>The processes whose command line names a path under dir (Linux).</summary>
-    private static List<string> Children(string dir)
-    {
-        var found = new List<string>();
-        foreach (var proc in Directory.GetDirectories("/proc"))
-        {
-            try
-            {
-                var cmdline = File.ReadAllText(Path.Combine(proc, "cmdline")).Replace('\0', ' ');
-                if (cmdline.Contains(dir, StringComparison.Ordinal)) found.Add(Path.GetFileName(proc) + ": " + cmdline);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        }
-        return found;
     }
 
     /// <summary>With --debug a hook may take as long as it takes: the frame that never ends is not answered, and lub still runs, past the 10 seconds.</summary>
@@ -389,22 +365,29 @@ public static class Virtual
         }
     }
 
-    /// <summary>A first build that takes longer than the 10 seconds is not a hook: the game starts after it and answers.</summary>
+    /// <summary>A game whose first build passes only after the 10 seconds: waiting for it is not a hook, so the game starts then and answers.
+    /// The first build has errors, and the fix is saved 12 seconds after lub started.</summary>
     private static async Task SlowFirstBuild(Run run)
     {
         var scratch = await Prepare_(run);
         var dir = Probe(run, "probe");
-        var slow = Path.Combine(run.Temp, "slow-tcs.sh");
-        File.WriteAllText(slow, "#!/bin/sh\nsleep 12\nexec " + scratch.Env["LUB_TCS"] + " \"$@\"\n");
-        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(slow, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        var env = new Dictionary<string, string?>(scratch.Env) { ["LUB_TCS"] = slow };
-        var lub = run.Control(run.Site.Lub, ["Probe.csproj"], env, dir);
+        var source = Path.Combine(dir, "Probe.cs");
+        var good = File.ReadAllText(source);
+        File.WriteAllText(source, good + "\npublic static class Broken { static int x = ; }\n");
+        var lub = run.Control(run.Site.Lub, ["Probe.csproj"], scratch.Env, dir);
         try
         {
             var took = Stopwatch.StartNew();
-            var answer = await lub.Must("""{"cmd":"run","frames":1}""", TimeSpan.FromMinutes(5));
-            run.Log($"the first run was answered after {took.Elapsed.TotalSeconds:F3} s");
-            run.Check(took.Elapsed >= TimeSpan.FromSeconds(12) && Control.Frame(answer) == 1, $"the first run: {answer.ToJsonString()} after {took.Elapsed}");
+            var first = await lub.Send("""{"cmd":"run","frames":1}""", TimeSpan.FromMinutes(5));
+            run.Check(first["ok"]!.GetValue<bool>() == false, "the first run, before a build passed: " + first.ToJsonString());
+            var rest = TimeSpan.FromSeconds(12) - took.Elapsed;
+            if (rest > TimeSpan.Zero) await Task.Delay(rest);
+            File.WriteAllText(source, good);
+            var reload = await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(5));
+            run.Check(reload["reload"]?.GetValue<string>() == "restarted", "the fixed build: " + reload.ToJsonString());
+            var answer = await lub.Must("""{"cmd":"run","frames":1}""");
+            run.Log($"the game started and ran a frame after {took.Elapsed.TotalSeconds:F3} s");
+            run.Check(took.Elapsed >= TimeSpan.FromSeconds(12) && Control.Frame(answer) == 1, $"the first frame: {answer.ToJsonString()} after {took.Elapsed}");
             await lub.Must("""{"cmd":"quit"}""");
             run.Check(await lub.Exit(TimeSpan.FromMinutes(1)) == 0, "lub did not exit with 0");
         }

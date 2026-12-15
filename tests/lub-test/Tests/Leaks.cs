@@ -34,7 +34,7 @@ public static class Leaks
         var site = run.Site;
         await Prepare.Lub(run);
         int frames = site.LeakFrames;
-        var env = await Prepare.TcsEnv(run);
+        var env = new Dictionary<string, string?>();
         env["SDL_ASSERT"] = "abort";
         // Ten lines of statistics over the run
         env["LUB_GPU_STATS_EVERY"] = Math.Max(1, frames / 10).ToString();

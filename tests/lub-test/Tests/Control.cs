@@ -52,7 +52,7 @@ public static class Control
         var source = Path.Combine(dir, "Game.cs");
         var original = File.ReadAllText(source);
 
-        var env = await Prepare.TcsEnv(run);
+        var env = new Dictionary<string, string?>();
         env["LUB_CS_LIB"] = site.Path_("cs-lib");
         var lub = run.Control(site.Lub, ["Game.csproj"], env, dir);
         try
@@ -162,7 +162,7 @@ public static class Control
         File.WriteAllText(source, File.ReadAllText(source)
             .Replace("t = t + dt;", "t = Sys.Seconds();\n        Console.WriteLine(\"seconds=\" + t);")
             .Replace("App.Config(new ConfigOpts { Width = 1280, Height = 720 });", "App.Config(new ConfigOpts { Width = 1280, Height = 720 });\n        Console.WriteLine(\"seconds=\" + Sys.Seconds());"));
-        var env = await Prepare.TcsEnv(run);
+        var env = new Dictionary<string, string?>();
         env["LUB_CS_LIB"] = site.Path_("cs-lib");
         foreach (var (key, value) in extraEnv ?? []) env[key] = value;
         var lub = run.Control(site.Lub, ["Game.csproj", "--fixed-dt", FixedDt], env, dir);
@@ -195,7 +195,7 @@ public static class Control
                 + "    public static void OnEvent(EventData e)\n    {\n        if (e.Kind == EventKind.MouseMotion) Console.WriteLine(\"move \" + e.Dx + \",\" + e.Dy);\n    }\n\n"
                 + "    public static void OnInit()");
         File.WriteAllText(source, original);
-        var env = await Prepare.TcsEnv(run);
+        var env = new Dictionary<string, string?>();
         env["LUB_CS_LIB"] = site.Path_("cs-lib");
         var limit = TimeSpan.FromSeconds(30);
 
@@ -447,7 +447,7 @@ public static class Control
     {
         await Prepare.Lub(run);
         var site = run.Site;
-        var env = await Prepare.TcsEnv(run);
+        var env = new Dictionary<string, string?>();
         env["LUB_CS_LIB"] = site.Path_("cs-lib");
 
         var dir = Path.Combine(run.Temp, "game");
@@ -623,7 +623,7 @@ public static class Control
         var bird = Path.Combine(dir, "flappy", "Bird.cs");
         var original = File.ReadAllText(bird);
 
-        var env = await Prepare.TcsEnv(run);
+        var env = new Dictionary<string, string?>();
         env["LUB_CS_LIB"] = site.Path_("cs-lib");
         env["LIDER_GAME"] = Path.Combine(dir, "flappy", "Flappy.csproj");
         env["LIDER_HOME"] = site.Path_("lider");

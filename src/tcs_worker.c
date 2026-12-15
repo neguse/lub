@@ -264,9 +264,9 @@ static void reply_frames(TcsWatch *w, const char *reply) {
     SDL_RemovePath(w->batch);
     if (!batch) {
       char why[600];
-      int n = SDL_snprintf(why, sizeof why, "the diff could not be read: %s\n",
-                           SDL_GetError());
-      push_frame(w, TCS_FRAME_RESTART_REQUIRED, why, (size_t)n);
+      SDL_snprintf(why, sizeof why, "the diff could not be read: %s\n",
+                   SDL_GetError());
+      push_frame(w, TCS_FRAME_RESTART_REQUIRED, why, SDL_strlen(why));
     } else {
       if (notes.len)
         push_frame(w, TCS_FRAME_RELOAD_NOTES, notes.p, notes.len);
@@ -277,8 +277,7 @@ static void reply_frames(TcsWatch *w, const char *reply) {
     push_frame(w, TCS_FRAME_RESTART_REQUIRED, reasons.p ? reasons.p : "",
                reasons.len);
   } else {
-    // The player waits for the reload to end, so the diagnostics go to the
-    // log as well as to the player
+    // The diagnostics go to the log too, where the tcs CLI writes them
     SDL_Log("tcs: %.*s", errors.len ? (int)errors.len - 1 : 16,
             errors.len ? errors.p : "the build failed");
     push_frame(w, TCS_FRAME_BUILD_FAILED, errors.p ? errors.p : "", errors.len);

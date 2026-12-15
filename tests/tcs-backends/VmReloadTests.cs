@@ -182,7 +182,7 @@ public class VmReloadTests
     public void Session_ReturnsModuleThenBatchesAndKeepsTheLastGoodBuild()
     {
         if (!Backends.VmEnabled) return;
-        // Incremental session (VmSession) used by the web worker and tcs vm --watch
+        // Incremental session (VmSession) used by the web worker and the sessions of Sessions.cs
         var session = new TinyCs.Vm.VmSession(null, ["Game.*"], []);
         const string v1 = Header + "public static class Game { static int n; public static void Frame() { n++; } public static void Report() { Console.WriteLine(\"v1 \" + n); } }";
         const string bad = Header + "public static class Game { static int n; public static void Frame() { n++ } }";

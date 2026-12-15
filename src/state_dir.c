@@ -154,19 +154,6 @@ bool state_dir_open(const char *dir) {
 
 const char *state_dir(void) { return g_open ? g_dir : NULL; }
 
-bool state_dir_sub(const char *sub, char *out, size_t cap) {
-  int n = SDL_snprintf(out, cap, "%s/%s", g_dir, sub);
-  if (!g_open || n <= 0 || (size_t)n >= cap) {
-    SDL_Log("lub: the state directory has no room for %s", sub);
-    return false;
-  }
-  if (!SDL_CreateDirectory(out)) {
-    SDL_Log("lub: cannot create %s: %s", out, SDL_GetError());
-    return false;
-  }
-  return true;
-}
-
 void state_dir_close(void) {
   bool temporary = g_open && g_temporary;
   g_open = g_temporary = false;

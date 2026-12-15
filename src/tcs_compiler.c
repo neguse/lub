@@ -64,9 +64,6 @@ void tcs_host_cliprocess_err(TcsString *text) {
 
 void tcs_host_cliprocess_flush(void) { fflush(stdout); }
 
-// Only `tcs vm --watch` sleeps, and nothing here runs it
-void tcs_host_cliprocess_sleep(int32_t milliseconds) { (void)milliseconds; }
-
 // The runtime prints the kind to stderr before calling this. Jumping back to
 // the request leaves the C# stack of the fault behind; tcs_lib_unwind then
 // resets it before the next entry

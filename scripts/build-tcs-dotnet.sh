@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the .NET tcs (src/tcs) into build-tcs/ and prints the command that starts it.
 #   export LUB_TCS="$(scripts/build-tcs-dotnet.sh)"
-# LUB_TCS is the one name for "the tcs to use": lub reads it (src/tcs_build.c), and so does scripts/tcs.sh.
+# LUB_TCS is the one name for "the tcs to use" of the scripts (scripts/tcs.sh), and so of the lub build, which converts tcs to C with it.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 # A native program cannot read an MSYS path
