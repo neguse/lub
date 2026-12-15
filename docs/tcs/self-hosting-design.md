@@ -40,7 +40,9 @@ tcs/
     TypeFacts.cs         型の述語 (種類、何を持つか、値をなす member)。binder、lowering、export が聞く
     Identity.cs          entity (namespace、型、member、閉じた instance) の identity (EntityId)。宣言から Identity の関数が決める
     Signatures.cs        宣言の行の hash (Sig): 宣言を名指す body がそこから読むもの (kind、flag、名前、signature の型の identity。型は各 member の identity と Sig も)。bound body の hash が、名指す symbol ごとに入れる
-    Declarer.cs          宣言の表、型の解決、host (--ref) の名前
+    DeclaredProgram.cs   宣言した program (Compilation): file とその syntax、symbol table、診断、host の名前の使い道。Declare が作り、binder が読む
+    TypeNames.cs         scope (TypeScope) と、そこに書いた型の名前の解決。Declare が signature の、binder が body の型を解決する
+    Declarer.cs          宣言の表、host (--ref) の名前
     Builtins.cs          BCL と TinySystem の member の表。runtime の操作である member は BuiltinTable の行を持つ。数の書式と string.Join の要素の扱い
     BclCatalog.cs        .NET の参照アセンブリにある BCL の型と member の名前 (生成物)
     Binder.cs            宣言を辿り、body を 1 つずつ bound tree に bind する。binder の部品が共有する状態は BinderState.cs、bind した body の表は Bodies.cs
@@ -52,7 +54,7 @@ tcs/
     BodySummary.cs       body の要約: 使う generic な entity と type parameter (位置と一緒に)、entry の Main を名指すか、GC.Collect を呼ぶか。assemble が木を読まずに要る instance を集めるためのもので、木の hash (BoundBody.Bound) と同じく必要なときだけ作る
     LocalFacts.cs        body の bind の終わりに、local と lambda に番号と、何が書くか (式の途中で書かれる、別の lambda が書く) を書く。order の pass が読む
     Constants.cs         literal の値と constant folding
-    Subset.cs            subset が C# から外すものを、型と symbol についての述語にしたもの (struct の boxing、値で比べる key、double を持つ型など)。binder が聞く
+    Subset.cs            subset が C# から外すものを、型と symbol についての述語にしたもの (struct の boxing、値で比べる key、double を持つ型、宣言できる operator など)。Declare と binder が聞く
     Bound.cs、BoundTypes.cs  bound tree (1 つの body を、symbol と型で表した木。syntax の形を持たない) と、bound node を作るときに聞く型の述語。Bound.cs の record が木の定義で、各 kind が持てる stage (binder、instantiate、pattern、order、copy の出口) も record の前の行に書く。BoundNodes.cs (node の子の列挙、子が変わらなければ同じ node を返す書き換え、木の hash、stage ごとの検査) は gen-boundnodes.py が Bound.cs から作る (古いとテスト tools.gen-boundnodes が落ちる)
     Reach.cs             bound tree の上で、制御が届くか (C# §13.2。文、break と continue、全体が定数の条件) を決める。body の終わりに届くかと、終わりに届く switch の section を返す。binder (lambda の戻り値の型の推論) と flow analysis が読む
     Flow.cs              bound tree の上の flow analysis。1 つの bound body を受け取り、local が代入済みかを評価の順にたどって、代入されていない local と out parameter (CS0165、CS0269、CS0177) と body の終わりの事実を値で返す

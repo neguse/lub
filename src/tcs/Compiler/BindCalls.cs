@@ -10,13 +10,13 @@ public sealed class CallBinder
 {
     private readonly BinderState _b;
     private readonly Compilation _c;
-    private readonly Declarer _d;
+    private readonly TypeNames _names;
 
     public CallBinder(BinderState b)
     {
         _b = b;
         _c = b.C;
-        _d = b.D;
+        _names = b.TypeNames;
     }
 
     private void Error(string code, string message, Syntax at) => _b.Error(code, message, at);
@@ -241,7 +241,7 @@ public sealed class CallBinder
             if (HasInvocable(t.Lookup("nameof"), false)) return false;
             t = t.Outer;
         }
-        foreach (var usingType in _d.StaticUsingTypes(_b.Scope!))
+        foreach (var usingType in _names.StaticUsingTypes(_b.Scope!))
         {
             if (HasInvocable(usingType.Lookup("nameof"), true)) return false;
         }
@@ -448,7 +448,7 @@ public sealed class CallBinder
                 if (a is DeclPatternSyntax declaration)
                 {
                     bool isVar = declaration.Type is TypeNameSyntax named && named.Name == "var" && named.Args == null && named.Qualifier == null;
-                    args.Ops.Add(new Operand(null!, isVar ? null! : _d.ResolveType(declaration.Type, _b.Scope!), null));
+                    args.Ops.Add(new Operand(null!, isVar ? null! : _names.ResolveType(declaration.Type, _b.Scope!), null));
                 }
                 else if (a is ExprSyntax target) args.Ops.Add(_b.Lvalues.Target(target));
                 // `out _`

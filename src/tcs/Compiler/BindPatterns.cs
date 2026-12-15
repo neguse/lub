@@ -69,13 +69,13 @@ public sealed class PatternBinder
 {
     private readonly BinderState _b;
     private readonly Compilation _c;
-    private readonly Declarer _d;
+    private readonly TypeNames _names;
 
     public PatternBinder(BinderState b)
     {
         _b = b;
         _c = b.C;
-        _d = b.D;
+        _names = b.TypeNames;
     }
 
     private void Error(string code, string message, Syntax at) => _b.Error(code, message, at);
@@ -177,7 +177,7 @@ public sealed class PatternBinder
     private bool TryResolveTypeQuiet(TypeSyntax typeNode, out TypeSym t)
     {
         int save = _c.Diags.Items.Count;
-        t = _d.ResolveType(typeNode, _b.Scope!);
+        t = _names.ResolveType(typeNode, _b.Scope!);
         if (_c.Diags.Items.Count > save || t.IsError)
         {
             _c.Diags.Truncate(save);
@@ -272,7 +272,7 @@ public sealed class PatternBinder
                 }
             case DeclPatternSyntax decl:
                 {
-                    var t = _d.ResolveType(decl.Type, _b.Scope!);
+                    var t = _names.ResolveType(decl.Type, _b.Scope!);
                     CheckNullableTestType(decl.Type, t, false);
                     CheckTypeTest(input, t, p);
                     var l = new LocalSym(decl.Name, t);
@@ -335,7 +335,7 @@ public sealed class PatternBinder
                     var t = input;
                     if (property.Type != null)
                     {
-                        t = _d.ResolveType(property.Type, _b.Scope!);
+                        t = _names.ResolveType(property.Type, _b.Scope!);
                         CheckNullableTestType(property.Type, t, false);
                         CheckTypeTest(input, t, p);
                     }

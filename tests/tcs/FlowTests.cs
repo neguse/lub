@@ -587,20 +587,20 @@ public class FlowTests
         }
         """;
 
-    private static (List<Diagnostic> Reported, Compilation Declarations) Compiled(string source)
+    private static (List<Diagnostic> Reported, Session Declarations) Compiled(string source)
     {
         var inputs = new TcsInputs();
         inputs.Source("p.cs", source);
         var session = new Session("") { KeepDeclarations = true };
         inputs.AddTo(session);
         var reported = session.Compile().Diagnostics;
-        return (reported, session.Declarations!);
+        return (reported, session);
     }
 
-    private static BoundBody BodyOf(Compilation c, string member)
+    private static BoundBody BodyOf(Session c, string member)
     {
-        var m = c.Types.Single(t => t.Name == "P").Members.Single(x => x.Name == member);
-        return (member == "G" ? c.Bodies.Getter(m) : c.Bodies.Body(m))!;
+        var m = c.Declarations!.Types.Single(t => t.Name == "P").Members.Single(x => x.Name == member);
+        return (member == "G" ? c.Bodies!.Getter(m) : c.Bodies!.Body(m))!;
     }
 
     // What the analysis of a body gives: the code of each diagnostic (with its position in the body and its message when detailed),

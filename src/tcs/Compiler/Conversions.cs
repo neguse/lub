@@ -134,7 +134,7 @@ public sealed class Conversions
     private bool ThroughRefused(TypeSym from, TypeSym to) => TypeFacts.ConvertsThroughRefused(from, to) || OfExplicitImplementation(from) || OfExplicitImplementation(to);
 
     private bool OfExplicitImplementation(TypeSym t) =>
-        t.Kind == TypeKind.TypeParam && t.IsMethodParam && _b.Member != null && _c.DeclOf(_b.Member) is MethodSyntax m && Declarer.IsExplicitImplementation(m);
+        t.Kind == TypeKind.TypeParam && t.IsMethodParam && _b.Member != null && _c.DeclOf(_b.Member) is MethodSyntax m && m.Name.Contains(".");
 
     // Tuples with the same number of elements, each implicitly convertible
     public bool IsTupleElementConvertible(TypeSym from, TypeSym to)

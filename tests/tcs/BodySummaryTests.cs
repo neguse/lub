@@ -27,7 +27,7 @@ public class BodySummaryTests
         }
         """;
 
-    private static Compilation Bound(string program)
+    private static Session Bound(string program)
     {
         var inputs = new TcsInputs();
         inputs.Source("p.cs", program);
@@ -35,10 +35,10 @@ public class BodySummaryTests
         inputs.AddTo(session);
         var result = session.Compile();
         Assert.True(result.Ok, string.Join("\n", result.Diagnostics));
-        return session.Declarations!;
+        return session;
     }
 
-    private static BoundBody Body(Compilation c, string name) => c.Bodies.Body(c.Types.Single(t => t.Name == "P").Members.Single(m => m.Name == name))!;
+    private static BoundBody Body(Session c, string name) => c.Bodies!.Body(c.Declarations!.Types.Single(t => t.Name == "P").Members.Single(m => m.Name == name))!;
 
     private static List<Type> Kinds(BoundBody body) => body.Summary()!.Uses.Select(u => u.GetType()).Distinct().ToList();
 
@@ -110,7 +110,7 @@ public class BodySummaryTests
     }
 
     // tcs itself, bound
-    private static Compilation BoundTcs()
+    private static Session BoundTcs()
     {
         var inputs = new TcsInputs();
         inputs.ReferenceFile(Path.Combine(TestRepo.Root, "src/tcs/Api/TcsFiles.cs"));
@@ -127,14 +127,14 @@ public class BodySummaryTests
         session.KeepDeclarations = true;
         var result = session.Compile();
         Assert.True(result.Ok, string.Join("\n", result.Diagnostics.Take(5)));
-        return session.Declarations!;
+        return session;
     }
 
     // The hash of the tree and of the summary of each body, by the identity of the method it is the body of
-    private static Dictionary<string, string> Hashes(Compilation c)
+    private static Dictionary<string, string> Hashes(Session c)
     {
         var r = new Dictionary<string, string>();
-        foreach (var kv in c.Bodies.Of)
+        foreach (var kv in c.Bodies!.Of)
         {
             if (kv.Key.Id == null || kv.Value.Block == null) continue;
             r[kv.Key.Id.Hash.Key()] = kv.Value.Bound().Key() + " " + kv.Value.Summary()!.UsesHash.Key();

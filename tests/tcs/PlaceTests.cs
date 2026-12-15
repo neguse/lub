@@ -16,7 +16,7 @@ public class PlaceTests
         }
         """;
 
-    private static Compilation Bound(string program)
+    private static Session Bound(string program)
     {
         var inputs = new TcsInputs();
         inputs.Source("p.cs", program);
@@ -24,10 +24,10 @@ public class PlaceTests
         inputs.AddTo(session);
         var result = session.Compile();
         Assert.True(result.Ok, string.Join("\n", result.Diagnostics));
-        return session.Declarations!;
+        return session;
     }
 
-    private static BoundBlock Body(Compilation c, string type, string name) => c.Bodies.Body(c.Types.Single(t => t.Name == type).Members.Single(m => m.Name == name))!.Block!;
+    private static BoundBlock Body(Session c, string type, string name) => c.Bodies!.Body(c.Declarations!.Types.Single(t => t.Name == type).Members.Single(m => m.Name == name))!.Block!;
 
     private static List<object> Nodes(object root)
     {

@@ -571,7 +571,7 @@ public sealed class Overloads
                 if (accepts) return group;
             }
             if (level == "") break;
-            level = Declarer.ParentNamespace(level);
+            level = TypeNames.ParentNamespace(level);
         }
         return visible;
     }
@@ -596,7 +596,7 @@ public sealed class Overloads
         {
             if (cur == ns) return true;
             if (cur == "") break;
-            cur = Declarer.ParentNamespace(cur);
+            cur = TypeNames.ParentNamespace(cur);
         }
         foreach (var u in _b.Scope.Usings)
         {
