@@ -161,6 +161,36 @@ public class DiagnosticOrderTests
                 "(5,29): error CS1001: Identifier expected",
             ]
         },
+        // Malformed text the parser reads on as Roslyn does, reported where Roslyn reports it and nothing after it: a type whose `>` is missing before the name it
+        // declares, an argument list whose `,` is missing, a case label outside a switch (reported after the token before it), an object initializer whose member
+        // has no name, and a predefined type that is not the receiver of a member
+        {
+            """
+            using System.Collections.Generic;
+            public class C { public int A; }
+            public static class P
+            {
+                static void Use(int a, int b) { }
+                public static void Main()
+                {
+                    List<int x = null;
+                    Use(1 2);
+                    int y = 1;
+                    case 1: y = 2;
+                    var c = new C { = 2 };
+                    var t = int;
+                    System.Console.WriteLine(x.Count + y + c.A);
+                }
+            }
+            """,
+            [
+                "(8,18): error CS1003: Syntax error, '>' expected",
+                "(9,15): error CS1003: Syntax error, ',' expected",
+                "(10,19): error CS1003: Syntax error, 'switch' expected",
+                "(12,25): error CS1525: Invalid expression term '='",
+                "(13,17): error CS1525: Invalid expression term 'int'",
+            ]
+        },
         // A body that is missing (the parameters stop before it) is not the body of a member declared without one
         {
             """

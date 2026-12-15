@@ -403,8 +403,9 @@ public sealed class NewBinder
                 }
                 if (member == null || member.Kind != SymKind.Field && member.Kind != SymKind.Property)
                 {
-                    // A member that a refused base of the type has: the initializer has no node, and is not reported (the base was)
-                    if (member == null && TypeFacts.HasRefusedBase(t)) _b.Fail("member " + set.Name + " of " + t.Name);
+                    // A member that a refused base of the type has, and one whose name the parser could not read: the initializer has no node,
+                    // and is not reported (the base and the name were)
+                    if (member == null && (TypeFacts.HasRefusedBase(t) || set.Name == "")) _b.Fail("member " + set.Name + " of " + t.Name);
                     else if (!t.IsError) Error("CS0117", "'" + t.Display() + "' does not contain a definition for '" + set.Name + "'", set);
                     _b.Exprs.Synthesize(set.Value);
                     continue;

@@ -121,9 +121,9 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
 - 誤りは診断に積んで読み進める (例外は無い)
 - token は file ごとに 1 つの並列の配列 (`TokenList`: 種類、開始、終了、読んだ text) に入る。trivia (空白、comment、directive) は token でない。補間文字列は、開始、文字列の部分、穴 (穴の開始、式の token、穴の終わりの `End`、書式)、終わりの token の列になる
 - 構文木は family の interface (`ExprSyntax`、`StmtSyntax`、`TypeSyntax`、`PatternSyntax`、`MemberSyntax`) と種類ごとの record で、`Syntax.cs` がその定義である。node は位置を token の番号 (`First`、`Last`) で持ち、file を持たない。名前、演算子、literal の値は読んだ text として持つ。束縛の結果は持たない
-- parse は source の text だけの関数で、`SyntaxFile` (token、木、宣言の一覧、診断) を作る。file の役割 (--ref、library) は読まない。サブセットの外の形の報告は別に持ち、session が --ref の file では報告しない
+- parse は source の text だけの関数で、`SyntaxFile` (token、木、宣言の一覧、診断) を作る。file の役割 (--ref、library) は読まない
 - 宣言の signature と body は token の hash (`SyntaxFile.SigHash`、`BodyHash`) を持つ。token の種類と書いたままの text の hash で、位置と trivia を入れないので、空白と comment の編集はどの hash も変えない (`>` `>` と `?` `[` が接しているかは parser の読み方を変えるので入れる)。hash は求められたときに作る
-- サブセットの外の構文 (try / throw、goto、local function など) も読み、TCS1001 で報告する。読み飛ばした式と文は、報告したことを表す node (`Unsupported`) として残り、宣言と束縛を続けて中の API と構文を報告する。断った local function の名前は、その block の中で型が error の local である
+- parser は読める形を全部 node にし、誤った text だけを報告する。lexer は自分の表 (directive、literal の値の範囲) だけを断る。サブセットの外の構文 (try / throw、goto、local function、event、indexer、明示的な実装、ref の型など) を断るのは、その node を読む layer の表である: 宣言は Declarer、文と式と pattern は binder、書いた型は型の名前の解決。断った宣言と文と式も、宣言するものを宣言し、中の body と文と式を bind して、そこにある C# の誤りと断る形を報告する (木は持たない)。断った local function の名前は、その block の中で型が error の local である。parser が読めなかった式は `MissingSyntax` で、何も報告しない error である
 - C# の構文の誤りがある program は、宣言も束縛もしない。parser は読めなかった所の node を持たないので、名前、型、本体が欠けて、その欠けがまた報告されるためである
 
 ### 5.3 宣言と BCL の面
@@ -151,7 +151,7 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
   - binder は、C# の error (CSxxxx) なく bind できた body を覚えておき、全部を bind した後でその body を flow に渡し、返った診断を body の file の位置に置く。binder が C# の error を出した body と、binder が断った body は flow に渡らないので、flow の診断はその error を直した後に出る。generic な宣言の body は開いたまま 1 度だけ bind して検査する
   - lambda の戻り値の型の推論 (return の無い block の終わりに届くなら void) は、binder が flow を呼ばずに、その block の bound tree を Reach に聞く。flow も、switch の section が常に走るかと定数の条件の判断を Reach から読む
   - 代入済みかを決めるのは、ここだけである。struct と tuple の local は member ごとに代入できるので追わない (§9.3)
-- 準拠検査: 断る規則 (TCS1001、TCS1002) は、その形を読む所 (lexer、parser)、宣言する所 (Declarer)、bind する所 (binder) の表の、行が無いことである。宣言の形 (修飾子、member の種類、parameter の書き方、属性) は Declarer が、式と文の形は binder が決める。準拠の規則はこの compiler の 1 か所にあり、analyzer も同じ compiler を動かす
+- 準拠検査: 断る規則 (TCS1001、TCS1002) は、その形を読む所 (lexer の literal と directive)、宣言する所 (Declarer)、bind する所 (binder) の表の、行が無いことである。宣言の形 (修飾子、member の種類、parameter の書き方、属性) は Declarer が、式と文の形は binder が決める。準拠の規則はこの compiler の 1 か所にあり、analyzer も同じ compiler を動かす
 - 断る規則は `Refusal` (code、message、理由、止める出力) を作る。理由は C# の意味 (実装していない、.NET と動きが違う、C# が断る)、runtime の性質、自己 compile のどれかで、止める出力は VM、C、両方のどれかである。診断は止める出力を持ち、`tcs check` は全部を報告し、`tcs vm` と `tcs c` は自分を止める診断でだけ止まる。C の出力だけが持てない形 (`--ref` の型への型 test と cast、`--ref` の interface の実装、非 ASCII の識別子、entry の外の `GC.Collect()` と、それを書いた `Main` の呼び出し) は `tcs vm` を止めない
   - binder は、構文を束縛した所で、いま決めた型、symbol、operand からその所の表の行を引き、行が無ければ断る: operator は `OperatorBinder`、変換、cast、`as`、text と型の test は `Conversions`、pattern は `PatternBinder`、BCL の member の呼び出しは `CallBinder`、literal は `ExprBinder`、binder が決めた型が double を持つことは `BinderState.RefuseDouble`。型の決まった木を別に歩く pass は無い。型と symbol についての事実は `Subset.cs` の述語である
   - 文脈は束縛する所に渡る: `checked(...)` の中、text として書かれる値への変換、int / enum への cast の operand の uint の literal

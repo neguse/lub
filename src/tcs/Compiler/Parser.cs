@@ -4,13 +4,13 @@ using TinySystem.Text;
 namespace Tcs;
 
 // Recursive-descent parser. Errors are pushed as diagnostics and parsing continues (no exceptions).
-// A node is made once its children are read, from the index of its first token (first) to the token before the current one (Last)
+// A node is made once its children are read, from the index of its first token (first) to the token before the current one (Last).
+// Every form the parser can read is a node, and it reports only malformed text: what the subset leaves out is refused by the table of the layer that reads the node
+// (the declaration table, the binder's tables, the resolution of written types)
 public sealed class Parser
 {
     private readonly SourceFile _file;
     private readonly Diagnostics _diags;
-    // The forms of the text the subset does not have (SyntaxFile.Refused)
-    private readonly Diagnostics _refused = new Diagnostics();
     private readonly TokenList _t;
     private int _i;
     // The last token the parser reads: the End of the file, or the End of the interpolation hole being read
@@ -31,7 +31,7 @@ public sealed class Parser
         var diags = new Diagnostics();
         var p = new Parser(source, diags, Lexer.Tokens(source, diags));
         var root = p.CompilationUnit();
-        return new SyntaxFile(source, p._t, root, diags.Items, p._refused.Items);
+        return new SyntaxFile(source, p._t, root, diags.Items);
     }
 
     // ---- Token helpers ----
@@ -162,11 +162,6 @@ public sealed class Parser
     }
 
     private int _lastErrorPos = -1;
-
-    private void Unsupported(Refusal r, int pos)
-    {
-        _refused.Refuse(r, _file, pos);
-    }
 
     // The last token of the node being made: the token before the current one
     private int Last => _i - 1;
@@ -1279,6 +1274,11 @@ public sealed class Parser
                 if (!Accept(",")) break;
             }
             if (ok && IsP(">")) Advance();
+            // `List<int x = ...`: the `>` before the name of a declaration is missing. C# reads the type with its type arguments, and the declaration after it
+            else if (ok && IsIdent() && (IsPAt(1, "=") || IsPAt(1, ";") || IsPAt(1, ",")))
+            {
+                if (!speculative) Error("CS1003", "Syntax error, '>' expected");
+            }
             else ok = false;
             if (!ok)
             {
@@ -1408,6 +1408,10 @@ public sealed class Parser
                         var block = Block();
                         return new CheckedBlockSyntax(first, Last, isChecked, block);
                     }
+                case "case":
+                case "default":
+                    if (CurText == "default" && !IsPAt(1, ":")) break;
+                    return LabelOutsideSwitch();
                 case "const":
                     {
                         Advance();
@@ -1643,6 +1647,31 @@ public sealed class Parser
             j = After(j);
         }
         return false;
+    }
+
+    // `case e:` or `default:` outside a switch, which C# reads as a section of a switch whose `switch (...) {` is missing: reported where it would end,
+    // after the token before the label. The labels are read and dropped, and the statements after them are those of the block they are in
+    private EmptySyntax LabelOutsideSwitch()
+    {
+        int first = _i;
+        _diags.Error("CS1003", "Syntax error, 'switch' expected", _file, first > 0 ? _t.End[first - 1] : CurPos);
+        while (IsKw("case") || IsKw("default") && IsPAt(1, ":"))
+        {
+            if (AcceptKw("default"))
+            {
+                Expect(":");
+                continue;
+            }
+            Advance();
+            Pattern(PatternConstant.Conditional);
+            if (IsContextual("when"))
+            {
+                Advance();
+                Expression();
+            }
+            Expect(":");
+        }
+        return new EmptySyntax(first, Last);
     }
 
     // `try { } catch (T x) when (e) { } finally { }`
@@ -2627,7 +2656,13 @@ public sealed class Parser
         }
         if (IsPredefTypeName(k))
         {
-            // int.Parse etc.: a name
+            // A predefined type is an expression only as the receiver of a member (`int.Parse`): elsewhere it is no expression, as C# reads it
+            if (!IsPAt(1, ".") || k == "void")
+            {
+                Error("CS1525", "Invalid expression term '" + k + "'");
+                Advance();
+                return new MissingSyntax(first, Last);
+            }
             Advance();
             return new NameSyntax(first, Last, k, null, true);
         }
@@ -2760,7 +2795,8 @@ public sealed class Parser
     {
         int first = _i;
         Expect("{");
-        bool isObject = IsP("}") || IsIdent() && IsPAt(1, "=") || IsP("[");
+        // `{ = 2 }` is an object initializer whose first member has no name
+        bool isObject = IsP("}") || IsIdent() && IsPAt(1, "=") || IsP("[") || IsP("=");
         List<Syntax>? members = null;
         List<ExprSyntax>? elems = null;
         while (!IsP("}") && CurKind != TokenKind.End)
@@ -2779,7 +2815,10 @@ public sealed class Parser
                 }
                 else
                 {
-                    string name = ExpectIdent();
+                    // A member without its name (`= 2`) is no expression, as C# reads it: the assignment is read, and names no member
+                    string name = "";
+                    if (IsP("=")) Error("CS1525", "Invalid expression term '='");
+                    else name = ExpectIdent();
                     Expect("=");
                     var value = IsP("{") ? ObjectOrCollectionInitializer() : Expression();
                     members = Add(members, (Syntax)new MemberInitSyntax(m, Last, name, value));
@@ -2919,7 +2958,10 @@ public sealed class Parser
                     value = Expression();
                 }
                 args = Add(args, new ArgSyntax(first, Last, argName, mods, value));
-                if (!Accept(",")) break;
+                if (Accept(",")) continue;
+                // `Use(1 2)`: the `,` between two arguments is missing. C# reads the next argument after it
+                if (IsP(")") || _i == first || !CanStartExpression(CurKind, CurText)) break;
+                Error("CS1003", "Syntax error, ',' expected");
             }
         }
         Expect(")");

@@ -1467,6 +1467,12 @@ PREDICATES = [
     ("parse-pure", "parse は text だけの関数: file の役割を読まず、入力の source は書き換わらない", True,
      lambda: find(layer("ast"), r"\b(IsRef|IsLibrary)\b")
      + [f"SourceFile.{n} is not readonly" for n in FIELD.findall(class_body(COMPILER + "/Text.cs", "SourceFile"))]),
+    ("parser-reads-all", "parser は読める形を全部 node にし、誤った text だけを報告する。subset の外の形は node を読む layer の表 (宣言の表、binder の表、型の名前の解決) が断り、"
+     "lexer は自分の表 (preprocessor の directive、literal の値の範囲) だけを断る", True,
+     lambda: find(compiler("Parser.cs", "Syntax.cs", "SyntaxNodes.cs"), r"\bRefus")
+     + find(compiler("Lexer.cs"), r'\bRefusal\.(?!Syntax\b)\w+\(|\bnew\s+Refusal\b')
+     + find(compiler("Lexer.cs"), r'\bRefusal\.Syntax\("(?!preprocessor directive|NonAsciiCharLiteral|LoneSurrogateLiteral)', strings=True)
+     + test_named("TheParser_ReadsEveryFormTheTablesRefuse_AndReportsNothing")),
     ("syntax-hash", "AST は token の hash を持ち、空白と comment を足しても hash は変わらない", True,
      lambda: test_named("TriviaEdit_KeepsEverySyntaxHash") + test_named("TokenEdit_ChangesOnlyTheHashItIsIn")),
     ("declare-signatures", "symbol table は signature と layout を持ち、body を読まずに作る", True,
