@@ -73,16 +73,6 @@ public sealed class Parser
 
     private bool IsP(string s) => CurKind == TokenKind.Punct && CurText == s;
 
-    // `<...>(` (type arguments of a generic method)
-    private bool IsGenericMethodStart()
-    {
-        int save = _i;
-        SkipBalanced("<", ">");
-        bool r = IsP("(");
-        _i = save;
-        return r;
-    }
-
     private bool IsPredefTypeKeywordAt(int n)
     {
         int t = PeekTok(n);
@@ -575,7 +565,7 @@ public sealed class Parser
         while (!IsP("}") && CurKind != TokenKind.End)
         {
             int before = _i;
-            var m = Member(name, kind);
+            var m = Member(name);
             if (m != null) members = Add(members, m);
             if (_i == before)
             {
@@ -660,57 +650,156 @@ public sealed class Parser
         }
     }
 
-    // The rest of an indexer after `this`: its parameters, and its accessors or its expression body
-    private void SkipIndexer()
-    {
-        if (IsP("[")) SkipBalanced("[", "]");
-        if (IsP("{")) SkipBalanced("{", "}");
-        else
-        {
-            while (!IsP(";") && CurKind != TokenKind.End) Advance();
-            Accept(";");
-        }
-    }
-
-    // An event, from its type: the field form (`event D E;`, `event D A = x, B;`) or the form with an add / remove block (`event D E { ... }`, `event D I.E { ... }`).
-    // The names it declares are kept; its type, initial values and accessors are read and not kept. Null when it has no name
+    // An event, from its type: `event D A = x, B;` declares each name with its initial value, `event D E { add { } remove { } }` and `event D I.E { ... }`
+    // declare one, with its accessors. Null when its name is missing: the member is incomplete (Declared)
     private EventSyntax? Event(int lead, int head, int mods)
     {
-        Type();
-        List<string>? names = null;
-        while (IsIdent())
+        var type = Type();
+        var iface = ExplicitInterface();
+        var vars = new List<VarDeclaratorSyntax>();
+        int nameTok = _i;
+        string name = ExpectIdent();
+        AccessorSyntax? add = null;
+        AccessorSyntax? remove = null;
+        if (IsP("{"))
         {
-            string name = _t.Text[Advance()];
-            while (IsP(".") && IsIdentAt(1))
+            vars.Add(new VarDeclaratorSyntax(nameTok, Last, name, null));
+            Advance();
+            while (!IsP("}") && CurKind != TokenKind.End)
             {
+                Attributes();
+                int amods = Modifiers();
+                int accFirst = _i;
+                string keyword = CurText;
+                if (!IsContextual("add") && !IsContextual("remove"))
+                {
+                    Error("CS1055", "An add or remove accessor expected");
+                    Advance();
+                    continue;
+                }
                 Advance();
-                name = name + "." + _t.Text[Advance()];
+                var accBody = AccessorBody();
+                var acc = new AccessorSyntax(accFirst, Last, amods, keyword, accBody);
+                if (keyword == "add") add = acc;
+                else remove = acc;
             }
-            names = Add(names, name);
-            if (IsP("{"))
-            {
-                SkipBalanced("{", "}");
-                break;
-            }
-            while (!IsP(",") && !IsP(";") && !IsP("}") && CurKind != TokenKind.End)
-            {
-                if (IsP("(")) SkipBalanced("(", ")");
-                else if (IsP("{")) SkipBalanced("{", "}");
-                else Advance();
-            }
-            if (!Accept(",")) break;
+            Expect("}");
         }
-        Accept(";");
-        return names != null ? new EventSyntax(lead, Last, head, mods, names) : null;
+        else
+        {
+            ExprSyntax? init = null;
+            if (Accept("=")) init = VariableInitializer();
+            vars.Add(new VarDeclaratorSyntax(nameTok, Last, name, init));
+            while (Accept(","))
+            {
+                int v = _i;
+                string vName = ExpectIdent();
+                ExprSyntax? vInit = null;
+                if (Accept("=")) vInit = VariableInitializer();
+                vars.Add(new VarDeclaratorSyntax(v, Last, vName, vInit));
+            }
+            Expect(";");
+        }
+        return name != "" ? new EventSyntax(lead, Last, head, mods, type, iface, vars, add, remove) : null;
     }
 
-    // A member of the type ownerName of kind ownerKind (DeclKinds), or null for a member that is read and refused or is incomplete (Declared)
-    private MemberSyntax? Member(string ownerName, int ownerKind)
+    // The interface an explicit implementation names before the name of the member (`I.M`, `I<U>.F`, `A.I.M`, `I.this[...]`): the names before the last `.`.
+    // Null when the member names none
+    private TypeNameSyntax? ExplicitInterface()
+    {
+        if (!IsIdent() || !IsInterfaceName()) return null;
+        int first = _i;
+        TypeNameSyntax? iface = null;
+        while (true)
+        {
+            iface = SimpleTypeName(false, first, iface, false);
+            Advance();
+            if (IsKw("this") || !IsIdent() || !IsInterfaceName()) return iface;
+        }
+    }
+
+    // Whether the current name, with its type arguments, is followed by `.` and a name or `this`: it is a name of the interface an explicit implementation names
+    private bool IsInterfaceName()
+    {
+        int save = _i;
+        Advance();
+        if (IsP("<")) SkipBalanced("<", ">");
+        bool r = IsP(".") && (IsIdentAt(1) || IsKwAt(1, "this"));
+        _i = save;
+        return r;
+    }
+
+    // An indexer, from its `this` (iface: the interface an explicit implementation names): its parameters in brackets, and its accessors or its expression body,
+    // which is a get accessor whose body is the expression
+    private IndexerSyntax Indexer(int lead, int head, int mods, TypeSyntax type, TypeNameSyntax? iface)
+    {
+        int thisTok = Advance();
+        var ps = Params("[", "]");
+        AccessorSyntax? getter = null;
+        AccessorSyntax? setter = null;
+        if (Accept("=>"))
+        {
+            int getFirst = _i;
+            var value = Expression();
+            getter = new AccessorSyntax(getFirst, Last, 0, "get", new BodySyntax(value.First, value.Last, null, value));
+            Expect(";");
+        }
+        else PropertyAccessors(out getter, out setter);
+        return new IndexerSyntax(lead, Last, head, mods, thisTok, type, iface, ps, getter, setter);
+    }
+
+    // The accessors of a property or an indexer in braces: get, and set or init
+    private void PropertyAccessors(out AccessorSyntax? getter, out AccessorSyntax? setter)
+    {
+        getter = null;
+        setter = null;
+        Expect("{");
+        while (!IsP("}") && CurKind != TokenKind.End)
+        {
+            Attributes();
+            int amods = Modifiers();
+            int accFirst = _i;
+            string keyword = CurText;
+            bool isGet = IsContextual("get");
+            if (!isGet && !IsContextual("set") && !IsContextual("init"))
+            {
+                Error("CS1014", "A get or set accessor expected");
+                Advance();
+                continue;
+            }
+            Advance();
+            var accBody = AccessorBody();
+            var acc = new AccessorSyntax(accFirst, Last, amods, keyword, accBody);
+            if (isGet) getter = acc;
+            else setter = acc;
+        }
+        Expect("}");
+    }
+
+    // The body of an accessor after its keyword: a block, an expression body, or none (`;`)
+    private BodySyntax? AccessorBody()
+    {
+        if (IsP("{"))
+        {
+            var block = Block();
+            return new BodySyntax(block.First, block.Last, block, null);
+        }
+        if (Accept("=>"))
+        {
+            var arrow = Expression();
+            Expect(";");
+            return new BodySyntax(arrow.First, arrow.Last, null, arrow);
+        }
+        Expect(";");
+        return null;
+    }
+
+    // A member of the type ownerName, or null for a member that is incomplete (Declared)
+    private MemberSyntax? Member(string ownerName)
     {
         int lead = _i;
         var attrs = Attributes();
         int head = _i;
-        int pos = CurPos;
         int mods = Modifiers();
         if (IsTypeDeclStart() && !(IsKw("delegate") && IsPAt(1, "(")))
         {
@@ -754,12 +843,7 @@ public sealed class Parser
             var cbody = MethodBody();
             return new OperatorSyntax(lead, Last, head, mods, target, (mods & Mods.Implicit) != 0 ? "implicit" : "explicit", cps, cbody);
         }
-        if (mods != 0 && (mods & Mods.Event) != 0)
-        {
-            // Runtime: a delegate is one closure, with no multicast
-            Unsupported(Refusal.Syntax("EventDeclaration", Reason.Runtime), pos);
-            return Event(lead, head, mods);
-        }
+        if ((mods & Mods.Event) != 0) return Event(lead, head, mods);
         TypeSyntax type;
         if (IsKw("ref"))
         {
@@ -784,50 +868,13 @@ public sealed class Parser
             var body = MethodBody();
             return new OperatorSyntax(lead, Last, head, mods, type, op, ps, body);
         }
-        if (IsKw("this") && IsPAt(1, "["))
-        {
-            bool structOwner = ownerKind == DeclKinds.Struct || ownerKind == DeclKinds.RecordStruct;
-            Unsupported(Refusal.Syntax(structOwner ? "StructMember(IndexerDeclaration)" : "member: IndexerDeclaration", Reason.Semantic), CurPos);
-            Advance();
-            SkipIndexer();
-            return new IndexerSyntax(lead, Last, head, mods, "");
-        }
-        // Explicit interface implementation (I.M)
+        if (IsKw("this") && IsPAt(1, "[")) return Indexer(lead, head, mods, type, null);
+        // An explicit interface implementation (`I.M`) names the interface before the name of the member
+        var iface = ExplicitInterface();
+        if (iface != null && IsKw("this")) return Indexer(lead, head, mods, type, iface);
         int nameTok = _i;
-        int namePos = CurPos;
         // A member whose name is missing after its type is incomplete, as in C#: what follows is read as the member it would be, and it declares nothing (Declared)
         string memberName = ExpectIdent();
-        // The interface name may have qualifiers and type arguments (`I<U>.F`, `A.I.M`, `IDictionary<int, T>.this[...]`)
-        int ifaceSave = _i;
-        if (IsP("<"))
-        {
-            SkipBalanced("<", ">");
-            if (!IsP(".")) _i = ifaceSave;
-        }
-        if (IsP(".") && (IsIdentAt(1) || IsKwAt(1, "this")))
-        {
-            Unsupported(Refusal.Syntax("ExplicitInterfaceImplementation", Reason.Semantic), namePos);
-            string iface = memberName;
-            while (IsP(".") && (IsIdentAt(1) || IsKwAt(1, "this")))
-            {
-                Advance();
-                if (IsKw("this"))
-                {
-                    // An explicitly implemented indexer: the indexer of the interface it names
-                    Advance();
-                    SkipIndexer();
-                    return new IndexerSyntax(lead, Last, head, mods, iface);
-                }
-                memberName = ExpectIdent();
-                if (IsP("<") && !IsGenericMethodStart())
-                {
-                    SkipBalanced("<", ">");
-                }
-                if (IsP(".")) iface = iface + "." + memberName;
-            }
-            // Use a name that does not collide with an ordinary member of the same name (it cannot be used in calls; the declaration is outside the subset)
-            memberName = iface + "." + memberName;
-        }
         if (IsP("(") || IsP("<"))
         {
             List<TypeParamSyntax>? typeParams = null;
@@ -845,7 +892,7 @@ public sealed class Parser
             var ps = Params();
             var constraints = Constraints(typeParams);
             var body = MethodBody();
-            return Declared(memberName, new MethodSyntax(lead, Last, head, mods, attrs, type, memberName, typeParams, ps, constraints, body));
+            return Declared(memberName, new MethodSyntax(lead, Last, head, mods, attrs, type, iface, memberName, typeParams, ps, constraints, body));
         }
         if (IsP("{") || IsP("=>"))
         {
@@ -857,50 +904,16 @@ public sealed class Parser
                 var value = Expression();
                 var get = new AccessorSyntax(getFirst, Last, 0, "get", new BodySyntax(value.First, value.Last, null, value));
                 Expect(";");
-                return Declared(memberName, new PropertySyntax(lead, Last, head, mods, type, memberName, get, null, null, true));
+                return Declared(memberName, new PropertySyntax(lead, Last, head, mods, type, iface, memberName, get, null, null, true));
             }
-            AccessorSyntax? getter = null;
-            AccessorSyntax? setter = null;
-            Advance();
-            while (!IsP("}") && CurKind != TokenKind.End)
-            {
-                Attributes();
-                int amods = Modifiers();
-                int accFirst = _i;
-                string keyword = CurText;
-                bool isGet = IsContextual("get");
-                if (!isGet && !IsContextual("set") && !IsContextual("init"))
-                {
-                    Error("CS1014", "A get or set accessor expected");
-                    Advance();
-                    continue;
-                }
-                Advance();
-                BodySyntax? accBody = null;
-                if (IsP("{"))
-                {
-                    var block = Block();
-                    accBody = new BodySyntax(block.First, block.Last, block, null);
-                }
-                else if (Accept("=>"))
-                {
-                    var arrow = Expression();
-                    accBody = new BodySyntax(arrow.First, arrow.Last, null, arrow);
-                    Expect(";");
-                }
-                else Expect(";");
-                var acc = new AccessorSyntax(accFirst, Last, amods, keyword, accBody);
-                if (isGet) getter = acc;
-                else setter = acc;
-            }
-            Expect("}");
+            PropertyAccessors(out var getter, out var setter);
             ExprSyntax? init = null;
             if (Accept("="))
             {
                 init = VariableInitializer();
                 Expect(";");
             }
-            return Declared(memberName, new PropertySyntax(lead, Last, head, mods, type, memberName, getter, setter, init, false));
+            return Declared(memberName, new PropertySyntax(lead, Last, head, mods, type, iface, memberName, getter, setter, init, false));
         }
         // field
         var vars = new List<VarDeclaratorSyntax>();
@@ -975,11 +988,14 @@ public sealed class Parser
     }
 
     // The parameters in parentheses (null when there is none)
-    private List<ParamSyntax>? Params()
+    private List<ParamSyntax>? Params() => Params("(", ")");
+
+    // The parameters between open and close (null when there is none)
+    private List<ParamSyntax>? Params(string open, string close)
     {
         List<ParamSyntax>? result = null;
-        Expect("(");
-        if (!IsP(")") && CurKind != TokenKind.End)
+        Expect(open);
+        if (!IsP(close) && CurKind != TokenKind.End)
         {
             // No trailing comma: a parameter follows every comma
             while (true)
@@ -1009,7 +1025,7 @@ public sealed class Parser
                 if (!Accept(",")) break;
             }
         }
-        Expect(")");
+        Expect(close);
         return result;
     }
 
@@ -1787,7 +1803,7 @@ public sealed class Parser
             var ps = Params();
             var constraints = Constraints(localTypeParams);
             var body = MethodBody();
-            var function = new MethodSyntax(first, Last, head, 0, null, type, name, localTypeParams, ps, constraints, body);
+            var function = new MethodSyntax(first, Last, head, 0, null, type, null, name, localTypeParams, ps, constraints, body);
             return new LocalFunctionSyntax(first, Last, nameTok, function);
         }
         return Declarators(first, type, nameTok, name, isConst);

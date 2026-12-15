@@ -67,6 +67,7 @@ public sealed class AccessBinder
                 if (s.Owner!.IsInterface) return No(NotStorage(s), type, origin, f.Const);
                 return new Operand(_b.Lvalues.Property(_b.Lvalues.This(s.Owner.SelfType(), origin), s, null, type, origin), type, f.Const);
             }
+            if (IsEventOfInterface(s!)) return EventOfInterface(origin);
             if (!IsStorage(s)) return No(NotStorage(s), type, origin, f.Const);
             if (s!.IsStatic) return new Operand(_b.Lvalues.Static(s, Conversions.OwnerArgs(s, null), type, origin), type, f.Const);
             return new Operand(_b.Lvalues.Field(_b.Lvalues.This(s.Owner!.SelfType(), origin), s, type, origin), type, f.Const);
@@ -229,12 +230,22 @@ public sealed class AccessBinder
         }
         // An element of a tuple is its field ItemN, whatever name the tuple type gives it
         bool element = s.Kind == SymKind.Field && s.Owner == null && !s.IsStatic && on.Type.Kind == TypeKind.Tuple;
+        if (IsEventOfInterface(s)) return EventOfInterface(origin);
         if (!element && !IsStorage(s)) return No(NotStorage(s), type, origin, f.Const);
         if (s.IsStatic) return new Operand(_b.Lvalues.Static(s, Conversions.OwnerArgs(s, on.Type), type, origin), type, f.Const);
         if (!(IsObject(on.Type) && on.Type.Kind == TypeKind.Class || IsStruct(on.Type))) _b.Refuse("member receiver");
         var recv = _b.Val(on, recvNode);
         if (recv.Type.Canon != on.Type.Canon) _b.Refuse("member receiver of " + recv.Type.Name);
         return new Operand(_b.Lvalues.Field(recv, s, type, origin), type, f.Const);
+    }
+
+    // An event of an interface, which the declaration table refused: what a use of it gives is an error that is not reported
+    private static bool IsEventOfInterface(Symbol s) => s.IsEvent && s.Owner != null && s.Owner.IsInterface;
+
+    private Operand EventOfInterface(int origin)
+    {
+        _b.Fail("event of an interface");
+        return new Operand(new BoundBad(TypeSym.ErrorType, origin), TypeSym.ErrorType, null);
     }
 
     private BoundExpr NoMember(Symbol s, TypeSym type, int origin)

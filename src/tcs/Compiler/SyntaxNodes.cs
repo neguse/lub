@@ -70,6 +70,8 @@ public static class SyntaxNodes
         else if (node is DestructorSyntax) EachDestructor((DestructorSyntax)node, f);
         else if (node is CtorInitSyntax) EachCtorInit((CtorInitSyntax)node, f);
         else if (node is OperatorSyntax) EachOperator((OperatorSyntax)node, f);
+        else if (node is EventSyntax) EachEvent((EventSyntax)node, f);
+        else if (node is IndexerSyntax) EachIndexer((IndexerSyntax)node, f);
         else if (node is ArrayTypeSyntax) EachArrayType((ArrayTypeSyntax)node, f);
         else if (node is TupleTypeSyntax) EachTupleType((TupleTypeSyntax)node, f);
         else if (node is PointerTypeSyntax) EachPointerType((PointerTypeSyntax)node, f);
@@ -252,6 +254,7 @@ public static class SyntaxNodes
             foreach (var x in node.Attrs) f(x);
         }
         f(node.Return);
+        if (node.Interface != null) f(node.Interface);
         if (node.TypeParams != null)
         {
             foreach (var x in node.TypeParams) f(x);
@@ -509,6 +512,7 @@ public static class SyntaxNodes
     private static void EachProperty(PropertySyntax node, System.Action<Syntax> f)
     {
         f(node.Type);
+        if (node.Interface != null) f(node.Interface);
         if (node.Get != null) f(node.Get);
         if (node.Set != null) f(node.Set);
         if (node.Init != null) f(node.Init);
@@ -554,6 +558,27 @@ public static class SyntaxNodes
             foreach (var x in node.Params) f(x);
         }
         if (node.Body != null) f(node.Body);
+    }
+
+    private static void EachEvent(EventSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Type);
+        if (node.Interface != null) f(node.Interface);
+        foreach (var x in node.Vars) f(x);
+        if (node.Add != null) f(node.Add);
+        if (node.Remove != null) f(node.Remove);
+    }
+
+    private static void EachIndexer(IndexerSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Type);
+        if (node.Interface != null) f(node.Interface);
+        if (node.Params != null)
+        {
+            foreach (var x in node.Params) f(x);
+        }
+        if (node.Get != null) f(node.Get);
+        if (node.Set != null) f(node.Set);
     }
 
     private static void EachArrayType(ArrayTypeSyntax node, System.Action<Syntax> f)
@@ -917,7 +942,7 @@ public static class SyntaxNodes
         if (node is DestructorSyntax destructorNode) return destructorNode.Tilde;
         if (node is OperatorSyntax operatorNode) return operatorNode.Head;
         if (node is EventSyntax eventNode) return eventNode.Head;
-        if (node is IndexerSyntax indexerNode) return indexerNode.Head;
+        if (node is IndexerSyntax indexerNode) return indexerNode.ThisToken;
         if (node is ArrayTypeSyntax arraytypeNode) return arraytypeNode.AtToken;
         if (node is AndPatternSyntax andpatternNode) return At(andpatternNode.Left);
         if (node is OrPatternSyntax orpatternNode) return At(orpatternNode.Left);

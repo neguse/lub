@@ -101,17 +101,18 @@ public sealed record FieldSyntax(int First, int Last, int Head, int Mods, List<A
 // A declarator of a field or of a local: the name and the initializer
 public sealed record VarDeclaratorSyntax(int First, int Last, string Name, ExprSyntax? Init) : Syntax;
 
-// A property: with accessors, or expression-bodied (`T P => e;`, a Get whose body is the expression). Init is the initializer after the accessors
+// A property: with accessors, or expression-bodied (`T P => e;`, a Get whose body is the expression). Init is the initializer after the accessors.
+// Interface: the interface an explicit implementation names (`T I.P { get; }`)
 // At: Head
-public sealed record PropertySyntax(int First, int Last, int Head, int Mods, TypeSyntax Type, string Name, AccessorSyntax? Get, AccessorSyntax? Set,
+public sealed record PropertySyntax(int First, int Last, int Head, int Mods, TypeSyntax Type, TypeNameSyntax? Interface, string Name, AccessorSyntax? Get, AccessorSyntax? Set,
     ExprSyntax? Init, bool ExpressionBodied) : MemberSyntax;
 
-// get, set or init (Keyword), from its keyword: its modifiers come before it
+// get, set or init, and add or remove (Keyword), from its keyword: its modifiers come before it
 public sealed record AccessorSyntax(int First, int Last, int Mods, string Keyword, BodySyntax? Body) : Syntax;
 
-// A method. Name is `I.M` for an explicit interface implementation
+// A method. Interface: the interface an explicit implementation names (`void I.M()`)
 // At: Head
-public sealed record MethodSyntax(int First, int Last, int Head, int Mods, List<AttributeSyntax>? Attrs, TypeSyntax Return, string Name,
+public sealed record MethodSyntax(int First, int Last, int Head, int Mods, List<AttributeSyntax>? Attrs, TypeSyntax Return, TypeNameSyntax? Interface, string Name,
     List<TypeParamSyntax>? TypeParams, List<ParamSyntax>? Params, List<ConstraintSyntax>? Constraints, BodySyntax? Body) : MemberSyntax;
 
 // At: Head
@@ -129,15 +130,17 @@ public sealed record CtorInitSyntax(int First, int Last, string Keyword, List<Ar
 // At: Head
 public sealed record OperatorSyntax(int First, int Last, int Head, int Mods, TypeSyntax Return, string Op, List<ParamSyntax>? Params, BodySyntax? Body) : MemberSyntax;
 
-// An event (`event D E;`, `event D A = x, B;`, `event D E { add { } remove { } }`): the names it declares (`I.E` for an explicit implementation).
-// Its type, initial values and accessors are read and not kept
+// An event: `event D A = x, B;` declares each of Vars with its initial value, `event D E { add { } remove { } }` declares one, whose accessors are Add and Remove.
+// Interface: the interface an explicit implementation names (`event D I.E { ... }`)
 // At: Head
-public sealed record EventSyntax(int First, int Last, int Head, int Mods, List<string> Names) : MemberSyntax;
+public sealed record EventSyntax(int First, int Last, int Head, int Mods, TypeSyntax Type, TypeNameSyntax? Interface, List<VarDeclaratorSyntax> Vars,
+    AccessorSyntax? Add, AccessorSyntax? Remove) : MemberSyntax;
 
-// An indexer (`T this[int i] { get; set; }`). Interface is the interface an explicit implementation names (`I.this[...]`), and "" for another indexer.
-// Its type, parameters and accessors are read and not kept
-// At: Head
-public sealed record IndexerSyntax(int First, int Last, int Head, int Mods, string Interface) : MemberSyntax;
+// An indexer (`T this[int i] { get; set; }`, and `T this[int i] => e;`, a Get whose body is the expression), reported at its `this`.
+// Interface: the interface an explicit implementation names (`T I.this[int i]`)
+// At: ThisToken
+public sealed record IndexerSyntax(int First, int Last, int Head, int Mods, int ThisToken, TypeSyntax Type, TypeNameSyntax? Interface, List<ParamSyntax>? Params,
+    AccessorSyntax? Get, AccessorSyntax? Set) : MemberSyntax;
 
 // A parameter of a method, a constructor, an operator, a record, a delegate or a lambda (Type is null for a lambda parameter without one),
 // and an element of a tuple type (Name is "" when it has none). Mods has out, ref, in, this, params, readonly
@@ -562,6 +565,20 @@ public sealed class SyntaxFile
         else if (d is CtorSyntax c && c.Body != null) r.Add(c.Body);
         else if (d is OperatorSyntax o && o.Body != null) r.Add(o.Body);
         else if (d is DestructorSyntax x && x.Body != null) r.Add(x.Body);
+        else if (d is EventSyntax ev)
+        {
+            foreach (var v in ev.Vars)
+            {
+                if (v.Init != null) r.Add(v.Init);
+            }
+            if (ev.Add != null && ev.Add.Body != null) r.Add(ev.Add.Body);
+            if (ev.Remove != null && ev.Remove.Body != null) r.Add(ev.Remove.Body);
+        }
+        else if (d is IndexerSyntax ix)
+        {
+            if (ix.Get != null && ix.Get.Body != null) r.Add(ix.Get.Body);
+            if (ix.Set != null && ix.Set.Body != null) r.Add(ix.Set.Body);
+        }
         else if (d is PropertySyntax p)
         {
             if (p.Get != null && p.Get.Body != null) r.Add(p.Get.Body);

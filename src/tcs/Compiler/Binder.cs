@@ -73,7 +73,7 @@ public sealed class Binder : ConstSource
             if (!t.IsRef || t.IsEnum) continue;
             foreach (var m in t.Members)
             {
-                if (m.Kind == SymKind.Field && !m.IsConst && _c.DeclOf(m) is VarDeclaratorSyntax field && field.Init != null) sites.Add(new BodySite(SiteKind.HostInitial, t, m, null));
+                if (m.Kind == SymKind.Field && !m.IsConst && !m.IsEvent && _c.DeclOf(m) is VarDeclaratorSyntax field && field.Init != null) sites.Add(new BodySite(SiteKind.HostInitial, t, m, null));
             }
         }
         return sites;

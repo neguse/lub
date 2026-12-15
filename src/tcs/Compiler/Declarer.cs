@@ -52,6 +52,7 @@ public sealed class Declarer
         foreach (var t in _c.Types) DeclareHeader(t);
         CheckInterfaceCycles();
         foreach (var t in _c.Types) DeclareMembers(t);
+        foreach (var t in _c.Types) ImplementedConstraints(t);
         foreach (var t in _c.Types) MarkPrivate(t);
         foreach (var t in _c.Types) CheckReadonlyStruct(t);
         foreach (var t in _c.Types) MarkImmutable(t);
@@ -299,6 +300,10 @@ public sealed class Declarer
         }
         if (isStruct && m is CtorSyntax c && (mods & Mods.Static) == 0 && c.Params == null) _c.Refuse(Refusal.Syntax("StructMember(ConstructorDeclaration)", Reason.Semantic), file, m);
         if (owner.Kind == DeclKinds.Interface && m is FieldSyntax) _c.Refuse(Refusal.Syntax("InterfaceField", Reason.Semantic), file, m);
+        // Semantic: an implementation would need a second name in the IL. An explicit implementation (of a method, a property or an indexer) is refused
+        // at the name of the interface it names; one of an event is refused as an event
+        var iface = m is MethodSyntax im ? im.Interface : m is PropertySyntax ip ? ip.Interface : m is IndexerSyntax ix ? ix.Interface : null;
+        if (iface != null) _c.Diags.Refuse(Refusal.Syntax("ExplicitInterfaceImplementation", Reason.Semantic), file.Source, file.Tokens.Start[iface.First]);
         switch (m)
         {
             case FieldSyntax field:
@@ -323,8 +328,51 @@ public sealed class Declarer
         }
     }
 
-    /// <summary>method の宣言 m が interface の member の明示的な実装 (`void I.M()`、名前が `I.M`) か。</summary>
-    public static bool IsExplicitImplementation(MethodSyntax m) => m.Name.Contains(".");
+    // The name of a member named name, which explicitly implements a member of the interface iface when it is not null (`void I.M()`):
+    // `I.M`, the dotted names of the interface and the name of the member, which no member of the type can have
+    private static string ImplementedName(TypeNameSyntax? iface, string name) => iface == null ? name : DottedName(iface) + "." + name;
+
+    private static string DottedName(TypeNameSyntax n) => n.Qualifier == null ? n.Name : DottedName(n.Qualifier) + "." + n.Name;
+
+    // A type parameter of an explicit implementation of a generic method has the constraints of the type parameter of the method it implements, as in C#
+    // (with the type arguments of the interface the implementation names): the methods of the interfaces of every type are declared by now
+    private void ImplementedConstraints(TypeDeclSym t)
+    {
+        foreach (var m in t.Members)
+        {
+            if (m.Kind != SymKind.Method || m.Implements == null || m.TypeParams == null || m.Implements.Decl == null || !m.Implements.Decl.IsInterface) continue;
+            var written = (MethodSyntax)_c.DeclOf(m)!;
+            var own = new List<TypeSym>();
+            for (int i = 0; i < m.TypeParams.Count; i++) own.Add(_c.Interner.TypeParam(m.TypeParams[i], i, true, (Constraints.Flags(written.TypeParams, written.Constraints, i) & 2) != 0));
+            var implemented = ImplementedMethod(m, written.Name, own);
+            if (implemented == null) continue;
+            var constraints = new List<List<TypeSym>>();
+            foreach (var list in implemented.TypeParamConstraints!)
+            {
+                var substituted = new List<TypeSym>();
+                foreach (var c in list) substituted.Add(c.Subst(m.Implements.Args, own));
+                constraints.Add(substituted);
+            }
+            m.TypeParamConstraints = constraints;
+            m.TypeParamClass = implemented.TypeParamClass;
+        }
+    }
+
+    // The method of the interface m implements that is named name and has the type parameters and parameters of m (own: the type parameters of m)
+    private static Symbol? ImplementedMethod(Symbol m, string name, List<TypeSym> own)
+    {
+        foreach (var c in m.Implements!.Decl!.Members)
+        {
+            if (c.Kind != SymKind.Method || c.Name != name || c.TypeParams == null || c.TypeParams.Count != own.Count || c.ParamCount != m.ParamCount || c.TypeParamConstraints == null) continue;
+            bool same = true;
+            for (int i = 0; i < m.ParamCount; i++)
+            {
+                if (c.Params![i].Type.Subst(m.Implements.Args, own).Canon != m.Params![i].Type.Canon) same = false;
+            }
+            if (same) return c;
+        }
+        return null;
+    }
 
     // The partial method of t that the partial method s declares again (null: none)
     private static Symbol? OtherPartial(TypeDeclSym t, Symbol s)
@@ -368,7 +416,7 @@ public sealed class Declarer
 
     // `public override string ToString()` (sealed is an inheritance keyword, so it is not allowed)
     private static bool IsToStringOverride(MemberSyntax m) =>
-        m is MethodSyntax method && method.Name == "ToString" && method.Params == null && (method.Mods & Mods.Override) != 0 && (method.Mods & Mods.Sealed) == 0;
+        m is MethodSyntax method && method.Interface == null && method.Name == "ToString" && method.Params == null && (method.Mods & Mods.Override) != 0 && (method.Mods & Mods.Sealed) == 0;
 
     private static string InheritanceModifierName(int mods)
     {
@@ -720,17 +768,19 @@ public sealed class Declarer
                     }
                 case PropertySyntax property:
                     {
+                        string name = ImplementedName(property.Interface, property.Name);
                         TypeSym pt;
                         if (TypeNames.IsVoid(property.Type))
                         {
-                            _c.Error("CS0547", "'" + t.Name + "." + property.Name + "': property or indexer cannot have void type", file, property);
+                            _c.Error("CS0547", "'" + t.Name + "." + name + "': property or indexer cannot have void type", file, property);
                             pt = TypeSym.ErrorType;
                         }
                         else pt = TypeNames.ResolveType(property.Type, scope);
                         var get = property.Get;
                         var set = property.Set;
-                        var s = new Symbol(SymKind.Property, property.Name, pt);
-                        s.Id = _c.Ids.Property(t.Id, property.Name);
+                        var s = new Symbol(SymKind.Property, name, pt);
+                        s.Id = _c.Ids.Property(t.Id, name);
+                        if (property.Interface != null) s.Implements = TypeNames.ResolveType(property.Interface, scope);
                         s.Owner = t;
                         s.IsStatic = (property.Mods & Mods.Static) != 0;
                         s.Decl = at;
@@ -750,37 +800,65 @@ public sealed class Declarer
                         t.AddMember(s);
                         break;
                     }
-                // An event and an indexer are refused where they are read. Each still declares its member, whose type is an error:
-                // what a use of it gives (a delegate of more than one method, an element) is not reported
+                // Runtime: a delegate is one closure, with no multicast. An event is refused where it is written (an explicit implementation of one too),
+                // and declares its fields, of the type it is written with: their initial values and its accessors bind for what they report (TypeDeclSym.RefusedMembers),
+                // and what adds or removes a handler is an error that is not reported
                 case EventSyntax ev:
-                    foreach (var name in ev.Names)
                     {
-                        var s = new Symbol(SymKind.Field, name, TypeSym.ErrorType);
-                        s.Id = _c.Ids.Field(t.Id, name);
-                        s.Owner = t;
-                        s.IsStatic = (ev.Mods & Mods.Static) != 0;
-                        s.Decl = at;
-                        s.Modifiers = ev.Mods;
-                        CheckDuplicate(t, s, file, ev);
-                        t.AddMember(s);
+                        if (TypeNames.Refusable(file)) _c.Refuse(Refusal.Syntax("EventDeclaration", Reason.Runtime), file, ev);
+                        var et = TypeNames.ResolveType(ev.Type, scope);
+                        var implemented = ev.Interface != null ? TypeNames.ResolveType(ev.Interface, scope) : null;
+                        for (int k = 0; k < ev.Vars.Count; k++)
+                        {
+                            string name = ImplementedName(ev.Interface, ev.Vars[k].Name);
+                            var s = new Symbol(SymKind.Field, name, et);
+                            s.Id = _c.Ids.Field(t.Id, name);
+                            s.Owner = t;
+                            s.IsStatic = (ev.Mods & Mods.Static) != 0;
+                            s.Decl = new DeclRef(at.File, at.Ordinal, k);
+                            s.Modifiers = ev.Mods;
+                            s.IsEvent = true;
+                            s.Implements = implemented;
+                            CheckDuplicate(t, s, file, ev.Vars[k]);
+                            t.AddMember(s);
+                            if ((ev.Add != null || ev.Remove != null) && TypeNames.Refusable(file)) t.RefusedMembers.Add(s);
+                        }
+                        break;
                     }
-                    break;
+                // Semantic: an indexer symbol is not implemented. An indexer is refused where it is written (an explicit implementation as one), and declares its type
+                // and parameters: its accessors bind for what they report (TypeDeclSym.RefusedMembers). The indexers of a type are one member, named by the first of them:
+                // what an element of it gives is an error that is not reported
                 case IndexerSyntax indexer:
                     {
-                        // The indexers of a type, overloaded by their parameters, are one member
-                        string name = indexer.Interface == "" ? TypeFacts.IndexerName : indexer.Interface + "." + TypeFacts.IndexerName;
-                        if (t.ByName.ContainsKey(name)) break;
-                        var s = new Symbol(SymKind.Property, name, TypeSym.ErrorType);
+                        if (TypeNames.Refusable(file) && indexer.Interface == null)
+                        {
+                            bool inStruct = n.Kind == DeclKinds.Struct || n.Kind == DeclKinds.RecordStruct;
+                            _c.Refuse(Refusal.Syntax(inStruct ? "StructMember(IndexerDeclaration)" : "member: IndexerDeclaration", Reason.Semantic), file, indexer);
+                        }
+                        string name = ImplementedName(indexer.Interface, TypeFacts.IndexerName);
+                        TypeSym it;
+                        if (TypeNames.IsVoid(indexer.Type))
+                        {
+                            _c.Error("CS0620", "Indexers cannot have void type", file, indexer);
+                            it = TypeSym.ErrorType;
+                        }
+                        else it = TypeNames.ResolveType(indexer.Type, scope);
+                        var s = new Symbol(SymKind.Property, name, it);
                         s.Id = _c.Ids.Property(t.Id, name);
                         s.Owner = t;
                         s.Decl = at;
                         s.Modifiers = indexer.Mods;
-                        t.AddMember(s);
+                        s.Params = Params(indexer.Params, scope, at, false);
+                        if (indexer.Interface != null) s.Implements = TypeNames.ResolveType(indexer.Interface, scope);
+                        s.HasGetter = indexer.Get != null;
+                        s.HasSetter = indexer.Set != null;
+                        if (!t.ByName.ContainsKey(name)) t.AddMember(s);
+                        if (TypeNames.Refusable(file)) t.RefusedMembers.Add(s);
                         break;
                     }
                 case MethodSyntax method:
                     {
-                        var s = new Symbol(SymKind.Method, method.Name, TypeSym.VoidType);
+                        var s = new Symbol(SymKind.Method, ImplementedName(method.Interface, method.Name), TypeSym.VoidType);
                         s.Owner = t;
                         s.IsStatic = (method.Mods & Mods.Static) != 0;
                         s.Decl = at;
@@ -805,6 +883,7 @@ public sealed class Declarer
                         }
                         s.Type = TypeNames.ResolveReturnType(method.Return, mscope);
                         s.Params = Params(method.Params, mscope, at, true);
+                        if (method.Interface != null) s.Implements = TypeNames.ResolveType(method.Interface, scope);
                         s.Id = _c.Ids.Method(t.Id, s.Name, s.TypeParams != null ? s.TypeParams.Count : 0, ParamKeys(s.Params));
                         // The two declarations of a partial method (of a partial type, which is refused) are one method: the declaration with the body declares it
                         var partial = (method.Mods & Mods.Partial) != 0 ? OtherPartial(t, s) : null;

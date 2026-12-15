@@ -69,6 +69,14 @@ public class SyntaxHashTests
                 throw;
             }
             static ref int Ref(scoped ref int x) => ref x;
+            public event System.Action<int> Changed = x => { }, Other;
+            public event System.Action Done { add { Gate = value; } remove { } }
+            public int this[int i, string s] { get => i; set { Gate = value; } }
+            public string this[string key] => key;
+            event System.Action<int> INotify.Changed { add { } remove { } }
+            int A.INotify<int>.this[int i] => i;
+            T IMake.Make<T>() where T : class => null;
+            int I<string>.P { get; }
             public static int Values(int[] xs, System.Collections.Generic.List<int> ys, int n)
             {
                 var a = xs[^1] + ^n + xs[1..^2].Length + (0..).Start + (..n).End + (..).End;
