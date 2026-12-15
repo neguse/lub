@@ -711,6 +711,42 @@ public class DiagnosticOrderTests
             result.Errors);
     }
 
+    // The declaration table refuses the using directives and the type declarations it has no row for where they are written: a global using at its start,
+    // a generic alias at its `<` (in a file and in a namespace), a ref struct at its `ref` and a delegate at its `delegate`, after the modifiers before them
+    [Fact]
+    public void TheDeclarationTable_RefusesUsingsAndTypeDeclarations_WhereTheyAreWritten()
+    {
+        var result = Checker.Check(["""
+            global using System.Text;
+            using L = System.Collections.Generic.List<int>;
+            namespace N
+            {
+                using M = System.Collections.Generic.Dictionary<string, int>;
+                public ref struct Span2 { public int X; }
+                public readonly ref partial struct Span3 { }
+                public delegate int Op(int a, int b);
+                internal delegate T Make<T>() where T : class;
+                public static class P
+                {
+                    public static int Run(Op op) => op(1, 2);
+                }
+            }
+            """]);
+
+        Assert.Equal(
+            [
+                "(1,1): error TCS1001: unsupported syntax: global using",
+                "(2,42): error TCS1001: unsupported syntax: generic using alias",
+                "(5,52): error TCS1001: unsupported syntax: generic using alias",
+                "(6,12): error TCS1001: unsupported syntax: RefStructDeclaration",
+                "(7,5): error TCS1001: unsupported syntax: PartialTypeDeclaration",
+                "(7,21): error TCS1001: unsupported syntax: RefStructDeclaration",
+                "(8,12): error TCS1001: unsupported syntax: DelegateDeclaration",
+                "(9,14): error TCS1001: unsupported syntax: DelegateDeclaration",
+            ],
+            result.Errors);
+    }
+
     // A C# error does not hide a refusal elsewhere: `tcs check` reports the `as` the binder has no node for beside it
     [Fact]
     public void ACSharpError_DoesNotHideARefusalElsewhere()

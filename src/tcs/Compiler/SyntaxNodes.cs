@@ -59,6 +59,7 @@ public static class SyntaxNodes
         else if (node is WhileSyntax) EachWhile((WhileSyntax)node, f);
         else if (node is SwitchSyntax) EachSwitch((SwitchSyntax)node, f);
         else if (node is CompilationUnitSyntax) EachCompilationUnit((CompilationUnitSyntax)node, f);
+        else if (node is UsingSyntax) EachUsing((UsingSyntax)node, f);
         else if (node is NamespaceSyntax) EachNamespace((NamespaceSyntax)node, f);
         else if (node is AttributeSyntax) EachAttribute((AttributeSyntax)node, f);
         else if (node is ConstraintSyntax) EachConstraint((ConstraintSyntax)node, f);
@@ -458,6 +459,14 @@ public static class SyntaxNodes
         if (node.Statements != null)
         {
             foreach (var x in node.Statements) f(x);
+        }
+    }
+
+    private static void EachUsing(UsingSyntax node, System.Action<Syntax> f)
+    {
+        if (node.TypeArgs != null)
+        {
+            foreach (var x in node.TypeArgs) f(x);
         }
     }
 

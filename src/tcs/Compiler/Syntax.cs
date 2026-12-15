@@ -66,8 +66,9 @@ public static class DeclKinds
 // The file: its using directives, its namespaces and types, and its top-level statements
 public sealed record CompilationUnitSyntax(int First, int Last, List<UsingSyntax>? Usings, List<MemberSyntax>? Members, List<StmtSyntax>? Statements) : Syntax;
 
-// `using A.B;`, `using static A.B;`, `using X = A.B;`, `global using ...`. Name is the dotted name; Alias is "" without one
-public sealed record UsingSyntax(int First, int Last, string Alias, string Name, bool Static, bool Global) : Syntax;
+// `using A.B;`, `using static A.B;`, `using X = A.B;`, `global using ...`. Name is the dotted name; Alias is "" without one.
+// TypeArgs: the type arguments of the name an alias names (`using L = List<int>;`)
+public sealed record UsingSyntax(int First, int Last, string Alias, string Name, bool Static, bool Global, List<TypeSyntax>? TypeArgs) : Syntax;
 
 // `namespace A.B { ... }`, or `namespace A.B;` (FileScoped)
 public sealed record NamespaceSyntax(int First, int Last, string Name, bool FileScoped, List<UsingSyntax>? Usings, List<MemberSyntax>? Members) : MemberSyntax;

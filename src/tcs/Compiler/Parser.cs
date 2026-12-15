@@ -239,12 +239,10 @@ public sealed class Parser
         while (IsKw("using") || IsContextual("global") && IsKwAt(1, "using"))
         {
             int first = _i;
-            int pos = CurPos;
             bool isGlobal = false;
             if (IsContextual("global"))
             {
                 Advance();
-                Unsupported(Refusal.Syntax("global using", Reason.Semantic), pos);
                 isGlobal = true;
             }
             Advance();
@@ -258,14 +256,19 @@ public sealed class Parser
                 Advance();
             }
             string name = QualifiedName();
-            if (alias != "" && IsP("<"))
+            List<TypeSyntax>? args = null;
+            if (alias != "" && Accept("<"))
             {
-                Unsupported(Refusal.Syntax("generic using alias", Reason.Semantic), CurPos);
-                SkipBalanced("<", ">");
+                while (true)
+                {
+                    args = Add(args, Type());
+                    if (!Accept(",")) break;
+                }
+                Expect(">");
             }
             Expect(";");
             // global using applies to all files (--ref provides .NET's implicit usings)
-            usings = Add(usings, new UsingSyntax(first, Last, alias, name, isStatic, isGlobal));
+            usings = Add(usings, new UsingSyntax(first, Last, alias, name, isStatic, isGlobal, args));
         }
         return usings;
     }
@@ -438,13 +441,7 @@ public sealed class Parser
                         case "event": m = Mods.Event; break;
                         case "ref":
                             // Declaration of a ref struct (a struct whose lifetime is checked)
-                            if (IsKwAt(1, "struct") || _t.Text[PeekTok(1)] == "partial" && IsKwAt(2, "struct"))
-                            {
-                                // Semantic: the escape rules of a ref struct are not checked, so C# programs it rejects would pass
-                                Unsupported(Refusal.Syntax("RefStructDeclaration", Reason.Semantic), CurPos);
-                                Advance();
-                                continue;
-                            }
+                            if (IsKwAt(1, "struct") || _t.Text[PeekTok(1)] == "partial" && IsKwAt(2, "struct")) m = Mods.Ref;
                             break;
                     }
                 }
@@ -484,38 +481,28 @@ public sealed class Parser
         List<TypeParamSyntax>? typeParams = null;
         if (IsKw("delegate"))
         {
-            Unsupported(Refusal.Syntax("DelegateDeclaration", Reason.Semantic), CurPos);
+            // The return type, the name, the type parameters and the parameters
             Advance();
-            TypeSyntax? ret = null;
-            ParamListSyntax? plist = null;
-            // Return type, name, parameters (names are kept for the out-parameter diagnostic and type-checking diagnostics)
-            int save = _i;
-            var written = TryType(true);
-            if (written != null && IsIdent())
+            mods |= Mods.Delegate;
+            var ret = Type();
+            name = ExpectIdent();
+            if (Accept("<"))
             {
-                name = ExpectIdent();
-                mods |= Mods.Delegate;
-                // The return type and the type parameters (a delegate type outside the declaration)
-                ret = written;
-                if (Accept("<"))
+                while (true)
                 {
-                    while (true)
-                    {
-                        AcceptKw("in");
-                        AcceptKw("out");
-                        int tp = _i;
-                        string tpName = ExpectIdent();
-                        typeParams = Add(typeParams, new TypeParamSyntax(tp, Last, tpName, 0));
-                        if (!Accept(",")) break;
-                    }
-                    Expect(">");
+                    AcceptKw("in");
+                    AcceptKw("out");
+                    int tp = _i;
+                    string tpName = ExpectIdent();
+                    typeParams = Add(typeParams, new TypeParamSyntax(tp, Last, tpName, 0));
+                    if (!Accept(",")) break;
                 }
-                if (IsP("(")) plist = ParamList();
+                Expect(">");
             }
-            else _i = save;
-            while (!IsP(";") && CurKind != TokenKind.End) Advance();
-            Accept(";");
-            return new TypeDeclSyntax(lead, Last, head, mods, attrs, kind, name, typeParams, null, null, null, null, ret, plist);
+            var plist = ParamList();
+            var delegateConstraints = Constraints(typeParams);
+            Expect(";");
+            return new TypeDeclSyntax(lead, Last, head, mods, attrs, kind, name, typeParams, null, null, delegateConstraints, null, ret, plist);
         }
         if (IsContextual("record"))
         {
