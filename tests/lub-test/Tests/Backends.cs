@@ -58,7 +58,6 @@ public static class Backends
             Directory.CreateDirectory(sample);
             foreach (var file in Directory.GetFiles(site.Path_("samples", "00_hello"))) File.Copy(file, Path.Combine(sample, Path.GetFileName(file)));
             var env = new Dictionary<string, string?>();
-            env["LUB_CS_LIB"] = site.Path_("cs-lib");
             var png = Path.Combine(run.Temp, "capture.png");
             var output = await run.Exec(site.Lub, ["--backend", site.Backend, "00_hello", "--headless", "--capture", png, "--capture-frame", "3"], env, run.Temp,
                 TimeSpan.FromMinutes(10));

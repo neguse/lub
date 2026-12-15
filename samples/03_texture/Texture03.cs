@@ -20,11 +20,11 @@ public static class Texture03
 
     public static void OnFrame(float dt)
     {
-        Io.LoadText("samples/03_texture/data/03_tex.vs.slang",
+        Io.LoadText("data/03_tex.vs.slang",
             out var vs, out var vsv, out _, out _);
-        Io.LoadText("samples/03_texture/data/03_tex.fs.slang",
+        Io.LoadText("data/03_tex.fs.slang",
             out var fs, out var fsv, out _, out _);
-        Png.Load("samples/03_texture/data/03_tex.png",
+        Png.Load("data/03_tex.png",
             out var px, out var w, out var h, out var fmt, out _, out var pv,
             out _, out _);
         if (vs == null || fs == null || px == null) return;

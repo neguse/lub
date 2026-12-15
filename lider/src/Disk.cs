@@ -1,12 +1,14 @@
-// File system operations (the native extension Fs, src/Fs.ref.cs, in the form lider uses).
+// File system operations in the form lider uses, on lub's Io (Stat, List, Remove, RealPath).
 using System.Collections.Generic;
+using Lub;
 
 /// <summary>Result of Disk.Stat.</summary>
 public class FileStat
 {
     public bool IsDir;
     public int Size;
-    public int Modified;
+    // Changes when the content may have changed (Io.Stat)
+    public int Version;
 }
 
 /// <summary>One entry of Disk.ListDir. Name is the name only (without the directory path).</summary>
@@ -21,12 +23,13 @@ public static class Disk
     /// <summary>Returns null if it does not exist.</summary>
     public static FileStat? Stat(string path)
     {
-        if (!Fs.Stat(path, out var isDir, out var size, out var modified))
+        Io.Stat(path, out var kind, out var size, out var version);
+        if (kind == Io.Kind.Missing)
             return null;
         var st = new FileStat();
-        st.IsDir = isDir;
+        st.IsDir = kind == Io.Kind.Directory;
         st.Size = size;
-        st.Modified = modified;
+        st.Version = version;
         return st;
     }
 
@@ -34,7 +37,8 @@ public static class Disk
     public static List<DirEntry> ListDir(string path)
     {
         var entries = new List<DirEntry>();
-        if (!Fs.ListDir(path, out var names) || names == null || names == "")
+        Io.List(path, out var names);
+        if (names == null || names == "")
             return entries;
         foreach (var line in names.Split('\n'))
         {
@@ -49,15 +53,16 @@ public static class Disk
         return entries;
     }
 
-    /// <summary>Returns false for a path that does not exist.</summary>
+    /// <summary>Where path is on this machine, as an absolute path (Io.RealPath). false for a path that is not on it.</summary>
     public static bool AbsolutePath(string path, out string? absolute)
     {
-        return Fs.AbsolutePath(path, out absolute);
+        Io.RealPath(path, out absolute);
+        return absolute != null;
     }
 
     /// <summary>Returns true if deleted.</summary>
     public static bool Remove(string path)
     {
-        return Fs.Remove(path);
+        return Io.Remove(path, out _);
     }
 }

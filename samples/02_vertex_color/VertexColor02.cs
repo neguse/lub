@@ -28,9 +28,9 @@ public static class VertexColor02
 
     public static void OnFrame(float dt)
     {
-        Io.LoadText("samples/02_vertex_color/data/02_vcol.vs.slang",
+        Io.LoadText("data/02_vcol.vs.slang",
             out var vs, out var vsv, out _, out _);
-        Io.LoadText("samples/02_vertex_color/data/02_vcol.fs.slang",
+        Io.LoadText("data/02_vcol.fs.slang",
             out var fs, out var fsv, out _, out _);
         if (vs == null || fs == null) return;
 

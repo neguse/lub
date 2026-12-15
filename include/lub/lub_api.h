@@ -275,6 +275,13 @@ typedef enum LubIoStatus {
   LUB_IO_STATUS_ERROR = 2,
 } LubIoStatus;
 
+// Stat が返す、path の先にあるものの種類。
+typedef enum LubIoKind {
+  LUB_IO_KIND_MISSING = 0,
+  LUB_IO_KIND_FILE = 1,
+  LUB_IO_KIND_DIRECTORY = 2,
+} LubIoKind;
+
 // sdf の演算 (SdfNodeDesc.Op)。
 typedef enum LubMeshSdfOp {
   LUB_MESH_SDF_OP_SPHERE = 1,
@@ -3528,6 +3535,31 @@ LUB_API LubStatus lub_io_save_text(LubContext *ctx, LubStr path, LubStr text);
 LUB_API LubStatus lub_io_load_bytes(LubContext *ctx, LubStr path,
                                     LubView *bytes, int32_t *version,
                                     int32_t *status, LubStr *error);
+
+// path の先にあるものを見る。 kind は無いか、file か、directory か。size は
+// file の byte 数 (2^31 - 1 で頭打ち)。 version は中身が変わったかもしれない
+// ときに変わる数で、前に見た値と比べるためだけに使う (machine の file は更新
+// 時刻から、lub に埋めた cs-lib は中身から作る)。無いときは kind が Missing
+// で、size と version は 0。
+LUB_API LubStatus lub_io_stat(LubContext *ctx, LubStr path, int32_t *kind,
+                              int32_t *size, int32_t *version);
+
+// directory の中にあるものの名前を、名前の昇順に 1 行ずつ (改行で終わる行で)
+// 返す。 directory の名前の後ろには `/` が付く。`.` と `..` は返さない。
+// directory でないか、読めないときは null。
+LUB_API LubStatus lub_io_list(LubContext *ctx, LubStr path, LubStr *names);
+
+// file か、空の directory を消す。消せたら true。消せないときは false
+// で、error に理由が入る (無い、空でない directory、lub に埋めた cs-lib のよ
+// うに書けない所)。
+LUB_API LubStatus lub_io_remove(LubContext *ctx, LubStr path, LubStr *error,
+                                bool *out);
+
+// path が machine の file system のどこにあるかを、絶対 path で返す。相対
+// path は project の directory から、`cs-lib/` で始まる path は `--mount
+// cs-lib=DIR` の DIR から引いた所。 machine の上に無いもの (lub に埋めた
+// cs-lib) は null。その所に何かがあるかは見ない (Stat で見る)。
+LUB_API LubStatus lub_io_real_path(LubContext *ctx, LubStr path, LubStr *real);
 
 // glTF (.gltf / .glb) を読む。結果の mesh は interleave 系に渡す。読み直しと
 // version は .gltf / .glb の本体のファイルだけで決まり、.gltf が参照する外部

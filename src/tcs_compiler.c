@@ -1,17 +1,39 @@
 // The tcs compiler in this process (src/tcs_compiler.h).
 // Includes tcs.c, which is src/tcs (Compiler, CBackend, VmBackend, Api, Cli)
 // converted to C, and implements what it asks of the outside: files with the
-// functions shared with the tcs CLI (src/tcs/Native/files_tcs.c), the shipped
+// functions shared with the tcs CLI (src/tcs/Native/files_tcs.c), reading
+// through lub's file layer, the shipped
 // library from the header the build generates (cmake/TcsShipped.cmake), and
 // the output of the program.
 // The generated C uses GNU C statement expressions, so this file is built with
 // GCC or Clang (clang-cl on Windows; see CMakeLists.txt).
 #include "tcs.c"
 
+// The files tcs reads come through lub's file layer (src/files.h), like the
+// inputs of a build, so that `lub check` reads cs-lib/... from the pack
+// embedded in lub. The definition in files_tcs.c is kept under another name.
+#define tcs_host_tcsfiles_read tcs_host_tcsfiles_read_from_disk
 #include "files_tcs.c"
+#undef tcs_host_tcsfiles_read
+#include "files.h"
 #include "tcs_compiler.h"
 #include "tcs_shipped.h"
 #include <setjmp.h>
+
+// The text without a UTF-8 byte order mark, as tcs_files_read gives it. NULL
+// (the module's null) if it cannot be read
+TcsString *tcs_host_tcsfiles_read(TcsString *path) {
+  char *name = tcs_files_cstring(path);
+  size_t len = 0;
+  char *text = files_read(NULL, name, &len, NULL);
+  free(name);
+  if (text == NULL)
+    return NULL;
+  size_t skip = len >= 3 && memcmp(text, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;
+  TcsString *s = tcs_files_string(text + skip, len - skip);
+  files_free(text);
+  return s;
+}
 
 // What the Out of the program wrote while a Sessions request ran (its reply).
 // Outside one, Out goes to stdout as in the tcs CLI.

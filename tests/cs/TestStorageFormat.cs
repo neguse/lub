@@ -61,8 +61,8 @@ public static class TestStorageFormat
         frames++;
         Check.That(frames < 300, "test_storage_format: readback never became ready");
 
-        Io.LoadText("tests/cs/data/test_storage_preserve.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("tests/cs/data/test_storage_format.fs.slang", out var fs, out var verFs, out _, out _);
+        Io.LoadText("data/test_storage_preserve.vs.slang", out var vs, out var verVs, out _, out _);
+        Io.LoadText("data/test_storage_format.fs.slang", out var fs, out var verFs, out _, out _);
         if (vs == null || fs == null)
         {
             frames--;

@@ -71,10 +71,10 @@ public static class TestLubxKeys
 {
     const int sweepFrames = 2;
     const int allResources = 12;
-    const string fontPath = "samples/data/fonts/MPLUS1p-subset.ttf";
-    const string vsPath = "tests/cs/data/test_dup_binding.vs.slang";
-    const string fsPathA = "tests/cs/data/test_dup_binding.fs.slang";
-    const string fsPathB = "tests/cs/data/test_buffer_capacity.fs.slang";
+    const string fontPath = "../../samples/data/fonts/MPLUS1p-subset.ttf";
+    const string vsPath = "data/test_dup_binding.vs.slang";
+    const string fsPathA = "data/test_dup_binding.fs.slang";
+    const string fsPathB = "data/test_buffer_capacity.fs.slang";
 
     static int frame;
     static TestLubxKeysGame? a;

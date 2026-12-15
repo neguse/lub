@@ -9,7 +9,7 @@
 - `lub` CLI (実行ファイル): プレイヤーの起動と `check` / `export` を持つコマンドライン入口
 - `lub_compiler` (ライブラリ): C にした tcs。desktop の `player` は、これを 1 つの thread で動かして `.csproj` を build する。Web・iOS・Android の player は持たない
 - `tcs`: TinyC# コンパイラ (`tcs vm` / `tcs c`) と VM
-- `Lub API` / `Lubx API`: API 定義の正本 (`cs-lib/lub_stub.cs`) と C# 便利層 (`cs-lib/`)
+- `Lub API` / `Lubx API`: API 定義の正本 (`cs-lib/lub_stub.cs`) と C# 便利層 (`cs-lib/`)。lub の build が cs-lib を stored の zip にして `liblub` に埋め込み、ゲームの path の `cs-lib/...` はそこから読む (`src/files.h`、`cmake/CsLibPack.cmake`)
 - `lider` / `web`: ホットリロード対応の専用エディタ (`lider-player` 上で動く TinyC# アプリ) と Web 配信ページ
 
 ### 実行モード
@@ -215,3 +215,6 @@ API の正本は `cs-lib/lub_stub.cs` (`tools/lub-gen/Tool.cs` に規則と生�
 1. `cs-lib/lub_stub.cs` に宣言と日本語 XML doc を追加・変更する
 2. `scripts/gen-api.sh` で C ヘッダ・tcs VM host 関数・.NET facade・API docs を再生成する
 3. `liblub` (`src/`) または `Lubx API` (`cs-lib/`) を実装する
+
+lub は build したときの cs-lib を埋め込んで持つ。
+cs-lib を直している間は、repository の root から `lub <Entry>.csproj --mount cs-lib=cs-lib` で起動すると、lub は disk の `cs-lib/` で build し、保存のたびに hot reload する。

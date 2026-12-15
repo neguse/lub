@@ -5,10 +5,11 @@
 // take the frames of their watches. The lock is never held while the compiler
 // runs or while a file is read.
 // A watch is a .csproj the worker builds again on every change: every
-// POLL_MS it lists the inputs (vm_project_scan), compares each file's time and
-// size with what its session was given, reads the files that changed, and
-// sends them in one Sessions update (src/tcs/Cli/Sessions.cs).
+// POLL_MS it lists the inputs (vm_project_scan), compares each file's version
+// and size (src/files.h) with what its session was given, reads the files that
+// changed, and sends them in one Sessions update (src/tcs/Cli/Sessions.cs).
 #include "tcs_worker.h"
+#include "files.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 
@@ -22,8 +23,8 @@
 // A listed input of a watch, as it was at the last build
 typedef struct TcsInput {
   char *path;
-  SDL_Time modified;
-  Uint64 size;
+  int64_t version; // FileStat.version
+  uint64_t size;
   // Its session has its text. A file that could not be read is left out until
   // it changes again
   bool given;
@@ -183,10 +184,11 @@ static void request_free(Request *r) {
 
 // ---- Watches (worker thread) ----
 
-// The text of a source as tcs reads a file (a UTF-8 BOM is dropped). NULL if
-// it cannot be read
-static char *read_source(const char *path, size_t *len) {
-  char *text = (char *)SDL_LoadFile(path, len);
+// The text of a source as tcs reads a file (a UTF-8 BOM is dropped), through
+// the file layer (inputs are absolute, or under a mount). NULL if it cannot be
+// read
+static char *read_source(const char *path, size_t *len, FileError *err) {
+  char *text = files_read(NULL, path, len, err);
   if (text && *len >= 3 && SDL_memcmp(text, "\xEF\xBB\xBF", 3) == 0) {
     *len -= 3;
     SDL_memmove(text, text + 3, *len + 1);
@@ -331,9 +333,10 @@ static void request_open(Request *r, TcsWatch *w) {
     char path[1024];
     SDL_snprintf(path, sizeof path, "%.*s", (int)(end - line), line);
     size_t len = 0;
-    char *text = read_source(path, &len);
+    FileError err;
+    char *text = read_source(path, &len, &err);
     if (!text)
-      SDL_Log("tcs: cannot read %s: %s", path, SDL_GetError());
+      SDL_Log("tcs: %s", err.text);
     request_take(r, text ? text : SDL_strdup(""), len);
     line = end + 1;
   }
@@ -358,16 +361,15 @@ static void build(TcsWatch *w) {
     const char *end = SDL_strchr(line, '\n');
     char *path = SDL_strndup(line, (size_t)(end - line));
     line = end + 1;
-    SDL_PathInfo info;
-    if (!path || !SDL_GetPathInfo(path, &info) ||
-        info.type != SDL_PATHTYPE_FILE) {
+    FileStat st;
+    if (!path || !files_stat(NULL, path, &st) || st.kind != FILE_REGULAR) {
       SDL_free(path);
       continue;
     }
     TcsInput *old = find_input(w->inputs, w->ninputs, path);
-    changed = changed || !old || old->modified != info.modify_time ||
-              old->size != info.size;
-    now[nnow++] = (TcsInput){path, info.modify_time, info.size, false};
+    changed =
+        changed || !old || old->version != st.version || old->size != st.size;
+    now[nnow++] = (TcsInput){path, st.version, st.size, false};
   }
   for (int i = 0; i < w->ninputs && !changed; i++)
     changed = !find_input(now, nnow, w->inputs[i].path);
@@ -381,13 +383,13 @@ static void build(TcsWatch *w) {
   Request sources = {0};
   for (int i = 0; i < nnow; i++) {
     TcsInput *old = find_input(w->inputs, w->ninputs, now[i].path);
-    if (!open && old && old->modified == now[i].modified &&
+    if (!open && old && old->version == now[i].version &&
         old->size == now[i].size) {
       now[i].given = old->given;
       continue;
     }
     size_t len = 0;
-    char *text = read_source(now[i].path, &len);
+    char *text = read_source(now[i].path, &len, NULL);
     if (!text)
       continue;
     now[i].given = true;

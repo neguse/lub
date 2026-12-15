@@ -30,8 +30,8 @@ public static class TestDupBinding
         frames++;
         Check.That(frames < 300, "test_dup_binding: readback never became ready");
 
-        Io.LoadText("tests/cs/data/test_dup_binding.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("tests/cs/data/test_dup_binding.fs.slang", out var fs, out var verFs, out _, out _);
+        Io.LoadText("data/test_dup_binding.vs.slang", out var vs, out var verVs, out _, out _);
+        Io.LoadText("data/test_dup_binding.fs.slang", out var fs, out var verFs, out _, out _);
         if (vs == null || fs == null)
             return;
         var sh = Gfx.UseShader("sh", vs, fs, verVs ^ verFs);

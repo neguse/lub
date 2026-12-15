@@ -5,7 +5,7 @@ using Lub;
 
 public static class TestIoMissing
 {
-    const string missing = "tests/cs/data/no_such_file";
+    const string missing = "data/no_such_file";
 
     public static void OnInit()
     {

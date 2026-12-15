@@ -131,13 +131,13 @@ public static class TestDeferredData
         {
             // The data of Audio.SndBytes is received as bytes from a file.
             // aligned.bin has a length that is a multiple of 4 (f32 PCM); misaligned.bin has a length that is not a multiple of 4
-            Io.SaveText("tests/cs/.lub/dd_aligned.bin", "abcdabcdabcdabcd");
-            Io.SaveText("tests/cs/.lub/dd_misaligned.bin", "RIFFx");
+            Io.SaveText(".lub/dd_aligned.bin", "abcdabcdabcdabcd");
+            Io.SaveText(".lub/dd_misaligned.bin", "RIFFx");
         }
         else if (s == 7)
         {
-            Io.LoadBytes("tests/cs/.lub/dd_aligned.bin", out var aligned, out _, out _, out _);
-            Io.LoadBytes("tests/cs/.lub/dd_misaligned.bin", out var mis, out _, out _, out _);
+            Io.LoadBytes(".lub/dd_aligned.bin", out var aligned, out _, out _, out _);
+            Io.LoadBytes(".lub/dd_misaligned.bin", out var mis, out _, out _, out _);
             if (aligned == null || mis == null)
             {
                 Wait(7);
@@ -155,7 +155,7 @@ public static class TestDeferredData
         }
         else if (s == 8)
         {
-            Io.LoadBytes("tests/cs/.lub/dd_misaligned.bin", out var mis, out _, out _, out _);
+            Io.LoadBytes(".lub/dd_misaligned.bin", out var mis, out _, out _, out _);
             if (mis == null)
             {
                 Wait(8);
@@ -166,7 +166,7 @@ public static class TestDeferredData
         }
         else
         {
-            Io.LoadBytes("tests/cs/.lub/dd_aligned.bin", out var aligned, out _, out _, out _);
+            Io.LoadBytes(".lub/dd_aligned.bin", out var aligned, out _, out _, out _);
             if (aligned == null)
             {
                 Wait(9);

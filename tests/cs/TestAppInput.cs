@@ -42,7 +42,7 @@ public static class TestAppInput
             new TextureOpts { Target = true, Filter = Gfx.Filter.Nearest });
         Check.That(rt != null, "UseTexture failed");
         if (rt == null) return;
-        var child = App.Use("child", "tests/cs/.lub/all.tcsb", "TestAppInputChild");
+        var child = App.Use("child", ".lub/all.tcsb", "TestAppInputChild");
         if (frame == 0)
         {
             // Events sent to an app that is not open yet are not delivered and do not fail

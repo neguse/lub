@@ -26,6 +26,7 @@ static const struct {
     [PLAYER_ARG_STATE_DIR] = {"--state-dir", "DIR"},
     [PLAYER_ARG_DEBUG] = {"--debug"},
     [PLAYER_ARG_VIRTUAL] = {"--virtual"},
+    [PLAYER_ARG_MOUNT] = {"--mount", "PREFIX=DIR", true},
 };
 
 // The device a virtual run draws with: the CPU rasterizer of the OS, so that

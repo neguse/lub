@@ -56,10 +56,10 @@ public static class TestOpenApp
             new TextureOpts { Target = true, Filter = Gfx.Filter.Nearest });
         Check.That(rt != null, "UseTexture failed");
         if (rt == null) return;
-        var child = App.Use("child", "tests/cs/.lub/all.tcsb", "TestOpenAppChild");
+        var child = App.Use("child", ".lub/all.tcsb", "TestOpenAppChild");
         // Build diagnostics placed next to the module go into the Status of the opened app at the next Step, and the file is removed
         if (frame == 3)
-            Io.SaveText("tests/cs/.lub/all.errors", "Child.cs(1,1): error: boom");
+            Io.SaveText(".lub/all.errors", "Child.cs(1,1): error: boom");
         Check.That(App.Step(child, rt, dt), $"frame {frame}: Step failed");
         Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
         Gfx.EndPass();
@@ -79,7 +79,7 @@ public static class TestOpenApp
         {
             var status = App.Status(child);
             Check.That(status.Running && status.BuildError.Contains("boom"), $"the build error did not arrive: {status.BuildError}");
-            Io.LoadText("tests/cs/.lub/all.errors", out var left, out _, out _, out _);
+            Io.LoadText(".lub/all.errors", out var left, out _, out _, out _);
             Check.That(left == null, "the build error file was not removed");
         }
         frame++;

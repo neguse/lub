@@ -8,8 +8,8 @@ using Lubx;
 
 public static class TestVorbis
 {
-    const string oggPath = "tests/cs/data/test_vorbis_decode.ogg";
-    const string notOggPath = "tests/cs/data/test_audio_decode.wav";
+    const string oggPath = "data/test_vorbis_decode.ogg";
+    const string notOggPath = "data/test_audio_decode.wav";
 
     // Assembles a little endian f32 from its bits
     static float F32(Bytes bytes, int index)

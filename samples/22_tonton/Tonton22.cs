@@ -283,7 +283,7 @@ public static class Tonton22
     }
 
     // --- Text (kana subset TTF) --------------------------------------
-    const string fontPath = "samples/data/fonts/MPLUS1p-subset.ttf";
+    const string fontPath = "../data/fonts/MPLUS1p-subset.ttf";
     static bool fontLoaded = false;
     static int fontVersion = 0;
     static MeshText? mtext = null;

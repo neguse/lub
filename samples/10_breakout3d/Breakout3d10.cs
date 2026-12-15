@@ -451,9 +451,9 @@ public static class Breakout3d10
             UpdateGame(stepNow.KeyPressed("r"));
         });
 
-        Io.LoadText("samples/10_breakout3d/data/10_breakout3d.vs.slang",
+        Io.LoadText("data/10_breakout3d.vs.slang",
             out var vs, out var vsv, out _, out _);
-        Io.LoadText("samples/10_breakout3d/data/10_breakout3d.fs.slang",
+        Io.LoadText("data/10_breakout3d.fs.slang",
             out var fs, out var fsv, out _, out _);
         if (vs == null || fs == null) return;
 

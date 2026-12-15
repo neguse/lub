@@ -21,7 +21,7 @@ LIDER_GAME=$PWD/lider/samples/flappy/Flappy.csproj LIDER_HOME=$PWD/lider LIDER_A
 
 lub の web のサイトの入口 (`web/index.html`、`web/lider/main.ts`)。
 lider は build のときに作った bytecode (`Lider.tcsb`) で動き、ゲームの C# は lider が player に組み込んだ tcs でブラウザの中で変換する。
-project と lub の cs-lib は MEMFS に置き、project は保存のたびに IndexedDB に写す。
+project は MEMFS に置き、保存のたびに IndexedDB に写す。lub の cs-lib は player に埋め込まれたものを使う。
 page は保存された `.cs` を整形して書き戻す。
 
 ```
@@ -67,7 +67,7 @@ XR (OpenXR) で動かすには `--backend openxr` を渡す。
 | 場所 | 中身 |
 |---|---|
 | `src/` | lider の本体。entry は `src/Lider.cs`、ゲームを開いて進めるのは `src/Core/GameApp.cs` |
-| `native/` | lider の player。lub の player の library (`find_package(lub)`) に、かな漢字変換 (`third_party/jamo`)、file system の操作、tcs の compiler (`src/tcs/` を `tcs c` で C にした物) を静的に link する |
+| `native/` | lider の player。lub の player の library (`find_package(lub)`) に、かな漢字変換 (`third_party/jamo`) と tcs の compiler (`src/tcs/` を `tcs c` で C にした物) を静的に link する |
 | `tests/` | runtime テスト。`tests/<name>/` は lider を動かす test、`tests/editor/` はエディタの core だけの test |
 | `samples/` | lider で開くゲームの例 |
 | `data/` | font |

@@ -13,8 +13,8 @@ public static class TestAudio
     const float phaseTimeoutSeconds = 20;
     // The wav used as decode input (330 Hz, 22050 Hz, mono, 2205 frames) and a file that is not audio.
     // iOS apps cannot write to their own bundle, so the wav is placed in data instead of being created at runtime.
-    const string wavPath = "tests/cs/data/test_audio_decode.wav";
-    const string bogusPath = "tests/cs/data/test_indexed_draw.vs.slang";
+    const string wavPath = "data/test_audio_decode.wav";
+    const string bogusPath = "data/test_indexed_draw.vs.slang";
 
     static string phase = "init";
     static int phaseFrame;

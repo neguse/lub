@@ -10,7 +10,6 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 // Selected in app_backend_init; NULL until then. All GPU work goes through
 // g_backend->xxx() after that point.
@@ -379,28 +378,4 @@ void app_shutdown(App *app) {
   phys3d_state_shutdown(&app->phys3);
   phys2d_state_shutdown(&app->phys);
   res_table_shutdown(&app->res);
-}
-
-int64_t app_file_mtime_ns(const char *path) {
-  if (!path)
-    return 0;
-#ifdef _WIN32
-  // st_mtime of MSVC's struct _stat64 has one-second precision, so it misses a
-  // second save within the same second. SDL converts ftLastWriteTime of
-  // GetFileAttributesExW (100ns precision) to ns and returns it.
-  SDL_PathInfo info;
-  if (!SDL_GetPathInfo(path, &info))
-    return 0;
-  return (int64_t)info.modify_time;
-#else
-  struct stat st;
-  if (stat(path, &st) != 0)
-    return 0;
-#ifdef __APPLE__
-  struct timespec mtime = st.st_mtimespec;
-#else
-  struct timespec mtime = st.st_mtim;
-#endif
-  return (int64_t)mtime.tv_sec * 1000000000LL + (int64_t)mtime.tv_nsec;
-#endif
 }

@@ -85,13 +85,13 @@ public static class Shadow11
     {
         tAccum = tAccum + dt;
 
-        Io.LoadText("samples/11_shadow/data/11_shadow_depth.vs.slang",
+        Io.LoadText("data/11_shadow_depth.vs.slang",
             out var dvs, out var dvsv, out _, out _);
-        Io.LoadText("samples/11_shadow/data/11_shadow_depth.fs.slang",
+        Io.LoadText("data/11_shadow_depth.fs.slang",
             out var dfs, out var dfsv, out _, out _);
-        Io.LoadText("samples/11_shadow/data/11_shadow_scene.vs.slang",
+        Io.LoadText("data/11_shadow_scene.vs.slang",
             out var svs, out var svsv, out _, out _);
-        Io.LoadText("samples/11_shadow/data/11_shadow_scene.fs.slang",
+        Io.LoadText("data/11_shadow_scene.fs.slang",
             out var sfs, out var sfsv, out _, out _);
         if (dvs == null || dfs == null || svs == null || sfs == null) return;
 

@@ -31,9 +31,9 @@ public static class TestComputeUniformBlock
         frames++;
         Check.That(frames < 300, "test_compute_uniform_block: readback never became ready");
 
-        Io.LoadText("tests/cs/data/test_compute_uniform_block.cs.slang", out var cs, out var verCs, out _, out _);
-        Io.LoadText("tests/cs/data/test_compute_uniform_block.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("tests/cs/data/test_compute_uniform_block.fs.slang", out var fs, out var verFs, out _, out _);
+        Io.LoadText("data/test_compute_uniform_block.cs.slang", out var cs, out var verCs, out _, out _);
+        Io.LoadText("data/test_compute_uniform_block.vs.slang", out var vs, out var verVs, out _, out _);
+        Io.LoadText("data/test_compute_uniform_block.fs.slang", out var fs, out var verFs, out _, out _);
         if (cs == null || vs == null || fs == null)
             return;
         var shC = Gfx.UseShaderCompute("cs", cs, verCs);

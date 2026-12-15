@@ -82,8 +82,8 @@ public static class Flappy17
         t = t + dt;
 
         var s = Assets.Shader("cube_shader",
-            "samples/17_flappy/data/cube.vs.slang",
-            "samples/17_flappy/data/cube.fs.slang");
+            "data/cube.vs.slang",
+            "data/cube.fs.slang");
         var b = Gfx.UseBuffer("cube_verts", Gfx.BufferType.Storage, cubeVerts);
         if (s == null || b == null) return;
 

@@ -11,7 +11,7 @@ public static class TestLubxMeshReassert
     const int frames = 8;
     // Number of frames in which the cube is not drawn (longer than the sweep period)
     const int idleFrames = sweepFrames + 2;
-    const string fontPath = "samples/data/fonts/MPLUS1p-subset.ttf";
+    const string fontPath = "../../samples/data/fonts/MPLUS1p-subset.ttf";
 
     static int frame;
     static Renderer3d? ren;

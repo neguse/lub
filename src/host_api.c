@@ -10,6 +10,7 @@
 #include "controller.h"
 #include "pick.h"
 #include "profile.h"
+#include "shader_cache.h"
 #include "state_dir.h"
 #include "ui.h"
 #include "watchdog.h"
@@ -249,6 +250,19 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
   }
   if (!open_state_dir(opts))
     return NULL;
+  char mounts[4096] = "";
+  FileError mount_err;
+  if (opts && opts->mounts.len > 0 &&
+      !lub_str_copy(opts->mounts, mounts, sizeof(mounts))) {
+    SDL_Log("lub: --mount: too long");
+    state_dir_close();
+    return NULL;
+  }
+  if (!files_mount(mounts, &mount_err)) {
+    SDL_Log("lub: %s", mount_err.text);
+    state_dir_close();
+    return NULL;
+  }
   if (!SDL_Init(SDL_INIT_VIDEO)) {
     SDL_Log("SDL_Init failed: %s", SDL_GetError());
     state_dir_close();
@@ -274,6 +288,16 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
     state_dir_close();
     return NULL;
   }
+  // After android_prepare, which makes its copy of the game the working
+  // directory
+  char root[FILES_PATH_MAX] = ".";
+  if (opts && opts->root.len > 0 &&
+      !lub_str_copy(opts->root, root, sizeof(root)))
+    SDL_strlcpy(root, ".", sizeof(root));
+  char abs_root[FILES_PATH_MAX];
+  files_from_cwd(root, abs_root, sizeof(abs_root));
+  files_host(&app->root, abs_root);
+  shader_cache_set_root(app->root.host.dir);
   if (opts) {
     app->digest.enabled = opts->digest;
     app->readback_fixed_latency = opts->readback_fixed_latency;

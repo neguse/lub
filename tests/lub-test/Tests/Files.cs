@@ -1,0 +1,148 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+
+namespace LubTest.Tests;
+
+/// <summary>Where a game's paths go (src/files.h, docs/manual/09-io.md), as a user sees it on the template game (templates/game):
+/// a game started from another working directory reads its files from its project and reloads,
+/// a snapshot run without arguments reads its files next to the executable,
+/// and cs-lib is the copy embedded in lub unless --mount gives it a directory, which then reloads like the game's own code.</summary>
+public static class Files
+{
+    public static IEnumerable<Test> All(Site site)
+    {
+        yield return new Test("files.elsewhere", ["tools", "files", "process"], Elsewhere);
+        yield return new Test("files.mount", ["tools", "files", "process"], Mount);
+        // The snapshot runs a copy of the lub executable, which finds its shared libraries only on Linux
+        if (site.Linux) yield return new Test("files.bundle", ["tools", "files"], Bundle);
+    }
+
+    /// <summary>The template copied to run.Temp/game, and an empty directory to start lub in.</summary>
+    private static (string Game, string Elsewhere) Template(Run run)
+    {
+        var game = Path.Combine(run.Temp, "game");
+        Control.CopyTree(run.Site.Path_("templates", "game"), game);
+        var elsewhere = Path.Combine(run.Temp, "elsewhere");
+        Directory.CreateDirectory(elsewhere);
+        return (game, elsewhere);
+    }
+
+    /// <summary>Game.velocityY after the frames run so far. The template returns from OnFrame before moving the cube until its shaders load (data/*.slang).</summary>
+    private static async Task<float> Velocity(Run run, Controlled lub)
+    {
+        var inspect = await lub.Must("""{"cmd":"inspect","path":"Game"}""");
+        var node = inspect["nodes"]!.AsArray().FirstOrDefault(n => n!["name"]!.GetValue<string>() == "velocityY");
+        if (node == null) run.Fail("inspect has no Game.velocityY: " + inspect.ToJsonString());
+        return float.Parse(node!["text"]!.GetValue<string>(), CultureInfo.InvariantCulture);
+    }
+
+    private static async Task Quit(Run run, Controlled lub)
+    {
+        await lub.Must("""{"cmd":"quit"}""");
+        var code = await lub.Exit(TimeSpan.FromMinutes(1));
+        run.Check(code == 0, "lub exited with " + code + " after quit");
+    }
+
+    /// <summary>`lub /abs/game/Game.csproj` started in another directory: the game reads data/ of its project, an edit reloads,
+    /// and the diagnostics of a broken edit name the file by its absolute path.</summary>
+    private static async Task Elsewhere(Run run)
+    {
+        await Prepare.Lub(run);
+        var (game, elsewhere) = Template(run);
+        var source = Path.Combine(game, "Game.cs");
+        var original = File.ReadAllText(source);
+        var lub = run.Control(run.Site.Lub, [Path.Combine(game, "Game.csproj")], cwd: elsewhere);
+        try
+        {
+            await lub.Must("""{"cmd":"run","frames":30}""", TimeSpan.FromMinutes(5));
+            var falling = await Velocity(run, lub);
+            run.Check(falling < 0, $"the cube does not fall (velocityY {falling}): the game did not read its shaders");
+
+            File.WriteAllText(source, original.Replace("velocityY - 8.0f * dt", "velocityY - 1.0f * dt"));
+            var applied = await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
+            run.Check(applied["reload"]?.GetValue<string>() == "applied", "the edit: " + applied.ToJsonString());
+            await lub.Must("""{"cmd":"run","frames":30}""");
+            var slower = await Velocity(run, lub);
+            run.Check(slower < falling && slower > falling - 1, $"the edited gravity did not apply: velocityY {falling} then {slower}");
+
+            File.WriteAllText(source, original.Replace("velocityY - 8.0f * dt", "velocityY - undefinedName * dt"));
+            var broken = await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
+            // lub names a file with '/' on every OS
+            var errors = broken["errors"]?.GetValue<string>() ?? "";
+            run.Check(broken["reload"]?.GetValue<string>() == "build_failed" && errors.StartsWith(source.Replace('\\', '/') + "(", StringComparison.Ordinal),
+                "the diagnostics do not name " + source + ": " + broken.ToJsonString());
+            await Quit(run, lub);
+        }
+        finally
+        {
+            lub.Kill();
+        }
+    }
+
+    /// <summary>cs-lib: with --mount cs-lib=cs-lib (a directory relative to where lub starts), an edit of cs-lib/lubx reloads;
+    /// without it, lub builds from the copy it embeds and the same edit changes nothing.
+    /// A prefix given twice, or a directory that is not there, ends lub before it starts.</summary>
+    private static async Task Mount(Run run)
+    {
+        await Prepare.Lub(run);
+        var work = Path.Combine(run.Temp, "work");
+        Control.CopyTree(run.Site.Path_("cs-lib"), Path.Combine(work, "cs-lib"));
+        Control.CopyTree(run.Site.Path_("templates", "game"), Path.Combine(work, "game"));
+        var color = Path.Combine(work, "cs-lib", "lubx", "Color.cs");
+        var original = File.ReadAllText(color);
+        var csproj = Path.Combine(work, "game", "Game.csproj");
+
+        async Task<JsonObject> EditLubx(string[] mount)
+        {
+            File.WriteAllText(color, original);
+            var lub = run.Control(run.Site.Lub, [csproj, .. mount], cwd: work);
+            try
+            {
+                await lub.Must("""{"cmd":"run","frames":2}""", TimeSpan.FromMinutes(5));
+                File.WriteAllText(color, original + "\npublic static class EditedInLubx\n{\n}\n");
+                var answer = await lub.Send("""{"cmd":"wait","for":"reload","timeout":5}""", TimeSpan.FromMinutes(3));
+                await Quit(run, lub);
+                return answer;
+            }
+            finally
+            {
+                lub.Kill();
+                File.WriteAllText(color, original);
+            }
+        }
+        var mounted = await EditLubx(["--mount", "cs-lib=cs-lib"]);
+        run.Check(mounted["reload"]?.GetValue<string>() == "applied", "with --mount, the edit of cs-lib/lubx: " + mounted.ToJsonString());
+        var embedded = await EditLubx([]);
+        run.Check(embedded["ok"]?.GetValue<bool>() == false && !embedded.ContainsKey("reload"), "without --mount, the edit of cs-lib/lubx: " + embedded.ToJsonString());
+
+        var twice = await run.Exec(run.Site.Lub, [csproj, "--mount", "cs-lib=cs-lib", "--mount", "cs-lib=game", "--headless"], cwd: work);
+        run.Check(!twice.Ok && twice.Text.Contains("--mount gives cs-lib twice", StringComparison.Ordinal), "a prefix given twice was taken");
+        var missing = await run.Exec(run.Site.Lub, [csproj, "--mount", "cs-lib=missing", "--headless"], cwd: work);
+        run.Check(!missing.Ok && missing.Text.Contains("is not a directory", StringComparison.Ordinal), "a missing directory was taken");
+    }
+
+    /// <summary>`lub export` of the template, with the lub executable next to the snapshot and started without arguments in another directory:
+    /// the game reads its files next to the executable.</summary>
+    private static async Task Bundle(Run run)
+    {
+        await Prepare.Lub(run);
+        var (game, elsewhere) = Template(run);
+        var snapshot = Path.Combine(run.Temp, "snapshot");
+        await run.Must(run.Site.Lub, ["export", run.Site.Os, Path.Combine(game, "Game.csproj"), "-o", snapshot],
+            new Dictionary<string, string?> { ["DISPLAY"] = null, ["WAYLAND_DISPLAY"] = null }, elsewhere);
+        var exe = Path.Combine(snapshot, "lub");
+        File.Copy(run.Site.Lub, exe);
+        var lub = run.Control(exe, [], cwd: elsewhere);
+        try
+        {
+            await lub.Must("""{"cmd":"run","frames":30}""", TimeSpan.FromMinutes(5));
+            var velocity = await Velocity(run, lub);
+            run.Check(velocity < 0, $"the cube does not fall (velocityY {velocity}): the snapshot did not read its shaders");
+            await Quit(run, lub);
+        }
+        finally
+        {
+            lub.Kill();
+        }
+    }
+}

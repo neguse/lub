@@ -29,10 +29,10 @@ public static class TestUnboundStorage
         frames++;
         Check.That(frames < 300, "test_unbound_storage: readback never became ready");
 
-        Io.LoadText("tests/cs/data/test_buffer_recording_order.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("tests/cs/data/test_buffer_recording_order.fs.slang", out var fs, out var verFs, out _, out _);
-        Io.LoadText("tests/cs/data/test_unbound_storage.fs.slang", out var fsS, out var verFsS, out _, out _);
-        Io.LoadText("tests/cs/data/test_unbound_storage.cs.slang", out var cs, out var verCs, out _, out _);
+        Io.LoadText("data/test_buffer_recording_order.vs.slang", out var vs, out var verVs, out _, out _);
+        Io.LoadText("data/test_buffer_recording_order.fs.slang", out var fs, out var verFs, out _, out _);
+        Io.LoadText("data/test_unbound_storage.fs.slang", out var fsS, out var verFsS, out _, out _);
+        Io.LoadText("data/test_unbound_storage.cs.slang", out var cs, out var verCs, out _, out _);
         if (vs == null || fs == null || fsS == null || cs == null)
             return;
         var sh = Gfx.UseShader("sh", vs, fs, verVs ^ verFs)!;

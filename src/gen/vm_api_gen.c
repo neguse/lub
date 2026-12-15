@@ -11166,6 +11166,72 @@ static TvmStatus vm_host_lub_io_load_bytes(TvmVm *vm, TvmSlot *a, TvmSlot *r,
   *(void **)a[4].p = vm_lub_string(s, n_error);
   VM_LUB_LEAVE(vm);
 }
+static TvmStatus vm_host_lub_io_stat(TvmVm *vm, TvmSlot *a, TvmSlot *r,
+                                     void *user) {
+  (void)a;
+  (void)r;
+  VM_LUB_ENTER();
+  void *p_path = a[0].p;
+  if (s->error)
+    VM_LUB_LEAVE(vm);
+  LubStatus status = lub_io_stat(s->ctx, vm_lub_str(p_path), (int32_t *)a[1].p,
+                                 (int32_t *)a[2].p, (int32_t *)a[3].p);
+  vm_lub_check(s, status);
+  if (s->error)
+    VM_LUB_LEAVE(vm);
+  VM_LUB_LEAVE(vm);
+}
+static TvmStatus vm_host_lub_io_list(TvmVm *vm, TvmSlot *a, TvmSlot *r,
+                                     void *user) {
+  (void)a;
+  (void)r;
+  VM_LUB_ENTER();
+  void *p_path = a[0].p;
+  if (s->error)
+    VM_LUB_LEAVE(vm);
+  LubStr n_names = {0};
+  LubStatus status = lub_io_list(s->ctx, vm_lub_str(p_path), &n_names);
+  vm_lub_check(s, status);
+  if (s->error)
+    VM_LUB_LEAVE(vm);
+  *(void **)a[1].p = vm_lub_string(s, n_names);
+  VM_LUB_LEAVE(vm);
+}
+static TvmStatus vm_host_lub_io_remove(TvmVm *vm, TvmSlot *a, TvmSlot *r,
+                                       void *user) {
+  (void)a;
+  (void)r;
+  VM_LUB_ENTER();
+  void *p_path = a[0].p;
+  if (s->error)
+    VM_LUB_LEAVE(vm);
+  LubStr n_error = {0};
+  bool result = {0};
+  LubStatus status =
+      lub_io_remove(s->ctx, vm_lub_str(p_path), &n_error, &result);
+  vm_lub_check(s, status);
+  if (s->error)
+    VM_LUB_LEAVE(vm);
+  r[0].i = result;
+  *(void **)a[1].p = vm_lub_string(s, n_error);
+  VM_LUB_LEAVE(vm);
+}
+static TvmStatus vm_host_lub_io_real_path(TvmVm *vm, TvmSlot *a, TvmSlot *r,
+                                          void *user) {
+  (void)a;
+  (void)r;
+  VM_LUB_ENTER();
+  void *p_path = a[0].p;
+  if (s->error)
+    VM_LUB_LEAVE(vm);
+  LubStr n_real = {0};
+  LubStatus status = lub_io_real_path(s->ctx, vm_lub_str(p_path), &n_real);
+  vm_lub_check(s, status);
+  if (s->error)
+    VM_LUB_LEAVE(vm);
+  *(void **)a[1].p = vm_lub_string(s, n_real);
+  VM_LUB_LEAVE(vm);
+}
 static TvmStatus vm_host_lub_io_load_gltf(TvmVm *vm, TvmSlot *a, TvmSlot *r,
                                           void *user) {
   (void)a;
@@ -15959,6 +16025,10 @@ static const struct {
     {"lub.io.load_text", "s&s&i&i&s", "", vm_host_lub_io_load_text},
     {"lub.io.save_text", "ss", "", vm_host_lub_io_save_text},
     {"lub.io.load_bytes", "s&o&i&i&s", "", vm_host_lub_io_load_bytes},
+    {"lub.io.stat", "s&i&i&i", "", vm_host_lub_io_stat},
+    {"lub.io.list", "s&s", "", vm_host_lub_io_list},
+    {"lub.io.remove", "s&s", "b", vm_host_lub_io_remove},
+    {"lub.io.real_path", "s&s", "", vm_host_lub_io_real_path},
     {"lub.io.load_gltf", "s&o&i&i&s", "", vm_host_lub_io_load_gltf},
     {"lub.io.interleave_pn", "o", "o", vm_host_lub_io_interleave_pn},
     {"lub.io.interleave_pncm", "o", "o", vm_host_lub_io_interleave_pncm},

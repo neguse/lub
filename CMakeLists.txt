@@ -294,6 +294,17 @@ list(APPEND LUB_SOURCES src/backend_webgpu.c)
 # Generated shader cache (required data for players without slang)
 list(APPEND LUB_SOURCES src/shader_cache.c)
 list(APPEND LUB_SOURCES src/path_util.c)
+# Every path a game gives goes through the file layer (src/files.h). It serves cs-lib/ from a pack embedded in lub (cmake/CsLibPack.cmake)
+file(GLOB_RECURSE CS_LIB_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cs-lib/*.cs")
+set(CS_LIB_PACK_C "${CMAKE_CURRENT_BINARY_DIR}/cs_lib_pack.c")
+add_custom_command(OUTPUT "${CS_LIB_PACK_C}"
+  COMMAND "${CMAKE_COMMAND}" -DWORK=${CMAKE_CURRENT_BINARY_DIR}/cs-lib-pack -DOUT=${CS_LIB_PACK_C}
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CsLibPack.cmake"
+  WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/cs-lib"
+  DEPENDS ${CS_LIB_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CsLibPack.cmake"
+  COMMENT "Packing cs-lib"
+  VERBATIM)
+list(APPEND LUB_SOURCES src/files.c "${CS_LIB_PACK_C}")
 # --control (src/controller.h): every player that takes it runs the commands with the same code
 list(APPEND LUB_SOURCES src/control.c src/controller.c)
 # The command line of the players (the tcs VM player and a game made with tcs c), the place a run writes (--state-dir), and the watchdog of the game's hooks
@@ -641,19 +652,19 @@ if(LUB_HAS_COMPILER)
     src/tcs_worker.c
     src/state_dir.c
     src/path_util.c
+    src/files.c
+    "${CS_LIB_PACK_C}"
   )
   target_link_libraries(lub_tcs_sources_smoke PRIVATE SDL3::SDL3 lub_compiler)
   target_include_directories(lub_tcs_sources_smoke PRIVATE src)
 
-  add_executable(lub_tcs_resolve_smoke
-    tests/c/tcs_resolve_smoke.c
-    src/vm_project.c
-    src/tcs_worker.c
-    src/state_dir.c
-    src/path_util.c
+  # The file layer (src/files.h)
+  add_executable(lub_files_smoke
+    tests/c/files_smoke.c
+    src/files.c
+    "${CS_LIB_PACK_C}"
   )
-  target_link_libraries(lub_tcs_resolve_smoke PRIVATE SDL3::SDL3 lub_compiler)
-  target_include_directories(lub_tcs_resolve_smoke PRIVATE src)
+  target_link_libraries(lub_files_smoke PRIVATE SDL3::SDL3)
 
   # The test includes vm_project.c (to call its static functions directly)
   add_executable(lub_vm_project_smoke
@@ -661,6 +672,8 @@ if(LUB_HAS_COMPILER)
     src/tcs_worker.c
     src/state_dir.c
     src/path_util.c
+    src/files.c
+    "${CS_LIB_PACK_C}"
   )
   target_link_libraries(lub_vm_project_smoke PRIVATE SDL3::SDL3 lub_compiler)
   target_include_directories(lub_vm_project_smoke PRIVATE src)

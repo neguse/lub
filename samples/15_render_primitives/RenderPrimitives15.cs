@@ -59,9 +59,9 @@ public static class RenderPrimitives15
 
     static ShaderRef? Shader2(string key, string vsPath, string fsPath)
     {
-        Io.LoadText("samples/15_render_primitives/data/" + vsPath,
+        Io.LoadText("data/" + vsPath,
             out var vs, out var vsv, out _, out _);
-        Io.LoadText("samples/15_render_primitives/data/" + fsPath,
+        Io.LoadText("data/" + fsPath,
             out var fs, out var fsv, out _, out _);
         if (vs == null || fs == null) return null;
         return Gfx.UseShader(key, vs, fs, vsv * 31 + fsv);
@@ -69,7 +69,7 @@ public static class RenderPrimitives15
 
     static ShaderRef? ShaderC(string key, string csPath)
     {
-        Io.LoadText("samples/15_render_primitives/data/" + csPath,
+        Io.LoadText("data/" + csPath,
             out var cs, out var csv, out _, out _);
         if (cs == null) return null;
         return Gfx.UseShaderCompute(key, cs, csv);

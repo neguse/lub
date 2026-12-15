@@ -9,7 +9,7 @@
 //   lub_vm <Entry>.tcsb [--entry CLASS] [--extension LIB] [--backend B[:D]]
 //   [--fixed-dt S]
 //   [--capture PNG] [--capture-frame N] [--digest] [--headless] [--window]
-//   [--control] [--state-dir DIR] [--debug] [--virtual]
+//   [--control] [--state-dir DIR] [--debug] [--virtual] [--mount PREFIX=DIR]
 //   lub_vm <Entry>.csproj [...]
 //
 // When given a .csproj, it collects the inputs (src/vm_project.h), hands them
@@ -1618,6 +1618,18 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
     case PLAYER_ARG_EXTENSION:
       load_extension(p, value);
       break;
+    case PLAYER_ARG_MOUNT: {
+      // Lines for LubHostOpts.mounts, which checks them
+      static char mounts[4096];
+      size_t used = strlen(mounts);
+      if (SDL_snprintf(mounts + used, sizeof(mounts) - used, "%s\n", value) >=
+          (int)(sizeof(mounts) - used)) {
+        SDL_Log("lub: --mount: too many");
+        return false;
+      }
+      opts->mounts = (LubStr){mounts, (int32_t)strlen(mounts)};
+      break;
+    }
     case PLAYER_ARG_COUNT:
       break;
     }
@@ -1630,13 +1642,19 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
     SDL_Log("usage: lub <Entry>.tcsb|<Entry>.csproj [--entry CLASS] "
             "[--backend B[:D]] [--fixed-dt S] "
             "[--capture PNG] [--capture-frame N] [--digest] [--headless] "
-            "[--window] [--control] [--state-dir DIR] [--debug] [--virtual]");
+            "[--window] [--control] [--state-dir DIR] [--debug] [--virtual] "
+            "[--mount PREFIX=DIR]");
     return false;
   }
   if (p->controlled && opts->capture_path.len > 0) {
     SDL_Log("lub: under --control, the run command captures (not --capture)");
     return false;
   }
+  // The game's relative paths go to the directory of its project, wherever
+  // lub was started (src/files.h)
+  static char root[FILES_PATH_MAX];
+  files_project_dir(module, root, sizeof(root));
+  opts->root = (LubStr){root, (int32_t)strlen(root)};
 #ifdef VM_PROJECT
   if (p->controlled && p->exporting) {
     SDL_Log("lub: export runs no frames, so it takes no --control");

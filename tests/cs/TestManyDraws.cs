@@ -104,10 +104,10 @@ public static class TestManyDraws
         frames++;
         Check.That(frames < 600, "test_many_draws: readback never became ready");
 
-        Io.LoadText("tests/cs/data/test_many_draws.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("tests/cs/data/test_many_draws.fs.slang", out var fs, out var verFs, out _, out _);
-        Io.LoadText("tests/cs/data/test_many_draws.cs.slang", out var cs, out var verCs, out _, out _);
-        Io.LoadText("tests/cs/data/test_many_draws_counter.fs.slang", out var counterFs, out var verCounter, out _, out _);
+        Io.LoadText("data/test_many_draws.vs.slang", out var vs, out var verVs, out _, out _);
+        Io.LoadText("data/test_many_draws.fs.slang", out var fs, out var verFs, out _, out _);
+        Io.LoadText("data/test_many_draws.cs.slang", out var cs, out var verCs, out _, out _);
+        Io.LoadText("data/test_many_draws_counter.fs.slang", out var counterFs, out var verCounter, out _, out _);
         if (vs == null || fs == null || cs == null || counterFs == null)
             return;
         var sh = Gfx.UseShader("sh", vs, fs, verVs ^ verFs);

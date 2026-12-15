@@ -1942,7 +1942,7 @@ public static class Baseball24
     }
 
     // --- HUD ------------------------------------------------------------------------
-    const string fontPath = "samples/data/fonts/MPLUS1p-subset.ttf";
+    const string fontPath = "../data/fonts/MPLUS1p-subset.ttf";
     static bool fontLoaded = false;
     static int fontVersion = 0;
     static Text? mtext = null;

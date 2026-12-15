@@ -1,7 +1,7 @@
 // C API for io / png.
-// The runtime owns the file cache (mtime fast path + content-hash version) and
-// the loaders. The runtime owns the cache, keyed by path, and returns results
-// as frame-scoped views.
+// The runtime owns the file cache (the version of the file layer as the fast
+// path + a content-hash version) and the loaders. The runtime owns the cache,
+// keyed by path, and returns results as frame-scoped views.
 #include "api_internal.h"
 #include "backend.h"
 #include "gltf.h"
@@ -12,6 +12,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+// PNG in memory, from stb_image_write.h (src/stb_impl.c). Release with free.
+unsigned char *stbi_write_png_to_mem(const unsigned char *pixels,
+                                     int stride_bytes, int x, int y, int n,
+                                     int *out_len);
 
 uint64_t lub_io_fnv1a64(const void *data, size_t len) {
   uint64_t h = 0xcbf29ce484222325ULL;
@@ -169,7 +174,8 @@ typedef enum IoKind { IO_TEXT = 1, IO_GLTF, IO_PNG } IoKind;
 typedef struct IoEntry {
   char *path;
   IoKind kind;
-  int64_t mtime;
+  // FileStat.version of the file when it was read (0: read it again)
+  int64_t stamp;
   uint64_t hash;
   bool parsed_ok; // Whether the parsed contents are valid
   // parsed (per kind)
@@ -189,8 +195,11 @@ struct IoCache {
   IoEntry *buckets[IO_BUCKETS];
 };
 
+// TEXT bytes come from the file layer (SDL_malloc)
+static void sdl_free(void *p) { SDL_free(p); }
+
 static void io_entry_free_parsed(IoEntry *e) {
-  free(e->bytes);
+  SDL_free(e->bytes);
   e->bytes = NULL;
   e->bytes_len = 0;
   gltf_free(e->gltf);
@@ -212,7 +221,7 @@ static void gltf_free_any(void *m) { gltf_free((GltfMesh *)m); }
 // png_load / load_gltf) still point to the old contents and stay
 // readable after the reload.
 static void io_entry_retire_parsed(App *app, IoEntry *e) {
-  app_frame_garbage_push(app, e->bytes);
+  app_frame_garbage_push_fn(app, e->bytes, sdl_free);
   app_frame_garbage_push_fn(app, e->gltf, gltf_free_any);
   app_frame_garbage_push(app, e->gltf_prims);
   app_frame_garbage_push(app, e->gltf_mats);
@@ -267,38 +276,9 @@ static IoEntry *io_entry_get(App *app, const char *path, IoKind kind,
   return e;
 }
 
-static uint8_t *read_file(const char *path, size_t *len) {
-  FILE *f = fopen(path, "rb");
-  if (!f)
-    return NULL;
-  if (fseek(f, 0, SEEK_END) != 0) {
-    fclose(f);
-    return NULL;
-  }
-  long n = ftell(f);
-  if (n < 0) {
-    fclose(f);
-    return NULL;
-  }
-  rewind(f);
-  uint8_t *buf = (uint8_t *)malloc((size_t)n + 1);
-  if (!buf) {
-    fclose(f);
-    return NULL;
-  }
-  size_t got = fread(buf, 1, (size_t)n, f);
-  fclose(f);
-  if (got != (size_t)n) {
-    free(buf);
-    return NULL;
-  }
-  buf[n] = '\0';
-  *len = (size_t)n;
-  return buf;
-}
-
 // On export, copy the files the game read to the same relative paths in the
-// snapshot (the player uses the snapshot as cwd and reads the same paths).
+// snapshot (the player uses the snapshot as the root and reads the same
+// paths).
 static void export_read(const char *path, const uint8_t *bytes, size_t len) {
 #ifdef __EMSCRIPTEN__
   (void)path;
@@ -337,8 +317,8 @@ static void io_result(IoResult *r, int32_t status, int32_t version,
 
 // true if all external gltf buffers (.bin / .glb) exist (copied to the snapshot
 // during export). If any is missing, write to r and return false.
-static bool gltf_deps_ready(const char *path, const uint8_t *src, size_t len,
-                            IoResult *r) {
+static bool gltf_deps_ready(const FileSource *root, const char *path,
+                            const uint8_t *src, size_t len, IoResult *r) {
   const char *base_end = strrchr(path, '/');
   size_t base_len = base_end ? (size_t)(base_end - path + 1) : 0;
   const char *p = (const char *)src;
@@ -364,16 +344,18 @@ static bool gltf_deps_ready(const char *path, const uint8_t *src, size_t len,
       memcpy(dep_buf, path, base_len);
       memcpy(dep_buf + base_len, p, ul);
       dep_buf[base_len + ul] = '\0';
-      if (app_file_mtime_ns(dep_buf) == 0) {
+      FileStat dep_stat;
+      if (!files_stat(root, dep_buf, &dep_stat) ||
+          dep_stat.kind != FILE_REGULAR) {
         io_result(r, LUB_IO_STATUS_ERROR, 0, dep_buf);
         return false;
       }
       if (exporting()) {
         size_t dep_len = 0;
-        uint8_t *dep = read_file(dep_buf, &dep_len);
+        char *dep = files_read(root, dep_buf, &dep_len, NULL);
         if (dep)
-          export_read(dep_buf, dep, dep_len);
-        free(dep);
+          export_read(dep_buf, (const uint8_t *)dep, dep_len);
+        SDL_free(dep);
       }
     }
     p = q + 1;
@@ -452,23 +434,26 @@ static IoEntry *io_refresh(App *app, LubStr path_s, IoKind kind, IoResult *r) {
     io_result(r, LUB_IO_STATUS_ERROR, 0, "the save directory is not available");
     return NULL;
   }
+  // A save is a file of this machine (absolute); the rest goes through the
+  // file layer from the app's root
   const char *file = save == SAVE_OK ? save_file : path;
+  const FileSource *root = save == SAVE_OK ? NULL : &app->root;
   IoEntry *e = io_entry_get(app, path, kind, true);
   if (!e) {
     io_result(r, LUB_IO_STATUS_ERROR, 0, "out of memory");
     return NULL;
   }
-  int64_t mtime = app_file_mtime_ns(file);
-  if (mtime == 0) {
+  FileStat st;
+  if (!files_stat(root, file, &st) || st.kind != FILE_REGULAR) {
     io_result(r, LUB_IO_STATUS_ERROR, 0, "missing");
     return NULL;
   }
-  if (e->parsed_ok && e->mtime == mtime) {
+  if (e->parsed_ok && e->stamp == st.version) {
     io_result(r, LUB_IO_STATUS_READY, version_of(e->hash), NULL);
     return e;
   }
   size_t len = 0;
-  uint8_t *bytes = read_file(file, &len);
+  uint8_t *bytes = (uint8_t *)files_read(root, file, &len, NULL);
   if (!bytes) {
     io_result(r, LUB_IO_STATUS_ERROR, e->parsed_ok ? version_of(e->hash) : 0,
               "missing");
@@ -479,8 +464,8 @@ static IoEntry *io_refresh(App *app, LubStr path_s, IoKind kind, IoResult *r) {
     export_read(path, bytes, len);
   uint64_t hash = lub_io_fnv1a64(bytes, len);
   if (e->parsed_ok && e->hash == hash) {
-    e->mtime = mtime; // Contents unchanged, update only mtime
-    free(bytes);
+    e->stamp = st.version; // Contents unchanged, update only the stamp
+    SDL_free(bytes);
     io_result(r, LUB_IO_STATUS_READY, version_of(hash), NULL);
     return e;
   }
@@ -501,13 +486,14 @@ static IoEntry *io_refresh(App *app, LubStr path_s, IoKind kind, IoResult *r) {
     bool is_json = pl > 5 && strcmp(path + pl - 5, ".gltf") == 0;
     // External buffers under save/ are not exported, so skip the pre-check;
     // gltf_load checks that they do not leave the save location and reads them
-    if (save == SAVE_NONE && is_json && !gltf_deps_ready(path, bytes, len, r)) {
-      free(bytes);
+    if (save == SAVE_NONE && is_json &&
+        !gltf_deps_ready(root, path, bytes, len, r)) {
+      SDL_free(bytes);
       return e->parsed_ok ? e : NULL;
     }
-    GltfMesh *m =
-        gltf_load(file, path, save == SAVE_NONE ? NULL : save_segments_ok, err,
-                  sizeof(err));
+    GltfMesh *m = gltf_load(root, file, bytes, len, path,
+                            save == SAVE_NONE ? NULL : save_segments_ok, err,
+                            sizeof(err));
     if (!m) {
       SDL_Log("%s", err);
       break;
@@ -536,14 +522,14 @@ static IoEntry *io_refresh(App *app, LubStr path_s, IoKind kind, IoResult *r) {
     break;
   }
   }
-  free(bytes);
+  SDL_free(bytes);
   if (err[0]) {
     // parse failure: keep the previous value without updating the cache
     io_result(r, LUB_IO_STATUS_ERROR, e->parsed_ok ? version_of(e->hash) : 0,
               err);
     return e->parsed_ok ? e : NULL;
   }
-  e->mtime = mtime;
+  e->stamp = st.version;
   e->hash = hash;
   io_result(r, LUB_IO_STATUS_READY, version_of(hash), NULL);
   return e;
@@ -573,7 +559,7 @@ LubStatus lub_io_load_text(LubContext *ctx, LubStr path, LubStr *text,
 
 LubStatus lub_io_save_text(LubContext *ctx, LubStr path, LubStr text) {
   App *app = lub_api_app(ctx);
-  char key[1024], file[1024], temporary[1088], parent[1024];
+  char key[1024], file[1024];
   if (!path.ptr || path.len <= 0 || memchr(path.ptr, 0, (size_t)path.len) ||
       !lub_str_copy(path, key, sizeof(key)))
     return lub_api_fail(app, "io.save_text: invalid path");
@@ -589,41 +575,149 @@ LubStatus lub_io_save_text(LubContext *ctx, LubStr path, LubStr text) {
   if (save == SAVE_UNAVAILABLE)
     return lub_api_fail(app,
                         "io.save_text: the save directory is not available");
-  if (save == SAVE_NONE)
-    SDL_strlcpy(file, key, sizeof(file));
-  SDL_strlcpy(parent, file, sizeof(parent));
-  char *separator = strrchr(parent, '/');
-#ifdef _WIN32
-  char *backslash = strrchr(parent, '\\');
-  if (backslash && (!separator || backslash > separator))
-    separator = backslash;
-#endif
-  if (separator && separator != parent) {
-    *separator = 0;
-    if (!SDL_CreateDirectory(parent))
-      return lub_api_fail(app, "io.save_text: %s", SDL_GetError());
-  }
-  SDL_snprintf(temporary, sizeof(temporary), "%s.lub-%" SDL_PRIu64 ".tmp", file,
-               SDL_GetPerformanceCounter());
-  SDL_IOStream *stream = SDL_IOFromFile(temporary, "wbx");
-  if (!stream)
-    return lub_api_fail(app, "io.save_text: %s", SDL_GetError());
-  if (!SDL_SaveFile_IO(stream, text.ptr ? text.ptr : "", (size_t)text.len,
-                       true) ||
-      !SDL_RenamePath(temporary, file)) {
-    LubStatus result = lub_api_fail(app, "io.save_text: %s", SDL_GetError());
-    SDL_RemovePath(temporary);
-    return result;
-  }
+  // A save is a file of this machine (absolute); the rest goes through the
+  // file layer from the app's root
+  FileError err;
+  if (!files_write(save == SAVE_OK ? NULL : &app->root,
+                   save == SAVE_OK ? file : key, text.ptr, (size_t)text.len,
+                   &err))
+    return lub_api_fail(app, "io.save_text: %s", err.text);
   if (app->io_cache)
     for (int i = 0; i < IO_BUCKETS; ++i)
       for (IoEntry *e = app->io_cache->buckets[i]; e; e = e->next)
         if (strcmp(e->path, key) == 0)
-          e->mtime = 0;
+          e->stamp = 0;
 #ifdef __EMSCRIPTEN__
   if (save == SAVE_OK)
     save_flush_js();
 #endif
+  return LUB_OK;
+}
+
+// Where Stat / List / Remove / RealPath look: a save is its file on this
+// machine (absolute), the rest goes through the file layer from the app's
+// root. false when path is a save path that is not there now (invalid, still
+// loading, unavailable): why is in err.
+static bool io_where(App *app, LubStr path, const FileSource **root, char *file,
+                     size_t cap, FileError *err) {
+  char key[1024];
+  if (!path.ptr || path.len <= 0 || memchr(path.ptr, 0, (size_t)path.len) ||
+      !lub_str_copy(path, key, sizeof(key))) {
+    SDL_strlcpy(err->text, "invalid path", sizeof(err->text));
+    return false;
+  }
+  SavePath save = save_resolve(key, file, cap);
+  if (save == SAVE_NONE) {
+    SDL_strlcpy(file, key, cap);
+    *root = &app->root;
+    return true;
+  }
+  *root = NULL;
+  if (save == SAVE_OK)
+    return true;
+  SDL_strlcpy(err->text,
+              save == SAVE_PENDING ? "the save directory is still loading"
+              : save == SAVE_UNAVAILABLE
+                  ? "the save directory is not available"
+                  : "invalid save path (save/<name>/<file>)",
+              sizeof(err->text));
+  return false;
+}
+
+// A string the game gets, valid until the end of the frame
+static LubStr io_frame_str(App *app, const char *text, size_t len) {
+  char *copy = (char *)malloc(len + 1);
+  if (!copy)
+    return (LubStr){NULL, 0};
+  memcpy(copy, text, len);
+  copy[len] = '\0';
+  app_frame_garbage_push(app, copy);
+  return (LubStr){copy, (int32_t)len};
+}
+
+LubStatus lub_io_stat(LubContext *ctx, LubStr path, int32_t *kind,
+                      int32_t *size, int32_t *version) {
+  App *app = lub_api_app(ctx);
+  *kind = LUB_IO_KIND_MISSING;
+  *size = 0;
+  *version = 0;
+  const FileSource *root;
+  char file[1024];
+  FileError err;
+  FileStat st;
+  if (!io_where(app, path, &root, file, sizeof(file), &err) ||
+      !files_stat(root, file, &st))
+    return LUB_OK;
+  *kind = st.kind == FILE_DIRECTORY ? LUB_IO_KIND_DIRECTORY : LUB_IO_KIND_FILE;
+  *size = st.size > INT32_MAX ? INT32_MAX : (int32_t)st.size;
+  *version = version_of((uint64_t)st.version);
+  return LUB_OK;
+}
+
+LubStatus lub_io_list(LubContext *ctx, LubStr path, LubStr *names) {
+  App *app = lub_api_app(ctx);
+  *names = (LubStr){NULL, 0};
+  const FileSource *root;
+  char file[1024];
+  FileError err;
+  FileList list;
+  if (!io_where(app, path, &root, file, sizeof(file), &err) ||
+      !files_list(root, file, &list, &err))
+    return LUB_OK;
+  size_t len = 0;
+  for (int i = 0; i < list.count; i++)
+    len += strlen(list.entries[i].name) + 2;
+  char *text = (char *)malloc(len + 1);
+  if (!text) {
+    files_list_free(&list);
+    return lub_api_fail(app, "io.list: out of memory");
+  }
+  size_t at = 0;
+  for (int i = 0; i < list.count; i++) {
+    size_t n = strlen(list.entries[i].name);
+    memcpy(text + at, list.entries[i].name, n);
+    at += n;
+    if (list.entries[i].kind == FILE_DIRECTORY)
+      text[at++] = '/';
+    text[at++] = '\n';
+  }
+  text[at] = '\0';
+  files_list_free(&list);
+  app_frame_garbage_push(app, text);
+  *names = (LubStr){text, (int32_t)at};
+  return LUB_OK;
+}
+
+LubStatus lub_io_remove(LubContext *ctx, LubStr path, LubStr *error,
+                        bool *out) {
+  App *app = lub_api_app(ctx);
+  *error = (LubStr){NULL, 0};
+  *out = false;
+  const FileSource *root;
+  char file[1024];
+  FileError err;
+  FileStat st;
+  if (io_where(app, path, &root, file, sizeof(file), &err)) {
+    if (!files_stat(root, file, &st))
+      SDL_snprintf(err.text, sizeof(err.text), "%s does not exist", file);
+    else if (files_remove(root, file, &err)) {
+      *out = true;
+      return LUB_OK;
+    }
+  }
+  *error = io_frame_str(app, err.text, strlen(err.text));
+  return LUB_OK;
+}
+
+LubStatus lub_io_real_path(LubContext *ctx, LubStr path, LubStr *real) {
+  App *app = lub_api_app(ctx);
+  *real = (LubStr){NULL, 0};
+  const FileSource *root;
+  char file[1024], where[FILES_PATH_MAX];
+  FileError err;
+  if (io_where(app, path, &root, file, sizeof(file), &err) &&
+      files_real_path(root, file, where, sizeof(where)))
+    *real = io_frame_str(app, where, strlen(where));
   return LUB_OK;
 }
 
@@ -707,8 +801,15 @@ LubStatus lub_png_write(LubContext *ctx, LubStr path, const uint8_t *pixels,
     return lub_api_fail(app,
                         "png_write: byte buffer too small: got %d, need %d",
                         len, stride * h);
-  if (!stbi_write_png(pbuf, w, h, 4, pixels, stride))
-    return lub_api_fail(app, "png_write: write failed: %s", pbuf);
+  int png_len = 0;
+  unsigned char *png = stbi_write_png_to_mem(pixels, stride, w, h, 4, &png_len);
+  if (!png)
+    return lub_api_fail(app, "png_write: out of memory");
+  FileError err;
+  bool written = files_write(&app->root, pbuf, png, (size_t)png_len, &err);
+  free(png);
+  if (!written)
+    return lub_api_fail(app, "png_write: %s", err.text);
   return LUB_OK;
 }
 

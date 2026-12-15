@@ -1,4 +1,4 @@
-# The lider player (native/main.c): statically links lider's native extensions (kana-kanji conversion, file system operations) and lub's tcs compiler into the lub player library.
+# The lider player (native/main.c): statically links lider's native extension (kana-kanji conversion) and lub's tcs compiler into the lub player library.
 # The lub build is used through find_package(lub) (lub_DIR is the lub build directory). Called by scripts/build-player.sh.
 # The web output is build/player-web/web/lub.{js,wasm}.
 # Requirements: cargo (for the web, rustup's wasm32-unknown-emscripten).
@@ -45,12 +45,10 @@ else()
   add_custom_target(lider_jamo_core DEPENDS "${JAMO_LIB}")
 endif()
 
-add_executable(lider_player main.c jamo/vm_jamo.c fs/vm_fs.c)
+add_executable(lider_player main.c jamo/vm_jamo.c)
 add_dependencies(lider_player lider_jamo_core)
 set_source_files_properties(jamo/vm_jamo.c PROPERTIES
   COMPILE_DEFINITIONS lub_vm_extension=lub_vm_extension_jamo)
-set_source_files_properties(fs/vm_fs.c PROPERTIES
-  COMPILE_DEFINITIONS lub_vm_extension=lub_vm_extension_fs)
 target_include_directories(lider_player PRIVATE "${JAMO_ROOT}/jamo-core/include")
 # The tcs compiler is lub's (lub::lub_compiler, registered from main.c). The web lub build makes it only when asked (scripts/build-player.sh)
 target_link_libraries(lider_player PRIVATE lub::lub_vm_player lub::lub_compiler "${JAMO_LIB}")

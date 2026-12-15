@@ -72,7 +72,7 @@ public static class TestInspectSet
             new TextureOpts { Target = true, Filter = Gfx.Filter.Nearest });
         Check.That(rt != null, "UseTexture failed");
         if (rt == null) return;
-        var child = App.Use("child", "tests/cs/.lub/all.tcsb", Child);
+        var child = App.Use("child", ".lub/all.tcsb", Child);
         if (frame == 0)
         {
             // Cannot write to an app that has not loaded a module yet

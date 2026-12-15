@@ -6,7 +6,9 @@
 #define CGLTF_IMPLEMENTATION
 #include "cgltf.h"
 
+#include "files.h"
 #include "gltf.h"
+#include <SDL3/SDL.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -206,11 +208,44 @@ static bool buffer_uris_ok(const cgltf_data *data, GltfUriCheck uri_ok) {
   return true;
 }
 
-GltfMesh *gltf_load(const char *file, const char *path, GltfUriCheck uri_ok,
+// External buffers come through the file layer, from the root of the reader
+static cgltf_result read_buffer(const struct cgltf_memory_options *memory,
+                                const struct cgltf_file_options *file,
+                                const char *path, cgltf_size *size,
+                                void **data) {
+  (void)memory;
+  size_t len = 0;
+  void *bytes =
+      files_read((const FileSource *)file->user_data, path, &len, NULL);
+  if (!bytes)
+    return cgltf_result_file_not_found;
+  // *size is the size the glTF declares (0: the whole file)
+  if (size && len < *size) {
+    SDL_free(bytes);
+    return cgltf_result_data_too_short;
+  }
+  if (size && !*size)
+    *size = len;
+  *data = bytes;
+  return cgltf_result_success;
+}
+
+static void release_buffer(const struct cgltf_memory_options *memory,
+                           const struct cgltf_file_options *file, void *data) {
+  (void)memory;
+  (void)file;
+  SDL_free(data);
+}
+
+GltfMesh *gltf_load(const FileSource *root, const char *file, const void *bytes,
+                    size_t len, const char *path, GltfUriCheck uri_ok,
                     char *err, size_t err_size) {
   cgltf_options options = {0};
+  options.file.read = read_buffer;
+  options.file.release = release_buffer;
+  options.file.user_data = (void *)root;
   cgltf_data *data = NULL;
-  cgltf_result r = cgltf_parse_file(&options, file, &data);
+  cgltf_result r = cgltf_parse(&options, bytes, len, &data);
   if (r != cgltf_result_success) {
     snprintf(err, err_size, "load_gltf: parse failed (%d): %s", (int)r, path);
     return NULL;

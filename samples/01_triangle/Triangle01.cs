@@ -28,9 +28,9 @@ public static class Triangle01
 
     public static void OnFrame(float dt)
     {
-        Io.LoadText("samples/01_triangle/data/01_triangle.vs.slang",
+        Io.LoadText("data/01_triangle.vs.slang",
             out var vs, out var vsv, out _, out _);
-        Io.LoadText("samples/01_triangle/data/01_triangle.fs.slang",
+        Io.LoadText("data/01_triangle.fs.slang",
             out var fs, out var fsv, out _, out _);
         if (vs == null || fs == null) return;
 

@@ -63,20 +63,6 @@ static int count_lines_ending(const char *text, const char *suffix) {
   return n;
 }
 
-static void test_normalize(void) {
-  char out[512];
-  path_normalize("\\\\server\\share\\x\\..\\Lib.csproj", out, sizeof(out));
-  expect_str("UNC", out, "//server/share/Lib.csproj");
-  path_normalize("//server/share/./Lib.csproj", out, sizeof(out));
-  expect_str("UNC with /", out, "//server/share/Lib.csproj");
-  path_normalize("/a//b/../c", out, sizeof(out));
-  expect_str("absolute", out, "/a/c");
-  path_normalize("///a", out, sizeof(out));
-  expect_str("three slashes", out, "/a");
-  path_normalize("a/./b/../../..", out, sizeof(out));
-  expect_str("relative", out, "..");
-}
-
 static void test_xml_attr(void) {
   char out[256];
   const char *tag = " Include=\"../A&amp;B/&#x41;&#66;&lt;&unknown;.csproj\"\n"
@@ -95,7 +81,6 @@ static void test_xml_attr(void) {
 }
 
 int main(void) {
-  test_normalize();
   test_xml_attr();
 
   char root[512];

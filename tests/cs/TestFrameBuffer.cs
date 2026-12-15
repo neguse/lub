@@ -72,10 +72,10 @@ public static class TestFrameBuffer
         frames++;
         Check.That(frames < 300, "test_frame_buffer: readback never became ready");
 
-        Io.LoadText("tests/cs/data/test_buffer_recording_order.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("tests/cs/data/test_buffer_recording_order.fs.slang", out var fs, out var verFs, out _, out _);
-        Io.LoadText("tests/cs/data/test_frame_buffer.cs.slang", out var cs, out var verCs, out _, out _);
-        Io.LoadText("tests/cs/data/test_frame_buffer_stride.fs.slang", out var fs3, out var verFs3, out _, out _);
+        Io.LoadText("data/test_buffer_recording_order.vs.slang", out var vs, out var verVs, out _, out _);
+        Io.LoadText("data/test_buffer_recording_order.fs.slang", out var fs, out var verFs, out _, out _);
+        Io.LoadText("data/test_frame_buffer.cs.slang", out var cs, out var verCs, out _, out _);
+        Io.LoadText("data/test_frame_buffer_stride.fs.slang", out var fs3, out var verFs3, out _, out _);
         if (vs == null || fs == null || cs == null || fs3 == null)
             return;
         var sh = Gfx.UseShader("sh", vs, fs, verVs ^ verFs)!;

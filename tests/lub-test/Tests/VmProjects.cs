@@ -35,7 +35,8 @@ public static class VmProjects
         }
         var env = new Dictionary<string, string?>();
         env["GAME_CS"] = Path.Combine(game, "Game.cs");
-        env["LUB_CS_LIB"] = site.Path_("cs-lib");
+        // The project is a copy, and its relative paths go to the copy: a file of the repository is read by its absolute path
+        env["LUB_REPO"] = site.Root;
         var envFile = Path.Combine(dir, "env");
         foreach (var line in File.Exists(envFile) ? File.ReadAllLines(envFile) : [])
         {
