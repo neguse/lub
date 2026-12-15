@@ -106,15 +106,15 @@ def compiler(*names):
 # source → AST → symbol table → constants → bound tree → (flow analysis) → lowering → IL → image → VM emitter / C emitter.
 # Each layer: its files, and the layers whose types it may name. The session drives the layers and may name every one.
 LAYERS = {
-    "shared": (compiler("Text.cs", "Strings.cs", "Hash.cs", "BuiltinTable.cs"), []),
+    "shared": (compiler("Text.cs", "Strings.cs", "Hash.cs", "BuiltinTable.cs", "Modifiers.cs"), []),
     "ast": (compiler("Lexer.cs", "Parser.cs", "Syntax.cs", "SyntaxNodes.cs"), ["shared"]),
-    "symbols": (compiler("Types.cs", "TypeFacts.cs", "Identity.cs", "Names.cs", "Signatures.cs"), ["shared"]),
+    "symbols": (compiler("Types.cs", "TypeFacts.cs", "Identity.cs", "Names.cs", "Signatures.cs", "Subset.cs", "BclCatalog.cs", "Builtins.cs"), ["shared"]),
     "declare": (compiler("Declarer.cs"), ["shared", "ast", "symbols"]),
     "constants": (compiler("ConstTable.cs"), ["shared", "symbols"]),
     "bound": (compiler("Bound.cs", "BoundNodes.cs", "BoundTypes.cs", "Reach.cs", "BodySummary.cs"), ["shared", "symbols"]),
     "binder": (compiler("Binder.cs", "BinderState.cs", "BindAccess.cs", "BindCalls.cs", "BindExpressions.cs", "BindNew.cs",
                         "BindOperators.cs", "BindPatterns.cs", "BindStatements.cs", "Lookup.cs", "Overloads.cs", "Conversions.cs",
-                        "Lvalues.cs", "Places.cs", "Constants.cs", "LocalNames.cs", "LocalFacts.cs", "Bodies.cs", "Builtins.cs", "BclCatalog.cs", "Subset.cs",
+                        "Lvalues.cs", "Places.cs", "Constants.cs", "LocalNames.cs", "LocalFacts.cs", "Bodies.cs",
                         "EntryClass.cs"),
                ["shared", "ast", "symbols", "constants", "bound"]),
     "flow": (compiler("Flow.cs"), ["shared", "symbols", "bound"]),
