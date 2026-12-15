@@ -203,4 +203,11 @@ public static class Subset
         }
         return string.Join(", ", parts);
     }
+
+    /// <summary>program が宣言できる operator: 二項の + - * / % と、単項の -。</summary>
+    public static bool IsDeclarableOperator(string op, int arity)
+    {
+        if (arity == 2) return op == "+" || op == "-" || op == "*" || op == "/" || op == "%";
+        return arity == 1 && op == "-";
+    }
 }

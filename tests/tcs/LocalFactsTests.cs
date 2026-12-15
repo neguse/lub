@@ -26,7 +26,7 @@ public class LocalFactsTests
         }
         """;
 
-    private static Compilation Bound(string program)
+    private static Session Bound(string program)
     {
         var inputs = new TcsInputs();
         inputs.Source("p.cs", program);
@@ -34,10 +34,10 @@ public class LocalFactsTests
         inputs.AddTo(session);
         var result = session.Compile();
         Assert.True(result.Ok, string.Join("\n", result.Diagnostics));
-        return session.Declarations!;
+        return session;
     }
 
-    private static BoundBody Body(Compilation c, string name) => c.Bodies.Body(c.Types.Single(t => t.Name == "P").Members.Single(m => m.Name == name))!;
+    private static BoundBody Body(Session c, string name) => c.Bodies!.Body(c.Declarations!.Types.Single(t => t.Name == "P").Members.Single(m => m.Name == name))!;
 
     private static LocalSym Local(BoundBody body, string name) => body.Locals.Concat(body.Lambdas.SelectMany(f => f.Locals)).Single(l => l.Name == name);
 

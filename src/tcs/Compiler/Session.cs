@@ -38,6 +38,7 @@ public sealed class Session
     private Compilation? _c;
     private Declarer? _declarer;
     private ConstTable? _consts;
+    private Bodies? _bodies;
     private CompileResult _result = new CompileResult();
     // Number of diagnostics before declaration
     private int _declareMark;
@@ -57,6 +58,8 @@ public sealed class Session
     // The checks of the IL (IlTypeCheck, IlOrderCheck) run on every compile, because they protect both backends
     public bool VerifyStages;
     public Compilation? Declarations;
+    // The bodies the binder bound, kept with Declarations
+    public Bodies? Bodies;
     // The constants the signatures declare (kept with them)
     public ConstTable? Consts;
     // The binder that bound them (kept with them)
@@ -126,7 +129,9 @@ public sealed class Session
         _c = null;
         _declarer = null;
         _consts = null;
+        _bodies = null;
         Declarations = null;
+        Bodies = null;
         Consts = null;
         Binder = null;
         ParsedFiles = 0;
@@ -158,11 +163,11 @@ public sealed class Session
                 return false;
             case PhaseConstants:
                 // The constants are made from the signatures, before any body is bound: the bodies only read them
-                _consts = Binder.Constants(_c!, _declarer!);
+                _consts = Binder.Constants(_c!, _declarer!.TypeNames, _bodies!);
                 _phase = PhaseBind;
                 return false;
             case PhaseBind:
-                var binder = new Binder(_c!, _declarer!, _consts!);
+                var binder = new Binder(_c!, _declarer!.TypeNames, _consts!, _bodies!);
                 binder.BindAll();
                 AnalyzeFlow(_c!, binder.Flows);
                 if (KeepDeclarations) Binder = binder;
@@ -216,6 +221,7 @@ public sealed class Session
     {
         var c = new Compilation(_identity);
         _c = c;
+        _bodies = new Bodies();
         var userTypes = new HashSet<string>();
         var userUsings = new HashSet<string>();
         for (int role = 0; role < 2; role++)
@@ -293,7 +299,7 @@ public sealed class Session
         if (ExportOnly || CheckOnly)
         {
             bool csharp = !c.Diags.CSharpErrorSince(0);
-            var set = Assemble.Program(c.Files, c.UsedLibraries, c.Types, c.Bodies, c.Interner, c.Ids, c);
+            var set = Assemble.Program(c.Files, c.UsedLibraries, c.Types, _bodies!, c.Interner, c.Ids, c);
             foreach (var d in set.Diagnostics) c.Diags.Add(d);
             // A program whose generics cannot be closed has no IL. A refusal of a form that only the C output cannot have leaves the IL whole
             bool closed = true;
@@ -304,7 +310,7 @@ public sealed class Session
             ExportResult? export = null;
             if (closed && csharp)
             {
-                var exporter = new IlExporter(c, set, _consts!);
+                var exporter = new IlExporter(c, set, _consts!, _bodies!);
                 exporter.VerifyStages = VerifyStages;
                 export = exporter.Export();
             }
@@ -339,11 +345,13 @@ public sealed class Session
         if (KeepDeclarations)
         {
             Declarations = c;
+            Bodies = _bodies;
             Consts = _consts;
         }
         _c = null;
         _declarer = null;
         _consts = null;
+        _bodies = null;
     }
 
     // Whether one of the usings (the names they are written with: a namespace, the type of `using static`, the target of an alias) imports the namespace ns:

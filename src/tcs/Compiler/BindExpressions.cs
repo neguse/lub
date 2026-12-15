@@ -31,13 +31,13 @@ public sealed class ExprBinder
 {
     private readonly BinderState _b;
     private readonly Compilation _c;
-    private readonly Declarer _d;
+    private readonly TypeNames _names;
 
     public ExprBinder(BinderState b)
     {
         _b = b;
         _c = b.C;
-        _d = b.D;
+        _names = b.TypeNames;
     }
 
     private void Error(string code, string message, Syntax at) => _b.Error(code, message, at);
@@ -370,7 +370,7 @@ public sealed class ExprBinder
     private Operand Default(DefaultSyntax e, TypeSym? expected)
     {
         TypeSym t;
-        if (e.Type != null) t = _d.ResolveType(e.Type, _b.Scope!);
+        if (e.Type != null) t = _names.ResolveType(e.Type, _b.Scope!);
         else if (expected != null) t = expected;
         else
         {
@@ -657,7 +657,7 @@ public sealed class ExprBinder
     private Operand Cast(CastSyntax e)
     {
         var origin = _b.Pos(e);
-        var to = _d.ResolveType(e.Type, _b.Scope!);
+        var to = _names.ResolveType(e.Type, _b.Scope!);
         // A literal that is the operand of a cast to int or to an enum is read as its bits
         var literal = e.Value;
         while (literal is ParenSyntax paren) literal = paren.Inner;
@@ -678,7 +678,7 @@ public sealed class ExprBinder
     {
         var origin = _b.Pos(e);
         var operand = Synthesize(e.Value);
-        var to = _d.ResolveType(e.Type, _b.Scope!);
+        var to = _names.ResolveType(e.Type, _b.Scope!);
         if (!(to.IsError || operand.Type.IsError))
         {
             if (!to.IsNullable || to.Kind == TypeKind.Nullable) Error("CS0077", "The as operator must be used with a reference type or nullable type", e);
@@ -760,7 +760,7 @@ public sealed class ExprBinder
             var pt = ps[i];
             if (p.Type != null)
             {
-                var declared = _d.ResolveParamType(p.Type, _b.Scope!);
+                var declared = _names.ResolveParamType(p.Type, _b.Scope!);
                 if (declared.Canon != pt.Canon && !declared.IsError && !pt.IsError && !infer) Error("CS1678", "Parameter " + (i + 1) + " is declared as type '" + declared.Display() + "' but should be '" + pt.Display() + "'", p);
                 pt = declared;
             }

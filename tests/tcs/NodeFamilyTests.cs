@@ -20,7 +20,7 @@ public class NodeFamilyTests
         }
         """;
 
-    private static Compilation Bound(string program)
+    private static Session Bound(string program)
     {
         var inputs = new TcsInputs();
         inputs.Source("p.cs", program);
@@ -28,12 +28,12 @@ public class NodeFamilyTests
         inputs.AddTo(session);
         var result = session.Compile();
         Assert.True(result.Ok, string.Join("\n", result.Diagnostics));
-        return session.Declarations!;
+        return session;
     }
 
-    private static Symbol Method(Compilation c, string name) => c.Types.Single(t => t.Name == "P").Members.Single(m => m.Name == name);
+    private static Symbol Method(Session c, string name) => c.Declarations!.Types.Single(t => t.Name == "P").Members.Single(m => m.Name == name);
 
-    private static BoundBlock Body(Compilation c, string name) => c.Bodies.Body(Method(c, name))!.Block!;
+    private static BoundBlock Body(Session c, string name) => c.Bodies!.Body(Method(c, name))!.Block!;
 
     private static Hash128 HashOf(BoundBlock body)
     {
@@ -42,7 +42,7 @@ public class NodeFamilyTests
         return h.Finish();
     }
 
-    private static Hash128 HashOf(Compilation c, string name) => HashOf(Body(c, name));
+    private static Hash128 HashOf(Session c, string name) => HashOf(Body(c, name));
 
     [Fact]
     public void TheSameBodyAtAnotherPlace_HasTheSameHash()
@@ -175,10 +175,10 @@ public class NodeFamilyTests
         foreach (var name in new[] { "Either", "Choose" })
         {
             var closed = Body(c, name);
-            Assert.Equal("", Desugar.Violation(closed, new Desugar(c.Interner).Body(closed)));
+            Assert.Equal("", Desugar.Violation(closed, new Desugar(c.Declarations!.Interner).Body(closed)));
         }
         var either = Body(c, "Either");
-        var seq = Assert.IsType<BoundSequence>(Assert.IsType<BoundReturn>(new Desugar(c.Interner).Body(either).Stats[0]).Value);
+        var seq = Assert.IsType<BoundSequence>(Assert.IsType<BoundReturn>(new Desugar(c.Declarations!.Interner).Body(either).Stats[0]).Value);
         var held = Assert.IsType<BoundLocalDecl>(seq.Before[0]);
         var hoisted = new BoundBlock([held, new BoundReturn(seq.Value, BoundPos.None)]);
         Assert.Equal("the local <p0> a rule added is declared outside a sequence, a scope, a labeled statement and a loop", Desugar.Violation(either, hoisted));

@@ -42,13 +42,13 @@ public sealed class StatementBinder
 {
     private readonly BinderState _b;
     private readonly Compilation _c;
-    private readonly Declarer _d;
+    private readonly TypeNames _names;
 
     public StatementBinder(BinderState b)
     {
         _b = b;
         _c = b.C;
-        _d = b.D;
+        _names = b.TypeNames;
     }
 
     private void Error(string code, string message, Syntax at) => _b.Error(code, message, at);
@@ -260,8 +260,8 @@ public sealed class StatementBinder
     // display: the type the declaration shows is the type as written (a `var` of a reference type has the annotation of its context); a for shows the type of the local
     private void LocalDecl(LocalDeclSyntax s, int origin, List<BoundStat> acc, bool display)
     {
-        bool isVar = IsVarName(s.Type) && _d.LookupTypeByName("var", 0, _b.Scope!) == null;
-        TypeSym? declared = isVar ? null : _d.ResolveType(s.Type, _b.Scope!);
+        bool isVar = IsVarName(s.Type) && _names.LookupTypeByName("var", 0, _b.Scope!) == null;
+        TypeSym? declared = isVar ? null : _names.ResolveType(s.Type, _b.Scope!);
         if (s.Const && isVar) Error("CS0822", "Implicitly-typed variables cannot be constant", s.Type);
         else if (s.Const && declared != null && !declared.CanBeConst)
             Error("CS0283", "The type '" + declared.Display() + "' cannot be declared const", s.Type);
@@ -359,7 +359,7 @@ public sealed class StatementBinder
         if (t is DeclPatternSyntax decl)
         {
             if (IsVarName(decl.Type)) return null;
-            return _d.ResolveType(decl.Type, _b.Scope!);
+            return _names.ResolveType(decl.Type, _b.Scope!);
         }
         return null;
     }
@@ -471,7 +471,7 @@ public sealed class StatementBinder
             case DeclPatternSyntax decl:
                 {
                     bool isVar = IsVarName(decl.Type);
-                    var lt = isVar ? et : _d.ResolveType(decl.Type, _b.Scope!);
+                    var lt = isVar ? et : _names.ResolveType(decl.Type, _b.Scope!);
                     if (!isVar && !_b.Conv.IsImplicitlyConvertible(et, lt)) NoConversion(et, lt, tgt);
                     var l = new LocalSym(decl.Name, lt);
                     _b.Declare(tgt, l, !isVar);
@@ -790,7 +790,7 @@ public sealed class StatementBinder
                     lt = i < elem.Args!.Count ? elem.Args[i] : TypeSym.ErrorType;
                     if (nm.Type != null)
                     {
-                        var declared = _d.ResolveType(nm.Type, _b.Scope!);
+                        var declared = _names.ResolveType(nm.Type, _b.Scope!);
                         if (!_b.Conv.IsImplicitlyConvertible(lt, declared)) NoConversion(lt, declared, nm);
                         lt = declared;
                     }
@@ -806,7 +806,7 @@ public sealed class StatementBinder
             TypeSym vt = elem;
             if (!IsVarName(s.Type))
             {
-                vt = _d.ResolveType(s.Type!, _b.Scope!);
+                vt = _names.ResolveType(s.Type!, _b.Scope!);
                 if (!_b.Conv.IsExplicitlyConvertible(elem, vt))
                 {
                     // A conversion a refused declaration can give has no node, and is not reported (the declaration was)

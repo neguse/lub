@@ -32,13 +32,13 @@ public sealed class NewBinder
 {
     private readonly BinderState _b;
     private readonly Compilation _c;
-    private readonly Declarer _d;
+    private readonly TypeNames _names;
 
     public NewBinder(BinderState b)
     {
         _b = b;
         _c = b.C;
-        _d = b.D;
+        _names = b.TypeNames;
     }
 
     private void Error(string code, string message, Syntax at) => _b.Error(code, message, at);
@@ -70,7 +70,7 @@ public sealed class NewBinder
         TypeSym t;
         if (e.Type != null)
         {
-            t = _d.ResolveType(e.Type, _b.Scope!);
+            t = _names.ResolveType(e.Type, _b.Scope!);
             if (t.Kind == TypeKind.Nullable) return Done(e, NewNullable(e, t, origin), null);
             // A written T? that did not resolve to Nullable<T> is a nullable reference type (or a type parameter not known to be a struct)
             if (e.Type is NullableTypeSyntax && !t.IsError) Error("CS8628", "Cannot use a nullable reference type in object creation.", e);
@@ -678,7 +678,7 @@ public sealed class NewBinder
         TypeSym elem;
         bool inferred = false;
         Operand first = new Operand();
-        if (e.Elem != null) elem = _d.ResolveType(e.Elem, _b.Scope!);
+        if (e.Elem != null) elem = _names.ResolveType(e.Elem, _b.Scope!);
         else if (expected != null && expected.Kind == TypeKind.Array) elem = expected.Elem;
         else
         {

@@ -242,10 +242,14 @@ public sealed class IlExporter
     }
 
     // set is what assemble gave for the program: the program has no diagnostic of it. consts are the constants the signatures declare
-    public IlExporter(Compilation c, ProgramSet set, ConstTable consts)
+    // The bodies the binder bound
+    private readonly Bodies _bodies;
+
+    public IlExporter(Compilation c, ProgramSet set, ConstTable consts, Bodies bodies)
     {
         _c = c;
         _consts = consts;
+        _bodies = bodies;
         Instances = set.Instances;
         _emitted = set.Emitted;
         _il = new IlNames(set.Instances);
@@ -336,15 +340,15 @@ public sealed class IlExporter
         {
             if (!c.IsInterface) c.LayoutHash = LayoutHash(c.Fields);
         }
-        if (_c.Bodies.TopLevel != null && IsEmitted(_c.Bodies.TopLevelFile))
+        if (_bodies.TopLevel != null && IsEmitted(_bodies.TopLevelFile))
         {
             Enter(null, null);
             var main = new ExMethod();
             main.Name = "Main()";
             main.CsName = "Main";
             main.IsStatic = true;
-            main.Body = Lowered(_c.Bodies.TopLevel);
-            main.ReturnType = _c.Bodies.TopLevelReturn != null ? _il.Type(_c.Bodies.TopLevelReturn) : IlType.Void;
+            main.Body = Lowered(_bodies.TopLevel);
+            main.ReturnType = _bodies.TopLevelReturn != null ? _il.Type(_bodies.TopLevelReturn) : IlType.Void;
             var top = new ExClass();
             top.Name = "TopLevel";
             top.LayoutHash = "0";
@@ -523,7 +527,7 @@ public sealed class IlExporter
             {
                 var p = sym.Params[i];
                 IlExpr? dflt = null;
-                var value = _c.Bodies.Default(p);
+                var value = _bodies.Default(p);
                 if (value != null)
                 {
                     Enter(sym.Owner, null);
@@ -798,7 +802,7 @@ public sealed class IlExporter
             if (field && sym.IsConst && t.IsStruct) continue;
             bool isStatic = field ? sym.IsStatic || sym.IsConst : (declared.Modifiers & Mods.Static) != 0;
             IlBlock? init = null;
-            var initial = _c.Bodies.Initial(declared);
+            var initial = _bodies.Initial(declared);
             if (withInitializers && initial != null)
             {
                 // Instance initializers run inside the constructor, so type-argument defaults are read from the constructor arguments
@@ -1092,7 +1096,7 @@ public sealed class IlExporter
         var r = new List<IlExpr?>();
         var declared = Bodies.Declared(fn);
         if (declared.Params == null) return r;
-        foreach (var p in declared.Params) r.Add(Value(_c.Bodies.Default(p)));
+        foreach (var p in declared.Params) r.Add(Value(_bodies.Default(p)));
         return r;
     }
 
@@ -1102,7 +1106,7 @@ public sealed class IlExporter
         var r = new List<string>();
         var declared = Bodies.Declared(fn);
         List<LocalSym>? locals;
-        if (_c.Bodies.Params.TryGetValue(declared, out locals))
+        if (_bodies.Params.TryGetValue(declared, out locals))
         {
             foreach (var l in locals) r.Add(l.IlName);
         }
@@ -1182,7 +1186,7 @@ public sealed class IlExporter
                 }
                 x.ReturnType = isGet ? type : IlType.Void;
                 Enter(t, isGet ? prop : null);
-                x.Body = Lowered(isGet ? _c.Bodies.Getter(declared) : _c.Bodies.Setter(declared));
+                x.Body = Lowered(isGet ? _bodies.Getter(declared) : _bodies.Setter(declared));
                 methods.Add(x);
             }
         }
@@ -1197,7 +1201,7 @@ public sealed class IlExporter
             var prop = In(t, declared)!;
             x.ReturnType = _il.Type(prop.Type);
             Enter(t, prop);
-            x.Body = Lowered(_c.Bodies.Getter(declared));
+            x.Body = Lowered(_bodies.Getter(declared));
             methods.Add(x);
         }
         // A user operator is a static method named by its metadata name and parameter types (`op_Multiply(V,float)`)
@@ -1218,7 +1222,7 @@ public sealed class IlExporter
                 foreach (var p in op.Params) x.ParameterTypes.Add(_il.Type(p.Type));
             }
             Enter(t, op);
-            x.Body = Lowered(_c.Bodies.Body(declared));
+            x.Body = Lowered(_bodies.Body(declared));
             methods.Add(x);
         }
         foreach (var declared in open.Members)
@@ -1263,7 +1267,7 @@ public sealed class IlExporter
         }
         x.IsAbstract = (declared.Modifiers & Mods.Abstract) != 0 || t.IsInterface && !declared.HasBody;
         Enter(t, sym);
-        x.Body = Lowered(_c.Bodies.Body(declared));
+        x.Body = Lowered(_bodies.Body(declared));
         x.ParameterDefaults = ParameterDefaults(declared);
         return x;
     }
@@ -1315,7 +1319,7 @@ public sealed class IlExporter
             }
             ctor.Body = new IlBlock(body);
             Enter(t, null);
-            foreach (var p in open.RecordParams) ctor.ParameterDefaults.Add(Value(_c.Bodies.Default(p)));
+            foreach (var p in open.RecordParams) ctor.ParameterDefaults.Add(Value(_bodies.Default(p)));
             ctor.Name = t.IsStruct ? Names.StructCtor : Names.New;
             r.Add(ctor);
             return r;
@@ -1333,7 +1337,7 @@ public sealed class IlExporter
             }
             Enter(t, made);
             // An expression body (`C(int x) => X = x;`) is an expression in statement position
-            ctor.Body = Lowered(_c.Bodies.Body(declared));
+            ctor.Body = Lowered(_bodies.Body(declared));
             ctor.ParameterDefaults = ParameterDefaults(declared);
             ctor.Name = Names.Ctor(made);
             r.Add(ctor);

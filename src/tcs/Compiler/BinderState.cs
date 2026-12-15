@@ -163,7 +163,7 @@ public sealed record BodyRefusal(Diagnostic Diagnostic, SourceFile File, int Sta
 public sealed class BinderState : TempSource
 {
     public readonly Compilation C;
-    public readonly Declarer D;
+    public readonly TypeNames TypeNames;
 
     public readonly ExprBinder Exprs;
     public readonly Lookup Lookup;
@@ -307,10 +307,10 @@ public sealed class BinderState : TempSource
     // Binding a lambda to find what it returns: what it binds is dropped
     public bool Trial;
 
-    public BinderState(Compilation c, Declarer d, Binder decls)
+    public BinderState(Compilation c, TypeNames names, Binder decls)
     {
         C = c;
-        D = d;
+        TypeNames = names;
         Decls = decls;
         Exprs = new ExprBinder(this);
         Lookup = new Lookup(this);

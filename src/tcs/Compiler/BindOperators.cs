@@ -46,7 +46,7 @@ public sealed class OperatorBinder
         if (ops == null) return false;
         foreach (var o in ops)
         {
-            if (o.Operator != "" && (d.IsInterface || !Declarer.IsSupportedOperator(o.Operator, o.ParamCount))) return true;
+            if (o.Operator != "" && (d.IsInterface || !Subset.IsDeclarableOperator(o.Operator, o.ParamCount))) return true;
         }
         return false;
     }
@@ -71,7 +71,7 @@ public sealed class OperatorBinder
         else a = _b.Exprs.Synthesize(e.Operand);
         var t = a.Type;
         if (t.IsError) return UnaryDone(e, a, t, null, null, origin);
-        if (RefusedOperator(t, "op_" + Declarer.OperatorName(op, 1))) return _b.Bad(TypeSym.ErrorType, origin);
+        if (RefusedOperator(t, "op_" + TypeNames.OperatorName(op, 1))) return _b.Bad(TypeSym.ErrorType, origin);
         if (t.Kind == TypeKind.Nullable && (op == "-" || op == "!" || op == "~" || op == "+"))
         {
             // Lifted unary operators
@@ -191,7 +191,7 @@ public sealed class OperatorBinder
         var origin = _b.Pos(e);
         var target = _b.Lvalues.Target(operand);
         var t = target.Type;
-        if (RefusedOperator(t, "op_" + Declarer.OperatorName(text, 1))) return _b.Bad(t, origin);
+        if (RefusedOperator(t, "op_" + TypeNames.OperatorName(text, 1))) return _b.Bad(t, origin);
         if (!t.IsError && !(t.IsNumeric || t.Kind == TypeKind.Enum) && !(t.Kind == TypeKind.Nullable && t.Elem.IsNumeric))
             Error("CS0023", "Operator '" + text + "' cannot be applied to operand of type '" + t.Display() + "'", e);
         if (_b.Refusable) RefuseStep(e, t);
@@ -271,7 +271,7 @@ public sealed class OperatorBinder
         // User-defined operators (choose the one that matches the arguments from the operators of both operand types)
         if (lt.Decl != null && lt.Kind != TypeKind.Interface && lt.Kind != TypeKind.Enum || rt.Decl != null && rt.Kind != TypeKind.Interface && rt.Kind != TypeKind.Enum)
         {
-            var cand = _b.Overloads.UserOperator("op_" + Declarer.OperatorName(op, 2), op, e.Left, a, e.Right, b, lt, rt, e, out bool ambiguous);
+            var cand = _b.Overloads.UserOperator("op_" + TypeNames.OperatorName(op, 2), op, e.Left, a, e.Right, b, lt, rt, e, out bool ambiguous);
             if (ambiguous) return Done(e, x, y, a, b, TypeSym.ErrorType, null, null, origin, afterA, afterB);
             if (cand != null)
             {
@@ -281,7 +281,7 @@ public sealed class OperatorBinder
                 return Done(e, x, y, a, b, cand.Type.Subst(oa, null), cand, null, origin, afterA, afterB);
             }
         }
-        string opName = "op_" + Declarer.OperatorName(op, 2);
+        string opName = "op_" + TypeNames.OperatorName(op, 2);
         if (RefusedOperator(lt, opName) || RefusedOperator(rt, opName)) return _b.Bad(TypeSym.ErrorType, origin);
         switch (op)
         {
@@ -954,7 +954,7 @@ public sealed class OperatorBinder
         }
         if (tt.Decl != null && tt.Kind != TypeKind.Enum || rt.Decl != null && rt.Kind != TypeKind.Enum && rt.Kind != TypeKind.Interface)
         {
-            var cand = _b.Overloads.UserOperator("op_" + Declarer.OperatorName(bop, 2), bop, e.Target, target, e.Value, b, tt, rt, e, out bool ambiguous);
+            var cand = _b.Overloads.UserOperator("op_" + TypeNames.OperatorName(bop, 2), bop, e.Target, target, e.Value, b, tt, rt, e, out bool ambiguous);
             if (ambiguous) return null;
             if (cand != null)
             {

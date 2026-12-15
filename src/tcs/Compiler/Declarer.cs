@@ -3,245 +3,21 @@ using TinySystem.Text;
 
 namespace Tcs;
 
-// Context for resolving types (position within a declaration)
-public sealed class TypeScope
-{
-    public TypeDeclSym? Type;
-    public string Namespace;
-    public List<string> Usings;
-    // Namespace in which each Usings element was written ("" is the compilation unit). Used to search extension methods from the inner scope outward
-    public List<string>? UsingLevels;
-    public List<string>? MethodTypeParams;
-    // where T : struct of method type arguments (same order as MethodTypeParams)
-    public List<bool>? MethodTypeParamStruct;
-    // The file the syntax being resolved is written in
-    public SyntaxFile File;
-    // using X = A.B;
-    public Dictionary<string, string>? Aliases;
-
-    public TypeScope(SyntaxFile file, string ns, List<string> usings)
-    {
-        File = file;
-        Namespace = ns;
-        Usings = usings;
-    }
-
-    public TypeScope WithType(TypeDeclSym t)
-    {
-        var s = new TypeScope(File, Namespace, Usings);
-        s.UsingLevels = UsingLevels;
-        s.Type = t;
-        s.MethodTypeParams = MethodTypeParams;
-        s.MethodTypeParamStruct = MethodTypeParamStruct;
-        s.Aliases = Aliases;
-        return s;
-    }
-
-    public TypeScope WithMethodTypeParams(List<string>? tps)
-    {
-        var s = new TypeScope(File, Namespace, Usings);
-        s.UsingLevels = UsingLevels;
-        s.Type = Type;
-        s.MethodTypeParams = tps;
-        s.Aliases = Aliases;
-        return s;
-    }
-
-    public TypeScope WithMethodTypeParams(List<string>? tps, List<bool>? structs)
-    {
-        var s = WithMethodTypeParams(tps);
-        s.MethodTypeParamStruct = structs;
-        return s;
-    }
-}
-
-// A declaration of a partial type after its first: where it is written, and the scope that resolves the names written in it
-public sealed class TypePart
-{
-    public readonly DeclRef Decl;
-    public readonly TypeScope Scope;
-
-    public TypePart(DeclRef decl, TypeScope scope)
-    {
-        Decl = decl;
-        Scope = scope;
-    }
-}
-
-// Declarations of the whole program
-public sealed class Compilation : DeclPlaces
-{
-    // The files of the compile, in their order (the order of the diagnostics), and the syntax of each (same order)
-    public List<SourceFile> Files = new List<SourceFile>();
-    public List<SyntaxFile> Syntax = new List<SyntaxFile>();
-    public Diagnostics Diags = new Diagnostics();
-    public List<TypeDeclSym> Types = new List<TypeDeclSym>();
-    // Every type of the compile is made once, here
-    public readonly TypeTable Interner;
-    // The identities of the entities (the session's)
-    public readonly Identity Ids;
-    // The types the program declares, by full name and type parameter count (TypeKey: `Box` and `Box<T>` are two types)
-    public Dictionary<string, TypeDeclSym> TypesByFullName = new Dictionary<string, TypeDeclSym>();
-
-    /// <summary>TypesByFullName の key: 名前と、generic なら type parameter の数 (`N.Box`1`)。</summary>
-    public static string TypeKey(string full, int arity) => arity == 0 ? full : full + "`" + arity;
-
-    // The key the type full declared in file has in TypesByFullName. The library's System.ValueTuple of each arity is the tuple of that many elements,
-    // which tuple syntax names and a name does not (TypeTable.TupleKey)
-    public static string DeclKey(SourceFile file, string full, int arity) => file.IsLibrary && full == "System.ValueTuple" ? TypeTable.TupleKey(arity) : TypeKey(full, arity);
-
-    public HashSet<string> Namespaces = new HashSet<string>();
-    // Type resolution context per type declaration
-    // Extension methods of static classes (by name)
-    public Dictionary<string, List<Symbol>> Extensions = new Dictionary<string, List<Symbol>>();
-    // The bodies of the program after binding
-    public Bodies Bodies = new Bodies();
-    // What the program names of the host (the types and members of --ref declarations), in the order binding found them
-    public List<HostUse> HostUses = new List<HostUse>();
-    // The libraries the program uses: those a source of the program imports with a using, and those a name written in a source or a --ref declaration resolves into.
-    // Every library is declared, so that the symbol table does not depend on bodies; only these have their bodies bound and their declarations output.
-    // This is what the program's text and binding found, not a part of the symbol table
-    public readonly HashSet<SourceFile> UsedLibraries = new HashSet<SourceFile>();
-
-    public Compilation(Identity ids)
-    {
-        Interner = new TypeTable(TypesByFullName);
-        Ids = ids;
-    }
-
-    // An error at the syntax at, which is written in file
-    public void Error(string code, string message, SyntaxFile file, Syntax at)
-    {
-        Diags.Error(code, message, file.Source, file.Pos(at));
-    }
-
-    public void Refuse(Refusal r, SyntaxFile file, Syntax at)
-    {
-        Diags.Refuse(r, file.Source, file.Pos(at));
-    }
-
-    // An error at the declaration at
-    public void Error(string code, string message, DeclRef at)
-    {
-        Diags.Error(code, message, File(at), Pos(at));
-    }
-
-    public void Refuse(Refusal r, DeclRef at)
-    {
-        Diags.Refuse(r, File(at), Pos(at));
-    }
-
-    // ---- what a declaration position (DeclRef) points at ----
-
-    public SyntaxFile FileOf(DeclRef d) => Syntax[d.File];
-
-    // The declaration d is a part of, as SyntaxFile.Decls has it (of a field's declarator, its field declaration)
-    public MemberSyntax Member(DeclRef d) => Syntax[d.File].Decls[d.Ordinal];
-
-    // The syntax d points at
-    public Syntax Node(DeclRef d)
-    {
-        var m = Member(d);
-        if (d.Part == DeclRef.Whole) return m;
-        switch (m)
-        {
-            case FieldSyntax field:
-                return field.Vars[d.Part];
-            case MethodSyntax method:
-                return method.Params![d.Part];
-            case CtorSyntax ctor:
-                return ctor.Params![d.Part];
-            case OperatorSyntax op:
-                return op.Params![d.Part];
-        }
-        var positional = ((TypeDeclSyntax)m).Positional!;
-        return d.Part == DeclRef.ParamList ? positional : positional.Params![d.Part];
-    }
-
-    // The declaration of a member, a positional parameter list or a positional parameter (null: a member of a built-in type)
-    public Syntax? DeclOf(Symbol m) => m.Decl != null ? Node(m.Decl.Value) : null;
-
-    public TypeDeclSyntax DeclOf(TypeDeclSym t) => (TypeDeclSyntax)Member(t.Decl);
-
-    // The byte offsets in its file of the initial value written on the field or the property m; InitEnd is 0 when it has none
-    public int InitPos(Symbol m)
-    {
-        var init = InitOf(m);
-        return init != null ? FileOf(m.Decl!.Value).Pos(init) : 0;
-    }
-
-    public int InitEnd(Symbol m)
-    {
-        var init = InitOf(m);
-        return init != null ? FileOf(m.Decl!.Value).End(init) : 0;
-    }
-
-    private ExprSyntax? InitOf(Symbol m)
-    {
-        var decl = DeclOf(m);
-        if (decl is VarDeclaratorSyntax v) return v.Init;
-        if (decl is PropertySyntax p) return p.Init;
-        return null;
-    }
-
-    public SourceFile File(DeclRef d) => Files[d.File];
-
-    // A name written in the file from resolves to the type decl: a library's type named in a source of the program, or in a --ref declaration whose values
-    // the program receives (a tuple a host method returns), makes the program use that library. A name a library writes uses nothing
-    public void UseLibrary(SyntaxFile from, TypeDeclSym? decl)
-    {
-        if (decl == null || from.Source.IsLibrary) return;
-        var file = File(decl.Decl);
-        if (file.IsLibrary) UsedLibraries.Add(file);
-    }
-
-    // A tuple of count elements written in the file from is a value of the library's System.ValueTuple
-    public void UseTuple(SyntaxFile from, int count) => UseLibrary(from, Interner.TupleDecl(count));
-
-    // Where a diagnostic at the declaration is reported
-    public int Pos(DeclRef d) => FileOf(d).Pos(Node(d));
-}
-
-// A type or a member of the host (a --ref declaration) that the program names: where it is written, how deep the name is nested in what is written around it
-// (of two names at one position the outer one comes first), and the member (Sym) or the type (Type)
-public sealed class HostUse
-{
-    public SourceFile File;
-    public int Pos;
-    public int Depth;
-    public Symbol? Sym;
-    public TypeSym? Type;
-
-    public HostUse(SourceFile file, int pos, int depth, Symbol? sym, TypeSym? type)
-    {
-        File = file;
-        Pos = pos;
-        Depth = depth;
-        Sym = sym;
-        Type = type;
-    }
-}
-
 public sealed class Declarer
 {
     private readonly Compilation _c;
-    // The scope of each declared type, which the names written in it are resolved in
-    private readonly Dictionary<TypeDeclSym, TypeScope> _scopes = new Dictionary<TypeDeclSym, TypeScope>();
+    // The resolution of the type names written in the program, which this pass gives the scopes of the declared types
+    public readonly TypeNames TypeNames;
     // The declarations of a partial type after its first, in the order they are written (a type written once has none)
     private readonly Dictionary<TypeDeclSym, List<TypePart>> _parts = new Dictionary<TypeDeclSym, List<TypePart>>();
-    // The scope of a member written in such a later declaration
-    private readonly Dictionary<Symbol, TypeScope> _memberScopes = new Dictionary<Symbol, TypeScope>();
-    // How deep the type syntax being resolved is nested in the type syntax around it
-    private int _typeDepth;
     private Dictionary<string, string>? _aliases;
 
     public Declarer(Compilation c)
     {
         _c = c;
+        TypeNames = new TypeNames(c);
     }
 
-    // global usings of all files (excluding aliases)
-    public List<string> GlobalUsings = new List<string>();
 
     public void DeclareAll()
     {
@@ -252,8 +28,8 @@ public sealed class Declarer
             {
                 if (n.Global && n.Alias == "")
                 {
-                    string u = n.Static ? StaticUsingPrefix + n.Name : n.Name;
-                    if (!GlobalUsings.Contains(u)) GlobalUsings.Add(u);
+                    string u = n.Static ? TypeNames.StaticUsingPrefix + n.Name : n.Name;
+                    if (!TypeNames.GlobalUsings.Contains(u)) TypeNames.GlobalUsings.Add(u);
                 }
             }
         }
@@ -262,14 +38,14 @@ public sealed class Declarer
             var file = _c.Syntax[i];
             var usings = new List<string>();
             var levels = new List<string>();
-            CollectUsings(file.Root.Usings, usings, levels, "");
-            foreach (var g in GlobalUsings)
+            TypeNames.CollectUsings(file.Root.Usings, usings, levels, "");
+            foreach (var g in TypeNames.GlobalUsings)
             {
                 if (usings.Contains(g)) continue;
                 usings.Add(g);
                 levels.Add("");
             }
-            _aliases = CollectAliases(file.Root.Usings, null);
+            _aliases = TypeNames.CollectAliases(file.Root.Usings, null);
             CollectMembers(i, file.Root.Members, 0, "", usings, levels, null);
         }
         foreach (var t in _c.Types) DeclareHeader(t);
@@ -282,7 +58,7 @@ public sealed class Declarer
         CheckStructCycles();
         foreach (var t in _c.Types)
         {
-            if (Refusable(_c.FileOf(t.Decl))) CheckImplementations(t);
+            if (TypeNames.Refusable(_c.FileOf(t.Decl))) CheckImplementations(t);
         }
     }
 
@@ -348,60 +124,6 @@ public sealed class Declarer
         }
     }
 
-    public const string StaticUsingPrefix = "static:";
-
-    // Types imported with using static (names that are not found are skipped)
-    public List<TypeDeclSym> StaticUsingTypes(TypeScope scope)
-    {
-        var result = new List<TypeDeclSym>();
-        foreach (var u in scope.Usings)
-        {
-            if (!u.StartsWith(StaticUsingPrefix)) continue;
-            string name = u.Replace(StaticUsingPrefix, "");
-            if (_c.TypesByFullName.TryGetValue(name, out var t)) result.Add(t);
-        }
-        return result;
-    }
-
-    // The using directives written (of a file or of a namespace), other than aliases
-    public static void CollectUsings(List<UsingSyntax>? written, List<string> usings, List<string> levels, string level)
-    {
-        if (written == null) return;
-        foreach (var n in written)
-        {
-            if (n.Alias == "")
-            {
-                // using static entries go in the same list with a "static:" prefix (so they do not match namespace usings)
-                usings.Add(n.Static ? StaticUsingPrefix + n.Name : n.Name);
-                levels.Add(level);
-            }
-        }
-    }
-
-    // Alias of using X = A.B; among the using directives written (of a file or of a namespace)
-    public Dictionary<string, string>? CollectAliases(List<UsingSyntax>? written, Dictionary<string, string>? outer)
-    {
-        Dictionary<string, string>? result = outer;
-        if (written == null) return result;
-        bool copied = false;
-        foreach (var n in written)
-        {
-            if (n.Alias == "") continue;
-            if (!copied)
-            {
-                copied = true;
-                var copy = new Dictionary<string, string>();
-                if (outer != null)
-                {
-                    foreach (var kv in outer) copy[kv.Key] = kv.Value;
-                }
-                result = copy;
-            }
-            result![n.Alias] = n.Name;
-        }
-        return result;
-    }
-
     private void AddNamespace(string ns)
     {
         if (ns == "") return;
@@ -429,9 +151,9 @@ public sealed class Declarer
                 foreach (var u in usings) innerUsings.Add(u);
                 var innerLevels = new List<string>();
                 foreach (var l in levels) innerLevels.Add(l);
-                CollectUsings(nsSyntax.Usings, innerUsings, innerLevels, inner);
+                TypeNames.CollectUsings(nsSyntax.Usings, innerUsings, innerLevels, inner);
                 var saveAliases = _aliases;
-                _aliases = CollectAliases(nsSyntax.Usings, _aliases);
+                _aliases = TypeNames.CollectAliases(nsSyntax.Usings, _aliases);
                 CollectMembers(fileIndex, nsSyntax.Members, ordinal + 1, inner, innerUsings, innerLevels, null);
                 _aliases = saveAliases;
             }
@@ -447,7 +169,7 @@ public sealed class Declarer
     private void DeclareType(DeclRef at, TypeDeclSyntax n, string ns, List<string> usings, List<string> levels, TypeDeclSym? outer)
     {
         var file = _c.FileOf(at);
-        if (Refusable(file))
+        if (TypeNames.Refusable(file))
         {
             // Semantic: a type nested in a generic type is generic in the type parameters of what it is nested in, which is not implemented.
             // Those type parameters are error types inside it (LookupTypeByName)
@@ -500,7 +222,7 @@ public sealed class Declarer
         scope.UsingLevels = levels;
         scope.Type = t;
         scope.Aliases = _aliases;
-        _scopes[t] = scope;
+        TypeNames.Scope(t, scope);
         if (n.Attrs != null)
         {
             foreach (var a in n.Attrs)
@@ -523,8 +245,6 @@ public sealed class Declarer
         }
     }
 
-    // Whether the forms written in file are refused where the subset has no row for them: --ref declarations and the libraries tcs ships are what they are
-    private static bool Refusable(SyntaxFile file) => !file.Source.IsRef && !file.Source.IsLibrary;
 
     // Whether t or a type it is nested in is generic
     private static bool InGeneric(TypeDeclSym t)
@@ -571,7 +291,7 @@ public sealed class Declarer
                 // Operator overloads are only binary + - * / % and unary -. A refused operator is still declared: its uses are errors that are not reported
                 if (IsConversion(op.Op)) _c.Refuse(Refusal.Syntax("ConversionOperatorDeclaration", Reason.Semantic), file, m);
                 else if (owner.Kind == DeclKinds.Interface) _c.Refuse(Refusal.Syntax("InterfaceOperatorDeclaration", Reason.Semantic), file, m);
-                else if (!IsSupportedOperator(op.Op, op.Params == null ? 0 : op.Params.Count)) _c.Refuse(Refusal.Syntax("OperatorDeclaration(" + op.Op + ")", Reason.Semantic), file, m);
+                else if (!Subset.IsDeclarableOperator(op.Op, op.Params == null ? 0 : op.Params.Count)) _c.Refuse(Refusal.Syntax("OperatorDeclaration(" + op.Op + ")", Reason.Semantic), file, m);
                 return;
         }
     }
@@ -633,11 +353,6 @@ public sealed class Declarer
         return "";
     }
 
-    public static bool IsSupportedOperator(string op, int arity)
-    {
-        if (arity == 2) return op == "+" || op == "-" || op == "*" || op == "/" || op == "%";
-        return arity == 1 && op == "-";
-    }
 
     // [Conditional] would drop calls by a symbol the build defines, which tcs has none of
     private void RefuseAttributes(List<AttributeSyntax>? attrs, SyntaxFile file)
@@ -687,16 +402,6 @@ public sealed class Declarer
         return TypeDeclKind.Class;
     }
 
-    // The scope that resolves the names written in a declared type (closed instances, made after binding, resolve no names)
-    public TypeScope ScopeOf(TypeDeclSym t) => _scopes[t];
-
-    // The scope that resolves the names written in the member m of t (null: in t itself): that of the declaration of t that m is written in
-    public TypeScope ScopeOf(TypeDeclSym t, Symbol? m)
-    {
-        TypeScope? part;
-        if (m != null && _memberScopes.TryGetValue(m, out part)) return part;
-        return _scopes[t];
-    }
 
     // The declarations of t after its first, when it is a partial type written more than once (null: none)
     private List<TypePart>? PartsOf(TypeDeclSym t)
@@ -725,13 +430,13 @@ public sealed class Declarer
 
     private void DeclareHeader(TypeDeclSym t)
     {
-        var scope = ScopeOf(t);
+        var scope = TypeNames.ScopeOf(t);
         var file = _c.FileOf(t.Decl);
         var n = _c.DeclOf(t);
         t.TypeParamConstraints = ResolveConstraints(n.TypeParams, n.Constraints, scope, false);
         t.TypeParamClass = ClassFlags(n.TypeParams, n.Constraints);
         // The parameters of a delegate declaration, where `out` cannot be written
-        if ((t.Modifiers & Mods.Delegate) != 0 && Refusable(file) && n.DelegateParams != null && n.DelegateParams.Params != null)
+        if ((t.Modifiers & Mods.Delegate) != 0 && TypeNames.Refusable(file) && n.DelegateParams != null && n.DelegateParams.Params != null)
         {
             foreach (var p in n.DelegateParams.Params) RefuseParameter(p, false, file);
         }
@@ -741,7 +446,7 @@ public sealed class Declarer
             if (n.Bases != null && n.Bases.Count > 0)
             {
                 // The base of an enum is an integral type other than char (CS1008)
-                var bt = ResolveType(n.Bases[0], scope);
+                var bt = TypeNames.ResolveType(n.Bases[0], scope);
                 if (bt.IsIntegral && bt.Kind != TypeKind.Char) t.EnumBase = bt;
                 else if (!bt.IsError) _c.Error("CS1008", "Type byte, sbyte, short, ushort, int, uint, long, or ulong expected", file, n.Bases[0]);
             }
@@ -766,7 +471,7 @@ public sealed class Declarer
                 t.IsAttribute = true;
                 continue;
             }
-            var bt = ResolveType(b, scope);
+            var bt = TypeNames.ResolveType(b, scope);
             if (t.IsRef && bt.Decl != null && !bt.Decl.IsInterface && !bt.Decl.IsEnum && t.BaseClass == null)
             {
                 // Inheritance of --ref host data classes (host declarations are not diagnosed)
@@ -793,561 +498,8 @@ public sealed class Declarer
                 t.RefusedBase = true;
             }
             // A type of the library outside the subset was refused where it was named
-            else if (bt.IsBcl && !IsTypeCheckOnlyBcl(bt.BclKey)) t.RefusedBase = true;
+            else if (bt.IsBcl && !TypeNames.IsTypeCheckOnlyBcl(bt.BclKey)) t.RefusedBase = true;
         }
-    }
-
-    // ---- Type resolution ----
-    // The type syntax is written in scope.File
-
-    private static bool IsVoid(TypeSyntax n) => n is PredefTypeSyntax p && p.Name == "void";
-
-    // void is a type only as a return type: ResolveType rejects it (CS1547), and a parameter has its own diagnostic
-    public TypeSym ResolveReturnType(TypeSyntax n, TypeScope scope) => IsVoid(n) ? TypeSym.VoidType : ResolveType(n, scope);
-
-    public TypeSym ResolveParamType(TypeSyntax n, TypeScope scope)
-    {
-        if (!IsVoid(n)) return ResolveType(n, scope);
-        _c.Error("CS1536", "Invalid parameter type 'void'", scope.File, n);
-        return TypeSym.ErrorType;
-    }
-
-    public TypeSym ResolveType(TypeSyntax n, TypeScope scope)
-    {
-        _typeDepth++;
-        var t = ResolveTypeCore(n, scope);
-        _typeDepth--;
-        var file = scope.File;
-        // A Dictionary or a HashSet is refused where its type is written: no value of it can be made, and no backend has the type
-        var key = file.Source.IsRef || file.Source.IsLibrary ? null : Subset.KeyRefusal(t);
-        // Runtime: no output has keys of value equality, float or delegate types
-        if (key != null) _c.Refuse(Refusal.Syntax(key, Reason.Runtime), file, n);
-        // A type of the host that is written is a use of it (the type syntax of declarations uses host types too)
-        if (n is TypeNameSyntax && t.Decl != null && t.Decl.IsRef) _c.HostUses.Add(new HostUse(file.Source, file.Pos(n), _typeDepth, null, t));
-        // A type of a library that is written is a use of it, and a tuple type is one of System.ValueTuple
-        if (t.Kind == TypeKind.Tuple) _c.UseTuple(file, t.Args!.Count);
-        else _c.UseLibrary(file, t.Decl);
-        return t;
-    }
-
-    private TypeSym ResolveTypeCore(TypeSyntax n, TypeScope scope)
-    {
-        switch (n)
-        {
-            case PredefTypeSyntax predef:
-                return Predefined(predef.Name, scope.File, predef);
-            case ArrayTypeSyntax array:
-                {
-                    var elem = ResolveType(array.Elem, scope);
-                    if (!array.MultiDim) return _c.Interner.ArrayOf(elem);
-                    // A refused type is an error type: what uses it was refused with it
-                    _c.Refuse(Refusal.Syntax("MultiDimensionalArray", Reason.Semantic), scope.File, array);
-                    return TypeSym.ErrorType;
-                }
-            case NullableTypeSyntax nullable:
-                {
-                    var inner = ResolveType(nullable.Elem, scope);
-                    if (inner.IsValueType && inner.Kind != TypeKind.Nullable) return _c.Interner.NullableOf(inner);
-                    if (inner.Kind == TypeKind.TypeParam)
-                    {
-                        // T? with where T : struct is Nullable<T>; any other T? is only an annotation
-                        if (inner.IsStructParam) return _c.Interner.NullableOf(inner);
-                        return inner.WithAnnotation();
-                    }
-                    if (inner.IsError) return inner;
-                    return inner.WithAnnotation();
-                }
-            case TupleTypeSyntax tuple:
-                {
-                    var elements = new List<TypeSym>();
-                    var names = new List<string>();
-                    foreach (var e in tuple.Elems)
-                    {
-                        elements.Add(ResolveType(e.Type!, scope));
-                        names.Add(e.Name);
-                    }
-                    var t = _c.Interner.Tuple(elements, names);
-                    // Reject tuples with 8 or more elements. A refused type is an error type: what uses it was refused with it
-                    if (tuple.Elems.Count <= 7 || scope.File.Source.IsRef || scope.File.Source.IsLibrary) return t;
-                    _c.Refuse(Refusal.Syntax("TupleArity", Reason.Semantic), scope.File, tuple);
-                    return TypeSym.ErrorType;
-                }
-            case TypeNameSyntax name:
-                return ResolveTypeName(name, scope);
-        }
-        _c.Error("CS0246", "The type or namespace name could not be found", scope.File, n);
-        return TypeSym.ErrorType;
-    }
-
-    // A predefined type (written at at, in file)
-    public TypeSym Predefined(string name, SyntaxFile file, Syntax at)
-    {
-        switch (name)
-        {
-            case "int": return TypeSym.IntType;
-            case "float": return TypeSym.FloatType;
-            case "bool": return TypeSym.BoolType;
-            case "string": return TypeSym.StringType;
-            case "char": return TypeSym.CharType;
-            case "byte": return TypeSym.ByteType;
-            case "void":
-                _c.Error("CS1547", "Keyword 'void' cannot be used in this context", file, at);
-                return TypeSym.ErrorType;
-            case "object": return TypeSym.ObjectType;
-            case "uint": return TypeSym.UIntType;
-            case "short": return TypeSym.ShortType;
-            case "sbyte": return TypeSym.SByteType;
-            case "ushort": return TypeSym.UShortType;
-            case "double":
-                _c.Refuse(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), file, at);
-                return TypeSym.DoubleType;
-            case "long":
-            case "ulong":
-                _c.Refuse(Refusal.Syntax("LongType (numbers are int and float)", Reason.Runtime), file, at);
-                return TypeSym.LongType;
-            case "?":
-                return TypeSym.ErrorType;
-            case "decimal":
-                _c.Refuse(Refusal.Syntax("DecimalType", Reason.Runtime), file, at);
-                return TypeSym.ErrorType;
-        }
-        _c.Refuse(Refusal.Api("type '" + name + "'", Reason.Runtime), file, at);
-        return TypeSym.ErrorType;
-    }
-
-    private List<TypeSym>? TypeArgs(TypeNameSyntax n, TypeScope scope)
-    {
-        if (n.Args == null) return null;
-        var args = new List<TypeSym>();
-        foreach (var a in n.Args) args.Add(ResolveType(a, scope));
-        return args;
-    }
-
-    private TypeSym ResolveTypeName(TypeNameSyntax n, TypeScope scope)
-    {
-        var args = TypeArgs(n, scope);
-        int arity = args == null ? 0 : args.Count;
-        if (n.Qualifier != null)
-        {
-            // Qualified name: the outer part is a namespace or a type
-            string? qual = QualifiedText(n.Qualifier);
-            if (qual != null)
-            {
-                TypeDeclSym? decl;
-                if (IsRooted(n)) _c.TypesByFullName.TryGetValue(Compilation.TypeKey(qual + "." + n.Name, arity), out decl);
-                else
-                {
-                    qual = WithAliasTarget(qual, scope);
-                    decl = FindTypeInNamespaceOrType(qual, n.Name, arity, scope);
-                }
-                if (decl != null) return Instantiate(decl, args, scope.File, n);
-                if (IsLibraryNamespace(qual))
-                {
-                    var bt = BuiltinType(n.Name, args, qual);
-                    if (bt != null) return bt;
-                }
-                string qualKey = qual + "." + BclMetadataName(n.Name, arity);
-                if (BclCatalog.TypeDisplay(qualKey) != null) return BclTypeMention(qualKey, scope.File, n);
-            }
-            var outerType = ResolveType(n.Qualifier, scope);
-            if (outerType.Kind == TypeKind.Dict && (n.Name == "KeyCollection" || n.Name == "ValueCollection"))
-            {
-                return _c.Interner.Collection(n.Name == "KeyCollection" ? TypeKind.KeyCollection : TypeKind.ValueCollection, outerType.Args!);
-            }
-            if (outerType.Decl != null)
-            {
-                foreach (var nested in outerType.Decl.Nested)
-                {
-                    if (nested.Name == n.Name && nested.TypeParams.Count == arity) return Instantiate(nested, args, scope.File, n);
-                }
-            }
-            _c.Error("CS0246", "The type or namespace name '" + n.Name + "' could not be found", scope.File, n);
-            return TypeSym.ErrorType;
-        }
-        if (n.Rooted)
-        {
-            if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(n.Name, arity), out var rootType) && rootType.Outer == null) return Instantiate(rootType, args, scope.File, n);
-            var rootBuiltin = BuiltinType(n.Name, args, null);
-            if (rootBuiltin != null) return rootBuiltin;
-            _c.Error("CS0400", "The type or namespace name '" + n.Name + "' could not be found in the global namespace", scope.File, n);
-            return TypeSym.ErrorType;
-        }
-        var found = LookupTypeByName(n.Name, arity, scope);
-        if (found != null)
-        {
-            if (found.Kind == TypeKind.TypeParam) return found;
-            if (found.Decl != null) return Instantiate(found.Decl, args, scope.File, n);
-            // A using alias of a type of the library outside the subset
-            if (found.IsBcl) return BclTypeMention(found.BclKey, scope.File, n);
-            return found;
-        }
-        // Only TinySystem.Random is mapped. The Random visible with only using System is System.Random
-        if (n.Name == "Random" && arity == 0 && !scope.Usings.Contains("TinySystem") && scope.Usings.Contains("System"))
-        {
-            // Semantic: the sequence of System.Random cannot be reproduced. TinySystem.Random gives the same one on every output
-            _c.Refuse(Refusal.Api("System.Random (use TinySystem.Random)", Reason.Semantic), scope.File, n);
-            return TypeSym.ErrorType;
-        }
-        var builtin = BuiltinVisible(n.Name, scope) ? BuiltinType(n.Name, args, null) : null;
-        if (builtin != null) return builtin;
-        string? bclKey = BclTypeKey(n.Name, arity, scope);
-        if (bclKey != null) return BclTypeMention(bclKey, scope.File, n);
-        // Runtime: no output binds the members of a value when the program runs
-        if (n.Name == "dynamic" && arity == 0)
-        {
-            _c.Refuse(Refusal.Syntax("DynamicType", Reason.Runtime), scope.File, n);
-            return TypeSym.ErrorType;
-        }
-        _c.Error("CS0246", "The type or namespace name '" + n.Name + "' could not be found (are you missing a using directive or an assembly reference?)", scope.File, n);
-        return TypeSym.ErrorType;
-    }
-
-    // BCL and TinySystem namespaces (they can qualify built-in types)
-    public static bool IsLibraryNamespace(string ns)
-    {
-        return ns == "System" || ns.StartsWith("System.") || ns == "TinySystem" || ns.StartsWith("TinySystem.");
-    }
-
-    // Whether it is a qualified name starting with global::
-    private static bool IsRooted(TypeNameSyntax n)
-    {
-        var cur = n;
-        while (cur.Qualifier != null) cur = cur.Qualifier;
-        return cur.Rooted;
-    }
-
-    private string? QualifiedText(TypeNameSyntax n)
-    {
-        if (n.Args == null)
-        {
-            if (n.Qualifier == null) return n.Name;
-            var q = QualifiedText(n.Qualifier);
-            if (q == null) return null;
-            return q + "." + n.Name;
-        }
-        return null;
-    }
-
-    // A dotted qualification whose head is a using alias, with the head replaced by the alias target (a namespace or a type)
-    private static string WithAliasTarget(string qual, TypeScope scope)
-    {
-        if (scope.Aliases == null) return qual;
-        var parts = qual.Split('.');
-        string? target;
-        if (!scope.Aliases.TryGetValue(parts[0], out target)) return qual;
-        parts[0] = target;
-        return string.Join(".", parts);
-    }
-
-    private TypeDeclSym? FindTypeInNamespaceOrType(string qual, string name, int arity, TypeScope scope)
-    {
-        if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(qual + "." + name, arity), out var t)) return t;
-        // Relative to the current namespace
-        string ns = scope.Namespace;
-        while (ns != "")
-        {
-            if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(ns + "." + qual + "." + name, arity), out var t2)) return t2;
-            ns = ParentNamespace(ns);
-        }
-        return null;
-    }
-
-    public static string ParentNamespace(string ns)
-    {
-        var parts = ns.Split('.');
-        if (parts.Length <= 1) return "";
-        var keep = new List<string>();
-        for (int i = 0; i < parts.Length - 1; i++) keep.Add(parts[i]);
-        return string.Join(".", keep);
-    }
-
-    // Look up a type by name: in the order type arguments, nested types of enclosing types, namespace, usings
-    // Last part of a BCL type's metadata name (`LinkedList`1`)
-    public static string BclMetadataName(string name, int arity) => arity == 0 ? name : name + "`" + arity;
-
-    // Metadata name of the BCL type visible through the used namespaces (null if none)
-    public string? BclTypeKey(string name, int arity, TypeScope scope)
-    {
-        string meta = BclMetadataName(name, arity);
-        foreach (var u in scope.Usings)
-        {
-            if (BclCatalog.TypeDisplay(u + "." + meta) != null) return u + "." + meta;
-        }
-        return null;
-    }
-
-    // BCL types that may appear only in type tests (members are TCS1002)
-    private static bool IsTypeCheckOnlyBcl(string key)
-    {
-        switch (key)
-        {
-            case "System.Attribute":
-            case "System.Type":
-            case "System.Collections.Generic.IEnumerable`1":
-            case "System.Collections.Generic.ICollection`1":
-            case "System.Collections.Generic.IList`1":
-            case "System.Collections.Generic.IDictionary`2":
-            case "System.Collections.Generic.IReadOnlyList`1":
-            case "System.Collections.Generic.IReadOnlyCollection`1":
-                return true;
-        }
-        return false;
-    }
-
-    // BCL type at the place where the type is written (at, in file). Types not in the subset are TCS1002
-    private TypeSym BclTypeMention(string key, SyntaxFile file, Syntax at)
-    {
-        // The System.ValueTuple name is written with tuple syntax
-        if (key.StartsWith("System.ValueTuple"))
-        {
-            _c.Refuse(Refusal.Syntax("ValueTupleName", Reason.Semantic), file, at);
-            return TypeSym.ErrorType;
-        }
-        if (!IsTypeCheckOnlyBcl(key)) _c.Refuse(Refusal.Api(BclCatalog.TypeDisplay(key) ?? "", Reason.Runtime), file, at);
-        return _c.Interner.Bcl(key);
-    }
-
-    // Look up by name and type argument count (`Queue` and `Queue<T>` are different types with the same name)
-    private TypeDeclSym? TypeByFullName(string full, int arity)
-    {
-        return _c.TypesByFullName.TryGetValue(Compilation.TypeKey(full, arity), out var t) ? t : null;
-    }
-
-    public TypeSym? LookupTypeByName(string name, int arity, TypeScope scope)
-    {
-        if (scope.MethodTypeParams != null)
-        {
-            for (int i = 0; i < scope.MethodTypeParams.Count; i++)
-            {
-                if (scope.MethodTypeParams[i] == name && arity == 0)
-                {
-                    return _c.Interner.TypeParam(name, i, true, scope.MethodTypeParamStruct != null && i < scope.MethodTypeParamStruct.Count && scope.MethodTypeParamStruct[i]);
-                }
-            }
-        }
-        var cur = scope.Type;
-        while (cur != null)
-        {
-            for (int i = 0; i < cur.TypeParams.Count; i++)
-            {
-                if (cur.TypeParams[i] == name && arity == 0)
-                {
-                    // A type parameter of a type that the type being resolved is nested in, where that type is refused (NestedTypeInGenericType)
-                    if (cur != scope.Type)
-                    {
-                        if (Refusable(scope.File)) return TypeSym.ErrorType;
-                        break;
-                    }
-                    var written = _c.DeclOf(cur);
-                    return _c.Interner.TypeParam(name, i, false, written.TypeParams != null && i < written.TypeParams.Count && (Constraints.Flags(written.TypeParams, written.Constraints, i) & 2) != 0);
-                }
-            }
-            if (cur.Name == name && cur.TypeParams.Count == arity) return _c.Interner.OfDecl(cur, null);
-            foreach (var nested in cur.Nested)
-            {
-                if (nested.Name == name && nested.TypeParams.Count == arity) return _c.Interner.OfDecl(nested, null);
-            }
-            cur = cur.Outer;
-        }
-        if (scope.Aliases != null && arity == 0 && scope.Aliases.TryGetValue(name, out var target))
-        {
-            var at = ResolveAlias(target);
-            if (at != null) return at;
-        }
-        string ns = scope.Namespace;
-        while (true)
-        {
-            string full = ns == "" ? name : ns + "." + name;
-            var t = TypeByFullName(full, arity);
-            if (t != null && t.Outer == null) return _c.Interner.OfDecl(t, null);
-            if (ns == "") break;
-            ns = ParentNamespace(ns);
-        }
-        foreach (var u in scope.Usings)
-        {
-            var t = TypeByFullName(u + "." + name, arity);
-            if (t != null && t.Outer == null) return _c.Interner.OfDecl(t, null);
-        }
-        // Nested types of using static types
-        foreach (var st in StaticUsingTypes(scope))
-        {
-            foreach (var nested in st.Nested)
-            {
-                if (nested.Name == name && nested.TypeParams.Count == arity) return _c.Interner.OfDecl(nested, null);
-            }
-        }
-        return null;
-    }
-
-    // The type decl with the type arguments args, named at at (in file)
-    private TypeSym Instantiate(TypeDeclSym decl, List<TypeSym>? args, SyntaxFile file, Syntax at)
-    {
-        int arity = args == null ? 0 : args.Count;
-        if (arity != decl.TypeParams.Count)
-        {
-            _c.Error("CS0305", "Using the generic type '" + decl.Name + "' requires " + decl.TypeParams.Count + " type arguments", file, at);
-            return TypeSym.ErrorType;
-        }
-        // Users of a delegate declaration (outside the subset; the declaration is TCS1001) treat it as the delegate type of its signature
-        if ((decl.Modifiers & Mods.Delegate) != 0 && _c.DeclOf(decl).DelegateReturn != null) return DelegateOf(decl, args);
-        return _c.Interner.OfDecl(decl, args);
-    }
-
-    private TypeSym DelegateOf(TypeDeclSym decl, List<TypeSym>? args)
-    {
-        var written = _c.DeclOf(decl);
-        var scope = ScopeOf(decl);
-        var ps = new List<TypeSym>();
-        if (written.DelegateParams != null && written.DelegateParams.Params != null)
-        {
-            foreach (var p in written.DelegateParams.Params)
-            {
-                var pt = p.Type != null ? ResolveParamType(p.Type, scope) : TypeSym.ErrorType;
-                ps.Add(args != null ? pt.Subst(args, null) : pt);
-            }
-        }
-        var ret = ResolveReturnType(written.DelegateReturn!, scope);
-        return _c.Interner.Delegate(ps, args != null ? ret.Subst(args, null) : ret);
-    }
-
-    // Target of a using alias (a user type, or a BCL / TinySystem type)
-    public TypeSym? ResolveAlias(string target)
-    {
-        if (_c.TypesByFullName.TryGetValue(target, out var t)) return _c.Interner.OfDecl(t, null);
-        var parts = target.Split('.');
-        string last = parts[parts.Length - 1];
-        string qual = ParentNamespace(target);
-        // TinySystem facade (`using M = TinySystem.Math;`)
-        if (qual == "TinySystem" && (last == "Math" || last == "String" || last == "List" || last == "Dict"))
-            return _c.Interner.StaticRef(target);
-        if (IsLibraryNamespace(qual))
-        {
-            var st = Builtins.StaticType(_c.Interner, last);
-            if (st != null) return st;
-            var bt = BuiltinType(last, null, qual);
-            if (bt != null) return bt;
-        }
-        // A type of the library outside the subset, which is refused where the alias names it
-        return BclCatalog.TypeDisplay(target) != null ? _c.Interner.Bcl(target) : null;
-    }
-
-    // An unqualified built-in type name is visible only when its namespace is used or the code is written inside that namespace
-    public static bool BuiltinVisible(string name, TypeScope scope)
-    {
-        switch (name)
-        {
-            case "List":
-            case "Dictionary":
-            case "HashSet":
-            case "Queue":
-            case "KeyValuePair":
-                return NamespaceVisible("System.Collections.Generic", scope);
-            case "Utf8Bytes":
-            case "Runes":
-                return NamespaceVisible("TinySystem.Text", scope);
-            case "Rune":
-                return NamespaceVisible("System.Text", scope);
-            case "Random":
-                return NamespaceVisible("TinySystem", scope);
-            case "Math":
-                return NamespaceVisible("System", scope) || NamespaceVisible("TinySystem", scope);
-        }
-        return NamespaceVisible("System", scope);
-    }
-
-    public static bool NamespaceVisible(string ns, TypeScope scope)
-    {
-        string cur = scope.Namespace;
-        while (cur != "")
-        {
-            if (cur == ns) return true;
-            cur = ParentNamespace(cur);
-        }
-        foreach (var u in scope.Usings)
-        {
-            if (u == ns) return true;
-        }
-        return false;
-    }
-
-    // Built-in types (BCL and TinySystem)
-    public TypeSym? BuiltinType(string name, List<TypeSym>? args, string? qual)
-    {
-        int arity = args == null ? 0 : args.Count;
-        switch (name)
-        {
-            case "List":
-                if (arity == 1) return _c.Interner.ListOf(args![0]);
-                break;
-            case "Dictionary":
-                if (arity == 2) return _c.Interner.DictOf(args![0], args[1]);
-                break;
-            case "HashSet":
-                if (arity == 1) return _c.Interner.Generic(TypeKind.HashSet, "HashSet", args![0]);
-                break;
-            case "Queue":
-                if (arity == 1) return _c.Interner.Generic(TypeKind.Queue, "Queue", args![0]);
-                break;
-            case "KeyValuePair":
-                if (arity == 2) return _c.Interner.Generic2(TypeKind.KeyValuePair, "KeyValuePair", args![0], args[1]);
-                break;
-            case "Action":
-                return _c.Interner.Delegate(args == null ? new List<TypeSym>() : args, TypeSym.VoidType);
-            case "Func":
-                if (arity >= 1)
-                {
-                    var ps = new List<TypeSym>();
-                    for (int i = 0; i < arity - 1; i++) ps.Add(args![i]);
-                    return _c.Interner.Delegate(ps, args![arity - 1]);
-                }
-                break;
-            case "Comparison":
-                if (arity == 1)
-                {
-                    var ps = new List<TypeSym>();
-                    ps.Add(args![0]);
-                    ps.Add(args[0]);
-                    return _c.Interner.Delegate(ps, TypeSym.IntType);
-                }
-                break;
-            case "Predicate":
-                if (arity == 1)
-                {
-                    var ps = new List<TypeSym>();
-                    ps.Add(args![0]);
-                    return _c.Interner.Delegate(ps, TypeSym.BoolType);
-                }
-                break;
-            case "Utf8Bytes":
-                if (arity == 0) return TypeSym.Utf8BytesType;
-                break;
-            case "Rune":
-                if (arity == 0) return TypeSym.RuneType;
-                break;
-            case "Random":
-                // System.Random is not TinySystem.Random
-                if (arity == 0 && qual != "System") return TypeSym.RandomType;
-                break;
-            case "String":
-                if (arity == 0) return TypeSym.StringType;
-                break;
-            case "Object":
-                if (arity == 0) return TypeSym.ObjectType;
-                break;
-            case "Int32":
-                if (arity == 0) return TypeSym.IntType;
-                break;
-            case "Single":
-                if (arity == 0) return TypeSym.FloatType;
-                break;
-            case "Boolean":
-                if (arity == 0) return TypeSym.BoolType;
-                break;
-            case "Char":
-                if (arity == 0) return TypeSym.CharType;
-                break;
-        }
-        return null;
     }
 
     // ---- Member declarations ----
@@ -1423,7 +575,7 @@ public sealed class Declarer
 
     private void DeclareMembers(TypeDeclSym t)
     {
-        var scope = ScopeOf(t);
+        var scope = TypeNames.ScopeOf(t);
         var file = _c.FileOf(t.Decl);
         var n = _c.DeclOf(t);
         // The declarations inside the type follow it in the file's declarations (SyntaxFile.Decls)
@@ -1457,7 +609,7 @@ public sealed class Declarer
             for (int i = 0; i < positional.Count; i++)
             {
                 var p = positional[i];
-                var pt = ResolveParamType(p.Type!, scope);
+                var pt = TypeNames.ResolveParamType(p.Type!, scope);
                 var ps = new ParamSym(p.Name, pt);
                 ps.Decl = new DeclRef(t.Decl.File, t.Decl.Ordinal, i);
                 ps.HasDefault = p.Default != null;
@@ -1490,8 +642,8 @@ public sealed class Declarer
             int members = t.Members.Count;
             int ctors = t.Ctors.Count;
             DeclarePart(t, part.Decl, (TypeDeclSyntax)_c.Member(part.Decl), part.Scope);
-            for (int i = members; i < t.Members.Count; i++) _memberScopes[t.Members[i]] = part.Scope;
-            for (int i = ctors; i < t.Ctors.Count; i++) _memberScopes[t.Ctors[i]] = part.Scope;
+            for (int i = members; i < t.Members.Count; i++) TypeNames.MemberScope(t.Members[i], part.Scope);
+            for (int i = ctors; i < t.Ctors.Count; i++) TypeNames.MemberScope(t.Ctors[i], part.Scope);
         }
     }
 
@@ -1506,18 +658,18 @@ public sealed class Declarer
         {
             var at = new DeclRef(decl.File, ordinal, DeclRef.Whole);
             ordinal = SyntaxFile.After(m, ordinal);
-            if (Refusable(file)) RefuseMember(n, m, file);
+            if (TypeNames.Refusable(file)) RefuseMember(n, m, file);
             switch (m)
             {
                 case FieldSyntax field:
                     {
                         TypeSym ft;
-                        if (IsVoid(field.Type) && (field.Mods & Mods.Const) == 0)
+                        if (TypeNames.IsVoid(field.Type) && (field.Mods & Mods.Const) == 0)
                         {
                             _c.Error("CS0670", "Field cannot have void type", file, field.Type);
                             ft = TypeSym.ErrorType;
                         }
-                        else ft = ResolveType(field.Type, scope);
+                        else ft = TypeNames.ResolveType(field.Type, scope);
                         if ((field.Mods & Mods.Const) != 0 && !ft.CanBeConst)
                             _c.Error("CS0283", "The type '" + ft.Display() + "' cannot be declared const", file, field.Type);
                         for (int k = 0; k < field.Vars.Count; k++)
@@ -1540,12 +692,12 @@ public sealed class Declarer
                 case PropertySyntax property:
                     {
                         TypeSym pt;
-                        if (IsVoid(property.Type))
+                        if (TypeNames.IsVoid(property.Type))
                         {
                             _c.Error("CS0547", "'" + t.Name + "." + property.Name + "': property or indexer cannot have void type", file, property);
                             pt = TypeSym.ErrorType;
                         }
-                        else pt = ResolveType(property.Type, scope);
+                        else pt = TypeNames.ResolveType(property.Type, scope);
                         var get = property.Get;
                         var set = property.Set;
                         var s = new Symbol(SymKind.Property, property.Name, pt);
@@ -1622,7 +774,7 @@ public sealed class Declarer
                             s.TypeParamConstraints = ResolveConstraints(method.TypeParams, method.Constraints, mscope, true);
                             s.TypeParamClass = ClassFlags(method.TypeParams, method.Constraints);
                         }
-                        s.Type = ResolveReturnType(method.Return, mscope);
+                        s.Type = TypeNames.ResolveReturnType(method.Return, mscope);
                         s.Params = Params(method.Params, mscope, at, true);
                         s.Id = _c.Ids.Method(t.Id, s.Name, s.TypeParams != null ? s.TypeParams.Count : 0, ParamKeys(s.Params));
                         // The two declarations of a partial method (of a partial type, which is refused) are one method: the declaration with the body declares it
@@ -1635,7 +787,7 @@ public sealed class Declarer
                                 partial.HasBody = true;
                                 partial.Params = s.Params;
                                 partial.Modifiers = method.Mods;
-                                _memberScopes[partial] = scope;
+                                TypeNames.MemberScope(partial, scope);
                             }
                             break;
                         }
@@ -1697,14 +849,14 @@ public sealed class Declarer
                     }
                 case OperatorSyntax op:
                     {
-                        var s = new Symbol(SymKind.Method, "op_" + OperatorName(op.Op, op.Params == null ? 0 : op.Params.Count), TypeSym.VoidType);
+                        var s = new Symbol(SymKind.Method, "op_" + TypeNames.OperatorName(op.Op, op.Params == null ? 0 : op.Params.Count), TypeSym.VoidType);
                         s.Owner = t;
                         s.IsStatic = true;
                         s.Decl = at;
                         s.Modifiers = op.Mods;
                         s.Operator = op.Op;
                         s.HasBody = op.Body != null;
-                        s.Type = ResolveReturnType(op.Return, scope);
+                        s.Type = TypeNames.ResolveReturnType(op.Return, scope);
                         s.Params = Params(op.Params, scope, at, true);
                         // An operator is the method of its metadata name (op_Addition), as in C#. A conversion operator is also told apart by the type it converts to
                         var keys = ParamKeys(s.Params);
@@ -1768,7 +920,7 @@ public sealed class Declarer
             var types = Constraints.Types(typeParams, constraints, i);
             if (types != null)
             {
-                foreach (var c in types) list.Add(ResolveType(c, scope));
+                foreach (var c in types) list.Add(TypeNames.ResolveType(c, scope));
             }
             result.Add(list);
         }
@@ -1804,37 +956,6 @@ public sealed class Declarer
         done.Add(i);
     }
 
-    public static string OperatorName(string op, int arity)
-    {
-        switch (op)
-        {
-            case "+": return arity == 1 ? "UnaryPlus" : "Addition";
-            case "-": return arity == 1 ? "UnaryNegation" : "Subtraction";
-            case "*": return "Multiply";
-            case "/": return "Division";
-            case "%": return "Modulus";
-            case "==": return "Equality";
-            case "!=": return "Inequality";
-            case "<": return "LessThan";
-            case ">": return "GreaterThan";
-            case "<=": return "LessThanOrEqual";
-            case ">=": return "GreaterThanOrEqual";
-            case "!": return "LogicalNot";
-            case "~": return "OnesComplement";
-            case "&": return "BitwiseAnd";
-            case "|": return "BitwiseOr";
-            case "^": return "ExclusiveOr";
-            case "<<": return "LeftShift";
-            case ">>": return "RightShift";
-            case "++": return "Increment";
-            case "--": return "Decrement";
-            case "true": return "True";
-            case "false": return "False";
-            case "implicit": return "Implicit";
-            case "explicit": return "Explicit";
-        }
-        return "Unknown";
-    }
 
     // An interface must not inherit itself (CS0529)
     // As in C#, each base of an interface that leads back to it is reported on that interface and dropped, so later passes see an acyclic hierarchy
@@ -1933,7 +1054,7 @@ public sealed class Declarer
         for (int i = 0; i < written.Count; i++)
         {
             var p = written[i];
-            var pt = ResolveParamType(p.Type!, scope);
+            var pt = TypeNames.ResolveParamType(p.Type!, scope);
             var ps = new ParamSym(p.Name, pt);
             ps.IsOut = (p.Mods & Mods.Out) != 0;
             ps.IsByRef = (p.Mods & Mods.Out) != 0 || (p.Mods & Mods.Ref) != 0 || (p.Mods & Mods.In) != 0;
@@ -1945,7 +1066,7 @@ public sealed class Declarer
             if ((p.Mods & Mods.Ref) != 0) _c.Refuse(Refusal.Syntax("RefParameter", Reason.Runtime), scope.File, p);
             if ((p.Mods & Mods.In) != 0) _c.Refuse(Refusal.Syntax("InParameter", Reason.Runtime), scope.File, p);
             if ((p.Mods & Mods.Params) != 0) _c.Refuse(Refusal.Syntax("ParamsParameter", Reason.Semantic), scope.File, p);
-            if (Refusable(scope.File)) RefuseParameter(p, outAllowed, scope.File);
+            if (TypeNames.Refusable(scope.File)) RefuseParameter(p, outAllowed, scope.File);
             result.Add(ps);
         }
         return result;

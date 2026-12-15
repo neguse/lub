@@ -46,8 +46,10 @@ sealed class OuterBody
 public sealed class Binder
 {
     private readonly Compilation _c;
-    private readonly Declarer _d;
+    private readonly TypeNames _names;
     private readonly BinderState _b;
+    // The bound bodies of the program, the output of binding: the constants pass writes the defaults, the binder of the bodies the rest
+    private readonly Bodies _bodies;
     /// <summary>flow を解析する body: binder が C# の error を出さずに bind し、bound tree を持つもの。session が全部を bind した後に解析する。</summary>
     public readonly List<FlowBody> Flows = new List<FlowBody>();
     // What the binder refused in the bodies of the program (not of --ref declarations, whose bodies are not output)
@@ -61,20 +63,22 @@ public sealed class Binder
     private readonly HashSet<Symbol>? _working;
 
     /// <summary>body を bind する binder。定数は constants の pass (Constants) が作ったものを読むだけにする。</summary>
-    public Binder(Compilation c, Declarer d, ConstTable consts)
+    public Binder(Compilation c, TypeNames names, ConstTable consts, Bodies bodies)
     {
         _c = c;
-        _d = d;
-        _b = new BinderState(c, d, this);
+        _names = names;
+        _b = new BinderState(c, names, this);
         _consts = consts;
+        _bodies = bodies;
     }
 
-    private Binder(Compilation c, Declarer d, ConstTable consts, Dictionary<Symbol, ConstValue?> values, Dictionary<ParamSym, ConstValue?> defaults)
+    private Binder(Compilation c, TypeNames names, ConstTable consts, Bodies bodies, Dictionary<Symbol, ConstValue?> values, Dictionary<ParamSym, ConstValue?> defaults)
     {
         _c = c;
-        _d = d;
-        _b = new BinderState(c, d, this);
+        _names = names;
+        _b = new BinderState(c, names, this);
         _consts = consts;
+        _bodies = bodies;
         _values = values;
         _defaults = defaults;
         _working = new HashSet<Symbol>();
@@ -86,13 +90,13 @@ public sealed class Binder
     /// constants の pass: program の const の field と enum の member と parameter の default (--ref の宣言と library のものも) の値を、signature の token だけから、
     /// どの body も bind する前に求める。表の診断は、この pass が出したもの。
     /// </summary>
-    public static ConstTable Constants(Compilation c, Declarer d)
+    public static ConstTable Constants(Compilation c, TypeNames names, Bodies bodies)
     {
         int mark = c.Diags.Items.Count;
         var values = new Dictionary<Symbol, ConstValue?>();
         var defaults = new Dictionary<ParamSym, ConstValue?>();
         var consts = new ConstTable(values, defaults, new List<Diagnostic>());
-        new Binder(c, d, consts, values, defaults).BindConstants();
+        new Binder(c, names, consts, bodies, values, defaults).BindConstants();
         for (int i = mark; i < c.Diags.Items.Count; i++) consts.Diagnostics.Add(c.Diags.Items[i]);
         return consts;
     }
@@ -142,7 +146,7 @@ public sealed class Binder
             if (positional) EnterType(t, null, true);
             else EnterType(t, m, host || m.IsStatic);
             var value = ValueBody(positional ? _c.DeclOf(t) : _c.DeclOf(m)!, written.Default!, p.Type, false, positional, null);
-            _c.Bodies.Defaults[p] = _valueBody!;
+            _bodies.Defaults[p] = _valueBody!;
             var given = _valueBody!.Block != null ? ((BoundReturn)_valueBody.Block.Stats[0]).Value : null;
             if (value.Const != null) _defaults![p] = value.Const;
             // A member of a host enum is not a constant of C#, but the value its declaration gives is the one a call that leaves the argument out passes
@@ -395,10 +399,10 @@ public sealed class Binder
             var decl = _c.DeclOf(m);
             if (decl == null) continue;
             EnterType(t, m, true);
-            if (m.Kind == SymKind.Field && decl is VarDeclaratorSyntax field && field.Init != null && !_c.Bodies.Initials.ContainsKey(m))
+            if (m.Kind == SymKind.Field && decl is VarDeclaratorSyntax field && field.Init != null && !_bodies.Initials.ContainsKey(m))
             {
                 ValueBody(decl, field.Init, m.Type, false, false, null);
-                _c.Bodies.Initials[m] = _valueBody!;
+                _bodies.Initials[m] = _valueBody!;
             }
         }
         _c.Diags.Truncate(mark);
@@ -430,7 +434,7 @@ public sealed class Binder
                 if (u.Alias == "") usings.Add(u.Name);
             }
         }
-        foreach (var g in _d.GlobalUsings)
+        foreach (var g in _names.GlobalUsings)
         {
             if (!usings.Contains(g)) usings.Add(g);
         }
@@ -439,7 +443,7 @@ public sealed class Binder
         _b.Scope = new TypeScope(file, "", usings);
         _b.Scope.UsingLevels = new List<string>();
         foreach (var u in usings) _b.Scope.UsingLevels.Add("");
-        _b.Scope.Aliases = _d.CollectAliases(unit.Usings, null);
+        _b.Scope.Aliases = _names.CollectAliases(unit.Usings, null);
         _b.Member = null;
         _b.Static = true;
         _b.Locals = new LocalScope(null);
@@ -452,9 +456,9 @@ public sealed class Binder
         int mark = _c.Diags.Items.Count;
         // The parser makes no empty list: a file with the list has a first statement
         var body = StatementsBody(unit, statements[0], statements, null);
-        _c.Bodies.TopLevel = body;
-        _c.Bodies.TopLevelReturn = _b.ReturnType;
-        _c.Bodies.TopLevelFile = file.Source;
+        _bodies.TopLevel = body;
+        _bodies.TopLevelReturn = _b.ReturnType;
+        _bodies.TopLevelFile = file.Source;
         KeepFlow(unit, body, mark, "");
     }
 
@@ -484,7 +488,7 @@ public sealed class Binder
     private void EnterType(TypeDeclSym t, Symbol? member, bool isStatic)
     {
         _b.Type = t;
-        _b.Scope = _d.ScopeOf(t, member);
+        _b.Scope = _names.ScopeOf(t, member);
         _b.File = _b.Scope.File;
         _b.Member = member;
         _b.Static = isStatic;
@@ -615,7 +619,7 @@ public sealed class Binder
         var saveContinue = _b.ContinueTarget;
         Symbol? prev = null;
         _b.Type = m.Owner;
-        _b.Scope = _d.ScopeOf(m.Owner!);
+        _b.Scope = _names.ScopeOf(m.Owner!);
         _b.File = _c.FileOf(m.Owner!.Decl);
         _b.Locals = new LocalScope(null);
         _b.Lambda = null;
@@ -667,7 +671,7 @@ public sealed class Binder
         foreach (var c in t.Ctors)
         {
             if (!c.IsPositional || c.Params == null) continue;
-            if (_c.Bodies.Params.TryGetValue(c, out var made)) return made;
+            if (_bodies.Params.TryGetValue(c, out var made)) return made;
             var locals = new List<LocalSym>();
             foreach (var p in c.Params)
             {
@@ -675,7 +679,7 @@ public sealed class Binder
                 l.IsParam = true;
                 locals.Add(l);
             }
-            _c.Bodies.Params[c] = locals;
+            _bodies.Params[c] = locals;
             return locals;
         }
         return null;
@@ -696,7 +700,7 @@ public sealed class Binder
                         var positional = EnterInitializer(t, m);
                         ValueBody(decl, field.Init, m.Type, true, false, positional);
                         _b.InstanceFieldInit = false;
-                        _c.Bodies.Initials[m] = _valueBody!;
+                        _bodies.Initials[m] = _valueBody!;
                         KeepFlow(decl, _valueBody!, mark, "");
                     }
                     break;
@@ -709,14 +713,14 @@ public sealed class Binder
                         if (property.Get != null)
                         {
                             var getter = BindAccessor(property.Get, m.Type, null);
-                            if (getter != null) _c.Bodies.Getters[m] = getter;
+                            if (getter != null) _bodies.Getters[m] = getter;
                         }
                         if (property.Set != null)
                         {
                             var value = new LocalSym("value", m.Type);
                             value.IsParam = true;
                             var setter = BindAccessor(property.Set, TypeSym.VoidType, value);
-                            if (setter != null) _c.Bodies.Setters[m] = setter;
+                            if (setter != null) _bodies.Setters[m] = setter;
                         }
                         if (property.Init != null)
                         {
@@ -724,7 +728,7 @@ public sealed class Binder
                             mark = _c.Diags.Items.Count;
                             ValueBody(decl, property.Init, m.Type, true, false, positional);
                             _b.InstanceFieldInit = false;
-                            _c.Bodies.Initials[m] = _valueBody!;
+                            _bodies.Initials[m] = _valueBody!;
                             KeepFlow(decl, _valueBody!, mark, "");
                         }
                         break;
@@ -762,7 +766,7 @@ public sealed class Binder
             {
                 _b.ReturnType = TypeSym.VoidType;
                 var body = decl.Body.Block != null ? BlockBody(decl, decl.Body.Block, ParamsOf(ctor)) : ExpressionBody(decl, decl.Body.Arrow!, TypeSym.VoidType, ParamsOf(ctor));
-                _c.Bodies.Of[ctor] = body;
+                _bodies.Of[ctor] = body;
                 KeepFlow(decl, body, mark, "");
             }
         }
@@ -817,7 +821,7 @@ public sealed class Binder
         var written = WrittenParams(decl);
         if (written == null || m.Params == null) return;
         var locals = new List<LocalSym>();
-        _c.Bodies.Params[m] = locals;
+        _bodies.Params[m] = locals;
         for (int i = 0; i < written.Count; i++)
         {
             var p = written[i];
@@ -837,7 +841,7 @@ public sealed class Binder
     public BoundExpr ParameterDefault(ParamSym p, TypeSym type, int at)
     {
         // The initial value being bound reads, through the call, the constants the default names: reload runs it again when one of them changes
-        var bound = _c.Bodies.Default(p);
+        var bound = _bodies.Default(p);
         if (bound != null && bound.Reads != null)
         {
             foreach (var s in bound.Reads) _b.Read(s);
@@ -881,13 +885,13 @@ public sealed class Binder
         {
             foreach (var p in fn.Params)
             {
-                var pt = p.Type != null ? _d.ResolveParamType(p.Type, _b.Scope!) : TypeSym.ErrorType;
+                var pt = p.Type != null ? _names.ResolveParamType(p.Type, _b.Scope!) : TypeSym.ErrorType;
                 var ls = new LocalSym(p.Name, pt);
                 ls.IsParam = true;
                 _b.Declare(p, ls, true);
             }
         }
-        var ret = _d.ResolveReturnType(fn.Return, _b.Scope!);
+        var ret = _names.ResolveReturnType(fn.Return, _b.Scope!);
         _b.ReturnType = ret;
         // What the body is bound to is dropped: the statement it is declared by has no bound tree
         var stats = new List<BoundStat>();
@@ -908,7 +912,7 @@ public sealed class Binder
     private List<LocalSym>? ParamsOf(Symbol m)
     {
         List<LocalSym>? locals;
-        return _c.Bodies.Params.TryGetValue(m, out locals) ? locals : null;
+        return _bodies.Params.TryGetValue(m, out locals) ? locals : null;
     }
 
     // The parameter of a set accessor as the parameters of its body (null: a get accessor)
@@ -930,13 +934,13 @@ public sealed class Binder
         if (written != null && written.Block != null)
         {
             var body = BlockBody(decl, written.Block, ParamsOf(m));
-            _c.Bodies.Of[m] = body;
+            _bodies.Of[m] = body;
             KeepFlow(decl, body, mark, ret.Kind != TypeKind.Void && !ret.IsError ? (_b.Type != null ? _b.Type.Name + "." : "") + m.Name : "");
         }
         else if (written != null && written.Arrow != null)
         {
             var body = ExpressionBody(decl, written.Arrow, ret, ParamsOf(m));
-            _c.Bodies.Of[m] = body;
+            _bodies.Of[m] = body;
             KeepFlow(decl, body, mark, "");
         }
         else if (written == null && !_b.Type!.IsInterface) RequireBody(decl, mods, m, name);
@@ -981,7 +985,7 @@ public sealed class Binder
         if (_c.DeclOf(f) is VarDeclaratorSyntax decl && decl.Init != null)
         {
             var value = ValueBody(decl, decl.Init, f.Type, false, false, null);
-            _c.Bodies.Initials[f] = _valueBody!;
+            _bodies.Initials[f] = _valueBody!;
             if (value.Const != null) found = value.Const;
             // Do not fold double constants (double is outside the subset and already reported at the type; decimal is a type error).
             // A value that is an error (one the parser could not read included) was reported where it is, and is no value to require constant

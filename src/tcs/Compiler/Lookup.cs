@@ -49,13 +49,13 @@ public sealed class Lookup
 {
     private readonly BinderState _b;
     private readonly Compilation _c;
-    private readonly Declarer _d;
+    private readonly TypeNames _names;
 
     public Lookup(BinderState b)
     {
         _b = b;
         _c = b.C;
-        _d = b.D;
+        _names = b.TypeNames;
     }
 
     private void Error(string code, string message, Syntax at) => _b.Error(code, message, at);
@@ -121,14 +121,14 @@ public sealed class Lookup
             if (members != null) return MemberRef(e, null, program, members, false, true);
         }
         // Types
-        var tsym = _d.LookupTypeByName(name, TypeArgCount(e), _b.Scope!);
+        var tsym = _names.LookupTypeByName(name, TypeArgCount(e), _b.Scope!);
         if (tsym != null)
         {
             _c.UseLibrary(_b.File!, tsym.Decl);
             return new Found(RefKind.Type, tsym.Decl != null && e.TypeArgs != null ? _c.Interner.OfDecl(tsym.Decl, TypeArgsOf(e)) : tsym);
         }
         // Static members of using static types
-        foreach (var usingType in _d.StaticUsingTypes(_b.Scope!))
+        foreach (var usingType in _names.StaticUsingTypes(_b.Scope!))
         {
             var sms = usingType.Lookup(name);
             if (sms == null) continue;
@@ -140,11 +140,11 @@ public sealed class Lookup
             if (statics.Count == 0) continue;
             return MemberRef(e, null, usingType, statics, false, true);
         }
-        var st = Declarer.BuiltinVisible(name, _b.Scope!) ? Builtins.StaticType(_c.Interner, name) : null;
+        var st = TypeNames.BuiltinVisible(name, _b.Scope!) ? Builtins.StaticType(_c.Interner, name) : null;
         // In a file with only `using TinySystem;`, Math is TinySystem.Math (facade)
         if (st != null && name == "Math" && UsesTinySystemOnly(_b.File!)) st = _c.Interner.StaticRef("TinySystem.Math");
         if (st != null) return new Found(RefKind.Type, st);
-        var bt = Declarer.BuiltinVisible(name, _b.Scope!) ? _d.BuiltinType(name, TypeArgsOf(e), null) : null;
+        var bt = TypeNames.BuiltinVisible(name, _b.Scope!) ? _names.BuiltinType(name, TypeArgsOf(e), null) : null;
         if (bt != null) return new Found(RefKind.Type, bt);
         // An unqualified ToString() inside a type is object.ToString (stringifying a type that does not override ToString is outside the subset)
         if (name == "ToString" && e.TypeArgs == null && _b.Type != null && !_b.Static)
@@ -153,7 +153,7 @@ public sealed class Lookup
             return new Found(RefKind.Error, TypeSym.ErrorType);
         }
         // BCL types that exist in .NET but not in the subset (member references report TCS1002)
-        string? bclKey = _d.BclTypeKey(name, TypeArgCount(e), _b.Scope!);
+        string? bclKey = _names.BclTypeKey(name, TypeArgCount(e), _b.Scope!);
         if (bclKey != null) return new Found(RefKind.Type, _c.Interner.Bcl(bclKey));
         // namespace
         if (_c.Namespaces.Contains(name) || name == "System" || name == "TinySystem") return new Found(RefKind.Namespace, TypeSym.ErrorType);
@@ -207,7 +207,7 @@ public sealed class Lookup
         var written = TypeArgSyntax(e);
         if (written == null) return null;
         var args = new List<TypeSym>();
-        foreach (var a in written) args.Add(_d.ResolveType(a, _b.Scope!));
+        foreach (var a in written) args.Add(_names.ResolveType(a, _b.Scope!));
         return args;
     }
 
@@ -590,9 +590,9 @@ public sealed class Lookup
         else if (ns == "TinySystem" && name == "Dict") st = _c.Interner.StaticRef("TinySystem.Dict");
         else st = Builtins.StaticType(_c.Interner, name);
         if (st != null) return new Found(RefKind.Type, st);
-        var bt = _d.BuiltinType(name, TypeArgsOf(e), ns);
+        var bt = _names.BuiltinType(name, TypeArgsOf(e), ns);
         if (bt != null) return new Found(RefKind.Type, bt);
-        string bclKey = ns + "." + Declarer.BclMetadataName(name, TypeArgCount(e));
+        string bclKey = ns + "." + TypeNames.BclMetadataName(name, TypeArgCount(e));
         if (BclCatalog.TypeDisplay(bclKey) != null) return new Found(RefKind.Type, _c.Interner.Bcl(bclKey));
         return new Found(RefKind.Namespace, TypeSym.ErrorType);
     }
