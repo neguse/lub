@@ -771,19 +771,18 @@ public sealed class CEmitter
                     // Field write to a struct place (via array element, local, or class field). A C lvalue chain writes it directly
                     if (TypeOf(field.Recv).Kind == CTypeKind.StructVal)
                     {
+                        var member = "." + Names.CField(field.Field.Name);
+                        if (!NeedsBarrier(targetType))
+                        {
+                            Line(RenderStructPlace(field.Recv) + member + " = " + value + ";");
+                            return;
+                        }
+                        // The write barrier names the heap object that holds the struct again
                         var setup = new List<string>();
                         var place = RenderOwnedStructPlace(field.Recv, setup, out string? owner);
-                        var member = place + "." + Names.CField(field.Field.Name);
-                        if (setup.Count > 0)
-                        {
-                            // Evaluate the receiver and index before the value (C# order; C's `=` does not define the evaluation order of its sides)
-                            Line(TrimEndText(string.Join("", setup)));
-                            var slot = Temp("slot");
-                            Line(targetType.CName + " *" + slot + " = &" + member + ";");
-                            member = "(*" + slot + ")";
-                        }
-                        Line(member + " = " + value + ";");
-                        if (NeedsBarrier(targetType) && owner != null) Line("tcs_wb(" + owner + ");");
+                        if (setup.Count > 0) Line(TrimEndText(string.Join("", setup)));
+                        Line(place + member + " = " + value + ";");
+                        if (owner != null) Line("tcs_wb(" + owner + ");");
                         return;
                     }
                     var receiverType = TypeOf(field.Recv);
@@ -792,49 +791,39 @@ public sealed class CEmitter
                         Fail.Internal("field receiver is not a class reference");
                         return;
                     }
-                    // Evaluate the receiver before the value (C's `=` does not define the evaluation order of its sides)
-                    var temp = Temp("object");
-                    var fieldValue = Temp("stored");
-                    Line(receiverType.CName + " " + temp + " = " + RenderExpr(field.Recv) + ";");
-                    Line(targetType.CName + " " + fieldValue + " = " + value + ";");
-                    Line(temp + "->" + Names.CField(field.Field.Name) + " = " + fieldValue + ";");
-                    if (NeedsBarrier(targetType)) Line("tcs_wb(" + temp + ");");
+                    var receiver = Owner(receiverType, RenderExpr(field.Recv), targetType);
+                    Line(receiver + "->" + Names.CField(field.Field.Name) + " = " + value + ";");
+                    if (NeedsBarrier(targetType)) Line("tcs_wb(" + receiver + ");");
                     return;
                 }
             case IlIndex index:
                 {
                     if (!index.PlusOne && TypeOf(index.Recv).Kind == CTypeKind.Dict)
                     {
-                        var dictType = TypeOf(index.Recv); var slotType = dictType.Element!;
-                        // Evaluate the receiver, the key and the value before taking the storage location (C# order; C's `=` does not define the evaluation order of its sides).
                         // tcs_dict_put_or_fault checks for a null receiver
-                        var dictTemp = Temp("dict");
-                        var key = Temp("key");
-                        var dictValue = Temp("stored");
-                        Line("TcsDict *" + dictTemp + " = " + RenderExpr(index.Recv) + ";");
-                        Line(dictType.KeyType!.CName + " " + key + " = " + RenderExpr(index.Idx) + ";");
-                        Line(slotType.CName + " " + dictValue + " = " + value + ";");
-                        Line("*(" + slotType.CName + " *)tcs_dict_put_or_fault(" + dictTemp + ", " + DictKey(dictType.KeyType!, key) + ") = " + dictValue + ";");
+                        var dictType = TypeOf(index.Recv); var slotType = dictType.Element!;
+                        Line("*(" + slotType.CName + " *)tcs_dict_put_or_fault(" + RenderExpr(index.Recv) + ", " + DictKey(dictType.KeyType!, index.Idx) + ") = " + value + ";");
                         return;
                     }
                     var sequenceType = RequireSequence(index);
-                    var sequence = Temp("sequence");
-                    var idx = Temp("index");
-                    var place = Temp("place");
-                    var stored = Temp("stored");
-                    // Evaluate the receiver, index, and value before checking the range (C# order)
-                    Line(sequenceType.CName + " " + sequence + " = " + RenderExpr(index.Recv) + ";");
-                    Line("int32_t " + idx + " = " + RenderExpr(index.Idx) + ";");
-                    Line(sequenceType.ElementCName + " " + stored + " = " + value + ";");
+                    var sequence = Owner(sequenceType, RenderExpr(index.Recv), targetType);
                     // Storing to an index of a List counts as a change for a foreach over it
                     var at = sequenceType.Kind == CTypeKind.Array ? "tcs_array_at" : "tcs_list_set_at_or_fault";
-                    Line(sequenceType.ElementCName + " *" + place + " = (" + sequenceType.ElementCName + " *)" + at + "(" + sequence + ", " + idx + ");");
-                    Line("*" + place + " = " + stored + ";");
+                    Line("*(" + sequenceType.ElementCName + " *)" + at + "(" + sequence + ", " + RenderExpr(index.Idx) + ") = " + value + ";");
                     if (NeedsBarrier(targetType)) Line("tcs_wb(" + sequence + ");");
                     return;
                 }
         }
         Fail.Internal("unsupported assignment place: " + IlNodes.Name(assign.Target));
+    }
+
+    // The object a store of a value of type stored writes into. The write barrier of a store that needs one names the object again, so then it is a C local
+    private string Owner(CType type, string rendered, CType stored)
+    {
+        if (!NeedsBarrier(stored)) return rendered;
+        var temp = Temp("object");
+        Line(type.CName + " " + temp + " = " + rendered + ";");
+        return temp;
     }
 
     private static string TrimEndText(string text)
@@ -1458,19 +1447,13 @@ public sealed class CEmitter
         {
             var dictType = TypeOf(index.Recv); var valueType = dictType.Element!;
             if (dictType.KeyType == null) return "";
-            var dictTemp = Temp("dict");
-            return "({ TcsDict *" + dictTemp + " = " + RenderExpr(index.Recv) + "; " +
-                "*(" + valueType.CName + " *)tcs_dict_at_or_fault(" + dictTemp + ", " +
-                DictKey(dictType.KeyType!, index.Idx) + "); })";
+            return "(*(" + valueType.CName + " *)tcs_dict_at_or_fault(" + RenderExpr(index.Recv) + ", " +
+                DictKey(dictType.KeyType!, index.Idx) + "))";
         }
         var sequenceType = RequireSequence(index);
-        var sequence = Temp("index_sequence");
-        var position = Temp("index");
         var at = sequenceType.Kind == CTypeKind.Array
             ? "tcs_array_at" : "tcs_list_at_or_fault";
-        return "({ " + sequenceType.CName + " " + sequence + " = " + RenderExpr(index.Recv) + "; " +
-            "int32_t " + position + " = " + RenderExpr(index.Idx) + "; " +
-            "*(" + sequenceType.ElementCName + " *)" + at + "(" + sequence + ", " + position + "); })";
+        return "(*(" + sequenceType.ElementCName + " *)" + at + "(" + RenderExpr(index.Recv) + ", " + RenderExpr(index.Idx) + "))";
     }
 
     private CType RequireSequence(IlIndex index)
@@ -1766,10 +1749,9 @@ public sealed class CEmitter
     private string RenderListAdd(IlCall call)
     {
         var listType = TypeOf(call.Args[0]);
-        var list = Temp("list");
+        var list = RenderExpr(call.Args[0]);
         var value = Temp("list_value");
-        return "({ TcsList *" + list + " = " + RenderExpr(call.Args[0]) + "; " +
-            listType.ElementCName + " " + value + " = " +
+        return "({ " + listType.ElementCName + " " + value + " = " +
             RenderAt(call.Args[1], listType.Element!) + "; " +
             "tcs_list_add_or_fault(" + list + ", &" + value + ", sizeof(" + value + "), " +
             HasRefs(listType.Element!) + "); })";
@@ -1815,7 +1797,7 @@ public sealed class CEmitter
             for (var i = 0; i < call.Args.Count; i++)
                 values.Add(new TypedValue(closureType.Parameters![i],
                     RenderAt(call.Args[i], closureType.Parameters[i])));
-            // The closure is written twice (its cells and its function), so it is in a variable. The arguments follow it: at most one operand acts (il-spec §4)
+            // The closure is written twice (its cells and its function), so it is in a variable
             var closTemp = Temp("call_closure");
             var callParts = new List<string>();
             callParts.Add(closTemp + "->cells");
@@ -1870,7 +1852,7 @@ public sealed class CEmitter
         List<string>? outArguments = null)
     {
         if (values.Count == 0 && (outArguments == null || outArguments.Count == 0)) return function + "()";
-        // C does not order the arguments of a call, and the IL does not depend on it: at most one operand acts, and no other changes meanwhile (il-spec §4)
+        // C does not order the arguments of a call, and the IL does not depend on it: an operand does nothing (il-spec §4)
         var arguments = new List<string>();
         foreach (var item in values) arguments.Add(item.Value);
         if (outArguments != null)
@@ -2055,18 +2037,15 @@ public sealed class CEmitter
             case BuiltinOp.HashSetCount: return $"tcs_dict_count_or_fault({recv})";
             case BuiltinOp.HashSetToList: return $"tcs_dict_keys_or_fault({recv}, sizeof({elem.CName}), {LayoutRef(elem)})";
         }
-        var s = Temp("set");
-        var v = Temp("set_value");
-        var head = $"TcsDict *{s} = {recv}; {elem.CName} {v} = {RenderAt(call.Args[1], elem)}; ";
-        var key = DictKey(elem, v);
+        var key = DictKey(elem, call.Args[1]);
         switch (op)
         {
             case BuiltinOp.HashSetAdd:
-                return $"({{ {head}tcs_hashset_add_or_fault({s}, {key}); }})";
+                return $"tcs_hashset_add_or_fault({recv}, {key})";
             case BuiltinOp.HashSetRemove:
-                return $"({{ {head}tcs_dict_remove_or_fault({s}, {key}); }})";
+                return $"tcs_dict_remove_or_fault({recv}, {key})";
             case BuiltinOp.HashSetContains:
-                return $"({{ {head}tcs_dict_contains_or_fault({s}, {key}); }})";
+                return $"tcs_dict_contains_or_fault({recv}, {key})";
         }
         Fail.Internal($"unsupported HashSet operation: {BuiltinTable.Row(op).Name}");
         return "";
@@ -2077,15 +2056,17 @@ public sealed class CEmitter
         var type = TypeOf(call);
         if (Fail.Failed) return "";
         var elem = TypeOf(call.Args[0]).Element!;
+        var recv = RenderExpr(call.Args[0]);
+        // The operations that name the queue more than once take it from a variable
         var q = Temp("queue");
-        var head = $"TcsQueue *{q} = {RenderExpr(call.Args[0])}; ";
+        var head = $"TcsQueue *{q} = {recv}; ";
         switch (call.Op)
         {
             case BuiltinOp.QueueEnqueue:
                 {
                     var v = Temp("queue_value");
-                    return $"({{ {head}{elem.CName} {v} = {RenderAt(call.Args[1], elem)}; " +
-                        $"tcs_queue_enqueue_or_fault({q}, &{v}, sizeof({v}), {HasRefs(elem)}); }})";
+                    return $"({{ {elem.CName} {v} = {RenderAt(call.Args[1], elem)}; " +
+                        $"tcs_queue_enqueue_or_fault({recv}, &{v}, sizeof({v}), {HasRefs(elem)}); }})";
                 }
             case BuiltinOp.QueueDequeue:
                 {
@@ -2094,11 +2075,11 @@ public sealed class CEmitter
                         $"tcs_queue_dequeue_or_fault({q}); {v}; }})";
                 }
             case BuiltinOp.QueuePeek:
-                return $"(*({elem.CName} *)tcs_queue_front_or_fault({RenderExpr(call.Args[0])}))";
+                return $"(*({elem.CName} *)tcs_queue_front_or_fault({recv}))";
             case BuiltinOp.QueueClear:
-                return $"tcs_queue_clear_or_fault({RenderExpr(call.Args[0])})";
+                return $"tcs_queue_clear_or_fault({recv})";
             case BuiltinOp.QueueCount:
-                return $"tcs_queue_count_or_fault({RenderExpr(call.Args[0])})";
+                return $"tcs_queue_count_or_fault({recv})";
             case BuiltinOp.QueueContains:
                 {
                     var target = Temp("target");
@@ -2131,29 +2112,23 @@ public sealed class CEmitter
         var i = Temp("i");
         var v = Temp("v");
         var f = Temp("fn");
+        var recv = RenderExpr(args[0]);
+        // The operations that name the list more than once take it from a variable
         var sb = new List<string>();
-        sb.Add($"{seq.CName} {s} = {RenderExpr(args[0])}; ");
+        sb.Add($"{seq.CName} {s} = {recv}; ");
         switch (op)
         {
-            // As in C#, evaluate the receiver, index, and value in that order before checking the range
             case BuiltinOp.ListInsert:
                 {
-                    var index = Temp("index");
-                    sb.Add($"int32_t {index} = {RenderExpr(args[1])}; ");
-                    sb.Add($"{elem.CName} {v} = {RenderAt(args[2], elem)}; ");
-                    return $"({{ {JoinParts(sb)}tcs_list_insert_or_fault({s}, {index}, &{v}, sizeof({v})); }})";
+                    var index = RenderExpr(args[1]);
+                    return $"({{ {elem.CName} {v} = {RenderAt(args[2], elem)}; tcs_list_insert_or_fault({recv}, {index}, &{v}, sizeof({v})); }})";
                 }
             case BuiltinOp.ListGetRange:
-                {
-                    var index = Temp("index");
-                    var count = Temp("count");
-                    sb.Add($"int32_t {index} = {RenderExpr(args[1])}; int32_t {count} = {RenderExpr(args[2])}; ");
-                    return $"({{ {JoinParts(sb)}tcs_list_get_range_or_fault({s}, {index}, {count}); }})";
-                }
+                return $"tcs_list_get_range_or_fault({recv}, {RenderExpr(args[1])}, {RenderExpr(args[2])})";
             case BuiltinOp.ListCopy:
                 {
                     var copyFn = seq.Kind == CTypeKind.Array ? "tcs_array_to_list" : "tcs_list_copy";
-                    return $"({{ {JoinParts(sb)}{copyFn}({s}); }})";
+                    return $"{copyFn}({recv})";
                 }
             case BuiltinOp.ListFindIndex:
                 {
@@ -2195,19 +2170,19 @@ public sealed class CEmitter
             case BuiltinOp.ListSortBy:
                 {
                     var type = CType.Closure(CType.I32, new List<CType> { elem, elem });
-                    sb.Add($"TcsClosure *{f} = (TcsClosure *){RenderAt(args[1], type)}; ");
+                    var comparison = RenderAt(args[1], type);
                     var comparator = LiftComparator(elem, type, "comparison");
-                    return $"({{ {JoinParts(sb)}tcs_list_sort_or_fault({s}, 0, {comparator}, {f}); }})";
+                    return $"tcs_list_sort_or_fault({recv}, 0, {comparator}, (TcsClosure *){comparison})";
                 }
             case BuiltinOp.ListSort:
                 {
                     // Only int, float and string have an order: on another element type the sort faults when it runs, as on the tcs VM
                     if (elem.Kind != CTypeKind.I32 && elem.Kind != CTypeKind.F32 && elem.Kind != CTypeKind.String)
-                        return $"({{ {JoinParts(sb)}tcs_nonnull({s}); tcs_fault(TCS_FAULT_SORT_ELEMENT_TYPE); }})";
+                        return $"({{ tcs_nonnull({recv}); tcs_fault(TCS_FAULT_SORT_ELEMENT_TYPE); }})";
                     var natural = LiftComparator(elem, null, "natural");
+                    if (elem.Kind != CTypeKind.F32) return $"tcs_list_sort_or_fault({recv}, 0, {natural}, NULL)";
                     // For float, as in .NET, NaNs are moved to the front before the rest are sorted
-                    var start = elem.Kind == CTypeKind.F32 ? $"tcs_list_move_nans_to_front({s})" : "0";
-                    return $"({{ {JoinParts(sb)}tcs_list_sort_or_fault({s}, {start}, {natural}, NULL); }})";
+                    return $"({{ {JoinParts(sb)}tcs_list_sort_or_fault({s}, tcs_list_move_nans_to_front({s}), {natural}, NULL); }})";
                 }
             default:
                 Fail.Internal($"unsupported List operation: {BuiltinTable.Row(op).Name}");
@@ -2318,9 +2293,7 @@ public sealed class CEmitter
     {
         var dictType = TypeOf(call.Args[0]);
         if (Fail.Failed) return "";
-        var dictTemp = Temp("dict");
-        return $"({{ TcsDict *{dictTemp} = {RenderExpr(call.Args[0])}; " +
-            $"{function}({dictTemp}, {DictKey(dictType.KeyType!, call.Args[1])}); }})";
+        return $"{function}({RenderExpr(call.Args[0])}, {DictKey(dictType.KeyType!, call.Args[1])})";
     }
 
     // Built-in operations of the (found, value) form: DictTryGet / IntTryParse / FloatTryParse
@@ -2377,12 +2350,11 @@ public sealed class CEmitter
 
         var found = Resolve(foundVar.Name);
         var value = Resolve(valueVar.Name);
-        var dictTemp = Temp("dict");
+        var dict = RenderExpr(tryGet.Args[0]);
         var fallbackTemp = Temp("fallback");
-        Line($"TcsDict *{dictTemp} = {RenderExpr(tryGet.Args[0])};");
         Line($"{valueType.CName} {fallbackTemp} = " +
             $"{RenderAt(tryGet.Args[2], valueType)};");
-        Line($"{found.CName} = tcs_dict_tryget_or_fault({dictTemp}, " +
+        Line($"{found.CName} = tcs_dict_tryget_or_fault({dict}, " +
             $"{DictKey(dictType.KeyType!, tryGet.Args[1])}, " +
             $"&{value.CName}, &{fallbackTemp});");
     }
@@ -2463,11 +2435,9 @@ public sealed class CEmitter
         if (Fail.Failed) return;
         var found = Resolve(foundVar.Name);
         var value = Resolve(valueVar.Name);
-        var text = Temp("parse_text");
-        var fallback = Temp("fallback");
+        var text = RenderExpr(call.Args[0]);
+        var fallback = RenderAt(call.Args[1], parsedType);
         var helper = CType.Same(parsedType, CType.I32) ? "tcs_try_parse_i32" : "tcs_try_parse_f32";
-        Line($"TcsString *{text} = {RenderExpr(call.Args[0])};");
-        Line($"{parsedType.CName} {fallback} = {RenderAt(call.Args[1], parsedType)};");
         var foundPlace = found.Boxed ? "(*" + found.CName + ")" : found.CName;
         var valuePlace = value.Boxed ? "(*" + value.CName + ")" : value.CName;
         Line($"{foundPlace} = " +
@@ -2595,14 +2565,11 @@ public sealed class CEmitter
                 return $"tcs_dict_values_or_fault({RenderExpr(args[0])})";
             case BuiltinOp.DictAdd:
                 {
-                    // Evaluate the receiver, the key and the value before taking the storage location (C# order). tcs_dict_add_or_fault checks for a null receiver
+                    // tcs_dict_add_or_fault checks for a null receiver
                     var addDict = TypeOf(args[0]); var slotType = addDict.Element!;
-                    var addTemp = Temp("dict");
-                    var addKey = Temp("key");
-                    var addValue = Temp("stored");
-                    return $"({{ TcsDict *{addTemp} = {RenderExpr(args[0])}; {addDict.KeyType!.CName} {addKey} = {RenderExpr(args[1])}; " +
-                        $"{slotType.CName} {addValue} = {RenderAt(args[2], slotType)}; " +
-                        $"*({slotType.CName} *)tcs_dict_add_or_fault({addTemp}, {DictKey(addDict.KeyType!, addKey)}) = {addValue}; }})";
+                    var dict = RenderExpr(args[0]);
+                    var key = DictKey(addDict.KeyType!, args[1]);
+                    return $"(*({slotType.CName} *)tcs_dict_add_or_fault({dict}, {key}) = {RenderAt(args[2], slotType)})";
                 }
             case BuiltinOp.FormatEnum:
             case BuiltinOp.StringAlign:
@@ -2704,20 +2671,18 @@ public sealed class CEmitter
             case BuiltinOp.JoinEnum:
                 {
                     var sequence = TypeOf(args[1]);
-                    var sep = Temp("sep");
                     var seq = Temp("join_values");
                     var sepValue = RenderExpr(args[0]);
                     var seqValue = RenderExpr(args[1]);
                     string joined;
-                    if (op == BuiltinOp.JoinString) joined = $"tcs_string_join_strings({sep}, (TcsString **){seq}->data, {seq}->length)";
+                    if (op == BuiltinOp.JoinString) joined = $"tcs_string_join_strings({sepValue}, (TcsString **){seq}->data, {seq}->length)";
                     else if (op == BuiltinOp.JoinEnum)
                     {
                         var table = EnumTable(((IlLit)args[2]).S);
-                        joined = $"tcs_string_join_enum({sep}, (const int32_t *){seq}->data, {seq}->length, {table.Descriptor}, {table.Names})";
+                        joined = $"tcs_string_join_enum({sepValue}, (const int32_t *){seq}->data, {seq}->length, {table.Descriptor}, {table.Names})";
                     }
-                    else joined = $"tcs_string_join_values({sep}, {seq}->data, {seq}->length, TCS_VALUE_{(op == BuiltinOp.JoinInt ? "I32" : op == BuiltinOp.JoinFloat ? "F32" : op == BuiltinOp.JoinBool ? "BOOL" : "CHAR")})";
-                    return $"({{ TcsString *{sep} = {sepValue}; " +
-                        $"{sequence.CName} {seq} = ({sequence.CName})tcs_nonnull({seqValue}); {joined}; }})";
+                    else joined = $"tcs_string_join_values({sepValue}, {seq}->data, {seq}->length, TCS_VALUE_{(op == BuiltinOp.JoinInt ? "I32" : op == BuiltinOp.JoinFloat ? "F32" : op == BuiltinOp.JoinBool ? "BOOL" : "CHAR")})";
+                    return $"({{ {sequence.CName} {seq} = ({sequence.CName})tcs_nonnull({seqValue}); {joined}; }})";
                 }
             case BuiltinOp.FormatFloat: return RenderNumberFormat(call, FloatFormatLetters, "tcs_string_f32_spec");
             case BuiltinOp.FormatInt: return RenderNumberFormat(call, IntFormatLetters, "tcs_string_i32_spec");
@@ -2738,19 +2703,11 @@ public sealed class CEmitter
             case BuiltinOp.StringSplitWhite: return $"tcs_string_split({RenderExpr(args[0])}, NULL, 0)";
             case BuiltinOp.JoinArgs:
                 {
-                    var sep = Temp("sep");
+                    var sep = RenderExpr(args[0]);
                     var items = Temp("join_items");
-                    var sb = new List<string>();
-                    sb.Add($"TcsString *{sep} = {RenderExpr(args[0])}; ");
-                    var names = new List<string>();
-                    for (var i = 1; i < args.Count; i++)
-                    {
-                        var temp = Temp("join_item");
-                        sb.Add($"TcsString *{temp} = {RenderExpr(args[i])}; ");
-                        names.Add(temp);
-                    }
-                    sb.Add($"TcsString *{items}[] = {{ {string.Join(", ", names)} }}; ");
-                    return $"({{ {string.Join("", sb)}tcs_string_join_strings({sep}, {items}, {names.Count}); }})";
+                    var values = new List<string>();
+                    for (var i = 1; i < args.Count; i++) values.Add(RenderExpr(args[i]));
+                    return $"({{ TcsString *{items}[] = {{ {string.Join(", ", values)} }}; tcs_string_join_strings({sep}, {items}, {values.Count}); }})";
                 }
             default:
                 Fail.Internal($"unsupported String operation: {BuiltinTable.Row(op).Name}");
@@ -2787,18 +2744,14 @@ public sealed class CEmitter
                         $"({bytes}){{ .{fieldText} = {text}, .{fieldStart} = 0, .{fieldLength} = {text}_length }}; }})";
                 }
         }
-        // The receiver and arguments are evaluated once each, in this order
+        // The receiver is named more than once, so it is in a variable
         var u = Temp("utf8");
         var head = $"{bytes} {u} = {RenderExpr(call.Args[0])}; ";
         var view = $"{u}.{fieldText}, {u}.{fieldStart}, {u}.{fieldLength}";
         switch (op)
         {
             case BuiltinOp.Utf8At:
-                {
-                    var index = Temp("utf8_index");
-                    return $"({{ {head}int32_t {index} = {RenderExpr(call.Args[1])}; " +
-                        $"tcs_utf8_bytes_at({view}, {index}); }})";
-                }
+                return $"({{ {head}tcs_utf8_bytes_at({view}, {RenderExpr(call.Args[1])}); }})";
             case BuiltinOp.Utf8Slice:
                 {
                     var start = Temp("utf8_start");
@@ -3610,22 +3563,8 @@ public sealed class CEmitter
             var variable = Resolve(v.Name);
             return variable.Boxed ? "(*" + variable.CName + ")" : variable.CName;
         }
-        if (expr is IlIndex dictIndex && !dictIndex.PlusOne
-            && TypeOf(dictIndex.Recv).Kind == CTypeKind.Dict)
-        {
-            // struct value in a Dictionary (read only — C# rejects writes with CS1612)
-            var dictType = TypeOf(dictIndex.Recv); var valueType = dictType.Element!;
-            return "(*(" + valueType.CName + " *)tcs_dict_at_or_fault(" +
-                RenderExpr(dictIndex.Recv) + ", " + DictKey(dictType.KeyType!, dictIndex.Idx) + "))";
-        }
-        if (expr is IlIndex index)
-        {
-            var sequenceType = RequireSequence(index);
-            var at = sequenceType.Kind == CTypeKind.Array
-                ? "tcs_array_at" : "tcs_list_at_or_fault";
-            return "(*(" + sequenceType.ElementCName + " *)" + at + "(" +
-                RenderExpr(index.Recv) + ", " + RenderExpr(index.Idx) + "))";
-        }
+        // An element is its slot. A struct value in a Dictionary is read only (C# rejects writes with CS1612)
+        if (expr is IlIndex index) return RenderIndex(index);
         if (expr is IlStaticField ownField) return StaticFieldOf(ownField, out CType ownType);
         if (expr is IlField field)
         {
@@ -3940,31 +3879,24 @@ public sealed class CEmitter
                 $"struct method call is missing its receiver: {st.Name}.{member}");
             return "";
         }
+        // The method takes its receiver by address, with the heap object that holds it (NULL for one on the stack): a value that is no variable is copied into one
         var sb = new List<string>();
-        var receiver = Temp("recv");
-        var owner = Temp("owner");
+        var rendered = new List<string>();
         if (IsStructPlace(args[0]))
         {
             var place = RenderOwnedStructPlace(args[0], sb, out string? placeOwner);
-            sb.Add($"{type.CName} *{receiver} = &{place}; ");
-            sb.Add($"void *{owner} = " + (placeOwner != null ? placeOwner : "NULL") + "; ");
+            rendered.Add("&" + place);
+            rendered.Add(placeOwner != null ? placeOwner : "NULL");
         }
         else
         {
-            sb.Add($"{type.CName} {receiver}_value = " + RenderExpr(args[0]) + "; ");
-            sb.Add($"{type.CName} *{receiver} = &{receiver}_value; ");
-            sb.Add($"void *{owner} = NULL; ");
+            var receiver = Temp("recv");
+            sb.Add($"{type.CName} {receiver} = " + RenderExpr(args[0]) + "; ");
+            rendered.Add("&" + receiver);
+            rendered.Add("NULL");
         }
-        var rendered = new List<string>();
-        rendered.Add(receiver);
-        rendered.Add(owner);
         for (int i = 0; i < fact.Parameters.Count; i++)
-        {
-            var temp = Temp("arg");
-            sb.Add($"{fact.Parameters[i].Type.CName} {temp} = " +
-                RenderAt(args[i + 1], fact.Parameters[i].Type) + "; ");
-            rendered.Add(temp);
-        }
+            rendered.Add(RenderAt(args[i + 1], fact.Parameters[i].Type));
         foreach (var o in outArguments) rendered.Add(o);
         sb.Add(Names.CMethod(st.Name, member) + "(" + string.Join(", ", rendered) + "); ");
         return "({ " + string.Join("", sb) + "})";
@@ -4227,13 +4159,7 @@ public sealed class CEmitter
                     var baseArgs = ctor != null ? ctor.BaseArgs : new List<IlExpr>();
                     var rendered = new List<string>();
                     rendered.Add($"({Names.CType(baseName)} *)object");
-                    for (int i = 0; i < baseArgs.Count; i++)
-                    {
-                        var temp = Temp("base_arg");
-                        Line($"{baseParams[i].Type.CName} {temp} = " +
-                            RenderAt(baseArgs[i], baseParams[i].Type) + ";");
-                        rendered.Add(temp);
-                    }
+                    for (int i = 0; i < baseArgs.Count; i++) rendered.Add(RenderAt(baseArgs[i], baseParams[i].Type));
                     Line($"{Names.CInit(baseName)}(" + string.Join(", ", rendered) + ");");
                 }
                 Line($"object->type_id = {Names.CTypeId(cls.Name)};");
@@ -4852,10 +4778,8 @@ public sealed class CEmitter
             else
             {
                 if (input >= args.Count) return true;
-                var value = Temp("host_arg");
-                Line(type.CName + " " + value + " = " + RenderAt(args[input], type) + ";");
+                values.Add(RenderAt(args[input], type));
                 input++;
-                values.Add(value);
             }
         }
         string hostCall = HostName(method.Name) + "(" + string.Join(", ", values) + ")";

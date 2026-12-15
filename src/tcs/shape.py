@@ -69,6 +69,17 @@ def find(paths, pattern, strings=False):
     return hits
 
 
+def find_text(paths, pattern):
+    """file:line for each line of the text of paths, comments and strings included, that matches pattern."""
+    rx = re.compile(pattern)
+    hits = []
+    for p in paths:
+        for i, line in enumerate(read(p).split("\n"), 1):
+            if rx.search(line):
+                hits.append(f"{p}:{i}: {line.strip()[:120]}")
+    return hits
+
+
 @functools.lru_cache(None)
 def test_methods():
     out = set()
@@ -478,7 +489,10 @@ PREDICATES = [
     ("method-identity", "method の identity は owner、name、parameter の型で、overload の数に依らない", True,
      lambda: test_named("ACall_NamesItsMethodByItsSymbol_WhateverOverloadsThereAre")),
     ("order-one-place", "evaluation order と fault の地点を決めるのは order の pass だけ (backend に順の判断が無い)", True,
-     lambda: find(EMITTERS, r"\b(WritesDestLast|MayRead|CSequence|IlNullChecks)\b")),
+     lambda: find(EMITTERS, r"\b(WritesDestLast|MayRead|CSequence|IlNullChecks)\b")
+     # The C emitter writes a store, a read and a call as one C expression of its operands: no temporary holds an operand only to evaluate it before another
+     + find_text(EMITTERS, r"\bC# order\b|\bevaluation order\b|\boperand acts\b|\b[Ee]valuate (the )?(receiver|index|key|value|arguments?)\b")
+     + find(layer("c"), r'\bTemp\("(stored|slot|place|index_sequence|dict|key|sep|join_item|set|set_value|parse_text|arg|base_arg|host_arg|utf8_index|count)"\)', strings=True)),
     ("order-tables", "order は effect の表と手順の表で決め、構文の形を見る述語を持たない。出口の形 (operation は文の根だけ) を OrderCheck が確かめる", True,
      lambda: find(compiler("Order.cs"), r"\b(Acts|IsStable|TakesOperation|Faults|ReadsMembers|NeedsCheck|MayNeedCheck|WrittenInExpression)\b")
      + [f"{COMPILER}/{n}: no such file" for n in ["OrderTables.cs", "OrderCheck.cs"] if not exists(COMPILER + "/" + n)]

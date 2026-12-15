@@ -317,7 +317,7 @@ tcs VM の hot reload は layout hash、field 列 (名前で対応させる)、i
   `-ffinite-math-only` / `-ffast-math` 一括指定は不可（NaN/Inf 意味論を
   壊すため）(§6)
 - bounds / null / 除算 check の生成。省略は観測等価を証明できる場合のみ
-- C は引数や演算子の両辺を評価する順を決めない。IL は operand を評価する順に依らない (§4) ので、C backend は文を C の文に、式を C の式 1 つにそのまま写す。一時の変数 (`IlTemp`) は C の local、`IlLabeled` は文の並びとその後ろの label、`IlLeave` は goto である。代入 (`IlAssign`) は、場所を見つける値、代入する値、書き込み (範囲と null の検査を含む) の順に C の文にする
+- C は引数や演算子の両辺を評価する順を決めない。IL は operand を評価する順に依らない (§4) ので、C backend は文を C の文に、式を C の式 1 つにそのまま写す。一時の変数 (`IlTemp`) は C の local、`IlLabeled` は文の並びとその後ろの label、`IlLeave` は goto である。代入 (`IlAssign`) も C の代入 1 つで、write barrier が要る代入だけ、書き込む先の object を C の local に置いて barrier に渡す
 - object model（class 表現・struct 配列表現）は IL-native: class は type id 付きの C の struct、struct は C の値型、配列と List の要素は inline の連続配置 (`docs/tcs/object-model.md`)
 - fault の trap 実装（§12 の決定性を満たすこと）
 
