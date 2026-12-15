@@ -3,6 +3,7 @@
 #include "path_util.h"
 #include "state_dir.h"
 #include "tcs_build.h"
+#include "tcs_worker.h"
 #include <string.h>
 
 static bool file_exists(const char *path) {

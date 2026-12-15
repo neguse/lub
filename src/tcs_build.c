@@ -400,36 +400,6 @@ bool tcs_pipeline_alive(TcsPipeline *p) {
   return true;
 }
 
-bool tcs_check_run(const char *const *args, int nargs) {
-  char storage[16][512];
-  const char **argv =
-      (const char **)SDL_malloc(sizeof(*argv) * (size_t)(16 + nargs + 2));
-  if (!argv)
-    return false;
-  int n = resolve_tcs_cmd(storage, 16, argv);
-  if (n == 0) {
-    SDL_Log("tcs not found: set LUB_TCS, or run from a lub checkout "
-            "(src/tcs/tcs.csproj)");
-    SDL_free(argv);
-    return false;
-  }
-  argv[n++] = "check";
-  for (int i = 0; i < nargs; i++)
-    argv[n++] = args[i];
-  argv[n] = NULL;
-
-  SDL_Process *proc = SDL_CreateProcess(argv, false);
-  SDL_free(argv);
-  if (!proc) {
-    SDL_Log("tcs spawn failed: %s", SDL_GetError());
-    return false;
-  }
-  int exit_code = 1;
-  SDL_WaitProcess(proc, true, &exit_code);
-  SDL_DestroyProcess(proc);
-  return exit_code == 0;
-}
-
 // Stream format: a sequence of pairs of a `@@tcs_<kind> <body byte count>\n`
 // line and the body
 static const char FRAME_PREFIX[] = "@@tcs_";
