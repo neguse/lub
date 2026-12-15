@@ -37,12 +37,17 @@ public static class CsSteps
         {
             foreach (var runner in runners)
             {
-                // save/<name>/ goes into $XDG_DATA_HOME/<name>/, so the test writes into a directory of its own instead of the user's data
+                // save/<name>/ goes into save/<name>/ of the state directory. The user's data directory ($XDG_DATA_HOME, where it goes without one) points into the test's own,
+                // so a failure cannot write into the user's data
                 yield return new Test($"cs.TestSaveDir.{runner}", ["cs", "cs-steps"], async run =>
                 {
-                    await On(run, runner, "TestSaveDir", list.Args, new Dictionary<string, string?> { ["XDG_DATA_HOME"] = run.Temp });
-                    var saved = Path.Combine(run.Temp, "lub-test", "scores.txt");
+                    var state = Path.Combine(run.Temp, "state");
+                    var data = Path.Combine(run.Temp, "data");
+                    Directory.CreateDirectory(data);
+                    await On(run, runner, "TestSaveDir", [.. list.Args, "--state-dir", state], new Dictionary<string, string?> { ["XDG_DATA_HOME"] = data });
+                    var saved = Path.Combine(state, "save", "lub-test", "scores.txt");
                     run.Check(File.Exists(saved) && File.ReadAllText(saved).Trim() == "saved", "expected 'saved' in " + saved);
+                    run.Check(Directory.GetFileSystemEntries(data).Length == 0, "the run wrote into the user's data directory " + data);
                 });
                 // The test checks the capture PNG in OnQuit, with and without loading it back
                 foreach (var noLoad in new[] { "0", "1" })

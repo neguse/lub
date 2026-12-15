@@ -1,5 +1,5 @@
 // The save location save/<name>/....
-// On native, the native gate checks that the save destination is $XDG_DATA_HOME/lub-test/ (it saves and reads in one run).
+// On native, the native gate runs it with --state-dir and checks that the save destination is save/lub-test/ of the state directory (it saves and reads in one run).
 // On web, the verify (A9) opens the page twice with LUB_SAVE_TEST=write and read, and checks that the data persists across pages.
 // write creates /save in the virtual file system first, and checks that the data still persists in IndexedDB.
 // LUB_SAVE_TEST=mount-fails and load-fails are the cases where the save location cannot be set up, and check that both loading and saving are errors.

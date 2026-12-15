@@ -22,6 +22,9 @@ internal static unsafe partial class LubNative
         public bool digest;
         public bool readback_fixed_latency;
         public bool headless;
+        public LubStr state_dir;
+        public bool state_dir_temporary;
+        public bool debug;
     }
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
@@ -54,7 +57,7 @@ public static unsafe partial class App
     /// <summary>Runs the runtime with the static methods of the entry class (a static class).
     /// OnFrame is required; OnInit / OnEvent / OnQuit / OnError are optional.
     /// args are the same as the player's (--backend, --fixed-dt, --capture, --capture-frame, --digest,
-    /// --readback-fixed-latency, --headless).
+    /// --readback-fixed-latency, --headless, --state-dir).
     /// Returns the exit code given to Quit, or 1 for an argument the player would refuse.
     /// </summary>
     public static int Run(Type entry, string[]? args = null)
@@ -109,7 +112,7 @@ public static unsafe partial class App
     }
 
     // The value of the option at args[i], or null after an error line when it is missing, empty or starts with '-', or when the option was given before (seen):
-    // the same rule and errors as the tcs VM player (src/vm_args.c) and a tcs C game (src/tcs_host.c) give
+    // the same rule and errors as the tcs VM player and a tcs C game (src/player_args.c) give
     private static string? OptionValue(string[] args, ref int i, string what, HashSet<string> seen)
     {
         var option = args[i];
@@ -146,6 +149,7 @@ public static unsafe partial class App
                     "--fixed-dt" => "S",
                     "--capture" => "PNG",
                     "--capture-frame" => "N",
+                    "--state-dir" => "DIR",
                     _ => null,
                 };
                 var value = what == null ? "" : OptionValue(args, ref i, what, seen);
@@ -174,6 +178,9 @@ public static unsafe partial class App
                         break;
                     case "--headless":
                         opts.headless = true;
+                        break;
+                    case "--state-dir":
+                        opts.state_dir = a.Str(value);
                         break;
                     default:
                         Console.Error.WriteLine($"lub: unknown argument {option}");

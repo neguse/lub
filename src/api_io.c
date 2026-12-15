@@ -5,6 +5,7 @@
 #include "api_internal.h"
 #include "backend.h"
 #include "gltf.h"
+#include "state_dir.h"
 #include "stb_image.h"
 #include "stb_image_write.h"
 #include <SDL3/SDL.h>
@@ -25,7 +26,8 @@ uint64_t lub_io_fnv1a64(const void *data, size_t len) {
 // -------------------------------------------------------- save directory
 // save/<name>/<file> refers to the user's save location.
 // On native, it is under <name> of SDL_GetPrefPath without an organization name
-// (Linux: $XDG_DATA_HOME/<name>/, Windows: %APPDATA%\<name>\). On web, it is
+// (Linux: $XDG_DATA_HOME/<name>/, Windows: %APPDATA%\<name>\), or with a
+// state directory (src/state_dir.h) save/<name>/ in it. On web, it is
 // under /save/<name>/, which is synced to IndexedDB, and it stays Pending until
 // it has been read from IndexedDB. When IndexedDB is unavailable, saving to a
 // location that does not persist is not allowed, and both loading and saving
@@ -139,6 +141,12 @@ static SavePath save_resolve(const char *path, char *out, size_t cap) {
     return SAVE_UNAVAILABLE;
   int n = SDL_snprintf(out, cap, "/%s", path);
 #else
+  // The run keeps its saves to itself: the path as the game wrote it, in the
+  // state directory. Directories are made when a file is saved
+  if (state_dir()) {
+    int n = SDL_snprintf(out, cap, "%s/%s", state_dir(), path);
+    return n > 0 && (size_t)n < cap ? SAVE_OK : SAVE_INVALID;
+  }
   size_t name_len = (size_t)(slash - name);
   char app_name[256];
   if (name_len >= sizeof(app_name))

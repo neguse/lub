@@ -27,6 +27,17 @@
 
 `OnError` 自身が失敗した場合は `Abort` になる。通常の終了は `App.Quit()` (終了コード付きは `App.Quit(code)`) を使う。
 
+### 返らないコールバック
+
+lub が呼んだコールバック (`OnInit`、`OnFrame`、`OnEvent`、`OnReload`、`OnQuit`、`OnError` など) が 10 秒たっても返らないと、ゲームは止まったとみなし、lub は終了コード 1 で終わる。
+`tcs VM` は動いているコードを途中で止められないので、そのコールバックを打ち切って続けることはしない。
+終わる前に、返らなかったコールバックと秒数を標準エラーに 1 行書く (`lub: OnFrame has not returned in 10 seconds, so lub ends (exit code 1); ...`)。
+build を待つ間、`--control` の命令を待つ間、GPU を待つ間はコールバックの外なので数えない。
+コールバックの中でも、lub がシェーダと pipeline を GPU のために変換する間 (初めて使う frame に多い) と、`--control` の program が標準出力を読むのを待つ間は数えない。
+窓のある実行でも同じで、`--control` や `--headless` によらない。
+人がデバッグしていてコールバックが breakpoint で止まりうるときは、`--debug` を付けると時間を見ない。
+`tcs VM` の player と `tcs C` の実行ファイルが見る。`.NET` モード (デバッガを付けて調べるためのモード) と Web の player は見ない。
+
 ## 毎フレーム宣言モデル (immediate)
 
 `Gfx.Use*`・`Audio.Snd`・`Assets.*` などのリソースは「作って解放する」のではなく、使うあいだ毎フレーム同じ `key` で宣言し続ける。

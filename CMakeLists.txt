@@ -295,6 +295,8 @@ list(APPEND LUB_SOURCES src/shader_cache.c)
 list(APPEND LUB_SOURCES src/path_util.c)
 # --control (src/controller.h): every player that takes it runs the commands with the same code
 list(APPEND LUB_SOURCES src/control.c src/controller.c)
+# The command line of the players (the tcs VM player and a game made with tcs c), the place a run writes (--state-dir), and the watchdog of the game's hooks
+list(APPEND LUB_SOURCES src/player_args.c src/state_dir.c src/watchdog.c)
 if(NOT LUB_WASM)
   list(APPEND LUB_SOURCES src/backend_sdlgpu.c)
   # Export backend (`lub export`, does not use the GPU)
@@ -365,7 +367,7 @@ endif()
 add_subdirectory(src/tcs-vm)
 include(cmake/LubVmPlayer.cmake)
 # library: custom players (their own main with statically linked native extensions) link the same one (include/lub/lub_vm.h)
-add_library(lub_vm_player STATIC src/vm_player.c src/vm_args.c)
+add_library(lub_vm_player STATIC src/vm_player.c)
 if(NOT LUB_WASM)
   target_sources(lub_vm_player PRIVATE src/vm_project.c)
 endif()
@@ -559,6 +561,7 @@ if(NOT LUB_WASM)
   add_executable(lub_tcs_pipeline_smoke
     tests/c/tcs_pipeline_smoke.c
     src/tcs_build.c
+    src/state_dir.c
     src/path_util.c
   )
   target_link_libraries(lub_tcs_pipeline_smoke PRIVATE SDL3::SDL3)
@@ -567,6 +570,7 @@ if(NOT LUB_WASM)
   add_executable(lub_tcs_sources_smoke
     tests/c/tcs_sources_smoke.c
     src/tcs_build.c
+    src/state_dir.c
     src/path_util.c
   )
   target_link_libraries(lub_tcs_sources_smoke PRIVATE SDL3::SDL3)
@@ -575,6 +579,7 @@ if(NOT LUB_WASM)
   add_executable(lub_tcs_resolve_smoke
     tests/c/tcs_resolve_smoke.c
     src/tcs_build.c
+    src/state_dir.c
     src/path_util.c
   )
   target_link_libraries(lub_tcs_resolve_smoke PRIVATE SDL3::SDL3)
@@ -584,6 +589,7 @@ if(NOT LUB_WASM)
   add_executable(lub_vm_project_smoke
     tests/c/vm_project_smoke.c
     src/tcs_build.c
+    src/state_dir.c
     src/path_util.c
   )
   target_link_libraries(lub_vm_project_smoke PRIVATE SDL3::SDL3)

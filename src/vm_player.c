@@ -8,7 +8,8 @@
 //
 //   lub_vm <Entry>.tcsb [--entry CLASS] [--extension LIB] [--backend B[:D]]
 //   [--fixed-dt S]
-//   [--capture PNG] [--capture-frame N] [--digest] [--headless]
+//   [--capture PNG] [--capture-frame N] [--digest] [--headless] [--window]
+//   [--control] [--state-dir DIR] [--debug] [--virtual]
 //   lub_vm <Entry>.csproj [...]
 //
 // When given a .csproj, it collects the inputs (src/vm_project.h), runs tcs vm
@@ -47,7 +48,8 @@
 #include "app.h"
 #include "controller.h"
 #include "host_api.h"
-#include "vm_args.h"
+#include "player_args.h"
+#include "watchdog.h"
 #include <SDL3/SDL.h>
 #include <errno.h>
 #include <lub/lub_host.h>
@@ -294,7 +296,9 @@ static bool call_fn(Player *p, int32_t fn, const char *what,
   TvmVm *outer_vm = g_calling_vm;
   g_calling = what;
   g_calling_vm = p->lub.vm;
+  watchdog_enter(what);
   TvmStatus st = tvm_call(p->lub.vm, fn, args, nargs, NULL, 0);
+  watchdog_leave();
   g_calling = outer;
   g_calling_vm = outer_vm;
   if (st != TVM_OK) {
@@ -315,7 +319,10 @@ static void call_on_error(Player *p, const Hooks *h) {
   args[0].p = tvm_string_new(p->lub.vm, message, strlen(message));
   rets[0].i = 0;
   int action = LUB_ERROR_ACTION_ABORT;
-  if (tvm_call(p->lub.vm, h->error, args, 1, rets, 1) != TVM_OK)
+  watchdog_enter("OnError");
+  TvmStatus st = tvm_call(p->lub.vm, h->error, args, 1, rets, 1);
+  watchdog_leave();
+  if (st != TVM_OK)
     log_fault(p, "OnError");
   else if (rets[0].i == LUB_ERROR_ACTION_LOG)
     action = LUB_ERROR_ACTION_LOG;
@@ -1615,7 +1622,7 @@ static SDL_AppResult control_iterate_player(Player *p) {
 
 static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
   const char *module = NULL, *entry = NULL;
-  VmArgs args = {.argc = argc, .argv = argv, .next = 1};
+  PlayerArgs args = {.argc = argc, .argv = argv, .next = 1};
 #ifdef VM_PROJECT
   const char *export_os_name = NULL, *export_out = NULL;
   if (argc > 1 && !strcmp(argv[1], "export")) {
@@ -1624,14 +1631,15 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
   }
 #endif
   const char *value;
-  for (VmArg arg; (arg = vm_arg_next(&args, &value)) != VM_ARG_END;) {
+  for (PlayerArg arg;
+       (arg = player_arg_next(&args, &value)) != PLAYER_ARG_END;) {
     switch (arg) {
-    case VM_ARG_END:
+    case PLAYER_ARG_END:
       break;
-    case VM_ARG_BAD:
+    case PLAYER_ARG_BAD:
       SDL_Log("lub: %s", args.error);
       return false;
-    case VM_ARG_POSITIONAL:
+    case PLAYER_ARG_POSITIONAL:
 #ifdef VM_PROJECT
       if (p->exporting && !export_os_name) {
         export_os_name = value;
@@ -1644,7 +1652,7 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
       }
       module = value;
       break;
-    case VM_ARG_OUT:
+    case PLAYER_ARG_OUT:
 #ifdef VM_PROJECT
       if (p->exporting) {
         export_out = value;
@@ -1653,39 +1661,60 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
 #endif
       SDL_Log("lub: -o is only for lub export");
       return false;
-    case VM_ARG_DIGEST:
+    case PLAYER_ARG_DIGEST:
       opts->digest = true;
       break;
-    case VM_ARG_CONTROL:
+    case PLAYER_ARG_CONTROL:
       p->controlled = true;
       break;
-    case VM_ARG_READBACK_FIXED_LATENCY:
+    case PLAYER_ARG_READBACK_FIXED_LATENCY:
       opts->readback_fixed_latency = true;
       break;
-    case VM_ARG_HEADLESS:
+    case PLAYER_ARG_HEADLESS:
       opts->headless = true;
       break;
-    case VM_ARG_BACKEND:
+    case PLAYER_ARG_WINDOW:
+      opts->headless = false;
+      break;
+    case PLAYER_ARG_STATE_DIR:
+#ifdef __EMSCRIPTEN__
+      SDL_Log("lub: the web player keeps its saves in the page and builds "
+              "nothing, so it takes no --state-dir");
+      return false;
+#else
+      if (value)
+        opts->state_dir = (LubStr){value, (int32_t)strlen(value)};
+      else
+        opts->state_dir_temporary = true;
+      break;
+#endif
+    case PLAYER_ARG_DEBUG:
+      opts->debug = true;
+      break;
+    case PLAYER_ARG_VIRTUAL:
+      // The switches it names come after the command line
+      break;
+    case PLAYER_ARG_BACKEND:
       opts->backend = (LubStr){value, (int32_t)strlen(value)};
       break;
-    case VM_ARG_FIXED_DT:
+    case PLAYER_ARG_FIXED_DT:
       opts->fixed_dt = strtof(value, NULL);
       break;
-    case VM_ARG_CAPTURE_FRAME:
+    case PLAYER_ARG_CAPTURE_FRAME:
       opts->capture_frame = atoi(value);
       break;
-    case VM_ARG_CAPTURE:
+    case PLAYER_ARG_CAPTURE:
       opts->capture_path = (LubStr){value, (int32_t)strlen(value)};
       if (!opts->capture_frame)
         opts->capture_frame = 30;
       break;
-    case VM_ARG_ENTRY:
+    case PLAYER_ARG_ENTRY:
       entry = value;
       break;
-    case VM_ARG_EXTENSION:
+    case PLAYER_ARG_EXTENSION:
       load_extension(p, value);
       break;
-    case VM_ARG_COUNT:
+    case PLAYER_ARG_COUNT:
       break;
     }
   }
@@ -1697,7 +1726,7 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
     SDL_Log("usage: lub <Entry>.tcsb|<Entry>.csproj [--entry CLASS] "
             "[--backend B[:D]] [--fixed-dt S] "
             "[--capture PNG] [--capture-frame N] [--digest] [--headless] "
-            "[--control]");
+            "[--window] [--control] [--state-dir DIR] [--debug] [--virtual]");
     return false;
   }
   if (p->controlled && opts->capture_path.len > 0) {

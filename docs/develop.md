@@ -175,7 +175,7 @@ tcs の program fuzz は `--name '^tcs.fuzz.programs$' --fuzz-count 500 --fuzz-s
 `TCS_FUZZ_REPLAY=/absolute/path/original.cs` を付けて同じランナーを呼ぶと、その入力だけを再実行する (entry は `Program.Main`)。`TCS_FUZZ_REDUCE=80` も付けると、最大 80 候補を試して不要な Main の文と宣言を削り、`reduced.cs` と `reduced.json` に残す。縮小は .NET で正常に動き、同じ経路間の出力不一致・同じ種類の失敗が続く候補だけを採用する。最小性は保証しない。
 
 ランナーは bash の script を起動しない。tcs の呼び出し、生成物の比較は全部 C# で持つ。
-ランナーはゲームを `--headless` と `--backend <組>` を付けて動かす。窓も display も使わず、どの組で描いたかはログに出るコマンド行でわかる。組はランナーの `--backend` (繰り返せる) で選ぶ。付けなければ、その OS で CI が使う組 (Linux は `sdlgpu:lavapipe` と `vulkan:lavapipe`、Windows は `d3d12:warp`、macOS は `metal`) で描く。1 本だけ同じように動かすときは `./build-release-linux/lub <args> --headless --backend sdlgpu:lavapipe` とする。
+ランナーはゲームを `--headless` と `--backend <組>` を付けて動かす。命令で動かすゲームは `--virtual` と `--backend <組>` で動かす。窓も display も使わず、どの組で描いたかはログに出るコマンド行でわかる。組はランナーの `--backend` (繰り返せる) で選ぶ。付けなければ、その OS で CI が使う組 (Linux は `sdlgpu:lavapipe` と `vulkan:lavapipe`、Windows は `d3d12:warp`、macOS は `metal`) で描く。1 本だけ同じように動かすときは `./build-release-linux/lub <args> --headless --backend sdlgpu:lavapipe` とする。
 lider の player (`lider/scripts/build-player.sh`)、C の tcs (`scripts/build-tcs-native.sh`)、C の lub-gen (`scripts/build-lub-gen.sh`) も、lub の build と同じく先に作っておく。
 iOS の simulator のテストはランナーの `--label ios` (macOS で、`scripts/build-ios.sh` の後に走らせる)。browser の page のテスト (`--label web`、`web-site`、`web-export`、`web-tcs`) は `-p:Web=true` を付けて build する (`web/README.md`)。Linux と web をまとめて回すのは `scripts/pre-push.sh`。
 配布の kit (`scripts/package-release.sh` の出力) のテストはランナーの `--label kit --kit <lub-<target>.tar.gz か .zip>`。kit だけを展開した所で、template のゲームを export、check、.NET 実行、lider で開いて動かす。
@@ -184,13 +184,16 @@ GitHub ActionsのCIにより自動でテスト通過が確認される。
 
 ### GPU も display も無い機械で、動いているゲームを確かめる
 
-`lub <Entry>.csproj --backend sdlgpu:lavapipe --headless --control` で起動すると、窓を出さずに、標準入力の命令で frame を進め、入力を入れ、撮り、reload やログの行を待てる。
-命令と答えの形は `docs/manual/11-export-and-run.md` の「program から動かす」にある。`--fixed-dt` と組めば、同じ命令の列は同じ画像を撮る。
-人が見たいときは `--headless` を外すと、同じ命令で窓に描く。
+`lub <Entry>.csproj --virtual` で起動すると、窓を出さずに CPU で描き、標準入力の命令で frame を進め、入力を入れ、撮り、reload やログの行を待てる。
+frame の時間は固定なので、同じ命令の列は同じ画像を撮る。
+build とセーブは終わると消える一時 directory に置くので、同じ source directory から何本でも同時に動かせ、ゲームを複写しなくてよい。
+命令と答えの形と、`--virtual` がまとめる switch は `docs/manual/11-export-and-run.md` の「program から動かす」と「program が動かす実行」にある。
+人が見たいときは `--window` を足すと、同じ命令で窓に描く。
 agent がゲーム、hot reload、lider、窓ありの OS 入力を確かめる手順と、確かめる対象の一覧は `.claude/skills/verify-lub/` にある。
 
 GPU が無いときは、`--backend` で CPU で描く device を選ぶ。
 次の表は、CI (`.github/workflows/ci.yml` がランナーに渡す `--backend`) と `tests/lub-test/Tests/Backends.cs` が描いている組だけを並べている。
+`--virtual` は、各 OS の最初の組 (Linux は `sdlgpu:lavapipe`、Windows は `d3d12:warp`、macOS は `metal`) で描く。
 
 | OS | `--backend` | device の入手 |
 | --- | --- | --- |

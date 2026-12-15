@@ -83,7 +83,7 @@ BackendPipeline pipeline_cache_get(
   for (int i = 0; i < n_color_targets; ++i) {
     desc.color_fmts[i] = cfmts[i];
   }
-  BackendPipeline pip = g_backend->make_pipeline(&desc);
+  BackendPipeline pip = backend_make_pipeline(&desc);
 
   PipelineEntry *e = (PipelineEntry *)calloc(1, sizeof(PipelineEntry));
   if (!e) {
@@ -118,7 +118,7 @@ BackendPipeline pipeline_cache_get_compute(PipelineCache *c, BackendShader sh,
       .refl = refl,
       .is_compute = true,
   };
-  BackendPipeline pip = g_backend->make_pipeline(&desc);
+  BackendPipeline pip = backend_make_pipeline(&desc);
   PipelineEntry *e = (PipelineEntry *)calloc(1, sizeof(PipelineEntry));
   if (!e)
     return pip;

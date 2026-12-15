@@ -142,9 +142,13 @@ public sealed class Run(Site site, Test test, CancellationToken cancel)
         return started;
     }
 
-    /// <summary>Starts a lub game with --headless, --control and the --backend of Headless added to args, and returns the program's end of the protocol.
-    /// Lines both ways go to the log.</summary>
-    public Controlled Control(string exe, IEnumerable<string> args, IDictionary<string, string?>? env = null, string? cwd = null)
+    /// <summary>Starts a lub game with --virtual and the --backend of Headless added to args (a run driven by commands that shows nothing and keeps nothing),
+    /// and returns the program's end of the protocol. Lines both ways go to the log.</summary>
+    public Controlled Control(string exe, IEnumerable<string> args, IDictionary<string, string?>? env = null, string? cwd = null) =>
+        Drive(exe, [.. args, .. GameArgs(["--virtual"], null)], env, cwd);
+
+    /// <summary>Starts a lub game with exactly args, which make it take commands (--control or --virtual), and returns the program's end of the protocol.</summary>
+    public Controlled Drive(string exe, IEnumerable<string> args, IDictionary<string, string?>? env = null, string? cwd = null)
     {
         var info = new ProcessStartInfo(exe)
         {
@@ -154,7 +158,6 @@ public sealed class Run(Site site, Test test, CancellationToken cancel)
             RedirectStandardInput = true,
         };
         foreach (var a in args) info.ArgumentList.Add(a);
-        foreach (var a in GameArgs(["--headless", "--control"], null)) info.ArgumentList.Add(a);
         foreach (var (key, value) in GameEnv(env))
         {
             if (value == null) info.Environment.Remove(key);

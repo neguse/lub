@@ -1,6 +1,7 @@
 // .csproj inputs of the tcs VM player (vm_project.h).
 #include "vm_project.h"
 #include "path_util.h"
+#include "state_dir.h"
 #include "tcs_build.h"
 #include <string.h>
 
@@ -268,10 +269,22 @@ bool vm_project_open(VmProject *proj, const char *csproj) {
   path_dirname(csproj, dir, sizeof(dir));
   path_absolute(dir, abs_dir, sizeof(abs_dir));
   add_dir(proj, abs_dir);
-  // .lub is created when the list is written (vm_project_scan). lub check
-  // writes nothing to the project
+  // The build goes into .lub/ of the project, or with a state directory into
+  // build/<project dir name>-<hash of the project dir>/ of it, so that runs of
+  // the same project at once do not share it (src/state_dir.h). It is created
+  // when the list is written (vm_project_scan). lub check writes nothing
   char lub_dir[640];
-  SDL_snprintf(lub_dir, sizeof(lub_dir), "%s/.lub", abs_dir);
+  const char *state = state_dir();
+  if (state) {
+    const char *name = SDL_strrchr(abs_dir, '/');
+    name = name && name[1] ? name + 1 : "project";
+    Uint32 hash = 0x811c9dc5u; // FNV-1a
+    for (const char *c = abs_dir; *c; c++)
+      hash = (hash ^ (unsigned char)*c) * 0x01000193u;
+    SDL_snprintf(lub_dir, sizeof(lub_dir), "%s/build/%s-%08x", state, name,
+                 (unsigned)hash);
+  } else
+    SDL_snprintf(lub_dir, sizeof(lub_dir), "%s/.lub", abs_dir);
   SDL_snprintf(proj->out_tcsb, sizeof(proj->out_tcsb), "%s/%s.tcsb", lub_dir,
                proj->entry);
   SDL_snprintf(proj->list_path, sizeof(proj->list_path), "%s/%s.inputs",

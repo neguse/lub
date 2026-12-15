@@ -122,10 +122,13 @@ static bool export_other_targets(const char *vs, const char *fs, const char *cs,
 }
 #endif
 
+// Compiling a shader is work for the GPU, which inside a hook of the game does
+// not count toward the watchdog (src/watchdog.h)
 bool shader_compile_for_backend(const char *vs, const char *fs,
                                 ShaderBlob *out_vs, ShaderBlob *out_fs,
                                 ShaderReflection *out_refl, char *err,
                                 size_t err_size) {
+  watchdog_wait_begin();
   bool ok = shader_compile(vs, fs, shader_target_for_backend(), out_vs, out_fs,
                            out_refl, err, err_size);
 #ifndef __EMSCRIPTEN__
@@ -137,12 +140,14 @@ bool shader_compile_for_backend(const char *vs, const char *fs,
   if (!ok && export_active())
     export_fail();
 #endif
+  watchdog_wait_end();
   return ok;
 }
 
 bool shader_compile_compute_for_backend(const char *cs, ShaderBlob *out_cs,
                                         ShaderReflection *out_refl, char *err,
                                         size_t err_size) {
+  watchdog_wait_begin();
   bool ok = shader_compile_compute(cs, shader_target_for_backend(), out_cs,
                                    out_refl, err, err_size);
 #ifndef __EMSCRIPTEN__
@@ -153,6 +158,7 @@ bool shader_compile_compute_for_backend(const char *cs, ShaderBlob *out_cs,
   if (!ok && export_active())
     export_fail();
 #endif
+  watchdog_wait_end();
   return ok;
 }
 
@@ -1003,7 +1009,7 @@ static LubStatus use_shader_impl(App *app, const char *fn, LubStr key,
       .cs_bytes = csb.bytes,
       .refl = &new_refl,
   };
-  BackendShader new_h = g_backend->make_shader(&sd);
+  BackendShader new_h = backend_make_shader(&sd);
   shader_blob_free(&vsb);
   shader_blob_free(&fsb);
   shader_blob_free(&csb);

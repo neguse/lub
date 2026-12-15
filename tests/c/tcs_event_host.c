@@ -80,6 +80,10 @@ int32_t lub_host_exit_code(LubContext *ctx) {
 }
 void lub_host_destroy(LubContext *ctx) { free(ctx); }
 
+// No hook is watched here (src/watchdog.h)
+void watchdog_enter(const char *hook) { (void)hook; }
+void watchdog_leave(void) {}
+
 // --control (src/controller.h) is never given here: the host only links it
 bool control_start(LubContext *ctx, const ControlPlayer *player) {
   (void)ctx;

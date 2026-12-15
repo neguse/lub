@@ -1,6 +1,7 @@
 #pragma once
 #include "enums.h"
 #include "shader.h"
+#include "watchdog.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -262,6 +263,23 @@ typedef struct RenderBackend {
 } RenderBackend;
 
 extern const RenderBackend *g_backend;
+
+// A shader or a pipeline made with the backend. The driver compiles it (on
+// lavapipe through LLVM): work for the GPU, which inside a hook of the game
+// does not count toward the watchdog (src/watchdog.h)
+static inline BackendShader backend_make_shader(const ShaderDesc *desc) {
+  watchdog_wait_begin();
+  BackendShader shader = g_backend->make_shader(desc);
+  watchdog_wait_end();
+  return shader;
+}
+
+static inline BackendPipeline backend_make_pipeline(const PipelineDesc *desc) {
+  watchdog_wait_begin();
+  BackendPipeline pipeline = g_backend->make_pipeline(desc);
+  watchdog_wait_end();
+  return pipeline;
+}
 extern const RenderBackend g_backend_sdlgpu;
 extern const RenderBackend g_backend_webgpu;
 #ifdef _WIN32

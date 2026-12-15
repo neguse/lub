@@ -11,6 +11,7 @@
 #include "app.h"
 #include "control.h"
 #include "host_api.h"
+#include "watchdog.h"
 #include <SDL3/SDL.h>
 #include <errno.h>
 #include <stdio.h>
@@ -64,8 +65,11 @@ typedef struct Controller {
   ControlPending *head, *tail;
   bool eof;
 #ifndef __EMSCRIPTEN__
-  // The stdout of the lines (-1 once it cannot be written)
+  // The stdout of the lines (-1 once it cannot be written), and the lock of
+  // writing a line to it: the watchdog of the game's hooks writes the last
+  // answer from a thread of its own (control_hang)
   int out;
+  SDL_Mutex *writing;
   // The reader of stdin is a thread of its own
   SDL_Mutex *lock;
   SDL_Condition *arrived;
@@ -93,10 +97,30 @@ EM_JS(void, control_line_to_page, (const char *text, size_t len), {
 // clang-format on
 #endif
 
-// Writes the line whole. A write that waits on a full pipe is cut short by a
-// signal (SDL's SIGINT and SIGTERM handlers do not restart it), and it goes on
-// with the rest, so that the line the program reads next is never lost or cut.
-// If stdout cannot be written, no program reads the answers, so lub ends.
+#ifndef __EMSCRIPTEN__
+// Writes the line whole to stdout, under g_ctl.writing. A write that waits on
+// a full pipe is cut short by a signal (SDL's SIGINT and SIGTERM handlers do
+// not restart it), and it goes on with the rest, so that the line the program
+// reads next is never lost or cut. false if stdout cannot be written.
+static bool control_write_line(const ControlLine *l) {
+  for (size_t done = 0; !l->failed && g_ctl.out >= 0 && done < l->len;) {
+#ifdef _WIN32
+    int n = _write(g_ctl.out, l->p + done, (unsigned)(l->len - done));
+#else
+    ssize_t n = write(g_ctl.out, l->p + done, l->len - done);
+    if (n < 0 && errno == EINTR)
+      continue;
+#endif
+    if (n <= 0)
+      return false;
+    done += (size_t)n;
+  }
+  return true;
+}
+#endif
+
+// Writes the line. If stdout cannot be written, no program reads the answers,
+// so lub ends.
 static void control_send(void) {
   ControlLine *l = &g_ctl.line;
 #ifdef __EMSCRIPTEN__
@@ -106,22 +130,17 @@ static void control_send(void) {
     control_line_to_page(l->p, l->len);
 #else
   control_line_printf(l, "\n");
-  for (size_t done = 0; !l->failed && g_ctl.out >= 0 && done < l->len;) {
-#ifdef _WIN32
-    int n = _write(g_ctl.out, l->p + done, (unsigned)(l->len - done));
-#else
-    ssize_t n = write(g_ctl.out, l->p + done, l->len - done);
-    if (n < 0 && errno == EINTR)
-      continue;
-#endif
-    if (n <= 0) {
-      SDL_Log("lub: --control cannot write to stdout: %s", strerror(errno));
-      g_ctl.out = -1;
-      lub_app_quit(g_ctl.ctx, 1);
-      break;
-    }
-    done += (size_t)n;
+  // A game that writes lines inside a hook waits here while the program does
+  // not read them, which is not the game being stuck
+  watchdog_wait_begin();
+  SDL_LockMutex(g_ctl.writing);
+  if (!control_write_line(l) && g_ctl.out >= 0) {
+    SDL_Log("lub: --control cannot write to stdout: %s", strerror(errno));
+    g_ctl.out = -1;
+    lub_app_quit(g_ctl.ctx, 1);
   }
+  SDL_UnlockMutex(g_ctl.writing);
+  watchdog_wait_end();
 #endif
   control_line_reset(l);
 }
@@ -340,10 +359,11 @@ static bool control_open_stdio(void) {
     SDL_Log("lub: --control cannot keep stdout for its lines");
     return false;
   }
+  g_ctl.writing = SDL_CreateMutex();
   g_ctl.lock = SDL_CreateMutex();
   g_ctl.arrived = SDL_CreateCondition();
   SDL_Thread *reader =
-      g_ctl.lock && g_ctl.arrived
+      g_ctl.writing && g_ctl.lock && g_ctl.arrived
           ? SDL_CreateThread(control_reader, "lub_control", NULL)
           : NULL;
   if (!reader) {
@@ -405,6 +425,32 @@ void control_end(void) {
     control_finish();
   }
 }
+
+#ifndef __EMSCRIPTEN__
+void control_hang(const char *error) {
+  if (!g_ctl.on)
+    return;
+  // The main thread is in a hook of the game and has not left it, so what it
+  // writes between hooks holds still. The command the program waits on is the
+  // one that runs, quit (answered when lub ends), or the next line not taken
+  // yet: the first build runs OnInit before any line is taken
+  bool waited_on = g_ctl.busy || g_ctl.quitting;
+  if (!waited_on) {
+    queue_lock();
+    waited_on = g_ctl.head != NULL;
+    queue_unlock();
+  }
+  // Kept until lub ends, so that no line comes after this one
+  SDL_LockMutex(g_ctl.writing);
+  if (!waited_on)
+    return;
+  ControlLine line = {0};
+  control_line_error(&line, control_frame(), "%s", error);
+  control_line_printf(&line, "\n");
+  control_write_line(&line);
+  control_line_free(&line);
+}
+#endif
 
 // One frame with the queued input. The input reaches the game as the OS's
 // does: folded into the state and passed to OnEvent, before the frame. It is

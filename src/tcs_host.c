@@ -16,6 +16,8 @@
 #endif
 #endif
 #include "controller.h"
+#include "player_args.h"
+#include "watchdog.h"
 #include <setjmp.h>
 #include LUB_TCS_GAME
 #include LUB_TCS_BINDING
@@ -53,10 +55,13 @@ static void tcs_host_ask_on_error(void) {
   int32_t action = LUB_ERROR_ACTION_ABORT;
   tcs_lib_unwind();
   tcs_fault_armed = true;
+  watchdog_enter("OnError");
   if (setjmp(tcs_fault_jmp) == 0) {
     action = tcs_game_on_error(tcs_fault_kind);
     tcs_fault_armed = false;
+    watchdog_leave();
   } else {
+    watchdog_leave();
     tcs_lib_unwind();
     if (tcs_controlled)
       control_fault("OnError", tcs_fault_kind);
@@ -81,7 +86,9 @@ static bool tcs_host_call(TcsHook hook, const LubEventData *event, float dt) {
   if (tcs_unloaded)
     return false;
   tcs_fault_armed = true;
+  watchdog_enter(tcs_hook_names[hook]);
   if (setjmp(tcs_fault_jmp) != 0) {
+    watchdog_leave();
     // The C fault has a kind and no stack trace
     if (tcs_controlled)
       control_fault(tcs_hook_names[hook], tcs_fault_kind);
@@ -103,6 +110,7 @@ static bool tcs_host_call(TcsHook hook, const LubEventData *event, float dt) {
     break;
   }
   tcs_fault_armed = false;
+  watchdog_leave();
   return true;
 }
 
@@ -177,25 +185,6 @@ void SDL_AppQuit(void *appstate, SDL_AppResult result) {
   lub_tcs_shutdown();
 }
 #else
-// The value of the option at argv[*i], or NULL after an error line when it is
-// missing, empty or starts with '-', or when the option was given before
-// (*seen): the same rule and errors as the tcs VM player (src/vm_args.c) and
-// .NET execution give
-static const char *option_value(int argc, char **argv, int *i, const char *what,
-                                bool *seen) {
-  const char *option = argv[*i];
-  if (*i + 1 >= argc || !argv[*i + 1][0] || argv[*i + 1][0] == '-') {
-    fprintf(stderr, "lub: %s needs %s\n", option, what);
-    return NULL;
-  }
-  if (*seen) {
-    fprintf(stderr, "lub: %s is given twice\n", option);
-    return NULL;
-  }
-  *seen = true;
-  return argv[++*i];
-}
-
 // --control: the game's callbacks, for the commands
 static void control_event(void *user, const LubEventData *event) {
   (void)user;
@@ -237,40 +226,65 @@ static bool tcs_host_load(void) {
   return true;
 }
 
-int main(int argc, char **argv) {
-  LubHostOpts opts = {0};
-  bool backend = false, fixed_dt = false, capture = false,
-       capture_frame = false;
-  for (int i = 1; i < argc; i++) {
-    const char *value;
-    if (!strcmp(argv[i], "--digest"))
-      opts.digest = true;
-    else if (!strcmp(argv[i], "--headless"))
-      opts.headless = true;
-    else if (!strcmp(argv[i], "--control"))
+// The options of the tcs VM player (src/player_args.c) that this player takes,
+// and the same errors for the rest. It builds nothing and loads no module, so
+// --entry, --extension and an entry are unknown here
+static bool parse_args(int argc, char **argv, LubHostOpts *opts) {
+  PlayerArgs args = {.argc = argc, .argv = argv, .next = 1};
+  const char *value;
+  for (PlayerArg arg;
+       (arg = player_arg_next(&args, &value)) != PLAYER_ARG_END;) {
+    switch (arg) {
+    case PLAYER_ARG_BAD:
+      fprintf(stderr, "lub: %s\n", args.error);
+      return false;
+    case PLAYER_ARG_DIGEST:
+      opts->digest = true;
+      break;
+    case PLAYER_ARG_HEADLESS:
+      opts->headless = true;
+      break;
+    case PLAYER_ARG_WINDOW:
+      opts->headless = false;
+      break;
+    case PLAYER_ARG_CONTROL:
       tcs_controlled = true;
-    else if (!strcmp(argv[i], "--backend")) {
-      if (!(value =
-                option_value(argc, argv, &i, "<backend>[:<device>]", &backend)))
-        return 1;
-      opts.backend = (LubStr){value, (int32_t)strlen(value)};
-    } else if (!strcmp(argv[i], "--fixed-dt")) {
-      if (!(value = option_value(argc, argv, &i, "S", &fixed_dt)))
-        return 1;
-      opts.fixed_dt = strtof(value, NULL);
-    } else if (!strcmp(argv[i], "--capture-frame")) {
-      if (!(value = option_value(argc, argv, &i, "N", &capture_frame)))
-        return 1;
-      opts.capture_frame = atoi(value);
-    } else if (!strcmp(argv[i], "--capture")) {
-      if (!(value = option_value(argc, argv, &i, "PNG", &capture)))
-        return 1;
-      opts.capture_path = (LubStr){value, (int32_t)strlen(value)};
-    } else {
-      fprintf(stderr, "lub: unknown argument %s\n", argv[i]);
-      return 1;
+      break;
+    case PLAYER_ARG_DEBUG:
+      opts->debug = true;
+      break;
+    case PLAYER_ARG_VIRTUAL:
+      break;
+    case PLAYER_ARG_BACKEND:
+      opts->backend = (LubStr){value, (int32_t)strlen(value)};
+      break;
+    case PLAYER_ARG_FIXED_DT:
+      opts->fixed_dt = strtof(value, NULL);
+      break;
+    case PLAYER_ARG_CAPTURE_FRAME:
+      opts->capture_frame = atoi(value);
+      break;
+    case PLAYER_ARG_CAPTURE:
+      opts->capture_path = (LubStr){value, (int32_t)strlen(value)};
+      break;
+    case PLAYER_ARG_STATE_DIR:
+      if (value)
+        opts->state_dir = (LubStr){value, (int32_t)strlen(value)};
+      else
+        opts->state_dir_temporary = true;
+      break;
+    default:
+      fprintf(stderr, "lub: unknown argument %s\n", args.option);
+      return false;
     }
   }
+  return true;
+}
+
+int main(int argc, char **argv) {
+  LubHostOpts opts = {0};
+  if (!parse_args(argc, argv, &opts))
+    return 1;
   if (tcs_controlled && opts.capture_path.len > 0) {
     fprintf(stderr,
             "lub: under --control, the run command captures (not --capture)\n");

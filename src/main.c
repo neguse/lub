@@ -1,6 +1,7 @@
 #define SDL_MAIN_USE_CALLBACKS 1
-#include "vm_args.h"
+#include "player_args.h"
 #include "vm_project.h"
+#include "watchdog.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <lub/lub_vm.h>
@@ -46,14 +47,15 @@ static bool resolve_entry(int *argc, char ***argvp) {
   int n = *argc;
   // Under lub export, the first positional argument is the os
   bool exporting = n >= 2 && strcmp(argv[1], "export") == 0;
-  VmArgs args = {.argc = n, .argv = argv, .next = exporting ? 2 : 1};
+  PlayerArgs args = {.argc = n, .argv = argv, .next = exporting ? 2 : 1};
   int entry = -1, positionals = 0;
   const char *value;
-  for (VmArg arg; (arg = vm_arg_next(&args, &value)) != VM_ARG_END;) {
+  for (PlayerArg arg;
+       (arg = player_arg_next(&args, &value)) != PLAYER_ARG_END;) {
     // The player reports a bad argument, wherever the entry is
-    if (arg == VM_ARG_BAD)
+    if (arg == PLAYER_ARG_BAD)
       return true;
-    if (arg == VM_ARG_POSITIONAL && positionals++ == (exporting ? 1 : 0))
+    if (arg == PLAYER_ARG_POSITIONAL && positionals++ == (exporting ? 1 : 0))
       entry = args.next - 1;
   }
   if (entry < 0) {
@@ -93,6 +95,8 @@ static bool resolve_entry(int *argc, char ***argvp) {
 }
 
 static void print_usage(void) {
+  char virtual_[256];
+  player_args_virtual_text(virtual_, sizeof(virtual_));
   SDL_Log("usage: lub <Entry>.csproj|<Entry>.tcsb|<sample> [options]\n"
           "       lub check <Entry>.csproj\n"
           "       lub export <web|linux|windows|macos|ios|android> <entry> "
@@ -117,9 +121,32 @@ static void print_usage(void) {
           "  --readback-fixed-latency   deliver Gfx.ReadTexture on frame N+2\n"
           "  --digest                   print per-frame API call digests\n"
           "  --headless                 show no window, open no audio device, "
-          "read no OS input\n"
+          "read no OS input,\n"
+          "                             connect to no D-Bus\n"
+          "  --window                   show the window (the opposite of "
+          "--headless)\n"
           "  --control                  take commands on stdin (below)\n"
+          "  --state-dir DIR            write the build, the saves (save/) and "
+          "the\n"
+          "                             temporary files of tcs under DIR, "
+          "not in the\n"
+          "                             project and the user's data directory\n"
+          "  --debug                    a person is debugging: a call into the "
+          "game may\n"
+          "                             take any time (below)\n"
+          "  --virtual                  a run for a program to drive: the "
+          "switches below,\n"
+          "                             each unless the command line gives it "
+          "(--window\n"
+          "                             for --headless). The temporary "
+          "directory goes\n"
+          "                             when lub ends\n"
+          "                             %s\n"
           "  -h, --help                 show this help\n"
+          "\n"
+          "A call into the game (OnInit, OnFrame, OnEvent, OnReload, ...) that "
+          "has not\n"
+          "returned in %d seconds ends lub with exit code 1, unless --debug.\n"
           "\n"
           "env:\n"
           "  LUB_PROFILE=1              enable CPU profiler "
@@ -150,7 +177,8 @@ static void print_usage(void) {
           "events:  {\"event\":\"log\",\"frame\":N,\"text\":\"...\"}  "
           "{\"event\":\"error\",\"frame\":N,\"in\":\"OnFrame\","
           "\"text\":\"...\"}\n"
-          "         {\"event\":\"digest\",\"frame\":N,\"hash\":\"...\"}");
+          "         {\"event\":\"digest\",\"frame\":N,\"hash\":\"...\"}",
+          virtual_, WATCHDOG_SECONDS);
 }
 
 // iOS apps start with cwd "/".

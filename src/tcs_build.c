@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "path_util.h"
+#include "state_dir.h"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -290,9 +291,10 @@ static void tcs_job_close(TcsPipeline *p) {
 // Object). The stdin of sh is a pipe whose write end only lub holds, and the OS
 // closes it however lub ends (even by a signal or SIGKILL). When it closes, sh
 // sends SIGTERM to tcs (dotnet run forwards it to the tcs child).
-// SIGTERM to sh (tcs_pipeline_stop) is also forwarded to tcs, and if tcs exits
-// by itself, sh exits with the same exit code. The stdin of a background list
-// is /dev/null, so the pipe is copied to fd 3 and passed to the guard.
+// SIGTERM to sh (tcs_pipeline_stop) is also forwarded to tcs, and sh ends
+// after tcs has ended; if tcs exits by itself, sh exits with the same exit
+// code. The stdin of a background list is /dev/null, so the pipe is copied to
+// fd 3 and passed to the guard.
 static const char GUARD_SCRIPT[] =
     "tcs=\n"
     "trap 'kill $tcs 2>/dev/null' INT TERM HUP\n"
@@ -303,6 +305,8 @@ static const char GUARD_SCRIPT[] =
     "guard=$!\n"
     "wait $tcs\n"
     "status=$?\n"
+    // A signal ends the wait before tcs ends
+    "while kill -0 $tcs 2>/dev/null; do wait $tcs; status=$?; done\n"
     "kill $guard 2>/dev/null\n"
     "exit $status\n";
 #endif
@@ -326,6 +330,26 @@ static bool spawn_watch(TcsPipeline *p, const char **argv) {
   SDL_PropertiesID props = SDL_CreateProperties();
   SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER,
                          (void *)argv);
+  // With a state directory, the temporary files of tcs (and of the .NET
+  // runtime under it) go into it too (src/state_dir.h)
+  SDL_Environment *env = NULL;
+  char tmp[1100];
+  if (state_dir()) {
+    if (!state_dir_sub("tmp", tmp, sizeof(tmp))) {
+      SDL_DestroyProperties(props);
+      return false;
+    }
+    env = SDL_CreateEnvironment(true);
+#ifdef _WIN32
+    static const char *const vars[] = {"TMP", "TEMP"};
+#else
+    static const char *const vars[] = {"TMPDIR"};
+#endif
+    for (size_t i = 0; env && i < SDL_arraysize(vars); i++)
+      SDL_SetEnvironmentVariable(env, vars[i], tmp, true);
+    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ENVIRONMENT_POINTER,
+                           env);
+  }
   SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER,
                         SDL_PROCESS_STDIO_APP);
 #ifndef _WIN32
@@ -334,6 +358,7 @@ static bool spawn_watch(TcsPipeline *p, const char **argv) {
 #endif
   p->proc = SDL_CreateProcessWithProperties(props);
   SDL_DestroyProperties(props);
+  SDL_DestroyEnvironment(env);
   if (!p->proc) {
     SDL_Log("tcs spawn failed: %s", SDL_GetError());
     return false;
@@ -523,6 +548,15 @@ void tcs_pipeline_stop(TcsPipeline *p) {
 #else
   SDL_KillProcess(p->proc, false);
 #endif
+  // tcs has ended once this returns, so nothing it writes (a build it was
+  // writing) comes after lub, and the state directory can be removed. One that
+  // does not end in a few seconds is killed
+  for (int i = 0; i < 500 && !SDL_WaitProcess(p->proc, false, NULL); i++)
+    SDL_Delay(10);
+  if (!SDL_WaitProcess(p->proc, false, NULL)) {
+    SDL_KillProcess(p->proc, true);
+    SDL_WaitProcess(p->proc, true, NULL);
+  }
   tcs_job_close(p);
   SDL_DestroyProcess(p->proc);
   p->proc = NULL;
