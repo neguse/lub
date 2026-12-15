@@ -28,8 +28,12 @@ lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>
 | `--fixed-dt S` | 毎フレームの `dt` を固定秒 (`0 < S <= 0.25`) にする (テスト・再現用)。ゲームが読む時計も壁時計を読まない。`Sys.Seconds` は frame ごとに `S` 進む。`Sys.ActualFps` は 0 から始まり、`ceil(1e9 / d) + 2` frame 目から `1/S` (小数第 3 位に丸め) を返す。`d` は `S` を float にして ns 単位に丸めた値なので、この frame は `ceil(1/S) + 2` から前後に 1 つずれることがある (`0.02` なら 52 frame 目、`0.04` なら 28 frame 目、`0.0333333333` なら 32 frame 目) |
 | `--readback-fixed-latency` | frame の中で呼んだ `Gfx.ReadTexture` の結果を、その frame の 2 つ後の frame に届ける。`Gfx.Pick` の結果 (`Gfx.PickResult`) を、draw を記録した frame の 2 つ後の frame に届ける。draw を記録するのはふつう `Pick` を呼んだ次の frame で、前の `Pick` の draw を記録している frame に呼んだときはそれより後の frame になる。新しい `Pick` は前の `Pick` の結果を捨てる (`ConfigOpts.ReadbackFixedLatency` の既定を true にする) |
 | `--digest` | フレームごとの API 呼び出しダイジェストを出力する |
-| `--headless` | 窓を出さず、音の device を開かず、OS の入力を読まずに動かす (下を参照) |
+| `--headless` | 窓を出さず、音の device を開かず、OS の入力を読まず、D-Bus につながずに動かす (下を参照) |
+| `--window` | 窓を出す。`--headless` の反対で、`--virtual` の実行を人が見るときに足す |
 | `--control` | 標準入力の命令で frame を進め、入力を入れ、撮り、待つ (下の「program から動かす」) |
+| `--state-dir DIR` | この実行が書くもの (build、セーブ、tcs の一時ファイル) を DIR の下に置く (下の「実行が書く場所」) |
+| `--debug` | 人がデバッグしている。ゲームのコールバックが返らなくても lub を終えない (「ライフサイクルとホットリロード」の「返らないコールバック」) |
+| `--virtual` | program が命令で動かす実行のための switch の組 (下の「program が動かす実行」) |
 | `-h`, `--help` | ヘルプを表示して終了する |
 | `LUB_PROFILE=1` | CPU プロファイラを有効化 (`LUB_PROFILE_START_FRAME` / `FRAME` / `EVERY` / `LABEL`) |
 
@@ -37,6 +41,13 @@ lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>
 空の値と `-` で始まる値も、値が無いとみなす (`lub: --backend needs <backend>[:<device>]`)。設定されていない変数 `B` を `--backend $B --headless` と渡した script で、次のオプションを値に取って別の error になるのを防ぐため。lub が取る値に `-` で始まるものは無い (数は負にならず、`-` で始まる path は `./-x.png` と書く)。
 tcs C の実行ファイルと `.NET` の `App.Run` も、受けるオプションについて同じ error を出す。
 値を取らないオプション (`--headless` など) は、2 回書いても 1 回書いたのと同じ。
+`--headless` と `--window` は反対なので、両方書くと error で終わる。
+
+`lub` (tcs VM の player) 以外が受けるオプションは次の通り。
+
+- tcs C の実行ファイルは、`--entry`、`--extension`、`--readback-fixed-latency` のほかを受ける。build も tcs の起動もしないので、`--state-dir` に置くのはセーブだけ。
+- `.NET` の `App.Run` は、`--backend`、`--fixed-dt`、`--capture`、`--capture-frame`、`--digest`、`--readback-fixed-latency`、`--headless`、`--state-dir` (セーブだけ) を受ける。命令で動かす口 (`--control`) が無いので `--virtual` と `--window` も無く、コールバックの時間を見ないので `--debug` も無い。
+- Web の player は `--state-dir` と `--virtual` を受けない。セーブは page の IndexedDB に置き、build もせず、page が見せるので窓を隠せない。
 
 ### 描く backend と device を選ぶ (`--backend`)
 
@@ -90,7 +101,51 @@ display の無い機械 (CI など) でも、`DISPLAY` や `WAYLAND_DISPLAY` が
 - `--headless`、`--capture`、`--control` のとき、メイン画像の大きさは `App.Config` の `Width` / `Height` (無ければ 1280x720) で、窓の大きさが変わっても変わらない。窓があれば、その画像を窓の大きさに引き伸ばして見せる。
 - `--capture` と `--capture-frame` は、窓の有無によらずメイン画像を読む。
 - `Input.Focused()` は常に true を返す。
+- D-Bus の session bus にも system bus にもつながない。session bus の address が無いときに bus を起動すること (X11 の `dbus-launch`) もしない。
 - backend の `d3d12` (`warp` を含む)・`vulkan`・`sdlgpu`・`metal` で使える。`openxr` は窓が無いと描けないので、起動の時点で error で終わる。
+
+## program が動かす実行 (`--virtual`)
+
+`lub Game.csproj --virtual` は、agent や test のような program が命令で動かすための実行を起動する。
+窓も音も OS の入力も使わず、同じ命令の列は同じ画像を撮り、終わると何も残さない。
+同じ source directory から何本同時に動かしても互いに何も共有しないので、ゲームを複写しなくてよい。
+
+`--virtual` は次の switch をまとめて入れる。
+
+| switch | `--virtual` での値 |
+| --- | --- |
+| `--control` | 入れる |
+| `--headless` | 入れる |
+| `--fixed-dt` | `0.0166666666666667` (1/60 秒。物理の world の既定の `FixedDt` と同じで、1 frame に物理が 1 step 進む) |
+| `--backend` | その OS の CPU で描く device。Linux は `sdlgpu:lavapipe`、Windows は `d3d12:warp`。macOS には CPU で描く device が無いので `metal` (機械の GPU) |
+| `--state-dir` | その実行のために作る一時 directory (`$TMPDIR/lub-XXXXXX`、Windows は `%TEMP%` の下)。lub が終わると中身ごと消す |
+
+どの switch も単独で使え、`--virtual` と一緒に書いた switch は `--virtual` の値より勝つ。
+
+- `lub Game.csproj --virtual --fixed-dt 0.02`: frame を 0.02 秒ずつ進める。
+- `lub Game.csproj --virtual --backend vulkan:lavapipe`: vulkan で描く。
+- `lub Game.csproj --virtual --state-dir out`: `out` に書き、終わっても消さない。セーブを確かめた証拠として残したいときに使う。
+- `lub Game.csproj --virtual --window`: 同じ実行を窓に描き、人が見る。
+
+`lub --help` も、その OS で `--virtual` が入れる switch を表示する。
+SIGKILL などで lub が後始末をせずに終わると、一時 directory は残る。
+
+## 実行が書く場所 (`--state-dir`)
+
+`--state-dir DIR` を付けると、lub がその実行のために書くものを全部 DIR の下に置く。
+DIR が無ければ作る。相対 path は lub を起動した directory から。
+
+| 場所 | 書くもの | `--state-dir` が無いとき |
+| --- | --- | --- |
+| `DIR/build/<project の directory 名>-<8 桁の 16 進>/` | `.csproj` の build (`<Entry>.tcsb` と `<Entry>.inputs`)。16 進は project の directory の path の hash で、同じ名前の別の project と重ならない。`App.Use` で開いた project (lider が開くゲームなど) の build もここに並ぶ | project の `.lub/` |
+| `DIR/save/<名前>/` | ゲームの `save/<名前>/` (「ファイルとアセット」の「セーブデータ」) | ユーザーの保存領域 |
+| `DIR/tmp/` | lub が起動する tcs (と、その下の .NET の runtime) の一時 directory (`TMPDIR`。Windows は `TMP` と `TEMP`) | システムの一時 directory |
+
+`--state-dir` が無ければ、どれも今まで通りの場所に書く。
+ホットリロードは build の場所によらず同じに効く。
+`lub check` はオプションを取らず、何も書かない。
+`--capture` と `run` の `capture` の PNG は、渡した path に書く。
+DIR の外に残るのは、GPU の driver や Vulkan の layer が持つ cache (Mesa の `~/.cache/mesa_shader_cache` など) だけ。内容で引く cache なので、同時に動く実行が互いの結果を変えることはない。
 
 ## program から動かす (`--control`)
 
@@ -107,9 +162,10 @@ frame loop の回り方も命令だけが決め、環境変数 `SDL_MAIN_CALLBAC
 それでも run ごとに変わるのは、seed を渡さない `TinySystem.Random` の列 (`new Random()` と、`Random.Seed` を呼ばない `Random.Shared`) と、かかった時間を測る値 (`Sys.TakeProfile`、`Sys.TakeGcPauses`、`Sys.TakeGpuPasses`、`Phys2d.Profile`、`Phys3d.Profile`) で、同じ画像にしたいゲームはこれらで絵を変えない。
 `Gfx.ReadTexture` と `Gfx.Pick` の結果が何 frame 目に届くかも、`--readback-fixed-latency` (または `ConfigOpts.ReadbackFixedLatency = true`) を付けないと GPU が終わり次第で決まり、backend と環境で変わる。tcs C の実行ファイルはこの flag を受け付けないので、`ConfigOpts.ReadbackFixedLatency = true` で固定する (tcs C では `Gfx.ReadTexture` が使えないので、固定するのは `Gfx.Pick` だけになる)。
 `--headless` と組めば、窓も display も無い機械で動かせる。窓があってもなくても、同じ命令の列は同じ答えと同じ画像を返す。
+`--virtual` (上) は、これらをまとめて入れる。
 
 ```sh
-$ lub Game.csproj --control --fixed-dt 0.02
+$ lub Game.csproj --virtual
 {"cmd":"run","frames":10,"capture":"before.png"}
 {"ok":true,"frame":10}
 {"cmd":"key","key":"space","down":true}
@@ -180,6 +236,11 @@ SIGPIPE が既定の動作のままだと、その signal で終わることが�
 Python の `subprocess` で起動した lub は、Python 自身が SIGPIPE を無視していても、`restore_signals=False` を渡さないかぎり SIGPIPE が既定の動作に戻る。
 標準入力の終わりで終わるときは答えるものが無く、`OnQuit` が書いた行の後に標準出力が閉じる。
 どの終わり方でも、標準出力が閉じたところが行の終わり。
+
+ゲームのコールバックが 10 秒たっても返らないと (「ライフサイクルとホットリロード」の「返らないコールバック」)、lub は、走っている命令か、まだ取っていない次の命令に `{"ok":false,"error":"OnFrame has not returned in 10 seconds, so lub ends (exit code 1)","frame":N}` と答え、ほかの行を書かずに終了コード 1 で終わる。
+program が標準入力と標準出力を閉じて去った後でも、同じに終わる。
+コールバックの中でゲームが書いた行を program が読まずにいて、lub が書けずに待つ間は、10 秒に数えない。
+`--debug` を付けると、返るまで待ち続ける。
 
 標準出力にはこの口の行だけが出る。
 lub 自身のログと、ほかに標準出力へ書かれたものは標準エラーに出る。

@@ -20,12 +20,23 @@ public sealed class Controlled
 
     public List<string> Lines { get; } = [];
     public List<JsonObject> Events { get; } = [];
+    private readonly StringBuilder _stderr = new();
+
+    /// <summary>What lub wrote to stderr so far (its log).</summary>
+    public string Stderr { get { lock (_stderr) return _stderr.ToString(); } }
+
+    public int Id => _process.Id;
 
     public Controlled(Process process, Action<string> log)
     {
         _process = process;
         _log = log;
-        process.ErrorDataReceived += (_, e) => { if (e.Data != null) log(e.Data); };
+        process.ErrorDataReceived += (_, e) =>
+        {
+            if (e.Data == null) return;
+            lock (_stderr) _stderr.Append(e.Data).Append('\n');
+            log(e.Data);
+        };
         process.Start();
         process.BeginErrorReadLine();
         _in = process.StandardInput.BaseStream;
@@ -72,6 +83,22 @@ public sealed class Controlled
 
     /// <summary>Ends stdin, as a program that stops driving lub does.</summary>
     public void CloseInput() => _process.StandardInput.Close();
+
+    /// <summary>Closes stdin and stdout, as a program that has gone does: lub reads no more commands and cannot write its lines.</summary>
+    public void Abandon()
+    {
+        _process.StandardInput.Close();
+        _out.Dispose();
+    }
+
+    /// <summary>Waits until lub ends, without reading its stdout, and returns its exit code, or null if it still runs after the limit.</summary>
+    public async Task<int?> Ended(TimeSpan limit)
+    {
+        using var cancel = new CancellationTokenSource(limit);
+        try { await _process.WaitForExitAsync(cancel.Token); }
+        catch (OperationCanceledException) { return null; }
+        return _process.ExitCode;
+    }
 
     /// <summary>Waits until lub uses no CPU for a while: with nothing read from stdout, it is blocked writing a line into the full pipe.</summary>
     public async Task Blocked(TimeSpan limit)

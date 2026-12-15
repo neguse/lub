@@ -59,3 +59,7 @@ void control_iterate(void);
 // When lub ends, after OnQuit: answers quit, or the command that the end cut
 // short
 void control_end(void);
+// A hook of the game has not returned, and lub ends (src/watchdog.h): answers
+// the command the program waits on with error, and keeps any other line from
+// stdout. Called on the watchdog's thread. Not on the web.
+void control_hang(const char *error);

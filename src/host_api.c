@@ -7,9 +7,12 @@
 #include "api_internal.h"
 #include "backend.h"
 #include "capture.h"
+#include "controller.h"
 #include "pick.h"
 #include "profile.h"
+#include "state_dir.h"
 #include "ui.h"
+#include "watchdog.h"
 #if defined(LUB_HAS_OPENXR)
 #include "xr.h"
 #endif
@@ -171,6 +174,53 @@ static void gamepads_close(Process *proc) {
   }
 }
 
+// SDL connects to the session bus and the system bus when it starts, and has
+// no hint against it. A headless run uses nothing of the desktop, so the
+// addresses of both buses name something that is no socket: the connections
+// fail, and libdbus does not start a bus of its own (dbus-launch), as it does
+// for a session bus with no address where there is an X11 display.
+static void leave_the_desktop_bus(void) {
+#if !defined(_WIN32) && !defined(__APPLE__) && !defined(__ANDROID__) &&        \
+    !defined(__EMSCRIPTEN__)
+  SDL_setenv_unsafe("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null", 1);
+  SDL_setenv_unsafe("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/dev/null", 1);
+#endif
+}
+
+static bool open_state_dir(const LubHostOpts *opts) {
+  if (opts && opts->state_dir_temporary)
+    return state_dir_open(NULL);
+  if (!opts || opts->state_dir.len <= 0)
+    return true;
+  char dir[1024];
+  if (!lub_str_copy(opts->state_dir, dir, sizeof(dir))) {
+    SDL_Log("lub: the path of --state-dir is too long");
+    return false;
+  }
+  return state_dir_open(dir);
+}
+
+#ifndef __EMSCRIPTEN__
+static void write_exit_file(int32_t code);
+
+// A hook of the game has not returned, and the tcs VM cannot stop it, so the
+// run ends here, on the watchdog's thread, while the main thread is still in
+// the hook. The program that drives lub reads a failed answer, not the end of
+// stdout. The line on stderr comes last: a stderr that nobody reads would
+// keep it waiting. The tcs child ends with lub (src/tcs_build.c).
+static void hang(const char *hook, int seconds) {
+  char why[160];
+  SDL_snprintf(why, sizeof(why),
+               "%s has not returned in %d seconds, so lub ends (exit code 1)",
+               hook, seconds);
+  control_hang(why);
+  state_dir_close();
+  write_exit_file(1);
+  SDL_Log("lub: %s; --debug lets a hook take as long as it takes", why);
+  _Exit(1);
+}
+#endif
+
 LubContext *lub_host_create(const LubHostOpts *opts) {
   // For the .NET host (dotnet/Lub), this is the entry point to SDL.
   // As in the player (src/main.c), make assertions abort instead of showing a
@@ -192,10 +242,15 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
 #endif
   // SDL's video subsystem stays up (SDL_GPU loads Vulkan through it) but uses
   // no display. The SDL_VIDEO_DRIVER environment variable takes precedence.
-  if (headless)
+  if (headless) {
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
+    leave_the_desktop_bus();
+  }
+  if (!open_state_dir(opts))
+    return NULL;
   if (!SDL_Init(SDL_INIT_VIDEO)) {
     SDL_Log("SDL_Init failed: %s", SDL_GetError());
+    state_dir_close();
     return NULL;
   }
   Process *proc = (Process *)calloc(1, sizeof(Process));
@@ -207,6 +262,7 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
     free(app);
     free(proc);
     SDL_Quit();
+    state_dir_close();
     return NULL;
   }
   if (!app_init(app, proc)) {
@@ -214,6 +270,7 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
     free(app);
     free(proc);
     SDL_Quit();
+    state_dir_close();
     return NULL;
   }
   if (opts) {
@@ -242,6 +299,10 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
   if (!proc->window ||
       (SDL_GetWindowFlags(proc->window) & SDL_WINDOW_INPUT_FOCUS))
     input_fold(&app->input, &(InputEvent){.kind = INPUT_FOCUS_GAINED});
+#ifndef __EMSCRIPTEN__
+  if (!opts || !opts->debug)
+    watchdog_start(hang);
+#endif
   return lub_api_ctx(app);
 }
 
@@ -533,6 +594,7 @@ void lub_host_destroy(LubContext *ctx) {
     return;
   App *app = lub_api_app(ctx);
   Process *proc = app->proc;
+  watchdog_stop();
   write_exit_file(app->exit_code);
   profile_report_at_exit(&app->profile);
   ui_shutdown();
@@ -542,4 +604,5 @@ void lub_host_destroy(LubContext *ctx) {
   process_shutdown(proc);
   free(proc);
   SDL_Quit();
+  state_dir_close();
 }

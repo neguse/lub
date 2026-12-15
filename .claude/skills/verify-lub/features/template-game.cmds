@@ -1,13 +1,13 @@
 # The template game (cube Flappy Bird): it falls, space flaps, and the window shows it.
 # Ten frames, then the state: velocityY is negative (falling)
-{"cmd":"run","frames":10,"capture":"../proof/template-before.png"}
+{"cmd":"run","frames":10,"capture":"template-before.png"}
 {"cmd":"inspect","path":"Game"}
 # Space goes down for the next frame: Input.KeyPressed("space") is true in it, so the cube flaps
 {"cmd":"key","key":"space","down":true}
-{"cmd":"run","frames":1,"capture":"../proof/template-flap.png"}
+{"cmd":"run","frames":1,"capture":"template-flap.png"}
 {"cmd":"inspect","path":"Game"}
 {"cmd":"key","key":"space","down":false}
 # The cube rises for a while after the flap
-{"cmd":"run","frames":10,"capture":"../proof/template-after.png"}
+{"cmd":"run","frames":10,"capture":"template-after.png"}
 {"cmd":"inspect","path":"Game"}
 {"cmd":"quit"}

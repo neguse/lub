@@ -5,7 +5,7 @@ namespace LubTest.Tests;
 
 /// <summary>lub --control (docs/manual/11-export-and-run.md) on the template game (templates/game), as a program that checks a game drives it:
 /// input that changes a frame, captures, waiting for a reload (applied and with build errors), the lines the game writes and its errors, inspect and quit.
-/// The same commands run twice with --fixed-dt give the same lines and the same captures, byte for byte, a game that reads the clock (Sys.Seconds) too.
+/// The same commands run twice under --virtual (which fixes the frame time) give the same lines and the same captures, byte for byte, a game that reads the clock (Sys.Seconds) too.
 /// The lider player (lider/build/player/lider_player, which links the same player) takes the same commands: keys and text open a file in lider, edit it and save it.
 /// A game made with tcs c (src/tcs_host.c) takes the same commands too, and gives the same lines and captures as the tcs VM player.</summary>
 public static class Control
@@ -20,6 +20,7 @@ public static class Control
         if (!site.Windows) yield return new Test("control.tcs-c", ["tools", "control", "process"], TcsC) { Timeout = TimeSpan.FromMinutes(30) };
     }
 
+    // The frame time of the game that reads the clock: --fixed-dt wins over the one of --virtual
     private const string FixedDt = "0.02";
 
     /// <summary>What one run gave: every line of stdout, and the captures by name.</summary>
@@ -53,7 +54,7 @@ public static class Control
 
         var env = await Prepare.TcsEnv(run);
         env["LUB_CS_LIB"] = site.Path_("cs-lib");
-        var lub = run.Control(site.Lub, ["Game.csproj", "--fixed-dt", FixedDt], env, dir);
+        var lub = run.Control(site.Lub, ["Game.csproj"], env, dir);
         try
         {
             var start = await lub.Must("""{"cmd":"run","frames":10,"capture":"before.png"}""", TimeSpan.FromMinutes(5));
@@ -198,7 +199,9 @@ public static class Control
         env["LUB_CS_LIB"] = site.Path_("cs-lib");
         var limit = TimeSpan.FromSeconds(30);
 
-        var lub = run.Control(site.Lub, ["Game.csproj", "--fixed-dt", FixedDt], env, dir);
+        // The build goes into the state directory, and the project gets none
+        var state = Path.Combine(run.Temp, "state");
+        var lub = run.Control(site.Lub, ["Game.csproj", "--state-dir", state], env, dir);
         try
         {
             await lub.Must("""{"cmd":"run","frames":1}""", TimeSpan.FromMinutes(5));
@@ -285,13 +288,14 @@ public static class Control
         }
 
         // The .tcsb that lub built, run as it is (no build to wait for)
-        var module = Path.Combine(dir, ".lub", "Game.tcsb");
+        run.Check(!Directory.Exists(Path.Combine(dir, ".lub")), "lub built into the project, with a state directory");
+        var module = Directory.GetFiles(Path.Combine(state, "build"), "Game.tcsb", SearchOption.AllDirectories).Single();
 
         // A signal while lub is blocked writing into a full stdout: the line is written whole, and lub ends as it does on quit.
         // Every frame writes a digest, so a lost line is a frame missing before the answer
         if (!OperatingSystem.IsWindows())
         {
-            lub = run.Control(site.Lub, [module, "--fixed-dt", FixedDt, "--digest"], env, dir);
+            lub = run.Control(site.Lub, [module, "--digest"], env, dir);
             try
             {
                 await lub.Must("""{"cmd":"run","frames":1}""", TimeSpan.FromMinutes(5));
@@ -313,7 +317,7 @@ public static class Control
         }
 
         // A rewrite that does not load fails the reload, after OnQuit of the code that ran
-        lub = run.Control(site.Lub, [module, "--fixed-dt", FixedDt], env, dir);
+        lub = run.Control(site.Lub, [module], env, dir);
         try
         {
             await lub.Must("""{"cmd":"run","frames":1}""", TimeSpan.FromMinutes(5));
@@ -346,7 +350,7 @@ public static class Control
         var small = File.ReadAllText(laterSource).Replace("Width = 1280, Height = 720", "Width = 320, Height = 240");
         var unbuilt = small.Replace("static int score = 0;", "static int score = 0");
         File.WriteAllText(laterSource, unbuilt);
-        lub = run.Control(site.Lub, ["Game.csproj", "--fixed-dt", FixedDt], env, later);
+        lub = run.Control(site.Lub, ["Game.csproj"], env, later);
         try
         {
             var down = await lub.Send("""{"cmd":"run","frames":1}""", TimeSpan.FromMinutes(5));
@@ -383,7 +387,7 @@ public static class Control
 
         // The end of stdin and a signal end lub before the game started: while its first build runs, and once the build has failed
         File.WriteAllText(laterSource, unbuilt);
-        lub = run.Control(site.Lub, ["Game.csproj", "--fixed-dt", FixedDt], env, later);
+        lub = run.Control(site.Lub, ["Game.csproj"], env, later);
         try
         {
             lub.CloseInput();
@@ -398,7 +402,7 @@ public static class Control
         {
             foreach (var building in new[] { true, false })
             {
-                lub = run.Control(site.Lub, ["Game.csproj", "--fixed-dt", FixedDt], env, later);
+                lub = run.Control(site.Lub, ["Game.csproj"], env, later);
                 try
                 {
                     if (!building)
@@ -415,11 +419,13 @@ public static class Control
     }
 
     /// <summary>The template game, with lines from its callbacks: OnInit, every frame, a mouse move, and OnQuit. A mouse button divides by zero in OnEvent.
-    /// With LUB_TEST_FAULT=static a static initializer divides by zero. While V is down, a frame runs a physics query whose visitor divides by zero, and writes whether it was null.</summary>
+    /// With LUB_TEST_FAULT=static a static initializer divides by zero. While V is down, a frame runs a physics query whose visitor divides by zero, and writes whether it was null.
+    /// With LUB_TEST_FAULT=hang, a frame while H is down never ends.</summary>
     private static string TalkingGame(string original) => original
         .Replace("static float t = 0;", "static float t = 0;\n    static int loaded = Load();\n\n"
             + "    static int Load()\n    {\n        int zero = 0;\n        return Environment.GetEnvironmentVariable(\"LUB_TEST_FAULT\") == \"static\" ? 1 / zero : 0;\n    }")
         .Replace("t = t + dt;", "t = t + dt;\n        Console.WriteLine(\"t=\" + t);\n"
+            + "        if (Input.KeyDown(\"h\") && Environment.GetEnvironmentVariable(\"LUB_TEST_FAULT\") == \"hang\")\n            while (true) { }\n"
             + "        if (Input.KeyDown(\"v\"))\n        {\n"
             + "            var world = Phys2d.World(\"w\", new WorldOpts { FixedDt = 0.02f, Substeps = 1, MaxSteps = 1 })!;\n"
             + "            Phys2d.Begin(world);\n"
@@ -435,7 +441,7 @@ public static class Control
             + "        if (e.Kind == EventKind.MouseButtonDown)\n        {\n            int zero = 0;\n            Console.WriteLine(1 / zero);\n        }\n    }\n\n"
             + "    public static void OnInit()");
 
-    /// <summary>The template game made with tcs c and built with src/tcs_host.c and liblub (the build directory build-tcs-c-control), driven with --headless --control:
+    /// <summary>The template game made with tcs c and built with src/tcs_host.c and liblub (the build directory build-tcs-c-control), driven with --virtual:
     /// the same commands give the same lines and captures as on the tcs VM player, a fault is an error event, and what this player cannot do (reload, inspect) fails and changes nothing.</summary>
     private static async Task TcsC(Run run)
     {
@@ -468,7 +474,7 @@ public static class Control
         async Task<Transcript> Same(string player, string[] args)
         {
             foreach (var png in Directory.GetFiles(dir, "*.png")) File.Delete(png);
-            var lub = run.Control(player, [.. args, "--fixed-dt", FixedDt], env, dir);
+            var lub = run.Control(player, [.. args], env, dir);
             try
             {
                 run.Check(Frame(await lub.Must("""{"cmd":"run","frames":10,"capture":"ten.png"}""", TimeSpan.FromMinutes(5))) == 10, "run 10");
@@ -497,7 +503,7 @@ public static class Control
         run.Check(c.Lines.Contains("""{"event":"log","frame":12,"text":"move 10,20"}"""), "no line of the mouse move in frame 12");
 
         // What only the tcs C game answers: it does not reload, has no value tree, and a fault has no stack trace
-        var lub = run.Control(exe, ["--fixed-dt", FixedDt], env, dir);
+        var lub = run.Control(exe, [], env, dir);
         try
         {
             await lub.Must("""{"cmd":"run","frames":1}""", TimeSpan.FromMinutes(5));
@@ -527,7 +533,7 @@ public static class Control
         // but for the reason that the module did not load: the tcs VM player's has the path of the module and a C# stack trace, and the tcs C game's is the kind of the fault
         async Task<List<string>> Faulted(string player, string[] args, string fault, string[] commands)
         {
-            var lub = run.Control(player, [.. args, "--fixed-dt", FixedDt], new Dictionary<string, string?>(env) { ["LUB_TEST_FAULT"] = fault }, dir);
+            var lub = run.Control(player, [.. args], new Dictionary<string, string?>(env) { ["LUB_TEST_FAULT"] = fault }, dir);
             try
             {
                 foreach (var command in commands) await lub.Send(command, TimeSpan.FromMinutes(5));
@@ -563,6 +569,35 @@ public static class Control
                 + string.Join("\n", cLines) + "\n---\n" + string.Join("\n", vmLines));
             run.Check(cLines.Contains(has), fault + ": no line " + has + " in:\n" + string.Join("\n", cLines));
         }
+
+        // A frame that never ends: the watchdog of the game's hooks answers the run that waits on it, and the player ends with 1, on both players alike
+        async Task<List<string>> Hung(string player, string[] args)
+        {
+            var lub = run.Control(player, args, new Dictionary<string, string?>(env) { ["LUB_TEST_FAULT"] = "hang" }, dir);
+            try
+            {
+                await lub.Must("""{"cmd":"run","frames":1}""", TimeSpan.FromMinutes(5));
+                await lub.Must("""{"cmd":"key","key":"h","down":true}""");
+                var took = System.Diagnostics.Stopwatch.StartNew();
+                var answer = await lub.Send("""{"cmd":"run","frames":1}""", TimeSpan.FromMinutes(1));
+                var code = await lub.Exit(TimeSpan.FromSeconds(30));
+                run.Log($"the hung frame was answered after {took.Elapsed.TotalSeconds:F2} s");
+                run.Check(answer["ok"]!.GetValue<bool>() == false && Frame(answer) == 2
+                    && answer["error"]!.GetValue<string>() == "OnFrame has not returned in 10 seconds, so lub ends (exit code 1)", "the answer to the hung frame: " + answer.ToJsonString());
+                run.Check(took.Elapsed >= TimeSpan.FromSeconds(10) && took.Elapsed < TimeSpan.FromSeconds(15), $"the hung frame was answered after {took.Elapsed}");
+                run.Check(code == 1, "lub exited with " + code + " after the hung frame");
+                run.Check(lub.Stderr.Contains("lub: OnFrame has not returned in 10 seconds", StringComparison.Ordinal), "no line on stderr says which hook did not return");
+                return [.. lub.Lines];
+            }
+            finally
+            {
+                lub.Kill();
+            }
+        }
+        var cHung = await Hung(exe, []);
+        var vmHung = await Hung(site.Lub, ["Game.csproj"]);
+        run.Check(cHung.SequenceEqual(vmHung), "hang: the tcs C game and the tcs VM player wrote different lines:\n"
+            + string.Join("\n", cHung) + "\n---\n" + string.Join("\n", vmHung));
     }
 
     private static async Task Lider(Run run)
@@ -595,7 +630,7 @@ public static class Control
         env["LIDER_ACTIVE"] = "1";
         env["LIDER_JAMO_USER"] = Path.Combine(dir, "jamo-user.dat");
         env["LIDER_JAMO_DICT"] = "";
-        var lider = run.Control(player, [site.Path_("lider", "src", "Lider.csproj"), "--fixed-dt", FixedDt], env, dir);
+        var lider = run.Control(player, [site.Path_("lider", "src", "Lider.csproj")], env, dir);
         try
         {
             await lider.Must("""{"cmd":"run","frames":30,"capture":"start.png"}""", TimeSpan.FromMinutes(5));
@@ -640,7 +675,7 @@ public static class Control
         return new Transcript([.. lub.Lines], captures);
     }
 
-    private static long Frame(JsonObject line) => line["frame"]!.GetValue<long>();
+    internal static long Frame(JsonObject line) => line["frame"]!.GetValue<long>();
 
     private static float Velocity(Run run, JsonObject inspect)
     {
@@ -649,7 +684,7 @@ public static class Control
         return float.Parse(node!["text"]!.GetValue<string>(), CultureInfo.InvariantCulture);
     }
 
-    private static void CopyTree(string from, string to)
+    internal static void CopyTree(string from, string to)
     {
         Directory.CreateDirectory(to);
         foreach (var file in Directory.GetFiles(from)) File.Copy(file, Path.Combine(to, Path.GetFileName(file)));

@@ -165,7 +165,7 @@ public static class Bindings
         await Generate(run, "cs-lib/lub_stub.cs", [source], game, binding);
         var exe = Path.Combine(dir, stress ? "host-stress" : "host");
         string[] define = stress ? ["-DTCS_GC_STRESS=1"] : [];
-        await Cc(run, [.. CFlags, "-I" + dir, .. define, .. HostDefines(game, binding), "src/tcs_host.c", "tests/c/tcs_event_host.c", "-lm", "-o", exe]);
+        await Cc(run, [.. CFlags, "-I" + dir, .. define, .. HostDefines(game, binding), "src/tcs_host.c", "src/player_args.c", "tests/c/tcs_event_host.c", "-lm", "-o", exe]);
         return exe;
     }
 

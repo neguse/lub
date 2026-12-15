@@ -14,12 +14,14 @@
 #define VM_PROJECT_MAX_DIRS 32
 
 typedef struct VmProject {
-  char entry[256];     // entry class (basename of the csproj)
-  char out_tcsb[640];  // <dir>/.lub/<Entry>.tcsb (written by tcs vm)
-  char list_path[640]; // <dir>/.lub/<Entry>.inputs (list of inputs; tcs vm
-                       // --inputs-from)
-  char stub[960];      // cs-lib/lub_stub.cs ("" if none)
-  char cs_lib[900];    // cs-lib ("" if none)
+  char entry[256]; // entry class (basename of the csproj)
+  // <dir>/.lub/<Entry>.tcsb (written by tcs vm), or the place of the build in
+  // the state directory (src/state_dir.h)
+  char out_tcsb[640];
+  // <Entry>.inputs next to it (list of inputs; tcs vm --inputs-from)
+  char list_path[640];
+  char stub[960];   // cs-lib/lub_stub.cs ("" if none)
+  char cs_lib[900]; // cs-lib ("" if none)
   char dirs[VM_PROJECT_MAX_DIRS]
            [512]; // Directories to search for sources (entry first)
   int ndirs;

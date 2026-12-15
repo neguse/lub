@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Read-only check that this checkout's lub is worth driving: built, newer than its sources, with --control,
+# Read-only check that this checkout's lub is worth driving: built, newer than its sources, with --virtual,
 # a tcs to compile games, and the device of the backend the run will use.
 #   doctor.sh [<backend>]   (default: $LUB_VERIFY_BACKEND, else sdlgpu:lavapipe)
 set -uo pipefail
@@ -17,7 +17,7 @@ if [ -x "$lub" ]; then
   stale="$(find "$repo/src" "$repo/include" "$repo/CMakeLists.txt" "$repo/cmake" -type f -newer "$lub" \
     \( -name '*.c' -o -name '*.h' -o -name '*.cpp' -o -name 'CMakeLists.txt' -o -name '*.cmake' \) -print -quit 2>/dev/null)"
   if [ -n "$stale" ]; then ng "lub is older than $stale (run scripts/build-release.sh)"; else ok "lub is newer than the C sources"; fi
-  if "$lub" --help 2>&1 | grep -- '--control' >/dev/null; then ok "lub has --control"; else ng "lub --help has no --control"; fi
+  if "$lub" --help 2>&1 | grep -- '--virtual' >/dev/null; then ok "lub has --virtual"; else ng "lub --help has no --virtual"; fi
 else
   ng "no $lub (run scripts/build-release.sh)"
 fi

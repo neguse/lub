@@ -33,10 +33,22 @@ typedef struct LubHostOpts {
   // Default for the mode that guarantees the frame in which readbacks arrive
   // (ReadbackFixedLatency in the game's Config wins if specified).
   bool readback_fixed_latency;
-  // Shows no window, opens no audio device and reads no OS input; every frame
-  // still runs and draws, at Width / Height from the game's Config. Neither a
-  // display nor a GPU is needed when the backend's device does not need them.
+  // Shows no window, opens no audio device, reads no OS input and connects to
+  // no D-Bus; every frame still runs and draws, at Width / Height from the
+  // game's Config. Neither a display nor a GPU is needed when the backend's
+  // device does not need them.
   bool headless;
+  // Where the run writes (src/state_dir.h): the build of a project, the saves
+  // (save/<name>/) and the temporary files of the programs lub starts.
+  // len 0 = where lub always writes (the project's .lub/, the user's data
+  // directory), or with state_dir_temporary a fresh private temporary
+  // directory, removed when the run ends.
+  LubStr state_dir;
+  bool state_dir_temporary;
+  // A person is debugging, and a hook of the game may stop at a breakpoint:
+  // no hook is timed (src/watchdog.h). Otherwise a hook that the player marks
+  // and that has not returned in 10 seconds ends the process with exit code 1.
+  bool debug;
 } LubHostOpts;
 
 // Initializes SDL and the runtime and creates a context.

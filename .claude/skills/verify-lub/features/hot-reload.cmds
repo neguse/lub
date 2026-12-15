@@ -1,11 +1,11 @@
 # Hot reload: save a change while the game runs, and the next frame runs the new code without restarting.
-{"cmd":"run","frames":10,"capture":"../proof/reload-before.png"}
+{"cmd":"run","frames":10,"capture":"reload-before.png"}
 {"cmd":"inspect","path":"Game"}
 # A new clear color and a line per frame; the state (t, playerY) survives the reload
 $ sed -i 's/ClearColor = new float\[\] { 0.05f, 0.05f, 0.15f, 1.0f }/ClearColor = new float[] { 1.0f, 0.0f, 0.0f, 1.0f }/; s/t = t + dt;/t = t + dt;\n        Console.WriteLine("t=" + t);/' Game.cs
 $ grep -c '1.0f, 0.0f, 0.0f, 1.0f' Game.cs
 {"cmd":"wait","for":"reload","timeout":120}
-{"cmd":"run","frames":2,"capture":"../proof/reload-after.png"}
+{"cmd":"run","frames":2,"capture":"reload-after.png"}
 {"cmd":"inspect","path":"Game"}
 # A change that does not compile: the old code keeps running
 $ sed -i 's/t = t + dt;/t = t + dt; this is not C#/' Game.cs

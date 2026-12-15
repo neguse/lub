@@ -304,7 +304,7 @@ static bool ensure_pick_shader(ResEntry *sh) {
                    .fs_spirv = fsb.spirv,
                    .fs_bytes = fsb.bytes,
                    .refl = &refl};
-  sh->u.sh.pick_h = g_backend->make_shader(&sd);
+  sh->u.sh.pick_h = backend_make_shader(&sd);
   shader_blob_free(&vsb);
   shader_blob_free(&fsb);
   if (!sh->u.sh.pick_h)

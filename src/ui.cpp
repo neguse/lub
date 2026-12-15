@@ -101,7 +101,7 @@ static bool ui_gpu_init() {
   sd.fs_spirv = fsb.spirv;
   sd.fs_bytes = fsb.bytes;
   sd.refl = &g_refl;
-  g_shader = g_backend->make_shader(&sd);
+  g_shader = backend_make_shader(&sd);
   shader_blob_free(&vsb);
   shader_blob_free(&fsb);
   if (!g_shader) {
