@@ -190,7 +190,7 @@ operand の上限は次の通りである。compile は、超える program を 
 | static の葉 (`LDS`、`STS`)、string の定数 (`LDSTR`)、--trace の行 (`TRACE`) の即値 | 32 bit | 関数の import は 2^31 - 1 個 |
 | import が名指す葉 | 16 bit | field と static の中の葉は 65535 個 (型の葉の数の上限と同じ) |
 | struct の要素の葉 (`LDEF_*`、`STEF_*`、`LIST_LDF_*`、`LIST_STF_*`、`DICT_LDV_*`、`DICT_STV_*` の `x`) | 8 bit | 葉の番号は 255 まで (compile が止める)。検査 (§9.4) が要素の中の byte offset にし、それが 255 を超える module は読み込みエラー |
-| `TVAL` の値の葉 (`b`) | 16 bit | 値の葉は 65535 個 |
+| `TVAL` の値の葉 (`b`) | 16 bit | --trace が記録する値は葉が 64 個まで。葉がそれより多い値には compile が `TVAL` を置かず、葉が 64 を超える値の場所の表は読み込みエラー |
 | `LDCAP` の捕捉の番号 (`c`) | 16 bit | 捕捉は 65535 個 |
 | `ADDI_I32` の即値 (`c`) | 符号付き 16 bit | compile は、収まらない数を `ADDI_I32` にしない |
 | 分岐の offset | 符号付き 24 bit | 1 関数の命令は前後 2^23 個まで (compile が `jump too far` で止める) |
@@ -258,7 +258,7 @@ IL のノードのいくつかは、添字の写し方の印を持つ、List の
 
 ### 8.3 関数の解決
 
-- VM は関数表を持つ。関数は名前を持ち (`型.method(parameter の型)`: `Game.Add(int,int)`、`Game.OnInit()`。宣言から決まり、overload の数に依らない (il-reference)。constructor は `型.new(int)` / `型.ctor(float)`、lambda は `外側の関数<lambdaN>` で、外側の関数とその中の番号という identity だけで決まり、本文が変わっても変わらない)、`CALL` の即値は関数表の番号
+- VM は関数表を持つ。関数は名前を持ち (`型.method(parameter の型)`: `Game.Add(int,int)`、`Game.OnInit()`。宣言から決まり、overload の数に依らない (il-reference)。constructor は `型.new(int)` / `型.ctor(float)`、lambda は `外側の関数<lambdaN>` で、外側の関数とその中の番号という identity だけで決まり、本文が変わっても変わらない)。`CALL` は関数を `c` で名指し、module の中では関数の import の番号、読み込みの後は関数表の番号である (§9.3)
 - host は関数を名前で引く (`tvm_find`)。関数の名前そのもの (`Game.Add(int,int)`) か、method の C# の名前 (`Game.Add`) を渡す。C# の名前は、module にその名前の method が 1 つだけあるときにそれを指し、overload があれば -1 を返す (host は関数の名前で指す)。`tvm_invoke_method` の method の名前も同じ規則で引く (`tvm_names`)。hot reload は module ごと新版に入れ替えるので、番号は reload を跨いで保たれない (§13.1)
 - `CALLI` (interface): receiver の型の itable (selector の番号 → 関数表の番号の整列済みの配列) を二分探索で引く。継承が無い ので dispatch はこれだけ
 
@@ -313,7 +313,7 @@ static initializer は名前が `<static>` で終わる関数で、読み込み�
 
 ### 9.3 link
 
-- 関数の code は位置に依らない。関数、型、static、field、string の定数、selector、runtime と host の関数、--trace の場所は、関数自身の import の表を通して名指す。import は種類と identity (名指すものの identity の text の hash の先頭 64 bit。関数は名前、型は形、static と field は持ち主と名前、定数は中身、selector は名前と関数型、host の関数は名前、runtime の関数は表の番号) で、module の表の番号を持たない。register の型も import の番号である。だから、関数が名指さない宣言を足し、消し、並べ替えても、その関数の命令列と register の種類表と import の表は変わらない
+- 関数の code は位置に依らない。関数、型、static、field、string の定数、selector、runtime と host の関数、--trace の場所は、関数自身の import の表を通して名指す。import は種類と identity (名指すものの identity の text の hash の先頭 64 bit。関数は名前、型は形、static と field は持ち主と名前、定数は中身、selector は名前と関数型、host の関数は名前、runtime の関数は表の番号、--trace の行の場所は file と行、値の場所は file と行と列と書いた target と型と葉の数) で、module の表の番号を持たない。register の型も import の番号である。だから、関数が名指さない宣言を足し、消し、並べ替えても、その関数の命令列と register の種類表は変わらない。import の表も変わらないが、--trace で compile した関数は別で、その行と値の場所の identity は行と列を含むので、関数より前の行を足すか消すと、その関数の import の表の --trace の項が変わる (命令列は変わらない)
 - module の表の項は identity を持つ。読み込みは、import ごとに同じ種類で同じ identity の項を探し、命令と register の型に表の番号を書く。field の葉の import は class の中の葉の番号に、static の葉の import は slot にする。表に同じ identity の項が 2 つある、名指す項が無い、operand が関数のその種類の import の数を超える、表の番号が operand の幅 (§7.1) を超える、のどれかなら読み込みエラーで、その表、identity、番号を書く。書いた後の命令は表の番号を持つので、interpreter は import を引かない
 - 命令中の field の葉の番号は、続けて VM が決めた layout (C の struct の規則。object-model §5) の byte offset に書き換わる
 - layout を VM が決めるので、bytecode は pointer の size に依らない。hot reload では新版を別の VM に読んで link し、module ごと入れ替える (§12.1)
@@ -414,7 +414,7 @@ initializer は新版の関数なので、型と heap が新版で揃った 3 �
 
 ### 12.4 closure の関数の対応
 
-古い関数は残さず、生きている closure を新版の関数へ付け替える。古い関数を新版の上で動かすには、命令の operand (型、field の offset、関数、定数、static、selector、runtime の関数) を全部名前で引き直す link が要り、動いても編集が既存の closure に効かないため。
+古い関数は残さず、生きている closure を新版の関数へ付け替える。読み込みは命令の operand を表の番号に書き換えて import の表を捨てるので、古い関数を新版の上で動かすには、古い module の import を新版の表でもう一度引く link が要り、動いても編集が既存の closure に効かないため。
 
 対応の規則 (`runtime/model/tcs_migrate` の `tcs_map_func`。状態の読み込みが保存した closure の関数を決めるのも同じ関数)。lambda の名前は `外側の関数<lambdaN>` で、関数表は名前とは別に lambda の内容の指紋を持つ。内容は、位置を除いた IL と、その lambda が作る lambda の内容である (`ModuleBuilder.Content` の hash の先頭の 32 bit)。だから、作る lambda だけが違う 2 つの lambda の指紋は違う。
 
