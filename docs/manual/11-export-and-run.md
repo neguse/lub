@@ -31,7 +31,7 @@ lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>
 | `--headless` | 窓を出さず、音の device を開かず、OS の入力を読まず、D-Bus につながずに動かす (下を参照) |
 | `--window` | 窓を出す。`--headless` の反対で、`--virtual` の実行を人が見るときに足す |
 | `--control` | 標準入力の命令で frame を進め、入力を入れ、撮り、待つ (下の「program から動かす」) |
-| `--state-dir DIR` | この実行が書くもの (build、セーブ、tcs の一時ファイル) を DIR の下に置く (下の「実行が書く場所」) |
+| `--state-dir DIR` | この実行が書くもの (build とセーブ) を DIR の下に置く (下の「実行が書く場所」) |
 | `--debug` | 人がデバッグしている。ゲームのコールバックが返らなくても lub を終えない (「ライフサイクルとホットリロード」の「返らないコールバック」) |
 | `--virtual` | program が命令で動かす実行のための switch の組 (下の「program が動かす実行」) |
 | `-h`, `--help` | ヘルプを表示して終了する |
@@ -45,7 +45,7 @@ tcs C の実行ファイルと `.NET` の `App.Run` も、受けるオプショ�
 
 `lub` (tcs VM の player) 以外が受けるオプションは次の通り。
 
-- tcs C の実行ファイルは、`--entry`、`--extension`、`--readback-fixed-latency` のほかを受ける。build も tcs の起動もしないので、`--state-dir` に置くのはセーブだけ。
+- tcs C の実行ファイルは、`--entry`、`--extension`、`--readback-fixed-latency` のほかを受ける。build をしないので、`--state-dir` に置くのはセーブだけ。
 - `.NET` の `App.Run` は、`--backend`、`--fixed-dt`、`--capture`、`--capture-frame`、`--digest`、`--readback-fixed-latency`、`--headless`、`--state-dir` (セーブだけ) を受ける。命令で動かす口 (`--control`) が無いので `--virtual` と `--window` も無く、コールバックの時間を見ないので `--debug` も無い。
 - Web の player は `--state-dir` と `--virtual` を受けない。セーブは page の IndexedDB に置き、build もせず、page が見せるので窓を隠せない。
 
@@ -137,9 +137,8 @@ DIR が無ければ作る。相対 path は lub を起動した directory から
 
 | 場所 | 書くもの | `--state-dir` が無いとき |
 | --- | --- | --- |
-| `DIR/build/<project の directory 名>-<8 桁の 16 進>/` | `.csproj` の build (`<Entry>.tcsb` と `<Entry>.inputs`)。16 進は project の directory の path の hash で、同じ名前の別の project と重ならない。`App.Use` で開いた project (lider が開くゲームなど) の build もここに並ぶ | project の `.lub/` |
+| `DIR/build/<project の directory 名>-<8 桁の 16 進>/` | `.csproj` の build (`<Entry>.tcsb`)。16 進は project の directory の path の hash で、同じ名前の別の project と重ならない。`App.Use` で開いた project (lider が開くゲームなど) の build もここに並ぶ | project の `.lub/` |
 | `DIR/save/<名前>/` | ゲームの `save/<名前>/` (「ファイルとアセット」の「セーブデータ」) | ユーザーの保存領域 |
-| `DIR/tmp/` | lub が起動する tcs (と、その下の .NET の runtime) の一時 directory (`TMPDIR`。Windows は `TMP` と `TEMP`) | システムの一時 directory |
 
 `--state-dir` が無ければ、どれも今まで通りの場所に書く。
 ホットリロードは build の場所によらず同じに効く。
