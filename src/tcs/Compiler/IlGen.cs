@@ -92,11 +92,10 @@ public sealed class IlGen
         if (s is BoundExprStat stat)
         {
             if (stat.E is BoundOutCall dropped) return OutCall(null, dropped, At(stat.Pos));
+            if (stat.E is BoundSet set) return new IlCallStat(Setter(set), At(stat.Pos));
             if (stat.E is BoundAssign assign)
             {
                 if (assign.Value is BoundOutCall valued) return OutCall(assign.Target, valued, At(stat.Pos));
-                // An assignment to a property is a call of its set accessor
-                if (assign.Target is PropertyPlace set) return new IlCallStat(PropSet(set, set.Recv != null ? Expr(set.Recv) : null, Expr(assign.Value)), At(stat.Pos));
                 // A value that is evaluated and dropped
                 if (assign.Target is DiscardPlace) return new IlLocal("_", Expr(assign.Value), null, At(stat.Pos));
                 return new IlAssign(Expr(assign.Target), Expr(assign.Value), At(stat.Pos));
@@ -171,7 +170,7 @@ public sealed class IlGen
         IlExpr made;
         var only = function.Body.Stats.Count == 1 ? function.Body.Stats[0] : null;
         if (only is BoundReturn ret && ret.Value != null) made = IlCaptures.Closure(ordinal, parameters, null, Expr(ret.Value), null, null);
-        else if (only is BoundExprStat stat && !(stat.E is BoundAssign) && !(stat.E is BoundOutCall)) made = IlCaptures.Closure(ordinal, parameters, null, Expr(stat.E), null, null);
+        else if (only is BoundExprStat stat && !(stat.E is BoundAssign) && !(stat.E is BoundSet) && !(stat.E is BoundOutCall)) made = IlCaptures.Closure(ordinal, parameters, null, Expr(stat.E), null, null);
         else made = IlCaptures.Closure(ordinal, parameters, Block(function.Body), null, null, null);
         _closures = outer;
         return made;
@@ -242,8 +241,8 @@ public sealed class IlGen
         if (e is BoundConditional choice) return IlTyping.Ternary(Expr(choice.Cond), Expr(choice.WhenTrue), Expr(choice.WhenFalse), null);
         if (e is BoundTypeTest test) return TypeCheck(Expr(test.E), test.E.Type, test.Target)!;
         // The get accessor of a static property is a function of its type (of the host, for a property of a host type)
-        if (e is PropertyPlace shared && shared.Recv == null) return StaticCall(il.Getter(shared.Property), new List<IlExpr>(), null);
-        if (e is PropertyPlace get)
+        if (e is BoundGet shared && shared.Recv == null) return StaticCall(il.Getter(shared.Property), new List<IlExpr>(), null);
+        if (e is BoundGet get)
         {
             // The get accessor of a property of an object, or of a struct (a function of the type that takes the struct)
             if (TypeFacts.IsUserStruct(get.Recv!.Type)) return new IlStaticCall(il.Getter(get.Property), One(Expr(get.Recv)), null, null);
@@ -861,9 +860,11 @@ public sealed class IlGen
 
     // The call of the set accessor: of a static property (it has no receiver; of the host, for a property of a host type),
     // of a property of a struct (a function of the type that takes the struct), or of a property of an object
-    private IlExpr PropSet(PropertyPlace set, IlExpr? recv, IlExpr value)
+    private IlExpr Setter(BoundSet set)
     {
         var setter = _il.Setter(set.Property);
+        var recv = set.Recv != null ? Expr(set.Recv) : null;
+        var value = Expr(set.Value);
         if (recv == null) return StaticCall(setter, One(value), IlType.Void);
         if (TypeFacts.IsUserStruct(set.Recv!.Type)) return new IlStaticCall(setter, Two(recv, value), IlType.Void, null);
         return new IlInvoke(recv, setter, One(value), IlType.Void, null);

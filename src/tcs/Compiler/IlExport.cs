@@ -709,8 +709,8 @@ public sealed class IlExporter
 
     // Everything the export turns into IL is a body the binder bound: a body of statements (a method, a constructor, an accessor, the top-level statements),
     // a body that is one expression (`=> e`), or an expression that is not in a body (the initial value of a field, the default value of a parameter).
-    // Each goes bound tree → closed instance → desugar → order → copies → IL. With VerifyStages, the tree each pass gives is checked against its stage (BoundVerifier),
-    // and the exit forms of desugar (Desugar.Violation) and of order (OrderCheck, after order and after copies).
+    // Each goes bound tree → closed instance → desugar → order → value semantics → IL. With VerifyStages, the tree each pass gives is checked against its stage (BoundVerifier),
+    // and the exit forms of desugar (Desugar.Violation) and of order (OrderCheck, after order and after value semantics).
     // One the binder refused has no IL (null)
     private IlBlock? Ordered(BoundBody body)
     {
@@ -736,12 +736,12 @@ public sealed class IlExporter
         }
         var ordered = new Order(body.ThisWrittenInExpression).Body(core);
         if (!Verified(BoundStage.Ordered, ordered, BoundStage.Core, core) || !OrderHolds("order", ordered)) return null;
-        var copied = new Copy().Body(ordered);
-        if (!Verified(BoundStage.Explicit, copied, BoundStage.Ordered, ordered) || !OrderHolds("copy", copied)) return null;
-        return new IlGen(_il, body.File, body.Anchor).Block(copied);
+        var explicitForms = new ValueSemantics().Body(ordered);
+        if (!Verified(BoundStage.Explicit, explicitForms, BoundStage.Ordered, ordered) || !OrderHolds("value semantics", explicitForms)) return null;
+        return new IlGen(_il, body.File, body.Anchor).Block(explicitForms);
     }
 
-    // Whether the tree a pass gave has the exit form of the order pass (OrderCheck): the copy pass replaces a node only by one of the same effect, so it keeps it
+    // Whether the tree a pass gave has the exit form of the order pass (OrderCheck): the value semantics pass replaces a node only by one of the same effect, so it keeps it
     private bool OrderHolds(string pass, BoundBlock tree)
     {
         if (!VerifyStages) return true;

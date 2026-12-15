@@ -5,7 +5,7 @@ namespace Tcs;
 // What the bound tree has nodes for, as facts about types and symbols. The binder asks these where it makes a node; a body with something that has none is refused.
 public static class BoundTypes
 {
-    /// <summary>e の値が、ほかのどこからも読まれない新しい値か。</summary>
+    /// <summary>e の値が、ほかのどこからも読まれない新しい値か (写さなくてよい)。</summary>
     public static bool IsFresh(BoundExpr e)
     {
         if (e is BoundNew || e is BoundCopy || e is BoundClone || e is BoundDefault || e is BoundTuple) return true;

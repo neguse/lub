@@ -20,7 +20,7 @@ namespace Tcs;
 //
 // Values of structs. A struct is a value: a node of a struct type gives the value, and a place (Place: a local, a field, an element of an array) names where one is.
 // A method, an accessor or a built-in method called on a variable of a value type runs on the variable itself: its receiver is a PlaceArg, which the binder's
-// judge of variables (Lvalues) makes. Any other receiver of a value type is a value, and the call runs on a copy of it (Copy.cs places the copies).
+// judge of variables (Lvalues) makes. Any other receiver of a value type is a value, and the call runs on a copy of it (ValueSemantics.cs places the copies).
 // When each place is read is in Order.cs.
 
 // Positions. Pos is where the syntax a node was bound from starts, as a byte offset from the anchor of its body (BoundBody.Anchor: where the body starts),
@@ -165,7 +165,7 @@ public enum BoundStage
     Core,
     // Order.cs: no sequence, compound assignment or deconstruction is left
     Ordered,
-    // Copy.cs: every copy of a value is a BoundCopy
+    // ValueSemantics.cs: a property is read and written by calls of its accessors, and every copy of a value is a BoundCopy
     Explicit,
 }
 
@@ -318,7 +318,8 @@ public record StructFieldPlace(BoundExpr Recv, Symbol Field, TypeSym Type, int P
 public record StaticPlace(Symbol Field, List<TypeSym>? TypeArgs, TypeSym Type, int Pos) : Place;
 // A property with accessors: reading it is a call of its get accessor, and assigning to it a call of its set accessor. Recv is null for a static property.
 // TypeArgs is the type arguments of the generic type that declares a static property, as the use names them (null for any other property).
-// It stays a place through the order pass, which finds its receiver once for a read and a write (`p.P += 1`)
+// It stays a place through the order pass, which finds its receiver once for a read and a write (`p.P += 1`); the value semantics pass makes it those calls
+// Stages: to Ordered
 public record PropertyPlace(BoundExpr? Recv, Symbol Property, List<TypeSym>? TypeArgs, TypeSym Type, int Pos) : Place;
 // An element of an array: `recv[index]`. The read and the write find a null Recv and an index out of range
 public record ElementPlace(BoundExpr Recv, BoundExpr Index, TypeSym Type, int Pos) : Place;
@@ -451,9 +452,15 @@ public record BoundTuple(List<BoundExpr> Items, TypeSym Type, int Pos) : BoundEx
 // The default value of a type that has no literal for it: a struct whose members all have their default values, the empty Utf8Bytes,
 // and for a type parameter the default value of its argument
 public record BoundDefault(TypeSym Type, int Pos) : BoundExpr;
-// The value of E as a value of its own: what is done to it afterwards is not done to what E reads. The copy pass (Copy.cs) places it.
+// The value of E as a value of its own: what is done to it afterwards is not done to what E reads. The value semantics pass (ValueSemantics.cs) places it.
 // For a value whose type is a type parameter it copies when the argument is a struct
 public record BoundCopy(BoundExpr E, TypeSym Type, int Pos) : BoundExpr;
+// The call of the get accessor of Property on Recv (null for a static property): a read of a property (PropertyPlace) once the value semantics pass has made it a call
+// Stages: from Explicit
+public record BoundGet(BoundExpr? Recv, Symbol Property, TypeSym Type, int Pos) : BoundExpr;
+// The call of the set accessor of Property on Recv (null for a static property) with Value: an assignment to a property, made a call by the value semantics pass
+// Stages: from Explicit
+public record BoundSet(BoundExpr? Recv, Symbol Property, BoundExpr Value, TypeSym Type, int Pos) : BoundExpr;
 // A call of a function value: `callee(args)`. It finds a null Callee after the arguments
 public record BoundInvoke(BoundExpr Callee, List<BoundExpr> Args, TypeSym Type, int Pos) : BoundExpr;
 // The statements of Before, then the value of Value. It is made where an expression needs something done first:

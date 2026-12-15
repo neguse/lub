@@ -20,7 +20,8 @@ public static class EffectTable
         // checked for null first: that check is the operation of the read (an object made in place is made by it)
         if (e is StructFieldPlace) return Effect.Pure;
         if (e is FieldPlace field) return (field.Recv is ThisValue) ? Effect.ReadsHeap : Effect.Operation;
-        if (e is BoundCall || e is BoundNonNull || e is BoundInvoke) return Effect.Operation;
+        // A call of an accessor runs it (from the stage Explicit, where a property is its accessors)
+        if (e is BoundCall || e is BoundNonNull || e is BoundInvoke || e is BoundGet || e is BoundSet) return Effect.Operation;
         if (e is BoundBinary bin)
         {
             if (Faults(bin.Op)) return Effect.Operation;
