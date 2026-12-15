@@ -21,7 +21,7 @@ public static class IlShape
     private static IlExpr Inlined(IlExpr e, Dictionary<string, IlExpr> temps)
     {
         if (e is IlVar v) return temps.TryGetValue(v.Name, out var init) ? init : e;
-        if (e is IlClosure) return e;
+        if (e is IlMakeClosure) return e;
         var ctor = e.GetType().GetConstructors().Single();
         var args = new List<object?>();
         bool changed = false;

@@ -907,7 +907,7 @@ public class BoundTreeTests
     private static List<int> Ordinals(object node)
     {
         var found = new List<int>();
-        if (node is IlClosure closure) found.Add(closure.Ordinal);
+        if (node is IlMakeClosure closure) found.Add(closure.Fn.Ordinal);
         foreach (var child in IlNodes.Children(node)) found.AddRange(Ordinals(child));
         return found;
     }
@@ -1215,10 +1215,10 @@ public class BoundTreeTests
     [Fact]
     public void AFunctionValue_IsAClosureOrAMethodGroup()
     {
-        Assert.Contains("IlReturn(IlClosure([\"v\"], null, IlBin(AddNum, IlVar(\"v\"), IlVar(\"n\"))))", Body(Functions, "Made"));
+        Assert.Contains("IlReturn(IlMakeClosure(IlLifted([\"v\"], { IlReturn(IlBin(AddNum, IlVar(\"v\"), IlCellVar(\"n\"))) })))", Body(Functions, "Made"));
         Assert.Contains("IlReturn(IlMethodGroup(\"P\", \"Twice(int)\"))", Body(Functions, "Group"));
-        Assert.Contains("IlReturn(IlClosure([\"v\"], null, IlCall(\"ListAdd\", [IlVar(\"l\"), IlVar(\"v\")])))", Body(Functions, "Dropped"));
-        InOrder(Body(Functions, "Stats"), "IlClosure([], { IlLocal(\"k\", " + Call, "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Fn\"), IlLit(Null, null)) }, null)");
+        Assert.Contains("IlReturn(IlMakeClosure(IlLifted([\"v\"], { IlCallStat(IlCall(\"ListAdd\", [IlCellVar(\"l\"), IlVar(\"v\")])) })))", Body(Functions, "Dropped"));
+        InOrder(Body(Functions, "Stats"), "IlMakeClosure(IlLifted([], { IlLocal(\"k\", " + Call, "IlAssign(IlField(IlNonNull(IlCellVar(\"b\")), \"Fn\"), IlLit(Null, null)) }))");
     }
 
     // The value called, then the arguments, then the call, which checks the value
@@ -1232,30 +1232,30 @@ public class BoundTreeTests
     [Fact]
     public void ALocalAFunctionValueWrites_IsUnstable()
     {
-        Assert.Equal("{ IlTemp(\"<t0>\", IlVar(\"x\"), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Apply(Func<int,int>,int)\", [IlClosure([\"v\"], { IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"x\"), IlLit(Int, 1))); IlReturn(IlVar(\"v\")) }, null), IlLit(Int, 1)]), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlVar(\"<t0>\"), IlVar(\"<t1>\")), IlVar(\"x\"))) }", Body(Functions, "WrittenInside"));
-        Assert.Equal("{ IlLocal(\"up\", IlClosure([], { IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"x\"), IlLit(Int, 1))) }, null), \"System.Action\"); IlLocal(\"f\", IlClosure([\"v\"], { IlTemp(\"<t0>\", IlVar(\"x\"), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlVar(\"<t0>\"), IlVar(\"<t1>\")), IlVar(\"v\"))) }, null), \"System.Func<int, int>\"); IlCallStat(IlDynCall(IlNonNull(IlVar(\"up\")), [])); IlReturn(IlDynCall(IlNonNull(IlVar(\"f\")), [IlLit(Int, 1)])) }", Body(Functions, "WrittenByAnother"));
+        Assert.Equal("{ IlCellLocal(\"x\", IlVar(\"x\"), \"int\"); IlTemp(\"<t0>\", IlCellVar(\"x\"), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Apply(Func<int,int>,int)\", [IlMakeClosure(IlLifted([\"v\"], { IlAssign(IlCellVar(\"x\"), IlBin(AddNum, IlCellVar(\"x\"), IlLit(Int, 1))); IlReturn(IlVar(\"v\")) })), IlLit(Int, 1)]), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlVar(\"<t0>\"), IlVar(\"<t1>\")), IlCellVar(\"x\"))) }", Body(Functions, "WrittenInside"));
+        Assert.Equal("{ IlCellLocal(\"x\", IlVar(\"x\"), \"int\"); IlLocal(\"up\", IlMakeClosure(IlLifted([], { IlAssign(IlCellVar(\"x\"), IlBin(AddNum, IlCellVar(\"x\"), IlLit(Int, 1))) })), \"System.Action\"); IlLocal(\"f\", IlMakeClosure(IlLifted([\"v\"], { IlTemp(\"<t0>\", IlCellVar(\"x\"), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlVar(\"<t0>\"), IlVar(\"<t1>\")), IlVar(\"v\"))) })), \"System.Func<int, int>\"); IlCallStat(IlDynCall(IlNonNull(IlVar(\"up\")), [])); IlReturn(IlDynCall(IlNonNull(IlVar(\"f\")), [IlLit(Int, 1)])) }", Body(Functions, "WrittenByAnother"));
     }
 
     // A local that function values only read does not change while an expression of its body is evaluated
     [Fact]
     public void ALocalFunctionValuesOnlyRead_IsStable()
     {
-        Assert.Equal("{ IlAssign(IlVar(\"x\"), IlBin(AddNum, IlVar(\"x\"), IlLit(Int, 1))); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Apply(Func<int,int>,int)\", [IlClosure([\"v\"], null, IlBin(AddNum, IlVar(\"v\"), IlVar(\"x\"))), IlLit(Int, 1)]), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"x\"), IlVar(\"<t0>\"))) }", Body(Functions, "OnlyRead"));
+        Assert.Equal("{ IlCellLocal(\"x\", IlVar(\"x\"), \"int\"); IlAssign(IlCellVar(\"x\"), IlBin(AddNum, IlCellVar(\"x\"), IlLit(Int, 1))); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Apply(Func<int,int>,int)\", [IlMakeClosure(IlLifted([\"v\"], { IlReturn(IlBin(AddNum, IlVar(\"v\"), IlCellVar(\"x\"))) })), IlLit(Int, 1)]), \"int\"); IlReturn(IlBin(AddNum, IlCellVar(\"x\"), IlVar(\"<t0>\"))) }", Body(Functions, "OnlyRead"));
     }
 
     // The body of a function value is ordered as a body: its temporaries are its own statements, numbered on from those of the body around it
     [Fact]
     public void TheBodyOfAFunctionValue_IsOrderedAsABody()
     {
-        Assert.Equal("{ IlLocal(\"g\", IlClosure([\"v\"], { IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"<t1>\", IlDynCall(IlNonNull(IlVar(\"f\")), [IlVar(\"<t0>\")]), \"int\"); IlTemp(\"<t2>\", IlCall(\"IntDiv\", [IlVar(\"<t1>\"), IlVar(\"v\")]), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"v\"), IlVar(\"<t2>\"))) }, null), \"System.Func<int, int>\"); IlReturn(IlDynCall(IlNonNull(IlVar(\"g\")), [IlLit(Int, 2)])) }", Body(Functions, "Inside"));
+        Assert.Equal("{ IlCellLocal(\"f\", IlVar(\"f\"), \"System.Func<int, int>\"); IlLocal(\"g\", IlMakeClosure(IlLifted([\"v\"], { IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"<t1>\", IlDynCall(IlNonNull(IlCellVar(\"f\")), [IlVar(\"<t0>\")]), \"int\"); IlTemp(\"<t2>\", IlCall(\"IntDiv\", [IlVar(\"<t1>\"), IlVar(\"v\")]), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"v\"), IlVar(\"<t2>\"))) })), \"System.Func<int, int>\"); IlReturn(IlDynCall(IlNonNull(IlVar(\"g\")), [IlLit(Int, 2)])) }", Body(Functions, "Inside"));
     }
 
     // A built-in that calls a function it is given checks the function where it is given. A function made in place is never null
     [Fact]
     public void AFunctionGivenToABuiltin_IsCheckedWhereItIsGiven()
     {
-        InOrder(Body(Functions, "Given"), "IlCallStat(IlCall(\"ListSortBy\", [IlVar(\"l\"), IlClosure([\"a\", \"b\"], null, IlBin(Sub, IlVar(\"b\"), IlVar(\"a\")))]))",
-            "IlCallStat(IlCall(\"ListSortBy\", [IlVar(\"l\"), IlNonNull(IlVar(\"order\"))]))", "IlCall(\"ListFindIndex\", [IlVar(\"l\"), IlNonNull(IlVar(\"small\"))])", "IlCall(\"ListRemoveAll\", [IlVar(\"l\"), IlClosure([\"v\"]");
+        InOrder(Body(Functions, "Given"), "IlCallStat(IlCall(\"ListSortBy\", [IlVar(\"l\"), IlMakeClosure(IlLifted([\"a\", \"b\"], { IlReturn(IlBin(Sub, IlVar(\"b\"), IlVar(\"a\"))) }))]))",
+            "IlCallStat(IlCall(\"ListSortBy\", [IlVar(\"l\"), IlNonNull(IlVar(\"order\"))]))", "IlCall(\"ListFindIndex\", [IlVar(\"l\"), IlNonNull(IlVar(\"small\"))])", "IlCall(\"ListRemoveAll\", [IlVar(\"l\"), IlMakeClosure(IlLifted([\"v\"]");
     }
 
     // ---- Copies and elements of collections, foreach over sets and dictionaries, records, checked, do while, T? ----
@@ -1432,7 +1432,7 @@ public class BoundTreeTests
         }
         Assert.Equal("{ IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"<t0>\"), IlVar(\"<t1>\"))) }", inits["Count"]);
         Assert.Equal("{ IlLocal(\"<p0>\", IlNewList(\"int\"), \"System.Collections.Generic.List<int>\"); IlCallStat(IlCall(\"ListAdd\", [IlVar(\"<p0>\"), IlLit(Int, 1)])); IlCallStat(IlCall(\"ListAdd\", [IlVar(\"<p0>\"), IlLit(Int, 2)])); IlReturn(IlVar(\"<p0>\")) }", inits["Items"]);
-        Assert.Equal("{ IlReturn(IlClosure([\"v\"], null, IlBin(AddNum, IlVar(\"v\"), IlLit(Int, 1)))) }", inits["Inc"]);
+        Assert.Equal("{ IlReturn(IlMakeClosure(IlLifted([\"v\"], { IlReturn(IlBin(AddNum, IlVar(\"v\"), IlLit(Int, 1))) }))) }", inits["Inc"]);
         Assert.Equal("{ IlReturn(IlBin(Concat, IlLit(String, \"n\"), IlCall(\"IntToString\", [IlLit(Int, 1)]))) }", inits["Name"]);
         Assert.Equal("{ IlReturn(IlLit(Null, null)) }", inits["Next"]);
         Assert.Equal("", inits["A"]);
@@ -1451,7 +1451,7 @@ public class BoundTreeTests
             Console.WriteLine(x + twice(Q.Arg()));
             public static class Q { public static int Arg() { return 1; } }
             """);
-        InOrder(IlNodes.Dump(MethodOf(export, "TopLevel", "Main").Body), "IlLocal(\"x\", IlStaticCall(\"Q\", \"Arg()\", [])", "IlLocal(\"twice\", IlClosure([\"v\"]", "IlDynCall(IlNonNull(IlVar(\"twice\"))");
+        InOrder(IlNodes.Dump(MethodOf(export, "TopLevel", "Main").Body), "IlCellLocal(\"x\", IlStaticCall(\"Q\", \"Arg()\", [])", "IlLocal(\"twice\", IlMakeClosure(IlLifted([\"v\"]", "IlDynCall(IlNonNull(IlVar(\"twice\"))");
     }
 
     // ---- Structs: places, copies, and the order of the operands of a place ----
@@ -1566,7 +1566,7 @@ public class BoundTreeTests
     public void AnElementTheRuntimePasses_IsCopiedWhereTheBodyStarts()
     {
         Assert.Equal("{ IlLocal(\"n\", IlLit(Int, 0), \"int\"); IlScope({ IlLocal(\"<p0>\", IlVar(\"l\"), \"System.Collections.Generic.List<V>\"); IlLocal(\"<p1>\", IlLen(IlVar(\"<p0>\")), \"int\"); IlLocal(\"<p2>\", IlCall(\"ListVersion\", [IlVar(\"<p0>\")]), \"int\"); IlLocal(\"<p3>\", IlLit(Int, 0), \"int\"); IlLoop(L0, { IlIf([(IlUn(Not, IlBin(Lt, IlVar(\"<p3>\"), IlVar(\"<p1>\"))), { IlLeave(L0) })], null); IlLocal(\"v\", IlStructCopy(IlCall(\"ListGet\", [IlVar(\"<p0>\"), IlVar(\"<p3>\")]), False), \"V\"); IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlField(IlVar(\"v\"), \"X\"))); IlAssign(IlVar(\"<p3>\"), IlBin(AddNum, IlVar(\"<p3>\"), IlLit(Int, 1))); IlCallStat(IlCall(\"ListCheck\", [IlVar(\"<p0>\"), IlVar(\"<p2>\"), IlVar(\"<p1>\")])) }) }); IlReturn(IlVar(\"n\")) }", Body(Structs, "Loop"));
-        Assert.Contains("IlClosure([\"v\"], { IlAssign(IlVar(\"v\"), IlStructCopy(IlVar(\"v\"), False)); IlReturn(IlField(IlVar(\"v\"), \"X\")) }, null)", Body(Structs, "Fn"));
+        Assert.Contains("IlMakeClosure(IlLifted([\"v\"], { IlAssign(IlVar(\"v\"), IlStructCopy(IlVar(\"v\"), False)); IlReturn(IlField(IlVar(\"v\"), \"X\")) }))", Body(Structs, "Fn"));
     }
 
     // ---- Generic bodies: type parameters, type arguments, default values ----

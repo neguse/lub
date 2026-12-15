@@ -101,10 +101,13 @@ public class IlOrderCheckTests
     {
         var good = new IlBlock(new List<IlStat> { Return(Call("F")) });
         var bad = new IlBlock(new List<IlStat> { Return(Add(Call("F"), A)) });
-        Assert.Empty(Found(new IlLocal("f", new IlClosure(0, new List<string>(), good, null, new List<string>(), null, null), null, null)));
-        Assert.Single(Found(new IlLocal("f", new IlClosure(0, new List<string>(), bad, null, new List<string>(), null, null), null, null)));
-        Assert.Empty(Found(new IlLocal("f", new IlClosure(0, new List<string>(), null, Call("F"), new List<string>(), null, null), null, null)));
-        Assert.Single(Found(new IlLocal("f", new IlClosure(0, new List<string>(), null, Add(Call("F"), A), new List<string>(), null, null), null, null)));
+        Assert.Empty(Found(new IlLocal("f", Closure(good), null, null)));
+        Assert.Single(Found(new IlLocal("f", Closure(bad), null, null)));
+    }
+
+    private static IlMakeClosure Closure(IlBlock body)
+    {
+        return new IlMakeClosure(new IlLifted(0, new List<string>(), new List<string>(), body), new List<string>(), null, null);
     }
 
     // The check of a receiver is the operation's own: the receiver and the arguments do nothing

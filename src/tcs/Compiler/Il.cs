@@ -231,11 +231,16 @@ public enum IlPrimType
 // Primitive type test of the value inside an object
 public record IlIsPrimType(IlExpr E, IlPrimType Type, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// Closure. Either ExprBody or Body. An expression body declares no variable: a body that does is a Body with the locals.
-// Ordinal is the number of the closure among those of the body it is written in, in the order they are written (a closure inside it counts in its own body):
-// with the identity of that body, it is the identity of the function.
-// Free is the names of the variables it captures from outside (Compiler/IlCaptures.cs makes the closure with them)
-public record IlClosure(int Ordinal, List<string> Params, IlBlock? Body, IlExpr? ExprBody, List<string> Free, IlType? Ty, IlPos? Origin) : IlExpr;
+// A function lifted out of a body (Compiler/ClosureConversion.cs): a function value written in it, or one the IL makes for it (an equality, a comparison,
+// a method taken as a delegate of a wider result). Ordinal is its number among the function values of the function it is made in: with the identity of that
+// function, the identity of this one. Captures are the cells it captures, in the order its closure (IlMakeClosure) passes them
+public record IlLifted(int Ordinal, List<string> Params, List<string> Captures, IlBlock Body);
+
+// A function value: the closure of the lifted function Fn over the cells of this function named by Cells, in the order of Fn.Captures. Making it runs nothing
+public record IlMakeClosure(IlLifted Fn, List<string> Cells, IlType? Ty, IlPos? Origin) : IlExpr;
+
+// The variable a captured local is: the content of the cell Name, one this function declares (IlCellLocal) or one it captures. A place: it is read, and written
+public record IlCellVar(string Name, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Method group of a static method (conversion to a delegate)
 public record IlMethodGroup(IlRef Method, IlType? Ty, IlPos? Origin) : IlExpr;
@@ -313,6 +318,9 @@ public record IlBlock(List<IlStat> Stats);
 
 // Variable introduction. Type is the declared type (set even when there is an Init)
 public record IlLocal(string Name, IlExpr? Init, IlType? Type, IlPos? Origin) : IlStat;
+
+// The declaration of a captured local: a new cell Name with the value of Init (the default value of Type without one). Each time it runs it makes a new cell
+public record IlCellLocal(string Name, IlExpr? Init, IlType? Type, IlPos? Origin) : IlStat;
 
 // A temporary: a variable that has the value of Init and is read exactly once, by a statement after this one in the same block.
 // The order pass makes it for the value of an operation that is not the whole value of a statement

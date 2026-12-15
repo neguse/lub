@@ -26,9 +26,9 @@ for m in re.finditer(r'^public record (\w+)\((.*)\)(?: : (\w+))?;', src, re.M):
     for p in [x.strip() for x in params.split(',') if x.strip()]:
         typ, fname = p.rsplit(' ', 1)
         # Ty is not part of the text (the fingerprint of a lambda body does not change with it) and is not a child.
-        # Free follows from the body, so it is not part of the text either. Ordinal is where a closure is among those of its body, not what it is:
+        # Captures (and the Cells a closure passes them from) follow from the body, so they are not part of the text either. Ordinal is where a closure is among those of its body, not what it is:
         # the fingerprint of a closure, and of a closure around it, stays the same when another closure is written before it
-        if fname == 'Origin' or fname == 'Ty' or fname == 'Free' or fname == 'Ordinal':
+        if fname == 'Origin' or fname == 'Ty' or fname == 'Captures' or fname == 'Cells' or fname == 'Ordinal':
             continue
         fields.append((typ, fname))
     records.append((name, fields))
@@ -38,7 +38,7 @@ for m in re.finditer(r'^public enum (\w+)\s*\{(.*?)\}', src, re.M | re.S):
     body = re.sub(r'//.*', '', m.group(2))
     enums[m.group(1)] = [x.strip() for x in body.replace('\n', ' ').split(',') if x.strip()]
 
-NODE = {'IlExpr', 'IlStat', 'IlBlock'}
+NODE = {'IlExpr', 'IlStat', 'IlBlock', 'IlLifted'}
 # The records a body is mostly made of. Children tests these first, in this order, and then the others in the order they are declared:
 # a node is found by testing one record after another, and most nodes are one of these
 COMMON = ['IlVar', 'IlLit', 'IlBin', 'IlField', 'IlNonNull', 'IlBlock', 'IlLocal', 'IlInvoke', 'IlCall', 'IlReturn', 'IlIf', 'IlAssign', 'IlCallStat', 'IlStaticCall']

@@ -89,6 +89,11 @@ public sealed class IlGen
             var type = decl.DeclaredType.Kind == TypeKind.Double || decl.DeclaredType.Kind == TypeKind.Rune ? _il.ValueType(decl.DeclaredType) : _il.Type(decl.DeclaredType);
             return new IlLocal(decl.Local.IlName, decl.Init != null ? Expr(decl.Init) : null, type, At(decl.Pos));
         }
+        if (s is BoundCellDecl cell)
+        {
+            var type = cell.DeclaredType.Kind == TypeKind.Double || cell.DeclaredType.Kind == TypeKind.Rune ? _il.ValueType(cell.DeclaredType) : _il.Type(cell.DeclaredType);
+            return new IlCellLocal(cell.Local.IlName, cell.Init != null ? Expr(cell.Init) : null, type, At(cell.Pos));
+        }
         if (s is BoundExprStat stat)
         {
             if (stat.E is BoundOutCall dropped) return OutCall(null, dropped, At(stat.Pos));
@@ -155,35 +160,35 @@ public sealed class IlGen
         return new IlIf(arms, otherwise, At(first.Pos));
     }
 
-    // A closure has its body as an expression when the body is one: the return of a value, or one call whose value is dropped.
-    // The names it captures are found on the IL (IlCaptures)
-    private IlExpr Lambda(BoundLambda function)
+    // The functions lifted out of the body, by the function value each is lifted from
+    private readonly Dictionary<LambdaSym, IlLifted> _lifted = new Dictionary<LambdaSym, IlLifted>();
+    // The number the next function value the IL makes for the function being built takes (after those written in it)
+    private int _nextLambda;
+
+    /// <summary>closure conversion が出した関数の列 (先頭が本体、残りは内側が先の持ち上げた関数値) の IL。本体の block を返し、持ち上げた関数は
+    /// それを作る IlMakeClosure が指す。</summary>
+    public IlBlock Function(List<LoweredFunction> functions)
     {
-        var parameters = new List<string>();
-        foreach (var p in function.Params) parameters.Add(p.IlName);
-        // The IL numbers its closures in the order it makes them, the ones it makes for a method as a function value among them:
-        // the number of a closure is not the number of its function value in the bound tree (LambdaSym.Ordinal)
-        int ordinal = NextClosure();
-        // The closures written inside this one are numbered in its body
-        int outer = _closures;
-        _closures = 0;
-        IlExpr made;
-        var only = function.Body.Stats.Count == 1 ? function.Body.Stats[0] : null;
-        if (only is BoundReturn ret && ret.Value != null) made = IlCaptures.Closure(ordinal, parameters, null, Expr(ret.Value), null, null);
-        else if (only is BoundExprStat stat && !(stat.E is BoundAssign) && !(stat.E is BoundSet) && !(stat.E is BoundOutCall)) made = IlCaptures.Closure(ordinal, parameters, null, Expr(stat.E), null, null);
-        else made = IlCaptures.Closure(ordinal, parameters, Block(function.Body), null, null, null);
-        _closures = outer;
-        return made;
+        for (int i = 1; i < functions.Count; i++)
+        {
+            var f = functions[i];
+            _nextLambda = f.NextLambda;
+            var parameters = new List<string>();
+            foreach (var p in f.Params) parameters.Add(p.IlName);
+            var captures = new List<string>();
+            foreach (var c in f.Captures) captures.Add(c.IlName);
+            _lifted[f.Lambda!] = new IlLifted(f.Lambda!.Ordinal, parameters, captures, Block(f.Body));
+        }
+        _nextLambda = functions[0].NextLambda;
+        return Block(functions[0].Body);
     }
 
-    // The closures made so far in the body being built (IlClosure.Ordinal)
-    private int _closures;
-
-    private int NextClosure()
+    // A function value the IL makes (it captures nothing): the closure of a function lifted with the next number of the function being built
+    private IlExpr Made(List<string> parameters, IlBlock body, IlType? type)
     {
-        int ordinal = _closures;
-        _closures++;
-        return ordinal;
+        var fn = new IlLifted(_nextLambda, parameters, new List<string>(), body);
+        _nextLambda++;
+        return new IlMakeClosure(fn, new List<string>(), type, null);
     }
 
     private IlExpr Expr(BoundExpr e)
@@ -288,7 +293,13 @@ public sealed class IlGen
             return new IlDynCall(Expr(invoke.Callee), args, null, null);
         }
         if (e is BoundMethodGroup group) return MethodGroupAs(group.Method, group.Type, new IlMethodGroup(il.Method(group.Method), null, null));
-        if (e is BoundLambda function) return Lambda(function);
+        if (e is BoundMakeClosure closure)
+        {
+            var cells = new List<string>();
+            foreach (var c in closure.Cells) cells.Add(c.IlName);
+            return new IlMakeClosure(_lifted[closure.Lambda], cells, null, null);
+        }
+        if (e is CellPlace cell) return new IlCellVar(cell.Local.IlName, il.ValueType(cell.Type), null);
         // An element of an array (the elements of the other collections are runtime operations, BoundOp)
         if (e is ElementPlace element) return IlTyping.Index(Expr(element.Recv), Expr(element.Index), null);
         if (e is BoundBuiltinMember member) return BuiltinMember(member.Member, member.Recv.Type, Expr(member.Recv))!;
@@ -429,7 +440,7 @@ public sealed class IlGen
         var parameters = new List<string>();
         parameters.Add(Names.Temp("x"));
         parameters.Add(Names.Temp("y"));
-        return IlCaptures.Closure(NextClosure(), parameters, Equality.Function(t, _il), null, function, null);
+        return Made(parameters, Equality.Function(t, _il), function);
     }
 
     private static bool IsFloating(TypeSym t)
@@ -663,7 +674,9 @@ public sealed class IlGen
         comparison.Args.Add(elemType);
         comparison.Args.Add(elemType);
         comparison.Ret = IlType.Int;
-        return new IlCall(BuiltinOp.ListSortBy, Two(args[0], IlCaptures.Closure(NextClosure(), parameters, null, compare, comparison, null)), null, null);
+        var returned = new List<IlStat>();
+        returned.Add(new IlReturn(compare, null));
+        return new IlCall(BuiltinOp.ListSortBy, Two(args[0], Made(parameters, new IlBlock(returned), comparison)), null, null);
     }
 
     // The IL of a call of a method that gives a second value through an out parameter (Builtins.HasOut), the call of an IlCallOut whose targets are [found, value]:
@@ -755,7 +768,7 @@ public sealed class IlGen
     private IlExpr UpcastTo(TypeSym? type, IlExpr built)
     {
         if (built.Ty == null || !HasValueType(type)) return built;
-        if (built is IlClosure || built is IlMethodGroup) return built;
+        if (built is IlMakeClosure || built is IlMethodGroup) return built;
         var target = WithoutAnnotation(_il.ValueType(type!));
         if (target.Kind != IlTypeKind.Object && target.Kind != IlTypeKind.Interface && target.Kind != IlTypeKind.HostInterface && target.Kind != IlTypeKind.Class) return built;
         var source = WithoutAnnotation(built.Ty);
@@ -955,7 +968,7 @@ public sealed class IlGen
         var body = new List<IlStat>();
         body.Add(new IlTemp(Names.Temp("r"), call, call.Ty!, null));
         body.Add(new IlReturn(new IlUpcast(new IlVar(Names.Temp("r"), call.Ty, null), WithoutAnnotation(_il.ValueType(target.Ret)), null), null));
-        return IlCaptures.Closure(NextClosure(), parameters, new IlBlock(body), null, null, null);
+        return Made(parameters, new IlBlock(body), null);
     }
 
 

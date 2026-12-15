@@ -332,20 +332,15 @@ public class IlTypeCheckTests
         Assert.Empty(IlTypeCheck.Violations(program));
     }
 
-    // A return inside a closure gives its value to that one
+    // A return inside a lifted function gives its value to that one
     [Fact]
     public void ReturnInsideAClosureIsCheckedAgainstThatOne()
     {
         var func = new IlType(IlTypeKind.Func, "Func<object>");
         func.Ret = ObjectType;
         var body = new IlBlock(new List<IlStat> { new IlReturn(IlLiterals.Int(1), null) });
-        var closure = new IlClosure(0, new List<string>(), body, null, new List<string>(), func, null);
+        var closure = new IlMakeClosure(new IlLifted(0, new List<string>(), new List<string>(), body), new List<string>(), func, null);
         var program = ProgramDeclaring(new IlLocal("f", closure, func, null));
-        program.Classes[0].Methods[0].ReturnType = IlType.Int;
-        AssertOnePlace(program, "int goes to a place of object");
-
-        var expression = new IlClosure(0, new List<string>(), null, IlLiterals.Int(1), new List<string>(), func, null);
-        program = ProgramDeclaring(new IlLocal("f", expression, func, null));
         program.Classes[0].Methods[0].ReturnType = IlType.Int;
         AssertOnePlace(program, "int goes to a place of object");
     }
