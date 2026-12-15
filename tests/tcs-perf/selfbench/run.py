@@ -23,6 +23,7 @@ Usage:
   python3 tests/tcs-perf/selfbench/run.py --base origin/master --tasks vm --modes c,vm --runs 0  # deterministic metrics only (CI)
 --base-results <file> reads/writes the base measurement results: if the file exists, it is used without building or measuring base; otherwise base is measured and the file is written.
 The base measurement depends only on the base tree and toolchain, so CI caches the file keyed on them. Times cannot be compared, so this is usable only with --runs 0.
+--base-only measures base alone and writes --base-results, for the later runs that have that tree as their base. base is measured as in a comparison (from a worktree), because the output and the counts depend on the path of the input.
 With --base, the input is the source of the base tree (to give both compilers the same input).
 """
 
@@ -207,10 +208,13 @@ def main():
     ap.add_argument("--tasks", default="vm,c")
     ap.add_argument("--modes", default="c,dotnet", help="tcs を動かす実行モード (c, dotnet, vm)")
     ap.add_argument("--base-results", help="base の測定の結果の JSON (あれば読み、無ければ書く)")
+    ap.add_argument("--base-only", action="store_true", help="base だけを測って --base-results に書く")
     ap.add_argument("-o", "--out", help="結果の JSON")
     args = ap.parse_args()
     if args.base_results and (not args.base or args.runs):
         raise SystemExit("--base-results は --base と --runs 0 のときだけ使える")
+    if args.base_only and not args.base_results:
+        raise SystemExit("--base-only は --base-results と使う")
     base_cached = None
     if args.base_results and Path(args.base_results).exists():
         base_cached = json.loads(Path(args.base_results).read_text())
@@ -221,6 +225,8 @@ def main():
         base_tree = work / "base-tree"
         sh(["git", "-C", str(ROOT), "worktree", "add", "--detach", str(base_tree), args.base])
         trees.insert(0, Tcs("base", base_tree, work / "base"))
+        if args.base_only:
+            trees.pop()
     # A cached base is neither built nor measured (the base tree is used as the input source)
     measured = [t for t in trees if not (t.name == "base" and base_cached is not None)]
     try:
@@ -273,6 +279,9 @@ def main():
 
     if args.base_results and base_cached is None:
         Path(args.base_results).write_text(json.dumps(results["base"], indent=1) + "\n")
+    if args.base_only:
+        shutil.rmtree(work, ignore_errors=True)
+        return
 
     failures = []
     lines = []

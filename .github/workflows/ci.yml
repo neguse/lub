@@ -901,7 +901,8 @@ jobs:
         with:
           global-json-file: global.json
 
-      # The base measurement depends only on the base tree and the toolchain (the runner image), so the result is cached with them as the key
+      # The base measurement depends only on the base tree and the toolchain (the runner image), so the result is cached with them as the key.
+      # A PR cannot read the cache of another PR: the entry it reads for a base on master is the one tcs-selfbench-base saved
       - name: Base of the comparison
         id: base
         env:
@@ -931,6 +932,42 @@ jobs:
         with:
           name: tcs-selfbench-results
           path: selfbench.json
+
+  # The measurement of the master tree as a base, saved where every PR can read it (master's cache scope): the PRs based on this tree, and the next push, compare with it without measuring the base again.
+  # The key is the one tcs-selfbench reads. Not part of the gate: when this fails or has not finished, tcs-selfbench measures the base itself.
+  tcs-selfbench-base:
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Key of the tree
+        id: base
+        run: |
+          echo "tree=$(git rev-parse "HEAD^{tree}")" >> "$GITHUB_OUTPUT"
+          echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the base results
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: selfbench-base.json
+          key: selfbench-base-vm-c-vm-${{ steps.base.outputs.tree }}-${{ steps.base.outputs.image }}
+
+      - name: Install valgrind
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: ./.github/actions/apt-install
+        with:
+          packages: valgrind
+
+      - name: Measure
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: python3 tests/tcs-perf/selfbench/run.py --base HEAD --base-only --tasks vm --modes c,vm --runs 0 --base-results selfbench-base.json
 
   # Build the release bundle per target every time, and in a location where only the bundle is extracted, export and check the template, then open and run it in lider.
   # Build lub, tcs (tcs converted to C by tcs2c; also checks that it gives the same output as the .NET tcs), lub-gen, and the lider player on that target, and pack them together with the OS-independent parts (kit-common) built by web-build.
