@@ -84,7 +84,8 @@ def find_text(paths, pattern):
 def test_methods():
     out = set()
     for directory, _, names in os.walk(os.path.join(ROOT, "tests")):
-        if "/obj" not in directory and "/bin" not in directory:
+        parts = os.path.relpath(directory, ROOT).split(os.sep)
+        if "obj" not in parts and "bin" not in parts:
             for n in names:
                 if n.endswith(".cs"):
                     out |= set(re.findall(r"\bvoid\s+(\w+)\s*\(", read(os.path.join(directory, n))))
