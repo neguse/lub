@@ -117,18 +117,14 @@ public enum Reason
     SelfHost,
 }
 
-/// <summary>表の断る行が、断った形について言うこと: 診断の code と message、理由、その形を持てない出力。
-/// Undeclared は、断った形が宣言するもの (型、member、基底、operator、params の展開形、pattern の変数、定数の値) を symbol table に置かずに先へ進むこと。</summary>
-public sealed record Refusal(string Code, string Message, Reason Reason, Outputs Blocks, bool Undeclared)
+/// <summary>表の断る行が、断った形について言うこと: 診断の code と message、理由、その形を持てない出力。</summary>
+public sealed record Refusal(string Code, string Message, Reason Reason, Outputs Blocks)
 {
     /// <summary>受理する言語に無い構文 (TCS1001)。</summary>
-    public static Refusal Syntax(string what, Reason reason, Outputs blocks = Outputs.Both) => new Refusal("TCS1001", "unsupported syntax: " + what, reason, blocks, false);
-
-    /// <summary>受理する言語に無い構文 (TCS1001) のうち、宣言するものを symbol table に置かない形。</summary>
-    public static Refusal Declaration(string what, Reason reason) => new Refusal("TCS1001", "unsupported syntax: " + what, reason, Outputs.Both, true);
+    public static Refusal Syntax(string what, Reason reason, Outputs blocks = Outputs.Both) => new Refusal("TCS1001", "unsupported syntax: " + what, reason, blocks);
 
     /// <summary>runtime に無い library の型と member (TCS1002)。</summary>
-    public static Refusal Api(string what, Reason reason) => new Refusal("TCS1002", "unsupported API: " + what, reason, Outputs.Both, false);
+    public static Refusal Api(string what, Reason reason) => new Refusal("TCS1002", "unsupported API: " + what, reason, Outputs.Both);
 }
 
 public sealed class Diagnostic

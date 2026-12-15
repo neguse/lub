@@ -611,7 +611,7 @@ PREDICATES = [
     ("diagnostics-sorted", "診断は code と位置を持ち、(file、位置、code、message) の順に並び、重複は session が 1 度だけ除く", False,
      lambda: find(ALL_CS, r"\bDiagnostic\.Plain\(|\b(_tupleArityReported|_keyReported|DoubleReportedOnLineOf|Reported)\b")
      + test_named("Diagnostics_AreSortedByFileStartCodeAndMessage_AndDeduplicated")),
-    ("no-cascade-suppression", "TCS の診断を CS の error で隠さず、cascade の抑止を持たない (先の error だけが原因の診断は生まれない)", False,
+    ("no-cascade-suppression", "TCS の診断を CS の error で隠さず、cascade の抑止を持たない (先の error だけが原因の診断は生まれない)", True,
      lambda: find(ALL_CS, r"\b(IsCascadeError|DropCSharpErrorsFrom|HasSubsetError|HasSyntaxError)\b|StartsWith\(\"CS\"\)", strings=True)
      + test_named("ADiagnosticOnlyAnEarlierErrorCaused_DoesNotExist")),
     ("no-reasonless-rows", "理由の無くなった制約 (abstract class、record class の member、generic の static、new の無い配列の初期化子、"

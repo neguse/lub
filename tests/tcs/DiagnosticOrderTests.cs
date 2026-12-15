@@ -266,6 +266,207 @@ public class DiagnosticOrderTests
             """,
             ["(7,9): error CS1525: Invalid expression term 'return'"]
         },
+        // A refused declaration still declares what it declares. The parts of a partial type are one type: a member of one part is named in another
+        {
+            """
+            partial class P
+            {
+                public static int Run() => Twice(Count);
+            }
+            partial class P
+            {
+                static int Count = 2;
+                static int Twice(int n) => n * 2;
+            }
+            """,
+            [
+                "(1,1): error TCS1001: unsupported syntax: PartialTypeDeclaration",
+                "(5,1): error TCS1001: unsupported syntax: PartialTypeDeclaration",
+            ]
+        },
+        // The top-level statements are a part of the partial type Program
+        {
+            """
+            System.Console.WriteLine(Twice(Count));
+            partial class Program
+            {
+                static int Count = 2;
+                static int Twice(int n) => n * 2;
+            }
+            """,
+            ["(2,1): error TCS1001: unsupported syntax: PartialTypeDeclaration"]
+        },
+        // A type with a refused base: what C# finds through the base (a member, the conversion to the base, the implementation of an interface member,
+        // the enumerator, an object initializer of a base member) is an error that is not reported
+        {
+            """
+            using System.Collections.Generic;
+            public interface IShape { int Area(); }
+            public class Base : IShape { public int Size; public int Area() => Size; }
+            public class Derived : Base, IShape
+            {
+                public int Twice() => Size * 2;
+            }
+            public class Items : List<int>
+            {
+                public int Sum() { int s = 0; foreach (var i in this) s += i; return s + Count; }
+            }
+            public static class P
+            {
+                public static int Run()
+                {
+                    Base b = new Derived { Size = 3 };
+                    var d = (Derived)b;
+                    return d.Area() + d.Twice() + d.Size;
+                }
+            }
+            """,
+            [
+                "(4,24): error TCS1001: unsupported syntax: ClassInheritance(Base)",
+                "(8,22): error TCS1001: unsupported syntax: ClassInheritance(System.Collections.Generic.List<int>)",
+            ]
+        },
+        // A call that only the expanded form of a refused params parameter applies to
+        {
+            """
+            public static class P
+            {
+                static int Sum(params int[] xs) => xs.Length;
+                public static int Run() => Sum(1, 2, 3) + Sum();
+            }
+            """,
+            ["(3,20): error TCS1001: unsupported syntax: ParamsParameter"]
+        },
+        // A type parameter of the generic type a refused nested type is nested in is an error type in it
+        {
+            "public class G<T> { public class Inner { public T Value; } }",
+            ["(1,21): error TCS1001: unsupported syntax: NestedTypeInGenericType"]
+        },
+        // A constant as a refused double has no value: the relational patterns of it are not reported
+        {
+            """
+            public static class P
+            {
+                public static string Classify(double d) => d switch { < -4.0 => "low", > 10 => "high", _ => "ok" };
+            }
+            """,
+            [
+                "(3,35): error TCS1001: unsupported syntax: DoubleType (numbers are int and float)",
+                "(3,62): error TCS1001: unsupported syntax: DoubleLiteral (write a float literal with the f suffix)",
+            ]
+        },
+        // The variables a refused list or tuple pattern declares are locals of an error type
+        {
+            """
+            using System.Collections.Generic;
+            public static class P
+            {
+                public static int Run(List<int> xs, (int, int) t)
+                {
+                    if (xs is [_, var second, ..]) return second;
+                    if (t is (var a, var b)) return a + b;
+                    return 0;
+                }
+            }
+            """,
+            [
+                "(6,19): error TCS1001: unsupported syntax: ListPattern",
+                "(7,18): error TCS1001: unsupported syntax: TuplePattern",
+            ]
+        },
+        // A refused event and a refused indexer declare their members, of an error type: their uses, and the implementations of an interface's, report nothing more
+        {
+            """
+            public delegate void Handler(int x);
+            public interface INotify { event Handler Changed; int this[int i] { get; } }
+            public class Model : INotify
+            {
+                public event Handler Changed;
+                public int this[int i] => i;
+                public void Touch() { Changed?.Invoke(1); }
+            }
+            public class Other : INotify
+            {
+                event Handler INotify.Changed { add { } remove { } }
+                int INotify.this[int i] => i;
+            }
+            public static class P
+            {
+                public static int Run(Model m, INotify n)
+                {
+                    m.Changed += x => { };
+                    n.Changed -= null;
+                    return m[1] + n[2];
+                }
+            }
+            """,
+            [
+                "(1,8): error TCS1001: unsupported syntax: DelegateDeclaration",
+                "(2,28): error TCS1001: unsupported syntax: EventDeclaration",
+                "(2,55): error TCS1001: unsupported syntax: member: IndexerDeclaration",
+                "(5,5): error TCS1001: unsupported syntax: EventDeclaration",
+                "(6,16): error TCS1001: unsupported syntax: member: IndexerDeclaration",
+                "(11,5): error TCS1001: unsupported syntax: EventDeclaration",
+                "(12,9): error TCS1001: unsupported syntax: ExplicitInterfaceImplementation",
+            ]
+        },
+        // A refused conversion operator, indexer and operator, and an operator of an interface (of a constraint), declare their members: what they give is an error
+        {
+            """
+            public struct Meters
+            {
+                public int Value;
+                public static implicit operator Meters(int v) => new Meters { Value = v };
+                public int this[int i] => Value;
+                public static Meters operator ++(Meters m) => m;
+            }
+            public interface IAdd<T> where T : IAdd<T> { static abstract T operator +(T a, T b); }
+            public static class P
+            {
+                public static int Run()
+                {
+                    Meters m = 5;
+                    m++;
+                    return m[0];
+                }
+                static U Sum<U>(U a, U b) where U : IAdd<U> => a + b;
+            }
+            """,
+            [
+                "(4,5): error TCS1001: unsupported syntax: ConversionOperatorDeclaration",
+                "(5,16): error TCS1001: unsupported syntax: StructMember(IndexerDeclaration)",
+                "(6,5): error TCS1001: unsupported syntax: OperatorDeclaration(++)",
+                "(8,46): error TCS1001: unsupported syntax: InterfaceOperatorDeclaration",
+            ]
+        },
+        // A name qualified with a refused alias names what the alias target has, and `global::` names the type that a parameter of the name hides
+        {
+            """
+            using G = System.Collections.Generic;
+            public class A { public static int X; }
+            public static class P
+            {
+                public static int Run(int A)
+                {
+                    global::A.X += A;
+                    G::List<int> xs = new G::List<int>();
+                    return xs.Count;
+                }
+            }
+            """,
+            ["(8,9): error TCS1001: unsupported syntax: AliasQualifiedName"]
+        },
+        // A type parameter of a refused explicit implementation has the constraints of the member it implements: its conversions are errors that are not reported
+        {
+            """
+            public interface I<Z> { void H<T>(T t) where T : Z; }
+            public class C : I<string>
+            {
+                void I<string>.H<T>(T t) { string s = t; }
+            }
+            """,
+            ["(4,10): error TCS1001: unsupported syntax: ExplicitInterfaceImplementation"]
+        },
     };
 
     [Theory]

@@ -154,7 +154,8 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
   - 宣言の全部に依るもの (interface の実装、record の Utf8Bytes、--ref の interface の overload) は、Declare が member を全部宣言した後に決める。GC.Collect() を呼ぶ Main を名指す所は、binder が body に書いた事実から assemble が決める
   - 診断を捨てる束縛 (overload 解決が lambda を試す束縛) では断らない
 - 先の error だけが原因の診断は作らない。束縛できなかった式の型は error 型で、error 型について表は何も報告しない (member、呼び出し、変換、値の置き場所、default)。型が error の場所への変換も node を持たないが報告しない。断った型 (多次元配列、要素が 8 以上の tuple) は error 型である。既定の実装を持つ interface の member は実装を求めず、明示的な実装 (`I.M`) は実装に数える
-  - 例外は、宣言するものを symbol table に置かずに断る行 (`Refusal.Declaration`: partial の別の部分、基底 class、operator、event、indexer、params の展開形、pattern の変数、double の定数の値など) である。この行があると、名前、member、overload、変換、interface の実装が C# と違って見つからないことがあるので、その C# の誤り (`Session.IsCascadeError`) を宣言と束縛の診断から除く
+  - 断った宣言も、宣言するものを symbol table に置く。partial な型のどの部分も 1 つの型の member と基底を宣言し (top-level の文は partial な `Program` の部分である)、断った event と indexer は型が error の member を、断った operator、変換の operator、`params` の parameter はその member と parameter を、断った list と tuple の pattern は型が error の変数を宣言する。generic な型の中の型では、外側の type parameter は error 型である
+  - 断った部分を通して C# が見つけるものは、表が見つけなくても報告しない error である: 断った基底を持つ型の member、名前、変換、演算子、添字、列挙子、interface の実装、変換の operator を宣言する型との変換、断った operator (interface の operator を含む) を宣言する型の演算、`params` の展開形だけが当てはまる呼び出し、double の定数を受ける relational pattern、明示的な実装の type parameter の変換
 
 ### 5.5 IL
 
