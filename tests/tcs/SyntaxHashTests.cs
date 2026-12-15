@@ -45,6 +45,11 @@ public class SyntaxHashTests
 
     // Forms the parser reads into nodes and the tables after it refuse: each is kept with its parts
     private const string RefusedForms = """
+        global using System.Text;
+        using L = System.Collections.Generic.List<int>;
+        public ref struct S { public int X; }
+        public delegate int D<T>(T x) where T : class;
+        public class F { ~F() { } static F() { } }
         public static class R
         {
             public static System.Collections.Generic.IEnumerable<int> Items(int n)
@@ -90,7 +95,7 @@ public class SyntaxHashTests
                 h = ref xs[1];
                 var i = stackalloc int[3] { 1, 2, 3 };
                 var j = stackalloc[] { 1 };
-                if (a is (1, Sum: var s) or [1, .., var last] || (a, b) is (+, )) return s + last;
+                if (a is (1, Sum: var s) or [1, .., var last] || (a, b) is (_, _)) return s + last;
                 ref int k = ref xs[0];
                 ref readonly int l = ref xs[1];
                 scoped ref int m = ref k;
@@ -166,8 +171,16 @@ public class SyntaxHashTests
     {
         var r = new List<string>();
         foreach (var d in f.Diagnostics) r.Add(d.Code);
-        foreach (var d in f.Refused) r.Add(d.Code);
         return r;
+    }
+
+    // The parser reads every form the tables after it refuse into a node within the tokens of its parent, and reports none of them: it reports only malformed text
+    [Fact]
+    public void TheParser_ReadsEveryFormTheTablesRefuse_AndReportsNothing()
+    {
+        var forms = Parse(RefusedForms);
+        Assert.Equal(new List<string>(), Codes(forms));
+        Assert.Equal("", SyntaxVerifier.Violation(forms.Root));
     }
 
     [Fact]

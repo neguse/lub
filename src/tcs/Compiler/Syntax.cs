@@ -470,16 +470,13 @@ public sealed class SyntaxFile
     public readonly List<MemberSyntax> Decls = new List<MemberSyntax>();
     // Malformed text, and what the lexer's tables do not have (directives, the values of literals)
     public readonly List<Diagnostic> Diagnostics;
-    // The forms the parser reads that the subset does not have. A --ref file is read for its declarations only, so the session reports none of them for one
-    public readonly List<Diagnostic> Refused;
 
-    public SyntaxFile(SourceFile source, TokenList tokens, CompilationUnitSyntax root, List<Diagnostic> diagnostics, List<Diagnostic> refused)
+    public SyntaxFile(SourceFile source, TokenList tokens, CompilationUnitSyntax root, List<Diagnostic> diagnostics)
     {
         Source = source;
         Tokens = tokens;
         Root = root;
         Diagnostics = diagnostics;
-        Refused = refused;
         AddDecls(root.Members);
     }
 

@@ -69,7 +69,7 @@ public class BinderPartsTests
             var tokens = Lexer.Tokens(file, diags);
             var e = new Parser(file, diags, tokens).Expression();
             Assert.Equal(0, diags.ErrorCount);
-            B.File = new SyntaxFile(file, tokens, new CompilationUnitSyntax(0, tokens.Count - 1, null, null, null), diags.Items, new List<Diagnostic>());
+            B.File = new SyntaxFile(file, tokens, new CompilationUnitSyntax(0, tokens.Count - 1, null, null, null), diags.Items);
             return e;
         }
 

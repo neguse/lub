@@ -4,13 +4,13 @@ using TinySystem.Text;
 namespace Tcs;
 
 // Recursive-descent parser. Errors are pushed as diagnostics and parsing continues (no exceptions).
-// A node is made once its children are read, from the index of its first token (first) to the token before the current one (Last)
+// A node is made once its children are read, from the index of its first token (first) to the token before the current one (Last).
+// Every form the parser can read is a node, and it reports only malformed text: what the subset leaves out is refused by the table of the layer that reads the node
+// (the declaration table, the binder's tables, the resolution of written types)
 public sealed class Parser
 {
     private readonly SourceFile _file;
     private readonly Diagnostics _diags;
-    // The forms of the text the subset does not have (SyntaxFile.Refused)
-    private readonly Diagnostics _refused = new Diagnostics();
     private readonly TokenList _t;
     private int _i;
     // The last token the parser reads: the End of the file, or the End of the interpolation hole being read
@@ -31,7 +31,7 @@ public sealed class Parser
         var diags = new Diagnostics();
         var p = new Parser(source, diags, Lexer.Tokens(source, diags));
         var root = p.CompilationUnit();
-        return new SyntaxFile(source, p._t, root, diags.Items, p._refused.Items);
+        return new SyntaxFile(source, p._t, root, diags.Items);
     }
 
     // ---- Token helpers ----
@@ -162,11 +162,6 @@ public sealed class Parser
     }
 
     private int _lastErrorPos = -1;
-
-    private void Unsupported(Refusal r, int pos)
-    {
-        _refused.Refuse(r, _file, pos);
-    }
 
     // The last token of the node being made: the token before the current one
     private int Last => _i - 1;

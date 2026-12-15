@@ -201,17 +201,12 @@ public sealed class Session
         ParsedFiles++;
     }
 
-    // A file the compile reads: its source and syntax, in the order of the files, and the diagnostics of its parse.
-    // A --ref file is read for its declarations only, so the forms of it the subset does not have are not reported
+    // A file the compile reads: its source and syntax, in the order of the files, and the diagnostics of its parse
     private static void Include(Compilation c, SyntaxFile f)
     {
         c.Files.Add(f.Source);
         c.Syntax.Add(f);
         foreach (var d in f.Diagnostics) c.Diags.Add(d);
-        if (!f.Source.IsRef)
-        {
-            foreach (var d in f.Refused) c.Diags.Add(d);
-        }
     }
 
     // Put the parsed trees into the compilation in the order: user sources, --ref, libraries.
