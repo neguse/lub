@@ -1335,6 +1335,8 @@ public sealed class CEmitter
             case IlIsType typeTest: return RenderIsType(typeTest);
             // C struct value assignment is already a copy, so IL copy points (il-spec §10) write the expression as is
             case IlStructCopy copy: return RenderExpr(copy.E);
+            // The variable a call runs on, as a value
+            case IlByRef variable: return RenderExpr(variable.Place);
             case IlCast cast: return RenderCast(cast);
             case IlNumericConvert convert: return RenderNumericConvert(convert);
             case IlRefCast refCast: return RenderRefCast(refCast);
@@ -1367,6 +1369,7 @@ public sealed class CEmitter
         {
             case IlLit literal: return TypeOfLiteral(literal);
             case IlVar variable: return Resolve(variable.Name).Type;
+            case IlByRef variable: return TypeOf(variable.Place);
         }
         Fail.Internal("expression without a type: " + IlNodes.Name(expr));
         return CType.Void;
@@ -3576,7 +3579,7 @@ public sealed class CEmitter
                 return "(" + RenderExpr(field.Recv) + ")->" + Names.CField(field.Field.Name);
             if (receiverType.Kind == CTypeKind.Kvp)
                 // struct value in a KeyValuePair (read only — C# rejects writes to kv.Value.F
-                // with CS1612, and IsStructPlace sends mutating methods to a copy)
+                // with CS1612, and a method of it runs on a copy: its receiver is no IlByRef)
                 return RenderField(field);
             Fail.Internal(
                 "unsupported struct place receiver: " + receiverType.Display());
@@ -3882,9 +3885,9 @@ public sealed class CEmitter
         // The method takes its receiver by address, with the heap object that holds it (NULL for one on the stack): a value that is no variable is copied into one
         var sb = new List<string>();
         var rendered = new List<string>();
-        if (IsStructPlace(args[0]))
+        if (args[0] is IlByRef variable)
         {
-            var place = RenderOwnedStructPlace(args[0], sb, out string? placeOwner);
+            var place = RenderOwnedStructPlace(variable.Place, sb, out string? placeOwner);
             rendered.Add("&" + place);
             rendered.Add(placeOwner != null ? placeOwner : "NULL");
         }
@@ -3900,23 +3903,6 @@ public sealed class CEmitter
         foreach (var o in outArguments) rendered.Add(o);
         sb.Add(Names.CMethod(st.Name, member) + "(" + string.Join(", ", rendered) + "); ");
         return "({ " + string.Join("", sb) + "})";
-    }
-
-    // A C# "variable" receiver (il-spec §10): local / parameter / field / array element
-    private bool IsStructPlace(IlExpr expr)
-    {
-        if (expr is IlVar v) return TryResolve(v.Name) != null;
-        if (expr is IlStaticField) return true;
-        if (expr is IlField f)
-        {
-            var kind = TypeOf(f.Recv).Kind;
-            // A field of an rvalue (property / call result) is part of a copy and not a place
-            if (kind == CTypeKind.StructVal) return IsStructPlace(f.Recv);
-            if (kind == CTypeKind.Ref) return true;
-            return false;
-        }
-        if (expr is IlIndex index) return index.PlusOne;
-        return false;
     }
 
     // ==== tcs2c/CEmitter.Records.cs ====

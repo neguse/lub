@@ -7,11 +7,13 @@ public class PlaceTests
 {
     private const string Program = """
         using System.Collections.Generic;
-        public struct S { public int X; public int Get() { return this.X; } }
-        public class C { public int Y; public int Get() { return this.Y; } }
+        public struct S { public int X; public int Get() { return this.X; } public void Inc() { X++; } }
+        public class C { public int Y; public S In; public readonly S Fixed; public int Get() { return this.Y; } }
         public static class P
         {
             public static int Elements(int[] a, List<int> l, Dictionary<int, int> d) { a[0] = 1; l[0] = 2; d[0] = 3; return a[0] + l[0] + d[0]; }
+            static S Make() { return new S(); }
+            public static void Calls(S s, S[] arr, C c) { s.Inc(); arr[0].Inc(); c.In.Inc(); Make().Inc(); c.Fixed.Inc(); }
             public static void Main() { }
         }
         """;
@@ -45,8 +47,21 @@ public class PlaceTests
     public void ThisOfAStruct_IsAPlace_AndThisOfAClassIsAValue()
     {
         var c = Bound(Program);
-        Assert.Contains(Nodes(Body(c, "S", "Get")), n => n is FieldPlace { Recv: ThisPlace });
+        Assert.Contains(Nodes(Body(c, "S", "Get")), n => n is StructFieldPlace { Recv: ThisPlace });
         Assert.Contains(Nodes(Body(c, "C", "Get")), n => n is FieldPlace { Recv: ThisValue });
+    }
+
+    // A method of a struct called on a variable runs on the variable (PlaceArg); one called on a value (the result of a call, a readonly field outside its constructor) runs on a copy
+    [Fact]
+    public void AMethodCalledOnAVariableOfAStruct_HasTheVariableAsAPlaceArg()
+    {
+        var receivers = Nodes(Body(Bound(Program), "P", "Calls")).OfType<BoundCall>().Where(call => call.Method.Name == "Inc").Select(call => call.Recv).ToList();
+        Assert.Equal(5, receivers.Count);
+        Assert.IsType<LocalPlace>(Assert.IsType<PlaceArg>(receivers[0]).Place);
+        Assert.IsType<ElementPlace>(Assert.IsType<PlaceArg>(receivers[1]).Place);
+        Assert.IsType<FieldPlace>(Assert.IsType<PlaceArg>(receivers[2]).Place);
+        Assert.IsType<BoundCall>(receivers[3]);
+        Assert.IsType<FieldPlace>(receivers[4]);
     }
 
     [Fact]

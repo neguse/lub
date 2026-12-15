@@ -561,11 +561,16 @@ public sealed class FunctionCompiler
         return -1;
     }
 
-    // The place among the pending temporaries of the one e reads (through a copy of a struct), or -1
+    // The place among the pending temporaries of the one e reads (through a copy of a struct, or as the variable a call runs on), or -1
     private int PendingRead(IlExpr e)
     {
         if (_pending.Count == 0) return -1;
-        while (e is IlStructCopy copy) e = copy.E;
+        while (true)
+        {
+            if (e is IlStructCopy copy) e = copy.E;
+            else if (e is IlByRef variable) e = variable.Place;
+            else break;
+        }
         return e is IlVar v ? PendingAt(v.Name) : -1;
     }
 
@@ -1512,6 +1517,8 @@ public sealed class FunctionCompiler
             Emit(Op.NNULL, v.Reg);
             return v;
         }
+        // The variable a call runs on, as a value: what it holds when the call runs
+        if (e is IlByRef variable) return Expr(variable.Place, dest, discard);
         if (e is IlLit lit)
         {
             var type = LitType(lit);
@@ -4093,9 +4100,10 @@ public sealed class FunctionCompiler
         }
         var selfType = VType.OfStruct(st);
         var recvExpr = call.Args[0];
-        // IlStructCopy is a call on a copy (implicit ToString, etc.). Not written back
+        // The call runs on a variable (IlByRef): it is read after the arguments and written back. A value, and a temporary that is read only here
+        // (it has no register yet: its value is made where it is read), go to the call as they are, and nothing is written back
         Place? place = null;
-        if (IsVariable(recvExpr)) place = PlaceOf(recvExpr);
+        if (recvExpr is IlByRef variable && !(variable.Place is IlVar held && Lookup(held.Name) == null)) place = PlaceOf(variable.Place);
         // In C#, a place receiver is passed by reference, so self's value is read after evaluating the arguments (if the arguments modify the element, the call uses the value after that)
         Val? selfVal = null;
         if (place == null) selfVal = ExprAs(call.Args[0], selfType);
@@ -4129,18 +4137,6 @@ public sealed class FunctionCompiler
         if (place != null) StorePlace(place, newSelf);
         var r = new Val(VType.Void, P5Regs.Range(rb, retLeaves));
         return extraRets == null && ret.Tag != VT.Void ? Typed(ret, r, dest) : r;
-    }
-
-    /// <summary>Whether it is a C# "variable" (il-spec §10: local / parameter / field / array element / this). List / Dictionary
-    /// indexers and call results are values (mutations of struct members are discarded).</summary>
-    private bool IsVariable(IlExpr e0)
-    {
-        var e = e0;
-        if (e is IlVar v) return Lookup(v.Name) != null;
-        if (e is IlStaticField) return true;
-        if (e is IlField f) return TypeOf(f.Recv).Tag == VT.Class || (TypeOf(f.Recv).IsAggregate && IsVariable(f.Recv));
-        if (e is IlIndex i) return TypeOf(i.Recv).Tag == VT.Array;
-        return false;
     }
 
     private Val Typed(VType t, Val raw, Val? dest)

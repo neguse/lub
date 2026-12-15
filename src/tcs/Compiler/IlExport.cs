@@ -734,9 +734,9 @@ public sealed class IlExporter
             _internal.Add("desugar: " + held);
             return null;
         }
-        var ordered = new Order(_function, body.ThisWrittenInExpression).Body(core);
+        var ordered = new Order(body.ThisWrittenInExpression).Body(core);
         if (!Verified(BoundStage.Ordered, ordered, BoundStage.Core, core) || !OrderHolds("order", ordered)) return null;
-        var copied = new Copy(_function).Body(ordered);
+        var copied = new Copy().Body(ordered);
         if (!Verified(BoundStage.Explicit, copied, BoundStage.Ordered, ordered) || !OrderHolds("copy", copied)) return null;
         return new IlGen(_il, body.File, body.Anchor).Block(copied);
     }

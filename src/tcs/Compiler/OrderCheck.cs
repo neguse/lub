@@ -82,7 +82,7 @@ public static class OrderCheck
         {
             while (e is BoundCopy copy) e = copy.E;
             // The read of a field of a struct that is in a variable reads the variable: the object it is in is checked by the read
-            if (e is FieldPlace part && part.Recv.Type.IsValueType)
+            if (e is StructFieldPlace part)
             {
                 Variable(part);
                 return;
@@ -112,7 +112,7 @@ public static class OrderCheck
             {
                 // A runtime operation finds a null receiver itself, but for a method of a Random, which is checked as one of the program is
                 if (builtin.Recv != null && builtin.Recv.Type.Kind == TypeKind.Random) Object(builtin.Recv);
-                else if (builtin.Recv != null && builtin.Recv.Type.IsValueType && builtin.Recv is Place on) Variable(on);
+                else if (builtin.Recv is PlaceArg on) Variable(on.Place);
                 else if (builtin.Recv != null) Own(builtin.Recv);
                 foreach (var a in builtin.Args) Own(a);
             }
@@ -125,16 +125,12 @@ public static class OrderCheck
             }
         }
 
-        // What an operation runs on: a variable of a struct (with its own checks), or an object it checks
+        // What an operation runs on: a variable of a struct (with its own checks), a value of one, or an object it checks
         private void Runs(BoundExpr recv)
         {
-            if (recv.Type.IsValueType)
-            {
-                if (recv is Place place) Variable(place);
-                else Nothing(recv);
-                return;
-            }
-            Object(recv);
+            if (recv is PlaceArg variable) Variable(variable.Place);
+            else if (recv.Type.IsValueType) Nothing(recv);
+            else Object(recv);
         }
 
         // An object an operation reads or runs on: checked (its check is the operation's own), or never null; a new one is made right before
@@ -163,18 +159,15 @@ public static class OrderCheck
         // A place an operation writes or runs on: the objects it is found through are checked, and the values that find it do nothing
         private void Variable(Place place)
         {
-            if (place is FieldPlace field)
+            if (place is StructFieldPlace part)
             {
-                if (field.Recv.Type.IsValueType && field.Recv is Place inner) Variable(inner);
-                else if (field.Recv.Type.IsValueType) Nothing(field.Recv);
-                else Object(field.Recv);
+                if (part.Recv is Place inner) Variable(inner);
+                else Nothing(part.Recv);
             }
+            else if (place is FieldPlace field) Object(field.Recv);
             else if (place is PropertyPlace property)
             {
-                if (property.Recv == null) return;
-                if (property.Recv.Type.IsValueType && property.Recv is Place inner) Variable(inner);
-                else if (property.Recv.Type.IsValueType) Nothing(property.Recv);
-                else Object(property.Recv);
+                if (property.Recv != null) Runs(property.Recv);
             }
             else if (place is ElementPlace element)
             {

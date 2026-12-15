@@ -40,6 +40,7 @@ public static class IlTyped
         if (e is IlUpcast nIlUpcast) return nIlUpcast with { Ty = ty };
         if (e is IlAs nIlAs) return nIlAs with { Ty = ty };
         if (e is IlStructCopy nIlStructCopy) return nIlStructCopy with { Ty = ty };
+        if (e is IlByRef nIlByRef) return nIlByRef with { Ty = ty };
         if (e is IlNullableWrap nIlNullableWrap) return nIlNullableWrap with { Ty = ty };
         if (e is IlNullableHasValue nIlNullableHasValue) return nIlNullableHasValue with { Ty = ty };
         if (e is IlNullableValue nIlNullableValue) return nIlNullableValue with { Ty = ty };
@@ -85,6 +86,7 @@ public static class IlTyped
         if (e is IlUpcast nIlUpcast) return nIlUpcast with { Origin = origin };
         if (e is IlAs nIlAs) return nIlAs with { Origin = origin };
         if (e is IlStructCopy nIlStructCopy) return nIlStructCopy with { Origin = origin };
+        if (e is IlByRef nIlByRef) return nIlByRef with { Origin = origin };
         if (e is IlNullableWrap nIlNullableWrap) return nIlNullableWrap with { Origin = origin };
         if (e is IlNullableHasValue nIlNullableHasValue) return nIlNullableHasValue with { Origin = origin };
         if (e is IlNullableValue nIlNullableValue) return nIlNullableValue with { Origin = origin };
@@ -250,6 +252,12 @@ public static class IlTyped
         {
             var n = nIlStructCopy;
             r.Add(n.E);
+            return r;
+        }
+        if (e is IlByRef nIlByRef)
+        {
+            var n = nIlByRef;
+            r.Add(n.Place);
             return r;
         }
         if (e is IlNullableWrap nIlNullableWrap)

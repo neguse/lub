@@ -224,6 +224,7 @@ IL のノードのいくつかは、添字の写し方の印を持つ、List の
 | `IlIsPrimType` (プリミティブの型 test) | box の型の検査 (`ISTYPE`)。値型の受け手は値の有無か常に真 |
 | foreach の組み込みの操作 (`IlCall` の `ListVersion`、`ListCheck`、`DictUsed`、`DictLive`、`DictPair`) | 命令 (`LIST_VER`、`LIST_CHK`、`DICT_USED`、`DICT_LIVE`、`DICT_LDK` と値の load)。`QueueVersion`、`QueueCheck`、`QueueAt`、`DictVersion`、`DictCheck`、`RuneNext` は runtime の関数の呼び出し |
 | `IlStructCopy` | 葉の `MOV` か、heap との間の葉の load / store |
+| struct の method の受け手の `IlByRef` | 変数の葉を呼び出しの block に置き、戻った後に受け手の葉を変数に書き戻す。一度しか読まない一時の変数は値を置くだけ |
 
 ## 8. 呼び出し規約
 

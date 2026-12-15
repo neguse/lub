@@ -311,7 +311,8 @@ public sealed class LocalFacts
     private static LocalSym? Root(BoundExpr e)
     {
         if (e is LocalPlace local) return local.Local;
-        if (e is FieldPlace field && MayBeValue(field.Recv.Type)) return Root(field.Recv);
+        if (e is PlaceArg arg) return Root(arg.Place);
+        if (e is StructFieldPlace part) return Root(part.Recv);
         if (e is PropertyPlace property && property.Recv != null && MayBeValue(property.Recv.Type)) return Root(property.Recv);
         return null;
     }
@@ -320,7 +321,8 @@ public sealed class LocalFacts
     private static bool InThis(BoundExpr e)
     {
         if (e is ThisPlace) return true;
-        if (e is FieldPlace field && MayBeValue(field.Recv.Type)) return InThis(field.Recv);
+        if (e is PlaceArg arg) return InThis(arg.Place);
+        if (e is StructFieldPlace part) return InThis(part.Recv);
         if (e is PropertyPlace property && property.Recv != null && MayBeValue(property.Recv.Type)) return InThis(property.Recv);
         return false;
     }

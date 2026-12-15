@@ -6,7 +6,7 @@ namespace Tcs;
 // What can be written: the target of an assignment, of `++` and `--`, of an out argument and of a deconstruction.
 // Target binds the expression and reports what C# reports of a target that cannot be written (a constant, a readonly field outside its constructor,
 // a property without a setter, a member of a struct that is not in a variable); Place gives the node the write goes to.
-// Which bound expressions are variables at run time is in Places.cs.
+// It is also the one judge of which places are variables at run time (Receiver): a method called on a variable of a struct runs on the variable.
 public sealed class Lvalues
 {
     private readonly BinderState _b;
@@ -32,11 +32,44 @@ public sealed class Lvalues
         return new ThisValue(type, pos);
     }
 
-    public FieldPlace Field(BoundExpr recv, Symbol field, TypeSym type, int pos) => new FieldPlace(recv, field, type, pos);
+    // An instance field: of an object, or a part of a struct
+    public Place Field(BoundExpr recv, Symbol field, TypeSym type, int pos)
+    {
+        if (recv.Type.IsValueType) return new StructFieldPlace(recv, field, type, pos);
+        return new FieldPlace(recv, field, type, pos);
+    }
 
     public StaticPlace Static(Symbol field, List<TypeSym>? typeArgs, TypeSym type, int pos) => new StaticPlace(field, typeArgs, type, pos);
 
-    public PropertyPlace Property(BoundExpr? recv, Symbol property, List<TypeSym>? typeArgs, TypeSym type, int pos) => new PropertyPlace(recv, property, typeArgs, type, pos);
+    public PropertyPlace Property(BoundExpr? recv, Symbol property, List<TypeSym>? typeArgs, TypeSym type, int pos) => new PropertyPlace(recv != null ? Receiver(recv) : null, property, typeArgs, type, pos);
+
+    /// <summary>method、accessor、組み込みの method の受け手 recv。値の型 (か、struct が閉じうる type parameter) の変数なら、呼び出しは変数そのものの上で走る (PlaceArg)。
+    /// ほかの受け手は値で、呼び出しはその写しの上で走る。</summary>
+    public BoundExpr Receiver(BoundExpr recv)
+    {
+        if (!(recv.Type.IsValueType || recv.Type.Kind == TypeKind.TypeParam) || !(recv is Place place) || !IsVariable(place)) return recv;
+        return new PlaceArg(place, recv.Type, recv.Pos);
+    }
+
+    // Whether a place is a variable at run time, where a struct is changed in place: a local, a parameter, `this` of a struct, an element of an array, a field of an object,
+    // a static field, and a field of a struct that is in a variable. A readonly field is a variable only in a constructor of its type (the static one for a static field).
+    // An auto property is read through its accessor, and a property and an element of a collection give a value
+    private bool IsVariable(Place p)
+    {
+        if (p is LocalPlace || p is ThisPlace || p is ElementPlace) return true;
+        if (p is StaticPlace stat) return IsWritable(stat.Field);
+        if (p is FieldPlace field) return IsWritable(field.Field);
+        if (p is StructFieldPlace part) return IsWritable(part.Field) && part.Recv is Place inner && IsVariable(inner);
+        return false;
+    }
+
+    private bool IsWritable(Symbol field)
+    {
+        if (field.Kind != SymKind.Field) return false;
+        if (!field.IsReadonly) return true;
+        var m = _b.Member;
+        return m != null && m.Kind == SymKind.Ctor && m.Owner == field.Owner && m.IsStatic == field.IsStatic;
+    }
 
     // An element: of an array, a variable; of a List, a Dictionary or a Utf8Bytes, what the runtime reads and writes
     public Place Element(BoundExpr recv, BoundExpr index, TypeSym type, int pos)
@@ -69,6 +102,7 @@ public sealed class Lvalues
         Place? place = null;
         if (value is LocalPlace local) place = local;
         else if (value is FieldPlace field) place = field;
+        else if (value is StructFieldPlace part) place = part;
         else if (value is StaticPlace stat) place = stat;
         else if (value is ElementPlace element) place = element;
         else if (value is PropertyPlace property) place = property;
@@ -175,6 +209,7 @@ public sealed class Lvalues
     {
         if (!(r is NameSyntax || r is MemberAccessSyntax)) return null;
         if (bound is FieldPlace f && f.Field.Kind == SymKind.Field) return f.Field;
+        if (bound is StructFieldPlace part && part.Field.Kind == SymKind.Field) return part.Field;
         if (bound is StaticPlace s && s.Field.Kind == SymKind.Field) return s.Field;
         return null;
     }
@@ -205,7 +240,7 @@ public sealed class Lvalues
                         if (f.IsReadonly && !CanAssignReadonly(f)) return Source(r, bound);
                         if (f.IsStatic || f.Owner == null || !f.Owner.IsStruct) return false;
                         if (r is NameSyntax) return ThisIsReadonly() ? Source(r, bound) : false;
-                        return bound is FieldPlace held ? NonWritableStructSource(((MemberAccessSyntax)r).Receiver, held.Recv) : Source(r, bound);
+                        return bound is StructFieldPlace held ? NonWritableStructSource(((MemberAccessSyntax)r).Receiver, held.Recv) : Source(r, bound);
                     }
                     // A type, a namespace, a constant and a name that has an error are no value to write to; anything else a name gives is a value (a property, methods)
                     if (bound is BoundTypeName || bound is BoundNamespace || bound is BoundBad || bound is BoundConst) return false;
@@ -236,6 +271,7 @@ public sealed class Lvalues
         {
             Symbol? s = null;
             if (bound is FieldPlace f) s = f.Field;
+            else if (bound is StructFieldPlace part) s = part.Field;
             else if (bound is StaticPlace sf) s = sf.Field;
             else if (bound is PropertyPlace p) s = p.Property;
             else if (bound is BoundBuiltinMember bm) s = bm.Member;

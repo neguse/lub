@@ -118,17 +118,19 @@ public class IlOrderCheckTests
         Assert.Single(Found(Return(new IlInvoke(chained, IlNames.Named(IlRefKind.Method, "", "Plus"), new List<IlExpr> { A }, IlType.Int, null))));
     }
 
-    // A method of a struct is called on the variable the struct is in: the operands of the call are the values that find the variable
+    // A method of a struct is called on the variable the struct is in (IlByRef): the operands of the call are the values that find the variable.
+    // A receiver that is a value is an operand like any other
     [Fact]
     public void TheVariableAStructMethodIsCalledOn_IsAPlace()
     {
         var o = new IlNonNull(new IlVar("o", Box, null), Box, null);
         var inObject = new IlField(o, IlNames.Named(IlRefKind.Field, "", "P"), Pt, null);
-        Assert.Empty(Found(Return(new IlStaticCall(IlNames.Named(IlRefKind.Method, "Pt", "Move"), new List<IlExpr> { inObject, A }, IlType.Int, null))));
+        Assert.Empty(Found(Return(new IlStaticCall(IlNames.Named(IlRefKind.Method, "Pt", "Move"), new List<IlExpr> { new IlByRef(inObject, Pt, null), A }, IlType.Int, null))));
         var element = new IlIndex(new IlVar("arr", IlType.Of1(IlTypeKind.Array, "Pt[]", Pt), null), A, true, Pt, null);
-        Assert.Empty(Found(Return(new IlStaticCall(IlNames.Named(IlRefKind.Method, "Pt", "Move"), new List<IlExpr> { element, A }, IlType.Int, null))));
+        Assert.Empty(Found(Return(new IlStaticCall(IlNames.Named(IlRefKind.Method, "Pt", "Move"), new List<IlExpr> { new IlByRef(element, Pt, null), A }, IlType.Int, null))));
+        Assert.Single(Found(Return(new IlStaticCall(IlNames.Named(IlRefKind.Method, "Pt", "Move"), new List<IlExpr> { element, A }, IlType.Int, null))));
         var found = new IlIndex(new IlVar("arr", IlType.Of1(IlTypeKind.Array, "Pt[]", Pt), null), Call("G"), true, Pt, null);
-        Assert.Single(Found(Return(new IlStaticCall(IlNames.Named(IlRefKind.Method, "Pt", "Move"), new List<IlExpr> { found, A }, IlType.Int, null))));
+        Assert.Single(Found(Return(new IlStaticCall(IlNames.Named(IlRefKind.Method, "Pt", "Move"), new List<IlExpr> { new IlByRef(found, Pt, null), A }, IlType.Int, null))));
     }
 
     // A write to a field of an object or to an element is the operation of its statement: the value it writes does nothing
