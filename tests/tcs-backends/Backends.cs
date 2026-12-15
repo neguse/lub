@@ -73,25 +73,26 @@ internal static partial class Backends
         var dir = Directory.CreateTempSubdirectory("tcs2c-test-");
         try
         {
-            var cPath = Path.Combine(dir.FullName, "program.c");
-            File.WriteAllText(cPath, cSource);
             var exe = Path.Combine(dir.FullName,
                 OperatingSystem.IsWindows() ? "program.exe" : "program");
-            var args = new List<string>(StrictFlags);
-            if (stress) args.Add("-DTCS_GC_STRESS=1");
-            if (extraFlags != null) args.AddRange(extraFlags);
-            args.Add(cPath);
-            if (extraCSource != null)
+            var flags = new List<string>(StrictFlags);
+            if (stress) flags.Add("-DTCS_GC_STRESS=1");
+            if (extraFlags != null) flags.AddRange(extraFlags);
+            var units = new List<(string Name, string Text)> { ("program", cSource) };
+            if (extraCSource != null) units.Add(("host", extraCSource));
+            // Each C file is compiled on its own, in the directory and by its name alone: the compile is then a function of the text and the flags only,
+            // and a compiler cache in front of the compiler (ccache as `gcc` on PATH) answers for a text it has already compiled
+            foreach (var (name, text) in units)
             {
-                var hostPath = Path.Combine(dir.FullName, "host.c");
-                File.WriteAllText(hostPath, extraCSource);
-                args.Add(hostPath);
+                File.WriteAllText(Path.Combine(dir.FullName, name + ".c"), text);
+                var compile = Run(Start(compiler, [.. flags, "-c", name + ".c", "-o", name + ".o"], dir.FullName), CompileTimeout);
+                if (compile.ExitCode != 0)
+                    throw new InvalidOperationException(
+                        $"C compile failed:\n{compile.Stderr}\n--- C ---\n{Number(text)}");
             }
-            args.AddRange(["-o", exe, "-lm"]);
-            var compile = Run(Start(compiler, args), CompileTimeout);
-            if (compile.ExitCode != 0)
-                throw new InvalidOperationException(
-                    $"C compile failed:\n{compile.Stderr}\n--- C ---\n{Number(cSource)}");
+            var link = Run(Start(compiler, [.. units.Select(u => u.Name + ".o"), "-o", exe, "-lm"], dir.FullName), CompileTimeout);
+            if (link.ExitCode != 0)
+                throw new InvalidOperationException($"C link failed:\n{link.Stderr}");
             var run = Run(Start(exe, []), RunTimeout);
             if (run.ExitCode != 0)
                 throw Exited($"C program exited with {run.ExitCode}:\n{run.Stderr}\n" +
@@ -285,11 +286,12 @@ internal static partial class Backends
     private static string Number(string text) => string.Join("\n",
         text.Split('\n').Select((l, i) => $"{i + 1,5}: {l}"));
 
-    private static ProcessStartInfo Start(string file, IEnumerable<string> args)
+    private static ProcessStartInfo Start(string file, IEnumerable<string> args, string? directory = null)
     {
         var psi = new ProcessStartInfo
         {
             FileName = file,
+            WorkingDirectory = directory ?? "",
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
