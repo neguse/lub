@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- tfs, the TinyF# compiler, as a .NET program. The *.fs in this dir are TinyF# and tfs converts the same files to TinyC#.
+       host/Program.fs is the .NET entry and is not TinyF#. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <AssemblyName>tfs</AssemblyName>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Ast.fs" />
+    <Compile Include="Lex.fs" />
+    <Compile Include="Parse.fs" />
+    <Compile Include="Typ.fs" />
+    <Compile Include="Api.fs" />
+    <Compile Include="Infer.fs" />
+    <Compile Include="Emit.fs" />
+    <Compile Include="Tool.fs" />
+    <Compile Include="host/Program.fs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../tcs/tcs.csproj" />
+  </ItemGroup>
+</Project>
