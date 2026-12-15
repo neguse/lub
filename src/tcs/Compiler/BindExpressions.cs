@@ -482,9 +482,9 @@ public sealed class ExprBinder
                 }
                 if (part.Align == null && part.Format == "" && hole.Const != null && hole.Const.Kind == ConstKind.String) folded += hole.Const.S;
                 else constant = false;
-                var ht = IlTypes.UnwrapNullable(hole.Type);
+                var ht = TypeFacts.UnwrapNullable(hole.Type);
                 // A bool, a string, a char, a Rune and a type that declares ToString() have one text: a format changes nothing
-                bool formatted = part.Format != "" && !(ht.Kind == TypeKind.Rune || ht.Kind == TypeKind.Bool || ht.Kind == TypeKind.String || ht.Kind == TypeKind.Char || IlTypes.HasToStringOverride(ht));
+                bool formatted = part.Format != "" && !(ht.Kind == TypeKind.Rune || ht.Kind == TypeKind.Bool || ht.Kind == TypeKind.String || ht.Kind == TypeKind.Char || TypeFacts.HasToStringOverride(ht));
                 var value = formatted ? _b.Conv.Formattable(hole, part.Expr, part.Format, origin, "interpolation format") : _b.Conv.Textual(hole, part.Expr, origin, "interpolation of ");
                 int w = 0;
                 if (part.Align != null)
@@ -502,12 +502,12 @@ public sealed class ExprBinder
     // Whether an interpolation hole's format can be mapped to the same string as .NET. bool / string / char / Rune and types with ToString do not use the format (.NET also ignores it unless the type is IFormattable)
     private static bool IsSupportedHoleFormat(TypeSym type, string format)
     {
-        var t = IlTypes.UnwrapNullable(type);
-        if (t.Kind == TypeKind.Bool || t.Kind == TypeKind.String || t.Kind == TypeKind.Char || IlTypes.IsRune(t)) return true;
+        var t = TypeFacts.UnwrapNullable(type);
+        if (t.Kind == TypeKind.Bool || t.Kind == TypeKind.String || t.Kind == TypeKind.Char || TypeFacts.IsRune(t)) return true;
         if (t.Kind == TypeKind.Class || t.Kind == TypeKind.Struct || t.Kind == TypeKind.Interface || t.Kind == TypeKind.Utf8Bytes) return true;
         if (t.Kind == TypeKind.Enum) return format == "G" || format == "g" || format == "F" || format == "f" || format == "D" || format == "d";
-        if (IlTypes.IsFloating(t)) return Constants.IsSupportedNumberFormat(format, true);
-        if (IlTypes.IsIntegral(t)) return Constants.IsSupportedNumberFormat(format, false);
+        if (TypeFacts.IsFloating(t)) return Constants.IsSupportedNumberFormat(format, true);
+        if (TypeFacts.IsIntegral(t)) return Constants.IsSupportedNumberFormat(format, false);
         return false;
     }
 

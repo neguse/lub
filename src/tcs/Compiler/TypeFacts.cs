@@ -2,9 +2,9 @@ using System.Collections.Generic;
 
 namespace Tcs;
 
-// Type predicates (on TypeSym), and what a declaration is in IL.
+// Predicates on types (TypeSym): their kind, what they hold, and the members their value is made of.
 // Tuples are treated as the library's System.ValueTuple<...> (TinySystem/ValueTuple.cs), a generic mutable struct
-public static class IlTypes
+public static class TypeFacts
 {
     public static TypeSym UnwrapNullable(TypeSym t)
     {
@@ -138,7 +138,7 @@ public static class IlTypes
     {
         if (!IsUserStruct(t)) return false;
         if (t!.Kind == TypeKind.Tuple) return true;
-        return (t.Decl!.Modifiers & Mods.Readonly) == 0;
+        return !t.Decl!.IsReadonly;
     }
 
     // Element of a List / array

@@ -112,7 +112,7 @@ public sealed class ExEnum
     public void DescribeNames(TypeDeclSym d, ConstTable consts)
     {
         IsFlags = d.IsFlags;
-        var underlying = IlTypes.EnumUnderlying(d.SelfType());
+        var underlying = TypeFacts.EnumUnderlying(d.SelfType());
         IsUnsigned = underlying != null && underlying.Kind == TypeKind.UInt;
         var names = new List<string>();
         var keys = new List<int>();

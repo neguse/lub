@@ -629,7 +629,7 @@ public sealed class Instantiator : TempSource
             var target = Place(compound.Target);
             var value = compound.Op == BoundBinaryOp.StringConcat ? ConcatOperand(compound.Value) : Expr(compound.Value);
             var t = Type(compound.Type);
-            var op = compound.Operator != null ? Static(compound.Operator, IlTypes.UnwrapNullable(compound.Target.Type).Args) : null;
+            var op = compound.Operator != null ? Static(compound.Operator, TypeFacts.UnwrapNullable(compound.Target.Type).Args) : null;
             return target == compound.Target && value == compound.Value && t == compound.Type && op == compound.Operator ? e : new BoundCompoundAssign(compound.Op, target, value, op, compound.ValueIsOld, t, compound.Pos);
         }
         if (e is BoundTypeTest test)

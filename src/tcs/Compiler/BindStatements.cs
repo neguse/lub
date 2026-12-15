@@ -842,7 +842,7 @@ public sealed class StatementBinder
         }
         string what = "foreach over " + ct.Name;
         BoundExpr collection;
-        if (IlTypes.IsDictCollection(ct))
+        if (TypeFacts.IsDictCollection(ct))
         {
             if (over != TypeKind.Array)
             {
@@ -909,7 +909,7 @@ public sealed class StatementBinder
     private void ForeachConverted(ForeachSyntax f, Operand coll, LocalSym item, Operand converted, LocalSym local, BoundBlock body, int origin, List<BoundStat> acc)
     {
         var ct = coll.Type;
-        bool part = IlTypes.IsDictCollection(ct) && IsPlain(ct);
+        bool part = TypeFacts.IsDictCollection(ct) && IsPlain(ct);
         bool list = IsCollection(ct) && (ct.Kind == TypeKind.List || ct.Kind == TypeKind.Array || ct.Kind == TypeKind.Queue || ct.Kind == TypeKind.HashSet);
         if (!part && !list)
         {

@@ -4,6 +4,30 @@ namespace TinyCs.Tests;
 // null never matches.
 public class TypePatternTests
 {
+    // A pattern written as a qualified name that names no type is the constant the same tokens read as an expression, and it is reported where that
+    // expression is: at its first name, as the same constant in a comparison
+    [Fact]
+    public void AConstantWrittenAsAQualifiedName_IsReportedWhereTheExpressionIs()
+    {
+        var result = Checker.Check(["""
+            public static class P
+            {
+                public static int F(System.DayOfWeek d)
+                {
+                    switch (d) { case System.DayOfWeek.Monday: return 1; }
+                    return d == System.DayOfWeek.Monday ? 1 : 0;
+                }
+            }
+            """]);
+        Assert.Equal(
+            [
+                "(3,32): error TCS1002: unsupported API: System.DayOfWeek",
+                "(5,27): error TCS1002: unsupported API: System.DayOfWeek.Monday",
+                "(6,21): error TCS1002: unsupported API: System.DayOfWeek.Monday",
+            ],
+            result.Errors);
+    }
+
     [Fact]
     public void IsInt_OnNullable_MatchesOnlyValues()
     {

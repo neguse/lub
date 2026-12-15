@@ -195,7 +195,7 @@ public sealed class SubsetChecks
     {
         if (op != "+" && op != "-" && op != "*" && op != "/" && op != "%") return false;
         if (sym != null && sym.Builtin == "" && sym.Kind == SymKind.Method) return false;
-        if (!IlTypes.IsIntegral(type)) return false;
+        if (!TypeFacts.IsIntegral(type)) return false;
         return type.Kind != TypeKind.Int;
     }
 
@@ -216,14 +216,14 @@ public sealed class SubsetChecks
     public void Unary(UnarySyntax n, TypeSym type, Symbol? sym)
     {
         if (n.Op == "~" && Subset.IsUInt(type)) Report(Refusal.Syntax("UIntArithmetic", Reason.Runtime), n);
-        if (_b.CheckedOps && n.Op == "-" && type.Kind != TypeKind.Int && IlTypes.IsIntegral(type) && sym == null) Report(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
+        if (_b.CheckedOps && n.Op == "-" && type.Kind != TypeKind.Int && TypeFacts.IsIntegral(type) && sym == null) Report(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
         Double(n, type, null, null);
     }
 
     /// <summary>`++` と `--`。target は代入先の型。</summary>
     public void Step(Syntax n, TypeSym target)
     {
-        if (_b.CheckedOps && IlTypes.IsIntegral(target)) Report(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
+        if (_b.CheckedOps && TypeFacts.IsIntegral(target)) Report(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
         // ++ / -- and compound assignment on byte do not wrap to 0..255
         if (Subset.IsByte(target)) Report(Refusal.Syntax("ByteNarrowing", Reason.Runtime), n);
         if (Subset.IsUInt(target)) Report(Refusal.Syntax("UIntArithmetic", Reason.Runtime), n);
@@ -233,7 +233,7 @@ public sealed class SubsetChecks
     /// <summary>代入。target は代入先の型、type は式の型。</summary>
     public void Assign(AssignSyntax n, TypeSym target, TypeSym type)
     {
-        if (_b.CheckedOps && n.Op != "=" && n.Op != "??=" && IlTypes.IsIntegral(target) && n.Op != "&=" && n.Op != "|=" && n.Op != "^=") Report(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
+        if (_b.CheckedOps && n.Op != "=" && n.Op != "??=" && TypeFacts.IsIntegral(target) && n.Op != "&=" && n.Op != "|=" && n.Op != "^=") Report(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
         if (n.Op != "=" && n.Op != "??=" && Subset.IsByte(target)) Report(Refusal.Syntax("ByteNarrowing", Reason.Runtime), n);
         if ((n.Op == "+=" || n.Op == "-=" || n.Op == "*=" || n.Op == "<<=") && Subset.IsUInt(target)) Report(Refusal.Syntax("UIntArithmetic", Reason.Runtime), n);
         Double(n, type, null, null);
@@ -283,10 +283,10 @@ public sealed class SubsetChecks
         if (!Subset.IsReferenceTarget(to)) return;
         if (Subset.IsBoxedStruct(src))
         {
-            if (!(!IlTypes.IsNullableValueType(src) && IlTypes.HasToStringOverride(src) && text)) Report(Refusal.Syntax("StructBoxing", Reason.Runtime), at);
+            if (!(!TypeFacts.IsNullableValueType(src) && TypeFacts.HasToStringOverride(src) && text)) Report(Refusal.Syntax("StructBoxing", Reason.Runtime), at);
             return;
         }
-        var u = IlTypes.UnwrapNullable(src);
+        var u = TypeFacts.UnwrapNullable(src);
         if (!u.IsValueType || u.Kind == TypeKind.Int || u.Kind == TypeKind.Float || u.Kind == TypeKind.Bool) return;
         if (text) return;
         Report(Refusal.Syntax("ValueBoxing(" + u.FullDisplay() + ")", Reason.Runtime), at);
@@ -297,22 +297,22 @@ public sealed class SubsetChecks
     private void TextOperand(Syntax e, TypeSym t, bool boxed)
     {
         var x = Unwrap(e);
-        var u = IlTypes.UnwrapNullable(t);
+        var u = TypeFacts.UnwrapNullable(t);
         // The text of a KeyValuePair (C# writes [key, value]) is not implemented
         if (u.Kind == TypeKind.KeyValuePair)
         {
             Report(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), x);
             return;
         }
-        if (Subset.IsBoxedStruct(t) && (IlTypes.IsNullableValueType(t) || !IlTypes.HasToStringOverride(u)))
+        if (Subset.IsBoxedStruct(t) && (TypeFacts.IsNullableValueType(t) || !TypeFacts.HasToStringOverride(u)))
         {
             if (!boxed) Report(Refusal.Syntax("StructBoxing", Reason.Runtime), x);
             return;
         }
         // Rune is only written as the value itself (Rune? is excluded)
-        if (u.Kind == TypeKind.Rune && IlTypes.IsNullableValueType(t)) Report(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), x);
+        if (u.Kind == TypeKind.Rune && TypeFacts.IsNullableValueType(t)) Report(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), x);
         // Types that have no text (class / interface without ToString, collections, delegates)
-        if ((u.Kind == TypeKind.Class || u.Kind == TypeKind.Interface) && u.Decl != null && !IlTypes.HasToStringOverride(u)) Report(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), x);
+        if ((u.Kind == TypeKind.Class || u.Kind == TypeKind.Interface) && u.Decl != null && !TypeFacts.HasToStringOverride(u)) Report(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), x);
         if (u.Kind == TypeKind.List || u.Kind == TypeKind.Dict || u.Kind == TypeKind.Array || u.Kind == TypeKind.HashSet || u.Kind == TypeKind.Queue || u.Kind == TypeKind.Delegate)
             Report(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), x);
     }

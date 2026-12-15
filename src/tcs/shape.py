@@ -108,7 +108,7 @@ def compiler(*names):
 LAYERS = {
     "shared": (compiler("Text.cs", "Strings.cs", "Hash.cs", "BuiltinTable.cs"), []),
     "ast": (compiler("Lexer.cs", "Parser.cs", "Syntax.cs", "SyntaxNodes.cs"), ["shared"]),
-    "symbols": (compiler("Types.cs", "Identity.cs", "Names.cs", "Signatures.cs"), ["shared"]),
+    "symbols": (compiler("Types.cs", "TypeFacts.cs", "Identity.cs", "Names.cs", "Signatures.cs"), ["shared"]),
     "declare": (compiler("Declarer.cs"), ["shared", "ast", "symbols"]),
     "constants": (compiler("ConstTable.cs"), ["shared", "symbols"]),
     "bound": (compiler("Bound.cs", "BoundNodes.cs", "BoundTypes.cs", "Reach.cs", "BodySummary.cs"), ["shared", "symbols"]),
@@ -121,7 +121,7 @@ LAYERS = {
     "assemble": (compiler("Assemble.cs"), ["shared", "symbols", "bound", "binder"]),
     "lowering": (compiler("Instantiate.cs", "Desugar.cs", "Order.cs", "OrderTables.cs", "OrderCheck.cs", "Copy.cs", "IlGen.cs", "IlCaptures.cs"),
                  ["shared", "symbols", "bound", "binder", "assemble", "il"]),
-    "il": (compiler("Il.cs", "IlNodes.cs", "IlType.cs", "IlTypes.cs", "IlTyped.cs", "IlTyping.cs", "IlTypeCheck.cs", "IlOrderCheck.cs",
+    "il": (compiler("Il.cs", "IlNodes.cs", "IlType.cs", "IlTyped.cs", "IlTyping.cs", "IlTypeCheck.cs", "IlOrderCheck.cs",
                     "IlLiterals.cs", "IlNames.cs", "IlEntry.cs"), ["shared"]),
     "image": (compiler("IlExport.cs", "EnumSort.cs"), ["shared", "symbols", "constants", "assemble", "il"]),
     "vm": (files("src/tcs/VmBackend", ".cs"), ["shared", "image", "il"]),
@@ -510,7 +510,7 @@ PREDICATES = [
     ("no-check-pass", "unsupported は表に無いことで止まり、別の check の pass を持たない", False,
      lambda: [p + " exists" for p in compiler("Compliance.cs", "SubsetChecks.cs") if exists(p)]
      + find(files(COMPILER, ".cs"), r"\bChecks\.Program\(|\bDeferred\b|_deferred\b")),
-    ("binder-no-syntax", "binder は syntax の node を作らない", False,
+    ("binder-no-syntax", "binder は syntax の node を作らない", True,
      lambda: find([p for p in files(COMPILER, ".cs") if p not in layer("ast")], r"\bnew\s+\w+Syntax\s*\(")),
     ("overload-unique", "overload resolution は unique に決まるときだけ選び、決まらなければ止める", True,
      lambda: test_named("OverloadResolutionChoosesNothingWhenNoCandidateIsBest")),

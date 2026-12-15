@@ -254,7 +254,7 @@ public sealed class NewBinder
             var a = creation.Args![0];
             if (a.Mods != 0) return No("new of " + t.Name, t, origin);
             var st = single.Type;
-            if (IlTypes.IsDictCollection(st))
+            if (TypeFacts.IsDictCollection(st))
             {
                 if ((st.Kind == TypeKind.KeyCollection ? st.Arg(0) : st.Arg(1)).Canon != t.Elem.Canon) return No("new of " + t.Name + " from " + st.Name, t, origin);
             }
@@ -271,7 +271,7 @@ public sealed class NewBinder
         // A new Utf8Bytes of the bytes of a string, and a new Random of the runtime, with no argument or with a seed
         if (kind == KindUtf8Bytes || kind == KindRandom)
         {
-            if ((kind == KindUtf8Bytes ? !IlTypes.IsUtf8Bytes(t) : t.Kind != TypeKind.Random) || count > 1) return No("new of " + t.Name, t, origin);
+            if ((kind == KindUtf8Bytes ? !TypeFacts.IsUtf8Bytes(t) : t.Kind != TypeKind.Random) || count > 1) return No("new of " + t.Name, t, origin);
             var given = new List<BoundExpr>();
             if (count == 1)
             {

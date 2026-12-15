@@ -370,6 +370,7 @@ public sealed class Declarer
         var t = new TypeDeclSym(_c.Interner, _c.Ids.Type(outer != null ? outer.Id : NamespaceId(ns), n.Name, n.TypeParams != null ? n.TypeParams.Count : 0), n.Name, full, ns, KindOf(n), n.Mods, at);
         t.Outer = outer;
         t.IsStatic = (n.Mods & Mods.Static) != 0;
+        t.IsReadonly = (n.Mods & Mods.Readonly) != 0;
         if ((n.Mods & Mods.Abstract) != 0 && (n.Mods & (Mods.Static | Mods.Sealed)) != 0) _c.Error("CS0418", "'" + n.Name + "': an abstract type cannot be sealed or static", file, n);
         t.IsRef = file.Source.IsRef;
         t.Order = _c.Types.Count;
@@ -1349,7 +1350,7 @@ public sealed class Declarer
         bool takesOwner = false;
         foreach (var p in s.Params!)
         {
-            if (p.Type.IsError || IlTypes.UnwrapNullable(p.Type).Decl == t) takesOwner = true;
+            if (p.Type.IsError || TypeFacts.UnwrapNullable(p.Type).Decl == t) takesOwner = true;
         }
         if (takesOwner) return;
         if (s.Params!.Count == 1) _c.Error("CS0562", "The parameter of a unary operator must be the containing type", file, m);

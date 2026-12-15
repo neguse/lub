@@ -3042,7 +3042,7 @@ public sealed class Parser
                 }
                 if (IsP("{")) return PropertyPattern(type);
                 // A nullable type is no constant, so it is a type whatever follows (`x is int? == true`)
-                if (type is NullableTypeSyntax || IsTypePatternEnd(constant)) return new TypePatternSyntax(type.First, Last, type);
+                if (type is NullableTypeSyntax || IsTypePatternEnd(constant)) return new TypePatternSyntax(type.First, Last, type, ConstantReading(type));
             }
             _i = save;
         }
@@ -3051,6 +3051,22 @@ public sealed class Parser
         else if (constant == PatternConstant.Coalescing) constantValue = NullCoalescing();
         else constantValue = BinaryExpression(RelationalPrec);
         return new ConstPatternSyntax(first, Last, constantValue);
+    }
+
+    // The tokens of a type pattern read as the expression of a constant: a name, a qualified name, a predefined type (null for another type, which is no expression).
+    // A qualified name is the member access an expression of the same tokens reads as, and `global::` is dropped
+    private static ExprSyntax? ConstantReading(TypeSyntax t)
+    {
+        if (t is TypeNameSyntax name) return NameReading(name);
+        if (t is PredefTypeSyntax predef) return new NameSyntax(predef.First, predef.Last, predef.Name, null, true);
+        return null;
+    }
+
+    private static ExprSyntax NameReading(TypeNameSyntax t)
+    {
+        if (t.Qualifier == null) return new NameSyntax(t.NameToken, t.Last, t.Name, t.Args, false);
+        var receiver = NameReading(t.Qualifier);
+        return new MemberAccessSyntax(receiver.First, t.Last, receiver, t.Name, t.Args, false);
     }
 
     // The precedence of the relational operators in BinaryPrecedence

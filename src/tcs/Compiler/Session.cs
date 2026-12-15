@@ -164,6 +164,7 @@ public sealed class Session
             case PhaseBind:
                 var binder = new Binder(_c!, _declarer!, _consts!);
                 binder.BindAll();
+                AnalyzeFlow(_c!, binder.Flows);
                 if (KeepDeclarations) Binder = binder;
                 DropUnusedLibraries(_c!, _declareMark);
                 if (HasUndeclared(_c!.Diags)) DropCSharpErrorsFrom(_c.Diags, _declareMark);
@@ -252,6 +253,23 @@ public sealed class Session
         for (int i = 0; i < c.Syntax.Count; i++)
         {
             if (!c.Files[i].IsRef && !c.Files[i].IsLibrary) compliance.CheckUnit(c.Syntax[i]);
+        }
+    }
+
+    // The flow analysis (Flow.cs) of each body the binder gives for it. Flow says where in the body a diagnostic is (BoundPos.None for nowhere):
+    // each goes to the diagnostics of the compile at that position of the file of the body
+    private static void AnalyzeFlow(Compilation c, List<FlowBody> bodies)
+    {
+        foreach (var body in bodies)
+        {
+            var flow = Flow.Analyze(body.Body);
+            foreach (var d in flow.Diagnostics)
+            {
+                if (d.Pos != BoundPos.None && body.Body.File != null) c.Diags.Error(d.Code, d.Message, body.Body.File, body.Body.Anchor + d.Pos);
+                else c.Diags.Error(d.Code, d.Message, null, 0);
+            }
+            if (flow.EndReachable && body.Giving != "") c.Error("CS0161", "'" + body.Giving + "': not all code paths return a value", body.File, body.Member);
+            foreach (var o in flow.UnassignedAtEnd) c.Error("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", body.File, body.Member);
         }
     }
 

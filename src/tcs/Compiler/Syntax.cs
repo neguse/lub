@@ -343,8 +343,10 @@ public sealed record CheckedSyntax(int First, int Last, bool Checked, ExprSyntax
 
 public sealed record ConstPatternSyntax(int First, int Last, ExprSyntax Value) : PatternSyntax;
 
+// A type, or a constant written as a name: `case Color.Red:` reads as a type until binding finds no type of that name. Value is the same tokens read as
+// the expression of a constant (null when the type is not a name), without `global::`
 // At: Type
-public sealed record TypePatternSyntax(int First, int Last, TypeSyntax Type) : PatternSyntax;
+public sealed record TypePatternSyntax(int First, int Last, TypeSyntax Type, ExprSyntax? Value) : PatternSyntax;
 
 // `T x`, `var x` (the type is the name var). Also a target of a deconstruction and an `out` argument, which are reported at their first token,
 // where a pattern is reported where its type is

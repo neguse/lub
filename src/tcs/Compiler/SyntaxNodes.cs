@@ -254,6 +254,7 @@ public static class SyntaxNodes
     private static void EachTypePattern(TypePatternSyntax node, System.Action<Syntax> f)
     {
         f(node.Type);
+        if (node.Value != null) f(node.Value);
     }
 
     private static void EachDeclPattern(DeclPatternSyntax node, System.Action<Syntax> f)

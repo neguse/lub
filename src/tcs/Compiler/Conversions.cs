@@ -36,7 +36,7 @@ public sealed class Conversions
         {
             int v = c.I;
             if (to.Kind == TypeKind.Byte && v >= 0 && v <= 255) return ConvKind.Identity;
-            if (to.Kind == TypeKind.Short && IlTypes.WrapInteger(to, v) == v) return ConvKind.Identity;
+            if (to.Kind == TypeKind.Short && TypeFacts.WrapInteger(to, v) == v) return ConvKind.Identity;
             if (to.Kind == TypeKind.UInt && v >= 0) return ConvKind.Identity;
             if (to.Kind == TypeKind.Enum && v == 0) return ConvKind.Identity;
         }
@@ -101,16 +101,16 @@ public sealed class Conversions
                 if (to.Kind == TypeKind.Long) return ConvKind.Identity;
                 break;
             case TypeKind.Char:
-                if (to.Kind == TypeKind.Int || to.Kind == TypeKind.UInt || to.Kind == TypeKind.Long || to.Kind == TypeKind.Short && IlTypes.IsUnsignedInteger(to)) return ConvKind.Identity;
+                if (to.Kind == TypeKind.Int || to.Kind == TypeKind.UInt || to.Kind == TypeKind.Long || to.Kind == TypeKind.Short && TypeFacts.IsUnsignedInteger(to)) return ConvKind.Identity;
                 if (to.Kind == TypeKind.Float || to.Kind == TypeKind.Double) return ConvKind.IntToFloat;
                 break;
             case TypeKind.Byte:
-                if (to.Kind == TypeKind.Int || to.Kind == TypeKind.UInt || to.Kind == TypeKind.Short && IlTypes.IntegerBits(to) == 16 || to.Kind == TypeKind.Long) return ConvKind.Identity;
+                if (to.Kind == TypeKind.Int || to.Kind == TypeKind.UInt || to.Kind == TypeKind.Short && TypeFacts.IntegerBits(to) == 16 || to.Kind == TypeKind.Long) return ConvKind.Identity;
                 if (to.Kind == TypeKind.Float || to.Kind == TypeKind.Double) return ConvKind.IntToFloat;
                 break;
             case TypeKind.Short:
-                if (to.Kind == TypeKind.Int || to.Kind == TypeKind.Long || to.Kind == TypeKind.UInt && IlTypes.IsUnsignedInteger(from)) return ConvKind.Identity;
-                if (to.Kind == TypeKind.Short && IlTypes.IntegerBits(from) == 8 && IlTypes.IntegerBits(to) == 16 && !IlTypes.IsUnsignedInteger(to)) return ConvKind.Identity;
+                if (to.Kind == TypeKind.Int || to.Kind == TypeKind.Long || to.Kind == TypeKind.UInt && TypeFacts.IsUnsignedInteger(from)) return ConvKind.Identity;
+                if (to.Kind == TypeKind.Short && TypeFacts.IntegerBits(from) == 8 && TypeFacts.IntegerBits(to) == 16 && !TypeFacts.IsUnsignedInteger(to)) return ConvKind.Identity;
                 if (to.Kind == TypeKind.Float || to.Kind == TypeKind.Double) return ConvKind.IntToFloat;
                 break;
             case TypeKind.UInt:
@@ -287,10 +287,10 @@ public sealed class Conversions
             if (!IsPlain(to)) return No(what, to, e, at);
             if (from.Canon == to.Canon) return _b.Val(e, at);
             // An integer constant where a float is expected is the float the binder folded
-            if (folded != null && folded.Kind == ConstKind.Float && IsFloat(IlTypes.UnwrapNullable(to)) && IsInteger(IlTypes.UnwrapNullable(from)))
+            if (folded != null && folded.Kind == ConstKind.Float && IsFloat(TypeFacts.UnwrapNullable(to)) && IsInteger(TypeFacts.UnwrapNullable(from)))
             {
                 var origin = _b.Pos(at);
-                BoundExpr number = new BoundConst(folded, IlTypes.UnwrapNullable(to), origin);
+                BoundExpr number = new BoundConst(folded, TypeFacts.UnwrapNullable(to), origin);
                 return IsNullable(to) ? new BoundConversion(BoundConversionKind.ToNullable, number, to, origin) : number;
             }
             // An integer constant where a char, a byte or another integer is expected is the constant the binder folded (C# converts only a constant in the range of the type)
@@ -320,7 +320,7 @@ public sealed class Conversions
         }
         if (kind == ConvKind.IntToFloat)
         {
-            var target = IlTypes.UnwrapNullable(to);
+            var target = TypeFacts.UnwrapNullable(to);
             if (!IsPlain(to) || !IsFloat(target) || IsNullable(from)) return No(what, to, e, at);
             var inner = _b.Val(e, at);
             var origin = _b.Pos(at);
@@ -538,7 +538,7 @@ public sealed class Conversions
         if (IsFloat(target) && number) return new BoundConversion(BoundConversionKind.IntToFloat, value, target, origin);
         if (IsFloat(target) && IsFloat(from)) return new BoundConversion(BoundConversionKind.Same, value, target, origin);
         // The values of an enum of a 32 bit type are the ints: an enum of a narrower type wraps the number to its range
-        if (target.Kind == TypeKind.Enum && number) return new BoundConversion(IlTypes.IntegerBits(IlTypes.EnumUnderlying(target)!) == 32 ? BoundConversionKind.Integer : BoundConversionKind.Narrow, value, target, origin);
+        if (target.Kind == TypeKind.Enum && number) return new BoundConversion(TypeFacts.IntegerBits(TypeFacts.EnumUnderlying(target)!) == 32 ? BoundConversionKind.Integer : BoundConversionKind.Narrow, value, target, origin);
         if (IsNullable(target))
         {
             var held = target.Elem;
@@ -551,7 +551,7 @@ public sealed class Conversions
             BoundExpr? inner = null;
             if (from.Canon == held.Canon) inner = value;
             else if (IsFloat(held) && number) inner = new BoundConversion(BoundConversionKind.IntToFloat, value, held, origin);
-            else if (held.Kind == TypeKind.Enum && number) inner = new BoundConversion(IlTypes.IntegerBits(IlTypes.EnumUnderlying(held)!) == 32 ? BoundConversionKind.Integer : BoundConversionKind.Narrow, value, held, origin);
+            else if (held.Kind == TypeKind.Enum && number) inner = new BoundConversion(TypeFacts.IntegerBits(TypeFacts.EnumUnderlying(held)!) == 32 ? BoundConversionKind.Integer : BoundConversionKind.Narrow, value, held, origin);
             else inner = Widened(value, held, origin);
             if (inner == null) return null;
             return new BoundConversion(BoundConversionKind.ToNullable, inner, target, origin);
@@ -683,8 +683,8 @@ public sealed class Conversions
             _b.Refuse(what + " of " + t.Name);
             return null;
         }
-        var held = IlTypes.UnwrapNullable(t);
-        bool named = held.Kind == TypeKind.Enum && IlTypes.EnumTypeRef(held) != null && (format == "G" || format == "g" || format == "F" || format == "f" || format == "D" || format == "d");
+        var held = TypeFacts.UnwrapNullable(t);
+        bool named = held.Kind == TypeKind.Enum && TypeFacts.EnumTypeRef(held) != null && (format == "G" || format == "g" || format == "F" || format == "f" || format == "D" || format == "d");
         if (!named && Builtins.NumberFormatSpec(t, format) == null)
         {
             _b.Refuse(what + " " + format + " of " + t.Name);
@@ -737,8 +737,8 @@ public sealed class Conversions
             case TypeKind.Char: kind = BoundConversionKind.CharToText; break;
             case TypeKind.Rune: kind = BoundConversionKind.RuneToText; break;
             // The names of the members are in the metadata of the enum. An enum that has none there is written as its number
-            case TypeKind.Enum: kind = IlTypes.EnumTypeRef(t) != null ? BoundConversionKind.EnumToText : BoundConversionKind.IntToText; break;
-            case TypeKind.Nullable: kind = t.Elem.Kind == TypeKind.Enum && IlTypes.EnumTypeRef(t.Elem) != null ? BoundConversionKind.EnumToText : BoundConversionKind.HeldToText; break;
+            case TypeKind.Enum: kind = TypeFacts.EnumTypeRef(t) != null ? BoundConversionKind.EnumToText : BoundConversionKind.IntToText; break;
+            case TypeKind.Nullable: kind = t.Elem.Kind == TypeKind.Enum && TypeFacts.EnumTypeRef(t.Elem) != null ? BoundConversionKind.EnumToText : BoundConversionKind.HeldToText; break;
             case TypeKind.Object:
             case TypeKind.TypeParam:
                 kind = BoundConversionKind.HeldToText;
@@ -755,7 +755,7 @@ public sealed class Conversions
         BoundExpr empty = new BoundConst(ConstValue.OfString(""), TypeSym.StringType, origin);
         if (value.Type.IsValueType)
         {
-            BoundExpr on = IlTypes.IsMutableStruct(value.Type) && !Copy.IsFresh(value) ? new BoundCopy(value, value.Type, origin) : value;
+            BoundExpr on = TypeFacts.IsMutableStruct(value.Type) && !BoundTypes.IsFresh(value) ? new BoundCopy(value, value.Type, origin) : value;
             return new BoundCoalesce(new BoundCall(on, method, new List<BoundExpr>(), null, null, TypeSym.StringType, origin), empty, TypeSym.StringType, origin);
         }
         var before = new List<BoundStat>();

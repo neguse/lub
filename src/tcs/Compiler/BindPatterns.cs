@@ -182,23 +182,6 @@ public sealed class PatternBinder
         return true;
     }
 
-    // Turn syntax read as a type back into an expression (case Color.Red: etc.): a name, a qualified name, a predefined type.
-    // Another type is no expression: it is given back as it is, and binding it as a constant reports so (Constant)
-    private static Syntax TypeNodeToExpr(TypeSyntax t)
-    {
-        if (t is TypeNameSyntax name) return NameToExpr(name);
-        if (t is PredefTypeSyntax predef) return new NameSyntax(predef.First, predef.Last, predef.Name, null, true);
-        return t;
-    }
-
-    // A type name as the name or the member access it is read as in an expression. Each part is at its name, as the type name it is made from
-    // (a member access the parser reads is at its receiver), and `global::` is dropped
-    private static ExprSyntax NameToExpr(TypeNameSyntax t)
-    {
-        if (t.Qualifier == null) return new NameSyntax(t.NameToken, t.Last, t.Name, t.Args, false);
-        return new MemberAccessSyntax(t.NameToken, t.Last, NameToExpr(t.Qualifier), t.Name, t.Args, false);
-    }
-
     // The value of a constant or relational pattern whose input is a nullable value type, when it is written as a cast to that same type.
     // C# converts the value to the input type and then, for such an input, drops that conversion and converts its operand to the underlying type instead.
     // So (int?)5 on an int? input is read as (int)5, a constant, although (int?)5 itself is not one; only the outermost cast is dropped, so (int?)(int?)5 stays a non-constant.
@@ -281,7 +264,7 @@ public sealed class PatternBinder
                         return new Pat(p, PatKind.Type, t);
                     }
                     // A type syntax that names no type is the expression of a constant
-                    return Constant(p, TypeNodeToExpr(typePattern.Type), input, narrowed);
+                    return Constant(p, typePattern.Value != null ? (Syntax)typePattern.Value : typePattern.Type, input, narrowed);
                 }
             case DeclPatternSyntax decl:
                 {
@@ -555,12 +538,12 @@ public sealed class PatternBinder
                 }
             case PatKind.Rel:
                 {
-                    var held = IlTypes.UnwrapNullable(input);
+                    var held = TypeFacts.UnwrapNullable(input);
                     BoundBinaryOp op;
                     string text = ((RelPatternSyntax)syntax).Op;
                     bool known = text == "<" || text == "<=" || text == ">" || text == ">=";
                     if (!known || !IsPlain(input) || !OperatorBinder.OperatorOf(text, held.Kind == TypeKind.Enum ? TypeKind.Int : held.Kind, out op)) return NoPattern("pattern " + text + " on " + input.Name, syntax);
-                    if (IlTypes.IsUIntEnum(held)) op = Unsigned(op);
+                    if (TypeFacts.IsUIntEnum(held)) op = Unsigned(op);
                     var value = PatternConstant(p, input);
                     if (value == null) return new BoundDiscardPattern(origin);
                     if (value.Value.Kind == ConstKind.Null) return NoPattern("pattern " + text + " null", syntax);
@@ -621,7 +604,7 @@ public sealed class PatternBinder
             _b.Refuse("pattern constant on " + input.Name, value);
             return null;
         }
-        var held = IlTypes.UnwrapNullable(input);
+        var held = TypeFacts.UnwrapNullable(input);
         if (c.Kind == ConstKind.Null)
         {
             if (IsReference(input) || IsNullable(input)) return new BoundConst(c, input, origin);
