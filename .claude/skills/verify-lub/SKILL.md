@@ -9,7 +9,7 @@ lub (`lub <Entry>.csproj`) を窓を出さずに起動し、`--control` の命�
 専用の道具は作らない。動かすのは利用者と同じ `lub` で、この skill の script はその起動と記録だけをする。
 命令と答えの形は `docs/manual/11-export-and-run.md` の「program から動かす」にある。何を確かめるかは [features/README.md](features/README.md) にある。
 
-ここの手順は Linux (lavapipe) で通した。macOS と Windows は `--backend` を `docs/develop.md` の表の組 (`metal`、`d3d12:warp`) にすれば同じ命令が通るはずだが、この skill の script (bash、Xvfb) はまだそこで動かしていない。
+この skill は Linux (lavapipe) だけで動く。`drive.py` は Linux の kernel の機能で lub の後片付けを守り、`os-input.sh` は Xvfb を使う。macOS と Windows では、lub に `--control` を直に渡して同じ命令を送れる (`--backend` は `docs/develop.md` の表の組、`metal`、`d3d12:warp`) が、この skill の script は使えない。
 
 ## Launch
 
@@ -90,7 +90,7 @@ $S/scripts/cleanup.sh $R
 
 ゲームの複製 (`.lub/`、`save/` を含む) と `xdg/` を消し、`proof/` を残して中身を出す。
 lub と Xvfb は、それを起こした `drive.py` と `os-input.sh` が終わらせる。ほかのものは止めない。名前で process を止めない。
-`drive.py` が SIGKILL で止められたときだけは、そのとき動いていた `$` の行が起こしたものが残りうる (lub は残らない)。残ったものは、自分が起こしたもの (cwd がその run の `game/`) の pid だけを止める。ゲームのコードが固まった lub は SIGTERM では終わらない (SDL が quit の event にするが、固まった loop は読まない) ので、`kill -9` にする。
+残りうるのは 2 つだけで、lub はどちらでも残らない。`drive.py` が SIGKILL で止められたときに動いていた `$` の行が起こしたものと、`$` の行がほかの daemon に渡したもの (`systemd-run --user`、`at`) である。残ったものは、自分が起こしたもの (cwd がその run の `game/`) の pid だけを止める。ゲームのコードが固まった lub は SIGTERM では終わらない (SDL が quit の event にするが、固まった loop は読まない) ので、`kill -9` にする。
 
 ## Helpers
 

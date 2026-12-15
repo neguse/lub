@@ -107,8 +107,14 @@ def main():
                 except ChildProcessError:
                     pass
 
-    # A stopping signal ends the run through the same end as everything else
+    # A stopping signal ends the run through the same end as everything else, once: later ones are ignored for the
+    # whole process (a per-thread mask would let the pump thread take them and the handler still run here)
+    def ignore_stops():
+        for sig in STOP_SIGNALS:
+            signal.signal(sig, signal.SIG_IGN)
+
     def interrupted(*_):
+        ignore_stops()
         raise KeyboardInterrupt
     for sig in STOP_SIGNALS:
         signal.signal(sig, interrupted)
@@ -222,8 +228,8 @@ def main():
         failed += 1
         stopped = True
     finally:
-        # A second signal here must not cut the end short; lub dies with this driver even if it does
-        signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
+        # No signal may cut the end short
+        ignore_stops()
         try:
             lub.stdin.close()
         except OSError:
