@@ -492,7 +492,9 @@ PREDICATES = [
      lambda: find(EMITTERS, r"\b(WritesDestLast|MayRead|CSequence|IlNullChecks)\b")
      # The C emitter writes a store, a read and a call as one C expression of its operands: no temporary holds an operand only to evaluate it before another
      + find_text(EMITTERS, r"\bC# order\b|\bevaluation order\b|\boperand acts\b|\b[Ee]valuate (the )?(receiver|index|key|value|arguments?)\b")
-     + find(layer("c"), r'\bTemp\("(stored|slot|place|index_sequence|dict|key|sep|join_item|set|set_value|parse_text|arg|base_arg|host_arg|utf8_index|count)"\)', strings=True)),
+     + find(layer("c"), r'\bTemp\("(stored|slot|place|index_sequence|dict|key|sep|join_item|set|set_value|parse_text|arg|base_arg|host_arg|utf8_index|count)"\)', strings=True)
+     # The VM emitter runs a temporary's operation where it is read: a read it gives as the registers of a variable is not held past a later operation
+     + test_named("AVariableReadBeforeAnOperationThatWritesIt_GivesItsValueFromBeforeTheOperation")),
     ("order-tables", "order は effect の表と手順の表で決め、構文の形を見る述語を持たない。出口の形 (operation は文の根だけ) を OrderCheck が確かめる", True,
      lambda: find(compiler("Order.cs"), r"\b(Acts|IsStable|TakesOperation|Faults|ReadsMembers|NeedsCheck|MayNeedCheck|WrittenInExpression)\b")
      + [f"{COMPILER}/{n}: no such file" for n in ["OrderTables.cs", "OrderCheck.cs"] if not exists(COMPILER + "/" + n)]
