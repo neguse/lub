@@ -344,9 +344,11 @@ public class Utf8DifferentialTests
     [InlineData("record struct R(Utf8Bytes U);", "Utf8BytesInRecord")]
     [InlineData("record R { public Utf8Bytes? U; }", "Utf8BytesInRecord")]
     [InlineData("struct W { public Utf8Bytes U; } record R(W V);", "Utf8BytesInRecord")]
+    [InlineData("record R(KeyValuePair<int, Utf8Bytes> P);", "Utf8BytesInRecord")]
+    [InlineData("struct W { public KeyValuePair<string, Utf8Bytes?> P; } record struct R(W V);", "Utf8BytesInRecord")]
     public void Utf8Bytes_InRecord_BothBackendsStop(string declaration, string diagnostic)
     {
-        var program = "using TinySystem.Text;\n" + declaration
+        var program = "using System.Collections.Generic;\nusing TinySystem.Text;\n" + declaration
             + "\nclass P { static void Main() { } }";
         foreach (var run in new Func<object>[]
                  {
@@ -357,15 +359,23 @@ public class Utf8DifferentialTests
                 Assert.Throws<InvalidOperationException>(run).Message);
     }
 
-    [CFact]
-    public void Utf8Bytes_InStructInList_EqualitySearchStops()
+    // Each operation that compares elements, on elements that hold a Utf8Bytes in a struct, a KeyValuePair, a tuple or a `T?`
+    [CTheory]
+    [InlineData("var l = new List<W>(); l.Contains(default);")]
+    [InlineData("var l = new List<Utf8Bytes>(); l.IndexOf(default);")]
+    [InlineData("var l = new List<Utf8Bytes?>(); l.Remove(null);")]
+    [InlineData("var q = new Queue<Utf8Bytes>(); q.Contains(default);")]
+    [InlineData("var l = new List<Utf8Bytes>(); TinySystem.List.Contains(l, default);")]
+    [InlineData("var d = new Dictionary<int, Utf8Bytes>(); var l = new List<KeyValuePair<int, Utf8Bytes>>(); foreach (var kv in d) l.Contains(kv);")]
+    [InlineData("var d = new Dictionary<string, W>(); var q = new Queue<(int, KeyValuePair<string, W>)>(); foreach (var kv in d) q.Contains((1, kv));")]
+    public void Utf8Bytes_InElements_EqualitySearchStops(string statement)
     {
         var program = """
             using System.Collections.Generic;
             using TinySystem.Text;
             struct W { public Utf8Bytes U; }
-            class P { static void Main() { var l = new List<W>(); l.Contains(default); } }
-            """;
+            class P { static void Main() {
+            """ + statement + " } }";
         Assert.Contains("error TCS1002",
             Assert.Throws<InvalidOperationException>(() => Backends.EmitVm([program], "P")).Message);
         Assert.Contains("error TCS1002",

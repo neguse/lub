@@ -177,7 +177,7 @@ place = 格納場所。変数、フィールド path、配列/List 要素 path �
   左辺が配列の要素 (とその中の struct の field) のときは、要素の場所を右辺より先に求めるので、null の配列と範囲外の添字は右辺を評価する前に fault する (C# と同じ順序)。object の field への代入の受け手の null は、右辺の後の代入で fault する。
   タプルの型は library の `System.ValueTuple` を閉じた struct (`System.ValueTuple<int,float>` の形の名前) で、戻り値の宣言がタプルの method はその struct の値を返す (tcs VM は葉の register の列で、C は struct の値で返す)
 - 値等価は memberwise (ネスト struct は推移的)。record struct と record class の `==` / `!=` は、型の等価の member `IlStaticCall("S", "op_Equality", [a, b])` / `IlStaticCall("S", "op_Inequality", [a, b])` の呼び出しで、member は compiler が IL の関数として作る (`Compiler/Equality.cs`。member ごとに EqualityComparer<T>.Default で比べる)。record と null の literal の `==` は参照の比較である。
-  要素を比べる組み込みの操作 (List.Contains / IndexOf / Remove、Queue.Contains) は、比べ方を最後の引数に受ける: 数、string、参照の要素は方法 (`ElementEquality`: 同じ値、float.Equals、同じ text、同じ object、実行の時の型の等価) の int の literal、struct と `T?` の要素は 2 つの要素を比べる関数 (struct の等価の member)。compiler が要素の型から選び、backend と runtime は引数の通りに比べる。record struct の `with` は値の copy の一時変数と member への代入
+  要素を比べる組み込みの操作 (List.Contains / IndexOf / Remove、Queue.Contains) は、比べ方を最後の引数に受ける: 数、string、参照の要素は方法 (`ElementEquality`: 同じ値、float.Equals、同じ text、同じ object、実行の時の型の等価) の int の literal、struct、tuple、KeyValuePair、`T?` の要素は 2 つの要素を比べる関数 (struct と tuple は型の等価の member、KeyValuePair は key と value を、`T?` は値の有無と値を比べる関数)。compiler が要素の型から選び、backend と runtime は引数の通りに比べる。部分を持つ値 (struct、KeyValuePair、Utf8Bytes、それらの `T?`) の `==` / `!=` は IL に無く、比べ方の方法はそれらの要素を受けない (IL の検査が断る)。record struct の `with` は値の copy の一時変数と member への代入
 - `new S[n]` / `new int[n]` の要素は default 値 (struct は zero 値)。tcs VM と C は要素を zero の bit 列で初期化し、これがどの要素型でも default 値になる
 
 ## 11. 配列・List・Dictionary・string

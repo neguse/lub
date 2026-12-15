@@ -1082,11 +1082,17 @@ public sealed class CallBinder
             var elem = values != null ? Builtins.JoinElementWithoutText(values) : null;
             if (elem != null) _c.Refuse(Refusal.Syntax("UnsupportedToString(" + elem.FullDisplay() + ")", Reason.Semantic), _b.File!, call.Args[1].Value);
         }
-        // Contains / IndexOf / Remove on a List whose elements contain Utf8Bytes are left out (.NET equality compares the byte[] inside Utf8Bytes by reference)
-        if ((m.Builtin == "List.Contains" || m.Builtin == "List.IndexOf" || m.Builtin == "List.Remove") && call.Callee is MemberAccessSyntax)
+        // An operation that compares elements is left out on elements that hold a Utf8Bytes (.NET equality compares the byte[] inside Utf8Bytes by reference).
+        // The collection is the receiver, or the first argument of the method of TinySystem that names it
+        if (m.Row != null && Builtins.ComparesElements(m.Row))
         {
-            if (recvType != null && recvType.Kind == TypeKind.List && Subset.ContainsUtf8Bytes(recvType.Elem))
-                _c.Refuse(Refusal.Api("System.Collections.Generic.List<T>." + m.Name, Reason.Semantic), _b.File!, call.Callee);
+            var collection = recvType != null && recvType.Kind != TypeKind.StaticRef ? recvType : args.Ops[shift].Type;
+            if (Subset.ContainsUtf8Bytes(collection.Elem))
+            {
+                var bcl = Builtins.BclKey(Builtins.OwnerKey(collection, false));
+                var owner = recvType != null && recvType.Kind == TypeKind.StaticRef ? recvType.Name : bcl != null ? BclCatalog.TypeDisplay(bcl) : null;
+                _c.Refuse(Refusal.Api(owner + "." + m.Name, Reason.Semantic), _b.File!, call.Callee);
+            }
         }
         if (m.Kind == SymKind.Method && m.Builtin == "" && m.Owner != null && m.Owner.IsRef && Subset.HostOverloadCount(m) > 1) _c.Refuse(Refusal.Syntax("MethodOverload", Reason.Runtime), _b.File!, call.Callee);
     }

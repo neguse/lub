@@ -81,12 +81,12 @@ public static class Subset
     }
 
 
-    // Types that contain Utf8Bytes as a value (.NET equality compares the byte[] inside Utf8Bytes by reference)
+    // Types that contain Utf8Bytes as a value: in a struct, a tuple, a KeyValuePair or a `T?` (.NET equality compares the byte[] inside Utf8Bytes by reference)
     public static bool ContainsUtf8Bytes(TypeSym t)
     {
         var u = TypeFacts.UnwrapNullable(t);
         if (u.Kind == TypeKind.Utf8Bytes) return true;
-        if (u.Kind == TypeKind.Tuple)
+        if (u.Kind == TypeKind.Tuple || u.Kind == TypeKind.KeyValuePair)
         {
             foreach (var a in u.Args!)
             {

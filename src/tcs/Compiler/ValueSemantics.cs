@@ -8,7 +8,7 @@ namespace Tcs;
 //   - an element of a List or of a Dictionary (and a byte of a Utf8Bytes) is read and written by the runtime operation of its collection (BoundOp: ListGet, ListSet, ...);
 //   - `==` and `!=` of two records of one class, and of two values of one record struct, are a call of the equality member of their type (BoundEquality),
 //     which compares their members; `==` of a record and the null literal is whether it is null;
-//   - a runtime operation that compares elements (List.Contains, IndexOf, Remove, Queue.Contains) is given how it compares them (Comparing);
+//   - a runtime operation that compares elements (its row takes how: List.Contains, IndexOf, Remove, Queue.Contains) is given how it compares them (Comparing);
 //   - a conversion is its explicit form, by its kind (Converted): a box, an unbox, a widening or a cast of an object, `as`, a conversion of a number,
 //     a wrap into a `T?` or the value of one, or the runtime operation that makes the text of a value or faults on a number;
 //   - a value is copied where C# copies it (BoundCopy).
@@ -146,7 +146,7 @@ public sealed class ValueSemantics : BoundRewriter
         if (mapped is BoundBuiltinCall builtin)
         {
             var args = Passed(builtin.Args);
-            if (builtin.Method.Row != null && ComparesElements(builtin.Method.Row.Op))
+            if (builtin.Method.Row != null && Builtins.ComparesElements(builtin.Method.Row))
             {
                 args = new List<BoundExpr>(args);
                 // The collection is the receiver, or the first argument of the method of TinySystem that names it
@@ -200,18 +200,14 @@ public sealed class ValueSemantics : BoundRewriter
         return Copied(recv);
     }
 
-    private static bool ComparesElements(BuiltinOp op)
-    {
-        return op == BuiltinOp.ListContains || op == BuiltinOp.ListIndexOf || op == BuiltinOp.ListRemove || op == BuiltinOp.QueueContains;
-    }
-
     // How a runtime operation compares two elements of the type, as EqualityComparer<T>.Default does: a way (ElementEquality) for a number, a string and a reference,
-    // and a function of two elements for a struct and a `T?`. An object, an interface and a record are compared by what they are at run time, which for a record
-    // is its members (there is no inheritance, so both are of its class)
+    // and a function of two elements for a value of parts: a struct, a tuple, a KeyValuePair and a `T?`. An object, an interface and a record are compared by what
+    // they are at run time, which for a record is its members (there is no inheritance, so both are of its class)
     private static BoundExpr Comparing(TypeSym element, int at)
     {
         var t = element.WithoutAnnotation();
-        if (t.Kind == TypeKind.Nullable || t.Kind == TypeKind.Struct || t.Kind == TypeKind.Tuple) return new BoundEqualityFunction(t, TypeSym.ObjectType, at);
+        if (t.Kind == TypeKind.Nullable || t.Kind == TypeKind.Struct || t.Kind == TypeKind.Tuple || t.Kind == TypeKind.KeyValuePair)
+            return new BoundEqualityFunction(t, TypeSym.ObjectType, at);
         ElementEquality way;
         if (t.Kind == TypeKind.Float || t.Kind == TypeKind.Double) way = ElementEquality.Float;
         else if (t.Kind == TypeKind.String) way = ElementEquality.Text;

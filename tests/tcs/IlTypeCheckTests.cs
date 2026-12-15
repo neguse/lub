@@ -608,6 +608,27 @@ public class IlTypeCheckTests
         Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Broken(IlBinOp.Eq, one, new IlLit(IlLitKind.Int, 97, 0f, "", new IlType(IlTypeKind.Char, "char"), null), IlType.Bool))));
     }
 
+    // Two values of parts (a struct, a KeyValuePair, a `T?` of one) are compared part by part by a function of the IL (Equality.cs), not by Eq and Ne
+    [Fact]
+    public void EqualityOfValuesOfPartsIsNotAnOperator()
+    {
+        var pair = new IlType(IlTypeKind.KeyValuePair, "KeyValuePair<string, int>");
+        pair.Args.Add(IlType.String);
+        pair.Args.Add(IlType.Int);
+        var point = IlType.Declared(IlTypeKind.Struct, "Point");
+        var maybe = IlType.Of1(IlTypeKind.Nullable, "Point?", point);
+        foreach (var t in new[] { pair, point, maybe })
+        {
+            foreach (var op in new[] { IlBinOp.Eq, IlBinOp.Ne })
+            {
+                var compared = Bin(op, new IlVar("a", t, null), new IlVar("b", t, null), IlType.Bool);
+                Assert.Contains("operands of " + op + " are values of parts (" + t.Text + ")", Assert.Single(IlTypeCheck.Violations(ProgramReturning(compared))));
+            }
+        }
+        var number = IlType.Of1(IlTypeKind.Nullable, "int?", IlType.Int);
+        Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.Eq, new IlVar("a", number, null), new IlVar("b", number, null), IlType.Bool))));
+    }
+
     // The builder makes the operands of one type: `??` is a conditional on the left operand, an int in a concatenation is written as text,
     // two references of different types are compared as objects, and a string constant pattern reads its input as a string
     [Fact]

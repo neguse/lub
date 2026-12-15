@@ -86,6 +86,26 @@ public class BuiltinTableTests
         Assert.Equal("argument 2 of FormatEnum is string, not stringlit", IlTypeCheck.BuiltinRule(Call(BuiltinOp.FormatEnum, Var("c", color), IlLiterals.Str("Color"), text)));
     }
 
+    // A way of comparing (ElementEquality) compares elements of one part: a struct, a KeyValuePair and a `T?` are compared by a function of two elements
+    [Fact]
+    public void WayOfComparingTakesElementsOfOnePart()
+    {
+        var way = IlLiterals.Int((int)ElementEquality.Value);
+        Assert.Null(IlTypeCheck.BuiltinRule(Call(BuiltinOp.ListContains, Var("l", ListOfInt), IlLiterals.Int(1), way)));
+        var pair = new IlType(IlTypeKind.KeyValuePair, "KeyValuePair<string, int>");
+        pair.Args.Add(IlType.String);
+        pair.Args.Add(IlType.Int);
+        var nullable = IlType.Of1(IlTypeKind.Nullable, "int?", IlType.Int);
+        var point = IlType.Declared(IlTypeKind.Struct, "Point");
+        foreach (var element in new[] { pair, nullable, point })
+        {
+            var list = IlType.Of1(IlTypeKind.List, "List<" + element.Text + ">", element);
+            Assert.Equal("argument 2 of ListContains is int, not eq", IlTypeCheck.BuiltinRule(Call(BuiltinOp.ListContains, Var("l", list), Var("x", element), way)));
+            var queue = IlType.Of1(IlTypeKind.Queue, "Queue<" + element.Text + ">", element);
+            Assert.Equal("argument 2 of QueueContains is int, not eq", IlTypeCheck.BuiltinRule(Call(BuiltinOp.QueueContains, Var("q", queue), Var("x", element), way)));
+        }
+    }
+
     // string.Join of strings takes only strings: an element type without text cannot reach it
     [Fact]
     public void JoinOfStringsTakesStrings()

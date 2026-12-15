@@ -416,7 +416,8 @@ public sealed class IlGen
         return IlTyping.NumericConvert(Expr(number.E), IlType.Float, false, null);
     }
 
-    // The function of two values of t that says whether they are equal (BoundEqualityFunction): the equality member of a struct, or a closure for a `T?`
+    // The function of two values of t that says whether they are equal (BoundEqualityFunction): the equality member of a struct or a tuple,
+    // or a closure for a `T?` and a KeyValuePair, which have no declaration to hold one
     private IlExpr EqualityFunction(TypeSym t)
     {
         var element = _il.ValueType(t);
@@ -424,7 +425,7 @@ public sealed class IlGen
         function.Args.Add(element);
         function.Args.Add(element);
         function.Ret = IlType.Bool;
-        if (t.Kind != TypeKind.Nullable) return new IlMethodGroup(_il.Equality(t.Decl!), function, null);
+        if (t.Kind != TypeKind.Nullable && t.Kind != TypeKind.KeyValuePair) return new IlMethodGroup(_il.Equality(t.Decl!), function, null);
         var parameters = new List<string>();
         parameters.Add(Names.Temp("x"));
         parameters.Add(Names.Temp("y"));
@@ -925,8 +926,8 @@ public sealed class IlGen
             case "Array.Length": return new IlLen(obj, null, null);
             case "Rune.Value": return obj;
             case "Utf8.Length": return new IlField(obj, _il.Field(sym), IlType.Int, null);
-            case "KVP.Key": return new IlField(obj, _il.Field(sym), null, null);
-            case "KVP.Value": return new IlField(obj, _il.Field(sym), null, null);
+            case "KVP.Key": return new IlField(obj, _il.PairField(true), null, null);
+            case "KVP.Value": return new IlField(obj, _il.PairField(false), null, null);
         }
         if (TypeFacts.IsDictCollection(recvType) && sym.Name == "Count") return new IlLen(obj, null, null);
         return null;

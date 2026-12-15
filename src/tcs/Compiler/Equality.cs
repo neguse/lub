@@ -6,9 +6,9 @@ namespace Tcs;
 // ValueType.Equals for a struct), and op_Inequality(a, b), whether they are not equal (the negation of op_Equality, which it calls). `==` and `!=` of records and record structs call them (ValueSemantics.cs),
 // and so do the members of a type whose members are of those types: no backend decides how two values of a type are compared.
 // Each member is compared as EqualityComparer<T>.Default compares it: a float as float.Equals (NaN equals NaN), a string by its text, a `T?` by whether it has a value
-// and then by the value, a record or a struct by its own equality member, an object or an interface by what it is at run time (ObjectEquals), and any other
-// reference by identity. Two records are equal when they are the same object, or neither is null and their members are equal (there is no inheritance, so both are
-// of the one class). The bodies are IL in the exit form of order: a call is the whole value of its statement.
+// and then by the value, a KeyValuePair by its key and then by its value (ValueType.Equals), a record or a struct by its own equality member, an object or an interface
+// by what it is at run time (ObjectEquals), and any other reference by identity. Two records are equal when they are the same object, or neither is null and their
+// members are equal (there is no inheritance, so both are of the one class). The bodies are IL in the exit form of order: a call is the whole value of its statement.
 public static class Equality
 {
     /// <summary>型 self の等価の member の本体。equal なら op_Equality、でなければ op_Inequality (op_Equality の否定)。members は self の値の member を layout の順に。</summary>
@@ -47,7 +47,7 @@ public static class Equality
         return new IlBlock(body);
     }
 
-    /// <summary>t の 2 つの値 (parameter の x と y) が等しいかを返す関数の本体: 要素を比べる組み込みの操作が受ける関数 (struct の要素は型の member、`T?` の要素はこれ)。</summary>
+    /// <summary>t の 2 つの値 (parameter の x と y) が等しいかを返す関数の本体: 要素を比べる組み込みの操作が受ける関数 (struct の要素は型の member、`T?` と KeyValuePair の要素はこれ)。</summary>
     public static IlBlock Function(TypeSym t, IlNames il)
     {
         var body = new List<IlStat>();
@@ -115,6 +115,15 @@ public static class Equality
                 var arms = new List<IlArm>();
                 arms.Add(new IlArm(IlTyping.NullableHasValue(x, null), new IlBlock(inner)));
                 _body.Add(new IlIf(arms, null, null));
+                return;
+            }
+            if (t.Kind == TypeKind.KeyValuePair)
+            {
+                // Of two KeyValuePairs (ValueType.Equals): the keys, then the values
+                var key = _il.ValueType(t.Arg(0));
+                var value = _il.ValueType(t.Arg(1));
+                Members(new IlField(x, _il.PairField(true), key, null), new IlField(y, _il.PairField(true), key, null), t.Arg(0));
+                Members(new IlField(x, _il.PairField(false), value, null), new IlField(y, _il.PairField(false), value, null), t.Arg(1));
                 return;
             }
             _body.Add(Gives(Differ(x, y, t.WithoutAnnotation()), !_equal));

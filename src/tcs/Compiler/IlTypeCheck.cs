@@ -297,6 +297,8 @@ public static class IlTypeCheck
             case IlBinOp.Ne:
                 // null takes the type of the other side. The integer types are one integer
                 if (l == null || r == null) return TakesItsTypeFromItsPlace(l == null ? b.L : b.R) ? null : "operand of " + IlNodes.IlBinOpName(b.Op) + " has no type";
+                // Two values of parts are compared by a function of the IL (Equality.cs), part by part
+                if (OfParts(l)) return "operands of " + IlNodes.IlBinOpName(b.Op) + " are values of parts (" + Show(l) + ")";
                 return Same(l, r) || IsInteger(l) && IsInteger(r) ? null : "operands of " + IlNodes.IlBinOpName(b.Op) + " are of two types (" + Show(l) + ", " + Show(r) + ")";
             case IlBinOp.BitAnd:
             case IlBinOp.BitOr:
@@ -356,8 +358,8 @@ public static class IlTypeCheck
             case BuiltinParam.StringLit: return arg is IlLit text && text.Kind == IlLitKind.String;
             // A function or a Random a built-in calls is checked for null where it is given
             case BuiltinParam.Fn: return !CallNeedsCheck(arg) && (arg.Ty == null || Plain(arg.Ty).Kind == IlTypeKind.Func);
-            // A way of comparing (ElementEquality), or a function of two elements
-            case BuiltinParam.Equality: return arg is IlLit way && way.Kind == IlLitKind.Int || arg is IlMethodGroup || arg is IlClosure;
+            // A way of comparing (ElementEquality) elements of one part, or a function of two elements
+            case BuiltinParam.Equality: return arg is IlLit way && way.Kind == IlLitKind.Int && !ElementOfParts(args[0]) || arg is IlMethodGroup || arg is IlClosure;
             case BuiltinParam.Random: return !CallNeedsCheck(arg) && arg.Ty != null && Plain(arg.Ty).Kind == IlTypeKind.Random;
             case BuiltinParam.Elem: return Part(args, 0, arg);
             case BuiltinParam.Key: return Part(args, 0, arg);
@@ -405,6 +407,23 @@ public static class IlTypeCheck
         if (owner == null) return false;
         owner = Plain(owner);
         return part < owner.Args.Count && PlaceRule(owner.Args[part], arg) == null;
+    }
+
+    // A value of parts: a struct (a tuple is one), a KeyValuePair, a Utf8Bytes, or a `T?` of one of these
+    private static bool OfParts(IlType t)
+    {
+        var u = Plain(t);
+        if (u.IsNullableValue) u = Plain(u.Elem);
+        return u.Kind == IlTypeKind.Struct || u.Kind == IlTypeKind.KeyValuePair || u.Kind == IlTypeKind.Utf8Bytes;
+    }
+
+    // Whether the elements of the collection are values of parts or `T?` values: a way of comparing does not compare them
+    private static bool ElementOfParts(IlExpr collection)
+    {
+        if (collection.Ty == null) return false;
+        var t = Plain(collection.Ty);
+        var element = IsSeq(t) ? SeqElement(t) : t.Args.Count > 0 ? Plain(t.Args[0]) : null;
+        return element != null && (OfParts(element) || element.IsNullableValue);
     }
 
     private static bool IsSeq(IlType t) => t.Kind == IlTypeKind.List || t.Kind == IlTypeKind.Array || t.Kind == IlTypeKind.DictKeys || t.Kind == IlTypeKind.DictValues;
