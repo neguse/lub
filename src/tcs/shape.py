@@ -654,6 +654,8 @@ PREDICATES = [
     ("closure-conversion", "closure conversion は lowering の pass で、IL の lambda は持ち上げた関数を指し、emitter は capture の cell を作らない", False,
      lambda: il_expressions_holding(r"\b(IlBlock|IlStat|IlStmt)\b")
      + find(files(COMPILER, ".cs") + EMITTERS, r"\b(IlCaptures|NewCell|CellReg|BoxCapturedParameters|_captured\w*)\b")),
+    ("value-semantics-pass", "value semantics の pass が accessor、要素の読み書き、変換、等価、copy を明示し、IL を作る段はそれらを決めない (place の property と要素、変換、等価の node を読まない)", False,
+     lambda: find(compiler("IlGen.cs"), r"\b(PropertyPlace|IndexerPlace|BoundConversion|BoundConversionKind|RecordEq|RecordNe|ValueEq|ValueNe)\b")),
     ("value-semantics", "value semantics の pass が等価と copy を明示し、emitter は型から等価を選ばない", False,
      lambda: find(EMITTERS, r"\b(StructFind|EqualExpr|ValueEq)\s*\(|\bOp\.EQ_REC\b")),
     ("bound-no-syntax-kinds", "bound tree は parenthesized expression、identifier、member access という syntax の kind を持たない", True,

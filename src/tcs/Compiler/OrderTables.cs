@@ -44,6 +44,8 @@ public static class EffectTable
         if (e is BoundLifted lifted) return Faults(lifted.Op) ? Effect.Operation : Effect.Pure;
         if (e is BoundUnary unary) return unary.Op == BoundUnaryOp.IntNegChecked ? Effect.Operation : Effect.Pure;
         if (e is BoundConversion conv) return Faults(conv.Kind) ? Effect.Operation : Effect.Pure;
+        // The explicit forms of the conversions that fault (from the stage Explicit): a cast, an unbox, the value of a `T?`
+        if (e is BoundCast || e is BoundUnbox || e is BoundNullableValue) return Effect.Operation;
         // The text of a value in a format and with spaces added, a test of a type, an operator the host computes from its operands, a lifted operator on one `T?`
         return Effect.Pure;
     }

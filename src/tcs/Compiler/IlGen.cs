@@ -326,41 +326,15 @@ public sealed class IlGen
         // The bits of an enum flipped are a value of the enum: wrapped to the range of its underlying type (il-spec §2)
         if (e is BoundUnary flipped && flipped.Op == BoundUnaryOp.IntNot) return WrapToEnum(flipped.E.Type, IlTyping.Un(IlUnOp.BitNot, Expr(flipped.E), null));
         if (e is BoundUnary unary) return IlTyping.Un(unary.Op == BoundUnaryOp.BoolNot ? IlUnOp.Not : IlUnOp.Neg, Expr(unary.E), null);
-        if (e is BoundConversion conv)
-        {
-            if (conv.Kind == BoundConversionKind.Reference || conv.Kind == BoundConversionKind.Box) return UpcastTo(conv.Type, Expr(conv.E));
-            if (conv.Kind == BoundConversionKind.Cast) return ReferenceCast(Expr(conv.E), conv.E.Type, conv.Type);
-            // A float as an int goes toward zero, and an int as a char is checked (il-spec §5, il-reference)
-            if (conv.Kind == BoundConversionKind.FloatToInt) return new IlCall(BuiltinOp.FloatToInt, One(Expr(conv.E)), IlType.Int, null);
-            if (conv.Kind == BoundConversionKind.IntToFloat && conv.E.Type.Kind == TypeKind.Nullable) return IlTyping.NumericConvert(Expr(conv.E), IlType.Float, false, null);
-            if (conv.Kind == BoundConversionKind.IntToChar) return new IlCall(BuiltinOp.IntToChar, One(Expr(conv.E)), null, null);
-            if (conv.Kind == BoundConversionKind.ToNullable) return IlTyping.NullableWrap(Expr(conv.E), il.Type(conv.Type.Elem), null);
-            if (conv.Kind == BoundConversionKind.FromNullable) return IlTyping.NullableValue(Expr(conv.E), null);
-            if (conv.Kind == BoundConversionKind.As) return AsDesignated(Expr(conv.E), conv.Type);
-            if (conv.Kind == BoundConversionKind.IntToText) return new IlCall(BuiltinOp.IntToString, One(Expr(conv.E)), IlType.String, null);
-            if (conv.Kind == BoundConversionKind.FloatToText) return new IlCall(BuiltinOp.FloatToString, One(Expr(conv.E)), IlType.String, null);
-            if (conv.Kind == BoundConversionKind.BoolToText) return new IlCall(BuiltinOp.BoolToString, One(Expr(conv.E)), IlType.String, null);
-            if (conv.Kind == BoundConversionKind.CharToText) return new IlCall(BuiltinOp.CharToString, One(Expr(conv.E)), IlType.String, null);
-            if (conv.Kind == BoundConversionKind.EnumToText) return FormatEnum(conv.E.Type, Expr(conv.E), "G")!;
-            if (conv.Kind == BoundConversionKind.HeldToText) return StringifyByValue(conv.E.Type, Expr(conv.E));
-            if (conv.Kind == BoundConversionKind.RuneToText) return RuneToString(Expr(conv.E));
-            // A `T?` of one integer type as one of another is the same value: it has the type of the conversion, as an integer does (TypedAs)
-            if (conv.Kind == BoundConversionKind.Same)
-            {
-                var held = il.ValueType(conv.Type);
-                return held.IsNullableValue && held.Elem.IsInteger ? IlTyped.With(Expr(conv.E), held) : Expr(conv.E);
-            }
-            if (conv.Kind == BoundConversionKind.Narrow)
-            {
-                var wrapped = WrapToEnum(conv.Type, Expr(conv.E));
-                // The lifted operations are on `int?`: the value is a `T?` of the enum
-                return conv.Type.Kind == TypeKind.Nullable ? IlTyped.With(wrapped, il.ValueType(conv.Type)) : wrapped;
-            }
-            if (conv.Kind == BoundConversionKind.Unbox) return IlTyping.NumericConvert(Expr(conv.E), IsFloating(conv.Type) ? IlType.Float : IlType.Int, true, null);
-            if (conv.Kind == BoundConversionKind.LiftedIntToFloat) return IlTyping.LiftedUn(IlUnOp.ToFloat, Expr(conv.E), null);
-            if (conv.Kind == BoundConversionKind.Integer) return AsInteger(Expr(conv.E), il.ValueType(conv.Type));
-            return IlTyping.NumericConvert(Expr(conv.E), IlType.Float, false, null);
-        }
+        // The explicit forms of the conversions (ValueSemantics.cs): an IL node of the same meaning, where the types of the IL need one
+        if (e is BoundUpcast up) return UpcastTo(up.Type, Expr(up.E));
+        if (e is BoundBox box) return UpcastTo(box.Type, Expr(box.E));
+        if (e is BoundCast cast) return ReferenceCast(Expr(cast.E), cast.E.Type, cast.Type);
+        if (e is BoundAs narrowed) return AsDesignated(Expr(narrowed.E), narrowed.Type);
+        if (e is BoundUnbox unboxed) return IlTyping.NumericConvert(Expr(unboxed.E), IsFloating(unboxed.Type) ? IlType.Float : IlType.Int, true, null);
+        if (e is BoundNullableWrap wrap) return IlTyping.NullableWrap(Expr(wrap.E), il.Type(wrap.Type.Elem), null);
+        if (e is BoundNullableValue held) return IlTyping.NullableValue(Expr(held.E), null);
+        if (e is BoundNumConvert number) return NumConvert(number);
         if (e is BoundLiftedUnary lone) return IlTyping.LiftedUn(lone.Op == BoundUnaryOp.BoolNot ? IlUnOp.Not : lone.Op == BoundUnaryOp.IntNot ? IlUnOp.BitNot : IlUnOp.Neg, Expr(lone.E), null);
         if (e is BoundLifted lifted)
         {
@@ -417,6 +391,29 @@ public sealed class IlGen
             return IlTyping.Un(IlUnOp.Not, same, null);
         }
         return IlTyping.Bin(op, EqualityOperand(l, r), EqualityOperand(r, l), null);
+    }
+
+    // A number as a number of another type
+    private IlExpr NumConvert(BoundNumConvert number)
+    {
+        switch (number.Kind)
+        {
+            case NumConversion.LiftedToFloat: return IlTyping.LiftedUn(IlUnOp.ToFloat, Expr(number.E), null);
+            case NumConversion.Integer: return AsInteger(Expr(number.E), _il.ValueType(number.Type));
+            // A `T?` of one integer type as one of another is the same value: it has the type of the conversion, as an integer does (TypedAs)
+            case NumConversion.Same:
+                {
+                    var held = _il.ValueType(number.Type);
+                    return held.IsNullableValue && held.Elem.IsInteger ? IlTyped.With(Expr(number.E), held) : Expr(number.E);
+                }
+            case NumConversion.Narrow:
+                {
+                    var wrapped = WrapToEnum(number.Type, Expr(number.E));
+                    // The lifted operations are on `int?`: the value is a `T?` of the enum
+                    return number.Type.Kind == TypeKind.Nullable ? IlTyped.With(wrapped, _il.ValueType(number.Type)) : wrapped;
+                }
+        }
+        return IlTyping.NumericConvert(Expr(number.E), IlType.Float, false, null);
     }
 
     private static bool IsFloating(TypeSym t)
@@ -778,15 +775,6 @@ public sealed class IlGen
         return t.Kind == IlTypeKind.Object || t.Kind == IlTypeKind.Interface || t.Kind == IlTypeKind.HostInterface || t.Kind == IlTypeKind.Class || t.Kind == IlTypeKind.String;
     }
 
-    // The value before its conversion to a wider type: text is made from the value of the natural type (the type before the conversion)
-    private static IlExpr Natural(IlExpr value)
-    {
-        if (value is IlUpcast up) return Natural(up.E);
-        // A struct argument is copied where it is passed: the copy is of the struct, not of the converted value
-        if (value is IlStructCopy copy && copy.E is IlUpcast inner) return new IlStructCopy(Natural(inner.E), copy.Nullable, Natural(inner.E).Ty, copy.Origin);
-        return value;
-    }
-
     // `T?` of a reference type is the same type as `T`
     private static IlType WithoutAnnotation(IlType t)
     {
@@ -987,18 +975,6 @@ public sealed class IlGen
         return resultType.IsIntegral ? WrapToInteger(resultType, value, false) : value;
     }
 
-
-    // A Rune value is the codepoint integer itself
-    private static IlExpr RuneToString(IlExpr rune)
-    {
-        return new IlCall(BuiltinOp.RuneToString, One(rune), IlType.String, null);
-    }
-
-    private IlExpr StringifyByValue(TypeSym t, IlExpr value)
-    {
-        value = Natural(value);
-        return new IlCall(BuiltinOp.ValueToString, One(value), IlType.String, null);
-    }
 
     // Enum formats (`e.ToString("G")` and `{e:G}` in interpolation). G is the name, F is a combination of names, D is the number.
     // null for other formats and for non-enum types
