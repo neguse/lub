@@ -606,7 +606,7 @@ PREDICATES = [
     ("places-one-entrance", "binder は bound tree の place (変数を表す node) を代入の先の入口 (Lvalues) でだけ作る", True,
      lambda: find([p for p in layer("binder") if not p.endswith("/Lvalues.cs")],
                   r"\bnew\s+(LocalPlace|ThisPlace|ThisValue|FieldPlace|StructFieldPlace|StaticPlace|PropertyPlace|ElementPlace|IndexerPlace|DiscardPlace|PlaceArg)\s*\(")),
-    ("variables-by-kind", "struct が変数にあるか値かは binder の判断 (Lvalues) が決めて木に書き (PlaceArg、StructFieldPlace)、lowering、IL、emitter は kind を読む", False,
+    ("variables-by-kind", "struct が変数にあるか値かは binder の判断 (Lvalues) が決めて木に書き (PlaceArg、StructFieldPlace)、lowering、IL (IlByRef)、emitter は kind を読む", True,
      variables_judged),
     ("instantiate-no-lookup", "instantiate は symbol table と conversion の表を引くが、name の lookup と overload resolution はしない", True,
      lambda: find(LOWERING, r"\b(Lookup|Overloads)\b")),

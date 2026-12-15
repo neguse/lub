@@ -213,7 +213,11 @@ public sealed class IlGen
         if (e is ThisPlace structThis) return new IlVar(Names.This, il.Type(structThis.Type), null);
         if (e is FieldPlace field) return new IlField(Expr(field.Recv), il.Field(field.Field), null, null);
         if (e is StructFieldPlace part) return new IlField(Expr(part.Recv), il.Field(part.Field), null, null);
-        if (e is PlaceArg variable) return Expr(variable.Place);
+        if (e is PlaceArg variable)
+        {
+            var place = Expr(variable.Place);
+            return new IlByRef(place, place.Ty, null);
+        }
         if (e is BoundCall call)
         {
             var args = new List<IlExpr>();

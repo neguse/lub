@@ -250,6 +250,11 @@ public record IlAs(IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
 // Nullable means E is a struct T?, and the inner struct is copied only when it has a value
 public record IlStructCopy(IlExpr E, bool Nullable, IlType? Ty, IlPos? Origin) : IlExpr;
 
+// The variable a call runs on, passed by reference (il-spec §10): the receiver of a method or an accessor of a struct, of a function of the host that takes a struct,
+// of a built-in method of a value type. The call reads Place when it runs, and a method or an accessor of a struct writes Place when it returns.
+// A receiver of a value type that is not one is a value: the call runs on it (on a copy, when it is a struct the program can change)
+public record IlByRef(IlExpr Place, IlType? Ty, IlPos? Origin) : IlExpr;
+
 // ---- Nullable<T> (il-spec §3 / §13). In the VM, a has-value register and a value register; in C, a { has, v } struct ----
 
 // Implicit conversion T → T?. Type is T's display name

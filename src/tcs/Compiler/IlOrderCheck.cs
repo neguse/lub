@@ -134,13 +134,8 @@ public sealed class IlOrderCheck
             case IlNonNull check:
                 Operand(check.E, at);
                 return;
-            // A method of a struct is called on the variable the struct is in: the operands are the values that find the variable
             case IlStaticCall call:
-                for (int i = 0; i < call.Args.Count; i++)
-                {
-                    if (i == 0 && IsVariable(call.Args[0])) PlaceOperands(call.Args[0], at);
-                    else Checked(call.Args[i], at);
-                }
+                foreach (var a in call.Args) Argument(a, at);
                 return;
             // A method of a Random is called on the object, as a method of the program is
             case IlCall builtin:
@@ -148,14 +143,20 @@ public sealed class IlOrderCheck
                     var takes = BuiltinTable.Row(builtin.Op).Params;
                     for (int i = 0; i < builtin.Args.Count; i++)
                     {
-                        if (i == 0 && IsVariable(builtin.Args[0])) PlaceOperands(builtin.Args[0], at);
-                        else if (i == 0 && takes.Length > 0 && takes[0] == BuiltinParam.Random) Receiver(builtin.Args[0], at);
-                        else Checked(builtin.Args[i], at);
+                        if (i == 0 && takes.Length > 0 && takes[0] == BuiltinParam.Random) Receiver(builtin.Args[0], at);
+                        else Argument(builtin.Args[i], at);
                     }
                     return;
                 }
         }
-        foreach (var x in IlTyped.Children(e)) Checked(x, at);
+        foreach (var x in IlTyped.Children(e)) Argument(x, at);
+    }
+
+    // An argument of an operation: the variable the operation runs on (IlByRef), which the operation finds by the values that find it, or an operand
+    private void Argument(IlExpr e, object at)
+    {
+        if (e is IlByRef variable) PlaceOperands(variable.Place, at);
+        else Checked(e, at);
     }
 
     // An operand of an operation: an expression that does nothing, or the check of one for null, which is the operation's own
@@ -194,7 +195,8 @@ public sealed class IlOrderCheck
         foreach (var x in IlTyped.Children(e)) Operand(x, at);
     }
 
-    // The values that find a place: the object a field is in (its check is the place's own), the collection and the index of an element
+    // The values that find a place: the object a field is in (its check is the place's own), the collection and the index of an element.
+    // A field of a struct is found where the struct is
     private void PlaceOperands(IlExpr place, object at)
     {
         if (place is IlIndex index)
@@ -204,7 +206,7 @@ public sealed class IlOrderCheck
         }
         else if (place is IlField field)
         {
-            if (IsStruct(field.Recv.Ty) && IsVariable(field.Recv)) PlaceOperands(field.Recv, at);
+            if (IsStruct(field.Recv.Ty)) PlaceOperands(field.Recv, at);
             else Receiver(field.Recv, at);
         }
         else if (!(place is IlVar || place is IlStaticField)) Operand(place, at);
@@ -221,17 +223,6 @@ public sealed class IlOrderCheck
         if (place is IlVar) return true;
         return place is IlField field && IsStruct(field.Recv.Ty) && IsLocal(field.Recv);
     }
-
-    // Whether e is a variable (il-spec §10): a local, a static field, a field of an object, an element of an array, and a field of a struct that is in one
-    private static bool IsVariable(IlExpr e)
-    {
-        if (e is IlVar || e is IlStaticField) return true;
-        if (e is IlIndex index) return index.PlusOne && index.Recv.Ty != null && Plain(index.Recv.Ty).Kind == IlTypeKind.Array;
-        if (e is IlField field) return !IsStruct(field.Recv.Ty) || IsVariable(field.Recv);
-        return false;
-    }
-
-    private static IlType Plain(IlType t) => t.IsAnnotation ? t.Elem : t;
 
     private static bool IsStruct(IlType? t)
     {
