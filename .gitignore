@@ -35,3 +35,6 @@ tests/lub-test/bin/
 tests/lub-test/obj/
 # Output of tests/tcs-perf/compare/run.py and report.py
 tests/tcs-perf/compare/results/
+# Runs of the verify-lub skill: the scratch copy of the game and the proof
+.verify/
+__pycache__/

@@ -1,0 +1,12 @@
+# Real X input to a game patched by scripts/log-events.sh: keys (with the typed character), buttons, the wheel, then Escape quits.
+key --window WINDOW a
+key --window WINDOW shift+b
+key --window WINDOW space
+mousemove --window WINDOW 100 50
+click 1
+click 3
+click 4
+click 5
+sleep 0.5
+screenshot os-input
+key --window WINDOW Escape
