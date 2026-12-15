@@ -83,8 +83,6 @@ public sealed class Compilation : DeclPlaces
     public Dictionary<string, List<Symbol>> Extensions = new Dictionary<string, List<Symbol>>();
     // The bodies of the program after binding
     public Bodies Bodies = new Bodies();
-    // The values of the constants the signatures declare, which the binder works out
-    public readonly ConstTable Consts = new ConstTable();
     // What the program names of the host (the types and members of --ref declarations), in the order binding found them
     public List<HostUse> HostUses = new List<HostUse>();
     // The libraries the program uses: those a source of the program imports with a using, and those a name written in a source or a --ref declaration resolves into.
@@ -151,9 +149,6 @@ public sealed class Compilation : DeclPlaces
     public Syntax? DeclOf(Symbol m) => m.Decl != null ? Node(m.Decl.Value) : null;
 
     public TypeDeclSyntax DeclOf(TypeDeclSym t) => (TypeDeclSyntax)Member(t.Decl);
-
-    // The default value written on the parameter p
-    public ExprSyntax DefaultOf(ParamSym p) => ((ParamSyntax)Node(p.Decl!.Value)).Default!;
 
     // The byte offsets in its file of the initial value written on the field or the property m; InitEnd is 0 when it has none
     public int InitPos(Symbol m)

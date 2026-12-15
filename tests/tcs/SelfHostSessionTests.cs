@@ -121,8 +121,8 @@ public class SelfHostSessionTests
         session.Start();
         int steps = 1;
         while (!session.Step()) steps++;
-        // Two parses + assemble + declare + bind + emit
-        Assert.Equal(6, steps);
+        // Two parses + assemble + declare + constants + bind + emit
+        Assert.Equal(7, steps);
         Assert.True(session.Result.Ok);
         Assert.False(session.Busy);
 

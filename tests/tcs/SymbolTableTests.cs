@@ -63,11 +63,12 @@ public class SymbolTableTests
         var (c, declarer) = Declared(Program);
         var ids = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
         var declared = Dump(c, ids);
-        new Tcs.Binder(c, declarer).BindAll();
+        var consts = Tcs.Binder.Constants(c, declarer);
+        new Tcs.Binder(c, declarer, consts).BindAll();
         Assert.True(c.Diags.ErrorCount == 0, string.Join("\n", c.Diags.Items));
         var set = Assemble.Program(c.Files, c.UsedLibraries, c.Types, c.Bodies, c.Interner, c.Ids, c);
         Assert.Empty(set.Diagnostics);
-        var export = new IlExporter(c, set).Export();
+        var export = new IlExporter(c, set, consts).Export();
         Assert.Empty(export.InternalErrors);
         Assert.Equal(declared, Dump(c, ids));
     }
