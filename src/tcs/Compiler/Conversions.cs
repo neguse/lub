@@ -129,6 +129,13 @@ public sealed class Conversions
 
     public bool IsImplicitlyConvertible(TypeSym from, TypeSym to) => ImplicitKind(null, from, to) >= 0;
 
+    // Whether a conversion from `from` to `to` that the table does not have can be one a refused declaration gives (TypeFacts.ConvertsThroughRefused),
+    // or one by the constraints that a type parameter of an explicit interface implementation, which is refused, takes from the member it implements
+    private bool ThroughRefused(TypeSym from, TypeSym to) => TypeFacts.ConvertsThroughRefused(from, to) || OfExplicitImplementation(from) || OfExplicitImplementation(to);
+
+    private bool OfExplicitImplementation(TypeSym t) =>
+        t.Kind == TypeKind.TypeParam && t.IsMethodParam && _b.Member != null && _c.DeclOf(_b.Member) is MethodSyntax m && Declarer.IsExplicitImplementation(m);
+
     // Tuples with the same number of elements, each implicitly convertible
     public bool IsTupleElementConvertible(TypeSym from, TypeSym to)
     {
@@ -253,6 +260,12 @@ public sealed class Conversions
         int kind = ImplicitKind(e.Const, from, to);
         if (kind < 0)
         {
+            // A conversion a refused declaration can give has no node, and is not reported (the declaration was)
+            if (ThroughRefused(from, to))
+            {
+                _b.Fail("conversion from " + from.Name + " to " + to.Name);
+                return new Operand(build ? new BoundBad(to, e.E.Pos) : e.E, to, null);
+            }
             // Conversion to a tuple with different element types (implicitly convertible in C#, but backends do not map it)
             if (!(at is TupleSyntax) && IsTupleElementConvertible(from, to)) _c.Refuse(Refusal.Syntax("TupleConversion", Reason.Semantic), _b.File!, at);
             else if (IsExplicitlyConvertible(from, to))
@@ -469,6 +482,8 @@ public sealed class Conversions
         if (from.Kind == TypeKind.Class && to.Kind == TypeKind.Interface) return CastNode(cast, operand, operand, at, to, null, origin);
         // Conversion from a number to byte? is not narrowed to 0..255
         if (to.Kind == TypeKind.Nullable && to.Elem.Kind == TypeKind.Byte && from.IsNumeric) _c.Refuse(Refusal.Syntax("ByteNarrowing", Reason.Runtime), _b.File!, cast);
+        // A conversion a refused declaration can give has no node, and is not reported (the declaration was)
+        else if (ThroughRefused(from, to)) _b.Fail("cast from " + from.Name + " to " + to.Name);
         else Error("CS0030", "Cannot convert type '" + from.Display() + "' to '" + to.Display() + "'", cast);
         return CastNode(cast, operand, operand, at, to, null, origin);
     }

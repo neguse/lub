@@ -25,6 +25,32 @@ public sealed class OperatorBinder
         return new BoundBad(type, origin);
     }
 
+    // Whether the operand type t, or a constraint of the type parameter t, declares the operator name (op_Addition) as a declaration the subset refused:
+    // an operator it has no row for, or one of an interface. The operation that C# gives it has no node, and is not reported (the declaration was)
+    private bool RefusedOperator(TypeSym t, string name)
+    {
+        var held = TypeFacts.UnwrapNullable(t);
+        if (held.Decl != null) return DeclaresRefusedOperator(held.Decl, name);
+        var cs = _b.Conv.ConstraintsOf(held);
+        if (cs == null) return false;
+        foreach (var c in cs)
+        {
+            if (c.Decl != null && DeclaresRefusedOperator(c.Decl, name)) return true;
+        }
+        return false;
+    }
+
+    private static bool DeclaresRefusedOperator(TypeDeclSym d, string name)
+    {
+        var ops = d.Lookup(name);
+        if (ops == null) return false;
+        foreach (var o in ops)
+        {
+            if (o.Operator != "" && (d.IsInterface || !Declarer.IsSupportedOperator(o.Operator, o.ParamCount))) return true;
+        }
+        return false;
+    }
+
     // ---- Unary ----
 
     public Operand Unary(UnarySyntax e)
@@ -45,6 +71,7 @@ public sealed class OperatorBinder
         else a = _b.Exprs.Synthesize(e.Operand);
         var t = a.Type;
         if (t.IsError) return UnaryDone(e, a, t, null, null, origin);
+        if (RefusedOperator(t, "op_" + Declarer.OperatorName(op, 1))) return _b.Bad(TypeSym.ErrorType, origin);
         if (t.Kind == TypeKind.Nullable && (op == "-" || op == "!" || op == "~" || op == "+"))
         {
             // Lifted unary operators
@@ -164,6 +191,7 @@ public sealed class OperatorBinder
         var origin = _b.Pos(e);
         var target = _b.Lvalues.Target(operand);
         var t = target.Type;
+        if (RefusedOperator(t, "op_" + Declarer.OperatorName(text, 1))) return _b.Bad(t, origin);
         if (!t.IsError && !(t.IsNumeric || t.Kind == TypeKind.Enum) && !(t.Kind == TypeKind.Nullable && t.Elem.IsNumeric))
             Error("CS0023", "Operator '" + text + "' cannot be applied to operand of type '" + t.Display() + "'", e);
         if (_b.Refusable) RefuseStep(e, t);
@@ -253,6 +281,8 @@ public sealed class OperatorBinder
                 return Done(e, x, y, a, b, cand.Type.Subst(oa, null), cand, null, origin, afterA, afterB);
             }
         }
+        string opName = "op_" + Declarer.OperatorName(op, 2);
+        if (RefusedOperator(lt, opName) || RefusedOperator(rt, opName)) return _b.Bad(TypeSym.ErrorType, origin);
         switch (op)
         {
             case "+":

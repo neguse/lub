@@ -164,7 +164,8 @@ public sealed class Lookup
             Refuse(Refusal.Api((owner ?? "object") + "." + name, Reason.Runtime), e);
             return new Found(RefKind.Error, TypeSym.ErrorType);
         }
-        Error("CS0103", "The name '" + name + "' does not exist in the current context", e);
+        // A name of a member that a refused base of the type or of a type it is nested in has: an error without a report
+        if (!InRefusedBase()) Error("CS0103", "The name '" + name + "' does not exist in the current context", e);
         return new Found(RefKind.Error, TypeSym.ErrorType);
     }
 
@@ -180,6 +181,16 @@ public sealed class Lookup
         if (_c.Namespaces.Contains(e.Name) || e.Name == "System" || e.Name == "TinySystem") return new Found(RefKind.Namespace, TypeSym.ErrorType);
         Error("CS0400", "The type or namespace name '" + e.Name + "' could not be found in the global namespace", e);
         return new Found(RefKind.Error, TypeSym.ErrorType);
+    }
+
+    // Whether the type being bound, or a type it is nested in, has a refused base (TypeDeclSym.RefusedBase)
+    private bool InRefusedBase()
+    {
+        for (var t = _b.Type; t != null; t = t.Outer)
+        {
+            if (t.RefusedBase) return true;
+        }
+        return false;
     }
 
     // The partial type Program that a source of the program declares in the global namespace (null: none). C# makes the top-level statements a member of it
@@ -556,7 +567,8 @@ public sealed class Lookup
         }
         string? bclOwner = BclOwnerOf(rt, isStatic, name);
         if (bclOwner != null) Refuse(Refusal.Api(bclOwner + "." + name + (bclOwner == "string" ? StringApiHint(name) : ""), Reason.Runtime), e);
-        else Error("CS1061", "'" + rt.Display() + "' does not contain a definition for '" + name + "'", e);
+        // A member that a refused base of the type has: an error without a report
+        else if (!TypeFacts.HasRefusedBase(rt)) Error("CS1061", "'" + rt.Display() + "' does not contain a definition for '" + name + "'", e);
         // For BCL members whose value type is known, keep the type so the following expression can be checked too (.Length of string.Empty etc.)
         return new Found(RefKind.Error, bclOwner == "string" && name == "Empty" ? TypeSym.StringType : TypeSym.ErrorType);
     }

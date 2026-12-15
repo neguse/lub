@@ -472,7 +472,7 @@ public sealed class StatementBinder
                 {
                     bool isVar = IsVarName(decl.Type);
                     var lt = isVar ? et : _d.ResolveType(decl.Type, _b.Scope!);
-                    if (!isVar && !_b.Conv.IsImplicitlyConvertible(et, lt)) Error("CS0029", "Cannot implicitly convert type '" + et.Display() + "' to '" + lt.Display() + "'", tgt);
+                    if (!isVar && !_b.Conv.IsImplicitlyConvertible(et, lt)) NoConversion(et, lt, tgt);
                     var l = new LocalSym(decl.Name, lt);
                     _b.Declare(tgt, l, !isVar);
                     bound.Local = l;
@@ -498,8 +498,16 @@ public sealed class StatementBinder
         // Any other target is an expression
         bound.Place = _b.Lvalues.Target((ExprSyntax)tgt);
         bound.End = _b.Temps.Count;
-        if (!_b.Conv.IsImplicitlyConvertible(et, bound.Place.Type)) Error("CS0029", "Cannot implicitly convert type '" + et.Display() + "' to '" + bound.Place.Type.Display() + "'", tgt);
+        if (!_b.Conv.IsImplicitlyConvertible(et, bound.Place.Type)) NoConversion(et, bound.Place.Type, tgt);
         return bound;
+    }
+
+    // A value of the type from that does not convert implicitly to the type to of where it goes (at). A conversion a refused declaration can give
+    // has no node, and is not reported (the declaration was)
+    private void NoConversion(TypeSym from, TypeSym to, Syntax at)
+    {
+        if (TypeFacts.ConvertsThroughRefused(from, to)) _b.Fail("conversion from " + from.Name + " to " + to.Name);
+        else Error("CS0029", "Cannot implicitly convert type '" + from.Display() + "' to '" + to.Display() + "'", at);
     }
 
     // A tuple written on the right gives each target its own element
@@ -755,7 +763,9 @@ public sealed class StatementBinder
             case TypeKind.Error:
                 break;
             default:
-                Error("CS1579", "foreach statement cannot operate on variables of type '" + ct.Display() + "'", s.Collection);
+                // The enumerator of a type with a refused base can be its base's: the loop has no node, and is not reported (the base was)
+                if (TypeFacts.HasRefusedBase(ct)) _b.Fail("foreach over " + ct.Name);
+                else Error("CS1579", "foreach statement cannot operate on variables of type '" + ct.Display() + "'", s.Collection);
                 break;
         }
         int afterCollection = _b.Temps.Count;
@@ -781,7 +791,7 @@ public sealed class StatementBinder
                     if (nm.Type != null)
                     {
                         var declared = _d.ResolveType(nm.Type, _b.Scope!);
-                        if (!_b.Conv.IsImplicitlyConvertible(lt, declared)) Error("CS0029", "Cannot implicitly convert type '" + lt.Display() + "' to '" + declared.Display() + "'", nm);
+                        if (!_b.Conv.IsImplicitlyConvertible(lt, declared)) NoConversion(lt, declared, nm);
                         lt = declared;
                     }
                 }
@@ -797,7 +807,12 @@ public sealed class StatementBinder
             if (!IsVarName(s.Type))
             {
                 vt = _d.ResolveType(s.Type!, _b.Scope!);
-                if (!_b.Conv.IsExplicitlyConvertible(elem, vt)) Error("CS0030", "Cannot convert type '" + elem.Display() + "' to '" + vt.Display() + "'", s);
+                if (!_b.Conv.IsExplicitlyConvertible(elem, vt))
+                {
+                    // A conversion a refused declaration can give has no node, and is not reported (the declaration was)
+                    if (TypeFacts.ConvertsThroughRefused(elem, vt)) _b.Fail("cast from " + elem.Name + " to " + vt.Name);
+                    else Error("CS0030", "Cannot convert type '" + elem.Display() + "' to '" + vt.Display() + "'", s);
+                }
                 else if (elem.Canon != vt.Canon && !elem.IsError && !vt.IsError)
                 {
                     // The value of the variable: a cast that explicitly converts the element to its type (the same conversion as C#'s foreach; checked with the same rules as a cast).

@@ -484,7 +484,7 @@ public sealed class Parser
         List<TypeParamSyntax>? typeParams = null;
         if (IsKw("delegate"))
         {
-            Unsupported(Refusal.Declaration("DelegateDeclaration", Reason.Semantic), CurPos);
+            Unsupported(Refusal.Syntax("DelegateDeclaration", Reason.Semantic), CurPos);
             Advance();
             TypeSyntax? ret = null;
             ParamListSyntax? plist = null;
@@ -687,6 +687,50 @@ public sealed class Parser
         return keyword;
     }
 
+    // The rest of an indexer after `this`: its parameters, and its accessors or its expression body
+    private void SkipIndexer()
+    {
+        if (IsP("[")) SkipBalanced("[", "]");
+        if (IsP("{")) SkipBalanced("{", "}");
+        else
+        {
+            while (!IsP(";") && CurKind != TokenKind.End) Advance();
+            Accept(";");
+        }
+    }
+
+    // An event, from its type: the field form (`event D E;`, `event D A = x, B;`) or the form with an add / remove block (`event D E { ... }`, `event D I.E { ... }`).
+    // The names it declares are kept; its type, initial values and accessors are read and not kept. Null when it has no name
+    private EventSyntax? Event(int lead, int head, int mods)
+    {
+        Type();
+        List<string>? names = null;
+        while (IsIdent())
+        {
+            string name = _t.Text[Advance()];
+            while (IsP(".") && IsIdentAt(1))
+            {
+                Advance();
+                name = name + "." + _t.Text[Advance()];
+            }
+            names = Add(names, name);
+            if (IsP("{"))
+            {
+                SkipBalanced("{", "}");
+                break;
+            }
+            while (!IsP(",") && !IsP(";") && !IsP("}") && CurKind != TokenKind.End)
+            {
+                if (IsP("(")) SkipBalanced("(", ")");
+                else if (IsP("{")) SkipBalanced("{", "}");
+                else Advance();
+            }
+            if (!Accept(",")) break;
+        }
+        Accept(";");
+        return names != null ? new EventSyntax(lead, Last, head, mods, names) : null;
+    }
+
     // A member of the type ownerName of kind ownerKind (DeclKinds), or null for a member that is read and refused or is incomplete (Declared)
     private MemberSyntax? Member(string ownerName, int ownerKind)
     {
@@ -730,32 +774,20 @@ public sealed class Parser
             MethodBody();
             return null;
         }
+        // A conversion operator (`implicit operator T(S s)`), which the declarations refuse: its operator is the keyword written before `operator`
         if ((mods & (Mods.Implicit | Mods.Explicit)) != 0 && IsKw("operator"))
         {
-            Unsupported(Refusal.Declaration("ConversionOperatorDeclaration", Reason.Semantic), pos);
             Advance();
-            Type();
-            Params();
-            MethodBody();
-            return null;
+            var target = Type();
+            var cps = Params();
+            var cbody = MethodBody();
+            return new OperatorSyntax(lead, Last, head, mods, target, (mods & Mods.Implicit) != 0 ? "implicit" : "explicit", cps, cbody);
         }
         if (mods != 0 && (mods & Mods.Event) != 0)
         {
             // Runtime: a delegate is one closure, with no multicast
-            Unsupported(Refusal.Declaration("EventDeclaration", Reason.Runtime), pos);
-            // Field form (`event D E;`, `event D E = x;`) or the form with an add / remove block
-            while (!IsP(";") && !IsP("}") && CurKind != TokenKind.End)
-            {
-                if (IsP("{"))
-                {
-                    SkipBalanced("{", "}");
-                    return null;
-                }
-                if (IsP("(")) SkipBalanced("(", ")");
-                else Advance();
-            }
-            Accept(";");
-            return null;
+            Unsupported(Refusal.Syntax("EventDeclaration", Reason.Runtime), pos);
+            return Event(lead, head, mods);
         }
         // ref return (outside the subset; the type is read without ref)
         if (IsKw("ref"))
@@ -783,16 +815,10 @@ public sealed class Parser
         if (IsKw("this") && IsPAt(1, "["))
         {
             bool structOwner = ownerKind == DeclKinds.Struct || ownerKind == DeclKinds.RecordStruct;
-            Unsupported(Refusal.Declaration(structOwner ? "StructMember(IndexerDeclaration)" : "member: IndexerDeclaration", Reason.Semantic), CurPos);
+            Unsupported(Refusal.Syntax(structOwner ? "StructMember(IndexerDeclaration)" : "member: IndexerDeclaration", Reason.Semantic), CurPos);
             Advance();
-            SkipBalanced("[", "]");
-            if (IsP("{")) SkipBalanced("{", "}");
-            else
-            {
-                while (!IsP(";") && CurKind != TokenKind.End) Advance();
-                Accept(";");
-            }
-            return null;
+            SkipIndexer();
+            return new IndexerSyntax(lead, Last, head, mods, "");
         }
         // Explicit interface implementation (I.M)
         int nameTok = _i;
@@ -808,23 +834,17 @@ public sealed class Parser
         }
         if (IsP(".") && (IsIdentAt(1) || IsKwAt(1, "this")))
         {
-            Unsupported(Refusal.Declaration("ExplicitInterfaceImplementation", Reason.Semantic), namePos);
+            Unsupported(Refusal.Syntax("ExplicitInterfaceImplementation", Reason.Semantic), namePos);
             string iface = memberName;
             while (IsP(".") && (IsIdentAt(1) || IsKwAt(1, "this")))
             {
                 Advance();
                 if (IsKw("this"))
                 {
-                    // Explicitly implemented indexer: skip it
+                    // An explicitly implemented indexer: the indexer of the interface it names
                     Advance();
-                    if (IsP("[")) SkipBalanced("[", "]");
-                    if (IsP("{")) SkipBalanced("{", "}");
-                    else
-                    {
-                        while (!IsP(";") && CurKind != TokenKind.End) Advance();
-                        Accept(";");
-                    }
-                    return null;
+                    SkipIndexer();
+                    return new IndexerSyntax(lead, Last, head, mods, iface);
                 }
                 memberName = ExpectIdent();
                 if (IsP("<") && !IsGenericMethodStart())
@@ -1114,8 +1134,8 @@ public sealed class Parser
             TypeNameSyntax? alias = null;
             if (!rooted && IsPAt(1, "::") && IsIdentAt(2))
             {
-                // A name qualified with a using alias (`S::Socket`, outside the subset). Read the same as `S.Socket`
-                if (!speculative) Unsupported(Refusal.Declaration("AliasQualifiedName", Reason.Semantic), CurPos);
+                // A name qualified with a using alias (`S::Socket`, outside the subset). Read the same as `S.Socket`, which names the type in the alias target
+                if (!speculative) Unsupported(Refusal.Syntax("AliasQualifiedName", Reason.Semantic), CurPos);
                 int a = _i;
                 string aliasName = _t.Text[Advance()];
                 alias = new TypeNameSyntax(a, Last, a, aliasName, null, null, false);
@@ -2278,8 +2298,8 @@ public sealed class Parser
         }
         else if (IsIdent() && IsPAt(1, "::") && IsIdentAt(2))
         {
-            // A name qualified with a using alias (`S::Socket.Create()`, outside the subset)
-            Unsupported(Refusal.Declaration("AliasQualifiedName", Reason.Semantic), CurPos);
+            // A name qualified with a using alias (`S::Socket.Create()`, outside the subset): the name after it is an error that is not reported
+            Unsupported(Refusal.Syntax("AliasQualifiedName", Reason.Semantic), CurPos);
             Advance();
             Advance();
         }
@@ -3021,17 +3041,14 @@ public sealed class Parser
             var inner = Pattern(PatternConstant.Conditional);
             if (Accept(")")) return inner;
             _i = save;
-            // Tuple pattern (`(1, 2)`, `(Sum: var s, Count: var c)`). Skipped (pattern variables inside it are not declared)
-            Unsupported(Refusal.Declaration("TuplePattern", Reason.Semantic), CurPos);
-            SkipBalanced("(", ")");
-            return new DiscardPatternSyntax(first, Last);
+            // Tuple pattern (`(1, 2)`, `(Sum: var s, Count: var c)`)
+            Unsupported(Refusal.Syntax("TuplePattern", Reason.Semantic), CurPos);
+            return Elements(first, "(", ")");
         }
         if (IsP("["))
         {
-            Unsupported(Refusal.Declaration("ListPattern", Reason.Semantic), CurPos);
-            SkipBalanced("[", "]");
-            // A pattern without tokens, after the list
-            return new DiscardPatternSyntax(_i, Last);
+            Unsupported(Refusal.Syntax("ListPattern", Reason.Semantic), CurPos);
+            return Elements(first, "[", "]");
         }
         if (IsP("{")) return PropertyPattern(null);
         if (IsIdent() && CurText == "_")
@@ -3068,6 +3085,45 @@ public sealed class Parser
         else if (constant == PatternConstant.Coalescing) constantValue = NullCoalescing();
         else constantValue = BinaryExpression(RelationalPrec);
         return new ConstPatternSyntax(first, Last, constantValue);
+    }
+
+    // The subpatterns of a tuple pattern or a list pattern, from its open bracket on: they are kept for the variables they declare.
+    // The name of a tuple element (`Sum:`) is not kept, and a slice of a list (`..`, `.. p`) is its pattern or a discard.
+    // Brackets whose elements do not read as patterns are skipped and give a discard: what reading them reported is dropped
+    private PatternSyntax Elements(int first, string open, string close)
+    {
+        int diags = _diags.Items.Count;
+        int refused = _refused.Items.Count;
+        int lastError = _lastErrorPos;
+        Advance();
+        List<PatternSyntax>? elems = null;
+        while (!IsP(close) && CurKind != TokenKind.End)
+        {
+            if (IsIdent() && IsPAt(1, ":"))
+            {
+                Advance();
+                Advance();
+            }
+            if (IsP(".."))
+            {
+                int slice = _i;
+                Advance();
+                elems = Add(elems, IsP(",") || IsP(close) ? new DiscardPatternSyntax(slice, Last) : Pattern(PatternConstant.Conditional));
+            }
+            else elems = Add(elems, Pattern(PatternConstant.Conditional));
+            if (!Accept(",")) break;
+        }
+        if (IsP(close) && _diags.Items.Count == diags)
+        {
+            Advance();
+            return new ElementsPatternSyntax(first, Last, elems);
+        }
+        _diags.Truncate(diags);
+        _refused.Truncate(refused);
+        _lastErrorPos = lastError;
+        _i = first;
+        SkipBalanced(open, close);
+        return new DiscardPatternSyntax(first, Last);
     }
 
     // The tokens of a type pattern read as the expression of a constant: a name, a qualified name, a predefined type (null for another type, which is no expression).

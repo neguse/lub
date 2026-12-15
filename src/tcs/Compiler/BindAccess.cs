@@ -388,7 +388,8 @@ public sealed class AccessBinder
                 _b.Exprs.Synthesize(idx);
                 return _b.Bad(TypeSym.ErrorType, origin);
             default:
-                Error("CS0021", "Cannot apply indexing with [] to an expression of type '" + rt.Display() + "'", e);
+                // An indexer the type declares, which the subset refuses, or one that a refused base of the type can have: the element is an error, which is not reported
+                if (!TypeFacts.HasRefusedBase(rt) && !TypeFacts.DeclaresIndexer(rt)) Error("CS0021", "Cannot apply indexing with [] to an expression of type '" + rt.Display() + "'", e);
                 _b.Exprs.Synthesize(idx);
                 return _b.Bad(TypeSym.ErrorType, origin);
         }

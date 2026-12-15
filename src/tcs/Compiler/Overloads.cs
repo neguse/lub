@@ -161,6 +161,8 @@ public sealed class Overloads
         if (applicable.Count == 0 && CallBinder.HasErrorArg(args.Args)) return null;
         if (applicable.Count == 0)
         {
+            // What a refused declaration gives the call is not in the symbol table: no method is chosen, and nothing is reported
+            if (AppliesThroughRefused(cands, args, recvType)) return null;
             string name = cands.Count > 0 ? cands[0].Name : "?";
             if (cands.Count > 0 && cands[0].Kind == SymKind.Ctor) name = cands[0].Owner != null ? cands[0].Owner!.Name : "?";
             bool anyArity = false;
@@ -205,6 +207,28 @@ public sealed class Overloads
         }
         args.TypeArgs = inferred[best];
         return chosen;
+    }
+
+    // Whether a candidate can apply to the arguments through a declaration the subset refused: in the expanded form of its `params` parameter,
+    // or with an argument that converts to its parameter only through a refused base or a conversion operator (TypeFacts.ConvertsThroughRefused)
+    private static bool AppliesThroughRefused(List<Symbol> cands, ArgList args, TypeSym? recvType)
+    {
+        int n = args.Count;
+        foreach (var m in cands)
+        {
+            if (m.Params == null) continue;
+            foreach (var p in m.Params)
+            {
+                if (p.IsParams) return true;
+            }
+            if (n > m.ParamCount) continue;
+            for (int i = 0; i < n; i++)
+            {
+                var a = args.Ops[i];
+                if (a.IsBound && a.Type != null && TypeFacts.ConvertsThroughRefused(a.Type, m.Params[i].Type.Subst(recvType != null ? recvType.Args : null, null))) return true;
+            }
+        }
+        return false;
     }
 
     // If the name of a built-in method (or a TinySystem.Linq extension method) exists in the .NET BCL, the display name of the type that declares it
