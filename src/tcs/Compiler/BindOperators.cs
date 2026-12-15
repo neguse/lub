@@ -57,6 +57,12 @@ public sealed class OperatorBinder
     {
         var origin = _b.Pos(e);
         string op = e.Op;
+        // Semantic: no Index (`^1`). Runtime: IL has no pointers (`&x`, `*p`)
+        if (op == "^" || op == "&" || op == "*")
+        {
+            _b.Exprs.Synthesize(e.Operand);
+            return _b.RefusedValue(e, "unary '" + op + "'", op == "^" ? Reason.Semantic : Reason.Runtime);
+        }
         Operand a;
         if (op == "-" && e.Operand is IntLiteralSyntax)
         {
@@ -888,6 +894,13 @@ public sealed class OperatorBinder
         var origin = _b.Pos(e);
         string op = e.Op;
         var targetNode = e.Target;
+        // Runtime: IL has no managed references
+        if (op == "=" && e.Value is RefExprSyntax reference)
+        {
+            _b.Exprs.Synthesize(targetNode);
+            _b.Exprs.Synthesize(reference.Value);
+            return _b.RefusedValue(reference, "ref assignment", Reason.Runtime);
+        }
         // `_! = expr` is not a discard but an assignment to the name `_`, as in C#
         if (op == "=" && targetNode is NameSyntax name && name.Name == "_" && !_b.File!.NullForgiving(targetNode) && _b.LookupLocal("_", null) == null)
         {

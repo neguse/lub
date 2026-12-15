@@ -422,6 +422,7 @@ public sealed class BodyBinder
         if (t.RecordParams != null && decl.Init == null) _b.Error("CS8862", "A constructor declared in a type with parameter list must have 'this' constructor initializer.", decl);
         if (decl.Init != null)
         {
+            _b.Calls.RefuseNamedArguments(decl.Init.Args);
             if (decl.Init.Keyword == "base") _b.Out.Refuse(Refusal.Syntax("BaseConstructorInitializer", Reason.Semantic), _b.File!, decl.Init);
             else
             {

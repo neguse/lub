@@ -144,23 +144,96 @@ public sealed class ExprBinder
         if (e is AsSyntax asTest) return As(asTest);
         if (e is CheckedSyntax context) return Bound(e, Checked(context, expected));
         if (e is CollectionExprSyntax collection) return Bound(e, _b.News.CollectionExpression(collection, expected));
-        if (e is TypeofSyntax typeOf) return Bound(e, _b.Bad(TypeSym.ErrorType, _b.Pos(typeOf)));
         if (e is ArrayInitSyntax elements)
         {
             Error("CS0622", "Can only use array initializer expressions to assign to array types", elements);
             return Bound(e, _b.Bad(TypeSym.ErrorType, _b.Pos(e)));
         }
-        // Runtime: one thread and no tasks. What it waits for binds for what it reports
-        if (e is AwaitSyntax waited)
-        {
-            _b.RefuseForm(e, "AwaitExpression", Reason.Runtime);
-            Synthesize(waited.Operand);
-            return new Operand(new BoundBad(TypeSym.ErrorType, _b.Pos(e)), TypeSym.ErrorType, null);
-        }
+        if (e is TypeofSyntax || e is SizeofSyntax || e is AwaitSyntax || e is ThrowExprSyntax || e is RangeSyntax || e is BaseSyntax || e is RefExprSyntax
+            || e is SpreadSyntax || e is AnonymousObjectSyntax || e is StackallocSyntax || e is AnonymousMethodSyntax || e is QuerySyntax) return RefusedExpression(e);
         // What the parser could not read, or read and refused: it reported it
         if (e is MissingSyntax missing) return Bound(e, _b.Bad(TypeSym.ErrorType, _b.Pos(missing)));
         Error("CS1525", "Invalid expression term", e);
         return Bound(e, _b.Bad(TypeSym.ErrorType, _b.Pos(e)));
+    }
+
+    // ---- The expressions the table has no row for ----
+
+    // An expression the table has no row for is refused where it is written, and is an error that nothing reports more of. What is inside it binds for what
+    // it reports, as C# binds it, except what has a meaning only in the refused form: the type typeof and sizeof name (void, an unbound generic),
+    // the range variables of a query and what refers to them
+    private Operand RefusedExpression(ExprSyntax e)
+    {
+        switch (e)
+        {
+            case TypeofSyntax:
+                // Runtime: no reflection, no Type objects
+                return RefusedForm(e, "TypeOfExpression", Reason.Runtime, null);
+            case SizeofSyntax:
+                // Runtime: no pointers, no layout in bytes
+                return RefusedForm(e, "expression: SizeOfExpression", Reason.Runtime, null);
+            case AwaitSyntax waited:
+                // Runtime: one thread and no tasks
+                return RefusedForm(e, "AwaitExpression", Reason.Runtime, waited.Operand);
+            case ThrowExprSyntax thrown:
+                // Runtime: no exceptions (where .NET throws, the program faults)
+                return RefusedForm(e, "expression: ThrowExpression", Reason.Runtime, thrown.Value);
+            case RangeSyntax range:
+                {
+                    // Semantic: no Range
+                    var op = RefusedForm(e, "RangeExpression", Reason.Semantic, range.Left);
+                    if (range.Right != null) Synthesize(range.Right);
+                    return op;
+                }
+            case BaseSyntax:
+                // Semantic: user types have no base types
+                return RefusedForm(e, "BaseMemberAccess", Reason.Semantic, null);
+            case RefExprSyntax reference:
+                // A ref expression comes with a ref type (a ref local, a ref return), which the type table refuses, or a ref assignment, which Assign refuses
+                _b.Fail("ref expression");
+                Synthesize(reference.Value);
+                return new Operand(new BoundBad(TypeSym.ErrorType, _b.Pos(e)), TypeSym.ErrorType, null);
+            case SpreadSyntax spread:
+                // Semantic: no spread element
+                return RefusedForm(e, "SpreadElement", Reason.Semantic, spread.Value);
+            case AnonymousObjectSyntax anonymous:
+                {
+                    // Semantic: no anonymous types
+                    var op = RefusedForm(e, "AnonymousObjectCreationExpression", Reason.Semantic, null);
+                    if (anonymous.Members != null)
+                    {
+                        foreach (var m in anonymous.Members) Synthesize(m is MemberInitSyntax named ? named.Value : (ExprSyntax)m);
+                    }
+                    return op;
+                }
+            case StackallocSyntax alloc:
+                {
+                    // Runtime: no stack memory and no spans
+                    var op = RefusedForm(e, "expression: StackAllocArrayCreationExpression", Reason.Runtime, alloc.Length);
+                    if (alloc.Elem != null) _b.TypeNames.ResolveType(alloc.Elem, _b.Scope!);
+                    if (alloc.Init != null && alloc.Init.Elems != null)
+                    {
+                        foreach (var x in alloc.Init.Elems) Synthesize(x);
+                    }
+                    return op;
+                }
+            case AnonymousMethodSyntax method:
+                {
+                    // Semantic: no anonymous methods (lambdas are)
+                    var op = RefusedForm(e, "expression: AnonymousMethodExpression", Reason.Semantic, null);
+                    _b.Stmts.RefusedFunction(null, method.Params != null ? method.Params.Params : null, null, method.Block, null);
+                    return op;
+                }
+        }
+        // Semantic: LINQ is eager method chains only
+        return RefusedForm(e, "QueryExpression", Reason.Semantic, null);
+    }
+
+    // Refuses e with the row what and binds inner (null: none) for what it reports: e is an error
+    private Operand RefusedForm(ExprSyntax e, string what, Reason reason, ExprSyntax? inner)
+    {
+        if (inner != null) Synthesize(inner);
+        return _b.RefusedValue(e, what, reason);
     }
 
     // A literal: its value is its constant
@@ -873,8 +946,10 @@ public sealed class ExprBinder
         return _b.Conv.ImplicitKind(_trialConst, x, del.Ret) >= 0;
     }
 
-    // Whether e is an expression that can be a statement: an assignment, a call, ++ / --, or new (`x with { }` counts as a call)
-    private static bool IsStatementExpression(ExprSyntax e) => e is AssignSyntax || e is CallSyntax || e is WithSyntax || e is PostfixSyntax || e is PrefixSyntax || e is NewSyntax || e is AwaitSyntax;
+    // Whether e is an expression that can be a statement: an assignment, a call, ++ / --, new, await (`x with { }` counts as a call),
+    // and a throw, which is one only as the expression body of a member or a lambda (a statement that starts with throw is a ThrowSyntax)
+    private static bool IsStatementExpression(ExprSyntax e) => e is AssignSyntax || e is CallSyntax || e is WithSyntax || e is PostfixSyntax || e is PrefixSyntax || e is NewSyntax
+        || e is AwaitSyntax || e is ThrowExprSyntax;
 
     /// <summary>lambda の parameter の数。</summary>
     public static int ParamCount(LambdaSyntax lambda) => lambda.Params != null ? lambda.Params.Count : 0;

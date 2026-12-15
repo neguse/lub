@@ -674,19 +674,6 @@ public sealed class Parser
         }
     }
 
-    private static string ExpressionSyntaxName(string keyword)
-    {
-        switch (keyword)
-        {
-            case "sizeof": return "SizeOfExpression";
-            case "stackalloc": return "StackAllocArrayCreationExpression";
-            case "delegate": return "AnonymousMethodExpression";
-            case "throw": return "ThrowExpression";
-            case "ref": return "RefExpression";
-        }
-        return keyword;
-    }
-
     // The rest of an indexer after `this`: its parameters, and its accessors or its expression body
     private void SkipIndexer()
     {
@@ -2044,7 +2031,6 @@ public sealed class Parser
             if (IsAssignOp(op))
             {
                 Advance();
-                if (op == "=" && IsKw("ref")) Unsupported(Refusal.Syntax("ref assignment", Reason.Runtime), CurPos);
                 var value = AssignmentExpression();
                 return new AssignSyntax(left.First, Last, op, left, value);
             }
@@ -2210,7 +2196,9 @@ public sealed class Parser
 
     private ExprSyntax BinaryExpression(int minPrec)
     {
-        var left = UnaryExpression();
+        // The operands of a binary operator are ranges or unary expressions: a range is tested here, so that a unary operand is read with no call more
+        var left = IsP("..") ? Range(_i, null) : UnaryExpression();
+        if (IsP("..")) left = Range(left.First, left);
         while (true)
         {
             int prec = BinaryPrecedence(out var op);
@@ -2244,6 +2232,15 @@ public sealed class Parser
         return left;
     }
 
+    // A range from first, from its `..` on: `a..b`, `..b`, `a..`, `..` (left is null without it). Its operands are unary expressions
+    private RangeSyntax Range(int first, ExprSyntax? left)
+    {
+        int op = Advance();
+        ExprSyntax? right = null;
+        if (CanStartExpression(CurKind, CurText) && !IsP("..")) right = UnaryExpression();
+        return new RangeSyntax(first, Last, left, op, right);
+    }
+
     private ExprSyntax UnaryExpression()
     {
         if (CurKind == TokenKind.Punct)
@@ -2272,10 +2269,9 @@ public sealed class Parser
             }
             if (op == "^" || op == "&" || op == "*")
             {
-                // Runtime: pointers are not in IL. Semantic: no Index (`^1`)
-                Unsupported(Refusal.Syntax("unary '" + op + "'", op == "^" ? Reason.Semantic : Reason.Runtime), CurPos);
                 Advance();
-                return UnaryExpression();
+                var operand = UnaryExpression();
+                return new UnarySyntax(first, Last, op, operand);
             }
         }
         if (IsContextual("await"))
@@ -2328,25 +2324,8 @@ public sealed class Parser
 
     private ExprSyntax PrimaryExpression()
     {
-        // A query expression (`from x in xs ...`) is sugar lowered to Select / Where calls, which tcs does not lower. Skip to the end of the expression
-        if (IsContextual("from") && IsIdentAt(1) && (IsKwAt(2, "in") || IsIdentAt(2) && IsKwAt(3, "in")))
-        {
-            Unsupported(Refusal.Syntax("QueryExpression", Reason.Semantic), CurPos);
-            int q = _i;
-            int depth = 0;
-            while (CurKind != TokenKind.End)
-            {
-                if (IsP("(") || IsP("[") || IsP("{")) depth++;
-                else if (IsP(")") || IsP("]") || IsP("}"))
-                {
-                    if (depth == 0) break;
-                    depth--;
-                }
-                else if (depth == 0 && (IsP(";") || IsP(","))) break;
-                Advance();
-            }
-            return new MissingSyntax(q, Last);
-        }
+        // A query expression (`from x in xs ...`)
+        if (IsContextual("from") && IsIdentAt(1) && (IsKwAt(2, "in") || IsIdentAt(2) && IsKwAt(3, "in"))) return Query();
         // global::X.Y in an expression is the name X.Y, which lookup reads after its `global::` (SyntaxFile.AliasQualifier)
         if (IsContextual("global") && IsPAt(1, "::") && IsIdentAt(2))
         {
@@ -2355,8 +2334,7 @@ public sealed class Parser
         }
         else if (IsIdent() && IsPAt(1, "::") && IsIdentAt(2))
         {
-            // A name qualified with a using alias (`S::Socket.Create()`, outside the subset): the name after it is an error that is not reported
-            Unsupported(Refusal.Syntax("AliasQualifiedName", Reason.Semantic), CurPos);
+            // A name qualified with a using alias (`S::Socket.Create()`), which lookup reads after its alias (SyntaxFile.AliasQualifier)
             Advance();
             Advance();
         }
@@ -2396,6 +2374,93 @@ public sealed class Parser
         // so a list goes on past `,` and a body starts at `{`
         if (CurKind != TokenKind.End && !IsP(";") && !IsP(",") && !IsP(")") && !IsP("]") && !IsP("}") && !IsP("{")) Advance();
         return new MissingSyntax(first, Last);
+    }
+
+    // `from T x in e` and the clauses that follow it, up to its select or group, with the continuations after `into`
+    private QuerySyntax Query()
+    {
+        int first = _i;
+        var clauses = new List<QueryClauseSyntax>();
+        while (true)
+        {
+            int c = _i;
+            string k = CurText;
+            TypeSyntax? type = null;
+            string name = "";
+            string into = "";
+            var exprs = new List<ExprSyntax>();
+            bool ends = false;
+            if (IsContextual("from") || IsContextual("join"))
+            {
+                Advance();
+                if (!(IsIdent() && IsKwAt(1, "in"))) type = Type();
+                name = ExpectIdent();
+                ExpectKw("in");
+                exprs.Add(Expression());
+                if (k == "join")
+                {
+                    ExpectContextual("on");
+                    exprs.Add(Expression());
+                    ExpectContextual("equals");
+                    exprs.Add(Expression());
+                    if (IsContextual("into"))
+                    {
+                        Advance();
+                        into = ExpectIdent();
+                    }
+                }
+            }
+            else if (IsContextual("let"))
+            {
+                Advance();
+                name = ExpectIdent();
+                Expect("=");
+                exprs.Add(Expression());
+            }
+            else if (IsContextual("where") || IsContextual("select"))
+            {
+                Advance();
+                exprs.Add(Expression());
+                ends = k == "select";
+            }
+            else if (IsContextual("orderby"))
+            {
+                Advance();
+                while (true)
+                {
+                    exprs.Add(Expression());
+                    if (IsContextual("ascending") || IsContextual("descending")) Advance();
+                    if (!Accept(",")) break;
+                }
+            }
+            else if (IsContextual("group"))
+            {
+                Advance();
+                exprs.Add(Expression());
+                ExpectContextual("by");
+                exprs.Add(Expression());
+                ends = true;
+            }
+            else if (IsContextual("into") && clauses.Count > 0)
+            {
+                Advance();
+                name = ExpectIdent();
+            }
+            else
+            {
+                Error("CS0742", "A query body must end with a select clause or a group clause");
+                break;
+            }
+            clauses.Add(new QueryClauseSyntax(c, Last, k, type, name, exprs, into));
+            if (ends && !IsContextual("into")) break;
+        }
+        return new QuerySyntax(first, Last, clauses);
+    }
+
+    private void ExpectContextual(string s)
+    {
+        if (IsContextual(s)) Advance();
+        else Error("CS1003", "Syntax error, '" + s + "' expected");
     }
 
     // `<` in an expression: type arguments if it can be read as type arguments and is followed by a token allowed by the C# rules (null when it is not)
@@ -2475,10 +2540,8 @@ public sealed class Parser
                 Advance();
                 return new ThisSyntax(first, Last);
             case "base":
-                // Semantic: user types have no base types
-                Unsupported(Refusal.Syntax("BaseMemberAccess", Reason.Semantic), CurPos);
                 Advance();
-                return new ThisSyntax(first, Last);
+                return new BaseSyntax(first, Last);
             case "default":
                 {
                     // default(T), and the target-typed default without a type
@@ -2493,13 +2556,13 @@ public sealed class Parser
                 }
             case "new": return NewExpression();
             case "typeof":
+            case "sizeof":
                 {
-                    // Runtime: no reflection, no Type objects
-                    Unsupported(Refusal.Syntax("TypeOfExpression", Reason.Runtime), CurPos);
                     Advance();
                     Expect("(");
                     var type = Type();
                     Expect(")");
+                    if (k == "sizeof") return new SizeofSyntax(first, Last, type);
                     return new TypeofSyntax(first, Last, type);
                 }
             case "checked":
@@ -2511,32 +2574,44 @@ public sealed class Parser
                     Expect(")");
                     return new CheckedSyntax(first, Last, k == "checked", inner);
                 }
-            case "sizeof":
-            case "stackalloc":
-            case "delegate":
-            case "throw":
             case "ref":
                 {
-                    // A ref expression (`ref x`, `ref a[0]`) comes along with a ref type (RefType), so it is left to the ref return and ref local diagnostics
-                    // Runtime: sizeof and stackalloc are of pointers, throw of exceptions. Semantic: no anonymous methods (lambdas are)
-                    if (k != "ref") Unsupported(Refusal.Syntax("expression: " + ExpressionSyntaxName(k), k == "delegate" ? Reason.Semantic : Reason.Runtime), CurPos);
                     Advance();
-                    if (k == "ref")
+                    AcceptKw("readonly");
+                    var value = UnaryExpression();
+                    return new RefExprSyntax(first, Last, value);
+                }
+            case "throw":
+                {
+                    Advance();
+                    var value = NullCoalescing();
+                    return new ThrowExprSyntax(first, Last, value);
+                }
+            case "delegate":
+                {
+                    Advance();
+                    ParamListSyntax? ps = null;
+                    if (IsP("(")) ps = ParamList();
+                    var block = Block();
+                    return new AnonymousMethodSyntax(first, Last, ps, block);
+                }
+            case "stackalloc":
+                {
+                    Advance();
+                    TypeSyntax? elem = null;
+                    ExprSyntax? length = null;
+                    if (!IsP("[")) elem = Type();
+                    // `stackalloc T[] { ... }`: the element type was read as an array type
+                    if (elem is ArrayTypeSyntax array && !array.MultiDim) elem = array.Elem;
+                    else
                     {
-                        AcceptKw("readonly");
-                        UnaryExpression();
-                        return new MissingSyntax(first, Last);
+                        Expect("[");
+                        if (!IsP("]")) length = Expression();
+                        Expect("]");
                     }
-                    // Element type and length of stackalloc T[n] { ... }
-                    if (k == "stackalloc")
-                    {
-                        if (!IsP("[")) TryType(true);
-                        if (IsP("[")) SkipBalanced("[", "]");
-                    }
-                    if (IsP("(")) SkipBalanced("(", ")");
-                    if (IsP("{")) SkipBalanced("{", "}");
-                    if (k == "throw") UnaryExpression();
-                    return new MissingSyntax(first, Last);
+                    ArrayInitSyntax? init = null;
+                    if (IsP("{")) init = ArrayInitializer();
+                    return new StackallocSyntax(first, Last, elem, length, init);
                 }
         }
         if (IsPredefTypeName(k))
@@ -2573,15 +2648,29 @@ public sealed class Parser
                 var targetArgs = Arguments();
                 ExprSyntax? targetInit = null;
                 if (IsP("{")) targetInit = ObjectOrCollectionInitializer();
-                return new NewSyntax(first, Last, null, targetArgs, targetInit, true, false);
+                return new NewSyntax(first, Last, null, targetArgs, targetInit, true);
             }
         }
         if (IsP("{"))
         {
-            Unsupported(Refusal.Syntax("AnonymousObjectCreationExpression", Reason.Semantic), CurPos);
-            SkipBalanced("{", "}");
-            // An anonymous type (binding does not inspect the type)
-            return new NewSyntax(first, Last, null, null, null, false, true);
+            // An anonymous type: `Name = e`, or an expression whose name the member takes
+            int brace = Advance();
+            List<Syntax>? members = null;
+            while (!IsP("}") && CurKind != TokenKind.End)
+            {
+                int m = _i;
+                if (IsIdent() && IsPAt(1, "="))
+                {
+                    string name = _t.Text[Advance()];
+                    Advance();
+                    var value = Expression();
+                    members = Add(members, (Syntax)new MemberInitSyntax(m, Last, name, value));
+                }
+                else members = Add(members, (Syntax)Expression());
+                if (!Accept(",")) break;
+            }
+            Expect("}");
+            return new AnonymousObjectSyntax(first, Last, brace, members);
         }
         // Arrays: new T[n] / new T[] { ... }
         var type = TryType(true);
@@ -2638,7 +2727,7 @@ public sealed class Parser
         ExprSyntax? objectInit = null;
         if (IsP("{")) objectInit = ObjectOrCollectionInitializer();
         else if (!parens) Error("CS1526", "A new expression requires an argument list or an initializer");
-        return new NewSyntax(first, Last, type, args, objectInit, parens, false);
+        return new NewSyntax(first, Last, type, args, objectInit, parens);
     }
 
     private ArrayInitSyntax ArrayInitializer()
@@ -2718,10 +2807,11 @@ public sealed class Parser
         {
             if (IsP(".."))
             {
-                Unsupported(Refusal.Syntax("SpreadElement", Reason.Semantic), CurPos);
-                Advance();
+                int spread = Advance();
+                var value = Expression();
+                elems = Add(elems, (ExprSyntax)new SpreadSyntax(spread, Last, value));
             }
-            elems = Add(elems, Expression());
+            else elems = Add(elems, Expression());
             if (!Accept(",")) break;
         }
         Expect("]");
@@ -2786,11 +2876,10 @@ public sealed class Parser
             while (true)
             {
                 int first = _i;
+                string argName = "";
                 if (IsIdent() && IsPAt(1, ":") && !IsPAt(2, ":"))
                 {
-                    // Semantic: arguments bind by position, so named ones in another order would differ from .NET
-                    Unsupported(Refusal.Syntax("NamedArgument", Reason.Semantic), CurPos);
-                    Advance();
+                    argName = _t.Text[Advance()];
                     Advance();
                 }
                 int mods = 0;
@@ -2818,7 +2907,7 @@ public sealed class Parser
                     else if (AcceptKw("in")) mods = Mods.In;
                     value = Expression();
                 }
-                args = Add(args, new ArgSyntax(first, Last, mods, value));
+                args = Add(args, new ArgSyntax(first, Last, argName, mods, value));
                 if (!Accept(",")) break;
             }
         }
@@ -2891,18 +2980,7 @@ public sealed class Parser
                 var indices = new List<ExprSyntax>();
                 while (true)
                 {
-                    if (IsP("^"))
-                    {
-                        Unsupported(Refusal.Syntax("IndexExpression", Reason.Semantic), CurPos);
-                        Advance();
-                    }
                     indices.Add(Expression());
-                    if (IsP(".."))
-                    {
-                        Unsupported(Refusal.Syntax("RangeExpression", Reason.Semantic), CurPos);
-                        Advance();
-                        if (!IsP("]")) Expression();
-                    }
                     if (!Accept(",")) break;
                 }
                 Expect("]");

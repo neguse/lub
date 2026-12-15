@@ -118,8 +118,9 @@ public sealed class StatementBinder
         _b.At = at;
     }
 
-    // The body of a local function, which is outside the subset: it is bound only for the diagnostics of the API and the syntax in it
-    private void UnsupportedLocalFunction(MethodSyntax fn)
+    /// <summary>表に行の無い関数 (local function、匿名 method) の body を、報告するもののために bind する。type parameter typeParams と parameter ps (型を書かないものは ErrorType)、
+    /// 戻り値の型 ret (null: ErrorType) を持つ。bind したものは捨てる。</summary>
+    public void RefusedFunction(List<TypeParamSyntax>? typeParams, List<ParamSyntax>? ps, TypeSyntax? ret, BlockSyntax? block, ExprSyntax? arrow)
     {
         var saveLocals = _b.Locals;
         var saveReturn = _b.ReturnType;
@@ -131,19 +132,19 @@ public sealed class StatementBinder
         _b.Locals.IsLambda = true;
         _b.BreakTarget = JumpTarget.None;
         _b.ContinueTarget = JumpTarget.None;
-        if (fn.TypeParams != null && _b.Scope != null)
+        if (typeParams != null && _b.Scope != null)
         {
             var tps = new List<string>();
             if (_b.Scope.MethodTypeParams != null)
             {
                 foreach (var t in _b.Scope.MethodTypeParams) tps.Add(t);
             }
-            foreach (var tp in fn.TypeParams) tps.Add(tp.Name);
+            foreach (var tp in typeParams) tps.Add(tp.Name);
             _b.Scope = _b.Scope.WithMethodTypeParams(tps);
         }
-        if (fn.Params != null)
+        if (ps != null)
         {
-            foreach (var p in fn.Params)
+            foreach (var p in ps)
             {
                 var pt = p.Type != null ? _names.ResolveParamType(p.Type, _b.Scope!) : TypeSym.ErrorType;
                 var ls = new LocalSym(p.Name, pt);
@@ -151,15 +152,15 @@ public sealed class StatementBinder
                 _b.Declare(p, ls, true);
             }
         }
-        var ret = _names.ResolveReturnType(fn.Return, _b.Scope!);
-        _b.ReturnType = ret;
-        // What the body is bound to is dropped: the statement it is declared by has no bound tree
+        var returns = ret != null ? _names.ResolveReturnType(ret, _b.Scope!) : TypeSym.ErrorType;
+        _b.ReturnType = returns;
+        // What the body is bound to is dropped: what declares the function has no bound tree
         var stats = new List<BoundStat>();
-        if (fn.Body != null && fn.Body.Block != null) Block(fn.Body.Block);
-        else if (fn.Body != null && fn.Body.Arrow != null)
+        if (block != null) Block(block);
+        else if (arrow != null)
         {
-            if (ret.Kind == TypeKind.Void) _b.Exprs.ExprStatement(fn.Body.Arrow, BoundPos.None, stats);
-            else _b.Exprs.Check(fn.Body.Arrow, ret);
+            if (returns.Kind == TypeKind.Void) _b.Exprs.ExprStatement(arrow, BoundPos.None, stats);
+            else _b.Exprs.Check(arrow, returns);
         }
         _b.Locals = saveLocals;
         _b.ReturnType = saveReturn;
@@ -276,7 +277,8 @@ public sealed class StatementBinder
         {
             case LocalFunctionSyntax local:
                 Refuse(s, "LocalFunctionStatement", Reason.Semantic);
-                UnsupportedLocalFunction(local.Function);
+                var fn = local.Function;
+                RefusedFunction(fn.TypeParams, fn.Params, fn.Return, fn.Body != null ? fn.Body.Block : null, fn.Body != null ? fn.Body.Arrow : null);
                 return true;
             case GotoSyntax jump:
                 Refuse(s, "GotoStatement", Reason.Semantic);

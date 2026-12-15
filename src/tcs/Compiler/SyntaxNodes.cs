@@ -88,11 +88,15 @@ public static class SyntaxNodes
         else if (node is YieldSyntax) EachYield((YieldSyntax)node, f);
         else if (node is LocalFunctionSyntax) EachLocalFunction((LocalFunctionSyntax)node, f);
         else if (node is DefaultSyntax) EachDefault((DefaultSyntax)node, f);
+        else if (node is AnonymousObjectSyntax) EachAnonymousObject((AnonymousObjectSyntax)node, f);
+        else if (node is StackallocSyntax) EachStackalloc((StackallocSyntax)node, f);
         else if (node is NewArraySyntax) EachNewArray((NewArraySyntax)node, f);
         else if (node is ArrayInitSyntax) EachArrayInit((ArrayInitSyntax)node, f);
         else if (node is IndexInitSyntax) EachIndexInit((IndexInitSyntax)node, f);
         else if (node is CollectionInitSyntax) EachCollectionInit((CollectionInitSyntax)node, f);
         else if (node is CollectionExprSyntax) EachCollectionExpr((CollectionExprSyntax)node, f);
+        else if (node is SpreadSyntax) EachSpread((SpreadSyntax)node, f);
+        else if (node is RangeSyntax) EachRange((RangeSyntax)node, f);
         else if (node is PrefixSyntax) EachPrefix((PrefixSyntax)node, f);
         else if (node is AsSyntax) EachAs((AsSyntax)node, f);
         else if (node is CastSyntax) EachCast((CastSyntax)node, f);
@@ -101,6 +105,12 @@ public static class SyntaxNodes
         else if (node is SwitchArmSyntax) EachSwitchArm((SwitchArmSyntax)node, f);
         else if (node is TupleSyntax) EachTuple((TupleSyntax)node, f);
         else if (node is TypeofSyntax) EachTypeof((TypeofSyntax)node, f);
+        else if (node is SizeofSyntax) EachSizeof((SizeofSyntax)node, f);
+        else if (node is AnonymousMethodSyntax) EachAnonymousMethod((AnonymousMethodSyntax)node, f);
+        else if (node is ThrowExprSyntax) EachThrowExpr((ThrowExprSyntax)node, f);
+        else if (node is RefExprSyntax) EachRefExpr((RefExprSyntax)node, f);
+        else if (node is QuerySyntax) EachQuery((QuerySyntax)node, f);
+        else if (node is QueryClauseSyntax) EachQueryClause((QueryClauseSyntax)node, f);
         else if (node is AwaitSyntax) EachAwait((AwaitSyntax)node, f);
         else if (node is CheckedSyntax) EachChecked((CheckedSyntax)node, f);
         else if (node is ElementsPatternSyntax) EachElementsPattern((ElementsPatternSyntax)node, f);
@@ -646,6 +656,21 @@ public static class SyntaxNodes
         if (node.Type != null) f(node.Type);
     }
 
+    private static void EachAnonymousObject(AnonymousObjectSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Members != null)
+        {
+            foreach (var x in node.Members) f(x);
+        }
+    }
+
+    private static void EachStackalloc(StackallocSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Elem != null) f(node.Elem);
+        if (node.Length != null) f(node.Length);
+        if (node.Init != null) f(node.Init);
+    }
+
     private static void EachNewArray(NewArraySyntax node, System.Action<Syntax> f)
     {
         if (node.Elem != null) f(node.Elem);
@@ -681,6 +706,17 @@ public static class SyntaxNodes
         {
             foreach (var x in node.Elems) f(x);
         }
+    }
+
+    private static void EachSpread(SpreadSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Value);
+    }
+
+    private static void EachRange(RangeSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Left != null) f(node.Left);
+        if (node.Right != null) f(node.Right);
     }
 
     private static void EachPrefix(PrefixSyntax node, System.Action<Syntax> f)
@@ -734,6 +770,41 @@ public static class SyntaxNodes
     private static void EachTypeof(TypeofSyntax node, System.Action<Syntax> f)
     {
         f(node.Type);
+    }
+
+    private static void EachSizeof(SizeofSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Type);
+    }
+
+    private static void EachAnonymousMethod(AnonymousMethodSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Params != null) f(node.Params);
+        f(node.Block);
+    }
+
+    private static void EachThrowExpr(ThrowExprSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Value);
+    }
+
+    private static void EachRefExpr(RefExprSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Value);
+    }
+
+    private static void EachQuery(QuerySyntax node, System.Action<Syntax> f)
+    {
+        foreach (var x in node.Clauses) f(x);
+    }
+
+    private static void EachQueryClause(QueryClauseSyntax node, System.Action<Syntax> f)
+    {
+        if (node.Type != null) f(node.Type);
+        if (node.Exprs != null)
+        {
+            foreach (var x in node.Exprs) f(x);
+        }
     }
 
     private static void EachAwait(AwaitSyntax node, System.Action<Syntax> f)
@@ -809,6 +880,8 @@ public static class SyntaxNodes
         if (node is PredefTypeSyntax predeftypeNode) return predeftypeNode.First;
         if (node is ParamSyntax paramNode) return paramNode.Head;
         if (node is NullLiteralSyntax nullliteralNode) return nullliteralNode.First;
+        if (node is AnonymousObjectSyntax anonymousobjectNode) return anonymousobjectNode.Brace;
+        if (node is RangeSyntax rangeNode) return rangeNode.OpToken;
         if (node is ExprSyntax) return node.First;
         if (node is LocalFunctionSyntax localfunctionNode) return localfunctionNode.NameToken;
         if (node is StmtSyntax) return node.First;
@@ -922,20 +995,31 @@ public static class SyntaxNodes
         if (node is MissingSyntax) return "MissingSyntax";
         if (node is FloatLiteralSyntax) return "FloatLiteralSyntax";
         if (node is DefaultSyntax) return "DefaultSyntax";
+        if (node is AnonymousObjectSyntax) return "AnonymousObjectSyntax";
+        if (node is StackallocSyntax) return "StackallocSyntax";
         if (node is NewArraySyntax) return "NewArraySyntax";
         if (node is ArrayInitSyntax) return "ArrayInitSyntax";
         if (node is IndexInitSyntax) return "IndexInitSyntax";
         if (node is CollectionInitSyntax) return "CollectionInitSyntax";
         if (node is CollectionExprSyntax) return "CollectionExprSyntax";
+        if (node is SpreadSyntax) return "SpreadSyntax";
+        if (node is RangeSyntax) return "RangeSyntax";
         if (node is PrefixSyntax) return "PrefixSyntax";
         if (node is AsSyntax) return "AsSyntax";
         if (node is CastSyntax) return "CastSyntax";
         if (node is LambdaSyntax) return "LambdaSyntax";
         if (node is ThisSyntax) return "ThisSyntax";
+        if (node is BaseSyntax) return "BaseSyntax";
         if (node is SwitchExprSyntax) return "SwitchExprSyntax";
         if (node is SwitchArmSyntax) return "SwitchArmSyntax";
         if (node is TupleSyntax) return "TupleSyntax";
         if (node is TypeofSyntax) return "TypeofSyntax";
+        if (node is SizeofSyntax) return "SizeofSyntax";
+        if (node is AnonymousMethodSyntax) return "AnonymousMethodSyntax";
+        if (node is ThrowExprSyntax) return "ThrowExprSyntax";
+        if (node is RefExprSyntax) return "RefExprSyntax";
+        if (node is QuerySyntax) return "QuerySyntax";
+        if (node is QueryClauseSyntax) return "QueryClauseSyntax";
         if (node is AwaitSyntax) return "AwaitSyntax";
         if (node is CheckedSyntax) return "CheckedSyntax";
         if (node is VarPatternSyntax) return "VarPatternSyntax";

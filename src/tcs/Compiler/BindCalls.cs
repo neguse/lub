@@ -30,7 +30,18 @@ public sealed class CallBinder
     // The number of arguments a call, a creation or a constructor initializer writes
     public static int ArgCount(List<ArgSyntax>? args) => args != null ? args.Count : 0;
 
-    // Whether an argument is an expression the parser kept nothing of (MissingSyntax): one it could not read, as the missing one of `f(1,)`, or one it refused.
+    // Semantic: the arguments bind by position, so named ones in another order would differ from .NET. Each named argument is refused where its name is written
+    /// <summary>引数 args のうち名前を付けたものを、表に行の無い形として断る (引数は位置で bind する)。</summary>
+    public void RefuseNamedArguments(List<ArgSyntax>? args)
+    {
+        if (args == null) return;
+        foreach (var a in args)
+        {
+            if (a.Name != "" && _b.Refusable) _b.Out.Refuse(Refusal.Syntax("NamedArgument", Reason.Semantic), _b.File!, a);
+        }
+    }
+
+    // Whether an argument is an expression the parser could not read (MissingSyntax), as the missing one of `f(1,)`.
     // That was reported where it is, and the arguments have no count and no types to check the call against
     public static bool HasErrorArg(List<ArgSyntax>? args)
     {
@@ -52,6 +63,7 @@ public sealed class CallBinder
 
     public Operand Call(CallSyntax e, int origin)
     {
+        RefuseNamedArguments(e.Args);
         // The argument of nameof has no out, so it is an expression
         if (IsNameofOperator(e) && e.Args![0].Value is ExprSyntax written) return Nameof(e, written, origin);
         var callee = e.Callee;

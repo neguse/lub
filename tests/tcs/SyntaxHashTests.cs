@@ -68,6 +68,21 @@ public class SyntaxHashTests
                 yield break;
                 throw;
             }
+            public static int Values(int[] xs, System.Collections.Generic.List<int> ys, int n)
+            {
+                var a = xs[^1] + ^n + xs[1..^2].Length + (0..).Start + (..n).End + (..).End;
+                var b = typeof(int).Name + sizeof(int) + *&n + new { X = 1, ys.Count }.X + base.F();
+                int[] c = [1, ..ys];
+                System.Func<int, int> d = delegate (int x) { return x; };
+                System.Action e = delegate { };
+                var f = n > 0 ? n : throw new System.Exception("negative");
+                var g = from y in ys join z in ys on y equals z into zs let w = y * 2 where w > 1 orderby w descending, y select w into v group v by v % 2;
+                ref int h = ref xs[0];
+                h = ref xs[1];
+                var i = stackalloc int[3] { 1, 2, 3 };
+                var j = stackalloc[] { 1 };
+                return Use(b: 1, a: S::X.Y);
+            }
         }
         """;
 

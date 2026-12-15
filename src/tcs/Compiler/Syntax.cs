@@ -250,8 +250,7 @@ public sealed record YieldSyntax(int First, int Last, bool Break, ExprSyntax? Va
 // At: NameToken
 public sealed record LocalFunctionSyntax(int First, int Last, int NameToken, MethodSyntax Function) : StmtSyntax;
 
-// An expression the parser kept nothing of, which it reported: one it could not read (a missing operand or argument, a token that starts no expression,
-// a creation without its type), or one it read and refused
+// An expression the parser could not read, which it reported: a missing operand or argument, a token that starts no expression, a creation without its type
 public sealed record MissingSyntax(int First, int Last) : ExprSyntax;
 
 // ---- expressions ----
@@ -288,14 +287,22 @@ public sealed record MemberAccessSyntax(int First, int Last, ExprSyntax Receiver
 
 public sealed record CallSyntax(int First, int Last, ExprSyntax Callee, List<ArgSyntax>? Args) : ExprSyntax;
 
-// An argument: an expression, or for `out` a DeclPatternSyntax (`out var x`, `out int x`) or a DiscardPatternSyntax. Mods: Mods.Out, Mods.Ref, Mods.In
-public sealed record ArgSyntax(int First, int Last, int Mods, Syntax Value) : Syntax;
+// An argument: an expression, or for `out` a DeclPatternSyntax (`out var x`, `out int x`) or a DiscardPatternSyntax. Mods: Mods.Out, Mods.Ref, Mods.In.
+// Name: the name of a named argument (`count: 5`, from the name), or ""
+public sealed record ArgSyntax(int First, int Last, string Name, int Mods, Syntax Value) : Syntax;
 
 // `e[i]`, `e?[i]` (Conditional)
 public sealed record IndexSyntax(int First, int Last, ExprSyntax Receiver, List<ExprSyntax> Indices, bool Conditional) : ExprSyntax;
 
-// `new T(args) { init }`, `new(args)` (Type null), `new T { init }` (no Parens), `new { ... }` (Anonymous)
-public sealed record NewSyntax(int First, int Last, TypeSyntax? Type, List<ArgSyntax>? Args, ExprSyntax? Init, bool Parens, bool Anonymous) : ExprSyntax;
+// `new T(args) { init }`, `new(args)` (Type null), `new T { init }` (no Parens)
+public sealed record NewSyntax(int First, int Last, TypeSyntax? Type, List<ArgSyntax>? Args, ExprSyntax? Init, bool Parens) : ExprSyntax;
+
+// `new { A = 1, x.B }`, reported at its brace: each member is a MemberInitSyntax or the expression whose name it takes
+// At: Brace
+public sealed record AnonymousObjectSyntax(int First, int Last, int Brace, List<Syntax>? Members) : ExprSyntax;
+
+// `stackalloc T[n] { ... }`, `stackalloc[] { ... }` (Elem null)
+public sealed record StackallocSyntax(int First, int Last, TypeSyntax? Elem, ExprSyntax? Length, ArrayInitSyntax? Init) : ExprSyntax;
 
 // `new T[n]`, `new T[] { ... }`, `new[] { ... }` (Elem null)
 public sealed record NewArraySyntax(int First, int Last, TypeSyntax? Elem, ExprSyntax? Length, ArrayInitSyntax? Init) : ExprSyntax;
@@ -316,8 +323,15 @@ public sealed record CollectionInitSyntax(int First, int Last, List<ExprSyntax>?
 // `[a, b]`
 public sealed record CollectionExprSyntax(int First, int Last, List<ExprSyntax>? Elems) : ExprSyntax;
 
-// `-e`, `+e`, `!e`, `~e`
+// `..e`, an element of a collection expression
+public sealed record SpreadSyntax(int First, int Last, ExprSyntax Value) : ExprSyntax;
+
+// `-e`, `+e`, `!e`, `~e`, and `^e` (from the end), `&e` (an address), `*e` (what a pointer points at)
 public sealed record UnarySyntax(int First, int Last, string Op, ExprSyntax Operand) : ExprSyntax;
+
+// `a..b`, `..b`, `a..` and `..`, reported at its operator
+// At: OpToken
+public sealed record RangeSyntax(int First, int Last, ExprSyntax? Left, int OpToken, ExprSyntax? Right) : ExprSyntax;
 
 // `++e`, `--e`
 public sealed record PrefixSyntax(int First, int Last, string Op, ExprSyntax Operand) : ExprSyntax;
@@ -342,8 +356,9 @@ public sealed record CastSyntax(int First, int Last, TypeSyntax Type, ExprSyntax
 // A lambda: its body is an expression or a block
 public sealed record LambdaSyntax(int First, int Last, bool Static, List<ParamSyntax>? Params, ExprSyntax? Expr, BlockSyntax? Block) : ExprSyntax;
 
-// `this`, and `base`
 public sealed record ThisSyntax(int First, int Last) : ExprSyntax;
+
+public sealed record BaseSyntax(int First, int Last) : ExprSyntax;
 
 public sealed record SwitchExprSyntax(int First, int Last, ExprSyntax Value, List<SwitchArmSyntax>? Arms) : ExprSyntax;
 
@@ -358,6 +373,24 @@ public sealed record ParenSyntax(int First, int Last, ExprSyntax Inner) : ExprSy
 public sealed record WithSyntax(int First, int Last, ExprSyntax Value, ExprSyntax Init) : ExprSyntax;
 
 public sealed record TypeofSyntax(int First, int Last, TypeSyntax Type) : ExprSyntax;
+
+public sealed record SizeofSyntax(int First, int Last, TypeSyntax Type) : ExprSyntax;
+
+// `delegate (int x) { }`, and `delegate { }` (Params null)
+public sealed record AnonymousMethodSyntax(int First, int Last, ParamListSyntax? Params, BlockSyntax Block) : ExprSyntax;
+
+// `throw e` as an expression
+public sealed record ThrowExprSyntax(int First, int Last, ExprSyntax Value) : ExprSyntax;
+
+// `ref e`, which a ref local, a ref return and a ref assignment take
+public sealed record RefExprSyntax(int First, int Last, ExprSyntax Value) : ExprSyntax;
+
+// `from x in xs where ... select ...`: its clauses in order
+public sealed record QuerySyntax(int First, int Last, List<QueryClauseSyntax> Clauses) : ExprSyntax;
+
+// A clause of a query, from its keyword: `from T x in e`, `let x = e`, `where e`, `join T x in e on e equals e into y`, `orderby e ascending, e`, `select e`,
+// `group e by e`, `into x`. Name is the variable it declares ("" for none), Into the name after `into` of a join ("" for none), Exprs its expressions in order
+public sealed record QueryClauseSyntax(int First, int Last, string Keyword, TypeSyntax? Type, string Name, List<ExprSyntax>? Exprs, string Into) : Syntax;
 
 // `await e`
 public sealed record AwaitSyntax(int First, int Last, ExprSyntax Operand) : ExprSyntax;

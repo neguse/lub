@@ -596,6 +596,74 @@ public class DiagnosticOrderTests
             result.Errors);
     }
 
+    // The expression table of the binder refuses each expression it has no row for where it is written (a range and an index from the end at their operators,
+    // an anonymous type at its brace, a named argument at its name), and the expression is an error. What is inside binds: its C# errors are those Roslyn
+    // reports, and a type the subset leaves out (the exception a throw makes) is refused. An attribute's arguments are not bound: typeof in them makes no Type
+    [Fact]
+    public void TheExpressionTable_RefusesWhatItHasNoRowFor_AndBindsWhatIsInIt()
+    {
+        var result = Checker.Check(["""
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using G = System.Collections.Generic;
+            public class B { public virtual int F() => 1; }
+            [System.Diagnostics.DebuggerTypeProxy(typeof(B))]
+            public class D : B
+            {
+                public override int F() => base.F() + 1;
+                static int Use(int a, int b) => a - b;
+                public static int Run(int[] xs, List<int> ys, int n)
+                {
+                    int last = xs[^1];
+                    int hat = ^n;
+                    var part = xs[1..n];
+                    var all = 0..;
+                    var name = typeof(D).Name;
+                    int size = sizeof(int);
+                    var p = &n;
+                    var q = new { X = 1, ys.Count };
+                    List<int> zs = [1, ..ys];
+                    Func<int, int> f = delegate (int x) { string s = x; return x; };
+                    int r = n > 0 ? n : throw new Exception("negative");
+                    var odd = from y in ys where y % 2 == 1 select y * 2;
+                    ref int first = ref xs[0];
+                    first = ref xs[1];
+                    G::List<int> g = null;
+                    return Use(b: 1, a: n);
+                }
+            }
+            """]);
+
+        Assert.Equal(
+            [
+                "(5,18): error TCS1001: unsupported syntax: VirtualMember",
+                "(7,18): error TCS1001: unsupported syntax: ClassInheritance(B)",
+                "(9,5): error TCS1001: unsupported syntax: OverrideMember",
+                "(9,32): error TCS1001: unsupported syntax: BaseMemberAccess",
+                "(13,23): error TCS1001: unsupported syntax: IndexExpression",
+                "(14,19): error TCS1001: unsupported syntax: unary '^'",
+                "(15,24): error TCS1001: unsupported syntax: RangeExpression",
+                "(16,20): error TCS1001: unsupported syntax: RangeExpression",
+                "(17,20): error TCS1001: unsupported syntax: TypeOfExpression",
+                "(18,20): error TCS1001: unsupported syntax: expression: SizeOfExpression",
+                "(19,17): error TCS1001: unsupported syntax: unary '&'",
+                "(20,21): error TCS1001: unsupported syntax: AnonymousObjectCreationExpression",
+                "(21,28): error TCS1001: unsupported syntax: SpreadElement",
+                "(22,28): error TCS1001: unsupported syntax: expression: AnonymousMethodExpression",
+                "(22,58): error CS0029: Cannot implicitly convert type 'int' to 'string'",
+                "(23,29): error TCS1001: unsupported syntax: expression: ThrowExpression",
+                "(23,39): error TCS1002: unsupported API: System.Exception",
+                "(24,19): error TCS1001: unsupported syntax: QueryExpression",
+                "(25,9): error TCS1001: unsupported syntax: RefType",
+                "(26,17): error TCS1001: unsupported syntax: ref assignment",
+                "(27,9): error TCS1001: unsupported syntax: AliasQualifiedName",
+                "(28,20): error TCS1001: unsupported syntax: NamedArgument",
+                "(28,26): error TCS1001: unsupported syntax: NamedArgument",
+            ],
+            result.Errors);
+    }
+
     // A C# error does not hide a refusal elsewhere: `tcs check` reports the `as` the binder has no node for beside it
     [Fact]
     public void ACSharpError_DoesNotHideARefusalElsewhere()
