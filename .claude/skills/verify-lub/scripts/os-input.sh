@@ -47,11 +47,13 @@ fi
 # The rest runs as the user in a nested user and mount namespace: the mounts above are locked there, so nothing in
 # the run can unmount them, and nothing runs as root
 if [ -z "${OS_INPUT_LOCKED:-}" ]; then
-  unset XAUTHORITY DBUS_SESSION_BUS_ADDRESS
+  unset XAUTHORITY DBUS_SESSION_BUS_ADDRESS PULSE_SERVER
   mount -t tmpfs tmpfs /tmp
   if [ -d "/run/user/$OS_INPUT_UID" ]; then mount -t tmpfs tmpfs "/run/user/$OS_INPUT_UID"; fi
-  # No input device of the machine is even opened: SDL would open each to read its id before ignoring it
-  if [ -d /dev/input ]; then mount -t tmpfs tmpfs /dev/input; fi
+  # No input or sound device of the machine is even opened, and nothing lands in its shared memory: SDL opens each
+  # input device to read its id, and a windowed lub plays sound through PulseAudio, ALSA or JACK (/dev/shm), which
+  # with all of these empty falls back to the null device. /run/pulse is the socket of a system-wide PulseAudio
+  for d in /dev/input /dev/snd /dev/shm /run/pulse; do if [ -d "$d" ]; then mount -t tmpfs tmpfs "$d"; fi; done
   export OS_INPUT_LOCKED=1
   exec unshare --user --map-user="$OS_INPUT_UID" --map-group="$OS_INPUT_GID" --mount "$0" "$@"
 fi
@@ -74,7 +76,9 @@ unset WAYLAND_DISPLAY WAYLAND_SOCKET
 export XDG_RUNTIME_DIR="$run/xdg"
 # The .NET debug pipes and the caches stay in the run, as with drive.py (a caller's TMPDIR may point outside /tmp)
 export TMPDIR="$run/xdg/tmp" XDG_CACHE_HOME="$run/xdg/cache"
-# Input comes only from the xdotool script: attached gamepads are ignored and hidraw is left alone, as with drive.py
+# tcs's .NET would otherwise load its LTTng tracer where installed, which talks to the lttng session daemon
+export DOTNET_LTTng=0
+# Input comes only from the xdotool script: attached gamepads are ignored and hidraw is left alone
 export SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT=0x0000/0x0000 SDL_JOYSTICK_HIDAPI=0
 # Only the Xvfb here: if it cannot be reached, SDL must fail rather than try KMSDRM on the machine's real GPU
 export SDL_VIDEO_DRIVER=x11
