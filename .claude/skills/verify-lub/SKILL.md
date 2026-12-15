@@ -58,8 +58,9 @@ $S/scripts/drive.py $R $S/features/template-game.cmds -- --fixed-dt 0.02
 - lider のように別の player と entry を使うときは `--lub`、`--entry`、`--env K=V` (features/lider.md)。
 - 全部の命令が `"ok":true` を返し、`$` の行が全部終了コード 0 で、lub が終了コード 0 で終われば exit 0。
 - 1 つの命令は、送ってから答えまで (途中の event を含めて) `--timeout` 秒 (既定 600) まで。過ぎると lub を止め、残りの命令は送らない。最後の命令の後に lub が終わるのも同じ秒数まで待ち、過ぎれば止める。
-- `$` の行も同じ秒数まで。標準入力は空で、その行が background に残したもの (`cmd &`) も、行が終わったところで止める。
-- `drive.py` がどう終わっても (最後まで、期限、Ctrl-C、外からの SIGTERM)、lub と lub が起こした tcs を止め、transcript の最後に `# exit` を書く。途中で止めたときは `! interrupted`。記録の file 名は `--name` で変えられる (既定は script の名前)。
+- `$` の行も同じ秒数まで。標準入力は空で、その行が残したもの (`cmd &`、`setsid`、`nohup`) も、行が終わったところで止める。
+- lub は `drive.py` がどう終わっても (SIGKILL でも) 一緒に終わり、lub が起こした tcs もそれで終わる。Linux の kernel の機能 (`PR_SET_PDEATHSIG`、subreaper) で守るので、`drive.py` は Linux だけで動く。
+- 最後まで、期限、Ctrl-C、SIGTERM、SIGHUP、SIGQUIT、`drive.py` の error のどれでも、transcript の最後に `# exit` を書く。途中で止めたときは `! interrupted`、error は `! drive.py failed`。記録の file 名は `--name` で変えられる (既定は script の名前)。
 - ゲームを変換する tcs は、いつもこの checkout の `build-tcs/tcs.dll` と `cs-lib/`。環境変数の `LUB_TCS` と `LUB_CS_LIB` は使わない (transcript の 2 行目に使った tcs が出る)。
 
 窓を出して OS の入力 (X server → SDL → `OnEvent`) を通すときだけは `os-input.sh` を使う (features/os-input.md)。Linux だけで、Xvfb を自分で起こすので、ほかの display には触れない。
@@ -89,7 +90,7 @@ $S/scripts/cleanup.sh $R
 
 ゲームの複製 (`.lub/`、`save/` を含む) と `xdg/` を消し、`proof/` を残して中身を出す。
 lub と Xvfb は、それを起こした `drive.py` と `os-input.sh` が終わらせる。ほかのものは止めない。名前で process を止めない。
-`drive.py` が SIGKILL で止められたときだけは、lub が残りうる。残った lub は、自分が起こしたもの (cwd がその run の `game/`) の pid だけを止める。ゲームのコードが固まった lub は SIGTERM では終わらない (SDL が quit の event にするが、固まった loop は読まない) ので、`kill -9` にする。
+`drive.py` が SIGKILL で止められたときだけは、そのとき動いていた `$` の行が起こしたものが残りうる (lub は残らない)。残ったものは、自分が起こしたもの (cwd がその run の `game/`) の pid だけを止める。ゲームのコードが固まった lub は SIGTERM では終わらない (SDL が quit の event にするが、固まった loop は読まない) ので、`kill -9` にする。
 
 ## Helpers
 

@@ -13,8 +13,10 @@ lub runs headless with no display (DISPLAY and WAYLAND_* unset, XDG_RUNTIME_DIR=
 so nothing reaches the desktop of the machine.
 Writes <run>/proof/<name>.transcript (> sent, < received, $ shell, = its exit code) and <name>.stderr.
 Exits 0 only when every command answered ok and lub exited 0.
+Linux only: lub dies with this driver (PR_SET_PDEATHSIG), and what a $ line detaches comes back to it (subreaper).
 """
 import argparse
+import ctypes
 import os
 import pathlib
 import queue
@@ -26,8 +28,12 @@ import sys
 import threading
 import json
 import time
+import traceback
 
 REPO = pathlib.Path(__file__).resolve().parents[4]
+PR_SET_PDEATHSIG = 1
+PR_SET_CHILD_SUBREAPER = 36
+STOP_SIGNALS = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT}
 
 
 def main():
@@ -69,15 +75,48 @@ def main():
     err = open(proof / f"{name}.stderr", "w", encoding="utf-8")
     out.write("# " + shlex.join(argv) + "\n")
     out.write("# LUB_TCS=" + env["LUB_TCS"] + "\n")
-    # Every way out of this run (the end, an error, Ctrl-C, an outside SIGTERM) goes through the finally below,
-    # which stops what the run started: a game stuck in its code ignores SIGINT and SIGTERM, so only a kill ends it
+    # The kernel, not this script's exit path, ends what the run starts: lub dies with this driver however it dies
+    # (its tcs guard then ends tcs), and as a subreaper this driver gets back whatever a $ line detached (setsid, nohup)
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0:
+        sys.exit("drive.py: prctl(PR_SET_CHILD_SUBREAPER) failed")
+    driver = os.getpid()
+
+    def die_with_driver():
+        libc.prctl(PR_SET_PDEATHSIG, signal.SIGKILL, 0, 0, 0)
+        if os.getppid() != driver:
+            os._exit(1)
+
+    def children():
+        pids = set()
+        for t in os.listdir(f"/proc/{driver}/task"):
+            try:
+                pids.update(int(x) for x in pathlib.Path(f"/proc/{driver}/task/{t}/children").read_text().split())
+            except FileNotFoundError:
+                pass  # a thread that ended (the pump); its children went to the others
+        return pids
+
+    def sweep(keep):
+        """Kills every child of this driver but keep; what they leave behind comes back as a child and goes next."""
+        while kids := children() - keep:
+            for k in kids:
+                os.kill(k, signal.SIGKILL)
+            for k in kids:
+                try:
+                    os.waitpid(k, 0)
+                except ChildProcessError:
+                    pass
+
+    # A stopping signal ends the run through the same end as everything else
     def interrupted(*_):
         raise KeyboardInterrupt
-    signal.signal(signal.SIGTERM, interrupted)
+    for sig in STOP_SIGNALS:
+        signal.signal(sig, interrupted)
     # restore_signals=False keeps SIGPIPE ignored in lub, so a closed pipe ends it with exit 1, not a signal.
     # Its own session keeps a terminal's Ctrl-C to this driver, which then stops lub itself
     lub = subprocess.Popen(argv, cwd=game, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
-                           text=True, encoding="utf-8", restore_signals=False, start_new_session=True)
+                           text=True, encoding="utf-8", restore_signals=False, start_new_session=True,
+                           preexec_fn=die_with_driver)
     lines = queue.Queue()
 
     def pump():
@@ -87,15 +126,8 @@ def main():
 
     threading.Thread(target=pump, daemon=True).start()
 
-    def kill_lub():
-        # lub's group holds the tcs it started too, so nothing of this run is left running
-        try:
-            os.killpg(lub.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-
     def shell(sh):
-        """Runs a $ line with the same deadline as a command; no stdin, and nothing it started outlives it."""
+        """Runs a $ line with the same deadline as a command and no stdin; nothing it started outlives it."""
         with tempfile.TemporaryFile("w+", encoding="utf-8") as log:
             p = subprocess.Popen(sh, shell=True, cwd=game, env=env, stdin=subprocess.DEVNULL, stdout=log,
                                  stderr=subprocess.STDOUT, start_new_session=True)
@@ -103,17 +135,13 @@ def main():
                 rc = p.wait(timeout=a.timeout)
             except subprocess.TimeoutExpired:
                 rc = None
-            finally:
-                # The line's group includes what it left behind ("server &"), which would hold the run open
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                p.wait()
+            sweep({lub.pid})
+            p.returncode = rc if rc is not None else -signal.SIGKILL  # the sweep reaped it
             log.seek(0)
             return rc, log.read()
 
     failed = 0
+    stopped = False
     try:
         ended = False
         closed = False
@@ -152,7 +180,7 @@ def main():
                     out.write(f"! no answer in {a.timeout} s\n")
                     failed += 1
                     ended = True
-                    kill_lub()
+                    lub.kill()
                     break
                 if line is None:
                     out.write("! lub closed stdout\n")
@@ -179,6 +207,7 @@ def main():
             except queue.Empty:
                 out.write(f"! lub did not end in {a.timeout} s after its stdin closed; killed\n")
                 failed += 1
+                lub.kill()
                 break
             if line is None:
                 break
@@ -186,16 +215,29 @@ def main():
     except KeyboardInterrupt:
         out.write("! interrupted\n")
         failed += 1
-        kill_lub()
+        stopped = True
+    except Exception as e:
+        out.write(f"! drive.py failed: {e!r}\n")
+        traceback.print_exc()
+        failed += 1
+        stopped = True
     finally:
+        # A second signal here must not cut the end short; lub dies with this driver even if it does
+        signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
+        try:
+            lub.stdin.close()
+        except OSError:
+            pass
+        if stopped:
+            lub.kill()
         # lub closes stdout before its last teardown, so give it a moment to exit with its own code
         try:
             code = lub.wait(timeout=10)
         except subprocess.TimeoutExpired:
-            kill_lub()
+            lub.kill()
             code = lub.wait()
-        # What lub left in its group (a tcs) must not outlive the run either
-        kill_lub()
+        # What lub left (its tcs guard comes back to this subreaper) must not outlive the run
+        sweep(set())
         out.write(f"# exit {code}\n")
         out.close()
         err.close()
