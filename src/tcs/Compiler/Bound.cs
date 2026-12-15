@@ -68,9 +68,10 @@ public sealed class LocalSym
     public LambdaSym? Function;
     // Written by a function value other than the one that declares it: a call can change it (any call may run that function value)
     public bool CapturedAndWritten;
-    // Written while an expression is evaluated (an assignment, an out argument, a method that can change a struct, in the position of a value; a target of a deconstruction;
-    // the variable of a pattern, which the test writes): a later operand of an expression can change it after an earlier operand read it
-    public bool WrittenInExpression;
+    // Written anywhere but by the initializer of its declaration (an assignment, an out argument, a method that can change a struct, a target of a deconstruction,
+    // the variable of a pattern, which the test writes). A local that is not keeps the value it is declared with: no operation can change it.
+    // A pass that makes a local and writes it after its declaration says so
+    public bool WrittenAfterInit;
 
     public LocalSym(string name, TypeSym type)
     {

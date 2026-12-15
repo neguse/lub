@@ -89,6 +89,154 @@ public static class EffectTable
     }
 }
 
+// What running some code may change of a value an operand read before it (the design's MayWrite of an operation): the locals it writes (by an assignment,
+// a compound assignment, an out argument, a declaration, a method or a get accessor that can change the struct it is called on), whether it runs code of the
+// program (a call, an accessor, a constructor, a static initializer, a function value, an operator the program declares, a runtime operation that is an Operation),
+// and whether it writes what a ReadsHeap node reads (a field of an object or of `this`, an element, a static field). Code of the program can write any local a
+// function value writes (LocalSym.CapturedAndWritten), and anything a ReadsHeap node reads. Making a function value runs nothing.
+// The summary is made on the first question, from the statements or the expressions it was given: most operands are stable whatever runs after them
+public sealed class Writes
+{
+    private readonly List<BoundStat>? _stats;
+    private readonly List<BoundExpr>? _exprs;
+    private bool _done;
+    private readonly HashSet<LocalSym> _locals = new HashSet<LocalSym>();
+    private bool _code;
+    private bool _heap;
+
+    private Writes(List<BoundStat>? stats, List<BoundExpr>? exprs)
+    {
+        _stats = stats;
+        _exprs = exprs;
+    }
+
+    /// <summary>文の列を走らせることの要約。</summary>
+    public static Writes Of(List<BoundStat> stats)
+    {
+        return new Writes(stats, null);
+    }
+
+    /// <summary>式の列を評価することの要約 (順を決める前の木でもよい)。</summary>
+    public static Writes OfAll(List<BoundExpr> exprs)
+    {
+        return new Writes(null, exprs);
+    }
+
+    /// <summary>local l を書きうるか: l を書くか、l を書く関数値がありうる program の code を走らせる。</summary>
+    public bool MayWrite(LocalSym l)
+    {
+        Ensure();
+        return _locals.Contains(l) || _code && l.CapturedAndWritten;
+    }
+
+    /// <summary>ReadsHeap の node が読むものを書きうるか: object や `this` の field、要素、static field を書くか、program の code を走らせる。</summary>
+    public bool MayWriteHeap()
+    {
+        Ensure();
+        return _code || _heap;
+    }
+
+    private void Ensure()
+    {
+        if (_done) return;
+        _done = true;
+        if (_stats != null)
+        {
+            foreach (var s in _stats) Stat(s);
+        }
+        if (_exprs != null)
+        {
+            foreach (var e in _exprs) Expr(e);
+        }
+    }
+
+    private void Stat(BoundStat s)
+    {
+        if (s is BoundLocalDecl decl)
+        {
+            _locals.Add(decl.Local);
+            if (decl.Init != null) Expr(decl.Init);
+        }
+        else if (s is BoundExprStat stat) Expr(stat.E);
+        else if (s is BoundIf branch)
+        {
+            Expr(branch.Cond);
+            Block(branch.Then);
+            if (branch.Else != null) Block(branch.Else);
+        }
+        else if (s is BoundLoop loop) Block(loop.Body);
+        else if (s is BoundScope scope) Block(scope.Body);
+        else if (s is BoundLabeled labeled) Block(labeled.Body);
+        else if (s is BoundReturn ret)
+        {
+            if (ret.Value != null) Expr(ret.Value);
+        }
+        else if (s is BoundDeconstruct multi)
+        {
+            foreach (var target in multi.Targets)
+            {
+                Written(target);
+                Expr(target);
+            }
+            Block(multi.Before);
+            foreach (var v in multi.Values) Expr(v);
+        }
+    }
+
+    private void Block(BoundBlock block)
+    {
+        foreach (var s in block.Stats) Stat(s);
+    }
+
+    private void Expr(BoundExpr e)
+    {
+        // The nodes a body is mostly made of write nothing
+        if (e is LocalPlace || e is BoundConst || e is ThisValue || e is ThisPlace || e is BoundLambda) return;
+        if (e is BoundAssign assign) Written(assign.Target);
+        else if (e is BoundCompoundAssign compound)
+        {
+            Written(compound.Target);
+            if (compound.Operator != null) _code = true;
+        }
+        else if (e is BoundOutCall call)
+        {
+            foreach (var place in call.Outs) Written(place);
+        }
+        else if (e is BoundSequence seq)
+        {
+            foreach (var s in seq.Before) Stat(s);
+        }
+        else if (e is BoundCall called)
+        {
+            _code = true;
+            if (called.Recv != null && called.Recv.Type.IsValueType && LocalFacts.Mutates(called.Method)) Written(called.Recv);
+        }
+        else if (e is PropertyPlace property)
+        {
+            _code = true;
+            if (property.Recv != null && property.Recv.Type.IsValueType && LocalFacts.Mutates(property.Property)) Written(property.Recv);
+        }
+        else if (e is BoundInvoke || e is BoundNew || e is StaticPlace) _code = true;
+        else if (e is BoundBuiltinCall || e is BoundOp) _code = _code || EffectTable.Of(e) == Effect.Operation;
+        foreach (var x in BoundNodes.Operands(e)) Expr(x);
+    }
+
+    // A write of a place: of a local (or of a struct in one), or of something a ReadsHeap node reads
+    private void Written(BoundExpr place)
+    {
+        var root = place;
+        while (true)
+        {
+            if (root is FieldPlace field && field.Recv.Type.IsValueType) root = field.Recv;
+            else if (root is PropertyPlace property && property.Recv != null && property.Recv.Type.IsValueType) root = property.Recv;
+            else break;
+        }
+        if (root is LocalPlace local) _locals.Add(local.Local);
+        else if (root is PropertyPlace) _code = true;
+        else if (!(root is DiscardPlace)) _heap = true;
+    }
+}
+
 // The steps of a construct, in the order C# runs them. Locate evaluates the operands that find a place or the object an operation runs on (a receiver, an array and an index);
 // CheckPlace finds the object a place is in missing (a null object, an index out of range); Read reads a place; Value evaluates the values (the value assigned,
 // the arguments); Operate runs the operation; Write writes the place.

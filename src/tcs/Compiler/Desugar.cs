@@ -254,10 +254,12 @@ public sealed class Desugar : BoundRewriter, TempSource
         return new BoundOp(op, args, type, origin);
     }
 
-    // The position of a foreach, from 0
+    // The position of a foreach, from 0. Each step writes it
     private BoundExpr Zero(int origin, List<BoundStat> stats)
     {
-        return Temp(new BoundConst(ConstValue.OfInt(0), TypeSym.IntType, origin), stats);
+        var at = Temp(new BoundConst(ConstValue.OfInt(0), TypeSym.IntType, origin), stats);
+        ((LocalPlace)at).Local.WrittenAfterInit = true;
+        return at;
     }
 
     private static BoundExpr Less(BoundExpr a, BoundExpr b, int origin)
@@ -665,6 +667,8 @@ public sealed class Desugar : BoundRewriter, TempSource
         var before = new List<BoundStat>();
         var input = Temp(Expr(choice.Input), before);
         var result = new LocalPlace(NewLocal(choice.Type), choice.Type, choice.Pos);
+        // The arm that matches writes it
+        result.Local.WrittenAfterInit = true;
         var conds = new List<BoundExpr>();
         var bodies = new List<BoundBlock>();
         BoundBlock? otherwise = null;
@@ -904,7 +908,7 @@ public sealed class Desugar : BoundRewriter, TempSource
     }
 
     // A get accessor that can change a struct is called on holder, inside a test. When holder is in a temporary of this pass, that temporary is written
-    // inside an expression (LocalSym.WrittenInExpression): the binder says so of its own locals, and the order pass reads it
+    // after its declaration (LocalSym.WrittenAfterInit): the binder says so of its own locals, and the order pass reads it
     private void Changed(BoundExpr holder)
     {
         var root = holder;
@@ -914,7 +918,7 @@ public sealed class Desugar : BoundRewriter, TempSource
             else if (root is PropertyPlace property && property.Recv != null && property.Recv.Type.IsValueType) root = property.Recv;
             else break;
         }
-        if (root is LocalPlace local && _made.Contains(local.Local)) local.Local.WrittenInExpression = true;
+        if (root is LocalPlace local && _made.Contains(local.Local)) local.Local.WrittenAfterInit = true;
     }
 
     /// <summary>この pass の新しい temporary に value を置く。宣言は acc に足す。</summary>

@@ -613,6 +613,31 @@ public class BoundTreeTests
         Assert.Equal("{ IlTemp(\"<t0>\", IlVar(\"i\"), \"int\"); IlAssign(IlVar(\"i\"), IlLit(Int, 2)); IlAssign(IlIndex(IlVar(\"a\"), IlVar(\"<t0>\"), True), IlLit(Int, 2)); IlReturn(IlVar(\"i\")) }", Body(Values, "IndexThenWrite"));
     }
 
+    private const string Writes = """
+        public class P
+        {
+            int F;
+            static int Arg() { return 1; }
+            public int AcrossAnElement(int[] a, int i) { return F + a[i]; }
+            public int AcrossACall() { return F + Arg(); }
+            public static int WrittenElsewhere(int x, int y) { x = y; return x + (y = Arg()); }
+            public static int WrittenHere(int x, int y) { x = y; return x + (x = Arg()); }
+            public static void Main() { }
+        }
+        """;
+
+    // A local written after its declaration goes to a temporary only before an operation that writes it, and a field of `this` only before one that runs code or writes
+    [Fact]
+    public void AnOperandGoesToATemporary_OnlyBeforeAnOperationThatCanChangeIt()
+    {
+        // x is written after its declaration, but not by the assignment to y
+        Assert.Equal("{ IlAssign(IlVar(\"x\"), IlVar(\"y\")); IlLocal(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlVar(\"y\"), IlVar(\"<t0>\")); IlReturn(IlBin(AddNum, IlVar(\"x\"), IlVar(\"<t0>\"))) }", Body(Writes, "WrittenElsewhere"));
+        Assert.Equal("{ IlAssign(IlVar(\"x\"), IlVar(\"y\")); IlTemp(\"<t1>\", IlVar(\"x\"), \"int\"); IlLocal(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlVar(\"x\"), IlVar(\"<t0>\")); IlReturn(IlBin(AddNum, IlVar(\"<t1>\"), IlVar(\"<t0>\"))) }", Body(Writes, "WrittenHere"));
+        // The read of an element faults and writes nothing; a call may write F
+        Assert.Equal("{ IlTemp(\"<t0>\", IlIndex(IlVar(\"a\"), IlVar(\"i\"), True), \"int\"); IlReturn(IlBin(AddNum, IlField(IlVar(\"<this>\"), \"F\"), IlVar(\"<t0>\"))) }", Body(Writes, "AcrossAnElement"));
+        Assert.Equal("{ IlTemp(\"<t0>\", IlField(IlVar(\"<this>\"), \"F\"), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"<t0>\"), IlVar(\"<t1>\"))) }", Body(Writes, "AcrossACall"));
+    }
+
     // The value of `x++` is x before the write, and the argument before it is x before the write too
     [Fact]
     public void AStepInTheValuePosition_GivesTheOldValue()

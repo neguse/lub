@@ -27,9 +27,10 @@ namespace Tcs;
 // the values for the places are written. C# evaluates the operands of an out place with the other arguments, from left to right; a place is a local or a discard here, which has none.
 // A sequence (BoundSequence, what a lowering pass makes of an expression that needs statements) is opened the same way: its statements, in order, then its value.
 //
-// Locals. Whether a later operand can change a local an earlier one read is a fact of the local, not of the place it is read: the binder writes it when
-// the bind of the body ends (LocalSym.WrittenInExpression and CapturedAndWritten; LocalFacts says when each holds). A statement this pass makes from an
-// expression writes only such locals and its own temporaries, which are read only after it.
+// Stable operands. An operand is stable when it does nothing and what runs after it before the node cannot change its value (Writes: the design's MayWrite).
+// Whether that can change a local is decided by the facts of the local, which the binder writes when the bind of the body ends (LocalFacts): a local that is
+// not written after its initialization (WrittenAfterInit) keeps its value, and one a function value writes (CapturedAndWritten) changes when code of the program runs.
+// Any other local changes only where an operation writes it. A read of the heap (ReadsHeap) changes when code runs or something writes the heap.
 //
 // Function values. The body of a function value (BoundLambda) is a body of its own: it is ordered by the same rules, nested in the body that makes the value,
 // and its temporaries are numbered on with those of the body around it. Making the value does nothing and its value does not change, so it is a stable operand.
@@ -518,9 +519,9 @@ public sealed class Order
         return rest;
     }
 
-    // A place that is read and then written: its operands are evaluated once, into temporaries unless they are stable. The check of the object it is in
-    // is made by the read
-    private Place Twice(Place place, List<BoundStat> acc)
+    // A place that is read and then written: its operands are evaluated once, into temporaries unless they are stable across what runs between the read and the
+    // write (between, the read and what comes after it). The check of the object it is in is made by the read
+    private Place Twice(Place place, Writes between, List<BoundStat> acc)
     {
         var parts = new List<BoundExpr>();
         var kinds = new List<Slot>();
@@ -528,9 +529,18 @@ public sealed class Order
         var found = Ordered(parts, kinds, acc, null, 0);
         for (int i = 0; i < found.Count; i++)
         {
-            if (!Stable(found[i])) found[i] = Pin(found[i], acc);
+            if (!Stable(found[i], between)) found[i] = Pin(found[i], acc);
         }
         return PlaceOf(place, found);
+    }
+
+    // What runs between the read of a place and its write: the read, and the expressions that come after it
+    private static Writes Between(Place place, BoundExpr after)
+    {
+        var all = new List<BoundExpr>();
+        all.Add(place);
+        all.Add(after);
+        return Writes.OfAll(all);
     }
 
     // ---- Assignments ----
@@ -554,14 +564,27 @@ public sealed class Order
     }
 
     // `target = value` whose value is used: the assignment becomes a statement, and its value is the value assigned (not a second read of the target).
-    // The value goes to a temporary unless it is stable. A null goes to one too: where the value is used it is a null of the type of the target, and a null literal has no type in the IL
+    // The value goes to a temporary unless it is stable across the write. A null goes to one too: where the value is used it is a null of the type of the target,
+    // and a null literal has no type in the IL. What comes after the assignment in the expression that uses the value is ordered as any later operand is
     private BoundExpr AssignValue(BoundAssign assign, List<BoundStat> acc)
     {
         var ordered = Assign(assign, acc);
         var value = ordered.Value;
-        if (!Stable(value) || value is BoundConst lit && lit.Value.Kind == ConstKind.Null) value = Pin(value, acc);
-        acc.Add(new BoundExprStat(ordered with { Value = value }, assign.Pos));
+        var write = new BoundExprStat(ordered, assign.Pos);
+        if (!Stable(value, Written(write)) || value is BoundConst lit && lit.Value.Kind == ConstKind.Null)
+        {
+            value = Pin(value, acc);
+            write = new BoundExprStat(ordered with { Value = value }, assign.Pos);
+        }
+        acc.Add(write);
         return value;
+    }
+
+    private static Writes Written(BoundStat s)
+    {
+        var one = new List<BoundStat>();
+        one.Add(s);
+        return Writes.Of(one);
     }
 
     private static bool IsCoalesce(BoundCompoundAssign compound)
@@ -573,9 +596,11 @@ public sealed class Order
     // then the operation and the write. With pinRead the value read from the target is stable in the result (a temporary): what the value of `x++` is. read is that value
     private BoundAssign Compound(BoundCompoundAssign compound, List<BoundStat> acc, bool pinRead, out BoundExpr read)
     {
-        var target = Twice(compound.Target, acc);
+        // An operator the program declares runs between the read and the write too
+        var target = Twice(compound.Target, Between(compound.Target, compound.Operator != null ? compound : compound.Value), acc);
         var ops = Operands(Two(target, compound.Value), acc);
-        if (pinRead && !Stable(ops[0])) ops[0] = Pin(ops[0], acc);
+        // The value read is the value of `x++` after the write
+        if (pinRead && !Stable(ops[0], Written(new BoundExprStat(new BoundAssign(target, ops[0], compound.Type, compound.Pos), compound.Pos)))) ops[0] = Pin(ops[0], acc);
         read = ops[0];
         BoundExpr written;
         // An operator the program declares is a call of its method; on a `T?` the operator of T is lifted
@@ -595,7 +620,7 @@ public sealed class Order
             return read;
         }
         var written = opened.Value;
-        if (!Stable(written)) written = Pin(written, acc);
+        if (!Stable(written, Written(new BoundExprStat(opened, compound.Pos)))) written = Pin(written, acc);
         acc.Add(new BoundExprStat(opened with { Value = written }, compound.Pos));
         return written;
     }
@@ -604,7 +629,7 @@ public sealed class Order
     // With used the result is what the target has afterwards (a temporary); otherwise null
     private BoundExpr? CoalesceAssign(BoundCompoundAssign compound, List<BoundStat> acc, bool used)
     {
-        var target = Twice(compound.Target, acc);
+        var target = Twice(compound.Target, Between(compound.Target, compound.Value), acc);
         // The test reads the target: a read that is an operation goes to a temporary
         Place held = used || EffectTable.Holds(target) ? Pin(target, acc) : target;
         var origin = compound.Pos;
@@ -628,6 +653,8 @@ public sealed class Order
     // an index out of range fault before the right side is evaluated); then the right side; then one assignment for each target, in order
     private void Deconstruct(BoundDeconstruct multi, List<BoundStat> acc)
     {
+        // What runs between a target is found and it is written: the other targets, the right side and the writes
+        var between = Written(multi);
         var places = new List<Place>();
         foreach (var target in multi.Targets)
         {
@@ -636,7 +663,7 @@ public sealed class Order
                 places.Add(target);
                 continue;
             }
-            var place = Twice(target, acc);
+            var place = Twice(target, between, acc);
             var element = place is ElementPlace whole ? whole : InnerElement(place, false);
             if (element != null && StepTable.ChecksBeforeValue(StepTable.OfTarget(target))) acc.Add(Dropped(element));
             places.Add(place);
@@ -725,10 +752,11 @@ public sealed class Order
             // The statements of this operand run after the operands to its left are evaluated
             if (before.Count > 0)
             {
+                var writes = Writes.Of(before);
                 for (int j = 0; j < i; j++)
                 {
                     if (kinds[j] == Slot.Probe) probed = Probe(probed, place!, ops, n, acc);
-                    else if (!Stable(ops[j])) ops[j] = Pin(ops[j], acc);
+                    else if (!Stable(ops[j], writes)) ops[j] = Pin(ops[j], acc);
                 }
                 foreach (var b in before) acc.Add(b);
                 before = new List<BoundStat>();
@@ -744,24 +772,35 @@ public sealed class Order
         // A check of the construct's own, and a new object an operation runs on, that no operation comes after stays an operand
         int pinned = last;
         if (kinds[last] == Slot.Check || kinds[last] == Slot.Receiver && IsNewObject(ops[last])) pinned = last - 1;
+        // Each operand up to there that does nothing must be stable across the operations to its right, which go to temporaries before the node
+        var stays = new List<bool>();
+        for (int j = 0; j <= pinned; j++) stays.Add(kinds[j] == Slot.Probe || !EffectTable.Holds(ops[j]));
         for (int j = 0; j <= pinned; j++)
         {
             if (kinds[j] == Slot.Probe) probed = Probe(probed, place!, ops, n, acc);
-            else if (!Stable(ops[j])) ops[j] = Pin(ops[j], acc);
+            else if (!stays[j] || !Stable(ops[j], Right(ops, stays, j, pinned))) ops[j] = Pin(ops[j], acc);
         }
         return ops;
     }
 
-    // Reads the element a place is inside and drops it, once: its operands are the first n operands, ordered so far
+    // The operations right of operand j, up to pinned: what runs after j is evaluated and before the node
+    private static Writes Right(List<BoundExpr> ops, List<bool> stays, int j, int pinned)
+    {
+        var right = new List<BoundExpr>();
+        for (int k = j + 1; k <= pinned; k++)
+        {
+            if (!stays[k]) right.Add(ops[k]);
+        }
+        return Writes.OfAll(right);
+    }
+
+    // Reads the element a place is inside and drops it, once: its operands are the first n operands, ordered so far (each one in a temporary already
+    // when what comes after the probe can change it)
     private bool Probe(bool probed, Place place, List<BoundExpr> ops, int n, List<BoundStat> acc)
     {
         if (probed) return true;
         var found = new List<BoundExpr>();
-        for (int j = 0; j < n; j++)
-        {
-            if (!Stable(ops[j])) ops[j] = Pin(ops[j], acc);
-            found.Add(ops[j]);
-        }
+        for (int j = 0; j < n; j++) found.Add(ops[j]);
         acc.Add(Dropped(InnerElement(PlaceOf(place, found), true)!));
         return true;
     }
@@ -794,19 +833,25 @@ public sealed class Order
 
     // ---- Stable operands ----
 
-    /// <summary>e の値が、同じ node のほかの operand が何をしても変わらず、e 自身は何もしないか。</summary>
-    public bool Stable(BoundExpr e)
+    /// <summary>e が何もせず、その値が writes の要約する code を走らせても変わらないか。local は、初期化の後に書かれない (WrittenAfterInit でなく
+    /// CapturedAndWritten でない) か、writes がそれを書きえないときに stable。ReadsHeap の node は、writes が heap を書きえないときに stable。</summary>
+    public bool Stable(BoundExpr e, Writes writes)
     {
         if (e is BoundConst) return true;
-        if (e is LocalPlace local) return !local.Local.WrittenInExpression && !local.Local.CapturedAndWritten;
+        if (e is LocalPlace local)
+        {
+            var l = local.Local;
+            return !l.WrittenAfterInit && !l.CapturedAndWritten || !writes.MayWrite(l);
+        }
         if (e is ThisPlace) return !_thisUnstable;
         // A function value made later is the same function over the same variables. Two evaluations make two objects, which only an operation
         // on the identity of a function value could tell apart, and the bound tree has none (no ==, no key of a Dictionary)
         if (e is BoundLambda) return true;
-        if (EffectTable.Of(e) != Effect.Pure) return false;
+        var effect = EffectTable.Of(e);
+        if (effect == Effect.Operation || effect == Effect.ReadsHeap && writes.MayWriteHeap()) return false;
         foreach (var x in BoundNodes.Operands(e))
         {
-            if (!Stable(x)) return false;
+            if (!Stable(x, writes)) return false;
         }
         return true;
     }
