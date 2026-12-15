@@ -21,8 +21,14 @@ export XDG_RUNTIME_DIR="$run/xdg"
 # Always this checkout's tcs and cs-lib, as drive.py does
 export LUB_TCS="dotnet $repo/build-tcs/tcs.dll" LUB_CS_LIB="$repo/cs-lib"
 
-# -displayfd lets Xvfb pick a free display, so this never takes the user's display or another run's
-Xvfb -displayfd 5 -screen 0 1280x720x24 -nolisten tcp 5>"$run/xdg/display" >"$proof/os-input.xvfb" 2>&1 &
+# What this script starts dies with it however it dies (a second signal during the trap, SIGKILL), by the kernel:
+# the trap below is only the polite path. lub's tcs guard ends tcs when lub goes
+own() { setpriv --pdeathsig KILL "$@"; }
+
+# -displayfd lets Xvfb pick a free display, so this never takes the user's display or another run's.
+# Its cwd is the run, so a leftover is found by cwd like the rest
+(cd "$run/xdg" && exec setpriv --pdeathsig KILL Xvfb -displayfd 5 -screen 0 1280x720x24 -nolisten tcp \
+  5>"$run/xdg/display" >"$proof/os-input.xvfb" 2>&1) &
 xvfb=$!
 for _ in $(seq 1 50); do [ -s "$run/xdg/display" ] && break; sleep 0.2; done
 [ -s "$run/xdg/display" ] || { echo "os-input: Xvfb did not start" >&2; kill "$xvfb"; exit 1; }
@@ -42,7 +48,7 @@ finish() {
 trap finish EXIT
 
 echo "$repo/build-release-linux/lub $entry --backend $backend (DISPLAY=$DISPLAY, LUB_TCS=$LUB_TCS)" >"$proof/os-input.command"
-(cd "$run/game" && exec "$repo/build-release-linux/lub" "$entry" --backend "$backend" \
+(cd "$run/game" && exec setpriv --pdeathsig KILL "$repo/build-release-linux/lub" "$entry" --backend "$backend" \
   >"$proof/os-input.stdout" 2>"$proof/os-input.stderr") &
 lub=$!
 win=""
@@ -68,11 +74,11 @@ xdotool windowfocus --sync "$win"
 while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in
     ''|'#'*) continue ;;
-    sleep\ *) sleep "${line#sleep }"; continue ;;
-    screenshot\ *) import -window root "$proof/${line#screenshot }.png"; continue ;;
+    sleep\ *) own sleep "${line#sleep }"; continue ;;
+    screenshot\ *) own import -window root "$proof/${line#screenshot }.png"; continue ;;
   esac
   # shellcheck disable=SC2086
-  xdotool ${line//WINDOW/$win}
+  own xdotool ${line//WINDOW/$win}
   sleep 0.2
 done <"$script"
 

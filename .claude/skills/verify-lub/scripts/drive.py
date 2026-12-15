@@ -33,7 +33,8 @@ import traceback
 REPO = pathlib.Path(__file__).resolve().parents[4]
 PR_SET_PDEATHSIG = 1
 PR_SET_CHILD_SUBREAPER = 36
-STOP_SIGNALS = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT}
+# Every signal a person or a tool sends to stop a process, short of SIGKILL
+STOP_SIGNALS = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT, signal.SIGUSR1, signal.SIGUSR2, signal.SIGALRM}
 
 
 def main():
@@ -69,6 +70,21 @@ def main():
     for kv in a.env:
         k, _, v = kv.partition("=")
         env[k] = v
+
+    # A stop signal ends the run through the one end below, at most once. Until the run is armed (and from the start
+    # of its end) a signal only records the request, so none can land outside that end or cut it short
+    requested = False
+    armed = False
+
+    def interrupted(*_):
+        nonlocal requested
+        if requested:
+            return
+        requested = True
+        if armed:
+            raise KeyboardInterrupt
+    for sig in STOP_SIGNALS:
+        signal.signal(sig, interrupted)
 
     argv = [a.lub, entry, "--backend", a.backend, "--headless", "--control", *a.rest]
     out = open(proof / f"{name}.transcript", "w", encoding="utf-8")
@@ -107,17 +123,6 @@ def main():
                 except ChildProcessError:
                     pass
 
-    # A stopping signal ends the run through the same end as everything else, once: later ones are ignored for the
-    # whole process (a per-thread mask would let the pump thread take them and the handler still run here)
-    def ignore_stops():
-        for sig in STOP_SIGNALS:
-            signal.signal(sig, signal.SIG_IGN)
-
-    def interrupted(*_):
-        ignore_stops()
-        raise KeyboardInterrupt
-    for sig in STOP_SIGNALS:
-        signal.signal(sig, interrupted)
     # restore_signals=False keeps SIGPIPE ignored in lub, so a closed pipe ends it with exit 1, not a signal.
     # Its own session keeps a terminal's Ctrl-C to this driver, which then stops lub itself
     lub = subprocess.Popen(argv, cwd=game, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
@@ -149,6 +154,9 @@ def main():
     failed = 0
     stopped = False
     try:
+        armed = True
+        if requested:
+            raise KeyboardInterrupt
         ended = False
         closed = False
         for raw in pathlib.Path(a.script).read_text(encoding="utf-8").splitlines():
@@ -219,22 +227,23 @@ def main():
                 break
             out.write(f"< {line}\n")
     except KeyboardInterrupt:
+        armed = False
         out.write("! interrupted\n")
         failed += 1
         stopped = True
     except Exception as e:
+        armed = False
         out.write(f"! drive.py failed: {e!r}\n")
         traceback.print_exc()
         failed += 1
         stopped = True
     finally:
-        # No signal may cut the end short
-        ignore_stops()
+        armed = False  # first, so no signal can cut the end short
         try:
             lub.stdin.close()
         except OSError:
             pass
-        if stopped:
+        if stopped or requested:
             lub.kill()
         # lub closes stdout before its last teardown, so give it a moment to exit with its own code
         try:
@@ -247,7 +256,11 @@ def main():
         out.write(f"# exit {code}\n")
         out.close()
         err.close()
-    print(f"{proof / (name + '.transcript')}: {failed} failed, lub exit {code}")
+    try:
+        print(f"{proof / (name + '.transcript')}: {failed} failed, lub exit {code}", flush=True)
+    except BrokenPipeError:
+        # Whoever read this line left (| head); the transcript holds the result
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
     sys.exit(0 if failed == 0 and code == 0 else 1)
 
 
