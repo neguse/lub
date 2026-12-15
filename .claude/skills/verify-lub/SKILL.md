@@ -63,7 +63,7 @@ $S/scripts/drive.py $R $S/features/template-game.cmds -- --fixed-dt 0.02
 - 最後まで、期限、止める signal (SIGINT、SIGTERM、SIGHUP、SIGQUIT、SIGUSR1、SIGUSR2、SIGALRM、何度続けて来ても)、`drive.py` の error のどれでも、transcript の最後に `# exit` を書く。途中で止めたときは `! interrupted`、error は `! drive.py failed`。記録の file 名は `--name` で変えられる (既定は script の名前)。
 - ゲームを変換する tcs は、いつもこの checkout の `build-tcs/tcs.dll` と `cs-lib/`。環境変数の `LUB_TCS` と `LUB_CS_LIB` は使わない (transcript の 2 行目に使った tcs が出る)。
 
-窓を出して OS の入力 (X server → SDL → `OnEvent`) を通すときだけは `os-input.sh` を使う (features/os-input.md)。Linux だけで、中身は自分の user、mount、pid、network の namespace (`unshare`) の中で動く。そこで起こした Xvfb は外から見えないので、ほかの display を取ることも、ほかの client に使われることもない。中では `/tmp` と `/run/user/<uid>` を空の tmpfs に替え、`XAUTHORITY` と `DBUS_SESSION_BUS_ADDRESS` を消すので、利用者の X の socket にも session bus にも届かない (lub が送る screensaver の inhibit も利用者の session に届かない)。そのため checkout は `/tmp` の下に置けず、xdotool の script は始める前に run の `xdg/` に写してから読む。namespace が終われば、中で起きたものは何が fork したものでも kernel が全部止めるので、script がどう終わっても (signal が続けて来ても、SIGKILL でも) 何も残らず、`/tmp/.X11-unix` にも file を残さない。止める signal を受けると、すぐ止めて 128 + signal の番号で終わる。
+窓を出して OS の入力 (X server → SDL → `OnEvent`) を通すときだけは `os-input.sh` を使う (features/os-input.md)。Linux だけで、中身は自分の user、mount、pid、network の namespace (`unshare`) の中で動く。そこで起こした Xvfb は外から見えないので、ほかの display を取ることも、ほかの client に使われることもない。中では `/tmp` と `/run/user/<uid>` を空の tmpfs に替え、`XAUTHORITY` と `DBUS_SESSION_BUS_ADDRESS` を消し、その後は利用者の uid の入れ子の namespace で動く (その tmpfs は中から外せない)。そのため利用者の X の socket にも session bus にも届かない (lub が送る screensaver の inhibit も利用者の session に届かない)。SDL は X11 だけを使うので、Xvfb に繋がらなければ本物の GPU や画面には行かず失敗する。そのため checkout は `/tmp` の下に置けず、xdotool の script は始める前に run の `xdg/` に写してから読む。namespace が終われば、中で起きたものは何が fork したものでも kernel が全部止めるので、script がどう終わっても (signal が続けて来ても、SIGKILL でも) 中の process は残らず、`/tmp/.X11-unix` にも file を残さない。ただし xdotool の `exec` の行は、機械全体の socket (system bus、docker、`/run` のほかの socket、`$HOME` の下の socket) には届くので、そこに頼んで起こしたものは run の後も残る。止める signal を受けると、すぐ止めて 128 + signal の番号で終わる。
 
 人が見たいときは `--headless` を外して自分で `lub` を起動すればよいが、それは確かめる手順ではない。
 
@@ -90,7 +90,7 @@ $S/scripts/cleanup.sh $R
 
 ゲームの複製 (`.lub/`、`save/` を含む) と `xdg/` を消し、`proof/` を残して中身を出す。
 lub と Xvfb は、それを起こした `drive.py` と `os-input.sh` が終わらせる。ほかのものは止めない。名前で process を止めない。
-残りうるのは 2 つだけで、lub、tcs、Xvfb はどちらでも残らない。`drive.py` が SIGKILL (または上に無い signal) で止められたときに動いていた `$` の行が起こしたものと、`$` の行がほかの daemon に渡したもの (`systemd-run --user`、`at`) である。残ったものは、自分が起こしたもの (cwd がその run の中) の pid だけを止める。ゲームのコードが固まった lub は SIGTERM では終わらない (SDL が quit の event にするが、固まった loop は読まない) ので、`kill -9` にする。
+残りうるのは 3 つだけで、lub、tcs、Xvfb はどれでも残らない。`drive.py` が SIGKILL (または上に無い signal) で止められたときに動いていた `$` の行が起こしたもの、`$` の行がほかの daemon に渡したもの (`systemd-run --user`、`at`、docker)、`os-input.sh` の xdotool の `exec` の行が機械全体の daemon (system bus、docker) に渡したものである。残ったものは、自分が起こしたもの (cwd がその run の中) の pid だけを止める。ゲームのコードが固まった lub は SIGTERM では終わらない (SDL が quit の event にするが、固まった loop は読まない) ので、`kill -9` にする。
 
 ## Helpers
 

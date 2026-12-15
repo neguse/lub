@@ -22,8 +22,9 @@ if [ -z "${OS_INPUT_IN_NS:-}" ]; then
   case "$(cd "$(dirname "$0")" && pwd -P)/" in /tmp/*) echo "os-input: the checkout must not be under /tmp" >&2; exit 1 ;; esac
   # The xdotool script may live in /tmp too, so it goes into the run first
   run_dir="$(cd "${1:?usage: os-input.sh <run> <xdotool script> [<backend>]}" && pwd)"
-  cp "${2:?usage: os-input.sh <run> <xdotool script> [<backend>]}" "$run_dir/xdg/os-input.xdo"
-  export OS_INPUT_IN_NS=1 OS_INPUT_UID="$(id -u)"
+  [ "${2:?usage: os-input.sh <run> <xdotool script> [<backend>]}" -ef "$run_dir/xdg/os-input.xdo" ] ||
+    cp "$2" "$run_dir/xdg/os-input.xdo"
+  export OS_INPUT_IN_NS=1 OS_INPUT_UID="$(id -u)" OS_INPUT_GID="$(id -g)"
   setpriv --pdeathsig KILL sh -c '[ "$PPID" = "$0" ] || exit 1; exec "$@"' "$$" \
     unshare --map-root-user --mount --pid --net --kill-child "$0" "$run_dir" "$run_dir/xdg/os-input.xdo" "${@:3}" &
   ns=$!
@@ -38,9 +39,15 @@ fi
 # sockets and locks in /tmp (a client whose display went away falls back to them) and the session bus and Wayland in
 # /run/user/<uid> (lub talks to the bus: a screensaver inhibit). Each gets a private, empty tmpfs here (root inside
 # maps to the user outside, so files written in the run stay theirs), and the variables pointing at them go
-unset XAUTHORITY DBUS_SESSION_BUS_ADDRESS
-mount -t tmpfs tmpfs /tmp
-if [ -d "/run/user/$OS_INPUT_UID" ]; then mount -t tmpfs tmpfs "/run/user/$OS_INPUT_UID"; fi
+# The rest runs as the user in a nested user and mount namespace: the mounts above are locked there, so nothing in
+# the run can unmount them, and nothing runs as root
+if [ -z "${OS_INPUT_LOCKED:-}" ]; then
+  unset XAUTHORITY DBUS_SESSION_BUS_ADDRESS
+  mount -t tmpfs tmpfs /tmp
+  if [ -d "/run/user/$OS_INPUT_UID" ]; then mount -t tmpfs tmpfs "/run/user/$OS_INPUT_UID"; fi
+  export OS_INPUT_LOCKED=1
+  exec unshare --user --map-user="$OS_INPUT_UID" --map-group="$OS_INPUT_GID" --mount "$0" "$@"
+fi
 repo="$(cd "$(dirname "$0")/../../../.." && pwd)"
 run="$(cd "${1:?usage: os-input.sh <run> <xdotool script> [<backend>]}" && pwd)"
 script="$(cd "$(dirname "${2:?}")" && pwd)/$(basename "$2")"
@@ -58,14 +65,17 @@ done
 
 unset WAYLAND_DISPLAY WAYLAND_SOCKET
 export XDG_RUNTIME_DIR="$run/xdg"
+# Only the Xvfb here: if it cannot be reached, SDL must fail rather than try KMSDRM on the machine's real GPU
+export SDL_VIDEO_DRIVER=x11
 # Always this checkout's tcs and cs-lib, as drive.py does
 export LUB_TCS="dotnet $repo/build-tcs/tcs.dll" LUB_CS_LIB="$repo/cs-lib"
 
 # Stop signals go to the outer shell, which ends the namespace; the trap below is the polite end of a run that
 # finishes, which lets lub end with its own exit code
 
-# Only the abstract socket, which is this namespace's own, so Xvfb writes nothing to /tmp/.X11-unix
-(cd "$run/xdg" && exec Xvfb -displayfd 5 -screen 0 1280x720x24 -nolisten tcp -nolisten unix \
+# Only the abstract socket, which is this namespace's own, so Xvfb writes nothing to /tmp/.X11-unix. -noreset: the
+# window search connects and leaves, and the reset that follows would drop lub while it connects
+(cd "$run/xdg" && exec Xvfb -displayfd 5 -screen 0 1280x720x24 -nolisten tcp -nolisten unix -noreset \
   5>"$run/xdg/display" >"$proof/os-input.xvfb" 2>&1) &
 xvfb=$!
 for _ in $(seq 1 50); do [ -s "$run/xdg/display" ] && break; sleep 0.2; done

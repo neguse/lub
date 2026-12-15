@@ -32,6 +32,5 @@ Preconditions:
 - Linux の X11 だけ。Wayland、macOS、Windows の OS の入力はこの手順では確かめていない。
 - `--headless` と `--control` は OS の入力を読まないので付けない。`os-input.sh` は付けずに起動する。
 - 窓は最初の build の前に出る。`os-input.sh` は stderr の `<path>.tcsb ready` を待ってから送る。build が error だと lub は直るのを待ち続けるので、`os-input.sh` は `OS_INPUT_READY_TIMEOUT` 秒で exit 1 にする。
-- `os-input.stderr` の最初の `Error: socket path ".../xdg/wayland-0" plus null terminator exceeds 108 bytes` は、SDL が run の中の `XDG_RUNTIME_DIR` で Wayland を試して X11 に移ったときのもので、失敗ではない。
 - template のゲームは入力を受けてもログを書かないので、`log-events.sh` を当てないと証拠が残らない。
 - Escape で終わらないゲームは、`os-input.sh` が最後に自分の起こした lub を止め (`lub still running after the script`)、exit 1 になる。
