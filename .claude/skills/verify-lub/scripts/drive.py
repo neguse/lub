@@ -19,6 +19,8 @@ import os
 import pathlib
 import queue
 import shlex
+import signal
+import tempfile
 import subprocess
 import sys
 import threading
@@ -67,9 +69,15 @@ def main():
     err = open(proof / f"{name}.stderr", "w", encoding="utf-8")
     out.write("# " + shlex.join(argv) + "\n")
     out.write("# LUB_TCS=" + env["LUB_TCS"] + "\n")
-    # restore_signals=False keeps SIGPIPE ignored in lub, so a closed pipe ends it with exit 1, not a signal
+    # Every way out of this run (the end, an error, Ctrl-C, an outside SIGTERM) goes through the finally below,
+    # which stops what the run started: a game stuck in its code ignores SIGINT and SIGTERM, so only a kill ends it
+    def interrupted(*_):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, interrupted)
+    # restore_signals=False keeps SIGPIPE ignored in lub, so a closed pipe ends it with exit 1, not a signal.
+    # Its own session keeps a terminal's Ctrl-C to this driver, which then stops lub itself
     lub = subprocess.Popen(argv, cwd=game, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
-                           text=True, encoding="utf-8", restore_signals=False)
+                           text=True, encoding="utf-8", restore_signals=False, start_new_session=True)
     lines = queue.Queue()
 
     def pump():
@@ -79,80 +87,118 @@ def main():
 
     threading.Thread(target=pump, daemon=True).start()
 
-    failed = 0
-    ended = False
-    closed = False
-    for raw in pathlib.Path(a.script).read_text(encoding="utf-8").splitlines():
-        item = raw.strip()
-        if not item or item.startswith("#"):
-            continue
-        if item.startswith("$"):
-            sh = item[1:].strip()
-            r = subprocess.run(sh, shell=True, cwd=game, env=env, capture_output=True, text=True)
-            out.write(f"$ {sh}\n")
-            for l in (r.stdout + r.stderr).splitlines():
-                out.write(f"  {l}\n")
-            out.write(f"= {r.returncode}\n")
-            failed += r.returncode != 0
-            continue
-        if ended:
-            out.write(f"! not sent, lub has ended: {item}\n")
-            failed += 1
-            continue
-        out.write(f"> {item}\n")
-        out.flush()
+    def kill_lub():
+        # lub's group holds the tcs it started too, so nothing of this run is left running
         try:
-            lub.stdin.write(item + "\n")
-            lub.stdin.flush()
-        except BrokenPipeError:
-            # lub ended before this line; its stdout still ends, and the loop below records that
+            os.killpg(lub.pid, signal.SIGKILL)
+        except ProcessLookupError:
             pass
-        # A deadline per command: a game that logs every frame must not keep a long run alive
+
+    def shell(sh):
+        """Runs a $ line with the same deadline as a command; no stdin, and nothing it started outlives it."""
+        with tempfile.TemporaryFile("w+", encoding="utf-8") as log:
+            p = subprocess.Popen(sh, shell=True, cwd=game, env=env, stdin=subprocess.DEVNULL, stdout=log,
+                                 stderr=subprocess.STDOUT, start_new_session=True)
+            try:
+                rc = p.wait(timeout=a.timeout)
+            except subprocess.TimeoutExpired:
+                rc = None
+            finally:
+                # The line's group includes what it left behind ("server &"), which would hold the run open
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                p.wait()
+            log.seek(0)
+            return rc, log.read()
+
+    failed = 0
+    try:
+        ended = False
+        closed = False
+        for raw in pathlib.Path(a.script).read_text(encoding="utf-8").splitlines():
+            item = raw.strip()
+            if not item or item.startswith("#"):
+                continue
+            if item.startswith("$"):
+                sh = item[1:].strip()
+                out.write(f"$ {sh}\n")
+                out.flush()
+                rc, text = shell(sh)
+                for l in text.splitlines():
+                    out.write(f"  {l}\n")
+                out.write(f"= {rc}\n" if rc is not None else f"! did not end in {a.timeout} s; killed\n")
+                failed += rc != 0
+                continue
+            if ended:
+                out.write(f"! not sent, lub has ended: {item}\n")
+                failed += 1
+                continue
+            out.write(f"> {item}\n")
+            out.flush()
+            try:
+                lub.stdin.write(item + "\n")
+                lub.stdin.flush()
+            except BrokenPipeError:
+                # lub ended before this line; its stdout still ends, and the loop below records that
+                pass
+            # A deadline per command: a game that logs every frame must not keep a long run alive
+            deadline = time.monotonic() + a.timeout
+            while True:
+                try:
+                    line = lines.get(timeout=max(0.0, deadline - time.monotonic()))
+                except queue.Empty:
+                    out.write(f"! no answer in {a.timeout} s\n")
+                    failed += 1
+                    ended = True
+                    kill_lub()
+                    break
+                if line is None:
+                    out.write("! lub closed stdout\n")
+                    failed += 1
+                    ended = closed = True
+                    break
+                out.write(f"< {line}\n")
+                out.flush()
+                msg = json.loads(line)
+                if "event" in msg:
+                    continue
+                failed += msg.get("ok") is not True
+                break
+
+        try:
+            lub.stdin.close()
+        except OSError:
+            pass
+        # What lub writes after the last answer (OnQuit at the end of stdin) still goes to the transcript
         deadline = time.monotonic() + a.timeout
-        while True:
+        while not closed:
             try:
                 line = lines.get(timeout=max(0.0, deadline - time.monotonic()))
             except queue.Empty:
-                out.write(f"! no answer in {a.timeout} s\n")
+                out.write(f"! lub did not end in {a.timeout} s after its stdin closed; killed\n")
                 failed += 1
-                ended = True
-                lub.kill()
                 break
             if line is None:
-                out.write("! lub closed stdout\n")
-                failed += 1
-                ended = closed = True
                 break
             out.write(f"< {line}\n")
-            out.flush()
-            msg = json.loads(line)
-            if "event" in msg:
-                continue
-            failed += msg.get("ok") is not True
-            break
-
-    try:
-        lub.stdin.close()
-    except OSError:
-        pass
-    # What lub writes after the last answer (OnQuit at the end of stdin) still goes to the transcript.
-    # A game stuck in OnQuit never closes stdout and does not end on SIGTERM (SDL turns it into a quit event), so kill it
-    deadline = time.monotonic() + a.timeout
-    while not closed:
+    except KeyboardInterrupt:
+        out.write("! interrupted\n")
+        failed += 1
+        kill_lub()
+    finally:
+        # lub closes stdout before its last teardown, so give it a moment to exit with its own code
         try:
-            line = lines.get(timeout=max(0.0, deadline - time.monotonic()))
-        except queue.Empty:
-            out.write(f"! lub did not end in {a.timeout} s after its stdin closed; killed\n")
-            failed += 1
-            lub.kill()
-            break
-        if line is None:
-            break
-        out.write(f"< {line}\n")
-    code = lub.wait()
-    out.write(f"# exit {code}\n")
-    out.close()
-    err.close()
+            code = lub.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            kill_lub()
+            code = lub.wait()
+        # What lub left in its group (a tcs) must not outlive the run either
+        kill_lub()
+        out.write(f"# exit {code}\n")
+        out.close()
+        err.close()
     print(f"{proof / (name + '.transcript')}: {failed} failed, lub exit {code}")
     sys.exit(0 if failed == 0 and code == 0 else 1)
 
