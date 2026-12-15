@@ -74,8 +74,9 @@ done
 
 unset WAYLAND_DISPLAY WAYLAND_SOCKET
 export XDG_RUNTIME_DIR="$run/xdg"
-# The .NET debug pipes and the caches stay in the run, as with drive.py (a caller's TMPDIR may point outside /tmp)
-export TMPDIR="$run/xdg/tmp" XDG_CACHE_HOME="$run/xdg/cache"
+# The .NET debug pipes, the caches and the game's save/ stay in the run, as with drive.py (a caller's TMPDIR may
+# point outside /tmp)
+export TMPDIR="$run/xdg/tmp" XDG_CACHE_HOME="$run/xdg/cache" XDG_DATA_HOME="$run/xdg/data"
 # tcs's .NET would otherwise load its LTTng tracer where installed, which talks to the lttng session daemon
 export DOTNET_LTTng=0
 # Input comes only from the xdotool script: attached gamepads are ignored and hidraw is left alone

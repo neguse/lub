@@ -10,8 +10,8 @@ The script has one item per line:
 Capture paths are relative to <run>/game, so write them as ../proof/<name>.png.
 
 lub runs headless with no display and no session bus (DISPLAY, WAYLAND_* and DBUS_SESSION_BUS_ADDRESS unset,
-XDG_RUNTIME_DIR=<run>/xdg; TMPDIR and XDG_CACHE_HOME in it too); headless, it opens no gamepad or sound device,
-so nothing reaches the desktop of the machine.
+XDG_RUNTIME_DIR=<run>/xdg; TMPDIR, XDG_CACHE_HOME and XDG_DATA_HOME in it too); headless, it opens no gamepad or
+sound device, so nothing reaches the desktop of the machine.
 Writes <run>/proof/<name>.transcript (> sent, < received, $ shell, = its exit code) and <name>.stderr.
 Exits 0 only when every command answered ok and lub exited 0.
 Linux only: lub dies with this driver (PR_SET_PDEATHSIG), and what a $ line detaches comes back to it (subreaper).
@@ -69,6 +69,9 @@ def main():
     # validation and mesa shader caches (XDG_CACHE_HOME), which would otherwise go to /tmp and ~/.cache
     env["TMPDIR"] = str(run / "xdg" / "tmp")
     env["XDG_CACHE_HOME"] = str(run / "xdg" / "cache")
+    # A game's save/<name>/ is SDL_GetPrefPath, $XDG_DATA_HOME/<name>/ (else ~/.local/share/<name>/): in the run, a game
+    # neither reads nor overwrites the user's own saves
+    env["XDG_DATA_HOME"] = str(run / "xdg" / "data")
     # tcs's .NET would otherwise load its LTTng tracer where installed, which talks to the lttng session daemon
     env["DOTNET_LTTng"] = "0"
     # Always this checkout's tcs and cs-lib: an exported LUB_TCS from another checkout would test another compiler

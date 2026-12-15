@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Removes what a run made except its proof: the game copy (with .lub/ and save/) and the runtime directory.
+# Removes what a run made except its proof: the game copy (with .lub/) and the runtime directory (with the game's save/).
 #   cleanup.sh <run>
 # Processes are not touched here: drive.py and os-input.sh wait for or stop the lub and Xvfb they started.
 set -euo pipefail
