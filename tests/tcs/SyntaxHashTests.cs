@@ -68,6 +68,7 @@ public class SyntaxHashTests
                 yield break;
                 throw;
             }
+            static ref int Ref(scoped ref int x) => ref x;
             public static int Values(int[] xs, System.Collections.Generic.List<int> ys, int n)
             {
                 var a = xs[^1] + ^n + xs[1..^2].Length + (0..).Start + (..n).End + (..).End;
@@ -82,6 +83,10 @@ public class SyntaxHashTests
                 var i = stackalloc int[3] { 1, 2, 3 };
                 var j = stackalloc[] { 1 };
                 if (a is (1, Sum: var s) or [1, .., var last] || (a, b) is (+, )) return s + last;
+                ref int k = ref xs[0];
+                ref readonly int l = ref xs[1];
+                scoped ref int m = ref k;
+                S::List<S::Queue<int>> o = null;
                 return Use(b: 1, a: S::X.Y);
             }
         }

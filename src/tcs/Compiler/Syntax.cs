@@ -169,6 +169,12 @@ public sealed record TupleTypeSyntax(int First, int Last, List<ParamSyntax> Elem
 // `T*`, the type of the variables of a fixed statement
 public sealed record PointerTypeSyntax(int First, int Last, TypeSyntax Elem) : TypeSyntax;
 
+// `ref T` and `ref readonly T` (Readonly): the type of a ref local and of what a ref return gives
+public sealed record RefTypeSyntax(int First, int Last, bool Readonly, TypeSyntax Elem) : TypeSyntax;
+
+// `scoped T`, of a local or a parameter (`scoped ref T` is scoped of a ref type)
+public sealed record ScopedTypeSyntax(int First, int Last, TypeSyntax Elem) : TypeSyntax;
+
 // ---- statements ----
 
 public sealed record BlockSyntax(int First, int Last, List<StmtSyntax>? Stmts) : StmtSyntax;

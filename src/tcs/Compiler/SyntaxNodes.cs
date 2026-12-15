@@ -72,6 +72,8 @@ public static class SyntaxNodes
         else if (node is ArrayTypeSyntax) EachArrayType((ArrayTypeSyntax)node, f);
         else if (node is TupleTypeSyntax) EachTupleType((TupleTypeSyntax)node, f);
         else if (node is PointerTypeSyntax) EachPointerType((PointerTypeSyntax)node, f);
+        else if (node is RefTypeSyntax) EachRefType((RefTypeSyntax)node, f);
+        else if (node is ScopedTypeSyntax) EachScopedType((ScopedTypeSyntax)node, f);
         else if (node is DeconstructSyntax) EachDeconstruct((DeconstructSyntax)node, f);
         else if (node is DoSyntax) EachDo((DoSyntax)node, f);
         else if (node is TargetSyntax) EachTarget((TargetSyntax)node, f);
@@ -560,6 +562,16 @@ public static class SyntaxNodes
         f(node.Elem);
     }
 
+    private static void EachRefType(RefTypeSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Elem);
+    }
+
+    private static void EachScopedType(ScopedTypeSyntax node, System.Action<Syntax> f)
+    {
+        f(node.Elem);
+    }
+
     private static void EachDeconstruct(DeconstructSyntax node, System.Action<Syntax> f)
     {
         if (node.Targets != null)
@@ -975,6 +987,8 @@ public static class SyntaxNodes
         if (node is ArrayTypeSyntax) return "ArrayTypeSyntax";
         if (node is TupleTypeSyntax) return "TupleTypeSyntax";
         if (node is PointerTypeSyntax) return "PointerTypeSyntax";
+        if (node is RefTypeSyntax) return "RefTypeSyntax";
+        if (node is ScopedTypeSyntax) return "ScopedTypeSyntax";
         if (node is DeconstructSyntax) return "DeconstructSyntax";
         if (node is DoSyntax) return "DoSyntax";
         if (node is TargetSyntax) return "TargetSyntax";

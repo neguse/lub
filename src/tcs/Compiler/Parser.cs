@@ -774,15 +774,16 @@ public sealed class Parser
             Unsupported(Refusal.Syntax("EventDeclaration", Reason.Runtime), pos);
             return Event(lead, head, mods);
         }
-        // ref return (outside the subset; the type is read without ref)
+        TypeSyntax type;
         if (IsKw("ref"))
         {
-            // Runtime: IL has no managed references
-            Unsupported(Refusal.Syntax("RefType", Reason.Runtime), CurPos);
-            Advance();
-            AcceptKw("readonly");
+            // A ref return (`ref T M()`, `ref readonly T P`)
+            int reference = Advance();
+            bool isReadonly = AcceptKw("readonly");
+            var referenced = Type();
+            type = new RefTypeSyntax(reference, Last, isReadonly, referenced);
         }
-        var type = Type();
+        else type = Type();
         if (IsKw("operator"))
         {
             Advance();
@@ -1001,6 +1002,7 @@ public sealed class Parser
                 var pattrs = Attributes();
                 int head = _i;
                 int mods = 0;
+                int scoped = -1;
                 while (true)
                 {
                     if (AcceptKw("out")) mods |= Mods.Out;
@@ -1009,10 +1011,11 @@ public sealed class Parser
                     else if (AcceptKw("this")) mods |= Mods.This;
                     else if (AcceptKw("params")) mods |= Mods.Params;
                     else if (AcceptKw("readonly")) mods |= Mods.Readonly;
-                    else if (IsContextual("scoped") && IsIdentAt(1)) Advance();
+                    else if (IsContextual("scoped") && (IsIdentAt(1) || IsKwAt(1, "ref") || IsKwAt(1, "in") || IsKwAt(1, "out"))) scoped = Advance();
                     else break;
                 }
                 var type = Type();
+                if (scoped >= 0) type = new ScopedTypeSyntax(scoped, Last, type);
                 string name = ExpectIdent();
                 ExprSyntax? value = null;
                 if (Accept("=")) value = Expression();
@@ -1119,8 +1122,7 @@ public sealed class Parser
             TypeNameSyntax? alias = null;
             if (!rooted && IsPAt(1, "::") && IsIdentAt(2))
             {
-                // A name qualified with a using alias (`S::Socket`, outside the subset). Read the same as `S.Socket`, which names the type in the alias target
-                if (!speculative) Unsupported(Refusal.Syntax("AliasQualifiedName", Reason.Semantic), CurPos);
+                // A name qualified with a using alias (`S::Socket`): its qualifier is the alias, followed by `::` (TypeNames.AliasQualifier)
                 int a = _i;
                 string aliasName = _t.Text[Advance()];
                 alias = new TypeNameSyntax(a, Last, a, aliasName, null, null, false);
@@ -1311,7 +1313,6 @@ public sealed class Parser
     private StmtSyntax Statement()
     {
         int first = _i;
-        int pos = CurPos;
         if (IsP("{")) return Block();
         if (IsP(";"))
         {
@@ -1422,13 +1423,19 @@ public sealed class Parser
             var labeled = IsP("}") ? new EmptySyntax(_i, Last) : Statement();
             return new LabeledSyntax(first, Last, label, labeled);
         }
-        // scoped local (a lifetime annotation for ref structs)
-        if (IsContextual("scoped") && (IsIdentAt(1) || IsKwAt(1, "ref")))
+        // A local (or a local function) of the type `ref T`, `ref readonly T`, `scoped T` or `scoped ref T`
+        if (IsContextual("scoped") && (IsIdentAt(1) || IsKwAt(1, "ref")) || IsKw("ref") && !IsPAt(1, "("))
         {
-            // Runtime: IL has no managed references
-            Unsupported(Refusal.Syntax("ScopedType", Reason.Runtime), pos);
-            Advance();
-            return Statement();
+            int save = _i;
+            var type = RefOrScopedType();
+            if (type != null)
+            {
+                var decl = LocalDeclarationAfter(first, type, false);
+                if (decl is LocalFunctionSyntax) return decl;
+                Expect(";");
+                return decl;
+            }
+            _i = save;
         }
         if (IsContextual("yield") && (IsKwAt(1, "return") || IsKwAt(1, "break")))
         {
@@ -1456,23 +1463,6 @@ public sealed class Parser
             var awaited = Expression();
             Expect(";");
             return new ExprStmtSyntax(first, Last, awaited);
-        }
-        // ref local (outside the subset; the type is read without ref)
-        if (IsKw("ref") && !IsPAt(1, "("))
-        {
-            int save = _i;
-            int refPos = CurPos;
-            Advance();
-            AcceptKw("readonly");
-            if (IsLocalDeclarationStart())
-            {
-                // Runtime: IL has no managed references
-                Unsupported(Refusal.Syntax("RefType", Reason.Runtime), refPos);
-                var decl = LocalDeclaration(false);
-                Expect(";");
-                return decl;
-            }
-            _i = save;
         }
         // static / async / unsafe local function (skip the modifiers and read the declaration).
         // A local variable takes none of these modifiers (C# has no static local), so each is CS0106 there
@@ -1770,6 +1760,25 @@ public sealed class Parser
     {
         int first = _i;
         var type = Type();
+        return LocalDeclarationAfter(first, type, isConst);
+    }
+
+    // `scoped`, `ref` and `ref readonly` and the type after them, when what follows them reads as a local declaration (null: it does not)
+    private TypeSyntax? RefOrScopedType()
+    {
+        int scoped = IsContextual("scoped") ? Advance() : -1;
+        int reference = IsKw("ref") ? Advance() : -1;
+        bool isReadonly = reference >= 0 && AcceptKw("readonly");
+        if (!IsLocalDeclarationStart()) return null;
+        var type = Type();
+        if (reference >= 0) type = new RefTypeSyntax(reference, Last, isReadonly, type);
+        if (scoped >= 0) type = new ScopedTypeSyntax(scoped, Last, type);
+        return type;
+    }
+
+    // A local declaration, or a local function, from first, whose type is read
+    private StmtSyntax LocalDeclarationAfter(int first, TypeSyntax type, bool isConst)
+    {
         int nameTok = _i;
         string name = ExpectIdent();
         List<TypeParamSyntax>? localTypeParams = null;

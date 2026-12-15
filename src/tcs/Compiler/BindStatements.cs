@@ -428,8 +428,10 @@ public sealed class StatementBinder
     // display: the type the declaration shows is the type as written (a `var` of a reference type has the annotation of its context); a for shows the type of the local
     private void LocalDecl(LocalDeclSyntax s, int origin, List<BoundStat> acc, bool display)
     {
-        bool isVar = IsVarName(s.Type) && _names.LookupTypeByName("var", 0, _b.Scope!) == null;
-        TypeSym? declared = isVar ? null : _names.ResolveType(s.Type, _b.Scope!);
+        // `ref var x` and `scoped var x` are refused where `ref` and `scoped` are written, and the local is of the type the rest of it gives
+        var written = _names.Unwrapped(s.Type, _b.File!);
+        bool isVar = IsVarName(written) && _names.LookupTypeByName("var", 0, _b.Scope!) == null;
+        TypeSym? declared = isVar ? null : _names.ResolveType(written, _b.Scope!);
         if (s.Const && isVar) Error("CS0822", "Implicitly-typed variables cannot be constant", s.Type);
         else if (s.Const && declared != null && !declared.CanBeConst)
             Error("CS0283", "The type '" + declared.Display() + "' cannot be declared const", s.Type);

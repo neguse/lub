@@ -441,7 +441,8 @@ public class DiagnosticOrderTests
                 "(8,46): error TCS1001: unsupported syntax: InterfaceOperatorDeclaration",
             ]
         },
-        // A name qualified with a refused alias names what the alias target has, and `global::` names the type that a parameter of the name hides
+        // A name qualified with a refused alias names what the alias target has, and `global::` names the type that a parameter of the name hides.
+        // Each alias is refused where it is written, in the type of a local and in the type a new makes
         {
             """
             using G = System.Collections.Generic;
@@ -456,7 +457,7 @@ public class DiagnosticOrderTests
                 }
             }
             """,
-            ["(8,9): error TCS1001: unsupported syntax: AliasQualifiedName"]
+            ["(8,9): error TCS1001: unsupported syntax: AliasQualifiedName", "(8,31): error TCS1001: unsupported syntax: AliasQualifiedName"]
         },
         // A type parameter of a refused explicit implementation has the constraints of the member it implements: its conversions are errors that are not reported
         {
@@ -662,6 +663,50 @@ public class DiagnosticOrderTests
                 "(27,9): error TCS1001: unsupported syntax: AliasQualifiedName",
                 "(28,20): error TCS1001: unsupported syntax: NamedArgument",
                 "(28,26): error TCS1001: unsupported syntax: NamedArgument",
+            ],
+            result.Errors);
+    }
+
+    // The type table refuses `ref`, `ref readonly` and `scoped` where they are written, on a member, a parameter and a local (a `ref var` local is of the type
+    // its initial value gives), and a name qualified with a using alias at the alias, wherever the type is written (in type arguments too)
+    [Fact]
+    public void TheTypeTable_RefusesRefScopedAndAliasQualifiedTypes_WhereTheyAreWritten()
+    {
+        var result = Checker.Check(["""
+            using S = System.Collections.Generic;
+            public static class P
+            {
+                static int[] Xs = new int[3];
+                static ref int First() => ref Xs[0];
+                static ref readonly int Last => ref Xs[2];
+                static int Read(scoped in int x) => x;
+                public static int Run(S::List<int> list)
+                {
+                    ref int a = ref Xs[1];
+                    ref var b = ref Xs[2];
+                    scoped ref int c = ref a;
+                    ref int Pick() => ref Xs[0];
+                    var made = new S::List<S::Queue<int>>();
+                    return a + b + c + Pick() + list.Count;
+                }
+            }
+            """]);
+
+        Assert.Equal(
+            [
+                "(5,12): error TCS1001: unsupported syntax: RefType",
+                "(6,12): error TCS1001: unsupported syntax: RefType",
+                "(7,21): error TCS1001: unsupported syntax: InParameter",
+                "(7,21): error TCS1001: unsupported syntax: ScopedType",
+                "(8,27): error TCS1001: unsupported syntax: AliasQualifiedName",
+                "(10,9): error TCS1001: unsupported syntax: RefType",
+                "(11,9): error TCS1001: unsupported syntax: RefType",
+                "(12,9): error TCS1001: unsupported syntax: ScopedType",
+                "(12,16): error TCS1001: unsupported syntax: RefType",
+                "(13,9): error TCS1001: unsupported syntax: RefType",
+                "(13,17): error TCS1001: unsupported syntax: LocalFunctionStatement",
+                "(14,24): error TCS1001: unsupported syntax: AliasQualifiedName",
+                "(14,32): error TCS1001: unsupported syntax: AliasQualifiedName",
             ],
             result.Errors);
     }
