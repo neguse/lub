@@ -16,7 +16,7 @@ public static class WebExport
     public static IEnumerable<Test> All(Site site)
     {
         if (!site.Linux) yield break;
-        // The files the game reads are in the snapshot as they are
+        // The files the game reads are in the snapshot as they are, at their paths from the project (tests/cs)
         yield return new Test("web-export.files", ["web-export"], async run =>
         {
             var dir = await Export(run);
@@ -24,8 +24,8 @@ public static class WebExport
             {
                 foreach (var kind in new[] { "vs", "fs" })
                 {
-                    var file = Path.Combine("tests", "cs", "data", $"test_depth_sample{stage}.{kind}.slang");
-                    run.Check(File.ReadAllBytes(site.Path_(file)).AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(dir, "TestDepthSample", file))), file + " differs in the snapshot");
+                    var file = Path.Combine("data", $"test_depth_sample{stage}.{kind}.slang");
+                    run.Check(File.ReadAllBytes(site.Path_("tests", "cs", file)).AsSpan().SequenceEqual(File.ReadAllBytes(Path.Combine(dir, "TestDepthSample", file))), file + " differs in the snapshot");
                 }
             }
         });
