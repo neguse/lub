@@ -248,12 +248,6 @@ public sealed class Session
                 if (Imports(userUsings, ns)) c.UsedLibraries.Add(syntax.Source);
             }
         }
-        // Compliance checks decided by syntax alone (TCS1001). --ref declarations and libraries are excluded
-        var compliance = new Compliance(c.Diags);
-        for (int i = 0; i < c.Syntax.Count; i++)
-        {
-            if (!c.Files[i].IsRef && !c.Files[i].IsLibrary) compliance.CheckUnit(c.Syntax[i]);
-        }
     }
 
     // The flow analysis (Flow.cs) of each body the binder gives for it. Flow says where in the body a diagnostic is (BoundPos.None for nowhere):

@@ -408,6 +408,8 @@ public sealed class ExprBinder
         var names = new List<string>();
         int count = e.Elems.Count;
         _c.UseTuple(_b.File!, count);
+        // The library has System.ValueTuple of up to 7 elements
+        if (count > 7 && _b.Checks.Checking(e)) _c.Refuse(Refusal.Syntax("TupleArity", Reason.Semantic), _b.File!, e);
         bool target = expected != null && expected.Kind == TypeKind.Tuple && expected.Args!.Count == count;
         for (int i = 0; i < count; i++)
         {
@@ -438,7 +440,6 @@ public sealed class ExprBinder
             }
             names.Add(name);
         }
-        // 8 or more elements is TupleArity (Compliance stops it at the syntax level)
         return target ? expected! : _c.Interner.Tuple(types, names);
     }
 
@@ -689,6 +690,14 @@ public sealed class ExprBinder
     public Operand BindLambda(LambdaSyntax e, TypeSym del)
     {
         var origin = _b.Pos(e);
+        // `out` is written only on the parameters of a method or an operator
+        if (e.Params != null && _b.Checks.Checking(e))
+        {
+            foreach (var p in e.Params)
+            {
+                if ((p.Mods & Mods.Out) != 0) _c.Refuse(Refusal.Syntax("OutParameter", Reason.Semantic), _b.File!, p);
+            }
+        }
         BindLambdaInfer(e, del, false, origin);
         var parameters = _lambdaParams;
         var stats = _lambdaStats;

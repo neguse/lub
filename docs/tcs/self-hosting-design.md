@@ -43,7 +43,6 @@ tcs/
     Declarer.cs          宣言の表、型の解決、host (--ref) の名前
     Builtins.cs          BCL と TinySystem の member の表。runtime の操作である member は BuiltinTable の行を持つ。数の書式と string.Join の要素の扱い
     BclCatalog.cs        .NET の参照アセンブリにある BCL の型と member の名前 (生成物)
-    Compliance.cs        構文だけで決まる準拠検査 (TCS1001)
     Binder.cs            宣言を辿り、body を 1 つずつ bound tree に bind する。binder の部品が共有する状態は BinderState.cs、bind した body の表は Bodies.cs
     BindExpressions.cs、BindAccess.cs、BindCalls.cs、BindOperators.cs、BindNew.cs、BindPatterns.cs、BindStatements.cs  式 (Synthesize と Check)、名前と member の参照、呼び出し、演算子、new と初期化、pattern、文
     Lookup.cs            名前と member の lookup (候補を全部返す)
@@ -148,7 +147,7 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
   - binder は、C# の error (CSxxxx) なく bind できた body を覚えておき、全部を bind した後でその body を flow に渡し、返った診断を body の file の位置に置く。binder が C# の error を出した body と、binder が断った body は flow に渡らないので、flow の診断はその error を直した後に出る。generic な宣言の body は開いたまま 1 度だけ bind して検査する
   - lambda の戻り値の型の推論 (return の無い block の終わりに届くなら void) は、binder が flow を呼ばずに、その block の bound tree を Reach に聞く。flow も、switch の section が常に走るかと定数の条件の判断を Reach から読む
   - 代入済みかを決めるのは、ここだけである。struct と tuple の local は member ごとに代入できるので追わない (§9.3)
-- 準拠検査: 構文で決まる TCS1001 は `Compliance.cs`、型で決まる規則 (TCS1002、型を見る TCS1001) は Declarer と Binder。準拠の規則はこの compiler の 1 か所にあり、analyzer も同じ compiler を動かす
+- 準拠検査: 断る規則 (TCS1001、TCS1002) は、その形を読む所 (lexer、parser)、宣言する所 (Declarer)、bind する所 (binder) の表の、行が無いことである。宣言の形 (修飾子、member の種類、parameter の書き方、属性) は Declarer が、式と文の形は binder が決める。準拠の規則はこの compiler の 1 か所にあり、analyzer も同じ compiler を動かす
 - 断る規則は `Refusal` (code、message、理由、止める出力) を作る。理由は C# の意味 (実装していない、.NET と動きが違う、C# が断る)、runtime の性質、自己 compile のどれかで、止める出力は VM、C、両方のどれかである。診断は止める出力を持ち、`tcs check` は全部を報告し、`tcs vm` と `tcs c` は自分を止める診断でだけ止まる。C の出力だけが持てない形 (`--ref` の型への型 test と cast、`--ref` の interface の実装、非 ASCII の識別子、entry の外の `GC.Collect()` と、それを書いた `Main` の呼び出し) は `tcs vm` を止めない
   - binder は、式を束縛した所 (式の束縛の出口、変換を作る所、lambda が delegate の型を得る所、local の宣言、pattern の根) で、いま決めた型、symbol、operand から subset に無いものを見つける。型の決まった木を別に歩く pass は無い。型と symbol についての事実は `Subset.cs` の述語である
   - 文脈は束縛する所に渡る: `checked(...)` の中、text として書かれる値への変換、int / enum への cast の uint の operand

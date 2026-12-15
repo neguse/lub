@@ -115,7 +115,7 @@ LAYERS = {
     "binder": (compiler("Binder.cs", "BinderState.cs", "BindAccess.cs", "BindCalls.cs", "BindExpressions.cs", "BindNew.cs",
                         "BindOperators.cs", "BindPatterns.cs", "BindStatements.cs", "Lookup.cs", "Overloads.cs", "Conversions.cs",
                         "Lvalues.cs", "Places.cs", "Constants.cs", "LocalNames.cs", "LocalFacts.cs", "Bodies.cs", "Builtins.cs", "BclCatalog.cs", "Subset.cs",
-                        "SubsetChecks.cs", "Compliance.cs", "EntryClass.cs"),
+                        "SubsetChecks.cs", "EntryClass.cs"),
                ["shared", "ast", "symbols", "constants", "bound"]),
     "flow": (compiler("Flow.cs"), ["shared", "symbols", "bound"]),
     "assemble": (compiler("Assemble.cs"), ["shared", "symbols", "bound", "binder"]),
@@ -202,7 +202,7 @@ EMITTERS = layer("vm") + layer("c")
 
 # The front end: the only code that reads syntax
 FRONT = {
-    "Lexer.cs", "Parser.cs", "Syntax.cs", "SyntaxNodes.cs", "Compliance.cs", "Declarer.cs", "Session.cs", "Types.cs",
+    "Lexer.cs", "Parser.cs", "Syntax.cs", "SyntaxNodes.cs", "Declarer.cs", "Session.cs", "Types.cs",
     "Binder.cs", "BinderState.cs", "Lookup.cs", "Overloads.cs", "Conversions.cs", "Lvalues.cs", "Constants.cs",
     "SubsetChecks.cs", "LocalNames.cs",
 }

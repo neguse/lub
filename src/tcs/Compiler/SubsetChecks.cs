@@ -740,7 +740,7 @@ public sealed class SubsetChecks
             {
                 // A member with a default implementation needs none (it is refused where it is written)
                 var written = _c.DeclOf(member);
-                if (member.IsStatic || written != null && Compliance.IsDefaultImplementation(written)) continue;
+                if (member.IsStatic || written != null && Declarer.IsDefaultImplementation(written)) continue;
                 bool found = false;
                 foreach (var cand in t.Members)
                 {
