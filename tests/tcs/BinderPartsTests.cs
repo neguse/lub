@@ -162,12 +162,11 @@ public class BinderPartsTests
     }
 
     [Fact]
-    public void OverloadResolutionReportsWhenNoCandidateIsBest()
+    public void OverloadResolutionChoosesNothingWhenNoCandidateIsBest()
     {
         var f = new Fixture();
         int mark = f.Mark();
-        // The call is reported; the candidate it gives is only what the rest of the expression is bound with
-        Chosen(f, "Both(n, n)");
+        Assert.Null(Chosen(f, "Both(n, n)"));
         Assert.Equal(new List<string> { "CS0121" }, f.Codes(mark));
     }
 

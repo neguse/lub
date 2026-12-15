@@ -67,8 +67,9 @@ public sealed class OperatorBinder
                 {
                     if (t.Decl != null)
                     {
-                        var op1 = Overloads.FindUserOperator(t, op == "-" ? "op_UnaryNegation" : "op_UnaryPlus", 1);
+                        var op1 = _b.Overloads.UserUnaryOperator(op == "-" ? "op_UnaryNegation" : "op_UnaryPlus", op, e.Operand, a, t, e, out bool ambiguous);
                         if (op1 != null) return UnaryDone(e, a, op1.Type, op1, null, origin);
+                        if (ambiguous) return UnaryDone(e, a, TypeSym.ErrorType, null, null, origin);
                     }
                     var pt = Promote(t);
                     if (pt == null)
@@ -241,7 +242,8 @@ public sealed class OperatorBinder
         // User-defined operators (choose the one that matches the arguments from the operators of both operand types)
         if (lt.Decl != null && lt.Kind != TypeKind.Interface && lt.Kind != TypeKind.Enum || rt.Decl != null && rt.Kind != TypeKind.Interface && rt.Kind != TypeKind.Enum)
         {
-            var cand = _b.Overloads.UserOperator("op_" + Declarer.OperatorName(op, 2), e.Left, a, e.Right, b, lt, rt);
+            var cand = _b.Overloads.UserOperator("op_" + Declarer.OperatorName(op, 2), op, e.Left, a, e.Right, b, lt, rt, e, out bool ambiguous);
+            if (ambiguous) return Done(e, x, y, a, b, TypeSym.ErrorType, null, null, origin, afterA, afterB);
             if (cand != null)
             {
                 var oa = _b.Overloads.OperatorOwnerArgs;
@@ -919,7 +921,8 @@ public sealed class OperatorBinder
         }
         if (tt.Decl != null && tt.Kind != TypeKind.Enum || rt.Decl != null && rt.Kind != TypeKind.Enum && rt.Kind != TypeKind.Interface)
         {
-            var cand = _b.Overloads.UserOperator("op_" + Declarer.OperatorName(bop, 2), e.Target, target, e.Value, b, tt, rt);
+            var cand = _b.Overloads.UserOperator("op_" + Declarer.OperatorName(bop, 2), bop, e.Target, target, e.Value, b, tt, rt, e, out bool ambiguous);
+            if (ambiguous) return null;
             if (cand != null)
             {
                 _compounded = _b.Conv.Coerce(b, cand.Params![1].Type, e.Value);

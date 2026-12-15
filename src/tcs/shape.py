@@ -511,7 +511,7 @@ PREDICATES = [
      + find(files(COMPILER, ".cs"), r"\bChecks\.Program\(|\bDeferred\b|_deferred\b")),
     ("binder-no-syntax", "binder は syntax の node を作らない", False,
      lambda: find([p for p in files(COMPILER, ".cs") if p not in layer("ast")], r"\bnew\s+\w+Syntax\s*\(")),
-    ("overload-unique", "overload resolution は unique に決まるときだけ選び、決まらなければ止める", False,
+    ("overload-unique", "overload resolution は unique に決まるときだけ選び、決まらなければ止める", True,
      lambda: test_named("OverloadResolutionChoosesNothingWhenNoCandidateIsBest")),
     ("no-diff", "compiler は差分を求める処理を持たない (reload の可否と static の評価し直しは VM が決める)", False,
      lambda: [p + " exists" for p in ["src/tcs/VmBackend/ReloadRules.cs", "src/tcs/VmBackend/ReloadPlan.cs"] if exists(p)]
