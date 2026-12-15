@@ -9,7 +9,8 @@ The script has one item per line:
   # ...           a comment; blank lines are skipped
 Capture paths are relative to <run>/game, so write them as ../proof/<name>.png.
 
-lub runs headless with no display (DISPLAY and WAYLAND_* unset, XDG_RUNTIME_DIR=<run>/xdg),
+lub runs headless with no display (DISPLAY and WAYLAND_* unset, XDG_RUNTIME_DIR=<run>/xdg; TMPDIR and XDG_CACHE_HOME
+in it too),
 so nothing reaches the desktop of the machine.
 Writes <run>/proof/<name>.transcript (> sent, < received, $ shell, = its exit code) and <name>.stderr.
 Exits 0 only when every command answered ok and lub exited 0.
@@ -64,6 +65,10 @@ def main():
 
     env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET")}
     env["XDG_RUNTIME_DIR"] = str(run / "xdg")
+    # What the run writes besides its proof stays in the run: tcs's .NET debug pipes (TMPDIR) and the Vulkan
+    # validation and mesa shader caches (XDG_CACHE_HOME), which would otherwise go to /tmp and ~/.cache
+    env["TMPDIR"] = str(run / "xdg" / "tmp")
+    env["XDG_CACHE_HOME"] = str(run / "xdg" / "cache")
     # Always this checkout's tcs and cs-lib: an exported LUB_TCS from another checkout would test another compiler
     env["LUB_TCS"] = "dotnet " + str(REPO / "build-tcs" / "tcs.dll")
     env["LUB_CS_LIB"] = str(REPO / "cs-lib")

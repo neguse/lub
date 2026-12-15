@@ -11,7 +11,7 @@ src="${2:-$repo/templates/game}"
 mkdir -p "$repo/.verify"
 # mktemp makes the directory atomically, so two runs started in the same second never share it
 run="$(mktemp -d "$repo/.verify/$(date +%Y%m%d-%H%M%S)-$name-XXXX")"
-mkdir -p "$run/proof" "$run/xdg"
+mkdir -p "$run/proof" "$run/xdg/tmp" "$run/xdg/cache"
 chmod 700 "$run/xdg"
 cp -r "$src" "$run/game"
 # Build outputs of the source copy would be stale for this run

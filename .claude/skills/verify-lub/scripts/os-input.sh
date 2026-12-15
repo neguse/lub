@@ -18,6 +18,11 @@ fi
 # setpriv ties it to this shell (SIGKILL included), and the sh checks this shell is still its parent after that, as a
 # shell killed before the prctl would leave it running. A stop signal here kills it at once
 if [ -z "${OS_INPUT_IN_NS:-}" ]; then
+  # A descriptor the caller left open (a directory under /run/user) would be a way out of the namespace below
+  for fd in /proc/$$/fd/*; do
+    n="${fd##*/}"
+    if [ "$n" -gt 2 ] && [ "$n" != 255 ]; then eval "exec $n>&-"; fi
+  done
   # /tmp is replaced inside, so a checkout there would vanish
   case "$(cd "$(dirname "$0")" && pwd -P)/" in /tmp/*) echo "os-input: the checkout must not be under /tmp" >&2; exit 1 ;; esac
   # The xdotool script may live in /tmp too, so it goes into the run first
@@ -65,6 +70,8 @@ done
 
 unset WAYLAND_DISPLAY WAYLAND_SOCKET
 export XDG_RUNTIME_DIR="$run/xdg"
+# Caches stay in the run, as with drive.py (the private /tmp already holds the .NET debug pipes)
+export XDG_CACHE_HOME="$run/xdg/cache"
 # Only the Xvfb here: if it cannot be reached, SDL must fail rather than try KMSDRM on the machine's real GPU
 export SDL_VIDEO_DRIVER=x11
 # Always this checkout's tcs and cs-lib, as drive.py does
@@ -74,8 +81,9 @@ export LUB_TCS="dotnet $repo/build-tcs/tcs.dll" LUB_CS_LIB="$repo/cs-lib"
 # finishes, which lets lub end with its own exit code
 
 # Only the abstract socket, which is this namespace's own, so Xvfb writes nothing to /tmp/.X11-unix. -noreset: the
-# window search connects and leaves, and the reset that follows would drop lub while it connects
-(cd "$run/xdg" && exec Xvfb -displayfd 5 -screen 0 1280x720x24 -nolisten tcp -nolisten unix -noreset \
+# window search connects and leaves, and the reset that follows would drop lub while it connects. No GLX: lub draws
+# with lavapipe, and Xvfb's GLX would open the machine's real GPU
+(cd "$run/xdg" && exec Xvfb -displayfd 5 -screen 0 1280x720x24 -nolisten tcp -nolisten unix -noreset -extension GLX \
   5>"$run/xdg/display" >"$proof/os-input.xvfb" 2>&1) &
 xvfb=$!
 for _ in $(seq 1 50); do [ -s "$run/xdg/display" ] && break; sleep 0.2; done
