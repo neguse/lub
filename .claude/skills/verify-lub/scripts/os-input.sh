@@ -4,7 +4,7 @@
 #   os-input.sh <run> <xdotool script> [<backend>]
 # Each line of the script is either the arguments of one xdotool command (WINDOW is replaced by lub's window)
 # or "sleep <seconds>", or "screenshot <name>" (the screen to <run>/proof/<name>.png); blank lines and "#" lines are skipped.
-# Writes <run>/proof/os-input.stdout (what the game printed) and os-input.stderr.
+# Writes <run>/proof/os-input.stdout (what the game printed), os-input.stderr and os-input.command (how lub was started).
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../../../.." && pwd)"
 run="$(cd "${1:?usage: os-input.sh <run> <xdotool script> [<backend>]}" && pwd)"
@@ -28,13 +28,20 @@ for _ in $(seq 1 50); do [ -s "$run/xdg/display" ] && break; sleep 0.2; done
 [ -s "$run/xdg/display" ] || { echo "os-input: Xvfb did not start" >&2; kill "$xvfb"; exit 1; }
 export DISPLAY=":$(cat "$run/xdg/display")"
 lub=""
+# A game stuck in its code never reads the quit event SDL makes of SIGTERM, so SIGKILL after a grace period
+stop_lub() {
+  kill "$lub" 2>/dev/null || return 0
+  for _ in $(seq 1 25); do kill -0 "$lub" 2>/dev/null || return 0; sleep 0.2; done
+  kill -9 "$lub" 2>/dev/null || true
+}
 finish() {
-  [ -n "$lub" ] && kill "$lub" 2>/dev/null
+  [ -n "$lub" ] && stop_lub
   kill "$xvfb" 2>/dev/null
   wait 2>/dev/null || true
 }
 trap finish EXIT
 
+echo "$repo/build-release-linux/lub $entry --backend $backend (DISPLAY=$DISPLAY, LUB_TCS=$LUB_TCS)" >"$proof/os-input.command"
 (cd "$run/game" && exec "$repo/build-release-linux/lub" "$entry" --backend "$backend" \
   >"$proof/os-input.stdout" 2>"$proof/os-input.stderr") &
 lub=$!
@@ -71,7 +78,7 @@ done <"$script"
 
 sleep 1
 stopped=0
-if kill -0 "$lub" 2>/dev/null; then echo "os-input: lub still running after the script; stopping it"; kill "$lub"; stopped=1; fi
+if kill -0 "$lub" 2>/dev/null; then echo "os-input: lub still running after the script; stopping it"; stop_lub; stopped=1; fi
 wait "$lub" && code=0 || code=$?
 lub=""
 echo "$proof/os-input.stdout: lub exit $code"

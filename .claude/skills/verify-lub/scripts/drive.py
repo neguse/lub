@@ -23,6 +23,7 @@ import subprocess
 import sys
 import threading
 import json
+import time
 
 REPO = pathlib.Path(__file__).resolve().parents[4]
 
@@ -36,7 +37,8 @@ def main():
     ap.add_argument("--entry", help="the entry lub gets (default: the only .csproj in <run>/game)")
     ap.add_argument("--backend", default=os.environ.get("LUB_VERIFY_BACKEND", "sdlgpu:lavapipe"))
     ap.add_argument("--env", action="append", default=[], help="K=V given to lub")
-    ap.add_argument("--timeout", type=float, default=600, help="seconds to wait for one answer")
+    ap.add_argument("--timeout", type=float, default=600,
+                    help="seconds one command may take until its answer, events included; also the limit for lub to end at the close")
     ap.add_argument("rest", nargs="*", help="more lub arguments, after --")
     a = ap.parse_args()
 
@@ -105,9 +107,11 @@ def main():
         except BrokenPipeError:
             # lub ended before this line; its stdout still ends, and the loop below records that
             pass
+        # A deadline per command: a game that logs every frame must not keep a long run alive
+        deadline = time.monotonic() + a.timeout
         while True:
             try:
-                line = lines.get(timeout=a.timeout)
+                line = lines.get(timeout=max(0.0, deadline - time.monotonic()))
             except queue.Empty:
                 out.write(f"! no answer in {a.timeout} s\n")
                 failed += 1
@@ -131,8 +135,19 @@ def main():
         lub.stdin.close()
     except OSError:
         pass
-    # What lub writes after the last answer (OnQuit at the end of stdin) still goes to the transcript
-    while not closed and (line := lines.get()) is not None:
+    # What lub writes after the last answer (OnQuit at the end of stdin) still goes to the transcript.
+    # A game stuck in OnQuit never closes stdout and does not end on SIGTERM (SDL turns it into a quit event), so kill it
+    deadline = time.monotonic() + a.timeout
+    while not closed:
+        try:
+            line = lines.get(timeout=max(0.0, deadline - time.monotonic()))
+        except queue.Empty:
+            out.write(f"! lub did not end in {a.timeout} s after its stdin closed; killed\n")
+            failed += 1
+            lub.kill()
+            break
+        if line is None:
+            break
         out.write(f"< {line}\n")
     code = lub.wait()
     out.write(f"# exit {code}\n")

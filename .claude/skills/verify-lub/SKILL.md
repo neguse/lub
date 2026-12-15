@@ -57,7 +57,7 @@ $S/scripts/drive.py $R $S/features/template-game.cmds -- --fixed-dt 0.02
 - `--backend` を変えるときは `--backend <組>` か `LUB_VERIFY_BACKEND`。lub に足す引数は `--` の後 (`--fixed-dt 0.02` を付けると同じ命令の列が同じ画像を撮る)。
 - lider のように別の player と entry を使うときは `--lub`、`--entry`、`--env K=V` (features/lider.md)。
 - 全部の命令が `"ok":true` を返し、`$` の行が全部終了コード 0 で、lub が終了コード 0 で終われば exit 0。
-- 1 つの答えを待つのは `--timeout` 秒 (既定 600)。過ぎると lub を止め、残りの命令は送らない。記録の file 名は `--name` で変えられる (既定は script の名前)。
+- 1 つの命令は、送ってから答えまで (途中の event を含めて) `--timeout` 秒 (既定 600) まで。過ぎると lub を止め、残りの命令は送らない。最後の命令の後に lub が終わるのも同じ秒数まで待ち、過ぎれば止める。記録の file 名は `--name` で変えられる (既定は script の名前)。
 - ゲームを変換する tcs は、いつもこの checkout の `build-tcs/tcs.dll` と `cs-lib/`。環境変数の `LUB_TCS` と `LUB_CS_LIB` は使わない (transcript の 2 行目に使った tcs が出る)。
 
 窓を出して OS の入力 (X server → SDL → `OnEvent`) を通すときだけは `os-input.sh` を使う (features/os-input.md)。Linux だけで、Xvfb を自分で起こすので、ほかの display には触れない。
@@ -87,7 +87,7 @@ $S/scripts/cleanup.sh $R
 
 ゲームの複製 (`.lub/`、`save/` を含む) と `xdg/` を消し、`proof/` を残して中身を出す。
 lub と Xvfb は、それを起こした `drive.py` と `os-input.sh` が終わらせる。ほかのものは止めない。名前で process を止めない。
-`drive.py` が途中で止まったときは、lub は標準入力が閉じれば終わる。それでも残った lub は、自分が起こしたものの pid だけを止める。
+`drive.py` が途中で止まったときは、lub は標準入力が閉じれば終わる。それでも残った lub は、自分が起こしたもの (cwd がその run の `game/`) の pid だけを止める。ゲームのコードが固まった lub は SIGTERM では終わらない (SDL が quit の event にするが、固まった loop は読まない) ので、`kill -9` にする。
 
 ## Helpers
 

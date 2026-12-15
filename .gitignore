@@ -37,3 +37,4 @@ tests/lub-test/obj/
 tests/tcs-perf/compare/results/
 # Runs of the verify-lub skill: the scratch copy of the game and the proof
 .verify/
+__pycache__/
