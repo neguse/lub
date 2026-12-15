@@ -1,0 +1,36 @@
+# OS の入力 (窓あり)
+
+利用者のキーボードとマウスは、OS (Linux では X server) から SDL を通ってゲームの `OnEvent` と `Input.*` に届く。`--control` の入力はこの道を通らないので、ここだけは窓を出し、本物の X の入力を送って確かめる。
+
+## Sub-features
+
+- `os-key`: key の down / up が、物理の位置 (scancode) と、打つ文字 (`Typed`) を持って届く。
+- `os-shift`: Shift を押したまま打つと大文字の code point になる。
+- `os-mouse`: button の down / up が位置を持って届く。
+- `os-wheel`: wheel の上下が `Dy` の `+1` / `-1` で届く。
+- `os-quit`: ゲームが `App.Quit` を呼ぶと窓が閉じ、終了コード 0。
+
+## How to get to it (user POV)
+
+- `lub Game.csproj` で出た窓に、キーボードとマウスで入力する。
+
+## Driving it with os-input.sh
+
+Preconditions:
+
+- Linux で、`Xvfb`、`xdotool`、ImageMagick の `import` がある。
+- `doctor.sh` が ok。
+- `R=$(.claude/skills/verify-lub/scripts/new-run.sh os-input)` と `.claude/skills/verify-lub/scripts/log-events.sh $R` (受けた event を全部 1 行ずつ書き、Escape で終わる `OnEvent` を足す)。
+
+- **送る.** `.claude/skills/verify-lub/scripts/os-input.sh $R .claude/skills/verify-lub/features/os-input.xdo`。Xvfb を空いている display に起こし、窓ありの lub に `a`、`shift+b`、space、(100, 50) での左と右の click、wheel の上と下、Escape を送る。
+- **key.** `proof/os-input.stdout` に `ev 2 key=4 typed=97` と `ev 3 key=4 typed=97` (`a` の down と up)、`ev 2 key=5 typed=66` (Shift を押した `b` は `B`)、`ev 2 key=44 typed=32` (space)。
+- **mouse.** `ev 4 ... button=1 x=100 y=50` と `ev 5 ... button=1`、`button=3` も同じ。wheel は `ev 7 ... dy=1` と `dy=-1`。
+- **終わる.** 最後の行が `ev 2 key=41` (Escape) で、`lub exit 0`。`proof/os-input.png` は Escape の前の画面。
+
+## Gotchas
+
+- Linux の X11 だけ。Wayland、macOS、Windows の OS の入力はこの手順では確かめていない。
+- `--headless` と `--control` は OS の入力を読まないので付けない。`os-input.sh` は付けずに起動する。
+- 窓は最初の build の前に出る。`os-input.sh` は stderr の `ready` を待ってから送るが、それより前に送った入力は失われる。
+- template のゲームは入力を受けてもログを書かないので、`log-events.sh` を当てないと証拠が残らない。
+- Escape で終わらないゲームは、`os-input.sh` が最後に自分の起こした lub を止める (`lub still running after the script`)。そのときの終了コードは証拠にならない。

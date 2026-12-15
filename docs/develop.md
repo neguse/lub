@@ -187,6 +187,7 @@ GitHub ActionsのCIにより自動でテスト通過が確認される。
 `lub <Entry>.csproj --backend sdlgpu:lavapipe --headless --control` で起動すると、窓を出さずに、標準入力の命令で frame を進め、入力を入れ、撮り、reload やログの行を待てる。
 命令と答えの形は `docs/manual/11-export-and-run.md` の「program から動かす」にある。`--fixed-dt` と組めば、同じ命令の列は同じ画像を撮る。
 人が見たいときは `--headless` を外すと、同じ命令で窓に描く。
+agent がゲーム、hot reload、lider、窓ありの OS 入力を確かめる手順と、確かめる対象の一覧は `.claude/skills/verify-lub/` にある。
 
 GPU が無いときは、`--backend` で CPU で描く device を選ぶ。
 次の表は、CI (`.github/workflows/ci.yml` がランナーに渡す `--backend`) と `tests/lub-test/Tests/Backends.cs` が描いている組だけを並べている。

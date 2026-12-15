@@ -1,0 +1,100 @@
+---
+name: verify-lub
+description: lub のゲーム、hot reload、lider (エディタ)、窓ありの OS 入力を、利用者と同じ道で実際に動かして確かめ、画像と命令の記録を証拠に残す。lub の変更が動くことを示すとき、PR の検証、バグの再現に使う。GPU も display も無い機械でも動く (Linux で確かめた手順)。
+---
+
+# verify-lub
+
+lub (`lub <Entry>.csproj`) を窓を出さずに起動し、`--control` の命令で frame を進め、入力を入れ、撮り、値を読み、reload を待つ。
+専用の道具は作らない。動かすのは利用者と同じ `lub` で、この skill の script はその起動と記録だけをする。
+命令と答えの形は `docs/manual/11-export-and-run.md` の「program から動かす」にある。何を確かめるかは [features/README.md](features/README.md) にある。
+
+ここの手順は Linux (lavapipe) で通した。macOS と Windows は `--backend` を `docs/develop.md` の表の組 (`metal`、`d3d12:warp`) にすれば同じ命令が通るはずだが、この skill の script (bash、Xvfb) はまだそこで動かしていない。
+
+## Launch
+
+一度だけ build する。lub (`build-release-linux/lub`) と、ゲームを変換する tcs (`build-tcs/tcs.dll`) ができる。
+
+```sh
+scripts/build-release.sh
+scripts/build-tcs-dotnet.sh
+```
+
+確かめるたびに、run の directory を作る。ゲームの複製 (`game/`)、証拠 (`proof/`)、空の runtime directory (`xdg/`) が入る。複製を動かすので、repo のゲームも、ほかの run も書き換えない。
+
+```sh
+S=.claude/skills/verify-lub
+R=$($S/scripts/new-run.sh <name> [<game dir>])   # 既定のゲームは templates/game
+```
+
+起動は `drive.py` がする (下の Drive)。lub は `.csproj` を渡すと最初の build が終わるまで命令を読まないので、最初の命令の答えが来たら使える状態になっている。最初の build はゲームの変換を待つ (template のゲームで数秒から数十秒)。
+
+## Doctor
+
+動かす前と、何かおかしいときに最初に走らせる。読むだけで何も変えない。
+
+```sh
+$S/scripts/doctor.sh [<backend>]
+```
+
+lub と tcs が build してあり、source より新しく、lub に `--control` があり、選んだ device (既定は `sdlgpu:lavapipe` の lavapipe の ICD) が入っていれば `doctor: ok`。`NG` の行は直し方を書いている。
+`doctor.sh` は lub の version を見ない (lub に `--version` は無い)。build の新しさは source の更新時刻との比較で見る。
+
+## Drive
+
+命令の列を file に書き、`drive.py` に渡す。1 行に 1 つ送り、その答えを待ってから次を送る。
+
+```sh
+$S/scripts/drive.py $R $S/features/template-game.cmds -- --fixed-dt 0.02
+```
+
+- `{"cmd":...}` の行は lub に送る。`$ <shell>` の行は `game/` で shell を走らせる (reload の前にファイルを直す)。`#` の行と空の行は飛ばす。
+- 撮る path は `game/` からの相対なので、`"capture":"../proof/<name>.png"` と書く。
+- lub は `--headless --control --backend sdlgpu:lavapipe` で起動し、`DISPLAY`、`WAYLAND_DISPLAY`、`WAYLAND_SOCKET` を外し、`XDG_RUNTIME_DIR` を run の `xdg/` にする。machine の desktop には何も出ない。
+- `--backend` を変えるときは `--backend <組>` か `LUB_VERIFY_BACKEND`。lub に足す引数は `--` の後 (`--fixed-dt 0.02` を付けると同じ命令の列が同じ画像を撮る)。
+- lider のように別の player と entry を使うときは `--lub`、`--entry`、`--env K=V` (features/lider.md)。
+- 全部の命令が `"ok":true` を返し、lub が終了コード 0 で終われば exit 0。
+
+窓を出して OS の入力 (X server → SDL → `OnEvent`) を通すときだけは `os-input.sh` を使う (features/os-input.md)。Linux だけで、Xvfb を自分で起こすので、ほかの display には触れない。
+
+人が見たいときは `--headless` を外して自分で `lub` を起動すればよいが、それは確かめる手順ではない。
+
+## Evidence
+
+証拠は `$R/proof/` に残り、片付けても消えない。
+
+- `<script>.transcript`: 起動の command 行、送った命令 (`>`)、受けた行 (`<`、ゲームのログと error の event を含む)、shell (`$`) とその終了コード (`=`)、lub の終了コード。
+- `<script>.stderr`: lub のログ (どの backend と device で描いたか、build の出力)。
+- 撮った PNG。
+
+証拠にするときは次を守る。
+
+- 利用者の道を通す。入力は `key`、`text`、`mouse`、`pad` の命令か OS の入力で入れ、ゲームの値を直接書き換えない。`inspect` は結果を読むだけに使う。
+- 操作の前と後を両方撮るか読む。終わりの画面 1 枚だけでは足りない。
+- 画面に出ないもの (保存したファイル、reload の結果) は、`$` の行か `inspect` で別に確かめる。
+- 確かめられなかった道は、確かめた別の道で代えずに、試した命令と足りなかった前提を書いて報告する。
+
+## Cleanup
+
+```sh
+$S/scripts/cleanup.sh $R
+```
+
+ゲームの複製 (`.lub/`、`save/` を含む) と `xdg/` を消し、`proof/` を残して中身を出す。
+lub と Xvfb は、それを起こした `drive.py` と `os-input.sh` が終わらせる。ほかのものは止めない。名前で process を止めない。
+`drive.py` が途中で止まったときは、lub は標準入力が閉じれば終わる。それでも残った lub は、自分が起こしたものの pid だけを止める。
+
+## Helpers
+
+どれも repo の root から `.claude/skills/verify-lub/scripts/<name>` で呼ぶ。
+
+| script | すること |
+| --- | --- |
+| `new-run.sh <name> [<game dir>]` | run の directory を `.verify/` の下に作り、path を出す |
+| `doctor.sh [<backend>]` | 動かせる状態かを読むだけで確かめる |
+| `drive.py <run> <script> [options] [-- <lub args>]` | `--control` で命令の列を流し、記録を `proof/` に書く |
+| `log-events.sh <run> [<file>]` | ゲームの複製に、受けた入力 event を全部書いて Escape で終わる `OnEvent` を足す |
+| `os-input.sh <run> <xdotool script> [<backend>]` | Xvfb の窓で lub を動かし、xdotool で本物の X の入力を送る (Linux) |
+| `cleanup.sh <run>` | 証拠のほかを消す |
+
+`features/*.cmds` と `features/*.xdo` は、features の各 file が使う命令の列。
