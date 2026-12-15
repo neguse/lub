@@ -17,7 +17,7 @@ lider は lub で動くエディタで、隣でゲームを動かしながら、
 
 Preconditions:
 
-- `doctor.sh` が ok で、`lider/build/player/lider_player` がある (無ければ `lider/scripts/build-player.sh`)。
+- `doctor.sh` が ok で、`lider/build/player/lider_player` がある (無ければ `lider/scripts/build-player.sh`。かな漢字変換の jamo を build するので Rust の `cargo` が要る)。
 - `R=$(.claude/skills/verify-lub/scripts/new-run.sh lider lider/samples/flappy)`。編集するのは run の複製で、repo の sample は書き換えない。
 
 ```sh

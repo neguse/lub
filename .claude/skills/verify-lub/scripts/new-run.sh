@@ -8,7 +8,9 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/../../../.." && pwd)"
 name="${1:?usage: new-run.sh <name> [<game dir>]}"
 src="${2:-$repo/templates/game}"
-run="$repo/.verify/$(date +%Y%m%d-%H%M%S)-$name"
+mkdir -p "$repo/.verify"
+# mktemp makes the directory atomically, so two runs started in the same second never share it
+run="$(mktemp -d "$repo/.verify/$(date +%Y%m%d-%H%M%S)-$name-XXXX")"
 mkdir -p "$run/proof" "$run/xdg"
 chmod 700 "$run/xdg"
 cp -r "$src" "$run/game"

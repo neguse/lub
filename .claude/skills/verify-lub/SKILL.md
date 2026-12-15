@@ -13,9 +13,12 @@ lub (`lub <Entry>.csproj`) を窓を出さずに起動し、`--control` の命�
 
 ## Launch
 
-一度だけ build する。lub (`build-release-linux/lub`) と、ゲームを変換する tcs (`build-tcs/tcs.dll`) ができる。
+コマンドはどれも repo の root で走らせる。`S=.claude/skills/verify-lub` はその root からの path。
+
+一度だけ build する。lub (`build-release-linux/lub`) と、ゲームを変換する tcs (`build-tcs/tcs.dll`) ができる。新しい checkout や worktree では、先に submodule を取る。
 
 ```sh
+git submodule update --init
 scripts/build-release.sh
 scripts/build-tcs-dotnet.sh
 ```
@@ -53,7 +56,9 @@ $S/scripts/drive.py $R $S/features/template-game.cmds -- --fixed-dt 0.02
 - lub は `--headless --control --backend sdlgpu:lavapipe` で起動し、`DISPLAY`、`WAYLAND_DISPLAY`、`WAYLAND_SOCKET` を外し、`XDG_RUNTIME_DIR` を run の `xdg/` にする。machine の desktop には何も出ない。
 - `--backend` を変えるときは `--backend <組>` か `LUB_VERIFY_BACKEND`。lub に足す引数は `--` の後 (`--fixed-dt 0.02` を付けると同じ命令の列が同じ画像を撮る)。
 - lider のように別の player と entry を使うときは `--lub`、`--entry`、`--env K=V` (features/lider.md)。
-- 全部の命令が `"ok":true` を返し、lub が終了コード 0 で終われば exit 0。
+- 全部の命令が `"ok":true` を返し、`$` の行が全部終了コード 0 で、lub が終了コード 0 で終われば exit 0。
+- 1 つの答えを待つのは `--timeout` 秒 (既定 600)。過ぎると lub を止め、残りの命令は送らない。記録の file 名は `--name` で変えられる (既定は script の名前)。
+- ゲームを変換する tcs は、いつもこの checkout の `build-tcs/tcs.dll` と `cs-lib/`。環境変数の `LUB_TCS` と `LUB_CS_LIB` は使わない (transcript の 2 行目に使った tcs が出る)。
 
 窓を出して OS の入力 (X server → SDL → `OnEvent`) を通すときだけは `os-input.sh` を使う (features/os-input.md)。Linux だけで、Xvfb を自分で起こすので、ほかの display には触れない。
 
@@ -86,7 +91,7 @@ lub と Xvfb は、それを起こした `drive.py` と `os-input.sh` が終わ�
 
 ## Helpers
 
-どれも repo の root から `.claude/skills/verify-lub/scripts/<name>` で呼ぶ。
+どれも repo の root から `$S/scripts/<name>` で呼ぶ。
 
 | script | すること |
 | --- | --- |
@@ -94,7 +99,7 @@ lub と Xvfb は、それを起こした `drive.py` と `os-input.sh` が終わ�
 | `doctor.sh [<backend>]` | 動かせる状態かを読むだけで確かめる |
 | `drive.py <run> <script> [options] [-- <lub args>]` | `--control` で命令の列を流し、記録を `proof/` に書く |
 | `log-events.sh <run> [<file>]` | ゲームの複製に、受けた入力 event を全部書いて Escape で終わる `OnEvent` を足す |
-| `os-input.sh <run> <xdotool script> [<backend>]` | Xvfb の窓で lub を動かし、xdotool で本物の X の入力を送る (Linux) |
+| `os-input.sh <run> <xdotool script> [<backend>]` | Xvfb の窓で lub を動かし、xdotool で本物の X の入力を送る (Linux)。ゲームの build を `OS_INPUT_READY_TIMEOUT` 秒 (既定 300) 待つ。script の後もゲームが終わらなければ止めて exit 1 |
 | `cleanup.sh <run>` | 証拠のほかを消す |
 
 `features/*.cmds` と `features/*.xdo` は、features の各 file が使う命令の列。

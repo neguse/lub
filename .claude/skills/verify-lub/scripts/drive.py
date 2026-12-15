@@ -53,8 +53,9 @@ def main():
 
     env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET")}
     env["XDG_RUNTIME_DIR"] = str(run / "xdg")
-    env.setdefault("LUB_TCS", "dotnet " + str(REPO / "build-tcs" / "tcs.dll"))
-    env.setdefault("LUB_CS_LIB", str(REPO / "cs-lib"))
+    # Always this checkout's tcs and cs-lib: an exported LUB_TCS from another checkout would test another compiler
+    env["LUB_TCS"] = "dotnet " + str(REPO / "build-tcs" / "tcs.dll")
+    env["LUB_CS_LIB"] = str(REPO / "cs-lib")
     for kv in a.env:
         k, _, v = kv.partition("=")
         env[k] = v
@@ -63,6 +64,7 @@ def main():
     out = open(proof / f"{name}.transcript", "w", encoding="utf-8")
     err = open(proof / f"{name}.stderr", "w", encoding="utf-8")
     out.write("# " + shlex.join(argv) + "\n")
+    out.write("# LUB_TCS=" + env["LUB_TCS"] + "\n")
     # restore_signals=False keeps SIGPIPE ignored in lub, so a closed pipe ends it with exit 1, not a signal
     lub = subprocess.Popen(argv, cwd=game, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
                            text=True, encoding="utf-8", restore_signals=False)
@@ -97,8 +99,12 @@ def main():
             continue
         out.write(f"> {item}\n")
         out.flush()
-        lub.stdin.write(item + "\n")
-        lub.stdin.flush()
+        try:
+            lub.stdin.write(item + "\n")
+            lub.stdin.flush()
+        except BrokenPipeError:
+            # lub ended before this line; its stdout still ends, and the loop below records that
+            pass
         while True:
             try:
                 line = lines.get(timeout=a.timeout)
@@ -123,7 +129,7 @@ def main():
 
     try:
         lub.stdin.close()
-    except BrokenPipeError:
+    except OSError:
         pass
     # What lub writes after the last answer (OnQuit at the end of stdin) still goes to the transcript
     while not closed and (line := lines.get()) is not None:

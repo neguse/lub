@@ -21,7 +21,7 @@ Preconditions:
 - `doctor.sh` が ok。
 - `R=$(.claude/skills/verify-lub/scripts/new-run.sh template-game)`。
 
-- **起動と落下.** `drive.py $R .claude/skills/verify-lub/features/template-game.cmds -- --fixed-dt 0.02`。最初の `run` 10 frame の後の `inspect` で、`velocityY` が負 (`-1.6`)。`proof/template-before.png` に立方体と柱。
+- **起動と落下.** `.claude/skills/verify-lub/scripts/drive.py $R .claude/skills/verify-lub/features/template-game.cmds -- --fixed-dt 0.02`。最初の `run` 10 frame の後の `inspect` で、`velocityY` が負 (`-1.6`)。`proof/template-before.png` に立方体と柱。
 - **space で羽ばたく.** script の `key` space down の後の `run` 1 frame で、`inspect` の `velocityY` が正 (`2.84`) になる。
 - **上がり続ける.** さらに 10 frame の後、`playerY` が羽ばたく前より大きい (`-0.176` から `0.27`)。`proof/template-after.png` で立方体が上にある。
 - **終わる.** `quit` に `{"ok":true,...}`、transcript の最後が `# exit 0`。

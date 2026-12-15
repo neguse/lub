@@ -14,7 +14,7 @@ ng() { echo "NG   $*"; bad=1; }
 if [ -x "$lub" ]; then
   ok "lub: $lub"
   # Games compile cs-lib from source at run time, so only the C side makes lub stale
-  stale="$(find "$repo/src" "$repo/CMakeLists.txt" "$repo/cmake" -type f -newer "$lub" \
+  stale="$(find "$repo/src" "$repo/include" "$repo/CMakeLists.txt" "$repo/cmake" -type f -newer "$lub" \
     \( -name '*.c' -o -name '*.h' -o -name '*.cpp' -o -name 'CMakeLists.txt' -o -name '*.cmake' \) -print -quit 2>/dev/null)"
   if [ -n "$stale" ]; then ng "lub is older than $stale (run scripts/build-release.sh)"; else ok "lub is newer than the C sources"; fi
   if "$lub" --help 2>&1 | grep -q -- '--control'; then ok "lub has --control"; else ng "lub --help has no --control"; fi

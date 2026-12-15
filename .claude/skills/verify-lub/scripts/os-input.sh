@@ -11,11 +11,15 @@ run="$(cd "${1:?usage: os-input.sh <run> <xdotool script> [<backend>]}" && pwd)"
 script="$(cd "$(dirname "${2:?}")" && pwd)/$(basename "$2")"
 backend="${3:-${LUB_VERIFY_BACKEND:-sdlgpu:lavapipe}}"
 proof="$run/proof"
-entry="$(cd "$run/game" && ls *.csproj | head -1)"
+projects=("$run"/game/*.csproj)
+[ "${#projects[@]}" = 1 ] && [ -f "${projects[0]}" ] || { echo "os-input: $run/game must have exactly one .csproj" >&2; exit 1; }
+entry="$(basename "${projects[0]}")"
+ready_timeout="${OS_INPUT_READY_TIMEOUT:-300}"
 
 unset WAYLAND_DISPLAY WAYLAND_SOCKET
 export XDG_RUNTIME_DIR="$run/xdg"
-export LUB_TCS="${LUB_TCS:-dotnet $repo/build-tcs/tcs.dll}" LUB_CS_LIB="${LUB_CS_LIB:-$repo/cs-lib}"
+# Always this checkout's tcs and cs-lib, as drive.py does
+export LUB_TCS="dotnet $repo/build-tcs/tcs.dll" LUB_CS_LIB="$repo/cs-lib"
 
 # -displayfd lets Xvfb pick a free display, so this never takes the user's display or another run's
 Xvfb -displayfd 5 -screen 0 1280x720x24 -nolisten tcp 5>"$run/xdg/display" >"$proof/os-input.xvfb" 2>&1 &
@@ -42,8 +46,14 @@ for _ in $(seq 1 300); do
   sleep 1
 done
 [ -n "$win" ] || { echo "os-input: no window in 300 s" >&2; exit 1; }
-# The window shows before the game's first frame; wait for the build and OnInit
-until grep -q 'ready' "$proof/os-input.stderr" 2>/dev/null; do sleep 0.5; done
+# The window shows before the game's first frame; wait for the build ("tcs: <path>.tcsb ready").
+# A failed build leaves lub running and watching for a fix, so this waits only up to a deadline
+waited=0
+until grep -q '\.tcsb ready' "$proof/os-input.stderr" 2>/dev/null; do
+  kill -0 "$lub" 2>/dev/null || { echo "os-input: lub ended before the game was built (see $proof/os-input.stderr)" >&2; exit 1; }
+  [ "$waited" -lt "$((ready_timeout * 2))" ] || { echo "os-input: the game was not built in $ready_timeout s (see $proof/os-input.stderr)" >&2; exit 1; }
+  sleep 0.5; waited=$((waited + 1))
+done
 sleep 2
 xdotool windowactivate --sync "$win" >/dev/null 2>&1 || true
 xdotool windowfocus --sync "$win"
@@ -60,7 +70,10 @@ while IFS= read -r line || [ -n "$line" ]; do
 done <"$script"
 
 sleep 1
-if kill -0 "$lub" 2>/dev/null; then echo "os-input: lub still running after the script; stopping it"; kill "$lub"; fi
+stopped=0
+if kill -0 "$lub" 2>/dev/null; then echo "os-input: lub still running after the script; stopping it"; kill "$lub"; stopped=1; fi
 wait "$lub" && code=0 || code=$?
 lub=""
 echo "$proof/os-input.stdout: lub exit $code"
+# A game the script did not end is not a pass, whatever lub's exit code after the stop
+[ "$stopped" = 0 ] && [ "$code" = 0 ]
