@@ -867,6 +867,13 @@ public static class Names
 
     public static string CTypeIdMax(string type) => "TCS_TYPEMAX_" + C(type);
 
+    /// <summary>The index of the entry of an enum in the C output's table of type descriptors (a macro).</summary>
+    public static string CEnumEntry(string type) => "TCS_ENUMENTRY_" + C(type);
+
+    /// <summary>The runtime type id of a structural type (a container, an array, a function type) of the C output, by the key of the type (a macro). Not an
+    /// entity's name, so its prefix is not one of CPrefixes, and no entity's name has it.</summary>
+    public static string CStructuralTypeId(string key) => "TCS_STYPE_" + C(key);
+
     public static string CInit(string type) => "tcs_init_" + C(type);
 
     public static string CStructCtor(string type) => "tcs_ctor_S_" + C(type);
@@ -892,7 +899,7 @@ public static class Names
 
     // The prefix of each kind of entity symbol, for CDecodeSymbol
     private static readonly string[] SymbolPrefixes = ("Tcs_ TcsOpt_S_ tcs_s_ tcs_sp_ tcs_m_ tcs_entry_ tcs_thunk_ tcs_dispatch_ tcs_sinit_ tcs_is_ tcs_new_ "
-        + "TCS_TYPE_ TCS_TYPEMAX_ tcs_init_ tcs_eq_C_ tcs_ctor_S_ tcs_eq_S_ tcs_layout_C_ tcs_layout_S_ tcs_layout_N_ tcs_offsets_C_ tcs_offsets_S_ tcs_offsets_N_").Split(' ');
+        + "TCS_TYPE_ TCS_TYPEMAX_ TCS_ENUMENTRY_ tcs_init_ tcs_eq_C_ tcs_ctor_S_ tcs_eq_S_ tcs_layout_C_ tcs_layout_S_ tcs_layout_N_ tcs_offsets_C_ tcs_offsets_S_ tcs_offsets_N_").Split(' ');
 
     /// <summary>entity の C の名前の prefix (Tcs_、tcs_m_、...) をすべて返す。</summary>
     public static string[] CPrefixes() => SymbolPrefixes;

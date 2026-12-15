@@ -74,10 +74,20 @@ public class UnrelatedDeclarationTests
         var vmAlone = Functions(Backends.EmitVm([Program], "Game"));
         var vmWithMore = Functions(Backends.EmitVm([Unrelated, Program], "Game"));
         Assert.All(vmAlone.Keys, name => Assert.Contains(name, vmWithMore.Keys));
-        var cAlone = CSymbols(Backends.EmitC([Program], "Game"));
-        var cWithMore = CSymbols(Backends.EmitC([Unrelated, Program], "Game"));
+        var cTextAlone = Backends.EmitC([Program], "Game");
+        var cTextWithMore = Backends.EmitC([Unrelated, Program], "Game");
+        var cAlone = CSymbols(cTextAlone);
+        var cWithMore = CSymbols(cTextWithMore);
         Assert.Contains(Names.CMethod("Game", "Step(int)<lambda0>"), cAlone);
         Assert.All(cAlone, name => Assert.Contains(name, cWithMore));
+        // The C text of each function of the program is the same: nothing in a function is numbered over the program
+        var functionsAlone = CFunctions(cTextAlone);
+        var functionsWithMore = CFunctions(cTextWithMore);
+        Assert.Contains(Names.CMethod("Game", "Step(int)"), functionsAlone.Keys);
+        foreach (var (name, text) in functionsAlone)
+        {
+            if (cAlone.Contains(name)) Assert.Equal(text, functionsWithMore.GetValueOrDefault(name));
+        }
     }
 
     [Fact]
@@ -122,6 +132,15 @@ public class UnrelatedDeclarationTests
         foreach (var e in export.EnumTypes) Add(e.Id, null);
         foreach (var f in export.Lambdas) Add(f.Id, f.Body);
         return all;
+    }
+
+    // The functions a C text defines, by name: each definition from the line of its return type to its closing brace
+    private static Dictionary<string, string> CFunctions(string text)
+    {
+        var functions = new Dictionary<string, string>();
+        foreach (Match m in Regex.Matches(text, @"^[A-Za-z_][^\n;{}()]*\n([A-Za-z_][A-Za-z0-9_]*)\([^\n]*\)\n\{\n.*?^\}\n", RegexOptions.Multiline | RegexOptions.Singleline))
+            functions[m.Groups[1].Value] = m.Value;
+        return functions;
     }
 
     // The symbols of entities in a C text (each kind of entity has a prefix of its own)

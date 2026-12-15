@@ -26,6 +26,7 @@ public sealed class CEmitter
     private ExMethod _currentMethod;
     private MethodFact _currentMethodFact;
     private int _indent;
+    // The number the next name the emitter makes in the function being written takes (BeginFunction)
     private int _serial;
 
     private List<string> _pendingClosures = new List<string>();
@@ -276,6 +277,7 @@ public sealed class CEmitter
             _output.Add(RuntimeFile("core/tcs_vmheap.c"));
             Line("static TvmVm *tcs_vmh_vm;");
             // A VM string has the same byte layout as TcsString (shared heap, so it is not copied; docs/tcs/object-model.md §10.6)
+            BeginFunction();
             Line("static TcsString *");
             Line("tcs_vmh_str_in(void *s)");
             Line("{");
@@ -632,6 +634,7 @@ public sealed class CEmitter
             AddVariable(parameter.Name, new Variable("v_" + Names.C(parameter.Name) + "_" + i, parameter.Type));
         }
 
+        BeginFunction();
         Line("static " + _currentMethodFact.ReturnType.CName);
         Line(Names.CMethod(fact.ClassName, _labels.Name(method.Id)) + "(" + ParameterList(_currentMethodFact) + ")");
         Line("{");
@@ -876,6 +879,7 @@ public sealed class CEmitter
         foreach (var cls in StaticOwners)
         {
             if (!cls.LazyStatics) continue;
+            BeginFunction();
             Line("static void");
             Line(Names.CStaticInit(_labels.Name(cls.Id)) + "(void)");
             Line("{");
@@ -889,6 +893,7 @@ public sealed class CEmitter
             Line();
             FlushPendingClosures();
         }
+        BeginFunction();
         Line("static void");
         Line("tcs_statics_init(void)");
         Line("{");
@@ -1286,6 +1291,10 @@ public sealed class CEmitter
     }
 
     private string Temp(string role) => "__tcs_" + role + "_" + _serial++;
+
+    // Starts a function at the top level: the names the emitter makes in a function (locals, cells, temporaries, labels) count from 0 in each function,
+    // so the C text of a function depends only on that function
+    private void BeginFunction() => _serial = 0;
 
     // ---- Expressions ----
 
@@ -2870,13 +2879,16 @@ public sealed class CEmitter
         }
         var key = "enum:" + typeName;
         int index;
+        // A function names the entry by a macro of the enum, so its C text does not depend on where the entry is in the table
+        var entry = Names.CEnumEntry(typeName);
         if (!_typeTable.Index.TryGetValue(key, out index))
         {
             index = _typeTable.Entries.Count;
             _typeTable.Entries.Add(TypeTable.EnumEntry(info, _labels));
             _typeTable.Index[key] = index;
+            _literalDecls.Add("#define " + entry + " " + index);
         }
-        return new EnumTableInfo($"&tcs_types[{index}].members", $"tcs_enum_strings[{index}]", info.IsUnsigned);
+        return new EnumTableInfo($"&tcs_types[{entry}].members", $"tcs_enum_strings[{entry}]", info.IsUnsigned);
     }
 
     // ---- Closures ----
@@ -3252,13 +3264,16 @@ public sealed class CEmitter
         if (type.Kind == CTypeKind.Nullable) return RuntimeTypeId(type.Element!);
         if (type.Kind == CTypeKind.Ref) return Names.CTypeId(type.Name!);
         var key = TypeKey(type);
+        // A function names the id by a macro of the type, so its C text does not depend on the order the program's structural types are interned in
+        var name = Names.CStructuralTypeId(key);
         int id;
         if (!_runtimeTypeIds.TryGetValue(key, out id))
         {
             id = _runtimeTypeIds.Count;
             _runtimeTypeIds[key] = id;
+            _literalDecls.Add("#define " + name + " UINT32_C(" + RuntimeTypeIdText(id) + ")");
         }
-        return $"UINT32_C({RuntimeTypeIdText(id)})";
+        return name;
     }
 
     private string BoxField(CType scalar)
@@ -3319,6 +3334,7 @@ public sealed class CEmitter
         foreach (var iface in _program.Classes)
         {
             if (!iface.IsInterface) continue;
+            BeginFunction();
             Line($"static bool {Names.CInterfaceCheck(_labels.Name(iface.Id))}(void *object)");
             Line("{");
             _indent++;
@@ -3709,6 +3725,7 @@ public sealed class CEmitter
         var selfVariable = new Variable("v_self", type);
         selfVariable.Boxed = true;
         AddVariable(Names.This, selfVariable);
+        BeginFunction();
         Line($"static {type.CName}");
         var declared = new List<string>();
         for (int i = 0; i < parameters.Count; i++)
@@ -3812,6 +3829,7 @@ public sealed class CEmitter
     private void EmitObjectEquality()
     {
         if (!_objectEquality) return;
+        BeginFunction();
         Line("static bool");
         Line($"{ObjectEqualName}(void *a, void *b)");
         Line("{");
@@ -3879,6 +3897,7 @@ public sealed class CEmitter
                 for (int i = 0; i < paramFacts.Count; i++)
                     parameterParts.Add($"{paramFacts[i].Type.CName} v_{Names.C(paramFacts[i].Name)}_{i}");
                 var parameters = string.Join(", ", parameterParts);
+                BeginFunction();
                 Line("static void");
                 Line($"{Names.CInit(symbol)}({parameters})");
                 Line("{");
@@ -3925,6 +3944,7 @@ public sealed class CEmitter
                 for (int i = 0; i < paramFacts.Count; i++)
                     initArgParts.Add($"v_{Names.C(paramFacts[i].Name)}_{i}");
                 var initArgs = string.Join(", ", initArgParts);
+                BeginFunction();
                 Line($"static {cType} *");
                 Line($"{Names.CNew(symbol)}({newParams})");
                 Line("{");
@@ -4057,6 +4077,7 @@ public sealed class CEmitter
                 for (int i = 0; i < fact.OutParameters.Count; i++)
                     parameterParts.Add(OutPointerParameter(fact.OutParameters[i], i));
                 var parameters = string.Join(", ", parameterParts);
+                BeginFunction();
                 Line($"static {fact.ReturnType.CName}");
                 Line($"{Names.CDispatch(_labels.Name(cls.Id), _labels.Name(method.Id))}({parameters})");
                 Line("{");
@@ -4324,6 +4345,7 @@ public sealed class CEmitter
             var args = new List<string>();
             for (int i = 0; i < method.Parameters.Count; i++) args.Add("v_" + i);
             bool isVoid = CType.Same(_facts.Map(method.ReturnType), CType.Void);
+            BeginFunction();
             Line(ForeignDispatcherSignature(method));
             Line("{");
             _indent++;
@@ -4561,6 +4583,7 @@ public sealed class CEmitter
         Line("#define TCS_TYPEID_LIST_I32 " + RuntimeTypeId(CType.List(CType.I32)));
         Line("#define TCS_TYPEID_DICT_STRING_OBJECT "
             + RuntimeTypeId(CType.Dict(CType.String, CType.Object)));
+        BeginFunction();
         Line("void");
         Line("tcs_lib_init(void)");
         Line("{");
@@ -4572,6 +4595,7 @@ public sealed class CEmitter
         Line("}");
         Line();
         // Explicit frame boundary (an empty frame if it follows the automatic entry boundary)
+        BeginFunction();
         Line("void");
         Line("tcs_lib_gc(void)");
         Line("{");
@@ -4581,6 +4605,7 @@ public sealed class CEmitter
         Line("}");
         Line();
         // Boundary + full old-generation GC (when the host wants to collect explicitly)
+        BeginFunction();
         Line("void");
         Line("tcs_lib_collect(void)");
         Line("{");
@@ -4591,6 +4616,7 @@ public sealed class CEmitter
         _indent--;
         Line("}");
         Line();
+        BeginFunction();
         Line("size_t");
         Line("tcs_lib_heap_bytes(void)");
         Line("{");
@@ -4599,6 +4625,7 @@ public sealed class CEmitter
         _indent--;
         Line("}");
         Line();
+        BeginFunction();
         Line("size_t");
         Line("tcs_lib_heap_objects(void)");
         Line("{");
@@ -4608,6 +4635,7 @@ public sealed class CEmitter
         Line("}");
         Line();
         // Slots for tcs objects the host keeps across frames (updated to the promoted location at a boundary)
+        BeginFunction();
         Line("void");
         Line("tcs_lib_hold(void **slot)");
         Line("{");
@@ -4616,6 +4644,7 @@ public sealed class CEmitter
         _indent--;
         Line("}");
         Line();
+        BeginFunction();
         Line("void");
         Line("tcs_lib_release(void **slot)");
         Line("{");
@@ -4626,6 +4655,7 @@ public sealed class CEmitter
         Line();
         // Fault hook. The handler receives kind, and if it returns, the process exits.
         // To continue, the handler longjmps out to the host frame that called the entry, and calls tcs_lib_unwind before the next entry
+        BeginFunction();
         Line("void");
         Line("tcs_lib_on_fault(void (*handler)(const char *kind))");
         Line("{");
@@ -4635,6 +4665,7 @@ public sealed class CEmitter
         Line("}");
         Line();
         // Console output hook. The handler receives the text that Console.Write and Console.WriteLine write (NULL: stdout)
+        BeginFunction();
         Line("void");
         Line("tcs_lib_on_write(void (*handler)(const char *text, size_t length))");
         Line("{");
@@ -4644,6 +4675,7 @@ public sealed class CEmitter
         Line("}");
         Line();
         // Cleanup after an entry aborted by a fault: the C# stack is now empty, so reset the nesting depth and pass a boundary
+        BeginFunction();
         Line("void");
         Line("tcs_lib_unwind(void)");
         Line("{");
@@ -4665,6 +4697,7 @@ public sealed class CEmitter
                     || !AllEntryParameters(fact))
                     continue;
                 bool returns = !CType.Same(fact.ReturnType, CType.Void);
+                BeginFunction();
                 Line(fact.ReturnType.CName);
                 // A host names an entry by the C# name of the method when the class has one method of that name, and by the text of the method otherwise
                 int named = 0;
@@ -4715,6 +4748,7 @@ public sealed class CEmitter
 
     private void EmitEntryPoint(EntryPoint? entry)
     {
+        BeginFunction();
         Line("int");
         Line("main(void)");
         Line("{");
@@ -4852,6 +4886,7 @@ public sealed class CEmitter
             foreach (var o in outParts) argParts.Add(o);
             var ps = (iface ? "o" : "") + string.Join("", tokens);
             string rs = CType.Same(fact.ReturnType, CType.Void) ? "" : Letter(fact.ReturnType, true)!;
+            BeginFunction();
             Line("static TvmStatus");
             Line(fn + "(TvmVm *vm, TvmSlot *a, TvmSlot *r, void *user)");
             Line("{");
@@ -4893,6 +4928,7 @@ public sealed class CEmitter
         EmitVmSharedHeap();
         Line("/* Registers the public static methods of this module as VM host functions, and makes this module's runtime use the VM heap");
         Line("   (shared heap: one heap and one GC. docs/tcs/object-model.md §10.2). Call it before tvm_load. Returns the number of registered functions */");
+        BeginFunction();
         Line("int");
         Line("tcs_vm_register(TvmVm *vm)");
         Line("{");
@@ -4922,6 +4958,7 @@ public sealed class CEmitter
     // What is written here is the part that knows this module: the locations of the references its statics hold (for repointing on reload, X-3)
     private void EmitVmSharedHeap()
     {
+        BeginFunction();
         Line("static void");
         Line("tcs_vmh_visit_statics(TvmSlotFn fn)");
         Line("{");
@@ -4973,6 +5010,7 @@ public sealed class CEmitter
         }
         var fn = "tcs_vmh_inv_" + _vmhInvokers.Count;
         _vmhInvokers.Add(new VmhInvokerEntry(sig, fn));
+        BeginFunction();
         Line("static TvmStatus");
         Line(fn + "(void *closure, const TvmSlot *a, TvmSlot *r)");
         Line("{");
@@ -5082,6 +5120,7 @@ public sealed class CEmitter
         var paramParts = new List<string>();
         for (int i = 0; i < ps.Count; i++) paramParts.Add(", " + ps[i].CName + " p" + i);
         string paramList = string.Join("", paramParts);
+        BeginFunction();
         Line("static " + t.Element!.CName);
         Line("tcs_vmh_tramp_" + n + "(void **cells" + paramList + ")");
         Line("{");
@@ -5116,6 +5155,7 @@ public sealed class CEmitter
         }
         _indent--;
         Line("}");
+        BeginFunction();
         Line("static TcsClosure *");
         Line(name + "(void *closure)");
         Line("{");
@@ -5207,6 +5247,10 @@ public sealed class CEmitter
 
     private const string LiteralsMarker = "/*__TCS2C_LITERALS__*/";
     private Dictionary<string, string> _literals = new Dictionary<string, string>();
+    // The seed of the hash that names a string literal by its bytes
+    private const int LiteralNameSeed = 0x6c6974;
+    // What functions name at file scope, written before them: the string literals, the macros of the entries of enums in the type table, and the macros
+    // of the runtime type ids of structural types
     private List<string> _literalDecls = new List<string>();
 
     // Whether a value of the type may hold a reference: storing one into a container tells the GC about the container
@@ -5341,6 +5385,7 @@ public sealed class CEmitter
     // Root scan of static fields (old-generation mark-sweep) and promotion at boundaries
     private void EmitStaticRoots()
     {
+        BeginFunction();
         Line("static void");
         Line("tcs_gc_forward_statics(void)");
         Line("{");
@@ -5362,6 +5407,7 @@ public sealed class CEmitter
         _indent--;
         Line("}");
         Line();
+        BeginFunction();
         Line("static void");
         Line("tcs_gc_mark_statics(void)");
         Line("{");
@@ -5394,7 +5440,10 @@ public sealed class CEmitter
         var key = string.Join("", hex);
         string? existing;
         if (_literals.TryGetValue(key, out existing)) return existing;
-        var name = "tcs_lit_" + _literals.Count;
+        // Named by its bytes, so the name a function's C text uses for a literal does not depend on the literals of the other functions
+        var hash = new Hasher(LiteralNameSeed);
+        foreach (var b in bytes) hash.Byte(b);
+        var name = "tcs_lit_" + hash.Finish().Key();
         var escaped = new List<string>();
         foreach (var h in hex) escaped.Add("\\x" + h);
         int length = bytes.Count;
@@ -5442,6 +5491,7 @@ public sealed class CEmitter
         Line("/* Type descriptors (docs/tcs/object-model.md §4. Same format as the types in a VM .tcsb) */");
         Line(TypeTableMarker);
         Line("#ifdef TCS_VERIFY_TYPES");
+        BeginFunction();
         Line("static void");
         Line("tcs_verify_types(void)");
         Line("{");

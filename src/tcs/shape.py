@@ -1369,8 +1369,10 @@ PREDICATES = [
      + test_named("ARefClassWithABaseClass_EmitsOnBothBackends", (r"\bclass\s+\w+\s*:\s*\w+", "declare a --ref class with a base class"))),
     ("il-no-names", "IL と export の項に、entity を指す name の文字列が無い", True,
      il_string_fields),
+    # The test adds declarations the program does not name in front of it: the IL of each entity, the names of the VM functions, the C names, and the
+    # C text of each function of the program (its locals, temporaries, labels, string literals and runtime type ids) stay as they were
     ("il-no-counters", "IL と image の name に、program の中の出現順で決まる連番が無い", True,
-     lambda: test_named("AddingAnUnrelatedDeclaration_KeepsEveryOtherEntity")),
+     lambda: test_named("AddingAnUnrelatedDeclaration_KeepsEveryOtherEntity", (r"CFunctions\(", "compare the C text of each function of the program"))),
     # The name an output gives a lifted function is its identity, made in Names: not a hash of its code (which is its version).
     # ALambda_KeepsItsNamesInTheIlTheVmAndC_WhenItsCodeChanges: compile `Func<int, int> f = x => x + 1;` in Main, then the same with `x => x + 2`:
     # the lifted function has the same name in the IL, the VM module and the C output both times
