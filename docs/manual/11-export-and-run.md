@@ -145,6 +145,7 @@ DIR が無ければ作る。相対 path は lub を起動した directory から
 ホットリロードは build の場所によらず同じに効く。
 `lub check` はオプションを取らず、何も書かない。
 `--capture` と `run` の `capture` の PNG は、渡した path に書く。
+DIR の外に残るのは、GPU の driver や Vulkan の layer が持つ cache (Mesa の `~/.cache/mesa_shader_cache` など) だけ。内容で引く cache なので、同時に動く実行が互いの結果を変えることはない。
 
 ## program から動かす (`--control`)
 
