@@ -64,14 +64,14 @@ public sealed class Assemble
 
     /// <summary>
     /// program の closed な instance の全部と、type argument ごとに形の無い使い方の診断。files は compile の file の順、types は宣言した型の全部 (宣言の順)。
-    /// body は summary だけを読む。
+    /// body は summary だけを読む。places は宣言がどの file のどこにあるか (診断の位置) を答える。
     /// </summary>
-    public static ProgramSet Program(List<SourceFile> files, List<TypeDeclSym> types, Bodies bodies, TypeTable interner, Identity ids)
+    public static ProgramSet Program(List<SourceFile> files, List<TypeDeclSym> types, Bodies bodies, TypeTable interner, Identity ids, DeclPlaces places)
     {
-        var instances = new Instances(types, interner, ids);
+        var instances = new Instances(types, interner, ids, places);
         var a = new Assemble(instances, bodies);
         instances.Report = a._diagnostics;
-        if (instances.Any) a.Run(files, types);
+        if (instances.Any) a.Run(files, types, places);
         instances.Freeze();
         return new ProgramSet(instances, a._diagnostics);
     }
@@ -93,7 +93,7 @@ public sealed class Assemble
 
     // The bodies in the order the export turns them into IL (IlExporter.Export): the types the files declare, then the closed types and methods in the order
     // they are made (the types first), then the interfaces, until nothing is new; then the top-level statements and the defaults of host methods
-    private void Run(List<SourceFile> files, List<TypeDeclSym> types)
+    private void Run(List<SourceFile> files, List<TypeDeclSym> types, DeclPlaces places)
     {
         _instances.SignatureInstances();
         var emitted = Emitted(files);
@@ -101,7 +101,7 @@ public sealed class Assemble
         {
             foreach (var t in types)
             {
-                if (t.File == f && (t.IsStruct || t.IsClass || t.IsInterface)) _exported.Add(t);
+                if (places.File(t.Decl) == f && (t.IsStruct || t.IsClass || t.IsInterface)) _exported.Add(t);
             }
         }
         foreach (var t in _exported)
@@ -394,6 +394,7 @@ public sealed class Instances
 {
     private readonly List<TypeDeclSym> _declared;
     private readonly Identity _ids;
+    private readonly DeclPlaces _places;
     // The identity of a closed type → the closed type; the identity of a closed method → the closed method
     private readonly Dictionary<EntityId, TypeDeclSym> _types = new Dictionary<EntityId, TypeDeclSym>();
     private readonly Dictionary<EntityId, Symbol> _methods = new Dictionary<EntityId, Symbol>();
@@ -420,11 +421,12 @@ public sealed class Instances
     // What was looked up after assemble and not found: a bug of the compiler (assemble did not make what a body names)
     public readonly List<string> Missed = new List<string>();
 
-    public Instances(List<TypeDeclSym> declared, TypeTable interner, Identity ids)
+    public Instances(List<TypeDeclSym> declared, TypeTable interner, Identity ids, DeclPlaces places)
     {
         _declared = declared;
         Interner = interner;
         _ids = ids;
+        _places = places;
         bool any = false;
         foreach (var t in declared)
         {
@@ -449,6 +451,8 @@ public sealed class Instances
         _file = file;
         _pos = pos;
     }
+
+    private void At(DeclRef d) => At(_places.File(d), _places.Pos(d));
 
     /// <summary>
     /// 型の入れ子の深さ: type argument を持たない型は 0、持つ型 (closed な instance、generic な型、List、配列、`T?`、delegate) は 1 + type argument の深さの最大。
@@ -498,20 +502,20 @@ public sealed class Instances
         foreach (var t in _declared)
         {
             if (t.TypeParams.Count > 0 || t.IsRef) continue;
-            At(t.File, t.Pos);
+            At(t.Decl);
             foreach (var i in t.Interfaces) Close(i);
             if (t.RecordParams != null)
             {
                 foreach (var p in t.RecordParams) Close(p.Type);
             }
-            foreach (var m in t.Members) SignatureInstances(t, m);
-            foreach (var ctor in t.Ctors) SignatureInstances(t, ctor);
+            foreach (var m in t.Members) SignatureInstances(m);
+            foreach (var ctor in t.Ctors) SignatureInstances(ctor);
         }
     }
 
-    private void SignatureInstances(TypeDeclSym t, Symbol s)
+    private void SignatureInstances(Symbol s)
     {
-        At(t.File, s.Pos);
+        At(s.Decl!.Value);
         Close(s.Type);
         if (s.Params == null) return;
         foreach (var p in s.Params) Close(p.Type);
@@ -700,7 +704,7 @@ public sealed class Instances
         // A type a member of the instance has is named where the member is declared
         var file = _file;
         int pos = _pos;
-        At(open.File, open.Pos);
+        At(open.Decl);
         foreach (var i in open.Interfaces) t.Interfaces.Add(Apply(i, closedArgs, null));
         if (open.RecordParams != null)
         {
@@ -729,8 +733,8 @@ public sealed class Instances
         var r = new ParamSym(p.Name, Apply(p.Type, typeArgs, methodArgs));
         r.IsOut = p.IsOut;
         r.IsByRef = p.IsByRef;
-        r.Default = p.Default;
-        r.DefaultFile = p.DefaultFile;
+        r.Decl = p.Decl;
+        r.HasDefault = p.HasDefault;
         r.IsThis = p.IsThis;
         return r;
     }
@@ -755,7 +759,7 @@ public sealed class Instances
     {
         var file = _file;
         int pos = _pos;
-        if (m.Owner != null && m.IsDeclared) At(m.Owner.File, m.Pos);
+        if (m.Owner != null && m.IsDeclared) At(m.Decl!.Value);
         var s = new Symbol(m.Kind, name, Apply(m.Type, typeArgs, methodArgs), m, methodArgs);
         s.Id = MemberId(m, owner, methodArgs);
         s.Owner = owner;

@@ -150,7 +150,7 @@ public static class Subset
             case TypeKind.Utf8Bytes:
                 return true;
             case TypeKind.Class:
-                return u.Decl != null && u.Decl.DeclKind == DeclKinds.RecordClass;
+                return u.Decl != null && u.Decl.DeclKind == TypeDeclKind.RecordClass;
         }
         return false;
     }

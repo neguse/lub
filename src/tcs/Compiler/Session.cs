@@ -325,7 +325,7 @@ public sealed class Session
         // Lowering needs a program that is C#: a refusal leaves its body without IL, and C#'s error leaves no program to lower
         if ((ExportOnly || CheckOnly) && !c.Diags.CSharpErrorSince(0))
         {
-            var set = Assemble.Program(c.Files, c.Types, c.Bodies, c.Interner, c.Ids);
+            var set = Assemble.Program(c.Files, c.Types, c.Bodies, c.Interner, c.Ids, c);
             foreach (var d in set.Diagnostics) c.Diags.Add(d);
             // A program whose generics cannot be closed has no IL
             ExportResult? export = null;

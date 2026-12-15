@@ -50,7 +50,7 @@ public class InstantiateTests
     public void TheSameGenericAndArguments_AreOneType()
     {
         var c = Bound(Program);
-        var instances = new Instances(c.Types, c.Interner, c.Ids);
+        var instances = new Instances(c.Types, c.Interner, c.Ids, c);
         var box = TypeOf(c, "Box");
         var closed = instances.Decl(box, Args(TypeSym.IntType))!;
         Assert.Same(closed, instances.Decl(box, Args(TypeSym.IntType)));
@@ -75,7 +75,7 @@ public class InstantiateTests
     public void ATuple_IsTheClosedValueTuple_WhateverItsElementNames()
     {
         var c = Bound(Program);
-        var instances = new Instances(c.Types, c.Interner, c.Ids);
+        var instances = new Instances(c.Types, c.Interner, c.Ids, c);
         var named = TypeOf(c, "P").Lookup("Pair")![0].Type;
         Assert.Equal(TypeKind.Tuple, named.Kind);
         var closed = instances.Close(named);
@@ -94,7 +94,7 @@ public class InstantiateTests
     public void TheMembersOfAClosedType_AreTheMembersOfTheGeneric_WithItsArguments()
     {
         var c = Bound(Program);
-        var instances = new Instances(c.Types, c.Interner, c.Ids);
+        var instances = new Instances(c.Types, c.Interner, c.Ids, c);
         var box = TypeOf(c, "Box");
         var closed = instances.Decl(box, Args(TypeSym.IntType))!;
         Assert.Equal(box.Members.Count, closed.Members.Count);
@@ -119,7 +119,7 @@ public class InstantiateTests
     public void AClosedGenericMethod_IsOneMemberOfItsType()
     {
         var c = Bound(Program);
-        var instances = new Instances(c.Types, c.Interner, c.Ids);
+        var instances = new Instances(c.Types, c.Interner, c.Ids, c);
         var p = TypeOf(c, "P");
         var id = p.Lookup("Id")![0];
         var closed = instances.Method(id, Args(TypeSym.IntType))!;
@@ -140,7 +140,7 @@ public class InstantiateTests
     public void AClosedGenericMethodOfAnInterface_IsMadeInEveryTypeThatImplementsIt()
     {
         var c = Bound(Program);
-        var instances = new Instances(c.Types, c.Interner, c.Ids);
+        var instances = new Instances(c.Types, c.Interner, c.Ids, c);
         var visit = TypeOf(c, "IVisitor").Lookup("Visit")![0];
         var closed = instances.Method(visit, Args(TypeSym.IntType))!;
         Assert.Equal("Visit<int>", closed.Name);
@@ -165,7 +165,7 @@ public class InstantiateTests
     public void TheDepthOfAType_IsHowDeepItsTypeArgumentsNest()
     {
         var c = Bound(Program);
-        var instances = new Instances(c.Types, c.Interner, c.Ids);
+        var instances = new Instances(c.Types, c.Interner, c.Ids, c);
         var box = TypeOf(c, "Box");
         Assert.Equal(0, Instances.Depth(TypeSym.IntType));
         Assert.Equal(1, Instances.Depth(c.Interner.ListOf(TypeSym.IntType)));
@@ -243,7 +243,7 @@ public class InstantiateTests
 
     private static BoundExpr Closed(Compilation c, BoundExpr open, TypeSym argument)
     {
-        var closing = new Instantiator(new Instances(c.Types, c.Interner, c.Ids), null, Args(argument), 0);
+        var closing = new Instantiator(new Instances(c.Types, c.Interner, c.Ids, c), null, Args(argument), 0);
         var closed = closing.Value(open);
         Assert.Empty(closing.Broken);
         return closed;
@@ -260,8 +260,8 @@ public class InstantiateTests
             new BoundLocalDecl(x, new BoundConst(ConstValue.OfInt(1), TypeSym.IntType, BoundPos.None), TypeSym.IntType, BoundPos.None),
             new BoundReturn(new BoundBinary(BoundBinaryOp.IntAdd, new LocalPlace(x, TypeSym.IntType, BoundPos.None), new BoundConst(ConstValue.OfInt(2), TypeSym.IntType, BoundPos.None), TypeSym.IntType, BoundPos.None), BoundPos.None),
         ]);
-        Assert.Same(body, new Instantiator(new Instances(c.Types, c.Interner, c.Ids), null, null, 0).Body(body));
-        Assert.Same(body, new Instantiator(new Instances(c.Types, c.Interner, c.Ids), null, Args(TypeSym.StringType), 0).Body(body));
+        Assert.Same(body, new Instantiator(new Instances(c.Types, c.Interner, c.Ids, c), null, null, 0).Body(body));
+        Assert.Same(body, new Instantiator(new Instances(c.Types, c.Interner, c.Ids, c), null, Args(TypeSym.StringType), 0).Body(body));
     }
 
     [Fact]

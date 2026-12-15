@@ -259,7 +259,7 @@ public sealed class Lvalues
     {
         if (_b.Type == null || !_b.Type.IsStruct || _b.Static || _b.Member == null || _b.InInitAccessor) return false;
         if (_b.Member.Kind != SymKind.Method && _b.Member.Kind != SymKind.Property) return false;
-        return (_b.Type.Decl.Mods & Mods.Readonly) != 0 || (ModsOf(_b.Member.Decl) & Mods.Readonly) != 0 || _b.InReadonlyAccessor;
+        return (_b.Type.Modifiers & Mods.Readonly) != 0 || (ModsOf(_c.DeclOf(_b.Member)) & Mods.Readonly) != 0 || _b.InReadonlyAccessor;
     }
 
     // The modifiers written on the declaration of a method or a property (a method, an operator, a property, the parameter of a positional property)
@@ -290,9 +290,9 @@ public sealed class Lvalues
     }
 
     // A setter that C# does not let change `this`, so calling it does not write the struct: a property of a readonly struct, a readonly property, or a readonly set accessor
-    private static bool HasReadonlySetter(Symbol p)
+    private bool HasReadonlySetter(Symbol p)
     {
-        if (p.Owner != null && (p.Owner.Decl.Mods & Mods.Readonly) != 0) return true;
-        return p.Decl is PropertySyntax d && ((d.Mods & Mods.Readonly) != 0 || d.Set != null && (d.Set.Mods & Mods.Readonly) != 0);
+        if (p.Owner != null && (p.Owner.Modifiers & Mods.Readonly) != 0) return true;
+        return _c.DeclOf(p) is PropertySyntax d && ((d.Mods & Mods.Readonly) != 0 || d.Set != null && (d.Set.Mods & Mods.Readonly) != 0);
     }
 }

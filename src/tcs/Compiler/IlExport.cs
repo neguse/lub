@@ -441,7 +441,7 @@ public sealed class IlExporter
                     if (!f.IsStatic) st.Fields.Add(f);
                 }
                 st.LayoutHash = LayoutHash(st.Fields);
-                st.IsRecord = t.DeclKind == DeclKinds.RecordStruct;
+                st.IsRecord = t.DeclKind == TypeDeclKind.RecordStruct;
                 st.DisplayName = Names.TypeDisplay(t.SelfType());
                 result.Structs.Add(st);
                 foreach (var m in t.Members)
@@ -450,7 +450,7 @@ public sealed class IlExporter
                 }
                 continue;
             }
-            if (t.DeclKind != DeclKinds.Class) continue;
+            if (t.DeclKind != TypeDeclKind.Class) continue;
             // A host data class has only the field layout (the host owns the bodies; --ref bodies are not bound, so they are not turned into IL)
             var cls = new ExClass();
             cls.Name = Names.Type(t);
@@ -512,8 +512,8 @@ public sealed class IlExporter
         }
         if (sym.Kind != SymKind.Method && sym.Kind != SymKind.Ctor) return;
         ForeignType(sym.Owner.SelfType(), result, enums);
-        bool interfaceMethod = !sym.IsStatic && sym.Owner.DeclKind == DeclKinds.Interface;
-        if (sym.Kind != SymKind.Method || !sym.IsStatic && sym.Owner.DeclKind != DeclKinds.Class && !interfaceMethod) return;
+        bool interfaceMethod = !sym.IsStatic && sym.Owner.DeclKind == TypeDeclKind.Interface;
+        if (sym.Kind != SymKind.Method || !sym.IsStatic && sym.Owner.DeclKind != TypeDeclKind.Class && !interfaceMethod) return;
         // Second and later uses of a method already written out (its type is written out too)
         string seenKey = sym.Owner.Order + ":" + Names.Member(sym);
         Symbol? seen;
@@ -616,9 +616,9 @@ public sealed class IlExporter
         foreach (var t in _c.Types)
         {
             if (!t.IsRef) continue;
-            if ((t.DeclKind == DeclKinds.Class || t.DeclKind == DeclKinds.Interface) && t.TypeParams.Count == 0)
+            if ((t.DeclKind == TypeDeclKind.Class || t.DeclKind == TypeDeclKind.Interface) && t.TypeParams.Count == 0)
             {
-                bool iface = t.DeclKind == DeclKinds.Interface;
+                bool iface = t.DeclKind == TypeDeclKind.Interface;
                 foreach (var m in t.Members)
                 {
                     if (m.Kind != SymKind.Method || m.Operator != "") continue;
@@ -634,7 +634,7 @@ public sealed class IlExporter
     {
         foreach (var t in _c.Types)
         {
-            if (t.File != file) continue;
+            if (_c.File(t.Decl) != file) continue;
             if (structs && t.IsStruct) into.Add(t);
             if (classes && (t.IsClass || t.IsInterface)) into.Add(t);
             if (enums && t.IsEnum) into.Add(t);
@@ -648,11 +648,11 @@ public sealed class IlExporter
         var into = new List<TypeDeclSym>();
         foreach (var t in _c.Types)
         {
-            if (t.Outer == null && t.File == file) InOrder(t, file, into);
+            if (t.Outer == null && _c.File(t.Decl) == file) InOrder(t, file, into);
         }
         foreach (var t in Instances.Types)
         {
-            if (t.Outer == null && t.File == file) into.Add(t);
+            if (t.Outer == null && _c.File(t.Decl) == file) into.Add(t);
         }
         return into;
     }
@@ -663,7 +663,7 @@ public sealed class IlExporter
         foreach (var nested in type.Nested) InOrder(nested, file, into);
         foreach (var t in Instances.Types)
         {
-            if (t.Outer == type && t.File == file) into.Add(t);
+            if (t.Outer == type && _c.File(t.Decl) == file) into.Add(t);
         }
     }
 
@@ -813,7 +813,9 @@ public sealed class IlExporter
                 Enter(t, null);
                 init = Lowered(initial);
             }
-            var made = new ExField(FieldName(t, sym), _il.Type(sym.Type), isStatic, init, declared.InitEnd > 0 ? InitializerHash(open, declared, initial, field && declared.IsConst) : null);
+            int initEnd = _c.InitEnd(declared);
+            var made = new ExField(FieldName(t, sym), _il.Type(sym.Type), isStatic, init,
+                initEnd > 0 ? InitializerHash(_c.File(declared.Decl!.Value), _c.InitPos(declared), initEnd, initial, field && declared.IsConst) : null);
             if (isStatic) StaticReads(t, initial, made.Reads);
             fields.Add(made);
         }
@@ -860,8 +862,8 @@ public sealed class IlExporter
     }
 
     // Hash of an initializer (hot reload treats a change to an existing static initializer as requiring a restart). Constants are hashed by value, everything else by text.
-    // declared is the field or the property of the type t that has the initializer, and initial its bound value (null when it was not bound)
-    private static string InitializerHash(TypeDeclSym t, Symbol declared, BoundBody? initial, bool isConst)
+    // The initializer is written in file from pos to end, and initial is its bound value (null when it was not bound)
+    private static string InitializerHash(SourceFile file, int pos, int end, BoundBody? initial, bool isConst)
     {
         string kind = isConst ? "const-field " : "";
         string text;
@@ -874,10 +876,10 @@ public sealed class IlExporter
                 case ConstKind.Bool: text = "bool " + (c.B ? "True" : "False"); break;
                 case ConstKind.String: text = "string " + c.S; break;
                 case ConstKind.Int: text = "int " + c.I; break;
-                default: text = NormalizedText(t.File, declared.InitPos, declared.InitEnd); break;
+                default: text = NormalizedText(file, pos, end); break;
             }
         }
-        else text = NormalizedText(t.File, declared.InitPos, declared.InitEnd);
+        else text = NormalizedText(file, pos, end);
         var h = new Hasher(HashFormat);
         h.Bytes(new Utf8Bytes(kind + text));
         return h.Finish().Key();
@@ -960,12 +962,12 @@ public sealed class IlExporter
     {
         var info = new ExClass();
         info.Name = Names.Type(t);
-        info.File = t.File.Path;
+        info.File = _c.File(t.Decl).Path;
         info.BaseName = t.BaseClass != null ? Names.Type(t.BaseClass) : null;
         info.Fields = CollectFields(t, true);
         info.Methods = CollectMethods(t);
         info.Ctors = BuildCtors(t);
-        info.IsRecord = t.DeclKind == DeclKinds.RecordClass;
+        info.IsRecord = t.DeclKind == TypeDeclKind.RecordClass;
         for (var b = t.BaseClass; b != null; b = b.BaseClass)
         {
             if (b.IsRef) info.HostValue = true;
@@ -999,7 +1001,7 @@ public sealed class IlExporter
         }
         info.Methods = CollectMethods(t);
         info.Ctors = BuildCtors(t);
-        info.IsRecord = t.DeclKind == DeclKinds.RecordStruct;
+        info.IsRecord = t.DeclKind == TypeDeclKind.RecordStruct;
         info.DisplayName = Names.TypeDisplay(t.SelfType());
         return info;
     }

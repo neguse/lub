@@ -634,7 +634,7 @@ public sealed class StatementBinder
         {
             if (r.Count == count) break;
             if (m.Kind != SymKind.Property || m.IsStatic) continue;
-            if (m.Decl is PropertySyntax written && (written.Mods & Mods.Public) == 0) continue;
+            if (m.IsDeclared && !m.IsPositional && (m.Modifiers & Mods.Public) == 0) continue;
             if (!IsStorage(m)) return null;
             r.Add(new BoundPart(m, type.Args != null && type.Args.Count > 0 ? m.Type.Subst(type.Args, null) : m.Type));
         }

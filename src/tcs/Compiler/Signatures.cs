@@ -26,7 +26,7 @@ public static class Signatures
     {
         var h = new Hasher(Format);
         h.Hash(t.Id.Hash);
-        h.Int(t.DeclKind);
+        h.Int((int)t.DeclKind);
         h.Int(t.Modifiers);
         Str(h, t.Name);
         h.Int(t.IsRef ? 1 : 0);
@@ -77,7 +77,7 @@ public static class Signatures
     private static void Param(Hasher h, ParamSym p)
     {
         h.Hash(p.Type.Id);
-        h.Int((p.IsOut ? 1 : 0) | (p.IsByRef ? 2 : 0) | (p.Default != null ? 4 : 0) | (p.IsThis ? 8 : 0));
+        h.Int((p.IsOut ? 1 : 0) | (p.IsByRef ? 2 : 0) | (p.HasDefault ? 4 : 0) | (p.IsThis ? 8 : 0));
     }
 
     private static void TypeParams(Hasher h, int count, List<List<TypeSym>>? constraints, List<bool>? classes)

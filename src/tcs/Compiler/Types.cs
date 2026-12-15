@@ -534,9 +534,9 @@ public sealed class TypeTable
     public TypeSym OfDecl(TypeDeclSym decl, List<TypeSym>? args)
     {
         TypeKind kind = TypeKind.Class;
-        if (decl.DeclKind == DeclKinds.Struct || decl.DeclKind == DeclKinds.RecordStruct) kind = TypeKind.Struct;
-        else if (decl.DeclKind == DeclKinds.Interface) kind = TypeKind.Interface;
-        else if (decl.DeclKind == DeclKinds.Enum) kind = TypeKind.Enum;
+        if (decl.IsStruct) kind = TypeKind.Struct;
+        else if (decl.IsInterface) kind = TypeKind.Interface;
+        else if (decl.IsEnum) kind = TypeKind.Enum;
         return Make(kind, decl.Name, decl, args, null, 0, false, false, null);
     }
 
@@ -667,6 +667,36 @@ public sealed class TypeTable
     }
 }
 
+// Where a declaration is written: what a symbol holds instead of its syntax, because the symbol table must not keep a parse alive.
+// File indexes the files of the compile (Compilation.Files and Compilation.Syntax, in the same order), Ordinal indexes that file's SyntaxFile.Decls,
+// and Part is a part of that declaration: Whole for the declaration itself, ParamList for a record's positional parameter list,
+// or k >= 0 for a field's k-th declarator, a method's, constructor's or operator's k-th parameter, or a record's k-th positional parameter.
+// The Compilation resolves it to syntax (Compilation.Node), so the layers that may read syntax read it there
+public readonly record struct DeclRef(int File, int Ordinal, int Part)
+{
+    public const int Whole = -1;
+    public const int ParamList = -2;
+}
+
+// Where a declaration is, as the layers after binding report at it without reading syntax (the Compilation answers)
+public interface DeclPlaces
+{
+    SourceFile File(DeclRef d);
+    int Pos(DeclRef d);
+}
+
+// What a type declaration declares. A delegate is a Class with Mods.Delegate in its modifiers.
+// Signatures hashes the number of the kind, so the order is part of every signature hash
+public enum TypeDeclKind
+{
+    Class,
+    Struct,
+    Interface,
+    Enum,
+    RecordClass,
+    RecordStruct,
+}
+
 public enum SymKind
 {
     Field,
@@ -687,9 +717,9 @@ public sealed class ParamSym
     public bool IsOut;
     // ref / in / out parameter (distinguishes overloads from value parameters)
     public bool IsByRef;
-    // The default value as written, and the file it is written in (a call in another file binds it)
-    public ExprSyntax? Default;
-    public SyntaxFile? DefaultFile;
+    // The declaration of the parameter (null for a parameter of a built-in member), and whether it is written with a default value (a call in another file binds that value)
+    public DeclRef? Decl;
+    public bool HasDefault;
     public bool IsThis;
 
     public ParamSym(string name, TypeSym type)
@@ -712,10 +742,9 @@ public sealed class Symbol
     public TypeSym Type;
     public bool IsStatic;
     public List<ParamSym>? Params;
-    // The declaration (a VarDeclaratorSyntax of a field, a PropertySyntax, a MethodSyntax, a CtorSyntax, an OperatorSyntax, an EnumMemberSyntax,
-    // the ParamSyntax of a record's positional parameter), and the file it is written in
-    public Syntax? Decl;
-    public SyntaxFile? DeclFile;
+    // The declaration (a field's declarator, a property, a method, a constructor, an operator, an enum member, a record's positional parameter,
+    // or for a record's positional constructor its parameter list). Null for a member of a built-in type
+    public DeclRef? Decl;
     // Names of the method's type arguments
     public List<string>? TypeParams;
     public bool IsConst;
@@ -746,8 +775,6 @@ public sealed class Symbol
     public readonly List<TypeSym>? MethodArgs;
     // Declared by the program or a library it reads (not a member of a built-in type)
     public bool IsDeclared => Decl != null;
-    // Where the declaration is written in its file (where a diagnostic at the declaration is reported; 0 for a member of a built-in type)
-    public int Pos => Decl != null ? DeclFile!.Pos(Decl) : 0;
     // What the declaration says, for what comes after binding (which does not read syntax):
     // the modifiers written on it (Mods; for a field, those of its declaration)
     public int Modifiers;
@@ -769,15 +796,11 @@ public sealed class Symbol
     public bool IsExpressionBodied;
     // A property whose set accessor is written before its get accessor
     public bool SetterFirst;
-    // Where the initial value of a field or of an auto property is written (the byte offsets of its expression in the file of the type; InitEnd is 0 when it has none)
-    public int InitPos;
-    public int InitEnd;
 
     /// <summary>from を閉じた member の symbol に、from の宣言とそれが言うことを写す。</summary>
     public void DeclaredAs(Symbol from)
     {
         Decl = from.Decl;
-        DeclFile = from.DeclFile;
         Modifiers = from.Modifiers;
         Operator = from.Operator;
         HasBody = from.HasBody;
@@ -786,8 +809,6 @@ public sealed class Symbol
         IsBodiless = from.IsBodiless;
         IsExpressionBodied = from.IsExpressionBodied;
         SetterFirst = from.SetterFirst;
-        InitPos = from.InitPos;
-        InitEnd = from.InitEnd;
     }
 
     public Symbol(SymKind kind, string name, TypeSym type)
@@ -817,7 +838,7 @@ public sealed class Symbol
             int n = 0;
             foreach (var p in Params)
             {
-                if (p.Default == null) n++;
+                if (!p.HasDefault) n++;
             }
             return n;
         }
@@ -845,17 +866,15 @@ public sealed class TypeDeclSym
     // What the declaration is (Identity.Type), or for a closed instance what it closes (Identity.Instance)
     public readonly EntityId Id;
     public string Name;
-    // Scope for resolving names inside the type (created by the Declarer)
-    public TypeScope? Scope;
     // Name with the namespace and outer types joined by .
     public string FullName;
     public string Namespace;
     // Whether a part of FullName is spelled like a C# keyword, so that the display path writes it with @ (Names.Type): almost no name has one
     public readonly bool PathHasKeyword;
-    public int DeclKind;
-    public TypeDeclSyntax Decl;
-    // The file the declaration is written in
-    public SyntaxFile Syntax;
+    public readonly TypeDeclKind DeclKind;
+    // The declaration, and the modifiers written on it (Mods)
+    public readonly DeclRef Decl;
+    public readonly int Modifiers;
     public TypeDeclSym? Outer;
     public bool IsStatic;
     public bool IsRef;
@@ -886,9 +905,8 @@ public sealed class TypeDeclSym
     public readonly List<TypeSym>? OpenArgs;
     public readonly TypeSym? Closed;
 
-    public TypeDeclSym(TypeTable table, EntityId id, string name, string fullName, string ns, int declKind, TypeDeclSyntax decl, SyntaxFile syntax)
+    public TypeDeclSym(TypeTable table, EntityId id, string name, string fullName, string ns, TypeDeclKind declKind, int modifiers, DeclRef decl)
     {
-        Syntax = syntax;
         Table = table;
         Id = id;
         Name = name;
@@ -896,15 +914,10 @@ public sealed class TypeDeclSym
         Namespace = ns;
         PathHasKeyword = Names.TypePath(fullName) != fullName;
         DeclKind = declKind;
+        Modifiers = modifiers;
         Decl = decl;
     }
 
-    // The file the type is declared in, where in it (where a diagnostic at the declaration is reported), and the modifiers written on its declaration (Mods)
-    public SourceFile File => Syntax.Source;
-    public int Pos => Syntax.Pos(Decl);
-    public int Modifiers => Decl.Mods;
-
-    /// <summary>この generic な型を閉じた型の symbol を作る (宣言はこの型のもの)。</summary>
     /// <summary>
     /// この generic な型を args (closed な型) で閉じた型の symbol を作る (Assemble.cs)。宣言と、宣言が言うこと (外側の型、static、順、immutable) はこの型のもので、
     /// member と interface は作った後に assemble が閉じて入れる。
@@ -916,16 +929,15 @@ public sealed class TypeDeclSym
 
     private TypeDeclSym(TypeDeclSym open, EntityId id, string name, string fullName, List<TypeSym> args)
     {
-        Syntax = open.Syntax;
         Table = open.Table;
         Id = id;
         Name = name;
         FullName = fullName;
         Namespace = open.Namespace;
         DeclKind = open.DeclKind;
+        Modifiers = open.Modifiers;
         Decl = open.Decl;
         Outer = open.Outer;
-        Scope = open.Scope;
         IsStatic = open.IsStatic;
         Order = open.Order;
         IsImmutable = open.IsImmutable;
@@ -934,15 +946,15 @@ public sealed class TypeDeclSym
         Closed = Table.OfDecl(this, null);
     }
 
-    public bool IsRecord => DeclKind == DeclKinds.RecordClass || DeclKind == DeclKinds.RecordStruct;
+    public bool IsRecord => DeclKind == TypeDeclKind.RecordClass || DeclKind == TypeDeclKind.RecordStruct;
 
-    public bool IsStruct => DeclKind == DeclKinds.Struct || DeclKind == DeclKinds.RecordStruct;
+    public bool IsStruct => DeclKind == TypeDeclKind.Struct || DeclKind == TypeDeclKind.RecordStruct;
 
-    public bool IsClass => DeclKind == DeclKinds.Class || DeclKind == DeclKinds.RecordClass;
+    public bool IsClass => DeclKind == TypeDeclKind.Class || DeclKind == TypeDeclKind.RecordClass;
 
-    public bool IsInterface => DeclKind == DeclKinds.Interface;
+    public bool IsInterface => DeclKind == TypeDeclKind.Interface;
 
-    public bool IsEnum => DeclKind == DeclKinds.Enum;
+    public bool IsEnum => DeclKind == TypeDeclKind.Enum;
 
     public void AddCtor(Symbol s)
     {

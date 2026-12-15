@@ -515,7 +515,7 @@ PREDICATES = [
      lambda: names_outside("shared")),
     ("layer-ast", "AST は syntax だけを持ち、上の layer の型を名指さない", True,
      lambda: names_outside("ast")),
-    ("layer-symbols", "symbol table は syntax を node でなく位置で指し、上の layer の型を名指さない", False,
+    ("layer-symbols", "symbol table は syntax を node でなく位置で指し、上の layer の型を名指さない", True,
      lambda: names_outside("symbols")),
     ("layer-declare", "Declare は AST と symbol table だけを名指す (body を bind する layer を名指さない)", False,
      lambda: names_outside("declare")),

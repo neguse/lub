@@ -415,9 +415,27 @@ public sealed class SyntaxFile
         foreach (var m in members)
         {
             Decls.Add(m);
-            if (m is NamespaceSyntax n) AddDecls(n.Members);
-            else if (m is TypeDeclSyntax t) AddDecls(t.Members);
+            AddDecls(Inner(m));
         }
+    }
+
+    // The declarations written inside d (null: none)
+    private static List<MemberSyntax>? Inner(MemberSyntax d)
+    {
+        if (d is NamespaceSyntax n) return n.Members;
+        if (d is TypeDeclSyntax t) return t.Members;
+        return null;
+    }
+
+    // The ordinal in Decls of the declaration that follows d (at ordinal) and every declaration inside it.
+    // A walk over a list of declarations finds the ordinal of each with it, as Decls is in pre-order
+    public static int After(MemberSyntax d, int ordinal)
+    {
+        int next = ordinal + 1;
+        var inner = Inner(d);
+        if (inner == null) return next;
+        foreach (var m in inner) next = After(m, next);
+        return next;
     }
 
     // The hash of the signature of a declaration
@@ -491,9 +509,7 @@ public sealed class SyntaxFile
     // The parts of a declaration that its signature leaves out, in source order: its bodies and the declarations inside it
     private List<Syntax> Excluded(MemberSyntax d)
     {
-        List<MemberSyntax>? inner = null;
-        if (d is NamespaceSyntax n) inner = n.Members;
-        else if (d is TypeDeclSyntax t) inner = t.Members;
+        var inner = Inner(d);
         var r = Bodies(d);
         if (inner != null)
         {

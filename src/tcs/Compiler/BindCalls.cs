@@ -597,7 +597,7 @@ public sealed class CallBinder
                 _b.Refuse("call argument of type " + type.Name);
                 return null;
             }
-            if (a == null && p.Default == null)
+            if (a == null && !p.HasDefault)
             {
                 _b.Refuse("call with omitted arguments");
                 return null;

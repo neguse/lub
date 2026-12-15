@@ -87,6 +87,13 @@ public static class Names
         return TypeDisplayPlain(t);
     }
 
+    // Whether d is, or closes, the library's System.ValueTuple that a tuple of its arity is (TypeTable.TupleDecl)
+    private static bool IsTupleDecl(TypeDeclSym d)
+    {
+        var open = d.Open != null ? d.Open : d;
+        return d.Table.TupleDecl(open.TypeParams.Count) == open;
+    }
+
     /// <summary>参照型の `?` を書かない TypeDisplay。</summary>
     public static string TypeDisplayPlain(TypeSym t)
     {
@@ -130,7 +137,7 @@ public static class Names
             case TypeKind.Interface:
             case TypeKind.Enum:
                 // The library's System.ValueTupleN is displayed in tuple syntax (`(T1, T2)`)
-                if (t.Decl != null && t.Decl.File.IsLibrary && t.Decl.FullName.StartsWith("System.ValueTuple"))
+                if (t.Decl != null && IsTupleDecl(t.Decl))
                 {
                     var parts = new List<string>();
                     if (t.Args != null && t.Args.Count > 0)

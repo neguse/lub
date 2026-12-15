@@ -106,9 +106,10 @@ public sealed class Binder
     public BinderState Enter(Symbol m)
     {
         EnterType(m.Owner!, m, m.IsStatic);
-        BeginBody(m.Decl, m.Decl);
+        var decl = _c.DeclOf(m);
+        BeginBody(decl, decl);
         _b.ReturnType = m.Type;
-        var written = WrittenParams(m.Decl);
+        var written = WrittenParams(decl);
         if (written != null && m.Params != null && (m.Kind == SymKind.Method || m.Kind == SymKind.Ctor))
         {
             for (int i = 0; i < written.Count && i < m.Params.Count; i++)
@@ -324,7 +325,7 @@ public sealed class Binder
         int mark = _c.Diags.Items.Count;
         foreach (var m in t.Members)
         {
-            var decl = m.Decl;
+            var decl = _c.DeclOf(m);
             if (decl == null) continue;
             EnterType(t, m, true);
             var written = WrittenParams(decl);
@@ -423,12 +424,12 @@ public sealed class Binder
         return found;
     }
 
-    // Binding enters the type t, at its member member (null: the type itself), whose syntax is written in the file of the member or of the type
+    // Binding enters the type t, at its member member (null: the type itself), whose syntax is written in the file of the type
     private void EnterType(TypeDeclSym t, Symbol? member, bool isStatic)
     {
         _b.Type = t;
         _b.Scope = _d.ScopeOf(t);
-        _b.File = member != null && member.DeclFile != null ? member.DeclFile : t.Syntax;
+        _b.File = _c.FileOf(t.Decl);
         _b.Member = member;
         _b.Static = isStatic;
         _b.Locals = new LocalScope(null);
@@ -439,7 +440,7 @@ public sealed class Binder
         if (member != null && member.TypeParams != null)
         {
             List<bool>? flags = null;
-            if (member.Decl is MethodSyntax method && method.TypeParams != null)
+            if (_c.DeclOf(member) is MethodSyntax method && method.TypeParams != null)
             {
                 flags = new List<bool>();
                 for (int i = 0; i < method.TypeParams.Count; i++) flags.Add((Constraints.Flags(method.TypeParams, method.Constraints, i) & 2) != 0);
@@ -465,7 +466,7 @@ public sealed class Binder
     {
         var consts = _c.Consts;
         if (consts.Known(m)) return;
-        var em = (EnumMemberSyntax)m.Decl!;
+        var em = (EnumMemberSyntax)_c.DeclOf(m)!;
         if (em.Value != null)
         {
             consts.Begin(m);
@@ -479,14 +480,14 @@ public sealed class Binder
             }
             else
             {
-                _c.Error("CS0133", "The expression being assigned to '" + m.Name + "' must be constant", m.DeclFile!, em);
+                _c.Error("CS0133", "The expression being assigned to '" + m.Name + "' must be constant", m.Decl!.Value);
                 consts.Set(m, ConstValue.OfInt(0));
             }
         }
         else if (prev == null) consts.Set(m, ConstValue.OfInt(0));
         else if (IsLargestOf(m.Owner!.EnumBase!, consts.Of(prev)!.I))
         {
-            _c.Error("CS0543", "'" + m.Owner.Name + "." + m.Name + "': the enumerator value is too large to fit in its type", m.DeclFile!, em);
+            _c.Error("CS0543", "'" + m.Owner.Name + "." + m.Name + "': the enumerator value is too large to fit in its type", m.Decl!.Value);
             consts.Set(m, ConstValue.OfInt(0));
         }
         else consts.Set(m, ConstValue.OfInt(consts.Of(prev)!.I + 1));
@@ -552,7 +553,7 @@ public sealed class Binder
         Symbol? prev = null;
         _b.Type = m.Owner;
         _b.Scope = _d.ScopeOf(m.Owner!);
-        _b.File = m.Owner!.Syntax;
+        _b.File = _c.FileOf(m.Owner!.Decl);
         _b.Locals = new LocalScope(null);
         _b.Lambda = null;
         _b.BreakTarget = JumpTarget.None;
@@ -562,7 +563,7 @@ public sealed class Binder
             if (o.Kind != SymKind.EnumMember) continue;
             if (_c.Consts.Working(o))
             {
-                _c.Error("CS0110", "The evaluation of the constant value for '" + o.Name + "' involves a circular definition", o.DeclFile!, o.Decl!);
+                _c.Error("CS0110", "The evaluation of the constant value for '" + o.Name + "' involves a circular definition", o.Decl!.Value);
                 _c.Consts.Set(o, ConstValue.OfInt(0));
             }
             EnsureEnumValue(o, prev);
@@ -591,7 +592,8 @@ public sealed class Binder
         var positional = m.IsStatic ? null : PositionalParams(t);
         if (positional == null) return null;
         // The parameters are written in the declaration of the type, as the member is
-        for (int i = 0; i < positional.Count; i++) _b.DeclareLocal(positional[i], t.Decl.Positional!.Params![i]);
+        var written = _c.DeclOf(t).Positional!.Params!;
+        for (int i = 0; i < positional.Count; i++) _b.DeclareLocal(positional[i], written[i]);
         return positional;
     }
 
@@ -620,7 +622,7 @@ public sealed class Binder
     {
         foreach (var m in t.Members)
         {
-            var decl = m.Decl;
+            var decl = _c.DeclOf(m);
             if (decl == null) continue;
             int mark = _c.Diags.Items.Count;
             switch (m.Kind)
@@ -672,17 +674,18 @@ public sealed class Binder
                     break;
             }
         }
-        if (t.RecordParams != null && t.Decl.Positional != null)
+        var typeDecl = _c.DeclOf(t);
+        if (t.RecordParams != null && typeDecl.Positional != null)
         {
             // Default values of record positional parameters
             EnterType(t, null, true);
             for (int i = 0; i < t.RecordParams.Count; i++)
             {
-                var pn = t.Decl.Positional.Params![i];
+                var pn = typeDecl.Positional.Params![i];
                 if (pn.Default != null)
                 {
                     // The default value of a positional parameter is bound without the checks
-                    ValueBody(t.Decl, pn.Default, t.RecordParams[i].Type, false, true, null);
+                    ValueBody(typeDecl, pn.Default, t.RecordParams[i].Type, false, true, null);
                     _c.Bodies.Defaults[t.RecordParams[i]] = _valueBody!;
                     CheckParameterDefault(pn, _written);
                 }
@@ -691,8 +694,9 @@ public sealed class Binder
         foreach (var ctor in t.Ctors)
         {
             // The positional constructor of a record is declared by its parameter list, and has no body written
-            if (!(ctor.Decl is CtorSyntax)) continue;
-            var decl = (CtorSyntax)ctor.Decl;
+            var written = _c.DeclOf(ctor);
+            if (!(written is CtorSyntax)) continue;
+            var decl = (CtorSyntax)written;
             EnterType(t, ctor, false);
             int mark = _c.Diags.Items.Count;
             DeclareParams(decl, ctor);
@@ -802,14 +806,15 @@ public sealed class Binder
         int mark = _c.Diags.Items.Count;
         if (m != null && m.Owner != null) EnterType(m.Owner, m, true);
         // The value is written in the declaration of the parameter, which may be in another file than the call
-        _b.File = p.DefaultFile;
+        _b.File = _c.FileOf(p.Decl!.Value);
+        var written = _c.DefaultOf(p);
         _b.InstanceFieldInit = false;
         _b.Quiet++;
-        var value = _b.Exprs.Check(p.Default!, p.Type);
+        var value = _b.Exprs.Check(written, p.Type);
         _b.Quiet--;
         _c.Diags.Truncate(mark);
         // What the value has no node for is refused where it is written
-        var given = _b.Val(value, p.Default!);
+        var given = _b.Val(value, written);
         _b.Type = saveType;
         _b.Scope = saveScope;
         _b.File = saveFile;
@@ -932,7 +937,7 @@ public sealed class Binder
         if (consts.Known(f)) return consts.Of(f);
         if (consts.Working(f))
         {
-            _c.Error("CS0110", "The evaluation of the constant value for '" + f.Name + "' involves a circular definition", f.DeclFile!, f.Decl!);
+            _c.Error("CS0110", "The evaluation of the constant value for '" + f.Name + "' involves a circular definition", f.Decl!.Value);
             consts.Set(f, null);
             return null;
         }
@@ -949,7 +954,7 @@ public sealed class Binder
         var saveContinue = _b.ContinueTarget;
         var outer = Outer();
         EnterType(f.Owner!, f, true);
-        if (f.Decl is VarDeclaratorSyntax decl && decl.Init != null)
+        if (_c.DeclOf(f) is VarDeclaratorSyntax decl && decl.Init != null)
         {
             var value = ValueBody(decl, decl.Init, f.Type, false, false, null);
             _c.Bodies.Initials[f] = _valueBody!;

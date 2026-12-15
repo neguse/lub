@@ -437,7 +437,7 @@ public sealed class PatternBinder
     {
         if (input.IsError || t.IsError) return;
         // Delegate types have no runtime type representation (VM and C closures do not carry the delegate type)
-        if (t.Kind == TypeKind.Delegate || t.Decl != null && (t.Decl.Decl.Mods & Mods.Delegate) != 0)
+        if (t.Kind == TypeKind.Delegate || t.Decl != null && (t.Decl.Modifiers & Mods.Delegate) != 0)
         {
             _c.Refuse(Refusal.Syntax("TypeTestWithoutRuntimeType", Reason.Runtime), _b.File!, at);
             return;
