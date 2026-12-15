@@ -182,7 +182,7 @@ public sealed class AccessBinder
         if (!IsReference(rt) && !IsNullable(rt)) _b.Refuse("conditional access on " + rt.Name);
         var hole = _b.TempLocal(rt);
         BoundExpr on = _b.Lvalues.Local(hole, rt, receiver.Pos);
-        if (IsNullable(rt)) on = new BoundConversion(BoundConversionKind.FromNullable, on, rt.Elem, chain.At);
+        if (IsNullable(rt)) on = Conversions.FromNullable(on, rt.Elem, chain.At);
         chain.Recvs.Add(receiver);
         chain.Holes.Add(hole);
         chain.Inner = on;
@@ -256,7 +256,7 @@ public sealed class AccessBinder
         if (s.Builtin == "Rune.Value")
         {
             if (rt.Kind != TypeKind.Rune || type.Kind != TypeKind.Int) return NoMember(s, type, origin);
-            return new BoundConversion(BoundConversionKind.Integer, _b.Val(on, recvNode), type, origin);
+            return Conversions.Integer(_b.Val(on, recvNode), type, origin);
         }
         // `x.HasValue` and `x.Value` of a `T?`
         if (s.Builtin == "Nullable.HasValue" || s.Builtin == "Nullable.Value")
@@ -270,7 +270,7 @@ public sealed class AccessBinder
             }
             if (s.Builtin == "Nullable.HasValue") return type.Kind == TypeKind.Bool ? new BoundUnary(BoundUnaryOp.HasValue, held, type, origin) : NoMember(s, type, origin);
             if (type.Canon != rt.Elem.Canon) return NoMember(s, type, origin);
-            return new BoundConversion(BoundConversionKind.FromNullable, held, type, origin);
+            return Conversions.FromNullable(held, type, origin);
         }
         // `d.Keys` and `d.Values`: a copy of the keys or of the values of a Dictionary, taken where it is evaluated
         if (s.Builtin == "Dict.Keys" || s.Builtin == "Dict.Values")

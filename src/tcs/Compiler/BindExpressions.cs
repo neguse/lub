@@ -273,7 +273,7 @@ public sealed class ExprBinder
                     ok = false;
                     break;
                 }
-                value = new BoundConversion(BoundConversionKind.ToNullable, value, _c.Interner.NullableOf(value.Type), origin);
+                value = Conversions.ToNullable(value, _c.Interner.NullableOf(value.Type), origin);
             }
             if (!IsReference(value.Type) && !IsNullable(value.Type))
             {
@@ -687,7 +687,7 @@ public sealed class ExprBinder
         if (_b.Refusable) _b.Conv.RefuseAs(e, operand.Type, to);
         // `as` to a class is not in the language (support-matrix): only an interface is tried here
         if (!IsObject(to) || to.Kind != TypeKind.Interface) return new Operand(_b.Refused1("as " + to.Name, to, origin).E, to, null);
-        return new Operand(new BoundConversion(BoundConversionKind.As, _b.Val(operand, e.Value), to, origin), to, null);
+        return new Operand(Conversions.As(_b.Val(operand, e.Value), to, origin), to, null);
     }
 
     // ---- lambda ----

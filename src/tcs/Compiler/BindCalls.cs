@@ -743,10 +743,7 @@ public sealed class CallBinder
             var to = m.Params[0].Type.Subst(ownerArgs, args.TypeArgs);
             if (first.Type.Canon != to.Canon)
             {
-                BoundExpr? wide = null;
-                if (to.Kind == TypeKind.Object && !IsFunction(first.Type)) wide = new BoundConversion(IsReference(first.Type) ? BoundConversionKind.Reference : BoundConversionKind.Box, first, to, origin);
-                else if (IsObject(to) && (IsObject(first.Type) || first.Type.Kind == TypeKind.TypeParam)) wide = new BoundConversion(BoundConversionKind.Reference, first, to, origin);
-                else wide = Conversions.ForPlace(first, to, origin);
+                var wide = Conversions.WidenedFor(first, to, origin) ?? Conversions.ForPlace(first, to, origin);
                 if (wide == null) return No("extension receiver of " + first.Type.Name + " for " + to.Name, type, origin);
                 first = wide;
             }
@@ -824,15 +821,13 @@ public sealed class CallBinder
                 {
                     if (count != 0 || rt.Kind != TypeKind.TypeParam) return No("builtin " + m.Builtin, type, origin);
                     // A struct the argument is runs its ToString() on the variable
-                    var held = _b.Lvalues.Receiver(_b.Val(recvOp, receiver));
-                    return new Operand(new BoundConversion(BoundConversionKind.HeldToText, new BoundNonNull(held, held.Type, origin), TypeSym.StringType, origin), type, null);
+                    return new Operand(Conversions.CalledText(_b.Lvalues.Receiver(_b.Val(recvOp, receiver)), origin), type, null);
                 }
             case "Object.ToString":
                 {
                     if (count != 0 || rt.Kind == TypeKind.String) return No("builtin " + m.Builtin, type, origin);
                     if (rt.WithoutAnnotation().Kind != TypeKind.Object) return new Operand(_b.Conv.Text(recvOp, receiver, origin, "builtin " + m.Builtin + " on "), type, null);
-                    var held = _b.Val(recvOp, receiver);
-                    return new Operand(new BoundConversion(BoundConversionKind.HeldToText, new BoundNonNull(held, held.Type, origin), TypeSym.StringType, origin), type, null);
+                    return new Operand(Conversions.CalledText(_b.Val(recvOp, receiver), origin), type, null);
                 }
             // `s.EnumerateRunes()` is what a foreach reads the characters of s from
             case "String.EnumerateRunes":
@@ -894,7 +889,7 @@ public sealed class CallBinder
         {
             for (int i = 0; i < list.Count; i++)
             {
-                if (list[i].Type.Kind == TypeKind.Char) list[i] = new BoundConversion(BoundConversionKind.CharToText, list[i], TypeSym.StringType, list[i].Pos);
+                if (list[i].Type.Kind == TypeKind.Char) list[i] = Conversions.TextFor(_c.Interner, list[i], list[i].Pos, _b)!;
             }
         }
         return new Operand(new BoundBuiltinCall(_b.Lvalues.Receiver(recv), m, list, null, type, origin), type, null);

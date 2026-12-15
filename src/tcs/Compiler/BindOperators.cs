@@ -212,7 +212,7 @@ public sealed class OperatorBinder
             op = up ? BoundBinaryOp.FloatAdd : BoundBinaryOp.FloatSub;
         }
         else return new Operand(No("step on " + pt.Name, t, origin), t, null);
-        if (IsNullable(pt)) one = new BoundConversion(BoundConversionKind.ToNullable, one, _c.Interner.NullableOf(one.Type), origin);
+        if (IsNullable(pt)) one = Conversions.ToNullable(one, _c.Interner.NullableOf(one.Type), origin);
         return new Operand(new BoundCompoundAssign(op, place, one, null, postfix, pt, origin), t, null);
     }
 
@@ -634,7 +634,7 @@ public sealed class OperatorBinder
             {
                 var maybe = _c.Interner.NullableOf(other);
                 if (value.Type.Canon != other.Canon || !IsPlain(maybe)) return No("operator " + bin.Op + " on " + value.Type.Name + " and null", type, origin);
-                BoundExpr held = new BoundConversion(BoundConversionKind.ToNullable, value, maybe, origin);
+                var held = Conversions.ToNullable(value, maybe, origin);
                 BoundExpr absent = new BoundConst(new ConstValue(ConstKind.Null), maybe, origin);
                 var same = bin.Op == "==" ? BoundBinaryOp.IntEq : BoundBinaryOp.IntNe;
                 return lt.Kind == TypeKind.Null ? new BoundLifted(same, absent, held, type, origin) : new BoundLifted(same, held, absent, type, origin);
@@ -759,8 +759,8 @@ public sealed class OperatorBinder
         if (comparison ? type.Kind != TypeKind.Bool : !IsNullable(type)) return No(what, type, origin);
         var l = _b.Val(a, bin.Left);
         var r = _b.Val(b, bin.Right);
-        if (!IsNullable(l.Type)) l = new BoundConversion(BoundConversionKind.ToNullable, l, _c.Interner.NullableOf(l.Type), origin);
-        if (!IsNullable(r.Type)) r = new BoundConversion(BoundConversionKind.ToNullable, r, _c.Interner.NullableOf(r.Type), origin);
+        if (!IsNullable(l.Type)) l = Conversions.ToNullable(l, _c.Interner.NullableOf(l.Type), origin);
+        if (!IsNullable(r.Type)) r = Conversions.ToNullable(r, _c.Interner.NullableOf(r.Type), origin);
         return new BoundLifted(op, l, r, type, origin);
     }
 
@@ -1020,10 +1020,10 @@ public sealed class OperatorBinder
         var t = place.Type;
         if (!IsReference(t) && !IsNullable(t)) return No("assignment ??= on " + t.Name, type, origin);
         var fallback = _b.Val(value, assign.Value);
-        if (IsNullable(t) && fallback.Type.Canon == t.Elem.Canon) fallback = new BoundConversion(BoundConversionKind.ToNullable, fallback, t, origin);
+        if (IsNullable(t) && fallback.Type.Canon == t.Elem.Canon) fallback = Conversions.ToNullable(fallback, t, origin);
         if (fallback.Type.Canon != t.Canon) return No("assignment ??= of " + fallback.Type.Name + " to " + t.Name, type, origin);
         BoundExpr whole = new BoundCompoundAssign(BoundBinaryOp.Coalesce, place, fallback, null, false, t, origin);
-        if (IsNullable(t) && type.Canon == t.Elem.Canon) whole = new BoundConversion(BoundConversionKind.FromNullable, whole, t.Elem, origin);
+        if (IsNullable(t) && type.Canon == t.Elem.Canon) whole = Conversions.FromNullable(whole, t.Elem, origin);
         return whole;
     }
 
@@ -1077,7 +1077,7 @@ public sealed class OperatorBinder
         var rk = TypeFacts.UnwrapNullable(right.Type);
         bool fits = IsFloat(held) ? IsFloat(rk) : (IsInteger(rk) || rk.Kind == TypeKind.Enum);
         if (!fits) return No("assignment " + assign.Op + " of " + right.Type.Name + " to " + t.Name, type, origin);
-        if (IsNullable(t) && !IsNullable(right.Type)) right = new BoundConversion(BoundConversionKind.ToNullable, right, _c.Interner.NullableOf(right.Type), origin);
+        if (IsNullable(t) && !IsNullable(right.Type)) right = Conversions.ToNullable(right, _c.Interner.NullableOf(right.Type), origin);
         if (!IsNullable(t) && IsNullable(right.Type)) return No("assignment " + assign.Op + " of " + right.Type.Name + " to " + t.Name, type, origin);
         return new BoundCompoundAssign(found, place, right, null, false, t, origin);
     }
