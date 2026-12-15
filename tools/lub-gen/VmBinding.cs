@@ -195,7 +195,7 @@ internal sealed class VmBindingGen
         if (game == null) return true;
         foreach (var m in game.ForeignMethods)
         {
-            if (m.Name == hostName) return true;
+            if (game.Labels.Full(m.Id) == hostName) return true;
         }
         return false;
     }
@@ -205,7 +205,7 @@ internal sealed class VmBindingGen
         if (game == null) return true;
         foreach (var v in game.ForeignValues)
         {
-            if (v.Name == hostName) return true;
+            if (game.Labels.Full(v.Id) == hostName) return true;
         }
         return false;
     }

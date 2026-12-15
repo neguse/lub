@@ -3,61 +3,6 @@ using TinySystem.Text;
 
 namespace Tcs;
 
-public enum EntityKind
-{
-    Namespace,
-    Type,
-    Field,
-    Property,
-    // A method, an operator (by its metadata name, op_Addition), an extension method
-    Method,
-    Constructor,
-    // A closed instance of a generic type or method, or a member of a closed type
-    Instance,
-}
-
-public enum ParamMode
-{
-    Value,
-    Out,
-    // ref and in
-    Ref,
-}
-
-/// <summary>parameter の型の identity (TypeSym.Id) と渡し方。</summary>
-public readonly record struct ParamKey(Hash128 Type, ParamMode Mode);
-
-/// <summary>
-/// program の entity (namespace、型、field、property、method、constructor、closed な instance) の identity。
-/// Identity だけが作り、session の中で intern するので、compile の中では参照の同一性で比べ、Dictionary の key にできる。compile の間では Hash で比べる。
-/// </summary>
-public sealed class EntityId
-{
-    public readonly EntityKind Kind;
-    // The declaring namespace or type (null for the global namespace). Instance: the generic entity
-    public readonly EntityId? Owner;
-    // The declared name ("" for a kind without one)
-    public readonly string Name;
-    // The generic arity of a type or a method
-    public readonly int Arity;
-    // Method, Constructor: the parameter types and modes. Instance: the type arguments, the owner's first
-    public readonly List<ParamKey> Params;
-    // H(Kind, Owner.Hash, Name, Arity, Params)
-    public readonly Hash128 Hash;
-    // The next identity of the same Hash.A in the table
-    public EntityId? NextInBucket;
-
-    public EntityId(EntityKind kind, EntityId? owner, string name, int arity, List<ParamKey> parameters, Hash128 hash)
-    {
-        Kind = kind;
-        Owner = owner;
-        Name = name;
-        Arity = arity;
-        Params = parameters;
-        Hash = hash;
-    }
-}
-
 /// <summary>
 /// entity の identity を、宣言から 1 つの関数で決める。種類ごとに 1 つの関数を持ち、EntityId を作るのはここだけである。
 /// session が 1 つ持ち、同じ符号化には同じ EntityId を返す。足すだけの表で、どの出力も intern した順に依らない。
@@ -80,6 +25,17 @@ public sealed class Identity
     public EntityId Field(EntityId owner, string name) => Intern(EntityKind.Field, owner, name, 0, None);
 
     public EntityId Property(EntityId owner, string name) => Intern(EntityKind.Property, owner, name, 0, None);
+
+    /// <summary>property の get accessor と、set (か init) accessor。</summary>
+    public EntityId Getter(EntityId property) => Intern(EntityKind.Getter, property, "", 0, None);
+
+    public EntityId Setter(EntityId property) => Intern(EntityKind.Setter, property, "", 0, None);
+
+    /// <summary>関数 outer (method、accessor、constructor、field の初期値、関数値) の中の ordinal 番目の関数値。外側の identity と、その中の番号だけで決まる。</summary>
+    public EntityId Lambda(EntityId outer, int ordinal) => Intern(EntityKind.Lambda, outer, "", ordinal, None);
+
+    /// <summary>field の初期値を返す関数。</summary>
+    public EntityId FieldInit(EntityId field) => Intern(EntityKind.FieldInit, field, "", 0, None);
 
     /// <summary>型 owner の method name。type parameter が arity 個で、parameter の型と渡し方が parameters。overload の数に依らない。</summary>
     public EntityId Method(EntityId owner, string name, int arity, List<ParamKey> parameters) => Intern(EntityKind.Method, owner, name, arity, parameters);
@@ -119,7 +75,7 @@ public sealed class Identity
         _buckets.TryGetValue(hash.A, out head);
         for (var cur = head; cur != null; cur = cur.NextInBucket)
         {
-            if (cur.Kind == kind && cur.Owner == owner && cur.Name == name && cur.Arity == arity && SameParams(cur.Params, parameters)) return cur;
+            if (cur.Kind == kind && cur.Owner == owner && cur.DeclaredName == name && cur.Arity == arity && SameParams(cur.Params, parameters)) return cur;
         }
         var id = new EntityId(kind, owner, name, arity, parameters.Count == 0 ? None : parameters, hash);
         id.NextInBucket = head;

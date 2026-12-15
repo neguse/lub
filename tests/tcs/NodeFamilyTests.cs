@@ -263,7 +263,7 @@ public class NodeFamilyTests
 
     private static Hash128 IlHashOf(ExportResult export, string name)
     {
-        var m = export.Classes.Single(c => c.Name == "P").Methods.Single(x => x.CsName == name);
+        var m = export.Classes.Single(c => export.Labels.Name(c.Id) == "P").Methods.Single(x => export.Labels.ShortName(x.Id) == name);
         // The anchor: where the first statement starts
         var h = new IlHash(m.Body!.Stats[0].Origin!.Pos);
         h.Tree(m.Body!);

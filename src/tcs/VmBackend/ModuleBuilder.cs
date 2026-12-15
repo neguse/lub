@@ -166,31 +166,38 @@ public sealed class ModuleBuilder
     // The first error of the conversion this module is built in
     public readonly CFail Fail;
 
+    // The text of the entities the export names (the names this module writes)
+    public readonly Labels Labels;
+
     private readonly List<string> _traces;
 
     public ModuleBuilder(ExportResult program, List<string> traces, CFail fail)
     {
         _traces = traces;
         Fail = fail;
+        Labels = program.Labels;
         foreach (var c in program.Classes)
         {
-            if (!Classes.ContainsKey(c.Name)) _classOrder.Add(c.Name);
-            Classes[c.Name] = c;
+            var name = Labels.Name(c.Id);
+            if (!Classes.ContainsKey(name)) _classOrder.Add(name);
+            Classes[name] = c;
         }
         foreach (var s in program.Structs)
         {
-            if (!Structs.ContainsKey(s.Name)) _structOrder.Add(s.Name);
-            Structs[s.Name] = s;
+            var name = Labels.Name(s.Id);
+            if (!Structs.ContainsKey(name)) _structOrder.Add(name);
+            Structs[name] = s;
         }
         foreach (var m in program.ForeignMethods)
         {
-            if (!_foreignMethods.ContainsKey(m.Name)) _foreignOrder.Add(m.Name);
-            _foreignMethods[m.Name] = m;
+            var name = Labels.Full(m.Id);
+            if (!_foreignMethods.ContainsKey(name)) _foreignOrder.Add(name);
+            _foreignMethods[name] = m;
         }
-        foreach (var v in program.ForeignValues) _foreignValues[v.Name] = v;
+        foreach (var v in program.ForeignValues) _foreignValues[Labels.Full(v.Id)] = v;
         foreach (var e in program.EnumTypes)
         {
-            _enums[e.Name] = e;
+            _enums[Labels.Name(e.Id)] = e;
         }
     }
 
@@ -226,7 +233,7 @@ public sealed class ModuleBuilder
         {
             var m = _foreignMethods[name];
             // IL calls it by the host name (snake_case)
-            if (m.Receiver == receiver && (m.MethodName == method || m.Name.EndsWith("." + method))) return m;
+            if (m.Receiver != null && Labels.Name(m.Receiver) == receiver && (m.MethodName == method || Labels.Full(m.Id).EndsWith("." + method))) return m;
         }
         return null;
     }
@@ -257,6 +264,8 @@ public sealed class ModuleBuilder
             case IlTypeKind.Byte:
             case IlTypeKind.UInt:
             case IlTypeKind.Short:
+            case IlTypeKind.UShort:
+            case IlTypeKind.SByte:
                 return VType.Int;
             case IlTypeKind.Float: return VType.Float;
             case IlTypeKind.Bool: return VType.Bool;
@@ -267,22 +276,29 @@ public sealed class ModuleBuilder
             case IlTypeKind.Class:
             case IlTypeKind.Interface:
                 {
+                    var name = Labels.Name(t.Def!);
                     ExClass? cls;
-                    if (Classes.TryGetValue(t.Name, out cls)) return cls.IsInterface ? VType.OfIface(t.Name) : VType.OfClass(t.Name);
-                    Fail.Internal("no entry for the type " + t.Name);
+                    if (Classes.TryGetValue(name, out cls)) return cls.IsInterface ? VType.OfIface(name) : VType.OfClass(name);
+                    Fail.Internal("no entry for the type " + name);
                     return VType.Void;
                 }
             // An interface of a --ref module (X-4): VM classes implement it and the C module calls it. Held as object inside the VM
-            case IlTypeKind.HostInterface: return VType.OfHostIface(t.Name);
+            case IlTypeKind.HostInterface: return VType.OfHostIface(Labels.Name(t.Def!));
             case IlTypeKind.Struct:
-                if (Structs.ContainsKey(t.Name)) return VType.OfStruct(t.Name);
-                Fail.Internal("no entry for the type " + t.Name);
-                return VType.Void;
+                {
+                    var name = Labels.Name(t.Def!);
+                    if (Structs.ContainsKey(name)) return VType.OfStruct(name);
+                    Fail.Internal("no entry for the type " + name);
+                    return VType.Void;
+                }
             // An enum is i32 (il-spec §2)
             case IlTypeKind.Enum:
-                if (_enums.ContainsKey(t.Name)) return VType.Int;
-                Fail.Internal("no entry for the type " + t.Name);
-                return VType.Void;
+                {
+                    var name = Labels.Name(t.Def!);
+                    if (_enums.ContainsKey(name)) return VType.Int;
+                    Fail.Internal("no entry for the type " + name);
+                    return VType.Void;
+                }
             case IlTypeKind.Array: return VType.OfArray(Map(t.Elem));
             // A nullable annotation on a reference type does not change the type
             case IlTypeKind.Nullable:
@@ -297,7 +313,7 @@ public sealed class ModuleBuilder
                     var dict = Map(t.Elem);
                     if (Fail.Failed) return VType.Void;
                     if (dict.Tag == VT.Dict) return VType.OfList(t.Kind == IlTypeKind.DictKeys ? dict.Key! : dict.Value!);
-                    Fail.Internal("type '" + t.Text + "' is not in the VM yet");
+                    Fail.Internal("type '" + IlType.Text(t, Labels) + "' is not in the VM yet");
                     return VType.Void;
                 }
         }
@@ -314,7 +330,7 @@ public sealed class ModuleBuilder
             case IlTypeKind.Queue: return VType.OfQueue(args[0]);
             case IlTypeKind.HashSet: return VType.OfSet(args[0]);
         }
-        Fail.Internal("type '" + t.Text + "' is not in the VM yet");
+        Fail.Internal("type '" + IlType.Text(t, Labels) + "' is not in the VM yet");
         return VType.Void;
     }
 
@@ -349,7 +365,7 @@ public sealed class ModuleBuilder
             case VT.Struct:
                 foreach (var f in Structs[t.Name].Fields)
                 {
-                    if (!f.IsStatic) Flatten(Map(f.Type), SubPath(path, f.Name), list, depth + 1);
+                    if (!f.IsStatic) Flatten(Map(f.Type), SubPath(path, Labels.Name(f.Id)), list, depth + 1);
                 }
                 return;
             case VT.Nullable:
@@ -390,7 +406,7 @@ public sealed class ModuleBuilder
         var list = new List<Leaf>();
         foreach (var f in Classes[t.Name].Fields)
         {
-            if (!f.IsStatic) Flatten(Map(f.Type), f.Name, list, 0);
+            if (!f.IsStatic) Flatten(Map(f.Type), Labels.Name(f.Id), list, 0);
         }
         if (!Fail.Failed) _objectLeaves[key] = list;
         return list;
@@ -413,7 +429,7 @@ public sealed class ModuleBuilder
         }
         foreach (var f in fields)
         {
-            if (f.Name == field && !f.IsStatic) return Map(f.Type);
+            if (Labels.Name(f.Id) == field && !f.IsStatic) return Map(f.Type);
         }
         Fail.Internal("no field '" + field + "' in " + owner.Display());
         return VType.Void;
@@ -514,8 +530,9 @@ public sealed class ModuleBuilder
     public List<string> Interfaces(string cls)
     {
         var r = new List<string>();
-        foreach (var n in Classes[cls].Interfaces)
+        foreach (var id in Classes[cls].Interfaces)
         {
+            var n = Labels.Name(id);
             ExClass? i;
             if (Classes.TryGetValue(n, out i) && i.IsInterface) r.Add(n);
         }
@@ -526,7 +543,7 @@ public sealed class ModuleBuilder
     public List<VType> HostInterfaces(string cls)
     {
         var r = new List<VType>();
-        foreach (var n in Classes[cls].HostInterfaces) r.Add(VType.OfHostIface(n));
+        foreach (var n in Classes[cls].HostInterfaces) r.Add(VType.OfHostIface(Labels.Name(n)));
         return r;
     }
 
@@ -565,7 +582,7 @@ public sealed class ModuleBuilder
             seen.Add(i);
             foreach (var m0 in Classes[i].Interfaces)
             {
-                string m = m0;
+                string m = Labels.Name(m0);
                 if (Classes.ContainsKey(m)) work.Add(m);
             }
         }
@@ -582,11 +599,12 @@ public sealed class ModuleBuilder
     {
         // One selector per name and function type (a specialized generic interface has the same name with different types: IGen<int> and IGen<string>)
         var ft = SelectorType(method);
-        string key = method.Name + ":" + ft.Display();
+        var methodName = Labels.Name(method.Id);
+        string key = methodName + ":" + ft.Display();
         int i;
         if (_selectorIndex.TryGetValue(key, out i)) return i;
         i = _selectors.Count;
-        _selectors.Add(new SelectorInfo(method.Name, ft));
+        _selectors.Add(new SelectorInfo(methodName, ft));
         _selectorIndex[key] = i;
         TypeIndex(ft);
         string iface = iface0;
@@ -597,7 +615,7 @@ public sealed class ModuleBuilder
             ExMethod? impl = null;
             foreach (var m in cls.Methods)
             {
-                if (m.Name == method.Name && !m.IsStatic)
+                if (Labels.Name(m.Id) == methodName && !m.IsStatic)
                 {
                     impl = m;
                     break;
@@ -680,7 +698,7 @@ public sealed class ModuleBuilder
         ExField? info = null;
         foreach (var f in fields)
         {
-            if (f.Name == field && f.IsStatic)
+            if (Labels.Name(f.Id) == field && f.IsStatic)
             {
                 info = f;
                 break;
@@ -1044,7 +1062,7 @@ public sealed class ModuleBuilder
         {
             foreach (var f in Structs[t.Name].Fields)
             {
-                if (!f.IsStatic) r.Add(new NamedType(f.Name, Map(f.Type)));
+                if (!f.IsStatic) r.Add(new NamedType(Labels.Name(f.Id), Map(f.Type)));
             }
         }
         else if (t.Tag == VT.Nullable)
@@ -1082,11 +1100,11 @@ public sealed class ModuleBuilder
             case VT.Class:
                 {
                     var info = Classes[t.Name];
-                    var e = TypeTable.ClassEntry(info, Fail);
+                    var e = TypeTable.ClassEntry(info, Labels, Fail);
                     var fields = new List<NamedType>();
                     foreach (var f in info.Fields)
                     {
-                        if (!f.IsStatic) fields.Add(new NamedType(f.Name, Map(f.Type)));
+                        if (!f.IsStatic) fields.Add(new NamedType(Labels.Name(f.Id), Map(f.Type)));
                     }
                     e.Fields = Fields(fields);
                     foreach (var i in Interfaces(t.Name)) e.Interfaces.Add(TypeIndex(VType.OfIface(i)));
@@ -1183,7 +1201,7 @@ public sealed class ModuleBuilder
             case VT.HostIface:
                 return new TypeTableEntry(TypeTable.Object, name);
             case VT.Enum:
-                return TypeTable.EnumEntry(_enums[t.Name]);
+                return TypeTable.EnumEntry(_enums[t.Name], Labels);
             case VT.Box:
                 {
                     var e = new TypeTableEntry(TypeTable.Box, name);
@@ -1194,7 +1212,7 @@ public sealed class ModuleBuilder
         if (t.IsAggregate)
         {
             // A struct of the program has its entry from the export. The other values of several parts (a tuple, T?, KeyValuePair) have only a name and fields
-            var e = t.Tag == VT.Struct ? TypeTable.StructEntry(Structs[t.Name], Fail) : new TypeTableEntry(TypeTable.Struct, name);
+            var e = t.Tag == VT.Struct ? TypeTable.StructEntry(Structs[t.Name], Labels, Fail) : new TypeTableEntry(TypeTable.Struct, name);
             e.Fields = Fields(AggregateFields(t));
             return e;
         }

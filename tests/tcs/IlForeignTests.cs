@@ -20,7 +20,7 @@ public class IlForeignTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Equal(["lub.app.quit", "lub.gfx.clear"],
-            program.ForeignMethods.Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal));
+            program.ForeignMethods.Select(m => program.Labels.Full(m.Id)).OrderBy(n => n, StringComparer.Ordinal));
     }
 
     [Fact]
@@ -41,12 +41,12 @@ public class IlForeignTests
             }
             """]);
         Assert.Empty(program.Diagnostics);
-        Assert.DoesNotContain(program.Classes, c => c.Name == "Engine");
-        Assert.True(program.Classes.Single(c => c.Name == "Options").IsExternal);
+        Assert.DoesNotContain(program.Classes, c => program.Labels.Name(c.Id) == "Engine");
+        Assert.True(program.Classes.Single(c => program.Labels.Name(c.Id) == "Options").IsExternal);
         Assert.Equal(2, program.ForeignMethods.Count);
-        Assert.True(program.ForeignMethods.Single(m => m.Name == "engine.poll").Parameters[0].IsOut);
-        var local = Assert.IsType<IlLocal>(program.Classes.Single(c => c.Name == "Game").Methods[0].Body!.Stats[0]);
-        Assert.Equal("string", local.Type!.Text);
+        Assert.True(program.ForeignMethods.Single(m => program.Labels.Full(m.Id) == "engine.poll").Parameters[0].IsOut);
+        var local = Assert.IsType<IlLocal>(program.Classes.Single(c => program.Labels.Name(c.Id) == "Game").Methods[0].Body!.Stats[0]);
+        Assert.Equal("string", IlType.Text(local.Type!, program.Labels));
     }
 
     [Fact]
@@ -61,10 +61,11 @@ public class IlForeignTests
             public static class Host { public static Blob Load() { return null!; } }
             """]);
         Assert.Empty(program.Diagnostics);
-        var get = program.ForeignMethods.Single(m => m.Receiver == "Blob");
-        Assert.EndsWith(".get", get.Name);
-        Assert.Equal("int", get.ReturnType.Text);
-        Assert.Null(program.ForeignMethods.Single(m => m.Name.EndsWith(".load")).Receiver);
+        var labels = program.Labels;
+        var get = program.ForeignMethods.Single(m => m.Receiver != null && labels.Name(m.Receiver) == "Blob");
+        Assert.EndsWith(".get", labels.Full(get.Id));
+        Assert.Equal("int", IlType.Text(get.ReturnType, labels));
+        Assert.Null(program.ForeignMethods.Single(m => labels.Full(m.Id).EndsWith(".load")).Receiver);
     }
 
     // Receiver is the name the C backend looks up in the class table, so even for types inside a namespace
@@ -85,8 +86,8 @@ public class IlForeignTests
             }
             """]);
         Assert.Empty(program.Diagnostics);
-        var get = program.ForeignMethods.Single(m => m.Name == "lub.blob.get");
-        Assert.Equal("Lub.Blob", get.Receiver);
-        Assert.True(program.Classes.Single(c => c.Name == "Lub.Blob").IsExternal);
+        var get = program.ForeignMethods.Single(m => program.Labels.Full(m.Id) == "lub.blob.get");
+        Assert.Equal("Lub.Blob", program.Labels.Name(get.Receiver!));
+        Assert.True(program.Classes.Single(c => program.Labels.Name(c.Id) == "Lub.Blob").IsExternal);
     }
 }

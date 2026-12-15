@@ -130,14 +130,14 @@ public class HostNamingTests
             public record Point(int PosX, int posY);
             """]);
         Assert.Empty(result.Diagnostics);
-        var player = result.Classes.Single(c => c.Name == "Player");
-        Assert.Equal(["Hp", "MaxHp", "Level"], player.Fields.Select(f => f.Name));
+        var player = result.Classes.Single(c => result.Labels.Name(c.Id) == "Player");
+        Assert.Equal(["Hp", "MaxHp", "Level"], player.Fields.Select(f => result.Labels.Name(f.Id)));
         Assert.Equal(["get_Clamped", "set_Clamped", "AddHp(int)", "OnFrame()"],
-            player.Methods.Select(m => m.Name));
+            player.Methods.Select(m => result.Labels.Name(m.Id)));
         Assert.Equal(["PosX", "posY"],
-            result.Classes.Single(c => c.Name == "Point").Fields.Select(f => f.Name));
+            result.Classes.Single(c => result.Labels.Name(c.Id) == "Point").Fields.Select(f => result.Labels.Name(f.Id)));
         Assert.Equal(["BigValue", "small"],
-            result.EnumTypes.Single(e => e.Name == "Kind").MemberNames);
+            result.EnumTypes.Single(e => result.Labels.Name(e.Id) == "Kind").MemberNames);
     }
 
     private const string LubStub = """
@@ -204,12 +204,12 @@ public class HostNamingTests
         Assert.Empty(result.Warnings);
         var export = IlExport.Export([source], referenceSources: [LubStub]);
         Assert.Empty(export.Diagnostics);
-        var names = export.ForeignMethods.Select(m => m.Name).ToList();
+        var names = export.ForeignMethods.Select(m => export.Labels.Full(m.Id)).ToList();
         Assert.Contains("lub.config", names);
         Assert.Contains("lub.gfx.begin_pass", names);
         Assert.Contains("lub.gfx.readback", names);
         Assert.Contains("lub.gfx.size", names);
-        Assert.EndsWith(".read_texture", export.ForeignMethods.Single(m => m.Receiver == "Readback").Name);
+        Assert.EndsWith(".read_texture", export.Labels.Full(export.ForeignMethods.Single(m => m.Receiver != null && export.Labels.Name(m.Receiver) == "Readback").Id));
     }
 
     [Fact]

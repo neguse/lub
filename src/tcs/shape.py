@@ -272,9 +272,9 @@ def compiler(*names):
 # source → AST → symbol table → constants → bound tree → (flow analysis) → lowering → IL → image → VM emitter / C emitter.
 # Each layer: its files, and the layers whose types it may name. The session drives the layers and may name every one.
 LAYERS = {
-    "shared": (compiler("Text.cs", "Strings.cs", "Hash.cs", "BuiltinTable.cs", "Modifiers.cs"), []),
+    "shared": (compiler("Text.cs", "Strings.cs", "Hash.cs", "BuiltinTable.cs", "Modifiers.cs", "EntityId.cs", "Identity.cs", "Labels.cs"), []),
     "ast": (compiler("Lexer.cs", "Parser.cs", "Syntax.cs", "SyntaxNodes.cs"), ["shared"]),
-    "symbols": (compiler("Types.cs", "TypeFacts.cs", "Identity.cs", "Names.cs", "Signatures.cs", "Subset.cs", "BclCatalog.cs", "Builtins.cs"), ["shared"]),
+    "symbols": (compiler("Types.cs", "TypeFacts.cs", "Names.cs", "Signatures.cs", "Subset.cs", "BclCatalog.cs", "Builtins.cs"), ["shared"]),
     "program": (compiler("DeclaredProgram.cs", "TypeNames.cs"), ["shared", "ast", "symbols"]),
     "declare": (compiler("Declarer.cs"), ["shared", "ast", "symbols", "program"]),
     "constants": (compiler("ConstTable.cs"), ["shared", "symbols"]),
@@ -286,11 +286,11 @@ LAYERS = {
                ["shared", "ast", "symbols", "program", "constants", "bound"]),
     "flow": (compiler("Flow.cs"), ["shared", "symbols", "bound"]),
     "assemble": (compiler("Assemble.cs"), ["shared", "symbols", "bound", "binder"]),
-    "lowering": (compiler("Instantiate.cs", "Desugar.cs", "Order.cs", "OrderTables.cs", "OrderCheck.cs", "ValueSemantics.cs", "CopyCheck.cs", "Equality.cs", "IlGen.cs", "ClosureConversion.cs"),
+    "lowering": (compiler("Instantiate.cs", "Desugar.cs", "Order.cs", "OrderTables.cs", "OrderCheck.cs", "ValueSemantics.cs", "CopyCheck.cs", "Equality.cs", "IlGen.cs", "IlNames.cs", "ClosureConversion.cs"),
                  ["shared", "symbols", "bound", "binder", "assemble", "il"]),
     "il": (compiler("Il.cs", "IlNodes.cs", "IlType.cs", "IlTyped.cs", "IlTyping.cs", "IlTypeCheck.cs", "IlOrderCheck.cs",
-                    "IlLiterals.cs", "IlNames.cs", "IlEntry.cs"), ["shared"]),
-    "image": (compiler("IlExport.cs", "EnumSort.cs"), ["shared", "symbols", "constants", "assemble", "il"]),
+                    "IlLiterals.cs"), ["shared"]),
+    "image": (compiler("IlExport.cs", "IlEntry.cs", "EnumSort.cs"), ["shared", "symbols", "constants", "assemble", "il"]),
     "vm": (files("src/tcs/VmBackend", ".cs"), ["shared", "image", "il"]),
     "c": (files("src/tcs/CBackend", ".cs"), ["shared", "image", "il"]),
     "session": (compiler("Session.cs", "Compiler.cs") + files("src/tcs/Api", ".cs") + files("src/tcs/Cli", ".cs"), None),
@@ -414,8 +414,8 @@ NOT_ENTITY = {
     "ExForeignMethod.MethodName", "ExHostFunction.Method", "ExHostFunction.TypeDisplay",
     "ExportResult.Diagnostics", "ExportResult.InternalErrors",
 }
-# The fields of an IL node that name a local, a temporary or a label of the body
-LOCAL = re.compile(r"^(Name|Names|Var|Params|Free|Label|Targets)$")
+# The fields of an IL node that name a local, a temporary, a cell or a label of the body
+LOCAL = re.compile(r"^(Name|Names|Var|Params|Free|Label|Targets|Captures|Cells)$")
 
 
 def il_string_fields():
@@ -1365,7 +1365,7 @@ PREDICATES = [
      + test_named("EveryAcceptedProgram_EmitsOnBothBackends", (r'"tcs-vm"', "emit the programs of tests/tcs-vm, which the VM and C differential tests run"),
                   (r'Path_\(\s*"samples"', "emit the lub samples (samples/)"))
      + test_named("ARefClassWithABaseClass_EmitsOnBothBackends", (r"\bclass\s+\w+\s*:\s*\w+", "declare a --ref class with a base class"))),
-    ("il-no-names", "IL と export の項に、entity を指す name の文字列が無い", False,
+    ("il-no-names", "IL と export の項に、entity を指す name の文字列が無い", True,
      il_string_fields),
     ("il-no-counters", "IL と image の name に、program の中の出現順で決まる連番が無い", False,
      lambda: test_named("AddingAnUnrelatedDeclaration_KeepsEveryOtherEntity")),
@@ -1377,7 +1377,7 @@ PREDICATES = [
      + find(EMITTERS, r"\bIlNodes\.Dump\(") + find(EMITTERS, r'"<lambda|"tcs_closure|"_of_"', strings=True)
      + test_named("ALambda_KeepsItsNamesInTheIlTheVmAndC_WhenItsCodeChanges", (r"x \+ 2", "change the code of the lambda"))),
     ("method-identity", "method の identity は owner、name、parameter の型で、overload の数に依らない", True,
-     lambda: test_named("ACall_NamesItsMethodByItsSymbol_WhateverOverloadsThereAre", (r"\.Id!?\.Hash", "compare the identity of the method in the two programs"),
+     lambda: test_named("ACall_NamesItsMethodByItsSymbol_WhateverOverloadsThereAre", (r"\.Hash\b", "compare the identity of the method in the two programs"),
                         (r"CMethod\(", "compare the name the C output gives it"))),
     ("order-one-place", "evaluation order と fault の地点を決めるのは order の pass だけ (backend に順の判断が無い)", False,
      lambda: order_outside_order()

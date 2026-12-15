@@ -72,11 +72,12 @@ public class BoundTreeTests
 
     private static string Body(string program, string method)
     {
-        foreach (var c in Exported(program).Classes)
+        var export = Exported(program);
+        foreach (var c in export.Classes)
         {
             foreach (var m in c.Methods)
             {
-                if (c.Name == "P" && m.CsName == method) return IlNodes.Dump(m.Body);
+                if (export.Labels.Name(c.Id) == "P" && export.Labels.ShortName(m.Id) == method) return IlNodes.Dump(m.Body, export.Labels);
             }
         }
         throw new Xunit.Sdk.XunitException("no method " + method);
@@ -103,8 +104,8 @@ public class BoundTreeTests
         foreach (var c in export.Classes)
         {
             if (c.IsInterface) continue;
-            foreach (var m in c.Methods) Assert.True(m.Body != null || m.IsAbstract, c.Name + "." + m.Name);
-            foreach (var k in c.Ctors) Assert.True(k.Body != null, c.Name + "." + k.Name);
+            foreach (var m in c.Methods) Assert.True(m.Body != null || m.IsAbstract, export.Labels.Name(c.Id) + "." + export.Labels.Name(m.Id));
+            foreach (var k in c.Ctors) Assert.True(k.Body != null, export.Labels.Name(c.Id) + "." + export.Labels.Name(k.Id));
         }
     }
 
@@ -476,11 +477,12 @@ public class BoundTreeTests
     {
         Assert.Equal("{ IlTemp(\"<t0>\", IlInvoke(IlNonNull(IlVar(\"s\")), \"get_Sides\", []), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"<t0>\"), IlVar(\"<t1>\"))) }", Body(Members, "Get"));
         Assert.Contains("IlReturn(IlInvoke(IlNonNull(IlVar(\"s\")), \"get_Sides\", []))", Body(Members, "GetOfInterface"));
-        foreach (var c in Exported(Members).Classes)
+        var export = Exported(Members);
+        foreach (var c in export.Classes)
         {
             foreach (var m in c.Methods)
             {
-                if (c.Name == "Shape" && m.CsName == "Own") InOrder(IlNodes.Dump(m.Body), "IlInvoke(IlVar(\"<this>\"), \"get_Sides\", [])", "IlInvoke(IlVar(\"<this>\"), \"get_Twice\", [])", "IlLit(Int, 8)");
+                if (export.Labels.Name(c.Id) == "Shape" && export.Labels.ShortName(m.Id) == "Own") InOrder(IlNodes.Dump(m.Body, export.Labels), "IlInvoke(IlVar(\"<this>\"), \"get_Sides\", [])", "IlInvoke(IlVar(\"<this>\"), \"get_Twice\", [])", "IlLit(Int, 8)");
             }
         }
     }
@@ -877,17 +879,18 @@ public class BoundTreeTests
         var export = Exported(Widenings);
         foreach (var c in export.Classes)
         {
-            if (c.Name != "P") continue;
+            if (export.Labels.Name(c.Id) != "P") continue;
             foreach (var m in c.Methods)
             {
-                if (m.CsName == "Main" || m.CsName == "Ch" || m.CsName == "By" || m.CsName == "Ke") continue;
+                var name = export.Labels.ShortName(m.Id);
+                if (name == "Main" || name == "Ch" || name == "By" || name == "Ke") continue;
                 foreach (var choice in Ternaries(m.Body!))
                 {
                     // The inner conditional of Nested is the value of an arm that has an operation beside it: it goes to a temporary of its own type
-                    string type = m.CsName == "ToEnum" ? "K" : m.CsName == "Nested" ? "char" : "int";
-                    Assert.Equal(type, choice.Ty!.Text);
-                    Assert.Equal(type, choice.T.Ty!.Text);
-                    Assert.Equal(type, choice.F.Ty!.Text);
+                    string type = name == "ToEnum" ? "K" : name == "Nested" ? "char" : "int";
+                    Assert.Equal(type, IlType.Text(choice.Ty!, export.Labels));
+                    Assert.Equal(type, IlType.Text(choice.T.Ty!, export.Labels));
+                    Assert.Equal(type, IlType.Text(choice.F.Ty!, export.Labels));
                 }
             }
         }
@@ -929,38 +932,41 @@ public class BoundTreeTests
         var among = WithMembers("static Func<int, int> Before = v => v * 2; public static int Other() { Func<int> f = () => 1; Func<int> g = () => 2; return f() + g(); } " + run
             + " public static int After() { Func<int> h = () => 3; return h(); } public static void Main() { }");
         Assert.Equal([0, 0, 1, 2], Ordinals(BodyOf(among, "Run")));
-        Assert.Equal(IlNodes.Dump(BodyOf(alone, "Run")), IlNodes.Dump(BodyOf(among, "Run")));
+        Assert.Equal(Body(alone, "Run"), Body(among, "Run"));
         Assert.Equal([0, 1], Ordinals(BodyOf(among, "Other")));
     }
 
     // ---- References to entities ----
 
-    // A node names an entity by its symbols, not by a name: a method is its owner, its name and the types of its parameters,
+    // A node names an entity by its identity, not by a name: a method is its owner, its name and the types of its parameters,
     // whatever other methods of that name the type has. Its identity and the names the outputs give it (the export entry and the C function)
     // are the same whether the type has other methods of that name or not
     [Fact]
     public void ACall_NamesItsMethodByItsSymbol_WhateverOverloadsThereAre()
     {
         const string run = "static int F(int v) { return v; } public static int Run() { return F(1); } public static void Main() { }";
-        var alone = Assert.IsType<IlStaticCall>(IlShape.Returned(BodyOf(WithMembers(run), "Run"))).Callee;
-        var among = Assert.IsType<IlStaticCall>(IlShape.Returned(BodyOf(WithMembers("static float F(float v) { return v; } static int F(int a, int b) { return a; } " + run), "Run"))).Callee;
+        var aloneExport = Exported(WithMembers(run));
+        var amongExport = Exported(WithMembers("static float F(float v) { return v; } static int F(int a, int b) { return a; } " + run));
+        var alone = Assert.IsType<IlStaticCall>(IlShape.Returned(MethodOf(aloneExport, "P", "Run").Body!)).Callee;
+        var among = Assert.IsType<IlStaticCall>(IlShape.Returned(MethodOf(amongExport, "P", "Run").Body!)).Callee;
         foreach (var callee in new[] { alone, among })
         {
-            Assert.Equal(IlRefKind.Method, callee.Kind);
-            Assert.Equal("P", callee.Type!.Name);
-            Assert.Equal("F", callee.Member!.Name);
-            Assert.Equal([TypeKind.Int], callee.Member.Params!.Select(p => p.Type.Kind));
+            Assert.Equal(EntityKind.Method, callee.Kind);
+            Assert.Equal("P", callee.Owner!.DeclaredName);
+            Assert.Equal("F", callee.DeclaredName);
+            Assert.Single(callee.Params);
         }
-        Assert.Equal(alone.Member!.Id!.Hash, among.Member!.Id!.Hash);
-        Assert.Equal(alone.Full, among.Full);
-        Assert.Equal(Names.CMethod(alone.Owner, alone.Name), Names.CMethod(among.Owner, among.Name));
+        Assert.Equal(alone.Hash, among.Hash);
+        Assert.Equal(aloneExport.Labels.Full(alone), amongExport.Labels.Full(among));
+        Assert.Equal(Names.CMethod(aloneExport.Labels.Owner(alone), aloneExport.Labels.Name(alone)), Names.CMethod(amongExport.Labels.Owner(among), amongExport.Labels.Name(among)));
         // The other methods of the name have names of their own
-        var other = Assert.IsType<IlStaticCall>(IlShape.Returned(BodyOf(WithMembers("static int F(float v) { return 2; } static int F(int v) { return v; } public static int Run() { return F(1f); } public static void Main() { }"), "Run"))).Callee;
-        Assert.NotEqual(alone.Full, other.Full);
-        Assert.NotEqual(alone.Member.Id.Hash, other.Member!.Id!.Hash);
+        var otherExport = Exported(WithMembers("static int F(float v) { return 2; } static int F(int v) { return v; } public static int Run() { return F(1f); } public static void Main() { }"));
+        var other = Assert.IsType<IlStaticCall>(IlShape.Returned(MethodOf(otherExport, "P", "Run").Body!)).Callee;
+        Assert.NotEqual(aloneExport.Labels.Full(alone), otherExport.Labels.Full(other));
+        Assert.NotEqual(alone.Hash, other.Hash);
     }
 
-    // A field, an accessor and a constructor are named by the symbol of the member and its role
+    // A field, an accessor and a constructor are named by the identity of the member and its role, and the export names them the same
     [Fact]
     public void AMemberOfAType_IsNamedByItsSymbolAndItsRole()
     {
@@ -968,24 +974,25 @@ public class BoundTreeTests
             + " public static class P { public static int Read(Box b) { return b.F; } public static int ReadAgain(Box b) { return b.F; } public static int Get(Box b) { return b.Value; } public static void Set(Box b) { b.Value = 1; }"
             + " public static Box Make() { return new Box(2); } public static void Main() { } }";
         var export = Exported(program);
+        var box = export.Classes.Single(c => export.Labels.Name(c.Id) == "Box");
         var field = Assert.IsType<IlField>(IlShape.Returned(MethodOf(export, "P", "Read").Body!)).Field;
-        Assert.Equal(IlRefKind.Field, field.Kind);
-        Assert.Equal(SymKind.Field, field.Member!.Kind);
-        Assert.Equal("F", field.Member.Name);
-        Assert.Equal("Box", field.Type!.Name);
+        Assert.Equal(EntityKind.Field, field.Kind);
+        Assert.Same(box.Fields.Single(f => export.Labels.Name(f.Id) == "F").Id, field);
         var getter = Assert.IsType<IlInvoke>(IlShape.Returned(MethodOf(export, "P", "Get").Body!)).Method;
-        Assert.Equal(IlRefKind.Getter, getter.Kind);
-        Assert.Equal(SymKind.Property, getter.Member!.Kind);
-        Assert.Equal("Value", getter.Member.Name);
+        Assert.Equal(EntityKind.Getter, getter.Kind);
+        Assert.Equal("Value", getter.Owner!.DeclaredName);
+        Assert.Contains(box.Methods, m => m.Id == getter);
         var setter = Assert.IsType<IlInvoke>(Assert.IsType<IlCallStat>(MethodOf(export, "P", "Set").Body!.Stats.Single()).Call).Method;
-        Assert.Equal(IlRefKind.Setter, setter.Kind);
-        Assert.Same(getter.Member, setter.Member);
+        Assert.Equal(EntityKind.Setter, setter.Kind);
+        Assert.Same(getter.Owner, setter.Owner);
         var ctor = Assert.IsType<IlNewObj>(IlShape.Returned(MethodOf(export, "P", "Make").Body!)).Ctor;
-        Assert.Equal(IlRefKind.Constructor, ctor.Kind);
-        Assert.Equal(SymKind.Ctor, ctor.Member!.Kind);
-        Assert.Equal(1, ctor.Member.ParamCount);
-        // An entity has one reference, wherever it is named
+        Assert.Equal(EntityKind.Constructor, ctor.Kind);
+        Assert.Single(ctor.Params);
+        Assert.Contains(box.Ctors, k => k.Id == ctor);
+        // An entity has one identity, wherever it is named, and its label is the text a backend writes
         Assert.Same(field, Assert.IsType<IlField>(IlShape.Returned(MethodOf(export, "P", "ReadAgain").Body!)).Field);
+        Assert.Equal("Box", export.Labels.Owner(field));
+        Assert.Equal("get_Value", export.Labels.Name(getter));
     }
 
     // A tuple is a value of the library's ValueTuple: a program compiled without the library is refused where the tuple is written
@@ -1100,9 +1107,9 @@ public class BoundTreeTests
                 public static class Host { public static int Count; public static void Size(Tex t, out int n) { n = 0; } }
                 """]);
         Assert.Empty(export.Diagnostics);
-        var body = IlNodes.Dump(MethodOf(export, "P", "F").Body);
+        var body = IlNodes.Dump(MethodOf(export, "P", "F").Body, export.Labels);
         Assert.Equal("{ IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"t\")), \"width\"), IlVar(\"<t0>\")); IlLocal(\"c\", IlStructCopy(IlBin(AddNum, IlStructCopy(IlVar(\"a\"), False), IlStructCopy(IlVar(\"b\"), False)), False), \"Vec\"); IlLocal(\"n\", null, \"int\"); IlCallOut([IlVar(\"n\")], IlHostCall(\"host.size\", [IlVar(\"t\")])); IlTemp(\"<t2>\", IlField(IlNonNull(IlVar(\"t\")), \"width\"), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"<t3>\", IlInvoke(IlNonNull(IlVar(\"t\")), \"area\", [IlVar(\"<t1>\")]), \"int\"); IlTemp(\"<t4>\", IlHostValue(\"host.count\"), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlBin(AddNum, IlVar(\"<t2>\"), IlVar(\"<t3>\")), IlVar(\"<t4>\")), IlField(IlVar(\"c\"), \"x\")), IlVar(\"n\"))) }", body);
-        Assert.Equal("{ IlLocal(\"<p0>\", IlNewObj(\"Tex\", [], \"new\"), \"Tex\"); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"<p0>\")), \"width\"), IlVar(\"<t0>\")); IlReturn(IlVar(\"<p0>\")) }", IlNodes.Dump(MethodOf(export, "P", "Made").Body));
+        Assert.Equal("{ IlLocal(\"<p0>\", IlNewObj(\"Tex\", [], \"new\"), \"Tex\"); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlField(IlNonNull(IlVar(\"<p0>\")), \"width\"), IlVar(\"<t0>\")); IlReturn(IlVar(\"<p0>\")) }", IlNodes.Dump(MethodOf(export, "P", "Made").Body, export.Labels));
     }
 
     // A static method the host declares is called by its name on the host
@@ -1116,8 +1123,8 @@ public class BoundTreeTests
         {
             foreach (var m in c.Methods)
             {
-                if (c.Name != "P" || m.Name != "F") continue;
-                Assert.Equal("{ IlCallStat(IlHostCall(\"host.say\", [IlVar(\"p\")])); IlTemp(\"<t3>\", IlHostCall(\"host.read\", [IlVar(\"p\")]), \"string\"); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"<t2>\", IlHostCall(\"host.count\", [IlVar(\"<t0>\"), IlVar(\"<t1>\")]), \"int\"); IlReturn(IlBin(Concat, IlBin(Coalesce, IlVar(\"<t3>\"), IlLit(String, \"\")), IlCall(\"IntToString\", [IlVar(\"<t2>\")]))) }", IlNodes.Dump(m.Body));
+                if (export.Labels.Name(c.Id) != "P" || export.Labels.Name(m.Id) != "F") continue;
+                Assert.Equal("{ IlCallStat(IlHostCall(\"host.say\", [IlVar(\"p\")])); IlTemp(\"<t3>\", IlHostCall(\"host.read\", [IlVar(\"p\")]), \"string\"); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg\", []), \"int\"); IlTemp(\"<t2>\", IlHostCall(\"host.count\", [IlVar(\"<t0>\"), IlVar(\"<t1>\")]), \"int\"); IlReturn(IlBin(Concat, IlBin(Coalesce, IlVar(\"<t3>\"), IlLit(String, \"\")), IlCall(\"IntToString\", [IlVar(\"<t2>\")]))) }", IlNodes.Dump(m.Body, export.Labels));
             }
         }
     }
@@ -1389,21 +1396,21 @@ public class BoundTreeTests
     {
         var export = Exported(Kinds);
         AssertEveryBodyHasIl(export);
-        var c = export.Classes.Single(x => x.Name == "C");
+        var c = export.Classes.Single(x => export.Labels.Name(x.Id) == "C");
         // The initial values of Count, Items, Inc, Name and Next
         Assert.Equal(5, c.Fields.Count(f => f.Init != null));
         // The default values of k, s and c
-        Assert.Equal(3, c.Methods.Single(m => m.CsName == "Sum").ParameterDefaults.Count(d => d != null));
+        Assert.Equal(3, c.Methods.Single(m => export.Labels.ShortName(m.Id) == "Sum").ParameterDefaults.Count(d => d != null));
     }
 
     private static ExMethod MethodOf(ExportResult export, string type, string name)
     {
         foreach (var c in export.Classes)
         {
-            if (c.Name != type) continue;
+            if (export.Labels.Name(c.Id) != type) continue;
             foreach (var m in c.Methods)
             {
-                if (m.CsName == name || m.Name == name) return m;
+                if (export.Labels.ShortName(m.Id) == name || export.Labels.Name(m.Id) == name) return m;
             }
         }
         throw new Xunit.Sdk.XunitException("no method " + name);
@@ -1414,16 +1421,16 @@ public class BoundTreeTests
     public void ABodyThatIsOneExpression_IsAReturnOrAStatement()
     {
         var export = Exported(Kinds);
-        Assert.Equal("{ IlReturn(IlBin(Mul, IlField(IlVar(\"<this>\"), \"A\"), IlLit(Int, 2))) }", IlNodes.Dump(MethodOf(export, "C", "get_Twice").Body));
-        Assert.Equal("{ IlTemp(\"<t0>\", IlField(IlVar(\"<this>\"), \"A\"), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"<t0>\"), IlVar(\"<t1>\"))) }", IlNodes.Dump(MethodOf(export, "C", "get_Prop").Body));
-        Assert.Equal("{ IlAssign(IlField(IlVar(\"<this>\"), \"A\"), IlVar(\"value\")) }", IlNodes.Dump(MethodOf(export, "C", "set_Prop").Body));
-        Assert.Equal("{ IlAssign(IlField(IlVar(\"<this>\"), \"A\"), IlBin(AddNum, IlField(IlVar(\"<this>\"), \"A\"), IlLit(Int, 1))) }", IlNodes.Dump(MethodOf(export, "C", "Bump").Body));
-        Assert.Equal("{ IlCallStat(IlInvoke(IlVar(\"<this>\"), \"Bump()\", [])) }", IlNodes.Dump(MethodOf(export, "C", "Call").Body));
-        Assert.Equal("{ IlLocal(\"<t0>\", null, \"bool\"); IlCallOut([IlVar(\"<t0>\"), IlVar(\"n\")], IlCall(\"IntTryParse\", [IlVar(\"s\"), IlLit(Int, 0)])); IlReturn(IlBin(And, IlVar(\"<t0>\"), IlBin(Gt, IlVar(\"n\"), IlField(IlVar(\"<this>\"), \"A\")))) }", IlNodes.Dump(MethodOf(export, "C", "Try").Body));
-        Assert.Equal("{ IlAssign(IlVar(\"n\"), IlField(IlVar(\"<this>\"), \"A\")) }", IlNodes.Dump(MethodOf(export, "C", "Give").Body));
+        Assert.Equal("{ IlReturn(IlBin(Mul, IlField(IlVar(\"<this>\"), \"A\"), IlLit(Int, 2))) }", IlNodes.Dump(MethodOf(export, "C", "get_Twice").Body, export.Labels));
+        Assert.Equal("{ IlTemp(\"<t0>\", IlField(IlVar(\"<this>\"), \"A\"), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"<t0>\"), IlVar(\"<t1>\"))) }", IlNodes.Dump(MethodOf(export, "C", "get_Prop").Body, export.Labels));
+        Assert.Equal("{ IlAssign(IlField(IlVar(\"<this>\"), \"A\"), IlVar(\"value\")) }", IlNodes.Dump(MethodOf(export, "C", "set_Prop").Body, export.Labels));
+        Assert.Equal("{ IlAssign(IlField(IlVar(\"<this>\"), \"A\"), IlBin(AddNum, IlField(IlVar(\"<this>\"), \"A\"), IlLit(Int, 1))) }", IlNodes.Dump(MethodOf(export, "C", "Bump").Body, export.Labels));
+        Assert.Equal("{ IlCallStat(IlInvoke(IlVar(\"<this>\"), \"Bump()\", [])) }", IlNodes.Dump(MethodOf(export, "C", "Call").Body, export.Labels));
+        Assert.Equal("{ IlLocal(\"<t0>\", null, \"bool\"); IlCallOut([IlVar(\"<t0>\"), IlVar(\"n\")], IlCall(\"IntTryParse\", [IlVar(\"s\"), IlLit(Int, 0)])); IlReturn(IlBin(And, IlVar(\"<t0>\"), IlBin(Gt, IlVar(\"n\"), IlField(IlVar(\"<this>\"), \"A\")))) }", IlNodes.Dump(MethodOf(export, "C", "Try").Body, export.Labels));
+        Assert.Equal("{ IlAssign(IlVar(\"n\"), IlField(IlVar(\"<this>\"), \"A\")) }", IlNodes.Dump(MethodOf(export, "C", "Give").Body, export.Labels));
         foreach (var c in export.Classes)
         {
-            if (c.Name == "C") Assert.Equal("{ IlAssign(IlField(IlVar(\"<this>\"), \"A\"), IlVar(\"x\")) }", IlNodes.Dump(c.Ctors[0].Body));
+            if (export.Labels.Name(c.Id) == "C") Assert.Equal("{ IlAssign(IlField(IlVar(\"<this>\"), \"A\"), IlVar(\"x\")) }", IlNodes.Dump(c.Ctors[0].Body, export.Labels));
         }
     }
 
@@ -1435,8 +1442,8 @@ public class BoundTreeTests
         var inits = new Dictionary<string, string>();
         foreach (var c in export.Classes)
         {
-            if (c.Name != "C") continue;
-            foreach (var f in c.Fields) inits[f.Name] = f.Init != null ? IlNodes.Dump(f.Init) : "";
+            if (export.Labels.Name(c.Id) != "C") continue;
+            foreach (var f in c.Fields) inits[export.Labels.Name(f.Id)] = f.Init != null ? IlNodes.Dump(f.Init, export.Labels) : "";
         }
         Assert.Equal("{ IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlVar(\"<t0>\"), IlVar(\"<t1>\"))) }", inits["Count"]);
         Assert.Equal("{ IlLocal(\"<p0>\", IlNewList(\"int\"), \"System.Collections.Generic.List<int>\"); IlCallStat(IlCall(\"ListAdd\", [IlVar(\"<p0>\"), IlLit(Int, 1)])); IlCallStat(IlCall(\"ListAdd\", [IlVar(\"<p0>\"), IlLit(Int, 2)])); IlReturn(IlVar(\"<p0>\")) }", inits["Items"]);
@@ -1445,7 +1452,7 @@ public class BoundTreeTests
         Assert.Equal("{ IlReturn(IlLit(Null, null)) }", inits["Next"]);
         Assert.Equal("", inits["A"]);
         var defaults = MethodOf(export, "C", "Sum").ParameterDefaults;
-        Assert.Equal(["IlLit(Int, 5)", "IlLit(Null, null)", "IlLit(Null, null)"], defaults.Select(d => IlNodes.Dump(d!)).ToList());
+        Assert.Equal(["IlLit(Int, 5)", "IlLit(Null, null)", "IlLit(Null, null)"], defaults.Select(d => IlNodes.Dump(d!, export.Labels)).ToList());
     }
 
     // The top-level statements are one body
@@ -1459,7 +1466,7 @@ public class BoundTreeTests
             Console.WriteLine(x + twice(Q.Arg()));
             public static class Q { public static int Arg() { return 1; } }
             """);
-        InOrder(IlNodes.Dump(MethodOf(export, "TopLevel", "Main").Body), "IlCellLocal(\"x\", IlStaticCall(\"Q\", \"Arg()\", [])", "IlLocal(\"twice\", IlMakeClosure(IlLifted([\"v\"]", "IlDynCall(IlNonNull(IlVar(\"twice\"))");
+        InOrder(IlNodes.Dump(MethodOf(export, "TopLevel", "Main").Body, export.Labels), "IlCellLocal(\"x\", IlStaticCall(\"Q\", \"Arg()\", [])", "IlLocal(\"twice\", IlMakeClosure(IlLifted([\"v\"]", "IlDynCall(IlNonNull(IlVar(\"twice\"))");
     }
 
     // ---- Structs: places, copies, and the order of the operands of a place ----
@@ -1598,7 +1605,8 @@ public class BoundTreeTests
 
     private static string GenericBody(string type, string method)
     {
-        return IlNodes.Dump(MethodOf(Exported(Generics), type, method).Body);
+        var export = Exported(Generics);
+        return IlNodes.Dump(MethodOf(export, type, method).Body, export.Labels);
     }
 
     [Fact]
@@ -1629,14 +1637,14 @@ public class BoundTreeTests
                 public static void Use(Box<int> b, int[] a, Box<string> s, string[] t) { P.Store(b, a, 1); P.Store(s, t, "x"); P.Make<Thing>(); b.Show(); s.Show(); }
             }
             """);
-        Assert.Contains("IlReturn(IlNewObj(\"Thing\", [], \"new\"))", IlNodes.Dump(MethodOf(export, "P", "Make").Body));
-        InOrder(IlNodes.Dump(MethodOf(export, "P", "Store<int>(Box<int>,int[],int)").Body), "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlVar(\"v\"))",
+        Assert.Contains("IlReturn(IlNewObj(\"Thing\", [], \"new\"))", IlNodes.Dump(MethodOf(export, "P", "Make").Body, export.Labels));
+        InOrder(IlNodes.Dump(MethodOf(export, "P", "Store<int>(Box<int>,int[],int)").Body, export.Labels), "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlVar(\"v\"))",
             "IlAssign(IlIndex(IlVar(\"a\"), IlLit(Int, 0)), IlVar(\"v\"))",
             "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlLit(Int, 0))");
-        Assert.Contains("IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlLit(Null, null))", IlNodes.Dump(MethodOf(export, "P", "Store<string>(Box<string>,string[],string)").Body));
-        Assert.Contains("IlCall(\"IntToString\", [IlField(IlVar(\"<this>\"), \"Value\")])", IlNodes.Dump(MethodOf(export, "Box<int>", "Show").Body));
+        Assert.Contains("IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlLit(Null, null))", IlNodes.Dump(MethodOf(export, "P", "Store<string>(Box<string>,string[],string)").Body, export.Labels));
+        Assert.Contains("IlCall(\"IntToString\", [IlField(IlVar(\"<this>\"), \"Value\")])", IlNodes.Dump(MethodOf(export, "Box<int>", "Show").Body, export.Labels));
         // A string is its own text, and the concatenation takes a null one as the empty text
-        Assert.Contains("IlReturn(IlBin(Concat, IlLit(String, \"\"), IlField(IlVar(\"<this>\"), \"Value\")))", IlNodes.Dump(MethodOf(export, "Box<string>", "Show").Body));
+        Assert.Contains("IlReturn(IlBin(Concat, IlLit(String, \"\"), IlField(IlVar(\"<this>\"), \"Value\")))", IlNodes.Dump(MethodOf(export, "Box<string>", "Show").Body, export.Labels));
     }
 
     // The same closed type is one type however the program names it, and a generic that nothing closes has no IL
@@ -1656,8 +1664,8 @@ public class BoundTreeTests
             }
             """);
         var names = new List<string>();
-        foreach (var c in export.Classes) names.Add(c.Name);
-        foreach (var st in export.Structs) names.Add(st.Name);
+        foreach (var c in export.Classes) names.Add(export.Labels.Name(c.Id));
+        foreach (var st in export.Structs) names.Add(export.Labels.Name(st.Id));
         Assert.Equal(1, names.Count(n => n == "Box<int>"));
         Assert.Contains("System.ValueTuple<int,Box<int>>", names);
         Assert.DoesNotContain(names, n => n.StartsWith("Unused") || n == "Box");

@@ -20,12 +20,13 @@ public sealed class ReloadStatic
         InitHash = initHash;
     }
 
-    public ReloadStatic(ExField f)
+    // labels are those of the export f is in: a reload compares the entries of two exports, and each has the text of its own
+    public ReloadStatic(ExField f, Labels labels)
     {
-        Name = f.Name;
-        Type = f.Type.Text;
+        Name = labels.Name(f.Id);
+        Type = IlType.Text(f.Type, labels);
         InitHash = f.InitHash;
-        Reads = f.Reads;
+        foreach (var r in f.Reads) Reads.Add(labels.Owner(r) + "\n" + labels.Name(r));
     }
 }
 
@@ -177,28 +178,29 @@ public static class ReloadRules
     // Types in the IL metadata (excluding --ref classes, which are host types, and interfaces, which have no state)
     public static List<ReloadType> TypesOf(ExportResult export)
     {
+        var labels = export.Labels;
         var types = new List<ReloadType>();
         foreach (var c in export.Classes)
         {
             if (c.IsExternal || c.IsInterface) continue;
-            var t = new ReloadType(c.Name, c.IsRecord ? "record" : "class");
-            t.BaseName = c.BaseName != null ? c.BaseName : "";
+            var t = new ReloadType(labels.Name(c.Id), c.IsRecord ? "record" : "class");
+            t.BaseName = c.Base != null ? labels.Name(c.Base) : "";
             foreach (var f in c.Fields)
             {
-                if (f.IsStatic) t.Statics.Add(new ReloadStatic(f));
-                else t.InstanceFields.Add(new ReloadStatic(f));
+                if (f.IsStatic) t.Statics.Add(new ReloadStatic(f, labels));
+                else t.InstanceFields.Add(new ReloadStatic(f, labels));
             }
             types.Add(t);
         }
         foreach (var s in export.Structs)
         {
-            var t = new ReloadType(s.Name, "struct");
-            foreach (var f in s.StaticFields) t.Statics.Add(new ReloadStatic(f));
+            var t = new ReloadType(labels.Name(s.Id), "struct");
+            foreach (var f in s.StaticFields) t.Statics.Add(new ReloadStatic(f, labels));
             types.Add(t);
         }
         foreach (var e in export.EnumTypes)
         {
-            var t = new ReloadType(e.Name, "enum");
+            var t = new ReloadType(labels.Name(e.Id), "enum");
             foreach (var n in e.MemberNames) t.EnumMemberNames.Add(n);
             foreach (var v in e.MemberValues) t.EnumMemberValues.Add(v);
             types.Add(t);

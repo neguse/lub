@@ -156,4 +156,4 @@ public static class Equality
 }
 
 // A member of a value an equality member compares: the field (an auto property is its field, the parameter of a positional record its property) and its type
-public sealed record EqualityMember(IlRef Field, TypeSym Type);
+public sealed record EqualityMember(EntityId Field, TypeSym Type);

@@ -11,27 +11,37 @@ public sealed class IlOrderCheck
 {
     private string _where = "";
     private List<string> _found = new List<string>();
+    // The labels of the program, for the text of what is found
+    private readonly Labels _labels;
+
+    private IlOrderCheck(Labels labels)
+    {
+        _labels = labels;
+    }
 
     /// <summary>決まりに合わない所の説明を found に足す。</summary>
     public static void Check(ExportResult program, List<string> found)
     {
-        var check = new IlOrderCheck();
+        var l = program.Labels;
+        var check = new IlOrderCheck(l);
         foreach (var c in program.Classes)
         {
-            foreach (var f in c.Fields) check.Body(f.Init, c.Name + "." + f.Name, found);
-            foreach (var m in c.Methods) check.Method(m.Body, m.ParameterDefaults, c.Name + "." + m.Name, found);
+            var owner = l.Name(c.Id) + ".";
+            foreach (var f in c.Fields) check.Body(f.Init, owner + l.Name(f.Id), found);
+            foreach (var m in c.Methods) check.Method(m.Body, m.ParameterDefaults, owner + l.Name(m.Id), found);
             foreach (var k in c.Ctors)
             {
-                check.Method(k.Body, k.ParameterDefaults, c.Name + "." + k.Name, found);
-                foreach (var a in k.BaseArgs) check.Body(a, c.Name + "." + k.Name, found);
+                check.Method(k.Body, k.ParameterDefaults, owner + l.Name(k.Id), found);
+                foreach (var a in k.BaseArgs) check.Body(a, owner + l.Name(k.Id), found);
             }
         }
         foreach (var s in program.Structs)
         {
-            foreach (var f in s.Fields) check.Body(f.Init, s.Name + "." + f.Name, found);
-            foreach (var f in s.StaticFields) check.Body(f.Init, s.Name + "." + f.Name, found);
-            foreach (var m in s.Methods) check.Method(m.Body, m.ParameterDefaults, s.Name + "." + m.Name, found);
-            foreach (var k in s.Ctors) check.Method(k.Body, k.ParameterDefaults, s.Name + "." + k.Name, found);
+            var owner = l.Name(s.Id) + ".";
+            foreach (var f in s.Fields) check.Body(f.Init, owner + l.Name(f.Id), found);
+            foreach (var f in s.StaticFields) check.Body(f.Init, owner + l.Name(f.Id), found);
+            foreach (var m in s.Methods) check.Method(m.Body, m.ParameterDefaults, owner + l.Name(m.Id), found);
+            foreach (var k in s.Ctors) check.Method(k.Body, k.ParameterDefaults, owner + l.Name(k.Id), found);
         }
     }
 
@@ -84,7 +94,7 @@ public sealed class IlOrderCheck
             case IlCallOut call:
                 foreach (var target in call.Targets)
                 {
-                    if (!(target is IlVar || target is IlCellVar)) _found.Add(_where + ": a call writes a place that is not a local: " + IlNodes.Dump(s));
+                    if (!(target is IlVar || target is IlCellVar)) _found.Add(_where + ": a call writes a place that is not a local: " + IlNodes.Dump(s, _labels));
                 }
                 Whole(call.Call, s);
                 return;
@@ -191,7 +201,7 @@ public sealed class IlOrderCheck
         }
         if (IsOperation(e))
         {
-            _found.Add(_where + ": an operation is not the whole value of a statement: " + IlNodes.Dump(e) + " in " + IlNodes.Dump(at));
+            _found.Add(_where + ": an operation is not the whole value of a statement: " + IlNodes.Dump(e, _labels) + " in " + IlNodes.Dump(at, _labels));
             return;
         }
         foreach (var x in IlTyped.Children(e)) Operand(x, at);
@@ -262,9 +272,9 @@ public sealed class IlOrderCheck
             // A number taken out of an object, and a reference as a narrower type, fault on another type
             case IlNumericConvert convert: return convert.Unbox;
             case IlRefCast: return true;
-            // The zero value of a struct is a value
+            // The zero value of a struct is a value. A new struct is only its zero value: the constructors of a struct are functions (IlStaticCall)
             case IlNewObj made:
-                return !(made.Ctor.Name == Names.New && IsStruct(made.Ty));
+                return !IsStruct(made.Ty);
             case IlStaticCall:
                 return true;
             // A built-in operation is one when its row says so (BuiltinTable)

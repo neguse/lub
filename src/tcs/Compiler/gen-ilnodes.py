@@ -73,11 +73,11 @@ def dump_expr(typ, f):
     b = base(typ)
     v = f'n.{f}'
     if b in NODE:
-        return f'Dump({v})'
+        return f'Dump({v}, labels)'
     if b == 'string':
         return f'Str({v})'
     if b == 'IlType':
-        return f'TypeStr({v})'
+        return f'TypeStr({v}, labels)'
     if b == 'bool':
         return f'({v} ? "True" : "False")'
     if b == 'int':
@@ -86,20 +86,20 @@ def dump_expr(typ, f):
         return f'IlLiterals.FormatDoubleOfFloat({v})'
     if b == 'IlLabel':
         return f'("L" + {v}.Number)'
-    if b == 'IlRef':
-        return f'Str({v}.Name)'
+    if b == 'EntityId':
+        return f'Name({v}, labels)'
     if b == 'BuiltinOp':
         return f'Str(BuiltinTable.Row({v}).Name)'
     if b in enums:
         return f'{b}Name({v})'
     if b in ('List<IlExpr>', 'List<IlStat>'):
-        return f'Nodes({v})'
+        return f'Nodes({v}, labels)'
     if b == 'List<string>':
         return f'Strs({v})'
     if b == 'List<string?>':
         return f'NullableStrs({v})'
     if b == 'List<IlArm>':
-        return f'Arms({v})'
+        return f'Arms({v}, labels)'
     raise SystemExit(f'unknown field type {typ} {f}')
 
 
@@ -165,7 +165,8 @@ for name, fields in records:
 lines.append('        return "?";')
 lines.append('    }')
 lines.append('')
-lines.append('    public static string Dump(object? node)')
+lines.append('    /// <summary>node の診断用の text。entity は labels の text (label) で書く。</summary>')
+lines.append('    public static string Dump(object? node, Labels labels)')
 lines.append('    {')
 lines.append('        if (node == null) return "null";')
 for name, fields in records:
@@ -179,21 +180,21 @@ for name, fields in records:
         lines.append('            return "IlLit(" + IlLitKindName(n.Kind) + ", " + IlLiterals.Display(n) + ")";')
     elif name == 'IlBlock':
         lines.append('            var stats = new List<string>();')
-        lines.append('            foreach (var s in n.Stats) stats.Add(Dump(s));')
+        lines.append('            foreach (var s in n.Stats) stats.Add(Dump(s, labels));')
         lines.append('            return "{ " + string.Join("; ", stats) + " }";')
     elif name == 'IlNewObj':
         # The type, the arguments, the constructor
-        lines.append('            return "IlNewObj(" + Str(n.Ctor.Owner) + ", " + Nodes(n.Args) + ", " + Str(n.Ctor.Name) + ")";')
+        lines.append('            return "IlNewObj(" + Owner(n.Ctor, labels) + ", " + Nodes(n.Args, labels) + ", " + Name(n.Ctor, labels) + ")";')
     else:
         texts = []
         for t, f in fields:
-            how = REF_TEXT.get(name) if base(t) == 'IlRef' else None
+            how = REF_TEXT.get(name) if base(t) == 'EntityId' else None
             if how == 'pair':
-                texts.append(f'Str(n.{f}.Owner) + ", " + Str(n.{f}.Name)')
+                texts.append(f'Owner(n.{f}, labels) + ", " + Name(n.{f}, labels)')
             elif how == 'full':
-                texts.append(f'Str(n.{f}.Full)')
+                texts.append(f'Full(n.{f}, labels)')
             elif how == 'owner':
-                texts.append(f'Str(n.{f}.Owner)')
+                texts.append(f'Owner(n.{f}, labels)')
             else:
                 texts.append(dump_expr(t, f))
         parts = ' + ", " + '.join(texts) if texts else '""'
@@ -204,8 +205,15 @@ lines.append('    }')
 lines.append('')
 lines.append('    private static string Str(string? s) => s == null ? "null" : "\\"" + s + "\\"";')
 lines.append('')
-lines.append('    // A type is written as its display name')
-lines.append('    private static string TypeStr(IlType? t) => t == null ? "null" : Str(t.Text);')
+lines.append('    // A type is written as C# shows it (IlType.Text)')
+lines.append('    private static string TypeStr(IlType? t, Labels labels) => t == null ? "null" : Str(IlType.Text(t, labels));')
+lines.append('')
+lines.append('    // An entity is written by its label (the name of its entry, its owner)')
+lines.append('    private static string Name(EntityId id, Labels labels) => Str(labels.Name(id));')
+lines.append('')
+lines.append('    private static string Owner(EntityId id, Labels labels) => Str(labels.Owner(id));')
+lines.append('')
+lines.append('    private static string Full(EntityId id, Labels labels) => Str(labels.Full(id));')
 lines.append('')
 for name, elem in (('Strs', 'string'), ('NullableStrs', 'string?')):
     lines.append(f'    private static string {name}(List<{elem}> items)')
@@ -216,18 +224,18 @@ for name, elem in (('Strs', 'string'), ('NullableStrs', 'string?')):
     lines.append('    }')
     lines.append('')
 for kind in ('IlExpr', 'IlStat'):
-    lines.append(f'    private static string Nodes(List<{kind}> items)')
+    lines.append(f'    private static string Nodes(List<{kind}> items, Labels labels)')
     lines.append('    {')
     lines.append('        var parts = new List<string>();')
-    lines.append('        foreach (var x in items) parts.Add(Dump(x));')
+    lines.append('        foreach (var x in items) parts.Add(Dump(x, labels));')
     lines.append('        return "[" + string.Join(", ", parts) + "]";')
     lines.append('    }')
     lines.append('')
 lines.append('    // In the C# version, if arms and with overrides are tuples')
-lines.append('    private static string Arms(List<IlArm> items)')
+lines.append('    private static string Arms(List<IlArm> items, Labels labels)')
 lines.append('    {')
 lines.append('        var parts = new List<string>();')
-lines.append('        foreach (var x in items) parts.Add("(" + Dump(x.Cond) + ", " + Dump(x.Body) + ")");')
+lines.append('        foreach (var x in items) parts.Add("(" + Dump(x.Cond, labels) + ", " + Dump(x.Body, labels) + ")");')
 lines.append('        return "[" + string.Join(", ", parts) + "]";')
 lines.append('    }')
 lines.append('')
@@ -248,7 +256,7 @@ lines.append('}')
 PART_CHILDREN = {'IlArm': 2}
 SCALAR = {
     'string': 'Str({})', 'int': '_h.Int({})', 'float': '_h.Float({})', 'bool': '_h.Int({} ? 1 : 0)',
-    'IlType': 'Type({})', 'IlType?': 'Type({})', 'IlRef': 'Ref({})', 'IlLabel': 'Label({})', 'IlPos?': 'Pos({})',
+    'IlType': 'Type({})', 'IlType?': 'Type({})', 'EntityId': '_h.Hash({}.Hash)', 'IlLabel': 'Label({})', 'IlPos?': 'Pos({})',
     'List<string>': 'Strs({})', 'List<string?>': 'NullableStrs({})',
     # The operation of a built-in call: its number in the table (BuiltinTable.cs), which the table's hash pins
     'BuiltinOp': '_h.Int((int){})',
@@ -277,7 +285,7 @@ names = list(all_fields)
 lines.append('')
 lines.append('/// <summary>')
 lines.append('/// IL の木の hash。node ごとに record の番号と member を入れ、子は IlNodes.Each の順に続けて入れるので、hash が等しい 2 つの木は同じ木である。')
-lines.append('/// 型は表示の text、entity の参照は identity (組み込みの member は持ち主と名前)、label は木の中で初めて現れた順の番号、位置は body の先頭 (anchor) からの byte 数で入れる。')
+lines.append('/// 型は形 (kind、宣言の identity、型の引数)、entity の参照は identity、label は木の中で初めて現れた順の番号、位置は body の先頭 (anchor) からの byte 数で入れる。')
 lines.append('/// 1 つの木は Tree で入れる。木を歩く pass は、歩くときに node ごとに Members を呼んでもよい (IlNodes.Each の順に歩くなら Tree と同じ hash になる)。')
 lines.append('/// </summary>')
 lines.append('public sealed class IlHash')
@@ -322,7 +330,7 @@ for name in common_first(names):
     lines.append('        }')
 lines.append('    }')
 lines.append('''
-    // A type is its kind and its text, which names it whole
+    // A type is its shape: its kind, the identity of its declaration, whether it is an annotation, and the types it is made of
     private void Type(IlType? t)
     {
         if (t == null)
@@ -331,28 +339,11 @@ lines.append('''
             return;
         }
         _h.Int((int)t.Kind);
-        Str(t.Text);
-    }
-
-    // A reference is what it names in which role: the identity of the member or of the type; a member of a built-in type is its owner and its name
-    private void Ref(IlRef r)
-    {
-        _h.Int((int)r.Kind);
-        if (r.Member != null && r.Member.Id != null)
-        {
-            _h.Int(1);
-            _h.Hash(r.Member.Id.Hash);
-            return;
-        }
-        if (r.Member == null && r.Type != null)
-        {
-            _h.Int(2);
-            _h.Hash(r.Type.Id.Hash);
-            return;
-        }
-        _h.Int(3);
-        Str(r.Owner);
-        Str(r.Name);
+        if (t.Def != null) _h.Hash(t.Def.Hash);
+        _h.Int(t.IsAnnotation ? 1 : 0);
+        _h.Int(t.Args.Count);
+        foreach (var a in t.Args) Type(a);
+        Type(t.Ret);
     }
 
     private void Label(IlLabel label)

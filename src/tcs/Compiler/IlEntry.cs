@@ -9,16 +9,22 @@ public static class IlEntry
     {
         error = "";
         // The Main of the top-level statements returns int when a statement returns a value. The value is not passed on
-        if (program.TopLevelClass != "" && (requested == "" || requested == program.TopLevelClass)) return program.TopLevelClass;
+        var labels = program.Labels;
+        if (program.TopLevel != null)
+        {
+            var top = labels.Name(program.TopLevel);
+            if (requested == "" || requested == top) return top;
+        }
         string found = "";
         int count = 0;
         foreach (var c in program.Classes)
         {
-            if (requested != "" && c.Name != requested) continue;
+            var name = labels.Name(c.Id);
+            if (requested != "" && name != requested) continue;
             foreach (var m in c.Methods)
             {
-                if (m.Name != "Main()" || !m.IsStatic || m.Parameters.Count != 0 || m.ReturnType.Kind != IlTypeKind.Void) continue;
-                found = c.Name;
+                if (labels.Name(m.Id) != "Main()" || !m.IsStatic || m.Parameters.Count != 0 || m.ReturnType.Kind != IlTypeKind.Void) continue;
+                found = name;
                 count++;
             }
         }

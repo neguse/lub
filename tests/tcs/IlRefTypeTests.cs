@@ -57,7 +57,7 @@ public class IlRefTypeTests
 
     private static IlType LocalType(ExportResult result, string name)
     {
-        var main = result.Classes.Single(c => c.Name == "App.P").Methods.Single(m => m.CsName == "Main");
+        var main = result.Classes.Single(c => result.Labels.Name(c.Id) == "App.P").Methods.Single(m => result.Labels.ShortName(m.Id) == "Main");
         return main.Body!.Stats.OfType<IlLocal>().Single(l => l.Name == name).Type!;
     }
 
@@ -68,24 +68,25 @@ public class IlRefTypeTests
 
         var tex = LocalType(result, "tex");
         Assert.Equal(IlTypeKind.Class, tex.Kind);
-        Assert.Contains(result.Classes, c => c.Name == tex.Name && c.IsExternal);
+        Assert.Contains(result.Classes, c => c.Id == tex.Def && c.IsExternal);
 
         var vec = LocalType(result, "vec");
         Assert.Equal(IlTypeKind.Struct, vec.Kind);
-        Assert.Contains(result.Structs, s => s.Name == vec.Name);
+        Assert.Contains(result.Structs, s => s.Id == vec.Def);
 
         var mode = LocalType(result, "mode");
         Assert.Equal(IlTypeKind.Enum, mode.Kind);
-        Assert.Contains(result.EnumTypes, e => e.Name == mode.Name);
+        Assert.Contains(result.EnumTypes, e => e.Id == mode.Def);
     }
 
     [Fact]
     public void ARefInterface_IsAHostInterface()
     {
-        var tool = LocalType(Exported(), "tool");
+        var result = Exported();
+        var tool = LocalType(result, "tool");
 
         Assert.Equal(IlTypeKind.HostInterface, tool.Kind);
-        Assert.Equal("Eng.ITool", tool.Name);
+        Assert.Equal("Eng.ITool", result.Labels.Name(tool.Def!));
     }
 
     // The interfaces of a class are those of the program by the name of their entry, and those of the host apart. A record has none of its own
@@ -94,12 +95,12 @@ public class IlRefTypeTests
     {
         var result = Exported();
 
-        var hammer = result.Classes.Single(c => c.Name == "App.Hammer");
-        Assert.Equal(["App.IRun"], hammer.Interfaces);
-        Assert.Equal(["Eng.ITool"], hammer.HostInterfaces);
-        Assert.Contains(result.Classes, c => c.Name == "App.IRun" && c.IsInterface);
+        var hammer = result.Classes.Single(c => result.Labels.Name(c.Id) == "App.Hammer");
+        Assert.Equal(["App.IRun"], hammer.Interfaces.Select(i => result.Labels.Name(i)));
+        Assert.Equal(["Eng.ITool"], hammer.HostInterfaces.Select(i => result.Labels.Name(i)));
+        Assert.Contains(result.Classes, c => result.Labels.Name(c.Id) == "App.IRun" && c.IsInterface);
 
-        var point = result.Classes.Single(c => c.Name == "App.Point");
+        var point = result.Classes.Single(c => result.Labels.Name(c.Id) == "App.Point");
         Assert.Empty(point.Interfaces);
         Assert.Empty(point.HostInterfaces);
     }

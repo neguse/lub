@@ -4,6 +4,8 @@ namespace Tcs;
 
 // TinyC# IL (docs/tcs/il-spec.md). Intermediate representation of method bodies.
 // The builder makes all semantic decisions, and the backends (VmEmitter and CEmitter) emit output from the IL alone.
+// A node names an entity (a type, a field, a function, a value of the host) by its identity (EntityId), never by a name or a symbol: the text a backend writes for it
+// is a label of the export (Labels).
 // Operation nodes are type-resolved and monomorphic (il-spec §4).
 // Origin is a position for VM line info and --trace, and does not affect semantics.
 // Instead of inheritance, nodes are interfaces (IlExpr / IlStat) and the records implementing them, read by branching on type.
@@ -31,55 +33,6 @@ public sealed class IlLabel
 {
     // The number of the label in the text of the body it is in (given when the text is made)
     public int Number = -1;
-}
-
-// What a reference to an entity names: a type, or a member of one in one of its roles
-public enum IlRefKind
-{
-    Type,
-    Field,
-    Method,
-    Getter,
-    Setter,
-    Constructor,
-    Equality,
-    Inequality,
-}
-
-// A reference to an entity (a type, a field, a method, an accessor, a constructor) as an IL node holds it: the symbols of the entity.
-// Owner and Name are the text of the reference, for what needs text (the text of the IL, a C identifier, the names of a module of the VM).
-// IlNames makes every reference, once for each entity, and it alone makes the text from the symbols
-public sealed class IlRef
-{
-    public readonly IlRefKind Kind;
-    // The type, or the type the member is a member of (null for a member of a built-in type)
-    public readonly TypeDeclSym? Type;
-    // The member: the field, the method, the property of an accessor, the constructor (null for a type, for the constructor a type has without declaring one, for the equality of a struct)
-    public readonly Symbol? Member;
-    // The name of the export entry of the type ("" for a member of a built-in type)
-    public readonly string Owner;
-    // The name of the member in its type (of a type: the name of its export entry)
-    public readonly string Name;
-    private string? _full;
-
-    public IlRef(IlRefKind kind, TypeDeclSym? type, Symbol? member, string owner, string name)
-    {
-        Kind = kind;
-        Type = type;
-        Member = member;
-        Owner = owner;
-        Name = name;
-    }
-
-    // Owner.Name: the name of the entry of a function or of a value of the host
-    public string Full
-    {
-        get
-        {
-            if (_full == null) _full = Owner + "." + Name;
-            return _full;
-        }
-    }
 }
 
 public interface IlExpr
@@ -114,7 +67,7 @@ public record IlLit(IlLitKind Kind, int I, float F, string S, IlType? Ty, IlPos?
 public record IlVar(string Name, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Place for reading and writing a field: recv.Field
-public record IlField(IlExpr Recv, IlRef Field, IlType? Ty, IlPos? Origin) : IlExpr;
+public record IlField(IlExpr Recv, EntityId Field, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // The reference E, checked: faults when E is null, and is E otherwise.
 // A place or a call that follows a reference takes its receiver through this node unless the receiver cannot be null (the order pass puts it, Compiler/Order.cs; the IL check requires it, Compiler/IlTypeCheck.cs)
@@ -171,28 +124,28 @@ public record IlCall(BuiltinOp Op, List<IlExpr> Args, IlType? Ty, IlPos? Origin)
 
 // Static field of a type the program declares (its entry is the ExField of that name in the ExClass / ExStruct of the owner).
 // A place: it is read, and written as the target of an assignment
-public record IlStaticField(IlRef Field, IlType? Ty, IlPos? Origin) : IlExpr;
+public record IlStaticField(EntityId Field, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Call of a function the program declares: a method (its entry is the ExMethod of that name in the ExClass / ExStruct of the owner), an accessor,
 // the constructor of a struct (ExCtor), the equality of a struct. A static method takes its arguments; a member of a struct takes the receiver first.
 // The callee is never a built-in: a user type named like a built-in owner (Char, Random) calls the user's function
-public record IlStaticCall(IlRef Callee, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
+public record IlStaticCall(EntityId Callee, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Call of a function of the host (a method of a --ref type). The name of the entry of the function (ExForeignMethod.Name) is Callee.Full.
 // A static method takes its arguments; a method with a receiver takes the receiver first and goes to the host's own function
-public record IlHostCall(IlRef Callee, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
+public record IlHostCall(EntityId Callee, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Value of the host (a static field of a --ref type), read from the host each time. The name of its entry (ExForeignValue.Name) is Value.Full
-public record IlHostValue(IlRef Value, IlType? Ty, IlPos? Origin) : IlExpr;
+public record IlHostValue(EntityId Value, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Call of an expression callee: callee(args)
 public record IlDynCall(IlExpr Callee, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Instance method call: recv.Method(args)
-public record IlInvoke(IlExpr Recv, IlRef Method, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
+public record IlInvoke(IlExpr Recv, EntityId Method, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Class creation: a new object of the type of Ctor, made by that constructor with args (the zero value, for a struct: its constructors are functions, IlStaticCall)
-public record IlNewObj(IlRef Ctor, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
+public record IlNewObj(EntityId Ctor, List<IlExpr> Args, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // A new empty List. ElementType is the type of an element
 public record IlNewList(IlType ElementType, IlType? Ty, IlPos? Origin) : IlExpr;
@@ -243,7 +196,7 @@ public record IlMakeClosure(IlLifted Fn, List<string> Cells, IlType? Ty, IlPos? 
 public record IlCellVar(string Name, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Method group of a static method (conversion to a delegate)
-public record IlMethodGroup(IlRef Method, IlType? Ty, IlPos? Origin) : IlExpr;
+public record IlMethodGroup(EntityId Method, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Implicit conversion to a wider type (Ty): a class to a base class or to an interface it implements, an interface to one it inherits,
 // a reference to object, and a value to object (a box). A place of the wider type takes the narrower value through this node
@@ -307,7 +260,7 @@ public record IlLiftedBin(IlLiftedOp Op, IlExpr L, IlExpr R, IlType? Ty, IlPos? 
 public record IlLiftedUn(IlUnOp Op, IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // Explicit downcast of a class reference `(T)e` (il-spec §9)
-public record IlCast(IlExpr E, IlRef Type, IlType? Ty, IlPos? Origin) : IlExpr;
+public record IlCast(IlExpr E, EntityId Type, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // A new object of the record class of E with the members E has (the copy a `with` makes before it sets members): of its type at run time
 public record IlClone(IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;

@@ -4,16 +4,16 @@ namespace TinyCs.Tests;
 /// <summary>IL の値の式がすべて型を持つことの検査 (Compiler/IlTypeCheck.cs) を確かめる。</summary>
 public class IlTypeCheckTests
 {
+    private static readonly HandEntities Hand = new HandEntities();
+
     private static ExportResult ProgramReturning(IlExpr value)
     {
-        var method = new ExMethod();
-        method.Name = "F";
+        var method = new ExMethod(Hand.Method("Holder", "F"));
         method.Body = new IlBlock(new List<IlStat> { new IlReturn(value, null) });
         if (value.Ty != null) method.ReturnType = value.Ty;
-        var holder = new ExClass();
-        holder.Name = "Holder";
+        var holder = new ExClass(Hand.Type("Holder"));
         holder.Methods.Add(method);
-        var program = new ExportResult();
+        var program = Hand.Export();
         program.Classes.Add(holder);
         return program;
     }
@@ -95,9 +95,9 @@ public class IlTypeCheckTests
     [Fact]
     public void OperandsTheOperationTakesAreNotReported()
     {
-        var e = new IlType(IlTypeKind.Enum, "E");
+        var e = IlType.Declared(IlTypeKind.Enum, Hand.Type("E"));
         Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.Mul, IlLiterals.Float(1f), IlLiterals.Float(2f), IlType.Float))));
-        Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.Mul, new IlLit(IlLitKind.Int, 97, 0f, "", new IlType(IlTypeKind.Char, "char"), null), IlLiterals.Int(2), IlType.Int))));
+        Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.Mul, new IlLit(IlLitKind.Int, 97, 0f, "", new IlType(IlTypeKind.Char), null), IlLiterals.Int(2), IlType.Int))));
         Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.BitOr, new IlLit(IlLitKind.Int, 1, 0f, "", e, null), IlLiterals.Int(2), e))));
         Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.And, IlLiterals.Bool(true), IlLiterals.Bool(false), IlType.Bool))));
         Assert.Empty(IlTypeCheck.Violations(ProgramReturning(new IlUn(IlUnOp.ToFloat, IlLiterals.Int(1), IlType.Float, null))));
@@ -107,7 +107,7 @@ public class IlTypeCheckTests
     [Fact]
     public void ValueThatGoesToANullablePlaceWithoutAWrapIsReported()
     {
-        var nullableInt = IlType.Of1(IlTypeKind.Nullable, "int?", IlType.Int);
+        var nullableInt = IlType.Of1(IlTypeKind.Nullable, IlType.Int);
         var found = IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("x", IlLiterals.Int(1), nullableInt, null)));
         Assert.StartsWith("Holder.F: int goes to a place of int? without a wrap: ", Assert.Single(found));
         Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("x", new IlNullableWrap(IlLiterals.Int(1), IlType.Int, nullableInt, null), nullableInt, null))));
@@ -161,7 +161,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => program.Labels.Name(c.Id) == "Holder").Methods.Single(m => program.Labels.ShortName(m.Id) == "F").Body!, program.Labels);
         Assert.Contains("IlLocal(\"a\", IlNullableWrap(IlLit(Int, 0", body);
         // An int compared with `default` is a comparison of two ints
         Assert.Contains("IlBin(Eq, IlVar(\"x\"), IlLit(Int, 0", body);
@@ -176,7 +176,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => program.Labels.Name(c.Id) == "Holder").Methods.Single(m => program.Labels.ShortName(m.Id) == "F").Body!, program.Labels);
         Assert.DoesNotContain("IlBin(Eq, IlVar(\"n\")", body);
     }
 
@@ -184,7 +184,7 @@ public class IlTypeCheckTests
     [Fact]
     public void IntegerThatGoesToAPlaceOfAnotherIntegerTypeIsReported()
     {
-        var charType = new IlType(IlTypeKind.Char, "char");
+        var charType = new IlType(IlTypeKind.Char);
         var found = IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("c", IlLiterals.Int(97), charType, null)));
         Assert.StartsWith("Holder.F: int goes to a place of char: ", Assert.Single(found));
         Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("c", new IlLit(IlLitKind.Int, 97, 0f, "", charType, null), charType, null))));
@@ -220,7 +220,7 @@ public class IlTypeCheckTests
     [Fact]
     public void ValueThatGoesToAnObjectPlaceWithoutAConversionIsReported()
     {
-        var objectType = new IlType(IlTypeKind.Object, "object");
+        var objectType = new IlType(IlTypeKind.Object);
         var found = IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("o", IlLiterals.Int(1), objectType, null)));
         Assert.StartsWith("Holder.F: int goes to a place of object without a conversion: ", Assert.Single(found));
         Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("o", new IlUpcast(IlLiterals.Int(1), objectType, null), objectType, null))));
@@ -252,7 +252,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => program.Labels.Name(c.Id) == "Holder").Methods.Single(m => program.Labels.ShortName(m.Id) == "F").Body!, program.Labels);
         Assert.Contains("IlLocal(\"a\", IlUpcast(IlLit(Int, 5", body);
         Assert.Contains("IlLocal(\"e\", IlUpcast(IlVar(\"q\")", body);
         Assert.Contains("IlUpcast(IlLit(String", body);
@@ -265,8 +265,8 @@ public class IlTypeCheckTests
     [Fact]
     public void ReferenceThatGoesToAPlaceOfAnotherClassWithoutAConversionIsReported()
     {
-        var shape = new IlType(IlTypeKind.Interface, "IShape") { Name = "IShape" };
-        var sq = new IlType(IlTypeKind.Class, "Sq") { Name = "Sq" };
+        var shape = IlType.Declared(IlTypeKind.Interface, Hand.Type("IShape"));
+        var sq = IlType.Declared(IlTypeKind.Class, Hand.Type("Sq"));
         var found = IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("q", new IlVar("s", shape, null), sq, null)));
         Assert.StartsWith("Holder.F: IShape goes to a place of Sq without a conversion: ", Assert.Single(found));
         Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("q", new IlAs(new IlVar("s", shape, null), sq, null), sq, null))));
@@ -293,7 +293,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => program.Labels.Name(c.Id) == "Holder").Methods.Single(m => program.Labels.ShortName(m.Id) == "F").Body!, program.Labels);
         Assert.Contains("IlAssign(IlVar(\"a\"), IlAs(IlVar(\"o\")))", body);
         Assert.Contains("IlAssign(IlVar(\"b\"), IlAs(IlVar(\"s\")))", body);
         // One test of a type for each of the four patterns: IlAs when the pattern reads the object as that type, IlIsType when it does not
@@ -302,18 +302,25 @@ public class IlTypeCheckTests
 
     // ---- Every place a value goes to: a return, a field, an argument, a default, an arm of a conditional, an element ----
 
-    private static readonly IlType ObjectType = new IlType(IlTypeKind.Object, "object");
+    private static readonly IlType ObjectType = new IlType(IlTypeKind.Object);
 
-    private static ExMethod MethodTaking(string name, IlType parameter, bool isStatic)
+    private static ExMethod MethodTaking(string owner, string name, IlType parameter, bool isStatic)
     {
-        var m = new ExMethod();
-        m.Name = name;
+        var m = new ExMethod(Hand.Method(owner, name));
         m.IsStatic = isStatic;
         m.Parameters.Add("p");
         m.ParameterTypes.Add(parameter);
         m.ParameterDefaults.Add(null);
         m.Body = new IlBlock(new List<IlStat>());
         return m;
+    }
+
+    private static ExCtor CtorTaking(string owner, IlType parameter)
+    {
+        var ctor = new ExCtor(Hand.Ctor(owner));
+        ctor.Parameters.Add("p");
+        ctor.ParameterTypes.Add(parameter);
+        return ctor;
     }
 
     private static void AssertOnePlace(ExportResult program, string expected)
@@ -336,7 +343,7 @@ public class IlTypeCheckTests
     [Fact]
     public void ReturnInsideAClosureIsCheckedAgainstThatOne()
     {
-        var func = new IlType(IlTypeKind.Func, "Func<object>");
+        var func = new IlType(IlTypeKind.Func);
         func.Ret = ObjectType;
         var body = new IlBlock(new List<IlStat> { new IlReturn(IlLiterals.Int(1), null) });
         var closure = new IlMakeClosure(new IlLifted(0, new List<string>(), new List<string>(), body), new List<string>(), func, null);
@@ -352,12 +359,12 @@ public class IlTypeCheckTests
         program.Classes[0].Methods[0].ReturnType = IlType.Int;
         // The initial value is what the body of the field returns, after its statements
         var initial = new IlBlock(new List<IlStat> { new IlTemp("t", IlLiterals.Int(1), IlType.Int, null), new IlReturn(new IlVar("t", IlType.Int, null), null) });
-        program.Classes[0].Fields.Add(new ExField("X", ObjectType, true, initial, null));
+        program.Classes[0].Fields.Add(new ExField(Hand.Field("Holder", "X"), ObjectType, true, initial, null));
         AssertOnePlace(program, "Holder.X: int goes to a place of object");
 
         program = ProgramReturning(IlLiterals.Int(1));
         program.Classes[0].Methods[0].ReturnType = IlType.Int;
-        var taking = MethodTaking("G", ObjectType, true);
+        var taking = MethodTaking("Holder", "G", ObjectType, true);
         taking.ParameterDefaults[0] = IlLiterals.Int(1);
         program.Classes[0].Methods.Add(taking);
         AssertOnePlace(program, "Holder.G: int goes to a place of object");
@@ -366,54 +373,47 @@ public class IlTypeCheckTests
     [Fact]
     public void ArgumentHasTheTypeOfItsParameter()
     {
-        var holder = new IlType(IlTypeKind.Class, "Holder");
-        holder.Name = "Holder";
+        var holder = IlType.Declared(IlTypeKind.Class, Hand.Type("Holder"));
         var one = new List<IlExpr> { IlLiterals.Int(1) };
         var recv = new IlNonNull(new IlVar("h", holder, null), holder, null);
-        var func = new IlType(IlTypeKind.Func, "Action<object>");
+        var func = new IlType(IlTypeKind.Func);
         func.Args.Add(ObjectType);
         var calls = new List<IlExpr>
         {
-            new IlStaticCall(IlNames.Named(IlRefKind.Method, "Holder", "S"), one, IlType.Void, null),
-            new IlInvoke(recv, IlNames.Named(IlRefKind.Method, "", "I"), one, IlType.Void, null),
-            new IlNewObj(IlNames.Named(IlRefKind.Constructor, "Holder", "new"), one, holder, null),
+            new IlStaticCall(Hand.Method("Holder", "S"), one, IlType.Void, null),
+            new IlInvoke(recv, Hand.Method("Holder", "I"), one, IlType.Void, null),
+            new IlNewObj(Hand.Ctor("Holder"), one, holder, null),
             new IlDynCall(new IlNonNull(new IlVar("f", func, null), func, null), one, IlType.Void, null),
-            new IlStaticCall(IlNames.Named(IlRefKind.Method, "Pair", "new"), one, IlType.Void, null),
+            new IlStaticCall(Hand.Ctor("Pair"), one, IlType.Void, null),
             // A member of a struct takes the receiver first
-            new IlStaticCall(IlNames.Named(IlRefKind.Method, "Pair", "M"), new List<IlExpr> { new IlVar("p", IlType.Int, null), IlLiterals.Int(1) }, IlType.Void, null),
+            new IlStaticCall(Hand.Method("Pair", "M"), new List<IlExpr> { new IlVar("p", IlType.Int, null), IlLiterals.Int(1) }, IlType.Void, null),
         };
         foreach (var call in calls)
         {
             var program = ProgramDeclaring(new IlCallStat(call, null));
             program.Classes[0].Methods[0].ReturnType = IlType.Int;
-            program.Classes[0].Methods.Add(MethodTaking("S", ObjectType, true));
-            program.Classes[0].Methods.Add(MethodTaking("I", ObjectType, false));
-            var ctor = new ExCtor();
-            ctor.Parameters.Add("p");
-            ctor.ParameterTypes.Add(ObjectType);
-            program.Classes[0].Ctors.Add(ctor);
-            var pair = new ExStruct();
-            pair.Name = "Pair";
-            pair.Ctors.Add(ctor);
-            pair.Methods.Add(MethodTaking("M", ObjectType, false));
+            program.Classes[0].Methods.Add(MethodTaking("Holder", "S", ObjectType, true));
+            program.Classes[0].Methods.Add(MethodTaking("Holder", "I", ObjectType, false));
+            program.Classes[0].Ctors.Add(CtorTaking("Holder", ObjectType));
+            var pair = new ExStruct(Hand.Type("Pair"));
+            pair.Ctors.Add(CtorTaking("Pair", ObjectType));
+            pair.Methods.Add(MethodTaking("Pair", "M", ObjectType, false));
             program.Structs.Add(pair);
             AssertOnePlace(program, "int goes to a place of object");
         }
     }
 
-    // A method is looked up through the base classes and the interfaces
+    // A call on a derived class names the method its base class declares, by that method's identity
     [Fact]
     public void ArgumentOfAnInheritedMethodHasTheTypeOfItsParameter()
     {
-        var derived = new IlType(IlTypeKind.Class, "Derived");
-        derived.Name = "Derived";
-        var call = new IlInvoke(new IlNonNull(new IlVar("d", derived, null), derived, null), IlNames.Named(IlRefKind.Method, "", "I"), new List<IlExpr> { IlLiterals.Int(1) }, IlType.Void, null);
+        var derived = IlType.Declared(IlTypeKind.Class, Hand.Type("Derived"));
+        var call = new IlInvoke(new IlNonNull(new IlVar("d", derived, null), derived, null), Hand.Method("Holder", "I"), new List<IlExpr> { IlLiterals.Int(1) }, IlType.Void, null);
         var program = ProgramDeclaring(new IlCallStat(call, null));
         program.Classes[0].Methods[0].ReturnType = IlType.Int;
-        program.Classes[0].Methods.Add(MethodTaking("I", ObjectType, false));
-        var sub = new ExClass();
-        sub.Name = "Derived";
-        sub.BaseName = "Holder";
+        program.Classes[0].Methods.Add(MethodTaking("Holder", "I", ObjectType, false));
+        var sub = new ExClass(Hand.Type("Derived"));
+        sub.Base = Hand.Type("Holder");
         program.Classes.Add(sub);
         AssertOnePlace(program, "int goes to a place of object");
     }
@@ -423,14 +423,10 @@ public class IlTypeCheckTests
     {
         var program = ProgramReturning(IlLiterals.Int(1));
         program.Classes[0].Methods[0].ReturnType = IlType.Int;
-        var baseCtor = new ExCtor();
-        baseCtor.Parameters.Add("p");
-        baseCtor.ParameterTypes.Add(ObjectType);
-        program.Classes[0].Ctors.Add(baseCtor);
-        var sub = new ExClass();
-        sub.Name = "Derived";
-        sub.BaseName = "Holder";
-        var ctor = new ExCtor();
+        program.Classes[0].Ctors.Add(CtorTaking("Holder", ObjectType));
+        var sub = new ExClass(Hand.Type("Derived"));
+        sub.Base = Hand.Type("Holder");
+        var ctor = new ExCtor(Hand.Ctor("Derived"));
         ctor.BaseArgs.Add(IlLiterals.Int(1));
         sub.Ctors.Add(ctor);
         program.Classes.Add(sub);
@@ -465,7 +461,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => program.Labels.Name(c.Id) == "Holder").Methods.Single(m => program.Labels.ShortName(m.Id) == "F").Body!, program.Labels);
         Assert.Contains("IlLit(Float, 2", body);
         Assert.Contains("IlLit(Float, 4", body);
         Assert.DoesNotContain("IlLit(Int", body);
@@ -473,7 +469,7 @@ public class IlTypeCheckTests
 
     // ---- The operands of the other nodes ----
 
-    private static readonly IlType NullableInt = IlType.Of1(IlTypeKind.Nullable, "int?", IlType.Int);
+    private static readonly IlType NullableInt = IlType.Of1(IlTypeKind.Nullable, IlType.Int);
     private static IlExpr True => new IlLit(IlLitKind.Bool, 1, 0, "", IlType.Bool, null);
 
     private static void AssertOneNode(IlStat stat, string expected)
@@ -519,7 +515,7 @@ public class IlTypeCheckTests
     {
         var one = IlLiterals.Int(1);
         var empty = new IlBlock(new List<IlStat>());
-        var array = IlType.Of1(IlTypeKind.Array, "int[]", IlType.Int);
+        var array = IlType.Of1(IlTypeKind.Array, IlType.Int);
         var floating = new IlLit(IlLitKind.Float, 0, 1f, "", IlType.Float, null);
         AssertOneNode(new IlIf(new List<IlArm> { new IlArm(one, empty) }, null, null), "condition is int");
         AssertOneNode(new IlLocal("x", new IlTernary(one, one, one, IlType.Int, null), IlType.Int, null), "condition is int");
@@ -533,7 +529,7 @@ public class IlTypeCheckTests
     [Fact]
     public void DictionaryIndexHasTheKeyType()
     {
-        var dict = new IlType(IlTypeKind.Dict, "Dictionary<string, int>");
+        var dict = new IlType(IlTypeKind.Dict);
         dict.Args.Add(IlType.String);
         dict.Args.Add(IlType.Int);
         AssertOneNode(new IlLocal("x", new IlCall(BuiltinOp.DictGet, new List<IlExpr> { new IlVar("d", dict, null), IlLiterals.Int(1) }, IlType.Int, null), IlType.Int, null), "argument 1 of DictGet is int");
@@ -553,13 +549,12 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => program.Labels.Name(c.Id) == "Holder").Methods.Single(m => program.Labels.ShortName(m.Id) == "F").Body!, program.Labels);
         Assert.Contains("IlNullableWrap(IlStructCopy(", body);
         Assert.DoesNotContain("IlStructCopy(IlNullableWrap(", body);
 
-        var s = new IlType(IlTypeKind.Struct, "S");
-        s.Name = "S";
-        var wrapped = new IlNullableWrap(new IlVar("v", s, null), s, IlType.Of1(IlTypeKind.Nullable, "S?", s), null);
+        var s = IlType.Declared(IlTypeKind.Struct, Hand.Type("S"));
+        var wrapped = new IlNullableWrap(new IlVar("v", s, null), s, IlType.Of1(IlTypeKind.Nullable, s), null);
         AssertOneNode(new IlLocal("x", new IlStructCopy(wrapped, false, wrapped.Ty, null), wrapped.Ty, null), "copy of S?");
     }
 
@@ -575,7 +570,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => program.Labels.Name(c.Id) == "Holder").Methods.Single(m => program.Labels.ShortName(m.Id) == "F").Body!, program.Labels);
         Assert.Contains("IlBin(AddNum, IlVar(\"f\"), IlLit(Float, 1", body);
         Assert.Contains("IlBin(Mul, IlVar(\"f\"), IlLit(Float, 2", body);
         Assert.Contains("IlCall(\"FloatRem\", [IlNumericConvert(IlVar(\"n\")", body);
@@ -588,8 +583,7 @@ public class IlTypeCheckTests
     {
         var one = IlLiterals.Int(1);
         var text = IlLiterals.Str("a");
-        var holder = new IlType(IlTypeKind.Class, "Holder");
-        holder.Name = "Holder";
+        var holder = IlType.Declared(IlTypeKind.Class, Hand.Type("Holder"));
         IlExpr Broken(IlBinOp op, IlExpr l, IlExpr r, IlType ty) => Bin(op, l, r, ty);
         Assert.Contains("operands of Or are not bool (string, string)", Assert.Single(IlTypeCheck.Violations(ProgramReturning(Broken(IlBinOp.Or, text, text, IlType.String)))));
         Assert.Contains("operands of Concat are not strings (string, int)", Assert.Single(IlTypeCheck.Violations(ProgramReturning(Broken(IlBinOp.Concat, text, one, IlType.String)))));
@@ -600,27 +594,27 @@ public class IlTypeCheckTests
         Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Broken(IlBinOp.Concat, text, text, IlType.String))));
         // null takes the type of the other side, and the integer types are one integer
         Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Broken(IlBinOp.Eq, text, IlLiterals.Null(), IlType.Bool))));
-        Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Broken(IlBinOp.Eq, one, new IlLit(IlLitKind.Int, 97, 0f, "", new IlType(IlTypeKind.Char, "char"), null), IlType.Bool))));
+        Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Broken(IlBinOp.Eq, one, new IlLit(IlLitKind.Int, 97, 0f, "", new IlType(IlTypeKind.Char), null), IlType.Bool))));
     }
 
     // Two values of parts (a struct, a KeyValuePair, a `T?` of one) are compared part by part by a function of the IL (Equality.cs), not by Eq and Ne
     [Fact]
     public void EqualityOfValuesOfPartsIsNotAnOperator()
     {
-        var pair = new IlType(IlTypeKind.KeyValuePair, "KeyValuePair<string, int>");
+        var pair = new IlType(IlTypeKind.KeyValuePair);
         pair.Args.Add(IlType.String);
         pair.Args.Add(IlType.Int);
-        var point = IlType.Declared(IlTypeKind.Struct, "Point");
-        var maybe = IlType.Of1(IlTypeKind.Nullable, "Point?", point);
+        var point = IlType.Declared(IlTypeKind.Struct, Hand.Type("Point"));
+        var maybe = IlType.Of1(IlTypeKind.Nullable, point);
         foreach (var t in new[] { pair, point, maybe })
         {
             foreach (var op in new[] { IlBinOp.Eq, IlBinOp.Ne })
             {
                 var compared = Bin(op, new IlVar("a", t, null), new IlVar("b", t, null), IlType.Bool);
-                Assert.Contains("operands of " + op + " are values of parts (" + t.Text + ")", Assert.Single(IlTypeCheck.Violations(ProgramReturning(compared))));
+                Assert.Contains("operands of " + op + " are values of parts (" + IlType.Text(t, Hand.Labels) + ")", Assert.Single(IlTypeCheck.Violations(ProgramReturning(compared))));
             }
         }
-        var number = IlType.Of1(IlTypeKind.Nullable, "int?", IlType.Int);
+        var number = IlType.Of1(IlTypeKind.Nullable, IlType.Int);
         Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Bin(IlBinOp.Eq, new IlVar("a", number, null), new IlVar("b", number, null), IlType.Bool))));
     }
 
@@ -645,7 +639,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => program.Labels.Name(c.Id) == "Holder").Methods.Single(m => program.Labels.ShortName(m.Id) == "F").Body!, program.Labels);
         Assert.Contains("IlTernary(IlBin(Ne, IlVar(\"s\"), IlLit(Null, null)), IlVar(\"s\"), IlLit(String, \"x\"))", body);
         Assert.Contains("IlCall(\"IntToString\", [IlVar(\"n\")])", body);
         Assert.Contains("IlBin(Eq, IlUpcast(IlVar(\"a\")), IlUpcast(IlVar(\"b\")))", body);
@@ -666,14 +660,13 @@ public class IlTypeCheckTests
     {
         var number = new IlVar("n", IlType.Int, null);
         var text = new IlVar("s", IlType.String, null);
-        var holder = new IlType(IlTypeKind.Class, "Holder");
-        holder.Name = "Holder";
+        var holder = IlType.Declared(IlTypeKind.Class, Hand.Type("Holder"));
         AssertNode(new IlLocal("x", new IlIsType(number, holder, IlType.Bool, null), IlType.Bool, null), "IlIsType of int");
-        AssertNode(new IlLocal("x", new IlCast(number, IlNames.Named(IlRefKind.Type, "Holder", "Holder"), holder, null), holder, null), "IlCast of int");
+        AssertNode(new IlLocal("x", new IlCast(number, Hand.Type("Holder"), holder, null), holder, null), "IlCast of int");
         AssertNode(new IlLocal("x", new IlAs(number, holder, null), holder, null), "IlAs of int");
         AssertNode(new IlLocal("x", new IlRefCast(number, holder, holder, null), holder, null), "IlRefCast of int");
         AssertNode(new IlLocal("x", new IlNumericConvert(text, IlType.Int, false, IlType.Int, null), IlType.Int, null), "IlNumericConvert of string");
-        AssertNode(new IlLocal("x", new IlNullableWrap(text, IlType.String, IlType.Of1(IlTypeKind.Nullable, "string?", IlType.String), null), IlType.String, null), "IlNullableWrap of string");
+        AssertNode(new IlLocal("x", new IlNullableWrap(text, IlType.String, IlType.Of1(IlTypeKind.Nullable, IlType.String), null), IlType.String, null), "IlNullableWrap of string");
         AssertNode(new IlLocal("x", new IlClone(number, IlType.Int, null), IlType.Int, null), "clone of int");
         AssertNode(new IlLocal("x", new IlDynCall(number, new List<IlExpr>(), IlType.Int, null), IlType.Int, null), "call of int");
 
@@ -687,7 +680,7 @@ public class IlTypeCheckTests
     public void LiftedOperationTakesTheOperandsOfItsOperator()
     {
         var number = new IlVar("m", NullableInt, null);
-        var nullableBool = IlType.Of1(IlTypeKind.Nullable, "bool?", IlType.Bool);
+        var nullableBool = IlType.Of1(IlTypeKind.Nullable, IlType.Bool);
         var flag = new IlVar("b", nullableBool, null);
         AssertOneNode(new IlLocal("x", new IlLiftedBin(IlLiftedOp.And, number, flag, nullableBool, null), nullableBool, null), "operands of lifted And are not bool? (int?, bool?)");
         AssertOneNode(new IlLocal("x", new IlLiftedUn(IlUnOp.Not, number, nullableBool, null), nullableBool, null), "lifted Not of int?");
@@ -712,7 +705,7 @@ public class IlTypeCheckTests
             """]);
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
-        var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
+        var body = IlNodes.Dump(program.Classes.Single(c => program.Labels.Name(c.Id) == "Holder").Methods.Single(m => program.Labels.ShortName(m.Id) == "F").Body!, program.Labels);
         Assert.DoesNotContain("IlRefCast", body);
     }
 

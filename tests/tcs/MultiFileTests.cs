@@ -140,10 +140,10 @@ public class MultiFileTests
             """;
         var result = IlExport.Export([mainSource], referenceSources: [refSource]);
         Assert.Empty(result.Diagnostics);
-        Assert.Contains(result.Classes, c => c.Name == "T");
-        Assert.DoesNotContain(result.Classes, c => c.Name.Contains("Gfx"));
+        Assert.Contains(result.Classes, c => result.Labels.Name(c.Id) == "T");
+        Assert.DoesNotContain(result.Classes, c => result.Labels.Name(c.Id).Contains("Gfx"));
         Assert.Equal(["engine.gfx.height", "engine.gfx.width"],
-            result.ForeignMethods.Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal));
+            result.ForeignMethods.Select(m => result.Labels.Full(m.Id)).OrderBy(n => n, StringComparer.Ordinal));
     }
 
     [Fact]

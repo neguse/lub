@@ -74,10 +74,10 @@ public class TupleTests
     {
         var without = IlExport.Export(["public class P { public static int Run() { return 1; } }"]);
         Assert.Empty(without.Diagnostics);
-        Assert.DoesNotContain(without.Structs, st => st.Name.Contains("ValueTuple"));
+        Assert.DoesNotContain(without.Structs, st => without.Labels.Name(st.Id).Contains("ValueTuple"));
         var with = IlExport.Export(["public class P { public static int Run() { var t = (1, 2); return t.Item1 + t.Item2; } }"]);
         Assert.Empty(with.Diagnostics);
-        Assert.Contains(with.Structs, st => st.Name.Contains("ValueTuple"));
+        Assert.Contains(with.Structs, st => with.Labels.Name(st.Id).Contains("ValueTuple"));
     }
 
     // A tuple returned by a --ref method is a ValueTuple even when the program writes no tuple and does not import System
@@ -90,7 +90,7 @@ public class TupleTests
                 referenceSources: ["public static class Host { public static (int, int) Pair() => default; }"]);
             Assert.Empty(program.Diagnostics);
             Assert.Empty(program.InternalErrors);
-            Assert.Contains(program.Structs, st => st.Name.Contains("ValueTuple"));
+            Assert.Contains(program.Structs, st => program.Labels.Name(st.Id).Contains("ValueTuple"));
             return Tcs.TcsToVm.IlText(program);
         }
         Assert.Equal(Il("using System;\n"), Il(""));

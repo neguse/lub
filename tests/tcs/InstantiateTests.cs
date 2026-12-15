@@ -195,7 +195,7 @@ public class InstantiateTests
             public static class P { public static Box<Box<Box<Box<Box<Box<Box<int>>>>>>>? B; public static Box<Box<Box<Box<Box<Box<Box<Box<int>>>>>>>>? C; public static void Main() { } }
             """]);
         Assert.Empty(deepest.Diagnostics);
-        Assert.Contains(deepest.Classes, c => c.Name == "Box<Box<Box<Box<Box<Box<Box<Box<int>>>>>>>>");
+        Assert.Contains(deepest.Classes, c => deepest.Labels.Name(c.Id) == "Box<Box<Box<Box<Box<Box<Box<Box<int>>>>>>>>");
     }
 
     // A closed type is named by the generic and its type arguments in C# notation, which no declaration can spell
@@ -208,8 +208,8 @@ public class InstantiateTests
             public static class P { public static Box<int>? B; public static Box_of_int? C; public static void Main() { } }
             """]);
         Assert.Empty(export.Diagnostics);
-        Assert.Contains(export.Classes, c => c.Name == "Box<int>");
-        Assert.Contains(export.Classes, c => c.Name == "Box_of_int");
+        Assert.Contains(export.Classes, c => export.Labels.Name(c.Id) == "Box<int>");
+        Assert.Contains(export.Classes, c => export.Labels.Name(c.Id) == "Box_of_int");
     }
 
     [Fact]
@@ -220,8 +220,8 @@ public class InstantiateTests
             namespace M { public class Box<T> { public T Value = default!; } public static class Q { public static Box<int>? B; } }
             """]);
         Assert.Empty(export.Diagnostics);
-        Assert.Contains(export.Classes, c => c.Name == "N.Box<int>");
-        Assert.Contains(export.Classes, c => c.Name == "M.Box<int>");
+        Assert.Contains(export.Classes, c => export.Labels.Name(c.Id) == "N.Box<int>");
+        Assert.Contains(export.Classes, c => export.Labels.Name(c.Id) == "M.Box<int>");
     }
 
     // What a body cannot do for one type argument is refused for that instance, where the body is
