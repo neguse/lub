@@ -218,6 +218,7 @@ public static class Names
 
     /// <summary>struct の member ごとの等価 (型の関数) の型の中の text。</summary>
     public const string Equality = "op_Equality";
+    public const string Inequality = "op_Inequality";
 
     /// <summary>型 owner の member の display (`Game.Add(int,int)`): VM の関数と static の名前で、C の名前の元である。</summary>
     public static string Display(string owner, string member) => owner + "." + member;

@@ -2078,11 +2078,6 @@ public sealed class FunctionCompiler
             negate = op == IlBinOp.Ne;
             return Op.EQ_STR;
         }
-        if (t.Tag == VT.Class && m.Classes[t.Name].IsRecord && eqOrNe)
-        {
-            negate = op == IlBinOp.Ne;
-            return Op.EQ_REC;
-        }
         if (t.IsRef && eqOrNe)
         {
             negate = op == IlBinOp.Ne;
@@ -2379,11 +2374,6 @@ public sealed class FunctionCompiler
     /// <summary>A call of a function of the program (never a built-in): a member or a constructor of a struct, or a method of a class.</summary>
     private Val UserCall(IlStaticCall c, Val? dest)
     {
-        if (c.Callee.Kind == IlRefKind.Equality && c.Args.Count >= 2)
-        {
-            var et = TypeOf(c.Args[0]);
-            if (et.IsAggregate) return ValueEq(c.Args[0], c.Args[1], et, dest);
-        }
         string? sm = StructMember(c.Callee.Owner, c.Callee.Name, out ExMethod? smMethod, out ExCtor? smCtor);
         if (sm != null)
         {
@@ -3050,6 +3040,9 @@ public sealed class FunctionCompiler
         var none = new List<VType>();
         switch (c.Op)
         {
+            // Two objects, of the types they have
+            case BuiltinOp.ObjectEquals:
+                return new LibCall(c.Op, P4Lists.Types2(TypeOf(c.Args[0]), TypeOf(c.Args[1])), P4Lists.Types1(B));
             case BuiltinOp.MathMinInt:
             case BuiltinOp.MathMaxInt:
                 return new LibCall(c.Op, P4Lists.Types2(I, I), P4Lists.Types1(I));

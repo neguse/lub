@@ -39,6 +39,9 @@ ROWS = [
     ('FloatToInt', 'float', O, None),
     ('IntToChar', 'int', O, ('i', 'i', 'char_cast')),
     ('RefEq', 'any any', P, None),
+    # The equality of two objects by what they are at run time (EqualityComparer<object>.Default): the same object; or of one type, and a string of the same text,
+    # a box of the same value, a record with equal members. An object of any other class is equal only to itself
+    ('ObjectEquals', 'any any', P, ('oo', 'b', 'object_equals')),
     ('CompareInt', 'int int', O, None),
     ('CompareFloat', 'float float', O, None),
     ('MathMinInt', 'int int', O, ('ii', 'i', 'm_min_i')),

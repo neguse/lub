@@ -1507,18 +1507,6 @@ public sealed class CEmitter
             && (leftType.Kind == CTypeKind.Nullable || rightType.Kind == CTypeKind.Nullable))
             return RenderNullableEquality(binary, leftType, rightType);
 
-        // Record ==/!= is structural equality
-        if (binary.Op == IlBinOp.Eq || binary.Op == IlBinOp.Ne)
-        {
-            var recordType = RecordEqualityType(leftType, rightType);
-            if (recordType != null)
-            {
-                var recordC = CType.Ref(recordType).CName;
-                var negate = binary.Op == IlBinOp.Ne ? "!" : "";
-                return "(" + negate + Names.CRecordEq(recordType) + "((" + recordC + ")" + left + ", (" + recordC + ")" + right + "))";
-            }
-        }
-
         if (binary.Op == IlBinOp.And || binary.Op == IlBinOp.Or)
             return RenderBinaryOperation(binary.Op, left, right, leftType, rightType);
         return RenderBinaryOperation(binary.Op, left, right, leftType, rightType);
@@ -1649,6 +1637,8 @@ public sealed class CEmitter
     {
         if (call.Op == BuiltinOp.ListGet || call.Op == BuiltinOp.DictGet) return RenderElement(call);
         // Reference comparison between object / interface values. C's == compares references, so it is written the same as IlBin Eq
+        // The equality of two objects by what they are at run time
+        if (call.Op == BuiltinOp.ObjectEquals) return $"{ObjectEqualName}({RenderExpr(call.Args[0])}, {RenderExpr(call.Args[1])})";
         if (call.Op == BuiltinOp.RefEq)
             return RenderBinary(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], IlType.Bool, null));
         var type = TypeOf(call);
@@ -3862,18 +3852,6 @@ public sealed class CEmitter
             return RenderArgumentsCall(StructCtorFunction(st, ctor), type,
                 values);
         }
-        if (member == "op_Equality")
-        {
-            if (args.Count != 2)
-            {
-                return "";
-            }
-            var left = Temp("eq_l");
-            var right = Temp("eq_r");
-            return "({ " + type.CName + " " + left + " = " + RenderExpr(args[0]) + "; " +
-                type.CName + " " + right + " = " + RenderExpr(args[1]) + "; " +
-                Names.CStructEq(st.Name) + "(&" + left + ", &" + right + "); })";
-        }
         var fact = _facts.Method(st.Name, member);
         if (fact.IsStatic) return RenderMethodCall(fact, null, args);
         var outArguments = TakeOutArguments();
@@ -3917,18 +3895,9 @@ public sealed class CEmitter
         return cls.IsRecord;
     }
 
-    // If both sides of ==/!= are class references and there is a record in the static type's chain, it is structural equality
-    private string? RecordEqualityType(CType left, CType right)
-    {
-        if (left.Kind != CTypeKind.Ref || right.Kind != CTypeKind.Ref) return null;
-        string? common = null;
-        if (IsAncestorOrSame(left.Name!, right.Name!)) common = left.Name!;
-        else if (IsAncestorOrSame(right.Name!, left.Name!)) common = right.Name!;
-        return common != null && IsRecordClass(common) ? common : null;
-    }
-
     private void EmitRecordEqualityPrototypes()
     {
+        if (NeedsObjectEquality()) Line($"static bool {ObjectEqualName}(void *a, void *b);");
         // In the order of _facts.Structs keys (= the order of _program.Structs; does not rely on Dictionary enumeration order)
         foreach (var info in _program.Structs)
         {

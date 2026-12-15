@@ -16,6 +16,7 @@ public enum BuiltinOp
     FloatToInt,
     IntToChar,
     RefEq,
+    ObjectEquals,
     CompareInt,
     CompareFloat,
     MathMinInt,
@@ -198,7 +199,7 @@ public sealed record BuiltinRow(BuiltinOp Op, string Name, BuiltinParam[] Params
 public static class BuiltinTable
 {
     /// <summary>表の hash (FNV-1a、32 bit)。module の header に入り、VM は自分の表の hash と違う module を読まない。</summary>
-    public const int Hash = -114283722;
+    public const int Hash = -1473773201;
 
     private static List<BuiltinRow>? _rows;
 
@@ -310,6 +311,7 @@ public static class BuiltinTable
         rows.Add(new BuiltinRow(BuiltinOp.FloatToInt, "FloatToInt", p3, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.IntToChar, "IntToChar", p1, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.RefEq, "RefEq", p4, false, Effect.Pure));
+        rows.Add(new BuiltinRow(BuiltinOp.ObjectEquals, "ObjectEquals", p4, false, Effect.Pure));
         rows.Add(new BuiltinRow(BuiltinOp.CompareInt, "CompareInt", p0, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.CompareFloat, "CompareFloat", p2, false, Effect.Operation));
         rows.Add(new BuiltinRow(BuiltinOp.MathMinInt, "MathMinInt", p0, false, Effect.Operation));

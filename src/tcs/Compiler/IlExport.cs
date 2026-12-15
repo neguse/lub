@@ -359,9 +359,76 @@ public sealed class IlExporter
         foreach (var c in result.Classes) c.LazyStatics = HasComputedStaticInit(c.Fields);
         foreach (var s in result.Structs) s.LazyStatics = HasComputedStaticInit(s.StaticFields);
         ExportForeign(result);
+        EqualityMembers(result);
         foreach (var m in Instances.Missed) _internal.Add("assemble: " + m);
         foreach (var ie in _internal) result.InternalErrors.Add(ie);
         return result;
+    }
+
+    // The equality members (Equality.cs) of each type whose equality the IL names, in the order it was first named: a member of a type that compares
+    // the members of another names the equality of that one too, so the list grows while it is walked
+    private void EqualityMembers(ExportResult result)
+    {
+        var structs = new Dictionary<string, ExStruct>();
+        foreach (var st in result.Structs) structs[st.Name] = st;
+        var classes = new Dictionary<string, ExClass>();
+        foreach (var c in result.Classes) classes[c.Name] = c;
+        for (int i = 0; i < _il.Compared.Count; i++)
+        {
+            var t = _il.Compared[i];
+            var members = EqualityOf(t);
+            var name = Names.Type(t);
+            ExStruct? st;
+            ExClass? cls;
+            List<ExMethod>? methods = null;
+            if (structs.TryGetValue(name, out st)) methods = st.Methods;
+            else if (classes.TryGetValue(name, out cls)) methods = cls.Methods;
+            if (methods == null)
+            {
+                _internal.Add("equality of " + name + ", a type that is not exported");
+                continue;
+            }
+            methods.Add(EqualityMethod(t, members, true));
+            methods.Add(EqualityMethod(t, members, false));
+        }
+    }
+
+    // The members a value of t has, in the order of its layout (CollectFields): the parameters of a positional record, then the fields and the auto properties
+    private List<EqualityMember> EqualityOf(TypeDeclSym t)
+    {
+        var members = new List<EqualityMember>();
+        var open = t.Open != null ? t.Open : t;
+        if (t.IsRecord && open.RecordParams != null && t.RecordParams != null)
+        {
+            for (int i = 0; i < open.RecordParams.Count && i < t.RecordParams.Count; i++)
+                members.Add(new EqualityMember(RecordField(t, open.RecordParams[i].Name), t.RecordParams[i].Type));
+        }
+        foreach (var declared in open.Members)
+        {
+            bool field = declared.Kind == SymKind.Field;
+            if (!field && !(declared.Kind == SymKind.Property && !declared.IsPositional && declared.IsBodiless)) continue;
+            var sym = In(t, declared)!;
+            bool isStatic = field ? sym.IsStatic || sym.IsConst : (declared.Modifiers & Mods.Static) != 0;
+            if (isStatic) continue;
+            members.Add(new EqualityMember(_il.Field(sym), sym.Type));
+        }
+        return members;
+    }
+
+    private ExMethod EqualityMethod(TypeDeclSym t, List<EqualityMember> members, bool equal)
+    {
+        var self = t.SelfType();
+        var m = new ExMethod();
+        m.Name = equal ? Names.Equality : Names.Inequality;
+        m.CsName = m.Name;
+        m.IsStatic = true;
+        m.Parameters.Add("a");
+        m.Parameters.Add("b");
+        m.ParameterTypes.Add(_il.Type(self));
+        m.ParameterTypes.Add(_il.Type(self));
+        m.ReturnType = IlType.Bool;
+        m.Body = Equality.Body(self, members, equal, _il);
+        return m;
     }
 
     // Whether the file is one whose declarations are exported (a library the program uses or a source of the program, not a --ref declaration)

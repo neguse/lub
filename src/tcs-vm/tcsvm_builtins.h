@@ -18,6 +18,7 @@
   X(FloatToInt, "", "", 0)                                                     \
   X(IntToChar, "i", "i", char_cast)                                            \
   X(RefEq, "", "", 0)                                                          \
+  X(ObjectEquals, "oo", "b", object_equals)                                    \
   X(CompareInt, "", "", 0)                                                     \
   X(CompareFloat, "", "", 0)                                                   \
   X(MathMinInt, "ii", "i", m_min_i)                                            \

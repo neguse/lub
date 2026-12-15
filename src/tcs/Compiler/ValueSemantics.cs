@@ -6,6 +6,8 @@ namespace Tcs;
 // of the stage Explicit:
 //   - a property is read by a call of its get accessor (BoundGet), and written by a call of its set accessor with the value (BoundSet);
 //   - an element of a List or of a Dictionary (and a byte of a Utf8Bytes) is read and written by the runtime operation of its collection (BoundOp: ListGet, ListSet, ...);
+//   - `==` and `!=` of two records of one class, and of two values of one record struct, are a call of the equality member of their type (BoundEquality),
+//     which compares their members; `==` of a record and the null literal is whether it is null;
 //   - a conversion is its explicit form, by its kind (Converted): a box, an unbox, a widening or a cast of an object, `as`, a conversion of a number,
 //     a wrap into a `T?` or the value of one, or the runtime operation that makes the text of a value or faults on a number;
 //   - a value is copied where C# copies it (BoundCopy).
@@ -118,6 +120,7 @@ public sealed class ValueSemantics : BoundRewriter
         if (e is BoundAssign assign) return Assign(assign);
         var mapped = BoundRewrite.Expr(e, this);
         if (mapped is BoundConversion conv) return Converted(conv);
+        if (mapped is BoundBinary bin) return Compared(bin);
         if (mapped is BoundCall call)
         {
             var recv = call.Recv != null ? Receiver(call.Recv) : null;
@@ -186,6 +189,20 @@ public sealed class ValueSemantics : BoundRewriter
     {
         if (!recv.Type.IsValueType || recv is PlaceArg) return recv;
         return Copied(recv);
+    }
+
+    // An equality of records and record structs as the call of the equality member of their type. A record compared with null is a reference compared with null:
+    // the member gives that too (C# §15.16.4)
+    private static BoundExpr Compared(BoundBinary bin)
+    {
+        if (BoundTypes.ComparesByMember(bin))
+        {
+            bool equal = bin.Op == BoundBinaryOp.ValueEq || bin.Op == BoundBinaryOp.RecordEq || bin.Op == BoundBinaryOp.RefEq;
+            return new BoundEquality(bin.L, bin.R, equal, bin.Type, bin.Pos);
+        }
+        if (bin.Op == BoundBinaryOp.RecordEq) return bin with { Op = BoundBinaryOp.RefEq };
+        if (bin.Op == BoundBinaryOp.RecordNe) return bin with { Op = BoundBinaryOp.RefNe };
+        return bin;
     }
 
     // A conversion as its explicit form, by its kind. Its operand is in its explicit form already

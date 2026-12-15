@@ -1314,11 +1314,11 @@ public class BoundTreeTests
         Assert.Equal("{ IlLocal(\"n\", IlLit(Int, 0), \"int\"); IlScope({ IlLocal(\"<p0>\", IlCall(\"DictKeys\", [IlVar(\"d\")]), \"System.Collections.Generic.Dictionary<string, int>.KeyCollection\"); IlLocal(\"<p1>\", IlLen(IlVar(\"<p0>\")), \"int\"); IlLocal(\"<p2>\", IlLit(Int, 0), \"int\"); IlLoop(L0, { IlIf([(IlUn(Not, IlBin(Lt, IlVar(\"<p2>\"), IlVar(\"<p1>\"))), { IlLeave(L0) })], null); IlLocal(\"k\", IlCall(\"ListGet\", [IlVar(\"<p0>\"), IlVar(\"<p2>\")]), \"string\"); IlTemp(\"<t0>\", IlCall(\"DictGet\", [IlVar(\"d\"), IlVar(\"k\")]), \"int\"); IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"n\"), IlVar(\"<t0>\"))); IlAssign(IlVar(\"<p2>\"), IlBin(AddNum, IlVar(\"<p2>\"), IlLit(Int, 1))) }) }); IlReturn(IlVar(\"n\")) }", Body(More, "OverKeys"));
     }
 
-    // == on the IL compares the members of two records and the identity of two collections
+    // == of two records is a call of the equality member of their class (!= of its inequality member), and == of two collections compares their identity
     [Fact]
     public void RecordsAndCollections_AreCompared()
     {
-        InOrder(Body(More, "Same"), "IlBin(Eq, IlVar(\"p\"), IlVar(\"q\"))", "IlBin(Ne, IlVar(\"p\"), IlVar(\"q\"))", "IlBin(Eq, IlVar(\"l\"), IlVar(\"m\"))", "IlBin(Ne, IlVar(\"l\"), IlVar(\"m\"))");
+        InOrder(Body(More, "Same"), "IlStaticCall(\"Pt\", \"op_Equality\", [IlVar(\"p\"), IlVar(\"q\")])", "IlStaticCall(\"Pt\", \"op_Inequality\", [IlVar(\"p\"), IlVar(\"q\")])", "IlBin(Eq, IlVar(\"l\"), IlVar(\"m\"))", "IlBin(Ne, IlVar(\"l\"), IlVar(\"m\"))");
     }
 
     // + - * and the negation of ints fault on overflow in a checked context. One that can fault is ordered as an operand that acts
@@ -1554,11 +1554,11 @@ public class BoundTreeTests
         Assert.Equal("{ IlTemp(\"<t0>\", IlStaticCall(\"V\", \"Twice()\", [IlByRef(IlVar(\"a\"))]), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlReturn(IlBin(AddNum, IlBin(AddNum, IlField(IlVar(\"a\"), \"X\"), IlVar(\"<t0>\")), IlVar(\"<t1>\"))) }", Body(Structs, "Stable"));
     }
 
-    // The equality of a record struct is a function of the type, and a with copies its source
+    // The equality of a record struct is a function of the type (and != one of its own), and a with copies its source
     [Fact]
     public void ARecordStruct_IsComparedByItsMembers()
     {
-        Assert.Equal("{ IlLocal(\"<t0>\", IlStaticCall(\"RP\", \"op_Equality\", [IlVar(\"p\"), IlVar(\"q\")]), \"bool\"); IlIf([(IlUn(Not, IlVar(\"<t0>\")), { IlLocal(\"<p0>\", IlStructCopy(IlVar(\"q\"), False), \"RP\"); IlAssign(IlField(IlVar(\"<p0>\"), \"A\"), IlLit(Int, 3)); IlAssign(IlVar(\"<t0>\"), IlUn(Not, IlStaticCall(\"RP\", \"op_Equality\", [IlVar(\"p\"), IlVar(\"<p0>\")]))) })], null); IlReturn(IlVar(\"<t0>\")) }", Body(Structs, "Same"));
+        Assert.Equal("{ IlLocal(\"<t0>\", IlStaticCall(\"RP\", \"op_Equality\", [IlVar(\"p\"), IlVar(\"q\")]), \"bool\"); IlIf([(IlUn(Not, IlVar(\"<t0>\")), { IlLocal(\"<p0>\", IlStructCopy(IlVar(\"q\"), False), \"RP\"); IlAssign(IlField(IlVar(\"<p0>\"), \"A\"), IlLit(Int, 3)); IlAssign(IlVar(\"<t0>\"), IlStaticCall(\"RP\", \"op_Inequality\", [IlVar(\"p\"), IlVar(\"<p0>\")])) })], null); IlReturn(IlVar(\"<t0>\")) }", Body(Structs, "Same"));
     }
 
     // The variable of a foreach takes a copy of the element where the body starts, and the parameter of a function value takes the value as the caller passed it, which the body copies first

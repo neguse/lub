@@ -19,6 +19,7 @@ public sealed class IlNames
     private readonly Dictionary<TypeDeclSym, IlRef> _news = new Dictionary<TypeDeclSym, IlRef>();
     private readonly Dictionary<TypeDeclSym, IlRef> _ctors = new Dictionary<TypeDeclSym, IlRef>();
     private readonly Dictionary<TypeDeclSym, IlRef> _equalities = new Dictionary<TypeDeclSym, IlRef>();
+    private readonly Dictionary<TypeDeclSym, IlRef> _inequalities = new Dictionary<TypeDeclSym, IlRef>();
 
     // The closed instances of the program (Assemble.cs): a generic type with type arguments is in IL the closed instance it names
     private readonly Instances _instances;
@@ -190,8 +191,22 @@ public sealed class IlNames
         return Made(_ctors, t, IlRefKind.Constructor, Names.StructCtor);
     }
 
-    /// <summary>struct t の member ごとの等価 (型の関数) への参照。</summary>
-    public IlRef Equality(TypeDeclSym t) => Made(_equalities, t, IlRefKind.Equality, Names.Equality);
+    /// <summary>record class か struct の t の、member ごとの等価 (型の関数 op_Equality) への参照。等価を名指された型は、名指された順に Compared に残る。</summary>
+    public IlRef Equality(TypeDeclSym t)
+    {
+        if (!_equalities.ContainsKey(t)) Compared.Add(t);
+        return Made(_equalities, t, IlRefKind.Equality, Names.Equality);
+    }
+
+    /// <summary>t の、member のどれかが違うか (型の関数 op_Inequality) への参照。</summary>
+    public IlRef Inequality(TypeDeclSym t)
+    {
+        if (!_equalities.ContainsKey(t)) Equality(t);
+        return Made(_inequalities, t, IlRefKind.Inequality, Names.Inequality);
+    }
+
+    /// <summary>等価の member を名指された型 (record class と struct)、名指された順。export がその member を作る。</summary>
+    public readonly List<TypeDeclSym> Compared = new List<TypeDeclSym>();
 
     /// <summary>型への参照。名前は export の項の名前。</summary>
     public IlRef TypeRef(TypeDeclSym t)

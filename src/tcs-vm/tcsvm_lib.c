@@ -760,6 +760,14 @@ static TvmStatus m_round2(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
              : tvm_fault(vm, fault);
 }
 
+/* ---- Objects ---- */
+
+static TvmStatus object_equals(TvmVm *vm, TvmSlot *a, TvmSlot *r) {
+  r[0].i =
+      tvm_object_eq(vm, (const TvmObject *)a[0].p, (const TvmObject *)a[1].p);
+  return TVM_OK;
+}
+
 /* ---- List ---- */
 
 static TvmStatus list_getrange(TvmVm *vm, TvmSlot *a, TvmSlot *r) {

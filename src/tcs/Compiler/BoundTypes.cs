@@ -5,6 +5,28 @@ namespace Tcs;
 // What the bound tree has nodes for, as facts about types and symbols. The binder asks these where it makes a node; a body with something that has none is refused.
 public static class BoundTypes
 {
+    /// <summary>`==` か `!=` の bin が、値の型 (record class か record struct) の等価の member の呼び出しか: 同じ record class の 2 つの値 (null の literal でない) か、
+    /// 同じ record struct の 2 つの値を比べる。</summary>
+    public static bool ComparesByMember(BoundBinary bin)
+    {
+        switch (bin.Op)
+        {
+            case BoundBinaryOp.ValueEq:
+            case BoundBinaryOp.ValueNe:
+                return true;
+            case BoundBinaryOp.RecordEq:
+            case BoundBinaryOp.RecordNe:
+            case BoundBinaryOp.RefEq:
+            case BoundBinaryOp.RefNe:
+                return IsRecordClass(bin.L.Type) && bin.L.Type.Canon == bin.R.Type.Canon && !IsNull(bin.L) && !IsNull(bin.R);
+        }
+        return false;
+    }
+
+    private static bool IsRecordClass(TypeSym t) => t.Kind == TypeKind.Class && t.Decl != null && t.Decl.IsRecord;
+
+    private static bool IsNull(BoundExpr e) => e is BoundConst c && c.Value.Kind == ConstKind.Null;
+
     /// <summary>e の値が、ほかのどこからも読まれない新しい値か (写さなくてよい)。</summary>
     public static bool IsFresh(BoundExpr e)
     {
