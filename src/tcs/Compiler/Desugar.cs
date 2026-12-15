@@ -12,7 +12,7 @@ namespace Tcs;
 // &&, ||, if, and the statements of a sequence. So the order pass has no rule about patterns, and the temporaries and the null checks it adds for a `when`
 // or for a member a property pattern reads land inside the branch that evaluates them.
 // A rule makes the locals that hold the state of its construct (the input of a decision), and never puts the value of an operation in a temporary
-// to fix an order: that is the order pass's.
+// to fix an order: that is the order pass's. It declares them at the top of the sequence, scope, labeled statement or loop it makes, and reads them only inside it (Violation).
 //
 // The input is evaluated once: into the pattern variable, or into a temporary, or in place when the test reads it once.
 // A local is read in place by `is` however many times the test reads it: nothing between two reads of one test can write it.
@@ -323,17 +323,16 @@ public sealed class Desugar : BoundRewriter
         }
         if (conds.Count > 0) stats.Add(Chain(conds, bodies, otherwise, choice.Pos));
         else if (otherwise != null) stats.Add(new BoundScope(otherwise, choice.Pos));
-        if (jumps.Break != null)
+        // The temporaries and the variables of the cases are those of the switch: they end with it
+        var scoped = new BoundScope(new BoundBlock(stats), choice.Pos);
+        if (jumps.Break == null)
         {
-            // The temporaries and the variables of the cases are those of the switch
-            var scope = new List<BoundStat>();
-            scope.Add(new BoundScope(new BoundBlock(stats), choice.Pos));
-            acc.Add(new BoundLabeled(jumps.Break, new BoundBlock(scope), choice.Pos));
+            acc.Add(scoped);
+            return;
         }
-        else
-        {
-            foreach (var st in stats) acc.Add(st);
-        }
+        var scope = new List<BoundStat>();
+        scope.Add(scoped);
+        acc.Add(new BoundLabeled(jumps.Break, new BoundBlock(scope), choice.Pos));
     }
 
     // `if (conds[0]) bodies[0] else if (conds[1]) bodies[1] ... else otherwise`
@@ -838,5 +837,95 @@ public sealed class Desugar : BoundRewriter
         var local = NewLocal(value.Type);
         acc.Add(new BoundLocalDecl(local, value, value.Type, value.Pos));
         return new LocalPlace(local, value.Type, value.Pos);
+    }
+
+    // ---- Check of the exit form ----
+
+    /// <summary>desugar の出口の検査: rule が足した local (core が宣言し、closed が宣言しない local) は、それを宣言する sequence、scope、labeled statement、loop の中でだけ読まれる。
+    /// rule はそれらの node の直下で local を宣言し、その node の外に local を読む式を置かない。違反した所の説明を返す (無ければ "")。
+    /// stage Core に無い kind は BoundVerifier が確かめる。</summary>
+    public static string Violation(BoundBlock closed, BoundBlock core)
+    {
+        var walk = new RuleLocals(closed, core);
+        walk.Walk(core);
+        return walk.Found;
+    }
+}
+
+// The walk of Desugar.Violation over a tree of the stage Core
+internal sealed class RuleLocals
+{
+    // The locals the tree declares that the tree before desugar does not: the locals a rule added
+    private readonly HashSet<LocalSym> _added = new HashSet<LocalSym>();
+    // The node (its number) that declares each local a rule added, and the numbers of the nodes the walk is inside
+    private readonly Dictionary<LocalSym, int> _home = new Dictionary<LocalSym, int>();
+    private readonly List<int> _inside = new List<int>();
+    private int _nodes;
+    // The locals the tree before desugar declares, and where Collect puts what it finds
+    private readonly HashSet<LocalSym> _before = new HashSet<LocalSym>();
+    private HashSet<LocalSym> _into;
+    // The walks of one child, made once: BoundNodes.Each gives them each child of a node
+    private readonly System.Action<object> _collect;
+    private readonly System.Action<object> _walk;
+    public string Found = "";
+
+    public RuleLocals(BoundBlock closed, BoundBlock core)
+    {
+        _collect = x => Collect(x);
+        _walk = x => Walk(x);
+        _into = _before;
+        Collect(closed);
+        _into = _added;
+        Collect(core);
+    }
+
+    private void Collect(object node)
+    {
+        if (node is BoundLocalDecl decl && !_before.Contains(decl.Local)) _into.Add(decl.Local);
+        BoundNodes.Each(node, _collect);
+    }
+
+    // The statements at the top of a node a rule declares its locals in: a local declared there is read inside the node
+    private static List<BoundStat>? Top(object node)
+    {
+        if (node is BoundSequence seq) return seq.Before;
+        if (node is BoundScope scope) return scope.Body.Stats;
+        if (node is BoundLabeled labeled) return labeled.Body.Stats;
+        if (node is BoundLoop loop) return loop.Body.Stats;
+        return null;
+    }
+
+    public void Walk(object node)
+    {
+        if (Found != "") return;
+        var top = Top(node);
+        if (top != null)
+        {
+            int n = _nodes;
+            _nodes++;
+            foreach (var s in top)
+            {
+                if (s is BoundLocalDecl d && _added.Contains(d.Local)) _home[d.Local] = n;
+            }
+            _inside.Add(n);
+            BoundNodes.Each(node, _walk);
+            _inside.RemoveAt(_inside.Count - 1);
+            return;
+        }
+        if (node is BoundLocalDecl decl && _added.Contains(decl.Local) && !_home.ContainsKey(decl.Local))
+        {
+            Found = "the local " + decl.Local.Name + " a rule added is declared outside a sequence, a scope, a labeled statement and a loop";
+            return;
+        }
+        if (node is LocalPlace read && _added.Contains(read.Local))
+        {
+            int home;
+            if (!_home.TryGetValue(read.Local, out home) || !_inside.Contains(home))
+            {
+                Found = "the local " + read.Local.Name + " a rule added is read outside the node that declares it";
+                return;
+            }
+        }
+        BoundNodes.Each(node, _walk);
     }
 }
