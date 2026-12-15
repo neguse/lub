@@ -202,17 +202,18 @@ static TcsString *tcs_string_new(const unsigned char *data, size_t length) {
   return string;
 }
 
+/* A null string is the empty string, as C# concatenates it */
 static TcsString *tcs_string_concat(TcsString *left, TcsString *right) {
   TcsString *result;
-  tcs_nonnull(left);
-  tcs_nonnull(right);
-  if (right->length > SIZE_MAX - left->length)
+  size_t left_length = left != NULL ? left->length : 0;
+  size_t right_length = right != NULL ? right->length : 0;
+  if (right_length > SIZE_MAX - left_length)
     tcs_fault(TCS_FAULT_STRING_LENGTH_OVERFLOW);
-  result = tcs_string_new(NULL, left->length + right->length);
-  if (left->length != 0)
-    memcpy(result->data, left->data, left->length);
-  if (right->length != 0)
-    memcpy(result->data + left->length, right->data, right->length);
+  result = tcs_string_new(NULL, left_length + right_length);
+  if (left_length != 0)
+    memcpy(result->data, left->data, left_length);
+  if (right_length != 0)
+    memcpy(result->data + left_length, right->data, right_length);
   return result;
 }
 

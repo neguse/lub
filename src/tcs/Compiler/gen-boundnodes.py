@@ -96,7 +96,7 @@ w('    public static List<BoundExpr> Operands(BoundExpr node)')
 w('    {')
 w('        var r = new List<BoundExpr>();')
 # The children of these types are not operands: a pattern is not an expression, and the statements of a sequence run before its value.
-# LowerPatterns removes the nodes that have them before any pass asks for the operands of one.
+# Desugar removes the nodes that have them before any pass asks for the operands of one.
 # The body of a function value is not an operand either: it runs when the value is called, and each pass goes into it as a body of its own
 first = True
 for name in ORDER:

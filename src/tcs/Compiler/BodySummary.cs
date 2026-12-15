@@ -476,6 +476,12 @@ public sealed class UseWalk
             if (binary.L.Type.ContainsTypeParam() && IsEquality(binary.Op)) Uses.Add(new EqualityUse(binary.L.Type, At(binary.Pos)));
         }
         else if (e is BoundConversion conv) Conversion(conv);
+        else if (e is BoundCoalesce either)
+        {
+            Expr(either.L);
+            Expr(either.R);
+            Type(either.Type);
+        }
         else if (e is BoundAssign assign)
         {
             Place(assign.Target);

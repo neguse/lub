@@ -505,14 +505,12 @@ public class BoundTreeTests
         InOrder(Body(Members, "Upcast"), "IlLocal(\"wide\", IlUpcast(IlVar(\"s\"))", "IlStaticCall(\"P\", \"Use(IShape)\", [IlUpcast(IlVar(\"s\"))])", "IlStaticCall(\"P\", \"Use(IShape)\", [IlVar(\"wide\")])");
     }
 
-    // A null string is the empty string in a concatenation, and a number and a bool are written as text
+    // A concatenation takes a null string as the empty string itself, and a number and a bool are written as text
     [Fact]
     public void AConcatenation_WritesItsOperandsAsText()
     {
-        const string a = "IlBin(Coalesce, IlVar(\"a\"), IlLit(String, \"\"))";
-        Assert.Contains("IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, " + a + ", IlCall(\"IntToString\", [IlVar(\"n\")])), IlCall(\"FloatToString\", [IlVar(\"f\")])), IlCall(\"BoolToString\", [IlVar(\"on\")])), IlLit(String, \"!\")), IlBin(Concat, " + a + ", IlLit(String, \"x\"))))",
-            Body(Members, "Concat"));
-        Assert.Equal("{ IlLocal(\"t\", IlLit(String, \"t\"), \"string\"); IlAssign(IlVar(\"t\"), IlBin(Concat, IlBin(Coalesce, IlVar(\"t\"), IlLit(String, \"\")), IlBin(Coalesce, IlVar(\"a\"), IlLit(String, \"\")))); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlVar(\"t\"), IlBin(Concat, IlBin(Coalesce, IlVar(\"t\"), IlLit(String, \"\")), IlCall(\"IntToString\", [IlVar(\"<t0>\")]))); IlReturn(IlVar(\"t\")) }", Body(Members, "Append"));
+        Assert.Equal("{ IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlVar(\"a\"), IlCall(\"IntToString\", [IlVar(\"n\")])), IlCall(\"FloatToString\", [IlVar(\"f\")])), IlCall(\"BoolToString\", [IlVar(\"on\")])), IlLit(String, \"!\")), IlBin(Concat, IlVar(\"a\"), IlLit(String, \"x\")))) }", Body(Members, "Concat"));
+        Assert.Equal("{ IlLocal(\"t\", IlLit(String, \"t\"), \"string\"); IlAssign(IlVar(\"t\"), IlBin(Concat, IlVar(\"t\"), IlVar(\"a\"))); IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlVar(\"t\"), IlBin(Concat, IlVar(\"t\"), IlCall(\"IntToString\", [IlVar(\"<t0>\")]))); IlReturn(IlVar(\"t\")) }", Body(Members, "Append"));
     }
 
     // `for (int i = a; i < n; i++)` whose n nothing writes and whose body does not write i is a counting loop. The start is evaluated once, before it
@@ -684,13 +682,14 @@ public class BoundTreeTests
         AssertEveryBodyHasIl(Exported(Patterns));
     }
 
-    // The variable of a pattern takes the input as an object of its type (null when it is not one), and the test reads the variable. It is declared before the statement
+    // The variable of a pattern takes the input as an object of its type (null when it is not one), which is the one test of the type, and the test reads the variable.
+    // It is declared before the statement
     [Fact]
-    public void APatternVariable_TakesTheInputBeforeTheTest()
+    public void APatternVariable_TakesTheInputAsItsTypeOnce()
     {
-        InOrder(Body(Patterns, "Declared"), "IlLocal(\"q\", null, \"Sq\")", "IlAssign(IlVar(\"q\"), IlAs(IlVar(\"s\")))", "IlIf([(IlIsType(IlVar(\"q\"), \"Sq\"), { IlReturn(IlField(IlNonNull(IlVar(\"q\")), \"W\")) })], null)");
+        Assert.Equal("{ IlLocal(\"q\", null, \"Sq\"); IlAssign(IlVar(\"q\"), IlAs(IlVar(\"s\"))); IlIf([(IlBin(Ne, IlVar(\"q\"), IlLit(Null, null)), { IlReturn(IlField(IlNonNull(IlVar(\"q\")), \"W\")) })], null); IlReturn(IlLit(Int, 0)) }", Body(Patterns, "Declared"));
         // Under &&, the write is under the if of the left operand
-        Assert.Equal("{ IlLocal(\"q\", null, \"Sq\"); IlLocal(\"<t0>\", IlVar(\"on\"), \"bool\"); IlIf([(IlVar(\"<t0>\"), { IlAssign(IlVar(\"q\"), IlAs(IlVar(\"s\"))); IlAssign(IlVar(\"<t0>\"), IlIsType(IlVar(\"q\"), \"Sq\")) })], null); IlLocal(\"<t2>\", IlVar(\"<t0>\"), \"bool\"); IlIf([(IlVar(\"<t2>\"), { IlTemp(\"<t1>\", IlField(IlNonNull(IlVar(\"q\")), \"W\"), \"int\"); IlAssign(IlVar(\"<t2>\"), IlBin(Gt, IlVar(\"<t1>\"), IlLit(Int, 0))) })], null); IlReturn(IlVar(\"<t2>\")) }", Body(Patterns, "Lazy"));
+        Assert.Equal("{ IlLocal(\"q\", null, \"Sq\"); IlLocal(\"<t0>\", IlVar(\"on\"), \"bool\"); IlIf([(IlVar(\"<t0>\"), { IlAssign(IlVar(\"q\"), IlAs(IlVar(\"s\"))); IlAssign(IlVar(\"<t0>\"), IlBin(Ne, IlVar(\"q\"), IlLit(Null, null))) })], null); IlLocal(\"<t2>\", IlVar(\"<t0>\"), \"bool\"); IlIf([(IlVar(\"<t2>\"), { IlTemp(\"<t1>\", IlField(IlNonNull(IlVar(\"q\")), \"W\"), \"int\"); IlAssign(IlVar(\"<t2>\"), IlBin(Gt, IlVar(\"<t1>\"), IlLit(Int, 0))) })], null); IlReturn(IlVar(\"<t2>\")) }", Body(Patterns, "Lazy"));
     }
 
     // A pattern is a test: ==, <, a type test, && and ||. A local is read in place, and any other input goes to a temporary when the test reads it more than once
@@ -702,13 +701,13 @@ public class BoundTreeTests
         Assert.Contains("IlReturn(IlBin(And, IlUn(Not, IlBin(Eq, IlVar(\"t\"), IlLit(Null, null))), IlBin(Eq, IlVar(\"s\"), IlLit(Null, null))))", Body(Patterns, "Nulls"));
     }
 
-    // A property pattern with a type tests the input taken as that type, then reads each member once, a later member only when the ones before it matched
+    // A property pattern with another type takes the input once as an object of that type (the test of the type), then reads each member once, a later member only when the ones before it matched
     [Fact]
     public void APropertyPattern_ReadsEachMemberOnce()
     {
         var body = Body(Patterns, "Members");
         Assert.Equal(1, body.Split("\"Name\"").Length - 1);
-        Assert.Equal("{ IlLocal(\"<p0>\", IlAs(IlVar(\"s\")), \"Sq\"); IlLocal(\"<t1>\", IlIsType(IlVar(\"<p0>\"), \"Sq\"), \"bool\"); IlIf([(IlVar(\"<t1>\"), { IlTemp(\"<t0>\", IlField(IlNonNull(IlVar(\"<p0>\")), \"W\"), \"int\"); IlAssign(IlVar(\"<t1>\"), IlBin(Eq, IlVar(\"<t0>\"), IlLit(Int, 0))) })], null); IlLocal(\"<t2>\", IlVar(\"<t1>\"), \"bool\"); IlIf([(IlVar(\"<t2>\"), { IlLocal(\"<p1>\", IlField(IlNonNull(IlVar(\"<p0>\")), \"Name\"), \"string\"); IlAssign(IlVar(\"<t2>\"), IlBin(Or, IlBin(Eq, IlVar(\"<p1>\"), IlLit(String, \"a\")), IlBin(Eq, IlVar(\"<p1>\"), IlLit(String, \"b\")))) })], null); IlReturn(IlVar(\"<t2>\")) }", body);
+        Assert.Equal("{ IlLocal(\"<p0>\", IlAs(IlVar(\"s\")), \"Sq\"); IlLocal(\"<t2>\", IlBin(Ne, IlVar(\"<p0>\"), IlLit(Null, null)), \"bool\"); IlIf([(IlVar(\"<t2>\"), { IlTemp(\"<t0>\", IlField(IlNonNull(IlVar(\"<p0>\")), \"W\"), \"int\"); IlLocal(\"<t1>\", IlBin(Eq, IlVar(\"<t0>\"), IlLit(Int, 0)), \"bool\"); IlIf([(IlVar(\"<t1>\"), { IlLocal(\"<p1>\", IlField(IlNonNull(IlVar(\"<p0>\")), \"Name\"), \"string\"); IlAssign(IlVar(\"<t1>\"), IlBin(Or, IlBin(Eq, IlVar(\"<p1>\"), IlLit(String, \"a\")), IlBin(Eq, IlVar(\"<p1>\"), IlLit(String, \"b\")))) })], null); IlAssign(IlVar(\"<t2>\"), IlVar(\"<t1>\")) })], null); IlReturn(IlVar(\"<t2>\")) }", body);
     }
 
     // A switch statement is the input in a temporary and one if for each section, the default as the else. Only a break that is not the end of its section needs a scope to leave
@@ -723,11 +722,11 @@ public class BoundTreeTests
         InOrder(plain, "IlLocal(\"<p0>\", IlVar(\"k\"), \"K\")", "IlIf([(IlBin(Eq, IlVar(\"<p0>\"), IlLit(Int, 0)), { IlReturn(IlLit(Int, 1)) })], { IlReturn(IlLit(Int, 2)) })");
     }
 
-    // The variable of a case has its value before the first test, and a `when` is evaluated only when its pattern matched
+    // The variable of a case is declared before the first test and takes the input as its type when the cases ahead of it failed, and a `when` is evaluated only when its pattern matched
     [Fact]
-    public void ACase_BindsItsVariableBeforeTheFirstTest()
+    public void ACase_TakesItsVariableWhenTheDecisionReachesIt()
     {
-        Assert.Equal("{ IlLocal(\"<p0>\", IlVar(\"s\"), \"IShape\"); IlLocal(\"q\", IlAs(IlVar(\"<p0>\")), \"Sq\"); IlLabeled(L0, { IlLabeled(L1, { IlIf([(IlUn(Not, IlIsType(IlVar(\"q\"), \"Sq\")), { IlLeave(L1) })], null); IlTemp(\"<t0>\", IlField(IlNonNull(IlVar(\"q\")), \"W\"), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlIf([(IlUn(Not, IlBin(Gt, IlVar(\"<t0>\"), IlVar(\"<t1>\"))), { IlLeave(L1) })], null); IlDo({ IlReturn(IlField(IlNonNull(IlVar(\"q\")), \"W\")) }) }); IlDo({ IlIf([(IlIsType(IlVar(\"<p0>\"), \"Tri\"), { IlReturn(IlLit(Int, 3)) }), (IlBin(Eq, IlVar(\"<p0>\"), IlLit(Null, null)), { IlReturn(IlUn(Neg, IlLit(Int, 1))) })], null) }) }); IlReturn(IlLit(Int, 0)) }", Body(Patterns, "Cases"));
+        Assert.Equal("{ IlLocal(\"<p0>\", IlVar(\"s\"), \"IShape\"); IlLocal(\"q\", null, \"Sq\"); IlLabeled(L0, { IlLabeled(L1, { IlAssign(IlVar(\"q\"), IlAs(IlVar(\"<p0>\"))); IlIf([(IlUn(Not, IlBin(Ne, IlVar(\"q\"), IlLit(Null, null))), { IlLeave(L1) })], null); IlTemp(\"<t0>\", IlField(IlNonNull(IlVar(\"q\")), \"W\"), \"int\"); IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlIf([(IlUn(Not, IlBin(Gt, IlVar(\"<t0>\"), IlVar(\"<t1>\"))), { IlLeave(L1) })], null); IlDo({ IlReturn(IlField(IlNonNull(IlVar(\"q\")), \"W\")) }) }); IlDo({ IlIf([(IlIsType(IlVar(\"<p0>\"), \"Tri\"), { IlReturn(IlLit(Int, 3)) }), (IlBin(Eq, IlVar(\"<p0>\"), IlLit(Null, null)), { IlReturn(IlUn(Neg, IlLit(Int, 1))) })], null) }) }); IlReturn(IlLit(Int, 0)) }", Body(Patterns, "Cases"));
     }
 
     // A switch expression writes the value of the arm it chooses to a temporary. Without an arm for everything, the else is the fault
@@ -768,14 +767,12 @@ public class BoundTreeTests
         AssertEveryBodyHasIl(Exported(Texts));
     }
 
-    // An interpolation is the concatenation of its parts: a hole is the text of its value, and a null string the empty text
+    // An interpolation is the concatenation of its parts: a hole is the text of its value, and a null string the empty text (the concatenation takes it so)
     [Fact]
     public void AnInterpolation_IsAConcatenationOfTexts()
     {
-        const string s = "IlBin(Coalesce, IlVar(\"s\"), IlLit(String, \"\"))";
-        Assert.Contains("IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlLit(String, \"a\"), " + s + "), IlLit(String, \"b\")), IlCall(\"IntToString\", [IlVar(\"n\")])), IlCall(\"FloatToString\", [IlVar(\"f\")])), IlCall(\"BoolToString\", [IlVar(\"b\")])), IlCall(\"CharToString\", [IlVar(\"c\")])), IlCall(\"FormatEnum\", [IlVar(\"k\"), IlLit(String, \"K\"), IlLit(String, \"G\")])))",
-            Body(Texts, "Interpolated"));
-        InOrder(Body(Texts, "OneHole"), "IlBin(Concat, IlLit(String, \"\"), " + s + ")", "IlCall(\"IntToString\", [IlVar(\"n\")])", "IlLit(String, \"\")");
+        Assert.Equal("{ IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlLit(String, \"a\"), IlVar(\"s\")), IlLit(String, \"b\")), IlCall(\"IntToString\", [IlVar(\"n\")])), IlCall(\"FloatToString\", [IlVar(\"f\")])), IlCall(\"BoolToString\", [IlVar(\"b\")])), IlCall(\"CharToString\", [IlVar(\"c\")])), IlCall(\"FormatEnum\", [IlVar(\"k\"), IlLit(String, \"K\"), IlLit(String, \"G\")]))) }", Body(Texts, "Interpolated"));
+        Assert.Equal("{ IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Concat, IlLit(String, \"\"), IlVar(\"s\")), IlCall(\"IntToString\", [IlVar(\"n\")])), IlLit(String, \"\"))) }", Body(Texts, "OneHole"));
     }
 
     // Console.WriteLine writes an integer and a string as they are, and any other value as its text
@@ -806,7 +803,7 @@ public class BoundTreeTests
     [Fact]
     public void ToString_IsTheTextOfTheValue()
     {
-        Assert.Equal("{ IlTemp(\"<t0>\", IlNonNull(IlVar(\"s\")), \"string\"); IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlCall(\"IntToString\", [IlVar(\"n\")]), IlCall(\"FloatToString\", [IlVar(\"f\")])), IlCall(\"BoolToString\", [IlVar(\"b\")])), IlCall(\"FormatEnum\", [IlVar(\"k\"), IlLit(String, \"K\"), IlLit(String, \"G\")])), IlCall(\"CharToString\", [IlVar(\"c\")])), IlBin(Coalesce, IlVar(\"<t0>\"), IlLit(String, \"\")))) }", Body(Texts, "ToStrings"));
+        Assert.Equal("{ IlTemp(\"<t0>\", IlNonNull(IlVar(\"s\")), \"string\"); IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlCall(\"IntToString\", [IlVar(\"n\")]), IlCall(\"FloatToString\", [IlVar(\"f\")])), IlCall(\"BoolToString\", [IlVar(\"b\")])), IlCall(\"FormatEnum\", [IlVar(\"k\"), IlLit(String, \"K\"), IlLit(String, \"G\")])), IlCall(\"CharToString\", [IlVar(\"c\")])), IlVar(\"<t0>\"))) }", Body(Texts, "ToStrings"));
     }
 
     // A char is an integer: it compares as one, and a string method takes it as the string of that one character
@@ -1024,12 +1021,11 @@ public class BoundTreeTests
             "IlLocal(\"p\", IlRefCast(IlVar(\"s\"), \"object\"), \"object\")", "IlLocal(\"str\", IlRefCast(IlVar(\"o\"), \"string\"), \"string\")", "IlCall(\"RefEq\", [IlVar(\"p\"), IlVar(\"o\")])");
     }
 
-    // `as` gives the object or null, and a type pattern on an object tests a class, an interface or a string
+    // `as` gives the object or null, and a type pattern on an object tests a class, an interface or a string: as the type when it reads the object so, and else with a type test
     [Fact]
     public void AsAndThePatternsOfAnObject()
     {
-        InOrder(Body(Casts, "As"), "IlLocal(\"i\", IlAs(IlVar(\"o\")), \"IShape\")", "IlAssign(IlVar(\"str\"), IlAs(IlVar(\"o\")))", "IlBin(And, IlIsPrimType(IlVar(\"str\"), String), IlUn(Not, IlIsType(IlVar(\"o\"), \"Sq\")))",
-            "IlInvoke(IlNonNull(IlBin(Coalesce, IlVar(\"i\"), IlVar(\"s\"))), \"get_Sides\", [])");
+        Assert.Equal("{ IlLocal(\"i\", IlAs(IlVar(\"o\")), \"IShape\"); IlLocal(\"str\", null, \"string\"); IlAssign(IlVar(\"str\"), IlAs(IlVar(\"o\"))); IlIf([(IlBin(And, IlBin(Ne, IlVar(\"str\"), IlLit(Null, null)), IlUn(Not, IlIsType(IlVar(\"o\"), \"Sq\"))), { IlReturn(IlLit(Int, 1)) })], null); IlReturn(IlInvoke(IlNonNull(IlTernary(IlBin(Ne, IlVar(\"i\"), IlLit(Null, null)), IlVar(\"i\"), IlVar(\"s\"))), \"get_Sides\", [])) }", Body(Casts, "As"));
     }
 
     // A value where an object is expected: a reference is the same object, and a number and a bool go to a box
@@ -1040,12 +1036,12 @@ public class BoundTreeTests
             "IlStaticCall(\"P\", \"O(object)\", [IlUpcast(IlLit(Float, 1.5))])", "IlStaticCall(\"P\", \"O(object)\", [IlUpcast(IlLit(Bool, true))])", "IlCall(\"RefEq\", [IlVar(\"a\"), IlVar(\"b\")])", "IlBin(Ne, IlVar(\"c\"), IlLit(Null, null))");
     }
 
-    // `l ?? r` evaluates r only when l is null. When r needs statements, they go under an if
+    // `l ?? r` is a conditional on l, which is evaluated once: r is evaluated only when l is null. When r needs statements, they go under an if
     [Fact]
     public void ACoalescence_IsLazy()
     {
-        Assert.Equal("{ IlLocal(\"<t1>\", IlVar(\"a\"), \"string\"); IlIf([(IlBin(Eq, IlVar(\"<t1>\"), IlLit(Null, null)), { IlTemp(\"<t0>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlVar(\"<t1>\"), IlCall(\"IntToString\", [IlVar(\"<t0>\")])) })], null); IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Coalesce, IlBin(Coalesce, IlVar(\"a\"), IlVar(\"b\")), IlLit(String, \"\")), IlBin(Coalesce, IlVar(\"<t1>\"), IlLit(String, \"\"))), IlLit(String, \"Coalesce\"))) }", Body(Casts, "Coalesce"));
-        InOrder(Body(Casts, "CoalesceOfStatements"), "IlLocal(\"<t1>\", IlVar(\"a\")", "IlIf([(IlBin(Eq, IlVar(\"<t1>\"), IlLit(Null, null)), {", "IlAssign(IlVar(\"n\")", "IlAssign(IlVar(\"<t1>\"), IlTernary(", "IlReturn(IlVar(\"<t1>\"))");
+        Assert.Equal("{ IlLocal(\"<t0>\", null, \"string\"); IlIf([(IlBin(Ne, IlVar(\"a\"), IlLit(Null, null)), { IlAssign(IlVar(\"<t0>\"), IlVar(\"a\")) })], { IlTemp(\"<t1>\", IlStaticCall(\"P\", \"Arg()\", []), \"int\"); IlAssign(IlVar(\"<t0>\"), IlCall(\"IntToString\", [IlVar(\"<t1>\")])) }); IlReturn(IlBin(Concat, IlBin(Concat, IlTernary(IlBin(Ne, IlVar(\"a\"), IlLit(Null, null)), IlVar(\"a\"), IlVar(\"b\")), IlVar(\"<t0>\")), IlLit(String, \"Coalesce\"))) }", Body(Casts, "Coalesce"));
+        Assert.Equal("{ IlLocal(\"<t0>\", null, \"string\"); IlIf([(IlBin(Ne, IlVar(\"a\"), IlLit(Null, null)), { IlAssign(IlVar(\"<t0>\"), IlVar(\"a\")) })], { IlLocal(\"<t1>\", IlVar(\"n\"), \"int\"); IlAssign(IlVar(\"n\"), IlBin(AddNum, IlVar(\"<t1>\"), IlLit(Int, 1))); IlAssign(IlVar(\"<t0>\"), IlTernary(IlBin(Gt, IlVar(\"<t1>\"), IlLit(Int, 0)), IlLit(String, \"p\"), IlLit(String, \"q\"))) }); IlReturn(IlVar(\"<t0>\")) }", Body(Casts, "CoalesceOfStatements"));
     }
 
     // `with` copies its source (and finds a null one) before the values. The node stays whole unless the values depend on their order: then the copy is first, in a temporary
@@ -1610,7 +1606,8 @@ public class BoundTreeTests
             "IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlLit(Int, 0))");
         Assert.Contains("IlAssign(IlField(IlNonNull(IlVar(\"b\")), \"Value\"), IlLit(Null, null))", IlNodes.Dump(MethodOf(export, "P", "Store<string>(Box<string>,string[],string)").Body));
         Assert.Contains("IlCall(\"IntToString\", [IlField(IlVar(\"<this>\"), \"Value\")])", IlNodes.Dump(MethodOf(export, "Box<int>", "Show").Body));
-        Assert.Contains("IlBin(Coalesce, IlField(IlVar(\"<this>\"), \"Value\"), IlLit(String, \"\"))", IlNodes.Dump(MethodOf(export, "Box<string>", "Show").Body));
+        // A string is its own text, and the concatenation takes a null one as the empty text
+        Assert.Contains("IlReturn(IlBin(Concat, IlLit(String, \"\"), IlField(IlVar(\"<this>\"), \"Value\")))", IlNodes.Dump(MethodOf(export, "Box<string>", "Show").Body));
     }
 
     // The same closed type is one type however the program names it, and a generic that nothing closes has no IL
@@ -1722,8 +1719,7 @@ public class BoundTreeTests
     public void TheTextOfAnyValue()
     {
         var body = Body(Rest, "Texts");
-        Assert.Equal("{ IlTemp(\"<t0>\", IlStaticCall(\"V\", \"ToString()\", [IlStructCopy(IlVar(\"v\"), False)]), \"string\"); IlLocal(\"<b0>\", IlVar(\"b\"), \"Box\"); IlLocal(\"<t1>\", null, \"string\"); IlIf([(IlBin(Ne, IlVar(\"<b0>\"), IlLit(Null, null)), { IlAssign(IlVar(\"<t1>\"), IlInvoke(IlNonNull(IlVar(\"<b0>\")), \"ToString()\", [])) })], { IlAssign(IlVar(\"<t1>\"), IlLit(String, \"\")) }); IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlLit(String, \"\"), IlBin(Coalesce, IlVar(\"<t0>\"), IlLit(String, \"\"))), IlBin(Coalesce, IlVar(\"<t1>\"), IlLit(String, \"\"))), IlCall(\"ValueToString\", [IlVar(\"o\")])), IlCall(\"ValueToString\", [IlVar(\"n\")])), IlBin(Concat, IlCall(\"FormatEnum\", [IlVar(\"c\"), IlLit(String, \"Color\"), IlLit(String, \"D\")]), IlCall(\"StringAlign\", [IlCall(\"ValueToString\", [IlVar(\"n\")]), IlLit(Int, 3)])))) }", body);
-        Assert.Equal("{ IlTemp(\"<t0>\", IlStaticCall(\"V\", \"ToString()\", [IlStructCopy(IlVar(\"v\"), False)]), \"string\"); IlLocal(\"<b0>\", IlVar(\"b\"), \"Box\"); IlLocal(\"<t1>\", null, \"string\"); IlIf([(IlBin(Ne, IlVar(\"<b0>\"), IlLit(Null, null)), { IlAssign(IlVar(\"<t1>\"), IlInvoke(IlNonNull(IlVar(\"<b0>\")), \"ToString()\", [])) })], { IlAssign(IlVar(\"<t1>\"), IlLit(String, \"\")) }); IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlLit(String, \"\"), IlBin(Coalesce, IlVar(\"<t0>\"), IlLit(String, \"\"))), IlBin(Coalesce, IlVar(\"<t1>\"), IlLit(String, \"\"))), IlCall(\"ValueToString\", [IlVar(\"o\")])), IlCall(\"ValueToString\", [IlVar(\"n\")])), IlBin(Concat, IlCall(\"FormatEnum\", [IlVar(\"c\"), IlLit(String, \"Color\"), IlLit(String, \"D\")]), IlCall(\"StringAlign\", [IlCall(\"ValueToString\", [IlVar(\"n\")]), IlLit(Int, 3)])))) }", body);
+        Assert.Equal("{ IlLocal(\"<p0>\", IlStaticCall(\"V\", \"ToString()\", [IlStructCopy(IlVar(\"v\"), False)]), \"string\"); IlLocal(\"<b0>\", IlVar(\"b\"), \"Box\"); IlLocal(\"<t0>\", null, \"string\"); IlIf([(IlBin(Ne, IlVar(\"<b0>\"), IlLit(Null, null)), { IlAssign(IlVar(\"<t0>\"), IlInvoke(IlNonNull(IlVar(\"<b0>\")), \"ToString()\", [])) })], { IlAssign(IlVar(\"<t0>\"), IlLit(String, \"\")) }); IlLocal(\"<p1>\", IlVar(\"<t0>\"), \"string\"); IlReturn(IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlBin(Concat, IlLit(String, \"\"), IlTernary(IlBin(Ne, IlVar(\"<p0>\"), IlLit(Null, null)), IlVar(\"<p0>\"), IlLit(String, \"\"))), IlTernary(IlBin(Ne, IlVar(\"<p1>\"), IlLit(Null, null)), IlVar(\"<p1>\"), IlLit(String, \"\"))), IlCall(\"ValueToString\", [IlVar(\"o\")])), IlCall(\"ValueToString\", [IlVar(\"n\")])), IlBin(Concat, IlCall(\"FormatEnum\", [IlVar(\"c\"), IlLit(String, \"Color\"), IlLit(String, \"D\")]), IlCall(\"StringAlign\", [IlCall(\"ValueToString\", [IlVar(\"n\")]), IlLit(Int, 3)])))) }", body);
         InOrder(body, "IlCall(\"ValueToString\", [IlVar(\"o\")])", "IlCall(\"ValueToString\", [IlVar(\"n\")])", "IlCall(\"FormatEnum\", [IlVar(\"c\"), IlLit(String, \"Color\"), IlLit(String, \"D\")])",
             "IlCall(\"StringAlign\", [IlCall(\"ValueToString\", [IlVar(\"n\")]), IlLit(Int, 3)])");
     }

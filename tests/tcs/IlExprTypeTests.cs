@@ -93,6 +93,7 @@ public class IlExprTypeTests
             public class Holder
             {
                 public static bool IsText(object o) { return o is string s && s == "a"; }
+                public static bool IsString(object o) { return o is string; }
                 public static HashSet<int> Set() { return new HashSet<int> { 1 }; }
                 public static Item Make() { return new Item { Value = 2 }; }
             }
@@ -101,6 +102,7 @@ public class IlExprTypeTests
         var typed = new List<string>();
         foreach (var m in program.Classes.Single(c => c.Name == "Holder").Methods) Collect(m.Body!, typed);
         Assert.Contains("IlIsPrimType:bool", typed);
+        Assert.Contains("IlAs:string", typed);
         // The Add of an element of a set gives a bool, which is dropped
         Assert.Contains("IlCall:bool", typed);
         Assert.Contains("IlInvoke:void", typed);

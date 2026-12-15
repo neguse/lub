@@ -301,11 +301,9 @@ public static class IlTypeCheck
                 return IsKind(l, IlTypeKind.String) && IsKind(r, IlTypeKind.String) ? null : "operands of Concat are not strings (" + Show(l) + ", " + Show(r) + ")";
             case IlBinOp.Eq:
             case IlBinOp.Ne:
-            case IlBinOp.Coalesce:
                 // null takes the type of the other side. The integer types are one integer
                 if (l == null || r == null) return TakesItsTypeFromItsPlace(l == null ? b.L : b.R) ? null : "operand of " + IlNodes.IlBinOpName(b.Op) + " has no type";
-                if (b.Op == IlBinOp.Coalesce && (l.IsNullableValue || IsNumber(l) || IsBool(l))) return "left of Coalesce is " + Show(l);
-                return Same(l, r) || b.Op != IlBinOp.Coalesce && IsInteger(l) && IsInteger(r) ? null : "operands of " + IlNodes.IlBinOpName(b.Op) + " are of two types (" + Show(l) + ", " + Show(r) + ")";
+                return Same(l, r) || IsInteger(l) && IsInteger(r) ? null : "operands of " + IlNodes.IlBinOpName(b.Op) + " are of two types (" + Show(l) + ", " + Show(r) + ")";
             case IlBinOp.BitAnd:
             case IlBinOp.BitOr:
             case IlBinOp.BitXor:

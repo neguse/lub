@@ -504,6 +504,13 @@ public sealed class Instantiator : TempSource
             return l == binary.L && r == binary.R && t == binary.Type ? e : new BoundBinary(binary.Op, l, r, t, binary.Pos);
         }
         if (e is BoundConversion conv) return Conversion(conv);
+        if (e is BoundCoalesce either)
+        {
+            var l = Expr(either.L);
+            var r = Expr(either.R);
+            var t = Type(either.Type);
+            return l == either.L && r == either.R && t == either.Type ? e : new BoundCoalesce(l, r, t, either.Pos);
+        }
         if (e is BoundAssign assign)
         {
             var target = Place(assign.Target);

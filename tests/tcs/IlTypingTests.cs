@@ -52,13 +52,9 @@ public class IlTypingTests
     }
 
     [Fact]
-    public void CoalesceHasTheTypeOfItsOperandsAndOrIsBool()
+    public void OrIsBool()
     {
         Assert.Equal("bool", TypeOf(IlTyping.Bin(IlBinOp.Or, Var(IlType.Bool), Var(IlType.Bool), null)));
-        Assert.Equal("string", TypeOf(IlTyping.Bin(IlBinOp.Coalesce, Var(IlType.String), IlLiterals.Str(""), null)));
-        Assert.Equal("string", TypeOf(IlTyping.Bin(IlBinOp.Coalesce, Var(null), IlLiterals.Str(""), null)));
-        Assert.Null(TypeOf(IlTyping.Bin(IlBinOp.Coalesce, Var(IlType.Named("object")), IlLiterals.Str(""), null)));
-        Assert.Null(TypeOf(IlTyping.Bin(IlBinOp.Coalesce, Var(IlType.Named("C")), Var(IlType.Named("D")), null)));
     }
 
     private static IlType NullableInt => IlType.Of1(IlTypeKind.Nullable, "int?", IlType.Int);

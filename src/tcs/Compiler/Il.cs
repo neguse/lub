@@ -128,6 +128,7 @@ public record IlLen(IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
 public enum IlBinOp
 {
     AddNum,
+    // The text of the left string followed by the text of the right one. A null string is the empty string
     Concat,
     Sub,
     Mul,
@@ -146,8 +147,6 @@ public enum IlBinOp
     BitXor,
     Shl,
     Shr,
-    // The left when it is not null, otherwise the right (`??` on references, and a null string made "" in a concatenation). The right is evaluated only then
-    Coalesce,
 }
 
 public record IlBin(IlBinOp Op, IlExpr L, IlExpr R, IlType? Ty, IlPos? Origin) : IlExpr;
@@ -248,16 +247,16 @@ public record IlClosure(int Ordinal, List<string> Params, IlBlock? Body, IlExpr?
 // Method group of a static method (conversion to a delegate)
 public record IlMethodGroup(IlRef Method, IlType? Ty, IlPos? Origin) : IlExpr;
 
-// Copy point of a struct value (il-spec §10).
-// Nullable means E is a struct T?, and the inner struct is copied only when it has a value
 // Implicit conversion to a wider type (Ty): a class to a base class or to an interface it implements, an interface to one it inherits,
 // a reference to object, and a value to object (a box). A place of the wider type takes the narrower value through this node
 public record IlUpcast(IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // A reference as the class, the interface or the string type Ty (the C# `as`): the reference when its runtime type is Ty, derives from it or implements it, and null otherwise.
-// A pattern variable of a narrower type takes its input through this node, and the pattern is then matched on the variable
+// It is the one test of a type that also gives the object as that type: a pattern whose variable (or whose next part) reads the object tests its type with it, and then only that it is not null
 public record IlAs(IlExpr E, IlType? Ty, IlPos? Origin) : IlExpr;
 
+// Copy point of a struct value (il-spec §10).
+// Nullable means E is a struct T?, and the inner struct is copied only when it has a value
 public record IlStructCopy(IlExpr E, bool Nullable, IlType? Ty, IlPos? Origin) : IlExpr;
 
 // ---- Nullable<T> (il-spec §3 / §13). In the VM, a has-value register and a value register; in C, a { has, v } struct ----

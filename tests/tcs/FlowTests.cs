@@ -223,8 +223,8 @@ public class FlowTests
     public void Coalesce_MayNotEvaluateItsRightOperand()
     {
         var obj = TypeSym.ObjectType;
-        Assert.False(AssignedAfter(Do(new BoundBinary(BoundBinaryOp.Coalesce, Read(n), new BoundSequence([Do(Set(x))], Read(n), obj, BoundPos.None), obj, BoundPos.None))));
-        Assert.True(AssignedAfter(Do(new BoundBinary(BoundBinaryOp.Coalesce, new BoundSequence([Do(Set(x))], Read(n), obj, BoundPos.None), Read(n), obj, BoundPos.None))));
+        Assert.False(AssignedAfter(Do(new BoundCoalesce(Read(n), new BoundSequence([Do(Set(x))], Read(n), obj, BoundPos.None), obj, BoundPos.None))));
+        Assert.True(AssignedAfter(Do(new BoundCoalesce(new BoundSequence([Do(Set(x))], Read(n), obj, BoundPos.None), Read(n), obj, BoundPos.None))));
         Assert.False(AssignedAfter(Do(new BoundCompoundAssign(BoundBinaryOp.Coalesce, Read(n), new BoundSequence([Do(Set(x))], Read(n), obj, BoundPos.None), null, false, obj, BoundPos.None))));
     }
 

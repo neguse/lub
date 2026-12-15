@@ -1105,7 +1105,6 @@ public static class IlNodes
         if (v == IlBinOp.BitXor) return "BitXor";
         if (v == IlBinOp.Shl) return "Shl";
         if (v == IlBinOp.Shr) return "Shr";
-        if (v == IlBinOp.Coalesce) return "Coalesce";
         return "" + (int)v;
     }
 

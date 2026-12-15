@@ -362,7 +362,12 @@ public sealed class IlGen
             if (conv.Kind == BoundConversionKind.EnumToText) return FormatEnum(conv.E.Type, Expr(conv.E), "G")!;
             if (conv.Kind == BoundConversionKind.HeldToText) return StringifyByValue(conv.E.Type, Expr(conv.E));
             if (conv.Kind == BoundConversionKind.RuneToText) return RuneToString(Expr(conv.E));
-            if (conv.Kind == BoundConversionKind.Same) return Expr(conv.E);
+            // A `T?` of one integer type as one of another is the same value: it has the type of the conversion, as an integer does (TypedAs)
+            if (conv.Kind == BoundConversionKind.Same)
+            {
+                var held = IlTypes.ValueType(conv.Type);
+                return held.IsNullableValue && held.Elem.IsInteger ? IlTyped.With(Expr(conv.E), held) : Expr(conv.E);
+            }
             if (conv.Kind == BoundConversionKind.Narrow)
             {
                 var wrapped = WrapToEnum(conv.Type, Expr(conv.E));
@@ -390,8 +395,6 @@ public sealed class IlGen
     {
         var l = Expr(bin.L);
         var r = Expr(bin.R);
-        // `l ?? r` on a `T?` reads r only when l has no value
-        if (bin.Op == BoundBinaryOp.Coalesce && bin.L.Type.Kind == TypeKind.Nullable) return IlTyping.NullableGetOrDefault(l, r, null);
         switch (bin.Op)
         {
             // Integer division and remainder fault on a zero divisor and on int.MinValue / -1 (il-spec §5)
@@ -420,7 +423,7 @@ public sealed class IlGen
             if (bin.Op == BoundBinaryOp.ValueEq) return same;
             return IlTyping.Un(IlUnOp.Not, same, null);
         }
-        if (bin.Op == BoundBinaryOp.StringConcat) return IlTyping.Bin(IlBinOp.Concat, Text(bin.L, l), Text(bin.R, r), null);
+        if (bin.Op == BoundBinaryOp.StringConcat) return IlTyping.Bin(IlBinOp.Concat, l, r, null);
         var op = IlOp(bin.Op);
         if (op != IlBinOp.Eq && op != IlBinOp.Ne) return IlTyping.Bin(op, l, r, null);
         // The identity of two values that may hold a record: == on the IL compares the fields of a record
@@ -573,30 +576,8 @@ public sealed class IlGen
                 return IlBinOp.Shr;
             case BoundBinaryOp.BoolAnd:
                 return IlBinOp.And;
-            case BoundBinaryOp.Coalesce:
-                return IlBinOp.Coalesce;
         }
         return IlBinOp.Or;
-    }
-
-    // The IL of a string operand of a concatenation: a null string is the empty string. A literal, a concatenation and the text of a value are never null
-    private static IlExpr Text(BoundExpr operand, IlExpr il)
-    {
-        if (operand is BoundConst lit && lit.Value.Kind == ConstKind.String) return il;
-        if (operand is BoundBinary bin && bin.Op == BoundBinaryOp.StringConcat) return il;
-        if (operand is BoundConversion conv && IsText(conv.Kind)) return il;
-        if (operand is BoundFormat || operand is BoundPad) return il;
-        // `text ?? ""` is never null
-        if (operand is BoundBinary either && either.Op == BoundBinaryOp.Coalesce && either.R is BoundConst right && right.Value.Kind == ConstKind.String) return il;
-        if (operand is BoundSequence seq) return Text(seq.Value, il);
-        return IlTyping.Bin(IlBinOp.Coalesce, il, IlLiterals.Str(""), null);
-    }
-
-    // The conversions that give the text of a value: a string that is never null
-    private static bool IsText(BoundConversionKind kind)
-    {
-        return kind == BoundConversionKind.IntToText || kind == BoundConversionKind.FloatToText || kind == BoundConversionKind.BoolToText || kind == BoundConversionKind.CharToText || kind == BoundConversionKind.EnumToText
-            || kind == BoundConversionKind.HeldToText || kind == BoundConversionKind.RuneToText;
     }
 
     // ---- The IL of an operation, from the IL of its operands and their checked types ----
@@ -951,8 +932,7 @@ public sealed class IlGen
         return IlTyping.IsType(expr, target, null);
     }
 
-    // The input as the value a pattern variable of this type takes: the variable is bound first and the pattern is matched on it,
-    // so an input of another class or interface type goes through IlAs (null when it is not of the variable's type)
+    // The input as an object of this type, or null when it is not one: `as`, and the test of a pattern that reads its input as that type
     private static IlExpr AsDesignated(IlExpr input, TypeSym? variableType)
     {
         var to = ValueTypeOf(variableType);

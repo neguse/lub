@@ -136,10 +136,6 @@ public static class IlTyping
                 return IlType.String;
             case IlBinOp.Or:
                 return IlType.Bool;
-            // The value is one of the operands: `s ?? ""` is a string. The other references take the checked type of the expression
-            case IlBinOp.Coalesce:
-                if (r != null && r.Kind == IlTypeKind.String && (l == null || IsString(l))) return IlType.String;
-                return null;
             case IlBinOp.DivNum:
             case IlBinOp.RemNum:
                 return IlType.Float;

@@ -2,7 +2,8 @@ using System.Collections.Generic;
 
 namespace Tcs;
 
-// The pattern pass: bound tree → bound tree with no decision over an input left (BoundIsPattern, BoundSwitchExpr, BoundSwitch).
+// The desugar pass: bound tree of the stage Closed → bound tree of the stage Core. Each construct that C# defines by other statements and expressions
+// becomes those, and no later pass or emitter knows the construct.
 // A pattern becomes a test that is an ordinary expression (==, <, a type test, && and ||), a switch statement a chain of ifs, and a switch expression
 // a chain of ifs that write a temporary, in a sequence (BoundSequence) whose value is that temporary.
 //
@@ -10,11 +11,16 @@ namespace Tcs;
 // an arm only when it is chosen) and writes variables (the pattern variables). Lowered first, all of that is in forms the order pass already orders:
 // &&, ||, if, and the statements of a sequence. So the order pass has no rule about patterns, and the temporaries and the null checks it adds for a `when`
 // or for a member a property pattern reads land inside the branch that evaluates them.
+// A rule makes the locals that hold the state of its construct (the input of a decision), and never puts the value of an operation in a temporary
+// to fix an order: that is the order pass's.
 //
 // The input is evaluated once: into the pattern variable, or into a temporary, or in place when the test reads it once.
 // A local is read in place by `is` however many times the test reads it: nothing between two reads of one test can write it.
 // A switch always takes its input into a temporary, because a `when` between two tests can write the local.
-public sealed class LowerPatterns : BoundRewriter
+// A type is tested once, where the decision reaches it: a pattern that reads the input as an object of a narrower type (its variable, its members,
+// the right side of an `and`) takes it as that type (BoundConversionKind.As, the one test of the type) and then tests that it is not null,
+// and a case tests nothing before the cases ahead of it failed.
+public sealed class Desugar : BoundRewriter
 {
     private int _temps;
     // The temporaries this pass made
@@ -151,6 +157,7 @@ public sealed class LowerPatterns : BoundRewriter
     {
         if (e is BoundIsPattern test) return Is(test);
         if (e is BoundSwitchExpr choice) return SwitchValue(choice);
+        if (e is BoundCoalesce either) return Coalesce(either);
         if (e is BoundSequence seq)
         {
             var before = new List<BoundStat>();
@@ -160,32 +167,99 @@ public sealed class LowerPatterns : BoundRewriter
         return BoundRewrite.Expr(e, this);
     }
 
+    // `l ?? r`: l evaluated once, and its value when it is not null (a `T?`: the value it has, or itself when the result is a `T?`), and else r
+    private BoundExpr Coalesce(BoundCoalesce either)
+    {
+        var left = Expr(either.L);
+        var right = Expr(either.R);
+        var origin = either.Pos;
+        var before = new List<BoundStat>();
+        var held = Simple(left) ? left : Temp(left, before);
+        var type = TypeSym.BoolType;
+        BoundExpr test;
+        BoundExpr value = held;
+        if (held.Type.Kind == TypeKind.Nullable)
+        {
+            test = new BoundUnary(BoundUnaryOp.HasValue, held, type, origin);
+            if (either.Type.Kind != TypeKind.Nullable) value = new BoundConversion(BoundConversionKind.FromNullable, held, either.Type, origin);
+        }
+        else test = NotNull(held, origin);
+        BoundExpr chosen = new BoundConditional(test, value, right, either.Type, origin);
+        return before.Count == 0 ? chosen : new BoundSequence(before, chosen, either.Type, origin);
+    }
+
     // `input is pattern`
     private BoundExpr Is(BoundIsPattern test)
     {
         var input = Expr(test.Input);
         var before = new List<BoundStat>();
-        bool simple = input is LocalPlace || input is ThisValue || input is ThisPlace || input is BoundConst;
         BoundExpr subject;
-        if (test.Local != null && !test.Local.Type.IsValueType)
+        if (test.Local != null && Takes(test.Local, input))
         {
+            // The variable has the type of the input: it takes the input before the test, and the test reads it
             var variable = new LocalPlace(test.Local, test.Local.Type, test.Pos);
-            before.Add(new BoundExprStat(new BoundAssign(variable, Taken(input, test.Local.Type, test.Pos), test.Local.Type, test.Pos), test.Pos));
+            before.Add(new BoundExprStat(new BoundAssign(variable, input, test.Local.Type, test.Pos), test.Pos));
             subject = variable;
         }
         // An input the test does not read is still evaluated
-        else if (test.Local != null || Reads(test.Pattern, input.Type) != 1) subject = simple ? input : Temp(input, before);
+        else if (test.Local != null || Reads(test.Pattern, input.Type) != 1) subject = Simple(input) ? input : Temp(input, before);
         else subject = input;
-        var value = Test(subject, test.Pattern);
-        if (test.Local != null && test.Local.Type.IsValueType) value = Bound(value, test.Local, subject, test.Pos);
+        var value = test.Local != null && !Takes(test.Local, input) ? Matched(subject, test.Pattern, test.Local, test.Pos) : Test(subject, test.Pattern);
         return before.Count == 0 ? value : new BoundSequence(before, value, test.Type, test.Pos);
     }
 
-    // The input as the value a variable of a reference type takes: the input itself when it is of that type, and else the object when it is one of that type (null when not)
-    private static BoundExpr Taken(BoundExpr input, TypeSym type, int origin)
+    // An expression that can be read any number of times with nothing to evaluate
+    private static bool Simple(BoundExpr e)
+    {
+        return e is LocalPlace || e is ThisValue || e is ThisPlace || e is BoundConst;
+    }
+
+    // Whether the variable of a pattern takes the input as it is, before the test: a variable of a reference type that is the type of the input
+    private static bool Takes(LocalSym local, BoundExpr input)
+    {
+        return !local.Type.IsValueType && local.Type.Canon == input.Type.Canon;
+    }
+
+    // The test of a root pattern whose variable takes the input only when it matches: a variable of a value type takes the value (of a `T?`: the value it has),
+    // and one of a narrower reference type (the pattern tests that type: `T v`, `T { ... } v`) takes the input as that type, which tests the type once
+    private BoundExpr Matched(BoundExpr subject, BoundPattern p, LocalSym local, int origin)
+    {
+        if (local.Type.IsValueType) return Bound(Test(subject, p), local, subject, origin);
+        var variable = new LocalPlace(local, local.Type, origin);
+        var write = new List<BoundStat>();
+        write.Add(new BoundExprStat(new BoundAssign(variable, As(subject, local.Type, origin), local.Type, origin), origin));
+        var taken = new BoundSequence(write, NotNull(variable, origin), TypeSym.BoolType, origin);
+        return p is BoundPropertyPattern property ? Both(taken, Members(variable, property), origin) : taken;
+    }
+
+    // The input as an object of the type, or null when it is not one: the one test of its type, which also gives it as that type
+    private static BoundExpr As(BoundExpr input, TypeSym type, int origin)
     {
         if (input.Type.Canon == type.Canon) return input;
         return new BoundConversion(BoundConversionKind.As, input, type, origin);
+    }
+
+    // `e != null` of an object
+    private static BoundExpr NotNull(BoundExpr e, int origin)
+    {
+        var none = new BoundConst(new ConstValue(ConstKind.Null), e.Type, origin);
+        return new BoundBinary(e.Type.Kind == TypeKind.String ? BoundBinaryOp.StringNe : BoundBinaryOp.RefNe, e, none, TypeSym.BoolType, origin);
+    }
+
+    // The input taken once as an object of the type into a temporary (the test of its type), declared in before: the temporary
+    private BoundExpr Narrowing(BoundExpr subject, TypeSym type, int origin, List<BoundStat> before)
+    {
+        return Temp(As(subject, type, origin), before);
+    }
+
+    // The test on the object the temporary held holds (Narrowing): it is one, and then rest. The temporary is read only inside the sequence
+    private static BoundExpr WhenNarrowed(List<BoundStat> before, BoundExpr held, BoundExpr rest, int origin)
+    {
+        return new BoundSequence(before, Both(NotNull(held, origin), rest, origin), TypeSym.BoolType, origin);
+    }
+    private static BoundExpr True(int origin)
+    {
+        return new BoundConst(ConstValue.OfBool(true), TypeSym.BoolType, origin);
     }
 
     // matched, and then the variable of a value type takes the value of the input (of a `T?`: the value it has)
@@ -194,7 +268,7 @@ public sealed class LowerPatterns : BoundRewriter
         BoundExpr value = subject.Type.Kind == TypeKind.Nullable ? new BoundConversion(BoundConversionKind.FromNullable, subject, local.Type, origin) : subject;
         var write = new List<BoundStat>();
         write.Add(new BoundExprStat(new BoundAssign(new LocalPlace(local, local.Type, origin), value, local.Type, origin), origin));
-        BoundExpr taken = new BoundSequence(write, new BoundConst(ConstValue.OfBool(true), TypeSym.BoolType, origin), TypeSym.BoolType, origin);
+        BoundExpr taken = new BoundSequence(write, True(origin), TypeSym.BoolType, origin);
         if (matched is BoundConst always && always.Value.Kind == ConstKind.Bool && always.Value.B) return taken;
         return new BoundBinary(BoundBinaryOp.BoolAnd, matched, taken, TypeSym.BoolType, origin);
     }
@@ -238,23 +312,23 @@ public sealed class LowerPatterns : BoundRewriter
         return new BoundSequence(before, result, choice.Type, choice.Pos);
     }
 
-    // The test of one case on the input of its switch. A variable of a reference type, and the temporary a property pattern with a type tests,
-    // take the input before the first test (bound): taking it is not a test and cannot fault. A variable of a value type takes the value when its case matches
+    // The test of one case on the input of its switch. A variable of the type of the input takes it before the first test (bound): taking it is not a test and cannot fault.
+    // Any other variable is declared there, and takes the input when its case matches
     private BoundExpr Case(BoundCase c, BoundExpr input, List<BoundStat> bound)
     {
-        var subject = input;
         var origin = c.Pattern.Pos;
-        bool held = c.Local != null && c.Local.Type.IsValueType;
-        if (c.Local != null && !held)
+        BoundExpr test;
+        if (c.Local != null && Takes(c.Local, input))
         {
-            bound.Add(new BoundLocalDecl(c.Local, Taken(input, c.Local.Type, origin), c.Local.Type, origin));
-            subject = new LocalPlace(c.Local, c.Local.Type, origin);
+            bound.Add(new BoundLocalDecl(c.Local, input, c.Local.Type, origin));
+            test = Test(new LocalPlace(c.Local, c.Local.Type, origin), c.Pattern);
         }
-        else if (held) bound.Add(new BoundLocalDecl(c.Local!, null, c.Local!.Type, origin));
-        else if (c.Pattern is BoundPropertyPattern typed && typed.Target != null && !typed.Target.IsValueType && typed.Target.Canon != input.Type.Canon)
-            subject = Temp(new BoundConversion(BoundConversionKind.As, input, typed.Target, origin), bound);
-        var test = Test(subject, c.Pattern);
-        if (held) test = Bound(test, c.Local!, subject, origin);
+        else if (c.Local != null)
+        {
+            bound.Add(new BoundLocalDecl(c.Local, null, c.Local.Type, origin));
+            test = Matched(input, c.Pattern, c.Local, origin);
+        }
+        else test = Test(input, c.Pattern);
         if (c.When == null) return test;
         return new BoundBinary(BoundBinaryOp.BoolAnd, test, Expr(c.When), TypeSym.BoolType, origin);
     }
@@ -265,17 +339,22 @@ public sealed class LowerPatterns : BoundRewriter
     private static int Reads(BoundPattern p, TypeSym input)
     {
         bool none = input.Kind == TypeKind.Nullable;
-        if (p is BoundConstPattern constant) return constant.Value.Value.Kind == ConstKind.Float && constant.Value.Value.IsNaN() ? (none ? 3 : 2) : 1;
+        if (p is BoundConstPattern constant)
+        {
+            var c = constant.Value.Value;
+            return c.Kind == ConstKind.Float && c.IsNaN() ? (none ? 3 : 2) : 1;
+        }
         if (p is BoundNotPattern negated) return Reads(negated.Pattern, input);
-        if (p is BoundAndPattern both) return Reads(both.Left, input) + Reads(both.Right, both.Narrowed != null ? both.Narrowed : input);
+        // A left side that narrows an object takes it once as that type, and the right side reads that
+        if (p is BoundAndPattern both) return NarrowsObject(input, both.Narrowed) ? 1 : Reads(both.Left, input) + Reads(both.Right, both.Narrowed != null ? both.Narrowed : input);
         if (p is BoundOrPattern either) return Reads(either.Left, input) + Reads(either.Right, input);
         if (p is BoundDiscardPattern) return 0;
         // A value is always of its own type: the test does not read it
         if (p is BoundTypePattern type) return type.Target.IsValueType && type.Target.Kind != TypeKind.Nullable && type.Target.Canon == input.Canon ? 0 : 1;
         if (p is BoundPropertyPattern property)
         {
-            // A property pattern with a type takes the input once, as an object of that type
-            if (property.Target != null && !property.Target.IsValueType && property.Target.Canon != input.Canon) return 1;
+            // A property pattern with another type of object takes the input once, as an object of that type
+            if (property.Target != null && NarrowsObject(input, property.Target)) return 1;
             // A member is read only when its pattern reads it (a member whose pattern always matches is not read: a get accessor is not called for it)
             int reads = input.IsValueType && !none ? 0 : 1;
             foreach (var m in property.Members)
@@ -310,9 +389,9 @@ public sealed class LowerPatterns : BoundRewriter
             }
             // A `T?` that has the value: the lifted comparison, which no value does not match
             if (none) return new BoundLifted(Equal(c.Type), subject, new BoundConversion(BoundConversionKind.ToNullable, c, subject.Type, origin), type, origin);
-            // A string constant on an object: the object is a string of that text
+            // A string constant on an object: the object is a string of that text (null when it is not a string)
             if (c.Type.Kind == TypeKind.String && subject.Type.Kind != TypeKind.String)
-                return new BoundBinary(BoundBinaryOp.StringEq, new BoundConversion(BoundConversionKind.As, subject, c.Type, origin), c, type, origin);
+                return new BoundBinary(BoundBinaryOp.StringEq, As(subject, c.Type, origin), c, type, origin);
             return new BoundBinary(Equal(c.Type), subject, c, type, origin);
         }
         if (p is BoundRelationalPattern relation)
@@ -329,18 +408,34 @@ public sealed class LowerPatterns : BoundRewriter
             return new BoundTypeTest(subject, target, type, origin);
         }
         if (p is BoundNotPattern negated) return new BoundUnary(BoundUnaryOp.BoolNot, Test(subject, negated.Pattern), type, origin);
-        if (p is BoundAndPattern both) return new BoundBinary(BoundBinaryOp.BoolAnd, Test(subject, both.Left), Test(Narrowed(subject, both.Narrowed, origin), both.Right), type, origin);
+        if (p is BoundAndPattern both)
+        {
+            // A left side that tests a narrower type of object gives the right side the object as that type: the type is tested once
+            if (NarrowsObject(subject.Type, both.Narrowed))
+            {
+                var before = new List<BoundStat>();
+                var held = Narrowing(subject, both.Narrowed!, origin, before);
+                var right = Test(held, both.Right);
+                return WhenNarrowed(before, held, both.Left is BoundPropertyPattern typed ? Both(Members(held, typed), right, origin) : right, origin);
+            }
+            return new BoundBinary(BoundBinaryOp.BoolAnd, Test(subject, both.Left), Test(Narrowed(subject, both.Narrowed, origin), both.Right), type, origin);
+        }
         if (p is BoundOrPattern either) return new BoundBinary(BoundBinaryOp.BoolOr, Test(subject, either.Left), Test(subject, either.Right), type, origin);
         if (p is BoundPropertyPattern property) return Property(subject, property);
         return new BoundConst(ConstValue.OfBool(true), type, origin);
     }
 
-    // The input as a value of the type a pattern that matched narrowed it to: the value a `T?` has, or the object as one of that type
+    // The input as a value of the type a pattern that matched narrowed it to: the value a `T?` has (a narrower object is NarrowsObject's)
     private static BoundExpr Narrowed(BoundExpr subject, TypeSym? narrowed, int origin)
     {
         if (narrowed == null || narrowed.Canon == subject.Type.Canon) return subject;
-        if (subject.Type.Kind == TypeKind.Nullable) return new BoundConversion(BoundConversionKind.FromNullable, subject, narrowed, origin);
-        return new BoundConversion(BoundConversionKind.As, subject, narrowed, origin);
+        return new BoundConversion(BoundConversionKind.FromNullable, subject, narrowed, origin);
+    }
+
+    // Whether a pattern that matched narrows an object of the input type to an object of another type
+    private static bool NarrowsObject(TypeSym input, TypeSym? narrowed)
+    {
+        return narrowed != null && !narrowed.IsValueType && input.Kind != TypeKind.Nullable && narrowed.Canon != input.Canon;
     }
 
     private static BoundBinaryOp Equal(TypeSym t)
@@ -357,27 +452,43 @@ public sealed class LowerPatterns : BoundRewriter
         return BoundBinaryOp.IntEq;
     }
 
-    // A property pattern: the object is not null (with a type: it is of that type, tested on the object taken as that type; a `T?`: it has a value), then its members in order.
-    // A struct is never null. A member is read once: into a temporary when its pattern reads it more than once
+    // A property pattern: the object is not null (with a type: it is of that type; a `T?`: it has a value), then its members in order.
+    // A struct is never null. An object of another type is taken once as that type (the test of its type), and its members are read from that
     private BoundExpr Property(BoundExpr subject, BoundPropertyPattern p)
     {
         var origin = p.Pos;
         var type = TypeSym.BoolType;
-        var before = new List<BoundStat>();
-        var holder = subject;
-        BoundExpr? test = null;
         if (subject.Type.Kind == TypeKind.Nullable)
         {
-            test = new BoundUnary(BoundUnaryOp.HasValue, subject, type, origin);
-            holder = new BoundConversion(BoundConversionKind.FromNullable, subject, subject.Type.Elem, origin);
+            var has = new BoundUnary(BoundUnaryOp.HasValue, subject, type, origin);
+            return Both(has, Members(new BoundConversion(BoundConversionKind.FromNullable, subject, subject.Type.Elem, origin), p), origin);
         }
-        else if (subject.Type.IsValueType) test = null;
-        else if (p.Target == null) test = new BoundBinary(subject.Type.Kind == TypeKind.String ? BoundBinaryOp.StringNe : BoundBinaryOp.RefNe, subject, new BoundConst(new ConstValue(ConstKind.Null), subject.Type, origin), type, origin);
-        else
+        if (subject.Type.IsValueType) return Members(subject, p);
+        if (p.Target == null || !NarrowsObject(subject.Type, p.Target))
         {
-            if (p.Target.Canon != subject.Type.Canon) holder = Temp(new BoundConversion(BoundConversionKind.As, subject, p.Target, origin), before);
-            test = new BoundTypeTest(holder, p.Target, type, origin);
+            BoundExpr present = p.Target != null ? new BoundTypeTest(subject, p.Target, type, origin)
+                : new BoundBinary(subject.Type.Kind == TypeKind.String ? BoundBinaryOp.StringNe : BoundBinaryOp.RefNe, subject, new BoundConst(new ConstValue(ConstKind.Null), subject.Type, origin), type, origin);
+            return Both(present, Members(subject, p), origin);
         }
+        var taken = new List<BoundStat>();
+        var holder = Narrowing(subject, p.Target, origin, taken);
+        return WhenNarrowed(taken, holder, Members(holder, p), origin);
+    }
+
+    // `test && rest`, or test alone when rest always holds
+    private static BoundExpr Both(BoundExpr test, BoundExpr rest, int origin)
+    {
+        if (rest is BoundConst always && always.Value.Kind == ConstKind.Bool && always.Value.B) return test;
+        return new BoundBinary(BoundBinaryOp.BoolAnd, test, rest, TypeSym.BoolType, origin);
+    }
+
+    // The members of a property pattern in order, on holder, an object that is not null and is of the type the pattern tests (or a struct).
+    // A member is read once: into a temporary when its pattern reads it more than once
+    private BoundExpr Members(BoundExpr holder, BoundPropertyPattern p)
+    {
+        var origin = p.Pos;
+        var type = TypeSym.BoolType;
+        BoundExpr? test = null;
         foreach (var m in p.Members)
         {
             if (Reads(m.Pattern, m.Type) == 0) continue;
@@ -394,8 +505,7 @@ public sealed class LowerPatterns : BoundRewriter
             }
             test = test == null ? matched : new BoundBinary(BoundBinaryOp.BoolAnd, test, matched, type, origin);
         }
-        if (test == null) test = new BoundConst(ConstValue.OfBool(true), type, origin);
-        return before.Count == 0 ? test : new BoundSequence(before, test, type, origin);
+        return test != null ? test : True(origin);
     }
 
     // ---- Temporaries ----

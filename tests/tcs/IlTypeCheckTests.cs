@@ -260,8 +260,8 @@ public class IlTypeCheckTests
         Assert.Contains("IlCall(\"WriteLine\", [IlLit(Int, 7", body);
     }
 
-    // A place of a class or of an interface takes a value of that type. A pattern variable is bound before the pattern is matched on it,
-    // so an input of another type goes through IlAs
+    // A place of a class or of an interface takes a value of that type. A pattern variable takes an input of another type through IlAs,
+    // which is the one test of its type
     [Fact]
     public void ReferenceThatGoesToAPlaceOfAnotherClassWithoutAConversionIsReported()
     {
@@ -273,8 +273,9 @@ public class IlTypeCheckTests
         Assert.Empty(IlTypeCheck.Violations(ProgramDeclaring(new IlLocal("s", new IlUpcast(new IlVar("q", sq, null), shape, null), shape, null))));
     }
 
+    // The type of the input is tested once for each pattern, where the decision reaches it: a case of a switch tests nothing before the cases ahead of it failed
     [Fact]
-    public void PatternVariableOfANarrowerTypeTakesItsInputThroughIlAs()
+    public void PatternVariableOfANarrowerTypeTakesItsInputAfterTheOneTypeTest()
     {
         var program = IlExport.Export(["""
             public interface IShape { }
@@ -294,7 +295,9 @@ public class IlTypeCheckTests
         Assert.Empty(program.InternalErrors);
         var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
         Assert.Contains("IlAssign(IlVar(\"a\"), IlAs(IlVar(\"o\")))", body);
-        Assert.Contains("IlAs(IlVar(\"s\"))", body);
+        Assert.Contains("IlAssign(IlVar(\"b\"), IlAs(IlVar(\"s\")))", body);
+        // One test of a type for each of the four patterns: IlAs when the pattern reads the object as that type, IlIsType when it does not
+        Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(body, "IlAs\\(|IlIsType\\(").Count);
     }
 
     // ---- Every place a value goes to: a return, a field, an argument, a default, an arm of a conditional, an element ----
@@ -625,10 +628,10 @@ public class IlTypeCheckTests
         Assert.Contains("IlCall(\"FloatRem\", [IlNumericConvert(IlVar(\"n\")", body);
     }
 
-    // ---- Or, Concat, Eq, Ne and Coalesce ----
+    // ---- Or, Concat, Eq and Ne ----
 
     [Fact]
-    public void OrConcatEqualityAndCoalesceTakeOperandsOfOneType()
+    public void OrConcatAndEqualityTakeOperandsOfOneType()
     {
         var one = IlLiterals.Int(1);
         var text = IlLiterals.Str("a");
@@ -639,18 +642,15 @@ public class IlTypeCheckTests
         Assert.Contains("operands of Concat are not strings (string, int)", Assert.Single(IlTypeCheck.Violations(ProgramReturning(Broken(IlBinOp.Concat, text, one, IlType.String)))));
         Assert.Contains("operands of Eq are of two types (Holder, string)", Assert.Single(IlTypeCheck.Violations(ProgramReturning(Broken(IlBinOp.Eq, new IlVar("h", holder, null), text, IlType.Bool)))));
         Assert.Contains("operands of Ne are of two types (float, int)", Assert.Single(IlTypeCheck.Violations(ProgramReturning(Broken(IlBinOp.Ne, IlLiterals.Float(1f), one, IlType.Bool)))));
-        Assert.Contains("left of Coalesce is int", Assert.Single(IlTypeCheck.Violations(ProgramReturning(Broken(IlBinOp.Coalesce, one, one, IlType.Int)))));
-        Assert.Contains("operands of Coalesce are of two types (Holder, string)", Assert.Single(IlTypeCheck.Violations(ProgramReturning(Broken(IlBinOp.Coalesce, new IlVar("h", holder, null), text, holder)))));
 
         Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Broken(IlBinOp.Or, IlLiterals.Bool(true), IlLiterals.Bool(false), IlType.Bool))));
         Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Broken(IlBinOp.Concat, text, text, IlType.String))));
         // null takes the type of the other side, and the integer types are one integer
         Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Broken(IlBinOp.Eq, text, IlLiterals.Null(), IlType.Bool))));
         Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Broken(IlBinOp.Eq, one, new IlLit(IlLitKind.Int, 97, 0f, "", new IlType(IlTypeKind.Char, "char"), null), IlType.Bool))));
-        Assert.Empty(IlTypeCheck.Violations(ProgramReturning(Broken(IlBinOp.Coalesce, new IlVar("s", IlType.Annotated(IlType.String), null), text, IlType.String))));
     }
 
-    // The builder makes the operands of one type: `??` is Coalesce, an int in a concatenation is written as text,
+    // The builder makes the operands of one type: `??` is a conditional on the left operand, an int in a concatenation is written as text,
     // two references of different types are compared as objects, and a string constant pattern reads its input as a string
     [Fact]
     public void BuilderMakesTheOperandsOfOneType()
@@ -672,7 +672,7 @@ public class IlTypeCheckTests
         Assert.Empty(program.Diagnostics);
         Assert.Empty(program.InternalErrors);
         var body = IlNodes.Dump(program.Classes.Single(c => c.Name == "Holder").Methods.Single(m => m.CsName == "F").Body!);
-        Assert.Contains("IlBin(Coalesce, IlVar(\"s\"), IlLit(String, \"x\"))", body);
+        Assert.Contains("IlTernary(IlBin(Ne, IlVar(\"s\"), IlLit(Null, null)), IlVar(\"s\"), IlLit(String, \"x\"))", body);
         Assert.Contains("IlCall(\"IntToString\", [IlVar(\"n\")])", body);
         Assert.Contains("IlBin(Eq, IlUpcast(IlVar(\"a\")), IlUpcast(IlVar(\"b\")))", body);
         Assert.Contains("IlBin(Eq, IlAs(IlVar(\"o\")), IlLit(String, \"k\"))", body);
