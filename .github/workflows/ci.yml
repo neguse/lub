@@ -907,6 +907,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/cc"
           ln -s "$(command -v ccache)" "$RUNNER_TEMP/cc/gcc"
           echo "$RUNNER_TEMP/cc" >> "$GITHUB_PATH"
+          # The restored cache carries the counts of the runs that filled it; the stats below are of this run alone.
+          ccache -z
 
       - name: Tests
         run: dotnet run --project tests/lub-test -- ${{ matrix.select }}
