@@ -13,7 +13,7 @@ namespace TinyCs.Backends.Tests;
 /// </summary>
 public class UnrelatedDeclarationTests
 {
-    // The code of one function, the kinds and types of its registers, return values and captures, and its imports (kind and identity), as text.
+    // The code of one function, the kinds and types of its registers, return values and captures, and its imports (kind, identity and leaf), as text.
     // At is where the function is in the module's table of functions, which the other declarations move
     private sealed record Code(string Words, string Registers, string Imports, int At)
     {
@@ -202,7 +202,14 @@ public class UnrelatedDeclarationTests
             r.U64();
             int parameters = r.U16(), rets = r.U16(), regs = r.U16();
             var imports = new StringBuilder();
-            for (int k = r.U16(); k > 0; k--) imports.Append(r.U8()).Append(':').Append(r.U64().ToString("x16")).Append(' ');
+            for (int k = r.U16(); k > 0; k--)
+            {
+                int kind = r.U8();
+                imports.Append(kind).Append(':').Append(r.U64().ToString("x16"));
+                // An import of a field or a static names a leaf of it
+                if (kind == 2 || kind == 3) imports.Append('.').Append(r.U16());
+                imports.Append(' ');
+            }
             var registers = new StringBuilder().Append(parameters).Append(';');
             for (int k = 0; k < regs + rets; k++) registers.Append(r.U8()).Append('/').Append(r.U16()).Append(' ');
             for (int k = r.U16(); k > 0; k--) registers.Append(r.U8()).Append('/').Append(r.U16()).Append(' ');

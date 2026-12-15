@@ -15,7 +15,7 @@
 #include <stdint.h>
 
 #define TVM_MAGIC 0x42534354u /* "TCSB" */
-#define TVM_VERSION 11u
+#define TVM_VERSION 12u
 
 /* Kind of an entry of a module's table of the functions CALLR calls: a runtime
    operation by its number (tcsvm_builtins.h), or a host function by name */

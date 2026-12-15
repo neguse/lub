@@ -75,21 +75,11 @@ public sealed class FunctionCompiler
 
     private int ConstRef(string text) => _m.Import(_f, VImport.Const, _m.Const(text));
 
-    private int FieldRef(VType owner, string field) => _m.Import(_f, VImport.Field, _m.Field(owner, field));
+    // A leaf of a field or a static is an import of its own: the import names the entry and the leaf inside it (the loader makes them the leaf of the
+    // class or the slot), so the instruction holds only the import
+    private int FieldRef(int entry, int leaf) => _m.LeafImport(_f, VImport.Field, entry, leaf);
 
-    // A leaf of a static: the import in the low 16 bits of the immediate, the leaf in the high 16 bits (the loader makes them the slot)
-    private int StaticRef(int entry, int leaf)
-    {
-        if (leaf > 0xFFFF) _m.Fail.Limit(_f.Name + ": a static of too many leaves");
-        return _m.Import(_f, VImport.Static, entry) | leaf << 16;
-    }
-
-    // The leaf inside a field that a field instruction reads or writes, in x
-    private int SubLeaf(int leaf)
-    {
-        if (leaf > 0xFF) _m.Fail.Limit(_f.Name + ": a field of too many leaves");
-        return leaf;
-    }
+    private int StaticRef(int entry, int leaf) => _m.LeafImport(_f, VImport.Static, entry, leaf);
 
     // What a call instruction names: a function (CALL), a selector (CALLI) or a function type (CALLD)
     private int CallOperand(Op op, int entry)
@@ -730,8 +720,8 @@ public sealed class FunctionCompiler
     private void StoreCell(int cell, VType inner, Val v)
     {
         var leaves = _m.Leaves(inner);
-        int value = FieldRef(VType.OfCell(inner), CellValue);
-        for (int k = 0; k < leaves.Count; k++) Emit(Pick(Op.STF_I32, leaves[k].Kind), cell, v.Regs[k], value, k);
+        int value = _m.Field(VType.OfCell(inner), CellValue);
+        for (int k = 0; k < leaves.Count; k++) Emit(Pick(Op.STF_I32, leaves[k].Kind), cell, v.Regs[k], FieldRef(value, k));
     }
 
     // Reference comparison between objects / interfaces (IL's RefEq, kept apart from record value equality).
@@ -984,7 +974,7 @@ public sealed class FunctionCompiler
         if (v.K == VarKind.Reg) return v.Val!;
         var cregs = new List<int>();
         cregs.Add(CellOf(v));
-        return LoadPlace(Place.Make(v.Type, "field", FieldRef(VType.OfCell(v.Type), CellValue), new Val(VType.OfCell(v.Type), cregs), null, null, 0, null), null);
+        return LoadPlace(Place.Make(v.Type, "field", _m.Field(VType.OfCell(v.Type), CellValue), new Val(VType.OfCell(v.Type), cregs), null, null, 0, null), null);
     }
 
     /// <summary>A loop. One whose first statement leaves it on a condition tests it before the loop and then at the bottom, going back to the top
@@ -1113,7 +1103,7 @@ public sealed class FunctionCompiler
                 if (vr.K == VarKind.Reg) return Place.Make(vr.Type, "local", 0, vr.Val, null, null, 0, null);
                 var cregs = new List<int>();
                 cregs.Add(CellOf(vr));
-                return Place.Make(vr.Type, "field", FieldRef(VType.OfCell(vr.Type), CellValue), new Val(VType.OfCell(vr.Type), cregs), null, null, 0, null);
+                return Place.Make(vr.Type, "field", _m.Field(VType.OfCell(vr.Type), CellValue), new Val(VType.OfCell(vr.Type), cregs), null, null, 0, null);
             }
         }
         else if (e is IlStaticField own)
@@ -1130,7 +1120,7 @@ public sealed class FunctionCompiler
             {
                 // The instructions that read and write a field check their object for null themselves
                 var obj = Expr(f.Recv is IlNonNull check ? check.E : f.Recv);
-                return Place.Make(type, "field", FieldRef(recvType, _labels.Name(f.Field)), obj, null, null, 0, null);
+                return Place.Make(type, "field", _m.Field(recvType, _labels.Name(f.Field)), obj, null, null, 0, null);
             }
             // A field inside a struct: narrows the leaf range of the outer location
             var outer = PlaceOf(f.Recv);
@@ -1238,7 +1228,7 @@ public sealed class FunctionCompiler
             var r = v.Regs[k];
             var kind = leaves[k].Kind;
             if (p.Kind == "static") EmitImm(Op.STS, r, StaticRef(p.Slot, p.Leaf + k));
-            else if (p.Kind == "field") Emit(Pick(Op.STF_I32, kind), p.Obj!.Reg, r, p.Slot, SubLeaf(p.Leaf + k));
+            else if (p.Kind == "field") Emit(Pick(Op.STF_I32, kind), p.Obj!.Reg, r, FieldRef(p.Slot, p.Leaf + k));
             else if (p.Kind == "elem" && p.Owner!.Elem!.IsAggregate)
                 Emit(Pick(Op.STEF_I32, kind), p.Arr!.Reg, p.Idx!.Reg, r, p.Leaf + k);
             else if (p.Kind == "elem") Emit(Pick(Op.STE_I32, kind), p.Arr!.Reg, p.Idx!.Reg, r);
@@ -1268,7 +1258,7 @@ public sealed class FunctionCompiler
             var r = d.Regs[k];
             var kind = leaves[k].Kind;
             if (p.Kind == "static") EmitImm(Op.LDS, r, StaticRef(p.Slot, p.Leaf + k));
-            else if (p.Kind == "field") Emit(Pick(Op.LDF_I32, kind), r, p.Obj!.Reg, p.Slot, SubLeaf(p.Leaf + k));
+            else if (p.Kind == "field") Emit(Pick(Op.LDF_I32, kind), r, p.Obj!.Reg, FieldRef(p.Slot, p.Leaf + k));
             else if (p.Kind == "elem" && p.Owner!.Elem!.IsAggregate)
                 Emit(Pick(Op.LDEF_I32, kind), r, p.Arr!.Reg, p.Idx!.Reg, p.Leaf + k);
             else if (p.Kind == "elem") Emit(Pick(Op.LDE_I32, kind), r, p.Arr!.Reg, p.Idx!.Reg);
@@ -4247,6 +4237,7 @@ public sealed class Place
 {
     public VType Type;
     public string Kind;
+    // Of a static or a field, its entry in the module's table (ModuleBuilder.Static, ModuleBuilder.Field)
     public int Slot;
     public Val? Obj;
     public Val? Arr;

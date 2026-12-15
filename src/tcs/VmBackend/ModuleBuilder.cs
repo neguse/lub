@@ -128,7 +128,7 @@ public sealed class NamedType
 public sealed class ModuleBuilder
 {
     public const int Magic = 0x42534354; // "TCSB"
-    public const int Version = 11;
+    public const int Version = 12;
     // The format of the identities of the entries (Key): a change of the texts they hash changes it
     private const int KeyFormat = 1;
     public const int NoType = 0xFFFF;
@@ -165,10 +165,16 @@ public sealed class ModuleBuilder
     // by its type's entry and its name
     private List<string> _fieldKeys = new List<string>();
     private Dictionary<int, Dictionary<string, int>> _fieldIndex = new Dictionary<int, Dictionary<string, int>>();
+    // The leaf of its class each field starts at
+    private List<int> _fieldFirstLeaf = new List<int>();
     // For each kind of import, by entry: the function that last named the entry (its index + 1; 0 for none) and the import it is there.
     // One function is compiled at a time, so the function being compiled finds its own imports here
     private List<List<int>> _namedBy = new List<List<int>>();
     private List<List<int>> _namedAs = new List<List<int>>();
+    // For the kinds whose imports name a leaf (fields and statics), by entry and leaf: the number the pair stands for in _namedBy and _namedAs (+1; 0 for
+    // not yet), and how many pairs have a number
+    private List<List<List<int>>> _leafIds = new List<List<List<int>>>();
+    private List<int> _leafCount = new List<int>();
     private List<string> _tracedClasses = new List<string>();
     private Dictionary<string, bool> _tracedPaths = new Dictionary<string, bool>();
     private List<FunctionDef> _pending = new List<FunctionDef>();
@@ -198,6 +204,8 @@ public sealed class ModuleBuilder
         {
             _namedBy.Add(new List<int>());
             _namedAs.Add(new List<int>());
+            _leafIds.Add(new List<List<int>>());
+            _leafCount.Add(0);
         }
         _traces = traces;
         Fail = fail;
@@ -744,27 +752,62 @@ public sealed class ModuleBuilder
         i = _fieldKeys.Count;
         _fieldKeys.Add(owner.Ident() + "\n" + field);
         byName[field] = i;
+        // Where the field starts among the leaves of its class (the one field of a cell starts at 0)
+        int first = 0;
+        if (owner.Tag == VT.Class)
+        {
+            foreach (var f in Classes[owner.Name].Fields)
+            {
+                if (f.IsStatic) continue;
+                if (Labels.Name(f.Id) == field) break;
+                first += Leaves(Map(f.Type)).Count;
+            }
+        }
+        _fieldFirstLeaf.Add(first);
         return i;
     }
 
     // ---- Imports ----
 
     /// <summary>The import of function f that names the entry of a kind (docs/tcs/vm-design.md §9.3), added the first time f names it.</summary>
-    public int Import(FunctionDef f, int kind, int entry)
+    public int Import(FunctionDef f, int kind, int entry) => Named(f, kind, entry, entry, 0);
+
+    /// <summary>The import of function f that names a leaf of a field (VImport.Field) or of a static (VImport.Static): each leaf of one is an import of
+    /// its own, so an instruction holds no leaf. A type has at most 65536 leaves (the VM counts them in 16 bits), and a field instruction holds the
+    /// leaf of the class after loading in its 16-bit c.</summary>
+    public int LeafImport(FunctionDef f, int kind, int entry, int leaf)
+    {
+        if (leaf > 0xFFFF || (kind == VImport.Field && _fieldFirstLeaf[entry] + leaf > 0xFFFF))
+            Fail.Limit(f.Name + ": a leaf past the 65536th of its " + (kind == VImport.Field ? "class" : "static"));
+        var ids = _leafIds[kind];
+        while (ids.Count <= entry) ids.Add(new List<int>());
+        var of = ids[entry];
+        while (of.Count <= leaf) of.Add(0);
+        if (of[leaf] == 0)
+        {
+            _leafCount[kind]++;
+            of[leaf] = _leafCount[kind];
+        }
+        return Named(f, kind, of[leaf] - 1, entry, leaf);
+    }
+
+    // The import of f for what key stands for in a kind (the entry, or a leaf of the entry); f names each at most once
+    private int Named(FunctionDef f, int kind, int key, int entry, int leaf)
     {
         var by = _namedBy[kind];
         var at = _namedAs[kind];
-        while (by.Count <= entry)
+        while (by.Count <= key)
         {
             by.Add(0);
             at.Add(0);
         }
-        if (by[entry] == f.Index + 1) return at[entry];
+        if (by[key] == f.Index + 1) return at[key];
         int i = f.ImportKinds.Count;
         f.ImportKinds.Add(kind);
         f.ImportEntries.Add(entry);
-        by[entry] = f.Index + 1;
-        at[entry] = i;
+        f.ImportLeaves.Add(leaf);
+        by[key] = f.Index + 1;
+        at[key] = i;
         return i;
     }
 
@@ -1130,7 +1173,8 @@ public sealed class ModuleBuilder
             VBytes.U16(w, f.NParams);
             VBytes.U16(w, f.Rets.Count);
             VBytes.U16(w, f.Regs.Count);
-            // The imports: a kind and the identity of the entry it names (a call is a runtime function or a host function)
+            // The imports: a kind and the identity of the entry it names (a call is a runtime function or a host function), and the leaf inside it for a
+            // field and a static
             VBytes.U16(w, f.ImportKinds.Count);
             for (int i = 0; i < f.ImportKinds.Count; i++)
             {
@@ -1138,6 +1182,7 @@ public sealed class ModuleBuilder
                 int entry = f.ImportEntries[i];
                 VBytes.U8(w, kind == VImport.Call && _calls[entry].Host ? VImport.Host : kind);
                 WriteKey(w, keys[kind][entry]);
+                if (kind == VImport.Field || kind == VImport.Static) VBytes.U16(w, f.ImportLeaves[i]);
             }
             foreach (var info in f.Regs) WriteInfo(w, info);
             foreach (var info in f.Rets) WriteInfo(w, info);

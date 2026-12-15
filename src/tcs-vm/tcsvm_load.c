@@ -297,10 +297,20 @@ enum {
   IMPORT_KINDS = 10
 };
 
+/* An import of a function: the kind and the identity of the entry it names, and
+ * for a field or a static the leaf inside it */
 typedef struct TvmImport {
   uint8_t kind;
+  uint16_t leaf;
   uint64_t key;
 } TvmImport;
+
+/* A field of a class, as link resolves an import of a leaf of it: the class,
+ * the field's number there, and the leaves of the class it takes */
+typedef struct LinkField {
+  uint16_t type, field;
+  uint32_t first, leaves;
+} LinkField;
 
 /* The identities of the entries of the module's tables and the imports of its
    functions: read with the module, used while linking, then dropped */
@@ -405,31 +415,32 @@ static bool link_info(TvmRegInfo *info, const TvmImport *imp,
 }
 
 /* Resolves the imports of every function to the entries of the module's tables
-   and writes the entries into the code and the register types. A field becomes
-   its leaf in its class (x is the leaf inside the field, for a struct field),
-   and a static the slot of its leaf (the high 16 bits of the immediate) */
+   and writes the entries into the code and the register types. An import of a
+   field leaf becomes the leaf of the class, and one of a static leaf the slot
+ */
 static bool link(TvmVm *vm, LoadKeys *k) {
   KeyMap maps[IMPORT_KINDS];
   memset(maps, 0, sizeof maps);
   bool ok = false;
   uint32_t cap = vm->nintrinsics ? vm->nintrinsics : 1;
-  /* The fields of the classes: the class (high 16 bits) and the leaf the field
-   * starts at in it */
-  uint32_t *fields = (uint32_t *)calloc(k->nfields ? k->nfields : 1, 4);
+  LinkField *fields =
+      (LinkField *)calloc(k->nfields ? k->nfields : 1, sizeof(LinkField));
   uint64_t *builtin_keys = (uint64_t *)calloc(cap, 8);
   uint64_t *host_keys = (uint64_t *)calloc(cap, 8);
   uint32_t *builtin_at = (uint32_t *)calloc(cap, 4);
   uint32_t *host_at = (uint32_t *)calloc(cap, 4);
-  /* The entry of each import of the function being linked */
+  /* The entry of each import of the function being linked, and the class of a
+   * field leaf */
   uint32_t most = 1;
   for (uint32_t fi = 0; fi < vm->nfuncs; fi++)
     if (k->nimports[fi] > most)
       most = k->nimports[fi];
   uint32_t *res = (uint32_t *)calloc(most, 4);
+  uint16_t *owner = (uint16_t *)calloc(most, 2);
   uint32_t nf = 0, nbuiltins = 0, nhosts = 0;
   TvmDebug *d = vm->debug;
   if (!fields || !builtin_keys || !host_keys || !builtin_at || !host_at ||
-      !res) {
+      !res || !owner) {
     tvm_set_error(vm, "out of memory");
     goto done;
   }
@@ -439,10 +450,11 @@ static bool link(TvmVm *vm, LoadKeys *k) {
       continue;
     uint32_t leaf = 0;
     for (uint32_t f = 0; f < ty->nfields && nf < k->nfields; f++) {
-      fields[nf++] = t << 16 | leaf;
-      leaf += ty->fields[f].kind == TVM_K_STRUCT
-                  ? vm->types[ty->fields[f].type].nleaves
-                  : 1;
+      uint32_t leaves = ty->fields[f].kind == TVM_K_STRUCT
+                            ? vm->types[ty->fields[f].type].nleaves
+                            : 1;
+      fields[nf++] = (LinkField){(uint16_t)t, (uint16_t)f, leaf, leaves};
+      leaf += leaves;
     }
   }
   /* A call is an entry of one table of runtime and host functions */
@@ -488,8 +500,34 @@ static bool link(TvmVm *vm, LoadKeys *k) {
         v = builtin_at[v];
       else if (imp[i].kind == IMPORT_HOST)
         v = host_at[v];
-      else if (imp[i].kind == IMPORT_FIELD)
-        v = fields[v];
+      else if (imp[i].kind == IMPORT_FIELD) {
+        /* The leaf of the class, which a field instruction holds in c (a class
+         * has at most 0xFFFF leaves: tcs_model_layout) */
+        const LinkField *lf = &fields[v];
+        if (imp[i].leaf >= lf->leaves) {
+          tvm_set_error(vm,
+                        "%s: import %u names leaf %u of field %s.%s, which "
+                        "has %u",
+                        f->name, i, imp[i].leaf, vm->types[lf->type].name,
+                        vm->types[lf->type].fields[lf->field].name, lf->leaves);
+          goto done;
+        }
+        owner[i] = lf->type;
+        v = lf->first + imp[i].leaf;
+      } else if (imp[i].kind == IMPORT_STATIC) {
+        /* The slot of the leaf */
+        const TvmStaticField *sf = &vm->static_fields[v];
+        uint32_t leaves = sf->kind == TVM_K_STRUCT && sf->type < vm->ntypes
+                              ? vm->types[sf->type].nleaves
+                              : 1;
+        if (imp[i].leaf >= leaves) {
+          tvm_set_error(
+              vm, "%s: import %u names leaf %u of static %s, which has %u",
+              f->name, i, imp[i].leaf, sf->name, leaves);
+          goto done;
+        }
+        v = sf->slot + imp[i].leaf;
+      }
       res[i] = v;
     }
     for (uint32_t i = 0; i < f->nregs; i++)
@@ -508,31 +546,19 @@ static bool link(TvmVm *vm, LoadKeys *k) {
       int kind = import_kind(ins, &in_imm);
       if (kind < 0)
         continue;
-      uint32_t imm = (uint32_t)(ins >> 24);
-      uint32_t at = in_imm ? (kind == IMPORT_STATIC ? imm & 0xFFFF : imm)
-                           : (uint32_t)(ins >> 40) & 0xFFFF;
+      uint32_t at =
+          in_imm ? (uint32_t)(ins >> 24) : (uint32_t)(ins >> 40) & 0xFFFF;
       if (at >= n || !(imp[at].kind == kind ||
                        (kind == IMPORT_BUILTIN && imp[at].kind == IMPORT_HOST)))
         goto bad_function;
       uint32_t v = res[at];
-      if (kind == IMPORT_STATIC) {
-        /* The slot of the leaf, which is a leaf of the static */
-        const TvmStaticField *sf = &vm->static_fields[v];
-        uint32_t leaves = sf->kind == TVM_K_STRUCT && sf->type < vm->ntypes
-                              ? vm->types[sf->type].nleaves
-                              : 1;
-        if (imm >> 16 >= leaves)
-          goto bad_function;
-        v = sf->slot + (imm >> 16);
-      } else if (kind == IMPORT_FIELD) {
+      if (kind == IMPORT_FIELD) {
         /* The object (a of a store, b of a load) is of the field's class */
         bool store = op >= TVM_OP_STF_I32 && op <= TVM_OP_STF_REF;
         uint32_t obj = (uint32_t)(ins >> (store ? 8 : 24)) & 0xFFFF;
         if (obj >= f->nregs || f->regs[obj].kind != TVM_K_REF ||
-            f->regs[obj].type != v >> 16)
+            f->regs[obj].type != owner[at])
           goto bad_function;
-        v = (v & 0xFFFF) + (uint32_t)(ins >> 56);
-        ins &= ~(0xFFull << 56);
       }
       if (op == TVM_OP_LDK)
         f->code[pc] = (ins & 0xFFFFFFull) | (uint64_t)v << 24;
@@ -555,6 +581,7 @@ done:
   for (int i = 0; i < IMPORT_KINDS; i++)
     keymap_free(&maps[i]);
   free(fields);
+  free(owner);
   free(builtin_keys);
   free(host_keys);
   free(builtin_at);
@@ -763,8 +790,11 @@ static bool parse(TvmVm *vm, Reader *r, LoadKeys *k) {
     if (!k->imports[i])
       goto bad;
     for (uint32_t m = 0; m < ni; m++) {
-      k->imports[i][m].kind = rd_u8(r);
-      k->imports[i][m].key = rd_u64(r);
+      TvmImport *imp = &k->imports[i][m];
+      imp->kind = rd_u8(r);
+      imp->key = rd_u64(r);
+      if (imp->kind == IMPORT_FIELD || imp->kind == IMPORT_STATIC)
+        imp->leaf = rd_u16(r);
     }
     f->regs = rd_infos(r, f->nregs);
     f->rets = rd_infos(r, f->nret);

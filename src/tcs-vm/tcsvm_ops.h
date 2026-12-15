@@ -79,8 +79,8 @@
   X(JF_LE_F32)                                                                 \
   X(JT_EQ_F32)                                                                 \
   X(JF_EQ_F32)                                                                 \
-  X(LDS)     /* a = static[#imm] */                                            \
-  X(STS)     /* static[#imm] = a */                                            \
+  X(LDS)     /* a = static slot #imm */                                        \
+  X(STS)     /* static slot #imm = a */                                        \
   X(NEW)     /* a = new type #c (class or cell; leaves are 0 / null) */        \
   X(NNULL)   /* Faults if a is null (before an instance method call) */        \
   X(LDF_I32) /* a = b.@c */                                                    \

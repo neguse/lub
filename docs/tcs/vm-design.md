@@ -176,7 +176,7 @@ field の参照 (`@Particle.Vel.X`) は bytecode では型の葉の番号で、�
 - register 番号は 16 bit (1 関数 65535 個)。struct を葉に展開しても上限に掛からない
 - 固定長なので decode は 1 回の 64 bit load とシフトで済み、jump 先の計算も単純
 - struct の要素の葉の命令 (`LDEF_*`、`LIST_LDF_*` など) は要素の中の byte offset を `x` (8 bit) に持つので、要素の中の offset は 255 まで (超えると読み込みエラー)
-- 関数、型、static、field、string の定数、selector、runtime と host の関数、--trace の場所を名指す operand は、関数自身の import の番号 (§9.3) で、module の表の番号ではない。static の `LDS` / `STS` は即値の下の 16 bit に import、上の 16 bit に static の中の葉を、field の `LDF_*` / `STF_*` は `c` に import、`x` に field の中の葉を持つ。`x` が 1 の `LDK` は、即値が型の import で、link が型の番号にする (member を引く runtime の関数に enum の型を渡す)
+- 関数、型、static、field、string の定数、selector、runtime と host の関数、--trace の場所を名指す operand は、関数自身の import の番号 (§9.3) で、module の表の番号ではない。field と static は、中の葉ごとに別の import で、import が葉を持つ。static の `LDS` / `STS` の即値と、field の `LDF_*` / `STF_*` の `c` は、その import の番号だけを持つ。`x` が 1 の `LDK` は、即値が型の import で、link が型の番号にする (member を引く runtime の関数に enum の型を渡す)
 - dispatch は GNU C では computed goto、それ以外 (MSVC など) と `TVM_SWITCH_DISPATCH` では switch (意味は同じ)
 - 命令の並びは `tcsvm_ops.h` が正本で、`VmBackend/Op.cs` はそこから作る (`tcsvm/gen-ops.py`)。並びの食い違いは命令の名前の列の hash (`.tcsb` の header) で読み込み時に止める
 - `CALLR` が呼ぶ runtime の関数は、組み込みの操作の表 (`src/tcs/Compiler/gen-builtins.py` が `Compiler/BuiltinTable.cs` と `tcsvm_builtins.h` に書く) の番号で結ぶ。`tvm_intrinsics` はその番号で引く表で、VM が命令で行う操作の行には関数が無い。表の食い違いは、行の名前と引数と戻り値の種類の列の hash (`.tcsb` の header) で読み込み時に止める
@@ -286,7 +286,7 @@ selectors   interface の method (名前、関数型、identity)
 intrinsics  CALLR が呼ぶ関数: 組み込みの操作の番号か、host の関数の名前と、identity (VM に関数の無い番号と、登録の無い名前は読み込みエラー)
 statics     static の slot ごとの種類
 static fields  static の field (名前、先頭の slot、種類と型、identity)。reload が名前で static を移す
-functions   名前、source file、lambda の内容の指紋 (ほかの関数は 0)、identity、引数・戻り値・register の数、import の表 (種類と identity)、
+functions   名前、source file、lambda の内容の指紋 (ほかの関数は 0)、identity、引数・戻り値・register の数、import の表 (種類と identity。field と static は中の葉も)、
             register の種類表、戻り値と捕捉の種類、命令列、行の表 (命令の番号 → 行)
 entry       entry の関数の番号
 debug       関数ごとの path と、--trace の行と値の場所の表 (§14。場所ごとに identity)
@@ -297,7 +297,7 @@ static initializer は名前が `<static>` で終わる関数で、読み込み�
 ### 9.3 link
 
 - 関数の code は位置に依らない。関数、型、static、field、string の定数、selector、runtime と host の関数、--trace の場所は、関数自身の import の表を通して名指す。import は種類と identity (名指すものの identity の text の hash の先頭 64 bit。関数は名前、型は形、static と field は持ち主と名前、定数は中身、selector は名前と関数型、host の関数は名前、runtime の関数は表の番号) で、module の表の番号を持たない。register の型も import の番号である。だから、関数が名指さない宣言を足し、消し、並べ替えても、その関数の命令列と register の種類表と import の表は変わらない
-- module の表の項は identity を持つ。読み込みは、import ごとに同じ種類で同じ identity の項を探し、命令と register の型に表の番号を書く。field は class の中の葉の番号に (`x` の葉を足す)、static は slot に (葉を足す) する。表に同じ identity の項が 2 つあるか、名指す項が無ければ読み込みエラー。書いた後の命令は表の番号を持つので、interpreter は import を引かない
+- module の表の項は identity を持つ。読み込みは、import ごとに同じ種類で同じ identity の項を探し、命令と register の型に表の番号を書く。field の葉の import は class の中の葉の番号に、static の葉の import は slot にする。表に同じ identity の項が 2 つあるか、名指す項が無ければ読み込みエラー。書いた後の命令は表の番号を持つので、interpreter は import を引かない
 - 命令中の field の葉の番号は、続けて VM が決めた layout (C の struct の規則。object-model §5) の byte offset に書き換わる
 - layout を VM が決めるので、bytecode は pointer の size に依らない。hot reload では新版を別の VM に読んで link し、module ごと入れ替える (§12.1)
 
