@@ -14,6 +14,15 @@
 #include <stdlib.h>
 
 #define POLL_MS 100
+// A save is often two writes (truncate, then the text), and a build that reads
+// between them compiles an empty or half-written file. So a change is built
+// only once the inputs look the same on two polls this far apart
+#define SETTLE_MS 20
+// The state between the two writes is an empty file, and a writer that the OS
+// holds there leaves it for longer. A changed file that is empty waits this
+// long: one that was really emptied builds that much later, and nothing else
+// is lost
+#define SETTLE_EMPTY_MS 300
 
 // tcs recurses deeply on nested code. The main thread of the tcs CLI has the
 // OS default (8 MiB on Linux), and a new thread may get far less (512 KiB on
@@ -51,6 +60,11 @@ struct TcsWatch {
   char batch[700]; // where Sessions writes the batch of a diff
   TcsInput *inputs;
   int ninputs;
+  // The inputs as the last poll found them, when they differed from the last
+  // build: the change is built when the next poll finds them the same
+  TcsInput *seen;
+  int nseen;
+  Uint64 seen_at; // SDL_GetTicks when seen was found
   TcsSessionState session;
   bool built; // a build passed (TCS_FRAME_MODULE was sent)
   // Guarded by g.lock: the frames the player has not taken
@@ -343,8 +357,30 @@ static void request_open(Request *r, TcsWatch *w) {
   SDL_free(refs.p);
 }
 
+// Whether two lists of inputs name the same files with the same version and
+// size (both are in the order of the project's list)
+static bool same_inputs(const TcsInput *a, int na, const TcsInput *b, int nb) {
+  if (na != nb)
+    return false;
+  for (int i = 0; i < na; i++)
+    if (SDL_strcmp(a[i].path, b[i].path) != 0 || a[i].version != b[i].version ||
+        a[i].size != b[i].size)
+      return false;
+  return true;
+}
+
+// The worker's: when the watches are polled next
+static Uint64 next_poll;
+
+// Polls again soon: a change waits for its inputs to settle
+static void poll_soon(void) {
+  Uint64 now = SDL_GetTicks();
+  if (next_poll < now || now + SETTLE_MS < next_poll)
+    next_poll = now + SETTLE_MS;
+}
+
 // Builds the watch if its inputs changed since the last build (or if it never
-// built)
+// built) and have settled
 static void build(TcsWatch *w) {
   vm_project_scan(&w->project);
   const char *list = w->project.list_text ? w->project.list_text : "";
@@ -357,6 +393,7 @@ static void build(TcsWatch *w) {
     return;
   int nnow = 0;
   bool changed = false;
+  bool emptied = false; // a changed file is empty
   for (const char *line = list; *line;) {
     const char *end = SDL_strchr(line, '\n');
     char *path = SDL_strndup(line, (size_t)(end - line));
@@ -367,16 +404,36 @@ static void build(TcsWatch *w) {
       continue;
     }
     TcsInput *old = find_input(w->inputs, w->ninputs, path);
-    changed =
-        changed || !old || old->version != st.version || old->size != st.size;
+    bool differs = !old || old->version != st.version || old->size != st.size;
+    changed = changed || differs;
+    emptied = emptied || (differs && st.size == 0);
     now[nnow++] = (TcsInput){path, st.version, st.size, false};
   }
   for (int i = 0; i < w->ninputs && !changed; i++)
     changed = !find_input(now, nnow, w->inputs[i].path);
   if (!changed && w->session != TCS_SESSION_NEW) {
     free_inputs(now, nnow);
+    free_inputs(w->seen, w->nseen);
+    w->seen = NULL;
+    w->nseen = 0;
     return;
   }
+  if (!same_inputs(now, nnow, w->seen, w->nseen)) {
+    free_inputs(w->seen, w->nseen);
+    w->seen = now;
+    w->nseen = nnow;
+    w->seen_at = SDL_GetTicks();
+    poll_soon();
+    return;
+  }
+  if (emptied && SDL_GetTicks() - w->seen_at < SETTLE_EMPTY_MS) {
+    free_inputs(now, nnow);
+    poll_soon();
+    return;
+  }
+  free_inputs(w->seen, w->nseen);
+  w->seen = NULL;
+  w->nseen = 0;
   // The sources to give: all of them to open the session, the changed ones to
   // update it
   bool open = w->session != TCS_SESSION_OPEN;
@@ -395,6 +452,16 @@ static void build(TcsWatch *w) {
     now[i].given = true;
     request_str(&sources, now[i].path);
     request_take(&sources, text, len);
+    // Written while it was read: what was read may be a part of it, so this
+    // poll builds nothing and the next sees the change again
+    FileStat after;
+    if (!files_stat(NULL, now[i].path, &after) ||
+        after.version != now[i].version || after.size != now[i].size) {
+      request_free(&sources);
+      free_inputs(now, nnow);
+      poll_soon();
+      return;
+    }
   }
   Request r = {0};
   if (open) {
@@ -464,6 +531,7 @@ static void unwatch(TcsWatch *w) {
     w->frames = next;
   }
   free_inputs(w->inputs, w->ninputs);
+  free_inputs(w->seen, w->nseen);
   vm_project_close(&w->project);
   SDL_free(w);
 }
@@ -501,7 +569,6 @@ static void run(TcsJob *job) {
 
 static int SDLCALL worker_main(void *unused) {
   (void)unused;
-  Uint64 next_poll = 0;
   for (;;) {
     SDL_LockMutex(g.lock);
     Uint64 now = SDL_GetTicks();
@@ -520,9 +587,9 @@ static int SDLCALL worker_main(void *unused) {
     if (quit)
       return 0;
     if (watches && SDL_GetTicks() >= next_poll) {
+      next_poll = SDL_GetTicks() + POLL_MS;
       for (TcsWatch *w = watches; w; w = w->next)
         build(w);
-      next_poll = SDL_GetTicks() + POLL_MS;
     }
   }
 }
