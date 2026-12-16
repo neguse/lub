@@ -3,6 +3,7 @@
 # and a library cargo builds is left there (CI keeps CACHE between runs; the caller names it so that a change of any of the three misses).
 #   cmake -DJAMO_ROOT=<third_party/jamo> -DTARGET=<Rust target> -DCARGO_DIR=<cargo's target directory> -DOUT=<library> [-DCACHE=<dir>] -P Jamo.cmake
 get_filename_component(name "${OUT}" NAME)
+file(TO_CMAKE_PATH "${CACHE}" CACHE)
 if(CACHE AND EXISTS "${CACHE}/${name}")
   file(COPY_FILE "${CACHE}/${name}" "${OUT}")
   return()

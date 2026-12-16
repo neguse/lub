@@ -1,7 +1,7 @@
 // Site entry (index.html): runs lider in the browser.
-// lider is bytecode built at build time (Lider.tcsb; lider/scripts/build-module.sh), run by the lider player (lider/scripts/build-player.sh --web).
-// The game (project) C# is compiled by the tcs that lider embeds in the player and opened as a separate app (env LIDER_GAME gets the project directory).
-// MEMFS has the layout of the lider directory under HOME: lider's project is src/ (Lider.csproj, data/ and the module in .lub/), and the page starts lider in HOME, which lider sees as work/ (the mount Lider.csproj declares).
+// lider is inside the editor, lub_edit of the lub wasm build (wasm/edit/lub.{js,wasm}), which the page starts as `lub edit -- <lider's arguments>` (lider/src/Core/Options.cs).
+// The game (project) C# is compiled by the tcs inside lub and opened as a separate app (lider's first argument is the project directory).
+// The page starts lider in HOME, which lider sees as work/ (lub edit with no game), and places the project and the drafts under it.
 // So lider names the project, the drafts and the file to open by work/<path from HOME>.
 // The lub cs-lib compiled along with it is the one the player embeds (cs-lib/...).
 // When lider saves a project .cs, its MEMFS mtime changes, so the page watches for that, formats the file, and writes it back (lider then recompiles it).
@@ -21,15 +21,12 @@ const FS_URL = BASE + "lider-fs/";
 const FS_LIST_URL = BASE + "lider-fs.json";
 // List of lub sample files (sampleAssets in vite.config.ts)
 const SAMPLES_URL = BASE + "sample-assets.json";
-// lider bytecode and the lider player
-const LIDER_MODULE_URL = BASE + "lider-wasm/Lider.tcsb";
-const PLAYER_URL = BASE + "lider-wasm/";
-// Placed in MEMFS in the same layout as the lider directory
+// The editor: lub with lider in it
+const PLAYER_URL = BASE + "wasm/edit/";
+// Where the page starts lider (its work/)
 const HOME = "/lider";
 // How lider names a path from HOME (the directory the page starts lider in)
 const work = (p: string) => `work/${p}`;
-// Entry the player runs (lider)
-const LIDER = "Lider";
 // Location of the project being edited (path from HOME). Samples are placed in samples/<name>
 let PROJECT_DIR = "project";
 let GAME = `${HOME}/${PROJECT_DIR}`;
@@ -44,8 +41,9 @@ const DB_NAME = "lider";
 const DB_STORE = "projects";
 // Called without authentication, so the number of calls per IP per hour is limited
 const GIST_API = "https://api.github.com/gists";
-// Text font, which the game reads by relative path
+// Text font, which the game reads by relative path (given to a gist's game that has none)
 const FONT = "UDEVGothic-Regular.ttf";
+const FONT_URL = FS_URL + "src/data/" + FONT;
 
 type Files = Map<string, Uint8Array>;
 
@@ -110,9 +108,6 @@ let leaving = false;
 
 const canvas = document.getElementById("canvas") as HTMLCanvasElement;
 const status = document.getElementById("status")!;
-
-// lider module the player runs, in lider's project
-const LIDER_MODULE = `${HOME}/src/.lub/${LIDER}.tcsb`;
 
 let idleTimer = 0;
 
@@ -293,7 +288,6 @@ function start(
   tree: Files,
   open: string,
   active: boolean,
-  lider: Uint8Array,
   entry: string | null,
 ): Promise<any> {
   return new Promise((resolve) => {
@@ -303,23 +297,27 @@ function start(
       print: (t: string) => console.log(t),
       printErr: (t: string) => console.error(t),
       locateFile: (p: string) => PLAYER_URL + p,
-      arguments: [LIDER_MODULE],
+      arguments: [
+        "edit",
+        "--",
+        work(PROJECT_DIR),
+        "--root",
+        work(PROJECT_DIR),
+        "--open",
+        work(`${PROJECT_DIR}/${open}`),
+        "--follow-disk",
+        "--drafts",
+        work(DRAFTS_DIR),
+        "--pixel-ratio",
+        String(window.devicePixelRatio || 1),
+        ...(active ? ["--active"] : []),
+        ...(entry ? ["--entry", entry] : []),
+      ],
       preRun: [
         () => {
-          Object.assign(m.ENV, {
-            LIDER_GAME: work(PROJECT_DIR),
-            LIDER_ROOT: work(PROJECT_DIR),
-            LIDER_OPEN: work(`${PROJECT_DIR}/${open}`),
-            LIDER_FOLLOW_DISK: "1",
-            LIDER_DRAFTS: work(DRAFTS_DIR),
-            LIDER_PIXEL_RATIO: String(window.devicePixelRatio || 1),
-          });
-          if (active) m.ENV.LIDER_ACTIVE = "1";
-          if (entry) m.ENV.LIDER_ENTRY = entry;
           // Places the project files under HOME (they do not overlap the paths the player's data file preloads, so this does not wait for that unpacking)
           m.FS.mkdirTree(DRAFTS);
           for (const [p, b] of tree) writeFile(m.FS, `${HOME}/${p}`, b);
-          writeFile(m.FS, LIDER_MODULE, lider);
           // The directory lider is started in (its mount work/)
           m.FS.chdir(HOME);
         },
@@ -653,9 +651,8 @@ async function main() {
   bindTools(() => m, keys, gist, sample);
   say("読み込み中...");
   const paths = await fetchList();
-  const [all, lider, adapter, saved, drafts, entries] = await Promise.all([
+  const [all, adapter, saved, drafts, entries] = await Promise.all([
     fetchTree(paths),
-    fetchBytes(LIDER_MODULE_URL),
     (navigator as any).gpu.requestAdapter(),
     // For gists and samples, start from the original if there is no copy
     loadFiles(keys.project).then(
@@ -678,13 +675,9 @@ async function main() {
   device.addEventListener("uncapturederror", (e: any) => {
     console.error("[webgpu]", e.error?.message ?? e.error);
   });
-  // lider's project (src/: Lider.csproj and the font in data/). The game examples are project templates and are not placed in MEMFS
-  const home: Files = new Map(
-    [...all].filter(([p]) => !p.startsWith("samples/")),
-  );
+  // The game examples are project templates and are not placed in MEMFS
   const project = saved ?? template(all, FLAPPY);
-  if (gist && !project.has(FONT))
-    project.set(FONT, all.get(`src/data/${FONT}`)!);
+  if (gist && !project.has(FONT)) project.set(FONT, await fetchBytes(FONT_URL));
   // Even if the project does not compile, lider starts and shows the compile error (fixing it starts the game).
   // The sample entry is the .csproj basename (some samples have several classes with OnFrame)
   const entry = (sample && entries[sample]) || findEntry(project) || "Game";
@@ -712,7 +705,6 @@ async function main() {
   m = await start(
     device,
     new Map([
-      ...home,
       ...projectPaths(project),
       ...[...(drafts ?? [])].map(
         ([p, b]) => [`${DRAFTS_DIR}/${p}`, b] as [string, Uint8Array],
@@ -720,7 +712,6 @@ async function main() {
     ]),
     open,
     !gist,
-    lider,
     sample ? entry : null,
   );
   // The SDL window starts at the App.Config size, so the canvas size is passed in (Gfx.Size returns it)

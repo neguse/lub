@@ -24,7 +24,7 @@ jobs:
 
       # Fetch only the needed submodules, in parallel
       - name: Submodules
-        run: git submodule update --init --depth 1 --jobs 8 third_party/SDL third_party/box2d third_party/box3d third_party/openxr
+        run: git submodule update --init --depth 1 --jobs 8 third_party/SDL third_party/box2d third_party/box3d third_party/openxr third_party/jamo
 
       - name: Cache slang prebuilts
         uses: actions/cache@v4
