@@ -32,21 +32,22 @@ public static class IlTypeCheck
         foreach (var c in program.Classes)
         {
             var owner = l.Name(c.Id);
-            foreach (var f in c.Fields) WalkField(w, f, owner, l);
-            foreach (var m in c.Methods) WalkMethod(w, m, owner, l);
-            foreach (var ctor in c.Ctors) WalkCtor(w, ctor, owner, c.Base, l);
+            foreach (var f in c.Fields) WalkField(w, f, owner, l, program.Checked);
+            foreach (var m in c.Methods) WalkMethod(w, m, owner, l, program.Checked);
+            foreach (var ctor in c.Ctors) WalkCtor(w, ctor, owner, c.Base, l, program.Checked);
         }
         foreach (var s in program.Structs)
         {
             var owner = l.Name(s.Id);
-            foreach (var f in s.Fields) WalkField(w, f, owner, l);
-            foreach (var f in s.StaticFields) WalkField(w, f, owner, l);
-            foreach (var m in s.Methods) WalkMethod(w, m, owner, l);
-            foreach (var ctor in s.Ctors) WalkCtor(w, ctor, owner, null, l);
+            foreach (var f in s.Fields) WalkField(w, f, owner, l, program.Checked);
+            foreach (var f in s.StaticFields) WalkField(w, f, owner, l, program.Checked);
+            foreach (var m in s.Methods) WalkMethod(w, m, owner, l, program.Checked);
+            foreach (var ctor in s.Ctors) WalkCtor(w, ctor, owner, null, l, program.Checked);
         }
         // A return inside a lifted function gives its value to that one
         foreach (var f in program.Lambdas)
         {
+            if (program.Checked.Contains(f.Id)) continue;
             w.Where = l.Owner(f.Id) + "." + l.Name(f.Id);
             w.Returns = f.Type.Ret;
             w.Walk(f.Body);
@@ -54,20 +55,23 @@ public static class IlTypeCheck
         }
     }
 
-    private static void WalkField(IlPlaceWalk w, ExField f, string owner, Labels l)
+    // The IL of the entry id, unless a compile of the same symbol table checked it and found it right (ExportResult.Checked)
+    public static IlBlock? Unchecked(HashSet<EntityId> done, EntityId id, IlBlock? body) => body != null && done.Contains(id) ? null : body;
+
+    private static void WalkField(IlPlaceWalk w, ExField f, string owner, Labels l, HashSet<EntityId> done)
     {
         // The initial value is what the body of the field returns
         w.Where = owner + "." + l.Name(f.Id);
         w.Returns = f.Type;
-        w.Walk(f.Init);
+        w.Walk(Unchecked(done, f.Id, f.Init));
         w.Returns = null;
     }
 
-    private static void WalkMethod(IlPlaceWalk w, ExMethod m, string owner, Labels l)
+    private static void WalkMethod(IlPlaceWalk w, ExMethod m, string owner, Labels l, HashSet<EntityId> done)
     {
         w.Where = owner + "." + l.Name(m.Id);
         w.Returns = m.ReturnType;
-        w.Walk(m.Body);
+        w.Walk(Unchecked(done, m.Id, m.Body));
         w.Returns = null;
         for (int i = 0; i < m.ParameterDefaults.Count; i++)
         {
@@ -76,11 +80,11 @@ public static class IlTypeCheck
         }
     }
 
-    private static void WalkCtor(IlPlaceWalk w, ExCtor ctor, string owner, EntityId? baseType, Labels l)
+    private static void WalkCtor(IlPlaceWalk w, ExCtor ctor, string owner, EntityId? baseType, Labels l, HashSet<EntityId> done)
     {
         w.Where = owner + "." + l.Name(ctor.Id);
         w.Returns = null;
-        w.Walk(ctor.Body);
+        w.Walk(Unchecked(done, ctor.Id, ctor.Body));
         if (baseType != null) w.BaseArguments(baseType, ctor.BaseArgs);
         foreach (var a in ctor.BaseArgs) w.Walk(a);
         for (int i = 0; i < ctor.ParameterDefaults.Count; i++)

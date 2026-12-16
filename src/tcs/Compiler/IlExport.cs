@@ -8,9 +8,7 @@ namespace Tcs;
 // the text a backend writes for it is in Labels (the name of the entry, its owner, how C# shows a type).
 // The positions of the IL of a body count tokens from its first token: each entry that has a body has where that token is in the parse of this compile (BodyPlace)
 
-// A position of C#, as an output shows it: the file, the 1-based line and the 1-based column (UTF-8 bytes).
-// The statements of one body made from one position share one (BodyPlace.At): --trace takes the statements of one position for the parts of one statement
-// (it is a class, so == is identity)
+// A position of C#, as an output shows it: the file, the 1-based line and the 1-based column (UTF-8 bytes)
 public sealed class IlPos
 {
     public readonly string File;
@@ -26,15 +24,16 @@ public sealed class IlPos
 }
 
 // Where a body is in the parse of the compile that outputs it: its IL's positions (tokens after its first token) are the tokens of File from First on.
-// The export makes one for each body it outputs in each compile, so the IL of a body an edit moved is the same IL, placed in this parse
+// The export makes one for each body it outputs in each compile, so the IL of a body an edit moved is the same IL, placed in this parse.
+// Two statements of one body are made from one position when they have the same place and the same Pos (--trace takes them for the parts of one statement)
 public sealed class BodyPlace
 {
     public readonly SourceFile File;
     // Where each token of File starts in this parse, and the body's first token
     private readonly int[] _starts;
     private readonly int _first;
-    // The position made for each position of the IL
-    private readonly Dictionary<int, IlPos> _at = new Dictionary<int, IlPos>();
+    // The position made for each position of the IL asked for (made on the first ask): a line and a column are found once for each
+    private Dictionary<int, IlPos>? _at;
 
     public BodyPlace(SourceFile file, int[] starts, int first)
     {
@@ -43,10 +42,11 @@ public sealed class BodyPlace
         _first = first;
     }
 
-    /// <summary>IL の位置 pos (body の先頭の token からの token の数) の file、行、列。位置の無い文は null。同じ pos には同じ object を返す。</summary>
+    /// <summary>IL の位置 pos (body の先頭の token からの token の数) の file、行、列。位置の無い文は null。</summary>
     public IlPos? At(int pos)
     {
         if (pos == IlPositions.None) return null;
+        if (_at == null) _at = new Dictionary<int, IlPos>();
         IlPos? p;
         if (_at.TryGetValue(pos, out p)) return p;
         int offset = _starts[_first + pos];
@@ -279,6 +279,9 @@ public sealed class ExportResult
     // and where the body each is lifted out of is (its positions count tokens from that body's first token)
     public List<IlLifted> Lambdas = new List<IlLifted>();
     public readonly Dictionary<EntityId, BodyPlace> LambdaPlaces = new Dictionary<EntityId, BodyPlace>();
+    // The entries (methods, constructors, fields for their initial values, lifted functions) whose IL a compile of the same symbol table checked and found right:
+    // the checks of the IL (IlTypeCheck, IlOrderCheck) do not walk it again (LoweredUnit.Checked)
+    public readonly HashSet<EntityId> Checked = new HashSet<EntityId>();
     // The identities of the session the export was made in: an entry a backend makes itself takes its identity from here, so that the session has one identity for each entity
     public readonly Identity Ids;
     // The text of every entity the export and its IL name
@@ -332,6 +335,8 @@ public sealed class IlExporter
     // The functions lifted out of the bodies, and where each body is (ExportResult.Lambdas, LambdaPlaces)
     private readonly List<IlLifted> _lambdas = new List<IlLifted>();
     private readonly Dictionary<EntityId, BodyPlace> _lambdaPlaces = new Dictionary<EntityId, BodyPlace>();
+    // The entries whose IL is that of a kept unit that the checks found right (ExportResult.Checked)
+    private readonly HashSet<EntityId> _checked = new HashSet<EntityId>();
     // Whether the tree each lowering pass gives is checked against its stage (Session.VerifyStages)
     public bool VerifyStages;
     // The files whose declarations are output (ProgramSet.Emitted)
@@ -351,17 +356,20 @@ public sealed class IlExporter
     private readonly Bodies _bodies;
 
     private readonly List<HostUse> _hostUses;
+    // What lowering gave in the compiles of this symbol table, by unit: a unit it has is not lowered again (LowerMemo), and the labels of the entities
+    private readonly LowerMemo _memo;
 
-    // hostUses: what the program names of the host, in the order the export lists them
-    public IlExporter(Compilation c, ProgramSet set, ConstTable consts, Bodies bodies, List<HostUse> hostUses)
+    // hostUses: what the program names of the host, in the order the export lists them. memo: what lowering gave before, for this symbol table
+    public IlExporter(Compilation c, ProgramSet set, ConstTable consts, Bodies bodies, List<HostUse> hostUses, LowerMemo memo)
     {
         _c = c;
         _hostUses = hostUses;
         _consts = consts;
         _bodies = bodies;
+        _memo = memo;
         Instances = set.Instances;
         _emitted = set.Emitted;
-        _il = new IlNames(set.Instances, c.Ids);
+        _il = new IlNames(set.Instances, c.Ids, memo.Labels);
     }
 
     public ExportResult Export()
@@ -473,6 +481,7 @@ public sealed class IlExporter
         foreach (var ie in _internal) result.InternalErrors.Add(ie);
         foreach (var f in _lambdas) result.Lambdas.Add(f);
         foreach (var kv in _lambdaPlaces) result.LambdaPlaces[kv.Key] = kv.Value;
+        foreach (var id in _checked) result.Checked.Add(id);
         return result;
     }
 
@@ -543,7 +552,7 @@ public sealed class IlExporter
         m.ParameterTypes.Add(_il.Type(self));
         m.ParameterTypes.Add(_il.Type(self));
         m.ReturnType = IlType.Bool;
-        m.Body = Equality.Body(self, members, equal, _il);
+        m.Body = Made(m.Id, () => Equality.Body(self, members, equal, _il));
         return m;
     }
 
@@ -964,14 +973,106 @@ public sealed class IlExporter
         return false;
     }
 
-    // The IL of a body the binder bound, of the function fn (null for the default value of a parameter, which has no function value), and where the body is
+    // The IL of a body the binder bound, of the function fn (null for the default value of a parameter, which has no function value), and where the body is.
+    // A unit the memo has (the body, as the body of fn, closed with the same type arguments) is not lowered again: its IL, the functions lifted out of it and the
+    // equality members it names are what lowering it gives, and they go where lowering it puts them (LowerMemo). A unit whose lowering found a bug of the compiler
+    // is not kept
     private IlBlock? Lowered(BoundBody? body, EntityId? fn, out BodyPlace? place)
     {
         place = null;
         if (body == null) return null;
-        _temps = body.Temps;
         place = Place(body);
-        return Ordered(body, fn, place);
+        if (body.Block == null || _openOnly) return null;
+        var type = TypeArgs != null ? _decl!.Id : null;
+        var method = MethodArgs != null ? _function!.Id : null;
+        var kept = _memo.Get(body, fn, type, method);
+        if (kept != null)
+        {
+            Take(kept, place);
+            // The entry of an initial value is its field
+            if (kept.Checked && fn != null) _checked.Add(fn.Kind == EntityKind.FieldInit ? fn.Owner! : fn);
+            return kept.Block;
+        }
+        _temps = body.Temps;
+        int lambdas = _lambdas.Count;
+        int internals = _internal.Count;
+        int missed = Instances.Missed.Count;
+        var named = new List<EntityId>();
+        _il.Naming = named;
+        var block = Ordered(body, fn, place);
+        _il.Naming = null;
+        if (block == null || _internal.Count != internals || Instances.Missed.Count != missed)
+        {
+            _memo.Lost();
+            return block;
+        }
+        List<IlLifted>? lifted = null;
+        for (int i = lambdas; i < _lambdas.Count; i++)
+        {
+            if (lifted == null) lifted = new List<IlLifted>();
+            lifted.Add(_lambdas[i]);
+        }
+        _memo.Put(body, new LoweredUnit(fn, type, method, block, lifted, named.Count > 0 ? named : null));
+        return block;
+    }
+
+    // The IL of a function the export makes itself, of no bound body (an equality member, an accessor of a field that implements a property of an interface,
+    // a positional constructor): a function of its identity and the symbol table, made once for the symbol table (LowerMemo.Made) with the equality members it names
+    private IlBlock Made(EntityId fn, System.Func<IlBlock> make)
+    {
+        var kept = _memo.Made(fn);
+        if (kept != null)
+        {
+            Take(kept, null);
+            if (kept.Checked) _checked.Add(fn);
+            return kept.Block;
+        }
+        var named = new List<EntityId>();
+        _il.Naming = named;
+        var block = make();
+        _il.Naming = null;
+        _memo.PutMade(new LoweredUnit(fn, null, null, block, null, named.Count > 0 ? named : null));
+        return block;
+    }
+
+    // A body of one statement
+    private static IlBlock One(IlStat s)
+    {
+        var body = new List<IlStat>();
+        body.Add(s);
+        return new IlBlock(body);
+    }
+
+    // The positional constructor of a record: it stores each parameter in its field, in the order of the declaration
+    private IlBlock PositionalBody(TypeDeclSym t, ExCtor ctor)
+    {
+        var body = new List<IlStat>();
+        for (int i = 0; i < ctor.Parameters.Count && i < ctor.ParameterFields.Count; i++)
+        {
+            var type = ParameterValueType(ctor.ParameterTypes[i]);
+            body.Add(new IlAssign(new IlField(new IlVar(Names.This, _il.Type(t.SelfType())), ctor.ParameterFields[i], type), new IlVar(ctor.Parameters[i], type), IlPositions.None));
+        }
+        return new IlBlock(body);
+    }
+
+    // A kept unit, where lowering it would have put what it gives: its lifted functions after those made before it, and the equality members its IL names
+    private void Take(LoweredUnit kept, BodyPlace? place)
+    {
+        if (kept.Lambdas != null)
+        {
+            foreach (var f in kept.Lambdas)
+            {
+                _lambdas.Add(f);
+                if (place != null) _lambdaPlaces[f.Id] = place;
+                if (kept.Checked) _checked.Add(f.Id);
+            }
+        }
+        if (kept.Compared == null) return;
+        foreach (var id in kept.Compared)
+        {
+            var t = Instances.TypeOf(id);
+            if (t != null) _il.Equality(t);
+        }
     }
 
     // The default value of a parameter: the one expression its body returns. C# takes only a constant there, so the body has no other statement
@@ -1282,9 +1383,7 @@ public sealed class IlExporter
                         done.Add("get_" + p.Name);
                         var g = new ExMethod(_il.Getter(impl));
                         g.ReturnType = type;
-                        var body = new List<IlStat>();
-                        body.Add(new IlReturn(new IlField(new IlVar(Names.This, _il.Type(t.SelfType())), _il.Field(impl), type), IlPositions.None));
-                        g.Body = new IlBlock(body);
+                        g.Body = Made(g.Id, () => One(new IlReturn(new IlField(new IlVar(Names.This, _il.Type(t.SelfType())), _il.Field(impl), type), IlPositions.None)));
                         methods.Add(g);
                     }
                     if ((p.HasSetter || p.IsInit) && !done.Contains("set_" + p.Name))
@@ -1293,9 +1392,7 @@ public sealed class IlExporter
                         var s = new ExMethod(_il.Setter(impl));
                         s.Parameters.Add("value");
                         s.ParameterTypes.Add(type);
-                        var body = new List<IlStat>();
-                        body.Add(new IlAssign(new IlField(new IlVar(Names.This, _il.Type(t.SelfType())), _il.Field(impl), type), new IlVar("value", type), IlPositions.None));
-                        s.Body = new IlBlock(body);
+                        s.Body = Made(s.Id, () => One(new IlAssign(new IlField(new IlVar(Names.This, _il.Type(t.SelfType())), _il.Field(impl), type), new IlVar("value", type), IlPositions.None)));
                         methods.Add(s);
                     }
                 }
@@ -1350,8 +1447,6 @@ public sealed class IlExporter
             var meta = Names.Operator(op);
             if (meta == null) continue;
             var x = new ExMethod(_il.Method(op));
-            // An operator is named in C# by its metadata name
-            _il.Labels.Short(x.Id, meta);
             x.IsStatic = true;
             x.Parameters = ParameterNames(declared);
             x.ReturnType = _il.Type(op.Type);
@@ -1447,16 +1542,13 @@ public sealed class IlExporter
             // Positional constructor: assigns to fields in declaration order. The initializers of the instance members read its parameters by these names
             var positional = PositionalCtor(t);
             var ctor = new ExCtor(t.IsStruct ? _il.StructCtor(t, positional) : _il.New(t, positional));
-            var body = new List<IlStat>();
             ctor.Parameters = ParameterNames(PositionalCtor(open));
             for (int i = 0; i < open.RecordParams.Count; i++)
             {
-                string name = open.RecordParams[i].Name;
                 ctor.ParameterTypes.Add(t.RecordParams != null && i < t.RecordParams.Count ? _il.Type(t.RecordParams[i].Type) : IlType.Unknown);
-                ctor.ParameterFields.Add(RecordField(t, name));
-                body.Add(new IlAssign(new IlField(new IlVar(Names.This, _il.Type(t.SelfType())), RecordField(t, name), ParameterValueType(ctor.ParameterTypes[i])), new IlVar(ctor.Parameters[i], ParameterValueType(ctor.ParameterTypes[i])), IlPositions.None));
+                ctor.ParameterFields.Add(RecordField(t, open.RecordParams[i].Name));
             }
-            ctor.Body = new IlBlock(body);
+            ctor.Body = Made(ctor.Id, () => PositionalBody(t, ctor));
             Enter(t, null);
             foreach (var p in open.RecordParams) ctor.ParameterDefaults.Add(Value(_bodies.Default(p)));
             r.Add(ctor);

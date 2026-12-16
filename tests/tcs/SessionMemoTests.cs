@@ -3,7 +3,8 @@ using Tcs;
 
 namespace TinyCs.Tests;
 
-// A session keeps what Declare, the constants pass and the bind of each site gave, and a later compile reads them while the tokens they were made from are the same.
+// A session keeps what Declare, the constants pass, the bind of each site and the lowering of each body gave, and a later compile reads them while the tokens they were
+// made from are the same.
 // What it gives is what a compile of the same files in a new session gives: the bound bodies, the diagnostics at their positions in the edited files, the IL, the
 // VM module and the C. The edits are of the kinds a host sends: a body that keeps its length, one that moves every body after it, whitespace in a body and between members,
 // a preprocessor directive, a signature, a file added and removed
@@ -292,6 +293,215 @@ public class SessionMemoTests
         Assert.True(session.Redeclared);
         Assert.Equal((all, 0), (session.Bound, session.Reused));
     }
+    // The IL of each function of an export (methods, constructors, initial values, lifted functions), by the identity of the function
+    private static Dictionary<string, (EntityId Id, IlBlock Body)> Functions(ExportResult export)
+    {
+        var r = new Dictionary<string, (EntityId, IlBlock)>();
+        void Add(EntityId id, IlBlock? body)
+        {
+            if (body != null) r[id.Hash.Key()] = (id, body);
+        }
+        foreach (var c in export.Classes)
+        {
+            foreach (var f in c.Fields) Add(export.Ids.FieldInit(f.Id), f.Init);
+            foreach (var m in c.Methods) Add(m.Id, m.Body);
+            foreach (var k in c.Ctors) Add(k.Id, k.Body);
+        }
+        foreach (var st in export.Structs)
+        {
+            foreach (var f in st.Fields) Add(export.Ids.FieldInit(f.Id), f.Init);
+            foreach (var f in st.StaticFields) Add(export.Ids.FieldInit(f.Id), f.Init);
+            foreach (var m in st.Methods) Add(m.Id, m.Body);
+            foreach (var k in st.Ctors) Add(k.Id, k.Body);
+        }
+        foreach (var f in export.Lambdas) Add(f.Id, f.Body);
+        return r;
+    }
+
+    // The function a function value is written in (itself for any other function)
+    private static EntityId Outermost(EntityId id)
+    {
+        while (id.Kind == EntityKind.Lambda) id = id.Owner!;
+        return id;
+    }
+
+    // Lowering a body is done again only when its bind was: one body edited lowers that body, whether it keeps its length or moves every body after it,
+    // a blank line between members lowers none, and an edit of a signature lowers every one, as a new session does. The IL of every function but the edited one
+    // is the object the compile before gave, which the checks of the IL found right then and do not walk again
+    [Fact]
+    public void EditingOneBody_LowersOnlyThatBody()
+    {
+        var tcs = Tcs();
+        var session = NewSession();
+        Set(session, new List<Input>(), tcs);
+        var first = session.Compile();
+        Assert.True(first.Ok);
+        var (lowered, reused) = (session.Lowered, session.LowerReused);
+        var all = lowered + reused;
+        Assert.True(lowered > 3000, "lowered: " + lowered);
+        var before = Functions(first.Export!);
+        var steps = new List<List<Input>> { tcs };
+        var digit = Edited(tcs, "src/tcs/Compiler/Order.cs", DigitInABody);
+        var longer = Edited(digit, "src/tcs/Compiler/Parser.cs", LongerBody);
+        var blank = Edited(longer, "src/tcs/Compiler/Lexer.cs", BlankLine);
+        foreach (var (files, units) in new[] { (digit, 1), (longer, 1), (blank, 0) })
+        {
+            Set(session, steps[^1], files);
+            var result = session.Compile();
+            Assert.True(result.Ok);
+            Assert.Equal((units, all - units), (session.Lowered, session.LowerReused));
+            var now = Functions(result.Export!);
+            Assert.Equal(before.Keys.Order(StringComparer.Ordinal), now.Keys.Order(StringComparer.Ordinal));
+            // The functions whose IL is another object are those lowered, and the function values written in them
+            var other = now.Where(kv => !ReferenceEquals(before[kv.Key].Body, kv.Value.Body)).Select(kv => kv.Value.Id).ToList();
+            Assert.Equal(units, other.Count(id => id.Kind != EntityKind.Lambda));
+            Assert.All(other, id => Assert.Contains(Outermost(id), other));
+            // The entry of an initial value is its field
+            Assert.All(now.Values, f => Assert.Equal(!other.Contains(f.Id), result.Export!.Checked.Contains(f.Id.Kind == EntityKind.FieldInit ? f.Id.Owner! : f.Id)));
+            before = now;
+            steps.Add(files);
+        }
+        var signature = Edited(blank, "src/tcs/Compiler/Hash.cs", Signature);
+        Set(session, blank, signature);
+        var declared = session.Compile();
+        Assert.True(declared.Ok);
+        Assert.Equal((lowered, reused), (session.Lowered, session.LowerReused));
+        Assert.Empty(declared.Export!.Checked);
+    }
+
+    // Lowering is a function of what it reads (LowerMemo): a body whose bound tree has the same hash (BoundBody.Bound: its nodes, locals and positions from its first
+    // token, the identity and the signature of each symbol it names) gives the same IL, text and positions, in another program. tcs itself is compiled in two sessions,
+    // the second with an unrelated declaration where a file's declarations start: another symbol table, every body bound and lowered again, every body of that
+    // file moved. Each function of a body with the same tree in both has the same IL, and so do the functions lifted out of it
+    [Fact]
+    public void LoweringAnEqualInput_GivesAnEqualIlFunction()
+    {
+        (Session Session, ExportResult Export) Compile(List<Input> files)
+        {
+            var session = NewSession();
+            Set(session, new List<Input>(), files);
+            var result = session.Compile();
+            Assert.True(result.Ok, string.Join("\n", result.Diagnostics.Take(5)));
+            return (session, result.Export!);
+        }
+        // The hash of the bound tree of each body of a method, a constructor or an operator, by the identity of the method
+        Dictionary<string, string> Trees(Session session)
+        {
+            var r = new Dictionary<string, string>();
+            foreach (var kv in session.Bodies!.Of)
+            {
+                if (kv.Key.Id != null && kv.Value.Block != null) r[kv.Key.Id.Hash.Key()] = kv.Value.Bound().Key();
+            }
+            return r;
+        }
+        string Text(IlBlock block, Labels labels)
+        {
+            var h = new IlHash(true);
+            h.Tree(block);
+            return IlNodes.Dump(block, labels) + " " + h.Finish().Key();
+        }
+        var tcs = Tcs();
+        var a = Compile(tcs);
+        var b = Compile(Edited(tcs, "src/tcs/Compiler/Order.cs", t => t.Replace("namespace Tcs;\n", "namespace Tcs;\n\npublic static class UnrelatedToOrder { public static int X; }\n")));
+        var treesA = Trees(a.Session);
+        var treesB = Trees(b.Session);
+        var ilA = Functions(a.Export);
+        var ilB = Functions(b.Export);
+        int compared = 0;
+        int moved = 0;
+        foreach (var kv in treesA)
+        {
+            if (!treesB.TryGetValue(kv.Key, out var tree) || tree != kv.Value || !ilA.ContainsKey(kv.Key)) continue;
+            Assert.Equal(Text(ilA[kv.Key].Body, a.Export.Labels), Text(ilB[kv.Key].Body, b.Export.Labels));
+            compared++;
+        }
+        foreach (var f in a.Export.Lambdas)
+        {
+            var outer = Outermost(f.Id).Hash.Key();
+            if (!treesA.TryGetValue(outer, out var tree) || !treesB.TryGetValue(outer, out var other) || tree != other) continue;
+            Assert.Equal(Text(f.Body, a.Export.Labels), Text(ilB[f.Id.Hash.Key()].Body, b.Export.Labels));
+            compared++;
+        }
+        foreach (var kv in a.Session.Bodies!.Of)
+        {
+            if (kv.Key.Decl != null && a.Session.Declarations!.Files[kv.Key.Decl.Value.File].Path == "src/tcs/Compiler/Order.cs") moved++;
+        }
+        Assert.True(compared > 2000, "compared: " + compared);
+        Assert.True(moved > 20, "moved: " + moved);
+    }
+
+    // What a body's lowering reads besides its bound body changes only with a signature, and what lowering it gives goes where lowering it would put it: a body
+    // that names a new instance of a generic lowers that instance too; a function value written before another renumbers that body's function values only;
+    // an initial value is a unit of its own; the equality members the IL names are named again by a kept body, in the order the bodies name them; a const,
+    // a default, an interface implemented by one more class, a field of a struct and an enum value are signatures, which lower every unit
+    [Fact]
+    public void ALoweredUnit_IsKeptWhileWhatItsLoweringReadsIsTheSame()
+    {
+        const string program = """
+            public interface IWarm { int W(); }
+            public class WarmA : IWarm { public int W() => 1; }
+            public record struct WarmP(int A, int B);
+            public record struct WarmQ(int C);
+            public struct WarmS { public int X; public WarmS(int x) { X = x; } }
+            public enum WarmE { A = 1, B = 2 }
+            public class WarmBox<T> { public T V; public WarmBox(T v) { V = v; } public T Get() => V; }
+            public static class WarmAttack
+            {
+                public const int K = 2;
+                public static int F = 3;
+                public static T Id<T>(T x) => x;
+                public static int Use(int n = 1)
+                {
+                    System.Func<int, int> f = x => x + n;
+                    return f(n) + K + F + Id(n) + new WarmBox<int>(n).Get();
+                }
+                public static int Other(int n)
+                {
+                    System.Func<int, int> g = y => y * 2;
+                    var p = new WarmP(n, 1);
+                    return g(n) + p.A + (int)WarmE.B + new WarmA().W() + new WarmS(n).X;
+                }
+            }
+            public class WarmC { public int G = 1; public WarmC() { } public int H() => G; }
+            public static class Program { public static void Main() { System.Console.WriteLine(WarmAttack.Use() + WarmAttack.Other(2) + new WarmC().H()); } }
+            """;
+        var edits = new List<(Func<string, string> Edit, int Lowered)>
+        {
+            // Other names Id<float> and WarmBox<string>: Other, Id<float>, and the constructor and Get of WarmBox<string>
+            (t => t.Replace("return g(n) + p.A", "return (int)Id(1f) + (new WarmBox<string>(\"s\").Get() == \"s\" ? 1 : 0) + g(n) + p.A"), 4),
+            (t => t.Replace("        System.Func<int, int> f = x => x + n;", "        System.Func<int, int> e = z => z - 1;\n        n = e(n);\n        System.Func<int, int> f = x => x + n;"), 1),
+            (t => t.Replace("        System.Func<int, int> g = y => y * 2;", "        System.Func<int, int> h = w => w + 3;\n        n = h(n);\n        System.Func<int, int> g = y => y * 2;"), 1),
+            (t => t.Replace("public static int F = 3;", "public static int F = 4;"), 1),
+            (t => t.Replace("public int G = 1;", "public int G = 5;"), 1),
+            (t => t.Replace("        n = e(n);\n", "        n = e(n);\n        if (new WarmP(1, 2) == new WarmP(1, 2)) n++;\n"), 1),
+            (t => t.Replace("        n = h(n);\n", "        n = h(n);\n        if (new WarmQ(1) == new WarmQ(2)) n--;\n"), 1),
+            (t => t.Replace("        if (new WarmP(1, 2) == new WarmP(1, 2)) n++;\n", ""), 1),
+            (t => t.Replace("        if (new WarmQ(1) == new WarmQ(2)) n--;\n", "        if (new WarmQ(1) == new WarmQ(2)) n--;\n        if (new WarmP(3, 4) != new WarmP(3, 5)) n--;\n"), 1),
+            (t => t.Replace("        n = e(n);\n", "        n = e(n);\n        if (new WarmP(7, 8) == new WarmP(7, 8)) n++;\n"), 1),
+            (t => t.Replace("public const int K = 2;", "public const int K = 3;"), -1),
+            (t => t.Replace("public static int Use(int n = 1)", "public static int Use(int n = 2)"), -1),
+            (t => t + "public class WarmB : IWarm { public int W() => 3; }\n", -1),
+            (t => t.Replace("public struct WarmS { public int X;", "public struct WarmS { public int X; public int Y;"), -1),
+            (t => t.Replace("public enum WarmE { A = 1, B = 2 }", "public enum WarmE { A = 1, B = 5 }"), -1),
+        };
+        var steps = new List<List<Input>> { new List<Input> { new Input("p.cs", program, 0) } };
+        foreach (var (edit, _) in edits) steps.Add(Edited(steps[^1], "p.cs", edit));
+        var warm = NewSession();
+        Set(warm, new List<Input>(), steps[0]);
+        Compiled(warm);
+        for (int i = 1; i < steps.Count; i++)
+        {
+            Set(warm, steps[i - 1], steps[i]);
+            var again = Compiled(warm);
+            var cold = NewSession();
+            Set(cold, new List<Input>(), steps[i]);
+            Assert.Equal(Compiled(cold), again);
+            Assert.True(cold.Lowered > 10, "lowered: " + cold.Lowered);
+            int expected = edits[i - 1].Lowered;
+            Assert.Equal(expected < 0 ? (cold.Lowered, cold.LowerReused) : (expected, cold.Lowered + cold.LowerReused - expected), (warm.Lowered, warm.LowerReused));
+        }
+    }
+
     // A preprocessor directive decides which tokens a file has, whatever bytes they are written in: a #define, an #undef or an #elif that changes the tokens of a body
     // binds that body again, one that changes the tokens of a signature declares the files again, and what the session gives is what a fresh compile gives
     [Fact]

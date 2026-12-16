@@ -443,6 +443,8 @@ public sealed class Instances : Closer
     // The identity of a closed type → the closed type; the identity of a closed method → the closed method
     private readonly Dictionary<EntityId, TypeDeclSym> _types = new Dictionary<EntityId, TypeDeclSym>();
     private readonly Dictionary<EntityId, Symbol> _methods = new Dictionary<EntityId, Symbol>();
+    // The types the program declares, by identity (made on the first TypeOf that asks for one)
+    private Dictionary<EntityId, TypeDeclSym>? _declaredById;
     // The closed generic methods of interfaces: each is made in every type that implements the interface
     private readonly List<Symbol> _interfaceMethods = new List<Symbol>();
     // The closed form of each type that has parts (Close), by TypeSym.Serial
@@ -764,6 +766,21 @@ public sealed class Instances : Closer
         var ids = new List<Hash128>();
         foreach (var a in args) ids.Add(a.Id);
         return _ids.Instance(generic, ids);
+    }
+
+    /// <summary>identity が id の型: program が宣言した型か、closed な型。assemble が作らなかった closed な型は null で、Missed に残る。</summary>
+    public TypeDeclSym? TypeOf(EntityId id)
+    {
+        TypeDeclSym? t;
+        if (_types.TryGetValue(id, out t)) return t;
+        if (_declaredById == null)
+        {
+            _declaredById = new Dictionary<EntityId, TypeDeclSym>();
+            foreach (var d in _declared) _declaredById[d.Id] = d;
+        }
+        if (_declaredById.TryGetValue(id, out t)) return t;
+        Missed.Add("a type that assemble did not make, whose equality kept IL names");
+        return null;
     }
 
     /// <summary>closed な型 t (identity id) ができた。以後、それを名指す所はそれを引く。</summary>
