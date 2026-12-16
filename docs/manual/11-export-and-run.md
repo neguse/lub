@@ -34,7 +34,7 @@ lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>
 | `--state-dir DIR` | この実行が書くもの (build とセーブ) を DIR の下に置く (下の「実行が書く場所」) |
 | `--debug` | 人がデバッグしている。ゲームのコールバックが返らなくても lub を終えない (「ライフサイクルとホットリロード」の「返らないコールバック」) |
 | `--virtual` | program が命令で動かす実行のための switch の組 (下の「program が動かす実行」) |
-| `--mount PREFIX=DIR` | ゲームの path のうち PREFIX で始まるもの (`cs-lib/...`) を、lub に埋め込まれた所でなく directory DIR から引く。DIR は lub を起動した directory から。何度でも書けるが、同じ PREFIX を 2 回書くと error (「ファイルとアセット」の「パスの規約」) |
+| `--mount PREFIX=DIR` | ゲームの path のうち PREFIX で始まるもの (`cs-lib/...` や project が宣言した mount) を、lub が決める所でなく directory DIR から引く。宣言していない PREFIX にも与えられる。DIR は lub を起動した directory から。何度でも書けるが、同じ PREFIX を 2 回書くと error (「ファイルとアセット」の「mount」) |
 | `-h`, `--help` | ヘルプを表示して終了する |
 | `LUB_PROFILE=1` | CPU プロファイラを有効化 (`LUB_PROFILE_START_FRAME` / `FRAME` / `EVERY` / `LABEL`) |
 
@@ -46,8 +46,8 @@ tcs C の実行ファイルと `.NET` の `App.Run` も、受けるオプショ�
 
 `lub` (tcs VM の player) 以外が受けるオプションは次の通り。
 
-- tcs C の実行ファイルは、`--entry`、`--extension`、`--readback-fixed-latency`、`--mount` のほかを受ける。build をしないので、`--state-dir` に置くのはセーブだけ。
-- `.NET` の `App.Run` は、`--backend`、`--fixed-dt`、`--capture`、`--capture-frame`、`--digest`、`--readback-fixed-latency`、`--headless`、`--state-dir` (セーブだけ) を受ける。命令で動かす口 (`--control`) が無いので `--virtual` と `--window` も無く、コールバックの時間を見ないので `--debug` も無い。
+- tcs C の実行ファイルは、`--entry`、`--extension`、`--readback-fixed-latency` のほかを受ける。build をしないので、`--state-dir` に置くのはセーブだけ。
+- `.NET` の `App.Run` は、`--backend`、`--fixed-dt`、`--capture`、`--capture-frame`、`--digest`、`--readback-fixed-latency`、`--headless`、`--state-dir` (セーブだけ)、`--mount` を受ける。命令で動かす口 (`--control`) が無いので `--virtual` と `--window` も無く、コールバックの時間を見ないので `--debug` も無い。
 - Web の player は `--state-dir` と `--virtual` を受けない。セーブは page の IndexedDB に置き、build もせず、page が見せるので窓を隠せない。
 
 ### 描く backend と device を選ぶ (`--backend`)
@@ -138,8 +138,9 @@ DIR が無ければ作る。相対 path は lub を起動した directory から
 
 | 場所 | 書くもの | `--state-dir` が無いとき |
 | --- | --- | --- |
-| `DIR/build/<project の directory 名>-<8 桁の 16 進>/` | `.csproj` の build (`<Entry>.tcsb`)。16 進は project の directory の path の hash で、同じ名前の別の project と重ならない。`App.Use` で開いた project (lider が開くゲームなど) の build もここに並ぶ | project の `.lub/` |
+| `DIR/build/<project の directory 名>-<8 桁の 16 進>/` | `.csproj` の build (`<Entry>.tcsb`)。16 進は project の directory の path の hash で、同じ名前の別の project と重ならない。`App.Use` で開いた `.csproj` の build もここに並ぶ | project の `.lub/` |
 | `DIR/save/<名前>/` | ゲームの `save/<名前>/` (「ファイルとアセット」の「セーブデータ」) | ユーザーの保存領域 |
+| `DIR/appdata/<app>/` | project が宣言した `AppData` の mount (「ファイルとアセット」の「mount」) | その app のユーザーごとの data の directory |
 
 `--state-dir` が無ければ、どれも今まで通りの場所に書く。
 ホットリロードは build の場所によらず同じに効く。
@@ -303,7 +304,8 @@ lub export <platform> Game.csproj -o dist/
 出力ディレクトリには次がまとめられる:
 
 - ゲームのバイトコード (`<Entry>.tcsb`)
-- `OnInit` / `OnExport` 中に `Io.Load*` で読み込んだファイル (project の directory からの同じ相対 path に複製。project の directory の外の file は同梱されない)
+- ゲームの `.csproj` (`<Entry>.csproj` として。スナップショットのプレイヤーはここから mount の宣言を読む)
+- `OnInit` / `OnExport` 中に `Io.Load*` で読み込んだファイル (project の directory からの同じ相対 path に複製。mount の下の file は同梱されない)
 - 対象プラットフォームのグラフィックスバックエンド向けに事前コンパイルしたシェーダ (`cache/shader/`)
 
 `OnExport` で宣言されなかったシェーダはキャッシュに入らないため、Slang コンパイラを持たないプレイヤー (Web 等) では実行時にエラーになる。

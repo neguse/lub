@@ -8,6 +8,9 @@
 //       same name do not meet
 //   <dir>/save/<name>/   save/<name>/ of the game (without one, the user's data
 //       directory)
+//   <dir>/appdata/<app>/   the AppData mounts the project declares
+//   (src/files.h;
+//       without one, the user's data directory of the app)
 // Without one, lub writes where it always did. A run has one state directory,
 // so it is the process's: lub_host_create opens it and lub_host_destroy
 // closes it.

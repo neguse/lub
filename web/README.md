@@ -42,6 +42,8 @@ shader compile は C 側 (`src/shader.cpp`) の `EM_JS` shim から `window.slan
 エラーは `'\x02' + msg` 形式で Slang diagnostic として err_buf に届く。
 
 runtime の `Io` は MEMFS にあるファイルだけを読み、自分では取りに行かない。
+ゲームはネイティブと同じく、`.tcsb` の project の directory からの相対 path と mount で file を名指し、MEMFS の絶対 path は何も指さない (`docs/manual/09-io.md` の「パスの規約」)。
+`.tcsb` の隣に同じ名前の `.csproj` を置けば、player はそこから mount の宣言を読む。入口の page は lider の `Lider.csproj` を置き、lider を `/lider` で起動する (lider の `work/` が `/lider` になる)。サンプルの page は `.csproj` を置かず、サンプルは mount を持たない。
 page は main() の前に、ゲームが読み得るファイルを fetch して `FS.writeFile` で置く (page が lub.wasm を lub の runtime に渡すのを、取り終わるまで待つ)。
 サンプルの file の一覧 (`sample-assets.json`。`samples/<name>/**` の data と `.cs`、entry class) は、dev では vite のミドルウェアが要求ごとに作り、build では `dist/` に書き出す (`vite.config.ts`)。
 C 側は次フレームの `stat()` で mtime 違いを検知して reload する (native と同じ hot-reload コード)。

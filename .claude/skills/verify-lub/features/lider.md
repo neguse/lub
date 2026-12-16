@@ -10,7 +10,7 @@ lider は lub で動くエディタで、隣でゲームを動かしながら、
 
 ## How to get to it (user POV)
 
-- `lider/scripts/build-player.sh` で build した `lider_player` を、`LIDER_GAME` に編集するゲームの `.csproj` を渡して起動する。
+- `lider/scripts/build-player.sh` で build した `lider_player` を、`LIDER_GAME` に編集するゲームの `.csproj` (`work/` からの path) を渡して起動する。
 - Web の site の lider (features には無い。page から命令を送る口が無い)。
 
 ## Driving it with drive.py
@@ -23,11 +23,12 @@ Preconditions:
 
 ```sh
 cd $R/game
-env LIDER_GAME=$R/game/Flappy.csproj LIDER_HOME=$REPO/lider LIDER_ACTIVE=1 \
-    LIDER_JAMO_USER=$R/jamo-user.dat LIDER_KEYS=$R/lider-keys.txt LIDER_JAMO_DICT= \
+env LIDER_GAME=work/Flappy.csproj LIDER_ACTIVE=1 \
   $S/scripts/drive.py $S/features/lider.cmds $R -- \
   $REPO/lider/build/player/lider_player $REPO/lider/src/Lider.csproj --virtual > $R/transcript.txt 2> $R/stderr.txt
 ```
+
+lider は起動した directory を `work/` と見るので、ゲームは `work/` からの path で渡す (`lider/README.md`)。
 
 - **起動.** 最初の `run` 30 frame が答えれば lider が動いている。`$R/lider-start.png` にエディタと隣のゲーム。
 - **開く.** Ctrl+P、`text` の `Bird.cs\n`、5 frame の後の `inspect` `Lider.shownFocus.Content.Tabs` が、`type` が `LiderCore.Document` の子を 1 つ返す。`$R/lider-opened.png` に Bird.cs。
@@ -38,5 +39,5 @@ env LIDER_GAME=$R/game/Flappy.csproj LIDER_HOME=$REPO/lider LIDER_ACTIVE=1 \
 - `lider_player` は lub を static に link している。lub を直したら `lider/scripts/build-player.sh` で作り直す (`doctor.sh` が古いと `warn` を出す)。古い player は今の lub のオプション (`--virtual` など) を知らず、`lub: unknown argument` で終わる。
 - lider 自身の変換の出力 (`lider/src/.lub/`) は repo の中にあり、同時に動かす run が共有する。2 つの lider を同時に初めて起動しない。
 - Ctrl と key は、両方を押してから `run` 1 frame、離してから `run` を送る (`.cmds` と `tests/lub-test` の `control.lider` の順)。ほかの順はこの手順では確かめていない。
-- `LIDER_JAMO_DICT=` (空) は指定が無いのと同じで、`lider/data/mozc.dict` (`lider/scripts/build-dict.sh data` で作ったときだけある) を読む。無ければ辞書なしで動く。打つのは ASCII だけにする。
-- `LIDER_KEYS` と `LIDER_JAMO_USER` を run の中にするので、利用者の key の割り当て (`~/.config/lider/keys.txt`) と学習の data を読まず、`keys:set` でも書かない。外すと、利用者が Ctrl+P や Ctrl+S を変えていれば `.cmds` が通らない。
+- かな漢字変換の辞書は `lider/src/data/mozc.dict` (`lider/scripts/build-dict.sh src/data` で作ったときだけある)。無ければ辞書なしで動く。打つのは ASCII だけにする。
+- `--virtual` は lider の `liderdata/` (key の割り当てと学習の data) を run の state directory に置くので、利用者の key の割り当てを読まず、`keys:set` でも書かない。外すと、利用者が Ctrl+P や Ctrl+S を変えていれば `.cmds` が通らない。

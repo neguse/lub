@@ -12,7 +12,7 @@ public static class Kit
         // What the kit carries besides the programs
         yield return Make("contents", (run, kit) =>
         {
-            foreach (var file in new[] { "manual/tcs-support-matrix.md", "bin/wasm/xr.mjs", "COMMIT", "lider/Lider.tcsb", "lider/data/mozc.dict" })
+            foreach (var file in new[] { "manual/tcs-support-matrix.md", "bin/wasm/xr.mjs", "COMMIT", "lider/Lider.tcsb", "lider/Lider.csproj", "lider/data/mozc.dict" })
                 NotEmpty(run, Path.Combine(kit, file));
             return Task.CompletedTask;
         });
