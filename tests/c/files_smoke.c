@@ -97,8 +97,11 @@ static void temporary(char *out, size_t cap) {
     tmp = SDL_getenv("TEMP");
   if (!tmp || !*tmp)
     tmp = "/tmp";
-  SDL_snprintf(out, cap, "%s/lub-files-smoke-%" SDL_PRIu64, tmp,
+  char raw[1024];
+  SDL_snprintf(raw, sizeof(raw), "%s/lub-files-smoke-%" SDL_PRIu64, tmp,
                SDL_GetTicksNS());
+  // As lub names it: '/'-separated and folded
+  files_normalize(raw, out, cap);
 }
 
 // The process's mounts: cs-lib is the pack until --mount gives it a directory;
