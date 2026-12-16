@@ -1352,7 +1352,7 @@ def core_constructs():
 
 PREDICATES = [
     # Neither by naming a type of the AST, nor through a member of the front end that reads syntax (Compilation.Pos, Node, FileOf, DeclOf), nor by lexing again
-    ("ast-after-binder", "Binder より後ろの code が AST の型を参照しない", False,
+    ("ast-after-binder", "Binder より後ろの code が AST の型を参照しない", True,
      lambda: find(after_binder(), r"\b(\w+Syntax|SyntaxFile|SyntaxNodes|TokenList|Parser|Lexer)\b") + syntax_read_in(after_binder())),
     ("ast-syntax-only", "AST の node に binding の field が無い", True,
      lambda: binding_fields() + [f"no syntax record in {COMPILER}/Syntax.cs"] * (not records(compiler("Syntax.cs")))),
@@ -1551,7 +1551,7 @@ PREDICATES = [
     ("instantiate-no-lookup", "instantiate は symbol table と conversion の表を引くが、name の lookup と overload resolution はしない", False,
      lambda: lookups(layer("assemble") + LOWERING)
      + test_named("AnInterfaceGenericMethod_IsImplementedByAMethodWithOtherNamesForItsTypeParameters", (r"M<U>", "implement M<T> with M<U>"))),
-    ("relative-positions", "AST より後ろは位置を宣言か body の先頭からの相対で持ち、診断は位置の基準と一緒に持つ", False,
+    ("relative-positions", "AST より後ろは位置を宣言か body の先頭からの相対で持ち、診断は位置の基準と一緒に持つ", True,
      lambda: find(layer("bound") + layer("flow") + layer("lowering") + layer("il"), r"\b(IlPos|SourceFile)\b")
      + syntax_read_in([p for name in ["bound", "flow", "assemble", "lowering", "il", "image"] for p in layer(name)])
      + test_named("ADiagnosticOfAReusedBody_IsAtTheCurrentPositionOfItsCode")),

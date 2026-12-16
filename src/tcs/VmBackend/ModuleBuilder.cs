@@ -191,6 +191,8 @@ public sealed class ModuleBuilder
     private Dictionary<string, ExForeignValue> _foreignValues = new Dictionary<string, ExForeignValue>();
     // The functions lifted out of the bodies, by identity
     private Dictionary<EntityId, IlLifted> _lambdas = new Dictionary<EntityId, IlLifted>();
+    // Where the body each lifted function is lifted out of is (ExportResult.LambdaPlaces)
+    private Dictionary<EntityId, BodyPlace> _lambdaPlaces = new Dictionary<EntityId, BodyPlace>();
     // The hash of the content of each lifted function hashed so far (Content)
     private Dictionary<EntityId, Hash128> _contents = new Dictionary<EntityId, Hash128>();
 
@@ -240,10 +242,18 @@ public sealed class ModuleBuilder
             _enums[Labels.Name(e.Id)] = e;
         }
         foreach (var f in program.Lambdas) _lambdas[f.Id] = f;
+        _lambdaPlaces = program.LambdaPlaces;
     }
 
     /// <summary>The lifted function of this identity (an IlMakeClosure names one).</summary>
     public IlLifted Lambda(EntityId id) => _lambdas[id];
+
+    /// <summary>Where the body the lifted function of this identity is lifted out of is (null: in no file).</summary>
+    public BodyPlace? LambdaPlace(EntityId id)
+    {
+        BodyPlace? place;
+        return _lambdaPlaces.TryGetValue(id, out place) ? place : null;
+    }
 
     /// <summary>The hash of the content of a lifted function: its IL without positions, with each closure it makes hashed as the content of that
     /// function. Reload maps a live closure by it (tcs_map_func), so two lifted functions that differ only in a function value they make differ.</summary>

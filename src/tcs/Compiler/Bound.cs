@@ -110,6 +110,8 @@ public sealed class BoundBody
     // For an initial value: the value when it is a constant, and the static fields and properties its expression names (in the order they were bound)
     public ConstValue? Const;
     public List<Symbol>? Reads;
+    // For the initial value of a field or a property: the hash of its tokens as written (SyntaxFile.BodyHash), which hot reload tells a changed initializer by
+    public string? Written;
 
     public BoundBody(BoundBlock? block, int temps, Anchor where, int start)
     {

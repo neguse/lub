@@ -5,7 +5,7 @@ namespace TinyCs.Tests;
 public class IlTypingTests
 {
     private static readonly HandEntities Hand = new HandEntities();
-    private static IlExpr Var(IlType? type) => new IlVar("v", type, null);
+    private static IlExpr Var(IlType? type) => new IlVar("v", type);
 
     private static string? TypeOf(IlExpr e) => e.Ty != null ? IlType.Text(e.Ty, Hand.Labels) : null;
 
@@ -29,33 +29,33 @@ public class IlTypingTests
     [InlineData(IlBinOp.Shl, "int")]
     public void OperatorsWithOneResultTypeDoNotNeedTheOperandTypes(IlBinOp op, string type)
     {
-        Assert.Equal(type, TypeOf(IlTyping.Bin(op, Var(null), Var(null), null)));
+        Assert.Equal(type, TypeOf(IlTyping.Bin(op, Var(null), Var(null))));
     }
 
     [Fact]
     public void ArithmeticFollowsTheOperands()
     {
-        Assert.Equal("int", TypeOf(IlTyping.Bin(IlBinOp.AddNum, Var(IlType.Int), IlLiterals.Int(1), null)));
-        Assert.Equal("float", TypeOf(IlTyping.Bin(IlBinOp.Mul, Var(IlType.Int), Var(IlType.Float), null)));
-        Assert.Equal("int", TypeOf(IlTyping.Bin(IlBinOp.BitOr, Var(IlType.Int), Var(IlType.Int), null)));
-        Assert.Equal("bool", TypeOf(IlTyping.Bin(IlBinOp.BitXor, Var(IlType.Bool), Var(IlType.Bool), null)));
-        Assert.Equal("int", TypeOf(IlTyping.Un(IlUnOp.Neg, Var(IlType.Int), null)));
-        Assert.Equal("float", TypeOf(IlTyping.Un(IlUnOp.Neg, Var(IlType.Float), null)));
-        Assert.Equal("float", TypeOf(IlTyping.Un(IlUnOp.ToFloat, Var(null), null)));
-        Assert.Equal("bool", TypeOf(IlTyping.Un(IlUnOp.Not, Var(null), null)));
+        Assert.Equal("int", TypeOf(IlTyping.Bin(IlBinOp.AddNum, Var(IlType.Int), IlLiterals.Int(1))));
+        Assert.Equal("float", TypeOf(IlTyping.Bin(IlBinOp.Mul, Var(IlType.Int), Var(IlType.Float))));
+        Assert.Equal("int", TypeOf(IlTyping.Bin(IlBinOp.BitOr, Var(IlType.Int), Var(IlType.Int))));
+        Assert.Equal("bool", TypeOf(IlTyping.Bin(IlBinOp.BitXor, Var(IlType.Bool), Var(IlType.Bool))));
+        Assert.Equal("int", TypeOf(IlTyping.Un(IlUnOp.Neg, Var(IlType.Int))));
+        Assert.Equal("float", TypeOf(IlTyping.Un(IlUnOp.Neg, Var(IlType.Float))));
+        Assert.Equal("float", TypeOf(IlTyping.Un(IlUnOp.ToFloat, Var(null))));
+        Assert.Equal("bool", TypeOf(IlTyping.Un(IlUnOp.Not, Var(null))));
     }
 
     [Fact]
     public void TypeIsUnknownWhenAnOperandHasNone()
     {
-        Assert.Null(TypeOf(IlTyping.Bin(IlBinOp.AddNum, Var(IlType.Int), Var(null), null)));
-        Assert.Null(TypeOf(IlTyping.Un(IlUnOp.Neg, Var(null), null)));
+        Assert.Null(TypeOf(IlTyping.Bin(IlBinOp.AddNum, Var(IlType.Int), Var(null))));
+        Assert.Null(TypeOf(IlTyping.Un(IlUnOp.Neg, Var(null))));
     }
 
     [Fact]
     public void OrIsBool()
     {
-        Assert.Equal("bool", TypeOf(IlTyping.Bin(IlBinOp.Or, Var(IlType.Bool), Var(IlType.Bool), null)));
+        Assert.Equal("bool", TypeOf(IlTyping.Bin(IlBinOp.Or, Var(IlType.Bool), Var(IlType.Bool))));
     }
 
     private static IlType NullableInt => IlType.Of1(IlTypeKind.Nullable, IlType.Int);
@@ -63,57 +63,57 @@ public class IlTypingTests
     [Fact]
     public void NullableOperationsFollowTheWrappedType()
     {
-        var wrapped = IlTyping.NullableWrap(IlLiterals.Int(1), IlType.Int, null);
+        var wrapped = IlTyping.NullableWrap(IlLiterals.Int(1), IlType.Int);
         Assert.Equal(IlTypeKind.Nullable, wrapped.Ty!.Kind);
         Assert.Equal("int?", TypeOf(wrapped));
-        Assert.Equal("int", TypeOf(IlTyping.NullableValue(Var(NullableInt), null)));
-        Assert.Null(TypeOf(IlTyping.NullableValue(Var(null), null)));
-        Assert.Equal("bool", TypeOf(IlTyping.NullableHasValue(Var(null), null)));
-        Assert.Equal("int", TypeOf(IlTyping.NullableGetOrDefault(Var(NullableInt), Var(null), null)));
-        Assert.Equal("float", TypeOf(IlTyping.NullableGetOrDefault(Var(null), Var(IlType.Float), null)));
+        Assert.Equal("int", TypeOf(IlTyping.NullableValue(Var(NullableInt))));
+        Assert.Null(TypeOf(IlTyping.NullableValue(Var(null))));
+        Assert.Equal("bool", TypeOf(IlTyping.NullableHasValue(Var(null))));
+        Assert.Equal("int", TypeOf(IlTyping.NullableGetOrDefault(Var(NullableInt), Var(null))));
+        Assert.Equal("float", TypeOf(IlTyping.NullableGetOrDefault(Var(null), Var(IlType.Float))));
     }
 
     [Fact]
     public void CastsAndTypeChecksHaveTheTypeTheyName()
     {
         var c = IlType.Declared(IlTypeKind.Class, Hand.Type("C"));
-        Assert.Equal("bool", TypeOf(IlTyping.IsType(Var(null), c, null)));
-        Assert.Equal("C", TypeOf(IlTyping.RefCast(Var(null), c, null)));
-        Assert.Equal("float", TypeOf(IlTyping.NumericConvert(Var(IlType.Int), IlType.Float, false, null)));
+        Assert.Equal("bool", TypeOf(IlTyping.IsType(Var(null), c)));
+        Assert.Equal("C", TypeOf(IlTyping.RefCast(Var(null), c)));
+        Assert.Equal("float", TypeOf(IlTyping.NumericConvert(Var(IlType.Int), IlType.Float, false)));
     }
 
     [Fact]
     public void TernaryNeedsBothArmsToAgree()
     {
-        Assert.Equal("int", TypeOf(IlTyping.Ternary(Var(IlType.Bool), Var(IlType.Int), IlLiterals.Int(0), null)));
-        Assert.Null(TypeOf(IlTyping.Ternary(Var(IlType.Bool), Var(IlType.Int), Var(IlType.Float), null)));
+        Assert.Equal("int", TypeOf(IlTyping.Ternary(Var(IlType.Bool), Var(IlType.Int), IlLiterals.Int(0))));
+        Assert.Null(TypeOf(IlTyping.Ternary(Var(IlType.Bool), Var(IlType.Int), Var(IlType.Float))));
     }
 
     [Fact]
     public void TernaryWithANullArmHasTheTypeOfTheOtherArm()
     {
-        Assert.Equal("string", TypeOf(IlTyping.Ternary(Var(IlType.Bool), Var(IlType.String), IlLiterals.Null(), null)));
-        Assert.Equal("string", TypeOf(IlTyping.Ternary(Var(IlType.Bool), IlLiterals.Null(), Var(IlType.String), null)));
-        Assert.Null(TypeOf(IlTyping.Ternary(Var(IlType.Bool), IlLiterals.Null(), IlLiterals.Null(), null)));
+        Assert.Equal("string", TypeOf(IlTyping.Ternary(Var(IlType.Bool), Var(IlType.String), IlLiterals.Null())));
+        Assert.Equal("string", TypeOf(IlTyping.Ternary(Var(IlType.Bool), IlLiterals.Null(), Var(IlType.String))));
+        Assert.Null(TypeOf(IlTyping.Ternary(Var(IlType.Bool), IlLiterals.Null(), IlLiterals.Null())));
     }
 
     [Fact]
     public void IndexHasTheElementType()
     {
         var ints = IlType.Of1(IlTypeKind.Array, IlType.Int);
-        Assert.Equal("int", TypeOf(IlTyping.Index(Var(ints), IlLiterals.Int(0), null)));
-        Assert.Null(TypeOf(IlTyping.Index(Var(IlType.String), IlLiterals.Int(0), null)));
-        Assert.Null(TypeOf(IlTyping.Index(Var(null), IlLiterals.Int(0), null)));
+        Assert.Equal("int", TypeOf(IlTyping.Index(Var(ints), IlLiterals.Int(0))));
+        Assert.Null(TypeOf(IlTyping.Index(Var(IlType.String), IlLiterals.Int(0))));
+        Assert.Null(TypeOf(IlTyping.Index(Var(null), IlLiterals.Int(0))));
     }
 
     [Fact]
     public void LiftedOperatorsGiveBoolOrTheNullableType()
     {
-        Assert.Equal("bool", TypeOf(IlTyping.LiftedBin(IlLiftedOp.Lt, Var(null), Var(null), null)));
-        Assert.Equal("int?", TypeOf(IlTyping.LiftedBin(IlLiftedOp.Add, Var(NullableInt), Var(NullableInt), null)));
-        Assert.Equal("float?", TypeOf(IlTyping.LiftedBin(IlLiftedOp.DivFloat, Var(NullableInt), Var(NullableInt), null)));
-        Assert.Null(TypeOf(IlTyping.LiftedBin(IlLiftedOp.Add, Var(NullableInt), Var(null), null)));
-        Assert.Equal("int?", TypeOf(IlTyping.LiftedUn(IlUnOp.Neg, Var(NullableInt), null)));
-        Assert.Equal("float?", TypeOf(IlTyping.LiftedUn(IlUnOp.ToFloat, Var(NullableInt), null)));
+        Assert.Equal("bool", TypeOf(IlTyping.LiftedBin(IlLiftedOp.Lt, Var(null), Var(null))));
+        Assert.Equal("int?", TypeOf(IlTyping.LiftedBin(IlLiftedOp.Add, Var(NullableInt), Var(NullableInt))));
+        Assert.Equal("float?", TypeOf(IlTyping.LiftedBin(IlLiftedOp.DivFloat, Var(NullableInt), Var(NullableInt))));
+        Assert.Null(TypeOf(IlTyping.LiftedBin(IlLiftedOp.Add, Var(NullableInt), Var(null))));
+        Assert.Equal("int?", TypeOf(IlTyping.LiftedUn(IlUnOp.Neg, Var(NullableInt))));
+        Assert.Equal("float?", TypeOf(IlTyping.LiftedUn(IlUnOp.ToFloat, Var(NullableInt))));
     }
 }

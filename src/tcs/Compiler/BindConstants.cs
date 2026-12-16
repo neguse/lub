@@ -213,6 +213,7 @@ public sealed class ConstantsPass : ConstSource
         {
             var value = _bodies.ValueBody(decl, decl.Init, f.Type, false, false, null);
             _out.Initials[f] = _bodies.ValueBodyMade;
+            _bodies.ValueBodyMade.Written = _c.FileOf(f.Decl!.Value).BodyHash(decl.Init).Key();
             if (value.Const != null) found = value.Const;
             // Do not fold double constants (double is outside the subset and already reported at the type; decimal is a type error).
             // A value that is an error (one the parser could not read included) was reported where it is, and is no value to require constant

@@ -5,7 +5,56 @@ namespace Tcs;
 
 // Input to the backends that read IL (tcs c and tcs vm).
 // Passes per-type metadata of the checked program and the IL of method bodies. Every entry is the entry of an entity, by its identity (EntityId), as IL names it;
-// the text a backend writes for it is in Labels (the name of the entry, its owner, how C# shows a type)
+// the text a backend writes for it is in Labels (the name of the entry, its owner, how C# shows a type).
+// The positions of the IL of a body count tokens from its first token: each entry that has a body has where that token is in the parse of this compile (BodyPlace)
+
+// A position of C#, as an output shows it: the file, the 1-based line and the 1-based column (UTF-8 bytes).
+// The statements of one body made from one position share one (BodyPlace.At): --trace takes the statements of one position for the parts of one statement
+// (it is a class, so == is identity)
+public sealed class IlPos
+{
+    public readonly string File;
+    public readonly int Line;
+    public readonly int Col;
+
+    public IlPos(string file, int line, int col)
+    {
+        File = file;
+        Line = line;
+        Col = col;
+    }
+}
+
+// Where a body is in the parse of the compile that outputs it: its IL's positions (tokens after its first token) are the tokens of File from First on.
+// The export makes one for each body it outputs in each compile, so the IL of a body an edit moved is the same IL, placed in this parse
+public sealed class BodyPlace
+{
+    public readonly SourceFile File;
+    // Where each token of File starts in this parse, and the body's first token
+    private readonly int[] _starts;
+    private readonly int _first;
+    // The position made for each position of the IL
+    private readonly Dictionary<int, IlPos> _at = new Dictionary<int, IlPos>();
+
+    public BodyPlace(SourceFile file, int[] starts, int first)
+    {
+        File = file;
+        _starts = starts;
+        _first = first;
+    }
+
+    /// <summary>IL の位置 pos (body の先頭の token からの token の数) の file、行、列。位置の無い文は null。同じ pos には同じ object を返す。</summary>
+    public IlPos? At(int pos)
+    {
+        if (pos == IlPositions.None) return null;
+        IlPos? p;
+        if (_at.TryGetValue(pos, out p)) return p;
+        int offset = _starts[_first + pos];
+        p = new IlPos(File.Path, File.LineOf(offset), File.ColumnOf(offset));
+        _at[pos] = p;
+        return p;
+    }
+}
 
 public sealed class ExField
 {
@@ -14,6 +63,8 @@ public sealed class ExField
     public bool IsStatic;
     // The body that returns the initial value: statements, and last the return of the value (null for a field that starts with its default value)
     public IlBlock? Init;
+    // Where Init is
+    public BodyPlace? Place;
     public string? InitHash;
     // Statics and consts read directly by static initializers
     public List<EntityId> Reads = new List<EntityId>();
@@ -36,6 +87,8 @@ public sealed class ExMethod
     public bool IsStatic;
     public List<string> Parameters = new List<string>();
     public IlBlock? Body;
+    // Where Body is
+    public BodyPlace? Place;
     public IlType ReturnType = IlType.Void;
     public List<IlType> ParameterTypes = new List<IlType>();
     public List<IlExpr?> ParameterDefaults = new List<IlExpr?>();
@@ -56,6 +109,8 @@ public sealed class ExCtor
     public List<EntityId> ParameterFields = new List<EntityId>();
     public List<IlType> ParameterTypes = new List<IlType>();
     public IlBlock? Body;
+    // Where Body is
+    public BodyPlace? Place;
     public List<IlExpr> BaseArgs = new List<IlExpr>();
     public List<IlExpr?> ParameterDefaults = new List<IlExpr?>();
 
@@ -220,8 +275,10 @@ public sealed class ExportResult
     public List<string> InternalErrors = new List<string>();
     // List of host functions of types read with --ref (HostSurface; in per-module mixing, the C module exposes them to the VM)
     public List<ExHostFunction> HostFunctions = new List<ExHostFunction>();
-    // The functions lifted out of the bodies, each a function of its own that the IlMakeClosure of its closures names (in the order they are made)
+    // The functions lifted out of the bodies, each a function of its own that the IlMakeClosure of its closures names (in the order they are made),
+    // and where the body each is lifted out of is (its positions count tokens from that body's first token)
     public List<IlLifted> Lambdas = new List<IlLifted>();
+    public readonly Dictionary<EntityId, BodyPlace> LambdaPlaces = new Dictionary<EntityId, BodyPlace>();
     // The identities of the session the export was made in: an entry a backend makes itself takes its identity from here, so that the session has one identity for each entity
     public readonly Identity Ids;
     // The text of every entity the export and its IL name
@@ -272,8 +329,9 @@ public sealed class IlExporter
     private readonly Dictionary<TypeDeclSym, ExClass> _classes = new Dictionary<TypeDeclSym, ExClass>();
     // IL that breaks a rule of the compiler (ExportResult.InternalErrors)
     private readonly List<string> _internal = new List<string>();
-    // The functions lifted out of the bodies (ExportResult.Lambdas)
+    // The functions lifted out of the bodies, and where each body is (ExportResult.Lambdas, LambdaPlaces)
     private readonly List<IlLifted> _lambdas = new List<IlLifted>();
+    private readonly Dictionary<EntityId, BodyPlace> _lambdaPlaces = new Dictionary<EntityId, BodyPlace>();
     // Whether the tree each lowering pass gives is checked against its stage (Session.VerifyStages)
     public bool VerifyStages;
     // The files whose declarations are output (ProgramSet.Emitted)
@@ -398,7 +456,8 @@ public sealed class IlExporter
             var main = new ExMethod(_il.Made(_il.Ids.Method(topId, "Main", 0, new List<ParamKey>()), "TopLevel", "Main()"));
             _il.Labels.Short(main.Id, "Main");
             main.IsStatic = true;
-            main.Body = Lowered(_bodies.TopLevel, main.Id);
+            main.Body = Lowered(_bodies.TopLevel, main.Id, out var placed);
+            main.Place = placed;
             main.ReturnType = _bodies.TopLevelReturn != null ? _il.Type(_bodies.TopLevelReturn) : IlType.Void;
             var top = new ExClass(topId);
             top.LayoutHash = "0";
@@ -413,6 +472,7 @@ public sealed class IlExporter
         foreach (var m in Instances.Missed) _internal.Add("assemble: " + m);
         foreach (var ie in _internal) result.InternalErrors.Add(ie);
         foreach (var f in _lambdas) result.Lambdas.Add(f);
+        foreach (var kv in _lambdaPlaces) result.LambdaPlaces[kv.Key] = kv.Value;
         return result;
     }
 
@@ -812,7 +872,7 @@ public sealed class IlExporter
     // Each goes bound tree → closed instance → desugar → order → value semantics → IL. With VerifyStages, the tree each pass gives is checked against its stage (BoundVerifier),
     // and the exit forms of desugar (Desugar.Violation), of order (OrderCheck, after order and after value semantics) and of value semantics (CopyCheck).
     // One the binder refused has no IL (null)
-    private IlBlock? Ordered(BoundBody body, EntityId? fn)
+    private IlBlock? Ordered(BoundBody body, EntityId? fn, BodyPlace? place)
     {
         var bound = body.Block;
         if (bound == null || _openOnly || !Verified(BoundStage.Bound, bound, BoundStage.Bound, null)) return null;
@@ -840,8 +900,22 @@ public sealed class IlExporter
         if (!Verified(BoundStage.Explicit, explicitForms, BoundStage.Ordered, ordered) || !OrderHolds("value semantics", explicitForms) || !CopiesHold(explicitForms)) return null;
         var functions = ClosureConversion.Convert(explicitForms, body.Lambdas.Count > 0);
         if (body.Lambdas.Count > 0 && !Lifted(functions, explicitForms)) return null;
+        int made = _lambdas.Count;
+        var block = new IlGen(_il).Function(functions, fn, _lambdas);
+        if (place != null)
+        {
+            for (int i = made; i < _lambdas.Count; i++) _lambdaPlaces[_lambdas[i].Id] = place;
+        }
+        return block;
+    }
+
+    // Where the body is in the parse of this compile (null for a body that is not in a file)
+    private BodyPlace? Place(BoundBody body)
+    {
         var file = _c.File(body.Where);
-        return new IlGen(_il, file, file != null ? _c.Starts(body.Where) : null, file != null ? _c.Token(body.Where) + body.Start : 0).Function(functions, fn, _lambdas);
+        if (file == null) return null;
+        var anchors = _c.Anchors[body.Where.File];
+        return new BodyPlace(file, anchors.Starts, anchors.Token(body.Where) + body.Start);
     }
 
     // Whether the functions closure conversion gave have the kinds of the stage Lifted and its exit form (ClosureConversion.Violation)
@@ -890,18 +964,20 @@ public sealed class IlExporter
         return false;
     }
 
-    // The IL of a body the binder bound, of the function fn (null for the default value of a parameter, which has no function value)
-    private IlBlock? Lowered(BoundBody? body, EntityId? fn)
+    // The IL of a body the binder bound, of the function fn (null for the default value of a parameter, which has no function value), and where the body is
+    private IlBlock? Lowered(BoundBody? body, EntityId? fn, out BodyPlace? place)
     {
+        place = null;
         if (body == null) return null;
         _temps = body.Temps;
-        return Ordered(body, fn);
+        place = Place(body);
+        return Ordered(body, fn, place);
     }
 
     // The default value of a parameter: the one expression its body returns. C# takes only a constant there, so the body has no other statement
     private IlExpr? Value(BoundBody? body)
     {
-        var block = Lowered(body, null);
+        var block = Lowered(body, null, out var placed);
         if (block == null) return null;
         if (block.Stats.Count == 1 && block.Stats[0] is IlReturn only && only.Value != null) return only.Value;
         _internal.Add("a default value is not one expression");
@@ -929,17 +1005,17 @@ public sealed class IlExporter
             if (field && sym.IsConst && t.IsStruct) continue;
             bool isStatic = field ? sym.IsStatic || sym.IsConst : (declared.Modifiers & Mods.Static) != 0;
             IlBlock? init = null;
+            BodyPlace? place = null;
             var initial = _bodies.Initial(declared);
             var id = _il.Field(sym);
             if (withInitializers && initial != null)
             {
                 // Instance initializers run inside the constructor, so type-argument defaults are read from the constructor arguments
                 Enter(t, null);
-                init = Lowered(initial, _il.FieldInit(id));
+                init = Lowered(initial, _il.FieldInit(id), out place);
             }
-            int initEnd = _c.InitEnd(declared);
-            var made = new ExField(id, _il.Type(sym.Type), isStatic, init,
-                initEnd > 0 ? InitializerHash(_c.File(declared.Decl!.Value), _c.InitPos(declared), initEnd, initial, field && declared.IsConst) : null);
+            var made = new ExField(id, _il.Type(sym.Type), isStatic, init, initial != null ? InitializerHash(initial, field && declared.IsConst) : null);
+            made.Place = place;
             if (isStatic) StaticReads(t, initial, made.Reads, _il);
             fields.Add(made);
         }
@@ -969,13 +1045,13 @@ public sealed class IlExporter
         return _il.Made(_il.Ids.Field(t.Id, name), Names.Type(t), name);
     }
 
-    // Hash of an initializer (hot reload treats a change to an existing static initializer as requiring a restart). Constants are hashed by value, everything else by text.
-    // The initializer is written in file from pos to end, and initial is its bound value (null when it was not bound)
-    private static string InitializerHash(SourceFile file, int pos, int end, BoundBody? initial, bool isConst)
+    // Hash of an initializer (hot reload treats a change to an existing static initializer as requiring a restart). Constants are hashed by value, everything else
+    // by its tokens as written (BoundBody.Written: whitespace and comments are not in it). initial is the bound value
+    private static string InitializerHash(BoundBody initial, bool isConst)
     {
         string kind = isConst ? "const-field " : "";
-        string text;
-        ConstValue? c = initial != null ? initial.Const : null;
+        string text = initial.Written != null ? initial.Written : "";
+        ConstValue? c = initial.Const;
         if (c != null)
         {
             switch (c.Kind)
@@ -984,48 +1060,11 @@ public sealed class IlExporter
                 case ConstKind.Bool: text = "bool " + (c.B ? "True" : "False"); break;
                 case ConstKind.String: text = "string " + c.S; break;
                 case ConstKind.Int: text = "int " + c.I; break;
-                default: text = NormalizedText(file, pos, end); break;
             }
         }
-        else text = NormalizedText(file, pos, end);
         var h = new Hasher(HashFormat);
         h.Bytes(new Utf8Bytes(kind + text));
         return h.Finish().Key();
-    }
-
-    // The token sequence without trivia (whitespace and comments). Token boundaries are marked by length. An interpolated string is one piece, as written
-    private static string NormalizedText(SourceFile file, int pos, int end)
-    {
-        var sink = new TokenSink(end - pos);
-        new Lexer(file, new Diagnostics(), pos, end, sink).Tokenize();
-        var t = sink.ToList();
-        var parts = new List<string>();
-        int i = 0;
-        while (i < t.Count)
-        {
-            int last = i;
-            if (t.Kind[i] == TokenKind.InterpStart)
-            {
-                int depth = 0;
-                while (true)
-                {
-                    if (t.Kind[last] == TokenKind.InterpStart) depth++;
-                    else if (t.Kind[last] == TokenKind.InterpEnd)
-                    {
-                        depth--;
-                        if (depth == 0) break;
-                    }
-                    last++;
-                }
-            }
-            if (t.Kind[i] != TokenKind.End)
-            {
-                string piece = file.Slice(t.Start[i], t.End[last]);
-                parts.Add(new Utf8Bytes(piece).Length + ":" + piece);
-            }
-            i = last + 1;
-        }
-        return string.Join("", parts);
     }
 
     // The seed of the hashes the export makes (Hasher): the version of what they hash. Change it when that changes
@@ -1244,7 +1283,7 @@ public sealed class IlExporter
                         var g = new ExMethod(_il.Getter(impl));
                         g.ReturnType = type;
                         var body = new List<IlStat>();
-                        body.Add(new IlReturn(new IlField(new IlVar(Names.This, _il.Type(t.SelfType()), null), _il.Field(impl), type, null), null));
+                        body.Add(new IlReturn(new IlField(new IlVar(Names.This, _il.Type(t.SelfType())), _il.Field(impl), type), IlPositions.None));
                         g.Body = new IlBlock(body);
                         methods.Add(g);
                     }
@@ -1255,7 +1294,7 @@ public sealed class IlExporter
                         s.Parameters.Add("value");
                         s.ParameterTypes.Add(type);
                         var body = new List<IlStat>();
-                        body.Add(new IlAssign(new IlField(new IlVar(Names.This, _il.Type(t.SelfType()), null), _il.Field(impl), type, null), new IlVar("value", type, null), null));
+                        body.Add(new IlAssign(new IlField(new IlVar(Names.This, _il.Type(t.SelfType())), _il.Field(impl), type), new IlVar("value", type), IlPositions.None));
                         s.Body = new IlBlock(body);
                         methods.Add(s);
                     }
@@ -1285,7 +1324,8 @@ public sealed class IlExporter
                 }
                 x.ReturnType = isGet ? type : IlType.Void;
                 Enter(t, isGet ? prop : null);
-                x.Body = Lowered(isGet ? _bodies.Getter(declared) : _bodies.Setter(declared), x.Id);
+                x.Body = Lowered(isGet ? _bodies.Getter(declared) : _bodies.Setter(declared), x.Id, out var placed);
+                x.Place = placed;
                 methods.Add(x);
             }
         }
@@ -1298,7 +1338,8 @@ public sealed class IlExporter
             x.IsStatic = (declared.Modifiers & Mods.Static) != 0;
             x.ReturnType = _il.Type(prop.Type);
             Enter(t, prop);
-            x.Body = Lowered(_bodies.Getter(declared), x.Id);
+            x.Body = Lowered(_bodies.Getter(declared), x.Id, out var placed);
+            x.Place = placed;
             methods.Add(x);
         }
         // A user operator is a static method named by its metadata name and parameter types (`op_Multiply(V,float)`)
@@ -1319,7 +1360,8 @@ public sealed class IlExporter
                 foreach (var p in op.Params) x.ParameterTypes.Add(_il.Type(p.Type));
             }
             Enter(t, op);
-            x.Body = Lowered(_bodies.Body(declared), x.Id);
+            x.Body = Lowered(_bodies.Body(declared), x.Id, out var placed);
+            x.Place = placed;
             methods.Add(x);
         }
         foreach (var declared in open.Members)
@@ -1362,7 +1404,8 @@ public sealed class IlExporter
         }
         x.IsAbstract = (declared.Modifiers & Mods.Abstract) != 0 || t.IsInterface && !declared.HasBody;
         Enter(t, sym);
-        x.Body = Lowered(_bodies.Body(declared), x.Id);
+        x.Body = Lowered(_bodies.Body(declared), x.Id, out var placed);
+        x.Place = placed;
         x.ParameterDefaults = ParameterDefaults(declared);
         return x;
     }
@@ -1411,7 +1454,7 @@ public sealed class IlExporter
                 string name = open.RecordParams[i].Name;
                 ctor.ParameterTypes.Add(t.RecordParams != null && i < t.RecordParams.Count ? _il.Type(t.RecordParams[i].Type) : IlType.Unknown);
                 ctor.ParameterFields.Add(RecordField(t, name));
-                body.Add(new IlAssign(new IlField(new IlVar(Names.This, _il.Type(t.SelfType()), null), RecordField(t, name), ParameterValueType(ctor.ParameterTypes[i]), null), new IlVar(ctor.Parameters[i], ParameterValueType(ctor.ParameterTypes[i]), null), null));
+                body.Add(new IlAssign(new IlField(new IlVar(Names.This, _il.Type(t.SelfType())), RecordField(t, name), ParameterValueType(ctor.ParameterTypes[i])), new IlVar(ctor.Parameters[i], ParameterValueType(ctor.ParameterTypes[i])), IlPositions.None));
             }
             ctor.Body = new IlBlock(body);
             Enter(t, null);
@@ -1432,7 +1475,8 @@ public sealed class IlExporter
             }
             Enter(t, made);
             // An expression body (`C(int x) => X = x;`) is an expression in statement position
-            ctor.Body = Lowered(_bodies.Body(declared), ctor.Id);
+            ctor.Body = Lowered(_bodies.Body(declared), ctor.Id, out var placed);
+            ctor.Place = placed;
             ctor.ParameterDefaults = ParameterDefaults(declared);
             r.Add(ctor);
         }

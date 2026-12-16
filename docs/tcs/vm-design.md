@@ -542,7 +542,7 @@ reload (§12) と違うのは、compiler の restart の理由 (`ReloadRules`) �
 
 関数ごとに次を持つ。
 
-- 行の表: 命令の番号 → 行。関数の source file と合わせて fault の trace (§11) に使う。IL の文と式が持つ `Origin` (構文の span) から作る
+- 行の表: 命令の番号 → 行。関数の source file と合わせて fault の trace (§11) に使う。IL の文が持つ `Pos` (body の先頭の token からの token の数) と、export が body ごとに持つ、その compile の parse での body の先頭 (`BodyPlace`) から作る
 - `tcs vm --trace PATH_PREFIX` で作った module は、prefix の下のファイルの関数の文の頭に `TRACE`、代入の後に `TVAL` を置き、module の後ろに行の表と値の場所の表を書く
 
 host はこれらを `tcsvm.h` の「検査」の関数で読む。

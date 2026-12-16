@@ -101,6 +101,7 @@ public sealed class BodyBinder
                     ValueBody(decl, init, m!.Type, true, false, positional);
                     _b.InstanceFieldInit = false;
                     body = _valueBody;
+                    body!.Written = _c.FileOf(m.Decl!.Value).BodyHash(init).Key();
                     flow = KeepFlow(decl, body!, "");
                     break;
                 }
@@ -158,6 +159,7 @@ public sealed class BodyBinder
                     ValueBody(decl, decl.Init!, m!.Type, false, false, null);
                     _b.EndTrial(outer, false);
                     body = _valueBody;
+                    body!.Written = _c.FileOf(m.Decl!.Value).BodyHash(decl.Init!).Key();
                     break;
                 }
         }

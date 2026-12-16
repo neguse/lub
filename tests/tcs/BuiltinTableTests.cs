@@ -6,9 +6,9 @@ public class BuiltinTableTests
 {
     private static readonly HandEntities Hand = new HandEntities();
     private static readonly IlType ListOfInt = IlType.Of1(IlTypeKind.List, IlType.Int);
-    private static IlExpr Float => new IlLit(IlLitKind.Float, 0, 1f, "", IlType.Float, null);
-    private static IlExpr Var(string name, IlType type) => new IlVar(name, type, null);
-    private static IlCall Call(BuiltinOp op, params IlExpr[] args) => new IlCall(op, args.ToList(), IlType.Void, null);
+    private static IlExpr Float => new IlLit(IlLitKind.Float, 0, 1f, "", IlType.Float);
+    private static IlExpr Var(string name, IlType type) => new IlVar(name, type);
+    private static IlCall Call(BuiltinOp op, params IlExpr[] args) => new IlCall(op, args.ToList(), IlType.Void);
 
     // The number of an operation is its position in the table, and each operation has one row with a name of its own
     [Fact]
@@ -137,7 +137,7 @@ public class BuiltinTableTests
     public void CheckReportsACallOutsideItsForm()
     {
         var method = new ExMethod(Hand.Method("Holder", "F"));
-        method.Body = new IlBlock(new List<IlStat> { new IlCallStat(Call(BuiltinOp.MathSin, IlLiterals.Int(1)), null) });
+        method.Body = new IlBlock(new List<IlStat> { new IlCallStat(Call(BuiltinOp.MathSin, IlLiterals.Int(1)), IlPositions.None) });
         var holder = new ExClass(Hand.Type("Holder"));
         holder.Methods.Add(method);
         var program = Hand.Export();
