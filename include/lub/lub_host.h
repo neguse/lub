@@ -61,6 +61,10 @@ typedef struct LubHostOpts {
   // name is the game's (AppData goes under it). len 0 = none: the mounts are
   // cs-lib and those of mounts.
   LubStr project;
+  // The game's arguments (what follows "--" on the command line), each
+  // followed by a NUL. App.Args returns them; lub reads none of them. len 0 =
+  // none.
+  LubStr args;
 } LubHostOpts;
 
 // Initializes SDL and the runtime and creates a context.

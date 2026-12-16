@@ -34,7 +34,10 @@ typedef enum PlayerArg {
 typedef struct PlayerArgs {
   int argc;
   char **argv;
-  int next;      // index in argv of the next argument to read
+  int next; // index in argv of the next argument to read
+  // index in argv of the first argument after "--": what follows is the
+  // app's (App.Args), and lub reads none of it. 0 when there is no "--"
+  int app;
   unsigned seen; // bit (1 << PlayerArg) of each option read so far
   // The switches of --virtual given so far, once argv has ended (k_virtual)
   int virtual_next;
@@ -44,11 +47,17 @@ typedef struct PlayerArgs {
 } PlayerArgs;
 
 // Reads the argument at args->next, and the value of an option that takes
-// one. *value is that value, or the positional argument itself. Once argv has
-// ended, a --virtual on it gives the switches it names that the command line
-// did not give, as if they were written last; PLAYER_ARG_STATE_DIR comes from
-// it with *value NULL, for a fresh temporary directory.
+// one. *value is that value, or the positional argument itself. "--" ends
+// lub's arguments (args->app). Once they have ended, a --virtual among them
+// gives the switches it names that the command line did not give, as if they
+// were written last; PLAYER_ARG_STATE_DIR comes from it with *value NULL, for
+// a fresh temporary directory.
 PlayerArg player_arg_next(PlayerArgs *args, const char **value);
+
+// The app's arguments (after "--") as LubHostOpts.args takes them: each
+// followed by a NUL, in one block the caller frees with free(). NULL with
+// *len 0 when there are none.
+char *player_args_app(const PlayerArgs *args, size_t *len);
 
 // What --virtual turns on here, as a command line ("--control --headless
 // ..."), for the help.

@@ -292,6 +292,10 @@ static bool parse_args(int argc, char **argv, LubHostOpts *opts) {
       return false;
     }
   }
+  size_t app_len = 0;
+  char *app_args = player_args_app(&args, &app_len);
+  if (app_args)
+    opts->args = (LubStr){app_args, (int32_t)app_len};
   return true;
 }
 

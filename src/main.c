@@ -93,7 +93,8 @@ static bool resolve_entry(int *argc, char ***argvp) {
 static void print_usage(void) {
   char virtual_[256];
   player_args_virtual_text(virtual_, sizeof(virtual_));
-  SDL_Log("usage: lub <Entry>.csproj|<Entry>.tcsb|<sample> [options]\n"
+  SDL_Log("usage: lub <Entry>.csproj|<Entry>.tcsb|<sample> [options] "
+          "[-- args...]\n"
           "       lub check <Entry>.csproj\n"
           "       lub export <web|linux|windows|macos|ios|android> <entry> "
           "-o <dir>\n"
@@ -143,6 +144,8 @@ static void print_usage(void) {
           "                             when lub ends\n"
           "                             %s\n"
           "  -h, --help                 show this help\n"
+          "\n"
+          "What follows -- is the game's (App.Args); lub reads none of it.\n"
           "\n"
           "A call into the game (OnInit, OnFrame, OnEvent, OnReload, ...) that "
           "has not\n"

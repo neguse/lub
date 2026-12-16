@@ -358,9 +358,31 @@ void app_frame_end(App *app, bool frame_ok) {
   app->frame_index++;
 }
 
+bool app_set_args(App *app, LubStr args) {
+  int32_t n = 0;
+  for (int32_t i = 0; i < args.len; i++)
+    n += args.ptr[i] == '\0';
+  app->args_text = (char *)malloc((size_t)args.len);
+  app->args = (LubStr *)calloc((size_t)(n ? n : 1), sizeof(LubStr));
+  if (!app->args_text || !app->args)
+    return false;
+  memcpy(app->args_text, args.ptr, (size_t)args.len);
+  for (int32_t at = 0; app->nargs < n;) {
+    int32_t len = (int32_t)strlen(app->args_text + at);
+    app->args[app->nargs++] = (LubStr){app->args_text + at, len};
+    at += len + 1;
+  }
+  return true;
+}
+
 void app_shutdown(App *app) {
   // Close opened apps while the backend still exists
   api_app_shutdown(app);
+  free(app->args);
+  free(app->args_text);
+  app->args = NULL;
+  app->args_text = NULL;
+  app->nargs = 0;
   gpu_time_forget(app);
   pick_shutdown(app);
   // Pipelines reference shaders, so destroy pipelines before resources.

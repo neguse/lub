@@ -145,7 +145,7 @@ public sealed class Run(Site site, Test test, CancellationToken cancel)
     /// <summary>Starts a lub game with --virtual and the --backend of Headless added to args (a run driven by commands that shows nothing and keeps nothing),
     /// and returns the program's end of the protocol. Lines both ways go to the log.</summary>
     public Controlled Control(string exe, IEnumerable<string> args, IDictionary<string, string?>? env = null, string? cwd = null) =>
-        Drive(exe, [.. args, .. GameArgs(["--virtual"], null)], env, cwd);
+        Drive(exe, GameArgs(Options(args, ["--virtual"]), null), env, cwd);
 
     /// <summary>Starts a lub game with exactly args, which make it take commands (--control or --virtual), and returns the program's end of the protocol.</summary>
     public Controlled Drive(string exe, IEnumerable<string> args, IDictionary<string, string?>? env = null, string? cwd = null)
@@ -198,7 +198,7 @@ public sealed class Run(Site site, Test test, CancellationToken cancel)
     /// exe is anything that takes the arguments of lub: lub, the lider player, a .NET or tcs C game.</summary>
     public Task<Output> Headless(string exe, IEnumerable<string> args, string? backend = null, IDictionary<string, string?>? env = null,
         string? cwd = null, TimeSpan? timeout = null) =>
-        Game(exe, [.. args, "--headless"], backend, env, cwd, timeout);
+        Game(exe, Options(args, ["--headless"]), backend, env, cwd, timeout);
 
     /// <summary>Runs a lub game as Headless does, but in a window, which needs a display.</summary>
     public Task<Output> Windowed(string exe, IEnumerable<string> args, string? backend = null, IDictionary<string, string?>? env = null,
@@ -221,7 +221,16 @@ public sealed class Run(Site site, Test test, CancellationToken cancel)
     }
 
     /// <summary>The arguments of a lub game with --backend added: the pair given, else the first of Site.Backends.</summary>
-    public string[] GameArgs(IEnumerable<string> args, string? backend) => [.. args, "--backend", backend ?? Site.Backend];
+    public string[] GameArgs(IEnumerable<string> args, string? backend) => Options(args, ["--backend", backend ?? Site.Backend]);
+
+    /// <summary>args with options of lub added before the "--" that starts the game's own arguments (App.Args), or at the end when there is none.</summary>
+    public static string[] Options(IEnumerable<string> args, string[] options)
+    {
+        var all = args.ToList();
+        var app = all.IndexOf("--");
+        all.InsertRange(app < 0 ? all.Count : app, options);
+        return [.. all];
+    }
 
     private static Dictionary<string, string?> GameEnv(IDictionary<string, string?>? env)
     {

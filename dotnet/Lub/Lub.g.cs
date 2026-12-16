@@ -2491,6 +2491,23 @@ public static unsafe partial class App
         }
     }
 
+    /// <summary>この app に渡された引数。コマンドラインの `--` より後ろ (`lub Game.csproj --virtual -- a b` なら a と b)。 lub はこの引数を読まず、そのまま渡す。`--` が無ければ空。 tcs C の実行ファイルと `.NET` の `App.Run` も同じに `--` より後ろを渡す。 `App.Use` で開いた app はいつも空。</summary>
+    public static List<string> Args()
+    {
+        var a = LubRuntime.Arena.Begin();
+        try
+        {
+            LubNative.LubStr* o_out = null;
+            int o_out_n = 0;
+            LubNative.lub_app_args(LubRuntime.Ctx, &o_out, &o_out_n);
+            return LubRuntime.StrList(o_out, o_out_n);
+        }
+        finally
+        {
+            a.End();
+        }
+    }
+
     public static void Restart(AppRef? app = null)
     {
         var a = LubRuntime.Arena.Begin();
@@ -11056,6 +11073,9 @@ internal static unsafe partial class LubNative
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern void lub_app_quit(void* ctx, int @code);
+
+    [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void lub_app_args(void* ctx, LubStr** @out, int* @out_count);
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
     internal static extern void lub_app_restart(void* ctx, int @app);

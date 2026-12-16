@@ -313,6 +313,15 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
   files_from_cwd(root, abs_root, sizeof(abs_root));
   files_view(&app->view, abs_root, false);
   shader_cache_set_root(app->view.root.host.dir);
+  if (opts && opts->args.len > 0 && !app_set_args(app, opts->args)) {
+    app_shutdown(app);
+    process_shutdown(proc);
+    free(app);
+    free(proc);
+    SDL_Quit();
+    state_dir_close();
+    return NULL;
+  }
   if (opts) {
     app->digest.enabled = opts->digest;
     app->readback_fixed_latency = opts->readback_fixed_latency;

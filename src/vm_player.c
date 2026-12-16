@@ -10,6 +10,7 @@
 //   [--fixed-dt S]
 //   [--capture PNG] [--capture-frame N] [--digest] [--headless] [--window]
 //   [--control] [--state-dir DIR] [--debug] [--virtual] [--mount PREFIX=DIR]
+//   [-- args...]
 //   lub_vm <Entry>.csproj [...]
 //
 // When given a .csproj, it collects the inputs (src/vm_project.h), hands them
@@ -1649,6 +1650,10 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
       break;
     }
   }
+  size_t app_len = 0;
+  char *app_args = player_args_app(&args, &app_len);
+  if (app_args)
+    opts->args = (LubStr){app_args, (int32_t)app_len};
 #ifdef VM_PROJECT
   if (p->exporting && (!module || !begin_export(export_os_name, export_out)))
     return false;
@@ -1658,7 +1663,7 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
             "[--backend B[:D]] [--fixed-dt S] "
             "[--capture PNG] [--capture-frame N] [--digest] [--headless] "
             "[--window] [--control] [--state-dir DIR] [--debug] [--virtual] "
-            "[--mount PREFIX=DIR]");
+            "[--mount PREFIX=DIR] [-- args...]");
     return false;
   }
   if (p->controlled && opts->capture_path.len > 0) {

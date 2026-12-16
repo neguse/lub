@@ -13,7 +13,7 @@ TinyC# で書いたゲームコードは、同じソースのまま 3 つの実�
 ## `lub` CLI のオプションと環境変数
 
 ```sh
-lub <Entry>.csproj|<Entry>.tcsb [options]
+lub <Entry>.csproj|<Entry>.tcsb [options] [-- <ゲームの引数>...]
 lub check <Entry>.csproj
 lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>
 ```
@@ -43,6 +43,10 @@ lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>
 tcs C の実行ファイルと `.NET` の `App.Run` も、受けるオプションについて同じ error を出す。
 値を取らないオプション (`--headless` など) は、2 回書いても 1 回書いたのと同じ。
 `--headless` と `--window` は反対なので、両方書くと error で終わる。
+
+`--` より後ろはゲームの引数で、lub は読まずにそのままゲームに渡す。ゲームは `App.Args()` で受け取る。
+`lub Game.csproj --virtual -- --level 3` なら、lub は `--virtual` を読み、ゲームは `--level` と `3` を受け取る。
+`--` が無ければ `App.Args()` は空。tcs C の実行ファイルと `.NET` の `App.Run` も同じに `--` より後ろを渡す。
 
 `lub` (tcs VM の player) 以外が受けるオプションは次の通り。
 

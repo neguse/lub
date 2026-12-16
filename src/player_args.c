@@ -1,5 +1,6 @@
 #include "player_args.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // Every option of the players. An option with a value names what it takes in
@@ -93,6 +94,11 @@ PlayerArg player_arg_next(PlayerArgs *args, const char **value) {
 #endif
   }
   const char *arg = args->argv[args->next++];
+  if (strcmp(arg, "--") == 0) {
+    args->app = args->next;
+    args->next = args->argc;
+    return player_arg_next(args, value);
+  }
   *value = arg;
   args->option = arg;
   if (arg[0] != '-')
@@ -127,6 +133,26 @@ PlayerArg player_arg_next(PlayerArgs *args, const char **value) {
     return (PlayerArg)a;
   }
   return bad(args, "unknown argument %s", arg);
+}
+
+char *player_args_app(const PlayerArgs *args, size_t *len) {
+  *len = 0;
+  if (!args->app)
+    return NULL;
+  for (int i = args->app; i < args->argc; i++)
+    *len += strlen(args->argv[i]) + 1;
+  char *out = *len ? (char *)malloc(*len) : NULL;
+  if (!out) {
+    *len = 0;
+    return NULL;
+  }
+  size_t at = 0;
+  for (int i = args->app; i < args->argc; i++) {
+    size_t n = strlen(args->argv[i]) + 1;
+    memcpy(out + at, args->argv[i], n);
+    at += n;
+  }
+  return out;
 }
 
 void player_args_virtual_text(char *out, size_t cap) {

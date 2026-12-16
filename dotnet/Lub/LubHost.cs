@@ -28,6 +28,7 @@ internal static unsafe partial class LubNative
         public LubStr root;
         public LubStr mounts;
         public LubStr project;
+        public LubStr args;
     }
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
@@ -60,7 +61,7 @@ public static unsafe partial class App
     /// <summary>Runs the runtime with the static methods of the entry class (a static class).
     /// OnFrame is required; OnInit / OnEvent / OnQuit / OnError are optional.
     /// args are the same as the player's (--backend, --fixed-dt, --capture, --capture-frame, --digest,
-    /// --readback-fixed-latency, --headless, --state-dir, --mount).
+    /// --readback-fixed-latency, --headless, --state-dir, --mount), and what follows "--" is the game's (App.Args).
     /// There is no project at run time, so the game's relative paths go to the working directory, and its mounts are cs-lib and those --mount gives.
     /// Returns the exit code given to Quit, or 1 for an argument the player would refuse.
     /// </summary>
@@ -148,6 +149,15 @@ public static unsafe partial class App
             for (var i = 0; i < args.Length; i++)
             {
                 var option = args[i];
+                // What follows is the game's (App.Args), each followed by a NUL
+                if (option == "--")
+                {
+                    var rest = "";
+                    foreach (var arg in args[(i + 1)..])
+                        rest += arg + "\0";
+                    opts.args = a.Str(rest);
+                    break;
+                }
                 // --mount may be given any number of times
                 if (option == "--mount")
                     seen.Remove(option);

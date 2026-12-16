@@ -4326,8 +4326,8 @@ static const char *const vm_lub_type_names[119] = {
     "List<Lub.RayHit3d>",
     "List<Lub.ShapeView3d>",
     "List<Lub.ContactData3d>",
-    "Lub.Readback",
     "List<string>",
+    "Lub.Readback",
 };
 static uint64_t vm_lub_view_store(VmLub *s, LubView value) {
   int32_t frame = lub_frame_index(s->ctx);
@@ -9976,6 +9976,19 @@ static TvmStatus vm_host_lub_app_quit(TvmVm *vm, TvmSlot *a, TvmSlot *r,
   lub_app_quit(s->ctx, p_code);
   VM_LUB_LEAVE(vm);
 }
+static TvmStatus vm_host_lub_app_args(TvmVm *vm, TvmSlot *a, TvmSlot *r,
+                                      void *user) {
+  (void)a;
+  (void)r;
+  VM_LUB_ENTER();
+  if (s->error)
+    VM_LUB_LEAVE(vm);
+  const LubStr *result = {0};
+  int32_t result_count = 0;
+  lub_app_args(s->ctx, &result, &result_count);
+  r[0].p = vm_lub_string_list(s, &s->types[117], NULL, result, result_count);
+  VM_LUB_LEAVE(vm);
+}
 static TvmStatus vm_host_lub_app_restart(TvmVm *vm, TvmSlot *a, TvmSlot *r,
                                          void *user) {
   (void)a;
@@ -10551,7 +10564,7 @@ static TvmStatus vm_host_lub_gfx_readback(TvmVm *vm, TvmSlot *a, TvmSlot *r,
     vm_lub_fail(s, "null reference");
     VM_LUB_LEAVE(vm);
   }
-  VmLub_Readback *result = vm_lub_new(s, &s->types[117], sizeof(*result));
+  VmLub_Readback *result = vm_lub_new(s, &s->types[118], sizeof(*result));
   result->host_value = vm_lub_key_store(s, vm_lub_str(a[0].p));
   r[0].p = result;
   VM_LUB_LEAVE(vm);
@@ -11941,7 +11954,7 @@ static TvmStatus vm_host_lub_sys_take_trace(TvmVm *vm, TvmSlot *a, TvmSlot *r,
   int32_t result_count = 0;
   lub_sys_take_trace(s->ctx, (p_app ? (int32_t)p_app->host_value : 0), &result,
                      &result_count);
-  r[0].p = vm_lub_string_list(s, &s->types[118], NULL, result, result_count);
+  r[0].p = vm_lub_string_list(s, &s->types[117], NULL, result, result_count);
   VM_LUB_LEAVE(vm);
 }
 static TvmStatus vm_host_lub_sys_take_trace_for(TvmVm *vm, TvmSlot *a,
@@ -11958,7 +11971,7 @@ static TvmStatus vm_host_lub_sys_take_trace_for(TvmVm *vm, TvmSlot *a,
   lub_sys_take_trace_for(s->ctx, vm_lub_str(p_key),
                          (p_app ? (int32_t)p_app->host_value : 0), &result,
                          &result_count);
-  r[0].p = vm_lub_string_list(s, &s->types[118], NULL, result, result_count);
+  r[0].p = vm_lub_string_list(s, &s->types[117], NULL, result, result_count);
   VM_LUB_LEAVE(vm);
 }
 static TvmStatus vm_host_lub_sys_take_values(TvmVm *vm, TvmSlot *a, TvmSlot *r,
@@ -15949,6 +15962,7 @@ static const struct {
     {"lub.xr.input", "i", "o", vm_host_lub_xr_input},
     {"lub.app.config", "o", "", vm_host_lub_app_config},
     {"lub.app.quit", "i", "", vm_host_lub_app_quit},
+    {"lub.app.args", "", "o", vm_host_lub_app_args},
     {"lub.app.restart", "o", "", vm_host_lub_app_restart},
     {"lub.app.use", "sss", "o", vm_host_lub_app_use},
     {"lub.app.inputs", "s", "o", vm_host_lub_app_inputs},
