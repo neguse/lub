@@ -1417,8 +1417,15 @@ PREDICATES = [
     ("no-diff", "compiler は差分を求める処理を持たない (reload の可否と static の評価し直しは VM が決める)", False,
      lambda: [p + " exists" for p in ["src/tcs/VmBackend/ReloadRules.cs", "src/tcs/VmBackend/ReloadPlan.cs"] if exists(p)]
      + find(EMITTERS + files("src/tcs/Api", ".cs"), r"\b(EmitReload|OldSources)\b")),
+    # A layer's key is what the layer reads. CompilingAfterEdits_GivesWhatAFreshCompileGives compares the diagnostics, the bound bodies, the IL, the VM module and
+    # the C of one session with those of a new one, after edits that include a #define that makes a branch of #if read. APreprocessorEdit_GivesWhatAFreshCompileGives
+    # edits #define, #undef and #elif in a body and in a parameter list, ANullableEdit_GivesWhatAFreshCompileGives edits #nullable, and
+    # ATriviaEdit_BindsNoSiteAndDeclaresNothing edits only trivia (in bodies, signatures, constants, an inactive #if) and finds nothing bound or declared again
     ("memo-layers", "各 layer は入力の hash で結果を memo 化し、続けて compile した結果は初めから compile した結果と同じ", False,
-     lambda: test_named("CompilingAfterEdits_GivesWhatAFreshCompileGives") + test_named("EditingOneBody_BindsOnlyThatBody")
+     lambda: test_named("CompilingAfterEdits_GivesWhatAFreshCompileGives", (r"#define", "edit a #define"), (r"CEmitter", "compare the C output"))
+     + test_named("EditingOneBody_BindsOnlyThatBody")
+     + test_named("APreprocessorEdit_GivesWhatAFreshCompileGives", (r"#undef", "edit #undef"), (r"#elif", "edit #elif"))
+     + test_named("ANullableEdit_GivesWhatAFreshCompileGives") + test_named("ATriviaEdit_BindsNoSiteAndDeclaresNothing", (r"Redeclared", "find nothing declared again"))
      + test_named("EditingOneBody_LowersOnlyThatBody") + test_named("EditingOneBody_EmitsOnlyThatFunction")),
     ("versions", "entity の版は、中身と、参照する entity の版の hash で、compile の履歴に依らない", False,
      lambda: test_named("Versions_DoNotDependOnCompileHistory")),
