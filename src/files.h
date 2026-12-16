@@ -1,20 +1,29 @@
 #pragma once
 // The file layer: the one answer to "where is this path really" for every path
-// a game gives (Io, App.Use, App.Inputs) and for the inputs of a build.
+// a game gives (Io, App.Use, App.Inputs, glTF, native extensions) and for the
+// inputs of a build.
 //
+// A game names a place only in its view (FileView), never on the machine:
 //   relative      the root of the app: the directory of its project. A path
 //                 that goes above the root (../x) names nothing
-//   <prefix>/...  the source mounted on that prefix
-//   absolute      the machine's file system
+//   <prefix>/...  the directory or pack mounted on that prefix. The path is
+//                 folded first, so <prefix>/../x is x of the root, and a path
+//                 that folds above the root names nothing
+//   absolute      nothing
 //
+// lub's own reads (the build, the tcs worker, the saves) pass no view: a
+// relative path is under a mount, and an absolute path is the machine's.
 // A path resolves to exactly one source. Nothing is searched and nothing is
 // layered. save/<name>/... is not a path of this layer (src/api_io.c).
 // Command-line arguments are not game paths: files_from_cwd turns them into
 // absolute paths against the working directory.
 //
-// The mounts are set once at startup (files_mount) and never change after, so
-// the main thread and the tcs worker read them without a lock. The root is the
-// app's (App.root), fixed when the app is made.
+// The mounts are the process's and are set once at startup (files_mount):
+// cs-lib, then each mount the started project declares, at the target lub
+// chooses for its kind, then --mount, which gives any prefix a directory. They
+// never change after, so the main thread and the tcs worker read them without
+// a lock. The app lub starts sees all of them; an app another app opens
+// (App.Use) sees its own project and cs-lib only.
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -113,23 +122,60 @@ typedef struct FileMount {
   FileSource source;
 } FileMount;
 
-// The mounts of the process: cs-lib on the pack embedded in lub, unless
-// --mount gives its prefix a host directory
 typedef struct FileMounts {
   FileMount items[FILES_MOUNTS_MAX];
   int count;
 } FileMounts;
+
+// What a game can name (the paths at the top of this file)
+typedef struct FileView {
+  FileSource root; // a host directory
+  const FileMounts *mounts;
+} FileView;
+
+// The kinds of target lub chooses for a mount a project declares
+typedef enum FileMountKind {
+  // The user's data directory of the app: $XDG_DATA_HOME/<app> (else
+  // ~/.local/share/<app>) on Linux, %LOCALAPPDATA%\<app> on Windows,
+  // ~/Library/Application Support/<app> on macOS, where SDL keeps an app's
+  // files elsewhere. With a state directory, appdata/<app> in it
+  FILE_MOUNT_APP_DATA,
+  // The directory lub was started in
+  FILE_MOUNT_WORK_DIR,
+} FileMountKind;
+
+// A mount a project declares: <LubMount Include="<prefix>" Kind="..." />
+typedef struct FileMountDecl {
+  char prefix[FILES_PREFIX_MAX];
+  FileMountKind kind;
+} FileMountDecl;
+
+// What a project declares (src/csproj.h)
+typedef struct FileProject {
+  char app[FILES_PREFIX_MAX]; // the name AppData goes under
+  FileMountDecl mounts[FILES_MOUNTS_MAX];
+  int count;
+} FileProject;
 
 // cs-lib as a zip of stored entries (cmake/CsLibPack.cmake)
 extern const unsigned char lub_cs_lib_pack[];
 extern const size_t lub_cs_lib_pack_size;
 
 // Sets the mounts of the process, once, before anything reads: cs-lib on the
-// pack embedded in lub, then each line "<prefix>=<dir>" of overrides (--mount),
-// which gives the prefix a host directory in place of what it had. dir is
-// relative to the working directory. false with err for a malformed line, a
-// prefix given twice, a dir that is not a directory, or a second call.
-bool files_mount(const char *overrides, FileError *err);
+// pack embedded in lub, then the mounts project declares (NULL: none), then
+// each line "<prefix>=<dir>" of overrides (--mount), which gives the prefix a
+// host directory in place of what it had, or adds it. dir is relative to the
+// working directory. A declared mount that overrides gives is not looked up,
+// so its default directory is not made. state is the state directory or NULL
+// (AppData goes into it). false with err for a malformed line, a prefix given
+// twice, a dir that is not a directory, a target lub cannot find, or a second
+// call.
+bool files_mount(const FileProject *project, const char *overrides,
+                 const char *state, FileError *err);
+
+// The view of an app whose root is dir (absolute): with every mount for the
+// app lub starts, with cs-lib only for one another app opens
+void files_view(FileView *out, const char *dir, bool opened);
 
 // A pack as a source. The blob stays the caller's and must outlive the source.
 // false with err when the blob is not a zip, or an entry is compressed.
@@ -152,21 +198,31 @@ void files_from_cwd(const char *arg, char *out, size_t cap);
 // is kept.
 void files_normalize(const char *in, char *out, size_t cap);
 
-// The operations on a path a game gives. root is the app's root, or NULL where
-// there is no app (the tcs worker, lub check): a relative path outside every
-// mount then fails.
-bool files_stat(const FileSource *root, const char *path, FileStat *out);
-// true when a relative path goes above its root, where it names nothing
-bool files_climbs(const char *path);
+// The operations on a path. view is the game's, or NULL for lub's own reads
+// (the tcs worker, lub check, the saves): a relative path outside every mount
+// then fails.
+bool files_stat(const FileView *view, const char *path, FileStat *out);
+// Whether path names a place in view: false, with why in err, for an absolute
+// path and one that goes above the root (with view NULL, a relative path
+// outside every mount)
+bool files_names(const FileView *view, const char *path, FileError *err);
+// Whether path is under a mount of view (cs-lib/..., or a declared prefix)
+bool files_mounted(const FileView *view, const char *path);
 // Free the result with files_free (SDL_free)
-char *files_read(const FileSource *root, const char *path, size_t *len,
+char *files_read(const FileView *view, const char *path, size_t *len,
                  FileError *err);
-bool files_list(const FileSource *root, const char *path, FileList *out,
+bool files_list(const FileView *view, const char *path, FileList *out,
                 FileError *err);
 void files_list_free(FileList *list);
 void files_free(void *bytes);
-bool files_real_path(const FileSource *root, const char *path, char *out,
+bool files_real_path(const FileView *view, const char *path, char *out,
                      size_t cap);
-bool files_write(const FileSource *root, const char *path, const void *data,
+// The path in view of real, an absolute path of this machine: under the mount
+// or the root whose directory holds it most closely. A path that is not
+// absolute is already a path of the view (cs-lib/... of the pack) and is
+// copied. false when no directory of view holds it.
+bool files_view_path(const FileView *view, const char *real, char *out,
+                     size_t cap);
+bool files_write(const FileView *view, const char *path, const void *data,
                  size_t len, FileError *err);
-bool files_remove(const FileSource *root, const char *path, FileError *err);
+bool files_remove(const FileView *view, const char *path, FileError *err);

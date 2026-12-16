@@ -1,5 +1,6 @@
 // .csproj inputs of the tcs VM player (vm_project.h).
 #include "vm_project.h"
+#include "csproj.h"
 #include "files.h"
 #include "path_util.h"
 #include "state_dir.h"
@@ -90,119 +91,6 @@ void tcs_free_sources(char **sources, int count) {
   SDL_free(sources);
 }
 
-static bool xml_space(char c) {
-  return c == ' ' || c == '\t' || c == '\r' || c == '\n';
-}
-
-// Decodes the character references in an attribute value (&amp; &lt; &gt;
-// &quot; &apos; &#N; &#xN;) and writes the result to out. A '&' that cannot be
-// decoded is kept as is.
-static bool xml_decode(const char *in, size_t len, char *out, size_t outsz) {
-  static const struct {
-    const char *name;
-    char c;
-  } named[] = {{"amp;", '&'},
-               {"lt;", '<'},
-               {"gt;", '>'},
-               {"quot;", '"'},
-               {"apos;", '\''}};
-  size_t o = 0;
-  for (size_t i = 0; i < len;) {
-    char utf8[4];
-    size_t n = 1;
-    utf8[0] = in[i];
-    size_t used = 1;
-    if (in[i] == '&') {
-      const char *semi = NULL;
-      for (size_t k = i + 1; k < len && !semi; k++)
-        if (in[k] == ';')
-          semi = in + k;
-      size_t ref_len = semi ? (size_t)(semi - (in + i)) + 1 : 0;
-      for (size_t k = 0; semi && k < SDL_arraysize(named); k++) {
-        size_t nl = SDL_strlen(named[k].name);
-        if (ref_len == nl + 1 &&
-            SDL_strncmp(in + i + 1, named[k].name, nl) == 0) {
-          utf8[0] = named[k].c;
-          used = ref_len;
-          break;
-        }
-      }
-      if (semi && used == 1 && ref_len > 3 && in[i + 1] == '#') {
-        bool hex = in[i + 2] == 'x' || in[i + 2] == 'X';
-        Uint32 cp = 0;
-        bool digits = true;
-        for (size_t k = i + (hex ? 3 : 2); k < i + ref_len - 1 && digits; k++) {
-          char c = in[k];
-          int d = c >= '0' && c <= '9'          ? c - '0'
-                  : hex && c >= 'a' && c <= 'f' ? c - 'a' + 10
-                  : hex && c >= 'A' && c <= 'F' ? c - 'A' + 10
-                                                : -1;
-          digits = d >= 0 && cp <= 0x10FFFF;
-          cp = cp * (hex ? 16 : 10) + (Uint32)(d < 0 ? 0 : d);
-        }
-        if (digits && cp > 0 && cp <= 0x10FFFF) {
-          used = ref_len;
-          if (cp < 0x80) {
-            utf8[0] = (char)cp;
-          } else if (cp < 0x800) {
-            utf8[0] = (char)(0xC0 | (cp >> 6));
-            utf8[1] = (char)(0x80 | (cp & 0x3F));
-            n = 2;
-          } else if (cp < 0x10000) {
-            utf8[0] = (char)(0xE0 | (cp >> 12));
-            utf8[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
-            utf8[2] = (char)(0x80 | (cp & 0x3F));
-            n = 3;
-          } else {
-            utf8[0] = (char)(0xF0 | (cp >> 18));
-            utf8[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
-            utf8[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
-            utf8[3] = (char)(0x80 | (cp & 0x3F));
-            n = 4;
-          }
-        }
-      }
-    }
-    if (o + n >= outsz)
-      return false;
-    SDL_memcpy(out + o, utf8, n);
-    o += n;
-    i += used;
-  }
-  out[o] = '\0';
-  return true;
-}
-
-// Decodes the value of attribute name from tag (from right after the element
-// name up to before '>') and writes it to out. XML whitespace, including
-// newlines, may appear before and after '='.
-static bool xml_attr(const char *tag, size_t len, const char *name, char *out,
-                     size_t outsz) {
-  size_t name_len = SDL_strlen(name);
-  for (size_t i = 1; i + name_len < len; i++) {
-    if (!xml_space(tag[i - 1]) || SDL_strncmp(tag + i, name, name_len) != 0)
-      continue;
-    size_t j = i + name_len;
-    while (j < len && xml_space(tag[j]))
-      j++;
-    if (j >= len || tag[j] != '=')
-      continue;
-    j++;
-    while (j < len && xml_space(tag[j]))
-      j++;
-    if (j >= len || (tag[j] != '"' && tag[j] != '\''))
-      continue;
-    char quote = tag[j++];
-    size_t start = j;
-    while (j < len && tag[j] != quote)
-      j++;
-    if (j >= len)
-      return false;
-    return xml_decode(tag + start, j - start, out, outsz);
-  }
-  return false;
-}
-
 static bool add_dir(VmProject *proj, const char *dir) {
   for (int i = 0; i < proj->ndirs; i++)
     if (SDL_strcmp(proj->dirs[i], dir) == 0)
@@ -215,6 +103,57 @@ static bool add_dir(VmProject *proj, const char *dir) {
   return true;
 }
 
+static bool collect_refs(VmProject *proj, const char *csproj, int depth);
+
+// One csproj being read for its ProjectReferences
+typedef struct RefsRead {
+  VmProject *proj;
+  const char *csproj;
+  char dir[512];
+  int depth;
+  bool ok;
+} RefsRead;
+
+static bool ref_item(void *user, const char *tag, size_t tag_len) {
+  RefsRead *r = (RefsRead *)user;
+  const char *csproj = r->csproj;
+  char role[32], include[512];
+  bool source = false;
+  if (csproj_attr(tag, tag_len, "Lub", role, sizeof(role))) {
+    source = SDL_strcasecmp(role, "Source") == 0;
+    if (!source)
+      SDL_Log("%s: unknown Lub=\"%s\" on a ProjectReference (use Source)",
+              csproj, role);
+  }
+  if (!source ||
+      !csproj_attr(tag, tag_len, "Include", include, sizeof(include)))
+    return true;
+  if (SDL_strstr(include, "$(")) {
+    SDL_Log("%s: skipping ProjectReference %s (lub does not expand "
+            "MSBuild properties)",
+            csproj, include);
+    return true;
+  }
+  char joined[1100], norm[512], ref_dir[512];
+  if (path_is_absolute(include))
+    SDL_strlcpy(joined, include, sizeof(joined));
+  else
+    SDL_snprintf(joined, sizeof(joined), "%s/%s", r->dir, include);
+  files_normalize(joined, norm, sizeof(norm));
+  if (!file_exists(norm)) {
+    SDL_Log("%s: ProjectReference %s does not exist (%s)", csproj, include,
+            norm);
+    r->ok = false;
+    return true;
+  }
+  path_dirname(norm, ref_dir, sizeof(ref_dir));
+  char abs_dir[512];
+  files_from_cwd(ref_dir, abs_dir, sizeof(abs_dir));
+  if (add_dir(r->proj, abs_dir))
+    r->ok = collect_refs(r->proj, norm, r->depth + 1) && r->ok;
+  return true;
+}
+
 // Follows the marked ProjectReferences of a csproj (including references of the
 // referenced projects; each project only once)
 static bool collect_refs(VmProject *proj, const char *csproj, int depth) {
@@ -224,68 +163,11 @@ static bool collect_refs(VmProject *proj, const char *csproj, int depth) {
   char *text = files_read(NULL, csproj, &len, NULL);
   if (!text)
     return true;
-  char dir[512];
-  path_dirname(csproj, dir, sizeof(dir));
-  bool ok = true;
-  static const char TAG[] = "<ProjectReference";
-  const char *p = text;
-  while ((p = SDL_strstr(p, TAG)) != NULL) {
-    // Elements inside a comment (<!-- ... -->) are not read
-    const char *comment = SDL_strstr(text, "<!--");
-    bool commented = false;
-    while (comment && comment < p) {
-      const char *end = SDL_strstr(comment + 4, "-->");
-      if (!end || end > p) {
-        commented = true;
-        p = end ? end + 3 : text + len;
-        break;
-      }
-      comment = SDL_strstr(end + 3, "<!--");
-    }
-    if (commented)
-      continue;
-    p += sizeof(TAG) - 1;
-    const char *close = SDL_strchr(p, '>');
-    if (!close)
-      break;
-    size_t tag_len = (size_t)(close - p);
-    char role[32], include[512];
-    bool source = false;
-    if (xml_attr(p, tag_len, "Lub", role, sizeof(role))) {
-      source = SDL_strcasecmp(role, "Source") == 0;
-      if (!source)
-        SDL_Log("%s: unknown Lub=\"%s\" on a ProjectReference (use Source)",
-                csproj, role);
-    }
-    if (source && xml_attr(p, tag_len, "Include", include, sizeof(include))) {
-      if (SDL_strstr(include, "$(")) {
-        SDL_Log("%s: skipping ProjectReference %s (lub does not expand "
-                "MSBuild properties)",
-                csproj, include);
-      } else {
-        char joined[1100], norm[512], ref_dir[512];
-        if (path_is_absolute(include))
-          SDL_strlcpy(joined, include, sizeof(joined));
-        else
-          SDL_snprintf(joined, sizeof(joined), "%s/%s", dir, include);
-        files_normalize(joined, norm, sizeof(norm));
-        if (!file_exists(norm)) {
-          SDL_Log("%s: ProjectReference %s does not exist (%s)", csproj,
-                  include, norm);
-          ok = false;
-        } else {
-          path_dirname(norm, ref_dir, sizeof(ref_dir));
-          char abs_dir[512];
-          files_from_cwd(ref_dir, abs_dir, sizeof(abs_dir));
-          if (add_dir(proj, abs_dir))
-            ok = collect_refs(proj, norm, depth + 1) && ok;
-        }
-      }
-    }
-    p = close;
-  }
+  RefsRead r = {proj, csproj, "", depth, true};
+  path_dirname(csproj, r.dir, sizeof(r.dir));
+  csproj_items(text, "ProjectReference", ref_item, &r);
   SDL_free(text);
-  return ok;
+  return r.ok;
 }
 
 bool vm_project_open(VmProject *proj, const char *csproj) {

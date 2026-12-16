@@ -75,7 +75,7 @@ public static class TestKeymap
                 Check(Keymap.StrokeOf(Toggle) == "alt+o" && Keymap.CommandsOf("alt+i") == "", "the keys after the change: " + Keymap.StrokeOf(Toggle) + " / " + Keymap.CommandsOf("alt+i"));
                 break;
             case 1:
-                Io.LoadText(Environment.GetEnvironmentVariable("LIDER_KEYS")!, out var text, out _, out _, out _);
+                Io.LoadText("liderdata/keys.txt", out var text, out _, out _, out _);
                 Check(text != null && text.Contains("alt+o " + Toggle + "\n") && text.Contains("alt+i\n"), "the file: " + text);
                 // Works with the new key, and not with the previous key
                 var shown = Lider.Inspector.Shown;
@@ -107,7 +107,7 @@ public static class TestKeymap
                 Check(Lider.Run("keys:reset") && Keymap.StrokeOf(Toggle) == "alt+i" && Keymap.Lines().Count == 0, "keys:reset did not put the keys back");
                 break;
             case 3:
-                Io.LoadText(Environment.GetEnvironmentVariable("LIDER_KEYS")!, out var after, out _, out _, out _);
+                Io.LoadText("liderdata/keys.txt", out var after, out _, out _, out _);
                 Check(after != null && after.Trim() == "", "the file after the reset: " + after);
                 if (!failed)
                 {

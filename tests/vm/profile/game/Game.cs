@@ -14,7 +14,7 @@ public static class Game
 
     static string ChildCsproj()
     {
-        // GAME_CS is <dir>/game/Game.cs
+        // GAME_CS is test/game/Game.cs (the mount test is the directory of the test)
         var game = Environment.GetEnvironmentVariable("GAME_CS") ?? "";
         return game.Replace("game/Game.cs", "child/Child.csproj");
     }

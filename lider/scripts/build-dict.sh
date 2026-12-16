@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the kana-kanji conversion dictionary (mozc.dict).
-#   scripts/build-dict.sh <out-dir>     e.g.: scripts/build-dict.sh data (data/mozc.dict, which lider reads by default)
+#   scripts/build-dict.sh <out-dir>     e.g.: scripts/build-dict.sh src/data (src/data/mozc.dict, which lider reads as data/mozc.dict of its project)
 # Fetches mozc's dictionary_oss at the MOZC_REF commit below (third_party/jamo/scripts/fetch-mozc.sh) and turns it into a dictionary with the jamo CLI.
 # The output is <out-dir>/mozc.dict and the notices shipped with the dictionary (the IPAdic and Okinawa dictionary terms in <out-dir>/mozc-README.txt, mozc's BSD-3-Clause in <out-dir>/mozc-LICENSE.txt).
 # Converts 1 sentence with the built dictionary and checks that kanji come out.

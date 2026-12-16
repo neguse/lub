@@ -49,14 +49,15 @@ public static class CsSteps
                     run.Check(File.Exists(saved) && File.ReadAllText(saved).Trim() == "saved", "expected 'saved' in " + saved);
                     run.Check(Directory.GetFileSystemEntries(data).Length == 0, "the run wrote into the user's data directory " + data);
                 });
-                // The test checks the capture PNG in OnQuit, with and without loading it back
+                // The test checks the capture PNG in OnQuit, with and without loading it back. It reads the capture through the mount out
                 foreach (var noLoad in new[] { "0", "1" })
                 {
                     yield return new Test($"cs.TestReadbackCapture.{(noLoad == "0" ? "load" : "noload")}.{runner}", ["cs", "cs-steps"], async run =>
                     {
                         var png = Path.Combine(run.Temp, "capture.png");
-                        var env = new Dictionary<string, string?> { ["LUB_READBACK_CAPTURE_TEST_OUT"] = png, ["LUB_READBACK_CAPTURE_TEST_NO_LOAD"] = noLoad };
-                        await On(run, runner, "TestReadbackCapture", [.. list.Args, "--capture", png, "--capture-frame", "5", "--fixed-dt", CsRuntime.FixedDt], env);
+                        var env = new Dictionary<string, string?> { ["LUB_READBACK_CAPTURE_TEST_OUT"] = "out/capture.png", ["LUB_READBACK_CAPTURE_TEST_NO_LOAD"] = noLoad };
+                        await On(run, runner, "TestReadbackCapture",
+                            [.. list.Args, "--capture", png, "--capture-frame", "5", "--fixed-dt", CsRuntime.FixedDt, "--mount", "out=" + run.Temp], env);
                     });
                 }
             }

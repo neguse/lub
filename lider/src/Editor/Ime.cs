@@ -6,7 +6,7 @@
 //           Return commits, Escape and Backspace go back to kana. Typing any other character commits and starts the next
 //   While inputting and converting: F6 for hiragana, F7 for katakana, F9 for full-width Latin, F10 for half-width Latin
 // Pressing Ctrl commits (the composing text is already in the text, so Ctrl+S and the like work as is).
-// Learning data is read on open and written on every commit, in the file given by env LIDER_JAMO_USER (if missing, lider-jamo.dat in XDG_DATA_HOME or ~/.local/share).
+// Learning data is read on open and written on every commit, in jamo-user.dat of lider's data directory (the mount liderdata).
 // jamo is the native extension in src/Jamo.ref.cs, statically linked by the lider player (native and web).
 using System;
 using System.Collections.Generic;
@@ -31,21 +31,7 @@ public static class Ime
     public static float LocW;
     public static float LocH;
 
-    static string? UserPath()
-    {
-        var path = Environment.GetEnvironmentVariable("LIDER_JAMO_USER");
-        if (path != null && path != "")
-            return path;
-        var dir = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
-        if (dir == null || dir == "")
-        {
-            var home = Environment.GetEnvironmentVariable("HOME");
-            if (home == null || home == "")
-                return null;
-            dir = home + "/.local/share";
-        }
-        return dir + "/lider-jamo.dat";
-    }
+    public const string UserPath = "liderdata/jamo-user.dat";
 
     // Receives the dictionary path and starts loading it in the background. false if there is no jamo
     public static bool SetDict(string path)
@@ -68,9 +54,8 @@ public static class Ime
         if (dict == null)
             return false;
         opened = Jamo.Open(dict);
-        var user = UserPath();
-        if (opened && user != null)
-            Jamo.LoadUserData(user);
+        if (opened)
+            Jamo.LoadUserData(UserPath);
         return opened;
     }
 
@@ -158,9 +143,7 @@ public static class Ime
             return;
         var text = Jamo.Commit(out var committed) ? committed ?? "" : "";
         Insert(text);
-        var user = UserPath();
-        if (user != null)
-            Jamo.SaveUserData(user);
+        Jamo.SaveUserData(UserPath);
     }
 
     public static void Cancel()

@@ -1,6 +1,6 @@
 // Smoke test for the file layer (src/files.h): how a path is folded, the pack
-// reader over the cs-lib embedded in lub and over a zip it must refuse, and the
-// mounts.
+// reader over the cs-lib embedded in lub and over a zip it must refuse, the
+// mounts and the views of the apps.
 #include "../../src/files.h"
 #include <SDL3/SDL.h>
 #include <string.h>
@@ -90,20 +90,115 @@ static void test_pack(void) {
                "only stored entries");
 }
 
-// The process's mounts: cs-lib is the pack until --mount gives it a directory
+// A fresh directory under the temporary directory of the machine
+static void temporary(char *out, size_t cap) {
+  const char *tmp = SDL_getenv("TMPDIR");
+  if (!tmp || !*tmp)
+    tmp = SDL_getenv("TEMP");
+  if (!tmp || !*tmp)
+    tmp = "/tmp";
+  char raw[1024];
+  SDL_snprintf(raw, sizeof(raw), "%s/lub-files-smoke-%" SDL_PRIu64, tmp,
+               SDL_GetTicksNS());
+  // As lub names it: '/'-separated and folded
+  files_normalize(raw, out, cap);
+}
+
+// The process's mounts: cs-lib is the pack until --mount gives it a directory;
+// a declared mount goes to the directory lub chooses for its kind, unless
+// --mount gives its prefix one; --mount can give any prefix. The app lub
+// starts sees them all, an app another app opens sees cs-lib only
 static void test_mount(void) {
   FileError err;
-  expect("--mount cs-lib=<a directory> mounts",
-         files_mount("cs-lib=tests/c\n", &err));
-  char real[512];
+  char state[512], cwd[512], want[1024], real[1024], tests[512];
+  temporary(state, sizeof(state));
+  files_from_cwd(".", cwd, sizeof(cwd));
+  files_from_cwd("tests", tests, sizeof(tests));
+  FileProject project = {"files",
+                         {{"data", FILE_MOUNT_APP_DATA},
+                          {"work", FILE_MOUNT_WORK_DIR},
+                          {"given", FILE_MOUNT_APP_DATA}},
+                         3};
+  expect("the mounts are set",
+         files_mount(&project, "cs-lib=tests/c\ngiven=tests/c\nmore=src\n",
+                     state, &err));
   expect("cs-lib has a real path",
          files_real_path(NULL, "cs-lib/files_smoke.c", real, sizeof(real)));
-  char want[512];
   files_from_cwd("tests/c/files_smoke.c", want, sizeof(want));
   expect_str("cs-lib/... is in the directory", real, want);
-  expect("the mounts are set once", !files_mount("", &err));
+  expect("the mounts are set once", !files_mount(NULL, "", NULL, &err));
   expect("a relative path without a root fails",
          !files_real_path(NULL, "Game.cs", real, sizeof(real)));
+
+  FileView started, opened;
+  files_view(&started, tests, false);
+  files_view(&opened, tests, true);
+  expect("AppData has a real path",
+         files_real_path(&started, "data/x.txt", real, sizeof(real)));
+  SDL_snprintf(want, sizeof(want), "%s/appdata/files/x.txt", state);
+  expect_str("AppData is appdata/<app> in the state directory", real, want);
+  SDL_snprintf(want, sizeof(want), "%s/appdata/files", state);
+  SDL_PathInfo info;
+  expect("AppData is made",
+         SDL_GetPathInfo(want, &info) && info.type == SDL_PATHTYPE_DIRECTORY);
+  files_real_path(&started, "work/CMakeLists.txt", real, sizeof(real));
+  SDL_snprintf(want, sizeof(want), "%s/CMakeLists.txt", cwd);
+  expect_str("WorkDir is the working directory", real, want);
+  files_real_path(&started, "given/files_smoke.c", real, sizeof(real));
+  files_from_cwd("tests/c/files_smoke.c", want, sizeof(want));
+  expect_str("--mount gives a declared prefix its directory", real, want);
+  files_real_path(&started, "more/files.h", real, sizeof(real));
+  files_from_cwd("src/files.h", want, sizeof(want));
+  expect_str("--mount gives a prefix nothing declares", real, want);
+  files_from_cwd("tests/c/files_smoke.c", want, sizeof(want));
+
+  // <prefix>/.. folds first: it is the root, and a path that folds above the
+  // root names nothing
+  files_real_path(&started, "work/../c/files_smoke.c", real, sizeof(real));
+  expect_str("work/.. is the root", real, want);
+  expect("work/../../x names nothing",
+         !files_names(&started, "work/../../x", &err) &&
+             SDL_strstr(err.text, "outside the project"));
+  // A game names no place of the machine; lub's own reads do
+  files_from_cwd("CMakeLists.txt", want, sizeof(want));
+  expect("an absolute path names nothing in a view",
+         !files_names(&started, want, &err) &&
+             SDL_strstr(err.text, "is absolute") &&
+             !files_real_path(&opened, want, real, sizeof(real)));
+  FileStat st;
+  expect("an absolute path is the machine's without a view",
+         files_stat(NULL, want, &st) && st.kind == FILE_REGULAR);
+  files_from_cwd("tests/c/files_smoke.c", want, sizeof(want));
+
+  expect("data/ is a mount of the started app",
+         files_mounted(&started, "data/x.txt"));
+  expect("data/ of an opened app is in its project",
+         !files_mounted(&opened, "data/x.txt") &&
+             files_real_path(&opened, "data/x.txt", real, sizeof(real)));
+  SDL_snprintf(want, sizeof(want), "%s/data/x.txt", tests);
+  expect_str("data/x.txt of an opened app", real, want);
+  expect("an opened app has cs-lib", files_mounted(&opened, "cs-lib/x"));
+
+  char view[512];
+  SDL_snprintf(want, sizeof(want), "%s/CMakeLists.txt", cwd);
+  expect("a file of the working directory is in the view",
+         files_view_path(&started, want, view, sizeof(view)));
+  expect_str("under work/", view, "work/CMakeLists.txt");
+  SDL_snprintf(want, sizeof(want), "%s/vm/x.cs", tests);
+  files_view_path(&started, want, view, sizeof(view));
+  expect_str("the root holds it more closely than work/", view, "vm/x.cs");
+  files_view_path(&opened, want, view, sizeof(view));
+  expect_str("an opened app has its root", view, "vm/x.cs");
+  files_view_path(&started, "cs-lib/lubx/Text.cs", view, sizeof(view));
+  expect_str("a path of the view is copied", view, "cs-lib/lubx/Text.cs");
+  expect("a file outside every directory of the view is not in it",
+         !files_view_path(&opened, want[0] == '/' ? "/" : "C:/", view,
+                          sizeof(view)));
+  SDL_snprintf(want, sizeof(want), "%s/appdata/files", state);
+  SDL_RemovePath(want);
+  SDL_snprintf(want, sizeof(want), "%s/appdata", state);
+  SDL_RemovePath(want);
+  SDL_RemovePath(state);
 }
 
 int main(void) {

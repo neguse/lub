@@ -1,5 +1,6 @@
 /* Exposes the jamo (kana-kanji conversion) session API as a native extension of
- * the tcs VM player (lub_vm) (the functions in src/Jamo.ref.cs). It follows
+ * the tcs VM player (lub_vm) (the functions in src/Jamo.ref.cs). The paths of
+ * the dictionary and the learning data are paths of the game. It follows
  * lub's include/lub/lub_vm_extension.h and can be used in 2 ways. The lider
  * player (native/CMakeLists.txt, native and web) links it statically (the entry
  * point is named lub_vm_extension_jamo). lub's stock lub_vm loads src/Jamo.so
@@ -84,6 +85,25 @@ static char *dup_arg(const void *s) {
   return out;
 }
 
+/* The path of this machine where a path the game gave (a VM string) is: the
+ * game names its files relative to its project or under a mount, and lub
+ * says where that is. NULL if the game cannot name it (the caller frees it) */
+static char *dup_path(TvmVm *vm, const void *s) {
+  size_t len = 0;
+  const char *data = s ? api->string_data(s, &len) : NULL;
+  char path[1024], real[1024];
+  if (!data || len >= sizeof(path))
+    return NULL;
+  memcpy(path, data, len);
+  path[len] = '\0';
+  if (!api->real_path(vm, path, real, sizeof(real)))
+    return NULL;
+  char *out = (char *)malloc(strlen(real) + 1);
+  if (out)
+    strcpy(out, real);
+  return out;
+}
+
 /* Turns a string returned by jamo (valid until the next call) into a bool and
  * an out string */
 // The return value is whether s exists; the out argument (pointing to a string
@@ -109,7 +129,7 @@ FN(f_preload) {
     rets[0].i = 1;
     return TVM_OK;
   }
-  preload_dict = dup_arg(args[0].p);
+  preload_dict = dup_path(vm, args[0].p);
   preload_started = preload_dict && preload_start();
   if (!preload_started) {
     free(preload_dict);
@@ -129,7 +149,7 @@ FN(f_open) {
     preload_dict = NULL;
   }
   if (!engine) {
-    char *path = dup_arg(args[0].p);
+    char *path = dup_path(vm, args[0].p);
     if (path)
       engine = jamo_engine_open(path);
     free(path);
@@ -142,7 +162,7 @@ FN(f_open) {
 
 FN(f_load_user_data) {
   UNUSED;
-  char *path = session ? dup_arg(args[0].p) : NULL;
+  char *path = session ? dup_path(vm, args[0].p) : NULL;
   rets[0].i = path && jamo_engine_load_user_data(engine, path) == JAMO_OK;
   free(path);
   return TVM_OK;
@@ -150,7 +170,7 @@ FN(f_load_user_data) {
 
 FN(f_save_user_data) {
   UNUSED;
-  char *path = session ? dup_arg(args[0].p) : NULL;
+  char *path = session ? dup_path(vm, args[0].p) : NULL;
   rets[0].i = path && jamo_engine_save_user_data(engine, path) == JAMO_OK;
   free(path);
   return TVM_OK;

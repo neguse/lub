@@ -44,13 +44,13 @@ typedef struct GltfMesh {
 typedef bool (*GltfUriCheck)(const char *uri);
 
 // Reads a glTF from its bytes (a .gltf or a .glb). file is where it is, and
-// its external buffers are read next to it through the file layer with root
-// (src/files.h). Material image paths and paths in err are written based on
-// path, the name the caller uses. If uri_ok is given, pass it the uri before
-// reading an external buffer, and fail if it returns false. On failure, return
-// NULL and write the reason to err.
-struct FileSource;
-GltfMesh *gltf_load(const struct FileSource *root, const char *file,
+// its external buffers are read next to it through the file layer in view
+// (src/files.h; NULL for a save). Material image paths and paths in err are
+// written based on path, the name the caller uses. If uri_ok is given, pass it
+// the uri before reading an external buffer, and fail if it returns false. On
+// failure, return NULL and write the reason to err.
+struct FileView;
+GltfMesh *gltf_load(const struct FileView *view, const char *file,
                     const void *bytes, size_t len, const char *path,
                     GltfUriCheck uri_ok, char *err, size_t err_size);
 void gltf_free(GltfMesh *mesh);

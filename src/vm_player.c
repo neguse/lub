@@ -49,6 +49,7 @@
 #include "app.h"
 #include "controller.h"
 #include "host_api.h"
+#include "path_util.h"
 #include "player_args.h"
 #include "watchdog.h"
 #include <SDL3/SDL.h>
@@ -177,6 +178,8 @@ typedef struct Player {
 
 // Player run by the SDL callbacks (lub_vm_app_*)
 static Player g_player;
+// The .csproj that declares its mounts ("" for none)
+static char g_project[FILES_PATH_MAX];
 
 static void call_reload(Player *p);
 static void call_build_failed(Player *p, const char *errors, size_t len);
@@ -261,10 +264,11 @@ static bool bind_entry(Player *p) {
   return true;
 }
 
-// The callback currently running in the VM and that VM (printed on a crash).
-// NULL outside the VM
+// The callback currently running in the VM and that VM (printed on a crash),
+// and its player. NULL outside the VM
 static const char *g_calling;
 static TvmVm *g_calling_vm;
+static Player *g_calling_player;
 
 static void crash_site(void *user, const char *file, uint32_t line) {
   (void)user;
@@ -291,13 +295,16 @@ static bool call_fn(Player *p, int32_t fn, const char *what,
     return true;
   const char *outer = g_calling;
   TvmVm *outer_vm = g_calling_vm;
+  Player *outer_player = g_calling_player;
   g_calling = what;
   g_calling_vm = p->lub.vm;
+  g_calling_player = p;
   watchdog_enter(what);
   TvmStatus st = tvm_call(p->lub.vm, fn, args, nargs, NULL, 0);
   watchdog_leave();
   g_calling = outer;
   g_calling_vm = outer_vm;
+  g_calling_player = outer_player;
   if (st != TVM_OK) {
     log_fault(p, what);
     return false;
@@ -375,6 +382,14 @@ static void load_extension(Player *p, const char *path) {
   p->extensions[p->nextensions++] = fn;
 }
 
+// LubVmExtensionApi.real_path: a native function runs inside the call of its
+// VM, so the player calling now is the one whose game passed the path
+static bool vm_real_path(TvmVm *vm, const char *path, char *out, size_t cap) {
+  Player *p = g_calling_player;
+  return p && p->lub.vm == vm &&
+         files_real_path(&lub_api_app(p->ctx)->view, path, out, cap);
+}
+
 // Creates a VM from the .tcsb.
 // On failure, there is still no VM (waits for the next rewrite), and
 // p->reload_error says why.
@@ -396,9 +411,9 @@ static bool load_module(Player *p) {
   bool ok = p->lub.vm && vm_lub_register(&p->lub, p->lub.vm);
   if (!ok)
     module_failed(p, "cannot create a VM for %s", p->module);
-  static const LubVmExtensionApi api = {LUB_VM_EXTENSION_VERSION, tvm_host,
-                                        tvm_host_fault, tvm_string_new,
-                                        tvm_string_data};
+  static const LubVmExtensionApi api = {
+      LUB_VM_EXTENSION_VERSION, tvm_host,        tvm_host_fault,
+      tvm_string_new,           tvm_string_data, vm_real_path};
   for (int i = 0; ok && i < p->nextensions; i++)
     if (!p->extensions[i](&api, p->lub.vm)) {
       module_failed(p, "a native extension failed to register its functions");
@@ -1655,6 +1670,21 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
   static char root[FILES_PATH_MAX];
   files_project_dir(module, root, sizeof(root));
   opts->root = (LubStr){root, (int32_t)strlen(root)};
+  // The .csproj that declares the game's mounts (src/csproj.h): the one given,
+  // or for a .tcsb the one of the same name in its project's directory (lub
+  // export copies it into the snapshot)
+  char *project = g_project;
+  if (is_csproj(module)) {
+    files_from_cwd(module, project, sizeof(g_project));
+  } else {
+    char stem[256];
+    path_basename_noext(module, stem, sizeof(stem));
+    SDL_snprintf(project, sizeof(g_project), "%s/%s.csproj", root, stem);
+    SDL_PathInfo info;
+    if (!SDL_GetPathInfo(project, &info) || info.type != SDL_PATHTYPE_FILE)
+      project[0] = '\0';
+  }
+  opts->project = (LubStr){project, (int32_t)strlen(project)};
 #ifdef VM_PROJECT
   if (p->controlled && p->exporting) {
     SDL_Log("lub: export runs no frames, so it takes no --control");
@@ -1738,6 +1768,12 @@ SDL_AppResult lub_vm_app_init(int argc, char **argv,
     char name[320];
     SDL_snprintf(name, sizeof(name), "%s.tcsb", p->game.cls);
     export_copy(p->module, name);
+    // The player of the snapshot reads the mounts from the .csproj next to the
+    // .tcsb
+    if (g_project[0]) {
+      SDL_snprintf(name, sizeof(name), "%s.csproj", p->game.cls);
+      export_copy(g_project, name);
+    }
     call_init(p);
     if (lub_host_exit_code(p->ctx) != 0)
       return SDL_APP_FAILURE;

@@ -11,12 +11,13 @@
 // Panels are laid out in one horizontal row. In non-XR, right-drag on a panel reorders it (the wheel while dragging resizes it), and right-drag outside the panels moves the row.
 // While Alt is held, screen outlines and name tags are shown. A movable screen is moved along its surface by right-dragging its tag, and nearer or farther with the wheel while dragging (the command screen:anchor switches between fixing it to the view and placing it in the world).
 // Alt + arrow moves to the adjacent window, Alt + Shift + arrow reorders, and Alt + number moves to the panel with that number. In non-XR the view slides until the focused panel is visible.
-// env:
+// lider reads its font (and the kana-kanji dictionary) in data/ of its project, and the rest through the mounts Lider.csproj declares:
+// work/ is the directory lider was started in, and liderdata/ the user's data directory of lider (key bindings, kana-kanji learning data).
+// env (a path is one lider can name: work/<path from where lider was started>):
 //   LIDER_GAME    Game to open. A .csproj or a directory (the .cs files under it; web) is compiled by lider (GameBuild); a .tcsb is opened as is
 //   LIDER_ENTRY   Entry class when LIDER_GAME is a directory (if missing, the static class that has OnFrame)
-//   LIDER_ROOT    Directory to search for the .cs files to lay out (default: the directory of the game's .csproj, or "." if LIDER_GAME is missing)
+//   LIDER_ROOT    Directory to search for the .cs files to lay out (default: the directory of the game's .csproj, or work if LIDER_GAME is missing)
 //   LIDER_SIZE    Screen size ("widthxheight")
-//   LIDER_HOME    lider directory (fonts are read from data/; default ".")
 //   LIDER_ACTIVE  If 1, all screens are shown from startup and focus is put on Code
 //   LIDER_OPEN    Path of the file to zoom into at startup
 //   LIDER_REWIND  Number of frames to record (default 600; 0 disables recording)
@@ -194,7 +195,8 @@ public static class Lider
         var size = (Environment.GetEnvironmentVariable("LIDER_SIZE") ?? "").Split('x');
         if (size.Length == 2 && int.TryParse(size[0], out var width) && int.TryParse(size[1], out var height))
             App.Config(new ConfigOpts { Width = width, Height = height });
-        GameApp.Open(Environment.GetEnvironmentVariable("LIDER_GAME") ?? "");
+        var game = Environment.GetEnvironmentVariable("LIDER_GAME") ?? "";
+        GameApp.Open(game != "" ? Paths.Normalize(game) : "");
         backdrop = new Screen("backdrop") { Position = new Vec3(0, 0, BackdropDistance) };
         draftWindow = null;
         DraftGame.Close();
@@ -214,7 +216,8 @@ public static class Lider
         // While recording, the whole game state (statics and the objects reachable from them) is copied before each game step, so every frame is heavier by that much.
         // LIDER_REWIND=0 disables recording
         Record(Environment.GetEnvironmentVariable("LIDER_REWIND"));
-        Work = new Workspace(Environment.GetEnvironmentVariable("LIDER_ROOT") ?? GameDir());
+        var root = Environment.GetEnvironmentVariable("LIDER_ROOT");
+        Work = new Workspace(root != null ? Paths.Normalize(root) : GameDir());
         // The editor's project is the code lider shows: lider does not see the working directory
         Paths.SetProjectDir(Work.Root);
         Screens.Add(Work.CodeScreen);
@@ -262,14 +265,14 @@ public static class Lider
             Session.Save(Work, Sys.Seconds());
     }
 
-    // Directory of the game (LIDER_GAME) ("." if LIDER_GAME is missing)
+    // Directory of the game (LIDER_GAME) (work, the directory lider was started in, if LIDER_GAME is missing)
     static string GameDir()
     {
         var module = GameApp.Project;
         for (var i = Utf8.Bytes(module) - 1; i > 0; i--)
             if (Utf8.At(module, i) == '/')
                 return Utf8.Sub(module, 0, i);
-        return ".";
+        return module != "" ? "." : "work";
     }
 
     // The saved version got into the game (a reload was applied, or the game was recreated)
@@ -1783,7 +1786,7 @@ public static class Lider
 
     static string Ttf()
     {
-        return (Environment.GetEnvironmentVariable("LIDER_HOME") ?? ".") + "/data/UDEVGothic-Regular.ttf";
+        return "data/UDEVGothic-Regular.ttf";
     }
 
     // Board for each panel view
@@ -2609,40 +2612,18 @@ public static class Lider
     }
 
     // Reads the file of recorded arrangements once, when it becomes readable. Arrangements with the same name are replaced by the recorded ones
-    // Key bindings: users' changes are written to a per-user file (independent of the project).
-    // The file is env LIDER_KEYS, or if missing, lider/keys.txt in XDG_CONFIG_HOME or ~/.config. If no location can be determined, changes last until lider exits
+    // Key bindings: users' changes are written to a per-user file (independent of the project), keys.txt in lider's data directory
+    const string KeysPath = "liderdata/keys.txt";
     static bool keysLoaded;
     // Command that the next pressed key is bound to (null if not waiting)
     static string? keyFor;
     public static string? KeyFor => keyFor;
 
-    static string? KeysPath()
-    {
-        var path = Environment.GetEnvironmentVariable("LIDER_KEYS");
-        if (path != null && path != "")
-            return path;
-        var dir = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
-        if (dir == null || dir == "")
-        {
-            var home = Environment.GetEnvironmentVariable("HOME");
-            if (home == null || home == "")
-                return null;
-            dir = home + "/.config";
-        }
-        return dir + "/lider/keys.txt";
-    }
-
     static void LoadKeys()
     {
         if (keysLoaded)
             return;
-        var path = KeysPath();
-        if (path == null)
-        {
-            keysLoaded = true;
-            return;
-        }
-        Io.LoadText(path, out var text, out _, out var status, out _);
+        Io.LoadText(KeysPath, out var text, out _, out var status, out _);
         if (status == Io.Status.Pending)
             return;
         keysLoaded = true;
@@ -2656,9 +2637,7 @@ public static class Lider
 
     static void SaveKeys()
     {
-        var path = KeysPath();
-        if (path != null)
-            Io.SaveText(path, string.Join("\n", Keymap.Lines()) + "\n");
+        Io.SaveText(KeysPath, string.Join("\n", Keymap.Lines()) + "\n");
     }
 
     static string KeyPrompt(string name)

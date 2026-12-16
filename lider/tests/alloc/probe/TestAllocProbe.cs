@@ -21,13 +21,13 @@ public static class TestAllocProbe
     {
         if (work == null)
         {
-            work = new Workspace(Environment.GetEnvironmentVariable("LIDER_ROOT") ?? ".");
+            work = new Workspace(".");
             search.Open(work);
         }
         if (!Scanned)
             search.Refresh(work);
         sb ??= new SpriteBatch("test_alloc_sb", 320, 180);
-        mono ??= new MonoText("test_alloc_mono", (Environment.GetEnvironmentVariable("LIDER_HOME") ?? ".") + "/data/UDEVGothic-Regular.ttf", 15, 2);
+        mono ??= new MonoText("test_alloc_mono", "data/UDEVGothic-Regular.ttf", 15, 2);
         keep = new int[8];
         search.Find("NoSuchDeclaration");
         Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex });

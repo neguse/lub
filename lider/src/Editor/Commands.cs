@@ -853,18 +853,13 @@ public static class Commands
         }
         else if (kind == CommandView.OpenFile)
         {
-            string? filename = null;
-            if (Paths.Exists(text))
-            {
-                Disk.AbsolutePath(text, out var abs);
-                filename = abs;
-            }
-            EditorCore.OpenDocView(EditorCore.OpenDoc(filename));
+            var full = Paths.Absolute(text);
+            EditorCore.OpenDocView(EditorCore.OpenDoc(Paths.Exists(full) ? full : null));
         }
         else if (kind == CommandView.FindFile)
         {
             var name = item != null ? item.Text : text;
-            EditorCore.OpenDocView(EditorCore.OpenDoc(name));
+            EditorCore.OpenDocView(EditorCore.OpenDoc(Paths.Absolute(name)));
         }
         else if (kind == CommandView.SaveAs)
         {

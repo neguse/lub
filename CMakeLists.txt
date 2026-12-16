@@ -293,7 +293,7 @@ set(LUB_SOURCES
 list(APPEND LUB_SOURCES src/backend_webgpu.c)
 # Generated shader cache (required data for players without slang)
 list(APPEND LUB_SOURCES src/shader_cache.c)
-list(APPEND LUB_SOURCES src/path_util.c)
+list(APPEND LUB_SOURCES src/path_util.c src/csproj.c)
 # Every path a game gives goes through the file layer (src/files.h). It serves cs-lib/ from a pack embedded in lub (cmake/CsLibPack.cmake)
 file(GLOB_RECURSE CS_LIB_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cs-lib/*.cs")
 set(CS_LIB_PACK_C "${CMAKE_CURRENT_BINARY_DIR}/cs_lib_pack.c")
@@ -652,6 +652,7 @@ if(LUB_HAS_COMPILER)
     src/tcs_worker.c
     src/state_dir.c
     src/path_util.c
+    src/csproj.c
     src/files.c
     "${CS_LIB_PACK_C}"
   )
@@ -672,6 +673,7 @@ if(LUB_HAS_COMPILER)
     src/tcs_worker.c
     src/state_dir.c
     src/path_util.c
+    src/csproj.c
     src/files.c
     "${CS_LIB_PACK_C}"
   )

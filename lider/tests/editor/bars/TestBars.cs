@@ -98,7 +98,7 @@ public static class TestBars
         Ed.Check(EditorHost.Modal(), "Ctrl+S on the new doc did not ask for a name");
         Ed.Type("made.cs");
         Ed.Press(Ed.Return);
-        Ed.Check(EditorHost.Path(untitled).EndsWith("/made.cs") && !EditorHost.Dirty(untitled), "saved the new doc as '" + EditorHost.Path(untitled) + "'");
+        Ed.Check(EditorHost.Path(untitled) == "made.cs" && !EditorHost.Dirty(untitled), "saved the new doc as '" + EditorHost.Path(untitled) + "'");
         Ed.Check(Ed.Read("made.cs") == "z\n", "made.cs has '" + Ed.Read("made.cs") + "'");
 
         // Ctrl+O and Ctrl+P

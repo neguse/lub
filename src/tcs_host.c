@@ -228,7 +228,9 @@ static bool tcs_host_load(void) {
 
 // The options of the tcs VM player (src/player_args.c) that this player takes,
 // and the same errors for the rest. It builds nothing and loads no module, so
-// --entry, --extension and an entry are unknown here
+// --entry, --extension and an entry are unknown here. It has no project, so
+// the game's relative paths go to the working directory, and its mounts are
+// cs-lib and those --mount gives
 static bool parse_args(int argc, char **argv, LubHostOpts *opts) {
   PlayerArgs args = {.argc = argc, .argv = argv, .next = 1};
   const char *value;
@@ -273,6 +275,18 @@ static bool parse_args(int argc, char **argv, LubHostOpts *opts) {
       else
         opts->state_dir_temporary = true;
       break;
+    case PLAYER_ARG_MOUNT: {
+      // Lines for LubHostOpts.mounts, which checks them
+      static char mounts[4096];
+      size_t used = strlen(mounts);
+      if (snprintf(mounts + used, sizeof(mounts) - used, "%s\n", value) >=
+          (int)(sizeof(mounts) - used)) {
+        fprintf(stderr, "lub: --mount: too many\n");
+        return false;
+      }
+      opts->mounts = (LubStr){mounts, (int32_t)strlen(mounts)};
+      break;
+    }
     default:
       fprintf(stderr, "lub: unknown argument %s\n", args.option);
       return false;

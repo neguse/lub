@@ -3,6 +3,7 @@
 /// The implementation is native/jamo/vm_jamo.c, statically linked by the lider player (native/CMakeLists.txt, native and web).
 /// When running on lub's prebuilt lub_vm, it loads the neighboring Jamo.so (built by scripts/build-native.sh) as a native extension.
 /// There is one engine and one session per process.
+/// The paths of the dictionary and the learning data are paths of the game (relative to its project, or under a mount such as liderdata/).
 /// Clause and candidate numbers count from 0, and positions within the preedit count characters.
 /// </summary>
 public static class Jamo

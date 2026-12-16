@@ -21,7 +21,7 @@ public class GameBuild
     public readonly string Project;
     // Version name (saved or draft)
     public readonly string Name;
-    // Texts used in place of files on disk (absolute path → text)
+    // Texts used in place of files on disk (full path, as App.Inputs names it → text)
     public Dictionary<string, string> Unsaved = new Dictionary<string, string>();
     public string Entry = "";
     // Path of the compiled module (opened by GameApp). "" until the inputs are collected

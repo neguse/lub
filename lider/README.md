@@ -8,20 +8,31 @@ lider 自身も lub の上で動く C# (TinyC#) で書いてあり、開発中�
 ```
 scripts/build-release.sh                 # lub
 lider/scripts/build-player.sh            # lider の player (要 cargo)
-LIDER_GAME=$PWD/lider/samples/flappy/Flappy.csproj LIDER_HOME=$PWD/lider LIDER_ACTIVE=1 \
+LIDER_GAME=work/lider/samples/flappy/Flappy.csproj LIDER_ACTIVE=1 \
   lider/build/player/lider_player lider/src/Lider.csproj
 ```
 
 - `LIDER_GAME`: 開くゲームの `.csproj`。lider が player に組み込んだ tcs で変換し (`src/Core/GameBuild.cs`)、保存した file を変換し直して、動いているゲームに当てる。
-- `LIDER_HOME`: このディレクトリ (font を `data/` から読む)。
 - `LIDER_ACTIVE=1`: 起動したときからコードの窓を出し、focus をコードに置く。無ければ F1 で出す。
 - ほかの env と key は `src/Lider.cs` の先頭にある。
+
+lider もゲームと同じく、自分の project (`src/`) と mount のほかは見ない (`docs/manual/09-io.md` の「パスの規約」と「mount」)。
+`src/Lider.csproj` は 2 つの mount を宣言する。
+
+| mount | 中身 |
+| --- | --- |
+| `work/` | lider を起動した directory。開くゲームと、窓に並べる code はその下の path で渡す (`work/<起動した directory からの path>`) |
+| `liderdata/` | lider の、利用者ごとの data の directory (Linux は `~/.local/share/lider/`、Windows は `%LOCALAPPDATA%\lider\`、macOS は `~/Library/Application Support/lider/`)。key の割り当ては `keys.txt`、かな漢字変換の学習は `jamo-user.dat` |
+
+`--state-dir DIR` (と、それを含む `--virtual`) で起動すると、`liderdata/` は `DIR/appdata/lider/` になり、利用者の file を読み書きしない。`--mount liderdata=<dir>` でほかの directory も渡せる。
+font とかな漢字変換の辞書は、lider の project の `src/data/` から読む。
 
 ## ブラウザで動かす
 
 lub の web のサイトの入口 (`web/index.html`、`web/lider/main.ts`)。
 lider は build のときに作った bytecode (`Lider.tcsb`) で動き、ゲームの C# は lider が player に組み込んだ tcs でブラウザの中で変換する。
 project は MEMFS に置き、保存のたびに IndexedDB に写す。lub の cs-lib は player に埋め込まれたものを使う。
+MEMFS の `/lider` は lider の directory と同じ形で、page は lider をそこで起動するので、lider は project を `work/project/` (サンプルは `work/samples/<名前>/`) と見る。
 page は保存された `.cs` を整形して書き戻す。
 
 ```
@@ -66,11 +77,11 @@ XR (OpenXR) で動かすには `--backend openxr` を渡す。
 
 | 場所 | 中身 |
 |---|---|
-| `src/` | lider の本体。entry は `src/Lider.cs`、ゲームを開いて進めるのは `src/Core/GameApp.cs` |
+| `src/` | lider の本体 (lider の project)。entry は `src/Lider.cs`、ゲームを開いて進めるのは `src/Core/GameApp.cs` |
+| `src/data/` | font とかな漢字変換の辞書 |
 | `native/` | lider の player。lub の player の library (`find_package(lub)`) に、かな漢字変換 (`third_party/jamo`) と tcs の compiler (`src/tcs/` を `tcs c` で C にした物) を静的に link する |
 | `tests/` | runtime テスト。`tests/<name>/` は lider を動かす test、`tests/editor/` はエディタの core だけの test |
 | `samples/` | lider で開くゲームの例 |
-| `data/` | font |
 | `scripts/` | build と test。`build-module.sh` は lider を bytecode にする |
 
 ## テスト
@@ -79,4 +90,4 @@ XR (OpenXR) で動かすには `--backend openxr` を渡す。
 dotnet run --project tests/lub-test -- --label lider
 ```
 
-かな漢字変換の辞書 (`data/mozc.dict`) はリポジトリに無い。`scripts/build-dict.sh data` で作る (要 cargo と curl)。無いと `tests/ime` は飛ばす。
+かな漢字変換の辞書 (`src/data/mozc.dict`) はリポジトリに無い。`scripts/build-dict.sh src/data` で作る (要 cargo と curl)。無いと `tests/ime` は失敗し、`tests/editor/ime` は飛ばす。

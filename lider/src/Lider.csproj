@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- The lider entry (class Lider). Started with `lub Lider.csproj`, it opens the game in env LIDER_GAME.
-       Compiles lub's stubs and lubx for type checking on the dotnet side (IDE). LubRoot is the root of the lub repository. -->
+       Compiles lub's stubs and lubx for type checking on the dotnet side (IDE). LubRoot is the root of the lub repository.
+       lider reads its font and dictionary in data/ of this directory, and everything else through its mounts:
+       liderdata (the user's key bindings and kana-kanji learning data) and work (the directory lider was started in, where the game is). -->
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <LangVersion>15</LangVersion>
@@ -10,6 +12,10 @@
     <LubRoot Condition="'$(LubRoot)' == ''">$(MSBuildThisFileDirectory)../..</LubRoot>
     <DefaultItemExcludes>$(DefaultItemExcludes);.lub/**</DefaultItemExcludes>
   </PropertyGroup>
+  <ItemGroup>
+    <LubMount Include="liderdata" Kind="AppData" />
+    <LubMount Include="work" Kind="WorkDir" />
+  </ItemGroup>
   <ItemGroup>
     <Compile Include="$(LubRoot)/cs-lib/lub_stub.cs" Link="lub_stub.cs" TinyCsRef="true" />
     <Compile Update="**/*.ref.cs" TinyCsRef="true" />

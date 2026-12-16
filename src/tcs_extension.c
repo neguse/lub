@@ -2,6 +2,8 @@
 // (include/lub/lub_vm_extension.h): the functions of lider/src/Tcs.ref.cs.
 // The words of a request are given with Tcs.Arg, and Tcs.Call sends them as
 // one request of src/tcs/Cli/Sessions.cs and returns its reply.
+// The module and batch paths of an open request are paths of the game
+// (src/files.h), and the compiler writes where they really are.
 // A player that links lub_compiler registers it as a statically linked
 // extension (lider/native/main.c).
 #include "tcs_compiler.h"
@@ -51,9 +53,39 @@ static TvmStatus f_arg(TvmVm *vm, TvmSlot *args, TvmSlot *rets, void *user) {
   return TVM_OK;
 }
 
+// Words 3 and 4 of an open request (open <name> <entry> <module> <batch> ...)
+// become the paths of this machine where the game's paths are
+static bool place_outputs(TvmVm *vm, const char **why) {
+  if (nwords < 5 || SDL_strcmp(words[0].data, "open") != 0)
+    return true;
+  for (int i = 3; i <= 4; i++) {
+    char real[1024];
+    if (!api->real_path(vm, words[i].data, real, sizeof(real))) {
+      *why = words[i].data;
+      return false;
+    }
+    char *copy = SDL_strdup(real);
+    if (!copy)
+      return false;
+    SDL_free((void *)words[i].data);
+    words[i] = (TcsWord){copy, SDL_strlen(copy)};
+  }
+  return true;
+}
+
 static TvmStatus f_call(TvmVm *vm, TvmSlot *args, TvmSlot *rets, void *user) {
   (void)user;
   size_t len = 0;
+  const char *why = NULL;
+  if (!place_outputs(vm, &why)) {
+    char message[1200];
+    SDL_snprintf(message, sizeof(message),
+                 "Tcs.Call: open: %s is not a path the game can write (one "
+                 "relative to its project, or under a mount)",
+                 why ? why : "a path");
+    forget_words();
+    return api->host_fault(vm, message);
+  }
   // The game is not what runs meanwhile: a long compile is not a hook that
   // hangs (src/watchdog.h)
   watchdog_wait_begin();

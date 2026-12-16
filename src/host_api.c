@@ -8,6 +8,7 @@
 #include "backend.h"
 #include "capture.h"
 #include "controller.h"
+#include "csproj.h"
 #include "pick.h"
 #include "profile.h"
 #include "shader_cache.h"
@@ -258,7 +259,21 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
     state_dir_close();
     return NULL;
   }
-  if (!files_mount(mounts, &mount_err)) {
+  // The mounts the project declares, at the targets lub chooses for them
+  FileProject project;
+  char csproj[FILES_PATH_MAX];
+  bool declared = opts && opts->project.len > 0;
+  if (declared && !lub_str_copy(opts->project, csproj, sizeof(csproj)))
+    SDL_strlcpy(mount_err.text, "the project's path is too long",
+                sizeof(mount_err.text));
+  if (declared && (!lub_str_copy(opts->project, csproj, sizeof(csproj)) ||
+                   !csproj_mounts(csproj, &project, &mount_err))) {
+    SDL_Log("lub: %s", mount_err.text);
+    state_dir_close();
+    return NULL;
+  }
+  if (!files_mount(declared ? &project : NULL, mounts, state_dir(),
+                   &mount_err)) {
     SDL_Log("lub: %s", mount_err.text);
     state_dir_close();
     return NULL;
@@ -296,8 +311,8 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
     SDL_strlcpy(root, ".", sizeof(root));
   char abs_root[FILES_PATH_MAX];
   files_from_cwd(root, abs_root, sizeof(abs_root));
-  files_host(&app->root, abs_root);
-  shader_cache_set_root(app->root.host.dir);
+  files_view(&app->view, abs_root, false);
+  shader_cache_set_root(app->view.root.host.dir);
   if (opts) {
     app->digest.enabled = opts->digest;
     app->readback_fixed_latency = opts->readback_fixed_latency;

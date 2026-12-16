@@ -2,7 +2,7 @@
 bin/
 obj/
 build/
-data/mozc.dict
-data/mozc-README.txt
-data/mozc-LICENSE.txt
+src/data/mozc.dict
+src/data/mozc-README.txt
+src/data/mozc-LICENSE.txt
 src/*.so

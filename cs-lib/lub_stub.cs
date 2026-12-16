@@ -210,7 +210,7 @@ namespace Lub
     }
 
     /// <summary>App.Inputs が返す、ゲームの .csproj の変換の入力。
-    /// path は絶対 path で、複数のときは改行で区切る。
+    /// path はゲームの path (.csproj の下の file は、渡した .csproj の path と同じ所から。ほかは project の directory か mount から) で、複数のときは改行で区切る。
     /// </summary>
     public class ProjectInputs
     {
@@ -520,7 +520,7 @@ namespace Lub
 
         /// <summary>ゲームの .csproj から、変換の入力を集める (`lub <Entry>.csproj` と同じ規則)。
         /// 自分で変換し、できた .tcsb を `Use` で開く app (エディタなど) が使う。
-        /// .csproj を読める player (`lub <Entry>.csproj`) だけで使え、web と、読めない .csproj では null。
+        /// .csproj を読める player (`lub <Entry>.csproj`) だけで使え、web と、読めない .csproj と、入力にゲームが名指せない file (project の directory と mount の外) があるときは null。
         /// </summary>
         [LubMaybe]
         public static ProjectInputs? Inputs(string csproj)
@@ -1167,8 +1167,9 @@ namespace Lub
         }
 
         /// <summary>path が machine の file system のどこにあるかを、絶対 path で返す。
-        /// 相対 path は project の directory から、`cs-lib/` で始まる path は `--mount cs-lib=DIR` の DIR から引いた所。
+        /// 相対 path は project の directory から、mount の prefix で始まる path はその mount の directory から引いた所。
         /// machine の上に無いもの (lub に埋めた cs-lib) は null。
+        /// 返した絶対 path はゲームの path ではなく、`Io` に渡しても何も指さない (表示のための値)。
         /// その所に何かがあるかは見ない (Stat で見る)。
         /// </summary>
         public static void RealPath(string path, out string? real)

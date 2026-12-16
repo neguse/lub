@@ -437,8 +437,9 @@ typedef struct LubAppStatus {
                        // の初期化子の変更など)。無ければ空。
 } LubAppStatus;
 
-// App.Inputs が返す、ゲームの .csproj の変換の入力。 path は絶対 path で、複
-// 数のときは改行で区切る。
+// App.Inputs が返す、ゲームの .csproj の変換の入力。 path はゲームの path
+// (.csproj の下の file は、渡した .csproj の path と同じ所から。ほかは
+// project の directory か mount から) で、複数のときは改行で区切る。
 typedef struct LubProjectInputs {
   LubStr entry; // entry class (.csproj の basename)。
   LubStr
@@ -3556,9 +3557,10 @@ LUB_API LubStatus lub_io_remove(LubContext *ctx, LubStr path, LubStr *error,
                                 bool *out);
 
 // path が machine の file system のどこにあるかを、絶対 path で返す。相対
-// path は project の directory から、`cs-lib/` で始まる path は `--mount
-// cs-lib=DIR` の DIR から引いた所。 machine の上に無いもの (lub に埋めた
-// cs-lib) は null。その所に何かがあるかは見ない (Stat で見る)。
+// path は project の directory から、mount の prefix で始まる path はその
+// mount の directory から引いた所。 machine の上に無いもの (lub に埋めた
+// cs-lib) は null。返した絶対 path はゲームの path ではなく、`Io` に渡しても
+// 何も指さない (表示のための値)。その所に何かがあるかは見ない (Stat で見る)。
 LUB_API LubStatus lub_io_real_path(LubContext *ctx, LubStr path, LubStr *real);
 
 // glTF (.gltf / .glb) を読む。結果の mesh は interleave 系に渡す。読み直しと

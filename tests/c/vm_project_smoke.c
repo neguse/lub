@@ -1,6 +1,6 @@
 // Smoke test for vm_project (the Lub="Source" ProjectReferences of a csproj and
-// the input list). Path normalization and XML attribute reading are static, so
-// vm_project.c is included as is and called.
+// the input list) and the reading of a csproj (src/csproj.h). Path
+// normalization is static, so vm_project.c is included as is and called.
 #include "../../src/vm_project.c"
 #include <stdlib.h>
 #include <string.h>
@@ -68,16 +68,54 @@ static void test_xml_attr(void) {
   const char *tag = " Include=\"../A&amp;B/&#x41;&#66;&lt;&unknown;.csproj\"\n"
                     "  Lub\r\n=\n'Source' ";
   size_t len = SDL_strlen(tag);
-  if (!xml_attr(tag, len, "Include", out, sizeof(out)))
+  if (!csproj_attr(tag, len, "Include", out, sizeof(out)))
     out[0] = '\0';
   expect_str("Include", out, "../A&B/AB<&unknown;.csproj");
-  if (!xml_attr(tag, len, "Lub", out, sizeof(out)))
+  if (!csproj_attr(tag, len, "Lub", out, sizeof(out)))
     out[0] = '\0';
   expect_str("Lub", out, "Source");
   const char *utf8 = " Include=\"&#x3042;&#12354;\"";
-  if (!xml_attr(utf8, SDL_strlen(utf8), "Include", out, sizeof(out)))
+  if (!csproj_attr(utf8, SDL_strlen(utf8), "Include", out, sizeof(out)))
     out[0] = '\0';
   expect_str("UTF-8", out, "\xE3\x81\x82\xE3\x81\x82");
+}
+
+// The mounts a csproj declares; an item in a comment is not one
+static void test_mounts(const char *root) {
+  write_file(root, "mounts/My.Game.csproj",
+             "<Project>\n  <ItemGroup>\n"
+             "    <LubMount Include=\"data\" Kind=\"AppData\" />\n"
+             "    <!-- <LubMount Include=\"old\" Kind=\"WorkDir\" /> -->\n"
+             "    <LubMount\n Kind='WorkDir' Include='work'/>\n"
+             "    <LubMounts Include=\"not\" />\n"
+             "  </ItemGroup>\n</Project>\n");
+  write_file(root, "mounts/Bad.csproj",
+             "<Project><LubMount Include=\"x\" Kind=\"Home\" /></Project>");
+  char path[1024];
+  FileProject project;
+  FileError err;
+  SDL_snprintf(path, sizeof(path), "%s/mounts/My.Game.csproj", root);
+  if (!csproj_mounts(path, &project, &err)) {
+    SDL_Log("FAIL: mounts of %s: %s", path, err.text);
+    failures++;
+    return;
+  }
+  expect_str("the app is the name, lowercased", project.app, "my.game");
+  if (project.count != 2 || project.mounts[0].kind != FILE_MOUNT_APP_DATA ||
+      project.mounts[1].kind != FILE_MOUNT_WORK_DIR) {
+    SDL_Log("FAIL: %d mount(s), want data AppData and work WorkDir",
+            project.count);
+    failures++;
+    return;
+  }
+  expect_str("the first prefix", project.mounts[0].prefix, "data");
+  expect_str("the second prefix", project.mounts[1].prefix, "work");
+  SDL_snprintf(path, sizeof(path), "%s/mounts/Bad.csproj", root);
+  if (csproj_mounts(path, &project, &err) ||
+      !SDL_strstr(err.text, "Kind=\"Home\"")) {
+    SDL_Log("FAIL: a Kind lub does not know is taken: %s", err.text);
+    failures++;
+  }
 }
 
 int main(void) {
@@ -86,6 +124,7 @@ int main(void) {
   char root[512];
   SDL_snprintf(root, sizeof(root), "%svm_project_fixture", SDL_GetBasePath());
   remove_tree(root);
+  test_mounts(root);
   // Even if a project under the game directory is referenced by absolute path,
   // the same file appears in the list only once
   char game_csproj[1400];
