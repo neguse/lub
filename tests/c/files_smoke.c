@@ -127,8 +127,12 @@ static void test_mount(void) {
       2};
   char game_dir[512];
   files_from_cwd("tests/vm", game_dir, sizeof(game_dir));
-  FileMounting m = {&project, "cs-lib=tests/c\ngiven=tests/c\nmore=src\n",
-                    state, game_dir, &game};
+  FileMounting m = {&project,
+                    "work=src\nlub=src\n",
+                    "cs-lib=tests/c\ngiven=tests/c\nmore=src\nwork=.\n",
+                    state,
+                    game_dir,
+                    &game};
   expect("the mounts are set", files_mount(&m, &err));
   expect("cs-lib has a real path",
          files_real_path(NULL, "cs-lib/files_smoke.c", real, sizeof(real)));

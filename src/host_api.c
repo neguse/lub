@@ -208,9 +208,11 @@ static bool read_declared(const FileSource *source, LubStr path,
 // declares. When the game's root is a pack, *pack becomes it. false after a
 // line that says why
 static bool mount_files(const LubHostOpts *opts, FileSource *pack) {
-  char mounts[4096] = "";
-  if (opts && opts->mounts.len > 0 &&
-      !lub_str_copy(opts->mounts, mounts, sizeof(mounts))) {
+  char mounts[4096] = "", defaults[4096] = "";
+  if ((opts && opts->mounts.len > 0 &&
+       !lub_str_copy(opts->mounts, mounts, sizeof(mounts))) ||
+      (opts && opts->defaults.len > 0 &&
+       !lub_str_copy(opts->defaults, defaults, sizeof(defaults)))) {
     SDL_Log("lub: --mount: too long");
     return false;
   }
@@ -221,7 +223,7 @@ static bool mount_files(const LubHostOpts *opts, FileSource *pack) {
     return false;
   }
   FileProject project, game;
-  FileMounting m = {NULL, mounts, state_dir(), NULL, NULL};
+  FileMounting m = {NULL, defaults, mounts, state_dir(), NULL, NULL};
   if (opts && opts->project.len > 0) {
     if (!read_declared(pack->ops ? pack : NULL, opts->project, &project))
       return false;

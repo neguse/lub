@@ -653,6 +653,7 @@ static FileMount *mount_put(FileMounts *mounts, const char *prefix,
 // project declares. A declared mount an override gives is not looked up, so
 // its default directory is not made
 static bool mount_app(FileMounts *out, const FileProject *project,
+                      const Override *defaults, int ndefaults,
                       const Override *given, int ngiven, bool all,
                       const char *state, FileError *err) {
   FileMount *lib = &out->items[out->count++];
@@ -687,6 +688,12 @@ static bool mount_app(FileMounts *out, const FileProject *project,
       files_host(&m->source, dir);
     }
   }
+  for (int k = 0; k < ndefaults; k++) {
+    FileMount *m = mount_put(out, defaults[k].prefix, err);
+    if (!m)
+      return false;
+    files_host(&m->source, defaults[k].dir);
+  }
   for (int k = 0; k < ngiven; k++) {
     if (!all && !mount_find(out, given[k].prefix))
       continue;
@@ -705,17 +712,20 @@ bool files_mount(const FileMounting *m, FileError *err) {
     return false;
   }
   mounted = true;
-  Override given[FILES_MOUNTS_MAX];
-  int ngiven = 0;
+  Override given[FILES_MOUNTS_MAX], defaults[FILES_MOUNTS_MAX];
+  int ngiven = 0, ndefaults = 0;
   if (!read_overrides(m->overrides, given, &ngiven, err) ||
-      !mount_app(&g_mounts, m->project, given, ngiven, true, m->state, err))
+      !read_overrides(m->defaults, defaults, &ndefaults, err) ||
+      !mount_app(&g_mounts, m->project, defaults, ndefaults, given, ngiven,
+                 true, m->state, err))
     return false;
   g_opened.items[0] = g_mounts.items[0];
   g_opened.count = 1;
   if (!m->game_dir)
     return true;
   files_normalize(m->game_dir, g_game_dir, sizeof(g_game_dir));
-  return mount_app(&g_game, m->game, given, ngiven, false, m->state, err);
+  return mount_app(&g_game, m->game, NULL, 0, given, ngiven, false, m->state,
+                   err);
 }
 
 void files_view(FileView *out, const char *dir, bool opened) {

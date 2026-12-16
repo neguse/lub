@@ -195,7 +195,7 @@ public sealed class Run(Site site, Test test, CancellationToken cancel)
 
     /// <summary>Runs a lub game with --headless (no window, no audio device, no OS input) and --backend with the backend and device pair given,
     /// else with the first pair of Site.Backends, so that what it draws does not depend on the machine, and the logged command line says what drew.
-    /// exe is anything that takes the arguments of lub: lub, the lider player, a .NET or tcs C game.</summary>
+    /// exe is anything that takes the arguments of lub: lub, a .NET or tcs C game.</summary>
     public Task<Output> Headless(string exe, IEnumerable<string> args, string? backend = null, IDictionary<string, string?>? env = null,
         string? cwd = null, TimeSpan? timeout = null) =>
         Game(exe, Options(args, ["--headless"]), backend, env, cwd, timeout);

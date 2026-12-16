@@ -170,6 +170,10 @@ extern const size_t lub_cs_lib_pack_size;
 typedef struct FileMounting {
   // What the started app declares (NULL: none)
   const FileProject *project;
+  // Lines "<prefix>=<dir>" the started app gets besides what it declares
+  // (lub edit: lider's work/ and dict/; NULL: none). An override of the
+  // prefix wins over a line
+  const char *defaults;
   // Lines "<prefix>=<dir>" (--mount; NULL: none). dir is relative to the
   // working directory
   const char *overrides;
@@ -183,12 +187,12 @@ typedef struct FileMounting {
 
 // Sets the mounts of the process, once, before anything reads. The started
 // app gets cs-lib on the pack embedded in lub, then the mounts it declares,
-// then each override, which gives the prefix a host directory in place of what
-// it had, or adds it. lub edit's game gets cs-lib, the mounts it declares, and
-// the overrides of those prefixes and of cs-lib. A declared mount an override
-// gives is not looked up, so its default directory is not made. false with err
-// for a malformed line, a prefix given twice, a dir that is not a directory, a
-// target lub cannot find, or a second call.
+// then its defaults, then each override, which gives the prefix a host
+// directory in place of what it had, or adds it. lub edit's game gets cs-lib,
+// the mounts it declares, and the overrides of those prefixes and of cs-lib. A
+// declared mount an override gives is not looked up, so its default directory
+// is not made. false with err for a malformed line, a prefix given twice, a dir
+// that is not a directory, a target lub cannot find, or a second call.
 bool files_mount(const FileMounting *m, FileError *err);
 
 // The view of an app whose root is dir (absolute): with every mount for the

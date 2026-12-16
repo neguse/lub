@@ -401,26 +401,24 @@ static bool vm_real_path(TvmVm *vm, const char *path, char *out, size_t cap) {
 // On failure, there is still no VM (waits for the next rewrite), and
 // p->reload_error says why.
 static bool load_module(Player *p) {
-  // Record the mtime before reading.
-  // Recording it after reading would count a newer .tcsb that tcs rewrote in
-  // between as already read, and the VM would not be recreated until the build
-  // after that.
   size_t size = 0;
+  FileError err = {""};
   void *bytes;
   if (p->pack) {
-    FileError err;
     bytes = p->pack->ops->read(p->pack, p->module, &size, &err);
-    if (!bytes) {
-      module_failed(p, "cannot read %s: %s", p->module, err.text);
-      return false;
-    }
   } else {
+    // Record the mtime before reading.
+    // Recording it after reading would count a newer .tcsb that tcs rewrote in
+    // between as already read, and the VM would not be recreated until the
+    // build after that.
     p->module_mtime = file_mtime(p->module);
     bytes = SDL_LoadFile(p->module, &size);
-    if (!bytes) {
-      module_failed(p, "cannot read %s: %s", p->module, SDL_GetError());
-      return false;
-    }
+    if (!bytes)
+      SDL_strlcpy(err.text, SDL_GetError(), sizeof(err.text));
+  }
+  if (!bytes) {
+    module_failed(p, "cannot read %s: %s", p->module, err.text);
+    return false;
   }
   p->lub.vm = tvm_new(NULL);
   if (p->lub.vm && control_on())
@@ -1137,6 +1135,11 @@ static bool begin_game(Player *p) {
 // game started (RELOAD_RESTARTED), or the module did not load.
 static void poll_start(Player *p) {
   p->reload_end = RELOAD_NONE;
+  // A module in a pack that did not load never will
+  if (p->pack) {
+    p->reload_end = RELOAD_FAILED;
+    return;
+  }
   bool fresh = false;
 #ifdef VM_PROJECT
   if (p->project_mode) {
@@ -1160,11 +1163,7 @@ static void poll_start(Player *p) {
     }
   } else
 #endif
-      if (p->pack) {
-    // A module in a pack that did not load never will
-    p->reload_end = RELOAD_FAILED;
-    return;
-  } else {
+  {
     size_t errors_size = 0;
     char *errors = SDL_GetPathInfo(p->errors, NULL)
                        ? (char *)SDL_LoadFile(p->errors, &errors_size)
@@ -1585,7 +1584,8 @@ static SDL_AppResult control_iterate_player(Player *p) {
 typedef struct EditArgs {
   const char *game;  // as given, NULL for none
   const char *lider; // the directory --mount lider= gives, NULL for the pack
-  bool work, dict;   // --mount gives them
+  const char *work;  // the directory --mount work= gives, NULL for none
+  bool dict;         // --mount gives dict
 } EditArgs;
 
 // The one name at the top of a list that ends with ext ("" for none, NULL for
@@ -1629,17 +1629,70 @@ static bool edit_entry(const FileSource *source, const char *where, char *out,
   return found && found[0];
 }
 
-// Adds the line "<prefix>=<dir>" to the --mount lines of opts. false after a
-// line that says why
-static bool add_mount(LubHostOpts *opts, const char *line) {
-  static char mounts[4096];
-  size_t used = strlen(mounts);
-  if (SDL_snprintf(mounts + used, sizeof(mounts) - used, "%s\n", line) >=
-      (int)(sizeof(mounts) - used)) {
+// Adds the line "<prefix>=<dir>" to lines, a buffer of lines (--mount), and
+// points out at them. false after a line that says why
+static bool add_line(char (*lines)[4096], LubStr *out, const char *line) {
+  size_t used = strlen(*lines);
+  if (SDL_snprintf(*lines + used, sizeof(*lines) - used, "%s\n", line) >=
+      (int)(sizeof(*lines) - used)) {
     SDL_Log("lub: --mount: too many");
     return false;
   }
-  opts->mounts = (LubStr){mounts, (int32_t)strlen(mounts)};
+  *out = (LubStr){*lines, (int32_t)strlen(*lines)};
+  return true;
+}
+
+// --mount, which every app with the prefix gets
+static bool add_mount(LubHostOpts *opts, const char *line) {
+  static char mounts[4096];
+  return add_line(&mounts, &opts->mounts, line);
+}
+
+// What lub edit gives lider alone, unless --mount gives the prefix
+static bool add_default(LubHostOpts *opts, const char *line) {
+  static char defaults[4096];
+  return add_line(&defaults, &opts->defaults, line);
+}
+
+// The game of lub edit: its .csproj, whose mounts the app it opens gets, its
+// directory on work/ unless --mount gives work/ one, and its path under work/
+// as the first argument of the app. false after a line that says why
+static bool edit_game(const EditArgs *edit, LubHostOpts *opts) {
+  static char game[FILES_PATH_MAX];
+  files_from_cwd(edit->game, game, sizeof(game));
+  SDL_PathInfo info;
+  if (!is_csproj(game) || !SDL_GetPathInfo(game, &info) ||
+      info.type != SDL_PATHTYPE_FILE) {
+    SDL_Log("lub edit: %s is not a .csproj", edit->game);
+    return false;
+  }
+  opts->game = (LubStr){game, (int32_t)strlen(game)};
+  char work[FILES_PATH_MAX], line[FILES_PATH_MAX + 8];
+  if (edit->work) {
+    files_from_cwd(edit->work, work, sizeof(work));
+  } else {
+    files_project_dir(game, work, sizeof(work));
+    SDL_snprintf(line, sizeof(line), "work=%s", work);
+    if (!add_default(opts, line))
+      return false;
+  }
+  size_t n = strlen(work);
+  if (SDL_strncmp(game, work, n) != 0 || game[n] != '/') {
+    SDL_Log("lub edit: %s is not under the directory given to work/ (%s)",
+            edit->game, work);
+    return false;
+  }
+  char named[FILES_PATH_MAX];
+  SDL_snprintf(named, sizeof(named), "work/%s", game + n + 1);
+  size_t len = strlen(named) + 1 + (size_t)opts->args.len;
+  char *args = (char *)SDL_malloc(len);
+  if (!args)
+    return false;
+  SDL_memcpy(args, named, strlen(named) + 1);
+  if (opts->args.len > 0)
+    SDL_memcpy(args + strlen(named) + 1, opts->args.ptr,
+               (size_t)opts->args.len);
+  opts->args = (LubStr){args, (int32_t)len};
   return true;
 }
 
@@ -1656,22 +1709,8 @@ static bool edit_setup(Player *p, const EditArgs *edit, LubHostOpts *opts,
     SDL_Log("lub edit: unknown argument %s (give one game)", *module);
     return false;
   }
-  static char game[FILES_PATH_MAX], game_dir[FILES_PATH_MAX];
-  if (edit->game) {
-    files_from_cwd(edit->game, game, sizeof(game));
-    SDL_PathInfo info;
-    if (!is_csproj(game) || !SDL_GetPathInfo(game, &info) ||
-        info.type != SDL_PATHTYPE_FILE) {
-      SDL_Log("lub edit: %s is not a .csproj", edit->game);
-      return false;
-    }
-    opts->game = (LubStr){game, (int32_t)strlen(game)};
-    files_project_dir(game, game_dir, sizeof(game_dir));
-    char line[FILES_PATH_MAX + 8];
-    SDL_snprintf(line, sizeof(line), "work=%s", game_dir);
-    if (!edit->work && !add_mount(opts, line))
-      return false;
-  }
+  if (edit->game && !edit_game(edit, opts))
+    return false;
 #ifndef __EMSCRIPTEN__
   // The web has no directory of lub, and no dictionary
   const char *base = SDL_GetBasePath();
@@ -1683,43 +1722,14 @@ static bool edit_setup(Player *p, const EditArgs *edit, LubHostOpts *opts,
       info.type == SDL_PATHTYPE_DIRECTORY) {
     char line[FILES_PATH_MAX + 8];
     SDL_snprintf(line, sizeof(line), "dict=%s", dict);
-    if (!add_mount(opts, line))
+    if (!add_default(opts, line))
       return false;
   }
 #endif
-  // The game as the app names it: under work/
-  if (edit->game) {
-    char work[FILES_PATH_MAX] = "", named[FILES_PATH_MAX];
-    const char *mounts = opts->mounts.ptr;
-    for (const char *line = mounts; line && *line;) {
-      const char *nl = SDL_strchr(line, '\n');
-      if (!SDL_strncmp(line, "work=", 5))
-        SDL_snprintf(work, sizeof(work), "%.*s", (int)(nl - line - 5),
-                     line + 5);
-      line = nl ? nl + 1 : NULL;
-    }
-    files_from_cwd(work, work, sizeof(work));
-    size_t n = strlen(work);
-    if (SDL_strncmp(game, work, n) != 0 || game[n] != '/') {
-      SDL_Log("lub edit: %s is not under the directory given to work/ (%s)",
-              edit->game, work);
-      return false;
-    }
-    SDL_snprintf(named, sizeof(named), "work/%s", game + n + 1);
-    size_t len = strlen(named) + 1 + (size_t)opts->args.len;
-    char *args = (char *)SDL_malloc(len);
-    if (!args)
-      return false;
-    SDL_memcpy(args, named, strlen(named) + 1);
-    if (opts->args.len > 0)
-      SDL_memcpy(args + strlen(named) + 1, opts->args.ptr,
-                 (size_t)opts->args.len);
-    opts->args = (LubStr){args, (int32_t)len};
-  }
   static char found[FILES_PATH_MAX];
   if (edit->lider) {
     // A directory of this machine: the app runs as any .tcsb or .csproj
-    static char dir[FILES_PATH_MAX];
+    char dir[FILES_PATH_MAX];
     files_from_cwd(edit->lider, dir, sizeof(dir));
     FileSource host;
     files_host(&host, dir);
@@ -1868,7 +1878,8 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
         edit.lider = value + 6;
         break;
       }
-      edit.work = edit.work || !SDL_strncmp(value, "work=", 5);
+      if (!SDL_strncmp(value, "work=", 5))
+        edit.work = value + 5;
       edit.dict = edit.dict || !SDL_strncmp(value, "dict=", 5);
       if (!add_mount(opts, value))
         return false;

@@ -87,6 +87,8 @@ if [[ -f "$HOME/emsdk/emsdk_env.sh" ]]; then
   source "$HOME/emsdk/emsdk_env.sh"
   run_timed emcmake cmake -S . -B build/wasm
   run_timed cmake --build build/wasm -j
+  # The editor of the site entry (lub with lider; needs rustup's wasm32-unknown-emscripten)
+  run_timed cmake --build build/wasm --target lub_edit
 else
   echo "missing $HOME/emsdk/emsdk_env.sh; install/source emsdk before pushing" >&2
   exit 1

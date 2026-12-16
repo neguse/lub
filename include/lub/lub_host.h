@@ -70,6 +70,10 @@ typedef struct LubHostOpts {
   // then the path of the .csproj in the pack. NULL = root.
   const void *root_pack;
   size_t root_pack_size;
+  // Lines "<prefix>=<dir>": mounts lub gives the game besides those its project
+  // declares (lub edit gives lider work/ and dict/). mounts wins over them,
+  // and an app the game opens does not get them. len 0 = none.
+  LubStr defaults;
   // lub edit: the .csproj of the game the started app opens with App.Use.
   // That app gets the mounts the .csproj declares, as under
   // `lub Game.csproj`. len 0 = none.

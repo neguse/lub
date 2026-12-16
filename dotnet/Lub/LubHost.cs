@@ -31,6 +31,7 @@ internal static unsafe partial class LubNative
         public LubStr args;
         public void* root_pack;
         public nuint root_pack_size;
+        public LubStr defaults;
         public LubStr game;
     }
 
