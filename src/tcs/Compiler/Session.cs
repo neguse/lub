@@ -60,7 +60,8 @@ public sealed class CompileReports
 }
 
 // What Declare and the constants pass made of the files of a compile: the symbol table, the constants and the bodies of their values, and what each reported.
-// The session keeps it while the signature text of every file is the same (SyntaxFile.SameSignatureText): it holds no parse, and its positions are anchors
+// The session keeps it while every file has the same signatures as those layers read them (SyntaxFile.SameSignatures: the signature tokens and the nullable context):
+// it holds no parse, and its positions are anchors and tokens
 public sealed class Declared
 {
     // The files it was made of, in the order of the compile, and the parse of each the next compile compares its signatures with
@@ -85,29 +86,32 @@ public sealed class Declared
     }
 }
 
-// What the bind of one site gave, kept while the text it was bound from is the same: the declaration of its member, or the top-level statements of its file,
-// as the parse it was last compared with has it (Source, from Start to End). What it gives holds no parse and no position in a file: its positions are tokens
-// counted from the site. Flow is a function of the bound body, and its remarks are kept with it
+// What the bind of one site gave, kept while what the bind read of the parse is the same: the tokens of the site (the declaration of its member, or the top-level
+// statements of its file), as the parse it was last compared with has them (Parse, tokens First to Last; SyntaxFile.SameToken), and the nullable context of its file.
+// Besides those the bind reads the symbol table and the constants, which are the same while the session keeps the symbol table (BindMemo.Symbols), and nothing else.
+// What it gives holds no parse, no position in a file and no count of bytes between tokens, so it is what a bind of the same tokens in this compile gives,
+// whatever trivia and directives lie between them. Flow is a function of the bound body, and its remarks are kept with it
 public sealed class BindEntry
 {
-    public SourceFile Source;
-    public int Start;
-    public int End;
+    public SyntaxFile Parse;
+    public int First;
+    public int Last;
     public readonly BodyBind Bound;
     public List<Remark>? Flow;
     // The compile that last used it (BindMemo.Begin)
     public int Used;
 
-    public BindEntry(SourceFile source, int start, int end, BodyBind bound)
+    public BindEntry(SyntaxFile parse, int first, int last, BodyBind bound)
     {
-        Source = source;
-        Start = start;
-        End = end;
+        Parse = parse;
+        First = first;
+        Last = last;
         Bound = bound;
     }
 }
 
-// What the binds of the sites gave, by site, for the compiles of one symbol table: each is used again while the text of its site is the same (BindEntry)
+// What the binds of the sites gave, by site, for the compiles of one symbol table: each is used again while the tokens of its site and the nullable context of its file
+// are the same (BindEntry)
 public sealed class BindMemo
 {
     public readonly SymbolTable Symbols;
@@ -133,39 +137,40 @@ public sealed class BindMemo
         Reused = 0;
     }
 
-    /// <summary>site の bind: site の text が前に bind したときと同じなら、そのとき与えたもの。違えば binder で bind し、覚える。</summary>
+    // The bind of a site: what the bind of it gave before, while the site has the same tokens and its file the same nullable context; else the binder binds it,
+    // and what it gives is kept
     public BindEntry Bind(Binder binder, Compilation c, BodySite site)
     {
         SyntaxFile file;
-        int start;
-        int end;
+        int first;
+        int last;
         if (site.Kind == SiteKind.TopLevel)
         {
             file = c.Syntax[site.File];
             var statements = file.Root.Statements!;
-            start = file.Tokens.Start[statements[0].First];
-            end = file.End(statements[statements.Count - 1]);
+            first = statements[0].First;
+            last = statements[statements.Count - 1].Last;
         }
         else
         {
             var d = site.Member!.Decl!.Value;
             file = c.FileOf(d);
             var decl = c.Member(d);
-            start = file.Tokens.Start[decl.First];
-            end = file.End(decl);
+            first = decl.First;
+            last = decl.Last;
         }
         BindEntry? entry;
         bool found = site.Kind == SiteKind.TopLevel ? _statements.TryGetValue(site.File, out entry) : _members[(int)site.Kind].TryGetValue(site.Member!, out entry);
-        if (found && SameText(entry!.Source, entry.Start, entry.End, file.Source, start, end))
+        if (found && Same(entry!, file, first, last))
         {
-            entry.Source = file.Source;
-            entry.Start = start;
-            entry.End = end;
+            entry!.Parse = file;
+            entry.First = first;
+            entry.Last = last;
             entry.Used = _compile;
             Reused++;
             return entry;
         }
-        var made = new BindEntry(file.Source, start, end, binder.Bind(site));
+        var made = new BindEntry(file, first, last, binder.Bind(site));
         made.Used = _compile;
         if (site.Kind == SiteKind.TopLevel) _statements[site.File] = made;
         else _members[(int)site.Kind][site.Member!] = made;
@@ -173,21 +178,14 @@ public sealed class BindMemo
         return made;
     }
 
-    // Whether the text of a from start to end is the text of b from bStart to bEnd
-    private static bool SameText(SourceFile a, int start, int end, SourceFile b, int bStart, int bEnd)
+    // Whether the site entry was bound from reads in file as tokens first to last what it read then: the same tokens, in a file of the same nullable context
+    private static bool Same(BindEntry entry, SyntaxFile file, int first, int last)
     {
-        if (a == b && start == bStart && end == bEnd) return true;
-        if (end - start != bEnd - bStart) return false;
-        var x = a.Bytes;
-        var y = b.Bytes;
-        for (int i = 0; i < end - start; i++)
-        {
-            if (x[start + i] != y[bStart + i]) return false;
-        }
-        return true;
+        if (entry.Parse == file && entry.First == first && entry.Last == last) return true;
+        return entry.Parse.NullableEnabled == file.NullableEnabled && SyntaxFile.SameTokens(entry.Parse, entry.First, entry.Last, file, first, last);
     }
 
-    /// <summary>compile が終わった: その compile が使わなかったもの (消えた site、text が変わる前のもの) を捨てる。</summary>
+    /// <summary>compile が終わった: その compile が使わなかったもの (消えた site、token が変わる前のもの) を捨てる。</summary>
     public void Commit()
     {
         foreach (var byMember in _members)
@@ -209,9 +207,10 @@ public sealed class BindMemo
 }
 
 // An incremental compile session. Add, replace, and remove files, then compile.
-// Parsing is redone only for files whose contents changed. Declaration and the constants are redone only when the signature text of a file changed or the files changed
-// (Declared): otherwise the compile reads the symbol table, the constants and what they reported as the last compile made them, at the positions of its own parse.
-// The bind of a site is redone only when the text of its site changed or the symbol table is another (BindMemo). Lowering and output are redone every time.
+// Parsing is redone only for files whose contents changed. Declaration and the constants are redone only when the signatures of a file changed (its signature tokens
+// or its nullable context) or the files changed (Declared): otherwise the compile reads the symbol table, the constants and what they reported as the last compile
+// made them, at the positions of its own parse. The bind of a site is redone only when the tokens of its site or the nullable context of its file changed, or the
+// symbol table is another (BindMemo). An edit of trivia alone reparses its file and nothing more. Lowering and output are redone every time.
 // A compile is split into Steps: parsing each changed file one at a time, gathering the files, declaration, constants, binding, output.
 // The output depends on the mode: ExportOnly gives IL, CheckOnly checks IL building, and otherwise only binding and compliance diagnostics.
 // The host calls Step repeatedly and can do other work between Steps (receiving new edits, tcs2c GC frame boundaries)
@@ -490,7 +489,7 @@ public sealed class Session
         foreach (var f in used) _out.UsedLibraries.Add(f.Source);
     }
 
-    // Whether the files are those the last compile declared, in the same order, each with the same signature text as when it was declared
+    // Whether the files are those the last compile declared, in the same order, each with the same signatures as when it was declared
     private bool SameDeclarations(List<SessionFile> files, List<SyntaxFile> syntaxes)
     {
         var d = _declared;
@@ -501,7 +500,7 @@ public sealed class Session
             var was = d.Parses[i];
             var now = syntaxes[i];
             if (was == now) continue;
-            if (was.Source.Path != now.Source.Path || was.Source.Role != now.Source.Role || !SyntaxFile.SameSignatureText(was, now)) return false;
+            if (was.Source.Path != now.Source.Path || was.Source.Role != now.Source.Role || !SyntaxFile.SameSignatures(was, now)) return false;
         }
         return true;
     }
@@ -538,7 +537,7 @@ public sealed class Session
     private static BindEntry Bind(Binder binder, Compilation c, BodySite site, BindMemo? memo)
     {
         if (memo != null) return memo.Bind(binder, c, site);
-        return new BindEntry(c.Files[0], 0, 0, binder.Bind(site));
+        return new BindEntry(c.Syntax[0], 0, 0, binder.Bind(site));
     }
 
     // What the bind of one site gives goes to the bodies and to the compile, with what flow finds in its body

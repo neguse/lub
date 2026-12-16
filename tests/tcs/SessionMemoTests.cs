@@ -3,10 +3,10 @@ using Tcs;
 
 namespace TinyCs.Tests;
 
-// A session keeps what Declare, the constants pass and the bind of each site gave, and a later compile reads them while the text they were made from is the same.
-// What it gives is what a compile of the same files in a new session gives: the bound bodies, the diagnostics at their positions in the edited files, the IL and the
-// VM module. The edits are of the kinds a host sends: a body that keeps its length, one that moves every body after it, whitespace in a body and between members,
-// a signature, a file added and removed
+// A session keeps what Declare, the constants pass and the bind of each site gave, and a later compile reads them while the tokens they were made from are the same.
+// What it gives is what a compile of the same files in a new session gives: the bound bodies, the diagnostics at their positions in the edited files, the IL, the
+// VM module and the C. The edits are of the kinds a host sends: a body that keeps its length, one that moves every body after it, whitespace in a body and between members,
+// a preprocessor directive, a signature, a file added and removed
 public class SessionMemoTests
 {
     // An edit of the inputs: the files a compile reads after it, as (path, text, role)
@@ -88,6 +88,19 @@ public class SessionMemoTests
         return text.Substring(0, start + 1) + "\n        // a note\n" + text.Substring(start + 1, end - start - 1) + "\n" + text.Substring(end);
     }
 
+    // A local declared at the start of the first body, written in a branch of `#if TCS_EDIT`, which nothing defines: trivia
+    private static string Inactive(string text)
+    {
+        var (start, _) = FirstBody(text);
+        return text.Substring(0, start + 1) + "\n#if TCS_EDIT\n        int tcsEdit = 0;\n#endif\n" + text.Substring(start + 1);
+    }
+
+    // `#define TCS_EDIT` where the file starts: the branch Inactive wrote is read, and the body it is in declares one more local
+    private static string Defined(string text) => (text.StartsWith('\uFEFF') ? "\uFEFF" : "") + "#define TCS_EDIT\n" + text.TrimStart('\uFEFF');
+
+    // The define taken back with `#undef`: the branch is trivia again
+    private static string Undefined(string text) => text.Replace("#define TCS_EDIT\n", "#undef TCS_EDIT\n");
+
     // A static field in the first class: a signature
     private static string Signature(string text)
     {
@@ -96,7 +109,21 @@ public class SessionMemoTests
         return text.Substring(0, brace + 1) + " static int AddedField; " + text.Substring(brace + 1);
     }
 
-    // What a compile gives, as text: the diagnostics where they are, every bound body (the hash of its tree, where it is, its locals) and the VM module
+    // The C of an export, in the form of a library (every class, no entry)
+    private static string CText(ExportResult export)
+    {
+        var runtime = new Dictionary<string, string>();
+        foreach (var name in TcsC.CEmitter.RuntimeFileNames()) runtime[name] = TcsFiles.Shipped("runtime/" + name)!;
+        var c = new TcsC.CEmitter(export, false, runtime);
+        if (!c.Begin("", true)) return "fail " + c.Fail.Error;
+        while (!c.StepMethods())
+        {
+        }
+        var text = c.Finish();
+        return c.Fail.Failed ? "fail " + c.Fail.Error : text;
+    }
+
+    // What a compile gives, as text: the diagnostics where they are, every bound body (the hash of its tree, where it is, its locals), the IL, the VM module and the C
     private static string Compiled(Session session)
     {
         var result = session.Compile();
@@ -114,9 +141,11 @@ public class SessionMemoTests
         if (bodies.TopLevel != null) sb.Append("top level ").Append(bodies.TopLevel.Block != null ? bodies.TopLevel.Bound().Key() : "none").Append('\n');
         if (result.Export != null && result.Ok)
         {
+            sb.Append("il ").Append(TcsToVm.IlText(result.Export)).Append('\n');
             var fail = new TcsC.CFail();
             var module = TcsVm.VmEmitter.Emit(result.Export, "", new List<string>(), new List<string>(), fail);
             sb.Append("module ").Append(fail.Failed ? "fail " + fail.Error : string.Join(",", module)).Append('\n');
+            sb.Append("c ").Append(CText(result.Export)).Append('\n');
         }
         return sb.ToString();
     }
@@ -195,7 +224,8 @@ public class SessionMemoTests
         var n = Edited(valued, "k.cs", t => t.Replace("N = 3", "N = 4"));
         var f = Edited(n, "k.cs", t => t.Replace("F = 5", "F = 6"));
         Chain(valued, n, f, Edited(f, "k.cs", t => t.Replace("b = 7", "b = 8")));
-        // The programs the VM tests run, each with every kind of edit, one after another
+        // The programs the VM tests run, each with every kind of edit, one after another: a branch of #if that nothing defines, then the define that makes it read
+        // and the #undef that takes it back
         foreach (var path in Directory.GetFiles(Path.Combine(TestRepo.Root, "tests/tcs-vm"), "*.cs").Order(StringComparer.Ordinal))
         {
             var program = new List<Input> { new Input("p.cs", File.ReadAllText(path), 0) };
@@ -203,7 +233,10 @@ public class SessionMemoTests
             var two = Edited(one, "p.cs", LongerBody);
             var three = Edited(two, "p.cs", Whitespace);
             var four = Edited(three, "p.cs", BlankLine);
-            Chain(program, one, two, three, four, Edited(four, "p.cs", Signature));
+            var five = Edited(four, "p.cs", Inactive);
+            var six = Edited(five, "p.cs", Defined);
+            var seven = Edited(six, "p.cs", Undefined);
+            Chain(program, one, two, three, four, five, six, seven, Edited(seven, "p.cs", Signature));
         }
     }
 
@@ -258,5 +291,169 @@ public class SessionMemoTests
         Assert.True(session.Compile().Ok);
         Assert.True(session.Redeclared);
         Assert.Equal((all, 0), (session.Bound, session.Reused));
+    }
+    // A preprocessor directive decides which tokens a file has, whatever bytes they are written in: a #define, an #undef or an #elif that changes the tokens of a body
+    // binds that body again, one that changes the tokens of a signature declares the files again, and what the session gives is what a fresh compile gives
+    [Fact]
+    public void APreprocessorEdit_GivesWhatAFreshCompileGives()
+    {
+        // The branch #if A does not take returns a string: a fresh compile of #define B reports CS0029 there
+        const string returned = """
+            #define A
+            public static class P
+            {
+                public static int F()
+                {
+            #if A
+                    return 1;
+            #else
+                    return "x";
+            #endif
+                }
+                public static void Main() { System.Console.WriteLine(F()); }
+            }
+            """;
+        var a = new List<Input> { new Input("p.cs", returned, 0) };
+        var b = Edited(a, "p.cs", t => t.Replace("#define A", "#define B"));
+        var session = Chain(a, b);
+        Assert.Equal((1, false), (session.Bound, session.Redeclared));
+        Assert.Equal(["p.cs(9,16): error CS0029: Cannot implicitly convert type 'string' to 'int'"], session.Result.Diagnostics.Select(d => d.ToString()));
+        Chain(a, b, a);
+        // Both branches are valid, of the same length: the IL, the VM module and the C return what the branch taken returns.
+        // #undef takes the define back, and #elif chooses among three
+        const string valued = """
+            #define A
+            public static class P
+            {
+                public static int F()
+                {
+            #if A
+                    return 1;
+            #elif C
+                    return 3;
+            #else
+                    return 2;
+            #endif
+                }
+                public static void Main() { System.Console.WriteLine(F()); }
+            }
+            """;
+        var one = new List<Input> { new Input("p.cs", valued, 0) };
+        var two = Edited(one, "p.cs", t => t.Replace("#define A", "#define B"));
+        var three = Edited(two, "p.cs", t => t.Replace("#define B", "#define C"));
+        var four = Edited(three, "p.cs", t => t.Replace("#define C", "#define C\n#undef C"));
+        Chain(one, two, three, four, one);
+        Chain(one, Edited(one, "p.cs", t => t.Replace("#define A", "#define LONGER_NAME")));
+        // A branch in a parameter list: the signature of F is F(string) after the edit, and the call F(1) has no method
+        const string signature = """
+            #define A
+            public static class P
+            {
+                public static int F(
+            #if A
+                    int x
+            #else
+                    string x
+            #endif
+                ) { return 1; }
+                public static void Main() { System.Console.WriteLine(F(1)); }
+            }
+            """;
+        var s1 = new List<Input> { new Input("p.cs", signature, 0) };
+        var s2 = Edited(s1, "p.cs", t => t.Replace("#define A", "#define B"));
+        session = Chain(s1, s2, Edited(s2, "p.cs", t => t.Replace("System.Console.WriteLine(F(1));", "System.Console.WriteLine(F(1)); System.Console.WriteLine(2);")), s1);
+        Assert.True(session.Redeclared);
+        Chain(s1, s2);
+        // The bodies of every VM test program, with a branch nothing defines, then defined
+        foreach (var path in Directory.GetFiles(Path.Combine(TestRepo.Root, "tests/tcs-vm"), "*.cs").Order(StringComparer.Ordinal))
+        {
+            var program = new List<Input> { new Input("p.cs", Inactive(File.ReadAllText(path)), 0) };
+            session = Chain(program, Edited(program, "p.cs", Defined));
+            Assert.Equal((1, false), (session.Bound, session.Redeclared));
+        }
+    }
+
+    // `#nullable enable` decides the annotation of what the binder gives every site of its file (the type a `var` local shows, a cast of null):
+    // the sites of a file whose context changes are bound again, and the constants of its signatures made again
+    [Fact]
+    public void ANullableEdit_GivesWhatAFreshCompileGives()
+    {
+        const string text = """
+            #nullable enable
+            public class K { public int V; }
+            public static class P
+            {
+                public static string Name(string? s = (string?)null) => s ?? "none";
+                public static string F() { var s = "a"; var k = new K(); string? n = (string?)null; var t = (string?)s; var u = (K?)k; return s + n + t + u.V + Name(); }
+                public static void Main() { System.Console.WriteLine(F()); }
+            }
+            """;
+        var on = new List<Input> { new Input("p.cs", text, 0) };
+        var off = Edited(on, "p.cs", t => t.Replace("#nullable enable", "#nullable disable"));
+        Chain(on, off, on);
+        Chain(on, Edited(on, "p.cs", t => t.Replace("#nullable enable", "// nullable on")));
+    }
+
+    // An edit of trivia only changes no token any layer reads: whitespace and a comment in a body, in a signature and in the value of a constant or a default,
+    // a blank line and a #region between members, and a branch of #if that nothing defines. No site is bound again, nothing is declared again, and what the
+    // session gives, the positions of its diagnostics and of its IL included, is what a fresh compile gives
+    [Fact]
+    public void ATriviaEdit_BindsNoSiteAndDeclaresNothing()
+    {
+        const string valid = """
+            using System;
+            public enum E { A = 1, B = A + 2 }
+            public static class P
+            {
+                const int N = 3 + 4;
+                static int Field = N * 2;
+                static int Prop { get; set; } = 5;
+                public static int Add(int a, int b = N + 1) { int s = a + b; return s; }
+                public static void Main()
+                {
+                    Func<int, int> twice = x => x * 2;
+                    Console.WriteLine(Add(1) + twice(Field) + Prop + (int)E.B);
+                }
+            }
+            """;
+        var program = new List<Input> { new Input("p.cs", valid, 0) };
+        var edits = new List<Func<string, string>>
+        {
+            t => t.Replace("int s = a + b;", "int s = a /* sum */ +   b;"),
+            t => t.Replace("public static int Add(int a, int b = N + 1)", "public static  int Add( int a,  int b = N  + 1 )"),
+            t => t.Replace("const int N = 3 + 4;", "const int N = 3 +\n        4; // seven"),
+            t => t.Replace("static int Field = N * 2;", "static int Field = N  *  2;"),
+            t => t.Replace("B = A + 2 }", "B = A +  2 }"),
+            t => t.Replace("Func<int, int> twice = x => x * 2;", "Func<int, int> twice = x =>\n            x * 2;"),
+            t => t.Replace("    public static void Main()", "\n    #region Entry\n    public static void Main()").Replace("    }\n}", "    }\n    #endregion\n}"),
+            t => t.Replace("        Console.WriteLine(", "#if NEVER\n        Console.WriteLine(0);\n#endif\n        Console.WriteLine("),
+        };
+        var steps = new List<List<Input>> { program };
+        foreach (var edit in edits) steps.Add(Edited(steps[^1], "p.cs", edit));
+        for (int i = 1; i < steps.Count; i++)
+        {
+            var session = Chain(steps[i - 1], steps[i]);
+            Assert.Equal((0, false), (session.Bound, session.Redeclared));
+        }
+        var all = Chain(steps.ToArray());
+        Assert.Equal((0, false), (all.Bound, all.Redeclared));
+        // A diagnostic of a reused body, and one of a kept signature, moves with the trivia before it on its line
+        const string broken = """
+            public static class P
+            {
+                public static int F(int a) { int x = "s"; return x + a; }
+                public static Missing G(int a) => null;
+            }
+            """;
+        var b1 = new List<Input> { new Input("p.cs", broken, 0) };
+        var b2 = Edited(b1, "p.cs", t => t.Replace("{ int x", "{ /* here */ int  x").Replace("(int a)", "( int  a )").Replace("static Missing", "static /* type */ Missing"));
+        var reused = Chain(b1, b2);
+        Assert.Equal((0, false), (reused.Bound, reused.Redeclared));
+        Assert.Equal(
+            [
+                "p.cs(3,57): error CS0029: Cannot implicitly convert type 'string' to 'int'",
+                "p.cs(4,30): error CS0246: The type or namespace name 'Missing' could not be found (are you missing a using directive or an assembly reference?)",
+            ],
+            reused.Result.Diagnostics.Select(d => d.ToString()));
     }
 }

@@ -185,7 +185,7 @@ public sealed class Diagnostic
 
 // What a position kept from one compile to the next is relative to: a token of the parse that the compile that shows the position finds again in its own parse.
 // A layer the session keeps (Declare and the constants pass, the bind of a site) holds a position as an Anchor, a count of tokens after the anchor's token and
-// a count of bytes into the token so reached, never as an offset in a file and never as a count of bytes between tokens, so an edit that moves the code, or that changes
+// a count of bytes into the token so reached, never as an offset in a file and never as a count of bytes between tokens. An edit that moves the code, or that changes
 // only the trivia between its tokens, leaves what the layer gave as it was; the layers after them, which run each compile, report at the anchors of what they read.
 // File indexes the files of the compile, as a declaration position (DeclRef) does: a kept value is used only by a compile with the same files in the same order.
 public enum AnchorKind
@@ -193,13 +193,13 @@ public enum AnchorKind
     // Where nothing is written (a diagnostic about the program)
     None,
     // Token Index of file File counted among its signature tokens, the tokens outside every body (SignatureTokens). Declare and the constants pass read
-    // signature tokens only, and what they give is kept while the signature text of every file is the same
+    // signature tokens only, and what they give is kept while the signature tokens of every file are the same
     Signature,
     // The token the declaration position (File, Index, Part) is reported at (DeclPlaces.Pos of the DeclRef)
     Declared,
-    // The first token of the declaration Decls[Index] of file File: the site a member is bound in. The bind keeps what it gives while the text of the declaration is the same
+    // The first token of the declaration Decls[Index] of file File: the site a member is bound in. The bind keeps what it gives while the tokens of the declaration are the same
     Site,
-    // The first token of the top-level statements of file File. The bind of the top-level statements keeps what it gives while their text is the same
+    // The first token of the top-level statements of file File. The bind of the top-level statements keeps what it gives while their tokens are the same
     Statements,
 }
 

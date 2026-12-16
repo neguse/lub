@@ -195,8 +195,8 @@ tcs は 4 つの層に分かれ、依存は上から下の一方向である。
 ## 7. 増分 session
 
 - `Session` はファイルを足し (`SetSource`、`SetReference`、`SetLibrary`)、差し替え、外し (`Remove`)、compile する。parse は内容の変わったファイルだけをやり直し、parse したままの木を持つ。木は parse の後に書かれない
-- 宣言 (symbol table) と定数の表は、ファイルの並びと役割が同じで、どのファイルの signature の text も変わらなければ、前の compile のものを読む。symbol table は Declare の後に書かれない値で、型の表 (`TypeTable`) は session が持ち、compile をまたいで同じ型を同じ object にする
-- body の束縛は site (member の body、初期値、top-level の文) ごとに、symbol table が同じで、site の text が前に束縛したときと同じなら、そのときの結果 (bound body、診断、host と library の使用、flow の診断) を読む (`BindMemo`)。束縛は symbol table、定数、site の text だけを読み、結果は parse も file の中の絶対の位置も持たない (位置は宣言か body の先頭からの相対で、診断は表示するときに今の parse の位置になる) ので、読んだ結果は束縛し直した結果と同じである。lowering と出力は毎回やり直す
+- 宣言 (symbol table) と定数の表は、ファイルの並びと役割が同じで、どのファイルの signature の token (preprocessor の後の、kind と text と書いた byte) と nullable の文脈も変わらなければ、前の compile のものを読む。symbol table は Declare の後に書かれない値で、型の表 (`TypeTable`) は session が持ち、compile をまたいで同じ型を同じ object にする
+- body の束縛は site (member の body、初期値、top-level の文) ごとに、symbol table が同じで、site の token と file の nullable の文脈が前に束縛したときと同じなら、そのときの結果 (bound body、診断、host と library の使用、flow の診断) を読む (`BindMemo`)。束縛は symbol table、定数、site の token、file の nullable の文脈だけを読み、結果は parse も file の中の位置も token の間の byte 数も持たない (位置は宣言か body の先頭の token からの token の数で、診断は表示するときに今の parse の位置になる) ので、読んだ結果は束縛し直した結果と同じである。`#define` と `#if` は token を変えるので束縛し直させ、空白、comment、取らない `#if` の枝だけの編集は、ファイルを parse し直すほかに何もしない。lowering と出力は毎回やり直す
 - compile は Step に分かれる: 変わったファイルの parse を 1 つずつ、組み立て (構文で決まる準拠検査を含む)、宣言、束縛と型で決まる準拠検査、出力。`Start` は途中の compile を捨てて始め直すので、host は Step の合間に新しい編集を受け取れる
 - 出力は mode で決まる。`ExportOnly` は tcs c と tcs vm への IL、`CheckOnly` は `tcs check` と analyzer の検査 (IL を組み立てて、組み立てられない本文も診断にする)、どちらでもなければ束縛と準拠の診断だけ
 - 診断は compile の終わりに session が 1 度だけ並べる (`Diagnostics.Sorted`): file (host が渡した順で、source、`--ref`、使う library)、file の中の位置、code、message の順で、まったく同じものは 1 つにする。並びは program だけで決まり、どの段がどの順に出したかに依らない。file を持たない診断 (generic を閉じられない、entry の class、compiler の内部の誤り) は最後に置く。CLI、analyzer、lub、lider はこの順で受け取る (`tcs check` は error を warning より先に書く)
