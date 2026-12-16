@@ -4,7 +4,7 @@ using Microsoft.Playwright;
 namespace LubTest.Tests;
 
 /// <summary>The entry page of the site (index.html, the page that runs lider), driven in headless chromium with WebGPU on swiftshader.
-/// The compiling is done by the tcs that lider has inside its player, and lider writes the result to the console (its GameBuild); the checks read those lines.
+/// The compiling is done by the tcs inside lub (the editor wasm, lub_edit), and lider writes the result to the console (its GameBuild); the checks read those lines.
 /// It does not check that lider shows compile errors in its window (only up to lider receiving the diagnostic).
 ///   L1. Startup: the page shows `ready` and the canvas is not black.
 ///   L2. lider and the game: at startup the lider window is drawn over the game, and the command screen:hide leaves only the game (the picture changes).

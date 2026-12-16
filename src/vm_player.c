@@ -1619,14 +1619,16 @@ static bool edit_entry(const FileSource *source, const char *where, char *out,
   const char *tcsb = only_entry(&list, ".tcsb");
   const char *csproj = only_entry(&list, ".csproj");
   const char *found = tcsb && tcsb[0] ? tcsb : csproj;
-  if (found && found[0])
+  // found is a name in list, so it is read before list is freed
+  bool ok = found && found[0];
+  if (ok)
     SDL_strlcpy(out, found, cap);
   else
     SDL_Log("lub edit: %s has no app to run: one .tcsb or one .csproj at its "
             "top",
             where);
   files_list_free(&list);
-  return found && found[0];
+  return ok;
 }
 
 // Adds the line "<prefix>=<dir>" to lines, a buffer of lines (--mount), and
