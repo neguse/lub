@@ -48,7 +48,7 @@ public static class Iroha21
     static SpriteBatch? overlay = null;
     static Text? hud = null;
     static MeshText? mesh = null;
-    const string fontPath = "../data/fonts/MPLUS1p-subset.ttf";
+    const string fontPath = "data/fonts/MPLUS1p-subset.ttf";
     static bool fontLoaded = false;
     static int fontVersion = 0;
 

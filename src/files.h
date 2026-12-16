@@ -2,7 +2,8 @@
 // The file layer: the one answer to "where is this path really" for every path
 // a game gives (Io, App.Use, App.Inputs) and for the inputs of a build.
 //
-//   relative      the root of the app: the directory of its project
+//   relative      the root of the app: the directory of its project. A path
+//                 that goes above the root (../x) names nothing
 //   <prefix>/...  the source mounted on that prefix
 //   absolute      the machine's file system
 //
@@ -155,6 +156,8 @@ void files_normalize(const char *in, char *out, size_t cap);
 // there is no app (the tcs worker, lub check): a relative path outside every
 // mount then fails.
 bool files_stat(const FileSource *root, const char *path, FileStat *out);
+// true when a relative path goes above its root, where it names nothing
+bool files_climbs(const char *path);
 // Free the result with files_free (SDL_free)
 char *files_read(const FileSource *root, const char *path, size_t *len,
                  FileError *err);

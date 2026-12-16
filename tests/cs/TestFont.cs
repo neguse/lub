@@ -6,7 +6,7 @@ using Lub;
 
 public static class TestFont
 {
-    const string fontPath = "../../samples/data/fonts/MPLUS1p-subset.ttf";
+    const string fontPath = "data/fonts/MPLUS1p-subset.ttf";
     // A file that is not a font (input of corrupted data)
     const string bogusPath = "TestFont.csproj";
 

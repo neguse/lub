@@ -9,7 +9,7 @@ using Lub;
 
 public static class TestViewLifetime
 {
-    const string fontPath = "../../samples/data/fonts/MPLUS1p-subset.ttf";
+    const string fontPath = "data/fonts/MPLUS1p-subset.ttf";
     // Code points of "い" and "ほ"
     const int cpI = 0x3044;
     const int cpHo = 0x307B;

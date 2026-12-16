@@ -71,7 +71,7 @@ public static class TestLubxKeys
 {
     const int sweepFrames = 2;
     const int allResources = 12;
-    const string fontPath = "../../samples/data/fonts/MPLUS1p-subset.ttf";
+    const string fontPath = "data/fonts/MPLUS1p-subset.ttf";
     const string vsPath = "data/test_dup_binding.vs.slang";
     const string fsPathA = "data/test_dup_binding.fs.slang";
     const string fsPathB = "data/test_buffer_capacity.fs.slang";

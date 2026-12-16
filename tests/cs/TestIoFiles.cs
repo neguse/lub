@@ -1,5 +1,5 @@
 // Io.Stat / List / Remove / RealPath, on the same file layer as Io.Load*.
-// A relative path is in the directory of the project (tests/cs). cs-lib/... is in the pack embedded in lub: it can be read and listed, has no real path, and cannot be written or removed.
+// A relative path is in the directory of the project (tests/cs), and one that goes above it names nothing, even a file that is there. cs-lib/... is in the pack embedded in lub: it can be read and listed, has no real path, and cannot be written or removed.
 using System;
 using Lub;
 
@@ -37,6 +37,23 @@ public static class TestIoFiles
             Check.That(removed == Io.Kind.Missing, "the removed file is still there");
             Check.That(!Io.Remove(root + "/b.txt", out var gone) && gone != null, "Remove of a missing file");
             Check.That(Io.Remove(root + "/a/c.txt", out _) && Io.Remove(root + "/a", out _), "Remove of a file and an empty directory");
+            // This file, by a path that leaves the project and comes back
+            const string outside = "../cs/TestIoFiles.cs";
+            Io.Stat("TestIoFiles.cs", out var inside, out _, out _);
+            Check.That(inside == Io.Kind.File, "Stat of this file: " + inside);
+            Io.Stat(outside, out var above, out _, out _);
+            Check.That(above == Io.Kind.Missing, "Stat above the project: " + above);
+            Io.LoadText(outside, out var aboveText, out _, out var aboveStatus, out var aboveError);
+            Check.That(aboveStatus == Io.Status.Error && aboveText == null && aboveError != null && aboveError.Contains("outside the project"), "LoadText above the project: " + aboveStatus + " " + aboveError);
+            Io.List("..", out var aboveNames);
+            Check.That(aboveNames == null, "List above the project: " + aboveNames);
+            Io.RealPath(outside, out var aboveReal);
+            Check.That(aboveReal == null, "RealPath above the project: " + aboveReal);
+            Check.That(!Io.Remove(outside, out var aboveRemove) && aboveRemove != null && aboveRemove.Contains("outside the project"), "Remove above the project: " + aboveRemove);
+            Io.Stat("TestIoFiles.cs", out var kept, out _, out _);
+            Check.That(kept == Io.Kind.File, "this file is gone");
+            Io.Stat("data/../TestIoFiles.cs", out var within, out _, out _);
+            Check.That(within == Io.Kind.File, "a path that climbs inside the project: " + within);
         }
         else if (s == 1)
         {
