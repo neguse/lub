@@ -1,0 +1,152 @@
+// What lider is told when it starts: its arguments (App.Args), which lub edit gives it.
+//   lub edit [<Game>.csproj] [lub's options] [-- lider's arguments]
+// lub edit puts the game first, as lider names it (work/<Game>.csproj), and then what follows --.
+// A path is one lider can name: under work/ (the game's directory), or another mount.
+//   GAME               the game to open. A .csproj or a directory (the .cs files under it; the web) is compiled by lider (GameBuild); a .tcsb is opened as is
+//   --entry CLASS      the entry class when GAME is a directory (if missing, the static class that has OnFrame)
+//   --root DIR         the directory to search for the .cs files to lay out (default: the directory of the game's .csproj, or work if there is no game)
+//   --open FILE        the file to zoom into at startup
+//   --active           show every screen from startup and put the focus on the code
+//   --size WxH         the size of the screen
+//   --rewind N         the number of frames to record (default 600; 0 turns recording off)
+//   --area X,Y,W,H     in non-XR, the screen area where the inspector and the focused panel go (px, top left is 0,0)
+//   --diff inline      show the difference between the text and the running version inside the panel from the start
+//   --drafts DIR       keep unsaved text in DIR and put it back on the next start (Drafts)
+//   --follow-disk      copy files changed outside into windows that are not being edited
+//   --pixel-ratio R    MainTex pixels per unit of screen coordinates (CSS px on the web)
+//   --no-hints         do not show the hints of the operations (the load tag stays)
+//   --no-profile       do not count the load of each line (LoadProfile)
+//   --ime-log          write the steps of the kana-kanji conversion to standard output (Ime)
+//   --caret-log        write where the cursor is to standard output (Lider.CaretViewport)
+//   --test-file FILE   the file a test of lider (lider/tests) opens and edits; lider itself does nothing with it
+// An argument lider does not know, an option without its value, a value lider cannot read, or a second GAME is an error (Error), and lider ends (Lider.OnInit).
+// The fields are read when the class is first used, so a test that runs only part of lider reads them too.
+using System;
+using System.Collections.Generic;
+using Lub;
+
+namespace LiderCore;
+
+public static class Options
+{
+    public static string Game = "";
+    public static string Entry = "";
+    public static string Root = "";
+    public static string Open = "";
+    public static bool Active;
+    public static int Width;
+    public static int Height;
+    public static int Rewind = 600;
+    public static bool AreaSet;
+    public static float AreaX;
+    public static float AreaY;
+    public static float AreaW;
+    public static float AreaH;
+    public static bool InlineDiff;
+    public static string Drafts = "";
+    public static bool FollowDisk;
+    public static float PixelRatio = 1;
+    public static bool Hints = true;
+    public static bool Profile = true;
+    public static bool ImeLog;
+    public static bool CaretLog;
+    public static string TestFile = "";
+    // Why the arguments are not all right, "" when they are (Lider.OnInit ends lider with it).
+    // Last, so that the initializers above have run when it fills them in
+    public static readonly string Error = Parse(App.Args());
+
+    // Reads args into the fields above. "" if they are all right, else why not
+    static string Parse(List<string> args)
+    {
+        for (var i = 0; i < args.Count; i++)
+        {
+            var arg = args[i];
+            if (!arg.StartsWith("--"))
+            {
+                if (Game != "")
+                    return "a second game " + arg;
+                Game = arg;
+            }
+            else if (arg == "--active")
+                Active = true;
+            else if (arg == "--follow-disk")
+                FollowDisk = true;
+            else if (arg == "--no-hints")
+                Hints = false;
+            else if (arg == "--no-profile")
+                Profile = false;
+            else if (arg == "--ime-log")
+                ImeLog = true;
+            else if (arg == "--caret-log")
+                CaretLog = true;
+            else if (i + 1 >= args.Count)
+                return arg == "--entry" || arg == "--root" || arg == "--open" || arg == "--drafts" || arg == "--test-file" || arg == "--size"
+                    || arg == "--rewind" || arg == "--area" || arg == "--diff" || arg == "--pixel-ratio"
+                    ? arg + " needs a value" : "unknown argument " + arg;
+            else
+            {
+                i++;
+                var bad = Value(arg, args[i]);
+                if (bad != "")
+                    return bad;
+            }
+        }
+        return "";
+    }
+
+    // Reads the value of an option that takes one: "" if it is all right, else why not
+    static string Value(string option, string value)
+    {
+        if (option == "--entry")
+            Entry = value;
+        else if (option == "--root")
+            Root = value;
+        else if (option == "--open")
+            Open = value;
+        else if (option == "--drafts")
+            Drafts = value;
+        else if (option == "--test-file")
+            TestFile = value;
+        else if (option == "--size")
+        {
+            var size = value.Split('x');
+            if (size.Length != 2 || !int.TryParse(size[0], out var w) || !int.TryParse(size[1], out var h) || w <= 0 || h <= 0)
+                return "--size " + value + ": give WIDTHxHEIGHT";
+            Width = w;
+            Height = h;
+        }
+        else if (option == "--rewind")
+        {
+            if (!int.TryParse(value, out var frames) || frames < 0)
+                return "--rewind " + value + ": give a number of frames";
+            Rewind = frames;
+        }
+        else if (option == "--area")
+        {
+            var area = value.Split(',');
+            if (area.Length != 4 || !float.TryParse(area[0], out var x) || !float.TryParse(area[1], out var y)
+                || !float.TryParse(area[2], out var w) || !float.TryParse(area[3], out var h))
+                return "--area " + value + ": give X,Y,W,H";
+            AreaSet = true;
+            AreaX = x;
+            AreaY = y;
+            AreaW = w;
+            AreaH = h;
+        }
+        else if (option == "--diff")
+        {
+            if (value != "inline")
+                return "--diff " + value + ": lider knows inline";
+            InlineDiff = true;
+        }
+        else if (option == "--pixel-ratio")
+        {
+            if (!float.TryParse(value, out var ratio) || ratio <= 0)
+                return "--pixel-ratio " + value + ": give a number";
+            PixelRatio = ratio;
+        }
+        else
+            return "unknown argument " + option;
+        return "";
+    }
+}

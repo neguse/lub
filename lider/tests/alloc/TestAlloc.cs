@@ -8,6 +8,7 @@
 // Line numbers are positions in TestAllocProbe.cs, so if lines are added there, update ControlLine, FindLine, and DrawLine.
 using System;
 using Lub;
+using LiderCore;
 
 public static class TestAlloc
 {
@@ -29,7 +30,7 @@ public static class TestAlloc
         var target = Gfx.UseTexture("test_alloc_target", 320, 180, Gfx.PixelFormat.Rgba8, null, 1, new TextureOpts { Target = true });
         if (target == null)
             return;
-        var probe = App.Use("test_alloc_probe", (Environment.GetEnvironmentVariable("LIDER_ROOT") ?? ".") + "/probe/TestAllocProbe.csproj");
+        var probe = App.Use("test_alloc_probe", (Options.Root != "" ? Options.Root : ".") + "/probe/TestAllocProbe.csproj");
         var ok = App.Step(probe, target, dt);
         Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
         Gfx.EndPass();

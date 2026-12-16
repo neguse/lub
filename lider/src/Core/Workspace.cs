@@ -23,9 +23,9 @@ public class Workspace
     // List of image and sound files
     public List<string> AssetFiles = new List<string>();
     // Copies files changed outside into windows that are not being edited (the version formatted after saving on the web)
-    public bool FollowDisk = Environment.GetEnvironmentVariable("LIDER_FOLLOW_DISK") == "1";
+    public bool FollowDisk = Options.FollowDisk;
     // Drafts of unsaved text
-    public Drafts? Drafts = Environment.GetEnvironmentVariable("LIDER_DRAFTS") != null ? new Drafts(Environment.GetEnvironmentVariable("LIDER_DRAFTS")!) : null;
+    public Drafts? Drafts = Options.Drafts != "" ? new Drafts(Options.Drafts) : null;
     // Image or sound file shown on the panel ("" to show none)
     public string ShownAsset = "";
     // Tick rescans every this many seconds to pick up added and deleted files

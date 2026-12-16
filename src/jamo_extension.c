@@ -1,15 +1,14 @@
-/* Exposes the jamo (kana-kanji conversion) session API as a native extension of
- * the tcs VM player (lub_vm) (the functions in src/Jamo.ref.cs). The paths of
- * the dictionary and the learning data are paths of the game. It follows
- * lub's include/lub/lub_vm_extension.h and can be used in 2 ways. The lider
- * player (native/CMakeLists.txt, native and web) links it statically (the entry
- * point is named lub_vm_extension_jamo). lub's stock lub_vm loads src/Jamo.so
- * built by scripts/build-native.sh. The web (emscripten) does not use threads,
- * so Preload does nothing and Open loads the dictionary on the spot. There is
- * one engine and one session per process. The jamo session holds the IME state
- * (kana input, conversion, candidates, segment resizing, learning), and this
- * file only passes it through. Segment and candidate indices and positions
- * within the preedit start at 0. */
+/* Exposes the jamo (third_party/jamo, kana-kanji conversion) session API as a
+ * native extension of the tcs VM player (the functions in lider's
+ * src/Jamo.ref.cs). lub links it into the players that carry lider and
+ * registers it for lub edit (src/main.c, lub_editor in CMakeLists.txt; the
+ * entry point is renamed lub_vm_extension_jamo). The paths of the dictionary
+ * and the learning data are paths of the game. The web (emscripten) does not
+ * use threads, so Preload does nothing and Open loads the dictionary on the
+ * spot. There is one engine and one session per process. The jamo session
+ * holds the IME state (kana input, conversion, candidates, segment resizing,
+ * learning), and this file only passes it through. Segment and candidate
+ * indices and positions within the preedit start at 0. */
 #include <lub/lub_vm_extension.h>
 #include <stdlib.h>
 #include <string.h>

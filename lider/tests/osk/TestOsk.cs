@@ -44,7 +44,7 @@ public static class TestOsk
         frames++;
         var w = Lider.Work!;
         if (frames == 2)
-            w.FocusOn(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!);
+            w.FocusOn(Options.TestFile);
         if (frames < 6)
             return;
         waited += dt;

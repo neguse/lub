@@ -43,7 +43,7 @@ public static class TestGameOnly
         var w = Lider.Work!;
         var backdrop = Lider.Screens[0];
         if (frames == 2)
-            w.FocusOn(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!);
+            w.FocusOn(Options.TestFile);
         if (frames < 6)
             return;
         waited += dt;

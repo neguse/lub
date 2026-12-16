@@ -77,7 +77,7 @@ public static class TestInspector
             if (failed)
                 return;
             // Pressing → jumps to the declaration
-            w.FocusOn(Environment.GetEnvironmentVariable("LIDER_ROOT") + "/Target.cs");
+            w.FocusOn(Options.Root + "/Target.cs");
             var before = w.Focus;
             Press(w, view, tree.Rows.IndexOf(Row(tree, "Busy.Tick()")!), 1 - 0.5f * 32 / InspectView.PxW);
             Check(w.Focus != before && w.Focus!.Path.EndsWith("game/Game.cs") && w.Focus.Text(w.Focus.Line).Contains("void Tick"), "pressing → did not jump to the method");

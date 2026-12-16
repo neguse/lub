@@ -56,7 +56,7 @@ public static class TestCreate
             return;
         ran = true;
         var search = Lider.Search;
-        w.FocusOn(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!);
+        w.FocusOn(Options.TestFile);
 
         Check(!Offers(w, "Target"), "offered a file that exists");
         Check(!Offers(w, "a b"), "offered a name with a space");

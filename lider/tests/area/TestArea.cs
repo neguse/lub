@@ -1,4 +1,4 @@
-// In non-XR, the display area where the inspector and the focused panel are placed (Lider.SetArea, LIDER_AREA).
+// In non-XR, the display area where the inspector and the focused panel are placed (Lider.SetArea, --area).
 //   - The panel and the inspector fit inside the area; the panel's right edge is at the area's right edge, and the inspector is lined up to the left of the panel
 //   - It also fits vertically in the area
 //   - Even while there is no panel, the inspector is at the area's left edge
@@ -68,7 +68,7 @@ public static class TestArea
         {
             var alone = Lider.BoardViewport();
             Check(Near(alone.X, X), "without a window, the inspector's left edge is at " + alone.X + ", want " + X);
-            w.FocusOn(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!);
+            w.FocusOn(Options.TestFile);
             waited = 0;
             return;
         }

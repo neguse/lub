@@ -51,7 +51,7 @@ public static class TestAsset
         var board = Lider.AssetBoard;
         if (stage == 0)
         {
-            w.FocusOn(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!);
+            w.FocusOn(Options.TestFile);
             w.Rescan();
             s.Open(w);
             s.Type(w, "pic");

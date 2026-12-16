@@ -1,4 +1,4 @@
-// Display position of the cursor in the focused panel (Lider.CaretViewport; also written to standard output if LIDER_CARET_LOG=1).
+// Display position of the cursor in the focused panel (Lider.CaretViewport; also written to standard output with --caret-log).
 //   - It is inside the display, and its height is about the line height
 //   - Moving it down 1 line moves it down by the line height, at the same x
 using System;
@@ -51,7 +51,7 @@ public static class TestCaret
         if (frames == 2)
         {
             waited = 0;
-            w.FocusOn(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!);
+            w.FocusOn(Options.TestFile);
             w.Focus!.MoveTo(3, 4);
         }
         // Wait until the panel opens and stops (2 seconds)

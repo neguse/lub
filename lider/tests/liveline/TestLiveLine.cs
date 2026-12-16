@@ -103,7 +103,7 @@ public static class TestLiveLine
     {
         var text = new MonoText("test_liveline_mono", "data/UDEVGothic-Regular.ttf", 15);
         Document.Boot(text.CellW, text.LineH);
-        var doc = Document.Open(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!)!;
+        var doc = Document.Open(Options.TestFile)!;
         // Lines 8 and 9 (1-based) of the live version are Hp = 1 and Hp = 2
         var log = new TraceLog();
         log.Take();

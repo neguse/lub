@@ -162,7 +162,7 @@ typedef struct FileProject {
   int count;
 } FileProject;
 
-// cs-lib as a zip of stored entries (cmake/CsLibPack.cmake)
+// cs-lib as a zip of stored entries (cmake/Pack.cmake)
 extern const unsigned char lub_cs_lib_pack[];
 extern const size_t lub_cs_lib_pack_size;
 

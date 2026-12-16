@@ -4,8 +4,8 @@
 // one request of src/tcs/Cli/Sessions.cs and returns its reply.
 // The module and batch paths of an open request are paths of the game
 // (src/files.h), and the compiler writes where they really are.
-// A player that links lub_compiler registers it as a statically linked
-// extension (lider/native/main.c).
+// lub registers it as a statically linked extension for lub edit (src/main.c),
+// with lub_compiler linked.
 #include "tcs_compiler.h"
 #include "watchdog.h"
 #include <SDL3/SDL.h>

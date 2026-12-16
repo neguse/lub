@@ -58,7 +58,7 @@ public class LoadProfile
     // Number of frames GC pauses are remembered for
     const int StopFrames = 600;
 
-    public bool Enabled;
+    public bool Enabled = true;
     // Resource selected in the list
     public int Metric;
     // Whether the load list is shown (window labels also show numbers; Lider sets it every frame)
@@ -72,11 +72,6 @@ public class LoadProfile
     // lider path → load path (as in TraceLog, paths written differently are the same file if their tails match)
     Dictionary<string, string> alias = new Dictionary<string, string>();
 
-    // Does not count if LIDER_PROFILE=0
-    public LoadProfile()
-    {
-        Enabled = Environment.GetEnvironmentVariable("LIDER_PROFILE") != "0";
-    }
 
     // Level for time (CPU and GPU)
     public static int MsLevel(float ms)

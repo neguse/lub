@@ -12,21 +12,19 @@ ng() { echo "NG   $*"; bad=1; }
 
 if [ -x "$lub" ]; then
   ok "lub: $lub"
-  # The C side, tcs (src/tcs, converted to C into lub) and cs-lib (embedded in lub; --mount cs-lib=cs-lib reads it from disk) make lub stale
-  stale="$(find "$repo/src" "$repo/include" "$repo/CMakeLists.txt" "$repo/cmake" "$repo/cs-lib" -type f -newer "$lub" \
-    \( -name '*.c' -o -name '*.h' -o -name '*.cpp' -o -name 'CMakeLists.txt' -o -name '*.cmake' -o -path "$repo/src/tcs/*.cs" -o -path "$repo/cs-lib/*.cs" \) \
-    -not -path '*/bin/*' -not -path '*/obj/*' -print -quit 2>/dev/null)"
+  # The C side, tcs (src/tcs, converted to C into lub), cs-lib (embedded in lub; --mount cs-lib=cs-lib reads it from disk)
+  # and lider (embedded in lub for lub edit; --mount lider=lider/src reads it from disk) make lub stale
+  stale="$(find "$repo/src" "$repo/include" "$repo/CMakeLists.txt" "$repo/cmake" "$repo/cs-lib" "$repo/lider/src" -type f -newer "$lub" \
+    \( -name '*.c' -o -name '*.h' -o -name '*.cpp' -o -name 'CMakeLists.txt' -o -name '*.cmake' -o -path "$repo/src/tcs/*.cs" -o -path "$repo/cs-lib/*.cs" \
+    -o -path "$repo/lider/src/*.cs" \) -not -path '*/bin/*' -not -path '*/obj/*' -not -path '*/.lub/*' -print -quit 2>/dev/null)"
   if [ -n "$stale" ]; then ng "lub is older than $stale (run scripts/build-release.sh)"; else ok "lub is newer than its sources"; fi
   if "$lub" --help 2>&1 | grep -- '--virtual' >/dev/null; then ok "lub has --virtual"; else ng "lub --help has no --virtual"; fi
 else
   ng "no $lub (run scripts/build-release.sh)"
 fi
 
-# Only features/lider.md runs it; it links lub statically, so a lider player older than lub misses lub's changes
-lider="$repo/lider/build/player/lider_player"
-if [ -x "$lider" ] && [ -x "$lub" ]; then
-  if [ "$lider" -ot "$lub" ]; then echo "warn lider player is older than lub (for features/lider.md, run lider/scripts/build-player.sh)"; else ok "lider player: $lider"; fi
-fi
+# Only features/lider.md needs it: lub edit reads lider's kana-kanji dictionary from lider/data next to lub's directory
+if [ -f "$repo/lider/data/mozc.dict" ]; then ok "lider's dictionary: $repo/lider/data/mozc.dict"; else echo "warn no lider/data/mozc.dict (lub edit converts no kana; lider/scripts/build-dict.sh data makes it)"; fi
 
 case "$backend" in
   *:lavapipe)

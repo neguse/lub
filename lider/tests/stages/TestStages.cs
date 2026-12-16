@@ -50,7 +50,7 @@ public static class TestStages
             return;
         frames++;
         var w = Lider.Work!;
-        var path = Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!;
+        var path = Options.TestFile;
         if (frames == 2)
             w.FocusOn(path);
         if (frames < 6)

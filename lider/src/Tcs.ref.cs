@@ -1,5 +1,5 @@
 // Declarations of the tcs compiler (not compiled; passed with tcs's --ref).
-// The implementation is lub's src/tcs_extension.c, which the lider player links and registers (native/main.c, native and web).
+// The implementation is lub's src/tcs_extension.c, which lub registers for lub edit (src/main.c, native and web).
 // The request format is in lub's src/tcs/Cli/Sessions.cs.
 // lider uses it as in src/Core/TcsSession.cs.
 public static class Tcs

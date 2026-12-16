@@ -96,6 +96,7 @@ static void print_usage(void) {
   SDL_Log("usage: lub <Entry>.csproj|<Entry>.tcsb|<sample> [options] "
           "[-- args...]\n"
           "       lub check <Entry>.csproj\n"
+          "       lub edit [<Game>.csproj] [options] [-- lider's arguments]\n"
           "       lub export <web|linux|windows|macos|ios|android> <entry> "
           "-o <dir>\n"
           "\n"
@@ -134,7 +135,9 @@ static void print_usage(void) {
           "  --mount PREFIX=DIR         serve the game's paths under PREFIX "
           "from DIR\n"
           "                             (--mount cs-lib=cs-lib: edit cs-lib "
-          "with hot reload)\n"
+          "with hot reload;\n"
+          "                             lub edit --mount lider=lider/src: "
+          "edit lider)\n"
           "  --virtual                  a run for a program to drive: the "
           "switches below,\n"
           "                             each unless the command line gives it "
@@ -184,6 +187,18 @@ static void print_usage(void) {
           virtual_, WATCHDOG_SECONDS);
 }
 
+#ifdef LUB_EDITOR
+// lider, which `lub edit` runs (src/vm_player.c): its pack (cmake/Pack.cmake),
+// the kana-kanji conversion (src/jamo_extension.c) and the tcs compiler
+// (src/tcs_extension.c) it calls
+extern const unsigned char lub_lider_pack[];
+extern const size_t lub_lider_pack_size;
+bool lub_vm_extension_jamo(const LubVmExtensionApi *api, TvmVm *vm);
+bool lub_vm_extension_tcs(const LubVmExtensionApi *api, TvmVm *vm);
+static const LubVmExtensionFn k_editor_extensions[] = {lub_vm_extension_jamo,
+                                                       lub_vm_extension_tcs};
+#endif
+
 SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
   (void)appstate;
 
@@ -217,6 +232,20 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
     return vm_project_check(argv[2]) ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
   }
 #endif
+  if (argc > 1 && strcmp(argv[1], "edit") == 0) {
+#ifdef LUB_EDITOR
+    static LubVmEditor editor;
+    static LubVmConfig config;
+    editor =
+        (LubVmEditor){lub_lider_pack, lub_lider_pack_size, k_editor_extensions,
+                      (int)SDL_arraysize(k_editor_extensions)};
+    config = (LubVmConfig){NULL, 0, &editor};
+    return lub_vm_app_init(argc, argv, &config);
+#else
+    SDL_Log("lub edit: this lub has no editor (it cannot compile)");
+    return SDL_APP_FAILURE;
+#endif
+  }
   if (!resolve_entry(&argc, &argv)) {
     print_usage();
     return SDL_APP_FAILURE;

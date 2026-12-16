@@ -44,10 +44,10 @@ public static class TestDrafts
             return;
         ran = true;
         var w = Lider.Work!;
-        var path = Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!;
+        var path = Options.TestFile;
         var dir = w.Root + "/.drafts";
         var draft = dir + "/Target.cs";
-        Check(w.Drafts == null, "drafts without LIDER_DRAFTS");
+        Check(w.Drafts == null, "drafts without --drafts");
         w.Drafts = new Drafts(dir);
         w.Drafts.Restore(w);
 

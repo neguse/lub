@@ -54,7 +54,7 @@ public static class TestSearch
         if (frames == 1)
         {
             ScanDeclarations();
-            w.FocusOn(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!);
+            w.FocusOn(Options.TestFile);
             Lider.Search.Open(w);
             return;
         }
@@ -142,7 +142,7 @@ public static class TestSearch
         Check(w.Focus!.Line == line, "going back with no history moved the cursor");
 
         Check(Search.WordAt("foo.Bar(x)", 5) == "Bar" && Search.WordAt("foo.Bar(x)", 7) == "Bar" && Search.WordAt("a  b", 2) == "", "the word at the cursor");
-        w.FocusOn(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!);
+        w.FocusOn(Options.TestFile);
         w.Focus!.MoveTo(1, 22);
         s.Jump(w);
         Check(!s.Shown && w.Focus!.Line == 1, "F12 on a type did not jump to its one declaration");

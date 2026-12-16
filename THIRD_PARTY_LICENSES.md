@@ -27,7 +27,7 @@ lub bundles or links the following third-party components.
 | slang-wasm | web/public/slang/slang-wasm.{js,wasm} | Apache-2.0 WITH LLVM-exception | https://github.com/shader-slang/slang/releases |
 | DirectX Shader Compiler (Windows の dxcompiler.dll) | third_party/slang/bin/dxcompiler.dll | NCSA (LLVM) ほか。zip の LICENSE-LLVM.txt、LICENSE-MIT.txt、LICENSE-MS.txt (third_party/slang/bin/dxc-LICENSE-*.txt に写す) | https://github.com/microsoft/DirectXShaderCompiler/releases |
 | DirectX 12 Agility SDK (Windows の D3D12Core.dll) | third_party/d3d12agility/ | Microsoft の再配布できる license (package の LICENSE.txt) | https://www.nuget.org/packages/Microsoft.Direct3D.D3D12 |
-| mozc dictionary_oss (lider のかな漢字変換の辞書。release の一式の lider/data/mozc.dict) | lider/src/data/mozc.dict (lider/scripts/build-dict.sh が作る) | IPAdic license + BSD-3-Clause (mozc) + 沖縄辞書 (public domain)。mozc-README.txt と mozc-LICENSE.txt を辞書の隣に置く | https://github.com/google/mozc |
+| mozc dictionary_oss (lider のかな漢字変換の辞書。release の一式の lider/data/mozc.dict) | lider/data/mozc.dict (lider/scripts/build-dict.sh が作る) | IPAdic license + BSD-3-Clause (mozc) + 沖縄辞書 (public domain)。mozc-README.txt と mozc-LICENSE.txt を辞書の隣に置く | https://github.com/google/mozc |
 
 ## Git submodules (source build)
 
@@ -38,7 +38,7 @@ lub bundles or links the following third-party components.
 | Box3D c49bcc6 (v0.1.0 の 54 commit 後) | third_party/box3d/ | MIT | https://github.com/erincatto/box3d |
 | OpenXR SDK 1.1.63 | third_party/openxr/ | Apache-2.0 / MIT | https://github.com/KhronosGroup/OpenXR-SDK |
 | JsonCpp (OpenXR loader) | third_party/openxr/src/external/jsoncpp/ | MIT | https://github.com/open-source-parsers/jsoncpp |
-| jamo (lider の player のかな漢字変換) | third_party/jamo/ | MIT | https://github.com/neguse/jamo |
+| jamo (lider のかな漢字変換。lub に link する) | third_party/jamo/ | MIT | https://github.com/neguse/jamo |
 
 ## Ported behavior
 
@@ -53,7 +53,7 @@ lub bundles or links the following third-party components.
 | Box.glb | samples/data/08_box.glb | CC0 (Public Domain) | https://github.com/KhronosGroup/glTF-Sample-Assets |
 | Sponza | samples/14_sponza/data/Sponza/ | Cryengine Limited License Agreement | https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Sponza |
 | M PLUS 1p Regular (kana+ASCII subset) | samples/2[1-5]_*/data/fonts/MPLUS1p-subset.ttf, tests/cs/data/fonts/MPLUS1p-subset.ttf, tests/vm/alloc/child/data/fonts/MPLUS1p-subset.ttf | OFL-1.1 (MPLUS1p-OFL.txt beside each copy) | https://github.com/google/fonts/tree/main/ofl/mplus1p |
-| UDEV Gothic 2.2.0 (Regular) | lider/src/data/UDEVGothic-Regular.ttf | OFL-1.1 (lider/src/data/UDEVGothic-LICENSE.txt。元にした BIZ UDGothic と JetBrains Mono は UDEVGothic-LICENSE_BIZUDGothic.txt と UDEVGothic-LICENSE_JetBrainsMono.txt) | https://github.com/yuru7/udev-gothic |
+| UDEV Gothic 2.2.0 (Regular。lider の font。lub に埋め込む。release の一式では license を third_party/udev-gothic/ に置く) | lider/src/data/UDEVGothic-Regular.ttf | OFL-1.1 (lider/src/data/UDEVGothic-LICENSE.txt。元にした BIZ UDGothic と JetBrains Mono は UDEVGothic-LICENSE_BIZUDGothic.txt と UDEVGothic-LICENSE_JetBrainsMono.txt) | https://github.com/yuru7/udev-gothic |
 
 ## Client-side C# formatter (web site)
 

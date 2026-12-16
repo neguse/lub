@@ -55,7 +55,7 @@ public static class TestReopen
         switch (stage)
         {
             case 0:
-                file = Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!;
+                file = Options.TestFile;
                 w.FocusOn(file);
                 waitUntil = frames + 10;
                 break;

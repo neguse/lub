@@ -51,7 +51,7 @@ public static class TestDiffSide
         frames++;
         var w = Lider.Work!;
         if (frames == 2)
-            w.FocusOn(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!);
+            w.FocusOn(Options.TestFile);
         // After lider places the window, advance 1 second until the window finishes expanding (do not rely on the progress made by the heavy frame that opened it)
         if (frames == 4)
             Settle(w);

@@ -75,7 +75,7 @@ public static class TestCompare
             var draft = Count(DraftGame.Ref);
             var saved = Count(GameApp.Ref);
             Check(draft >= 30 && draft == saved, "the draft is not in step with the saved version: draft " + draft + ", saved " + saved + " (copied at " + copiedAt + ")");
-            w.FocusOn(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!);
+            w.FocusOn(Options.TestFile);
             doc = w.Focus;
             Replace("return 1;", "1", "100");
             stage = 3;
@@ -94,7 +94,7 @@ public static class TestCompare
             Check(saved > 0 && saved < 20, "the saved version should keep its speed: " + saved + " in 10 frames");
             Check(draft >= 500, "the draft should run the unsaved edit: " + draft + " in 10 frames");
             Check(doc!.Dirty, "the edit should stay unsaved");
-            Io.LoadText(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!, out var disk, out _, out _, out _);
+            Io.LoadText(Options.TestFile, out var disk, out _, out _, out _);
             Check(disk != null && disk.Contains("return 1;"), "the file on disk changed");
             Check(DraftGame.Label() == "編集中", "label " + DraftGame.Label());
             Replace("return 100;", "100", "100 +");

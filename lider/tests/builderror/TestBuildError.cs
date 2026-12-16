@@ -61,7 +61,7 @@ public static class TestBuildError
         Check(waited < 60, "stage " + stage + " did not finish in 60 seconds (" + w.Errors.Count + " errors, " + Lider.Reloads + " reloads)");
         if (stage == 0)
         {
-            w.FocusOn(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!);
+            w.FocusOn(Options.TestFile);
             doc = w.Focus!;
             line = IndexOf(doc.Lines(), "return 1;");
             reloads = Lider.Reloads;

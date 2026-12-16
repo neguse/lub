@@ -61,7 +61,7 @@ public static class TestState
             // It goes back to the recorded point and keeps running from there (about 3 frames after restoring)
             Back("after loading");
             // After recording, add a field to the class and save
-            w.FocusOn(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!);
+            w.FocusOn(Options.TestFile);
             var doc = w.Focus!;
             Check(doc.Find("public int A = 5;"), "no field to edit");
             doc.Type("public int B = 7;\n    ");

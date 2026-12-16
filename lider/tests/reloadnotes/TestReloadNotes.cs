@@ -61,7 +61,7 @@ public static class TestReloadNotes
         Check(waited < 60, "stage " + stage + " did not finish in 60 seconds (" + w.InitChanged.Count + " notes, " + Lider.Reloads + " reloads)");
         if (stage == 0)
         {
-            w.FocusOn(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!);
+            w.FocusOn(Options.TestFile);
             doc = w.Focus!;
             Lider.Search.Refresh(w);
             Replace("Hp = 40", "40", "100");

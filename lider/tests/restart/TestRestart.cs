@@ -35,7 +35,7 @@ public static class TestRestart
         frames++;
         var w = Lider.Work!;
         if (frames == 1)
-            w.FocusOn(Environment.GetEnvironmentVariable("LIDER_ROOT") + "/TestRestart.cs");
+            w.FocusOn(Options.Root + "/TestRestart.cs");
         if (!pressed && Count() >= 30)
         {
             before = Count();

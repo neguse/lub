@@ -15,8 +15,11 @@ TinyC# で書いたゲームコードは、同じソースのまま 3 つの実�
 ```sh
 lub <Entry>.csproj|<Entry>.tcsb [options] [-- <ゲームの引数>...]
 lub check <Entry>.csproj
+lub edit [<Entry>.csproj] [options] [-- <lider の引数>...]
 lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>
 ```
+
+`lub edit` はゲームを専用エディタ (lider) で開く (下の「lider で開く」)。
 
 | オプション / 環境変数 | 内容 |
 | --- | --- |
@@ -53,6 +56,20 @@ tcs C の実行ファイルと `.NET` の `App.Run` も、受けるオプショ�
 - tcs C の実行ファイルは、`--entry`、`--extension`、`--readback-fixed-latency` のほかを受ける。build をしないので、`--state-dir` に置くのはセーブだけ。
 - `.NET` の `App.Run` は、`--backend`、`--fixed-dt`、`--capture`、`--capture-frame`、`--digest`、`--readback-fixed-latency`、`--headless`、`--state-dir` (セーブだけ)、`--mount` を受ける。命令で動かす口 (`--control`) が無いので `--virtual` と `--window` も無く、コールバックの時間を見ないので `--debug` も無い。
 - Web の player は `--state-dir` と `--virtual` を受けない。セーブは page の IndexedDB に置き、build もせず、page が見せるので窓を隠せない。
+
+### lider で開く (`lub edit`)
+
+`lub edit Game.csproj` は、ゲームを動かしたままコードを書き直すエディタ (lider) でゲームを開く。
+lider は lub に入っている。`lub Game.csproj` と同じく、`Game.csproj` は lub を起動した directory から引き、どこから起動してもよい。
+
+- lider から見て `work/` はゲームの directory。ゲームを渡さない `lub edit` では、lub を起動した directory。
+- lider の、利用者ごとの data (key の割り当て、かな漢字変換の学習) は `liderdata/` で、その場所は `AppData` の mount と同じに lub が決める (`<app>` は `lider`)。`--state-dir` (と `--virtual`) を付けると、その中に置く。
+- かな漢字変換の辞書 (`mozc.dict`) は lub に入っておらず、lub の実行ファイルの directory の隣の `lider/data/` (配布の一式の `lub/lider/data/`) から `dict/` として読む。無ければ、かな漢字変換 (Ctrl+Space) は使えない。
+- lider が開いたゲームは、`lub Game.csproj` と同じく、`Game.csproj` が宣言した mount を持つ (「ファイルとアセット」の「mount」)。
+- `--mount work=<dir>`、`--mount liderdata=<dir>`、`--mount dict=<dir>` は、それぞれに別の directory を渡す。
+- `--mount lider=<dir>` は、lub に入った lider の代わりに `<dir>` の lider を動かす。`<dir>` が lider の source (`lider/src`) なら、lub は lider をゲームと同じに build し、lider の C# を保存すると lider に hot reload する。lub が動かすのは `<dir>` の一番上の `.tcsb`、無ければ `.csproj`。
+- `--` より後ろは lider の引数 (`lub edit Game.csproj -- --active --open work/Game.cs`)。lider が受ける引数は `lider/src/Core/Options.cs` の先頭にある。
+- ほかのオプション (`--virtual`、`--backend`、`--state-dir` など) は `lub Game.csproj` と同じ。
 
 ### 描く backend と device を選ぶ (`--backend`)
 

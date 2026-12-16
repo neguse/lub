@@ -5,12 +5,13 @@
 `lub` は以下の要素で構成される:
 
 - `liblub` (ライブラリ): `Lub API` の C/C++ 実装ライブラリ (描画・物理・音・入力・IO・グラフィックスバックエンド)
-- `player` (ライブラリ `lub_vm_player`): `liblub` と `tcs VM` でバイトコード (`.tcsb`) を動かす最小限の実行ライブラリ。`lub` CLI・`lider-player`・Web (`lub.wasm`)・外部 CMake プロジェクト (`find_package(lub)`) がリンクして使う
-- `lub` CLI (実行ファイル): プレイヤーの起動と `check` / `export` を持つコマンドライン入口
+- `player` (ライブラリ `lub_vm_player`): `liblub` と `tcs VM` でバイトコード (`.tcsb`) を動かす最小限の実行ライブラリ。`lub` CLI・Web (`lub.wasm`)・外部 CMake プロジェクト (`find_package(lub)`) がリンクして使う
+- `lub` CLI (実行ファイル): プレイヤーの起動と `check` / `edit` / `export` を持つコマンドライン入口
 - `lub_compiler` (ライブラリ): C にした tcs。desktop の `player` は、これを 1 つの thread で動かして `.csproj` を build する。Web・iOS・Android の player は持たない
 - `tcs`: TinyC# コンパイラ (`tcs vm` / `tcs c`) と VM
-- `Lub API` / `Lubx API`: API 定義の正本 (`cs-lib/lub_stub.cs`) と C# 便利層 (`cs-lib/`)。lub の build が cs-lib を stored の zip にして `liblub` に埋め込み、ゲームの path の `cs-lib/...` はそこから読む (`src/files.h`、`cmake/CsLibPack.cmake`)
-- `lider` / `web`: ホットリロード対応の専用エディタ (`lider-player` 上で動く TinyC# アプリ) と Web 配信ページ
+- `Lub API` / `Lubx API`: API 定義の正本 (`cs-lib/lub_stub.cs`) と C# 便利層 (`cs-lib/`)。lub の build が cs-lib を stored の zip にして `liblub` に埋め込み、ゲームの path の `cs-lib/...` はそこから読む (`src/files.h`、`cmake/Pack.cmake`)
+- `lider` / `web`: ホットリロード対応の専用エディタ (lub の上で動く TinyC# アプリ。`lub edit` で動く) と Web 配信ページ
+- `lub_editor` (ライブラリ): `lub edit` が動かす lider。lider の bytecode・`.csproj`・font を stored の zip にしたもの (`cmake/Pack.cmake`) と、lider が呼ぶかな漢字変換 (`third_party/jamo`、Rust、`src/jamo_extension.c`)。desktop の `lub` と Web のエディタ (`lub_edit`) だけがリンクする
 
 ### 実行モード
 
@@ -106,6 +107,7 @@ flowchart LR
     - C11 / C++17 対応コンパイラ (GCC / Clang / MSVC)
     - .NET SDK (lub の build は、組み込む tcs を .NET の tcs で C にする)
         - [dotnetup](https://learn.microsoft.com/dotnet/core/tools/dotnetup) `dotnetup sdk install`
+    - Rust (cargo。lub の build は、lider のかな漢字変換 `third_party/jamo` を cargo で build する)
     - bash
 - Windows
     - clang-cl (Visual Studio の「C++ Clang tools」か LLVM)。C にした tcs は GNU C の文の式を使い、MSVC の cl では compile できないので、その 1 つの file だけを clang-cl で compile する
@@ -182,7 +184,7 @@ tcs の program fuzz は `--name '^tcs.fuzz.programs$' --fuzz-count 500 --fuzz-s
 
 ランナーは bash の script を起動しない。tcs の呼び出し、生成物の比較は全部 C# で持つ。
 ランナーはゲームを `--headless` と `--backend <組>` を付けて動かす。命令で動かすゲームは `--virtual` と `--backend <組>` で動かす。窓も display も使わず、どの組で描いたかはログに出るコマンド行でわかる。組はランナーの `--backend` (繰り返せる) で選ぶ。付けなければ、その OS で CI が使う組 (Linux は `sdlgpu:lavapipe` と `vulkan:lavapipe`、Windows は `d3d12:warp`、macOS は `metal`) で描く。1 本だけ同じように動かすときは `./build-release-linux/lub <args> --headless --backend sdlgpu:lavapipe` とする。
-lider の player (`lider/scripts/build-player.sh`)、C の tcs (`scripts/build-tcs-native.sh`)、C の lub-gen (`scripts/build-lub-gen.sh`) も、lub の build と同じく先に作っておく。
+C の tcs (`scripts/build-tcs-native.sh`)、C の lub-gen (`scripts/build-lub-gen.sh`) も、lub の build と同じく先に作っておく。lider のテストのかな漢字変換は、辞書 (`lider/scripts/build-dict.sh lider/data`) を使う。
 iOS の simulator のテストはランナーの `--label ios` (macOS で、`scripts/build-ios.sh` の後に走らせる)。browser の page のテスト (`--label web`、`web-site`、`web-export`、`web-tcs`) は `-p:Web=true` を付けて build する (`web/README.md`)。Linux と web をまとめて回すのは `scripts/pre-push.sh`。
 配布の kit (`scripts/package-release.sh` の出力) のテストはランナーの `--label kit --kit <lub-<target>.tar.gz か .zip>`。kit だけを展開した所で、template のゲームを export、check、.NET 実行、lider で開いて動かす。
 
@@ -218,3 +220,8 @@ API の正本は `cs-lib/lub_stub.cs` (`tools/lub-gen/Tool.cs` に規則と生�
 
 lub は build したときの cs-lib を埋め込んで持つ。
 cs-lib を直している間は、repository の root から `lub <Entry>.csproj --mount cs-lib=cs-lib` で起動すると、lub は disk の `cs-lib/` で build し、保存のたびに hot reload する。
+
+## lider を直す
+
+lub は build したときの lider を埋め込んで持つ (`lub_editor`)。
+lider を直している間は、repository の root から `lub edit <Game>.csproj --mount lider=lider/src` で起動すると、lub は disk の `lider/src` で lider を build し、lider の C# を保存するたびに lider に hot reload する。

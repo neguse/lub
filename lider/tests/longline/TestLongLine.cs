@@ -54,7 +54,7 @@ public static class TestLongLine
         if (frames == 2)
         {
             waited = 0;
-            w.FocusOn(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!);
+            w.FocusOn(Options.TestFile);
             w.Focus!.MoveTo(LongLine, 0);
             return;
         }

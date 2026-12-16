@@ -18,7 +18,7 @@ public class InspectView
     // Pixel density is the same as the code panels (PanelView), so text shows at the same size
     const int BasePxW = 520;
     const float BaseW = PanelView.BaseW * BasePxW / PanelView.BasePxW;
-    // Board size (px). Default 520 x 624; changed by SetSize (LIDER_AREA)
+    // Board size (px). Default 520 x 624; changed by SetSize (--area)
     public static int PxW = BasePxW;
     public static int PxH = 624;
     public static float W => BaseW * PxW / BasePxW;

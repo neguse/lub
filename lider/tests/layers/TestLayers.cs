@@ -47,7 +47,7 @@ public static class TestLayers
         Lider.FocusGame();
         var text = new MonoText("test_layers_mono", "data/UDEVGothic-Regular.ttf", 15);
         Document.Boot(text.CellW, text.LineH);
-        var doc = Document.Open(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!)!;
+        var doc = Document.Open(Options.TestFile)!;
         var log = new TraceLog();
         var panel = new PanelView("test_layers", doc.Id);
         panel.Prepare(doc, text, log);

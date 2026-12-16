@@ -136,7 +136,7 @@ public static class TestFields
         else if (stage == 3 && Waited(2))
         {
             Check(Mote5() == "" && Marks() == "7:" + Tag(0) + " " + Tag(1), "the selection moved to another instance: " + Mote5() + " " + Marks());
-            Lider.Work!.FocusOn(Environment.GetEnvironmentVariable("LIDER_ROOT") + "/game/Game.cs");
+            Lider.Work!.FocusOn(Options.Root + "/game/Game.cs");
             Next();
             seenAt = frames;
         }

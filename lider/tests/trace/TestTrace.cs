@@ -139,8 +139,8 @@ public static class TestTrace
         Check(TraceLog.Match("/r/src/Foo.cs", new List<string> { "Foo.cs", "src/Foo.cs" }) == "src/Foo.cs", "Match did not prefer the longest match");
 
         var w = Lider.Work;
-        var root = Environment.GetEnvironmentVariable("LIDER_ROOT");
-        Check(w != null && root != null, "LIDER_ROOT or the workspace is missing");
+        var root = Options.Root;
+        Check(w != null && root != "", "--root or the workspace is missing");
         if (failed)
             return;
         Io.SaveText(root + "/p/Same.cs", "// p\n");

@@ -433,7 +433,7 @@ public class PanelView
         var lh = EditorHost.LineHeight(View);
         if (lh <= 0 || top < 0 || top + lh > PxH || x < 0 || x > PxW)
             return;
-        // Top and bottom ends of the cursor (what the off-screen recording tool looks at; LIDER_CARET_LOG)
+        // Top and bottom ends of the cursor (what the off-screen recording tool looks at; --caret-log)
         CaretTop = Space.At(AngleAt(angle, scale, x), YAt(y, scale, top), Space.R);
         CaretBottom = Space.At(AngleAt(angle, scale, x), YAt(y, scale, top + lh), Space.R);
         CaretDrawn = true;

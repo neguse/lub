@@ -62,9 +62,9 @@ public static class TestGrab
 
     static void Curved()
     {
-        var target = Environment.GetEnvironmentVariable("LIDER_TEST_FILE");
+        var target = Options.TestFile;
         var w = Lider.Work;
-        Check(target != null && w != null, "LIDER_TEST_FILE or the workspace is missing");
+        Check(target != "" && w != null, "--test-file or the workspace is missing");
         if (failed)
             return;
         // Put the inspector away so the window is placed in the middle of the screen

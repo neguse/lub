@@ -68,9 +68,9 @@ public static class TestWindows
         if (ran)
             return;
         ran = true;
-        var target = Environment.GetEnvironmentVariable("LIDER_TEST_FILE");
+        var target = Options.TestFile;
         var w = Lider.Work;
-        Check(target != null && w != null, "LIDER_TEST_FILE or the workspace is missing");
+        Check(target != "" && w != null, "--test-file or the workspace is missing");
         if (failed)
             return;
         var second = target!.Replace("Target.cs", "Second.cs");

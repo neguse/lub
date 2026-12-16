@@ -36,7 +36,7 @@ public class Document
     public static bool Booted;
 
     // Starts the editor core (from the second call on, only changes the column width and line height).
-    // Starts loading the kana-kanji conversion dictionary (data/mozc.dict of lider's project) in the background
+    // Starts loading the kana-kanji conversion dictionary (dict/mozc.dict: the mount lub edit gives) in the background
     public static void Boot(float cellW, float lineH)
     {
         var err = EditorHost.Init(cellW, lineH);
@@ -45,7 +45,7 @@ public class Document
         if (Booted)
             return;
         Booted = true;
-        EditorHost.ImeDict("data/mozc.dict");
+        EditorHost.ImeDict("dict/mozc.dict");
     }
 
     // The doc for a view (id) the editor opened. The path of an unnamed doc is ""
