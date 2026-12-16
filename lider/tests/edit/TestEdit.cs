@@ -88,9 +88,9 @@ public static class TestEdit
 
     static void Edit()
     {
-        var path = Environment.GetEnvironmentVariable("LIDER_TEST_FILE");
+        var path = Options.TestFile;
         var w = Lider.Work;
-        Check(path != null && w != null, "LIDER_TEST_FILE or the workspace is missing");
+        Check(path != "" && w != null, "--test-file or the workspace is missing");
         Check(w!.Files.Contains(path!), "the workspace does not list " + path);
         w.FocusOn(path!);
         var doc = w.Focus;
@@ -111,7 +111,7 @@ public static class TestEdit
         countAt = Game("Count");
         Check(countAt > 0, "cannot read the game frame count");
         edited = doc;
-        SaveCrlf(Environment.GetEnvironmentVariable("LIDER_ROOT") + "/crlf.txt");
+        SaveCrlf(Options.Root + "/crlf.txt");
     }
 
     // Current value of the game's static (-1 if it cannot be read)

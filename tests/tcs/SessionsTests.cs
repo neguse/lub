@@ -1,6 +1,6 @@
 namespace TinyCs.Tests;
 
-// Named sessions (Tcs.Sessions): the requests that the lider player sends and the replies it reads.
+// Named sessions (Tcs.Sessions): the requests that lider sends through lub and the replies it reads.
 public class SessionsTests
 {
     private const string V1 = "public static class Game { static int n; public static void Frame() { n += 1; } }";

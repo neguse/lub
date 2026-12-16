@@ -1,5 +1,5 @@
 // Writes unsaved text to the drafts dir and, on the next launch, puts it back into the windows still unsaved.
-// Drafts are not the files themselves, so they do not enter the game. env LIDER_DRAFTS is the dir (if missing, no drafts are made)
+// Drafts are not the files themselves, so they do not enter the game. lider's --drafts is the dir (if missing, no drafts are made)
 using System;
 using System.Collections.Generic;
 using Lub;

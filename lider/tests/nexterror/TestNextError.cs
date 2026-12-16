@@ -45,8 +45,8 @@ public static class TestNextError
         if (failed || frames != 3)
             return;
         var w = Lider.Work!;
-        var target = Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!;
-        var other = Environment.GetEnvironmentVariable("LIDER_ROOT") + "/TestNextError.cs";
+        var target = Options.TestFile;
+        var other = Options.Root + "/TestNextError.cs";
         w.FocusOn(target);
         w.Focus!.MoveTo(40, 0);
         w.BuildFailed("broken without a place\n" + target + "(4,1): error CS0001: a\n" + target + "(8,3): error CS0002: b\n" + other + "(2,1): error CS0003: c\n");

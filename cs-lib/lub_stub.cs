@@ -487,6 +487,17 @@ namespace Lub
         {
         }
 
+        /// <summary>この app に渡された引数。コマンドラインの `--` より後ろ (`lub Game.csproj --virtual -- a b` なら a と b)。
+        /// lub はこの引数を読まず、そのまま渡す。`--` が無ければ空。
+        /// tcs C の実行ファイルと `.NET` の `App.Run` も同じに `--` より後ろを渡す。
+        /// `App.Use` で開いた app はいつも空。
+        /// </summary>
+        [LubNoFail]
+        public static List<string> Args()
+        {
+            return new List<string>();
+        }
+
         /// <summary>ゲームを作り直すよう求める。
         /// この frame の終わりに `OnQuit` を呼んで VM を作り直し、`OnInit` から始める (hot reload が差分を当てられないときの作り直しと同じ)。
         /// C# の変数 (static と instance) はすべて初期値に戻り、key で宣言した GPU の資源と音は残る。

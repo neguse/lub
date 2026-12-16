@@ -14,6 +14,7 @@
     "TestPhysicsBox2dLifetime",
     "TestPhysicsNestedQuery",
     "TestBitMask",
+    "TestArgs",
     "TestResourceRevision",
     "TestResourceHandles",
     "TestResourceSweptMessage",

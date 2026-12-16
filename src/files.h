@@ -22,8 +22,12 @@
 // cs-lib, then each mount the started project declares, at the target lub
 // chooses for its kind, then --mount, which gives any prefix a directory. They
 // never change after, so the main thread and the tcs worker read them without
-// a lock. The app lub starts sees all of them; an app another app opens
-// (App.Use) sees its own project and cs-lib only.
+// a lock. The app lub starts sees all of them. An app another app opens
+// (App.Use) sees its own project and cs-lib only, so that content cannot gain
+// a mount by writing a .csproj and opening it; the one exception is the game
+// lub edit opens, whose .csproj lub was given on its command line: lub reads
+// its declarations at startup, as `lub Game.csproj` does, and gives them to
+// the app whose project is that game's directory.
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -129,7 +133,8 @@ typedef struct FileMounts {
 
 // What a game can name (the paths at the top of this file)
 typedef struct FileView {
-  FileSource root; // a host directory
+  // A host directory, or the pack an app lub embeds is in (lub edit's lider)
+  FileSource root;
   const FileMounts *mounts;
 } FileView;
 
@@ -157,25 +162,47 @@ typedef struct FileProject {
   int count;
 } FileProject;
 
-// cs-lib as a zip of stored entries (cmake/CsLibPack.cmake)
+// cs-lib as a zip of stored entries (cmake/Pack.cmake)
 extern const unsigned char lub_cs_lib_pack[];
 extern const size_t lub_cs_lib_pack_size;
 
-// Sets the mounts of the process, once, before anything reads: cs-lib on the
-// pack embedded in lub, then the mounts project declares (NULL: none), then
-// each line "<prefix>=<dir>" of overrides (--mount), which gives the prefix a
-// host directory in place of what it had, or adds it. dir is relative to the
-// working directory. A declared mount that overrides gives is not looked up,
-// so its default directory is not made. state is the state directory or NULL
-// (AppData goes into it). false with err for a malformed line, a prefix given
-// twice, a dir that is not a directory, a target lub cannot find, or a second
-// call.
-bool files_mount(const FileProject *project, const char *overrides,
-                 const char *state, FileError *err);
+// What files_mount sets up
+typedef struct FileMounting {
+  // What the started app declares (NULL: none)
+  const FileProject *project;
+  // Lines "<prefix>=<dir>" the started app gets besides what it declares
+  // (lub edit: lider's work/ and dict/; NULL: none). An override of the
+  // prefix wins over a line
+  const char *defaults;
+  // Lines "<prefix>=<dir>" (--mount; NULL: none). dir is relative to the
+  // working directory
+  const char *overrides;
+  // The state directory or NULL (AppData goes into it)
+  const char *state;
+  // lub edit: the project directory of the game it opens (NULL: none), and
+  // what that game declares (NULL: none)
+  const char *game_dir;
+  const FileProject *game;
+} FileMounting;
+
+// Sets the mounts of the process, once, before anything reads. The started
+// app gets cs-lib on the pack embedded in lub, then the mounts it declares,
+// then its defaults, then each override, which gives the prefix a host
+// directory in place of what it had, or adds it. lub edit's game gets cs-lib,
+// the mounts it declares, and the overrides of those prefixes and of cs-lib. A
+// declared mount an override gives is not looked up, so its default directory
+// is not made. false with err for a malformed line, a prefix given twice, a dir
+// that is not a directory, a target lub cannot find, or a second call.
+bool files_mount(const FileMounting *m, FileError *err);
 
 // The view of an app whose root is dir (absolute): with every mount for the
-// app lub starts, with cs-lib only for one another app opens
+// app lub starts; for one another app opens, with the mounts of lub edit's
+// game when dir is that game's project directory, else with cs-lib only
 void files_view(FileView *out, const char *dir, bool opened);
+
+// The view of the app lub starts when its root is a pack (lub edit's lider).
+// The pack stays the caller's and must outlive the view.
+void files_view_pack(FileView *out, const FileSource *pack);
 
 // A pack as a source. The blob stays the caller's and must outlive the source.
 // false with err when the blob is not a zip, or an entry is compressed.

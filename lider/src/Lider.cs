@@ -1,5 +1,5 @@
 // The lider entry point.
-// Started with `lub Lider.csproj`; it opens and runs the LIDER_GAME game in a separate VM (GameApp). It shows the game image on screen and draws the code space on top of it.
+// lub edit runs it (lub edit Game.csproj); it opens and runs the game (Options.Game) in a separate VM (GameApp). It shows the game image on screen and draws the code space on top of it.
 // Arrangements (which windows go on which screen, by which rule) can be recorded and restored by name (Arrangement).
 // Two are built in: the game image on the left with the code panels on the right, and the code panels overlaid on the game image; at startup the side-by-side one is used. Alt+L switches to the next arrangement.
 // The keyboard goes to the focused window, and the mouse goes to the window it points at.
@@ -11,16 +11,9 @@
 // Panels are laid out in one horizontal row. In non-XR, right-drag on a panel reorders it (the wheel while dragging resizes it), and right-drag outside the panels moves the row.
 // While Alt is held, screen outlines and name tags are shown. A movable screen is moved along its surface by right-dragging its tag, and nearer or farther with the wheel while dragging (the command screen:anchor switches between fixing it to the view and placing it in the world).
 // Alt + arrow moves to the adjacent window, Alt + Shift + arrow reorders, and Alt + number moves to the panel with that number. In non-XR the view slides until the focused panel is visible.
-// lider reads its font (and the kana-kanji dictionary) in data/ of its project, and the rest through the mounts Lider.csproj declares:
-// work/ is the directory lider was started in, and liderdata/ the user's data directory of lider (key bindings, kana-kanji learning data).
-// env (a path is one lider can name: work/<path from where lider was started>):
-//   LIDER_GAME    Game to open. A .csproj or a directory (the .cs files under it; web) is compiled by lider (GameBuild); a .tcsb is opened as is
-//   LIDER_ENTRY   Entry class when LIDER_GAME is a directory (if missing, the static class that has OnFrame)
-//   LIDER_ROOT    Directory to search for the .cs files to lay out (default: the directory of the game's .csproj, or work if LIDER_GAME is missing)
-//   LIDER_SIZE    Screen size ("widthxheight")
-//   LIDER_ACTIVE  If 1, all screens are shown from startup and focus is put on Code
-//   LIDER_OPEN    Path of the file to zoom into at startup
-//   LIDER_REWIND  Number of frames to record (default 600; 0 disables recording)
+// lider reads its font in data/ of its project, and the rest through its mounts: work/ (the game's directory, or the directory lider was started in),
+// liderdata/ the user's data directory of lider (key bindings, kana-kanji learning data), and dict/ the kana-kanji dictionary (lub edit, src/vm_player.c).
+// What it is told at start (the game, the file to open, ...) are its arguments (Options).
 // Time: F5 pauses / resumes the game; while paused, F6 steps back 1 frame and F7 steps forward 1 frame. Shift+F5 recreates the game from the start.
 // Ctrl+E jumps through the compile error lines in order.
 // Alt+D shows the saved version and the draft version (compiled from the unsaved text) of the game side by side. Alt+D again goes back.
@@ -46,7 +39,7 @@ public static class Lider
     static readonly Spring viewX = new Spring(0);
     static float viewTarget;
     static Window? followed;
-    // In non-XR, the screen area where the inspector and the focused panel are placed (px, top left is 0,0; LIDER_AREA="x,y,w,h").
+    // In non-XR, the screen area where the inspector and the focused panel are placed (px, top left is 0,0; Options --area).
     // If AreaW is 0, no area is set (panels have the default size and the view follows the focused panel)
     public static float AreaX;
     public static float AreaY;
@@ -127,7 +120,7 @@ public static class Lider
     // Code that drew the pointed game object (innermost first)
     public static List<string> What = new List<string>();
     // Number of MainTex pixels per 1 unit of screen coordinates (CSS px on web)
-    public static float PixelRatio = float.Parse(Environment.GetEnvironmentVariable("LIDER_PIXEL_RATIO") ?? "1");
+    public static float PixelRatio = 1;
     // Inspector (Alt+I shows it and moves focus to it, or hides it if it has focus; the left hand's X also toggles it). Its content is the Inspector window, placed on the same screen as the code panels.
     // In the overlay arrangement it goes at the far left of the code screen; in the side-by-side arrangement, at the end of the backdrop screen
     static readonly InspectView inspect = new InspectView();
@@ -192,11 +185,17 @@ public static class Lider
 
     public static void OnInit()
     {
-        var size = (Environment.GetEnvironmentVariable("LIDER_SIZE") ?? "").Split('x');
-        if (size.Length == 2 && int.TryParse(size[0], out var width) && int.TryParse(size[1], out var height))
-            App.Config(new ConfigOpts { Width = width, Height = height });
-        var game = Environment.GetEnvironmentVariable("LIDER_GAME") ?? "";
-        GameApp.Open(game != "" ? Paths.Normalize(game) : "");
+        if (Options.Error != "")
+        {
+            Console.WriteLine("lider: " + Options.Error + " (lider's arguments are at the top of lider/src/Core/Options.cs)");
+            App.Quit(1);
+            return;
+        }
+        if (Options.Width > 0)
+            App.Config(new ConfigOpts { Width = Options.Width, Height = Options.Height });
+        PixelRatio = Options.PixelRatio;
+        Costs.Enabled = Options.Profile;
+        GameApp.Open(Options.Game != "" ? Paths.Normalize(Options.Game) : "");
         backdrop = new Screen("backdrop") { Position = new Vec3(0, 0, BackdropDistance) };
         draftWindow = null;
         DraftGame.Close();
@@ -205,19 +204,16 @@ public static class Lider
         Screens.Clear();
         Screens.Add(backdrop);
         inspectWindow = new Window(new Inspector(inspect));
-        var area = (Environment.GetEnvironmentVariable("LIDER_AREA") ?? "").Split(',');
-        if (area.Length == 4 && float.TryParse(area[0], out var ax) && float.TryParse(area[1], out var ay)
-            && float.TryParse(area[2], out var aw) && float.TryParse(area[3], out var ah))
-            SetArea(ax, ay, aw, ah);
+        if (Options.AreaSet)
+            SetArea(Options.AreaX, Options.AreaY, Options.AreaW, Options.AreaH);
         // Show the difference between the text and the running version inside the panel (inline) from the start (can be switched with the command code:diff-side)
-        if (Environment.GetEnvironmentVariable("LIDER_DIFF") == "inline")
+        if (Options.InlineDiff)
             PanelView.SideBySide = false;
         // Record from startup, even when lider is not shown, so it can go back to frames before pausing.
         // While recording, the whole game state (statics and the objects reachable from them) is copied before each game step, so every frame is heavier by that much.
-        // LIDER_REWIND=0 disables recording
-        Record(Environment.GetEnvironmentVariable("LIDER_REWIND"));
-        var root = Environment.GetEnvironmentVariable("LIDER_ROOT");
-        Work = new Workspace(root != null ? Paths.Normalize(root) : GameDir());
+        // --rewind 0 disables recording
+        Record(Options.Rewind);
+        Work = new Workspace(Options.Root != "" ? Paths.Normalize(Options.Root) : GameDir());
         // The editor's project is the code lider shows: lider does not see the working directory
         Paths.SetProjectDir(Work.Root);
         Screens.Add(Work.CodeScreen);
@@ -239,11 +235,11 @@ public static class Lider
         // Keep only one list of screens
         Work.Screens = Screens;
         backdrop.Layout = new Even();
-        // At startup show only the game and put focus on the game (with LIDER_ACTIVE=1, show everything from the start and put focus on Code)
+        // At startup show only the game and put focus on the game (with --active, show everything from the start and put focus on Code)
         gameHeld = false;
         cameraSet = false;
         SetHidden(true);
-        if (Environment.GetEnvironmentVariable("LIDER_ACTIVE") == "1")
+        if (Options.Active)
             FocusCode();
         RegisterCommands();
         BuiltinArrangements(Work);
@@ -253,9 +249,8 @@ public static class Lider
         // If lider's VM was recreated (a change to lider's own static initializers), restore the panels from before the recreation
         if (Session.Restore(Work, Sys.Seconds()))
             return;
-        var open = Environment.GetEnvironmentVariable("LIDER_OPEN");
-        if (open != null)
-            Work.FocusOn(open);
+        if (Options.Open != "")
+            Work.FocusOn(Options.Open);
     }
 
     // Called by lub before it recreates the VM and before it exits
@@ -265,7 +260,7 @@ public static class Lider
             Session.Save(Work, Sys.Seconds());
     }
 
-    // Directory of the game (LIDER_GAME) (work, the directory lider was started in, if LIDER_GAME is missing)
+    // Directory of the game (work if there is no game)
     static string GameDir()
     {
         var module = GameApp.Project;
@@ -313,10 +308,10 @@ public static class Lider
         Work?.BuildFailed(errors);
     }
 
-    // Sets the number of frames to record (the LIDER_REWIND value; 600 if missing or unreadable, 0 disables recording)
-    public static void Record(string? frames)
+    // Sets the number of frames to record (--rewind; 0 disables recording)
+    public static void Record(int frames)
     {
-        GameApp.Keep(frames != null && int.TryParse(frames, out var n) ? n : 600);
+        GameApp.Keep(frames);
     }
 
     // Moves focus to the game image window (the keyboard reaches the game)
@@ -1220,9 +1215,8 @@ public static class Lider
         }
     }
 
-    // If LIDER_CARET_LOG=1, writes the screen position (px, top left is 0,0) and height of the cursor in the focused panel to standard output when they change,
+    // With --caret-log, writes the screen position (px, top left is 0,0) and height of the cursor in the focused panel to standard output when they change,
     // as "lider_caret x y h" (so editing of the recording can follow where typing happens)
-    static readonly bool caretLog = Environment.GetEnvironmentVariable("LIDER_CARET_LOG") == "1";
     static string loggedCaret = "";
     // Screen position (px) of the top edge of the cursor in the focused panel, and its height (Z). Unchanged in frames that are not drawn
     public static Vec3 CaretViewport;
@@ -1235,13 +1229,13 @@ public static class Lider
         var bottom = ViewportOf(vp, PanelView.CaretBottom);
         CaretViewport = new Vec3(top.X, top.Y, bottom.Y - top.Y);
         var s = "lider_caret " + (int)top.X + " " + (int)top.Y + " " + (int)(bottom.Y - top.Y);
-        if (!caretLog || s == loggedCaret)
+        if (!Options.CaretLog || s == loggedCaret)
             return;
         loggedCaret = s;
         Console.WriteLine(s);
     }
 
-    // If LIDER_CARET_LOG=1, writes the file that typed keys go into (the current tab of the focused panel; empty if lider is not taking input,
+    // With --caret-log, writes the file that typed keys go into (the current tab of the focused panel; empty if lider is not taking input,
     // the file search is shown, or there is no panel) to standard output as "lider_focus PATH" when it changes
     // (so the recording tool can check the target file before typing into it)
     static string? loggedFocus;
@@ -1249,7 +1243,7 @@ public static class Lider
     static void LogFocus(Workspace w)
     {
         var focus = !w.OnGame && !Search.Shown && w.Focus != null ? w.Focus.Path : "";
-        if (!caretLog || focus == loggedFocus)
+        if (!Options.CaretLog || focus == loggedFocus)
             return;
         loggedFocus = focus;
         Console.WriteLine("lider_focus " + focus);
@@ -1415,8 +1409,8 @@ public static class Lider
     }
 
     // Shows hints for operations on what the ray points at, in a fixed place at the bottom right (call outside the pass to the screen)
-    // If LIDER_HINTS=0, operation hints are not shown
-    static readonly bool hintsOff = Environment.GetEnvironmentVariable("LIDER_HINTS") == "0";
+    // With --no-hints, operation hints are not shown
+    static bool hintsOff => !Options.Hints;
 
     static void ShowHints(Workspace w, Ray ray)
     {
@@ -3282,7 +3276,7 @@ public static class Lider
     }
 
     // Rectangle where the bar is shown (including the mark height; null if not shown).
-    // Placed at the bottom edge of the saved version's game image. If an area (LIDER_AREA) is set, at the bottom edge of the part of the image inside the area
+    // Placed at the bottom edge of the saved version's game image. If an area (--area) is set, at the bottom edge of the part of the image inside the area
     static PixelRect? TimelineRect()
     {
         var at = gameWindow.ContentRect;

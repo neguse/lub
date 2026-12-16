@@ -52,7 +52,7 @@ public static class TestJuice
             return;
         var w = Lider.Work!;
         if (stage == 0)
-            w.FocusOn(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!);
+            w.FocusOn(Options.TestFile);
         else if (stage == 1)
         {
             Lider.LastLandAt = -100;

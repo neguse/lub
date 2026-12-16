@@ -27,7 +27,7 @@ LUB=$REPO/build-release-linux/lub
 R=$(mktemp -d $REPO/.verify/<name>-XXXX)   # 証拠を置く directory
 ```
 
-- lub はどの directory から起動してもよい。ゲームは asset (`data/...`) を project の directory からの相対 path で読み (`docs/manual/09-io.md`)、cs-lib は lub と `lider_player` に埋め込まれている。
+- lub はどの directory から起動してもよい。ゲームは asset (`data/...`) を project の directory からの相対 path で読み (`docs/manual/09-io.md`)、cs-lib と lider は lub に埋め込まれている。
 - lub 自身の `cs-lib` を直したことを確かめるときは、`--virtual` の後ろに `--mount cs-lib=$REPO/cs-lib` を足す。足さなければ、build したときの cs-lib で変換する。
 
 最初の命令の答えが来たら使える状態になっている (lub は最初の変換が終わるまで命令を読まない)。
@@ -86,14 +86,13 @@ $S/scripts/drive.py $S/features/template-game.cmds $R -- $LUB templates/game/Gam
 
 - lub は `drive.py` や pipe の相手が終われば終わる。名前で process を止めない。止めるのは自分が起こした pid だけ。
 - lub が SIGKILL されるか crash したときだけ、一時 directory (`$TMPDIR` の `lub*`) が残る。crash の core は OS の設定しだいで別に残る (`coredumpctl list lub`)。証拠なので消さない。
-- lider は自分の変換の出力を checkout の `lider/src/.lub/` に置く (git には無視される。[features/lider.md](features/lider.md))。
 
 ## Helpers
 
 | script | すること |
 | --- | --- |
 | `scripts/doctor.sh [<backend>]` | 動かせる状態かを読むだけで確かめる |
-| `scripts/drive.py <file.cmds> <proof dir> -- <lub> <Entry>.csproj --virtual [...]` | 命令の列を 1 行ずつ流し、`$` の行を挟み、記録を標準出力に書く |
+| `scripts/drive.py <file.cmds> <proof dir> -- <lub> [edit] <Entry>.csproj --virtual [...]` | 命令の列を 1 行ずつ流し、`$` の行を挟み、記録を標準出力に書く |
 | `scripts/os-input.sh <proof dir> <file.xdo> <lub> <Entry>.csproj [...]` | 自分用の Xvfb の窓で lub を動かし、xdotool で本物の X の入力を送る (Linux) |
 
 `features/*.cmds` と `features/*.xdo` は、features の各 file が使う命令の列。`features/input-echo/` は、受けた入力を書き出すだけのゲーム。

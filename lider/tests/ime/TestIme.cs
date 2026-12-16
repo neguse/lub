@@ -5,7 +5,7 @@
 //   - Escape during conversion cancels it and does not close the window. With kana mode turned off, typing produces ASCII
 //   - During input, F7 converts to katakana, F9 to full-width Latin letters, F10 to half-width Latin letters, and F6 to hiragana. F6 and F7 are fed as lub events, to check that frame stepping does not take them
 //   - Confirming writes the learned data to liderdata/jamo-user.dat (lider's data directory)
-// The dictionary is data/mozc.dict of the test's project (lider's data).
+// The dictionary is dict/mozc.dict (the mount lub edit gives).
 using System;
 using Lub;
 using LiderCore;
@@ -57,9 +57,9 @@ public static class TestIme
         if (ran)
             return;
         ran = true;
-        var path = Environment.GetEnvironmentVariable("LIDER_TEST_FILE");
+        var path = Options.TestFile;
         var w = Lider.Work;
-        Check(path != null && w != null, "LIDER_TEST_FILE or the workspace is missing");
+        Check(path != "" && w != null, "--test-file or the workspace is missing");
         if (failed)
             return;
         w!.FocusOn(path!);

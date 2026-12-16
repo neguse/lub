@@ -47,13 +47,13 @@ public static class TestZen
             return;
         frames++;
         var w = Lider.Work!;
-        var path = Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!;
+        var path = Options.TestFile;
         if (frames == 2)
             w.FocusOn(path);
         if (frames == 4)
         {
             // Create the neighboring window (opening puts it in the current window's tabs, so move it to the window on the right)
-            w.FocusOn(Environment.GetEnvironmentVariable("LIDER_ROOT") + "/TestZen.cs");
+            w.FocusOn(Options.Root + "/TestZen.cs");
             w.MoveTab(1);
         }
         // After lider places the 2 windows, advance 1 second until the windows finish expanding (do not rely on the progress made by the heavy frame that opened them)

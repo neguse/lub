@@ -12,7 +12,7 @@ public static class Kit
         // What the kit carries besides the programs
         yield return Make("contents", (run, kit) =>
         {
-            foreach (var file in new[] { "manual/tcs-support-matrix.md", "bin/wasm/xr.mjs", "COMMIT", "lider/Lider.tcsb", "lider/Lider.csproj", "lider/data/mozc.dict" })
+            foreach (var file in new[] { "manual/tcs-support-matrix.md", "bin/wasm/xr.mjs", "COMMIT", "lider/data/mozc.dict" })
                 NotEmpty(run, Path.Combine(kit, file));
             return Task.CompletedTask;
         });
@@ -52,16 +52,14 @@ public static class Kit
             run.Check(output.ExitCode == 0, $"dotnet run exited with {output.ExitCode}");
             NotEmpty(run, Path.Combine(game, "dotnet.png"));
         });
-        // lider opens the template, converts it with the tcs inside its player, and runs it; the converted module is written to .lub/Game.tcsb.
+        // lub edit opens the template in lider, which converts it with the tcs inside lub and runs it; the converted module is written to .lub/Game.tcsb.
         // lider's data directory (the mount liderdata) goes into a state directory of the test's own, not the user's
         yield return Make("lider", async (run, kit) =>
         {
             var game = Template(run, kit);
-            string[] args = ["Game.csproj", "--capture", "lider.png", "--capture-frame", "120", "--state-dir", Path.Combine(run.Temp, "state")];
-            var output = site.Windows
-                ? await run.Headless("cmd.exe", ["/c", Path.Combine(kit, "bin", "lider.cmd"), .. args], cwd: game)
-                : await run.Headless(Path.Combine(kit, "bin", "lider"), args, cwd: game);
-            run.Check(output.ExitCode == 0, $"lider exited with {output.ExitCode}");
+            var output = await run.Headless(Program(site, kit, "bin/lub"),
+                ["edit", "Game.csproj", "--capture", "lider.png", "--capture-frame", "120", "--state-dir", Path.Combine(run.Temp, "state")], cwd: game);
+            run.Check(output.ExitCode == 0, $"lub edit exited with {output.ExitCode}");
             NotEmpty(run, Path.Combine(game, "lider.png"));
             NotEmpty(run, Path.Combine(game, ".lub", "Game.tcsb"));
         });

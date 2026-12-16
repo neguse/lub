@@ -1,4 +1,4 @@
-// A named tcs session (src/tcs/Cli/Sessions.cs). Opened with the tcs of lub that the lider player links (Tcs.ref.cs).
+// A named tcs session (src/tcs/Cli/Sessions.cs). Opened with the tcs inside lub (Tcs.ref.cs).
 // Different versions of the same program (such as the saved and edited versions) can be compiled side by side under different names.
 // When a compile succeeds, writes a module (.tcsb) or a batch (diff) to the path given at open. The game app (App.Use) reads it.
 // Results of requested compiles are received with Take.

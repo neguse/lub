@@ -48,7 +48,7 @@ public static class TestTabLabels
             return;
         Check(frames < 600, "the readback did not arrive");
         var w = Lider.Work!;
-        var target = Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!;
+        var target = Options.TestFile;
         if (frames == 1)
         {
             w.FocusOn(target);

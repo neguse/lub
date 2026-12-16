@@ -12,11 +12,25 @@
 extern "C" {
 #endif
 
+// The app a player embeds and runs with `edit` (lub edit: lider). Its root is
+// the pack, and it runs the .tcsb at the pack's top (src/vm_player.c)
+typedef struct LubVmEditor {
+  // A zip of stored entries (cmake/Pack.cmake). It must live until the player
+  // ends
+  const void *pack;
+  size_t pack_size;
+  // The native extensions it calls, registered only for `edit`
+  const LubVmExtensionFn *extensions;
+  int nextensions;
+} LubVmEditor;
+
 typedef struct LubVmConfig {
   // Statically linked native extensions (called each time a VM is created,
   // before the loaded extensions)
   const LubVmExtensionFn *extensions;
   int nextensions;
+  // What `edit` runs. NULL: the player has no edit
+  const LubVmEditor *editor;
 } LubVmConfig;
 
 // Body of the SDL main callbacks (config may be NULL; it must live until the

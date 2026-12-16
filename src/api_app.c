@@ -66,6 +66,12 @@ static void open_app_close(App *owner, OpenApp *o) {
   free(o->app);
 }
 
+void lub_app_args(LubContext *ctx, const LubStr **out, int32_t *out_count) {
+  App *app = lub_api_app(ctx);
+  *out = app->args;
+  *out_count = app->nargs;
+}
+
 LubStatus lub_app_use(LubContext *ctx, LubStr key, LubStr module, LubStr entry,
                       LubHandle *out) {
   App *app = lub_api_app(ctx);

@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The lider entry (class Lider). Started with `lub Lider.csproj`, it opens the game in env LIDER_GAME.
+  <!-- The lider entry (class Lider), which lub edit runs: lub embeds its build with this file and data/, or builds it here when lub edit is given this directory for lider (lider/README.md).
        Compiles lub's stubs and lubx for type checking on the dotnet side (IDE). LubRoot is the root of the lub repository.
-       lider reads its font and dictionary in data/ of this directory, and everything else through its mounts:
-       liderdata (the user's key bindings and kana-kanji learning data) and work (the directory lider was started in, where the game is). -->
+       lider reads its font in data/ of this directory, and everything else through its mounts: the two it declares,
+       liderdata (the user's key bindings and kana-kanji learning data) and work (the directory lider was started in; lub edit gives it the game's directory),
+       and dict, the kana-kanji dictionary lub edit gives. -->
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <LangVersion>15</LangVersion>

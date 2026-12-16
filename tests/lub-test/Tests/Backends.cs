@@ -39,9 +39,20 @@ public static class Backends
             await BadArgs(run, run.Site.Lub, [Prepare.AllTcsb(run.Site), "--entry", "TestBitMask", "--headless"],
                 [("--entry", "CLASS"), .. HostValues, ("--extension", "LIB")]);
         });
+        yield return new Test("backend.app-args.vm", Labels, async run =>
+        {
+            await Prepare.Lub(run);
+            await Prepare.CsTests(run);
+            await AppArgs(run, run.Site.Lub, [Prepare.AllTcsb(run.Site), "--entry", "TestArgs"]);
+        });
         // .NET execution shares the C runtime with the tcs VM player, so it is run on one OS
         if (site.Linux)
         {
+            yield return new Test("backend.app-args.dotnet", Labels, async run =>
+            {
+                await Prepare.DotnetCsTests(run);
+                await AppArgs(run, Prepare.DotnetTests(run.Site), ["--entry", "TestArgs"], Prepare.NativeLib(run.Site));
+            });
             yield return new Test("backend.args.dotnet", Labels, async run =>
             {
                 await Prepare.DotnetCsTests(run);
@@ -195,6 +206,17 @@ public static class Backends
             run.Check(output.ExitCode == 1, $"{shown}: exited with {output.ExitCode}, not 1");
             run.Check(output.Text.Contains(error, StringComparison.Ordinal), $"{shown}: expected `{error}`");
         }
+    }
+
+    /// <summary>What follows "--" reaches the game as App.Args as it is, an empty one and one that looks like an option of lub included, and lub does not read it
+    /// (the --headless and --backend of Headless go before the "--"). args start TestArgs of tests/cs.</summary>
+    private static async Task AppArgs(Run run, string exe, string[] args, IDictionary<string, string?>? env = null)
+    {
+        var output = await run.Headless(exe, [.. args, "--", "one", "two words", "", "--window"], env: env);
+        run.Check(output.Ok, $"exited with {output.ExitCode}");
+        run.Check(output.Stdout.Contains("args: [one] [two words] [] [--window]\n", StringComparison.Ordinal), "the game did not get its arguments as given");
+        var none = await run.Headless(exe, args, env: env);
+        run.Check(none.Ok && none.Stdout.Contains("args:\n", StringComparison.Ordinal), "a game run without \"--\" got arguments");
     }
 
     /// <summary>lub refuses each value at startup: it exits with 1 and an error that names the device, and starts no backend.</summary>

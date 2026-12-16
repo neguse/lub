@@ -53,8 +53,8 @@ public static class TestTiled
         var w = Lider.Work!;
         if (stage == 0)
         {
-            var path = Environment.GetEnvironmentVariable("LIDER_TEST_FILE");
-            Check(path != null, "LIDER_TEST_FILE is missing");
+            var path = Options.TestFile;
+            Check(path != "", "--test-file is missing");
             if (failed)
                 return;
             Lider.Inspector.Shown = false;

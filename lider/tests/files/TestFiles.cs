@@ -45,8 +45,8 @@ public static class TestFiles
             return;
         frames++;
         var w = Lider.Work;
-        var root = Environment.GetEnvironmentVariable("LIDER_ROOT");
-        Check(w != null && root != null, "LIDER_ROOT or the workspace is missing");
+        var root = Options.Root;
+        Check(w != null && root != "", "--root or the workspace is missing");
         if (failed)
             return;
         if (frames == 1)

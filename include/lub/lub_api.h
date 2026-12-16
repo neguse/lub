@@ -3194,6 +3194,13 @@ LUB_API LubStatus lub_app_config(LubContext *ctx, const LubConfigOpts *opts);
 // 受け取れない iOS simulator と web 用)。
 LUB_API void lub_app_quit(LubContext *ctx, int32_t code);
 
+// この app に渡された引数。コマンドラインの `--` より後ろ (`lub Game.csproj
+// --virtual -- a b` なら a と b)。 lub はこの引数を読まず、そのまま渡す。`--`
+// が無ければ空。 tcs C の実行ファイルと `.NET` の `App.Run` も同じに `--` よ
+// り後ろを渡す。 `App.Use` で開いた app はいつも空。
+LUB_API void lub_app_args(LubContext *ctx, const LubStr **out,
+                          int32_t *out_count);
+
 LUB_API void lub_app_restart(LubContext *ctx, LubHandle app);
 
 LUB_API LubStatus lub_app_use(LubContext *ctx, LubStr key, LubStr module,

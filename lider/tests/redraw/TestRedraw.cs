@@ -68,7 +68,7 @@ public static class TestRedraw
             Lider.FocusGame();
             text = new MonoText("test_redraw_mono", "data/UDEVGothic-Regular.ttf", 15);
             Document.Boot(text.CellW, text.LineH);
-            doc = Document.Open(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!)!;
+            doc = Document.Open(Options.TestFile)!;
             doc.MoveTo(10, Utf8.Bytes(doc.Text(10)));
             warm = new PanelView("test_redraw_warm", doc.Id);
             return;

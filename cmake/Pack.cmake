@@ -1,9 +1,11 @@
-# Packs cs-lib into a zip of stored entries and writes it as a C array: the pack lub serves cs-lib/ from (src/files.h).
+# Packs the files under the working directory into a zip of stored entries and writes it as a C array: a pack lub embeds (src/files.h),
+# such as cs-lib, which lub serves cs-lib/ from, and lider, which lub edit runs.
 # Stored entries keep the reader small, and any zip tool reads the pack.
 # The zip is written here byte by byte: file(ARCHIVE_CREATE) deflates zip entries in the CMake versions lub supports.
 # The CRC-32 of an entry is the one in the trailer of its gzip (FORMAT raw), so nothing else is needed.
-# Run in cs-lib, so that the entries are named from it (lub/Math.cs):
-#   cmake -DWORK=<directory for the gzips> -DOUT=<cs_lib_pack.c> -P CsLibPack.cmake
+# Run in the directory to pack, so that the entries are named from it (lub/Math.cs):
+#   cmake -DGLOB=<pattern, such as *.cs> -DNAME=<symbol> -DWORK=<directory for the gzips> -DOUT=<pack.c> -P Pack.cmake
+# The C array is const unsigned char <NAME>[], and its size const size_t <NAME>_size.
 
 # The little-endian hex of value in n bytes
 function(le out value n)
@@ -23,7 +25,7 @@ function(le out value n)
   set(${out} "${bytes}" PARENT_SCOPE)
 endfunction()
 
-file(GLOB_RECURSE files RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "*.cs")
+file(GLOB_RECURSE files RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "${GLOB}")
 list(SORT files)
 file(MAKE_DIRECTORY "${WORK}")
 set(zip "")
@@ -58,4 +60,4 @@ string(APPEND zip "${dir}504b050600000000${count2}${count2}${dir_size4}${offset4
 string(LENGTH "${zip}" hex_length)
 math(EXPR length "${hex_length} / 2")
 string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${zip}")
-file(WRITE "${OUT}" "/* cs-lib as a zip of stored entries, made by cmake/CsLibPack.cmake. Do not edit by hand. */\n#include <stddef.h>\n\nconst unsigned char lub_cs_lib_pack[] = {${bytes}0};\nconst size_t lub_cs_lib_pack_size = ${length};\n")
+file(WRITE "${OUT}" "/* A zip of stored entries, made by cmake/Pack.cmake. Do not edit by hand. */\n#include <stddef.h>\n\nconst unsigned char ${NAME}[] = {${bytes}0};\nconst size_t ${NAME}_size = ${length};\n")

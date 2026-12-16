@@ -61,6 +61,23 @@ typedef struct LubHostOpts {
   // name is the game's (AppData goes under it). len 0 = none: the mounts are
   // cs-lib and those of mounts.
   LubStr project;
+  // The game's arguments (what follows "--" on the command line), each
+  // followed by a NUL. App.Args returns them; lub reads none of them. len 0 =
+  // none.
+  LubStr args;
+  // The game's root is this pack (a zip of stored entries) in place of the
+  // directory root: an app the player embeds (lub edit's lider). project is
+  // then the path of the .csproj in the pack. NULL = root.
+  const void *root_pack;
+  size_t root_pack_size;
+  // Lines "<prefix>=<dir>": mounts lub gives the game besides those its project
+  // declares (lub edit gives lider work/ and dict/). mounts wins over them,
+  // and an app the game opens does not get them. len 0 = none.
+  LubStr defaults;
+  // lub edit: the .csproj of the game the started app opens with App.Use.
+  // That app gets the mounts the .csproj declares, as under
+  // `lub Game.csproj`. len 0 = none.
+  LubStr game;
 } LubHostOpts;
 
 // Initializes SDL and the runtime and creates a context.

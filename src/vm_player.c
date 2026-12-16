@@ -10,6 +10,7 @@
 //   [--fixed-dt S]
 //   [--capture PNG] [--capture-frame N] [--digest] [--headless] [--window]
 //   [--control] [--state-dir DIR] [--debug] [--virtual] [--mount PREFIX=DIR]
+//   [-- args...]
 //   lub_vm <Entry>.csproj [...]
 //
 // When given a .csproj, it collects the inputs (src/vm_project.h), hands them
@@ -132,6 +133,12 @@ typedef struct Player {
   // Running from a .csproj, whose builds come from the compiler thread
   bool project_mode;
   char csproj[1024];
+  // The module is in the pack of the app this player embeds (lub edit's
+  // lider), and read from there. A pack never changes, so nothing is polled
+  // for it. NULL: the module is a file of this machine
+  const FileSource *pack;
+  // What lub edit runs (LubVmConfig.editor). NULL: this player has no edit
+  const LubVmEditor *editor;
 #ifdef VM_PROJECT
   bool exporting; // lub export
   TcsPipeline tcs;
@@ -394,15 +401,23 @@ static bool vm_real_path(TvmVm *vm, const char *path, char *out, size_t cap) {
 // On failure, there is still no VM (waits for the next rewrite), and
 // p->reload_error says why.
 static bool load_module(Player *p) {
-  // Record the mtime before reading.
-  // Recording it after reading would count a newer .tcsb that tcs rewrote in
-  // between as already read, and the VM would not be recreated until the build
-  // after that.
-  p->module_mtime = file_mtime(p->module);
   size_t size = 0;
-  void *bytes = SDL_LoadFile(p->module, &size);
+  FileError err = {""};
+  void *bytes;
+  if (p->pack) {
+    bytes = p->pack->ops->read(p->pack, p->module, &size, &err);
+  } else {
+    // Record the mtime before reading.
+    // Recording it after reading would count a newer .tcsb that tcs rewrote in
+    // between as already read, and the VM would not be recreated until the
+    // build after that.
+    p->module_mtime = file_mtime(p->module);
+    bytes = SDL_LoadFile(p->module, &size);
+    if (!bytes)
+      SDL_strlcpy(err.text, SDL_GetError(), sizeof(err.text));
+  }
   if (!bytes) {
-    module_failed(p, "cannot read %s: %s", p->module, SDL_GetError());
+    module_failed(p, "cannot read %s: %s", p->module, err.text);
     return false;
   }
   p->lub.vm = tvm_new(NULL);
@@ -467,6 +482,8 @@ static void restart(Player *p, const char *why) {
 // is no VM frame). Ends at most one reload per call (p->reload_end).
 static void poll_reload(Player *p) {
   p->reload_end = RELOAD_NONE;
+  if (p->pack)
+    return;
   // Diagnostics of a build that did not pass (<Entry>.errors).
   // Read and delete it, put it into BuildError of App.Status, and call
   // OnBuildFailed.
@@ -1118,6 +1135,11 @@ static bool begin_game(Player *p) {
 // game started (RELOAD_RESTARTED), or the module did not load.
 static void poll_start(Player *p) {
   p->reload_end = RELOAD_NONE;
+  // A module in a pack that did not load never will
+  if (p->pack) {
+    p->reload_end = RELOAD_FAILED;
+    return;
+  }
   bool fresh = false;
 #ifdef VM_PROJECT
   if (p->project_mode) {
@@ -1539,9 +1561,219 @@ static SDL_AppResult control_iterate_player(Player *p) {
   return lub_host_exit_code(p->ctx) == 0 ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
 }
 
+// ---- lub edit ----
+// `lub edit [<Game>.csproj] [options] [-- args]` runs the app this player
+// embeds (LubVmConfig.editor: lider, lider/README.md) with these, and the
+// options as any run takes them:
+//   its root     the pack the player embeds, or the directory
+//                `--mount lider=<dir>` gives (lider's source tree, built and
+//                reloaded like any project; lider is not a prefix of a path).
+//                The app is the .tcsb at its top, or when there is none the
+//                .csproj there
+//   work/        the game's directory, or with no game the mount lider
+//                declares (WorkDir: the working directory)
+//   dict/        lider's kana-kanji dictionary, which the pack does not hold
+//                (jamo maps it from a file, and it is made from mozc outside
+//                lub's build): lider/data next to the directory of lub, where
+//                the release kit has it and where lub's checkout has it for a
+//                build in a directory at its top
+//   App.Args     the game's path in the view of the app, then what follows --
+// --mount gives work/ and dict/ other directories. The game the app opens gets
+// the mounts its .csproj declares (src/files.h).
+
+typedef struct EditArgs {
+  const char *game;  // as given, NULL for none
+  const char *lider; // the directory --mount lider= gives, NULL for the pack
+  const char *work;  // the directory --mount work= gives, NULL for none
+  bool dict;         // --mount gives dict
+} EditArgs;
+
+// The one name at the top of a list that ends with ext ("" for none, NULL for
+// more than one)
+static const char *only_entry(const FileList *list, const char *ext) {
+  const char *found = "";
+  size_t m = strlen(ext);
+  for (int i = 0; i < list->count; i++) {
+    const char *name = list->entries[i].name;
+    size_t n = strlen(name);
+    if (list->entries[i].kind != FILE_REGULAR || n <= m ||
+        SDL_strcasecmp(name + n - m, ext) != 0)
+      continue;
+    if (found[0])
+      return NULL;
+    found = name;
+  }
+  return found;
+}
+
+// The app at the top of source (a .tcsb, else a .csproj) into out. false
+// after a line that says why
+static bool edit_entry(const FileSource *source, const char *where, char *out,
+                       size_t cap) {
+  FileList list;
+  FileError err;
+  if (!source->ops->list(source, "", &list, &err)) {
+    SDL_Log("lub edit: %s", err.text);
+    return false;
+  }
+  const char *tcsb = only_entry(&list, ".tcsb");
+  const char *csproj = only_entry(&list, ".csproj");
+  const char *found = tcsb && tcsb[0] ? tcsb : csproj;
+  // found is a name in list, so it is read before list is freed
+  bool ok = found && found[0];
+  if (ok)
+    SDL_strlcpy(out, found, cap);
+  else
+    SDL_Log("lub edit: %s has no app to run: one .tcsb or one .csproj at its "
+            "top",
+            where);
+  files_list_free(&list);
+  return ok;
+}
+
+// Adds the line "<prefix>=<dir>" to lines, a buffer of lines (--mount), and
+// points out at them. false after a line that says why
+static bool add_line(char (*lines)[4096], LubStr *out, const char *line) {
+  size_t used = strlen(*lines);
+  if (SDL_snprintf(*lines + used, sizeof(*lines) - used, "%s\n", line) >=
+      (int)(sizeof(*lines) - used)) {
+    SDL_Log("lub: --mount: too many");
+    return false;
+  }
+  *out = (LubStr){*lines, (int32_t)strlen(*lines)};
+  return true;
+}
+
+// --mount, which every app with the prefix gets
+static bool add_mount(LubHostOpts *opts, const char *line) {
+  static char mounts[4096];
+  return add_line(&mounts, &opts->mounts, line);
+}
+
+// What lub edit gives lider alone, unless --mount gives the prefix
+static bool add_default(LubHostOpts *opts, const char *line) {
+  static char defaults[4096];
+  return add_line(&defaults, &opts->defaults, line);
+}
+
+// The game of lub edit: its .csproj, whose mounts the app it opens gets, its
+// directory on work/ unless --mount gives work/ one, and its path under work/
+// as the first argument of the app. false after a line that says why
+static bool edit_game(const EditArgs *edit, LubHostOpts *opts) {
+  static char game[FILES_PATH_MAX];
+  files_from_cwd(edit->game, game, sizeof(game));
+  SDL_PathInfo info;
+  if (!is_csproj(game) || !SDL_GetPathInfo(game, &info) ||
+      info.type != SDL_PATHTYPE_FILE) {
+    SDL_Log("lub edit: %s is not a .csproj", edit->game);
+    return false;
+  }
+  opts->game = (LubStr){game, (int32_t)strlen(game)};
+  char work[FILES_PATH_MAX], line[FILES_PATH_MAX + 8];
+  if (edit->work) {
+    files_from_cwd(edit->work, work, sizeof(work));
+  } else {
+    files_project_dir(game, work, sizeof(work));
+    SDL_snprintf(line, sizeof(line), "work=%s", work);
+    if (!add_default(opts, line))
+      return false;
+  }
+  size_t n = strlen(work);
+  if (SDL_strncmp(game, work, n) != 0 || game[n] != '/') {
+    SDL_Log("lub edit: %s is not under the directory given to work/ (%s)",
+            edit->game, work);
+    return false;
+  }
+  char named[FILES_PATH_MAX];
+  SDL_snprintf(named, sizeof(named), "work/%s", game + n + 1);
+  size_t len = strlen(named) + 1 + (size_t)opts->args.len;
+  char *args = (char *)SDL_malloc(len);
+  if (!args)
+    return false;
+  SDL_memcpy(args, named, strlen(named) + 1);
+  if (opts->args.len > 0)
+    SDL_memcpy(args + strlen(named) + 1, opts->args.ptr,
+               (size_t)opts->args.len);
+  opts->args = (LubStr){args, (int32_t)len};
+  return true;
+}
+
+// Sets up what lub edit runs (above): *module is the app's .tcsb or .csproj,
+// a file of this machine, or with p->pack a path in the pack. false after a
+// line that says why
+static bool edit_setup(Player *p, const EditArgs *edit, LubHostOpts *opts,
+                       const char **module) {
+  if (!p->editor) {
+    SDL_Log("lub edit: this player has no editor");
+    return false;
+  }
+  if (*module) {
+    SDL_Log("lub edit: unknown argument %s (give one game)", *module);
+    return false;
+  }
+  if (edit->game && !edit_game(edit, opts))
+    return false;
+#ifndef __EMSCRIPTEN__
+  // The web has no directory of lub, and no dictionary
+  const char *base = SDL_GetBasePath();
+  char dict[FILES_PATH_MAX];
+  SDL_snprintf(dict, sizeof(dict), "%s../lider/data", base ? base : "");
+  files_normalize(dict, dict, sizeof(dict));
+  SDL_PathInfo info;
+  if (!edit->dict && base && SDL_GetPathInfo(dict, &info) &&
+      info.type == SDL_PATHTYPE_DIRECTORY) {
+    char line[FILES_PATH_MAX + 8];
+    SDL_snprintf(line, sizeof(line), "dict=%s", dict);
+    if (!add_default(opts, line))
+      return false;
+  }
+#endif
+  static char found[FILES_PATH_MAX];
+  if (edit->lider) {
+    // A directory of this machine: the app runs as any .tcsb or .csproj
+    char dir[FILES_PATH_MAX];
+    files_from_cwd(edit->lider, dir, sizeof(dir));
+    FileSource host;
+    files_host(&host, dir);
+    char name[FILES_PATH_MAX];
+    if (!edit_entry(&host, edit->lider, name, sizeof(name)))
+      return false;
+    SDL_snprintf(found, sizeof(found), "%s/%s", dir, name);
+    *module = found;
+  } else {
+    static FileSource pack;
+    FileError err;
+    if (!files_pack(&pack, p->editor->pack, p->editor->pack_size, &err)) {
+      SDL_Log("lub edit: the embedded editor: %s", err.text);
+      return false;
+    }
+    if (!edit_entry(&pack, "the embedded editor", found, sizeof(found)))
+      return false;
+    p->pack = &pack;
+    opts->root_pack = p->editor->pack;
+    opts->root_pack_size = p->editor->pack_size;
+    // The .csproj of the same name declares its mounts
+    static char project[FILES_PATH_MAX];
+    path_basename_noext(found, project, sizeof(project));
+    SDL_strlcat(project, ".csproj", sizeof(project));
+    FileStat st;
+    if (pack.ops->stat(&pack, project, &st) && st.kind == FILE_REGULAR)
+      opts->project = (LubStr){project, (int32_t)strlen(project)};
+    *module = found;
+  }
+  for (int i = 0; i < p->editor->nextensions && p->nextensions < MAX_EXTENSIONS;
+       i++)
+    p->extensions[p->nextensions++] = p->editor->extensions[i];
+  return true;
+}
+
 static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
   const char *module = NULL, *entry = NULL;
   PlayerArgs args = {.argc = argc, .argv = argv, .next = 1};
+  EditArgs edit = {0};
+  bool editing = argc > 1 && !strcmp(argv[1], "edit");
+  if (editing)
+    args.next = 2;
 #ifdef VM_PROJECT
   const char *export_os_name = NULL, *export_out = NULL;
   if (argc > 1 && !strcmp(argv[1], "export")) {
@@ -1565,6 +1797,10 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
         break;
       }
 #endif
+      if (editing && !edit.game) {
+        edit.game = value;
+        break;
+      }
       if (module) {
         SDL_Log("lub: unknown argument %s", value);
         return false;
@@ -1633,22 +1869,33 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
     case PLAYER_ARG_EXTENSION:
       load_extension(p, value);
       break;
-    case PLAYER_ARG_MOUNT: {
-      // Lines for LubHostOpts.mounts, which checks them
-      static char mounts[4096];
-      size_t used = strlen(mounts);
-      if (SDL_snprintf(mounts + used, sizeof(mounts) - used, "%s\n", value) >=
-          (int)(sizeof(mounts) - used)) {
-        SDL_Log("lub: --mount: too many");
-        return false;
+    case PLAYER_ARG_MOUNT:
+      // Lines for LubHostOpts.mounts, which checks them. Under lub edit, lider
+      // is the root of the app, not a mount
+      if (editing && !SDL_strncmp(value, "lider=", 6)) {
+        if (edit.lider) {
+          SDL_Log("lub: --mount gives lider twice: a prefix has one source");
+          return false;
+        }
+        edit.lider = value + 6;
+        break;
       }
-      opts->mounts = (LubStr){mounts, (int32_t)strlen(mounts)};
+      if (!SDL_strncmp(value, "work=", 5))
+        edit.work = value + 5;
+      edit.dict = edit.dict || !SDL_strncmp(value, "dict=", 5);
+      if (!add_mount(opts, value))
+        return false;
       break;
-    }
     case PLAYER_ARG_COUNT:
       break;
     }
   }
+  size_t app_len = 0;
+  char *app_args = player_args_app(&args, &app_len);
+  if (app_args)
+    opts->args = (LubStr){app_args, (int32_t)app_len};
+  if (editing && !edit_setup(p, &edit, opts, &module))
+    return false;
 #ifdef VM_PROJECT
   if (p->exporting && (!module || !begin_export(export_os_name, export_out)))
     return false;
@@ -1658,12 +1905,17 @@ static bool parse_args(Player *p, int argc, char **argv, LubHostOpts *opts) {
             "[--backend B[:D]] [--fixed-dt S] "
             "[--capture PNG] [--capture-frame N] [--digest] [--headless] "
             "[--window] [--control] [--state-dir DIR] [--debug] [--virtual] "
-            "[--mount PREFIX=DIR]");
+            "[--mount PREFIX=DIR] [-- args...]");
     return false;
   }
   if (p->controlled && opts->capture_path.len > 0) {
     SDL_Log("lub: under --control, the run command captures (not --capture)");
     return false;
+  }
+  if (p->pack) {
+    // edit_setup gave the root and the project
+    set_module(p, module, entry);
+    return true;
   }
   // The game's relative paths go to the directory of its project, wherever
   // lub was started (src/files.h)
@@ -1740,6 +1992,7 @@ SDL_AppResult lub_vm_app_init(int argc, char **argv,
        config && i < config->nextensions && p->nextensions < MAX_EXTENSIONS;
        i++)
     p->extensions[p->nextensions++] = config->extensions[i];
+  p->editor = config ? config->editor : NULL;
   LubHostOpts opts = {0};
   if (!parse_args(p, argc, argv, &opts))
     return SDL_APP_FAILURE;

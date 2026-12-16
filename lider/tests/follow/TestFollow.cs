@@ -1,7 +1,7 @@
 // Copies a file rewritten outside (the version formatted after saving on the web) into a window that has no edits.
 //   - Only the changed lines are copied, and the file does not become unsaved. The cursor stays on the same character. The difference from the game's version is handled the same as on save
 //   - Not copied into a window that is being edited
-//   - Not copied if LIDER_FOLLOW_DISK is not set
+//   - Not copied without --follow-disk
 using System;
 using Lub;
 using LiderCore;
@@ -46,8 +46,8 @@ public static class TestFollow
             return;
         ran = true;
         var w = Lider.Work!;
-        var path = Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!;
-        Check(!w.FollowDisk, "following without LIDER_FOLLOW_DISK");
+        var path = Options.TestFile;
+        Check(!w.FollowDisk, "following without --follow-disk");
         w.FocusOn(path);
         var doc = w.Focus!;
         w.FollowDisk = true;

@@ -36,6 +36,6 @@ H1 の題と、利用者に見える動きを書く 1 段落の後に、次の 4
 
 - [template のゲームを遊ぶ](./template-game.md): 落ちる、space や click で羽ばたく、画面に出る。
 - [hot reload](./hot-reload.md): 動いているゲームの source を直すと、止めずに次の frame から新しいコードになる。直した source が通らなければ古いコードのまま動く。
-- [lider で編集する](./lider.md): エディタでファイルを開き、打ち、保存する。
+- [lider で編集する](./lider.md): `lub edit` でファイルを開き、打ち、保存し、ゲームに当てる。
 - [OS の入力 (窓あり)](./os-input.md): 本物のキーボードとマウスの入力が SDL を通ってゲームに届く。
 - [Web の player](./web-player.md): browser の player page で同じ命令を `window.lubControl` から送る。

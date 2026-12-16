@@ -1,4 +1,4 @@
-// Compiles a small game with the tcs built into the lider player (Tcs.ref.cs, TcsSession) and applies it to the app opened with App.Use.
+// Compiles a small game with the tcs inside lub (Tcs.ref.cs, TcsSession) and applies it to the app opened with App.Use.
 //   - Opening writes the module, and the opened app runs
 //   - Changing the text writes a batch, which is applied without recreating the app (the module of the applied version is also written, but that does not recreate the app)
 //   - Text that does not compile is an error, returns diagnostics, and writes nothing
@@ -26,7 +26,7 @@ public static class TestTcs
     public static void OnInit()
     {
         App.Config(new ConfigOpts { Width = 320, Height = 180 });
-        dir = Environment.GetEnvironmentVariable("LIDER_ROOT") + "/.lub";
+        dir = Options.Root + "/.lub";
     }
 
     static string ModuleOf(string name)

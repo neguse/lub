@@ -3,9 +3,9 @@
 # Targets are linux-x64, linux-arm64, macos-arm64 (lub-<target>.tar.gz), windows-x64, windows-arm64 (lub-<target>.zip).
 # Inputs:
 #   <build-dir>   the lub build for this target. <build-dir>/tcs holds tcs and lub-gen (the output of scripts/build-tcs-native.sh and scripts/build-lub-gen.sh)
-#   <common-dir>  OS-independent files: wasm/vm/ (the web player), lider/Lider.tcsb (lider/scripts/build-module.sh), dict/ (lider/scripts/build-dict.sh),
+#   <common-dir>  OS-independent files: wasm/vm/ (the web player), dict/ (lider's kana-kanji dictionary, lider/scripts/build-dict.sh),
 #                 dotnet/ (the .NET assemblies for .NET execution, scripts/build-dotnet-lib.sh)
-# The lider player is taken from lider/build/player (the output of lider/scripts/build-player.sh).
+# lub carries lider (lub edit) except its dictionary, which goes to lider/data/ of the kit, where lub edit looks for it (src/vm_player.c).
 # Executables and the shared library of lub (liblub, used by .NET execution) load shared libraries from the same directory
 # (RUNPATH is $ORIGIN on Linux, rpath is @executable_path / @loader_path on macOS, and DLLs are placed next to them on Windows).
 #
@@ -34,27 +34,24 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 kit="$work/lub"
 mkdir -p "$kit/bin/wasm/vm" "$kit/bin/tcs/runtime" "$kit/bin/tcs/lib" "$kit/lider/data" "$kit/manual" "$kit/dotnet" \
-  "$kit/third_party/slang" "$kit/third_party/jamo"
+  "$kit/third_party/slang" "$kit/third_party/jamo" "$kit/third_party/udev-gothic"
 
 cp "$build/lub$exe" "$kit/bin/"
-# The lider player. bin/lider (bin/lider.cmd on Windows) launches it and passes the locations of Lider.tcsb and lider/
-cp "lider/build/player/lider_player$exe" "$kit/bin/lider-player$exe"
 case "$os" in
   linux)
-    # Shared libraries that lub looks up by name (placed under the same names as NEEDED in readelf). The lider player and liblub look up the same ones
+    # Shared libraries that lub looks up by name (placed under the same names as NEEDED in readelf). liblub looks up the same ones
     cp -L "$build/deps/lib/libSDL3.so.0" \
       "$build/deps/lib/libopenxr_loader.so.1" \
       third_party/slang/lib/libslang-compiler.so.0.* "$build/liblub.so" "$kit/bin/"
-    for f in lub lider-player liblub.so; do
+    for f in lub liblub.so; do
       patchelf --set-rpath '$ORIGIN' "$kit/bin/$f"
     done
-    cp lider/kit/lider "$kit/bin/"
     ;;
   macos)
     cp "$build/liblub.dylib" "$kit/bin/"
     chmod u+w "$kit/bin/liblub.dylib"
     # Copy the dylibs looked up via @rpath from inside the build to next to the executable (also following what the copied dylibs look up)
-    pending=("$kit/bin/lub" "$kit/bin/lider-player" "$kit/bin/liblub.dylib")
+    pending=("$kit/bin/lub" "$kit/bin/liblub.dylib")
     while [ ${#pending[@]} -gt 0 ]; do
       f="${pending[0]}"
       pending=("${pending[@]:1}")
@@ -71,12 +68,10 @@ case "$os" in
       done
     done
     # Remove the rpath that points into the build, and point it at the directory of the executable
-    for f in lub lider-player; do
-      for p in $(otool -l "$kit/bin/$f" | awk '$1 == "cmd" && $2 == "LC_RPATH" { getline; getline; print $2 }'); do
-        install_name_tool -delete_rpath "$p" "$kit/bin/$f"
-      done
-      install_name_tool -add_rpath @executable_path "$kit/bin/$f"
+    for p in $(otool -l "$kit/bin/lub" | awk '$1 == "cmd" && $2 == "LC_RPATH" { getline; getline; print $2 }'); do
+      install_name_tool -delete_rpath "$p" "$kit/bin/lub"
     done
+    install_name_tool -add_rpath @executable_path "$kit/bin/lub"
     # liblub is loaded by dotnet, so it looks next to itself (@loader_path), not next to the executable
     for p in $(otool -l "$kit/bin/liblub.dylib" | awk '$1 == "cmd" && $2 == "LC_RPATH" { getline; getline; print $2 }'); do
       install_name_tool -delete_rpath "$p" "$kit/bin/liblub.dylib"
@@ -84,7 +79,6 @@ case "$os" in
     install_name_tool -add_rpath @loader_path "$kit/bin/liblub.dylib"
     # Rewriting removes the signature. Apple silicon does not run unsigned executables, so re-sign ad-hoc
     find "$kit/bin" -maxdepth 1 -type f -exec codesign --force --sign - {} +
-    cp lider/kit/lider "$kit/bin/"
     ;;
   windows)
     # DLLs are loaded from next to the executable. slang is slang.dll and slang-compiler.dll, DXIL generation is dxcompiler.dll, and the D3D12 runtime is D3D12/ of the Agility SDK
@@ -95,7 +89,6 @@ case "$os" in
       cp "$build/dxc-LICENSE-$l.txt" "$kit/third_party/dxc/LICENSE-$l.txt"
     done
     cp third_party/d3d12agility/LICENSE.txt "$kit/third_party/d3d12agility/"
-    cp lider/kit/lider.cmd "$kit/bin/"
     ;;
 esac
 
@@ -103,7 +96,7 @@ esac
 cp "$common/wasm/vm/lub.js" "$common/wasm/vm/lub.wasm" "$kit/bin/wasm/vm/"
 # createXR for using WebXR on your own page (docs/manual/12-xr.md). Shipped as a pair with the player, from the same commit
 cp web/xr.mjs "$kit/bin/wasm/"
-# The tcs CLI, for tcs c (the tcs C mode; lub and the lider player compile with the tcs inside them).
+# The tcs CLI, for tcs c (the tcs C mode; lub compiles with the tcs inside it).
 # tcs reads the files shipped with it (runtime/, lib/) from the dir of the executable. tcs c embeds the C in runtime/ (core, math, etc.) into the generated C
 cp "$build/tcs/tcs$exe" "$kit/bin/tcs/"
 # lub-gen (TinyC#, converted to C with tcs c by scripts/build-lub-gen.sh). Shares lib/ with tcs
@@ -113,13 +106,11 @@ cp -R "$build/tcs/lib/." "$kit/bin/tcs/lib/"
 # .NET execution of templates/game: the prebuilt assemblies it references in the kit, and the sources tcs-system.props compiles into the game
 cp -R "$common/dotnet/." "$kit/dotnet/"
 
-# lider as its project in the repository: Lider.tcsb in place of the sources, the .csproj that declares its mounts, and the files it reads by relative paths
-# (data/: the font, and the kana-kanji conversion dictionary and its notices)
-cp "$common/lider/Lider.tcsb" lider/src/Lider.csproj "$kit/lider/"
-cp lider/src/data/UDEVGothic-Regular.ttf lider/src/data/UDEVGothic-LICENSE*.txt "$kit/lider/data/"
+# lider's kana-kanji conversion dictionary and its notices, which lub edit mounts as dict/
 cp "$common/dict/mozc.dict" "$common/dict/mozc-README.txt" "$common/dict/mozc-LICENSE.txt" "$kit/lider/data/"
-# Kana-kanji conversion statically linked into the lider player (jamo)
+# What lub embeds for lider: the kana-kanji conversion (jamo) and the font (UDEV Gothic)
 cp third_party/jamo/LICENSE third_party/jamo/THIRD_PARTY_NOTICES "$kit/third_party/jamo/"
+cp lider/src/data/UDEVGothic-LICENSE*.txt "$kit/third_party/udev-gothic/"
 
 cp third_party/slang/LICENSE third_party/slang/THIRD_PARTY_NOTICES.txt "$kit/third_party/slang/"
 git ls-files cs-lib templates/game | while read -r f; do

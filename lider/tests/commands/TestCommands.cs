@@ -48,7 +48,7 @@ public static class TestCommands
         var w = Lider.Work!;
         var inspector = Lider.InspectWindow;
         if (frames == 2)
-            w.FocusOn(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!);
+            w.FocusOn(Options.TestFile);
         if (frames < 6)
             return;
         // Wait until the panels and the view finish moving

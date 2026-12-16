@@ -73,7 +73,7 @@ public static class TestSharp
             Check(Math.Abs(text.CellW - coarse.CellW) < 0.001f, "the cell width changed: " + text.CellW + " " + coarse.CellW);
             Check(Math.Abs(text.LineH - coarse.LineH) < 0.001f, "the line height changed: " + text.LineH + " " + coarse.LineH);
             Document.Boot(coarse.CellW, coarse.LineH);
-            doc = Document.Open(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!)!;
+            doc = Document.Open(Options.TestFile)!;
             doc.MoveTo(1, Utf8.Bytes(doc.Text(1)));
             low = new PanelView("test_sharp_low", doc.Id);
             partial = new PanelView("test_sharp_partial", doc.Id);

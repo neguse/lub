@@ -46,7 +46,7 @@ public static class TestTabs
         if (failed)
             return;
         var w = Lider.Work!;
-        var target = Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!;
+        var target = Options.TestFile;
         var second = target.Replace("Target.cs", "Second.cs");
         var third = target.Replace("Target.cs", "Third.cs");
         if (frames == 1)

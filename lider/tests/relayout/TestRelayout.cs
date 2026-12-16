@@ -47,8 +47,8 @@ public static class TestRelayout
             return;
         waited += dt;
         var w = Lider.Work!;
-        var target = Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!;
-        var root = Environment.GetEnvironmentVariable("LIDER_ROOT")!;
+        var target = Options.TestFile;
+        var root = Options.Root;
         if (!changed)
         {
             // Wait until the game starts running and the count is far enough from its initial value

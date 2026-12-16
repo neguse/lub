@@ -104,6 +104,8 @@ jobs:
       CCACHE_MAXSIZE: 500M
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      # The prebuilt jamo-core that the lub build takes (cmake/Jamo.cmake)
+      JAMO_CACHE: ${{ github.workspace }}/build-jamo
     steps:
       - uses: actions/checkout@v4
 
@@ -165,15 +167,16 @@ jobs:
         id: dict
         run: echo "key=mozc-dict-$(git rev-parse HEAD:third_party/jamo)-${{ hashFiles('lider/scripts/build-dict.sh') }}" >> "$GITHUB_OUTPUT"
 
+      # lub edit reads it from lider/data next to the directory of lub, which is lider/data of the checkout for build-release-linux
       - name: Cache the dictionary
         if: matrix.part == 'lider'
         id: dict-cache
         uses: actions/cache@v4
         with:
           path: |
-            lider/src/data/mozc.dict
-            lider/src/data/mozc-README.txt
-            lider/src/data/mozc-LICENSE.txt
+            lider/data/mozc.dict
+            lider/data/mozc-README.txt
+            lider/data/mozc-LICENSE.txt
           key: ${{ steps.dict.outputs.key }}
 
       # tests/ime skips when the dictionary is missing, so check here that it exists
@@ -181,18 +184,18 @@ jobs:
         if: matrix.part == 'lider'
         run: |
           if [ "${{ steps.dict-cache.outputs.cache-hit }}" != true ]; then
-            bash lider/scripts/build-dict.sh lider/src/data
+            bash lider/scripts/build-dict.sh lider/data
           fi
-          test -s lider/src/data/mozc.dict
+          test -s lider/data/mozc.dict
 
-      # Prebuilt kana-kanji conversion (jamo-core, Rust). Its inputs are the jamo commit and the rustc version, and on a hit cargo does not run (JAMO_CACHE in lider/scripts/build-player.sh)
+      # Prebuilt kana-kanji conversion (jamo-core, Rust), which lub links for lider. Its inputs are the jamo commit and the rustc version, and on a hit cargo does not run (JAMO_CACHE, cmake/Jamo.cmake)
       - name: jamo cache key
-        if: matrix.part == 'lider'
+        if: matrix.part != 'bindings'
         id: jamo
         run: echo "key=jamo-lib-linux-$(git rev-parse HEAD:third_party/jamo)-$(rustc -V | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
 
       - name: Cache jamo
-        if: matrix.part == 'lider'
+        if: matrix.part != 'bindings'
         uses: actions/cache@v4
         with:
           path: build-jamo
@@ -207,12 +210,6 @@ jobs:
       - name: Build lub-gen
         if: matrix.part == 'bindings'
         run: bash scripts/build-lub-gen.sh build-release-linux
-
-      - name: Build the lider player
-        if: matrix.part == 'lider'
-        env:
-          JAMO_CACHE: ${{ github.workspace }}/build-jamo
-        run: lider/scripts/build-player.sh
 
       - name: Tests (${{ matrix.part }})
         run: dotnet run --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --backend sdlgpu:lavapipe --backend vulkan:lavapipe ${{ matrix.select }}
@@ -268,6 +265,8 @@ jobs:
       CCACHE_MAXSIZE: 500M
       # The .NET SDK version is not in the image and is fetched every time, so the install directory is fixed and cached
       DOTNET_INSTALL_DIR: C:\dotnet
+      # The prebuilt jamo-core that the lub build takes (cmake/Jamo.cmake)
+      JAMO_CACHE: ${{ github.workspace }}/build-jamo
     steps:
       - uses: actions/checkout@v4
 
@@ -290,7 +289,7 @@ jobs:
       # Fetch only the needed submodules, in parallel
       - name: Submodules
         shell: bash
-        run: git submodule update --init --depth 1 --jobs 8 third_party/SDL third_party/box2d third_party/box3d third_party/openxr
+        run: git submodule update --init --depth 1 --jobs 8 third_party/SDL third_party/box2d third_party/box3d third_party/openxr third_party/jamo
 
       # setup-vulkan-sdk unpacks ninja with unzip when its cache misses (a new SDK version), and the shell it runs has no unzip on its PATH.
       # A script named unzip, for the one form it uses (unzip -d <dir> <zip>), unpacks with the tar of Windows, which reads zip.
@@ -365,6 +364,18 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+
+      # Prebuilt kana-kanji conversion (jamo-core, Rust), which lub links for lider. Its inputs are the jamo commit and the rustc version, and on a hit cargo does not run (JAMO_CACHE, cmake/Jamo.cmake)
+      - name: jamo cache key
+        id: jamo
+        shell: bash
+        run: echo "key=jamo-lib-${{ runner.os }}-${{ runner.arch }}-$(git rev-parse HEAD:third_party/jamo)-$(rustc -V | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache jamo
+        uses: actions/cache@v4
+        with:
+          path: build-jamo
+          key: ${{ steps.jamo.outputs.key }}
 
       - name: Configure
         run: cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
@@ -448,13 +459,15 @@ jobs:
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CMAKE_OBJC_COMPILER_LAUNCHER: ccache
+      # The prebuilt jamo-core that the lub build takes (cmake/Jamo.cmake)
+      JAMO_CACHE: ${{ github.workspace }}/build-jamo
     steps:
       - uses: actions/checkout@v4
 
       # Fetch only the needed submodules, in parallel
       - name: Submodules
         shell: bash
-        run: git submodule update --init --depth 1 --jobs 8 third_party/SDL third_party/box2d third_party/box3d third_party/openxr
+        run: git submodule update --init --depth 1 --jobs 8 third_party/SDL third_party/box2d third_party/box3d third_party/openxr third_party/jamo
 
       # CMake configure downloads the slang prebuilt, so it is cached.
       - name: Cache slang prebuilts
@@ -502,6 +515,18 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+
+      # Prebuilt kana-kanji conversion (jamo-core, Rust), which lub links for lider. Its inputs are the jamo commit and the rustc version, and on a hit cargo does not run (JAMO_CACHE, cmake/Jamo.cmake)
+      - name: jamo cache key
+        id: jamo
+        shell: bash
+        run: echo "key=jamo-lib-${{ runner.os }}-${{ runner.arch }}-$(git rev-parse HEAD:third_party/jamo)-$(rustc -V | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache jamo
+        uses: actions/cache@v4
+        with:
+          path: build-jamo
+          key: ${{ steps.jamo.outputs.key }}
 
       - name: Build
         run: bash scripts/build-release.sh --build-dir build-mac
@@ -596,12 +621,12 @@ jobs:
         shell: bash
         run: bash scripts/install-ccache.sh
 
-      # Used for the lider bytecode, the tcs wasm assets, and the tcs2c web player
+      # Used for the tcs wasm assets, the tcs2c web player, and the tcs compiler and lider's bytecode in the editor
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
 
-      # The build of the .NET tcs (for the lider bytecode and the tcs compiler of the lider player) that later stages use runs in parallel with the wasm build
+      # The build of the .NET tcs that later stages use runs in parallel with the wasm build
       - name: Build lub player wasm
         run: |
           scripts/build-tcs-dotnet.sh > "$RUNNER_TEMP/dotnet-build.log" 2>&1 &
@@ -615,7 +640,7 @@ jobs:
           cmake --build build/wasm/export-player
 
       # The release bundle job (kit) waits for this, so build it and hand it over as soon as what it needs (the lub player wasm) is ready
-      # The OS-independent parts of the release bundle: the web tcs VM player (the same one the site serves), the lider bytecode (the same one the site build produces), the kana-kanji conversion dictionary, and the .NET assemblies for .NET execution.
+      # The OS-independent parts of the release bundle: the web tcs VM player (the same one the site serves), lider's kana-kanji conversion dictionary, and the .NET assemblies for .NET execution.
       # The dictionary is determined by build-dict.sh (which fixes the mozc commit to fetch) and the jamo commit, so they are the cache key, and it is built only when missing (same key as the linux lider job)
       - name: Dictionary key
         id: dict
@@ -626,21 +651,19 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            lider/src/data/mozc.dict
-            lider/src/data/mozc-README.txt
-            lider/src/data/mozc-LICENSE.txt
+            lider/data/mozc.dict
+            lider/data/mozc-README.txt
+            lider/data/mozc-LICENSE.txt
           key: ${{ steps.dict.outputs.key }}
 
       - name: Common parts of the release kit
         run: |
           if [ "${{ steps.dict-cache.outputs.cache-hit }}" != true ]; then
-            bash lider/scripts/build-dict.sh lider/src/data
+            bash lider/scripts/build-dict.sh lider/data
           fi
-          bash lider/scripts/build-module.sh lider/build/web/Lider.tcsb
-          mkdir -p common/wasm/vm common/lider common/dict
+          mkdir -p common/wasm/vm common/dict
           cp build/wasm/vm/lub.js build/wasm/vm/lub.wasm common/wasm/vm/
-          cp lider/build/web/Lider.tcsb common/lider/
-          cp lider/src/data/mozc.dict lider/src/data/mozc-README.txt lider/src/data/mozc-LICENSE.txt common/dict/
+          cp lider/data/mozc.dict lider/data/mozc-README.txt lider/data/mozc-LICENSE.txt common/dict/
           bash scripts/build-dotnet-lib.sh common/dotnet
 
       - uses: actions/upload-artifact@v4
@@ -649,7 +672,7 @@ jobs:
           path: common
           retention-days: 1
 
-      # Prebuilt kana-kanji conversion (jamo-core, Rust). Its inputs are the jamo commit and the rustc version, and on a hit cargo does not run (JAMO_CACHE in lider/scripts/build-player.sh)
+      # Prebuilt kana-kanji conversion (jamo-core, Rust). Its inputs are the jamo commit and the rustc version, and on a hit cargo does not run (JAMO_CACHE, cmake/Jamo.cmake)
       - name: jamo cache key
         id: jamo
         run: echo "key=jamo-lib-wasm-$(git rev-parse HEAD:third_party/jamo)-$(rustc -V | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
@@ -660,12 +683,15 @@ jobs:
           path: build-jamo
           key: ${{ steps.jamo.outputs.key }}
 
-      # Player for the lider page (web/lider.html). It uses the lub wasm build via find_package(lub) and statically links the kana-kanji conversion (Rust).
-      - name: Build lider player wasm
+      # The editor of the site entry (index.html): lub with lider (lub edit), the tcs compiler and the kana-kanji conversion (Rust), in build/wasm/edit
+      - name: Build the editor wasm
+        env:
+          JAMO_CACHE: ${{ github.workspace }}/build-jamo
         run: |
           source "$HOME/emsdk/emsdk_env.sh"
           rustup target add wasm32-unknown-emscripten
-          JAMO_CACHE="$PWD/build-jamo" bash lider/scripts/build-player.sh --web
+          cmake --build build/wasm --target lub_edit
+          ls -l build/wasm/vm/lub.wasm build/wasm/edit/lub.wasm
 
       - uses: actions/setup-node@v4
         with:
@@ -941,7 +967,7 @@ jobs:
           key: ccache-tcs-test-${{ matrix.part }}-${{ github.sha }}
 
   # Performance regression of tcs itself (tests/tcs-perf/selfbench). Measured on the same runner as the PR base (on push, the previous commit), and fails if the deterministic metrics (instruction count, peak managed heap) increase beyond the threshold.
-  # tcs vm is measured with tcs running as C (the same path the lider player uses to convert games inside the page) and on the tcs VM (the interpreter and the bytecode that tcs vm generates), and time is not measured.
+  # tcs vm is measured with tcs running as C (the same path lider uses to convert games inside the page) and on the tcs VM (the interpreter and the bytecode that tcs vm generates), and time is not measured.
   tcs-selfbench:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
@@ -1023,7 +1049,7 @@ jobs:
         run: python3 tests/tcs-perf/selfbench/run.py --base HEAD --base-only --tasks vm --modes c,vm --runs 0 --base-results selfbench-base.json
 
   # Build the release bundle per target every time, and in a location where only the bundle is extracted, export and check the template, then open and run it in lider.
-  # Build lub, tcs (tcs converted to C by tcs2c; also checks that it gives the same output as the .NET tcs), lub-gen, and the lider player on that target, and pack them together with the OS-independent parts (kit-common) built by web-build.
+  # Build lub (with lider in it), tcs (tcs converted to C by tcs2c; also checks that it gives the same output as the .NET tcs) and lub-gen on that target, and pack them together with the OS-independent parts (kit-common) built by web-build.
   # On a tag (v*) push, the publish job puts this on the GitHub release.
   kit:
     name: kit (${{ matrix.target }})
@@ -1192,7 +1218,7 @@ jobs:
         with:
           global-json-file: global.json
 
-      # Prebuilt kana-kanji conversion (jamo-core, Rust). Its inputs are the jamo commit and the rustc version, and on a hit cargo does not run (JAMO_CACHE in lider/scripts/build-player.sh)
+      # Prebuilt kana-kanji conversion (jamo-core, Rust), which lub links for lider. Its inputs are the jamo commit and the rustc version, and on a hit cargo does not run (JAMO_CACHE, cmake/Jamo.cmake)
       - name: jamo cache key
         id: jamo
         run: echo "key=jamo-lib-${{ matrix.target }}-$(git rev-parse HEAD:third_party/jamo)-$(rustc -V | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
@@ -1203,8 +1229,10 @@ jobs:
           path: build-jamo
           key: ${{ steps.jamo.outputs.key }}
 
-      # The build converts tcs to C with the .NET tcs
+      # The build converts tcs to C with the .NET tcs, and lider to bytecode
       - name: Build lub
+        env:
+          JAMO_CACHE: ${{ github.workspace }}/build-jamo
         run: |
           unset Platform
           cmake -S . -B build-kit -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -1219,13 +1247,6 @@ jobs:
           [ "$RUNNER_OS" = Linux ] || export CC=clang
           bash scripts/build-tcs-native.sh build-kit
           dotnet run --project tests/lub-test -- --build build-kit --label tcs-native
-
-      # The lider player links the tcs compiler of the lub build above. On Windows it is built with clang-cl, which has the same ABI as MSVC, and linked with the MSVC-built lub
-      - name: Build the lider player
-        run: |
-          unset Platform
-          [ "$RUNNER_OS" = Windows ] && export CC=clang-cl CXX=clang-cl
-          LUB_BUILD="$PWD/build-kit" JAMO_CACHE="$PWD/build-jamo" bash lider/scripts/build-player.sh
 
       # Convert lub-gen (TinyC#) to C with the C tcs (also checks that it gives the same output as lub-gen run on .NET)
       - name: Build lub-gen

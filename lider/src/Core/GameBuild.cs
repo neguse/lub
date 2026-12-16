@@ -1,4 +1,4 @@
-// Compiles one version of the game with the tcs of the lider player (TcsSession).
+// Compiles one version of the game with the tcs inside lub (TcsSession).
 // The saved version (named saved) uses the files on disk, and the edited version (named draft) uses the unsaved text (Unsaved) in place of the files on disk.
 // If the game is a .csproj, inputs are collected with the same rules lub uses to open a .csproj (App.Inputs); if it is a directory (web), the inputs are the .cs files under it and cs-lib (cs-lib/..., which lub serves).
 // The module goes to <game-dir>/.lub/<Entry>.tcsb (<Entry>.<name>.tcsb for versions other than saved), and diffs go to the .batch next to it. The game app opens and reads them.
@@ -174,7 +174,7 @@ public class GameBuild
                 refFiles.Add(path);
             else
                 found.Add(path);
-        var entry = Environment.GetEnvironmentVariable("LIDER_ENTRY") ?? EntryIn(found);
+        var entry = Options.Entry != "" ? Options.Entry : EntryIn(found);
         if (entry == "")
             return false;
         Set(entry, found, refFiles, new List<string> { Project }, Project);

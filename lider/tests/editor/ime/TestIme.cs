@@ -1,4 +1,4 @@
-// Types Japanese with jamo (the native extension in src/Jamo.ref.cs). The dictionary is data/mozc.dict of the test's project (if missing, the test passes without checking).
+// Types Japanese with jamo (the native extension in src/Jamo.ref.cs). The dictionary is dict/mozc.dict (the mount lub edit gives) (if missing, the test passes without checking).
 //   - Ctrl+Space switches to kana mode, and typing romaji shows the kana being converted inline at the cursor in the text
 //   - Converting with Space shows the candidate list on the same front layer as the bars (commands with line number -1)
 //   - Confirming with Return puts the kanji into the text. Replacing characters during conversion does not count toward the removal count
@@ -25,7 +25,7 @@ public static class TestIme
             return;
         ran = true;
         Ed.Boot();
-        var dict = "data/mozc.dict";
+        var dict = "dict/mozc.dict";
         if (Disk.Stat(dict) == null || !EditorHost.ImeDict(dict))
         {
             Console.WriteLine("SKIP no jamo dictionary");

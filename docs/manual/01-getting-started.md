@@ -26,7 +26,7 @@ Copy-Item -Recurse lub\templates\game mygame
 cd mygame
 ..\lub\bin\lub.exe Game.csproj         # ウィンドウで起動 (保存でホットリロード)
 ..\lub\bin\lub.exe check Game.csproj   # 型・サブセット検査のみ (ウィンドウなし)
-..\lub\bin\lider.cmd Game.csproj       # 専用エディタ (lider) で開く
+..\lub\bin\lub.exe edit Game.csproj    # 専用エディタ (lider) で開く
 ```
 
 Linux / macOS:
@@ -36,7 +36,7 @@ cp -r lub/templates/game mygame
 cd mygame
 ../lub/bin/lub Game.csproj         # ウィンドウで起動 (保存でホットリロード)
 ../lub/bin/lub check Game.csproj   # 型・サブセット検査のみ (ウィンドウなし)
-../lub/bin/lider Game.csproj       # 専用エディタ (lider) で開く
+../lub/bin/lub edit Game.csproj    # 専用エディタ (lider) で開く
 ```
 
 `Game.csproj` のファイル名 (拡張子なし) がエントリクラス名になる (`Game.csproj` なら `public static class Game`)。

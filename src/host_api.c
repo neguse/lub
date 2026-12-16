@@ -189,6 +189,62 @@ static void leave_the_desktop_bus(void) {
 #endif
 }
 
+// What a .csproj declares, into out: a file of this machine, or a path in
+// source. false after a line that says why
+static bool read_declared(const FileSource *source, LubStr path,
+                          FileProject *out) {
+  char csproj[FILES_PATH_MAX];
+  FileError err;
+  if (!lub_str_copy(path, csproj, sizeof(csproj)))
+    SDL_strlcpy(err.text, "the project's path is too long", sizeof(err.text));
+  else if (csproj_mounts(source, csproj, out, &err))
+    return true;
+  SDL_Log("lub: %s", err.text);
+  return false;
+}
+
+// Sets the mounts of the process (src/files.h): those the game's project
+// declares, those of --mount, and under lub edit those the game it opens
+// declares. When the game's root is a pack, *pack becomes it. false after a
+// line that says why
+static bool mount_files(const LubHostOpts *opts, FileSource *pack) {
+  char mounts[4096] = "", defaults[4096] = "";
+  if ((opts && opts->mounts.len > 0 &&
+       !lub_str_copy(opts->mounts, mounts, sizeof(mounts))) ||
+      (opts && opts->defaults.len > 0 &&
+       !lub_str_copy(opts->defaults, defaults, sizeof(defaults)))) {
+    SDL_Log("lub: --mount: too long");
+    return false;
+  }
+  FileError err;
+  if (opts && opts->root_pack &&
+      !files_pack(pack, opts->root_pack, opts->root_pack_size, &err)) {
+    SDL_Log("lub: the embedded app: %s", err.text);
+    return false;
+  }
+  FileProject project, game;
+  FileMounting m = {NULL, defaults, mounts, state_dir(), NULL, NULL};
+  if (opts && opts->project.len > 0) {
+    if (!read_declared(pack->ops ? pack : NULL, opts->project, &project))
+      return false;
+    m.project = &project;
+  }
+  char game_csproj[FILES_PATH_MAX], game_dir[FILES_PATH_MAX];
+  if (opts && opts->game.len > 0) {
+    if (!read_declared(NULL, opts->game, &game))
+      return false;
+    lub_str_copy(opts->game, game_csproj, sizeof(game_csproj));
+    files_project_dir(game_csproj, game_dir, sizeof(game_dir));
+    m.game_dir = game_dir;
+    m.game = &game;
+  }
+  if (!files_mount(&m, &err)) {
+    SDL_Log("lub: %s", err.text);
+    return false;
+  }
+  return true;
+}
+
 static bool open_state_dir(const LubHostOpts *opts) {
   if (opts && opts->state_dir_temporary)
     return state_dir_open(NULL);
@@ -251,30 +307,9 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
   }
   if (!open_state_dir(opts))
     return NULL;
-  char mounts[4096] = "";
-  FileError mount_err;
-  if (opts && opts->mounts.len > 0 &&
-      !lub_str_copy(opts->mounts, mounts, sizeof(mounts))) {
-    SDL_Log("lub: --mount: too long");
-    state_dir_close();
-    return NULL;
-  }
-  // The mounts the project declares, at the targets lub chooses for them
-  FileProject project;
-  char csproj[FILES_PATH_MAX];
-  bool declared = opts && opts->project.len > 0;
-  if (declared && !lub_str_copy(opts->project, csproj, sizeof(csproj)))
-    SDL_strlcpy(mount_err.text, "the project's path is too long",
-                sizeof(mount_err.text));
-  if (declared && (!lub_str_copy(opts->project, csproj, sizeof(csproj)) ||
-                   !csproj_mounts(csproj, &project, &mount_err))) {
-    SDL_Log("lub: %s", mount_err.text);
-    state_dir_close();
-    return NULL;
-  }
-  if (!files_mount(declared ? &project : NULL, mounts, state_dir(),
-                   &mount_err)) {
-    SDL_Log("lub: %s", mount_err.text);
+  // The game's root when it is a pack (files_view_pack keeps a copy)
+  FileSource pack = {0};
+  if (!mount_files(opts, &pack)) {
     state_dir_close();
     return NULL;
   }
@@ -311,8 +346,22 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
     SDL_strlcpy(root, ".", sizeof(root));
   char abs_root[FILES_PATH_MAX];
   files_from_cwd(root, abs_root, sizeof(abs_root));
-  files_view(&app->view, abs_root, false);
-  shader_cache_set_root(app->view.root.host.dir);
+  if (pack.ops) {
+    // A pack has no cache/shader/ of an export
+    files_view_pack(&app->view, &pack);
+  } else {
+    files_view(&app->view, abs_root, false);
+    shader_cache_set_root(app->view.root.host.dir);
+  }
+  if (opts && opts->args.len > 0 && !app_set_args(app, opts->args)) {
+    app_shutdown(app);
+    process_shutdown(proc);
+    free(app);
+    free(proc);
+    SDL_Quit();
+    state_dir_close();
+    return NULL;
+  }
   if (opts) {
     app->digest.enabled = opts->digest;
     app->readback_fixed_latency = opts->readback_fixed_latency;

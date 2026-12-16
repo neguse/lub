@@ -48,7 +48,7 @@ public static class TestTiles
         var w = Lider.Work!;
         var backdrop = Lider.Screens[0];
         if (frames == 2)
-            w.FocusOn(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!);
+            w.FocusOn(Options.TestFile);
         // After each operation, wait until the layout is redone and the rectangles on the display are settled
         if (frames < 10 || frames % 5 != 0)
             return;

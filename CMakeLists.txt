@@ -294,14 +294,14 @@ list(APPEND LUB_SOURCES src/backend_webgpu.c)
 # Generated shader cache (required data for players without slang)
 list(APPEND LUB_SOURCES src/shader_cache.c)
 list(APPEND LUB_SOURCES src/path_util.c src/csproj.c)
-# Every path a game gives goes through the file layer (src/files.h). It serves cs-lib/ from a pack embedded in lub (cmake/CsLibPack.cmake)
+# Every path a game gives goes through the file layer (src/files.h). It serves cs-lib/ from a pack embedded in lub (cmake/Pack.cmake)
 file(GLOB_RECURSE CS_LIB_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cs-lib/*.cs")
 set(CS_LIB_PACK_C "${CMAKE_CURRENT_BINARY_DIR}/cs_lib_pack.c")
 add_custom_command(OUTPUT "${CS_LIB_PACK_C}"
-  COMMAND "${CMAKE_COMMAND}" -DWORK=${CMAKE_CURRENT_BINARY_DIR}/cs-lib-pack -DOUT=${CS_LIB_PACK_C}
-    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CsLibPack.cmake"
+  COMMAND "${CMAKE_COMMAND}" -DGLOB=*.cs -DNAME=lub_cs_lib_pack -DWORK=${CMAKE_CURRENT_BINARY_DIR}/cs-lib-pack -DOUT=${CS_LIB_PACK_C}
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
   WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/cs-lib"
-  DEPENDS ${CS_LIB_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CsLibPack.cmake"
+  DEPENDS ${CS_LIB_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
   COMMENT "Packing cs-lib"
   VERBATIM)
 list(APPEND LUB_SOURCES src/files.c "${CS_LIB_PACK_C}")
@@ -455,7 +455,7 @@ endif()
 add_subdirectory(src/tcs-vm)
 include(cmake/LubVmPlayer.cmake)
 # library: custom players (their own main with statically linked native extensions) link the same one (include/lub/lub_vm.h)
-# src/tcs_extension.c is the tcs compiler as a statically linked extension (lider). The stock players do not register it, so it is linked only into a player that does,
+# src/tcs_extension.c is the tcs compiler as a statically linked extension (lider, lub_editor below). The other players do not register it, so it is linked only into a player that does,
 # and that player links lub_compiler (on the web, explicitly).
 add_library(lub_vm_player STATIC src/vm_player.c src/tcs_extension.c)
 target_link_libraries(lub_vm_player PUBLIC lub_objs tcs-vm)
@@ -466,13 +466,117 @@ if(LUB_HAS_COMPILER)
   target_compile_definitions(lub_vm_player PUBLIC LUB_HAS_COMPILER=1)
 endif()
 target_include_directories(lub_vm_player PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+
+# lider (lider/), the editor `lub edit` runs (src/vm_player.c), is part of the players that compile: the native lub, and on the web the editor lub_edit.
+# lub_editor carries it: a pack (cmake/Pack.cmake) of lider's module, made from lider/src and cs-lib with the .NET tcs as the tcs compiler above is,
+# its project (the mounts it declares) and its font; and jamo, the kana-kanji conversion it calls (Rust, built with cargo; src/jamo_extension.c).
+# lider's dictionary is not in the pack: jamo maps it from a file, and it is made from mozc, outside this build (lider/scripts/build-dict.sh).
+# The plain players (the web lub_vm, iOS, a game made with tcs c, .NET's liblub) do not carry lider.
+if((LUB_HAS_COMPILER AND NOT LUB_TCS_GAME) OR LUB_WASM)
+  set(JAMO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/jamo")
+  if(NOT EXISTS "${JAMO_ROOT}/Cargo.toml")
+    message(FATAL_ERROR "third_party/jamo is missing. Run: git submodule update --init")
+  endif()
+  set(JAMO_TARGET "" CACHE STRING "Rust target jamo-core is built for (empty: wasm32-unknown-emscripten on the web, else the host of rustc)")
+  set(jamo_target "${JAMO_TARGET}")
+  if(NOT jamo_target AND LUB_WASM)
+    set(jamo_target wasm32-unknown-emscripten)
+  elseif(NOT jamo_target)
+    execute_process(COMMAND rustc -vV OUTPUT_VARIABLE rustc_info RESULT_VARIABLE rustc_result)
+    if(NOT rustc_result EQUAL 0)
+      message(FATAL_ERROR "lub needs Rust (rustc and cargo) for jamo, the kana-kanji conversion of lider")
+    endif()
+    string(REGEX MATCH "host: ([^\n]+)" _ "${rustc_info}")
+    set(jamo_target "${CMAKE_MATCH_1}")
+  endif()
+  if(WIN32)
+    set(JAMO_LIB "${CMAKE_CURRENT_BINARY_DIR}/jamo_core.lib")
+  else()
+    set(JAMO_LIB "${CMAKE_CURRENT_BINARY_DIR}/libjamo_core.a")
+  endif()
+  file(GLOB_RECURSE JAMO_SOURCES CONFIGURE_DEPENDS "${JAMO_ROOT}/jamo-core/src/*.rs")
+  # JAMO_CACHE (environment): a directory that keeps the built library between builds (cmake/Jamo.cmake)
+  add_custom_command(OUTPUT "${JAMO_LIB}"
+    COMMAND "${CMAKE_COMMAND}" -DJAMO_ROOT=${JAMO_ROOT} -DTARGET=${jamo_target} -DCARGO_DIR=${CMAKE_CURRENT_BINARY_DIR}/jamo
+      -DOUT=${JAMO_LIB} "-DCACHE=$ENV{JAMO_CACHE}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Jamo.cmake"
+    DEPENDS ${JAMO_SOURCES} "${JAMO_ROOT}/Cargo.toml" "${JAMO_ROOT}/Cargo.lock" "${JAMO_ROOT}/jamo-core/Cargo.toml"
+      "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Jamo.cmake"
+    COMMENT "Building jamo-core (${jamo_target})"
+    VERBATIM)
+  add_custom_target(lub_jamo DEPENDS "${JAMO_LIB}")
+
+  # lider's module: what lider/scripts tells tcs vm, with paths from the root so that the command line stays short
+  file(GLOB_RECURSE LIDER_CS CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/lider/src/*.cs")
+  list(FILTER LIDER_CS EXCLUDE REGEX "/(bin|obj|\\.lub)/")
+  list(SORT LIDER_CS)
+  set(LIDER_SOURCES ${LIDER_CS})
+  list(FILTER LIDER_SOURCES EXCLUDE REGEX "\\.ref\\.cs$")
+  set(LIDER_REFS ${LIDER_CS})
+  list(FILTER LIDER_REFS INCLUDE REGEX "\\.ref\\.cs$")
+  list(TRANSFORM LIDER_REFS PREPEND "--ref;")
+  file(GLOB_RECURSE LIDER_CS_LIB RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/cs-lib/*.cs")
+  list(FILTER LIDER_CS_LIB EXCLUDE REGEX "/lub_stub\\.cs$")
+  list(SORT LIDER_CS_LIB)
+  set(LIDER_PACK_DIR "${CMAKE_CURRENT_BINARY_DIR}/lider-pack")
+  set(LIDER_PACKED "${LIDER_PACK_DIR}/Lider.tcsb" "${LIDER_PACK_DIR}/Lider.csproj" "${LIDER_PACK_DIR}/data/UDEVGothic-Regular.ttf")
+  add_custom_command(OUTPUT "${LIDER_PACK_DIR}/Lider.tcsb"
+    COMMAND "${BASH}" scripts/tcs.sh vm ${LIDER_SOURCES} ${LIDER_CS_LIB} --ref cs-lib/lub_stub.cs ${LIDER_REFS}
+      --export "Lider.*" -o "${LIDER_PACK_DIR}/Lider.tcsb"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    DEPENDS ${LIDER_CS} ${CS_LIB_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tcs.sh"
+    COMMENT "Building lider (Lider.tcsb)"
+    VERBATIM)
+  add_custom_command(OUTPUT "${LIDER_PACK_DIR}/Lider.csproj" "${LIDER_PACK_DIR}/data/UDEVGothic-Regular.ttf"
+    COMMAND "${CMAKE_COMMAND}" -E copy lider/src/Lider.csproj "${LIDER_PACK_DIR}/Lider.csproj"
+    COMMAND "${CMAKE_COMMAND}" -E copy lider/src/data/UDEVGothic-Regular.ttf "${LIDER_PACK_DIR}/data/UDEVGothic-Regular.ttf"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    DEPENDS lider/src/Lider.csproj lider/src/data/UDEVGothic-Regular.ttf
+    VERBATIM)
+  set(LIDER_PACK_C "${CMAKE_CURRENT_BINARY_DIR}/lider_pack.c")
+  add_custom_command(OUTPUT "${LIDER_PACK_C}"
+    COMMAND "${CMAKE_COMMAND}" -DGLOB=* -DNAME=lub_lider_pack -DWORK=${CMAKE_CURRENT_BINARY_DIR}/lider-pack-gz -DOUT=${LIDER_PACK_C}
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
+    WORKING_DIRECTORY "${LIDER_PACK_DIR}"
+    DEPENDS ${LIDER_PACKED} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
+    COMMENT "Packing lider"
+    VERBATIM)
+
+  # On the web, only the editor builds it (rustup's wasm32-unknown-emscripten and the tcs compiler), so a plain web build needs neither
+  if(LUB_WASM)
+    add_library(lub_editor STATIC EXCLUDE_FROM_ALL src/jamo_extension.c "${LIDER_PACK_C}")
+  else()
+    add_library(lub_editor STATIC src/jamo_extension.c "${LIDER_PACK_C}")
+  endif()
+  add_dependencies(lub_editor lub_jamo)
+  set_source_files_properties(src/jamo_extension.c PROPERTIES COMPILE_DEFINITIONS lub_vm_extension=lub_vm_extension_jamo)
+  target_include_directories(lub_editor PRIVATE "${JAMO_ROOT}/jamo-core/include")
+  target_link_libraries(lub_editor PUBLIC lub_vm_player lub_compiler "${JAMO_LIB}")
+  target_compile_definitions(lub_editor INTERFACE LUB_EDITOR=1)
+  if(UNIX AND NOT APPLE AND NOT LUB_WASM)
+    target_link_libraries(lub_editor PUBLIC pthread dl m)
+    # The std of Rust comes with its debug information, which a Release lub (built without -g) does not carry
+    target_link_options(lub_editor INTERFACE $<$<CONFIG:Release>:LINKER:--strip-debug>)
+  elseif(WIN32)
+    # What jamo-core (Rust's std) calls on Windows; WaitOnAddress and others are in synchronization
+    target_link_libraries(lub_editor PUBLIC ws2_32 userenv ntdll bcrypt synchronization)
+  endif()
+endif()
+
 if(LUB_WASM)
   # Web tcs VM player (src/vm_main.c)
   add_executable(lub_vm src/vm_main.c)
   target_link_libraries(lub_vm PRIVATE lub_vm_player)
+  # The web editor: lub's main with lider (lub edit), in edit/lub.{js,wasm}. The tcs compiler recurses deeply, so its stack is larger
+  add_executable(lub_edit EXCLUDE_FROM_ALL src/main.c)
+  target_link_libraries(lub_edit PRIVATE lub_editor)
+  lub_vm_player_link_options(lub_edit "${CMAKE_CURRENT_BINARY_DIR}/edit")
+  target_link_options(lub_edit PRIVATE -sSTACK_SIZE=8388608)
 elseif(NOT LUB_TCS_GAME)
-  # Native lub runs games with the tcs VM player (src/main.c)
+  # Native lub runs games with the tcs VM player (src/main.c), and lider with lub edit where it compiles
   target_link_libraries(lub PRIVATE lub_vm_player)
+  if(TARGET lub_editor)
+    target_link_libraries(lub PRIVATE lub_editor)
+  endif()
 endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
   # The iOS player is an app bundle.

@@ -6,7 +6,7 @@ namespace LubTest.Tests;
 /// <summary>lub --control (docs/manual/11-export-and-run.md) on the template game (templates/game), as a program that checks a game drives it:
 /// input that changes a frame, captures, waiting for a reload (applied and with build errors), the lines the game writes and its errors, inspect and quit.
 /// The same commands run twice under --virtual (which fixes the frame time) give the same lines and the same captures, byte for byte, a game that reads the clock (Sys.Seconds) too.
-/// The lider player (lider/build/player/lider_player, which links the same player) takes the same commands: keys and text open a file in lider, edit it and save it.
+/// lider under lub edit takes the same commands: keys and text open a file in lider, edit it and save it.
 /// A game made with tcs c (src/tcs_host.c) takes the same commands too, and gives the same lines and captures as the tcs VM player.</summary>
 public static class Control
 {
@@ -598,10 +598,9 @@ public static class Control
 
     private static async Task Lider(Run run)
     {
-        var player = run.Site.Path_("lider", "build", "player", "lider_player");
-        run.Check(File.Exists(player), player + " is missing (build it with lider/scripts/build-player.sh)");
-        var first = await LiderScript(run, player);
-        var second = await LiderScript(run, player);
+        await Prepare.Lub(run);
+        var first = await LiderScript(run);
+        var second = await LiderScript(run);
         run.Check(first.Lines.SequenceEqual(second.Lines), "two runs of lider wrote different lines:\n"
             + string.Join("\n", first.Lines) + "\n---\n" + string.Join("\n", second.Lines));
         foreach (var (name, bytes) in first.Captures)
@@ -609,8 +608,8 @@ public static class Control
         run.Check(!first.Captures["start.png"].AsSpan().SequenceEqual(first.Captures["saved.png"]), "the keys did not change what lider shows");
     }
 
-    /// <summary>lider on a copy of its flappy sample: Ctrl+P, the file name and Enter open Bird.cs, a typed line goes in front, and Ctrl+S saves it.</summary>
-    private static async Task<Transcript> LiderScript(Run run, string player)
+    /// <summary>lider (lub edit, the lider lub embeds) on a copy of its flappy sample: Ctrl+P, the file name and Enter open Bird.cs, a typed line goes in front, and Ctrl+S saves it.</summary>
+    private static async Task<Transcript> LiderScript(Run run)
     {
         var site = run.Site;
         var dir = Path.Combine(run.Temp, "lider");
@@ -619,11 +618,8 @@ public static class Control
         var bird = Path.Combine(dir, "flappy", "Bird.cs");
         var original = File.ReadAllText(bird);
 
-        // lider starts in dir, which it sees as work/; --virtual keeps its data directory (liderdata/) in the run's own state directory
-        var env = new Dictionary<string, string?>();
-        env["LIDER_GAME"] = "work/flappy/Flappy.csproj";
-        env["LIDER_ACTIVE"] = "1";
-        var lider = run.Control(player, [site.Path_("lider", "src", "Lider.csproj")], env, dir);
+        // lider sees the game's directory as work/; --virtual keeps its data directory (liderdata/) in the run's own state directory
+        var lider = run.Control(site.Lub, ["edit", Path.Combine("flappy", "Flappy.csproj"), "--", "--active"], cwd: dir);
         try
         {
             await lider.Must("""{"cmd":"run","frames":30,"capture":"start.png"}""", TimeSpan.FromMinutes(5));

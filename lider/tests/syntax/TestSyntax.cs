@@ -43,9 +43,9 @@ public static class TestSyntax
         if (ran)
             return;
         ran = true;
-        var path = Environment.GetEnvironmentVariable("LIDER_TEST_FILE");
+        var path = Options.TestFile;
         var w = Lider.Work;
-        Check(path != null && w != null, "LIDER_TEST_FILE or the workspace is missing");
+        Check(path != "" && w != null, "--test-file or the workspace is missing");
         if (failed)
             return;
         w!.FocusOn(path!);

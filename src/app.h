@@ -258,6 +258,12 @@ typedef struct App {
   void (*pick_sites)(void *user, char *out, size_t cap);
   void *pick_sites_user;
 
+  // The arguments App.Args returns (LubHostOpts.args): views into args_text.
+  // An app opened with App.Use has none
+  LubStr *args;
+  int32_t nargs;
+  char *args_text;
+
   // Table of apps opened with App.Use (owned by api_app.c), and the entry
   // points to open them.
   struct OpenApps *open_apps;
@@ -313,3 +319,6 @@ bool app_frame_waits_for_gpu(App *app);
 // (whether to advance resource_frame).
 void app_frame_end(App *app, bool frame_ok);
 void app_shutdown(App *app);
+// Keeps a copy of the arguments App.Args returns (LubHostOpts.args: each
+// followed by a NUL). false when out of memory
+bool app_set_args(App *app, LubStr args);

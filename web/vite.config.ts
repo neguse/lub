@@ -51,25 +51,12 @@ function sampleAssets(): string {
   return JSON.stringify({ samples, sources, entries });
 }
 
-// Files the entry page (index.html; lider/main.ts) places in MEMFS (paths from lider/).
-// lider's project (the .csproj that declares its mounts, and the font it reads) and the game examples used as project templates.
+// Files the entry page (index.html; lider/main.ts) places in MEMFS (paths from lider/): the game examples used as project templates.
+// lider itself is in the editor (wasm/edit/lub.{js,wasm}, lub_edit of the lub wasm build).
 const LIDER_ROOT = resolve(__dirname, "../lider");
-const LIDER_TREE = [
-  "src/Lider.csproj",
-  "src/data/UDEVGothic-Regular.ttf",
-  "src/data/UDEVGothic-LICENSE.txt",
-  "src/data/UDEVGothic-LICENSE_BIZUDGothic.txt",
-  "src/data/UDEVGothic-LICENSE_JetBrainsMono.txt",
-  "samples/flappy/*.cs",
-  "samples/empty/*.cs",
-];
-// lider player (lider/scripts/build-player.sh --web) and lider bytecode (npm run gen-lider).
-// Served from a different location (lider-wasm/) than the lub player (wasm/).
-const LIDER_WASM: Record<string, string> = {
-  "lub.js": resolve(LIDER_ROOT, "build/player-web/web/lub.js"),
-  "lub.wasm": resolve(LIDER_ROOT, "build/player-web/web/lub.wasm"),
-  "Lider.tcsb": resolve(LIDER_ROOT, "build/web/Lider.tcsb"),
-};
+const LIDER_TREE = ["samples/flappy/*.cs", "samples/empty/*.cs"];
+// The font the entry page gives a gist's game that has none (the game reads it by relative path), fetched only then
+const LIDER_FONT = "src/data/UDEVGothic-Regular.ttf";
 
 function liderTree(): string[] {
   const out: string[] = [];
@@ -176,11 +163,13 @@ export default defineConfig({
         });
         serveFiles(
           base + "lider-fs",
-          () => new Map(liderTree().map((p) => [p, resolve(LIDER_ROOT, p)])),
-        );
-        serveFiles(
-          base + "lider-wasm",
-          () => new Map(Object.entries(LIDER_WASM)),
+          () =>
+            new Map(
+              [...liderTree(), LIDER_FONT].map((p) => [
+                p,
+                resolve(LIDER_ROOT, p),
+              ]),
+            ),
         );
       },
       closeBundle() {
@@ -196,20 +185,19 @@ export default defineConfig({
         });
         if (existsSync("tcs-wasm-assets"))
           cpSync("tcs-wasm-assets", "dist/tcs-wasm", { recursive: true });
-        // tcs VM player
-        mkdirSync("dist/wasm/vm", { recursive: true });
-        for (const f of ["lub.js", "lub.wasm"])
-          cpSync(`../build/wasm/vm/${f}`, `dist/wasm/vm/${f}`);
+        // tcs VM player, and the editor (lub with lider) of the entry page
+        for (const dir of ["vm", "edit"]) {
+          mkdirSync(`dist/wasm/${dir}`, { recursive: true });
+          for (const f of ["lub.js", "lub.wasm"])
+            cpSync(`../build/wasm/${dir}/${f}`, `dist/wasm/${dir}/${f}`);
+        }
         // Entry page
         const tree = liderTree();
-        for (const p of tree) {
+        for (const p of [...tree, LIDER_FONT]) {
           mkdirSync(dirname(`dist/lider-fs/${p}`), { recursive: true });
           cpSync(resolve(LIDER_ROOT, p), `dist/lider-fs/${p}`);
         }
         writeFileSync("dist/lider-fs.json", JSON.stringify(tree));
-        mkdirSync("dist/lider-wasm", { recursive: true });
-        for (const [name, file] of Object.entries(LIDER_WASM))
-          cpSync(file, `dist/lider-wasm/${name}`);
       },
     },
   ],

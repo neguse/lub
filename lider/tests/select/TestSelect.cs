@@ -4,6 +4,7 @@
 //   - Pressing twice in a row selects a word, and three times selects a line
 using System;
 using Lub;
+using LiderCore;
 using LiderEditor;
 
 public static class TestSelect
@@ -57,8 +58,8 @@ public static class TestSelect
         if (stage == 0)
         {
             var w = Lider.Work;
-            var path = Environment.GetEnvironmentVariable("LIDER_TEST_FILE");
-            Check(w != null && path != null, "LIDER_TEST_FILE or the workspace is missing");
+            var path = Options.TestFile;
+            Check(w != null && path != "", "--test-file or the workspace is missing");
             if (failed)
                 return;
             // Put the inspector away so the window is placed in the middle of the screen

@@ -7,9 +7,10 @@
 //   While inputting and converting: F6 for hiragana, F7 for katakana, F9 for full-width Latin, F10 for half-width Latin
 // Pressing Ctrl commits (the composing text is already in the text, so Ctrl+S and the like work as is).
 // Learning data is read on open and written on every commit, in jamo-user.dat of lider's data directory (the mount liderdata).
-// jamo is the native extension in src/Jamo.ref.cs, statically linked by the lider player (native and web).
+// jamo is the native extension in src/Jamo.ref.cs, which lub links for lub edit (native and web).
 using System;
 using System.Collections.Generic;
+using LiderCore;
 
 namespace LiderEditor;
 
@@ -167,21 +168,20 @@ public static class Ime
         LogMode();
     }
 
-    // If LIDER_IME_LOG=1, when conversion starts and when a clause is moved, extended, or shrunk, writes
+    // With --ime-log, when conversion starts and when a clause is moved, extended, or shrunk, writes
     // "lider_ime clause-count focused-clause candidate1<TAB>candidate2..." to standard output (so the recording tool can choose the candidate for the text it wants to type)
-    static readonly bool imeLog = Environment.GetEnvironmentVariable("LIDER_IME_LOG") == "1";
 
-    // If LIDER_IME_LOG=1, at startup (when the dictionary is received) and on every Ctrl+Space, writes the kana mode to standard output
+    // With --ime-log, at startup (when the dictionary is received) and on every Ctrl+Space, writes the kana mode to standard output
     // as "lider_ime_mode on" or "lider_ime_mode off" (also when it did not change, so the recording tool knows the mode without test typing)
     static void LogMode()
     {
-        if (imeLog)
+        if (Options.ImeLog)
             Console.WriteLine("lider_ime_mode " + (Enabled ? "on" : "off"));
     }
 
     static void LogCandidates()
     {
-        if (!imeLog)
+        if (!Options.ImeLog)
             return;
         var f = Jamo.Focus();
         var list = new List<string>();
