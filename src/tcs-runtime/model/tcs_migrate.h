@@ -87,10 +87,12 @@ TCS_MODEL_API void tcs_migrate_value(const TcsMap *map, const TcsType *ot,
                                      const char *src, const TcsType *nt,
                                      char *dst);
 
-/* What a closure needs from a function: its name and the (kind, type) of its
- * arguments, return values and captures */
+/* What a closure needs from a function: its name, the fingerprint of a lambda's
+ * body (0 for any other function), and the (kind, type) of its arguments,
+ * return values and captures */
 typedef struct TcsFunc {
   const char *name;
+  uint32_t print;
   uint16_t nparams, nrets, ncaps;
   const TcsInfo *params, *rets, *caps;
 } TcsFunc;
@@ -101,13 +103,15 @@ TCS_MODEL_API uint32_t tcs_func_lambdas(const TcsFunc *funcs, uint32_t n,
                                         const char *name);
 
 /* The function of the new version that a closure of old function f runs
-   (TCS_MAP_NONE when there is none). A lambda is named
-   `outer<lambdaN:fingerprint>`. The function must have the same (kind, type
-   name) of arguments, return values and captures, and be
-   1. the function of the same name, or
+   (TCS_MAP_NONE when there is none). A lambda is named by its identity,
+   `outer<lambdaN>`: the function it is made in and its number there; its body
+   has a fingerprint apart from its name. The function must have the same
+   (kind, type name) of arguments, return values and captures, and be
+   1. the function of the same name, which for a lambda also has the same body
+      fingerprint, or
    2. for a lambda, the only lambda of the same enclosing function with the same
       body fingerprint (so it is found when lambdas are added before it), or
-   3. for a lambda whose body changed, the lambda with the same number, only
+   3. for a lambda whose body changed, the lambda with the same name, only
       when the enclosing function has as many lambdas as before.
    lambdas is tcs_func_lambdas of f in the old version. */
 TCS_MODEL_API uint32_t tcs_map_func(const TcsType *oldtypes, uint32_t nold,

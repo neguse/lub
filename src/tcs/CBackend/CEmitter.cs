@@ -31,11 +31,10 @@ public sealed class CEmitter
     private List<string> _pendingClosures = new List<string>();
     private List<string> _closureDecls = new List<string>();
     private const string ClosureDeclMarker = "/*__TCS2C_CLOSURE_DECLS__*/";
-    // The C function of the body being emitted, and how many lifted functions (closures, comparators) it has so far.
-    // A lifted function is named from the two, so its name does not depend on the other bodies
-    private string _body = "";
+    // The lifted functions (closures, comparators) written so far: each is written once, after the first body that uses it
     private HashSet<string> _liftedClosures = new HashSet<string>();
-    private int _bodyLifted;
+    // The functions lifted out of the bodies, by identity
+    private readonly Dictionary<EntityId, IlLifted> _lambdas = new Dictionary<EntityId, IlLifted>();
 
     // Value returned by return in a struct constructor body (StructMembers)
     private string? _ctorReturnValue;
@@ -55,6 +54,7 @@ public sealed class CEmitter
         _currentMethod = new ExMethod(_made.Missing);
         _currentMethodFact = new MethodFact("", "", true, CType.Void, new List<ParameterFact>(), new ExMethod(_made.Missing));
         _program = Normalize(program, _made);
+        foreach (var f in program.Lambdas) _lambdas[f.Id] = f;
         _digestF32 = digestF32;
         _facts = new ContractFacts(_program, _made, Fail);
         _classes = new Dictionary<string, ExClass>();
@@ -224,6 +224,7 @@ public sealed class CEmitter
         result.Structs.Add(Utf8BytesStruct(made));
         foreach (var s in program.Structs) result.Structs.Add(s);
         foreach (var e in program.EnumTypes) result.EnumTypes.Add(e);
+        foreach (var f in program.Lambdas) result.Lambdas.Add(f);
         return result;
     }
 
@@ -621,7 +622,6 @@ public sealed class CEmitter
     {
         _currentMethod = method;
         _currentMethodFact = fact;
-        BeginBody(Names.CMethod(fact.ClassName, _labels.Name(method.Id)));
         _scopes.Clear();
         _scopeOrder.Clear();
         PushScope();
@@ -876,7 +876,6 @@ public sealed class CEmitter
         foreach (var cls in StaticOwners)
         {
             if (!cls.LazyStatics) continue;
-            BeginBody(Names.CStaticInit(_labels.Name(cls.Id)));
             Line("static void");
             Line(Names.CStaticInit(_labels.Name(cls.Id)) + "(void)");
             Line("{");
@@ -890,7 +889,6 @@ public sealed class CEmitter
             Line();
             FlushPendingClosures();
         }
-        BeginBody("tcs_statics_init");
         Line("static void");
         Line("tcs_statics_init(void)");
         Line("{");
@@ -916,16 +914,7 @@ public sealed class CEmitter
     }
 
     // `place = initial value;`: the statements of the body of the initial value, in a block of their own, then the write of the value the body returns
-    private void EmitInit(string place, string field, IlBlock init, CType type)
-    {
-        // The body of the initial value is the body its closures are written in
-        var function = _body;
-        _body = _body + "_" + Names.C(field);
-        EmitInitIn(place, init, type);
-        _body = function;
-    }
-
-    private void EmitInitIn(string place, IlBlock init, CType type)
+    private void EmitInit(string place, IlBlock init, CType type)
     {
         int last = init.Stats.Count - 1;
         if (last < 0 || !(init.Stats[last] is IlReturn value) || value.Value == null)
@@ -958,7 +947,7 @@ public sealed class CEmitter
             if (!field.IsStatic) continue;
             var fact = _facts.Field(_labels.Name(cls.Id), _labels.Name(field.Id));
             if (fact.Init == null) continue;
-            EmitInit(Names.CStaticField(_labels.Name(cls.Id), _labels.Name(field.Id)), _labels.Name(field.Id), fact.Init, fact.Type);
+            EmitInit(Names.CStaticField(_labels.Name(cls.Id), _labels.Name(field.Id)), fact.Init, fact.Type);
         }
         PopScope();
     }
@@ -2196,10 +2185,11 @@ public sealed class CEmitter
             $"if ({negate}({match})) break; {index}++; }} ";
     }
 
-    // Lifted comparison function for sort. mode: natural / comparison (ctx = closure)
+    // Lifted comparison function for sort. mode: natural / comparison (ctx = closure). It is a function of the element type and the mode, written once
     private string LiftComparator(CType elem, CType? closureType, string mode)
     {
-        var fnName = LiftedName("cmp");
+        var fnName = Names.CComparator(mode, elem.Key);
+        if (!_liftedClosures.Add(fnName)) return fnName;
         _closureDecls.Add($"static int {fnName}(void *, const void *, const void *);");
         var body = new List<string>();
         body.Add($"static int\n{fnName}(void *ctx, const void *a, const void *b)\n{{\n");
@@ -2897,22 +2887,6 @@ public sealed class CEmitter
     {
         foreach (var code in _pendingClosures) _output.Add(code);
         _pendingClosures.Clear();
-        _body = "";
-    }
-
-    private void BeginBody(string function)
-    {
-        _body = function;
-        _bodyLifted = 0;
-    }
-
-    // The name of the next function lifted out of the current body (`tcs_closure0_of_tcs_m_Game_Run`)
-    private string LiftedName(string kind)
-    {
-        if (_body == "") Fail.Internal("a " + kind + " is lifted outside a body");
-        var name = "tcs_" + kind + _bodyLifted + "_of_" + _body;
-        _bodyLifted++;
-        return name;
     }
 
     private static string ClosureFnPtrType(CType closure, string name = "")
@@ -2928,20 +2902,15 @@ public sealed class CEmitter
     // TcsClosure { fn, cells[] }
     private string RenderMakeClosure(IlMakeClosure closure, CType target)
     {
-        var fn = closure.Fn;
+        var fn = _lambdas[closure.Fn];
         var targetParams = target.Parameters!;
         if (fn.Params.Count != targetParams.Count)
         {
             Fail.Internal("closure arity mismatch with target type");
             return "";
         }
-        // The function is named by the body the closure is made in and its number there
-        if (_body == "") Fail.Internal("a closure is lifted outside a body");
-        var fnName = "tcs_closure" + fn.Ordinal + "_of_" + _body;
-        var outerBody = _body;
-        var outerLifted = _bodyLifted;
-        _body = fnName;
-        _bodyLifted = 0;
+        // The function is named by its identity: the function the closure is made in and its number there
+        var fnName = Names.CMethod(_labels.Owner(fn.Id), _labels.Name(fn.Id));
         var capturedCells = new List<Variable>();
         foreach (var name in closure.Cells)
         {
@@ -2991,8 +2960,6 @@ public sealed class CEmitter
             target.Element!, paramFacts, null!);
         EmitStats(fn.Body.Stats);
         _currentMethodFact = outerFact;
-        _body = outerBody;
-        _bodyLifted = outerLifted;
         PopScope();
         _indent--;
         Line("}");
@@ -3002,7 +2969,7 @@ public sealed class CEmitter
         for (var i = saved; i < _output.Count; i++) codeParts.Add(_output[i]);
         var code = string.Join("", codeParts);
         while (_output.Count > saved) _output.RemoveAt(_output.Count - 1);
-        // A closure that is written twice in the C text is one function
+        // A closure made in the initial value of a field is written in every constructor, and is one function
         if (_liftedClosures.Add(fnName)) _pendingClosures.Add(code);
 
         var make = new List<string>();
@@ -3742,7 +3709,6 @@ public sealed class CEmitter
         var selfVariable = new Variable("v_self", type);
         selfVariable.Boxed = true;
         AddVariable(Names.This, selfVariable);
-        BeginBody(StructCtorFunction(st, ctor));
         Line($"static {type.CName}");
         var declared = new List<string>();
         for (int i = 0; i < parameters.Count; i++)
@@ -3760,7 +3726,7 @@ public sealed class CEmitter
         {
             if (field.Init == null) continue;
             var fieldType = _facts.Map(field.Type);
-            EmitInit($"(*v_self).{Names.CField(_labels.Name(field.Id))}", _labels.Name(field.Id), field.Init, fieldType);
+            EmitInit($"(*v_self).{Names.CField(_labels.Name(field.Id))}", field.Init, fieldType);
         }
         _ctorReturnValue = "(*v_self)";
         EmitStats(ctorBody.Stats);
@@ -3913,7 +3879,6 @@ public sealed class CEmitter
                 for (int i = 0; i < paramFacts.Count; i++)
                     parameterParts.Add($"{paramFacts[i].Type.CName} v_{Names.C(paramFacts[i].Name)}_{i}");
                 var parameters = string.Join(", ", parameterParts);
-                BeginBody(Names.CInit(symbol));
                 Line("static void");
                 Line($"{Names.CInit(symbol)}({parameters})");
                 Line("{");
@@ -3936,7 +3901,7 @@ public sealed class CEmitter
                 {
                     if (field.IsStatic) continue;
                     var fact = _facts.Field(_labels.Name(cls.Id), _labels.Name(field.Id));
-                    if (fact.Init != null) EmitInit($"object->{Names.CField(_labels.Name(field.Id))}", _labels.Name(field.Id), fact.Init, fact.Type);
+                    if (fact.Init != null) EmitInit($"object->{Names.CField(_labels.Name(field.Id))}", fact.Init, fact.Type);
                 }
                 if (ctor != null && ctor.Body != null)
                     EmitStats(ctor.Body.Stats);

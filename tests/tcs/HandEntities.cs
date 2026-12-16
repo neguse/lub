@@ -28,6 +28,9 @@ public sealed class HandEntities
 
     public EntityId Ctor(string owner) => Member(_ids.Ctor(Type(owner), new List<ParamKey>()), owner, Names.New);
 
+    // The ordinal-th function value made in the method owner.method, labeled as the compiler labels it
+    public EntityId Lambda(string owner, string method, int ordinal) => Member(_ids.Lambda(Method(owner, method), ordinal), owner, Names.Lambda(method, ordinal));
+
     private EntityId Member(EntityId id, string owner, string name)
     {
         Labels.Member(id, owner, name);

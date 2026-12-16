@@ -220,6 +220,8 @@ public sealed class ExportResult
     public List<string> InternalErrors = new List<string>();
     // List of host functions of types read with --ref (HostSurface; in per-module mixing, the C module exposes them to the VM)
     public List<ExHostFunction> HostFunctions = new List<ExHostFunction>();
+    // The functions lifted out of the bodies, each a function of its own that the IlMakeClosure of its closures names (in the order they are made)
+    public List<IlLifted> Lambdas = new List<IlLifted>();
     // The identities of the session the export was made in: an entry a backend makes itself takes its identity from here, so that the session has one identity for each entity
     public readonly Identity Ids;
     // The text of every entity the export and its IL name
@@ -270,6 +272,8 @@ public sealed class IlExporter
     private readonly Dictionary<TypeDeclSym, ExClass> _classes = new Dictionary<TypeDeclSym, ExClass>();
     // IL that breaks a rule of the compiler (ExportResult.InternalErrors)
     private readonly List<string> _internal = new List<string>();
+    // The functions lifted out of the bodies (ExportResult.Lambdas)
+    private readonly List<IlLifted> _lambdas = new List<IlLifted>();
     // Whether the tree each lowering pass gives is checked against its stage (Session.VerifyStages)
     public bool VerifyStages;
     // The files whose declarations are output (ProgramSet.Emitted)
@@ -390,7 +394,7 @@ public sealed class IlExporter
             var main = new ExMethod(_il.Made(_il.Ids.Method(topId, "Main", 0, new List<ParamKey>()), "TopLevel", "Main()"));
             _il.Labels.Short(main.Id, "Main");
             main.IsStatic = true;
-            main.Body = Lowered(_bodies.TopLevel);
+            main.Body = Lowered(_bodies.TopLevel, main.Id);
             main.ReturnType = _bodies.TopLevelReturn != null ? _il.Type(_bodies.TopLevelReturn) : IlType.Void;
             var top = new ExClass(topId);
             top.LayoutHash = "0";
@@ -404,6 +408,7 @@ public sealed class IlExporter
         EqualityMembers(result);
         foreach (var m in Instances.Missed) _internal.Add("assemble: " + m);
         foreach (var ie in _internal) result.InternalErrors.Add(ie);
+        foreach (var f in _lambdas) result.Lambdas.Add(f);
         return result;
     }
 
@@ -822,7 +827,7 @@ public sealed class IlExporter
     // Each goes bound tree → closed instance → desugar → order → value semantics → IL. With VerifyStages, the tree each pass gives is checked against its stage (BoundVerifier),
     // and the exit forms of desugar (Desugar.Violation), of order (OrderCheck, after order and after value semantics) and of value semantics (CopyCheck).
     // One the binder refused has no IL (null)
-    private IlBlock? Ordered(BoundBody body)
+    private IlBlock? Ordered(BoundBody body, EntityId? fn)
     {
         var bound = body.Block;
         if (bound == null || _openOnly || !Verified(BoundStage.Bound, bound, BoundStage.Bound, null)) return null;
@@ -850,7 +855,7 @@ public sealed class IlExporter
         if (!Verified(BoundStage.Explicit, explicitForms, BoundStage.Ordered, ordered) || !OrderHolds("value semantics", explicitForms) || !CopiesHold(explicitForms)) return null;
         var functions = ClosureConversion.Convert(explicitForms, body.Lambdas.Count > 0);
         if (body.Lambdas.Count > 0 && !Lifted(functions, explicitForms)) return null;
-        return new IlGen(_il, body.File, body.Anchor).Function(functions);
+        return new IlGen(_il, body.File, body.Anchor).Function(functions, fn, _lambdas);
     }
 
     // Whether the functions closure conversion gave have the kinds of the stage Lifted and its exit form (ClosureConversion.Violation)
@@ -899,18 +904,18 @@ public sealed class IlExporter
         return false;
     }
 
-    // The IL of a body the binder bound
-    private IlBlock? Lowered(BoundBody? body)
+    // The IL of a body the binder bound, of the function fn (null for the default value of a parameter, which has no function value)
+    private IlBlock? Lowered(BoundBody? body, EntityId? fn)
     {
         if (body == null) return null;
         _temps = body.Temps;
-        return Ordered(body);
+        return Ordered(body, fn);
     }
 
     // The default value of a parameter: the one expression its body returns. C# takes only a constant there, so the body has no other statement
     private IlExpr? Value(BoundBody? body)
     {
-        var block = Lowered(body);
+        var block = Lowered(body, null);
         if (block == null) return null;
         if (block.Stats.Count == 1 && block.Stats[0] is IlReturn only && only.Value != null) return only.Value;
         _internal.Add("a default value is not one expression");
@@ -939,14 +944,15 @@ public sealed class IlExporter
             bool isStatic = field ? sym.IsStatic || sym.IsConst : (declared.Modifiers & Mods.Static) != 0;
             IlBlock? init = null;
             var initial = _bodies.Initial(declared);
+            var id = _il.Field(sym);
             if (withInitializers && initial != null)
             {
                 // Instance initializers run inside the constructor, so type-argument defaults are read from the constructor arguments
                 Enter(t, null);
-                init = Lowered(initial);
+                init = Lowered(initial, _il.FieldInit(id));
             }
             int initEnd = _c.InitEnd(declared);
-            var made = new ExField(_il.Field(sym), _il.Type(sym.Type), isStatic, init,
+            var made = new ExField(id, _il.Type(sym.Type), isStatic, init,
                 initEnd > 0 ? InitializerHash(_c.File(declared.Decl!.Value), _c.InitPos(declared), initEnd, initial, field && declared.IsConst) : null);
             if (isStatic) StaticReads(t, initial, made.Reads, _il);
             fields.Add(made);
@@ -1293,7 +1299,7 @@ public sealed class IlExporter
                 }
                 x.ReturnType = isGet ? type : IlType.Void;
                 Enter(t, isGet ? prop : null);
-                x.Body = Lowered(isGet ? _bodies.Getter(declared) : _bodies.Setter(declared));
+                x.Body = Lowered(isGet ? _bodies.Getter(declared) : _bodies.Setter(declared), x.Id);
                 methods.Add(x);
             }
         }
@@ -1306,7 +1312,7 @@ public sealed class IlExporter
             x.IsStatic = (declared.Modifiers & Mods.Static) != 0;
             x.ReturnType = _il.Type(prop.Type);
             Enter(t, prop);
-            x.Body = Lowered(_bodies.Getter(declared));
+            x.Body = Lowered(_bodies.Getter(declared), x.Id);
             methods.Add(x);
         }
         // A user operator is a static method named by its metadata name and parameter types (`op_Multiply(V,float)`)
@@ -1327,7 +1333,7 @@ public sealed class IlExporter
                 foreach (var p in op.Params) x.ParameterTypes.Add(_il.Type(p.Type));
             }
             Enter(t, op);
-            x.Body = Lowered(_bodies.Body(declared));
+            x.Body = Lowered(_bodies.Body(declared), x.Id);
             methods.Add(x);
         }
         foreach (var declared in open.Members)
@@ -1370,7 +1376,7 @@ public sealed class IlExporter
         }
         x.IsAbstract = (declared.Modifiers & Mods.Abstract) != 0 || t.IsInterface && !declared.HasBody;
         Enter(t, sym);
-        x.Body = Lowered(_bodies.Body(declared));
+        x.Body = Lowered(_bodies.Body(declared), x.Id);
         x.ParameterDefaults = ParameterDefaults(declared);
         return x;
     }
@@ -1440,7 +1446,7 @@ public sealed class IlExporter
             }
             Enter(t, made);
             // An expression body (`C(int x) => X = x;`) is an expression in statement position
-            ctor.Body = Lowered(_bodies.Body(declared));
+            ctor.Body = Lowered(_bodies.Body(declared), ctor.Id);
             ctor.ParameterDefaults = ParameterDefaults(declared);
             r.Add(ctor);
         }

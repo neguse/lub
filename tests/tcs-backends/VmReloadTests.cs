@@ -270,7 +270,7 @@ public class VmReloadTests
     {
         if (!Backends.VmEnabled) return;
         // A method is its name and its parameter types, so an overload added beside it is another method: the closure made in Setup() before the reload
-        // still has its function (Game.Setup()<lambda0:...>), and the static it wrote is kept
+        // still has its function (Game.Setup()<lambda0>), and the static it wrote is kept
         const string v1 = Header + "public static class Game { static Func<int, int>? f; static int total; static int Step(int a) { return a + 1; } public static void Setup() { int k = 10; f = x => Step(x) + k; } public static void Frame() { total = f!(total); } public static void Report() { Console.WriteLine(total); } }";
         const string v2 = Header + "public static class Game { static Func<int, int>? f; static int total; static int Step(int a) { return a + 1; } static int Step(int a, int b) { return a + b; } public static void Setup() { int k = 10; f = x => Step(x) + k; } public static void Setup(int n) { total = n; } public static void Frame() { total = f!(total); } public static void Frame(int n) { } public static void Report() { Console.WriteLine(total + \" \" + Step(1, 2)); } public static void Report(int n) { } }";
         var (code, stdout, stderr) = Reload(v1, v2, 2);
@@ -286,7 +286,7 @@ public class VmReloadTests
         const string v2 = Header + "public static class Game { static Func<int, int>? f; public static void Setup() { } public static void Frame() { } public static void Report() { Console.WriteLine(f == null); } }";
         var (code, stdout, stderr) = Reload(v1, v2);
         Assert.Equal(3, code);
-        Assert.Contains("live closure runs Game.Setup()<lambda0:", stderr);
+        Assert.Contains("live closure runs Game.Setup()<lambda0>", stderr);
         Assert.Equal("", stdout);
     }
 

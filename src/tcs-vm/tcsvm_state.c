@@ -12,9 +12,10 @@
        Dictionary: key location, value location
        box: u8 element kind
      Function table (the functions of the saved closures): u32 count, then per
-       function: name, u32 number of lambdas in its enclosing function (0 if it
-       is not a lambda), then for arguments, return values and captures each:
-       u16 count and the locations
+       function: name, u32 fingerprint of a lambda's body (0 for any other
+       function), u32 number of lambdas in its enclosing function (0 if it is
+       not a lambda), then for arguments, return values and captures each: u16
+       count and the locations
      Object headers: u32 count, then per object: u32 type, u32 count (elements
        for arrays, List, and Dictionary, bytes for string, captures for
        closure), the bytes for string, the u32 function for closure
@@ -45,7 +46,7 @@
 #include <string.h>
 
 #define STATE_MAGIC 0x53534354u /* "TCSS" */
-#define STATE_VERSION 4u
+#define STATE_VERSION 5u
 #define NONE 0xFFFFFFFFu
 #define NAME_MAX_LEN 1024u
 
@@ -283,6 +284,7 @@ static uint32_t save_func(Save *sv, const TvmProto *f) {
     Buf *b = &sv->funcs;
     sv->func_at[i] = ++sv->nfuncs;
     put_str(b, f->name);
+    put_u32(b, f->print);
     put_u32(b, tcs_func_lambdas(sv->module_funcs, vm->nfuncs, f->name));
     save_infos(sv, b, f->regs, f->nparams);
     save_infos(sv, b, f->rets, f->nret);
@@ -726,7 +728,7 @@ static TcsInfo *rd_infos(Load *ld, uint16_t *count) {
 /* Reads the functions of the saved closures into descriptors */
 static bool load_funcs(Load *ld) {
   uint32_t n = tcs_rd_u32(&ld->r);
-  if (!tcs_rd_count_ok(&ld->r, n, 14))
+  if (!tcs_rd_count_ok(&ld->r, n, 18))
     return lfail(ld, "%s", "truncated state");
   ld->funcs = (TcsFunc *)calloc(n ? n : 1, sizeof(TcsFunc));
   ld->lambdas = (uint32_t *)calloc(n ? n : 1, sizeof(uint32_t));
@@ -738,6 +740,7 @@ static bool load_funcs(Load *ld) {
     TcsFunc *f = &ld->funcs[i];
     if (!(f->name = rd_name(ld)))
       return false;
+    f->print = tcs_rd_u32(&ld->r);
     ld->lambdas[i] = tcs_rd_u32(&ld->r);
     f->params = rd_infos(ld, &f->nparams);
     f->rets = rd_infos(ld, &f->nrets);

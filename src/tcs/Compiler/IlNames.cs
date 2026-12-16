@@ -263,6 +263,22 @@ public sealed class IlNames
         return id;
     }
 
+    /// <summary>field の初期値を返す関数の identity。field と同じ型にあり、label は Names.FieldInitMember。</summary>
+    public EntityId FieldInit(EntityId field)
+    {
+        var id = _ids.FieldInit(field);
+        if (_labeled.Add(id)) Labels.Member(id, Labels.Owner(field), Names.FieldInitMember(Labels.Name(field)));
+        return id;
+    }
+
+    /// <summary>関数 outer の中の ordinal 番目の関数値の identity。outer と同じ型にあり、label は outer の label と番号 (Names.Lambda)。</summary>
+    public EntityId Lambda(EntityId outer, int ordinal)
+    {
+        var id = _ids.Lambda(outer, ordinal);
+        if (_labeled.Add(id)) Labels.Member(id, Labels.Owner(outer), Names.Lambda(Labels.Name(outer), ordinal));
+        return id;
+    }
+
     /// <summary>export が自分で作る項 (top-level の文の型と Main、等価の member) の identity を、label と一緒に作る。</summary>
     public EntityId Made(EntityId id, string owner, string name)
     {

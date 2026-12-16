@@ -118,6 +118,8 @@ public class CNameTests
             foreach (var x in t.Ctors) entities.Add(Names.Display(t.Name, labels.Name(x.Id)));
         }
         foreach (var e in program.EnumTypes) Assert.True(entities.Add(labels.Name(e.Id)), "two types are " + labels.Name(e.Id));
+        // A function lifted out of a body is an entity of its own: the function it is made in and its number there
+        foreach (var f in program.Lambdas) Assert.True(entities.Add(Names.Display(labels.Owner(f.Id), labels.Name(f.Id))), "two functions are " + labels.Name(f.Id));
         // The C output declares the library's Utf8Bytes as a struct of its own
         entities.Add("TinySystem.Text.Utf8Bytes");
         foreach (var t in types)

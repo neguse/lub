@@ -160,35 +160,55 @@ public sealed class IlGen
         return new IlIf(arms, otherwise, At(first.Pos));
     }
 
-    // The functions lifted out of the body, by the function value each is lifted from
-    private readonly Dictionary<LambdaSym, IlLifted> _lifted = new Dictionary<LambdaSym, IlLifted>();
+    // The identity of the body, of each function value written in it, and of the function being built
+    private EntityId? _body;
+    private readonly Dictionary<LambdaSym, EntityId> _lambdaIds = new Dictionary<LambdaSym, EntityId>();
+    private EntityId? _function;
     // The number the next function value the IL makes for the function being built takes (after those written in it)
     private int _nextLambda;
+    // Where the functions lifted out of the body go
+    private List<IlLifted>? _lifted;
 
-    /// <summary>closure conversion が出した関数の列 (先頭が本体、残りは内側が先の持ち上げた関数値) の IL。本体の block を返し、持ち上げた関数は
-    /// それを作る IlMakeClosure が指す。</summary>
-    public IlBlock Function(List<LoweredFunction> functions)
+    /// <summary>closure conversion が出した関数の列 (先頭が本体、残りは内側が先の持ち上げた関数値) の IL。body は本体の identity (関数値を持たない parameter の省略時の値には null)。
+    /// 本体の block を返し、持ち上げた関数 (IL が作る関数値も) は lifted に足す。関数値を作る IlMakeClosure は、それを identity で指す。</summary>
+    public IlBlock Function(List<LoweredFunction> functions, EntityId? body, List<IlLifted> lifted)
     {
+        _body = body;
+        _lifted = lifted;
         for (int i = 1; i < functions.Count; i++)
         {
             var f = functions[i];
+            var id = LambdaId(f.Lambda!);
+            _function = id;
             _nextLambda = f.NextLambda;
             var parameters = new List<string>();
             foreach (var p in f.Params) parameters.Add(p.IlName);
             var captures = new List<string>();
             foreach (var c in f.Captures) captures.Add(c.IlName);
-            _lifted[f.Lambda!] = new IlLifted(f.Lambda!.Ordinal, parameters, captures, Block(f.Body));
+            lifted.Add(new IlLifted(id, _il.Type(f.Type!), parameters, captures, Block(f.Body)));
         }
+        _function = body;
         _nextLambda = functions[0].NextLambda;
         return Block(functions[0].Body);
     }
 
-    // A function value the IL makes (it captures nothing): the closure of a function lifted with the next number of the function being built
-    private IlExpr Made(List<string> parameters, IlBlock body, IlType? type)
+    // The identity of a function value written in the body: of the function it is written in, and its number there
+    private EntityId LambdaId(LambdaSym lambda)
     {
-        var fn = new IlLifted(_nextLambda, parameters, new List<string>(), body);
+        EntityId? id;
+        if (_lambdaIds.TryGetValue(lambda, out id)) return id;
+        id = _il.Lambda(lambda.Outer != null ? LambdaId(lambda.Outer) : _body!, lambda.Ordinal);
+        _lambdaIds[lambda] = id;
+        return id;
+    }
+
+    // A function value the IL makes (it captures nothing): the closure of a function lifted with the next number of the function being built
+    private IlExpr Made(List<string> parameters, IlBlock body, IlType type)
+    {
+        var id = _il.Lambda(_function!, _nextLambda);
         _nextLambda++;
-        return new IlMakeClosure(fn, new List<string>(), type, null);
+        _lifted!.Add(new IlLifted(id, type, parameters, new List<string>(), body));
+        return new IlMakeClosure(id, new List<string>(), type, null);
     }
 
     private IlExpr Expr(BoundExpr e)
@@ -297,7 +317,7 @@ public sealed class IlGen
         {
             var cells = new List<string>();
             foreach (var c in closure.Cells) cells.Add(c.IlName);
-            return new IlMakeClosure(_lifted[closure.Lambda], cells, null, null);
+            return new IlMakeClosure(LambdaId(closure.Lambda), cells, null, null);
         }
         if (e is CellPlace cell) return new IlCellVar(cell.Local.IlName, il.ValueType(cell.Type), null);
         // An element of an array (the elements of the other collections are runtime operations, BoundOp)
@@ -975,7 +995,7 @@ public sealed class IlGen
         var body = new List<IlStat>();
         body.Add(new IlTemp(Names.Temp("r"), call, call.Ty!, null));
         body.Add(new IlReturn(new IlUpcast(new IlVar(Names.Temp("r"), call.Ty, null), WithoutAnnotation(_il.ValueType(target.Ret)), null), null));
-        return Made(parameters, new IlBlock(body), null);
+        return Made(parameters, new IlBlock(body), _il.Type(target));
     }
 
 

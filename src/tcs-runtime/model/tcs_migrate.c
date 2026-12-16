@@ -210,43 +210,38 @@ static int same_infos(const TcsType *oldtypes, uint32_t nold, const TcsInfo *o,
   return 1;
 }
 
-/* Splits a lambda name `outer<lambdaN:fingerprint>` into the length of the
- * outer part, the number, and the fingerprint. 0 if it is not a lambda */
-static int lambda_parts(const char *name, size_t *outer, long *ordinal,
-                        const char **print) {
+/* The length of the outer part of a lambda name `outer<lambdaN>` (the name of
+ * the function it is made in). 0 if it is not a lambda */
+static int lambda_outer(const char *name, size_t *outer) {
   const char *at = NULL;
   for (const char *p = strstr(name, "<lambda"); p; p = strstr(p + 1, "<lambda"))
     at = p;
   if (!at)
     return 0;
   char *end;
-  *outer = (size_t)(at - name);
-  *ordinal = strtol(at + 7, &end, 10);
-  if (*end != ':')
+  (void)strtol(at + 7, &end, 10);
+  if (end == at + 7 || strcmp(end, ">") != 0)
     return 0;
-  *print = end + 1;
+  *outer = (size_t)(at - name);
   return 1;
 }
 
 /* Whether other is a lambda of the enclosing function of lambda name (whose
  * outer part is outer bytes long) */
-static int sibling(const char *name, size_t outer, const char *other,
-                   long *ordinal, const char **print) {
+static int sibling(const char *name, size_t outer, const char *other) {
   size_t o;
-  return lambda_parts(other, &o, ordinal, print) && o == outer &&
+  return lambda_outer(other, &o) && o == outer &&
          strncmp(other, name, outer) == 0;
 }
 
 TCS_MODEL_API uint32_t tcs_func_lambdas(const TcsFunc *funcs, uint32_t n,
                                         const char *name) {
   size_t outer;
-  long k;
-  const char *p;
   uint32_t count = 0;
-  if (!lambda_parts(name, &outer, &k, &p))
+  if (!lambda_outer(name, &outer))
     return 0;
   for (uint32_t i = 0; i < n; i++)
-    count += (uint32_t)sibling(name, outer, funcs[i].name, &k, &p);
+    count += (uint32_t)sibling(name, outer, funcs[i].name);
   return count;
 }
 
@@ -256,17 +251,13 @@ TCS_MODEL_API uint32_t tcs_map_func(const TcsType *oldtypes, uint32_t nold,
                                     const TcsFunc *newfuncs,
                                     uint32_t nnewfuncs) {
   size_t outer = 0;
-  long ordinal = 0;
-  const char *print = "";
-  int lambda = lambda_parts(f->name, &outer, &ordinal, &print);
+  int lambda = lambda_outer(f->name, &outer);
   uint32_t by_print = TCS_MAP_NONE, by_print_count = 0,
            by_ordinal = TCS_MAP_NONE, siblings = 0;
   for (uint32_t i = 0; i < nnewfuncs; i++) {
     const TcsFunc *g = &newfuncs[i];
-    long k = 0;
-    const char *p = "";
     int same_name = strcmp(g->name, f->name) == 0;
-    int is_sibling = lambda && sibling(f->name, outer, g->name, &k, &p);
+    int is_sibling = lambda && sibling(f->name, outer, g->name);
     siblings += (uint32_t)is_sibling;
     if (!same_name && !is_sibling)
       continue;
@@ -278,13 +269,13 @@ TCS_MODEL_API uint32_t tcs_map_func(const TcsType *oldtypes, uint32_t nold,
                     f->nrets) ||
         !same_infos(oldtypes, nold, f->caps, newtypes, nnew, g->caps, f->ncaps))
       continue;
-    if (same_name)
+    if (same_name && g->print == f->print)
       return i;
-    if (strcmp(p, print) == 0) {
+    if (g->print == f->print) {
       by_print = i;
       by_print_count++;
     }
-    if (k == ordinal)
+    if (same_name)
       by_ordinal = i;
   }
   if (by_print_count == 1)

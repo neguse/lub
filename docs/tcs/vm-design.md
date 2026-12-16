@@ -240,7 +240,7 @@ IL のノードのいくつかは、添字の写し方の印を持つ、List の
 
 ### 8.3 関数の解決
 
-- VM は関数表を持つ。関数は名前を持ち (`型.method(parameter の型)`: `Game.Add(int,int)`、`Game.OnInit()`。宣言から決まり、overload の数に依らない (il-reference)。constructor は `型.new(int)` / `型.ctor(float)`、lambda は `外側の関数<lambdaN:本文の指紋>`)、`CALL` の即値は関数表の番号
+- VM は関数表を持つ。関数は名前を持ち (`型.method(parameter の型)`: `Game.Add(int,int)`、`Game.OnInit()`。宣言から決まり、overload の数に依らない (il-reference)。constructor は `型.new(int)` / `型.ctor(float)`、lambda は `外側の関数<lambdaN>` で、外側の関数とその中の番号という identity だけで決まり、本文が変わっても変わらない)、`CALL` の即値は関数表の番号
 - host は関数を名前で引く (`tvm_find`)。関数の名前そのもの (`Game.Add(int,int)`) か、method の C# の名前 (`Game.Add`) を渡す。C# の名前は、module にその名前の method が 1 つだけあるときにそれを指し、overload があれば -1 を返す (host は関数の名前で指す)。`tvm_invoke_method` の method の名前も同じ規則で引く (`tvm_names`)。hot reload は module ごと新版に入れ替えるので、番号は reload を跨いで保たれない (§13.1)
 - `CALLI` (interface): receiver の型の itable (selector の番号 → 関数表の番号の整列済みの配列) を二分探索で引く。継承が無い ので dispatch はこれだけ
 
@@ -284,7 +284,7 @@ selectors   interface の method (名前、関数型)
 intrinsics  CALLR が呼ぶ関数: 組み込みの操作の番号か、host の関数の名前 (VM に関数の無い番号と、登録の無い名前は読み込みエラー)
 statics     static の slot ごとの種類
 static fields  static の field (名前、先頭の slot、種類と型)。reload が名前で static を移す
-functions   名前、source file、引数・戻り値・register の数、register の種類表、戻り値と捕捉の種類、命令列、行の表 (命令の番号 → 行)
+functions   名前、source file、lambda の本文の指紋 (ほかの関数は 0)、引数・戻り値・register の数、register の種類表、戻り値と捕捉の種類、命令列、行の表 (命令の番号 → 行)
 entry       entry の関数の番号
 debug       関数ごとの path と、--trace の行と値の場所の表 (§14)
 ```
@@ -394,11 +394,11 @@ initializer は新版の関数なので、型と heap が新版で揃った 3 �
 
 古い関数は残さず、生きている closure を新版の関数へ付け替える。古い関数を新版の上で動かすには、命令の operand (型、field の offset、関数、定数、static、selector、runtime の関数) を全部名前で引き直す link が要り、動いても編集が既存の closure に効かないため。
 
-対応の規則 (`runtime/model/tcs_migrate` の `tcs_map_func`。状態の読み込みが保存した closure の関数を決めるのも同じ関数)。lambda の名前は `外側の関数<lambdaN:本文の指紋>` で、どれも引数・戻り値・捕捉の (種類、型の名前) が同じことを条件にする:
+対応の規則 (`runtime/model/tcs_migrate` の `tcs_map_func`。状態の読み込みが保存した closure の関数を決めるのも同じ関数)。lambda の名前は `外側の関数<lambdaN>` で、関数表は名前とは別に lambda の本文の指紋 (位置を除いた IL の hash の先頭の 32 bit) を持つ。どれも引数・戻り値・捕捉の (種類、型の名前) が同じことを条件にする:
 
-1. 同じ名前の関数 (外側・番号・本文が同じ lambda を含む)
+1. 同じ名前の関数 (lambda なら本文の指紋も同じもの)
 2. 同じ外側の関数の中で本文の指紋が同じ lambda がちょうど 1 つ (前に lambda を足しても対応する)
-3. 本文を変えた lambda は、外側の関数の lambda の数が変わらないときだけ同じ番号の lambda (新しい本文が効く)
+3. 本文を変えた lambda は、外側の関数の lambda の数が変わらないときだけ同じ名前の lambda (新しい本文が効く)
 
 どれにも当たらなければ、reload は `TVM_RESTART` を返し、状態の読み込みは断る。
 

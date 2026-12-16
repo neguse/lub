@@ -366,7 +366,7 @@ static bool parse(TvmVm *vm, Reader *r) {
   }
 
   n = rd_u32(r);
-  if (!count_ok(r, n, 16))
+  if (!count_ok(r, n, 20))
     goto bad;
   vm->funcs = (TvmProto *)calloc(n ? n : 1, sizeof(TvmProto));
   vm->nfuncs = n;
@@ -374,6 +374,7 @@ static bool parse(TvmVm *vm, Reader *r) {
     TvmProto *f = &vm->funcs[i];
     f->name = str_at(vm, rd_u32(r));
     f->file = str_at(vm, rd_u32(r));
+    f->print = rd_u32(r);
     f->nparams = rd_u16(r);
     f->nret = rd_u16(r);
     f->nregs = rd_u16(r);

@@ -43,6 +43,7 @@ public sealed class IlOrderCheck
             foreach (var m in s.Methods) check.Method(m.Body, m.ParameterDefaults, owner + l.Name(m.Id), found);
             foreach (var k in s.Ctors) check.Method(k.Body, k.ParameterDefaults, owner + l.Name(k.Id), found);
         }
+        foreach (var f in program.Lambdas) check.Body(f.Body, l.Owner(f.Id) + "." + l.Name(f.Id), found);
     }
 
     private void Method(IlBlock? body, List<IlExpr?> defaults, string where, List<string> found)
@@ -190,15 +191,10 @@ public sealed class IlOrderCheck
         Operand(recv, at);
     }
 
-    // An expression that is not the whole value of a statement does nothing, and neither does anything inside it. The body of a function value is a body of its own
+    // An expression that is not the whole value of a statement does nothing, and neither does anything inside it. A closure names a function of its own
     private void Operand(IlExpr e, object at)
     {
-        if (e is IlVar || e is IlCellVar || e is IlLit) return;
-        if (e is IlMakeClosure closure)
-        {
-            Block(closure.Fn.Body);
-            return;
-        }
+        if (e is IlVar || e is IlCellVar || e is IlLit || e is IlMakeClosure) return;
         if (IsOperation(e))
         {
             _found.Add(_where + ": an operation is not the whole value of a statement: " + IlNodes.Dump(e, _labels) + " in " + IlNodes.Dump(at, _labels));
