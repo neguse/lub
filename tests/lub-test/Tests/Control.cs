@@ -679,10 +679,18 @@ public static class Control
         return float.Parse(node!["text"]!.GetValue<string>(), CultureInfo.InvariantCulture);
     }
 
+    /// <summary>Copies the sources of a game: everything but what a build leaves in it (bin, obj and the directories whose names start with '.',
+    /// such as .lub), which lub does not read as sources either. Another test may be building the game in place at that moment, and a build left
+    /// by an earlier run is not part of the game.</summary>
     internal static void CopyTree(string from, string to)
     {
         Directory.CreateDirectory(to);
         foreach (var file in Directory.GetFiles(from)) File.Copy(file, Path.Combine(to, Path.GetFileName(file)));
-        foreach (var dir in Directory.GetDirectories(from)) CopyTree(dir, Path.Combine(to, Path.GetFileName(dir)));
+        foreach (var dir in Directory.GetDirectories(from))
+        {
+            var name = Path.GetFileName(dir);
+            if (name is "bin" or "obj" || name.StartsWith('.')) continue;
+            CopyTree(dir, Path.Combine(to, name));
+        }
     }
 }
