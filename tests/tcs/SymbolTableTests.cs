@@ -73,7 +73,7 @@ public class SymbolTableTests
         Assert.True(reports.Diags.ErrorCount == 0, string.Join("\n", reports.Diags.Items));
         var set = Assemble.Program(c.Files, reports.UsedLibraries, c.Symbols.Types, bodies, c.Interner, c.Ids, c);
         Assert.Empty(set.Diagnostics);
-        var export = new IlExporter(c, set, consts, bodies, reports.HostUses).Export();
+        var export = new IlExporter(c, set, consts, bodies, reports.HostUses, new LowerMemo(false)).Export();
         Assert.Empty(export.InternalErrors);
         Assert.Equal(declared, Everything(c.Symbols));
     }

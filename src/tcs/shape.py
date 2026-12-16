@@ -286,7 +286,8 @@ LAYERS = {
                ["shared", "ast", "symbols", "program", "constants", "bound"]),
     "flow": (compiler("Flow.cs"), ["shared", "symbols", "bound"]),
     "assemble": (compiler("Assemble.cs"), ["shared", "symbols", "bound", "binder"]),
-    "lowering": (compiler("Instantiate.cs", "Desugar.cs", "Order.cs", "OrderTables.cs", "OrderCheck.cs", "ValueSemantics.cs", "CopyCheck.cs", "Equality.cs", "IlGen.cs", "IlNames.cs", "ClosureConversion.cs"),
+    "lowering": (compiler("Instantiate.cs", "Desugar.cs", "Order.cs", "OrderTables.cs", "OrderCheck.cs", "ValueSemantics.cs", "CopyCheck.cs", "Equality.cs", "IlGen.cs", "IlNames.cs", "ClosureConversion.cs",
+                          "LowerMemo.cs"),
                  ["shared", "symbols", "bound", "binder", "assemble", "il"]),
     "il": (compiler("Il.cs", "IlNodes.cs", "IlType.cs", "IlTyped.cs", "IlTyping.cs", "IlTypeCheck.cs", "IlOrderCheck.cs",
                     "IlLiterals.cs"), ["shared"]),
@@ -1420,7 +1421,9 @@ PREDICATES = [
     # A layer's key is what the layer reads. CompilingAfterEdits_GivesWhatAFreshCompileGives compares the diagnostics, the bound bodies, the IL, the VM module and
     # the C of one session with those of a new one, after edits that include a #define that makes a branch of #if read. APreprocessorEdit_GivesWhatAFreshCompileGives
     # edits #define, #undef and #elif in a body and in a parameter list, ANullableEdit_GivesWhatAFreshCompileGives edits #nullable, and
-    # ATriviaEdit_BindsNoSiteAndDeclaresNothing edits only trivia (in bodies, signatures, constants, an inactive #if) and finds nothing bound or declared again
+    # ATriviaEdit_BindsNoSiteAndDeclaresNothing edits only trivia (in bodies, signatures, constants, an inactive #if) and finds nothing bound or declared again.
+    # EditingOneBody_LowersOnlyThatBody edits one body of tcs (of the same length, then one that moves the bodies after it, then a blank line, then a signature):
+    # it lowers that body only, and the IL of every other function is the object the compile before gave; the signature lowers every one
     ("memo-layers", "各 layer は入力の hash で結果を memo 化し、続けて compile した結果は初めから compile した結果と同じ", False,
      lambda: test_named("CompilingAfterEdits_GivesWhatAFreshCompileGives", (r"#define", "edit a #define"), (r"CEmitter", "compare the C output"))
      + test_named("EditingOneBody_BindsOnlyThatBody")
@@ -1599,7 +1602,10 @@ PREDICATES = [
      lambda: find(layer("image"), r"\bnew\s+(Refusal|Diagnostic)\s*\(|\bDiagnostics\.Add\(|\.Error\(") + exits(layer("image"), IMAGE_EXITS)),
     ("stage-verifiers", "lowering の各 pass は node の kind を減らし、出口で形を verify する", True,
      lambda: test_named("EveryCorpusBody_PassesEveryStageVerifier")),
-    ("lowering-is-a-function", "IL は bound tree の hash を key に持つ: 等しい bound tree からは等しい IL ができる", False,
+    # LoweringAnEqualInput_GivesAnEqualIlFunction: tcs itself in two sessions, the second with an unrelated declaration where a file's declarations start (another symbol
+    # table, every body lowered again, the bodies of that file moved): every function whose body has the same bound tree hash in both has the same IL, text and
+    # positions, and so do the functions lifted out of it. The session keeps a lowered unit by its bound body object, which the bind gives again only for the same tokens
+    ("lowering-is-a-function", "IL は bound tree の hash を key に持つ: 等しい bound tree からは等しい IL ができる", True,
      lambda: test_named("LoweringAnEqualInput_GivesAnEqualIlFunction")),
     # IlAs is not the construct: it is the one test of a type that gives the object as that type (the tcs VM types every register, so it narrows only by a test)
     ("desugared", "分岐、loop、foreach、with の desugar は lowering の pass にあり、IL はそれらの node を持たない", True,

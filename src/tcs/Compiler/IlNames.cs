@@ -3,13 +3,13 @@ using System.Collections.Generic;
 namespace Tcs;
 
 // The IL forms of one compile: the IL type of each type, and the identity IL nodes name each entity by, with its label (the text the naming module, Names, gives).
-// Each is made once per compile and kept here, not in the symbols: the symbol table is not written after it is declared
+// Each is made once per compile and kept here, not in the symbols: the symbol table is not written after it is declared.
+// The labels are those of the symbol table (LowerMemo.Labels): an entity's label is a function of its identity and the declarations, and the first that labels
+// an entity labels it for every compile of the symbol table, so the IL a compile keeps finds the labels of what it names
 public sealed class IlNames
 {
     // The IL type of each type, by TypeSym.Serial (unique among the types of one compile, the shared built-in types included)
     private readonly List<IlType?> _types = new List<IlType?>();
-    // The identity of each method, constructor and field that has a label already
-    private readonly HashSet<EntityId> _labeled = new HashSet<EntityId>();
     // The text of each method in its type, which the export entry and the references share
     private readonly Dictionary<Symbol, string> _methodTexts = new Dictionary<Symbol, string>();
     // The types whose equality the IL names, and the identity of the equality of each
@@ -19,14 +19,19 @@ public sealed class IlNames
     private readonly Instances _instances;
     // The identities of the session, and the labels of the entities IL names
     private readonly Identity _ids;
-    public readonly Labels Labels = new Labels();
+    public readonly Labels Labels;
     // The namespace the members of the built-in types are named in (`KeyValuePair.Key`, the constructor of a Random)
     private readonly EntityId _builtin;
 
-    public IlNames(Instances instances, Identity ids)
+    // The types whose equality the IL being lowered names, in the order it names them (null: no unit is being lowered): what using that unit again names again
+    // (LoweredUnit.Compared)
+    public List<EntityId>? Naming;
+
+    public IlNames(Instances instances, Identity ids, Labels labels)
     {
         _instances = instances;
         _ids = ids;
+        Labels = labels;
         _builtin = ids.Namespace(null, "<built-in>");
     }
 
@@ -129,7 +134,7 @@ public sealed class IlNames
     private EntityId Member(Symbol member, string owner, string name)
     {
         var id = member.Id != null ? member.Id : _ids.Field(_ids.Type(_builtin, owner, 0), name);
-        if (_labeled.Add(id)) Labels.Member(id, owner, name);
+        if (!Labels.Has(id)) Labels.Member(id, owner, name);
         return id;
     }
 
@@ -143,7 +148,7 @@ public sealed class IlNames
     public EntityId PairField(bool key)
     {
         var id = _ids.Field(_ids.Type(_builtin, "KeyValuePair", 2), key ? "Key" : "Value");
-        if (_labeled.Add(id)) Labels.Member(id, "", key ? "Key" : "Value");
+        if (!Labels.Has(id)) Labels.Member(id, "", key ? "Key" : "Value");
         return id;
     }
 
@@ -151,7 +156,7 @@ public sealed class IlNames
     public EntityId RandomCtor()
     {
         var id = _ids.Ctor(_ids.Type(_builtin, "TinySystem.Random", 0), new List<ParamKey>());
-        if (_labeled.Add(id)) Labels.Member(id, "TinySystem.Random", Names.New);
+        if (!Labels.Has(id)) Labels.Member(id, "TinySystem.Random", Names.New);
         return id;
     }
 
@@ -169,7 +174,9 @@ public sealed class IlNames
     public EntityId Method(Symbol method)
     {
         var id = Member(method, Names.Owner(method), MethodText(method));
-        Labels.Short(id, Names.Short(method));
+        // An operator is named in C# by its metadata name and its parameter types (`op_Multiply(V,float)`)
+        var op = method.Operator != "" ? Names.Operator(method) : null;
+        Labels.Short(id, op != null ? op : Names.Short(method));
         return id;
     }
 
@@ -177,7 +184,7 @@ public sealed class IlNames
     public EntityId Getter(Symbol property)
     {
         var id = _ids.Getter(Member(property, Names.Owner(property), Names.Member(property)));
-        if (_labeled.Add(id)) Labels.Member(id, Names.Owner(property), Names.Getter(property));
+        if (!Labels.Has(id)) Labels.Member(id, Names.Owner(property), Names.Getter(property));
         return id;
     }
 
@@ -185,7 +192,7 @@ public sealed class IlNames
     public EntityId Setter(Symbol property)
     {
         var id = _ids.Setter(Member(property, Names.Owner(property), Names.Member(property)));
-        if (_labeled.Add(id)) Labels.Member(id, Names.Owner(property), Names.Setter(property));
+        if (!Labels.Has(id)) Labels.Member(id, Names.Owner(property), Names.Setter(property));
         return id;
     }
 
@@ -208,6 +215,7 @@ public sealed class IlNames
     /// <summary>record class か struct の t の、member ごとの等価 (型の関数 op_Equality) の identity。等価を名指された型は、名指された順に Compared に残る。</summary>
     public EntityId Equality(TypeDeclSym t)
     {
+        if (Naming != null) Naming.Add(t.Id);
         EntityId? id;
         if (_equalities.TryGetValue(t, out id)) return id;
         Compared.Add(t);
@@ -231,7 +239,7 @@ public sealed class IlNames
         parameters.Add(self);
         parameters.Add(self);
         var id = _ids.Method(t.Id, name, 0, parameters);
-        if (_labeled.Add(id)) Labels.Member(id, Names.Type(t), name);
+        if (!Labels.Has(id)) Labels.Member(id, Names.Type(t), name);
         return id;
     }
 
@@ -251,7 +259,7 @@ public sealed class IlNames
     private EntityId Ctor(TypeDeclSym t, Symbol ctor)
     {
         var id = ctor.Id!;
-        if (_labeled.Add(id)) Labels.Member(id, Names.Type(t), Names.Ctor(ctor));
+        if (!Labels.Has(id)) Labels.Member(id, Names.Type(t), Names.Ctor(ctor));
         return id;
     }
 
@@ -259,7 +267,7 @@ public sealed class IlNames
     private EntityId Made(TypeDeclSym t, Symbol? ctor, string name)
     {
         var id = ctor != null && ctor.Id != null ? ctor.Id : _ids.Ctor(t.Id, new List<ParamKey>());
-        if (_labeled.Add(id)) Labels.Member(id, Names.Type(t), name);
+        if (!Labels.Has(id)) Labels.Member(id, Names.Type(t), name);
         return id;
     }
 
@@ -267,7 +275,7 @@ public sealed class IlNames
     public EntityId FieldInit(EntityId field)
     {
         var id = _ids.FieldInit(field);
-        if (_labeled.Add(id)) Labels.Member(id, Labels.Owner(field), Names.FieldInitMember(Labels.Name(field)));
+        if (!Labels.Has(id)) Labels.Member(id, Labels.Owner(field), Names.FieldInitMember(Labels.Name(field)));
         return id;
     }
 
@@ -275,14 +283,14 @@ public sealed class IlNames
     public EntityId Lambda(EntityId outer, int ordinal)
     {
         var id = _ids.Lambda(outer, ordinal);
-        if (_labeled.Add(id)) Labels.Member(id, Labels.Owner(outer), Names.Lambda(Labels.Name(outer), ordinal));
+        if (!Labels.Has(id)) Labels.Member(id, Labels.Owner(outer), Names.Lambda(Labels.Name(outer), ordinal));
         return id;
     }
 
     /// <summary>export が自分で作る項 (top-level の文の型と Main、等価の member) の identity を、label と一緒に作る。</summary>
     public EntityId Made(EntityId id, string owner, string name)
     {
-        if (_labeled.Add(id)) Labels.Member(id, owner, name);
+        if (!Labels.Has(id)) Labels.Member(id, owner, name);
         return id;
     }
 

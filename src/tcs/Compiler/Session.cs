@@ -210,7 +210,8 @@ public sealed class BindMemo
 // Parsing is redone only for files whose contents changed. Declaration and the constants are redone only when the signatures of a file changed (its signature tokens
 // or its nullable context) or the files changed (Declared): otherwise the compile reads the symbol table, the constants and what they reported as the last compile
 // made them, at the positions of its own parse. The bind of a site is redone only when the tokens of its site or the nullable context of its file changed, or the
-// symbol table is another (BindMemo). An edit of trivia alone reparses its file and nothing more. Lowering and output are redone every time.
+// symbol table is another (BindMemo). Lowering a body (as the body of a function, closed with type arguments) is redone only when its bind was redone, or the symbol
+// table is another (LowerMemo). An edit of trivia alone reparses its file, and lowers nothing again. The output is redone every time.
 // A compile is split into Steps: parsing each changed file one at a time, gathering the files, declaration, constants, binding, output.
 // The output depends on the mode: ExportOnly gives IL, CheckOnly checks IL building, and otherwise only binding and compliance diagnostics.
 // The host calls Step repeatedly and can do other work between Steps (receiving new edits, tcs2c GC frame boundaries)
@@ -226,6 +227,8 @@ public sealed class Session
     private Declared? _declared;
     // What the binds of the sites gave (null: no compile bound yet)
     private BindMemo? _binds;
+    // What lowering gave, by unit, for the symbol table of _binds (null: no compile lowered with it yet)
+    private LowerMemo? _lower;
 
     // State of an in-progress compile
     private int _phase;
@@ -245,6 +248,9 @@ public sealed class Session
     // How many sites the last compile bound, and how many it took as the compile before it bound them
     public int Bound;
     public int Reused;
+    // How many units (a body as the body of a function, closed with type arguments) the last compile lowered, and how many it took as a compile before lowered them
+    public int Lowered;
+    public int LowerReused;
     // How many compiles have finished
     public int Revision;
     // Produce the input for tcs c and tcs vm (type metadata and body IL)
@@ -340,6 +346,8 @@ public sealed class Session
         Binder = null;
         Gathered = null;
         ParsedFiles = 0;
+        Lowered = 0;
+        LowerReused = 0;
     }
 
     // Advance the compile by one step. Returns true when finished and puts the result in Result
@@ -388,7 +396,12 @@ public sealed class Session
                     return false;
                 }
             case PhaseBind:
-                if (_binds == null || _binds.Symbols != _c!.Symbols) _binds = new BindMemo(_c!.Symbols);
+                if (_binds == null || _binds.Symbols != _c!.Symbols)
+                {
+                    _binds = new BindMemo(_c!.Symbols);
+                    // What lowering gave is of the bodies of one symbol table too
+                    _lower = null;
+                }
                 _binds.Begin();
                 var binder = BindBodies(_c, _now!.Consts, _bodies!, new List<FlowBody>(), _out, _binds);
                 Bound = _binds.Bound;
@@ -621,9 +634,15 @@ public sealed class Session
             ExportResult? export = null;
             if (closed && csharp)
             {
-                var exporter = new IlExporter(c, set, _now!.Consts, _bodies!, o.HostUses);
+                // What lowering gave is kept for one symbol table (PhaseBind), and for the checks of the stages on or off
+                if (_lower == null || _lower.Verified != VerifyStages) _lower = new LowerMemo(VerifyStages);
+                _lower.Begin();
+                var exporter = new IlExporter(c, set, _now!.Consts, _bodies!, o.HostUses, _lower);
                 exporter.VerifyStages = VerifyStages;
                 export = exporter.Export();
+                _lower.Commit();
+                Lowered = _lower.Lowered;
+                LowerReused = _lower.Reused;
             }
             // IL made from a program with errors can be partial, so it is checked only for a program without them
             bool whole = o.Diags.ErrorCount == 0;
