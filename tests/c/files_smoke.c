@@ -156,6 +156,16 @@ static void test_mount(void) {
   expect("work/../../x names nothing",
          !files_names(&started, "work/../../x", &err) &&
              SDL_strstr(err.text, "outside the project"));
+  // A game names no place of the machine; lub's own reads do
+  files_from_cwd("CMakeLists.txt", want, sizeof(want));
+  expect("an absolute path names nothing in a view",
+         !files_names(&started, want, &err) &&
+             SDL_strstr(err.text, "is absolute") &&
+             !files_real_path(&opened, want, real, sizeof(real)));
+  FileStat st;
+  expect("an absolute path is the machine's without a view",
+         files_stat(NULL, want, &st) && st.kind == FILE_REGULAR);
+  files_from_cwd("tests/c/files_smoke.c", want, sizeof(want));
 
   expect("data/ is a mount of the started app",
          files_mounted(&started, "data/x.txt"));

@@ -727,6 +727,15 @@ static const FileSource *resolve(const FileView *view, const char *path,
   char norm[FILES_PATH_MAX];
   files_normalize(path, norm, sizeof(norm));
   if (is_absolute(path)) {
+    // A game names no place of the machine: what it can name is its view
+    if (view) {
+      if (err)
+        SDL_snprintf(err->text, sizeof(err->text),
+                     "%s is absolute: a game names a file by a path relative "
+                     "to its project, or under a mount",
+                     path);
+      return NULL;
+    }
     SDL_strlcpy(rest, norm, cap);
     return &g_machine;
   }

@@ -9,7 +9,7 @@
 //   <prefix>/...  the directory or pack mounted on that prefix. The path is
 //                 folded first, so <prefix>/../x is x of the root, and a path
 //                 that folds above the root names nothing
-//   absolute      the machine's file system
+//   absolute      nothing
 //
 // lub's own reads (the build, the tcs worker, the saves) pass no view: a
 // relative path is under a mount, and an absolute path is the machine's.
@@ -203,7 +203,8 @@ void files_normalize(const char *in, char *out, size_t cap);
 // then fails.
 bool files_stat(const FileView *view, const char *path, FileStat *out);
 // Whether path names a place in view: false, with why in err, for an absolute
-// path and one that goes above the root
+// path and one that goes above the root (with view NULL, a relative path
+// outside every mount)
 bool files_names(const FileView *view, const char *path, FileError *err);
 // Whether path is under a mount of view (cs-lib/..., or a declared prefix)
 bool files_mounted(const FileView *view, const char *path);
