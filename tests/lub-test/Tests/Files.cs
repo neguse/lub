@@ -13,6 +13,7 @@ public static class Files
     {
         yield return new Test("files.elsewhere", ["tools", "files", "process"], Elsewhere);
         yield return new Test("files.mount", ["tools", "files", "process"], Mount);
+        yield return new Test("files.two-writes", ["tools", "files", "process"], TwoWrites);
         // The snapshot runs a copy of the lub executable, which finds its shared libraries only on Linux
         if (site.Linux) yield return new Test("files.bundle", ["tools", "files"], Bundle);
     }
@@ -41,6 +42,41 @@ public static class Files
         await lub.Must("""{"cmd":"quit"}""");
         var code = await lub.Exit(TimeSpan.FromMinutes(1));
         run.Check(code == 0, "lub exited with " + code + " after quit");
+    }
+
+    /// <summary>A save made of two writes (the file is emptied, then its text is written, as most editors and File.WriteAllText do)
+    /// reloads as the saved text every time: lub never builds the empty file it could read between the two.
+    /// The saves come at random moments, so that they do not line up with the moments lub looks at the file.</summary>
+    private static async Task TwoWrites(Run run)
+    {
+        await Prepare.Lub(run);
+        var (game, _) = Template(run);
+        var source = Path.Combine(game, "Game.cs");
+        var original = File.ReadAllText(source);
+        var random = new Random(1);
+        var lub = run.Control(run.Site.Lub, [Path.Combine(game, "Game.csproj")]);
+        try
+        {
+            await lub.Must("""{"cmd":"run","frames":2}""", TimeSpan.FromMinutes(5));
+            for (var save = 0; save < 20; save++)
+            {
+                await Task.Delay(random.Next(120));
+                using (var file = new FileStream(source, FileMode.Create, FileAccess.Write, FileShare.ReadWrite))
+                {
+                    file.Flush();
+                    await Task.Delay(30);
+                    file.Write(System.Text.Encoding.UTF8.GetBytes(original + "\n// save " + save + "\n"));
+                }
+                var reload = await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
+                run.Check(reload["reload"]?.GetValue<string>() == "applied", $"save {save} did not reload as its text: " + reload.ToJsonString());
+                await lub.Must("""{"cmd":"run","frames":1}""");
+            }
+            await Quit(run, lub);
+        }
+        finally
+        {
+            lub.Kill();
+        }
     }
 
     /// <summary>`lub /abs/game/Game.csproj` started in another directory: the game reads data/ of its project, an edit reloads,
