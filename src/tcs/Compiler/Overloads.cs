@@ -17,6 +17,9 @@ public sealed class ArgList
     public List<TypeSym>? TypeArgs;
     // The temporaries each argument made, as (argument, first, end) triples, in the order the arguments were bound (null: none made any)
     public List<int>? Temps;
+    // When no method applies because a lambda's body has an error with the parameter types of every candidate: the delegate type each such lambda
+    // is bound with, so that it reports what is wrong in it (Overloads.GuessLambdas). Null for none
+    public TypeSym?[]? Guessed;
 
     // call is a CallSyntax, a NewSyntax or a CtorInitSyntax
     public ArgList(Syntax call, ExprSyntax? recv)
@@ -72,6 +75,45 @@ public sealed class Overloads
 
     private void Error(string code, string message, Syntax at) => _b.Error(code, message, at);
 
+    // For each lambda argument whose body has an error of C# with the parameter types of every non-generic candidate that takes a delegate of its parameter count there,
+    // the delegate type it is bound with to report that error (ArgList.Guessed): the first of the candidates its body has the fewest errors with (C# too picks one of those).
+    // A lambda whose body is valid with one of them is not why no candidate applies, and gets none. Whether any lambda got one
+    private bool GuessLambdas(List<Symbol> cands, ArgList args, TypeSym? recvType)
+    {
+        bool any = false;
+        int n = args.Count;
+        for (int i = 0; i < n; i++)
+        {
+            var k = args.Value(i);
+            while (k is ParenSyntax paren) k = paren.Inner;
+            if (!(k is LambdaSyntax lambda)) continue;
+            TypeSym? guess = null;
+            int fewest = int.MaxValue;
+            foreach (var m in cands)
+            {
+                if (m.Kind != SymKind.Method && m.Kind != SymKind.Ctor || n > m.ParamCount || n < m.RequiredParamCount || m.TypeParams != null) continue;
+                var p = m.Params![i].Type.Subst(recvType != null ? recvType.Args : null, null);
+                if (p.Kind != TypeKind.Delegate || p.Args!.Count != ExprBinder.ParamCount(lambda) || p.ContainsTypeParam()) continue;
+                _b.Exprs.LambdaReturnFor(lambda, p, out int errors);
+                if (errors == 0)
+                {
+                    guess = null;
+                    break;
+                }
+                if (errors < fewest)
+                {
+                    fewest = errors;
+                    guess = p;
+                }
+            }
+            if (guess == null) continue;
+            if (args.Guessed == null) args.Guessed = new TypeSym?[n];
+            args.Guessed[i] = guess;
+            any = true;
+        }
+        return any;
+    }
+
     // Whether an argument is an expression whose type is not determined on its own (target-typed)
     public static bool IsTargetTyped(Syntax a)
     {
@@ -82,8 +124,9 @@ public sealed class Overloads
         return false;
     }
 
-    // Whether argument i can be passed to parameter type p
-    private bool ArgApplicable(ArgList args, int i, TypeSym p, bool isOut)
+    // Whether argument i can be passed to parameter type p. among: whether the call has other candidates to choose from, so that a lambda whose body has an error
+    // with p's parameter types does not apply (as C# has it); a lone candidate is the call's method whatever the body has, as C# recovers with it, and the body reports its errors
+    private bool ArgApplicable(ArgList args, int i, TypeSym p, bool isOut, bool among)
     {
         var a = args.Value(i);
         var op = args.Ops[i];
@@ -102,7 +145,7 @@ public sealed class Overloads
             {
                 if (p.Kind == TypeKind.TypeParam) return true;
                 if (p.Kind != TypeKind.Delegate || p.Args!.Count != ExprBinder.ParamCount(lambda)) return false;
-                return _b.Exprs.LambdaFits(lambda, p);
+                return _b.Exprs.LambdaFits(lambda, p, among);
             }
             if (k is NullLiteralSyntax) return p.IsNullable || p.Kind == TypeKind.TypeParam;
             if (k is CollectionExprSyntax) return p.Kind == TypeKind.List || p.Kind == TypeKind.Array || p.Kind == TypeKind.HashSet || p.Kind == TypeKind.TypeParam;
@@ -127,6 +170,11 @@ public sealed class Overloads
         int n = args.Count;
         var applicable = new List<Symbol>();
         var inferred = new List<List<TypeSym>?>();
+        int takers = 0;
+        foreach (var m in cands)
+        {
+            if ((m.Kind == SymKind.Method || m.Kind == SymKind.Ctor) && n <= m.ParamCount && n >= m.RequiredParamCount) takers++;
+        }
         foreach (var m in cands)
         {
             if (m.Kind != SymKind.Method && m.Kind != SymKind.Ctor) continue;
@@ -147,7 +195,7 @@ public sealed class Overloads
             {
                 var p = m.Params![i];
                 var pt = p.Type.Subst(recvType != null ? recvType.Args : null, margs);
-                if (!ArgApplicable(args, i, pt, p.IsOut))
+                if (!ArgApplicable(args, i, pt, p.IsOut, takers > 1))
                 {
                     ok = false;
                     break;
@@ -163,6 +211,8 @@ public sealed class Overloads
         {
             // What a refused declaration gives the call is not in the symbol table: no method is chosen, and nothing is reported
             if (AppliesThroughRefused(cands, args, recvType)) return null;
+            // A lambda whose body has an error with the parameters of every candidate is what makes none apply: it reports that error, and the call reports nothing more
+            if (takers > 1 && GuessLambdas(cands, args, recvType)) return null;
             string name = cands.Count > 0 ? cands[0].Name : "?";
             if (cands.Count > 0 && cands[0].Kind == SymKind.Ctor) name = cands[0].Owner != null ? cands[0].Owner!.Name : "?";
             bool anyArity = false;
@@ -175,8 +225,8 @@ public sealed class Overloads
             // Passing Dictionary Keys / Values to string.Join: if the element type cannot be stringified, report that diagnostic first
             var joinElem = cands.Count > 0 && cands[0].Builtin.StartsWith("String.Join") && n == 2 ? CollectionElement(args.Ops[1]) : null;
             if (joinElem != null && (joinElem.Kind == TypeKind.Class || joinElem.Kind == TypeKind.Struct || joinElem.Kind == TypeKind.Interface))
-                _b.Out.Refuse(Refusal.Syntax("UnsupportedToString(" + joinElem.FullDisplay() + ")", Reason.Semantic), _b.File!, args.Value(1));
-            else if (bclOwner != null) _b.Out.Refuse(Refusal.Api(bclOwner + "." + cands[0].Name, Reason.Runtime), _b.File!, at);
+                _b.RefuseRow(Refusal.Syntax("UnsupportedToString(" + joinElem.FullDisplay() + ")", Reason.Semantic), args.Value(1));
+            else if (bclOwner != null) _b.RefuseRow(Refusal.Api(bclOwner + "." + cands[0].Name, Reason.Runtime), at);
             else if (!anyArity) Error("CS1501", "No overload for method '" + name + "' takes " + n + " arguments", at);
             else Error("CS1503", "Argument type mismatch for '" + name + "'", at);
             return null;
@@ -203,7 +253,7 @@ public sealed class Overloads
         if (AnyBclArg(args))
         {
             string? bclOwner = BclOverloadOwner(chosen, args);
-            if (bclOwner != null) _b.Out.Refuse(Refusal.Api(bclOwner + "." + chosen.Name, Reason.Runtime), _b.File!, at);
+            if (bclOwner != null) _b.RefuseRow(Refusal.Api(bclOwner + "." + chosen.Name, Reason.Runtime), at);
         }
         args.TypeArgs = inferred[best];
         return chosen;
@@ -347,7 +397,7 @@ public sealed class Overloads
             if (t1.Ret == null || t2.Ret == null || t1.Ret.Canon == t2.Ret.Canon) return 0;
             if (t2.Ret.Kind == TypeKind.Void) return 1;
             if (t1.Ret.Kind == TypeKind.Void) return -1;
-            var x = _b.Exprs.LambdaReturnFor(lambda, t1);
+            var x = _b.Exprs.LambdaReturnFor(lambda, t1, out _);
             if (x != null)
             {
                 bool s1 = x.Canon == t1.Ret.Canon;
@@ -474,7 +524,7 @@ public sealed class Overloads
             ps.Add(s);
         }
         if (!ready || ps.Count != ExprBinder.ParamCount(lambda)) return;
-        var retType = _b.Exprs.InferLambdaReturn(lambda, ps);
+        var retType = _b.Exprs.InferLambdaReturn(lambda, ps, out _);
         if (retType != null) Unify(pt.Ret, retType, result);
     }
 

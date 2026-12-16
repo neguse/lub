@@ -501,11 +501,200 @@ public class DiagnosticOrderTests
             """,
             ["(4,10): error TCS1001: unsupported syntax: ExplicitInterfaceImplementation", "(4,43): error TCS1001: unsupported syntax: conversion from T to string"]
         },
+        // A row that refuses a construct for every output leaves it without a node, and the binder says nothing more of it: `+=` of a delegate (no
+        // "assignment += on delegate"), a struct put into an interface (the row decides before the conversion: no "conversion from M to IShape"),
+        // a number read out of an object by a pattern (no "pattern variable of int on object"), an out argument that is no local of a method of the program
+        // (no "out argument that is not a local", which the row of out arguments says)
+        {
+            """
+            using System;
+            public interface IShape { int Area(); }
+            public struct M : IShape { public int X; public int Area() => X; }
+            public static class P
+            {
+                static int _f;
+                static void Try(out int x) { x = 1; }
+                public static int Run(object o)
+                {
+                    Action a = () => { };
+                    a += () => { };
+                    IShape s = new M { X = 3 };
+                    Try(out _f);
+                    return o switch { int n when n > 0 => n, _ => s.Area() };
+                }
+            }
+            """,
+            [
+                "(11,9): error TCS1001: unsupported syntax: DelegateCombine",
+                "(12,20): error TCS1001: unsupported syntax: StructBoxing",
+                "(13,13): error TCS1001: unsupported syntax: OutArgumentNotDeclaration",
+                "(14,27): error TCS1001: unsupported syntax: BoxedValuePattern(int)",
+            ]
+        },
+        // What the parser kept nothing of has no count and no node: a list of targets with a missing one, a pair of an initializer with a missing expression
+        {
+            """
+            using System.Collections.Generic;
+            public static class P
+            {
+                public static void Run()
+                {
+                    int a, b, c;
+                    (a, (b, c,)) = (3, (4, 5));
+                    var d = new Dictionary<int, int> { { 1, , 2 } };
+                }
+            }
+            """,
+            ["(7,19): error CS1525: Invalid expression term ')'", "(8,49): error CS1525: Invalid expression term ','"]
+        },
+        // The body of a lambda is an operand of the lambda: an error in it leaves the lambda, and the cast of it, without a node, and says nothing more
+        {
+            """
+            using System;
+            public static class P
+            {
+                public static int Run()
+                {
+                    int value = ((Func<int>)(() =>
+                    {
+                        int n = "s";
+                        return n;
+                    }))();
+                    return value;
+                }
+            }
+            """,
+            ["(8,21): error CS0029: Cannot implicitly convert type 'string' to 'int'"]
+        },
+        // A long is refused where it comes into the program (here the types written): a name of a variable of it has no node and refuses nothing more
+        {
+            """
+            public static class P
+            {
+                public static long Sum(long value, long other)
+                {
+                    return value + other;
+                }
+            }
+            """,
+            [
+                "(3,19): error TCS1001: unsupported syntax: LongType (numbers are int and float)",
+                "(3,28): error TCS1001: unsupported syntax: LongType (numbers are int and float)",
+                "(3,40): error TCS1001: unsupported syntax: LongType (numbers are int and float)",
+            ]
+        },
+        // A const whose value the constants pass did not find reported why where it is declared: a name of it, alone or on its type, refuses nothing more
+        {
+            """
+            public static class P
+            {
+                const int X = Undefined + 1;
+                public static int Run() => X * 2 + P.X;
+            }
+            """,
+            ["(3,19): error CS0103: The name 'Undefined' does not exist in the current context"]
+        },
+        // A switch expression with an arm whose value failed has the error type: no arm is converted to the type the others chose, and the expression to nothing
+        {
+            """
+            public static class P
+            {
+                public static int Run(int k) { int r = k switch { 1 => undefinedU, 2 => 2.5f, _ => 0 }; return r; }
+            }
+            """,
+            ["(3,60): error CS0103: The name 'undefinedU' does not exist in the current context"]
+        },
+        // A lambda whose body has an error with the parameters of an overload does not apply to it. When it applies to none, it reports the errors of its body
+        // with the overload it has the fewest with (K: CS0103, not also CS1061 of int), and the call reports nothing; when it applies to one, that one is chosen
+        {
+            """
+            using System;
+            public class K { public int V; }
+            public static class P
+            {
+                static int M(Func<int, int> f) => f(1);
+                static int M(Func<K, int> f) => 2;
+                public static int Run() { return M(x => x.V + undefinedR) + M(x => x.V); }
+            }
+            """,
+            ["(7,51): error CS0103: The name 'undefinedR' does not exist in the current context"]
+        },
     };
 
     [Theory]
     [MemberData(nameof(Cascades))]
     public void ADiagnosticOnlyAnEarlierErrorCaused_DoesNotExist(string source, string[] expected)
+    {
+        Assert.Equal(expected, Checker.Check([source]).Errors);
+    }
+
+    // A refusal is reported where it is made, whatever else is reported: a C# error in the same statement (CS0103 in the body of the foreach), or after it,
+    // does not hide the refusal of the foreach (TCS1001: a foreach deconstructs no Dictionary)
+    [Fact]
+    public void ARefusal_IsReportedWhetherACSharpErrorIsInItsStatementOrInTheNext()
+    {
+        const string inside = """
+            using System.Collections.Generic;
+            public static class P
+            {
+                public static int Run(Dictionary<int, int> d)
+                {
+                    int n = 0;
+                    foreach (var (k, v) in d) { int q = missing; n += k; }
+                    return n;
+                }
+            }
+            """;
+        string after = inside.Replace("foreach (var (k, v) in d) { int q = missing; n += k; }", "foreach (var (k, v) in d) { n += k; } int q = missing;");
+        Assert.Equal(
+            ["(7,9): error TCS1001: unsupported syntax: foreach deconstruction over Dictionary", "(7,45): error CS0103: The name 'missing' does not exist in the current context"],
+            Checker.Check([inside]).Errors);
+        Assert.Equal(
+            ["(7,9): error TCS1001: unsupported syntax: foreach deconstruction over Dictionary", "(7,55): error CS0103: The name 'missing' does not exist in the current context"],
+            Checker.Check([after]).Errors);
+    }
+
+    // Each refusal is reported where it is made, also when another diagnostic is in its statement: the refusal of a foreach that deconstructs the type of a collection
+    // whose expression has a refused argument, and the refusal of an interpolation next to the C# error of the constant it is the value of
+    public static TheoryData<string, string[]> Unhidden => new()
+    {
+        {
+            """
+            using System.Collections.Generic;
+            public static class P
+            {
+                static Dictionary<int, int> Get(int x) => new Dictionary<int, int>();
+                public static int Run()
+                {
+                    int n = 0;
+                    foreach (var (k, v) in Get((int)5L)) { n += k; }
+                    return n;
+                }
+            }
+            """,
+            [
+                "(8,9): error TCS1001: unsupported syntax: foreach deconstruction over Dictionary",
+                "(8,41): error TCS1001: unsupported syntax: integer literal out of the int / uint range",
+            ]
+        },
+        {
+            """
+            public static class P
+            {
+                const string X = $"{null}";
+                public static string Run() => X;
+            }
+            """,
+            [
+                "(3,22): error CS0133: The expression being assigned to 'X' must be constant",
+                "(3,22): error TCS1001: unsupported syntax: interpolation of null",
+            ]
+        },
+    };
+
+    [Theory]
+    [MemberData(nameof(Unhidden))]
+    public void ARefusal_IsReportedWhateverElseItsStatementHas(string source, string[] expected)
     {
         Assert.Equal(expected, Checker.Check([source]).Errors);
     }

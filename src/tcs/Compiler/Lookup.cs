@@ -60,7 +60,7 @@ public sealed class Lookup
 
     private void Error(string code, string message, Syntax at) => _b.Error(code, message, at);
 
-    private void Refuse(Refusal r, Syntax at) => _b.Out.Refuse(r, _b.File!, at);
+    private void Refuse(Refusal r, Syntax at) => _b.RefuseRow(r, at);
 
     private static Found Group(List<Symbol> cands, bool extension)
     {

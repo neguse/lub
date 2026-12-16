@@ -89,10 +89,13 @@ public sealed class ExprBinder
     private Operand BindAt(ExprSyntax e, TypeSym? expected, int origin)
     {
         var outer = _b.At;
+        int start = _b.NodeStart;
         _b.At = e;
+        _b.NodeStart = _b.Failed;
         _b.ExprDepth++;
         var op = BindKind(e, expected, origin);
         _b.ExprDepth--;
+        _b.NodeStart = start;
         _b.At = outer;
         return op;
     }
@@ -152,7 +155,12 @@ public sealed class ExprBinder
         if (e is TypeofSyntax || e is SizeofSyntax || e is AwaitSyntax || e is ThrowExprSyntax || e is RangeSyntax || e is BaseSyntax || e is RefExprSyntax
             || e is SpreadSyntax || e is AnonymousObjectSyntax || e is StackallocSyntax || e is AnonymousMethodSyntax || e is QuerySyntax) return RefusedExpression(e);
         // What the parser could not read, or read and refused: it reported it
-        if (e is MissingSyntax missing) return Bound(e, _b.Bad(TypeSym.ErrorType, _b.Pos(missing)));
+        if (e is MissingSyntax missing)
+        {
+            // The parser reported the error of what it kept nothing of
+            _b.Errors++;
+            return Bound(e, _b.Bad(TypeSym.ErrorType, _b.Pos(missing)));
+        }
         Error("CS1525", "Invalid expression term", e);
         return Bound(e, _b.Bad(TypeSym.ErrorType, _b.Pos(e)));
     }
@@ -435,7 +443,7 @@ public sealed class ExprBinder
         {
             // A uint constant of 2^31 or more does not fit in i32. The operand of a cast to int or to an enum is read as two's-complement bits (UIntBits),
             // and so are the values of the members of an enum
-            if (Subset.IsUInt(type) && c.I < 0 && !exactMin && !UIntBits && !(_b.Type != null && _b.Type.IsEnum)) _b.Out.Refuse(Refusal.Syntax("UIntRange", Reason.Runtime), _b.File!, e);
+            if (Subset.IsUInt(type) && c.I < 0 && !exactMin && !UIntBits && !(_b.Type != null && _b.Type.IsEnum)) _b.RefuseRow(Refusal.Syntax("UIntRange", Reason.Runtime), e);
             _b.RefuseDouble(e, type, null, null);
         }
         if (!IsInteger(type)) return new Operand(_b.Refused1("literal", type, origin).E, type, c);
@@ -488,7 +496,7 @@ public sealed class ExprBinder
         int count = e.Elems.Count;
         _b.Out.UseTuple(_b.File!, count);
         // The library has System.ValueTuple of up to 7 elements
-        if (count > 7 && _b.Refusable) _b.Out.Refuse(Refusal.Syntax("TupleArity", Reason.Semantic), _b.File!, e);
+        if (count > 7 && _b.Refusable) _b.RefuseRow(Refusal.Syntax("TupleArity", Reason.Semantic), e);
         bool target = expected != null && expected.Kind == TypeKind.Tuple && expected.Args!.Count == count;
         for (int i = 0; i < count; i++)
         {
@@ -548,12 +556,12 @@ public sealed class ExprBinder
                 CheckStringifiable(hole.Type, part.Expr);
                 // Alignment must be a literal (or a negative literal) (expressions cannot be embedded in the format string)
                 if (part.Align != null && !(part.Align is IntLiteralSyntax || part.Align is UnarySyntax negated && negated.Op == "-" && negated.Operand is IntLiteralSyntax))
-                    _b.Out.Refuse(Refusal.Syntax("NonConstantAlignment", Reason.Semantic), _b.File!, part);
+                    _b.RefuseRow(Refusal.Syntax("NonConstantAlignment", Reason.Semantic), part);
                 // Format precision must be digits only
-                if (Constants.IsMalformedFormatSpecifier(part.Format)) _b.Out.Refuse(Refusal.Syntax("MalformedFormatSpecifier", Reason.Semantic), _b.File!, part);
+                if (Constants.IsMalformedFormatSpecifier(part.Format)) _b.RefuseRow(Refusal.Syntax("MalformedFormatSpecifier", Reason.Semantic), part);
                 // Formats that cannot be mapped (custom formats such as "0.00", C, P, etc.) are rejected rather than silently producing a different string
                 else if (part.Format != "" && !IsSupportedHoleFormat(hole.Type, part.Format))
-                    _b.Out.Refuse(Refusal.Syntax("UnsupportedFormatSpecifier(" + part.Format + ")", Reason.Runtime), _b.File!, part);
+                    _b.RefuseRow(Refusal.Syntax("UnsupportedFormatSpecifier(" + part.Format + ")", Reason.Runtime), part);
                 ConstValue? width = null;
                 if (part.Align != null)
                 {
@@ -599,10 +607,10 @@ public sealed class ExprBinder
         if (t.Kind == TypeKind.Lambda || t.Kind == TypeKind.MethodGroup) Error("CS0428", "Cannot convert method group to non-delegate type 'object'", e);
         if (t.Kind == TypeKind.Class || t.Kind == TypeKind.Struct || t.Kind == TypeKind.Interface)
         {
-            if (!HasToString(t)) _b.Out.Refuse(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), _b.File!, e);
+            if (!HasToString(t)) _b.RefuseRow(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), e);
         }
         if (t.Kind == TypeKind.List || t.Kind == TypeKind.Dict || t.Kind == TypeKind.Array || t.Kind == TypeKind.HashSet || t.Kind == TypeKind.Queue || t.Kind == TypeKind.Delegate || t.Kind == TypeKind.Tuple)
-            _b.Out.Refuse(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), _b.File!, e);
+            _b.RefuseRow(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), e);
     }
 
     private static bool HasToString(TypeSym t)
@@ -758,7 +766,7 @@ public sealed class ExprBinder
         if (!(to.IsError || operand.Type.IsError))
         {
             if (!to.IsNullable || to.Kind == TypeKind.Nullable) Error("CS0077", "The as operator must be used with a reference type or nullable type", e);
-            else if (to.Kind != TypeKind.Class && to.Kind != TypeKind.Interface) _b.Out.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + to.FullDisplay() + ")", Reason.Runtime), _b.File!, e);
+            else if (to.Kind != TypeKind.Class && to.Kind != TypeKind.Interface) _b.RefuseRow(Refusal.Syntax("UnverifiableTypeTest(" + to.FullDisplay() + ")", Reason.Runtime), e);
         }
         if (_b.Refusable) _b.Conv.RefuseAs(e, operand.Type, to);
         // `as` to a class is not in the language (support-matrix): only an interface is tried here
@@ -782,7 +790,7 @@ public sealed class ExprBinder
         {
             foreach (var p in e.Params)
             {
-                if ((p.Mods & Mods.Out) != 0) _b.Out.Refuse(Refusal.Syntax("OutParameter", Reason.Semantic), _b.File!, p);
+                if ((p.Mods & Mods.Out) != 0) _b.RefuseRow(Refusal.Syntax("OutParameter", Reason.Semantic), p);
             }
         }
         BindLambdaInfer(e, del, false, origin);
@@ -818,6 +826,8 @@ public sealed class ExprBinder
         var saveDepth = _b.Depth;
         var saveBreak = _b.BreakTarget;
         var saveContinue = _b.ContinueTarget;
+        // The body of a lambda is an operand of the lambda: what has no node in its statements is no node of the lambda either
+        var saveExcluded = _b.Excluded;
         var frame = new LambdaFrame();
         frame.Ret = infer ? null : del.Ret;
         frame.Infer = infer;
@@ -879,7 +889,6 @@ public sealed class ExprBinder
         }
         else if (e.Block != null)
         {
-            int mark = _b.Out.Diags.Items.Count;
             int refusals = _b.Refusals;
             var block = _b.Stmts.Block(e.Block);
             stats = block.Stats;
@@ -897,7 +906,7 @@ public sealed class ExprBinder
                     }
                 }
                 // A body with no return statement and an unreachable end never hands back control, so it fits every return type and stays null
-                if (!returnsValue && (frame.Returns.Count > 0 || EndReachable(block, mark, _b.Refusals > refusals))) result = TypeSym.VoidType;
+                if (!returnsValue && (frame.Returns.Count > 0 || EndReachable(block, _b.Refusals > refusals))) result = TypeSym.VoidType;
             }
         }
         _b.PopScope();
@@ -905,35 +914,41 @@ public sealed class ExprBinder
         _b.Depth = saveDepth;
         _b.BreakTarget = saveBreak;
         _b.ContinueTarget = saveContinue;
+        _b.Excluded = saveExcluded;
         _lambdaParams = parameters;
         _lambdaStats = e.Expr != null || e.Block != null ? stats : null;
         _trialConst = trialConst;
         return result;
     }
 
-    // Whether control reaches the end of the block body of a lambda (mark: the number of diagnostics before it was bound).
-    // A body with no bound tree counts as one whose end is reached
-    private bool EndReachable(BoundBlock block, int mark, bool refused) => _b.Out.Diags.CSharpErrorSince(mark) || refused || Reach.EndReachable(block);
+    // Whether control reaches the end of the block body of a lambda. A body with no bound tree (refused: something in it has no node) counts as one whose end is reached
+    private bool EndReachable(BoundBlock block, bool refused) => refused || Reach.EndReachable(block);
 
     // A jump target seen from a lambda body: control cannot leave the body
     private static JumpTarget AcrossLambda(JumpTarget t) => t == JumpTarget.None ? JumpTarget.None : JumpTarget.OutsideLambda;
 
-    // Return type when the lambda is bound with the delegate's parameter types (VoidType for void, null if unknown or if the body fits every return type)
-    public TypeSym? LambdaReturnFor(LambdaSyntax lambda, TypeSym del)
+    // Return type when the lambda is bound with the delegate's parameter types (VoidType for void, null if unknown or if the body fits every return type),
+    // and how many errors of C# its body has when it is bound so
+    public TypeSym? LambdaReturnFor(LambdaSyntax lambda, TypeSym del, out int errors)
     {
+        errors = 0;
         if (del.Args == null || del.Args.Count != ParamCount(lambda)) return null;
         foreach (var a in del.Args)
         {
             if (a.ContainsTypeParam()) return null;
         }
-        return InferLambdaReturn(lambda, del.Args);
+        var t = InferLambdaReturn(lambda, del.Args, out int found);
+        errors = found;
+        return t;
     }
 
-    // Whether the lambda can be converted to this delegate (whether the return type matches)
-    public bool LambdaFits(LambdaSyntax lambda, TypeSym del)
+    // Whether the lambda can be converted to this delegate: what it returns converts to what the delegate returns, and, when valid is set, its body is valid
+    // with the delegate's parameter types (it binds without an error of C#), as C# has it
+    public bool LambdaFits(LambdaSyntax lambda, TypeSym del, bool valid)
     {
         if (del.Ret == null || del.Ret.ContainsTypeParam()) return true;
-        var x = LambdaReturnFor(lambda, del);
+        var x = LambdaReturnFor(lambda, del, out int errors);
+        if (valid && errors > 0) return false;
         if (x == null || x.IsError) return true;
         if (del.Ret.Kind == TypeKind.Void)
         {
@@ -954,30 +969,27 @@ public sealed class ExprBinder
     /// <summary>lambda の parameter の数。</summary>
     public static int ParamCount(LambdaSyntax lambda) => lambda.Params != null ? lambda.Params.Count : 0;
 
-    // Trial-bind the lambda body to find its return type. What the trial binds is dropped, with its diagnostics, its temporaries and what was refused in it:
-    // the binding that converts the lambda to its delegate type binds every expression of the body
-    public TypeSym? InferLambdaReturn(LambdaSyntax lambda, List<TypeSym> ps)
+    // Trial-bind the lambda body to find its return type, and how many errors of C# the body has. What the trial binds is dropped, with its diagnostics, its temporaries
+    // and what was refused in it: the binding that converts the lambda to its delegate type binds every expression of the body
+    public TypeSym? InferLambdaReturn(LambdaSyntax lambda, List<TypeSym> ps, out int errors)
     {
-        int save = _b.Out.Diags.Items.Count;
+        var outer = _b.BeginTrial();
         int temps = _b.Temps.Count;
-        int refused = _b.Refused != null ? _b.Refused.Count : 0;
-        bool refusedHere = _b.RefusedHere;
         int refusals = _b.Refusals;
+        int excluded = _b.Excluded;
         var del = _c.Interner.Delegate(ps, TypeSym.ErrorType);
         bool trial = _b.Trial;
         _b.Trial = true;
         _b.Quiet++;
+        int before = _b.Errors;
         var t = BindLambdaInfer(lambda, del, true, BoundPos.None);
+        errors = _b.Errors - before;
         _b.Quiet--;
         _b.Trial = trial;
-        _b.Out.Diags.Truncate(save);
+        _b.EndTrial(outer, false);
         _b.DropTemps(temps);
-        if (_b.Refused != null)
-        {
-            while (_b.Refused.Count > refused) _b.Refused.RemoveAt(_b.Refused.Count - 1);
-        }
-        _b.RefusedHere = refusedHere;
         _b.Refusals = refusals;
+        _b.Excluded = excluded;
         return t;
     }
 }

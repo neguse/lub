@@ -34,9 +34,28 @@ public sealed class CompileReports
     // What a layer reported goes to the compile: its remarks at their positions in the parse of the compile c
     public void Add(Compilation c, Reported output)
     {
+        AddUses(c, output);
         foreach (var d in output.Diags.Items) Diags.Add(c.Shown(d));
+    }
+
+    // The host and the libraries a layer named
+    public void AddUses(Compilation c, Reported output)
+    {
         foreach (var u in output.HostUses) HostUses.Add(u);
         foreach (var f in output.Libraries) UsedLibraries.Add(c.Files[f]);
+    }
+
+    // What Declare and the constants pass reported, once the binds decided which libraries the program uses: a library the program does not use is not a part of it,
+    // so what declaring it reports is not reported (a global type of the program can take a name the library's signatures write, a `Dictionary<K, V>` of its own)
+    public void AddDeclared(Compilation c, Reported output)
+    {
+        foreach (var d in output.Diags.Items) Diags.Add(c.Shown(d));
+        if (output.OfLibraries == null) return;
+        foreach (var kv in output.OfLibraries)
+        {
+            if (!UsedLibraries.Contains(c.Files[kv.Key])) continue;
+            foreach (var d in kv.Value.Items) Diags.Add(c.Shown(d));
+        }
     }
 }
 
@@ -94,8 +113,6 @@ public sealed class Session
     private List<SessionFile>? _included;
     private Bodies? _bodies;
     private CompileResult _result = new CompileResult();
-    // Number of diagnostics before declaration
-    private int _declareMark;
 
     // Number of files parsed in the last compile (measures how well incremental compilation works)
     public int ParsedFiles;
@@ -215,20 +232,19 @@ public sealed class Session
                 // Once there are no files left to reparse, gather them in the same step
                 Gather();
                 _phase = PhaseDeclare;
-                _declareMark = _out.Diags.Items.Count;
                 return false;
             case PhaseDeclare:
                 if (_now == null)
                 {
-                    var declare = Reports.Of(_c!);
+                    var declare = Reports.Declaring(_c!);
                     new Declarer(_c!, declare).DeclareAll();
                     _declare = declare.Taken();
-                    _out.Add(_c!, _declare);
+                    _out.AddUses(_c!, _declare);
                     _phase = PhaseConstants;
                     return false;
                 }
-                _out.Add(_c!, _now.Declare);
-                _out.Add(_c!, _now.ConstantsReported);
+                _out.AddUses(_c!, _now.Declare);
+                _out.AddUses(_c!, _now.ConstantsReported);
                 _bodies!.AddConstants(_now.Constants);
                 _phase = PhaseBind;
                 return false;
@@ -236,10 +252,10 @@ public sealed class Session
                 {
                     // The constants are made from the signatures, before any body is bound: the bodies only read them
                     var constants = new Bodies();
-                    var output = Reports.Of(_c!);
-                    var consts = Binder.Constants(_c!, constants, output, new List<Diagnostic>(_out.Diags.Items));
+                    var output = Reports.Declaring(_c!);
+                    var consts = Binder.Constants(_c!, constants, output);
                     _now = new Declared(_included!, _c!.Syntax, _c.Symbols, _declare!, consts, constants, output.Taken());
-                    _out.Add(_c!, _now.ConstantsReported);
+                    _out.AddUses(_c!, _now.ConstantsReported);
                     _bodies!.AddConstants(constants);
                     _phase = PhaseBind;
                     return false;
@@ -249,7 +265,8 @@ public sealed class Session
                 var binder = BindBodies(_c!, _now!.Consts, _bodies!, flows, _out);
                 AnalyzeFlow(_c!, flows, _out);
                 if (KeepDeclarations) Binder = binder;
-                DropUnusedLibraries(_out, _declareMark);
+                _out.AddDeclared(_c!, _now.Declare);
+                _out.AddDeclared(_c!, _now.ConstantsReported);
                 _phase = PhaseEmit;
                 return false;
             case PhaseEmit:
@@ -361,7 +378,7 @@ public sealed class Session
     public static ConstTable Constants(Compilation c, Bodies bodies, CompileReports into)
     {
         var output = Reports.Of(c);
-        var consts = Binder.Constants(c, bodies, output, new List<Diagnostic>(into.Diags.Items));
+        var consts = Binder.Constants(c, bodies, output);
         into.Add(c, output.Taken());
         return consts;
     }
@@ -373,25 +390,21 @@ public sealed class Session
     public static Binder BindBodies(Compilation c, ConstTable consts, Bodies bodies, List<FlowBody> flows, CompileReports into)
     {
         var binder = new Binder(c, consts, bodies.Defaults);
-        var refused = new List<BodyRefusal>();
-        foreach (var site in binder.ProgramSites()) Take(c, bodies, binder.Bind(site), refused, flows, into);
+        foreach (var site in binder.ProgramSites()) Take(c, bodies, binder.Bind(site), flows, into);
         var units = Reports.Of(c);
         binder.OneTopLevelUnit(units);
         into.Add(c, units.Taken());
         // The bodies of a library are bound when the program uses it, which the program's own bodies, bound by now, decide (CompileReports.UsedLibraries)
-        foreach (var site in binder.LibrarySites(into.UsedLibraries)) Take(c, bodies, binder.Bind(site), refused, flows, into);
-        foreach (var site in binder.HostSites()) Take(c, bodies, binder.Bind(site), refused, flows, into);
-        // What the binds refused is reported when nothing the compile reported explains it
-        foreach (var r in Binder.ReportRefused(refused, into.Diags.Items, c)) into.Diags.Add(c.Shown(r));
+        foreach (var site in binder.LibrarySites(into.UsedLibraries)) Take(c, bodies, binder.Bind(site), flows, into);
+        foreach (var site in binder.HostSites()) Take(c, bodies, binder.Bind(site), flows, into);
         return binder;
     }
 
     // What the bind of one site gives goes to the bodies and to the compile
-    private static void Take(Compilation c, Bodies bodies, BodyBind bound, List<BodyRefusal> refused, List<FlowBody> flows, CompileReports into)
+    private static void Take(Compilation c, Bodies bodies, BodyBind bound, List<FlowBody> flows, CompileReports into)
     {
         bodies.Add(bound, c.Files);
         into.Add(c, bound.Reports);
-        foreach (var r in bound.Refused) refused.Add(r);
         if (bound.Analyzed != null) flows.Add(bound.Analyzed);
     }
 
@@ -411,24 +424,6 @@ public sealed class Session
             if (flow.EndReachable && body.Giving != "") into.Diags.Add(c.Shown(new Remark("CS0161", "'" + body.Giving + "': not all code paths return a value", true, null, body.At, body.Offset)));
             foreach (var o in flow.UnassignedAtEnd) into.Diags.Add(c.Shown(new Remark("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", true, null, body.At, body.Offset)));
         }
-    }
-
-    // A library the program does not use is not a part of it, so what declaring that library reports (from mark on) is not reported.
-    // A global type of the program can take a name the library's signatures write (a `Dictionary<K, V>` of its own), which a compile that uses the library reports
-    private static void DropUnusedLibraries(CompileReports c, int mark)
-    {
-        var kept = new List<Diagnostic>();
-        for (int i = 0; i < c.Diags.Items.Count; i++)
-        {
-            var d = c.Diags.Items[i];
-            if (i >= mark && d.File != null && d.File.IsLibrary && !c.UsedLibraries.Contains(d.File))
-            {
-                if (d.IsError) c.Diags.ErrorCount--;
-                continue;
-            }
-            kept.Add(d);
-        }
-        c.Diags.Items = kept;
     }
 
     // The uses of the host in the order the export lists them: by file, by position in the file, and at one position the outer one first.

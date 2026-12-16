@@ -174,13 +174,24 @@ public interface TempSource
     BoundExpr Temp(BoundExpr value, List<BoundStat> acc);
 }
 
-// What the binder refused: the first thing of a statement of a body that has no bound node, and the statement (of the body's top level, or the expression of a body that is one)
-// (Start and End: where the statement is written, as offsets from At). Failed: it has no node because of an error reported already, which the compile may have elsewhere (BinderState.Fail)
-public sealed record BodyRefusal(Remark Remark, Anchor At, int Start, int End, bool Failed);
-
 // The state the parts of the binder share: where binding is (the type, the member, the scopes of locals, the lambda), the body being bound
 // (its temporaries, what was refused in it), and the parts themselves.
-public sealed class BinderState : TempSource
+// A trial bind begun (BinderState.BeginTrial): where its reports go back to, and what had no node before it
+public sealed class Attempt
+{
+    public readonly Reported Outer;
+    public readonly int Refusals;
+    public readonly int Excluded;
+
+    public Attempt(Reported outer, int refusals, int excluded)
+    {
+        Outer = outer;
+        Refusals = refusals;
+        Excluded = excluded;
+    }
+}
+
+public sealed class BinderState : TempSource, TypeFailures
 {
     public readonly Compilation C;
     public readonly TypeNames TypeNames;
@@ -234,16 +245,18 @@ public sealed class BinderState : TempSource
 
     // ---- The body being bound ----
 
-    // What was refused in the body (null: nothing)
-    public List<BodyRefusal>? Refused;
-    // The statement of the body's top level being bound (the expression of a body that is one): what a refusal is about
-    public Syntax? Statement;
-    // How many times something was refused while this binder ran: a part of a body has a refusal when binding it makes this larger
+    // How many times something had no bound node while this binder ran (a refusal, or an error): a part of a body has none when binding it makes this larger
     public int Refusals;
     // Refusals when the body being bound began: the body has no tree when binding it made Refusals larger
     public int BodyRefusals;
-    // Whether the statement of the body being bound has a refusal already (what follows the first one in a statement is a consequence of it)
-    public bool RefusedHere;
+    // Binding an expression whose node is not kept, only its value or its name (the constant of a pattern, the argument of nameof): no node is refused there
+    public bool NoNode;
+    // An expression or a statement an operand of which has no node has none either, and refuses nothing: what its operand has no node for was reported (or the
+    // operand has the error type of an error reported). Failed counts what has no node in what is being bound: Refusals but those of the statements bound inside it
+    // (a body of a statement is no operand of it), and NodeStart is Failed when the expression or the statement being bound began (-1: outside any)
+    public int Excluded;
+    public int NodeStart = -1;
+    public int Failed => Refusals - Excluded;
     // The statement or expression being bound: where a refusal is reported
     public Syntax? At;
     // The temporaries of the body, in the order of their numbers
@@ -317,7 +330,7 @@ public sealed class BinderState : TempSource
                 if (Subset.HoldsDouble(a)) held = true;
             }
         }
-        if (held) Out.Refuse(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), File!, at);
+        if (held) RefuseRow(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), at);
     }
     // Where the body being bound starts, in its file: the anchor the positions of its nodes are relative to (BoundPos).
     // The body keeps where it starts as BodyStart bytes from BodyWhere (BoundBody.Where)
@@ -337,7 +350,7 @@ public sealed class BinderState : TempSource
     public BinderState(Compilation c, ConstSource consts, Reports output)
     {
         C = c;
-        TypeNames = new TypeNames(c, output);
+        TypeNames = new TypeNames(c, output, this);
         Consts = consts;
         Out = output;
         Exprs = new ExprBinder(this);
@@ -353,7 +366,56 @@ public sealed class BinderState : TempSource
         Stmts = new StatementBinder(this);
     }
 
-    public void Error(string code, string message, Syntax at) => Out.Error(code, message, File!, at);
+    // How many errors of C# the bind has met so far: its own, those of the names of types it resolved, and the expressions the parser kept nothing of.
+    // Read only as the difference over a part of the bind (whether a lambda's body is valid with some parameter types)
+    public int Errors;
+
+    // An error of C# at the syntax at: what it is about failed to bind, so it has no node, and refuses nothing more (a body with an error has no tree)
+    public void Error(string code, string message, Syntax at)
+    {
+        Out.Error(code, message, File!, at);
+        Errors++;
+        Refusals++;
+    }
+
+    // An error of C# at the declaration at (a constant the constants pass works out)
+    public void Error(string code, string message, DeclRef at)
+    {
+        Out.Error(code, message, at);
+        Errors++;
+        Refusals++;
+    }
+
+    // Resolving the name of a type met a row that stops every output: what it resolved has no node
+    public void TypeFailed() => Refusals++;
+
+    // Resolving the name of a type reported an error of C#: what it resolved has no node
+    public void TypeError()
+    {
+        Errors++;
+        Refusals++;
+    }
+
+    /// <summary>表の行 r が at で断る。両方の出力を止める行なら、断ったものは node を持たず、それ以上は何も断らない。片方の出力だけを止める行は、もう片方の出力のために node を残す。</summary>
+    public void RefuseRow(Refusal r, Syntax at)
+    {
+        Out.Refuse(r, File!, at);
+        if (r.Blocks == Outputs.Both) Refusals++;
+    }
+
+    // ---- Trials ----
+
+    /// <summary>試しの bind を始める: 報告は scratch に行き、node を持たないものは、binding が残るとき (EndTrial の keep) だけ数える。</summary>
+    public Attempt BeginTrial() => new Attempt(Out.Trial(), Refusals, Excluded);
+
+    /// <summary>試しの bind を終える。keep: binding が残り、報告も node を持たないものも残る。そうでなければ両方を捨てる。</summary>
+    public void EndTrial(Attempt a, bool keep)
+    {
+        Out.End(a.Outer, keep);
+        if (keep) return;
+        Refusals = a.Refusals;
+        Excluded = a.Excluded;
+    }
 
     // ---- Positions ----
 
@@ -435,20 +497,12 @@ public sealed class BinderState : TempSource
 
     // ---- Refusals ----
 
-    // The body being bound has something the bound tree has no node for (Semantic: no lowering of it is implemented). The first one of each statement of the body is kept, with where it is written
-    public void Refuse(string what) => Keep(what, false);
-
-    private void Keep(string what, bool failed)
+    // The body being bound has something the bound tree has no node for (Semantic: no lowering of it is implemented): it is reported where it is written (At),
+    // and the body has no tree. --ref declarations are what they are, and a node that is not kept (NoNode) is refused nothing
+    public void Refuse(string what)
     {
-        if (!RefusedHere && At != null)
-        {
-            if (Refused == null) Refused = new List<BodyRefusal>();
-            var statement = Statement ?? At;
-            int start;
-            var where = Out.Where(File!, statement, out start);
-            Refused.Add(new BodyRefusal(Out.RemarkOf(Refusal.Syntax(what, Reason.Semantic), File!, At), where, start, start + File!.End(statement) - File.Pos(statement), failed));
-        }
-        RefusedHere = true;
+        bool operandHasNone = NodeStart >= 0 && Failed > NodeStart;
+        if (At != null && !NoNode && !operandHasNone && !File!.Source.IsRef) Out.Refuse(Refusal.Syntax(what, Reason.Semantic), File, At);
         Refusals++;
     }
 
@@ -458,6 +512,19 @@ public sealed class BinderState : TempSource
         At = at;
         Refuse(what);
         At = outer;
+    }
+
+    // Refuses a form that the type of operand alone decides. An operand that has a node and a type without an error gives that type whatever failed inside it,
+    // so the refusal is reported: no earlier error made it. An operand without a node, or with an error in its type, had its error reported, and nothing is refused
+    public void RefuseOver(Operand operand, string what)
+    {
+        if (operand.E is BoundBad || operand.Type.ContainsError())
+        {
+            Fail(what);
+            return;
+        }
+        if (At != null && !NoNode && !File!.Source.IsRef) Out.Refuse(Refusal.Syntax(what, Reason.Semantic), File, At);
+        Refusals++;
     }
 
     /// <summary>表に行の無い形 at を、行 what (理由 reason) で断る。表が当たる bind なら at に報告し、body は木を持たない。</summary>
@@ -474,10 +541,9 @@ public sealed class BinderState : TempSource
         return new Operand(new BoundBad(TypeSym.ErrorType, Pos(at)), TypeSym.ErrorType, null);
     }
 
-    // The body has something the bound tree has no node for because of an error reported already (C#'s error, or a refusal where the syntax was read or a type resolved):
-    // the body has no tree, and nothing more is said of it in its statement. The error can be one another layer or another body reported, so the bind keeps what has no node,
-    // and it is reported only in a compile that has no error that stops every output (Binder.ReportRefused)
-    public void Fail(string what) => Keep(what, true);
+    // The body has something the bound tree has no node for because of an error reported already (C#'s error, or a refusal where the syntax was read or a type resolved,
+    // which gave it an error type): the body has no tree, and the error says why. Nothing is reported here: an error type is refused nothing
+    public void Fail(string what) => Refusals++;
 
     // Refuses what has no bound node, unless it is so because about is or has an error type: then the error that made it so was reported
     public void Refuse(string what, TypeSym about)
@@ -486,19 +552,6 @@ public sealed class BinderState : TempSource
         else Refuse(what);
     }
 
-    // Drops what was refused since the body had count refusals, here said whether its statement had one, and Refusals was refusals:
-    // what was bound since is not part of the body (a trial, the argument of nameof, the constant of a pattern)
-    public void DropRefusals(int count, bool here, int refusals)
-    {
-        if (Refused != null)
-        {
-            while (Refused.Count > count) Refused.RemoveAt(Refused.Count - 1);
-        }
-        RefusedHere = here;
-        Refusals = refusals;
-    }
-
-    public int RefusedCount => Refused != null ? Refused.Count : 0;
 
     // Refuses, and gives the operand that stands for what was refused
     public Operand Refused1(string what, TypeSym type, int origin)
@@ -667,7 +720,7 @@ public sealed class BinderState : TempSource
     public void DeclareLocal(LocalSym l, Syntax at, bool typed)
     {
         // A local whose type the binder gave (var, a pattern's variable, a lambda's parameter) and that holds a double is refused where it is declared
-        if (!typed && !l.IsParam && Refusable && Subset.HoldsDouble(l.Type)) Out.Refuse(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), File!, at);
+        if (!typed && !l.IsParam && Refusable && Subset.HoldsDouble(l.Type)) RefuseRow(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), at);
         // A discard declares no name, and neither does a name that is missing (the parser reported it)
         if (l.Name == "_" || l.Name == "") return;
         CheckClash(l.Name, at);

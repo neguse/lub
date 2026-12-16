@@ -276,7 +276,7 @@ public sealed class OperatorBinder
         if ((op == "+" || op == "-") && (lt.Kind == TypeKind.Delegate && (rt.Kind == TypeKind.Delegate || rt.Kind == TypeKind.MethodGroup || rt.Kind == TypeKind.Lambda || rt.Kind == TypeKind.Null)
             || lt.Kind == TypeKind.Null && rt.Kind == TypeKind.Delegate))
         {
-            _b.Out.Refuse(Refusal.Syntax("DelegateCombine", Reason.Runtime), _b.File!, e);
+            _b.RefuseRow(Refusal.Syntax("DelegateCombine", Reason.Runtime), e);
             return Done(e, x, y, a, b, lt, null, origin, afterA, afterB);
         }
         // User-defined operators (choose the one that matches the arguments from the operators of both operand types)
@@ -315,7 +315,7 @@ public sealed class OperatorBinder
                 }
                 if (lt.Kind == TypeKind.Delegate && rt.Kind == TypeKind.Delegate)
                 {
-                    _b.Out.Refuse(Refusal.Syntax("DelegateCombine", Reason.Runtime), _b.File!, e);
+                    _b.RefuseRow(Refusal.Syntax("DelegateCombine", Reason.Runtime), e);
                     return Done(e, x, y, a, b, lt, null, origin, afterA, afterB);
                 }
                 return Arithmetic(e, x, y, origin, afterA, afterB);
@@ -356,7 +356,7 @@ public sealed class OperatorBinder
                 if (lt.Kind == TypeKind.Bool && rt.Kind == TypeKind.Bool)
                 {
                     // Non-short-circuit bool & | ^ are not mapped to the VM / C (and / or short-circuit)
-                    _b.Out.Refuse(Refusal.Syntax("expression: " + (op == "&" ? "BitwiseAndExpression" : op == "|" ? "BitwiseOrExpression" : "ExclusiveOrExpression"), Reason.Semantic), _b.File!, e);
+                    _b.RefuseRow(Refusal.Syntax("expression: " + (op == "&" ? "BitwiseAndExpression" : op == "|" ? "BitwiseOrExpression" : "ExclusiveOrExpression"), Reason.Semantic), e);
                     return Done(e, x, y, a, b, TypeSym.BoolType, null, origin, afterA, afterB);
                 }
                 if (lt.Kind == TypeKind.Enum && lt.Canon == rt.Canon) return Done(e, x, y, a, b, lt, null, origin, afterA, afterB);
@@ -386,7 +386,7 @@ public sealed class OperatorBinder
                     if (pt == null)
                     {
                         if (TryLifted(e, a, b, true)) return Done(e, x, y, _x, _y, _liftedType, null, origin, afterA, afterB);
-                        if (lt.Kind == TypeKind.Nullable || rt.Kind == TypeKind.Nullable) _b.Out.Refuse(Refusal.Syntax("lifted comparison", Reason.Semantic), _b.File!, e);
+                        if (lt.Kind == TypeKind.Nullable || rt.Kind == TypeKind.Nullable) _b.RefuseRow(Refusal.Syntax("lifted comparison", Reason.Semantic), e);
                         else Error("CS0019", "Operator '" + op + "' cannot be applied to operands of type '" + lt.Display() + "' and '" + rt.Display() + "'", e);
                         return Done(e, x, y, a, b, TypeSym.BoolType, null, origin, afterA, afterB);
                     }
@@ -477,7 +477,7 @@ public sealed class OperatorBinder
         if (pt == null)
         {
             if (TryLifted(e, a, b, false)) return Done(e, x, y, _x, _y, _liftedType, null, origin, afterA, afterB);
-            if (lt.Kind == TypeKind.Nullable || rt.Kind == TypeKind.Nullable) _b.Out.Refuse(Refusal.Syntax("lifted arithmetic", Reason.Semantic), _b.File!, e);
+            if (lt.Kind == TypeKind.Nullable || rt.Kind == TypeKind.Nullable) _b.RefuseRow(Refusal.Syntax("lifted arithmetic", Reason.Semantic), e);
             else Error("CS0019", "Operator '" + e.Op + "' cannot be applied to operands of type '" + lt.Display() + "' and '" + rt.Display() + "'", e);
             return Done(e, x, y, a, b, TypeSym.ErrorType, null, origin, afterA, afterB);
         }
@@ -533,7 +533,7 @@ public sealed class OperatorBinder
         }
         if (lt.Kind == TypeKind.Tuple || rt.Kind == TypeKind.Tuple)
         {
-            _b.Out.Refuse(Refusal.Syntax("TupleEquality", Reason.Semantic), _b.File!, e);
+            _b.RefuseRow(Refusal.Syntax("TupleEquality", Reason.Semantic), e);
             return Done(e, x, y, a, b, type, null, origin, afterA, afterB);
         }
         // Value equality of record structs
@@ -978,7 +978,7 @@ public sealed class OperatorBinder
         }
         if ((bop == "+" || bop == "-") && tt.Kind == TypeKind.Delegate)
         {
-            _b.Out.Refuse(Refusal.Syntax("DelegateCombine", Reason.Runtime), _b.File!, e);
+            _b.RefuseRow(Refusal.Syntax("DelegateCombine", Reason.Runtime), e);
             return null;
         }
         if (tt.Decl != null && tt.Kind != TypeKind.Enum || rt.Decl != null && rt.Kind != TypeKind.Enum && rt.Kind != TypeKind.Interface)
@@ -1013,7 +1013,7 @@ public sealed class OperatorBinder
         }
         if (tt.Kind == TypeKind.Bool && rt.Kind == TypeKind.Bool && (bop == "&" || bop == "|" || bop == "^"))
         {
-            _b.Out.Refuse(Refusal.Syntax("expression: " + (bop == "&" ? "AndAssignmentExpression" : bop == "|" ? "OrAssignmentExpression" : "ExclusiveOrAssignmentExpression"), Reason.Semantic), _b.File!, e);
+            _b.RefuseRow(Refusal.Syntax("expression: " + (bop == "&" ? "AndAssignmentExpression" : bop == "|" ? "OrAssignmentExpression" : "ExclusiveOrAssignmentExpression"), Reason.Semantic), e);
             return null;
         }
         var pt = bop == "<<" || bop == ">>" ? Promote(tt) : BinaryPromote(tt, rt);
@@ -1031,7 +1031,7 @@ public sealed class OperatorBinder
         }
         if (pt == null || !tt.IsNumeric)
         {
-            if (tt.Kind == TypeKind.Nullable) _b.Out.Refuse(Refusal.Syntax("lifted compound assignment", Reason.Semantic), _b.File!, e);
+            if (tt.Kind == TypeKind.Nullable) _b.RefuseRow(Refusal.Syntax("lifted compound assignment", Reason.Semantic), e);
             else Error("CS0019", "Operator '" + op + "' cannot be applied to operands of type '" + tt.Display() + "' and '" + rt.Display() + "'", e);
             return null;
         }
@@ -1123,7 +1123,7 @@ public sealed class OperatorBinder
             if (IsZero(b)) ComparedWithZero(x.E);
             if (IsZero(a)) ComparedWithZero(y.E);
         }
-        if (_b.CheckedOps && IsCheckedArithmetic(op, type, sym)) _b.Out.Refuse(Refusal.Syntax("CheckedOperation", Reason.Semantic), _b.File!, n);
+        if (_b.CheckedOps && IsCheckedArithmetic(op, type, sym)) _b.RefuseRow(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
         if (op == "+" && type.Kind == TypeKind.String)
         {
             _b.Conv.RefuseText(n.Left, x.Type, x.Type.Canon != a.Type.Canon && Subset.IsReferenceTarget(a.Type));
@@ -1131,7 +1131,7 @@ public sealed class OperatorBinder
         }
         RefuseEquality(n, x, y, a, b);
         // uint has the same representation as i32, so an operation whose result can leave 0 to 2^31-1 gives a different value from .NET
-        if ((op == "+" || op == "-" || op == "*" || op == "<<") && Subset.IsUInt(type)) _b.Out.Refuse(Refusal.Syntax("UIntArithmetic", Reason.Runtime), _b.File!, n);
+        if ((op == "+" || op == "-" || op == "*" || op == "<<") && Subset.IsUInt(type)) _b.RefuseRow(Refusal.Syntax("UIntArithmetic", Reason.Runtime), n);
         _b.RefuseDouble(n, type, null, null);
     }
 
@@ -1172,34 +1172,34 @@ public sealed class OperatorBinder
         bool lNull = l is NullLiteralSyntax || l is DefaultSyntax ld && ld.Type == null;
         bool rNull = r is NullLiteralSyntax || r is DefaultSyntax rd && rd.Type == null;
         bool function = a.Type.Kind == TypeKind.Delegate || x.Type.Kind == TypeKind.Delegate || b.Type.Kind == TypeKind.Delegate || y.Type.Kind == TypeKind.Delegate;
-        if (function && !lNull && !rNull) _b.Out.Refuse(Refusal.Syntax("DelegateEquality", Reason.Runtime), _b.File!, bin);
+        if (function && !lNull && !rNull) _b.RefuseRow(Refusal.Syntax("DelegateEquality", Reason.Runtime), bin);
         if ((lNull && y.Type.Kind == TypeKind.Utf8Bytes) || (rNull && x.Type.Kind == TypeKind.Utf8Bytes))
             Error("CS0019", "Operator '" + bin.Op + "' cannot be applied to operands of type 'Utf8Bytes' and '<null>'", bin);
     }
 
     private void RefuseUnary(UnarySyntax n, TypeSym type, Symbol? sym)
     {
-        if (n.Op == "~" && Subset.IsUInt(type)) _b.Out.Refuse(Refusal.Syntax("UIntArithmetic", Reason.Runtime), _b.File!, n);
-        if (_b.CheckedOps && n.Op == "-" && type.Kind != TypeKind.Int && TypeFacts.IsIntegral(type) && sym == null) _b.Out.Refuse(Refusal.Syntax("CheckedOperation", Reason.Semantic), _b.File!, n);
+        if (n.Op == "~" && Subset.IsUInt(type)) _b.RefuseRow(Refusal.Syntax("UIntArithmetic", Reason.Runtime), n);
+        if (_b.CheckedOps && n.Op == "-" && type.Kind != TypeKind.Int && TypeFacts.IsIntegral(type) && sym == null) _b.RefuseRow(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
         _b.RefuseDouble(n, type, null, null);
     }
 
     // `++` and `--` on a place of type target
     private void RefuseStep(Syntax n, TypeSym target)
     {
-        if (_b.CheckedOps && TypeFacts.IsIntegral(target)) _b.Out.Refuse(Refusal.Syntax("CheckedOperation", Reason.Semantic), _b.File!, n);
+        if (_b.CheckedOps && TypeFacts.IsIntegral(target)) _b.RefuseRow(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
         // ++ / -- and compound assignment on byte do not wrap to 0..255
-        if (Subset.IsByte(target)) _b.Out.Refuse(Refusal.Syntax("ByteNarrowing", Reason.Runtime), _b.File!, n);
-        if (Subset.IsUInt(target)) _b.Out.Refuse(Refusal.Syntax("UIntArithmetic", Reason.Runtime), _b.File!, n);
+        if (Subset.IsByte(target)) _b.RefuseRow(Refusal.Syntax("ByteNarrowing", Reason.Runtime), n);
+        if (Subset.IsUInt(target)) _b.RefuseRow(Refusal.Syntax("UIntArithmetic", Reason.Runtime), n);
         _b.RefuseDouble(n, target, null, null);
     }
 
     // An assignment to a place of type target, whose value has the type type
     private void RefuseAssign(AssignSyntax n, TypeSym target, TypeSym type)
     {
-        if (_b.CheckedOps && n.Op != "=" && n.Op != "??=" && TypeFacts.IsIntegral(target) && n.Op != "&=" && n.Op != "|=" && n.Op != "^=") _b.Out.Refuse(Refusal.Syntax("CheckedOperation", Reason.Semantic), _b.File!, n);
-        if (n.Op != "=" && n.Op != "??=" && Subset.IsByte(target)) _b.Out.Refuse(Refusal.Syntax("ByteNarrowing", Reason.Runtime), _b.File!, n);
-        if ((n.Op == "+=" || n.Op == "-=" || n.Op == "*=" || n.Op == "<<=") && Subset.IsUInt(target)) _b.Out.Refuse(Refusal.Syntax("UIntArithmetic", Reason.Runtime), _b.File!, n);
+        if (_b.CheckedOps && n.Op != "=" && n.Op != "??=" && TypeFacts.IsIntegral(target) && n.Op != "&=" && n.Op != "|=" && n.Op != "^=") _b.RefuseRow(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
+        if (n.Op != "=" && n.Op != "??=" && Subset.IsByte(target)) _b.RefuseRow(Refusal.Syntax("ByteNarrowing", Reason.Runtime), n);
+        if ((n.Op == "+=" || n.Op == "-=" || n.Op == "*=" || n.Op == "<<=") && Subset.IsUInt(target)) _b.RefuseRow(Refusal.Syntax("UIntArithmetic", Reason.Runtime), n);
         _b.RefuseDouble(n, type, null, null);
     }
 }

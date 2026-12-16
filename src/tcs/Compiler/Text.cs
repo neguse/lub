@@ -240,22 +240,6 @@ public sealed class Remarks
     public List<Remark> Items = new List<Remark>();
 
     public void Add(Remark r) => Items.Add(r);
-
-    /// <summary>mark 番目から後に、C# の error (subset が断ったのではない error) があるか。</summary>
-    public bool CSharpErrorSince(int mark)
-    {
-        for (int i = mark; i < Items.Count; i++)
-        {
-            if (Items[i].IsError && !Items[i].IsRefusal) return true;
-        }
-        return false;
-    }
-
-    // Discard the remarks from a trial binding
-    public void Truncate(int count)
-    {
-        while (Items.Count > count) Items.RemoveAt(Items.Count - 1);
-    }
 }
 
 public sealed class Diagnostics
@@ -300,15 +284,6 @@ public sealed class Diagnostics
         return false;
     }
 
-    // Discard the diagnostics from a trial binding
-    public void Truncate(int count)
-    {
-        while (Items.Count > count)
-        {
-            if (Items[Items.Count - 1].IsError) ErrorCount--;
-            Items.RemoveAt(Items.Count - 1);
-        }
-    }
 
     /// <summary>報告する診断: (file の番号、位置、code、message) の順に並べ、まったく同じものは 1 つにする。file の番号は files の中の順。
     /// 並びは program だけで決まり、どの層がどの順に出したかに依らない。file の無い診断は file のある診断の後に置く。</summary>

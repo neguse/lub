@@ -285,7 +285,7 @@ public sealed class Conversions
                 return new Operand(build ? new BoundBad(to, e.E.Pos) : e.E, to, null);
             }
             // Conversion to a tuple with different element types (implicitly convertible in C#, but backends do not map it)
-            if (!(at is TupleSyntax) && IsTupleElementConvertible(from, to)) _b.Out.Refuse(Refusal.Syntax("TupleConversion", Reason.Semantic), _b.File!, at);
+            if (!(at is TupleSyntax) && IsTupleElementConvertible(from, to)) _b.RefuseRow(Refusal.Syntax("TupleConversion", Reason.Semantic), at);
             else if (IsExplicitlyConvertible(from, to))
                 Error("CS0266", "Cannot implicitly convert type '" + from.Display() + "' to '" + to.Display() + "'. An explicit conversion exists (are you missing a cast?)", at);
             else Error("CS0029", "Cannot implicitly convert type '" + from.Display() + "' to '" + to.Display() + "'", at);
@@ -293,8 +293,9 @@ public sealed class Conversions
         }
         // The conversion of a constant is the constant
         var folded = Constants.Fold(Constants.Implicit, e.Const, from, to, _b, at);
-        var built = build ? Implicit(e, to, folded != null ? ConvKind.Identity : kind, folded, at) : e.E;
+        // The rows of the conversion table decide first: a conversion a row refuses for every output has no node, and the row says why
         if (_b.Refusable) RefuseConversion(at, from, to, text);
+        var built = build ? Implicit(e, to, folded != null ? ConvKind.Identity : kind, folded, at) : e.E;
         return new Operand(built, to, folded);
     }
 
@@ -457,7 +458,7 @@ public sealed class Conversions
             var v = operand.Const;
             // Conversion to byte is allowed only for integer constants 0..255 (including conversions from float). Runtime: a byte is an i32 that does not wrap
             if (to.Kind == TypeKind.Byte && !(v != null && v.Kind == ConstKind.Int && v.I >= 0 && v.I <= 255))
-                _b.Out.Refuse(Refusal.Syntax("ByteNarrowing", Reason.Runtime), _b.File!, cast);
+                _b.RefuseRow(Refusal.Syntax("ByteNarrowing", Reason.Runtime), cast);
             return CastNode(cast, operand, operand, at, to, Constants.Fold(Constants.Explicit, v, from, to, _b, cast), origin);
         }
         if (from.Kind == TypeKind.Nullable && from.Elem.Canon == to.Canon) return CastNode(cast, operand, operand, at, to, null, origin);
@@ -468,14 +469,14 @@ public sealed class Conversions
             // Runtime: a value in object carries no type to test for an enum, a char, a byte, a nullable (untagged numbers) or a delegate (a closure has no delegate type).
             // An array carries its element type, but .NET casts arrays by covariance (a string[] is an object[]) and by the CLR's equivalent elements
             // (an int[] is a uint[] and an E[]), which the array type of the runtime does not have
-            if (!known) _b.Out.Refuse(Refusal.Syntax("UnverifiableCast(" + to.FullDisplay() + ")", Reason.Runtime), _b.File!, cast);
+            if (!known) _b.RefuseRow(Refusal.Syntax("UnverifiableCast(" + to.FullDisplay() + ")", Reason.Runtime), cast);
             // Runtime, VM only: a collection that the VM keeps as one of another type cannot be told from it
-            else if (BoundTypes.SharesVmRuntimeType(to)) _b.Out.Refuse(Refusal.Syntax("UnverifiableCast(" + to.FullDisplay() + ")", Reason.Runtime, Outputs.Vm), _b.File!, cast);
+            else if (BoundTypes.SharesVmRuntimeType(to)) _b.RefuseRow(Refusal.Syntax("UnverifiableCast(" + to.FullDisplay() + ")", Reason.Runtime, Outputs.Vm), cast);
             return CastNode(cast, operand, operand, at, to, null, origin);
         }
         if (from.Kind == TypeKind.Class && to.Kind == TypeKind.Interface) return CastNode(cast, operand, operand, at, to, null, origin);
         // Conversion from a number to byte? is not narrowed to 0..255
-        if (to.Kind == TypeKind.Nullable && to.Elem.Kind == TypeKind.Byte && from.IsNumeric) _b.Out.Refuse(Refusal.Syntax("ByteNarrowing", Reason.Runtime), _b.File!, cast);
+        if (to.Kind == TypeKind.Nullable && to.Elem.Kind == TypeKind.Byte && from.IsNumeric) _b.RefuseRow(Refusal.Syntax("ByteNarrowing", Reason.Runtime), cast);
         // A conversion a refused declaration can give has no node, and is not reported (the declaration was)
         else if (ThroughRefused(from, to)) _b.Fail("cast from " + from.Name + " to " + to.Name);
         else Error("CS0030", "Cannot convert type '" + from.Display() + "' to '" + to.Display() + "'", cast);
@@ -618,16 +619,16 @@ public sealed class Conversions
         if (found == null)
         {
             // Semantic: a method whose parameters take the delegate's by a reference conversion (the variance of a method group) is not mapped
-            if (_b.Overloads.FindMethodForDelegateByVariance(cands, del) != null) _b.Out.Refuse(Refusal.Syntax("MethodGroupVariance", Reason.Semantic), _b.File!, at);
+            if (_b.Overloads.FindMethodForDelegateByVariance(cands, del) != null) _b.RefuseRow(Refusal.Syntax("MethodGroupVariance", Reason.Semantic), at);
             else Error("CS0123", "No overload for '" + cands[0].Name + "' matches delegate '" + del.Display() + "'", at);
             return e;
         }
         // TinySystem.Text methods are intrinsics and have no function value
         if (found.Builtin != "" && (found.Builtin.StartsWith("Runes.") || found.Builtin.StartsWith("Utf8Bytes.") || found.BuiltinOwner == "Utf8Bytes"))
-            _b.Out.Refuse(Refusal.Syntax("TextApiMethodGroup", Reason.Semantic), _b.File!, at);
-        else if (found.Builtin != "") _b.Out.Refuse(Refusal.Syntax("method group of a library method", Reason.Semantic), _b.File!, at);
+            _b.RefuseRow(Refusal.Syntax("TextApiMethodGroup", Reason.Semantic), at);
+        else if (found.Builtin != "") _b.RefuseRow(Refusal.Syntax("method group of a library method", Reason.Semantic), at);
         // Instance method values (bound closures) are not mapped
-        else if (!found.IsStatic && found.Kind == SymKind.Method) _b.Out.Refuse(Refusal.Syntax("InstanceMethodGroup", Reason.Semantic), _b.File!, at);
+        else if (!found.IsStatic && found.Kind == SymKind.Method) _b.RefuseRow(Refusal.Syntax("InstanceMethodGroup", Reason.Semantic), at);
         _b.UseOfHost(named, found, null, 1);
         var origin = _b.Pos(at);
         BoundExpr? built = null;
@@ -782,20 +783,20 @@ public sealed class Conversions
         if (!Subset.IsReferenceTarget(to)) return;
         if (Subset.IsBoxedStruct(src))
         {
-            if (!(!TypeFacts.IsNullableValueType(src) && TypeFacts.HasToStringOverride(src) && text)) _b.Out.Refuse(Refusal.Syntax("StructBoxing", Reason.Runtime), _b.File!, at);
+            if (!(!TypeFacts.IsNullableValueType(src) && TypeFacts.HasToStringOverride(src) && text)) _b.RefuseRow(Refusal.Syntax("StructBoxing", Reason.Runtime), at);
             return;
         }
         var u = TypeFacts.UnwrapNullable(src);
         if (!u.IsValueType || u.Kind == TypeKind.Int || u.Kind == TypeKind.Float || u.Kind == TypeKind.Bool) return;
         if (text) return;
-        _b.Out.Refuse(Refusal.Syntax("ValueBoxing(" + u.FullDisplay() + ")", Reason.Runtime), _b.File!, at);
+        _b.RefuseRow(Refusal.Syntax("ValueBoxing(" + u.FullDisplay() + ")", Reason.Runtime), at);
     }
 
     /// <summary>cast n (n の値を型 to にする)。src は operand の変換前の型、implicitly は cast が暗黙の変換でもあるとき。</summary>
     public void RefuseCast(Syntax n, TypeSym src, TypeSym to, bool implicitly)
     {
-        if (_b.CheckedOps && Subset.IsCheckedConversion(src, to)) _b.Out.Refuse(Refusal.Syntax("CheckedOperation", Reason.Semantic), _b.File!, n);
-        if (!implicitly && Subset.IsBoxedStruct(src) && Subset.IsReferenceTarget(to)) _b.Out.Refuse(Refusal.Syntax("StructBoxing", Reason.Runtime), _b.File!, n);
+        if (_b.CheckedOps && Subset.IsCheckedConversion(src, to)) _b.RefuseRow(Refusal.Syntax("CheckedOperation", Reason.Semantic), n);
+        if (!implicitly && Subset.IsBoxedStruct(src) && Subset.IsReferenceTarget(to)) _b.RefuseRow(Refusal.Syntax("StructBoxing", Reason.Runtime), n);
         RefuseRefTypeTest(src, to, n, true);
     }
 
@@ -817,20 +818,20 @@ public sealed class Conversions
         // The text of a KeyValuePair (C# writes [key, value]) is not implemented
         if (u.Kind == TypeKind.KeyValuePair)
         {
-            _b.Out.Refuse(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), _b.File!, x);
+            _b.RefuseRow(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), x);
             return;
         }
         if (Subset.IsBoxedStruct(t) && (TypeFacts.IsNullableValueType(t) || !TypeFacts.HasToStringOverride(u)))
         {
-            if (!boxed) _b.Out.Refuse(Refusal.Syntax("StructBoxing", Reason.Runtime), _b.File!, x);
+            if (!boxed) _b.RefuseRow(Refusal.Syntax("StructBoxing", Reason.Runtime), x);
             return;
         }
         // Rune is only written as the value itself (Rune? is excluded)
-        if (u.Kind == TypeKind.Rune && TypeFacts.IsNullableValueType(t)) _b.Out.Refuse(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), _b.File!, x);
+        if (u.Kind == TypeKind.Rune && TypeFacts.IsNullableValueType(t)) _b.RefuseRow(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), x);
         // Types that have no text (class / interface without ToString, collections, delegates)
-        if ((u.Kind == TypeKind.Class || u.Kind == TypeKind.Interface) && u.Decl != null && !TypeFacts.HasToStringOverride(u)) _b.Out.Refuse(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), _b.File!, x);
+        if ((u.Kind == TypeKind.Class || u.Kind == TypeKind.Interface) && u.Decl != null && !TypeFacts.HasToStringOverride(u)) _b.RefuseRow(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), x);
         if (u.Kind == TypeKind.List || u.Kind == TypeKind.Dict || u.Kind == TypeKind.Array || u.Kind == TypeKind.HashSet || u.Kind == TypeKind.Queue || u.Kind == TypeKind.Delegate)
-            _b.Out.Refuse(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), _b.File!, x);
+            _b.RefuseRow(Refusal.Syntax("UnsupportedToString(" + t.FullDisplay() + ")", Reason.Semantic), x);
     }
 
     /// <summary>型 input の値が interface の型 type か (pattern、as) を at で試す。class の値の interface は、その runtime の型が実装する interface の表で決まる。
@@ -842,10 +843,10 @@ public sealed class Conversions
             || input.Kind == TypeKind.TypeParam && IsClassConstrained(input));
         bool generic = type.Decl != null && type.Decl.TypeParams.Count > 0;
         // Non-generic --ref interfaces have a separate name (tcs check and tcs c reject them, and the tcs VM decides by the type table; object-model §10.6)
-        if (refInput && !generic && type.Decl != null && type.Decl.IsRef) _b.Out.Refuse(Refusal.Syntax("RefInterfaceTypeTest(" + type.FullDisplay() + ")", Reason.Runtime, Outputs.C), _b.File!, at);
+        if (refInput && !generic && type.Decl != null && type.Decl.IsRef) _b.RefuseRow(Refusal.Syntax("RefInterfaceTypeTest(" + type.FullDisplay() + ")", Reason.Runtime, Outputs.C), at);
         // Runtime: the list holds the closed interfaces of the program. A generic --ref interface is not in it, and .NET matches a variant interface also by
         // the interfaces its variance converts to (a C : I<string> is an I<object> for `interface I<out T>`), which the list does not hold
-        else if (!refInput || type.Decl == null || generic && (type.Decl.IsRef || IsVariant(type.Decl))) _b.Out.Refuse(Refusal.Syntax("InterfaceTypeTest", Reason.Runtime), _b.File!, at);
+        else if (!refInput || type.Decl == null || generic && (type.Decl.IsRef || IsVariant(type.Decl))) _b.RefuseRow(Refusal.Syntax("InterfaceTypeTest", Reason.Runtime), at);
     }
 
     private bool IsVariant(TypeDeclSym t)
@@ -869,8 +870,8 @@ public sealed class Conversions
         bool runtime = input.Kind == TypeKind.Object || input.Kind == TypeKind.Class || input.Kind == TypeKind.Interface
             || input.Kind == TypeKind.String || input.Kind == TypeKind.TypeParam;
         if (!runtime || input.Canon == type.Canon || Subset.ImplicitReference(input, type)) return;
-        if (generic) _b.Out.Refuse(Refusal.Syntax(cast ? "UnverifiableCast(" + type.FullDisplay() + ")" : "TypeTestWithoutRuntimeType", Reason.Runtime), _b.File!, at);
-        else _b.Out.Refuse(Refusal.Syntax((cast ? "RefCast(" : "RefTypeTest(") + type.FullDisplay() + ")", Reason.Runtime, Outputs.C), _b.File!, at);
+        if (generic) _b.RefuseRow(Refusal.Syntax(cast ? "UnverifiableCast(" + type.FullDisplay() + ")" : "TypeTestWithoutRuntimeType", Reason.Runtime), at);
+        else _b.RefuseRow(Refusal.Syntax((cast ? "RefCast(" : "RefTypeTest(") + type.FullDisplay() + ")", Reason.Runtime, Outputs.C), at);
     }
 
     // Whether the type argument is constrained to reference types (`where T : class`), read off the declaration of the member or type being bound

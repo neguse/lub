@@ -181,7 +181,6 @@ public class BodyBindTests
                 .Append(u.Sym != null ? u.Sym.Name : u.Type!.FullDisplay()).Append('\n');
         }
         foreach (var f in bound.Reports.Libraries.Order()) sb.Append(" library ").Append(f).Append('\n');
-        foreach (var r in bound.Refused) sb.Append(" refused ").Append(r.Remark).Append(' ').Append(r.At).Append('+').Append(r.Start).Append('-').Append(r.End).Append(r.Failed ? " failed" : "").Append('\n');
         if (bound.Analyzed != null) sb.Append(" flow ").Append(bound.Analyzed.Giving).Append(" of ").Append(bound.Analyzed.At).Append('+').Append(bound.Analyzed.Offset).Append('\n');
         if (bound.Returns != null) sb.Append(" returns ").Append(bound.Returns.FullDisplay()).Append('\n');
         return sb.ToString();

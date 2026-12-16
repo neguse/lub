@@ -10,12 +10,14 @@ namespace Tcs;
 public sealed class Parser
 {
     private readonly SourceFile _file;
-    private readonly Diagnostics _diags;
+    // Where the parser reports: the diagnostics of the parse, or while it reads ahead to see whether a form reads (Elements) a scratch of its own
+    private Diagnostics _diags;
     private readonly TokenList _t;
     private int _i;
     // The last token the parser reads: the End of the file, or the End of the interpolation hole being read
     private int _stop;
-    private int _errorsAtStart;
+    // How many errors the parser reported: its own state of recovery (no second error where one was just reported), and whether a read ahead read
+    private int _errors;
 
     public Parser(SourceFile file, Diagnostics diags, TokenList tokens)
     {
@@ -155,10 +157,17 @@ public sealed class Parser
 
     private void Error(string code, string message)
     {
-        // Do not repeat errors at the same position
-        if (_diags.ErrorCount > _errorsAtStart && _lastErrorPos == CurPos) return;
+        // Do not repeat errors at the same position: the parser is recovering there from the one it reported
+        if (_errors > 0 && _lastErrorPos == CurPos) return;
         _lastErrorPos = CurPos;
-        _diags.Error(code, message, _file, CurPos);
+        Report(code, message, CurPos);
+    }
+
+    // An error at the byte offset pos
+    private void Report(string code, string message, int pos)
+    {
+        _diags.Error(code, message, _file, pos);
+        _errors++;
     }
 
     private int _lastErrorPos = -1;
@@ -171,7 +180,6 @@ public sealed class Parser
     private CompilationUnitSyntax CompilationUnit()
     {
         int first = _i;
-        _errorsAtStart = _diags.ErrorCount;
         var usings = Usings();
         List<MemberSyntax>? members = null;
         List<StmtSyntax>? statements = null;
@@ -190,7 +198,7 @@ public sealed class Parser
                 if (_i == before) Advance();
                 else if (afterDeclaration && !misplacedReported)
                 {
-                    _diags.Error("CS8803", "Top-level statements must precede namespace and type declarations.", _file, pos);
+                    Report("CS8803", "Top-level statements must precede namespace and type declarations.", pos);
                     misplacedReported = true;
                 }
                 continue;
@@ -320,7 +328,7 @@ public sealed class Parser
         // A namespace holds no statement (top-level statements are written before the namespaces of their file): C# rejects it. It is read, and declares nothing
         if (CurKind != TokenKind.End)
         {
-            _diags.Error("CS0116", "A namespace cannot directly contain members such as fields, methods or statements", _file, CurPos);
+            Report("CS0116", "A namespace cannot directly contain members such as fields, methods or statements", CurPos);
             Statement();
         }
         return null;
@@ -514,7 +522,7 @@ public sealed class Parser
                 int variance = 0;
                 if (AcceptKw("in")) variance = Mods.In;
                 else if (AcceptKw("out")) variance = Mods.Out;
-                if (variance != 0 && kind != DeclKinds.Interface) _diags.Error("CS1960", "Invalid variance modifier. Only interface and delegate type parameters can be specified as variant", _file, vpos);
+                if (variance != 0 && kind != DeclKinds.Interface) Report("CS1960", "Invalid variance modifier. Only interface and delegate type parameters can be specified as variant", vpos);
                 int tp = _i;
                 string tpName = ExpectIdent();
                 typeParams = Add(typeParams, new TypeParamSyntax(tp, Last, tpName, variance));
@@ -1482,7 +1490,7 @@ public sealed class Parser
                 var decl = LocalDeclaration(false);
                 if (decl is LocalDeclSyntax)
                 {
-                    foreach (var m in modifiers) _diags.Error("CS0106", "The modifier '" + _t.Text[m] + "' is not valid for this item", _file, _t.Start[m]);
+                    foreach (var m in modifiers) Report("CS0106", "The modifier '" + _t.Text[m] + "' is not valid for this item", _t.Start[m]);
                 }
                 return decl;
             }
@@ -1654,7 +1662,7 @@ public sealed class Parser
     private EmptySyntax LabelOutsideSwitch()
     {
         int first = _i;
-        _diags.Error("CS1003", "Syntax error, 'switch' expected", _file, first > 0 ? _t.End[first - 1] : CurPos);
+        Report("CS1003", "Syntax error, 'switch' expected", first > 0 ? _t.End[first - 1] : CurPos);
         while (IsKw("case") || IsKw("default") && IsPAt(1, ":"))
         {
             if (AcceptKw("default"))
@@ -3049,7 +3057,7 @@ public sealed class Parser
                 // Right after an expression `!` is always the null-forgiving `x!` (`!=` is its own token), whatever follows it.
                 // It affects only the type: the tree keeps no node of it, and SyntaxFile.NullForgiving finds it after the expression
                 var written = ForgivenNode(e);
-                if (written != null) _diags.Error("CS8715", "Duplicate null suppression operator ('!')", _file, _t.Start[SyntaxNodes.At(written)]);
+                if (written != null) Report("CS8715", "Duplicate null suppression operator ('!')", _t.Start[SyntaxNodes.At(written)]);
                 Advance();
             }
             else if (IsKw("switch"))
@@ -3140,7 +3148,7 @@ public sealed class Parser
             var e = Expression();
             ExprSyntax? align = null;
             if (Accept(",")) align = Expression();
-            if (CurKind != TokenKind.End) _diags.Error("CS1003", "Syntax error in interpolation hole", _file, CurPos);
+            if (CurKind != TokenKind.End) Report("CS1003", "Syntax error in interpolation hole", CurPos);
             _stop = saveStop;
             _lastErrorPos = saveError;
             _inArmGuard = saveGuard;
@@ -3277,7 +3285,10 @@ public sealed class Parser
     {
         string open = list ? "[" : "(";
         string close = list ? "]" : ")";
-        int diags = _diags.Items.Count;
+        // The elements are read ahead into a scratch: they read as patterns when reading them reports no error, and else what reading them reported is dropped
+        var kept = _diags;
+        _diags = new Diagnostics();
+        int errors = _errors;
         int lastError = _lastErrorPos;
         Advance();
         List<PatternSyntax>? elems = null;
@@ -3297,12 +3308,15 @@ public sealed class Parser
             else elems = Add(elems, Pattern(PatternConstant.Conditional));
             if (!Accept(",")) break;
         }
-        if (IsP(close) && _diags.Items.Count == diags)
+        var read = _diags;
+        _diags = kept;
+        if (IsP(close) && _errors == errors)
         {
+            foreach (var d in read.Items) _diags.Add(d);
             Advance();
             return new ElementsPatternSyntax(first, Last, list, elems);
         }
-        _diags.Truncate(diags);
+        _errors = errors;
         _lastErrorPos = lastError;
         _i = first;
         SkipBalanced(open, close);
