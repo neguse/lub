@@ -1,5 +1,7 @@
 // File paths and the file system (a reduced version of Lite XL core's project dir and common path functions).
-// The project dir is the directory of the code lider shows (Lider sets it to its workspace), or else where lider's own relative paths go.
+// A path is one lider names through lub's Io (its project, or a mount such as work/), never one of the machine.
+// The project dir is the directory of the code lider shows (Lider sets it to its workspace), or else lider's own project (".").
+// A doc is named by its full path (the project dir and the path in it); what is typed and shown is the path in the project dir.
 using System;
 using System.Collections.Generic;
 using Lub;
@@ -19,14 +21,8 @@ public static class Paths
 
     public static void SetProjectDir(string dir)
     {
-        Disk.AbsolutePath(dir, out var abs);
-        ProjectDir = abs ?? dir;
+        ProjectDir = Normalize(dir);
         projectDirSet = true;
-    }
-
-    public static bool IsAbsolute(string path)
-    {
-        return path.StartsWith("/");
     }
 
     public static bool Exists(string path)
@@ -43,47 +39,33 @@ public static class Paths
     // Removes "." and cancels ".." against the preceding part
     public static string Normalize(string path)
     {
-        var volume = "";
-        if (path.StartsWith("/"))
-        {
-            volume = "/";
-            path = Str.From(path, 1);
-        }
         var accu = new List<string>();
         foreach (var part in path.Split('/'))
         {
             if (part == "" || part == ".")
                 continue;
-            if (part == "..")
-            {
-                if (accu.Count > 0 && accu[accu.Count - 1] != "..")
-                    accu.RemoveAt(accu.Count - 1);
-                else if (volume == "")
-                    accu.Add(part);
-            }
+            if (part == ".." && accu.Count > 0 && accu[accu.Count - 1] != "..")
+                accu.RemoveAt(accu.Count - 1);
             else
                 accu.Add(part);
         }
         var npath = string.Join("/", accu);
-        if (npath == "")
-            return volume == "" ? "." : volume;
-        return volume + npath;
+        return npath == "" ? "." : npath;
     }
 
-    // If inside the project dir, the path from there
+    // A full path: if inside the project dir, the path from there
     public static string ToProject(string filename)
     {
         filename = Normalize(filename);
-        if (filename.StartsWith(ProjectDir + "/"))
+        if (ProjectDir != "." && filename.StartsWith(ProjectDir + "/"))
             filename = Str.From(filename, Str.Len(ProjectDir) + 1);
         return filename;
     }
 
+    // The full path of a path in the project dir
     public static string Absolute(string filename)
     {
-        if (IsAbsolute(filename))
-            return Normalize(filename);
-        return ProjectDir + "/" + Normalize(filename);
+        return Normalize(ProjectDir + "/" + filename);
     }
 
     // The dir part of path (null if none)
@@ -102,7 +84,7 @@ public static class Paths
         return Disk.Remove(path);
     }
 
-    // Files and dirs in text's dir that start with text (dirs get "/")
+    // Files and dirs in text's dir that start with text (paths in the project dir; dirs get "/")
     public static List<string> Suggest(string text)
     {
         var res = new List<string>();
@@ -112,24 +94,15 @@ public static class Paths
             if (u[i] == '/')
                 slash = i;
         var path = Str.Slice(text, 0, slash + 1);
-        var clean = false;
-        if (!IsAbsolute(text) && path == "")
-        {
-            path = ".";
-            clean = true;
-        }
-        if (!path.EndsWith("/"))
-            path += "/";
-        if (!IsDir(path))
+        var dir = Absolute(path);
+        if (!IsDir(dir))
             return res;
         var lower = Str.Lower(text);
-        foreach (var e in Disk.ListDir(path))
+        foreach (var e in Disk.ListDir(dir))
         {
             var file = path + e.Name;
             if (e.IsDir)
                 file += "/";
-            if (clean && file.StartsWith("./"))
-                file = Str.From(file, 2);
             if (Str.Lower(file).StartsWith(lower))
                 res.Add(file);
         }

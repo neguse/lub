@@ -52,13 +52,14 @@ function sampleAssets(): string {
 }
 
 // Files the entry page (index.html; lider/main.ts) places in MEMFS (paths from lider/).
-// The font lider reads and the game examples used as project templates.
+// lider's project (the .csproj that declares its mounts, and the font it reads) and the game examples used as project templates.
 const LIDER_ROOT = resolve(__dirname, "../lider");
 const LIDER_TREE = [
-  "data/UDEVGothic-Regular.ttf",
-  "data/UDEVGothic-LICENSE.txt",
-  "data/UDEVGothic-LICENSE_BIZUDGothic.txt",
-  "data/UDEVGothic-LICENSE_JetBrainsMono.txt",
+  "src/Lider.csproj",
+  "src/data/UDEVGothic-Regular.ttf",
+  "src/data/UDEVGothic-LICENSE.txt",
+  "src/data/UDEVGothic-LICENSE_BIZUDGothic.txt",
+  "src/data/UDEVGothic-LICENSE_JetBrainsMono.txt",
   "samples/flappy/*.cs",
   "samples/empty/*.cs",
 ];

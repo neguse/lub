@@ -1,5 +1,5 @@
 // Converts kana to kanji and confirms it with lub's Lubx.Jamo (kana-kanji conversion).
-// The dictionary is env LIDER_JAMO_DICT, or lider's data/mozc.dict if it is not set.
+// The dictionary is data/mozc.dict of the test's project (lider's data).
 // With a lub without jamo, or without a dictionary, the test passes without checking.
 using System;
 using Lub;
@@ -41,9 +41,7 @@ public static class TestJamo
         if (ran)
             return;
         ran = true;
-        var dict = Environment.GetEnvironmentVariable("LIDER_JAMO_DICT");
-        if (dict == null || dict == "")
-            dict = (Environment.GetEnvironmentVariable("LIDER_HOME") ?? ".") + "/data/mozc.dict";
+        var dict = "data/mozc.dict";
         if (!Jamo.Available() || Disk.Stat(dict) == null)
         {
             Console.WriteLine("SKIP no jamo or no dictionary at " + dict);

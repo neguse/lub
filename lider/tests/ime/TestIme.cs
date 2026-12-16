@@ -4,8 +4,8 @@
 //   - Confirming with Return puts the kanji into the text
 //   - Escape during conversion cancels it and does not close the window. With kana mode turned off, typing produces ASCII
 //   - During input, F7 converts to katakana, F9 to full-width Latin letters, F10 to half-width Latin letters, and F6 to hiragana. F6 and F7 are fed as lub events, to check that frame stepping does not take them
-//   - Confirming writes the learned data to the file in env LIDER_JAMO_USER
-// The dictionary is env LIDER_JAMO_DICT, or lider's data/mozc.dict if it is not set (copied by scripts/build-native.sh).
+//   - Confirming writes the learned data to liderdata/jamo-user.dat (lider's data directory)
+// The dictionary is data/mozc.dict of the test's project (lider's data).
 using System;
 using Lub;
 using LiderCore;
@@ -106,9 +106,8 @@ public static class TestIme
         Check(doc.Text(line) == "    // 今日はいい天気ですねあいう", "after F6: " + doc.Text(line));
         Press(w, Return);
         Check(doc.Text(line) == "    // 今日はいい天気ですねあいう", "committed after F6: " + doc.Text(line));
-        var user = Environment.GetEnvironmentVariable("LIDER_JAMO_USER") ?? "";
-        var stat = Disk.Stat(user);
-        Check(user != "" && stat != null && stat.Size > 0, "the learned data was not written to '" + user + "'");
+        var stat = Disk.Stat(Ime.UserPath);
+        Check(stat != null && stat.Size > 0, "the learned data was not written to '" + Ime.UserPath + "'");
 
         Chord(w, Keys.ModCtrl, Space);
         Type(w, "a");

@@ -1,4 +1,4 @@
-// File system operations in the form lider uses, on lub's Io (Stat, List, Remove, RealPath).
+// File system operations in the form lider uses, on lub's Io (Stat, List, Remove).
 using System.Collections.Generic;
 using Lub;
 
@@ -51,13 +51,6 @@ public static class Disk
             entries.Add(e);
         }
         return entries;
-    }
-
-    /// <summary>Where path is on this machine, as an absolute path (Io.RealPath). false for a path that is not on it.</summary>
-    public static bool AbsolutePath(string path, out string? absolute)
-    {
-        Io.RealPath(path, out absolute);
-        return absolute != null;
     }
 
     /// <summary>Returns true if deleted.</summary>

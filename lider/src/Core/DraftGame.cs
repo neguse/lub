@@ -131,7 +131,7 @@ public static class DraftGame
         App.Drop(StateSlot);
     }
 
-    // Puts the unsaved texts whose typing has paused for Settle seconds into settled (absolute paths). Saved files are removed from settled
+    // Puts the unsaved texts whose typing has paused for Settle seconds into settled (by full path). Saved files are removed from settled
     static void Settled(float dt, Dictionary<string, Document> docs)
     {
         var dirty = new List<string>();
@@ -140,7 +140,7 @@ public static class DraftGame
             var doc = pair.Value;
             if (!doc.Dirty)
                 continue;
-            var path = Absolute(pair.Key);
+            var path = pair.Key;
             dirty.Add(path);
             var text = string.Join("\n", doc.Lines());
             if (!typing.TryGetValue(path, out var before) || before != text)
@@ -162,8 +162,4 @@ public static class DraftGame
             }
     }
 
-    static string Absolute(string path)
-    {
-        return Disk.AbsolutePath(path, out var absolute) && absolute != null ? absolute : path;
-    }
 }

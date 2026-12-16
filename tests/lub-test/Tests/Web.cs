@@ -42,10 +42,10 @@ public static class Web
     private static Dictionary<string, Launch[]> Launches() => new()
     {
         ["TestFixedDt"] = [.. new[] { "0.0125", CsRuntime.FixedDt }.Select(dt => new Launch(dt, ["--fixed-dt", dt]))],
-        // The test checks the capture PNG in OnQuit (the same path is also given in the environment)
+        // The test checks the capture PNG in OnQuit, through the mount out (the top of the page's file system)
         ["TestReadbackCapture"] = [.. new[] { "0", "1" }.Select(noLoad => new Launch("no-load=" + noLoad,
-            ["--capture", "/readback.png", "--capture-frame", "5", .. FixedDt],
-            new() { ["LUB_READBACK_CAPTURE_TEST_OUT"] = "/readback.png", ["LUB_READBACK_CAPTURE_TEST_NO_LOAD"] = noLoad }))],
+            ["--capture", "/readback.png", "--capture-frame", "5", "--mount", "out=/", .. FixedDt],
+            new() { ["LUB_READBACK_CAPTURE_TEST_OUT"] = "out/readback.png", ["LUB_READBACK_CAPTURE_TEST_NO_LOAD"] = noLoad }))],
         ["TestBindingsDigest"] = [.. new[] { "new", "reuse", "clear" }.Select(mode => new Launch(mode, Env: new() { ["LUB_TEST_BINDINGS_MODE"] = mode }))],
         ["TestTextureRecordingOrder"] = [new(Check: Destroys)],
         ["TestBufferRecordingOrder"] = [new(Check: Destroys)],
@@ -56,15 +56,16 @@ public static class Web
         ["TestWindowSize"] = [new(PageUrl: FollowWindow)],
         ["TestGamepad"] = [new(Init: "mock-gamepad.js")],
         ["TestKeyMods"] = [new(Init: "mock-remapped-ctrl.js")],
-        // A saving page and a reading page are opened in order: the files in save/ persist across pages (IndexedDB is shared by the pages of one browser context)
+        // A saving page and a reading page are opened in order: the files in save/ persist across pages (IndexedDB is shared by the pages of one browser context).
+        // The game reaches /save of the page's file system through the mount top
         ["TestSaveDir"] =
         [
-            new("write", Env: new() { ["LUB_SAVE_TEST"] = "write" }),
+            new("write", ["--mount", "top=/"], new() { ["LUB_SAVE_TEST"] = "write" }),
             new("read", Env: new() { ["LUB_SAVE_TEST"] = "read" }),
-            new("mount-fails", Env: new() { ["LUB_SAVE_TEST"] = "mount-fails" }),
+            new("mount-fails", ["--mount", "top=/"], new() { ["LUB_SAVE_TEST"] = "mount-fails" }),
             new("load-fails", Env: new() { ["LUB_SAVE_TEST"] = "load-fails" }, Init: "block-indexeddb.js"),
         ],
-        ["TestXrCapture"] = [new(Args: ["--capture", "/xr.png", "--capture-frame", "4"], Env: new() { ["LUB_XR_CAPTURE_TEST_OUT"] = "/xr.png" }, Init: "mock-xr.js")],
+        ["TestXrCapture"] = [new(Args: ["--capture", "/xr.png", "--capture-frame", "4", "--mount", "out=/"], Env: new() { ["LUB_XR_CAPTURE_TEST_OUT"] = "out/xr.png" }, Init: "mock-xr.js")],
     };
 
     public static IEnumerable<Test> All(Site site)

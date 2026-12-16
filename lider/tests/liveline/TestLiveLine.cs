@@ -101,7 +101,7 @@ public static class TestLiveLine
 
     static void CheckDocument()
     {
-        var text = new MonoText("test_liveline_mono", (Environment.GetEnvironmentVariable("LIDER_HOME") ?? ".") + "/data/UDEVGothic-Regular.ttf", 15);
+        var text = new MonoText("test_liveline_mono", "data/UDEVGothic-Regular.ttf", 15);
         Document.Boot(text.CellW, text.LineH);
         var doc = Document.Open(Environment.GetEnvironmentVariable("LIDER_TEST_FILE")!)!;
         // Lines 8 and 9 (1-based) of the live version are Hp = 1 and Hp = 2

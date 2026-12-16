@@ -1,7 +1,7 @@
 // The save location save/<name>/....
 // On native, the native gate runs it with --state-dir and checks that the save destination is save/lub-test/ of the state directory (it saves and reads in one run).
 // On web, the verify (A9) opens the page twice with LUB_SAVE_TEST=write and read, and checks that the data persists across pages.
-// write creates /save in the virtual file system first, and checks that the data still persists in IndexedDB.
+// write creates /save in the page's file system first (through the mount top, which the verify gives the top of that file system), and checks that the data still persists in IndexedDB.
 // LUB_SAVE_TEST=mount-fails and load-fails are the cases where the save location cannot be set up, and check that both loading and saving are errors.
 // mount-fails makes /save a file, and for load-fails the verify makes IndexedDB impossible to open.
 // The web save location is Pending until reading from IndexedDB finishes, so both first wait until loading is no longer Pending.
@@ -21,9 +21,9 @@ public static class TestSaveDir
     public static void OnInit()
     {
         if (mode == "write")
-            Io.SaveText("/save/existing.txt", "x");
+            Io.SaveText("top/save/existing.txt", "x");
         else if (mode == "mount-fails")
-            Io.SaveText("/save", "x");
+            Io.SaveText("top/save", "x");
     }
 
     public static void OnFrame(float dt)

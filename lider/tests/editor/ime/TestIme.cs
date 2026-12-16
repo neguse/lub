@@ -1,10 +1,10 @@
-// Types Japanese with jamo (the native extension in src/Jamo.ref.cs). The dictionary is env LIDER_JAMO_DICT (if missing, the test passes without checking).
+// Types Japanese with jamo (the native extension in src/Jamo.ref.cs). The dictionary is data/mozc.dict of the test's project (if missing, the test passes without checking).
 //   - Ctrl+Space switches to kana mode, and typing romaji shows the kana being converted inline at the cursor in the text
 //   - Converting with Space shows the candidate list on the same front layer as the bars (commands with line number -1)
 //   - Confirming with Return puts the kanji into the text. Replacing characters during conversion does not count toward the removal count
 //   - Escape during conversion cancels it (while Modal, the editor takes the keys)
 //   - During input, F7 converts to katakana, F9 to full-width Latin letters, F10 to half-width Latin letters, and F6 to hiragana
-//   - Confirming writes the learned data to the file in env LIDER_JAMO_USER
+//   - Confirming writes the learned data to liderdata/jamo-user.dat (lider's data directory)
 //   - With kana mode turned off, typing produces ASCII
 using System;
 using Lub;
@@ -25,8 +25,8 @@ public static class TestIme
             return;
         ran = true;
         Ed.Boot();
-        var dict = Environment.GetEnvironmentVariable("LIDER_JAMO_DICT") ?? "";
-        if (dict == "" || Disk.Stat(dict) == null || !EditorHost.ImeDict(dict))
+        var dict = "data/mozc.dict";
+        if (Disk.Stat(dict) == null || !EditorHost.ImeDict(dict))
         {
             Console.WriteLine("SKIP no jamo dictionary");
             Ed.Pass();
@@ -69,9 +69,8 @@ public static class TestIme
         Ed.Press(Ed.F6);
         Ed.Check(EditorHost.Line(id, 3) == "    // 今日はいい天気ですねあいう", "after F6: " + EditorHost.Line(id, 3));
         Ed.Press(Ed.Return);
-        var user = Environment.GetEnvironmentVariable("LIDER_JAMO_USER") ?? "";
-        var stat = Disk.Stat(user);
-        Ed.Check(user != "" && stat != null && stat.Size > 0, "the learned data was not written to '" + user + "'");
+        var stat = Disk.Stat(Ime.UserPath);
+        Ed.Check(stat != null && stat.Size > 0, "the learned data was not written to '" + Ime.UserPath + "'");
 
         Ed.Mods(true, false);
         Ed.Press(Ed.Space);

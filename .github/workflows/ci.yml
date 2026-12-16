@@ -171,9 +171,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            lider/data/mozc.dict
-            lider/data/mozc-README.txt
-            lider/data/mozc-LICENSE.txt
+            lider/src/data/mozc.dict
+            lider/src/data/mozc-README.txt
+            lider/src/data/mozc-LICENSE.txt
           key: ${{ steps.dict.outputs.key }}
 
       # tests/ime skips when the dictionary is missing, so check here that it exists
@@ -181,9 +181,9 @@ jobs:
         if: matrix.part == 'lider'
         run: |
           if [ "${{ steps.dict-cache.outputs.cache-hit }}" != true ]; then
-            bash lider/scripts/build-dict.sh lider/data
+            bash lider/scripts/build-dict.sh lider/src/data
           fi
-          test -s lider/data/mozc.dict
+          test -s lider/src/data/mozc.dict
 
       # Prebuilt kana-kanji conversion (jamo-core, Rust). Its inputs are the jamo commit and the rustc version, and on a hit cargo does not run (JAMO_CACHE in lider/scripts/build-player.sh)
       - name: jamo cache key
@@ -626,21 +626,21 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            lider/data/mozc.dict
-            lider/data/mozc-README.txt
-            lider/data/mozc-LICENSE.txt
+            lider/src/data/mozc.dict
+            lider/src/data/mozc-README.txt
+            lider/src/data/mozc-LICENSE.txt
           key: ${{ steps.dict.outputs.key }}
 
       - name: Common parts of the release kit
         run: |
           if [ "${{ steps.dict-cache.outputs.cache-hit }}" != true ]; then
-            bash lider/scripts/build-dict.sh lider/data
+            bash lider/scripts/build-dict.sh lider/src/data
           fi
           bash lider/scripts/build-module.sh lider/build/web/Lider.tcsb
           mkdir -p common/wasm/vm common/lider common/dict
           cp build/wasm/vm/lub.js build/wasm/vm/lub.wasm common/wasm/vm/
           cp lider/build/web/Lider.tcsb common/lider/
-          cp lider/data/mozc.dict lider/data/mozc-README.txt lider/data/mozc-LICENSE.txt common/dict/
+          cp lider/src/data/mozc.dict lider/src/data/mozc-README.txt lider/src/data/mozc-LICENSE.txt common/dict/
           bash scripts/build-dotnet-lib.sh common/dotnet
 
       - uses: actions/upload-artifact@v4

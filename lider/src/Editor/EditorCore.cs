@@ -129,15 +129,15 @@ public static class EditorCore
         VisitedFiles.Insert(0, filename);
     }
 
-    // Doc of file (the open one if any, otherwise reads it; a new unnamed doc if the name is null)
+    // Doc of file, a full path (the open one if any, otherwise reads it; a new unnamed doc if the name is null)
     public static Doc OpenDoc(string? filename)
     {
         var newFile = filename == null || !Paths.Exists(filename);
         string? abs = null;
         if (filename != null)
         {
-            filename = Paths.ToProject(filename);
-            abs = Paths.Absolute(filename);
+            abs = Paths.Normalize(filename);
+            filename = Paths.ToProject(abs);
             foreach (var d in Docs)
                 if (d.AbsFilename != null && d.AbsFilename == abs)
                     return d;

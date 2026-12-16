@@ -148,13 +148,11 @@ public static class Ed
             "cursor at " + EditorHost.CursorLine(id) + ":" + EditorHost.CursorCol(id) + ", want " + line + ":" + col);
     }
 
-    // Write the test file and return its path
+    // Write the test file in the test's project (next to its module) and return its path
     public static string Write(string name, string text)
     {
-        var dir = Environment.GetEnvironmentVariable("EDITOR_TEST_DIR") ?? ".";
-        var path = dir + "/" + name;
-        Io.SaveText(path, text);
-        return path;
+        Io.SaveText(name, text);
+        return name;
     }
 
     public static string Read(string path)

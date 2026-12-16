@@ -85,6 +85,9 @@ LubStatus lub_app_use(LubContext *ctx, LubStr key, LubStr module, LubStr entry,
                         (int)sizeof(want.module) - 1);
   // The module is a path of the game; the player opens it where it really is
   // (src/files.h)
+  FileError err;
+  if (!files_names(&app->view, module_path, &err))
+    return lub_api_fail(app, "app_use: %s", err.text);
   if (!files_real_path(&app->view, module_path, want.module,
                        sizeof(want.module)))
     return lub_api_fail(app, "app_use: %s is not a file of this machine",
@@ -372,6 +375,69 @@ LubStatus lub_app_step(LubContext *ctx, LubHandle handle, LubHandle target,
   return LUB_OK;
 }
 
+// The parent directory of a folded path ("a/b" -> "a", "a" -> "")
+static void dir_of(const char *path, char *out, size_t cap) {
+  SDL_strlcpy(out, path, cap);
+  char *slash = SDL_strrchr(out, '/');
+  if (slash)
+    *slash = '\0';
+  else
+    out[0] = '\0';
+}
+
+// The lines of text, each a path of this machine or cs-lib/... of the pack, as
+// paths of the game: one under the directory of the .csproj from where the
+// game named the .csproj (real_dir is where that is), the rest from the
+// closest directory of the view. NULL (after a line that says which) for one
+// that the game cannot name.
+static char *inputs_in_view(App *app, LubStr text, const char *real_dir,
+                            const char *given_dir) {
+  size_t cap = (size_t)text.len * 2 + 1, len = 0;
+  char *out = (char *)SDL_malloc(cap);
+  size_t dir_len = SDL_strlen(real_dir);
+  for (const char *line = text.ptr, *end = text.ptr + text.len;
+       out && line < end;) {
+    const char *nl = (const char *)memchr(line, '\n', (size_t)(end - line));
+    char real[FILES_PATH_MAX], norm[FILES_PATH_MAX], game[FILES_PATH_MAX];
+    SDL_snprintf(real, sizeof(real), "%.*s", (int)((nl ? nl : end) - line),
+                 line);
+    line = nl ? nl + 1 : end;
+    files_normalize(real, norm, sizeof(norm));
+    if (SDL_strncmp(norm, real_dir, dir_len) == 0 &&
+        (norm[dir_len] == '/' || !norm[dir_len])) {
+      const char *rest = norm + dir_len + (norm[dir_len] ? 1 : 0);
+      SDL_snprintf(game, sizeof(game), "%s%s%s", given_dir,
+                   given_dir[0] && rest[0] ? "/" : "", rest);
+      // The directory of a .csproj at the top of the root is the root
+      if (!game[0])
+        SDL_strlcpy(game, ".", sizeof(game));
+    } else if (!files_view_path(&app->view, real, game, sizeof(game))) {
+      SDL_Log("app_inputs: %s is outside what the game can name (its "
+              "project and its mounts)",
+              real);
+      SDL_free(out);
+      return NULL;
+    }
+    size_t n = SDL_strlen(game);
+    if (len + n + 2 > cap) {
+      cap = (len + n + 2) * 2;
+      char *grown = (char *)SDL_realloc(out, cap);
+      if (!grown)
+        SDL_free(out);
+      out = grown;
+      if (!out)
+        break;
+    }
+    SDL_memcpy(out + len, game, n);
+    len += n;
+    out[len++] = '\n';
+    out[len] = '\0';
+  }
+  if (out && len == 0)
+    out[0] = '\0';
+  return out;
+}
+
 LubStatus lub_app_inputs(LubContext *ctx, LubStr csproj, LubProjectInputs *out,
                          bool *has) {
   App *app = lub_api_app(ctx);
@@ -379,13 +445,30 @@ LubStatus lub_app_inputs(LubContext *ctx, LubStr csproj, LubProjectInputs *out,
   *has = false;
   if (!app->app_hooks || !app->app_hooks->inputs)
     return LUB_OK;
-  // The .csproj is a path of the game: the inputs are the files where it really
-  // is (src/files.h)
+  // The .csproj is a path of the game, and so are the inputs it gives: lub
+  // collects them where they really are (src/files.h), and the game gets them
+  // by the names it can use. The strings are kept until the next call
+  static char *named[3];
   char path[1024], real[FILES_PATH_MAX];
   SDL_snprintf(path, sizeof(path), "%.*s", (int)csproj.len, csproj.ptr);
-  if (!files_real_path(&app->view, path, real, sizeof(real)))
+  if (!files_real_path(&app->view, path, real, sizeof(real)) ||
+      !app->app_hooks->inputs(real, out))
     return LUB_OK;
-  *has = app->app_hooks->inputs(real, out);
+  char real_dir[FILES_PATH_MAX], norm[FILES_PATH_MAX], given_dir[1024];
+  dir_of(real, real_dir, sizeof(real_dir));
+  files_normalize(path, norm, sizeof(norm));
+  dir_of(norm, given_dir, sizeof(given_dir));
+  LubStr *lists[3] = {&out->dirs, &out->sources, &out->refs};
+  for (int i = 0; i < 3; i++) {
+    SDL_free(named[i]);
+    named[i] = inputs_in_view(app, *lists[i], real_dir, given_dir);
+    if (!named[i]) {
+      memset(out, 0, sizeof(*out));
+      return LUB_OK;
+    }
+    *lists[i] = (LubStr){named[i], (int32_t)SDL_strlen(named[i])};
+  }
+  *has = true;
   return LUB_OK;
 }
 

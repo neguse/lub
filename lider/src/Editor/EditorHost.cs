@@ -71,7 +71,7 @@ public static class EditorHost
         return 0;
     }
 
-    // Absolute path of the file of the view's doc ("" for an unnamed doc)
+    // Full path of the file of the view's doc ("" for an unnamed doc)
     public static string Path(int id)
     {
         return EditorCore.ViewOf(id)?.Doc.AbsFilename ?? "";

@@ -60,7 +60,8 @@ public static unsafe partial class App
     /// <summary>Runs the runtime with the static methods of the entry class (a static class).
     /// OnFrame is required; OnInit / OnEvent / OnQuit / OnError are optional.
     /// args are the same as the player's (--backend, --fixed-dt, --capture, --capture-frame, --digest,
-    /// --readback-fixed-latency, --headless, --state-dir).
+    /// --readback-fixed-latency, --headless, --state-dir, --mount).
+    /// There is no project at run time, so the game's relative paths go to the working directory, and its mounts are cs-lib and those --mount gives.
     /// Returns the exit code given to Quit, or 1 for an argument the player would refuse.
     /// </summary>
     public static int Run(Type entry, string[]? args = null)
@@ -143,11 +144,16 @@ public static unsafe partial class App
             LubNative.LubHostOpts opts = default;
             args ??= Array.Empty<string>();
             var seen = new HashSet<string>();
+            var mounts = "";
             for (var i = 0; i < args.Length; i++)
             {
                 var option = args[i];
+                // --mount may be given any number of times
+                if (option == "--mount")
+                    seen.Remove(option);
                 var what = option switch
                 {
+                    "--mount" => "PREFIX=DIR",
                     "--backend" => "<backend>[:<device>]",
                     "--fixed-dt" => "S",
                     "--capture" => "PNG",
@@ -184,6 +190,10 @@ public static unsafe partial class App
                         break;
                     case "--state-dir":
                         opts.state_dir = a.Str(value);
+                        break;
+                    case "--mount":
+                        mounts += value + "\n";
+                        opts.mounts = a.Str(mounts);
                         break;
                     default:
                         Console.Error.WriteLine($"lub: unknown argument {option}");

@@ -52,11 +52,12 @@ public static class Kit
             run.Check(output.ExitCode == 0, $"dotnet run exited with {output.ExitCode}");
             NotEmpty(run, Path.Combine(game, "dotnet.png"));
         });
-        // lider opens the template, converts it with the tcs inside its player, and runs it; the converted module is written to .lub/Game.tcsb
+        // lider opens the template, converts it with the tcs inside its player, and runs it; the converted module is written to .lub/Game.tcsb.
+        // lider's data directory (the mount liderdata) goes into a state directory of the test's own, not the user's
         yield return Make("lider", async (run, kit) =>
         {
             var game = Template(run, kit);
-            string[] args = ["Game.csproj", "--capture", "lider.png", "--capture-frame", "120"];
+            string[] args = ["Game.csproj", "--capture", "lider.png", "--capture-frame", "120", "--state-dir", Path.Combine(run.Temp, "state")];
             var output = site.Windows
                 ? await run.Headless("cmd.exe", ["/c", Path.Combine(kit, "bin", "lider.cmd"), .. args], cwd: game)
                 : await run.Headless(Path.Combine(kit, "bin", "lider"), args, cwd: game);

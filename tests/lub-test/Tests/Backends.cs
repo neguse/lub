@@ -171,7 +171,7 @@ public static class Backends
 
     /// <summary>The options with a value that every host (the tcs VM player, .NET execution, a tcs C game) takes, and what each needs.</summary>
     internal static readonly (string Option, string Needs)[] HostValues =
-        [("--backend", "<backend>[:<device>]"), ("--fixed-dt", "S"), ("--capture", "PNG"), ("--capture-frame", "N")];
+        [("--backend", "<backend>[:<device>]"), ("--fixed-dt", "S"), ("--capture", "PNG"), ("--capture-frame", "N"), ("--mount", "PREFIX=DIR")];
 
     /// <summary>Every host refuses at startup, with exit code 1 and an error that says why, an option without its value and a --backend given twice, rather than choosing one of the two.
     /// A value that starts with '-' is missing too: a script whose variable is unset leaves the next option where the value goes (`--backend $B --headless`).

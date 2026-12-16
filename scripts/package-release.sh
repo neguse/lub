@@ -113,9 +113,10 @@ cp -R "$build/tcs/lib/." "$kit/bin/tcs/lib/"
 # .NET execution of templates/game: the prebuilt assemblies it references in the kit, and the sources tcs-system.props compiles into the game
 cp -R "$common/dotnet/." "$kit/dotnet/"
 
-# Files read by lider (LIDER_HOME): fonts, and the kana-kanji conversion dictionary and its display
-cp "$common/lider/Lider.tcsb" "$kit/lider/"
-cp lider/data/UDEVGothic-Regular.ttf lider/data/UDEVGothic-LICENSE*.txt "$kit/lider/data/"
+# lider as its project in the repository: Lider.tcsb in place of the sources, the .csproj that declares its mounts, and the files it reads by relative paths
+# (data/: the font, and the kana-kanji conversion dictionary and its notices)
+cp "$common/lider/Lider.tcsb" lider/src/Lider.csproj "$kit/lider/"
+cp lider/src/data/UDEVGothic-Regular.ttf lider/src/data/UDEVGothic-LICENSE*.txt "$kit/lider/data/"
 cp "$common/dict/mozc.dict" "$common/dict/mozc-README.txt" "$common/dict/mozc-LICENSE.txt" "$kit/lider/data/"
 # Kana-kanji conversion statically linked into the lider player (jamo)
 cp third_party/jamo/LICENSE third_party/jamo/THIRD_PARTY_NOTICES "$kit/third_party/jamo/"

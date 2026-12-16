@@ -619,12 +619,10 @@ public static class Control
         var bird = Path.Combine(dir, "flappy", "Bird.cs");
         var original = File.ReadAllText(bird);
 
+        // lider starts in dir, which it sees as work/; --virtual keeps its data directory (liderdata/) in the run's own state directory
         var env = new Dictionary<string, string?>();
-        env["LIDER_GAME"] = Path.Combine(dir, "flappy", "Flappy.csproj");
-        env["LIDER_HOME"] = site.Path_("lider");
+        env["LIDER_GAME"] = "work/flappy/Flappy.csproj";
         env["LIDER_ACTIVE"] = "1";
-        env["LIDER_JAMO_USER"] = Path.Combine(dir, "jamo-user.dat");
-        env["LIDER_JAMO_DICT"] = "";
         var lider = run.Control(player, [site.Path_("lider", "src", "Lider.csproj")], env, dir);
         try
         {

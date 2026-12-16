@@ -36,7 +36,7 @@ public class Doc
     public List<UndoEdit> RedoStack = new List<UndoEdit>();
     public int CleanChangeId = 1;
     public bool NewFile;
-    // Path from the project dir (absolute path if outside it) and the absolute path. null for an unnamed doc
+    // Path from the project dir (the full path if outside it) and the full path. null for an unnamed doc
     public string? Filename;
     public string? AbsFilename;
     public bool Crlf;

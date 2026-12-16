@@ -33,17 +33,16 @@ public static class VmProjects
             await run.Must(Environment.GetEnvironmentVariable("CC") ?? "cc",
                 ["-shared", "-fPIC", "-O2", "-I" + site.Path_("include"), "-I" + site.Path_("src", "tcs-vm"), c, "-o", stem + ".so"]);
         }
+        // The game names its source, and the app it opens beside it, through the mount test (the directory of the test)
         var env = new Dictionary<string, string?>();
-        env["GAME_CS"] = Path.Combine(game, "Game.cs");
-        // The project is a copy, and its relative paths go to the copy: a file of the repository is read by its absolute path
-        env["LUB_REPO"] = site.Root;
+        env["GAME_CS"] = "test/game/Game.cs";
         var envFile = Path.Combine(dir, "env");
         foreach (var line in File.Exists(envFile) ? File.ReadAllLines(envFile) : [])
         {
             int eq = line.IndexOf('=');
             if (eq > 0) env[line[..eq]] = line[(eq + 1)..];
         }
-        var output = await run.Headless(site.Lub, [Path.Combine(game, "Game.csproj")], run.DirBackend(dir), env, timeout: TimeSpan.FromMinutes(3));
+        var output = await run.Headless(site.Lub, [Path.Combine(game, "Game.csproj"), "--mount", "test=" + dir], run.DirBackend(dir), env, timeout: TimeSpan.FromMinutes(3));
         var crash = Path.Combine(dir, "expect-crash.txt");
         var expect = Path.Combine(dir, "expect.txt");
         string? wanted = File.Exists(crash) ? crash : File.Exists(expect) ? expect : null;

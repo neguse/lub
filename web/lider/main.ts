@@ -1,6 +1,8 @@
 // Site entry (index.html): runs lider in the browser.
 // lider is bytecode built at build time (Lider.tcsb; lider/scripts/build-module.sh), run by the lider player (lider/scripts/build-player.sh --web).
 // The game (project) C# is compiled by the tcs that lider embeds in the player and opened as a separate app (env LIDER_GAME gets the project directory).
+// MEMFS has the layout of the lider directory under HOME: lider's project is src/ (Lider.csproj, data/ and the module in .lub/), and the page starts lider in HOME, which lider sees as work/ (the mount Lider.csproj declares).
+// So lider names the project, the drafts and the file to open by work/<path from HOME>.
 // The lub cs-lib compiled along with it is the one the player embeds (cs-lib/...).
 // When lider saves a project .cs, its MEMFS mtime changes, so the page watches for that, formats the file, and writes it back (lider then recompiles it).
 // Project files are copied to IndexedDB on every save, and the next open starts from there.
@@ -24,6 +26,8 @@ const LIDER_MODULE_URL = BASE + "lider-wasm/Lider.tcsb";
 const PLAYER_URL = BASE + "lider-wasm/";
 // Placed in MEMFS in the same layout as the lider directory
 const HOME = "/lider";
+// How lider names a path from HOME (the directory the page starts lider in)
+const work = (p: string) => `work/${p}`;
 // Entry the player runs (lider)
 const LIDER = "Lider";
 // Location of the project being edited (path from HOME). Samples are placed in samples/<name>
@@ -107,8 +111,8 @@ let leaving = false;
 const canvas = document.getElementById("canvas") as HTMLCanvasElement;
 const status = document.getElementById("status")!;
 
-// lider module the player runs
-const LIDER_MODULE = `${HOME}/.lub/${LIDER}.tcsb`;
+// lider module the player runs, in lider's project
+const LIDER_MODULE = `${HOME}/src/.lub/${LIDER}.tcsb`;
 
 let idleTimer = 0;
 
@@ -303,12 +307,11 @@ function start(
       preRun: [
         () => {
           Object.assign(m.ENV, {
-            LIDER_HOME: HOME,
-            LIDER_GAME: GAME,
-            LIDER_ROOT: GAME,
-            LIDER_OPEN: `${GAME}/${open}`,
+            LIDER_GAME: work(PROJECT_DIR),
+            LIDER_ROOT: work(PROJECT_DIR),
+            LIDER_OPEN: work(`${PROJECT_DIR}/${open}`),
             LIDER_FOLLOW_DISK: "1",
-            LIDER_DRAFTS: DRAFTS,
+            LIDER_DRAFTS: work(DRAFTS_DIR),
             LIDER_PIXEL_RATIO: String(window.devicePixelRatio || 1),
           });
           if (active) m.ENV.LIDER_ACTIVE = "1";
@@ -317,6 +320,8 @@ function start(
           m.FS.mkdirTree(DRAFTS);
           for (const [p, b] of tree) writeFile(m.FS, `${HOME}/${p}`, b);
           writeFile(m.FS, LIDER_MODULE, lider);
+          // The directory lider is started in (its mount work/)
+          m.FS.chdir(HOME);
         },
       ],
       onRuntimeInitialized: () => resolve(m),
@@ -673,12 +678,13 @@ async function main() {
   device.addEventListener("uncapturederror", (e: any) => {
     console.error("[webgpu]", e.error?.message ?? e.error);
   });
-  // Files lider reads from LIDER_HOME (font). The game examples are project templates and are not placed in MEMFS
+  // lider's project (src/: Lider.csproj and the font in data/). The game examples are project templates and are not placed in MEMFS
   const home: Files = new Map(
     [...all].filter(([p]) => !p.startsWith("samples/")),
   );
   const project = saved ?? template(all, FLAPPY);
-  if (gist && !project.has(FONT)) project.set(FONT, all.get(`data/${FONT}`)!);
+  if (gist && !project.has(FONT))
+    project.set(FONT, all.get(`src/data/${FONT}`)!);
   // Even if the project does not compile, lider starts and shows the compile error (fixing it starts the game).
   // The sample entry is the .csproj basename (some samples have several classes with OnFrame)
   const entry = (sample && entries[sample]) || findEntry(project) || "Game";
