@@ -300,7 +300,7 @@ public sealed class CallBinder
         _b.RefusedHere = refusedHere;
         _b.Refusals = refusals;
         // nameof only reads the name and does not call the API (BCL members not in the subset can be written too)
-        var kept = new List<Diagnostic>();
+        var kept = new List<Remark>();
         bool bindError = false;
         for (int i = save; i < _b.Out.Diags.Items.Count; i++)
         {

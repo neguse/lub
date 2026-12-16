@@ -36,8 +36,8 @@ public sealed class ConstantsPass : ConstSource
         var pass = new ConstantsPass(c, names, bodies, output);
         pass.BindConstants();
         var diags = new List<Diagnostic>(below);
-        foreach (var d in output.Diags.Items) diags.Add(d);
-        Binder.ReportRefused(pass._bodies.Refused, diags, output.Diags);
+        foreach (var d in output.Diags.Items) diags.Add(c.Shown(d));
+        foreach (var r in Binder.ReportRefused(pass._bodies.Refused, diags, c)) output.Diags.Add(r);
         return pass._consts;
     }
 

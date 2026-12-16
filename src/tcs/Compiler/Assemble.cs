@@ -32,12 +32,13 @@ public sealed class ProgramSet
 {
     // Every closed type and closed generic method the program has; no other is made after assemble
     public readonly Instances Instances;
-    // What cannot be closed: each at the reference in the body or the declaration that has it. The program has no output when there is one
-    public readonly List<Diagnostic> Diagnostics;
+    // What cannot be closed: each at the reference in the body or the declaration that has it (at the anchors of what assemble read, which the session resolves).
+    // The program has no output when there is one
+    public readonly List<Remark> Diagnostics;
     // The files whose declarations are output, in the order they are: the libraries the program uses, then the sources of the program
     public readonly List<SourceFile> Emitted;
 
-    public ProgramSet(Instances instances, List<Diagnostic> diagnostics, List<SourceFile> emitted)
+    public ProgramSet(Instances instances, List<Remark> diagnostics, List<SourceFile> emitted)
     {
         Instances = instances;
         Diagnostics = diagnostics;
@@ -52,17 +53,20 @@ public sealed class Assemble
 
     private readonly Instances _instances;
     private readonly Bodies _bodies;
-    private readonly List<Diagnostic> _diagnostics = new List<Diagnostic>();
+    // Where the anchors of the bodies are in the parse of the compile
+    private readonly DeclPlaces _places;
+    private readonly List<Remark> _diagnostics = new List<Remark>();
     // The types the files declare (a library or a source of the program), in the order they are exported
     private readonly List<TypeDeclSym> _exported = new List<TypeDeclSym>();
     // How many of the closed types and methods have had their members taken
     private int _doneTypes;
     private int _doneMethods;
 
-    private Assemble(Instances instances, Bodies bodies)
+    private Assemble(Instances instances, Bodies bodies, DeclPlaces places)
     {
         _instances = instances;
         _bodies = bodies;
+        _places = places;
     }
 
     /// <summary>
@@ -79,7 +83,7 @@ public sealed class Assemble
             if (!f.IsLibrary || usedLibraries.Contains(f)) program.Add(t);
         }
         var instances = new Instances(program, interner, ids, places);
-        var a = new Assemble(instances, bodies);
+        var a = new Assemble(instances, bodies, places);
         instances.Report = a._diagnostics;
         var emitted = Emitted(files, usedLibraries);
         if (instances.Any) a.Run(emitted, program, places);
@@ -110,10 +114,11 @@ public sealed class Assemble
 
     private void NamesCollectingEntry(BoundBody body, HashSet<Symbol> collecting)
     {
-        if (body.File == null || body.File.IsRef || body.File.IsLibrary) return;
+        var file = _places.File(body.Where);
+        if (file == null || file.IsRef || file.IsLibrary) return;
         foreach (var r in body.EntryReferences)
         {
-            if (collecting.Contains(r.Main)) _diagnostics.Add(Diagnostic.Of(Refusal.Syntax("CallToCollectingMain", Reason.Runtime, Outputs.C), body.File, body.Anchor + r.Pos));
+            if (collecting.Contains(r.Main)) _diagnostics.Add(Instances.Refused(Refusal.Syntax("CallToCollectingMain", Reason.Runtime, Outputs.C), body.Where, body.Start + r.Pos));
         }
     }
 
@@ -334,14 +339,14 @@ public sealed class Assemble
             foreach (var u in uses)
             {
                 _at = u.Pos != BoundPos.None ? u.Pos : 0;
-                _instances.At(_body.File, _body.Anchor + _at);
+                _instances.At(_body.Where, _body.Start + _at);
                 Use(u);
             }
         }
 
         private void Refuse(Refusal r)
         {
-            _a._diagnostics.Add(Diagnostic.Of(r, _body.File, _body.Anchor + _at));
+            _a._diagnostics.Add(Instances.Refused(r, _body.Where, _body.Start + _at));
         }
 
         private TypeSym Type(TypeSym t)
@@ -445,9 +450,9 @@ public sealed class Instances
     // The closed generic methods made in each type, in the order they were made: members of the type that its declaration does not list
     private readonly Dictionary<TypeDeclSym, List<Symbol>> _madeIn = new Dictionary<TypeDeclSym, List<Symbol>>();
     private bool _frozen;
-    // The reference being read: an instance too deep is reported there
-    private SourceFile? _file;
-    private int _pos;
+    // The reference being read: an instance too deep is reported there (_offset bytes from _at)
+    private Anchor _at;
+    private int _offset;
 
     // Whether the program declares a generic type or method (a tuple is one of the library). When it does not, no body has anything to close
     public readonly bool Any;
@@ -457,7 +462,7 @@ public sealed class Instances
     // The table the closed types are made in
     public readonly TypeTable Interner;
     // Where an instance too deep is reported (assemble's diagnostics)
-    public List<Diagnostic> Report = new List<Diagnostic>();
+    public List<Remark> Report = new List<Remark>();
     // What was looked up after assemble and not found: a bug of the compiler (assemble did not make what a body names)
     public readonly List<string> Missed = new List<string>();
 
@@ -485,14 +490,17 @@ public sealed class Instances
         _frozen = true;
     }
 
-    /// <summary>以後に作る instance が深すぎるときに error を出す位置 (読んでいる参照の位置)。</summary>
-    public void At(SourceFile? file, int pos)
+    /// <summary>以後に作る instance が深すぎるときに error を出す位置 (読んでいる参照の位置: anchor at から offset)。</summary>
+    public void At(Anchor at, int offset)
     {
-        _file = file;
-        _pos = pos;
+        _at = at;
+        _offset = offset;
     }
 
-    private void At(DeclRef d) => At(_places.File(d), _places.Pos(d));
+    private void At(DeclRef d) => At(d.Where(), 0);
+
+    /// <summary>行 r が anchor at から offset の所で断る remark。</summary>
+    public static Remark Refused(Refusal r, Anchor at, int offset) => new Remark(r.Code, r.Message, true, r, at, offset);
 
     /// <summary>
     /// 型の入れ子の深さ: type argument を持たない型は 0、持つ型 (closed な instance、generic な型、List、配列、`T?`、delegate) は 1 + type argument の深さの最大。
@@ -529,7 +537,7 @@ public sealed class Instances
         }
         if (d + 1 <= Assemble.DepthLimit) return true;
         // Runtime: every instance is compiled, so the instances of a program must be finitely many
-        Report.Add(Diagnostic.Of(Refusal.Syntax("type arguments nested deeper than " + Assemble.DepthLimit + ": " + named, Reason.Runtime), _file, _pos));
+        Report.Add(Refused(Refusal.Syntax("type arguments nested deeper than " + Assemble.DepthLimit + ": " + named, Reason.Runtime), _at, _offset));
         return false;
     }
 
@@ -742,8 +750,8 @@ public sealed class Instances
         _types[id] = t;
         Types.Add(t);
         // A type a member of the instance has is named where the member is declared
-        var file = _file;
-        int pos = _pos;
+        var at = _at;
+        int offset = _offset;
         At(open.Decl);
         foreach (var i in open.Interfaces) t.Interfaces.Add(Apply(i, closedArgs, null));
         if (open.RecordParams != null)
@@ -756,7 +764,7 @@ public sealed class Instances
         // The closed generic methods of the interfaces the type implements are made in it too
         int known = _interfaceMethods.Count;
         for (int k = 0; k < known; k++) Implement(t, _interfaceMethods[k]);
-        At(file, pos);
+        At(at, offset);
         return t;
     }
 
@@ -797,8 +805,8 @@ public sealed class Instances
     // The member m with its types substituted, as a member of owner. Where it is declared is where a type it has is named
     private Symbol Member(Symbol m, TypeDeclSym owner, string name, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs)
     {
-        var file = _file;
-        int pos = _pos;
+        var at = _at;
+        int offset = _offset;
         if (m.Owner != null && m.IsDeclared) At(m.Decl!.Value);
         var s = new Symbol(m.Kind, name, Apply(m.Type, typeArgs, methodArgs), m, methodArgs);
         s.Id = MemberId(m, owner, methodArgs);
@@ -836,7 +844,7 @@ public sealed class Instances
                 }
             }
         }
-        At(file, pos);
+        At(at, offset);
         return s;
     }
 

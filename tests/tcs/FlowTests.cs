@@ -42,7 +42,7 @@ public class FlowTests
     // A body of these statements, of a member whose parameters are params
     private static BoundBody Body(BoundStat[] stats, params LocalSym[] parameters)
     {
-        var body = new BoundBody(Block(stats), 0, null, 0);
+        var body = new BoundBody(Block(stats), 0, new Anchor(AnchorKind.None, -1, -1, 0), 0);
         body.Locals = [.. parameters];
         return body;
     }
@@ -644,7 +644,8 @@ public class FlowTests
             var body = BodyOf(c, member);
             foreach (var d in Flow.Analyze(body).Diagnostics)
             {
-                Assert.Contains(reported, r => r.Code == d.Code && r.File == body.File && r.Pos == body.Anchor + d.Pos);
+                var at = c.Declarations!;
+                Assert.Contains(reported, r => r.Code == d.Code && r.File == at.File(body.Where) && r.Pos == at.Pos(body.Where) + body.Start + d.Pos);
             }
         }
         Assert.Equal(2, reported.Count(r => r.Code == "CS0161"));
@@ -654,7 +655,10 @@ public class FlowTests
         foreach (var (member, _) in expected)
         {
             BoundBody a = BodyOf(c, member), b = BodyOf(moved, member);
-            Assert.NotEqual(a.Anchor, b.Anchor);
+            // The body moved in its file, and keeps where it is relative to its declaration
+            Assert.NotEqual(c.Declarations!.Pos(a.Where) + a.Start, moved.Declarations!.Pos(b.Where) + b.Start);
+            Assert.Equal(a.Where, b.Where);
+            Assert.Equal(a.Start, b.Start);
             Assert.Equal(a.Bound(), b.Bound());
             Assert.Equal(Says(a, true), Says(b, true));
         }

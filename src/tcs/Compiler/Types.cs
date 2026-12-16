@@ -676,13 +676,19 @@ public readonly record struct DeclRef(int File, int Ordinal, int Part)
 {
     public const int Whole = -1;
     public const int ParamList = -2;
+
+    /// <summary>この宣言の位置が報告される所の anchor。</summary>
+    public Anchor Where() => new Anchor(AnchorKind.Declared, File, Ordinal, Part);
 }
 
-// Where a declaration is, as the layers after binding report at it without reading syntax (the Compilation answers)
+// Where a declaration and an anchor are in the parse of the compile, as the layers after binding report at them without reading syntax (the Compilation answers)
 public interface DeclPlaces
 {
     SourceFile File(DeclRef d);
     int Pos(DeclRef d);
+    // The file of an anchor (null for AnchorKind.None) and its byte offset in that file
+    SourceFile? File(Anchor a);
+    int Pos(Anchor a);
 }
 
 // What a type declaration declares. A delegate is a Class with Mods.Delegate in its modifiers.

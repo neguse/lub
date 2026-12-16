@@ -35,36 +35,59 @@ public sealed class Compilation : DeclPlaces
     // Every library is declared, so that the symbol table does not depend on bodies; only these have their bodies bound and their declarations output.
     // This is what the program's text and binding found, not a part of the symbol table
     public readonly HashSet<SourceFile> UsedLibraries = new HashSet<SourceFile>();
-    // Where Declare reports: the diagnostics, the uses of the host and the libraries of the compile. The bind of a body reports into its own (Reports.Of)
+    // Where Declare and the constants pass report: the diagnostics, the uses of the host and the libraries, each position at its signature token. The bind of a body reports into its own (Reports.Of)
     public readonly Reports Reports;
 
     public Compilation(Identity ids)
     {
         Interner = new TypeTable(TypesByFullName);
         Ids = ids;
-        Reports = new Reports(this, Diags, HostUses, UsedLibraries);
+        Reports = Reports.Of(this);
     }
 
-    // An error at the syntax at, which is written in file
-    public void Error(string code, string message, SyntaxFile file, Syntax at)
+    /// <summary>file が compile の何番目の file か。</summary>
+    public int IndexOf(SyntaxFile file)
     {
-        Diags.Error(code, message, file.Source, file.Pos(at));
+        for (int i = 0; i < Syntax.Count; i++)
+        {
+            if (Syntax[i] == file) return i;
+        }
+        return -1;
     }
 
-    public void Refuse(Refusal r, SyntaxFile file, Syntax at)
+    // ---- what an anchor (a position kept from one compile to the next) is in this parse ----
+
+    public SourceFile? File(Anchor a) => a.Kind == AnchorKind.None ? null : Files[a.File];
+
+    public int Pos(Anchor a)
     {
-        Diags.Refuse(r, file.Source, file.Pos(at));
+        switch (a.Kind)
+        {
+            case AnchorKind.Signature:
+                return new SignatureTokens(Syntax[a.File]).Start(a.Index);
+            case AnchorKind.Declared:
+                return Pos(new DeclRef(a.File, a.Index, a.Part));
+            case AnchorKind.Site:
+                {
+                    var file = Syntax[a.File];
+                    return file.Tokens.Start[file.Decls[a.Index].First];
+                }
+            case AnchorKind.Statements:
+                {
+                    var file = Syntax[a.File];
+                    return file.Tokens.Start[file.Root.Statements![0].First];
+                }
+        }
+        return 0;
     }
 
-    // An error at the declaration at
-    public void Error(string code, string message, DeclRef at)
+    /// <summary>r を、この compile の parse での位置の診断にする。</summary>
+    public Diagnostic Shown(Remark r)
     {
-        Diags.Error(code, message, File(at), Pos(at));
-    }
-
-    public void Refuse(Refusal r, DeclRef at)
-    {
-        Diags.Refuse(r, File(at), Pos(at));
+        var file = File(r.At);
+        var d = new Diagnostic(r.Code, r.Message, file, file != null ? Pos(r.At) + r.Offset : 0, r.IsError);
+        d.Row = r.Row;
+        return d;
     }
 
     // ---- what a declaration position (DeclRef) points at ----
@@ -131,60 +154,167 @@ public sealed class Compilation : DeclPlaces
 }
 
 // What resolving the names written in a file and binding report: the diagnostics, the types and members of the host named (HostUse), and the libraries the names resolve into.
-// Declare reports into those of the compile (Compilation.Reports). The bind of a body reports into its own (Of), which are a part of what the bind gives, and the session adds them to the compile's
+// Declare and the constants pass report into those of the compile (Compilation.Reports). The bind of a site reports into its own (Of), which are a part of what the bind gives.
+// Every position is kept as an anchor and an offset from it (AnchorKind), so what a layer reports is the same wherever an edit moves the code it is about:
+// a position inside the site being bound is relative to the site (its declaration, or the top-level statements), and any other position, of the bind or of Declare,
+// is relative to its signature token
 public sealed class Reports
 {
     private readonly Compilation _c;
-    public readonly Diagnostics Diags;
+    public readonly Remarks Diags;
     public readonly List<HostUse> HostUses;
-    public readonly HashSet<SourceFile> Libraries;
+    // The libraries the names resolve into, by their file
+    public readonly HashSet<int> Libraries;
+    // The site being bound, and where it is in the parse: from its anchor (_start) to the end of its last token (_end), in file _site.File.
+    // AnchorKind.None (Declare and the constants pass) anchors every position at its signature token
+    private Anchor _site;
+    private int _start;
+    private int _end;
+    // The signature tokens of the last file a position was anchored at a signature token in
+    private SignatureTokens? _signatures;
+    private SyntaxFile? _signaturesOf;
 
-    public Reports(Compilation c, Diagnostics diags, List<HostUse> hostUses, HashSet<SourceFile> libraries)
+    private Reports(Compilation c)
     {
         _c = c;
-        Diags = diags;
-        HostUses = hostUses;
-        Libraries = libraries;
+        Diags = new Remarks();
+        HostUses = new List<HostUse>();
+        Libraries = new HashSet<int>();
+        _site = new Anchor(AnchorKind.None, -1, -1, 0);
     }
 
-    /// <summary>空の報告の先 (body の bind が自分の結果に持つもの)。</summary>
-    public static Reports Of(Compilation c) => new Reports(c, new Diagnostics(), new List<HostUse>(), new HashSet<SourceFile>());
+    /// <summary>空の報告の先。</summary>
+    public static Reports Of(Compilation c) => new Reports(c);
+
+    /// <summary>報告したもの (parse も compile も持たない値)。</summary>
+    public Reported Taken() => new Reported(Diags, HostUses, Libraries);
+
+    /// <summary>
+    /// 以後の位置を site (宣言か top-level の文) からの相対にする。site は file の中の start から end まで。その外の位置は signature の token からの相対にする。
+    /// </summary>
+    public void Site(Anchor site, int start, int end)
+    {
+        _site = site;
+        _start = start;
+        _end = end;
+    }
+
+    /// <summary>file の token (その位置 pos) を指す anchor と、そこからの offset。site の中なら site から、ほかは signature の token から。</summary>
+    public Anchor Where(SyntaxFile file, int token, int pos, out int offset)
+    {
+        if (_site.Kind != AnchorKind.None && pos >= _start && pos <= _end && _c.Syntax[_site.File] == file)
+        {
+            offset = pos - _start;
+            return _site;
+        }
+        if (_signaturesOf != file)
+        {
+            _signatures = new SignatureTokens(file);
+            _signaturesOf = file;
+        }
+        int ordinal = _signatures!.Ordinal(token);
+        // A body token outside the site is no position a layer that the session keeps reports at
+        if (ordinal < 0)
+        {
+            offset = 0;
+            return new Anchor(AnchorKind.None, -1, -1, 0);
+        }
+        offset = pos - file.Tokens.Start[token];
+        return new Anchor(AnchorKind.Signature, _c.IndexOf(file), ordinal, 0);
+    }
+
+    /// <summary>file に書いた node at が報告される位置の anchor と offset。</summary>
+    public Anchor Where(SyntaxFile file, Syntax at, out int offset)
+    {
+        int o;
+        var where = Where(file, SyntaxNodes.At(at), file.Pos(at), out o);
+        offset = o;
+        return where;
+    }
 
     // An error at the syntax at, which is written in file
-    public void Error(string code, string message, SyntaxFile file, Syntax at) => Diags.Error(code, message, file.Source, file.Pos(at));
+    public void Error(string code, string message, SyntaxFile file, Syntax at)
+    {
+        int offset;
+        var where = Where(file, at, out offset);
+        Diags.Add(new Remark(code, message, true, null, where, offset));
+    }
 
-    public void Refuse(Refusal r, SyntaxFile file, Syntax at) => Diags.Refuse(r, file.Source, file.Pos(at));
+    public void Refuse(Refusal r, SyntaxFile file, Syntax at) => Diags.Add(RemarkOf(r, file, at));
 
-    // An error at the declaration at
-    public void Error(string code, string message, DeclRef at) => Diags.Error(code, message, _c.File(at), _c.Pos(at));
+    /// <summary>r の行が file に書いた at で断る remark (報告はしない)。</summary>
+    public Remark RemarkOf(Refusal r, SyntaxFile file, Syntax at)
+    {
+        int offset;
+        var where = Where(file, at, out offset);
+        return new Remark(r.Code, r.Message, true, r, where, offset);
+    }
+
+    /// <summary>file の token の先頭で r の行が断る。</summary>
+    public void RefuseAt(Refusal r, SyntaxFile file, int token)
+    {
+        int offset;
+        var where = Where(file, token, file.Tokens.Start[token], out offset);
+        Diags.Add(new Remark(r.Code, r.Message, true, r, where, offset));
+    }
+
+    // An error at the declaration at, kept as that declaration position: while the signatures are the same, it is the same declaration in every parse
+    public void Error(string code, string message, DeclRef at) => Diags.Add(new Remark(code, message, true, null, at.Where(), 0));
+
+    // An error offset bytes from the anchor at
+    public void Error(string code, string message, Anchor at, int offset) => Diags.Add(new Remark(code, message, true, null, at, offset));
+
+    public void Refuse(Refusal r, DeclRef at) => Diags.Add(new Remark(r.Code, r.Message, true, r, at.Where(), 0));
+
+    /// <summary>file に書いた at が、host の宣言の member sym か型 type を名指す。depth は at が周りの式の何段内側か。</summary>
+    public void UseOfHost(SyntaxFile file, Syntax at, int depth, Symbol? sym, TypeSym? type)
+    {
+        int offset;
+        var where = Where(file, at, out offset);
+        HostUses.Add(new HostUse(where, offset, depth, sym, type));
+    }
 
     // A name written in the file from resolves to the type decl: a library's type named in a source of the program, or in a --ref declaration whose values
     // the program receives (a tuple a host method returns), makes the program use that library. A name a library writes uses nothing
     public void UseLibrary(SyntaxFile from, TypeDeclSym? decl)
     {
         if (decl == null || from.Source.IsLibrary) return;
-        var file = _c.File(decl.Decl);
-        if (file.IsLibrary) Libraries.Add(file);
+        if (_c.File(decl.Decl).IsLibrary) Libraries.Add(decl.Decl.File);
     }
 
     // A tuple of count elements written in the file from is a value of the library's System.ValueTuple
     public void UseTuple(SyntaxFile from, int count) => UseLibrary(from, _c.Interner.TupleDecl(count));
 }
 
-// A type or a member of the host (a --ref declaration) that the program names: where it is written, how deep the name is nested in what is written around it
+// What a layer reported (Reports), as a value that holds no parse: the remarks, the uses of the host and the libraries, every position an anchor and an offset
+public sealed class Reported
+{
+    public readonly Remarks Diags;
+    public readonly List<HostUse> HostUses;
+    public readonly HashSet<int> Libraries;
+
+    public Reported(Remarks diags, List<HostUse> hostUses, HashSet<int> libraries)
+    {
+        Diags = diags;
+        HostUses = hostUses;
+        Libraries = libraries;
+    }
+}
+
+// A type or a member of the host (a --ref declaration) that the program names: where it is written (Offset bytes from At), how deep the name is nested in what is written around it
 // (of two names at one position the outer one comes first), and the member (Sym) or the type (Type)
 public sealed class HostUse
 {
-    public SourceFile File;
-    public int Pos;
-    public int Depth;
-    public Symbol? Sym;
-    public TypeSym? Type;
+    public readonly Anchor At;
+    public readonly int Offset;
+    public readonly int Depth;
+    public readonly Symbol? Sym;
+    public readonly TypeSym? Type;
 
-    public HostUse(SourceFile file, int pos, int depth, Symbol? sym, TypeSym? type)
+    public HostUse(Anchor at, int offset, int depth, Symbol? sym, TypeSym? type)
     {
-        File = file;
-        Pos = pos;
+        At = at;
+        Offset = offset;
         Depth = depth;
         Sym = sym;
         Type = type;

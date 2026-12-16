@@ -159,6 +159,7 @@ public sealed class Session
             case PhaseDeclare:
                 _declarer = new Declarer(_c!);
                 _declarer.DeclareAll();
+                Add(_c!, _c!.Reports.Taken());
                 _phase = PhaseConstants;
                 return false;
             case PhaseConstants:
@@ -259,7 +260,7 @@ public sealed class Session
     {
         var output = Reports.Of(c);
         var consts = Binder.Constants(c, names, bodies, output, new List<Diagnostic>(c.Diags.Items));
-        Add(c, output);
+        Add(c, output.Taken());
         return consts;
     }
 
@@ -268,45 +269,49 @@ public sealed class Session
         var binder = new Binder(c, names, consts, bodies.Defaults);
         var refused = new List<BodyRefusal>();
         foreach (var site in binder.ProgramSites()) Take(c, bodies, binder.Bind(site), refused, flows);
-        binder.OneTopLevelUnit(c.Reports);
+        var units = Reports.Of(c);
+        binder.OneTopLevelUnit(units);
+        Add(c, units.Taken());
         // The bodies of a library are bound when the program uses it, which the program's own bodies, bound by now, decide (Compilation.UsedLibraries)
         foreach (var site in binder.LibrarySites(c.UsedLibraries)) Take(c, bodies, binder.Bind(site), refused, flows);
         foreach (var site in binder.HostSites()) Take(c, bodies, binder.Bind(site), refused, flows);
         // What the binds refused is reported when nothing the compile reported explains it
-        Binder.ReportRefused(refused, c.Diags.Items, c.Diags);
+        foreach (var r in Binder.ReportRefused(refused, c.Diags.Items, c)) c.Diags.Add(c.Shown(r));
         return binder;
     }
 
     // What the bind of one site gives goes to the bodies and to the compile
     private static void Take(Compilation c, Bodies bodies, BodyBind bound, List<BodyRefusal> refused, List<FlowBody> flows)
     {
-        bodies.Add(bound);
+        bodies.Add(bound, c.Files);
         Add(c, bound.Reports);
         foreach (var r in bound.Refused) refused.Add(r);
         if (bound.Analyzed != null) flows.Add(bound.Analyzed);
     }
 
-    private static void Add(Compilation c, Reports output)
+    // What a layer reported goes to the compile: its remarks at their positions in the parse of the compile
+    private static void Add(Compilation c, Reported output)
     {
-        foreach (var d in output.Diags.Items) c.Diags.Add(d);
+        foreach (var d in output.Diags.Items) c.Diags.Add(c.Shown(d));
         foreach (var u in output.HostUses) c.HostUses.Add(u);
-        foreach (var f in output.Libraries) c.UsedLibraries.Add(f);
+        foreach (var f in output.Libraries) c.UsedLibraries.Add(c.Files[f]);
     }
 
     // The flow analysis (Flow.cs) of each body the binder gives for it. Flow says where in the body a diagnostic is (BoundPos.None for nowhere):
-    // each goes to the diagnostics of the compile at that position of the file of the body
+    // each goes to the diagnostics of the compile at that position of the body
     private static void AnalyzeFlow(Compilation c, List<FlowBody> bodies)
     {
         foreach (var body in bodies)
         {
             var flow = Flow.Analyze(body.Body);
+            var b = body.Body;
             foreach (var d in flow.Diagnostics)
             {
-                if (d.Pos != BoundPos.None && body.Body.File != null) c.Diags.Error(d.Code, d.Message, body.Body.File, body.Body.Anchor + d.Pos);
+                if (d.Pos != BoundPos.None && b.Where.Kind != AnchorKind.None) c.Diags.Add(c.Shown(new Remark(d.Code, d.Message, true, null, b.Where, b.Start + d.Pos)));
                 else c.Diags.Error(d.Code, d.Message, null, 0);
             }
-            if (flow.EndReachable && body.Giving != "") c.Error("CS0161", "'" + body.Giving + "': not all code paths return a value", body.File, body.Member);
-            foreach (var o in flow.UnassignedAtEnd) c.Error("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", body.File, body.Member);
+            if (flow.EndReachable && body.Giving != "") c.Diags.Add(c.Shown(new Remark("CS0161", "'" + body.Giving + "': not all code paths return a value", true, null, body.At, body.Offset)));
+            foreach (var o in flow.UnassignedAtEnd) c.Diags.Add(c.Shown(new Remark("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", true, null, body.At, body.Offset)));
         }
     }
 
@@ -328,17 +333,62 @@ public sealed class Session
         c.Diags.Items = kept;
     }
 
+    // The uses of the host in the order the export lists them: by file, by position in the file, and at one position the outer one first.
+    // The sort is stable, so uses at one position and depth keep the order they were found in
+    private static void SortHostUses(Compilation c)
+    {
+        var uses = c.HostUses;
+        var file = new List<int>();
+        var pos = new List<int>();
+        var signatures = new Dictionary<int, SignatureTokens>();
+        foreach (var u in uses)
+        {
+            file.Add(u.At.File);
+            int at;
+            if (u.At.Kind == AnchorKind.Signature)
+            {
+                SignatureTokens? sig;
+                if (!signatures.TryGetValue(u.At.File, out sig))
+                {
+                    sig = new SignatureTokens(c.Syntax[u.At.File]);
+                    signatures[u.At.File] = sig;
+                }
+                at = sig.Start(u.At.Index);
+            }
+            else at = c.Pos(u.At);
+            pos.Add(at + u.Offset);
+        }
+        for (int i = 1; i < uses.Count; i++)
+        {
+            var x = uses[i];
+            int xf = file[i];
+            int xp = pos[i];
+            int j = i - 1;
+            while (j >= 0 && (file[j] > xf || file[j] == xf && (pos[j] > xp || pos[j] == xp && uses[j].Depth > x.Depth)))
+            {
+                uses[j + 1] = uses[j];
+                file[j + 1] = file[j];
+                pos[j + 1] = pos[j];
+                j--;
+            }
+            uses[j + 1] = x;
+            file[j + 1] = xf;
+            pos[j + 1] = xp;
+        }
+    }
+
     private void Finish()
     {
         var c = _c!;
         var result = new CompileResult();
+        SortHostUses(c);
         // Assemble reads the summaries of the bodies that have a tree, so what it refuses is reported beside C#'s errors.
         // Lowering needs a program that is C#: a refusal leaves its body without IL, and C#'s error leaves no program to lower
         if (ExportOnly || CheckOnly)
         {
             bool csharp = !c.Diags.CSharpErrorSince(0);
             var set = Assemble.Program(c.Files, c.UsedLibraries, c.Types, _bodies!, c.Interner, c.Ids, c);
-            foreach (var d in set.Diagnostics) c.Diags.Add(d);
+            foreach (var d in set.Diagnostics) c.Diags.Add(c.Shown(d));
             // A program whose generics cannot be closed has no IL. A refusal of a form that only the C output cannot have leaves the IL whole
             bool closed = true;
             foreach (var d in set.Diagnostics)

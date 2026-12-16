@@ -6,6 +6,8 @@ namespace Tcs;
 public sealed class Declarer
 {
     private readonly Compilation _c;
+    // Where Declare reports: every position at its signature token, so that what Declare reports is kept with the symbol table while the signatures are the same
+    private readonly Reports _out;
     // The resolution of the type names written in the program, which this pass gives the scopes of the declared types
     public readonly TypeNames TypeNames;
     // The declarations of a partial type after its first, in the order they are written (a type written once has none)
@@ -15,6 +17,7 @@ public sealed class Declarer
     public Declarer(Compilation c)
     {
         _c = c;
+        _out = c.Reports;
         TypeNames = new TypeNames(c);
     }
 
@@ -72,17 +75,17 @@ public sealed class Declarer
         {
             // If a user type implements a host (--ref) interface, calls of the C output by the host name (snake_case) do not reach the implementation.
             // The VM calls it by the C# name
-            if (i.Decl != null && i.Decl.IsRef) _c.Refuse(Refusal.Syntax("RefInterfaceImplementation(" + i.FullDisplay() + ")", Reason.Runtime, Outputs.C), _c.FileOf(t.Decl), BaseTypeNode(_c.DeclOf(t), i.Decl));
+            if (i.Decl != null && i.Decl.IsRef) _out.Refuse(Refusal.Syntax("RefInterfaceImplementation(" + i.FullDisplay() + ")", Reason.Runtime, Outputs.C), _c.FileOf(t.Decl), BaseTypeNode(_c.DeclOf(t), i.Decl));
         }
         // A refused base of the type can implement the members, which the symbol table does not have
         if (!t.IsInterface && !t.IsEnum && !t.RefusedBase) CheckInterfaceMembers(t);
         foreach (var m in t.Members)
         {
             // Runtime: the host calls a method of a --ref interface by its C# name, so a type implements one method of each name of it
-            if (m.Kind == SymKind.Method && _c.DeclOf(m) is MethodSyntax && Subset.ImplementsRefInterfaceOverload(t, m)) _c.Refuse(Refusal.Syntax("MethodOverload", Reason.Runtime), m.Decl!.Value);
+            if (m.Kind == SymKind.Method && _c.DeclOf(m) is MethodSyntax && Subset.ImplementsRefInterfaceOverload(t, m)) _out.Refuse(Refusal.Syntax("MethodOverload", Reason.Runtime), m.Decl!.Value);
         }
         // Records with a Utf8Bytes field are left out (.NET record value equality compares the byte[] inside Utf8Bytes by reference)
-        if (t.IsRecord && Subset.HasUtf8BytesField(t.SelfType())) _c.Refuse(Refusal.Syntax("Utf8BytesInRecord", Reason.Semantic), t.Decl);
+        if (t.IsRecord && Subset.HasUtf8BytesField(t.SelfType())) _out.Refuse(Refusal.Syntax("Utf8BytesInRecord", Reason.Semantic), t.Decl);
     }
 
     // The type syntax in the base list of the type declaration written that refers to decl (the type declaration if there is none)
@@ -121,7 +124,7 @@ public sealed class Declarer
                 }
                 if (found) continue;
                 var shown = member.Kind == SymKind.Method ? d.Name + "." + member.Name + "(" + Subset.ParamList(member, iface) + ")" : d.Name + "." + member.Name;
-                _c.Error("CS0535", "'" + t.Name + "' does not implement interface member '" + shown + "'", t.Decl);
+                _out.Error("CS0535", "'" + t.Name + "' does not implement interface member '" + shown + "'", t.Decl);
             }
         }
     }
@@ -175,9 +178,9 @@ public sealed class Declarer
         foreach (var u in written)
         {
             // Semantic: a using written for every file is not implemented (they are the usings of each file)
-            if (u.Global) _c.Refuse(Refusal.Syntax("global using", Reason.Semantic), file, u);
+            if (u.Global) _out.Refuse(Refusal.Syntax("global using", Reason.Semantic), file, u);
             // Semantic: an alias of a constructed generic type is not implemented. It is refused at its `<`
-            if (u.TypeArgs != null) _c.Diags.Refuse(Refusal.Syntax("generic using alias", Reason.Semantic), file.Source, file.Tokens.Start[u.TypeArgs[0].First - 1]);
+            if (u.TypeArgs != null) _out.RefuseAt(Refusal.Syntax("generic using alias", Reason.Semantic), file, u.TypeArgs[0].First - 1);
         }
     }
 
@@ -196,14 +199,14 @@ public sealed class Declarer
         if (TypeNames.Refusable(file))
         {
             // Semantic: the escape rules of a ref struct are not checked, so C# programs it rejects would pass. Refused at its `ref`
-            if ((n.Mods & Mods.Ref) != 0) _c.Diags.Refuse(Refusal.Syntax("RefStructDeclaration", Reason.Semantic), file.Source, file.Tokens.Start[ModifierToken(file, n.Head, "ref")]);
+            if ((n.Mods & Mods.Ref) != 0) _out.RefuseAt(Refusal.Syntax("RefStructDeclaration", Reason.Semantic), file, ModifierToken(file, n.Head, "ref"));
             // Semantic: delegates are Func and Action only. Refused at its `delegate`
-            if ((n.Mods & Mods.Delegate) != 0) _c.Diags.Refuse(Refusal.Syntax("DelegateDeclaration", Reason.Semantic), file.Source, file.Tokens.Start[ModifierToken(file, n.Head, "delegate")]);
+            if ((n.Mods & Mods.Delegate) != 0) _out.RefuseAt(Refusal.Syntax("DelegateDeclaration", Reason.Semantic), file, ModifierToken(file, n.Head, "delegate"));
             // Semantic: a type nested in a generic type is generic in the type parameters of what it is nested in, which is not implemented.
             // Those type parameters are error types inside it (LookupTypeByName)
-            if (outer != null && InGeneric(outer)) _c.Refuse(Refusal.Syntax("NestedTypeInGenericType", Reason.Semantic), file, n);
+            if (outer != null && InGeneric(outer)) _out.Refuse(Refusal.Syntax("NestedTypeInGenericType", Reason.Semantic), file, n);
             // An empty primary parameter list of a record struct is a parameterless struct constructor, which tcs does not run (`new R()` is the zero value)
-            if (n.Kind == DeclKinds.RecordStruct && n.Positional != null && (n.Positional.Params == null || n.Positional.Params.Count == 0)) _c.Refuse(Refusal.Syntax("StructMember(ConstructorDeclaration)", Reason.Semantic), file, n);
+            if (n.Kind == DeclKinds.RecordStruct && n.Positional != null && (n.Positional.Params == null || n.Positional.Params.Count == 0)) _out.Refuse(Refusal.Syntax("StructMember(ConstructorDeclaration)", Reason.Semantic), file, n);
         }
         string full;
         if (outer != null) full = outer.FullName + "." + n.Name;
@@ -212,7 +215,7 @@ public sealed class Declarer
         t.Outer = outer;
         t.IsStatic = (n.Mods & Mods.Static) != 0;
         t.IsReadonly = (n.Mods & Mods.Readonly) != 0;
-        if ((n.Mods & Mods.Abstract) != 0 && (n.Mods & (Mods.Static | Mods.Sealed)) != 0) _c.Error("CS0418", "'" + n.Name + "': an abstract type cannot be sealed or static", file, n);
+        if ((n.Mods & Mods.Abstract) != 0 && (n.Mods & (Mods.Static | Mods.Sealed)) != 0) _out.Error("CS0418", "'" + n.Name + "': an abstract type cannot be sealed or static", file, n);
         t.IsRef = file.Source.IsRef;
         t.Order = _c.Types.Count;
         if (n.TypeParams != null)
@@ -221,13 +224,13 @@ public sealed class Declarer
         }
         string key = Compilation.DeclKey(file.Source, full, t.TypeParams.Count);
         // Semantic: one type written in parts is not implemented. A later part still declares its members, nested types and bases in the type of its name
-        if ((n.Mods & Mods.Partial) != 0) _c.Refuse(Refusal.Syntax("PartialTypeDeclaration", Reason.Semantic), file, n);
+        if ((n.Mods & Mods.Partial) != 0) _out.Refuse(Refusal.Syntax("PartialTypeDeclaration", Reason.Semantic), file, n);
         TypeDeclSym? declared;
         if (_c.TypesByFullName.TryGetValue(key, out declared))
         {
             if ((n.Mods & Mods.Partial) != 0)
             {
-                var part = new TypeScope(file, ns, usings);
+                var part = new TypeScope(at.File, ns, usings);
                 part.UsingLevels = levels;
                 part.Type = declared;
                 part.Aliases = _aliases;
@@ -240,13 +243,13 @@ public sealed class Declarer
                 parts.Add(new TypePart(at, part));
                 DeclareNested(at, n, ns, usings, levels, declared);
             }
-            else _c.Error("CS0101", "The namespace '" + ns + "' already contains a definition for '" + n.Name + "'", file, n);
+            else _out.Error("CS0101", "The namespace '" + ns + "' already contains a definition for '" + n.Name + "'", file, n);
             return;
         }
         _c.TypesByFullName[key] = t;
         _c.Types.Add(t);
         if (outer != null) outer.Nested.Add(t);
-        var scope = new TypeScope(file, ns, usings);
+        var scope = new TypeScope(at.File, ns, usings);
         scope.UsingLevels = levels;
         scope.Type = t;
         scope.Aliases = _aliases;
@@ -292,38 +295,38 @@ public sealed class Declarer
         bool isClass = owner.Kind == DeclKinds.Class || owner.Kind == DeclKinds.RecordClass;
         bool isStruct = owner.Kind == DeclKinds.Struct || owner.Kind == DeclKinds.RecordStruct;
         int mods = Modifiers(m);
-        if ((mods & Mods.New) != 0) _c.Refuse(Refusal.Syntax("NewMemberHiding", Reason.Semantic), file, m);
+        if ((mods & Mods.New) != 0) _out.Refuse(Refusal.Syntax("NewMemberHiding", Reason.Semantic), file, m);
         else if ((isClass || isStruct) && !IsToStringOverride(m))
         {
             string inherit = InheritanceModifierName(mods);
-            if (inherit != "") _c.Refuse(Refusal.Syntax(inherit, Reason.Semantic), file, m);
+            if (inherit != "") _out.Refuse(Refusal.Syntax(inherit, Reason.Semantic), file, m);
         }
-        if (isStruct && m is CtorSyntax c && (mods & Mods.Static) == 0 && c.Params == null) _c.Refuse(Refusal.Syntax("StructMember(ConstructorDeclaration)", Reason.Semantic), file, m);
-        if (owner.Kind == DeclKinds.Interface && m is FieldSyntax) _c.Refuse(Refusal.Syntax("InterfaceField", Reason.Semantic), file, m);
+        if (isStruct && m is CtorSyntax c && (mods & Mods.Static) == 0 && c.Params == null) _out.Refuse(Refusal.Syntax("StructMember(ConstructorDeclaration)", Reason.Semantic), file, m);
+        if (owner.Kind == DeclKinds.Interface && m is FieldSyntax) _out.Refuse(Refusal.Syntax("InterfaceField", Reason.Semantic), file, m);
         // Semantic: an implementation would need a second name in the IL. An explicit implementation (of a method, a property or an indexer) is refused
         // at the name of the interface it names; one of an event is refused as an event
         var iface = m is MethodSyntax im ? im.Interface : m is PropertySyntax ip ? ip.Interface : m is IndexerSyntax ix ? ix.Interface : null;
-        if (iface != null) _c.Diags.Refuse(Refusal.Syntax("ExplicitInterfaceImplementation", Reason.Semantic), file.Source, file.Tokens.Start[iface.First]);
+        if (iface != null) _out.RefuseAt(Refusal.Syntax("ExplicitInterfaceImplementation", Reason.Semantic), file, iface.First);
         switch (m)
         {
             case FieldSyntax field:
                 RefuseAttributes(field.Attrs, file);
                 return;
             case PropertySyntax property:
-                if (owner.Kind == DeclKinds.Interface && IsDefaultImplementation(property)) _c.Refuse(Refusal.Syntax("InterfaceDefaultMember", Reason.Semantic), file, m);
+                if (owner.Kind == DeclKinds.Interface && IsDefaultImplementation(property)) _out.Refuse(Refusal.Syntax("InterfaceDefaultMember", Reason.Semantic), file, m);
                 return;
             case MethodSyntax method:
                 RefuseAttributes(method.Attrs, file);
-                if (owner.Kind == DeclKinds.Interface && IsDefaultImplementation(method)) _c.Refuse(Refusal.Syntax("InterfaceDefaultMember", Reason.Semantic), file, m);
+                if (owner.Kind == DeclKinds.Interface && IsDefaultImplementation(method)) _out.Refuse(Refusal.Syntax("InterfaceDefaultMember", Reason.Semantic), file, m);
                 return;
             case CtorSyntax ctor:
-                if (ctor.Init != null && ctor.Init.Keyword == "this") _c.Refuse(Refusal.Syntax("ThisConstructorInitializer", Reason.Semantic), file, ctor.Init);
+                if (ctor.Init != null && ctor.Init.Keyword == "this") _out.Refuse(Refusal.Syntax("ThisConstructorInitializer", Reason.Semantic), file, ctor.Init);
                 return;
             case OperatorSyntax op:
                 // Operator overloads are only binary + - * / % and unary -. A refused operator is still declared: its uses are errors that are not reported
-                if (IsConversion(op.Op)) _c.Refuse(Refusal.Syntax("ConversionOperatorDeclaration", Reason.Semantic), file, m);
-                else if (owner.Kind == DeclKinds.Interface) _c.Refuse(Refusal.Syntax("InterfaceOperatorDeclaration", Reason.Semantic), file, m);
-                else if (!Subset.IsDeclarableOperator(op.Op, op.Params == null ? 0 : op.Params.Count)) _c.Refuse(Refusal.Syntax("OperatorDeclaration(" + op.Op + ")", Reason.Semantic), file, m);
+                if (IsConversion(op.Op)) _out.Refuse(Refusal.Syntax("ConversionOperatorDeclaration", Reason.Semantic), file, m);
+                else if (owner.Kind == DeclKinds.Interface) _out.Refuse(Refusal.Syntax("InterfaceOperatorDeclaration", Reason.Semantic), file, m);
+                else if (!Subset.IsDeclarableOperator(op.Op, op.Params == null ? 0 : op.Params.Count)) _out.Refuse(Refusal.Syntax("OperatorDeclaration(" + op.Op + ")", Reason.Semantic), file, m);
                 return;
         }
     }
@@ -435,7 +438,7 @@ public sealed class Declarer
         if (attrs == null) return;
         foreach (var a in attrs)
         {
-            if (SimpleAttributeName(a.Name) == "Conditional") _c.Refuse(Refusal.Syntax("ConditionalAttribute", Reason.Semantic), file, a);
+            if (SimpleAttributeName(a.Name) == "Conditional") _out.Refuse(Refusal.Syntax("ConditionalAttribute", Reason.Semantic), file, a);
         }
     }
 
@@ -460,10 +463,10 @@ public sealed class Declarer
             foreach (var a in p.Attrs)
             {
                 string name = SimpleAttributeName(a.Name);
-                if (name == "CallerArgumentExpression" || name == "CallerMemberName" || name == "CallerLineNumber" || name == "CallerFilePath") _c.Refuse(Refusal.Syntax("CallerInfoAttribute(" + name + ")", Reason.Semantic), file, a);
+                if (name == "CallerArgumentExpression" || name == "CallerMemberName" || name == "CallerLineNumber" || name == "CallerFilePath") _out.Refuse(Refusal.Syntax("CallerInfoAttribute(" + name + ")", Reason.Semantic), file, a);
             }
         }
-        if ((p.Mods & Mods.Out) != 0 && !outAllowed) _c.Refuse(Refusal.Syntax("OutParameter", Reason.Semantic), file, p);
+        if ((p.Mods & Mods.Out) != 0 && !outAllowed) _out.Refuse(Refusal.Syntax("OutParameter", Reason.Semantic), file, p);
     }
 
     // The kind of type n declares, as the symbol table names it
@@ -523,7 +526,7 @@ public sealed class Declarer
                 // The base of an enum is an integral type other than char (CS1008)
                 var bt = TypeNames.ResolveType(n.Bases[0], scope);
                 if (bt.IsIntegral && bt.Kind != TypeKind.Char) t.EnumBase = bt;
-                else if (!bt.IsError) _c.Error("CS1008", "Type byte, sbyte, short, ushort, int, uint, long, or ulong expected", file, n.Bases[0]);
+                else if (!bt.IsError) _out.Error("CS1008", "Type byte, sbyte, short, ushort, int, uint, long, or ulong expected", file, n.Bases[0]);
             }
             return;
         }
@@ -537,7 +540,7 @@ public sealed class Declarer
     private void DeclareBases(TypeDeclSym t, List<TypeSyntax>? bases, TypeScope scope)
     {
         if (bases == null) return;
-        var file = scope.File;
+        var file = _c.Syntax[scope.File];
         foreach (var b in bases)
         {
             // Attribute declarations from --ref (: Attribute). Attributes are used only for name resolution and emit no IL
@@ -558,18 +561,18 @@ public sealed class Declarer
             else if (bt.Kind == TypeKind.Object && !t.IsInterface) continue;
             else if (t.IsInterface)
             {
-                if (!bt.IsError) _c.Error("CS0527", "Type '" + bt.Display() + "' in interface list is not an interface", file, b);
+                if (!bt.IsError) _out.Error("CS0527", "Type '" + bt.Display() + "' in interface list is not an interface", file, b);
             }
             // Semantic: a type has no base class but object. The base is refused where it is written: a user attribute class (inheriting System.Attribute)
             // and another class
             else if (bt.IsBcl && bt.BclKey == "System.Attribute")
             {
-                _c.Refuse(Refusal.Syntax("ClassInheritance(System.Attribute)", Reason.Semantic), file, b);
+                _out.Refuse(Refusal.Syntax("ClassInheritance(System.Attribute)", Reason.Semantic), file, b);
                 t.RefusedBase = true;
             }
             else if (!bt.IsError)
             {
-                _c.Refuse(Refusal.Syntax("ClassInheritance(" + bt.FullDisplay() + ")", Reason.Semantic), file, b);
+                _out.Refuse(Refusal.Syntax("ClassInheritance(" + bt.FullDisplay() + ")", Reason.Semantic), file, b);
                 t.RefusedBase = true;
             }
             // A type of the library outside the subset was refused where it was named
@@ -587,8 +590,8 @@ public sealed class Declarer
         foreach (var m in t.Members)
         {
             if (m.IsStatic) continue;
-            if (m.Kind == SymKind.Field && !m.IsReadonly) _c.Error("CS8340", "Instance fields of readonly structs must be readonly.", m.Decl!.Value);
-            else if (m.Kind == SymKind.Property && m.IsAuto && m.HasSetter) _c.Error("CS8341", "Auto-implemented instance properties in readonly structs must be readonly.", m.Decl!.Value);
+            if (m.Kind == SymKind.Field && !m.IsReadonly) _out.Error("CS8340", "Instance fields of readonly structs must be readonly.", m.Decl!.Value);
+            else if (m.Kind == SymKind.Property && m.IsAuto && m.HasSetter) _out.Error("CS8341", "Auto-implemented instance properties in readonly structs must be readonly.", m.Decl!.Value);
         }
     }
 
@@ -612,9 +615,9 @@ public sealed class Declarer
         bool onSet = set != null && (set.Mods & Mods.Readonly) != 0;
         if (!t.IsStruct || m is CtorSyntax || m is OperatorSyntax)
         {
-            if (onMember) _c.Error("CS0106", "The modifier 'readonly' is not valid for this item", file, m);
-            if (onGet) _c.Error("CS0106", "The modifier 'readonly' is not valid for this item", file, get!);
-            if (onSet) _c.Error("CS0106", "The modifier 'readonly' is not valid for this item", file, set!);
+            if (onMember) _out.Error("CS0106", "The modifier 'readonly' is not valid for this item", file, m);
+            if (onGet) _out.Error("CS0106", "The modifier 'readonly' is not valid for this item", file, get!);
+            if (onSet) _out.Error("CS0106", "The modifier 'readonly' is not valid for this item", file, set!);
             return;
         }
         if (m is MethodSyntax)
@@ -623,17 +626,17 @@ public sealed class Declarer
             var types = new List<string>();
             foreach (var p in s.Params!) types.Add(p.Type.Display());
             string typeParams = s.TypeParams != null ? "<" + string.Join(", ", s.TypeParams) + ">" : "";
-            _c.Error("CS8657", "Static member '" + t.Name + "." + s.Name + typeParams + "(" + string.Join(", ", types) + ")' cannot be marked 'readonly'.", file, m);
+            _out.Error("CS8657", "Static member '" + t.Name + "." + s.Name + typeParams + "(" + string.Join(", ", types) + ")' cannot be marked 'readonly'.", file, m);
             return;
         }
         string name = t.Name + "." + s.Name;
         if (onMember)
         {
-            if (s.IsStatic) _c.Error("CS8657", "Static member '" + name + "' cannot be marked 'readonly'.", file, m);
-            else if (s.IsAuto && s.HasSetter) _c.Error("CS8659", "Auto-implemented property '" + name + "' cannot be marked 'readonly' because it has a 'set' accessor.", file, m);
+            if (s.IsStatic) _out.Error("CS8657", "Static member '" + name + "' cannot be marked 'readonly'.", file, m);
+            else if (s.IsAuto && s.HasSetter) _out.Error("CS8659", "Auto-implemented property '" + name + "' cannot be marked 'readonly' because it has a 'set' accessor.", file, m);
         }
-        if (onGet && onSet) _c.Error("CS8661", "Cannot specify 'readonly' modifiers on both accessors of property or indexer '" + name + "'. Instead, put a 'readonly' modifier on the property itself.", file, m);
-        else if ((onGet || onSet) && (get == null || set == null)) _c.Error("CS8664", "'" + name + "': 'readonly' can only be used on accessors if the property or indexer has both a get and a set accessor", file, m);
+        if (onGet && onSet) _out.Error("CS8661", "Cannot specify 'readonly' modifiers on both accessors of property or indexer '" + name + "'. Instead, put a 'readonly' modifier on the property itself.", file, m);
+        else if ((onGet || onSet) && (get == null || set == null)) _out.Error("CS8664", "'" + name + "': 'readonly' can only be used on accessors if the property or indexer has both a get and a set accessor", file, m);
         if (onGet) CheckReadonlyAccessor(file, s, get!, name);
         if (onSet) CheckReadonlyAccessor(file, s, set!, name);
     }
@@ -642,10 +645,10 @@ public sealed class Declarer
     // a static accessor has no `this` (CS8657), and an init accessor (CS8903) and the set accessor of an auto property (CS8658) exist to write it
     private void CheckReadonlyAccessor(SyntaxFile file, Symbol s, AccessorSyntax acc, string name)
     {
-        if ((s.Modifiers & Mods.Readonly) != 0) _c.Error("CS8660", "Cannot specify 'readonly' modifiers on both property or indexer '" + name + "' and its accessor. Remove one of them.", file, acc);
-        else if (s.IsStatic) _c.Error("CS8657", "Static member '" + name + "." + acc.Keyword + "' cannot be marked 'readonly'.", file, acc);
-        else if (acc.Keyword == "init") _c.Error("CS8903", "'init' accessors cannot be marked 'readonly'. Mark '" + name + "' readonly instead.", file, acc);
-        else if (acc.Keyword == "set" && acc.Body == null) _c.Error("CS8658", "Auto-implemented 'set' accessor '" + name + ".set' cannot be marked 'readonly'.", file, acc);
+        if ((s.Modifiers & Mods.Readonly) != 0) _out.Error("CS8660", "Cannot specify 'readonly' modifiers on both property or indexer '" + name + "' and its accessor. Remove one of them.", file, acc);
+        else if (s.IsStatic) _out.Error("CS8657", "Static member '" + name + "." + acc.Keyword + "' cannot be marked 'readonly'.", file, acc);
+        else if (acc.Keyword == "init") _out.Error("CS8903", "'init' accessors cannot be marked 'readonly'. Mark '" + name + "' readonly instead.", file, acc);
+        else if (acc.Keyword == "set" && acc.Body == null) _out.Error("CS8658", "Auto-implemented 'set' accessor '" + name + ".set' cannot be marked 'readonly'.", file, acc);
     }
 
     private void DeclareMembers(TypeDeclSym t)
@@ -728,7 +731,7 @@ public sealed class Declarer
     private void DeclarePart(TypeDeclSym t, DeclRef decl, TypeDeclSyntax n, TypeScope scope)
     {
         if (n.Members == null) return;
-        var file = scope.File;
+        var file = _c.Syntax[scope.File];
         // The declarations inside the type follow it in the file's declarations (SyntaxFile.Decls)
         int ordinal = decl.Ordinal + 1;
         foreach (var m in n.Members)
@@ -743,12 +746,12 @@ public sealed class Declarer
                         TypeSym ft;
                         if (TypeNames.IsVoid(field.Type) && (field.Mods & Mods.Const) == 0)
                         {
-                            _c.Error("CS0670", "Field cannot have void type", file, field.Type);
+                            _out.Error("CS0670", "Field cannot have void type", file, field.Type);
                             ft = TypeSym.ErrorType;
                         }
                         else ft = TypeNames.ResolveType(field.Type, scope);
                         if ((field.Mods & Mods.Const) != 0 && !ft.CanBeConst)
-                            _c.Error("CS0283", "The type '" + ft.Display() + "' cannot be declared const", file, field.Type);
+                            _out.Error("CS0283", "The type '" + ft.Display() + "' cannot be declared const", file, field.Type);
                         for (int k = 0; k < field.Vars.Count; k++)
                         {
                             var v = field.Vars[k];
@@ -760,7 +763,7 @@ public sealed class Declarer
                             s.IsReadonly = (field.Mods & Mods.Readonly) != 0 || s.IsConst;
                             s.Decl = new DeclRef(at.File, at.Ordinal, k);
                             s.Modifiers = field.Mods;
-                            if (s.IsConst && v.Init == null) _c.Error("CS0145", "A const field requires a value to be provided", file, v);
+                            if (s.IsConst && v.Init == null) _out.Error("CS0145", "A const field requires a value to be provided", file, v);
                             CheckDuplicate(t, s, file, v);
                             t.AddMember(s);
                         }
@@ -772,7 +775,7 @@ public sealed class Declarer
                         TypeSym pt;
                         if (TypeNames.IsVoid(property.Type))
                         {
-                            _c.Error("CS0547", "'" + t.Name + "." + name + "': property or indexer cannot have void type", file, property);
+                            _out.Error("CS0547", "'" + t.Name + "." + name + "': property or indexer cannot have void type", file, property);
                             pt = TypeSym.ErrorType;
                         }
                         else pt = TypeNames.ResolveType(property.Type, scope);
@@ -805,7 +808,7 @@ public sealed class Declarer
                 // and what adds or removes a handler is an error that is not reported
                 case EventSyntax ev:
                     {
-                        if (TypeNames.Refusable(file)) _c.Refuse(Refusal.Syntax("EventDeclaration", Reason.Runtime), file, ev);
+                        if (TypeNames.Refusable(file)) _out.Refuse(Refusal.Syntax("EventDeclaration", Reason.Runtime), file, ev);
                         var et = TypeNames.ResolveType(ev.Type, scope);
                         var implemented = ev.Interface != null ? TypeNames.ResolveType(ev.Interface, scope) : null;
                         for (int k = 0; k < ev.Vars.Count; k++)
@@ -833,13 +836,13 @@ public sealed class Declarer
                         if (TypeNames.Refusable(file) && indexer.Interface == null)
                         {
                             bool inStruct = n.Kind == DeclKinds.Struct || n.Kind == DeclKinds.RecordStruct;
-                            _c.Refuse(Refusal.Syntax(inStruct ? "StructMember(IndexerDeclaration)" : "member: IndexerDeclaration", Reason.Semantic), file, indexer);
+                            _out.Refuse(Refusal.Syntax(inStruct ? "StructMember(IndexerDeclaration)" : "member: IndexerDeclaration", Reason.Semantic), file, indexer);
                         }
                         string name = ImplementedName(indexer.Interface, TypeFacts.IndexerName);
                         TypeSym it;
                         if (TypeNames.IsVoid(indexer.Type))
                         {
-                            _c.Error("CS0620", "Indexers cannot have void type", file, indexer);
+                            _out.Error("CS0620", "Indexers cannot have void type", file, indexer);
                             it = TypeSym.ErrorType;
                         }
                         else it = TypeNames.ResolveType(indexer.Type, scope);
@@ -920,7 +923,7 @@ public sealed class Declarer
                                 // An override inherits the base signature (including type argument constraints), so it is not compared here (override is outside the subset)
                                 if (other.Kind == SymKind.Method && other.Id == s.Id && (method.Mods & Mods.Override) == 0 && !(other.Decl != null && (other.Modifiers & Mods.Override) != 0))
                                 {
-                                    _c.Error("CS0111", "Type '" + t.Name + "' already defines a member called '" + s.Name + "' with the same parameter types", file, method);
+                                    _out.Error("CS0111", "Type '" + t.Name + "' already defines a member called '" + s.Name + "' with the same parameter types", file, method);
                                     break;
                                 }
                             }
@@ -941,7 +944,7 @@ public sealed class Declarer
                         CheckReadonlyPlacement(t, ctor, s);
                         if (s.IsStatic)
                         {
-                            _c.Refuse(Refusal.Syntax("StaticConstructor", Reason.Semantic), file, ctor);
+                            _out.Refuse(Refusal.Syntax("StaticConstructor", Reason.Semantic), file, ctor);
                             if (TypeNames.Refusable(file)) t.RefusedMembers.Add(s);
                             break;
                         }
@@ -949,7 +952,7 @@ public sealed class Declarer
                         {
                             if (other.Id == s.Id)
                             {
-                                _c.Error("CS0111", "Type '" + t.Name + "' already defines a member called '" + t.Name + "' with the same parameter types", file, ctor);
+                                _out.Error("CS0111", "Type '" + t.Name + "' already defines a member called '" + t.Name + "' with the same parameter types", file, ctor);
                                 break;
                             }
                         }
@@ -960,7 +963,7 @@ public sealed class Declarer
                 case DestructorSyntax destructor:
                     {
                         if (!TypeNames.Refusable(file)) break;
-                        _c.Refuse(Refusal.Syntax("DestructorDeclaration", Reason.Runtime), file, destructor);
+                        _out.Refuse(Refusal.Syntax("DestructorDeclaration", Reason.Runtime), file, destructor);
                         var s = new Symbol(SymKind.Method, "Finalize", TypeSym.VoidType);
                         s.Owner = t;
                         s.Decl = at;
@@ -1005,9 +1008,9 @@ public sealed class Declarer
         {
             var types = new List<string>();
             foreach (var p in s.Params!) types.Add(p.Type.Display());
-            _c.Error("CS0558", "User-defined operator '" + t.Name + ".operator " + m.Op + "(" + string.Join(", ", types) + ")' must be declared static and public", file, m);
+            _out.Error("CS0558", "User-defined operator '" + t.Name + ".operator " + m.Op + "(" + string.Join(", ", types) + ")' must be declared static and public", file, m);
         }
-        if (s.Type.Kind == TypeKind.Void) _c.Error("CS0590", "User-defined operators cannot return void", file, m);
+        if (s.Type.Kind == TypeKind.Void) _out.Error("CS0590", "User-defined operators cannot return void", file, m);
         bool takesOwner = false;
         foreach (var p in s.Params!)
         {
@@ -1016,12 +1019,12 @@ public sealed class Declarer
         // A conversion converts from or to the containing type (CS0556)
         if (IsConversion(m.Op))
         {
-            if (!takesOwner && !s.Type.IsError && TypeFacts.UnwrapNullable(s.Type).Decl != t) _c.Error("CS0556", "User-defined conversion must convert to or from the enclosing type", file, m);
+            if (!takesOwner && !s.Type.IsError && TypeFacts.UnwrapNullable(s.Type).Decl != t) _out.Error("CS0556", "User-defined conversion must convert to or from the enclosing type", file, m);
             return;
         }
         if (takesOwner) return;
-        if (s.Params!.Count == 1) _c.Error("CS0562", "The parameter of a unary operator must be the containing type", file, m);
-        else if (s.Params.Count == 2) _c.Error("CS0563", "One of the parameters of a binary operator must be the containing type", file, m);
+        if (s.Params!.Count == 1) _out.Error("CS0562", "The parameter of a unary operator must be the containing type", file, m);
+        else if (s.Params.Count == 2) _out.Error("CS0563", "One of the parameters of a binary operator must be the containing type", file, m);
     }
 
     // where T : class on each type parameter (bit 1 of its constraint flags)
@@ -1050,7 +1053,7 @@ public sealed class Declarer
         }
         var path = new List<int>();
         var done = new HashSet<int>();
-        for (int i = 0; i < typeParams.Count; i++) DropCircularConstraints(i, typeParams, result, methodParams, path, done, scope.File);
+        for (int i = 0; i < typeParams.Count; i++) DropCircularConstraints(i, typeParams, result, methodParams, path, done, _c.Syntax[scope.File]);
         return result;
     }
 
@@ -1068,7 +1071,7 @@ public sealed class Declarer
             {
                 if (path.Contains(c.Index))
                 {
-                    _c.Error("CS0454", "Circular constraint dependency involving '" + typeParams[c.Index].Name + "' and '" + typeParams[i].Name + "'", file, typeParams[c.Index]);
+                    _out.Error("CS0454", "Circular constraint dependency involving '" + typeParams[c.Index].Name + "' and '" + typeParams[i].Name + "'", file, typeParams[c.Index]);
                     continue;
                 }
                 DropCircularConstraints(c.Index, typeParams, constraints, methodParams, path, done, file);
@@ -1094,7 +1097,7 @@ public sealed class Declarer
             foreach (var bt in t.Interfaces)
             {
                 if (bt.Decl == null || !DependsOn(bt.Decl, t, new HashSet<TypeDeclSym>())) continue;
-                _c.Error("CS0529", "Inherited interface '" + bt.Display() + "' causes a cycle in the interface hierarchy of '" + t.SelfType().Display() + "'", t.Decl);
+                _out.Error("CS0529", "Inherited interface '" + bt.Display() + "' causes a cycle in the interface hierarchy of '" + t.SelfType().Display() + "'", t.Decl);
                 owners.Add(t);
                 cyclic.Add(bt);
             }
@@ -1131,7 +1134,7 @@ public sealed class Declarer
                 var ft = StructOf(m.Type);
                 if (ft != null && ReachesStruct(ft, t, new HashSet<TypeDeclSym>()))
                 {
-                    _c.Error("CS0523", "Struct member '" + t.Name + "." + m.Name + "' of type '" + m.Type.Display() + "' causes a cycle in the struct layout", m.Decl!.Value);
+                    _out.Error("CS0523", "Struct member '" + t.Name + "." + m.Name + "' of type '" + m.Type.Display() + "' causes a cycle in the struct layout", m.Decl!.Value);
                     break;
                 }
             }
@@ -1166,7 +1169,7 @@ public sealed class Declarer
     {
         var existing = t.Lookup(s.Name);
         if (existing != null)
-            _c.Error("CS0102", "The type '" + t.Name + "' already contains a definition for '" + s.Name + "'", file, at);
+            _out.Error("CS0102", "The type '" + t.Name + "' already contains a definition for '" + s.Name + "'", file, at);
     }
 
     // The parameters written on the declaration decl, which is written in scope.File
@@ -1187,10 +1190,10 @@ public sealed class Declarer
             ps.Decl = new DeclRef(decl.File, decl.Ordinal, i);
             ps.HasDefault = p.Default != null;
             // Runtime: IL has no managed references (an out parameter is a value the call returns)
-            if ((p.Mods & Mods.Ref) != 0) _c.Refuse(Refusal.Syntax("RefParameter", Reason.Runtime), scope.File, p);
-            if ((p.Mods & Mods.In) != 0) _c.Refuse(Refusal.Syntax("InParameter", Reason.Runtime), scope.File, p);
-            if ((p.Mods & Mods.Params) != 0) _c.Refuse(Refusal.Syntax("ParamsParameter", Reason.Semantic), scope.File, p);
-            if (TypeNames.Refusable(scope.File)) RefuseParameter(p, outAllowed, scope.File);
+            if ((p.Mods & Mods.Ref) != 0) _out.Refuse(Refusal.Syntax("RefParameter", Reason.Runtime), _c.Syntax[scope.File], p);
+            if ((p.Mods & Mods.In) != 0) _out.Refuse(Refusal.Syntax("InParameter", Reason.Runtime), _c.Syntax[scope.File], p);
+            if ((p.Mods & Mods.Params) != 0) _out.Refuse(Refusal.Syntax("ParamsParameter", Reason.Semantic), _c.Syntax[scope.File], p);
+            if (TypeNames.Refusable(_c.Syntax[scope.File])) RefuseParameter(p, outAllowed, _c.Syntax[scope.File]);
             result.Add(ps);
         }
         return result;
@@ -1234,7 +1237,7 @@ public sealed class Declarer
             if (!t.IsEnum)
             {
                 TypeDeclSym? same;
-                if (paths.TryGetValue(path, out same)) _c.Refuse(HostNameCollision(path, same.SelfType().FullDisplay()), t.Decl);
+                if (paths.TryGetValue(path, out same)) _out.Refuse(HostNameCollision(path, same.SelfType().FullDisplay()), t.Decl);
                 else paths[path] = t;
             }
             var layout = new Dictionary<string, Symbol>();
@@ -1254,7 +1257,7 @@ public sealed class Declarer
                     // Of one path, the same C symbol is the same text, refused by Claim
                     var symbol = Names.CHost(path + "." + text);
                     Symbol? other;
-                    if (symbols.TryGetValue(symbol, out other) && Names.HostPath(other.Owner!) != path) _c.Refuse(HostCSymbolCollision(symbol, MemberDisplay(other)), m.Decl!.Value);
+                    if (symbols.TryGetValue(symbol, out other) && Names.HostPath(other.Owner!) != path) _out.Refuse(HostCSymbolCollision(symbol, MemberDisplay(other)), m.Decl!.Value);
                     else symbols[symbol] = m;
                 }
             }
@@ -1270,7 +1273,7 @@ public sealed class Declarer
             texts[text] = m;
             return true;
         }
-        if (!(m.Kind == SymKind.Method && other.Kind == SymKind.Method && m.Name == other.Name)) _c.Refuse(HostNameCollision(text, MemberDisplay(other)), m.Decl!.Value);
+        if (!(m.Kind == SymKind.Method && other.Kind == SymKind.Method && m.Name == other.Name)) _out.Refuse(HostNameCollision(text, MemberDisplay(other)), m.Decl!.Value);
         return false;
     }
 

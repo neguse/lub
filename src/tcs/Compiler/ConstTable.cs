@@ -14,11 +14,11 @@ public sealed class ConstTable
     // or null for the default value of that type (`default`, `new S()`). A default that has no value has an error where it is written, and no entry
     private readonly Dictionary<ParamSym, ConstValue?> _defaults;
 
-    /// <summary>定数を求めたときの診断。</summary>
-    public readonly List<Diagnostic> Diagnostics;
+    /// <summary>定数を求めたときの診断 (位置は signature の token から)。</summary>
+    public readonly List<Remark> Diagnostics;
 
     // The constants pass holds values and diagnostics while it fills them: the table reads them as they are
-    public ConstTable(Dictionary<Symbol, ConstValue?> values, Dictionary<ParamSym, ConstValue?> defaults, List<Diagnostic> diagnostics)
+    public ConstTable(Dictionary<Symbol, ConstValue?> values, Dictionary<ParamSym, ConstValue?> defaults, List<Remark> diagnostics)
     {
         _values = values;
         _defaults = defaults;

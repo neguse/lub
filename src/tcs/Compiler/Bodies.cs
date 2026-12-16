@@ -23,8 +23,8 @@ public sealed class Bodies
     public TypeSym? TopLevelReturn;
     public SourceFile? TopLevelFile;
 
-    /// <summary>bind した site の body を、その site が何の body かで置く。</summary>
-    public void Add(BodyBind bound)
+    /// <summary>bind した site の body を、その site が何の body かで置く。files は compile の file。</summary>
+    public void Add(BodyBind bound, List<SourceFile> files)
     {
         var site = bound.Site;
         var m = site.Member;
@@ -49,7 +49,7 @@ public sealed class Bodies
             case SiteKind.TopLevel:
                 TopLevel = bound.Body;
                 TopLevelReturn = bound.Returns;
-                TopLevelFile = site.File!.Source;
+                TopLevelFile = files[site.File];
                 break;
         }
     }

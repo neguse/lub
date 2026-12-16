@@ -23,7 +23,7 @@ namespace Tcs;
 // judge of variables (Lvalues) makes. Any other receiver of a value type is a value, and the call runs on a copy of it (ValueSemantics.cs places the copies).
 // When each place is read is in Order.cs.
 
-// Positions. Pos is where the syntax a node was bound from starts, as a byte offset from the anchor of its body (BoundBody.Anchor: where the body starts),
+// Positions. Pos is where the syntax a node was bound from starts, as a byte offset from where its body starts (BoundBody.Start bytes from BoundBody.Where),
 // so a body that moves in its file keeps its tree. A node that no syntax was written for has BoundPos.None.
 public interface BoundExpr
 {
@@ -88,13 +88,14 @@ public sealed record EntryReference(Symbol Main, int Pos);
 
 // One body after binding: its bound tree, or null when it has something no bound node says (the binder reports the first such thing of each of its statements).
 // Temps is how many temporaries (`<bN>`) the binder made in it: a pass that makes more goes on from there.
-// The positions of its nodes are relative to Anchor, where the body starts in File (its block, its expression, its first statement)
+// The positions of its nodes are relative to where the body starts (its block, its expression, its first statement): Start bytes from Where, the anchor of what it was bound in
+// (the declaration of its member, the top-level statements, or for a constant of a signature its signature token), which the compile that reads the body finds in its parse
 public sealed class BoundBody
 {
     public BoundBlock? Block;
     public int Temps;
-    public readonly SourceFile? File;
-    public readonly int Anchor;
+    public readonly Anchor Where;
+    public readonly int Start;
     // What the binder writes when the bind ends (LocalFacts): the locals of the body itself in the order of their numbers (the parameters first),
     // every function value written in it, in the order they are written, and whether `this` of a struct is written inside an expression
     public List<LocalSym> Locals = new List<LocalSym>();
@@ -109,12 +110,12 @@ public sealed class BoundBody
     public ConstValue? Const;
     public List<Symbol>? Reads;
 
-    public BoundBody(BoundBlock? block, int temps, SourceFile? file, int anchor)
+    public BoundBody(BoundBlock? block, int temps, Anchor where, int start)
     {
         Block = block;
         Temps = temps;
-        File = file;
-        Anchor = anchor;
+        Where = where;
+        Start = start;
     }
 
     // The summary, made on the first ask
