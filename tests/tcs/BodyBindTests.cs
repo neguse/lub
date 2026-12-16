@@ -121,10 +121,10 @@ public class BodyBindTests
     }
 
     // The sites of the compile: the program's, those of the libraries it uses, those of the host
-    private static List<BodySite> Sites(Binder binder, Compilation c)
+    private static List<BodySite> Sites(Binder binder, HashSet<SourceFile> usedLibraries)
     {
         var sites = binder.ProgramSites();
-        sites.AddRange(binder.LibrarySites(c.UsedLibraries));
+        sites.AddRange(binder.LibrarySites(usedLibraries));
         sites.AddRange(binder.HostSites());
         return sites;
     }
@@ -132,21 +132,20 @@ public class BodyBindTests
     // What names a site in any compile of the same files: its kind, and the identity of its member or the file of its top-level statements
     private static string Key(BodySite site) => site.Kind + " " + (site.Member != null ? site.Member.Id!.Hash.Key() + " " + site.Member.Name : "file " + site.File);
 
-    // A binder of the same files that has bound no body: the files as parsed, declared again, and their constants worked out again
-    private static (Binder, Compilation) Fresh(Compilation compiled)
+    // A binder of the same files that has bound no body: the files as parsed, declared again in a symbol table of their own, and their constants worked out again
+    private static Binder Fresh(Compilation compiled)
     {
-        var c = new Compilation(new Identity());
-        foreach (var f in compiled.Syntax)
-        {
-            c.Files.Add(f.Source);
-            c.Syntax.Add(f);
-            if (compiled.UsedLibraries.Contains(f.Source)) c.UsedLibraries.Add(f.Source);
-        }
-        var declarer = new Declarer(c);
-        declarer.DeclareAll();
+        var symbols = new SymbolTable();
+        var types = new TypeTable();
+        types.Reset(symbols.TypesByFullName);
+        var c = new Compilation(new List<SyntaxFile>(compiled.Syntax), symbols, types, new Identity());
+        var reports = new CompileReports();
+        var declare = Reports.Of(c);
+        new Declarer(c, declare).DeclareAll();
+        reports.Add(c, declare.Taken());
         var bodies = new Bodies();
-        var consts = Session.Constants(c, declarer.TypeNames, bodies);
-        return (new Binder(c, declarer.TypeNames, consts, bodies.Defaults), c);
+        var consts = Session.Constants(c, bodies, reports);
+        return new Binder(c, consts, bodies.Defaults);
     }
 
     private static string Print(BodyBind bound)
@@ -214,10 +213,11 @@ public class BodyBindTests
     {
         var session = Compiled(program);
         var c = session.Declarations!;
+        var reported = session.Gathered!;
         var binder = session.Binder!;
-        var sites = Sites(binder, c);
+        var sites = Sites(binder, reported.UsedLibraries);
         Assert.True(sites.Count > 8, "sites: " + sites.Count);
-        int diags = c.Diags.Items.Count, uses = c.HostUses.Count, libraries = c.UsedLibraries.Count;
+        int diags = reported.Diags.Items.Count, uses = reported.HostUses.Count, libraries = reported.UsedLibraries.Count;
         var inOrder = new Dictionary<string, string>();
         foreach (var site in sites)
         {
@@ -228,16 +228,16 @@ public class BodyBindTests
             Assert.Equal(kept?.Block != null ? kept.Bound().Key() : null, bound.Body?.Block != null ? bound.Body.Bound().Key() : null);
         }
         // Binding wrote nothing of the compile
-        Assert.Equal(diags, c.Diags.Items.Count);
-        Assert.Equal(uses, c.HostUses.Count);
-        Assert.Equal(libraries, c.UsedLibraries.Count);
+        Assert.Equal(diags, reported.Diags.Items.Count);
+        Assert.Equal(uses, reported.HostUses.Count);
+        Assert.Equal(libraries, reported.UsedLibraries.Count);
         // In another order, and each site again
         foreach (var site in Shuffled(sites, 1168)) Assert.Equal(inOrder[Key(site)], Print(binder.Bind(site)));
         // Each site alone: a binder of the same files that has bound nothing before it
         foreach (var site in sites)
         {
-            var (fresh, declared) = Fresh(c);
-            var same = Sites(fresh, declared).Single(s => Key(s) == Key(site));
+            var fresh = Fresh(c);
+            var same = Sites(fresh, reported.UsedLibraries).Single(s => Key(s) == Key(site));
             Assert.Equal(inOrder[Key(site)], Print(fresh.Bind(same)));
         }
     }
@@ -262,8 +262,9 @@ public class BodyBindTests
         session.KeepDeclarations = true;
         Assert.True(session.Compile().Ok);
         var c = session.Declarations!;
+        var reported = session.Gathered!;
         var binder = session.Binder!;
-        var sites = Sites(binder, c);
+        var sites = Sites(binder, reported.UsedLibraries);
         Assert.True(sites.Count > 3000, "sites: " + sites.Count);
         var inOrder = new Dictionary<string, string>();
         foreach (var site in sites) inOrder[Key(site)] = Print(binder.Bind(site));
@@ -272,8 +273,8 @@ public class BodyBindTests
         foreach (var kind in sites.Select(s => s.Kind).Distinct().Order()) alone.Add(sites.Last(s => s.Kind == kind));
         foreach (var site in alone)
         {
-            var (fresh, declared) = Fresh(c);
-            var same = Sites(fresh, declared).Single(s => Key(s) == Key(site));
+            var fresh = Fresh(c);
+            var same = Sites(fresh, reported.UsedLibraries).Single(s => Key(s) == Key(site));
             Assert.Equal(inOrder[Key(site)], Print(fresh.Bind(same)));
         }
     }

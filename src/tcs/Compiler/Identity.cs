@@ -12,7 +12,8 @@ public sealed class Identity
 {
     // The format of the encoding that Hash hashes: change it when the encoding changes
     private const int Format = 1;
-    private readonly Dictionary<int, EntityId> _buckets = new Dictionary<int, EntityId>();
+    // The identities made so far, by the first word of their hash
+    private readonly Dictionary<int, List<EntityId>> _buckets = new Dictionary<int, List<EntityId>>();
     private static readonly List<ParamKey> None = new List<ParamKey>();
 
     /// <summary>namespace outer (global なら null) の中の namespace name。</summary>
@@ -71,15 +72,21 @@ public sealed class Identity
             h.Int((int)p.Mode);
         }
         var hash = h.Finish();
-        EntityId? head;
-        _buckets.TryGetValue(hash.A, out head);
-        for (var cur = head; cur != null; cur = cur.NextInBucket)
+        List<EntityId>? bucket;
+        if (_buckets.TryGetValue(hash.A, out bucket))
         {
-            if (cur.Kind == kind && cur.Owner == owner && cur.DeclaredName == name && cur.Arity == arity && SameParams(cur.Params, parameters)) return cur;
+            foreach (var cur in bucket)
+            {
+                if (cur.Kind == kind && cur.Owner == owner && cur.DeclaredName == name && cur.Arity == arity && SameParams(cur.Params, parameters)) return cur;
+            }
+        }
+        else
+        {
+            bucket = new List<EntityId>();
+            _buckets[hash.A] = bucket;
         }
         var id = new EntityId(kind, owner, name, arity, parameters.Count == 0 ? None : parameters, hash);
-        id.NextInBucket = head;
-        _buckets[hash.A] = id;
+        bucket.Add(id);
         return id;
     }
 

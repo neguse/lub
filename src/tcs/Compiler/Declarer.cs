@@ -14,11 +14,12 @@ public sealed class Declarer
     private readonly Dictionary<TypeDeclSym, List<TypePart>> _parts = new Dictionary<TypeDeclSym, List<TypePart>>();
     private Dictionary<string, string>? _aliases;
 
-    public Declarer(Compilation c)
+    // Declare reports into output, and fills the symbol table of c
+    public Declarer(Compilation c, Reports output)
     {
         _c = c;
-        _out = c.Reports;
-        TypeNames = new TypeNames(c);
+        _out = output;
+        TypeNames = new TypeNames(c, output);
     }
 
 
@@ -52,16 +53,16 @@ public sealed class Declarer
             _aliases = TypeNames.CollectAliases(file.Root.Usings, null);
             CollectMembers(i, file.Root.Members, 0, "", usings, levels, null);
         }
-        foreach (var t in _c.Types) DeclareHeader(t);
+        foreach (var t in _c.Symbols.Types) DeclareHeader(t);
         CheckInterfaceCycles();
-        foreach (var t in _c.Types) DeclareMembers(t);
-        foreach (var t in _c.Types) ImplementedConstraints(t);
-        foreach (var t in _c.Types) MarkPrivate(t);
-        foreach (var t in _c.Types) CheckReadonlyStruct(t);
-        foreach (var t in _c.Types) MarkImmutable(t);
+        foreach (var t in _c.Symbols.Types) DeclareMembers(t);
+        foreach (var t in _c.Symbols.Types) ImplementedConstraints(t);
+        foreach (var t in _c.Symbols.Types) MarkPrivate(t);
+        foreach (var t in _c.Symbols.Types) CheckReadonlyStruct(t);
+        foreach (var t in _c.Symbols.Types) MarkImmutable(t);
         CheckHostNames();
         CheckStructCycles();
-        foreach (var t in _c.Types)
+        foreach (var t in _c.Symbols.Types)
         {
             if (TypeNames.Refusable(_c.FileOf(t.Decl))) CheckImplementations(t);
         }
@@ -137,7 +138,7 @@ public sealed class Declarer
         foreach (var p in parts)
         {
             acc = acc == "" ? p : acc + "." + p;
-            _c.Namespaces.Add(acc);
+            _c.Symbols.Namespaces.Add(acc);
         }
     }
 
@@ -217,23 +218,20 @@ public sealed class Declarer
         t.IsReadonly = (n.Mods & Mods.Readonly) != 0;
         if ((n.Mods & Mods.Abstract) != 0 && (n.Mods & (Mods.Static | Mods.Sealed)) != 0) _out.Error("CS0418", "'" + n.Name + "': an abstract type cannot be sealed or static", file, n);
         t.IsRef = file.Source.IsRef;
-        t.Order = _c.Types.Count;
+        t.Order = _c.Symbols.Types.Count;
         if (n.TypeParams != null)
         {
             foreach (var tp in n.TypeParams) t.TypeParams.Add(tp.Name);
         }
-        string key = Compilation.DeclKey(file.Source, full, t.TypeParams.Count);
+        string key = SymbolTable.DeclKey(file.Source, full, t.TypeParams.Count);
         // Semantic: one type written in parts is not implemented. A later part still declares its members, nested types and bases in the type of its name
         if ((n.Mods & Mods.Partial) != 0) _out.Refuse(Refusal.Syntax("PartialTypeDeclaration", Reason.Semantic), file, n);
         TypeDeclSym? declared;
-        if (_c.TypesByFullName.TryGetValue(key, out declared))
+        if (_c.Symbols.TypesByFullName.TryGetValue(key, out declared))
         {
             if ((n.Mods & Mods.Partial) != 0)
             {
-                var part = new TypeScope(at.File, ns, usings);
-                part.UsingLevels = levels;
-                part.Type = declared;
-                part.Aliases = _aliases;
+                var part = new TypeScope(at.File, ns, usings, levels, declared, _aliases, null, null);
                 List<TypePart>? parts;
                 if (!_parts.TryGetValue(declared, out parts))
                 {
@@ -246,13 +244,10 @@ public sealed class Declarer
             else _out.Error("CS0101", "The namespace '" + ns + "' already contains a definition for '" + n.Name + "'", file, n);
             return;
         }
-        _c.TypesByFullName[key] = t;
-        _c.Types.Add(t);
+        _c.Symbols.TypesByFullName[key] = t;
+        _c.Symbols.Types.Add(t);
         if (outer != null) outer.Nested.Add(t);
-        var scope = new TypeScope(at.File, ns, usings);
-        scope.UsingLevels = levels;
-        scope.Type = t;
-        scope.Aliases = _aliases;
+        var scope = new TypeScope(at.File, ns, usings, levels, t, _aliases, null, null);
         TypeNames.Scope(t, scope);
         if (n.Attrs != null)
         {
@@ -906,10 +901,10 @@ public sealed class Declarer
                         if (s.Params.Count > 0 && s.Params[0].IsThis)
                         {
                             s.IsExtension = true;
-                            if (!_c.Extensions.TryGetValue(s.Name, out var list))
+                            if (!_c.Symbols.Extensions.TryGetValue(s.Name, out var list))
                             {
                                 list = new List<Symbol>();
-                                _c.Extensions[s.Name] = list;
+                                _c.Symbols.Extensions[s.Name] = list;
                             }
                             list.Add(s);
                         }
@@ -1091,7 +1086,7 @@ public sealed class Declarer
     {
         var owners = new List<TypeDeclSym>();
         var cyclic = new List<TypeSym>();
-        foreach (var t in _c.Types)
+        foreach (var t in _c.Symbols.Types)
         {
             if (!t.IsInterface) continue;
             foreach (var bt in t.Interfaces)
@@ -1125,7 +1120,7 @@ public sealed class Declarer
     // If a struct's instance fields (including auto property backing fields) contain the struct itself, the value size is undetermined (CS0523)
     private void CheckStructCycles()
     {
-        foreach (var t in _c.Types)
+        foreach (var t in _c.Symbols.Types)
         {
             if (!t.IsStruct) continue;
             foreach (var m in t.Members)
@@ -1230,7 +1225,7 @@ public sealed class Declarer
     {
         var paths = new Dictionary<string, TypeDeclSym>();
         var symbols = new Dictionary<string, Symbol>();
-        foreach (var t in _c.Types)
+        foreach (var t in _c.Symbols.Types)
         {
             if (!t.IsRef) continue;
             string path = Names.HostPath(t);

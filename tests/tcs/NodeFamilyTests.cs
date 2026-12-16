@@ -31,7 +31,7 @@ public class NodeFamilyTests
         return session;
     }
 
-    private static Symbol Method(Session c, string name) => c.Declarations!.Types.Single(t => t.Name == "P").Members.Single(m => m.Name == name);
+    private static Symbol Method(Session c, string name) => c.Declarations!.Symbols.Types.Single(t => t.Name == "P").Members.Single(m => m.Name == name);
 
     private static BoundBlock Body(Session c, string name) => c.Bodies!.Body(Method(c, name))!.Block!;
 

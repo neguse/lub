@@ -160,7 +160,7 @@ public sealed class Lookup
         string? bclKey = _names.BclTypeKey(name, TypeArgCount(e), _b.Scope!);
         if (bclKey != null) return new Found(RefKind.Type, _c.Interner.Bcl(bclKey));
         // namespace
-        if (_c.Namespaces.Contains(name) || name == "System" || name == "TinySystem") return new Found(RefKind.Namespace, TypeSym.ErrorType);
+        if (_c.Symbols.Namespaces.Contains(name) || name == "System" || name == "TinySystem") return new Found(RefKind.Namespace, TypeSym.ErrorType);
         // Every type inherits the members of object, which the subset leaves out
         if (_b.Type != null && e.TypeArgs == null && IsObjectMemberName(name))
         {
@@ -177,12 +177,12 @@ public sealed class Lookup
     private Found Rooted(NameSyntax e)
     {
         TypeDeclSym? t;
-        if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(e.Name, TypeArgCount(e)), out t) && t.Outer == null)
+        if (_c.Symbols.TypesByFullName.TryGetValue(SymbolTable.TypeKey(e.Name, TypeArgCount(e)), out t) && t.Outer == null)
         {
             _b.Out.UseLibrary(_b.File!, t);
             return new Found(RefKind.Type, _c.Interner.OfDecl(t, TypeArgsOf(e)));
         }
-        if (_c.Namespaces.Contains(e.Name) || e.Name == "System" || e.Name == "TinySystem") return new Found(RefKind.Namespace, TypeSym.ErrorType);
+        if (_c.Symbols.Namespaces.Contains(e.Name) || e.Name == "System" || e.Name == "TinySystem") return new Found(RefKind.Namespace, TypeSym.ErrorType);
         Error("CS0400", "The type or namespace name '" + e.Name + "' could not be found in the global namespace", e);
         return new Found(RefKind.Error, TypeSym.ErrorType);
     }
@@ -201,7 +201,7 @@ public sealed class Lookup
     private TypeDeclSym? TopLevelProgram()
     {
         TypeDeclSym? t;
-        if (!_c.TypesByFullName.TryGetValue("Program", out t) || (t.Modifiers & Mods.Partial) == 0 || t.IsRef || _c.File(t.Decl).IsLibrary) return null;
+        if (!_c.Symbols.TypesByFullName.TryGetValue("Program", out t) || (t.Modifiers & Mods.Partial) == 0 || t.IsRef || _c.File(t.Decl).IsLibrary) return null;
         return t;
     }
 
@@ -563,7 +563,7 @@ public sealed class Lookup
             return f;
         }
         // Extension methods, when one of them is visible here: C# finds them only through the namespaces in scope, and every library's are declared
-        if (!isStatic && _c.Extensions.TryGetValue(name, out var exts) && _b.Overloads.AnyVisibleExtension(exts)) return Group(exts, true);
+        if (!isStatic && _c.Symbols.Extensions.TryGetValue(name, out var exts) && _b.Overloads.AnyVisibleExtension(exts)) return Group(exts, true);
         if (rt.Kind == TypeKind.String && name == "Length")
         {
             Refuse(Refusal.Api("string.Length" + StringApiHint("Length"), Reason.Runtime), e);
@@ -581,7 +581,7 @@ public sealed class Lookup
     public Found InNamespace(ExprSyntax e, string ns, string name)
     {
         string full = ns + "." + name;
-        if (_c.TypesByFullName.TryGetValue(Compilation.TypeKey(full, TypeArgCount(e)), out var td))
+        if (_c.Symbols.TypesByFullName.TryGetValue(SymbolTable.TypeKey(full, TypeArgCount(e)), out var td))
         {
             // A qualified name (`TinySystem.Linq.Enumerable`) is how a program uses a library without importing it
             _b.Out.UseLibrary(_b.File!, td);

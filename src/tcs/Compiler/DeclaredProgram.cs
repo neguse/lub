@@ -3,20 +3,23 @@ using TinySystem.Text;
 
 namespace Tcs;
 
-// Declarations of the whole program
-public sealed class Compilation : DeclPlaces
+// The symbol table: what Declare makes of the signatures of the files of a compile, which nothing writes after Declare.
+// The session keeps it from one compile to the next while the signature text of every file is the same (Session), so it holds no parse and nothing a compile reports:
+// a declaration is a position (DeclRef) and a scope names its file by its index, which the compile that reads them resolves against its own parse (Compilation)
+public sealed class SymbolTable
 {
-    // The files of the compile, in their order (the order of the diagnostics), and the syntax of each (same order)
-    public List<SourceFile> Files = new List<SourceFile>();
-    public List<SyntaxFile> Syntax = new List<SyntaxFile>();
-    public Diagnostics Diags = new Diagnostics();
-    public List<TypeDeclSym> Types = new List<TypeDeclSym>();
-    // Every type of the compile is made once, here
-    public readonly TypeTable Interner;
-    // The identities of the entities (the session's)
-    public readonly Identity Ids;
+    // The types the program declares (its sources, --ref declarations and the libraries), in the order they are declared
+    public readonly List<TypeDeclSym> Types = new List<TypeDeclSym>();
     // The types the program declares, by full name and type parameter count (TypeKey: `Box` and `Box<T>` are two types)
-    public Dictionary<string, TypeDeclSym> TypesByFullName = new Dictionary<string, TypeDeclSym>();
+    public readonly Dictionary<string, TypeDeclSym> TypesByFullName = new Dictionary<string, TypeDeclSym>();
+    public readonly HashSet<string> Namespaces = new HashSet<string>();
+    // Extension methods of static classes (by name)
+    public readonly Dictionary<string, List<Symbol>> Extensions = new Dictionary<string, List<Symbol>>();
+    // The scope of each declared type, which the names written in it are resolved in (TypeNames), and of a member written in a later declaration of a partial type
+    public readonly Dictionary<TypeDeclSym, TypeScope> Scopes = new Dictionary<TypeDeclSym, TypeScope>();
+    public readonly Dictionary<Symbol, TypeScope> MemberScopes = new Dictionary<Symbol, TypeScope>();
+    // The global usings of all files (excluding aliases)
+    public readonly List<string> GlobalUsings = new List<string>();
 
     /// <summary>TypesByFullName の key: 名前と、generic なら type parameter の数 (`N.Box`1`)。</summary>
     public static string TypeKey(string full, int arity) => arity == 0 ? full : full + "`" + arity;
@@ -24,25 +27,28 @@ public sealed class Compilation : DeclPlaces
     // The key the type full declared in file has in TypesByFullName. The library's System.ValueTuple of each arity is the tuple of that many elements,
     // which tuple syntax names and a name does not (TypeTable.TupleKey)
     public static string DeclKey(SourceFile file, string full, int arity) => file.IsLibrary && full == "System.ValueTuple" ? TypeTable.TupleKey(arity) : TypeKey(full, arity);
+}
 
-    public HashSet<string> Namespaces = new HashSet<string>();
-    // Type resolution context per type declaration
-    // Extension methods of static classes (by name)
-    public Dictionary<string, List<Symbol>> Extensions = new Dictionary<string, List<Symbol>>();
-    // What the program names of the host (the types and members of --ref declarations): what Declare found, then what the bind of each body found, in the order of the bodies
-    public List<HostUse> HostUses = new List<HostUse>();
-    // The libraries the program uses: those a source of the program imports with a using, and those a name written in a source or a --ref declaration resolves into.
-    // Every library is declared, so that the symbol table does not depend on bodies; only these have their bodies bound and their declarations output.
-    // This is what the program's text and binding found, not a part of the symbol table
-    public readonly HashSet<SourceFile> UsedLibraries = new HashSet<SourceFile>();
-    // Where Declare and the constants pass report: the diagnostics, the uses of the host and the libraries, each position at its signature token. The bind of a body reports into its own (Reports.Of)
-    public readonly Reports Reports;
+// One compile's view of the program: the files as parsed for it, the symbol table of their signatures, and the session's tables of types and identities.
+// It resolves what the symbol table and the kept layers hold (DeclRef, Anchor) against this parse, and holds nothing a compile reports (the session does: CompileReports)
+public sealed class Compilation : DeclPlaces
+{
+    // The files of the compile, in their order (the order of the diagnostics), and the syntax of each (same order)
+    public readonly List<SourceFile> Files = new List<SourceFile>();
+    public readonly List<SyntaxFile> Syntax;
+    public readonly SymbolTable Symbols;
+    // Every type of the session is made once, here
+    public readonly TypeTable Interner;
+    // The identities of the entities (the session's)
+    public readonly Identity Ids;
 
-    public Compilation(Identity ids)
+    public Compilation(List<SyntaxFile> syntax, SymbolTable symbols, TypeTable interner, Identity ids)
     {
-        Interner = new TypeTable(TypesByFullName);
+        Syntax = syntax;
+        foreach (var f in syntax) Files.Add(f.Source);
+        Symbols = symbols;
+        Interner = interner;
         Ids = ids;
-        Reports = Reports.Of(this);
     }
 
     /// <summary>file が compile の何番目の file か。</summary>

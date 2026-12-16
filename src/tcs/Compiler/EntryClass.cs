@@ -9,11 +9,11 @@ public static class EntryClass
     public static TypeDeclSym? Resolve(Compilation c, string entry, List<string> errors)
     {
         TypeDeclSym? found = null;
-        if (c.TypesByFullName.TryGetValue(entry, out var byFull)) found = byFull;
+        if (c.Symbols.TypesByFullName.TryGetValue(entry, out var byFull)) found = byFull;
         if (found == null)
         {
             var candidates = new List<TypeDeclSym>();
-            foreach (var t in c.Types)
+            foreach (var t in c.Symbols.Types)
             {
                 if (t.Name == entry) candidates.Add(t);
             }

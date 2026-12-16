@@ -11,29 +11,27 @@ namespace Tcs;
 public sealed class Binder : ConstSource
 {
     private readonly Compilation _c;
-    private readonly TypeNames _names;
     private readonly ConstTable _consts;
     private readonly Dictionary<ParamSym, BoundBody> _defaults;
 
     /// <summary>program の body を bind する binder。読むのは Declare と定数の pass が作ったもの (defaults は default の値を bind した body) だけ。</summary>
-    public Binder(Compilation c, TypeNames names, ConstTable consts, Dictionary<ParamSym, BoundBody> defaults)
+    public Binder(Compilation c, ConstTable consts, Dictionary<ParamSym, BoundBody> defaults)
     {
         _c = c;
-        _names = names;
         _consts = consts;
         _defaults = defaults;
     }
 
     /// <summary>constants の pass (ConstantsPass)。報告は output に、below は Declare までの診断。</summary>
-    public static ConstTable Constants(Compilation c, TypeNames names, Bodies bodies, Reports output, List<Diagnostic> below) => ConstantsPass.Run(c, names, bodies, output, below);
+    public static ConstTable Constants(Compilation c, Bodies bodies, Reports output, List<Diagnostic> below) => ConstantsPass.Run(c, bodies, output, below);
 
     // ---- One body ----
 
     /// <summary>site を bind する。状態はこの bind のもので、結果 (BodyBind) のほかには何も書かない。</summary>
-    public BodyBind Bind(BodySite site) => new BodyBinder(new BinderState(_c, _names, this, Reports.Of(_c))).Bind(site);
+    public BodyBind Bind(BodySite site) => new BodyBinder(new BinderState(_c, this, Reports.Of(_c))).Bind(site);
 
     /// <summary>member m の body の中 (その型、その parameter が見える所) を bind する状態を返す。部品を 1 つずつ呼んで確かめるための入口。</summary>
-    public BinderState Enter(Symbol m) => new BodyBinder(new BinderState(_c, _names, this, Reports.Of(_c))).Enter(m);
+    public BinderState Enter(Symbol m) => new BodyBinder(new BinderState(_c, this, Reports.Of(_c))).Enter(m);
 
     // ---- The sites of the program ----
 
@@ -41,7 +39,7 @@ public sealed class Binder : ConstSource
     public List<BodySite> ProgramSites()
     {
         var sites = new List<BodySite>();
-        foreach (var t in _c.Types)
+        foreach (var t in _c.Symbols.Types)
         {
             if (t.IsRef || t.IsEnum || IsLibrary(t)) continue;
             TypeSites(t, sites);
@@ -57,7 +55,7 @@ public sealed class Binder : ConstSource
     public List<BodySite> LibrarySites(HashSet<SourceFile> used)
     {
         var sites = new List<BodySite>();
-        foreach (var t in _c.Types)
+        foreach (var t in _c.Symbols.Types)
         {
             if (!t.IsEnum && IsLibrary(t) && used.Contains(_c.File(t.Decl))) TypeSites(t, sites);
         }
@@ -68,7 +66,7 @@ public sealed class Binder : ConstSource
     public List<BodySite> HostSites()
     {
         var sites = new List<BodySite>();
-        foreach (var t in _c.Types)
+        foreach (var t in _c.Symbols.Types)
         {
             if (!t.IsRef || t.IsEnum) continue;
             foreach (var m in t.Members)

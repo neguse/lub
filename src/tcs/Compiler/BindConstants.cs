@@ -18,11 +18,11 @@ public sealed class ConstantsPass : ConstSource
     private readonly ConstTable _consts;
 
     // The pass reports into output, whose diagnostics are those of the table. bodies receives the bodies of the defaults and of the const fields (Bodies.Defaults, Bodies.Initials)
-    private ConstantsPass(Compilation c, TypeNames names, Bodies bodies, Reports output)
+    private ConstantsPass(Compilation c, Bodies bodies, Reports output)
     {
         _c = c;
         _consts = new ConstTable(_values, _defaults, output.Diags.Items);
-        _b = new BinderState(c, names, this, output);
+        _b = new BinderState(c, this, output);
         _bodies = new BodyBinder(_b);
         _out = bodies;
     }
@@ -31,9 +31,9 @@ public sealed class ConstantsPass : ConstSource
     /// constants の pass: program の const の field と enum の member と parameter の default (--ref の宣言と library のものも) の値を、signature の token だけから、
     /// どの body も bind する前に求める。報告は output に (表の診断は output の診断)。below は Declare までの診断で、断ったものを報告するかを決める。
     /// </summary>
-    public static ConstTable Run(Compilation c, TypeNames names, Bodies bodies, Reports output, List<Diagnostic> below)
+    public static ConstTable Run(Compilation c, Bodies bodies, Reports output, List<Diagnostic> below)
     {
-        var pass = new ConstantsPass(c, names, bodies, output);
+        var pass = new ConstantsPass(c, bodies, output);
         pass.BindConstants();
         var diags = new List<Diagnostic>(below);
         foreach (var d in output.Diags.Items) diags.Add(c.Shown(d));
@@ -44,12 +44,12 @@ public sealed class ConstantsPass : ConstSource
     private void BindConstants()
     {
         // The values of --ref enums too (a name of a member of one is not a constant, but the stringification name table uses the values)
-        foreach (var t in _c.Types)
+        foreach (var t in _c.Symbols.Types)
         {
             if (t.IsEnum) BindEnum(t);
         }
         // A const field whose value another one reads is worked out when it is read first
-        foreach (var t in _c.Types)
+        foreach (var t in _c.Symbols.Types)
         {
             if (t.IsEnum) continue;
             foreach (var m in t.Members)
@@ -57,7 +57,7 @@ public sealed class ConstantsPass : ConstSource
                 if (m.Kind == SymKind.Field && m.IsConst) ConstOfField(m);
             }
         }
-        foreach (var t in _c.Types)
+        foreach (var t in _c.Symbols.Types)
         {
             if (t.IsEnum) continue;
             foreach (var m in t.Members)

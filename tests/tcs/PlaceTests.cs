@@ -29,7 +29,7 @@ public class PlaceTests
         return session;
     }
 
-    private static BoundBlock Body(Session c, string type, string name) => c.Bodies!.Body(c.Declarations!.Types.Single(t => t.Name == type).Members.Single(m => m.Name == name))!.Block!;
+    private static BoundBlock Body(Session c, string type, string name) => c.Bodies!.Body(c.Declarations!.Symbols.Types.Single(t => t.Name == type).Members.Single(m => m.Name == name))!.Block!;
 
     private static List<object> Nodes(object root)
     {

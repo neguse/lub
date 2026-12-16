@@ -50,8 +50,6 @@ public sealed class EntityId
     public readonly List<ParamKey> Params;
     // H(Kind, Owner.Hash, Name, Arity, Params)
     public readonly Hash128 Hash;
-    // The next identity of the same Hash.A in the table
-    public EntityId? NextInBucket;
 
     public EntityId(EntityKind kind, EntityId? owner, string name, int arity, List<ParamKey> parameters, Hash128 hash)
     {

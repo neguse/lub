@@ -50,8 +50,8 @@ public enum TypeKind
     StaticRef,
 }
 
-// A type. Types are interned: a TypeTable makes each one once, and nothing changes a type after it is made (the caches below are filled on the first use).
-// The built-in types that have no parts (int, string, ...) are shared by every compile and have no table; every other type belongs to the table of its compile.
+// A type. Types are interned: a TypeTable makes each one once, with what it is (Canon) and its identity (Id), and nothing changes a type after it is made.
+// The built-in types that have no parts (int, string, ...) are shared by every compile and have no table; every other type belongs to the table of the session that made it.
 public sealed class TypeSym
 {
     // The table that made the type (null for the shared built-in types), and the type's number in it
@@ -76,18 +76,17 @@ public sealed class TypeSym
     // Whether a type parameter or an error type is somewhere in the type
     private readonly bool _hasTypeParam;
     private readonly bool _hasError;
-    // The next type of the same key hash in the table
-    public TypeSym? NextInBucket;
-    // The canonical type (Canon) and its identity (Id), made on the first use
-    private TypeSym? _canon;
-    private bool _hasId;
-    private Hash128 _id;
+    // Whether a closed instance (Assemble.cs) is somewhere in the type: such a type belongs to one compile (TypeTable.Forget)
+    private readonly bool _hasInstance;
+    // The canonical type (Canon) and its identity (Id)
+    private readonly TypeSym _canon;
+    private readonly Hash128 _id;
     // The annotated form of a shared type (the table keeps those of its own types)
     private TypeSym? _annotated;
 
-    // Only TypeTable and the shared types below make a TypeSym
+    // Only TypeTable and the shared types below make a TypeSym. canon is the canonical type when it is another type (TypeTable.CanonicalOf; null: this type is canonical)
     public TypeSym(TypeTable? table, int serial, TypeKind kind, string name, TypeDeclSym? decl, List<TypeSym>? args, TypeSym? ret, int index, bool isMethodParam,
-        bool isStructParam, List<string>? names, TypeSym? plain)
+        bool isStructParam, List<string>? names, TypeSym? plain, TypeSym? canon)
     {
         Table = table;
         Serial = serial;
@@ -104,52 +103,41 @@ public sealed class TypeSym
         _plain = plain;
         bool typeParam = kind == TypeKind.TypeParam;
         bool error = kind == TypeKind.Error;
+        bool instance = decl != null && decl.Open != null;
         if (args != null)
         {
             foreach (var a in args)
             {
                 if (a._hasTypeParam) typeParam = true;
                 if (a._hasError) error = true;
+                if (a._hasInstance) instance = true;
             }
         }
         if (ret != null)
         {
             if (ret._hasTypeParam) typeParam = true;
             if (ret._hasError) error = true;
+            if (ret._hasInstance) instance = true;
         }
         _hasTypeParam = typeParam;
         _hasError = error;
+        _hasInstance = instance;
+        _canon = plain != null ? plain.Canon : canon != null ? canon : this;
+        _id = _canon != this ? _canon.Id : TypeTable.IdOf(this);
     }
 
     // The type with the `?` annotation removed
     public TypeSym WithoutAnnotation() => _plain != null ? _plain : this;
 
-    // What the type is, whatever is written of it: two types are the same type exactly when their Canon is the same object (TypeTable.Canonical says which)
-    public TypeSym Canon
-    {
-        get
-        {
-            if (_canon == null) _canon = Table!.Canonical(this);
-            return _canon;
-        }
-    }
+    // What the type is, whatever is written of it: two types are the same type exactly when their Canon is the same object (TypeTable.CanonicalOf says which)
+    public TypeSym Canon => _canon;
 
     // The identity of the type, a hash of what it is (TypeTable.IdOf): two types have the same Id exactly when their Canon is the same object.
     // Within a compile, types are compared by Canon; Id is how they are compared across compiles and how an entity's identity names them
-    public Hash128 Id
-    {
-        get
-        {
-            var c = Canon;
-            if (c != this) return c.Id;
-            if (!_hasId)
-            {
-                _id = TypeTable.IdOf(this);
-                _hasId = true;
-            }
-            return _id;
-        }
-    }
+    public Hash128 Id => _id;
+
+    /// <summary>closed な instance (Assemble.cs) を含む型か: その compile だけの型。</summary>
+    public bool HasInstance => _hasInstance;
 
     // The type with the `?` annotation added
     public TypeSym WithAnnotation()
@@ -165,14 +153,9 @@ public sealed class TypeSym
     private static TypeSym Shared(TypeKind kind, string name)
     {
         _shared++;
-        var t = new TypeSym(null, _shared, kind, name, null, null, null, 0, false, false, null, null);
-        t._canon = t;
-        // Made here, once: compiles on other threads read the shared types
-        t._id = TypeTable.IdOf(t);
-        t._hasId = true;
+        var t = new TypeSym(null, _shared, kind, name, null, null, null, 0, false, false, null, null, null);
         _shared++;
-        t._annotated = new TypeSym(null, _shared, kind, name, null, null, null, 0, false, false, null, t);
-        t._annotated._canon = t;
+        t._annotated = new TypeSym(null, _shared, kind, name, null, null, null, 0, false, false, null, t, null);
         return t;
     }
 
@@ -383,13 +366,14 @@ public sealed class TypeSym
 }
 
 /// <summary>
-/// 型の intern の表。compile ごとに 1 つあり、symbol table (Compilation.Interner) が持つ。
+/// 型の intern の表。session が 1 つ持ち、その compile の全部が使う。
 /// 同じ形 (kind、名前、宣言、引数、注釈、tuple の要素名) の型には同じ object を返し、作った型を変えない。共有の組み込み型 (TypeSym.IntType など) は表に入らない。
+/// 型は、作った symbol table が変わるまで残る (Reset)。closed な instance を含む型はその compile だけのもので、次の compile の前に捨てる (Forget)。
 /// </summary>
 public sealed class TypeTable
 {
-    // The types made so far, by the hash of their key; the types of one hash are chained through TypeSym.NextInBucket
-    private readonly Dictionary<int, TypeSym> _buckets = new Dictionary<int, TypeSym>();
+    // The types made so far, by the hash of their key
+    private readonly Dictionary<int, List<TypeSym>> _buckets = new Dictionary<int, List<TypeSym>>();
     // The annotated form of each type that has one
     private readonly Dictionary<TypeSym, TypeSym> _annotated = new Dictionary<TypeSym, TypeSym>();
     // A number for each name that goes into a key hash
@@ -397,14 +381,64 @@ public sealed class TypeTable
     // A number for each declaration that goes into a key hash
     private readonly Dictionary<TypeDeclSym, int> _decls = new Dictionary<TypeDeclSym, int>();
     private int _serial = TypeSym.SharedCount;
-    // The types the program declares, by Compilation.TypeKey and TupleKey (where the library's System.ValueTuple of each arity is)
-    private readonly Dictionary<string, TypeDeclSym>? _declared;
-    // The members of the built-in types (Builtins.Catalog), made on the first lookup
-    public Dictionary<string, List<Symbol>>? Catalog;
+    // The numbers of the types Forget dropped, which the next types take (the numbers of the live types stay few: IlNames indexes by them)
+    private readonly List<int> _free = new List<int>();
+    // The types the program declares, by SymbolTable.TypeKey and TupleKey (where the library's System.ValueTuple of each arity is): those of the symbol table the types are of
+    private Dictionary<string, TypeDeclSym>? _declared;
+    // The members of the built-in types (Builtins.Catalog), made with the table
+    private Dictionary<string, List<Symbol>>? _catalog;
 
-    public TypeTable(Dictionary<string, TypeDeclSym>? declared)
+    /// <summary>組み込みの型の member (Builtins.Catalog)。</summary>
+    public Dictionary<string, List<Symbol>> Catalog => _catalog!;
+
+    /// <summary>
+    /// 表を、symbol table declared (宣言した型を TypesByFullName の key で引く表) の型の表にする: 作った型を全部捨て、組み込みの型の member を作る。
+    /// tuple は declared の System.ValueTuple の instance なので、前の symbol table の型は残せない。
+    /// </summary>
+    public void Reset(Dictionary<string, TypeDeclSym>? declared)
     {
+        _buckets.Clear();
+        _annotated.Clear();
+        _names.Clear();
+        _decls.Clear();
+        _free.Clear();
+        _serial = TypeSym.SharedCount;
         _declared = declared;
+        _catalog = Builtins.Catalog(this);
+    }
+
+    /// <summary>closed な instance を含む型 (前の compile の assemble が作ったもの) を捨てる。symbol table の型と、body の bind が作った型は残る。</summary>
+    public void Forget()
+    {
+        var keys = new List<int>();
+        foreach (var kv in _buckets) keys.Add(kv.Key);
+        foreach (var k in keys)
+        {
+            var kept = new List<TypeSym>();
+            foreach (var t in _buckets[k])
+            {
+                if (t.HasInstance) _free.Add(t.Serial);
+                else kept.Add(t);
+            }
+            if (kept.Count == 0) _buckets.Remove(k);
+            else _buckets[k] = kept;
+        }
+        var annotated = new List<TypeSym>();
+        foreach (var kv in _annotated)
+        {
+            if (kv.Key.HasInstance) annotated.Add(kv.Key);
+        }
+        foreach (var t in annotated)
+        {
+            _free.Add(_annotated[t].Serial);
+            _annotated.Remove(t);
+        }
+        var decls = new List<TypeDeclSym>();
+        foreach (var kv in _decls)
+        {
+            if (kv.Key.Open != null) decls.Add(kv.Key);
+        }
+        foreach (var d in decls) _decls.Remove(d);
     }
 
     /// <summary>
@@ -484,51 +518,52 @@ public sealed class TypeTable
     }
 
     /// <summary>
-    /// この表の型 t の canonical な型 (TypeSym.Canon)。型の同一性はここで決まる: `?` の注釈、tuple の要素名、struct 制約の印は型を変えない。
+    /// これから作る型 (kind、name、decl、args、ret、index、isMethodParam、isStructParam、names) の canonical な型 (TypeSym.Canon)。その型自身が canonical なら null。
+    /// 型の同一性はここで決まる: `?` の注釈、tuple の要素名、struct 制約の印は型を変えない。
     /// closed な instance (Assemble.cs) は generic と type argument の型、tuple は library の System.ValueTupleN の instance、error 型はどれも 1 つの error 型、
     /// 値でない型の名前はどれも 1 つの型である。type parameter は位置と名前で決まる。
     /// </summary>
-    public TypeSym Canonical(TypeSym t)
+    private TypeSym? CanonicalOf(TypeKind kind, string name, TypeDeclSym? decl, List<TypeSym>? args, TypeSym? ret, int index, bool isMethodParam, bool isStructParam,
+        List<string>? names)
     {
-        if (t.Annotated) return t.WithoutAnnotation().Canon;
-        switch (t.Kind)
+        switch (kind)
         {
             case TypeKind.Error:
                 return TypeSym.ErrorType;
             case TypeKind.StaticRef:
                 return TypeSym.StaticRefType;
             case TypeKind.TypeParam:
-                return t.IsStructParam ? TypeParam(t.Name, t.Index, t.IsMethodParam, false) : t;
+                return isStructParam ? TypeParam(name, index, isMethodParam, false) : null;
             case TypeKind.Tuple:
                 {
-                    var vt = TupleDecl(t.Args!.Count);
-                    if (vt != null) return OfDecl(vt, t.Args).Canon;
+                    var vt = TupleDecl(args!.Count);
+                    if (vt != null) return OfDecl(vt, args).Canon;
                     break;
                 }
             case TypeKind.Class:
             case TypeKind.Struct:
             case TypeKind.Interface:
             case TypeKind.Enum:
-                if (t.Decl != null && t.Decl.Open != null) return OfDecl(t.Decl.Open, t.Decl.OpenArgs).Canon;
-                if (t.Args != null && t.Args.Count == 0) return Make(t.Kind, t.Name, t.Decl, null, null, 0, false, false, null).Canon;
+                if (decl != null && decl.Open != null) return OfDecl(decl.Open, decl.OpenArgs).Canon;
+                if (args != null && args.Count == 0) return Make(kind, name, decl, null, null, 0, false, false, null).Canon;
                 break;
         }
-        List<TypeSym>? args = t.Args;
-        if (t.Args != null)
+        List<TypeSym>? canonArgs = args;
+        if (args != null)
         {
-            foreach (var a in t.Args)
+            foreach (var a in args)
             {
-                if (a.Canon != a) args = null;
+                if (a.Canon != a) canonArgs = null;
             }
-            if (args == null)
+            if (canonArgs == null)
             {
-                args = new List<TypeSym>();
-                foreach (var a in t.Args) args.Add(a.Canon);
+                canonArgs = new List<TypeSym>();
+                foreach (var a in args) canonArgs.Add(a.Canon);
             }
         }
-        var ret = t.Ret != null ? t.Ret.Canon : null;
-        if (args == t.Args && ret == t.Ret && t.Names == null) return t;
-        return Make(t.Kind, t.Name, t.Decl, args, ret, t.Index, t.IsMethodParam, false, null);
+        var canonRet = ret != null ? ret.Canon : null;
+        if (canonArgs == args && canonRet == ret && names == null) return null;
+        return Make(kind, name, decl, canonArgs, canonRet, index, isMethodParam, false, null);
     }
 
     public TypeSym OfDecl(TypeDeclSym decl, List<TypeSym>? args)
@@ -589,10 +624,22 @@ public sealed class TypeTable
         if (t.Annotated || t.Table != this) return t.WithAnnotation();
         TypeSym? found;
         if (_annotated.TryGetValue(t, out found)) return found;
-        _serial++;
-        var r = new TypeSym(this, _serial, t.Kind, t.Name, t.Decl, t.Args, t.Ret, t.Index, t.IsMethodParam, t.IsStructParam, t.Names, t);
+        var r = new TypeSym(this, NextSerial(), t.Kind, t.Name, t.Decl, t.Args, t.Ret, t.Index, t.IsMethodParam, t.IsStructParam, t.Names, t, null);
         _annotated[t] = r;
         return r;
+    }
+
+    // The number of the next type: one Forget freed, else a new one
+    private int NextSerial()
+    {
+        if (_free.Count > 0)
+        {
+            int n = _free[_free.Count - 1];
+            _free.RemoveAt(_free.Count - 1);
+            return n;
+        }
+        _serial++;
+        return _serial;
     }
 
     private TypeSym Make(TypeKind kind, string name, TypeDeclSym? decl, List<TypeSym>? args, TypeSym? ret, int index, bool isMethodParam, bool isStructParam, List<string>? names)
@@ -612,17 +659,23 @@ public sealed class TypeTable
         {
             foreach (var n in names) h = h * 31 + NameNumber(n);
         }
-        TypeSym? head;
-        _buckets.TryGetValue(h, out head);
-        for (var cur = head; cur != null; cur = cur.NextInBucket)
+        List<TypeSym>? bucket;
+        if (_buckets.TryGetValue(h, out bucket))
         {
-            if (cur.Kind == kind && cur.Decl == decl && cur.Ret == ret && cur.Index == index && cur.IsMethodParam == isMethodParam && cur.IsStructParam == isStructParam
-                && cur.Name == name && SameList(cur.Args, args) && SameNames(cur.Names, names)) return cur;
+            foreach (var cur in bucket)
+            {
+                if (cur.Kind == kind && cur.Decl == decl && cur.Ret == ret && cur.Index == index && cur.IsMethodParam == isMethodParam && cur.IsStructParam == isStructParam
+                    && cur.Name == name && SameList(cur.Args, args) && SameNames(cur.Names, names)) return cur;
+            }
         }
-        _serial++;
-        var t = new TypeSym(this, _serial, kind, name, decl, args, ret, index, isMethodParam, isStructParam, names, null);
-        t.NextInBucket = head;
-        _buckets[h] = t;
+        else
+        {
+            bucket = new List<TypeSym>();
+            _buckets[h] = bucket;
+        }
+        var canon = CanonicalOf(kind, name, decl, args, ret, index, isMethodParam, isStructParam, names);
+        var t = new TypeSym(this, NextSerial(), kind, name, decl, args, ret, index, isMethodParam, isStructParam, names, null, canon);
+        bucket.Add(t);
         return t;
     }
 
@@ -735,6 +788,29 @@ public sealed class ParamSym
         Name = name;
         Type = type;
     }
+
+    /// <summary>open を閉じた parameter (Assemble.cs): 型は type で、ほかは open のもの。</summary>
+    public ParamSym(ParamSym open, TypeSym type)
+    {
+        Name = open.Name;
+        Type = type;
+        IsOut = open.IsOut;
+        IsByRef = open.IsByRef;
+        Decl = open.Decl;
+        HasDefault = open.HasDefault;
+        IsThis = open.IsThis;
+    }
+}
+
+// What closes the parts of a generic type for one of its closed instances (Assemble.cs's Instances). The constructor of the instance asks it for each part,
+// so a closed instance is made whole and nothing writes it after
+public interface Closer
+{
+    // The instance id is the type closed: a part that names the instance finds it from here on
+    void Made(EntityId id, TypeDeclSym closed);
+    TypeSym Apply(TypeSym t, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs);
+    ParamSym Param(ParamSym p, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs);
+    Symbol Member(Symbol m, TypeDeclSym owner, string name, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs);
 }
 
 // Member symbol (field / property / method / ctor / enum member). Built-ins have Builtin
@@ -809,20 +885,6 @@ public sealed class Symbol
     // A property whose set accessor is written before its get accessor
     public bool SetterFirst;
 
-    /// <summary>from を閉じた member の symbol に、from の宣言とそれが言うことを写す。</summary>
-    public void DeclaredAs(Symbol from)
-    {
-        Decl = from.Decl;
-        Modifiers = from.Modifiers;
-        Operator = from.Operator;
-        HasBody = from.HasBody;
-        IsPositional = from.IsPositional;
-        IsPrivate = from.IsPrivate;
-        IsBodiless = from.IsBodiless;
-        IsExpressionBodied = from.IsExpressionBodied;
-        SetterFirst = from.SetterFirst;
-    }
-
     public Symbol(SymKind kind, string name, TypeSym type)
     {
         Kind = kind;
@@ -830,14 +892,49 @@ public sealed class Symbol
         Type = type;
     }
 
-    /// <summary>open を閉じた member の symbol (Assemble.cs が作る)。methodArgs は closed な generic method の type argument (型の member なら null)。</summary>
-    public Symbol(SymKind kind, string name, TypeSym type, Symbol open, List<TypeSym>? methodArgs)
+    /// <summary>
+    /// open を閉じた member の symbol (Assemble.cs が作る): owner の member で、名前 name、型 type、identity id、parameter は parameters。
+    /// methodArgs は closed な generic method の type argument (型の member なら null)。constraints は、generic なままの method の閉じた制約 (null: generic でない)。
+    /// 宣言とそれが言うこと (修飾子、accessor、組み込みの member であること) は open のもの。
+    /// </summary>
+    public Symbol(Symbol open, TypeDeclSym owner, string name, TypeSym type, EntityId id, List<ParamSym>? parameters, List<TypeSym>? methodArgs,
+        List<List<TypeSym>>? constraints)
     {
-        Kind = kind;
+        Kind = open.Kind;
         Name = name;
         Type = type;
         Open = open;
         MethodArgs = methodArgs;
+        Id = id;
+        Owner = owner;
+        IsStatic = open.IsStatic;
+        Params = parameters;
+        Decl = open.Decl;
+        Modifiers = open.Modifiers;
+        Operator = open.Operator;
+        HasBody = open.HasBody;
+        IsPositional = open.IsPositional;
+        IsPrivate = open.IsPrivate;
+        IsBodiless = open.IsBodiless;
+        IsExpressionBodied = open.IsExpressionBodied;
+        SetterFirst = open.SetterFirst;
+        IsConst = open.IsConst;
+        HasGetter = open.HasGetter;
+        HasSetter = open.HasSetter;
+        IsAuto = open.IsAuto;
+        IsInit = open.IsInit;
+        IsReadonly = open.IsReadonly;
+        Builtin = open.Builtin;
+        BuiltinOwner = open.BuiltinOwner;
+        IsExtension = open.IsExtension;
+        TypeRef = open.TypeRef;
+        // A generic method of a generic type stays generic in the closed type: it is closed where a call names its own type arguments
+        if (open.TypeParams != null && methodArgs == null)
+        {
+            TypeParams = open.TypeParams;
+            TypeParamClass = open.TypeParamClass;
+            TypeParamConstraints = constraints;
+        }
     }
 
     public int ParamCount => Params == null ? 0 : Params.Count;
@@ -939,14 +1036,14 @@ public sealed class TypeDeclSym
 
     /// <summary>
     /// この generic な型を args (closed な型) で閉じた型の symbol を作る (Assemble.cs)。宣言と、宣言が言うこと (外側の型、static、順、immutable) はこの型のもので、
-    /// member と interface は作った後に assemble が閉じて入れる。
+    /// interface、record の parameter、member と constructor は closer が閉じる。作った後は誰も書かない。
     /// </summary>
-    public TypeDeclSym Close(EntityId id, string name, string fullName, List<TypeSym> args)
+    public TypeDeclSym Close(EntityId id, string name, string fullName, List<TypeSym> args, Closer closer)
     {
-        return new TypeDeclSym(this, id, name, fullName, args);
+        return new TypeDeclSym(this, id, name, fullName, args, closer);
     }
 
-    private TypeDeclSym(TypeDeclSym open, EntityId id, string name, string fullName, List<TypeSym> args)
+    private TypeDeclSym(TypeDeclSym open, EntityId id, string name, string fullName, List<TypeSym> args, Closer closer)
     {
         Table = open.Table;
         Id = id;
@@ -964,6 +1061,15 @@ public sealed class TypeDeclSym
         Open = open;
         OpenArgs = args;
         Closed = Table.OfDecl(this, null);
+        closer.Made(id, this);
+        foreach (var i in open.Interfaces) Interfaces.Add(closer.Apply(i, args, null));
+        if (open.RecordParams != null)
+        {
+            RecordParams = new List<ParamSym>();
+            foreach (var p in open.RecordParams) RecordParams.Add(closer.Param(p, args, null));
+        }
+        foreach (var m in open.Members) AddMember(closer.Member(m, this, m.Name, args, null));
+        foreach (var c in open.Ctors) AddCtor(closer.Member(c, this, name, args, null));
     }
 
     public bool IsRecord => DeclKind == TypeDeclKind.RecordClass || DeclKind == TypeDeclKind.RecordStruct;

@@ -38,7 +38,7 @@ public class BodySummaryTests
         return session;
     }
 
-    private static BoundBody Body(Session c, string name) => c.Bodies!.Body(c.Declarations!.Types.Single(t => t.Name == "P").Members.Single(m => m.Name == name))!;
+    private static BoundBody Body(Session c, string name) => c.Bodies!.Body(c.Declarations!.Symbols.Types.Single(t => t.Name == "P").Members.Single(m => m.Name == name))!;
 
     private static List<Type> Kinds(BoundBody body) => body.Summary()!.Uses.Select(u => u.GetType()).Distinct().ToList();
 
