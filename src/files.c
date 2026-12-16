@@ -43,6 +43,15 @@ void files_normalize(const char *in, char *out, size_t cap) {
     SDL_strlcpy(out, ".", cap);
 }
 
+bool files_climbs(const char *path) {
+  if (is_absolute(path))
+    return false;
+  char norm[FILES_PATH_MAX];
+  files_normalize(path, norm, sizeof(norm));
+  // What is left of a normalized path that climbs starts with ".."
+  return norm[0] == '.' && norm[1] == '.' && (norm[2] == '/' || !norm[2]);
+}
+
 void files_from_cwd(const char *arg, char *out, size_t cap) {
   char joined[FILES_PATH_MAX * 2];
   char *cwd = is_absolute(arg) ? NULL : SDL_GetCurrentDirectory();
@@ -608,6 +617,13 @@ static const FileSource *resolve(const FileSource *root, const char *path,
     if (err)
       SDL_snprintf(err->text, sizeof(err->text),
                    "%s is relative, and there is no project to resolve it in",
+                   path);
+    return NULL;
+  }
+  if (files_climbs(path)) {
+    if (err)
+      SDL_snprintf(err->text, sizeof(err->text),
+                   "%s is outside the project: a path cannot go above its root",
                    path);
     return NULL;
   }

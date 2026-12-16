@@ -8,7 +8,6 @@
 // That project is copied to a per-gist key and is not written to the regular project.
 // Opening with #sample=<sample name> makes the lub sample (samples/<name>) the project ("サンプル" in the menu).
 // A game reads files by paths relative to its project directory (lub opens the module lider builds in <project>/.lub/ with that directory as its root).
-// Samples also read samples/data/ (../data/ from a sample), so a sample is placed at samples/<name> under HOME, which has the layout of the lub root.
 // That project is also copied to a per-sample key.
 import { unzipSync, zipSync } from "fflate";
 import { initSlang } from "../lib/slang-bridge";
@@ -58,9 +57,8 @@ function sampleKeys(name: string): Keys {
   return { project: `sample:${name}`, drafts: `sample:${name}:drafts` };
 }
 
-// sample-assets.json: per-sample data (samples) and .cs (sources), entry class (entries), and data shared by all samples (shared). Paths are from the lub root
+// sample-assets.json: per-sample data (samples) and .cs (sources), and entry class (entries). Paths are from the lub root
 type SampleList = {
-  shared: string[];
   samples: Record<string, string[]>;
   sources: Record<string, string[]>;
   entries: Record<string, string>;
@@ -97,20 +95,6 @@ async function fetchSample(name: string): Promise<Files> {
     [...list.sources[name], ...list.samples[name]].map(
       async (p): Promise<[string, Uint8Array]> => [
         p.slice(prefix.length),
-        await fetchBytes(BASE + p),
-      ],
-    ),
-  );
-  return new Map(got);
-}
-
-// Files shared by all samples (samples/data). Paths are from the lub root
-async function fetchShared(): Promise<Files> {
-  const list = await fetchSampleList();
-  const got = await Promise.all(
-    list.shared.map(
-      async (p): Promise<[string, Uint8Array]> => [
-        p,
         await fetchBytes(BASE + p),
       ],
     ),
@@ -664,24 +648,22 @@ async function main() {
   bindTools(() => m, keys, gist, sample);
   say("読み込み中...");
   const paths = await fetchList();
-  const [all, lider, adapter, saved, drafts, shared, entries] =
-    await Promise.all([
-      fetchTree(paths),
-      fetchBytes(LIDER_MODULE_URL),
-      (navigator as any).gpu.requestAdapter(),
-      // For gists and samples, start from the original if there is no copy
-      loadFiles(keys.project).then(
-        (p) =>
-          p ??
-          (sample ? fetchSample(sample) : gist ? fetchGist(gist) : undefined),
-      ),
-      loadFiles(keys.drafts),
-      sample ? fetchShared() : new Map<string, Uint8Array>(),
-      sample
-        ? fetchSampleList().then((l) => l.entries)
-        : ({} as Record<string, string>),
-      initSlang(),
-    ]);
+  const [all, lider, adapter, saved, drafts, entries] = await Promise.all([
+    fetchTree(paths),
+    fetchBytes(LIDER_MODULE_URL),
+    (navigator as any).gpu.requestAdapter(),
+    // For gists and samples, start from the original if there is no copy
+    loadFiles(keys.project).then(
+      (p) =>
+        p ??
+        (sample ? fetchSample(sample) : gist ? fetchGist(gist) : undefined),
+    ),
+    loadFiles(keys.drafts),
+    sample
+      ? fetchSampleList().then((l) => l.entries)
+      : ({} as Record<string, string>),
+    initSlang(),
+  ]);
   if (!adapter) fail("WebGPU の adapter を取れません");
   const device = await adapter.requestDevice({
     requiredFeatures: ["depth32float-stencil8", "float32-filterable"].filter(
@@ -725,7 +707,6 @@ async function main() {
     device,
     new Map([
       ...home,
-      ...shared,
       ...projectPaths(project),
       ...[...(drafts ?? [])].map(
         ([p, b]) => [`${DRAFTS_DIR}/${p}`, b] as [string, Uint8Array],

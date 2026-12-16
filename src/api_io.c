@@ -445,7 +445,8 @@ static IoEntry *io_refresh(App *app, LubStr path_s, IoKind kind, IoResult *r) {
   }
   FileStat st;
   if (!files_stat(root, file, &st) || st.kind != FILE_REGULAR) {
-    io_result(r, LUB_IO_STATUS_ERROR, 0, "missing");
+    io_result(r, LUB_IO_STATUS_ERROR, 0,
+              files_climbs(file) ? "outside the project" : "missing");
     return NULL;
   }
   if (e->parsed_ok && e->stamp == st.version) {
@@ -698,7 +699,7 @@ LubStatus lub_io_remove(LubContext *ctx, LubStr path, LubStr *error,
   FileError err;
   FileStat st;
   if (io_where(app, path, &root, file, sizeof(file), &err)) {
-    if (!files_stat(root, file, &st))
+    if (!files_stat(root, file, &st) && !files_climbs(file))
       SDL_snprintf(err.text, sizeof(err.text), "%s does not exist", file);
     else if (files_remove(root, file, &err)) {
       *out = true;

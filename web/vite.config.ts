@@ -15,7 +15,6 @@ const ARTIFACT_DIRS = new Set(["bin", "obj", ".lub"]);
 // Inventory of sample files (sample-assets.json).
 // The runtime's Io reads only files in MEMFS, so the player page (player/main.ts) and the entry page that opens samples (lider/main.ts) place them into MEMFS before startup.
 //   samples: data under samples/<name>/** that a sample may read (excluding .cs and .csproj)
-//   shared: samples/data/** read by all samples
 //   sources: the sample's .cs (opened as a project by the entry page)
 //   entries: the sample's entry class (basename of <Entry>.csproj)
 function listFiles(
@@ -42,15 +41,14 @@ function sampleAssets(): string {
   const sources: Record<string, string[]> = {};
   const entries: Record<string, string> = {};
   for (const e of readdirSync(root, { withFileTypes: true })) {
-    if (!e.isDirectory() || e.name === "data") continue;
+    if (!e.isDirectory()) continue;
     const dir = resolve(root, e.name);
     samples[e.name] = listFiles(dir, `samples/${e.name}`, isAsset, []);
     sources[e.name] = listFiles(dir, `samples/${e.name}`, isSource, []);
     const proj = readdirSync(dir).find((f) => f.endsWith(".csproj"));
     if (proj) entries[e.name] = proj.slice(0, -".csproj".length);
   }
-  const shared = listFiles(resolve(root, "data"), "samples/data", isAsset, []);
-  return JSON.stringify({ shared, samples, sources, entries });
+  return JSON.stringify({ samples, sources, entries });
 }
 
 // Files the entry page (index.html; lider/main.ts) places in MEMFS (paths from lider/).

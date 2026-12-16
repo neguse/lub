@@ -119,7 +119,7 @@ function writeFileEnsureDir(
   FS.writeFile(path, content);
 }
 
-type SampleAssets = { shared: string[]; samples: Record<string, string[]> };
+type SampleAssets = { samples: Record<string, string[]> };
 
 // Fetches the sample files listed in sample-assets.json (vite.config.ts).
 // Files that cannot be fetched are skipped and loading continues (the runtime returns missing when they are read).
@@ -134,7 +134,7 @@ async function fetchAssets(entry: string): Promise<[string, Uint8Array][]> {
     console.error("[player] sample-assets.json:", e?.message ?? e);
     return [];
   }
-  const paths = [...(list.samples[entry] ?? []), ...list.shared];
+  const paths = list.samples[entry] ?? [];
   const got = await Promise.all(
     paths.map(async (p): Promise<[string, Uint8Array] | null> => {
       try {

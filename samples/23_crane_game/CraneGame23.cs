@@ -1044,7 +1044,7 @@ public static class CraneGame23
 
     static void DrawHud()
     {
-        const string fontPath = "../data/fonts/MPLUS1p-subset.ttf";
+        const string fontPath = "data/fonts/MPLUS1p-subset.ttf";
         Io.LoadBytes(fontPath, out var bytes, out _, out _, out _);
         if (bytes == null) return;
         hud ??= new SpriteBatch("crane_hud", screenW, screenH);

@@ -16,7 +16,7 @@ public static class Child
     public static void OnFrame(float dt)
     {
         sb ??= new SpriteBatch("alloc_sb", 64, 64);
-        text ??= new Text("alloc_text", System.Environment.GetEnvironmentVariable("LUB_REPO") + "/samples/data/fonts/MPLUS1p-subset.ttf", 16);
+        text ??= new Text("alloc_text", System.Environment.GetEnvironmentVariable("LUB_REPO") + "/tests/cs/data/fonts/MPLUS1p-subset.ttf", 16);
         Keep = new int[8];
         Tint = Color.Rgb(1, 0.5f, 0.25f);
         Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex });
