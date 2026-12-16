@@ -292,6 +292,22 @@ jobs:
         shell: bash
         run: git submodule update --init --depth 1 --jobs 8 third_party/SDL third_party/box2d third_party/box3d third_party/openxr
 
+      # setup-vulkan-sdk unpacks ninja with unzip when its cache misses (a new SDK version), and the shell it runs has no unzip on its PATH.
+      # A script named unzip, for the one form it uses (unzip -d <dir> <zip>), unpacks with the tar of Windows, which reads zip.
+      - name: Provide unzip for the Vulkan SDK setup
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/unzip-bin"
+          cat > "$RUNNER_TEMP/unzip-bin/unzip" <<'EOF'
+          #!/bin/bash
+          set -e
+          [ "$1" = -d ] && [ $# = 3 ] || { echo "unzip: only -d <dir> <zip> is provided" >&2; exit 2; }
+          mkdir -p "$2"
+          "$SYSTEMROOT/System32/tar.exe" -xf "$3" -C "$2"
+          EOF
+          chmod +x "$RUNNER_TEMP/unzip-bin/unzip"
+          cygpath -w "$RUNNER_TEMP/unzip-bin" >> "$GITHUB_PATH"
+
       # Building backend_vulkan.c requires the Vulkan headers + loader (vulkan-1.lib).
       # The runner has no Vulkan SDK, so only the needed components are built from the Khronos repositories (VULKAN_SDK env is set so find_package(Vulkan) picks them up).
       - name: Install Vulkan SDK components (headers + loader)
