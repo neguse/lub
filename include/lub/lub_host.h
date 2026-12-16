@@ -54,8 +54,13 @@ typedef struct LubHostOpts {
   LubStr root;
   // Lines "<prefix>=<dir>" (--mount): each gives a prefix of the game's paths
   // a directory of this machine, in place of what it has (cs-lib: the pack
-  // embedded in lub). len 0 = none.
+  // embedded in lub, a declared mount: the directory lub chooses for its kind).
+  // len 0 = none.
   LubStr mounts;
+  // The .csproj whose <LubMount> items declare the game's mounts, and whose
+  // name is the game's (AppData goes under it). len 0 = none: the mounts are
+  // cs-lib and those of mounts.
+  LubStr project;
 } LubHostOpts;
 
 // Initializes SDL and the runtime and creates a context.

@@ -85,7 +85,7 @@ LubStatus lub_app_use(LubContext *ctx, LubStr key, LubStr module, LubStr entry,
                         (int)sizeof(want.module) - 1);
   // The module is a path of the game; the player opens it where it really is
   // (src/files.h)
-  if (!files_real_path(&app->root, module_path, want.module,
+  if (!files_real_path(&app->view, module_path, want.module,
                        sizeof(want.module)))
     return lub_api_fail(app, "app_use: %s is not a file of this machine",
                         module_path);
@@ -124,10 +124,11 @@ LubStatus lub_app_use(LubContext *ctx, LubStr key, LubStr module, LubStr entry,
       return lub_api_fail(app, "app_use: out of memory");
     }
     want.app->opened_by = app;
-    // The opened app's relative paths go to its own project
+    // The opened app's relative paths go to its own project, and of the mounts
+    // it has cs-lib only
     char root[FILES_PATH_MAX];
     files_project_dir(want.module, root, sizeof(root));
-    files_host(&want.app->root, root);
+    files_view(&want.app->view, root, true);
     want.handle = ++s->next_handle;
     o = &s->e[s->n++];
     *o = want;
@@ -382,7 +383,7 @@ LubStatus lub_app_inputs(LubContext *ctx, LubStr csproj, LubProjectInputs *out,
   // is (src/files.h)
   char path[1024], real[FILES_PATH_MAX];
   SDL_snprintf(path, sizeof(path), "%.*s", (int)csproj.len, csproj.ptr);
-  if (!files_real_path(&app->root, path, real, sizeof(real)))
+  if (!files_real_path(&app->view, path, real, sizeof(real)))
     return LUB_OK;
   *has = app->app_hooks->inputs(real, out);
   return LUB_OK;

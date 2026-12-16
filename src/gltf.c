@@ -208,15 +208,14 @@ static bool buffer_uris_ok(const cgltf_data *data, GltfUriCheck uri_ok) {
   return true;
 }
 
-// External buffers come through the file layer, from the root of the reader
+// External buffers come through the file layer, in the view of the reader
 static cgltf_result read_buffer(const struct cgltf_memory_options *memory,
                                 const struct cgltf_file_options *file,
                                 const char *path, cgltf_size *size,
                                 void **data) {
   (void)memory;
   size_t len = 0;
-  void *bytes =
-      files_read((const FileSource *)file->user_data, path, &len, NULL);
+  void *bytes = files_read((const FileView *)file->user_data, path, &len, NULL);
   if (!bytes)
     return cgltf_result_file_not_found;
   // *size is the size the glTF declares (0: the whole file)
@@ -237,13 +236,13 @@ static void release_buffer(const struct cgltf_memory_options *memory,
   SDL_free(data);
 }
 
-GltfMesh *gltf_load(const FileSource *root, const char *file, const void *bytes,
+GltfMesh *gltf_load(const FileView *view, const char *file, const void *bytes,
                     size_t len, const char *path, GltfUriCheck uri_ok,
                     char *err, size_t err_size) {
   cgltf_options options = {0};
   options.file.read = read_buffer;
   options.file.release = release_buffer;
-  options.file.user_data = (void *)root;
+  options.file.user_data = (void *)view;
   cgltf_data *data = NULL;
   cgltf_result r = cgltf_parse(&options, bytes, len, &data);
   if (r != cgltf_result_success) {

@@ -3,7 +3,8 @@
 #include <SDL3/SDL.h>
 #include <string.h>
 
-static FileMounts g_mounts;
+// The mounts of the app lub starts, and of an app another app opens (cs-lib)
+static FileMounts g_mounts, g_opened;
 static int compare_entries(const void *a, const void *b);
 
 static bool is_absolute(const char *p) {
@@ -43,7 +44,8 @@ void files_normalize(const char *in, char *out, size_t cap) {
     SDL_strlcpy(out, ".", cap);
 }
 
-bool files_climbs(const char *path) {
+// Whether a relative path goes above its root
+static bool climbs(const char *path) {
   if (is_absolute(path))
     return false;
   char norm[FILES_PATH_MAX];
@@ -511,31 +513,31 @@ static bool has_any(const char *s, size_t n, const char *chars) {
   return false;
 }
 
-static FileMount *mount_find(const char *prefix) {
-  for (int i = 0; i < g_mounts.count; i++)
-    if (SDL_strcmp(g_mounts.items[i].prefix, prefix) == 0)
-      return &g_mounts.items[i];
+static FileMount *mount_find(FileMounts *mounts, const char *prefix) {
+  for (int i = 0; i < mounts->count; i++)
+    if (SDL_strcmp(mounts->items[i].prefix, prefix) == 0)
+      return &mounts->items[i];
   return NULL;
 }
 
-bool files_mount(const char *overrides, FileError *err) {
-  static bool mounted;
-  if (mounted) {
-    SDL_strlcpy(err->text, "the mounts are set once", sizeof(err->text));
-    return false;
-  }
-  mounted = true;
-  FileMount *lib = &g_mounts.items[g_mounts.count++];
-  SDL_strlcpy(lib->prefix, "cs-lib", sizeof(lib->prefix));
-  FileError pack_err;
-  if (!files_pack(&lib->source, lub_cs_lib_pack, lub_cs_lib_pack_size,
-                  &pack_err)) {
-    SDL_snprintf(err->text, sizeof(err->text), "cs-lib: %s", pack_err.text);
-    return false;
-  }
-  // The prefixes --mount gave, to refuse one given twice
-  char given[FILES_MOUNTS_MAX][FILES_PREFIX_MAX];
-  int ngiven = 0;
+// A prefix is one segment, and not one that means something else
+static bool prefix_ok(const char *prefix, size_t len) {
+  return len > 0 && len < FILES_PREFIX_MAX && !has_any(prefix, len, "/\\:") &&
+         !(len == 1 && prefix[0] == '.') &&
+         !(len == 2 && prefix[0] == '.' && prefix[1] == '.') &&
+         !(len == 4 && SDL_strncmp(prefix, "save", 4) == 0);
+}
+
+// One line of --mount
+typedef struct Override {
+  char prefix[FILES_PREFIX_MAX];
+  char dir[FILES_PATH_MAX]; // absolute
+} Override;
+
+// Reads the lines "<prefix>=<dir>" of --mount into out
+static bool read_overrides(const char *overrides, Override *out, int *count,
+                           FileError *err) {
+  *count = 0;
   for (const char *line = overrides; line && *line;) {
     const char *nl = SDL_strchr(line, '\n');
     size_t len = nl ? (size_t)(nl - line) : SDL_strlen(line);
@@ -544,58 +546,183 @@ bool files_mount(const char *overrides, FileError *err) {
     line = nl ? nl + 1 : NULL;
     char *eq = SDL_strchr(arg, '=');
     size_t prefix_len = eq ? (size_t)(eq - arg) : 0;
-    if (!eq || prefix_len == 0 || !eq[1] || prefix_len >= FILES_PREFIX_MAX ||
-        has_any(arg, prefix_len, "/\\:")) {
+    if (!eq || !eq[1] || !prefix_ok(arg, prefix_len)) {
       SDL_snprintf(err->text, sizeof(err->text),
                    "--mount %s: give <prefix>=<dir>, where the prefix is the "
-                   "first segment of a path (cs-lib)",
+                   "first segment of a path (cs-lib), and not ., .. or save",
                    arg);
       return false;
     }
     *eq = '\0';
     const char *prefix = arg, *dir = eq + 1;
-    if (!SDL_strcmp(prefix, ".") || !SDL_strcmp(prefix, "..") ||
-        !SDL_strcmp(prefix, "save")) {
-      SDL_snprintf(err->text, sizeof(err->text),
-                   "--mount %s=%s: %s cannot be a prefix", prefix, dir, prefix);
-      return false;
-    }
-    for (int i = 0; i < ngiven; i++) {
-      if (SDL_strcmp(given[i], prefix) == 0) {
+    for (int i = 0; i < *count; i++) {
+      if (SDL_strcmp(out[i].prefix, prefix) == 0) {
         SDL_snprintf(err->text, sizeof(err->text),
                      "--mount gives %s twice: a prefix has one source", prefix);
         return false;
       }
     }
-    char abs[FILES_PATH_MAX];
-    files_from_cwd(dir, abs, sizeof(abs));
-    SDL_PathInfo info;
-    if (!SDL_GetPathInfo(abs, &info) || info.type != SDL_PATHTYPE_DIRECTORY) {
-      SDL_snprintf(err->text, sizeof(err->text),
-                   "--mount %s=%s: %s is not a directory", prefix, dir, abs);
+    if (*count == FILES_MOUNTS_MAX) {
+      SDL_strlcpy(err->text, "--mount: too many prefixes", sizeof(err->text));
       return false;
     }
-    FileMount *m = mount_find(prefix);
-    if (!m) {
-      if (g_mounts.count == FILES_MOUNTS_MAX) {
-        SDL_strlcpy(err->text, "--mount: too many prefixes", sizeof(err->text));
-        return false;
-      }
-      m = &g_mounts.items[g_mounts.count++];
-      SDL_strlcpy(m->prefix, prefix, sizeof(m->prefix));
+    Override *o = &out[(*count)++];
+    SDL_strlcpy(o->prefix, prefix, sizeof(o->prefix));
+    files_from_cwd(dir, o->dir, sizeof(o->dir));
+    SDL_PathInfo info;
+    if (!SDL_GetPathInfo(o->dir, &info) ||
+        info.type != SDL_PATHTYPE_DIRECTORY) {
+      SDL_snprintf(err->text, sizeof(err->text),
+                   "--mount %s=%s: %s is not a directory", prefix, dir, o->dir);
+      return false;
     }
-    files_host(&m->source, abs);
-    if (ngiven < FILES_MOUNTS_MAX)
-      SDL_strlcpy(given[ngiven++], prefix, sizeof(given[0]));
   }
   return true;
 }
 
+// The directory lub chooses for a mount of kind, made if missing
+static bool default_target(FileMountKind kind, const char *app,
+                           const char *state, char *out, size_t cap,
+                           FileError *err) {
+  if (kind == FILE_MOUNT_WORK_DIR) {
+    char *cwd = SDL_GetCurrentDirectory();
+    if (!cwd) {
+      SDL_snprintf(err->text, sizeof(err->text),
+                   "cannot read the working directory: %s", SDL_GetError());
+      return false;
+    }
+    SDL_strlcpy(out, cwd, cap);
+    SDL_free(cwd);
+    return true;
+  }
+  // The run keeps its files to itself, as it does its saves (src/state_dir.h)
+  if (state) {
+    SDL_snprintf(out, cap, "%s/appdata/%s", state, app);
+  } else {
+#ifdef SDL_PLATFORM_WINDOWS
+    // SDL's place (%APPDATA%) roams with the user: this data is the machine's
+    const char *local = SDL_getenv("LOCALAPPDATA");
+    if (!local || !*local) {
+      SDL_strlcpy(err->text,
+                  "AppData: LOCALAPPDATA is not set, so lub cannot find the "
+                  "user's data directory",
+                  sizeof(err->text));
+      return false;
+    }
+    SDL_snprintf(out, cap, "%s\\%s", local, app);
+#else
+    char *pref = SDL_GetPrefPath("", app);
+    if (!pref) {
+      SDL_snprintf(err->text, sizeof(err->text),
+                   "AppData: cannot find the user's data directory: %s",
+                   SDL_GetError());
+      return false;
+    }
+    SDL_strlcpy(out, pref, cap);
+    SDL_free(pref);
+#endif
+  }
+  if (!SDL_CreateDirectory(out)) {
+    SDL_snprintf(err->text, sizeof(err->text), "cannot make %s: %s", out,
+                 SDL_GetError());
+    return false;
+  }
+  return true;
+}
+
+// The mount on prefix in mounts, added if missing. NULL when it is full
+static FileMount *mount_put(FileMounts *mounts, const char *prefix,
+                            FileError *err) {
+  FileMount *m = mount_find(mounts, prefix);
+  if (m)
+    return m;
+  if (mounts->count == FILES_MOUNTS_MAX) {
+    SDL_strlcpy(err->text, "too many mounts", sizeof(err->text));
+    return NULL;
+  }
+  m = &mounts->items[mounts->count++];
+  SDL_strlcpy(m->prefix, prefix, sizeof(m->prefix));
+  return m;
+}
+
+bool files_mount(const FileProject *project, const char *overrides,
+                 const char *state, FileError *err) {
+  static bool mounted;
+  if (mounted) {
+    SDL_strlcpy(err->text, "the mounts are set once", sizeof(err->text));
+    return false;
+  }
+  mounted = true;
+  Override given[FILES_MOUNTS_MAX];
+  int ngiven = 0;
+  if (!read_overrides(overrides, given, &ngiven, err))
+    return false;
+  FileMount *lib = &g_mounts.items[g_mounts.count++];
+  SDL_strlcpy(lib->prefix, "cs-lib", sizeof(lib->prefix));
+  FileError pack_err;
+  if (!files_pack(&lib->source, lub_cs_lib_pack, lub_cs_lib_pack_size,
+                  &pack_err)) {
+    SDL_snprintf(err->text, sizeof(err->text), "cs-lib: %s", pack_err.text);
+    return false;
+  }
+  for (int i = 0; project && i < project->count; i++) {
+    const FileMountDecl *d = &project->mounts[i];
+    size_t len = SDL_strlen(d->prefix);
+    if (!prefix_ok(d->prefix, len) || SDL_strcmp(d->prefix, "cs-lib") == 0 ||
+        mount_find(&g_mounts, d->prefix)) {
+      SDL_snprintf(err->text, sizeof(err->text),
+                   "LubMount %s: the prefix is one segment of a path, given "
+                   "once, and not cs-lib, ., .. or save",
+                   d->prefix);
+      return false;
+    }
+    FileMount *m = mount_put(&g_mounts, d->prefix, err);
+    if (!m)
+      return false;
+    bool overridden = false;
+    for (int k = 0; k < ngiven; k++)
+      overridden = overridden || SDL_strcmp(given[k].prefix, d->prefix) == 0;
+    char dir[FILES_PATH_MAX];
+    if (!overridden) {
+      if (!default_target(d->kind, project->app, state, dir, sizeof(dir), err))
+        return false;
+      files_host(&m->source, dir);
+    }
+  }
+  for (int k = 0; k < ngiven; k++) {
+    FileMount *m = mount_put(&g_mounts, given[k].prefix, err);
+    if (!m)
+      return false;
+    files_host(&m->source, given[k].dir);
+  }
+  g_opened.items[0] = g_mounts.items[0];
+  g_opened.count = 1;
+  return true;
+}
+
+void files_view(FileView *out, const char *dir, bool opened) {
+  files_host(&out->root, dir);
+  out->mounts = opened ? &g_opened : &g_mounts;
+}
+
 // ---- Resolution ----
 
+// The mount whose prefix is the first segment of norm, a folded relative path
+static const FileMount *mount_of(const FileMounts *mounts, const char *norm) {
+  const char *slash = SDL_strchr(norm, '/');
+  size_t first = slash ? (size_t)(slash - norm) : SDL_strlen(norm);
+  for (int i = 0; i < mounts->count; i++) {
+    const FileMount *m = &mounts->items[i];
+    if (SDL_strlen(m->prefix) == first &&
+        SDL_strncmp(m->prefix, norm, first) == 0)
+      return m;
+  }
+  return NULL;
+}
+
 // The source of path and the path in it. false (with err) when a relative path
-// has no root to go to.
-static const FileSource *resolve(const FileSource *root, const char *path,
+// has no root to go to, or goes above it.
+static const FileSource *resolve(const FileView *view, const char *path,
                                  char *rest, size_t cap, FileError *err) {
   char norm[FILES_PATH_MAX];
   files_normalize(path, norm, sizeof(norm));
@@ -603,24 +730,20 @@ static const FileSource *resolve(const FileSource *root, const char *path,
     SDL_strlcpy(rest, norm, cap);
     return &g_machine;
   }
-  const char *slash = SDL_strchr(norm, '/');
-  size_t first = slash ? (size_t)(slash - norm) : SDL_strlen(norm);
-  for (int i = 0; i < g_mounts.count; i++) {
-    const FileMount *m = &g_mounts.items[i];
-    if (SDL_strlen(m->prefix) == first &&
-        SDL_strncmp(m->prefix, norm, first) == 0) {
-      SDL_strlcpy(rest, norm[first] ? norm + first + 1 : "", cap);
-      return &m->source;
-    }
+  const FileMount *m = mount_of(view ? view->mounts : &g_mounts, norm);
+  if (m) {
+    size_t first = SDL_strlen(m->prefix);
+    SDL_strlcpy(rest, norm[first] ? norm + first + 1 : "", cap);
+    return &m->source;
   }
-  if (!root) {
+  if (!view) {
     if (err)
       SDL_snprintf(err->text, sizeof(err->text),
                    "%s is relative, and there is no project to resolve it in",
                    path);
     return NULL;
   }
-  if (files_climbs(path)) {
+  if (climbs(path)) {
     if (err)
       SDL_snprintf(err->text, sizeof(err->text),
                    "%s is outside the project: a path cannot go above its root",
@@ -628,28 +751,88 @@ static const FileSource *resolve(const FileSource *root, const char *path,
     return NULL;
   }
   SDL_strlcpy(rest, SDL_strcmp(norm, ".") == 0 ? "" : norm, cap);
-  return root;
+  return &view->root;
 }
 
-bool files_stat(const FileSource *root, const char *path, FileStat *out) {
+bool files_names(const FileView *view, const char *path, FileError *err) {
   char rest[FILES_PATH_MAX];
-  const FileSource *s = resolve(root, path, rest, sizeof(rest), NULL);
+  return resolve(view, path, rest, sizeof(rest), err) != NULL;
+}
+
+bool files_mounted(const FileView *view, const char *path) {
+  char norm[FILES_PATH_MAX];
+  files_normalize(path, norm, sizeof(norm));
+  return !is_absolute(path) &&
+         mount_of(view ? view->mounts : &g_mounts, norm) != NULL;
+}
+
+// Whether dir, an absolute folded directory, holds path, and the rest of path
+// in it ("" for dir itself)
+static bool holds(const char *dir, const char *path, const char **rest) {
+  size_t n = SDL_strlen(dir);
+  // A root directory ("/", "C:/") already ends with its separator
+  bool sep = n > 0 && dir[n - 1] == '/';
+  if (SDL_strncmp(dir, path, n) != 0 || (path[n] && !sep && path[n] != '/'))
+    return false;
+  *rest = path + n + (path[n] == '/' ? 1 : 0);
+  return true;
+}
+
+bool files_view_path(const FileView *view, const char *real, char *out,
+                     size_t cap) {
+  if (!is_absolute(real)) {
+    SDL_strlcpy(out, real, cap);
+    return true;
+  }
+  char norm[FILES_PATH_MAX];
+  files_normalize(real, norm, sizeof(norm));
+  // A mount is named before the root that holds the same directory
+  const char *best = NULL, *best_prefix = NULL;
+  size_t best_len = 0;
+  const char *rest;
+  for (int i = 0; i < view->mounts->count; i++) {
+    const FileMount *m = &view->mounts->items[i];
+    size_t n = SDL_strlen(m->source.host.dir);
+    if (m->source.ops == &host_ops && (!best || n > best_len) &&
+        holds(m->source.host.dir, norm, &rest)) {
+      best = rest;
+      best_len = n;
+      best_prefix = m->prefix;
+    }
+  }
+  size_t n = SDL_strlen(view->root.host.dir);
+  if ((!best || n > best_len) && holds(view->root.host.dir, norm, &rest)) {
+    best = rest;
+    best_prefix = NULL;
+  }
+  if (!best)
+    return false;
+  if (best_prefix)
+    SDL_snprintf(out, cap, "%s%s%s", best_prefix, *best ? "/" : "", best);
+  else
+    SDL_strlcpy(out, *best ? best : ".", cap);
+  return true;
+}
+
+bool files_stat(const FileView *view, const char *path, FileStat *out) {
+  char rest[FILES_PATH_MAX];
+  const FileSource *s = resolve(view, path, rest, sizeof(rest), NULL);
   *out = (FileStat){FILE_MISSING, 0, 0};
   return s && s->ops->stat(s, rest, out);
 }
 
-char *files_read(const FileSource *root, const char *path, size_t *len,
+char *files_read(const FileView *view, const char *path, size_t *len,
                  FileError *err) {
   char rest[FILES_PATH_MAX];
-  const FileSource *s = resolve(root, path, rest, sizeof(rest), err);
+  const FileSource *s = resolve(view, path, rest, sizeof(rest), err);
   *len = 0;
   return s ? s->ops->read(s, rest, len, err) : NULL;
 }
 
-bool files_list(const FileSource *root, const char *path, FileList *out,
+bool files_list(const FileView *view, const char *path, FileList *out,
                 FileError *err) {
   char rest[FILES_PATH_MAX];
-  const FileSource *s = resolve(root, path, rest, sizeof(rest), err);
+  const FileSource *s = resolve(view, path, rest, sizeof(rest), err);
   *out = (FileList){NULL, 0};
   return s && s->ops->list(s, rest, out, err);
 }
@@ -663,10 +846,10 @@ void files_list_free(FileList *list) {
   *list = (FileList){NULL, 0};
 }
 
-bool files_real_path(const FileSource *root, const char *path, char *out,
+bool files_real_path(const FileView *view, const char *path, char *out,
                      size_t cap) {
   char rest[FILES_PATH_MAX];
-  const FileSource *s = resolve(root, path, rest, sizeof(rest), NULL);
+  const FileSource *s = resolve(view, path, rest, sizeof(rest), NULL);
   return s && s->ops->real_path(s, rest, out, cap);
 }
 
@@ -682,16 +865,16 @@ static bool refused(const FileSource *s, const char *what, const char *path,
   return false;
 }
 
-bool files_write(const FileSource *root, const char *path, const void *data,
+bool files_write(const FileView *view, const char *path, const void *data,
                  size_t len, FileError *err) {
   char rest[FILES_PATH_MAX];
-  const FileSource *s = resolve(root, path, rest, sizeof(rest), err);
+  const FileSource *s = resolve(view, path, rest, sizeof(rest), err);
   return s && (s->ops->write(s, rest, data, len, err) ||
                refused(s, "write", path, err));
 }
 
-bool files_remove(const FileSource *root, const char *path, FileError *err) {
+bool files_remove(const FileView *view, const char *path, FileError *err) {
   char rest[FILES_PATH_MAX];
-  const FileSource *s = resolve(root, path, rest, sizeof(rest), err);
+  const FileSource *s = resolve(view, path, rest, sizeof(rest), err);
   return s && (s->ops->remove(s, rest, err) || refused(s, "remove", path, err));
 }

@@ -6,13 +6,15 @@ namespace LubTest.Tests;
 /// <summary>Where a game's paths go (src/files.h, docs/manual/09-io.md), as a user sees it on the template game (templates/game):
 /// a game started from another working directory reads its files from its project and reloads,
 /// a snapshot run without arguments reads its files next to the executable,
-/// and cs-lib is the copy embedded in lub unless --mount gives it a directory, which then reloads like the game's own code.</summary>
+/// cs-lib is the copy embedded in lub unless --mount gives it a directory, which then reloads like the game's own code,
+/// and a mount the project declares goes where lub chooses for its kind unless --mount gives its prefix a directory.</summary>
 public static class Files
 {
     public static IEnumerable<Test> All(Site site)
     {
         yield return new Test("files.elsewhere", ["tools", "files", "process"], Elsewhere);
         yield return new Test("files.mount", ["tools", "files", "process"], Mount);
+        yield return new Test("files.kinds", ["tools", "files", "process"], Kinds);
         yield return new Test("files.two-writes", ["tools", "files", "process"], TwoWrites);
         // The snapshot runs a copy of the lub executable, which finds its shared libraries only on Linux
         if (site.Linux) yield return new Test("files.bundle", ["tools", "files"], Bundle);
@@ -155,6 +157,95 @@ public static class Files
         run.Check(!twice.Ok && twice.Text.Contains("--mount gives cs-lib twice", StringComparison.Ordinal), "a prefix given twice was taken");
         var missing = await run.Exec(run.Site.Lub, [csproj, "--mount", "cs-lib=missing", "--headless"], cwd: work);
         run.Check(!missing.Ok && missing.Text.Contains("is not a directory", StringComparison.Ordinal), "a missing directory was taken");
+    }
+
+    /// <summary>A game whose csproj declares keep (AppData) and work (WorkDir): it writes keep/note.txt and reads work/marker.txt.
+    /// AppData is appdata/kinds in the state directory with --state-dir, else the user's data directory ($XDG_DATA_HOME/kinds, Linux);
+    /// --mount gives keep a directory, and then lub makes nothing in the user's data directory; WorkDir is where lub starts;
+    /// a .tcsb reads the mounts from the .csproj of its name in its project; a Kind lub does not know ends lub before it starts.</summary>
+    private static async Task Kinds(Run run)
+    {
+        await Prepare.Lub(run);
+        var game = Path.Combine(run.Temp, "game");
+        Directory.CreateDirectory(game);
+        const string mounts = """
+            <ItemGroup>
+                <LubMount Include="keep" Kind="AppData" />
+                <LubMount Include="work" Kind="WorkDir" />
+              </ItemGroup>
+            """;
+        var csproj = Path.Combine(game, "Kinds.csproj");
+        File.WriteAllText(csproj, "<Project Sdk=\"Microsoft.NET.Sdk\">\n  " + mounts + "\n</Project>\n");
+        File.WriteAllText(Path.Combine(game, "Kinds.cs"), """
+            using Lub;
+
+            public static class Kinds
+            {
+                public static void OnInit()
+                {
+                    Io.SaveText("keep/note.txt", "kept");
+                    Io.LoadText("work/marker.txt", out var text, out _, out var status, out _);
+                    System.Console.WriteLine("marker: " + (text ?? status.ToString()));
+                }
+
+                public static void OnFrame(float dt)
+                {
+                    App.Quit(0);
+                }
+            }
+            """);
+        var start = Path.Combine(run.Temp, "start");
+        Directory.CreateDirectory(start);
+        File.WriteAllText(Path.Combine(start, "marker.txt"), "from the start directory");
+        var home = Path.Combine(run.Temp, "home");
+        var data = Path.Combine(run.Temp, "data");
+        var env = new Dictionary<string, string?> { ["HOME"] = home, ["XDG_DATA_HOME"] = data, ["LOCALAPPDATA"] = data };
+
+        async Task<Output> Start(string exe, params string[] args)
+        {
+            var output = await run.Headless(exe, args, env: env, cwd: start);
+            run.Check(output.Ok, exe + " " + string.Join(" ", args) + " exited with " + output.ExitCode);
+            run.Check(output.Text.Contains("marker: from the start directory", StringComparison.Ordinal), "work/ is not where lub started: " + output.Text);
+            return output;
+        }
+
+        var state = Path.Combine(run.Temp, "state");
+        await Start(run.Site.Lub, csproj, "--state-dir", state);
+        run.Check(File.ReadAllText(Path.Combine(state, "appdata", "kinds", "note.txt")) == "kept", "AppData is not appdata/kinds in the state directory");
+        run.Check(!Directory.Exists(Path.Combine(data, "kinds")), "with a state directory, AppData went to the user's data directory");
+
+        var given = Path.Combine(run.Temp, "given");
+        Directory.CreateDirectory(given);
+        await Start(run.Site.Lub, csproj, "--mount", "keep=" + given);
+        run.Check(File.ReadAllText(Path.Combine(given, "note.txt")) == "kept", "--mount keep= did not give keep its directory");
+        run.Check(!Directory.Exists(Path.Combine(data, "kinds")), "--mount keep= still made the user's data directory of the game");
+
+        // The snapshot runs a copy of the lub executable, which finds its shared libraries only on Linux
+        if (run.Site.Linux)
+        {
+            await Start(run.Site.Lub, csproj);
+            run.Check(File.ReadAllText(Path.Combine(data, "kinds", "note.txt")) == "kept", "AppData is not $XDG_DATA_HOME/kinds");
+
+            var snapshot = Path.Combine(run.Temp, "snapshot");
+            await run.Must(run.Site.Lub, ["export", run.Site.Os, csproj, "-o", snapshot],
+                new Dictionary<string, string?> { ["DISPLAY"] = null, ["WAYLAND_DISPLAY"] = null }, start);
+            var exe = Path.Combine(snapshot, "lub");
+            File.Copy(run.Site.Lub, exe);
+            var exported = Path.Combine(run.Temp, "exported");
+            await Start(exe, "--state-dir", exported);
+            run.Check(File.ReadAllText(Path.Combine(exported, "appdata", "kinds", "note.txt")) == "kept", "the snapshot did not keep the mounts of the project");
+        }
+
+        // The build in .lub/, started as a .tcsb: the mounts come from Kinds.csproj next to .lub/
+        var built = Path.Combine(game, ".lub", "Kinds.tcsb");
+        run.Check(File.Exists(built), built + " was not built");
+        var again = Path.Combine(run.Temp, "again");
+        await Start(run.Site.Lub, built, "--state-dir", again);
+        run.Check(File.ReadAllText(Path.Combine(again, "appdata", "kinds", "note.txt")) == "kept", "a .tcsb did not read the mounts of its .csproj");
+
+        File.WriteAllText(csproj, "<Project>\n  <ItemGroup>\n    <LubMount Include=\"keep\" Kind=\"Home\" />\n  </ItemGroup>\n</Project>\n");
+        var unknown = await run.Exec(run.Site.Lub, [csproj, "--headless"], env, start);
+        run.Check(!unknown.Ok && unknown.Text.Contains("Kind=\"Home\"", StringComparison.Ordinal), "a Kind lub does not know was taken: " + unknown.Text);
     }
 
     /// <summary>`lub export` of the template, with the lub executable next to the snapshot and started without arguments in another directory:

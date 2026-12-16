@@ -172,9 +172,9 @@ typedef struct LubAppHooks {
 
 typedef struct App {
   Process *proc;
-  // Where the app's relative paths go (src/files.h): the directory of its
-  // project. Fixed when the app is made
-  FileSource root;
+  // What the app's paths name (src/files.h): the directory of its project and
+  // the mounts. Fixed when the app is made
+  FileView view;
 
   PassState pass;
   ProfileState profile;
