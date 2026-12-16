@@ -37,7 +37,7 @@ public sealed class CallBinder
         if (args == null) return;
         foreach (var a in args)
         {
-            if (a.Name != "" && _b.Refusable) _b.Out.Refuse(Refusal.Syntax("NamedArgument", Reason.Semantic), _b.File!, a);
+            if (a.Name != "" && _b.Refusable) _b.RefuseRow(Refusal.Syntax("NamedArgument", Reason.Semantic), a);
         }
     }
 
@@ -75,7 +75,7 @@ public sealed class CallBinder
             var target = _b.Exprs.Synthesize(invoked.Receiver, true);
             if (target.Type.Kind == TypeKind.Delegate) return Invoke(e, invoked.Receiver, target, invoked.Conditional, origin);
             // Invoke is a member of something else, named on the receiver that is bound
-            calleeOp = _b.Access.MemberOn(invoked, target, false, _b.Out.Diags.Items.Count, _b.Pos(callee));
+            calleeOp = _b.Access.MemberOn(invoked, target, _b.Pos(callee));
         }
         else calleeOp = _b.Exprs.Synthesize(callee, true);
         // list.Count(pred): for a member that cannot be called (a property), look for an extension method visible here
@@ -131,36 +131,32 @@ public sealed class CallBinder
         }
         else
         {
-            int diagMark = _b.Out.Diags.Items.Count;
+            // The call is bound first with the members of the receiver's type, in a trial: when none applies and an extension method may, it is bound again with those
+            var outer = _b.BeginTrial();
             int entryMark = _b.Facts.EntryReferences.Count;
             int outMark = _b.Facts.OutCalls.Count;
             int signMark = _b.Facts.Signs.Count;
-            int refused = _b.Refused != null ? _b.Refused.Count : 0;
-            bool refusedHere = _b.RefusedHere;
             args = new ArgList(e, null);
             m = Resolve(cands, args, recvType, callee, explicitArgs);
             // Enum.ToString formats are only the constants "G" / "F" / "D" (lowercase too).
             // A format the parser kept nothing of was reported where it is (HasErrorArg)
             if (m != null && m.Builtin == "Enum.ToStringFormat" && !IsEnumFormatConstant(args.Ops[0]) && !HasErrorArg(e.Args))
-                _b.Out.Refuse(Refusal.Api("System.Enum.ToString", Reason.Runtime), _b.File!, receiver != null ? receiver : e);
+                _b.RefuseRow(Refusal.Api("System.Enum.ToString", Reason.Runtime), receiver != null ? receiver : e);
             // Numeric ToString(format) accepts only constant standard formats (same as interpolation formats)
             else if (m != null && (m.Builtin == "Float.ToStringFormat" || m.Builtin == "Int.ToStringFormat") && !IsNumberFormatConstant(args.Ops[0], m.Builtin == "Float.ToStringFormat") && !HasErrorArg(e.Args))
-                _b.Out.Refuse(Refusal.Api((m.Builtin == "Float.ToStringFormat" ? "float" : "int") + ".ToString", Reason.Runtime), _b.File!, receiver != null ? receiver : e);
+                _b.RefuseRow(Refusal.Api((m.Builtin == "Float.ToStringFormat" ? "float" : "int") + ".ToString", Reason.Runtime), receiver != null ? receiver : e);
             // If no instance method applies, look for extension methods (C# §12.8.10.3)
+            List<Symbol>? fallback = null;
             if (m == null && receiver != null && !typeReceiver && callee is MemberAccessSyntax named && !named.Conditional
-                && _c.Symbols.Extensions.TryGetValue(named.Name, out var fallback) && _b.Overloads.AnyVisibleExtension(fallback))
+                && _c.Symbols.Extensions.TryGetValue(named.Name, out var found) && _b.Overloads.AnyVisibleExtension(found)) fallback = found;
+            _b.EndTrial(outer, fallback == null);
+            if (fallback != null)
             {
-                _b.Out.Diags.Truncate(diagMark);
-                // The arguments are bound again: what the first binding noted about them, made and refused goes with its diagnostics
+                // The arguments are bound again: what the first binding noted about them and made goes with what it reported
                 while (_b.Facts.EntryReferences.Count > entryMark) _b.Facts.EntryReferences.RemoveAt(_b.Facts.EntryReferences.Count - 1);
                 while (_b.Facts.OutCalls.Count > outMark) _b.Facts.OutCalls.RemoveAt(_b.Facts.OutCalls.Count - 1);
                 while (_b.Facts.Signs.Count > signMark) _b.Facts.Signs.RemoveAt(_b.Facts.Signs.Count - 1);
                 _b.DropTemps(argTemps);
-                if (_b.Refused != null)
-                {
-                    while (_b.Refused.Count > refused) _b.Refused.RemoveAt(_b.Refused.Count - 1);
-                }
-                _b.RefusedHere = refusedHere;
                 args = new ArgList(e, receiver);
                 m = ResolveExtension(fallback, args, recvOp, callee, explicitArgs);
                 isExt = true;
@@ -272,45 +268,35 @@ public sealed class CallBinder
         return false;
     }
 
-    // The argument is bound first, and its form is checked only when it binds without a C# error (as Roslyn does),
-    // so an error in the expression itself is reported instead of CS8081 / CS8082 / CS8084
+    // The argument is bound first, and its form is checked only when it binds to something (as Roslyn does): an argument that has an error is of the error type,
+    // which nameof says nothing more of, so the error in the expression itself is what is reported instead of CS8081 / CS8082 / CS8084
     private Operand Nameof(CallSyntax e, ExprSyntax arg, int origin)
     {
         var nonName = NonNamePart(arg, true);
-        int save = _b.Out.Diags.Items.Count;
         int temps = _b.Temps.Count;
-        int refused = _b.Refused != null ? _b.Refused.Count : 0;
-        bool refusedHere = _b.RefusedHere;
         int refusals = _b.Refusals;
+        int excluded = _b.Excluded;
         Operand named = new Operand();
         // A target-typed expression (a lambda, default, new(), []) is never a name, and nameof gives it no target to bind to
         if (!Overloads.IsTargetTyped(arg))
         {
+            // The argument is only named: no node of it is kept, and nameof reads the name without calling the API (BCL members not in the subset can be written too)
             var saveNameof = _b.Nameof;
+            var saveNoNode = _b.NoNode;
+            var saveApi = _b.Out.ApiRows;
             _b.Nameof = true;
+            _b.NoNode = true;
+            _b.Out.ApiRows = false;
             named = _b.Exprs.Synthesize(arg);
+            _b.Out.ApiRows = saveApi;
             _b.Nameof = saveNameof;
+            _b.NoNode = saveNoNode;
         }
-        // The argument is only named: what binding it made is not part of the body
+        // What binding the argument made is not part of the body
         _b.DropTemps(temps);
-        if (_b.Refused != null)
-        {
-            while (_b.Refused.Count > refused) _b.Refused.RemoveAt(_b.Refused.Count - 1);
-        }
-        _b.RefusedHere = refusedHere;
         _b.Refusals = refusals;
-        // nameof only reads the name and does not call the API (BCL members not in the subset can be written too)
-        var kept = new List<Remark>();
-        bool bindError = false;
-        for (int i = save; i < _b.Out.Diags.Items.Count; i++)
-        {
-            var d = _b.Out.Diags.Items[i];
-            if (d.Code == "TCS1002") continue;
-            kept.Add(d);
-            if (d.IsError && !d.IsRefusal) bindError = true;
-        }
-        _b.Out.Diags.Truncate(save);
-        foreach (var d in kept) _b.Out.Diags.Add(d);
+        _b.Excluded = excluded;
+        bool bindError = named.IsBound && (named.E is BoundBad || named.Type!.ContainsError());
         if (!bindError)
         {
             var group = named.IsBound ? BinderState.Methods(named.E) : null;
@@ -467,7 +453,7 @@ public sealed class CallBinder
                 else args.Ops.Add(new Operand());
                 continue;
             }
-            if (args.Has(i, Mods.Ref) || args.Has(i, Mods.In)) _b.Out.Refuse(Refusal.Syntax(args.Has(i, Mods.Ref) ? "RefArgument" : "InArgument", Reason.Runtime), _b.File!, args.At(i));
+            if (args.Has(i, Mods.Ref) || args.Has(i, Mods.In)) _b.RefuseRow(Refusal.Syntax(args.Has(i, Mods.Ref) ? "RefArgument" : "InArgument", Reason.Runtime), args.At(i));
             // An argument without out is an expression. A target-typed one is bound when its parameter is known
             if (a is ExprSyntax value && !Overloads.IsTargetTyped(value))
             {
@@ -486,7 +472,9 @@ public sealed class CallBinder
         {
             var a = args.Value(i);
             bool bound = i < args.Ops.Count && (args.Ops[i].IsBound || args.Ops[i].Type != null);
-            if (!bound && a is ExprSyntax value && !(value is LambdaSyntax)) _b.Exprs.Synthesize(value);
+            // A lambda that made no candidate apply is bound with the delegate type guessed for it, and reports what is wrong in its body
+            if (!bound && a is ExprSyntax value && args.Guessed != null && args.Guessed[i] != null) _b.Exprs.Check(value, args.Guessed[i]!);
+            else if (!bound && a is ExprSyntax other && !(other is LambdaSyntax)) _b.Exprs.Synthesize(other);
             if (a is DeclPatternSyntax declaration)
             {
                 TypeSym? declared = i < args.Ops.Count ? args.Ops[i].Type : null;
@@ -550,8 +538,12 @@ public sealed class CallBinder
         }
     }
 
-    // The place an out argument names, of the type of its parameter: a local (`out x`, or `out var x`, which declares it before the statement) or a discard
-    private Place OutPlace(ArgList args, int i, TypeSym type)
+    // Whether the row of out arguments (OutArgumentNotDeclaration, BinderState.EndBody) checks the out arguments of a call of m: a method of the program
+    private static bool OutRow(Symbol? m) => m != null && m.Kind == SymKind.Method && m.Builtin == "" && m.Owner != null && !m.Owner.IsRef;
+
+    // The place an out argument names, of the type of its parameter: a local (`out x`, or `out var x`, which declares it before the statement) or a discard.
+    // row: the row of out arguments checks it, and says why one that is not a local has no node
+    private Place OutPlace(ArgList args, int i, TypeSym type, bool row)
     {
         var x = args.Value(i);
         var op = args.Ops[i];
@@ -582,7 +574,8 @@ public sealed class CallBinder
         var local = op.IsBound ? BinderState.Local(op.E) : null;
         if (!(x is NameSyntax) || local == null || local.Local.IsConst)
         {
-            _b.Refuse("out argument that is not a local");
+            if (row && local == null) _b.Fail("out argument that is not a local");
+            else _b.Refuse("out argument that is not a local");
             return new BoundBad(type, origin);
         }
         if (local.Local.Type.Canon != type.Canon)
@@ -619,7 +612,7 @@ public sealed class CallBinder
             var type = typeArgs != null || methodArgs != null ? p.Type.Subst(typeArgs, methodArgs) : p.Type;
             if (p.IsOut && outs != null && a != null)
             {
-                outs.Add(OutPlace(args, i - skip + shift, type));
+                outs.Add(OutPlace(args, i - skip + shift, type, OutRow(method)));
                 continue;
             }
             if (a != null && a.Mods != 0 || p.IsByRef || p.IsOut)
@@ -1087,7 +1080,7 @@ public sealed class CallBinder
         {
             bool main = _b.Member != null && _c.DeclOf(_b.Member) is MethodSyntax declared && declared.Name == "Main" && (declared.Mods & Mods.Static) != 0;
             bool topLevel = _b.Member == null && _b.Type == null;
-            if (_b.Lambda != null || !(topLevel || main)) _b.Out.Refuse(Refusal.Syntax("GcCollectOutsideMain", Reason.Runtime, Outputs.C), _b.File!, call);
+            if (_b.Lambda != null || !(topLevel || main)) _b.RefuseRow(Refusal.Syntax("GcCollectOutsideMain", Reason.Runtime, Outputs.C), call);
         }
         // The `out` arguments of a method of the program are decided when the bind of the body ends, when every capture is known (BinderState.EndBody)
         if (m.Kind == SymKind.Method && m.Builtin == "" && m.Owner != null && !m.Owner.IsRef && call.Args != null && AnyOut(call.Args))
@@ -1101,7 +1094,7 @@ public sealed class CallBinder
             _b.Facts.OutCalls.Add(new OutCall(_b.File!, call, outs));
         }
         // `?.ToString()` on Rune? is outside the subset
-        if (m.Builtin == "Rune.ToString" && call.Callee is MemberAccessSyntax conditional && conditional.Conditional) _b.Out.Refuse(Refusal.Syntax("UnsupportedToString(System.Text.Rune)", Reason.Semantic), _b.File!, call);
+        if (m.Builtin == "Rune.ToString" && call.Callee is MemberAccessSyntax conditional && conditional.Conditional) _b.RefuseRow(Refusal.Syntax("UnsupportedToString(System.Text.Rune)", Reason.Semantic), call);
         // Console.WriteLine writes its arguments as text
         if ((m.Builtin == "Console.WriteLine" || m.Builtin == "Console.Write") && call.Args != null && args.Raw != null)
         {
@@ -1120,7 +1113,7 @@ public sealed class CallBinder
             var values = args.Raw[1].Type;
             // A type parameter is decided when the method is closed (assemble checks each instance)
             var elem = values != null ? Builtins.JoinElementWithoutText(values) : null;
-            if (elem != null) _b.Out.Refuse(Refusal.Syntax("UnsupportedToString(" + elem.FullDisplay() + ")", Reason.Semantic), _b.File!, call.Args[1].Value);
+            if (elem != null) _b.RefuseRow(Refusal.Syntax("UnsupportedToString(" + elem.FullDisplay() + ")", Reason.Semantic), call.Args[1].Value);
         }
         // An operation that compares elements is left out on elements that hold a Utf8Bytes (.NET equality compares the byte[] inside Utf8Bytes by reference).
         // The collection is the receiver, or the first argument of the method of TinySystem that names it
@@ -1131,10 +1124,10 @@ public sealed class CallBinder
             {
                 var bcl = Builtins.BclKey(Builtins.OwnerKey(collection, false));
                 var owner = recvType != null && recvType.Kind == TypeKind.StaticRef ? recvType.Name : bcl != null ? BclCatalog.TypeDisplay(bcl) : null;
-                _b.Out.Refuse(Refusal.Api(owner + "." + m.Name, Reason.Semantic), _b.File!, call.Callee);
+                _b.RefuseRow(Refusal.Api(owner + "." + m.Name, Reason.Semantic), call.Callee);
             }
         }
-        if (m.Kind == SymKind.Method && m.Builtin == "" && m.Owner != null && m.Owner.IsRef && Subset.HostOverloadCount(m) > 1) _b.Out.Refuse(Refusal.Syntax("MethodOverload", Reason.Runtime), _b.File!, call.Callee);
+        if (m.Kind == SymKind.Method && m.Builtin == "" && m.Owner != null && m.Owner.IsRef && Subset.HostOverloadCount(m) > 1) _b.RefuseRow(Refusal.Syntax("MethodOverload", Reason.Runtime), call.Callee);
     }
 
     private static bool AnyOut(List<ArgSyntax> args)

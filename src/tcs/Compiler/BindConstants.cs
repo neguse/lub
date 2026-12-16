@@ -21,7 +21,7 @@ public sealed class ConstantsPass : ConstSource
     private ConstantsPass(Compilation c, Bodies bodies, Reports output)
     {
         _c = c;
-        _consts = new ConstTable(_values, _defaults, output.Diags.Items);
+        _consts = new ConstTable(_values, _defaults, output.Taken().Diags.Items);
         _b = new BinderState(c, this, output);
         _bodies = new BodyBinder(_b);
         _out = bodies;
@@ -29,15 +29,12 @@ public sealed class ConstantsPass : ConstSource
 
     /// <summary>
     /// constants の pass: program の const の field と enum の member と parameter の default (--ref の宣言と library のものも) の値を、signature の token だけから、
-    /// どの body も bind する前に求める。報告は output に (表の診断は output の診断)。below は Declare までの診断で、断ったものを報告するかを決める。
+    /// どの body も bind する前に求める。報告は output に (表の診断は output の診断)。
     /// </summary>
-    public static ConstTable Run(Compilation c, Bodies bodies, Reports output, List<Diagnostic> below)
+    public static ConstTable Run(Compilation c, Bodies bodies, Reports output)
     {
         var pass = new ConstantsPass(c, bodies, output);
         pass.BindConstants();
-        var diags = new List<Diagnostic>(below);
-        foreach (var d in output.Diags.Items) diags.Add(c.Shown(d));
-        foreach (var r in Binder.ReportRefused(pass._bodies.Refused, diags, c)) output.Diags.Add(r);
         return pass._consts;
     }
 
@@ -78,7 +75,8 @@ public sealed class ConstantsPass : ConstSource
         foreach (var p in m.Params)
         {
             if (!p.HasDefault) continue;
-            int mark = _b.Out.Diags.Items.Count;
+            // Those of --ref declarations report nothing: those files contain only declarations
+            var outer = _b.BeginTrial();
             var written = (ParamSyntax)_c.Node(p.Decl!.Value);
             // A positional parameter is written on the type, and its default is bound without the checks of the subset
             bool positional = m.IsPositional && !host;
@@ -92,8 +90,8 @@ public sealed class ConstantsPass : ConstSource
             // A member of a host enum is not a constant of C#, but the value its declaration gives is the one a call that leaves the argument out passes
             else if (given is BoundConst named) _defaults[p] = named.Value;
             else if (given != null && BodyBinder.IsDefaultOfType(written.Default!, _bodies.Written)) _defaults[p] = null;
-            if (host) _b.Out.Diags.Truncate(mark);
-            else _bodies.CheckParameterDefault(written, _bodies.Written);
+            if (!host) _bodies.CheckParameterDefault(written, _bodies.Written);
+            _b.EndTrial(outer, !host);
         }
     }
 
@@ -140,14 +138,14 @@ public sealed class ConstantsPass : ConstSource
             else
             {
                 // A value that is an error (one the parser could not read included) was reported where it is, and is no value to require constant
-                if (!value.Type.IsError) _b.Out.Error("CS0133", "The expression being assigned to '" + m.Name + "' must be constant", m.Decl!.Value);
+                if (!value.Type.IsError) _b.Error("CS0133", "The expression being assigned to '" + m.Name + "' must be constant", m.Decl!.Value);
                 SetConstant(m, ConstValue.OfInt(0));
             }
         }
         else if (prev == null) SetConstant(m, ConstValue.OfInt(0));
         else if (IsLargestOf(m.Owner!.EnumBase!, _consts.Of(prev)!.I))
         {
-            _b.Out.Error("CS0543", "'" + m.Owner.Name + "." + m.Name + "': the enumerator value is too large to fit in its type", m.Decl!.Value);
+            _b.Error("CS0543", "'" + m.Owner.Name + "." + m.Name + "': the enumerator value is too large to fit in its type", m.Decl!.Value);
             SetConstant(m, ConstValue.OfInt(0));
         }
         else SetConstant(m, ConstValue.OfInt(_consts.Of(prev)!.I + 1));
@@ -185,7 +183,7 @@ public sealed class ConstantsPass : ConstSource
             if (o.Kind != SymKind.EnumMember) continue;
             if (_working.Contains(o))
             {
-                _b.Out.Error("CS0110", "The evaluation of the constant value for '" + o.Name + "' involves a circular definition", o.Decl!.Value);
+                _b.Error("CS0110", "The evaluation of the constant value for '" + o.Name + "' involves a circular definition", o.Decl!.Value);
                 SetConstant(o, ConstValue.OfInt(0));
             }
             EnsureEnumValue(o, prev);
@@ -202,7 +200,7 @@ public sealed class ConstantsPass : ConstSource
         if (_consts.Known(f)) return _consts.Of(f);
         if (_working.Contains(f))
         {
-            _b.Out.Error("CS0110", "The evaluation of the constant value for '" + f.Name + "' involves a circular definition", f.Decl!.Value);
+            _b.Error("CS0110", "The evaluation of the constant value for '" + f.Name + "' involves a circular definition", f.Decl!.Value);
             SetConstant(f, null);
             return null;
         }

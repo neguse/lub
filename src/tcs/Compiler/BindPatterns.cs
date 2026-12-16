@@ -118,6 +118,8 @@ public sealed class PatternBinder
         var inputType = DecisionInput(input, e.Value);
         TypeSym? result = null;
         bool targetTyped = false;
+        // An arm whose value failed to bind (its error was reported) leaves the expression no type to choose
+        bool failed = false;
         var pats = new List<Pat>();
         var cases = new List<BoundCase>();
         var values = new List<Operand>();
@@ -134,12 +136,22 @@ public sealed class PatternBinder
             _b.PopScope();
             values.Add(value);
             var at = value.Type;
+            if (at.IsError) failed = true;
             if (Overloads.IsTargetTyped(arm.Value) || at.Kind == TypeKind.Null) targetTyped = true;
             if (result == null && at.Kind != TypeKind.Null && !at.IsError) result = at;
             else if (result != null && result.Canon != at.Canon && !at.IsError && at.Kind != TypeKind.Null)
             {
                 if (_b.Conv.IsImplicitlyConvertible(result, at) && !_b.Conv.IsImplicitlyConvertible(at, result)) result = at;
             }
+        }
+        // As C# does, such an expression has the error type: no arm is converted to a type the others chose, and nothing it is converted to is reported
+        if (failed)
+        {
+            if (_b.Refusable)
+            {
+                foreach (var arm in pats) RefusePattern(arm, it);
+            }
+            return _b.Bad(TypeSym.ErrorType, origin);
         }
         if (expected != null && (targetTyped || result == null || result.Canon != expected.Canon && _b.Conv.IsImplicitlyConvertible(result, expected))) result = expected;
         if (result == null)
@@ -174,16 +186,14 @@ public sealed class PatternBinder
 
     // ---- Patterns ----
 
+    // Whether the type syntax of a pattern names a type (t). A name that names none is read as the expression of a constant, so what resolving it found is not reported
     private bool TryResolveTypeQuiet(TypeSyntax typeNode, out TypeSym t)
     {
-        int save = _b.Out.Diags.Items.Count;
-        t = _names.ResolveType(typeNode, _b.Scope!);
-        if (_b.Out.Diags.Items.Count > save || t.IsError)
-        {
-            _b.Out.Diags.Truncate(save);
-            return false;
-        }
-        return true;
+        var outer = _b.BeginTrial();
+        var found = _names.ResolveType(typeNode, _b.Scope!);
+        _b.EndTrial(outer, !found.IsError);
+        t = found;
+        return !found.IsError;
     }
 
     // The value of a constant or relational pattern whose input is a nullable value type, when it is written as a cast to that same type.
@@ -198,14 +208,14 @@ public sealed class PatternBinder
         if (!(cast is CastSyntax) || value.Const != null || value.Type.Canon != input.Canon) return value;
         var written = (CastSyntax)cast;
         // The cast as written has already reported what is wrong with the conversion, and bound its operand: here the operand is converted another way
-        int save = _b.Out.Diags.Items.Count;
+        var outer = _b.BeginTrial();
         int temps = _b.Temps.Count;
         _b.Quiet++;
         var operand = _b.Exprs.Synthesize(written.Value, input);
         var underlying = _b.Conv.Cast(written, operand, written.Value, input.Elem, _b.Pos(written));
         _b.Quiet--;
         _b.DropTemps(temps);
-        _b.Out.Diags.Truncate(save);
+        _b.EndTrial(outer, false);
         return underlying;
     }
 
@@ -288,14 +298,17 @@ public sealed class PatternBinder
                 {
                     var target = input.Kind == TypeKind.Nullable ? input.Elem : input;
                     // The constant is read off the pattern: its expression is not a node of the tree
-                    int refused = _b.RefusedCount;
-                    bool refusedHere = _b.RefusedHere;
                     int refusals = _b.Refusals;
+                    int excluded = _b.Excluded;
                     int temps = _b.Temps.Count;
+                    var noNode = _b.NoNode;
+                    _b.NoNode = true;
                     var written = _b.Exprs.Synthesize(relational.Value, target);
                     var given = CastToInputAsUnderlying(written, relational.Value, narrowed ? target : input);
                     var value = _b.Conv.Classify(given, target, relational.Value);
-                    _b.DropRefusals(refused, refusedHere, refusals);
+                    _b.NoNode = noNode;
+                    _b.Refusals = refusals;
+                    _b.Excluded = excluded;
                     _b.DropTemps(temps);
                     bool host = IsHostEnumMember(given);
                     // A constant as a double, which the subset refuses where its type is written, has no value here: the pattern has no node, and is not reported
@@ -383,14 +396,17 @@ public sealed class PatternBinder
         var r = new Pat(p, PatKind.Const, input);
         var target = input.Kind == TypeKind.Nullable ? input.Elem : input;
         // The constant is read off the pattern: its expression is not a node of the tree
-        int refused = _b.RefusedCount;
-        bool refusedHere = _b.RefusedHere;
         int refusals = _b.Refusals;
+        int excluded = _b.Excluded;
         int temps = _b.Temps.Count;
+        var noNode = _b.NoNode;
+        _b.NoNode = true;
         var written = valueSyntax is ExprSyntax expr ? (target.Kind == TypeKind.Object || target.Kind == TypeKind.Interface ? _b.Exprs.Synthesize(expr) : _b.Exprs.Synthesize(expr, target)) : NoExpression(valueSyntax);
         var valueInput = narrowed ? target : input;
         var value = CastToInputAsUnderlying(written, valueSyntax, valueInput);
-        _b.DropRefusals(refused, refusedHere, refusals);
+        _b.NoNode = noNode;
+        _b.Refusals = refusals;
+        _b.Excluded = excluded;
         _b.DropTemps(temps);
         var vt = value.Type;
         r.Value = value;
@@ -439,7 +455,7 @@ public sealed class PatternBinder
         // Delegate types have no runtime type representation (VM and C closures do not carry the delegate type)
         if (t.Kind == TypeKind.Delegate || t.Decl != null && (t.Decl.Modifiers & Mods.Delegate) != 0)
         {
-            _b.Out.Refuse(Refusal.Syntax("TypeTestWithoutRuntimeType", Reason.Runtime), _b.File!, at);
+            _b.RefuseRow(Refusal.Syntax("TypeTestWithoutRuntimeType", Reason.Runtime), at);
             return;
         }
         switch (t.Kind)
@@ -451,7 +467,7 @@ public sealed class PatternBinder
             case TypeKind.HashSet:
             case TypeKind.Queue:
                 // Runtime, VM only: a collection that the VM keeps as one of another type cannot be told from it
-                if (input.Canon != t.Canon && BoundTypes.SharesVmRuntimeType(t)) _b.Out.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + t.FullDisplay() + ")", Reason.Runtime, Outputs.Vm), _b.File!, at);
+                if (input.Canon != t.Canon && BoundTypes.SharesVmRuntimeType(t)) _b.RefuseRow(Refusal.Syntax("UnverifiableTypeTest(" + t.FullDisplay() + ")", Reason.Runtime, Outputs.Vm), at);
                 break;
             case TypeKind.String:
             case TypeKind.Int:
@@ -459,7 +475,7 @@ public sealed class PatternBinder
             case TypeKind.Bool:
                 break;
             default:
-                if (input.Canon != t.Canon && !(input.Kind == TypeKind.Nullable && input.Elem.Canon == t.Canon)) _b.Out.Refuse(Refusal.Syntax("UnverifiableTypeTest(" + t.FullDisplay() + ")", Reason.Semantic), _b.File!, at);
+                if (input.Canon != t.Canon && !(input.Kind == TypeKind.Nullable && input.Elem.Canon == t.Canon)) _b.RefuseRow(Refusal.Syntax("UnverifiableTypeTest(" + t.FullDisplay() + ")", Reason.Semantic), at);
                 break;
         }
         if (input.Kind == TypeKind.Nullable && input.Elem.Canon == t.Canon) return;
@@ -501,7 +517,16 @@ public sealed class PatternBinder
                 if (p.Local!.Type.Canon != p.Type.Canon) return NoCase("pattern variable", syntax);
                 // A variable of a value type takes the value of an input of that type, or of a `T?` of it: the IL has no way to take one out of an object
                 // On an input of a type parameter that is decided where the body is closed (Instantiator)
-                if (input.Kind != TypeKind.TypeParam && !TakesValue(input, p.Type)) return NoCase("pattern variable of " + p.Type.Name + " on " + input.Name, syntax);
+                if (input.Kind != TypeKind.TypeParam && !TakesValue(input, p.Type))
+                {
+                    // A number or a bool read out of an object is refused by the row of boxed values (RefuseBoxedValues): the variable has no node, and that row says why
+                    if (Boxed(input, p.Type))
+                    {
+                        _b.Fail("pattern variable of " + p.Type.Name);
+                        return new BoundCase(new BoundDiscardPattern(BoundPos.None), null, null);
+                    }
+                    return NoCase("pattern variable of " + p.Type.Name + " on " + input.Name, syntax);
+                }
                 local = p.Local;
             }
         }
@@ -637,9 +662,14 @@ public sealed class PatternBinder
             if (held.Kind == TypeKind.Bool && c.Kind == ConstKind.Bool) return new BoundConst(c, held, origin);
             if ((held.Kind == TypeKind.String || held.Kind == TypeKind.Object) && c.Kind == ConstKind.String) return new BoundConst(c, TypeSym.StringType, origin);
         }
-        _b.Refuse("pattern constant " + c.Kind + " on " + input.Name, value);
+        // A number or a bool compared with an object is refused by the row of boxed values (RefuseBoxedValues), which says why it has no node
+        if (input.Kind == TypeKind.Object && (c.Kind == ConstKind.Int || c.Kind == ConstKind.Float || c.Kind == ConstKind.Bool)) _b.Fail("pattern constant " + c.Kind);
+        else _b.Refuse("pattern constant " + c.Kind + " on " + input.Name, value);
         return null;
     }
+
+    // Whether the row of boxed values refuses a pattern of the type t on the input (RefuseBoxedValues): a number or a bool read out of an object
+    private static bool Boxed(TypeSym input, TypeSym t) => input.Kind == TypeKind.Object && (IsNumberType(t) || IsBoolType(t));
 
     // The number of elements of a collection, as a member a pattern can read
     private static bool IsCount(string builtin)
@@ -805,7 +835,7 @@ public sealed class PatternBinder
         }
     }
 
-    private void RefuseBoxedValue(TypeSym t, Syntax at) => _b.Out.Refuse(Refusal.Syntax("BoxedValuePattern(" + t.FullDisplay() + ")", Reason.Runtime), _b.File!, at);
+    private void RefuseBoxedValue(TypeSym t, Syntax at) => _b.RefuseRow(Refusal.Syntax("BoxedValuePattern(" + t.FullDisplay() + ")", Reason.Runtime), at);
 
     private static bool IsNumberType(TypeSym? t) => t != null && t.IsNumeric;
 

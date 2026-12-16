@@ -22,8 +22,8 @@ public sealed class Binder : ConstSource
         _defaults = defaults;
     }
 
-    /// <summary>constants の pass (ConstantsPass)。報告は output に、below は Declare までの診断。</summary>
-    public static ConstTable Constants(Compilation c, Bodies bodies, Reports output, List<Diagnostic> below) => ConstantsPass.Run(c, bodies, output, below);
+    /// <summary>constants の pass (ConstantsPass)。報告は output に。</summary>
+    public static ConstTable Constants(Compilation c, Bodies bodies, Reports output) => ConstantsPass.Run(c, bodies, output);
 
     // ---- One body ----
 
@@ -126,40 +126,6 @@ public sealed class Binder : ConstSource
         }
         if (files.Count < 2) return;
         foreach (var i in files) into.Error("CS8802", "Only one compilation unit can have top-level statements.", new Anchor(AnchorKind.Statements, i, 0, 0), 0);
-    }
-
-    // ---- What was refused ----
-
-    // A refusal of the binder says that its statement has no bound node, so no output can have it. It is reported unless the statement has another error
-    // that stops every output, which says so already: C#'s error, or a refusal of the same form where the syntax was read, declared or checked (those decide the same rows the binder does).
-    // One that has no node because of an error reported already (Failed) is reported only when no error stops every output: then nothing said why
-    /// <summary>refused のうち、診断 diags のどれも説明しないもの。refused の位置は places (この compile の parse) で求める。</summary>
-    public static List<Remark> ReportRefused(List<BodyRefusal> refused, List<Diagnostic> diags, DeclPlaces places)
-    {
-        bool stopped = false;
-        foreach (var d in diags)
-        {
-            if (Stops(d)) stopped = true;
-        }
-        var unexplained = new List<Remark>();
-        foreach (var r in refused)
-        {
-            if (!(r.Failed && stopped) && !HasErrorIn(diags, r, places)) unexplained.Add(r.Remark);
-        }
-        return unexplained;
-    }
-
-    private static bool Stops(Diagnostic d) => d.Stops(Outputs.Vm) && d.Stops(Outputs.C);
-
-    private static bool HasErrorIn(List<Diagnostic> diags, BodyRefusal r, DeclPlaces places)
-    {
-        var file = places.File(r.At);
-        int at = places.Pos(r.At);
-        foreach (var d in diags)
-        {
-            if (Stops(d) && d.File == file && d.Pos >= at + r.Start && d.Pos < at + r.End) return true;
-        }
-        return false;
     }
 
     // ---- The constants a body reads (the constants pass made every one of them) ----

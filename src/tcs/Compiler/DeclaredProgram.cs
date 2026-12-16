@@ -167,10 +167,15 @@ public sealed class Compilation : DeclPlaces
 public sealed class Reports
 {
     private readonly Compilation _c;
-    public readonly Remarks Diags;
-    public readonly List<HostUse> HostUses;
-    // The libraries the names resolve into, by their file
-    public readonly HashSet<int> Libraries;
+    // What is reported, or during a trial bind its scratch (Trial)
+    private Remarks _diags;
+    private List<HostUse> _hostUses;
+    private HashSet<int> _libraries;
+    // Declare and the constants pass declare every library, used or not: what they report about a library is kept apart, by its file, and is a part of a compile
+    // only when the program uses that library (CompileReports.AddDeclared). Null: what is reported is of the program (the bind of a site)
+    private readonly Dictionary<int, Remarks>? _ofLibraries;
+    // Whether the rows of the API (TCS1002, Refusal.Api) apply: not inside nameof, which reads a name and never calls it
+    public bool ApiRows = true;
     // The site being bound, and where it is in the parse: from its anchor (_start) to the end of its last token (_end), in file _site.File.
     // AnchorKind.None (Declare and the constants pass) anchors every position at its signature token
     private Anchor _site;
@@ -180,20 +185,67 @@ public sealed class Reports
     private SignatureTokens? _signatures;
     private SyntaxFile? _signaturesOf;
 
-    private Reports(Compilation c)
+    private Reports(Compilation c, Dictionary<int, Remarks>? ofLibraries)
     {
         _c = c;
-        Diags = new Remarks();
-        HostUses = new List<HostUse>();
-        Libraries = new HashSet<int>();
+        _diags = new Remarks();
+        _hostUses = new List<HostUse>();
+        _libraries = new HashSet<int>();
+        _ofLibraries = ofLibraries;
         _site = new Anchor(AnchorKind.None, -1, -1, 0);
     }
 
-    /// <summary>空の報告の先。</summary>
-    public static Reports Of(Compilation c) => new Reports(c);
+    /// <summary>空の報告の先 (site の bind のもの)。</summary>
+    public static Reports Of(Compilation c) => new Reports(c, null);
+
+    /// <summary>Declare と定数の pass の報告の先: library の file についての報告は、その file ごとに分けておく。</summary>
+    public static Reports Declaring(Compilation c) => new Reports(c, new Dictionary<int, Remarks>());
 
     /// <summary>報告したもの (parse も compile も持たない値)。</summary>
-    public Reported Taken() => new Reported(Diags, HostUses, Libraries);
+    public Reported Taken() => new Reported(_diags, _hostUses, _libraries, _ofLibraries);
+
+    // A remark goes to what is reported, or of a library to the remarks of that library
+    private void Add(Remark r)
+    {
+        if (_ofLibraries != null && r.At.Kind != AnchorKind.None && _c.Files[r.At.File].IsLibrary)
+        {
+            Remarks? of;
+            if (!_ofLibraries.TryGetValue(r.At.File, out of))
+            {
+                of = new Remarks();
+                _ofLibraries[r.At.File] = of;
+            }
+            of.Add(r);
+        }
+        else _diags.Add(r);
+    }
+
+    /// <summary>
+    /// 試しの bind: 以後の報告は scratch に行く。End で、binding が残るなら診断を全部残し、残らないなら全部捨てる (host の使用と library は残す)。
+    /// 返すのは試しの前の報告の先。
+    /// </summary>
+    public Reported Trial()
+    {
+        var outer = new Reported(_diags, _hostUses, _libraries, null);
+        _diags = new Remarks();
+        _hostUses = new List<HostUse>();
+        _libraries = new HashSet<int>();
+        return outer;
+    }
+
+    /// <summary>試しの bind を終える: keep なら scratch の診断を全部 outer に足し、host の使用と library はいつも足して、outer に戻す。</summary>
+    public void End(Reported outer, bool keep)
+    {
+        if (keep)
+        {
+            foreach (var d in _diags.Items) outer.Diags.Add(d);
+        }
+        foreach (var u in _hostUses) outer.HostUses.Add(u);
+        foreach (var f in _libraries) outer.Libraries.Add(f);
+        _diags = outer.Diags;
+        _hostUses = outer.HostUses;
+        _libraries = outer.Libraries;
+    }
 
     /// <summary>
     /// 以後の位置を site (宣言か top-level の文) からの相対にする。site は file の中の start から end まで。その外の位置は signature の token からの相対にする。
@@ -243,10 +295,16 @@ public sealed class Reports
     {
         int offset;
         var where = Where(file, at, out offset);
-        Diags.Add(new Remark(code, message, true, null, where, offset));
+        Add(new Remark(code, message, true, null, where, offset));
     }
 
-    public void Refuse(Refusal r, SyntaxFile file, Syntax at) => Diags.Add(RemarkOf(r, file, at));
+    public void Refuse(Refusal r, SyntaxFile file, Syntax at)
+    {
+        if (Applies(r)) Add(RemarkOf(r, file, at));
+    }
+
+    // Whether the row r refuses what is bound
+    private bool Applies(Refusal r) => ApiRows || r.Code != "TCS1002";
 
     /// <summary>r の行が file に書いた at で断る remark (報告はしない)。</summary>
     public Remark RemarkOf(Refusal r, SyntaxFile file, Syntax at)
@@ -260,24 +318,28 @@ public sealed class Reports
     public void RefuseAt(Refusal r, SyntaxFile file, int token)
     {
         int offset;
+        if (!Applies(r)) return;
         var where = Where(file, token, file.Tokens.Start[token], out offset);
-        Diags.Add(new Remark(r.Code, r.Message, true, r, where, offset));
+        Add(new Remark(r.Code, r.Message, true, r, where, offset));
     }
 
     // An error at the declaration at, kept as that declaration position: while the signatures are the same, it is the same declaration in every parse
-    public void Error(string code, string message, DeclRef at) => Diags.Add(new Remark(code, message, true, null, at.Where(), 0));
+    public void Error(string code, string message, DeclRef at) => Add(new Remark(code, message, true, null, at.Where(), 0));
 
     // An error offset bytes from the anchor at
-    public void Error(string code, string message, Anchor at, int offset) => Diags.Add(new Remark(code, message, true, null, at, offset));
+    public void Error(string code, string message, Anchor at, int offset) => Add(new Remark(code, message, true, null, at, offset));
 
-    public void Refuse(Refusal r, DeclRef at) => Diags.Add(new Remark(r.Code, r.Message, true, r, at.Where(), 0));
+    public void Refuse(Refusal r, DeclRef at)
+    {
+        if (Applies(r)) Add(new Remark(r.Code, r.Message, true, r, at.Where(), 0));
+    }
 
     /// <summary>file に書いた at が、host の宣言の member sym か型 type を名指す。depth は at が周りの式の何段内側か。</summary>
     public void UseOfHost(SyntaxFile file, Syntax at, int depth, Symbol? sym, TypeSym? type)
     {
         int offset;
         var where = Where(file, at, out offset);
-        HostUses.Add(new HostUse(where, offset, depth, sym, type));
+        _hostUses.Add(new HostUse(where, offset, depth, sym, type));
     }
 
     // A name written in the file from resolves to the type decl: a library's type named in a source of the program, or in a --ref declaration whose values
@@ -285,7 +347,7 @@ public sealed class Reports
     public void UseLibrary(SyntaxFile from, TypeDeclSym? decl)
     {
         if (decl == null || from.Source.IsLibrary) return;
-        if (_c.File(decl.Decl).IsLibrary) Libraries.Add(decl.Decl.File);
+        if (_c.File(decl.Decl).IsLibrary) _libraries.Add(decl.Decl.File);
     }
 
     // A tuple of count elements written in the file from is a value of the library's System.ValueTuple
@@ -298,12 +360,15 @@ public sealed class Reported
     public readonly Remarks Diags;
     public readonly List<HostUse> HostUses;
     public readonly HashSet<int> Libraries;
+    // What Declare and the constants pass reported about each library, by its file (null for what a bind reported)
+    public readonly Dictionary<int, Remarks>? OfLibraries;
 
-    public Reported(Remarks diags, List<HostUse> hostUses, HashSet<int> libraries)
+    public Reported(Remarks diags, List<HostUse> hostUses, HashSet<int> libraries, Dictionary<int, Remarks>? ofLibraries)
     {
         Diags = diags;
         HostUses = hostUses;
         Libraries = libraries;
+        OfLibraries = ofLibraries;
     }
 }
 

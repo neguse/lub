@@ -92,7 +92,11 @@ public sealed class StatementBinder
     public void Statement(StmtSyntax s, List<BoundStat> acc)
     {
         var at = _b.At;
+        int start = _b.NodeStart;
+        int refusals = _b.Refusals;
+        int excluded = _b.Excluded;
         _b.At = s;
+        _b.NodeStart = _b.Failed;
         // A block is its statements: each one declares its own locals before itself
         if (s is BlockSyntax block)
         {
@@ -103,7 +107,7 @@ public sealed class StatementBinder
                 foreach (var st in block.Stmts) Statement(st, acc);
             }
             _b.PopScope();
-            _b.At = at;
+            Done(start, refusals, excluded, at);
             return;
         }
         var outer = _b.Declared;
@@ -115,6 +119,14 @@ public sealed class StatementBinder
             for (int i = 0; i < _b.Declared.Count; i++) acc.Insert(first + i, _b.Declared[i]);
         }
         _b.Declared = outer;
+        Done(start, refusals, excluded, at);
+    }
+
+    // A statement is bound: what has no node in it is no operand of the statement around it (a body of a statement), so that statement still refuses what it refuses
+    private void Done(int start, int refusals, int excluded, Syntax? at)
+    {
+        _b.Excluded = excluded + (_b.Refusals - refusals);
+        _b.NodeStart = start;
         _b.At = at;
     }
 
@@ -178,7 +190,7 @@ public sealed class StatementBinder
                 return;
             // Semantic: IL has only structured jumps. The label has no row, and the statement it labels is in the tree
             case LabeledSyntax labeled:
-                if (_b.Refusable) _b.Out.Refuse(Refusal.Syntax("LabeledStatement", Reason.Semantic), _b.File!, s);
+                if (_b.Refusable) _b.RefuseRow(Refusal.Syntax("LabeledStatement", Reason.Semantic), s);
                 Statement(labeled.Stmt, acc);
                 return;
             case LocalDeclSyntax local:
@@ -486,7 +498,7 @@ public sealed class StatementBinder
             _b.Declare(v, l, !isVar);
             if (!IsPlain(l.Type))
             {
-                _b.Refuse("local of type " + l.Type.Name);
+                _b.Refuse("local of type " + l.Type.Name, l.Type);
                 continue;
             }
             acc.Add(new BoundLocalDecl(l, v.Init != null ? _b.Val(init, v.Init) : null, display ? LocalDisplayType(s, l.Type) : l.Type, origin));
@@ -581,7 +593,7 @@ public sealed class StatementBinder
             elems = new List<TypeSym>();
             foreach (var p in vt.Decl.RecordParams) elems.Add(p.Type.Subst(vt.Args, null));
         }
-        else if (!vt.IsError) _b.Out.Refuse(Refusal.Syntax("deconstruction of " + vt.Display(), Reason.Semantic), _b.File!, targets);
+        else if (!vt.IsError) _b.RefuseRow(Refusal.Syntax("deconstruction of " + vt.Display(), Reason.Semantic), targets);
         if (elems != null && elems.Count != count && !HasErrorTarget(targets)) Error("CS8132", "Cannot deconstruct into " + count + " variables", targets);
         if (_b.Refusable) _b.RefuseDouble(targets, vt, null, null);
         var bound = new DeconstructTarget(targets);
@@ -656,7 +668,7 @@ public sealed class StatementBinder
                     bound.Items = new List<DeconstructTarget>();
                     if (et.Kind != TypeKind.Tuple || et.Args!.Count != count)
                     {
-                        if (!et.IsError && !HasErrorTarget(nested)) _b.Out.Refuse(Refusal.Syntax("nested deconstruction of " + et.Display(), Reason.Semantic), _b.File!, tgt);
+                        if (!et.IsError && !HasErrorTarget(nested)) _b.RefuseRow(Refusal.Syntax("nested deconstruction of " + et.Display(), Reason.Semantic), tgt);
                         return bound;
                     }
                     bound.Type = et;
@@ -686,7 +698,9 @@ public sealed class StatementBinder
         int n = list.Items!.Count;
         if (elements.Count != n || TargetCount(list.Syntax) != n)
         {
-            _b.Refuse("deconstruction of a tuple of another size");
+            // A list with a target the parser kept nothing of (`(a, b,)`) has no count to check: the parser reported it
+            if (HasErrorTarget(list.Syntax)) _b.Fail("deconstruction of a list of targets the parser kept nothing of");
+            else _b.Refuse("deconstruction of a tuple of another size");
             return false;
         }
         for (int i = 0; i < n; i++)
@@ -718,7 +732,8 @@ public sealed class StatementBinder
             {
                 if (inner.Items.Count != t.Items.Count || TargetCount(t.Syntax) != t.Items.Count)
                 {
-                    _b.Refuse("deconstruction of a tuple of another size");
+                    if (HasErrorTarget(t.Syntax)) _b.Fail("deconstruction of a list of targets the parser kept nothing of");
+                    else _b.Refuse("deconstruction of a tuple of another size");
                     return false;
                 }
                 for (int k = 0; k < inner.Items.Count; k++)
@@ -928,7 +943,7 @@ public sealed class StatementBinder
                 over = TypeKind.Queue;
                 break;
             case TypeKind.String:
-                _b.Out.Refuse(Refusal.Api("string.GetEnumerator" + Lookup.StringApiHint("GetEnumerator"), Reason.Runtime), _b.File!, s.Collection);
+                _b.RefuseRow(Refusal.Api("string.GetEnumerator" + Lookup.StringApiHint("GetEnumerator"), Reason.Runtime), s.Collection);
                 break;
             case TypeKind.Error:
                 break;
@@ -949,7 +964,7 @@ public sealed class StatementBinder
         {
             // foreach (var (k, v) in dict) and sequences of tuples
             bool tupleElems = elem.Kind == TypeKind.Tuple && ct.Kind != TypeKind.Dict;
-            if (ct.Kind != TypeKind.Dict && !tupleElems) _b.Out.Refuse(Refusal.Syntax("foreach deconstruction", Reason.Semantic), _b.File!, s);
+            if (ct.Kind != TypeKind.Dict && !tupleElems) _b.RefuseRow(Refusal.Syntax("foreach deconstruction", Reason.Semantic), s);
             parts = new List<LocalSym>();
             for (int i = 0; i < s.Targets.Count; i++)
             {
@@ -1143,9 +1158,10 @@ public sealed class StatementBinder
     private void ForeachDeconstruct(ForeachSyntax f, Operand coll, List<LocalSym> parts, BoundBlock body, int origin, List<BoundStat> acc)
     {
         var ct = coll.Type;
+        // Whether a collection can be deconstructed is a matter of its type, whatever failed inside the expression that gives it
         if (!IsCollection(ct) || ct.Kind != TypeKind.List && ct.Kind != TypeKind.Array)
         {
-            _b.Refuse("foreach deconstruction over " + ct.Name);
+            _b.RefuseOver(coll, "foreach deconstruction over " + ct.Name);
             return;
         }
         var collection = _b.Val(coll, f.Collection);
@@ -1159,7 +1175,7 @@ public sealed class StatementBinder
         var members = MembersOf(ct.Elem, parts.Count);
         if (members == null || members.Count != parts.Count)
         {
-            _b.Refuse("foreach deconstruction of " + ct.Elem.Name);
+            _b.RefuseOver(coll, "foreach deconstruction of " + ct.Elem.Name);
             return;
         }
         var stats = new List<BoundStat>();

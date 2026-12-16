@@ -1565,12 +1565,17 @@ PREDICATES = [
      + test_named("Diagnostics_AreSortedByFileStartCodeAndMessage_AndDeduplicated")),
     # Nothing decides from what was reported, and nothing holds a refusal back to decide it later.
     # ARefusal_IsReportedWhetherACSharpErrorIsInItsStatementOrInTheNext: `foreach (var (k, v) in d) { int q = missing; n += k; }` and
-    # `foreach (var (k, v) in d) { n += k; } int q = missing;` over a Dictionary<int, int> d: both report the refusal (TCS1001) at the foreach and CS0103
+    # `foreach (var (k, v) in d) { n += k; } int q = missing;` over a Dictionary<int, int> d: both report the refusal (TCS1001) at the foreach and CS0103.
+    # AFlowDiagnostic_IsReportedWhateverElseItsBodyHas: flow runs over a body that has an error or a refusal, as Roslyn's does. `int u; if (c) u = 1;` then
+    # `Func<int, int> f = v => v + missing;` or `int k = (int)5L;`, then `return u;`: CS0165 for u beside the other diagnostic. `int u; TryGet(out u, missing); return u;`:
+    # no CS0165, since the call that failed still writes u. It needs a node for what failed that keeps the operands it bound, and a node for a refused statement,
+    # which flow reads as what they write and where they go. A body with either has no tree, and flow does not run on it
     ("no-cascade-suppression", "TCS の診断を CS の error で隠さず、cascade の抑止を持たない (先の error だけが原因の診断は生まれない)", False,
      lambda: diagnostics_read() + deferred_refusals()
      + test_named("ADiagnosticOnlyAnEarlierErrorCaused_DoesNotExist")
      + test_named("ARefusal_IsReportedWhetherACSharpErrorIsInItsStatementOrInTheNext", (r"CS0103", "put CS0103 inside the refused statement and after it"),
-                  (r"TCS1001", "expect the refusal"))),
+                  (r"TCS1001", "expect the refusal"))
+     + test_named("AFlowDiagnostic_IsReportedWhateverElseItsBodyHas", (r"CS0165", "expect CS0165 beside the other error"), (r"out u", "write u by a call that fails"))),
     ("no-reasonless-rows", "理由の無くなった制約 (abstract class、record class の member、generic の static、new の無い配列の初期化子、"
      "generic class と List<T> への cast と型の検査、interface 制約の struct、TCS1003 など) が無い", True,
      lambda: find(files(COMPILER, ".cs"), r"AbstractClass|GenericStaticField|ArrayInitializerExpression|IsRecordClassMember|CheckGenericTypeTest"

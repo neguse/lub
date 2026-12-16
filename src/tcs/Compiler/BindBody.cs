@@ -39,8 +39,8 @@ public sealed class FlowBody
 }
 
 // What binding one site gives, and nothing else is written by it: the bound body (null: the member is written without a body), the locals of its parameters,
-// what it reports (its diagnostics, the host and the libraries it names), what it refused (which the session reports when nothing else explains it),
-// the body the session gives the flow analysis (null: none), and for top-level statements the type the entry point they are returns.
+// what it reports (its diagnostics, what it refused, the host and the libraries it names), the body the session gives the flow analysis (null: none),
+// and for top-level statements the type the entry point they are returns.
 // It holds no parse and no position in a file: every position is relative to the declaration of the site (or the top-level statements)
 public sealed class BodyBind
 {
@@ -48,30 +48,26 @@ public sealed class BodyBind
     public readonly BoundBody? Body;
     public readonly List<LocalSym>? Params;
     public readonly Reported Reports;
-    public readonly List<BodyRefusal> Refused;
     public readonly FlowBody? Analyzed;
     public readonly TypeSym? Returns;
 
-    public BodyBind(BodySite site, BoundBody? body, List<LocalSym>? parameters, Reported reports, List<BodyRefusal> refused, FlowBody? analyzed, TypeSym? returns)
+    public BodyBind(BodySite site, BoundBody? body, List<LocalSym>? parameters, Reported reports, FlowBody? analyzed, TypeSym? returns)
     {
         Site = site;
         Body = body;
         Params = parameters;
         Reports = reports;
-        Refused = refused;
         Analyzed = analyzed;
         Returns = returns;
     }
 }
 
-// The state one bind has outside its parts: where a body begins and ends, the body being bound while the constants pass binds another one in the middle of it,
-// and what was refused in the bodies bound. The bind of a site makes one and drops it; the constants pass keeps one for the whole pass
+// The state one bind has outside its parts: where a body begins and ends, and the body being bound while the constants pass binds another one in the middle of it.
+// The bind of a site makes one and drops it; the constants pass keeps one for the whole pass
 public sealed class BodyBinder
 {
     private readonly Compilation _c;
     private readonly BinderState _b;
-    // What was refused in the bodies bound (not in those of --ref declarations, whose bodies are not output)
-    private readonly List<BodyRefusal> _refused = new List<BodyRefusal>();
 
     public BodyBinder(BinderState b)
     {
@@ -155,15 +151,16 @@ public sealed class BodyBinder
                 {
                     var decl = (VarDeclaratorSyntax)_c.DeclOf(m!)!;
                     EnterType(t!, m, true);
-                    ValueBody(decl, decl.Init!, m!.Type, false, false, null);
-                    body = _valueBody;
                     // The files of --ref declarations contain only declarations, so what binding their initial values finds is not reported
-                    _b.Out.Diags.Truncate(0);
+                    var outer = _b.BeginTrial();
+                    ValueBody(decl, decl.Init!, m!.Type, false, false, null);
+                    _b.EndTrial(outer, false);
+                    body = _valueBody;
                     break;
                 }
         }
         NameLocals(site);
-        return new BodyBind(site, body, parameters, _b.Out.Taken(), _refused, flow, returns);
+        return new BodyBind(site, body, parameters, _b.Out.Taken(), flow, returns);
     }
 
     // What the bind reports is at positions relative to the declaration of the site, or to the top-level statements of its file: what the bind gives is the same
@@ -204,9 +201,6 @@ public sealed class BodyBinder
     // which the positions of its nodes are relative to. Both are written in the file being bound (BinderState.File)
     public void BeginBody(Syntax? member, Syntax? anchor)
     {
-        _b.Refused = null;
-        _b.Statement = null;
-        _b.RefusedHere = false;
         _b.BodyRefusals = _b.Refusals;
         _b.At = null;
         _b.Temps.Clear();
@@ -221,14 +215,10 @@ public sealed class BodyBinder
         _b.Exprs.Reset();
     }
 
-    // The body that was bound: it has a bound tree when nothing in it was refused, and what was refused is reported.
+    // The body that was bound: it has a bound tree when nothing in it had no node (what was refused was reported where it was).
     // parameters are the parameters of the member it is the body of (null: none); the facts of its locals are written now (LocalFacts)
     private BoundBody EndBody(BoundBlock block, List<LocalSym>? parameters)
     {
-        if (_b.Refused != null && _b.MemberSyntax != null && !_b.File!.Source.IsRef)
-        {
-            foreach (var r in _b.Refused) _refused.Add(r);
-        }
         var body = new BoundBody(_b.Refusals > _b.BodyRefusals ? null : block, _b.Temps.Count, _b.BodyWhere, _b.BodyStart);
         _b.EndBody();
         body.EntryReferences = _b.Facts.EntryReferences;
@@ -236,9 +226,6 @@ public sealed class BodyBinder
         LocalFacts.Of(body, parameters);
         return body;
     }
-
-    /// <summary>bind した body で断ったもの (--ref の宣言の body のものは除く)。報告するかは compile の全部の診断で決める (Binder.ReportRefused)。</summary>
-    public List<BodyRefusal> Refused => _refused;
 
     // The statements of a body. Each statement of the body is bound, also after one was refused: every statement that has no bound tree is reported
     private BoundBody StatementsBody(Syntax member, Syntax anchor, List<StmtSyntax>? statements, List<LocalSym>? parameters)
@@ -248,12 +235,7 @@ public sealed class BodyBinder
         if (statements != null)
         {
             _b.Stmts.DeclareRefusedFunctions(statements);
-            foreach (var s in statements)
-            {
-                _b.RefusedHere = false;
-                _b.Statement = s;
-                _b.Stmts.Statement(s, stats);
-            }
+            foreach (var s in statements) _b.Stmts.Statement(s, stats);
         }
         return EndBody(new BoundBlock(stats), parameters);
     }
@@ -272,7 +254,6 @@ public sealed class BodyBinder
     {
         BeginBody(member, expr);
         _b.At = expr;
-        _b.Statement = expr;
         var origin = _b.Pos(expr);
         var stats = new List<BoundStat>();
         if (ret.Kind == TypeKind.Void) _b.Exprs.ExprStatement(expr, origin, stats);
@@ -305,7 +286,6 @@ public sealed class BodyBinder
     {
         BeginBody(member, expr);
         _b.At = expr;
-        _b.Statement = expr;
         var outerReads = _b.Reads;
         _b.Reads = new List<Symbol>();
         if (quiet) _b.Quiet++;
@@ -336,13 +316,12 @@ public sealed class BodyBinder
 
     // ---- Flow ----
 
-    // The flow analysis (Flow.cs) is of every body that has a bound tree: one the binder reported no C# error in, and that has nothing the bound tree has no node for.
-    // A body without one has an error already (the binder's, or the unsupported syntax the compile reports for what was refused), and gets its flow diagnostics when that is fixed.
-    // An error of the subset (TCS) leaves the body bound as C# binds it, and some of them stop only some backends: such a body is checked.
+    // The flow analysis (Flow.cs) is of every body that has a bound tree: one that has nothing the bound tree has no node for.
+    // A body without one has an error already (the binder's, or the unsupported syntax reported where it was refused), and gets its flow diagnostics when that is fixed.
     // giving is the name of a body that gives a value, as CS0161 shows it ("" for a body that gives none): control must not reach its end
     private FlowBody? KeepFlow(Syntax member, BoundBody body, string giving)
     {
-        if (body.Block == null || _b.Out.Diags.CSharpErrorSince(0)) return null;
+        if (body.Block == null) return null;
         int offset;
         var at = _b.Out.Where(_b.File!, member, out offset);
         return new FlowBody(body, at, offset, giving);
@@ -455,7 +434,7 @@ public sealed class BodyBinder
         if (decl.Init != null)
         {
             _b.Calls.RefuseNamedArguments(decl.Init.Args);
-            if (decl.Init.Keyword == "base") _b.Out.Refuse(Refusal.Syntax("BaseConstructorInitializer", Reason.Semantic), _b.File!, decl.Init);
+            if (decl.Init.Keyword == "base") _b.RefuseRow(Refusal.Syntax("BaseConstructorInitializer", Reason.Semantic), decl.Init);
             else
             {
                 // `: this(args)` is bound for what it reports
@@ -680,10 +659,8 @@ public sealed class BodyBinder
     public OuterBody Outer()
     {
         var outer = new OuterBody();
-        outer.Refused = _b.Refused;
-        outer.Statement = _b.Statement;
-        outer.RefusedHere = _b.RefusedHere;
         outer.Refusals = _b.Refusals;
+        outer.Excluded = _b.Excluded;
         outer.BodyRefusals = _b.BodyRefusals;
         outer.At = _b.At;
         var temps = outer.Temps;
@@ -701,10 +678,8 @@ public sealed class BodyBinder
 
     public void Restore(OuterBody outer)
     {
-        _b.Refused = outer.Refused;
-        _b.Statement = outer.Statement;
-        _b.RefusedHere = outer.RefusedHere;
         _b.Refusals = outer.Refusals;
+        _b.Excluded = outer.Excluded;
         _b.BodyRefusals = outer.BodyRefusals;
         _b.At = outer.At;
         _b.Temps = outer.Temps;
@@ -721,10 +696,8 @@ public sealed class BodyBinder
 // The body being bound, kept while another one is bound in the middle of it (the value of a const or of an enum member that the constants pass reads before its turn)
 public sealed class OuterBody
 {
-    public List<BodyRefusal>? Refused;
-    public Syntax? Statement;
-    public bool RefusedHere;
     public int Refusals;
+    public int Excluded;
     public int BodyRefusals;
     public Syntax? At;
     public List<LocalSym> Temps = new List<LocalSym>();

@@ -19,7 +19,7 @@ public sealed class Declarer
     {
         _c = c;
         _out = output;
-        TypeNames = new TypeNames(c, output);
+        TypeNames = new TypeNames(c, output, null);
     }
 
 

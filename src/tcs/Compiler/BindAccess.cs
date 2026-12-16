@@ -55,6 +55,7 @@ public sealed class AccessBinder
         }
         var s = f.Sym;
         if (IsConstant(s)) return new Operand(Constant(s!, type, origin), type, f.Const);
+        if (RefusedWhereDeclared(f, type)) return _b.Bad(type, origin);
         if (!IsPlain(type)) _b.Refuse("name of type " + type.Name, type);
         // A const local is a local the program never writes. An out parameter is a local the body writes before it returns
         if (f.Kind == RefKind.Local) return new Operand(_b.Lvalues.Local(f.Local!, type, origin), type, f.Const);
@@ -81,6 +82,21 @@ public sealed class AccessBinder
         return s != null && s.IsConst && s.Kind != SymKind.EnumMember && _b.Consts.Constant(s) != null;
     }
 
+    // What a name or a member found was refused where it is declared, so the name has no node and refuses nothing more: a const field of the program
+    // whose value the constants pass did not find (it reported why: the error or the refusal in the initializer, CS0133, CS0110), and a variable or a member
+    // of type long, which the type table refuses where a long comes into the program (the type written, the literal, the arithmetic that gives one).
+    // What a --ref declaration or a library declares was not refused there, and is refused where the program names it
+    private bool RefusedWhereDeclared(Found f, TypeSym type)
+    {
+        var s = f.Sym;
+        if (f.Kind == RefKind.Local) return type.Kind == TypeKind.Long;
+        if (s == null || s.Decl == null || s.Builtin != "") return false;
+        var file = _c.File(s.Decl.Value);
+        if (file.IsRef || file.IsLibrary) return false;
+        if (s.IsConst && s.Kind == SymKind.Field) return _b.Consts.Constant(s) == null;
+        return type.Kind == TypeKind.Long;
+    }
+
     // A const field is its value: an int, a float, a bool or a string
     private BoundExpr Constant(Symbol s, TypeSym type, int origin)
     {
@@ -103,13 +119,23 @@ public sealed class AccessBinder
 
     public Operand Member(MemberAccessSyntax e, int origin)
     {
-        int diagMark = _b.Out.Diags.Items.Count;
+        // The receiver is bound in a trial: when it is read as its type (ColorColor), what binding it as a value reported (CS0120 for an instance member in a static context) is not
+        var outer = _b.BeginTrial();
         var recv = _b.Exprs.Synthesize(e.Receiver, true);
-        return MemberOn(e, recv, true, diagMark, origin);
+        _b.EndTrial(outer, !ColorColor(e, recv));
+        return MemberOn(e, recv, origin);
     }
 
-    // The member access e on its receiver, which is bound. recvFresh: the diagnostics from diagMark on are those of binding the receiver
-    public Operand MemberOn(MemberAccessSyntax e, Operand recv, bool recvFresh, int diagMark, int origin)
+    // The Color Color rule (C# §12.8.7.2): a name whose value has a type of the same name, which has a static member of the name accessed, is that type
+    private static bool ColorColor(MemberAccessSyntax e, Operand recv)
+    {
+        var rt = recv.Type;
+        return !e.Conditional && e.Receiver is NameSyntax recvName && !(recv.E is BoundTypeName) && !(recv.E is BoundNamespace) && rt.Decl != null && rt.Decl.Name == recvName.Name
+            && Lookup.IsStaticMemberOf(rt.Decl, e.Name);
+    }
+
+    // The member access e on its receiver, which is bound
+    public Operand MemberOn(MemberAccessSyntax e, Operand recv, int origin)
     {
         var recvNode = e.Receiver;
         string name = e.Name;
@@ -136,12 +162,10 @@ public sealed class AccessBinder
             Last = none;
             return _b.Bad(none.Type, origin);
         }
-        if (recvNode is NameSyntax recvName && !(recv.E is BoundTypeName) && rt.Decl != null && rt.Decl.Name == recvName.Name && Lookup.IsStaticMemberOf(rt.Decl, name))
+        if (ColorColor(e, recv))
         {
-            // Color Color rule (C# §12.8.7.2): for a value whose type has the same name as the value, static members of the type are looked up from the type
+            // For a value whose type has the same name as the value, static members of the type are looked up from the type
             recv = new Operand(new BoundTypeName(rt, recv.E.Pos), rt, null);
-            // The diagnostic for referring to an instance member in a static context (CS0120) is withdrawn, since it is read as the type
-            if (recvFresh) _b.Out.Diags.Truncate(diagMark);
         }
         bool isStatic = recv.E is BoundTypeName;
         var chain = BinderState.Chain(recv.E);
@@ -218,6 +242,7 @@ public sealed class AccessBinder
         var s = f.Sym;
         var recvNode = ma.Receiver;
         if (IsConstant(s)) return new Operand(Constant(s!, type, origin), type, f.Const);
+        if (RefusedWhereDeclared(f, type)) return _b.Bad(type, origin);
         if (!IsPlain(type)) _b.Refuse("member of type " + type.Name, type);
         if (s != null && s.Kind == SymKind.EnumMember && _b.Consts.Constant(s) != null) return new Operand(new BoundConst(ConstValue.OfInt(_b.Consts.Constant(s)!.I), type, origin), type, f.Const);
         if (s != null && s.Builtin != "") return new Operand(BuiltinMember(ma, f, s, on, isStatic, origin), type, f.Const);
@@ -398,7 +423,7 @@ public sealed class AccessBinder
                 type = TypeSym.ByteType;
                 break;
             case TypeKind.String:
-                _b.Out.Refuse(Refusal.Api("string.this[]" + Lookup.StringApiHint("this[]"), Reason.Runtime), _b.File!, e);
+                _b.RefuseRow(Refusal.Api("string.this[]" + Lookup.StringApiHint("this[]"), Reason.Runtime), e);
                 _b.Exprs.Synthesize(idx);
                 return _b.Bad(TypeSym.ErrorType, origin);
             case TypeKind.Error:
