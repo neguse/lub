@@ -6,15 +6,15 @@ namespace TinyCs.Tests;
 // the hash of a tree, the rewriter that keeps what it does not change, and the verifier of each stage.
 public class NodeFamilyTests
 {
-    // Same is F's text at another place of the file, and the bodies after it differ from F in one thing each
+    // Same is F's text at another place of the file, Moved is F with other trivia between its tokens, and the bodies after it differ from F in one thing each
     private const string Program = """
         public static class P
         {
             public static int F(int a) { int b = a + 1; if (b > 5) return b; return a * 2; }
             public static int Same(int a) { int b = a + 1; if (b > 5) return b; return a * 2; }
+            public static int Moved(int a) { int b = a + 1;  if (b > 5) return b; return a * 2; }
             public static int Renamed(int a) { int c = a + 1; if (c > 5) return c; return a * 2; }
             public static int Constant(int a) { int b = a + 1; if (b > 6) return b; return a * 2; }
-            public static int Moved(int a) { int b = a + 1;  if (b > 5) return b; return a * 2; }
             public static int Operator(int a) { int b = a + 1; if (b >= 5) return b; return a * 2; }
             public static void Main() { }
         }
@@ -51,10 +51,17 @@ public class NodeFamilyTests
         Assert.Equal(HashOf(c, "F"), HashOf(c, "Same"));
     }
 
+    // A position of the tree counts tokens, not bytes: other trivia between the tokens of a body gives the same tree
+    [Fact]
+    public void TheSameBodyWithOtherTrivia_HasTheSameHash()
+    {
+        var c = Bound(Program);
+        Assert.Equal(HashOf(c, "F"), HashOf(c, "Moved"));
+    }
+
     [Theory]
     [InlineData("Renamed")]
     [InlineData("Constant")]
-    [InlineData("Moved")]
     [InlineData("Operator")]
     public void ABodyThatDiffersInOneThing_HasAnotherHash(string other)
     {

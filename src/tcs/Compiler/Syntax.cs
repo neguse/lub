@@ -842,8 +842,8 @@ public sealed class SignatureTokens
         return token - before;
     }
 
-    /// <summary>ordinal 番目の signature の token の、file の中の byte の位置。</summary>
-    public int Start(int ordinal)
+    // The token that is the ordinal-th signature token
+    public int Token(int ordinal)
     {
         int token = ordinal;
         for (int i = 0; i < _bodies.Count; i += 2)
@@ -851,7 +851,7 @@ public sealed class SignatureTokens
             if (_bodies[i] > token) break;
             token += _bodies[i + 1] - _bodies[i] + 1;
         }
-        return _file.Tokens.Start[token];
+        return token;
     }
 }
 

@@ -20,19 +20,21 @@ public enum SiteKind
 // File is the file of top-level statements (its index among the files of the compile)
 public sealed record BodySite(SiteKind Kind, TypeDeclSym? Type, Symbol? Member, int File);
 
-// A body whose flow the session analyses: the body, where the member it is of is reported (Offset bytes from At: a diagnostic about the whole body),
-// and for a body that gives a value the name CS0161 shows for it ("" for a body that gives none)
+// A body whose flow the session analyses: the body, where the member it is of is reported (Token tokens after the token of At and Offset bytes into it:
+// a diagnostic about the whole body), and for a body that gives a value the name CS0161 shows for it ("" for a body that gives none)
 public sealed class FlowBody
 {
     public readonly BoundBody Body;
     public readonly Anchor At;
+    public readonly int Token;
     public readonly int Offset;
     public readonly string Giving;
 
-    public FlowBody(BoundBody body, Anchor at, int offset, string giving)
+    public FlowBody(BoundBody body, Anchor at, int token, int offset, string giving)
     {
         Body = body;
         At = at;
+        Token = token;
         Offset = offset;
         Giving = giving;
     }
@@ -171,13 +173,13 @@ public sealed class BodyBinder
         {
             var file = _c.Syntax[site.File];
             var statements = file.Root.Statements!;
-            _b.Out.Site(new Anchor(AnchorKind.Statements, site.File, 0, 0), file.Tokens.Start[statements[0].First], file.End(statements[statements.Count - 1]));
+            _b.Out.Site(new Anchor(AnchorKind.Statements, site.File, 0, 0), statements[0].First, statements[statements.Count - 1].Last);
             return;
         }
         var d = site.Member!.Decl!.Value;
         var decl = _c.Member(d);
         var written = _c.FileOf(d);
-        _b.Out.Site(new Anchor(AnchorKind.Site, d.File, d.Ordinal, 0), written.Tokens.Start[decl.First], written.End(decl));
+        _b.Out.Site(new Anchor(AnchorKind.Site, d.File, d.Ordinal, 0), decl.First, decl.Last);
     }
 
     // The names of the locals the site declares (LocalNames), in the member it is written in. The locals of --ref declarations are not output
@@ -207,9 +209,9 @@ public sealed class BodyBinder
         _b.Declared = null;
         _b.MemberSyntax = member;
         _b.ChainPos = BoundPos.None;
-        _b.BodyPos = anchor != null ? _b.File!.Pos(anchor) : 0;
+        _b.BodyToken = anchor != null ? anchor.First : 0;
         int start = 0;
-        _b.BodyWhere = anchor != null ? _b.Out.Where(_b.File!, anchor, out start) : new Anchor(AnchorKind.None, -1, -1, 0);
+        _b.BodyWhere = anchor != null ? _b.Out.Where(_b.File!, anchor.First, _b.File!.Tokens.Start[anchor.First], out start, out _) : new Anchor(AnchorKind.None, -1, -1, 0);
         _b.BodyStart = start;
         _b.Facts = new BodyFacts();
         _b.Exprs.Reset();
@@ -322,9 +324,10 @@ public sealed class BodyBinder
     private FlowBody? KeepFlow(Syntax member, BoundBody body, string giving)
     {
         if (body.Block == null) return null;
+        int tokens;
         int offset;
-        var at = _b.Out.Where(_b.File!, member, out offset);
-        return new FlowBody(body, at, offset, giving);
+        var at = _b.Out.Where(_b.File!, member, out tokens, out offset);
+        return new FlowBody(body, at, tokens, offset, giving);
     }
 
     // ---- Where binding is ----
@@ -669,7 +672,7 @@ public sealed class BodyBinder
         outer.Declared = _b.Declared;
         outer.MemberSyntax = _b.MemberSyntax;
         outer.ChainPos = _b.ChainPos;
-        outer.BodyPos = _b.BodyPos;
+        outer.BodyToken = _b.BodyToken;
         outer.BodyWhere = _b.BodyWhere;
         outer.BodyStart = _b.BodyStart;
         outer.Facts = _b.Facts;
@@ -686,7 +689,7 @@ public sealed class BodyBinder
         _b.Declared = outer.Declared;
         _b.MemberSyntax = outer.MemberSyntax;
         _b.ChainPos = outer.ChainPos;
-        _b.BodyPos = outer.BodyPos;
+        _b.BodyToken = outer.BodyToken;
         _b.BodyWhere = outer.BodyWhere;
         _b.BodyStart = outer.BodyStart;
         _b.Facts = outer.Facts;
@@ -705,7 +708,7 @@ public sealed class OuterBody
     public Syntax? MemberSyntax;
     public BodyFacts Facts = new BodyFacts();
     public int ChainPos;
-    public int BodyPos;
+    public int BodyToken;
     public Anchor BodyWhere;
     public int BodyStart;
 }

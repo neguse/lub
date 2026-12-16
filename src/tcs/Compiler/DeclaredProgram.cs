@@ -65,33 +65,34 @@ public sealed class Compilation : DeclPlaces
 
     public SourceFile? File(Anchor a) => a.Kind == AnchorKind.None ? null : Files[a.File];
 
-    public int Pos(Anchor a)
+    // The token of the anchor a in this parse (-1: none)
+    public int Token(Anchor a)
     {
         switch (a.Kind)
         {
             case AnchorKind.Signature:
-                return new SignatureTokens(Syntax[a.File]).Start(a.Index);
+                return new SignatureTokens(Syntax[a.File]).Token(a.Index);
             case AnchorKind.Declared:
-                return Pos(new DeclRef(a.File, a.Index, a.Part));
+                return SyntaxNodes.At(Node(new DeclRef(a.File, a.Index, a.Part)));
             case AnchorKind.Site:
-                {
-                    var file = Syntax[a.File];
-                    return file.Tokens.Start[file.Decls[a.Index].First];
-                }
+                return Syntax[a.File].Decls[a.Index].First;
             case AnchorKind.Statements:
-                {
-                    var file = Syntax[a.File];
-                    return file.Tokens.Start[file.Root.Statements![0].First];
-                }
+                return Syntax[a.File].Root.Statements![0].First;
         }
-        return 0;
+        return -1;
     }
+
+    // Where the tokens of the file of the anchor a start in this parse: the position token tokens after a's token starts at Starts(a)[Token(a) + token]
+    public int[] Starts(Anchor a) => Syntax[a.File].Tokens.Start;
+
+    // The byte offset in this parse of the position token tokens after the token of a and offset bytes into the token so reached (0: no anchor)
+    public int Pos(Anchor a, int token, int offset) => a.Kind == AnchorKind.None ? 0 : Syntax[a.File].Tokens.Start[Token(a) + token] + offset;
 
     /// <summary>r を、この compile の parse での位置の診断にする。</summary>
     public Diagnostic Shown(Remark r)
     {
         var file = File(r.At);
-        var d = new Diagnostic(r.Code, r.Message, file, file != null ? Pos(r.At) + r.Offset : 0, r.IsError);
+        var d = new Diagnostic(r.Code, r.Message, file, file != null ? Pos(r.At, r.Token, r.Offset) : 0, r.IsError);
         d.Row = r.Row;
         return d;
     }
@@ -161,9 +162,9 @@ public sealed class Compilation : DeclPlaces
 
 // What resolving the names written in a file and binding report: the diagnostics, the types and members of the host named (HostUse), and the libraries the names resolve into.
 // Declare and the constants pass report into those of the compile (Compilation.Reports). The bind of a site reports into its own (Of), which are a part of what the bind gives.
-// Every position is kept as an anchor and an offset from it (AnchorKind), so what a layer reports is the same wherever an edit moves the code it is about:
-// a position inside the site being bound is relative to the site (its declaration, or the top-level statements), and any other position, of the bind or of Declare,
-// is relative to its signature token
+// Every position is kept as an anchor, tokens after it and bytes into the token (AnchorKind), so what a layer reports is the same wherever an edit moves the code
+// it is about and whatever trivia an edit changes: a position inside the site being bound is relative to the site (its declaration, or the top-level statements),
+// and any other position, of the bind or of Declare, is its signature token
 public sealed class Reports
 {
     private readonly Compilation _c;
@@ -176,11 +177,11 @@ public sealed class Reports
     private readonly Dictionary<int, Remarks>? _ofLibraries;
     // Whether the rows of the API (TCS1002, Refusal.Api) apply: not inside nameof, which reads a name and never calls it
     public bool ApiRows = true;
-    // The site being bound, and where it is in the parse: from its anchor (_start) to the end of its last token (_end), in file _site.File.
+    // The site being bound, and its tokens in the parse: from its anchor's token (_first) to its last token (_last), in file _site.File.
     // AnchorKind.None (Declare and the constants pass) anchors every position at its signature token
     private Anchor _site;
-    private int _start;
-    private int _end;
+    private int _first;
+    private int _last;
     // The signature tokens of the last file a position was anchored at a signature token in
     private SignatureTokens? _signatures;
     private SyntaxFile? _signaturesOf;
@@ -247,24 +248,25 @@ public sealed class Reports
         _libraries = outer.Libraries;
     }
 
-    /// <summary>
-    /// 以後の位置を site (宣言か top-level の文) からの相対にする。site は file の中の start から end まで。その外の位置は signature の token からの相対にする。
-    /// </summary>
-    public void Site(Anchor site, int start, int end)
+    // Positions from here on are relative to the site (a declaration or the top-level statements) whose tokens are first to last: those outside it are signature tokens
+    public void Site(Anchor site, int first, int last)
     {
         _site = site;
-        _start = start;
-        _end = end;
+        _first = first;
+        _last = last;
     }
 
-    /// <summary>file の token (その位置 pos) を指す anchor と、そこからの offset。site の中なら site から、ほかは signature の token から。</summary>
-    public Anchor Where(SyntaxFile file, int token, int pos, out int offset)
+    // The anchor of token of file, how many tokens after the anchor's it is (tokens) and how many bytes into it pos is (offset): the site's when the token is in it,
+    // else the token itself as a signature token
+    public Anchor Where(SyntaxFile file, int token, int pos, out int tokens, out int offset)
     {
-        if (_site.Kind != AnchorKind.None && pos >= _start && pos <= _end && _c.Syntax[_site.File] == file)
+        offset = pos - file.Tokens.Start[token];
+        if (_site.Kind != AnchorKind.None && token >= _first && token <= _last && _c.Syntax[_site.File] == file)
         {
-            offset = pos - _start;
+            tokens = token - _first;
             return _site;
         }
+        tokens = 0;
         if (_signaturesOf != file)
         {
             _signatures = new SignatureTokens(file);
@@ -277,15 +279,16 @@ public sealed class Reports
             offset = 0;
             return new Anchor(AnchorKind.None, -1, -1, 0);
         }
-        offset = pos - file.Tokens.Start[token];
         return new Anchor(AnchorKind.Signature, _c.IndexOf(file), ordinal, 0);
     }
 
-    /// <summary>file に書いた node at が報告される位置の anchor と offset。</summary>
-    public Anchor Where(SyntaxFile file, Syntax at, out int offset)
+    // The anchor of where the node at, written in file, is reported, with the tokens after it and the bytes into the token so reached
+    public Anchor Where(SyntaxFile file, Syntax at, out int tokens, out int offset)
     {
+        int t;
         int o;
-        var where = Where(file, SyntaxNodes.At(at), file.Pos(at), out o);
+        var where = Where(file, SyntaxNodes.At(at), file.Pos(at), out t, out o);
+        tokens = t;
         offset = o;
         return where;
     }
@@ -293,9 +296,10 @@ public sealed class Reports
     // An error at the syntax at, which is written in file
     public void Error(string code, string message, SyntaxFile file, Syntax at)
     {
+        int tokens;
         int offset;
-        var where = Where(file, at, out offset);
-        Add(new Remark(code, message, true, null, where, offset));
+        var where = Where(file, at, out tokens, out offset);
+        Add(new Remark(code, message, true, null, where, tokens, offset));
     }
 
     public void Refuse(Refusal r, SyntaxFile file, Syntax at)
@@ -309,37 +313,40 @@ public sealed class Reports
     /// <summary>r の行が file に書いた at で断る remark (報告はしない)。</summary>
     public Remark RemarkOf(Refusal r, SyntaxFile file, Syntax at)
     {
+        int tokens;
         int offset;
-        var where = Where(file, at, out offset);
-        return new Remark(r.Code, r.Message, true, r, where, offset);
+        var where = Where(file, at, out tokens, out offset);
+        return new Remark(r.Code, r.Message, true, r, where, tokens, offset);
     }
 
     /// <summary>file の token の先頭で r の行が断る。</summary>
     public void RefuseAt(Refusal r, SyntaxFile file, int token)
     {
+        int tokens;
         int offset;
         if (!Applies(r)) return;
-        var where = Where(file, token, file.Tokens.Start[token], out offset);
-        Add(new Remark(r.Code, r.Message, true, r, where, offset));
+        var where = Where(file, token, file.Tokens.Start[token], out tokens, out offset);
+        Add(new Remark(r.Code, r.Message, true, r, where, tokens, offset));
     }
 
     // An error at the declaration at, kept as that declaration position: while the signatures are the same, it is the same declaration in every parse
-    public void Error(string code, string message, DeclRef at) => Add(new Remark(code, message, true, null, at.Where(), 0));
+    public void Error(string code, string message, DeclRef at) => Add(new Remark(code, message, true, null, at.Where(), 0, 0));
 
-    // An error offset bytes from the anchor at
-    public void Error(string code, string message, Anchor at, int offset) => Add(new Remark(code, message, true, null, at, offset));
+    // An error at the token of the anchor at
+    public void Error(string code, string message, Anchor at) => Add(new Remark(code, message, true, null, at, 0, 0));
 
     public void Refuse(Refusal r, DeclRef at)
     {
-        if (Applies(r)) Add(new Remark(r.Code, r.Message, true, r, at.Where(), 0));
+        if (Applies(r)) Add(new Remark(r.Code, r.Message, true, r, at.Where(), 0, 0));
     }
 
     /// <summary>file に書いた at が、host の宣言の member sym か型 type を名指す。depth は at が周りの式の何段内側か。</summary>
     public void UseOfHost(SyntaxFile file, Syntax at, int depth, Symbol? sym, TypeSym? type)
     {
+        int tokens;
         int offset;
-        var where = Where(file, at, out offset);
-        _hostUses.Add(new HostUse(where, offset, depth, sym, type));
+        var where = Where(file, at, out tokens, out offset);
+        _hostUses.Add(new HostUse(where, tokens, offset, depth, sym, type));
     }
 
     // A name written in the file from resolves to the type decl: a library's type named in a source of the program, or in a --ref declaration whose values
@@ -372,19 +379,21 @@ public sealed class Reported
     }
 }
 
-// A type or a member of the host (a --ref declaration) that the program names: where it is written (Offset bytes from At), how deep the name is nested in what is written around it
-// (of two names at one position the outer one comes first), and the member (Sym) or the type (Type)
+// A type or a member of the host (a --ref declaration) that the program names: where it is written (Token tokens after the token of At, Offset bytes into it),
+// how deep the name is nested in what is written around it (of two names at one position the outer one comes first), and the member (Sym) or the type (Type)
 public sealed class HostUse
 {
     public readonly Anchor At;
+    public readonly int Token;
     public readonly int Offset;
     public readonly int Depth;
     public readonly Symbol? Sym;
     public readonly TypeSym? Type;
 
-    public HostUse(Anchor at, int offset, int depth, Symbol? sym, TypeSym? type)
+    public HostUse(Anchor at, int token, int offset, int depth, Symbol? sym, TypeSym? type)
     {
         At = at;
+        Token = token;
         Offset = offset;
         Depth = depth;
         Sym = sym;

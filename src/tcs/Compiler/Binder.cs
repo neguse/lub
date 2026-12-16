@@ -125,7 +125,7 @@ public sealed class Binder : ConstSource
             if (statements != null && statements.Count > 0) files.Add(i);
         }
         if (files.Count < 2) return;
-        foreach (var i in files) into.Error("CS8802", "Only one compilation unit can have top-level statements.", new Anchor(AnchorKind.Statements, i, 0, 0), 0);
+        foreach (var i in files) into.Error("CS8802", "Only one compilation unit can have top-level statements.", new Anchor(AnchorKind.Statements, i, 0, 0));
     }
 
     // ---- The constants a body reads (the constants pass made every one of them) ----

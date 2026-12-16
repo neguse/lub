@@ -739,9 +739,9 @@ public interface DeclPlaces
 {
     SourceFile File(DeclRef d);
     int Pos(DeclRef d);
-    // The file of an anchor (null for AnchorKind.None) and its byte offset in that file
+    // The file of an anchor (null for AnchorKind.None), and the byte offset in that file of the position token tokens after the anchor's token and offset bytes into it
     SourceFile? File(Anchor a);
-    int Pos(Anchor a);
+    int Pos(Anchor a, int token, int offset);
 }
 
 // What a type declaration declares. A delegate is a Class with Mods.Delegate in its modifiers.

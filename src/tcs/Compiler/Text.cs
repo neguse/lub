@@ -183,9 +183,10 @@ public sealed class Diagnostic
     }
 }
 
-// What a position kept from one compile to the next is relative to: a point of the parse that the compile that shows the position finds again in its own parse.
-// A layer the session keeps (Declare and the constants pass, the bind of a site) holds a position as an Anchor and a byte offset from it, never as an offset in a file,
-// so an edit that moves the code leaves what the layer gave as it was; the layers after them, which run each compile, report at the anchors of what they read.
+// What a position kept from one compile to the next is relative to: a token of the parse that the compile that shows the position finds again in its own parse.
+// A layer the session keeps (Declare and the constants pass, the bind of a site) holds a position as an Anchor, a count of tokens after the anchor's token and
+// a count of bytes into the token so reached, never as an offset in a file and never as a count of bytes between tokens, so an edit that moves the code, or that changes
+// only the trivia between its tokens, leaves what the layer gave as it was; the layers after them, which run each compile, report at the anchors of what they read.
 // File indexes the files of the compile, as a declaration position (DeclRef) does: a kept value is used only by a compile with the same files in the same order.
 public enum AnchorKind
 {
@@ -194,17 +195,18 @@ public enum AnchorKind
     // Token Index of file File counted among its signature tokens, the tokens outside every body (SignatureTokens). Declare and the constants pass read
     // signature tokens only, and what they give is kept while the signature text of every file is the same
     Signature,
-    // Where the declaration position (File, Index, Part) is reported (DeclPlaces.Pos of the DeclRef)
+    // The token the declaration position (File, Index, Part) is reported at (DeclPlaces.Pos of the DeclRef)
     Declared,
     // The first token of the declaration Decls[Index] of file File: the site a member is bound in. The bind keeps what it gives while the text of the declaration is the same
     Site,
-    // The first top-level statement of file File. The bind of the top-level statements keeps what it gives while their text is the same
+    // The first token of the top-level statements of file File. The bind of the top-level statements keeps what it gives while their text is the same
     Statements,
 }
 
 public readonly record struct Anchor(AnchorKind Kind, int File, int Index, int Part);
 
-// A diagnostic as a layer the session keeps reports it: Offset bytes from At, an anchor the compile that shows it finds in its own parse (Compilation.Shown)
+// A diagnostic as a layer the session keeps reports it: Token tokens after the token of At, an anchor the compile that shows it finds in its own parse,
+// and Offset bytes into that token (Compilation.Shown)
 public sealed class Remark
 {
     public readonly string Code;
@@ -213,15 +215,17 @@ public sealed class Remark
     // The row of the subset's table that refused a form C# has (null: C#'s verdict on the program)
     public readonly Refusal? Row;
     public readonly Anchor At;
+    public readonly int Token;
     public readonly int Offset;
 
-    public Remark(string code, string message, bool isError, Refusal? row, Anchor at, int offset)
+    public Remark(string code, string message, bool isError, Refusal? row, Anchor at, int token, int offset)
     {
         Code = code;
         Message = message;
         IsError = isError;
         Row = row;
         At = at;
+        Token = token;
         Offset = offset;
     }
 
@@ -231,7 +235,7 @@ public sealed class Remark
 
     public bool Stops(Outputs output) => IsError && (Blocks & output) != 0;
 
-    public override string ToString() => At.Kind + " " + At.File + ":" + At.Index + "." + At.Part + "+" + Offset + ": " + (IsError ? "error" : "warning") + " " + Code + ": " + Message;
+    public override string ToString() => At.Kind + " " + At.File + ":" + At.Index + "." + At.Part + "+" + Token + "." + Offset + ": " + (IsError ? "error" : "warning") + " " + Code + ": " + Message;
 }
 
 // The remarks of a layer the session keeps, in the order they were made

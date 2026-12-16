@@ -108,7 +108,7 @@ public class SessionMemoTests
             var b = kv.Value;
             var at = session.Declarations!.File(b.Where);
             sb.Append(kv.Key.Id?.Hash.Key()).Append(' ').Append(kv.Key.Name).Append(' ').Append(b.Block != null ? b.Bound().Key() : "none").Append(" at ")
-                .Append(at?.Path).Append(':').Append(at != null ? session.Declarations.Pos(b.Where) + b.Start : 0)
+                .Append(at?.Path).Append(':').Append(at != null ? session.Declarations.Pos(b.Where, b.Start, 0) : 0)
                 .Append(' ').Append(string.Join(",", b.Locals.Select(l => l.IlName + ":" + l.Type.Id.Key()))).Append('\n');
         }
         if (bodies.TopLevel != null) sb.Append("top level ").Append(bodies.TopLevel.Block != null ? bodies.TopLevel.Bound().Key() : "none").Append('\n');

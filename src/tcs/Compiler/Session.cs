@@ -86,9 +86,8 @@ public sealed class Declared
 }
 
 // What the bind of one site gave, kept while the text it was bound from is the same: the declaration of its member, or the top-level statements of its file,
-// as the parse it was last compared with has it (Source, from Start to End). The bind reads that text, the symbol table and the constants, which are the same while
-// the session keeps the symbol table (BindMemo.Symbols), and nothing else; what it gives holds no parse and no position in a file, so it is what a bind of the same
-// text in this compile gives. Flow is a function of the bound body, and its remarks are kept with it
+// as the parse it was last compared with has it (Source, from Start to End). What it gives holds no parse and no position in a file: its positions are tokens
+// counted from the site. Flow is a function of the bound body, and its remarks are kept with it
 public sealed class BindEntry
 {
     public SourceFile Source;
@@ -564,10 +563,10 @@ public sealed class Session
         foreach (var d in flow.Diagnostics)
         {
             var at = d.Pos != BoundPos.None ? b.Where : new Anchor(AnchorKind.None, -1, -1, 0);
-            r.Add(new Remark(d.Code, d.Message, true, null, at, d.Pos != BoundPos.None ? b.Start + d.Pos : 0));
+            r.Add(new Remark(d.Code, d.Message, true, null, at, d.Pos != BoundPos.None ? b.Start + d.Pos : 0, 0));
         }
-        if (flow.EndReachable && body.Giving != "") r.Add(new Remark("CS0161", "'" + body.Giving + "': not all code paths return a value", true, null, body.At, body.Offset));
-        foreach (var o in flow.UnassignedAtEnd) r.Add(new Remark("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", true, null, body.At, body.Offset));
+        if (flow.EndReachable && body.Giving != "") r.Add(new Remark("CS0161", "'" + body.Giving + "': not all code paths return a value", true, null, body.At, body.Token, body.Offset));
+        foreach (var o in flow.UnassignedAtEnd) r.Add(new Remark("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", true, null, body.At, body.Token, body.Offset));
         return r;
     }
 
@@ -590,10 +589,10 @@ public sealed class Session
                     sig = new SignatureTokens(c.Syntax[u.At.File]);
                     signatures[u.At.File] = sig;
                 }
-                at = sig.Start(u.At.Index);
+                at = c.Syntax[u.At.File].Tokens.Start[sig.Token(u.At.Index) + u.Token] + u.Offset;
             }
-            else at = c.Pos(u.At);
-            pos.Add(at + u.Offset);
+            else at = c.Pos(u.At, u.Token, u.Offset);
+            pos.Add(at);
         }
         for (int i = 1; i < uses.Count; i++)
         {

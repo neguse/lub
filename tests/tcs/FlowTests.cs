@@ -652,7 +652,7 @@ public class FlowTests
             foreach (var d in Flow.Analyze(body).Diagnostics)
             {
                 var at = c.Declarations!;
-                Assert.Contains(reported, r => r.Code == d.Code && r.File == at.File(body.Where) && r.Pos == at.Pos(body.Where) + body.Start + d.Pos);
+                Assert.Contains(reported, r => r.Code == d.Code && r.File == at.File(body.Where) && r.Pos == at.Pos(body.Where, body.Start + d.Pos, 0));
             }
         }
         Assert.Equal(2, reported.Count(r => r.Code == "CS0161"));
@@ -663,7 +663,7 @@ public class FlowTests
         {
             BoundBody a = BodyOf(c, member), b = BodyOf(moved, member);
             // The body moved in its file, and keeps where it is relative to its declaration
-            Assert.NotEqual(c.Declarations!.Pos(a.Where) + a.Start, moved.Declarations!.Pos(b.Where) + b.Start);
+            Assert.NotEqual(c.Declarations!.Pos(a.Where, a.Start, 0), moved.Declarations!.Pos(b.Where, b.Start, 0));
             Assert.Equal(a.Where, b.Where);
             Assert.Equal(a.Start, b.Start);
             Assert.Equal(a.Bound(), b.Bound());
