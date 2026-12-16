@@ -279,6 +279,9 @@ public sealed class ExportResult
     // and where the body each is lifted out of is (its positions count tokens from that body's first token)
     public List<IlLifted> Lambdas = new List<IlLifted>();
     public readonly Dictionary<EntityId, BodyPlace> LambdaPlaces = new Dictionary<EntityId, BodyPlace>();
+    // The entries (methods, constructors, fields for their initial values, lifted functions) whose IL a compile of the same symbol table checked and found right:
+    // the checks of the IL (IlTypeCheck, IlOrderCheck) do not walk it again (LoweredUnit.Checked)
+    public readonly HashSet<EntityId> Checked = new HashSet<EntityId>();
     // The identities of the session the export was made in: an entry a backend makes itself takes its identity from here, so that the session has one identity for each entity
     public readonly Identity Ids;
     // The text of every entity the export and its IL name
@@ -332,6 +335,8 @@ public sealed class IlExporter
     // The functions lifted out of the bodies, and where each body is (ExportResult.Lambdas, LambdaPlaces)
     private readonly List<IlLifted> _lambdas = new List<IlLifted>();
     private readonly Dictionary<EntityId, BodyPlace> _lambdaPlaces = new Dictionary<EntityId, BodyPlace>();
+    // The entries whose IL is that of a kept unit that the checks found right (ExportResult.Checked)
+    private readonly HashSet<EntityId> _checked = new HashSet<EntityId>();
     // Whether the tree each lowering pass gives is checked against its stage (Session.VerifyStages)
     public bool VerifyStages;
     // The files whose declarations are output (ProgramSet.Emitted)
@@ -476,6 +481,7 @@ public sealed class IlExporter
         foreach (var ie in _internal) result.InternalErrors.Add(ie);
         foreach (var f in _lambdas) result.Lambdas.Add(f);
         foreach (var kv in _lambdaPlaces) result.LambdaPlaces[kv.Key] = kv.Value;
+        foreach (var id in _checked) result.Checked.Add(id);
         return result;
     }
 
@@ -983,6 +989,8 @@ public sealed class IlExporter
         if (kept != null)
         {
             Take(kept, place);
+            // The entry of an initial value is its field
+            if (kept.Checked && fn != null) _checked.Add(fn.Kind == EntityKind.FieldInit ? fn.Owner! : fn);
             return kept.Block;
         }
         _temps = body.Temps;
@@ -1012,6 +1020,7 @@ public sealed class IlExporter
         if (kept != null)
         {
             Take(kept, null);
+            if (kept.Checked) _checked.Add(fn);
             return kept.Block;
         }
         var named = new List<EntityId>();
@@ -1049,6 +1058,7 @@ public sealed class IlExporter
         {
             _lambdas.Add(f);
             if (place != null) _lambdaPlaces[f.Id] = place;
+            if (kept.Checked) _checked.Add(f.Id);
         }
         foreach (var id in kept.Compared)
         {

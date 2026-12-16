@@ -23,27 +23,28 @@ public sealed class IlOrderCheck
     public static void Check(ExportResult program, List<string> found)
     {
         var l = program.Labels;
+        var done = program.Checked;
         var check = new IlOrderCheck(l);
         foreach (var c in program.Classes)
         {
             var owner = l.Name(c.Id) + ".";
-            foreach (var f in c.Fields) check.Body(f.Init, owner + l.Name(f.Id), found);
-            foreach (var m in c.Methods) check.Method(m.Body, m.ParameterDefaults, owner + l.Name(m.Id), found);
+            foreach (var f in c.Fields) check.Body(IlTypeCheck.Unchecked(done, f.Id, f.Init), owner + l.Name(f.Id), found);
+            foreach (var m in c.Methods) check.Method(IlTypeCheck.Unchecked(done, m.Id, m.Body), m.ParameterDefaults, owner + l.Name(m.Id), found);
             foreach (var k in c.Ctors)
             {
-                check.Method(k.Body, k.ParameterDefaults, owner + l.Name(k.Id), found);
+                check.Method(IlTypeCheck.Unchecked(done, k.Id, k.Body), k.ParameterDefaults, owner + l.Name(k.Id), found);
                 foreach (var a in k.BaseArgs) check.Body(a, owner + l.Name(k.Id), found);
             }
         }
         foreach (var s in program.Structs)
         {
             var owner = l.Name(s.Id) + ".";
-            foreach (var f in s.Fields) check.Body(f.Init, owner + l.Name(f.Id), found);
-            foreach (var f in s.StaticFields) check.Body(f.Init, owner + l.Name(f.Id), found);
-            foreach (var m in s.Methods) check.Method(m.Body, m.ParameterDefaults, owner + l.Name(m.Id), found);
-            foreach (var k in s.Ctors) check.Method(k.Body, k.ParameterDefaults, owner + l.Name(k.Id), found);
+            foreach (var f in s.Fields) check.Body(IlTypeCheck.Unchecked(done, f.Id, f.Init), owner + l.Name(f.Id), found);
+            foreach (var f in s.StaticFields) check.Body(IlTypeCheck.Unchecked(done, f.Id, f.Init), owner + l.Name(f.Id), found);
+            foreach (var m in s.Methods) check.Method(IlTypeCheck.Unchecked(done, m.Id, m.Body), m.ParameterDefaults, owner + l.Name(m.Id), found);
+            foreach (var k in s.Ctors) check.Method(IlTypeCheck.Unchecked(done, k.Id, k.Body), k.ParameterDefaults, owner + l.Name(k.Id), found);
         }
-        foreach (var f in program.Lambdas) check.Body(f.Body, l.Owner(f.Id) + "." + l.Name(f.Id), found);
+        foreach (var f in program.Lambdas) check.Body(IlTypeCheck.Unchecked(done, f.Id, f.Body), l.Owner(f.Id) + "." + l.Name(f.Id), found);
     }
 
     private void Method(IlBlock? body, List<IlExpr?> defaults, string where, List<string> found)

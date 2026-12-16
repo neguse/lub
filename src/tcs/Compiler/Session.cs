@@ -261,7 +261,8 @@ public sealed class Session
     public bool KeepDeclarations;
     // Check the tree each lowering pass gives against its stage (BoundVerifier) and the exit forms of the desugar and order passes (Desugar.Violation, OrderCheck).
     // Those are checks of the compiler itself: the sessions of the Api turn them on when TCS_VERIFY is 1 (TcsCompile.Verify), which the test runner sets for the tests.
-    // The checks of the IL (IlTypeCheck, IlOrderCheck) run on every compile, because they protect both backends
+    // The checks of the IL (IlTypeCheck, IlOrderCheck) run on every compile, because they protect both backends: over the IL that no compile of the same symbol table
+    // checked and found right (LowerMemo, ExportResult.Checked)
     public bool VerifyStages;
     public Compilation? Declarations;
     // The bodies the binder bound, kept with Declarations
@@ -652,6 +653,8 @@ public sealed class Session
                 if (whole && export.InternalErrors.Count == 0)
                 {
                     foreach (var broken in IlTypeCheck.Violations(export)) export.InternalErrors.Add(broken);
+                    // What the checks found right of the IL of this compile, they need not walk again in a compile of the same symbol table
+                    if (export.InternalErrors.Count == 0) _lower!.AllChecked();
                 }
             }
             if (CheckOnly)

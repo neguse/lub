@@ -16,6 +16,9 @@ public sealed class LoweredUnit
     public readonly List<EntityId> Compared;
     // The compile that last used it (LowerMemo.Begin)
     public int Used;
+    // Whether the checks of the IL (IlTypeCheck, IlOrderCheck) found it right in a compile that used it: what they find of it is a function of its IL and the
+    // symbol table, so they need not walk it again (ExportResult.Checked)
+    public bool Checked;
 
     public LoweredUnit(EntityId? fn, EntityId? type, EntityId? method, IlBlock block, List<IlLifted> lambdas, List<EntityId> compared)
     {
@@ -112,6 +115,22 @@ public sealed class LowerMemo
 
     /// <summary>一度も置かれずに lowering した unit を数える (bug を見つけて置かないもの)。</summary>
     public void Lost() => Lowered++;
+
+    /// <summary>この compile の IL の検査が何も見つけなかった: この compile が使った unit と export が作った関数は、検査を通った。</summary>
+    public void AllChecked()
+    {
+        foreach (var kv in _units)
+        {
+            foreach (var u in kv.Value)
+            {
+                if (u.Used == _compile) u.Checked = true;
+            }
+        }
+        foreach (var kv in _made)
+        {
+            if (kv.Value.Used == _compile) kv.Value.Checked = true;
+        }
+    }
 
     /// <summary>compile が終わった: その compile が使わなかった unit (消えた body、bind し直す前の body、無くなった instance) を捨てる。</summary>
     public void Commit()

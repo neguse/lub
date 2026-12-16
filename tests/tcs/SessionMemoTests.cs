@@ -327,7 +327,7 @@ public class SessionMemoTests
 
     // Lowering a body is done again only when its bind was: one body edited lowers that body, whether it keeps its length or moves every body after it,
     // a blank line between members lowers none, and an edit of a signature lowers every one, as a new session does. The IL of every function but the edited one
-    // is the object the compile before gave
+    // is the object the compile before gave, which the checks of the IL found right then and do not walk again
     [Fact]
     public void EditingOneBody_LowersOnlyThatBody()
     {
@@ -356,13 +356,17 @@ public class SessionMemoTests
             var other = now.Where(kv => !ReferenceEquals(before[kv.Key].Body, kv.Value.Body)).Select(kv => kv.Value.Id).ToList();
             Assert.Equal(units, other.Count(id => id.Kind != EntityKind.Lambda));
             Assert.All(other, id => Assert.Contains(Outermost(id), other));
+            // The entry of an initial value is its field
+            Assert.All(now.Values, f => Assert.Equal(!other.Contains(f.Id), result.Export!.Checked.Contains(f.Id.Kind == EntityKind.FieldInit ? f.Id.Owner! : f.Id)));
             before = now;
             steps.Add(files);
         }
         var signature = Edited(blank, "src/tcs/Compiler/Hash.cs", Signature);
         Set(session, blank, signature);
-        Assert.True(session.Compile().Ok);
+        var declared = session.Compile();
+        Assert.True(declared.Ok);
         Assert.Equal((lowered, reused), (session.Lowered, session.LowerReused));
+        Assert.Empty(declared.Export!.Checked);
     }
 
     // Lowering is a function of what it reads (LowerMemo): a body whose bound tree has the same hash (BoundBody.Bound: its nodes, locals and positions from its first
