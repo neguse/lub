@@ -1605,7 +1605,7 @@ PREDICATES = [
     # LoweringAnEqualInput_GivesAnEqualIlFunction: tcs itself in two sessions, the second with an unrelated declaration where a file's declarations start (another symbol
     # table, every body lowered again, the bodies of that file moved): every function whose body has the same bound tree hash in both has the same IL, text and
     # positions, and so do the functions lifted out of it. The session keeps a lowered unit by its bound body object, which the bind gives again only for the same tokens
-    ("lowering-is-a-function", "IL は bound tree の hash を key に持つ: 等しい bound tree からは等しい IL ができる", True,
+    ("lowering-is-a-function", "lowering は bound body の関数である: 等しい bound tree からは等しい IL ができ、session は同じ bound body の IL を使い回す (IL の hash は作らない)", True,
      lambda: test_named("LoweringAnEqualInput_GivesAnEqualIlFunction")),
     # IlAs is not the construct: it is the one test of a type that gives the object as that type (the tcs VM types every register, so it narrows only by a test)
     ("desugared", "分岐、loop、foreach、with の desugar は lowering の pass にあり、IL はそれらの node を持たない", True,
