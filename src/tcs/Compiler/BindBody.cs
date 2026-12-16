@@ -20,6 +20,37 @@ public enum SiteKind
 // File is the file of top-level statements (its index among the files of the compile)
 public sealed record BodySite(SiteKind Kind, TypeDeclSym? Type, Symbol? Member, int File);
 
+// Where a site is written in the parse of a compile: the declaration of its member (Member), or the top-level statements of File (Member null), tokens First to Last of File.
+// Binding the site reads no other token of the parse but signature tokens, which the symbol table is kept by (SyntaxFile.SameSignatures): what the bind gives is kept while
+// these tokens are the same (BindMemo), and what it makes of the text, the names of its locals included (LocalNames), is of these tokens alone
+public sealed class SiteTokens
+{
+    public readonly SyntaxFile File;
+    public readonly MemberSyntax? Member;
+    public readonly int First;
+    public readonly int Last;
+
+    public SiteTokens(Compilation c, BodySite site)
+    {
+        if (site.Kind == SiteKind.TopLevel)
+        {
+            File = c.Syntax[site.File];
+            var statements = File.Root.Statements!;
+            Member = null;
+            First = statements[0].First;
+            Last = statements[statements.Count - 1].Last;
+        }
+        else
+        {
+            var d = site.Member!.Decl!.Value;
+            File = c.FileOf(d);
+            Member = c.Member(d);
+            First = Member.First;
+            Last = Member.Last;
+        }
+    }
+}
+
 // A body whose flow the session analyses: the body, where the member it is of is reported (Token tokens after the token of At and Offset bytes into it:
 // a diagnostic about the whole body), and for a body that gives a value the name CS0161 shows for it ("" for a body that gives none)
 public sealed class FlowBody
@@ -171,32 +202,22 @@ public sealed class BodyBinder
     // wherever an edit outside them moves them
     private void Site(BodySite site)
     {
+        var written = new SiteTokens(_c, site);
         if (site.Kind == SiteKind.TopLevel)
         {
-            var file = _c.Syntax[site.File];
-            var statements = file.Root.Statements!;
-            _b.Out.Site(new Anchor(AnchorKind.Statements, site.File, 0, 0), statements[0].First, statements[statements.Count - 1].Last);
+            _b.Out.Site(new Anchor(AnchorKind.Statements, site.File, 0, 0), written.First, written.Last);
             return;
         }
         var d = site.Member!.Decl!.Value;
-        var decl = _c.Member(d);
-        var written = _c.FileOf(d);
-        _b.Out.Site(new Anchor(AnchorKind.Site, d.File, d.Ordinal, 0), decl.First, decl.Last);
+        _b.Out.Site(new Anchor(AnchorKind.Site, d.File, d.Ordinal, 0), written.First, written.Last);
     }
 
-    // The names of the locals the site declares (LocalNames), in the member it is written in. The locals of --ref declarations are not output
+    // The names of the locals the site declares (LocalNames), of the tokens it is written in. The locals of --ref declarations are not output
     private void NameLocals(BodySite site)
     {
         if (site.Kind == SiteKind.HostInitial) return;
-        if (site.Kind == SiteKind.TopLevel)
-        {
-            var file = _c.Syntax[site.File];
-            LocalNames.AssignBody(file, file.Root, file.Root.Statements, _b.DeclarationsIn(file), _b.PatternsIn(file));
-            return;
-        }
-        var decl = site.Member!.Decl!.Value;
-        var written = _c.FileOf(decl);
-        LocalNames.AssignBody(written, _c.Member(decl), null, _b.DeclarationsIn(written), _b.PatternsIn(written));
+        var written = new SiteTokens(_c, site);
+        LocalNames.AssignBody(written, _b.DeclarationsIn(written.File), _b.PatternsIn(written.File));
     }
 
     // ---- Bodies ----

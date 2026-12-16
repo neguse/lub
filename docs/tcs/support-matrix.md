@@ -542,7 +542,7 @@ C# の予約語でない名前は、他の言語の予約語と同じ綴り (`en
 |--------|:----:|------|
 | `self`、`__` で始まる名前 (`__hp`、`__tcs_b0`) | **Y** | 名前のまま。IL は instance member の receiver を `<this>`、compiler が作る一時の変数を `<t0>` のように呼び、識別子はこれを綴れない (§28) |
 | runtime や library の型と同名の型宣言 (`TinySystem`, `List`, `Dict`, `Math`, `String`, `TcsQueue`, `TcsHashSet`, `STRING`) | **Y** | program の型。型は path で、組み込みの操作は表の行で名指し、C の runtime は entity の C の名前の prefix の外に名前を持つ (§28)。generic な型は名前と type parameter の数で引くので、`List` を宣言しても `List<int>` は library の型である |
-| ユーザ型と同名のローカル束縛 (`static int Sum(V a, int V)` 等) | **Y** | IL の local の名前も `V` のまま (IL は型を path で名指す)。同じ member の同じ名前の pattern 変数だけは `x_2` のように分ける (`LocalNames`) |
+| ユーザ型と同名のローカル束縛 (`static int Sum(V a, int V)` 等) | **Y** | IL の local の名前も `V` のまま (IL は型を path で名指す)。同じ member (か top-level の文) の同じ名前の pattern 変数だけは、そこに書いていない `x_2` のような名前に分ける (`LocalNames`) |
 | verbatim 識別子 (`@float`, `@out` 等) | **Y** | `@` を除いた名前 |
 
 ---

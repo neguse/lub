@@ -604,6 +604,47 @@ public class SessionMemoTests
         Chain(on, Edited(on, "p.cs", t => t.Replace("#nullable enable", "// nullable on")));
     }
 
+    // Two pattern designations of one name in one site are named apart from the identifiers written in the site, and from nothing else: an edit of another member
+    // of the file that writes, renames or takes away an identifier those names would take binds only that member, and what the session gives is what a fresh compile gives.
+    // Every kind of site that declares locals has two designations of `x`: the top-level statements, the initial value of a field (in its lambda), a constructor,
+    // a method, a getter and a setter
+    [Fact]
+    public void TheNamesOfTheLocalsOfASite_AreOfTheTokensOfThatSite()
+    {
+        const string text = """
+            object o = new A();
+            switch (o)
+            {
+                case A x: System.Console.WriteLine(x.V + C.M()); break;
+                case B x: System.Console.WriteLine(x.W); break;
+            }
+            public class A { public int V = 1; }
+            public class B { public int W = 2; }
+            public class S
+            {
+                public static object O = new B();
+                public static System.Func<object, int> F = o => { switch (o) { case A x: return x.V; case B x: return x.W; } return 0; };
+                public int G;
+                public S(object o) { switch (o) { case A x: G = x.V; break; case B x: G = x.W; break; } }
+                public static int M(object o) { switch (o) { case A x: return x.V; case B x: return x.W; } return 0; }
+                public int P
+                {
+                    get { switch (O) { case A x: return x.V; case B x: return x.W; } return 0; }
+                    set { switch (O) { case A x: G = x.V + value; break; case B x: G = x.W + value; break; } }
+                }
+            }
+            public static class C
+            {
+                public static int M() { int y = 1; return y + S.M(new A()) + S.F(new B()) + new S(new B()).G + new S(new A()).P; }
+            }
+            """;
+        var program = new List<Input> { new Input("p.cs", text, 0) };
+        var written = Edited(program, "p.cs", t => t.Replace("int y = 1; return y +", "int x_2 = 1; int x_3 = x_2; return x_3 +"));
+        var renamed = Edited(written, "p.cs", t => t.Replace("int x_2 = 1; int x_3 = x_2; return x_3 +", "int x_4 = 1; int x_2 = x_4; return x_2 +"));
+        var session = Chain(program, written, renamed, program);
+        Assert.Equal((1, false), (session.Bound, session.Redeclared));
+    }
+
     // An edit of trivia only changes no token any layer reads: whitespace and a comment in a body, in a signature and in the value of a constant or a default,
     // a blank line and a #region between members, and a branch of #if that nothing defines. No site is bound again, nothing is declared again, and what the
     // session gives, the positions of its diagnostics and of its IL included, is what a fresh compile gives

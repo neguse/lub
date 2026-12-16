@@ -86,8 +86,8 @@ public sealed class Declared
     }
 }
 
-// What the bind of one site gave, kept while what the bind read of the parse is the same: the tokens of the site (the declaration of its member, or the top-level
-// statements of its file), as the parse it was last compared with has them (Parse, tokens First to Last; SyntaxFile.SameToken), and the nullable context of its file.
+// What the bind of one site gave, kept while what the bind read of the parse is the same: the tokens of the site (SiteTokens: the declaration of its member, or the
+// top-level statements of its file), as the parse it was last compared with has them (Parse, tokens First to Last; SyntaxFile.SameToken), and the nullable context of its file.
 // Besides those the bind reads the symbol table and the constants, which are the same while the session keeps the symbol table (BindMemo.Symbols), and nothing else.
 // What it gives holds no parse, no position in a file and no count of bytes between tokens, so it is what a bind of the same tokens in this compile gives,
 // whatever trivia and directives lie between them. Flow is a function of the bound body, and its remarks are kept with it
@@ -141,36 +141,19 @@ public sealed class BindMemo
     // and what it gives is kept
     public BindEntry Bind(Binder binder, Compilation c, BodySite site)
     {
-        SyntaxFile file;
-        int first;
-        int last;
-        if (site.Kind == SiteKind.TopLevel)
-        {
-            file = c.Syntax[site.File];
-            var statements = file.Root.Statements!;
-            first = statements[0].First;
-            last = statements[statements.Count - 1].Last;
-        }
-        else
-        {
-            var d = site.Member!.Decl!.Value;
-            file = c.FileOf(d);
-            var decl = c.Member(d);
-            first = decl.First;
-            last = decl.Last;
-        }
+        var written = new SiteTokens(c, site);
         BindEntry? entry;
         bool found = site.Kind == SiteKind.TopLevel ? _statements.TryGetValue(site.File, out entry) : _members[(int)site.Kind].TryGetValue(site.Member!, out entry);
-        if (found && Same(entry!, file, first, last))
+        if (found && Same(entry!, written))
         {
-            entry!.Parse = file;
-            entry.First = first;
-            entry.Last = last;
+            entry!.Parse = written.File;
+            entry.First = written.First;
+            entry.Last = written.Last;
             entry.Used = _compile;
             Reused++;
             return entry;
         }
-        var made = new BindEntry(file, first, last, binder.Bind(site));
+        var made = new BindEntry(written.File, written.First, written.Last, binder.Bind(site));
         made.Used = _compile;
         if (site.Kind == SiteKind.TopLevel) _statements[site.File] = made;
         else _members[(int)site.Kind][site.Member!] = made;
@@ -178,11 +161,11 @@ public sealed class BindMemo
         return made;
     }
 
-    // Whether the site entry was bound from reads in file as tokens first to last what it read then: the same tokens, in a file of the same nullable context
-    private static bool Same(BindEntry entry, SyntaxFile file, int first, int last)
+    // Whether the site entry was bound from reads, written as now, what it read then: the same tokens, in a file of the same nullable context
+    private static bool Same(BindEntry entry, SiteTokens now)
     {
-        if (entry.Parse == file && entry.First == first && entry.Last == last) return true;
-        return entry.Parse.NullableEnabled == file.NullableEnabled && SyntaxFile.SameTokens(entry.Parse, entry.First, entry.Last, file, first, last);
+        if (entry.Parse == now.File && entry.First == now.First && entry.Last == now.Last) return true;
+        return entry.Parse.NullableEnabled == now.File.NullableEnabled && SyntaxFile.SameTokens(entry.Parse, entry.First, entry.Last, now.File, now.First, now.Last);
     }
 
     /// <summary>compile が終わった: その compile が使わなかったもの (消えた site、token が変わる前のもの) を捨てる。</summary>
