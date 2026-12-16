@@ -85,10 +85,134 @@ public sealed class Declared
     }
 }
 
+// What the bind of one site gave, kept while the text it was bound from is the same: the declaration of its member, or the top-level statements of its file,
+// as the parse it was last compared with has it (Source, from Start to End). The bind reads that text, the symbol table and the constants, which are the same while
+// the session keeps the symbol table (BindMemo.Symbols), and nothing else; what it gives holds no parse and no position in a file, so it is what a bind of the same
+// text in this compile gives. Flow is a function of the bound body, and its remarks are kept with it
+public sealed class BindEntry
+{
+    public SourceFile Source;
+    public int Start;
+    public int End;
+    public readonly BodyBind Bound;
+    public List<Remark>? Flow;
+    // The compile that last used it (BindMemo.Begin)
+    public int Used;
+
+    public BindEntry(SourceFile source, int start, int end, BodyBind bound)
+    {
+        Source = source;
+        Start = start;
+        End = end;
+        Bound = bound;
+    }
+}
+
+// What the binds of the sites gave, by site, for the compiles of one symbol table: each is used again while the text of its site is the same (BindEntry)
+public sealed class BindMemo
+{
+    public readonly SymbolTable Symbols;
+    // The sites of members by kind (SiteKind) and member, and the top-level statements by file
+    private readonly List<Dictionary<Symbol, BindEntry>> _members = new List<Dictionary<Symbol, BindEntry>>();
+    private readonly Dictionary<int, BindEntry> _statements = new Dictionary<int, BindEntry>();
+    // The number of the compile being made (each Begin starts another), and how many sites it bound and how many it took from here
+    private int _compile;
+    public int Bound;
+    public int Reused;
+
+    public BindMemo(SymbolTable symbols)
+    {
+        Symbols = symbols;
+        for (int k = 0; k <= (int)SiteKind.Refused; k++) _members.Add(new Dictionary<Symbol, BindEntry>());
+    }
+
+    /// <summary>次の compile の bind を始める。</summary>
+    public void Begin()
+    {
+        _compile++;
+        Bound = 0;
+        Reused = 0;
+    }
+
+    /// <summary>site の bind: site の text が前に bind したときと同じなら、そのとき与えたもの。違えば binder で bind し、覚える。</summary>
+    public BindEntry Bind(Binder binder, Compilation c, BodySite site)
+    {
+        SyntaxFile file;
+        int start;
+        int end;
+        if (site.Kind == SiteKind.TopLevel)
+        {
+            file = c.Syntax[site.File];
+            var statements = file.Root.Statements!;
+            start = file.Tokens.Start[statements[0].First];
+            end = file.End(statements[statements.Count - 1]);
+        }
+        else
+        {
+            var d = site.Member!.Decl!.Value;
+            file = c.FileOf(d);
+            var decl = c.Member(d);
+            start = file.Tokens.Start[decl.First];
+            end = file.End(decl);
+        }
+        BindEntry? entry;
+        bool found = site.Kind == SiteKind.TopLevel ? _statements.TryGetValue(site.File, out entry) : _members[(int)site.Kind].TryGetValue(site.Member!, out entry);
+        if (found && SameText(entry!.Source, entry.Start, entry.End, file.Source, start, end))
+        {
+            entry.Source = file.Source;
+            entry.Start = start;
+            entry.End = end;
+            entry.Used = _compile;
+            Reused++;
+            return entry;
+        }
+        var made = new BindEntry(file.Source, start, end, binder.Bind(site));
+        made.Used = _compile;
+        if (site.Kind == SiteKind.TopLevel) _statements[site.File] = made;
+        else _members[(int)site.Kind][site.Member!] = made;
+        Bound++;
+        return made;
+    }
+
+    // Whether the text of a from start to end is the text of b from bStart to bEnd
+    private static bool SameText(SourceFile a, int start, int end, SourceFile b, int bStart, int bEnd)
+    {
+        if (a == b && start == bStart && end == bEnd) return true;
+        if (end - start != bEnd - bStart) return false;
+        var x = a.Bytes;
+        var y = b.Bytes;
+        for (int i = 0; i < end - start; i++)
+        {
+            if (x[start + i] != y[bStart + i]) return false;
+        }
+        return true;
+    }
+
+    /// <summary>compile が終わった: その compile が使わなかったもの (消えた site、text が変わる前のもの) を捨てる。</summary>
+    public void Commit()
+    {
+        foreach (var byMember in _members)
+        {
+            var gone = new List<Symbol>();
+            foreach (var kv in byMember)
+            {
+                if (kv.Value.Used != _compile) gone.Add(kv.Key);
+            }
+            foreach (var m in gone) byMember.Remove(m);
+        }
+        var files = new List<int>();
+        foreach (var kv in _statements)
+        {
+            if (kv.Value.Used != _compile) files.Add(kv.Key);
+        }
+        foreach (var f in files) _statements.Remove(f);
+    }
+}
+
 // An incremental compile session. Add, replace, and remove files, then compile.
 // Parsing is redone only for files whose contents changed. Declaration and the constants are redone only when the signature text of a file changed or the files changed
 // (Declared): otherwise the compile reads the symbol table, the constants and what they reported as the last compile made them, at the positions of its own parse.
-// Binding and output are redone every time.
+// The bind of a site is redone only when the text of its site changed or the symbol table is another (BindMemo). Lowering and output are redone every time.
 // A compile is split into Steps: parsing each changed file one at a time, gathering the files, declaration, constants, binding, output.
 // The output depends on the mode: ExportOnly gives IL, CheckOnly checks IL building, and otherwise only binding and compliance diagnostics.
 // The host calls Step repeatedly and can do other work between Steps (receiving new edits, tcs2c GC frame boundaries)
@@ -100,8 +224,10 @@ public sealed class Session
     private readonly Identity _identity = new Identity();
     // The types, interned across the compiles of the session while the symbol table is the same (TypeTable.Reset)
     private readonly TypeTable _types = new TypeTable();
-    // What the last compile that finished declared (null: none yet)
+    // What the last compile that finished declared (null: none yet, or a compile that declared the files again did not finish)
     private Declared? _declared;
+    // What the binds of the sites gave (null: no compile bound yet)
+    private BindMemo? _binds;
 
     // State of an in-progress compile
     private int _phase;
@@ -118,6 +244,9 @@ public sealed class Session
     public int ParsedFiles;
     // Whether the last compile declared the files, or read what the compile before it declared
     public bool Redeclared;
+    // How many sites the last compile bound, and how many it took as the compile before it bound them
+    public int Bound;
+    public int Reused;
     // How many compiles have finished
     public int Revision;
     // Produce the input for tcs c and tcs vm (type metadata and body IL)
@@ -261,9 +390,11 @@ public sealed class Session
                     return false;
                 }
             case PhaseBind:
-                var flows = new List<FlowBody>();
-                var binder = BindBodies(_c!, _now!.Consts, _bodies!, flows, _out);
-                AnalyzeFlow(_c!, flows, _out);
+                if (_binds == null || _binds.Symbols != _c!.Symbols) _binds = new BindMemo(_c!.Symbols);
+                _binds.Begin();
+                var binder = BindBodies(_c, _now!.Consts, _bodies!, new List<FlowBody>(), _out, _binds);
+                Bound = _binds.Bound;
+                Reused = _binds.Reused;
                 if (KeepDeclarations) Binder = binder;
                 _out.AddDeclared(_c!, _now.Declare);
                 _out.AddDeclared(_c!, _now.ConstantsReported);
@@ -345,6 +476,8 @@ public sealed class Session
             _types.Forget();
             _now = _declared;
         }
+        // A compile that declares again makes the types of the last symbol table no longer its: a compile after it that does not finish declares again too
+        if (!same) _declared = null;
         var symbols = same ? _declared!.Symbols : new SymbolTable();
         if (!same) _types.Reset(symbols.TypesByFullName);
         var c = new Compilation(syntaxes, symbols, _types, _identity);
@@ -387,43 +520,55 @@ public sealed class Session
     /// program の body を 1 つずつ bind し、結果を bodies と into (診断、host の使用、使う library) に足す。flow を解析する body は flows に足す。
     /// 各 bind は、宣言と定数とその層までの診断だけを読む。program の body の後に、それらが使う library の body を、最後に --ref の宣言の初期値を bind する。
     /// </summary>
-    public static Binder BindBodies(Compilation c, ConstTable consts, Bodies bodies, List<FlowBody> flows, CompileReports into)
+    public static Binder BindBodies(Compilation c, ConstTable consts, Bodies bodies, List<FlowBody> flows, CompileReports into) => BindBodies(c, consts, bodies, flows, into, null);
+
+    // The same, with what the binds of the sites gave before (memo: null for none)
+    private static Binder BindBodies(Compilation c, ConstTable consts, Bodies bodies, List<FlowBody> flows, CompileReports into, BindMemo? memo)
     {
         var binder = new Binder(c, consts, bodies.Defaults);
-        foreach (var site in binder.ProgramSites()) Take(c, bodies, binder.Bind(site), flows, into);
+        foreach (var site in binder.ProgramSites()) Take(c, bodies, Bind(binder, c, site, memo), flows, into);
         var units = Reports.Of(c);
         binder.OneTopLevelUnit(units);
         into.Add(c, units.Taken());
         // The bodies of a library are bound when the program uses it, which the program's own bodies, bound by now, decide (CompileReports.UsedLibraries)
-        foreach (var site in binder.LibrarySites(into.UsedLibraries)) Take(c, bodies, binder.Bind(site), flows, into);
-        foreach (var site in binder.HostSites()) Take(c, bodies, binder.Bind(site), flows, into);
+        foreach (var site in binder.LibrarySites(into.UsedLibraries)) Take(c, bodies, Bind(binder, c, site, memo), flows, into);
+        foreach (var site in binder.HostSites()) Take(c, bodies, Bind(binder, c, site, memo), flows, into);
         return binder;
     }
 
-    // What the bind of one site gives goes to the bodies and to the compile
-    private static void Take(Compilation c, Bodies bodies, BodyBind bound, List<FlowBody> flows, CompileReports into)
+    private static BindEntry Bind(Binder binder, Compilation c, BodySite site, BindMemo? memo)
     {
-        bodies.Add(bound, c.Files);
-        into.Add(c, bound.Reports);
-        if (bound.Analyzed != null) flows.Add(bound.Analyzed);
+        if (memo != null) return memo.Bind(binder, c, site);
+        return new BindEntry(c.Files[0], 0, 0, binder.Bind(site));
     }
 
-    // The flow analysis (Flow.cs) of each body the binder gives for it. Flow says where in the body a diagnostic is (BoundPos.None for nowhere):
-    // each goes to the diagnostics of the compile at that position of the body
-    private static void AnalyzeFlow(Compilation c, List<FlowBody> bodies, CompileReports into)
+    // What the bind of one site gives goes to the bodies and to the compile, with what flow finds in its body
+    private static void Take(Compilation c, Bodies bodies, BindEntry entry, List<FlowBody> flows, CompileReports into)
     {
-        foreach (var body in bodies)
+        var bound = entry.Bound;
+        bodies.Add(bound, c.Files);
+        into.Add(c, bound.Reports);
+        if (bound.Analyzed == null) return;
+        flows.Add(bound.Analyzed);
+        if (entry.Flow == null) entry.Flow = FlowRemarks(bound.Analyzed);
+        foreach (var d in entry.Flow) into.Diags.Add(c.Shown(d));
+    }
+
+    // The flow analysis (Flow.cs) of a body the binder gives for it. Flow says where in the body a diagnostic is (BoundPos.None for nowhere):
+    // each is a remark at that position of the body
+    private static List<Remark> FlowRemarks(FlowBody body)
+    {
+        var r = new List<Remark>();
+        var flow = Flow.Analyze(body.Body);
+        var b = body.Body;
+        foreach (var d in flow.Diagnostics)
         {
-            var flow = Flow.Analyze(body.Body);
-            var b = body.Body;
-            foreach (var d in flow.Diagnostics)
-            {
-                if (d.Pos != BoundPos.None && b.Where.Kind != AnchorKind.None) into.Diags.Add(c.Shown(new Remark(d.Code, d.Message, true, null, b.Where, b.Start + d.Pos)));
-                else into.Diags.Error(d.Code, d.Message, null, 0);
-            }
-            if (flow.EndReachable && body.Giving != "") into.Diags.Add(c.Shown(new Remark("CS0161", "'" + body.Giving + "': not all code paths return a value", true, null, body.At, body.Offset)));
-            foreach (var o in flow.UnassignedAtEnd) into.Diags.Add(c.Shown(new Remark("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", true, null, body.At, body.Offset)));
+            var at = d.Pos != BoundPos.None ? b.Where : new Anchor(AnchorKind.None, -1, -1, 0);
+            r.Add(new Remark(d.Code, d.Message, true, null, at, d.Pos != BoundPos.None ? b.Start + d.Pos : 0));
         }
+        if (flow.EndReachable && body.Giving != "") r.Add(new Remark("CS0161", "'" + body.Giving + "': not all code paths return a value", true, null, body.At, body.Offset));
+        foreach (var o in flow.UnassignedAtEnd) r.Add(new Remark("CS0177", "The out parameter '" + o.Name + "' must be assigned to before control leaves the current method", true, null, body.At, body.Offset));
+        return r;
     }
 
     // The uses of the host in the order the export lists them: by file, by position in the file, and at one position the outer one first.
@@ -532,6 +677,7 @@ public sealed class Session
         }
         // What this compile declared is what the next one compares with: each file as this compile parsed it
         _declared = new Declared(_included!, c.Syntax, _now!.Symbols, _now.Declare, _now.Consts, _now.Constants, _now.ConstantsReported);
+        _binds!.Commit();
         _c = null;
         _now = null;
         _included = null;

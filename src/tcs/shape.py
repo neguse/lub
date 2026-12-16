@@ -1418,7 +1418,8 @@ PREDICATES = [
      lambda: [p + " exists" for p in ["src/tcs/VmBackend/ReloadRules.cs", "src/tcs/VmBackend/ReloadPlan.cs"] if exists(p)]
      + find(EMITTERS + files("src/tcs/Api", ".cs"), r"\b(EmitReload|OldSources)\b")),
     ("memo-layers", "各 layer は入力の hash で結果を memo 化し、続けて compile した結果は初めから compile した結果と同じ", False,
-     lambda: test_named("CompilingAfterEdits_GivesWhatAFreshCompileGives") + test_named("EditingOneBody_BindsOnlyThatBody")),
+     lambda: test_named("CompilingAfterEdits_GivesWhatAFreshCompileGives") + test_named("EditingOneBody_BindsOnlyThatBody")
+     + test_named("EditingOneBody_LowersOnlyThatBody") + test_named("EditingOneBody_EmitsOnlyThatFunction")),
     ("versions", "entity の版は、中身と、参照する entity の版の hash で、compile の履歴に依らない", False,
      lambda: test_named("Versions_DoNotDependOnCompileHistory")),
     ("vm-keeps-versions", "VM は image 全体を受け取り、版が同じ entity を残す", False,

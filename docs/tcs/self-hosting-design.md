@@ -194,11 +194,13 @@ tcs は 4 つの層に分かれ、依存は上から下の一方向である。
 
 ## 7. 増分 session
 
-- `Session` はファイルを足し (`SetSource`、`SetReference`、`SetLibrary`)、差し替え、外し (`Remove`)、compile する。parse は内容の変わったファイルだけをやり直し、parse したままの木を持つ。木は parse の後に書かれないので、compile のたびに同じ木の上で、宣言、束縛、出力の全体をやり直す
+- `Session` はファイルを足し (`SetSource`、`SetReference`、`SetLibrary`)、差し替え、外し (`Remove`)、compile する。parse は内容の変わったファイルだけをやり直し、parse したままの木を持つ。木は parse の後に書かれない
+- 宣言 (symbol table) と定数の表は、ファイルの並びと役割が同じで、どのファイルの signature の text も変わらなければ、前の compile のものを読む。symbol table は Declare の後に書かれない値で、型の表 (`TypeTable`) は session が持ち、compile をまたいで同じ型を同じ object にする
+- body の束縛は site (member の body、初期値、top-level の文) ごとに、symbol table が同じで、site の text が前に束縛したときと同じなら、そのときの結果 (bound body、診断、host と library の使用、flow の診断) を読む (`BindMemo`)。束縛は symbol table、定数、site の text だけを読み、結果は parse も file の中の絶対の位置も持たない (位置は宣言か body の先頭からの相対で、診断は表示するときに今の parse の位置になる) ので、読んだ結果は束縛し直した結果と同じである。lowering と出力は毎回やり直す
 - compile は Step に分かれる: 変わったファイルの parse を 1 つずつ、組み立て (構文で決まる準拠検査を含む)、宣言、束縛と型で決まる準拠検査、出力。`Start` は途中の compile を捨てて始め直すので、host は Step の合間に新しい編集を受け取れる
 - 出力は mode で決まる。`ExportOnly` は tcs c と tcs vm への IL、`CheckOnly` は `tcs check` と analyzer の検査 (IL を組み立てて、組み立てられない本文も診断にする)、どちらでもなければ束縛と準拠の診断だけ
 - 診断は compile の終わりに session が 1 度だけ並べる (`Diagnostics.Sorted`): file (host が渡した順で、source、`--ref`、使う library)、file の中の位置、code、message の順で、まったく同じものは 1 つにする。並びは program だけで決まり、どの段がどの順に出したかに依らない。file を持たない診断 (generic を閉じられない、entry の class、compiler の内部の誤り) は最後に置く。CLI、analyzer、lub、lider はこの順で受け取る (`tcs check` は error を warning より先に書く)
-- 編集をまたいで続く tcs VM の build (`TcsSession`、`Api/TcsSession.cs`) は `Session` の上で、最後に通った build を持ち、編集ごとに reload の batch か restart を返す。診断のある編集は最後の build を変えない。名前で持つ複数の session (`Sessions.Call`) がこれを使い、lub は C にした tcs を組み込んで、1 つの thread から呼ぶ (`docs/tcs/vm-design.md` §13.3)
+- 編集をまたいで続く tcs VM の build (`TcsSession`、`Api/TcsSession.cs`) は `Session` の上で、最後に通った build を持ち、編集ごとに reload の batch か restart を返す。診断のある編集は最後の build を変えない。名前で持つ複数の session (`Sessions.Call`) がこれを使い、lub は C にした tcs を組み込んで、1 つの thread から呼ぶ (`docs/tcs/vm-design.md` §13.3)。lub と lider は session を 1 度 open し、その後は変わった file だけを update で渡すので、`Session` が持つ宣言と束縛の結果は rebuild をまたいで読まれる。tcs が fault した session は開き直し、何も持たない `Session` から始める
 
 ## 8. サブセットで compiler を書くことの帰結
 
