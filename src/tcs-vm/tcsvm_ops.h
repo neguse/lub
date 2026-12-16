@@ -9,14 +9,16 @@
      positions of c and x). Counted from the next instruction
 
    Operand notation: a/b/c are registers, #c is an immediate, @c is a leaf index
-   that link rewrites to a byte offset. The _I32 / _F32 / _B / _REF quadruples
-   must always be in this order (the emitter selects one by adding the kind
-   number) */
+   that link rewrites to a byte offset. In a module, an operand that names an
+   entry of a table (#c, #imm, @c) is an import of the function, which link
+   makes the entry's index (docs/tcs/vm-design.md §9.3). The _I32 / _F32 / _B /
+   _REF quadruples must always be in this order (the emitter selects one by
+   adding the kind number) */
 #define TVM_OPS(X)                                                             \
   X(NOP)                                                                       \
   X(GC_COLLECT) /* GC.Collect(): collects here */                              \
   X(MOV)        /* a = b */                                                    \
-  X(LDK)        /* a = imm32 (i32 / f32 bits / bool) */                        \
+  X(LDK)        /* a = imm32 (i32 / f32 bits / bool); x = 1: type #imm */      \
   X(LDNULL)     /* a = null */                                                 \
   X(LDSTR)      /* a = constant string #imm */                                 \
   X(ADD_I32)    /* a = b + c (wrap) */                                         \
@@ -77,8 +79,8 @@
   X(JF_LE_F32)                                                                 \
   X(JT_EQ_F32)                                                                 \
   X(JF_EQ_F32)                                                                 \
-  X(LDS)     /* a = static[#imm] */                                            \
-  X(STS)     /* static[#imm] = a */                                            \
+  X(LDS)     /* a = static slot #imm */                                        \
+  X(STS)     /* static slot #imm = a */                                        \
   X(NEW)     /* a = new type #c (class or cell; leaves are 0 / null) */        \
   X(NNULL)   /* Faults if a is null (before an instance method call) */        \
   X(LDF_I32) /* a = b.@c */                                                    \
@@ -196,7 +198,7 @@
   X(TRACE)     /* --trace: marks that line #imm was passed (index into the     \
                   module's trace line table) */                                \
   X(TVAL) /* --trace: records assigned value leaf #b (register a) to value     \
-             location #c */
+             location #cx (c and x: 24 bits) */
 
 enum {
 #define TVM_OP_ENUM(name) TVM_OP_##name,

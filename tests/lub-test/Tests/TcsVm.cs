@@ -52,6 +52,56 @@ public static class TcsVm
         });
         // The (line, self) pairs of --trace, without the lines passed only with self being another object of the same type as the remembered one
         yield return Hosted("trace", ["vm", "--ref", "stub.cs", "--export", "Game.*", "--trace", "Game.cs", "Game.cs"], []);
+        // More --trace value locations than 16 bits number: the module loads, and every location records its value, the ones past the 65536th too
+        yield return new Test("tcs.vm.trace-many", ["tcs", "tcs-scripts"], async run =>
+        {
+            var exe = await HostProgram(run, Path.Combine(dir, "tracemany", "tracemany_test.c"), ["-std=c11", "-O1", "-g"]);
+            // 66 functions of 1000 assignments, one a line: 66000 value locations, each assigned its own number
+            var lines = new List<string> { "public static class Game", "{", "    static int x;" };
+            var expected = new List<(int Line, int Value)>();
+            for (int f = 0; f < 66; f++)
+            {
+                lines.Add($"    static void F{f}()");
+                lines.Add("    {");
+                for (int k = 0; k < 1000; k++)
+                {
+                    lines.Add($"        x = {f * 1000 + k};");
+                    expected.Add((lines.Count, f * 1000 + k));
+                }
+                lines.Add("    }");
+            }
+            lines.Add("    public static void Main() { " + string.Concat(Enumerable.Range(0, 66).Select(f => $"F{f}(); ")) + "}");
+            lines.Add("}");
+            var source = Path.Combine(run.Temp, "Game.cs");
+            File.WriteAllText(source, string.Join("\n", lines) + "\n");
+            var module = Path.Combine(run.Temp, "tracemany.tcsb");
+            await run.MustTcs(["vm", "--export", "Game.*", "--trace", source, source, "-o", module]);
+            var output = await run.Must(exe, [module]);
+            var shown = expected.Take(2).Concat(expected.TakeLast(2)).Select(e => $"{e.Line} x = {e.Value}\n");
+            run.Check(output.Stdout == $"values {expected.Count}\n" + string.Concat(shown), "the recorded values differ:\n" + output.Text);
+        });
+        // Loading refuses a module with an error at every allocation that fails, and releases what it took (allocations fail through the linker's
+        // --wrap, which is GNU ld's)
+        if (site.Linux)
+        {
+            yield return new Test("tcs.vm.load-alloc-failure", ["tcs", "tcs-scripts"], async run =>
+            {
+                var exe = await HostProgram(run, Path.Combine(dir, "loadfail", "loadfail_test.c"),
+                    ["-std=c11", "-O1", "-g", "-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc"]);
+                var modules = new List<string>();
+                foreach (var name in new[] { "Closures", "Collections", "Objects", "Strings" })
+                {
+                    // Traced, so that the --trace tables are loaded too
+                    var source = Path.Combine(dir, name + ".cs");
+                    var module = Path.Combine(run.Temp, name + ".tcsb");
+                    await run.MustTcs(["vm", "--entry", name, "--trace", source, source, "-o", module]);
+                    modules.Add(module);
+                }
+                var output = await run.Must(exe, modules.ToArray());
+                run.Check(output.Stdout == string.Concat(modules.Select(m => Path.GetFileName(m) + ": refused at every failed allocation, then loaded\n")),
+                    "loading did not refuse every failed allocation:\n" + output.Text);
+            });
+        }
         // Viewing part of a large array: tvm_inspect spends no effort on the elements outside the requested range
         yield return Hosted("inspect", ["vm", "--export", "Game.*", "Game.cs"], []);
         // The cost per line: the time and the allocations of the --trace lines and the GC pauses, as fixed values with the test clock

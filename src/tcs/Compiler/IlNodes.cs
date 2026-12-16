@@ -1047,7 +1047,7 @@ public static class IlNodes
 public sealed class IlHash
 {
     // The format of the hash: gen-ilnodes.py derives it from the records and from how it hashes them, so a change of either changes every hash
-    public const int Format = 420710230;
+    public const int Format = 212591893;
     private readonly Hasher _h = new Hasher(Format);
     private readonly int _anchor;
     // Whether positions are hashed: a hash without them is the same when only the layout of the text changed
@@ -1055,6 +1055,8 @@ public sealed class IlHash
     private readonly Dictionary<IlLabel, int> _labels = new Dictionary<IlLabel, int>();
     // The walk of one child, made once: IlNodes.Each gives it each child of a node
     private readonly System.Action<object> _tree;
+    // Of a hash of the content: the hash of the content of each function a closure makes
+    private readonly System.Func<EntityId, Hash128>? _closures;
 
     /// <summary>anchor は body の先頭の byte offset。</summary>
     public IlHash(int anchor)
@@ -1067,6 +1069,14 @@ public sealed class IlHash
     /// <summary>位置を入れない hash。</summary>
     public IlHash()
     {
+        _tree = x => Tree(x);
+    }
+
+    /// <summary>A hash of the content, without positions: a closure also adds the hash of the content of the function it makes (what closures returns),
+    /// so two trees hash the same only when the function values they make have the same content too.</summary>
+    public IlHash(System.Func<EntityId, Hash128> closures)
+    {
+        _closures = closures;
         _tree = x => Tree(x);
     }
 
@@ -1344,13 +1354,14 @@ public sealed class IlHash
             _h.Hash(nIlLifted.Id.Hash);
             Type(nIlLifted.Type);
             Strs(nIlLifted.Params);
-            Strs(nIlLifted.Captures);
+            Captures(nIlLifted.Captures);
+            Pos(nIlLifted.Origin);
             return;
         }
         if (node is IlMakeClosure nIlMakeClosure)
         {
             _h.Int(27);
-            _h.Int(nIlMakeClosure.Fn.Arity);
+            Closure(nIlMakeClosure.Fn);
             Strs(nIlMakeClosure.Cells);
             Type(nIlMakeClosure.Ty);
             Pos(nIlMakeClosure.Origin);
@@ -1541,6 +1552,13 @@ public sealed class IlHash
         _h.Int(n);
     }
 
+    // A closure is the number of the function value it makes, and in a hash of the content the content of that function
+    private void Closure(EntityId fn)
+    {
+        _h.Int(fn.Arity);
+        if (_closures != null) _h.Hash(_closures(fn));
+    }
+
     // A position is where it is in the body; none is -1
     private void Pos(IlPos? p)
     {
@@ -1551,6 +1569,16 @@ public sealed class IlHash
     {
         _h.Int(items.Count);
         foreach (var s in items) Str(s);
+    }
+
+    private void Captures(List<IlCapture> items)
+    {
+        _h.Int(items.Count);
+        foreach (var c in items)
+        {
+            Str(c.Name);
+            Type(c.Type);
+        }
     }
 
     private void NullableStrs(List<string?> items)

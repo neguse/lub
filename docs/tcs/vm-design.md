@@ -169,20 +169,38 @@ field の参照 (`@Particle.Vel.X`) は bytecode では型の葉の番号で、�
 
 ```text
 | op:8 | a:16 | b:16 | c:16 | x:8 |     3 operand 形
-| op:8 | a:16 |   imm:32   | x:8 |     即値形 (i32 / f32 の bit / 定数の番号)
+| op:8 | a:16 |   imm:32   | x:8 |     即値形 (i32 / f32 の bit / import の番号)
 | op:8 | a:16 | b:16 |   off:24   |     分岐 (次の命令からの符号付きの相対 offset)
 ```
 
-- register 番号は 16 bit (1 関数 65535 個)。struct を葉に展開しても上限に掛からない
 - 固定長なので decode は 1 回の 64 bit load とシフトで済み、jump 先の計算も単純
-- struct の要素の葉の命令 (`LDEF_*`、`LIST_LDF_*` など) は要素の中の byte offset を `x` (8 bit) に持つので、要素の中の offset は 255 まで (超えると読み込みエラー)
+- 関数、型、static、field、string の定数、selector、runtime と host の関数、--trace の場所を名指す operand は、関数自身の import の番号 (§9.3) で、module の表の番号ではない。番号は、関数の import のうち同じ種類のものの中で数える (runtime と host の関数は 1 つの種類)。field と static は、中の葉ごとに別の import で、import が葉を持つ。static の `LDS` / `STS` の即値と、field の `LDF_*` / `STF_*` の `c` は、その import の番号だけを持つ。`x` が 1 の `LDK` は、即値が型の import で、link が型の番号にする (member を引く runtime の関数に enum の型を渡す)。`TVAL` は --trace の値の場所を `c` と `x` の 24 bit に持つ
+- link は import の番号を表の番号に書き換え、命令は同じ場所に表の番号を持つ。field の命令の `c` は class の中の葉の番号になり、検査 (§9.4) がそれを byte offset にする。static の命令の即値は static の slot になる
+
+operand の上限は次の通りである。compile は、超える program を TCS1001 で止める。読み込みは、超える module を、どの命令がどの表のどの番号を名指したかを書いて断る。
+
+| operand | 幅 | 上限 |
+|---|---|---|
+| register (`a`、`b`、`c`) | 16 bit | 1 関数 65535 個。struct を葉に展開した数で数える |
+| 関数 (`CALL`、`CLOSURE` の `c`) | 16 bit | 関数の import も module の関数も 65536 個 |
+| 型 (`c`、`x` が 1 の `LDK` の即値、register の型) | 16 bit | 関数の import も module の型も 65535 個 (0xFFFF は型の無い印) |
+| field の葉 (`LDF_*`、`STF_*` の `c`) | 16 bit | 関数の import は 65536 個。class の葉は 65535 個、class の大きさは 65535 byte (`tcs_model_layout`) |
+| selector (`CALLI` の `c`)、runtime と host の関数 (`CALLR` の `c`) | 16 bit | 関数の import も module の表も 65536 個 |
+| --trace の値の場所 (`TVAL` の `c` と `x`) | 24 bit | 関数の import も module の場所も 16777216 個 |
+| static の葉 (`LDS`、`STS`)、string の定数 (`LDSTR`)、--trace の行 (`TRACE`) の即値 | 32 bit | 関数の import は 2^31 - 1 個 |
+| import が名指す葉 | 16 bit | field と static の中の葉は 65535 個 (型の葉の数の上限と同じ) |
+| struct の要素の葉 (`LDEF_*`、`STEF_*`、`LIST_LDF_*`、`LIST_STF_*`、`DICT_LDV_*`、`DICT_STV_*` の `x`) | 8 bit | 葉の番号は 255 まで (compile が止める)。検査 (§9.4) が要素の中の byte offset にし、それが 255 を超える module は読み込みエラー |
+| `TVAL` の値の葉 (`b`) | 16 bit | --trace が記録する値は葉が 64 個まで。葉がそれより多い値には compile が `TVAL` を置かず、葉が 64 を超える値の場所の表は読み込みエラー |
+| `LDCAP` の捕捉の番号 (`c`) | 16 bit | 捕捉は 65535 個 |
+| `ADDI_I32` の即値 (`c`) | 符号付き 16 bit | compile は、収まらない数を `ADDI_I32` にしない |
+| 分岐の offset | 符号付き 24 bit | 1 関数の命令は前後 2^23 個まで (compile が `jump too far` で止める) |
 - dispatch は GNU C では computed goto、それ以外 (MSVC など) と `TVM_SWITCH_DISPATCH` では switch (意味は同じ)
 - 命令の並びは `tcsvm_ops.h` が正本で、`VmBackend/Op.cs` はそこから作る (`tcsvm/gen-ops.py`)。並びの食い違いは命令の名前の列の hash (`.tcsb` の header) で読み込み時に止める
 - `CALLR` が呼ぶ runtime の関数は、組み込みの操作の表 (`src/tcs/Compiler/gen-builtins.py` が `Compiler/BuiltinTable.cs` と `tcsvm_builtins.h` に書く) の番号で結ぶ。`tvm_intrinsics` はその番号で引く表で、VM が命令で行う操作の行には関数が無い。表の食い違いは、行の名前と引数と戻り値の種類の列の hash (`.tcsb` の header) で読み込み時に止める
 
 ### 7.2 命令の分類
 
-全部で 167。型ごとの複製 (`_I32` / `_F32` / `_B` / `_REF` の 4 つ組) を含めた数で、種類は少ない。
+全部で 170。型ごとの複製 (`_I32` / `_F32` / `_B` / `_REF` の 4 つ組) を含めた数で、種類は少ない。
 
 | 分類 | 命令 (代表) | 意味の正本 |
 |---|---|---|
@@ -240,7 +258,7 @@ IL のノードのいくつかは、添字の写し方の印を持つ、List の
 
 ### 8.3 関数の解決
 
-- VM は関数表を持つ。関数は名前を持ち (`型.method(parameter の型)`: `Game.Add(int,int)`、`Game.OnInit()`。宣言から決まり、overload の数に依らない (il-reference)。constructor は `型.new(int)` / `型.ctor(float)`、lambda は `外側の関数<lambdaN>` で、外側の関数とその中の番号という identity だけで決まり、本文が変わっても変わらない)、`CALL` の即値は関数表の番号
+- VM は関数表を持つ。関数は名前を持ち (`型.method(parameter の型)`: `Game.Add(int,int)`、`Game.OnInit()`。宣言から決まり、overload の数に依らない (il-reference)。constructor は `型.new(int)` / `型.ctor(float)`、lambda は `外側の関数<lambdaN>` で、外側の関数とその中の番号という identity だけで決まり、本文が変わっても変わらない)。`CALL` は関数を `c` で名指し、module の中では関数の import の番号、読み込みの後は関数表の番号である (§9.3)
 - host は関数を名前で引く (`tvm_find`)。関数の名前そのもの (`Game.Add(int,int)`) か、method の C# の名前 (`Game.Add`) を渡す。C# の名前は、module にその名前の method が 1 つだけあるときにそれを指し、overload があれば -1 を返す (host は関数の名前で指す)。`tvm_invoke_method` の method の名前も同じ規則で引く (`tvm_names`)。hot reload は module ごと新版に入れ替えるので、番号は reload を跨いで保たれない (§13.1)
 - `CALLI` (interface): receiver の型の itable (selector の番号 → 関数表の番号の整列済みの配列) を二分探索で引く。継承が無い ので dispatch はこれだけ
 
@@ -278,22 +296,26 @@ little endian、pointer の size に依らない (wasm32 と 64 bit で同じ by
 ```text
 header      magic "TCSB" / 形式の版 / 命令の表の hash / 組み込みの操作の表の hash
 strings     名前の表 (UTF-8)
-constants   string の literal
-types       型記述子の表 (VM と C が共有する byte 列の形。object-model §4.2)。文字列化する enum の member もここに載る (object-model §4.3)
-selectors   interface の method (名前、関数型)
-intrinsics  CALLR が呼ぶ関数: 組み込みの操作の番号か、host の関数の名前 (VM に関数の無い番号と、登録の無い名前は読み込みエラー)
+constants   string の literal と、その identity
+types       型記述子の表 (VM と C が共有する byte 列の形。object-model §4.2)。文字列化する enum の member もここに載る (object-model §4.3)。
+            続けて型ごとの identity と、class の field ごとの identity
+selectors   interface の method (名前、関数型、identity)
+intrinsics  CALLR が呼ぶ関数: 組み込みの操作の番号か、host の関数の名前と、identity (VM に関数の無い番号と、登録の無い名前は読み込みエラー)
 statics     static の slot ごとの種類
-static fields  static の field (名前、先頭の slot、種類と型)。reload が名前で static を移す
-functions   名前、source file、lambda の本文の指紋 (ほかの関数は 0)、引数・戻り値・register の数、register の種類表、戻り値と捕捉の種類、命令列、行の表 (命令の番号 → 行)
+static fields  static の field (名前、先頭の slot、種類と型、identity)。reload が名前で static を移す
+functions   名前、source file、lambda の内容の指紋 (ほかの関数は 0)、identity、引数・戻り値・register の数、import の表 (u32 の数、種類と identity。field と static は中の葉も)、
+            register の種類表、戻り値と捕捉の種類、命令列、行の表 (命令の番号 → 行)
 entry       entry の関数の番号
-debug       関数ごとの path と、--trace の行と値の場所の表 (§14)
+debug       関数ごとの path と、--trace の行と値の場所の表 (§14。場所ごとに identity)
 ```
 
 static initializer は名前が `<static>` で終わる関数で、読み込みの最後に並びの順に走る。初期化子が定数でない型の static は遅延初期化で、「初期化を始めた」flag を `型.<init>` の static に持つ。
 
 ### 9.3 link
 
-- 命令中の field の葉の番号は、読み込み時に VM が決めた layout (C の struct の規則。object-model §5) の byte offset に書き換わる。型・関数・定数・static・runtime の関数は表の番号のまま
+- 関数の code は位置に依らない。関数、型、static、field、string の定数、selector、runtime と host の関数、--trace の場所は、関数自身の import の表を通して名指す。import は種類と identity (名指すものの identity の text の hash の先頭 64 bit。関数は名前、型は形、static と field は持ち主と名前、定数は中身、selector は名前と関数型、host の関数は名前、runtime の関数は表の番号、--trace の行の場所は file と行、値の場所は file と行と列と書いた target と型と葉の数) で、module の表の番号を持たない。register の型も import の番号である。だから、関数が名指さない宣言を足し、消し、並べ替えても、その関数の命令列と register の種類表は変わらない。import の表も変わらないが、--trace で compile した関数は別で、その行と値の場所の identity は行と列を含むので、関数より前の行を足すか消すと、その関数の import の表の --trace の項が変わる (命令列は変わらない)
+- module の表の項は identity を持つ。読み込みは、import ごとに同じ種類で同じ identity の項を探し、命令と register の型に表の番号を書く。field の葉の import は class の中の葉の番号に、static の葉の import は slot にする。表に同じ identity の項が 2 つある、名指す項が無い、operand が関数のその種類の import の数を超える、表の番号が operand の幅 (§7.1) を超える、のどれかなら読み込みエラーで、その表、identity、番号を書く。書いた後の命令は表の番号を持つので、interpreter は import を引かない
+- 命令中の field の葉の番号は、続けて VM が決めた layout (C の struct の規則。object-model §5) の byte offset に書き換わる
 - layout を VM が決めるので、bytecode は pointer の size に依らない。hot reload では新版を別の VM に読んで link し、module ごと入れ替える (§12.1)
 
 ### 9.4 検査 (verifier)
@@ -392,14 +414,19 @@ initializer は新版の関数なので、型と heap が新版で揃った 3 �
 
 ### 12.4 closure の関数の対応
 
-古い関数は残さず、生きている closure を新版の関数へ付け替える。古い関数を新版の上で動かすには、命令の operand (型、field の offset、関数、定数、static、selector、runtime の関数) を全部名前で引き直す link が要り、動いても編集が既存の closure に効かないため。
+古い関数は残さず、生きている closure を新版の関数へ付け替える。読み込みは命令の operand を表の番号に書き換えて import の表を捨てるので、古い関数を新版の上で動かすには、古い module の import を新版の表でもう一度引く link が要り、動いても編集が既存の closure に効かないため。
 
-対応の規則 (`runtime/model/tcs_migrate` の `tcs_map_func`。状態の読み込みが保存した closure の関数を決めるのも同じ関数)。lambda の名前は `外側の関数<lambdaN>` で、関数表は名前とは別に lambda の本文の指紋 (位置を除いた IL の hash の先頭の 32 bit) を持つ。どれも引数・戻り値・捕捉の (種類、型の名前) が同じことを条件にする:
+対応の規則 (`runtime/model/tcs_migrate` の `tcs_map_func`。状態の読み込みが保存した closure の関数を決めるのも同じ関数)。lambda の名前は `外側の関数<lambdaN>` で、関数表は名前とは別に lambda の内容の指紋を持つ。内容は、位置を除いた IL と、その lambda が作る lambda の内容である (`ModuleBuilder.Content` の hash の先頭の 32 bit)。だから、作る lambda だけが違う 2 つの lambda の指紋は違う。
 
-1. 同じ名前の関数 (lambda なら本文の指紋も同じもの)
-2. 同じ外側の関数の中で本文の指紋が同じ lambda がちょうど 1 つ (前に lambda を足しても対応する)
-3. 本文を変えた lambda は、外側の関数の lambda の数が変わらないときだけ同じ名前の lambda (新しい本文が効く)
+lambda でない関数は、同じ名前の関数に対応する。
+lambda は、外側の関数が対応する関数の lambda の中から選ぶ。外側の関数が lambda でなければ同じ名前の関数、lambda なら、外側の lambda がこの規則で対応する lambda である。だから lambda は、外側の lambda が対応する lambda とは別の lambda の中には移らない。
+その中で、引数・戻り値・捕捉の (種類、型の名前) が同じ lambda のうち:
 
+1. 同じ番号で、内容の指紋が同じ lambda
+2. 内容の指紋が同じ lambda がちょうど 1 つなら、それ (前に lambda を足した、消した、並べ替えたときも対応する)
+3. 内容の指紋が同じ lambda が無く、外側の関数の lambda の数が変わらないときは、同じ番号の lambda (新しい本文が効く)
+
+内容が同じ 2 つの lambda は同じ code を走らせるので、1 は、ほかに同じ内容の lambda があるかを問わない。
 どれにも当たらなければ、reload は `TVM_RESTART` を返し、状態の読み込みは断る。
 
 ## 13. host API
@@ -482,7 +509,7 @@ byte 列は address と layout に依らないので、別の VM にも、別の
 - 全部の static (struct の static は葉の並び)。
 - static から届く object。class の field、配列と List の要素、Dictionary の key と値 (足した順)、string の中身、closure の関数の名前と捕捉、box の値、host と共有する class の host の値。
 - 使った型の名前と形 (class と struct は field の名前と種類、容器は要素と key の種類。struct の場所は struct の型、参照の場所は宣言した型の名前)。
-- 保存した closure の関数の名前と形 (引数、戻り値、捕捉の種類と型の名前) と、同じ外側の関数にある lambda の数。
+- 保存した closure の関数と、その関数が lambda なら外側の lambda の、名前と形 (引数、戻り値、捕捉の種類と型の名前)、内容の指紋、同じ外側の関数にある lambda の数。
 - 検査 (§14) が object に振った通し番号。読み込んだ先の object に同じ番号を付け直すので、検査の id は読み込みの前後で変わらない。読み込んだ VM がその後に振る番号は、読み込んだ番号より大きい。弱く覚えた object (`tvm_inspect_pin`) は、同じ番号の読み込んだ object へ付け替える。
 
 書かないもの:
@@ -498,7 +525,7 @@ byte 列は address と layout に依らないので、別の VM にも、別の
 - class と struct の形が違えば、状態の layout の値に読んでから `tcs_migrate_value` で今の型へ移す。field を名前で対応させ、種類と型の名前が同じなら状態の値、違えば 0 の値にする。今の型に無い field は捨てる。struct の field は、その struct の形で同じに移す (struct の static、List と配列と Dictionary の struct の要素も同じ)。
 - 状態から値を移さなかった class の field (状態に無い field と、種類か型の変わった field) は、0 の値から始めて、確かめ終えた後に initializer を走らせる。initializer は `型.<init>field` の関数で、reload が走らせるのと同じもの。initializer の fault は警告で (`tvm_error` に残る)、その field は 0 の値のままになる。
 - 参照の先の object が置き場所の型 (field、要素、key、捕捉、static) に合うことを確かめる。
-- closure の関数は §12.4 の規則で今の module の関数に対応させる (同じ名前、本文の指紋、番号の順。引数、戻り値、捕捉の種類と型の名前が同じことが条件)。対応が無ければ断る。関数が closure の関数型に合うことも確かめる。
+- closure の関数は §12.4 の規則で今の module の関数に対応させる。対応が無ければ断る。関数が closure の関数型に合うことも確かめる。
 - static は名前で対応させる。今の module に無い static と、種類か型の変わった static は捨て、状態に無い static は今の値のまま残す。
 - 確かめ終わるまで static に触らない。断ったときは `TVM_LOAD_ERROR` を返し、状態は変わらず、理由は `tvm_error` にある。
 - Dictionary は key を入れ直して作るので、object を key にした Dictionary も読み込んだ先の address で引ける。

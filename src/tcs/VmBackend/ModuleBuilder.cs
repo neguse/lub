@@ -6,18 +6,20 @@ using TinySystem.Text;
 
 namespace TcsVm;
 
-/// <summary>One entry of the static field table ("type.field", first slot, type).</summary>
+/// <summary>One entry of the static field table ("type.field", first slot, type), and its index in the table.</summary>
 public sealed class StaticField
 {
     public string Name;
     public int Slot;
     public VType Type;
+    public int Entry;
 
-    public StaticField(string name, int slot, VType type)
+    public StaticField(string name, int slot, VType type, int entry)
     {
         Name = name;
         Slot = slot;
         Type = type;
+        Entry = entry;
     }
 }
 
@@ -47,16 +49,18 @@ public sealed class StaticKey
     }
 }
 
-/// <summary>Selector of an interface method (name and function type).</summary>
+/// <summary>Selector of an interface method (name and function type), and the text of its identity (name and function type).</summary>
 public sealed class SelectorInfo
 {
     public string Name;
     public VType Type;
+    public string Key;
 
-    public SelectorInfo(string name, VType type)
+    public SelectorInfo(string name, VType type, string key)
     {
         Name = name;
         Type = type;
+        Key = key;
     }
 }
 
@@ -124,7 +128,9 @@ public sealed class NamedType
 public sealed class ModuleBuilder
 {
     public const int Magic = 0x42534354; // "TCSB"
-    public const int Version = 10;
+    public const int Version = 12;
+    // The format of the identities of the entries (Key): a change of the texts they hash changes it
+    private const int KeyFormat = 1;
     public const int NoType = 0xFFFF;
 
     // Tables for lookup (not enumerated. The order is in the List below)
@@ -136,6 +142,7 @@ public sealed class ModuleBuilder
 
     private TypeTableStrings _strings = new TypeTableStrings();
     private List<List<int>> _consts = new List<List<int>>();
+    private List<string> _constTexts = new List<string>();
     private Dictionary<string, int> _constIndex = new Dictionary<string, int>();
     private List<VType> _types = new List<VType>();
     private Dictionary<string, int> _typeIndex = new Dictionary<string, int>();
@@ -151,7 +158,27 @@ public sealed class ModuleBuilder
     private List<string> _traceLineFiles = new List<string>();
     private List<int> _traceLines = new List<int>();
     private Dictionary<string, int> _traceLineIndex = new Dictionary<string, int>();
-    public List<TraceValueSite> TraceValues = new List<TraceValueSite>();
+    private List<TraceValueSite> _traceValues = new List<TraceValueSite>();
+    private List<string> _traceValueKeys = new List<string>();
+    private Dictionary<string, int> _traceValueIndex = new Dictionary<string, int>();
+    // The fields of classes and cells that field instructions name: the text of the identity of each (its object type and its name), and the entry of each
+    // by its type's entry and its name
+    private List<string> _fieldKeys = new List<string>();
+    private Dictionary<int, Dictionary<string, int>> _fieldIndex = new Dictionary<int, Dictionary<string, int>>();
+    // The leaf of its class each field starts at
+    private List<int> _fieldFirstLeaf = new List<int>();
+    // For each kind of import, by entry: the function that last named the entry (its index + 1; 0 for none) and the import it is there.
+    // One function is compiled at a time, so the function being compiled finds its own imports here
+    private List<List<int>> _namedBy = new List<List<int>>();
+    private List<List<int>> _namedAs = new List<List<int>>();
+    // For the kinds whose imports name a leaf (fields and statics), by entry and leaf: the number the pair stands for in _namedBy and _namedAs and in the
+    // imports (+1; 0 for not yet), and by that number the entry and the leaf
+    private List<List<List<int>>> _leafIds = new List<List<List<int>>>();
+    private List<List<int>> _leafEntries = new List<List<int>>();
+    private List<List<int>> _leafLeaves = new List<List<int>>();
+    // How many imports of each kind the function being compiled has, and that function (its index + 1): an import's number counts only those of its kind
+    private List<int> _kindCounts = new List<int>();
+    private int _countsOf;
     private List<string> _tracedClasses = new List<string>();
     private Dictionary<string, bool> _tracedPaths = new Dictionary<string, bool>();
     private List<FunctionDef> _pending = new List<FunctionDef>();
@@ -164,6 +191,8 @@ public sealed class ModuleBuilder
     private Dictionary<string, ExForeignValue> _foreignValues = new Dictionary<string, ExForeignValue>();
     // The functions lifted out of the bodies, by identity
     private Dictionary<EntityId, IlLifted> _lambdas = new Dictionary<EntityId, IlLifted>();
+    // The hash of the content of each lifted function hashed so far (Content)
+    private Dictionary<EntityId, Hash128> _contents = new Dictionary<EntityId, Hash128>();
 
     // The first error of the conversion this module is built in
     public readonly CFail Fail;
@@ -175,6 +204,15 @@ public sealed class ModuleBuilder
 
     public ModuleBuilder(ExportResult program, List<string> traces, CFail fail)
     {
+        for (int k = 0; k < VImport.Kinds; k++)
+        {
+            _namedBy.Add(new List<int>());
+            _namedAs.Add(new List<int>());
+            _leafIds.Add(new List<List<int>>());
+            _leafEntries.Add(new List<int>());
+            _leafLeaves.Add(new List<int>());
+            _kindCounts.Add(0);
+        }
         _traces = traces;
         Fail = fail;
         Labels = program.Labels;
@@ -206,6 +244,19 @@ public sealed class ModuleBuilder
 
     /// <summary>The lifted function of this identity (an IlMakeClosure names one).</summary>
     public IlLifted Lambda(EntityId id) => _lambdas[id];
+
+    /// <summary>The hash of the content of a lifted function: its IL without positions, with each closure it makes hashed as the content of that
+    /// function. Reload maps a live closure by it (tcs_map_func), so two lifted functions that differ only in a function value they make differ.</summary>
+    public Hash128 Content(EntityId id)
+    {
+        Hash128 content;
+        if (_contents.TryGetValue(id, out content)) return content;
+        var h = new IlHash(inner => Content(inner));
+        h.Tree(_lambdas[id].Body);
+        content = h.Finish();
+        _contents[id] = content;
+        return content;
+    }
 
     /// <summary>Name of a class in the module's type table (the name written to the type table).</summary>
     public List<string> UsedClasses()
@@ -610,7 +661,9 @@ public sealed class ModuleBuilder
         int i;
         if (_selectorIndex.TryGetValue(key, out i)) return i;
         i = _selectors.Count;
-        _selectors.Add(new SelectorInfo(methodName, ft));
+        // CALLI holds the selector in its 16-bit c after loading
+        if (i > 0xFFFF) Fail.Limit("more than 65536 interface methods");
+        _selectors.Add(new SelectorInfo(methodName, ft, key));
         _selectorIndex[key] = i;
         TypeIndex(ft);
         string iface = iface0;
@@ -655,6 +708,8 @@ public sealed class ModuleBuilder
         int i;
         if (_builtinIndex.TryGetValue(n, out i)) return i;
         i = _calls.Count;
+        // CALLR holds the entry in its 16-bit c after loading
+        if (i > 0xFFFF) Fail.Limit("more than 65536 runtime and host functions");
         _calls.Add(new RuntimeCall(false, n, ""));
         _builtinIndex[n] = i;
         return i;
@@ -666,6 +721,7 @@ public sealed class ModuleBuilder
         int i;
         if (_hostIndex.TryGetValue(name, out i)) return i;
         i = _calls.Count;
+        if (i > 0xFFFF) Fail.Limit("more than 65536 runtime and host functions");
         _calls.Add(new RuntimeCall(true, 0, name));
         _hostIndex[name] = i;
         return i;
@@ -673,23 +729,121 @@ public sealed class ModuleBuilder
 
     // ---- Constants ----
 
-    public int Const(List<int> utf8)
+    /// <summary>The entry of a string constant (one entry for each sequence of bytes).</summary>
+    public int Const(string text)
     {
+        var utf8 = VBytes.Utf8(text);
         string key = VBytes.Base64(utf8);
         int i;
         if (!_constIndex.TryGetValue(key, out i))
         {
             i = _consts.Count;
             _consts.Add(utf8);
+            _constTexts.Add(text);
             _constIndex[key] = i;
         }
         TypeIndex(VType.String);
         return i;
     }
 
+    // ---- Fields ----
+
+    /// <summary>The entry of a field of a class or a cell (a cell has the one field "value"), which a field instruction names.</summary>
+    public int Field(VType owner, string field)
+    {
+        int type = TypeIndex(owner);
+        Dictionary<string, int>? byName;
+        if (!_fieldIndex.TryGetValue(type, out byName))
+        {
+            byName = new Dictionary<string, int>();
+            _fieldIndex[type] = byName;
+        }
+        int i;
+        if (byName.TryGetValue(field, out i)) return i;
+        i = _fieldKeys.Count;
+        _fieldKeys.Add(owner.Ident() + "\n" + field);
+        byName[field] = i;
+        // Where the field starts among the leaves of its class (the one field of a cell starts at 0)
+        int first = 0;
+        if (owner.Tag == VT.Class)
+        {
+            foreach (var f in Classes[owner.Name].Fields)
+            {
+                if (f.IsStatic) continue;
+                if (Labels.Name(f.Id) == field) break;
+                first += Leaves(Map(f.Type)).Count;
+            }
+        }
+        _fieldFirstLeaf.Add(first);
+        return i;
+    }
+
+    // ---- Imports ----
+
+    /// <summary>The import of function f that names the entry of a kind (docs/tcs/vm-design.md §9.3), added the first time f names it.</summary>
+    public int Import(FunctionDef f, int kind, int entry) => Named(f, kind, entry);
+
+    /// <summary>The import of function f that names a leaf of a field (VImport.Field) or of a static (VImport.Static): each leaf of one is an import of
+    /// its own, so an instruction holds no leaf. A type has at most 65536 leaves (the VM counts them in 16 bits), and a field instruction holds the
+    /// leaf of the class after loading in its 16-bit c.</summary>
+    public int LeafImport(FunctionDef f, int kind, int entry, int leaf)
+    {
+        if (leaf > 0xFFFF || (kind == VImport.Field && _fieldFirstLeaf[entry] + leaf > 0xFFFF))
+            Fail.Limit(f.Name + ": a leaf past the 65536th of its " + (kind == VImport.Field ? "class" : "static"));
+        var ids = _leafIds[kind];
+        while (ids.Count <= entry) ids.Add(new List<int>());
+        var of = ids[entry];
+        while (of.Count <= leaf) of.Add(0);
+        if (of[leaf] == 0)
+        {
+            _leafEntries[kind].Add(entry);
+            _leafLeaves[kind].Add(leaf);
+            of[leaf] = _leafEntries[kind].Count;
+        }
+        return Named(f, kind, of[leaf] - 1);
+    }
+
+    // The import of f for what key stands for in a kind (the entry, or the number of a pair of an entry and a leaf); f names each at most once. An
+    // import's number counts only the imports of its kind, so that the operands of one kind reach as many as their width holds whatever else the function
+    // names. One function is compiled at a time, so the counts are those of the function being compiled
+    private int Named(FunctionDef f, int kind, int key)
+    {
+        var by = _namedBy[kind];
+        var at = _namedAs[kind];
+        while (by.Count <= key)
+        {
+            by.Add(0);
+            at.Add(0);
+        }
+        if (by[key] == f.Index + 1) return at[key];
+        if (_countsOf != f.Index + 1)
+        {
+            for (int k = 0; k < _kindCounts.Count; k++) _kindCounts[k] = 0;
+            _countsOf = f.Index + 1;
+        }
+        int i = _kindCounts[kind];
+        if (i > ImportLimit(kind)) Fail.Limit(f.Name + ": more than " + (ImportLimit(kind) + 1) + " imports of one kind");
+        _kindCounts[kind] = i + 1;
+        f.ImportKinds.Add(kind);
+        f.ImportEntries.Add(key);
+        by[key] = f.Index + 1;
+        at[key] = i;
+        return i;
+    }
+
+    // The largest number of an import of a kind, as its operand holds it (docs/tcs/vm-design.md §7.1): a type is also a register type, where 0xFFFF
+    // is no type, a trace value location takes c and x (24 bits), and a static, a string constant and a trace line are an immediate (32 bits)
+    private static int ImportLimit(int kind)
+    {
+        if (kind == VImport.Type) return 0xFFFE;
+        if (kind == VImport.TraceValue) return 0xFFFFFF;
+        if (kind == VImport.Static || kind == VImport.Const || kind == VImport.TraceLine) return 0x7FFFFFFE;
+        return 0xFFFF;
+    }
+
     // ---- static ----
 
-    /// <summary>First slot of a static field (its type goes into type).</summary>
+    /// <summary>The entry of a static field in the static field table (its type goes into type).</summary>
     public int Static(string cls0, string field, out VType type)
     {
         string cls = cls0;
@@ -698,7 +852,7 @@ public sealed class ModuleBuilder
         if (_staticSlots.TryGetValue(key, out s))
         {
             type = s.Type;
-            return s.Slot;
+            return s.Entry;
         }
         List<ExField> fields = StaticFieldsOf(cls);
         ExField? info = null;
@@ -719,10 +873,10 @@ public sealed class ModuleBuilder
         type = Map(info.Type);
         int slot = _statics.Count;
         foreach (var l in Leaves(type)) _statics.Add(Info(l.Type));
-        var sf = new StaticField(Names.Display(cls, field), slot, type);
+        var sf = new StaticField(Names.Display(cls, field), slot, type, _staticFields.Count);
         _staticFields.Add(sf);
         _staticSlots[key] = sf;
-        return slot;
+        return sf.Entry;
     }
 
     private List<ExField> StaticFieldsOf(string owner)
@@ -778,28 +932,28 @@ public sealed class ModuleBuilder
 
     private Dictionary<string, int> _initFlags = new Dictionary<string, int>();
 
-    /// <summary>The "initialization started" flag of a lazily initialized type (a bool static).</summary>
+    /// <summary>The entry of the "initialization started" flag of a lazily initialized type (a bool static) in the static field table.</summary>
     public int InitFlag(string owner0)
     {
         string owner = owner0;
-        int slot;
-        if (_initFlags.TryGetValue(owner, out slot)) return slot;
-        slot = _statics.Count;
+        int entry;
+        if (_initFlags.TryGetValue(owner, out entry)) return entry;
+        entry = _staticFields.Count;
+        _staticFields.Add(new StaticField(Names.StaticInitFlag(owner), _statics.Count, VType.Bool, entry));
         _statics.Add(new RegInfo(Kind.Bool, NoType));
-        _staticFields.Add(new StaticField(Names.StaticInitFlag(owner), slot, VType.Bool));
-        _initFlags[owner] = slot;
-        return slot;
+        _initFlags[owner] = entry;
+        return entry;
     }
 
     private int _sharedRandom = -1;
 
-    /// <summary>Hidden static that holds Random.Shared (created and seeded on first reference).</summary>
-    public int SharedRandomSlot()
+    /// <summary>The entry of the hidden static that holds Random.Shared (created and seeded on first reference) in the static field table.</summary>
+    public int SharedRandom()
     {
         if (_sharedRandom >= 0) return _sharedRandom;
-        _sharedRandom = _statics.Count;
+        _sharedRandom = _staticFields.Count;
+        _staticFields.Add(new StaticField("TinySystem.Random.Shared", _statics.Count, VType.Random(), _sharedRandom));
         _statics.Add(Info(VType.Random()));
-        _staticFields.Add(new StaticField("TinySystem.Random.Shared", _sharedRandom, VType.Random()));
         return _sharedRandom;
     }
 
@@ -817,6 +971,7 @@ public sealed class ModuleBuilder
             return 0;
         }
         var def = new FunctionDef(name);
+        def.Index = i;
         def.Compile = compile;
         Functions.Add(def);
         _functionIndex[name] = i;
@@ -873,11 +1028,20 @@ public sealed class ModuleBuilder
         return index;
     }
 
-    /// <summary>Index of an assignment value location (#c of TVAL).</summary>
+    /// <summary>Index of an assignment value location (TVAL names it, in its 24 bits of c and x). One location written twice (an initial value in every
+    /// constructor) is one entry.</summary>
     public int TraceValue(string path, int line, int col, string label, VType type, int leaves)
     {
-        TraceValues.Add(new TraceValueSite(VmTrace.Normalize(path), line, col, label, type, leaves));
-        return TraceValues.Count - 1;
+        var site = new TraceValueSite(VmTrace.Normalize(path), line, col, label, type, leaves);
+        string key = site.File + ":" + line + ":" + col + ":" + label + ":" + type.Ident() + ":" + leaves;
+        int i;
+        if (_traceValueIndex.TryGetValue(key, out i)) return i;
+        i = _traceValues.Count;
+        if (i > 0xFFFFFF) Fail.Limit("more than 16777216 --trace value locations");
+        _traceValues.Add(site);
+        _traceValueKeys.Add(key);
+        _traceValueIndex[key] = i;
+        return i;
     }
 
     public void TraceClass(string name)
@@ -925,7 +1089,7 @@ public sealed class ModuleBuilder
         foreach (var f in Functions) Str(f.Path);
         foreach (var file in _traceLineFiles) Str(file);
         var traceInfos = new List<TypeTableInfo>();
-        foreach (var site in TraceValues)
+        foreach (var site in _traceValues)
         {
             Str(site.File);
             Str(site.Label);
@@ -945,6 +1109,20 @@ public sealed class ModuleBuilder
         for (int i = 0; i < _types.Count; i++) entries.Add(TypeEntry(_types[i]));
         foreach (var name in TypeTable.Names(entries)) Str(name);
 
+        // The identity of each entry an import can name, by kind and entry (docs/tcs/vm-design.md §9.3)
+        var keys = new List<List<Hash128>>();
+        for (int k = 0; k < VImport.Kinds; k++) keys.Add(new List<Hash128>());
+        foreach (var f in Functions) keys[VImport.Function].Add(Key(f.Name));
+        foreach (var t in _types) keys[VImport.Type].Add(Key(t.Ident()));
+        foreach (var s in _staticFields) keys[VImport.Static].Add(Key(s.Name));
+        foreach (var f in _fieldKeys) keys[VImport.Field].Add(Key(f));
+        foreach (var c in _constTexts) keys[VImport.Const].Add(Key(c));
+        foreach (var s in _selectors) keys[VImport.Selector].Add(Key(s.Key));
+        // A runtime function by its number (its row of BuiltinTable), a host function by its name
+        foreach (var call in _calls) keys[VImport.Call].Add(call.Host ? Key(call.Name) : new Hash128(call.Op, 0, 0, 0));
+        for (int i = 0; i < _traceLines.Count; i++) keys[VImport.TraceLine].Add(Key(_traceLineFiles[i] + ":" + _traceLines[i]));
+        foreach (var v in _traceValueKeys) keys[VImport.TraceValue].Add(Key(v));
+
         var w = new List<int>();
         VBytes.I32(w, Magic);
         VBytes.I32(w, Version);
@@ -961,26 +1139,37 @@ public sealed class ModuleBuilder
         }
 
         VBytes.I32(w, _consts.Count);
-        foreach (var c in _consts)
+        for (int i = 0; i < _consts.Count; i++)
         {
-            VBytes.I32(w, c.Count);
-            VBytes.Bytes(w, c);
+            VBytes.I32(w, _consts[i].Count);
+            VBytes.Bytes(w, _consts[i]);
+            WriteKey(w, keys[VImport.Const][i]);
         }
 
         TypeTable.Write(w, entries, _strings);
+        // The identity of each type, then of each field of each class (in the order of the type table)
+        foreach (var k in keys[VImport.Type]) WriteKey(w, k);
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (entries[i].TKind != TypeTable.Class) continue;
+            foreach (var f in entries[i].Fields) WriteKey(w, Key(_types[i].Ident() + "\n" + f.Name));
+        }
 
         VBytes.I32(w, _selectors.Count);
-        foreach (var s in _selectors)
+        for (int i = 0; i < _selectors.Count; i++)
         {
-            VBytes.I32(w, Str(s.Name));
-            VBytes.U16(w, TypeIndex(s.Type));
+            VBytes.I32(w, Str(_selectors[i].Name));
+            VBytes.U16(w, TypeIndex(_selectors[i].Type));
+            WriteKey(w, keys[VImport.Selector][i]);
         }
 
         VBytes.I32(w, _calls.Count);
-        foreach (var call in _calls)
+        for (int i = 0; i < _calls.Count; i++)
         {
+            var call = _calls[i];
             VBytes.U8(w, call.Host ? 1 : 0);
             VBytes.I32(w, call.Host ? Str(call.Name) : call.Op);
+            WriteKey(w, keys[VImport.Call][i]);
         }
 
         VBytes.I32(w, _statics.Count);
@@ -992,11 +1181,13 @@ public sealed class ModuleBuilder
             VBytes.I32(w, _staticFields[i].Slot);
             VBytes.U8(w, staticInfos[i].Kind);
             VBytes.U16(w, staticInfos[i].Type);
+            WriteKey(w, keys[VImport.Static][i]);
         }
 
         VBytes.I32(w, Functions.Count);
-        foreach (var f in Functions)
+        for (int fi = 0; fi < Functions.Count; fi++)
         {
+            var f = Functions[fi];
             if (!f.HasCode)
             {
                 Fail.Internal("function " + f.Name + " has no body");
@@ -1005,9 +1196,23 @@ public sealed class ModuleBuilder
             VBytes.I32(w, Str(f.Name));
             VBytes.I32(w, Str(f.File));
             VBytes.I32(w, f.Print);
+            WriteKey(w, keys[VImport.Function][fi]);
             VBytes.U16(w, f.NParams);
             VBytes.U16(w, f.Rets.Count);
             VBytes.U16(w, f.Regs.Count);
+            // The imports: a kind and the identity of the entry it names (a call is a runtime function or a host function), and the leaf inside it for a
+            // field and a static
+            VBytes.I32(w, f.ImportKinds.Count);
+            for (int i = 0; i < f.ImportKinds.Count; i++)
+            {
+                int kind = f.ImportKinds[i];
+                int entry = f.ImportEntries[i];
+                bool leafKind = kind == VImport.Field || kind == VImport.Static;
+                if (leafKind) entry = _leafEntries[kind][f.ImportEntries[i]];
+                VBytes.U8(w, kind == VImport.Call && _calls[entry].Host ? VImport.Host : kind);
+                WriteKey(w, keys[kind][entry]);
+                if (leafKind) VBytes.U16(w, _leafLeaves[kind][f.ImportEntries[i]]);
+            }
             foreach (var info in f.Regs) WriteInfo(w, info);
             foreach (var info in f.Rets) WriteInfo(w, info);
             VBytes.U16(w, f.Caps.Count);
@@ -1026,7 +1231,7 @@ public sealed class ModuleBuilder
             }
         }
         VBytes.I32(w, Entry);
-        // Per-function file paths and --trace tables (read_debug in tcsvm_load.c)
+        // Per-function file paths and --trace tables, each entry with its identity (read_debug in tcsvm_load.c)
         VBytes.I32(w, Functions.Count);
         foreach (var f in Functions) VBytes.I32(w, Str(f.Path));
         VBytes.I32(w, _traceLines.Count);
@@ -1034,11 +1239,12 @@ public sealed class ModuleBuilder
         {
             VBytes.I32(w, Str(_traceLineFiles[i]));
             VBytes.I32(w, _traceLines[i]);
+            WriteKey(w, keys[VImport.TraceLine][i]);
         }
-        VBytes.I32(w, TraceValues.Count);
-        for (int i = 0; i < TraceValues.Count; i++)
+        VBytes.I32(w, _traceValues.Count);
+        for (int i = 0; i < _traceValues.Count; i++)
         {
-            var site = TraceValues[i];
+            var site = _traceValues[i];
             VBytes.I32(w, Str(site.File));
             VBytes.I32(w, site.Line);
             VBytes.I32(w, site.Col);
@@ -1046,10 +1252,27 @@ public sealed class ModuleBuilder
             VBytes.U8(w, traceInfos[i].Kind);
             VBytes.U16(w, traceInfos[i].Type);
             VBytes.U16(w, site.Leaves);
+            WriteKey(w, keys[VImport.TraceValue][i]);
         }
         VBytes.I32(w, _tracedClasses.Count);
         foreach (var name in _tracedClasses) VBytes.I32(w, Str(name));
         return w;
+    }
+
+    // The identity of an entry of a table, which the imports of the functions name: the hash of the text of its identity (a function's name, a type's
+    // VType.Ident, a static's name, a field's type and name, a constant's text, a selector's name and function type, a host function's name)
+    private static Hash128 Key(string text)
+    {
+        var h = new Hasher(KeyFormat);
+        h.Bytes(new Utf8Bytes(text));
+        return h.Finish();
+    }
+
+    // An identity as the module has it: the first 64 bits of the hash
+    private static void WriteKey(List<int> w, Hash128 key)
+    {
+        VBytes.I32(w, key.A);
+        VBytes.I32(w, key.B);
     }
 
     // ---- Type descriptors (docs/tcs/object-model.md §4) ----

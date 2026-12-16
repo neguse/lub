@@ -1093,12 +1093,14 @@ static TvmStatus interpret(TvmVm *vm, const TvmProto *proto,
     NEXT;
   }
   CASE(TVAL) {
+    /* The value location takes c and x (24 bits) */
     TvmDebug *d = vm->debug;
-    TvmTraceVal *v = &d->vals[OPC];
+    uint32_t site = (uint32_t)(ins >> 40);
+    TvmTraceVal *v = &d->vals[site];
     v->buf[OPB] = RA;
     if (!v->set) {
       v->set = true;
-      d->dirty[d->ndirty++] = OPC;
+      d->dirty[d->ndirty++] = site;
     }
     NEXT;
   }

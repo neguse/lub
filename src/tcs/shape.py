@@ -553,6 +553,8 @@ def element_type(t, each=False):
         if ch == "," and depth == 0:
             args.append(m.group(2)[start:i].strip())
             start = i + 1
+    if not args:
+        return ""  # unbalanced (a type cut short where a later `>` closes it)
     if each:
         return args[0] if m.group(1) in ("List", "IReadOnlyList", "IList", "IEnumerable", "ICollection", "IReadOnlyCollection", "HashSet", "Queue", "Stack") else ""
     return args[-1] if m.group(1) in ("List", "IReadOnlyList", "IList", "Dictionary", "IReadOnlyDictionary", "SortedDictionary") else ""
@@ -1367,8 +1369,10 @@ PREDICATES = [
      + test_named("ARefClassWithABaseClass_EmitsOnBothBackends", (r"\bclass\s+\w+\s*:\s*\w+", "declare a --ref class with a base class"))),
     ("il-no-names", "IL と export の項に、entity を指す name の文字列が無い", True,
      il_string_fields),
-    ("il-no-counters", "IL と image の name に、program の中の出現順で決まる連番が無い", False,
-     lambda: test_named("AddingAnUnrelatedDeclaration_KeepsEveryOtherEntity")),
+    # The test adds declarations the program does not name in front of it: the IL of each entity, the names of the VM functions, the C names, and the
+    # C text of each function of the program (its locals, temporaries, labels, string literals and runtime type ids) stay as they were
+    ("il-no-counters", "IL と image の name に、program の中の出現順で決まる連番が無い", True,
+     lambda: test_named("AddingAnUnrelatedDeclaration_KeepsEveryOtherEntity", (r"CFunctions\(", "compare the C text of each function of the program"))),
     # The name an output gives a lifted function is its identity, made in Names: not a hash of its code (which is its version).
     # ALambda_KeepsItsNamesInTheIlTheVmAndC_WhenItsCodeChanges: compile `Func<int, int> f = x => x + 1;` in Main, then the same with `x => x + 2`:
     # the lifted function has the same name in the IL, the VM module and the C output both times
@@ -1637,7 +1641,7 @@ PREDICATES = [
     ("hash128", "版は TinyC# で書いた 1 つの 128 bit の hash (.NET、C、VM で同じ値) で作り、text の hash を使わない", False,
      lambda: find(files(COMPILER, ".cs") + layer("vm"), r"\b(Sha256Hex8|InitializerHash|NormalizedText|LayoutHash|HashText)\b")
      + test_named("Hash128_GivesTheSameValuesOnDotnetCAndTheVm")),
-    ("code-without-table-index", "VM の code は表の番号を持たない: 無関係な宣言を足しても関数の code は変わらない", False,
+    ("code-without-table-index", "VM の code は表の番号を持たない: 無関係な宣言を足しても関数の code は変わらない", True,
      lambda: test_named("FunctionCode_IsUnchanged_WhenAnUnrelatedDeclarationIsAdded")),
     ("no-previous-build", "compiler は前の build を持たない", False,
      lambda: find(files("src/tcs/Api", ".cs") + files("src/tcs/Cli", ".cs") + compiler("Session.cs"),

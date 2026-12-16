@@ -148,8 +148,8 @@ reload (旧版は動いている module。vm-design §12) と状態の読み込�
 const char *tcs_map_types(const TcsType *oldtypes, uint32_t nold, const TcsType *newtypes, uint32_t nnew, TcsMap *map);
 /* 旧版の型 ot の値を新版の型 nt の値へ写す (struct の field は再帰) */
 void tcs_migrate_value(const TcsMap *map, const TcsType *ot, const char *src, const TcsType *nt, char *dst);
-/* 旧版の関数 f の closure が新版で走らせる関数 (無ければ TCS_MAP_NONE)。lambdas は旧版で f と同じ外側の関数にある lambda の数 */
-uint32_t tcs_map_func(const TcsType *oldtypes, uint32_t nold, const TcsFunc *f, uint32_t lambdas,
+/* 旧版の関数 oldfuncs[f] の closure が新版で走らせる関数 (無ければ TCS_MAP_NONE)。oldfuncs は、lambda ごとにその外側の lambda も持つ */
+uint32_t tcs_map_func(const TcsType *oldtypes, uint32_t nold, const TcsFunc *oldfuncs, uint32_t noldfuncs, uint32_t f,
                       const TcsType *newtypes, uint32_t nnew, const TcsFunc *newfuncs, uint32_t nnewfuncs);
 ```
 

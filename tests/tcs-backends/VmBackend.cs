@@ -156,6 +156,23 @@ internal static partial class Backends
         }
     }
 
+    /// <summary>Runs a module as it is (a test may have changed its bytes) on tcsvm, with the arguments in front of it.</summary>
+    public static (int ExitCode, string Stdout, string Stderr) RunVmModule(byte[] module, IEnumerable<string> args)
+    {
+        var dir = Directory.CreateTempSubdirectory("tcsvm-module-");
+        try
+        {
+            var path = Path.Combine(dir.FullName, "m.tcsb");
+            File.WriteAllBytes(path, module);
+            var run = Run(Start(Tcsvm.Exe, [.. args, path]), RunTimeout);
+            return (run.ExitCode, run.Stdout.Replace("\r\n", "\n").TrimEnd('\n'), run.Stderr);
+        }
+        finally
+        {
+            try { dir.Delete(recursive: true); } catch (IOException) { }
+        }
+    }
+
     /// <summary>Runs a module in lib form and applies a batch (the VmSession / Sessions form) after the frames-th frame.</summary>
     public static (int ExitCode, string Stdout, string Stderr) RunVmBatch(byte[] module, byte[] batch, string cls, int frames)
     {

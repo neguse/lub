@@ -53,6 +53,42 @@ public sealed class FunctionCompiler
     // Instruction count (_code.Count in the C# version)
     private int CodeCount => _lo.Count;
 
+    // ---- Imports (docs/tcs/vm-design.md §9.3): an operand that names an entry of a table of the module is the index of an import of the function,
+    //      and so is the type of a register. The module writes the identity of the entry, and the loader resolves it ----
+
+    // The one field of a cell
+    private const string CellValue = "value";
+
+    private int TypeRef(VType t)
+    {
+        int index = _m.TypeIndex(t);
+        return index == ModuleBuilder.NoType ? index : _m.Import(_f, VImport.Type, index);
+    }
+
+    private RegInfo Info(VType leafType) => new RegInfo(leafType.Tag == VT.Prim ? leafType.PKind : Kind.Ref, TypeRef(leafType));
+
+    private int FuncRef(int function) => _m.Import(_f, VImport.Function, function);
+
+    private int BuiltinRef(BuiltinOp op) => _m.Import(_f, VImport.Call, _m.Builtin(op));
+
+    private int HostRef(string name) => _m.Import(_f, VImport.Call, _m.Host(name));
+
+    private int ConstRef(string text) => _m.Import(_f, VImport.Const, _m.Const(text));
+
+    // A leaf of a field or a static is an import of its own: the import names the entry and the leaf inside it (the loader makes them the leaf of the
+    // class or the slot), so the instruction holds only the import
+    private int FieldRef(int entry, int leaf) => _m.LeafImport(_f, VImport.Field, entry, leaf);
+
+    private int StaticRef(int entry, int leaf) => _m.LeafImport(_f, VImport.Static, entry, leaf);
+
+    // What a call instruction names: a function (CALL), a selector (CALLI) or a function type (CALLD)
+    private int CallOperand(Op op, int entry)
+    {
+        if (op == Op.CALLI) return _m.Import(_f, VImport.Selector, entry);
+        if (op == Op.CALLD) return _m.Import(_f, VImport.Type, entry);
+        return FuncRef(entry);
+    }
+
     // ---- Entry points ----
 
     public void CompileMethod(ExMethod method)
@@ -118,7 +154,7 @@ public sealed class FunctionCompiler
         _returnType = VType.Void;
         var types = new List<VType>();
         foreach (var t in ctor.ParameterTypes) types.Add(_m.Map(t));
-        foreach (var l in _m.Leaves(selfType)) _f.Rets.Add(_m.Info(l.Type));
+        foreach (var l in _m.Leaves(selfType)) _f.Rets.Add(Info(l.Type));
         var body = ctor.Body != null ? ctor.Body : new IlBlock(new List<IlStat>());
         _scopes.Add(new Dictionary<string, Var>());
         var parameters = new List<Val>();
@@ -167,7 +203,7 @@ public sealed class FunctionCompiler
         if (lazy)
         {
             // Only once: the flag is set first, so a cycle reads the value under initialization (default) (same as C#)
-            int flag = _m.InitFlag(_className);
+            int flag = StaticRef(_m.InitFlag(_className), 0);
             var t = Temp(VType.Bool);
             var go = new Label();
             EmitImm(Op.LDS, t.Reg, flag);
@@ -180,10 +216,10 @@ public sealed class FunctionCompiler
         }
         foreach (var field in fields)
         {
-            int slot = _m.Static(_className, _labels.Name(field.Id), out VType type);
+            int entry = _m.Static(_className, _labels.Name(field.Id), out VType type);
             _scopes.Add(new Dictionary<string, Var>());
             var v = InitValue(field.Init!, type, null);
-            for (int k = 0; k < v.Regs.Count; k++) EmitImm(Op.STS, v.Regs[k], slot + k);
+            for (int k = 0; k < v.Regs.Count; k++) EmitImm(Op.STS, v.Regs[k], StaticRef(entry, k));
             _scopes.RemoveAt(_scopes.Count - 1);
             EndStatement();
         }
@@ -210,17 +246,14 @@ public sealed class FunctionCompiler
         Finish();
     }
 
-    /// <summary>A lifted function (a function value): parameter types come from the delegate type ft, and its captures are the cells caps (names and inner types),
-    /// in the order its closure passes them.</summary>
-    public void CompileLifted(IlLifted fn, VType ft, List<NamedType> caps, string file, int line)
+    /// <summary>A lifted function (a function value), from its own entry of ExportResult.Lambdas: its parameters and return value are those of its function
+    /// type, its captures the cells it lists, in the order its closure passes them, and its position where it is written.</summary>
+    public void CompileLifted(IlLifted fn)
     {
-        // The hash of its IL without positions: reload maps a live closure whose function value has another number by it (tcs_migrate.c)
-        var content = new IlHash();
-        content.Tree(fn.Body);
-        _f.Print = content.Finish().A;
-        // A function value may have no position, so start from the line where it was made
-        _f.File = file;
-        if (line > 0) _f.Lines.Add(new LinePc(0, line));
+        // Reload maps a live closure by its content (tcs_migrate.c)
+        _f.Print = _m.Content(fn.Id).A;
+        var ft = _m.Map(fn.Type);
+        LineAt(fn.Origin);
         _returnType = ft.Ret!;
         if (fn.Params.Count != ft.Params.Count)
         {
@@ -230,10 +263,11 @@ public sealed class FunctionCompiler
         var ps = new List<VType>();
         foreach (var p in ft.Params) ps.Add(p);
         Prologue(null, fn.Params, ps, null, false);
-        for (int i = 0; i < caps.Count; i++)
+        for (int i = 0; i < fn.Captures.Count; i++)
         {
-            _scopes[0][caps[i].Name] = Var.OfCap(i, caps[i].Type);
-            _f.Caps.Add(_m.Info(VType.OfCell(caps[i].Type)));
+            var inner = _m.Map(fn.Captures[i].Type);
+            _scopes[0][fn.Captures[i].Name] = Var.OfCap(i, inner);
+            _f.Caps.Add(Info(VType.OfCell(inner)));
         }
         Block(fn.Body, false);
         Finish();
@@ -262,7 +296,7 @@ public sealed class FunctionCompiler
         _f.NParams = _f.Regs.Count;
         if (_returnType.Tag != VT.Void)
         {
-            foreach (var l in _m.Leaves(_returnType)) _f.Rets.Add(_m.Info(l.Type));
+            foreach (var l in _m.Leaves(_returnType)) _f.Rets.Add(Info(l.Type));
         }
         for (int i = 0; i < pnames.Count; i++)
             _scopes[0][pnames[i]] = Var.OfReg(pvals[i]);
@@ -272,13 +306,13 @@ public sealed class FunctionCompiler
             foreach (var o in outs)
             {
                 _extraRets.Add(Declare(o.Name, o.Type, null));
-                foreach (var l in _m.Leaves(o.Type)) _f.Rets.Add(_m.Info(l.Type));
+                foreach (var l in _m.Leaves(o.Type)) _f.Rets.Add(Info(l.Type));
             }
         }
         if (selfOut)
         {
             _extraRets.Add(_scopes[0][Names.This]);
-            foreach (var l in _m.Leaves(selfType!)) _f.Rets.Add(_m.Info(l.Type));
+            foreach (var l in _m.Leaves(selfType!)) _f.Rets.Add(Info(l.Type));
         }
         EndStatement();
     }
@@ -288,7 +322,7 @@ public sealed class FunctionCompiler
     {
         var cellType = VType.OfCell(init.Type);
         int reg = NewReg(cellType);
-        Emit(Op.NEW, reg, 0, _m.TypeIndex(cellType));
+        Emit(Op.NEW, reg, 0, TypeRef(cellType));
         StoreCell(reg, init.Type, init);
         return Var.OfCell(reg, init.Type);
     }
@@ -335,7 +369,7 @@ public sealed class FunctionCompiler
 
     private int NewReg(VType leafType)
     {
-        _f.Regs.Add(_m.Info(leafType));
+        _f.Regs.Add(Info(leafType));
         return _f.Regs.Count - 1;
     }
 
@@ -352,7 +386,7 @@ public sealed class FunctionCompiler
         var regs = new List<int>();
         for (int i = 0; i < leaves.Count; i++)
         {
-            string key = _m.Info(leaves[i].Type).Key();
+            string key = Info(leaves[i].Type).Key();
             int r;
             if (_free.TryGetValue(key, out List<int>? stack) && stack.Count > 0)
             {
@@ -397,7 +431,7 @@ public sealed class FunctionCompiler
     {
         if (leafTypes.Count == 0) return 0;
         var keys = new List<string>();
-        foreach (var t in leafTypes) keys.Add(_m.Info(t).Key());
+        foreach (var t in leafTypes) keys.Add(Info(t).Key());
         string key = string.Join(";", keys);
         int b;
         if (_freeBlocks.TryGetValue(key, out List<int>? s) && s.Count > 0)
@@ -440,11 +474,11 @@ public sealed class FunctionCompiler
         _hi.Add(b >> 8 | c << 8 | x << 24);
     }
 
-    private void EmitImm(Op op, int a, int imm)
+    private void EmitImm(Op op, int a, int imm, int x = 0)
     {
         if (_pending.Count > 0) FlushPending();
         _lo.Add((int)op | (a & 0xFFFF) << 8 | (imm & 0xFF) << 24);
-        _hi.Add(imm >> 8 & 0xFFFFFF);
+        _hi.Add(imm >> 8 & 0xFFFFFF | x << 24);
     }
 
     private void Mark(Label l)
@@ -686,7 +720,8 @@ public sealed class FunctionCompiler
     private void StoreCell(int cell, VType inner, Val v)
     {
         var leaves = _m.Leaves(inner);
-        for (int k = 0; k < leaves.Count; k++) Emit(Pick(Op.STF_I32, leaves[k].Kind), cell, v.Regs[k], k);
+        int value = _m.Field(VType.OfCell(inner), CellValue);
+        for (int k = 0; k < leaves.Count; k++) Emit(Pick(Op.STF_I32, leaves[k].Kind), cell, v.Regs[k], FieldRef(value, k));
     }
 
     // Reference comparison between objects / interfaces (IL's RefEq, kept apart from record value equality).
@@ -729,13 +764,13 @@ public sealed class FunctionCompiler
         _prevTraceStat = s;
         if (origin == null || !_m.IsTraced(origin.File)) return;
         if (prev != null && prev.Origin == origin && (prev is IlLocal || prev is IlAssign || prev is IlCallStat || prev is IlCallOut)) return;
-        EmitImm(Op.TRACE, _traceSelf, _m.TraceLine(origin.File, origin.Line));
+        EmitImm(Op.TRACE, _traceSelf, _m.Import(_f, VImport.TraceLine, _m.TraceLine(origin.File, origin.Line)));
     }
 
     private void TracePoint(IlPos? origin)
     {
         if (origin == null || !_m.IsTraced(origin.File)) return;
-        EmitImm(Op.TRACE, _traceSelf, _m.TraceLine(origin.File, origin.Line));
+        EmitImm(Op.TRACE, _traceSelf, _m.Import(_f, VImport.TraceLine, _m.TraceLine(origin.File, origin.Line)));
     }
 
     // --trace: after an assignment, records the value of the target.
@@ -747,9 +782,9 @@ public sealed class FunctionCompiler
         if (label == "") return;
         var v = Expr(target);
         if (_m.Fail.Failed || v.Regs.Count == 0 || v.Regs.Count > 64) return;
-        int site = _m.TraceValue(origin.File, origin.Line, origin.Col, label, v.Type, v.Regs.Count);
-        if (site > 0xFFFF) return;
-        for (int k = 0; k < v.Regs.Count; k++) Emit(Op.TVAL, v.Regs[k], k, site);
+        int site = _m.Import(_f, VImport.TraceValue, _m.TraceValue(origin.File, origin.Line, origin.Col, label, v.Type, v.Regs.Count));
+        // The location takes c and x (24 bits)
+        for (int k = 0; k < v.Regs.Count; k++) Emit(Op.TVAL, v.Regs[k], k, site & 0xFFFF, site >> 16);
     }
 
     // How the target is written in C# ("" for ones that cannot be read again).
@@ -940,7 +975,7 @@ public sealed class FunctionCompiler
         if (v.K == VarKind.Reg) return v.Val!;
         var cregs = new List<int>();
         cregs.Add(CellOf(v));
-        return LoadPlace(Place.Make(v.Type, "field", 0, new Val(VType.OfCell(v.Type), cregs), null, null, 0, null), null);
+        return LoadPlace(Place.Make(v.Type, "field", _m.Field(VType.OfCell(v.Type), CellValue), new Val(VType.OfCell(v.Type), cregs), null, null, 0, null), null);
     }
 
     /// <summary>A loop. One whose first statement leaves it on a condition tests it before the loop and then at the bottom, going back to the top
@@ -1069,14 +1104,14 @@ public sealed class FunctionCompiler
                 if (vr.K == VarKind.Reg) return Place.Make(vr.Type, "local", 0, vr.Val, null, null, 0, null);
                 var cregs = new List<int>();
                 cregs.Add(CellOf(vr));
-                return Place.Make(vr.Type, "field", 0, new Val(VType.OfCell(vr.Type), cregs), null, null, 0, null);
+                return Place.Make(vr.Type, "field", _m.Field(VType.OfCell(vr.Type), CellValue), new Val(VType.OfCell(vr.Type), cregs), null, null, 0, null);
             }
         }
         else if (e is IlStaticField own)
         {
             EnsureStaticInit(_labels.Owner(own.Field));
-            int slot = _m.Static(_labels.Owner(own.Field), _labels.Name(own.Field), out VType stype);
-            return Place.Make(stype, "static", slot, null, null, null, 0, null);
+            int entry = _m.Static(_labels.Owner(own.Field), _labels.Name(own.Field), out VType stype);
+            return Place.Make(stype, "static", entry, null, null, null, 0, null);
         }
         else if (e is IlField f)
         {
@@ -1086,7 +1121,7 @@ public sealed class FunctionCompiler
             {
                 // The instructions that read and write a field check their object for null themselves
                 var obj = Expr(f.Recv is IlNonNull check ? check.E : f.Recv);
-                return Place.Make(type, "field", 0, obj, null, null, LeafIndex(_m.ObjectLeaves(recvType), _labels.Name(f.Field)), null);
+                return Place.Make(type, "field", _m.Field(recvType, _labels.Name(f.Field)), obj, null, null, 0, null);
             }
             // A field inside a struct: narrows the leaf range of the outer location
             var outer = PlaceOf(f.Recv);
@@ -1138,9 +1173,9 @@ public sealed class FunctionCompiler
         }
         var flag = Temp(VType.Bool);
         var done = new Label();
-        EmitImm(Op.LDS, flag.Reg, _m.InitFlag(owner0));
+        EmitImm(Op.LDS, flag.Reg, StaticRef(_m.InitFlag(owner0), 0));
         Jump(Op.JT, done, flag.Reg);
-        Emit(Op.CALL, 0, 0, index);
+        Emit(Op.CALL, 0, 0, FuncRef(index));
         Mark(done);
     }
 
@@ -1193,8 +1228,8 @@ public sealed class FunctionCompiler
         {
             var r = v.Regs[k];
             var kind = leaves[k].Kind;
-            if (p.Kind == "static") EmitImm(Op.STS, r, p.Slot + p.Leaf + k);
-            else if (p.Kind == "field") Emit(Pick(Op.STF_I32, kind), p.Obj!.Reg, r, p.Leaf + k);
+            if (p.Kind == "static") EmitImm(Op.STS, r, StaticRef(p.Slot, p.Leaf + k));
+            else if (p.Kind == "field") Emit(Pick(Op.STF_I32, kind), p.Obj!.Reg, r, FieldRef(p.Slot, p.Leaf + k));
             else if (p.Kind == "elem" && p.Owner!.Elem!.IsAggregate)
                 Emit(Pick(Op.STEF_I32, kind), p.Arr!.Reg, p.Idx!.Reg, r, p.Leaf + k);
             else if (p.Kind == "elem") Emit(Pick(Op.STE_I32, kind), p.Arr!.Reg, p.Idx!.Reg, r);
@@ -1223,8 +1258,8 @@ public sealed class FunctionCompiler
         {
             var r = d.Regs[k];
             var kind = leaves[k].Kind;
-            if (p.Kind == "static") EmitImm(Op.LDS, r, p.Slot + p.Leaf + k);
-            else if (p.Kind == "field") Emit(Pick(Op.LDF_I32, kind), r, p.Obj!.Reg, p.Leaf + k);
+            if (p.Kind == "static") EmitImm(Op.LDS, r, StaticRef(p.Slot, p.Leaf + k));
+            else if (p.Kind == "field") Emit(Pick(Op.LDF_I32, kind), r, p.Obj!.Reg, FieldRef(p.Slot, p.Leaf + k));
             else if (p.Kind == "elem" && p.Owner!.Elem!.IsAggregate)
                 Emit(Pick(Op.LDEF_I32, kind), r, p.Arr!.Reg, p.Idx!.Reg, p.Leaf + k);
             else if (p.Kind == "elem") Emit(Pick(Op.LDE_I32, kind), r, p.Arr!.Reg, p.Idx!.Reg);
@@ -1438,7 +1473,7 @@ public sealed class FunctionCompiler
             // Puts a value type into object (box)
             var box = VType.OfBox(v.Type.PKind);
             var boxed = Temp(to);
-            Emit(Pick(Op.BOX_I32, v.Type.PKind), boxed.Reg, v.Reg, _m.TypeIndex(box));
+            Emit(Pick(Op.BOX_I32, v.Type.PKind), boxed.Reg, v.Reg, TypeRef(box));
             return boxed;
         }
         if (to.Tag == VT.Object && v.Type.Tag == VT.Nullable && v.Type.Inner!.Tag == VT.Prim)
@@ -1449,7 +1484,7 @@ public sealed class FunctionCompiler
             var none = new Label();
             var end = new Label();
             Jump(Op.JF, none, v.Regs[0]);
-            Emit(Pick(Op.BOX_I32, inner.PKind), boxed.Reg, v.Regs[1], _m.TypeIndex(VType.OfBox(inner.PKind)));
+            Emit(Pick(Op.BOX_I32, inner.PKind), boxed.Reg, v.Regs[1], TypeRef(VType.OfBox(inner.PKind)));
             Jump(Op.JMP, end);
             Mark(none);
             Emit(Op.LDNULL, boxed.Reg);
@@ -1464,7 +1499,7 @@ public sealed class FunctionCompiler
                 Emit(Op.MOV, t.Reg, v.Reg); // Widening conversions pass the check
             else
                 // IlAs: when the runtime type does not match, the value is null
-                Emit(Op.ASCAST, t.Reg, v.Reg, _m.TypeIndex(to));
+                Emit(Op.ASCAST, t.Reg, v.Reg, TypeRef(to));
             return t;
         }
         _m.Fail.Internal(_f.Name + ": cannot convert " + v.Type.Display() + " to " + to.Display());
@@ -1479,7 +1514,7 @@ public sealed class FunctionCompiler
         var n = Temp(VType.Int);
         var i = Temp(VType.Int);
         Emit(Op.LIST_LEN, n.Reg, v.Reg);
-        Emit(Op.NEWARR, arr.Reg, n.Reg, _m.TypeIndex(to));
+        Emit(Op.NEWARR, arr.Reg, n.Reg, TypeRef(to));
         EmitImm(Op.LDK, i.Reg, 0);
         var top = new Label();
         var exit = new Label();
@@ -1530,8 +1565,15 @@ public sealed class FunctionCompiler
                 return BadVal();
             }
             var d = dest != null ? dest : Temp(type);
-            if (type.Tag == VT.String) EmitImm(Op.LDSTR, d.Reg, _m.Const(VBytes.Utf8(lit.S)));
+            if (type.Tag == VT.String) EmitImm(Op.LDSTR, d.Reg, ConstRef(lit.S));
             else EmitImm(Op.LDK, d.Reg, LitBits(lit, type));
+            return d;
+        }
+        // A type of the module as an int (the enum whose members a runtime function reads): an LDK of the type import, which linking makes the type's index
+        if (e is TypeOperand operand)
+        {
+            var d = dest != null ? dest : Temp(VType.Int);
+            EmitImm(Op.LDK, d.Reg, _m.Import(_f, VImport.Type, operand.Type), 1);
             return d;
         }
         if (e is IlVar iv)
@@ -1557,14 +1599,14 @@ public sealed class FunctionCompiler
         {
             var t = _m.Map(nq.Type);
             var d = dest != null ? dest : Temp(t);
-            Emit(Op.NEWLIST, d.Reg, 0, _m.TypeIndex(t));
+            Emit(Op.NEWLIST, d.Reg, 0, TypeRef(t));
             return d;
         }
         if (e is IlNewHashSet nh)
         {
             var t = _m.Map(nh.Type);
             var d = dest != null ? dest : Temp(t);
-            Emit(Op.NEWDICT, d.Reg, 0, _m.TypeIndex(t));
+            Emit(Op.NEWDICT, d.Reg, 0, TypeRef(t));
             return d;
         }
         if (e is IlField || e is IlStaticField || e is IlIndex)
@@ -1613,7 +1655,7 @@ public sealed class FunctionCompiler
             var type = VType.OfArray(_m.Map(a.ElementType));
             var alen = ExprAs(a.Length, VType.Int, null);
             var d = dest != null ? dest : Temp(type);
-            Emit(Op.NEWARR, d.Reg, alen.Reg, _m.TypeIndex(type));
+            Emit(Op.NEWARR, d.Reg, alen.Reg, TypeRef(type));
             return d;
         }
         if (e is IlNewList || e is IlNewDict) return NewCollection(TypeOf(e), dest);
@@ -1642,7 +1684,7 @@ public sealed class FunctionCompiler
             {
                 // Unbox from object (faults if the runtime type differs)
                 var ud = dest != null ? dest : Temp(to);
-                Emit(Pick(Op.UNBOX_I32, to.PKind), ud.Reg, v.Reg, _m.TypeIndex(VType.OfBox(to.PKind)));
+                Emit(Pick(Op.UNBOX_I32, to.PKind), ud.Reg, v.Reg, TypeRef(VType.OfBox(to.PKind)));
                 return ud;
             }
             if (v.Type.Tag == VT.Nullable && to.Tag == VT.Nullable)
@@ -1692,7 +1734,7 @@ public sealed class FunctionCompiler
                 EmitImm(Op.LDK, d.Reg, 0); // A value type is not a class / interface (what remains of the forms TCS1001 rejects)
                 return d;
             }
-            Emit(Op.ISTYPE, d.Reg, v.Reg, _m.TypeIndex(_m.Map(it.Target)));
+            Emit(Op.ISTYPE, d.Reg, v.Reg, TypeRef(_m.Map(it.Target)));
             return d;
         }
         if (e is IlIsPrimType vlt && (TypeOf(vlt.E).Tag == VT.Nullable || TypeOf(vlt.E).Tag == VT.Prim))
@@ -1710,9 +1752,9 @@ public sealed class FunctionCompiler
             var v = Expr(ln.E, null, false);
             var d = dest != null ? dest : Temp(VType.Bool);
             var end = new Label();
-            Emit(Op.ISTYPE, d.Reg, v.Reg, _m.TypeIndex(VType.OfBox(Kind.I32)));
+            Emit(Op.ISTYPE, d.Reg, v.Reg, TypeRef(VType.OfBox(Kind.I32)));
             Jump(Op.JT, end, d.Reg);
-            Emit(Op.ISTYPE, d.Reg, v.Reg, _m.TypeIndex(VType.OfBox(Kind.F32)));
+            Emit(Op.ISTYPE, d.Reg, v.Reg, TypeRef(VType.OfBox(Kind.F32)));
             Mark(end);
             return d;
         }
@@ -1724,7 +1766,7 @@ public sealed class FunctionCompiler
             if (lt.Type == IlPrimType.Bool) target = VType.OfBox(Kind.Bool);
             else if (lt.Type == IlPrimType.Int) target = VType.OfBox(Kind.I32);
             else if (lt.Type == IlPrimType.Float) target = VType.OfBox(Kind.F32);
-            Emit(Op.ISTYPE, d.Reg, v.Reg, _m.TypeIndex(target));
+            Emit(Op.ISTYPE, d.Reg, v.Reg, TypeRef(target));
             return d;
         }
         if (e is IlCast ct)
@@ -1732,7 +1774,7 @@ public sealed class FunctionCompiler
             var to = _m.Map(ct.Ty!);
             var v = Expr(ct.E, null, false);
             var d = dest != null ? dest : Temp(to);
-            Emit(Op.CAST, d.Reg, v.Reg, _m.TypeIndex(to));
+            Emit(Op.CAST, d.Reg, v.Reg, TypeRef(to));
             return d;
         }
         if (e is IlRefCast rc)
@@ -1750,11 +1792,11 @@ public sealed class FunctionCompiler
             if (to.Tag == VT.Prim)
             {
                 var d0 = dest != null ? dest : Temp(to);
-                Emit(Pick(Op.UNBOX_I32, to.PKind), d0.Reg, v.Reg, _m.TypeIndex(VType.OfBox(to.PKind)));
+                Emit(Pick(Op.UNBOX_I32, to.PKind), d0.Reg, v.Reg, TypeRef(VType.OfBox(to.PKind)));
                 return d0;
             }
             var d = dest != null ? dest : Temp(to);
-            Emit(Op.CAST, d.Reg, v.Reg, _m.TypeIndex(to));
+            Emit(Op.CAST, d.Reg, v.Reg, TypeRef(to));
             return d;
         }
         if (e is IlUpcast || e is IlAs)
@@ -1952,7 +1994,7 @@ public sealed class FunctionCompiler
             Store(d0, ToStrVal(new Val(t.Inner!, P2Regs.From(nv.Regs, 1))));
             Jump(Op.JMP, end);
             Mark(none);
-            EmitImm(Op.LDSTR, d0.Reg, _m.Const(new List<int>()));
+            EmitImm(Op.LDSTR, d0.Reg, ConstRef(""));
             Mark(end);
             return d0;
         }
@@ -1960,7 +2002,7 @@ public sealed class FunctionCompiler
         {
             var ov = Expr(e, null, false);
             var d1 = Temp(VType.String);
-            Emit(Op.CALLR, ov.Reg, d1.Reg, _m.Builtin(BuiltinOp.ValueToString));
+            Emit(Op.CALLR, ov.Reg, d1.Reg, BuiltinRef(BuiltinOp.ValueToString));
             return d1;
         }
         if (t.Tag == VT.Class)
@@ -2500,9 +2542,10 @@ public sealed class FunctionCompiler
 
     private Val CallTail(Op op, int block, int index, VType retType, Val? dest)
     {
+        int callee = CallOperand(op, index);
         if (retType.Tag == VT.Void)
         {
-            Emit(op, block, 0, index);
+            Emit(op, block, 0, callee);
             return new Val(VType.Void, new List<int>());
         }
         // Return values go into consecutive registers. If dest is consecutive, they go there directly
@@ -2517,7 +2560,7 @@ public sealed class FunctionCompiler
             var rb = Block(LeafTypes(one));
             ret = new Val(retType, P3Regs.Range(rb, n));
         }
-        Emit(op, block, ret.Regs[0], index);
+        Emit(op, block, ret.Regs[0], callee);
         if (dest != null && dest != ret)
         {
             Store(dest, ret);
@@ -2704,7 +2747,7 @@ public sealed class FunctionCompiler
         Fill(all, types, block);
         var retTypes = LeafTypes(rets);
         var rb = Block(retTypes);
-        Emit(Op.CALLR, block, rb, _m.Host(name));
+        Emit(Op.CALLR, block, rb, HostRef(name));
         return new Val(VType.Void, P3Regs.Range(rb, retTypes.Count));
     }
 
@@ -2730,37 +2773,37 @@ public sealed class FunctionCompiler
         return CallTail(Op.CALLD, block, _m.TypeIndex(ft), ft.Ret!, dest);
     }
 
-    /// <summary>A function value: compiles the lifted function as a function of its own, and makes its closure over the cells the IL names.</summary>
+    /// <summary>A function value: names the lifted function, which is compiled from its own entry like any other function, and makes its closure over
+    /// the cells the IL names. ft is the type the value is taken as, which is the function's own.</summary>
     private Val MakeClosure(IlMakeClosure c, VType ft, Val? dest)
     {
         var fn = _m.Lambda(c.Fn);
-        var capInfo = new List<NamedType>();
+        if (!VType.Same(ft, _m.Map(fn.Type)) || c.Cells.Count != fn.Captures.Count)
+        {
+            _m.Fail.Internal(_f.Name + ": a closure is taken as another type than its function's, or passes other cells");
+            return BadVal();
+        }
         var capVars = new List<Var>();
+        var cellTypes = new List<VType>();
         for (int i = 0; i < c.Cells.Count; i++)
         {
             var v = Lookup(c.Cells[i]);
-            if (v == null || v.K == VarKind.Reg)
+            if (v == null || v.K == VarKind.Reg || !VType.Same(v.Type, _m.Map(fn.Captures[i].Type)))
             {
-                _m.Fail.Internal(_f.Name + ": the captured " + c.Cells[i] + " is not a cell");
+                _m.Fail.Internal(_f.Name + ": the captured " + c.Cells[i] + " is not a cell of what the function captures");
                 return BadVal();
             }
-            // The lifted function knows the cell by the name it captures it as
-            capInfo.Add(new NamedType(fn.Captures[i], v.Type));
             capVars.Add(v);
+            cellTypes.Add(VType.OfCell(v.Type));
         }
         // The function is named by its identity: the function it is made in and its number there
         string owner = _labels.Owner(c.Fn);
-        string file = _f.File;
-        int line = _lastLine;
-        var index = _m.Request(Names.Display(owner, _labels.Name(c.Fn)),
-            def => new FunctionCompiler(_m, def, owner).CompileLifted(fn, ft, capInfo, file, line));
-        var cellTypes = new List<VType>();
-        foreach (var ci in capInfo) cellTypes.Add(VType.OfCell(ci.Type));
+        var index = _m.Request(Names.Display(owner, _labels.Name(c.Fn)), def => new FunctionCompiler(_m, def, owner).CompileLifted(fn));
         var block = Block(cellTypes);
         for (int i = 0; i < capVars.Count; i++)
             Emit(Op.MOV, block + i, CellOf(capVars[i]));
         var d = dest != null ? dest : Temp(ft);
-        Emit(Op.CLOSURE, d.Reg, block, index);
+        Emit(Op.CLOSURE, d.Reg, block, FuncRef(index));
         return d;
     }
 
@@ -2805,20 +2848,20 @@ public sealed class FunctionCompiler
             return BadVal();
         }
         var d = dest != null ? dest : Temp(ft);
-        Emit(Op.CLOSURE, d.Reg, 0, index);
+        Emit(Op.CLOSURE, d.Reg, 0, FuncRef(index));
         return d;
     }
 
     /// <summary>Random.Shared: a hidden static. If null, creates it and seeds it from the time.</summary>
     private Val SharedRandom(Val? dest)
     {
-        var slot = _m.SharedRandomSlot();
+        var slot = StaticRef(_m.SharedRandom(), 0);
         var d = dest != null ? dest : Temp(VType.Random());
         var done = new Label();
         EmitImm(Op.LDS, d.Reg, slot);
         Jump(Op.JNN, done, d.Reg);
-        Emit(Op.NEW, d.Reg, 0, _m.TypeIndex(VType.Random()));
-        Emit(Op.CALLR, d.Reg, 0, _m.Builtin(BuiltinOp.RandomAutoSeed));
+        Emit(Op.NEW, d.Reg, 0, TypeRef(VType.Random()));
+        Emit(Op.CALLR, d.Reg, 0, BuiltinRef(BuiltinOp.RandomAutoSeed));
         EmitImm(Op.STS, d.Reg, slot);
         Mark(done);
         return d;
@@ -2830,7 +2873,7 @@ public sealed class FunctionCompiler
         if (type.Tag == VT.Random)
         {
             var rd = dest != null ? dest : Temp(type);
-            Emit(Op.NEW, rd.Reg, 0, _m.TypeIndex(type));
+            Emit(Op.NEW, rd.Reg, 0, TypeRef(type));
             if (n.Args.Count == 1)
             {
                 var bt = new List<VType>();
@@ -2839,9 +2882,9 @@ public sealed class FunctionCompiler
                 var b = Block(bt);
                 Emit(Op.MOV, b, rd.Reg);
                 ExprAs(n.Args[0], VType.Int, new Val(VType.Int, P3Regs.Range(b + 1, 1)));
-                Emit(Op.CALLR, b, 0, _m.Builtin(BuiltinOp.RandomSeed));
+                Emit(Op.CALLR, b, 0, BuiltinRef(BuiltinOp.RandomSeed));
             }
-            else Emit(Op.CALLR, rd.Reg, 0, _m.Builtin(BuiltinOp.RandomAutoSeed));
+            else Emit(Op.CALLR, rd.Reg, 0, BuiltinRef(BuiltinOp.RandomAutoSeed));
             return rd;
         }
         if (type.Tag == VT.Struct)
@@ -2898,7 +2941,7 @@ public sealed class FunctionCompiler
                 _m.Fail.Internal(_f.Name + ": arguments without a constructor");
                 return BadVal();
             }
-            Emit(Op.NEW, d.Reg, 0, _m.TypeIndex(type));
+            Emit(Op.NEW, d.Reg, 0, TypeRef(type));
             return d;
         }
         // Evaluates the arguments, then does NEW, then calls the constructor with that object as the first argument
@@ -2917,10 +2960,10 @@ public sealed class FunctionCompiler
         foreach (var p in paramTypes) withObj.Add(p);
         var block = Block(LeafTypes(withObj));
         Fill(n.Args, paramTypes, block + 1);
-        Emit(Op.NEW, block, 0, _m.TypeIndex(type));
+        Emit(Op.NEW, block, 0, TypeRef(type));
         var ctorName = Names.Display(ctName, ctor != null ? _labels.Name(ctor.Id) : Names.New);
         var index = _m.Request(ctorName, def => new FunctionCompiler(_m, def, ctName).CompileCtor(ctor, inits));
-        Emit(Op.CALL, block, 0, index);
+        Emit(Op.CALL, block, 0, FuncRef(index));
         Store(d, new Val(type, P3Regs.Range(block, 1)));
         return d;
     }
@@ -2929,7 +2972,7 @@ public sealed class FunctionCompiler
     private Val NewCollection(VType type, Val? dest)
     {
         var d = dest != null ? dest : Temp(type);
-        Emit(type.Tag == VT.Dict ? Op.NEWDICT : Op.NEWLIST, d.Reg, 0, _m.TypeIndex(type));
+        Emit(type.Tag == VT.Dict ? Op.NEWDICT : Op.NEWLIST, d.Reg, 0, TypeRef(type));
         return d;
     }
 
@@ -3117,11 +3160,11 @@ public sealed class FunctionCompiler
         if (op == BuiltinOp.FormatEnum && IsStringLit(c.Args[1]) && IsStringLit(c.Args[2]))
         {
             var format = ((IlLit)c.Args[2]).S;
-            var withType = P4Lists.ReplaceArg(c.Args, 1, IlLiterals.Int(_m.EnumIndex(((IlLit)c.Args[1]).S)));
+            var withType = P4Lists.ReplaceArg(c.Args, 1, new TypeOperand(_m.EnumIndex(((IlLit)c.Args[1]).S), IlType.Int, null));
             c = new IlCall(op, P4Lists.ReplaceArg(withType, 2, IlLiterals.Int(format == "F" ? 1 : format == "D" ? 2 : 0)), c.Ty, c.Origin);
         }
         if (op == BuiltinOp.JoinEnum && IsStringLit(c.Args[2]))
-            c = new IlCall(op, P4Lists.ReplaceArg(c.Args, 2, IlLiterals.Int(_m.EnumIndex(((IlLit)c.Args[2]).S))), c.Ty, c.Origin);
+            c = new IlCall(op, P4Lists.ReplaceArg(c.Args, 2, new TypeOperand(_m.EnumIndex(((IlLit)c.Args[2]).S), IlType.Int, null)), c.Ty, c.Origin);
         if (op == BuiltinOp.FormatFloat || op == BuiltinOp.FormatInt || op == BuiltinOp.FormatEnum)
         {
             var fnt = TypeOf(c.Args[0]);
@@ -3137,7 +3180,7 @@ public sealed class FunctionCompiler
                 Scoped(inner, x => Library(new IlCall(op, P4Lists.ReplaceArg(c.Args, 0, x), c.Ty, null), d));
                 Jump(Op.JMP, end);
                 Mark(none);
-                EmitImm(Op.LDSTR, d.Reg, _m.Const(new List<int>()));
+                EmitImm(Op.LDSTR, d.Reg, ConstRef(""));
                 Mark(end);
                 return d;
             }
@@ -3153,7 +3196,7 @@ public sealed class FunctionCompiler
                 var arr = Expr(c.Args[ai]);
                 var lt = VType.OfList(at.Elem!);
                 var list = Temp(lt);
-                Emit(Op.NEWLIST, list.Reg, 0, _m.TypeIndex(lt));
+                Emit(Op.NEWLIST, list.Reg, 0, TypeRef(lt));
                 var i = Temp(VType.Int);
                 var n = Temp(VType.Int);
                 EmitImm(Op.LDK, i.Reg, 0);
@@ -3206,7 +3249,7 @@ public sealed class FunctionCompiler
             var b = Block(P4Lists.Types2(VType.Random(), VType.Int));
             Emit(Op.MOV, b, r.Reg);
             ExprAs(c.Args[0], VType.Int, new Val(VType.Int, P4Lists.Reg(b + 1)));
-            Emit(Op.CALLR, b, 0, _m.Builtin(BuiltinOp.RandomSeed));
+            Emit(Op.CALLR, b, 0, BuiltinRef(BuiltinOp.RandomSeed));
             return new Val(VType.Void, new List<int>());
         }
         if (op == BuiltinOp.RandomNext || op == BuiltinOp.RandomRange || op == BuiltinOp.RandomNextFloat) return RandomCall(c, dest);
@@ -3227,19 +3270,19 @@ public sealed class FunctionCompiler
             var at = QueueCall(BuiltinOp.QueuePeek, q, null);
             var d = dest ?? Temp(qt.Elem!);
             LoadPlace(Place.Make(qt.Elem!, "list", 0, null, q, at, 0, qt), d);
-            if (op == BuiltinOp.QueueDequeue) Emit(Op.CALLR, q.Reg, 0, _m.Builtin(BuiltinOp.QueueDequeue));
+            if (op == BuiltinOp.QueueDequeue) Emit(Op.CALLR, q.Reg, 0, BuiltinRef(BuiltinOp.QueueDequeue));
             return d;
         }
         if (op == BuiltinOp.QueueCount)
         {
             var q = Expr(c.Args[0]);
             var d = dest ?? Temp(VType.Int);
-            Emit(Op.CALLR, q.Reg, d.Reg, _m.Builtin(BuiltinOp.QueueCount));
+            Emit(Op.CALLR, q.Reg, d.Reg, BuiltinRef(BuiltinOp.QueueCount));
             return d;
         }
         if (op == BuiltinOp.QueueClear)
         {
-            Emit(Op.CALLR, Expr(c.Args[0]).Reg, 0, _m.Builtin(BuiltinOp.QueueClear));
+            Emit(Op.CALLR, Expr(c.Args[0]).Reg, 0, BuiltinRef(BuiltinOp.QueueClear));
             return new Val(VType.Void, new List<int>());
         }
         if (op == BuiltinOp.HashSetCount)
@@ -3274,7 +3317,7 @@ public sealed class FunctionCompiler
         if (op == BuiltinOp.HashSetClear || op == BuiltinOp.DictClear)
         {
             var hr = Expr(c.Args[0]).Reg;
-            Emit(Op.CALLR, hr, 0, _m.Builtin(op));
+            Emit(Op.CALLR, hr, 0, BuiltinRef(op));
             return new Val(VType.Void, new List<int>());
         }
         if (op == BuiltinOp.HashSetAdd || op == BuiltinOp.HashSetRemove || op == BuiltinOp.HashSetContains)
@@ -3286,14 +3329,14 @@ public sealed class FunctionCompiler
                 ExprAs(c.Args[0], st, new Val(st, P4Lists.Reg(b)));
                 ExprAs(c.Args[1], st.Elem!, new Val(st.Elem!, P4Lists.Reg(b + 1)));
                 var d = dest ?? Temp(VType.Bool);
-                Emit(Op.CALLR, b, d.Reg, _m.Builtin(op));
+                Emit(Op.CALLR, b, d.Reg, BuiltinRef(op));
                 return d;
             }
         }
         if (op == BuiltinOp.Write)
         {
             var sv = ToStr(c.Args[0]);
-            Emit(Op.CALLR, sv.Reg, 0, _m.Builtin(BuiltinOp.Write));
+            Emit(Op.CALLR, sv.Reg, 0, BuiltinRef(BuiltinOp.Write));
             return new Val(VType.Void, new List<int>());
         }
         if (op == BuiltinOp.CharToString)
@@ -3352,8 +3395,8 @@ public sealed class FunctionCompiler
                 var lt = VType.OfList(dt.Tag == VT.Set ? dt.Elem! : op == BuiltinOp.DictKeys ? dt.Key! : dt.Value!);
                 var b = Block(P4Lists.Types2(lt, dt));
                 ExprAs(c.Args[0], dt, new Val(dt, P4Lists.Reg(b + 1)));
-                Emit(Op.NEWLIST, b, 0, _m.TypeIndex(lt));
-                Emit(Op.CALLR, b, 0, _m.Builtin(op));
+                Emit(Op.NEWLIST, b, 0, TypeRef(lt));
+                Emit(Op.CALLR, b, 0, BuiltinRef(op));
                 var d = dest ?? Temp(lt);
                 Emit(Op.MOV, d.Reg, b);
                 return d;
@@ -3365,13 +3408,13 @@ public sealed class FunctionCompiler
             var d = dest ?? Temp(VType.Utf8());
             Emit(Op.MOV, d.Regs[0], str.Reg);
             EmitImm(Op.LDK, d.Regs[1], 0);
-            Emit(Op.CALLR, str.Reg, d.Regs[2], _m.Builtin(BuiltinOp.StringByteLength));
+            Emit(Op.CALLR, str.Reg, d.Regs[2], BuiltinRef(BuiltinOp.StringByteLength));
             return d;
         }
         if (op == BuiltinOp.Utf8Default)
         {
             var d = dest ?? Temp(VType.Utf8());
-            EmitImm(Op.LDSTR, d.Regs[0], _m.Const(new List<int>()));
+            EmitImm(Op.LDSTR, d.Regs[0], ConstRef(""));
             EmitImm(Op.LDK, d.Regs[1], 0);
             EmitImm(Op.LDK, d.Regs[2], 0);
             return d;
@@ -3403,7 +3446,7 @@ public sealed class FunctionCompiler
         var at2 = block;
         if (newList != null)
         {
-            Emit(Op.NEWLIST, at2, 0, _m.TypeIndex(newList));
+            Emit(Op.NEWLIST, at2, 0, TypeRef(newList));
             at2++;
         }
         var given = c.Args;
@@ -3415,7 +3458,7 @@ public sealed class FunctionCompiler
         Fill(given, plan.Params, at2);
         var retTypes = LeafTypes(plan.Rets);
         var rb = Block(retTypes);
-        Emit(Op.CALLR, block, rb, _m.Builtin(plan.Function));
+        Emit(Op.CALLR, block, rb, BuiltinRef(plan.Function));
         if (newList != null)
         {
             var lv = new Val(newList, P4Lists.Reg(block));
@@ -3481,7 +3524,7 @@ public sealed class FunctionCompiler
                     Emit(Op.MOV, b, q.Reg);
                     ExprAs(c.Args[1], VType.Int, new Val(VType.Int, P4Lists.Reg(b + 1)));
                     ExprAs(c.Args[2], VType.Int, new Val(VType.Int, P4Lists.Reg(b + 2)));
-                    Emit(Op.CALLR, b, 0, _m.Builtin(BuiltinOp.QueueCheck));
+                    Emit(Op.CALLR, b, 0, BuiltinRef(BuiltinOp.QueueCheck));
                     return new Val(VType.Void, new List<int>());
                 }
             case BuiltinOp.QueueAt:
@@ -3495,14 +3538,14 @@ public sealed class FunctionCompiler
                 {
                     var text = ExprAs(c.Args[0], VType.String, null);
                     var d = dest ?? Temp(VType.Int);
-                    Emit(Op.CALLR, text.Reg, d.Reg, _m.Builtin(BuiltinOp.StringByteLength));
+                    Emit(Op.CALLR, text.Reg, d.Reg, BuiltinRef(BuiltinOp.StringByteLength));
                     return d;
                 }
             case BuiltinOp.DictVersion:
                 {
                     var dict = Expr(c.Args[0], null, false);
                     var d = dest ?? Temp(VType.Int);
-                    Emit(Op.CALLR, dict.Reg, d.Reg, _m.Builtin(BuiltinOp.DictVersion));
+                    Emit(Op.CALLR, dict.Reg, d.Reg, BuiltinRef(BuiltinOp.DictVersion));
                     return d;
                 }
             case BuiltinOp.DictCheck:
@@ -3512,7 +3555,7 @@ public sealed class FunctionCompiler
                     var b = Block(P4Lists.Types2(dict.Type, VType.Int));
                     Emit(Op.MOV, b, dict.Reg);
                     ExprAs(c.Args[1], VType.Int, new Val(VType.Int, P4Lists.Reg(b + 1)));
-                    Emit(Op.CALLR, b, 0, _m.Builtin(BuiltinOp.DictCheck));
+                    Emit(Op.CALLR, b, 0, BuiltinRef(BuiltinOp.DictCheck));
                     return new Val(VType.Void, new List<int>());
                 }
             case BuiltinOp.DictUsed:
@@ -3550,13 +3593,13 @@ public sealed class FunctionCompiler
         var d = Temp(VType.Int);
         if (arg == null)
         {
-            Emit(Op.CALLR, q.Reg, d.Reg, _m.Builtin(op));
+            Emit(Op.CALLR, q.Reg, d.Reg, BuiltinRef(op));
             return d;
         }
         var b = Block(P4Lists.Types2(q.Type, VType.Int));
         Emit(Op.MOV, b, q.Reg);
         Emit(Op.MOV, b + 1, arg.Reg);
-        Emit(Op.CALLR, b, d.Reg, _m.Builtin(op));
+        Emit(Op.CALLR, b, d.Reg, BuiltinRef(op));
         return d;
     }
 
@@ -3575,7 +3618,7 @@ public sealed class FunctionCompiler
         var n = Temp(VType.Int);
         var d = dest ?? Temp(index ? VType.Int : VType.Bool);
         EmitImm(Op.LDK, i.Reg, 0);
-        if (lt.Tag == VT.Queue) Emit(Op.CALLR, list.Reg, n.Reg, _m.Builtin(BuiltinOp.QueueCount));
+        if (lt.Tag == VT.Queue) Emit(Op.CALLR, list.Reg, n.Reg, BuiltinRef(BuiltinOp.QueueCount));
         else Emit(Op.LIST_LEN, n.Reg, list.Reg);
         var top = new Label();
         var found = new Label();
@@ -3852,7 +3895,7 @@ public sealed class FunctionCompiler
             ExprAs(next.Args[0], VType.String, new Val(VType.String, P4Lists.Reg(args)));
             ExprAs(next.Args[1], VType.Int, new Val(VType.Int, P4Lists.Reg(args + 1)));
             var rets = Block(P4Lists.Types2(VType.Int, VType.Int));
-            Emit(Op.CALLR, args, rets, _m.Builtin(BuiltinOp.RuneNext));
+            Emit(Op.CALLR, args, rets, BuiltinRef(BuiltinOp.RuneNext));
             AssignTarget(ma.Targets[0], new Val(VType.Int, P4Lists.Reg(rets + 1)));
             AssignTarget(ma.Targets[1], new Val(VType.Int, P4Lists.Reg(rets)));
             return;
@@ -3946,7 +3989,7 @@ public sealed class FunctionCompiler
         bt.Add(VType.Bool);
         bt.Add(vt);
         var rb = Block(bt);
-        Emit(Op.CALLR, s.Reg, rb, _m.Builtin(c.Op));
+        Emit(Op.CALLR, s.Reg, rb, BuiltinRef(c.Op));
         var found = CopyToNew(new Val(VType.Bool, P5Regs.One(rb)));
         var value1 = CopyToNew(new Val(vt, P5Regs.One(rb + 1)));
         if (c.Args.Count > 1)
@@ -4046,7 +4089,7 @@ public sealed class FunctionCompiler
         Fill(allE, allT, block);
         var retTypes = LeafTypes(rets);
         var rb = Block(retTypes);
-        Emit(op, block, rb, index);
+        Emit(op, block, rb, CallOperand(op, index));
         return new Val(VType.Void, P5Regs.Range(rb, retTypes.Count));
     }
 
@@ -4107,7 +4150,7 @@ public sealed class FunctionCompiler
         withSelf.Add(selfType);
         var retTypes = LeafTypes(withSelf);
         var rb = Block(retTypes);
-        Emit(Op.CALL, block, rb, index);
+        Emit(Op.CALL, block, rb, FuncRef(index));
         var retLeaves = LeafTypes(rets).Count;
         var newSelf = new Val(selfType, P5Regs.Range(rb + retLeaves, _m.Leaves(selfType).Count));
         if (place != null) StorePlace(place, newSelf);
@@ -4128,7 +4171,7 @@ public sealed class FunctionCompiler
         if (c.Op == BuiltinOp.RandomNextFloat)
         {
             var df = dest ?? Temp(VType.Float);
-            Emit(Op.CALLR, r.Reg, df.Reg, _m.Builtin(BuiltinOp.RandomNextFloat));
+            Emit(Op.CALLR, r.Reg, df.Reg, BuiltinRef(BuiltinOp.RandomNextFloat));
             return df;
         }
         var bt = new List<VType>();
@@ -4140,7 +4183,7 @@ public sealed class FunctionCompiler
         ExprAs(c.Args[1], VType.Int, new Val(VType.Int, P5Regs.One(b + 1)));
         ExprAs(c.Args[2], VType.Int, new Val(VType.Int, P5Regs.One(b + 2)));
         var d = dest ?? Temp(VType.Int);
-        Emit(Op.CALLR, b, d.Reg, _m.Builtin(c.Op));
+        Emit(Op.CALLR, b, d.Reg, BuiltinRef(c.Op));
         return d;
     }
 
@@ -4164,7 +4207,7 @@ public sealed class FunctionCompiler
         if (c.Args.Count == 0)
         {
             var empty = Temp(VType.String);
-            EmitImm(Op.LDSTR, empty.Reg, _m.Const(new List<int>()));
+            EmitImm(Op.LDSTR, empty.Reg, ConstRef(""));
             Emit(Op.PRINT_S, empty.Reg);
             return;
         }
@@ -4195,6 +4238,7 @@ public sealed class Place
 {
     public VType Type;
     public string Kind;
+    // Of a static or a field, its entry in the module's table (ModuleBuilder.Static, ModuleBuilder.Field)
     public int Slot;
     public Val? Obj;
     public Val? Arr;
@@ -4223,6 +4267,9 @@ public sealed class Place
     // Copy that replaces `with { ... }` in the C# version
     public Place Copy() => Make(Type, Kind, Slot, Obj, Arr, Idx, Leaf, Owner);
 }
+
+/// <summary>An operand of a runtime function that is a type of the module (Type is its entry in the type table), as an int: an LDK of the type's import.</summary>
+public sealed record TypeOperand(int Type, IlType? Ty, IlPos? Origin) : IlExpr;
 
 /// <summary>Jump target. Target is the instruction index (-1 if not decided yet), and Patches are the jump instructions waiting for the target.</summary>
 public sealed class Label

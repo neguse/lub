@@ -15,7 +15,7 @@
 #include <stdint.h>
 
 #define TVM_MAGIC 0x42534354u /* "TCSB" */
-#define TVM_VERSION 10u
+#define TVM_VERSION 12u
 
 /* Kind of an entry of a module's table of the functions CALLR calls: a runtime
    operation by its number (tcsvm_builtins.h), or a host function by name */
@@ -153,6 +153,10 @@ typedef struct TvmDebug {
                           entries) */
   uint32_t nvals;
   TvmTraceVal *vals;
+  /* The identity of each line and value location, which the imports of the
+   * functions name (linking reads them) */
+  uint64_t *line_keys;
+  uint64_t *val_keys;
   uint32_t *dirty; /* Recorded value locations */
   uint32_t ndirty;
   uint32_t nclasses;
@@ -223,8 +227,9 @@ typedef struct TvmProto {
   TvmLine *lines;
   uint16_t trace_self; /* For an instance method of a --trace class, the self
                           register + 1 (A of TRACE; 0 otherwise) */
-  uint32_t print;      /* Of a lambda, the fingerprint of its body (0 for any
-                          other function; tcs_map_func) */
+  uint32_t print;      /* Of a lambda, the fingerprint of its content: its
+                          body and the lambdas it makes (0 for any other
+                          function; tcs_map_func) */
 } TvmProto;
 
 typedef struct TvmFrame {
@@ -417,6 +422,8 @@ struct TvmVm {
 /* New type table version (unique across VMs; tcsvm_host.c) */
 uint32_t tvm_next_types_version(void);
 
+/* Reads the per-function paths and the --trace tables; on failure sets the
+ * error (malformed tables, or out of memory) and returns false */
 bool tvm_debug_read(TvmVm *vm, TcsReader *r);
 void tvm_debug_free(TvmDebug *d);
 uint8_t tvm_debug_val_leaf_kind(TvmVm *vm, const TvmTraceVal *v, uint32_t k);

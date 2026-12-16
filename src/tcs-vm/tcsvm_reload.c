@@ -102,10 +102,16 @@ static TvmStatus plan_types(Reload *rl) {
 TcsFunc *tvm_funcs_describe(const TvmVm *vm) {
   TcsFunc *funcs =
       (TcsFunc *)calloc(vm->nfuncs ? vm->nfuncs : 1, sizeof(TcsFunc));
-  for (uint32_t i = 0; funcs && i < vm->nfuncs; i++) {
+  if (!funcs)
+    return NULL;
+  for (uint32_t i = 0; i < vm->nfuncs; i++) {
     const TvmProto *p = &vm->funcs[i];
-    funcs[i] = (TcsFunc){p->name,  p->print, p->nparams, p->nret,
-                         p->ncaps, p->regs,  p->rets,    p->caps};
+    funcs[i] = (TcsFunc){p->name,  p->print, 0,       p->nparams, p->nret,
+                         p->ncaps, p->regs,  p->rets, p->caps};
+  }
+  if (!tcs_func_count_lambdas(funcs, vm->nfuncs)) {
+    free(funcs);
+    return NULL;
   }
   return funcs;
 }
@@ -117,8 +123,7 @@ static uint32_t map_proto(Reload *rl, const TvmProto *op) {
   if (rl->proto_map[oi] != NONE)
     return rl->proto_map[oi];
   uint32_t found =
-      tcs_map_func(vm->types, vm->ntypes, &rl->old_funcs[oi],
-                   tcs_func_lambdas(rl->old_funcs, vm->nfuncs, op->name),
+      tcs_map_func(vm->types, vm->ntypes, rl->old_funcs, vm->nfuncs, oi,
                    nv->types, nv->ntypes, rl->new_funcs, nv->nfuncs);
   return rl->proto_map[oi] = found == NONE ? NONE - 1 : found;
 }
