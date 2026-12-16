@@ -508,6 +508,11 @@ static void mt_shutdown(Process *proc) {
       [g_cmd commit];
       [g_cmd waitUntilCompleted];
     }
+    // The frames already committed may still be on the GPU. A process that
+    // ends with work there makes a virtual GPU stop the first command buffers
+    // of the next process with a hang error
+    for (int i = 0; i < MT_FRAMES_IN_FLIGHT; ++i)
+      [g_frame_cmds[i] waitUntilCompleted];
     mt_ts_shutdown();
     mt_destroy_image(g_dummy_tex);
     mt_destroy_buffer(g_dummy_sbuf);
