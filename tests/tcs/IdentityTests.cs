@@ -131,9 +131,9 @@ public class IdentityTests
         }
     }
 
-    // The types a body names are interned in the session: a second compile of the same program in one session, which binds every body again and closes
-    // every instance again, finds the very objects the first one made, of a built-in type, of a library generic, of a declared class, of a generic type the
-    // program closes and of a tuple. An edit of a signature declares the files again, and the types of the new symbol table are new objects
+    // The types a body names are interned in the session: a second compile in one session, after an edit of Main's body that binds it again (its locals are
+    // new objects) and closes every instance again, finds the very objects the first one made, of a built-in type, of a library generic, of a declared class,
+    // of a generic type the program closes and of a tuple. An edit of a signature declares the files again, and the types of the new symbol table are new objects
     [Fact]
     public void CompilingTwiceInOneSession_GivesTheSameTypeObjects()
     {
@@ -158,10 +158,17 @@ public class IdentityTests
         session.ExportOnly = true;
         Assert.True(session.Compile().Ok);
         var first = Locals(session);
+        session.SetSource("p.cs", program.Replace("int n = 1;", "int n = 2;"));
         Assert.True(session.Compile().Ok);
+        Assert.False(session.Redeclared);
+        Assert.Equal(1, session.Bound);
         var second = Locals(session);
         Assert.Equal(["n", "list", "c", "box", "pair"], first.Select(l => l.Name));
-        for (int i = 0; i < first.Count; i++) Assert.Same(first[i].Type, second[i].Type);
+        for (int i = 0; i < first.Count; i++)
+        {
+            Assert.NotSame(first[i], second[i]);
+            Assert.Same(first[i].Type, second[i].Type);
+        }
         Assert.Same(TypeSym.IntType, second[0].Type);
         session.SetSource("p.cs", program.Replace("public int V;", "public int V; public int W;"));
         Assert.True(session.Compile().Ok);
