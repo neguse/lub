@@ -672,7 +672,7 @@ public sealed class CEmitter
         {
             case IlLocal local: EmitLocal(local); break;
             case IlCellLocal cell: EmitCellLocal(cell); break;
-            case IlTemp temp: EmitLocal(new IlLocal(temp.Name, temp.Init, temp.Type, temp.Origin)); break;
+            case IlTemp temp: EmitLocal(new IlLocal(temp.Name, temp.Init, temp.Type, temp.Pos)); break;
             case IlAssign assign: EmitAssign(assign); break;
             case IlCallStat call:
                 // The write of an element of a List or of a key of a Dictionary
@@ -1619,7 +1619,7 @@ public sealed class CEmitter
             return $"{ObjectEqualName}({RenderExpr(call.Args[0])}, {RenderExpr(call.Args[1])})";
         }
         if (call.Op == BuiltinOp.RefEq)
-            return RenderBinary(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], IlType.Bool, null));
+            return RenderBinary(new IlBin(IlBinOp.Eq, call.Args[0], call.Args[1], IlType.Bool));
         var type = TypeOf(call);
         switch (call.Op)
         {
@@ -2402,7 +2402,7 @@ public sealed class CEmitter
         for (var i = 0; i < temps.Count; i++)
         {
             if (outTargets[i] is IlVar discard && discard.Name == "_") continue;
-            EmitAssign(new IlAssign(outTargets[i], new IlVar(temps[i], null, null), null));
+            EmitAssign(new IlAssign(outTargets[i], new IlVar(temps[i], null), IlPositions.None));
         }
         return true;
     }

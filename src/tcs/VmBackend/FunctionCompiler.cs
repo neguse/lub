@@ -39,8 +39,11 @@ public sealed class FunctionCompiler
     private HashSet<int> _labelTargets = new HashSet<int>();
     private VType _returnType = VType.Void;
     private int _lastLine = -1;
-    // --trace: the previous statement (in a statement sequence split from the same syntax, the line is recorded only at the first one)
+    // --trace: the previous statement and its position (in a statement sequence split from the same syntax, the line is recorded only at the first one)
     private IlStat? _prevTraceStat;
+    private IlPos? _prevTraceOrigin;
+    // Where the body being compiled is: its IL's positions count tokens from its first token (the initial values of fields a constructor runs have their own)
+    private BodyPlace? _place;
 
     public FunctionCompiler(ModuleBuilder m, FunctionDef f, string className)
     {
@@ -93,6 +96,7 @@ public sealed class FunctionCompiler
 
     public void CompileMethod(ExMethod method)
     {
+        _place = method.Place;
         if (method.Body == null)
         {
             _m.Fail.Internal(_f.Name + ": no IL body");
@@ -122,6 +126,7 @@ public sealed class FunctionCompiler
     /// after the return values (the caller writes it back to the location; copy-in / copy-out).</summary>
     public void CompileStructMethod(ExMethod method)
     {
+        _place = method.Place;
         if (method.Body == null)
         {
             _m.Fail.Internal(_f.Name + ": no IL body");
@@ -151,6 +156,7 @@ public sealed class FunctionCompiler
     public void CompileStructCtor(ExCtor ctor, List<ExField> initializers)
     {
         var selfType = VType.OfStruct(_className);
+        _place = ctor.Place;
         _returnType = VType.Void;
         var types = new List<VType>();
         foreach (var t in ctor.ParameterTypes) types.Add(_m.Map(t));
@@ -178,6 +184,7 @@ public sealed class FunctionCompiler
     public void CompileCtor(ExCtor? ctor, List<ExField> initializers)
     {
         var body = ctor != null && ctor.Body != null ? ctor.Body : new IlBlock(new List<IlStat>());
+        _place = ctor != null ? ctor.Place : null;
         var types = new List<VType>();
         var names = new List<string>();
         if (ctor != null)
@@ -218,6 +225,7 @@ public sealed class FunctionCompiler
         {
             int entry = _m.Static(_className, _labels.Name(field.Id), out VType type);
             _scopes.Add(new Dictionary<string, Var>());
+            _place = field.Place;
             var v = InitValue(field.Init!, type, null);
             for (int k = 0; k < v.Regs.Count; k++) EmitImm(Op.STS, v.Regs[k], StaticRef(entry, k));
             _scopes.RemoveAt(_scopes.Count - 1);
@@ -231,6 +239,7 @@ public sealed class FunctionCompiler
     /// and reads each parameter from the field the constructor stored it in.</summary>
     public void CompileFieldInit(ExField field, ExCtor? positional)
     {
+        _place = field.Place;
         _returnType = _m.Map(field.Type);
         Prologue(positional != null ? VType.OfClass(_className) : null, new List<string>(), new List<VType>(), null, false);
         if (positional != null)
@@ -238,8 +247,8 @@ public sealed class FunctionCompiler
             for (int i = 0; i < positional.Parameters.Count; i++)
             {
                 var type = positional.ParameterTypes[i];
-                var stored = new IlField(new IlVar(Names.This, null, null), positional.ParameterFields[i], type, null);
-                Stat(new IlLocal(positional.Parameters[i], stored, type, null));
+                var stored = new IlField(new IlVar(Names.This, null), positional.ParameterFields[i], type);
+                Stat(new IlLocal(positional.Parameters[i], stored, type, IlPositions.None));
             }
         }
         Block(field.Init!, false);
@@ -252,8 +261,9 @@ public sealed class FunctionCompiler
     {
         // Reload maps a live closure by its content (tcs_migrate.c)
         _f.Print = _m.Content(fn.Id).A;
+        _place = _m.LambdaPlace(fn.Id);
         var ft = _m.Map(fn.Type);
-        LineAt(fn.Origin);
+        LineAt(At(fn.Pos));
         _returnType = ft.Ret!;
         if (fn.Params.Count != ft.Params.Count)
         {
@@ -510,15 +520,13 @@ public sealed class FunctionCompiler
         else l.Patches.Add(at);
     }
 
-    private void LineE(IlExpr node)
-    {
-        LineAt(node.Origin);
-    }
-
     private void LineS(IlStat node)
     {
-        LineAt(node.Origin);
+        LineAt(At(node.Pos));
     }
+
+    // The C# position of a position of the IL of the body being compiled (null for none)
+    private IlPos? At(int pos) => _place != null ? _place.At(pos) : null;
 
     private void LineAt(IlPos? origin)
     {
@@ -561,7 +569,7 @@ public sealed class FunctionCompiler
         var at = _f.At;
         foreach (var local in all)
         {
-            LineAt(local.Origin);
+            LineAt(At(local.Pos));
             Declare(local.Name, _m.Map(local.Type), local.Init);
         }
         LineAt(at);
@@ -599,7 +607,7 @@ public sealed class FunctionCompiler
         while (_pending.Count > at) _pending.RemoveAt(_pending.Count - 1);
         FlushPending();
         var origin = _f.At;
-        LineAt(local.Origin);
+        LineAt(At(local.Pos));
         var type = _m.Map(local.Type);
         var v = dest != null && VType.Same(dest.Type, type) ? ExprAs(local.Init, type, dest) : ExprAs(local.Init, type, null);
         // A value that is the registers of a variable is read by the instruction that takes it, after the later operations run, and one of them may write the variable:
@@ -728,7 +736,7 @@ public sealed class FunctionCompiler
     // The VM's == compares references, so read it as an Eq binary operation (null if there is none)
     private static IlExpr? RefEq(IlExpr e)
     {
-        if (e is IlCall c && c.Op == BuiltinOp.RefEq) return new IlBin(IlBinOp.Eq, c.Args[0], c.Args[1], IlType.Bool, null);
+        if (e is IlCall c && c.Op == BuiltinOp.RefEq) return new IlBin(IlBinOp.Eq, c.Args[0], c.Args[1], IlType.Bool);
         return null;
     }
 
@@ -756,14 +764,16 @@ public sealed class FunctionCompiler
     private int _traceSelf;
 
     // --trace: places a marker at the start of a statement saying the line was passed (in an instance method of a class, self is attached too, and the VM records the (line, self) pair).
-    // When the builder split one statement into a sequence of statements with the same Origin, the marker is placed only at the start of the sequence.
+    // When the builder split one statement into a sequence of statements with the same position, the marker is placed only at the start of the sequence.
     private void TraceStat(IlStat s)
     {
-        var origin = s.Origin;
+        var origin = At(s.Pos);
         var prev = _prevTraceStat;
+        var prevOrigin = _prevTraceOrigin;
         _prevTraceStat = s;
+        _prevTraceOrigin = origin;
         if (origin == null || !_m.IsTraced(origin.File)) return;
-        if (prev != null && prev.Origin == origin && (prev is IlLocal || prev is IlAssign || prev is IlCallStat || prev is IlCallOut)) return;
+        if (prev != null && prevOrigin == origin && (prev is IlLocal || prev is IlAssign || prev is IlCallStat || prev is IlCallOut)) return;
         EmitImm(Op.TRACE, _traceSelf, _m.Import(_f, VImport.TraceLine, _m.TraceLine(origin.File, origin.Line)));
     }
 
@@ -845,12 +855,12 @@ public sealed class FunctionCompiler
                 return;
             }
             Declare(local.Name, type, local.Init);
-            if (local.Init != null) TraceValue(new IlVar(local.Name, null, local.Origin), local.Origin);
+            if (local.Init != null) TraceValue(new IlVar(local.Name, null), At(local.Pos));
         }
         else if (s is IlCellLocal cell)
         {
             DeclareCell(cell.Name, _m.Map(cell.Type!), cell.Init);
-            if (cell.Init != null) TraceValue(new IlCellVar(cell.Name, cell.Type, cell.Origin), cell.Origin);
+            if (cell.Init != null) TraceValue(new IlCellVar(cell.Name, cell.Type), At(cell.Pos));
         }
         else if (s is IlAssign discard && discard.Target is IlVar dv && dv.Name == "_" && Lookup("_") == null)
         {
@@ -860,7 +870,7 @@ public sealed class FunctionCompiler
         else if (s is IlAssign assign)
         {
             Assign(assign.Target, assign.Value);
-            TraceValue(assign.Target, assign.Origin);
+            TraceValue(assign.Target, At(assign.Pos));
         }
         else if (s is IlCallStat call)
         {
@@ -871,7 +881,7 @@ public sealed class FunctionCompiler
                 var read = new List<IlExpr>();
                 read.Add(store.Args[0]);
                 read.Add(store.Args[1]);
-                TraceValue(new IlCall(store.Op == BuiltinOp.ListSet ? BuiltinOp.ListGet : BuiltinOp.DictGet, read, store.Args[2].Ty, null), call.Origin);
+                TraceValue(new IlCall(store.Op == BuiltinOp.ListSet ? BuiltinOp.ListGet : BuiltinOp.DictGet, read, store.Args[2].Ty), At(call.Pos));
             }
         }
         else if (s is IlIf iff)
@@ -1036,7 +1046,7 @@ public sealed class FunctionCompiler
         var name = "<limit" + _preloaded + ">";
         _preloaded++;
         Declare(name, LitType(lit), lit);
-        return new IlVar(name, lit.Ty, lit.Origin);
+        return new IlVar(name, lit.Ty);
     }
 
     // The condition of `if (cond) leave label` (an if that only leaves the loop of label), and null for any other statement
@@ -1051,7 +1061,7 @@ public sealed class FunctionCompiler
     private void Test(IlStat s, IlExpr cond, bool jumpIf, Label target)
     {
         LineS(s);
-        TracePoint(s.Origin);
+        TracePoint(At(s.Pos));
         Cond(cond, jumpIf, target);
         EndStatement();
     }
@@ -1896,7 +1906,7 @@ public sealed class FunctionCompiler
                 else Emit(Op.MOV, d0.Reg, v.Regs[0]);
                 return d0;
             }
-            return LiftedBin(new IlLiftedBin(b.Op == IlBinOp.Eq ? IlLiftedOp.Eq : IlLiftedOp.Ne, b.L, b.R, IlType.Bool, null), dest);
+            return LiftedBin(new IlLiftedBin(b.Op == IlBinOp.Eq ? IlLiftedOp.Eq : IlLiftedOp.Ne, b.L, b.R, IlType.Bool), dest);
         }
         if (b.Op == IlBinOp.Concat)
         {
@@ -2484,20 +2494,20 @@ public sealed class FunctionCompiler
         var implTypes = new List<VType>();
         foreach (var p in impl.ParameterTypes) implTypes.Add(_m.Map(p));
         var args = new List<IlExpr>();
-        args.Add(new IlVar(Names.This, null, null));
+        args.Add(new IlVar(Names.This, null));
         for (int i = 0; i < names.Count; i++)
         {
             if (!VType.Same(implTypes[i], ft.Params[i]))
-                args.Add(new IlRefCast(new IlVar(names[i], null, null), impl.ParameterTypes[i], impl.ParameterTypes[i], null));
+                args.Add(new IlRefCast(new IlVar(names[i], null), impl.ParameterTypes[i], impl.ParameterTypes[i]));
             else
-                args.Add(new IlVar(names[i], null, null));
+                args.Add(new IlVar(names[i], null));
         }
         var invokeArgs = new List<IlExpr>();
         for (int i = 1; i < args.Count; i++) invokeArgs.Add(args[i]);
-        IlExpr call = new IlInvoke(new IlVar(Names.This, null, null), impl.Id, invokeArgs, impl.ReturnType, null);
+        IlExpr call = new IlInvoke(new IlVar(Names.This, null), impl.Id, invokeArgs, impl.ReturnType);
         IlStat body;
-        if (ft.Ret!.Tag == VT.Void) body = new IlCallStat(call, null);
-        else body = new IlReturn(call, null);
+        if (ft.Ret!.Tag == VT.Void) body = new IlCallStat(call, IlPositions.None);
+        else body = new IlReturn(call, IlPositions.None);
         var stats = new List<IlStat>();
         stats.Add(body);
         var block = new IlBlock(stats);
@@ -2993,11 +3003,14 @@ public sealed class FunctionCompiler
     // `self.field = initial value`, in a scope of its own
     private void InitField(ExField field)
     {
+        var outer = _place;
+        _place = field.Place;
         _scopes.Add(new Dictionary<string, Var>());
-        var place = PlaceOf(new IlField(new IlVar(Names.This, null, null), field.Id, field.Type, null));
+        var place = PlaceOf(new IlField(new IlVar(Names.This, null), field.Id, field.Type));
         StorePlace(place, InitValue(field.Init!, place.Type, null));
         _scopes.RemoveAt(_scopes.Count - 1);
         EndStatement();
+        _place = outer;
     }
 
     // ---- Built-in operations (il-spec §13): runtime functions (CALLR) or dedicated instructions ----
@@ -3160,11 +3173,11 @@ public sealed class FunctionCompiler
         if (op == BuiltinOp.FormatEnum && IsStringLit(c.Args[1]) && IsStringLit(c.Args[2]))
         {
             var format = ((IlLit)c.Args[2]).S;
-            var withType = P4Lists.ReplaceArg(c.Args, 1, new TypeOperand(_m.EnumIndex(((IlLit)c.Args[1]).S), IlType.Int, null));
-            c = new IlCall(op, P4Lists.ReplaceArg(withType, 2, IlLiterals.Int(format == "F" ? 1 : format == "D" ? 2 : 0)), c.Ty, c.Origin);
+            var withType = P4Lists.ReplaceArg(c.Args, 1, new TypeOperand(_m.EnumIndex(((IlLit)c.Args[1]).S), IlType.Int));
+            c = new IlCall(op, P4Lists.ReplaceArg(withType, 2, IlLiterals.Int(format == "F" ? 1 : format == "D" ? 2 : 0)), c.Ty);
         }
         if (op == BuiltinOp.JoinEnum && IsStringLit(c.Args[2]))
-            c = new IlCall(op, P4Lists.ReplaceArg(c.Args, 2, new TypeOperand(_m.EnumIndex(((IlLit)c.Args[2]).S), IlType.Int, null)), c.Ty, c.Origin);
+            c = new IlCall(op, P4Lists.ReplaceArg(c.Args, 2, new TypeOperand(_m.EnumIndex(((IlLit)c.Args[2]).S), IlType.Int)), c.Ty);
         if (op == BuiltinOp.FormatFloat || op == BuiltinOp.FormatInt || op == BuiltinOp.FormatEnum)
         {
             var fnt = TypeOf(c.Args[0]);
@@ -3177,7 +3190,7 @@ public sealed class FunctionCompiler
                 var end = new Label();
                 Jump(Op.JF, none, nv.Regs[0]);
                 var inner = CopyToTemp(new Val(fnt.Inner!, P4Lists.RegsFrom(nv.Regs, 1)));
-                Scoped(inner, x => Library(new IlCall(op, P4Lists.ReplaceArg(c.Args, 0, x), c.Ty, null), d));
+                Scoped(inner, x => Library(new IlCall(op, P4Lists.ReplaceArg(c.Args, 0, x), c.Ty), d));
                 Jump(Op.JMP, end);
                 Mark(none);
                 EmitImm(Op.LDSTR, d.Reg, ConstRef(""));
@@ -3211,7 +3224,7 @@ public sealed class FunctionCompiler
                 Jump(Op.JMP, top);
                 Mark(exit);
                 if (op == BuiltinOp.ListCopy) return dest == null ? list : Store2(dest, list);
-                return Scoped(list, x => Library(new IlCall(op, P4Lists.ReplaceArg(c.Args, ai, x), c.Ty, null), dest));
+                return Scoped(list, x => Library(new IlCall(op, P4Lists.ReplaceArg(c.Args, ai, x), c.Ty), dest));
             }
         }
         if (op == BuiltinOp.ListContains || op == BuiltinOp.ListIndexOf || op == BuiltinOp.QueueContains)
@@ -3226,7 +3239,7 @@ public sealed class FunctionCompiler
             {
                 // Remove compared by a function: finds the index and, if found, does RemoveAt
                 var list = CopyToTemp(Expr(c.Args[0]));
-                var at = Scoped(list, x => Find(new IlCall(op, P4Lists.ReplaceArg(c.Args, 0, x), IlType.Int, c.Origin), rlt, true, null));
+                var at = Scoped(list, x => Find(new IlCall(op, P4Lists.ReplaceArg(c.Args, 0, x), IlType.Int), rlt, true, null));
                 var d = dest ?? Temp(VType.Bool);
                 var none = new Label();
                 var end = new Label();
@@ -3478,7 +3491,7 @@ public sealed class FunctionCompiler
         var scope = new Dictionary<string, Var>();
         scope[name] = Var.OfReg(v);
         _scopes.Add(scope);
-        var r = body(new IlVar(name, null, null));
+        var r = body(new IlVar(name, null));
         _scopes.RemoveAt(_scopes.Count - 1);
         if (r == null)
         {
@@ -3858,7 +3871,7 @@ public sealed class FunctionCompiler
                 if (iinfo != null)
                 {
                     // out of an instance method (same path, with the receiver as the first argument)
-                    call0 = new IlStaticCall(inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), inv.Ty, null);
+                    call0 = new IlStaticCall(inv.Method, P5Exprs.Prepend(inv.Recv, inv.Args), inv.Ty);
                 }
             }
         }
@@ -4269,7 +4282,7 @@ public sealed class Place
 }
 
 /// <summary>An operand of a runtime function that is a type of the module (Type is its entry in the type table), as an int: an LDK of the type's import.</summary>
-public sealed record TypeOperand(int Type, IlType? Ty, IlPos? Origin) : IlExpr;
+public sealed record TypeOperand(int Type, IlType? Ty) : IlExpr;
 
 /// <summary>Jump target. Target is the instruction index (-1 if not decided yet), and Patches are the jump instructions waiting for the target.</summary>
 public sealed class Label

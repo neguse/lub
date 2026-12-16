@@ -137,7 +137,7 @@ double の場所は subset の外で、backend が報告する (double の式の
 
 `Ty` は値の型である: double の式は float、Rune の式は int になる (il-spec §3)。null の literal は自分の型を持たず、置かれる先が型を決めるので `Ty` は null である。
 tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使い、`Ty` の無い式だけを自分で推論する。
-下の表は `Ty` と `Origin` を省いて書く。
+式は位置を持たない。下の表は `Ty` を省いて書く。
 
 | ノード | 意味 |
 |---|---|
@@ -169,7 +169,7 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlIsType(E, Target) | 型 test (null 偽 §9)。Target は Class (T またはその派生)、Interface か HostInterface (実装の test)、List (要素の型まで同じ List) |
 | IlIsPrimType(E, Type) | object の中の値のプリミティブの型 test。Type (`IlPrimType`) は String / Bool / Int / Float / Number (int か float)。tcs VM は box の型を見る。C は未対応 (emit error) |
 | IlMakeClosure(Fn, Cells) | 関数値。持ち上げた関数 Fn の、この関数の cell Cells (Fn の Captures と同じ順) の上の closure。Fn はこの関数で作る関数値の identity (`Identity.Lambda`) で、関数は export の `Lambdas` にある。作ることは何も走らせない。Cells は診断用のテキストに入らない |
-| IlLifted(Id, Type, Params, Captures, Body, Origin) | closure conversion (`Compiler/ClosureConversion.cs`) が body から持ち上げた関数: body に書かれた関数値か、IL がその body のために作る関数 (等価、比較、結果の型が広い delegate にした method)。式ではなく、それ自身が 1 つの関数で、export の `Lambdas` に並ぶ。Id は、それを作る関数の identity と、その関数の関数値のうち何番目か (書かれた順。IL が作るものは書かれたものの後) の組 (`Identity.Lambda`)。Type は関数型。Captures は捕捉する cell の名前と中の値の型 (`IlCapture`。初めて使う順。入れ子の関数値が捕捉するものも含む) で、診断用のテキストに入らない。Origin は書かれた位置 (IL が作るものは、作る式の位置)。tcs VM と C は、持ち上げた関数をこの項だけから 1 つの関数として出し、closure を作る所 (IlMakeClosure) は関数を名指すだけである。名前の text は identity から `Names.Lambda` が作る (`Run()<lambda0>`。field の初期値の中なら `<init>hp<lambda0>`)。tcs VM の関数の名前は型の display (`Game.Run()<lambda0>`)、C は `Names.CMethod` で、関数値の code が変わっても名前は変わらない。capture は変数単位 (§7) |
+| IlLifted(Id, Type, Params, Captures, Body, Pos) | closure conversion (`Compiler/ClosureConversion.cs`) が body から持ち上げた関数: body に書かれた関数値か、IL がその body のために作る関数 (等価、比較、結果の型が広い delegate にした method)。式ではなく、それ自身が 1 つの関数で、export の `Lambdas` に並ぶ。Id は、それを作る関数の identity と、その関数の関数値のうち何番目か (書かれた順。IL が作るものは書かれたものの後) の組 (`Identity.Lambda`)。Type は関数型。Captures は捕捉する cell の名前と中の値の型 (`IlCapture`。初めて使う順。入れ子の関数値が捕捉するものも含む) で、診断用のテキストに入らない。Pos は書かれた位置 (持ち上げた body の先頭の token からの token の数。IL が作るものは、作る式の位置)。tcs VM と C は、持ち上げた関数をこの項だけから 1 つの関数として出し、closure を作る所 (IlMakeClosure) は関数を名指すだけである。名前の text は identity から `Names.Lambda` が作る (`Run()<lambda0>`。field の初期値の中なら `<init>hp<lambda0>`)。tcs VM の関数の名前は型の display (`Game.Run()<lambda0>`)、C は `Names.CMethod` で、関数値の code が変わっても名前は変わらない。capture は変数単位 (§7) |
 | IlCellVar(Name) | 捕捉される local (§7) の変数: cell Name の中身。cell はこの関数が IlCellLocal で宣言したものか、捕捉したもの (IlLifted.Captures)。読み書きできる場所 |
 | IlMethodGroup(Method) | static method の method group (delegate への変換)。tcs VM は関数を指す closure、C は値渡しの thunk で、どちらも struct の parameter を値で渡す (§10) |
 | IlClone(E) | record class の object の shallow copy (実行時の型の layout と型の番号)。`with` は、これを一時変数に置き、member を順に代入する。record struct の `with` は値の copy への代入である |
@@ -182,7 +182,7 @@ tcs VM と C は、`Ty` のある式ではそれを自分の型に写して使�
 | IlLiftedBin(Op, L, R) / IlLiftedUn(Op, E) | lifted 演算子 (il-spec §3)。op は IlLiftedOp (DivInt / RemInt を含む) |
 | IlCast(E, Type) | user class / record への明示 downcast。Type は型への参照。upcast と同型は IL に現れない (透過)。実行時型が Type 系でなければ fault |
 
-### 文 (IlStat) — Origin (IlPos。C# のファイル、行、列) を持つ。`tcs vm --trace` と VM の行の情報が使い、意味論には関わらない
+### 文 (IlStat) — Pos (作った C# の位置。body の先頭の token からの token の数) を持つ。export が body ごとに持つ、その compile の parse での body の先頭 (`BodyPlace`) と合わせて、`tcs vm --trace` と VM の行の情報が使い、意味論には関わらない
 
 | ノード | 意味 |
 |---|---|

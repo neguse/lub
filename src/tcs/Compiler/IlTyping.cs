@@ -5,67 +5,67 @@ namespace Tcs;
 // The type is null when an operand has none
 public static class IlTyping
 {
-    public static IlExpr Bin(IlBinOp op, IlExpr l, IlExpr r, IlPos? origin)
+    public static IlExpr Bin(IlBinOp op, IlExpr l, IlExpr r)
     {
-        return new IlBin(op, l, r, BinType(op, l.Ty, r.Ty), origin);
+        return new IlBin(op, l, r, BinType(op, l.Ty, r.Ty));
     }
 
-    public static IlExpr Un(IlUnOp op, IlExpr e, IlPos? origin)
+    public static IlExpr Un(IlUnOp op, IlExpr e)
     {
-        return new IlUn(op, e, UnType(op, e.Ty), origin);
+        return new IlUn(op, e, UnType(op, e.Ty));
     }
 
     // `type` is the type that is wrapped: the value is a `type?`
-    public static IlExpr NullableWrap(IlExpr e, IlType type, IlPos? origin)
+    public static IlExpr NullableWrap(IlExpr e, IlType type)
     {
         // The integer types run as one integer: the wrapped value is the same value with the wrapped type
         if (e.Ty != null && e.Ty.IsInteger && type.IsInteger && !IlType.Same(e.Ty, type)) e = IlTyped.With(e, type);
-        return new IlNullableWrap(e, type, IlType.Of1(IlTypeKind.Nullable, type), origin);
+        return new IlNullableWrap(e, type, IlType.Of1(IlTypeKind.Nullable, type));
     }
 
-    public static IlExpr NullableHasValue(IlExpr e, IlPos? origin)
+    public static IlExpr NullableHasValue(IlExpr e)
     {
-        return new IlNullableHasValue(e, IlType.Bool, origin);
+        return new IlNullableHasValue(e, IlType.Bool);
     }
 
-    public static IlExpr NullableValue(IlExpr e, IlPos? origin)
+    public static IlExpr NullableValue(IlExpr e)
     {
-        return new IlNullableValue(e, Underlying(e.Ty), origin);
+        return new IlNullableValue(e, Underlying(e.Ty));
     }
 
-    public static IlExpr NullableGetOrDefault(IlExpr e, IlExpr fallback, IlPos? origin)
+    public static IlExpr NullableGetOrDefault(IlExpr e, IlExpr fallback)
     {
-        return new IlNullableGetOrDefault(e, fallback, fallback.Ty ?? Underlying(e.Ty), origin);
+        return new IlNullableGetOrDefault(e, fallback, fallback.Ty ?? Underlying(e.Ty));
     }
 
-    public static IlExpr IsType(IlExpr e, IlType target, IlPos? origin)
+    public static IlExpr IsType(IlExpr e, IlType target)
     {
-        return new IlIsType(e, target, IlType.Bool, origin);
+        return new IlIsType(e, target, IlType.Bool);
     }
 
-    public static IlExpr RefCast(IlExpr value, IlType target, IlPos? origin)
+    public static IlExpr RefCast(IlExpr value, IlType target)
     {
-        return new IlRefCast(value, target, target, origin);
+        return new IlRefCast(value, target, target);
     }
 
-    public static IlExpr NumericConvert(IlExpr value, IlType target, bool unbox, IlPos? origin)
+    public static IlExpr NumericConvert(IlExpr value, IlType target, bool unbox)
     {
-        return new IlNumericConvert(value, target, unbox, target, origin);
+        return new IlNumericConvert(value, target, unbox, target);
     }
 
-    public static IlExpr Ternary(IlExpr cond, IlExpr whenTrue, IlExpr whenFalse, IlPos? origin)
+    public static IlExpr Ternary(IlExpr cond, IlExpr whenTrue, IlExpr whenFalse)
     {
         IlType? type = null;
         if (whenTrue.Ty != null && whenFalse.Ty != null && IlType.Same(whenTrue.Ty, whenFalse.Ty)) type = whenTrue.Ty;
         // null takes the type of the other arm
         else if (IlLiterals.IsNull(whenFalse)) type = whenTrue.Ty;
         else if (IlLiterals.IsNull(whenTrue)) type = whenFalse.Ty;
-        return new IlTernary(cond, whenTrue, whenFalse, type, origin);
+        return new IlTernary(cond, whenTrue, whenFalse, type);
     }
 
-    public static IlExpr Index(IlExpr recv, IlExpr index, IlPos? origin)
+    public static IlExpr Index(IlExpr recv, IlExpr index)
     {
-        return new IlIndex(recv, index, ElementType(recv.Ty), origin);
+        return new IlIndex(recv, index, ElementType(recv.Ty));
     }
 
     // The type of `recv[i]` for the collections whose element type is in their type
@@ -79,7 +79,7 @@ public static class IlTyping
     }
 
     // A lifted comparison is a bool. The other lifted operators give a `T?`, which is decided here when both operands are the same `T?`
-    public static IlExpr LiftedBin(IlLiftedOp op, IlExpr l, IlExpr r, IlPos? origin)
+    public static IlExpr LiftedBin(IlLiftedOp op, IlExpr l, IlExpr r)
     {
         IlType? type = null;
         switch (op)
@@ -100,15 +100,15 @@ public static class IlTyping
                 if (l.Ty != null && r.Ty != null && l.Ty.Kind == IlTypeKind.Nullable && IlType.Same(l.Ty, r.Ty)) type = l.Ty;
                 break;
         }
-        return new IlLiftedBin(op, l, r, type, origin);
+        return new IlLiftedBin(op, l, r, type);
     }
 
-    public static IlExpr LiftedUn(IlUnOp op, IlExpr e, IlPos? origin)
+    public static IlExpr LiftedUn(IlUnOp op, IlExpr e)
     {
         IlType? type = null;
         if (op == IlUnOp.ToFloat) type = NullableFloat;
         else if (e.Ty != null && e.Ty.Kind == IlTypeKind.Nullable) type = e.Ty;
-        return new IlLiftedUn(op, e, type, origin);
+        return new IlLiftedUn(op, e, type);
     }
 
     private static readonly IlType NullableFloat = IlType.Of1(IlTypeKind.Nullable, IlType.Float);

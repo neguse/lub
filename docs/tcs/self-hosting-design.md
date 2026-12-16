@@ -30,10 +30,10 @@ tcs の compiler は自前の型検査器を持ち、基準 6 を次の形で保
 ```text
 tcs/
   Compiler/            compiler (namespace Tcs)
-    Text.cs              ソース (Utf8Bytes)、行の表、診断
+    Text.cs              ソース (Utf8Bytes)、行の表、診断、parse の anchor の表 (FileAnchors: 宣言と top-level の文の先頭の token と signature の token。後ろの層が syntax を読まずに位置を今の parse で引く)
     BuiltinTable.cs      組み込みの runtime の操作の表 (BuiltinOp と、行ごとの引数の種類と Effect)。番号は VM の runtime 関数の番号 (gen-builtins.py が tcsvm_builtins.h と一緒に作る。古いとテスト tools.gen-builtins が落ちる)
     Lexer.cs             字句 (補間、verbatim、raw、raw の補間を含む)。file の token を並列の配列 (TokenList) に書く
-    Syntax.cs            構文木の定義 (family の interface と、種類ごとの record) と、parse した file (SyntaxFile: token、木、宣言の一覧、token の hash)。node は書かれたものだけを持ち、parser が作った後は誰も書かない
+    Syntax.cs            構文木の定義 (family の interface と、種類ごとの record) と、parse した file (SyntaxFile: token、木、宣言の一覧、anchor の表、token の hash)。node は書かれたものだけを持ち、parser が作った後は誰も書かない
     SyntaxNodes.cs       Syntax.cs から gen-syntaxnodes.py が作る: 子の列挙、node を報告する token、子の token が親の中にあることの検査 (古いとテスト tools.gen-syntaxnodes が落ちる)
     Parser.cs            再帰下降の parser
     Types.cs             型、symbol、定数。型は compile ごとの TypeTable が intern して作り、作った後は変えない
@@ -72,7 +72,7 @@ tcs/
     IlTypeCheck.cs       export した IL が IL の決まり (式と local の型、演算の operand の型、値が入る場所の型、参照を辿る受け手の null の検査) に合うことの検査
     IlOrderCheck.cs      export した IL が operand を評価する順に依らないことの検査: 文は operation を高々 1 つ、その値の全体として行い、operand は何もしない (il-spec §4)
     IlEntry.cs           program の entry (static void Main() を持つ class) を決める
-    IlExport.cs          tcs c と tcs vm への入力 (型ごとの metadata と本文の IL)
+    IlExport.cs          tcs c と tcs vm への入力 (型ごとの metadata と本文の IL、本文ごとのその compile の parse での置き場所 BodyPlace)
     Assemble.cs          program が持つ generic の閉じた instance (型と method の symbol) を、body の要約 (BodySummary.cs) だけを読んで lowering の前に全部作り、型引数ごとに形の無い使い方を断る
     Instantiate.cs       bound tree への型引数の substitution (断らない)
     EnumSort.cs          enum の名前の表を .NET と同じ順に並べる (ArraySortHelper の introsort の写し)
@@ -135,7 +135,7 @@ tests/tcs-backends/SelfHostC.cs  テストが C の backend を文字列で動�
 
 ### 5.4 束縛と検査
 
-- binder は body (method、constructor、accessor、top-level の文、field と property の初期値、parameter の default 値) ごとに、syntax から bound tree を直接作る。syntax の node には何も書かない。bound node は symbol と型を指し、syntax は指さない。位置は body の先頭からの byte 数 (`int Pos`) で持ち、IL を作るときに file、行、列にする
+- binder は body (method、constructor、accessor、top-level の文、field と property の初期値、parameter の default 値) ごとに、syntax から bound tree を直接作る。syntax の node には何も書かない。bound node は symbol と型を指し、syntax は指さない。位置は body の先頭の token からの token の数 (`int Pos`) で持ち、IL の文も同じ位置を持つ。file、行、列にするのは出力 (VM の行の表と --trace) を作るときで、export が body ごとに、その compile の parse での body の先頭 (`BodyPlace`) を持つ
   - 部品はそれぞれ 1 つの入口を持つ: lookup (`Lookup.cs`。名前が指しうる候補を全部返す)、overload 解決 (`Overloads.cs`。候補から 1 つを選ぶ。最良が 1 つに決まらなければ CS0121)、変換 (`Conversions.cs`)、代入の先 (`Lvalues.cs`)、constant folding (`Constants.cs`)、式の束縛 (`BindExpressions.cs` の `Synthesize` と `Check`)
   - 式は 2 つの向きで bind する。`Synthesize` は式が自分で持つ型を得る。`Check` は場所の型を渡し、その型へ暗黙に変換する (lambda、`null`、`default`、`new()` はその型から型を得る)。結果は bound の式、binder から見た型、定数ならその値である。定数の値は木の横に持ち、木は書かれた形のままである
   - bound node を持たない形 (binder が受理するが、どの backend も動かさない形) を含む body は bound tree を持たない。binder は body の文ごとに最初に断った形を、その位置と文と一緒に覚え、全部を bind した後に報告する。その文にどの出力も止める error (C# の error か、構文、宣言、検査の段が同じ形を断ったもの) があれば、それが理由なので報告しない。値でないもの (型、namespace、method group、型の決まっていない lambda) は binder の中だけの node で、値の位置に置こうとすると断られる

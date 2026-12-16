@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Tcs;
 
-// Copies of a node with its type or its position replaced (the records are immutable), and the child expressions of an expression
+// Copies of an expression with its type replaced (the records are immutable), and the child expressions of an expression
 public static class IlTyped
 {
     // The expression with its type set
@@ -51,71 +51,6 @@ public static class IlTyped
         if (e is IlCast nIlCast) return nIlCast with { Ty = ty };
         if (e is IlClone nIlClone) return nIlClone with { Ty = ty };
         return e;
-    }
-
-    // The expression with only its position replaced
-    public static IlExpr WithOrigin(IlExpr e, IlPos? origin)
-    {
-        if (e is IlLit nIlLit) return nIlLit with { Origin = origin };
-        if (e is IlVar nIlVar) return nIlVar with { Origin = origin };
-        if (e is IlField nIlField) return nIlField with { Origin = origin };
-        if (e is IlNonNull nIlNonNull) return nIlNonNull with { Origin = origin };
-        if (e is IlIndex nIlIndex) return nIlIndex with { Origin = origin };
-        if (e is IlLen nIlLen) return nIlLen with { Origin = origin };
-        if (e is IlBin nIlBin) return nIlBin with { Origin = origin };
-        if (e is IlUn nIlUn) return nIlUn with { Origin = origin };
-        if (e is IlTernary nIlTernary) return nIlTernary with { Origin = origin };
-        if (e is IlCall nIlCall) return nIlCall with { Origin = origin };
-        if (e is IlStaticField nIlStaticField) return nIlStaticField with { Origin = origin };
-        if (e is IlStaticCall nIlStaticCall) return nIlStaticCall with { Origin = origin };
-        if (e is IlHostCall nIlHostCall) return nIlHostCall with { Origin = origin };
-        if (e is IlHostValue nIlHostValue) return nIlHostValue with { Origin = origin };
-        if (e is IlDynCall nIlDynCall) return nIlDynCall with { Origin = origin };
-        if (e is IlInvoke nIlInvoke) return nIlInvoke with { Origin = origin };
-        if (e is IlNewObj nIlNewObj) return nIlNewObj with { Origin = origin };
-        if (e is IlNewList nIlNewList) return nIlNewList with { Origin = origin };
-        if (e is IlNewDict nIlNewDict) return nIlNewDict with { Origin = origin };
-        if (e is IlNewArray nIlNewArray) return nIlNewArray with { Origin = origin };
-        if (e is IlNewQueue nIlNewQueue) return nIlNewQueue with { Origin = origin };
-        if (e is IlNewHashSet nIlNewHashSet) return nIlNewHashSet with { Origin = origin };
-        if (e is IlNumericConvert nIlNumericConvert) return nIlNumericConvert with { Origin = origin };
-        if (e is IlRefCast nIlRefCast) return nIlRefCast with { Origin = origin };
-        if (e is IlIsType nIlIsType) return nIlIsType with { Origin = origin };
-        if (e is IlIsPrimType nIlIsPrimType) return nIlIsPrimType with { Origin = origin };
-        if (e is IlMakeClosure nIlMakeClosure) return nIlMakeClosure with { Origin = origin };
-        if (e is IlCellVar nIlCellVar) return nIlCellVar with { Origin = origin };
-        if (e is IlMethodGroup nIlMethodGroup) return nIlMethodGroup with { Origin = origin };
-        if (e is IlUpcast nIlUpcast) return nIlUpcast with { Origin = origin };
-        if (e is IlAs nIlAs) return nIlAs with { Origin = origin };
-        if (e is IlStructCopy nIlStructCopy) return nIlStructCopy with { Origin = origin };
-        if (e is IlByRef nIlByRef) return nIlByRef with { Origin = origin };
-        if (e is IlNullableWrap nIlNullableWrap) return nIlNullableWrap with { Origin = origin };
-        if (e is IlNullableHasValue nIlNullableHasValue) return nIlNullableHasValue with { Origin = origin };
-        if (e is IlNullableValue nIlNullableValue) return nIlNullableValue with { Origin = origin };
-        if (e is IlNullableGetOrDefault nIlNullableGetOrDefault) return nIlNullableGetOrDefault with { Origin = origin };
-        if (e is IlLiftedBin nIlLiftedBin) return nIlLiftedBin with { Origin = origin };
-        if (e is IlLiftedUn nIlLiftedUn) return nIlLiftedUn with { Origin = origin };
-        if (e is IlCast nIlCast) return nIlCast with { Origin = origin };
-        if (e is IlClone nIlClone) return nIlClone with { Origin = origin };
-        return e;
-    }
-
-    // The statement with only its position replaced
-    public static IlStat WithOrigin(IlStat s, IlPos? origin)
-    {
-        if (s is IlLocal nIlLocal) return nIlLocal with { Origin = origin };
-        if (s is IlCellLocal nIlCellLocal) return nIlCellLocal with { Origin = origin };
-        if (s is IlTemp nIlTemp) return nIlTemp with { Origin = origin };
-        if (s is IlAssign nIlAssign) return nIlAssign with { Origin = origin };
-        if (s is IlCallStat nIlCallStat) return nIlCallStat with { Origin = origin };
-        if (s is IlIf nIlIf) return nIlIf with { Origin = origin };
-        if (s is IlLoop nIlLoop) return nIlLoop with { Origin = origin };
-        if (s is IlReturn nIlReturn) return nIlReturn with { Origin = origin };
-        if (s is IlScope nIlScope) return nIlScope with { Origin = origin };
-        if (s is IlLabeled nIlLabeled) return nIlLabeled with { Origin = origin };
-        if (s is IlLeave nIlLeave) return nIlLeave with { Origin = origin };
-        if (s is IlCallOut nIlCallOut) return nIlCallOut with { Origin = origin };
-        return s;
     }
 
     // The child expressions of an expression, in the order of the record members (a pair gives its key and its value).

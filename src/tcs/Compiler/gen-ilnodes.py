@@ -1,8 +1,8 @@
 """Generates Compiler/IlNodes.cs from the records in Compiler/Il.cs.
-Writes the children of IL nodes (Children, Each), the text for diagnostics (Dump) in the order of the record members (excluding Origin),
+Writes the children of IL nodes (Children, Each), the text for diagnostics (Dump) in the order of the record members (excluding Pos),
 and the hash of a tree (IlHash).
 The Dump form is the same as the old C# version (IlDump.Node in tcsvm/Emitter, which wrote records via reflection).
-Also generates Compiler/IlTyped.cs: the copies of a node with its type (Ty) or its position (Origin) replaced, and the child expressions of an expression.
+Also generates Compiler/IlTyped.cs: the copies of an expression with its type (Ty) replaced, and the child expressions of an expression.
 Usage: python3 -I Compiler/gen-ilnodes.py (run it after changing the records in Il.cs)
        python3 -I Compiler/gen-ilnodes.py --check (writes nothing; fails when the generated files are not what Il.cs gives)"""
 import os
@@ -15,19 +15,16 @@ src = open(os.path.join(here, 'Il.cs'), encoding='utf-8').read()
 
 records = []
 exprs = []
-stats = []
 for m in re.finditer(r'^public record (\w+)\((.*)\)(?: : (\w+))?;', src, re.M):
     name, params = m.group(1), m.group(2)
     if m.group(3) == 'IlExpr':
         exprs.append(name)
-    if m.group(3) == 'IlStat':
-        stats.append(name)
     fields = []
     for p in [x.strip() for x in params.split(',') if x.strip()]:
         typ, fname = p.rsplit(' ', 1)
-        # Ty is not part of the text and is not a child.
+        # Ty and the position are not part of the text and are not children.
         # Captures (and the Cells a closure passes them from) follow from the body, so they are not part of the text either
-        if fname == 'Origin' or fname == 'Ty' or fname == 'Captures' or fname == 'Cells':
+        if fname == 'Pos' or fname == 'Ty' or fname == 'Captures' or fname == 'Cells':
             continue
         fields.append((typ, fname))
     records.append((name, fields))
@@ -109,7 +106,7 @@ lines.append('using TinySystem.Text;')
 lines.append('')
 lines.append('namespace Tcs;')
 lines.append('')
-lines.append('/// <summary>Child lists (Children) and diagnostic text (Dump) of IL nodes. Members follow the record declaration order (excluding Origin).')
+lines.append('/// <summary>Child lists (Children) and diagnostic text (Dump) of IL nodes. Members follow the record declaration order (excluding Pos).')
 lines.append('/// </summary>')
 lines.append('public static class IlNodes')
 lines.append('{')
@@ -255,7 +252,7 @@ lines.append('}')
 PART_CHILDREN = {'IlArm': 2}
 SCALAR = {
     'string': 'Str({})', 'int': '_h.Int({})', 'float': '_h.Float({})', 'bool': '_h.Int({} ? 1 : 0)',
-    'IlType': 'Type({})', 'IlType?': 'Type({})', 'EntityId': '_h.Hash({}.Hash)', 'IlLabel': 'Label({})', 'IlPos?': 'Pos({})',
+    'IlType': 'Type({})', 'IlType?': 'Type({})', 'EntityId': '_h.Hash({}.Hash)', 'IlLabel': 'Label({})',
     'List<string>': 'Strs({})', 'List<string?>': 'NullableStrs({})', 'List<IlCapture>': 'Captures({})',
     # The operation of a built-in call: its number in the table (BuiltinTable.cs), which the table's hash pins
     'BuiltinOp': '_h.Int((int){})',
@@ -269,6 +266,10 @@ for m in re.finditer(r'^public record (\w+)\((.*)\)(?: : (\w+))?;', src, re.M):
 # the others, so the hash of a function stays the same when a function value is written in front of the function value it is part of.
 # A hash of the content (IlHash(closures)) adds the content of the function the closure makes
 MEMBER_HASH = {('IlMakeClosure', 'Fn'): 'Closure({})'}
+# The position of a statement and of a lifted function is hashed only by a hash with positions
+for _name, _fields in all_fields.items():
+    if ('int', 'Pos') in _fields:
+        MEMBER_HASH[(_name, 'Pos')] = 'Pos({})'
 
 
 def il_hash_field(typ, value):
@@ -290,7 +291,7 @@ names = list(all_fields)
 lines.append('')
 lines.append('/// <summary>')
 lines.append('/// IL の木の hash。node ごとに record の番号と member を入れ、子は IlNodes.Each の順に続けて入れるので、hash が等しい 2 つの木は同じ木である。')
-lines.append('/// 型は形 (kind、宣言の identity、型の引数)、entity の参照は identity、label は木の中で初めて現れた順の番号、位置は body の先頭 (anchor) からの byte 数で入れる。')
+lines.append('/// 型は形 (kind、宣言の identity、型の引数)、entity の参照は identity、label は木の中で初めて現れた順の番号、位置は body の先頭の token からの token の数で入れる。')
 lines.append('/// closure (IlMakeClosure) は、作る関数の中での関数値の番号で入れる (関数値の identity の残りは、hash する関数の identity である)。')
 lines.append('/// 1 つの木は Tree で入れる。木を歩く pass は、歩くときに node ごとに Members を呼んでもよい (IlNodes.Each の順に歩くなら Tree と同じ hash になる)。')
 lines.append('/// </summary>')
@@ -299,7 +300,6 @@ lines.append('{')
 lines.append('    // The format of the hash: gen-ilnodes.py derives it from the records and from how it hashes them, so a change of either changes every hash')
 lines.append(f'    public const int Format = {FORMAT};')
 lines.append('    private readonly Hasher _h = new Hasher(Format);')
-lines.append('    private readonly int _anchor;')
 lines.append('    // Whether positions are hashed: a hash without them is the same when only the layout of the text changed')
 lines.append('    private readonly bool _positions;')
 lines.append('    private readonly Dictionary<IlLabel, int> _labels = new Dictionary<IlLabel, int>();')
@@ -308,17 +308,10 @@ lines.append('    private readonly System.Action<object> _tree;')
 lines.append('    // Of a hash of the content: the hash of the content of each function a closure makes')
 lines.append('    private readonly System.Func<EntityId, Hash128>? _closures;')
 lines.append('')
-lines.append('    /// <summary>anchor は body の先頭の byte offset。</summary>')
-lines.append('    public IlHash(int anchor)')
+lines.append('    /// <summary>positions なら文の位置 (body の先頭の token からの token の数) も入れる hash。</summary>')
+lines.append('    public IlHash(bool positions)')
 lines.append('    {')
-lines.append('        _anchor = anchor;')
-lines.append('        _positions = true;')
-lines.append('        _tree = x => Tree(x);')
-lines.append('    }')
-lines.append('')
-lines.append('    /// <summary>位置を入れない hash。</summary>')
-lines.append('    public IlHash()')
-lines.append('    {')
+lines.append('        _positions = positions;')
 lines.append('        _tree = x => Tree(x);')
 lines.append('    }')
 lines.append('')
@@ -390,10 +383,10 @@ lines.append('''
         if (_closures != null) _h.Hash(_closures(fn));
     }
 
-    // A position is where it is in the body; none is -1
-    private void Pos(IlPos? p)
+    // A position is where it is in the body (tokens after its first token); none is -1
+    private void Pos(int p)
     {
-        if (_positions) _h.Int(p != null ? p.Pos - _anchor : -1);
+        if (_positions) _h.Int(p);
     }
 
     private void Strs(List<string> items)
@@ -446,7 +439,7 @@ typed.append('using System.Collections.Generic;')
 typed.append('')
 typed.append('namespace Tcs;')
 typed.append('')
-typed.append('// Copies of a node with its type or its position replaced (the records are immutable), and the child expressions of an expression')
+typed.append('// Copies of an expression with its type replaced (the records are immutable), and the child expressions of an expression')
 typed.append('public static class IlTyped')
 typed.append('{')
 typed.append('    // The expression with its type set')
@@ -455,22 +448,6 @@ typed.append('    {')
 for name in exprs:
     typed.append(f'        if (e is {name} n{name}) return n{name} with {{ Ty = ty }};')
 typed.append('        return e;')
-typed.append('    }')
-typed.append('')
-typed.append('    // The expression with only its position replaced')
-typed.append('    public static IlExpr WithOrigin(IlExpr e, IlPos? origin)')
-typed.append('    {')
-for name in exprs:
-    typed.append(f'        if (e is {name} n{name}) return n{name} with {{ Origin = origin }};')
-typed.append('        return e;')
-typed.append('    }')
-typed.append('')
-typed.append('    // The statement with only its position replaced')
-typed.append('    public static IlStat WithOrigin(IlStat s, IlPos? origin)')
-typed.append('    {')
-for name in stats:
-    typed.append(f'        if (s is {name} n{name}) return n{name} with {{ Origin = origin }};')
-typed.append('        return s;')
 typed.append('    }')
 typed.append('')
 typed.append('    // The child expressions of an expression, in the order of the record members (a pair gives its key and its value).')

@@ -192,7 +192,7 @@ public enum AnchorKind
 {
     // Where nothing is written (a diagnostic about the program)
     None,
-    // Token Index of file File counted among its signature tokens, the tokens outside every body (SignatureTokens). Declare and the constants pass read
+    // Token Index of file File counted among its signature tokens, the tokens outside every body (FileAnchors). Declare and the constants pass read
     // signature tokens only, and what they give is kept while the signature tokens of every file are the same
     Signature,
     // The token the declaration position (File, Index, Part) is reported at (DeclPlaces.Pos of the DeclRef)
@@ -204,6 +204,72 @@ public enum AnchorKind
 }
 
 public readonly record struct Anchor(AnchorKind Kind, int File, int Index, int Part);
+
+// Where the anchors of one parse of a file are, as numbers read off the parse: the first token of each declaration (Site: the declaration Decls[Index]), of the
+// top-level statements (Statements), the tokens of the bodies, which the signature tokens are counted without (Signature), and where each token starts.
+// The parse makes it with the tree, so a layer after the binder finds a kept position in the parse of its compile without reading the syntax.
+// A declaration position (Declared) is not here: it is reported at the token of a node
+public sealed class FileAnchors
+{
+    public readonly SourceFile Source;
+    // Where each token starts (byte offsets in Source)
+    public readonly int[] Starts;
+    // The first token of each declaration, in the order of SyntaxFile.Decls
+    private readonly List<int> _decls;
+    // The first token of the top-level statements (-1: none)
+    private readonly int _statements;
+    // The first and last token of each body, in token order
+    private readonly List<int> _bodies;
+
+    public FileAnchors(SourceFile source, int[] starts, List<int> decls, int statements, List<int> bodies)
+    {
+        Source = source;
+        Starts = starts;
+        _decls = decls;
+        _statements = statements;
+        _bodies = bodies;
+    }
+
+    /// <summary>anchor a (Site、Statements、Signature) の token。ほかの種類は -1。</summary>
+    public int Token(Anchor a)
+    {
+        switch (a.Kind)
+        {
+            case AnchorKind.Site:
+                return _decls[a.Index];
+            case AnchorKind.Statements:
+                return _statements;
+            case AnchorKind.Signature:
+                return SignatureToken(a.Index);
+        }
+        return -1;
+    }
+
+    /// <summary>token が signature の token の何番目か。body の token は -1。</summary>
+    public int Ordinal(int token)
+    {
+        int before = 0;
+        for (int i = 0; i < _bodies.Count; i += 2)
+        {
+            if (_bodies[i] > token) break;
+            if (_bodies[i + 1] >= token) return -1;
+            before += _bodies[i + 1] - _bodies[i] + 1;
+        }
+        return token - before;
+    }
+
+    // The token that is the ordinal-th signature token
+    private int SignatureToken(int ordinal)
+    {
+        int token = ordinal;
+        for (int i = 0; i < _bodies.Count; i += 2)
+        {
+            if (_bodies[i] > token) break;
+            token += _bodies[i + 1] - _bodies[i] + 1;
+        }
+        return token;
+    }
+}
 
 // A diagnostic as a layer the session keeps reports it: Token tokens after the token of At, an anchor the compile that shows it finds in its own parse,
 // and Offset bytes into that token (Compilation.Shown)

@@ -575,23 +575,10 @@ public sealed class Session
     {
         var file = new List<int>();
         var pos = new List<int>();
-        var signatures = new Dictionary<int, SignatureTokens>();
         foreach (var u in uses)
         {
             file.Add(u.At.File);
-            int at;
-            if (u.At.Kind == AnchorKind.Signature)
-            {
-                SignatureTokens? sig;
-                if (!signatures.TryGetValue(u.At.File, out sig))
-                {
-                    sig = new SignatureTokens(c.Syntax[u.At.File]);
-                    signatures[u.At.File] = sig;
-                }
-                at = c.Syntax[u.At.File].Tokens.Start[sig.Token(u.At.Index) + u.Token] + u.Offset;
-            }
-            else at = c.Pos(u.At, u.Token, u.Offset);
-            pos.Add(at);
+            pos.Add(c.Pos(u.At, u.Token, u.Offset));
         }
         for (int i = 1; i < uses.Count; i++)
         {

@@ -33,9 +33,10 @@ public sealed class SymbolTable
 // It resolves what the symbol table and the kept layers hold (DeclRef, Anchor) against this parse, and holds nothing a compile reports (the session does: CompileReports)
 public sealed class Compilation : DeclPlaces
 {
-    // The files of the compile, in their order (the order of the diagnostics), and the syntax of each (same order)
+    // The files of the compile, in their order (the order of the diagnostics), the syntax of each, and where the anchors of each are in its parse (same order)
     public readonly List<SourceFile> Files = new List<SourceFile>();
     public readonly List<SyntaxFile> Syntax;
+    public readonly List<FileAnchors> Anchors = new List<FileAnchors>();
     public readonly SymbolTable Symbols;
     // Every type of the session is made once, here
     public readonly TypeTable Interner;
@@ -45,7 +46,11 @@ public sealed class Compilation : DeclPlaces
     public Compilation(List<SyntaxFile> syntax, SymbolTable symbols, TypeTable interner, Identity ids)
     {
         Syntax = syntax;
-        foreach (var f in syntax) Files.Add(f.Source);
+        foreach (var f in syntax)
+        {
+            Files.Add(f.Source);
+            Anchors.Add(f.Anchors);
+        }
         Symbols = symbols;
         Interner = interner;
         Ids = ids;
@@ -68,22 +73,10 @@ public sealed class Compilation : DeclPlaces
     // The token of the anchor a in this parse (-1: none)
     public int Token(Anchor a)
     {
-        switch (a.Kind)
-        {
-            case AnchorKind.Signature:
-                return new SignatureTokens(Syntax[a.File]).Token(a.Index);
-            case AnchorKind.Declared:
-                return SyntaxNodes.At(Node(new DeclRef(a.File, a.Index, a.Part)));
-            case AnchorKind.Site:
-                return Syntax[a.File].Decls[a.Index].First;
-            case AnchorKind.Statements:
-                return Syntax[a.File].Root.Statements![0].First;
-        }
-        return -1;
+        if (a.Kind == AnchorKind.None) return -1;
+        if (a.Kind == AnchorKind.Declared) return SyntaxNodes.At(Node(new DeclRef(a.File, a.Index, a.Part)));
+        return Anchors[a.File].Token(a);
     }
-
-    // Where the tokens of the file of the anchor a start in this parse: the position token tokens after a's token starts at Starts(a)[Token(a) + token]
-    public int[] Starts(Anchor a) => Syntax[a.File].Tokens.Start;
 
     // The byte offset in this parse of the position token tokens after the token of a and offset bytes into the token so reached (0: no anchor)
     public int Pos(Anchor a, int token, int offset) => a.Kind == AnchorKind.None ? 0 : Syntax[a.File].Tokens.Start[Token(a) + token] + offset;
@@ -182,9 +175,6 @@ public sealed class Reports
     private Anchor _site;
     private int _first;
     private int _last;
-    // The signature tokens of the last file a position was anchored at a signature token in
-    private SignatureTokens? _signatures;
-    private SyntaxFile? _signaturesOf;
 
     private Reports(Compilation c, Dictionary<int, Remarks>? ofLibraries)
     {
@@ -267,12 +257,7 @@ public sealed class Reports
             return _site;
         }
         tokens = 0;
-        if (_signaturesOf != file)
-        {
-            _signatures = new SignatureTokens(file);
-            _signaturesOf = file;
-        }
-        int ordinal = _signatures!.Ordinal(token);
+        int ordinal = file.Anchors.Ordinal(token);
         // A body token outside the site is no position a layer that the session keeps reports at
         if (ordinal < 0)
         {

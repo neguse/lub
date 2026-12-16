@@ -470,6 +470,8 @@ public sealed class SyntaxFile
     public readonly List<MemberSyntax> Decls = new List<MemberSyntax>();
     // Malformed text, and what the lexer's tables do not have (directives, the values of literals)
     public readonly List<Diagnostic> Diagnostics;
+    // Where the anchors of this parse are (the first token of each declaration and of the top-level statements, the signature tokens), with where each token starts
+    public readonly FileAnchors Anchors;
 
     public SyntaxFile(SourceFile source, TokenList tokens, CompilationUnitSyntax root, List<Diagnostic> diagnostics)
     {
@@ -478,6 +480,9 @@ public sealed class SyntaxFile
         Root = root;
         Diagnostics = diagnostics;
         AddDecls(root.Members);
+        var firsts = new List<int>();
+        foreach (var d in Decls) firsts.Add(d.First);
+        Anchors = new FileAnchors(source, tokens.Start, firsts, root.Statements != null && root.Statements.Count > 0 ? root.Statements[0].First : -1, BodyRanges());
     }
 
     private void AddDecls(List<MemberSyntax>? members)
@@ -711,8 +716,8 @@ public sealed class SyntaxFile
     }
 
     // The tokens of the bodies of the file (Bodies of every declaration, and the top-level statements), as first and last token of each, in token order.
-    // Every other token is a signature token (SignatureTokens)
-    public List<int> BodyRanges()
+    // Every other token is a signature token (FileAnchors)
+    private List<int> BodyRanges()
     {
         var bodies = new List<Syntax>();
         foreach (var d in Decls)
@@ -843,47 +848,6 @@ public sealed class SyntaxFile
             else return null;
         }
         return n;
-    }
-}
-
-// The signature tokens of one parse: the tokens outside every body, counted in order. While the signature text of a file is the same, its k-th signature token is
-// the same token in every parse of it, whatever its bodies are, so a position Declare reports is kept as a signature token (AnchorKind.Signature).
-// Made from a SyntaxFile on demand, and kept by whoever asks (the parse keeps nothing it computes after it is made)
-public sealed class SignatureTokens
-{
-    private readonly SyntaxFile _file;
-    // The first and last token of each body, in token order
-    private readonly List<int> _bodies;
-
-    public SignatureTokens(SyntaxFile file)
-    {
-        _file = file;
-        _bodies = file.BodyRanges();
-    }
-
-    /// <summary>token が signature の token の何番目か。body の token は -1。</summary>
-    public int Ordinal(int token)
-    {
-        int before = 0;
-        for (int i = 0; i < _bodies.Count; i += 2)
-        {
-            if (_bodies[i] > token) break;
-            if (_bodies[i + 1] >= token) return -1;
-            before += _bodies[i + 1] - _bodies[i] + 1;
-        }
-        return token - before;
-    }
-
-    // The token that is the ordinal-th signature token
-    public int Token(int ordinal)
-    {
-        int token = ordinal;
-        for (int i = 0; i < _bodies.Count; i += 2)
-        {
-            if (_bodies[i] > token) break;
-            token += _bodies[i + 1] - _bodies[i] + 1;
-        }
-        return token;
     }
 }
 

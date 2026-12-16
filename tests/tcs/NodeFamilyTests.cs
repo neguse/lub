@@ -6,13 +6,15 @@ namespace TinyCs.Tests;
 // the hash of a tree, the rewriter that keeps what it does not change, and the verifier of each stage.
 public class NodeFamilyTests
 {
-    // Same is F's text at another place of the file, Moved is F with other trivia between its tokens, and the bodies after it differ from F in one thing each
+    // Same is F's text at another place of the file, Moved is F with other trivia between its tokens, Shifted is F with parentheses that make no node,
+    // and the bodies after it differ from F in one thing each
     private const string Program = """
         public static class P
         {
             public static int F(int a) { int b = a + 1; if (b > 5) return b; return a * 2; }
             public static int Same(int a) { int b = a + 1; if (b > 5) return b; return a * 2; }
             public static int Moved(int a) { int b = a + 1;  if (b > 5) return b; return a * 2; }
+            public static int Shifted(int a) { int b = (a) + 1; if (b > 5) return b; return a * 2; }
             public static int Renamed(int a) { int c = a + 1; if (c > 5) return c; return a * 2; }
             public static int Constant(int a) { int b = a + 1; if (b > 6) return b; return a * 2; }
             public static int Operator(int a) { int b = a + 1; if (b >= 5) return b; return a * 2; }
@@ -268,23 +270,26 @@ public class NodeFamilyTests
         return result.Export!;
     }
 
-    private static Hash128 IlHashOf(ExportResult export, string name)
+    private static Hash128 IlHashOf(ExportResult export, string name, bool positions = true)
     {
         var m = export.Classes.Single(c => export.Labels.Name(c.Id) == "P").Methods.Single(x => export.Labels.ShortName(x.Id) == name);
-        // The anchor: where the first statement starts
-        var h = new IlHash(m.Body!.Stats[0].Origin!.Pos);
+        var h = new IlHash(positions);
         h.Tree(m.Body!);
         return h.Finish();
     }
 
+    // A position of the IL counts tokens from the first token of the body, as the bound tree's does: other trivia between the tokens gives the same IL,
+    // and a token more before a statement (the parentheses, which make no node) moves the statements after it
     [Fact]
     public void TheIlOfTheSameBodyAtAnotherPlace_HasTheSameHash_AndOfAnotherBody_AnotherOne()
     {
         var export = Exported(Program);
         Assert.Equal(IlHashOf(export, "F"), IlHashOf(export, "Same"));
+        Assert.Equal(IlHashOf(export, "F"), IlHashOf(export, "Moved"));
         Assert.NotEqual(IlHashOf(export, "F"), IlHashOf(export, "Renamed"));
         Assert.NotEqual(IlHashOf(export, "F"), IlHashOf(export, "Constant"));
         Assert.NotEqual(IlHashOf(export, "F"), IlHashOf(export, "Operator"));
-        Assert.NotEqual(IlHashOf(export, "F"), IlHashOf(export, "Moved"));
+        Assert.NotEqual(IlHashOf(export, "F"), IlHashOf(export, "Shifted"));
+        Assert.Equal(IlHashOf(export, "F", false), IlHashOf(export, "Shifted", false));
     }
 }
