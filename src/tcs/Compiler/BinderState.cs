@@ -332,9 +332,9 @@ public sealed class BinderState : TempSource, TypeFailures
         }
         if (held) RefuseRow(Refusal.Syntax("DoubleType (numbers are int and float)", Reason.Runtime), at);
     }
-    // Where the body being bound starts, in its file: the anchor the positions of its nodes are relative to (BoundPos).
-    // The body keeps where it starts as BodyStart bytes from BodyWhere (BoundBody.Where)
-    public int BodyPos;
+    // The first token of the body being bound, in its file: the token the positions of its nodes are counted from (BoundPos).
+    // The body keeps where it starts as BodyStart tokens after the token of BodyWhere (BoundBody.Where)
+    public int BodyToken;
     public Anchor BodyWhere;
     public int BodyStart;
     // The file of the syntax being bound: of the body, or of the declaration whose initial value or default value is being bound
@@ -419,8 +419,8 @@ public sealed class BinderState : TempSource, TypeFailures
 
     // ---- Positions ----
 
-    // The position of a syntax node of the body being bound, relative to its anchor
-    public int Pos(Syntax node) => File!.Pos(node) - BodyPos;
+    // The position of a syntax node of the body being bound: the token it is reported at, counted from the first token of the body
+    public int Pos(Syntax node) => SyntaxNodes.At(node) - BodyToken;
 
     // ---- Operands ----
 

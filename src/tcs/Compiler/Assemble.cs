@@ -321,7 +321,7 @@ public sealed class Assemble
         private readonly bool _substitutes;
         // The types substituted so far (Instantiator.Type)
         private Dictionary<TypeSym, TypeSym>? _substituted;
-        // Where the use being read is (relative to the anchor of the body)
+        // Where the use being read is (a position of the body: tokens from its first token)
         private int _at;
 
         public UnitUses(Assemble a, BoundBody body, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs)
@@ -450,9 +450,9 @@ public sealed class Instances : Closer
     // The closed generic methods made in each type, in the order they were made: members of the type that its declaration does not list
     private readonly Dictionary<TypeDeclSym, List<Symbol>> _madeIn = new Dictionary<TypeDeclSym, List<Symbol>>();
     private bool _frozen;
-    // The reference being read: an instance too deep is reported there (_offset bytes from _at)
+    // The reference being read: an instance too deep is reported there (_token tokens after the token of _at)
     private Anchor _at;
-    private int _offset;
+    private int _token;
 
     // Whether the program declares a generic type or method (a tuple is one of the library). When it does not, no body has anything to close
     public readonly bool Any;
@@ -490,17 +490,17 @@ public sealed class Instances : Closer
         _frozen = true;
     }
 
-    /// <summary>以後に作る instance が深すぎるときに error を出す位置 (読んでいる参照の位置: anchor at から offset)。</summary>
-    public void At(Anchor at, int offset)
+    // Where an error is reported when an instance made from here on is too deep: the reference being read, token tokens after the token of the anchor at
+    public void At(Anchor at, int token)
     {
         _at = at;
-        _offset = offset;
+        _token = token;
     }
 
     private void At(DeclRef d) => At(d.Where(), 0);
 
-    /// <summary>行 r が anchor at から offset の所で断る remark。</summary>
-    public static Remark Refused(Refusal r, Anchor at, int offset) => new Remark(r.Code, r.Message, true, r, at, offset);
+    // The remark of the row r refusing at the token token tokens after the token of the anchor at
+    public static Remark Refused(Refusal r, Anchor at, int token) => new Remark(r.Code, r.Message, true, r, at, token, 0);
 
     /// <summary>
     /// 型の入れ子の深さ: type argument を持たない型は 0、持つ型 (closed な instance、generic な型、List、配列、`T?`、delegate) は 1 + type argument の深さの最大。
@@ -537,7 +537,7 @@ public sealed class Instances : Closer
         }
         if (d + 1 <= Assemble.DepthLimit) return true;
         // Runtime: every instance is compiled, so the instances of a program must be finitely many
-        Report.Add(Refused(Refusal.Syntax("type arguments nested deeper than " + Assemble.DepthLimit + ": " + named, Reason.Runtime), _at, _offset));
+        Report.Add(Refused(Refusal.Syntax("type arguments nested deeper than " + Assemble.DepthLimit + ": " + named, Reason.Runtime), _at, _token));
         return false;
     }
 
@@ -748,13 +748,13 @@ public sealed class Instances : Closer
         var outer = open.Outer;
         // A type a member of the instance has is named where the member is declared
         var at = _at;
-        int offset = _offset;
+        int token = _token;
         At(open.Decl);
         var t = open.Close(id, name, outer != null ? outer.FullName + "." + name : open.Namespace != "" ? open.Namespace + "." + name : name, closedArgs, this);
         // The closed generic methods of the interfaces the type implements are made in it too
         int known = _interfaceMethods.Count;
         for (int k = 0; k < known; k++) Implement(t, _interfaceMethods[k]);
-        At(at, offset);
+        At(at, token);
         return t;
     }
 
@@ -794,7 +794,7 @@ public sealed class Instances : Closer
     public Symbol Member(Symbol m, TypeDeclSym owner, string name, List<TypeSym>? typeArgs, List<TypeSym>? methodArgs)
     {
         var at = _at;
-        int offset = _offset;
+        int token = _token;
         if (m.Owner != null && m.IsDeclared) At(m.Decl!.Value);
         var type = Apply(m.Type, typeArgs, methodArgs);
         var id = MemberId(m, owner, methodArgs);
@@ -817,7 +817,7 @@ public sealed class Instances : Closer
             }
         }
         var s = new Symbol(m, owner, name, type, id, parameters, methodArgs, constraints);
-        At(at, offset);
+        At(at, token);
         return s;
     }
 

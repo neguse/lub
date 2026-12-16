@@ -840,7 +840,8 @@ public sealed class IlExporter
         if (!Verified(BoundStage.Explicit, explicitForms, BoundStage.Ordered, ordered) || !OrderHolds("value semantics", explicitForms) || !CopiesHold(explicitForms)) return null;
         var functions = ClosureConversion.Convert(explicitForms, body.Lambdas.Count > 0);
         if (body.Lambdas.Count > 0 && !Lifted(functions, explicitForms)) return null;
-        return new IlGen(_il, _c.File(body.Where), _c.Pos(body.Where) + body.Start).Function(functions, fn, _lambdas);
+        var file = _c.File(body.Where);
+        return new IlGen(_il, file, file != null ? _c.Starts(body.Where) : null, file != null ? _c.Token(body.Where) + body.Start : 0).Function(functions, fn, _lambdas);
     }
 
     // Whether the functions closure conversion gave have the kinds of the stage Lifted and its exit form (ClosureConversion.Violation)

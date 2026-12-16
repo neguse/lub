@@ -14,9 +14,11 @@ public sealed class IlGen
     private readonly Dictionary<LocalSym, int> _tempReads = new Dictionary<LocalSym, int>();
     // The label of the IL that stands for each label of the tree
     private readonly Dictionary<BoundLabel, IlLabel> _ilLabels = new Dictionary<BoundLabel, IlLabel>();
-    // The file of the body and the anchor its positions are relative to, and the IL position made for each position of the tree
+    // The file of the body, where its tokens start in this compile's parse of it, the first token of the body (its positions count tokens from there),
+    // and the IL position made for each position of the tree
     private readonly SourceFile? _file;
-    private readonly int _anchor;
+    private readonly int[]? _starts;
+    private readonly int _first;
     private readonly Dictionary<int, IlPos> _positions = new Dictionary<int, IlPos>();
     // The IL types and the references of the compile
     private readonly IlNames _il;
@@ -27,21 +29,22 @@ public sealed class IlGen
         return _tempReads.TryGetValue(temp, out n) ? n : 0;
     }
 
-    public IlGen(IlNames il, SourceFile? file, int anchor)
+    public IlGen(IlNames il, SourceFile? file, int[]? starts, int first)
     {
         _il = il;
         _file = file;
-        _anchor = anchor;
+        _starts = starts;
+        _first = first;
     }
 
     // The IL position of a position of the tree: the file, the line and the column of the C# there (null for none).
     // The nodes made from one position share one IlPos: --trace takes the statements of one position for the parts of one statement
     private IlPos? At(int pos)
     {
-        if (pos == BoundPos.None || _file == null) return null;
+        if (pos == BoundPos.None || _file == null || _starts == null) return null;
         IlPos? p;
         if (_positions.TryGetValue(pos, out p)) return p;
-        int offset = _anchor + pos;
+        int offset = _starts[_first + pos];
         p = new IlPos(_file.Path, _file.LineOf(offset));
         p.Col = _file.ColumnOf(offset);
         p.Source = _file;

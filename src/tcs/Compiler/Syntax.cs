@@ -554,32 +554,64 @@ public sealed class SyntaxFile
         return h.Finish();
     }
 
-    /// <summary>
-    /// a と b の signature の text が同じか: 各宣言の signature の token (body と内側の宣言の外の token) と、その間の空白と comment が、宣言の順に同じ。
-    /// 宣言と宣言の間、宣言と body の間の空白は比べない。同じなら、宣言は同じ順に同じ数あり、signature の token の何番目かも、宣言の中の位置も同じである。
-    /// </summary>
-    public static bool SameSignatureText(SyntaxFile a, SyntaxFile b)
+    // Whether a and b have the same signatures as Declare and the constants pass read them: the same declarations in the same order, each with the same signature
+    // tokens (SameToken; a declaration's tokens without those of its bodies and of the declarations inside it), the same tokens outside every declaration and body
+    // (the using directives), and the same nullable context (which the constants pass reads). The trivia between the tokens is not compared, and a directive counts
+    // by the tokens it gives: #define and #if decide which tokens there are. When they are the same, the declarations are the same in number and order, and the
+    // ordinal of each signature token is the same
+    public static bool SameSignatures(SyntaxFile a, SyntaxFile b)
     {
-        if (a.Decls.Count != b.Decls.Count) return false;
+        if (a.Decls.Count != b.Decls.Count || a.NullableEnabled != b.NullableEnabled) return false;
         var ra = a.SignatureRuns();
         var rb = b.SignatureRuns();
         if (ra.Count != rb.Count) return false;
-        var ba = a.Source.Bytes;
-        var bb = b.Source.Bytes;
         for (int i = 0; i < ra.Count; i += 2)
         {
-            int n = ra[i + 1] - ra[i];
-            if (rb[i + 1] - rb[i] != n) return false;
-            for (int k = 0; k < n; k++)
+            // Where the runs of one declaration start
+            if (ra[i] < 0 || rb[i] < 0)
             {
-                if (ba[ra[i] + k] != bb[rb[i] + k]) return false;
+                if (ra[i] != rb[i]) return false;
+                continue;
             }
+            if (!SameTokens(a, ra[i], ra[i + 1], b, rb[i], rb[i + 1])) return false;
         }
         return true;
     }
 
-    // The text of the signatures, as the byte ranges (start, end) of the runs of signature tokens: those outside every declaration, then those of each declaration in Decls order.
-    // A run is the tokens between two parts the signature leaves out, from the start of its first token to the end of its last
+    // Whether the tokens first to last of a are the tokens bFirst to bLast of b, one for one (SameToken)
+    public static bool SameTokens(SyntaxFile a, int first, int last, SyntaxFile b, int bFirst, int bLast)
+    {
+        if (last - first != bLast - bFirst) return false;
+        for (int k = 0; k <= last - first; k++)
+        {
+            if (!a.SameToken(first + k, b, bFirst + k)) return false;
+        }
+        return true;
+    }
+
+    // Whether token i of this parse is token j of other as the parser gave it and the layers after it read it: its kind, its text, its bytes as written
+    // (a verbatim name's @), and whether it touches a next token the parser joins it with into one operator (Joins). What lies between tokens (whitespace,
+    // comments, directives, the branch of #if not taken) is not compared: it is no token
+    public bool SameToken(int i, SyntaxFile other, int j)
+    {
+        var t = Tokens;
+        var u = other.Tokens;
+        if (t.Kind[i] != u.Kind[j] || t.Text[i] != u.Text[j]) return false;
+        int start = t.Start[i];
+        int n = t.End[i] - start;
+        int otherStart = u.Start[j];
+        if (u.End[j] - otherStart != n) return false;
+        var a = Source.Bytes;
+        var b = other.Source.Bytes;
+        for (int k = 0; k < n; k++)
+        {
+            if (a[start + k] != b[otherStart + k]) return false;
+        }
+        return Joins(i) == other.Joins(j);
+    }
+
+    // The signature tokens, as runs (first and last token) of tokens with nothing the signature leaves out between them: those outside every declaration,
+    // then those of each declaration in Decls order, each declaration's after a (-1, -1)
     private List<int> SignatureRuns()
     {
         var runs = new List<int>();
@@ -622,8 +654,8 @@ public sealed class SyntaxFile
             {
                 if (start >= 0)
                 {
-                    runs.Add(Tokens.Start[start]);
-                    runs.Add(Tokens.End[i - 1]);
+                    runs.Add(start);
+                    runs.Add(i - 1);
                     start = -1;
                 }
                 i = sorted[k].Last + 1;
@@ -635,8 +667,8 @@ public sealed class SyntaxFile
         }
         if (start >= 0)
         {
-            runs.Add(Tokens.Start[start]);
-            runs.Add(Tokens.End[last]);
+            runs.Add(start);
+            runs.Add(last);
         }
     }
 
@@ -842,8 +874,8 @@ public sealed class SignatureTokens
         return token - before;
     }
 
-    /// <summary>ordinal 番目の signature の token の、file の中の byte の位置。</summary>
-    public int Start(int ordinal)
+    // The token that is the ordinal-th signature token
+    public int Token(int ordinal)
     {
         int token = ordinal;
         for (int i = 0; i < _bodies.Count; i += 2)
@@ -851,7 +883,7 @@ public sealed class SignatureTokens
             if (_bodies[i] > token) break;
             token += _bodies[i + 1] - _bodies[i] + 1;
         }
-        return _file.Tokens.Start[token];
+        return token;
     }
 }
 
