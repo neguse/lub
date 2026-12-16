@@ -498,13 +498,11 @@ public sealed class FunctionDef
     public int Print;
     // What the code refers to (docs/tcs/vm-design.md §9.3): an operand that names an entry of a table of the module (a function, a type, a static,
     // a field, a string constant, a selector, a runtime or host function, a --trace site) is the index of an import here, and so is the type of a register.
-    // An import is a kind (VImport) and the entry in the module's table (ModuleBuilder.Import); the module writes the identity of the entry, which the loader resolves.
-    // An import of a field or a static names one leaf inside it (ModuleBuilder.LeafImport; 0 for the other kinds).
-    // The imports are in the order the code first names them, and an operand holds the number of an import among the imports of its kind (KindCounts)
+    // An import is a kind (VImport) and the entry in the module's table (ModuleBuilder.Import), or for a field or a static the number of the pair of the entry and
+    // a leaf inside it (ModuleBuilder.LeafImport); the module writes the identity of the entry, which the loader resolves.
+    // The imports are in the order the code first names them, and an operand holds the number of an import among the imports of its kind
     public List<int> ImportKinds = new List<int>();
     public List<int> ImportEntries = new List<int>();
-    public List<int> ImportLeaves = new List<int>();
-    public List<int> KindCounts = new List<int>();
     // Its place in the module's table of functions
     public int Index;
     // The C# position last being compiled (the error location when the function could not be built)
@@ -514,7 +512,6 @@ public sealed class FunctionDef
     public FunctionDef(string name)
     {
         Name = name;
-        for (int k = 0; k < VImport.Kinds; k++) KindCounts.Add(0);
     }
 
 }

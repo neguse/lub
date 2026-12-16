@@ -171,10 +171,14 @@ public sealed class ModuleBuilder
     // One function is compiled at a time, so the function being compiled finds its own imports here
     private List<List<int>> _namedBy = new List<List<int>>();
     private List<List<int>> _namedAs = new List<List<int>>();
-    // For the kinds whose imports name a leaf (fields and statics), by entry and leaf: the number the pair stands for in _namedBy and _namedAs (+1; 0 for
-    // not yet), and how many pairs have a number
+    // For the kinds whose imports name a leaf (fields and statics), by entry and leaf: the number the pair stands for in _namedBy and _namedAs and in the
+    // imports (+1; 0 for not yet), and by that number the entry and the leaf
     private List<List<List<int>>> _leafIds = new List<List<List<int>>>();
-    private List<int> _leafCount = new List<int>();
+    private List<List<int>> _leafEntries = new List<List<int>>();
+    private List<List<int>> _leafLeaves = new List<List<int>>();
+    // How many imports of each kind the function being compiled has, and that function (its index + 1): an import's number counts only those of its kind
+    private List<int> _kindCounts = new List<int>();
+    private int _countsOf;
     private List<string> _tracedClasses = new List<string>();
     private Dictionary<string, bool> _tracedPaths = new Dictionary<string, bool>();
     private List<FunctionDef> _pending = new List<FunctionDef>();
@@ -205,7 +209,9 @@ public sealed class ModuleBuilder
             _namedBy.Add(new List<int>());
             _namedAs.Add(new List<int>());
             _leafIds.Add(new List<List<int>>());
-            _leafCount.Add(0);
+            _leafEntries.Add(new List<int>());
+            _leafLeaves.Add(new List<int>());
+            _kindCounts.Add(0);
         }
         _traces = traces;
         Fail = fail;
@@ -775,7 +781,7 @@ public sealed class ModuleBuilder
     // ---- Imports ----
 
     /// <summary>The import of function f that names the entry of a kind (docs/tcs/vm-design.md §9.3), added the first time f names it.</summary>
-    public int Import(FunctionDef f, int kind, int entry) => Named(f, kind, entry, entry, 0);
+    public int Import(FunctionDef f, int kind, int entry) => Named(f, kind, entry);
 
     /// <summary>The import of function f that names a leaf of a field (VImport.Field) or of a static (VImport.Static): each leaf of one is an import of
     /// its own, so an instruction holds no leaf. A type has at most 65536 leaves (the VM counts them in 16 bits), and a field instruction holds the
@@ -790,15 +796,17 @@ public sealed class ModuleBuilder
         while (of.Count <= leaf) of.Add(0);
         if (of[leaf] == 0)
         {
-            _leafCount[kind]++;
-            of[leaf] = _leafCount[kind];
+            _leafEntries[kind].Add(entry);
+            _leafLeaves[kind].Add(leaf);
+            of[leaf] = _leafEntries[kind].Count;
         }
-        return Named(f, kind, of[leaf] - 1, entry, leaf);
+        return Named(f, kind, of[leaf] - 1);
     }
 
-    // The import of f for what key stands for in a kind (the entry, or a leaf of the entry); f names each at most once. An import's number counts only
-    // the imports of its kind, so that the operands of one kind reach as many as their width holds whatever else the function names
-    private int Named(FunctionDef f, int kind, int key, int entry, int leaf)
+    // The import of f for what key stands for in a kind (the entry, or the number of a pair of an entry and a leaf); f names each at most once. An
+    // import's number counts only the imports of its kind, so that the operands of one kind reach as many as their width holds whatever else the function
+    // names. One function is compiled at a time, so the counts are those of the function being compiled
+    private int Named(FunctionDef f, int kind, int key)
     {
         var by = _namedBy[kind];
         var at = _namedAs[kind];
@@ -808,12 +816,16 @@ public sealed class ModuleBuilder
             at.Add(0);
         }
         if (by[key] == f.Index + 1) return at[key];
-        int i = f.KindCounts[kind];
+        if (_countsOf != f.Index + 1)
+        {
+            for (int k = 0; k < _kindCounts.Count; k++) _kindCounts[k] = 0;
+            _countsOf = f.Index + 1;
+        }
+        int i = _kindCounts[kind];
         if (i > ImportLimit(kind)) Fail.Limit(f.Name + ": more than " + (ImportLimit(kind) + 1) + " imports of one kind");
-        f.KindCounts[kind] = i + 1;
+        _kindCounts[kind] = i + 1;
         f.ImportKinds.Add(kind);
-        f.ImportEntries.Add(entry);
-        f.ImportLeaves.Add(leaf);
+        f.ImportEntries.Add(key);
         by[key] = f.Index + 1;
         at[key] = i;
         return i;
@@ -1195,9 +1207,11 @@ public sealed class ModuleBuilder
             {
                 int kind = f.ImportKinds[i];
                 int entry = f.ImportEntries[i];
+                bool leafKind = kind == VImport.Field || kind == VImport.Static;
+                if (leafKind) entry = _leafEntries[kind][f.ImportEntries[i]];
                 VBytes.U8(w, kind == VImport.Call && _calls[entry].Host ? VImport.Host : kind);
                 WriteKey(w, keys[kind][entry]);
-                if (kind == VImport.Field || kind == VImport.Static) VBytes.U16(w, f.ImportLeaves[i]);
+                if (leafKind) VBytes.U16(w, _leafLeaves[kind][f.ImportEntries[i]]);
             }
             foreach (var info in f.Regs) WriteInfo(w, info);
             foreach (var info in f.Rets) WriteInfo(w, info);
