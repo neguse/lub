@@ -8,9 +8,7 @@ namespace Tcs;
 // the text a backend writes for it is in Labels (the name of the entry, its owner, how C# shows a type).
 // The positions of the IL of a body count tokens from its first token: each entry that has a body has where that token is in the parse of this compile (BodyPlace)
 
-// A position of C#, as an output shows it: the file, the 1-based line and the 1-based column (UTF-8 bytes).
-// The statements of one body made from one position share one (BodyPlace.At): --trace takes the statements of one position for the parts of one statement
-// (it is a class, so == is identity)
+// A position of C#, as an output shows it: the file, the 1-based line and the 1-based column (UTF-8 bytes)
 public sealed class IlPos
 {
     public readonly string File;
@@ -26,15 +24,16 @@ public sealed class IlPos
 }
 
 // Where a body is in the parse of the compile that outputs it: its IL's positions (tokens after its first token) are the tokens of File from First on.
-// The export makes one for each body it outputs in each compile, so the IL of a body an edit moved is the same IL, placed in this parse
+// The export makes one for each body it outputs in each compile, so the IL of a body an edit moved is the same IL, placed in this parse.
+// Two statements of one body are made from one position when they have the same place and the same Pos (--trace takes them for the parts of one statement)
 public sealed class BodyPlace
 {
     public readonly SourceFile File;
     // Where each token of File starts in this parse, and the body's first token
     private readonly int[] _starts;
     private readonly int _first;
-    // The position made for each position of the IL
-    private readonly Dictionary<int, IlPos> _at = new Dictionary<int, IlPos>();
+    // The position made for each position of the IL asked for (made on the first ask): a line and a column are found once for each
+    private Dictionary<int, IlPos>? _at;
 
     public BodyPlace(SourceFile file, int[] starts, int first)
     {
@@ -43,10 +42,11 @@ public sealed class BodyPlace
         _first = first;
     }
 
-    /// <summary>IL の位置 pos (body の先頭の token からの token の数) の file、行、列。位置の無い文は null。同じ pos には同じ object を返す。</summary>
+    /// <summary>IL の位置 pos (body の先頭の token からの token の数) の file、行、列。位置の無い文は null。</summary>
     public IlPos? At(int pos)
     {
         if (pos == IlPositions.None) return null;
+        if (_at == null) _at = new Dictionary<int, IlPos>();
         IlPos? p;
         if (_at.TryGetValue(pos, out p)) return p;
         int offset = _starts[_first + pos];
@@ -1006,9 +1006,13 @@ public sealed class IlExporter
             _memo.Lost();
             return block;
         }
-        var lifted = new List<IlLifted>();
-        for (int i = lambdas; i < _lambdas.Count; i++) lifted.Add(_lambdas[i]);
-        _memo.Put(body, new LoweredUnit(fn, type, method, block, lifted, named));
+        List<IlLifted>? lifted = null;
+        for (int i = lambdas; i < _lambdas.Count; i++)
+        {
+            if (lifted == null) lifted = new List<IlLifted>();
+            lifted.Add(_lambdas[i]);
+        }
+        _memo.Put(body, new LoweredUnit(fn, type, method, block, lifted, named.Count > 0 ? named : null));
         return block;
     }
 
@@ -1027,7 +1031,7 @@ public sealed class IlExporter
         _il.Naming = named;
         var block = make();
         _il.Naming = null;
-        _memo.PutMade(new LoweredUnit(fn, null, null, block, new List<IlLifted>(), named));
+        _memo.PutMade(new LoweredUnit(fn, null, null, block, null, named.Count > 0 ? named : null));
         return block;
     }
 
@@ -1054,12 +1058,16 @@ public sealed class IlExporter
     // A kept unit, where lowering it would have put what it gives: its lifted functions after those made before it, and the equality members its IL names
     private void Take(LoweredUnit kept, BodyPlace? place)
     {
-        foreach (var f in kept.Lambdas)
+        if (kept.Lambdas != null)
         {
-            _lambdas.Add(f);
-            if (place != null) _lambdaPlaces[f.Id] = place;
-            if (kept.Checked) _checked.Add(f.Id);
+            foreach (var f in kept.Lambdas)
+            {
+                _lambdas.Add(f);
+                if (place != null) _lambdaPlaces[f.Id] = place;
+                if (kept.Checked) _checked.Add(f.Id);
+            }
         }
+        if (kept.Compared == null) return;
         foreach (var id in kept.Compared)
         {
             var t = Instances.TypeOf(id);

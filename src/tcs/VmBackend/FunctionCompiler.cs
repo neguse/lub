@@ -39,9 +39,9 @@ public sealed class FunctionCompiler
     private HashSet<int> _labelTargets = new HashSet<int>();
     private VType _returnType = VType.Void;
     private int _lastLine = -1;
-    // --trace: the previous statement and its position (in a statement sequence split from the same syntax, the line is recorded only at the first one)
+    // --trace: the previous statement and the place of its body (in a statement sequence split from the same syntax, the line is recorded only at the first one)
     private IlStat? _prevTraceStat;
-    private IlPos? _prevTraceOrigin;
+    private BodyPlace? _prevTracePlace;
     // Where the body being compiled is: its IL's positions count tokens from its first token (the initial values of fields a constructor runs have their own)
     private BodyPlace? _place;
 
@@ -769,11 +769,11 @@ public sealed class FunctionCompiler
     {
         var origin = At(s.Pos);
         var prev = _prevTraceStat;
-        var prevOrigin = _prevTraceOrigin;
+        var prevPlace = _prevTracePlace;
         _prevTraceStat = s;
-        _prevTraceOrigin = origin;
+        _prevTracePlace = _place;
         if (origin == null || !_m.IsTraced(origin.File)) return;
-        if (prev != null && prevOrigin == origin && (prev is IlLocal || prev is IlAssign || prev is IlCallStat || prev is IlCallOut)) return;
+        if (prev != null && prevPlace == _place && prev.Pos == s.Pos && (prev is IlLocal || prev is IlAssign || prev is IlCallStat || prev is IlCallOut)) return;
         EmitImm(Op.TRACE, _traceSelf, _m.Import(_f, VImport.TraceLine, _m.TraceLine(origin.File, origin.Line)));
     }
 

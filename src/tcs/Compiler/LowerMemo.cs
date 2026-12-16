@@ -12,15 +12,18 @@ public sealed class LoweredUnit
     public readonly EntityId? Type;
     public readonly EntityId? Method;
     public readonly IlBlock Block;
-    public readonly List<IlLifted> Lambdas;
-    public readonly List<EntityId> Compared;
+    // null for none
+    public readonly List<IlLifted>? Lambdas;
+    public readonly List<EntityId>? Compared;
     // The compile that last used it (LowerMemo.Begin)
     public int Used;
+    // The unit of the same body in another context (another instance), if any
+    public LoweredUnit? Next;
     // Whether the checks of the IL (IlTypeCheck, IlOrderCheck) found it right in a compile that used it: what they find of it is a function of its IL and the
     // symbol table, so they need not walk it again (ExportResult.Checked)
     public bool Checked;
 
-    public LoweredUnit(EntityId? fn, EntityId? type, EntityId? method, IlBlock block, List<IlLifted> lambdas, List<EntityId> compared)
+    public LoweredUnit(EntityId? fn, EntityId? type, EntityId? method, IlBlock block, List<IlLifted>? lambdas, List<EntityId>? compared)
     {
         Fn = fn;
         Type = type;
@@ -46,7 +49,8 @@ public sealed class LowerMemo
     // Whether the trees of the passes were checked against their stages (Session.VerifyStages): a unit kept without the checks is not one that passed them
     public readonly bool Verified;
     public readonly Labels Labels = new Labels();
-    private readonly Dictionary<BoundBody, List<LoweredUnit>> _units = new Dictionary<BoundBody, List<LoweredUnit>>();
+    // The units of each body, linked by Next
+    private readonly Dictionary<BoundBody, LoweredUnit> _units = new Dictionary<BoundBody, LoweredUnit>();
     // The functions the export makes itself, of no bound body (equality members, accessors of a field that implements a property of an interface, positional
     // constructors), by their identity: each is a function of its identity and the symbol table
     private readonly Dictionary<EntityId, LoweredUnit> _made = new Dictionary<EntityId, LoweredUnit>();
@@ -71,9 +75,9 @@ public sealed class LowerMemo
     /// <summary>body を fn の body として type と method の type argument で閉じた unit の、前に lowering したもの (無ければ null)。</summary>
     public LoweredUnit? Get(BoundBody body, EntityId? fn, EntityId? type, EntityId? method)
     {
-        List<LoweredUnit>? units;
-        if (!_units.TryGetValue(body, out units)) return null;
-        foreach (var u in units)
+        LoweredUnit? u;
+        if (!_units.TryGetValue(body, out u)) return null;
+        for (; u != null; u = u.Next)
         {
             if (!u.Of(fn, type, method)) continue;
             u.Used = _compile;
@@ -88,13 +92,9 @@ public sealed class LowerMemo
     {
         unit.Used = _compile;
         Lowered++;
-        List<LoweredUnit>? units;
-        if (!_units.TryGetValue(body, out units))
-        {
-            units = new List<LoweredUnit>();
-            _units[body] = units;
-        }
-        units.Add(unit);
+        LoweredUnit? first;
+        if (_units.TryGetValue(body, out first)) unit.Next = first;
+        _units[body] = unit;
     }
 
     /// <summary>export が自分で作る関数 fn の、前に作ったもの (無ければ null)。</summary>
@@ -121,7 +121,7 @@ public sealed class LowerMemo
     {
         foreach (var kv in _units)
         {
-            foreach (var u in kv.Value)
+            for (LoweredUnit? u = kv.Value; u != null; u = u.Next)
             {
                 if (u.Used == _compile) u.Checked = true;
             }
@@ -136,22 +136,34 @@ public sealed class LowerMemo
     public void Commit()
     {
         var bodies = new List<BoundBody>();
-        var kept = new List<List<LoweredUnit>>();
+        var kept = new List<LoweredUnit?>();
         foreach (var kv in _units)
         {
-            var used = new List<LoweredUnit>();
-            foreach (var u in kv.Value)
+            bool all = true;
+            for (LoweredUnit? u = kv.Value; u != null; u = u.Next)
             {
-                if (u.Used == _compile) used.Add(u);
+                if (u.Used != _compile) all = false;
             }
-            if (used.Count == kv.Value.Count) continue;
+            if (all) continue;
+            // The used units of the body, linked again in their order
+            LoweredUnit? first = null;
+            LoweredUnit? last = null;
+            for (LoweredUnit? u = kv.Value; u != null; u = u.Next)
+            {
+                if (u.Used != _compile) continue;
+                if (last == null) first = u;
+                else last.Next = u;
+                last = u;
+            }
+            if (last != null) last.Next = null;
             bodies.Add(kv.Key);
-            kept.Add(used);
+            kept.Add(first);
         }
         for (int i = 0; i < bodies.Count; i++)
         {
-            if (kept[i].Count == 0) _units.Remove(bodies[i]);
-            else _units[bodies[i]] = kept[i];
+            var first = kept[i];
+            if (first == null) _units.Remove(bodies[i]);
+            else _units[bodies[i]] = first;
         }
         var unused = new List<EntityId>();
         foreach (var kv in _made)
