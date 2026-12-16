@@ -95,7 +95,7 @@ static void test_mounts(const char *root) {
   FileProject project;
   FileError err;
   SDL_snprintf(path, sizeof(path), "%s/mounts/My.Game.csproj", root);
-  if (!csproj_mounts(path, &project, &err)) {
+  if (!csproj_mounts(NULL, path, &project, &err)) {
     SDL_Log("FAIL: mounts of %s: %s", path, err.text);
     failures++;
     return;
@@ -111,7 +111,7 @@ static void test_mounts(const char *root) {
   expect_str("the first prefix", project.mounts[0].prefix, "data");
   expect_str("the second prefix", project.mounts[1].prefix, "work");
   SDL_snprintf(path, sizeof(path), "%s/mounts/Bad.csproj", root);
-  if (csproj_mounts(path, &project, &err) ||
+  if (csproj_mounts(NULL, path, &project, &err) ||
       !SDL_strstr(err.text, "Kind=\"Home\"")) {
     SDL_Log("FAIL: a Kind lub does not know is taken: %s", err.text);
     failures++;

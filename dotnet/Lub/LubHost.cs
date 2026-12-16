@@ -29,6 +29,9 @@ internal static unsafe partial class LubNative
         public LubStr mounts;
         public LubStr project;
         public LubStr args;
+        public void* root_pack;
+        public nuint root_pack_size;
+        public LubStr game;
     }
 
     [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]

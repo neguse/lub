@@ -209,7 +209,8 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[]) {
     }
     // No host is made, so the mounts are set here (cs-lib: the pack)
     FileError err;
-    if (!files_mount(NULL, "", NULL, &err)) {
+    FileMounting none = {0};
+    if (!files_mount(&none, &err)) {
       SDL_Log("lub: %s", err.text);
       return SDL_APP_FAILURE;
     }

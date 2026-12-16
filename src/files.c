@@ -4,7 +4,9 @@
 #include <string.h>
 
 // The mounts of the app lub starts, and of an app another app opens (cs-lib)
-static FileMounts g_mounts, g_opened;
+static FileMounts g_mounts, g_opened, g_game;
+// The project directory of the game lub edit opens (g_game), "" for none
+static char g_game_dir[FILES_PATH_MAX];
 static int compare_entries(const void *a, const void *b);
 
 static bool is_absolute(const char *p) {
@@ -645,19 +647,15 @@ static FileMount *mount_put(FileMounts *mounts, const char *prefix,
   return m;
 }
 
-bool files_mount(const FileProject *project, const char *overrides,
-                 const char *state, FileError *err) {
-  static bool mounted;
-  if (mounted) {
-    SDL_strlcpy(err->text, "the mounts are set once", sizeof(err->text));
-    return false;
-  }
-  mounted = true;
-  Override given[FILES_MOUNTS_MAX];
-  int ngiven = 0;
-  if (!read_overrides(overrides, given, &ngiven, err))
-    return false;
-  FileMount *lib = &g_mounts.items[g_mounts.count++];
+// One app's mounts: cs-lib on the pack embedded in lub, then the mounts
+// project declares at the targets lub chooses for their kinds, then the
+// overrides: every one when all, else those of cs-lib and of the prefixes
+// project declares. A declared mount an override gives is not looked up, so
+// its default directory is not made
+static bool mount_app(FileMounts *out, const FileProject *project,
+                      const Override *given, int ngiven, bool all,
+                      const char *state, FileError *err) {
+  FileMount *lib = &out->items[out->count++];
   SDL_strlcpy(lib->prefix, "cs-lib", sizeof(lib->prefix));
   FileError pack_err;
   if (!files_pack(&lib->source, lub_cs_lib_pack, lub_cs_lib_pack_size,
@@ -669,14 +667,14 @@ bool files_mount(const FileProject *project, const char *overrides,
     const FileMountDecl *d = &project->mounts[i];
     size_t len = SDL_strlen(d->prefix);
     if (!prefix_ok(d->prefix, len) || SDL_strcmp(d->prefix, "cs-lib") == 0 ||
-        mount_find(&g_mounts, d->prefix)) {
+        mount_find(out, d->prefix)) {
       SDL_snprintf(err->text, sizeof(err->text),
                    "LubMount %s: the prefix is one segment of a path, given "
                    "once, and not cs-lib, ., .. or save",
                    d->prefix);
       return false;
     }
-    FileMount *m = mount_put(&g_mounts, d->prefix, err);
+    FileMount *m = mount_put(out, d->prefix, err);
     if (!m)
       return false;
     bool overridden = false;
@@ -690,19 +688,48 @@ bool files_mount(const FileProject *project, const char *overrides,
     }
   }
   for (int k = 0; k < ngiven; k++) {
-    FileMount *m = mount_put(&g_mounts, given[k].prefix, err);
+    if (!all && !mount_find(out, given[k].prefix))
+      continue;
+    FileMount *m = mount_put(out, given[k].prefix, err);
     if (!m)
       return false;
     files_host(&m->source, given[k].dir);
   }
+  return true;
+}
+
+bool files_mount(const FileMounting *m, FileError *err) {
+  static bool mounted;
+  if (mounted) {
+    SDL_strlcpy(err->text, "the mounts are set once", sizeof(err->text));
+    return false;
+  }
+  mounted = true;
+  Override given[FILES_MOUNTS_MAX];
+  int ngiven = 0;
+  if (!read_overrides(m->overrides, given, &ngiven, err) ||
+      !mount_app(&g_mounts, m->project, given, ngiven, true, m->state, err))
+    return false;
   g_opened.items[0] = g_mounts.items[0];
   g_opened.count = 1;
-  return true;
+  if (!m->game_dir)
+    return true;
+  files_normalize(m->game_dir, g_game_dir, sizeof(g_game_dir));
+  return mount_app(&g_game, m->game, given, ngiven, false, m->state, err);
 }
 
 void files_view(FileView *out, const char *dir, bool opened) {
   files_host(&out->root, dir);
-  out->mounts = opened ? &g_opened : &g_mounts;
+  char norm[FILES_PATH_MAX];
+  files_normalize(dir, norm, sizeof(norm));
+  out->mounts = !opened                                          ? &g_mounts
+                : g_game_dir[0] && !SDL_strcmp(norm, g_game_dir) ? &g_game
+                                                                 : &g_opened;
+}
+
+void files_view_pack(FileView *out, const FileSource *pack) {
+  out->root = *pack;
+  out->mounts = &g_mounts;
 }
 
 // ---- Resolution ----
@@ -810,7 +837,8 @@ bool files_view_path(const FileView *view, const char *real, char *out,
     }
   }
   size_t n = SDL_strlen(view->root.host.dir);
-  if ((!best || n > best_len) && holds(view->root.host.dir, norm, &rest)) {
+  if (view->root.ops == &host_ops && (!best || n > best_len) &&
+      holds(view->root.host.dir, norm, &rest)) {
     best = rest;
     best_prefix = NULL;
   }

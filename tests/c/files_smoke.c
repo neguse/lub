@@ -107,7 +107,9 @@ static void temporary(char *out, size_t cap) {
 // The process's mounts: cs-lib is the pack until --mount gives it a directory;
 // a declared mount goes to the directory lub chooses for its kind, unless
 // --mount gives its prefix one; --mount can give any prefix. The app lub
-// starts sees them all, an app another app opens sees cs-lib only
+// starts sees them all, an app another app opens sees cs-lib only, except the
+// game lub edit opens, which sees cs-lib, what it declares, and the --mount of
+// those prefixes
 static void test_mount(void) {
   FileError err;
   char state[512], cwd[512], want[1024], real[1024], tests[512];
@@ -119,14 +121,21 @@ static void test_mount(void) {
                           {"work", FILE_MOUNT_WORK_DIR},
                           {"given", FILE_MOUNT_APP_DATA}},
                          3};
-  expect("the mounts are set",
-         files_mount(&project, "cs-lib=tests/c\ngiven=tests/c\nmore=src\n",
-                     state, &err));
+  FileProject game = {
+      "game",
+      {{"userdata", FILE_MOUNT_APP_DATA}, {"given", FILE_MOUNT_APP_DATA}},
+      2};
+  char game_dir[512];
+  files_from_cwd("tests/vm", game_dir, sizeof(game_dir));
+  FileMounting m = {&project, "cs-lib=tests/c\ngiven=tests/c\nmore=src\n",
+                    state, game_dir, &game};
+  expect("the mounts are set", files_mount(&m, &err));
   expect("cs-lib has a real path",
          files_real_path(NULL, "cs-lib/files_smoke.c", real, sizeof(real)));
   files_from_cwd("tests/c/files_smoke.c", want, sizeof(want));
   expect_str("cs-lib/... is in the directory", real, want);
-  expect("the mounts are set once", !files_mount(NULL, "", NULL, &err));
+  FileMounting none = {0};
+  expect("the mounts are set once", !files_mount(&none, &err));
   expect("a relative path without a root fails",
          !files_real_path(NULL, "Game.cs", real, sizeof(real)));
 
@@ -194,10 +203,52 @@ static void test_mount(void) {
   expect("a file outside every directory of the view is not in it",
          !files_view_path(&opened, want[0] == '/' ? "/" : "C:/", view,
                           sizeof(view)));
-  SDL_snprintf(want, sizeof(want), "%s/appdata/files", state);
-  SDL_RemovePath(want);
-  SDL_snprintf(want, sizeof(want), "%s/appdata", state);
-  SDL_RemovePath(want);
+
+  // The game lub edit opens: what it declares, and the --mount of those
+  // prefixes and of cs-lib, not what the started app has
+  FileView edited;
+  files_view(&edited, game_dir, true);
+  files_real_path(&edited, "userdata/x.txt", real, sizeof(real));
+  SDL_snprintf(want, sizeof(want), "%s/appdata/game/x.txt", state);
+  expect_str("the game's AppData", real, want);
+  files_real_path(&edited, "given/files_smoke.c", real, sizeof(real));
+  files_from_cwd("tests/c/files_smoke.c", want, sizeof(want));
+  expect_str("--mount gives the game's declared prefix", real, want);
+  files_real_path(&edited, "cs-lib/files_smoke.c", real, sizeof(real));
+  expect_str("--mount gives the game cs-lib", real, want);
+  expect("the game has no mount of the started app's",
+         !files_mounted(&edited, "work/x") &&
+             !files_mounted(&edited, "more/x") &&
+             !files_mounted(&edited, "data/x"));
+  expect("the started app has no mount of the game's",
+         !files_mounted(&started, "userdata/x"));
+  expect("an app opened elsewhere has cs-lib only",
+         !files_mounted(&opened, "userdata/x") &&
+             !files_mounted(&opened, "given/x"));
+
+  // A root that is a pack: read from it, no real path, and no path of the
+  // machine maps into it
+  FileSource pack;
+  expect("the pack opens",
+         files_pack(&pack, lub_cs_lib_pack, lub_cs_lib_pack_size, &err));
+  FileView packed;
+  files_view_pack(&packed, &pack);
+  size_t len = 0;
+  char *stub = files_read(&packed, "lub_stub.cs", &len, &err);
+  expect("a file of the pack root reads", stub && len > 0);
+  files_free(stub);
+  expect("a file of the pack root has no real path",
+         !files_real_path(&packed, "lub_stub.cs", real, sizeof(real)));
+  SDL_snprintf(want, sizeof(want), "%s/CMakeLists.txt", cwd);
+  files_view_path(&packed, want, view, sizeof(view));
+  expect_str("the pack root's app has the started app's mounts", view,
+             "work/CMakeLists.txt");
+
+  const char *made[] = {"appdata/files", "appdata/game", "appdata"};
+  for (size_t i = 0; i < SDL_arraysize(made); i++) {
+    SDL_snprintf(want, sizeof(want), "%s/%s", state, made[i]);
+    SDL_RemovePath(want);
+  }
   SDL_RemovePath(state);
 }
 

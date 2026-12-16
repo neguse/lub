@@ -190,7 +190,8 @@ static bool mount_item(void *user, const char *tag, size_t len) {
   return false;
 }
 
-bool csproj_mounts(const char *csproj, FileProject *out, FileError *err) {
+bool csproj_mounts(const FileSource *source, const char *csproj,
+                   FileProject *out, FileError *err) {
   SDL_zerop(out);
   // The name of the app: the name of its project, lowercased
   const char *slash = SDL_strrchr(csproj, '/'), *bs = SDL_strrchr(csproj, '\\');
@@ -205,10 +206,12 @@ bool csproj_mounts(const char *csproj, FileProject *out, FileError *err) {
     out->app[i] = (char)SDL_tolower((unsigned char)base[i]);
   out->app[n] = '\0';
   size_t len = 0;
-  char *text = (char *)SDL_LoadFile(csproj, &len);
+  char *text = source ? source->ops->read(source, csproj, &len, err)
+                      : (char *)SDL_LoadFile(csproj, &len);
   if (!text) {
-    SDL_snprintf(err->text, sizeof(err->text), "cannot read %s: %s", csproj,
-                 SDL_GetError());
+    if (!source)
+      SDL_snprintf(err->text, sizeof(err->text), "cannot read %s: %s", csproj,
+                   SDL_GetError());
     return false;
   }
   MountsRead r = {csproj, out, err};
