@@ -296,15 +296,22 @@ public static class WebControl
         File.WriteAllText(Path.Combine(quitDir, "Game.cs"), QuitGame);
         var quitModule = Path.Combine(quitDir, "Game.tcsb");
         await run.MustTcs(["vm", Path.Combine(quitDir, "Game.cs"), "--ref", "cs-lib/lub_stub.cs", "--export", "Game.*", "-o", quitModule]);
-        var context = await Web.Context(run);
-
-        var first = await Script(run, context, bytes);
-        var second = await Script(run, context, bytes);
-        await Refused(run, context, bytes);
-        await Stopped(run, context, bytes);
-        await QuitInInit(run, context, Convert.ToBase64String(File.ReadAllBytes(quitModule)));
-        await ControlThrows(run, context, bytes);
-        await CallbackRate(run, context, bytes);
+        var context = await (await Web.Browser(run)).NewContextAsync();
+        Transcript first, second;
+        try
+        {
+            first = await Script(run, context, bytes);
+            second = await Script(run, context, bytes);
+            await Refused(run, context, bytes);
+            await Stopped(run, context, bytes);
+            await QuitInInit(run, context, Convert.ToBase64String(File.ReadAllBytes(quitModule)));
+            await ControlThrows(run, context, bytes);
+            await CallbackRate(run, context, bytes);
+        }
+        finally
+        {
+            await context.CloseAsync();
+        }
         run.Check(first.Lines.SequenceEqual(second.Lines), "two runs of the same commands wrote different lines:\n"
             + string.Join("\n", first.Lines) + "\n---\n" + string.Join("\n", second.Lines));
         foreach (var (name, png) in first.Captures)

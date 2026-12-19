@@ -36,7 +36,7 @@ const isAsset = (name: string) => !/\.(cs|csproj)$/.test(name);
 const isSource = (name: string) => name.endsWith(".cs");
 
 function sampleAssets(): string {
-  const root = resolve(__dirname, "../samples");
+  const root = resolve(import.meta.dirname, "../samples");
   const samples: Record<string, string[]> = {};
   const sources: Record<string, string[]> = {};
   const entries: Record<string, string> = {};
@@ -53,7 +53,7 @@ function sampleAssets(): string {
 
 // Files the entry page (index.html; lider/main.ts) places in MEMFS (paths from lider/): the game examples used as project templates.
 // lider itself is in the editor (wasm/edit/lub.{js,wasm}, lub_edit of the lub wasm build).
-const LIDER_ROOT = resolve(__dirname, "../lider");
+const LIDER_ROOT = resolve(import.meta.dirname, "../lider");
 const LIDER_TREE = ["samples/flappy/*.cs", "samples/empty/*.cs"];
 // The font the entry page gives a gist's game that has none (the game reads it by relative path), fetched only then
 const LIDER_FONT = "src/data/UDEVGothic-Regular.ttf";
@@ -87,10 +87,10 @@ export default defineConfig({
     rollupOptions: {
       // Bundles scripts per HTML entry (if not specified, only index.html is built)
       input: {
-        main: resolve(__dirname, "index.html"),
-        player: resolve(__dirname, "player.html"),
-        docs: resolve(__dirname, "docs.html"),
-        lider: resolve(__dirname, "lider.html"),
+        main: resolve(import.meta.dirname, "index.html"),
+        player: resolve(import.meta.dirname, "player.html"),
+        docs: resolve(import.meta.dirname, "docs.html"),
+        lider: resolve(import.meta.dirname, "lider.html"),
       },
     },
   },
@@ -137,10 +137,13 @@ export default defineConfig({
           res.setHeader("Content-Type", "application/json");
           res.end(sampleAssets());
         });
-        serveDir(base + "samples", resolve(__dirname, "../samples"));
-        serveDir(base + "cs-lib", resolve(__dirname, "../cs-lib"));
-        serveDir(base + "tcs-wasm", resolve(__dirname, "tcs-wasm-assets"));
-        serveDir(base + "wasm", resolve(__dirname, "../build/wasm"));
+        serveDir(base + "samples", resolve(import.meta.dirname, "../samples"));
+        serveDir(base + "cs-lib", resolve(import.meta.dirname, "../cs-lib"));
+        serveDir(
+          base + "tcs-wasm",
+          resolve(import.meta.dirname, "tcs-wasm-assets"),
+        );
+        serveDir(base + "wasm", resolve(import.meta.dirname, "../build/wasm"));
         // Files of the entry page are returned as they are (the same bytes as the build copy)
         function serveFiles(prefix: string, files: () => Map<string, string>) {
           server.middlewares.use(prefix, (req, res, next) => {
