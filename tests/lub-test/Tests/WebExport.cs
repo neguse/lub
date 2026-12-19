@@ -103,7 +103,7 @@ public static class WebExport
             }
             catch (Exception e) when (e is HttpListenerException or ObjectDisposedException or InvalidOperationException) { }
         });
-        var context = await Web.Context(run);
+        var context = await (await Web.Browser(run)).NewContextAsync();
         var page = await context.NewPageAsync();
         try
         {
@@ -146,7 +146,7 @@ public static class WebExport
         }
         finally
         {
-            await page.CloseAsync();
+            await context.CloseAsync();
             server.Stop();
         }
     }

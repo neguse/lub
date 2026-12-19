@@ -93,25 +93,11 @@ public static class Web
 
     private static readonly SemaphoreSlim Starting = new(1, 1);
     private static IBrowser? _browser;
-    private static IBrowserContext? _context;
     private static Dictionary<string, string>? _files;
 
-    /// <summary>One context for the tests on the player page: the pages share the HTTP cache (slang and the player wasm).</summary>
-    public static async Task<IBrowserContext> Context(Run run)
-    {
-        var browser = await Browser(run);
-        await Starting.WaitAsync();
-        try
-        {
-            return _context ??= await browser.NewContextAsync();
-        }
-        finally
-        {
-            Starting.Release();
-        }
-    }
-
-    /// <summary>One browser for all the web tests.</summary>
+    /// <summary>One browser for all the web tests. Each test opens a context of its own in it and closes it at the end.
+    /// The pages of one context share its HTTP cache, which is in memory and too small to hold the slang wasm.
+    /// A server that compresses the slang wasm sends it without a length, so the cache starts to store it and fails partway, and then every page but one of those reading it at the same time fails to load it.</summary>
     public static async Task<IBrowser> Browser(Run run)
     {
         await Starting.WaitAsync();
@@ -172,13 +158,20 @@ public static class Web
     {
         run.Check(run.Site.WebUrl != null, "give the address of the served site with --web-url (cd web && npm run preview)");
         await Prepare.CsTests(run);
-        var context = await Context(run);
         lock (Starting) _files ??= Files(run.Site);
         var failures = new List<string>();
-        foreach (var launch in launches)
+        var context = await (await Browser(run)).NewContextAsync();
+        try
         {
-            var errors = await Open(run, context, name, common, launch);
-            failures.AddRange(errors.Select(e => (launch.Label == "" ? "" : launch.Label + ": ") + e));
+            foreach (var launch in launches)
+            {
+                var errors = await Open(run, context, name, common, launch);
+                failures.AddRange(errors.Select(e => (launch.Label == "" ? "" : launch.Label + ": ") + e));
+            }
+        }
+        finally
+        {
+            await context.CloseAsync();
         }
         run.Check(failures.Count == 0, string.Join("; ", failures.Take(5)));
     }
