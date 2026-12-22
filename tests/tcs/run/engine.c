@@ -282,3 +282,25 @@ NATIVE(Toy_Canvas_Lines) {
   UNUSED;
   RESULT(int32_t) = lines;
 }
+
+// For the VM, which finds C by its name.
+#define ROW(name) {#name, name}
+extern const TcsExternal toy_externals[];
+extern const int32_t toy_external_count;
+const TcsExternal toy_externals[] = {
+    ROW(Toy_Engine_Reset),        ROW(Toy_Engine_Not),
+    ROW(Toy_Engine_NextByte),     ROW(Toy_Engine_NextInt),
+    ROW(Toy_Engine_NextLong),     ROW(Toy_Engine_HalfFloat),
+    ROW(Toy_Engine_HalfDouble),   ROW(Toy_Engine_Twice),
+    ROW(Toy_Engine_Other),        ROW(Toy_Engine_Moved),
+    ROW(Toy_Engine_NamedOrNull),  ROW(Toy_Engine_TextOrNull),
+    ROW(Toy_Engine_NumberOrNull), ROW(Toy_Engine_Turned),
+    ROW(Toy_Engine_Many),         ROW(Toy_Engine_Sum),
+    ROW(Toy_Engine_PutSum),       ROW(Toy_Engine_PutNamed),
+    ROW(Toy_Engine_Grown),        ROW(Toy_Engine_NewOrNull),
+    ROW(Toy_Engine_Apply),        ROW(Toy_Engine_Told),
+    ROW(Toy_Engine_Run),          ROW(Toy_Engine_Broken),
+    ROW(Toy_Engine_Runs),         ROW(Toy_Canvas_Draw),
+    ROW(Toy_Canvas_Lines),
+};
+const int32_t toy_external_count = sizeof toy_externals / sizeof *toy_externals;
