@@ -167,6 +167,14 @@ static class Program
         Console.WriteLine($"{zs.Select(z => $"{z}").Join(" ")} | {xs.Select(x => $"{x}").Join(" ")}");
         foreach (var x in xs) xs[1] = xs[1] + x;
         Console.WriteLine($"{xs[0]} {xs[1]}");
+        // The loop stays with the list that it began with.
+        List<int> walked = [];
+        foreach (var z in zs)
+        {
+            zs = [z];
+            walked.Add(z);
+        }
+        Console.WriteLine($"{walked.Count} {zs.Count} {zs[0]}");
     }
 
     static void Double(List<int> xs, int x)
