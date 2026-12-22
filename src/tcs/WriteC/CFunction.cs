@@ -330,10 +330,10 @@ class CFunction
             Set(x.Into, $"(TcsFunc *)(uintptr_t)&k{x.Function}.head");
             return;
         }
-        funcs.Add($"  {KeepsName(x.Function)} k{at};");
-        Say($"k{at}.code = {CWriter.CodeOf(Unit, x.Function, TypeOf(x.Into))};");
-        for (var i = 0; i < x.Keeps.Count; i++) Say($"k{at}.r{i} = {R(x.Keeps[i])};");
-        Set(x.Into, $"&k{at}.code.head");
+        funcs.Add($"  {KeepsName(x.Function)} func{at};");
+        Say($"func{at}.code = {CWriter.CodeOf(Unit, x.Function, TypeOf(x.Into))};");
+        for (var i = 0; i < x.Keeps.Count; i++) Say($"func{at}.r{i} = {R(x.Keeps[i])};");
+        Set(x.Into, $"&func{at}.code.head");
     }
 
     void WriteSwitch(SwitchOp x)
