@@ -924,10 +924,6 @@ static void go_on(TcsHeap *heap, void *context, void *into,
   (void)arguments;
   Vm *vm = vm_of(heap);
   run(vm, vm->pc + 1, vm->frame, LEAVE_OPERATION);
-  vm->depth = 0;
-  vm->pc = NULL;
-  vm->frame = NULL;
-  vm->top = vm->stack;
 }
 
 bool tcs_vm_go_on(TcsHeap *heap, TcsStep step) {
@@ -944,8 +940,8 @@ bool tcs_vm_go_on(TcsHeap *heap, TcsStep step) {
 
 // ---- Who called whom
 
-TcsPlace vm_place(const Program *program, const Spot *spot) {
-  const Home *home = &program->homes[spot->function];
+TcsPlace vm_place(const Program *program, int32_t function, const Spot *spot) {
+  const Home *home = &program->homes[function];
   if (home->file < 0)
     return (TcsPlace){.path = ""};
   const File *file = program->files[home->file];
@@ -966,54 +962,50 @@ TcsPlace vm_place(const Program *program, const Spot *spot) {
                     .column = start - first + 1};
 }
 
-Callers vm_first_caller(const Vm *vm) {
-  return (Callers){.vm = vm, .pc = vm->pc, .frame = vm->frame, .spot = -1};
+Callers vm_callers_of(const Vm *vm) {
+  return (Callers){.vm = vm, .pc = vm->pc, .next = vm->frame};
 }
 
-// The number of the Spot that the code is at.
-static int32_t spot_at(Callers *it, const Code *pc) {
-  // A function without code is not under way yet.
-  if (!pc || is_op(pc, WRITE_OPERATION))
-    return -1;
-  const Code *owner = pc;
+// Where the code is. A function without code is not under way yet.
+static void find_spot(Callers *it) {
+  it->spot = NULL;
+  if (!it->pc || is_op(it->pc, WRITE_OPERATION))
+    return;
+  const Code *owner = it->pc;
   while (!is_op(owner, OWNER_OPERATION))
     owner++;
-  it->written = ((const Function *)(uintptr_t)wide_of(owner))->written;
-  return it->written->spot_of[pc - it->written->code];
+  it->function = (const Function *)(uintptr_t)wide_of(owner);
+  const Written *written = it->function->written;
+  it->spot = &written->spots[written->spot_of[it->pc - written->code]];
 }
 
-bool vm_next_caller(Callers *it, const Spot **spot, char **frame) {
-  while (it->spot < 0) {
-    if (!it->frame)
+bool vm_next_caller(Callers *it) {
+  do {
+    if (!it->next)
       return false;
-    it->own = it->frame;
-    it->spot = spot_at(it, it->pc);
+    it->frame = it->next;
+    find_spot(it);
     const Frame *here = (const Frame *)(const void *)it->frame;
     it->pc = here->back;
-    it->frame = here->caller;
+    it->next = here->caller;
     // A call from C stands in between: its frame says where the program was,
     // and that is not behind a call.
     if (it->pc == &it->vm->leave[1]) {
-      const Frame *outer = (const Frame *)(const void *)it->frame;
+      const Frame *outer = (const Frame *)(const void *)it->next;
       it->pc = outer->back;
-      it->frame = outer->caller;
+      it->next = outer->caller;
     } else {
       it->pc--;
     }
-  }
-  *spot = &it->written->spots[it->spot];
-  it->spot = (*spot)->caller;
-  *frame = it->spot < 0 ? it->own : NULL;
+  } while (!it->spot);
   return true;
 }
 
 void vm_callers(TcsHeap *heap, TcsStop *stop) {
   Vm *vm = vm_of(heap);
   int32_t count = 0;
-  Callers all = vm_first_caller(vm);
-  const Spot *spot;
-  char *frame;
-  while (vm_next_caller(&all, &spot, &frame)) {
+  Callers all = vm_callers_of(vm);
+  while (vm_next_caller(&all)) {
     if (count == vm->caller_space) {
       int32_t space = count * 2 + 16;
       TcsCaller *callers =
@@ -1024,8 +1016,8 @@ void vm_callers(TcsHeap *heap, TcsStop *stop) {
       vm->caller_space = space;
     }
     vm->callers[count++] =
-        (TcsCaller){vm->program->routines[spot->function]->name,
-                    vm_place(vm->program, spot)};
+        (TcsCaller){vm->program->routines[all.function->number]->name,
+                    vm_place(vm->program, all.function->number, all.spot)};
   }
   stop->callers = vm->callers;
   stop->caller_count = count;

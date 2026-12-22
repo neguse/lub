@@ -67,3 +67,31 @@ static class Game
 Cave.Game.shape and 6 more: Cave.Four.A has another type, so it has its default value
 ----
 35 6 86 9 4
+==== a lambda stays as it was, and now it keeps one of its values
+static class Game
+{
+    static int One(Func<int, int> of) => of(4);
+    static int Two(Func<int, int, int> of) => of(3, 4);
+    static int Next()
+    {
+        // a is 3.
+        var sum = Two((a, b) => a * 10 + b);
+        return sum;
+    }
+    static void Main() => Console.WriteLine($"{Next()}");
+}
+----
+static class Game
+{
+    static int One(Func<int, int> of) => of(4);
+    static int Two(Func<int, int, int> of) => of(3, 4);
+    static int Next()
+    {
+        var a = 7;
+        return One(        b => a * 10 + b);
+    }
+    static void Main() => Console.WriteLine($"{Next()}");
+}
+----
+----
+74
