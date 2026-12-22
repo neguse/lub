@@ -3060,14 +3060,75 @@ static bool more_functions(Vm *vm, int32_t count) {
 
 static int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
 
-// Whether something that code names by its place is another one now.
-static bool has_other_places(const Program *was, const Program *now) {
+// Code names types by their numbers, and has their layout in it. Whether one of
+// the types is laid out as it was, so far as that does not come from the types
+// of its members.
+static bool has_same_layout(const Program *was, const Program *now, int32_t i) {
+  const TcsType *one = &was->base.types[i], *other = &now->base.types[i];
+  if (was->shapes[i] != now->shapes[i] || one->size != other->size ||
+      one->align != other->align || one->object_size != other->object_size ||
+      was->types->first_method[i] != now->types->first_method[i])
+    return false;
+  for (int32_t k = 0; k < one->member_count && one->kind != TCS_INTERFACE; k++)
+    if (one->members[k].offset != other->members[k].offset)
+      return false;
+  return true;
+}
+
+// Whether a value or an item of the type has something of another type in it.
+static bool holds_other(const Program *now, const bool *is_other, int32_t i) {
+  const TcsType *type = &now->base.types[i], *all = now->base.types;
+  if (type->kind == TCS_LIST)
+    return is_other[type->of - all];
+  if (type->kind != TCS_VALUE && type->kind != TCS_MAYBE &&
+      type->kind != TCS_UNION)
+    return false;
+  for (int32_t k = 0; k < type->member_count; k++)
+    if (is_other[type->members[k].type - all])
+      return true;
+  return false;
+}
+
+// The types on which no code can count any more. NULL without memory.
+static bool *other_types(const Program *was, const Program *now) {
+  int32_t before = was->base.type_count, count = now->base.type_count;
+  bool *is_other = calloc((size_t)(before > count ? before : count) + 1, 1);
+  if (!is_other || was->types == now->types)
+    return is_other;
+  for (int32_t i = 0; i < before; i++)
+    is_other[i] = i >= count || !has_same_layout(was, now, i);
+  // Until nothing changes, for a type can stand before those that it is made
+  // of.
+  for (bool is_done = false; !is_done;) {
+    is_done = true;
+    for (int32_t i = 0; i < before && i < count; i++)
+      if (!is_other[i] && holds_other(now, is_other, i)) {
+        is_other[i] = true;
+        is_done = false;
+      }
+  }
+  return is_other;
+}
+
+// Of the first registers and the result. The first ones are the parameters.
+static bool names_other(const Routine *routine, int32_t registers,
+                        const bool *is_other) {
+  for (int32_t i = 0; i < registers; i++)
+    if (is_other[routine->types[i]])
+      return true;
+  return is_other[routine->result];
+}
+
+// Whether something else that code names by its place is another one now.
+static bool has_other_places(const Program *was, const Program *now,
+                             const bool *is_other) {
   int32_t statics = least(was->base.static_count, now->base.static_count);
   int32_t externals = least(was->external_count, now->external_count);
   for (int32_t i = 0; i < statics; i++) {
-    const TcsStatic *one = &was->base.statics[i],
-                    *other = &now->base.statics[i];
-    if (one->offset != other->offset || one->type != other->type)
+    int32_t type = was->statics[i]->type;
+    // Code that uses a static has a register of its type.
+    if (was->base.statics[i].offset != now->base.statics[i].offset &&
+        type == now->statics[i]->type && !is_other[type])
       return true;
   }
   return externals > 0 &&
@@ -3086,17 +3147,32 @@ static bool counts_on_changed(const Vm *vm, const int32_t *others,
   return false;
 }
 
-// The types are the same, and all statics and externals that there were.
-static void forget_changed(Vm *vm, const Program *was, const Program *now) {
-  bool is_changed = false;
+// What is watched keeps the last values, and they need the types that there are
+// now.
+static void name_types_again(const Vm *vm, const Program *was,
+                             const Program *now) {
+  for (int32_t i = 0; i < vm->function_count; i++) {
+    const Written *written = function_at(vm, i)->written;
+    for (int32_t k = 0; written && k < written->site_count; k++) {
+      const TcsType **type = &written->sites[k].type;
+      *type = &now->base.types[*type - was->base.types];
+    }
+  }
+}
+
+static void forget_changed(Vm *vm, const Program *was, const Program *now,
+                           const bool *is_other) {
+  bool is_changed = false, all_same = was->types == now->types;
   for (int32_t i = 0; i < was->routine_count; i++) {
     const Routine *one = was->routines[i];
     const Routine *other = i < now->routine_count ? now->routines[i] : NULL;
-    if (one == other)
-      continue;
     Function *function = function_at(vm, i);
+    if (one == other &&
+        (all_same || !names_other(one, one->register_count, is_other)))
+      continue;
     // A Func can keep other values with the same parameters.
-    bool stays = other && has_same_form(one, other) && !function->is_lambda;
+    bool stays = other && has_same_form(one, other) && !function->is_lambda &&
+                 !names_other(one, one->parameter_count, is_other);
     function->change = stays ? OTHER_CODE : OTHER_FORM;
     is_changed = true;
     if (stays) {
@@ -3119,6 +3195,8 @@ static void forget_changed(Vm *vm, const Program *was, const Program *now) {
   }
   for (int32_t i = 0; is_changed && i < was->routine_count; i++)
     function_at(vm, i)->change = 0;
+  if (!all_same)
+    name_types_again(vm, was, now);
 }
 
 // What a class has for the methods of the interfaces is looked up when it is
@@ -3160,11 +3238,15 @@ bool vm_run_program(Vm *vm, const Program *now) {
   const Program *was = vm->program;
   if (!more_functions(vm, now->routine_count) || !more_methods(vm, now))
     return false;
-  if (was && was->types == now->types && !has_other_places(was, now))
-    forget_changed(vm, was, now);
+  // Only programs that Patches have made of the same one have the same numbers.
+  bool *is_other =
+      was && was->family == now->family ? other_types(was, now) : NULL;
+  if (is_other && !has_other_places(was, now, is_other))
+    forget_changed(vm, was, now, is_other);
   else
     for (int32_t i = 0; was && i < vm->function_count; i++)
       forget_function(function_at(vm, i));
+  free(is_other);
   vm->program = now;
   vm_forget_costs(vm);
   return true;
