@@ -158,15 +158,38 @@ static class Characters
     }
 }
 
-// C# knows that a Bat? is there and takes the T for a Bat. It is the same List.
+// C# follows a value from line to line, and takes the ? off the T where it knows that the value is there. So the call says the T, unless
+// something else says that the value may be missing.
 static class Known
 {
     static List<T> One<T>(T it) => [it];
-    static List<Bat?> A(List<int> all)
+    static List<T> Two<T>(T one, T other) => [one, other];
+    static List<T> Same<T>(List<T> all) => all;
+    static int Count<T>(T one, List<T> all) => all.Count;
+    static Bat? Find(Bat bat) => bat.Next;
+
+    static int Of(List<int> all, List<Bat?> some, Bat bat, bool isOpen)
     {
         Bat? one = new Bat { };
-        List<Bat?> found = all.Select(n => one);
-        return found.Count > 2 ? found : One(one);
+        int? number = 3;
+        List<List<Bat?>> lists = [One<Bat?>(one), all.Select<int, Bat?>(n => one)];
+        var a = One(Find(bat));
+        var b = One(some[0]);
+        var c = Two(null, one);
+        var d = Two(one, Find(bat));
+        var e = Same([one, .. some]);
+        var f = all.Select(n => Find(bat));
+        var g = One(isOpen ? one : Find(bat));
+        var h = One(number);
+        a.Add(null);
+        b.Add(null);
+        c.Add(null);
+        d.Add(null);
+        e.Add(null);
+        f.Add(null);
+        g.Add(null);
+        h.Add(null);
+        return Count(one, some) + Count(bat, [bat, one ?? bat]) + Count(Find(bat), [one, null]) + lists.Count;
     }
 }
 

@@ -9,11 +9,11 @@ parser = argparse.ArgumentParser()
 parser.add_argument('native', type=Path)
 args = parser.parse_args()
 root = Path(__file__).resolve().parent.parent
-libraries = {'liblub.so', 'libopenxr_loader.so.1', 'libSDL3.so.0', 'libslang-compiler.so.0.2026.8.1'}
+libraries = {'liblub.so', 'libopenxr_loader.so.1', 'libSDL3.so.0', 'libslang-compiler.so.0.2026.24.2'}
 if {path.name for path in args.native.glob('*.so*')} != libraries:
     parser.error('Native libraries differ from the set covered by the Frame notices')
-slang = args.native / 'libslang-compiler.so.0.2026.8.1'
-if hashlib.sha256(slang.read_bytes()).hexdigest() != '7fa43791e08f2f21bfdb6af45754022022a03c596b42a484fa63b92f1baa2cb5':
+slang = args.native / 'libslang-compiler.so.0.2026.24.2'
+if hashlib.sha256(slang.read_bytes()).hexdigest() != '31edb82d6dffde302b8b3b8887c8f64dd68271bac8bff9050490a5510a88dc67':
     parser.error('Slang binary differs from the ARM64 release covered by THIRD_PARTY_NOTICES.txt')
 
 sections = []

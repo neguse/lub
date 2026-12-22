@@ -144,7 +144,7 @@ class Names
             return first;
         }
         if (IsOfNet(name)) return Refused(heading.Name.At, $"{name} is a namespace of .NET; give the type another name");
-        var type = TypeOf(Table.Named(space, name), space);
+        var type = TypeOf(Table.Named(space, name, heading.Parameters.Count), space);
         spaces[space][name] = type.Number;
         type.Sources = [at];
         InOrder.Add(type);

@@ -3,9 +3,6 @@
 
 #include "slang-com-helper.h"
 
-#include <assert.h>
-#include <cstddef>
-
 namespace Slang
 {
 
@@ -59,7 +56,8 @@ public:
         : m_ptr(nullptr)
     {
     }
-    SLANG_FORCE_INLINE ComPtr(std::nullptr_t)
+    // decltype(nullptr) replaces std::nullptr_t to avoid a dependency on <cstddef>.
+    SLANG_FORCE_INLINE ComPtr(decltype(nullptr))
         : m_ptr(nullptr)
     {
     }
@@ -89,7 +87,7 @@ public:
     {
     }
 
-#ifdef SLANG_HAS_MOVE_SEMANTICS
+#if SLANG_HAS_MOVE_SEMANTICS
     /// Move Ctor
     SLANG_FORCE_INLINE ComPtr(ThisType&& rhs)
         : m_ptr(rhs.m_ptr)

@@ -353,6 +353,32 @@ static class Game
 ----
 again: Cave.Game.scene: Cave.Over was a record struct and is a class
 ----
+==== a type that has got a T is another type
+record struct Slot(int Count);
+static class Game
+{
+    static Slot slot = new Slot(3);
+    static int kept = 1;
+    static void Main()
+    {
+        slot = new Slot(5);
+        kept = 2;
+    }
+}
+----
+record struct One<T>(T It);
+record struct None();
+union Slot<T>(One<T>, None);
+static class Game
+{
+    static Slot<int> slot = new One<int>(4);
+    static int kept = 1;
+    static void Main() => Console.WriteLine($"{(slot is One<int> x ? x.It : 0)} {kept}");
+}
+----
+Cave.Game.slot: it has another type, so it has its initial value again
+----
+4 2
 ==== what was taken out of a container is not alive
 record struct Idle();
 record struct Over();
