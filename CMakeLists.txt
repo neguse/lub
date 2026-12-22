@@ -345,40 +345,38 @@ if(LUB_HAS_OPENXR)
   target_compile_definitions(lub_objs PUBLIC LUB_HAS_OPENXR=1)
   target_link_libraries(lub_objs PUBLIC OpenXR::openxr_loader)
 endif()
-# The programs that run a game: lub with the tcs VM player and lider, and a game made with tcs c. Without them only the shared library is built,
-# which .NET execution uses and which needs no tcs.
+# The programs that run a game. Without them only the shared library is built, which .NET execution uses and which needs no tcs.
 option(LUB_PLAYERS "Build the programs that run a game beside the shared library" OFF)
 if(LUB_PLAYERS)
-set(LUB_TCS_GAME "" CACHE FILEPATH "tcs2c game source")
-set(LUB_TCS_BINDING "" CACHE FILEPATH "lub-gen tcs binding")
-set(LUB_TCS_HOST "${CMAKE_CURRENT_SOURCE_DIR}/src/tcs_host.c" CACHE FILEPATH "tcs2c host entry point")
-if(LUB_TCS_GAME)
-  if(NOT LUB_TCS_BINDING)
-    message(FATAL_ERROR "LUB_TCS_BINDING is required with LUB_TCS_GAME")
-  endif()
+# A program that runs (src/player.h), the loop that runs it (src/run.h), and the functions of the engine that it calls
+set(LUB_PLAYER_SOURCES src/player.c src/run.c src/gen/lub_glue.c)
+# lub is a game made with `tcs c` when it gets the C of one, and else the player of lub, with the VM
+set(LUB_GAME_C "" CACHE FILEPATH "The C file that `tcs c` made of a game: lub is this game")
+if(LUB_GAME_C)
+  set(LUB_MAIN_SOURCES src/game_main.c ${LUB_PLAYER_SOURCES} "${LUB_GAME_C}")
   if(ANDROID)
     # libmain.so loaded by SDLActivity (scripts/build-android.sh)
-    add_library(lub SHARED "${LUB_TCS_HOST}")
+    add_library(lub SHARED ${LUB_MAIN_SOURCES})
     set_target_properties(lub PROPERTIES OUTPUT_NAME main)
   else()
-    add_executable(lub "${LUB_TCS_HOST}")
+    add_executable(lub ${LUB_MAIN_SOURCES})
   endif()
-  target_compile_definitions(lub PRIVATE
-    LUB_TCS_GAME="${LUB_TCS_GAME}" LUB_TCS_BINDING="${LUB_TCS_BINDING}")
-  target_compile_options(lub PRIVATE -ffp-contract=off -fwrapv -fexcess-precision=standard)
+  target_link_libraries(lub PRIVATE lub_objs tcs-runtime)
+  if(MSVC)
+    set_source_files_properties("${LUB_GAME_C}" PROPERTIES COMPILE_OPTIONS /fp:precise)
+  else()
+    # Every machine gives the same bits, as in tcs-runtime
+    set_source_files_properties("${LUB_GAME_C}" PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-fast-math")
+  endif()
 elseif(ANDROID)
-  message(FATAL_ERROR "The Android player runs a tcs2c game: set LUB_TCS_GAME and LUB_TCS_BINDING")
+  message(FATAL_ERROR "The Android player is a game made with tcs c: set LUB_GAME_C")
 elseif(NOT LUB_WASM)
   add_executable(lub src/main.c)
-endif()
-if(TARGET lub)
   target_link_libraries(lub PRIVATE lub_objs)
 endif()
-endif()
 
-if(LUB_PLAYERS)
-# tcs in the process (src/compiler.h): the C that tcs makes of its own source, and what it asks of the machine. A player that builds projects
-# links it. tcs on .NET (scripts/tcs.sh) turns src/tcs into C.
+# What builds a project: its files (src/project.h, src/watch.h), and tcs in the process (src/compiler.h), which is the C that tcs makes of its own
+# source. tcs on .NET (scripts/tcs.sh) makes it.
 set(LUB_HAS_COMPILER OFF)
 if(NOT ANDROID AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
   set(LUB_HAS_COMPILER ON)
@@ -402,9 +400,18 @@ if(LUB_HAS_COMPILER)
     DEPENDS ${TCS_SYSTEM_SOURCES} ${TCS_SOURCES} scripts/tcs.sh
     COMMENT "Turning tcs into C"
     VERBATIM)
-  add_library(lub_compiler STATIC src/compiler.c "${TCS_C}")
+  # The sources that tcs compiles with every game (src/project.c)
+  set(TCS_SYSTEM_PACK_C "${CMAKE_CURRENT_BINARY_DIR}/tcs_system_pack.c")
+  add_custom_command(OUTPUT "${TCS_SYSTEM_PACK_C}"
+    COMMAND "${CMAKE_COMMAND}" -DGLOB=*.cs -DEXCLUDE=^dotnet/ -DNAME=lub_tcs_system_pack -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tcs-system-pack
+      -DOUT=${TCS_SYSTEM_PACK_C} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src/tcs-system"
+    DEPENDS ${TCS_SYSTEM_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
+    COMMENT "Packing the standard library of TinyC#"
+    VERBATIM)
+  add_library(lub_compiler STATIC src/compiler.c "${TCS_C}" src/project.c src/watch.c "${TCS_SYSTEM_PACK_C}")
   target_include_directories(lub_compiler PRIVATE src)
-  target_link_libraries(lub_compiler PUBLIC tcs-runtime)
+  target_link_libraries(lub_compiler PUBLIC tcs-runtime SDL3::SDL3)
   # As in tcs-runtime: every machine gives the same bits
   if(MSVC)
     target_compile_options(lub_compiler PRIVATE /fp:precise)
@@ -415,29 +422,24 @@ if(LUB_HAS_COMPILER)
   endif()
 endif()
 
-# tcs VM player (src/vm_player.c): runs a .tcsb made by tcs vm on the tcs VM.
-# The VM is src/tcs-vm/CMakeLists.txt.
+# The player (include/lub/lub_player.h): runs a .tcsb, and a .csproj where the compiler is. A player with C of its own links the same library.
 add_subdirectory(src/tcs-vm)
 include(cmake/LubVmPlayer.cmake)
-# library: custom players (their own main with statically linked native extensions) link the same one (include/lub/lub_vm.h)
-# src/tcs_extension.c is the tcs compiler as a statically linked extension (lider, lub_editor below). The other players do not register it, so it is linked only into a player that does,
-# and that player links lub_compiler (on the web, explicitly).
-add_library(lub_vm_player STATIC src/vm_player.c src/tcs_extension.c)
+add_library(lub_vm_player STATIC ${LUB_PLAYER_SOURCES} src/launch.c src/module.c src/extension.c)
 target_link_libraries(lub_vm_player PUBLIC lub_objs tcs-vm)
 if(LUB_HAS_COMPILER)
-  # It builds a .csproj (src/vm_player.c, src/main.c)
-  target_sources(lub_vm_player PRIVATE src/tcs_worker.c src/vm_project.c)
+  target_sources(lub_vm_player PRIVATE src/live.c)
   target_link_libraries(lub_vm_player PUBLIC lub_compiler)
   target_compile_definitions(lub_vm_player PUBLIC LUB_HAS_COMPILER=1)
 endif()
-target_include_directories(lub_vm_player PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 # lider (lider/), the editor `lub edit` runs (src/vm_player.c), is part of the players that compile: the native lub, and on the web the editor lub_edit.
 # lub_editor carries it: a pack (cmake/Pack.cmake) of lider's module, made from lider/src and cs-lib with the .NET tcs as the tcs compiler above is,
 # its project (the mounts it declares) and its font; and jamo, the kana-kanji conversion it calls (Rust, built with cargo; src/jamo_extension.c).
 # lider's dictionary is not in the pack: jamo maps it from a file, and it is made from mozc, outside this build (lider/scripts/build-dict.sh).
 # The plain players (the web lub_vm, iOS, a game made with tcs c, .NET's liblub) do not carry lider.
-if((LUB_HAS_COMPILER AND NOT LUB_TCS_GAME) OR LUB_WASM)
+option(LUB_LIDER "Put lider into the players that compile" OFF)
+if(LUB_LIDER AND LUB_HAS_COMPILER AND NOT LUB_GAME_C)
   set(JAMO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/jamo")
   if(NOT EXISTS "${JAMO_ROOT}/Cargo.toml")
     message(FATAL_ERROR "third_party/jamo is missing. Run: git submodule update --init")
@@ -528,16 +530,17 @@ if((LUB_HAS_COMPILER AND NOT LUB_TCS_GAME) OR LUB_WASM)
 endif()
 
 if(LUB_WASM)
-  # Web tcs VM player (src/vm_main.c)
-  add_executable(lub_vm src/vm_main.c)
+  # The player of the web, and the one that compiles and has lider in it, in edit/lub.{js,wasm}. tcs calls itself for what is inside of what it
+  # reads, so its stack is larger
+  add_executable(lub_vm src/main.c)
   target_link_libraries(lub_vm PRIVATE lub_vm_player)
-  # The web editor: lub's main with lider (lub edit), in edit/lub.{js,wasm}. The tcs compiler recurses deeply, so its stack is larger
-  add_executable(lub_edit EXCLUDE_FROM_ALL src/main.c)
-  target_link_libraries(lub_edit PRIVATE lub_editor)
-  lub_vm_player_link_options(lub_edit "${CMAKE_CURRENT_BINARY_DIR}/edit")
-  target_link_options(lub_edit PRIVATE -sSTACK_SIZE=8388608)
-elseif(NOT LUB_TCS_GAME)
-  # Native lub runs games with the tcs VM player (src/main.c), and lider with lub edit where it compiles
+  if(TARGET lub_editor)
+    add_executable(lub_edit EXCLUDE_FROM_ALL src/main.c)
+    target_link_libraries(lub_edit PRIVATE lub_editor)
+    lub_vm_player_link_options(lub_edit "${CMAKE_CURRENT_BINARY_DIR}/edit")
+    target_link_options(lub_edit PRIVATE -sSTACK_SIZE=8388608)
+  endif()
+elseif(NOT LUB_GAME_C)
   target_link_libraries(lub PRIVATE lub_vm_player)
   if(TARGET lub_editor)
     target_link_libraries(lub PRIVATE lub_editor)
@@ -727,7 +730,9 @@ endif()
 
 if(LUB_HAS_COMPILER)
   add_executable(lub_compiler_smoke tests/c/compiler_smoke.c)
-  target_link_libraries(lub_compiler_smoke PRIVATE SDL3::SDL3 lub_compiler)
+  target_link_libraries(lub_compiler_smoke PRIVATE lub_compiler)
+  add_executable(lub_project_smoke tests/c/project_smoke.c src/files.c src/csproj.c src/path_util.c "${CS_LIB_PACK_C}")
+  target_link_libraries(lub_project_smoke PRIVATE lub_compiler)
 endif()
 # C-side smoke tests (native only).
 if(LUB_HAS_OPENXR)
@@ -740,6 +745,7 @@ if(NOT LUB_WASM)
   add_executable(lub_files_smoke
     tests/c/files_smoke.c
     src/files.c
+    src/path_util.c
     "${CS_LIB_PACK_C}"
   )
   target_link_libraries(lub_files_smoke PRIVATE SDL3::SDL3)

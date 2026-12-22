@@ -3,8 +3,7 @@
 // metrics. No caching, no resource handles — atlas management and layout
 // live outside the runtime core (lubx). All rasterization and tessellation
 // is CPU-side and deterministic across platforms. The C API is in
-// include/lub/lub_api.h (lub_font_*), and the tcs VM host functions are in
-// src/gen/vm_api_gen.c.
+// include/lub/lub_api.h (lub_font_*).
 #include "surfacenets.h"
 #include <stdbool.h>
 #include <stddef.h>

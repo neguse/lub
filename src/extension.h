@@ -1,0 +1,24 @@
+#pragma once
+// The C functions that a program under the VM can call: those of the engine, of
+// the extensions that are linked in, and of the libraries that lie beside the
+// *.ref.cs of a project (include/lub/lub_extension.h).
+#include "tcs-runtime/tcs.h"
+#include <stdbool.h>
+
+typedef struct Externals {
+  TcsExternal *items;
+  int32_t count;
+} Externals;
+
+// For every program from now on: the functions of an extension that is linked
+// in.
+void extension_link(const TcsExternal *items, int32_t count);
+// The same for a library, which stays loaded until lub ends. false after a line
+// that says why.
+bool extension_link_library(const char *path);
+
+// The engine and what is linked in. {0} is an empty table before it.
+void externals_begin(Externals *externals);
+// The library beside a X.ref.cs, when there is one.
+void externals_add_beside(Externals *externals, const char *reference);
+void externals_free(Externals *externals);

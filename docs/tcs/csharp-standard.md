@@ -32,7 +32,7 @@ C# 規格 (`third_party/csharpstandard`) の見出し全部に、TinyC# に入�
 | 6.2.1 General | 対象外 | 文法の章の案内 |
 | 6.2.2 Grammar notation | 対象外 | 文法の記法 |
 | 6.2.3 Lexical grammar | 対象外 | 字句の文法の読み方 |
-| 6.2.4 Syntactic grammar | 対象外 | 構文の文法の読み方 |
+| 6.2.4 Syntactic grammar | 対象外 | トークンの並びの文法の読み方 |
 | 6.2.5 Grammar ambiguities | 入る | `<` が 2 通りに読める所を C# と同じ決まりで読む [2.5](language.md#25-式) |
 | 6.3 Lexical analysis | 入る | [3](language.md#3-字句) |
 | 6.3.1 General | 対象外 | 字句の読み方の説明 |
