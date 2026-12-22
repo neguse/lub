@@ -67,10 +67,10 @@ class TestInSpace : IGame
                 Test.Check(lider.SpaceTagOf() == null, "the space tag is out without Alt");
                 // Recording the arrangement also writes the things placed in Space
                 lider.SaveArrangement("spaced");
-                var textOrNull = Io.LoadText($"{w.Root}/.lider/arrangements.txt").Text;
-                Test.Check(textOrNull is { } text && text.Contains("arrangement spaced\nspace game:saved\n") && text.Contains("window game:saved\n"), $"the file: {textOrNull ?? ""}");
-                List<Arrangement> read = textOrNull is { } t ? Arrangement.Read(t) : [];
-                Test.Check(read.Count == 1 && read[0].Space == "game:saved" && $"{read[0].Lines().Join("\n")}\n" == textOrNull, "reading the file back gave different lines");
+                var text = Test.FileText($"{w.Root}/.lider/arrangements.txt");
+                Test.Check(text.Contains("arrangement spaced\nspace game:saved\n") && text.Contains("window game:saved\n"), $"the file: {text}");
+                var read = Arrangement.Read(text);
+                Test.Check(read.Count == 1 && read[0].Space == "game:saved" && $"{read[0].Lines().Join("\n")}\n" == text, "reading the file back gave different lines");
                 w.SetMods(KeyMods.Alt);
                 break;
             case 3:

@@ -40,14 +40,12 @@ class TestInspectFit : IGame
         }
         if (frames < 23)
             return;
-        InspectRow? rowOrNull = null;
-        foreach (var r in tree.Rows)
-            if (r.Key == "Stage.ClearTicks")
-                rowOrNull = r;
-        Test.Check(rowOrNull is { } row && row.Text == "4980", "the inspector does not show Stage.ClearTicks = 4980");
-        if (Test.Failed)
+        if (tree.Rows.FirstOrNull(row => row.Key == "Stage.ClearTicks") is not { } ticks || ticks.Text != "4980")
+        {
+            Test.Check(false, "the inspector does not show Stage.ClearTicks = 4980");
             return;
-        var shown = (rowOrNull ?? throw new Exception("no row")).Shown.Count > 0 ? (rowOrNull ?? throw new Exception("no row")).Shown[0] : "";
+        }
+        var shown = ticks.Shown.Count > 0 ? ticks.Shown[0] : "";
         var head = shown.EndsWith("…") ? shown.Slice(0, shown.ByteCount() - "…".ByteCount()) : "";
         if (shown == "4980")
             whole = true;

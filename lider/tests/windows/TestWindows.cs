@@ -135,20 +135,20 @@ class TestWindows : IGame
 
         w.Arrange(null);
         var grab = new Grab { };
-        grab.Start(first, Position(first).X, 0);
-        grab.Move(Position(b).X + 0.01f, 0.2f);
+        grab.Start(first, LiderTest.PositionOf(first).X, 0);
+        grab.Move(LiderTest.PositionOf(b).X + 0.01f, 0.2f);
         w.Arrange(first);
         Test.Check(Order(w) == "Second Target Third", $"dragging over the neighbour's center did not reorder: {Order(w)}");
-        Test.Check(Position(first).Y == 0.2f, "the held window did not stay at the pointer");
+        Test.Check(LiderTest.PositionOf(first).Y == 0.2f, "the held window did not stay at the pointer");
         grab.Release();
         w.Arrange(null);
-        Test.Check(Position(first).Y == 0 && Position(b).X == 0, "the window did not settle in the row");
+        Test.Check(LiderTest.PositionOf(first).Y == 0 && LiderTest.PositionOf(b).X == 0, "the window did not settle in the row");
 
         w.FocusWindow = first;
-        var keep = Position(c).X;
+        var keep = LiderTest.PositionOf(c).X;
         w.Close(first);
         w.Arrange(null);
-        Test.Check(w.FocusWindow == c && Position(c).X < keep, "closing did not close the gap or focus the right neighbour");
+        Test.Check(w.FocusWindow == c && LiderTest.PositionOf(c).X < keep, "closing did not close the gap or focus the right neighbour");
         w.Close(c);
         Test.Check(w.FocusWindow == b, "closing the right end did not focus the left neighbour");
         w.Close(b);
@@ -172,8 +172,6 @@ class TestWindows : IGame
 
         w.FocusOn(target);
     }
-
-    static Vec3 Position(Window window) => window.Position ?? throw new Exception("the window is not placed");
 
     static string Order(Workspace w)
     {
