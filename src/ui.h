@@ -5,7 +5,7 @@
 // (g_backend), so a single integration works for all of sdlgpu / d3d12 / vulkan
 // / metal / webgpu.
 //
-// - ui_new_frame: call every frame before OnFrame (in host_api.c
+// - ui_new_frame: call every frame before Frame (in host_api.c
 //   lub_host_frame_begin). Feeds input to ImGui
 //   and calls NewFrame. For frames where the game does not use the UI, the next
 //   new_frame discards it with EndFrame.

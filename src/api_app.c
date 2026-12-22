@@ -16,25 +16,29 @@
 #include <stdlib.h>
 #include <string.h>
 
+typedef struct Depth {
+  BackendImage image;
+  int w, h;
+} Depth;
+
 typedef struct OpenApp {
   char key[LUB_KEY_MAX];
   char module[1024];
   char entry[256];
   // Same value for the lifetime of the entry (1-based serial number)
-  int32_t handle;
+  int32_t id;
   App *app;
   // Player state. Created on the first Step (NULL = not opened yet)
   void *player;
-  // Depth for the main pass. Recreated to match the target size
-  BackendImage depth;
-  int depth_w, depth_h;
-  // Depth for the eyes of StepInput.XrTargets
-  BackendImage xr_depth[2];
-  int xr_depth_w[2], xr_depth_h[2];
+  // Depth for the main pass and for the eyes of StepInput.Eyes
+  Depth depth, eye_depth[2];
   int64_t last_seen_frame;
+  // Another app has the key now: this one gets its last frame at the end of
+  // the frame of the opener
+  bool replaced;
 } OpenApp;
 
-// Kept copy of the state written by App.Save
+// What App.Save and StepInput.Keep wrote
 typedef struct StateSlot {
   int32_t slot;
   // State written by App.Save (NULL if none)
@@ -42,43 +46,121 @@ typedef struct StateSlot {
   size_t size;
   // Input written by StepInput.Keep (NULL if none)
   InputState *input;
+  LubInputEvent *events;
+  int32_t nevents;
 } StateSlot;
 
 struct OpenApps {
   OpenApp *e;
   int n, cap;
-  int32_t next_handle;
+  int32_t next_id;
   StateSlot *states;
   int nstates, capstates;
-  // Reason returned by Save / Load (valid until the next call)
-  char state_error[1024];
 };
+
+// Match the depth to the target size
+static bool depth_fit(Depth *depth, int w, int h) {
+  if (depth->image && depth->w == w && depth->h == h)
+    return true;
+  if (depth->image)
+    g_backend->destroy_image(depth->image);
+  ImageDesc id = {
+      .fmt = SGL_PF_DEPTH24_STENCIL8,
+      .w = w,
+      .h = h,
+      .filter = SGL_FILTER_NEAREST,
+      .render_target = true,
+  };
+  *depth = (Depth){g_backend->make_image(&id), w, h};
+  return depth->image != 0;
+}
+
+// One frame of the opened app, whose main target is set: Frame, and behind the
+// last one what App.Restart asked for. false when Frame did not run to its end.
+static bool open_app_frame(App *owner, OpenApp *o, float dt, bool closes) {
+  App *child = o->app;
+  bool ends = closes || child->quit_requested;
+  child->quitting = ends || child->restart_requested;
+  child->in_init = false;
+  child->stopped = false;
+  child->declare_epoch++;
+  ui_set_enabled(false);
+  pick_frame_begin(child);
+  if (!owner->host.apps->step(o->player, dt))
+    child->stopped = true;
+  bool ok = !child->stopped;
+  if (pass_state_in_pass(&child->pass))
+    pass_state_end(&child->pass);
+  // Redraw for Gfx.Pick while the main render target is still available
+  pick_frame_end(child);
+  child->nevents = 0;
+  app_frame_end(child);
+  child->ended = ends;
+  if (child->quitting && !ends) {
+    child->restart_requested = false;
+    child->in_init = true;
+    owner->host.apps->restart(o->player);
+  }
+  child->quitting = false;
+  ui_set_enabled(true);
+  return ok;
+}
+
+// The last frame of an app whose target is gone draws into an image of its
+// own, which nobody sees.
+static void open_app_last_frame(App *owner, OpenApp *o) {
+  App *child = o->app;
+  if (!o->player || child->ended || !child->main_w)
+    return;
+  ImageDesc id = {.fmt = child->main_fmt,
+                  .w = child->main_w,
+                  .h = child->main_h,
+                  .render_target = true};
+  child->main_color = g_backend->make_image(&id);
+  if (child->main_color && depth_fit(&o->depth, id.w, id.h)) {
+    child->main_depth = o->depth.image;
+    memset(&child->input, 0, sizeof(child->input));
+    open_app_frame(owner, o, (float)owner->proc->frame_dt, true);
+  }
+  if (child->main_color)
+    g_backend->destroy_image(child->main_color);
+  child->main_color = child->main_depth = 0;
+}
 
 static void open_app_close(App *owner, OpenApp *o) {
   if (o->player)
-    owner->app_hooks->close(o->player);
-  if (o->depth)
-    g_backend->destroy_image(o->depth);
+    owner->host.apps->close(o->player);
+  if (o->depth.image)
+    g_backend->destroy_image(o->depth.image);
   for (int i = 0; i < 2; ++i)
-    if (o->xr_depth[i])
-      g_backend->destroy_image(o->xr_depth[i]);
+    if (o->eye_depth[i].image)
+      g_backend->destroy_image(o->eye_depth[i].image);
   app_shutdown(o->app);
   free(o->app);
 }
 
-void lub_app_args(LubContext *ctx, const LubStr **out, int32_t *out_count) {
-  App *app = lub_api_app(ctx);
-  *out = app->args;
-  *out_count = app->nargs;
+void api_app_close_unused(App *app, bool all) {
+  struct OpenApps *s = app->open_apps;
+  int64_t keep = app->resource_sweep_after_frames;
+  for (int i = 0; s && i < s->n;) {
+    OpenApp *o = &s->e[i];
+    bool unused = keep > 0 && app->resource_frame - o->last_seen_frame > keep;
+    if (!all && !o->replaced && !unused) {
+      ++i;
+      continue;
+    }
+    open_app_last_frame(app, o);
+    open_app_close(app, o);
+    s->e[i] = s->e[--s->n];
+  }
 }
 
 LubStatus lub_app_use(LubContext *ctx, LubStr key, LubStr module, LubStr entry,
-                      LubHandle *out) {
+                      LubAppRef *out) {
   App *app = lub_api_app(ctx);
-  *out = 0;
   if (app->opened_by)
     return lub_api_fail(app, "app_use: an opened app cannot open another app");
-  if (!app->app_hooks)
+  if (!app->host.apps)
     return lub_api_fail(app, "app_use: this player cannot open an app");
   OpenApp want = {0};
   if (key.len <= 0 || !lub_str_copy(key, want.key, sizeof(want.key)))
@@ -107,15 +189,11 @@ LubStatus lub_app_use(LubContext *ctx, LubStr key, LubStr module, LubStr entry,
     return lub_api_fail(app, "app_use: out of memory");
   OpenApp *o = NULL;
   for (int i = 0; i < s->n; ++i)
-    if (strcmp(s->e[i].key, want.key) == 0)
+    if (!s->e[i].replaced && strcmp(s->e[i].key, want.key) == 0)
       o = &s->e[i];
   if (o && (strcmp(o->module, want.module) != 0 ||
             strcmp(o->entry, want.entry) != 0)) {
-    // A different app with the same key: close it and reopen it in the same
-    // slot
-    open_app_close(app, o);
-    *o = s->e[s->n - 1];
-    s->n--;
+    o->replaced = true;
     o = NULL;
   }
   if (!o) {
@@ -133,125 +211,63 @@ LubStatus lub_app_use(LubContext *ctx, LubStr key, LubStr module, LubStr entry,
       return lub_api_fail(app, "app_use: out of memory");
     }
     want.app->opened_by = app;
+    want.app->in_init = true;
+    want.app->readback_fixed_latency = app->proc->readback_fixed_latency;
     // The opened app's relative paths go to its own project, and of the mounts
     // it has cs-lib only
     char root[FILES_PATH_MAX];
     files_project_dir(want.module, root, sizeof(root));
     files_view(&want.app->view, root, true);
-    want.handle = ++s->next_handle;
+    want.id = ++s->next_id;
     o = &s->e[s->n++];
     *o = want;
   }
   o->last_seen_frame = app->resource_frame;
-  *out = o->handle;
+  out->id = o->id;
   return LUB_OK;
 }
 
-// Match the depth to the target size
-static bool depth_fit(BackendImage *depth, int *depth_w, int *depth_h, int w,
-                      int h) {
-  if (*depth && *depth_w == w && *depth_h == h)
-    return true;
-  if (*depth)
-    g_backend->destroy_image(*depth);
-  ImageDesc id = {
-      .fmt = SGL_PF_DEPTH24_STENCIL8,
-      .w = w,
-      .h = h,
-      .filter = SGL_FILTER_NEAREST,
-      .render_target = true,
-  };
-  *depth = g_backend->make_image(&id);
-  *depth_w = w;
-  *depth_h = h;
-  return *depth != 0;
-}
-
-// Validate the render targets in StepInput.XrTargets and make them the XR eyes
-// of the opened app
-static LubStatus open_app_xr(App *app, OpenApp *o, const LubStepInput *in) {
-  App *child = o->app;
-  if (in->xr_targets_count != 2 || in->xr_view_projections_count != 2)
-    return lub_api_fail(app, "app_step: XrTargets and XrViewProjections "
-                             "must have 2 items (left, right)");
-  for (int i = 0; i < 2; ++i) {
-    ResEntry *te = res_table_get_by_handle(&app->res, in->xr_targets[i]);
-    if (!te || te->kind != RES_TEXTURE || !te->u.tex.is_target ||
-        te->u.tex.fmt == SGL_PF_DEPTH16 ||
-        te->u.tex.fmt == SGL_PF_DEPTH24_STENCIL8 ||
-        te->u.tex.fmt == SGL_PF_DEPTH32F)
-      return lub_api_fail(app,
-                          "app_step: XrTargets[%d] must be a color "
-                          "texture declared with {target=true}",
-                          i + 1);
-    if (!depth_fit(&o->xr_depth[i], &o->xr_depth_w[i], &o->xr_depth_h[i],
-                   te->u.tex.w, te->u.tex.h_))
-      return lub_api_fail(app, "app_step: cannot create the depth target");
-    res_table_touch(te, app->resource_frame);
-    child->xr_color[i] = te->u.tex.h;
-    child->xr_depth[i] = o->xr_depth[i];
-    child->xr_fmt[i] = te->u.tex.fmt;
-    child->xr_w[i] = te->u.tex.w;
-    child->xr_h[i] = te->u.tex.h_;
-    memcpy(child->xr_vp[i], in->xr_view_projections[i], sizeof(float) * 16);
-  }
-  child->xr_given = true;
-  return LUB_OK;
-}
-
-// Match the depth of the main pass to the target size
-static bool open_app_depth(OpenApp *o, int w, int h) {
-  if (o->depth && o->depth_w == w && o->depth_h == h)
-    return true;
-  if (o->depth)
-    g_backend->destroy_image(o->depth);
-  ImageDesc id = {
-      .fmt = SGL_PF_DEPTH24_STENCIL8,
-      .w = w,
-      .h = h,
-      .filter = SGL_FILTER_NEAREST,
-      .render_target = true,
-  };
-  o->depth = g_backend->make_image(&id);
-  o->depth_w = w;
-  o->depth_h = h;
-  return o->depth != 0;
-}
-
-static OpenApp *open_app_find(App *app, LubHandle handle) {
+static OpenApp *open_app_find(App *app, LubAppRef ref) {
   struct OpenApps *s = app->open_apps;
   for (int i = 0; s && i < s->n; ++i)
-    if (s->e[i].handle == handle)
+    if (s->e[i].id == ref.id && !s->e[i].replaced)
       return &s->e[i];
   return NULL;
 }
 
-App *api_app_observed(App *app, LubHandle handle) {
-  if (!handle)
+App *api_app_observed(App *app, LubAppRef ref) {
+  if (!ref.id)
     return app;
-  OpenApp *o = open_app_find(app, handle);
+  OpenApp *o = open_app_find(app, ref);
   return o ? o->app : NULL;
 }
 
-// Load the module and call OnInit (if not done yet).
+static LubStatus closed(App *app, const char *function) {
+  return lub_api_fail(
+      app, "%s: the app is closed (declare it with App.Use every frame)",
+      function);
+}
+
+// Load the module and call Init (if not done yet).
 // The ImGui context belongs to the opener, so Ui.* in the opened app does
 // nothing
-static void open_app_player(App *app, OpenApp *o) {
+static bool open_app_player(App *app, OpenApp *o) {
   if (o->player)
-    return;
+    return true;
   ui_set_enabled(false);
-  o->player = app->app_hooks->open(app, o->app, o->module, o->entry);
+  o->player = app->host.apps->open(app, o->app, o->module, o->entry);
   ui_set_enabled(true);
+  return o->player != NULL;
 }
 
 static StateSlot *state_find(struct OpenApps *s, int32_t slot) {
-  for (int i = 0; i < s->nstates; ++i)
+  for (int i = 0; s && i < s->nstates; ++i)
     if (s->states[i].slot == slot)
       return &s->states[i];
   return NULL;
 }
 
-// Find the kept copy for the number, or create an empty one if there is none
+// Find the slot with the number, or create an empty one if there is none
 // (NULL if out of memory)
 static StateSlot *state_get(struct OpenApps *s, int32_t slot) {
   StateSlot *st = state_find(s, slot);
@@ -267,117 +283,154 @@ static StateSlot *state_get(struct OpenApps *s, int32_t slot) {
     s->capstates = cap;
   }
   st = &s->states[s->nstates++];
-  memset(st, 0, sizeof(*st));
-  st->slot = slot;
+  *st = (StateSlot){.slot = slot};
   return st;
 }
 
-// Input shown to the opened app: from the opener's input, the kinds that were
-// not selected are set to "nothing pressed"
-static void step_input(InputState *dst, const InputState *src,
-                       const LubStepInput *in) {
-  *dst = *src;
-  if (!in)
-    return;
-  if (in->has_keyboard && !in->keyboard) {
-    memset(dst->keys, 0, sizeof(dst->keys));
-    memset(dst->key_pressed, 0, sizeof(dst->key_pressed));
-    memset(dst->key_released, 0, sizeof(dst->key_released));
-  }
-  if (in->has_mouse && !in->mouse) {
-    dst->mouse_buttons = 0;
-    dst->mouse_pressed_mask = 0;
-    dst->mouse_released_mask = 0;
-    dst->mouse_rel_x = dst->mouse_rel_y = 0;
-    dst->mouse_wheel_x = dst->mouse_wheel_y = 0;
-  }
-  if (in->has_gamepad && !in->gamepad) {
-    memset(dst->pad_connected, 0, sizeof(dst->pad_connected));
-    memset(dst->pad_axes, 0, sizeof(dst->pad_axes));
-    memset(dst->pad_down, 0, sizeof(dst->pad_down));
-    memset(dst->pad_pressed, 0, sizeof(dst->pad_pressed));
-    memset(dst->pad_released, 0, sizeof(dst->pad_released));
-  }
-  if (in->has_mouse_x)
-    dst->mouse_x = in->mouse_x;
-  if (in->has_mouse_y)
-    dst->mouse_y = in->mouse_y;
+static void state_free(StateSlot *st) {
+  free(st->bytes);
+  free(st->input);
+  free(st->events);
 }
 
-LubStatus lub_app_step(LubContext *ctx, LubHandle handle, LubHandle target,
-                       float dt, const LubStepInput *input, bool *out) {
-  App *app = lub_api_app(ctx);
-  *out = false;
-  OpenApp *o = open_app_find(app, handle);
-  if (!o)
-    return lub_api_fail(app, "app_step: the app is closed (declare it with "
-                             "App.Use every frame)");
-  if (!app->proc->in_frame)
-    return lub_api_fail(app, "app_step: must be called inside OnFrame");
-  if (pass_state_in_pass(&app->pass))
-    return lub_api_fail(app, "app_step: must be called outside a pass");
-  ResEntry *te = res_table_get_by_handle(&app->res, target);
+static bool events_copy(LubInputEvent **to, const LubInputEvent *from,
+                        int32_t n) {
+  if (n == 0)
+    return true;
+  LubInputEvent *events =
+      (LubInputEvent *)realloc(*to, (size_t)n * sizeof(*events));
+  if (!events)
+    return false;
+  memcpy(events, from, (size_t)n * sizeof(*events));
+  *to = events;
+  return true;
+}
+
+// Input shown to the opened app: from the input of the opener or of a slot,
+// the kinds that were not selected are set to "nothing pressed"
+static void step_input(InputState *to, const InputState *from,
+                       const LubStepInput *in) {
+  *to = *from;
+  if (!in->keyboard) {
+    memset(to->keys, 0, sizeof(to->keys));
+    memset(to->key_pressed, 0, sizeof(to->key_pressed));
+    memset(to->key_released, 0, sizeof(to->key_released));
+  }
+  if (!in->mouse) {
+    to->mouse_buttons = 0;
+    to->mouse_pressed_mask = 0;
+    to->mouse_released_mask = 0;
+    to->mouse_rel_x = to->mouse_rel_y = 0;
+    to->mouse_wheel_x = to->mouse_wheel_y = 0;
+  }
+  if (!in->gamepad) {
+    memset(to->pad_connected, 0, sizeof(to->pad_connected));
+    memset(to->pad_axes, 0, sizeof(to->pad_axes));
+    memset(to->pad_down, 0, sizeof(to->pad_down));
+    memset(to->pad_pressed, 0, sizeof(to->pad_pressed));
+    memset(to->pad_released, 0, sizeof(to->pad_released));
+  }
+  if (in->has_mouse_at) {
+    to->mouse_x = in->mouse_at.x;
+    to->mouse_y = in->mouse_at.y;
+  }
+}
+
+// The color texture that the opened app draws into. NULL after an error that
+// starts with what
+static const ResEntry *step_target(App *app, LubTextureRef ref,
+                                   const char *what) {
+  ResEntry *te = res_table_get_by_handle(&app->res, ref.id);
   if (!te || te->kind != RES_TEXTURE || !te->u.tex.is_target ||
       te->u.tex.fmt == SGL_PF_DEPTH16 ||
       te->u.tex.fmt == SGL_PF_DEPTH24_STENCIL8 ||
-      te->u.tex.fmt == SGL_PF_DEPTH32F)
-    return lub_api_fail(app, "app_step: target must be a color texture "
-                             "declared with {target=true}");
-  if (!open_app_depth(o, te->u.tex.w, te->u.tex.h_))
-    return lub_api_fail(app, "app_step: cannot create the depth target");
+      te->u.tex.fmt == SGL_PF_DEPTH32F) {
+    lub_api_fail(app,
+                 "app_step: %s must be a color texture declared with Target = "
+                 "true",
+                 what);
+    return NULL;
+  }
   res_table_touch(te, app->resource_frame);
+  return te;
+}
+
+LubStatus lub_app_step(LubContext *ctx, LubAppRef ref, LubTextureRef target,
+                       float dt, const LubStepInput *input, bool *out) {
+  App *app = lub_api_app(ctx);
+  OpenApp *o = open_app_find(app, ref);
+  if (!o)
+    return closed(app, "app_step");
+  if (!app->proc->in_frame)
+    return lub_api_fail(app, "app_step: must be called inside Frame");
+  if (pass_state_in_pass(&app->pass))
+    return lub_api_fail(app, "app_step: must be called outside a pass");
+  const ResEntry *te = step_target(app, target, "target");
+  if (!te)
+    return LUB_ERROR;
+  if (!depth_fit(&o->depth, te->u.tex.w, te->u.tex.h_))
+    return lub_api_fail(app, "app_step: cannot create the depth target");
   o->last_seen_frame = app->resource_frame;
 
   App *child = o->app;
-  child->main_color = te->u.tex.h;
-  child->main_depth = o->depth;
-  child->main_fmt = te->u.tex.fmt;
-  child->main_w = te->u.tex.w;
-  child->main_h = te->u.tex.h_;
   const InputState *shown = &app->input;
-  if (input && input->has_replay) {
-    StateSlot *st = state_find(app->open_apps, input->replay);
+  const LubInputEvent *events = input->events;
+  int32_t nevents = input->events_count;
+  if (input->has_replay) {
+    const StateSlot *st = state_find(app->open_apps, input->replay);
     if (!st || !st->input)
       return lub_api_fail(app, "app_step: slot %d has no input to replay",
                           (int)input->replay);
     shown = st->input;
+    events = st->events;
+    nevents = st->nevents;
+  }
+  child->xr_hidden = !input->xr;
+  child->xr_given = input->xr && input->eyes_count > 0;
+  if (child->xr_given && input->eyes_count != 2)
+    return lub_api_fail(app, "app_step: Eyes must have 2 items (left, right)");
+  for (int i = 0; child->xr_given && i < 2; ++i) {
+    const ResEntry *eye = step_target(app, input->eyes[i].target,
+                                      i ? "Eyes[1].Target" : "Eyes[0].Target");
+    if (!eye)
+      return LUB_ERROR;
+    if (!depth_fit(&o->eye_depth[i], eye->u.tex.w, eye->u.tex.h_))
+      return lub_api_fail(app, "app_step: cannot create the depth target");
+    child->xr_color[i] = eye->u.tex.h;
+    child->xr_depth[i] = o->eye_depth[i].image;
+    child->xr_fmt[i] = eye->u.tex.fmt;
+    child->xr_w[i] = eye->u.tex.w;
+    child->xr_h[i] = eye->u.tex.h_;
+    child->xr_vp[i] = input->eyes[i].view_projection;
   }
   step_input(&child->input, shown, input);
-  child->xr_hidden = input && input->has_xr && !input->xr;
-  child->xr_given = false;
-  if (input && input->xr_targets_count > 0 && !child->xr_hidden) {
-    LubStatus st = open_app_xr(app, o, input);
-    if (st != LUB_OK)
-      return st;
-  }
-  if (input && input->has_keep) {
+  if (!events_copy(&child->events, events, nevents))
+    return lub_api_fail(app, "app_step: out of memory");
+  child->nevents = nevents;
+  if (input->has_keep) {
     StateSlot *st = state_get(app->open_apps, input->keep);
     if (st && !st->input)
       st->input = (InputState *)malloc(sizeof(InputState));
-    if (!st || !st->input)
+    if (!st || !st->input || !events_copy(&st->events, events, nevents))
       return lub_api_fail(app, "app_step: out of memory");
     *st->input = child->input;
+    st->nevents = nevents;
   }
-  open_app_player(app, o);
-  ui_set_enabled(false);
-  bool ok = false;
-  if (o->player && !child->quit_requested) {
-    child->declare_epoch++;
-    pick_frame_begin(child);
-    child->replaying = input && input->has_replay;
-    ok = app->app_hooks->step(o->player, dt);
+
+  child->main_color = te->u.tex.h;
+  child->main_depth = o->depth.image;
+  child->main_fmt = te->u.tex.fmt;
+  child->main_w = te->u.tex.w;
+  child->main_h = te->u.tex.h_;
+  *out = false;
+  if (open_app_player(app, o) && !child->ended) {
+    child->replaying = input->has_replay;
+    *out = open_app_frame(app, o, dt, false);
     child->replaying = false;
-    if (pass_state_in_pass(&child->pass))
-      pass_state_end(&child->pass);
-    // Redraw for Gfx.Pick while the main render target is still available
-    pick_frame_end(child);
-    app_frame_end(child, ok);
   }
-  ui_set_enabled(true);
   child->main_color = 0;
   child->main_depth = 0;
   child->xr_given = false;
-  *out = ok;
   return LUB_OK;
 }
 
@@ -391,23 +444,19 @@ static void dir_of(const char *path, char *out, size_t cap) {
     out[0] = '\0';
 }
 
-// The lines of text, each a path of this machine or cs-lib/... of the pack, as
-// paths of the game: one under the directory of the .csproj from where the
-// game named the .csproj (real_dir is where that is), the rest from the
-// closest directory of the view. NULL (after a line that says which) for one
-// that the game cannot name.
-static char *inputs_in_view(App *app, LubStr text, const char *real_dir,
-                            const char *given_dir) {
-  size_t cap = (size_t)text.len * 2 + 1, len = 0;
-  char *out = (char *)SDL_malloc(cap);
+// The paths of this machine, or cs-lib/... of the pack, as paths of the game:
+// one under the directory of the .csproj from where the game named the .csproj
+// (real_dir is where that is), the rest from the closest directory of the view.
+// false (after a line that says which) for one that the game cannot name.
+static bool paths_in_view(App *app, const LubStr **paths, int32_t count,
+                          const char *real_dir, const char *given_dir) {
+  LubStr *out =
+      (LubStr *)lub_api_frame_memory(app, (size_t)count * sizeof(*out));
   size_t dir_len = SDL_strlen(real_dir);
-  for (const char *line = text.ptr, *end = text.ptr + text.len;
-       out && line < end;) {
-    const char *nl = (const char *)memchr(line, '\n', (size_t)(end - line));
+  for (int32_t i = 0; i < count; i++) {
     char real[FILES_PATH_MAX], norm[FILES_PATH_MAX], game[FILES_PATH_MAX];
-    SDL_snprintf(real, sizeof(real), "%.*s", (int)((nl ? nl : end) - line),
-                 line);
-    line = nl ? nl + 1 : end;
+    SDL_snprintf(real, sizeof(real), "%.*s", (int)(*paths)[i].len,
+                 (*paths)[i].ptr);
     files_normalize(real, norm, sizeof(norm));
     if (SDL_strncmp(norm, real_dir, dir_len) == 0 &&
         (norm[dir_len] == '/' || !norm[dir_len])) {
@@ -421,198 +470,102 @@ static char *inputs_in_view(App *app, LubStr text, const char *real_dir,
       SDL_Log("app_inputs: %s is outside what the game can name (its "
               "project and its mounts)",
               real);
-      SDL_free(out);
-      return NULL;
+      return false;
     }
-    size_t n = SDL_strlen(game);
-    if (len + n + 2 > cap) {
-      cap = (len + n + 2) * 2;
-      char *grown = (char *)SDL_realloc(out, cap);
-      if (!grown)
-        SDL_free(out);
-      out = grown;
-      if (!out)
-        break;
-    }
-    SDL_memcpy(out + len, game, n);
-    len += n;
-    out[len++] = '\n';
-    out[len] = '\0';
+    out[i] = lub_api_frame_str(app, game);
   }
-  if (out && len == 0)
-    out[0] = '\0';
-  return out;
+  *paths = out;
+  return true;
 }
 
-LubStatus lub_app_inputs(LubContext *ctx, LubStr csproj, LubProjectInputs *out,
-                         bool *has) {
+LubStatus lub_app_inputs(LubContext *ctx, LubStr csproj,
+                         LubProjectInputs *out) {
   App *app = lub_api_app(ctx);
-  memset(out, 0, sizeof(*out));
-  *has = false;
-  if (!app->app_hooks || !app->app_hooks->inputs)
-    return LUB_OK;
   // The .csproj is a path of the game, and so are the inputs it gives: lub
   // collects them where they really are (src/files.h), and the game gets them
-  // by the names it can use. The strings are kept until the next call
-  static char *named[3];
+  // by the names it can use
   char path[1024], real[FILES_PATH_MAX];
-  SDL_snprintf(path, sizeof(path), "%.*s", (int)csproj.len, csproj.ptr);
-  if (!files_real_path(&app->view, path, real, sizeof(real)) ||
-      !app->app_hooks->inputs(real, out))
-    return LUB_OK;
+  memset(out, 0, sizeof(*out));
+  if (!app->host.apps || !app->host.apps->inputs ||
+      !lub_str_copy(csproj, path, sizeof(path)) ||
+      !files_real_path(&app->view, path, real, sizeof(real)) ||
+      !app->host.apps->inputs(app, real, out))
+    return LUB_NONE;
   char real_dir[FILES_PATH_MAX], norm[FILES_PATH_MAX], given_dir[1024];
   dir_of(real, real_dir, sizeof(real_dir));
   files_normalize(path, norm, sizeof(norm));
   dir_of(norm, given_dir, sizeof(given_dir));
-  LubStr *lists[3] = {&out->dirs, &out->sources, &out->refs};
-  for (int i = 0; i < 3; i++) {
-    SDL_free(named[i]);
-    named[i] = inputs_in_view(app, *lists[i], real_dir, given_dir);
-    if (!named[i]) {
-      memset(out, 0, sizeof(*out));
-      return LUB_OK;
-    }
-    *lists[i] = (LubStr){named[i], (int32_t)SDL_strlen(named[i])};
-  }
-  *has = true;
-  return LUB_OK;
+  return paths_in_view(app, &out->dirs, out->dirs_count, real_dir, given_dir) &&
+                 paths_in_view(app, &out->sources, out->sources_count, real_dir,
+                               given_dir) &&
+                 paths_in_view(app, &out->refs, out->refs_count, real_dir,
+                               given_dir)
+             ? LUB_OK
+             : LUB_NONE;
 }
 
-LubStatus lub_app_status(LubContext *ctx, LubHandle handle, LubAppStatus *out) {
+LubStatus lub_app_status(LubContext *ctx, LubAppRef ref, LubAppStatus *out) {
   App *app = lub_api_app(ctx);
   memset(out, 0, sizeof(*out));
-  out->build_error = (LubStr){"", 0};
-  out->reload_notes = (LubStr){"", 0};
-  OpenApp *o = open_app_find(app, handle);
+  OpenApp *o = open_app_find(app, ref);
   if (!o)
-    return lub_api_fail(app, "app_status: the app is closed (declare it with "
-                             "App.Use every frame)");
+    return closed(app, "app_status");
   if (o->player)
-    app->app_hooks->status(o->player, out);
+    app->host.apps->status(o->player, app, out);
   return LUB_OK;
 }
 
-LubStatus lub_app_send_event(LubContext *ctx, LubHandle handle,
-                             const LubEventData *e, bool *out) {
+LubStatus lub_app_save(LubContext *ctx, LubAppRef ref, int32_t slot,
+                       LubStr *out) {
   App *app = lub_api_app(ctx);
-  *out = false;
-  OpenApp *o = open_app_find(app, handle);
+  OpenApp *o = open_app_find(app, ref);
   if (!o)
-    return lub_api_fail(app, "app_send_event: the app is closed (declare it "
-                             "with App.Use every frame)");
-  if (!e)
-    return lub_api_fail(app, "app_send_event: the event is null");
-  // Do not deliver to an app that is not opened yet (do not call OnEvent before
-  // OnInit)
-  if (!o->player) {
-    *out = true;
-    return LUB_OK;
-  }
-  ui_set_enabled(false);
-  *out = app->app_hooks->event(o->player, e);
-  ui_set_enabled(true);
-  // Close any pass that OnEvent left open
-  if (pass_state_in_pass(&o->app->pass))
-    pass_state_end(&o->app->pass);
-  return LUB_OK;
-}
-
-static void state_result(struct OpenApps *s, bool ok, LubStr *error,
-                         bool *out) {
-  *out = ok;
-  error->ptr = ok ? NULL : s->state_error;
-  error->len = ok ? 0 : (int32_t)strlen(s->state_error);
-}
-
-LubStatus lub_app_save(LubContext *ctx, LubHandle handle, int32_t slot,
-                       LubStr *error, bool *out) {
-  App *app = lub_api_app(ctx);
-  *out = false;
-  error->ptr = NULL;
-  error->len = 0;
-  OpenApp *o = open_app_find(app, handle);
-  if (!o)
-    return lub_api_fail(app, "app_save: the app is closed (declare it with "
-                             "App.Use every frame)");
-  struct OpenApps *s = app->open_apps;
-  open_app_player(app, o);
+    return closed(app, "app_save");
   uint8_t *bytes = NULL;
   size_t size = 0;
-  s->state_error[0] = '\0';
-  if (!o->player) {
-    SDL_snprintf(s->state_error, sizeof(s->state_error), "out of memory");
-  } else if (app->app_hooks->save(o->player, &bytes, &size, s->state_error,
-                                  sizeof(s->state_error))) {
-    StateSlot *st = state_get(s, slot);
+  char error[1024] = "out of memory";
+  if (open_app_player(app, o) &&
+      app->host.apps->save(o->player, &bytes, &size, error, sizeof(error))) {
+    StateSlot *st = state_get(app->open_apps, slot);
     if (st) {
       free(st->bytes);
       st->bytes = bytes;
       st->size = size;
-      state_result(s, true, error, out);
-      return LUB_OK;
+      return LUB_NONE;
     }
     free(bytes);
-    SDL_snprintf(s->state_error, sizeof(s->state_error), "out of memory");
+    SDL_strlcpy(error, "out of memory", sizeof(error));
   }
-  state_result(s, false, error, out);
+  *out = lub_api_frame_str(app, error);
   return LUB_OK;
 }
 
-LubStatus lub_app_load(LubContext *ctx, LubHandle handle, int32_t slot,
-                       LubStr *error, bool *out) {
+LubStatus lub_app_load(LubContext *ctx, LubAppRef ref, int32_t slot,
+                       LubStr *out) {
   App *app = lub_api_app(ctx);
-  *out = false;
-  error->ptr = NULL;
-  error->len = 0;
-  OpenApp *o = open_app_find(app, handle);
+  OpenApp *o = open_app_find(app, ref);
   if (!o)
-    return lub_api_fail(app, "app_load: the app is closed (declare it with "
-                             "App.Use every frame)");
-  struct OpenApps *s = app->open_apps;
-  StateSlot *st = state_find(s, slot);
-  s->state_error[0] = '\0';
-  bool ok = false;
-  if (!st || !st->bytes) {
-    SDL_snprintf(s->state_error, sizeof(s->state_error), "slot %d is empty",
-                 (int)slot);
-  } else {
-    open_app_player(app, o);
-    if (!o->player)
-      SDL_snprintf(s->state_error, sizeof(s->state_error), "out of memory");
-    else
-      ok = app->app_hooks->load(o->player, st->bytes, st->size, s->state_error,
-                                sizeof(s->state_error));
-  }
-  state_result(s, ok, error, out);
+    return closed(app, "app_load");
+  const StateSlot *st = state_find(app->open_apps, slot);
+  char error[1024] = "out of memory";
+  if (!st || !st->bytes)
+    SDL_snprintf(error, sizeof(error), "slot %d is empty", (int)slot);
+  else if (open_app_player(app, o) &&
+           app->host.apps->load(o->player, st->bytes, st->size, error,
+                                sizeof(error)))
+    return LUB_NONE;
+  *out = lub_api_frame_str(app, error);
   return LUB_OK;
 }
 
-void lub_app_drop(LubContext *ctx, int32_t slot) {
-  App *app = lub_api_app(ctx);
-  struct OpenApps *s = app->open_apps;
-  StateSlot *st = s ? state_find(s, slot) : NULL;
-  if (!st)
-    return;
-  free(st->bytes);
-  free(st->input);
-  *st = s->states[--s->nstates];
-}
-
-void api_app_frame_end(App *app) {
-  struct OpenApps *s = app->open_apps;
-  if (!s || app->resource_sweep_after_frames <= 0)
-    return;
-  int64_t cf = app->resource_frame;
-  int64_t thr = (int64_t)app->resource_sweep_after_frames;
-  for (int i = 0; i < s->n;) {
-    if (cf - s->e[i].last_seen_frame > thr) {
-      open_app_close(app, &s->e[i]);
-      s->e[i] = s->e[s->n - 1];
-      s->n--;
-    } else {
-      ++i;
-    }
+LubStatus lub_app_drop(LubContext *ctx, int32_t slot) {
+  struct OpenApps *s = lub_api_app(ctx)->open_apps;
+  StateSlot *st = state_find(s, slot);
+  if (st) {
+    state_free(st);
+    *st = s->states[--s->nstates];
   }
+  return LUB_OK;
 }
 
 void api_app_shutdown(App *app) {
@@ -621,10 +574,8 @@ void api_app_shutdown(App *app) {
     return;
   for (int i = 0; i < s->n; ++i)
     open_app_close(app, &s->e[i]);
-  for (int i = 0; i < s->nstates; ++i) {
-    free(s->states[i].bytes);
-    free(s->states[i].input);
-  }
+  for (int i = 0; i < s->nstates; ++i)
+    state_free(&s->states[i]);
   free(s->states);
   free(s->e);
   free(s);

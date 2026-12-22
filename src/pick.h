@@ -1,9 +1,9 @@
 #pragma once
 // Gfx.Pick: finds the frontmost draw at the pointed pixel.
 // In the frame after the request, it records the draws of that app to the
-// pointed target (main_tex or an XR eye). Call sites come from the function the
-// player installs with pick_set_sites, which is made to write the current call
-// stack at each draw. At the end of that frame, it replays the recorded draws
+// pointed target (main_tex or an XR eye). Call sites come from the player
+// (GameHost.call_sites), which is made to write the current call stack at each
+// draw. At the end of that frame, it replays the recorded draws
 // for the single pointed pixel, with the same vertex shader and a fragment
 // shader that writes the draw index, and reads it back. Depth test and depth
 // write stay as in the original draws, so what remains is the draw that appears
@@ -20,28 +20,13 @@
 struct App;
 struct ResEntry;
 
-// Function that writes the call sites of a draw (the contents of PickHit.Site).
-// It is called inside a draw that pick records (inside lub_gfx_draw_items), so
-// the player writes the current call stack. out is an area of cap bytes; write
-// a NUL-terminated string into it. Write one "file:line" per line, from the
-// inside (where draw was called) outward, separated by newlines. If that level
-// has a self instance, "\t" and the Id may follow (it becomes PickHit.Self).
-// Whatever does not fit may be cut off.
-// If nothing is written (out[0] stays NUL), Site is empty.
-typedef void (*PickSitesFn)(void *user, char *out, size_t cap);
-
-// Installs the function that writes call sites (if fn is NULL, removes it and
-// Site becomes empty). The player installs it after lub_host_create. The tcs VM
-// player (src/vm_player.c) installs a function that writes the VM call stack.
-void pick_set_sites(struct App *app, PickSitesFn fn, void *user);
-
 // target is -1 = main_tex, 0 / 1 = XR eye.
 // Discards the result of the previous request (when called in a frame being
 // recorded, that frame keeps recording the previous request and its result is
 // discarded, and this request is recorded from the next frame)
 void pick_request(struct App *app, int target, int x, int y);
 
-// Call at the start of the frame (before OnFrame).
+// Call at the start of the frame (before Frame).
 // If there is a request, records this frame
 void pick_frame_begin(struct App *app);
 
@@ -79,12 +64,10 @@ void pick_frame_end(struct App *app);
 bool pick_due_ready(struct App *app);
 
 // true if the result has arrived.
-// draw is the draw index within the frame (0-based, -1 if none), site is the
-// call sites (newline-separated, from the inside), self is the per-level self
-// Ids in the same order as site (an empty line for levels without one; empty if
-// no level has one). site and self are valid until the next pick_result or
-// pick_request
-bool pick_result(struct App *app, int *draw, const char **site,
-                 const char **self);
+// draw is the draw index within the frame (0-based, -1 if none). callers is the
+// call stack of that draw as the player wrote it, a line for each level from
+// the inside: "file:line", followed by "\t" and the Id if there is a self. It
+// is valid until the next pick_request
+bool pick_result(struct App *app, int *draw, const char **callers);
 
 void pick_shutdown(struct App *app);
