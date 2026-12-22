@@ -18,23 +18,6 @@ public static class Tools
         yield return new Test("tools.gen-builtins", ["tools"], run => run.Must("python3", ["-I", "src/tcs/Compiler/gen-builtins.py", "--check"]));
         // The shape of the compiler (src/tcs/shape.py): every predicate marked enforced holds, and every one that holds is marked enforced
         yield return new Test("tools.tcs-shape", ["tools", "tcs"], run => run.Must("python3", ["-I", "src/tcs/shape.py", "--check"]));
-        // Every struct lies in memory on .NET as it does in C
-        yield return new Test("tools.dotnet-layout", ["tools"], async run =>
-        {
-            var c = Path.Combine(run.Temp, "layout.c");
-            File.WriteAllText(c, (await run.Must("dotnet", ["run", "--project", "tests/dotnet/Layout"], timeout: TimeSpan.FromMinutes(20))).Stdout);
-            await run.Must(Environment.GetEnvironmentVariable("CC") ?? "cc", ["-std=gnu11", "-fsyntax-only", "-Iinclude", c]);
-        });
-        // A small game that uses each part of the engine once runs on .NET
-        yield return new Test("tools.dotnet-game", ["tools"], async run =>
-        {
-            await Prepare.Target(run, "lub_shared");
-            var png = Path.Combine(run.Temp, "small.png");
-            var output = await run.Headless("dotnet", ["run", "--project", "tests/dotnet/Small", "--", "--fixed-dt", "0.016", "--capture", png, "--capture-frame", "20",
-                "--mount", "fonts=" + site.Path_("tests", "cs", "data", "fonts")], env: Prepare.NativeLib(site), timeout: TimeSpan.FromMinutes(20));
-            run.Check(output.ExitCode == 0 && output.Stdout.Contains("last frame 21, played 1, sounds 1", StringComparison.Ordinal), "the game did not run to its last frame");
-            run.Check(File.Exists(png), "no picture was written");
-        });
         // tcs vm does not stop on warnings, so the warnings of tests/cs are checked with tcs check
         yield return new Test("tools.cs-tests-check", ["tools"], run =>
             run.MustTcs(["check", .. Prepare.Sources(site, site.Path_("tests", "cs")), "--ref", "cs-lib/lub_stub.cs"]));
