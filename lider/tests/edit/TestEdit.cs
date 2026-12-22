@@ -1,5 +1,5 @@
 // Checks that edit operations fed into lider and saved are applied while the game keeps its state.
-// The game (game/Game.cs) counts up every frame and reads Target.Value(). The count and the value are read through the same path lider uses to look at the game (GameApp.Inspect).
+// The game (game/Game.cs) counts up every frame and reads Target.Value(). The count and the value are read through the same path lider uses to look at the game (GameVersion.Inspect).
 // Once the game is running, lider rewrites `return 1;` in game/Target.cs to `return 2;` and saves it, and once the reload chunk is applied, the following are checked.
 //   - Target.Value() returns 2 (the change was applied)
 //   - lider received the game's reload (Lider.Reloads)

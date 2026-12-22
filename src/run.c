@@ -207,15 +207,19 @@ SDL_AppResult run_begin(const RunOptions *options, const RunKind *kind) {
   run.ctx = lub_host_create(&options->host);
   if (!run.ctx)
     return SDL_APP_FAILURE;
-  ControlPlayer player = {NULL, control_frame, control_reload,
-                          control_unstarted};
-  if (run.controlled && !control_start(run.ctx, &player))
-    return SDL_APP_FAILURE;
   const char *module = "";
   Origin *origin = kind->open(options, &module);
   if (!origin)
     return SDL_APP_FAILURE;
   run.is_live = origin->is_live;
+  // Only a program that can change is waited for
+  ControlPlayer player = {NULL, control_frame,
+                          run.is_live ? control_reload : NULL,
+                          control_unstarted};
+  if (run.controlled && !control_start(run.ctx, &player)) {
+    origin->free(origin);
+    return SDL_APP_FAILURE;
+  }
   run.player =
       player_new(app(), origin, options->entry ? options->entry : "", module);
   if (!run.player)

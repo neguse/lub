@@ -1,4 +1,4 @@
-// The watchdog of the game's hooks (src/watchdog.h).
+// The watchdog of the game's calls (src/watchdog.h).
 #include "watchdog.h"
 #include <SDL3/SDL.h>
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
@@ -11,7 +11,7 @@
 // page that stopped responding
 void watchdog_start(WatchdogHang hang) { (void)hang; }
 void watchdog_stop(void) {}
-void watchdog_enter(const char *hook) { (void)hook; }
+void watchdog_enter(const char *call) { (void)call; }
 void watchdog_leave(void) {}
 void watchdog_wait_begin(void) {}
 void watchdog_wait_end(void) {}
@@ -24,13 +24,13 @@ static struct {
   SDL_Thread *thread;
   WatchdogHang hang; // NULL: nothing is watched
   bool stopping;
-  // The outermost hook the main thread is in (NULL outside the game), how
-  // deep it is in hooks, and since when (SDL_GetTicksNS) that hook runs, not
+  // The outermost call the main thread is in (NULL outside the game), how
+  // deep it is in calls, and since when (SDL_GetTicksNS) that call runs, not
   // counting its waits
-  const char *hook;
+  const char *call;
   int depth;
   Uint64 since;
-  // Nesting of the waits inside the hook, and when the outermost began
+  // Nesting of the waits inside the call, and when the outermost began
   int waits;
   Uint64 waited;
 } g;
@@ -48,13 +48,13 @@ static int SDLCALL watch(void *data) {
   const Uint64 limit = (Uint64)WATCHDOG_SECONDS * SDL_NS_PER_SECOND;
   SDL_LockMutex(g.lock);
   while (!g.stopping) {
-    // A hook that starts while the watchdog waits is seen at the latest when
+    // A call that starts while the watchdog waits is seen at the latest when
     // it has run for the limit
     Uint64 next = limit;
-    if (g.hook && g.waits == 0) {
+    if (g.call && g.waits == 0) {
       Uint64 ran = SDL_GetTicksNS() - g.since;
       if (ran >= limit)
-        g.hang(g.hook, WATCHDOG_SECONDS);
+        g.hang(g.call, WATCHDOG_SECONDS);
       next = limit - ran;
     }
     SDL_WaitConditionTimeout(g.wake, g.lock,
@@ -68,7 +68,7 @@ void watchdog_start(WatchdogHang hang) {
   g.lock = SDL_CreateMutex();
   g.wake = SDL_CreateCondition();
   if (!g.lock || !g.wake) {
-    SDL_Log("lub: the watchdog of the game's hooks cannot start: %s",
+    SDL_Log("lub: the watchdog of the game's calls cannot start: %s",
             SDL_GetError());
     watchdog_stop();
     return;
@@ -89,13 +89,13 @@ void watchdog_stop(void) {
   SDL_zero(g);
 }
 
-void watchdog_enter(const char *hook) {
+void watchdog_enter(const char *call) {
   if (!g.hang)
     return;
   if (!g.thread) {
     g.thread = SDL_CreateThread(watch, "lub_watchdog", NULL);
     if (!g.thread) {
-      SDL_Log("lub: the watchdog of the game's hooks cannot start: %s",
+      SDL_Log("lub: the watchdog of the game's calls cannot start: %s",
               SDL_GetError());
       watchdog_stop();
       return;
@@ -103,7 +103,7 @@ void watchdog_enter(const char *hook) {
   }
   SDL_LockMutex(g.lock);
   if (g.depth++ == 0) {
-    g.hook = hook;
+    g.call = call;
     g.since = SDL_GetTicksNS();
   }
   SDL_UnlockMutex(g.lock);
@@ -114,7 +114,7 @@ void watchdog_leave(void) {
     return;
   SDL_LockMutex(g.lock);
   if (g.depth > 0 && --g.depth == 0)
-    g.hook = NULL;
+    g.call = NULL;
   SDL_UnlockMutex(g.lock);
 }
 
@@ -122,7 +122,7 @@ void watchdog_wait_begin(void) {
   if (!g.hang)
     return;
   SDL_LockMutex(g.lock);
-  if (g.hook && g.waits++ == 0)
+  if (g.call && g.waits++ == 0)
     g.waited = SDL_GetTicksNS();
   SDL_UnlockMutex(g.lock);
 }
@@ -131,7 +131,7 @@ void watchdog_wait_end(void) {
   if (!g.hang)
     return;
   SDL_LockMutex(g.lock);
-  if (g.hook && g.waits > 0 && --g.waits == 0)
+  if (g.call && g.waits > 0 && --g.waits == 0)
     g.since += SDL_GetTicksNS() - g.waited;
   SDL_UnlockMutex(g.lock);
 }

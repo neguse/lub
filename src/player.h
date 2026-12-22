@@ -50,7 +50,7 @@ struct Origin {
   // Gives the beginnings of the paths of the game's own sources, which are what
   // Sys looks at. NULL: all are.
   int32_t (*folders)(Origin *origin, const char *const **out);
-  // What is wrong with the program can still be put right.
+  // The program can change: what is wrong with it can still be put right.
   bool is_live;
 };
 

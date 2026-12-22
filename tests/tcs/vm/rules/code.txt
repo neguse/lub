@@ -1,0 +1,69 @@
+==== code that stays as it was finds the parts where they are now
+record struct Four(int A = 1, byte B = 2, byte C = 3, long D = 4);
+record struct Outer(Four Inner, int After);
+union Shape(Four, string);
+class Holder
+{
+    public Four Four = new Four(1, 2, 3, 4);
+    public int After = 5;
+}
+static class Game
+{
+    static Holder holder = new Holder { };
+    static List<Four> all = [];
+    static Dictionary<string, Outer> byName = [];
+    static Shape shape = "none";
+    static Four? maybe = null;
+    static int Third(Holder holder) => holder.Four.C * 10 + holder.After;
+    static int Sum(List<Four> all)
+    {
+        var sum = 0;
+        foreach (var four in all) sum += four.C;
+        return sum;
+    }
+    static int Named(string name) => byName[name].Inner.C * 10 + byName[name].After;
+    static int OfShape(Shape shape) => shape switch { Four x => x.C, string => -1 };
+    static int OfMaybe() => maybe is { } x ? x.C : -1;
+    static void Say() => Console.WriteLine($"{Third(holder)} {Sum(all)} {Named("one")} {OfShape(shape)} {OfMaybe()}");
+    static void Main()
+    {
+        for (var i = 0; i < 3; i++) all.Add(new Four(0, 7, (byte)(i + 1), 9));
+        byName["one"] = new Outer(new Four(1, 2, 8, 4), 6);
+        shape = new Four(1, 2, 9, 4);
+        maybe = new Four(1, 2, 4, 4);
+        Say();
+    }
+}
+----
+record struct Four(byte A = 1, byte B = 2, byte C = 3, long D = 4);
+record struct Outer(Four Inner, int After);
+union Shape(Four, string);
+class Holder
+{
+    public Four Four = new Four(1, 2, 3, 4);
+    public int After = 5;
+}
+static class Game
+{
+    static Holder holder = new Holder { };
+    static List<Four> all = [];
+    static Dictionary<string, Outer> byName = [];
+    static Shape shape = "none";
+    static Four? maybe = null;
+    static int Third(Holder holder) => holder.Four.C * 10 + holder.After;
+    static int Sum(List<Four> all)
+    {
+        var sum = 0;
+        foreach (var four in all) sum += four.C;
+        return sum;
+    }
+    static int Named(string name) => byName[name].Inner.C * 10 + byName[name].After;
+    static int OfShape(Shape shape) => shape switch { Four x => x.C, string => -1 };
+    static int OfMaybe() => maybe is { } x ? x.C : -1;
+    static void Say() => Console.WriteLine($"{Third(holder)} {Sum(all)} {Named("one")} {OfShape(shape)} {OfMaybe()}");
+    static void Main() => Say();
+}
+----
+Cave.Game.shape and 6 more: Cave.Four.A has another type, so it has its default value
+----
+35 6 86 9 4

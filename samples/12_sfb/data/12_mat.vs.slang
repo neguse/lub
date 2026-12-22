@@ -13,8 +13,7 @@ struct MatUniforms {
 ConstantBuffer<MatUniforms> u;
 #endif
 
-// Io.InterleavePnu layout (12 floats per vertex); the procedural hero
-// sphere is generated with the same pads.
+// The layout of MeshLayout.PositionNormalUv, and of HeroVertex in Sfb12.cs.
 struct V {
   float3 pos;
   float pad0;

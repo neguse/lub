@@ -2417,7 +2417,7 @@ class Lider : IGame
         // Records are received and discarded even while lider is not shown (not accumulated)
         var changed = InspectBoard.Tree.ScopeId != tracedScope;
         tracedScope = InspectBoard.Tree.ScopeId;
-        w.Trace.Take(Game.Watched(), tracedScope != "" ? InspectTree.ScopePin : "");
+        w.Trace.Take(Game.Watched().TakeTraceFor(tracedScope != "" ? InspectTree.ScopePin : ""), Game.Watched().TakeValues());
         // The lines taken now ran before the scope changed, so they are of other instances too
         if (changed)
             w.Trace.ForgetLines();
