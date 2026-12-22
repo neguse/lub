@@ -15,7 +15,7 @@ class Place
 
 class Workspace
 {
-    public required string Root;
+    public string Root = ".";
     // .cs files under Root (in ordinal order of path)
     public List<string> Files = [];
     // List of image and sound files
@@ -40,7 +40,8 @@ class Workspace
         Layout = new Strip { },
         Movable = true,
     };
-    // Screens that can hold code windows (only CodeScreen at first; Lider adds the other screens)
+    // The screens placed in space, CodeScreen among them (Lider puts them in).
+    // Flat screens fixed to the view are drawn first by ScreenView, and the code panels and boards are drawn in front of them by DrawScene
     public List<Screen> Screens = [];
     // Screen where newly opened code windows go (CodeScreen if null)
     public Screen? Home = null;
@@ -155,17 +156,13 @@ class Workspace
     // Keys held down (lub's KeyDown also delivers auto-repeat while held, so this separates the initial press)
     Dictionary<Key, bool> held = [];
 
-    public static Workspace Make(string root)
+    // Works on the files below root
+    public void OpenFolder(string root)
     {
-        var workspace = new Workspace
-        {
-            Root = root,
-            FollowDisk = Options.FollowDisk,
-            Drafts = Options.Drafts != "" ? new Drafts { Dir = Options.Drafts } : null,
-        };
-        workspace.Screens.Add(workspace.CodeScreen);
-        workspace.Rescan();
-        return workspace;
+        Root = root;
+        FollowDisk = Options.FollowDisk;
+        Drafts = Options.Drafts != "" ? new Drafts { Dir = Options.Drafts } : null;
+        Rescan();
     }
 
     public void Rescan()

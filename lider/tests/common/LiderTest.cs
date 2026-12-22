@@ -34,7 +34,7 @@ class LiderTest
 
     // ---- Windows
 
-    public Workspace Work() => lider.Work ?? throw new Exception("lider has no workspace");
+    public Workspace Work() => lider.Work;
     // The code window with the focus, and its file
     public Window FocusWindow() => Work().FocusWindow ?? throw new Exception("no code window has the focus");
     public Document FocusFile() => Work().Focus() ?? throw new Exception("no code window has the focus");
@@ -56,7 +56,7 @@ class LiderTest
     // ---- Screens and arrangements
 
     // The screen that the game is on at first, behind the others
-    public Screen Backdrop() => lider.Screens[0];
+    public Screen Backdrop() => lider.Work.Screens[0];
     public void Arrange(string name) => Test.Check(lider.Arrange(name), $"there is no arrangement {name}");
     public string ArrangementName() => lider.ArrangementName;
     public void SaveArrangement(string name) => lider.SaveArrangement(name);

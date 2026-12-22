@@ -25,7 +25,7 @@ using LiderEditor;
 
 class Lider : IGame
 {
-    public Workspace? Work = null;
+    public Workspace Work = new Workspace { };
     // Number of times the game took in saved source
     public int Reloads = 0;
     MonoText? text = null;
@@ -127,10 +127,7 @@ class Lider : IGame
     public bool Zen = false;
     // How the running version is shown while the text differs from it: on a board at the side, or inside the text (command code:diff-side)
     public bool DiffBeside = true;
-    bool ZenShown() => Zen && Work is { } work && !work.OnGame();
-    // Screens placed in space (the game image at the back, and the cylinder of code panels).
-    // Flat screens fixed to the view are drawn first by ScreenView, and the code panels and boards are drawn in front of them by DrawScene
-    public List<Screen> Screens = [];
+    bool ZenShown() => Zen && !Work.OnGame();
     // On-screen keyboard (toggled with the command keyboard:toggle and the left hand's Y). Its content is the Osk window, first shown on the screen low in front (desk)
     public Osk Keyboard = new Osk { };
     OskView oskView = new OskView { };
@@ -222,13 +219,11 @@ class Lider : IGame
         // While recording, the whole game state (statics and the objects reachable from them) is copied before each game step, so every frame is heavier by that much.
         // --rewind 0 disables recording
         Record(Options.Rewind);
-        var work = Workspace.Make(Options.Root != "" ? Paths.Normalize(Options.Root) : GameApp.Dir());
-        Work = work;
+        var work = Work;
+        work.OpenFolder(Options.Root != "" ? Paths.Normalize(Options.Root) : GameApp.Dir());
         // The editor's project is the code lider shows: lider does not see the working directory
         Paths.SetProjectDir(work.Root);
-        Screens = [backdrop, work.CodeScreen, palette, hud, desk];
-        // Keep only one list of screens
-        work.Screens = Screens;
+        work.Screens = [backdrop, work.CodeScreen, palette, hud, desk];
         // At startup show only the game and put focus on the game (with --active, show everything from the start and put focus on Code)
         SetHidden(true);
         if (Options.Active)
@@ -273,8 +268,7 @@ class Lider : IGame
     // Moves focus to the game image window (the keyboard reaches the game)
     public void FocusGame()
     {
-        if (Work is not { } work)
-            return;
+        var work = Work;
         work.FocusTo(gameWindow);
         if (Search.Shown)
             Search.Cancel(work);
@@ -283,21 +277,18 @@ class Lider : IGame
     // Moves focus to the Code window (hidden screens are shown)
     public void FocusCode()
     {
-        if (Work is not { } work)
-            return;
+        var work = Work;
         SetHidden(false);
         work.FocusCode();
     }
 
     // Whether only the game image is shown
-    public bool Hidden() => Work != null && hidden;
+    public bool Hidden() => hidden;
     bool hidden = false;
 
     // Shows only the game image / restores. When switching to the game image only, moves focus to the game
     public void SetHidden(bool on)
     {
-        if (Work == null)
-            return;
         hidden = on;
         PutAway();
         if (hidden)
@@ -308,7 +299,7 @@ class Lider : IGame
     // Decided again every frame so it also applies to windows added while hidden
     void PutAway()
     {
-        foreach (var screen in Screens)
+        foreach (var screen in Work.Screens)
         {
             var game = HasGame(screen);
             screen.Shown = !hidden || game;
@@ -364,8 +355,7 @@ class Lider : IGame
 
     public void KeyDown(KeyDownEvent key)
     {
-        if (Work is not { } w)
-            return;
+        var w = Work;
         w.SetMods(key.Mods);
         var repeated = w.Repeated(key.Key, true);
         if (w.OnGame())
@@ -388,8 +378,7 @@ class Lider : IGame
 
     public void KeyUp(KeyUpEvent key)
     {
-        if (Work is not { } w)
-            return;
+        var w = Work;
         w.SetMods(key.Mods);
         _ = w.Repeated(key.Key, false);
         if (!w.OnGame())
@@ -404,8 +393,7 @@ class Lider : IGame
 
     public void MouseDown(MouseDownEvent mouse)
     {
-        if (Work is not { } w)
-            return;
+        var w = Work;
         var at = mouse.Position;
         // Where a press goes is decided by what it points at when it starts
         gameHeld = false;
@@ -440,8 +428,7 @@ class Lider : IGame
 
     public void MouseUp(MouseUpEvent mouse)
     {
-        if (Work is not { } w)
-            return;
+        var w = Work;
         var forGame = MouseForGame(w, mouse.Position.X, mouse.Position.Y);
         gameHeld = false;
         if (forGame)
@@ -467,8 +454,7 @@ class Lider : IGame
 
     public void MouseMove(MouseMoveEvent mouse)
     {
-        if (Work is not { } w)
-            return;
+        var w = Work;
         var at = mouse.Position;
         if (MouseForGame(w, at.X, at.Y))
         {
@@ -490,8 +476,7 @@ class Lider : IGame
 
     public void MouseWheel(MouseWheelEvent mouse)
     {
-        if (Work is not { } w)
-            return;
+        var w = Work;
         var at = Input.MousePos();
         var notches = mouse.Delta.Y;
         var ray = lastEye != null ? gaze : PointerRay(at.X, at.Y);
@@ -625,7 +610,7 @@ class Lider : IGame
     const float OutlineW = 0.004f;
     const float OutlinePad = 0.02f;
 
-    public bool ScreensLit() => Work is { } work && (HeldScreen != null || (work.Alt && !work.OnGame() && LiderShown()));
+    public bool ScreensLit() => HeldScreen != null || (Work.Alt && !Work.OnGame() && LiderShown());
 
     // Factor that turns a length on the surface into the same apparent length at radius Space.R
     static float Apparent(Screen screen)
@@ -686,7 +671,7 @@ class Lider : IGame
             }
             return new Vec4(left + pad + w * 0.5f, top - pad - h * 0.5f, w, h);
         }
-        foreach (var other in Screens)
+        foreach (var other in Work.Screens)
         {
             if (other == screen)
                 break;
@@ -703,13 +688,13 @@ class Lider : IGame
     // Rectangle of the Space tag (on the backdrop surface: center x and y, width, height). null if not shown
     public Vec4? SpaceTagOf()
     {
-        if (!ScreensLit() || Work is not { } work || work.InSpace == null || !OnPlane(backdrop))
+        if (!ScreensLit() || Work.InSpace == null || !OnPlane(backdrop))
             return null;
         var k = Apparent(backdrop);
         var perPx = PanelView.BaseW / PanelView.BasePxW * TagScale / k;
         var pad = OutlinePad / k;
         var left = -backdrop.Size.X * 0.5f;
-        foreach (var screen in Screens)
+        foreach (var screen in Work.Screens)
             if (screen.Shown && OnPlane(screen) && screenTags.GetOrNull(screen) is { } tag)
                 left += tag.PxW * perPx + pad;
         var w = spaceTag.PxW * perPx;
@@ -728,7 +713,7 @@ class Lider : IGame
 
     // Screen whose name tag the ray points at (nearer screens are checked first)
     Screen? TagAt(Ray ray) =>
-        Screens.OrderBy(screen => screen.Distance()).FirstOrNull(screen => TagOf(screen) is { } tag && SurfacePoint(screen, ray) is { } at && Within(tag, at));
+        Work.Screens.OrderBy(screen => screen.Distance()).FirstOrNull(screen => TagOf(screen) is { } tag && SurfacePoint(screen, ray) is { } at && Within(tag, at));
 
     // If screen (x, y) is on the name tag of a movable screen, grab that screen
     bool GrabScreenAt(float x, float y)
@@ -753,7 +738,7 @@ class Lider : IGame
     {
         if (!ScreensLit())
             return;
-        foreach (var screen in Screens)
+        foreach (var screen in Work.Screens)
         {
             var tag = screenTags.GetOrNull(screen) ?? TitleView.Make($"lider_screen_tag_{screen.Name}");
             screenTags[screen] = tag;
@@ -800,7 +785,7 @@ class Lider : IGame
     {
         if (!ScreensLit())
             return;
-        foreach (var screen in Screens)
+        foreach (var screen in Work.Screens)
         {
             if (TagOf(screen) is not { } tag)
                 continue;
@@ -947,10 +932,10 @@ class Lider : IGame
     // Shows the panel's i-th tab and moves focus to it (a tab in the title was pressed)
     public void ShowTab(Window window, int i)
     {
-        if (Work is not { } w || i < 0 || i >= window.Code().Tabs.Count)
+        if (i < 0 || i >= window.Code().Tabs.Count)
             return;
         window.Code().Tab = i;
-        w.FocusWindow = window;
+        Work.FocusWindow = window;
     }
 
     // Window size changed per key press (meters; apparent length at radius Space.R; about 8 columns)
@@ -1002,8 +987,7 @@ class Lider : IGame
     // Runs command. false if it does not apply
     bool RunCommand(Command command)
     {
-        if (Work is not { } w)
-            return false;
+        var w = Work;
         return command switch
         {
             EditCommand edit => Commands.Run(edit),
@@ -1264,7 +1248,7 @@ class Lider : IGame
     // Screen px (top left is 0,0), in the last drawn frame, of a position on the code screen (in reference layout coordinates)
     public Vec2 ViewportPoint(Vec3 p)
     {
-        return Work is { } work ? ViewportOn(work.CodeScreen, p) : ViewportOf(lastVp, p);
+        return ViewportOn(Work.CodeScreen, p);
     }
 
     // Screen px, in the last drawn frame, of a position on screen (in reference layout coordinates)
@@ -1283,8 +1267,7 @@ class Lider : IGame
     // Clicks at screen (x, y) (in VR, the head direction)
     public void ClickAt(float x, float y)
     {
-        if (Work is not { } w)
-            return;
+        var w = Work;
         // Pressing the Space tag returns the game placed in Space to the window on its original screen
         if (OnSpaceTag(lastEye != null ? gaze : PointerRay(x, y)))
         {
@@ -1299,7 +1282,7 @@ class Lider : IGame
     // Finds the code that drew the game object behind, even if a code board is in front (middle button). Works only while the game is paused
     public void PickAt(float x, float y)
     {
-        if (Work == null || !Paused())
+        if (!Paused())
             return;
         pickX = x;
         pickY = y;
@@ -1609,7 +1592,7 @@ class Lider : IGame
     // Width between the focused panel and the running-version board to its left (meters on the surface; 0 if not shown)
     float OldBoardW()
     {
-        if (Work is not { } work || work.FocusWindow is not { } window || !Panel(window).OldShown)
+        if (Work.FocusWindow is not { } window || !Panel(window).OldShown)
             return 0;
         return PanelView.OldW * (MotionOf(window) is { } m ? m.Scale.Value : window.Scale) + PanelView.OldGap;
     }
@@ -1662,17 +1645,16 @@ class Lider : IGame
     }
 
     // Inspector's center angle (used by tests that press on the inspector), height, and size (meters at radius Space.R)
-    public float BoardAngle() => Work is { } work ? WindowAngle(work, InspectWindow) : 0;
+    public float BoardAngle() => WindowAngle(Work, InspectWindow);
 
     float InspectY()
     {
-        return Work is { } work ? WindowY(work, InspectWindow) : 0;
+        return WindowY(Work, InspectWindow);
     }
 
     Vec2 InspectSize()
     {
-        if (Work is not { } work)
-            return InspectWindow.Size;
+        var work = Work;
         var screen = ScreenFor(work, InspectWindow);
         // On flat screens, the title also fits in the window rectangle
         return OnPlane(screen)
@@ -1683,8 +1665,7 @@ class Lider : IGame
     // Height of the inspector's title band, and the center height
     float InspectTitleH()
     {
-        if (Work is not { } work)
-            return 0;
+        var work = Work;
         var screen = ScreenFor(work, InspectWindow);
         return OnPlane(screen) ? BarH(screen, InspectWindow) : PanelView.TitleH * InspectScale();
     }
@@ -1703,8 +1684,9 @@ class Lider : IGame
     // If pointing at the inspector, the position within it
     Vec2? InspectAt(Ray ray)
     {
-        if (Work is not { } w || !TreeVisible())
+        if (!TreeVisible())
             return null;
+        var w = Work;
         var screen = ScreenFor(w, InspectWindow);
         // Images on flat screens are drawn before Code, so parts hidden behind Code cannot be pointed at
         if (OnPlane(screen) && WindowAt(w, ray) != null)
@@ -1960,7 +1942,8 @@ class Lider : IGame
             titleCount++;
         }
         // A panel in its closing animation does not change its contents
-        if (Work is not { } w || (window.Content is Code && !w.Windows().Contains(window)))
+        var w = Work;
+        if (window.Content is Code && !w.Windows().Contains(window))
             return title;
         title.Marks.Clear();
         if (window.Content is Code)
@@ -2072,7 +2055,7 @@ class Lider : IGame
         List<bool> planes = [false, true];
         foreach (var plane in planes)
         {
-            foreach (var screen in Screens)
+            foreach (var screen in Work.Screens)
                 foreach (var window in screen.Windows)
                     if ((window.Content is GameView || window.Content is Inspector) && OnPlane(screen) == plane)
                         all.Add(window);
@@ -2266,8 +2249,7 @@ class Lider : IGame
 
     public void Frame(float dt)
     {
-        if (Work is not { } w)
-            return;
+        var w = Work;
         // The last frame before lider ends or starts over
         if (App.Quitting())
             Session.Save(w, Sys.Seconds());
@@ -2288,7 +2270,7 @@ class Lider : IGame
         backdrop.Fill(Space.FlatFov, (float)sw / sh);
         hud.Fill(Space.FlatFov, (float)sw / sh);
         palette.Fill(Space.FlatFov, (float)sw / sh);
-        foreach (var screen in Screens)
+        foreach (var screen in Work.Screens)
             if (OnPlane(screen))
             {
                 // The display position where the middle of the screen surface appears, and the length that 1 meter on the surface covers on the display.
@@ -2328,7 +2310,7 @@ class Lider : IGame
             DraftGame.Step(dt, keyboard, mouse, GameApp.Position() >= 0, GamePxW(draft), GamePxH(draft), w.Docs);
         // XR has no display (it can only draw to the left and right eyes), so images pasted on the display are drawn as surfaces in space inside the pass to the eyes (DrawScene)
         if (!xr)
-            ScreenView.Draw(Screens, sw, sh, w.InSpace is { } behind ? behind.Content.Picture() : null);
+            ScreenView.Draw(Work.Screens, sw, sh, w.InSpace is { } behind ? behind.Content.Picture() : null);
         StepTimeline(dt);
         if (!xr)
             DrawTimelineBar(sw, sh);
@@ -2352,9 +2334,9 @@ class Lider : IGame
     // Window showing (on the display) the game image of version
     Window? GameWindow(GameVersion version)
     {
-        if (Work is { } work && work.InSpace is { } inSpace && inSpace.Content is GameView spaced && spaced.Version == version)
+        if (Work.InSpace is { } inSpace && inSpace.Content is GameView spaced && spaced.Version == version)
             return inSpace;
-        foreach (var screen in Screens)
+        foreach (var screen in Work.Screens)
             foreach (var window in screen.Windows)
                 if (window.Content is GameView view && view.Version == version && window.Position != null)
                     return window;
@@ -2410,7 +2392,8 @@ class Lider : IGame
             gameScreenW = at.W;
             return new Vec2((x - at.X) / at.W, (y - at.Y) / at.H);
         }
-        if (Work is not { } w || lastEye != null || !ScreenFor(w, window).Shown)
+        var w = Work;
+        if (lastEye != null || !ScreenFor(w, window).Shown)
             return null;
         var angle = WindowAngle(w, window);
         var cy = WindowY(w, window);
@@ -2434,7 +2417,7 @@ class Lider : IGame
         var bar = Math.Round(PanelView.TitleH * (Unrolled() ? Space.FlatScale : 1) / ViewScale(screen) * perM);
         foreach (var window in screen.Windows)
             if (window.Content is GameView || window.Content is Inspector)
-                window.TitleBar = Work != null && LiderShown() ? bar : 0;
+                window.TitleBar = LiderShown() ? bar : 0;
     }
 
     // Whether it is a game image window that can be closed (the saved version cannot be closed)
@@ -2477,8 +2460,9 @@ class Lider : IGame
         {
             DraftGame.Close();
             // If the window being closed has focus, move it to the saved version's window
-            if (Work is { } w && draftWindow is { } closing)
+            if (draftWindow is { } closing)
             {
+                var w = Work;
                 if (w.Focused() == closing)
                     w.FocusTo(gameWindow);
                 if (w.InSpace == closing)
@@ -2497,7 +2481,7 @@ class Lider : IGame
 
     // Whether the code panels are on the same screen as the game image (backdrop).
     // If false, the code panels are on the code screen in front, overlaid translucently on the game image
-    public bool Tiled() => Work is { } work && work.Home == backdrop;
+    public bool Tiled() => Work.Home == backdrop;
 
     // Arrangements: the 2 built-in ones (overlay, side by side) and the ones users recorded. Looked up by name
     public List<Arrangement> Arrangements = [];
@@ -2645,8 +2629,7 @@ class Lider : IGame
     // Restores the named arrangement (false if missing)
     public bool Arrange(string name)
     {
-        if (Work is not { } w)
-            return false;
+        var w = Work;
         foreach (var a in Arrangements)
         {
             if (a.Name != name)
@@ -2681,8 +2664,7 @@ class Lider : IGame
     // Records the current arrangement as name and writes it to the file (overwrites an arrangement with the same name)
     public void SaveArrangement(string name)
     {
-        if (Work is not { } w)
-            return;
+        var w = Work;
         Keep(Arrangement.Capture(name, w));
         ArrangementName = name;
         List<string> lines = [];
@@ -2754,10 +2736,10 @@ class Lider : IGame
     {
         if (w.ScreenOf(window) is not { } on)
             return;
-        var at = Screens.IndexOrNull(item => item == on) ?? -1;
-        for (var i = 1; i < Screens.Count; i++)
+        var at = Work.Screens.IndexOrNull(item => item == on) ?? -1;
+        for (var i = 1; i < Work.Screens.Count; i++)
         {
-            var next = Screens[(at + i) % Screens.Count];
+            var next = Work.Screens[(at + i) % Work.Screens.Count];
             if (next.Layout is Stack)
                 continue;
             w.MoveTo(window, next);
@@ -2772,8 +2754,7 @@ class Lider : IGame
     // Fits the panel size to Zen. The px for one panel to fit on the display is decided by the panel's px size (scale) and the field of view
     void FitWindows()
     {
-        if (Work is not { } w)
-            return;
+        var w = Work;
         foreach (var window in w.Windows())
         {
             window.PxW = window.WidthPx;
@@ -2853,7 +2834,7 @@ class Lider : IGame
             if (foundEdge != 0)
                 return focused;
         }
-        foreach (var screen in Screens)
+        foreach (var screen in Work.Screens)
             foreach (var window in screen.Windows)
             {
                 foundEdge = EdgeAt(w, window, ray);
@@ -3305,7 +3286,7 @@ class Lider : IGame
         if (pointed is not { } ray)
             return;
         var onWindow = false;
-        foreach (var screen in Screens)
+        foreach (var screen in Work.Screens)
         {
             if (!screen.Shown)
                 continue;
@@ -3694,7 +3675,7 @@ class Lider : IGame
         }
         // In XR, images on flat screens (game image, inspector) are drawn as screen surfaces before everything else (outside XR, ScreenView puts them on the display)
         if (lastEye != null)
-            foreach (var screen in Screens)
+            foreach (var screen in Work.Screens)
             {
                 if (!screen.Shown || !OnPlane(screen))
                     continue;
@@ -3711,7 +3692,7 @@ class Lider : IGame
                 }
             }
         // Titles of images on flat screens (game image, inspector) are drawn before everything else, like the images
-        foreach (var screen in Screens)
+        foreach (var screen in Work.Screens)
             if (screen.Shown && OnPlane(screen))
                 foreach (var window in screen.Windows)
                     if (window.Content is not Code)
@@ -3783,7 +3764,7 @@ class Lider : IGame
                     CursorY(window, m), r, width, glyphs.LineH / window.PxH * window.UnscaledSize().Y * scale);
         }
         // Game images on screens pasted on the display that are not flat are drawn on surfaces in space (images on flat screens pasted on the display are drawn by ScreenView)
-        foreach (var screen in Screens)
+        foreach (var screen in Work.Screens)
         {
             if (!screen.Shown || OnPlane(screen))
                 continue;
