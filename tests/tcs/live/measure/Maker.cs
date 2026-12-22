@@ -33,6 +33,8 @@ class Maker
         foreach (var one in Spread(methods.Where(one => one.Method.Access == Access.Private))) Parameter("a parameter of a private method", one);
         foreach (var one in Spread(methods.Where(one => one.Method.Access == Access.Public))) Parameter("a parameter of a public method", one);
         foreach (var one in Spread(methods)) Take("a new method", [new Change(one.File, one.Method.At.End, one.Method.At.End, "\n    static int Zz() => 1;")]);
+        Declarations();
+        for (var i = 0; i < Most; i++) Take("a new file", [new Change(Files.Count, 0, 0, $"namespace Zz;\n\nstatic class Zz\n{{\n    public static int Of(int a) => a + {i};\n}}\n")]);
         foreach (var one in Spread(methods)) Rename(one);
         Consts();
         Parts();
@@ -91,6 +93,22 @@ class Maker
         var at = list.Count > 0 ? list[list.Count - 1].Name.At.End : one.Method.Signature.Name.At.End + 1;
         if (one.Method.Signature.Name.Text == "Main") return;
         Take(kind, [new Change(one.File, at, at, list.Count > 0 ? ", int zz = 0" : "int zz = 0")]);
+    }
+
+    void Declarations()
+    {
+        for (var i = 0; i < Files.Count; i++)
+        {
+            if (Files[i].IsLibrary || trees[i].Types.Count == 0) continue;
+            var end = Files[i].Text.ByteCount();
+            if (edits.Count(edit => edit.Kind == "a new type") < Most) Take("a new type", [new Change(i, end, end, "\nrecord struct Zz(int A, int B);\n")]);
+            foreach (var type in trees[i].Types)
+                if (type is ClassDeclaration own && !own.IsStatic && own.Fields.Count > 0 && edits.Count(edit => edit.Kind == "a new field") < Most)
+                {
+                    var at = own.Fields[own.Fields.Count - 1].At.End;
+                    Take("a new field", [new Change(i, at, at, "\n    int zz = 0;")]);
+                }
+        }
     }
 
     void Rename(Written one)
