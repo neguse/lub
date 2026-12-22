@@ -77,6 +77,11 @@ static class Constants
                 _ = Conversions.To(body, operand, type);
                 return null;
             }
+            if (body.Contents.CasesOf(type) != null)
+            {
+                body.Wrong(operand.At, $"what stands for {Words.A(body.Table().Show(type))} that is left out can only be null");
+                return null;
+            }
             return Numbers.KindOf(type) is { } kind ? Numbers.Change(value, kind) : value;
         }
         if (operand.Form is CharacterOperand character)

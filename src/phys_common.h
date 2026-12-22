@@ -1,6 +1,6 @@
 #pragma once
-// Small helpers shared by the phys2d / phys3d cores: handle table, scratch for
-// array views, hash, strings. Does not touch the VM.
+// Small helpers shared by the phys2d / phys3d cores: handle table, hash,
+// strings.
 #include "lub/lub_api.h"
 #include <SDL3/SDL.h>
 #include <stdbool.h>
@@ -72,34 +72,6 @@ static inline void *phys_handle_get(PhysHandles *h, int32_t id, int kind) {
   return h->slots[id].ptr;
 }
 
-// Scratch for APIs that return arrays (valid until the next call).
-typedef struct PhysScratch {
-  void *ptr;
-  size_t cap;
-} PhysScratch;
-
-static inline void *phys_scratch_alloc(PhysScratch *s, size_t bytes) {
-  if (bytes == 0)
-    bytes = 1;
-  if (s->cap < bytes) {
-    size_t cap = s->cap ? s->cap : 256;
-    while (cap < bytes)
-      cap *= 2;
-    void *p = SDL_realloc(s->ptr, cap);
-    if (!p)
-      return NULL;
-    s->ptr = p;
-    s->cap = cap;
-  }
-  memset(s->ptr, 0, bytes);
-  return s->ptr;
-}
-
-static inline void phys_scratch_free(PhysScratch *s) {
-  SDL_free(s->ptr);
-  memset(s, 0, sizeof(*s));
-}
-
 static inline uint32_t phys_hash_str32(const char *s) {
   uint32_t h = 2166136261u;
   while (*s) {
@@ -126,22 +98,13 @@ static inline uint64_t phys_hash_i64(uint64_t h, int64_t v) {
 
 static inline uint64_t phys_hash_f32(uint64_t h, float f) {
   uint32_t bits = 0;
+  f += 0.0f; // -0 is the same number as 0
   memcpy(&bits, &f, sizeof(bits));
   return phys_hash_u64(h, bits);
 }
 
 static inline uint64_t phys_hash_bool(uint64_t h, bool b) {
   return phys_hash_u64(h, b ? 1 : 0);
-}
-
-static inline uint64_t phys_hash_cstr(uint64_t h, const char *s) {
-  if (!s)
-    s = "";
-  while (*s) {
-    h ^= (uint8_t)*s++;
-    h *= 1099511628211ull;
-  }
-  return h;
 }
 
 static inline char *phys_strdup(const char *s) {

@@ -1202,7 +1202,7 @@ static partial class Profiler
 /// Category は自分の種類の bit、Mask は当たる相手の種類の bit。
 /// 2 つの shape は、互いの Category が相手の Mask に入っていれば当たる。
 /// Group が同じ 2 つは、正ならいつも当たり、負なら決して当たらない。0 なら Category と Mask で決まる。
-/// 問い合わせ (`Raycast` など) に渡すときは、Mask に入る種類の shape だけが返り、Group は使わない。
+/// 問い合わせ (`Raycast` など) に渡すときも、互いの Category が相手の Mask に入っている shape だけが返り、Group は使わない。
 record struct CollisionFilter(long Category, long Mask, int Group = 0)
 {
     /// 全部の種類。
@@ -1257,6 +1257,7 @@ class ShapeOptions
     /// 強くぶつかった event を出す (強さの境は world の HitEventThreshold)。
     public bool HitEvents = false;
     /// sensor との重なりの event を出す。
+    /// sensor と、入ってくる shape の両方に要る。
     public bool SensorEvents = false;
     /// `Step` の preSolve に渡す。
     public bool PreSolve = false;
@@ -1398,7 +1399,8 @@ record struct PolygonShape2d(List<Vec2> Points, float Radius);
 union Shape2d(BoxShape2d, CircleShape2d, CapsuleShape2d, SegmentShape2d, PolygonShape2d);
 
 /// `Phys2d.Chain` のオプション。
-/// 点の列は Version が変わったときだけ読む。
+/// Version、Loop、Filter が変わると作り直す。
+/// 点の列と Materials は、作るときだけ読む。
 class ChainOptions2d
 {
     public int Version = 0;
@@ -1418,7 +1420,7 @@ class ChainOptions2d
 
 /// 2 つの取り付け位置の間を Length に保つ。
 /// Spring があれば、ばねで寄せる。
-/// Limit は長さの範囲、Motor は伸び縮みの速さ。
+/// Limit は長さの範囲、Motor は伸び縮みの速さで、どちらも Spring があるときだけ効く (ばねが要らなければ Hertz を 0 にする)。
 class DistanceJoint2d
 {
     public float Length = 1;
@@ -1523,6 +1525,7 @@ record struct ShapeView2d(string Body, string Shape, string Chain, string Tag, s
     bool Valid);
 
 /// `Phys2d.ShapeInfo` の結果。
+/// Bounds は、形より少し広い。
 record struct ShapeInfo2d(ShapeView2d View, Phys2dShapeKind Kind, float Density, float Friction, float Restitution,
     CollisionFilter Filter, bool Sensor, bool ContactEvents, bool HitEvents, bool SensorEvents, bool PreSolve,
     Bounds2d Bounds);
@@ -1573,9 +1576,9 @@ record struct BodyEvent2d(string Body, bool Valid, Vec2 Position, float Angle, b
 record struct RayHit2d(ShapeView2d Shape, Vec2 Point, Vec2 Normal, float Fraction);
 
 /// `Phys2d.CollideMover` が触れた面。
-/// Hit は、面があるか。
-/// Offset は面の式 `Normal・p = Offset` の右側。
-record struct MoverPlane2d(ShapeView2d Shape, bool Hit, Vec2 Point, Vec2 Normal, float Offset);
+/// Point は面の上の点、Normal は面の外の向き。
+/// Depth は、capsule が面にどれだけ入っているか。Normal の向きにこれだけ動けば離れる。
+record struct MoverPlane2d(ShapeView2d Shape, Vec2 Point, Vec2 Normal, float Depth);
 
 /// `Phys2d.Debug` に出すもの。
 class DebugOptions2d
@@ -1589,7 +1592,6 @@ class DebugOptions2d
     public bool GraphColors = false;
     public bool ContactNormals = false;
     public bool ContactForces = false;
-    public bool ContactFeatures = false;
     public bool FrictionForces = false;
     public bool Islands = false;
     /// 出す範囲。
@@ -1759,12 +1761,12 @@ static partial class Phys2d
     /// world の中の物の数。
     public static partial PhysicsCounters Counters(WorldRef2d world);
 
-    /// 重心に力をかける。
-    /// 続けてかけるには毎 frame 呼ぶ。
+    /// 次の `Step` に渡す dt の間、重心に力をかける。
+    /// かけ続けるには毎 frame 呼ぶ。
     /// wake が false なら、休んでいる body は起こさず、力もかからない。
     public static partial void AddForce(BodyRef2d body, Vec2 force, bool wake = true);
 
-    /// world の点に力をかける。
+    /// 次の `Step` に渡す dt の間、world の点に力をかける。
     public static partial void AddForceAt(BodyRef2d body, Vec2 force, Vec2 point, bool wake = true);
 
     /// 重心を突く。速度がすぐに変わる。
@@ -1773,13 +1775,14 @@ static partial class Phys2d
     /// world の点を突く。
     public static partial void AddImpulseAt(BodyRef2d body, Vec2 impulse, Vec2 point, bool wake = true);
 
-    /// 回す力をかける。
+    /// 次の `Step` に渡す dt の間、回す力をかける。
     public static partial void AddTorque(BodyRef2d body, float torque, bool wake = true);
 
     /// 回る速さをすぐに変える。
     public static partial void AddAngularImpulse(BodyRef2d body, float impulse, bool wake = true);
 
     /// 速度を決める。
+    /// wake が false なら、休んでいる body には何もしない。
     public static partial void SetVelocity(BodyRef2d body, Vec2 velocity, float angularVelocity, bool wake = true);
 
     /// 途中を通らずに動かす。
@@ -1985,7 +1988,7 @@ union Shape3d(SphereShape3d, BoxShape3d, CapsuleShape3d, CylinderShape3d, ConeSh
 
 /// 2 つの取り付け位置の間を Length に保つ。
 /// Spring があれば、ばねで寄せる。
-/// Limit は長さの範囲、Motor は伸び縮みの速さ。
+/// Limit は長さの範囲、Motor は伸び縮みの速さで、どちらも Spring があるときだけ効く (ばねが要らなければ Hertz を 0 にする)。
 class DistanceJoint3d
 {
     public float Length = 1;
@@ -2149,6 +2152,7 @@ record struct Bounds3d(Vec3 Min, Vec3 Max);
 record struct ShapeView3d(string Body, string Shape, string Tag, string MaterialName, int MaterialId, bool Valid);
 
 /// `Phys3d.ShapeInfo` の結果。
+/// Bounds は、形より少し広い。
 record struct ShapeInfo3d(ShapeView3d View, Phys3dShapeKind Kind, float Density, float Friction, float Restitution,
     CollisionFilter Filter, bool Sensor, bool ContactEvents, bool HitEvents, bool SensorEvents, bool PreSolve,
     Bounds3d Bounds);
@@ -2207,8 +2211,9 @@ record struct RayHit3d(ShapeView3d Shape, Vec3 Point, Vec3 Normal, float Fractio
     int Child);
 
 /// `Phys3d.CollideMover` が触れた面。
-/// Offset は面の式 `Normal・p = Offset` の右側。
-record struct MoverPlane3d(ShapeView3d Shape, Vec3 Point, Vec3 Normal, float Offset);
+/// Point は面の上の点、Normal は面の外の向き。
+/// Depth は、capsule が面にどれだけ入っているか。Normal の向きにこれだけ動けば離れる。
+record struct MoverPlane3d(ShapeView3d Shape, Vec3 Point, Vec3 Normal, float Depth);
 
 /// 3D の物理 (Box3D)。
 /// 長さはメートル、角度はラジアン。
@@ -2240,6 +2245,7 @@ static partial class Phys3d
     /// 溜まった時間が FixedDt を超えた回数だけ刻みを進める。
     /// filter は、当たりそうな 2 つの shape を当てるか。
     /// preSolve は、PreSolve を付けた shape の接触を、この刻みで効かせるか。
+    /// 片方が三角形の mesh、地形、複合の shape なら聞かれず、いつも効く。
     /// friction と restitution は、2 つの材質の値を混ぜる。渡さなければ、摩擦は積の平方根、反発は大きいほう。
     /// どの関数も `Step` の間だけ呼ばれ、中で `Phys3d` は呼べない。
     public static partial StepInfo Step(WorldRef3d world, float dt,
@@ -2349,12 +2355,12 @@ static partial class Phys3d
     /// world の中の物の数。
     public static partial PhysicsCounters Counters(WorldRef3d world);
 
-    /// 重心に力をかける。
-    /// 続けてかけるには毎 frame 呼ぶ。
+    /// 次の `Step` に渡す dt の間、重心に力をかける。
+    /// かけ続けるには毎 frame 呼ぶ。
     /// wake が false なら、休んでいる body は起こさず、力もかからない。
     public static partial void AddForce(BodyRef3d body, Vec3 force, bool wake = true);
 
-    /// world の点に力をかける。
+    /// 次の `Step` に渡す dt の間、world の点に力をかける。
     public static partial void AddForceAt(BodyRef3d body, Vec3 force, Vec3 point, bool wake = true);
 
     /// 重心を突く。速度がすぐに変わる。
@@ -2363,13 +2369,14 @@ static partial class Phys3d
     /// world の点を突く。
     public static partial void AddImpulseAt(BodyRef3d body, Vec3 impulse, Vec3 point, bool wake = true);
 
-    /// 回す力をかける。
+    /// 次の `Step` に渡す dt の間、回す力をかける。
     public static partial void AddTorque(BodyRef3d body, Vec3 torque, bool wake = true);
 
     /// 回る速さをすぐに変える。
     public static partial void AddAngularImpulse(BodyRef3d body, Vec3 impulse, bool wake = true);
 
     /// 速度を決める。
+    /// wake が false なら、休んでいる body には何もしない。
     public static partial void SetVelocity(BodyRef3d body, Vec3 velocity, Vec3 angularVelocity, bool wake = true);
 
     /// 途中を通らずに動かす。

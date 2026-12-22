@@ -9,7 +9,7 @@
 #include <stdlib.h>
 
 enum {
-  VERSION = 2,
+  VERSION = 3,
   MOST_DEPTH = 100, // values in values; walks over a value call themselves
   MOST_SIZE = 16 * 1024 *
       1024 // bytes of one value, of an object or of all statics
@@ -984,8 +984,6 @@ static void read_module(Reader *reader, const TcsExternal *externals,
   read_externals(reader, externals, external_count);
   read_order(reader);
   read_games(reader);
-  if (read_bool(reader))
-    bad(reader, "there is no state yet for a plan");
   if (reader->at != reader->end)
     bad(reader, "the module goes on behind its end");
   check_functions(reader);

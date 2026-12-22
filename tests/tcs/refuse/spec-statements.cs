@@ -80,7 +80,7 @@ static class Save
     static void Load()
     {
         try { Read(); } //! try
-        catch (Exception wrong) when (wrong != null) { } //! when
+        catch (Exception wrong) when (wrong != null) { }
         catch { throw; } //! throw
         finally { Read(); }
     }
@@ -255,8 +255,8 @@ static class Bags
     {
         switch (x)
         {
-            default: return 4;
-            case 1: return 3; //! take all
+            default: return 4; //! behind all
+            case 1: return 3;
         }
     }
 }

@@ -10,7 +10,6 @@ namespace Layers;
 //   binder.Bind     the Parsed of all files at once           -> Bound
 //   Emitter.Emit    an Il.Function, alone                     -> Code.Routine
 //   CWriter.Write   a Code.Module                             -> the text of one C file
-//   Planner.Plan    the Module that the VM has, the new one   -> Reload.Plan?
 //   Packer.Pack     a Code.Patch                              -> bytes for the VM
 //   session.Update  the SourceFile that are new or changed    -> Answer
 //

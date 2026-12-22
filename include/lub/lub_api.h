@@ -1243,10 +1243,9 @@ typedef struct LubBodyEvent2d {
 
 typedef struct LubMoverPlane2d {
   LubShapeView2d shape;
-  bool hit;
   LubVec2 point;
   LubVec2 normal;
-  float offset;
+  float depth;
 } LubMoverPlane2d;
 
 typedef struct LubDebugOptions2d {
@@ -1259,7 +1258,6 @@ typedef struct LubDebugOptions2d {
   bool graph_colors;
   bool contact_normals;
   bool contact_forces;
-  bool contact_features;
   bool friction_forces;
   bool islands;
   bool has_area; LubBounds2d area;
@@ -1781,7 +1779,7 @@ typedef struct LubMoverPlane3d {
   LubShapeView3d shape;
   LubVec3 point;
   LubVec3 normal;
-  float offset;
+  float depth;
 } LubMoverPlane3d;
 
 // ---- App
