@@ -584,14 +584,14 @@ typedef struct LubLoadedText {
   bool has_text; LubStr text;
   int32_t version;
   LubIoStatus status;
-  LubStr error;
+  bool has_error; LubStr error;
 } LubLoadedText;
 
 typedef struct LubLoadedBytes {
   bool has_data; LubBytes data;
   int32_t version;
   LubIoStatus status;
-  LubStr error;
+  bool has_error; LubStr error;
 } LubLoadedBytes;
 
 typedef struct LubSdfBone {
@@ -645,7 +645,7 @@ typedef struct LubLoadedGltf {
   const LubGltfPrimitive *primitives; int32_t primitives_count;
   int32_t version;
   LubIoStatus status;
-  LubStr error;
+  bool has_error; LubStr error;
 } LubLoadedGltf;
 
 typedef enum LubIoKind {
@@ -673,7 +673,7 @@ typedef struct LubLoadedImage {
   int32_t stride;
   int32_t version;
   LubIoStatus status;
-  LubStr error;
+  bool has_error; LubStr error;
 } LubLoadedImage;
 
 typedef enum LubMeshSdfOp {

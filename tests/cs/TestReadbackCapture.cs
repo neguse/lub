@@ -103,7 +103,7 @@ class TestReadbackCapture : IGame
         var image = Png.Load(path);
         if (image.Status != IoStatus.Ready || image.Pixels is not { } bytes)
         {
-            Check.Fail($"capture {path} not loaded: {image.Status} {image.Error}");
+            Check.Fail($"capture {path} not loaded: {image.Status} {image.Error ?? "no error"}");
             return;
         }
         // Center and four corners

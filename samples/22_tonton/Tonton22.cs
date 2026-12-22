@@ -86,7 +86,7 @@ class Tonton22 : IGame
     Mesh3d cube = new Mesh3d { Key = "tt_cube" };
     Mesh3d cylinder = new Mesh3d { Key = "tt_cyl" };
     List<Mesh3d> darumas = [new Mesh3d { Key = "tt_daruma0" }, new Mesh3d { Key = "tt_daruma1" }];
-    MeshText? loadedText = null;
+    MeshText text = new MeshText { Key = "tonton_mtext", Path = FontPath, LogicalW = Width, LogicalH = Height };
 
     public void Init()
     {
@@ -112,7 +112,7 @@ class Tonton22 : IGame
 
         DrawWorld();
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, Load = GfxLoadAction.Load });
-        if (LoadText() is { } text) DrawText(text);
+        DrawText();
         Gfx.EndPass();
     }
 
@@ -355,24 +355,7 @@ class Tonton22 : IGame
 
     // --- Text ---
 
-    // null until the font is loaded.
-    MeshText? LoadText()
-    {
-        var file = Io.LoadBytes(FontPath);
-        if (file.Data == null) return null;
-        if (loadedText is { } loaded && loaded.Version == file.Version) return loaded;
-        loadedText = new MeshText
-        {
-            Key = "tonton_mtext",
-            TtfPath = FontPath,
-            Version = file.Version,
-            LogicalW = Width,
-            LogicalH = Height,
-        };
-        return loadedText;
-    }
-
-    void DrawText(MeshText text)
+    void DrawText()
     {
         var middle = Width / 2;
         var red = wrestlers[0];
@@ -384,7 +367,7 @@ class Tonton22 : IGame
                 break;
             case Fight fight:
                 if (ticks - 1 - fight.Start < 50) text.TextCentered("はっけよい", middle, 120, 44, new Color(0.98f, 0.85f, 0.4f));
-                foreach (var wrestler in wrestlers) DrawThought(text, wrestler);
+                foreach (var wrestler in wrestlers) DrawThought(wrestler);
                 break;
             case Result result:
                 if (result.Winner is { } winner)
@@ -398,7 +381,7 @@ class Tonton22 : IGame
     }
 
     // What a wrestler wants to do now, above his head
-    void DrawThought(MeshText text, Wrestler wrestler)
+    void DrawThought(Wrestler wrestler)
     {
         if (renderer.ViewProj is not { } viewProj) return;
         var position = wrestler.State.Position;

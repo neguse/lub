@@ -42,7 +42,7 @@ class UseSolids
     Mesh3d doll = new Mesh3d { Key = "use_doll" };
     Mesh3d many = new Mesh3d { Key = "use_many" };
     SdfShape? shape = null;
-    Atlas? pattern = null;
+    Atlas pattern = new Atlas { Key = "use_pattern" };
     float time = 0;
 
     static SdfShape Doll()
@@ -125,7 +125,7 @@ class UseSolids
         var rows = Many();
         many.Rebuild(Sdf.ToMesh(rows, 120));
         shape = rows;
-        pattern = Atlas.FromPixels("use_pattern", 2, 2, Lists.Repeat((byte)255, 16), 1);
+        pattern.SetPixels(2, 2, Lists.Repeat((byte)255, 16));
     }
 
     /// 左半分に描く。pass の外で呼ぶ。
@@ -158,7 +158,7 @@ class UseSolids
 
         ren.Draw(cube, Mat4.Translate(new Vec3(5, -2.2f, -2)) * Mat4.Scale(new Vec3(0.5f, 0.5f, 0.5f)),
             new Draw3dOptions { Tint = new Color(0.4f, 0.7f, 1, 0.5f), Blend = Blends.Alpha });
-        if (pattern is { } white && white.Ensure() && white.Texture is { } texture)
+        if (pattern.Ready() && pattern.Texture is { } texture)
         {
             var glow = Gfx.UseShader("use_glow", $"{Renderer3d.ShaderUniforms}{GlowVs}", GlowFs, 1);
             var options = new Draw3dOptions { Shader = glow };

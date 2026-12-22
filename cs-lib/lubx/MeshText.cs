@@ -4,6 +4,12 @@ using Lub;
 using TinySystem;
 
 /// 文字の輪郭を mesh にして描く。
+///
+/// ```
+/// MeshText title = new MeshText { Key = "title", Path = "data/font.ttf", LogicalW = 640, LogicalH = 360 };
+/// ```
+///
+/// font を読めるまでは何も描かず、幅は 0。font を書き換えると、次の frame から新しい font になる。
 /// いくら大きくしても縁がなめらかなので、題名のような大きい文字に使う。小さい文字は `Text` のほうが速い。
 /// 位置は LogicalW × LogicalH の画面の px で、左上が原点、y は下。size は 1 em の px。
 /// pass の中で描く。
@@ -53,13 +59,17 @@ class MeshText
     /// 資源の key の始まり。
     public required string Key;
     /// font の file。
-    public required string TtfPath;
-    /// font の中身の番号。
-    public required int Version;
+    public required string Path;
     public required int LogicalW;
     public required int LogicalH;
 
     Dictionary<int, MeshTextGlyph> glyphs = [];
+    // The font that the glyphs were made from
+    int version = 0;
+    bool isFont = false;
+
+    /// font を読めたか。
+    public bool Ready() => Load() != null;
 
     /// 文字を 1 つ描く。cp は文字の番号 (Unicode のコードポイント)。
     /// (x, y) は baseline の左端で、centered なら文字の真ん中。
@@ -68,7 +78,7 @@ class MeshText
         int cp, float x, float y, float size, float angle = 0, Color? tint = null, bool centered = false)
     {
         var shader = Gfx.UseShader($"{Key}/shader", Vs, Fs, 1);
-        if (Find(cp) is not { } glyph || glyph.Verts is not { } verts || glyph.Indices is not { } indices) return;
+        if (Load() is not { } font || Find(font, cp) is not { } glyph || glyph.Verts is not { } verts || glyph.Indices is not { } indices) return;
         var center = centered ? glyph.Center : Vec2.Zero;
         Gfx.Draw(shader, glyph.IndexCount,
             [
@@ -92,11 +102,12 @@ class MeshText
     /// 1 行を描く。(x, baselineY) は baseline の左端。
     public void Text(string s, float x, float baselineY, float size, Color? tint = null)
     {
+        if (Load() is not { } font) return;
         var pen = x;
         for (var at = 0; at < s.ByteCount(); at = s.NextAt(at))
         {
             var cp = s.CodeAt(at);
-            if (Find(cp) is not { } glyph) continue;
+            if (Find(font, cp) is not { } glyph) continue;
             Glyph(cp, pen, baselineY, size, 0, tint);
             pen += glyph.Advance * size;
         }
@@ -111,28 +122,43 @@ class MeshText
     /// 1 行の幅 (px)。
     public float Width(string s, float size)
     {
+        if (Load() is not { } font) return 0;
         var width = 0f;
         for (var at = 0; at < s.ByteCount(); at = s.NextAt(at))
         {
-            if (Find(s.CodeAt(at)) is { } glyph) width += glyph.Advance;
+            if (Find(font, s.CodeAt(at)) is { } glyph) width += glyph.Advance;
         }
         return width * size;
     }
 
-    // The glyph with its buffers declared for this frame. null while the font is not there, and for a character that it does not have.
-    MeshTextGlyph? Find(int cp)
+    // The font, while it is there. Its bytes are good only for this frame.
+    Bytes? Load()
     {
-        if ((glyphs.GetOrNull(cp) ?? Make(cp)) is not { } glyph) return null;
+        var file = Io.LoadBytes(Path);
+        if (file.Data is { } found && file.Version != version)
+        {
+            version = file.Version;
+            isFont = Font.Metrics(found) != null;
+            glyphs = [];
+        }
+        Assets.Tell(Path, file.Data != null && !isFont ? "it is no TrueType font" : file.Error);
+        return isFont ? file.Data : null;
+    }
+
+    // The glyph with its buffers declared for this frame. null for a character that the font does not have.
+    MeshTextGlyph? Find(Bytes font, int cp)
+    {
+        if ((glyphs.GetOrNull(cp) ?? Make(font, cp)) is not { } glyph) return null;
         glyphs[cp] = glyph;
         if (glyph.IndexCount == 0) return glyph;
-        glyph.Verts = Gfx.UseBuffer($"{Key}/v:{cp}", glyph.Outline, Version);
-        glyph.Indices = Gfx.UseIndices($"{Key}/i:{cp}", glyph.Triangles, Version);
+        glyph.Verts = Gfx.UseBuffer($"{Key}/v:{cp}", glyph.Outline, version);
+        glyph.Indices = Gfx.UseIndices($"{Key}/i:{cp}", glyph.Triangles, version);
         return glyph;
     }
 
-    MeshTextGlyph? Make(int cp)
+    static MeshTextGlyph? Make(Bytes font, int cp)
     {
-        if (Io.LoadBytes(TtfPath).Data is not { } ttf || Font.GlyphMesh(ttf, cp) is not { } made) return null;
+        if (Font.GlyphMesh(font, cp) is not { } made) return null;
         var glyph = new MeshTextGlyph { Advance = made.Advance };
         if (made.Mesh.Positions.Count == 0) return glyph;
         var min = new Vec2(1e9f, 1e9f);

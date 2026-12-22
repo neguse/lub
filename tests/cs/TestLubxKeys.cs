@@ -26,16 +26,18 @@ class TestLubxKeysGame
         List<byte> pixels = [];
         for (int i = 0; i < 2 * 2 * 4; i++)
             pixels.Add(255);
+        var atlas = new Atlas { Key = $"{root}/atlas" };
+        atlas.SetPixels(2, 2, pixels);
         return new TestLubxKeysGame
         {
             Root = root,
             Fs = fs,
             Snd = itsSnd,
             Mesh = mesh,
-            Atlas = Atlas.FromPixels($"{root}/atlas", 2, 2, pixels),
+            Atlas = atlas,
             Batch = new SpriteBatch { Key = $"{root}/batch", LogicalW = 320, LogicalH = 180 },
-            Text = Text.Make($"{root}/text", font, 16, 32),
-            MeshText = new MeshText { Key = $"{root}/mesh_text", TtfPath = font, Version = 1, LogicalW = 320, LogicalH = 180 },
+            Text = new Text { Key = $"{root}/text", Path = font, Px = 16, AtlasSize = 32 },
+            MeshText = new MeshText { Key = $"{root}/mesh_text", Path = font, LogicalW = 320, LogicalH = 180 },
             Ren = new Renderer3d { Key = $"{root}/ren" },
         };
     }
@@ -63,7 +65,7 @@ class TestLubxKeysGame
         int n = 0;
         if (Mesh.Vb is { } vb && Gfx.KeepBuffer($"{Root}/mesh/vb", vb.Version) != null) n++;
         if (Mesh.Ib is { } ib && Gfx.KeepBuffer($"{Root}/mesh/ib", ib.Version) != null) n++;
-        if (Gfx.KeepBuffer($"{Root}/mesh_text/v:65", 1) != null) n++;
+        if (Gfx.KeepBuffer($"{Root}/mesh_text/v:65", Io.LoadBytes(MeshText.Path).Version) != null) n++;
         if (Gfx.KeepBuffer($"{Root}/batch/quad", 1) != null) n++;
         if (Gfx.KeepBuffer($"{Root}/ren/quad", 2) != null) n++;
         if (Atlas.Texture is { } texture && Gfx.KeepTexture($"{Root}/atlas", texture.Version) != null) n++;
@@ -111,8 +113,7 @@ class TestLubxKeys : IGame
     public void Frame(float dt)
     {
         if (Check.Over()) return;
-        if (Io.LoadBytes(fontPath).Data == null || Assets.Shader("game_a/shader", vsPath, fsPathA) == null
-            || Assets.Shader("game_b/shader", vsPath, fsPathB) == null)
+        if (Assets.Shader("game_a/shader", vsPath, fsPathA) == null || Assets.Shader("game_b/shader", vsPath, fsPathB) == null)
             return;
         frame++;
 

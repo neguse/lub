@@ -27,16 +27,6 @@ class Ball
     public bool Merged = false;
 }
 
-// What is made from the font file
-class Fonts
-{
-    public required int Version;
-    // Small text, from an image of the letters
-    public required Text Small;
-    // Large and turning letters, from their outlines
-    public required MeshText Large;
-}
-
 class Iroha21 : IGame
 {
     const int Width = 640;
@@ -77,7 +67,10 @@ class Iroha21 : IGame
     SpriteBatch batch = new SpriteBatch { Key = "iroha_sprite", LogicalW = Width, LogicalH = Height };
     // Lies over the letters of the balls, which are drawn after the first batch
     SpriteBatch overlay = new SpriteBatch { Key = "iroha_sprite", LogicalW = Width, LogicalH = Height };
-    Fonts? loadedFonts = null;
+    // Small text, from an image of the letters
+    Text small = new Text { Key = "iroha_hud", Path = FontPath, Px = 20 };
+    // Large and turning letters, from their outlines
+    MeshText large = new MeshText { Key = "iroha_mesh", Path = FontPath, LogicalW = Width, LogicalH = Height };
 
     Random random = new Random { Seed = 0x1234567 };
     bool auto = false;
@@ -102,7 +95,6 @@ class Iroha21 : IGame
     {
         time += dt;
         dt = Math.Min(dt, 0.1f);
-        if (LoadFonts() is not { } fonts) return;
 
         var radius = Kinds[nextLevel].Radius;
         var room = HalfWidth - radius;
@@ -118,29 +110,7 @@ class Iroha21 : IGame
         else if (pressed && cooldown <= 0) Drop(dropX);
 
         Simulate(dt);
-        Draw(fonts, dropX, radius);
-    }
-
-    // null until the font file is loaded. When the file changes, everything is made anew.
-    Fonts? LoadFonts()
-    {
-        var file = Io.LoadBytes(FontPath);
-        if (file.Data == null) return null;
-        if (loadedFonts is { } loaded && loaded.Version == file.Version) return loaded;
-        loadedFonts = new Fonts
-        {
-            Version = file.Version,
-            Small = Text.Make("iroha_hud", FontPath, 20),
-            Large = new MeshText
-            {
-                Key = "iroha_mesh",
-                TtfPath = FontPath,
-                Version = file.Version,
-                LogicalW = Width,
-                LogicalH = Height,
-            },
-        };
-        return loadedFonts;
+        Draw(dropX, radius);
     }
 
     void Restart()
@@ -248,7 +218,7 @@ class Iroha21 : IGame
     }
 
     // dropX and dropRadius belong to the ball that waits to be dropped.
-    void Draw(Fonts fonts, float dropX, float dropRadius)
+    void Draw(float dropX, float dropRadius)
     {
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.10f, 0.09f, 0.13f) });
         batch.Begin();
@@ -264,21 +234,21 @@ class Iroha21 : IGame
             batch.Disc(camera.Sx(dropX), camera.Sy(DropY), dropRadius * PixelsPerMeter,
                 next.Color with { A = 0.5f + 0.2f * Math.Sin(time * 6) });
         }
-        fonts.Small.Draw(batch, $"スコア {score}", 12, 26);
-        fonts.Small.Draw(batch, $"ベスト {best}", 12, 50, new Color(0.8f, 0.8f, 0.8f, 0.8f));
-        fonts.Small.Draw(batch, "いろはにほへと", 500, 26, new Color(0.7f, 0.7f, 0.8f, 0.9f), 0.8f);
+        small.Draw(batch, $"スコア {score}", 12, 26);
+        small.Draw(batch, $"ベスト {best}", 12, 50, new Color(0.8f, 0.8f, 0.8f, 0.8f));
+        small.Draw(batch, "いろはにほへと", 500, 26, new Color(0.7f, 0.7f, 0.8f, 0.9f), 0.8f);
         batch.Flush();
 
         foreach (var ball in balls)
         {
             var kind = Kinds[ball.Level];
-            fonts.Large.Char(kind.Letter, camera.Sx(ball.At.X), camera.Sy(ball.At.Y),
+            large.Char(kind.Letter, camera.Sx(ball.At.X), camera.Sy(ball.At.Y),
                 LetterSize(kind.Radius), -ball.Angle, Ink, centered: true);
         }
-        if (over) DrawGameOver(fonts);
+        if (over) DrawGameOver();
         else
         {
-            fonts.Large.Char(next.Letter, camera.Sx(dropX), camera.Sy(DropY),
+            large.Char(next.Letter, camera.Sx(dropX), camera.Sy(DropY),
                 LetterSize(dropRadius), 0, Ink with { A = 0.6f }, centered: true);
         }
         Gfx.EndPass();
@@ -300,14 +270,14 @@ class Iroha21 : IGame
         batch.Rect(left, camera.Sy(LineY), width, 2, new Color(0.9f, 0.3f, 0.3f, glow));
     }
 
-    void DrawGameOver(Fonts fonts)
+    void DrawGameOver()
     {
         var message = "クリックでもういちど";
         var middle = Width / 2;
         overlay.Begin();
         overlay.Rect(0, 108, Width, 132, new Color(0.05f, 0.04f, 0.07f, 0.85f));
-        fonts.Small.Draw(overlay, message, middle - fonts.Small.Width(message) * 0.5f, 222);
+        small.Draw(overlay, message, middle - small.Width(message) * 0.5f, 222);
         overlay.Flush();
-        fonts.Large.TextCentered("おしまい", middle, 190, 64, new Color(0.95f, 0.92f, 0.85f));
+        large.TextCentered("おしまい", middle, 190, 64, new Color(0.95f, 0.92f, 0.85f));
     }
 }

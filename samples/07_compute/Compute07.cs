@@ -13,12 +13,9 @@ class Compute07 : IGame
 
     public void Frame(float dt)
     {
-        var source = Io.LoadText("data/07_gen_verts.cs.slang");
-        if (source.Text is not { } text) return;
-
-        var vertices = Gfx.UseBufferEmpty("compute_verts", VertexBytes);
-        var generate = Gfx.UseComputeShader("gen", text, source.Version);
+        if (Assets.ComputeShader("gen", "data/07_gen_verts.cs.slang") is not { } generate) return;
         if (Assets.Shader("render", "data/07_render.vs.slang", "data/07_render.fs.slang") is not { } draw) return;
+        var vertices = Gfx.UseBufferEmpty("compute_verts", VertexBytes);
 
         Gfx.Dispatch(generate, 1, 1, 1, [new Binding("out_verts", vertices)]);
 

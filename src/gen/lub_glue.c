@@ -66,6 +66,7 @@ typedef struct { TcsString * name; LubVec3 pivot; } G_SdfBone;
 typedef struct { TcsString * name; LubIoKind kind; } G_IoEntry;
 typedef struct { G_Maybe_Bytes pixels; int32_t width; int32_t height; LubGfxPixelFormat format; int32_t stride; int32_t version; LubIoStatus status; TcsString * error; } G_LoadedImage;
 typedef struct { LubMeshSdfOp op; int32_t a; int32_t b; TcsList * params; TcsString * name; } G_SdfNode;
+typedef struct { int32_t has; LubFontMetrics value; } G_Maybe_FontMetrics;
 typedef struct { int32_t width; int32_t height; int32_t offset_x; int32_t offset_y; float advance; TcsList * coverage; } G_GlyphBitmap;
 typedef struct { int32_t has; G_GlyphBitmap value; } G_Maybe_GlyphBitmap;
 typedef struct { G_MeshData * mesh; float advance; } G_GlyphMesh;
@@ -481,7 +482,9 @@ static void out_LoadedText(TcsHeap *heap, const LubLoadedText *from, G_LoadedTex
   }
   to->version = from->version;
   to->status = from->status;
-  to->error = string(heap, from->error);
+  if (from->has_error) {
+    to->error = string(heap, from->error);
+  }
 }
 
 static void out_LoadedBytes(TcsHeap *heap, const LubLoadedBytes *from, G_LoadedBytes *to) {
@@ -493,7 +496,9 @@ static void out_LoadedBytes(TcsHeap *heap, const LubLoadedBytes *from, G_LoadedB
   }
   to->version = from->version;
   to->status = from->status;
-  to->error = string(heap, from->error);
+  if (from->has_error) {
+    to->error = string(heap, from->error);
+  }
 }
 
 static void out_SdfBone(TcsHeap *heap, const LubSdfBone *from, G_SdfBone *to) {
@@ -578,7 +583,9 @@ static void out_LoadedGltf(TcsHeap *heap, const TcsType *type, const LubLoadedGl
   }
   to->version = from->version;
   to->status = from->status;
-  to->error = string(heap, from->error);
+  if (from->has_error) {
+    to->error = string(heap, from->error);
+  }
 }
 
 static void out_IoEntry(TcsHeap *heap, const LubIoEntry *from, G_IoEntry *to) {
@@ -601,7 +608,9 @@ static void out_LoadedImage(TcsHeap *heap, const LubLoadedImage *from, G_LoadedI
   to->stride = from->stride;
   to->version = from->version;
   to->status = from->status;
-  to->error = string(heap, from->error);
+  if (from->has_error) {
+    to->error = string(heap, from->error);
+  }
 }
 
 static void in_SdfNode(LubContext *ctx, const G_SdfNode *from, LubSdfNode *to) {
@@ -3089,10 +3098,14 @@ void Lub_Font_Metrics(TcsHeap *heap, void *into, void *const *arguments, const T
   in_ByteSource(ctx, &(*p_font), &a_font);
   LubFontMetrics r_out;
   memset(&r_out, 0, sizeof(r_out));
-  done(heap, ctx, lub_font_metrics(ctx, &a_font, &r_out));
-  LubFontMetrics *to = into;
+  bool has = done(heap, ctx, lub_font_metrics(ctx, &a_font, &r_out));
+  G_Maybe_FontMetrics *to = into;
   assert(types->result->size == sizeof(*to));
-  (*to) = r_out;
+  memset(to, 0, sizeof(*to));
+  if (has) {
+    to->has = 1;
+    to->value = r_out;
+  }
 }
 
 void Lub_Font_Glyph(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {

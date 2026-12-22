@@ -706,25 +706,25 @@ enum IoKind { Missing = 0, File = 1, Directory = 2 }
 /// `Io.LoadText` の結果。
 /// Text は、まだ読めていなければ null。
 /// Version は中身が変わると変わる番号で、shader などの version に使える。
-/// Error は Status が Error のときの理由で、ほかは空。
+/// Error は Status が Error のときの理由で、ほかは null。
 /// 読み直しに失敗したときは、Status が Error のまま、前の Text が残る。
-record struct LoadedText(string? Text, int Version, IoStatus Status, string Error);
+record struct LoadedText(string? Text, int Version, IoStatus Status, string? Error);
 
 /// `Io.LoadBytes` の結果。
 /// Data 以外は `LoadedText` と同じ。
-record struct LoadedBytes(Bytes? Data, int Version, IoStatus Status, string Error);
+record struct LoadedBytes(Bytes? Data, int Version, IoStatus Status, string? Error);
 
 /// `Io.LoadGltf` の結果。
 /// Primitives は、まだ読めていなければ空。
 /// ほかは `LoadedText` と同じ。
-record struct LoadedGltf(List<GltfPrimitive> Primitives, int Version, IoStatus Status, string Error);
+record struct LoadedGltf(List<GltfPrimitive> Primitives, int Version, IoStatus Status, string? Error);
 
 /// `Png.Load` の結果。
 /// Pixels は、まだ読めていなければ null。
 /// 1 行は Stride byte。
 /// ほかは `LoadedText` と同じ。
 record struct LoadedImage(Bytes? Pixels, int Width, int Height, GfxPixelFormat Format, int Stride, int Version,
-    IoStatus Status, string Error);
+    IoStatus Status, string? Error);
 
 /// path の先にあるもの。
 /// Size は file の byte 数 (2^31 - 1 で頭打ち)。
@@ -750,7 +750,8 @@ record struct GltfMaterial(string? Name, Color BaseColor, float Metallic, float 
 record struct GltfPrimitive(MeshData Mesh, int MaterialIndex, GltfMaterial? Material);
 
 /// file。
-/// `Load` で始まる関数は毎 frame 呼べて、file が書き換わると新しい中身を返す。
+/// `Load` で始まる関数は毎 frame 呼べて、file が書き換わると、次の frame から新しい中身を返す。
+/// 1 つの frame の中では、何度呼んでも同じ結果になる (ゲームが自分で書いた file は、すぐ新しくなる)。
 /// 読めるまで Status が Pending の結果を返し、待たない。
 /// path は project の directory から (空の path は project の directory)。
 static partial class Io
@@ -919,7 +920,8 @@ record struct GlyphMesh(MeshData Mesh, float Advance);
 static partial class Font
 {
     /// 縦の寸法。
-    public static partial FontMetrics Metrics(ByteSource font);
+    /// font として読めない中身なら null。
+    public static partial FontMetrics? Metrics(ByteSource font);
 
     /// 文字を px の大きさで画像にする。
     /// font に無い codepoint は null。

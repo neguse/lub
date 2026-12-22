@@ -11,16 +11,15 @@ class UseSprites
 
     SpriteBatch batch = new SpriteBatch { Key = "use_batch", LogicalW = 640, LogicalH = 360 };
     SpriteBatch plain = new SpriteBatch { Key = "use_plain", LogicalW = 640, LogicalH = 360, Instanced = false };
-    Atlas? picture = null;
-    Atlas? board = null;
-    MeshText title = new MeshText { Key = "use_title", TtfPath = FontPath, Version = 1, LogicalW = 640, LogicalH = 360 };
-    Text? text = null;
+    Atlas picture = new Atlas { Key = "use_picture", Path = "small/picture.png" };
+    Atlas board = new Atlas { Key = "use_board", Options = new TextureOptions { Filter = GfxFilter.Nearest } };
+    MeshText title = new MeshText { Key = "use_title", Path = FontPath, LogicalW = 640, LogicalH = 360 };
+    Text text = new Text { Key = "use_text", Path = FontPath, Px = 24, AtlasSize = 512 };
     float time = 0;
 
     public void Init()
     {
-        picture = Atlas.FromPng("use_picture", "small/picture.png");
-        board = Atlas.FromPixels("use_board", Side, Side, Board(255), null, new TextureOptions { Filter = GfxFilter.Nearest });
+        board.SetPixels(Side, Side, Board(255));
     }
 
     static List<byte> Board(byte light)
@@ -42,23 +41,20 @@ class UseSprites
     {
         time += dt;
         batch.Ensure();
-        if (text == null && Io.LoadBytes(FontPath).Data != null) text = Text.Make("use_text", FontPath, 24, 512);
-        if (text is not { } letters || picture is not { } photo || board is not { } squares) return false;
-        letters.Ensure();
-        _ = squares.Ensure();
-        Check.That(!squares.Changed(), "the board is on the GPU");
-        squares.UpdatePixels(Board((byte)(int)(155 + 100 * Math.Sin(time * 4))));
-        Check.That(squares.Changed(), "the new board is not yet");
-        return photo.Ensure() && photo.W > 0 && photo.Texture != null;
+        text.Ensure();
+        board.Ensure();
+        Check.That(!board.Changed(), "the board is on the GPU");
+        board.SetPixels(Side, Side, Board((byte)(int)(155 + 100 * Math.Sin(time * 4))));
+        Check.That(board.Changed(), "the new board is not yet");
+        return text.Ready() && title.Ready() && picture.Ready() && picture.W > 0 && picture.Texture != null;
     }
 
     /// 右半分に描く。pass の中で呼ぶ。
     public void Draw()
     {
-        if (text is not { } letters || picture is not { } photo || board is not { } squares) return;
-        Column(batch, letters, photo, squares, 330);
+        Column(batch, 330);
         batch.Flush();
-        Column(plain, letters, photo, squares, 490);
+        Column(plain, 490);
         plain.Flush(Blends.Alpha);
 
         title.TextCentered("いろは", 160, 60, 56, new Color(1, 0.9f, 0.5f));
@@ -69,23 +65,23 @@ class UseSprites
     }
 
     // The same on both sides, so that the two ways of a batch can be told apart by eye.
-    static void Column(SpriteBatch into, Text letters, Atlas photo, Atlas squares, float x)
+    void Column(SpriteBatch into, float x)
     {
-        var whole = new Rect(0, 0, photo.W, photo.H);
+        var whole = new Rect(0, 0, picture.W, picture.H);
         into.Begin();
         into.Rect(x, 10, 140, 340, new Color(0.15f, 0.16f, 0.22f));
         into.Disc(x + 70, 60, 40, new Color(0.9f, 0.5f, 0.2f));
-        into.Quad(photo, whole, x + 10, 110, 50, 50);
-        into.Sprite(photo, whole, x + 100, 135, 50, 50, 0.4f, new Color(1, 1, 1, 0.6f));
-        into.Quad(squares, new Rect(0, 0, Side, Side), x + 10, 180, 48, 48);
-        into.SpriteColor(squares, new Rect(0, 0, 2, 2), x + 100, 205, 40, 40, 0.8f, 0.6f, 0.6f, 1, 1, 1);
-        letters.Draw(into, "AVいろ", x + 10, 270);
-        into.Rect(x + 10, 276, letters.Width("AVいろ"), 2);
-        letters.Draw(into, "AVいろ", x + 10, 270 + letters.LineHeight, new Color(1, 0.8f, 0.3f), 0.5f);
+        into.Quad(picture, whole, x + 10, 110, 50, 50);
+        into.Sprite(picture, whole, x + 100, 135, 50, 50, 0.4f, new Color(1, 1, 1, 0.6f));
+        into.Quad(board, new Rect(0, 0, Side, Side), x + 10, 180, 48, 48);
+        into.SpriteColor(board, new Rect(0, 0, 2, 2), x + 100, 205, 40, 40, 0.8f, 0.6f, 0.6f, 1, 1, 1);
+        text.Draw(into, "AVいろ", x + 10, 270);
+        into.Rect(x + 10, 276, text.Width("AVいろ"), 2);
+        text.Draw(into, "AVいろ", x + 10, 270 + text.LineHeight(), new Color(1, 0.8f, 0.3f), 0.5f);
         var seven = "7".CodeAt(0);
-        letters.DrawGlyph(into, seven, x + 90, 300);
-        letters.DrawGlyph(into, seven, x + 90 + letters.GlyphAdvance(seven), 300, Color.Hex(0x80C0FF));
-        Check.That(letters.Ascent > 0 && letters.Descent < 0 && letters.Px == 24, "the sizes of the font");
-        Check.Near(letters.Width("AV", 2), letters.Width("AV") * 2, "Width grows with the scale");
+        text.DrawGlyph(into, seven, x + 90, 300);
+        text.DrawGlyph(into, seven, x + 90 + text.GlyphAdvance(seven), 300, Color.Hex(0x80C0FF));
+        Check.That(text.Ascent() > 0 && text.Descent() < 0 && text.Px == 24, "the sizes of the font");
+        Check.Near(text.Width("AV", 2), text.Width("AV") * 2, "Width grows with the scale");
     }
 }

@@ -470,12 +470,12 @@ namespace Lub {
         }
     }
     static unsafe partial class Font {
-        public static partial FontMetrics Metrics(ByteSource font) {
+        public static partial FontMetrics? Metrics(ByteSource font) {
             using var call = LubCall.Begin();
             LubNative.LubByteSource a_font;
             LubConvert.In_ByteSource(call, font, out a_font);
             FontMetrics r_out = default;
-            call.Done(LubNative.lub_font_metrics(call.Context, &a_font, &r_out));
+            if (!call.Done(LubNative.lub_font_metrics(call.Context, &a_font, &r_out))) return null;
             return r_out;
         }
         public static partial GlyphBitmap? Glyph(ByteSource font, int codepoint, float px) {
@@ -1510,14 +1510,14 @@ internal struct LubLoadedText {
     public bool has_text; public LubNative.LubStr text;
     public int version;
     public IoStatus status;
-    public LubNative.LubStr error;
+    public bool has_error; public LubNative.LubStr error;
 }
 
 internal struct LubLoadedBytes {
     public bool has_data; public Bytes data;
     public int version;
     public IoStatus status;
-    public LubNative.LubStr error;
+    public bool has_error; public LubNative.LubStr error;
 }
 
 internal struct LubSdfBone {
@@ -1565,7 +1565,7 @@ internal struct LubLoadedGltf {
     public LubNative.LubGltfPrimitive* primitives; public int primitives_count;
     public int version;
     public IoStatus status;
-    public LubNative.LubStr error;
+    public bool has_error; public LubNative.LubStr error;
 }
 
 internal struct LubIoEntry {
@@ -1581,7 +1581,7 @@ internal struct LubLoadedImage {
     public int stride;
     public int version;
     public IoStatus status;
-    public LubNative.LubStr error;
+    public bool has_error; public LubNative.LubStr error;
 }
 
 internal struct LubSdfNode {
@@ -2690,9 +2690,9 @@ internal static InputEvent Out_InputEvent(LubNative.LubInputEvent from) => from.
     _ => throw new Exception($"InputEvent: no case {from.which}"),
 };
 
-internal static LoadedText Out_LoadedText(LubNative.LubLoadedText from) => new(from.has_text ? LubCall.String(from.text) : null, from.version, from.status, LubCall.String(from.error));
+internal static LoadedText Out_LoadedText(LubNative.LubLoadedText from) => new(from.has_text ? LubCall.String(from.text) : null, from.version, from.status, from.has_error ? LubCall.String(from.error) : null);
 
-internal static LoadedBytes Out_LoadedBytes(LubNative.LubLoadedBytes from) => new(from.has_data ? from.data : null, from.version, from.status, LubCall.String(from.error));
+internal static LoadedBytes Out_LoadedBytes(LubNative.LubLoadedBytes from) => new(from.has_data ? from.data : null, from.version, from.status, from.has_error ? LubCall.String(from.error) : null);
 
 internal static SdfBone Out_SdfBone(LubNative.LubSdfBone from) => new(LubCall.String(from.name), from.pivot);
 
@@ -2716,11 +2716,11 @@ internal static GltfMaterial Out_GltfMaterial(LubNative.LubGltfMaterial from) =>
 
 internal static GltfPrimitive Out_GltfPrimitive(LubNative.LubGltfPrimitive from) => new(LubConvert.Out_MeshData(from.mesh), from.material_index, from.has_material ? LubConvert.Out_GltfMaterial(from.material) : null);
 
-internal static LoadedGltf Out_LoadedGltf(LubNative.LubLoadedGltf from) => new(LubCall.List(from.primitives, from.primitives_count, &LubConvert.Out_GltfPrimitive), from.version, from.status, LubCall.String(from.error));
+internal static LoadedGltf Out_LoadedGltf(LubNative.LubLoadedGltf from) => new(LubCall.List(from.primitives, from.primitives_count, &LubConvert.Out_GltfPrimitive), from.version, from.status, from.has_error ? LubCall.String(from.error) : null);
 
 internal static IoEntry Out_IoEntry(LubNative.LubIoEntry from) => new(LubCall.String(from.name), from.kind);
 
-internal static LoadedImage Out_LoadedImage(LubNative.LubLoadedImage from) => new(from.has_pixels ? from.pixels : null, from.width, from.height, from.format, from.stride, from.version, from.status, LubCall.String(from.error));
+internal static LoadedImage Out_LoadedImage(LubNative.LubLoadedImage from) => new(from.has_pixels ? from.pixels : null, from.width, from.height, from.format, from.stride, from.version, from.status, from.has_error ? LubCall.String(from.error) : null);
 
 internal static void In_SdfNode(LubCall call, SdfNode from, out LubNative.LubSdfNode to) {
     to = default;
