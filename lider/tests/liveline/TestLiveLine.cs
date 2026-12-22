@@ -85,7 +85,7 @@ class TestLiveLine : IGame
         var doc = Ed.OpenFile(Options.TestFile, text);
         // Lines 8 and 9 (1-based) of the live version are Hp = 1 and Hp = 2
         var log = new TraceLog { };
-        log.Take();
+        log.Take([], []);
         log.Hit("Target.cs:8");
         log.Value("Target.cs:8:9:Hp", "1");
         log.Value("Target.cs:9:9:Hp", "2");

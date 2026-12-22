@@ -854,6 +854,12 @@ bool files_write(const FileView *view, const char *path, const void *data,
                  size_t len, FileError *err) {
   char rest[FILES_PATH_MAX];
   const FileSource *s = resolve(view, path, rest, sizeof(rest), err);
+  if (s && !rest[0]) {
+    if (err)
+      SDL_snprintf(err->text, sizeof(err->text),
+                   "cannot write \"%s\": it is a directory", path);
+    return false;
+  }
   return s && (s->ops->write(s, rest, data, len, err) ||
                refused(s, "write", path, err));
 }

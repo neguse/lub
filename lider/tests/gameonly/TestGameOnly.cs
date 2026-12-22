@@ -53,7 +53,7 @@ class TestGameOnly : IGame
                 break;
             case 1:
                 Test.Check(game.ContentRect is { } cr && cr.X == 0 && cr.Y == 0 && Math.Abs(cr.W - 1280) <= 1 && Math.Abs(cr.H - 720) <= 1,
-                    $"the game does not fill the viewport: {(game.ContentRect is { } contentRectNow ? $"{contentRectNow.W}x{contentRectNow.H}" : "none")}");
+                    $"the game does not fill the viewport: {(game.ContentRect is { } content ? $"{content.W}x{content.H}" : "none")}");
                 Test.Check(code.Position == null && code.ContentRect == null && lider.InspectWindow().Position == null, "the other windows are still out");
                 Test.Check(backdrop.Windows[0] == game && backdrop.Windows[1] == code && backdrop.Windows[2] == lider.InspectWindow(), "the order changed while hidden");
                 lider.FocusCode();

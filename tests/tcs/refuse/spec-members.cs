@@ -58,6 +58,13 @@ class Player
     static int most = 3;
     int hp = most; //! most
 }
+//---- an initial value that reads the list of a static readonly
+class Player
+{
+    static readonly List<int> Hits = [1, 2];
+    static int most = Hits.Count; //! Hits
+    static List<int> same = Hits; //! Hits
+}
 //---- an initial value that reads another field of the object
 class Player
 {

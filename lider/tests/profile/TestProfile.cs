@@ -33,8 +33,8 @@ class TestProfile : IGame
         if (lider.GameFrames() == 0)
             return;
         frames++;
-        LineCost? workOrNull = null;
-        LineCost? allocOrNull = null;
+        LineCost? worked = null;
+        LineCost? made = null;
         PassCost? pass = null;
         foreach (var p in lider.Costs().Passes)
             if (p.Path.EndsWith("Game.cs") && p.Line == PassLine && p.Name == "main" && p.Draws == 2 && p.Gpu > 0)
@@ -42,17 +42,17 @@ class TestProfile : IGame
         foreach (var c in lider.Costs().Lines)
         {
             if (c.Path.EndsWith("Game.cs") && c.Line == WorkLine)
-                workOrNull = c;
+                worked = c;
             if (c.Path.EndsWith("Game.cs") && c.Line == KeepLine)
-                allocOrNull = c;
+                made = c;
         }
-        if (workOrNull is { } work && work.Ms > 0 && allocOrNull is { } alloc && alloc.Bytes >= 4000 && alloc.Carry >= 1 && alloc.Holder == "Game.keep" && pass != null)
+        if (worked is { } work && work.Ms > 0 && made is { } alloc && alloc.Bytes >= 4000 && alloc.Carry >= 1 && alloc.Holder == "Game.keep" && pass != null)
         {
             Test.Pass();
         }
         else if (frames > 400)
         {
-            Test.Check(false, $"no time on line {WorkLine}, no allocation and kept object on line {KeepLine}, or no timed pass begun at line {PassLine} ({lider.Costs().Lines.Count} lines{(allocOrNull is { } a ? $", line {KeepLine} kept {a.Carry} in '{a.Holder}'" : "")}, {lider.Costs().Passes.Count} passes)");
+            Test.Check(false, $"no time on line {WorkLine}, no allocation and kept object on line {KeepLine}, or no timed pass begun at line {PassLine} ({lider.Costs().Lines.Count} lines{(made is { } a ? $", line {KeepLine} kept {a.Carry} in '{a.Holder}'" : "")}, {lider.Costs().Passes.Count} passes)");
         }
     }
 }
