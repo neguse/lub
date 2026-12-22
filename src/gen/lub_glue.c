@@ -1938,6 +1938,19 @@ void Lub_App_Quitting(TcsHeap *heap, void *into, void *const *arguments, const T
   (*to) = r_out;
 }
 
+void Lub_App_Exporting(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
+  (void)into;
+  (void)arguments;
+  (void)types;
+  LubContext *ctx = tcs_host(heap);
+  bool r_out;
+  memset(&r_out, 0, sizeof(r_out));
+  done(heap, ctx, lub_app_exporting(ctx, &r_out));
+  bool *to = into;
+  assert(types->result->size == sizeof(*to));
+  (*to) = r_out;
+}
+
 void Lub_App_Reloaded(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
   (void)into;
   (void)arguments;
@@ -5691,6 +5704,7 @@ const TcsExternal lub_externals[] = {
   {"Lub_App_Config", Lub_App_Config},
   {"Lub_App_Quit", Lub_App_Quit},
   {"Lub_App_Quitting", Lub_App_Quitting},
+  {"Lub_App_Exporting", Lub_App_Exporting},
   {"Lub_App_Reloaded", Lub_App_Reloaded},
   {"Lub_App_TakeError", Lub_App_TakeError},
   {"Lub_App_Args", Lub_App_Args},

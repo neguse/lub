@@ -101,7 +101,7 @@ class StepInput
     /// null なら書かない。
     public int? Keep = null;
     /// この app の入力の代わりに見せる入力の、控えの番号。
-    /// 上の項目はその後に効く。入力を書いていない番号は error。
+    /// 上の項目はその後に効くが、event は控えのものを見せ、Events は使わない。入力を書いていない番号は error。
     /// 同じ frame を作り直すための入力なので、この Step の間、開いた app の音は鳴らず、master volume も変わらない。
     /// null なら、この app の入力を見せる。
     public int? Replay = null;
@@ -125,7 +125,13 @@ static partial class App
 
     /// この frame が、終わる前の最後の frame か。
     /// window を閉じたとき、`Quit` を呼んだ次、`Restart` で作り直す前に、true の frame が 1 回来る。
+    /// まだ 1 frame も動いていないとき (`Init` の中で `Quit` を呼んだときなど) と、OS が先に描けなくしたとき (XR のセッションの終わり、スマホの app の終了) は、来ないで終わる。
     public static partial bool Quitting();
+
+    /// `lub export` が書き出している frame か。
+    /// `lub export` は `Init` の後に、true の `Frame` を 1 回だけ動かして終わる。描かず、使った shader と読んだ file を書き出し先に入れる。
+    /// 途中の場面でしか使わない shader と file も、この frame で全部宣言し、読む。
+    public static partial bool Exporting();
 
     /// hot reload を当てた後の最初の frame か。
     public static partial bool Reloaded();
@@ -145,7 +151,7 @@ static partial class App
     /// `Quitting` が true の frame を 1 回動かしてから VM を作り直し、`Init` から始める (hot reload が差分を当てられないときの作り直しと同じ)。
     /// ゲームの変数はすべて初期値に戻り、key で宣言した GPU の資源と音は残る。
     /// 開発中の player (`lub <Entry>.csproj`、web) だけで効き、release build では何もしない。
-    /// `App.Use` で開いた app なら、次の `Step` の始めに作り直す。閉じた app では何もしない。
+    /// `App.Use` で開いた app なら、次の `Step` が `Quitting` の frame になり、その後に作り直す。閉じた app では何もしない。
     public static partial void Restart(AppRef app);
 
     /// 別の app を key で宣言する。
@@ -414,7 +420,7 @@ record struct PickHit(int Draw, List<PickCaller> Callers);
 /// version は中身の番号で、同じ番号は同じ中身という約束。
 /// 前と同じ version なら data を読まず、違えば作り直す。
 /// data を作るのが重いときは、`KeepBuffer` と `KeepTexture` で前のものが残っているかを先に見る。
-/// 同じ key を同じ frame に違う version で宣言すると error。
+/// 同じ key の buffer か shader を同じ frame に違う version で宣言すると error。
 static partial class Gfx
 {
     /// 画面。
@@ -497,6 +503,7 @@ static partial class Gfx
     /// texture の画素を CPU に読み戻すよう求める。
     /// 結果は、同じ key の `TakeRead` に求めた順で届く。
     /// id は結果に付いて戻る番号。
+    /// pass の外で呼ぶ。
     /// key で待てる数 (`ConfigOptions.ReadbackDepth`) を超えたら、求めずに false を返す。
     public static partial bool RequestRead(string key, TextureRef texture, int id);
 
@@ -527,9 +534,10 @@ static partial class Gfx
 
 /// keyboard の key。
 /// 印字ではなく物理の位置で、名前は US 配列での呼び方。
+/// ここに名前の無い key は、どの名前とも違う数で届く。
 enum Key
 {
-    /// 名前の無い key。
+    /// 位置のわからない key。
     Unknown = 0,
     A = 4, B = 5, C = 6, D = 7, E = 8, F = 9, G = 10, H = 11, I = 12, J = 13, K = 14, L = 15, M = 16,
     N = 17, O = 18, P = 19, Q = 20, R = 21, S = 22, T = 23, U = 24, V = 25, W = 26, X = 27, Y = 28, Z = 29,
@@ -878,7 +886,7 @@ static partial class Mesh
     public static partial MeshData SdfMesh(List<SdfNode> nodes, int root, int n, float skinK);
 
     /// 頂点を 1 本の float の列に並べる。
-    /// mesh に無い値は、色は 0.8 の灰色、roughness は 0.8、skin は最初の bone だけ、tangent は w が 0、ほかは 0 で埋める。
+    /// mesh に無い値は、法線は (0, 0, 1)、tangent は (1, 0, 0, 0)、色は 0.8 の灰色、metallic は 0、roughness は 0.8、uv は 0、skin は最初の bone だけで埋める。
     public static partial List<float> Interleave(MeshData mesh, MeshLayout layout);
 }
 
