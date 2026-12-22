@@ -95,7 +95,6 @@ dotnet run -p:Web=true --project tests/lub-test -- --label web-site --web-url ht
 | `web-site` | `Tests/WebSite.cs` | 入口の page。起動、保存した編集の反映、通らない build の診断、通らない project での起動、並べる表示、サンプル、メニューと Doc の page、保存した .cs の整形 (.NET の wasm)、同じ origin の 404 |
 | `web` | `Tests/Web.cs` | `tests/cs` の test を全部 player の page で走らせ、終了コードを確かめる。走らせない test とその理由は `tests/cs/tests.json` の `webSkip` |
 | `web-export` | `Tests/WebExport.cs` | `lub export web` が書いた page を 1 枚だけで開き、テストが PASS を出すことと、shader の cache と写した file を確かめる。web の player (`build/wasm/vm/`) が要る |
-| `web-tcs` | `Tests/WebTcsPlayer.cs` | tcs で C にしたゲームの web の player (`scripts/web-tcs-host-build.sh` が `build/wasm-tcs/` に作る) が、page の終了で最後の frame (`App.Quitting()` が true) を 1 回だけ走らせて止まる |
 
 ## Browser requirements
 

@@ -35,4 +35,3 @@ Preconditions:
 - 確かめる page は `player.html` だけ。site の lider の page と `lub export web` の page には `window.lubControl` が無い。
 - browser に WebGPU が要る。headless の Chromium では SwiftShader で描く (Playwright の既定)。
 - page の script から `Module.pauseMainLoop` を呼ぶと、page は lub が終わったとみなす。
-- tcs C を web で動かす player (`scripts/web-tcs-host-build.sh`) には `--control` が無い。
