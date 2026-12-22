@@ -52,7 +52,7 @@ static class StatementParser
     static StatementForm ReadForm(Tokens tokens)
     {
         var token = tokens.Now();
-        switch (tokens.Ahead(0))
+        switch (tokens.Kind())
         {
             case TokenKind.OpenBrace: return ReadBlock(tokens);
             case TokenKind.If: return ReadIf(tokens);
@@ -87,7 +87,7 @@ static class StatementParser
                 if (IsLabel(tokens)) return ReadLabeled(tokens);
                 if (IsMethod(tokens)) return RefuseMethod(tokens);
                 if (IsDeclaration(tokens)) return ReadDeclaration(tokens);
-                if (!ExpressionParser.BeginsValue(tokens.Ahead(0)) && !tokens.Is(TokenKind.PlusPlus) && !tokens.Is(TokenKind.MinusMinus) && !tokens.Is(TokenKind.Underscore))
+                if (!ExpressionParser.BeginsValue(tokens.Kind()) && !tokens.Is(TokenKind.PlusPlus) && !tokens.Is(TokenKind.MinusMinus) && !tokens.Is(TokenKind.Underscore))
                     tokens.Lack("a statement");
                 var action = ReadAction(tokens);
                 tokens.EndStatement();
@@ -100,7 +100,7 @@ static class StatementParser
     static bool IsDeclaration(Tokens tokens)
     {
         if (tokens.Is(TokenKind.Var)) return true;
-        if (TypeParser.IsBuiltIn(tokens.Ahead(0))) return tokens.Ahead(1) != TokenKind.Dot;
+        if (TypeParser.IsBuiltIn(tokens.Kind())) return tokens.Ahead(1) != TokenKind.Dot;
         if (TypeParser.Behind(tokens, tokens.Position()) is not { } end) return false;
         return tokens.KindAt(end) == TokenKind.Name || Tokens.IsWord(tokens.KindAt(end)) && tokens.KindAt(end + 1) == TokenKind.Equal;
     }
@@ -135,7 +135,7 @@ static class StatementParser
         if (tokens.Is(TokenKind.Semicolon))
         {
             tokens.Refuse(name.At, "a variable gets its value where it is made; write = and the value");
-            return new LocalSyntax(name, type, new ExpressionSyntax(tokens.Here(), new NameSyntax("", [])));
+            return new LocalSyntax(name, type, new ExpressionSyntax(tokens.Here(), new NameSyntax("", TypeParser.NoArguments)));
         }
         tokens.Expect(TokenKind.Equal);
         return new LocalSyntax(name, type, ExpressionParser.ReadExpression(tokens));
