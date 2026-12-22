@@ -7,7 +7,7 @@ add_custom_command(OUTPUT ${TCS_VM_LIBRARY}
     -DOUT=${TCS_VM_LIBRARY} -P ${CMAKE_CURRENT_SOURCE_DIR}/library.cmake
   DEPENDS library.cmake ${TCS_VM_DECLARATIONS}
   VERBATIM)
-add_library(tcs-vm STATIC vm_read.c vm_code.c vm_run.c vm_move.c ${TCS_VM_LIBRARY})
+add_library(tcs-vm STATIC vm_read.c vm_code.c vm_run.c vm_move.c vm_watch.c ${TCS_VM_LIBRARY})
 set_target_properties(tcs-vm PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS ON)
 target_include_directories(tcs-vm PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(tcs-vm PUBLIC tcs-runtime)

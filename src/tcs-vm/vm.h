@@ -4,11 +4,13 @@
 //   vm_code.c   the instructions of a function -> checked, and turned into Code
 //   vm_run.c    runs Code
 //   vm_move.c   moves the state of a program under another one
+//   vm_watch.c  watches a program while it runs, and pauses it
 #ifndef VM_H
 #define VM_H
 
 #include "tcs_heap.h"
 #include "tcs_vm.h"
+#include "vm_atomic.h"
 #include "vm_ops.h"
 
 // Each operation jumps to the next one by itself where C can say that. For
@@ -152,12 +154,46 @@ typedef struct External {
 typedef struct CodeSet {
   Function *functions; // as many as routines
   Code *code;
-  int32_t *spots; // for each Code the number of its Spot
+  int32_t *spot_of; // for each Code the number of its Spot
   int32_t code_count;
+  Spot *spots;
+  int32_t spot_count;
   // What a class has for the methods of all interfaces: [class *
   // Module.method_count + the interface's first_method + method]
   const Function **methods;
 } CodeSet;
+
+// ---- Watching (vm_watch.c). In the functions that are watched, each statement
+// says that it is there.
+
+// A place where something gets a value.
+typedef struct Site {
+  int32_t spot;
+  const char *name;
+  const TcsType *type;
+  uint32_t offset; // in Watch.values
+} Site;
+
+typedef struct Watch {
+  Arena arena, scratch;
+  CodeSet set;
+  bool *is_watched; // of the files
+  int32_t *marks;   // of the statements, from 1 on: the number of its Spot
+  int32_t mark_count, mark_space;
+  Site *sites;
+  int32_t site_count, site_space;
+  uint32_t values_size;
+  // What is found out.
+  uint8_t *flags; // of the marks
+  int32_t *time;  // microseconds. This and the next two go by `first`
+  int32_t *made;
+  uint64_t *made_bytes;
+  int32_t *by_line; // the marks in the order of their lines, from 1 on
+  int32_t *first;   // for each mark the first one of the same line
+  char *values;     // the last one of each site
+  uint8_t *has_value;
+  TcsBytes *texts; // of the sites
+} Watch;
 
 typedef struct Initial {
   int32_t function;
@@ -183,12 +219,11 @@ typedef struct Module {
   int32_t routine_count;
   External *externals;
   int32_t external_count;
-  int32_t *links; // scratch: a function, or `routine_count` + an interface, or
-                  // -1 - a static
+  int32_t *links; // a function, or `routine_count` + an interface, or -1 - a
+                  // static
   int32_t link_count, link_space;
   int32_t method_count; // of all interfaces
-  Spot *spots;
-  int32_t spot_count, spot_space;
+  int32_t *order;       // of the functions: each behind those that it calls
   CodeSet plain;
 } Module;
 
@@ -300,11 +335,35 @@ void read_instruction(Reader *reader, Instruction *into);
 
 // ---- Turning functions into Code
 
+// What has to be known about all functions before the first one becomes Code.
+void prepare_code(Reader *reader);
 // With `joins`, functions are written into each other and copies are left out.
-// Without, each instruction is there and each register too.
-void write_code(Reader *reader, CodeSet *set, bool joins);
+// In those that are watched, each instruction is there and each register too.
+void write_code(Reader *reader, CodeSet *set, bool joins, Watch *watch);
 
 // ---- Running
+
+// A stretch of what is new, and the mark of the statement that made it.
+typedef struct Made {
+  const char *from, *to;
+  int32_t mark;
+} Made;
+
+// What stays after a call of the host, by the line that made it and the field
+// or the static that holds it.
+typedef struct Kept {
+  int32_t mark; // 0: this row is free
+  const TcsType *type;
+  const TcsMember *field; // NULL: a static
+  const TcsStatic *held_by;
+  int32_t count;
+  size_t bytes;
+} Kept;
+
+typedef struct Break {
+  char *path;
+  int32_t line;
+} Break;
 
 typedef struct Vm {
   TcsHeap *heap;
@@ -312,7 +371,7 @@ typedef struct Vm {
   const CodeSet *set;
   char *stack, *stack_end;
   char *limit;    // stack_end, or `stack` so that the next call looks at
-                  // `attention`. Another thread may set both
+                  // `attention`. Another thread may set both, first that
   const Code *pc; // where the program stands, while C runs that it called
   char *frame;
   char *top;     // the stack is free from here on
@@ -323,10 +382,36 @@ typedef struct Vm {
   TcsCaller *callers;
   int32_t caller_space;
   char *notes; // of tcs_vm_notes
+
+  Watch *watch;    // NULL while nothing is watched
+  int32_t watches; // of TcsWatch
+  char **folders;
+  int32_t folder_count;
+  Break *breaks;
+  int32_t break_count;
+  // 0 while a statement has nothing to do but to say that it was there. Another
+  // thread may set TICKED, after it has added to `waited`.
+  int32_t cares;
+  int32_t waited; // microseconds
+  int32_t mark;   // of the statement that runs, or 0
+  bool skips;     // it belongs to another object than `only`
+  uint32_t only;  // an id
+  const void *only_object;
+  const char
+      *step_to;    // pause at a statement whose frame does not lie behind it
+  TcsNewAt new_at; // what is new from here on is not counted yet
+  Made *made;
+  int32_t made_count, made_space;
+  Kept *kept; // by a hash of mark and holder
+  int32_t kept_count, kept_space;
 } Vm;
 
 // What `attention` asks for.
-enum { INTERRUPT = 1 };
+enum { INTERRUPT = 1, PAUSE = 2 };
+// Reasons for `cares`.
+enum { TICKED = 1, COUNTS = 2, ONLY = 4, STEPS = 8, BREAKS = 16 };
+// Of Watch.flags.
+enum { RAN = 1, BREAK_HERE = 2, LINE_RAN = 4 };
 
 static inline Vm *vm_of(TcsHeap *heap) { return heap->runner; }
 
@@ -334,6 +419,33 @@ void set_op(Code *code, Operation op);
 
 // Runs the functions of `program` from the next call on.
 void vm_run_program(Vm *vm, const TcsProgram *program);
+TcsPlace vm_place(const Module *module, const Spot *spot);
+
+// The functions that are under way, the last one first. `frame` is NULL for one
+// that was written into the next one.
+typedef struct Callers {
+  const Vm *vm;
+  const Code *pc;
+  char *frame, *own;
+  int32_t spot;
+} Callers;
+Callers vm_first_caller(const Vm *vm);
+bool vm_next_caller(Callers *it, const Spot **spot, char **frame);
+
+// A statement begins. True when the program is to pause in front of it.
+bool vm_meet(Vm *vm, int32_t mark, uint32_t self);
+// It goes on after a call.
+void vm_meet_again(Vm *vm, int32_t mark, uint32_t self);
+// Pauses at the next statement whose frame does not lie behind `to`.
+void vm_step(Vm *vm, const char *to);
+void vm_begins(Vm *vm);
+void vm_ended(TcsHeap *heap);
+char *vm_local(TcsHeap *heap, int32_t frame, int32_t local, const char **name,
+               const TcsType **type);
+// For another program than before.
+void vm_watch_again(Vm *vm);
+void vm_end_watch(Vm *vm);
+
 bool vm_attach(TcsHeap *heap);
 void vm_detach(TcsHeap *heap);
 void vm_start(TcsHeap *heap);

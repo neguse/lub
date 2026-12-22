@@ -17,12 +17,13 @@
 #include <stdlib.h>
 
 enum {
-  MOST_FRAME = 1 << 24, // bytes
-  MOST_BITS = 1 << 28,  // that the walks over a function may need
-  MOST_JOINED = 4096,   // bytes of a frame for which the steps are joined
-  MOST_INLINE = 40,     // steps of a function that is written into others
-  MOST_STEPS = 6000,    // of a function that others are written into
-  MOST_DEEP = 6,        // functions written into functions
+  MOST_FRAME = 1 << 24,  // bytes
+  MOST_BITS = 1 << 28,   // that the walks over a function may need
+  MOST_JOINED = 4096,    // bytes of a frame for which the steps are joined
+  MOST_INLINE = 40,      // steps of a function that is written into others
+  MOST_STEPS = 6000,     // of a function that others are written into
+  MOST_DEEP = 6,         // functions written into functions
+  MOST_VALUES = 1 << 24, // bytes of Watch.values
   FACTS = 24,
   MOVED = 16,
   LOOK_BACK = 60
@@ -121,8 +122,15 @@ typedef struct Writer {
   int32_t made_space, bit_count;
 
   Code *code;
-  int32_t *spots;
-  int32_t code_count, code_space, spot_space;
+  int32_t *spot_of;
+  int32_t code_count, code_space, spot_of_space, spot_space;
+
+  Watch *watch;    // NULL when nothing is watched
+  bool is_watched; // the function
+  bool *is_again;  // of its instructions: something behind it jumps there
+  int32_t again_space;
+  int32_t mark;  // of the statement
+  uint32_t self; // where `this` is in the frame, or 0
 } Writer;
 
 static const struct {
@@ -541,14 +549,14 @@ static Function *function_at(Writer *w, int32_t number) {
 }
 
 static int32_t add_spot(Writer *w, const Spot *spot) {
-  Module *module = w->module;
-  if (module->spot_count == 0 ||
-      memcmp(&module->spots[module->spot_count - 1], spot, sizeof *spot)) {
-    module->spots = grown(w->reader, module->spots, &module->spot_space,
-                          (int64_t)module->spot_count + 1, sizeof(Spot));
-    module->spots[module->spot_count++] = *spot;
+  CodeSet *set = w->set;
+  if (set->spot_count == 0 ||
+      memcmp(&set->spots[set->spot_count - 1], spot, sizeof *spot)) {
+    set->spots = grown(w->reader, set->spots, &w->spot_space,
+                       (int64_t)set->spot_count + 1, sizeof(Spot));
+    set->spots[set->spot_count++] = *spot;
   }
-  return module->spot_count - 1;
+  return set->spot_count - 1;
 }
 
 // The spot of a function that is written into this one, at the statement
@@ -557,7 +565,7 @@ static int32_t move_spot(Writer *w, int32_t number, int32_t outer) {
   for (int32_t i = 0; i < w->moved_count; i++)
     if (w->moved[i][0] == number)
       return w->moved[i][1];
-  Spot spot = w->module->spots[number];
+  Spot spot = w->set->spots[number];
   spot.caller = spot.caller < 0 ? outer : move_spot(w, spot.caller, outer);
   int32_t to = add_spot(w, &spot);
   if (w->moved_count == MOVED)
@@ -1060,6 +1068,8 @@ static void write_instruction(Writer *w, const Instruction *it, int32_t at,
     uint32_t into = place(w, v[0]);
     simple(w, NEW_OBJECT_OPERATION, into, (uint32_t)number_of(w, type),
            type->object_size);
+    if (w->is_watched)
+      simple(w, ZERO_OBJECT_OPERATION, into, type->object_size, 0);
     copy(w, w->out + module->routines[maker].registers[0].offset, into,
          sizeof(void *));
     call_function(w, maker, w->out);
@@ -2220,9 +2230,9 @@ static Operation sized(const Step *it) {
 static Code *add_code(Writer *w, const Step *it, Operation op) {
   w->code = grown(w->reader, w->code, &w->code_space,
                   (int64_t)w->code_count + 1, sizeof(Code));
-  w->spots = grown(w->reader, w->spots, &w->spot_space,
-                   (int64_t)w->code_count + 1, sizeof(int32_t));
-  w->spots[w->code_count] = it->spot;
+  w->spot_of = grown(w->reader, w->spot_of, &w->spot_of_space,
+                     (int64_t)w->code_count + 1, sizeof(int32_t));
+  w->spot_of[w->code_count] = it->spot;
   Code *code = &w->code[w->code_count++];
   set_op(code, op);
   code->a = it->a;
@@ -2287,6 +2297,7 @@ static void emit(Writer *w) {
     case RETURN_N_OPERATION:
     case NEW_BOX_OPERATION:
     case NEW_LIST_OPERATION:
+    case VALUE_OPERATION:
       code->d = it->size;
       break;
     case CALL_EXTERNAL_OPERATION: {
@@ -2346,6 +2357,107 @@ static int32_t read_spot(Writer *w, Reader *places) {
   return add_spot(w, &spot);
 }
 
+// ---- What a function that is watched does besides
+
+static bool is_watched(const Writer *w, int32_t number) {
+  const Routine *routine = &w->module->routines[number];
+  if (routine->instruction_count == 0)
+    return false;
+  Reader places = *w->reader;
+  places.at = routine->places;
+  return w->watch->is_watched[read_int(&places)];
+}
+
+// Where a loop begins again, its statement is there again.
+static void find_again(Writer *w, const Routine *routine, Instruction *it) {
+  int32_t count = routine->instruction_count;
+  w->is_again =
+      grown(w->reader, w->is_again, &w->again_space, count, sizeof(bool));
+  memset(w->is_again, 0, (size_t)count * sizeof(bool));
+  Reader instructions = *w->reader;
+  instructions.at = routine->instructions;
+  for (int32_t i = 0; i < count; i++) {
+    read_instruction(&instructions, it);
+    int32_t to = it->kind == JUMP_OP      ? it->v[0]
+                 : it->kind == JUMP_IF_OP ? it->v[2]
+                                          : count;
+    if (to >= 0 && to <= i)
+      w->is_again[to] = true;
+  }
+}
+
+static void begin_watched(Writer *w, const Routine *routine) {
+  w->self = 0;
+  for (int32_t i = 0; i < routine->parameter_count && !w->self; i++)
+    if (strcmp(routine->registers[i].name, "this") == 0 &&
+        type_at(w, routine->registers[i].type)->kind == TCS_CLASS)
+      w->self = routine->registers[i].offset;
+  // Whoever looks at a register before it is set finds nothing there.
+  uint32_t from = routine->keep_size ? routine->keep_at + routine->keep_size
+                                     : routine->taken;
+  if (from < routine->frame_size)
+    simple(w, ZERO_FRAME_OPERATION, from, routine->frame_size - from, 0);
+}
+
+static void mark_statement(Writer *w) {
+  Watch *watch = w->watch;
+  watch->marks = grown(w->reader, watch->marks, &watch->mark_space,
+                       (int64_t)watch->mark_count + 1, sizeof(int32_t));
+  w->mark = watch->mark_count++;
+  watch->marks[w->mark] = w->spot;
+  simple(w, MARK_OPERATION, (uint32_t)w->mark, w->self, 0);
+}
+
+static void note_value(Writer *w, const char *name, int32_t number) {
+  Watch *watch = w->watch;
+  const TcsType *type = any(w, number);
+  if (type->kind == TCS_FUNC || type->kind == TCS_NONE ||
+      (type->kind == TCS_MAYBE && type->of->kind == TCS_FUNC))
+    return;
+  watch->sites = grown(w->reader, watch->sites, &watch->site_space,
+                       (int64_t)watch->site_count + 1, sizeof(Site));
+  watch->values_size = aligned(watch->values_size, 8);
+  if (watch->values_size + type->size > MOST_VALUES)
+    return;
+  watch->sites[watch->site_count] = (Site){.spot = w->spot,
+                                           .name = name,
+                                           .type = type,
+                                           .offset = watch->values_size};
+  Step *it = simple(w, VALUE_OPERATION, (uint32_t)watch->site_count++,
+                    place(w, number), watch->values_size);
+  it->size = type->size;
+  watch->values_size += type->size;
+}
+
+// Behind an instruction: what it has put where the writer can see it, and that
+// the statement goes on after a call.
+static void watch_instruction(Writer *w, const Instruction *it, int32_t into) {
+  const Module *module = w->module;
+  const int32_t *v = it->v;
+  switch (it->kind) {
+  case NEW_OBJECT_OP:
+  case CALL_OP:
+  case CALL_EXTERNAL_OP:
+  case CALL_INTERFACE_OP:
+  case CALL_FUNC_OP:
+    simple(w, MARK_AGAIN_OPERATION, (uint32_t)w->mark, w->self, 0);
+    break;
+  case STORE_STATIC_OP:
+    note_value(w, module->program.statics[v[0]].name, v[1]);
+    break;
+  case STORE_FIELD_OP:
+    note_value(w, member(w, any(w, v[0]), v[1])->name, v[2]);
+    break;
+  case STORE_ITEM_OP:
+    note_value(w, "[]", v[2]);
+    break;
+  default:
+    break;
+  }
+  if (into >= 0 && w->routine->registers[into].name[0])
+    note_value(w, w->routine->registers[into].name, into);
+}
+
 static void write_function(Writer *w, int32_t number, Instruction *it) {
   const Routine *routine = &w->module->routines[number];
   int32_t count = routine->instruction_count;
@@ -2386,13 +2498,22 @@ static void write_function(Writer *w, int32_t number, Instruction *it) {
 
   uint32_t storage = routine->frame_size;
   w->out = func_space(w, storage);
+  if (w->is_watched) {
+    find_again(w, routine, it);
+    begin_watched(w, routine);
+  }
   for (int32_t i = 0; i < count; i++) {
+    int32_t before = w->spot;
     read_instruction(&instructions, it);
     w->spot = read_spot(w, &places);
     w->uses[w->use_count++] =
         (Use){.into = -1, .read = w->read_count, .object = -1};
     label(w, i);
+    if (w->is_watched && (i == 0 || w->spot != before || w->is_again[i]))
+      mark_statement(w);
     write_instruction(w, it, i, &storage);
+    if (w->is_watched)
+      watch_instruction(w, it, w->uses[i].into);
     edges(w, it, i);
   }
   if (count == 0 || w->edges[count * 2 - 2] == -1)
@@ -2498,27 +2619,31 @@ static void check_initials(Reader *reader) {
       follow_initial(&f, module->shapes[i].maker, module->types[i].name);
 }
 
-static void set_methods(Reader *reader, CodeSet *set) {
+static void number_methods(Reader *reader) {
   Module *module = reader->module;
-  int32_t types = module->program.type_count;
   int64_t methods = 0;
-  for (int32_t i = 0; i < types; i++) {
+  for (int32_t i = 0; i < module->program.type_count; i++) {
     if (module->types[i].kind != TCS_INTERFACE)
       continue;
     module->shapes[i].first_method = (int32_t)methods;
     methods += module->shapes[i].method_count;
+    if (methods * module->program.type_count > 1 << 24)
+      bad(reader, "the module has too many methods");
   }
-  if (methods * types > 1 << 24)
-    bad(reader, "the module has too many methods");
-  set->methods =
-      take(reader, (size_t)(methods * types), sizeof(const Function *));
   module->method_count = (int32_t)methods;
-  for (int32_t i = 0; i < types; i++)
+}
+
+static void set_methods(Reader *reader, CodeSet *set) {
+  const Module *module = reader->module;
+  size_t types = (size_t)module->program.type_count;
+  size_t methods = (size_t)module->method_count;
+  set->methods = take(reader, methods * types, sizeof(const Function *));
+  for (size_t i = 0; i < types; i++)
     for (int32_t k = 0; k < module->shapes[i].implementation_count; k++) {
       const Implementation *one = &module->shapes[i].implementations[k];
-      const Shape *interface = &module->shapes[one->interface];
+      size_t first = (size_t)module->shapes[one->interface].first_method;
       for (int32_t m = 0; m < one->function_count; m++)
-        set->methods[i * methods + interface->first_method + m] =
+        set->methods[i * methods + first + (size_t)m] =
             &set->functions[one->functions[m]];
     }
 }
@@ -2557,12 +2682,18 @@ static int32_t *in_order(Reader *reader) {
   return order;
 }
 
-void write_code(Reader *reader, CodeSet *set, bool joins) {
+void prepare_code(Reader *reader) {
   Module *module = reader->module;
-  int32_t count = module->routine_count;
-  for (int32_t i = 0; i < count; i++)
+  for (int32_t i = 0; i < module->routine_count; i++)
     lay_out(reader, &module->routines[i]);
   check_initials(reader);
+  number_methods(reader);
+  module->order = in_order(reader);
+}
+
+void write_code(Reader *reader, CodeSet *set, bool joins, Watch *watch) {
+  Module *module = reader->module;
+  int32_t count = module->routine_count;
   set->functions = take(reader, (size_t)count, sizeof(Function));
   for (int32_t i = 0; i < count; i++) {
     const Routine *routine = &module->routines[i];
@@ -2573,26 +2704,27 @@ void write_code(Reader *reader, CodeSet *set, bool joins) {
         routine->result == TCS_NONE ? 0 : module->types[routine->result].size;
   }
   set_methods(reader, set);
-  Writer w = {.reader = reader, .module = module, .set = set, .joins = joins};
+  Writer w = {.reader = reader, .module = module, .set = set, .watch = watch};
   w.bodies = take(reader, (size_t)count, sizeof(Body));
-  const int32_t *order = in_order(reader);
   Instruction instruction = {0};
-  for (int32_t i = 0; i < count; i++)
-    write_function(&w, order[i], &instruction);
+  for (int32_t i = 0; i < count; i++) {
+    w.is_watched = watch && is_watched(&w, module->order[i]);
+    w.joins = joins && !w.is_watched;
+    write_function(&w, module->order[i], &instruction);
+  }
   set->code_count = w.code_count;
   set->code = take(reader, (size_t)w.code_count, sizeof(Code));
-  set->spots = take(reader, (size_t)w.code_count, sizeof(int32_t));
+  set->spot_of = take(reader, (size_t)w.code_count, sizeof(int32_t));
   if (w.code_count) {
     memcpy(set->code, w.code, (size_t)w.code_count * sizeof(Code));
-    memcpy(set->spots, w.spots, (size_t)w.code_count * sizeof(int32_t));
+    memcpy(set->spot_of, w.spot_of, (size_t)w.code_count * sizeof(int32_t));
   }
   for (int32_t i = 0; i < count; i++) {
     set->functions[i].code = &set->code[set->functions[i].number];
     set->functions[i].number = i;
   }
-  Spot *spots = take(reader, (size_t)module->spot_count, sizeof(Spot));
-  if (module->spot_count)
-    memcpy(spots, module->spots, (size_t)module->spot_count * sizeof(Spot));
-  module->spots = spots;
-  module->spot_space = module->spot_count;
+  Spot *spots = take(reader, (size_t)set->spot_count, sizeof(Spot));
+  if (set->spot_count)
+    memcpy(spots, set->spots, (size_t)set->spot_count * sizeof(Spot));
+  set->spots = spots;
 }

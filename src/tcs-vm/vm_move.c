@@ -973,11 +973,12 @@ static bool read_into(Read *read, const uint8_t *bytes, size_t size) {
 }
 
 static bool is_idle(TcsHeap *heap) {
-  if (heap->entry)
+  bool runs = heap->entry || heap->paused;
+  if (runs)
     tcs_because(heap, "the program can not be changed while it runs");
   else if (!heap->started)
     tcs_because(heap, "the program has not been started");
-  return !heap->entry && heap->started;
+  return !runs && heap->started;
 }
 
 // `from` is the heap that holds the state now.

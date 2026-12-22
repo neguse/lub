@@ -716,6 +716,10 @@ static void read_routines(Reader *reader) {
   Instruction instruction = {0};
   for (int32_t i = 0; i < module->routine_count; i++)
     read_routine(reader, &module->routines[i], &instruction);
+  int32_t *links = take(reader, (size_t)module->link_count, sizeof(int32_t));
+  if (module->link_count)
+    memcpy(links, module->links, (size_t)module->link_count * sizeof(int32_t));
+  module->links = links;
 }
 
 static const char *is_like(const TcsType *type, const char *letters) {
@@ -963,10 +967,13 @@ TcsProgram *tcs_vm_load(const uint8_t *bytes, size_t size,
       reader.at = module->bytes;
       reader.end = module->bytes + size;
       read_module(&reader, externals, external_count);
-      write_code(&reader, &module->plain, true);
+      prepare_code(&reader);
+      write_code(&reader, &module->plain, true, NULL);
       module->program.start = vm_start;
       module->program.call = vm_call;
       module->program.callers = vm_callers;
+      module->program.local = vm_local;
+      module->program.ended = vm_ended;
       module->program.attach = vm_attach;
       module->program.detach = vm_detach;
       arena_free(&module->scratch);

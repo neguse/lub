@@ -913,6 +913,7 @@ typedef struct Walker {
   TcsWalk *walk;
   int32_t holder, depth;
   const char *start; // offsets count from here
+  bool strings;
   bool is_full;
 } Walker;
 
@@ -922,7 +923,7 @@ static void meet(Walker *walker, const char *at) {
   if (!pointer)
     return;
   TcsBlock *block = TCS_BLOCK(pointer);
-  if (block->flags >> TCS_NUMBER)
+  if (block->flags >> TCS_NUMBER || block->flags & TCS_CONSTANT)
     return;
   if (walk->count == walk->space) {
     int32_t space = walk->space * 2 + 256;
@@ -952,6 +953,10 @@ static void meet_all(Walker *walker, const TcsType *type, const char *at) {
   case TCS_LIST:
     meet(walker, at);
     return;
+  case TCS_STRING:
+    if (walker->strings)
+      meet(walker, at);
+    return;
   case TCS_VALUE:
     for (int32_t i = 0; i < type->member_count; i++)
       meet_all(walker, type->members[i].type, at + type->members[i].offset);
@@ -974,10 +979,11 @@ static void meet_all(Walker *walker, const TcsType *type, const char *at) {
   }
 }
 
-bool tcs_walk(TcsHeap *heap, TcsWalk *walk, int32_t depth, int32_t items) {
+bool tcs_walk(TcsHeap *heap, TcsWalk *walk, int32_t depth, int32_t items,
+              bool strings) {
   const TcsProgram *program = heap->program;
   *walk = (TcsWalk){.heap = heap};
-  Walker walker = {.walk = walk};
+  Walker walker = {.walk = walk, .strings = strings};
   for (int32_t i = 0; i < program->static_count && depth > 0; i++) {
     walker.holder = -1 - i;
     walker.start = heap->statics + program->statics[i].offset;
@@ -990,6 +996,8 @@ bool tcs_walk(TcsHeap *heap, TcsWalk *walk, int32_t depth, int32_t items) {
     walker.depth = walk->found[i].depth;
     if (walker.depth >= depth)
       break;
+    if (type->kind == TCS_STRING)
+      continue;
     walker.start = (const char *)(block + 1);
     if (type->kind == TCS_CLASS) {
       for (int32_t k = 0; k < type->member_count; k++)
@@ -1090,7 +1098,7 @@ bool tcs_objects(TcsHeap *heap, int32_t depth, int32_t items, TcsTakeNode take,
                  void *context) {
   TcsWalk walk;
   tcs_because(heap, "out of memory");
-  if (!tcs_walk(heap, &walk, depth, items))
+  if (!tcs_walk(heap, &walk, depth, items, false))
     return false;
   TcsBytes path = {0};
   for (int32_t i = 0; i < walk.count; i++) {
