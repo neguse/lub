@@ -1,59 +1,70 @@
 // Round trip of Io.SaveText / Io.LoadText.
 // Parent directories are created, a string containing NUL comes back as is, and rewriting the same contents does not change the version.
-// Saving to a directory and a path containing NUL are errors, and the existing contents are not corrupted.
-using System;
+// Saving to a directory and a path containing NUL fail with a reason, and the existing contents are not corrupted.
 using Lub;
 
-public static class TestIoText
+class TestIoText : IGame
 {
-    static int step;
+    int step = 0;
 
     // Remains after the test finishes.
     // .lub/ is already in gitignore
     const string root = ".lub/io_text";
-    const string path = root + "/nested/scores.txt";
+    const string path = ".lub/io_text/nested/scores.txt";
 
-    public static void OnFrame(float dt)
+    static void Save(string path, string text)
     {
-        Check.Frame();
+        if (Io.SaveText(path, text) is { } error) Check.Fail($"save to {path}: {error}");
+    }
+
+    static void SaveFails(string what, string path, string text)
+    {
+        var error = Io.SaveText(path, "invalid") ?? "saved";
+        Check.That(error.Contains(text), $"{what}: want an error with '{text}', got '{error}'");
+    }
+
+    public void Init()
+    {
+    }
+
+    public void Frame(float dt)
+    {
+        if (Check.Over()) return;
         var s = step;
         step++;
         if (s == 0)
         {
             var original = "得点: 123\n\0end";
-            Io.SaveText(path, original);
-            Io.LoadText(path, out var text, out var version, out var status, out _);
-            Check.That(status == Io.Status.Ready && text == original, "original text did not round trip");
-            Io.SaveText(path, "replacement");
-            Io.LoadText(path, out var replaced, out var revision, out var ready, out _);
-            Check.That(ready == Io.Status.Ready && replaced == "replacement" && revision != version, "replaced text or revision");
-            Io.SaveText(path, "replacement");
-            Io.LoadText(path, out var same, out var sameRevision, out _, out _);
-            Check.That(same == "replacement" && sameRevision == revision, "same text must keep the revision");
+            Save(path, original);
+            var file = Io.LoadText(path);
+            var text = file.Text;
+            Check.That(file.Status == IoStatus.Ready && text == original, "original text did not round trip");
+            Save(path, "replacement");
+            var replacedFile = Io.LoadText(path);
+            var replaced = replacedFile.Text;
+            Check.That(replacedFile.Status == IoStatus.Ready && replaced == "replacement" && replacedFile.Version != file.Version, "replaced text or revision");
+            Save(path, "replacement");
+            var sameFile = Io.LoadText(path);
+            var same = sameFile.Text;
+            Check.That(same == "replacement" && sameFile.Version == replacedFile.Version, "same text must keep the revision");
         }
         else if (s == 1)
         {
-            Check.Error("save to a directory", "io.save_text");
-            Io.SaveText(root + "/nested", "cannot replace a directory");
+            SaveFails("save to a directory", $"{root}/nested", "cannot write");
         }
         else if (s == 2)
         {
-            Io.LoadText(path, out var text, out _, out _, out _);
+            var text = Io.LoadText(path).Text;
             Check.That(text == "replacement", "failed save must keep the file");
-            Check.Error("save to a path with NUL", "io.save_text");
-            Io.SaveText(path + "\0suffix", "invalid");
+            SaveFails("save to a path with NUL", $"{path}\0suffix", "invalid path");
         }
         else
         {
-            Io.SaveText(path, "");
-            Io.LoadText(path, out var empty, out _, out var status, out _);
-            Check.That(status == Io.Status.Ready && empty == "", "empty text must be ready and empty");
+            Save(path, "");
+            var emptyFile = Io.LoadText(path);
+            var empty = emptyFile.Text;
+            Check.That(emptyFile.Status == IoStatus.Ready && empty == "", "empty text must be ready and empty");
             Check.Pass();
         }
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }

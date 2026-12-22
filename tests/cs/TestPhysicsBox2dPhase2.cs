@@ -1,29 +1,26 @@
-// phys2d phase2: round-trip of world/shape/body info, runtime declarations (awake/enabled/sleep), deferred application of commands, chain, sensor/body events, Raycast/Overlap/ShapeCast queries, visitor failure (returns null) and rejection of physics changes inside a visitor, shape runtime setters.
-using System;
-using System.Collections.Generic;
+// Phys2d: round trip of world / shape / body info, the declared state of bodies (awake, enabled, sleep), forces and velocities that wait for Step, chains, sensor / body events, the Raycast / Overlap / ShapeCast queries, and a shape that is declared again with other options.
 using Lub;
 
-public static class TestPhysicsBox2dPhase2
+class TestPhysicsBox2dPhase2 : IGame
 {
-    static int frame = 0;
-    static bool sawSensor = false;
-    static bool sawBodyMove = false;
-    static bool checkedQueries = false;
+    int frame = 0;
+    bool sawSensor = false;
+    bool sawBodyMove = false;
+    bool checkedQueries = false;
 
     static bool Near(float a, float b)
     {
         return Math.Abs(a - b) < 0.001f;
     }
 
-    static string SegmentMaterials(ChainRef chain)
+    static string SegmentMaterials(ChainRef2d chain)
     {
-        var ids = new List<string>();
-        foreach (var segment in Phys2d.ChainSegments(chain))
-            ids.Add(segment.MaterialId.ToString());
-        return string.Join(",", ids);
+        List<string> ids = [];
+        foreach (var segment in Phys2d.ChainSegments(chain)) ids.Add($"{segment.MaterialId}");
+        return ids.Join(",");
     }
 
-    static bool HasShape(List<ShapeView> items, string body, string shape)
+    static bool HasShape(List<ShapeView2d> items, string body, string shape)
     {
         foreach (var item in items)
         {
@@ -33,57 +30,25 @@ public static class TestPhysicsBox2dPhase2
         return false;
     }
 
-    static RaycastDesc Ray()
+    static readonly Vec2 rayFrom = new Vec2(0, 1);
+    static readonly Vec2 rayTranslation = new Vec2(0, -2);
+    static readonly CollisionFilter groundOnly = new CollisionFilter(1, 1);
+
+    static List<ShapeView2d> Around(WorldRef2d world, float x, float y) =>
+        Phys2d.OverlapBounds(world, new Bounds2d(new Vec2(x - 0.05f, y - 0.05f), new Vec2(x + 0.05f, y + 0.05f)), CollisionFilter.Default);
+
+    public void Init()
     {
-        return new RaycastDesc
-        {
-            X = 0,
-            Y = 1,
-            Dx = 0,
-            Dy = -2,
-            Filter = new FilterDesc { MaskBits = "0000000000000001" },
-        };
+        App.Config(new ConfigOptions { Width = 320, Height = 180 });
     }
 
-    static AabbDesc Overlap()
+    public void Frame(float dt)
     {
-        return new AabbDesc
-        {
-            MinX = -0.4f,
-            MinY = -0.4f,
-            MaxX = 0.4f,
-            MaxY = 0.4f,
-            Filter = new FilterDesc { MaskBits = "0000000000000004" },
-        };
-    }
-
-    static ShapeCastDesc BoxCast()
-    {
-        return new ShapeCastDesc
-        {
-            Kind = Phys2d.ProxyKind.Box,
-            X = 0,
-            Y = 1,
-            Hx = 0.1f,
-            Hy = 0.1f,
-            Dx = 0,
-            Dy = -2,
-            Filter = new FilterDesc { MaskBits = "0000000000000001" },
-        };
-    }
-
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Width = 320, Height = 180 });
-    }
-
-    public static void OnFrame(float dt)
-    {
+        if (Check.Over()) return;
         frame = frame + 1;
 
-        var world = Phys2d.World("phase2", new WorldOpts
-        {
-            Gravity = new Vec2d { X = 0, Y = 0 },
+        var world = Phys2d.World("phase2", new WorldOptions2d {
+            Gravity = new Vec2(0, 0),
             FixedDt = 1.0f / 60.0f,
             Substeps = 4,
             MaxSteps = 1,
@@ -91,7 +56,7 @@ public static class TestPhysicsBox2dPhase2
         if (frame == 1)
         {
             var noBeginInfo = Phys2d.Step(world, 0);
-            if (noBeginInfo.Steps != 0 || noBeginInfo.Commands != 0)
+            if (noBeginInfo.Steps != 0)
             {
                 Check.Fail("step without begin did not return empty StepInfo");
                 return;
@@ -99,319 +64,235 @@ public static class TestPhysicsBox2dPhase2
         }
         Phys2d.Begin(world);
         var worldInfo = Phys2d.WorldInfo(world);
-        if (worldInfo == null || worldInfo.Gravity == null
-            || !worldInfo.Valid
-            || worldInfo.Key != "phase2"
-            || !worldInfo.Begun
-            || !worldInfo.Prune
-            || !Near(worldInfo.FixedDt, 1.0f / 60.0f)
+        if (!Near(worldInfo.FixedDt, 1.0f / 60.0f)
             || worldInfo.Substeps != 4
             || worldInfo.MaxSteps != 1
-            || !Near(worldInfo.Gravity.Value.X, 0)
-            || !Near(worldInfo.Gravity.Value.Y, 0)
-            || worldInfo.Continuous != true
-            || worldInfo.Sleep != true)
+            || worldInfo.Gravity != new Vec2(0, 0))
         {
             Check.Fail("world info did not round-trip declaration");
             return;
         }
 
-        var ground = Phys2d.Body(world, "ground", new BodyDesc
-        {
-            Type = Phys2d.BodyType.Static,
-            Initial = new InitialState { X = 0, Y = 0 },
-        })!;
-        var floorShape = Phys2d.Segment(ground, "floor", new SegmentDesc
-        {
-            Ax = -3,
-            Ay = -0.5f,
-            Bx = 3,
-            By = -0.5f,
-            Filter = new FilterDesc { CategoryBits = "0000000000000001", MaskBits = "ffffffffffffffff" },
-        })!;
+        var ground = Phys2d.Body(world, "ground", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(0, 0) });
+        var floorShape = Phys2d.Shape(ground, "floor", new SegmentShape2d(new Vec2(-3, -0.5f), new Vec2(3, -0.5f)), new ShapeOptions { Filter = new CollisionFilter(1, CollisionFilter.All) });
 
-        var sensor = Phys2d.Body(world, "sensor", new BodyDesc
+        var sensor = Phys2d.Body(world, "sensor", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(0, 0) });
+        var sensorShape = Phys2d.Shape(sensor, "zone", new BoxShape2d { HalfSize = new Vec2(0.3f, 0.35f) }, new ShapeOptions
         {
-            Type = Phys2d.BodyType.Static,
-            Initial = new InitialState { X = 0, Y = 0 },
-        })!;
-        var sensorShape = Phys2d.Box(sensor, "zone", new BoxDesc
-        {
-            Hx = 0.3f,
-            Hy = 0.35f,
             Sensor = true,
             SensorEvents = true,
-            Filter = new FilterDesc { CategoryBits = "0000000000000004", MaskBits = "ffffffffffffffff" },
-        })!;
+            Filter = new CollisionFilter(4, CollisionFilter.All),
+        });
 
-        var rock = Phys2d.Body(world, "rock", new BodyDesc
-        {
-            Type = Phys2d.BodyType.Static,
-            Initial = new InitialState { X = 2, Y = 0 },
-        })!;
-        var rockShape = Phys2d.Polygon(rock, "hull", new PolygonDesc
-        {
-            Points = new List<float> { -0.3f, -0.2f, 0.35f, -0.15f, 0.2f, 0.25f, -0.25f, 0.3f },
-            Radius = 0.01f,
-            Filter = new FilterDesc { CategoryBits = "0000000000000008", MaskBits = "ffffffffffffffff" },
-        })!;
+        var rock = Phys2d.Body(world, "rock", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(2, 0) });
+        var rockShape = Phys2d.Shape(rock, "hull", new PolygonShape2d([new Vec2(-0.3f, -0.2f), new Vec2(0.35f, -0.15f), new Vec2(0.2f, 0.25f), new Vec2(-0.25f, 0.3f)], 0.01f), new ShapeOptions { Filter = new CollisionFilter(8, CollisionFilter.All) });
 
-        var terrain = Phys2d.Body(world, "terrain", new BodyDesc
-        {
-            Type = Phys2d.BodyType.Static,
-            Initial = new InitialState { X = 0, Y = 0 },
-        })!;
-        var terrainChain = Phys2d.Chain(terrain, "path", new ChainDesc
+        var terrain = Phys2d.Body(world, "terrain", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(0, 0) });
+        var terrainChain = Phys2d.Chain(terrain, "path", [new Vec2(-3, -0.8f), new Vec2(-1, -0.8f), new Vec2(1, -0.8f), new Vec2(3, -0.8f)], new ChainOptions2d
         {
             Version = 1,
-            Points = new List<float> { -3, -0.8f, -1, -0.8f, 1, -0.8f, 3, -0.8f },
             MaterialName = "terrain",
-            Materials = new List<ChainMaterial>
-            {
-                new ChainMaterial { MaterialId = 9, Friction = 0.7f },
-                new ChainMaterial { MaterialId = 9, Friction = 0.7f },
-                new ChainMaterial { MaterialId = 9, Friction = 0.7f },
-                new ChainMaterial { MaterialId = 9, Friction = 0.7f },
-            },
+            Materials = [
+                new SurfaceMaterial(0.7f, 0, 9),
+                new SurfaceMaterial(0.7f, 0, 9),
+                new SurfaceMaterial(0.7f, 0, 9),
+                new SurfaceMaterial(0.7f, 0, 9),
+            ],
             Friction = 0.7f,
-            Filter = new FilterDesc { CategoryBits = "0000000000000010", MaskBits = "ffffffffffffffff" },
-        })!;
+            Filter = new CollisionFilter(0x10, CollisionFilter.All),
+        });
         // Far from everything else: these only show which material each segment takes
-        var marks = Phys2d.Body(world, "marks", new BodyDesc { Type = Phys2d.BodyType.Static, Initial = new InitialState { X = 100, Y = 0 } })!;
-        var openChain = Phys2d.Chain(marks, "open", new ChainDesc
+        var marks = Phys2d.Body(world, "marks", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(100, 0) });
+        var openChain = Phys2d.Chain(marks, "open", [new Vec2(0, 0), new Vec2(1, 0), new Vec2(2, 0), new Vec2(3, 0), new Vec2(4, 0)], new ChainOptions2d
         {
-            Points = new List<float> { 0, 0, 1, 0, 2, 0, 3, 0, 4, 0 },
-            Materials = new List<ChainMaterial>
-            {
-                new ChainMaterial { MaterialId = 11 },
-                new ChainMaterial { MaterialId = 12 },
-                new ChainMaterial { MaterialId = 13 },
-                new ChainMaterial { MaterialId = 14 },
-                new ChainMaterial { MaterialId = 15 },
-            },
-        })!;
-        var loopChain = Phys2d.Chain(marks, "loop", new ChainDesc
+            Materials = [
+                new SurfaceMaterial(0.6f, 0, 11),
+                new SurfaceMaterial(0.6f, 0, 12),
+                new SurfaceMaterial(0.6f, 0, 13),
+                new SurfaceMaterial(0.6f, 0, 14),
+                new SurfaceMaterial(0.6f, 0, 15),
+            ],
+        });
+        var loopChain = Phys2d.Chain(marks, "loop", [new Vec2(0, 10), new Vec2(1, 10), new Vec2(1, 11), new Vec2(0, 11)], new ChainOptions2d
         {
             Loop = true,
-            Points = new List<float> { 0, 10, 1, 10, 1, 11, 0, 11 },
-            Materials = new List<ChainMaterial>
-            {
-                new ChainMaterial { MaterialId = 21 },
-                new ChainMaterial { MaterialId = 22 },
-                new ChainMaterial { MaterialId = 23 },
-                new ChainMaterial { MaterialId = 24 },
-            },
-        })!;
+            Materials = [
+                new SurfaceMaterial(0.6f, 0, 21),
+                new SurfaceMaterial(0.6f, 0, 22),
+                new SurfaceMaterial(0.6f, 0, 23),
+                new SurfaceMaterial(0.6f, 0, 24),
+            ],
+        });
 
-        var mover = Phys2d.Body(world, "mover", new BodyDesc
+        var mover = Phys2d.Body(world, "mover", new BodyOptions2d
         {
-            Type = Phys2d.BodyType.Dynamic,
+            Type = Phys2dBodyType.Dynamic,
             FixedRotation = true,
-            Initial = new InitialState { X = -1, Y = 0 },
-        })!;
-        var sleepy = Phys2d.Body(world, "sleepy", new BodyDesc
+            Position = new Vec2(-1, 0),
+        });
+        var sleepy = Phys2d.Body(world, "sleepy", new BodyOptions2d
         {
-            Type = Phys2d.BodyType.Dynamic,
+            Type = Phys2dBodyType.Dynamic,
             Awake = false,
-            Initial = new InitialState { X = -2.5f, Y = 1.0f },
-        })!;
-        Phys2d.Box(sleepy, "solid", new BoxDesc { Hx = 0.1f, Hy = 0.1f, Density = 1 });
-        var disabled = Phys2d.Body(world, "disabled", new BodyDesc
+            Position = new Vec2(-2.5f, 1.0f),
+        });
+        _ = Phys2d.Shape(sleepy, "solid", new BoxShape2d { HalfSize = new Vec2(0.1f, 0.1f) }, new ShapeOptions { Density = 1 });
+        var disabled = Phys2d.Body(world, "disabled", new BodyOptions2d
         {
-            Type = Phys2d.BodyType.Dynamic,
+            Type = Phys2dBodyType.Dynamic,
             Enabled = false,
-            Initial = new InitialState { X = -2.5f, Y = 1.5f },
-        })!;
-        Phys2d.Box(disabled, "solid", new BoxDesc { Hx = 0.1f, Hy = 0.1f, Density = 1 });
-        var nosleep = Phys2d.Body(world, "nosleep", new BodyDesc
+            Position = new Vec2(-2.5f, 1.5f),
+        });
+        _ = Phys2d.Shape(disabled, "solid", new BoxShape2d { HalfSize = new Vec2(0.1f, 0.1f) }, new ShapeOptions { Density = 1 });
+        var nosleep = Phys2d.Body(world, "nosleep", new BodyOptions2d
         {
-            Type = Phys2d.BodyType.Dynamic,
+            Type = Phys2dBodyType.Dynamic,
             Sleep = false,
             SleepThreshold = 0.2f,
-            Initial = new InitialState { X = -2.8f, Y = 2.0f },
-        })!;
-        Phys2d.Box(nosleep, "solid", new BoxDesc { Hx = 0.1f, Hy = 0.1f, Density = 1 });
-        var moverShape = Phys2d.Capsule(mover, "capsule", new CapsuleDesc
+            Position = new Vec2(-2.8f, 2.0f),
+        });
+        _ = Phys2d.Shape(nosleep, "solid", new BoxShape2d { HalfSize = new Vec2(0.1f, 0.1f) }, new ShapeOptions { Density = 1 });
+        var moverShape = Phys2d.Shape(mover, "capsule", new CapsuleShape2d(new Vec2(-0.15f, 0), new Vec2(0.15f, 0), 0.1f), new ShapeOptions
         {
-            Ax = -0.15f,
-            Ay = 0,
-            Bx = 0.15f,
-            By = 0,
-            R = 0.1f,
             Density = 1,
             Tag = "player",
             MaterialName = "player",
             MaterialId = 7,
-            Contact = true,
-            Hit = true,
+            ContactEvents = true,
+            HitEvents = true,
             SensorEvents = true,
             PreSolve = true,
-            Filter = new FilterDesc { CategoryBits = "0000000000000002", MaskBits = "ffffffffffffffff" },
-        })!;
-        var preCommandVelocity = Phys2d.Velocity(mover);
-        Phys2d.AddImpulseCenter(mover, new Vec2d { X = 0.001f, Y = 0 });
-        Phys2d.SetVelocity(mover, new VelocityDesc { Vx = 2.0f, Vy = 0 });
-        Phys2d.SetMassData(mover, new MassDataDesc
-        {
-            Mass = 2.0f,
-            Inertia = 1.0f,
-            LocalCenter = new Vec2d { X = 0.05f, Y = 0 },
+            Filter = new CollisionFilter(2, CollisionFilter.All),
         });
-        var queuedVelocity = Phys2d.Velocity(mover);
-        if (!Near(queuedVelocity.X, preCommandVelocity.X) || !Near(queuedVelocity.Y, preCommandVelocity.Y))
+        var preCommandVelocity = Phys2d.BodyState(mover);
+        Phys2d.AddImpulse(mover, new Vec2(0.001f, 0));
+        Phys2d.SetVelocity(mover, new Vec2(2.0f, 0), 0);
+        Phys2d.SetMass(mover, 2.0f, 1.0f, new Vec2(0.05f, 0));
+        var queuedVelocity = Phys2d.BodyState(mover);
+        if (!Near(queuedVelocity.Velocity.X, preCommandVelocity.Velocity.X) || !Near(queuedVelocity.Velocity.Y, preCommandVelocity.Velocity.Y))
         {
             Check.Fail("queued velocity command applied before step");
             return;
         }
-        var queuedInfo = Phys2d.WorldInfo(world)!;
-        if (queuedInfo.PendingCommands != 3)
-        {
-            Check.Fail("unexpected pending command count: " + queuedInfo.PendingCommands);
-            return;
-        }
-
         var info = Phys2d.Step(world, 1.0f / 60.0f);
         if (info.Steps != 1)
         {
-            Check.Fail("unexpected step count: " + info.Steps);
+            Check.Fail($"unexpected step count: {info.Steps}");
             return;
         }
-        if (info.Commands != 3)
-        {
-            Check.Fail("unexpected applied command count: " + info.Commands);
-            return;
-        }
-        var sleepyPose = Phys2d.Pose(sleepy)!;
+        var sleepyPose = Phys2d.BodyState(sleepy);
         if (sleepyPose.Awake != false)
         {
             Check.Fail("body awake runtime declaration did not apply");
             return;
         }
-        var disabledPose = Phys2d.Pose(disabled)!;
-        if (disabledPose.Enabled != false)
-        {
-            Check.Fail("body enabled runtime declaration did not apply");
-            return;
-        }
-        var nosleepPose = Phys2d.Pose(nosleep)!;
-        if (nosleepPose.Sleep != false || !Near(nosleepPose.SleepThreshold, 0.2f))
-        {
-            Check.Fail("body sleep runtime declaration did not apply");
-            return;
-        }
-        if (info.BodyEvents != info.BodyMoves)
-        {
-            Check.Fail("StepInfo body_events alias mismatch");
-            return;
-        }
+        Check.That(HasShape(Around(world, -2.5f, 1.0f), "sleepy", "solid"), "a query missed a body that sleeps");
+        Check.That(!HasShape(Around(world, -2.5f, 1.5f), "disabled", "solid"), "a query found a body that is not enabled");
         var chainSegments = Phys2d.ChainSegments(terrainChain);
-        if (chainSegments.Count != 1 || chainSegments[0].Chain != "path" || chainSegments[0].Kind != Phys2d.ShapeKind.ChainSegment)
+        if (chainSegments.Count != 1 || chainSegments[0].Chain != "path")
         {
             Check.Fail("chain segment enumeration missing terrain segment");
             return;
         }
         if (chainSegments[0].MaterialName != "terrain" || chainSegments[0].MaterialId != 9)
         {
-            Check.Fail("chain segment metadata/material missing: material=" + chainSegments[0].MaterialName
-                + " material_id=" + chainSegments[0].MaterialId);
+            Check.Fail($"chain segment metadata/material missing: material={chainSegments[0].MaterialName} material_id={chainSegments[0].MaterialId}");
             return;
         }
         // A segment takes the material of the point it starts at. The end points of an open chain are ghosts, so its segments start at the 2nd and 3rd points
-        Check.That(SegmentMaterials(openChain) == "12,13", "open chain segment materials: got " + SegmentMaterials(openChain) + ", want 12,13");
-        Check.That(SegmentMaterials(loopChain) == "21,22,23,24", "loop chain segment materials: got " + SegmentMaterials(loopChain) + ", want 21,22,23,24");
+        Check.That(SegmentMaterials(openChain) == "12,13", $"open chain segment materials: got {SegmentMaterials(openChain)}, want 12,13");
+        Check.That(SegmentMaterials(loopChain) == "21,22,23,24", $"loop chain segment materials: got {SegmentMaterials(loopChain)}, want 21,22,23,24");
         var terrainShapes = Phys2d.BodyShapes(terrain);
-        if (terrainShapes.Count != 1 || terrainShapes[0].Kind != Phys2d.ShapeKind.ChainSegment)
+        if (terrainShapes.Count != 1 || terrainShapes[0].Chain != "path")
         {
             Check.Fail("body shape enumeration missing chain segment");
             return;
         }
         var moverShapes = Phys2d.BodyShapes(mover);
-        if (moverShapes.Count != 1 || moverShapes[0].Shape != "capsule" || moverShapes[0].Kind != Phys2d.ShapeKind.Capsule)
+        if (moverShapes.Count != 1 || moverShapes[0].Shape != "capsule")
         {
             Check.Fail("body shape enumeration missing mover capsule");
             return;
         }
-        var moverInfo = Phys2d.ShapeInfo(moverShape)!;
+        var moverInfo = Phys2d.ShapeInfo(moverShape);
         var floorInfo = Phys2d.ShapeInfo(floorShape);
-        if (floorInfo == null || !Near(floorInfo.Density, 0))
+        if (!Near(floorInfo.Density, 1))
         {
-            Check.Fail("static shape default density was not zero");
+            Check.Fail("the default density was not 1");
             return;
         }
-        if (!moverInfo.Valid
-            || moverInfo.Body != "mover"
-            || moverInfo.Shape != "capsule"
-            || moverInfo.Kind != Phys2d.ShapeKind.Capsule
-            || moverInfo.Tag != "player"
-            || moverInfo.MaterialName != "player"
-            || moverInfo.MaterialId != 7)
+        if (!moverInfo.View.Valid
+            || moverInfo.View.Body != "mover"
+            || moverInfo.View.Shape != "capsule"
+            || moverInfo.Kind != Phys2dShapeKind.Capsule
+            || moverInfo.View.Tag != "player"
+            || moverInfo.View.MaterialName != "player"
+            || moverInfo.View.MaterialId != 7)
         {
             Check.Fail("shape info identity/material metadata missing");
             return;
         }
         if (!Near(moverInfo.Density, 1)
             || moverInfo.Sensor
-            || !moverInfo.Contact
-            || !moverInfo.Hit
+            || !moverInfo.ContactEvents
+            || !moverInfo.HitEvents
             || !moverInfo.SensorEvents
             || !moverInfo.PreSolve)
         {
             Check.Fail("shape info physical/event flags missing");
             return;
         }
-        if (moverInfo.Filter.CategoryBits != "0000000000000002"
-            || moverInfo.Filter.MaskBits != "ffffffffffffffff"
-            || moverInfo.Filter.Group != 0)
+        if (moverInfo.Filter != new CollisionFilter(2, CollisionFilter.All))
         {
             Check.Fail("shape info filter missing");
             return;
         }
-        if (moverInfo.Aabb.MinX >= moverInfo.Aabb.MaxX)
+        if (moverInfo.Bounds.Min.X >= moverInfo.Bounds.Max.X)
         {
             Check.Fail("shape info aabb missing");
             return;
         }
-        if (!Phys2d.ShapeTestPoint(sensorShape, new Vec2d { X = 0, Y = 0 }))
+        if (!Phys2d.ShapeTestPoint(sensorShape, new Vec2(0, 0)))
         {
             Check.Fail("shape test_point missed sensor center");
             return;
         }
-        if (!Phys2d.ShapeTestPoint(rockShape, new Vec2d { X = 2, Y = 0 }))
+        if (!Phys2d.ShapeTestPoint(rockShape, new Vec2(2, 0)))
         {
             Check.Fail("polygon test_point missed rock center");
             return;
         }
-        var sensorAabb = Phys2d.ShapeAabb(sensorShape)!;
-        if (sensorAabb.MinX > -0.29f || sensorAabb.MaxX < 0.29f)
+        var sensorAabb = Phys2d.ShapeInfo(sensorShape).Bounds;
+        if (sensorAabb.Min.X > -0.29f || sensorAabb.Max.X < 0.29f)
         {
             Check.Fail("shape aabb missing sensor extents");
             return;
         }
-        var closest = Phys2d.ShapeClosestPoint(sensorShape, new Vec2d { X = 1, Y = 0 });
+        var closest = Phys2d.ShapeClosestPoint(sensorShape, new Vec2(1, 0));
         if (closest.X < 0.25f || closest.X > 0.36f)
         {
-            Check.Fail("shape closest_point unexpected x=" + closest.X);
+            Check.Fail($"shape closest_point unexpected x={closest.X}");
             return;
         }
-        var shapeHit = Phys2d.ShapeRaycast(floorShape, new RaycastDesc { X = 0, Y = 1, Dx = 0, Dy = -2 });
-        if (shapeHit == null || shapeHit.Y > -0.49f || shapeHit.Y < -0.51f)
+        if (Phys2d.ShapeRaycast(floorShape, rayFrom, rayTranslation) is not { } shapeHit || shapeHit.Point.Y > -0.49f || shapeHit.Point.Y < -0.51f)
         {
             Check.Fail("shape raycast missed floor");
             return;
         }
-        // The floor is 3/4 of the way along the ray. MaxFraction cuts the ray short, and the fraction of a hit stays a fraction of the whole ray
-        Check.That(Near(shapeHit.Fraction, 0.75f), "shape raycast fraction: got " + shapeHit.Fraction);
-        var shortRay = Phys2d.ShapeRaycast(floorShape, new RaycastDesc { X = 0, Y = 1, Dx = 0, Dy = -2, MaxFraction = 0.5f });
-        Check.That(shortRay == null, "shape raycast with MaxFraction 0.5 hit the floor at 0.75");
-        var longRay = Phys2d.ShapeRaycast(floorShape, new RaycastDesc { X = 0, Y = 1, Dx = 0, Dy = -2, MaxFraction = 0.9f });
-        Check.That(longRay != null && Near(longRay.Fraction, 0.75f) && Near(longRay.Y, -0.5f), "shape raycast with MaxFraction 0.9: got " + (longRay == null ? "no hit" : longRay.Fraction + " at y " + longRay.Y));
-        var velocity = Phys2d.Velocity(mover);
-        if (velocity.X <= 0)
+        // The floor is 3/4 of the way along the ray, out of reach for half of the ray, and 5/6 of the way along 9/10 of it
+        Check.That(Near(shapeHit.Fraction, 0.75f), $"shape raycast fraction: got {shapeHit.Fraction}");
+        Check.That(Phys2d.ShapeRaycast(floorShape, rayFrom, rayTranslation * 0.5f) == null, "half of the ray hit the floor");
+        if (Phys2d.ShapeRaycast(floorShape, rayFrom, rayTranslation * 0.9f) is { } near)
+            Check.That(Near(near.Fraction, 0.75f / 0.9f) && Near(near.Point.Y, -0.5f), $"shape raycast with 0.9 of the ray: got {near.Fraction} at y {near.Point.Y}");
+        else
+            Check.Fail("0.9 of the ray missed the floor");
+        var velocity = Phys2d.BodyState(mover);
+        if (velocity.Velocity.X <= 0)
         {
             Check.Fail("velocity readback did not move right");
             return;
         }
-        var mass = Phys2d.Mass(mover)!;
+        var mass = Phys2d.Mass(mover);
         if (!Near(mass.Mass, 2.0f))
         {
             Check.Fail("mass readback missing");
@@ -422,8 +303,8 @@ public static class TestPhysicsBox2dPhase2
             Check.Fail("mass data override did not round-trip");
             return;
         }
-        var center = Phys2d.Center(mover);
-        var worldOrigin = Phys2d.WorldPoint(mover, new Vec2d { X = 0, Y = 0 });
+        var center = Phys2d.Mass(mover).Center;
+        var worldOrigin = Phys2d.WorldPoint(mover, new Vec2(0, 0));
         var localOrigin = Phys2d.LocalPoint(mover, worldOrigin);
         if (!Near(localOrigin.X, 0) || !Near(localOrigin.Y, 0))
         {
@@ -439,11 +320,11 @@ public static class TestPhysicsBox2dPhase2
 
         foreach (var ev in Phys2d.BodyEvents(world))
         {
-            if (ev.Body == "mover" && ev.Valid)
+            if (ev.Body == "mover")
                 sawBodyMove = true;
         }
 
-        foreach (var ev in Phys2d.Sensors(world, Phys2d.EventKind.Begin))
+        foreach (var ev in Phys2d.Sensors(world, Phys2dEventKind.Begin))
         {
             if (ev.Sensor.Body == "sensor" && ev.Sensor.Shape == "zone" && ev.Visitor.Body == "mover")
                 sawSensor = true;
@@ -451,140 +332,58 @@ public static class TestPhysicsBox2dPhase2
 
         if (!checkedQueries)
         {
-            var hit = Phys2d.Raycast(world, Ray());
-            if (hit == null || hit.Body != "ground" || hit.Shape != "floor")
+            if (Phys2d.Raycast(world, rayFrom, rayTranslation, groundOnly) is not { } hit || hit.Shape.Body != "ground" || hit.Shape.Shape != "floor")
             {
                 Check.Fail("closest raycast missed ground");
                 return;
             }
-
-            var visited = false;
-            var hits = Phys2d.RaycastAll(world, Ray(), visitorHit =>
-            {
-                visited = visited || visitorHit.Body == "ground";
-                return visitorHit.Fraction;
-            });
-            if (!visited || hits == null || hits.Count < 1)
-            {
-                Check.Fail("visitor raycast missed ground");
-                return;
-            }
-            var badRaycast = Phys2d.RaycastAll(world, Ray(), visitorHit =>
-            {
-                Phys2d.Pose(null!);
-                return visitorHit.Fraction;
-            });
-            if (badRaycast != null)
-            {
-                Check.Fail("raycast visitor error did not return nil,error");
-                return;
-            }
-            var pending = Phys2d.WorldInfo(world)!.PendingCommands;
-            var mutatingRaycast = Phys2d.RaycastAll(world, Ray(), visitorHit =>
-            {
-                Phys2d.SetVelocity(mover, new VelocityDesc { Vx = 0, Vy = 0 });
-                return visitorHit.Fraction;
-            });
-            if (mutatingRaycast != null || Phys2d.WorldInfo(world)!.PendingCommands != pending)
-            {
-                Check.Fail("raycast visitor mutation was not rejected");
-                return;
-            }
-
-            var overlaps = Phys2d.OverlapAabb(world, Overlap());
-            if (!HasShape(overlaps, "sensor", "zone"))
-            {
-                Check.Fail("overlap_aabb missed sensor zone");
-                return;
-            }
-            var badOverlap = Phys2d.OverlapAabb(world, Overlap(), shape =>
-            {
-                Phys2d.Pose(null!);
-                return true;
-            });
-            if (badOverlap != null)
-            {
-                Check.Fail("overlap_aabb visitor error did not return nil,error");
-                return;
-            }
-            var cast = Phys2d.ShapeCast(world, new ShapeCastDesc
-            {
-                Kind = Phys2d.ProxyKind.Circle,
-                X = 0,
-                Y = 1,
-                Radius = 0.1f,
-                Dx = 0,
-                Dy = -2,
-                Filter = new FilterDesc { MaskBits = "0000000000000001" },
-            });
-            if (cast == null || cast.Body != "ground" || cast.Shape != "floor")
+            var hits = Phys2d.RaycastAll(world, rayFrom, rayTranslation, groundOnly);
+            Check.That(hits.Any(h => h.Shape.Body == "ground"), "raycast_all missed ground");
+            var overlaps = Phys2d.OverlapBounds(world, new Bounds2d(new Vec2(-0.4f, -0.4f), new Vec2(0.4f, 0.4f)), new CollisionFilter(1, 4));
+            Check.That(HasShape(overlaps, "sensor", "zone"), "overlap_bounds missed sensor zone");
+            if (Phys2d.ShapeCast(world, new CircleShape2d { Radius = 0.1f, Center = rayFrom }, rayTranslation, groundOnly) is not { } cast || cast.Shape.Body != "ground" || cast.Shape.Shape != "floor")
             {
                 Check.Fail("closest shape_cast missed ground");
                 return;
             }
-            var shapeCastVisited = false;
-            var shapeCastHits = Phys2d.ShapeCastAll(world, BoxCast(), castHit =>
-            {
-                shapeCastVisited = shapeCastVisited || castHit.Body == "ground";
-                return castHit.Fraction;
-            });
-            if (!shapeCastVisited || shapeCastHits == null || shapeCastHits.Count < 1)
-            {
-                Check.Fail("visitor shape_cast missed ground");
-                return;
-            }
-            var badShapeCast = Phys2d.ShapeCastAll(world, BoxCast(), castHit =>
-            {
-                Phys2d.Pose(null!);
-                return castHit.Fraction;
-            });
-            if (badShapeCast != null)
-            {
-                Check.Fail("shape_cast visitor error did not return nil,error");
-                return;
-            }
+            var castHits = Phys2d.ShapeCastAll(world, new BoxShape2d { HalfSize = new Vec2(0.1f, 0.1f), Center = rayFrom }, rayTranslation, groundOnly);
+            Check.That(castHits.Any(h => h.Shape.Body == "ground"), "shape_cast_all missed ground");
             checkedQueries = true;
         }
 
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0.02f, 0.02f, 0.025f, 1.0f } });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.02f, 0.02f, 0.025f) });
         Gfx.EndPass();
 
         if (sawSensor && sawBodyMove && checkedQueries)
         {
-            Phys2d.ShapeSetMaterial(moverShape, new MaterialDesc
+            var again = Phys2d.Shape(mover, "capsule", new CapsuleShape2d(new Vec2(-0.15f, 0), new Vec2(0.15f, 0), 0.1f), new ShapeOptions
             {
-                MaterialName = "runtime",
-                MaterialId = 11,
+                Density = 1.25f,
                 Friction = 0.25f,
                 Restitution = 0.4f,
-                Density = 1.25f,
+                MaterialName = "runtime",
+                MaterialId = 11,
+                Filter = new CollisionFilter(0x20, 0x20),
             });
-            Phys2d.ShapeSetFilter(moverShape, new FilterDesc { CategoryBits = "0000000000000020", MaskBits = "0000000000000020" });
-            Phys2d.ShapeSetEvents(moverShape, new ShapeEventsDesc
-            {
-                Contact = false,
-                Hit = false,
-                SensorEvents = false,
-                PreSolve = false,
-            });
-            var runtimeInfo = Phys2d.ShapeInfo(moverShape)!;
-            if (runtimeInfo.MaterialName != "runtime"
-                || runtimeInfo.MaterialId != 11
+            Check.That(again == moverShape, "other options made another shape");
+            var runtimeInfo = Phys2d.ShapeInfo(moverShape);
+            if (runtimeInfo.View.MaterialName != "runtime"
+                || runtimeInfo.View.MaterialId != 11
                 || !Near(runtimeInfo.Friction, 0.25f)
                 || !Near(runtimeInfo.Restitution, 0.4f)
                 || !Near(runtimeInfo.Density, 1.25f))
             {
-                Check.Fail("shape runtime material setter did not round-trip");
+                Check.Fail("the new material options of a shape did not round-trip");
                 return;
             }
-            if (runtimeInfo.Filter.CategoryBits != "0000000000000020" || runtimeInfo.Filter.MaskBits != "0000000000000020")
+            if (runtimeInfo.Filter != new CollisionFilter(0x20, 0x20))
             {
-                Check.Fail("shape runtime filter setter did not round-trip");
+                Check.Fail("the new filter options of a shape did not round-trip");
                 return;
             }
-            if (runtimeInfo.Contact || runtimeInfo.Hit || runtimeInfo.SensorEvents || runtimeInfo.PreSolve)
+            if (runtimeInfo.ContactEvents || runtimeInfo.HitEvents || runtimeInfo.SensorEvents || runtimeInfo.PreSolve)
             {
-                Check.Fail("shape runtime event setter did not round-trip");
+                Check.Fail("the new event options of a shape did not round-trip");
                 return;
             }
             Check.Pass();
@@ -593,13 +392,8 @@ public static class TestPhysicsBox2dPhase2
 
         if (frame > 120)
         {
-            var pose = Phys2d.Pose(mover)!;
-            Check.Fail("sensor/body events not observed sensor=" + sawSensor + " body_move=" + sawBodyMove + " x=" + pose.X);
+            var pose = Phys2d.BodyState(mover);
+            Check.Fail($"sensor/body events not observed sensor={sawSensor} body_move={sawBodyMove} x={pose.Position.X}");
         }
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }

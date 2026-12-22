@@ -2,68 +2,80 @@
 // Each case writes a value that only that format can represent to a 1x1 texture, samples that value, and draws the verdict in its own column of rt.
 // 40001 is rounded by a 16-bit float, and 1.5 does not fit in rgba8.
 // A dispatch where the formats of the texture and the shader differ is an error.
-using System;
-using System.Collections.Generic;
 using Lub;
 
-public static class TestStorageFormat
+class TestStorageFormat : IGame
 {
-    class Case
-    {
-        public string Decl;
-        public Gfx.PixelFormat Format;
-        public string Value;
-        public float Expect;
-        public float Tolerance;
-
-        public Case(string decl, Gfx.PixelFormat format, string value, float expect, float tolerance)
-        {
-            Decl = decl;
-            Format = format;
-            Value = value;
-            Expect = expect;
-            Tolerance = tolerance;
-        }
-    }
-
     const string float4Decl = "RWTexture2D<float4> dst";
     const string float4Value = "float4(40001.0, 0.0, 0.0, 1.0)";
 
-    static readonly List<Case> cases = new List<Case>
-    {
-        new Case(float4Decl, Gfx.PixelFormat.Rgba32f, float4Value, 40001, 0.25f),
-        new Case("RWTexture2D<float> dst", Gfx.PixelFormat.R32f, "40001.0", 40001, 0.25f),
-        new Case("[format(\"rgba32f\")] " + float4Decl, Gfx.PixelFormat.Rgba32f, float4Value, 40001, 0.25f),
-        new Case("[format(\"rgba16f\")] " + float4Decl, Gfx.PixelFormat.Rgba16f, "float4(1.5, 0.0, 0.0, 1.0)", 1.5f, 0.01f),
-        new Case("[format(\"rgba8\")] " + float4Decl, Gfx.PixelFormat.Rgba8, "float4(0.5, 0.0, 0.0, 1.0)", 0.5f, 0.01f),
-    };
+    List<StorageFormatCase> cases = [
+        new StorageFormatCase
+        {
+            Decl = float4Decl,
+            Format = GfxPixelFormat.Rgba32f,
+            Value = float4Value,
+            Expect = 40001,
+            Tolerance = 0.25f,
+        },
+        new StorageFormatCase
+        {
+            Decl = "RWTexture2D<float> dst",
+            Format = GfxPixelFormat.R32f,
+            Value = "40001.0",
+            Expect = 40001,
+            Tolerance = 0.25f,
+        },
+        new StorageFormatCase
+        {
+            Decl = "[format(\"rgba32f\")] RWTexture2D<float4> dst",
+            Format = GfxPixelFormat.Rgba32f,
+            Value = float4Value,
+            Expect = 40001,
+            Tolerance = 0.25f,
+        },
+        new StorageFormatCase
+        {
+            Decl = "[format(\"rgba16f\")] RWTexture2D<float4> dst",
+            Format = GfxPixelFormat.Rgba16f,
+            Value = "float4(1.5, 0.0, 0.0, 1.0)",
+            Expect = 1.5f,
+            Tolerance = 0.01f,
+        },
+        new StorageFormatCase
+        {
+            Decl = "[format(\"rgba8\")] RWTexture2D<float4> dst",
+            Format = GfxPixelFormat.Rgba8,
+            Value = "float4(0.5, 0.0, 0.0, 1.0)",
+            Expect = 0.5f,
+            Tolerance = 0.01f,
+        },
+    ];
 
-    static Readback? rb;
-    static int frames;
-    static bool verified;
-    static bool mismatchTried;
+    int frames = 0;
+    bool verified = false;
+    bool mismatchTried = false;
 
-    public static void OnInit()
+    public void Init()
     {
-        rb = Gfx.Readback("storage_format");
     }
 
     static string Compute(string decl, string value)
     {
-        return decl + ";\n[shader(\"compute\")][numthreads(1, 1, 1)] void cs_main(uint3 tid : SV_DispatchThreadID) {\n  dst[tid.xy] = " + value + ";\n}\n";
+        return $"{decl};\n[shader(\"compute\")][numthreads(1, 1, 1)] void cs_main(uint3 tid : SV_DispatchThreadID) {{\n  dst[tid.xy] = {value};\n}}\n";
     }
 
-    static readonly TextureOpts storageOpts = new TextureOpts { Storage = true, Filter = Gfx.Filter.Nearest, Wrap = Gfx.Wrap.Clamp };
+    TextureOptions storageOpts = new TextureOptions { Storage = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp };
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        Check.Frame();
+        if (Check.Over()) return;
         frames++;
         Check.That(frames < 300, "test_storage_format: readback never became ready");
 
-        Io.LoadText("data/test_storage_preserve.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("data/test_storage_format.fs.slang", out var fs, out var verFs, out _, out _);
-        if (vs == null || fs == null)
+        var vsFile = Io.LoadText("data/test_storage_preserve.vs.slang");
+        var fsFile = Io.LoadText("data/test_storage_format.fs.slang");
+        if (vsFile.Text is not { } vs || fsFile.Text is not { } fs)
         {
             frames--;
             return;
@@ -71,9 +83,8 @@ public static class TestStorageFormat
 
         if (verified)
         {
-            var sh = Gfx.UseShaderCompute("mismatch_cs", Compute(float4Decl, float4Value), 1);
-            var tex = Gfx.UseTexture("mismatch", 1, 1, Gfx.PixelFormat.Rgba16f, null, 1, storageOpts);
-            Check.That(sh != null && tex != null, "test_storage_format: mismatch resources");
+            var sh = Gfx.UseComputeShader("mismatch_cs", Compute(float4Decl, float4Value), 1);
+            var tex = Gfx.UseTextureEmpty("mismatch", 1, 1, GfxPixelFormat.Rgba16f, storageOpts);
             if (mismatchTried)
             {
                 Check.Pass();
@@ -81,63 +92,59 @@ public static class TestStorageFormat
             }
             mismatchTried = true;
             Check.Error("rgba16f texture for a float4 storage texture", "is rgba16f");
-            var bindings = new Bindings();
-            bindings.Set("dst", tex!);
-            Gfx.Dispatch(1, 1, 1, bindings, new DispatchOpts { Shader = sh });
+            Gfx.Dispatch(sh, 1, 1, 1, [new Binding("dst", tex)]);
             return;
         }
 
-        var rt = Gfx.UseTexture("rt", cases.Count, 1, Gfx.PixelFormat.Rgba8, null, 1,
-            new TextureOpts { Target = true, Filter = Gfx.Filter.Nearest, Wrap = Gfx.Wrap.Clamp });
-        var shR = Gfx.UseShader("sh", vs, fs, verVs ^ verFs);
-        Check.That(rt != null && shR != null, "test_storage_format: rt or shader");
+        var rt = Gfx.UseTextureEmpty("rt", cases.Count, 1, GfxPixelFormat.Rgba8,
+            new TextureOptions { Target = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
+        var shR = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
 
         if (frames == 1)
         {
-            Gfx.BeginPass(new PassOpts { Target = rt, ClearColor = new float[] { 0, 0, 0, 1 } });
+            Gfx.BeginPass(new PassOptions { Target = rt, ClearColor = new Color(0, 0, 0) });
             Gfx.EndPass();
-            var bindings = new Bindings();
             for (var i = 0; i < cases.Count; i++)
             {
                 var c = cases[i];
-                var cs = Gfx.UseShaderCompute("cs" + i, Compute(c.Decl, c.Value), 1);
-                var tex = Gfx.UseTexture("tex" + i, 1, 1, c.Format, null, 1, storageOpts);
-                bindings.Clear();
-                bindings.Set("dst", tex!);
-                Gfx.Dispatch(1, 1, 1, bindings, new DispatchOpts { Shader = cs });
-                Gfx.BeginPass(new PassOpts { Target = rt, Load = Gfx.LoadAction.Load });
-                bindings.Clear();
-                bindings.Set("tex", tex!);
-                bindings.Set("col", new Vec4(i, 0, 0, 0));
-                bindings.Set("expect", new Vec4(c.Expect, c.Tolerance, 0, 0));
-                Gfx.Draw(3, bindings,
-                    new DrawOpts { Shader = shR, Depth = false, Cull = Gfx.Cull.None });
+                var cs = Gfx.UseComputeShader($"cs{i}", Compute(c.Decl, c.Value), 1);
+                var tex = Gfx.UseTextureEmpty($"tex{i}", 1, 1, c.Format, storageOpts);
+                Gfx.Dispatch(cs, 1, 1, 1, [new Binding("dst", tex)]);
+                Gfx.BeginPass(new PassOptions { Target = rt, Load = GfxLoadAction.Load });
+                Gfx.Draw(shR, 3,
+                    [
+                        new Binding("tex", tex),
+                        new Binding("col", new Vec4(i, 0, 0, 0)),
+                        new Binding("expect", new Vec4(c.Expect, c.Tolerance, 0, 0)),
+                    ],
+                    new DrawOptions { Depth = false, Cull = GfxCull.None });
                 Gfx.EndPass();
             }
         }
 
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
 
-        int? req = frames == 1 ? 1 : null;
-        Gfx.ReadTexture(rb!, rt!, req, out var st, out var bytes, out var w, out var h, out _,
-            out _, out var id, out _, out var err);
-        Check.That(st != Gfx.ReadbackStatus.Error, "test_storage_format: read_texture failed: " + err);
-        if (st != Gfx.ReadbackStatus.Ready)
+        if (frames == 1) _ = Gfx.RequestRead("storage_format", rt, 1);
+        if (Gfx.TakeRead("storage_format") is not { } read)
             return;
-        Check.That(id == 1 && w == cases.Count && h == 1, "test_storage_format: unexpected readback result");
-        var bad = new List<string>();
+        Check.That(read.Id == 1 && read.Width == cases.Count && read.Height == 1, "test_storage_format: unexpected readback result");
+        List<string> bad = [];
         for (var x = 0; x < cases.Count; x++)
         {
-            if (bytes!.Get(x * 4) != 255)
-                bad.Add(cases[x].Decl + " wrote a different value (R " + bytes.Get(x * 4) + ")");
+            if (read.Pixels.At(x * 4) != 255)
+                bad.Add($"{cases[x].Decl} wrote a different value (R {read.Pixels.At(x * 4)})");
         }
-        Check.That(bad.Count == 0, "test_storage_format: " + string.Join("; ", bad));
+        Check.That(bad.Count == 0, $"test_storage_format: {bad.Join("; ")}");
         verified = true;
     }
+}
 
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
-    }
+class StorageFormatCase
+{
+    public required string Decl;
+    public required GfxPixelFormat Format;
+    public required string Value;
+    public required float Expect;
+    public required float Tolerance;
 }

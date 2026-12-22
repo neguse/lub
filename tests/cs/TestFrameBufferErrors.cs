@@ -1,103 +1,86 @@
-// A FrameBuffer range can only be used within its frame, and passing it to a draw / dispatch in the next frame is an error.
+// A range of FrameData can only be used within its frame, and passing it to a draw / dispatch in the next frame is an error.
 // Even in the frame after one that ended with an error, old ranges stay old and recreated ranges can be used.
-using System;
-using System.Collections.Generic;
 using Lub;
 
-public static class TestFrameBufferErrors
+class TestFrameBufferErrors : IGame
 {
-    static readonly Bindings kept = new Bindings();
-    static ShaderRef? sh;
-    static ShaderRef? shC;
-    static int frame;
+    List<Binding> kept = [];
+    int frame = 0;
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 64, Height = 64 });
+        App.Config(new ConfigOptions { Width = 64, Height = 64 });
     }
 
     static List<float> Red()
     {
-        return new List<float> { 1, 0, 0, 1 };
+        return [1, 0, 0, 1];
     }
 
-    static void Draw(Bindings b)
+    static void Draw(ShaderRef sh, List<Binding> b)
     {
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
-        Gfx.Draw(6, b, new DrawOpts { Shader = sh!, Depth = false, Cull = Gfx.Cull.None });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
+        Gfx.Draw(sh, 6, b, new DrawOptions { Depth = false, Cull = GfxCull.None });
         Gfx.EndPass();
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        Check.Frame();
-        Io.LoadText("data/test_buffer_recording_order.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("data/test_buffer_recording_order.fs.slang", out var fs, out var verFs, out _, out _);
-        Io.LoadText("data/test_frame_buffer_write.cs.slang", out var cs, out var verCs, out _, out _);
-        if (vs == null || fs == null || cs == null)
+        if (Check.Over()) return;
+        var vsFile = Io.LoadText("data/test_buffer_recording_order.vs.slang");
+        var fsFile = Io.LoadText("data/test_buffer_recording_order.fs.slang");
+        var csFile = Io.LoadText("data/test_frame_buffer_write.cs.slang");
+        if (vsFile.Text is not { } vs || fsFile.Text is not { } fs || csFile.Text is not { } cs)
             return;
-        sh = Gfx.UseShader("sh", vs, fs, verVs ^ verFs);
-        shC = Gfx.UseShaderCompute("cs", cs, verCs);
+        var sh = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
+        var shC = Gfx.UseComputeShader("cs", cs, csFile.Version);
         frame++;
-        kept.Set("side", new Vec4(0, 0, 0, 0));
+        BindingsTestUtil.Set(kept, "side", new Vec4(0, 0, 0, 0));
         switch (frame)
         {
             case 1:
-                kept.Set("col", Gfx.FrameBuffer(Gfx.BufferType.Storage, Red()));
-                Draw(kept);
+                BindingsTestUtil.Set(kept, "col", Gfx.FrameData(Red()));
+                Draw(sh, kept);
                 break;
             case 2:
                 Check.Error("a range of an earlier frame must fail", "earlier frame");
-                Draw(kept);
+                Draw(sh, kept);
                 break;
             case 3:
                 // Even in the frame after one that ended with an error, a range from the previous frame cannot be used.
                 Check.Error("a range must stay invalid after a failed frame", "earlier frame");
-                Draw(kept);
+                Draw(sh, kept);
                 break;
             case 4:
-                kept.Set("col", Gfx.FrameBuffer(Gfx.BufferType.Storage, Red()));
-                Draw(kept);
+                BindingsTestUtil.Set(kept, "col", Gfx.FrameData(Red()));
+                Draw(sh, kept);
                 break;
             case 5:
                 {
-                    var write = new Bindings();
-                    write.Set("col", Gfx.FrameBuffer(Gfx.BufferType.Storage, Red()));
+                    var col = Gfx.FrameData(Red());
                     Check.Error("a shader that writes the buffer must fail", "read-only");
-                    Gfx.Dispatch(1, 1, 1, write, new DispatchOpts { Shader = shC! });
+                    Gfx.Dispatch(shC, 1, 1, 1, [new Binding("col", col)]);
                     break;
                 }
             case 6:
-                kept.Set("col", Gfx.FrameBuffer(Gfx.BufferType.Storage, new List<float> { 1, 0, 0 }));
+                BindingsTestUtil.Set(kept, "col", Gfx.FrameData([1f, 0, 0]));
                 Check.Error("a size that is not a multiple of the element must fail", "multiple");
-                Draw(kept);
+                Draw(sh, kept);
                 break;
             case 7:
+                List<float> empty = [];
                 Check.Error("empty data must fail", "empty data");
-                Gfx.FrameBuffer(Gfx.BufferType.Storage, new List<float>());
+                _ = Gfx.FrameData(empty);
                 break;
             case 8:
-                Check.Error("a uniform buffer must fail", "only INDEX/STORAGE");
-                Gfx.FrameBuffer(Gfx.BufferType.Uniform, Red());
-                break;
-            case 9:
-                kept.Set("col", Gfx.FrameBuffer(Gfx.BufferType.Storage, Red()));
-                kept.Set("indices", Gfx.FrameBuffer(Gfx.BufferType.Storage, Red()));
-                Check.Error("a STORAGE range as indices must fail", "'indices' must be an INDEX buffer");
-                Draw(kept);
-                break;
-            case 10:
-                Check.Error("a count past the end of the array must fail", "out of range");
-                Gfx.FrameBufferArray(Gfx.BufferType.Storage, new float[] { 1, 0, 0, 1 }, 5);
+                BindingsTestUtil.Set(kept, "col", Gfx.FrameData(Red()));
+                BindingsTestUtil.Set(kept, "indices", Gfx.FrameData(Red()));
+                Check.Error("a range of FrameData as indices must fail", "'indices' must be made by UseIndices or FrameIndices");
+                Draw(sh, kept);
                 break;
             default:
                 Check.Pass();
                 break;
         }
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }

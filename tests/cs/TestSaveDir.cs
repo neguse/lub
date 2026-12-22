@@ -1,34 +1,45 @@
 // The save location save/<name>/....
 // On native, the native gate runs it with --state-dir and checks that the save destination is save/lub-test/ of the state directory (it saves and reads in one run).
-// On web, the verify (A9) opens the page twice with LUB_SAVE_TEST=write and read, and checks that the data persists across pages.
+// On web, the verify (A9) opens the page twice with the words save=write and save=read, and checks that the data persists across pages.
 // write creates /save in the page's file system first (through the mount top, which the verify gives the top of that file system), and checks that the data still persists in IndexedDB.
-// LUB_SAVE_TEST=mount-fails and load-fails are the cases where the save location cannot be set up, and check that both loading and saving are errors.
+// save=mount-fails and save=load-fails are the cases where the save location cannot be set up, and check that both loading and saving are errors.
 // mount-fails makes /save a file, and for load-fails the verify makes IndexedDB impossible to open.
 // The web save location is Pending until reading from IndexedDB finishes, so both first wait until loading is no longer Pending.
 // glTF reads the main file and external buffers from the save location, and returns the material image paths as save/ paths.
 // An external buffer whose uri leaves the save location (with .., an absolute path, etc.) is an error for both .gltf and .glb.
 // Paths without a name, paths without a file, and paths containing .. are errors.
-using System;
 using Lub;
-using TinySystem.Text;
 
-public static class TestSaveDir
+class TestSaveDir : IGame
 {
     const string path = "save/lub-test/scores.txt";
-    static readonly string? mode = Environment.GetEnvironmentVariable("LUB_SAVE_TEST");
-    static int frame, step;
+    string mode = "";
+    int frame = 0;
+    int step = 0;
 
-    public static void OnInit()
+    static void Save(string path, string text)
     {
-        if (mode == "write")
-            Io.SaveText("top/save/existing.txt", "x");
-        else if (mode == "mount-fails")
-            Io.SaveText("top/save", "x");
+        if (Io.SaveText(path, text) is { } error) Check.Fail($"save to {path}: {error}");
     }
 
-    public static void OnFrame(float dt)
+    static void SaveFails(string what, string path, string text)
     {
-        Check.Frame();
+        var error = Io.SaveText(path, "x") ?? "saved";
+        Check.That(error.Contains(text), $"{what}: want an error with '{text}', got '{error}'");
+    }
+
+    public void Init()
+    {
+        mode = Words.Value("save") ?? "";
+        if (mode == "write")
+            Save("top/save/existing.txt", "x");
+        else if (mode == "mount-fails")
+            Save("top/save", "x");
+    }
+
+    public void Frame(float dt)
+    {
+        if (Check.Over()) return;
         frame++;
         if (mode == "mount-fails" || mode == "load-fails")
         {
@@ -37,8 +48,8 @@ public static class TestSaveDir
         }
         if (step == 0)
         {
-            Io.LoadText(path, out var text, out _, out var status, out _);
-            if (status == Io.Status.Pending)
+            var file = Io.LoadText(path);
+            if (file.Status == IoStatus.Pending)
             {
                 if (frame > 600)
                     Check.Fail("the save directory stayed pending");
@@ -46,37 +57,22 @@ public static class TestSaveDir
             }
             if (mode == "read")
             {
-                Check.That(status == Io.Status.Ready && text == "saved", "the saved text must be read back, got " + status + " " + text);
+                Check.That(file.Status == IoStatus.Ready && file.Text == "saved", $"the saved text must be read back, got {file.Status} {file.Text ?? ""}");
                 Check.Pass();
                 return;
             }
-            Io.SaveText(path, "saved");
-            Io.LoadText(path, out var saved, out _, out var ready, out _);
-            Check.That(ready == Io.Status.Ready && saved == "saved", "the saved text did not round trip");
+            Save(path, "saved");
+            var savedFile = Io.LoadText(path);
+            Check.That(savedFile.Status == IoStatus.Ready && savedFile.Text == "saved", "the saved text did not round trip");
             CheckGltf();
-            Io.LoadText("save/lub-test/../escape.txt", out _, out _, out var outside, out _);
-            Check.That(outside == Io.Status.Error, "a load out of the save directory must be an error");
+            var outside = Io.LoadText("save/lub-test/../escape.txt").Status;
+            Check.That(outside == IoStatus.Error, "a load out of the save directory must be an error");
+            SaveFails("save path without a file", "save/lub-test", "invalid save path");
+            SaveFails("save path without a name", "save//scores.txt", "invalid save path");
+            SaveFails("save path out of the save directory", "save/lub-test/../escape.txt", "invalid save path");
             step = 1;
         }
-        else if (step == 1)
-        {
-            step = 2;
-            Check.Error("save path without a file", "io.save_text");
-            Io.SaveText("save/lub-test", "x");
-        }
-        else if (step == 2)
-        {
-            step = 3;
-            Check.Error("save path without a name", "io.save_text");
-            Io.SaveText("save//scores.txt", "x");
-        }
-        else if (step == 3)
-        {
-            step = 4;
-            Check.Error("save path out of the save directory", "io.save_text");
-            Io.SaveText("save/lub-test/../escape.txt", "x");
-        }
-        else if (frame > 60 || mode == null)
+        else if (frame > 60 || mode == "")
         {
             // On web, wait a little for the write to IndexedDB to finish before closing
             Check.Pass();
@@ -89,14 +85,7 @@ public static class TestSaveDir
 
     static string GltfJson(string bufferUri)
     {
-        return "{\"asset\":{\"version\":\"2.0\"},"
-            + "\"buffers\":[{\"uri\":\"" + bufferUri + "\",\"byteLength\":36}],"
-            + "\"bufferViews\":[{\"buffer\":0,\"byteLength\":36}],"
-            + "\"accessors\":[{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}],"
-            + "\"images\":[{\"uri\":\"texture.png\"}],"
-            + "\"textures\":[{\"source\":0}],"
-            + "\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}],"
-            + "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"material\":0}]}]}";
+        return $"{{\"asset\":{{\"version\":\"2.0\"}},\"buffers\":[{{\"uri\":\"{bufferUri}\",\"byteLength\":36}}],\"bufferViews\":[{{\"buffer\":0,\"byteLength\":36}}],\"accessors\":[{{\"bufferView\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"}}],\"images\":[{{\"uri\":\"texture.png\"}}],\"textures\":[{{\"source\":0}}],\"materials\":[{{\"pbrMetallicRoughness\":{{\"baseColorTexture\":{{\"index\":0}}}}}}],\"meshes\":[{{\"primitives\":[{{\"attributes\":{{\"POSITION\":0}},\"material\":0}}]}}]}}";
     }
 
     // A GLB with the JSON chunk padded to 576 bytes.
@@ -104,25 +93,31 @@ public static class TestSaveDir
     static string GltfBinary(string bufferUri)
     {
         var json = GltfJson(bufferUri);
-        while (new Utf8Bytes(json).Length < 576)
-            json += " ";
-        return "glTF\u0002\0\0\0T\u0002\0\0@\u0002\0\0JSON" + json;
+        while (json.ByteCount() < 576)
+            json = $"{json} ";
+        return $"glTF\u0002\0\0\0T\u0002\0\0@\u0002\0\0JSON{json}";
     }
+
+    static bool IsTriangle(LoadedGltf file) =>
+        file.Status == IoStatus.Ready && file.Primitives.Count == 1 && file.Primitives.All(primitive => primitive.Mesh.Positions.Count == 3);
 
     static void CheckGltf()
     {
-        Io.SaveText("save/lub-test/model.bin", gltfBuffer);
-        Io.SaveText("save/lub-test/model.gltf", GltfJson("model.bin"));
-        Io.LoadGltf("save/lub-test/model.gltf", out var mesh, out _, out var status, out var error);
-        Check.That(status == Io.Status.Ready && mesh != null && mesh.Mesh.VertCount == 3, "the saved glTF must load, got " + status + " " + error);
-        Check.That(mesh!.Material!.BaseColorPath == "save/lub-test/texture.png", "the image path must stay under save/, got " + mesh.Material.BaseColorPath);
-        Io.SaveText("save/lub-test/model.glb", GltfBinary("model.bin"));
-        Io.LoadGltf("save/lub-test/model.glb", out var binary, out _, out var binaryStatus, out var binaryError);
-        Check.That(binaryStatus == Io.Status.Ready && binary != null && binary.Mesh.VertCount == 3, "the saved GLB must load, got " + binaryStatus + " " + binaryError);
-
-        Io.SaveText("save/lub-test-other/secret.bin", gltfBuffer);
-        var uris = new string[]
+        Save("save/lub-test/model.bin", gltfBuffer);
+        Save("save/lub-test/model.gltf", GltfJson("model.bin"));
+        var meshFile = Io.LoadGltf("save/lub-test/model.gltf");
+        Check.That(IsTriangle(meshFile), $"the saved glTF must load, got {meshFile.Status} {meshFile.Error}");
+        foreach (var primitive in meshFile.Primitives)
         {
+            var image = primitive.Material is { } material ? material.BaseColorPath ?? "" : "";
+            Check.That(image == "save/lub-test/texture.png", $"the image path must stay under save/, got {image}");
+        }
+        Save("save/lub-test/model.glb", GltfBinary("model.bin"));
+        var binaryFile = Io.LoadGltf("save/lub-test/model.glb");
+        Check.That(IsTriangle(binaryFile), $"the saved GLB must load, got {binaryFile.Status} {binaryFile.Error}");
+
+        Save("save/lub-test-other/secret.bin", gltfBuffer);
+        List<string> uris = [
             "../lub-test-other/secret.bin",
             "sub/../model.bin",
             "%2e%2e%2flub-test-other%2fsecret.bin",
@@ -130,41 +125,30 @@ public static class TestSaveDir
             "..\\\\lub-test-other\\\\secret.bin",
             "/lub-test-other/secret.bin",
             "C:/secret.bin",
-        };
+        ];
         foreach (var uri in uris)
         {
-            Io.SaveText("save/lub-test/escape.gltf", GltfJson(uri));
-            Io.LoadGltf("save/lub-test/escape.gltf", out _, out _, out var gltfStatus, out var gltfError);
-            Check.That(gltfStatus == Io.Status.Error && gltfError != null && gltfError.Contains("external uri not allowed"), ".gltf buffer uri " + uri + " must be an error, got " + gltfStatus + " " + gltfError);
-            Io.SaveText("save/lub-test/escape.glb", GltfBinary(uri));
-            Io.LoadGltf("save/lub-test/escape.glb", out _, out _, out var glbStatus, out var glbError);
-            Check.That(glbStatus == Io.Status.Error && glbError != null && glbError.Contains("external uri not allowed"), ".glb buffer uri " + uri + " must be an error, got " + glbStatus + " " + glbError);
+            Save("save/lub-test/escape.gltf", GltfJson(uri));
+            var gltf = Io.LoadGltf("save/lub-test/escape.gltf");
+            Check.That(gltf.Status == IoStatus.Error && gltf.Error.Contains("external uri not allowed"), $".gltf buffer uri {uri} must be an error, got {gltf.Status} {gltf.Error}");
+            Save("save/lub-test/escape.glb", GltfBinary(uri));
+            var glb = Io.LoadGltf("save/lub-test/escape.glb");
+            Check.That(glb.Status == IoStatus.Error && glb.Error.Contains("external uri not allowed"), $".glb buffer uri {uri} must be an error, got {glb.Status} {glb.Error}");
         }
     }
 
-    static void CheckUnavailable()
+    void CheckUnavailable()
     {
-        Io.LoadText(path, out _, out _, out var status, out var error);
-        if (status == Io.Status.Pending)
+        var file = Io.LoadText(path);
+        if (file.Status == IoStatus.Pending)
         {
             if (frame > 600)
                 Check.Fail("the save directory stayed pending");
             return;
         }
-        if (step == 0)
-        {
-            step = 1;
-            Check.That(status == Io.Status.Error && error == "the save directory is not available", "load: " + status + " " + error);
-            Check.Error("save to an unavailable save directory", "io.save_text: the save directory is not available");
-            Io.SaveText(path, "x");
-            return;
-        }
+        Check.That(file.Status == IoStatus.Error && file.Error == "the save directory is not available", $"load: {file.Status} {file.Error}");
+        SaveFails("save to an unavailable save directory", path, "the save directory is not available");
         Check.Pass();
     }
 
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
-    }
 }
