@@ -2,6 +2,7 @@
 #include "player.h"
 #include "api_internal.h"
 #include "game_host.h"
+#include "path_util.h"
 #include "watchdog.h"
 #include <SDL3/SDL.h>
 #include <signal.h>
@@ -19,6 +20,7 @@ struct Player {
   App *app;
   Origin *origin;
   char entry[256], name[256]; // of the game (player_new)
+  char title[FILES_PATH_MAX]; // what the log calls it
   Observer *observer;
   // The newest program. The heap runs an older one until a restart
   Program *newest;
@@ -224,9 +226,8 @@ void player_refuse(Player *p, ReloadEnd end, const BuildError *errors,
       add_text(&p->error_text, "%s: error: ", e->path);
     add_text(&p->error_text, "%s\n", e->text);
   }
-  SDL_Log("lub: %s\n%s",
-          p->is_running ? "the game goes on as it was, because of this:"
-                        : "the game can not start, because of this:",
+  SDL_Log("lub: %s %s, because of this:\n%s", p->title,
+          p->is_running ? "goes on as it was" : "can not start",
           text_of(&p->error_text));
   p->end = p->trouble = end;
 }
@@ -275,9 +276,8 @@ void player_take(Player *p, Program *program, const char *changed,
     return;
   }
   if (!program->ops->reload(p->heap, program->tcs)) {
-    SDL_Log("lub: %s: the game starts again, because its state can not go on: "
-            "%s",
-            changed, tcs_why(p->heap));
+    SDL_Log("lub: %s: %s starts again, because its state can not go on: %s",
+            changed, p->title, tcs_why(p->heap));
     p->app->restart_requested = true;
     p->restart_for = began;
     return;
@@ -298,14 +298,15 @@ void player_take(Player *p, Program *program, const char *changed,
 // ---- player.h
 
 Player *player_new(App *app, Origin *origin, const char *entry,
-                   const char *name) {
+                   const char *module) {
   Player *p = (Player *)calloc(1, sizeof(Player));
   if (!p)
     return NULL;
   p->app = app;
   p->origin = origin;
   SDL_strlcpy(p->entry, entry, sizeof p->entry);
-  SDL_strlcpy(p->name, name, sizeof p->name);
+  path_basename_noext(module, p->name, sizeof p->name);
+  SDL_strlcpy(p->title, app->opened_by ? module : "the game", sizeof p->title);
   return p;
 }
 

@@ -40,6 +40,9 @@ class Game : IGame
             case 5:
                 Expect("this app", Sys.TakeTrace(App.Self).Contains("Game.cs:18") ? "watched" : "not watched", "watched");
                 Expect("its values", Text(App.Self, "game(Game)", "frame"), "5");
+                // App.Self is a static of the engine
+                Expect("its roots", Nodes(App.Self, ""), "game(Game)=Game { frame = 5, failed = false }:Game(2)");
+                Expect("a static of a library", Nodes(App.Self, "Lub.App"), "Self=AppRef { Id = 0 }:Lub.AppRef(1)");
                 if (failed) return;
                 Console.WriteLine("PASS");
                 App.Quit();
@@ -50,8 +53,8 @@ class Game : IGame
 
     void LookAt(AppRef child)
     {
-        Expect("the roots", Nodes(child, ""), "Score=:(1) game(Child)=Child:Child(3)");
-        Expect("the game", Nodes(child, "game(Child)"), "score=3:int(0) player=Player:Player(3) counts={1}:TinySystem.Dictionary<string, int>(1)");
+        Expect("the roots", Nodes(child, ""), "game(Child)=Child { score = 3, … }:Child(3) Score=:(1)");
+        Expect("the game", Nodes(child, "game(Child)"), "score=3:int(0) player=Player { Hp = 6, At = Pos { X = 6, Y = 0 }, … }:Player(3) counts={1}:TinySystem.Dictionary<string, int>(1)");
         Expect("the player", Nodes(child, "game(Child).player"), "Hp=6:int(0) At=Pos { X = 6, Y = 0 }:Pos(2) Items=[1]:TinySystem.List<int>(1)");
         Expect("the items", Nodes(child, "game(Child).player.Items"), "[0]=7:int(0)");
         Expect("the counts", Nodes(child, "game(Child).counts"), "[\"a\"]=1:int(0)");

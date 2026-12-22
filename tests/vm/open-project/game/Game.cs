@@ -35,6 +35,8 @@ class Game : IGame
             case 5: Expect("the disk", Io.SaveText(Source, text.Replace(Red, Green)) ?? "", ""); break;
             case 10: App.Edit(edited, "Child.cs", text.Replace(Red, Yellow)); break;
             case 15: App.Edit(edited, "Child.cs", text.Replace("frame += 1", "frame += oops")); break;
+            // An error is told once nothing else has changed for a while
+            case 19: Wait(0.2f); break;
             case 20: App.Edit(edited, "Child.cs", null); break;
             case 25: Expect("save", App.Save(saved, 1) ?? "", ""); break;
             case 27: App.Edit(edited, "Child.cs", text.Replace(Red, Yellow).Replace("int frame = 0;", "int frame = 0;\n    int other = 7;")); break;
@@ -76,9 +78,14 @@ class Game : IGame
         Expect($"the restarts in frame {frame}", $"{saved.Restarts} {edited.Restarts}", frame < 35 ? "0 0" : "1 0");
         if (frame == 9) Expect("the reloads after a save", $"{saved.Reloads} {edited.Reloads}", "1 1");
         if (frame == 14) Expect("the reloads after an edit", $"{saved.Reloads} {edited.Reloads}", "1 2");
-        // An error is told once nothing else has changed for a while
-        if (frame == 19 && edited.BuildErrors.Count == 1) Expect("the error", $"{edited.BuildErrors[0]}", "BuildError { Path = Child.cs, Line = 12, Column = 18, Text = there is no oops here }");
+        if (frame == 19) Expect("the error", edited.BuildErrors.Select(error => $"{error}").Join(" "), "BuildError { Path = Child.cs, Line = 12, Column = 18, Text = there is no oops here }");
         if (frame > 20) Expect("no error", $"{saved.BuildErrors.Count} {edited.BuildErrors.Count}", "0 0");
+    }
+
+    static void Wait(float seconds)
+    {
+        var end = Sys.Seconds() + seconds;
+        while (Sys.Seconds() < end) { }
     }
 
     void Expect(string what, string got, string want)
