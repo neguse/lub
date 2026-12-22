@@ -87,7 +87,8 @@ class CFunction
             }
             if (!isParameter) all.Add($"  {Types.Name(type)} r{i};");
             else if (Types.IsLarge(type) && !isElsewhere) all.Add($"  {Types.Name(type)} r{i} = *a{i};");
-            if (!read.Contains(i)) all.Add($"  (void){(isElsewhere ? "a" : "r")}{i};");
+            // To C a variable that has no value yet may not be read, not even for this. Its address may.
+            if (!read.Contains(i)) all.Add($"  (void){(isElsewhere ? "a" : isParameter ? "r" : "&r")}{i};");
         }
         foreach (var func in Reads.Funcs.Items()) all.Add($"  F{TypeOf(func).Number} c{func};");
         foreach (var list in Reads.Lists.Items()) all.Add($"  int32_t n{list};");

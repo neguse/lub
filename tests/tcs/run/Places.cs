@@ -114,6 +114,7 @@ static class Program
         Through("list", someInts, [], x => $"[{x.Select(y => $"{y}").Join(",")}]");
         Through<List<List<string>>>("lists", [["a"], [], ["b", "c"]], [], x => $"[{x.Select(y => $"[{y.Join(",")}]").Join(",")}]");
         Itself();
+        Unused(3);
         Tuples();
     }
 
@@ -233,6 +234,33 @@ static class Program
         var named = new Named("itself", new Point(1, 2), true, 3, 0.5);
         named = named;
         Console.WriteLine($"{OfFlat(flat)} {named}");
+    }
+
+    // Fill leaves more than 0 and 1 where Unread has its variables, which nothing reads.
+    static void Unused(int count)
+    {
+        for (var i = 201; i < 204; i++) Console.WriteLine($"{Fill(i)} {Unread(count)}");
+    }
+
+    static long Fill(int from)
+    {
+        var a = from * 0x01234567L;
+        var b = a * 7919;
+        var c = b ^ 0x7ACBCDEF01234567L;
+        var d = c * 31 + a;
+        var e = d ^ b;
+        var f = e * 17;
+        var g = f + c;
+        var h = g ^ d;
+        return a ^ b ^ c ^ d ^ e ^ f ^ g ^ h;
+    }
+
+    static int Unread(int count)
+    {
+        var isMore = count > 2;
+        var isLess = count < 2;
+        bool? isThree = count == 3;
+        return count + 1;
     }
 
     static void Tuples()
