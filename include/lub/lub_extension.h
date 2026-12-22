@@ -5,8 +5,7 @@
 // `tcs c` makes, or into lub. One source is good for all of it:
 //
 //   #include <lub/lub_extension.h>
-//   LUB_NATIVE(Ext_Add) {           // static partial class Ext { ... Add(...)
-//   }
+//   LUB_NATIVE(Ext_Add) { // static partial class Ext { ... int Add(int, int)
 //     *(int32_t *)into = *(int32_t *)arguments[0] + *(int32_t *)arguments[1];
 //   }
 //   LUB_EXTENSION(Ext, LUB_FUNCTION(Ext_Add))

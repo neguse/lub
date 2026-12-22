@@ -1,7 +1,7 @@
 #pragma once
-// Reading a .csproj: the items lub reads (ProjectReference, LubMount) and
-// their attributes. MSBuild properties ($(...)) are not expanded, and elements
-// inside a comment are not read.
+// Reading a .csproj: the items lub reads (ProjectReference, Compile, LubMount)
+// and their attributes. MSBuild properties ($(...)) are not expanded, and
+// elements inside a comment are not read.
 #include "files.h"
 #include <stdbool.h>
 #include <stddef.h>

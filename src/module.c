@@ -17,6 +17,7 @@ Program *program_of_vm(TcsProgram *tcs) {
 typedef struct Module {
   Origin origin;
   char *path; // NULL once it was read, with whatever result
+  char *name; // for whoever opened it
 } Module;
 
 // NULL with why in *why, which is given back with free.
@@ -50,11 +51,11 @@ static void update(Origin *origin, Player *player) {
   TcsProgram *tcs = read_module(m->path, &why);
   Program *program = tcs ? program_of_vm(tcs) : NULL;
   if (program)
-    player_take(player, program, m->path, began);
+    player_take(player, program, m->name, began);
   else
     player_refuse(
         player, RELOAD_FAILED,
-        &(BuildError){m->path, 0, 0, why ? why : "there is no memory for it"},
+        &(BuildError){m->name, 0, 0, why ? why : "there is no memory for it"},
         1);
   program_drop(program);
   free(why);
@@ -65,24 +66,30 @@ static void update(Origin *origin, Player *player) {
 static void close_module(Origin *origin) {
   Module *m = (Module *)origin;
   free(m->path);
+  free(m->name);
   free(m);
 }
 
-Origin *module_open(const char *path) {
+Origin *module_open(const char *path, const char *name) {
   Module *m = (Module *)calloc(1, sizeof(Module));
   if (!m)
     return NULL;
   m->origin = (Origin){update, close_module, NULL, false};
   m->path = strdup(path);
+  m->name = strdup(name);
+  if (!m->path || !m->name) {
+    close_module(&m->origin);
+    return NULL;
+  }
   return &m->origin;
 }
 
-Origin *origin_of(const char *path) {
+Origin *origin_of(const char *path, const char *name) {
 #ifdef LUB_HAS_COMPILER
   if (path_ends_with(path, ".csproj"))
     return live_open(path);
 #endif
-  return module_open(path);
+  return module_open(path, name);
 }
 
 #ifndef LUB_HAS_COMPILER

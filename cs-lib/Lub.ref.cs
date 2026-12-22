@@ -55,7 +55,7 @@ record struct AppRef(int Id);
 /// 開いた app を build したときの error。
 /// Path は、その .csproj の directory からの path (cs-lib のソースは "cs-lib/…")。
 /// Line と Column は 1 から数え、Column の 1 つは 1 文字。
-/// ソースの場所を持たない error では Line と Column は 0 で、.tcsb を読めない error では Path は module の path。
+/// ソースの場所を持たない error では Line と Column は 0 で、.tcsb を読めない error では Path は `App.Use` に渡した module。
 record struct BuildError(string Path, int Line, int Column, string Text);
 
 /// 開いた app の今の様子。
@@ -1062,12 +1062,12 @@ static partial class Audio
 // ---------------------------------------------------------------- sys
 
 /// `Sys.TakeValues` の 1 件。
-/// Site は "file:line:col:代入先"。col は文の始まり、代入先は変数の名前か、field の C# の書き方。
+/// Site は "file:line:col:代入先"。col は文の始まり、代入先は変数か field の名前。
 /// Text は値を短い文字にしたもので、`InspectNode` と同じ。
 record struct TraceValue(string Site, string Text);
 
 /// `Sys.Inspect` の 1 件。
-/// Path は C# の書き方で、そのまま `Sys.Inspect` に渡せる。Name は親から見た名前 (At、[2]、["key"])。
+/// Path は C# の書き方で、そのまま `Sys.Inspect` に渡せる。ゲームの object は `game(<class>)` で、その中は `game(Game).score` のように書く。Name は親から見た名前 (At、[2]、["key"])。
 /// Text は値を短い文字にしたもの (12、"abc"、Color.Red、Enemy、要素が 3 つの List は [3])、Type は型の名前。
 /// Count は子の数。Cycle は、path の途中にもある object。
 /// Id は object に振った番号の文字列で、object が生きている間は変わらず、別の object とは違う (object でなければ空)。hot reload と、`App.Save` と `App.Load` を通っても同じ。
@@ -1132,7 +1132,7 @@ static partial class Sys
     public static partial List<TraceValue> TakeValues(AppRef app);
 
     /// 今の値の木の、path の節の子を返す。
-    /// path は節の C# の書き方 (Game.Field.Items[2]、Dictionary の項目は ["key"])。空なら根で、子は static のある class。
+    /// path は節の C# の書き方 (`game(Game).items[2]`、`Score.Best`、Dictionary の項目は ["key"])。空なら根で、子はゲームの object と static のある class。
     /// 子のうち offset 番目から count 個を返す (子の数は親の節の Count)。path が辿れなければ空。
     public static partial List<InspectNode> Inspect(AppRef app, string path, int offset, int count);
 

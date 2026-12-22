@@ -1,57 +1,45 @@
-// Checks App.Restart: calling it in the 3rd frame recreates the VM at the end of the frame and starts from OnInit, and statics return to their initial values.
-// Objects returned by lub can be created even in the recreated VM (the type cache does not use entries from the previous VM).
-// The marker that survives the recreation is written to a file next to the game (Game.cs.restarted)
-using System;
+// App.Restart: one more frame that knows it is the last one, and then Init with a new game. What is declared under a key stays.
 using Lub;
 
-public static class Game
+class Game : IGame
 {
-    static int frames;
-    static bool second;
+    static int statics = 0;
+    int frames = 0;
+    bool failed = false;
 
-    static string Mark()
+    public void Init()
     {
-        return (Environment.GetEnvironmentVariable("GAME_CS") ?? "Game.cs") + ".restarted";
+        App.Config(new ConfigOptions { Width = 64, Height = 64 });
+        if (frames != 0 || statics != 0) Fail($"Init after {frames} frames, the static is {statics}");
     }
 
-    public static void OnInit()
+    public void Frame(float dt)
     {
-        App.Config(new ConfigOpts { Width = 64, Height = 64 });
-        Io.LoadText(Mark(), out var text, out _, out _, out _);
-        second = text == "1";
-        if (second && frames != 0)
+        frames += 1;
+        statics += 1;
+        var isSecond = Io.LoadText("first").Status == IoStatus.Ready;
+        if (App.Quitting() != (frames == 4)) Fail($"frame {frames} is {(App.Quitting() ? "" : "not ")}the last one");
+        if (frames == 1 && isSecond && Gfx.KeepBuffer("kept", 1) == null) Fail("the buffer is gone");
+        if (!isSecond) _ = Gfx.UseBuffer<float>("kept", [1.0f, 2.0f, 3.0f], 1);
+        if (frames == 3 && isSecond)
         {
-            Console.WriteLine("FAIL frames was " + frames + " after the restart, want 0");
-            App.Quit(1);
+            if (!failed) Console.WriteLine("PASS");
+            App.Quit(failed ? 1 : 0);
         }
+        else if (frames == 3)
+        {
+            App.Restart(App.Self);
+        }
+        if (frames == 4 && !isSecond) _ = Io.SaveText("first", "over");
+        if (frames == 3 && failed) App.Quit(1);
+        if (frames > 5) Fail("no restart came");
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
+        Gfx.EndPass();
     }
 
-    public static void OnFrame(float dt)
+    void Fail(string message)
     {
-        frames++;
-        // Used from before the recreation, to fill the lub type cache
-        Sys.TakeTrace();
-        if (!second && frames == 3)
-        {
-            Io.SaveText(Mark(), "1");
-            App.Restart();
-        }
-        if (second && frames == 3)
-        {
-            // Even in the recreated VM, the type of the object that lub creates and returns (here a List) is looked up again
-            if (Sys.TakeTrace() == null)
-            {
-                Console.WriteLine("FAIL a list from lub was null after the restart");
-                App.Quit(1);
-                return;
-            }
-            Console.WriteLine("PASS");
-            App.Quit(0);
-        }
-        if (frames == 30)
-        {
-            Console.WriteLine("FAIL App.Restart did not restart");
-            App.Quit(1);
-        }
+        Console.WriteLine($"FAIL {message}");
+        App.Quit(1);
     }
 }

@@ -52,10 +52,10 @@ typedef struct LubDebugHooks {
 // resources, physics, sound and input of its own; player is what open gave.
 typedef struct LubAppHooks {
   // The game `entry` of the module (.csproj or .tcsb), "" for the one that the
-  // module is about. NULL only without memory: what is wrong with the module
-  // is told by status.
-  void *(*open)(struct App *owner, struct App *child, const char *module,
-                const char *entry);
+  // module is about. path is where the module is on this machine. NULL only
+  // without memory: what is wrong with the module is told by status.
+  void *(*open)(struct App *owner, struct App *child, const char *path,
+                const char *module, const char *entry);
   void (*close)(void *player);
   // From now on, what the app has for a source; NULL: what the disk has.
   void (*edit)(void *player, const char *path, const char *text);

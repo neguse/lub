@@ -1,20 +1,13 @@
-// The native extension of tests/vm/crash (tests/lub-test builds it
-// into Crash.so). Calling it crashes with SIGSEGV.
-#include <lub/lub_vm_extension.h>
+// Built into Crash.so. Its function ends the process with SIGSEGV.
+#include <lub/lub_extension.h>
 #include <signal.h>
 
-static TvmStatus now(TvmVm *vm, TvmSlot *args, TvmSlot *rets, void *user) {
-  (void)vm;
-  (void)args;
-  (void)rets;
-  (void)user;
+LUB_NATIVE(Crash_Now) {
+  (void)heap;
+  (void)into;
+  (void)arguments;
+  (void)types;
   raise(SIGSEGV);
-  return TVM_OK;
 }
 
-LUB_VM_EXTENSION_EXPORT bool lub_vm_extension(const LubVmExtensionApi *a,
-                                              TvmVm *vm) {
-  if (a->version != LUB_VM_EXTENSION_VERSION)
-    return false;
-  return a->host(vm, "crash.now", "", "", now, NULL);
-}
+LUB_EXTENSION(Crash, LUB_FUNCTION(Crash_Now))

@@ -1,3 +1,4 @@
-lub: crashed (signal 11) in OnFrame
-Game.cs:20
-Game.cs:15
+lub: crashed (signal 11) in Frame
+at Game.Fall (Game.cs:22)
+at Game.Fall (Game.cs:21)
+at Game.Frame (Game.cs:16)
