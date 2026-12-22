@@ -77,8 +77,8 @@ class WindowMotion
     public float RippleAt = 0;
     // Cursor visual (x is px in the view, y is px from the start of the text).
     // Settles in about 0.2 seconds without overshoot, to keep up with typing speed
-    public Spring CaretX = Caret();
-    public Spring CaretY = Caret();
+    public Spring CaretX = new Spring { Value = 0, Stiffness = 1600, Damping = 80 };
+    public Spring CaretY = new Spring { Value = 0, Stiffness = 1600, Damping = 80 };
     public bool CaretShown = false;
     // Cursor in the previous frame (line and byte column), the byte length of that line, and the cursor x
     public int TypedLine = 0;
@@ -122,14 +122,6 @@ class WindowMotion
     }
 
     public bool Gone() => Closing && ClosingFor >= CloseSeconds;
-
-    static Spring Caret()
-    {
-        var s = new Spring { Value = 0 };
-        s.Stiffness = 1600;
-        s.Damping = 80;
-        return s;
-    }
 }
 
 // Typed characters (px X0 to X1 on line Line, in the view).

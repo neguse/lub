@@ -1,5 +1,5 @@
 // Screen: a surface placed in space.
-// Windows (Window) are laid out on it, and the arrangement rule (ILayout) decides where.
+// Windows (Window) are laid out on it, and the arrangement rule (Layout) decides where.
 // The shape is a plane or part of a cylinder around a vertical axis through the viewpoint. It is anchored to the view or to the world.
 // The position is the screen's center point in the anchor's coordinates (+X right, +Y up, +Z forward, in meters).
 // The cylinder's radius of curvature is Space.R, and moving the screen does not change the curvature.
@@ -39,7 +39,7 @@ class Screen
     public bool Shown = true;
     // Whether users can grab and move it, and change its anchor
     public bool Movable = false;
-    public ILayout Layout = new Full { };
+    public Layout Layout = new Full { };
     // Windows (in layout order)
     public List<Window> Windows = [];
     // Window shown by the single-window rule (Full) (the first one if null)
@@ -166,10 +166,10 @@ class PixelRect
     }
 }
 
-// A rectangle laid out on a screen. Shows one content (IContent)
+// A rectangle laid out on a screen. Shows one content (Content)
 class Window
 {
-    public required IContent Content;
+    public required Content Content;
     // Center position in screen coordinates (meters). X is right, Y is up, Z is depth (0 is on the surface, negative is toward the viewer).
     // X and Y are set by the arrangement rule or by grabbing and moving. null for windows not placed yet or not shown
     public Vec3? Position = null;
@@ -206,7 +206,8 @@ class Window
     // Makes child a child of this window
     public void Adopt(Window child)
     {
-        if (child.Parent is { } parent) parent.Children.Remove(child);
+        if (child.Parent is { } parent)
+            parent.Children.Remove(child);
         child.Parent = this;
         Children.Add(child);
     }
@@ -214,9 +215,10 @@ class Window
     // Removes child from the children
     public void Disown(Window child)
     {
-        // TODO(tcs): Remove does not say whether it was there: ask before
-        if (Children.Remove(child))
-            child.Parent = null;
+        if (!Children.Contains(child))
+            return;
+        Children.Remove(child);
+        child.Parent = null;
     }
 
     // Width and height at scale 1 (meters; determined by the content's pixel size)
@@ -239,7 +241,7 @@ class Window
     }
 
     // The content, when it is code
-    public Code Code() => (Code)Content;
+    public Code Code() => Content is Code code ? code : throw new Exception("this window shows no code");
 
     // Changes the user-set size (px). It does not need to align to character columns; the editor decides the columns
     public void Resize(int pxW, int pxH)

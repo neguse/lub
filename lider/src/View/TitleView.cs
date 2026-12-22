@@ -83,25 +83,9 @@ class TitleView
         var density = text.Density;
         Batch.LogicalW = PxW;
         Texture = Assets.RenderTarget($"{Key}_tex", PxW * density, PanelView.TitlePx * density, GfxPixelFormat.Rgba8);
-        _ = Batch.Ensure();
+        Batch.Ensure();
         text.Glyphs.Ensure();
-        // TODO(tcs): a long text with values in it: is a list of its parts the best way to write it?
-        // TODO(tcs): give this list a name: [ … ] needs a place with a type
-        var state = [
-            Label,
-            "\n",
-            Tabs.Join("\n"),
-            "\n",
-            Marks.Join("\n"),
-            "\n",
-            $"{Tab}",
-            $"{Focused}",
-            $"{Lit}",
-            $"{PxW}",
-            "x",
-            $"{density}",
-            $"{text.Version}",
-        ].Join("");
+        var state = $"{Label}\n{Tabs.Join("\n")}\n{Marks.Join("\n")}\n{Tab} {Focused} {Lit} {PxW}x{density} {text.Version}";
         if (Texture == null || state == drawn)
             return;
         drawn = state;

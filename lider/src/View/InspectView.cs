@@ -48,8 +48,7 @@ class InspectView
     // Row shown at the top
     public float Scroll = 0;
     // Recreated when the board size changes
-    // TODO(tcs): a field cannot start with a text that is put together: write it out, or make it a method
-    SpriteBatch batch = new SpriteBatch { Key = $"lider_inspect_{BasePxW}x624", LogicalW = BasePxW, LogicalH = 624 };
+    SpriteBatch batch = new SpriteBatch { Key = "lider_inspect_520x624", LogicalW = BasePxW, LogicalH = 624 };
     int batchW = BasePxW;
     int batchH = 624;
     public TextureRef? Texture = null;
@@ -66,7 +65,7 @@ class InspectView
             batchH = PxH;
             batch = new SpriteBatch { Key = $"lider_inspect_{PxW}x{PxH}", LogicalW = PxW, LogicalH = PxH };
         }
-        _ = batch.Ensure();
+        batch.Ensure();
         Texture = Assets.RenderTarget($"lider_inspect_{PxW}x{PxH}", PxW * text.Density, PxH * text.Density, GfxPixelFormat.Rgba8);
         DeclaredAt = DeclareGap.Frame;
         if (!Shown || Texture == null)
@@ -76,17 +75,16 @@ class InspectView
         {
             PrepareLoad(w, search, profile);
             Scroll = Math.Max(0, Math.Min(Scroll, loadRows.Count - Visible()));
-            RenderLoad(text);
+            RenderLoad(text, profile);
             return;
         }
         Tree.Refresh(w, search);
         foreach (var row in Tree.Rows)
         {
-            var itemOrNull = row.Target == "" || row.Target.Contains(".") ? null : search.Find(row.Target);
-            row.Running = itemOrNull is { } item && w.Trace.Active(item.Path);
+            row.Running = row.Target != "" && !row.Target.Contains(".") && search.Find(row.Target) is { } item && w.Trace.Active(item.Path);
             row.Selected = row.Id != "" && fields.IsSelected(row.Target, row.Id);
         }
-        Scroll =Math.Max(0, Math.Min(Scroll, Tree.Rows.Count - Visible()));
+        Scroll = Math.Max(0, Math.Min(Scroll, Tree.Rows.Count - Visible()));
         crumbs = Tree.Crumbs();
         Render(text);
     }
@@ -132,16 +130,10 @@ class InspectView
                     continue;
                 var method = search.MethodAt(path, c.Line);
                 var key = $"{path}|{(method != "" ? method : $"{c.Line}")}";
-                var rowOrNull = rows.GetOrNull(key);
-                if (rowOrNull == null)
-                {
-                    var r = new LoadRow { Cost = new LineCost { Path = c.Path, Line = c.Line }, Path = path, Line = c.Line, Place = method != "" ? method : $"{w.Relative(path)}:{c.Line}", Where = w.Relative(path) };
-                    rowOrNull = r;
-                    rows[key] = r;
-                    loadRows.Add(r);
-                }
-                var row = rowOrNull ?? throw new Exception("no row");
-                var sum = row.Cost ?? throw new Exception("no cost");
+                var row = rows.GetOrNull(key)
+                    ?? new LoadRow { Cost = new LineCost { Path = c.Path, Line = c.Line }, Path = path, Line = c.Line, Place = method != "" ? method : $"{w.Relative(path)}:{c.Line}", Where = w.Relative(path) };
+                rows[key] = row;
+                var sum = row.Cost;
                 if (LoadProfile.Value(c, m) > row.Best)
                 {
                     row.Best = LoadProfile.Value(c, m);
@@ -154,29 +146,19 @@ class InspectView
                 if (sum.Holder == "")
                     sum.Holder = c.Holder;
             }
+            foreach (var (_, row) in rows.Pairs())
+                loadRows.Add(row);
         }
-        for (var i = loadRows.Count - 1; i >= 0; i--)
-            if (!LoadProfile.Shows(loadRows[i].Cost ?? throw new Exception("no cost"), m))
-                loadRows.RemoveAt(i);
-        // TODO(tcs): there is no Sort any more: a loop, or Where, Select, OrderBy
-        // TODO(tcs): a lambda is one expression: a loop, or data that is given back
-        loadRows.Sort((a, b) =>
-        {
-            var va = LoadProfile.Value(a.Cost, m);
-            var vb = LoadProfile.Value(b.Cost, m);
-            return va < vb ? 1 : va > vb ? -1 : 0;
-        });
-        loadMax = loadRows.Count > 0 ? LoadProfile.Value(loadRows[0].Cost ?? throw new Exception("no cost"), m) : 1;
+        loadRows = loadRows.Where(row => LoadProfile.Shows(row.Cost, m)).OrderByDescending(row => LoadProfile.Value(row.Cost, m));
+        loadMax = loadRows.Count > 0 ? LoadProfile.Value(loadRows[0].Cost, m) : 1;
         var stopMs = profile.StopMs();
         loadHead = $"GC {(stopMs > 0 ? $"{LoadProfile.Dec1(stopMs)}ms every {LoadProfile.Dec1(profile.StopEvery())}s" : "none")}";
-        loadProfile = profile;
         loadHeadLevel = LoadProfile.StopLevel(stopMs);
     }
 
     // Largest value in the list (the reference for bar length)
     float loadMax = 1;
 
-    LoadProfile? loadProfile = null;
     // Number of rows for GC and column headers above the load list
     const int LoadHeadLines = 2;
 
@@ -204,16 +186,15 @@ class InspectView
         return Load && i >= (int)Scroll && i < loadRows.Count && uv.Y * PxH >= Pad ? loadRows[i] : null;
     }
 
-    void RenderLoad(MonoText text)
+    void RenderLoad(MonoText text, LoadProfile profile)
     {
         Gfx.BeginPass(new PassOptions { Target = Texture, ClearColor = new Color(Theme.Surface.R, Theme.Surface.G, Theme.Surface.B) });
         batch.Begin();
         // SpriteBatch draws in the order atlases are first used, so fill (transparent) before the text
         batch.Rect(0, 0, 1, 1, new Color(0, 0, 0, 0));
-        var p = loadProfile ?? throw new Exception("no load profile");
-        var m = p.Metric;
+        var m = profile.Metric;
         var cw = text.CellW;
-        var numberX = PxW - Pad - LoadBar.Cells * cw;
+        var numberX = PxW - Pad - LoadBar.Columns * cw;
         text.Draw(batch, "Profile", Pad, Pad, Theme.Ink, 0, PxW);
         LoadBar.Right(batch, text, loadHead, PxW - Pad, Pad, Theme.Load(loadHeadLevel));
         // Headers of the selectable resources (the selected one is bright, with a background), and the unit at the right end (above the number column)
@@ -237,7 +218,7 @@ class InspectView
         for (var i = top; i < end; i++)
         {
             var row = loadRows[i];
-            var c = row.Cost ?? throw new Exception("no cost");
+            var c = row.Cost;
             var y = Pad + (i - top + LoadHeadLines) * lineH;
             var level = LoadProfile.Level(c, m);
             var value = LoadProfile.Value(c, m);
@@ -307,7 +288,7 @@ class InspectView
         var cw = text.CellW;
         // Table columns: header row index → name column width and per-column widths (all in characters)
         var nameW = 0;
-        List<int>? widthsOrNull = null;
+        List<int> widths = [];
         var tableDepth = -1;
         for (var i = 0; i < end; i++)
         {
@@ -318,11 +299,7 @@ class InspectView
             {
                 tableDepth = row.Depth;
                 nameW = Cells.Before(row.Name, row.Name.ByteCount());
-                List<int> widths = [];
-                widthsOrNull = widths;
-                var cells = row.Cells ?? throw new Exception("no cells");
-                foreach (var c in cells)
-                    widths.Add(Math.Min(CellMax, Cells.Before(c, c.ByteCount())));
+                widths = (row.Cells ?? []).Select(c => Math.Min(CellMax, Cells.Before(c, c.ByteCount())));
                 // Also look at the visible element rows to decide the widths
                 for (var j = i + 1; j < rows.Count && j < end; j++)
                 {
@@ -354,7 +331,7 @@ class InspectView
                 text.Draw(batch, "≫", PxW - JumpW - (JumpW + cw) * 0.5f, y, dim);
             text.Draw(batch, mark, x, y, dim, 0, PxW - MarksW);
             x += 2 * cw;
-            if (row.Cells is not { } cellsNow || widthsOrNull is not { } widthsNow || tableDepth != row.Depth)
+            if (row.Cells is not { } cells || tableDepth != row.Depth)
             {
                 text.Draw(batch, row.Label(), x, y, row.Method && row.Glow <= 0 ? dim : Theme.Ink, 0, PxW - MarksW);
                 if (row.Text == "")
@@ -367,13 +344,13 @@ class InspectView
             }
             text.Draw(batch, row.Label(), x, y, row.Header ? dim : Theme.Ink, 0, PxW - MarksW);
             x += (nameW + 1) * cw;
-            for (var k = 0; k < cellsNow.Count && k < widthsNow.Count; k++)
+            for (var k = 0; k < cells.Count && k < widths.Count; k++)
             {
-                var w = widthsNow[k] * cw;
+                var w = widths[k] * cw;
                 if (row.Header)
-                    text.Draw(batch, Cells.Fit(cellsNow[k], Room(text, x, w)), x, y, dim);
+                    text.Draw(batch, Cells.Fit(cells[k], Room(text, x, w)), x, y, dim);
                 else
-                    row.Shown.Add(Cell(text, cellsNow[k], x, y, w, row.CellGlow is { } cellGlow && k < cellGlow.Count ? cellGlow[k] : 0));
+                    row.Shown.Add(Cell(text, cells[k], x, y, w, row.CellGlow is { } cellGlow && k < cellGlow.Count ? cellGlow[k] : 0));
                 x += w + 2 * cw;
                 if (x >= PxW - MarksW)
                     break;
@@ -425,7 +402,7 @@ class InspectView
 // Path and Line are the jump target when pressed (lider path). Cost is the sum of the row values
 class LoadRow
 {
-    public LineCost? Cost = null;
+    public required LineCost Cost;
     public string Path = "";
     public required int Line;
     public string Place = "";

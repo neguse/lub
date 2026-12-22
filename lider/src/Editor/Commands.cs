@@ -791,14 +791,10 @@ static class Commands
     static void SaveAs(DocView dv)
     {
         string? text = null;
-        var lastOrNull = EditorCore.ViewOf(EditorCore.LastActive);
         if (dv.Doc.Filename != null)
             text = dv.Doc.Filename;
-        else if (lastOrNull is { } last && last.Doc.AbsFilename is { } absFilename)
-        {
-            if (Paths.Dirname(absFilename) is { } dir)
-                text = $"{Paths.ToProject(dir)}/";
-        }
+        else if (EditorCore.ViewOf(EditorCore.LastActive) is { } last && last.Doc.AbsFilename is { } path && Paths.Dirname(path) is { } dir)
+            text = $"{Paths.ToProject(dir)}/";
         EditorCore.Command.Enter("Save As", FieldKind.SaveAs, text, false, true);
     }
 

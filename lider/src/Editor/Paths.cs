@@ -71,6 +71,18 @@ static class Paths
         return path.LastIndexOrNull("/") is { } slash && slash > 0 && slash + 1 < path.ByteCount() ? path.Slice(0, slash) : null;
     }
 
+    // The path that leads from dir to path, both full ("../x" for one outside dir)
+    public static string From(string dir, string path)
+    {
+        List<string> from = dir == "." ? [] : dir.SplitBy("/");
+        var to = path.SplitBy("/");
+        var same = 0;
+        while (same < from.Count && same + 1 < to.Count && from[same] == to[same])
+            same++;
+        var up = Lists.Repeat("../", from.Count - same).Join("");
+        return $"{up}{to.Skip(same).Join("/")}";
+    }
+
     // Deletes the file (false if it cannot)
     public static bool Remove(string path)
     {

@@ -16,7 +16,8 @@ class HintCard
     const float PerPx = PanelView.BaseW / PanelView.BasePxW;
 
     SpriteBatch batch = new SpriteBatch { Key = "lider_hints", LogicalW = 1, LogicalH = 1 };
-    Atlas icons = Atlas.FromPixels("lider_hint_icons", Cell * 7, Cell, IconPixels(), 1);
+    // Null until the first drawing
+    Atlas? icons = null;
     string drawn = "";
     DeclareGap gap = new DeclareGap { };
     int rows = 0;
@@ -45,19 +46,21 @@ class HintCard
         texH = Math.Max(texH, (pxH + Grain - 1) / Grain * Grain);
         batch.LogicalW = texW;
         batch.LogicalH = texH;
-        _ = batch.Ensure();
+        batch.Ensure();
         Texture = Assets.RenderTarget("lider_hints", texW, texH, GfxPixelFormat.Rgba8);
         if (gap.Lapsed())
             drawn = "";
         // Growing the image recreates the texture, so redraw
         var key = $"{texW}x{texH}\n";
         foreach (var h in hints)
-            key = $"{key}{(int)h.Icon}{h.Key}\t{h.Label}\n";
+            key = $"{key}{h.Icon} {h.Key}\t{h.Label}\n";
         if (Texture == null || key == drawn)
             return;
         drawn = key;
         rows = hints.Count;
-        Render(hints, text);
+        var sheet = icons ?? Atlas.FromPixels("lider_hint_icons", Cell * 7, Cell, IconPixels(), 1);
+        icons = sheet;
+        Render(hints, text, sheet);
     }
 
     // Draws on the screen surface (radius Space.R)
@@ -87,7 +90,7 @@ class HintCard
         Quad3d.Curved(vp, texture, new Color(1, 1, 1, 1), Angle + (wide - UsedW()) * 0.5f / Radius(), Y, Radius(), wide, Height(), 0, (float)pxH / texH);
     }
 
-    void Render(List<Hint> hints, MonoText text)
+    void Render(List<Hint> hints, MonoText text, Atlas sheet)
     {
         Gfx.BeginPass(new PassOptions { Target = Texture, ClearColor = new Color(0, 0, 0, 0) });
         batch.Begin();
@@ -99,7 +102,7 @@ class HintCard
             var x = (float)Pad;
             var cy = Pad + i * RowH + RowH * 0.5f;
             var w = IconWidth(h, text);
-            DrawIcon(h, x, cy, w, text);
+            DrawIcon(h, x, cy, w, text, sheet);
             text.Draw(batch, h.Label, x + w + 8, cy - text.LineH * 0.5f, ink, 0, pxW);
         }
         batch.Flush();
@@ -118,7 +121,7 @@ class HintCard
         return IconS;
     }
 
-    void DrawIcon(Hint h, float x, float cy, float w, MonoText text)
+    void DrawIcon(Hint h, float x, float cy, float w, MonoText text, Atlas sheet)
     {
         if (h.Icon == HintIcon.None)
             return;
@@ -131,13 +134,13 @@ class HintCard
             // Paste the rounded-corner frame split into the left and right ends and the stretched middle
             var edge = IconS * 0.4f;
             var src = (int)(Cell * 0.4f);
-            batch.Quad(icons, new Rect(index * Cell, 0, src, Cell), x, y, edge, IconS, light);
-            batch.Quad(icons, new Rect(index * Cell + src, 0, Cell - 2 * src, Cell), x + edge, y, w - 2 * edge, IconS, light);
-            batch.Quad(icons, new Rect(index * Cell + Cell - src, 0, src, Cell), x + w - edge, y, edge, IconS, light);
+            batch.Quad(sheet, new Rect(index * Cell, 0, src, Cell), x, y, edge, IconS, light);
+            batch.Quad(sheet, new Rect(index * Cell + src, 0, Cell - 2 * src, Cell), x + edge, y, w - 2 * edge, IconS, light);
+            batch.Quad(sheet, new Rect(index * Cell + Cell - src, 0, src, Cell), x + w - edge, y, edge, IconS, light);
             text.Draw(batch, h.Key, x + (w - Cells.Before(h.Key, h.Key.ByteCount()) * text.CellW) * 0.5f, cy - text.LineH * 0.5f, light, 0, pxW);
             return;
         }
-        batch.Quad(icons, new Rect(index * Cell, 0, Cell, Cell), x, y, IconS, IconS, light);
+        batch.Quad(sheet, new Rect(index * Cell, 0, Cell, Cell), x, y, IconS, IconS, light);
         if (h.Icon == HintIcon.Face)
             text.Draw(batch, h.Key, x + (IconS - text.CellW) * 0.5f, cy - text.LineH * 0.5f, new Color(0.05f, 0.06f, 0.1f, 1), 0, pxW);
         else if (h.Key != "")

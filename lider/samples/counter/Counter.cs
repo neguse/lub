@@ -90,6 +90,7 @@ class Counter : IGame
         List<XrView> views = [left, right];
         foreach (var view in views)
         {
+            // TODO(tcs): var eyeVp = anchor.ViewProjection(view); gives a Mat4
             anchor.ViewProjection(view, eyeVp);
             List<float> values = [];
             foreach (var v in eyeVp)

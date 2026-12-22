@@ -113,27 +113,29 @@ class Document
         Sync();
     }
 
-    // lub applied a reload chunk (OnReload).
-    // lub does not report compile or reload failures, so the first OnReload after a save is taken to mean the saved content entered the game
-    public void Reloaded()
+    // The game took in saved source: what was saved before that is what it runs now.
+    // Returns the fields whose initial value changed with it and is not taken over by running objects ("Type.Field")
+    public List<string> Reloaded()
     {
         Sync();
-        if (saved is not { } s)
-            return;
-        LiveLines = s;
+        if (saved is not { } lines)
+            return [];
+        var changed = Declarations.ChangedValues(LiveLines, lines);
+        LiveLines = lines;
         saved = null;
         Landed++;
         Revision++;
+        return changed;
     }
 
     // Text line → LiveLines line (-1 for changed and added lines). Rebuilt when the text or LiveLines changes
-    List<int> live = Lists.Repeat(0, 0);
+    List<int> live = [];
     bool differs = false;
     // In the inline form, the running version's unmatched lines to insert (from 0), and the text line above which each is inserted (from 1; line count + 1 is below the last line).
     // gaps[line] is the number of lines inserted above line number line
     List<int> inlineOld = [];
     List<int> inlineAt = [];
-    List<int> gaps = Lists.Repeat(0, 0);
+    List<int> gaps = [];
     int liveChange = -1;
     int liveLanded = -1;
 
@@ -238,8 +240,7 @@ class Document
         var n = LineCount();
         for (var i = 0; i < n; i++)
         {
-            var at = Utf8.IndexOf(Text(i), text);
-            if (at >= 0)
+            if (Text(i).IndexOrNull(text) is { } at)
             {
                 MoveTo(i, at);
                 return true;

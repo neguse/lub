@@ -130,14 +130,7 @@ static class Space
     }
 
     // Converts an XR eye matrix (anchor space, right-handed) into a form usable in lider's space
-    public static Mat4 FromXr(List<float> viewProjection)
-    {
-        List<float> values = [];
-        for (var i = 0; i < 16; i++)
-            values.Add(viewProjection[i]);
-        var m = Mat4.FromList(values, 0);
-        return m * Mat4.Scale(new Vec3(1, 1, -1));
-    }
+    public static Mat4 FromXr(Mat4 viewProjection) => viewProjection * Mat4.Scale(new Vec3(1, 1, -1));
 }
 
 // Panel hit by a ray, and the position within it (top left 0,0, bottom right 1,1)

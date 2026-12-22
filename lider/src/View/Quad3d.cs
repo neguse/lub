@@ -101,7 +101,6 @@ static class Quad3d
     static Atlas? white = null;
     // Circle that is dense in the middle and fades to 0 toward the edge
     static Atlas? soft = null;
-    static readonly List<float> fullUv = [0, 0, 1, 1];
 
     public static bool Ensure()
     {
@@ -144,11 +143,11 @@ static class Quad3d
 
     public static void Textured(Mat4 mvp, TextureRef tex, Color tint)
     {
-        Part(mvp, tex, tint, fullUv);
+        Part(mvp, tex, tint, new Vec4(0, 0, 1, 1));
     }
 
     // Pastes only the part of the texture at uv (top left u0, v0, bottom right u1, v1)
-    public static void Part(Mat4 mvp, TextureRef tex, Color tint, List<float> uv)
+    public static void Part(Mat4 mvp, TextureRef tex, Color tint, Vec4 uv)
     {
         if (shader is not { } s)
             return;
@@ -159,12 +158,7 @@ static class Quad3d
                 new Binding("tint", new Vec4(tint.R, tint.G, tint.B, tint.A * Opacity)),
                 new Binding("uv", uv),
             ],
-            new DrawOptions {
-            Blend = Blends.Alpha,
-            Cull = GfxCull.None,
-            Primitive = GfxPrimitive.TriangleStrip,
-            Depth = false,
-        });
+            new DrawOptions { Blend = Blends.Alpha, Cull = GfxCull.None, Primitive = GfxPrimitive.TriangleStrip, Depth = false });
     }
 
     // Curved board centered at angle angle and height y on the cylinder (radius r), with arc length w and height h
@@ -181,12 +175,7 @@ static class Quad3d
                 new Binding("shape", new Vec4(angle, w / r, y, h)),
                 new Binding("radius", new Vec4(r, v0, v1, Space.Flat ? 1 : 0)),
             ],
-            new DrawOptions {
-            Blend = Blends.Alpha,
-            Cull = GfxCull.None,
-            Primitive = GfxPrimitive.TriangleStrip,
-            Depth = false,
-        });
+            new DrawOptions { Blend = Blends.Alpha, Cull = GfxCull.None, Primitive = GfxPrimitive.TriangleStrip, Depth = false });
     }
 
     // Rounded-corner surface along the cylinder. soft is the edge blur width (used for shadows)
@@ -202,12 +191,7 @@ static class Quad3d
                 new Binding("radius", new Vec4(r, 0, 1, Space.Flat ? 1 : 0)),
                 new Binding("round", new Vec4(w, h, corner, soft)),
             ],
-            new DrawOptions {
-            Blend = Blends.Alpha,
-            Cull = GfxCull.None,
-            Primitive = GfxPrimitive.TriangleStrip,
-            Depth = false,
-        });
+            new DrawOptions { Blend = Blends.Alpha, Cull = GfxCull.None, Primitive = GfxPrimitive.TriangleStrip, Depth = false });
     }
 
     public static void CurvedSolid(Mat4 vp, Color color, float angle, float y, float r, float w, float h)

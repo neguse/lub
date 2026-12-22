@@ -1,6 +1,6 @@
-// Keeps the window order, tabs and focus, window sizes, and each tab's cursor and top line across VM recreation (lub's restart and App.Restart).
-// When recreating, lub calls the old VM's OnQuit and then the new VM's OnInit, and all C# values are lost, so this writes them to a file in OnQuit and reads them back in OnInit.
-// OnQuit is also called when lub exits. The Sys.Seconds at write time (seconds since the lub process started) is written along with it,
+// Keeps the window order, tabs and focus, window sizes, and each tab's cursor and top line when lider starts over (a hot reload that cannot keep the state, and App.Restart).
+// All values are lost then, so this writes them to a file in the last frame (App.Quitting) and reads them back in Init.
+// The last frame also comes when lub exits. The Sys.Seconds at write time (seconds since the lub process started) is written along with it,
 // and if the Sys.Seconds at read time is earlier than that or more than Seconds seconds later (a later lub launch read it), the file is discarded unused.
 using Lub;
 using LiderEditor;
@@ -9,7 +9,7 @@ namespace LiderCore;
 
 static class Session
 {
-    // Seconds allowed between writing and reading (from the old VM's OnQuit to the OnInit of the new VM's game and lider)
+    // Seconds allowed between writing and reading
     public const float Seconds = 10;
 
     // View ids and top lines (from 1) of restored tabs. Applied by ScrollTops once the line height is known
@@ -49,9 +49,10 @@ static class Session
             return false;
         // Restored windows go on the code screen (placement on other screens is not recorded)
         foreach (var old in w.Windows())
-            (w.ScreenOf(old) ?? throw new Exception("no screen of")).Windows.Remove(old);
+            w.TakeOut(old);
         w.FocusWindow = null;
-        List<string>? specOrNull = null;
+        // The line of the window whose tabs are being read
+        List<string>? opened = null;
         List<Document> docs = [];
         // Index of the window in the written order (it differs from the index in the restored order when windows without openable tabs are skipped)
         var n = -1;
@@ -68,30 +69,30 @@ static class Session
                 // Files outside Root are written with their path as is
                 if (w.Open(rel.StartsWith("/") ? rel : w.PathOf(rel)) is not { } doc)
                     continue;
-                doc.MoveTo(int.Parse(f[1]), int.Parse(f[2]));
+                doc.MoveTo(f[1].ToIntOrNull() ?? 0, f[2].ToIntOrNull() ?? 0);
                 topIds.Add(doc.Id);
-                topLines.Add(int.Parse(f[3]));
+                topLines.Add(f[3].ToIntOrNull() ?? 0);
                 docs.Add(doc);
             }
             if (f[0] != "window")
                 continue;
-            if (specOrNull != null)
+            if (opened != null)
                 n++;
-            if (specOrNull is { } spec && docs.Count > 0)
+            if (opened is { } spec && docs.Count > 0)
             {
                 var window = new Window { Content = Code.Make(docs[0]) };
                 for (var k = 1; k < docs.Count; k++)
                     window.Code().Tabs.Add(docs[k]);
-                window.Code().Tab = Math.Min(int.Parse(spec[1]), docs.Count - 1);
-                window.Resize(int.Parse(spec[2]), int.Parse(spec[3]));
-                window.Scale = float.Parse(spec[4]);
+                window.Code().Tab = Math.Clamp(spec[1].ToIntOrNull() ?? 0, 0, docs.Count - 1);
+                window.Resize(spec[2].ToIntOrNull() ?? 0, spec[3].ToIntOrNull() ?? 0);
+                window.Scale = spec[4].ToFloatOrNull() ?? 1;
                 window.Sized = spec[5] == "1";
                 if (n <= focus)
                     focused = w.CodeScreen.Windows.Count;
                 w.CodeScreen.Windows.Add(window);
             }
             // The next window's line (a sentinel at the end)
-            specOrNull = f;
+            opened = f;
             docs = [];
         }
         if (w.CodeScreen.Windows.Count > 0)

@@ -31,35 +31,15 @@ class InputMap
         scale = screenW > 0 ? W / screenW : 1;
     }
 
-    public float X() => u * W;
-    public float Y() => v * H;
+    // The pointed position in pixels of the picture
+    public Vec2 At() => new Vec2(u * W, v * H);
 
     // The event with its position converted. Mouse movement amounts become pixels on the picture
-    // TODO(tcs): an InputEvent is one of several record structs: switch (e) { case KeyDownEvent down: … }
-    public InputEvent Event(InputEvent e)
+    public InputEvent Event(InputEvent e) => e switch
     {
-        // TODO(tcs): Kind of InputEvent is gone
-        var motion = e.Kind == EventKind.MouseMotion;
-        // TODO(tcs): an InputEvent is one of several record structs: new KeyDownEvent(…), new MouseMoveEvent(…)
-        // TODO(tcs): Kind of InputEvent is gone
-        // TODO(tcs): Key of InputEvent is gone
-        // TODO(tcs): Mods of InputEvent is gone
-        // TODO(tcs): Typed of InputEvent is gone
-        // TODO(tcs): Plain of InputEvent is gone
-        // TODO(tcs): Button of InputEvent is gone
-        // TODO(tcs): Dx of InputEvent is gone
-        // TODO(tcs): Dy of InputEvent is gone
-        return new InputEvent {
-            Kind = e.Kind,
-            Key = e.Key,
-            Mods = e.Mods,
-            Typed = e.Typed,
-            Plain = e.Plain,
-            Button = e.Button,
-            X = X(),
-            Y = Y(),
-            Dx = motion ? e.Dx * scale : e.Dx,
-            Dy = motion ? e.Dy * scale : e.Dy,
-        };
-    }
+        MouseDownEvent down => down with { Position = At() },
+        MouseUpEvent up => up with { Position = At() },
+        MouseMoveEvent move => new MouseMoveEvent(At(), move.Delta * scale),
+        _ => e,
+    };
 }

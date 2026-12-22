@@ -70,7 +70,6 @@ class LoadProfile
     // lider path → load path (as in TraceLog, paths written differently are the same file if their tails match)
     Dictionary<string, string> alias = [];
 
-
     // Level for time (CPU and GPU)
     public static int MsLevel(float ms)
     {
@@ -129,7 +128,7 @@ class LoadProfile
         if (c.Carry > 0 && c.Holder != "")
             lines.Add($"    in {c.Holder}");
         var gpu = $"GPU {PadLeft(Dec1(c.Gpu), 6)} ms/f";
-        if (passes == "" || Cells.Before($"{gpu}  {passes}", ($"{gpu}  {passes}").ByteCount()) <= DetailCells)
+        if (passes == "" || Cells.Of($"{gpu}  {passes}") <= DetailCells)
         {
             lines.Add(passes != "" ? $"{gpu}  {passes}" : gpu);
             return lines;
@@ -142,7 +141,7 @@ class LoadProfile
             if (name == "")
                 continue;
             var next = row == "" ? name : $"{row}, {name}";
-            if (row != "" && Cells.Before($"    {next}", ($"    {next}").ByteCount()) > DetailCells)
+            if (row != "" && Cells.Of($"    {next}") > DetailCells)
             {
                 lines.Add($"    {row}");
                 next = name;
@@ -156,7 +155,7 @@ class LoadProfile
 
     static string PadLeft(string s, int cells)
     {
-        while (Cells.Before(s, s.ByteCount()) < cells)
+        while (Cells.Of(s) < cells)
             s = $" {s}";
         return s;
     }
@@ -181,7 +180,7 @@ class LoadProfile
     public LineCost? At(string path, int line)
     {
         var name = Name(path);
-        return name != "" && byKey.GetOrNull($"{name}:{line}") is { } c ? c : null;
+        return name != "" ? byKey.GetOrNull($"{name}:{line}") : null;
     }
 
     // Names of the passes started by line line of the window's path ("hdr, bloom"; "" if none)
@@ -197,14 +196,8 @@ class LoadProfile
 
     string Name(string path)
     {
-        var nameOrNull = alias.GetOrNull(path);
-        if (nameOrNull == null)
-        {
-            var n = TraceLog.Match(path, paths) ?? "";
-            nameOrNull = n;
-            alias[path] = n;
-        }
-        var name = nameOrNull ?? throw new Exception("no name");
+        var name = alias.GetOrNull(path) ?? TraceLog.Match(path, paths) ?? "";
+        alias[path] = name;
         return name;
     }
 
@@ -281,31 +274,21 @@ class LoadProfile
             if (SumAt(k.Site) is not { } sum)
                 continue;
             sum.Carry += k.Count;
-            var byOrNull = holders.GetOrNull(k.Site);
-            if (byOrNull == null)
-            {
-                Dictionary<string, float> b = [];
-                byOrNull = b;
-                holders[k.Site] = b;
-            }
-            var by = byOrNull ?? throw new Exception("no by");
-            var n = by.GetOrNull(k.Holder) ?? 0;
-            by[k.Holder] = n + k.Count;
+            var by = holders.GetOrNull(k.Site) ?? [];
+            holders[k.Site] = by;
+            by[k.Holder] = (by.GetOrNull(k.Holder) ?? 0) + k.Count;
         }
         foreach (var g in Watched.TakeGpuPasses())
         {
             if (SumAt(g.Site) is not { } sum)
                 continue;
             var key = $"{g.Site}\n{g.Target}";
-            var passOrNull = passSums.GetOrNull(key);
-            if (passOrNull == null)
+            if (!passSums.ContainsKey(key))
             {
-                var p = new PassCost { Name = g.Target, Path = sum.Path, Line = sum.Line };
-                passOrNull = p;
-                passSums[key] = p;
+                passSums[key] = new PassCost { Name = g.Target, Path = sum.Path, Line = sum.Line };
                 passKeys.Add(key);
             }
-            var pass = passOrNull ?? throw new Exception("no pass");
+            var pass = passSums[key];
             pass.Draws += g.Draws;
             if (g.Ms > 0)
             {
@@ -320,14 +303,12 @@ class LoadProfile
     // Sum for the trace key ("file:line") (null if the key cannot be parsed)
     LineCost? SumAt(string site)
     {
-        var sumOrNull = sums.GetOrNull(site);
-        if (sumOrNull != null)
-            return sumOrNull;
+        if (sums.GetOrNull(site) is { } known)
+            return known;
         var colon = TraceLog.LastColon(site);
         if (colon <= 0 || site.Slice(colon + 1).ToIntOrNull() is not { } line)
             return null;
         var sum = new LineCost { Path = site.Slice(0, colon), Line = line };
-        sumOrNull = sum;
         sums[site] = sum;
         sumKeys.Add(site);
         return sum;

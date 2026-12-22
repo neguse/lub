@@ -699,8 +699,7 @@ static class EditorHost
     // Asks whether to delete the view's file; if the answer is yes, deletes the file and remembers the id (does not ask for an unnamed doc)
     public static void AskDelete(int id)
     {
-        var pathOrNull = DocOf(id) is { } docOf ? docOf.AbsFilename : null;
-        if (pathOrNull is { } path)
+        if (DocOf(id) is { } doc && doc.AbsFilename is { } path)
             AskDeletePath(path, NagView.ActionDeleteView, id);
     }
 
@@ -729,9 +728,7 @@ static class EditorHost
     // Keeps it in undo and keeps the cursor on the same character. Treated the same as a save
     public static void FollowDisk(int id)
     {
-        var docOrNull = DocOf(id);
-        var pathOrNull = docOrNull is { } d ? d.AbsFilename : null;
-        if (docOrNull is not { } doc || pathOrNull is not { } path || doc.IsDirty())
+        if (DocOf(id) is not { } doc || doc.AbsFilename is not { } path || doc.IsDirty())
             return;
         var info = Io.Stat(path);
         if (info.Kind == IoKind.Missing)

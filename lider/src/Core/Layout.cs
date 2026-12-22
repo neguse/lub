@@ -5,15 +5,120 @@ using Lub;
 
 namespace LiderCore;
 
-interface ILayout
+union Layout(Strip, Even, MainStack, Stack, Full);
+
+static class Layouts
 {
-    void Arrange(Screen screen);
+    public static void Arrange(this Layout layout, Screen screen)
+    {
+        switch (layout)
+        {
+            case Strip strip:
+                strip.Arrange(screen);
+                break;
+            case Even even:
+                even.Arrange(screen);
+                break;
+            case MainStack main:
+                main.Arrange(screen);
+                break;
+            case Stack stack:
+                stack.Arrange(screen);
+                break;
+            case Full full:
+                full.Arrange(screen);
+                break;
+        }
+    }
+
     // Edges of window that can be dragged to resize (sum of 1 for right and 2 for bottom)
-    int Edges(Screen screen, Window window);
+    public static int Edges(this Layout layout, Screen screen, Window window) => layout switch
+    {
+        // Code windows are the ones with their own size
+        Strip => window.Content is Code ? 3 : 0,
+        MainStack main => main.Edges(screen, window),
+        Even or Stack or Full => 0,
+    };
+
     // Grows window's width by dx and height by dy meters (shrinks it if negative). The rule decides which boundary moves
-    void Grow(Screen screen, Window window, float dx, float dy);
+    public static void Grow(this Layout layout, Screen screen, Window window, float dx, float dy)
+    {
+        switch (layout)
+        {
+            case Strip:
+                if (window.Content is not Code)
+                    break;
+                var perPx = PanelView.BaseW / PanelView.BasePxW * window.Scale;
+                window.Resize(window.WidthPx + (int)Math.Round(dx / perPx), window.HeightPx + (int)Math.Round(dy / perPx));
+                break;
+            case MainStack main:
+                main.Grow(screen, window, dx, dy);
+                break;
+            case Even or Stack or Full:
+                break;
+        }
+    }
+
     // A message to the rule (changes per-rule settings). Unknown messages do nothing and return false
-    bool Tell(string message);
+    public static bool Tell(this Layout layout, string message) => layout switch
+    {
+        MainStack main => main.Tell(message),
+        Strip or Even or Stack or Full => false,
+    };
+
+    // The notation of a rule in a saved arrangement: a name and values, like "MainStack mains=1"
+    public static string Describe(Layout layout) => layout switch
+    {
+        Strip => "Strip",
+        Even even => even.Rows ? "Even rows" : "Even",
+        MainStack main => $"MainStack mains={main.Mains}{Weights("widths", main.Widths)}{Weights("heights", main.Heights)}",
+        Stack stack => $"Stack {stack.AlignX} {(stack.FromTop ? "top" : "bottom")} {stack.Margin}",
+        Full => "Full",
+    };
+
+    static string Weights(string name, List<float> values) => values.Count > 0 ? $" {name}={values.Select(v => $"{v}").Join(",")}" : "";
+
+    static List<float> ParseWeights(string text)
+    {
+        List<float> values = [];
+        foreach (var part in text.SplitBy(","))
+            if (part.ToFloatOrNull() is { } v)
+                values.Add(v);
+        return values;
+    }
+
+    public static Layout Parse(string text)
+    {
+        var f = text.SplitBy(" ");
+        if (f[0] == "Strip")
+            return new Strip { };
+        if (f[0] == "Even")
+            return new Even { Rows = f.Count > 1 && f[1] == "rows" };
+        if (f[0] == "MainStack")
+            return ParseMainStack(f);
+        if (f[0] == "Stack" && f.Count > 3)
+            return new Stack { AlignX = f[1].ToFloatOrNull() ?? 1, FromTop = f[2] == "top", Margin = f[3].ToFloatOrNull() ?? 0.03f };
+        return new Full { };
+    }
+
+    static MainStack ParseMainStack(List<string> f)
+    {
+        var main = new MainStack { };
+        for (var i = 1; i < f.Count; i++)
+        {
+            var pair = f[i].SplitBy("=");
+            // A number without a name is the width ratio for the first window (the old notation)
+            if (pair.Count == 1 && f[i].ToFloatOrNull() is { } ratio && ratio > 0 && ratio < 1)
+                main.Widths = [ratio, 1 - ratio];
+            else if (pair.Count == 2 && pair[0] == "mains" && pair[1].ToIntOrNull() is { } mains)
+                main.Mains = mains;
+            else if (pair.Count == 2 && pair[0] == "widths")
+                main.Widths = ParseWeights(pair[1]);
+            else if (pair.Count == 2 && pair[0] == "heights")
+                main.Heights = ParseWeights(pair[1]);
+        }
+        return main;
+    }
 }
 
 // Message names
@@ -27,7 +132,7 @@ static class LayoutMessage
 // A single horizontal row. Windows keep their own size (Window.UnscaledSize and Scale) and are laid out from the left with Gap between them.
 // The center of the Screen.Origin window (the first window if none) is placed at the center of the screen.
 // The held window (Screen.Held) is not moved, and when it crosses the center of a neighboring window they swap places in the order
-class Strip : ILayout
+class Strip
 {
     // Gap between windows (meters)
     public const float Gap = 0.06f;
@@ -35,14 +140,11 @@ class Strip : ILayout
     public void Arrange(Screen screen)
     {
         var windows = screen.Windows;
-        var heldOrNull = screen.Held;
-        if (heldOrNull is { } held && held.Position is { } position && windows.Contains(held))
+        if (screen.Held is { } held && held.Position is { } position && windows.IndexOrNull(window => window == held) is { } at)
         {
-            var at = windows.IndexOrNull(item => item == held) ?? -1;
-            var x = position.X;
-            if (at + 1 < windows.Count && windows[at + 1].Position is { } p && x > p.X)
+            if (at + 1 < windows.Count && windows[at + 1].Position is { } next && position.X > next.X)
                 Swap(windows, at, at + 1);
-            else if (at > 0 && windows[at - 1].Position is { } positionNow && x < positionNow.X)
+            else if (at > 0 && windows[at - 1].Position is { } previous && position.X < previous.X)
                 Swap(windows, at, at - 1);
         }
         // Center of Origin when laid out with the first window's center at 0
@@ -64,32 +166,11 @@ class Strip : ILayout
             var half = size.X * 0.5f;
             var center = i == 0 ? 0 : right + half;
             right = center + half + Gap;
-            if (window == heldOrNull)
+            if (window == screen.Held)
                 continue;
             window.Place(center - origin, 0);
             window.Size = size;
         }
-    }
-
-    // Code windows are the ones with their own size
-    public int Edges(Screen screen, Window window)
-    {
-        // TODO(tcs): a question about the kind of a class: a union, an enum of kinds or a method of an interface
-        return window.Content is Code ? 3 : 0;
-    }
-
-    public void Grow(Screen screen, Window window, float dx, float dy)
-    {
-        // TODO(tcs): a question about the kind of a class: a union, an enum of kinds or a method of an interface
-        if (!(window.Content is Code))
-            return;
-        var perPx = PanelView.BaseW / PanelView.BasePxW * window.Scale;
-        window.Resize(window.WidthPx + (int)Math.Round(dx / perPx), window.HeightPx + (int)Math.Round(dy / perPx));
-    }
-
-    public bool Tell(string message)
-    {
-        return false;
     }
 
     static void Swap(List<Window> windows, int a, int b)
@@ -107,9 +188,7 @@ static class Tiles
     public static void Assign(Screen screen, List<Vec2> centers, List<Vec2> sizes)
     {
         var windows = screen.Windows;
-        var heldOrNull = screen.Held;
-        var at = heldOrNull is { } h ? windows.IndexOrNull(item => item == h) ?? -1 : -1;
-        if (heldOrNull is { } held && held.Position is { } p && at >= 0)
+        if (screen.Held is { } held && held.Position is { } p && windows.IndexOrNull(window => window == held) is { } at)
         {
             for (var i = 0; i < windows.Count; i++)
             {
@@ -123,14 +202,14 @@ static class Tiles
         for (var i = 0; i < windows.Count; i++)
         {
             windows[i].Size = sizes[i];
-            if (windows[i] != heldOrNull || windows[i].Position == null)
+            if (windows[i] != screen.Held || windows[i].Position == null)
                 windows[i].Place(centers[i].X, centers[i].Y);
         }
     }
 }
 
 // Shows windows in order, split evenly into columns (rows with Rows)
-class Even : ILayout
+class Even
 {
     public bool Rows = false;
 
@@ -148,26 +227,12 @@ class Even : ILayout
         }
         Tiles.Assign(screen, centers, sizes);
     }
-
-    public int Edges(Screen screen, Window window)
-    {
-        return 0;
-    }
-
-    public void Grow(Screen screen, Window window, float dx, float dy)
-    {
-    }
-
-    public bool Tell(string message)
-    {
-        return false;
-    }
 }
 
 // Lays out the first Mains windows from the left, one per column, and stacks the rest from the top in the rightmost column.
 // Column widths and stacked window heights are divided by weight ratios (Widths, Heights). Where no weight is given, the average of the given weights is used.
 // If there are no remaining windows, the leading windows alone divide the screen
-class MainStack : ILayout
+class MainStack
 {
     public int Mains = 1;
     // Column width weights (from the left) and stacked window height weights (from the top)
@@ -245,8 +310,7 @@ class MainStack : ILayout
     public int Edges(Screen screen, Window window)
     {
         var n = screen.Windows.Count;
-        var at = screen.Windows.IndexOrNull(item => item == window) ?? -1;
-        if (at < 0 || window.Position == null)
+        if (screen.Windows.IndexOrNull(item => item == window) is not { } at || window.Position == null)
             return 0;
         var mains = MainsOf(Mains, n);
         var column = Math.Min(at, mains);
@@ -257,8 +321,7 @@ class MainStack : ILayout
     public void Grow(Screen screen, Window window, float dx, float dy)
     {
         var n = screen.Windows.Count;
-        var at = screen.Windows.IndexOrNull(item => item == window) ?? -1;
-        if (at < 0 || screen.Size.X <= 0 || screen.Size.Y <= 0)
+        if (screen.Windows.IndexOrNull(item => item == window) is not { } at || screen.Size.X <= 0 || screen.Size.Y <= 0)
             return;
         var mains = MainsOf(Mains, n);
         var columns = ColumnsOf(Mains, n);
@@ -294,7 +357,7 @@ class MainStack : ILayout
 
 // Stacks windows vertically from a screen edge. Sizes stay as the windows have them.
 // Horizontally aligned by AlignX (-1 left edge, 0 center, 1 right edge); vertically stacked downward from the top edge if FromTop, otherwise upward from the bottom edge
-class Stack : ILayout
+class Stack
 {
     public float AlignX = 1;
     public bool FromTop = false;
@@ -311,27 +374,14 @@ class Stack : ILayout
             edge -= window.Size.Y + Margin;
         }
     }
-    public int Edges(Screen screen, Window window)
-    {
-        return 0;
-    }
-
-    public void Grow(Screen screen, Window window, float dx, float dy)
-    {
-    }
-
-    public bool Tell(string message)
-    {
-        return false;
-    }
 }
 
 // Shows only the focused window (the first if none), filling the screen. Other windows are not shown
-class Full : ILayout
+class Full
 {
     public void Arrange(Screen screen)
     {
-        var shown = screen.Focus ?? (screen.Windows.Count > 0 ? screen.Windows[0] : null);
+        var shown = screen.Focus ?? screen.Windows.FirstOrNull(window => true);
         foreach (var window in screen.Windows)
         {
             if (window != shown)
@@ -342,18 +392,5 @@ class Full : ILayout
             window.Place(0, 0);
             window.Size = screen.Size;
         }
-    }
-    public int Edges(Screen screen, Window window)
-    {
-        return 0;
-    }
-
-    public void Grow(Screen screen, Window window, float dx, float dy)
-    {
-    }
-
-    public bool Tell(string message)
-    {
-        return false;
     }
 }

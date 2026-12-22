@@ -62,8 +62,10 @@ class PanelView
     public required string BackKey;
     public required string TraceKey;
     public required string ValuesKey;
-    // TODO(tcs): give batch a value
-    SpriteBatch batch;
+    public required string OldKey;
+    public required SpriteBatch Batch;
+    // For the running-version board
+    public required SpriteBatch OldBatch;
     int sizedW = BasePxW;
     int sizedH = BasePxH;
     int drawnVersion = -1;
@@ -95,14 +97,14 @@ class PanelView
     // Rects not tied to lines within this width of the right and bottom edges are treated as the scrollbar
     const float ScrollbarColumn = 16;
     // Commands not drawn (scrollbar), and the rect (x, y, width, height) and color of the scrollbar drawn on the board
-    List<bool> skip = Lists.Repeat(false, 0);
+    List<bool> skip = [];
     List<float> scrollbars = [];
     List<int> scrollbarColors = [];
     Dictionary<int, int>? drawnHashes = null;
     Dictionary<int, List<string>>? drawnTexts = null;
     int drawnMiscHash = 0;
     List<string> drawnMiscTexts = [];
-    // Compile errors and reload notices for this file (Lider.InitNotices), and Workspace.ErrorsVersion (redraw when it changes)
+    // Compile errors of this file, what to know about its applied save (shown while there are no errors), and Workspace.ErrorsVersion (redraw when it changes)
     public List<BuildError> Errors = [];
     public List<string> Notices = [];
     public int ErrorsVersion = 0;
@@ -127,14 +129,11 @@ class PanelView
     public const float OldGap = 0.03f;
     // Width of the band at the board's right edge that connects corresponding lines (px)
     const int LinkPx = 28;
-    string oldKey = "";
-    // TODO(tcs): give oldBatch a value
-    SpriteBatch oldBatch;
     TextureRef? old = null;
 
     public static PanelView Make(string key, int view)
     {
-        var panelView = new PanelView
+        return new PanelView
         {
             View = view,
             FaceKey = $"{key}_face",
@@ -142,11 +141,10 @@ class PanelView
             BackKey = $"{key}_back",
             TraceKey = $"{key}_trace",
             ValuesKey = $"{key}_values",
+            OldKey = $"{key}_old",
+            Batch = new SpriteBatch { Key = key, LogicalW = BasePxW, LogicalH = BasePxH },
+            OldBatch = new SpriteBatch { Key = $"{key}_old", LogicalW = OldPxW, LogicalH = BasePxH },
         };
-        panelView.batch = new SpriteBatch { Key = key, LogicalW = panelView.PxW, LogicalH = panelView.PxH };
-        panelView.oldKey = $"{key}_old";
-        panelView.oldBatch = new SpriteBatch { Key = panelView.oldKey, LogicalW = OldPxW, LogicalH = panelView.PxH };
-        return panelView;
     }
 
     // Converts a position in the board (0..1) to editor view px and left-clicks there (moves the cursor)
@@ -221,15 +219,12 @@ class PanelView
     // Advances the lines moving between layers by dt and returns the number of lines that finished sinking into the surface (the middle of that band is SankAt)
     public int Step(float dt)
     {
-        List<int> lines = [];
-        foreach (var (key, value) in moving.Pairs())
-            lines.Add(key);
         var sank = 0;
         var sum = 0.0f;
         var lh = EditorHost.LineHeight(View);
-        foreach (var line in lines)
+        foreach (var (line, before) in moving.Pairs())
         {
-            var age = moving[line] + dt;
+            var age = before + dt;
             if (age < MoveSeconds)
             {
                 moving[line] = age;
@@ -265,9 +260,9 @@ class PanelView
             sizedH = PxH;
             drawnVersion = -1;
             drawnText = -1;
-            batch.LogicalW = PxW;
-            batch.LogicalH = PxH;
-            oldBatch.LogicalH = PxH;
+            Batch.LogicalW = PxW;
+            Batch.LogicalH = PxH;
+            OldBatch.LogicalH = PxH;
         }
         density = text.Density;
         var pw = PxW * density;
@@ -277,9 +272,9 @@ class PanelView
         BackTexture = Assets.RenderTarget(BackKey, pw, ph, GfxPixelFormat.Rgba8);
         trace = Assets.RenderTarget(TraceKey, pw, ph, GfxPixelFormat.Rgba8);
         values = Assets.RenderTarget(ValuesKey, pw, ph, GfxPixelFormat.Rgba8);
-        old = OldShown ? Assets.RenderTarget(oldKey, OldPxW * density, ph, GfxPixelFormat.Rgba8) : null;
-        _ = batch.Ensure();
-        _ = oldBatch.Ensure();
+        old = OldShown ? Assets.RenderTarget(OldKey, OldPxW * density, ph, GfxPixelFormat.Rgba8) : null;
+        Batch.Ensure();
+        OldBatch.Ensure();
         text.Glyphs.Ensure();
         DeclareShaders();
         scratch = Assets.RenderTarget($"lider_panel_scratch_{pw}x{ph}", pw, ph, GfxPixelFormat.Rgba8);
@@ -289,7 +284,7 @@ class PanelView
     public bool Prepare(Document doc, MonoText text, TraceLog log)
     {
         Declare(text);
-        if (FaceTexture is not { } f || FrontTexture is not { } frontNow || BackTexture is not { } b)
+        if (FaceTexture is not { } face || FrontTexture is not { } front || BackTexture is not { } back)
             return false;
         var version = EditorHost.Version(View);
         var gapsVersion = EditorHost.GapsVersion(View);
@@ -299,7 +294,7 @@ class PanelView
             // When the blank lines change, line heights shift, so bands alone cannot be redrawn
             var part = text.Version == drawnText && ErrorsVersion == drawnErrors && Errors.Count == 0 && Notices.Count == 0 && density == drawnDensity
                 && gapsVersion == drawnGaps;
-            Render(doc, text, f, frontNow, b, part);
+            Render(doc, text, face, front, back, part);
             drawnVersion = version;
             drawnRevision = doc.Revision;
             drawnText = text.Version;
@@ -319,8 +314,8 @@ class PanelView
             RenderValues(doc, text, log, v);
             valuesDrawn = active || Fields.Count > 0;
         }
-        if (old is { } oldNow)
-            RenderOld(doc, text, log, oldNow);
+        if (old is { } running)
+            RenderOld(doc, text, log, running);
         return true;
     }
 
@@ -328,7 +323,7 @@ class PanelView
     // scale is the panel size factor, z is depth (meters, negative is nearer), glow is the edge glow (0 to 1), shake is the error-line shake (0 to 1)
     public void Draw(Document doc, float angle, float y, float scale, Mat4 vp, float z, float glow, float shake)
     {
-        if (FaceTexture is not { } faceNow || FrontTexture is not { } frontNow || BackTexture is not { } backNow)
+        if (FaceTexture is not { } face || FrontTexture is not { } front || BackTexture is not { } back)
             return;
         var white = new Color(1, 1, 1);
         var r = Space.R + z;
@@ -351,14 +346,14 @@ class PanelView
         Theme.Plate(vp, new Color(Theme.Surface.R, Theme.Surface.G, Theme.Surface.B, Math.Min(0.97f, 0.72f + 0.18f * clamped + 0.1f * lift)), angle + FrameAngle, plateY, plate, plateW, plateH);
         var titleY = TitleY(y, scale);
         Quad3d.CurvedSolid(vp, Theme.Hairline, angle + FrameAngle, (titleY + FrameY - TitleH * 0.5f * scale) * k, plate, plateW, 0.0015f);
-        Layer(vp, backNow, Flat ? new Color(1, 1, 1, 0.5f) : white, angle, y, scale, r + BackGap, null);
-        if (trace is { } traceNow)
-            Layer(vp, traceNow, white, angle, y, scale, r, null);
+        Layer(vp, back, Flat ? new Color(1, 1, 1, 0.5f) : white, angle, y, scale, r + BackGap, null);
+        if (trace is { } glowing)
+            Layer(vp, glowing, white, angle, y, scale, r, null);
         // Bands of lines moving between layers and of error lines (line number, top and bottom v in the texture, whether in the front layer)
         List<int> strips = [];
         Dictionary<int, bool> errorLines = [];
         foreach (var e in Errors)
-            errorLines[e.Line + 1] = true;
+            errorLines[e.Line] = true;
         var lh = EditorHost.LineHeight(View);
         List<float> faceHoles = [];
         List<float> frontHoles = [];
@@ -377,7 +372,7 @@ class PanelView
             holes.Add(bottom / PxH);
             strips.Add(line);
         }
-        Layer(vp, faceNow, white, angle, y, scale, r, faceHoles);
+        Layer(vp, face, white, angle, y, scale, r, faceHoles);
         Scrollbars(vp, angle, y, scale, r);
         // Lines moving between layers move from the original layer to the destination layer. Error lines are red and sway sideways while shaking
         foreach (var line in strips)
@@ -391,18 +386,18 @@ class PanelView
                 var e = 1 - (1 - t) * (1 - t) * (1 - t);
                 var from = up ? r : r - FrontGap;
                 var to = up ? r - FrontGap : r;
-                Piece(vp, up ? frontNow : faceNow, errorLines.ContainsKey(line) ? ErrorTint : white, angle, y, scale, from + (to - from) * e, top, bottom);
+                Piece(vp, up ? front : face, errorLines.ContainsKey(line) ? ErrorTint : white, angle, y, scale, from + (to - from) * e, top, bottom);
             }
             else
             {
                 var a = angle + 0.004f * shake * Math.Sin(Sys.Seconds() * 70);
-                Piece(vp, Front(doc, line) ? frontNow : faceNow, ErrorTint, a, y, scale, Front(doc, line) ? r - FrontGap : r, top, bottom);
+                Piece(vp, Front(doc, line) ? front : face, ErrorTint, a, y, scale, Front(doc, line) ? r - FrontGap : r, top, bottom);
             }
         }
         // In non-VR, the front layer's shadow is cast toward the bottom right on the surface
         if (Flat)
-            Layer(vp, frontNow, new Color(0, 0, 0, 0.45f), angle + FlatShift, y - FlatShift, scale, r, frontHoles);
-        Layer(vp, frontNow, white, angle, y, scale, r - FrontGap, frontHoles);
+            Layer(vp, front, new Color(0, 0, 0, 0.45f), angle + FlatShift, y - FlatShift, scale, r, frontHoles);
+        Layer(vp, front, white, angle, y, scale, r - FrontGap, frontHoles);
         if (values is { } v && valuesDrawn)
             Layer(vp, v, white, angle, y, scale, r - FrontGap, null);
     }
@@ -453,17 +448,16 @@ class PanelView
     public void DrawLanding(Mat4 vp, Document doc, float angle, float y, float scale, float z, Landing l)
     {
         var front = Front(doc, l.Line);
-        var texOrNull = front ? this.FrontTexture : FaceTexture;
         var lh = EditorHost.LineHeight(View);
         var top = EditorHost.LineY(View, l.Line);
-        if (texOrNull is not { } tex || top < 0 || top + lh > PxH)
+        if ((front ? FrontTexture : FaceTexture) is not { } tex || top < 0 || top + lh > PxH)
             return;
         var t = Math.Min(1, l.Age / Landing.Seconds);
         var e = 1 - (1 - t) * (1 - t) * (1 - t);
         var r = Space.R + z - (front ? FrontGap : 0) - 0.03f * (1 - e);
         var k = r / Space.R;
         var grow = 1 + 0.35f * (1 - e);
-        List<float> uv = [l.X0 / PxW, top / PxH, l.X1 / PxW, (top + lh) / PxH];
+        var uv = new Vec4(l.X0 / PxW, top / PxH, l.X1 / PxW, (top + lh) / PxH);
         Quad3d.Part(vp * Space.OnCylinder(AngleAt(angle, scale, (l.X0 + l.X1) * 0.5f) + ShiftAngle(r), (YAt(y, scale, top + lh * 0.5f) + ShiftY(r)) * k, r,
             (l.X1 - l.X0) / PxW * W() * scale * k * grow, lh / PxH * H() * scale * k * grow), tex, new Color(1, 1, 1, 1 - e), uv);
     }
@@ -488,15 +482,15 @@ class PanelView
     // Places a layer of radius r curved along the cylinder, at a size that spans the same angle from the viewer (origin) as the surface.
     // The layer difference becomes only binocular parallax, and with one eye the text overlaps the surface
     // holes are the parts to cut out (pairs of top and bottom v from the texture top, listed from the top)
-    void Layer(Mat4 vp, TextureRef tex, Color tint, float angle, float y, float scale, float r, List<float>? holesOrNull)
+    void Layer(Mat4 vp, TextureRef tex, Color tint, float angle, float y, float scale, float r, List<float>? holes)
     {
         var at = 0.0f;
-        if (holesOrNull is { } holes)
+        if (holes is { } cut)
         {
-            for (var i = 0; i < holes.Count; i += 2)
+            for (var i = 0; i < cut.Count; i += 2)
             {
-                Piece(vp, tex, tint, angle, y, scale, r, at, holes[i]);
-                at = holes[i + 1];
+                Piece(vp, tex, tint, angle, y, scale, r, at, cut[i]);
+                at = cut[i + 1];
             }
         }
         Piece(vp, tex, tint, angle, y, scale, r, at, 1);
@@ -515,12 +509,12 @@ class PanelView
     void Begin(TextureRef target)
     {
         Gfx.BeginPass(new PassOptions { Target = target, ClearColor = new Color(0, 0, 0, 0) });
-        batch.Begin();
+        Batch.Begin();
     }
 
     void End()
     {
-        batch.Flush();
+        Batch.Flush();
         Gfx.EndPass();
     }
 
@@ -528,7 +522,7 @@ class PanelView
     {
         Begin(target);
         // SpriteBatch draws in the order atlases are first used, so fill (transparent) before the text
-        batch.Rect(0, 0, 1, 1, new Color(0, 0, 0, 0));
+        Batch.Rect(0, 0, 1, 1, new Color(0, 0, 0, 0));
         var lh = EditorHost.LineHeight(View);
         var x0 = EditorHost.TextX(View);
         var last = EditorHost.LastLine(View);
@@ -544,8 +538,8 @@ class PanelView
     {
         if (glow <= 0)
             return;
-        batch.Rect(2, y + 2, 6, lh - 4, new Color(1.0f, 0.6f, 0.15f, 0.25f + 0.75f * glow));
-        batch.Rect(x0 - 6, y, PxW - x0 + 6, lh, new Color(1.0f, 0.6f, 0.15f, 0.14f * glow));
+        Batch.Rect(2, y + 2, 6, lh - 4, new Color(1.0f, 0.6f, 0.15f, 0.25f + 0.75f * glow));
+        Batch.Rect(x0 - 6, y, PxW - x0 + 6, lh, new Color(1.0f, 0.6f, 0.15f, 0.14f * glow));
     }
 
     // Inline form: draws the unmatched lines of the running version in the blank lines, with a red background, glow, and assigned values
@@ -558,10 +552,10 @@ class PanelView
             if (y + lh < 0 || y > PxH)
                 continue;
             var body = doc.LiveLines[olds[i]];
-            batch.Rect(x0 - 6, y, PxW - x0 + 6, lh, ChangedTint);
+            Batch.Rect(x0 - 6, y, PxW - x0 + 6, lh, ChangedTint);
             Glow(TraceLog.Glow(log.Age(doc.Path, olds[i] + 1)), y, x0, lh);
-            text.Draw(batch, body, x0, y, InlineInk, 0, PxW);
-            _ = DrawValues(batch, text, log, log.ValuesAt(doc.Path, olds[i] + 1), x0 + (Cells.Before(body, body.ByteCount()) + 2) * text.CellW, y, lh, PxW);
+            text.Draw(Batch, body, x0, y, InlineInk, 0, PxW);
+            _ = DrawValues(Batch, text, log, log.ValuesAt(doc.Path, olds[i] + 1), x0 + (Cells.Before(body, body.ByteCount()) + 2) * text.CellW, y, lh, PxW);
         }
     }
 
@@ -603,7 +597,7 @@ class PanelView
     {
         Begin(target);
         // SpriteBatch draws in the order atlases are first used, so fill (transparent) before the text
-        batch.Rect(0, 0, 1, 1, new Color(0, 0, 0, 0));
+        Batch.Rect(0, 0, 1, 1, new Color(0, 0, 0, 0));
         var lh = EditorHost.LineHeight(View);
         var x0 = EditorHost.TextX(View);
         var last = EditorHost.LastLine(View);
@@ -615,17 +609,19 @@ class PanelView
         for (var line = EditorHost.FirstLine(View); !OldShown && line <= last; line++)
         {
             var live = doc.LiveLine(line - 1);
-            var costOrNull = live < 0 || Costs is not { } costs || !costs.Enabled ? null : costs.At(doc.Path, live + 1);
             var y = EditorHost.LineY(View, line);
-            if (costOrNull is { } cost && (Costs ?? throw new Exception("no costs")).Viewing)
-                DrawColumn(text, cost, line, x0, y, lh);
-            else if (costOrNull is { } c)
-                DrawTags(text, c, line, y, lh);
+            if (live >= 0 && Costs is { } costs && costs.Enabled && costs.At(doc.Path, live + 1) is { } cost)
+            {
+                if (costs.Viewing)
+                    DrawColumn(text, costs, cost, line, x0, y, lh);
+                else
+                    DrawTags(text, cost, line, y, lh);
+            }
             var shown = ValuesAt(doc, log, line);
             if (shown.Count == 0)
                 continue;
             var body = doc.Text(line - 1);
-            _ = DrawValues(batch, text, log, shown, x0 + (Cells.Before(body, body.ByteCount()) + 2) * text.CellW, y, lh, PxW);
+            _ = DrawValues(Batch, text, log, shown, x0 + (Cells.Before(body, body.ByteCount()) + 2) * text.CellW, y, lh, PxW);
         }
         End();
     }
@@ -662,9 +658,8 @@ class PanelView
     }
 
     // While viewing the profile: in place of the line number (the editor does not draw line numbers), shows the number for the selected resource aligned to the same right edge as line numbers, with a right-aligned bar in the background
-    void DrawColumn(MonoText text, LineCost c, int line, float x0, float y, float lh)
+    void DrawColumn(MonoText text, LoadProfile p, LineCost c, int line, float x0, float y, float lh)
     {
-        var p = Costs ?? throw new Exception("no costs");
         var m = p.Metric;
         if (!LoadProfile.Shows(c, m))
             return;
@@ -672,8 +667,8 @@ class PanelView
         var w = x0 - 2 * Style.PaddingX;
         var level = LoadProfile.Level(c, m);
         var value = LoadProfile.Value(c, m);
-        LoadBar.Fill(batch, level, value, p.Max(m), right - w, y, w, lh, 0.3f);
-        LoadBar.Right(batch, text, LoadProfile.Number(value, m), right, y, level == LoadProfile.Calm ? Theme.Muted : Theme.Load(level));
+        LoadBar.Fill(Batch, level, value, p.Max(m), right - w, y, w, lh, 0.3f);
+        LoadBar.Right(Batch, text, LoadProfile.Number(value, m), right, y, level == LoadProfile.Calm ? Theme.Muted : Theme.Load(level));
         Hit(line, right - w, right);
     }
 
@@ -692,8 +687,8 @@ class PanelView
         var left = x;
         foreach (var name in names)
         {
-            batch.Rect(x - 2, y + 2, TagCells * cw + 4, lh - 4, new Color(0.3f, 0.07f, 0.16f, 0.95f));
-            text.Draw(batch, name, x, y, Theme.Load(LoadProfile.Hot), 0, PxW);
+            Batch.Rect(x - 2, y + 2, TagCells * cw + 4, lh - 4, new Color(0.3f, 0.07f, 0.16f, 0.95f));
+            text.Draw(Batch, name, x, y, Theme.Load(LoadProfile.Hot), 0, PxW);
             x += (TagCells + 1) * cw;
         }
         Hit(line, left - 2, right + 2);
@@ -745,9 +740,9 @@ class PanelView
     void RenderOld(Document doc, MonoText text, TraceLog log, TextureRef target)
     {
         Gfx.BeginPass(new PassOptions { Target = target, ClearColor = new Color(0, 0, 0, 0) });
-        oldBatch.Begin();
+        OldBatch.Begin();
         // SpriteBatch draws in the order atlases are first used, so fill (transparent) before the text
-        oldBatch.Rect(0, 0, 1, 1, new Color(0, 0, 0, 0));
+        OldBatch.Rect(0, 0, 1, 1, new Color(0, 0, 0, 0));
         var lh = EditorHost.LineHeight(View);
         var top = OldTop(doc);
         var map = doc.LiveMap();
@@ -764,16 +759,16 @@ class PanelView
         {
             var y = top + i * lh;
             if (!kept[i])
-                oldBatch.Rect(0, y, maxX, lh, ChangedTint);
+                OldBatch.Rect(0, y, maxX, lh, ChangedTint);
             var glow = TraceLog.Glow(log.Age(doc.Path, i + 1));
             if (glow > 0)
             {
-                oldBatch.Rect(0, y + 2, 4, lh - 4, new Color(1.0f, 0.6f, 0.15f, 0.25f + 0.75f * glow));
-                oldBatch.Rect(0, y, maxX, lh, new Color(1.0f, 0.6f, 0.15f, 0.14f * glow));
+                OldBatch.Rect(0, y + 2, 4, lh - 4, new Color(1.0f, 0.6f, 0.15f, 0.25f + 0.75f * glow));
+                OldBatch.Rect(0, y, maxX, lh, new Color(1.0f, 0.6f, 0.15f, 0.14f * glow));
             }
             var body = lines[i];
-            text.Draw(oldBatch, body, x0, y, kept[i] ? Theme.Muted : ErrorTint, 0, maxX);
-            _ = DrawValues(oldBatch, text, log, log.ValuesAt(doc.Path, i + 1), x0 + (Cells.Before(body, body.ByteCount()) + 2) * text.CellW, y, lh, maxX);
+            text.Draw(OldBatch, body, x0, y, kept[i] ? Theme.Muted : ErrorTint, 0, maxX);
+            _ = DrawValues(OldBatch, text, log, log.ValuesAt(doc.Path, i + 1), x0 + (Cells.Before(body, body.ByteCount()) + 2) * text.CellW, y, lh, maxX);
         }
         // Height of the top edge of a panel line (from 0) (extended at the same spacing beyond the text lines)
         var newTop = EditorHost.LineY(View, 1);
@@ -789,7 +784,7 @@ class PanelView
             prevNew = line;
             prevOld = o;
         }
-        oldBatch.Flush();
+        OldBatch.Flush();
         Gfx.EndPass();
     }
 
@@ -807,18 +802,18 @@ class PanelView
             var t = (x + 1.0f) / span;
             var y0 = old0 + (new0 - old0) * t;
             var y1 = old1 + (new1 - old1) * t;
-            oldBatch.Rect(x0 + x, y0, 2, Math.Max(2, y1 - y0), new Color(1.0f, 0.45f, 0.45f, 0.45f));
+            OldBatch.Rect(x0 + x, y0, 2, Math.Max(2, y1 - y0), new Color(1.0f, 0.45f, 0.45f, 0.45f));
         }
     }
 
     // Draws the running-version board at radius r, with center angle angle and height y, width w and height h (meters at radius Space.R)
     public void DrawOld(Mat4 vp, float angle, float y, float w, float h, float r)
     {
-        if (old is not { } oldNow)
+        if (old is not { } running)
             return;
         var k = r / Space.R;
         Theme.Plate(vp, Theme.Surface, angle, y * k, r, w * k, h * k);
-        Quad3d.Curved(vp, oldNow, new Color(1, 1, 1, 1), angle, y * k, r, w * k, h * k, 0, 1);
+        Quad3d.Curved(vp, running, new Color(1, 1, 1, 1), angle, y * k, r, w * k, h * k, 0, 1);
     }
 
     // To the right of declaration line text, shows "= value" for a field or instance marks for a class, and remembers where the marks are (to select by pressing)
@@ -836,8 +831,8 @@ class PanelView
             var s = $"= {f.Text}";
             var w = Math.Min(PxW - x, Cells.Before(s, s.ByteCount()) * text.CellW);
             // A changed value gets a strongly glowing background and its text bounces a little
-            batch.Rect(x - 4, y + 1, w + 8, lh - 2, new Color(0.08f + 0.8f * f.Glow, 0.1f + 0.5f * f.Glow, 0.14f, 0.55f + 0.45f * f.Glow));
-            text.Draw(batch, s, x, y - 4 * f.Glow, f.Glow > 0.5f ? new Color(0.1f, 0.06f, 0.02f) : Theme.Value, 0, PxW);
+            Batch.Rect(x - 4, y + 1, w + 8, lh - 2, new Color(0.08f + 0.8f * f.Glow, 0.1f + 0.5f * f.Glow, 0.14f, 0.55f + 0.45f * f.Glow));
+            text.Draw(Batch, s, x, y - 4 * f.Glow, f.Glow > 0.5f ? new Color(0.1f, 0.06f, 0.02f) : Theme.Value, 0, PxW);
             if (f.History is { } history)
                 SparkHistory(history, x + w + text.CellW, y + 3, SparkCells * text.CellW, lh - 6);
         }
@@ -846,8 +841,8 @@ class PanelView
             m.X0 = x;
             m.X1 = x + Cells.Before(m.Text, m.Text.ByteCount()) * text.CellW;
             if (m.Selected)
-                batch.Rect(m.X0 - 3, y + 1, m.X1 - m.X0 + 6, lh - 2, Theme.Selected);
-            text.Draw(batch, m.Text, x, y, Theme.Accent, 0, PxW);
+                Batch.Rect(m.X0 - 3, y + 1, m.X1 - m.X0 + 6, lh - 2, Theme.Selected);
+            text.Draw(Batch, m.Text, x, y, Theme.Accent, 0, PxW);
             x = m.X1 + text.CellW;
         }
     }
@@ -930,7 +925,7 @@ class PanelView
             var age = history.Count - 1 - i;
             var px = x + w * (1 - (age + 1.0f) / TraceLog.Fade);
             var py = y + h * (1 - (v - lo) / (hi - lo));
-            batch.Rect(px, py - 1, 2, 2, new Color(Theme.Accent.R, Theme.Accent.G, Theme.Accent.B, 0.8f));
+            Batch.Rect(px, py - 1, 2, 2, new Color(Theme.Accent.R, Theme.Accent.G, Theme.Accent.B, 0.8f));
         }
     }
 
@@ -967,14 +962,8 @@ class PanelView
         for (var i = 0; i < count; i++)
         {
             var line = EditorHost.CmdLine(i);
-            var upOrNull = lifted.GetOrNull(line);
-            if (upOrNull == null)
-            {
-                var u = Front(doc, line);
-                upOrNull = u;
-                lifted[line] = u;
-            }
-            var up = upOrNull ?? throw new Exception("no up");
+            var up = lifted.GetOrNull(line) ?? Front(doc, line);
+            lifted[line] = up;
             layer[i] = up;
             if (line == 0 && EditorHost.CmdKind(i) == 1
                 && (EditorHost.CmdX(i) >= PxW - ScrollbarColumn || EditorHost.CmdY(i) >= PxH - ScrollbarColumn))
@@ -996,10 +985,7 @@ class PanelView
             }
         }
 
-        var changedOrNull = Changed(doc, layer, part && barX1 <= barX0, first, last, lh);
-        if (changedOrNull is { } c && !Banded(c, lh))
-            changedOrNull = null;
-        if (changedOrNull is { } changed)
+        if (Changed(doc, layer, part && barX1 <= barX0, first, last, lh) is { } changed && Banded(changed, lh))
         {
             RedrawnLines = changed.Count;
             if (changed.Count > 0 || shiftBy != 0)
@@ -1017,13 +1003,13 @@ class PanelView
         {
             if (!doc.LineChanged(line - 1))
                 continue;
-            batch.Rect(x0 - 6, EditorHost.LineY(View, line) + 2, 4, lh - 4, new Color(1.0f, 0.45f, 0.45f, 0.8f));
+            Batch.Rect(x0 - 6, EditorHost.LineY(View, line) + 2, 4, lh - 4, new Color(1.0f, 0.45f, 0.45f, 0.8f));
         }
         foreach (var e in Errors)
         {
-            if (e.Line + 1 < first || e.Line + 1 > last)
+            if (e.Line < first || e.Line > last)
                 continue;
-            batch.Rect(x0 - 4, EditorHost.LineY(View, e.Line + 1), PxW - x0 + 4, lh, new Color(1.0f, 0.2f, 0.15f, 0.22f));
+            Batch.Rect(x0 - 4, EditorHost.LineY(View, e.Line), PxW - x0 + 4, lh, new Color(1.0f, 0.2f, 0.15f, 0.22f));
         }
         End();
 
@@ -1034,11 +1020,11 @@ class PanelView
             if (!doc.LineChanged(line - 1))
                 continue;
             var s = doc.Text(line - 1);
-            batch.Rect(x0 - 4, EditorHost.LineY(View, line), (Cells.Before(s, s.ByteCount()) + 1) * text.CellW + 8, lh,
+            Batch.Rect(x0 - 4, EditorHost.LineY(View, line), (Cells.Before(s, s.ByteCount()) + 1) * text.CellW + 8, lh,
                 new Color(0.16f, 0.2f, 0.28f, 0.92f));
         }
         if (barX1 > barX0)
-            batch.Rect(barX0, barY0, barX1 - barX0, barY1 - barY0, new Color(0.1f, 0.13f, 0.19f, 0.96f));
+            Batch.Rect(barX0, barY0, barX1 - barX0, barY1 - barY0, new Color(0.1f, 0.13f, 0.19f, 0.96f));
         Replay(text, layer, true, null);
         ErrorBar(text);
         End();
@@ -1102,8 +1088,8 @@ class PanelView
                 miscTexts.Add(EditorHost.CmdText(i));
             }
         }
-        var beforeHashesOrNull = drawnHashes;
-        var beforeTextsOrNull = drawnTexts;
+        var hashesBefore = drawnHashes;
+        var textsBefore = drawnTexts;
         var same = miscHash == drawnMiscHash && Same(miscTexts, drawnMiscTexts);
         var dy = scroll - drawnScroll;
         drawnHashes = hashes;
@@ -1112,7 +1098,7 @@ class PanelView
         drawnMiscTexts = miscTexts;
         drawnScroll = scroll;
         shiftBy = 0;
-        if (!part || beforeHashesOrNull is not { } beforeHashes || beforeTextsOrNull is not { } beforeTexts || !same)
+        if (!part || hashesBefore is not { } beforeHashes || textsBefore is not { } beforeTexts || !same)
             return null;
         if (dy != Math.Floor(dy) || Math.Abs(dy) >= PxH * 0.5f)
             return null;
@@ -1183,7 +1169,7 @@ class PanelView
         BeginLines(back, bands, lh);
         foreach (var line in changed)
             if (doc.LineChanged(line - 1))
-                batch.Rect(x0 - 6, EditorHost.LineY(View, line) + 2, 4, lh - 4, new Color(1.0f, 0.45f, 0.45f, 0.8f));
+                Batch.Rect(x0 - 6, EditorHost.LineY(View, line) + 2, 4, lh - 4, new Color(1.0f, 0.45f, 0.45f, 0.8f));
         End();
 
         BeginLines(front, bands, lh);
@@ -1192,7 +1178,7 @@ class PanelView
             if (!doc.LineChanged(line - 1))
                 continue;
             var s = doc.Text(line - 1);
-            batch.Rect(x0 - 4, EditorHost.LineY(View, line), (Cells.Before(s, s.ByteCount()) + 1) * text.CellW + 8, lh,
+            Batch.Rect(x0 - 4, EditorHost.LineY(View, line), (Cells.Before(s, s.ByteCount()) + 1) * text.CellW + 8, lh,
                 new Color(0.16f, 0.2f, 0.28f, 0.92f));
         }
         Replay(text, layer, true, bands);
@@ -1232,17 +1218,16 @@ class PanelView
     // Shifts the contents of target up by dy px (copies shifted into scratch, then copies back)
     void Shift(TextureRef target, int dy)
     {
-        if (copy == null || scratch is not { } s)
+        if (copy is not { } shader || scratch is not { } between)
             return;
-        Copy(target, s, dy * 1.0f / PxH, 1);
-        Copy(s, target, 0, 1);
+        Copy(shader, target, between, dy * 1.0f / PxH, 1);
+        Copy(shader, between, target, 0, 1);
     }
 
-    void Copy(TextureRef src, TextureRef dst, float shift, float limit)
+    void Copy(ShaderRef shader, TextureRef src, TextureRef dst, float shift, float limit)
     {
         Gfx.BeginPass(new PassOptions { Target = dst, ClearColor = new Color(0, 0, 0, 0) });
-        // TODO(tcs): nothing shows that copy is there
-        Gfx.Draw(copy ?? throw new Exception("no copy"), 4, [new Binding("src", src), new Binding("shift", new Vec4(shift, limit, 0, 0))],
+        Gfx.Draw(shader, 4, [new Binding("src", src), new Binding("shift", new Vec4(shift, limit, 0, 0))],
             new DrawOptions { Cull = GfxCull.None, Primitive = GfxPrimitive.TriangleStrip, Depth = false });
         Gfx.EndPass();
     }
@@ -1281,13 +1266,13 @@ class PanelView
                     ],
                     new DrawOptions { Cull = GfxCull.None, Primitive = GfxPrimitive.TriangleStrip, Depth = false });
             }
-        batch.Begin();
+        Batch.Begin();
         bandH = lh;
     }
 
     float bandH = 0;
 
-    // Shows compile error messages (up to 3) in the band at the bottom of the panel as "line: message". If there are no errors, shows reload notices in yellow
+    // Shows compile error messages (up to 3) in the band at the bottom of the panel as "line: message". If there are no errors, shows the notices in yellow
     void ErrorBar(MonoText text)
     {
         var notice = Errors.Count == 0;
@@ -1296,17 +1281,17 @@ class PanelView
             return;
         var lh = text.LineH;
         var y0 = PxH - n * lh - 8;
-        batch.Rect(0, y0, PxW, n * lh + 8, notice ? new Color(0.3f, 0.22f, 0.04f, 0.94f) : new Color(0.32f, 0.06f, 0.06f, 0.94f));
+        Batch.Rect(0, y0, PxW, n * lh + 8, notice ? new Color(0.3f, 0.22f, 0.04f, 0.94f) : new Color(0.32f, 0.06f, 0.06f, 0.94f));
         for (var i = 0; i < n; i++)
         {
-            var s = notice ? Notices[i] : $"{(Errors[i].Line >= 0 ? $"{Errors[i].Line + 1}: " : "")}{Errors[i].Message}";
-            text.Draw(batch, s, 8, y0 + 4 + i * lh, notice ? new Color(1.0f, 0.93f, 0.7f) : new Color(1.0f, 0.85f, 0.82f), 0, PxW - 8);
+            var s = notice ? Notices[i] : $"{(Errors[i].Line > 0 ? $"{Errors[i].Line}: " : "")}{Errors[i].Text}";
+            text.Draw(Batch, s, 8, y0 + 4 + i * lh, notice ? new Color(1.0f, 0.93f, 0.7f) : new Color(1.0f, 0.85f, 0.82f), 0, PxW - 8);
         }
     }
 
     // Draws the commands in the list that belong to the front layer (front) or to the surface. Clipping follows all commands.
     // If bands are given, draws only things over the bands (top edge y, height bandH), clipped to the bands
-    void Replay(MonoText text, List<bool> layer, bool front, List<float>? bandsOrNull)
+    void Replay(MonoText text, List<bool> layer, bool front, List<float>? bands)
     {
         clipX = 0;
         clipY = 0;
@@ -1330,12 +1315,12 @@ class PanelView
             if (layer[i] != front || skip[i])
                 continue;
             var color = Unpack(EditorHost.CmdColor(i));
-            if (bandsOrNull is not { } bands)
+            if (bands is not { } within)
             {
                 DrawCommand(text, kind, i, x, y, w, h, color, clipY, clipY + clipH);
                 continue;
             }
-            foreach (var top in bands)
+            foreach (var top in within)
             {
                 var y0 = Math.Max(clipY, top);
                 var y1 = Math.Min(clipY + clipH, top + bandH);
@@ -1355,24 +1340,18 @@ class PanelView
             var x2 = Math.Min(x + w, clipX + clipW);
             var bottom = Math.Min(y + h, y1);
             if (x2 > x1 && bottom > top)
-                batch.Rect(x1, top, x2 - x1, bottom - top, color);
+                Batch.Rect(x1, top, x2 - x1, bottom - top, color);
         }
         else if (kind == 2 && !Icon(EditorHost.CmdFont(i)) && y + h > y0 && y < y1)
         {
-            text.Draw(batch, EditorHost.CmdText(i), x, y, color, clipX, clipX + clipW);
+            text.Draw(Batch, EditorHost.CmdText(i), x, y, color, clipX, clipX + clipW);
         }
     }
 
     bool Icon(int font)
     {
-        var yesOrNull = icon.GetOrNull(font);
-        if (yesOrNull == null)
-        {
-            var yesNow = EditorHost.FontName(font) == "icons.ttf";
-            yesOrNull = yesNow;
-            icon[font] = yesNow;
-        }
-        var yes = yesOrNull ?? throw new Exception("no yes");
+        var yes = icon.GetOrNull(font) ?? EditorHost.FontName(font) == "icons.ttf";
+        icon[font] = yes;
         return yes;
     }
 

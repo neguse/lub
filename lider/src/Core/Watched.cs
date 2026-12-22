@@ -27,37 +27,25 @@ static class Watched
     // While paused, updates the value at path (Inspect's Path) to the value in text (Sys.InspectSet).
     // For the saved version, writes to the state before the paused frame is advanced and recreates that frame (discarding the recorded frames after it).
     // The version being edited does not advance while paused, so it writes to the current state.
-    // Returns false if it cannot write; the value stays unchanged and the reason goes into error
+    // null if written; otherwise the reason, and the value stays unchanged
     public static string? Set(string path, string text)
     {
-        string? error = "ゲームを止めている間だけ書けます";
         if (Ref() is not { } app || GameApp.Position() < 0)
-            return error;
-        if (Version == GameVersion.Draft)
-            return Sys.InspectSet(app, path, text);
-        string? reason = null;
-        // TODO(tcs): reason gets its value from what this gives now
-        var ok = GameApp.Edit(() => Sys.InspectSet(path, text, out reason, app));
-        error = ok ? null : reason ?? "止めた frame の状態を読み書きできません";
-        return ok ? null : error;
+            return "ゲームを止めている間だけ書けます";
+        return Version == GameVersion.Draft ? Sys.InspectSet(app, path, text) : GameApp.Edit(() => Sys.InspectSet(app, path, text));
     }
 
-    // Writes the state of the watched version to save slot number slot (App.Save). Returns false if it cannot write, with the reason in error
-    public static string? Save(int slot)
-    {
-        string? error = "ゲームがまだ動いていない";
-        // TODO(tcs): error gets its value from what this gives now
-        return Ref() is { } ref1 && App.Save(ref1, slot, out error) ? null : error;
-    }
+    // Writes the state of the watched version to save slot number slot (App.Save). null if written, otherwise the reason
+    public static string? Save(int slot) => Ref() is { } app ? App.Save(app, slot) : "ゲームがまだ動いていない";
 
-    // Loads save slot number slot into the watched version (App.Load). Returns false if it cannot load; the state stays unchanged and the reason goes into error.
+    // Loads save slot number slot into the watched version (App.Load). null if loaded; otherwise the reason, and the state stays unchanged.
     // If loaded while paused, discards the recorded frames and continues from the loaded state
     public static string? Load(int slot)
     {
-        string? error = "ゲームがまだ動いていない";
-        // TODO(tcs): error gets its value from what this gives now
-        if (Ref() is not { } ref1 || !App.Load(ref1, slot, out error))
-            return error;
+        if (Ref() is not { } app)
+            return "ゲームがまだ動いていない";
+        if (App.Load(app, slot) is { } reason)
+            return reason;
         if (Version == GameVersion.Saved && GameApp.Position() >= 0)
             GameApp.Forget();
         return null;
@@ -66,69 +54,40 @@ static class Watched
     // Finds what is drawn at position uv in the picture (top-left is 0,0, bottom-right is 1,1) (the result is PickResult)
     public static void Pick(Vec2 uv)
     {
-        if (Ref() != null)
-            Gfx.Pick(Ref(), Gfx.MainTex, (int)(uv.X * Map().W), (int)(uv.Y * Map().H));
+        if (Ref() is { } app)
+            Gfx.Pick(app, Gfx.MainTex, (int)(uv.X * Map().W), (int)(uv.Y * Map().H));
     }
 
-    public static PickHit? PickResult()
-    {
-        return Ref() != null ? Gfx.PickResult(Ref()) : null;
-    }
+    public static PickHit? PickResult() => Ref() is { } app ? Gfx.PickResult(app) : null;
 
-    public static List<InspectNode> Inspect(string path, int offset, int count)
-    {
-        return Ref() != null ? Sys.Inspect(Ref(), path, offset, count) : [];
-    }
+    public static List<InspectNode> Inspect(string path, int offset, int count) => Ref() is { } app ? Sys.Inspect(app, path, offset, count) : [];
 
-    public static List<InspectInstance> InspectInstances(int maxDepth, int maxChildren)
-    {
-        return Ref() != null ? Sys.InspectInstances(Ref(), maxDepth, maxChildren) : [];
-    }
+    public static List<InspectInstance> InspectInstances(int maxDepth, int maxChildren) =>
+        Ref() is { } app ? Sys.InspectInstances(app, maxDepth, maxChildren) : [];
 
     public static void InspectPin(string key, string path)
     {
-        if (Ref() != null)
-            Sys.InspectPin(Ref(), key, path);
+        if (Ref() is { } app)
+            Sys.InspectPin(app, key, path);
     }
 
-    public static bool InspectPinned(string key, string id)
-    {
-        return Ref() != null && Sys.InspectPinned(Ref(), key, id);
-    }
+    public static bool InspectPinned(string key, string id) => Ref() is { } app && Sys.InspectPinned(app, key, id);
 
-    public static List<string> TakeTraceFor(string key)
-    {
-        return Ref() != null ? Sys.TakeTraceFor(Ref(), key) : [];
-    }
+    public static List<string> TakeTraceFor(string key) => Ref() is { } app ? Sys.TakeTraceFor(app, key) : [];
 
-    public static List<TraceValue> TakeValues()
-    {
-        return Ref() != null ? Sys.TakeValues(Ref()) : [];
-    }
+    public static List<TraceValue> TakeValues() => Ref() is { } app ? Sys.TakeValues(app) : [];
 
     public static void ProfileLines(bool on)
     {
-        if (Ref() != null)
-            Sys.ProfileLines(Ref(), on);
+        if (Ref() is { } app)
+            Sys.ProfileLines(app, on);
     }
 
-    public static List<ProfileLine> TakeProfile()
-    {
-        return Ref() != null ? Sys.TakeProfile(Ref()) : [];
-    }
+    public static List<ProfileLine> TakeProfile() => Ref() is { } app ? Sys.TakeProfile(app) : [];
 
-    public static List<GcPause> TakeGcPauses()
-    {
-        return Ref() != null ? Sys.TakeGcPauses(Ref()) : [];
-    }
+    public static List<GcPause> TakeGcPauses() => Ref() is { } app ? Sys.TakeGcPauses(app) : [];
 
-    public static List<KeptObject> TakeKept()
-    {
-        return Ref() != null ? Sys.TakeKept(Ref()) : [];
-    }
+    public static List<KeptObject> TakeKept() => Ref() is { } app ? Sys.TakeKept(app) : [];
 
-    public static List<GpuPass> TakeGpuPasses()
-    {
-        return Ref() != null ? Sys.TakeGpuPasses(Ref()) : [];
-    }
+    public static List<GpuPass> TakeGpuPasses() => Ref() is { } app ? Sys.TakeGpuPasses(app) : [];
 }

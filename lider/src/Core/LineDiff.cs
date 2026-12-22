@@ -13,9 +13,7 @@ static class LineDiff
     {
         var n = before.Count;
         var m = after.Count;
-        var map = Lists.Repeat(0, m);
-        for (var i = 0; i < m; i++)
-            map[i] = -1;
+        var map = Lists.Repeat(-1, m);
         var head = 0;
         while (head < n && head < m && before[head] == after[head])
         {

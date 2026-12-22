@@ -24,25 +24,13 @@ class SearchView
     // Declares the texture and redraws if the content changed (call outside the pass to the display)
     public void Prepare(Search search, MonoText text)
     {
-        _ = batch.Ensure();
+        batch.Ensure();
         text.Glyphs.Ensure();
         texture = Assets.RenderTarget("lider_search", PxW * text.Density, PxH * text.Density, GfxPixelFormat.Rgba8);
         if (gap.Lapsed())
             drawn = "";
         rows = search.Results.Count + 1;
-        // TODO(tcs): a long text with values in it: is a list of its parts the best way to write it?
-        // TODO(tcs): give this list a name: [ … ] needs a place with a type
-        var key = [
-            search.Query,
-            "\n",
-            search.Prompt,
-            "\n",
-            $"{search.Selected}",
-            "\n",
-            $"{text.Version}",
-            "\n",
-            $"{text.Density}",
-        ].Join("");
+        var key = $"{search.Query}\n{search.Prompt}\n{search.Selected}\n{text.Version}\n{text.Density}\n";
         foreach (var item in search.Results)
             key = $"{key}{item.Text}{(item.Dirty ? " *" : "")}\t{item.Where}\n";
         if (texture == null || key == drawn)

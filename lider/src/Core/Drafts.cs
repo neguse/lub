@@ -29,7 +29,7 @@ class Drafts
     {
         if (!Document.Booted)
             Document.Boot(8, 16);
-        foreach (var e in Disk.ListDir(Dir))
+        foreach (var e in Io.ListDirectory(Dir) ?? [])
         {
             var path = w.PathOf(PathOf(e.Name));
             var draft = $"{Dir}/{e.Name}";
@@ -56,10 +56,8 @@ class Drafts
         if (since < WriteSeconds)
             return;
         since = 0;
-        foreach (var (key, value) in w.Docs.Pairs())
+        foreach (var (path, doc) in w.Docs.Pairs())
         {
-            var path = key;
-            var doc = value;
             if (doc.Dirty())
             {
                 if (w.Files.Contains(path) && (written.GetOrNull(path) is not { } revision || revision != doc.Revision))

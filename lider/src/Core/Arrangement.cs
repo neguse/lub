@@ -33,15 +33,14 @@ class Arrangement
     {
         var a = new Arrangement { Name = name };
         // The window placed in Space is also recorded in the order of the Screen it returns to
-        var spacedOrNull = w.InSpace;
+        var inSpace = w.InSpace;
         w.TakeFromSpace();
-        if (spacedOrNull is { } spaced)
-            a.Space = KeyOf(w, spaced);
+        if (inSpace is { } taken)
+            a.Space = KeyOf(w, taken);
         var home = w.Home ?? w.CodeScreen;
         foreach (var screen in w.Screens)
         {
             // Screens whose rule stacks from an edge (hints, search) show fixed content, so they are not recorded
-            // TODO(tcs): a question about the kind of a class: a union, an enum of kinds or a method of an interface
             if (screen.Layout is Stack)
                 continue;
             var spec = new ScreenSpec
@@ -64,8 +63,8 @@ class Arrangement
                 spec.Windows.Add(AllCode);
             a.Screens.Add(spec);
         }
-        if (spacedOrNull is { } s)
-            w.PutInSpace(s);
+        if (inSpace is { } apart)
+            w.PutInSpace(apart);
         return a;
     }
 
@@ -76,9 +75,8 @@ class Arrangement
         front.Clear();
         w.TakeFromSpace();
         List<Window> all = [];
-        // TODO(tcs): a question about the kind of a class: a union, an enum of kinds or a method of an interface
         foreach (var screen in w.Screens)
-            if (!(screen.Layout is Stack))
+            if (screen.Layout is not Stack)
                 foreach (var window in screen.Windows)
                     all.Add(window);
         List<Window> placed = [];
@@ -108,7 +106,6 @@ class Arrangement
                 {
                     home = screen;
                     afterAll = true;
-                    // TODO(tcs): a question about the kind of a class: a union, an enum of kinds or a method of an interface
                     foreach (var window in all)
                         if (!placed.Contains(window) && window.Content is Code && !named.Contains(KeyOf(w, window)))
                         {
@@ -160,31 +157,16 @@ class Arrangement
     // During Apply, per screen, how many windows have been placed from the front of the order
     Dictionary<Screen, int> front = [];
 
-    static Screen? ScreenNamed(Workspace w, string name)
-    {
-        foreach (var screen in w.Screens)
-            if (screen.Name == name)
-                return screen;
-        return null;
-    }
+    static Screen? ScreenNamed(Workspace w, string name) => w.Screens.FirstOrNull(screen => screen.Name == name);
 
     // Key that identifies a window ("" for content the arrangement does not identify)
-    public static string KeyOf(Workspace w, Window window)
+    public static string KeyOf(Workspace w, Window window) => window.Content switch
     {
-        if (window.Content is Code code)
-        {
-            List<string> paths = [];
-            foreach (var doc in code.Tabs)
-                paths.Add(w.Relative(doc.Path));
-            return $"code:{paths.Join("|")}";
-        }
-        if (window.Content is GameView view)
-            return view.Version == GameVersion.Saved ? "game:saved" : "game:draft";
-        // TODO(tcs): a question about the kind of a class: a union, an enum of kinds or a method of an interface
-        if (window.Content is Inspector)
-            return "inspector";
-        return "";
-    }
+        Code code => $"code:{code.Tabs.Select(doc => w.Relative(doc.Path)).Join("|")}",
+        GameView view => view.Version == GameVersion.Saved ? "game:saved" : "game:draft",
+        Inspector => "inspector",
+        Diff or Hints or Asset or Osk or Search => "",
+    };
 
     // Lines written to the file: "arrangement name", "space key" if a window is placed in Space, "screen name shape anchor x y z width height opacity rule" per screen, and "window key" per window
     public List<string> Lines()
@@ -205,20 +187,20 @@ class Arrangement
     public static List<Arrangement> Read(string text)
     {
         List<Arrangement> all = [];
-        Arrangement? aOrNull = null;
-        ScreenSpec? specOrNull = null;
+        Arrangement? arrangement = null;
+        ScreenSpec? screen = null;
         foreach (var line in text.SplitBy("\n"))
         {
             if (line.StartsWith("arrangement "))
             {
-                var aNow = new Arrangement { Name = line.Slice(12) };
-                aOrNull = aNow;
-                specOrNull = null;
-                all.Add(aNow);
+                var started = new Arrangement { Name = line.Slice(12) };
+                all.Add(started);
+                arrangement = started;
+                screen = null;
             }
-            else if (line.StartsWith("space ") && aOrNull is { } aNow2)
-                aNow2.Space = line.Slice(6);
-            else if (line.StartsWith("screen ") && aOrNull is { } a)
+            else if (line.StartsWith("space ") && arrangement is { } spaced)
+                spaced.Space = line.Slice(6);
+            else if (line.StartsWith("screen ") && arrangement is { } a)
             {
                 var f = line.SplitBy(" ");
                 if (f.Count < 11)
@@ -232,14 +214,14 @@ class Arrangement
                     Size = new Vec2(Number(f[7]), Number(f[8])),
                     Opacity = Number(f[9]),
                 };
-                specOrNull = spec;
                 var layout = f[10];
                 for (var i = 11; i < f.Count; i++)
                     layout = $"{layout} {f[i]}";
                 spec.Layout = layout;
                 a.Screens.Add(spec);
+                screen = spec;
             }
-            else if (line.StartsWith("window ") && specOrNull is { } s)
+            else if (line.StartsWith("window ") && screen is { } s)
                 s.Windows.Add(line.Slice(7));
         }
         return all;
@@ -248,70 +230,5 @@ class Arrangement
     static float Number(string s)
     {
         return s.ToFloatOrNull() ?? 0;
-    }
-}
-
-// Rules and their notation (a name and values, like "MainStack 0.5")
-static class Layouts
-{
-    public static string Describe(ILayout layout)
-    {
-        // TODO(tcs): a question about the kind of a class: a union, an enum of kinds or a method of an interface
-        if (layout is Strip)
-            return "Strip";
-        if (layout is Even even)
-            return even.Rows ? "Even rows" : "Even";
-        if (layout is MainStack main)
-            return $"MainStack mains={main.Mains}{(main.Widths.Count > 0 ? $" widths={Numbers(main.Widths)}" : "")}{(main.Heights.Count > 0 ? $" heights={Numbers(main.Heights)}" : "")}";
-        if (layout is Stack stack)
-            return $"Stack {stack.AlignX} {(stack.FromTop ? "top" : "bottom")} {stack.Margin}";
-        return "Full";
-    }
-
-    static string Numbers(List<float> values)
-    {
-        List<string> parts = [];
-        foreach (var v in values)
-            parts.Add($"{v}");
-        return parts.Join(",");
-    }
-
-    static List<float> ParseNumbers(string text)
-    {
-        List<float> values = [];
-        foreach (var part in text.SplitBy(","))
-            if (part.ToFloatOrNull() is { } v)
-                values.Add(v);
-        return values;
-    }
-
-    public static ILayout Parse(string text)
-    {
-        var f = text.SplitBy(" ");
-        if (f[0] == "Strip")
-            return new Strip { };
-        if (f[0] == "Even")
-            return new Even { Rows = f.Count > 1 && f[1] == "rows" };
-        if (f[0] == "MainStack")
-        {
-            var main = new MainStack { };
-            for (var i = 1; i < f.Count; i++)
-            {
-                var pair = f[i].SplitBy("=");
-                // A number without a name is the width ratio for the first window (the old notation)
-                if (pair.Count == 1 && f[i].ToFloatOrNull() is { } ratio && ratio > 0 && ratio < 1)
-                    main.Widths = [ratio, 1 - ratio];
-                else if (pair.Count == 2 && pair[0] == "mains" && pair[1].ToIntOrNull() is { } mains)
-                    main.Mains = mains;
-                else if (pair.Count == 2 && pair[0] == "widths")
-                    main.Widths = ParseNumbers(pair[1]);
-                else if (pair.Count == 2 && pair[0] == "heights")
-                    main.Heights = ParseNumbers(pair[1]);
-            }
-            return main;
-        }
-        if (f[0] == "Stack" && f.Count > 3)
-            return new Stack { AlignX = f[1].ToFloatOrNull() ?? 1, FromTop = f[2] == "top", Margin = f[3].ToFloatOrNull() ?? 0.03f };
-        return new Full { };
     }
 }

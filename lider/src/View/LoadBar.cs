@@ -8,7 +8,7 @@ namespace LiderCore;
 static class LoadBar
 {
     // Width of the number column (characters)
-    public const int Cells = 6;
+    public const int Columns = 6;
 
     // Paints a bar for the value size within width w from x, growing from the right edge to the left.
     // Bars below 15% of the largest value are not drawn (only a thin line would remain next to the number, and the digits would look misaligned)

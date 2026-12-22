@@ -2356,8 +2356,7 @@ class Lider : IGame
     {
         viewportW = sw;
         viewportH = sh;
-        flatViewVp = Camera3d.Vp(new Camera3dOpts
-        {
+        flatViewVp = Camera3d.Vp(new Camera3dOptions {
             Eye = new Vec3(0, 0, 0),
             Target = new Vec3(0, 0, 1),
             Fov = Space.FlatFov,
@@ -2368,8 +2367,7 @@ class Lider : IGame
         viewVp = flatViewVp;
         headToWorld = Mat4.Identity;
         if (!cameraSet)
-            lastVp = Camera3d.Vp(new Camera3dOpts
-            {
+            lastVp = Camera3d.Vp(new Camera3dOptions {
                 Eye = new Vec3(0, 0, 0),
                 Target = new Vec3(0, 0, 1),
                 Fov = fov,
@@ -3241,8 +3239,7 @@ class Lider : IGame
             // The panel title sits above the body, so align the middle of the height including the title (height TitleH / 2 on the surface) with the middle of the area
             slide = slide with { M12 = ((viewportH * 0.5f - AreaY - AreaH * 0.5f) / pxPerM - AreaCenterY() - w.CodeScreen.Position.Y) / depth };
         }
-        lastVp = Camera3d.Vp(new Camera3dOpts
-        {
+        lastVp = Camera3d.Vp(new Camera3dOptions {
             Eye = new Vec3(0, 0, 0),
             Target = new Vec3(0, 0, 1),
             Fov = fov,
@@ -3424,6 +3421,7 @@ class Lider : IGame
         var o = left.Orientation;
         var pos = new Vec3((left.Position.X + right.Position.X) * 0.5f, (left.Position.Y + right.Position.Y) * 0.5f,
             (left.Position.Z + right.Position.Z) * 0.5f);
+        // TODO(tcs): ToLocal gives a Mat4: M03, M13 and M23 are the place
         var m = anchor.ToLocal();
         List<float> values = [];
         for (var i = 0; i < 16; i++)
@@ -3824,6 +3822,7 @@ class Lider : IGame
     // Turns a point and direction in the XR LOCAL space into a ray in lider's space
     Ray FromLocal(Vec3 pos, Vec3 dir)
     {
+        // TODO(tcs): ToLocal gives a Mat4: M03, M13 and M23 are the place
         var m = anchor.ToLocal();
         List<float> values = [];
         for (var i = 0; i < 16; i++)
@@ -3837,6 +3836,7 @@ class Lider : IGame
 
     void DrawEye(Workspace w, XrView view)
     {
+        // TODO(tcs): var eyeVp = anchor.ViewProjection(view); gives a Mat4
         anchor.ViewProjection(view, eyeVp);
         // Screens fixed to the view are drawn in head coordinates
         viewVp = Space.FromXr(eyeVp) * headToWorld;

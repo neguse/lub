@@ -25,7 +25,7 @@ class OskView
             drawn = "";
         var density = text.Density;
         osk.Picture = Assets.RenderTarget("lider_osk_tex", PxW * density, PxH(osk) * density, GfxPixelFormat.Rgba8);
-        _ = batch.Ensure();
+        batch.Ensure();
         text.Glyphs.Ensure();
         var state = $"{osk.Mods} {osk.HoverRow[0]} {osk.HoverAt[0]} {osk.HoverRow[1]} {osk.HoverAt[1]} {density} {text.Version}";
         if (osk.Picture == null || state == drawn)

@@ -55,8 +55,8 @@ class TraceLog
     List<string> names = [];
     // Keys already read (the same key arrives every frame, so it is read only the first time)
     Dictionary<string, TraceSite> sites = [];
-    // Sites of values already read (null for an unreadable site)
-    Dictionary<string, TracedValue?> valueSites = [];
+    // Sites of values already read (the value of an unreadable site belongs to no file)
+    Dictionary<string, TracedValue> valueSites = [];
     // lider path → trace path (the same file if the endings match, even when written differently)
     Dictionary<string, string> alias = [];
 
@@ -81,14 +81,8 @@ class TraceLog
 
     public void Value(string site, string text)
     {
-        var vOrNull = valueSites.GetOrNull(site);
-        if (vOrNull == null)
-        {
-            vOrNull = ReadValue(site);
-            valueSites[site] = vOrNull;
-        }
-        if (vOrNull is not { } v)
-            return;
+        var v = valueSites.GetOrNull(site) ?? ReadValue(site);
+        valueSites[site] = v;
         if (v.At == 0)
             v.Since = Frame;
         else if (v.Text != text)
@@ -109,46 +103,30 @@ class TraceLog
     }
 
     // Reads "file:line:col:target" (the target contains no ':')
-    TracedValue? ReadValue(string site)
+    TracedValue ReadValue(string site)
     {
-        var c3 = LastColon(site);
-        if (c3 <= 0)
-            return null;
-        var rest = site.Slice(0, c3);
-        var c2 = LastColon(rest);
-        if (c2 <= 0 || rest.Slice(c2 + 1).ToIntOrNull() is not { } col)
-            return null;
-        var place = Read(rest.Slice(0, c2));
-        if (place.File is not { } file)
-            return null;
-        var v = new TracedValue { };
-        v.Line = place.Line;
-        v.Col = col;
-        v.Label = site.Slice(c3 + 1);
-        var listOrNull = file.Values.GetOrNull(v.Line);
-        if (listOrNull == null)
-        {
-            List<TracedValue> listNow = [];
-            listOrNull = listNow;
-            file.Values[v.Line] = listNow;
-        }
-        var list = listOrNull ?? throw new Exception("no list");
-        list.Add(v);
-        // TODO(tcs): there is no Sort any more: a loop, or Where, Select, OrderBy
-        list.Sort((a, b) => a.Col - b.Col);
+        var target = LastColon(site);
+        var place = site.Slice(0, Math.Max(0, target));
+        var column = LastColon(place);
+        if (column <= 0 || place.Slice(column + 1).ToIntOrNull() is not { } col)
+            return new TracedValue { };
+        var line = Read(place.Slice(0, column));
+        var v = new TracedValue { Line = line.Line, Col = col, Label = site.Slice(target + 1) };
+        if (line.File is not { } file)
+            return v;
+        var list = file.Values.GetOrNull(v.Line) ?? [];
+        file.Values[v.Line] = list;
+        var at = 0;
+        while (at < list.Count && list[at].Col <= col)
+            at++;
+        list.Insert(at, v);
         return v;
     }
 
     public void Hit(string key)
     {
-        var siteOrNull = sites.GetOrNull(key);
-        if (siteOrNull == null)
-        {
-            var s = Read(key);
-            siteOrNull = s;
-            sites[key] = s;
-        }
-        var site = siteOrNull ?? throw new Exception("no site");
+        var site = sites.GetOrNull(key) ?? Read(key);
+        sites[key] = site;
         if (site.File is not { } file)
             return;
         file.Lines[site.Line] = Frame;
@@ -157,48 +135,28 @@ class TraceLog
 
     TraceSite Read(string key)
     {
-        var site = new TraceSite { };
         var colon = LastColon(key);
         if (colon <= 0 || key.Slice(colon + 1).ToIntOrNull() is not { } line)
-            return site;
+            return new TraceSite { };
         var name = key.Slice(0, colon);
-        var fileOrNull = files.GetOrNull(name);
-        if (fileOrNull == null)
+        if (!files.ContainsKey(name))
         {
-            var file = new TracedFile { };
-            fileOrNull = file;
-            files[name] = file;
+            files[name] = new TracedFile { };
             names.Add(name);
             // When a new file arrives, retries the lookups that were not found
             alias = [];
         }
-        site.File = fileOrNull;
-        site.Line = line;
-        return site;
+        return new TraceSite { File = files[name], Line = line };
     }
 
-    public static int LastColon(string s)
-    {
-        var at = -1;
-        for (var i = 0; i < s.ByteCount(); i++)
-            if (s.ByteAt(i) == ':')
-                at = i;
-        return at;
-    }
+    // Position of the last : (-1 if there is none)
+    public static int LastColon(string s) => s.LastIndexOrNull(":") ?? -1;
 
     TracedFile? Find(string path)
     {
-        var nameOrNull = alias.GetOrNull(path);
-        if (nameOrNull == null)
-        {
-            var n = Match(path, names) ?? "";
-            nameOrNull = n;
-            alias[path] = n;
-        }
-        var name = nameOrNull ?? throw new Exception("no name");
-        if (name == "")
-            return null;
-        return files[name];
+        var name = alias.GetOrNull(path) ?? Match(path, names) ?? "";
+        alias[path] = name;
+        return files.GetOrNull(name);
     }
 
     // Whether one matches the tail of the other at a '/' boundary
@@ -255,7 +213,7 @@ class TraceLog
     // Executed lines of the file at path → last frame passed (null if there is no record)
     public Dictionary<int, int>? LinesOf(string path)
     {
-        return Find(path) is { } found ? found.Lines : null;
+        return Find(path) is { } file ? file.Lines : null;
     }
 
     // Values assigned to the targets on line line within Fade frames (in column order)

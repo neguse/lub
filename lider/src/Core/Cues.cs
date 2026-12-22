@@ -27,9 +27,9 @@ static class Cues
     static readonly Dictionary<string, float> wavePeaks = [];
     // Per sound name, the largest peak amplitude played
     public static readonly Dictionary<string, float> Peaks = [];
-    static readonly Dictionary<string, int> handles = [];
-    static int seed = 54321;
-    // Bump when the waveforms change (lub does not reload a sound with the same key and version even when the VM is recreated)
+    static readonly Dictionary<string, SoundRef> handles = [];
+    static Random random = new Random { Seed = 54321 };
+    // Bump when the waveforms change (lub does not reload a sound with the same key and version, even when lider starts over)
     const int WaveVersion = 2;
 
     // Called every frame while lider is shown (sounds are discarded when the declaration lapses)
@@ -40,8 +40,7 @@ static class Cues
         foreach (var (key, value) in waves.Pairs())
         {
             // With the same version the waveform is not read. If it was discarded, it is passed again
-            var snd = Audio.KeepSound($"lider_cue_{key}", WaveVersion) ?? Audio.UseSound($"lider_cue_{key}", value, 1, Rate, WaveVersion);
-            handles[key] = snd.Value;
+            handles[key] = Audio.KeepSound($"lider_cue_{key}", WaveVersion) ?? Audio.UseSound($"lider_cue_{key}", value, 1, Rate, WaveVersion);
         }
     }
 
@@ -52,18 +51,14 @@ static class Cues
         Last = name;
         if (handles.GetOrNull(name) is not { } snd)
             return;
-        Audio.Play(snd, volume: volume * Loudest, pitch: pitch);
+        _ = Audio.Play(snd, volume: volume * Loudest, pitch: pitch);
         var peak = wavePeaks[name] * volume * Loudest;
         if (Peaks.GetOrNull(name) is not { } loudest || peak > loudest)
             Peaks[name] = peak;
     }
 
     // Pseudo-random number from 0 to 1
-    public static float Random()
-    {
-        seed = seed * 1664525 + 1013904223;
-        return (float)((seed >> 8) & 0xffff) / 65535.0f;
-    }
+    public static float Random() => random.NextSingle();
 
     static void Build()
     {
@@ -72,11 +67,10 @@ static class Cues
         waves[Land] = Wave(0.26f, t => (Math.Sin(t * 5530) + 0.6f * Math.Sin(t * 8290)) * Math.Exp(-t * 15) * 0.6f
             + (t < 0.012f ? (Random() * 2 - 1) * 0.8f : 0));
         waves[Error] = Wave(0.17f, t => (t < 0.06f || (t > 0.09f && t < 0.15f) ? (Math.Sin(t * 820) > 0 ? 0.7f : -0.7f) : 0) * Math.Exp(-t * 6));
-        waves[Fixed] = Wave(0.62f, Fanfare);
+        waves[Fixed] = Wave(0.62f, t => Fanfare(t));
         waves[Move] = Wave(0.07f, t => Math.Sin(t * t * 19000 + t * 3100) * Math.Exp(-t * 45));
-        foreach (var (key, value) in waves.Pairs())
+        foreach (var (key, data) in waves.Pairs())
         {
-            var data = value;
             var peak = 0.0f;
             foreach (var v in data)
                 peak = Math.Max(peak, Math.Abs(v));

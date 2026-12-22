@@ -1,5 +1,6 @@
 // Incremental fuzzy search that looks up files, declarations and commands in one field.
-// Commands (CommandTable) are looked up by name and run when confirmed. Starting with ">" lists only commands.
+// Commands are looked up by name. Starting with ">" lists only commands.
+// What was chosen among the commands, and what was typed when the field asks for something (Question), waits in TakeAnswer for lider to act on.
 // Selecting a candidate with up/down shows that location in a window (opening one temporarily if there is none). Return confirms, and Escape goes back to where it was before opening.
 // On confirm, the location at the time of opening is kept in the Workspace history (Ctrl+- goes back).
 using Lub;
@@ -9,7 +10,7 @@ namespace LiderCore;
 
 class SearchItem
 {
-    // Text to match (the path from Root for files, Outer.Member for declarations)
+    // Text to match (the path from Root for files, Type.Member for declarations)
     public string Text = "";
     public string Path = "";
     // Declaration line (from 0). -1 for files
@@ -22,9 +23,34 @@ class SearchItem
     public bool Asset = false;
     // A file with unsaved edits
     public bool Dirty = false;
-    // Name of the command run on confirm (CommandTable; empty if not a command)
+    // Name of the command (empty if not a command)
     public string Command = "";
 }
+
+// A command that can be looked up: its name, and what it does
+record struct ListedCommand(string Name, string Label);
+
+// What the field asks for other than a place to go to
+enum AskedName
+{
+    // The command that gets a key
+    KeyedCommand,
+    Arrangement,
+    State,
+}
+
+// A new value for what is at Path
+record struct AskedValue(string Path);
+
+union Question(AskedName, AskedValue);
+
+// A command was chosen, to be run
+record struct ChosenCommand(string Name);
+
+// What was typed or chosen for a question
+record struct Reply(Question Question, string Text);
+
+union Answer(ChosenCommand, Reply);
 
 // Declarations of one file and the version when it was read
 class ScannedFile
@@ -39,39 +65,37 @@ class ScannedFile
 }
 
 // As content, the search board (drawn by SearchView; it has no picture to copy to the display)
-class Search : IContent
+class Search
 {
     // Window showing the search (focus is put on it while shown; set by whoever places it; if none, focus does not move)
     public Window? Window = null;
     // The non-Code window that had focus before the search was shown
     Window? focusFrom = null;
 
-    public TextureRef? Texture()
-    {
-        return null;
-    }
-
     // When the field is shown as a specific prompt (asking for text, or asking to choose a command), a description of what to enter (empty otherwise)
     public string Prompt = "";
-    Action<string>? asked = null;
+    Question? question = null;
+    Answer? answer = null;
+    // The commands to look up (Lider sets them)
+    public List<ListedCommand> Commands = [];
 
-    // Shows the field as a text prompt. On Return, passes the typed text (trimmed; not called if empty) to done
-    public void Ask(Workspace w, string prompt, Action<string> done)
+    // Shows the field as a prompt for the question. A command is chosen from the list, anything else is typed
+    public void Ask(Workspace w, string prompt, Question asked)
     {
-        Open(w);
+        Open(w, IsChosen(asked) ? ">" : "");
         Prompt = prompt;
-        asked = done;
-        Results.Clear();
+        question = asked;
+        Filter(w);
     }
 
-    Action<string>? picked = null;
+    static bool IsChosen(Question asked) => asked is AskedName name && name == AskedName.KeyedCommand;
 
-    // Shows the field as a command prompt. The chosen command is not run; its name is passed to done
-    public void Pick(Workspace w, string prompt, Action<string> done)
+    // What was chosen or typed since the last call (null if nothing)
+    public Answer? TakeAnswer()
     {
-        Open(w, ">");
-        Prompt = prompt;
-        picked = done;
+        var taken = answer;
+        answer = null;
+        return taken;
     }
 
     public const int MaxResults = 10;
@@ -130,8 +154,7 @@ class Search : IContent
 
     static bool IsWordChar(int c)
     {
-        // TODO(tcs): there is no char: compare the number of the character, or keep a text of those that count
-        return char.IsLetterOrDigit((char)c) || c == '_';
+        return Lexer.IsNameByte(c);
     }
 
     // Declarations of the file at path (empty if not read)
@@ -150,13 +173,12 @@ class Search : IContent
         return name;
     }
 
-    // Declarations of a name (Inner of Outer.Inner also matches). Called every frame, so no string is created per declaration
+    // Declarations of a name (Member of Type.Member also matches). Called every frame, so no string is created per declaration
     public SearchItem? Find(string name)
     {
         var n = name.ByteCount();
-        // Values creates a List of the values, so the dictionary is iterated directly
-        foreach (var (key, value) in scanned.Pairs())
-            foreach (var item in value.Items)
+        foreach (var (_, file) in scanned.Pairs())
+            foreach (var item in file.Items)
             {
                 if (item.Text == name)
                     return item;
@@ -195,8 +217,8 @@ class Search : IContent
         Shown = true;
         Query = query;
         Prompt = "";
-        asked = null;
-        picked = null;
+        question = null;
+        answer = null;
         jumpWord = null;
         from = w.Here();
         Selected = 0;
@@ -242,17 +264,17 @@ class Search : IContent
     void TryJump(Workspace w, string word)
     {
         jumpWord = null;
-        SearchItem? foundOrNull = null;
+        SearchItem? only = null;
         foreach (var path in w.Files)
             if (scanned.GetOrNull(path) is { } file)
                 foreach (var item in file.Items)
                     if (item.Text == word || item.Text.EndsWith($".{word}"))
                     {
-                        if (foundOrNull != null)
+                        if (only != null)
                             return;
-                        foundOrNull = item;
+                        only = item;
                     }
-        if (foundOrNull is not { } found)
+        if (only is not { } found)
             return;
         Preview(w, found);
         Finish(w);
@@ -260,14 +282,8 @@ class Search : IContent
 
     bool Scan(Workspace w, string path)
     {
-        var fileOrNull = scanned.GetOrNull(path);
-        if (fileOrNull == null)
-        {
-            var f = new ScannedFile { };
-            fileOrNull = f;
-            scanned[path] = f;
-        }
-        var file = fileOrNull ?? throw new Exception("no file");
+        var file = scanned.GetOrNull(path) ?? new ScannedFile { };
+        scanned[path] = file;
         List<string> lines = [];
         if (w.Docs.GetOrNull(path) is { } doc)
         {
@@ -286,12 +302,12 @@ class Search : IContent
         }
         else
         {
-            var file2 = Io.LoadText(path);
-            if (file2.Status == IoStatus.Pending)
+            var loaded = Io.LoadText(path);
+            if (loaded.Status == IoStatus.Pending)
                 pending = true;
-            if (file2.Status != IoStatus.Ready || file2.Text is not { } text || file2.Version == file.Version)
+            if (loaded.Status != IoStatus.Ready || loaded.Text is not { } text || loaded.Version == file.Version)
                 return false;
-            file.Version = file2.Version;
+            file.Version = loaded.Version;
             lines = TextBuffer.Lines(text);
         }
         file.Items.Clear();
@@ -306,7 +322,7 @@ class Search : IContent
     {
         List<int> scores = [];
         Results.Clear();
-        if (asked != null)
+        if (question is { } q && !IsChosen(q))
             return;
         // Starting with ">" lists only commands
         if (Query.StartsWith(">"))
@@ -348,20 +364,13 @@ class Search : IContent
 
     static bool IsTypeName(string name)
     {
-        // TODO(tcs): there is no char: compare the number of the character with '0' and '9'
-        if (name == "" || char.IsDigit((char)name.ByteAt(0)))
-            return false;
-        var u = name;
-        for (var i = 0; i < u.ByteCount(); i++)
-            if (u.ByteAt(i) >= 128 || !IsWordChar(u.ByteAt(i)))
-                return false;
-        return true;
+        return name != "" && !Lexer.IsDigit(name.ByteAt(0)) && Lexer.NameEnd(name, 0) == name.ByteCount();
     }
 
     // Looks up commands by name. Shows what each does and its assigned keys on the right
     void RankCommands(string query, List<int> scores)
     {
-        foreach (var command in CommandTable.All)
+        foreach (var command in Commands)
         {
             var stroke = Keymap.ShownOf(command.Name);
             Rank(new SearchItem { Text = command.Name, Where = $"{command.Label}{(stroke != "" ? $"  [{stroke}]" : "")}", Command = command.Name }, scores, query);
@@ -410,8 +419,7 @@ class Search : IContent
     {
         if (Query == "")
             return;
-        // No need to delete a whole UTF-8 character (only ASCII can be typed)
-        Query = Query.Slice(0, Query.ByteCount() - 1);
+        Query = Query.Slice(0, Query.PreviousAt(Query.ByteCount()));
         Selected = 0;
         Filter(w);
     }
@@ -428,12 +436,12 @@ class Search : IContent
     // Moves to the selected candidate and closes
     public void Commit(Workspace w)
     {
-        if (asked is { } done)
+        if (question is { } q && !IsChosen(q))
         {
             var typed = Query.Trim();
             Cancel(w);
             if (typed != "")
-                done(typed);
+                answer = new Reply(q, typed);
             return;
         }
         if (Results.Count == 0)
@@ -444,13 +452,9 @@ class Search : IContent
         var item = Results[Selected];
         if (item.Command != "")
         {
-            // Goes back to where it was before the search opened, then runs the command (passes the name instead if a command is being chosen)
-            var pick = picked;
+            // Goes back to where it was before the search opened
             Cancel(w);
-            if (pick != null)
-                pick(item.Command);
-            else
-                _ = CommandTable.Run(item.Command);
+            answer = question is { } asked ? new Reply(asked, item.Command) : new ChosenCommand(item.Command);
             return;
         }
         if (item.Create)
@@ -522,8 +526,7 @@ class Search : IContent
         }
         if (opened is { } openedNow)
         {
-            if (w.WindowOf(openedNow) is { } window)
-                w.CloseTab(window, window.Code().Tabs.IndexOrNull(item => item == openedNow) ?? -1);
+            w.CloseTabOf(openedNow);
             opened = null;
             Restore(w);
         }

@@ -30,14 +30,25 @@ class MonoText
             Density = density,
             Glyphs = glyphs,
             // Width of digits (digits are usually uniform even in a non-monospace font)
-        CellW = glyphs.Width("0") / density,
+            CellW = glyphs.Width("0") / density,
             // Line height is rounded to an integer number of logical px, independent of density (if the font's line height is fractional, line bands do not land on pixel boundaries and changed lines alone cannot be redrawn)
-        LineH = Math.Round(glyphs.LineHeight / density),
+            LineH = Math.Round(glyphs.LineHeight / density),
         };
         // Printable ASCII is put in the atlas up front (so typed letters, digits, and symbols do not cause every drawn texture to be redrawn)
         for (var cp = 33; cp < 127; cp++)
             monoText.seen[cp] = glyphs.GlyphAdvance(cp) / density;
         return monoText;
+    }
+
+    // Advance width of a character in the font. Asking for one that was never drawn counts as its first drawing
+    float Advance(int cp)
+    {
+        if (seen.GetOrNull(cp) is { } known)
+            return known;
+        var width = Glyphs.GlyphAdvance(cp) / Density;
+        seen[cp] = width;
+        Version++;
+        return width;
     }
 
     // Snap to the pixel grid (so glyph bitmaps are not blurred by linear interpolation)
@@ -47,7 +58,7 @@ class MonoText
     }
 
     // (x, y) is the top left of the line.
-    // Places one character (codepoint) in the middle of 2 columns if full-width, otherwise of 1 column (Utf8.CellWidth).
+    // Places one character (codepoint) in the middle of 2 columns if full-width, otherwise of 1 column (Cells.OfCode).
     // Characters whose column's left edge is left of minX or whose right edge is right of maxX are not drawn (clipping)
     public void Draw(SpriteBatch batch, string s, float x, float y, Color color, float minX = -1e9f, float maxX = 1e9f)
     {
@@ -62,35 +73,20 @@ class MonoText
             var cells = 1;
             if (cp >= 128)
             {
-                n = Utf8.RuneBytes(s.ByteAt(at));
+                n = s.NextAt(at) - at;
                 cp = s.CodeAt(at);
                 cells = Cells.OfCode(cp);
             }
             var left = x + cell * CellW;
             if (cp != ' ' && left >= minX && left + cells * CellW <= maxX)
             {
-                var wOrNull = seen.GetOrNull(cp);
-                if (wOrNull == null)
-                {
-                    var wNow = Glyphs.GlyphAdvance(cp) / Density;
-                    wOrNull = wNow;
-                    seen[cp] = wNow;
-                    Version++;
-                }
-                var w = wOrNull ?? throw new Exception("no w");
-                var gx = left + (cells * CellW - w) * 0.5f;
+                var gx = left + (cells * CellW - Advance(cp)) * 0.5f;
                 if (Density == 1)
                     _ = Glyphs.DrawGlyph(batch, cp, gx, baseline, color);
                 else
                 {
-                    var oneOrNull = chars.GetOrNull(cp);
-                    if (oneOrNull == null)
-                    {
-                        var oneNow = s.Slice(at, n);
-                        oneOrNull = oneNow;
-                        chars[cp] = oneNow;
-                    }
-                    var one = oneOrNull ?? throw new Exception("no one");
+                    var one = chars.GetOrNull(cp) ?? s.Slice(at, n);
+                    chars[cp] = one;
                     Glyphs.Draw(batch, one, Snap(gx), Snap(baseline), color, 1.0f / Density);
                 }
             }

@@ -1,12 +1,12 @@
-// Picks up the names and lines of declarations (types, methods, constructors, properties, fields) from C# source.
-// It only looks at syntax, so it does not check types. It does not read inside strings and comments, and skips method bodies and initializers.
-// Enum members, operators and indexers are not picked up.
+// Picks up the names and lines of declarations (types, methods, fields) from TinyC# source.
+// It only looks at syntax, so it does not check types. It skips method bodies and initial values.
+// The cases of an enum or a union and operators are not picked up.
 
 namespace LiderCore;
 
 class Declaration
 {
-    // "Outer.Inner.Member" (namespace not included)
+    // "Type.Member", or "Type" (namespace not included)
     public string Name = "";
     // From 0
     public int Line = 0;
@@ -14,307 +14,177 @@ class Declaration
     public bool Const = false;
     // A type declaration
     public bool IsType = false;
-    // A declaration with statements (method, constructor, property with a body)
+    // A declaration with statements (a method)
     public bool IsCode = false;
+    // A field that every object of the type has (not static), and its initial value ("" without one)
+    public bool IsField = false;
+    public string Value = "";
 }
+
+// A token of a list of lines that is neither a space nor a comment
+record struct SourceWord(TokenKind Kind, string Text, int Line);
 
 static class Declarations
 {
-    static readonly List<string> typeWords = ["class", "struct", "interface", "enum", "record"];
-    static readonly List<string> skipWords = ["using", "namespace", "extern", "global"];
-    // List cannot hold null, so this marks a '{' that is not a type
-    const string Body = "{";
+    static readonly List<string> typeWords = ["class", "record", "union", "enum", "interface"];
 
     public static List<Declaration> Scan(List<string> lines)
     {
         List<Declaration> found = [];
-        var s = lines.Join("\n");
-        // Type name for each open '{' ("" for a namespace, Body for bodies and initializers)
-        List<string> stack = [];
-        var head = "";
-        // Whether head is still only whitespace (calling Trim every time stalls on every keystroke in long files)
-        var headEmpty = true;
-        var headLine = 0;
-        var line = 0;
-        var parens = 0;
-        // After '=' (skip to ';')
-        var skipping = false;
-        for (var i = 0; i < s.ByteCount(); i++)
+        var words = WordsOf(lines);
+        // The type whose members are being read ("" outside)
+        var type = "";
+        // The words of the declaration being read, up to its body or initial value. A ( ) is one "("
+        List<SourceWord> head = [];
+        var at = 0;
+        while (at < words.Count)
         {
-            var c = s.ByteAt(i);
-            if (c == '\n')
-                line++;
-            var next = i + 1 < s.ByteCount() ? s.ByteAt(i + 1) : '\0';
-            if (c == '/' && next == '/')
+            var text = words[at].Text;
+            if (text == "{" || text == ";" || text == "=")
             {
-                while (i + 1 < s.ByteCount() && s.ByteAt(i + 1) != '\n')
-                    i++;
-                continue;
-            }
-            if (c == '/' && next == '*')
-            {
-                i += 2;
-                while (i + 1 < s.ByteCount() && !(s.ByteAt(i) == '*' && s.ByteAt(i + 1) == '/'))
+                var name = type == "" ? TypeName(head) : null;
+                if (name is { } n)
+                    found.Add(new Declaration { Name = n, Line = head[0].Line, IsType = true });
+                else if (type != "")
+                    AddMember(found, type, head);
+                if (text == "=")
                 {
-                    if (s.ByteAt(i) == '\n')
-                        line++;
-                    i++;
+                    var end = StatementEnd(words, at);
+                    if (found.Count > 0 && found[found.Count - 1].IsField && found[found.Count - 1].Value == "")
+                        found[found.Count - 1].Value = words.Skip(at + 1).Take(end - at - 1).Select(word => word.Text).Join(" ");
+                    at = end;
                 }
-                i++;
-                continue;
-            }
-            if (c == '"')
-            {
-                var close = SkipString(s, i);
-                for (var j = i; j < close && j < s.ByteCount(); j++)
-                    if (s.ByteAt(j) == '\n')
-                        line++;
-                i = close;
-                continue;
-            }
-            if (c == '\'')
-            {
-                // Up to the closing ' (it can be long, like '\u0041')
-                i++;
-                while (i < s.ByteCount() && s.ByteAt(i) != '\'' && s.ByteAt(i) != '\n')
-                    i += s.ByteAt(i) == '\\' ? 2 : 1;
-                continue;
-            }
-            if (c == '#' && headEmpty)
-            {
-                while (i + 1 < s.ByteCount() && s.ByteAt(i + 1) != '\n')
-                    i++;
-                continue;
-            }
-            var inBody = stack.Count > 0 && stack[stack.Count - 1] == Body;
-            if (c == '{')
-            {
-                if (inBody || skipping)
+                else if (text == "{" && name is { } opened && !head.Any(word => word.Text == "enum"))
                 {
-                    stack.Add(Body);
-                    continue;
+                    type = opened;
+                    at++;
                 }
-                if (TypeName(head) is { } type)
-                {
-                    Add(found, stack, type, headLine);
-                    found[found.Count - 1].IsType = true;
-                    stack.Add(($" {head} ").Contains(" enum ") ? Body : type);
-                }
-                else if (FirstWord(head) == "namespace")
-                    stack.Add("");
                 else
-                {
-                    Member(found, stack, head, headLine, true);
-                    stack.Add(Body);
-                }
-                head = "";
-                headEmpty = true;
-                parens = 0;
-                continue;
+                    at = text == "{" ? BlockEnd(words, at) : at + 1;
+                head = [];
             }
-            if (c == '}')
+            else if (text == "}")
             {
-                if (stack.Count > 0)
-                    stack.RemoveAt(stack.Count - 1);
-                if (!skipping)
-                {
-                    head = "";
-                    headEmpty = true;
-                }
-                continue;
+                type = "";
+                head = [];
+                at++;
             }
-            if (inBody)
-                continue;
-            if (c == ';')
+            else
             {
-                if (!skipping)
-                {
-                    if (TypeName(head) is { } type)
-                    {
-                        Add(found, stack, type, headLine);
-                        found[found.Count - 1].IsType = true;
-                    }
-                    else
-                        Member(found, stack, head, headLine, false);
-                }
-                head = "";
-                headEmpty = true;
-                parens = 0;
-                skipping = false;
-                continue;
+                head.Add(words[at]);
+                at = text == "(" ? ParenthesesEnd(words, at) : at + 1;
             }
-            if (skipping)
-                continue;
-            if (c == '[' && parens == 0 && headEmpty)
-            {
-                var depth = 1;
-                while (i + 1 < s.ByteCount() && depth > 0)
-                {
-                    i++;
-                    if (s.ByteAt(i) == '[')
-                        depth++;
-                    else if (s.ByteAt(i) == ']')
-                        depth--;
-                    else if (s.ByteAt(i) == '\n')
-                        line++;
-                }
-                continue;
-            }
-            if (c == '(')
-                parens++;
-            else if (c == ')')
-                parens--;
-            else if (c == '=' && parens == 0 && next != '=')
-            {
-                Member(found, stack, head, headLine, false);
-                head = "";
-                headEmpty = true;
-                skipping = true;
-                continue;
-            }
-            if (headEmpty && c != ' ' && c != '\n' && c != '\r' && c != '\t')
-            {
-                headLine = line;
-                headEmpty = false;
-            }
-            // Appends byte by byte (a UTF-8 character becomes whole again once its following bytes are appended)
-            head = $"{head}{(c == '\n' ? " " : s.Slice(i, 1))}";
         }
         return found;
     }
 
-    // Position of the closing '"' of the string that starts with the '"' at s[at] (handles @ strings and """)
-    static int SkipString(string s, int at)
+    static List<SourceWord> WordsOf(List<string> lines)
     {
-        if (at + 2 < s.ByteCount() && s.ByteAt(at + 1) == '"' && s.ByteAt(at + 2) == '"')
+        List<SourceWord> words = [];
+        List<Token> tokens = [];
+        var state = LineState.Code;
+        for (var line = 0; line < lines.Count; line++)
         {
-            var i = at + 3;
-            while (i + 2 < s.ByteCount() && !(s.ByteAt(i) == '"' && s.ByteAt(i + 1) == '"' && s.ByteAt(i + 2) == '"'))
-                i++;
-            return i + 2;
+            tokens.Clear();
+            state = Lexer.Read(lines[line], state, tokens);
+            foreach (var token in tokens)
+                if (token.Kind != TokenKind.Space && token.Kind != TokenKind.Comment)
+                    words.Add(new SourceWord(token.Kind, token.Text, line));
         }
-        var verbatim = (at > 0 && s.ByteAt(at - 1) == '@') || (at > 1 && s.ByteAt(at - 2) == '@');
-        for (var i = at + 1; i < s.ByteCount(); i++)
-        {
-            var c = s.ByteAt(i);
-            if (c == '\n' && !verbatim)
-                return i - 1;
-            if (c == '\\' && !verbatim)
-                i++;
-            else if (c == '"')
-            {
-                if (verbatim && i + 1 < s.ByteCount() && s.ByteAt(i + 1) == '"')
-                    i++;
-                else
-                    return i;
-            }
-        }
-        return s.ByteCount();
+        return words;
     }
 
-    static bool IsWordChar(int c)
+    // The fields ("Type.Field") that both versions of a file have with another initial value
+    public static List<string> ChangedValues(List<string> before, List<string> after)
     {
-        // TODO(tcs): there is no char: compare the number of the character, or keep a text of those that count
-        return char.IsLetterOrDigit((char)c) || c == '_';
+        var old = Scan(before);
+        return Scan(after)
+            .Where(field => field.IsField && old.Any(o => o.IsField && o.Name == field.Name && o.Value != field.Value))
+            .Select(field => field.Name);
     }
 
-    static string FirstWord(string head)
+    // Index behind the } of the { at index at
+    static int BlockEnd(List<SourceWord> words, int at)
     {
-        var t = head.Trim();
-        var end = 0;
-        while (end < t.ByteCount() && IsWordChar(t.ByteAt(end)))
-            end++;
-        return t.Slice(0, end);
-    }
-
-    // If it is the header of a type declaration, the name of that type
-    static string? TypeName(string head)
-    {
-        var i = 0;
-        while (i < head.ByteCount())
-        {
-            if (head.ByteAt(i) == '(' || head.ByteAt(i) == '<')
-                return null;
-            if (!IsWordChar(head.ByteAt(i)))
-            {
-                i++;
-                continue;
-            }
-            var start = i;
-            while (i < head.ByteCount() && IsWordChar(head.ByteAt(i)))
-                i++;
-            var word = head.Slice(start, i - start);
-            if (!typeWords.Contains(word))
-                continue;
-            while (i < head.ByteCount() && !IsWordChar(head.ByteAt(i)))
-                i++;
-            start = i;
-            while (i < head.ByteCount() && IsWordChar(head.ByteAt(i)))
-                i++;
-            // record struct P, record class P
-            if (word == "record" && (head.Slice(start, i - start) == "struct" || head.Slice(start, i - start) == "class"))
-            {
-                while (i < head.ByteCount() && !IsWordChar(head.ByteAt(i)))
-                    i++;
-                start = i;
-                while (i < head.ByteCount() && IsWordChar(head.ByteAt(i)))
-                    i++;
-            }
-            return i > start ? head.Slice(start, i - start) : null;
-        }
-        return null;
-    }
-
-    // Reads the name from the header of a member inside a type (the name before '(' or the last name in the header)
-    static void Member(List<Declaration> found, List<string> stack, string head, int line, bool body)
-    {
-        if (skipWords.Contains(FirstWord(head)) || stack.Count == 0)
-            return;
-        // The parameter parentheses come after a tuple return type and before a constructor initializer (: base(...)) and where
-        var open = -1;
         var depth = 0;
-        for (var i = 0; i < head.ByteCount(); i++)
+        for (var i = at; i < words.Count; i++)
         {
-            if (head.ByteAt(i) == ':' && depth == 0 && open >= 0)
-                break;
-            if (depth == 0 && i + 7 <= head.ByteCount() && head.Slice(i, 7) == " where ")
-                break;
-            // TODO(tcs): take depth++ out of the expression
-            if (head.ByteAt(i) == '(' && depth++ == 0)
-                open = i;
-            else if (head.ByteAt(i) == ')')
+            if (words[i].Text == "{")
+                depth++;
+            else if (words[i].Text == "}")
                 depth--;
+            if (depth == 0)
+                return i + 1;
         }
-        var end = open >= 0 ? open : head.ByteCount();
-        while (end > 0 && (head.ByteAt(end - 1) == ' ' || head.ByteAt(end - 1) == '\t' || head.ByteAt(end - 1) == '\r'))
-            end--;
-        // Strips the <T> of a generic method
-        if (open >= 0 && end > 0 && head.ByteAt(end - 1) == '>')
-        {
-            while (end > 0 && head.ByteAt(end - 1) != '<')
-                end--;
-            end--;
-            while (end > 0 && head.ByteAt(end - 1) == ' ')
-                end--;
-        }
-        var start = end;
-        while (start > 0 && IsWordChar(head.ByteAt(start - 1)))
-            start--;
-        var name = head.Slice(start, end - start);
-        // TODO(tcs): there is no char: compare the number of the character with '0' and '9'
-        if (name == "" || char.IsDigit((char)name.ByteAt(0)) || name == "this" || name == "base" || name == "new" || head.Slice(0, start).Contains("operator"))
-            return;
-        Add(found, stack, name, line);
-        found[found.Count - 1].Const = ($" {head} ").Contains(" const ");
-        found[found.Count - 1].IsCode = open >= 0 || body;
+        return words.Count;
     }
 
-    static void Add(List<Declaration> found, List<string> stack, string name, int line)
+    // Index behind the ; that ends the statement of index at (at the } of the type if the ; is missing)
+    static int StatementEnd(List<SourceWord> words, int at)
     {
-        var full = name;
-        for (var i = stack.Count - 1; i >= 0; i--)
-            if (stack[i] != Body && stack[i] != "")
-                full = $"{stack[i]}.{full}";
-        found.Add(new Declaration { Name = full, Line = line });
+        var i = at;
+        while (i < words.Count && words[i].Text != "}")
+        {
+            if (words[i].Text == ";")
+                return i + 1;
+            i = words[i].Text == "{" ? BlockEnd(words, i) : i + 1;
+        }
+        return i;
+    }
+
+    // Index behind the ) of the ( at index at (in front of the next { } or ; if it is not closed)
+    static int ParenthesesEnd(List<SourceWord> words, int at)
+    {
+        var depth = 0;
+        for (var i = at; i < words.Count; i++)
+        {
+            var text = words[i].Text;
+            if (text == "{" || text == "}" || text == ";")
+                return i;
+            if (text == "(")
+                depth++;
+            else if (text == ")")
+                depth--;
+            if (depth == 0)
+                return i + 1;
+        }
+        return words.Count;
+    }
+
+    // If head is that of a type declaration, the name of that type
+    static string? TypeName(List<SourceWord> head)
+    {
+        if (head.IndexOrNull(word => typeWords.Contains(word.Text)) is not { } at)
+            return null;
+        // record struct Name
+        var name = head[at].Text == "record" ? at + 2 : at + 1;
+        return name < head.Count && head[name].Kind == TokenKind.Name ? head[name].Text : null;
+    }
+
+    // Adds the member that head declares: its name stands in front of the last ( ) or, for a field, at the end
+    static void AddMember(List<Declaration> found, string type, List<SourceWord> head)
+    {
+        var at = head.Count - 1;
+        while (at > 0 && head[at].Text != "(")
+            at--;
+        var code = at > 0;
+        at = code ? at - 1 : head.Count - 1;
+        // The <T> of a generic method
+        if (code && head[at].Text == ">")
+        {
+            while (at > 0 && head[at].Text != "<")
+                at--;
+            at--;
+        }
+        if (at < 1 || head[at].Kind != TokenKind.Name || head.Any(word => word.Text == "operator"))
+            return;
+        found.Add(new Declaration
+        {
+            Name = $"{type}.{head[at].Text}",
+            Line = head[0].Line,
+            Const = head.Any(word => word.Text == "const"),
+            IsCode = code,
+            IsField = !code && !head.Any(word => word.Text == "static" || word.Text == "const"),
+        });
     }
 }

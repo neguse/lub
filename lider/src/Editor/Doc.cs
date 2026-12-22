@@ -52,14 +52,14 @@ class Doc
     public bool SingleLine = false;
 
     // Doc that opened file. If the file does not exist, a new doc with only the name
-    public static Doc Open(string? filenameOrNull, string? abs, bool newFile)
+    public static Doc Open(string? filename, string? abs, bool newFile)
     {
         var doc = new Doc { NewFile = newFile };
-        if (filenameOrNull is { } filename)
+        if (filename is { } name)
         {
-            doc.SetFilename(filename, abs);
+            doc.SetFilename(name, abs);
             if (!newFile)
-                doc.Load(abs ?? filename);
+                doc.Load(abs ?? name);
         }
         return doc;
     }
@@ -424,10 +424,10 @@ class Doc
         return c > s.ByteCount() ? 10 : Str.Byte(s, c - 1);
     }
 
-    static void PushUndo(List<UndoEdit> stack, float time, int kind, int a, int b, int c, int d, string text, List<int>? selOrNull)
+    static void PushUndo(List<UndoEdit> stack, float time, int kind, int a, int b, int c, int d, string text, List<int>? selection)
     {
         var e = new UndoEdit { Kind = kind, Time = time, A = a, B = b, C = c, D = d, Text = text };
-        if (selOrNull is { } sel)
+        if (selection is { } sel)
             e.Sel = [.. sel];
         stack.Add(e);
     }

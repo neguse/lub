@@ -81,8 +81,7 @@ static class Render
         if (!Xr.Active())
         {
             var vp = Camera3d.Vp(
-                new Camera3dOpts
-                {
+                new Camera3dOptions {
                     Eye = new Vec3(0, 0, -8),
                     Target = new Vec3(0, 0, 0),
                 }
@@ -107,6 +106,7 @@ static class Render
         List<XrView> views = [left, right];
         foreach (var view in views)
         {
+            // TODO(tcs): var eyeVp = anchor.ViewProjection(view); gives a Mat4
             anchor.ViewProjection(view, eyeVp);
             List<float> values = [];
             foreach (var v in eyeVp)

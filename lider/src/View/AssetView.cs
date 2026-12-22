@@ -14,6 +14,8 @@ class AssetView
     public const float H = W * PxH / PxW;
     const float R = Space.R - 0.2f;
     const int Bars = PxW - Pad * 2;
+    // Samples looked at for one bar
+    const int Probes = 8;
     const string TextureKey = "lider_asset_image";
     const string SoundKey = "lider_asset_sound";
 
@@ -62,24 +64,12 @@ class AssetView
             LoadImage();
         else
             LoadSound();
-        _ = batch.Ensure();
+        batch.Ensure();
         text.Glyphs.Ensure();
         board = Assets.RenderTarget("lider_asset", PxW * text.Density, PxH * text.Density, GfxPixelFormat.Rgba8);
         if (gap.Lapsed())
             drawn = "";
-        // TODO(tcs): a long text with values in it: is a list of its parts the best way to write it?
-        // TODO(tcs): give this list a name: [ … ] needs a place with a type
-        var key = [
-            path,
-            "\n",
-            Info,
-            "\n",
-            $"{text.Version}",
-            "\n",
-            $"{text.Density}",
-            "\n",
-            $"{peaks != null}",
-        ].Join("");
+        var key = $"{path}\n{Info}\n{text.Version}\n{text.Density}\n{peaks != null}";
         if (board == null || key == drawn)
             return;
         drawn = key;
@@ -104,21 +94,18 @@ class AssetView
 
     void LoadImage()
     {
-        var image2 = Png.Load(path);
-        var bytes = image2.Pixels;
-        if (image2.Status == IoStatus.Error)
+        var loaded = Png.Load(path);
+        if (loaded.Status == IoStatus.Error)
         {
             Info = "読めません";
             return;
         }
-        if (bytes == null && image == null)
+        if (loaded.Pixels is not { } pixels)
             return;
-        imageW = image2.Width;
-        imageH = image2.Height;
-        Info = $"{image2.Width} x {image2.Height}";
-        // TODO(tcs): nothing shows that bytes is there
-        image = Gfx.UseTexture(TextureKey, image2.Width, image2.Height, image2.Format, bytes ?? throw new Exception("no bytes"), image2.Version,
-            new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
+        imageW = loaded.Width;
+        imageH = loaded.Height;
+        Info = $"{imageW} x {imageH}";
+        image = Gfx.UseTexture(TextureKey, imageW, imageH, loaded.Format, pixels, loaded.Version, new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
     }
 
     void LoadSound()
@@ -128,47 +115,29 @@ class AssetView
             Info = "読めません";
         if (file.Data is not { } bytes)
             return;
-        var snd = Audio.KeepSound(SoundKey, file.Version);
-        if (snd == null || peaks == null)
+        var kept = Audio.KeepSound(SoundKey, file.Version);
+        if (kept == null || peaks == null)
         {
-            Bytes? pcmOrNull = null;
-            var channels = 0;
-            var rate = 0;
-            if (path.EndsWith(".ogg"))
-                {
-                    var decodedOrNull = Vorbis.Decode(bytes);
-                    pcmOrNull = decodedOrNull is { } decoded ? decoded.Samples : null;
-                    channels = decodedOrNull is { } d ? d.Channels : 0;
-                    rate = decodedOrNull is { } decodedNow ? decodedNow.Rate : 0;
-                }
-            else
-                {
-                    var decoded2OrNull = Audio.Decode(bytes);
-                    pcmOrNull = decoded2OrNull is { } decoded2 ? decoded2.Samples : null;
-                    channels = decoded2OrNull is { } d ? d.Channels : 0;
-                    rate = decoded2OrNull is { } decoded2Now ? decoded2Now.Rate : 0;
-                }
-            if (pcmOrNull is not { } pcm)
+            if ((path.EndsWith(".ogg") ? Vorbis.Decode(bytes) : Audio.Decode(bytes)) is not { } decoded)
             {
                 Info = "読めません";
                 return;
             }
-            peaks = Peaks(pcm);
-            var centi = (int)Math.Round(pcm.Count * 25.0f / channels / rate);
+            peaks = Peaks(decoded.Samples);
+            var centi = (int)Math.Round(decoded.Samples.Count * 25.0f / decoded.Channels / decoded.Rate);
             Info = $"{centi / 100}.{(centi % 100 < 10 ? "0" : "")}{centi % 100} 秒";
-            snd = Audio.UseSound(SoundKey, pcm, channels, rate, file.Version);
+            kept = Audio.UseSound(SoundKey, decoded.Samples, decoded.Channels, decoded.Rate, file.Version);
         }
-        if (snd is int sound && !Played)
+        if (kept is { } sound && !Played)
         {
             Played = true;
-            Audio.Play(sound);
+            _ = Audio.Play(sound);
         }
     }
 
     // Per-segment magnitude of an f32 sequence (0 to 1)
     static List<float> Peaks(Bytes pcm)
     {
-        var Probes = 8;
         var result = Lists.Repeat(0.0f, Bars);
         var samples = pcm.Count / 4;
         for (var bar = 0; bar < Bars; bar++)
@@ -200,13 +169,13 @@ class AssetView
         var h = H * scale;
         Theme.Plate(vp, Theme.Surface, angle, (top - h * 0.5f) * k, R + 0.003f, W * scale * k, h * k);
         Quad3d.Curved(vp, b, new Color(1, 1, 1), angle, (top - h * 0.5f) * k, R, W * scale * k, h * k, 0, 1);
-        if (image is not { } imageNow || imageW == 0 || imageH == 0)
+        if (image is not { } picture || imageW == 0 || imageH == 0)
             return;
         // Fit into the area below the text, keeping the aspect ratio
         var areaW = W * scale * (PxW - Pad * 2) / PxW;
         var areaH = h * (PxH - RowH - Pad * 2) / PxH;
         var fit = Math.Min(areaW / imageW, areaH / imageH);
         var center = top - h * (RowH + (PxH - RowH) * 0.5f) / PxH;
-        Quad3d.Curved(vp, imageNow, new Color(1, 1, 1), angle, center * k, R - 0.01f, imageW * fit * k, imageH * fit * k, 0, 1);
+        Quad3d.Curved(vp, picture, new Color(1, 1, 1), angle, center * k, R - 0.01f, imageW * fit * k, imageH * fit * k, 0, 1);
     }
 }

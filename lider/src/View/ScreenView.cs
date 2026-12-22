@@ -32,68 +32,39 @@ static class ScreenView
 
     // viewportW and viewportH are the display size (display coordinates).
     // behind is the game image placed in Space (null if none). Copied full-screen, behind every screen
-    public static void Draw(List<Screen> screens, float viewportW, float viewportH, TextureRef? behindOrNull)
+    public static void Draw(List<Screen> screens, float viewportW, float viewportH, TextureRef? behind)
     {
         var shader = Gfx.UseShader("lider_screen", Vs, Fs, 1);
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
-        if (behindOrNull is { } behind)
+        if (behind is { } game)
         {
             Gfx.Draw(shader, 4,
                 [
-                    new Binding("tex", behind),
+                    new Binding("tex", game),
                     new Binding("rect", new Vec4(-1, 1, 1, -1)),
                     new Binding("tint", new Vec4(1, 1, 1, 1)),
                 ],
-                new DrawOptions {
-                Blend = Blends.Alpha,
-                Cull = GfxCull.None,
-                Primitive = GfxPrimitive.TriangleStrip,
-                Depth = false,
-            });
+                new DrawOptions { Blend = Blends.Alpha, Cull = GfxCull.None, Primitive = GfxPrimitive.TriangleStrip, Depth = false });
         }
-        foreach (var screen in FarFirst(screens))
-            {
-                // Draw only flat screens (the cylinder of code panels is drawn by DrawScene)
-                if (screen.Shape != ScreenShape.Plane)
-                    continue;
-                foreach (var window in screen.Windows)
-                {
-                    var atOrNull = window.ContentRect;
-                    var texOrNull = window.Content.Texture();
-                    if (atOrNull is not { } at || texOrNull is not { } tex)
-                        continue;
-                    Gfx.Draw(shader, 4,
-                        [
-                            new Binding("tex", tex),
-                            new Binding("rect", new Vec4(at.X / viewportW * 2 - 1, 1 - at.Y / viewportH * 2, (at.X + at.W) / viewportW * 2 - 1, 1 - (at.Y + at.H) / viewportH * 2)),
-                            new Binding("tint", new Vec4(1, 1, 1, screen.Opacity)),
-                        ],
-                        new DrawOptions {
-                        Blend = Blends.Alpha,
-                        Cull = GfxCull.None,
-                        Primitive = GfxPrimitive.TriangleStrip,
-                        Depth = false,
-                    });
-                }
-            }
-        Gfx.EndPass();
-    }
-
-    // Farthest from the view first
-    static List<Screen> FarFirst(List<Screen> screens)
-    {
-        List<Screen> sorted = [.. screens];
-        for (var i = 1; i < sorted.Count; i++)
+        // Farthest from the view first
+        foreach (var screen in screens.OrderByDescending(screen => screen.Distance()))
         {
-            var s = sorted[i];
-            var j = i - 1;
-            while (j >= 0 && sorted[j].Distance() < s.Distance())
+            // Draw only flat screens (the cylinder of code panels is drawn by DrawScene)
+            if (screen.Shape != ScreenShape.Plane)
+                continue;
+            foreach (var window in screen.Windows)
             {
-                sorted[j + 1] = sorted[j];
-                j--;
+                if (window.ContentRect is not { } at || window.Content.Picture() is not { } picture)
+                    continue;
+                Gfx.Draw(shader, 4,
+                    [
+                        new Binding("tex", picture),
+                        new Binding("rect", new Vec4(at.X / viewportW * 2 - 1, 1 - at.Y / viewportH * 2, (at.X + at.W) / viewportW * 2 - 1, 1 - (at.Y + at.H) / viewportH * 2)),
+                        new Binding("tint", new Vec4(1, 1, 1, screen.Opacity)),
+                    ],
+                    new DrawOptions { Blend = Blends.Alpha, Cull = GfxCull.None, Primitive = GfxPrimitive.TriangleStrip, Depth = false });
             }
-            sorted[j + 1] = s;
         }
-        return sorted;
+        Gfx.EndPass();
     }
 }

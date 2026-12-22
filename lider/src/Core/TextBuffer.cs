@@ -8,11 +8,9 @@ static class TextBuffer
     // Lines split at newlines (for CRLF files, the trailing CR is removed from each line)
     public static List<string> Lines(string text)
     {
-        List<string> lines = [];
         var parts = text.SplitBy("\n");
-        var crlf = parts.Count > 1 && parts[0].EndsWith("\r");
-        foreach (var line in parts)
-            lines.Add(crlf && line.EndsWith("\r") ? line.Slice(0, line.ByteCount() - 1) : line);
-        return lines;
+        return parts.Count > 1 && parts[0].EndsWith("\r") ? parts.Select(line => WithoutReturn(line)) : parts;
     }
+
+    static string WithoutReturn(string line) => line.EndsWith("\r") ? line.Slice(0, line.ByteCount() - 1) : line;
 }
