@@ -36,9 +36,6 @@ record struct ReadingState(
     int Age
 );
 
-// What a line leaves open, and the declarations that are complete with it. Their lines are counted from this one
-record struct ReadLine(ReadingState After, List<Declaration> Adds);
-
 // Reads the declarations of a file.
 // What a line adds follows from its text and from what stands open before it. So when the text of the last time is given with a few changes, only the lines are read for which one of the two is another now
 class DeclarationReader
@@ -48,38 +45,38 @@ class DeclarationReader
     // Text that is no code goes on without an end. More of it than this belongs to no declaration
     const int LongestHead = 2000;
     List<string> texts = [];
-    List<ReadLine> lines = [];
+    // Behind each line of it
+    List<ReadingState> states = [];
+    List<Declaration> found = [];
 
     // The declarations of a file with these lines, in their order
     public List<Declaration> Read(List<string> now)
     {
         var (head, tail) = LineDiff.CommonEnds(texts, now);
-        // Where a line behind the change was before it, counted from where it is now
-        var moved = texts.Count - now.Count;
-        List<ReadLine> read = [];
-        var at = head;
+        // How far what is behind the change has moved
+        var moved = now.Count - texts.Count;
+        List<ReadingState> read = [];
+        List<Declaration> added = [];
         var state = StateBefore(head);
-        while (at < now.Count && (at < now.Count - tail || StateBefore(at + moved) != state))
+        var at = head;
+        while (at < now.Count && (at < now.Count - tail || StateBefore(at - moved) != state))
         {
-            var line = LineOf(now[at], state);
-            read.Add(line);
-            state = line.After;
+            state = StateBehind(now[at], state, at, added);
+            read.Add(state);
             at++;
         }
-        lines = [.. lines.Take(head), .. read, .. lines.Skip(at + moved)];
+        // A declaration belongs to the line that it is complete with
+        var behind = found.Where(one => one.End >= at - moved);
+        found = [.. found.Where(one => one.End < head), .. added, .. moved == 0 ? behind : behind.Select(one => one with { Line = one.Line + moved, End = one.End + moved })];
+        states = [.. states.Take(head), .. read, .. states.Skip(at - moved)];
         texts = [.. now];
-        List<Declaration> found = [];
-        for (var i = 0; i < lines.Count; i++)
-            foreach (var one in lines[i].Adds)
-                found.Add(one with { Line = i + one.Line, End = i + one.End });
         return found;
     }
 
-    ReadingState StateBefore(int line) => line > 0 ? lines[line - 1].After : start;
+    ReadingState StateBefore(int line) => line > 0 ? states[line - 1] : start;
 
-    static ReadLine LineOf(string text, ReadingState before)
+    static ReadingState StateBehind(string text, ReadingState before, int line, List<Declaration> added)
     {
-        List<Declaration> adds = [];
         var state = before;
         if (!IsPassed(text, before))
         {
@@ -87,9 +84,9 @@ class DeclarationReader
             state = before with { Open = Lexer.Read(text, before.Open, tokens) };
             foreach (var token in tokens)
                 if (token.Kind != TokenKind.Space && token.Kind != TokenKind.Comment)
-                    state = Next(state, token.Text, adds);
+                    state = Next(state, token.Text, line, added);
         }
-        return new ReadLine(state.Head != "" ? state with { Age = state.Age + 1 } : state, adds);
+        return state.Head != "" ? state with { Age = state.Age + 1 } : state;
     }
 
     // Whether the line has nothing in it that matters where it stands. True for most lines of a body and of a long value, and seen in far less time than it takes to read the tokens
@@ -109,25 +106,25 @@ class DeclarationReader
         };
     }
 
-    static ReadingState Next(ReadingState state, string word, List<Declaration> adds) => state.Place switch
+    static ReadingState Next(ReadingState state, string word, int line, List<Declaration> added) => state.Place switch
     {
-        ReadingPlace.Head => InHead(state, word, adds),
-        ReadingPlace.Parentheses => InParentheses(state, word, adds),
-        ReadingPlace.Value => InValue(state, word, adds),
+        ReadingPlace.Head => InHead(state, word, line, added),
+        ReadingPlace.Parentheses => InParentheses(state, word, line, added),
+        ReadingPlace.Value => InValue(state, word, line, added),
         ReadingPlace.Body => InBody(state, word),
     };
 
-    static ReadingState InHead(ReadingState state, string word, List<Declaration> adds)
+    static ReadingState InHead(ReadingState state, string word, int line, List<Declaration> added)
     {
         if (word == "{")
         {
             // The cases of an enum are no members here
             var type = state.Type == "" && !Words(state.Head).Contains("enum") ? TypeName(state.Head) : null;
-            var behind = Added(state, adds);
+            var behind = Added(state, line, added);
             return type is { } name ? behind with { Type = name } : behind with { Place = ReadingPlace.Body, Depth = 1 };
         }
         if (word == ";")
-            return Added(state, adds);
+            return Added(state, line, added);
         if (word == "=")
             return state with { Place = ReadingPlace.Value };
         if (word == "}")
@@ -136,7 +133,7 @@ class DeclarationReader
         return word == "(" ? longer with { Place = ReadingPlace.Parentheses, Depth = 1 } : longer;
     }
 
-    static ReadingState InParentheses(ReadingState state, string word, List<Declaration> adds)
+    static ReadingState InParentheses(ReadingState state, string word, int line, List<Declaration> added)
     {
         if (word == "(")
             return state with { Depth = state.Depth + 1 };
@@ -146,10 +143,10 @@ class DeclarationReader
         if (word == ")")
             return behind;
         // The ) is missing
-        return word == "{" || word == "}" || word == ";" ? InHead(behind, word, adds) : state;
+        return word == "{" || word == "}" || word == ";" ? InHead(behind, word, line, added) : state;
     }
 
-    static ReadingState InValue(ReadingState state, string word, List<Declaration> adds)
+    static ReadingState InValue(ReadingState state, string word, int line, List<Declaration> added)
     {
         if (word == "{")
             return state with { Depth = state.Depth + 1 };
@@ -157,8 +154,8 @@ class DeclarationReader
             return state with { Depth = state.Depth - 1 };
         // The ; is missing, and this is the } of the type
         if (word == "}")
-            return InHead(Added(state, adds), word, adds);
-        return word == ";" && state.Depth == 0 ? Added(state, adds) : state;
+            return InHead(Added(state, line, added), word, line, added);
+        return word == ";" && state.Depth == 0 ? Added(state, line, added) : state;
     }
 
     static ReadingState InBody(ReadingState state, string word)
@@ -171,15 +168,15 @@ class DeclarationReader
     }
 
     // The state behind the declaration that has begun, which is added if it is one
-    static ReadingState Added(ReadingState state, List<Declaration> adds)
+    static ReadingState Added(ReadingState state, int line, List<Declaration> added)
     {
         if (state.Type != "")
         {
             if (Member(state.Type, state.Head) is { } member)
-                adds.Add(member with { Line = -state.Age });
+                added.Add(member with { Line = line - state.Age, End = line });
         }
         else if (TypeName(state.Head) is { } name)
-            adds.Add(new Declaration(name, DeclarationKind.Type, -state.Age, 0));
+            added.Add(new Declaration(name, DeclarationKind.Type, line - state.Age, line));
         return state with { Place = ReadingPlace.Head, Depth = 0, Head = "", Age = 0 };
     }
 
