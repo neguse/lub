@@ -1,14 +1,21 @@
 # Hot reload: save a change while the game runs, and the next frame runs the new code without restarting.
 {"cmd":"run","frames":10,"capture":"reload-before.png"}
-{"cmd":"inspect","path":"Game"}
-# A new clear color and a line per frame; the state (t, playerY) survives the reload
-$ sed -i 's/ClearColor = new float\[\] { 0.05f, 0.05f, 0.15f, 1.0f }/ClearColor = new float[] { 1.0f, 0.0f, 0.0f, 1.0f }/; s/t = t + dt;/t = t + dt;\n        Console.WriteLine("t=" + t);/' Game.cs
-$ grep -c '1.0f, 0.0f, 0.0f, 1.0f' Game.cs
-{"cmd":"wait","for":"reload","timeout":120}
+{"cmd":"inspect","path":"game(Game)"}
+# A red background and a line per frame. The fields (time, playerY) keep their values
+$ sed -i 's/new Color(0.05f, 0.05f, 0.15f)/new Color(1, 0, 0)/; s/time += dt;/time += dt;\n        Console.WriteLine($"time={time}");/' Game.cs
+$ grep -c 'new Color(1, 0, 0) })' Game.cs
+{"cmd":"wait","for":"reload","timeout":60}
 {"cmd":"run","frames":2,"capture":"reload-after.png"}
-{"cmd":"inspect","path":"Game"}
-# A change that does not compile: the old code keeps running
-$ sed -i 's/t = t + dt;/t = t + dt; this is not C#/' Game.cs
-{"cmd":"wait","for":"reload","timeout":120}
+{"cmd":"inspect","path":"game(Game)"}
+# A change that is no C#: the old code keeps running
+$ sed -i 's/time += dt;/time += dt; this is not C#/' Game.cs
+{"cmd":"wait","for":"reload","timeout":60}
 {"cmd":"run","frames":1}
+# A field that no object can have a value for: the game starts again from Init
+$ sed -i 's/ this is not C#//; s/^record struct Pipe(/class Door\n{\n    public required int Width;\n}\n\nrecord struct Pipe(/; s/^    int score = 0;/    int score = 0;\n    Door door = new Door { Width = 1 };/' Game.cs
+{"cmd":"wait","for":"reload","timeout":60}
+$ sed -i 's/    public required int Width;/    public required int Width;\n    public required int Height;/; s/Width = 1 }/Width = 1, Height = 2 }/' Game.cs
+{"cmd":"wait","for":"reload","timeout":60}
+{"cmd":"run","frames":1}
+{"cmd":"inspect","path":"game(Game)"}
 {"cmd":"quit"}
