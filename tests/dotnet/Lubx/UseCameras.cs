@@ -11,7 +11,8 @@ class UseCameras
 
     public void Frame()
     {
-        Check.That(meter.Tick() > 0 && meter.Fps > 0, "there is a number of frames");
+        meter.Tick();
+        Check.That(meter.Fps > 0, "there is a number of frames");
         Flat();
         Solid();
         Turned();
@@ -36,7 +37,7 @@ class UseCameras
             Eye = new Vec3(0, 0, -5),
             Target = Vec3.Zero,
             Up = new Vec3(0, 1, 0),
-            Fov = 90,
+            Fov = MathUtil.Radians(90),
             Near = 1,
             Far = 9,
             Aspect = 2,

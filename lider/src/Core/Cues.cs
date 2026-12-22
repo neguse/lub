@@ -49,7 +49,7 @@ class Cues
             return;
         // The peak of every waveform is 1
         var peak = volume * Loudest;
-        _ = Audio.Play(sound, volume: peak, pitch: pitch);
+        Audio.Play(sound, volume: peak, pitch: pitch);
         if (Peaks.GetOrNull(name) is not { } loudest || peak > loudest)
             Peaks[name] = peak;
     }

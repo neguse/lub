@@ -21,7 +21,8 @@ class TestLubxMeshReassert : IGame
 
     public void Init()
     {
-        App.Config(new ConfigOptions {
+        App.Config(new ConfigOptions
+        {
             Width = 320,
             Height = 180,
             ResourceSweepAfterFrames = sweepFrames,
@@ -45,7 +46,7 @@ class TestLubxMeshReassert : IGame
         frame++;
         if (frame == 1)
         {
-            // gfx cannot be used in OnInit, so upload in the first frame
+            // gfx cannot be used in Init, so upload in the first frame
             cube.Rebuild(Shapes3d.Cube());
             Check.That(cube.Ready(), "cube must be ready after rebuild");
             var vb = cube.Vb ?? throw new Exception("no vb");

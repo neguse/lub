@@ -506,12 +506,12 @@ struct Vm {
   uint32_t text_count, text_space;
   char *stack, *stack_end;
   char *limit;    // stack_end, or `stack` so that the next call looks at
-                  // `attention`. Another thread may set both, first that
+                  // `is_interrupted`. Another thread may set both, first that
   const Code *pc; // where the program stands, while C runs that it called
   char *frame;
   char *top;     // the stack is free from here on
   int32_t depth; // of calls from C into the program that are under way
-  int32_t attention;
+  int32_t is_interrupted;
   const char *interrupt;
   Code leave[2]; // what the outermost function of a call from C returns to
   TcsCaller *callers;
@@ -519,13 +519,14 @@ struct Vm {
   char *notes; // of tcs_vm_notes
 
   bool is_watching;
+  bool has_begun;  // a call of the host, while it is watched
   int32_t watches; // of TcsWatch
   char **folders;
   int32_t folder_count;
   Break *breaks;
   int32_t break_count;
   // 0 while a statement has nothing to do but to say that it was there. Another
-  // thread may set TICKED, after it has added to `waited`.
+  // thread may set ASKED, and TICKED after it has added to `waited`.
   int32_t cares;
   int32_t waited; // microseconds
   Mark *mark;     // of the statement that runs, or NULL
@@ -541,10 +542,9 @@ struct Vm {
   int32_t kept_count, kept_space;
 };
 
-// What `attention` asks for.
-enum { INTERRUPT = 1, PAUSE = 2 };
-// Reasons for `cares`.
-enum { TICKED = 1, COUNTS = 2, ONLY = 4, STEPS = 8, BREAKS = 16 };
+// Reasons for `cares`. ASKED: somebody wants a pause, and there has been no
+// statement yet that can.
+enum { TICKED = 1, COUNTS = 2, ONLY = 4, STEPS = 8, BREAKS = 16, ASKED = 32 };
 // Of Mark.flags.
 enum { RAN = 1, BREAK_HERE = 2 };
 
@@ -584,6 +584,8 @@ void vm_step(Vm *vm, const char *to);
 // Which of the marks of a function are there to pause at.
 void vm_set_breaks(Vm *vm, const Written *written);
 void vm_begins(Vm *vm);
+// Whether things count for the statement that made them.
+void vm_count_made(Vm *vm, bool on);
 void vm_ended(TcsHeap *heap);
 char *vm_local(TcsHeap *heap, int32_t frame, int32_t local, const char **name,
                const TcsType **type);

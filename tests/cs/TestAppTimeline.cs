@@ -36,7 +36,8 @@ class TestAppTimeline : IGame
 
     public void Init()
     {
-        App.Config(new ConfigOptions {
+        App.Config(new ConfigOptions
+        {
             ReadbackFixedLatency = true,
         });
         for (var i = 0; i < frames; i++) red[i] = -1;
@@ -73,7 +74,7 @@ class TestAppTimeline : IGame
         Check.That(timeline.Step(child, rt, dt, new StepInput { MouseAt = new Vec2(frame % 5, 0) }), $"frame {frame}: Step failed");
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
-        _ = Gfx.RequestRead("app_timeline", rt, frame);
+        Gfx.RequestRead("app_timeline", rt, frame);
         var readOrNull = Gfx.TakeRead("app_timeline");
         if (frame >= 2)
         {

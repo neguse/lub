@@ -47,10 +47,10 @@ class UseSolids
 
     static SdfShape Doll()
     {
-        var body = Sdf.Sphere(0.5f).Paint(0xC05030, 0, 0.6f);
+        var body = Sdf.Sphere(0.5f).Paint(Color.Hex(0xC05030), 0, 0.6f);
         var hat = Sdf.CappedCone(new Vec3(0, 0.4f, 0), new Vec3(0, 1.1f, 0), 0.35f, 0).Round(0.03f);
         var arm = Sdf.Capsule(new Vec3(0.5f, 0.1f, 0), new Vec3(1.1f, 0.1f, 0), 0.14f)
-            .Paint(0x30A060)
+            .Paint(Color.Hex(0x30A060))
             .Bone("arm", new Vec3(0.5f, 0.1f, 0));
         return body.Smin(hat, 0.1f).Bone("body", Vec3.Zero).Union(arm);
     }
@@ -139,7 +139,7 @@ class UseSolids
             Eye = new Vec3(1, 2, -10),
             Target = new Vec3(1, 0.5f, 0),
             Up = new Vec3(0, 1, 0),
-            Fov = 45,
+            Fov = MathUtil.Radians(45),
             Near = 0.5f,
             Far = 60,
         });

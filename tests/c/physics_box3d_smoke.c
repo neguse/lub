@@ -138,6 +138,38 @@ static LubWorldRef3d world(const char *key, LubWorldOptions3d o) {
   return w;
 }
 
+// The declarations and Step give nothing back. The checks want the ref of what
+// was declared, and the numbers of the step.
+static LubStatus shape_and_find(LubContext *c, LubBodyRef3d body, LubStr key,
+                                const LubShape3d *form,
+                                const LubShapeOptions *options,
+                                LubShapeRef3d *out) {
+  LubStatus status = lub_phys3d_shape(c, body, key, form, options);
+  return status == LUB_OK ? lub_phys3d_find_shape(c, body, key, out) : status;
+}
+
+static LubStatus joint_and_find(LubContext *c, LubWorldRef3d world, LubStr key,
+                                const LubJointOptions3d *options,
+                                LubJointRef3d *out) {
+  LubStatus status = lub_phys3d_joint(c, world, key, options);
+  return status == LUB_OK ? lub_phys3d_find_joint(c, world, key, out) : status;
+}
+
+static LubStatus step_and_info(
+    LubContext *c, LubWorldRef3d world, float dt,
+    bool (*filter)(void *, const LubShapeView3d *, const LubShapeView3d *),
+    void *filter_user, bool (*pre_solve)(void *, const LubContact3d *),
+    void *pre_solve_user,
+    float (*friction)(void *, LubMaterialValue, LubMaterialValue),
+    void *friction_user,
+    float (*restitution)(void *, LubMaterialValue, LubMaterialValue),
+    void *restitution_user, LubStepInfo *out) {
+  LubStatus status = lub_phys3d_step(
+      c, world, dt, filter, filter_user, pre_solve, pre_solve_user, friction,
+      friction_user, restitution, restitution_user);
+  return status == LUB_OK ? lub_phys3d_step_info(c, world, out) : status;
+}
+
 // A world with this gravity, new each time.
 static LubWorldRef3d new_world(LubVec3 gravity) {
   static int version;
@@ -157,14 +189,14 @@ static LubBodyRef3d body(LubWorldRef3d w, const char *key, LubBodyOptions3d o) {
 static LubShapeRef3d shape(LubBodyRef3d b, const char *key, LubShape3d form,
                            LubShapeOptions o) {
   LubShapeRef3d s = {0};
-  OK(lub_phys3d_shape(ctx, b, S(key), &form, &o, &s));
+  OK(shape_and_find(ctx, b, S(key), &form, &o, &s));
   return s;
 }
 
 static LubStepInfo step_dt(LubWorldRef3d w, float dt) {
   LubStepInfo info = {0};
-  OK(lub_phys3d_step(ctx, w, dt, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                     &info));
+  OK(step_and_info(ctx, w, dt, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                   &info));
   return info;
 }
 
@@ -630,10 +662,10 @@ static void test_lists(void) {
   LubBodyRef3d b = body(w, "ball", body_options(DYNAMIC, v3(0, 0, 0)));
   LubShapeRef3d s;
   LubShapeOptions so = shape_options();
-  FAILS(lub_phys3d_shape(ctx, b, S("c"), &compound, &so, &s), "static");
-  FAILS(lub_phys3d_shape(ctx, b, S("f"), &field, &so, &s), "static");
+  FAILS(shape_and_find(ctx, b, S("c"), &compound, &so, &s), "static");
+  FAILS(shape_and_find(ctx, b, S("f"), &field, &so, &s), "static");
   b = body(w, "compound", body_options(DYNAMIC, v3(0, 0, 20)));
-  FAILS(lub_phys3d_shape(ctx, b, S("compound"), &compound, &so, &s), "static");
+  FAILS(shape_and_find(ctx, b, S("compound"), &compound, &so, &s), "static");
   shape(b, "ball", sphere(1), so);
   step(w);
   NEAR(state(b).velocity.y, -10 * DT, 1e-4f);
@@ -673,7 +705,7 @@ static void run(Rig *r, int frames) {
     begin(r->world);
     r->joint.body_a = body(r->world, "a", r->a);
     r->body_b = r->joint.body_b = cube(r->world, "b", r->b);
-    OK(lub_phys3d_joint(ctx, r->world, S("j"), &r->joint, &r->ref));
+    OK(joint_and_find(ctx, r->world, S("j"), &r->joint, &r->ref));
     r->events = step(r->world).joint_events;
   }
   r->state = state(r->body_b);
@@ -747,7 +779,7 @@ static void test_filter_joint(void) {
     LubBodyRef3d free_one =
         cube(r.world, "c", body_options(DYNAMIC, v3(0, 5, 0)));
     (void)free_one;
-    OK(lub_phys3d_joint(ctx, r.world, S("j"), &r.joint, &r.ref));
+    OK(joint_and_find(ctx, r.world, S("j"), &r.joint, &r.ref));
     step(r.world);
     if (i == 119) {
       CHECK(state(r.joint.body_b).position.y < -5);
@@ -1075,7 +1107,7 @@ static void test_joint_remake(void) {
   int32_t count = -1;
   OK(lub_phys3d_body_joints(ctx, b, &joints, &count));
   CHECK(count == 0);
-  OK(lub_phys3d_joint(ctx, r.world, S("j"), &r.joint, &r.ref));
+  OK(joint_and_find(ctx, r.world, S("j"), &r.joint, &r.ref));
   OK(lub_phys3d_find_joint(ctx, r.world, S("j"), &found));
   CHECK(found.id == r.ref.id);
   OK(lub_phys3d_body_joints(ctx, b, &joints, &count));
@@ -1096,7 +1128,7 @@ static void test_refs_and_prune(void) {
                           .constraint = {60, 2},
                           .kind.which = LUB_JOINT_KIND3D_FILTER_JOINT3D};
   LubJointRef3d j;
-  OK(lub_phys3d_joint(ctx, w, S("j"), &jo, &j));
+  OK(joint_and_find(ctx, w, S("j"), &jo, &j));
   LubBodyRef3d found_body = {0};
   LubShapeRef3d found_shape = {0};
   LubJointRef3d found_joint = {0};
@@ -1144,14 +1176,14 @@ static void test_refs_and_prune(void) {
   FAILS(lub_phys3d_body_state(ctx, b, &s), "phys3d.body_state: the body");
   FAILS(lub_phys3d_mass(ctx, b, &m), "phys3d.mass: the body");
   FAILS(lub_phys3d_world_point(ctx, b, v3(0, 0, 0), &v), "the body is gone");
-  FAILS(lub_phys3d_shape(ctx, b, S("x"), &form, &so, &second), "the body");
+  FAILS(shape_and_find(ctx, b, S("x"), &form, &so, &second), "the body");
   FAILS(lub_phys3d_add_force(ctx, b, v3(1, 0, 0), true), "the body is gone");
   FAILS(lub_phys3d_shape_info(ctx, found_shape, &si), "the shape is gone");
   FAILS(lub_phys3d_joint_info(ctx, j, &ji), "the joint is gone");
   FAILS(lub_phys3d_find_shape(ctx, b, S("x"), &found_shape), "the body");
   begin(w);
   jo.body_a = cube(w, "a", bo);
-  FAILS(lub_phys3d_joint(ctx, w, S("j"), &jo, &j), "BodyB is gone");
+  FAILS(joint_and_find(ctx, w, S("j"), &jo, &j), "BodyB is gone");
   // 0 and the ref of another thing are not refs.
   FAILS(lub_phys3d_body_state(ctx, (LubBodyRef3d){0}, &s), "the body");
   FAILS(lub_phys3d_body_state(ctx, (LubBodyRef3d){w.id}, &s), "the body");
@@ -1181,7 +1213,7 @@ static void test_two_worlds(void) {
   LubJointRef3d j;
   begin(w1);
   cube(w1, "cube", body_options(DYNAMIC, v3(0, 0, 0)));
-  FAILS(lub_phys3d_joint(ctx, w1, S("j"), &jo, &j), "another world");
+  FAILS(joint_and_find(ctx, w1, S("j"), &jo, &j), "another world");
 }
 
 // -------------------------------------------------------------------- step
@@ -1204,8 +1236,8 @@ static void test_time(void) {
   CHECK(info.steps == 3 && info.alpha == 0 && info.dropped);
   info = step_dt(w, -1);
   CHECK(info.steps == 0 && info.alpha == 0);
-  LubStatus status = lub_phys3d_step(ctx, w, NAN, NULL, NULL, NULL, NULL, NULL,
-                                     NULL, NULL, NULL, &info);
+  LubStatus status = step_and_info(ctx, w, NAN, NULL, NULL, NULL, NULL, NULL,
+                                   NULL, NULL, NULL, &info);
   FAILS(status, "dt must be finite");
 }
 
@@ -1609,8 +1641,8 @@ static bool on_filter_that_calls(void *user, const LubShapeView3d *a,
   FAILS(lub_phys3d_begin(ctx, w, true), word);
   FAILS(lub_phys3d_world(ctx, S("inner"), &o, &w), word);
   FAILS(lub_phys3d_add_force(ctx, asked->body, v3(0, 0, 0), true), word);
-  LubStatus status = lub_phys3d_step(ctx, w, DT, NULL, NULL, NULL, NULL, NULL,
-                                     NULL, NULL, NULL, &info);
+  LubStatus status = step_and_info(ctx, w, DT, NULL, NULL, NULL, NULL, NULL,
+                                   NULL, NULL, NULL, &info);
   FAILS(status, word);
   return true;
 }
@@ -1630,9 +1662,9 @@ static float fall_with(Asked *asked, int version, bool filter, bool pre_solve,
     LubBodyRef3d b = asked->body = body(w, "cube", o);
     shape(b, "box", box(0.5f, 0.5f, 0.5f), so);
     LubStepInfo info;
-    OK(lub_phys3d_step(ctx, w, DT, filter ? on_filter : NULL, asked,
-                       pre_solve ? on_pre_solve : NULL, asked, NULL, NULL, NULL,
-                       NULL, &info));
+    OK(step_and_info(ctx, w, DT, filter ? on_filter : NULL, asked,
+                     pre_solve ? on_pre_solve : NULL, asked, NULL, NULL, NULL,
+                     NULL, &info));
   }
   return state(asked->body).position.y;
 }
@@ -1679,9 +1711,9 @@ static void test_functions(void) {
       b = body(w, "cube", fast);
       shape(b, "box", box(0.1f, 0.1f, 0.1f), so);
       LubStepInfo info;
-      OK(lub_phys3d_step(ctx, w, DT, NULL, NULL,
-                         with_function ? on_pre_solve : NULL, &asked, NULL,
-                         NULL, NULL, NULL, &info));
+      OK(step_and_info(ctx, w, DT, NULL, NULL,
+                       with_function ? on_pre_solve : NULL, &asked, NULL, NULL,
+                       NULL, NULL, &info));
     }
     CHECK(with_function ? state(b).position.y < -5 : state(b).position.y > 0);
     CHECK((asked.calls > 0) == (with_function == 1));
@@ -1709,8 +1741,8 @@ static void test_functions(void) {
       b = body(w, "cube", fast);
       shape(b, "box", box(0.1f, 0.1f, 0.1f), so);
       LubStepInfo info;
-      OK(lub_phys3d_step(ctx, w, DT, NULL, NULL, on_pre_solve, &asked, NULL,
-                         NULL, NULL, NULL, &info));
+      OK(step_and_info(ctx, w, DT, NULL, NULL, on_pre_solve, &asked, NULL, NULL,
+                       NULL, NULL, &info));
     }
     if (round == 0)
       NEAR(state(b).position.y, 0.1f, 0.02f);
@@ -1724,8 +1756,8 @@ static void test_functions(void) {
   Asked caller = {.world = w};
   caller.body = cube(w, "cube", body_options(DYNAMIC, v3(0, 0.5f, 0)));
   LubStepInfo info;
-  OK(lub_phys3d_step(ctx, w, DT, on_filter_that_calls, &caller, NULL, NULL,
-                     NULL, NULL, NULL, NULL, &info));
+  OK(step_and_info(ctx, w, DT, on_filter_that_calls, &caller, NULL, NULL, NULL,
+                   NULL, NULL, NULL, &info));
   CHECK(caller.calls == 1);
   state(caller.body); // allowed again
 }
@@ -1747,9 +1779,9 @@ static void test_mixing(void) {
     b = body(w, "cube", o);                                                    \
     shape(b, "box", box(0.5f, 0.5f, 0.5f), so);                                \
     LubStepInfo info;                                                          \
-    OK(lub_phys3d_step(ctx, w, DT, NULL, NULL, NULL, NULL,                     \
-                       (with) ? on_mix : NULL, &friction,                      \
-                       (with) ? on_mix : NULL, &restitution, &info));          \
+    OK(step_and_info(ctx, w, DT, NULL, NULL, NULL, NULL,                       \
+                     (with) ? on_mix : NULL, &friction,                        \
+                     (with) ? on_mix : NULL, &restitution, &info));            \
   }
   FRAMES(30, true);
   NEAR(state(b).velocity.x, 6, 1e-3f);
@@ -1789,8 +1821,8 @@ static void test_mixing(void) {
         sphere(0.5f), light);
   friction.value = 0.1f;
   LubStepInfo long_step;
-  OK(lub_phys3d_step(ctx, w, 60.5f * DT, NULL, NULL, NULL, NULL, on_mix,
-                     &friction, NULL, NULL, &long_step));
+  OK(step_and_info(ctx, w, 60.5f * DT, NULL, NULL, NULL, NULL, on_mix,
+                   &friction, NULL, NULL, &long_step));
   CHECK(long_step.steps == 60);
   NEAR(state(b).velocity.x, 3 - 0.1f * 10, 0.1f);
 
@@ -1830,8 +1862,8 @@ static float on_mix_that_steps_an_app(void *user, LubMaterialValue a,
   floor_with(inner->world, shape_options());
   cube(inner->world, "cube", body_options(DYNAMIC, v3(0, 0.5f, 0)));
   LubStepInfo info;
-  OK(lub_phys3d_step(ctx, inner->world, DT, NULL, NULL, NULL, NULL, on_mix,
-                     inner, NULL, NULL, &info));
+  OK(step_and_info(ctx, inner->world, DT, NULL, NULL, NULL, NULL, on_mix, inner,
+                   NULL, NULL, &info));
   ctx = outer;
   return sqrtf(a.value * b.value);
 }
@@ -1852,8 +1884,8 @@ static void test_app_in_app(void) {
     floor_with(w, shape_options());
     b = cube(w, "cube", o);
     cube(w, "second", body_options(DYNAMIC, v3(0, 0.5f, 5)));
-    OK(lub_phys3d_step(ctx, w, DT, NULL, NULL, NULL, NULL,
-                       on_mix_that_steps_an_app, &inner, NULL, NULL, &info));
+    OK(step_and_info(ctx, w, DT, NULL, NULL, NULL, NULL,
+                     on_mix_that_steps_an_app, &inner, NULL, NULL, &info));
   }
   CHECK(inner.calls > 0);
   NEAR(state(b).velocity.x, 6 - 0.6f * 10 * 0.5f, 0.1f);
@@ -2091,17 +2123,17 @@ static void test_mistakes(void) {
   LubShapeRef3d s;
   LubShapeOptions so = shape_options();
   LubShape3d form = box(1, 0, 1);
-  FAILS(lub_phys3d_shape(ctx, b, S("s"), &form, &so, &s), "HalfSize");
+  FAILS(shape_and_find(ctx, b, S("s"), &form, &so, &s), "HalfSize");
   form = sphere(-1);
-  FAILS(lub_phys3d_shape(ctx, b, S("s"), &form, &so, &s), "Radius");
+  FAILS(shape_and_find(ctx, b, S("s"), &form, &so, &s), "Radius");
   so.density = -1;
   form = sphere(1);
-  FAILS(lub_phys3d_shape(ctx, b, S("s"), &form, &so, &s), "Density");
+  FAILS(shape_and_find(ctx, b, S("s"), &form, &so, &s), "Density");
   so.density = 1;
   static const LubVec3 flat[] = {{0, 0, 0}, {1, 0, 0}, {1, 0, 1}, {0, 0, 1}};
   LubShape3d hull = {.which = LUB_SHAPE3D_HULL_SHAPE3D,
                      .of.hull_shape3d = {flat, 4, 255}};
-  FAILS(lub_phys3d_shape(ctx, b, S("s"), &hull, &so, &s), "plane");
+  FAILS(shape_and_find(ctx, b, S("s"), &hull, &so, &s), "plane");
   static const int32_t wrong[] = {0, 1, 4};
   LubShape3d mesh = {.which = LUB_SHAPE3D_MESH_SHAPE3D,
                      .of.mesh_shape3d = {.positions = flat,
@@ -2109,7 +2141,7 @@ static void test_mistakes(void) {
                                          .indices = wrong,
                                          .indices_count = 3,
                                          .scale = {1, 1, 1}}};
-  FAILS(lub_phys3d_shape(ctx, b, S("s"), &mesh, &so, &s), "Indices");
+  FAILS(shape_and_find(ctx, b, S("s"), &mesh, &so, &s), "Indices");
   CHECK(lub_phys3d_find_shape(ctx, b, S("s"), &s) == LUB_NONE);
 
   LubJointOptions3d jo = {.body_a = b,
@@ -2118,16 +2150,16 @@ static void test_mistakes(void) {
                           .constraint = {60, 2},
                           .kind.which = LUB_JOINT_KIND3D_REVOLUTE_JOINT3D};
   LubJointRef3d j;
-  FAILS(lub_phys3d_joint(ctx, w, S("j"), &jo, &j), "same body");
+  FAILS(joint_and_find(ctx, w, S("j"), &jo, &j), "same body");
   jo.body_b = other;
-  FAILS(lub_phys3d_joint(ctx, w, S("j"), &jo, &j), "Axis");
+  FAILS(joint_and_find(ctx, w, S("j"), &jo, &j), "Axis");
   jo.kind.of.revolute_joint3d.axis = v3(0, 0, 1);
   jo.kind.of.revolute_joint3d.has_limit = true;
   jo.kind.of.revolute_joint3d.limit = (LubJointLimit){1, -1};
-  FAILS(lub_phys3d_joint(ctx, w, S("j"), &jo, &j), "limit");
+  FAILS(joint_and_find(ctx, w, S("j"), &jo, &j), "limit");
   begin(w);
   jo.body_a = body(w, "b", bo);
-  FAILS(lub_phys3d_joint(ctx, w, S("j"), &jo, &j), "declare body 'other'");
+  FAILS(joint_and_find(ctx, w, S("j"), &jo, &j), "declare body 'other'");
 }
 
 // Step tells the digest of every call, also of one that fails.
@@ -2138,8 +2170,8 @@ static void test_digest(void) {
   g_app.digest.enabled = true;
   for (int i = 0; i < 4; ++i) {
     g_app.digest.h = 0;
-    lub_phys3d_step(ctx, i == 3 ? (LubWorldRef3d){-5} : w, i == 1 ? 0 : DT,
-                    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, &info);
+    step_and_info(ctx, i == 3 ? (LubWorldRef3d){-5} : w, i == 1 ? 0 : DT, NULL,
+                  NULL, NULL, NULL, NULL, NULL, NULL, NULL, &info);
     seen[i] = g_app.digest.h;
   }
   g_app.digest.enabled = false;

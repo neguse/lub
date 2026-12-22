@@ -51,7 +51,7 @@ class TestInstanceCountZero : IGame
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
 
-        if (!requested) _ = Gfx.RequestRead("test", tex, stage);
+        if (!requested) Gfx.RequestRead("test", tex, stage);
         var readOrNull = Gfx.TakeRead("test");
         requested = true;
         if (readOrNull is not { } read)

@@ -46,7 +46,7 @@ static class Lane
         {
             var part = Parts[i];
             var body = Phys3d.Body(world, $"static:{i}", new BodyOptions3d { Type = Phys3dBodyType.Static, Position = part.Center });
-            _ = Phys3d.Shape(body, "solid", new BoxShape3d { HalfSize = part.HalfSize },
+            Phys3d.Shape(body, "solid", new BoxShape3d { HalfSize = part.HalfSize },
                 new ShapeOptions { Friction = part.Friction, Restitution = part.Restitution });
         }
     }

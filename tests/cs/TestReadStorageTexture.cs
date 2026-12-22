@@ -35,7 +35,7 @@ class TestReadStorageTexture : IGame
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
 
-        if (frames == 1) _ = Gfx.RequestRead("read_storage_texture", tex, 1);
+        if (frames == 1) Gfx.RequestRead("read_storage_texture", tex, 1);
         if (Gfx.TakeRead("read_storage_texture") is not { } read)
             return;
         Check.That(read.Id == 1 && read.Width == Width && read.Height == 1, "test_read_storage_texture: unexpected readback result");

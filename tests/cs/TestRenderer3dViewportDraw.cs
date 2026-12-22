@@ -12,7 +12,8 @@ class TestRenderer3dViewportDraw : IGame
 
     public void Init()
     {
-        App.Config(new ConfigOptions {
+        App.Config(new ConfigOptions
+        {
             Width = 128,
             Height = 96,
         });

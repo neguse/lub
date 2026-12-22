@@ -14,12 +14,14 @@ class DeclarationReader
     public required Facts Facts;
     public required Backlog Backlog;
     public List<DeclaredMethod> Methods = []; // by MethodNumber
+    public List<DeclaredMethod> Mains = []; // those that have ever had this name
     public List<DeclaredField> Statics = []; // by StaticNumber
     public List<KnownValue> Values = []; // by ValueNumber
     // What the later steps look at only when it has become something else.
     public bool HasOtherSizes = true; // of record structs
     public bool HasOtherOrder = true; // of statics
     public bool HasOtherGrowth = true; // of the types that stand for T's
+    public bool HasOtherInterfaces = true; // of classes, or an interface has come
     public bool HasOtherNames = true; // of what is in the program, or types that are there no more
     List<DeclaredType> loose = [];
     bool hasOtherExtensions = false;
@@ -28,6 +30,7 @@ class DeclarationReader
     {
         hasOtherExtensions = hasOtherExtensions || Names.HasOtherTypes;
         HasOtherOrder = HasOtherOrder || Names.HasOtherTypes;
+        HasOtherInterfaces = HasOtherInterfaces || Names.HasOtherTypes;
         HasOtherNames = HasOtherNames || Names.HasOtherHeads;
         foreach (var type in touched) Match(type);
         Names.Settle();
@@ -189,6 +192,7 @@ class DeclarationReader
         {
             method = new DeclaredMethod { Number = new MethodNumber(Methods.Count), In = type.Number, Syntax = syntax };
             Methods.Add(method);
+            if (name.Text == "Main") Mains.Add(method);
             all.Add(method);
         }
         method.IsThere = true;
@@ -615,11 +619,11 @@ class DeclarationReader
         var facts = type.Facts;
         if (type.Head is not { } head)
         {
-            type.Errors = [];
+            SetErrors(type, []);
             _ = facts.Content.Set(null);
             HasOtherSizes = HasOtherSizes || type.HasSize;
             type.HasSize = false;
-            facts.Interfaces.Set([]);
+            _ = facts.Interfaces.Set([]);
             facts.Required.Set([]);
             _ = facts.Order.Set([]);
             facts.SetMembers([]);
@@ -629,7 +633,7 @@ class DeclarationReader
             return;
         }
         var members = Members.Of(Table, type, head);
-        type.Errors = members.Errors;
+        SetErrors(type, members.Errors);
         type.Content = head.Kind switch
         {
             TypeKind.Class => new ClassContent(members.Fields, type.FieldNumbers.Count),
@@ -644,12 +648,19 @@ class DeclarationReader
             HasOtherSizes = HasOtherSizes || wasValue || type.HasSize;
             HasOtherGrowth = HasOtherGrowth || head.Variables.Count > 0;
         }
-        facts.Interfaces.Set(type.Interfaces);
+        if (facts.Interfaces.Set(type.Interfaces)) HasOtherInterfaces = true;
         facts.Required.Set(members.Required);
         if (facts.Order.Set(members.Statics)) HasOtherOrder = true;
         facts.SetMembers(members.ByName);
         SetExtensions(type, members.Extensions);
         SetMaker(type, head);
+    }
+
+    void SetErrors(DeclaredType type, List<Error> errors)
+    {
+        if (type.Errors.Count > 0) Backlog.WrongDeclarations--;
+        if (errors.Count > 0) Backlog.WrongDeclarations++;
+        type.Errors = errors;
     }
 
     // All initial values in the objects of a class are one piece, under the name of the class.

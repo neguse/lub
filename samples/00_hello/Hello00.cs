@@ -6,7 +6,7 @@ class Hello00 : IGame
 {
     public void Init()
     {
-        Console.WriteLine("[hello] onInit");
+        Console.WriteLine("[hello] Init");
         // An enum prints as its name
         Console.WriteLine($"STORAGE=Storage RGBA8={GfxPixelFormat.Rgba8} CLEAR={GfxLoadAction.Clear}");
     }
@@ -16,6 +16,6 @@ class Hello00 : IGame
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.1f, 0.1f, 0.2f) });
         Gfx.EndPass();
 
-        if (App.Quitting()) Console.WriteLine("[hello] onQuit");
+        if (App.Quitting()) Console.WriteLine("[hello] quitting");
     }
 }

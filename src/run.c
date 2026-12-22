@@ -269,7 +269,6 @@ SDL_AppResult run_iterate(void) {
 }
 
 static void close(void) {
-  control_end();
   player_free(run.player);
   run.player = NULL;
   lub_host_destroy(run.ctx);

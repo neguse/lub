@@ -28,11 +28,11 @@ int main(void) {
   bool out = false;
   check(lub_input_focused(ctx, &out) == LUB_OK && out,
         "the offscreen window has input focus");
-  check(lub_input_capture_mouse(ctx, true, &out) == LUB_OK && !out &&
+  check(lub_input_capture_mouse(ctx, true) == LUB_OK &&
+            lub_input_mouse_captured(ctx, &out) == LUB_OK && !out &&
             !SDL_GetWindowRelativeMouseMode(window),
-        "capture reports that offscreen cannot apply it");
-  check(lub_input_capture_mouse(ctx, false, &out) == LUB_OK && out,
-        "release is accepted");
+        "the mouse is not captured where offscreen cannot do it");
+  check(lub_input_capture_mouse(ctx, false) == LUB_OK, "release is accepted");
   lub_host_destroy(ctx);
   if (!failures)
     puts("window input smoke: PASS");

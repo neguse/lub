@@ -89,10 +89,10 @@ public static class CsRuntime
     /// <summary>Runs one entry as the C of `tcs c`, which has no project file when it runs, and returns the output.</summary>
     public static async Task<Output> OnC(Run run, string entry, IEnumerable<string> args, IDictionary<string, string?>? env = null)
     {
-        await Prepare.CCsTests(run);
+        var tests = await Prepare.CsTestsInC(run);
         Output output;
         using (await OneAtATime(entry))
-            output = await run.Headless(Prepare.CTests(run.Site), ["--entry", entry, .. args], run.Site.Backend, env, run.Site.Path_("tests", "cs"));
+            output = await run.Headless(tests, ["--entry", entry, .. args], run.Site.Backend, env, run.Site.Path_("tests", "cs"));
         run.Check(output.Ok, $"{entry} (C) exited with {output.ExitCode}");
         return output;
     }
@@ -101,12 +101,12 @@ public static class CsRuntime
     /// .NET execution has no project file when it runs: its relative paths go to the working directory, which is tests/cs as for the tcs VM player.</summary>
     public static async Task<Output> OnDotnet(Run run, string entry, IEnumerable<string> args, IDictionary<string, string?>? env = null)
     {
-        await Prepare.DotnetCsTests(run);
+        var tests = await Prepare.CsTestsOnDotnet(run);
         var all = new Dictionary<string, string?>(Prepare.NativeLib(run.Site));
         foreach (var (key, value) in env ?? new Dictionary<string, string?>()) all[key] = value;
         Output output;
         using (await OneAtATime(entry))
-            output = await run.Headless(Prepare.DotnetTests(run.Site), ["--entry", entry, .. args], run.Site.Backend, all, run.Site.Path_("tests", "cs"));
+            output = await run.Headless(tests, ["--entry", entry, .. args], run.Site.Backend, all, run.Site.Path_("tests", "cs"));
         run.Check(output.Ok, $"{entry} (.NET) exited with {output.ExitCode}");
         return output;
     }

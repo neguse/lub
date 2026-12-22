@@ -1831,10 +1831,9 @@ bool api_gfx_readbacks_due_ready(App *app) {
 }
 
 LubStatus lub_gfx_request_read(LubContext *ctx, LubStr key,
-                               LubTextureRef texture, int32_t id, bool *out) {
+                               LubTextureRef texture, int32_t id) {
   App *app = lub_api_app(ctx);
   const char *fn = "request_read";
-  *out = false;
   if (!require_backend(app, fn))
     return LUB_ERROR;
   if (pass_state_in_pass(&app->pass))
@@ -1871,7 +1870,6 @@ LubStatus lub_gfx_request_read(LubContext *ctx, LubStr key,
   it->id = id;
   it->due_frame = app->proc->in_frame ? (int64_t)app->frame_index + 2 : 0;
   q->count++;
-  *out = true;
   return LUB_OK;
 }
 

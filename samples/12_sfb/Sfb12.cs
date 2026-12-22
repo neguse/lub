@@ -195,7 +195,7 @@ class Sfb12 : IGame
         var toView = Mat4.LookAtLh(eye, eye + Forward(), Vec3.Up);
         var toWorld = toView.RigidInverse(eye);
         // It turns the picture upside down, and the last pass turns it back
-        var proj = Mat4.PerspectiveLh(52, (float)width / height, 0.1f, 40);
+        var proj = Mat4.PerspectiveLh(MathUtil.Radians(52), (float)width / height, 0.1f, 40);
         proj = proj with { M11 = -proj.M11 };
         var viewProj = proj * toView;
         var middle = new Vec3(0.1f, 0.3f, 0);

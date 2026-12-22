@@ -49,8 +49,8 @@ float pitch = 0;
 
 void Look()
 {
-    if (Input.MousePressed()) _ = Input.CaptureMouse(true);
-    if (Input.KeyPressed(Key.Escape)) _ = Input.CaptureMouse(false);
+    if (Input.MousePressed()) Input.CaptureMouse(true);
+    if (Input.KeyPressed(Key.Escape)) Input.CaptureMouse(false);
     var moved = Input.MouseDelta();
     yaw += moved.X * 0.003f;
     pitch = Math.Clamp(pitch + moved.Y * 0.003f, -1.5f, 1.5f);

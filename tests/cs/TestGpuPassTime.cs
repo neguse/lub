@@ -44,10 +44,10 @@ class TestGpuPassTime : IGame
             return;
         foreach (var p in Sys.TakeGpuPasses(App.Self))
         {
-            got = $"{got}{p.Target} {p.Ms}ms {p.Draws} draws, ";
+            got = $"{got}{p.Target} {p.Seconds ?? 0}s {p.Draws} draws, ";
             if (p.Target != "main" || p.Draws != 2)
                 continue;
-            if (p.Ms >= 0)
+            if (p.Seconds != null)
                 timed++;
             else
                 untimed++;

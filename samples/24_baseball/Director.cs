@@ -1,6 +1,6 @@
 using Lub;
 
-// What the camera sees. Fov is in degrees from top to bottom.
+// What the camera sees. Fov is the angle from top to bottom.
 record struct Shot(Vec3 Eye, Vec3 Target, float Fov);
 
 // Chooses the picture as on television. It cuts from one place to the next, and moves only after a home run.
@@ -11,8 +11,8 @@ class Director
     bool showsFirstBase = false;
     bool followsHomeRun = false;
 
-    static readonly Shot PitchShot = new Shot(new Vec3(2.8f, 2.6f, -5.2f), new Vec3(-0.1f, 1.1f, 5), 46);
-    static readonly Shot BatterShot = new Shot(new Vec3(2.1f, 1.5f, 3.6f), new Vec3(-0.65f, 1.1f, 0), 37);
+    static readonly Shot PitchShot = new Shot(new Vec3(2.8f, 2.6f, -5.2f), new Vec3(-0.1f, 1.1f, 5), MathUtil.Radians(46));
+    static readonly Shot BatterShot = new Shot(new Vec3(2.1f, 1.5f, 3.6f), new Vec3(-0.65f, 1.1f, 0), MathUtil.Radians(37));
 
     public void Tick(Match match, float dt)
     {
@@ -50,7 +50,7 @@ class Director
         if (followsHomeRun)
             offset = (Shot.Eye - Shot.Target).Lerp(offset, Math.Min(1, dt * 4)).Normalize() * offset.Length();
         var target = runner.At with { Y = 1 };
-        return new Shot(target + offset, target, 34);
+        return new Shot(target + offset, target, MathUtil.Radians(34));
     }
 
     // The one who throws, the one who catches and the runner, all from head to foot.
@@ -83,7 +83,7 @@ class Director
                 distance = Math.Max(distance, from.Dot(back) + Math.Abs(from.Dot(up)) / 0.30f);
             }
         }
-        return new Shot(target + back * distance, target, 44);
+        return new Shot(target + back * distance, target, MathUtil.Radians(44));
     }
 
     // From above, so that the ball, first base and every base with a runner are in it.
@@ -101,6 +101,6 @@ class Director
         }
         var span = Math.Max(28, Math.Max((back + 4) * 1.05f, (right - left) * 0.9f));
         var target = new Vec3((left + right) * 0.5f, 0, (back - 4) * 0.5f + 4);
-        return new Shot(new Vec3(target.X + 6, span * 0.85f, target.Z - span * 0.9f), target, 50);
+        return new Shot(new Vec3(target.X + 6, span * 0.85f, target.Z - span * 0.9f), target, MathUtil.Radians(50));
     }
 }

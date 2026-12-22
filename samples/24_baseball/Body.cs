@@ -16,9 +16,9 @@ static class Body
     public const float WaistY = 0.95f;
     public const float NeckY = 1.50f;
 
-    const int Skin = 0xEFB68A;
-    const int Ink = 0x172C43;
-    const int Pants = 0xF5EDDA;
+    static readonly Color Skin = Color.Hex(0xEFB68A);
+    static readonly Color Ink = Color.Hex(0x172C43);
+    static readonly Color Pants = Color.Hex(0xF5EDDA);
 
     // The place on that side of the body, from the one on the right side.
     public static Vec3 On(this Vec3 right, Side side) => side == Side.Right ? right : right with { X = -right.X };
@@ -26,7 +26,7 @@ static class Body
     // The name of a bone that there is on both sides.
     public static string Bone(string name, Side side) => side == Side.Right ? $"{name}_r" : $"{name}_l";
 
-    public static SdfShape Model(int jersey)
+    public static SdfShape Model(Color jersey)
     {
         var legs = Sdf.Capsule(new Vec3(-0.13f, 0.89f, 0), new Vec3(0.13f, 0.89f, 0), 0.145f)
             .Paint(Pants).Bone("hips", new Vec3(0, 0.90f, 0));
@@ -45,7 +45,7 @@ static class Body
     static SdfShape Thigh(Side side) =>
         Sdf.Capsule(Hip.On(side), Knee.On(side), 0.11f).Paint(Pants).Bone(Bone("thigh", side), Hip.On(side));
 
-    static SdfShape Shin(Side side, int sock)
+    static SdfShape Shin(Side side, Color sock)
     {
         var ankle = Ankle.On(side);
         return Sdf.Capsule(Knee.On(side), ankle, 0.095f).Paint(Pants)
@@ -60,16 +60,16 @@ static class Body
             .Paint(Ink).Bone(Bone("foot", side), ankle);
     }
 
-    static SdfShape Torso(int jersey)
+    static SdfShape Torso(Color jersey)
     {
         var chest = Sdf.Capsule(new Vec3(0, 0.98f, 0), new Vec3(0, 1.35f, 0), 0.23f)
             .Intersect(Sdf.Box(0.4f, 0.4f, 0.4f).Move(0, 1.36f, 0)).Paint(jersey, 0, 0.7f);
-        var buttons = Sdf.Box(0.027f, 0.22f, 0.012f).Move(0, 1.20f, 0.226f).Paint(0xFFF1D7);
+        var buttons = Sdf.Box(0.027f, 0.22f, 0.012f).Move(0, 1.20f, 0.226f).Paint(Color.Hex(0xFFF1D7));
         var belt = Sdf.Box(0.23f, 0.045f, 0.18f).Move(0, 0.98f, 0).Paint(Ink);
         return chest.Union(buttons).Union(belt).Bone("torso", new Vec3(0, WaistY, 0));
     }
 
-    static SdfShape Head(int jersey)
+    static SdfShape Head(Color jersey)
     {
         var face = Sdf.Sphere(0.225f).Move(0, 1.66f, 0).Paint(Skin, 0, 0.65f);
         var cap = Sdf.Sphere(0.233f).Move(0, 1.73f, -0.018f)
@@ -81,7 +81,7 @@ static class Body
         return face.Union(cap).Union(brim).Union(eyes).Union(nose).Union(ears).Bone("head", new Vec3(0, NeckY, 0));
     }
 
-    static SdfShape UpperArm(Side side, int sleeve)
+    static SdfShape UpperArm(Side side, Color sleeve)
     {
         var shoulder = Shoulder.On(side);
         var elbow = Elbow.On(side);

@@ -28,7 +28,8 @@ class TestAppInput : IGame
 
     public void Init()
     {
-        App.Config(new ConfigOptions {
+        App.Config(new ConfigOptions
+        {
             ReadbackFixedLatency = true,
         });
     }
@@ -47,7 +48,7 @@ class TestAppInput : IGame
         Check.That(App.Step(child, rt, dt, new StepInput { MouseAt = new Vec2(mx, my), Events = events }), $"frame {frame}: Step failed");
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
-        _ = Gfx.RequestRead("app_input", rt, frame);
+        Gfx.RequestRead("app_input", rt, frame);
         var readOrNull = Gfx.TakeRead("app_input");
         if (frame >= 2)
         {

@@ -73,7 +73,7 @@ jobs:
           key: ccache-ios-${{ github.sha }}
           restore-keys: ccache-ios-
 
-      # The tests/cs tests are C#, so the bytecode to put in the app is built with tcs.
+      # For the test runner, and for tcs, which the build of lub turns into C and which makes the module of tests/cs for the app
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json

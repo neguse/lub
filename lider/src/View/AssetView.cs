@@ -131,7 +131,7 @@ class AssetView
         if (kept is { } sound && !Played)
         {
             Played = true;
-            _ = Audio.Play(sound);
+            Audio.Play(sound);
         }
     }
 

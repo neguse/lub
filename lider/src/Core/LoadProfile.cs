@@ -266,7 +266,7 @@ class LoadProfile
         {
             if (SumAt(p.Site) is not { } sum)
                 continue;
-            sum.Ms += p.Ms;
+            sum.Ms += p.Seconds * 1000;
             sum.Bytes += p.Bytes;
         }
         foreach (var k in game.TakeKept())
@@ -290,14 +290,14 @@ class LoadProfile
             }
             var pass = passSums[key];
             pass.Draws += g.Draws;
-            if (g.Ms > 0)
+            if (g.Seconds is { } seconds)
             {
-                pass.Gpu += g.Ms;
-                sum.Gpu += g.Ms;
+                pass.Gpu += seconds * 1000;
+                sum.Gpu += seconds * 1000;
             }
         }
         foreach (var g in game.TakeGcPauses())
-            Stops.Add(new GcStop { Frame = Frame, Ms = g.Ms });
+            Stops.Add(new GcStop { Frame = Frame, Ms = g.Seconds * 1000 });
     }
 
     // Sum for the trace key ("file:line") (null if the key cannot be parsed)

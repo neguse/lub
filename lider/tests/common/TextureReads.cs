@@ -24,7 +24,7 @@ class TextureReads
     void AskNext()
     {
         if (pictures.Count < textures.Count)
-            _ = Gfx.RequestRead(Key, textures[pictures.Count], pictures.Count);
+            Gfx.RequestRead(Key, textures[pictures.Count], pictures.Count);
     }
 
     // The face, the front and the back of the one board, each beside that of the other

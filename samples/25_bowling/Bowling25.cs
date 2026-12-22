@@ -37,7 +37,7 @@ class Bowling25 : IGame
     bool inGutter = false;
     int stalledTicks = 0;
 
-    View view = new View(new Vec3(0, 0.46f, -1.8f), new Vec3(0, 0.20f, 8), 38);
+    View view = new View(new Vec3(0, 0.46f, -1.8f), new Vec3(0, 0.20f, 8), MathUtil.Radians(38));
     Scene scene = new Scene { };
     Hud hud = new Hud { };
 
@@ -76,7 +76,7 @@ class Bowling25 : IGame
         Lane.Declare(world);
         rack.Declare(world);
         if (stage == Stage.Roll || stage == Stage.Settle) Ball.Declare(world, aim);
-        _ = Phys3d.Step(world, step.TickDt());
+        Phys3d.Step(world, step.TickDt());
 
         Vec3? ball = world.StateOf(Ball.Key) is { } state ? state.Position : null;
         var pace = stage >= Stage.Roll ? 9 : 5;

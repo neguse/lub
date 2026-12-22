@@ -49,30 +49,30 @@ static class Commands
             case EditorCommand.FindFile or EditorCommand.OpenFile or EditorCommand.Find or EditorCommand.Replace or EditorCommand.GoToLine or EditorCommand.Save or EditorCommand.SaveAs:
                 return !editor.Asks() && editor.Window is { } window && RunInWindow(editor, window, command);
             case EditorCommand.RepeatFind or EditorCommand.PreviousFind:
-            {
-                if (Target(editor) is not { } target)
-                    return false;
-                editor.Finding.Repeat(target, command == EditorCommand.PreviousFind);
-                return true;
-            }
+                {
+                    if (Target(editor) is not { } target)
+                        return false;
+                    editor.Finding.Repeat(target, command == EditorCommand.PreviousFind);
+                    return true;
+                }
             case EditorCommand.ToggleCase:
-            {
-                if (editor.Prompt is not { } asking)
-                    return false;
-                editor.Finding.ToggleCase();
-                asking.Preview();
-                return true;
-            }
+                {
+                    if (editor.Prompt is not { } asking)
+                        return false;
+                    editor.Finding.ToggleCase();
+                    asking.Preview();
+                    return true;
+                }
             case EditorCommand.SelectNextMatch or EditorCommand.SelectPreviousMatch or EditorCommand.AddNextMatch or EditorCommand.AddAllMatches:
-            {
-                if (Target(editor) is not { } target || !Edits.HasUniqueSelection(target.Doc))
-                    return false;
-                if (command == EditorCommand.SelectNextMatch || command == EditorCommand.SelectPreviousMatch)
-                    Edits.SelectNext(target.Doc, command == EditorCommand.SelectPreviousMatch);
-                else
-                    Edits.SelectAddNext(target, command == EditorCommand.AddAllMatches);
-                return true;
-            }
+                {
+                    if (Target(editor) is not { } target || !Edits.HasUniqueSelection(target.Doc))
+                        return false;
+                    if (command == EditorCommand.SelectNextMatch || command == EditorCommand.SelectPreviousMatch)
+                        Edits.SelectNext(target.Doc, command == EditorCommand.SelectPreviousMatch);
+                    else
+                        Edits.SelectAddNext(target, command == EditorCommand.AddAllMatches);
+                    return true;
+                }
             default:
                 return editor.Typed() is { } view && RunInText(editor, view, command);
         }
@@ -143,11 +143,11 @@ static class Commands
                 editor.Ask(Prompt.Make(editor, window, PromptKind.Find, "Find Text", window.Doc.SelectedText(), true));
                 break;
             case EditorCommand.Replace:
-            {
-                var selected = window.Doc.SelectedText();
-                editor.Ask(Prompt.Make(editor, window, PromptKind.ReplaceFind, "Find To Replace Text", selected.Contains("\n") ? "" : selected, true));
-                break;
-            }
+                {
+                    var selected = window.Doc.SelectedText();
+                    editor.Ask(Prompt.Make(editor, window, PromptKind.ReplaceFind, "Find To Replace Text", selected.Contains("\n") ? "" : selected, true));
+                    break;
+                }
             case EditorCommand.GoToLine:
                 editor.Ask(Prompt.Make(editor, window, PromptKind.GoToLine, "Go To Line"));
                 break;
@@ -170,8 +170,9 @@ static class Commands
     static string DirOf(Editor editor, string path) =>
         Paths.Dirname(path) is { } dir && dir != editor.ProjectDir ? $"{Paths.ToProject(editor.ProjectDir, dir)}/" : "";
 
-    // The dir of the file that had the focus last
-    static string LastDir(Editor editor) => editor.Recent.FirstOrNull(view => view.Doc.Path != "") is { } last ? DirOf(editor, last.Doc.Path) : "";
+    // The dir of the file that had the focus last. The project dir itself is its full path
+    static string LastDir(Editor editor) =>
+        editor.Recent.FirstOrNull(view => view.Doc.Path != "") is { } last && Paths.Dirname(last.Doc.Path) is { } dir ? $"{Paths.ToProject(editor.ProjectDir, dir)}/" : "";
 
     // Commands on a text (also that of a prompt)
     static bool RunInText(Editor editor, DocView dv, EditorCommand command)
@@ -180,12 +181,12 @@ static class Commands
         switch (command)
         {
             case EditorCommand.SelectNone:
-            {
-                var idx = doc.HasSelectionIdx(doc.LastSelection) ? doc.LastSelection : 1;
-                var (l1, c1, _, _, _) = doc.GetSelectionIdx(idx, false);
-                doc.SetCaret(l1, c1);
-                return true;
-            }
+                {
+                    var idx = doc.HasSelectionIdx(doc.LastSelection) ? doc.LastSelection : 1;
+                    var (l1, c1, _, _, _) = doc.GetSelectionIdx(idx, false);
+                    doc.SetCaret(l1, c1);
+                    return true;
+                }
             case EditorCommand.Cut:
                 editor.Clips = Edits.CutOrCopy(doc, true);
                 return true;

@@ -61,7 +61,8 @@ class TestUnboundBindings : IGame
         targets.Clear();
         for (int i = 0; i < names.Count; i++)
         {
-            var rt = Gfx.UseTextureEmpty($"rt_{names[i]}", 1, 1, GfxPixelFormat.Rgba8, new TextureOptions {
+            var rt = Gfx.UseTextureEmpty($"rt_{names[i]}", 1, 1, GfxPixelFormat.Rgba8, new TextureOptions
+            {
                 Target = true,
                 Filter = GfxFilter.Nearest,
                 Wrap = GfxWrap.Clamp,
@@ -87,7 +88,7 @@ class TestUnboundBindings : IGame
         {
             if (!done[i])
             {
-                if (!requested) _ = Gfx.RequestRead(readbacks[i], targets[i], 1);
+                if (!requested) Gfx.RequestRead(readbacks[i], targets[i], 1);
                 if (Gfx.TakeRead(readbacks[i]) is { } read)
                 {
                     Check.That(read.Id == 1 && read.Width == 1 && read.Height == 1, $"{names[i]}: unexpected readback result");

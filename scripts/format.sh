@@ -56,13 +56,11 @@ run_if_any() {
     fi
 }
 
-# Without :(glob), `*` in a git pathspec crosses `/` (`**` is the same as two `*`).
-# `dir/*.ext` picks up everything under dir recursively, but writing two directory levels like `dir/sub/*.ext` makes the trailing `/*.ext` require "one more level down", so it does not match files directly inside, and combined with the exclude pathspecs above, git 2.43 returns nothing at all.
-# Patterns are kept to one directory level + `*.ext`.
+# In a git pathspec `*` crosses `/`.
 # tests/tcs/refuse holds programs that are wrong on purpose, some of them in how they are laid out.
 mapfile -d '' C_FILES < <(git_files '*.c' '*.cc' '*.cpp' '*.h' '*.hpp' '*.m')
-mapfile -d '' SLANG_FILES < <(git_files 'samples/*.slang' 'tests/*.slang')
-mapfile -d '' CS_FILES < <(git_files 'samples/*.cs' 'cs-lib/*.cs' 'dotnet/*.cs' 'templates/*.cs' 'src/*.cs' 'tests/tcs*.cs' ':!:tests/tcs/refuse/*')
+mapfile -d '' SLANG_FILES < <(git_files '*.slang')
+mapfile -d '' CS_FILES < <(git_files '*.cs' ':!:tests/tcs/refuse/*')
 mapfile -d '' WEB_FILES < <(git_files \
     'web/*.html' \
     'web/*.json' \

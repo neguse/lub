@@ -83,9 +83,8 @@ class UseSprites
         into.Rect(x + 10, 276, letters.Width("AVいろ"), 2);
         letters.Draw(into, "AVいろ", x + 10, 270 + letters.LineHeight, new Color(1, 0.8f, 0.3f), 0.5f);
         var seven = "7".CodeAt(0);
-        var pen = letters.DrawGlyph(into, seven, x + 90, 300);
-        Check.Near(pen, letters.GlyphAdvance(seven), "DrawGlyph gives the advance");
-        _ = letters.DrawGlyph(into, seven, x + 90 + pen, 300, Color.Hex(0x80C0FF));
+        letters.DrawGlyph(into, seven, x + 90, 300);
+        letters.DrawGlyph(into, seven, x + 90 + letters.GlyphAdvance(seven), 300, Color.Hex(0x80C0FF));
         Check.That(letters.Ascent > 0 && letters.Descent < 0 && letters.Px == 24, "the sizes of the font");
         Check.Near(letters.Width("AV", 2), letters.Width("AV") * 2, "Width grows with the scale");
     }

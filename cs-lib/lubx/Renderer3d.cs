@@ -6,7 +6,7 @@ using TinySystem;
 /// 3D の mesh を、光と影を付けて描く。
 ///
 /// ```
-/// ren.Begin(new Camera { Eye = eye, Target = target, Fov = 38 });
+/// ren.Begin(new Camera { Eye = eye, Target = target, Fov = MathUtil.Radians(38) });
 /// ren.Draw(mesh, Mat4.Translate(position));
 /// ren.End();
 /// ```
@@ -382,8 +382,8 @@ class Camera
     public required Vec3 Target;
     /// 画面の上になる向き。
     public Vec3 Up = new Vec3(0, 1, 0);
-    /// 縦に見える角度 (度)。
-    public float Fov = 60;
+    /// 縦に見える角度 (ラジアン)。初めは 60 度。
+    public float Fov = MathUtil.Radians(60);
     /// 映る一番近い距離。
     public float Near = 0.1f;
     /// 映る一番遠い距離。遠くに背景を置くなら大きくする。

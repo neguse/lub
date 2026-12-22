@@ -1,7 +1,7 @@
 namespace LubTest.Tests;
 
 /// <summary>The release kit (the output of scripts/package-release.sh), given with --kit: the path of writing and running the template game in a place where only the kit is extracted.
-/// The tcs and cs-lib of the repo are not used.
+/// Nothing of the repo is used.
 /// The tests run only when chosen (--label kit), because they need the kit; the .NET execution needs the .NET SDK, and the two that render need a display or the CPU rasterizer of the OS.</summary>
 public static class Kit
 {
@@ -12,7 +12,7 @@ public static class Kit
         // What the kit carries besides the programs
         yield return Make("contents", (run, kit) =>
         {
-            foreach (var file in new[] { "manual/tcs-support-matrix.md", "bin/wasm/xr.mjs", "COMMIT", "lider/data/mozc.dict" })
+            foreach (var file in new[] { "manual/tinycs.md", "bin/wasm/xr.mjs", "COMMIT", "lider/data/mozc.dict" })
                 NotEmpty(run, Path.Combine(kit, file));
             return Task.CompletedTask;
         });
@@ -41,16 +41,22 @@ public static class Kit
             run.Check(output.ExitCode == 0, $"dotnet run exited with {output.ExitCode}");
             NotEmpty(run, Path.Combine(game, "dotnet.png"));
         });
-        // lub edit opens the template in lider, which converts it with the tcs inside lub and runs it; the converted module is written to .lub/Game.tcsb.
+        // lub edit opens the template in lider, and the game runs there: it writes a line.
         // lider's data directory (the mount liderdata) goes into a state directory of the test's own, not the user's
         yield return Make("lider", async (run, kit) =>
         {
             var game = Template(run, kit);
+            const string Line = "the game of the kit runs";
+            var source = Path.Combine(game, "Game.cs");
+            var text = File.ReadAllText(source);
+            const string Init = "public void Init()\n    {\n";
+            run.Check(text.Contains(Init, StringComparison.Ordinal), "templates/game/Game.cs has no Init to write a line in");
+            File.WriteAllText(source, text.Replace(Init, Init + $"        Console.WriteLine(\"{Line}\");\n", StringComparison.Ordinal));
             var output = await run.Headless(Program(site, kit, "bin/lub"),
                 ["edit", "Game.csproj", "--capture", "lider.png", "--capture-frame", "120", "--state-dir", Path.Combine(run.Temp, "state")], cwd: game);
             run.Check(output.ExitCode == 0, $"lub edit exited with {output.ExitCode}");
             NotEmpty(run, Path.Combine(game, "lider.png"));
-            NotEmpty(run, Path.Combine(game, ".lub", "Game.tcsb"));
+            run.Check(output.Text.Contains(Line, StringComparison.Ordinal), "the game wrote no line");
         });
     }
 

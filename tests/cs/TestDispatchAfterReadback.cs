@@ -62,7 +62,7 @@ class TestDispatchAfterReadback : IGame
         Gfx.BeginPass(new PassOptions { Target = rtA, ClearColor = new Color(1.0f, 0.0f, 0.0f) });
         Gfx.EndPass();
         // 2. Queue the readback (sdlgpu submits the frame's command buffer here)
-        _ = Gfx.RequestRead("a", rtA, frame);
+        Gfx.RequestRead("a", rtA, frame);
         var read = Gfx.TakeRead("a");
         // 3. Dispatch after the readback
         Gfx.Dispatch(shC, 1, 1, 1, [new Binding("src", srcBuf), new Binding("dst", dst)]);
@@ -73,7 +73,7 @@ class TestDispatchAfterReadback : IGame
         Gfx.EndPass();
 
         // Queue an rtB readback every frame and check the arrived ones in request order
-        _ = Gfx.RequestRead("b", rtB, frame);
+        Gfx.RequestRead("b", rtB, frame);
         if (Gfx.TakeRead("b") is { } taken)
         {
             Check.That(taken.Id > lastId, $"read_texture(rt_b) id {taken.Id} after {lastId}");

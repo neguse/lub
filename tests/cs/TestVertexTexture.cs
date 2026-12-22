@@ -64,7 +64,7 @@ class TestVertexTexture : IGame
         Gfx.EndPass();
 
         // Queue it in the 1st frame, then poll until the result arrives
-        if (frames == 1) _ = Gfx.RequestRead("test", rt, 1);
+        if (frames == 1) Gfx.RequestRead("test", rt, 1);
         if (Gfx.TakeRead("test") is not { } read)
             return;
         Check.That(read.Id == 1 && read.Width == 2 && read.Height == 1 && read.Format == GfxPixelFormat.Rgba8 && read.Stride == 8, "unexpected readback shape");
