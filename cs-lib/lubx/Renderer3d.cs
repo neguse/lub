@@ -1,6 +1,7 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
+using TinySystem;
 
 /// 3D の mesh を、光と影を付けて描く。
 ///

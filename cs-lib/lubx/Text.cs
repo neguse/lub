@@ -1,6 +1,7 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
+using TinySystem;
 
 /// 決まった大きさの文字を `SpriteBatch` で描く。
 /// 使った文字だけを font から画像にして、覚えておく。

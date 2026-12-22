@@ -1,6 +1,7 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
+using TinySystem;
 
 /// 開いた app の最近の frame を覚えておき、止めて、過ぎた frame に戻る。
 /// `App.Step` の代わりに `Step` で進める。
