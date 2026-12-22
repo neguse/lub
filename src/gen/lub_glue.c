@@ -31,13 +31,12 @@ typedef struct Callback {
   TcsFunc *func;
 } Callback;
 typedef struct { TcsString * backend; int32_t width; int32_t height; int32_t resource_sweep_after_frames; int32_t readback_depth; bool readback_fixed_latency; } G_ConfigOptions;
-typedef struct { TcsString * entry; TcsList * dirs; TcsList * sources; TcsList * refs; } G_ProjectInputs;
-typedef struct { int32_t has; G_ProjectInputs value; } G_Maybe_ProjectInputs;
 typedef struct { int32_t has; LubVec2 value; } G_Maybe_Vec2;
 typedef struct { int32_t has; int32_t value; } G_Maybe_int;
 typedef struct { bool keyboard; bool mouse; bool gamepad; G_Maybe_Vec2 mouse_at; TcsList * events; bool xr; TcsList * eyes; G_Maybe_int keep; G_Maybe_int replay; } G_StepInput;
 typedef struct { int32_t which; union { LubKeyDownEvent key_down_event; LubKeyUpEvent key_up_event; LubMouseDownEvent mouse_down_event; LubMouseUpEvent mouse_up_event; LubMouseMoveEvent mouse_move_event; LubMouseWheelEvent mouse_wheel_event; LubWindowResizeEvent window_resize_event; } of; } G_InputEvent;
-typedef struct { bool running; int32_t reloads; int32_t restarts; TcsString * build_error; TcsString * reload_notes; } G_AppStatus;
+typedef struct { bool running; int32_t reloads; int32_t restarts; TcsList * build_errors; TcsList * reload_notes; } G_AppStatus;
+typedef struct { TcsString * path; int32_t line; int32_t column; TcsString * text; } G_BuildError;
 typedef struct { int32_t has; LubXrView value; } G_Maybe_XrView;
 typedef struct { int32_t has; LubXrPose value; } G_Maybe_XrPose;
 typedef struct { bool active; LubVec2 stick; float trigger; float grip; bool primary; bool secondary; bool menu; bool stick_click; G_Maybe_XrPose aim_pose; G_Maybe_XrPose grip_pose; } G_XrInput;
@@ -172,24 +171,6 @@ static void in_ConfigOptions(LubContext *ctx, const G_ConfigOptions *from, LubCo
   to->readback_fixed_latency = from->readback_fixed_latency;
 }
 
-static void out_ProjectInputs(TcsHeap *heap, const TcsType *type, const LubProjectInputs *from, G_ProjectInputs *to) {
-  (void)heap;
-  memset(to, 0, sizeof(*to));
-  to->entry = string(heap, from->entry);
-  to->dirs = tcs_list(heap, type->members[1].type, from->dirs_count);
-  for (int32_t i2 = 0; i2 < from->dirs_count; i2++) {
-    ((TcsString **)to->dirs->items)[i2] = string(heap, from->dirs[i2]);
-  }
-  to->sources = tcs_list(heap, type->members[2].type, from->sources_count);
-  for (int32_t i3 = 0; i3 < from->sources_count; i3++) {
-    ((TcsString **)to->sources->items)[i3] = string(heap, from->sources[i3]);
-  }
-  to->refs = tcs_list(heap, type->members[3].type, from->refs_count);
-  for (int32_t i4 = 0; i4 < from->refs_count; i4++) {
-    ((TcsString **)to->refs->items)[i4] = string(heap, from->refs[i4]);
-  }
-}
-
 static void in_InputEvent(LubContext *ctx, const G_InputEvent *from, LubInputEvent *to) {
   (void)ctx;
   memset(to, 0, sizeof(*to));
@@ -244,11 +225,11 @@ static void in_StepInput(LubContext *ctx, const G_StepInput *from, LubStepInput 
   }
   to->events_count = from->events->count;
   {
-    LubInputEvent *all5 = room(ctx, from->events->count, sizeof(LubInputEvent));
-    for (int32_t i5 = 0; i5 < from->events->count; i5++) {
-      in_InputEvent(ctx, &((G_InputEvent const *)from->events->items)[i5], &all5[i5]);
+    LubInputEvent *all2 = room(ctx, from->events->count, sizeof(LubInputEvent));
+    for (int32_t i2 = 0; i2 < from->events->count; i2++) {
+      in_InputEvent(ctx, &((G_InputEvent const *)from->events->items)[i2], &all2[i2]);
     }
-    to->events = all5;
+    to->events = all2;
   }
   to->xr = from->xr;
   to->eyes_count = from->eyes->count;
@@ -263,14 +244,29 @@ static void in_StepInput(LubContext *ctx, const G_StepInput *from, LubStepInput 
   }
 }
 
-static void out_AppStatus(TcsHeap *heap, const LubAppStatus *from, G_AppStatus *to) {
+static void out_BuildError(TcsHeap *heap, const LubBuildError *from, G_BuildError *to) {
+  (void)heap;
+  memset(to, 0, sizeof(*to));
+  to->path = string(heap, from->path);
+  to->line = from->line;
+  to->column = from->column;
+  to->text = string(heap, from->text);
+}
+
+static void out_AppStatus(TcsHeap *heap, const TcsType *type, const LubAppStatus *from, G_AppStatus *to) {
   (void)heap;
   memset(to, 0, sizeof(*to));
   to->running = from->running;
   to->reloads = from->reloads;
   to->restarts = from->restarts;
-  to->build_error = string(heap, from->build_error);
-  to->reload_notes = string(heap, from->reload_notes);
+  to->build_errors = tcs_list(heap, type->members[3].type, from->build_errors_count);
+  for (int32_t i3 = 0; i3 < from->build_errors_count; i3++) {
+    out_BuildError(heap, &from->build_errors[i3], &((G_BuildError *)to->build_errors->items)[i3]);
+  }
+  to->reload_notes = tcs_list(heap, type->members[4].type, from->reload_notes_count);
+  for (int32_t i4 = 0; i4 < from->reload_notes_count; i4++) {
+    ((TcsString **)to->reload_notes->items)[i4] = string(heap, from->reload_notes[i4]);
+  }
 }
 
 static void out_XrInput(TcsHeap *heap, const LubXrInput *from, G_XrInput *to) {
@@ -429,8 +425,8 @@ static void out_PickHit(TcsHeap *heap, const TcsType *type, const LubPickHit *fr
   memset(to, 0, sizeof(*to));
   to->draw = from->draw;
   to->callers = tcs_list(heap, type->members[1].type, from->callers_count);
-  for (int32_t i8 = 0; i8 < from->callers_count; i8++) {
-    out_PickCaller(heap, &from->callers[i8], &((G_PickCaller *)to->callers->items)[i8]);
+  for (int32_t i7 = 0; i7 < from->callers_count; i7++) {
+    out_PickCaller(heap, &from->callers[i7], &((G_PickCaller *)to->callers->items)[i7]);
   }
 }
 
@@ -528,8 +524,8 @@ static void out_MeshData(TcsHeap *heap, const TcsType *type, const LubMeshData *
   to->weights = tcs_list(heap, type->members[8].type, from->weights_count);
   if (from->weights_count > 0) memcpy(to->weights->items, from->weights, (size_t)from->weights_count * sizeof(*from->weights));
   to->bones = tcs_list(heap, type->members[9].type, from->bones_count);
-  for (int32_t i11 = 0; i11 < from->bones_count; i11++) {
-    out_SdfBone(heap, &from->bones[i11], &((G_SdfBone *)to->bones->items)[i11]);
+  for (int32_t i10 = 0; i10 < from->bones_count; i10++) {
+    out_SdfBone(heap, &from->bones[i10], &((G_SdfBone *)to->bones->items)[i10]);
   }
   to->bounds_min = from->bounds_min;
   to->bounds_max = from->bounds_max;
@@ -576,8 +572,8 @@ static void out_LoadedGltf(TcsHeap *heap, const TcsType *type, const LubLoadedGl
   (void)heap;
   memset(to, 0, sizeof(*to));
   to->primitives = tcs_list(heap, type->members[0].type, from->primitives_count);
-  for (int32_t i10 = 0; i10 < from->primitives_count; i10++) {
-    out_GltfPrimitive(heap, type->members[0].type->of, &from->primitives[i10], &((G_GltfPrimitive *)to->primitives->items)[i10]);
+  for (int32_t i9 = 0; i9 < from->primitives_count; i9++) {
+    out_GltfPrimitive(heap, type->members[0].type->of, &from->primitives[i9], &((G_GltfPrimitive *)to->primitives->items)[i9]);
   }
   to->version = from->version;
   to->status = from->status;
@@ -648,11 +644,11 @@ static void in_MeshData(LubContext *ctx, const G_MeshData *from, LubMeshData *to
   to->weights = from->weights->items;
   to->bones_count = from->bones->count;
   {
-    LubSdfBone *all14 = room(ctx, from->bones->count, sizeof(LubSdfBone));
-    for (int32_t i14 = 0; i14 < from->bones->count; i14++) {
-      in_SdfBone(ctx, &((G_SdfBone const *)from->bones->items)[i14], &all14[i14]);
+    LubSdfBone *all13 = room(ctx, from->bones->count, sizeof(LubSdfBone));
+    for (int32_t i13 = 0; i13 < from->bones->count; i13++) {
+      in_SdfBone(ctx, &((G_SdfBone const *)from->bones->items)[i13], &all13[i13]);
     }
-    to->bones = all14;
+    to->bones = all13;
   }
   to->bounds_min = from->bounds_min;
   to->bounds_max = from->bounds_max;
@@ -1246,8 +1242,8 @@ static void out_DebugShapes2d(TcsHeap *heap, const TcsType *type, const LubDebug
   to->capsules = tcs_list(heap, type->members[2].type, from->capsules_count);
   if (from->capsules_count > 0) memcpy(to->capsules->items, from->capsules, (size_t)from->capsules_count * sizeof(*from->capsules));
   to->polygons = tcs_list(heap, type->members[3].type, from->polygons_count);
-  for (int32_t i34 = 0; i34 < from->polygons_count; i34++) {
-    out_DebugPolygon2d(heap, type->members[3].type->of, &from->polygons[i34], &((G_DebugPolygon2d *)to->polygons->items)[i34]);
+  for (int32_t i33 = 0; i33 < from->polygons_count; i33++) {
+    out_DebugPolygon2d(heap, type->members[3].type->of, &from->polygons[i33], &((G_DebugPolygon2d *)to->polygons->items)[i33]);
   }
   to->points = tcs_list(heap, type->members[4].type, from->points_count);
   if (from->points_count > 0) memcpy(to->points->items, from->points, (size_t)from->points_count * sizeof(*from->points));
@@ -1390,11 +1386,11 @@ static void in_CompoundShape3d(LubContext *ctx, const G_CompoundShape3d *from, L
   memset(to, 0, sizeof(*to));
   to->parts_count = from->parts->count;
   {
-    LubCompoundPart3d *all35 = room(ctx, from->parts->count, sizeof(LubCompoundPart3d));
-    for (int32_t i35 = 0; i35 < from->parts->count; i35++) {
-      in_CompoundPart3d(ctx, &((G_CompoundPart3d const *)from->parts->items)[i35], &all35[i35]);
+    LubCompoundPart3d *all34 = room(ctx, from->parts->count, sizeof(LubCompoundPart3d));
+    for (int32_t i34 = 0; i34 < from->parts->count; i34++) {
+      in_CompoundPart3d(ctx, &((G_CompoundPart3d const *)from->parts->items)[i34], &all34[i34]);
     }
-    to->parts = all35;
+    to->parts = all34;
   }
 }
 
@@ -1973,23 +1969,25 @@ void Lub_App_Use(TcsHeap *heap, void *into, void *const *arguments, const TcsSig
   (*to) = r_out;
 }
 
-void Lub_App_Inputs(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
+void Lub_App_Edit(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
   (void)into;
   (void)arguments;
   (void)types;
   LubContext *ctx = tcs_host(heap);
-  TcsString *const *p_csproj = arguments[0];
-  assert(types->parameters[0]->size == sizeof(*p_csproj));
-  LubProjectInputs r_out;
-  memset(&r_out, 0, sizeof(r_out));
-  bool has = done(heap, ctx, lub_app_inputs(ctx, text((*p_csproj)), &r_out));
-  G_Maybe_ProjectInputs *to = into;
-  assert(types->result->size == sizeof(*to));
-  memset(to, 0, sizeof(*to));
-  if (has) {
-    to->has = 1;
-    out_ProjectInputs(heap, types->result->of, &r_out, &to->value);
+  LubAppRef const *p_app = arguments[0];
+  assert(types->parameters[0]->size == sizeof(*p_app));
+  TcsString *const *p_path = arguments[1];
+  assert(types->parameters[1]->size == sizeof(*p_path));
+  TcsString *const *p_text = arguments[2];
+  assert(types->parameters[2]->size == sizeof(*p_text));
+  bool has_a_text = false;
+  LubStr a_text;
+  memset(&a_text, 0, sizeof(a_text));
+  if ((*p_text)) {
+    has_a_text = true;
+    a_text = text((*p_text));
   }
+  done(heap, ctx, lub_app_edit(ctx, *p_app, text((*p_path)), has_a_text ? &a_text : NULL));
 }
 
 void Lub_App_Step(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
@@ -2027,7 +2025,7 @@ void Lub_App_Status(TcsHeap *heap, void *into, void *const *arguments, const Tcs
   done(heap, ctx, lub_app_status(ctx, *p_app, &r_out));
   G_AppStatus *to = into;
   assert(types->result->size == sizeof(*to));
-  out_AppStatus(heap, &r_out, &(*to));
+  out_AppStatus(heap, types->result, &r_out, &(*to));
 }
 
 void Lub_App_Save(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
@@ -2410,11 +2408,11 @@ void Lub_Gfx_Draw(TcsHeap *heap, void *into, void *const *arguments, const TcsSi
   assert(types->parameters[2]->size == sizeof(*p_bindings));
   const LubBinding *a_bindings;
   {
-    LubBinding *all6 = room(ctx, (*p_bindings)->count, sizeof(LubBinding));
-    for (int32_t i6 = 0; i6 < (*p_bindings)->count; i6++) {
-      in_Binding(ctx, &((G_Binding const *)(*p_bindings)->items)[i6], &all6[i6]);
+    LubBinding *all5 = room(ctx, (*p_bindings)->count, sizeof(LubBinding));
+    for (int32_t i5 = 0; i5 < (*p_bindings)->count; i5++) {
+      in_Binding(ctx, &((G_Binding const *)(*p_bindings)->items)[i5], &all5[i5]);
     }
-    a_bindings = all6;
+    a_bindings = all5;
   }
   G_DrawOptions *const *p_options = arguments[3];
   assert(types->parameters[3]->size == sizeof(*p_options));
@@ -2442,11 +2440,11 @@ void Lub_Gfx_Dispatch(TcsHeap *heap, void *into, void *const *arguments, const T
   assert(types->parameters[4]->size == sizeof(*p_bindings));
   const LubBinding *a_bindings;
   {
-    LubBinding *all7 = room(ctx, (*p_bindings)->count, sizeof(LubBinding));
-    for (int32_t i7 = 0; i7 < (*p_bindings)->count; i7++) {
-      in_Binding(ctx, &((G_Binding const *)(*p_bindings)->items)[i7], &all7[i7]);
+    LubBinding *all6 = room(ctx, (*p_bindings)->count, sizeof(LubBinding));
+    for (int32_t i6 = 0; i6 < (*p_bindings)->count; i6++) {
+      in_Binding(ctx, &((G_Binding const *)(*p_bindings)->items)[i6], &all6[i6]);
     }
-    a_bindings = all7;
+    a_bindings = all6;
   }
   done(heap, ctx, lub_gfx_dispatch(ctx, *p_shader, *p_x, *p_y, *p_z, a_bindings, (*p_bindings)->count));
 }
@@ -2666,8 +2664,8 @@ void Lub_Input_Events(TcsHeap *heap, void *into, void *const *arguments, const T
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i9 = 0; i9 < r_out_count; i9++) {
-    out_InputEvent(heap, &r_out[i9], &((G_InputEvent *)(*to)->items)[i9]);
+  for (int32_t i8 = 0; i8 < r_out_count; i8++) {
+    out_InputEvent(heap, &r_out[i8], &((G_InputEvent *)(*to)->items)[i8]);
   }
 }
 
@@ -2910,8 +2908,8 @@ void Lub_Io_ListDirectory(TcsHeap *heap, void *into, void *const *arguments, con
   memset(to, 0, sizeof(*to));
   if (has) {
     (*to) = tcs_list(heap, types->result->of, r_out_count);
-    for (int32_t i12 = 0; i12 < r_out_count; i12++) {
-      out_IoEntry(heap, &r_out[i12], &((G_IoEntry *)(*to)->items)[i12]);
+    for (int32_t i11 = 0; i11 < r_out_count; i11++) {
+      out_IoEntry(heap, &r_out[i11], &((G_IoEntry *)(*to)->items)[i11]);
     }
   }
 }
@@ -3032,11 +3030,11 @@ void Lub_Mesh_SdfMesh(TcsHeap *heap, void *into, void *const *arguments, const T
   assert(types->parameters[0]->size == sizeof(*p_nodes));
   const LubSdfNode *a_nodes;
   {
-    LubSdfNode *all13 = room(ctx, (*p_nodes)->count, sizeof(LubSdfNode));
-    for (int32_t i13 = 0; i13 < (*p_nodes)->count; i13++) {
-      in_SdfNode(ctx, &((G_SdfNode const *)(*p_nodes)->items)[i13], &all13[i13]);
+    LubSdfNode *all12 = room(ctx, (*p_nodes)->count, sizeof(LubSdfNode));
+    for (int32_t i12 = 0; i12 < (*p_nodes)->count; i12++) {
+      in_SdfNode(ctx, &((G_SdfNode const *)(*p_nodes)->items)[i12], &all12[i12]);
     }
-    a_nodes = all13;
+    a_nodes = all12;
   }
   int32_t const *p_root = arguments[1];
   assert(types->parameters[1]->size == sizeof(*p_root));
@@ -3616,8 +3614,8 @@ void Lub_Sys_TakeTrace(TcsHeap *heap, void *into, void *const *arguments, const 
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i15 = 0; i15 < r_out_count; i15++) {
-    ((TcsString **)(*to)->items)[i15] = string(heap, r_out[i15]);
+  for (int32_t i14 = 0; i14 < r_out_count; i14++) {
+    ((TcsString **)(*to)->items)[i14] = string(heap, r_out[i14]);
   }
 }
 
@@ -3636,8 +3634,8 @@ void Lub_Sys_TakeTraceFor(TcsHeap *heap, void *into, void *const *arguments, con
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i16 = 0; i16 < r_out_count; i16++) {
-    ((TcsString **)(*to)->items)[i16] = string(heap, r_out[i16]);
+  for (int32_t i15 = 0; i15 < r_out_count; i15++) {
+    ((TcsString **)(*to)->items)[i15] = string(heap, r_out[i15]);
   }
 }
 
@@ -3654,8 +3652,8 @@ void Lub_Sys_TakeValues(TcsHeap *heap, void *into, void *const *arguments, const
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i17 = 0; i17 < r_out_count; i17++) {
-    out_TraceValue(heap, &r_out[i17], &((G_TraceValue *)(*to)->items)[i17]);
+  for (int32_t i16 = 0; i16 < r_out_count; i16++) {
+    out_TraceValue(heap, &r_out[i16], &((G_TraceValue *)(*to)->items)[i16]);
   }
 }
 
@@ -3678,8 +3676,8 @@ void Lub_Sys_Inspect(TcsHeap *heap, void *into, void *const *arguments, const Tc
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i18 = 0; i18 < r_out_count; i18++) {
-    out_InspectNode(heap, &r_out[i18], &((G_InspectNode *)(*to)->items)[i18]);
+  for (int32_t i17 = 0; i17 < r_out_count; i17++) {
+    out_InspectNode(heap, &r_out[i17], &((G_InspectNode *)(*to)->items)[i17]);
   }
 }
 
@@ -3700,8 +3698,8 @@ void Lub_Sys_InspectInstances(TcsHeap *heap, void *into, void *const *arguments,
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i19 = 0; i19 < r_out_count; i19++) {
-    out_InspectInstance(heap, &r_out[i19], &((G_InspectInstance *)(*to)->items)[i19]);
+  for (int32_t i18 = 0; i18 < r_out_count; i18++) {
+    out_InspectInstance(heap, &r_out[i18], &((G_InspectInstance *)(*to)->items)[i18]);
   }
 }
 
@@ -3785,8 +3783,8 @@ void Lub_Sys_TakeProfile(TcsHeap *heap, void *into, void *const *arguments, cons
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i20 = 0; i20 < r_out_count; i20++) {
-    out_ProfileLine(heap, &r_out[i20], &((G_ProfileLine *)(*to)->items)[i20]);
+  for (int32_t i19 = 0; i19 < r_out_count; i19++) {
+    out_ProfileLine(heap, &r_out[i19], &((G_ProfileLine *)(*to)->items)[i19]);
   }
 }
 
@@ -3819,8 +3817,8 @@ void Lub_Sys_TakeKept(TcsHeap *heap, void *into, void *const *arguments, const T
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i21 = 0; i21 < r_out_count; i21++) {
-    out_KeptObject(heap, &r_out[i21], &((G_KeptObject *)(*to)->items)[i21]);
+  for (int32_t i20 = 0; i20 < r_out_count; i20++) {
+    out_KeptObject(heap, &r_out[i20], &((G_KeptObject *)(*to)->items)[i20]);
   }
 }
 
@@ -3837,8 +3835,8 @@ void Lub_Sys_TakeGpuPasses(TcsHeap *heap, void *into, void *const *arguments, co
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i22 = 0; i22 < r_out_count; i22++) {
-    out_GpuPass(heap, &r_out[i22], &((G_GpuPass *)(*to)->items)[i22]);
+  for (int32_t i21 = 0; i21 < r_out_count; i21++) {
+    out_GpuPass(heap, &r_out[i21], &((G_GpuPass *)(*to)->items)[i21]);
   }
 }
 
@@ -4171,8 +4169,8 @@ void Lub_Phys2d_BodyShapes(TcsHeap *heap, void *into, void *const *arguments, co
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i23 = 0; i23 < r_out_count; i23++) {
-    out_ShapeView2d(heap, &r_out[i23], &((G_ShapeView2d *)(*to)->items)[i23]);
+  for (int32_t i22 = 0; i22 < r_out_count; i22++) {
+    out_ShapeView2d(heap, &r_out[i22], &((G_ShapeView2d *)(*to)->items)[i22]);
   }
 }
 
@@ -4189,8 +4187,8 @@ void Lub_Phys2d_BodyJoints(TcsHeap *heap, void *into, void *const *arguments, co
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i24 = 0; i24 < r_out_count; i24++) {
-    out_JointView2d(heap, &r_out[i24], &((G_JointView2d *)(*to)->items)[i24]);
+  for (int32_t i23 = 0; i23 < r_out_count; i23++) {
+    out_JointView2d(heap, &r_out[i23], &((G_JointView2d *)(*to)->items)[i23]);
   }
 }
 
@@ -4207,8 +4205,8 @@ void Lub_Phys2d_BodyContacts(TcsHeap *heap, void *into, void *const *arguments, 
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i25 = 0; i25 < r_out_count; i25++) {
-    out_Contact2d(heap, &r_out[i25], &((G_Contact2d *)(*to)->items)[i25]);
+  for (int32_t i24 = 0; i24 < r_out_count; i24++) {
+    out_Contact2d(heap, &r_out[i24], &((G_Contact2d *)(*to)->items)[i24]);
   }
 }
 
@@ -4225,8 +4223,8 @@ void Lub_Phys2d_ChainSegments(TcsHeap *heap, void *into, void *const *arguments,
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i26 = 0; i26 < r_out_count; i26++) {
-    out_ShapeView2d(heap, &r_out[i26], &((G_ShapeView2d *)(*to)->items)[i26]);
+  for (int32_t i25 = 0; i25 < r_out_count; i25++) {
+    out_ShapeView2d(heap, &r_out[i25], &((G_ShapeView2d *)(*to)->items)[i25]);
   }
 }
 
@@ -4347,8 +4345,8 @@ void Lub_Phys2d_Contacts(TcsHeap *heap, void *into, void *const *arguments, cons
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i27 = 0; i27 < r_out_count; i27++) {
-    out_ContactEvent2d(heap, &r_out[i27], &((G_ContactEvent2d *)(*to)->items)[i27]);
+  for (int32_t i26 = 0; i26 < r_out_count; i26++) {
+    out_ContactEvent2d(heap, &r_out[i26], &((G_ContactEvent2d *)(*to)->items)[i26]);
   }
 }
 
@@ -4367,8 +4365,8 @@ void Lub_Phys2d_Sensors(TcsHeap *heap, void *into, void *const *arguments, const
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i28 = 0; i28 < r_out_count; i28++) {
-    out_SensorEvent2d(heap, &r_out[i28], &((G_SensorEvent2d *)(*to)->items)[i28]);
+  for (int32_t i27 = 0; i27 < r_out_count; i27++) {
+    out_SensorEvent2d(heap, &r_out[i27], &((G_SensorEvent2d *)(*to)->items)[i27]);
   }
 }
 
@@ -4385,8 +4383,8 @@ void Lub_Phys2d_BodyEvents(TcsHeap *heap, void *into, void *const *arguments, co
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i29 = 0; i29 < r_out_count; i29++) {
-    out_BodyEvent2d(heap, &r_out[i29], &((G_BodyEvent2d *)(*to)->items)[i29]);
+  for (int32_t i28 = 0; i28 < r_out_count; i28++) {
+    out_BodyEvent2d(heap, &r_out[i28], &((G_BodyEvent2d *)(*to)->items)[i28]);
   }
 }
 
@@ -4434,8 +4432,8 @@ void Lub_Phys2d_RaycastAll(TcsHeap *heap, void *into, void *const *arguments, co
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i30 = 0; i30 < r_out_count; i30++) {
-    out_RayHit2d(heap, &r_out[i30], &((G_RayHit2d *)(*to)->items)[i30]);
+  for (int32_t i29 = 0; i29 < r_out_count; i29++) {
+    out_RayHit2d(heap, &r_out[i29], &((G_RayHit2d *)(*to)->items)[i29]);
   }
 }
 
@@ -4487,8 +4485,8 @@ void Lub_Phys2d_ShapeCastAll(TcsHeap *heap, void *into, void *const *arguments, 
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i31 = 0; i31 < r_out_count; i31++) {
-    out_RayHit2d(heap, &r_out[i31], &((G_RayHit2d *)(*to)->items)[i31]);
+  for (int32_t i30 = 0; i30 < r_out_count; i30++) {
+    out_RayHit2d(heap, &r_out[i30], &((G_RayHit2d *)(*to)->items)[i30]);
   }
 }
 
@@ -4509,8 +4507,8 @@ void Lub_Phys2d_OverlapBounds(TcsHeap *heap, void *into, void *const *arguments,
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i32 = 0; i32 < r_out_count; i32++) {
-    out_ShapeView2d(heap, &r_out[i32], &((G_ShapeView2d *)(*to)->items)[i32]);
+  for (int32_t i31 = 0; i31 < r_out_count; i31++) {
+    out_ShapeView2d(heap, &r_out[i31], &((G_ShapeView2d *)(*to)->items)[i31]);
   }
 }
 
@@ -4552,8 +4550,8 @@ void Lub_Phys2d_CollideMover(TcsHeap *heap, void *into, void *const *arguments, 
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i33 = 0; i33 < r_out_count; i33++) {
-    out_MoverPlane2d(heap, &r_out[i33], &((G_MoverPlane2d *)(*to)->items)[i33]);
+  for (int32_t i32 = 0; i32 < r_out_count; i32++) {
+    out_MoverPlane2d(heap, &r_out[i32], &((G_MoverPlane2d *)(*to)->items)[i32]);
   }
 }
 
@@ -5066,8 +5064,8 @@ void Lub_Phys3d_BodyShapes(TcsHeap *heap, void *into, void *const *arguments, co
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i36 = 0; i36 < r_out_count; i36++) {
-    out_ShapeView3d(heap, &r_out[i36], &((G_ShapeView3d *)(*to)->items)[i36]);
+  for (int32_t i35 = 0; i35 < r_out_count; i35++) {
+    out_ShapeView3d(heap, &r_out[i35], &((G_ShapeView3d *)(*to)->items)[i35]);
   }
 }
 
@@ -5084,8 +5082,8 @@ void Lub_Phys3d_BodyJoints(TcsHeap *heap, void *into, void *const *arguments, co
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i37 = 0; i37 < r_out_count; i37++) {
-    out_JointView3d(heap, &r_out[i37], &((G_JointView3d *)(*to)->items)[i37]);
+  for (int32_t i36 = 0; i36 < r_out_count; i36++) {
+    out_JointView3d(heap, &r_out[i36], &((G_JointView3d *)(*to)->items)[i36]);
   }
 }
 
@@ -5102,8 +5100,8 @@ void Lub_Phys3d_BodyContacts(TcsHeap *heap, void *into, void *const *arguments, 
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i38 = 0; i38 < r_out_count; i38++) {
-    out_Contact3d(heap, &r_out[i38], &((G_Contact3d *)(*to)->items)[i38]);
+  for (int32_t i37 = 0; i37 < r_out_count; i37++) {
+    out_Contact3d(heap, &r_out[i37], &((G_Contact3d *)(*to)->items)[i37]);
   }
 }
 
@@ -5207,8 +5205,8 @@ void Lub_Phys3d_Contacts(TcsHeap *heap, void *into, void *const *arguments, cons
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i39 = 0; i39 < r_out_count; i39++) {
-    out_ContactEvent3d(heap, &r_out[i39], &((G_ContactEvent3d *)(*to)->items)[i39]);
+  for (int32_t i38 = 0; i38 < r_out_count; i38++) {
+    out_ContactEvent3d(heap, &r_out[i38], &((G_ContactEvent3d *)(*to)->items)[i38]);
   }
 }
 
@@ -5227,8 +5225,8 @@ void Lub_Phys3d_Sensors(TcsHeap *heap, void *into, void *const *arguments, const
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i40 = 0; i40 < r_out_count; i40++) {
-    out_SensorEvent3d(heap, &r_out[i40], &((G_SensorEvent3d *)(*to)->items)[i40]);
+  for (int32_t i39 = 0; i39 < r_out_count; i39++) {
+    out_SensorEvent3d(heap, &r_out[i39], &((G_SensorEvent3d *)(*to)->items)[i39]);
   }
 }
 
@@ -5245,8 +5243,8 @@ void Lub_Phys3d_BodyEvents(TcsHeap *heap, void *into, void *const *arguments, co
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i41 = 0; i41 < r_out_count; i41++) {
-    out_BodyEvent3d(heap, &r_out[i41], &((G_BodyEvent3d *)(*to)->items)[i41]);
+  for (int32_t i40 = 0; i40 < r_out_count; i40++) {
+    out_BodyEvent3d(heap, &r_out[i40], &((G_BodyEvent3d *)(*to)->items)[i40]);
   }
 }
 
@@ -5263,8 +5261,8 @@ void Lub_Phys3d_JointEvents(TcsHeap *heap, void *into, void *const *arguments, c
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i42 = 0; i42 < r_out_count; i42++) {
-    out_JointView3d(heap, &r_out[i42], &((G_JointView3d *)(*to)->items)[i42]);
+  for (int32_t i41 = 0; i41 < r_out_count; i41++) {
+    out_JointView3d(heap, &r_out[i41], &((G_JointView3d *)(*to)->items)[i41]);
   }
 }
 
@@ -5312,8 +5310,8 @@ void Lub_Phys3d_RaycastAll(TcsHeap *heap, void *into, void *const *arguments, co
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i43 = 0; i43 < r_out_count; i43++) {
-    out_RayHit3d(heap, &r_out[i43], &((G_RayHit3d *)(*to)->items)[i43]);
+  for (int32_t i42 = 0; i42 < r_out_count; i42++) {
+    out_RayHit3d(heap, &r_out[i42], &((G_RayHit3d *)(*to)->items)[i42]);
   }
 }
 
@@ -5365,8 +5363,8 @@ void Lub_Phys3d_ShapeCastAll(TcsHeap *heap, void *into, void *const *arguments, 
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i44 = 0; i44 < r_out_count; i44++) {
-    out_RayHit3d(heap, &r_out[i44], &((G_RayHit3d *)(*to)->items)[i44]);
+  for (int32_t i43 = 0; i43 < r_out_count; i43++) {
+    out_RayHit3d(heap, &r_out[i43], &((G_RayHit3d *)(*to)->items)[i43]);
   }
 }
 
@@ -5387,8 +5385,8 @@ void Lub_Phys3d_OverlapBounds(TcsHeap *heap, void *into, void *const *arguments,
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i45 = 0; i45 < r_out_count; i45++) {
-    out_ShapeView3d(heap, &r_out[i45], &((G_ShapeView3d *)(*to)->items)[i45]);
+  for (int32_t i44 = 0; i44 < r_out_count; i44++) {
+    out_ShapeView3d(heap, &r_out[i44], &((G_ShapeView3d *)(*to)->items)[i44]);
   }
 }
 
@@ -5411,8 +5409,8 @@ void Lub_Phys3d_OverlapShape(TcsHeap *heap, void *into, void *const *arguments, 
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i46 = 0; i46 < r_out_count; i46++) {
-    out_ShapeView3d(heap, &r_out[i46], &((G_ShapeView3d *)(*to)->items)[i46]);
+  for (int32_t i45 = 0; i45 < r_out_count; i45++) {
+    out_ShapeView3d(heap, &r_out[i45], &((G_ShapeView3d *)(*to)->items)[i45]);
   }
 }
 
@@ -5454,8 +5452,8 @@ void Lub_Phys3d_CollideMover(TcsHeap *heap, void *into, void *const *arguments, 
   TcsList **to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = tcs_list(heap, types->result, r_out_count);
-  for (int32_t i47 = 0; i47 < r_out_count; i47++) {
-    out_MoverPlane3d(heap, &r_out[i47], &((G_MoverPlane3d *)(*to)->items)[i47]);
+  for (int32_t i46 = 0; i46 < r_out_count; i46++) {
+    out_MoverPlane3d(heap, &r_out[i46], &((G_MoverPlane3d *)(*to)->items)[i46]);
   }
 }
 
@@ -5658,7 +5656,7 @@ const TcsExternal lub_externals[] = {
   {"Lub_App_Args", Lub_App_Args},
   {"Lub_App_Restart", Lub_App_Restart},
   {"Lub_App_Use", Lub_App_Use},
-  {"Lub_App_Inputs", Lub_App_Inputs},
+  {"Lub_App_Edit", Lub_App_Edit},
   {"Lub_App_Step", Lub_App_Step},
   {"Lub_App_Status", Lub_App_Status},
   {"Lub_App_Save", Lub_App_Save},

@@ -205,12 +205,13 @@ SDL_AppResult run_begin(const RunOptions *options, const RunKind *kind) {
                           control_unstarted};
   if (run.controlled && !control_start(run.ctx, &player))
     return SDL_APP_FAILURE;
-  const char *game = NULL;
-  Origin *origin = kind->open(options, &game);
+  const char *name = "";
+  Origin *origin = kind->open(options, &name);
   if (!origin)
     return SDL_APP_FAILURE;
   run.is_live = origin->is_live;
-  run.player = player_new(app(), origin, game);
+  run.player =
+      player_new(app(), origin, options->entry ? options->entry : "", name);
   if (!run.player)
     return SDL_APP_FAILURE;
   game_host_set(app(), &(GameHost){kind->debug, kind->apps, player_call_sites,

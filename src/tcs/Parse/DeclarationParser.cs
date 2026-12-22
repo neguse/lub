@@ -219,6 +219,7 @@ static class DeclarationParser
     // ('where' name ':' ('struct' | 'class'))*, in a library file
     static List<TypeParameter> ReadConstraints(Tokens tokens, List<TypeParameter> parameters)
     {
+        if (!tokens.Is(TokenKind.Where)) return parameters;
         Dictionary<string, Constraint> constraints = [];
         while (tokens.Is(TokenKind.Where))
         {

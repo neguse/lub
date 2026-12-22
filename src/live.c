@@ -23,6 +23,9 @@ typedef struct Live {
   Externals externals;
   // What the next patch goes to. NULL: the compiler and the VM begin anew
   Program *newest;
+  // Where the game's own sources are: "Game.cs", "Core/", "../shared/"
+  char **folders;
+  int32_t folder_count;
   bool has_built;    // once, with whatever result
   bool is_broken;    // the .csproj has mistakes
   uint64_t looked;   // when the last change was seen, in ms
@@ -85,6 +88,50 @@ static void name_changed(Live *live, const ProjectChange *change) {
                  (int)(live->changed_count - most));
     SDL_strlcat(live->changed, text, sizeof live->changed);
   }
+}
+
+static void forget_folders(Live *live) {
+  for (int32_t i = 0; i < live->folder_count; i++)
+    SDL_free(live->folders[i]);
+  live->folder_count = 0;
+}
+
+// The first name of each path, and all of ../../shared/
+static void find_folders(Live *live) {
+  forget_folders(live);
+  int32_t count;
+  const SourceText *sources = project_sources(live->project, &count);
+  for (int32_t i = 0; i < count; i++) {
+    if (sources[i].is_library || !sources[i].text)
+      continue;
+    const char *path = sources[i].path, *end = path;
+    do
+      end += strcspn(end, "/") + (end[strcspn(end, "/")] == '/');
+    while (end[-1] == '/' && end - path >= 3 &&
+           strncmp(end - 3, "../", 3) == 0);
+    size_t size = (size_t)(end - path);
+    bool is_known = false;
+    for (int32_t k = 0; k < live->folder_count && !is_known; k++)
+      is_known = strlen(live->folders[k]) == size &&
+                 strncmp(live->folders[k], path, size) == 0;
+    char **more = is_known
+                      ? NULL
+                      : (char **)realloc(live->folders,
+                                         sizeof(char *) *
+                                             (size_t)(live->folder_count + 1));
+    if (!more)
+      continue;
+    live->folders = more;
+    if ((more[live->folder_count] = SDL_strndup(path, size)))
+      live->folder_count++;
+  }
+}
+
+static int32_t folders(Origin *origin, const char *const **out) {
+  Live *live = (Live *)origin;
+  find_folders(live);
+  *out = (const char *const *)live->folders;
+  return live->folder_count;
 }
 
 static bool is_known(const Live *live, const ProjectChange *change) {
@@ -200,6 +247,8 @@ static void close_live(Origin *origin) {
   project_free(live->project);
   externals_free(&live->externals);
   forget_errors(live);
+  forget_folders(live);
+  free(live->folders);
   free(live);
 }
 
@@ -207,7 +256,7 @@ Origin *live_open(const char *csproj) {
   Live *live = (Live *)calloc(1, sizeof(Live));
   if (!live)
     return NULL;
-  live->origin = (Origin){update, close_live, true};
+  live->origin = (Origin){update, close_live, folders, true};
   live->project = project_new(csproj);
   live->compiler = compiler_new();
   return &live->origin;
