@@ -416,6 +416,33 @@ static void plan_statics(Planner *p, bool renews) {
   }
 }
 
+// The static in which the object of a game stands (GameWriter.cs), or -1.
+static int32_t static_of_game(const Program *program, const char *game) {
+  static const char front[] = "game(";
+  size_t length = strlen(game);
+  for (int32_t i = 0; i < program->base.static_count; i++) {
+    const char *name = program->statics[i]->name;
+    if (strncmp(name, front, sizeof front - 1) == 0 &&
+        strncmp(name + sizeof front - 1, game, length) == 0 &&
+        strcmp(name + sizeof front - 1 + length, ")") == 0)
+      return i;
+  }
+  return -1;
+}
+
+static void plan_games(Planner *p) {
+  Plan *plan = p->plan;
+  int32_t count = p->was->base.game_count;
+  plan->lost_games = take_room(&p->reader, (size_t)count, sizeof(LostGame));
+  for (int32_t i = 0; i < count; i++) {
+    const char *name = p->was->base.games[i].name;
+    int32_t number = static_of_game(p->was, name);
+    if (number >= 0 && static_of_game(p->now, name) < 0)
+      plan->lost_games[plan->lost_game_count++] =
+          (LostGame){number, text(p, "there is no game %s any more", name)};
+  }
+}
+
 static bool try_plan(Planner *p, bool renews) {
   jmp_buf back;
   p->reader.back = &back;
@@ -424,6 +451,7 @@ static bool try_plan(Planner *p, bool renews) {
   if (p->was->types != p->now->types)
     plan_types(p);
   plan_statics(p, renews);
+  plan_games(p);
   return true;
 }
 

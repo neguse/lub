@@ -13,16 +13,23 @@ sealed class Life
     // Every name that has come up, with its number, and the other way round.
     readonly Dictionary<string, string> names = [];
     readonly Dictionary<string, string> numbers = [];
+    string[]? helpers;
 
     // For the row as a whole: how many of its programs were right.
     public int Right { get; private set; }
 
     static TinySystem.List<Parsed> Read(Doc[] files) => [.. files.Select(file => file.Parsed)];
 
+    // What the walk through the program writes calls to where the source has none.
+    static string[] Helpers(Doc[] files) => [.. files.Where(file => Path.GetFileName(file.Path).EndsWith("Primitives.ref.cs"))
+        .SelectMany(file => file.Outline.Members.Select(member => $"{file.Parsed.Syntax.Namespace?.Text}.{file.Outline.Types[member.Type].At.Name}.{member.At.Name}"))];
+
     // What a new Binder says that knows what the last program had. null where an edit of the library has taken away what the language needs: then it stops, or what it writes calls
     // methods that are others now. No game can do that.
     public Bound? Fresh(Doc[] files)
     {
+        helpers ??= Helpers(files);
+        if (helpers.Except(Helpers(files)).Any()) return null;
         var isOther = files.Any(file => file.IsLibrary && file.IsEdited);
         try
         {
@@ -135,12 +142,13 @@ static class Kept
         if (made is Refused || old.Kept is not { } known || known.Gatherer.Kept.Count == 0) return made;
         var from = known.Table;
         var steps = fresh.Kept!;
-        foreach (var entry in known.Gatherer.Kept)
-            if (entry.Source is TypeSource type) steps.Gatherer.Kept.Add(steps.Gatherer.EntryOfType(Moved(from, steps.Table, type.Type)));
-            else if (entry.Source is InitialSource { Field: var field } && StaticIn(steps, from.WholeNameOf(field.In), field.Syntax.Name.Text) is { } there) steps.Gatherer.Kept.Add(steps.Gatherer.EntryOfStatic(there));
         // Some may be declared nowhere now.
         var most = steps.Names.Types.Count + known.Names.Types.Count;
         while (steps.Names.Types.Count < most) steps.Names.Types.Add(null);
+        foreach (var entry in known.Gatherer.Kept)
+            if (entry.Source is TypeSource type) steps.Gatherer.Kept.Add(steps.Gatherer.EntryOfType(Moved(from, steps.Table, type.Type)));
+            else if (entry.Source is InitialSource { Field: var field } && StaticIn(steps, from.WholeNameOf(field.In), field.Syntax.Name.Text) is { } there) steps.Gatherer.Kept.Add(steps.Gatherer.EntryOfStatic(there));
+        steps.Declared.HasOtherNames = true;
         return fresh.Bind(files);
     }
 

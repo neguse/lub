@@ -67,7 +67,7 @@ class TestFields : IGame
             Next();
             seenAt = frames;
         }
-        fields.Refresh();
+        fields.Refresh(lider.OpenedGame());
         var shown = fields.For(decls, 1, 100);
         if (frames == 1)
         {

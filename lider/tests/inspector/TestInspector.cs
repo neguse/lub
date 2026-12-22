@@ -134,7 +134,7 @@ class TestInspector : IGame
         {
             // When the narrowed instance can no longer be traced, it goes back to the class (tracing again from the statics happens every 15 frames)
             Test.Check(tree.ScopeId == "" && tree.ScopeClass == "Crate", $"a lost instance did not go back to the class: {tree.Crumbs().Join("|")}");
-            tree.ScopeTo(0);
+            tree.ScopeTo(lider.OpenedGame().Watched(), 0);
             return;
         }
         if (removedAt > 0 && frames > removedAt + 20 && stopAt == 0)

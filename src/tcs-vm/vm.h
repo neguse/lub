@@ -644,12 +644,21 @@ typedef struct StaticPlan {
   bool is_made;     // a constant that is made anew
 } StaticPlan;
 
+// A game that the new program does not have. While it runs, nothing can take
+// the place of its object.
+typedef struct LostGame {
+  int32_t number; // of the old static in which the object stands
+  const char *why;
+} LostGame;
+
 // Made from the two programs alone, before anyone looks at the state.
 typedef struct Plan {
   Arena arena;
   const Program *was, *now;
   StaticPlan *statics; // for each new one
   bool has_changes;    // some statics do not go on, or may not
+  LostGame *lost_games;
+  int32_t lost_game_count;
   // Only when the programs do not have the same types.
   int32_t *type_to; // for each old type the new one of that name, or -1
   TypePlan *types;  // for each old one

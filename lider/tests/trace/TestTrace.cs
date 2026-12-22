@@ -42,7 +42,7 @@ class TestTrace : IGame
     void CheckLog()
     {
         var log = new TraceLog { };
-        log.Take();
+        log.Take([], []);
         Test.Check(log.Frame == 1, $"Frame is {log.Frame} after one Take, want 1");
         log.Hit("C:/src/a/Foo.cs:3");
         log.Hit("C:/src/a/Foo.cs:x");
@@ -54,11 +54,11 @@ class TestTrace : IGame
         Test.Check(log.Age("a/Baz.cs", 1) == -1, "xa/Baz.cs was taken as a/Baz.cs");
         Test.Check(log.Active("C:/src/a/Foo.cs"), "a/Foo.cs is not active after a hit");
         for (var i = 0; i < TraceLog.Fade - 1; i++)
-            log.Take();
+            log.Take([], []);
         Test.Check(log.Frame == TraceLog.Fade, $"Frame is {log.Frame}, want {TraceLog.Fade}");
         Test.Check(log.Age("a/Foo.cs", 3) == TraceLog.Fade - 1, $"line 3 has age {log.Age("a/Foo.cs", 3)}, want {TraceLog.Fade - 1}");
         Test.Check(log.Active("a/Foo.cs"), $"a/Foo.cs is not active {TraceLog.Fade - 1} frames after a hit");
-        log.Take();
+        log.Take([], []);
         Test.Check(log.Age("a/Foo.cs", 3) == -1, $"line 3 has age {log.Age("a/Foo.cs", 3)} after fading, want -1");
         Test.Check(!log.Active("a/Foo.cs"), "a/Foo.cs is still active after fading");
 
@@ -71,7 +71,7 @@ class TestTrace : IGame
     void CheckValues()
     {
         var log = new TraceLog { };
-        log.Take();
+        log.Take([], []);
         log.Value("C:/src/a/Foo.cs:3:20:b.Hp", "7");
         log.Value("C:/src/a/Foo.cs:3:9:a", "\"x:y\"");
         log.Value("C:/src/a/Foo.cs:x:9:a", "1");
@@ -84,25 +84,25 @@ class TestTrace : IGame
         Test.Check(vs.Count == 2 && vs[1].ChangedAt < 0, "the first value counted as a change");
         Test.Check(vs.Count == 2 && vs[1].Count == 1 && vs[1].Samples[0] == 7, "the number 7 was not sampled");
         Test.Check(vs.Count == 2 && vs[0].Count == 0, "a string was sampled");
-        log.Take();
+        log.Take([], []);
         log.Value("C:/src/a/Foo.cs:3:20:b.Hp", "7");
         Test.Check(vs.Count == 2 && vs[1].ChangedAt < 0, "the same text counted as a change");
-        log.Take();
+        log.Take([], []);
         log.Value("C:/src/a/Foo.cs:3:20:b.Hp", "8.5");
         Test.Check(vs.Count == 2 && vs[1].ChangedAt == log.Frame, $"the change to 8.5 is at {vs[1].ChangedAt}, want {log.Frame}");
         Test.Check(vs.Count == 2 && vs[1].Steady == 2, $"7 lasted {vs[1].Steady} frames before the change, want 2");
         Test.Check(vs.Count == 2 && vs[1].Count == 3 && vs[1].Samples[2] == 8.5f && vs[1].SampleAt[2] == log.Frame, "8.5 was not sampled after 7 and 7");
         // Values whose assignments stopped disappear after Fade frames. The last frame is frame 1 for a and frame 3 for b.Hp
         for (var i = 0; i < TraceLog.Fade - 2; i++)
-            log.Take();
+            log.Take([], []);
         Test.Check(log.ValuesAt("a/Foo.cs", 3).Count == 1, $"line 3 has {log.ValuesAt("a/Foo.cs", 3).Count} values after a faded, want 1");
         for (var i = 0; i < 2; i++)
-            log.Take();
+            log.Take([], []);
         Test.Check(log.ValuesAt("a/Foo.cs", 3).Count == 0, "values of line 3 did not fade");
         // Numeric values are kept up to Fade, overwriting the oldest first
         for (var i = 0; i < TraceLog.Fade + 5; i++)
         {
-            log.Take();
+            log.Take([], []);
             log.Value("C:/src/a/Foo.cs:3:20:b.Hp", $"{i}");
         }
         Test.Check(vs[1].Count == TraceLog.Fade, $"kept {vs[1].Count} samples, want {TraceLog.Fade}");

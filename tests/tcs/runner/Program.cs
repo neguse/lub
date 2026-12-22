@@ -13,7 +13,8 @@ namespace TcsTests;
 //   run/*.cs      programs that print: taken like those of accept/. run/run.sh runs them
 //   the repo      all TinyC# in it: tcs reads the tree that the C# compiler reads, and takes itself, the engine with lubx, and every game as it
 //                 takes a file of accept/. A game is a folder with a .csproj, with all that stands in it and below, and with the same of
-//                 every folder that its .csproj refers to with Lub="Source" (src/project.c)
+//                 every folder that its .csproj refers to with Lub="Source" (src/project.c). One that does not compile says which error it
+//                 gives, as docs/manual does
 //   edits         accept/parse-*.cs with one token taken out, doubled or moved: never a crash, few errors for one mistake, and what tcs still
 //                 takes, the C# compiler reads as the same tree
 //   pack          made-up programs with every kind of instruction and type: what Pack writes is read back as the same
@@ -91,6 +92,12 @@ static class Program
         all.Add(("the engine", name => Accept(name, engine, [], tcs, csharpOfEngine.Value)));
         var tcsWithEngine = new Tcs([.. library, .. engine], goesOn: true);
         var csharpWithEngine = new Lazy<CSharp>(() => csharpOfEngine.Value.And(engine));
+        // The errors that a line speaks of (`// error: text`), or else both compilers take the files.
+        static void Play(string name, SourceText[] files, IReadOnlyList<Mistake> expected, Tcs tcs, CSharp csharp)
+        {
+            if (expected.Count == 0) Accept(name, files, [], tcs, csharp);
+            else Judge(name, tcs.Check(tcs.With(files)), expected);
+        }
         // The files of other folders are looked at in the game that they are, so here they stand with the library, and are read once for all games that take them.
         foreach (var alike in games.GroupBy(game => string.Join("\n", game.Taken)))
         {
@@ -98,16 +105,15 @@ static class Program
             var tcsWithTaken = taken.Length == 0 ? tcsWithEngine : new Tcs([.. library, .. engine, .. taken], goesOn: true);
             var csharpWithTaken = new Lazy<CSharp>(() => taken.Length == 0 ? csharpWithEngine.Value : csharpWithEngine.Value.And(taken));
             foreach (var (folder, _) in alike)
-                all.Add(($"{Path.GetRelativePath(root, folder).Replace('\\', '/')} as a game", name => Accept(name, Files(folder, "*").ToArray(), [], tcsWithTaken, csharpWithTaken.Value)));
-        }
-        foreach (var page in Files(Path.Combine(root, "docs", "manual"), "", "*.md"))
-            foreach (var block in Block.Split(page))
-                all.Add(($"{page.NameIn(root)} {block.Title}", name =>
+                all.Add(($"{Path.GetRelativePath(root, folder).Replace('\\', '/')} as a game", name =>
                 {
-                    if (block.Expected.Count == 0) Accept(name, block.Files, [], tcsWithEngine, csharpWithEngine.Value);
-                    else Judge(name, tcsWithEngine.Check(tcsWithEngine.With(block.Files)), block.Expected);
+                    var files = Files(folder, "*").ToArray();
+                    Play(name, files, files.SelectMany(Block.ErrorsIn).ToArray(), tcsWithTaken, csharpWithTaken.Value);
                 }
                 ));
+        }
+        foreach (var page in Files(Path.Combine(root, "docs", "manual"), "", "*.md"))
+            foreach (var block in Block.Split(page)) all.Add(($"{page.NameIn(root)} {block.Title}", name => Play(name, block.Files, block.Expected, tcsWithEngine, csharpWithEngine.Value)));
         SourceText[] inNet = [.. Files(Path.Combine(system, "dotnet"), ""), .. engineInNet];
         all.Add(("names of a game", name => AnyNames(name, library, engine, inNet, tcs, csharp.Value)));
 

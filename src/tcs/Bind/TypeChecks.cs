@@ -60,9 +60,11 @@ class TypeChecks
     {
         var reading = Declared.Backlog.Begin(check, 0);
         check.Reading = reading;
+        var before = check.Why;
         if (check.Why != null) wrong--;
         check.Why = Ask(new Contents { Table = Declared.Table, Facts = Declared.Facts, For = reading }, check.Type);
         if (check.Why != null) wrong++;
+        if (before != check.Why) Declared.HasOtherNames = true;
     }
 
     string? Ask(Contents contents, TypeId type)
