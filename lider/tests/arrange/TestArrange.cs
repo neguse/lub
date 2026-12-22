@@ -62,10 +62,10 @@ class TestArrange : IGame
                 backdrop.Windows.Insert(1, inspector);
                 backdrop.Layout = new Even { Rows = true };
                 lider.SaveArrangement("mine");
-                var textOrNull = Io.LoadText($"{w.Root}/.lider/arrangements.txt").Text;
-                Test.Check(textOrNull is { } text && text.Contains("arrangement mine\n") && text.Contains(" Even rows\n") && text.Contains("window inspector\n"), $"the file: {textOrNull ?? ""}");
-                List<Arrangement> read = textOrNull is { } t ? Arrangement.Read(t) : [];
-                Test.Check(read.Count == 1 && $"{read[0].Lines().Join("\n")}\n" == textOrNull, "reading the file back gave different lines");
+                var text = Test.FileText($"{w.Root}/.lider/arrangements.txt");
+                Test.Check(text.Contains("arrangement mine\n") && text.Contains(" Even rows\n") && text.Contains("window inspector\n"), $"the file: {text}");
+                var read = Arrangement.Read(text);
+                Test.Check(read.Count == 1 && $"{read[0].Lines().Join("\n")}\n" == text, "reading the file back gave different lines");
                 lider.Run($"arrange:{Lider.Overlay}");
                 Test.Check(!lider.Tiled() && w.ScreenOf(code) == w.CodeScreen && w.ScreenOf(inspector) == w.CodeScreen && backdrop.Layout is Even,
                     "the overlay did not move the windows back");

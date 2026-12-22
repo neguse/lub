@@ -51,6 +51,7 @@ class Bodies
     void End(Piece piece, BodyReader body)
     {
         piece.Written = body.To;
+        foreach (var entry in piece.Entries) Declared.Backlog.Entries.Add(entry);
         Declared.Backlog.End(body.Contents.For);
     }
 

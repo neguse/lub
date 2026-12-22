@@ -95,14 +95,14 @@ class TestFields : IGame
             // The frames before the order shift also hold the values of the same instance (Hp 12), not of the former [1] (Hp 11)
             // The list has one entry per frame the game advanced since showing started
             var sampled = lider.GameFrames() - firstGame + 1;
-            var movedOrNull = fields.For(decls, 5, 5)[0].History;
-            Test.Check(movedOrNull is { } m && m.Count == sampled, $"the history of the instance has {(movedOrNull is { } movedNow ? movedNow.Count : -1)} values, want {sampled}");
-            if (movedOrNull is { } moved)
+            var moved = fields.For(decls, 5, 5)[0].History ?? [];
+            Test.Check(moved.Count == sampled, $"the history of the instance has {moved.Count} values, want {sampled}");
+            if (moved.Count > 0)
                 foreach (var hp in moved)
                     Test.Check(hp == 12, $"the history read another instance: {hp}");
             // Ticks increases by 1 every frame, so the list runs continuously from the first seen value to the current value
-            var ticksOrNull = shown[1].History;
-            Test.Check(ticksOrNull is { } ticks && ticks.Count == sampled && ticks[0] == firstTicks, $"the history of Ticks has {(ticksOrNull is { } t ? t.Count : -1)} values, want {sampled} from {firstTicks}");
+            var past = shown[1].History ?? [];
+            Test.Check(past.Count == sampled && past[0] == firstTicks, $"the history of Ticks has {past.Count} values, want {sampled} from {firstTicks}");
             CheckTicks(shown[1]);
             Next();
         }
@@ -197,17 +197,16 @@ class TestFields : IGame
         var w = lider.Work();
         var window = lider.FocusWindow();
         var panel = lider.Panel(window);
-        FieldMark? markOrNull = null;
+        FieldMark? found = null;
         var row = 0;
         foreach (var f in panel.Fields)
             if (f.Class == "Mote" && f.Marks.Count > 0)
             {
-                markOrNull = f.Marks[0];
+                found = f.Marks[0];
                 row = f.Line;
             }
-        Test.Check(markOrNull is { } m && m.Text == Tag(0), "the window does not show the mark");
-        if (markOrNull is not { } mark)
-            return;
+        var mark = found ?? throw new Exception("the window shows no mark of Mote");
+        Test.Check(mark.Text == Tag(0), $"the mark says {mark.Text}");
         Test.Check(mark.X1 > mark.X0, "the mark has no place");
         var px = (mark.X0 + mark.X1) * 0.5f;
         var py = Ed.LineY(window.Code().ViewId(), row) + Ed.LineHeight(window.Code().ViewId()) * 0.5f;

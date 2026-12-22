@@ -1,10 +1,6 @@
 #pragma once
-// The command line of the native players (src/player_args.c): the tcs VM
-// player (vm_player.c parse_args), the lub launcher (main.c, which looks for
-// the entry before the player starts) and a game made with tcs c (tcs_host.c)
-// all read it with player_arg_next, so the launcher never takes the value of
-// an option for the entry, and --virtual means the same switches everywhere.
-// It uses no SDL: the tests link tcs_host.c with it and a fake host.
+// The command line of every player (src/player_args.c), one argument at a time.
+// run_options (src/run.h) makes of it what a run is given.
 #include <stdbool.h>
 #include <stddef.h>
 

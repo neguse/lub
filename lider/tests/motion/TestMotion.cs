@@ -69,10 +69,10 @@ class TestMotion : IGame
         w.FocusOn(target);
         window = lider.FocusWindow();
         lider.Animate();
-        var mOrNull = lider.MotionOf(lider.FocusWindow());
-        Test.Check(mOrNull is { } mNow && mNow.Scale.Value < 0.5f, $"an opened window did not start small: {(mOrNull is { } mNow2 ? mNow2.Scale.Value : -1)}");
+        var m = lider.MotionOf(lider.FocusWindow()) ?? throw new Exception("an opened window has no motion");
+        Test.Check(m.Scale.Value < 0.5f, $"an opened window did not start small: {m.Scale.Value}");
         lider.Animate(60);
-        Test.Check(mOrNull is { } m && Math.Abs(m.Scale.Value - lider.FocusWindow().Scale) < 0.03f, $"the window did not grow to its size: {(mOrNull is { } mNow3 ? mNow3.Scale.Value : -1)}");
+        Test.Check(Math.Abs(m.Scale.Value - lider.FocusWindow().Scale) < 0.03f, $"the window did not grow to its size: {m.Scale.Value}");
         Ed.SetCursor(lider.FocusWindow().Code().ViewId(), 1, 1);
     }
 
@@ -150,8 +150,8 @@ class TestMotion : IGame
     {
         var w = lider.Work();
         w.FocusWindow = window;
-        var windowNow = window ?? throw new Exception("no window");
-        var m = lider.MotionOf(windowNow) ?? throw new Exception("no motion");
+        var closed = window ?? throw new Exception("no window");
+        var m = lider.MotionOf(closed) ?? throw new Exception("no motion");
         for (var i = 0; i < 10; i++)
         {
             lider.Run("window:shrink");
@@ -162,10 +162,10 @@ class TestMotion : IGame
         Test.Check(m.Z.Value > -0.05f * Grab.LiftDistance, $"the window stayed lifted after the keys stopped: {m.Z.Value}");
         w.CloseFocusedTab();
         lider.Animate();
-        Test.Check(lider.MotionOf(windowNow) != null, "a closed window vanished at once");
+        Test.Check(lider.MotionOf(closed) != null, "a closed window vanished at once");
         for (var t = 0.0f; t < WindowMotion.CloseSeconds + 0.05f; t += 1.0f / 60)
             lider.Animate();
-        Test.Check(lider.MotionOf(windowNow) == null, "a closed window was still drawn");
+        Test.Check(lider.MotionOf(closed) == null, "a closed window was still drawn");
 
         var p = new Particles { };
         p.Burst(0, 0, Space.R, 10, 0.3f, -0.3f, new Color(1, 1, 1, 1), 0.5f);

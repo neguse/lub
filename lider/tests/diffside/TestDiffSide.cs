@@ -78,10 +78,10 @@ class TestDiffSide : IGame
         {
             Test.Check(PanelView.SideBySide && panel.OldShown, "code:diff-side did not bring the board back");
             // The board is a child of the code window, is not in the screen's order, and sits in front of and to the left of its parent
-            var boardOrNull = Lider.DiffOf(window);
-            Test.Check(boardOrNull is { } b && b.Parent == window && b.Content is Diff, "the board is not a child of the code window");
-            Test.Check(boardOrNull is { } boardNow && !(w.ScreenOf(window) ?? throw new Exception("no screen of")).Windows.Contains(boardNow), "the board is in the order of the screen");
-            Test.Check(boardOrNull is { } board && (board.Position ?? throw new Exception("no position")).X < -window.UnscaledSize().X * window.Scale * 0.5f && (board.Position ?? throw new Exception("no position")).Z < 0,
+            var board = Lider.DiffOf(window) ?? throw new Exception("the code window has no board beside it");
+            Test.Check(board.Parent == window && board.Content is Diff, "the board is not a child of the code window");
+            Test.Check(w.ScreenOf(window) is { } screen && !screen.Windows.Contains(board), "the board is in the order of the screen");
+            Test.Check(LiderTest.PositionOf(board).X < -window.UnscaledSize().X * window.Scale * 0.5f && LiderTest.PositionOf(board).Z < 0,
                 "the board is not at the front left of its parent");
             doc.Save();
             _ = doc.Reloaded();

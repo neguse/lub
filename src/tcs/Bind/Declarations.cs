@@ -18,6 +18,7 @@ class DeclaredType
     public List<DeclaredAt> Before = [];
     public bool IsTouched = false;
     public bool IsLoose = false; // its members have to be put together again
+    public bool IsUsed = false; // whether a type of the program has ever been made of it
     // What is there, in the order of the text.
     public List<DeclaredField> Fields = [];
     public List<DeclaredMethod> Methods = [];
@@ -29,6 +30,7 @@ class DeclaredType
     // Everything but the fields and the methods, read.
     public Reading? Reading = null;
     public Content? Content = null;
+    public bool HasSize = false; // whether it was a record struct when the members were put together
     public List<TypeId> Interfaces = [];
     public List<Name> PartNames = [];
     // What is wrong only when all of it is seen together.
@@ -72,6 +74,7 @@ class DeclaredMethod
     public Piece? Body = null;
     public List<TypeId> BareTypes = []; // of its parameters, by which C# tells it from another one of its name
     public List<KnownValue?> Defaults = []; // by parameter
+    public Entry? Entry = null; // without types
     public Dictionary<int, Entry> Entries = []; // by the types for its T's, as a TypeTable.Row
 }
 
@@ -91,6 +94,7 @@ class KnownValue
     public Reading? Reading = null;
     public FixedValue Found = new NoConstant(); // what the reading says
     public bool IsCircle = false; // it needs its own value
+    public List<Entry> Entries = []; // the types that have it for a part
 }
 
 // Where source stands, and by that what the names in it mean. Variables are the T's that it can name.
@@ -100,8 +104,9 @@ record struct Site(FileScope Scope, TypeNumber In, List<TypeId> Variables);
 class Piece
 {
     public required PieceOf Of;
-    public bool IsThere = true;
+    public bool IsThere = false;
     public Reading? Reading = null;
     public Written? Written = null;
+    public List<Entry> Entries = []; // all that have ever been made of it
 }
 union PieceOf(DeclaredMethod, DeclaredField, DeclaredType);
