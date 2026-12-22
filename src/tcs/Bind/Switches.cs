@@ -46,7 +46,7 @@ static class Switches
     {
         List<Arm> numbered = [];
         List<Statement>? rest = null;
-        for (var i = 0; i < fits.Count; i++)
+        for (var i = 0; i < fits.Count && rest == null; i++)
             // To the IL a byte is an int, of which there are more than arms: so with all of them written, the last one takes the rest.
             if (fits[i] is AnyFit || i == fits.Count - 1 && subject.Type == Types.Byte) rest = arms[i].Code;
             else numbered.Add(new Arm(NumbersOf(fits[i]), arms[i].Code));
