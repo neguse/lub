@@ -91,7 +91,7 @@ class LiderTest
     // Px of the upper end of the caret (X, Y) and its height (Z)
     public Vec3 CaretViewport() => lider.CaretViewport;
     // Px of the left end (X, Y) and the right end (Z, W) of the recorded frames, all 0 when they are not shown
-    public Vec4 TimelineViewport() => lider.TimelineViewport();
+    public Vec4 TimelineViewport() => lider.TimelinePlace() is { } at ? new Vec4(at.X, at.Y, at.X + at.W, at.Y + at.H) : new Vec4(0, 0, 0, 0);
     public Vec4 BoardViewport() => lider.BoardViewport();
     public float PixelRatio() => lider.PixelRatio;
     public void SetPixelRatio(float ratio)
@@ -99,7 +99,10 @@ class LiderTest
         lider.PixelRatio = ratio;
     }
     // Shows everything in this part of the display only
-    public void SetArea(float x, float y, float w, float h) => lider.SetArea(x, y, w, h);
+    public void SetArea(float x, float y, float w, float h)
+    {
+        lider.Area = new PixelRect { X = x, Y = y, W = w, H = h };
+    }
 
     // ---- Keys and the mouse, as lub gives them
 
@@ -206,7 +209,7 @@ class LiderTest
     public int FramesBack() => lider.Game.Position();
     public int KeptFrames() => lider.Game.Kept();
     public void KeepFrames(int frames) => lider.Record(frames);
-    public void TogglePause() => lider.TogglePause();
+    public void TogglePause() => lider.Game.TogglePause();
     // How far the cool look of a paused game has come (0 to 1)
     public float Cold() => lider.Cold;
     // Where the game gets the pointer, and the px of its picture

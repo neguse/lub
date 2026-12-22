@@ -32,11 +32,7 @@ static class Options
     public static int Width = 0;
     public static int Height = 0;
     public static int Rewind = 600;
-    public static bool AreaSet = false;
-    public static float AreaX = 0;
-    public static float AreaY = 0;
-    public static float AreaW = 0;
-    public static float AreaH = 0;
+    public static PixelRect? Area = null;
     public static bool InlineDiff = false;
     public static string Drafts = "";
     public static bool FollowDisk = false;
@@ -141,11 +137,7 @@ static class Options
                 if (area.Count != 4 || area[0].ToFloatOrNull() is not { } x || area[1].ToFloatOrNull() is not { } y
                     || area[2].ToFloatOrNull() is not { } w || area[3].ToFloatOrNull() is not { } h)
                     return $"--area {value}: give X,Y,W,H";
-                AreaSet = true;
-                AreaX = x;
-                AreaY = y;
-                AreaW = w;
-                AreaH = h;
+                Area = w > 0 ? new PixelRect { X = x, Y = y, W = w, H = h } : null;
                 break;
             case "--diff":
                 if (value != "inline")

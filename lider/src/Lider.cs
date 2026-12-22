@@ -27,6 +27,8 @@ class Lider : IGame
 {
     public Stage Stage = new Stage { };
     public OpenGame Game = new OpenGame { };
+    // The recorded frames of the game, over the bottom edge of its picture
+    TimelineView Timeline = new TimelineView { };
     // Number of times the game took in saved source
     public int Reloads = 0;
     MonoText? text = null;
@@ -36,16 +38,13 @@ class Lider : IGame
     Spring viewX = new Spring { Value = 0 };
     float viewTarget = 0;
     Window? followed = null;
-    // In non-XR, the screen area where the inspector and the focused panel are placed (px, top left is 0,0; Options --area).
-    // If AreaW is 0, no area is set (panels have the default size and the view follows the focused panel)
-    public float AreaX = 0;
-    public float AreaY = 0;
-    public float AreaW = 0;
-    public float AreaH = 0;
+    // In non-XR, the part of the display where the inspector and the focused panel are placed (Options --area).
+    // null if it is not set: the panels have the default size and the view follows the focused panel
+    public PixelRect? Area = null;
     // Fraction of the area width used for the inspector
     const float AreaBoard = 0.34f;
     // When an area is set, the height aligned with the middle of the area. The middle of the height including the panel title
-    float AreaCenterY() => AreaW > 0 ? PanelView.TitleH * Space.FlatScale * 0.5f : 0;
+    float AreaCenterY() => Area != null ? PanelView.TitleH * Space.FlatScale * 0.5f : 0;
     float followedAngle = 0;
     float followedScale = 0;
     float followedBoard = 0;
@@ -82,10 +81,8 @@ class Lider : IGame
     float cometTo = 0;
     float cometY = 0;
     float comet = 1;
-    // Coldness of the space while paused (0 to 1), and the position of the dot on the bar of recorded frames
+    // Coldness of the space while paused (0 to 1)
     public float Cold = 0;
-    Spring timeline = new Spring { Value = 0, Stiffness = 900, Damping = 60 };
-    bool timelineShown = false;
     // Motion of typed characters settling into the surface
     public List<Landing> Landings = [];
     public int ParticleCount() => particles.Live.Count;
@@ -185,8 +182,7 @@ class Lider : IGame
         Search.Window = SearchWindow;
         backdrop.Windows.Add(gameWindow);
         hud.Windows.Add(HintWindow);
-        if (Options.AreaSet)
-            SetArea(Options.AreaX, Options.AreaY, Options.AreaW, Options.AreaH);
+        Area = Options.Area;
         // Show the difference between the text and the running version inside the panel (inline) from the start (can be switched with the command code:diff-side)
         if (Options.InlineDiff)
             DiffBeside = false;
@@ -279,7 +275,7 @@ class Lider : IGame
             return w.OnGame();
         if (gameHeld)
             return true;
-        if (Paused() || pressed != null || sizing != null || Stage.Grab.Holding() || HeldScreen != null)
+        if (Game.Paused() || pressed != null || sizing != null || Stage.Grab.Holding() || HeldScreen != null)
             return false;
         return !OverLider(w, Stage.Eye.RayAt(x, y));
     }
@@ -940,10 +936,10 @@ class Lider : IGame
                 SaveKeys();
                 return true;
             case LiderCommand.ToggleKeyboard: Keyboard.Shown = !Keyboard.Shown; return true;
-            case LiderCommand.Pause: TogglePause(); return true;
+            case LiderCommand.Pause: Game.TogglePause(); return true;
             case LiderCommand.Restart: Game.Saved.Restart(); return true;
-            case LiderCommand.StepBack: StepBack(); return true;
-            case LiderCommand.StepForward: StepForward(); return true;
+            case LiderCommand.StepBack: Game.StepBack(); return true;
+            case LiderCommand.StepForward: Game.StepForward(); return true;
             case LiderCommand.Compare: ToggleCompare(); return true;
             case LiderCommand.CopyToDraft:
                 if (Game.Draft is { } draft)
@@ -1021,46 +1017,6 @@ class Lider : IGame
         return Document.Booted && EditorHost.ImeComposing();
     }
 
-    // While stepping 1 frame from the newest frame, the number of frames left until pausing again
-    int stepping = 0;
-    // Whether paused (stepping 1 frame also counts as paused)
-    bool Paused() => Game.Position() >= 0 || stepping > 0;
-
-    // Pauses the game (if paused, resumes from the paused frame)
-    public void TogglePause()
-    {
-        if (Game.Position() < 0)
-            Game.Pause(0);
-        else
-            Game.Resume();
-        stepping = 0;
-    }
-
-    // While paused, 1 frame back
-    public void StepBack()
-    {
-        var at = Game.Position();
-        if (at >= 0 && at + 1 < Game.Kept())
-            Game.Pause(at + 1);
-    }
-
-    // While paused, 1 frame forward.
-    // At the newest frame, runs the game 1 frame, adds it to the record, and pauses there.
-    // Resuming recreates the paused frame with the current input, so it runs 2 frames and pauses again on the next frame (pressing while stepping adds 1 frame)
-    public void StepForward()
-    {
-        var at = Game.Position();
-        if (stepping > 0)
-            stepping++;
-        else if (at > 0)
-            Game.Pause(at - 1);
-        else if (at == 0)
-        {
-            Game.Resume();
-            stepping = 2;
-        }
-    }
-
     // With --caret-log, writes the screen position (px, top left is 0,0) and height of the cursor in the focused panel to standard output when they change,
     // as "lider_caret x y h" (so editing of the recording can follow where typing happens)
     string loggedCaret = "";
@@ -1103,11 +1059,8 @@ class Lider : IGame
         return new Vec4(a.X, a.Y, b.X, b.Y);
     }
 
-    // Screen px of the recorded-frames bar (including the height of the paused-position mark) (left, top, right, bottom). All 0 if not shown
-    public Vec4 TimelineViewport()
-    {
-        return TimelineRect() is { } band ? new Vec4(band.X, band.Y, band.X + band.W, band.Y + band.H) : new Vec4(0, 0, 0, 0);
-    }
+    // Where the bar of the recorded frames is on the display (null if not shown)
+    public PixelRect? TimelinePlace() => Timeline.Place(Game, gameWindow.ContentRect, Area);
 
     // Screen px (top left is 0,0), in the last drawn frame, of a position on the code screen (in reference layout coordinates)
     public Vec2 ViewportPoint(Vec3 p) => Stage.Eye.PxOn(Stage.Work.CodeScreen, p);
@@ -1130,7 +1083,7 @@ class Lider : IGame
     // Finds the code that drew the game object behind, even if a code board is in front (middle button). Works only while the game is paused
     public void PickAt(float x, float y)
     {
-        if (!Paused())
+        if (!Game.Paused())
             return;
         pickX = x;
         pickY = y;
@@ -1186,7 +1139,7 @@ class Lider : IGame
                 return;
             }
             // While paused, pressing the value after a line rewrites that value
-            if (Paused() && Panel(hit.Window).ValueAt(hit.Window.Code().Doc(), hit.Uv.X * hit.Window.PxW, hit.Uv.Y * hit.Window.PxH) is { } value)
+            if (Game.Paused() && Panel(hit.Window).ValueAt(hit.Window.Code().Doc(), hit.Uv.X * hit.Window.PxW, hit.Uv.Y * hit.Window.PxH) is { } value)
             {
                 EditValue(w, value.Path, value.Text);
                 return;
@@ -1195,7 +1148,7 @@ class Lider : IGame
             EditorHost.Press(hit.Window.Code().ViewId(), hit.Uv.X * hit.Window.PxW, hit.Uv.Y * hit.Window.PxH, name => RunByKey(name, false));
             return;
         }
-        if (pickGame && Paused())
+        if (pickGame && Game.Paused())
             RequestPick(ray);
     }
 
@@ -1263,7 +1216,7 @@ class Lider : IGame
             Zen = Stage.Zen,
             Differs = w.FocusWindow is { } focusWindow && focusWindow.Code().Doc().Differs(),
             SideBySide = DiffBeside,
-            Paused = Paused(),
+            Paused = Game.Paused(),
             Errors = w.NextError() != null,
             What = What,
             Juice = Juice,
@@ -1296,7 +1249,7 @@ class Lider : IGame
         else if (Stage.CodeAt(ray) is { } over)
         {
             c.Target = HintTarget.Window;
-            c.Editable = Paused() && Panel(over.Window).ValueAt(over.Window.Code().Doc(), over.Uv.X * over.Window.PxW, over.Uv.Y * over.Window.PxH) != null;
+            c.Editable = Game.Paused() && Panel(over.Window).ValueAt(over.Window.Code().Doc(), over.Uv.X * over.Window.PxW, over.Uv.Y * over.Window.PxH) != null;
             if (Panel(over.Window).MarkAt(over.Uv.X * over.Window.PxW, over.Uv.Y * over.Window.PxH) is { } mark)
             {
                 c.InstanceMark = mark.Id != "";
@@ -1319,7 +1272,7 @@ class Lider : IGame
         {
             InspectShown = InspectBoard.Shown,
             Zen = Stage.Zen,
-            Paused = Paused(),
+            Paused = Game.Paused(),
             Errors = w.NextError() != null,
         }), t);
         PlaceHints(w);
@@ -1469,7 +1422,7 @@ class Lider : IGame
         }
         // While an area is set, line it up right to the left of the focused panel (fit these 2 into the area)
         var row = w.CodeScreen.Windows;
-        if (AreaW > 0 && on == w.CodeScreen && w.FocusWindow is { } beside && row.Contains(beside))
+        if (Area != null && on == w.CodeScreen && w.FocusWindow is { } beside && row.Contains(beside))
         {
             row.Remove(InspectWindow);
             row.Insert(row.IndexOrNull(window => window == beside) ?? 0, InspectWindow);
@@ -1801,7 +1754,7 @@ class Lider : IGame
         var moved = mx != hoverX || my != hoverY;
         hoverX = mx;
         hoverY = my;
-        var game = Paused() && InspectAt(ray) == null && TitleAt(w, ray) == null && Stage.CodeAt(ray) == null && !Search.Shown;
+        var game = Game.Paused() && InspectAt(ray) == null && TitleAt(w, ray) == null && Stage.CodeAt(ray) == null && !Search.Shown;
         if (moved || !game)
         {
             hoverStill = 0;
@@ -1877,9 +1830,9 @@ class Lider : IGame
         // XR has no display (it can only draw to the left and right eyes), so images pasted on the display are drawn as surfaces in space inside the pass to the eyes (DrawScene)
         if (!xr)
             ScreenView.Draw(Stage.Work.Screens, sw, sh, w.InSpace is { } behind ? behind.Content.Picture() : null);
-        StepTimeline(dt);
+        Timeline.Step(Game, dt);
         if (!xr)
-            DrawTimelineBar(sw, sh);
+            Timeline.Draw(TimelinePlace(), sw, sh);
         var change = Game.Saved.Changed();
         if (change.Reloaded)
         {
@@ -1888,12 +1841,7 @@ class Lider : IGame
         }
         if (change.Errors is { } errors)
             w.TakeErrors(errors);
-        if (stepping > 0)
-        {
-            stepping--;
-            if (stepping == 0)
-                Game.Pause(0);
-        }
+        Game.EndStep();
         DeclareFrame(w, dt);
     }
 
@@ -1970,9 +1918,6 @@ class Lider : IGame
         return uv;
     }
 
-    // For the recorded-frames bar over the images pasted on the display
-    SpriteBatch barBatch = new SpriteBatch { Key = "lider_label", LogicalW = 1, LogicalH = 1 };
-
     // Windows on flat screens that show an image (game image, inspector) get a title band height.
     // The height has the same apparent size as the Code title band (perM is the length that 1 meter on the surface covers on the display).
     // While lider's elements are hidden (only the game is shown), the band is not shown
@@ -1995,19 +1940,6 @@ class Lider : IGame
         if (Game.Draft is not { } draft)
             return "Game";
         return Closable(window) ? draft.Label() : "保存済み";
-    }
-
-    void DrawTimelineBar(int sw, int sh)
-    {
-        if (TimelineRect() == null)
-            return;
-        barBatch.LogicalW = sw;
-        barBatch.LogicalH = sh;
-        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, Load = GfxLoadAction.Load });
-        barBatch.Begin();
-        DrawTimeline();
-        barBatch.Flush();
-        Gfx.EndPass();
     }
 
     // Passes event to the game (while side by side, to the draft version too)
@@ -2262,13 +2194,13 @@ class Lider : IGame
     // Whether it is an inspector value row that can be rewritten while paused (expand/collapse rows, method rows, and separator rows cannot be written)
     bool Editable(InspectRow row)
     {
-        return Paused() && !row.Openable && row.Text != "";
+        return Game.Paused() && !row.Openable && row.Text != "";
     }
 
     // A value was pressed while paused: a bool is toggled; for anything else, the user types a new value in the search field
     public void EditValue(Workspace w, string path, string text)
     {
-        if (!Paused())
+        if (!Game.Paused())
             return;
         if (text == "true" || text == "false")
             SetValue(path, text == "true" ? "false" : "true");
@@ -2549,15 +2481,15 @@ class Lider : IGame
             viewX.Snap(viewTarget);
         }
         var pxPerM = Stage.Eye.DisplayH / (2 * halfViewportH);
-        if (AreaW > 0)
-            FitArea(w, pxPerM);
+        if (Area is { } area)
+            FitArea(w, area, pxPerM);
         else
             FollowFocus(w, halfViewportH * Stage.Eye.DisplayW / Stage.Eye.DisplayH);
         viewX.Step(viewTarget, dt);
         // If an area is set, align vertically with the middle of the area too:
         // the panel title sits above the body, so the middle of the height including the title (height TitleH / 2 on the surface) goes to the middle of the area
         Stage.Eye.Slide(-viewX.Value / depth,
-            AreaW > 0 ? ((Stage.Eye.DisplayH * 0.5f - AreaY - AreaH * 0.5f) / pxPerM - AreaCenterY() - w.CodeScreen.Position.Y) / depth : 0);
+            Area is { } part ? ((Stage.Eye.DisplayH * 0.5f - part.Y - part.H * 0.5f) / pxPerM - AreaCenterY() - w.CodeScreen.Position.Y) / depth : 0);
         PointOsk(w, 0, null);
         PointOsk(w, 1, Stage.Eye.RayAt(mouse.X, mouse.Y));
         if (!forGame)
@@ -2575,26 +2507,17 @@ class Lider : IGame
         Gfx.EndPass();
     }
 
-    // Sets the display area where the inspector and the focused panel are placed (if w is 0, no area is set)
-    public void SetArea(float x, float y, float w, float h)
-    {
-        AreaX = x;
-        AreaY = y;
-        AreaW = w;
-        AreaH = h;
-    }
-
     // Decides the inspector and panel sizes and the view so they fit in the area.
     // pxPerM is the pixels per 1 meter on the surface (radius R). The inspector is in front (InspectR), so it looks R / InspectR times larger
-    void FitArea(Workspace w, float pxPerM)
+    void FitArea(Workspace w, PixelRect area, float pxPerM)
     {
         // The inspector goes at the left of the area, at the same height as the panel body
-        InspectBoard.SetSize(AreaW * AreaBoard / pxPerM / InspectScale(), (AreaH / pxPerM - PanelView.TitleH * Space.FlatScale) / InspectScale());
+        InspectBoard.SetSize(area.W * AreaBoard / pxPerM / InspectScale(), (area.H / pxPerM - PanelView.TitleH * Space.FlatScale) / InspectScale());
         var gap = Strip.Gap * pxPerM;
         foreach (var window in w.Windows())
         {
-            var pxW = (int)((AreaW * (1 - AreaBoard) - gap) / pxPerM / window.Scale / PanelView.BaseW * PanelView.BasePxW);
-            var pxH = (int)((AreaH / pxPerM / window.Scale - PanelView.TitleH) / PanelView.BaseW * PanelView.BasePxW);
+            var pxW = (int)((area.W * (1 - AreaBoard) - gap) / pxPerM / window.Scale / PanelView.BaseW * PanelView.BasePxW);
+            var pxH = (int)((area.H / pxPerM / window.Scale - PanelView.TitleH) / PanelView.BaseW * PanelView.BasePxW);
             if (window.WidthPx != pxW || window.HeightPx != pxH)
                 window.Resize(pxW, pxH);
         }
@@ -2603,7 +2526,7 @@ class Lider : IGame
             // If there is no panel, align the inspector's left edge with the area's left edge
             if (Stage.ShowsInspector(InspectWindow))
             {
-                viewTarget = InspectLeft() - (AreaX - Stage.Eye.DisplayW * 0.5f) / pxPerM;
+                viewTarget = InspectLeft() - (area.X - Stage.Eye.DisplayW * 0.5f) / pxPerM;
                 viewX.Snap(viewTarget);
             }
             return;
@@ -2612,7 +2535,7 @@ class Lider : IGame
             return;
         // Align the panel's right edge with the area's right edge
         var right = Stage.AngleOf(focus) * Space.R + focus.UnscaledSize().X * focus.Scale * 0.5f;
-        viewTarget = right - (AreaX + AreaW - Stage.Eye.DisplayW * 0.5f) / pxPerM;
+        viewTarget = right - (area.X + area.W - Stage.Eye.DisplayW * 0.5f) / pxPerM;
     }
 
     // When focus moves or a panel moves, move the view target until the focused panel is visible (after the row is moved, it does not follow until the next move)
@@ -2649,71 +2572,6 @@ class Lider : IGame
     // Height of the floor where panels cast light, and distance from the cylinder axis (the origin is the midpoint of both eyes after Recenter; the floor height is provisional)
     const float FloorY = -1.1f;
     const float FloorR = Space.R * 0.8f;
-
-    // Recorded-frames bar: part of the game image window, shown over the bottom edge of the image only while paused (the image is not shrunk).
-    // Bar height, width and height of the paused-position mark, and gap from the image edge (screen coordinates)
-    const float TimelineH = 4;
-    const float TimelineMarkW = 3;
-    const float TimelineMarkH = 14;
-    const float TimelineMargin = 12;
-
-    // Position on the bar of the at-th recorded frame (0 is the latest) (the bar width is 1; the middle is 0, the right end is the latest)
-    static float TimelineX(int at, int count)
-    {
-        return 0.5f - (at + 0.5f) / count;
-    }
-
-    // Rectangle where the bar is shown (including the mark height; null if not shown).
-    // Placed at the bottom edge of the saved version's game image. If an area (--area) is set, at the bottom edge of the part of the image inside the area
-    PixelRect? TimelineRect()
-    {
-        if (!timelineShown || gameWindow.ContentRect is not { } at || Game.Kept() == 0)
-            return null;
-        var x0 = at.X;
-        var x1 = at.X + at.W;
-        var y1 = at.Y + at.H;
-        if (AreaW > 0)
-        {
-            x0 = Math.Max(x0, AreaX);
-            x1 = Math.Min(x1, AreaX + AreaW);
-            y1 = Math.Min(y1, AreaY + AreaH);
-        }
-        return new PixelRect
-        {
-            X = x0 + TimelineMargin,
-            Y = y1 - TimelineMargin - TimelineMarkH,
-            W = x1 - x0 - 2 * TimelineMargin,
-            H = TimelineMarkH,
-        };
-    }
-
-    // While paused, show the bar and slide the paused-position mark to the current frame (even while lider is hidden)
-    void StepTimeline(float dt)
-    {
-        if (Game.Position() >= 0 && Game.Kept() > 0)
-        {
-            var x = TimelineX(Game.Position(), Game.Kept());
-            if (!timelineShown)
-                timeline.Snap(x);
-            timeline.Step(x, dt);
-            timelineShown = true;
-        }
-        else if (stepping == 0)
-        {
-            timelineShown = false;
-        }
-    }
-
-    // Draws the bar and the paused-position mark over the game image window (call inside the barBatch pass)
-    void DrawTimeline()
-    {
-        if (TimelineRect() is not { } band || band.W <= 0)
-            return;
-        var y = band.Y + band.H * 0.5f;
-        barBatch.Rect(band.X, y - TimelineH * 0.5f, band.W, TimelineH, new Color(0.3f, 0.35f, 0.45f, 0.6f));
-        // The light dot slides to the next frame each time a frame is stepped
-        barBatch.Rect(band.X + (0.5f + timeline.Value) * band.W - TimelineMarkW * 0.5f, band.Y, TimelineMarkW, TimelineMarkH, new Color(1.0f, 0.6f, 0.15f, 1));
-    }
 
     static XrHand Hand(int hand) => hand == 0 ? XrHand.Left : XrHand.Right;
 
@@ -2845,9 +2703,9 @@ class Lider : IGame
         else if (Game.Position() >= 0 && stepWait <= 0)
         {
             if (left.Stick.X < 0)
-                StepBack();
+                Game.StepBack();
             else
-                StepForward();
+                Game.StepForward();
             stepWait = 0.12f;
         }
     }
@@ -2955,7 +2813,7 @@ class Lider : IGame
             Sound(Cues.Move, 0.15f, 1.3f);
         }
         comet = Math.Min(1, comet + dt / 0.3f);
-        Cold = Ease.Toward(Cold, Paused() ? 1 : 0, dt, 0.4f);
+        Cold = Ease.Toward(Cold, Game.Paused() ? 1 : 0, dt, 0.4f);
         particles.Step(dt);
         Flash = Math.Max(0, Flash - dt / 0.22f);
         for (var i = rings.Count - 1; i >= 0; i--)
