@@ -61,12 +61,12 @@ class TestZen : IGame
             var scale = window.Scale;
             var angle = lider.WindowAngle(window);
             var right = angle + (window.UnscaledSize().X * scale * 0.5f + 0.005f) / Space.R;
-            var ray = Space.At(right, lider.WindowY(window), Space.R);
+            var ray = lider.PointAt(right, lider.WindowY(window));
             var edge = lider.EdgeAt(window, ray);
             Test.Check((edge & 1) != 0, $"the right edge is not found: {edge}");
             var before = window.WidthPx;
             lider.StartEdge(window, 1);
-            lider.DragEdge(Space.At(right + 0.1f / Space.R, lider.WindowY(window), Space.R));
+            lider.DragEdge(lider.PointAt(right + 0.1f / Space.R, lider.WindowY(window)));
             lider.EndEdge();
             Test.Check(window.WidthPx > before, $"dragging did not widen: {before} -> {window.WidthPx}");
             window.Resize(1, 1);

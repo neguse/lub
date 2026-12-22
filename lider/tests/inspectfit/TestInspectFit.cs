@@ -32,7 +32,8 @@ class TestInspectFit : IGame
         frames++;
         if (Test.Failed || frames < 20)
             return;
-        var tree = lider.Inspector().Tree;
+        var view = lider.Inspector();
+        var tree = view.Tree;
         if (frames == 20)
         {
             tree.Toggle("Stage");
@@ -52,11 +53,11 @@ class TestInspectFit : IGame
         else if (shown.EndsWith("…") && "4980".StartsWith(head))
             cut = true;
         else
-            Test.Check(shown == "", $"the board {InspectView.PxW} px wide drew 4980 as '{shown}'");
+            Test.Check(shown == "", $"the board {view.PxW} px wide drew 4980 as '{shown}'");
         // Narrow the board by 2 px every frame (Prepare redraws it on the next frame)
-        if (InspectView.PxW > 160)
+        if (view.PxW > 160)
         {
-            InspectView.PxW = Math.Max(160, InspectView.PxW - 2);
+            view.PxW = Math.Max(160, view.PxW - 2);
             return;
         }
         Test.Check(whole, "the board never drew the whole value");

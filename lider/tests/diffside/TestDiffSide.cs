@@ -69,14 +69,14 @@ class TestDiffSide : IGame
         }
         if (frames == 64)
         {
-            Test.Check(!PanelView.SideBySide && !panel.OldShown, "code:diff-side did not hide the board");
+            Test.Check(!lider.DiffBeside() && !panel.OldShown, "code:diff-side did not hide the board");
             Test.Check(Lider.DiffOf(window) == null && window.Children.Count == 0, "the hidden board is still a child of the window");
             Test.Check(Math.Abs(lider.BoardAngle() - boardBefore) < oldSpan * 0.01f, $"the inspector moved: {lider.BoardAngle()}, want {boardBefore}");
             lider.Run("code:diff-side");
         }
         if (frames == 66)
         {
-            Test.Check(PanelView.SideBySide && panel.OldShown, "code:diff-side did not bring the board back");
+            Test.Check(lider.DiffBeside() && panel.OldShown, "code:diff-side did not bring the board back");
             // The board is a child of the code window, is not in the screen's order, and sits in front of and to the left of its parent
             var board = Lider.DiffOf(window) ?? throw new Exception("the code window has no board beside it");
             Test.Check(board.Parent == window && board.Content is Diff, "the board is not a child of the code window");

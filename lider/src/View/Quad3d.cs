@@ -92,9 +92,6 @@ static class Quad3d
 
         """;
 
-    // Multiplied into the opacity of everything drawn
-    public static float Opacity = 1;
-
     static ShaderRef? shader = null;
     static ShaderRef? curved = null;
     static ShaderRef? round = null;
@@ -141,21 +138,22 @@ static class Quad3d
         return px;
     }
 
-    public static void Textured(Mat4 mvp, TextureRef tex, Color tint)
+    // Places a flat board by the model matrix
+    public static void Textured(Canvas on, Mat4 model, TextureRef tex, Color tint)
     {
-        Part(mvp, tex, tint, new Vec4(0, 0, 1, 1));
+        Part(on, model, tex, tint, new Vec4(0, 0, 1, 1));
     }
 
     // Pastes only the part of the texture at uv (top left u0, v0, bottom right u1, v1)
-    public static void Part(Mat4 mvp, TextureRef tex, Color tint, Vec4 uv)
+    public static void Part(Canvas on, Mat4 model, TextureRef tex, Color tint, Vec4 uv)
     {
         if (shader is not { } s)
             return;
         Gfx.Draw(s, 4,
             [
                 new Binding("tex", tex),
-                new Binding("mvp", mvp),
-                new Binding("tint", new Vec4(tint.R, tint.G, tint.B, tint.A * Opacity)),
+                new Binding("mvp", on.Vp * model),
+                new Binding("tint", new Vec4(tint.R, tint.G, tint.B, tint.A * on.Opacity)),
                 new Binding("uv", uv),
             ],
             new DrawOptions { Blend = Blends.Alpha, Cull = GfxCull.None, Primitive = GfxPrimitive.TriangleStrip, Depth = false });
@@ -163,53 +161,53 @@ static class Quad3d
 
     // Curved board centered at angle angle and height y on the cylinder (radius r), with arc length w and height h
     // v0 to v1 is the vertical part of the texture to paste (top edge 0, bottom edge 1)
-    public static void Curved(Mat4 vp, TextureRef tex, Color tint, float angle, float y, float r, float w, float h, float v0, float v1)
+    public static void Curved(Canvas on, TextureRef tex, Color tint, float angle, float y, float r, float w, float h, float v0, float v1)
     {
         if (curved is not { } c)
             return;
         Gfx.Draw(c, 2 * (Segments + 1),
             [
                 new Binding("tex", tex),
-                new Binding("vp", vp),
-                new Binding("tint", new Vec4(tint.R, tint.G, tint.B, tint.A * Opacity)),
+                new Binding("vp", on.Vp),
+                new Binding("tint", new Vec4(tint.R, tint.G, tint.B, tint.A * on.Opacity)),
                 new Binding("shape", new Vec4(angle, w / r, y, h)),
-                new Binding("radius", new Vec4(r, v0, v1, Space.Flat ? 1 : 0)),
+                new Binding("radius", new Vec4(r, v0, v1, on.Shape == ScreenShape.Plane ? 1 : 0)),
             ],
             new DrawOptions { Blend = Blends.Alpha, Cull = GfxCull.None, Primitive = GfxPrimitive.TriangleStrip, Depth = false });
     }
 
     // Rounded-corner surface along the cylinder. soft is the edge blur width (used for shadows)
-    public static void Round(Mat4 vp, Color color, float angle, float y, float r, float w, float h, float corner, float soft)
+    public static void Round(Canvas on, Color color, float angle, float y, float r, float w, float h, float corner, float soft)
     {
         if (round is not { } roundNow)
             return;
         Gfx.Draw(roundNow, 2 * (Segments + 1),
             [
-                new Binding("vp", vp),
-                new Binding("tint", new Vec4(color.R, color.G, color.B, color.A * Opacity)),
+                new Binding("vp", on.Vp),
+                new Binding("tint", new Vec4(color.R, color.G, color.B, color.A * on.Opacity)),
                 new Binding("shape", new Vec4(angle, w / r, y, h)),
-                new Binding("radius", new Vec4(r, 0, 1, Space.Flat ? 1 : 0)),
+                new Binding("radius", new Vec4(r, 0, 1, on.Shape == ScreenShape.Plane ? 1 : 0)),
                 new Binding("round", new Vec4(w, h, corner, soft)),
             ],
             new DrawOptions { Blend = Blends.Alpha, Cull = GfxCull.None, Primitive = GfxPrimitive.TriangleStrip, Depth = false });
     }
 
-    public static void CurvedSolid(Mat4 vp, Color color, float angle, float y, float r, float w, float h)
+    public static void CurvedSolid(Canvas on, Color color, float angle, float y, float r, float w, float h)
     {
         if (white is { } whiteNow && whiteNow.Texture is { } texture)
-            Curved(vp, texture, color, angle, y, r, w, h, 0, 1);
+            Curved(on, texture, color, angle, y, r, w, h, 0, 1);
     }
 
     // Round glow fading toward the edge
-    public static void Soft(Mat4 mvp, Color color)
+    public static void Soft(Canvas on, Mat4 model, Color color)
     {
         if (soft is { } s && s.Texture is { } texture)
-            Textured(mvp, texture, color);
+            Textured(on, model, texture, color);
     }
 
-    public static void Solid(Mat4 mvp, Color color)
+    public static void Solid(Canvas on, Mat4 model, Color color)
     {
         if (white is { } w && w.Texture is { } texture)
-            Textured(mvp, texture, color);
+            Textured(on, model, texture, color);
     }
 }

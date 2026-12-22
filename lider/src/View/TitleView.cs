@@ -11,7 +11,6 @@ class TitleView
 
     public required string Key;
     public required SpriteBatch Batch;
-    DeclareGap gap = new DeclareGap { };
     // Names of the tabs to lay out, and the shown tab (empty for bands without tabs)
     public List<string> Tabs = [];
     public int Tab = 0;
@@ -26,7 +25,9 @@ class TitleView
     // Band width (px)
     public int PxW = 1;
     public TextureRef? Texture = null;
+    // What is drawn on which texture (lub gives an empty new one after the declaration lapsed)
     string drawn = "";
+    TextureRef? drawnOn = null;
     // Left ends and widths of the last drawn tabs (px)
     List<float> tabX = [];
     List<float> tabW = [];
@@ -78,17 +79,16 @@ class TitleView
     // Declares the texture and redraws if the content changed (call outside the pass to the display)
     public void Prepare(MonoText text)
     {
-        if (gap.Lapsed())
-            drawn = "";
         var density = text.Density;
         Batch.LogicalW = PxW;
         Texture = Assets.RenderTarget($"{Key}_tex", PxW * density, PanelView.TitlePx * density, GfxPixelFormat.Rgba8);
         Batch.Ensure();
         text.Glyphs.Ensure();
         var state = $"{Label}\n{Tabs.Join("\n")}\n{Marks.Join("\n")}\n{Tab} {Focused} {Lit} {PxW}x{density} {text.Version}";
-        if (Texture == null || state == drawn)
+        if (Texture == null || (state == drawn && Texture == drawnOn))
             return;
         drawn = state;
+        drawnOn = Texture;
         Gfx.BeginPass(new PassOptions { Target = Texture, ClearColor = new Color(0, 0, 0, 0) });
         Batch.Begin();
         var ink = Focused ? Theme.Ink : Theme.Muted;

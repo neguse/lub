@@ -10,8 +10,7 @@ static class Contents
     // The picture to copy to the display (null for the contents that lider draws in front of the display itself, and while there is none)
     public static TextureRef? Picture(this Content content) => content switch
     {
-        // Only a picture declared in the previous frame (nothing is declared while lider is hidden)
-        Inspector inspector => inspector.View.DeclaredAt == DeclareGap.Frame ? inspector.View.Texture : null,
+        Inspector inspector => inspector.View.Texture,
         GameView view => view.Version is { } version ? version.Picture : null,
         Code or Diff or Hints or Asset or Osk or Search => null,
     };

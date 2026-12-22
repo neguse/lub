@@ -35,8 +35,15 @@ class GameVersion
     {
         w = Math.Max(1, w);
         h = Math.Max(1, h);
+        var picture = Gfx.UseTextureEmpty($"lider_{Name}", w, h, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
+        if (Picture != picture || w != Map.W || h != Map.H)
+        {
+            // A new picture is black until the game draws, which it does not before its build is ready or when its Frame fails
+            Gfx.BeginPass(new PassOptions { Target = picture, ClearColor = new Color(0, 0, 0) });
+            Gfx.EndPass();
+        }
+        Picture = picture;
         Map.Set(w, h);
-        Picture = Gfx.UseTextureEmpty($"lider_{Name}", w, h, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
         if (project != "")
             Ref = App.Use($"lider_{Name}_app", project, Options.Entry);
     }
