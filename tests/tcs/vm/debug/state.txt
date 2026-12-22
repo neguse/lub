@@ -221,3 +221,57 @@ done
 > main
 3
 done
+==== a type that only an edit with a mistake has named
+namespace Cave;
+static class Game
+{
+    static List<int> all = [];
+    static void Main() => all.Add(3);
+}
+----
+// wrong
+namespace Cave;
+class Hero { public int Hp = 3; }
+static class Game
+{
+    static List<int> all = [];
+    static List<Hero> heroes = [];
+    static void Main() => all.Add("three");
+}
+----
+namespace Cave;
+static class Game
+{
+    static List<int> all = [];
+    static void Main() => all.Add(4);
+}
+----
+namespace Cave;
+class Hero { public int Hp = 3; }
+static class Game
+{
+    static List<int> all = [];
+    static List<Hero> heroes = [];
+    static void Main()
+    {
+        all.Add(5);
+        heroes.Add(new Hero { });
+    }
+}
+----
+> main
+done
+> edit
+> main
+done
+> save
+> load
+> json 2
+{"Cave.Game.all":[3,4]}
+> edit
+> main
+done
+> save
+> load
+> json 3
+{"Cave.Game.all":[3,4,5],"Cave.Game.heroes":[{"$type":"Cave.Hero","$id":1,"Hp":3}]}

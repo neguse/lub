@@ -3,6 +3,7 @@
 // A selection is a sequence of 4 numbers (line1, col1, line2, col2), and there can be several. line1 and col1 are the cursor side.
 // As in Lite XL, undo merges edits within 0.3 seconds into one, and uses the height of the undo stack as the change number.
 using Lub;
+using LiderCore;
 
 namespace LiderEditor;
 
@@ -134,23 +135,18 @@ class Doc
         if (Io.LoadText(Path).Text is not { } text)
             return;
         var lines = SplitFile(text).Lines;
-        var first = 1;
-        while (first <= Lines.Count && first <= lines.Count && Lines[first - 1] == lines[first - 1])
-            first++;
-        if (first > Lines.Count && first > lines.Count)
+        var (head, tail) = LineDiff.CommonEnds(Lines, lines);
+        if (head == Lines.Count && head == lines.Count)
             return;
-        var tail = 0;
-        while (tail < Lines.Count - first + 1 && tail < lines.Count - first + 1 && Lines[Lines.Count - 1 - tail] == lines[lines.Count - 1 - tail])
-            tail++;
         var (cursorLine, cursorCol, _, _) = GetSelection(false);
         var ink = InkBefore(cursorLine, cursorCol);
         // No newline stands behind the last line of a doc, so what changes at the end goes with the newline in front of it
         var count = Lines.Count;
-        var changed = lines.Skip(first - 1).Take(lines.Count - tail - first + 1);
+        var changed = lines.Skip(head).Take(lines.Count - tail - head);
         if (tail > 0)
-            Replace(first, 1, count - tail + 1, 1, changed.Select(line => $"{line}\n").Join(""));
-        else if (first > 1)
-            Replace(first - 1, LineSize(first - 1), count, LineSize(count), changed.Select(line => $"\n{line}").Join(""));
+            Replace(head + 1, 1, count - tail + 1, 1, changed.Select(line => $"{line}\n").Join(""));
+        else if (head > 0)
+            Replace(head, LineSize(head), count, LineSize(count), changed.Select(line => $"\n{line}").Join(""));
         else
             Replace(1, 1, count, LineSize(count), changed.Join("\n"));
         Clean();

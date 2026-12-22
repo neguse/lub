@@ -187,6 +187,15 @@ class Names
 
     public Declaration DeclarationOf(DeclaredAt at) => Files[at.File].Parsed.Syntax.Types[at.Index];
 
+    // The text of a declaration from its name on, up to the name of the next one. What stands in front of its name is in its head.
+    public Place PlaceOf(DeclaredAt at)
+    {
+        var file = Files[at.File].Parsed;
+        var types = file.Syntax.Types;
+        var end = at.Index + 1 < types.Count ? HeadingOf(types[at.Index + 1]).Name.At.Start : file.Text.ByteCount();
+        return new Place(at.File, HeadingOf(types[at.Index]).Name.At.Start, end);
+    }
+
     // A namespace and a type of one name would stand in each other's way.
     void AskNamespaces()
     {

@@ -56,7 +56,7 @@ VM も同じである。本体だけを直したときは、その関数の code
 
 プログラムに 1 度入った型と `static` フィールドは、使われなくなっても、宣言がある間は、それが使うものと一緒に残る。動いているゲームが、まだその値を持っているからである。残すと間違いになるものは残さない。
 
-このことと番号のほかは、使い回した結果は、同じソースを最初から compile した結果と同じになる。error は、文も場所も同じになる。
+こうして残ったものと番号を除けば、使い回した結果は、同じソースを最初から compile した結果と同じになる。error は、文も場所も同じになる。
 
 ### Binder の中
 
@@ -188,7 +188,7 @@ C の関数は、ライブラリのファイルに `partial` のメソッドと�
 | `tests/tcs/c` | `src/tcs-runtime` の C を、C から直接呼ぶ試験。`tests/tcs/c/c.sh` が、誤ったメモリの使い方を見つける sanitizer を付けて動かす |
 | `tests/tcs/self` | tcs 自身の source。.NET の tcs、C にした tcs、tcs VM の上の tcs の 3 つが、同じ C と同じ module を書くことを確かめる。`tests/tcs/self/self.sh` が動かす |
 | `tests/tcs/live/live.sh` | 直している間の `Binder`。`accept` と `run` のプログラムと tcs 自身を、でたらめに直し続ける。1 度直すたびに、直す前からの `Binder` と新しい `Binder` が、番号のほかは同じ結果を出すことと、変わっていないものが同じオブジェクトのままであることを確かめる。前のプログラムから残すものは、新しい `Binder` にも教える。違えば、直した列を短くして出す |
-| `tests/tcs/live/measure.sh` | C にした tcs が、tcs 自身を直して保存するたびにかかる時間。直し方ごと、layer ごとに出す |
+| `tests/tcs/live/measure.sh` | C にした tcs が、tcs 自身を直して保存するたびにかかる時間。直し方ごと、layer ごとに出す。Bind が読み直した数と書き直した数も出す |
 | `tests/tcs/vm/reload.sh` | 動いているプログラムの入れ替え。`tests/tcs/vm/rules` は、言語仕様の 16 章の決まりを 1 つずつ、log に出る文と入れ替えた後の出力で確かめる。`tests/tcs/vm/worlds` と `run` のプログラムは、でたらめに直し続ける。1 度直すたびに、継ぎ足した program が新しく読んだ program と同じに動くことと、状態の移し方が違っても同じ状態になることを確かめる |
 | `tests/tcs/vm/debug.sh` | 動いているプログラムを覗く道具。`tests/tcs/vm/debug` のプログラムを、頼まれた所や breakpoint で止め、1 文ずつ進め、変数を読み書きし、通った行と値と費用を見て、その記録を比べる。C からの呼び出しの中、入れ替えの後、1 つの program を 2 つの heap で動かすときも確かめる |
 | `tests/tcs/vm/damage.sh` | 壊れた module、patch、保存した状態。でたらめに壊し、VM が error にするか、受け取って動かせることを、sanitizer を付けて確かめる。落ちた回だけをもう一度動かせる |

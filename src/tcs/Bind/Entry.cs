@@ -70,16 +70,16 @@ class Numbered<T>
         if (numbers.GetOrNull(name) is { } known) return known;
         var number = numbers.Count;
         numbers[name] = number;
-        last.Add(Hole);
         return number;
     }
 
-    public T Last(int number) => last[number];
+    public T Last(int number) => number < last.Count ? last[number] : Hole;
 
     // With nothing in it, or with what the last one had.
     public void Begin(bool isEmpty)
     {
-        now = isEmpty ? Lists.Repeat(Hole, numbers.Count) : [.. last];
+        now = isEmpty ? [] : [.. last];
+        while (now.Count < numbers.Count) now.Add(Hole);
     }
 
     public void Put(int number, T one)

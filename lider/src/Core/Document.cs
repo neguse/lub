@@ -65,12 +65,12 @@ class Document
 
     // The game took in saved source: what was saved before that is what it runs now.
     // Returns the fields whose initial value changed with it and is not taken over by running objects ("Type.Field")
-    public List<string> Reloaded()
+    public List<string> Reloaded(DeclarationReader reader)
     {
         _ = Sync();
         if (saved is not { } lines)
             return [];
-        var changed = Declarations.ChangedValues(LiveLines, lines);
+        var changed = reader.ChangedValues(LiveLines, lines);
         LiveLines = lines;
         saved = null;
         Landed++;
