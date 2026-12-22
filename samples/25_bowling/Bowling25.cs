@@ -167,16 +167,19 @@ class Bowling25 : IGame
     {
         var fallen = rack.Sweep(world);
         var cleared = rack.Standing().Count == 0;
+        var frame = sheet.Frame;
         next = sheet.Add(fallen, cleared);
-        hud.Announce(NameOf(fallen, cleared));
+        hud.Announce(NameOf(fallen, sheet.Marks(frame)));
         Enter(Stage.Score);
     }
 
-    string NameOf(int fallen, bool cleared)
+    // marks is how the frame stands on the sheet, with this roll at its end. Ten pins after a gutter ball are a spare.
+    string NameOf(int fallen, string marks)
     {
+        if (marks.EndsWith("X")) return "STRIKE!";
+        if (marks.EndsWith("/")) return "SPARE!";
         if (fallen == 0) return inGutter ? "GUTTER" : "NO PINS";
-        if (fallen == 10) return "STRIKE!";
-        return cleared ? "SPARE!" : $"{fallen} PINS";
+        return $"{fallen} PINS";
     }
 
     void Prepare()
