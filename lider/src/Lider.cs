@@ -27,6 +27,7 @@ class Lider : IGame
 {
     public Stage Stage = new Stage { };
     public OpenGame Game = new OpenGame { };
+    public GameWindows Pictures = new GameWindows { };
     // The recorded frames of the game, over the bottom edge of its picture
     TimelineView Timeline = new TimelineView { };
     // Alt+I shows it and moves focus to it, or hides it if it has focus; the left hand's X also toggles it
@@ -78,10 +79,6 @@ class Lider : IGame
     // Scale of the on-screen keyboard (1 means the same pixel size as panel body text)
     const float OskScale = 0.75f;
     bool oskButton = false;
-    // Window showing the saved version of the game
-    Window gameWindow = new Window { Content = new GameView { } };
-    // Window showing the draft version of the game (only while side by side)
-    Window? draftWindow = null;
     // Opacity of what lider draws (moves toward GameOpacity while focus is on the game)
     public float Opacity = 1;
     const float GameOpacity = 0.35f;
@@ -122,14 +119,13 @@ class Lider : IGame
         Fonts.PixelRatio = Options.PixelRatio;
         Costs.Enabled = Options.Profile;
         Game.Project = Options.Game != "" ? Paths.Normalize(Options.Game) : "";
-        gameWindow.Content = new GameView { Version = Game.Saved };
+        Pictures.Init(Stage, Game);
         Inspector.Init();
         KeyboardWindow.Content = Keyboard;
         HintWindow.Content = new Hints { Card = hintCard };
         SearchWindow.Content = Search;
         assetWindow.Content = new Asset { View = AssetBoard };
         Search.Window = SearchWindow;
-        Stage.Backdrop.Windows.Add(gameWindow);
         hud.Windows.Add(HintWindow);
         Slide.Area = Options.Area;
         // Show the difference between the text and the running version inside the panel (inline) from the start (can be switched with the command code:diff-side)
@@ -182,7 +178,7 @@ class Lider : IGame
     public void FocusGame()
     {
         var work = Stage.Work;
-        work.FocusTo(gameWindow);
+        work.FocusTo(Pictures.Saved);
         if (Search.Shown)
             Search.Cancel(work);
     }
@@ -204,9 +200,6 @@ class Lider : IGame
             FocusGame();
     }
 
-    // Whether a mouse button was pressed on the game image and not released yet (until release, mouse input goes to the game)
-    bool gameHeld = false;
-
     // Whether mouse input at screen (x, y) belongs to the game.
     // While the game runs, it goes to the game unless it points at a lider element. While paused, lider takes it over the game image too (to inspect the code that drew it)
     bool MouseForGame(Workspace w, float x, float y)
@@ -215,7 +208,7 @@ class Lider : IGame
             return true;
         if (Stage.Eye.InXr)
             return w.OnGame();
-        if (gameHeld)
+        if (Pictures.Held)
             return true;
         if (Game.Paused() || Panels.Holding() || Edges.Holding() || Stage.Grab.Holding() || Tags.Held != null)
             return false;
@@ -240,7 +233,7 @@ class Lider : IGame
             case MouseUpEvent mouse: MouseUp(mouse); break;
             case MouseMoveEvent mouse: MouseMove(mouse); break;
             case MouseWheelEvent mouse: MouseWheel(mouse); break;
-            case WindowResizeEvent: SendGame(e); break;
+            case WindowResizeEvent: Game.Send(e); break;
         }
     }
 
@@ -253,7 +246,7 @@ class Lider : IGame
         {
             // While focus is on the game, the only key lider takes is the one that brings focus back
             if (!LeavesGame(key.Key, key.Plain))
-                SendGame(key);
+                Game.Send(key);
             else if (!repeated)
                 FocusCode();
             return;
@@ -275,7 +268,7 @@ class Lider : IGame
         if (!w.OnGame())
             _ = w.Type(key.Key, false, key.Typed, key.Plain, name => RunByKey(name, false));
         else if (!LeavesGame(key.Key, key.Plain))
-            SendGame(key);
+            Game.Send(key);
     }
 
     // Whether the key moves focus between the game and Code
@@ -287,17 +280,17 @@ class Lider : IGame
         var w = Stage.Work;
         var at = mouse.Position;
         // Where a press goes is decided by what it points at when it starts
-        gameHeld = false;
-        gameHeld = MouseForGame(w, at.X, at.Y);
-        if (gameHeld)
+        Pictures.Held = false;
+        Pictures.Held = MouseForGame(w, at.X, at.Y);
+        if (Pictures.Held)
         {
             // Pressing the game image also moves focus to the game: to the pressed image window (the version lider looks at also becomes that version)
-            PointGames(at.X, at.Y);
-            if (gamePointed is { } image && w.Focused() != image)
+            Pictures.Point(Stage, Game, at.X, at.Y);
+            if (Pictures.Pointed is { } image && w.Focused() != image)
                 w.FocusTo(image);
             else if (!w.OnGame())
                 FocusGame();
-            SendGame(mouse);
+            Game.Send(mouse);
             return;
         }
         if (Search.Shown)
@@ -321,11 +314,11 @@ class Lider : IGame
     {
         var w = Stage.Work;
         var forGame = MouseForGame(w, mouse.Position.X, mouse.Position.Y);
-        gameHeld = false;
+        Pictures.Held = false;
         if (forGame)
         {
-            PointGames(mouse.Position.X, mouse.Position.Y);
-            SendGame(mouse);
+            Pictures.Point(Stage, Game, mouse.Position.X, mouse.Position.Y);
+            Game.Send(mouse);
         }
         else if (mouse.Button == MouseButton.Right)
         {
@@ -349,8 +342,8 @@ class Lider : IGame
         var at = mouse.Position;
         if (MouseForGame(w, at.X, at.Y))
         {
-            PointGames(at.X, at.Y);
-            SendGame(mouse);
+            Pictures.Point(Stage, Game, at.X, at.Y);
+            Game.Send(mouse);
         }
         else if (Tags.Held != null)
             Tags.Drag(Stage, Stage.Eye.RayAt(at.X, at.Y));
@@ -372,7 +365,7 @@ class Lider : IGame
         var notches = mouse.Delta.Y;
         var ray = Stage.Eye.Pointed(at.X, at.Y);
         if (MouseForGame(w, at.X, at.Y))
-            SendGame(mouse);
+            Game.Send(mouse);
         else if (Tags.Held is { } screen)
             screen.SetDepth(screen.Radius() / Math.Pow(1.1f, notches));
         else if (Stage.Grab.Holding() && !Stage.Eye.InXr)
@@ -505,8 +498,8 @@ class Lider : IGame
     {
         if (window.Content is Code)
             w.Close(window);
-        else if (window == draftWindow)
-            ToggleCompare();
+        else if (Pictures.IsDraft(window))
+            Pictures.ToggleCompare(Stage, Game);
         else if (window == SearchWindow)
             Search.Cancel(w);
         else if (window == assetWindow)
@@ -629,7 +622,7 @@ class Lider : IGame
             case LiderCommand.Restart: Game.Saved.Restart(); return true;
             case LiderCommand.StepBack: Game.StepBack(); return true;
             case LiderCommand.StepForward: Game.StepForward(); return true;
-            case LiderCommand.Compare: ToggleCompare(); return true;
+            case LiderCommand.Compare: Pictures.ToggleCompare(Stage, Game); return true;
             case LiderCommand.CopyToDraft:
                 if (Game.Draft is { } draft)
                     draft.CopyPending = true;
@@ -701,16 +694,8 @@ class Lider : IGame
         return true;
     }
 
-    bool Composing()
-    {
-        return Stage.Work.Editor.Ime.Composing();
-    }
-
     // Where the bar of the recorded frames is on the display (null if not shown)
-    public PixelRect? TimelinePlace() => Timeline.Place(Game, gameWindow.ContentRect, Slide.Area);
-
-    // Screen px (top left is 0,0), in the last drawn frame, of a position on the code screen (in reference layout coordinates)
-    public Vec2 ViewportPoint(Vec3 p) => Stage.Eye.PxOn(Stage.Work.CodeScreen, p);
+    public PixelRect? TimelinePlace() => Timeline.Place(Game, Pictures.Saved.ContentRect, Slide.Area);
 
     // Clicks at screen (x, y) (in VR, the head direction)
     public void ClickAt(float x, float y)
@@ -952,9 +937,9 @@ class Lider : IGame
         // Inspect only when pointing at the game image of the version lider is looking at (in XR the game is not drawn in space, so it cannot be pointed at)
         if (Stage.Eye.InXr)
             return;
-        PointGames(pickX, pickY);
-        if (gamePointed != null && gamePointed == GameWindow(Game.Watched()))
-            Game.Watched().Pick(gameUv);
+        Pictures.Point(Stage, Game, pickX, pickY);
+        if (Pictures.Pointed is { } on && on == GameWindows.Of(Stage, Game.Watched()))
+            Game.Watched().Pick(Pictures.Uv);
     }
 
     // Window title band. The same one is attached to windows of any content, and placement, hit testing, and drawing are handled in one path
@@ -1000,7 +985,7 @@ class Lider : IGame
         {
             title.Label = window.Content is GameView view && view.Version is { } version ? Game.NameOf(version) : "";
             title.PxW = BarPxW(window) ?? Math.Max(1, (int)(window.Size.X * PanelView.BasePxW / PanelView.BaseW));
-            if (window == draftWindow)
+            if (Pictures.IsDraft(window))
                 title.Marks.Add(TitleView.Close);
             title.Marks.Add(SpaceMark);
         }
@@ -1201,22 +1186,13 @@ class Lider : IGame
         if (!xr)
             Stage.Eye.Stand(sw, sh);
         Stage.PutAway();
-        // The game lider looks at is the version of the game image window that last had focus (the saved version once the draft version is closed)
-        if (w.Focused() is { } focused && focused.Content is GameView seen && seen.Version is { } version)
-            Game.Watch(version);
+        GameWindows.Watch(w, Game);
         Stage.Project(sw, sh);
         // Input goes to both games, as the position within the image of the game window the mouse is over
         var at = Input.MousePos();
-        PointGames(at.X, at.Y);
+        Pictures.Point(Stage, Game, at.X, at.Y);
         // The keyboard is shown to the game only when focus is on the game, and the mouse only while it points at the game
-        var keyboard = w.OnGame();
-        var mouse = MouseForGame(w, at.X, at.Y);
-        // A game that is placed in Space gets the camera looking at Space (from the previous frame), in the same form as Xr.View (forward is -Z)
-        var camera = Stage.Eye.World * Mat4.Scale(new Vec3(1, 1, -1));
-        if (GameWindow(Game.Saved) is { } saved)
-            Game.Step(dt, GamePxW(saved), GamePxH(saved), new GameInput(keyboard, mouse, saved == w.InSpace ? camera : null));
-        if (Game.Draft is { } draft && GameWindow(draft.Version) is { } beside)
-            Game.StepDraft(dt, GamePxW(beside), GamePxH(beside), new GameInput(keyboard, mouse, beside == w.InSpace ? camera : null), w.Docs);
+        Pictures.Step(Stage, Game, Fonts.PixelRatio, w.OnGame(), MouseForGame(w, at.X, at.Y), dt);
         // XR has no display (it can only draw to the left and right eyes), so images pasted on the display are drawn as surfaces in space inside the pass to the eyes (DrawScene)
         if (!xr)
             ScreenView.Draw(Stage.Work.Screens, sw, sh, w.InSpace is { } behind ? behind.Content.Picture() : null);
@@ -1233,110 +1209,6 @@ class Lider : IGame
             w.TakeErrors(errors);
         Game.EndStep();
         DeclareFrame(w, dt);
-    }
-
-    // Window showing (on the display) the game image of version
-    Window? GameWindow(GameVersion version)
-    {
-        if (Stage.Work.InSpace is { } inSpace && inSpace.Content is GameView spaced && spaced.Version == version)
-            return inSpace;
-        foreach (var screen in Stage.Work.Screens)
-            foreach (var window in screen.Windows)
-                if (window.Content is GameView view && view.Version == version && window.Position != null)
-                    return window;
-        return null;
-    }
-
-    // Pixel count for drawing the game image. On a flat screen pasted on the display, the pixels of the rectangle on the display; on other screens, pixels that fit the window size
-    int GamePxW(Window window)
-    {
-        return (int)((window.ContentRect is { } contentRect ? contentRect.W : window.Size.X * PanelView.BasePxW / PanelView.BaseW) * Fonts.PixelRatio);
-    }
-
-    int GamePxH(Window window)
-    {
-        return (int)((window.ContentRect is { } contentRect ? contentRect.H : window.Size.Y * PanelView.BasePxW / PanelView.BaseW) * Fonts.PixelRatio);
-    }
-
-    // The game image window the mouse last pointed at (null if none), the position within the image, and the width of the image on the display
-    Window? gamePointed = null;
-    Vec2 gameUv = new Vec2(0.5f, 0.5f);
-    float gameScreenW = 1;
-
-    // Passes the position within the game image that display (x, y) points at to both games.
-    // If no image is pointed at, uses a position outside the image of the saved version pasted on the display (for an image placed in space, keeps the last pointed position)
-    void PointGames(float x, float y)
-    {
-        gamePointed = null;
-        foreach (var version in Game.Versions())
-        {
-            if (GameWindow(version) is not { } window || GameUv(window, x, y) is not { } uv)
-                continue;
-            gamePointed = window;
-            gameUv = uv;
-            break;
-        }
-        if (gamePointed == null && GameWindow(Game.Saved) is { } saved && saved.ContentRect is { } at)
-        {
-            gameUv = new Vec2((x - at.X) / at.W, (y - at.Y) / at.H);
-            gameScreenW = at.W;
-        }
-        Game.Point(gameUv, gameScreenW);
-    }
-
-    // If display (x, y) points at window's game image, the position within the image (top left is 0,0). Puts the on-display width of the pointed image in gameScreenW
-    Vec2? GameUv(Window window, float x, float y)
-    {
-        if (window.ContentRect is { } at)
-        {
-            if (!at.Contains(x, y))
-                return null;
-            gameScreenW = at.W;
-            return new Vec2((x - at.X) / at.W, (y - at.Y) / at.H);
-        }
-        var w = Stage.Work;
-        if (Stage.Eye.InXr || !Stage.ScreenFor(window).Shown)
-            return null;
-        var angle = Stage.AngleOf(window);
-        var cy = Stage.HeightOf(window);
-        var uv = Stage.Eye.HitBoard(Stage.ScreenFor(window), Stage.Eye.RayAt(x, y), angle, cy, window.Size.X, window.Size.Y);
-        if (uv == null)
-            return null;
-        var half = window.Size.X * 0.5f / Space.R;
-        var shape = Stage.Eye.Around();
-        gameScreenW = Math.Max(1, Math.Abs(ViewportPoint(shape.At(angle + half, cy, Space.R)).X - ViewportPoint(shape.At(angle - half, cy, Space.R)).X));
-        return uv;
-    }
-
-    // Passes event to the game (while side by side, to the draft version too)
-    void SendGame(InputEvent e)
-    {
-        Game.Send(e);
-    }
-
-    // Shows / stops showing the saved version and the draft version side by side (splits the backdrop screen evenly into left and right)
-    public void ToggleCompare()
-    {
-        if (Game.Draft != null)
-        {
-            Game.StopComparing();
-            // If the window being closed has focus, move it to the saved version's window
-            if (draftWindow is { } closing)
-            {
-                var w = Stage.Work;
-                if (w.Focused() == closing)
-                    w.FocusTo(gameWindow);
-                if (w.InSpace == closing)
-                    w.TakeFromSpace();
-                w.TakeOut(closing);
-            }
-            draftWindow = null;
-            return;
-        }
-        var draft = new Window { Content = new GameView { Version = Game.Compare() } };
-        draftWindow = draft;
-        // The game image is placed before the code panels
-        Stage.Backdrop.Windows.Insert(1, draft);
     }
 
     // Arrangements: the 2 built-in ones (overlay, side by side) and the ones users recorded. Looked up by name

@@ -92,7 +92,7 @@ class LiderTest
     public Vec3 PointAt(float angle, float y) => lider.Stage.Eye.Around().At(angle, y, Space.R);
     public bool Unrolled() => lider.Stage.Eye.Unrolled();
     // Px of a point of the space, and of a point of a screen
-    public Vec2 ViewportPoint(Vec3 point) => lider.ViewportPoint(point);
+    public Vec2 ViewportPoint(Vec3 point) => lider.Stage.Eye.PxOn(lider.Stage.Work.CodeScreen, point);
     public Vec2 SurfacePx(Screen screen, float x, float y) => lider.Stage.Eye.PxAt(screen, x, y);
     // Px of the upper end of the caret (X, Y) and its height (Z)
     public Vec3 CaretViewport() => lider.Log.Caret;
