@@ -4,7 +4,7 @@ namespace Lubx;
 /// 頂点は `Mesh3d` の buffer を番号で読む。V の並びは `MeshLayout` にある。
 static class Renderer3dShaders
 {
-    const string staticUniforms = """
+    const string StaticUniforms = """
         struct Uniforms {
           float4x4 mvp;
           float4x4 model;
@@ -14,7 +14,7 @@ static class Renderer3dShaders
         ConstantBuffer<Uniforms> u;
         """;
 
-    const string skinnedUniforms = """
+    const string SkinnedUniforms = """
         struct Uniforms {
           float4x4 mvp;
           float4x4 model;
@@ -25,7 +25,7 @@ static class Renderer3dShaders
         ConstantBuffer<Uniforms> u;
         """;
 
-    const string shadowStaticUniforms = """
+    const string ShadowStaticUniforms = """
         struct U {
           float4x4 light_mvp;
           float4x4 model;
@@ -33,7 +33,7 @@ static class Renderer3dShaders
         ConstantBuffer<U> u;
         """;
 
-    const string shadowSkinnedUniforms = """
+    const string ShadowSkinnedUniforms = """
         struct U {
           float4x4 light_mvp;
           float4x4 model;
@@ -43,7 +43,7 @@ static class Renderer3dShaders
         """;
 
     // MeshLayout.PositionNormalColor
-    const string staticVertex = """
+    const string StaticVertex = """
         struct V {
           float3 pos;
           float pad0;
@@ -58,7 +58,7 @@ static class Renderer3dShaders
         """;
 
     // MeshLayout.PositionNormalColorSkin
-    const string skinnedVertex = """
+    const string SkinnedVertex = """
         struct V {
           float3 pos;
           float pad0;
@@ -73,7 +73,7 @@ static class Renderer3dShaders
         StructuredBuffer<V> verts;
         """;
 
-    const string litOutput = """
+    const string LitOutput = """
         struct VSOut {
           float3 wn : TEXCOORD0;
           float3 wp : TEXCOORD1;
@@ -84,7 +84,7 @@ static class Renderer3dShaders
         };
         """;
 
-    const string litStaticMain = """
+    const string LitStaticMain = """
         [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
           V i = verts[vid];
           VSOut o;
@@ -101,7 +101,7 @@ static class Renderer3dShaders
         }
         """;
 
-    const string litSkinnedMain = """
+    const string LitSkinnedMain = """
         [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
           V i = verts[vid];
           VSOut o;
@@ -124,7 +124,7 @@ static class Renderer3dShaders
         }
         """;
 
-    const string shadowStaticMain = """
+    const string ShadowStaticMain = """
         struct VSOut {
           float4 pos : SV_Position;
         };
@@ -137,7 +137,7 @@ static class Renderer3dShaders
         }
         """;
 
-    const string shadowSkinnedMain = """
+    const string ShadowSkinnedMain = """
         struct VSOut {
           float4 pos : SV_Position;
         };
@@ -155,10 +155,10 @@ static class Renderer3dShaders
         }
         """;
 
-    public const string LitStaticVs = $"{staticUniforms}\n{staticVertex}\n{litOutput}\n{litStaticMain}";
-    public const string LitSkinnedVs = $"{skinnedUniforms}\n{skinnedVertex}\n{litOutput}\n{litSkinnedMain}";
-    public const string ShadowStaticVs = $"{shadowStaticUniforms}\n{staticVertex}\n{shadowStaticMain}";
-    public const string ShadowSkinnedVs = $"{shadowSkinnedUniforms}\n{skinnedVertex}\n{shadowSkinnedMain}";
+    public const string LitStaticVs = $"{StaticUniforms}\n{StaticVertex}\n{LitOutput}\n{LitStaticMain}";
+    public const string LitSkinnedVs = $"{SkinnedUniforms}\n{SkinnedVertex}\n{LitOutput}\n{LitSkinnedMain}";
+    public const string ShadowStaticVs = $"{ShadowStaticUniforms}\n{StaticVertex}\n{ShadowStaticMain}";
+    public const string ShadowSkinnedVs = $"{ShadowSkinnedUniforms}\n{SkinnedVertex}\n{ShadowSkinnedMain}";
 
     // One directional light with a shadow, and light from the sky and the ground. The result is not cut off at 1.
     public const string LitFs = """

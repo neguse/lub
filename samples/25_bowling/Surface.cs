@@ -4,7 +4,7 @@ using Lubx;
 // The shader of the hall, the pins and the ball: the light of Renderer3d, and in smooth things the lamps of the hall as a mirror shows them.
 static class Surface
 {
-    const string vs = """
+    const string Vs = """
         struct V { float3 pos; float pad0; float3 normal; float pad1; float3 color; float pad2; float2 mr; float2 pad3; };
         StructuredBuffer<V> verts;
         struct Out {
@@ -23,7 +23,7 @@ static class Surface
         }
         """;
 
-    const string fs = """
+    const string Fs = """
         LUB_TEXTURE2D(shadow_map);
         struct In {
             float3 normal : TEXCOORD0; float3 world : TEXCOORD1;
@@ -80,5 +80,5 @@ static class Surface
         """;
 
     public static ShaderRef Shader() =>
-        Gfx.UseShader("bw25_surface", $"{Renderer3d.ShaderUniforms}{vs}", $"{Renderer3d.ShaderUniforms}{fs}", 1);
+        Gfx.UseShader("bw25_surface", $"{Renderer3d.ShaderUniforms}{Vs}", $"{Renderer3d.ShaderUniforms}{Fs}", 1);
 }

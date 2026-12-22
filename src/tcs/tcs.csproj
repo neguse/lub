@@ -8,6 +8,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="tcs-tests" />
     <InternalsVisibleTo Include="tcs-live-tests" />
+    <InternalsVisibleTo Include="tcs-vm-tests" />
     <InternalsVisibleTo Include="lub-gen" />
   </ItemGroup>
   <Import Project="../tcs-system/tcs-system.props" />

@@ -97,13 +97,16 @@ static uint64_t mixed_type(uint64_t all, const TcsProgram *program,
 }
 
 // The types and the statics of a program in one number: the bytes of a state
-// mean something only to a program that has the same one.
+// mean something only to a program that has the same one. They say of which
+// class each object is, so which classes an interface has is no part of it.
 static uint64_t fingerprint_of(const TcsProgram *program) {
   uint64_t all = (uint64_t)program->type_count;
   for (int32_t i = 0; i < program->type_count; i++) {
     const TcsType *type = &program->types[i];
     all = mixed_text(mixed(all, type->kind), type->name);
     all = mixed_type(all, program, type->of);
+    if (type->kind == TCS_INTERFACE)
+      continue;
     all = mixed(all, (uint64_t)type->member_count);
     for (int32_t k = 0; k < type->member_count; k++) {
       const TcsMember *member = &type->members[k];

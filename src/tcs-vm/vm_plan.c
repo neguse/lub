@@ -172,36 +172,32 @@ static void plan_union(Planner *p, TypePlan *to, const Shape *was,
 static void plan_parts(Planner *p, TypePlan *to, const Shape *was,
                        const Shape *now) {
   bool is_class = now->kind == TCS_CLASS;
-  new_entries(p, to, now->part_count);
-  to->is_same &= was->part_count == now->part_count;
+  new_entries(p, to, now->member_count);
+  to->is_same &= was->member_count == now->member_count;
   for (int32_t i = 0; i < now->part_count; i++) {
     const Part *part = &now->parts[i];
-    Entry *entry = &to->entries[i];
-    if (!part->name[0]) { // A field that is gone gets nothing.
-      *entry = (Entry){.kind = FROM, .number = -1};
+    if (part->member < 0)
       continue;
-    }
+    Entry *entry = &to->entries[part->member];
+    entry->initial = !is_class ? part->number : now->maker;
+    if (part->is_required)
+      entry->initial = -1;
     int32_t from = part_of(was, part->name, i);
     if (from >= 0 && p->plan->type_to[was->parts[from].type] == part->type) {
-      *entry = (Entry){.kind = FROM, .number = from};
-      to->is_same &= from == i;
+      entry->kind = FROM;
+      entry->number = was->parts[from].member;
+      to->is_same &= entry->number == part->member;
       continue;
     }
     to->is_same = false;
     const char *what = from >= 0 ? "has another type" : "is new";
-    if (is_class ? part->is_required : part->number < 0) {
-      entry->kind = LOST;
-      entry->why = text(p,
-                        is_class ? "%s.%s %s, and a required field has no "
-                                   "initial value"
-                                 : "%s.%s %s, and there is no value behind a = "
-                                   "for it",
-                        now->name, part->name, what);
-      continue;
-    }
-    *entry = (Entry){.kind = INITIAL, .number = part->number};
-    if (from >= 0)
-      entry->why = text(p, "%s.%s has another type", now->name, part->name);
+    entry->kind = entry->initial < 0 ? LOST : INITIAL;
+    if (entry->kind == LOST)
+      entry->why =
+          text(p, "%s.%s %s, and there is no %s for it", now->name, part->name,
+               what, is_class ? "initial value" : "default value");
+    else if (from >= 0)
+      entry->why = text(p, "%s.%s %s", now->name, part->name, what);
   }
 }
 
@@ -240,19 +236,18 @@ static void plan_type(Planner *p, int32_t number) {
   const Shape *was = p->was->shapes[number];
   int32_t there = p->plan->type_to[number];
   to->rehash = -1;
-  to->is_same = true;
   if (there < 0) {
     to->why = text(p, "%s is gone", was->name);
     return;
   }
   const Shape *now = p->now->shapes[there];
-  to->type = &p->now->base.types[there];
   if (was->kind != now->kind) {
-    to->type = NULL;
     to->why =
         text(p, "%s was %s and is %s", was->name, kind_of(was), kind_of(now));
     return;
   }
+  to->type = &p->now->base.types[there];
+  to->is_same = true;
   switch (was->kind) {
   case TCS_ENUM:
     plan_enum(p, to, was, now);
@@ -273,6 +268,7 @@ static void plan_type(Planner *p, int32_t number) {
     if (p->plan->type_to[was->of] != now->of &&
         p->plan->type_to[was->of] >= 0) {
       to->type = NULL;
+      to->is_same = false;
       to->why = text(p, "%s is made of something else", was->name);
     }
     break;
@@ -299,6 +295,8 @@ static void plan_interface(Planner *p, int32_t number) {
       take_room(&p->reader, (size_t)was->member_count, sizeof(Refusal));
   for (int32_t i = 0; i < was->member_count; i++) {
     int32_t class = (int32_t)(was->members[i].type - p->was->base.types);
+    if (class >= p->was->base.type_count)
+      continue; // Only a later program with the same types has it.
     const TypePlan *own = &p->plan->types[class];
     const char *why = own->why;
     if (own->type) {

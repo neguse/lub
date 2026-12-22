@@ -240,3 +240,13 @@ static class Kinds
 }
 //---- a type parameter as a value
 static class Bags { static int A<T>(T one) => T.Count; } //! T
+//---- two types with one short name are told apart
+namespace Shop;
+
+class List<T> { public int Size = 0; }
+record struct Ware(int Price);
+static class Shelf
+{
+    static List<string> Letters(string text) => text.Chars(); //! this is a TinySystem.List<string>, not a Shop.List<string>
+    static Ware Priced(List<int> list) => list; //! this is a List<int>, not a Ware
+}

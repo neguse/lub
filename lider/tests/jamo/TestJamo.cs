@@ -1,62 +1,32 @@
-// Converts kana to kanji and confirms it with lub's Lubx.Jamo (kana-kanji conversion).
-// The dictionary is dict/mozc.dict (the mount lub edit gives).
-// With a lub without jamo, or without a dictionary, the test passes without checking.
+// Converts kana to kanji with jamo (src/Jamo.ref.cs), without the editor.
+// The dictionary is dict/mozc.dict (the mount lub edit gives). Without it the test passes without checking.
 using Lub;
-using Lubx;
 
 class TestJamo : IGame
 {
-    Lider lider = new Lider { };
-    bool ran = false;
-
     public void Init()
-    {
-        TestInit();
-        lider.Init();
-    }
-
-    public void Frame(float dt)
-    {
-        if (App.TakeError() is { } error) _ = OnError(error);
-        TestFrame(dt);
-        lider.Frame(dt);
-    }
-
-    static void TestInit()
     {
         App.Config(new ConfigOptions { Width = 320, Height = 180 });
     }
 
-    void TestFrame(float dt)
+    public void Frame(float dt)
     {
-        if (ran)
-            return;
-        ran = true;
+        Test.CheckError();
         var dict = "dict/mozc.dict";
-        if (!Jamo.Available() || Disk.Stat(dict) == null)
-        {
-            Console.WriteLine($"SKIP no jamo or no dictionary at {dict}");
-            Console.WriteLine("PASS");
-            App.Quit(0);
-            return;
-        }
-        var got = "";
-        if (Jamo.Open(dict) && Jamo.Input("kyouhaiitenkidesune") && Jamo.Convert(9) && Jamo.Commit() is { } text)
-            got = text ?? "";
-        if (got != "今日はいい天気ですね")
-        {
-            Console.WriteLine($"FAIL converted to '{got}' with {dict}");
-            App.Quit(1);
-            return;
-        }
-        Console.WriteLine("PASS");
-        App.Quit(0);
+        if (Io.Stat(dict).Kind == IoKind.Missing)
+            Console.WriteLine($"SKIP no dictionary at {dict}");
+        else
+            Convert(dict);
+        Test.Pass();
     }
 
-    // TODO(tcs): the engine only tells the text of an error: App.Quit(1) ends the game, nothing goes on
-    ErrorAction OnError(string message)
+    static void Convert(string dict)
     {
-        Console.WriteLine($"FAIL {message}");
-        return ErrorAction.Abort;
+        Test.Check(Jamo.Open(dict), $"cannot open {dict}");
+        Jamo.Input("kyouhaiitenkidesune");
+        Test.Check(Jamo.Convert(9), "there is nothing to convert");
+        var text = Jamo.Commit();
+        Test.Check(text == "今日はいい天気ですね", $"converted to '{text}'");
+        Test.Check(Jamo.Commit() == "" && Jamo.Preedit() == "", "something is left after the commit");
     }
 }

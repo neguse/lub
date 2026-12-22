@@ -8,17 +8,11 @@ namespace Bind;
 // Where a type is written. Tuples and functions can not stand everywhere.
 enum TypeUse { Field, Case, Parameter, Result, Local, Argument, Qualifier }
 
-// A type with arguments, where it is written or comes out. Whether the arguments fit, only the whole table of declarations can say.
-record struct Mention(TypeId Type, Place At);
-
 // Types as they are written, turned into numbers.
 class TypeReader
 {
-    public required Names Names;
-    public required TypeTable Table;
+    public required Contents Contents;
     public required Site Site;
-    public required List<Error> Errors;
-    public List<Mention> Mentions = [];
 
     public TypeId Read(TypeSyntax syntax, TypeUse use)
     {
@@ -33,7 +27,7 @@ class TypeReader
 
     TypeId Wrong(Place at, string text)
     {
-        Errors.Add(new Error(at, text));
+        Contents.For.Errors.Add(new Error(at, text));
         return TypeTable.Unknown;
     }
 
@@ -46,7 +40,7 @@ class TypeReader
         if (named.Name == Known.Enum) return Wrong(at, "Enum stands only in `Enum.GetValues<E>()`");
         if (Site.Variables.FirstOrNull(variable => IsNamed(variable, named.Name)) is { } variable)
             return named.Arguments.Count == 0 ? variable : Wrong(at, $"{named.Name} takes no types");
-        var found = NameTable.Find(Names, Site.File, named.Name);
+        var found = Contents.TypeNamed(Site.Scope, named.Name);
         switch (found)
         {
             case TypeNumber type: return ReadDeclared(at, type, named, use);
@@ -56,7 +50,7 @@ class TypeReader
         throw new Exception("a type that is neither there nor missing");
     }
 
-    bool IsNamed(TypeId variable, string name) => Table.Of(variable) is Variable x && x.Name == name;
+    bool IsNamed(TypeId variable, string name) => Contents.Table.Of(variable) is Variable x && x.Name == name;
 
     public static TypeId? PlainNamed(string name) => name switch
     {
@@ -72,15 +66,16 @@ class TypeReader
 
     TypeId ReadDeclared(Place at, TypeNumber type, NamedType named, TypeUse use)
     {
-        var declared = Names.Types[type.Number];
-        if (use != TypeUse.Qualifier && declared.Declaration is ClassDeclaration x && x.IsStatic)
-            return Wrong(at, $"{named.Name} is a static class; there are no values of it");
-        var wanted = declared.Heading.Parameters.Count;
+        var table = Contents.Table;
+        if (Contents.HeadOf(type) is not { } head) return Wrong(at, $"there is no type {named.Name}");
+        if (use != TypeUse.Qualifier && head.IsStatic) return Wrong(at, $"{named.Name} is a static class; there are no values of it");
+        var wanted = head.Variables.Count;
         if (named.Arguments.Count != wanted) return Wrong(at, $"{named.Name} takes {Words.Counted(wanted, "type")}, not {named.Arguments.Count}");
         // Only a List may hold tuples, and only where a tuple may stand itself.
-        var inside = type == Names.Library.List && AllowsTuple(use) ? use : TypeUse.Argument;
-        var made = Table.MakeDeclared(type, named.Arguments.Select(argument => Read(argument, inside)));
-        if (wanted > 0 && made != TypeTable.Unknown) Mentions.Add(new Mention(made, at));
+        var inside = type == table.Library.List && AllowsTuple(use) ? use : TypeUse.Argument;
+        var made = table.MakeDeclared(type, named.Arguments.Select(argument => Read(argument, inside)));
+        // One with a T in it is asked for when the T has a type.
+        if (wanted > 0 && made != TypeTable.Unknown && !table.IsOpen(made)) Contents.For.Mentions.Add(new Mention(made, at));
         return made;
     }
 
@@ -90,24 +85,24 @@ class TypeReader
         if (arguments.Count == 0) return Wrong(at, "a Func names at least the type of its result");
         if (arguments.Count > 5) return Wrong(at, "a Func takes at most 4 values");
         var types = arguments.Select(argument => Read(argument, TypeUse.Argument));
-        return Table.MakeCallable(types.Take(types.Count - 1), types[types.Count - 1]);
+        return Contents.Table.MakeCallable(types.Take(types.Count - 1), types[types.Count - 1]);
     }
 
     TypeId ReadMaybe(Place at, MaybeType maybe, TypeUse use)
     {
         var of = Read(maybe.Of, use);
-        switch (Table.Of(of))
+        switch (Contents.Table.Of(of))
         {
             case Variable x:
                 if (x.Constraint == Constraint.None) return Wrong(at, $"{x.Name} can stand for a T? itself, so there is no {x.Name}?");
                 break;
-            case Maybe: return Wrong(at, $"{Table.Show(of)} may be null already");
+            case Maybe: return Wrong(at, $"{Contents.Table.Show(of)} may be null already");
             case Callable:
-                if (!Site.IsLibrary) return Wrong(at, "a Func is always there; leave the ? out");
+                if (!Site.Scope.IsLibrary) return Wrong(at, "a Func is always there; leave the ? out");
                 break;
             default: break;
         }
-        return Table.MakeMaybe(of);
+        return Contents.Table.MakeMaybe(of);
     }
 
     static bool AllowsTuple(TypeUse use) => use == TypeUse.Result || use == TypeUse.Local;
@@ -122,6 +117,6 @@ class TypeReader
             if (names.Contains(element.Name.Text)) return Wrong(element.Name.At, $"there are two parts {element.Name.Text}");
             names.Add(element.Name.Text);
         }
-        return Table.MakeTuple(tuple.Elements.Select(element => Read(element.Type, TypeUse.Argument)), names);
+        return Contents.Table.MakeTuple(tuple.Elements.Select(element => Read(element.Type, TypeUse.Argument)), names);
     }
 }

@@ -71,7 +71,7 @@ static class Program
         var random = new Random(seed);
         var maker = new Edits(random, row.States[0]);
         var life = new Life();
-        if (Life.Fresh(row.States[0]) is not { } start) return "a new Binder stops at the program";
+        if (life.Fresh(row.States[0]) is not { } start) return "a new Binder stops at the program";
         if (start is Refused) return "the program is refused before any edit";
         if (life.Next(row.States[0], start, isKept) is { } first) return first;
         var right = row.States[0];
@@ -80,7 +80,7 @@ static class Program
         {
             // Few edits leave a right program right, so one that is wrong does not stay for long.
             var files = wrong > 0 && random.Next(5) < wrong ? [.. right, .. row.States[^1].Skip(right.Length).Select(doc => doc.With(""))] : maker.Next(row.States[^1]).Files;
-            if (Life.Fresh(files) is not { } fresh) continue;
+            if (life.Fresh(files) is not { } fresh) continue;
             row.States.Add(files);
             if (life.Next(files, fresh, isKept) is { } why)
             {

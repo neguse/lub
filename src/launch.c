@@ -168,11 +168,9 @@ static void place(RunOptions *options, const char *path) {
   options->host.project = lub_str_c(SDL_strdup(csproj));
 }
 
-static Origin *open_program(const RunOptions *options, const char **name) {
-  static char given[256];
+static Origin *open_program(const RunOptions *options, const char **module) {
   char path[FILES_PATH_MAX];
-  path_basename_noext(options->words[0], given, sizeof given);
-  *name = given;
+  *module = options->words[0];
   files_from_cwd(options->words[0], path, sizeof path);
   return origin_of(path, options->words[0]);
 }

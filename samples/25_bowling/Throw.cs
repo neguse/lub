@@ -7,7 +7,7 @@ using Lub;
 record struct Throw(float X, float Angle, float Hook, float Power)
 {
     // How much the ball rolls when it is let go: with 1 it would not slide at all.
-    const float rolling = 0.5f;
+    const float Rolling = 0.5f;
 
     public float Speed() => 5.6f + 3.9f * Power;
 
@@ -17,7 +17,7 @@ record struct Throw(float X, float Angle, float Hook, float Power)
     // On the oil the hook only slides, and the friction of the dry boards makes a curve of it.
     public Vec3 Spin()
     {
-        var roll = rolling * Speed() / Ball.Radius;
+        var roll = Rolling * Speed() / Ball.Radius;
         var right = Math.Sin(Angle);
         var forward = Math.Cos(Angle);
         return new Vec3(roll * forward + Hook * right, 0, -roll * right + Hook * forward);

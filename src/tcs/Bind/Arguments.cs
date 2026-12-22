@@ -86,7 +86,7 @@ static class Arguments
     public static Arranged Fill(BodyReader body, List<Slot> slots, List<Placed> placed)
     {
         List<Expression> values = [];
-        foreach (var slot in slots) values.Add(slot.Default is { } value ? Constants.Default(value, body.Table(), slot.Type) : Writer.Broken);
+        foreach (var slot in slots) values.Add(slot.Default is { } value ? Constants.Default(body.Contents.ValueOf(value), body.Table(), slot.Type) : Writer.Broken);
         List<Statement> first = [];
         PutInOrder(body, first, placed, values);
         return new Arranged(first, values);
@@ -110,7 +110,7 @@ union GivenValue(Operand, Waiting);
 record struct Waiting(LambdaSyntax Syntax, List<int>? Set);
 
 // A parameter or a part that wants a value.
-record struct Slot(string Name, TypeId Type, DefaultValue? Default);
+record struct Slot(string Name, TypeId Type, ValueNumber? Default);
 record struct Placed(int Slot, Place At, Expression Code);
 // First is run before the values are evaluated.
 record struct Arranged(List<Statement> First, List<Expression> Values);

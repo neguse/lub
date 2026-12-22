@@ -10,24 +10,24 @@ static class Texts
 {
     public static Operand Read(BodyReader body, Place at, InterpolationSyntax syntax)
     {
-        var pieces = syntax.Pieces.Select(piece => ReadPiece(body, piece));
+        List<Typed> pieces = [];
+        foreach (var piece in syntax.Pieces)
+            pieces.Add(piece switch
+            {
+                string text => new Typed(Types.String, new StringLiteral(text), text),
+                Hole hole => ReadHole(body, hole),
+            });
         if (pieces.Any(piece => piece.Type == TypeTable.Unknown)) return Operands.Fail(at);
         if (pieces.All(piece => piece.Constant is string)) return Operands.Known(at, Types.String, pieces.Select(piece => piece.Constant is string text ? text : "").Join(""));
         if (body.Purpose != Purpose.Run) return body.Fail(at, "an initial value puts no string together, except from consts that are strings; write a method that gives it");
         return Operands.Of(at, Types.String, new NewString(pieces.Select(piece => piece.Code)));
     }
 
-    static Typed ReadPiece(BodyReader body, Piece piece)
+    static Typed ReadHole(BodyReader body, Hole hole)
     {
-        switch (piece)
-        {
-            case string text: return new Typed(Types.String, new StringLiteral(text), text);
-            case Hole hole:
-                if (Conversions.Settle(body, Expressions.Read(body, hole.Value)) is not { } value) return new Typed(TypeTable.Unknown, Writer.Broken, null);
-                if (hole.Format == Format.None && value.Type == Types.String) return value;
-                return new Typed(Types.String, TextOf(body, hole, value), null);
-        }
-        throw new Exception("neither text nor a hole");
+        if (Conversions.Settle(body, Expressions.Read(body, hole.Value)) is not { } value) return new Typed(TypeTable.Unknown, Writer.Broken, null);
+        if (hole.Format == Format.None && value.Type == Types.String) return value;
+        return new Typed(Types.String, TextOf(body, hole, value), null);
     }
 
     static Expression TextOf(BodyReader body, Hole hole, Typed value)
@@ -60,17 +60,5 @@ static class Texts
     }
 
     static Expression Show(BodyReader body, Place at, string name, Expression value, Expression digits) =>
-        new Call(body.Use(Helpers.Find(body.Declarations, "Show", name), [], at), [value, digits], Types.String);
-}
-
-// Functions of the library that Bind writes calls to where the source has none.
-static class Helpers
-{
-    public static MethodNumber Find(Declarations declarations, string type, string name)
-    {
-        var names = declarations.Names;
-        if (names.Namespaces.GetOrNull(NameTable.Library) is { } library && library.GetOrNull(type) is { } number
-            && declarations.Members[number.Number].ByName.GetOrNull(name) is { } member && member is MethodMember methods) return methods.Methods[0];
-        throw new Exception($"the library has no {type}.{name}");
-    }
+        new Call(body.Use(body.Contents.Helper("Show", name), [], at), [value, digits], Types.String);
 }

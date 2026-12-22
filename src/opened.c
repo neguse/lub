@@ -3,7 +3,6 @@
 #include "opened.h"
 #include "api_internal.h"
 #include "debug.h"
-#include "path_util.h"
 #include "player.h"
 #include "vm_origin.h"
 #include <SDL3/SDL.h>
@@ -18,11 +17,9 @@ typedef struct Opened {
 static void *open_app(App *owner, App *child, const char *path,
                       const char *module, const char *entry) {
   (void)owner;
-  char name[256];
-  path_basename_noext(module, name, sizeof name);
   Opened *o = (Opened *)calloc(1, sizeof(Opened));
   Origin *origin = o ? origin_of(path, module) : NULL;
-  Player *player = origin ? player_new(child, origin, entry, name) : NULL;
+  Player *player = origin ? player_new(child, origin, entry, module) : NULL;
   if (!player) {
     if (origin)
       origin->free(origin);

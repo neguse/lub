@@ -612,7 +612,7 @@ class Workspace
     }
 
     // Types as a key in the US layout, with only the commands of the editor
-    public bool UsKey(Key key, bool down) => Type(key, down, Keys.UsCode(key, Shift), Keys.UsCode(key, false), name => EditorHost.Run(name));
+    public bool UsKey(Key key, bool down) => Type(key, down, UsLayout.Code(key, Shift), UsLayout.Code(key, false), name => EditorHost.Run(name));
 
     // Passes key to the editor view of the focused window, and also passes the character for printable keys (not while Ctrl is held).
     // typed and plain are the parts of the same names of KeyDownEvent.

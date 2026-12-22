@@ -7,36 +7,27 @@ namespace Bind;
 // One piece with one set of types, copied into the program: every T, every number and every call gets what it means there.
 class Specializer
 {
-    public required Gatherer To;
-    public required Written? Written;
+    public required EntryWriter To;
+    public required Written Written;
     public required List<TypeId> Arguments;
-    public required int First; // the number of the piece itself; its lambdas follow
-    public required Place? From;
-    public required List<int> Order; // see Template
-    Dictionary<TypeId, TypeId> types = [];
+    public required List<int> Numbers; // of the piece itself, then of its lambdas
+    List<int> order = []; // see Template
+    // What the types with a T in them have become.
+    Dictionary<TypeId, TypeId> filled = [];
     Place at = new Place(0, 0, 0);
 
-    public static void Write(Gatherer to, PieceJob job)
+    // `number` is that of the piece itself.
+    public static void Write(EntryWriter to, Written written, int number, string name)
     {
-        var writer = new Specializer { To = to, Written = job.Written, Arguments = job.Arguments, First = job.First, From = job.From, Order = [] };
-        for (var i = 0; i < job.Written.Functions.Count; i++)
-        {
-            var template = job.Written.Functions[i];
-            writer.Order = template.Order;
-            to.Functions[job.First + i] = writer.Function(i == 0 ? job.Name : $"{job.Name}#{i - 1}", template);
-        }
-    }
-
-    // Code that is in the types of the declarations and calls nothing.
-    public static Expression Renumber(Gatherer to, Expression code, Place at)
-    {
-        var writer = new Specializer { To = to, Written = null, Arguments = [], First = 0, From = null, Order = [] };
-        writer.at = at;
-        return writer.Value(code);
+        List<int> numbers = [number];
+        for (var i = 1; i < written.Functions.Count; i++) numbers.Add(to.To.Functions.NumberOf($"{name}#{i - 1}"));
+        var writer = new Specializer { To = to, Written = written, Arguments = to.Entry.Arguments, Numbers = numbers };
+        for (var i = 0; i < numbers.Count; i++) to.Add(numbers[i], writer.Function(i == 0 ? name : $"{name}#{i - 1}", written.Functions[i]), null);
     }
 
     Function Function(string name, Template template)
     {
+        order = template.Order;
         if (template.Body.Count > 0) at = PlaceOf(template.Body[0]);
         var locals = Lists.Repeat(new Local("", Types.None), template.Locals.Count);
         for (var i = 0; i < locals.Count; i++) locals[Place(i)] = new Local(template.Locals[i].Name, Type(template.Locals[i].Type));
@@ -44,22 +35,22 @@ class Specializer
         return new Function { Name = name, Locals = locals, ParameterCount = template.ParameterCount, Result = result, Body = All(template.Body) };
     }
 
-    Home Home() => Written is { } written ? written.Home : throw new Exception("only a piece has statements");
+    Place PlaceOf(Statement statement) => new Place(Written.Home.File, statement.At.Start, statement.At.End);
 
-    Place PlaceOf(Statement statement) => new Place(Home().File, statement.At.Start, statement.At.End);
+    int Place(int local) => order.Count == 0 ? local : order[local];
 
-    int Place(int local) => Order.Count == 0 ? local : Order[local];
-
-    // The same type without a T, in the table of the gatherer.
-    TypeId Closed(TypeId type) => Written is { } written ? To.Table.Rebuild(written.Table, type, Arguments) : type;
-
-    TypeId Type(TypeId type)
+    // The same type without a T.
+    TypeId Closed(TypeId type)
     {
-        if (types.GetOrNull(type) is { } known) return known;
-        var number = To.Number(Closed(type), From ?? at);
-        types[type] = number;
-        return number;
+        var table = To.Contents.Table;
+        if (!table.IsOpen(type)) return type;
+        if (filled.GetOrNull(type) is { } known) return known;
+        var closed = table.Fill(type, Arguments);
+        filled[type] = closed;
+        return closed;
     }
+
+    TypeId Type(TypeId type) => To.Type(Closed(type), at);
 
     List<Statement> All(List<Statement> statements) => statements.Select(statement => Copy(statement));
 
@@ -68,11 +59,11 @@ class Specializer
     Statement Copy(Statement statement)
     {
         at = PlaceOf(statement);
-        var start = Home().Start;
+        var start = Written.Home.Start;
         return new Statement(new Span(at.Start - start, at.End - start), statement.Form switch
         {
             StoreLocal x => new StoreLocal(Place(x.Local), Value(x.Value)),
-            StoreStatic x => new StoreStatic(To.StaticOf(new StaticNumber(x.Static)), Value(x.Value)),
+            StoreStatic x => new StoreStatic(To.Static(new StaticNumber(x.Static), at), Value(x.Value)),
             StoreField x => x with { Object = Value(x.Object), Value = Value(x.Value) },
             StoreItem x => new StoreItem(Value(x.List), Value(x.At), Value(x.Value)),
             AddItem x => new AddItem(Value(x.List), Value(x.Value)),
@@ -96,7 +87,7 @@ class Specializer
         IntLiteral or LongLiteral or FloatLiteral or DoubleLiteral or BoolLiteral or StringLiteral => code,
         EnumLiteral x => x with { Type = Type(x.Type) },
         LoadLocal x => new LoadLocal(Place(x.Local), Type(x.Type)),
-        LoadStatic x => new LoadStatic(To.StaticOf(new StaticNumber(x.Static)), Type(x.Type)),
+        LoadStatic x => new LoadStatic(To.Static(new StaticNumber(x.Static), at), Type(x.Type)),
         LoadField x => x with { Object = Value(x.Object), Type = Type(x.Type) },
         LoadPart x => x with { Value = Value(x.Value), Type = Type(x.Type) },
         LoadItem x => new LoadItem(Value(x.List), Value(x.At), Type(x.Type)),
@@ -113,11 +104,11 @@ class Specializer
         Conditional x => new Conditional(Value(x.Condition), Value(x.Then), Value(x.Else)),
         NewValue x => new NewValue(Every(x.Parts), Type(x.Type)),
         NewCase x => x with { Of = Value(x.Of), Type = Type(x.Type) },
-        NewObject x => new NewObject(x.Fields.Select(field => field with { Value = Value(field.Value) }), Type(x.Type)),
+        NewObject x => CopyObject(x),
         NewList x => new NewList(Every(x.Items), Type(x.Type)),
         NewFilled x => new NewFilled(Value(x.Item), Value(x.Count), Type(x.Type)),
         NewString x => new NewString(Every(x.Pieces)),
-        NewFunc x => new NewFunc(FunctionOf(x.Function), Every(x.Keeps), Type(x.Type)),
+        NewFunc x => new NewFunc(LambdaOf(x.Function), Every(x.Keeps), Type(x.Type)),
         IsCase x => x with { Union = Value(x.Union) },
         EnumNumber x => new EnumNumber(Value(x.Of)),
         AsInterface x => new AsInterface(Value(x.Object), Type(x.Type)),
@@ -128,22 +119,26 @@ class Specializer
         Sequence x => new Sequence(All(x.First), Value(x.Then)),
     };
 
-    Use UseOf(int number) => Written is { } written ? written.Uses[number] : throw new Exception("only a piece calls something");
+    int LambdaOf(int use) => Written.Uses[use].Target is LambdaTarget lambda ? Numbers[lambda.Function] : throw new Exception("only a lambda is handed over");
 
-    int FunctionOf(int use) => UseOf(use).Target is LambdaTarget lambda ? First + lambda.Function : throw new Exception("only a lambda is handed over");
+    // Its Maker runs here, and StaticOrder has to know that.
+    Expression CopyObject(NewObject made)
+    {
+        var fields = made.Fields.Select(field => field with { Value = Value(field.Value) });
+        var type = Type(made.Type);
+        _ = To.Maker(Closed(made.Type), at);
+        return new NewObject(fields, type);
+    }
 
     Expression CopyCall(Call call)
     {
-        var use = UseOf(call.Function);
+        var use = Written.Uses[call.Function];
         var values = Every(call.Arguments);
         var closed = use.Arguments.Select(argument => Closed(argument));
         switch (use.Target)
         {
-            case MethodNumber method:
-                return To.Pieces.Methods[method.Number] == null
-                    ? new CallExternal(To.ExternalOf(method, closed, From ?? use.At), values, Type(call.Type))
-                    : new Call(To.FunctionOf(method, closed, use.At, From), values, Type(call.Type));
-            case Ability ability: return new Answers { To = To }.Ask(ability, closed[0], values, From ?? use.At);
+            case Method method: return To.Call(method, closed, values, Type(call.Type), use.At);
+            case Ability ability: return new Answers { To = To }.Ask(ability, closed[0], values, use.At);
             case LambdaTarget: break;
         }
         throw new Exception("a lambda is not called by its name");

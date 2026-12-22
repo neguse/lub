@@ -45,19 +45,21 @@ bool tcs_load(TcsHeap *heap, const uint8_t *bytes, size_t size);
 typedef struct TcsNode {
   const char *path;
   const char *name; // the last part of the path: At, [2], ["a"]
-  const char *text; // the value, short: 12, "abc", Color.Red, Enemy, [3]
+  const char *text; // the value, short: 12, "abc", Color.Red, [3],
+                    // Pos { X = 6, Y = 0 }, Enemy { Hp = 3, … }
   const char *type; // the whole name. "" for a class whose statics are inside
   uint32_t id;     // of an object: its own as long as it lives, through saving,
                    // loading and a reload. 0 for all else
   int32_t count;   // of what is inside
   bool is_outside; // the object is one of those that the path goes through
+  const char *file; // of a class whose statics are inside: where it is, or NULL
 } TcsNode;
 
 typedef void (*TcsTakeNode)(void *context, const TcsNode *node);
 
 // Hands over what is inside of `path`, from number `from` on and at most
-// `count`. The path "" has the classes that have statics inside, and "0:" the
-// locals. False when the path leads nowhere.
+// `count`. The path "" has the games, and then the classes that have statics
+// inside; "0:" has the locals. False when the path leads nowhere.
 bool tcs_look(TcsHeap *heap, const char *path, int32_t from, int32_t count,
               TcsTakeNode take, void *context);
 

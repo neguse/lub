@@ -1,0 +1,89 @@
+using Common;
+using Shapes;
+using Syntax;
+
+namespace Bind;
+
+// Whether the types that stand for the T's of a type are good for it. Its declaration alone can not say that.
+class TypeChecks
+{
+    public required DeclarationReader Declared;
+    List<TypeCheck?> checks = []; // by TypeId; null where nobody has asked
+    int wrong = 0;
+
+    // Asks for the types that are written in what has been read since the last time, and again where a fact is another one.
+    public void Update()
+    {
+        var stale = Declared.Backlog.Checks;
+        Declared.Backlog.Checks = [];
+        foreach (var check in stale)
+            if (IsStale(check)) Read(check);
+        var readings = Declared.Backlog.Read;
+        Declared.Backlog.Read = [];
+        foreach (var reading in readings)
+            if (!reading.IsGone)
+                foreach (var mention in reading.Mentions) _ = WhyNot(mention.Type);
+    }
+
+    static bool IsStale(TypeCheck check) => check.Reading is not { } reading || reading.IsStale;
+
+    public bool HasWrong() => wrong > 0;
+
+    // The types that can not be, each where it is written first. `said` gets them.
+    public void AddErrors(List<Reading> readings, List<Error> errors, HashSet<TypeId> said)
+    {
+        foreach (var reading in readings)
+            foreach (var mention in reading.Mentions)
+                if (WhyNot(mention.Type) is { } why && !said.Contains(mention.Type))
+                {
+                    said.Add(mention.Type);
+                    errors.Add(new Error(reading.Placed(mention.At), why));
+                }
+    }
+
+    // Why there can be no such type, or null.
+    public string? WhyNot(TypeId type)
+    {
+        while (checks.Count <= type.Number) checks.Add(null);
+        if (checks[type.Number] is { } known)
+        {
+            if (IsStale(known)) Read(known);
+            return known.Why;
+        }
+        var check = new TypeCheck { Type = type, Reading = null };
+        checks[type.Number] = check;
+        Read(check);
+        return check.Why;
+    }
+
+    void Read(TypeCheck check)
+    {
+        var reading = Declared.Backlog.Begin(check, 0);
+        check.Reading = reading;
+        if (check.Why != null) wrong--;
+        check.Why = Ask(new Contents { Table = Declared.Table, Facts = Declared.Facts, For = reading }, check.Type);
+        if (check.Why != null) wrong++;
+    }
+
+    string? Ask(Contents contents, TypeId type)
+    {
+        var table = contents.Table;
+        var kind = contents.ContainerOf(type);
+        if (kind == ContainerKind.Dictionary || kind == ContainerKind.HashSet)
+            if (contents.NoAnswer(Ability.Same, contents.ArgumentsOf(type)[0]) is { } why) return $"no {table.Show(type)}: {why}";
+        if (contents.CasesOf(type) is not { } cases) return null;
+        for (var i = 0; i < cases.Count; i++)
+        {
+            if (contents.NoCase(cases[i]) is { } none) return $"no {table.Show(type)}: {none}";
+            if (cases.Take(i).Any(other => contents.Bare(other) == contents.Bare(cases[i]))) return $"no {table.Show(type)}: {table.Show(cases[i])} would be a case twice";
+        }
+        return null;
+    }
+}
+
+class TypeCheck
+{
+    public required TypeId Type;
+    public required Reading? Reading;
+    public string? Why = null;
+}

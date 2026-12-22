@@ -1,97 +1,107 @@
 using Common;
+using Il;
 using Shapes;
 using Syntax;
 
 namespace Bind;
 
-// The table of all declarations: everything that one declaration may know of another. Nothing in it changes while bodies are read, so what a
-// body becomes depends on its own source and on this table alone.
-class Declarations
+// What stands in the source, by name. Each of these stays for as long as the program is being edited and keeps its number, also while it is
+// gone. What others may know of it, they learn from Facts.cs alone.
+class DeclaredType
 {
-    public required Names Names;
-    public required TypeTable Table;
-    public required List<TypeMembers> Members; // by TypeNumber
-    public required List<Method> Methods; // by MethodNumber
-    public required List<StaticField> Statics; // by StaticNumber
-    public required List<ConstField> Consts; // by ConstNumber
-    // The extension methods, by their namespace and their name.
-    public required Dictionary<string, Dictionary<string, List<MethodNumber>>> Extensions;
-    public required TypeNumber? GameInterface;
-    // What was wrong in the consts. They are read when another one needs them, so the errors gather here.
-    public required List<Error> ConstErrors;
-    // Whether the pieces keep what each expression turned out to be. The program does not need it.
-    public bool KeepsReadings = false;
+    public required TypeNumber Number;
+    public required string Space;
+    public required TypeFacts Facts;
+    public TypeHead? Head = null; // null: it is not there
+    // Where it is declared. Several only for a static class of the library, in the order of the files.
+    public List<DeclaredAt> Sources = [];
+    public List<DeclaredAt> Before = [];
+    public bool IsTouched = false;
+    public bool IsLoose = false; // its members have to be put together again
+    // What is there, in the order of the text.
+    public List<DeclaredField> Fields = [];
+    public List<DeclaredMethod> Methods = [];
+    // All that have ever been there.
+    public Dictionary<string, List<DeclaredField>> FieldsByName = [];
+    public Dictionary<string, List<DeclaredMethod>> MethodsByName = [];
+    public Dictionary<string, KnownValue> DefaultsByName = []; // behind the `=` of a part
+    public Dictionary<string, int> FieldNumbers = [];
+    // Everything but the fields and the methods, read.
+    public Reading? Reading = null;
+    public Content? Content = null;
+    public List<TypeId> Interfaces = [];
+    public List<Name> PartNames = [];
+    // What is wrong only when all of it is seen together.
+    public List<Error> Misfits = [];
+    public List<Error> Errors = [];
+    public Reading? Checked = null; // whether it does what its interfaces ask for
+    public Piece? Maker = null; // the initial values of all fields of an object
+    public List<MakerField> MakerFields = [];
+    public List<string> Extensions = [];
+    public Entry? Game = null; // when the engine can run it
 }
 
-record struct MethodNumber(int Number);
-record struct StaticNumber(int Number);
-record struct ConstNumber(int Number);
+// The type stands at this place in the list of its file.
+record struct DeclaredAt(int File, int Index);
 
-class TypeMembers
+// A field with an initial value: which reading its text belongs to, and how far behind the name of the class it stands.
+record struct MakerField(int Number, Reading Reading, int Distance);
+
+class DeclaredField
 {
-    public required TypeId Self; // with its own T's in their places
-    public required List<TypeId> Variables; // those T's
-    public required Content Content;
-    public Dictionary<string, Member> ByName = [];
-    public List<MethodNumber> Methods = [];
-    public List<MethodNumber> Operators = [];
-}
-
-union Content(ClassContent, ValueContent, UnionContent, EnumContent, InterfaceContent);
-record struct ClassContent(bool IsStatic, List<InstanceField> Fields, List<TypeId> Interfaces);
-record struct ValueContent(List<ValuePart> Parts);
-record struct UnionContent(List<TypeId> Cases);
-record struct EnumContent(List<EnumName> Names);
-record struct InterfaceContent(List<MethodNumber> Methods);
-
-record struct InstanceField(Name Name, TypeId Type, Access Access, ExpressionSyntax? Initial); // no Initial: required
-record struct ValuePart(Name Name, TypeId Type, DefaultValue? Default);
-
-// What a name means in a type.
-union Member(FieldMember, PartMember, StaticMember, ConstMember, EnumNameMember, MethodMember);
-record struct FieldMember(int Field);
-record struct PartMember(int Part);
-record struct StaticMember(StaticNumber Static);
-record struct ConstMember(ConstNumber Const);
-record struct EnumNameMember(int Number);
-record struct MethodMember(List<MethodNumber> Methods); // several only in the library, for several kinds of numbers: the narrowest first
-
-// Variables are all T's that its body can name: those of the type, then its own.
-record struct Method(
-    Name Name, TypeNumber In, int File, MethodKind Kind, Access Access, List<TypeId> Variables, int OwnVariables, List<Parameter> Parameters, TypeId Result,
-    Body Body, bool IsForInitial);
-record struct Parameter(Name Name, TypeId Type, DefaultValue? Default);
-
-record struct StaticField(Name Name, TypeNumber In, int File, TypeId Type, Access Access, bool IsReadonly, ExpressionSyntax Initial);
-
-// A const has its value before any body is read.
-class ConstField
-{
-    public required Name Name;
     public required TypeNumber In;
-    public required int File;
-    public required TypeId Type;
-    public required Access Access;
-    public required ExpressionSyntax Initial;
-    public ConstState Value = new NotRead();
+    public required FieldDeclaration Syntax;
+    public bool IsThere = true;
+    public Reading? Reading = null; // of its type; null when it says something new
+    public TypeId Type = TypeTable.Unknown;
+    public int Number = 0; // of a field of an object
+    public StaticNumber? Static = null; // once it has been a static
+    public Piece? Initial = null; // of a static
+    public KnownValue? Value = null; // of a const
+    public Entry? Entry = null; // of a static
 }
 
-// The value behind the `=` of a parameter or a part.
-class DefaultValue
+class DeclaredMethod
 {
-    public required ExpressionSyntax Syntax;
-    public ConstState Value = new NotRead();
+    public required MethodNumber Number;
+    public required TypeNumber In;
+    public required MethodSyntax Syntax;
+    public bool IsThere = true;
+    public Reading? Reading = null; // of its signature; null when it says something new
+    public Method? Method = null;
+    public Piece? Body = null;
+    public List<TypeId> BareTypes = []; // of its parameters, by which C# tells it from another one of its name
+    public List<KnownValue?> Defaults = []; // by parameter
+    public Dictionary<int, Entry> Entries = []; // by the types for its T's, as a TypeTable.Row
 }
 
-union ConstState(NotRead, BeingRead, Constant, NullConstant, NoConstant);
-record struct NotRead();
-record struct BeingRead();
-record struct NullConstant(); // null, only behind the `=` of a parameter or a part
-record struct NoConstant(); // was wrong, and that is said already
+// Whole: null in an interface, where nobody knows from where to where it goes.
+record struct MethodSyntax(Place? Whole, Signature Signature, MethodKind Kind, Access Access, Body Body, int? Asked);
 
-// The value of an expression that is known without running the program. A byte is an int here; the type says that it is one.
-union Constant(bool, int, long, float, double, string, EnumConstant);
-record struct EnumConstant(int Number, TypeId Type);
+// A const, or what stands behind the `=` of a parameter or a part.
+class KnownValue
+{
+    public required ValueNumber Number;
+    public required ValueFact Fact;
+    public required Name Name; // of what has the value
+    public required bool IsConst;
+    public ExpressionSyntax? Syntax = null; // null: it has no value, or it is not there
+    public TypeId Type = TypeTable.Unknown;
+    public Site? Site = null;
+    public Reading? Reading = null;
+    public FixedValue Found = new NoConstant(); // what the reading says
+    public bool IsCircle = false; // it needs its own value
+}
 
 // Where source stands, and by that what the names in it mean. Variables are the T's that it can name.
-record struct Site(int File, bool IsLibrary, TypeNumber In, List<TypeId> Variables);
+record struct Site(FileScope Scope, TypeNumber In, List<TypeId> Variables);
+
+// Source that says what the program does: a method with its lambdas, all initial values in the objects of a class, or that of a static.
+class Piece
+{
+    public required PieceOf Of;
+    public bool IsThere = true;
+    public Reading? Reading = null;
+    public Written? Written = null;
+}
+union PieceOf(DeclaredMethod, DeclaredField, DeclaredType);

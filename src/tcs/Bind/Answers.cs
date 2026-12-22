@@ -8,14 +8,14 @@ namespace Bind;
 // of one. The library has the answers for numbers, strings and objects (src/tcs-system/tcs); values with parts go through these.
 class Answers
 {
-    public required Gatherer To;
+    public required EntryWriter To;
 
     // The answer as an expression. Each value is evaluated once, in their order.
     public Expression Ask(Ability ability, TypeId type, List<Expression> values, Place at)
     {
         if (To.Contents.NoAnswer(ability, type) is { } why)
         {
-            To.Errors.Add(new Error(at, why));
+            To.Wrong(at, why);
             return Writer.Broken;
         }
         return ability switch
@@ -27,13 +27,8 @@ class Answers
         };
     }
 
-    Expression Library(string type, string name, List<TypeId> arguments, List<Expression> values, TypeId result, Place at)
-    {
-        var method = Helpers.Find(To.Declarations, type, name);
-        return To.Pieces.Methods[method.Number] == null
-            ? new CallExternal(To.ExternalOf(method, arguments, at), values, result)
-            : new Call(To.FunctionOf(method, arguments, at, null), values, result);
-    }
+    Expression Library(string type, string name, List<TypeId> arguments, List<Expression> values, TypeId result, Place at) =>
+        To.Call(To.Contents.Helper(type, name), arguments, values, result, at);
 
     Expression Primitive(string name, List<Expression> values, TypeId result, Place at) => Library("Primitives", name, [], values, result, at);
 
@@ -42,7 +37,7 @@ class Answers
     static List<Expression> Numbered(List<Expression> values) => values.Select(value => NumberOf(value));
     static Expression NumberOf(Expression value) => new EnumNumber(value);
 
-    Expression Same(TypeId type, List<Expression> values, Place at) => To.Table.Of(type) switch
+    Expression Same(TypeId type, List<Expression> values, Place at) => To.Contents.Table.Of(type) switch
     {
         Plain x => x switch
         {
@@ -53,16 +48,16 @@ class Answers
             Plain.Double => Primitive("SameDouble", values, Types.Bool, at),
             Plain.Bool or Plain.String or Plain.None => AreSame(values),
         },
-        _ => HasInside(type) ? new Call(To.AnswerOf(Ability.Same, type, at), values, Types.Bool) : AreSame(values),
+        _ => HasInside(type) ? new Call(To.Answer(Ability.Same, type, at), values, Types.Bool) : AreSame(values),
     };
 
     static Expression IsEqual(NumberKind kind, List<Expression> values) => new Compare(Relation.Equal, kind, values[0], values[1]);
     static Expression AreSame(List<Expression> values) => new Equal(values[0], values[1]);
 
     // A value with something in it, for which a function is written.
-    bool HasInside(TypeId type) => To.Contents.PartsOf(type) != null || To.Contents.CasesOf(type) != null || To.Table.InMaybe(type) != null;
+    bool HasInside(TypeId type) => To.Contents.PartsOf(type) != null || To.Contents.CasesOf(type) != null || To.Contents.Table.InMaybe(type) != null;
 
-    Expression Hash(TypeId type, List<Expression> values, Place at) => To.Table.Of(type) switch
+    Expression Hash(TypeId type, List<Expression> values, Place at) => To.Contents.Table.Of(type) switch
     {
         Plain x => x switch
         {
@@ -74,12 +69,12 @@ class Answers
             Plain.Bool => Primitive("HashBool", values, Types.Int, at),
             Plain.String or Plain.None => Primitive("HashString", values, Types.Int, at),
         },
-        _ => HasInside(type) ? new Call(To.AnswerOf(Ability.Hash, type, at), values, Types.Int)
-            : To.Contents.EnumOf(type) != null ? Primitive("HashInt", Numbered(values), Types.Int, at)
+        _ => HasInside(type) ? new Call(To.Answer(Ability.Hash, type, at), values, Types.Int)
+            : To.Contents.IsEnum(type) ? Primitive("HashInt", Numbered(values), Types.Int, at)
             : Library("Primitives", "HashObject", [type], values, Types.Int, at),
     };
 
-    Expression Order(TypeId type, List<Expression> values, Place at) => To.Table.Of(type) switch
+    Expression Order(TypeId type, List<Expression> values, Place at) => To.Contents.Table.Of(type) switch
     {
         Plain x => x switch
         {
@@ -94,7 +89,7 @@ class Answers
         _ => Primitive("OrderInt", Numbered(values), Types.Int, at),
     };
 
-    Expression Text(TypeId type, List<Expression> values, Place at) => To.Table.Of(type) switch
+    Expression Text(TypeId type, List<Expression> values, Place at) => To.Contents.Table.Of(type) switch
     {
         Plain x => x switch
         {
@@ -106,17 +101,21 @@ class Answers
             Plain.Bool => Shown("Bool", values, at),
             Plain.String or Plain.None => values[0],
         },
-        _ => new Call(To.AnswerOf(Ability.Text, type, at), values, Types.String),
+        _ => new Call(To.Answer(Ability.Text, type, at), values, Types.String),
     };
 
     Expression Shown(string name, List<Expression> values, Place at) => Library("Show", name, [], values, Types.String, at);
 
-    // ---- The functions
+    // ---- The functions. No source says them, so they stand nowhere
 
-    public Function Write(AnswerJob job)
+    static readonly Place nowhere = new Place(0, 0, 0);
+
+    public static string NameOf(Ability ability) => ability switch { Ability.Same => "same", Ability.Hash => "hash", Ability.Order => "order", Ability.Text => "text" };
+
+    public Function Write(string name, Ability ability, TypeId asked)
     {
-        var type = To.Number(job.Type, job.At);
-        var count = job.Ability == Ability.Same ? 2 : 1;
+        var type = To.Type(asked, nowhere);
+        var count = ability == Ability.Same ? 2 : 1;
         List<Local> locals = [];
         List<Expression> given = [];
         for (var i = 0; i < count; i++)
@@ -124,83 +123,79 @@ class Answers
             locals.Add(new Local(i == 0 ? "a" : "b", type));
             given.Add(new LoadLocal(i, type));
         }
-        var word = job.Ability switch { Ability.Same => "same", Ability.Hash => "hash", Ability.Order => "order", Ability.Text => "text" };
-        var result = job.Ability switch { Ability.Same => Types.Bool, Ability.Hash or Ability.Order => Types.Int, Ability.Text => Types.String };
-        var code = job.Ability switch
+        var result = ability switch { Ability.Same => Types.Bool, Ability.Hash or Ability.Order => Types.Int, Ability.Text => Types.String };
+        var code = ability switch
         {
-            Ability.Same => SameBody(job, given),
-            Ability.Hash => HashBody(job, given[0]),
-            Ability.Text => TextBody(job, given[0]),
+            Ability.Same => SameBody(asked, given),
+            Ability.Hash => HashBody(asked, given[0]),
+            Ability.Text => TextBody(asked, given[0]),
             Ability.Order => throw new Exception("what has an order needs no function for it"),
         };
-        return new Function { Name = $"{word}({To.Table.Whole(job.Type)})", Locals = locals, ParameterCount = count, Result = result, Body = code };
+        return new Function { Name = name, Locals = locals, ParameterCount = count, Result = result, Body = code };
     }
 
-    static Statement Give(Place at, Expression value) => Writer.Make(at, new Return(value));
+    static Statement Give(Expression value) => Writer.Make(nowhere, new Return(value));
 
-    List<Statement> SameBody(AnswerJob job, List<Expression> given)
+    List<Statement> SameBody(TypeId asked, List<Expression> given)
     {
-        var at = job.At;
-        if (To.Contents.PartsOf(job.Type) is { } parts)
+        if (To.Contents.PartsOf(asked) is { } parts)
         {
             Expression? all = null;
             for (var i = 0; i < parts.Count; i++)
             {
-                var type = To.Number(parts[i], at);
-                var same = Ask(Ability.Same, parts[i], [new LoadPart(given[0], i, type), new LoadPart(given[1], i, type)], at);
+                var type = To.Type(parts[i], nowhere);
+                var same = Ask(Ability.Same, parts[i], [new LoadPart(given[0], i, type), new LoadPart(given[1], i, type)], nowhere);
                 all = all is { } before ? new And(before, same) : same;
             }
-            return [Give(at, all ?? new BoolLiteral(true))];
+            return [Give(all ?? new BoolLiteral(true))];
         }
         List<Arm> arms = [];
-        var cases = CasesOf(job.Type);
+        var cases = CasesOf(asked);
         for (var i = 0; i < cases.Count; i++)
         {
             var isToo = new IsCase(given[1], i);
             Expression answer = isToo;
             if (cases[i] is { } one)
             {
-                var type = To.Number(one, at);
-                answer = new And(isToo, Ask(Ability.Same, one, [new LoadCase(given[0], i, type), new LoadCase(given[1], i, type)], at));
+                var type = To.Type(one, nowhere);
+                answer = new And(isToo, Ask(Ability.Same, one, [new LoadCase(given[0], i, type), new LoadCase(given[1], i, type)], nowhere));
             }
-            arms.Add(new Arm([i], [Give(at, answer)]));
+            arms.Add(new Arm([i], [Give(answer)]));
         }
-        return [Writer.Make(at, new Switch(given[0], arms, null))];
+        return [Writer.Make(nowhere, new Switch(given[0], arms, null))];
     }
 
     // The types behind the cases, with null for the case of a T? that holds nothing.
     List<TypeId?> CasesOf(TypeId type)
     {
-        if (To.Table.InMaybe(type) is { } inside) return [null, inside];
+        if (To.Contents.Table.InMaybe(type) is { } inside) return [null, inside];
         List<TypeId?> cases = [];
         foreach (var one in To.Contents.CasesOf(type) ?? []) cases.Add(one);
         return cases;
     }
 
-    List<Statement> HashBody(AnswerJob job, Expression given)
+    List<Statement> HashBody(TypeId asked, Expression given)
     {
-        var at = job.At;
-        if (To.Contents.PartsOf(job.Type) is { } parts)
+        if (To.Contents.PartsOf(asked) is { } parts)
         {
             Expression all = new IntLiteral(0);
             for (var i = 0; i < parts.Count; i++)
-                all = Primitive("HashWith", [all, Ask(Ability.Hash, parts[i], [new LoadPart(given, i, To.Number(parts[i], at))], at)], Types.Int, at);
-            return [Give(at, all)];
+                all = Primitive("HashWith", [all, Ask(Ability.Hash, parts[i], [new LoadPart(given, i, To.Type(parts[i], nowhere))], nowhere)], Types.Int, nowhere);
+            return [Give(all)];
         }
         List<Arm> arms = [];
-        var cases = CasesOf(job.Type);
+        var cases = CasesOf(asked);
         for (var i = 0; i < cases.Count; i++)
-            arms.Add(new Arm([i], [Give(at, cases[i] is { } one
-                ? Primitive("HashWith", [new IntLiteral(i), Ask(Ability.Hash, one, [new LoadCase(given, i, To.Number(one, at))], at)], Types.Int, at)
+            arms.Add(new Arm([i], [Give(cases[i] is { } one
+                ? Primitive("HashWith", [new IntLiteral(i), Ask(Ability.Hash, one, [new LoadCase(given, i, To.Type(one, nowhere))], nowhere)], Types.Int, nowhere)
                 : new IntLiteral(0))]));
-        return [Writer.Make(at, new Switch(given, arms, null))];
+        return [Writer.Make(nowhere, new Switch(given, arms, null))];
     }
 
     // As C# writes it: Cell { X = 1, Y = 2 }, and the name for an enum.
-    List<Statement> TextBody(AnswerJob job, Expression given)
+    List<Statement> TextBody(TypeId asked, Expression given)
     {
-        var at = job.At;
-        if (To.Contents.EnumOf(job.Type) is { } names)
+        if (To.Contents.EnumOf(asked) is { } names)
         {
             List<Arm> arms = [];
             HashSet<int> numbers = [];
@@ -208,21 +203,21 @@ class Answers
             {
                 if (numbers.Contains(name.Number)) continue;
                 numbers.Add(name.Number);
-                arms.Add(new Arm([name.Number], [Give(at, new StringLiteral(name.Name))]));
+                arms.Add(new Arm([name.Number], [Give(new StringLiteral(name.Name))]));
             }
-            return [Writer.Make(at, new Switch(given, arms, null))];
+            return [Writer.Make(nowhere, new Switch(given, arms, null))];
         }
-        if (To.Contents.ValueOf(job.Type) is not { } content || To.Table.Of(job.Type) is not Declared declared) throw new Exception("a type without a text");
-        var types = To.Contents.PartsOf(job.Type) ?? [];
+        if (To.Contents.ValueIn(asked) is not { } content || To.Contents.Table.Of(asked) is not Declared declared) throw new Exception("a type without a text");
+        var types = To.Contents.PartsOf(asked) ?? [];
         List<Expression> pieces = [];
-        var before = $"{To.Declarations.Names.Types[declared.Type.Number].Name} {{ ";
+        var before = $"{To.Contents.Table.NameOf(declared.Type)} {{ ";
         for (var i = 0; i < types.Count; i++)
         {
-            pieces.Add(new StringLiteral($"{before}{content.Parts[i].Name.Text} = "));
-            pieces.Add(Ask(Ability.Text, types[i], [new LoadPart(given, i, To.Number(types[i], at))], at));
+            pieces.Add(new StringLiteral($"{before}{content.Parts[i].Name} = "));
+            pieces.Add(Ask(Ability.Text, types[i], [new LoadPart(given, i, To.Type(types[i], nowhere))], nowhere));
             before = ", ";
         }
         pieces.Add(new StringLiteral(types.Count == 0 ? $"{before}}}" : " }"));
-        return [Give(at, new NewString(pieces))];
+        return [Give(new NewString(pieces))];
     }
 }
