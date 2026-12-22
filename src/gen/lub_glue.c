@@ -115,9 +115,9 @@ typedef struct { int32_t has; G_RayHit2d value; } G_Maybe_RayHit2d;
 typedef struct { G_ShapeView2d a; G_ShapeView2d b; LubVec2 point; LubVec2 normal; float approach_speed; } G_ContactEvent2d;
 typedef struct { G_ShapeView2d sensor; G_ShapeView2d visitor; } G_SensorEvent2d;
 typedef struct { TcsString * body; bool valid; LubVec2 position; float angle; bool fell_asleep; } G_BodyEvent2d;
-typedef struct { G_ShapeView2d shape; bool hit; LubVec2 point; LubVec2 normal; float offset; } G_MoverPlane2d;
+typedef struct { G_ShapeView2d shape; LubVec2 point; LubVec2 normal; float depth; } G_MoverPlane2d;
 typedef struct { int32_t has; LubBounds2d value; } G_Maybe_Bounds2d;
-typedef struct { bool shapes; bool joints; bool joint_extras; bool bounds; bool mass; bool contacts; bool graph_colors; bool contact_normals; bool contact_forces; bool contact_features; bool friction_forces; bool islands; G_Maybe_Bounds2d area; } G_DebugOptions2d;
+typedef struct { bool shapes; bool joints; bool joint_extras; bool bounds; bool mass; bool contacts; bool graph_colors; bool contact_normals; bool contact_forces; bool friction_forces; bool islands; G_Maybe_Bounds2d area; } G_DebugOptions2d;
 typedef struct { TcsList * segments; TcsList * circles; TcsList * capsules; TcsList * polygons; TcsList * points; } G_DebugShapes2d;
 typedef struct { TcsList * points; bool solid; LubColor color; } G_DebugPolygon2d;
 typedef struct { int32_t version; LubVec3 gravity; float fixed_dt; int32_t substeps; int32_t max_steps; bool sleep; bool continuous; float hit_event_threshold; } G_WorldOptions3d;
@@ -159,7 +159,7 @@ typedef struct { int32_t has; G_RayHit3d value; } G_Maybe_RayHit3d;
 typedef struct { G_ShapeView3d a; G_ShapeView3d b; LubVec3 point; LubVec3 normal; float approach_speed; } G_ContactEvent3d;
 typedef struct { G_ShapeView3d sensor; G_ShapeView3d visitor; } G_SensorEvent3d;
 typedef struct { TcsString * body; bool valid; LubVec3 position; LubQuat rotation; bool fell_asleep; } G_BodyEvent3d;
-typedef struct { G_ShapeView3d shape; LubVec3 point; LubVec3 normal; float offset; } G_MoverPlane3d;
+typedef struct { G_ShapeView3d shape; LubVec3 point; LubVec3 normal; float depth; } G_MoverPlane3d;
 
 static void in_ConfigOptions(LubContext *ctx, const G_ConfigOptions *from, LubConfigOptions *to) {
   (void)ctx;
@@ -1204,10 +1204,9 @@ static void out_MoverPlane2d(TcsHeap *heap, const LubMoverPlane2d *from, G_Mover
   (void)heap;
   memset(to, 0, sizeof(*to));
   out_ShapeView2d(heap, &from->shape, &to->shape);
-  to->hit = from->hit;
   to->point = from->point;
   to->normal = from->normal;
-  to->offset = from->offset;
+  to->depth = from->depth;
 }
 
 static void in_DebugOptions2d(LubContext *ctx, const G_DebugOptions2d *from, LubDebugOptions2d *to) {
@@ -1222,7 +1221,6 @@ static void in_DebugOptions2d(LubContext *ctx, const G_DebugOptions2d *from, Lub
   to->graph_colors = from->graph_colors;
   to->contact_normals = from->contact_normals;
   to->contact_forces = from->contact_forces;
-  to->contact_features = from->contact_features;
   to->friction_forces = from->friction_forces;
   to->islands = from->islands;
   if (from->area.has) {
@@ -1853,7 +1851,7 @@ static void out_MoverPlane3d(TcsHeap *heap, const LubMoverPlane3d *from, G_Mover
   out_ShapeView3d(heap, &from->shape, &to->shape);
   to->point = from->point;
   to->normal = from->normal;
-  to->offset = from->offset;
+  to->depth = from->depth;
 }
 
 

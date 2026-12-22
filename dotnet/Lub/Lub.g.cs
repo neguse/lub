@@ -1888,10 +1888,9 @@ internal struct LubBodyEvent2d {
 
 internal struct LubMoverPlane2d {
     public LubNative.LubShapeView2d shape;
-    public bool hit;
     public Vec2 point;
     public Vec2 normal;
-    public float offset;
+    public float depth;
 }
 
 internal struct LubDebugOptions2d {
@@ -1904,7 +1903,6 @@ internal struct LubDebugOptions2d {
     public bool graph_colors;
     public bool contact_normals;
     public bool contact_forces;
-    public bool contact_features;
     public bool friction_forces;
     public bool islands;
     public bool has_area; public Bounds2d area;
@@ -2236,7 +2234,7 @@ internal struct LubMoverPlane3d {
     public LubNative.LubShapeView3d shape;
     public Vec3 point;
     public Vec3 normal;
-    public float offset;
+    public float depth;
 }
 
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_config(void* ctx, LubNative.LubConfigOptions* a_options);
@@ -3064,7 +3062,7 @@ internal static SensorEvent2d Out_SensorEvent2d(LubNative.LubSensorEvent2d from)
 
 internal static BodyEvent2d Out_BodyEvent2d(LubNative.LubBodyEvent2d from) => new(LubCall.String(from.body), from.valid, from.position, from.angle, from.fell_asleep);
 
-internal static MoverPlane2d Out_MoverPlane2d(LubNative.LubMoverPlane2d from) => new(LubConvert.Out_ShapeView2d(from.shape), from.hit, from.point, from.normal, from.offset);
+internal static MoverPlane2d Out_MoverPlane2d(LubNative.LubMoverPlane2d from) => new(LubConvert.Out_ShapeView2d(from.shape), from.point, from.normal, from.depth);
 
 internal static void In_DebugOptions2d(LubCall call, DebugOptions2d from, out LubNative.LubDebugOptions2d to) {
     to = default;
@@ -3077,7 +3075,6 @@ internal static void In_DebugOptions2d(LubCall call, DebugOptions2d from, out Lu
     to.graph_colors = from.GraphColors;
     to.contact_normals = from.ContactNormals;
     to.contact_forces = from.ContactForces;
-    to.contact_features = from.ContactFeatures;
     to.friction_forces = from.FrictionForces;
     to.islands = from.Islands;
     if (from.Area is { } some26) {
@@ -3500,7 +3497,7 @@ internal static SensorEvent3d Out_SensorEvent3d(LubNative.LubSensorEvent3d from)
 
 internal static BodyEvent3d Out_BodyEvent3d(LubNative.LubBodyEvent3d from) => new(LubCall.String(from.body), from.valid, from.position, from.rotation, from.fell_asleep);
 
-internal static MoverPlane3d Out_MoverPlane3d(LubNative.LubMoverPlane3d from) => new(LubConvert.Out_ShapeView3d(from.shape), from.point, from.normal, from.offset);
+internal static MoverPlane3d Out_MoverPlane3d(LubNative.LubMoverPlane3d from) => new(LubConvert.Out_ShapeView3d(from.shape), from.point, from.normal, from.depth);
 
 [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
 internal static byte Call_Phys2d_Step_filter(void* user, LubNative.LubShapeView2d* a0, LubNative.LubShapeView2d* a1) {
