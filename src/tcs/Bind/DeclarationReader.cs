@@ -18,7 +18,7 @@ class DeclarationReader
     public List<DeclaredField> Statics = []; // by StaticNumber
     public List<KnownValue> Values = []; // by ValueNumber
     // What the later steps look at only when it has become something else.
-    public bool HasOtherSizes = true; // of record structs
+    public bool HasOtherSizes = true; // of record structs, or a union has come
     public bool HasOtherOrder = true; // of statics
     public bool HasOtherGrowth = true; // of the types that stand for T's
     public bool HasOtherInterfaces = true; // of classes, or an interface has come
@@ -724,7 +724,7 @@ class DeclarationReader
             TypeKind.Union or TypeKind.Enum => type.Content,
         };
         var wasValue = type.HasSize;
-        type.HasSize = type.Content is ValueContent;
+        type.HasSize = type.Content is ValueContent or UnionContent;
         if (facts.Content.Set(type.Content))
         {
             HasOtherSizes = HasOtherSizes || wasValue || type.HasSize;

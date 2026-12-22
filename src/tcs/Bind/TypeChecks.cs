@@ -68,12 +68,27 @@ class TypeChecks
         if (before != check.Why) Declared.HasOtherNames = true;
     }
 
+    // How many values one holds, and how deep they stand in each other. .NET runs no method that has a value of 64 KB, and the VM goes no deeper.
+    const int Most = 4096;
+    const int Deepest = 99;
+
+    // `count` and all values in this one, itself too. It stops when there are too many.
+    static int CountIn(Contents contents, TypeId type, int count, int depth)
+    {
+        if (count > Most || depth > Deepest) return Most + 1;
+        if (contents.Table.InMaybe(type) is { } inside && !contents.IsObject(inside)) return CountIn(contents, inside, count + 1, depth + 1);
+        var all = count + 1;
+        foreach (var part in contents.PartsOf(type) ?? []) all = CountIn(contents, part, all, depth + 1);
+        return all;
+    }
+
     string? Ask(Contents contents, TypeId type)
     {
         var table = contents.Table;
         var kind = contents.ContainerOf(type);
         if (kind == ContainerKind.Dictionary || kind == ContainerKind.HashSet)
             if (contents.NoAnswer(Ability.Same, contents.ArgumentsOf(type)[0]) is { } why) return $"no {table.Show(type)}: {why}";
+        if (CountIn(contents, type, 0, 0) > Most) return $"{table.A(type)} would hold too much: with those inside of its values it is more than {Most}; put a List or a class between";
         if (contents.CasesOf(type) is not { } cases) return null;
         for (var i = 0; i < cases.Count; i++)
         {

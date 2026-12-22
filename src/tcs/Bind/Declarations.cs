@@ -31,7 +31,7 @@ class DeclaredType
     // Everything but the fields and the methods, read.
     public Reading? Reading = null;
     public Content? Content = null;
-    public bool HasSize = false; // whether it was a record struct when the members were put together
+    public bool HasSize = false; // whether it was a record struct or a union when the members were put together
     public List<TypeId> Interfaces = [];
     public List<Name> PartNames = [];
     // What is wrong only when all of it is seen together.

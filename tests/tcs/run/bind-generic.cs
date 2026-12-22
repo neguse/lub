@@ -58,8 +58,29 @@ static class Own
     public static List<int> Take<T>(this List<List<T>?> all, int count) => [7, 7, 7];
 }
 
+// Values that come back to themselves behind something else.
+record struct Held<T>(List<T> All);
+record struct One<T>(T Of);
+union Either<T>(T, string);
+record struct Knot(Held<Knot> Next, int N);
+record struct Rope(Held<Held<Rope>>? Next, List<Held<Rope?>> All, int N);
+record struct Chain(Held<Link> Next, int N);
+record struct Link(List<Chain?> Back);
+record struct Wrap<T>(Held<Wrap<T>> Next, Held<T> Others, int N);
+record struct Fork(Either<Fork> Next, Either<Held<Fork>> Other, Held<Leaf> Leaves, int N);
+union Leaf(Fork, int);
+record struct Outer(Wrap<Outer>? Next, One<Held<Outer>> Other, int N);
+
+// 1024 numbers in one value.
+record struct Four<T>(T A, T B, T C, T D)
+{
+    public static Four<T> All(T one) => new Four<T>(one, one, one, one);
+}
+
 static class Program
 {
+    static Four<Four<Four<Four<Four<int>>>>> Turned(Four<Four<Four<Four<Four<int>>>>> large, int times) =>
+        times == 0 ? large : Turned(large with { A = large.B, B = large.A with { C = large.C.D } }, times - 1);
     static int Same<T>(List<T> all, T one)
     {
         var count = 0;
@@ -107,6 +128,17 @@ static class Program
         Console.WriteLine($"{Same<int?>([null, 1, null], null)} {Same<Kind?>([null, Kind.Bat], Kind.Bat)}");
         IShown shown = Pick<IShown>(true, new Named { Name = "n" }, new Named { Name = "m" });
         Console.WriteLine($"{shown.Show()} {Pick(false, 1, 2.5)} {Repeat("a", 3).Join("")} {Fold([1, 2, 3], "", (text, n) => $"{text}{n}")} {Fold([1, 2, 3], 0L, (sum, n) => sum + n)}");
+        var knot = new Knot(new Held<Knot>([new Knot(new Held<Knot>([]), 5)]), 6);
+        var rope = new Rope(new Held<Held<Rope>>([new Held<Rope>([])]), [new Held<Rope?>([null])], 7);
+        var chain = new Chain(new Held<Link>([new Link([null]), new Link([new Chain(new Held<Link>([]), 8)])]), 9);
+        var wrap = new Wrap<int>(new Held<Wrap<int>>([]), new Held<int>([1, 2]), 10);
+        var fork = new Fork("none", new Held<Fork>([]), new Held<Leaf>([3, new Fork("deep", "deeper", new Held<Leaf>([]), 11)]), 12);
+        var outer = new Outer(null, new One<Held<Outer>>(new Held<Outer>([])), 13);
+        Console.WriteLine($"{knot.Next.All[0].N} {knot.N} {(rope.Next is { } next ? next.All.Count : 0)} {rope.All[0].All.Count} {chain.Next.All[1].Back[0] is { } back && back.N == 8} {chain.N}");
+        Console.WriteLine($"{wrap.Others.All.Count} {wrap.N} {fork.Next is string} {fork.Leaves.All[1] is Fork deep && deep.N == 11} {outer.Next == null} {outer.Other.Of.All.Count} {outer.N}");
+        var large = Four<Four<Four<Four<Four<int>>>>>.All(Four<Four<Four<Four<int>>>>.All(Four<Four<Four<int>>>.All(Four<Four<int>>.All(new Four<int>(1, 2, 3, 4)))));
+        List<Four<Four<Four<Four<Four<int>>>>>> larger = [large, Turned(large with { D = large.D with { A = large.D.A with { B = Four<Four<int>>.All(new Four<int>(5, 6, 7, 8)) } } }, 3)];
+        Console.WriteLine($"{larger[0] == large} {larger[1] == large} {larger[1].D.A.B.C.D} {larger[1].D.B.B.C.D} {larger[1] with { D = large.D } == large}");
         // What a lambda gives counts before its T is fixed, so these are of the type int.
         var small = (byte)1;
         Console.WriteLine($"{Beside(small, [300, 2])} {Beside(small, null)} {Of(new Numbered { })} {Of(new Numbered { }) + 1}");

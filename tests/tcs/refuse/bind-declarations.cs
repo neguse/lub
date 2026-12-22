@@ -163,6 +163,37 @@ record struct B(A Back); //! B
 //---- a value in itself through a type to fill in
 record struct Box<T>(T One);
 record struct A(Box<A> Next); //! A
+//---- a value that comes back to itself in the < > of what it holds: .NET does not load it
+record struct Held<T>(List<T> All);
+record struct Bare<T>(int Count);
+record struct One<T>(T Of);
+union Either<T>(T, string);
+union Many<T>(List<T>, int);
+record struct A(Held<A?> Next); //! put a class between
+record struct B(Bare<B?> Next); //! put a class between
+record struct C(Many<C?> Next); //! put a class between
+record struct D(Held<One<D>> Next); //! put a class between
+record struct E(Either<One<E>> Next); //! put a class between
+record struct F(Held<Held<F?>> Next); //! put a class between
+record struct G<T>(Held<G<T>?> Next, T Of); //! put a class between
+record struct H<T>(Held<H<int>> Next, T Of); //! put a class between
+record struct Left(Held<Right> Next); //! put a class between
+record struct Right(Held<Left> Next); //! put a class between
+record struct Top(Many<Low> Next); //! put a class between
+record struct Low(Top Next); //! put a class between
+record struct Inner<T>(Held<One<T>> Next);
+record struct Outer(Inner<Outer> Next); //! put a class between
+//---- a value that holds too much
+record struct Eight<T>(T A, T B, T C, T D, T E, T F, T G, T H);
+record struct Room(Eight<Eight<Eight<int>>> Fine, int N);
+record struct Hall(Eight<Eight<Eight<Eight<int>>>> Parts, int N); //! too much
+class Tools
+{
+    int Of(Eight<Room> all) => 3; //! too much
+    int Ask<T>(T one) => Asked<Eight<T>>([]);
+    int Asked<T>(List<T> all) => all.Count;
+    public int Get(Room room, Eight<Eight<Eight<string>>> some) => Ask(1) + Ask(some); //! too much
+}
 //---- the cases of a union
 interface IActor { void Act(); }
 union B(int, int); //! already

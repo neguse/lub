@@ -10,8 +10,9 @@ namespace Bind;
 class DeclarationChecks
 {
     public required DeclarationReader Declared;
-    // Those that would hold themselves.
+    // Those that would hold themselves, and those that come back to themselves in a way that .NET does not load.
     List<DeclaredType> endless = [];
+    List<DeclaredType> unloadable = [];
     List<DeclaredType> games = [];
 
     // `touched`: what stands in a file that was read again. The errors are at names that may have moved.
@@ -23,7 +24,9 @@ class DeclarationChecks
         Declared.Backlog.Interfaces = [];
         foreach (var type in stale)
             if (type.Checked is { } reading && reading.IsStale) AskInterfaces(type);
-        if (Declared.HasOtherSizes) endless = new Sizes { Declared = Declared }.Endless();
+        if (!Declared.HasOtherSizes) return;
+        endless = new Sizes { Declared = Declared, LooksIntoArguments = false }.Endless();
+        unloadable = new Sizes { Declared = Declared, LooksIntoArguments = true }.Endless();
         Declared.HasOtherSizes = false;
     }
 
@@ -34,6 +37,8 @@ class DeclarationChecks
             var name = Words.A(Words.Name(type.Number));
             if (type.Head != null) errors.Add(new Error(NameOf(type).At, $"{name} would have {name} in it, and so on without an end; put a List or a union between"));
         }
+        foreach (var type in unloadable)
+            if (type.Head != null && !endless.Contains(type)) errors.Add(new Error(NameOf(type).At, $"the < > of a value in {Words.Name(type.Number)} names a type that has {Words.A(Words.Name(type.Number))} in it, and .NET does not load that; put a class between"));
     }
 
     Name NameOf(DeclaredType type) => Names.HeadingOf(Declared.Names.DeclarationOf(type.Sources[0])).Name;
@@ -136,6 +141,9 @@ class DeclarationChecks
 class Sizes
 {
     public required DeclarationReader Declared;
+    // .NET puts a type together only after the types between the < > of the values in it, though none of those has to be held.
+    // The type itself, alone between the < >, is no matter.
+    public required bool LooksIntoArguments;
     // For each type, by its number, the T's of it that a value of it holds itself, not behind a reference.
     List<List<int>> held = [];
 
@@ -166,9 +174,11 @@ class Sizes
 
     ValueContent? ContentOf(TypeNumber type) => Declared.Names.Types[type.Number] is { } declared && declared.Content is ValueContent content ? content : null;
 
+    bool IsUnion(TypeNumber type) => Declared.Names.Types[type.Number] is { } declared && declared.Content is UnionContent;
+
     Held Holds(TypeNumber type)
     {
-        var all = new Held { };
+        var all = new Held { Self = Declared.Names.Types[type.Number] is { } declared && declared.Head is { } head ? head.Self : TypeTable.Unknown };
         if (ContentOf(type) is { } content)
             foreach (var part in content.Parts) AddHeld(all, part.Type);
         return all;
@@ -186,10 +196,13 @@ class Sizes
                 foreach (var part in x.Types) AddHeld(all, part);
                 break;
             case Declared x:
-                if (ContentOf(x.Type) == null) break;
-                all.Types.Add(x.Type.Number);
+                var isValue = ContentOf(x.Type) != null;
+                if (isValue) all.Types.Add(x.Type.Number);
                 foreach (var variable in held[x.Type.Number])
                     if (variable < x.Arguments.Count) AddHeld(all, x.Arguments[variable]);
+                if (!LooksIntoArguments || !isValue && !IsUnion(x.Type)) break;
+                foreach (var argument in x.Arguments)
+                    if (argument != all.Self && Declared.Table.Of(argument) is not Variable) AddHeld(all, argument);
                 break;
             case Plain or Callable or Missing: break;
         }
@@ -198,6 +211,7 @@ class Sizes
 
 class Held
 {
+    public required TypeId Self;
     public List<int> Types = [];
     public List<int> Variables = [];
 }
