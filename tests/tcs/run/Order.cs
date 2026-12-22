@@ -156,9 +156,9 @@ static class Program
         foreach (var a in Of<bool>([false, true]))
             foreach (var b in Of<bool>([false, true]))
             {
-                var and = Ask("a", a) && Ask("b", b);
-                var or = Ask("c", a) || Ask("d", b);
-                Tell($"{a} {b}: {and} {or}");
+                var both = Ask("a", a) && Ask("b", b);
+                var either = Ask("c", a) || Ask("d", b);
+                Tell($"{a} {b}: {both} {either}");
                 if (Ask("a", a) && !Ask("b", b) || Ask("c", b)) said.Add("then");
                 else said.Add("else");
                 while (Ask("w", a) && Ask("x", b)) break;

@@ -64,7 +64,7 @@ static class Program
             case 22: Console.WriteLine($"{kept.Where(x => x / zero > 1).Count}"); break;
             case 23: Console.WriteLine($"{kept.Sum(x => kept[x * 100])}"); break;
             case 24: Console.WriteLine($"{Through(new Reader { At = 50 })}"); break;
-            case 25: Deep(6); break;
+            case 25: _ = Deep(6); break;
             case 26: Console.WriteLine($"{(run > 0 ? throw new Exception("in an expression") : 1)}"); break;
             case 27: Console.WriteLine($"{Of(Kind.Two)}"); break;
             case 28:
