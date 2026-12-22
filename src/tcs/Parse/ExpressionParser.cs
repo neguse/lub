@@ -57,7 +57,7 @@ static class ExpressionParser
         var start = tokens.Position();
         var value = ReadChoice(tokens);
         var steps = 0;
-        while (ReadOperation(tokens, value, level) is { } form)
+        while (Operators.CanBeInfix(tokens.Kind()) && ReadOperation(tokens, value, level) is { } form)
         {
             value = new ExpressionSyntax(tokens.Since(start), form);
             steps++;
@@ -154,14 +154,13 @@ static class ExpressionParser
     // ('-' | '!' | '~') unary | '(' number_type ')' unary | primary
     static ExpressionSyntax ReadUnary(Tokens tokens)
     {
-        var sign = tokens.Now();
         switch (tokens.Kind())
         {
             case TokenKind.Minus: return ReadSigned(tokens, UnaryOperator.Minus);
             case TokenKind.Exclamation: return ReadSigned(tokens, UnaryOperator.Not);
             case TokenKind.Tilde: return ReadSigned(tokens, UnaryOperator.Complement);
             case TokenKind.Plus:
-                tokens.Refuse(tokens.Of(sign), "there is no + in front of a value; leave it out");
+                tokens.Refuse(tokens.Of(tokens.Now()), "there is no + in front of a value; leave it out");
                 _ = tokens.Next();
                 return ReadPrimary(tokens);
             case TokenKind.OpenParen:
@@ -217,7 +216,7 @@ static class ExpressionParser
         if (isParenthesized && value.Form is NameSyntax or MemberSyntax && BeginsValue(tokens.Kind()) && !IsInfixToo(tokens.Kind())) tokens.Fail(NoCast);
         if (tokens.Is(TokenKind.OpenParen) && (isParenthesized || !(value.Form is NameSyntax or MemberSyntax))) tokens.Fail(NoCall);
         var steps = 0;
-        while (ReadSuffix(tokens, value) is { } form)
+        while (CanBeSuffix(tokens.Kind()) && ReadSuffix(tokens, value) is { } form)
         {
             value = new ExpressionSyntax(tokens.Since(start), form);
             steps++;
@@ -226,6 +225,9 @@ static class ExpressionParser
         tokens.Higher(steps);
         return value;
     }
+
+    // Asked first, because most values have nothing behind them.
+    static bool CanBeSuffix(TokenKind kind) => ContinuesValue(kind) || kind == TokenKind.Question;
 
     // What stands behind a value and belongs to it, or null when nothing does.
     static ExpressionForm? ReadSuffix(Tokens tokens, ExpressionSyntax value)
