@@ -30,6 +30,15 @@ public static class Bindings
             run.Check(output.ExitCode == 0 && output.Stdout.Contains("last frame 21, played 1, sounds 1", StringComparison.Ordinal), "the game did not run to its last frame");
             run.Check(File.Exists(png), "no picture was written");
         });
+        // Every part of cs-lib/lubx, each used once
+        yield return new Test("bindings.dotnet.lubx", ["bindings"], async run =>
+        {
+            await Prepare.Target(run, "lub_shared");
+            var output = await run.Headless("dotnet", ["run", "--project", "tests/dotnet/Lubx", "--", "--fixed-dt", "0.016", "--state-dir", Path.Combine(run.Temp, "state"),
+                "--mount", "fonts=" + site.Path_("tests", "cs", "data", "fonts"), "--mount", "sounds=" + site.Path_("tests", "cs", "data"),
+                "--mount", "small=" + site.Path_("tests", "dotnet", "Small", "data")], env: Prepare.NativeLib(site), timeout: TimeSpan.FromMinutes(20));
+            run.Check(output.ExitCode == 0 && output.Stdout.Contains("lubx: all of it was used", StringComparison.Ordinal), "the program did not run to its end");
+        });
     }
 
     /// <summary>The options of a run of tests/dotnet/Values, which prints expected.txt whatever ties it to the engine.</summary>

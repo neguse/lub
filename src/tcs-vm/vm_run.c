@@ -913,6 +913,8 @@ void vm_start(TcsHeap *heap) {
     is_good = vm_check(&checker, one->initial, one->name, why);
     checker.has_value[number] = true;
   }
+  if (is_good)
+    vm_keep_makers(vm_of(heap), &checker, true);
   vm_end_check(&checker);
   if (!is_good)
     tcs_stop(heap, "%s", why);

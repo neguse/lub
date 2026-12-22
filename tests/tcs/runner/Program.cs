@@ -28,7 +28,7 @@ static class Program
     const int Threads = 4;
 
     // Where TinyC# stands in the repository besides tcs and the library, each folder without those in it.
-    static readonly string[] TinyCSharp = ["cs-lib", "cs-lib/lub", "tests/tcs/run"];
+    static readonly string[] TinyCSharp = ["cs-lib", "cs-lib/lub", "cs-lib/lubx", "tests/dotnet/Lubx", "tests/tcs/run"];
 
     static readonly ConcurrentQueue<string> failures = [];
 

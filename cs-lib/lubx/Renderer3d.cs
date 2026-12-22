@@ -364,7 +364,7 @@ class Renderer3d
             * Mat4.LookAtLh(Shadow.Center + dir * distance, Shadow.Center, up);
     }
 
-    static List<float> RestingBones() => Bones.Pack(new MeshData { }, (name, x, y, z) => null);
+    static List<float> RestingBones() => Bones.Pack(null, (name, x, y, z) => null);
 
     // Colors are given in sRGB, and light is added up in linear values.
     static float Linear(float srgb) => Math.Pow(srgb, 2.2f);
