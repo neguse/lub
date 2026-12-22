@@ -49,7 +49,7 @@ class ModelView
 
     public void Draw(Scene scene, Vec3 contact, float dt)
     {
-        if (box.Data == null) MakeBox();
+        box.SetParts([Shapes.Box(Vec3.Zero, Vec3.Splat(0.5f), Color.White)]);
         if (plays) time = (time + Math.Min(dt, 0.1f) * speed) % Motions.SecondsOf(motion);
         DrawWindow();
         SetStudioLight(scene.Renderer);
@@ -61,13 +61,6 @@ class ModelView
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, Load = GfxLoadAction.Load });
         Ui.Render();
         Gfx.EndPass();
-    }
-
-    void MakeBox()
-    {
-        List<float> mesh = [];
-        Shapes.Box(mesh, 0, 0, 0, 1, 1, 1, new Color(1, 1, 1));
-        box.Rebuild(Shapes3d.FromInterleaved(mesh));
     }
 
     void DrawWindow()

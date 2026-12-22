@@ -106,7 +106,7 @@ bool game_host_quits(const struct App *app);
 // ran before it in this app but the resources and sounds declared by a key.
 void game_host_begins(struct App *app);
 
-// New code runs from the next frame on (App.Reloaded).
+// New code runs from the next frame on (App.JustLoaded).
 void game_host_reloaded(struct App *app);
 
 // How loud the game is for the one who listens, whatever it says itself

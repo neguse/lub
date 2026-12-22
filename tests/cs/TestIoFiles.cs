@@ -53,8 +53,8 @@ class TestIoFiles : IGame
             var above = Io.Stat(outside).Kind;
             Check.That(above == IoKind.Missing, $"Stat above the project: {above}");
             var aboveTextFile = Io.LoadText(outside);
-            Check.That(aboveTextFile.Status == IoStatus.Error && aboveTextFile.Text == null && aboveTextFile.Error.Contains("outside the project"),
-                $"LoadText above the project: {aboveTextFile.Status} {aboveTextFile.Error}");
+            Check.That(aboveTextFile.Status == IoStatus.Error && aboveTextFile.Text == null && (aboveTextFile.Error ?? "").Contains("outside the project"),
+                $"LoadText above the project: {aboveTextFile.Status} {aboveTextFile.Error ?? "no error"}");
             Check.That(Io.ListDirectory("..") == null, $"ListDirectory above the project: {Names("..")}");
             var aboveReal = Io.RealPath(outside);
             Check.That(aboveReal == null, $"RealPath above the project: {aboveReal ?? ""}");
@@ -71,8 +71,8 @@ class TestIoFiles : IGame
             var byHost = Io.Stat(a).Kind;
             Check.That(byHost == IoKind.Missing, $"Stat of an absolute path: {byHost}");
             var hostTextFile = Io.LoadText(a);
-            Check.That(hostTextFile.Status == IoStatus.Error && hostTextFile.Text == null && hostTextFile.Error.Contains("is absolute"),
-                $"LoadText of an absolute path: {hostTextFile.Status} {hostTextFile.Error}");
+            Check.That(hostTextFile.Status == IoStatus.Error && hostTextFile.Text == null && (hostTextFile.Error ?? "").Contains("is absolute"),
+                $"LoadText of an absolute path: {hostTextFile.Status} {hostTextFile.Error ?? "no error"}");
             Check.That(Io.ListDirectory(absoluteDirectory) == null, $"ListDirectory of an absolute path: {Names(absoluteDirectory)}");
             var hostReal = Io.RealPath(a);
             Check.That(hostReal == null, $"RealPath of an absolute path: {hostReal ?? ""}");

@@ -174,8 +174,16 @@ typedef enum IoKind { IO_TEXT = 1, IO_GLTF, IO_PNG } IoKind;
 typedef struct IoEntry {
   char *path;
   IoKind kind;
-  // FileStat.version of the file when it was read (0: read it again)
-  int64_t stamp;
+  // The frame (App.declare_epoch) in which the file was looked at. All that a
+  // game asks in one frame gets the same answer. 0: look again.
+  uint64_t looked;
+  // That answer
+  LubIoStatus status;
+  int32_t version;
+  char error[512];
+  bool gives; // Whether the contents are given out
+  // What the file was when it was read (FILE_MISSING: read it again)
+  FileStat read;
   uint64_t hash;
   bool parsed_ok; // Whether the parsed contents are valid
   // parsed (per kind)
@@ -295,25 +303,27 @@ static int32_t version_of(uint64_t hash) {
   return (int32_t)(uint32_t)(hash ^ (hash >> 32));
 }
 
-// What every Load gives beside the contents.
-typedef struct IoResult {
-  App *app;
-  LubIoStatus status;
-  int32_t version;
-  LubStr error;
-} IoResult;
+// What a look at the file came to.
+static void io_answer(IoEntry *e, LubIoStatus status, int32_t version,
+                      const char *error, bool gives) {
+  e->status = status;
+  e->version = version;
+  SDL_strlcpy(e->error, error, sizeof(e->error));
+  e->gives = gives;
+}
 
-static void io_result(IoResult *r, LubIoStatus status, int32_t version,
-                      const char *error) {
-  r->status = status;
-  r->version = version;
-  r->error = lub_api_frame_str(r->app, error);
+// The contents could not be read or understood: the ones before stay.
+static void io_keep(IoEntry *e, const char *error) {
+  io_answer(e, LUB_IO_STATUS_ERROR, e->parsed_ok ? version_of(e->hash) : 0,
+            error, e->parsed_ok);
 }
 
 // true if all external gltf buffers (.bin / .glb) exist (copied to the snapshot
-// during export). If any is missing, write to r and return false.
+// during export). If any is missing, write its path to missing and return
+// false.
 static bool gltf_deps_ready(const FileView *view, const char *path,
-                            const uint8_t *src, size_t len, IoResult *r) {
+                            const uint8_t *src, size_t len, char *missing,
+                            size_t missing_cap) {
   const char *base_end = strrchr(path, '/');
   size_t base_len = base_end ? (size_t)(base_end - path + 1) : 0;
   const char *p = (const char *)src;
@@ -342,7 +352,7 @@ static bool gltf_deps_ready(const FileView *view, const char *path,
       FileStat dep_stat;
       if (!files_stat(view, dep_buf, &dep_stat) ||
           dep_stat.kind != FILE_REGULAR) {
-        io_result(r, LUB_IO_STATUS_ERROR, 0, dep_buf);
+        SDL_strlcpy(missing, dep_buf, missing_cap);
         return false;
       }
       if (exporting() && !files_mounted(view, dep_buf)) {
@@ -418,72 +428,44 @@ static bool gltf_build_view(IoEntry *e) {
   return true;
 }
 
-// refresh shared by all loaders.
-// Returns the entry (its contents are usable if parsed_ok) or NULL.
-// r receives status / version / error.
-static IoEntry *io_refresh(App *app, LubStr path_s, IoKind kind, IoResult *r) {
-  char path[1024];
-  *r = (IoResult){.app = app};
-  if (!lub_str_copy(path_s, path, sizeof(path))) {
-    io_result(r, LUB_IO_STATUS_ERROR, 0, "path too long");
-    return NULL;
-  }
-  char save_file[1024];
-  SavePath save = save_resolve(path, save_file, sizeof(save_file));
-  if (save == SAVE_INVALID) {
-    io_result(r, LUB_IO_STATUS_ERROR, 0, "invalid save path");
-    return NULL;
-  }
-  if (save == SAVE_PENDING) {
-    io_result(r, LUB_IO_STATUS_PENDING, 0, NULL);
-    return NULL;
-  }
-  if (save == SAVE_UNAVAILABLE) {
-    io_result(r, LUB_IO_STATUS_ERROR, 0, "the save directory is not available");
-    return NULL;
-  }
-  // A save is a file of this machine (absolute); the rest goes through the
-  // file layer in the app's view
-  const char *file = save == SAVE_OK ? save_file : path;
-  const FileView *view = save == SAVE_OK ? NULL : &app->view;
-  IoEntry *e = io_entry_get(app, path, kind, true);
-  if (!e) {
-    io_result(r, LUB_IO_STATUS_ERROR, 0, "out of memory");
-    return NULL;
-  }
+// Looks at the file of the entry, and reads it when it has changed.
+// save: the file is in the save location, so view is NULL and file absolute.
+static void io_look(App *app, IoEntry *e, const FileView *view,
+                    const char *file, bool save) {
   FileStat st;
   if (!files_stat(view, file, &st) || st.kind != FILE_REGULAR) {
     // A path the game cannot name says why
     FileError why;
-    io_result(r, LUB_IO_STATUS_ERROR, 0,
-              files_names(view, file, &why) ? "missing" : why.text);
-    return NULL;
+    io_answer(e, LUB_IO_STATUS_ERROR, 0,
+              files_names(view, file, &why) ? "missing" : why.text, false);
+    e->read.kind = FILE_MISSING;
+    return;
   }
-  if (e->parsed_ok && e->stamp == st.version) {
-    io_result(r, LUB_IO_STATUS_READY, version_of(e->hash), NULL);
-    return e;
-  }
+  // Two files can have one time (from one archive), so the size counts too
+  if (e->read.kind == FILE_REGULAR && e->read.version == st.version &&
+      e->read.size == st.size)
+    return;
+  e->read.kind = FILE_MISSING;
   size_t len = 0;
   uint8_t *bytes = (uint8_t *)files_read(view, file, &len, NULL);
   if (!bytes) {
-    io_result(r, LUB_IO_STATUS_ERROR, e->parsed_ok ? version_of(e->hash) : 0,
-              "missing");
-    return e->parsed_ok ? e : NULL;
+    io_keep(e, "missing");
+    return;
   }
   // The snapshot holds the game's own files: not the saves, and not what a
   // mount gives (cs-lib is in the player, the rest is the user's)
-  if (save == SAVE_NONE && !files_mounted(view, path))
-    export_read(path, bytes, len);
+  if (!save && !files_mounted(view, e->path))
+    export_read(e->path, bytes, len);
   uint64_t hash = lub_io_fnv1a64(bytes, len);
   if (e->parsed_ok && e->hash == hash) {
-    e->stamp = st.version; // Contents unchanged, update only the stamp
+    e->read = st;
     SDL_free(bytes);
-    io_result(r, LUB_IO_STATUS_READY, version_of(hash), NULL);
-    return e;
+    io_answer(e, LUB_IO_STATUS_READY, version_of(hash), "", true);
+    return;
   }
 
   char err[512] = "";
-  switch (kind) {
+  switch (e->kind) {
   case IO_TEXT: {
     io_entry_retire_parsed(app, e);
     e->bytes = bytes;
@@ -493,22 +475,17 @@ static IoEntry *io_refresh(App *app, LubStr path_s, IoKind kind, IoResult *r) {
     break;
   }
   case IO_GLTF: {
-    size_t pl = strlen(path);
-    bool is_json = pl > 5 && strcmp(path + pl - 5, ".gltf") == 0;
+    size_t pl = strlen(e->path);
+    bool is_json = pl > 5 && strcmp(e->path + pl - 5, ".gltf") == 0;
     // External buffers under save/ are not exported, so skip the pre-check;
     // gltf_load checks that they do not leave the save location and reads them
-    if (save == SAVE_NONE && is_json &&
-        !gltf_deps_ready(view, path, bytes, len, r)) {
-      SDL_free(bytes);
-      return e->parsed_ok ? e : NULL;
-    }
-    GltfMesh *m = gltf_load(view, file, bytes, len, path,
-                            save == SAVE_NONE ? NULL : save_segments_ok, err,
-                            sizeof(err));
-    if (!m) {
-      SDL_Log("%s", err);
+    if (!save && is_json &&
+        !gltf_deps_ready(view, e->path, bytes, len, err, sizeof(err)))
       break;
-    }
+    GltfMesh *m = gltf_load(view, file, bytes, len, e->path,
+                            save ? save_segments_ok : NULL, err, sizeof(err));
+    if (!m)
+      break;
     io_entry_retire_parsed(app, e);
     e->gltf = m;
     e->parsed_ok = gltf_build_view(e);
@@ -520,7 +497,9 @@ static IoEntry *io_refresh(App *app, LubStr path_s, IoKind kind, IoResult *r) {
         stbi_load_from_memory(bytes, (int)len, &w, &h, NULL, STBI_rgb_alpha);
     if (!px) {
       snprintf(err, sizeof(err), "png_load failed: %s", stbi_failure_reason());
-      SDL_Log("png_load: %s: %s", path, stbi_failure_reason());
+      // The same bytes fail again. A glTF is tried again, because it also takes
+      // other files.
+      e->read = st;
       break;
     }
     io_entry_retire_parsed(app, e);
@@ -534,21 +513,67 @@ static IoEntry *io_refresh(App *app, LubStr path_s, IoKind kind, IoResult *r) {
   }
   SDL_free(bytes);
   if (err[0]) {
-    // parse failure: keep the previous value without updating the cache
-    io_result(r, LUB_IO_STATUS_ERROR, e->parsed_ok ? version_of(e->hash) : 0,
-              err);
-    return e->parsed_ok ? e : NULL;
+    io_keep(e, err);
+    return;
   }
-  e->stamp = st.version;
+  e->read = st;
   e->hash = hash;
-  io_result(r, LUB_IO_STATUS_READY, version_of(hash), NULL);
-  return e;
+  io_answer(e, LUB_IO_STATUS_READY, version_of(hash), "", true);
+}
+
+// What every Load gives beside the contents.
+typedef struct IoResult {
+  LubIoStatus status;
+  int32_t version;
+  bool has_error;
+  LubStr error;
+} IoResult;
+
+static IoEntry *io_refuse(IoResult *r, const char *error) {
+  r->has_error = true;
+  r->error = lub_str_c(error);
+  return NULL;
+}
+
+// Shared by all loaders: the entry with the contents, or NULL when there are
+// none. r receives status, version and error.
+static IoEntry *io_refresh(App *app, LubStr path_s, IoKind kind, IoResult *r) {
+  char path[1024];
+  *r = (IoResult){.status = LUB_IO_STATUS_ERROR};
+  if (!lub_str_copy(path_s, path, sizeof(path)))
+    return io_refuse(r, "path too long");
+  char save_file[1024];
+  SavePath save = save_resolve(path, save_file, sizeof(save_file));
+  if (save == SAVE_INVALID)
+    return io_refuse(r, "invalid save path");
+  if (save == SAVE_PENDING) {
+    r->status = LUB_IO_STATUS_PENDING;
+    return NULL;
+  }
+  if (save == SAVE_UNAVAILABLE)
+    return io_refuse(r, "the save directory is not available");
+  IoEntry *e = io_entry_get(app, path, kind, true);
+  if (!e)
+    return io_refuse(r, "out of memory");
+  if (e->looked != app->declare_epoch) {
+    // A save is a file of this machine (absolute); the rest goes through the
+    // file layer in the app's view
+    if (save == SAVE_OK)
+      io_look(app, e, NULL, save_file, true);
+    else
+      io_look(app, e, &app->view, path, false);
+    e->looked = app->declare_epoch;
+  }
+  *r = (IoResult){e->status, e->version, e->error[0] != '\0',
+                  lub_api_frame_str(app, e->error)};
+  return e->gives ? e : NULL;
 }
 
 LubStatus lub_io_load_text(LubContext *ctx, LubStr path, LubLoadedText *out) {
   IoResult r;
   const IoEntry *e = io_refresh(lub_api_app(ctx), path, IO_TEXT, &r);
-  *out = (LubLoadedText){e != NULL, {"", 0}, r.version, r.status, r.error};
+  *out = (LubLoadedText){e != NULL, {"", 0},     r.version,
+                         r.status,  r.has_error, r.error};
   if (e)
     out->text = (LubStr){(const char *)e->bytes, (int32_t)e->bytes_len};
   return LUB_OK;
@@ -558,7 +583,8 @@ LubStatus lub_io_load_bytes(LubContext *ctx, LubStr path, LubLoadedBytes *out) {
   App *app = lub_api_app(ctx);
   IoResult r;
   const IoEntry *e = io_refresh(app, path, IO_TEXT, &r);
-  *out = (LubLoadedBytes){e != NULL, {0, 0}, r.version, r.status, r.error};
+  *out = (LubLoadedBytes){e != NULL, {0, 0},      r.version,
+                          r.status,  r.has_error, r.error};
   if (e)
     out->data = lub_api_bytes(app, e->bytes, (int32_t)e->bytes_len);
   return LUB_OK;
@@ -567,7 +593,7 @@ LubStatus lub_io_load_bytes(LubContext *ctx, LubStr path, LubLoadedBytes *out) {
 LubStatus lub_io_load_gltf(LubContext *ctx, LubStr path, LubLoadedGltf *out) {
   IoResult r;
   const IoEntry *e = io_refresh(lub_api_app(ctx), path, IO_GLTF, &r);
-  *out = (LubLoadedGltf){NULL, 0, r.version, r.status, r.error};
+  *out = (LubLoadedGltf){NULL, 0, r.version, r.status, r.has_error, r.error};
   if (e) {
     out->primitives = e->gltf_prims;
     out->primitives_count = e->gltf->primitive_count;
@@ -582,6 +608,7 @@ LubStatus lub_png_load(LubContext *ctx, LubStr path, LubLoadedImage *out) {
   *out = (LubLoadedImage){.format = LUB_GFX_PIXEL_FORMAT_RGBA8,
                           .version = r.version,
                           .status = r.status,
+                          .has_error = r.has_error,
                           .error = r.error};
   if (e) {
     out->has_pixels = true;
@@ -623,6 +650,18 @@ static bool io_where(App *app, LubStr path, const FileView **view, char *file,
   return false;
 }
 
+// The game changed the file, and gets the new contents in this frame already.
+static void io_look_again(App *app, LubStr path) {
+  if (!app->io_cache)
+    return;
+  for (int i = 0; i < IO_BUCKETS; ++i)
+    for (IoEntry *e = app->io_cache->buckets[i]; e; e = e->next)
+      if (lub_str_eq(path, e->path)) {
+        e->looked = 0;
+        e->read.kind = FILE_MISSING;
+      }
+}
+
 // Writes the file of a game path, which the next Load reads again. LUB_NONE,
 // or the reason in out.
 static LubStatus io_write(App *app, LubStr path, const void *data, size_t size,
@@ -635,11 +674,7 @@ static LubStatus io_write(App *app, LubStr path, const void *data, size_t size,
     *out = lub_api_frame_str(app, err.text);
     return LUB_OK;
   }
-  if (app->io_cache)
-    for (int i = 0; i < IO_BUCKETS; ++i)
-      for (IoEntry *e = app->io_cache->buckets[i]; e; e = e->next)
-        if (lub_str_eq(path, e->path))
-          e->stamp = 0;
+  io_look_again(app, path);
 #ifdef __EMSCRIPTEN__
   if (!view)
     save_flush_js();
@@ -663,7 +698,7 @@ LubStatus lub_io_stat(LubContext *ctx, LubStr path, LubFileStat *out) {
     *out = (LubFileStat){st.kind == FILE_DIRECTORY ? LUB_IO_KIND_DIRECTORY
                                                    : LUB_IO_KIND_FILE,
                          st.size > INT32_MAX ? INT32_MAX : (int32_t)st.size,
-                         version_of((uint64_t)st.version)};
+                         version_of((uint64_t)st.version ^ st.size)};
   return LUB_OK;
 }
 
@@ -699,8 +734,10 @@ LubStatus lub_io_remove(LubContext *ctx, LubStr path, LubStr *out) {
   if (io_where(app, path, &view, file, sizeof(file), &err)) {
     if (!files_stat(view, file, &st) && files_names(view, file, &err))
       SDL_snprintf(err.text, sizeof(err.text), "%s does not exist", file);
-    else if (files_remove(view, file, &err))
+    else if (files_remove(view, file, &err)) {
+      io_look_again(app, path);
       return LUB_NONE;
+    }
   }
   *out = lub_api_frame_str(app, err.text);
   return LUB_OK;

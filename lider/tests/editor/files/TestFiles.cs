@@ -51,6 +51,14 @@ class TestFiles : IGame
             Test.Check(!Ed.Dirty(view) && Ed.SaveCount(view) == saves + 1, "following the disk is not a save");
             // The cursor stays where the number of preceding non-whitespace characters is the same (before int on line 3)
             Ed.CheckCursor(view, 3, 5);
+            // The last lines are gone, and then there are some again
+            _ = Io.SaveText(path, "class F\n{\n    int aa;\n");
+            Ed.FollowDisk(view);
+            Test.Check(Ed.LineCount(view) == 3 && Ed.Line(view, 3) == "    int aa;", $"followed a file that ends earlier: {Ed.LineCount(view)} lines, {Ed.Line(view, 3)}");
+            Ed.CheckCursor(view, 3, 5);
+            _ = Io.SaveText(path, "class F\n{\n    int aa;\n    int z;\n}\n");
+            Ed.FollowDisk(view);
+            Test.Check(Ed.LineCount(view) == 5 && Ed.Line(view, 5) == "}", $"followed a file that ends later: {Ed.LineCount(view)} lines, {Ed.Line(view, 5)}");
             Ed.Insert(view, "c");
             _ = Io.SaveText(path, "changed\n");
             Ed.FollowDisk(view);

@@ -34,8 +34,7 @@ struct FSIn {
   if (abs(prevClip.w) < 1e-5)
     return float4(base, 1.0);
   float2 prevUV = prevClip.xy / prevClip.w * 0.5 + 0.5;
-  // The G-buffer is rasterised y-down but the post quad samples y-up, so the
-  // reprojected uv's y is flipped relative to this pass's uv.
+  // y goes up in clip space and down in uv.
   prevUV.y = 1.0 - prevUV.y;
 
   float2 vel = (i.uv - prevUV) * STRENGTH;

@@ -51,7 +51,7 @@ class RendererDemo26 : IGame
     public void Frame(float dt)
     {
         time += dt;
-        if (snowman.Data == null) MakeMeshes();
+        if (App.JustLoaded()) MakeMeshes();
 
         // The camera goes around the scene
         renderer.Begin(new Camera
@@ -78,13 +78,12 @@ class RendererDemo26 : IGame
         renderer.End();
     }
 
-    // In the first frame, and not in Init: nothing can be sent to the GPU before it
     void MakeMeshes()
     {
-        cube.Rebuild(Shapes3d.Cube());
-        cylinder.Rebuild(Shapes3d.Cylinder(28));
-        ball.Rebuild(Shapes3d.Sphere(14, 24));
-        snowman.Rebuild(Sdf.ToMesh(Snowman(), 48));
+        cube.SetParts([Shapes.Box(Vec3.Zero, Vec3.One, Color.White)]);
+        cylinder.SetParts([Shapes.Cylinder(Vec3.Zero, 1, 1, Color.White, 28)]);
+        ball.SetParts([Shapes.Sphere(Vec3.Zero, 1, Color.White, 14, 24)]);
+        snowman.SetSdf(Snowman(), 48);
     }
 
     void Draw(Mesh3d mesh, Vec3 position, Vec3 size, Color color)

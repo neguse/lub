@@ -81,8 +81,8 @@ class SpriteBatch
     ];
 
     const int DiscSize = 64;
-    static Atlas? white = null;
-    static Atlas? disc = null;
+    static readonly Atlas White = new Atlas { Key = "lubx_white" };
+    static readonly Atlas Ball = new Atlas { Key = "lubx_disc" };
 
     /// 資源の key の始まり。
     public required string Key;
@@ -188,7 +188,7 @@ class SpriteBatch
     // Text may have added glyphs to the atlas after the layer was opened.
     static TextureRef? TextureOf(SpriteLayer layer)
     {
-        if (layer.Atlas.Changed()) _ = layer.Atlas.Ensure();
+        if (layer.Atlas.Changed()) layer.Atlas.Ensure();
         return layer.Atlas.Texture;
     }
 
@@ -227,7 +227,7 @@ class SpriteBatch
         layers[atlas.Key] = layer;
         if (!layer.Open)
         {
-            if (!atlas.Ensure()) return null;
+            if (!atlas.Ready()) return null;
             layer.Atlas = atlas;
             layer.Open = true;
             order.Add(layer);
@@ -238,14 +238,13 @@ class SpriteBatch
 
     static Atlas WhiteAtlas()
     {
-        var atlas = white ?? Atlas.FromPixels("lubx_white", 4, 4, Lists.Repeat((byte)255, 4 * 4 * 4), 1);
-        white = atlas;
-        return atlas;
+        if (White.W == 0) White.SetPixels(4, 4, Lists.Repeat((byte)255, 4 * 4 * 4));
+        return White;
     }
 
     static Atlas DiscAtlas()
     {
-        if (disc is { } made) return made;
+        if (Ball.W > 0) return Ball;
         List<byte> pixels = [];
         for (var y = 0; y < DiscSize; y++)
         {
@@ -260,9 +259,8 @@ class SpriteBatch
                 pixels.Add((byte)(int)(alpha * 255));
             }
         }
-        var atlas = Atlas.FromPixels("lubx_disc", DiscSize, DiscSize, pixels, 1);
-        disc = atlas;
-        return atlas;
+        Ball.SetPixels(DiscSize, DiscSize, pixels);
+        return Ball;
     }
 }
 

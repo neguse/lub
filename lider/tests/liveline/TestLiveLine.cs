@@ -113,7 +113,7 @@ class TestLiveLine : IGame
 
         // When a reload is applied, the text becomes the live version as it is
         Ed.SaveFile(doc);
-        _ = doc.Reloaded();
+        _ = doc.Reloaded(new DeclarationReader { });
         Test.Check(doc.LiveLine(9) == 9 && !doc.LineChanged(7) && !doc.LineChanged(9), "lines are still changed after the reload");
     }
 

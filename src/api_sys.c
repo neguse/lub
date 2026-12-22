@@ -85,8 +85,8 @@ LubStatus lub_app_exporting(LubContext *ctx, bool *out) {
   return LUB_OK;
 }
 
-LubStatus lub_app_reloaded(LubContext *ctx, bool *out) {
-  *out = lub_api_app(ctx)->reloaded;
+LubStatus lub_app_just_loaded(LubContext *ctx, bool *out) {
+  *out = lub_api_app(ctx)->just_loaded;
   return LUB_OK;
 }
 

@@ -53,10 +53,10 @@ class Values : IGame
     {
         Line("-- files");
         var gone = Io.LoadText("data/gone.txt");
-        Line($"{gone.Text ?? "none"} {gone.Status} {gone.Error != ""}");
+        Line($"{gone.Text ?? "none"} {gone.Status} {gone.Error != null}");
         Line(Io.SaveText("save/values/files/日本語.txt", "one\ntwo 二\n") ?? "saved");
         var text = Io.LoadText("save/values/files/日本語.txt");
-        Line($"{text.Text ?? "none"}|{text.Status}|{text.Error}");
+        Line($"{text.Text ?? "none"}|{text.Status}|{text.Error ?? "none"}");
         if (Io.LoadBytes("save/values/files/日本語.txt").Data is { } bytes)
             Line($"{bytes.Count}: {bytes.At(0)} {bytes.At(8)} {Bytes(bytes.ToList())}");
         Line($"{Io.Stat("save/values/files").Kind} {Io.Stat("save/values/files/日本語.txt").Size} {Io.Stat("nowhere").Kind}");
@@ -76,7 +76,7 @@ class Values : IGame
         Line(Io.Remove("save/values/files/four.png") == null ? "removed" : "refused");
 
         var model = Io.LoadGltf("models/08_box.glb");
-        Line($"{model.Status} {model.Error} {model.Primitives.Count}");
+        Line($"{model.Status} {model.Error ?? "none"} {model.Primitives.Count}");
         foreach (var part in model.Primitives)
         {
             Line($"{part.Mesh.Positions.Count} {part.Mesh.Indices.Count} {part.Mesh.Positions[1]} {part.Mesh.BoundsMin} {part.Mesh.BoundsMax}");
@@ -110,7 +110,7 @@ class Values : IGame
     {
         Line("-- fonts");
         if (Io.LoadBytes("fonts/MPLUS1p-subset.ttf").Data is not { } font) return;
-        Line($"{Font.Metrics(font)} {Font.Metrics(font.ToList())}");
+        if (Font.Metrics(font) is { } metrics && Font.Metrics(font.ToList()) is { } same) Line($"{metrics} {same}");
         if (Font.Glyph(font, 'g', 16) is { } glyph)
             Line($"{glyph.Width} {glyph.Height} {glyph.OffsetX} {glyph.OffsetY} {glyph.Advance} {glyph.Coverage.Count} {Bytes(glyph.Coverage.Skip(20).Take(8))}");
         Line(Font.Glyph(font, 0x10FFFF, 16) == null ? "no such glyph" : "a glyph");

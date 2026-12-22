@@ -24,7 +24,7 @@ class MonoText
     public static MonoText Make(string key, string ttfPath, float px, int density = 1)
     {
         // The atlas is 1024 px square so it is enough even for code containing kanji (about 3000 characters at 15 px)
-        var glyphs = Text.Make(key, ttfPath, px * density, 1024 * density);
+        var glyphs = new Text { Key = key, Path = ttfPath, Px = px * density, AtlasSize = 1024 * density };
         var monoText = new MonoText
         {
             Density = density,
@@ -32,7 +32,7 @@ class MonoText
             // Width of digits (digits are usually uniform even in a non-monospace font)
             CellW = glyphs.Width("0") / density,
             // Line height is rounded to an integer number of logical px, independent of density (if the font's line height is fractional, line bands do not land on pixel boundaries and changed lines alone cannot be redrawn)
-            LineH = Math.Round(glyphs.LineHeight / density),
+            LineH = Math.Round(glyphs.LineHeight() / density),
         };
         // Printable ASCII is put in the atlas up front (so typed letters, digits, and symbols do not cause every drawn texture to be redrawn)
         for (var cp = 33; cp < 127; cp++)
@@ -62,7 +62,7 @@ class MonoText
     // Characters whose column's left edge is left of minX or whose right edge is right of maxX are not drawn (clipping)
     public void Draw(SpriteBatch batch, string s, float x, float y, Color color, float minX = -1e9f, float maxX = 1e9f)
     {
-        var baseline = y + Glyphs.Ascent / Density;
+        var baseline = y + Glyphs.Ascent() / Density;
         var cell = 0;
         var at = 0;
         while (at < s.ByteCount())

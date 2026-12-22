@@ -35,7 +35,7 @@ class Baseball24 : IGame
 
     public void Frame(float dt)
     {
-        scene.MakeMeshes();
+        if (App.JustLoaded()) scene.MakeMeshes();
         if (Input.KeyPressed(Key.F2)) modelView.IsOpen = !modelView.IsOpen;
         if (modelView.IsOpen)
         {

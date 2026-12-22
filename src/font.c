@@ -16,10 +16,33 @@
 // ---------------------------------------------------------------------------
 // helpers
 
+static size_t font_u16(const uint8_t *p) {
+  return (size_t)p[0] << 8 | (size_t)p[1];
+}
+
+static size_t font_u32(const uint8_t *p) {
+  return font_u16(p) << 16 | font_u16(p + 2);
+}
+
+// stb_truetype trusts the offsets in the file, and a file that is still being
+// written ends in the middle of a table.
 static bool font_init(const uint8_t *data, size_t len, stbtt_fontinfo *f) {
-  (void)len;
+  if (len < 16)
+    return false;
   int off = stbtt_GetFontOffsetForIndex(data, 0);
-  return off >= 0 && stbtt_InitFont(f, data, off);
+  if (off < 0 || (size_t)off > len - 12)
+    return false;
+  const uint8_t *head = data + off;
+  size_t tables = font_u16(head + 4);
+  if (tables * 16 > len - 12 - (size_t)off)
+    return false;
+  for (size_t i = 0; i < tables; ++i) {
+    const uint8_t *table = head + 12 + i * 16;
+    size_t at = font_u32(table + 8), size = font_u32(table + 12);
+    if (at > len || size > len - at)
+      return false;
+  }
+  return stbtt_InitFont(f, data, off);
 }
 
 static float font_em_scale(const stbtt_fontinfo *f) {

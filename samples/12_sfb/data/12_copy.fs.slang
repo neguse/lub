@@ -1,4 +1,4 @@
-// Final present: copy a work texture to the swapchain.
+// Copies a texture as it is.
 LUB_TEXTURE2D(scene);
 struct FSIn {
   float2 uv : TEXCOORD0;

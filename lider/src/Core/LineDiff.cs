@@ -8,24 +8,30 @@ static class LineDiff
 {
     public const int MaxEdits = 400;
 
+    // How many lines both have in common from the start, and how many of the others from the end
+    public static (int Head, int Tail) CommonEnds(List<string> before, List<string> after)
+    {
+        var most = Math.Min(before.Count, after.Count);
+        var head = 0;
+        while (head < most && before[head] == after[head])
+            head++;
+        var tail = 0;
+        while (tail < most - head && before[before.Count - 1 - tail] == after[after.Count - 1 - tail])
+            tail++;
+        return (head, tail);
+    }
+
     // For each line of after, the index of the same line in before (-1 if it matches none)
     public static List<int> Match(List<string> before, List<string> after)
     {
         var n = before.Count;
         var m = after.Count;
         var map = Lists.Repeat(-1, m);
-        var head = 0;
-        while (head < n && head < m && before[head] == after[head])
-        {
-            map[head] = head;
-            head++;
-        }
-        var tail = 0;
-        while (tail < n - head && tail < m - head && before[n - 1 - tail] == after[m - 1 - tail])
-        {
-            map[m - 1 - tail] = n - 1 - tail;
-            tail++;
-        }
+        var (head, tail) = CommonEnds(before, after);
+        for (var i = 0; i < head; i++)
+            map[i] = i;
+        for (var i = 1; i <= tail; i++)
+            map[m - i] = n - i;
         var a = n - head - tail;
         var b = m - head - tail;
         if (a == 0 || b == 0)

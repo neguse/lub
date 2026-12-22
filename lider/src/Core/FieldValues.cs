@@ -146,9 +146,9 @@ class FieldValues
         Dictionary<string, List<InspectNode>> read = [];
         foreach (var d in declarations)
         {
-            if (d.Const || d.Line + 1 < first || d.Line + 1 > last)
+            if (d.Kind == DeclarationKind.Const || d.Line + 1 < first || d.Line + 1 > last)
                 continue;
-            if (d.IsType)
+            if (d.Kind == DeclarationKind.Type)
             {
                 if (instances.GetOrNull(d.Name) is { } all && all.Count > 1)
                     shown.Add(ClassLine(d.Line + 1, d.Name, all));

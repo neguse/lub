@@ -46,7 +46,7 @@ class CraneGame23 : IGame
 
     public void Frame(float dt)
     {
-        scene.MakeModels();
+        if (App.JustLoaded()) scene.MakeModels();
         var (width, height) = Gfx.Size();
         var layout = new PanelLayout(width, height);
         ReadInput(layout);

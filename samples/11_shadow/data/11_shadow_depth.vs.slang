@@ -3,12 +3,16 @@ struct Uniforms {
 };
 ConstantBuffer<Uniforms> u;
 
+// MeshLayout.PositionNormalColor of Lub.
 struct V {
   float3 pos;
   float pad0;
   float3 normal;
   float pad1;
-  float4 color;
+  float3 color;
+  float pad2;
+  float2 metal_rough;
+  float2 pad3;
 };
 StructuredBuffer<V> verts;
 

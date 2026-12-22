@@ -9,17 +9,13 @@ class Scene
     Mesh3d ballMesh = new Mesh3d { Key = "bw25_ball" };
     Mesh3d hallMesh = new Mesh3d { Key = "bw25_hall" };
     Mesh3d cube = new Mesh3d { Key = "bw25_cube" };
-    bool made = false;
 
-    // The models are made once, and again when the code of a running game has changed.
     public void MakeModels()
     {
-        if (made && !App.Reloaded()) return;
-        pinMesh.Rebuild(Sdf.ToMesh(Rack.PinShape(), 64));
-        ballMesh.Rebuild(Ball.Model());
-        hallMesh.Rebuild(Hall.Model());
-        cube.Rebuild(Shapes3d.Cube());
-        made = true;
+        pinMesh.SetSdf(Rack.PinShape(), 64);
+        ballMesh.SetSdf(Ball.Model(), 64);
+        hallMesh.SetData(Hall.Model());
+        cube.SetParts([Shapes.Box(Vec3.Zero, Vec3.One, Color.White)]);
     }
 
     public void Draw(WorldRef3d world, Stage stage, Throw aim, Rack rack, View view)
@@ -34,10 +30,10 @@ class Scene
         switch (stage)
         {
             case Stage.Aim or Stage.Angle or Stage.Hook or Stage.Power:
-                DrawModel(ballMesh, Mat4.Translate(new Vec3(aim.X, Ball.Radius, 0)));
+                DrawBall(Mat4.Translate(new Vec3(aim.X, Ball.Radius, 0)));
                 break;
             case Stage.Roll or Stage.Settle:
-                if (world.StateOf(Ball.Key) is { } state) DrawModel(ballMesh, Renderer3d.PoseMat(state));
+                if (world.StateOf(Ball.Key) is { } state) DrawBall(Renderer3d.PoseMat(state));
                 break;
             case Stage.Score or Stage.End:
                 break;
@@ -69,6 +65,11 @@ class Scene
     void DrawModel(Mesh3d mesh, Mat4 model)
     {
         renderer.Draw(mesh, model, new Draw3dOptions { Shader = Surface.Shader() });
+    }
+
+    void DrawBall(Mat4 model)
+    {
+        renderer.Draw(ballMesh, model, new Draw3dOptions { Shader = Surface.Marble() });
     }
 
     void DrawBox(Vec3 center, Vec3 halfSize, Color color)

@@ -3,6 +3,7 @@
 // A selection is a sequence of 4 numbers (line1, col1, line2, col2), and there can be several. line1 and col1 are the cursor side.
 // As in Lite XL, undo merges edits within 0.3 seconds into one, and uses the height of the undo stack as the change number.
 using Lub;
+using LiderCore;
 
 namespace LiderEditor;
 
@@ -134,37 +135,33 @@ class Doc
         if (Io.LoadText(Path).Text is not { } text)
             return;
         var lines = SplitFile(text).Lines;
-        var first = 1;
-        while (first <= Lines.Count && first <= lines.Count && Lines[first - 1] == lines[first - 1])
-            first++;
-        if (first > Lines.Count && first > lines.Count)
+        var (head, tail) = LineDiff.CommonEnds(Lines, lines);
+        if (head == Lines.Count && head == lines.Count)
             return;
-        var tail = 0;
-        while (tail < Lines.Count - first + 1 && tail < lines.Count - first + 1 && Lines[Lines.Count - 1 - tail] == lines[lines.Count - 1 - tail])
-            tail++;
         var (cursorLine, cursorCol, _, _) = GetSelection(false);
         var ink = InkBefore(cursorLine, cursorCol);
-        var middle = "";
-        for (var i = first; i <= lines.Count - tail; i++)
-            middle = $"{middle}{lines[i - 1]}\n";
-        // The doc keeps the newline of the last line, so if no lines remain, replaces up to just before the newline
+        // No newline stands behind the last line of a doc, so what changes at the end goes with the newline in front of it
         var count = Lines.Count;
+        var changed = lines.Skip(head).Take(lines.Count - tail - head);
         if (tail > 0)
-        {
-            if (count - tail >= first)
-                Remove(first, 1, count - tail + 1, 1);
-            if (middle != "")
-                Insert(first, 1, middle);
-        }
+            Replace(head + 1, 1, count - tail + 1, 1, changed.Select(line => $"{line}\n").Join(""));
+        else if (head > 0)
+            Replace(head, LineSize(head), count, LineSize(count), changed.Select(line => $"\n{line}").Join(""));
         else
-        {
-            Remove(first, 1, count, LineSize(count));
-            Insert(first, 1, middle.Slice(0, middle.ByteCount() - 1));
-        }
+            Replace(1, 1, count, LineSize(count), changed.Join("\n"));
         Clean();
         Saves++;
         var (line, col) = InkPosition(ink);
         SetCaret(line, col);
+    }
+
+    // Puts text in the place of what stands from (line1, col1) up to just before (line2, col2)
+    void Replace(int line1, int col1, int line2, int col2, string text)
+    {
+        if (line1 != line2 || col1 != col2)
+            Remove(line1, col1, line2, col2);
+        if (text != "")
+            Insert(line1, col1, text);
     }
 
     // Number of non-whitespace bytes before line, col
@@ -483,10 +480,8 @@ class Doc
         var (l1, c1, l2, c2) = SortPositions(a1, b1, a2, b2);
         if (l1 == l2)
             return Str.Slice(Lines[l1 - 1], c1 - 1, c2 - c1);
-        var s = $"{Str.From(Lines[l1 - 1], c1 - 1)}\n";
-        for (var i = l1 + 1; i < l2; i++)
-            s = $"{s}{Lines[i - 1]}\n";
-        return $"{s}{Str.Slice(Lines[l2 - 1], 0, c2 - 1)}";
+        List<string> parts = [Str.From(Lines[l1 - 1], c1 - 1), .. Lines.Skip(l1).Take(l2 - l1 - 1), Str.Slice(Lines[l2 - 1], 0, c2 - 1)];
+        return parts.Join("\n");
     }
 
     public string GetAllText()
@@ -543,9 +538,11 @@ class Doc
         var after = Str.From(cur, col - 1);
         lines[0] = $"{before}{lines[0]}";
         lines[lines.Count - 1] = $"{lines[lines.Count - 1]}{after}";
-        Lines.RemoveAt(line - 1);
-        for (var i = lines.Count - 1; i >= 0; i--)
-            Lines.Insert(line - 1, lines[i]);
+        // Many lines go in at once: to move all that is behind for each of them would take far longer
+        if (lines.Count == 1)
+            Lines[line - 1] = lines[0];
+        else
+            Lines = [.. Lines.Take(line - 1), .. lines, .. Lines.Skip(line)];
 
         // Moves the cursor past the insertion
         for (var idx = SelectionCount(); idx >= 1; idx--)
@@ -575,8 +572,8 @@ class Doc
         var after = Str.From(Lines[line2 - 1], col2 - 1);
         var lineRemoval = line2 - line1;
         var colRemoval = col2 - col1;
-        for (var i = 0; i < lineRemoval; i++)
-            Lines.RemoveAt(line1);
+        if (lineRemoval > 0)
+            Lines = [.. Lines.Take(line1), .. Lines.Skip(line2)];
         Lines[line1 - 1] = $"{before}{after}";
 
         var merge = false;

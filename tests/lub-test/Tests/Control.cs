@@ -77,7 +77,7 @@ public static class Control
             run.Check(wrong["ok"]!.GetValue<bool>() == false && Frame(wrong) == 11, "releasing a key not held: " + wrong.ToJsonString());
             run.Check((await lub.Send("{\"cmd\":"))["ok"]!.GetValue<bool>() == false, "a broken line was taken");
 
-            // A reload is applied only when the program waits for it, between frames: the next frame is the new code's, and it knows it (App.Reloaded).
+            // A reload is applied only when the program waits for it, between frames: the next frame is the new code's, and it knows it (App.JustLoaded).
             // It stops there, and the frame after it runs as if nothing had been
             File.WriteAllText(source, original
                 .Replace("ClearColor = new Color(0.05f, 0.05f, 0.15f)", "ClearColor = new Color(1, 0, 0)")
@@ -85,7 +85,7 @@ public static class Control
 
                             Console.WriteLine($"t={time}");
                             int zero = 0;
-                            if (App.Reloaded()) Console.WriteLine($"reloaded {1 / zero}");
+                            if (App.JustLoaded()) Console.WriteLine($"reloaded {1 / zero}");
                     """));
             var events = lub.Events.Count;
             var reloaded = await lub.Must("""{"cmd":"wait","for":"reload","timeout":120}""", TimeSpan.FromMinutes(3));
@@ -668,7 +668,7 @@ public static class Control
             await Chord(lider, "p");
             await lider.Must("""{"cmd":"text","text":"Bird.cs\n"}""");
             await lider.Must("""{"cmd":"run","frames":5}""");
-            var tabs = await lider.Must("""{"cmd":"inspect","path":"game(Lider).shownFocus.Content.Tabs"}""");
+            var tabs = await lider.Must("""{"cmd":"inspect","path":"game(Lider).Stage.Work.FocusWindow.Content.Tabs"}""");
             var nodes = tabs["nodes"]!.AsArray();
             run.Check(nodes.Count == 1 && nodes[0]!["type"]!.GetValue<string>() == "LiderCore.Document", "the focused window has no open file: " + tabs.ToJsonString());
             await lider.Must("""{"cmd":"text","text":"// typed\n"}""");

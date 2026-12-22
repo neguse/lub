@@ -90,7 +90,7 @@ float shadow_factor(float4 lpos) {
   float4 nm = LUB_SAMPLE_LOD(g_normal, i.uv);
   float4 gp = LUB_SAMPLE_LOD(g_position, i.uv);
   if (gp.z <= 0.0001) {
-    float t = saturate(1.0 - i.uv.y);
+    float t = saturate(i.uv.y);
     float3 sky =
         lerp(float3(0.010, 0.012, 0.016), float3(0.045, 0.055, 0.070), t);
     return float4(sky, 1.0);

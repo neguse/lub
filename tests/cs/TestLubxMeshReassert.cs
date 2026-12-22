@@ -1,6 +1,6 @@
 // Checks that Lubx.Mesh3d and MeshText reassert their GPU buffers every frame.
 // Makes ResourceSweepAfterFrames small, and checks that drawing the same mesh and glyphs for longer than the sweep period does not cause stale handle errors.
-// Then lets only the cube be swept by not drawing it for longer than the sweep period, and also checks that Mesh3d recreates the buffers from the vertices and indices it kept in Rebuild.
+// Then lets only the cube be swept by not drawing it for longer than the sweep period, and also checks that Mesh3d recreates the buffers from the vertices and indices it kept.
 using Lub;
 using Lubx;
 
@@ -15,7 +15,7 @@ class TestLubxMeshReassert : IGame
     int frame = 0;
     Renderer3d ren = new Renderer3d { Key = "mesh_reassert" };
     Mesh3d cube = new Mesh3d { Key = "mesh_reassert_cube" };
-    MeshText text = new MeshText { Key = "mesh_reassert_text", TtfPath = fontPath, Version = 1, LogicalW = 320, LogicalH = 180 };
+    MeshText text = new MeshText { Key = "mesh_reassert_text", Path = fontPath, LogicalW = 320, LogicalH = 180 };
     Camera cam = new Camera { Eye = new Vec3(0, 1.5f, -4), Target = new Vec3(0, 0, 0) };
     int cubeVersion = 0;
 
@@ -27,6 +27,7 @@ class TestLubxMeshReassert : IGame
             Height = 180,
             ResourceSweepAfterFrames = sweepFrames,
         });
+        cube.SetParts([Shapes.Box(Vec3.Zero, Vec3.One, Color.White)]);
     }
 
     void Draw(bool withCube)
@@ -46,9 +47,8 @@ class TestLubxMeshReassert : IGame
         frame++;
         if (frame == 1)
         {
-            // gfx cannot be used in Init, so upload in the first frame
-            cube.Rebuild(Shapes3d.Cube());
-            Check.That(cube.Ready(), "cube must be ready after rebuild");
+            Check.That(cube.Ready() && cube.Vb == null, "the shape of Init must be ready, and nothing of it on the GPU");
+            cube.Ensure();
             var vb = cube.Vb ?? throw new Exception("no vb");
             cubeVersion = vb.Version;
         }
@@ -57,14 +57,14 @@ class TestLubxMeshReassert : IGame
             // If it was not reasserted, the draw after the sweep would use a stale handle.
             // To ask with KeepBuffer keeps a buffer, too, so the question comes only once, long after the first sweep.
             Check.That(Gfx.KeepBuffer("mesh_reassert_cube/vb", cubeVersion) != null, "cube vb was swept");
-            Check.That(Gfx.KeepBuffer("mesh_reassert_text/v:65", 1) != null, "glyph vb was swept");
+            Check.That(Gfx.KeepBuffer("mesh_reassert_text/v:65", Io.LoadBytes(fontPath).Version) != null, "glyph vb was swept");
         }
         else if (frame == frames + idleFrames + 1)
         {
             // KeepTexture would be an error if the buffer was still there
             Check.That(Gfx.KeepTexture("mesh_reassert_cube/vb", 0) == null, "cube vb was not swept while the cube was not drawn");
             Check.That(Gfx.KeepTexture("mesh_reassert_cube/ib", 0) == null, "cube ib was not swept while the cube was not drawn");
-            Check.That(cube.Ready(), "cube must be ready again from the kept vertices and indices");
+            cube.Ensure();
             Check.That(Gfx.KeepBuffer("mesh_reassert_cube/vb", cubeVersion) != null, "cube vb was not made again");
             Check.That(Gfx.KeepBuffer("mesh_reassert_cube/ib", cubeVersion) != null, "cube ib was not made again");
         }
