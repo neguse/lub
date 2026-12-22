@@ -729,7 +729,7 @@ void tcs_list_grow(TcsHeap *heap, TcsList *list, int32_t more) {
     char *end =
         (char *)TCS_BLOCK(list->items) + whole_size(item * (size_t)list->space);
     uint64_t longer = (uint64_t)item * (uint32_t)space;
-    if (end == heap->room && longer < LARGE &&
+    if (end == heap->room && end != heap->looked_at && longer < LARGE &&
         whole_size((size_t)longer) - whole_size(item * (size_t)list->space) <=
             (size_t)(heap->room_end - heap->room)) {
       heap->room = (char *)TCS_BLOCK(list->items) + whole_size((size_t)longer);
