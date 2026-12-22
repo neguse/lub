@@ -10,6 +10,7 @@ API は 2 つの層に分かれている。
 | すること | Lubx API のクラス |
 | --- | --- |
 | 2D の絵 | `SpriteBatch`、`Atlas`、`Camera2d` |
+| 描いた絵を加工する | `Fill` ([描画](05-graphics.md)) |
 | 文字 | `Text` (決まった大きさ)、`MeshText` (大きな題名) |
 | 3D の絵 | `Renderer3d`、`Mesh3d`、`Camera3d` |
 | 3D の形を作る | `Shapes` (箱、球、円柱、四角形を集める)、`Sdf` (球や箱の足し引き)、`Bones` (骨で動かす) |

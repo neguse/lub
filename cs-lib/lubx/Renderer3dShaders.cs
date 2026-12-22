@@ -259,49 +259,6 @@ static class Renderer3dShaders
         """;
 
     // A pass over the whole of its target.
-    public const string QuadVs = """
-        struct Q {
-          float2 pos;
-          float2 uv;
-        };
-        StructuredBuffer<Q> verts;
-        struct VSOut {
-          float2 uv : TEXCOORD0;
-          float4 pos : SV_Position;
-        };
-        [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
-          Q i = verts[vid];
-          VSOut o;
-          o.pos = float4(i.pos, 0.0f, 1.0f);
-          o.uv = i.uv;
-          return o;
-        }
-        """;
-
-    // The last pass, into a part of the screen. dst is left, bottom, right and top of it in clip space.
-    public const string PresentVs = """
-        struct Q {
-          float2 pos;
-          float2 uv;
-        };
-        StructuredBuffer<Q> verts;
-        struct PresentU {
-          float4 dst;
-        };
-        ConstantBuffer<PresentU> pr;
-        struct VSOut {
-          float2 uv : TEXCOORD0;
-          float4 pos : SV_Position;
-        };
-        [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
-          Q i = verts[vid];
-          VSOut o;
-          o.pos = float4(lerp(pr.dst.xy, pr.dst.zw, i.pos * 0.5f + 0.5f), 0.0f, 1.0f);
-          o.uv = i.uv;
-          return o;
-        }
-        """;
-
     // How much the things close by hide the light from around. The position and the normal come from the depth.
     public const string SsaoFs = """
         LUB_TEXTURE2D(depth_tex);

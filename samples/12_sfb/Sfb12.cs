@@ -12,17 +12,6 @@
 using Lub;
 using Lubx;
 
-enum Pass
-{
-    Geometry, HeroGeometry, Shadow, HeroShadow, Present, Ssao, Fog, Bright, BlurX, BlurY, Combine, Outline, Dof, Motion, Water, Screen, Grade,
-}
-
-// The shader of a pass. Vertex and Fragment are the files data/12_<Vertex>.vs.slang and data/12_<Fragment>.fs.slang.
-record struct PassShader(Pass Pass, string Key, string Vertex, string Fragment);
-
-// The same as V in data/12_quad.vs.slang
-record struct ScreenVertex(Vec2 Position, Vec2 Uv);
-
 // The same as V in data/12_mat.vs.slang, and as MeshLayout.PositionNormalUv
 record struct HeroVertex(Vec3 Position, float Pad0, Vec3 Normal, float Pad1, Vec2 Uv, Vec2 Pad2);
 
@@ -40,50 +29,7 @@ class Sfb12 : IGame
     const int SphereSegments = 48;
     const float WaterY = 0.12f;
 
-    static readonly List<PassShader> PassShaders =
-    [
-        new PassShader(Pass.Geometry, "sfb_gbuf", "gbuffer", "gbuffer"),
-        new PassShader(Pass.HeroGeometry, "sfb_mat", "mat", "mat"),
-        new PassShader(Pass.Shadow, "sfb_shflat", "shadow_flat", "shadow"),
-        new PassShader(Pass.HeroShadow, "sfb_shhero", "shadow_hero", "shadow"),
-        new PassShader(Pass.Present, "sfb_present", "quad", "present"),
-        new PassShader(Pass.Ssao, "sfb_ssao", "quad", "ssao"),
-        new PassShader(Pass.Fog, "sfb_fog", "quad", "fog"),
-        new PassShader(Pass.Bright, "sfb_bright", "quad", "bright"),
-        new PassShader(Pass.BlurX, "sfb_blurh", "quad", "blur_h"),
-        new PassShader(Pass.BlurY, "sfb_blurv", "quad", "blur_v"),
-        new PassShader(Pass.Combine, "sfb_combine", "quad", "combine"),
-        new PassShader(Pass.Outline, "sfb_outline", "quad", "outline"),
-        new PassShader(Pass.Dof, "sfb_dof", "quad", "dof"),
-        new PassShader(Pass.Motion, "sfb_motion", "quad", "motion"),
-        new PassShader(Pass.Water, "sfb_water", "water", "water"),
-        new PassShader(Pass.Screen, "sfb_screen", "quad", "screen"),
-        new PassShader(Pass.Grade, "sfb_grade", "quad", "grade"),
-    ];
-
-    // Two triangles that cover the target
-    static readonly List<ScreenVertex> Screen =
-    [
-        new ScreenVertex(new Vec2(-1, -1), new Vec2(0, 1)),
-        new ScreenVertex(new Vec2(1, -1), new Vec2(1, 1)),
-        new ScreenVertex(new Vec2(1, 1), new Vec2(1, 0)),
-        new ScreenVertex(new Vec2(-1, -1), new Vec2(0, 1)),
-        new ScreenVertex(new Vec2(1, 1), new Vec2(1, 0)),
-        new ScreenVertex(new Vec2(-1, 1), new Vec2(0, 0)),
-    ];
-    // The same, but it shows the texture upside down
-    static readonly List<ScreenVertex> ScreenFlipped =
-    [
-        new ScreenVertex(new Vec2(-1, -1), new Vec2(0, 0)),
-        new ScreenVertex(new Vec2(1, -1), new Vec2(1, 0)),
-        new ScreenVertex(new Vec2(1, 1), new Vec2(1, 1)),
-        new ScreenVertex(new Vec2(-1, -1), new Vec2(0, 0)),
-        new ScreenVertex(new Vec2(1, 1), new Vec2(1, 1)),
-        new ScreenVertex(new Vec2(-1, 1), new Vec2(0, 1)),
-    ];
-
     static readonly DrawOptions Solid = new DrawOptions { Depth = true, DepthWrite = true, Cull = GfxCull.None };
-    static readonly DrawOptions Flat = new DrawOptions { Depth = false, Cull = GfxCull.None };
 
     // The direction toward the light
     static readonly Vec3 Sun = new Vec3(-0.48f, 1, -0.32f).Normalize();
@@ -91,7 +37,7 @@ class Sfb12 : IGame
     int mode = 0;
     bool avocado = false;
     bool spin = false;
-    bool water = true;
+    bool hasWater = true;
 
     // The camera. Angles are in radians.
     Vec3 eye = new Vec3(2, 1.35f, -2.85f);
@@ -101,7 +47,20 @@ class Sfb12 : IGame
     // From the world to the screen, in the frame before. The motion blur needs it.
     Mat4? lastViewProj = null;
 
-    Dictionary<Pass, ShaderRef> shaders = [];
+    // Each of these fills a texture from others, with a shader that runs for every pixel
+    Fill ssao = new Fill { Key = "sfb_ssao", Path = "data/12_ssao.fs.slang" };
+    Fill fog = new Fill { Key = "sfb_fog", Path = "data/12_fog.fs.slang" };
+    Fill bright = new Fill { Key = "sfb_bright", Path = "data/12_bright.fs.slang" };
+    Fill blurX = new Fill { Key = "sfb_blurh", Path = "data/12_blur_h.fs.slang" };
+    Fill blurY = new Fill { Key = "sfb_blurv", Path = "data/12_blur_v.fs.slang" };
+    Fill combine = new Fill { Key = "sfb_combine", Path = "data/12_combine.fs.slang" };
+    Fill outline = new Fill { Key = "sfb_outline", Path = "data/12_outline.fs.slang" };
+    Fill water = new Fill { Key = "sfb_water", Path = "data/12_water.fs.slang" };
+    Fill dof = new Fill { Key = "sfb_dof", Path = "data/12_dof.fs.slang" };
+    Fill motion = new Fill { Key = "sfb_motion", Path = "data/12_motion.fs.slang" };
+    Fill effect = new Fill { Key = "sfb_screen", Path = "data/12_screen.fs.slang" };
+    Fill grade = new Fill { Key = "sfb_grade", Path = "data/12_grade.fs.slang" };
+    Fill copy = new Fill { Key = "sfb_copy", Path = "data/12_copy.fs.slang" };
     List<HeroVertex> sphere = [];
     // Pixels: the colors and the bumps of the hero, the direction in which the water flows, its ripples, and the colors after the grading
     List<byte> checker = [];
@@ -123,7 +82,7 @@ class Sfb12 : IGame
                     spin = true;
                     break;
                 case "nowater":
-                    water = false;
+                    hasWater = false;
                     break;
                 default:
                     if (word.Cut("=") is { } setting) Set(setting.Before, setting.After);
@@ -164,7 +123,10 @@ class Sfb12 : IGame
     public void Frame(float dt)
     {
         time += dt;
-        if (!LoadShaders()) return;
+        if (Assets.Shader("sfb_gbuf", "data/12_gbuffer.vs.slang", "data/12_gbuffer.fs.slang") is not { } drawThings) return;
+        if (Assets.Shader("sfb_mat", "data/12_mat.vs.slang", "data/12_mat.fs.slang") is not { } drawHero) return;
+        if (Assets.Shader("sfb_shflat", "data/12_shadow_flat.vs.slang", "data/12_shadow.fs.slang") is not { } castThings) return;
+        if (Assets.Shader("sfb_shhero", "data/12_shadow_hero.vs.slang", "data/12_shadow.fs.slang") is not { } castHero) return;
 
         var (width, height) = Gfx.Size();
         var color = Assets.RenderTarget("sfb_gColor", width, height, GfxPixelFormat.Rgba8);
@@ -184,8 +146,6 @@ class Sfb12 : IGame
             new Binding("verts", Gfx.FrameData(Mesh.Interleave(things, MeshLayout.PositionNormalColor))),
             new Binding("indices", Gfx.FrameIndices(things.Indices)),
         ];
-        var screenFlipped = Gfx.UseBuffer("sfb_quad", ScreenFlipped, 1);
-        var screen = Gfx.UseBuffer("sfb_quadF", Screen, 1);
         var hero = DeclareHero();
         var checkerTexture = DeclareTexture("sfb_albedo", TextureSize, checker, GfxWrap.Repeat);
         var bumpsTexture = DeclareTexture("sfb_normalmap", TextureSize, bumps, GfxWrap.Repeat);
@@ -196,17 +156,15 @@ class Sfb12 : IGame
         MoveCamera(dt);
         var toView = Mat4.LookAtLh(eye, eye + Forward(), Vec3.Up);
         var toWorld = toView.RigidInverse(eye);
-        // It turns the picture upside down, and the last pass turns it back
         var proj = Mat4.PerspectiveLh(MathUtil.Radians(52), (float)width / height, 0.1f, 40);
-        proj = proj with { M11 = -proj.M11 };
         var viewProj = proj * toView;
         var middle = new Vec3(0.1f, 0.3f, 0);
         var toSun = new Binding("light_mvp", Mat4.OrthoLh(5.5f, 5.5f, 0.1f, 12) * Mat4.LookAtLh(middle + Sun * 6, middle, Vec3.Up));
 
         // The shadow map: how far from the sun the nearest surface is
         Gfx.BeginPass(new PassOptions { Target = shadow, DepthTarget = shadowDepth, ClearColor = Color.White, ClearDepth = 1 });
-        Gfx.Draw(shaders[Pass.Shadow], things.Indices.Count, [.. thingsBuffers, toSun], Solid);
-        Gfx.Draw(shaders[Pass.HeroShadow], hero.Count, [.. hero.Buffers, toSun, new Binding("model", hero.Pose)], Solid);
+        Gfx.Draw(castThings, things.Indices.Count, [.. thingsBuffers, toSun], Solid);
+        Gfx.Draw(castHero, hero.Count, [.. hero.Buffers, toSun, new Binding("model", hero.Pose)], Solid);
         Gfx.EndPass();
 
         Gfx.BeginPass(new PassOptions
@@ -229,36 +187,36 @@ class Sfb12 : IGame
             toSun,
             new Binding("light_dir_view", Vec4.FromVec3(toView.MulDir(Sun).Normalize(), 0)),
         ];
-        Gfx.Draw(shaders[Pass.Geometry], things.Indices.Count, [.. thingsBuffers, .. seen], Solid);
+        Gfx.Draw(drawThings, things.Indices.Count, [.. thingsBuffers, .. seen], Solid);
         List<Binding> material =
         [
             new Binding("albedo", checkerTexture),
             new Binding("normalmap", bumpsTexture),
             new Binding("model", hero.Pose),
         ];
-        Gfx.Draw(shaders[Pass.HeroGeometry], hero.Count, [.. hero.Buffers, .. material, .. seen], Solid);
+        Gfx.Draw(drawHero, hero.Count, [.. hero.Buffers, .. material, .. seen], Solid);
         Gfx.EndPass();
 
         var scenePosition = new Binding("gpos", position);
-        Fill(a, Pass.Ssao, screen,
+        ssao.Draw(a,
         [
             new Binding("scene", color),
             new Binding("gnormal", normal),
             scenePosition,
             new Binding("params", new Vec4(proj.M00, proj.M11, 0, 0)),
         ]);
-        Fill(b, Pass.Fog, screen, [new Binding("scene", a), scenePosition]);
+        fog.Draw(b, [new Binding("scene", a), scenePosition]);
 
         // Bloom: what is bright is blurred and added again
-        Fill(blurred, Pass.Bright, screen, [new Binding("scene", b)]);
-        Fill(halfBlurred, Pass.BlurX, screen, [new Binding("scene", blurred)]);
-        Fill(blurred, Pass.BlurY, screen, [new Binding("scene", halfBlurred)]);
-        Fill(a, Pass.Combine, screen, [new Binding("scene", b), new Binding("bloom", blurred)]);
-        Fill(b, Pass.Outline, screen, [new Binding("scene", a), new Binding("gnormal", normal), scenePosition]);
+        bright.Draw(blurred, [new Binding("scene", b)]);
+        blurX.Draw(halfBlurred, [new Binding("scene", blurred)]);
+        blurY.Draw(blurred, [new Binding("scene", halfBlurred)]);
+        combine.Draw(a, [new Binding("scene", b), new Binding("bloom", blurred)]);
+        outline.Draw(b, [new Binding("scene", a), new Binding("gnormal", normal), scenePosition]);
 
-        if (water)
+        if (hasWater)
         {
-            Fill(a, Pass.Water, screen,
+            water.Draw(a,
             [
                 new Binding("scene", b),
                 scenePosition,
@@ -268,18 +226,18 @@ class Sfb12 : IGame
                 new Binding("params", new Vec4(time, WaterY, proj.M00, proj.M11)),
             ]);
         }
-        else Fill(a, Pass.Present, screen, [new Binding("scene", b)]);
+        else copy.Draw(a, [new Binding("scene", b)]);
 
         // Depth of field: the farther something is from the distance in focus, the more of the blurred picture it gets
-        Fill(halfBlurred, Pass.BlurX, screen, [new Binding("scene", a)]);
-        Fill(blurred, Pass.BlurY, screen, [new Binding("scene", halfBlurred)]);
-        Fill(b, Pass.Dof, screen, [new Binding("scene", a), new Binding("blurred", blurred), scenePosition]);
+        blurX.Draw(halfBlurred, [new Binding("scene", a)]);
+        blurY.Draw(blurred, [new Binding("scene", halfBlurred)]);
+        dof.Draw(b, [new Binding("scene", a), new Binding("blurred", blurred), scenePosition]);
 
         var picture = b;
         var free = a;
         if (lastViewProj is { } last && last != viewProj)
         {
-            Fill(a, Pass.Motion, screen, [new Binding("scene", b), scenePosition, .. RowBindings("r", last * toWorld)]);
+            motion.Draw(a, [new Binding("scene", b), scenePosition, .. RowBindings("r", last * toWorld)]);
             picture = a;
             free = b;
         }
@@ -293,11 +251,10 @@ class Sfb12 : IGame
             _ => picture,
         };
         // The second number is how wide the color fringes are
-        Fill(free, Pass.Screen, screen, [new Binding("scene", shown), new Binding("params", new Vec4(mode, 0.004f, 0, 0))]);
+        effect.Draw(free, [new Binding("scene", shown), new Binding("params", new Vec4(mode, 0.004f, 0, 0))]);
         // How much grain there is, how much the table changes the colors, and the gamma
-        Fill(picture, Pass.Grade, screen,
+        grade.Draw(Gfx.MainTex,
             [new Binding("scene", free), new Binding("lut", lutTexture), new Binding("params", new Vec4(time, 0.025f, 0.65f, 2.2f))]);
-        Fill(Gfx.MainTex, Pass.Present, screenFlipped, [new Binding("scene", picture)]);
     }
 
     // --- Camera ---
@@ -457,31 +414,9 @@ class Sfb12 : IGame
 
     // --- Passes ---
 
-    // False until all of them are read.
-    bool LoadShaders()
-    {
-        shaders = [];
-        foreach (var pass in PassShaders)
-        {
-            if (Assets.Shader(pass.Key, $"data/12_{pass.Vertex}.vs.slang", $"data/12_{pass.Fragment}.fs.slang") is { } shader)
-            {
-                shaders[pass.Pass] = shader;
-            }
-        }
-        return shaders.Count == PassShaders.Count;
-    }
-
     static TextureRef DeclareTexture(string key, int height, List<byte> pixels, GfxWrap wrap) =>
         Gfx.UseTexture(key, pixels.Count / 4 / height, height, GfxPixelFormat.Rgba8, pixels, 1,
             new TextureOptions { Filter = GfxFilter.Linear, Wrap = wrap });
-
-    // Runs the shader of a pass for every pixel of target.
-    void Fill(TextureRef target, Pass pass, BufferRef screen, List<Binding> bindings)
-    {
-        Gfx.BeginPass(new PassOptions { Target = target, ClearColor = Color.Black });
-        Gfx.Draw(shaders[pass], 6, [new Binding("verts", screen), .. bindings], Flat);
-        Gfx.EndPass();
-    }
 
     // The rows of m as four values, name0 to name3.
     static List<Binding> RowBindings(string name, Mat4 m) =>

@@ -45,10 +45,11 @@ struct FSOut {
 };
 
 float3 perturb_normal(float3 N, float3 vpos, float2 uv) {
+  // From a pixel to the one on its right, and to the one above it
   float3 dp1 = ddx(vpos);
-  float3 dp2 = ddy(vpos);
+  float3 dp2 = -ddy(vpos);
   float2 duv1 = ddx(uv);
-  float2 duv2 = ddy(uv);
+  float2 duv2 = -ddy(uv);
   float3 dp2perp = cross(dp2, N);
   float3 dp1perp = cross(N, dp1);
   float3 T = dp2perp * duv1.x + dp1perp * duv2.x;
