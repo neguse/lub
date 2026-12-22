@@ -125,6 +125,8 @@ if dotnet build "$out/refused" -nologo >"$out/refused/errors.txt" 2>&1; then
   echo "tests/tcs/props/refused.cs builds" >&2
   exit 1
 fi
-diff -u <(grep -n '//!$' tests/tcs/props/refused.cs | cut -d: -f1) \
-  <(sed -n 's/.*refused\.cs(\([0-9]*\),[0-9]*): error.*/\1/p' "$out/refused/errors.txt" | sort -nu)
-echo "refused.cs: an error in every marked line and no other"
+for kind in '!error' '?warning'; do
+  diff -u <(grep -n "//[${kind:0:1}]\$" tests/tcs/props/refused.cs | cut -d: -f1) \
+    <(sed -n "s/.*refused\.cs(\([0-9]*\),[0-9]*): ${kind:1}.*/\1/p" "$out/refused/errors.txt" | sort -nu)
+done
+echo "refused.cs: an error or a warning in every marked line and no other"
