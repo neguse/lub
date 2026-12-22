@@ -764,12 +764,11 @@ static bool check_tight_layout(TypeLayoutReflection *tl, const char *name,
   }
 }
 
-// Metal variant of the same rule. Slang lays Metal structs out with a 16-byte
-// float3, so its reflection can't be compared against tight packing. The MSL
-// is rewritten to packed_float3 instead (msl_pack_buffer_structs), which
-// matches tight packing exactly when the struct is tight under std430, so the
-// check computes std430 alignment from the types alone. Returns the std430
-// alignment of `t` through out_align.
+// Metal variant of the same rule. Slang packs buffer elements tightly in MSL
+// (packed_float3), so its layout always agrees with tight packing and doesn't
+// show what the std430 targets make of the same struct. The check computes
+// std430 alignment from the types alone. Returns the std430 alignment of `t`
+// through out_align.
 static bool check_tight_std430(TypeReflection *t, const char *name,
                                size_t *out_align, char *err, size_t errsz) {
   *out_align = 4;
@@ -1396,117 +1395,6 @@ void patch_spirv_storage_image_formats(void *spv, size_t size_bytes,
   }
 }
 
-// Metal: make StructuredBuffer elements pack tightly. Slang emits `float3`
-// members, which MSL aligns and sizes to 16 bytes; every other target reads
-// the same flat float list with a 12-byte float3 (check_tight_std430 has
-// already required the struct to be tight). The packed vector types fix the
-// layout but don't work with matrix operators, so the shader keeps computing
-// on the struct Slang emitted and only the buffer memory changes type: every
-// struct reachable from a `device*` buffer parameter gets a `<name>_packed`
-// twin with packed 3-component vectors that converts to and from the
-// original, and the buffer pointers are retargeted to the twin.
-static void msl_pack_buffer_structs(std::string &msl) {
-  static const std::regex vec3(R"(\b(float|int|uint)3\b)");
-  static const std::regex vec3_ptr(
-      R"(\b(float|int|uint)3(\s+(?:const\s+)?device\s*\*))");
-  static const std::regex buf_ptr(R"(\b(\w+)\s+(?:const\s+)?device\s*\*)");
-  static const std::regex struct_def(R"(\bstruct\s+(\w+)\s*\{([^{}]*)\}\s*;)");
-  static const std::regex ident(R"(\b[A-Za-z_]\w*\b)");
-  static const std::regex member(R"(^\s*(.*\S)\s+([A-Za-z_]\w*)\s*$)");
-  static const std::regex array_type(R"(^array<.*,\s*int\((\d+)\)\s*>$)");
-
-  // StructuredBuffer<float3> and friends: the element itself is the vector.
-  msl = std::regex_replace(msl, vec3_ptr, "packed_$013$2");
-
-  struct Def {
-    std::string name, body;
-    size_t end;
-  };
-  std::vector<Def> defs;
-  for (std::sregex_iterator it(msl.begin(), msl.end(), struct_def), end;
-       it != end; ++it)
-    defs.push_back({(*it)[1].str(), (*it)[2].str(),
-                    (size_t)(it->position(0) + it->length(0))});
-
-  std::set<std::string> packed;
-  std::vector<std::string> work;
-  for (std::sregex_iterator it(msl.begin(), msl.end(), buf_ptr), end; it != end;
-       ++it)
-    work.push_back((*it)[1].str());
-  while (!work.empty()) {
-    std::string name = work.back();
-    work.pop_back();
-    for (const Def &d : defs) {
-      if (d.name != name || !packed.insert(name).second)
-        continue;
-      for (std::sregex_iterator it(d.body.begin(), d.body.end(), ident), end;
-           it != end; ++it)
-        work.push_back(it->str());
-    }
-  }
-  if (packed.empty())
-    return;
-
-  auto packed_type = [&](const std::string &type) {
-    std::string vectors = std::regex_replace(type, vec3, "packed_$013");
-    std::string out;
-    size_t pos = 0;
-    for (std::sregex_iterator it(vectors.begin(), vectors.end(), ident), end;
-         it != end; ++it) {
-      out.append(vectors, pos, (size_t)it->position(0) - pos);
-      out += it->str();
-      if (packed.count(it->str()))
-        out += "_packed";
-      pos = (size_t)(it->position(0) + it->length(0));
-    }
-    out.append(vectors, pos, std::string::npos);
-    return out;
-  };
-
-  // Back to front so earlier offsets stay valid. A twin sits right after its
-  // original, which is after any struct it nests.
-  for (size_t i = defs.size(); i-- > 0;) {
-    const Def &d = defs[i];
-    if (!packed.count(d.name))
-      continue;
-    std::string fields, load, store;
-    size_t pos = 0;
-    while (pos < d.body.size()) {
-      size_t semi = d.body.find(';', pos);
-      if (semi == std::string::npos)
-        break;
-      std::string decl = d.body.substr(pos, semi - pos);
-      pos = semi + 1;
-      std::smatch m;
-      if (!std::regex_match(decl, m, member))
-        continue;
-      std::string type = m[1].str(), name = m[2].str();
-      std::string twin = packed_type(type);
-      fields += "    " + twin + " " + name + ";\n";
-      std::smatch am;
-      if (twin != type && std::regex_match(type, am, array_type)) {
-        std::string loop =
-            "        for (int i = 0; i < " + am[1].str() + "; ++i) ";
-        load += loop + "r." + name + "[i] = " + name + "[i];\n";
-        store += loop + name + "[i] = v." + name + "[i];\n";
-      } else {
-        load += "        r." + name + " = " + name + ";\n";
-        store += "        " + name + " = v." + name + ";\n";
-      }
-    }
-    msl.insert(d.end,
-               "\nstruct " + d.name + "_packed\n{\n" + fields +
-                   "    operator " + d.name + "() const device\n    {\n" +
-                   "        " + d.name + " r;\n" + load +
-                   "        return r;\n    }\n    void operator=(" + d.name +
-                   " v) device\n    {\n" + store + "    }\n};\n");
-  }
-  for (const std::string &name : packed)
-    msl = std::regex_replace(
-        msl, std::regex("\\b" + name + R"((\s+(?:const\s+)?device\s*\*))"),
-        name + "_packed$1");
-}
-
 static void remap_stage_for_sdlgpu(ShaderReflection *stage) {
   for (int i = 0; i < stage->ub_count; ++i) {
     stage->ubs[i].slot = i;
@@ -1803,19 +1691,33 @@ static bool compile_wgsl_stage_native(const char *src, const char *entry,
   return true;
 }
 
-// Compiles one stage for every target but WGSL.
-static bool compile_native_stage(ShaderTargetBackend target,
-                                 SglShaderStage stage, const char *src,
-                                 CompiledStage *out, char *err_buf,
-                                 size_t err_buf_size) {
+// What Slang makes of one stage. The session has to outlive the rest.
+struct LinkedStage {
+  ComPtr<ISession> session;
+  ComPtr<IComponentType> linked;
+  ComPtr<IBlob> code;
+};
+
+// Has Slang compile one stage. `capabilities` is whether Slang works out what
+// every function needs: with it, a function that the stage doesn't have is an
+// error, and the code asks for all that the functions need.
+static bool link_native_stage(ShaderTargetBackend target, SglShaderStage stage,
+                              const std::string &source, bool capabilities,
+                              LinkedStage *out, char *err_buf,
+                              size_t err_buf_size) {
   TargetDesc slang_target = {};
   configure_target(&slang_target, target);
+  slang::CompilerOptionEntry ignore = {
+      slang::CompilerOptionName::IgnoreCapabilities,
+      {slang::CompilerOptionValueKind::Int, !capabilities, 0, nullptr, nullptr},
+  };
   SessionDesc sd = {};
   sd.targets = &slang_target;
   sd.targetCount = 1;
   sd.defaultMatrixLayoutMode = SLANG_MATRIX_LAYOUT_ROW_MAJOR;
-  ComPtr<ISession> session;
-  if (SLANG_FAILED(g_slang.g->createSession(sd, session.writeRef()))) {
+  sd.compilerOptionEntries = &ignore;
+  sd.compilerOptionEntryCount = 1;
+  if (SLANG_FAILED(g_slang.g->createSession(sd, out->session.writeRef()))) {
     if (err_buf && err_buf_size)
       snprintf(err_buf, err_buf_size, "createSession failed");
     return false;
@@ -1825,9 +1727,8 @@ static bool compile_native_stage(ShaderTargetBackend target,
   std::string name = stage == SGL_STAGE_VERTEX     ? "user_vs"
                      : stage == SGL_STAGE_FRAGMENT ? "user_fs"
                                                    : "user_cs";
-  std::string source = std::string(prelude_for_target(target)) + src;
   ComPtr<IBlob> diag;
-  IModule *modRaw = session->loadModuleFromSourceString(
+  IModule *modRaw = out->session->loadModuleFromSourceString(
       name.c_str(), (name + ".slang").c_str(), source.c_str(), diag.writeRef());
   if (!modRaw) {
     copy_diag(diag.get(), err_buf, err_buf_size);
@@ -1847,23 +1748,41 @@ static bool compile_native_stage(ShaderTargetBackend target,
 
   IComponentType *components[] = {module.get(), ep.get()};
   ComPtr<IComponentType> composite;
-  if (SLANG_FAILED(session->createCompositeComponentType(
-          components, 2, composite.writeRef(), diag.writeRef()))) {
+  if (SLANG_FAILED(out->session->createCompositeComponentType(
+          components, 2, composite.writeRef(), diag.writeRef())) ||
+      SLANG_FAILED(composite->link(out->linked.writeRef(), diag.writeRef())) ||
+      SLANG_FAILED(out->linked->getEntryPointCode(0, 0, out->code.writeRef(),
+                                                  diag.writeRef()))) {
     copy_diag(diag.get(), err_buf, err_buf_size);
     return false;
   }
-  ComPtr<IComponentType> linked;
-  if (SLANG_FAILED(composite->link(linked.writeRef(), diag.writeRef()))) {
-    copy_diag(diag.get(), err_buf, err_buf_size);
+  return true;
+}
+
+// Compiles one stage for every target but WGSL.
+static bool compile_native_stage(ShaderTargetBackend target,
+                                 SglShaderStage stage, const char *src,
+                                 CompiledStage *out, char *err_buf,
+                                 size_t err_buf_size) {
+  std::string source = std::string(prelude_for_target(target)) + src;
+  LinkedStage checked, plain;
+  if (!link_native_stage(target, stage, source, true, &checked, err_buf,
+                         err_buf_size))
     return false;
-  }
-  ComPtr<IBlob> code;
-  if (SLANG_FAILED(
-          linked->getEntryPointCode(0, 0, code.writeRef(), diag.writeRef()))) {
-    copy_diag(diag.get(), err_buf, err_buf_size);
+  // SDL_GPU runs on Vulkan 1.0, which takes SPIR-V 1.0. Slang writes the newest
+  // version that a function needs in any stage: ddx is made for the ray tracing
+  // stages too, and those need 1.4. Without the capabilities Slang keeps to the
+  // version of the profile. The errors they give are out of the way by then.
+  static const uint32_t kSpirv1_0 = 0x00010000;
+  bool too_new =
+      target == SHADER_TARGET_SDLGPU &&
+      ((const uint32_t *)checked.code->getBufferPointer())[1] > kSpirv1_0;
+  if (too_new && !link_native_stage(target, stage, source, false, &plain,
+                                    err_buf, err_buf_size))
     return false;
-  }
-  ProgramLayout *layout = linked->getLayout(0, diag.writeRef());
+  const LinkedStage &made = too_new ? plain : checked;
+  ComPtr<IBlob> diag;
+  ProgramLayout *layout = made.linked->getLayout(0, diag.writeRef());
   if (!layout) {
     copy_diag(diag.get(), err_buf, err_buf_size);
     return false;
@@ -1877,15 +1796,13 @@ static bool compile_native_stage(ShaderTargetBackend target,
       out->refl.workgroup[i] = (int)sizes[i];
   }
   ComPtr<slang::IMetadata> md;
-  linked->getEntryPointMetadata(0, 0, md.writeRef(), diag.writeRef());
+  made.linked->getEntryPointMetadata(0, 0, md.writeRef(), diag.writeRef());
   if (!fill_global_reflection(layout, &out->refl, stage, target, md.get(),
                               err_buf, err_buf_size))
     return false;
 
-  out->code.assign((const char *)code->getBufferPointer(),
-                   code->getBufferSize());
-  if (target == SHADER_TARGET_METAL)
-    msl_pack_buffer_structs(out->code);
+  out->code.assign((const char *)made.code->getBufferPointer(),
+                   made.code->getBufferSize());
   return true;
 }
 
@@ -2091,7 +2008,7 @@ bool stex_slot_exists(const ShaderReflection *refl, SglShaderStage stage,
 
 // ---------------------------------------------------------------------------
 // clang-format off
-// Reflection schema reference (Slang release v2026.8.1+):
+// Reflection schema reference:
 //
 // Top-level object from ProgramLayout::toJsonObject():
 // {
@@ -2839,34 +2756,7 @@ static int remap_wgsl_groups(std::string &s) {
   return count;
 }
 
-// WebGPU core only has write-only storage textures. Slang emits read_write
-// for RWTexture2D; downgrade it to match the backend's writeonly
-// bind-group layout entry.
-static void downgrade_wgsl_storage_textures(std::string &s) {
-  static const char kPrefix[] = "texture_storage_";
-  size_t pos = 0;
-  while ((pos = s.find(kPrefix, pos)) != std::string::npos) {
-    size_t start = pos++;
-    size_t w0 = start + strlen(kPrefix);
-    size_t w1 = w0;
-    while (w1 < s.size() && wgsl_is_word(s[w1]))
-      w1++;
-    if (w1 == w0 || w1 >= s.size() || s[w1] != '<')
-      continue;
-    size_t comma = s.find(',', w1 + 1);
-    if (comma == std::string::npos || comma == w1 + 1)
-      continue;
-    size_t p = wgsl_skip_space(s, comma + 1);
-    if (s.compare(p, strlen("read_write>"), "read_write>") != 0)
-      continue;
-    size_t end = p + strlen("read_write>");
-    std::string rep = s.substr(start, comma - start) + ", write>";
-    s.replace(start, end - start, rep);
-    pos = start + rep.size();
-  }
-}
-
-// Bind groups and storage access the backend expects, from Slang's raw WGSL.
+// Bind groups the backend expects, from Slang's raw WGSL.
 static void finish_raw_wgsl(std::string &wgsl, const std::string &refl_json) {
   int remapped = remap_wgsl_groups(wgsl);
   json j = json::parse(refl_json, nullptr, false);
@@ -2881,14 +2771,33 @@ static void finish_raw_wgsl(std::string &wgsl, const std::string &refl_json) {
             "shader: WGSL group remap matched %d declarations but reflection "
             "reports %d parameters; group rewrite may have missed a form\n",
             remapped, expected);
-  downgrade_wgsl_storage_textures(wgsl);
 }
+
+// WebGPU core only has write-only storage textures, and the webgpu backend
+// binds them so. An RWTexture2D therefore becomes Slang's own write-only type,
+// and the extension gives that type the `dst[xy] = color` it lacks.
+static const char kWriteOnlyTexture[] = "#define RWTexture2D WTexture2D\n";
+// Behind the source of the shader, where it shifts no line that a message names
+static const char kWriteOnlyTextureStore[] = R"(
+extension<T : ITexelElement, let samples : int, let format : int>
+WTexture2D<T, samples, format> {
+  __subscript(uint2 at) -> T {
+    get {
+      static_assert(false, "WebGPU can only write an RWTexture2D; "
+                           "read it as a texture in a later pass");
+      T none = {};
+      return none;
+    }
+    [nonmutating] set { Store(at, newValue); }
+  }
+}
+)";
 
 bool wgsl_compile_stage(WgslStageCompiler cc, const char *src,
                         SglShaderStage stage, CompiledStage *out, char *err_buf,
                         size_t err_buf_size) {
-  std::string source =
-      std::string(prelude_for_target(SHADER_TARGET_WGSL)) + src;
+  std::string source = std::string(prelude_for_target(SHADER_TARGET_WGSL)) +
+                       kWriteOnlyTexture + src + kWriteOnlyTextureStore;
   std::string refl_json;
   if (!cc(source.c_str(), entry_name(stage), stage, out->code, refl_json,
           err_buf, err_buf_size))

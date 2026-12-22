@@ -1,9 +1,9 @@
 // Buffer layout smoke: StructuredBuffer<T> element structs must have the same
 // layout on every target, so shader_compile rejects a struct whose std430
 // layout differs from tight packing and accepts one that is already aligned.
-// Runs on the SDL_GPU (SPIR-V) target, where std430 applies, and on Apple
-// also on the Metal target, which must give the same verdicts and emit the
-// packed twin struct that makes the MSL layout tight. It also checks that
+// Runs on the SDL_GPU (SPIR-V) target, where std430 applies, and on the Metal
+// target, which must give the same verdicts and declare the elements with the
+// packed vector types that make the MSL layout tight. It also checks that
 // separately declared textures and samplers pair up, and that shapes lub
 // can't bind fail the compile instead of reaching the GPU. The WGSL target
 // (what the web player runs) checks the pairing and the bind groups the
@@ -60,7 +60,7 @@ static void expect(const char *label, const char *members, int should_pass,
             label, refl.storage_bufs[0].elem_stride, stride);
       if (g_target == SHADER_TARGET_METAL && strstr(members, "float3"))
         CHECK(strstr((const char *)vsb.spirv, "packed_float3 pos") != NULL,
-              "%s: MSL lacks the packed twin struct", label);
+              "%s: MSL does not pack float3", label);
     }
   } else {
     CHECK(!ok, "%s: compile should have failed", label);
@@ -161,6 +161,74 @@ static void expect_fs(const char *label, const char *decls, const char *body,
            "  return %s; }\n",
            decls, body);
   expect_graphics(label, kQuadVs, fs, pairs, err_needle);
+}
+
+// Every vector that an MSL buffer holds is packed, also the ones inside of
+// nested structs and arrays, and elements that are vectors themselves.
+static void run_msl_packing(void) {
+  const char *cs =
+      "struct Bone { float3 tip; float w; };\n"
+      "struct Limb { Bone root; Bone rest[2]; float4x4 bind; };\n"
+      "StructuredBuffer<Limb> src;\n"
+      "StructuredBuffer<float3> loose;\n"
+      "RWStructuredBuffer<Limb> dst;\n"
+      "[shader(\"compute\")][numthreads(1, 1, 1)]\n"
+      "void cs_main(uint3 id : SV_DispatchThreadID) {\n"
+      "  Limb l = src[id.x];\n"
+      "  l.rest[1].tip = mul(l.bind, float4(src[id.y].root.tip, 1)).xyz;\n"
+      "  dst[id.x] = l;\n"
+      "  dst[id.x].rest[0].tip.y += loose[id.x].y; }\n";
+  const char *want[] = {"packed_float3 tip", "packed_float3 device*",
+                        "packed_float4, int(4)>"};
+  const char *label = "msl packing";
+  ShaderBlob b = {0};
+  ShaderReflection refl;
+  char err[1024] = {0};
+  int ok = shader_compile_compute(cs, SHADER_TARGET_METAL, &b, &refl, err,
+                                  sizeof(err));
+  if (ok) {
+    const char *msl = (const char *)b.spirv;
+    for (int i = 0; i < 3; i++)
+      CHECK(strstr(msl, want[i]) != NULL, "%s: MSL lacks '%s'", label, want[i]);
+    shader_blob_free(&b);
+  }
+  report(label, ok, NULL, err);
+}
+
+// SDL_GPU runs on Vulkan 1.0, which takes SPIR-V 1.0 only.
+static void expect_spirv_1_0(const char *label, const char *vs,
+                             const char *fs) {
+  ShaderBlob b[2] = {{0}, {0}};
+  ShaderReflection refl;
+  char err[1024] = {0};
+  int ok = shader_compile(vs, fs, SHADER_TARGET_SDLGPU, &b[0], &b[1], &refl,
+                          err, sizeof(err));
+  for (int i = 0; ok && i < 2; i++) {
+    uint32_t version = ((const uint32_t *)b[i].spirv)[1];
+    CHECK(version == 0x00010000, "%s: SPIR-V version %x in stage %d", label,
+          (unsigned)version, i);
+    shader_blob_free(&b[i]);
+  }
+  report(label, ok, NULL, err);
+}
+
+static void run_spirv_version(void) {
+  // Functions that other stages have too, in newer versions of SPIR-V
+  expect_spirv_1_0(
+      "spirv version of derivatives", kQuadVs,
+      "struct FSIn { float2 uv : TEXCOORD0; };\n"
+      "StructuredBuffer<float4> tints;\n"
+      "[shader(\"fragment\")] float4 fs_main(FSIn i)\n"
+      "    : SV_Target {\n"
+      "  return tints[int(i.uv.x)] * (ddx(i.uv.x) + ddy(i.uv.y) +\n"
+      "                               fwidth(i.uv.x)); }\n");
+  // The stage still has to have what it uses
+  expect_graphics("derivative in the vertex stage",
+                  "struct VSOut { float4 pos : SV_Position; };\n"
+                  "[shader(\"vertex\")] VSOut vs_main(uint vid :\n"
+                  "    LUB_VERTEX_ID) {\n"
+                  "  VSOut o; o.pos = ddx(float4(vid, 0, 0, 1)); return o; }\n",
+                  kFs, NULL, "'vertex' stage");
 }
 
 static void run_texture_target(ShaderTargetBackend target) {
@@ -314,6 +382,28 @@ static void run_wgsl_groups(void) {
     shader_blob_free(&csb);
   }
   report("wgsl storage texture", ok, NULL, err);
+
+  ok = shader_compile_compute(
+      "[format(\"rgba16f\")] RWTexture2D<float4> dst;\n"
+      "void put(RWTexture2D<float4> to, uint2 at) { to[at] = 1.0; }\n"
+      "[shader(\"compute\")][numthreads(8, 8, 1)]\n"
+      "void cs_main(uint3 tid : SV_DispatchThreadID) { put(dst, tid.xy); }\n",
+      SHADER_TARGET_WGSL, &csb, &refl, err, sizeof(err));
+  if (ok) {
+    check_wgsl("wgsl storage texture parameter", &csb);
+    shader_blob_free(&csb);
+  }
+  report("wgsl storage texture parameter", ok, NULL, err);
+
+  ok =
+      shader_compile_compute("[format(\"rgba8\")] RWTexture2D<float4> dst;\n"
+                             "[shader(\"compute\")][numthreads(8, 8, 1)]\n"
+                             "void cs_main(uint3 tid : SV_DispatchThreadID) {\n"
+                             "  dst[tid.xy] = dst[tid.xy] * 0.5; }\n",
+                             SHADER_TARGET_WGSL, &csb, &refl, err, sizeof(err));
+  if (ok)
+    shader_blob_free(&csb);
+  report("wgsl storage texture read", ok, "can only write", err);
 }
 
 // Format operand of a SPIR-V storage image.
@@ -369,15 +459,15 @@ static void expect_storage_format(ShaderTargetBackend target, const char *decl,
 static void run_storage_format_target(ShaderTargetBackend target) {
   static const char kFloat4[] = "float4(1, 0, 0, 1)";
   expect_storage_format(target, "RWTexture2D<float4>", kFloat4, SGL_PF_RGBA32F,
-                        1, "rgba32float");
+                        1, "rgba32float, write>");
   expect_storage_format(target, "RWTexture2D<float>", "1.0", SGL_PF_R32F, 3,
-                        "r32float");
+                        "r32float, write>");
   expect_storage_format(target, "[format(\"rgba32f\")] RWTexture2D<float4>",
-                        kFloat4, SGL_PF_RGBA32F, 1, "rgba32float");
+                        kFloat4, SGL_PF_RGBA32F, 1, "rgba32float, write>");
   expect_storage_format(target, "[format(\"rgba16f\")] RWTexture2D<float4>",
-                        kFloat4, SGL_PF_RGBA16F, 2, "rgba16float");
+                        kFloat4, SGL_PF_RGBA16F, 2, "rgba16float, write>");
   expect_storage_format(target, "[format(\"rgba8\")] RWTexture2D<float4>",
-                        kFloat4, SGL_PF_RGBA8, 4, "rgba8unorm");
+                        kFloat4, SGL_PF_RGBA8, 4, "rgba8unorm, write>");
 
   ShaderBlob csb = {0};
   ShaderReflection refl;
@@ -574,6 +664,7 @@ static void run_shared_stage(ShaderTargetBackend target) {
 int main(void) {
   run_target(SHADER_TARGET_SDLGPU);
   run_texture_target(SHADER_TARGET_SDLGPU);
+  run_spirv_version();
   run_texture_target(SHADER_TARGET_WGSL);
   run_wgsl_groups();
   run_storage_format_target(SHADER_TARGET_SDLGPU);
@@ -582,12 +673,11 @@ int main(void) {
   run_ub_limit_target(SHADER_TARGET_WGSL);
   run_shared_stage(SHADER_TARGET_SDLGPU);
   run_shared_stage(SHADER_TARGET_WGSL);
-#ifdef __APPLE__
   run_target(SHADER_TARGET_METAL);
+  run_msl_packing();
   run_texture_target(SHADER_TARGET_METAL);
   run_ub_limit_target(SHADER_TARGET_METAL);
   run_shared_stage(SHADER_TARGET_METAL);
-#endif
   if (g_failures) {
     printf("%d failure(s)\n", g_failures);
     return 1;

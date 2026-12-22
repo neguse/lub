@@ -20,11 +20,8 @@
 //     [[buffer]] / [[texture]] / [[sampler]] indices bound as-is (uniform
 //     blocks and StructuredBuffers share the [[buffer]] index space). Uniform
 //     data is zero-padded to a 16-byte multiple to match MSL struct rounding.
-//     To keep StructuredBuffer elements packed (float3 = 12 bytes) across
-//     backends, shader.cpp rewrites buffer structs to a <name>_packed variant
-//     using packed_float3 and converts on load; direct expressions like
-//     mul(m, verts[i].nrm) without binding V v = verts[i] first fail MSL
-//     compilation.
+//     StructuredBuffer elements are packed (float3 = 12 bytes) as on the other
+//     backends: Slang declares them with packed_float3 and converts on load.
 //   * Binding & resources: uniforms use setVertexBytes / setFragmentBytes
 //     under 4 KB and a transient buffer otherwise. Buffer / texture updates
 //     replace the MTLBuffer / MTLTexture instead of writing in place so

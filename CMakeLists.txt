@@ -96,7 +96,8 @@ target_include_directories(tess2 PUBLIC third_party/libtess2/Include)
 # We use the Slang prebuilt release (slang.h + slang.lib/libslang.so + DLLs).
 # The header tree lives under third_party/slang/include (in-tree). The binary
 # pieces (lib/, on Windows also bin/) are gitignored. Auto-fetch them from
-# GitHub releases when missing so a fresh checkout builds out of the box.
+# GitHub releases when missing or of another version than the headers, so a
+# checkout of any age builds out of the box.
 #
 # emscripten: skip the native prebuilt. shader.cpp delegates Slang
 # compilation to the browser-side slang-wasm bridge via EM_JS.
@@ -105,7 +106,7 @@ target_include_directories(tess2 PUBLIC third_party/libtess2/Include)
 # from the shader cache (src/shader_cache.h), which a player with Slang
 # fills. iOS and Android have no Slang prebuilt, so they are always built
 # this way.
-set(SLANG_VERSION "2026.8.1")
+set(SLANG_VERSION "2026.24.2")
 # The prebuilt lib/ (and bin/ on Windows) is fetched for the target architecture.
 # A cross build points this at its own tree so it does not mix with the host's libraries.
 set(SLANG_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/slang" CACHE PATH "Slang prebuilt lib/ and bin/")
@@ -145,8 +146,14 @@ if(LUB_HAS_SLANG)
     set(_slang_archive_url
       "https://github.com/shader-slang/slang/releases/download/v${SLANG_VERSION}/slang-${SLANG_VERSION}-linux-x86_64.tar.gz")
   endif()
-  if(NOT EXISTS "${_slang_lib_marker}")
-    message(STATUS "Slang prebuilt missing at ${_slang_lib_marker}; downloading ${_slang_archive_url}")
+  # Names the archive that lib/ and bin/ came from, next to the libraries so that a copy or a cache of lib/ keeps it.
+  set(_slang_stamp "${SLANG_ROOT}/lib/slang-prebuilt.txt")
+  set(_slang_installed "")
+  if(EXISTS "${_slang_stamp}")
+    file(READ "${_slang_stamp}" _slang_installed)
+  endif()
+  if(NOT EXISTS "${_slang_lib_marker}" OR NOT _slang_installed STREQUAL _slang_archive_url)
+    message(STATUS "Slang prebuilt of ${_slang_archive_url} is not in ${SLANG_ROOT}; downloading")
     set(_slang_archive "${CMAKE_CURRENT_BINARY_DIR}/_slang_prebuilt.archive")
     set(_slang_extract "${CMAKE_CURRENT_BINARY_DIR}/_slang_prebuilt")
     file(DOWNLOAD "${_slang_archive_url}" "${_slang_archive}" SHOW_PROGRESS STATUS _slang_dl_status)
@@ -156,17 +163,29 @@ if(LUB_HAS_SLANG)
     endif()
     file(REMOVE_RECURSE "${_slang_extract}")
     file(ARCHIVE_EXTRACT INPUT "${_slang_archive}" DESTINATION "${_slang_extract}")
-    file(MAKE_DIRECTORY "${SLANG_ROOT}/lib")
-    file(GLOB _slang_libs "${_slang_extract}/lib/*")
-    file(COPY ${_slang_libs} DESTINATION "${SLANG_ROOT}/lib")
+    file(REMOVE "${_slang_stamp}")
+    set(_slang_dirs lib)
     if(WIN32)
-      file(MAKE_DIRECTORY "${SLANG_ROOT}/bin")
-      file(GLOB _slang_bin_items "${_slang_extract}/bin/*")
-      file(COPY ${_slang_bin_items} DESTINATION "${SLANG_ROOT}/bin")
+      list(APPEND _slang_dirs bin)
     endif()
+    foreach(_slang_dir ${_slang_dirs})
+      file(GLOB _slang_items RELATIVE "${_slang_extract}/${_slang_dir}" "${_slang_extract}/${_slang_dir}/*")
+      foreach(_slang_item ${_slang_items})
+        # A name with the version in it does not replace the one of another version, and scripts/package-release.sh takes all that it finds.
+        string(REPLACE "${SLANG_VERSION}" "*" _slang_any_version "${_slang_item}")
+        if(NOT _slang_any_version STREQUAL _slang_item)
+          file(GLOB _slang_others "${SLANG_ROOT}/${_slang_dir}/${_slang_any_version}")
+          if(_slang_others)
+            file(REMOVE_RECURSE ${_slang_others})
+          endif()
+        endif()
+        file(COPY "${_slang_extract}/${_slang_dir}/${_slang_item}" DESTINATION "${SLANG_ROOT}/${_slang_dir}")
+      endforeach()
+    endforeach()
     if(NOT EXISTS "${_slang_lib_marker}")
       message(FATAL_ERROR "Slang archive did not contain ${_slang_lib_marker}")
     endif()
+    file(WRITE "${_slang_stamp}" "${_slang_archive_url}")
   endif()
 
   # --- DXC (dxcompiler.dll) -------------------------------------------------
