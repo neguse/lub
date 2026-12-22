@@ -36,6 +36,13 @@ class Inference
             body.Wrong(at, $"{body.Show(method.Variables[func])} would stand for a Func; a Func is only called and handed on as a Func");
             return null;
         }
+        for (var i = ofType.Count; i < types.Count; i++)
+            if (!inference.Bounds[i].CanMiss && body.Table().InMaybe(types[i]) is { } inside && body.Contents.IsObject(inside))
+            {
+                var all = types.Skip(ofType.Count).Select(type => body.Show(type)).Join(", ");
+                body.Wrong(at, $"{body.Show(method.Variables[i])} would be {body.Show(types[i])}, and in C# {body.Show(inside)} where it knows that the value is there; write {method.Name}<{all}>( )");
+                return null;
+            }
         return types;
     }
 
@@ -105,12 +112,16 @@ class Inference
         if (!Table().IsOpen(to)) return;
         if (Conversions.TypeOf(Body, operand) is { } type)
         {
-            Lower(type, to);
+            FromValue(operand, type, to);
             return;
         }
         switch (operand.Form)
         {
             case Failed: Lose(to); break;
+            case NullOperand:
+                if (NumberOf(to) is { } number) Bounds[number].CanMiss = true;
+                Miss(operand, to);
+                break;
             case TupleOperand tuple:
                 if (Table().Of(to) is Tuple wanted && wanted.Types.Count == tuple.Elements.Count)
                     for (var i = 0; i < wanted.Types.Count; i++) FromOperand(tuple.Elements[i], wanted.Types[i]);
@@ -126,15 +137,31 @@ class Inference
                     else if (part.Value.Form is Typed spread && Table().InList(spread.Type) is { } from) Lower(from, item);
                 break;
             // They have no type by themselves, so they say nothing.
-            case NullOperand or CharacterOperand or ChoiceOperand or SwitchOperand or NoResult or Typed: Miss(operand, to); break;
+            case CharacterOperand or ChoiceOperand or SwitchOperand or NoResult or Typed: Miss(operand, to); break;
         }
     }
+
+    void FromValue(Operand operand, TypeId type, TypeId to)
+    {
+        if (type != TypeTable.Unknown && operand.Form is Typed value && IsFollowed(value.Code) && NumberOf(to) is { } number) Bounds[number].Lower.Add(type);
+        else Lower(type, to);
+    }
+
+    // Whether C# may know from the code in front of it that the value is there. The type of an object or a string has no ? for C# then.
+    static bool IsFollowed(Expression value) => value switch
+    {
+        Call or CallExternal or CallInterface or CallFunc or LoadItem => false,
+        NewCase x => x.Case == 1,
+        Conditional x => IsFollowed(x.Then) && IsFollowed(x.Else),
+        Sequence x => IsFollowed(x.Then),
+        _ => true,
+    };
 
     // What a lambda gives. C# looks at its type alone, so a [ ] says nothing here.
     void FromResult(Operand operand, TypeId to)
     {
         if (operand.Form is Failed) Lose(to);
-        else if (Conversions.TypeOf(Body, operand) is { } type) Lower(type, to);
+        else if (Conversions.TypeOf(Body, operand) is { } type) FromValue(operand, type, to);
         else Miss(operand, to);
     }
 
@@ -166,6 +193,7 @@ class Inference
         if (NumberOf(to) is { } number)
         {
             Bounds[number].Lower.Add(from);
+            Bounds[number].CanMiss = true;
             return;
         }
         switch (Table().Of(to))
@@ -201,6 +229,7 @@ class Inference
         if (NumberOf(to) is { } number)
         {
             Bounds[number].Exact.Add(from);
+            Bounds[number].CanMiss = true;
             return;
         }
         switch (Table().Of(to))
@@ -338,6 +367,7 @@ class Bounds
     public List<TypeId> Exact = [];
     public List<TypeId> Lower = [];
     public bool IsLost = false;
+    public bool CanMiss = false; // for C# too the type keeps its ?, if it has one
     public Operand? Untyped = null; // an argument that has no type by itself
 
     public bool HasAny() => IsLost || Exact.Count > 0 || Lower.Count > 0;

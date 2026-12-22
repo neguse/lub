@@ -61,6 +61,42 @@ static class Tools
         _ = Listed<int, int>(n, one => [one, 2]);
     }
 }
+//---- a T from which C# may take the ?
+class Bat { public Bat? Next = null; public string? Name = null; }
+record struct Slot(Bat? Bat, int Count);
+static class Tools
+{
+    static Bat? kept = null;
+    static List<T> One<T>(T it) => [it];
+    static List<T> Two<T>(T one, T other) => [one, other];
+    static List<T> Same<T>(List<T> all) => all;
+    static (T One, R Made) Pair<T, R>(T one, Func<T, R> make) => (one, make(one));
+    static T Itself<T>(T it) => it;
+    static int Count<T>(T one, Func<T> other) => 2;
+    static int CountAll<T>(T one, Func<List<T>> others) => 1 + others().Count;
+    static Bat? Find(Bat bat) => bat.Next;
+
+    static void Show(Bat bat, Bat? one, Slot slot, List<int> all, bool isOpen)
+    {
+        _ = One(one); //! T would be Bat?, and in C# Bat where it knows that the value is there; write One<Bat?>( )
+        _ = One(bat.Next); //! One<Bat?>( )
+        _ = One(bat.Name); //! One<string?>( )
+        _ = One(kept); //! One<Bat?>( )
+        _ = One(slot.Bat); //! One<Bat?>( )
+        _ = One(isOpen ? one : bat); //! One<Bat?>( )
+        _ = One(Find(bat) ?? one); //! One<Bat?>( )
+        _ = One(isOpen switch { true => one, false => kept }); //! One<Bat?>( )
+        _ = Two(one, bat); //! Two<Bat?>( )
+        _ = Same([one, bat]); //! Same<Bat?>( )
+        _ = Itself(one); //! Itself<Bat?>( )
+        _ = all.Select(n => one); //! R would be Bat?, and in C# Bat where it knows that the value is there; write Select<int, Bat?>( )
+        _ = Pair(3, n => one); //! Pair<int, Bat?>( )
+        _ = Pair(one, x => 3); //! Pair<Bat?, int>( )
+        _ = Pair(Find(bat), x => x); //! Pair<Bat?, Bat?>( )
+        _ = Count(one, () => null); //! Count<Bat?>( )
+        _ = CountAll(one, () => [null]); //! CountAll<Bat?>( )
+    }
+}
 //---- two sides
 class Bat : IActor { public void Act() { } }
 class Slime : IActor { public void Act() { } }
