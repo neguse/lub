@@ -913,18 +913,18 @@ C# 規格 (`third_party/csharpstandard`) の見出し全部に、TinyC# に入�
 
 | 節 | 印 | TinyC# |
 | --- | --- | --- |
-| 23 Attributes | 一部 | ライブラリの宣言だけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
-| 23.1 General | 一部 | ライブラリの宣言だけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
-| 23.2 Attribute classes | 入らない | 書ける属性は、道具が知っているものだけ |
+| 23 Attributes | 一部 | ライブラリの `[Initial]` だけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
+| 23.1 General | 一部 | ライブラリの `[Initial]` だけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
+| 23.2 Attribute classes | 入らない | 属性の型は作れない |
 | 23.2.1 General | 入らない | 属性の型は作れない |
 | 23.2.2 Attribute usage | 入らない | 属性の型は作れない |
 | 23.2.3 Positional and named parameters | 入らない | 属性の型は作れない |
 | 23.2.4 Attribute parameter types | 入らない | 属性の型は作れない |
-| 23.3 Attribute specification | 一部 | 宣言の前の `[名前(…)]` だけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
-| 23.4 Attribute instances | 一部 | 道具が、読んだファイルから直に読む [18](language.md#18-ライブラリのファイルだけに書けるもの) |
-| 23.4.1 General | 一部 | 道具が、読んだファイルから直に読む [18](language.md#18-ライブラリのファイルだけに書けるもの) |
+| 23.3 Attribute specification | 一部 | ライブラリの、メソッドかクラスの前の `[Initial]` だけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
+| 23.4 Attribute instances | 入らない | プログラムからは読めない |
+| 23.4.1 General | 入らない | プログラムからは読めない |
 | 23.4.2 Compilation of an attribute | 入らない | 属性の型は作れない |
-| 23.4.3 Run-time retrieval of an attribute instance | 入らない | 動いているプログラムからは読めない |
+| 23.4.3 Run-time retrieval of an attribute instance | 入らない | プログラムからは読めない |
 | 23.5 Reserved attributes | 入らない | C# のコンパイラが知っている属性はない |
 | 23.5.1 General | 入らない | どれもない |
 | 23.5.2 The AttributeUsage attribute | 入らない | 属性の型は作れない |
