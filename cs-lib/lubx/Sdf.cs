@@ -1,465 +1,316 @@
-// Sdf of the implementation library lubx.
-// Holds a typed tree (op / params / child references), and Sdf.Mesh flattens it into the C API's flat node array (SdfNodeDesc of Lub.Mesh.SdfMesh).
-using System;
-using System.Collections.Generic;
 using Lub;
 
 namespace Lubx;
 
-/// <summary>Node of an SDF tree.
-/// Params is the per-op number list (same order as SdfNodeDesc), C is the child of a 1-child op, A / B are the children of a 2-child op.
-/// Builder methods always return a new node (immutable).
-/// Subtrees may be shared.
-/// SdfPanel rewrites Params in place.
-/// </summary>
-public class SdfNode
+/// 形を、球や箱の足し引きで作る。
+/// `Sdf` で元になる形を作り、`SdfShape` のメソッドをつないで動かしたり合わせたりして、`Sdf.ToMesh` で mesh にする。
+///
+/// ```
+/// var body = Sdf.Sphere(0.72f).Move(0, -0.42f, 0);
+/// var head = Sdf.Sphere(0.46f).Move(0, 0.48f, 0);
+/// mesh3d.Rebuild(Sdf.ToMesh(body.Smin(head, 0.22f).Paint(0xC05030), 64));
+/// ```
+///
+/// 形はどれも原点を中心に作る。
+/// 大きさは半分の長さ (中心から端まで) で渡す。
+static class Sdf
 {
-    public Lub.Mesh.SdfOp Op;
-    public List<float> Params;
-    public string? Name;
-    public SdfNode? C;
-    public SdfNode? A;
-    public SdfNode? B;
+    /// 球。
+    public static SdfShape Sphere(float r) => Leaf(MeshSdfOp.Sphere, [r]);
 
-    public SdfNode(Lub.Mesh.SdfOp op, List<float> parameters)
+    /// 箱。
+    public static SdfShape Box(float hx, float hy, float hz) => Leaf(MeshSdfOp.Box, [hx, hy, hz]);
+
+    /// 縁と角を半径 r で丸めた箱。外の大きさは `Box` と同じ。
+    public static SdfShape RoundBox(float hx, float hy, float hz, float r) =>
+        Leaf(MeshSdfOp.RoundBox, [hx, hy, hz, r]);
+
+    /// 箱の 12 本の辺だけを残した枠。e は棒の太さの半分。
+    public static SdfShape BoxFrame(float hx, float hy, float hz, float e) =>
+        Leaf(MeshSdfOp.BoxFrame, [hx, hy, hz, e]);
+
+    /// 軸ごとに半径の違う球。
+    /// 面の位置は正しいが、離れた所の距離は近い値なので、`Round` や `Onion` の厚さは一様にならない。
+    public static SdfShape Ellipsoid(float rx, float ry, float rz) => Leaf(MeshSdfOp.Ellipsoid, [rx, ry, rz]);
+
+    /// a から b までの、端の丸い棒。
+    public static SdfShape Capsule(Vec3 a, Vec3 b, float r) =>
+        Leaf(MeshSdfOp.Capsule, [a.X, a.Y, a.Z, b.X, b.Y, b.Z, r]);
+
+    /// a から b までの、太さの変わる端の丸い棒。半径は a で ra、b で rb。
+    /// 角、しっぽ、指に使う。端の半径をそろえて折れ線の順に並べると、段のない管になる。
+    public static SdfShape RoundCone(Vec3 a, Vec3 b, float ra, float rb) =>
+        Leaf(MeshSdfOp.RoundCone, [a.X, a.Y, a.Z, b.X, b.Y, b.Z, ra, rb]);
+
+    /// a から b までの、端の平らな棒。
+    public static SdfShape CappedCylinder(Vec3 a, Vec3 b, float r) =>
+        Leaf(MeshSdfOp.CappedCylinder, [a.X, a.Y, a.Z, b.X, b.Y, b.Z, r]);
+
+    /// a から b までの、太さの変わる端の平らな棒。半径は a で ra、b で rb。rb が 0 なら円錐。
+    public static SdfShape CappedCone(Vec3 a, Vec3 b, float ra, float rb) =>
+        Leaf(MeshSdfOp.CappedCone, [a.X, a.Y, a.Z, b.X, b.Y, b.Z, ra, rb]);
+
+    /// Y 軸に沿った円柱の、上と下の縁を半径 e で丸めたもの。h は高さの半分。
+    public static SdfShape RoundedCylinder(float r, float h, float e) => Leaf(MeshSdfOp.RoundedCylinder, [r, h, e]);
+
+    /// XZ 平面に寝た輪。rMajor は輪の半径、rMinor は太さの半径。
+    public static SdfShape Torus(float rMajor, float rMinor) => Leaf(MeshSdfOp.Torus, [rMajor, rMinor]);
+
+    /// XY 平面に立つ、途切れた輪。+Y から左右に angle ラジアンずつ残す (π なら全部)。
+    /// 笑った口は、Z 軸のまわりに π 回して下に向ける。
+    public static SdfShape CappedTorus(float angle, float rMajor, float rMinor) =>
+        Leaf(MeshSdfOp.CappedTorus, [angle, rMajor, rMinor]);
+
+    /// 鎖の輪。XY 平面に立つ輪を、Y に le ずつ伸ばしたもの。
+    public static SdfShape Link(float le, float rMajor, float rMinor) => Leaf(MeshSdfOp.Link, [le, rMajor, rMinor]);
+
+    /// Z 軸に沿った六角柱。h は中心から平らな上の辺まで、depth は奥行きの半分。
+    public static SdfShape HexPrism(float h, float depth) => Leaf(MeshSdfOp.HexPrism, [h, depth]);
+
+    /// Z 軸に沿った、頂点が上の正三角柱。頂点は y = h、底は y = -h / 2、depth は奥行きの半分。
+    /// 離れた所の距離は `Ellipsoid` と同じく近い値。
+    public static SdfShape TriPrism(float h, float depth) => Leaf(MeshSdfOp.TriPrism, [h, depth]);
+
+    /// 正八面体。s は中心から頂点まで。
+    public static SdfShape Octahedron(float s) => Leaf(MeshSdfOp.Octahedron, [s]);
+
+    /// 四角錐。底は y = 0 にあり、辺の半分が w、頂点は (0, h, 0)。
+    public static SdfShape Pyramid(float w, float h) => Leaf(MeshSdfOp.Pyramid, [w, h]);
+
+    /// 半径 r の球の、y = h より上だけ。
+    public static SdfShape CutSphere(float r, float h) => Leaf(MeshSdfOp.CutSphere, [r, h]);
+
+    /// 半径 r の球の、+Y から angle ラジアンまでの部分。頂点が原点にあり、底が球の面の円錐。
+    public static SdfShape SolidAngle(float angle, float r) => Leaf(MeshSdfOp.SolidAngle, [angle, r]);
+
+    /// XZ 平面のひし形を Y に厚くしたもの。la と lb は x と z の対角線の半分、h は厚さの半分、r は角の丸み。
+    public static SdfShape Rhombus(float la, float lb, float h, float r) => Leaf(MeshSdfOp.Rhombus, [la, lb, h, r]);
+
+    /// a と b でとがり、真ん中の半径が w のレンズ。葉、花びら、目に使う。
+    public static SdfShape Vesica(Vec3 a, Vec3 b, float w) =>
+        Leaf(MeshSdfOp.Vesica, [a.X, a.Y, a.Z, b.X, b.Y, b.Z, w]);
+
+    static SdfShape Leaf(MeshSdfOp op, List<float> numbers) => new SdfShape { Op = op, Params = numbers };
+
+    /// 形を mesh にする。
+    /// n は、一番長い辺を何目に切るか。大きいほど細かく、遅い。
+    /// `Bone` を付けた形なら、骨の重みも作る。skinK は、骨の境目の重みを混ぜる幅。
+    public static MeshData ToMesh(SdfShape shape, int n, float skinK = 0.1f)
     {
-        this.Op = op;
-        this.Params = parameters;
+        List<SdfNode> nodes = [];
+        var root = Flatten(shape, nodes);
+        return Mesh.SdfMesh(nodes, root, n, skinK);
     }
 
-    static SdfNode Unary(Lub.Mesh.SdfOp op, List<float> parameters, SdfNode c)
+    // Adds the children before their parent, and gives the place of the shape in the list.
+    static int Flatten(SdfShape shape, List<SdfNode> nodes)
     {
-        var n = new SdfNode(op, parameters);
-        n.C = c;
-        return n;
-    }
-
-    static SdfNode Binary(Lub.Mesh.SdfOp op, List<float> parameters, SdfNode a,
-        SdfNode b)
-    {
-        var n = new SdfNode(op, parameters);
-        n.A = a;
-        n.B = b;
-        return n;
-    }
-
-    public SdfNode Move(float x, float y, float z) =>
-        Unary(Lub.Mesh.SdfOp.Move, new List<float> { x, y, z }, this);
-
-    /// <summary>Rotates by `rad` radians around `axis`.
-    /// </summary>
-    public SdfNode Rotate(Vec3 axis, float rad)
-    {
-        var q = Quat.FromAxisAngle(axis, rad);
-        return Unary(Lub.Mesh.SdfOp.Rotate, new List<float> { q.X, q.Y, q.Z, q.W },
-            this);
-    }
-
-    /// <summary>Uniform scale (`s` &gt; 0).
-    /// </summary>
-    public SdfNode Scale(float s) =>
-        Unary(Lub.Mesh.SdfOp.Scale, new List<float> { s }, this);
-
-    /// <summary>X symmetry (|x| fold).
-    /// </summary>
-    public SdfNode MirrorX() =>
-        Unary(Lub.Mesh.SdfOp.MirrorX, new List<float>(), this);
-
-    /// <summary>Y symmetry (|y| fold).
-    /// </summary>
-    public SdfNode MirrorY() =>
-        Unary(Lub.Mesh.SdfOp.MirrorY, new List<float>(), this);
-
-    /// <summary>Z symmetry (|z| fold).
-    /// </summary>
-    public SdfNode MirrorZ() =>
-        Unary(Lub.Mesh.SdfOp.MirrorZ, new List<float>(), this);
-
-    /// <summary>Cuts open at the origin and stretches by `hx` / `hy` / `hz` along each axis (the gap extends the cross section as is).
-    /// Makes a rounded box from a sphere, a stadium shape from a torus, etc.
-    /// </summary>
-    public SdfNode Elongate(float hx, float hy, float hz) =>
-        Unary(Lub.Mesh.SdfOp.Elongate, new List<float> { hx, hy, hz }, this);
-
-    /// <summary>Twists around the Y axis (`k` radians per unit height).
-    /// The distance is no longer exact (strong twisting roughens the surface).
-    /// </summary>
-    public SdfNode Twist(float k) =>
-        Unary(Lub.Mesh.SdfOp.Twist, new List<float> { k }, this);
-
-    /// <summary>Bends toward +Y along the X axis (`k` radians per unit length).
-    /// The distance is no longer exact (strong bending roughens the surface).
-    /// </summary>
-    public SdfNode Bend(float k) =>
-        Unary(Lub.Mesh.SdfOp.Bend, new List<float> { k }, this);
-
-    /// <summary>Repeats at spacing `sx` / `sy` / `sz`, `nx` / `ny` / `nz` copies on each side of each axis (2n+1 including the one at the origin).
-    /// Axes with spacing 0 are not repeated.
-    /// Size the child to fit within half the spacing (if it sticks out, seams with its neighbors appear).
-    /// </summary>
-    public SdfNode Repeat(float sx, float sy, float sz, int nx, int ny, int nz) =>
-        Unary(Lub.Mesh.SdfOp.Repeat,
-            new List<float> { sx, sy, sz, nx, ny, nz }, this);
-
-    /// <summary>Repeats `n` copies around the Y axis (the first is the child itself on the +X side).
-    /// Place the child on the +X side and size it so it does not stick into the neighboring sectors (360/n degrees).
-    /// Used for petals, gear teeth, rays, etc.
-    /// </summary>
-    public SdfNode PolarRepeat(int n) =>
-        Unary(Lub.Mesh.SdfOp.PolarRepeat, new List<float> { n }, this);
-
-    /// <summary>Solid of revolution (lathe) made by offsetting the child's z = 0 cross section (XY plane) by `o` in X and rotating it around the Y axis.
-    /// Place the cross section on the x &gt;= -o side.
-    /// Makes pots, cups, bottles, donut shapes, etc. from a cross section.
-    /// </summary>
-    public SdfNode Revolve(float o) =>
-        Unary(Lub.Mesh.SdfOp.Revolve, new List<float> { o }, this);
-
-    /// <summary>Extrudes the child's z = 0 cross section (XY plane) in Z with half thickness `h` (edges stay sharp; round them with Round).
-    /// </summary>
-    public SdfNode Extrude(float h) =>
-        Unary(Lub.Mesh.SdfOp.Extrude, new List<float> { h }, this);
-
-    /// <summary>Makes the surface bumpy by at most `amp` with fbm (`octaves` layers of value noise, 1 to 8).
-    /// `freq` is the fineness of the first layer (waves per unit length), and changing `seed` changes the pattern.
-    /// Rocks, clouds, trunks, etc.
-    /// The distance is no longer exact (making amp large relative to freq roughens the surface).
-    /// </summary>
-    public SdfNode Displace(float amp, float freq, int octaves, int seed) =>
-        Unary(Lub.Mesh.SdfOp.Displace,
-            new List<float> { amp, freq, octaves, seed }, this);
-
-    /// <summary>Inflates the surface outward by `r` and rounds the corners (carves inward if negative).
-    /// </summary>
-    public SdfNode Round(float r) =>
-        Unary(Lub.Mesh.SdfOp.Round, new List<float> { r }, this);
-
-    /// <summary>Turns the surface into a shell of thickness `t` (hollow inside, visible when cut with Subtract etc.).
-    /// </summary>
-    public SdfNode Onion(float t) =>
-        Unary(Lub.Mesh.SdfOp.Onion, new List<float> { t }, this);
-
-    /// <summary>Gives the subtree a material (albedo + metallic/roughness).
-    /// The innermost paint wins.
-    /// `rgb` is 0xRRGGBB (metallic defaults to 0.0, roughness to 0.8).
-    /// With smin/ssub the materials blend with the same blend as the distance, and the cut surfaces of subtract/ssub show the cutter's material.
-    /// </summary>
-    public SdfNode Paint(int rgb, float? metallic = null,
-        float? roughness = null) =>
-        Unary(Lub.Mesh.SdfOp.Paint, new List<float>
-        {
-            ((rgb >> 16) & 0xFF) / 255.0f,
-            ((rgb >> 8) & 0xFF) / 255.0f,
-            (rgb & 0xFF) / 255.0f,
-            metallic ?? 0.0f,
-            roughness ?? 0.8f,
-        }, this);
-
-    public SdfNode Union(SdfNode b) =>
-        Binary(Lub.Mesh.SdfOp.Union, new List<float>(), this, b);
-
-    /// <summary>smooth union.
-    /// `k` is the blend width.
-    /// </summary>
-    public SdfNode Smin(SdfNode b, float k) =>
-        Binary(Lub.Mesh.SdfOp.Smin, new List<float> { k }, this, b);
-
-    /// <summary>Carves out `b`.
-    /// </summary>
-    public SdfNode Subtract(SdfNode b) =>
-        Binary(Lub.Mesh.SdfOp.Subtract, new List<float>(), this, b);
-
-    /// <summary>smooth subtraction.
-    /// `k` is the edge rounding width.
-    /// </summary>
-    public SdfNode Ssub(SdfNode b, float k) =>
-        Binary(Lub.Mesh.SdfOp.Ssub, new List<float> { k }, this, b);
-
-    public SdfNode Intersect(SdfNode b) =>
-        Binary(Lub.Mesh.SdfOp.Intersect, new List<float>(), this, b);
-
-    /// <summary>smooth intersection.
-    /// `k` is the edge rounding width.
-    /// </summary>
-    public SdfNode Smax(SdfNode b, float k) =>
-        Binary(Lub.Mesh.SdfOp.Smax, new List<float> { k }, this, b);
-
-    /// <summary>Turns the seam of the union into a 45-degree chamfer of width `r` (opUnionChamfer of hg_sdf).
-    /// </summary>
-    public SdfNode UnionChamfer(SdfNode b, float r) =>
-        Binary(Lub.Mesh.SdfOp.UnionChamfer, new List<float> { r }, this, b);
-
-    /// <summary>Chamfers the corners of the intersection with width `r`.
-    /// </summary>
-    public SdfNode IntersectChamfer(SdfNode b, float r) =>
-        Binary(Lub.Mesh.SdfOp.IntersectChamfer, new List<float> { r }, this, b);
-
-    /// <summary>Chamfers the edge left by carving out `b` with width `r`.
-    /// </summary>
-    public SdfNode SubtractChamfer(SdfNode b, float r) =>
-        Binary(Lub.Mesh.SdfOp.SubtractChamfer, new List<float> { r }, this, b);
-
-    /// <summary>Turns the seam of the union into a staircase of `n` steps with width `r`.
-    /// </summary>
-    public SdfNode UnionStairs(SdfNode b, float r, int n) =>
-        Binary(Lub.Mesh.SdfOp.UnionStairs, new List<float> { r, n }, this, b);
-
-    /// <summary>Carves a groove of depth `ra` and half-width `rb` into itself along the surface of `b`.
-    /// </summary>
-    public SdfNode Groove(SdfNode b, float ra, float rb) =>
-        Binary(Lub.Mesh.SdfOp.Groove, new List<float> { ra, rb }, this, b);
-
-    /// <summary>Raises a band of height `ra` and half-width `rb` from itself along the surface of `b` (the inverse of Groove).
-    /// </summary>
-    public SdfNode Tongue(SdfNode b, float ra, float rb) =>
-        Binary(Lub.Mesh.SdfOp.Tongue, new List<float> { ra, rb }, this, b);
-
-    /// <summary>Pipe of radius `r` along the line where its own surface and the surface of `b` intersect.
-    /// </summary>
-    public SdfNode Pipe(SdfNode b, float r) =>
-        Binary(Lub.Mesh.SdfOp.Pipe, new List<float> { r }, this, b);
-
-    /// <summary>Engraves a V-shaped groove of depth `r` into itself along the surface of `b`.
-    /// </summary>
-    public SdfNode Engrave(SdfNode b, float r) =>
-        Binary(Lub.Mesh.SdfOp.Engrave, new List<float> { r }, this, b);
-
-    /// <summary>Parts contained in only one of the two (the union with the overlap carved out).
-    /// </summary>
-    public SdfNode Xor(SdfNode b) =>
-        Binary(Lub.Mesh.SdfOp.Xor, new List<float>(), this, b);
-
-    /// <summary>Declares the subtree as a skinning part.
-    /// `pivot` is the joint position (model space).
-    /// When meshing, weights are baked from the per-vertex distance to each part.
-    /// Inside mirror_x the weights apply to both sides but the pivot is on one side, so place bones that move outside the mirror, one by one.
-    /// </summary>
-    public SdfNode Bone(string name, Vec3 pivot)
-    {
-        var n = Unary(Lub.Mesh.SdfOp.Bone,
-            new List<float> { pivot.X, pivot.Y, pivot.Z }, this);
-        n.Name = name;
-        return n;
-    }
-}
-
-/// <summary>Builder for SDF modeling.
-/// Create primitives, transform and combine them with `SdfNode` method chains, and mesh them with `Sdf.Mesh`:
-/// <code>
-/// var body = Sdf.Sphere(0.72).Move(0, -0.42, 0);
-/// var head = Sdf.Sphere(0.46).Move(0, 0.48, 0);
-/// var mesh = Sdf.Mesh(body.Smin(head, 0.22), 64);
-/// </code></summary>
-public static class Sdf
-{
-    public static SdfNode Sphere(float r) =>
-        new SdfNode(Lub.Mesh.SdfOp.Sphere, new List<float> { r });
-
-    /// <summary>Box with half extents.
-    /// </summary>
-    public static SdfNode Box(float hx, float hy, float hz) =>
-        new SdfNode(Lub.Mesh.SdfOp.Box, new List<float> { hx, hy, hz });
-
-    /// <summary>Capsule of radius `r` with the segment `a`-`b` as its axis.
-    /// </summary>
-    public static SdfNode Capsule(Vec3 a, Vec3 b, float r) =>
-        new SdfNode(Lub.Mesh.SdfOp.Capsule,
-            new List<float> { a.X, a.Y, a.Z, b.X, b.Y, b.Z, r });
-
-    /// <summary>Capsule with the segment `a`-`b` as its axis whose radius changes linearly from `ra` at `a` to `rb` at `b` (convex hull of 2 spheres).
-    /// Used for tapering horns, tails, fingers, etc.
-    /// Lining them up along a polyline with matching end radii gives a smooth tube with no steps at the joints.
-    /// </summary>
-    public static SdfNode RoundCone(Vec3 a, Vec3 b, float ra, float rb) =>
-        new SdfNode(Lub.Mesh.SdfOp.RoundCone,
-            new List<float> { a.X, a.Y, a.Z, b.X, b.Y, b.Z, ra, rb });
-
-    /// <summary>Torus lying in the XZ plane.
-    /// </summary>
-    public static SdfNode Torus(float rMajor, float rMinor) =>
-        new SdfNode(Lub.Mesh.SdfOp.Torus, new List<float> { rMajor, rMinor });
-
-    /// <summary>Box with half extents whose edges and corners are rounded with radius `r` (the outer shape stays at half extents; `r` is between 0 and half extents).
-    /// </summary>
-    public static SdfNode RoundBox(float hx, float hy, float hz, float r) =>
-        new SdfNode(Lub.Mesh.SdfOp.RoundBox, new List<float> { hx, hy, hz, r });
-
-    /// <summary>Frame that keeps only the 12 edges of a box with half extents, as square bars of thickness (half-width) `e`.
-    /// </summary>
-    public static SdfNode BoxFrame(float hx, float hy, float hz, float e) =>
-        new SdfNode(Lub.Mesh.SdfOp.BoxFrame, new List<float> { hx, hy, hz, e });
-
-    /// <summary>Ellipsoid with radii `rx` / `ry` / `rz` along each axis.
-    /// The distance is approximate (the surface position is exact).
-    /// </summary>
-    public static SdfNode Ellipsoid(float rx, float ry, float rz) =>
-        new SdfNode(Lub.Mesh.SdfOp.Ellipsoid, new List<float> { rx, ry, rz });
-
-    /// <summary>Flat-ended cylinder of radius `r` with the segment `a`-`b` as its axis.
-    /// </summary>
-    public static SdfNode CappedCylinder(Vec3 a, Vec3 b, float r) =>
-        new SdfNode(Lub.Mesh.SdfOp.CappedCylinder,
-            new List<float> { a.X, a.Y, a.Z, b.X, b.Y, b.Z, r });
-
-    /// <summary>Flat-ended truncated cone with the segment `a`-`b` as its axis whose radius changes from `ra` at `a` to `rb` at `b` (a cone when `rb` = 0).
-    /// </summary>
-    public static SdfNode CappedCone(Vec3 a, Vec3 b, float ra, float rb) =>
-        new SdfNode(Lub.Mesh.SdfOp.CappedCone,
-            new List<float> { a.X, a.Y, a.Z, b.X, b.Y, b.Z, ra, rb });
-
-    /// <summary>Cylinder along the Y axis with radius `r` and half height `h`, with its top and bottom rims rounded with radius `e` (the outer shape stays r and h).
-    /// </summary>
-    public static SdfNode RoundedCylinder(float r, float h, float e) =>
-        new SdfNode(Lub.Mesh.SdfOp.RoundedCylinder, new List<float> { r, h, e });
-
-    /// <summary>Arc of a torus in the XY plane (facing front).
-    /// Opens `angle` radians to each side around +Y (π for the full circle).
-    /// For a smiling mouth etc., rotate it by π around the Z axis to face downward.
-    /// </summary>
-    public static SdfNode CappedTorus(float angle, float rMajor, float rMinor) =>
-        new SdfNode(Lub.Mesh.SdfOp.CappedTorus,
-            new List<float> { angle, rMajor, rMinor });
-
-    /// <summary>Chain link: a ring in the XY plane (centerline radius `rMajor`, thickness `rMinor`) stretched by `le` in the Y direction.
-    /// </summary>
-    public static SdfNode Link(float le, float rMajor, float rMinor) =>
-        new SdfNode(Lub.Mesh.SdfOp.Link, new List<float> { le, rMajor, rMinor });
-
-    /// <summary>Hexagonal prism along the Z axis.
-    /// `h` is the distance from the center to the flat top and bottom edges, `depth` is half the depth.
-    /// </summary>
-    public static SdfNode HexPrism(float h, float depth) =>
-        new SdfNode(Lub.Mesh.SdfOp.HexPrism, new List<float> { h, depth });
-
-    /// <summary>Equilateral triangular prism along the Z axis (apex up).
-    /// The base is at y = -h/2, the apex at y = h, and `depth` is half the depth.
-    /// The distance is approximate (the surface position is exact).
-    /// </summary>
-    public static SdfNode TriPrism(float h, float depth) =>
-        new SdfNode(Lub.Mesh.SdfOp.TriPrism, new List<float> { h, depth });
-
-    /// <summary>Regular octahedron with distance `s` from the center to each of its 6 vertices.
-    /// </summary>
-    public static SdfNode Octahedron(float s) =>
-        new SdfNode(Lub.Mesh.SdfOp.Octahedron, new List<float> { s });
-
-    /// <summary>Square pyramid: the base is a square of half-width `w` at y = 0, and the apex is at (0, `h`, 0).
-    /// </summary>
-    public static SdfNode Pyramid(float w, float h) =>
-        new SdfNode(Lub.Mesh.SdfOp.Pyramid, new List<float> { w, h });
-
-    /// <summary>The part of a sphere of radius `r` above the plane y = `h` (-r &lt; h &lt; r).
-    /// </summary>
-    public static SdfNode CutSphere(float r, float h) =>
-        new SdfNode(Lub.Mesh.SdfOp.CutSphere, new List<float> { r, h });
-
-    /// <summary>The sector of a sphere of radius `r` within `angle` radians of the +Y axis (a cone with its apex at the origin, capped by the sphere).
-    /// </summary>
-    public static SdfNode SolidAngle(float angle, float r) =>
-        new SdfNode(Lub.Mesh.SdfOp.SolidAngle, new List<float> { angle, r });
-
-    /// <summary>Rhombus in the XZ plane (half-diagonals `la` in x and `lb` in z) with corners rounded by radius `r`, extruded in Y with half thickness `h`.
-    /// </summary>
-    public static SdfNode Rhombus(float la, float lb, float h, float r) =>
-        new SdfNode(Lub.Mesh.SdfOp.Rhombus, new List<float> { la, lb, h, r });
-
-    /// <summary>Lens with `a` and `b` as its pointed ends and radius `w` at the middle (2 arcs revolved around the axis).
-    /// Used for leaves, petals, eyes, etc.
-    /// </summary>
-    public static SdfNode Vesica(Vec3 a, Vec3 b, float w) =>
-        new SdfNode(Lub.Mesh.SdfOp.Vesica,
-            new List<float> { a.X, a.Y, a.Z, b.X, b.Y, b.Z, w });
-
-    /// <summary>Display name of the op (for SdfPanel labels).
-    /// </summary>
-    public static string OpName(Lub.Mesh.SdfOp op)
-    {
-        switch (op)
-        {
-            case Lub.Mesh.SdfOp.Sphere: return "sphere";
-            case Lub.Mesh.SdfOp.Box: return "box";
-            case Lub.Mesh.SdfOp.Capsule: return "capsule";
-            case Lub.Mesh.SdfOp.Torus: return "torus";
-            case Lub.Mesh.SdfOp.RoundCone: return "round_cone";
-            case Lub.Mesh.SdfOp.RoundBox: return "round_box";
-            case Lub.Mesh.SdfOp.BoxFrame: return "box_frame";
-            case Lub.Mesh.SdfOp.Ellipsoid: return "ellipsoid";
-            case Lub.Mesh.SdfOp.CappedCylinder: return "capped_cylinder";
-            case Lub.Mesh.SdfOp.CappedCone: return "capped_cone";
-            case Lub.Mesh.SdfOp.RoundedCylinder: return "rounded_cylinder";
-            case Lub.Mesh.SdfOp.CappedTorus: return "capped_torus";
-            case Lub.Mesh.SdfOp.Link: return "link";
-            case Lub.Mesh.SdfOp.HexPrism: return "hex_prism";
-            case Lub.Mesh.SdfOp.TriPrism: return "tri_prism";
-            case Lub.Mesh.SdfOp.Octahedron: return "octahedron";
-            case Lub.Mesh.SdfOp.Pyramid: return "pyramid";
-            case Lub.Mesh.SdfOp.CutSphere: return "cut_sphere";
-            case Lub.Mesh.SdfOp.SolidAngle: return "solid_angle";
-            case Lub.Mesh.SdfOp.Rhombus: return "rhombus";
-            case Lub.Mesh.SdfOp.Vesica: return "vesica";
-            case Lub.Mesh.SdfOp.Move: return "move";
-            case Lub.Mesh.SdfOp.Rotate: return "rotate";
-            case Lub.Mesh.SdfOp.Scale: return "scale";
-            case Lub.Mesh.SdfOp.MirrorX: return "mirror_x";
-            case Lub.Mesh.SdfOp.MirrorY: return "mirror_y";
-            case Lub.Mesh.SdfOp.MirrorZ: return "mirror_z";
-            case Lub.Mesh.SdfOp.Elongate: return "elongate";
-            case Lub.Mesh.SdfOp.Twist: return "twist";
-            case Lub.Mesh.SdfOp.Bend: return "bend";
-            case Lub.Mesh.SdfOp.Repeat: return "repeat";
-            case Lub.Mesh.SdfOp.PolarRepeat: return "polar_repeat";
-            case Lub.Mesh.SdfOp.Revolve: return "revolve";
-            case Lub.Mesh.SdfOp.Extrude: return "extrude";
-            case Lub.Mesh.SdfOp.Displace: return "displace";
-            case Lub.Mesh.SdfOp.Round: return "round";
-            case Lub.Mesh.SdfOp.Onion: return "onion";
-            case Lub.Mesh.SdfOp.Paint: return "paint";
-            case Lub.Mesh.SdfOp.Bone: return "bone";
-            case Lub.Mesh.SdfOp.Union: return "union";
-            case Lub.Mesh.SdfOp.Smin: return "smin";
-            case Lub.Mesh.SdfOp.Subtract: return "subtract";
-            case Lub.Mesh.SdfOp.Ssub: return "ssub";
-            case Lub.Mesh.SdfOp.Intersect: return "intersect";
-            case Lub.Mesh.SdfOp.Smax: return "smax";
-            case Lub.Mesh.SdfOp.Xor: return "xor";
-            case Lub.Mesh.SdfOp.UnionChamfer: return "union_chamfer";
-            case Lub.Mesh.SdfOp.IntersectChamfer: return "intersect_chamfer";
-            case Lub.Mesh.SdfOp.SubtractChamfer: return "subtract_chamfer";
-            case Lub.Mesh.SdfOp.UnionStairs: return "union_stairs";
-            case Lub.Mesh.SdfOp.Groove: return "groove";
-            case Lub.Mesh.SdfOp.Tongue: return "tongue";
-            case Lub.Mesh.SdfOp.Pipe: return "pipe";
-            case Lub.Mesh.SdfOp.Engrave: return "engrave";
-            default: return "unknown";
-        }
-    }
-
-    // Flatten the tree into a flat array in post-order and return the index of that node.
-    static int Flatten(SdfNode node, List<SdfNodeDesc> nodes)
-    {
-        var d = new SdfNodeDesc();
-        d.Op = node.Op;
-        d.Params = node.Params;
-        if (node.Name != null)
-            d.Name = node.Name;
-        if (node.C != null)
-            d.A = Flatten(node.C, nodes);
-        if (node.A != null)
-            d.A = Flatten(node.A, nodes);
-        if (node.B != null)
-            d.B = Flatten(node.B, nodes);
-        nodes.Add(d);
+        var a = shape.A is { } first ? Flatten(first, nodes) : -1;
+        var b = shape.B is { } second ? Flatten(second, nodes) : -1;
+        nodes.Add(new SdfNode(shape.Op, a, b, shape.Params, shape.Name));
         return nodes.Count - 1;
     }
 
-    /// <summary>Meshes the tree.
-    /// `n` is the number of cells along the longest axis (bounds are automatic).
-    /// If there are bone nodes, skinning information is baked too (`skinK` = weight blend width).
-    /// </summary>
-    public static MeshData Mesh(SdfNode root, int n, float? skinK = null)
+    /// op の名前。`SdfPanel` に出る。
+    public static string OpName(MeshSdfOp op) => op switch
     {
-        var nodes = new List<SdfNodeDesc>();
-        var r = Flatten(root, nodes);
-        return Lub.Mesh.SdfMesh(nodes, r, n, skinK);
+        MeshSdfOp.Sphere => "sphere",
+        MeshSdfOp.Box => "box",
+        MeshSdfOp.Capsule => "capsule",
+        MeshSdfOp.Torus => "torus",
+        MeshSdfOp.RoundCone => "round_cone",
+        MeshSdfOp.RoundBox => "round_box",
+        MeshSdfOp.BoxFrame => "box_frame",
+        MeshSdfOp.Ellipsoid => "ellipsoid",
+        MeshSdfOp.CappedCylinder => "capped_cylinder",
+        MeshSdfOp.CappedCone => "capped_cone",
+        MeshSdfOp.RoundedCylinder => "rounded_cylinder",
+        MeshSdfOp.CappedTorus => "capped_torus",
+        MeshSdfOp.Link => "link",
+        MeshSdfOp.HexPrism => "hex_prism",
+        MeshSdfOp.TriPrism => "tri_prism",
+        MeshSdfOp.Octahedron => "octahedron",
+        MeshSdfOp.Pyramid => "pyramid",
+        MeshSdfOp.CutSphere => "cut_sphere",
+        MeshSdfOp.SolidAngle => "solid_angle",
+        MeshSdfOp.Rhombus => "rhombus",
+        MeshSdfOp.Vesica => "vesica",
+        MeshSdfOp.Move => "move",
+        MeshSdfOp.Rotate => "rotate",
+        MeshSdfOp.Scale => "scale",
+        MeshSdfOp.MirrorX => "mirror_x",
+        MeshSdfOp.MirrorY => "mirror_y",
+        MeshSdfOp.MirrorZ => "mirror_z",
+        MeshSdfOp.Elongate => "elongate",
+        MeshSdfOp.Twist => "twist",
+        MeshSdfOp.Bend => "bend",
+        MeshSdfOp.Repeat => "repeat",
+        MeshSdfOp.PolarRepeat => "polar_repeat",
+        MeshSdfOp.Revolve => "revolve",
+        MeshSdfOp.Extrude => "extrude",
+        MeshSdfOp.Displace => "displace",
+        MeshSdfOp.Round => "round",
+        MeshSdfOp.Onion => "onion",
+        MeshSdfOp.Paint => "paint",
+        MeshSdfOp.Bone => "bone",
+        MeshSdfOp.Union => "union",
+        MeshSdfOp.Smin => "smin",
+        MeshSdfOp.Subtract => "subtract",
+        MeshSdfOp.Ssub => "ssub",
+        MeshSdfOp.Intersect => "intersect",
+        MeshSdfOp.Smax => "smax",
+        MeshSdfOp.Xor => "xor",
+        MeshSdfOp.UnionChamfer => "union_chamfer",
+        MeshSdfOp.IntersectChamfer => "intersect_chamfer",
+        MeshSdfOp.SubtractChamfer => "subtract_chamfer",
+        MeshSdfOp.UnionStairs => "union_stairs",
+        MeshSdfOp.Groove => "groove",
+        MeshSdfOp.Tongue => "tongue",
+        MeshSdfOp.Pipe => "pipe",
+        MeshSdfOp.Engrave => "engrave",
+    };
+}
+
+/// `Sdf` の形。
+/// メソッドは自分を変えずに、新しい形を返す。1 つの形を何か所で使ってもよい。
+class SdfShape
+{
+    public required MeshSdfOp Op;
+    /// Op の数。並びは `SdfNode` にある。`SdfPanel` はここを書き換える。
+    public required List<float> Params;
+    /// 元になる形。`Sdf` で作ったものには無い。
+    public SdfShape? A = null;
+    /// 2 つを合わせる Op の、もう 1 つの形。
+    public SdfShape? B = null;
+    /// `Bone` の名前。ほかでは空。
+    public string Name = "";
+
+    SdfShape Then(MeshSdfOp op, List<float> numbers) => new SdfShape { Op = op, Params = numbers, A = this };
+
+    SdfShape With(SdfShape b, MeshSdfOp op, List<float> numbers) =>
+        new SdfShape { Op = op, Params = numbers, A = this, B = b };
+
+    /// 動かす。
+    public SdfShape Move(float x, float y, float z) => Then(MeshSdfOp.Move, [x, y, z]);
+
+    /// axis のまわりに rad ラジアン回す。
+    public SdfShape Rotate(Vec3 axis, float rad)
+    {
+        var q = Quat.FromAxisAngle(axis, rad);
+        return Then(MeshSdfOp.Rotate, [q.X, q.Y, q.Z, q.W]);
     }
+
+    /// s 倍の大きさにする。
+    public SdfShape Scale(float s) => Then(MeshSdfOp.Scale, [s]);
+
+    /// x が正の側を、負の側にも映す。
+    public SdfShape MirrorX() => Then(MeshSdfOp.MirrorX, []);
+
+    /// y が正の側を、負の側にも映す。
+    public SdfShape MirrorY() => Then(MeshSdfOp.MirrorY, []);
+
+    /// z が正の側を、負の側にも映す。
+    public SdfShape MirrorZ() => Then(MeshSdfOp.MirrorZ, []);
+
+    /// 原点で切り開いて、軸ごとに両側へ hx、hy、hz ずつ離し、間を切り口の形で埋める。
+    /// 球から角の丸い箱、輪からトラックの形ができる。
+    public SdfShape Elongate(float hx, float hy, float hz) => Then(MeshSdfOp.Elongate, [hx, hy, hz]);
+
+    /// Y 軸のまわりに、高さ 1 ごとに k ラジアンねじる。
+    /// 強くねじると、面が荒れる。
+    public SdfShape Twist(float k) => Then(MeshSdfOp.Twist, [k]);
+
+    /// X 軸に沿って、長さ 1 ごとに k ラジアン、+Y のほうへ曲げる。
+    /// 強く曲げると、面が荒れる。
+    public SdfShape Bend(float k) => Then(MeshSdfOp.Bend, [k]);
+
+    /// 間隔 sx、sy、sz で、軸ごとに両側へ nx、ny、nz 個ずつ並べる (原点のものを入れて 2n + 1 個)。
+    /// 間隔が 0 の軸には並べない。
+    /// 間隔の半分からはみ出す形は、隣との境に切れ目が出る。
+    public SdfShape Repeat(float sx, float sy, float sz, int nx, int ny, int nz) =>
+        Then(MeshSdfOp.Repeat, [sx, sy, sz, nx, ny, nz]);
+
+    /// Y 軸のまわりに n 個並べる。花びら、歯車の歯、光の筋に使う。
+    /// 1 つ目が自分なので、+X の側に置いておく。隣の 360 / n 度にはみ出すと、境に切れ目が出る。
+    public SdfShape PolarRepeat(int n) => Then(MeshSdfOp.PolarRepeat, [n]);
+
+    /// z = 0 の切り口を X に o ずらし、Y 軸のまわりに 1 周させた形。壺、コップ、瓶、ドーナツができる。
+    /// 切り口は x >= -o の側に置く。
+    public SdfShape Revolve(float o) => Then(MeshSdfOp.Revolve, [o]);
+
+    /// z = 0 の切り口を、Z の両側へ h ずつ伸ばした形。縁はとがるので、丸めるなら `Round`。
+    public SdfShape Extrude(float h) => Then(MeshSdfOp.Extrude, [h]);
+
+    /// 面を noise で最大 amp だけでこぼこにする。岩、雲、木の幹に使う。
+    /// freq は長さ 1 の中の波の数、octaves は重ねる細かさの数 (1 から 8)、seed は模様の番号。
+    /// amp を大きくしすぎると、面が荒れる。
+    public SdfShape Displace(float amp, float freq, int octaves, int seed) =>
+        Then(MeshSdfOp.Displace, [amp, freq, octaves, seed]);
+
+    /// 面を r だけ外へふくらませ、角を丸める。負なら内へけずる。
+    public SdfShape Round(float r) => Then(MeshSdfOp.Round, [r]);
+
+    /// 面だけを厚さ t の殻にする。中は空で、`Subtract` などで切ると見える。
+    public SdfShape Onion(float t) => Then(MeshSdfOp.Onion, [t]);
+
+    /// 色と質感を付ける。rgb は `0xRRGGBB`。
+    /// metallic は金属か (0 か 1)、roughness は表面のざらつき (0 から 1)。
+    /// 先に付けたものが残る。`Smin` などでは、形と同じように混ざる。`Subtract` の切り口は、けずったほうの色になる。
+    public SdfShape Paint(int rgb, float metallic = 0, float roughness = 0.8f)
+    {
+        var color = Color.Hex(rgb);
+        return Then(MeshSdfOp.Paint, [color.R, color.G, color.B, metallic, roughness]);
+    }
+
+    /// 骨を付ける。自分の全部が、この骨で動く。
+    /// pivot は付け根の位置。
+    /// 骨と骨の境目の重みは、面からの近さで決まる (`Sdf.ToMesh` の skinK)。
+    /// `MirrorX` の内側に付けると左右が 1 つの骨になるので、別々に動かすものは外側で 1 つずつ付ける。
+    public SdfShape Bone(string name, Vec3 pivot) =>
+        new SdfShape { Op = MeshSdfOp.Bone, Params = [pivot.X, pivot.Y, pivot.Z], A = this, Name = name };
+
+    /// b と合わせる。
+    public SdfShape Union(SdfShape b) => With(b, MeshSdfOp.Union, []);
+
+    /// b と合わせ、境目を幅 k でなめらかにつなぐ。
+    public SdfShape Smin(SdfShape b, float k) => With(b, MeshSdfOp.Smin, [k]);
+
+    /// b をけずり取る。
+    public SdfShape Subtract(SdfShape b) => With(b, MeshSdfOp.Subtract, []);
+
+    /// b をけずり取り、縁を幅 k で丸める。
+    public SdfShape Ssub(SdfShape b, float k) => With(b, MeshSdfOp.Ssub, [k]);
+
+    /// b と重なる所だけを残す。
+    public SdfShape Intersect(SdfShape b) => With(b, MeshSdfOp.Intersect, []);
+
+    /// b と重なる所だけを残し、縁を幅 k で丸める。
+    public SdfShape Smax(SdfShape b, float k) => With(b, MeshSdfOp.Smax, [k]);
+
+    /// どちらか片方だけの所を残す。
+    public SdfShape Xor(SdfShape b) => With(b, MeshSdfOp.Xor, []);
+
+    /// b と合わせ、境目を幅 r の 45 度の面でつなぐ。
+    public SdfShape UnionChamfer(SdfShape b, float r) => With(b, MeshSdfOp.UnionChamfer, [r]);
+
+    /// b と重なる所だけを残し、縁を幅 r で面取りする。
+    public SdfShape IntersectChamfer(SdfShape b, float r) => With(b, MeshSdfOp.IntersectChamfer, [r]);
+
+    /// b をけずり取り、縁を幅 r で面取りする。
+    public SdfShape SubtractChamfer(SdfShape b, float r) => With(b, MeshSdfOp.SubtractChamfer, [r]);
+
+    /// b と合わせ、境目を幅 r の n 段の階段でつなぐ。
+    public SdfShape UnionStairs(SdfShape b, float r, int n) => With(b, MeshSdfOp.UnionStairs, [r, n]);
+
+    /// b の面に沿って、深さ ra、幅の半分が rb の溝を掘る。
+    public SdfShape Groove(SdfShape b, float ra, float rb) => With(b, MeshSdfOp.Groove, [ra, rb]);
+
+    /// b の面に沿って、高さ ra、幅の半分が rb の帯を盛る。
+    public SdfShape Tongue(SdfShape b, float ra, float rb) => With(b, MeshSdfOp.Tongue, [ra, rb]);
+
+    /// b の面と交わる線に沿った、半径 r の管だけにする。
+    public SdfShape Pipe(SdfShape b, float r) => With(b, MeshSdfOp.Pipe, [r]);
+
+    /// b の面に沿って、深さ r の V 字の溝を彫る。
+    public SdfShape Engrave(SdfShape b, float r) => With(b, MeshSdfOp.Engrave, [r]);
 }

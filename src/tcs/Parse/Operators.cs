@@ -13,6 +13,9 @@ static class Operators
     public const int LowestLevel = 1;
     public const int RelationalLevel = 7; // also of `is`
 
+    // Whether a value can go on with it. Asked first, because behind most values stands no operator.
+    public static bool CanBeInfix(TokenKind kind) => kind >= TokenKind.Plus && kind <= TokenKind.LessLess || kind == TokenKind.Is;
+
     // The operator that stands here, if one does.
     public static Infix? Ahead(Tokens tokens) => tokens.Kind() switch
     {

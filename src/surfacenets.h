@@ -5,8 +5,7 @@
 #include <stdint.h>
 
 // Naive surface nets: SDF grid -> triangle mesh. The C API is
-// lub_mesh_surface_nets in include/lub/lub_api.h, the tcs VM host function is
-// in src/gen/vm_api_gen.c.
+// lub_mesh_surface_nets in include/lub/lub_api.h.
 //
 // grid is a flat float array of nx*ny*nz signed distances, x fastest:
 // grid[x + y*nx + z*nx*ny] is the sample at world position

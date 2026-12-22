@@ -9,8 +9,11 @@
 enum {
   FIRST_CHUNK = 256 * 1024,
   MOST_CHUNK = 8 * 1024 * 1024,
-  KEPT_CHUNKS = 4 * 1024 * 1024, // what the next call finds ready, at most
-  LARGE = 32 * 1024,             // from here on a thing has memory of its own
+  // So much stays for the next call to take, at most: as long as the last call
+  // needed it too, and otherwise.
+  KEPT_USED = 32 * 1024 * 1024,
+  KEPT_UNUSED = 4 * 1024 * 1024,
+  LARGE = 32 * 1024, // from here on a thing has memory of its own
   PAGE = 32 * 1024,
   LEAST_ENOUGH = 1024 * 1024,
   POISON = 0xA5,
@@ -25,7 +28,7 @@ struct TcsChunk {
 
 struct TcsLarge {
   TcsLarge *next;
-  size_t size;
+  size_t size, space; // what was asked for, and what there is
   TcsBlock block;
 };
 
@@ -90,12 +93,35 @@ static size_t new_bytes(const TcsHeap *heap) {
          (heap->chunk ? (size_t)(heap->room - (char *)heap->chunk->bytes) : 0);
 }
 
-static TcsBlock *new_large(size_t whole) {
-  TcsLarge *large = malloc(offsetof(TcsLarge, block) + whole);
-  if (!large)
-    return NULL;
+// The spare ones of about this size.
+static TcsLarge **spare_large(TcsHeap *heap, size_t whole) {
+  int32_t kind = 0;
+  for (size_t size = whole / LARGE; size > 1 && kind < TCS_LARGE_SIZES - 1;
+       size /= 2)
+    kind++;
+  return &heap->spare_large[kind];
+}
+
+static TcsBlock *new_large(TcsHeap *heap, size_t whole) {
+  TcsLarge **spare = spare_large(heap, whole);
+  TcsLarge *large = *spare;
+  if (large && large->space >= whole && large->space / 2 <= whole) {
+    *spare = large->next;
+  } else {
+    large = malloc(offsetof(TcsLarge, block) + whole);
+    if (!large)
+      return NULL;
+    large->space = whole;
+  }
   large->size = whole;
   return &large->block;
+}
+
+static void free_large(TcsLarge *large) {
+  for (TcsLarge *next; large; large = next) {
+    next = large->next;
+    free(large);
+  }
 }
 
 static TcsLarge *large_of(TcsBlock *block) {
@@ -114,7 +140,7 @@ TCS_COLD void *tcs_take_slowly(TcsHeap *heap, const TcsType *type,
       tcs_stop(heap, "out of memory");
     return tcs_take(heap, type, size);
   }
-  TcsBlock *block = new_large(whole);
+  TcsBlock *block = new_large(heap, whole);
   if (!block)
     tcs_stop(heap, "out of memory");
   block->of.type = type;
@@ -164,7 +190,7 @@ void *tcs_take_old(TcsHeap *heap, const TcsType *type, size_t size,
     whole = (size_t)(kind + 1) * TCS_CELL;
     block->flags = TCS_OLD | flags;
   } else {
-    block = new_large(whole);
+    block = new_large(heap, whole);
     if (!block)
       return NULL;
     large_of(block)->next = heap->old_large;
@@ -370,23 +396,15 @@ static void collect_new(TcsHeap *heap) {
   }
   heap->watched_count = alive;
 
-  for (TcsLarge *large = heap->new_large; large;) {
-    TcsLarge *next = large->next;
-    if (large->block.flags & TCS_OLD) {
-      large->next = heap->old_large;
-      heap->old_large = large;
-    } else {
-      free(large);
-    }
-    large = next;
-  }
-  heap->new_large = NULL;
-
   size_t kept = 0;
+  bool is_used = heap->chunk != NULL;
   TcsChunk **link = &heap->chunks;
   while (*link) {
     TcsChunk *chunk = *link;
-    if (!heap->stress && kept + chunk->size <= KEPT_CHUNKS) {
+    size_t most = heap->stress ? 0 : is_used ? KEPT_USED : KEPT_UNUSED;
+    if (chunk == heap->chunk)
+      is_used = false;
+    if (kept + chunk->size <= most) {
       kept += chunk->size;
       link = &chunk->next;
     } else {
@@ -394,6 +412,27 @@ static void collect_new(TcsHeap *heap) {
       free(chunk);
     }
   }
+
+  for (int32_t kind = 0; kind < TCS_LARGE_SIZES; kind++) {
+    free_large(heap->spare_large[kind]);
+    heap->spare_large[kind] = NULL;
+  }
+  for (TcsLarge *large = heap->new_large, *next; large; large = next) {
+    next = large->next;
+    TcsLarge **list;
+    if (large->block.flags & TCS_OLD) {
+      list = &heap->old_large;
+    } else if (!heap->stress && kept + large->space <= KEPT_USED) {
+      kept += large->space;
+      list = spare_large(heap, large->space);
+    } else {
+      free(large);
+      continue;
+    }
+    large->next = *list;
+    *list = large;
+  }
+  heap->new_large = NULL;
   heap->chunk = NULL;
   heap->new_in_full = 0;
   if (heap->chunks)
@@ -670,8 +709,11 @@ void tcs_list_grow(TcsHeap *heap, TcsList *list, int32_t more) {
   size_t item = type->of->size;
   int32_t need = list->count + more;
   int32_t space = list->space > INT32_MAX / 2 ? INT32_MAX : list->space * 2;
-  if (space < 4)
-    space = 4;
+  // Most lists stay short, and room for large items that never come costs more
+  // than another step.
+  int32_t least = item <= 16 ? 4 : item <= 32 ? 2 : 1;
+  if (space < least)
+    space = least;
   if (space < need)
     space = need;
   if (list->items) {
@@ -863,14 +905,10 @@ static void free_contents(TcsHeap *heap) {
     next = chunk->next;
     free(chunk);
   }
-  for (TcsLarge *large = heap->new_large, *next; large; large = next) {
-    next = large->next;
-    free(large);
-  }
-  for (TcsLarge *large = heap->old_large, *next; large; large = next) {
-    next = large->next;
-    free(large);
-  }
+  free_large(heap->new_large);
+  free_large(heap->old_large);
+  for (int32_t kind = 0; kind < TCS_LARGE_SIZES; kind++)
+    free_large(heap->spare_large[kind]);
   for (int32_t kind = 0; kind < TCS_CELL_SIZES; kind++)
     for (TcsPage *page = heap->pages[kind], *next; page; page = next) {
       next = page->next;
@@ -896,6 +934,7 @@ void tcs_heap_replace(TcsHeap *heap, TcsHeap *from) {
   heap->chunk = from->chunk;
   heap->new_large = from->new_large;
   heap->old_large = from->old_large;
+  memcpy(heap->spare_large, from->spare_large, sizeof heap->spare_large);
   memcpy(heap->pages, from->pages, sizeof heap->pages);
   memcpy(heap->free_cells, from->free_cells, sizeof heap->free_cells);
   heap->dirty = from->dirty;
