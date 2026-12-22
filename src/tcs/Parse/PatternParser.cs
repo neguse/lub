@@ -5,7 +5,7 @@ namespace Parse;
 
 static class PatternParser
 {
-    // named_type ('or' named_type)* | named_type designation | '{' '}' designation, behind `is`
+    // named_type ('or' named_type)* | named_type name | '{' '}' name, behind `is`
     public static Question ReadQuestion(Tokens tokens)
     {
         switch (tokens.Ahead(0))
@@ -44,14 +44,14 @@ static class PatternParser
         if (tokens.Is(TokenKind.OpenBracket)) tokens.Fail("there are no patterns for a List; write if or ? :");
     }
 
-    // '{' '}' designation
+    // '{' '}' name
     static SomePattern ReadSome(Tokens tokens)
     {
         tokens.Expect(TokenKind.OpenBrace);
         if (!tokens.Is(TokenKind.CloseBrace)) tokens.Fail("between these { } stands nothing; the parts are read from the name behind them");
         tokens.Expect(TokenKind.CloseBrace);
-        if (!tokens.Is(TokenKind.Name) && !tokens.Is(TokenKind.Underscore)) tokens.Fail("behind { } stands a name; whether there is something is asked with x != null");
-        return new SomePattern(ReadDesignation(tokens));
+        if (!tokens.Is(TokenKind.Name)) tokens.Fail("behind { } stands a name; whether there is something is asked with x != null");
+        return new SomePattern(tokens.ExpectName("a name"));
     }
 
     // name | '_'
@@ -64,9 +64,10 @@ static class PatternParser
     static CasePattern ReadCases(Tokens tokens)
     {
         List<TypeSyntax> cases = [TypeParser.ReadNamedType(tokens)];
-        if (tokens.Is(TokenKind.Name) || tokens.Is(TokenKind.Underscore))
+        if (tokens.Is(TokenKind.Underscore)) tokens.Fail("a type alone asks the same; leave out the _");
+        if (tokens.Is(TokenKind.Name))
         {
-            var name = ReadDesignation(tokens);
+            var name = tokens.ExpectName("a name");
             if (tokens.Is(TokenKind.Or)) tokens.Fail(NoName);
             return new CasePattern(cases, name);
         }
@@ -83,7 +84,7 @@ static class PatternParser
     {
         if (TypeParser.BehindNamed(tokens, from) is not { } end) return false;
         var next = tokens.KindAt(end);
-        return next != TokenKind.Name && next != TokenKind.Underscore && !(tokens.KindAt(from) == TokenKind.Name && tokens.KindAt(from + 1) == TokenKind.Dot);
+        return next != TokenKind.Name && !(tokens.KindAt(from) == TokenKind.Name && tokens.KindAt(from + 1) == TokenKind.Dot);
     }
 
     // ---- In a switch
@@ -112,8 +113,8 @@ static class PatternParser
     {
         Question question => question switch
         {
-            CasePattern cases => cases.Gets is { } name && name.Text != "_",
-            SomePattern some => some.Gets.Text != "_",
+            CasePattern cases => cases.Gets != null,
+            SomePattern => true,
         },
         AnyPattern any => any.Gets != null,
         TuplePattern tuple => tuple.Elements.Any(element => GivesName(element)),

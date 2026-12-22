@@ -7,23 +7,48 @@ static class StatementParser
     // '{' statement* '}'
     public static BlockSyntax ReadBlock(Tokens tokens)
     {
+        if (tokens.IsIndented() && !tokens.Is(TokenKind.OpenBrace))
+        {
+            tokens.Refuse(tokens.Here(), "expected {");
+            return ReadIndented(tokens);
+        }
         tokens.Expect(TokenKind.OpenBrace);
         var statements = ReadStatements(tokens);
         tokens.Expect(TokenKind.CloseBrace);
         return new BlockSyntax(statements);
     }
 
-    // All up to the end of the block or of the section of a switch. A mistake stays in its statement.
+    // A block whose { is missing: all that stands further to the right than the line in front of it.
+    static BlockSyntax ReadIndented(Tokens tokens)
+    {
+        var column = tokens.Column(tokens.Position() - 1);
+        List<StatementSyntax> statements = [];
+        while (!IsEnd(tokens) && tokens.Column(tokens.Position()) > column) statements.Add(ReadOne(tokens));
+        if (tokens.Is(TokenKind.CloseBrace) && tokens.Column(tokens.Position()) >= column) _ = tokens.Next();
+        return new BlockSyntax(statements);
+    }
+
     static List<StatementSyntax> ReadStatements(Tokens tokens)
     {
         List<StatementSyntax> statements = [];
-        while (!tokens.Is(TokenKind.CloseBrace) && !tokens.Is(TokenKind.Case) && !tokens.Is(TokenKind.Default) && !tokens.Is(TokenKind.End))
-        {
-            var start = tokens.Position();
-            statements.Add(ReadStatement(tokens));
-            tokens.GoOn(start);
-        }
+        while (!IsEnd(tokens)) statements.Add(ReadOne(tokens));
         return statements;
+    }
+
+    // Whether the block or the section of a switch ends here, also when its } is missing and the next member follows.
+    static bool IsEnd(Tokens tokens) => tokens.Ahead(0) switch
+    {
+        TokenKind.CloseBrace or TokenKind.Case or TokenKind.Default or TokenKind.End => true,
+        _ => DeclarationParser.IsNextMember(tokens),
+    };
+
+    // A statement whose mistakes stay in it.
+    static StatementSyntax ReadOne(Tokens tokens)
+    {
+        var start = tokens.Position();
+        var statement = ReadStatement(tokens);
+        tokens.GoOn(start);
+        return statement;
     }
 
     // The statement of an if or a loop.
@@ -31,11 +56,12 @@ static class StatementParser
     {
         var start = tokens.Position();
         var token = tokens.Now();
-        if (IsDeclaration(tokens)) tokens.Refuse(tokens.Of(token), "a variable is made in a block; write { }");
         if (IsLabel(tokens)) tokens.Refuse(tokens.Of(token), "a loop with a name stands in a block; write { }");
-        var statement = ReadStatement(tokens);
-        tokens.GoOn(start);
-        return statement;
+        if (!IsDeclaration(tokens)) return ReadOne(tokens);
+        tokens.Refuse(tokens.Of(token), "a variable is made in a block; write { }");
+        if (!tokens.IsIndented()) return ReadOne(tokens);
+        var block = ReadIndented(tokens);
+        return new StatementSyntax(tokens.Since(start), block);
     }
 
     static StatementSyntax ReadStatement(Tokens tokens)
@@ -221,7 +247,7 @@ static class StatementParser
         tokens.Expect(TokenKind.Switch);
         var on = ReadCondition(tokens);
         List<SectionSyntax> sections = [];
-        tokens.Expect(TokenKind.OpenBrace);
+        tokens.OpenBody();
         while (tokens.Is(TokenKind.Case) || tokens.Is(TokenKind.Default)) sections.Add(ReadSection(tokens));
         if (sections.Count == 0) tokens.Fail("expected case or default");
         tokens.Expect(TokenKind.CloseBrace);
@@ -350,7 +376,7 @@ static class StatementParser
     }
 
     // type name '(' or void: a method in a method.
-    static bool IsMethod(Tokens tokens)
+    public static bool IsMethod(Tokens tokens)
     {
         if (tokens.Is(TokenKind.Void) || tokens.Is(TokenKind.Static)) return true;
         if (TypeParser.Behind(tokens, tokens.Position()) is not { } end || tokens.KindAt(end) != TokenKind.Name) return false;

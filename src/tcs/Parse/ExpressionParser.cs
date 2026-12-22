@@ -76,7 +76,7 @@ static class ExpressionParser
         return new BinarySyntax(infix.Operator, left, ReadBinary(tokens, infix.Level + 1));
     }
 
-    // 'is' 'not'? question
+    // 'is' question | 'is' 'not' single
     static IsSyntax ReadIs(Tokens tokens, ExpressionSyntax of)
     {
         tokens.Expect(TokenKind.Is);
@@ -84,7 +84,10 @@ static class ExpressionParser
         var isNot = tokens.Take(TokenKind.Not);
         var question = PatternParser.ReadQuestion(tokens);
         if (isNot && question is CasePattern cases && cases.Cases.Count > 1)
-            tokens.Refuse(tokens.Since(start), "C# reads `is not A or B` as `is (not A) or B`; write !(x is A or B)");
+        {
+            var names = cases.Cases.Select(type => type.Form is NamedType named ? named.Name : "");
+            tokens.Refuse(tokens.Since(start), $"C# reads `not {names.Join(" or ")}` as `(not {names[0]}) or ...`; write `x is not {names.Join(" && x is not ")}`");
+        }
         return new IsSyntax(of, isNot, question);
     }
 
@@ -204,8 +207,7 @@ static class ExpressionParser
         var start = tokens.Position();
         var value = ReadAtom(tokens);
         var isParenthesized = tokens.IsParenthesized(start, value.At);
-        if (isParenthesized && value.Form is NameSyntax && BeginsValue(tokens.Ahead(0)) && !tokens.Is(TokenKind.OpenBracket) && !tokens.Is(TokenKind.Minus))
-            tokens.Fail(NoCast);
+        if (isParenthesized && value.Form is NameSyntax && BeginsValue(tokens.Ahead(0)) && !IsInfixToo(tokens.Ahead(0))) tokens.Fail(NoCast);
         if (tokens.Is(TokenKind.OpenParen) && (isParenthesized || !(value.Form is NameSyntax or MemberSyntax))) tokens.Fail(NoCall);
         var steps = 0;
         while (ReadSuffix(tokens, value) is { } form)
@@ -245,6 +247,9 @@ static class ExpressionParser
 
     const string NoCall = "what is called is a method, by its name";
     const string NoCast = "a cast makes only one kind of number out of another; ask with `x is Hit h` which case a union holds";
+
+    // (a) - b takes b from a, and is no cast of -b.
+    static bool IsInfixToo(TokenKind kind) => kind == TokenKind.OpenBracket || kind == TokenKind.Minus || kind == TokenKind.Plus;
 
     // Whether a value can begin with it.
     public static bool BeginsValue(TokenKind kind) => kind switch
@@ -319,9 +324,9 @@ static class ExpressionParser
     static ExpressionSyntax ReadInteger(Tokens tokens, bool isNegative)
     {
         var token = tokens.Next();
-        if (!Fits(token.Text, isNegative))
-            tokens.Refuse(tokens.Of(token), token.Text.EndsWith("L") ? "this number does not fit into a long" : "this number does not fit into an int; a long ends with L");
-        return new ExpressionSyntax(tokens.Of(token), new NumberSyntax(token.Text));
+        if (Fits(token.Text, isNegative)) return new ExpressionSyntax(tokens.Of(token), new NumberSyntax(token.Text));
+        tokens.Refuse(tokens.Of(token), token.Text.EndsWith("L") ? "this number does not fit into a long" : "this number does not fit into an int; a long ends with L");
+        return new ExpressionSyntax(tokens.Of(token), new NumberSyntax("0"));
     }
 
     // Counts downwards, because one more number stands below zero than above. C# joins the minus only with a number that is written in tens.

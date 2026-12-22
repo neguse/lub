@@ -156,13 +156,14 @@ class Lexer
 
     // ---- Numbers
 
-    // digits, digits.digits, digits e digits, 0x digits, and behind them f or L. Whether a whole number fits is up to the parser, which knows
-    // of a minus in front.
+    // digits, digits.digits, digits e digits, 0x digits, and behind them f or L. One with a mistake is read as 0. Whether a whole number fits is up
+    // to the parser, which knows of a minus in front.
     void Number()
     {
         var start = at;
         var isHex = Byte(at) == '0' && (Byte(at + 1) == 'x' || Byte(at + 1) == 'X');
         var isReal = false;
+        var isOldExponent = false;
         if (isHex) at += 2;
         var areDigits = Digits(isHex);
         if (!isHex && Byte(at) == '.' && IsDigit(Byte(at + 1)))
@@ -174,7 +175,7 @@ class Lexer
         if (!isHex && (Byte(at) == 'e' || Byte(at) == 'E') && (IsDigit(Byte(at + 1)) || Byte(at + 1) == '+' || Byte(at + 1) == '-'))
         {
             isReal = true;
-            if (Byte(at) == 'E' || Byte(at + 1) == '+') Refuse(start, at + 2, "an exponent is written e9 or e-9");
+            isOldExponent = Byte(at) == 'E' || Byte(at + 1) == '+';
             at += IsDigit(Byte(at + 1)) ? 1 : 2;
             areDigits = Digits(false) && areDigits;
         }
@@ -182,12 +183,16 @@ class Lexer
         while (IsLetter(Byte(at)) || IsDigit(Byte(at))) at++;
         var suffix = Slice(suffixStart, at);
         var kind = isReal || suffix == "f" ? TokenKind.RealLiteral : TokenKind.IntegerLiteral;
-        if (!areDigits) Refuse(start, at, "a _ in a number stands between two digits");
-        else if (isHex && Byte(start + 1) == 'X') Refuse(start, at, "a number in base 16 begins with 0x");
-        else if (WrongSuffix(suffix, isReal) is { } wrong) Refuse(start, at, wrong);
-        else if (kind == TokenKind.RealLiteral && !IsFinite(Slice(start, suffixStart), suffix == "f"))
-            Refuse(start, at, suffix == "f" ? "this number does not fit into a float" : "this number does not fit into a double");
-        AddText(kind, start, Slice(start, at));
+        var isFloat = suffix == "f";
+        var mistake = !areDigits ? "a _ in a number stands between two digits"
+            : isHex && Byte(start + 1) == 'X' ? "a number in base 16 begins with 0x"
+            : isOldExponent ? "an exponent is written e9 or e-9"
+            : WrongSuffix(suffix, isReal) is { } wrong ? wrong
+            : kind == TokenKind.IntegerLiteral || IsFinite(Slice(start, suffixStart), isFloat) ? ""
+            : isFloat ? "this number does not fit into a float"
+            : "this number does not fit into a double";
+        if (mistake != "") Refuse(start, at, mistake);
+        AddText(kind, start, mistake == "" ? Slice(start, at) : isReal ? "0.0" : "0");
     }
 
     // Steps over digits with _ between them. false when there is none, or when a _ stands at one of their ends.
