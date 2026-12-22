@@ -6,6 +6,9 @@
 # steps/Steps.cs has the arguments:
 #   tests/tcs/vm/reload.sh --edits 100 --rows 3 --seed 7 Objects
 #
+# A row takes --edits times the bytes of a whole program, which is some MB with 40 edits. It is deleted when it went well, so OUT never holds
+# more than JOBS of them beside those that failed.
+#
 # CC, CFLAGS, JOBS and OUT are those of build.sh.
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
@@ -18,14 +21,5 @@ cases rules rule || failed=1
 
 mkdir -p "$out/rows"
 rm -f "$out"/rows/*
-dotnet "$out/steps/tcs-vm-tests.dll" rows . "$out/rows" "$@" || exit 1
-one() {
-  "$1" "$2" >"$2.got" 2>&1 && exit 0
-  echo "FAIL $(basename "$2" .steps)"
-  head -c 3000 "$2.got"
-  exit 1
-}
-export -f one
-ls "$out"/rows/*.steps | xargs -P "$jobs" -I{} bash -c "one $out/reload {}" || failed=1
-echo "$(ls "$out"/rows/*.steps | wc -l) rows"
+dotnet "$out/steps/tcs-vm-tests.dll" rows . "$out/rows" --check "$out/reload" --jobs "$jobs" "$@" || failed=1
 exit $failed

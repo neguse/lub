@@ -65,6 +65,7 @@ public static class Web
             new("load-fails", Words: ["save=load-fails"], Init: "block-indexeddb.js"),
         ],
         ["TestXrCapture"] = [new(Args: ["--capture", "/xr.png", "--capture-frame", "4", "--mount", "out=/"], Words: ["out=out/xr.png"], Init: "mock-xr.js")],
+        ["TestXrColors"] = [new(Args: ["--capture", "/xr.png", "--capture-frame", "6", "--mount", "out=/"], Words: ["out=out/xr.png"], Init: "mock-xr.js")],
     };
 
     public static IEnumerable<Test> All(Site site)
@@ -151,7 +152,7 @@ public static class Web
         return files;
     }
 
-    private static string Script(Site site, string name) => "(() => {\n" + File.ReadAllText(site.Path_("tests", "lub-test", "Web", name)) + "\n})();";
+    public static string Script(Site site, string name) => "(() => {\n" + File.ReadAllText(site.Path_("tests", "lub-test", "Web", name)) + "\n})();";
 
     private static async Task One(Run run, string name, string[] common, Launch[] launches)
     {

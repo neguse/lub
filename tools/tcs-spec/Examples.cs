@@ -41,7 +41,9 @@ sealed class Examples
         system = Path.Combine(root, "src", "tcs-system");
         var runtime = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
         var assemblies = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Where(path => Path.GetDirectoryName(path) == runtime);
-        var silent = XDocument.Load(Path.Combine(system, "tcs-system.props")).Descendants("NoWarn").Single().Value.Split(';').Where(id => id.StartsWith("CS"));
+        // What stays a warning, C# gives also to what TinyC# allows.
+        var props = XDocument.Load(Path.Combine(system, "tcs-system.props"));
+        var silent = new[] { "NoWarn", "WarningsNotAsErrors" }.SelectMany(kind => props.Descendants(kind).Single().Value.Split(';')).Where(id => id.StartsWith("CS"));
         var empty = CSharpCompilation.Create(Program, [], assemblies.Select(path => MetadataReference.CreateFromFile(path)), new CSharpCompilationOptions(
             OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable, warningLevel: 9999, allowUnsafe: true, concurrentBuild: false,
             specificDiagnosticOptions: silent.ToDictionary(id => id, _ => ReportDiagnostic.Suppress)));

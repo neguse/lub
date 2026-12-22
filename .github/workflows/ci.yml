@@ -806,7 +806,7 @@ jobs:
           done
           dotnet run -p:Web=true --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --label web --web-url http://localhost:4173/ --shard ${{ matrix.shard }}
 
-      # Site entry (lider): startup, applying saved edits, diagnostics, side-by-side view, samples, menu and Doc pages, formatting of saved .cs files (tests/lub-test/Tests/WebSite.cs)
+      # Site entry (lider): startup, applying saved edits, diagnostics, side-by-side view, samples, menu and Doc pages, formatting of saved .cs files (tests/lub-test/Tests/WebSite.cs), and lider in XR with a mock headset (tests/lub-test/Tests/WebXr.cs)
       - name: Verify entry page
         if: matrix.page == 'lider'
         run: |

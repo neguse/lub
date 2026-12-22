@@ -8,14 +8,13 @@ using Lub;
 class TestXrCapture : IGame
 {
     const int FirstEye = 8;
-    // The eye targets are sRGB, so 0.2 goes into the PNG as 124
     static readonly List<Color> clear = [
         new Color(1.0f, 0.0f, 0.2f),
         new Color(0.2f, 0.0f, 1.0f),
     ];
     static readonly List<List<int>> want = [
-        [255, 0, 124, 255],
-        [124, 0, 255, 255],
+        [255, 0, 51, 255],
+        [51, 0, 255, 255],
     ];
     int frame = 0;
     int eyeWidth = 0;

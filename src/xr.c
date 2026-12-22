@@ -378,11 +378,14 @@ bool lubxr_start(VkInstance instance, VkPhysicalDevice physical,
   free(modes);
   if (!ok(result, "blend modes") || !opaque)
     return false;
+  // Colors are written as they are seen, and the runtime reads an sRGB image as
+  // such. A UNORM view of it keeps the write from converting them once more.
   for (int eye = 0; eye < 2; ++eye) {
     Eye *e = &x.eyes[eye];
     XrSwapchainCreateInfo ci = {
         .type = XR_TYPE_SWAPCHAIN_CREATE_INFO,
         .usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT |
+                      XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT |
                       (capture ? XR_SWAPCHAIN_USAGE_TRANSFER_SRC_BIT : 0),
         .format = VK_FORMAT_R8G8B8A8_SRGB,
         .sampleCount = 1,
@@ -407,7 +410,7 @@ bool lubxr_start(VkInstance instance, VkPhysicalDevice physical,
           .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
           .image = e->images[i].image,
           .viewType = VK_IMAGE_VIEW_TYPE_2D,
-          .format = VK_FORMAT_R8G8B8A8_SRGB,
+          .format = VK_FORMAT_R8G8B8A8_UNORM,
           .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
       if (vkCreateImageView(device, &vi, NULL, &e->views[i]) != VK_SUCCESS)
         return false;
