@@ -309,7 +309,7 @@ class Walk
     bool IsTypeDeclared(TypeId type) => Table.Of(type) switch
     {
         Plain => true,
-        Declared x => Declared.Names.Types[x.Type.Number] is { } declared && declared.Head is { } head && !head.IsStatic && head.Variables.Count == x.Arguments.Count && x.Arguments.All(argument => IsTypeDeclared(argument)),
+        Declared x => Declared.Names.Types[x.Type.Number] is { } declared && declared.Head is { } head && !head.IsStatic && x.Arguments.All(argument => IsTypeDeclared(argument)),
         Maybe x => IsTypeDeclared(x.Of),
         Tuple x => x.Types.All(part => IsTypeDeclared(part)),
         Callable x => IsTypeDeclared(x.Result) && x.Parameters.All(parameter => IsTypeDeclared(parameter)),

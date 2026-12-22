@@ -161,7 +161,7 @@ static class Kept
         TinySystem.List<Shapes.TypeId> every(TinySystem.List<Shapes.TypeId> types) => [.. types.Select(one => Moved(from, to, one))];
         return from.Of(type) switch
         {
-            Declared x => to.MakeDeclared(to.Named(SpaceOf(from, x.Type), from.NameOf(x.Type)), every(x.Arguments)),
+            Declared x => to.MakeDeclared(to.Named(SpaceOf(from, x.Type), from.NameOf(x.Type), x.Arguments.Count), every(x.Arguments)),
             Maybe x => to.MakeMaybe(Moved(from, to, x.Of)),
             Bind.Tuple x => to.MakeTuple(every(x.Types), x.Names),
             Callable x => to.MakeCallable(every(x.Parameters), Moved(from, to, x.Result)),

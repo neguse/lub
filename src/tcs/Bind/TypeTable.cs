@@ -12,9 +12,11 @@ record struct Callable(List<TypeId> Parameters, TypeId Result); // Func<Cell, bo
 record struct Variable(int Index, string Name, Constraint Constraint); // a T: those of the type come first, then those of the method
 record struct Missing(); // what was wrong before. Nothing more is said about it
 
-// A declared type, by the number that its whole name has got when it first came up. It says nothing about whether the type is there now.
+// A declared type, by the number that its whole name has got when it first came up. It says nothing about whether the type is there now. How many
+// T's it has belongs to its name, so what was made of a Box fits no Box<T>.
 record struct TypeNumber(int Number);
 record struct TypeName(string Name, string Whole);
+record struct NameKey(string Space, string Name, int Variables);
 
 // All types that have come up while the program is being edited. Two types are the same exactly when they have the same number, and a number
 // always means the same type, so what was made of a piece of source fits for as long as that piece says the same.
@@ -25,9 +27,9 @@ class TypeTable
     Dictionary<TypeKey, TypeId> numbers = [];
     // Lists of types as numbers, so that a key needs no list in it.
     Dictionary<RowKey, int> rows = [];
-    // Declared types, by their TypeNumber, and their numbers by namespace and name.
+    // Declared types, by their TypeNumber, and their numbers.
     List<TypeName> names = [];
-    Dictionary<string, Dictionary<string, TypeNumber>> declared = [];
+    Dictionary<NameKey, TypeNumber> declared = [];
     public required LibraryTypes Library;
 
     // Behind the types of Plain, which have the numbers of Il.Types.
@@ -40,20 +42,19 @@ class TypeTable
         foreach (var plain in Enum.GetValues<Plain>()) _ = table.Add(plain, false);
         _ = table.Add(new Missing(), false);
         table.Library = new LibraryTypes(
-            table.Named(Known.Library, "List"), table.Named(Known.Library, "Dictionary"), table.Named(Known.Library, "HashSet"),
-            table.Named(Known.Library, "Queue"), table.Named(Known.Library, "Grid"));
+            table.Named(Known.Library, "List", 1), table.Named(Known.Library, "Dictionary", 2), table.Named(Known.Library, "HashSet", 1),
+            table.Named(Known.Library, "Queue", 1), table.Named(Known.Library, "Grid", 1));
         return table;
     }
 
     // ---- Declared types
 
-    public TypeNumber Named(string space, string name)
+    public TypeNumber Named(string space, string name, int variables)
     {
-        if (!declared.ContainsKey(space)) declared[space] = [];
-        var inside = declared[space];
-        if (inside.GetOrNull(name) is { } known) return known;
+        var key = new NameKey(space, name, variables);
+        if (declared.GetOrNull(key) is { } known) return known;
         var number = new TypeNumber(names.Count);
-        inside[name] = number;
+        declared[key] = number;
         names.Add(new TypeName(name, space == "" ? name : $"{space}.{name}"));
         return number;
     }
