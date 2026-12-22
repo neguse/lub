@@ -61,7 +61,7 @@ class HintContext
     public bool Paused = false;
     // Whether there is a compile error to jump to
     public bool Errors = false;
-    // Strength of sounds and effects (Lider.Juice)
+    // Strength of sounds and effects (Effects.Juice)
     public int Juice = 2;
     // Code that drew the pointed game object (innermost first)
     public List<string> What = [];
