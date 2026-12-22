@@ -1,20 +1,38 @@
 // Watching a program while it runs, and pausing it.
 //
-// For this the program becomes Code a second time. In the functions that are
-// watched each statement has a mark, and each value that a variable gets is
-// kept until someone takes it. Between two calls of the host the VM goes from
-// one Code to the other.
+// In a function that is watched each statement has a Mark, and each value that
+// a variable gets is kept until someone takes it. So its code is another one,
+// and all code is written again when somebody begins to watch.
 #include "vm.h"
 
 #include <stdlib.h>
 
-// ---- The second Code
+// ---- What is watched
 
-static bool begins_with_one(const Vm *vm, const char *path) {
+static bool is_file_watched(const Vm *vm, const char *path) {
   for (int32_t i = 0; i < vm->folder_count; i++)
     if (strncmp(path, vm->folders[i], strlen(vm->folders[i])) == 0)
       return true;
   return false;
+}
+
+bool vm_is_watched(const Vm *vm, int32_t function) {
+  if (!vm->is_watching)
+    return false;
+  int32_t file = vm->program->homes[function].file;
+  return file >= 0 && is_file_watched(vm, vm->program->files[file]->path);
+}
+
+static const Written *written_of(const Vm *vm, int32_t function) {
+  return function_at(vm, function)->written;
+}
+
+static TcsPlace place_of(const Vm *vm, int32_t function, int32_t spot) {
+  return vm_place(vm->program, &written_of(vm, function)->spots[spot]);
+}
+
+static TcsPlace place_of_mark(const Vm *vm, const Mark *mark) {
+  return place_of(vm, mark->function, mark->spot);
 }
 
 static int compare_lines(const TcsPlace *a, const TcsPlace *b) {
@@ -22,133 +40,64 @@ static int compare_lines(const TcsPlace *a, const TcsPlace *b) {
   return by_path ? by_path : (a->line > b->line) - (a->line < b->line);
 }
 
-typedef struct ByLine {
-  TcsPlace at;
-  int32_t mark;
-} ByLine;
+// ---- Where to pause
 
-static int compare_marks(const void *a, const void *b) {
-  int by_line =
-      compare_lines(&((const ByLine *)a)->at, &((const ByLine *)b)->at);
-  int32_t x = ((const ByLine *)a)->mark, y = ((const ByLine *)b)->mark;
-  return by_line ? by_line : (x > y) - (x < y);
-}
-
-static TcsPlace place_of_mark(const Vm *vm, const Watch *watch, int32_t mark) {
-  return vm_place(vm->module, &watch->set.spots[watch->marks[mark]]);
-}
-
-// The marks of one line go by the first one of them.
-static void sort_marks(const Vm *vm, Watch *watch, Reader *reader) {
-  int32_t count = watch->mark_count;
-  int32_t space = 0;
-  ByLine *sorted = grown(reader, NULL, &space, count, sizeof(ByLine));
-  for (int32_t i = 1; i < count; i++)
-    sorted[i] = (ByLine){place_of_mark(vm, watch, i), i};
-  qsort(sorted + 1, (size_t)count - 1, sizeof(ByLine), compare_marks);
-  watch->by_line = take(reader, (size_t)count, sizeof(int32_t));
-  watch->first = take(reader, (size_t)count, sizeof(int32_t));
-  for (int32_t i = 1; i < count; i++) {
-    bool is_same =
-        i > 1 && compare_lines(&sorted[i - 1].at, &sorted[i].at) == 0;
-    watch->by_line[i] = sorted[i].mark;
-    watch->first[sorted[i].mark] =
-        is_same ? watch->first[sorted[i - 1].mark] : sorted[i].mark;
-  }
-}
-
-static bool make_watch(const Vm *vm, Watch *watch) {
-  jmp_buf back;
-  char why[WHY];
-  if (setjmp(back) != 0)
-    return false;
-  // Nothing of the module is changed: other heaps may run it.
-  Module *module = (Module *)(uintptr_t)vm->module;
-  Reader reader = {.arena = &watch->arena,
-                   .scratch = &watch->scratch,
-                   .module = module,
-                   .back = &back,
-                   .why = why};
-  reader.at = module->bytes;
-  reader.end = module->bytes + module->size;
-  watch->is_watched = take(&reader, (size_t)module->file_count, sizeof(bool));
-  for (int32_t i = 0; i < module->file_count; i++)
-    watch->is_watched[i] = begins_with_one(vm, module->files[i].path);
-  watch->mark_count = 1;
-  watch->marks = grown(&reader, NULL, &watch->mark_space, 1, sizeof(int32_t));
-  write_code(&reader, &watch->set, true, watch);
-  size_t marks = (size_t)watch->mark_count, sites = (size_t)watch->site_count;
-  int32_t *kept_marks = take(&reader, marks, sizeof(int32_t));
-  memcpy(kept_marks, watch->marks, marks * sizeof(int32_t));
-  watch->marks = kept_marks;
-  Site *kept_sites = take(&reader, sites, sizeof(Site));
-  if (sites)
-    memcpy(kept_sites, watch->sites, sites * sizeof(Site));
-  watch->sites = kept_sites;
-  watch->flags = take(&reader, marks, 1);
-  watch->time = take(&reader, marks, sizeof(int32_t));
-  watch->made = take(&reader, marks, sizeof(int32_t));
-  watch->made_bytes = take(&reader, marks, sizeof(uint64_t));
-  watch->values = take(&reader, watch->values_size + 1u, 1);
-  watch->has_value = take(&reader, sites + 1, 1);
-  watch->texts = take(&reader, sites, sizeof(TcsBytes));
-  sort_marks(vm, watch, &reader);
-  arena_free(&watch->scratch);
-  return true;
-}
-
-static void free_watch(Watch *watch) {
-  if (!watch)
-    return;
-  for (int32_t i = 0; watch->texts && i < watch->site_count; i++)
-    free(watch->texts[i].bytes);
-  arena_free(&watch->arena);
-  arena_free(&watch->scratch);
-  free(watch);
-}
-
-static int32_t apply_break(const Vm *vm, const Break *it, bool on) {
-  const Watch *watch = vm->watch;
-  int32_t first = 0;
-  TcsPlace at = {0};
-  for (int32_t i = 1; i < watch->mark_count; i++) {
-    int32_t mark = watch->by_line[i];
-    if (!first) {
-      at = place_of_mark(vm, watch, mark);
-      if (at.line < it->line || strcmp(at.path, it->path) != 0)
+// The first line from `line` on that has a statement in a function of the file,
+// or 0.
+static int32_t line_from(const Vm *vm, const char *path, int32_t line) {
+  const Program *program = vm->program;
+  int32_t best = 0;
+  if (!vm->is_watching || !is_file_watched(vm, path))
+    return 0;
+  for (int32_t i = 0; i < program->routine_count; i++) {
+    int32_t file = program->homes[i].file;
+    if (file < 0 || strcmp(program->files[file]->path, path) != 0)
+      continue;
+    const Routine *routine = program->routines[i];
+    Reader places = {.at = routine->places, .end = routine->batch->end};
+    int32_t before = -1;
+    for (int32_t k = 0; k < routine->instruction_count; k++) {
+      Spot spot = {.function = i, .start = read_int(&places)};
+      read_int(&places);
+      if (spot.start == before)
         continue;
-      first = mark;
-    } else if (watch->first[mark] != first) {
-      break;
+      before = spot.start;
+      int32_t at = vm_place(program, &spot).line;
+      if (at >= line && (best == 0 || at < best))
+        best = at;
     }
-    watch->flags[mark] =
-        (uint8_t)((watch->flags[mark] & ~BREAK_HERE) | (on ? BREAK_HERE : 0));
   }
-  return first ? at.line : 0;
+  return best;
 }
 
-static void forget_costs(Vm *vm) {
+static int32_t line_of(const Vm *vm, Break *it) {
+  if (it->at < 0)
+    it->at = line_from(vm, it->path, it->line);
+  return it->at;
+}
+
+void vm_set_breaks(Vm *vm, const Written *written) {
+  for (int32_t i = 0; i < written->mark_count; i++) {
+    Mark *mark = &written->marks[i];
+    TcsPlace at = vm_place(vm->program, &written->spots[mark->spot]);
+    bool is_there = false;
+    for (int32_t k = 0; k < vm->break_count && !is_there; k++)
+      is_there = at.line == line_of(vm, &vm->breaks[k]) &&
+                 strcmp(at.path, vm->breaks[k].path) == 0;
+    mark->flags =
+        (uint8_t)((mark->flags & ~BREAK_HERE) | (is_there ? BREAK_HERE : 0));
+  }
+}
+
+void vm_forget_costs(Vm *vm) {
   vm->made_count = 0;
-  vm->mark = 0;
+  vm->mark = NULL;
   vm->skips = false;
   vm->kept_count = 0;
   if (vm->kept_space)
     memset(vm->kept, 0, (size_t)vm->kept_space * sizeof(Kept));
-}
-
-void vm_watch_again(Vm *vm) {
-  free_watch(vm->watch);
-  forget_costs(vm);
-  vm->watch = calloc(1, sizeof(Watch));
-  if (!vm->watch || !make_watch(vm, vm->watch)) {
-    free_watch(vm->watch);
-    vm->watch = NULL;
-    vm->set = &vm->module->plain;
-    return;
-  }
-  vm->set = &vm->watch->set;
   for (int32_t i = 0; i < vm->break_count; i++)
-    apply_break(vm, &vm->breaks[i], true);
+    vm->breaks[i].at = -1;
 }
 
 static void free_folders(Vm *vm) {
@@ -160,8 +109,6 @@ static void free_folders(Vm *vm) {
 }
 
 void vm_end_watch(Vm *vm) {
-  free_watch(vm->watch);
-  vm->watch = NULL;
   free_folders(vm);
   for (int32_t i = 0; i < vm->break_count; i++)
     free(vm->breaks[i].path);
@@ -188,7 +135,7 @@ bool tcs_vm_watch(TcsHeap *heap, const char *const *paths, int32_t count,
   Vm *vm = vm_of(heap);
   if (heap->entry || heap->paused)
     return false;
-  bool is_same = vm->watch && vm->folder_count == count;
+  bool is_same = vm->folder_count == count;
   for (int32_t i = 0; is_same && i < count; i++)
     is_same = strcmp(paths[i], vm->folders[i]) == 0;
   vm->watches = count ? watches : 0;
@@ -196,19 +143,17 @@ bool tcs_vm_watch(TcsHeap *heap, const char *const *paths, int32_t count,
   if (is_same)
     return true;
   free_folders(vm);
-  if (count == 0) {
-    free_watch(vm->watch);
-    vm->watch = NULL;
-    vm->set = &vm->module->plain;
-    return true;
-  }
-  vm->folders = calloc((size_t)count, sizeof(char *));
-  for (; vm->folders && vm->folder_count < count; vm->folder_count++)
-    if (!(vm->folders[vm->folder_count] = copy_of(paths[vm->folder_count])))
-      break;
-  if (vm->folder_count == count)
-    vm_watch_again(vm);
-  return vm->watch != NULL;
+  vm->folders = calloc((size_t)count + 1, sizeof(char *));
+  while (vm->folders && vm->folder_count < count &&
+         (vm->folders[vm->folder_count] = copy_of(paths[vm->folder_count])))
+    vm->folder_count++;
+  bool is_good = vm->folders && vm->folder_count == count;
+  if (!is_good)
+    free_folders(vm);
+  vm->is_watching = vm->folder_count > 0;
+  vm_forget_code(vm);
+  vm_forget_costs(vm);
+  return is_good;
 }
 
 void tcs_vm_watch_only(TcsHeap *heap, uint32_t id) {
@@ -234,18 +179,16 @@ int32_t tcs_vm_break(TcsHeap *heap, const char *path, int32_t line, bool on) {
       free(copy);
       return 0;
     }
-    vm->breaks[vm->break_count++] = (Break){copy, line};
+    vm->breaks[vm->break_count++] = (Break){copy, line, -1};
   }
-  int32_t found = 0;
-  if (vm->watch && (on || is_known))
-    found = apply_break(vm, &vm->breaks[at], on);
+  int32_t found = on || is_known ? line_of(vm, &vm->breaks[at]) : 0;
   if (!on && is_known) {
     free(vm->breaks[at].path);
     vm->breaks[at] = vm->breaks[--vm->break_count];
   }
-  // Two of them can have come to the same line.
-  for (int32_t i = 0; !on && vm->watch && i < vm->break_count; i++)
-    apply_break(vm, &vm->breaks[i], true);
+  for (int32_t i = 0; vm->is_watching && i < vm->function_count; i++)
+    if (written_of(vm, i))
+      vm_set_breaks(vm, written_of(vm, i));
   set_cares(vm, BREAKS, vm->break_count > 0);
   return found;
 }
@@ -260,11 +203,10 @@ void tcs_vm_tick(TcsHeap *heap, int32_t microseconds) {
 
 static void count_made(void *context, TcsBlock *block, size_t size) {
   Vm *vm = context;
-  Watch *watch = vm->watch;
   if (!vm->mark)
     return;
-  watch->made[watch->first[vm->mark]]++;
-  watch->made_bytes[watch->first[vm->mark]] += size;
+  vm->mark->made++;
+  vm->mark->made_bytes += size;
   if (!(vm->watches & TCS_KEPT))
     return;
   const char *from = (const char *)block;
@@ -292,7 +234,7 @@ static void account(Vm *vm) {
     atomic_clear_bits(&vm->cares, TICKED);
     int32_t waited = atomic_take(&vm->waited);
     if (vm->mark && vm->watches & TCS_COSTS)
-      vm->watch->time[vm->watch->first[vm->mark]] += waited;
+      vm->mark->time += waited;
   }
   if (cares & COUNTS) {
     TcsNewAt now = tcs_new_at(vm->heap);
@@ -302,7 +244,7 @@ static void account(Vm *vm) {
   }
 }
 
-static void go_to(Vm *vm, int32_t mark, uint32_t self) {
+static void go_to(Vm *vm, Mark *mark, uint32_t self) {
   account(vm);
   vm->mark = mark;
   vm->skips = false;
@@ -313,27 +255,24 @@ static void go_to(Vm *vm, int32_t mark, uint32_t self) {
   }
 }
 
-bool vm_meet(Vm *vm, int32_t mark, uint32_t self) {
+bool vm_meet(Vm *vm, Mark *mark, uint32_t self) {
   go_to(vm, mark, self);
-  uint8_t *flags = &vm->watch->flags[mark];
   if (!vm->skips)
-    *flags |= RAN;
+    mark->flags |= RAN;
   if (!vm->heap->started)
     return false;
   if (vm->depth > 1) {
-    if (*flags & BREAK_HERE)
+    if (mark->flags & BREAK_HERE)
       vm_step(vm, vm->stack_end);
     return false;
   }
-  if (!(*flags & BREAK_HERE) && vm->frame > vm->step_to)
+  if (!(mark->flags & BREAK_HERE) && vm->frame > vm->step_to)
     return false;
   vm_step(vm, NULL);
   return true;
 }
 
-void vm_meet_again(Vm *vm, int32_t mark, uint32_t self) {
-  go_to(vm, mark, self);
-}
+void vm_meet_again(Vm *vm, Mark *mark, uint32_t self) { go_to(vm, mark, self); }
 
 void vm_step(Vm *vm, const char *to) {
   vm->step_to = to;
@@ -347,7 +286,7 @@ static int compare_made(const void *a, const void *b) {
   return (x > y) - (x < y);
 }
 
-static int32_t made_by(const Vm *vm, const TcsBlock *block) {
+static const Mark *made_by(const Vm *vm, const TcsBlock *block) {
   const char *at = (const char *)block;
   int32_t low = 0, high = vm->made_count;
   while (high - low > 1) {
@@ -359,26 +298,26 @@ static int32_t made_by(const Vm *vm, const TcsBlock *block) {
   }
   return vm->made_count && at >= vm->made[low].from && at < vm->made[low].to
              ? vm->made[low].mark
-             : 0;
+             : NULL;
 }
 
 static Kept *row_of(Kept *rows, int32_t space, const Kept *key) {
   uintptr_t holder =
       key->field ? (uintptr_t)key->field : (uintptr_t)key->held_by;
-  size_t at = (size_t)key->mark * 2654435761u ^ holder >> 3 ^ holder >> 13;
+  uintptr_t mark = (uintptr_t)key->mark;
+  size_t at = mark >> 3 ^ mark >> 12 ^ holder >> 3 ^ holder >> 13;
   for (;; at++) {
     Kept *row = &rows[at & ((size_t)space - 1)];
-    if (row->mark == 0 || (row->mark == key->mark && row->field == key->field &&
-                           row->held_by == key->held_by))
+    if (!row->mark || (row->mark == key->mark && row->field == key->field &&
+                       row->held_by == key->held_by))
       return row;
   }
 }
 
 static void add_kept(Vm *vm, Kept key, const TcsBlock *block) {
-  int32_t mark = made_by(vm, block);
-  if (mark == 0)
+  key.mark = made_by(vm, block);
+  if (!key.mark)
     return;
-  key.mark = vm->watch->first[mark];
   if (vm->kept_count * 2 >= vm->kept_space) {
     int32_t space = vm->kept_space ? vm->kept_space * 2 : 256;
     Kept *rows = calloc((size_t)space, sizeof(Kept));
@@ -392,7 +331,7 @@ static void add_kept(Vm *vm, Kept key, const TcsBlock *block) {
     vm->kept_space = space;
   }
   Kept *row = row_of(vm->kept, vm->kept_space, &key);
-  if (row->mark == 0) {
+  if (!row->mark) {
     *row = key;
     vm->kept_count++;
   }
@@ -403,7 +342,7 @@ static void add_kept(Vm *vm, Kept key, const TcsBlock *block) {
 // The field or the static that a thing found at `at` hangs on.
 static Kept held_by(const Vm *vm, const TcsFound *at, const TcsWalk *walk) {
   if (at->holder < 0)
-    return (Kept){.held_by = &vm->module->program.statics[-1 - at->holder]};
+    return (Kept){.held_by = &vm->program->base.statics[-1 - at->holder]};
   const TcsType *type = walk->found[at->holder].block->of.type;
   const TcsMember *field = type->members;
   for (int32_t i = 1; i < type->member_count; i++)
@@ -452,136 +391,208 @@ static void find_kept(Vm *vm) {
 
 // ---- The start and the end of a call of the host
 
-enum { RAW = 1, TEXT = 2 }; // of Watch.has_value
+enum { RAW = 1, TEXT = 2 }; // of Site.has_value
 
 void vm_begins(Vm *vm) {
   atomic_take(&vm->waited);
-  vm->mark = 0;
+  vm->mark = NULL;
   vm->skips = false;
   vm->new_at = tcs_new_at(vm->heap);
   vm->only_object = vm->only ? tcs_watched(vm->heap, vm->only) : NULL;
 }
 
 // A pointer is good only until the collection, so its text is made now.
-static void write_texts(Watch *watch) {
-  for (int32_t i = 0; i < watch->site_count; i++) {
-    const Site *site = &watch->sites[i];
-    if (watch->has_value[i] != RAW || !site->type->has_pointers)
-      continue;
-    watch->texts[i].size = 0;
-    tcs_write_value(site->type, watch->values + site->offset, &watch->texts[i]);
-    watch->has_value[i] = TEXT;
+static void write_texts(const Vm *vm) {
+  for (int32_t i = 0; i < vm->function_count; i++) {
+    const Written *written = written_of(vm, i);
+    for (int32_t k = 0; written && k < written->site_count; k++) {
+      Site *site = &written->sites[k];
+      if (site->has_value != RAW || !site->type->has_pointers)
+        continue;
+      site->text.size = 0;
+      tcs_write_value(site->type, site->value, &site->text);
+      site->has_value = TEXT;
+    }
   }
 }
 
 void vm_ended(TcsHeap *heap) {
   Vm *vm = vm_of(heap);
-  if (!vm || !vm->watch)
+  if (!vm || !vm->is_watching)
     return;
   account(vm);
   if (vm->watches & TCS_KEPT)
     find_kept(vm);
   if (vm->watches & TCS_LINES)
-    write_texts(vm->watch);
+    write_texts(vm);
   vm->made_count = 0;
-  vm->mark = 0;
+  vm->mark = NULL;
   vm_step(vm, NULL);
 }
 
 // ---- Taking
 
+// Several marks can stand in one line, and it is handed over once.
+typedef struct Lines {
+  TcsLine *all;
+  int32_t count, space;
+} Lines;
+
+static void add_line(Lines *lines, const TcsLine *line) {
+  if (lines->count == lines->space) {
+    int32_t space = lines->space * 2 + 64;
+    TcsLine *all = realloc(lines->all, (size_t)space * sizeof(TcsLine));
+    if (!all)
+      return;
+    lines->all = all;
+    lines->space = space;
+  }
+  lines->all[lines->count++] = *line;
+}
+
+static int compare_two(const void *a, const void *b) {
+  const TcsLine *one = a, *other = b;
+  int by_path = one->path == other->path ? 0 : strcmp(one->path, other->path);
+  return by_path ? by_path
+                 : (one->line > other->line) - (one->line < other->line);
+}
+
+static void take_all(Lines *lines, TcsTakeLine take, void *context) {
+  if (lines->count > 1)
+    qsort(lines->all, (size_t)lines->count, sizeof(TcsLine), compare_two);
+  for (int32_t i = 0; i < lines->count;) {
+    TcsLine line = lines->all[i];
+    while (++i < lines->count && compare_two(&line, &lines->all[i]) == 0) {
+      line.microseconds += lines->all[i].microseconds;
+      line.made += lines->all[i].made;
+      line.bytes += lines->all[i].bytes;
+    }
+    take(context, &line);
+  }
+  free(lines->all);
+}
+
 void tcs_vm_take_lines(TcsHeap *heap, TcsTakeLine take, void *context) {
   const Vm *vm = vm_of(heap);
-  Watch *watch = vm->watch;
-  if (!watch)
-    return;
-  for (int32_t i = 1; i < watch->mark_count; i++)
-    if (watch->flags[i] & RAN) {
-      watch->flags[i] &= (uint8_t)~RAN;
-      watch->flags[watch->first[i]] |= LINE_RAN;
+  Lines lines = {0};
+  for (int32_t i = 0; i < vm->function_count; i++) {
+    const Written *written = written_of(vm, i);
+    for (int32_t k = 0; written && k < written->mark_count; k++) {
+      Mark *mark = &written->marks[k];
+      if (!(mark->flags & RAN))
+        continue;
+      mark->flags &= (uint8_t)~RAN;
+      TcsPlace at = place_of_mark(vm, mark);
+      add_line(&lines, &(TcsLine){.path = at.path, .line = at.line});
     }
-  for (int32_t i = 1; i < watch->mark_count; i++) {
-    if (!(watch->flags[i] & LINE_RAN))
-      continue;
-    watch->flags[i] &= (uint8_t)~LINE_RAN;
-    TcsPlace at = place_of_mark(vm, watch, i);
-    take(context, &(TcsLine){.path = at.path, .line = at.line});
   }
+  take_all(&lines, take, context);
 }
 
 void tcs_vm_take_costs(TcsHeap *heap, TcsTakeLine take, void *context) {
   const Vm *vm = vm_of(heap);
-  Watch *watch = vm->watch;
-  for (int32_t i = 1; watch && i < watch->mark_count; i++) {
-    if (!watch->time[i] && !watch->made[i])
-      continue;
-    TcsPlace at = place_of_mark(vm, watch, i);
-    TcsLine line = {.path = at.path,
-                    .line = at.line,
-                    .microseconds = watch->time[i],
-                    .made = watch->made[i],
-                    .bytes = watch->made_bytes[i]};
-    watch->time[i] = watch->made[i] = 0;
-    watch->made_bytes[i] = 0;
-    take(context, &line);
+  Lines lines = {0};
+  for (int32_t i = 0; i < vm->function_count; i++) {
+    const Written *written = written_of(vm, i);
+    for (int32_t k = 0; written && k < written->mark_count; k++) {
+      Mark *mark = &written->marks[k];
+      if (!mark->time && !mark->made)
+        continue;
+      TcsPlace at = place_of_mark(vm, mark);
+      add_line(&lines, &(TcsLine){.path = at.path,
+                                  .line = at.line,
+                                  .microseconds = mark->time,
+                                  .made = mark->made,
+                                  .bytes = mark->made_bytes});
+      mark->time = mark->made = 0;
+      mark->made_bytes = 0;
+    }
   }
+  take_all(&lines, take, context);
 }
 
 void tcs_vm_take_values(TcsHeap *heap, TcsTakeValue take, void *context) {
   const Vm *vm = vm_of(heap);
-  Watch *watch = vm->watch;
-  TcsBytes text = {0};
-  for (int32_t i = 0; watch && i < watch->site_count; i++) {
-    const Site *site = &watch->sites[i];
-    const TcsBytes *now = &watch->texts[i];
-    if (!watch->has_value[i])
-      continue;
-    if (watch->has_value[i] == RAW) {
-      text.size = 0;
-      tcs_write_value(site->type, watch->values + site->offset, &text);
-      now = &text;
+  for (int32_t i = 0; i < vm->function_count; i++) {
+    const Written *written = written_of(vm, i);
+    for (int32_t k = 0; written && k < written->site_count; k++) {
+      Site *site = &written->sites[k];
+      if (!site->has_value)
+        continue;
+      if (site->has_value == RAW) {
+        site->text.size = 0;
+        tcs_write_value(site->type, site->value, &site->text);
+      }
+      site->has_value = 0;
+      const char *text = (const char *)site->text.bytes;
+      TcsValue value = {.at = place_of(vm, i, site->spot),
+                        .name = site->name,
+                        .text = text ? text : ""};
+      take(context, &value);
     }
-    watch->has_value[i] = 0;
-    TcsValue value = {.at = vm_place(vm->module, &watch->set.spots[site->spot]),
-                      .name = site->name,
-                      .text = now->bytes ? (const char *)now->bytes : ""};
-    take(context, &value);
   }
-  free(text.bytes);
+}
+
+typedef struct KeptAt {
+  TcsPlace at;
+  const Kept *row;
+} KeptAt;
+
+static int compare_kept(const void *a, const void *b) {
+  const KeptAt *one = a, *other = b;
+  int by_line = compare_lines(&one->at, &other->at);
+  if (by_line)
+    return by_line;
+  uintptr_t x = one->row->field ? (uintptr_t)one->row->field
+                                : (uintptr_t)one->row->held_by;
+  uintptr_t y = other->row->field ? (uintptr_t)other->row->field
+                                  : (uintptr_t)other->row->held_by;
+  return (x > y) - (x < y);
+}
+
+// Cave.World.Enemies, or the name of a static. The text goes into `into`.
+static const char *name_of_holder(const Kept *row, TcsBytes *into) {
+  if (!row->field)
+    return row->held_by->name;
+  size_t length = strlen(row->type->name) + strlen(row->field->name) + 2;
+  if (into->space < length) {
+    uint8_t *bytes = realloc(into->bytes, length * 2);
+    if (!bytes)
+      return row->field->name;
+    into->bytes = bytes;
+    into->space = length * 2;
+  }
+  char *text = (char *)into->bytes;
+  strcpy(text, row->type->name);
+  strcat(text, ".");
+  strcat(text, row->field->name);
+  return text;
 }
 
 void tcs_vm_take_kept(TcsHeap *heap, TcsTakeKept take, void *context) {
   Vm *vm = vm_of(heap);
+  KeptAt *all = malloc(((size_t)vm->kept_count + 1) * sizeof(KeptAt));
+  int32_t count = 0;
+  for (int32_t i = 0; all && i < vm->kept_space; i++)
+    if (vm->kept[i].mark)
+      all[count++] =
+          (KeptAt){place_of_mark(vm, vm->kept[i].mark), &vm->kept[i]};
+  if (count > 1)
+    qsort(all, (size_t)count, sizeof(KeptAt), compare_kept);
   TcsBytes name = {0};
-  for (int32_t i = 0; vm->watch && i < vm->kept_space; i++) {
-    const Kept *row = &vm->kept[i];
-    if (!row->mark)
-      continue;
-    TcsPlace at = place_of_mark(vm, vm->watch, row->mark);
-    TcsKept kept = {.path = at.path,
-                    .line = at.line,
-                    .count = row->count,
-                    .bytes = row->bytes};
-    if (row->field) {
-      size_t length = strlen(row->type->name) + strlen(row->field->name) + 2;
-      if (name.space < length) {
-        free(name.bytes);
-        name.space = length * 2;
-        name.bytes = malloc(name.space);
-        if (!name.bytes)
-          return;
-      }
-      char *text = (char *)name.bytes;
-      strcpy(text, row->type->name);
-      strcat(text, ".");
-      strcat(text, row->field->name);
-      kept.holder = text;
-    } else {
-      kept.holder = row->held_by->name;
+  for (int32_t i = 0; i < count;) {
+    const KeptAt *first = &all[i];
+    TcsKept kept = {.path = first->at.path,
+                    .line = first->at.line,
+                    .holder = name_of_holder(first->row, &name)};
+    for (; i < count && compare_kept(first, &all[i]) == 0; i++) {
+      kept.count += all[i].row->count;
+      kept.bytes += all[i].row->bytes;
     }
     take(context, &kept);
   }
   free(name.bytes);
+  free(all);
   if (vm->kept_space)
     memset(vm->kept, 0, (size_t)vm->kept_space * sizeof(Kept));
   vm->kept_count = 0;
@@ -609,30 +620,29 @@ void tcs_vm_give_up(TcsHeap *heap) {
   tcs_enter(heap, nothing, NULL, NULL, NULL);
 }
 
-// The routine of a frame, when it is watched and all of its registers mean
+// The function of a frame, when it is watched: then all of its registers mean
 // something.
-static const Routine *watched_routine(const Vm *vm, const Spot *spot,
-                                      const char *frame) {
-  if (!frame || !vm->watch || !vm->watch->is_watched[spot->file])
-    return NULL;
-  return &vm->module->routines[spot->function];
+static const Function *watched_at(const Callers *at, const Spot *spot,
+                                  const char *frame) {
+  return frame && at->written->names ? function_at(at->vm, spot->function)
+                                     : NULL;
 }
 
 void tcs_vm_stack(TcsHeap *heap, TcsTakeCaller take, void *context) {
   const Vm *vm = vm_of(heap);
+  const Program *program = vm->program;
   Callers all = vm_first_caller(vm);
   const Spot *spot;
   char *frame;
   while (vm_next_caller(&all, &spot, &frame)) {
-    const Routine *routine = watched_routine(vm, spot, frame);
+    const Function *function = watched_at(&all, spot, frame);
+    const Routine *routine = program->routines[spot->function];
     uint32_t self = 0;
-    for (int32_t i = 0; routine && !self && i < routine->parameter_count; i++)
-      if (strcmp(routine->registers[i].name, "this") == 0 &&
-          vm->module->types[routine->registers[i].type].kind == TCS_CLASS)
-        self = tcs_id(heap,
-                      *(void **)(void *)(frame + routine->registers[i].offset));
-    TcsCaller caller = {vm->module->routines[spot->function].name,
-                        vm_place(vm->module, spot)};
+    for (int32_t i = 0; function && !self && i < routine->parameter_count; i++)
+      if (strcmp(function->written->names[i], "this") == 0 &&
+          program->base.types[routine->types[i]].kind == TCS_CLASS)
+        self = tcs_id(heap, *(void **)(void *)(frame + function->offsets[i]));
+    TcsCaller caller = {routine->name, vm_place(program, spot)};
     take(context, &caller, self);
   }
 }
@@ -647,11 +657,11 @@ char *vm_local(TcsHeap *heap, int32_t number, int32_t local, const char **name,
     if (!vm_next_caller(&all, &spot, &frame))
       return NULL;
   } while (number-- > 0);
-  const Routine *routine = watched_routine(vm, spot, frame);
-  if (!routine || local < 0 || local >= routine->register_count)
+  const Function *function = watched_at(&all, spot, frame);
+  const Routine *routine = vm->program->routines[spot->function];
+  if (!function || local < 0 || local >= routine->register_count)
     return NULL;
-  const Register *it = &routine->registers[local];
-  *name = it->name;
-  *type = &vm->module->types[it->type];
-  return frame + it->offset;
+  *name = function->written->names[local];
+  *type = &vm->program->base.types[routine->types[local]];
+  return frame + function->offsets[local];
 }
