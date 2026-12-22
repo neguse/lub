@@ -16,7 +16,7 @@ static class Calls
             case MemberSyntax x: return ReadOf(body, at, x, syntax.Arguments);
             default:
                 var of = Expressions.Read(body, syntax.Method);
-                _ = Arguments.Read(body, syntax.Arguments);
+                Arguments.ReadLost(body, syntax.Arguments);
                 return of.Form is Failed ? of : body.Fail(syntax.Method.At, "this is no method");
         }
     }
@@ -24,7 +24,7 @@ static class Calls
     // The arguments are read also when the method is not known, so that all that is wrong in them is said at once.
     static Operand Lost(BodyReader body, Place at, List<ArgumentSyntax> arguments)
     {
-        _ = Arguments.Read(body, arguments);
+        Arguments.ReadLost(body, arguments);
         return Operands.Fail(at);
     }
 
@@ -179,11 +179,19 @@ static class Calls
         List<Given> given = [];
         if (callee.IsExtension && callee.Receiver is { } extended) given.Add(new Given(null, extended.At, new Operand(extended.At, new Typed(extended.Type, extended.Code, null))));
         foreach (var argument in Arguments.Read(body, syntaxes)) given.Add(argument);
+        var arguments = given.Select(argument => new CallArgument { At = argument.At, Value = argument.Value is Operand x ? x : null, Lambda = argument.Value is Waiting y ? y : null });
+        var result = Fit(body, at, callee, typeArguments, given, arguments);
+        foreach (var argument in arguments)
+            if (argument.Lambda is { } lambda && argument.Read == null) Lambdas.ReadLost(body, lambda);
+        return result;
+    }
+
+    static Operand Fit(BodyReader body, Place at, Callee callee, List<TypeSyntax> typeArguments, List<Given> given, List<CallArgument> arguments)
+    {
         var first = callee.Methods[0];
         var slots = SlotsOf(first);
-        if (Arguments.Place(body, at, callee.Name, "argument", slots, given) is not { } places) return ReadAnyway(body, at, given);
-        var arguments = given.Select(argument => new CallArgument { At = argument.At, Value = argument.Value is Operand x ? x : null, Lambda = argument.Value is Waiting y ? y : null });
-        if (FillVariables(body, at, callee, first, typeArguments, places.Select(place => slots[place].Type), arguments) is not { } types) return ReadAnyway(body, at, given);
+        if (Arguments.Place(body, at, callee.Name, "argument", slots, given) is not { } places) return Operands.Fail(at);
+        if (FillVariables(body, at, callee, first, typeArguments, places.Select(place => slots[place].Type), arguments) is not { } types) return Operands.Fail(at);
         if (Choose(body, callee, places, types, arguments) is not { } method)
             return arguments.Any(argument => argument.IsWrong()) ? Operands.Fail(at) : body.Fail(at, $"there is no {callee.Name} for {arguments.Select(argument => Describe(body, argument)).Join(" and ")}");
         if (body.Purpose == Purpose.Initial && !method.IsForInitial)
@@ -205,7 +213,6 @@ static class Calls
     static List<Slot> SlotsOf(Method method) => method.Parameters.Select(parameter => new Slot(parameter.Name, parameter.Type, parameter.Default));
 
     // What is wrong in a lambda can not be said, because its parameters have no types.
-    static Operand ReadAnyway(BodyReader body, Place at, List<Given> given) => Operands.Fail(at);
 
     static List<TypeId>? FillVariables(BodyReader body, Place at, Callee callee, Method method, List<TypeSyntax> written, List<TypeId> parameters, List<CallArgument> arguments)
     {
@@ -272,7 +279,9 @@ static class Calls
             return Writer.Broken;
         }
         if (!Lambdas.TakesAll(body, lambda.Syntax, func)) return Writer.Broken;
-        return Lambdas.Finish(body, argument.At, argument.Read ?? Lambdas.Read(body, lambda, func.Parameters), func, type);
+        var read = argument.Read ?? Lambdas.Read(body, lambda, func.Parameters);
+        argument.Read = read;
+        return Lambdas.Finish(body, argument.At, read, func, type);
     }
 
     // ---- The IL of the call

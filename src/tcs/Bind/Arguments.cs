@@ -22,6 +22,13 @@ static class Arguments
         return all;
     }
 
+    // For what is not known, so that all that is wrong in the arguments is said at once.
+    public static void ReadLost(BodyReader body, List<ArgumentSyntax> arguments)
+    {
+        foreach (var argument in Read(body, arguments))
+            if (argument.Value is Waiting lambda) Lambdas.ReadLost(body, lambda);
+    }
+
     // For each argument the number of the parameter it is for. null when they do not fit; that is said here.
     public static List<int>? Place(BodyReader body, Place at, string of, string what, List<Slot> slots, List<Given> arguments)
     {
@@ -70,16 +77,19 @@ static class Arguments
     // All values in the order of the slots, for something that takes no lambdas.
     public static Arranged? Arrange(BodyReader body, Place at, string of, string what, List<Slot> slots, List<Given> arguments)
     {
-        if (Place(body, at, of, what, slots, arguments) is not { } places) return null;
-        List<Placed> placed = [];
-        for (var i = 0; i < arguments.Count; i++)
-            switch (arguments[i].Value)
+        List<Operand> values = [];
+        foreach (var argument in arguments)
+            switch (argument.Value)
             {
-                case Operand value: placed.Add(new Placed(places[i], value.At, Conversions.To(body, value, slots[places[i]].Type))); break;
+                case Operand value: values.Add(value); break;
                 case Waiting lambda:
-                    body.Wrong(lambda.Syntax.At, "a lambda is handed only to a method with a Func");
-                    return null;
+                    body.Wrong(argument.At, "a lambda is handed only to a method with a Func");
+                    Lambdas.ReadLost(body, lambda);
+                    break;
             }
+        if (values.Count < arguments.Count || Place(body, at, of, what, slots, arguments) is not { } places) return null;
+        List<Placed> placed = [];
+        for (var i = 0; i < values.Count; i++) placed.Add(new Placed(places[i], values[i].At, Conversions.To(body, values[i], slots[places[i]].Type)));
         return Fill(body, slots, placed);
     }
 
