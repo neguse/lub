@@ -37,7 +37,8 @@ class StaticOrder
         for (var i = 0; i < Statics.Count; i++)
         {
             Statics[i].Place = i;
-            Statics[i].Reads = new Reach { }.Find(Statics[i]);
+            // A game begins as null. It is made when all statics have their values
+            Statics[i].Reads = Statics[i].Source is GameSource ? [] : new Reach { }.Find(Statics[i]);
         }
         var wrong = AskTypes(asked);
         if (wrong.Count > 0) return wrong.Select(one => one.Error);

@@ -9,6 +9,8 @@ class Tree
 
 class Game : IGame
 {
+    static readonly Color background = new Color(0.25f, 0, 0, 1);
+
     int frame = 0;
     bool failed = false;
     int counted = 0;
@@ -48,12 +50,18 @@ class Game : IGame
                 break;
             case 25:
                 Expect("the last text", Step() == 0);
+                Save("= new Color(", "0.25f", "0.5f");
+                break;
+            case 30:
+                // The code that reads the value goes on with the same state
+                Expect("the new value", background.R == 0.5f);
+                Expect("the tree is there yet", planted.Hp == 40 && counted > 15_000);
                 if (!failed) Console.WriteLine("PASS");
                 App.Quit(failed ? 1 : 0);
                 break;
             default: break;
         }
-        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = background });
         Gfx.EndPass();
     }
 
