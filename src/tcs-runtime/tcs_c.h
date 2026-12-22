@@ -59,6 +59,19 @@ static inline void tcs_room(TcsHeap *heap, TcsList *list, int32_t place) {
   }
 }
 
+static inline void tcs_room_for(TcsHeap *heap, TcsList *list, int32_t more,
+                                int32_t place) {
+  heap->place = place;
+  tcs_list_grow(heap, list, more);
+}
+
+// How often a loop still runs that counts up to `end` and is in its body, as
+// far as an int can say.
+static inline int32_t tcs_rounds(int32_t index, int32_t end) {
+  uint32_t rounds = index < end ? (uint32_t)end - (uint32_t)index : 1;
+  return rounds < INT32_MAX ? (int32_t)rounds : INT32_MAX;
+}
+
 // All pieces, one behind the other.
 TcsString *tcs_join(TcsHeap *heap, int32_t place, TcsString *const *pieces,
                     int32_t count);

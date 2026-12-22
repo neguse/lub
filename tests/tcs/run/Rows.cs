@@ -18,12 +18,54 @@ static class Program
     {
         Edges();
         Itself();
+        Filled();
         Kinds();
         Long();
         Graph();
         Library();
         Containers();
         Sorting();
+    }
+
+    static List<string> kept = [];
+
+    // Loops that only add, and ones that nearly do.
+    static void Filled()
+    {
+        List<int> xs = [7];
+        for (var i = 0; i < 5; i++) xs.Add(1);
+        for (var i = 3; i < 5; i++) xs.Add(2);
+        for (var i = 5; i < 5; i++) xs.Add(3);
+        for (var i = 9; i < 5; i++) xs.Add(4);
+        for (var i = int.MinValue; i < int.MinValue + 3; i++) xs.Add(5);
+        for (var i = int.MaxValue - 2; i < int.MaxValue; i++) xs.Add(6);
+        Console.WriteLine($"{xs.Count} {Of(xs)}");
+        for (var i = 0; i < 3; i++) xs.Add(i);
+        for (var i = 0; i < 6; i += 2) xs.Add(8);
+        for (var i = 0; i <= 2; i++) xs.Add(9);
+        for (var i = 2; i > 0; i--) xs.Add(10);
+        for (var i = 0; i < xs.Count && i < 2; i++) xs.Add(11);
+        var end = 4;
+        for (var i = 0; i < end; i++)
+        {
+            xs.Add(end);
+            end--;
+        }
+        var at = 0;
+        while (at < 3)
+        {
+            xs.Add(12);
+            at++;
+        }
+        xs.Add(at);
+        Console.WriteLine($"{xs.Count} {Of(xs)}");
+        List<Point> points = [];
+        for (var i = 0; i < 3; i++) points.Add(new Point(1, 2));
+        for (var i = 0; i < 9; i++) kept.Add($"{xs.Count}");
+        var text = $"{end}";
+        for (var i = 0; i < 9; i++) kept.Add(text);
+        Console.WriteLine($"{points.Count} {points[2]} {kept.Count} {kept[kept.Count - 1]} {kept[kept.Count - 10]}");
+        if (kept.Count > 60) kept = [];
     }
 
     static void Edges()
