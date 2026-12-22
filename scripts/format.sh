@@ -57,10 +57,10 @@ run_if_any() {
 }
 
 # In a git pathspec `*` crosses `/`.
-# tests/tcs/refuse holds programs that are wrong on purpose, some of them in how they are laid out.
+# tests/tcs/refuse holds programs that are wrong on purpose, some of them in how they are laid out. lider/tests/follow formats its Target.cs itself.
 mapfile -d '' C_FILES < <(git_files '*.c' '*.cc' '*.cpp' '*.h' '*.hpp' '*.m')
 mapfile -d '' SLANG_FILES < <(git_files '*.slang')
-mapfile -d '' CS_FILES < <(git_files '*.cs' ':!:tests/tcs/refuse/*')
+mapfile -d '' CS_FILES < <(git_files '*.cs' ':!:tests/tcs/refuse/*' ':!:lider/tests/follow/Target.cs')
 mapfile -d '' WEB_FILES < <(git_files \
     'web/*.html' \
     'web/*.json' \
