@@ -306,6 +306,6 @@ EMSCRIPTEN_KEEPALIVE void lub_player_shutdown(void) {
 
 EMSCRIPTEN_KEEPALIVE void lub_player_volume(float volume) {
   if (run.ctx)
-    lub_audio_master_volume(run.ctx, volume);
+    game_host_volume(app(), volume);
 }
 #endif

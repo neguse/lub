@@ -380,7 +380,6 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
       }
     }
   }
-  app->in_init = true;
   if (proc->window)
     gamepads_init(app);
   // Without a window (--headless), what drives the game is where input comes
@@ -579,6 +578,8 @@ void game_host_sdl_event(App *app, const SDL_Event *e) {
 
 void game_host_set(App *app, const GameHost *host) { app->host = *host; }
 
+void game_host_begins(App *app) { app_begin(app); }
+
 void game_host_reloaded(App *app) { app->reloaded = true; }
 
 void lub_host_stopped(LubContext *ctx, LubStr why) {
@@ -618,7 +619,6 @@ LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
       return LUB_HOST_END;
     app->quitting = false;
     app->restart_requested = false;
-    app->in_init = true;
     return LUB_HOST_RESTART;
   }
   int w = 0, h = 0;
@@ -681,9 +681,9 @@ void lub_host_frame_end(LubContext *ctx) {
   if (pass_state_in_pass(&app->pass))
     pass_state_end(&app->pass);
   profile_end_scope(&app->profile, "runtime.pass_guard");
-  // Quit in the last frame of App.Restart ends the game, too
-  bool last = app->exporting || (app->quitting && game_host_quits(app));
-  api_app_close_unused(app, last);
+  // The apps that the game opened have their last frame with it, before the end
+  // as before a restart
+  api_app_close_unused(app, app->exporting || app->quitting);
   pick_frame_end(app);
   profile_begin_scope(&app->profile, "runtime.end_frame");
   process_frame_submit(app->proc);
@@ -691,7 +691,8 @@ void lub_host_frame_end(LubContext *ctx) {
   process_frame_end(app->proc);
   profile_end_scope(&app->profile, "runtime.end_frame");
   profile_frame_end(&app->profile, profile_frame);
-  app->ended = last;
+  // Quit in the last frame of App.Restart ends the game, too
+  app->ended = app->exporting || (app->quitting && game_host_quits(app));
 }
 
 int32_t lub_host_exit_code(LubContext *ctx) {
