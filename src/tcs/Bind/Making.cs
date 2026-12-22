@@ -11,8 +11,12 @@ static class Making
     public static Operand ReadValue(BodyReader body, Place at, NewValueSyntax syntax)
     {
         var type = body.Reader.Read(syntax.Type, TypeUse.Argument);
+        if (type == TypeTable.Unknown)
+        {
+            Arguments.ReadLost(body, syntax.Arguments);
+            return Operands.Fail(at);
+        }
         var arguments = Arguments.Read(body, syntax.Arguments);
-        if (type == TypeTable.Unknown) return Operands.Fail(at);
         if (body.Contents.ValueIn(type) is not { } content) return body.Fail(at, WhyNoValue(body, type));
         if (syntax.Arguments.Count == 0 && content.Parts.Count > 0) return body.Fail(at, $"C# makes every part 0 when nothing stands between the ( ); write at least one part of {body.Show(type)}");
         var types = body.Contents.PartsOf(type) ?? [];
