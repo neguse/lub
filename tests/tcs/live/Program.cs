@@ -13,7 +13,7 @@ namespace LiveTests;
 // once more. --kept also asks that whatever is as it was before an edit is the very same object, with its old number.
 static class Program
 {
-    const int Threads = 4;
+    const int Threads = 3;
 
     static int Main(string[] arguments)
     {

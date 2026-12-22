@@ -1,5 +1,5 @@
 # The tests of the runtime and of the tcs VM that are written in C.
-#   cmake -S tests/tcs/c -B build-tcs-c -G Ninja && cmake --build build-tcs-c && ctest --test-dir build-tcs-c
+#   cmake -S tests/tcs/c -B build-tcs-runtime -G Ninja && cmake --build build-tcs-runtime && ctest --test-dir build-tcs-runtime
 cmake_minimum_required(VERSION 3.20)
 project(tcs-c-tests C)
 option(TCS_SANITIZE "Build with the address and undefined behaviour sanitizers" ON)

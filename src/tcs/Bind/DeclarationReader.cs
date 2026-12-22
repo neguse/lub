@@ -20,14 +20,15 @@ class DeclarationReader
     public bool HasOtherSizes = true; // of record structs
     public bool HasOtherOrder = true; // of statics
     public bool HasOtherGrowth = true; // of the types that stand for T's
+    public bool HasOtherNames = true; // of what is in the program, or types that are there no more
     List<DeclaredType> loose = [];
     bool hasOtherExtensions = false;
 
     public void Update(List<DeclaredType> touched)
     {
         hasOtherExtensions = hasOtherExtensions || Names.HasOtherTypes;
-        HasOtherSizes = HasOtherSizes || Names.HasOtherTypes;
         HasOtherOrder = HasOtherOrder || Names.HasOtherTypes;
+        HasOtherNames = HasOtherNames || Names.HasOtherHeads;
         foreach (var type in touched) Match(type);
         Names.Settle();
         ReadStale();
@@ -229,6 +230,7 @@ class DeclarationReader
         Backlog.Drop(gone.Reading);
         gone.Reading = null;
         gone.Written = null;
+        if (gone.IsThere) Backlog.Gone.Add(gone);
         gone.IsThere = false;
     }
 
@@ -252,6 +254,7 @@ class DeclarationReader
         Backlog.Drop(piece.Reading);
         piece.Reading = null;
         piece.Written = null;
+        if (!piece.IsThere) Backlog.Came.Add(piece);
         piece.IsThere = true;
         Backlog.Pieces.Add(piece);
     }
@@ -545,7 +548,7 @@ class DeclarationReader
         if (syntax.Kind == MethodKind.Extension) AskExtension(reader.Contents, head, made, name);
         if (syntax.Kind == MethodKind.Operator) AskOperator(reading, head, made, signature);
         var isOther = method.Method is not { } before || !Alike.Methods(before, made);
-        if (isOther) method.Method = made;
+        if (isOther) SetMethod(method, made);
         if (made.HasBody)
         {
             var body = method.Body ?? new Piece { Of = method };
@@ -554,6 +557,18 @@ class DeclarationReader
         }
         else DropPiece(method.Body);
         Backlog.End(reading);
+    }
+
+    // For as long as its name in the program stays, only what is made of it has to be written again.
+    void SetMethod(DeclaredMethod method, Method made)
+    {
+        if (method.Method is { } old && old.IsAlone && made.IsAlone && old.HasBody == made.HasBody && old.Variables.Count == made.Variables.Count && old.OwnVariables == made.OwnVariables)
+        {
+            if (method.Entry is { } entry) Backlog.Entries.Add(entry);
+            foreach (var (_, one) in method.Entries.Pairs()) Backlog.Entries.Add(one);
+        }
+        else if (method.Method != null) HasOtherNames = true;
+        method.Method = made;
     }
 
     // The T's of the type, and behind them its own.
@@ -602,6 +617,8 @@ class DeclarationReader
         {
             type.Errors = [];
             _ = facts.Content.Set(null);
+            HasOtherSizes = HasOtherSizes || type.HasSize;
+            type.HasSize = false;
             facts.Interfaces.Set([]);
             facts.Required.Set([]);
             _ = facts.Order.Set([]);
@@ -620,9 +637,11 @@ class DeclarationReader
             TypeKind.Value => type.Content is ValueContent x ? x with { HasOperators = members.HasOperators } : type.Content,
             TypeKind.Union or TypeKind.Enum => type.Content,
         };
+        var wasValue = type.HasSize;
+        type.HasSize = type.Content is ValueContent;
         if (facts.Content.Set(type.Content))
         {
-            HasOtherSizes = true;
+            HasOtherSizes = HasOtherSizes || wasValue || type.HasSize;
             HasOtherGrowth = HasOtherGrowth || head.Variables.Count > 0;
         }
         facts.Interfaces.Set(type.Interfaces);

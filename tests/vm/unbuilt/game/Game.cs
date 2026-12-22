@@ -3,7 +3,7 @@ using Lub;
 
 class Game : IGame
 {
-    int frame = "none";
+    int frame = "none"; // error: this is a string, not an int
 
     public void Init() { }
 

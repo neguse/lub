@@ -441,7 +441,7 @@ static partial class Gfx
     public static partial BufferRef UseIndices(string key, List<int> indices, int version);
 
     /// compute shader が書く buffer を宣言する。
-    /// 大きさが変わると、空に作り直す。
+    /// 作ったときの中身は全部 0 で、大きさが変わると作り直す。
     public static partial BufferRef UseBufferEmpty(string key, int bytes);
 
     /// key の buffer が version のまま残っていれば、宣言したことにして返す。
@@ -465,7 +465,7 @@ static partial class Gfx
         int version, TextureOptions options);
 
     /// pass や compute shader が描き込む texture を宣言する。
-    /// 大きさか format か options が変わると、空に作り直す。
+    /// 作ったときの中身は全部 0 で、大きさか format か options が変わると作り直す。
     public static partial TextureRef UseTextureEmpty(string key, int width, int height, GfxPixelFormat format,
         TextureOptions options);
 

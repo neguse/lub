@@ -581,7 +581,7 @@ void game_host_begins(App *app) { app_begin(app); }
 
 void game_host_reloaded(App *app) { app->reloaded = true; }
 
-void lub_host_stopped(LubContext *ctx, LubStr why) {
+void lub_host_stopped(LubContext *ctx, const char *in, LubStr why) {
   App *app = lub_api_app(ctx);
   app->stopped = true;
 #ifndef __EMSCRIPTEN__
@@ -593,6 +593,24 @@ void lub_host_stopped(LubContext *ctx, LubStr why) {
   app->error = (char *)malloc((size_t)why.len + 1);
   if (app->error)
     lub_str_copy(why, app->error, (size_t)why.len + 1);
+  if (control_on() && app->error)
+    control_fault(in, app->error);
+}
+
+bool lub_host_control(LubContext *ctx, bool (*frame)(void *user), void *user) {
+  return control_start(ctx, &(ControlPlayer){.user = user, .frame = frame});
+}
+
+bool lub_host_command(LubContext *ctx) {
+  if (game_host_quits(lub_api_app(ctx)))
+    return false;
+  control_iterate();
+  return true;
+}
+
+void lub_host_wrote(LubContext *ctx, LubStr text) {
+  (void)ctx;
+  control_write(NULL, text.ptr, (size_t)text.len);
 }
 
 bool game_host_quits(const App *app) {
@@ -669,7 +687,7 @@ LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
   app->declare_epoch++;
   ui_new_frame(app, (float)proc->frame_dt, w, h);
   pick_frame_begin(app);
-  profile_begin_scope(&app->profile, "script.onFrame");
+  profile_begin_scope(&app->profile, "game.frame");
   *dt = (float)proc->frame_dt;
   return LUB_HOST_FRAME;
 }
@@ -677,7 +695,7 @@ LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
 void lub_host_frame_end(LubContext *ctx) {
   App *app = lub_api_app(ctx);
   uint64_t profile_frame = app->frame_index;
-  profile_end_scope(&app->profile, "script.onFrame");
+  profile_end_scope(&app->profile, "game.frame");
   input_frame_clear(&app->input);
   app->nevents = 0;
   profile_begin_scope(&app->profile, "runtime.pass_guard");
@@ -717,6 +735,7 @@ void lub_host_destroy(LubContext *ctx) {
     return;
   App *app = lub_api_app(ctx);
   Process *proc = app->proc;
+  control_end();
   watchdog_stop();
   write_exit_file(app->exit_code);
   profile_report_at_exit(&app->profile);

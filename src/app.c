@@ -353,7 +353,7 @@ void app_frame_end(App *app) {
   api_audio_frame_end(app);
   api_gfx_frame_end(app);
   if (app->audio) {
-    audio_state_frame_end(app->audio);
+    audio_state_frame_end(app->audio, app->proc->frame_dt);
   }
   if (app->resource_sweep_after_frames > 0) {
     int64_t cf = app->resource_frame;
