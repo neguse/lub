@@ -178,11 +178,14 @@ public sealed class Run(Site site, Test test, CancellationToken cancel)
         return output;
     }
 
+    /// <summary>Runs a script of the repo, and the test fails unless it exits with 0. Scripts build .NET projects, so no other build of one runs beside it.</summary>
+    public Task<Output> Script(string script, IEnumerable<string>? args = null, IDictionary<string, string?>? env = null, TimeSpan? timeout = null) =>
+        Site.WithDotnetBuild(() => Must(Site.Bash, [script, .. args ?? []], env, timeout: timeout ?? TimeSpan.FromMinutes(20)));
+
     /// <summary>Runs tcs (the .NET tcs, built once) with the given arguments.</summary>
     public async Task<Output> Tcs(IEnumerable<string> args, string? cwd = null)
     {
-        var tcs = await Prepare.Tcs(this);
-        return await Exec(tcs[0], [.. tcs[1..], .. args], cwd: cwd, timeout: TimeSpan.FromMinutes(20));
+        return await Exec("dotnet", [await Prepare.Tcs(this), .. args], cwd: cwd, timeout: TimeSpan.FromMinutes(20));
     }
 
     /// <summary>Tcs, and the test fails unless tcs exits with 0.</summary>

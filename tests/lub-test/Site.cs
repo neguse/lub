@@ -23,9 +23,6 @@ public sealed class Site
     public string? WebUrl { get; init; }
     /// <summary>How many frames the leak tests run (--leak-frames).</summary>
     public int LeakFrames { get; init; } = 3000;
-    /// <summary>How many inputs the fuzz tests generate, and the first seed (--fuzz-count, --fuzz-seed). null for the default of each test.</summary>
-    public int? FuzzCount { get; init; }
-    public int? FuzzSeed { get; init; }
     public string Logs { get; }
 
     private readonly ConcurrentDictionary<string, Lazy<Task>> _prepared = new();
@@ -47,6 +44,9 @@ public sealed class Site
     public string Exe(string name) => Path.Combine(Build, Windows ? name + ".exe" : name);
 
     public string Lub => Exe("lub");
+
+    /// <summary>What runs the scripts of the repo. On Windows the bash of Git: Windows looks for a program in System32 before PATH, and what is called bash there starts WSL.</summary>
+    public string Bash => Windows ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Git", "bin", "bash.exe") : "bash";
 
     /// <summary>The graphics backend and device pairs the tests draw with here (--backend, repeatable), as `lub --backend` takes them.
     /// By default, the pairs of the OS that CI draws with: where the OS has a CPU rasterizer the tests draw with it, so that what they draw is the same on every machine

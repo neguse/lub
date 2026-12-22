@@ -160,12 +160,16 @@ C の関数は、ライブラリのファイルに `partial` のメソッドと�
 | `tests/tcs/refuse` | error にするプログラム。`//---- 題` で 1 つずつ分け、error の出る行の終わりに `//! 文の一部` と書く。1 行に 2 つ出るなら 2 つ並べる。`//!` だけの行は、次の行のことを言う |
 | `tests/tcs/run` | 動かすプログラムと、その出力。VM、C、.NET の 3 つで比べる。`tests/tcs/run/run.sh` が動かす |
 | `tests/tcs/library` | 標準ライブラリの試験。C で書いた関数を .NET と C の両方で呼び、結果が 1 ビットも違わないことを確かめる。言語仕様の 19 章の名前が宣言と同じことも調べる。`scripts/tcs-lib-test.sh` が動かす |
+| `tests/tcs/c` | `src/tcs-runtime` の C を、C から直接呼ぶ試験。`tests/tcs/c/c.sh` が、誤ったメモリの使い方を見つける sanitizer を付けて動かす |
 | `tests/tcs/self` | tcs 自身の source。.NET の tcs、C にした tcs、tcs VM の上の tcs の 3 つが、同じ C と同じ module を書くことを確かめる。`tests/tcs/self/self.sh` が動かす |
 | `tests/tcs/live/live.sh` | 直している間の `Binder`。`accept` と `run` のプログラムと tcs 自身を、でたらめに直し続ける。1 度直すたびに、直す前からの `Binder` と新しい `Binder` が、番号のほかは同じ結果を出すことを確かめる。違えば、直した列を短くして出す |
 | `tests/tcs/live/measure.sh` | C にした tcs が、tcs 自身を直して保存するたびにかかる時間。直し方ごと、layer ごとに出す |
 | `tests/tcs/vm/reload.sh` | 動いているプログラムの入れ替え。`tests/tcs/vm/rules` は、言語仕様の 16 章の決まりを 1 つずつ、log に出る文と入れ替えた後の出力で確かめる。`tests/tcs/vm/worlds` と `run` のプログラムは、でたらめに直し続ける。1 度直すたびに、継ぎ足した program が新しく読んだ program と同じに動くことと、状態の移し方が違っても同じ状態になることを確かめる |
 | `tests/tcs/vm/measure.sh` | 動いているプログラムを入れ替える時間。初めての読み込み、メソッドの直し、`static` の初期値の直し、生きているクラスへのフィールドの追加を測る |
+| `tests/tcs/speed.sh <commit>` | 保存と入れ替えにかかる命令の数を、その commit と比べる。3% より増えていれば失敗する。上の 2 つの `measure.sh` のプログラムを valgrind で数える |
 | `scripts/tcs-spec.sh` | 言語仕様の対応の文書に抜けがなく、例と合っていることを調べる |
 | `scripts/tcs-test.sh` | `accept` と `refuse` を試し、リポジトリにある TinyC# の全部について、tcs の読んだ木を C# のコンパイラの木と比べる。でたらめに作った Module を `Packer` に書かせ、型だけを頼りに読み戻して、同じものになることも確かめる。マニュアル (`docs/manual`) の C# の例も、engine と lubx と一緒に読ませる。名前の一部を渡すと、それを含むものだけを試す |
+
+速さを測る 2 つの `measure.sh` と `speed.sh` のほかは、ランナー `tests/lub-test` のラベル `tcs` のテストになっている。
 
 名前が `.ref.cs` で終わるファイルは、ライブラリのファイルとして読む。
