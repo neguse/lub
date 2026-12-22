@@ -159,7 +159,7 @@ class Values : IGame
             [shader("fragment")]
             float4 fs_main(In i) : SV_Target { return i.color * LUB_SAMPLE(picture, float2(0.5, 0.5)); }
             """;
-        var shader = Gfx.UseShader("shader", vertex, fragment, 1);
+        var shader = Gfx.UseShader("shader", vertex, fragment);
         List<Corner> corners = [
             new Corner(new Vec2(-1, -1), Vec2.Zero, new Color(1, 0, 0)), new Corner(new Vec2(3, -1), Vec2.Zero, new Color(1, 0, 0)),
             new Corner(new Vec2(-1, 3), Vec2.Zero, new Color(1, 0, 0)),

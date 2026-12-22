@@ -87,9 +87,9 @@ class TestPickFrame : IGame
     {
         if (Check.Over()) return;
         phaseFrame++;
-        var rect = Gfx.UseShader("test_pick_frame_rect", RectVs, Fs, 1);
-        var pull = Gfx.UseShader("test_pick_frame_pull", PullVs, Fs, 1);
-        var copy = Gfx.UseComputeShader("test_pick_frame_copy", CopyCs, 1);
+        var rect = Gfx.UseShader("test_pick_frame_rect", RectVs, Fs);
+        var pull = Gfx.UseShader("test_pick_frame_pull", PullVs, Fs);
+        var copy = Gfx.UseComputeShader("test_pick_frame_copy", CopyCs);
         var (w, h) = Gfx.Size();
         if (step == 4)
         {

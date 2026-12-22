@@ -137,16 +137,16 @@ namespace Lub {
             using var call = LubCall.Begin();
             call.Done(LubNative.lub_gfx_end_pass(call.Context));
         }
-        public static partial ShaderRef UseShader(string key, string vertex, string fragment, int version) {
+        public static partial ShaderRef UseShader(string key, string vertex, string fragment) {
             using var call = LubCall.Begin();
             ShaderRef r_out = default;
-            call.Done(LubNative.lub_gfx_use_shader(call.Context, call.Text(key), call.Text(vertex), call.Text(fragment), version, &r_out));
+            call.Done(LubNative.lub_gfx_use_shader(call.Context, call.Text(key), call.Text(vertex), call.Text(fragment), &r_out));
             return r_out;
         }
-        public static partial ShaderRef UseComputeShader(string key, string source, int version) {
+        public static partial ShaderRef UseComputeShader(string key, string source) {
             using var call = LubCall.Begin();
             ShaderRef r_out = default;
-            call.Done(LubNative.lub_gfx_use_compute_shader(call.Context, call.Text(key), call.Text(source), version, &r_out));
+            call.Done(LubNative.lub_gfx_use_compute_shader(call.Context, call.Text(key), call.Text(source), &r_out));
             return r_out;
         }
         public static partial BufferRef UseBuffer<T>(string key, List<T> data, int version) where T : struct {
@@ -2286,8 +2286,8 @@ internal struct LubMoverPlane3d {
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_xr_input(void* ctx, XrHand a_hand, LubNative.LubXrInput* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_begin_pass(void* ctx, LubNative.LubPassOptions* a_options);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_end_pass(void* ctx);
-[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_use_shader(void* ctx, LubNative.LubStr a_key, LubNative.LubStr a_vertex, LubNative.LubStr a_fragment, int a_version, ShaderRef* r_out);
-[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_use_compute_shader(void* ctx, LubNative.LubStr a_key, LubNative.LubStr a_source, int a_version, ShaderRef* r_out);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_use_shader(void* ctx, LubNative.LubStr a_key, LubNative.LubStr a_vertex, LubNative.LubStr a_fragment, ShaderRef* r_out);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_use_compute_shader(void* ctx, LubNative.LubStr a_key, LubNative.LubStr a_source, ShaderRef* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_use_buffer(void* ctx, LubNative.LubStr a_key, void* a_data, int a_data_count, int a_data_size, int a_version, BufferRef* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_use_indices(void* ctx, LubNative.LubStr a_key, int* a_indices, int a_indices_count, int a_version, BufferRef* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_gfx_use_buffer_empty(void* ctx, LubNative.LubStr a_key, int a_bytes, BufferRef* r_out);

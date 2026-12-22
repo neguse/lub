@@ -71,16 +71,15 @@ class TestFrameBuffer : IGame
         frames++;
         Check.That(frames < 300, "test_frame_buffer: readback never became ready");
 
-        var vsFile = Io.LoadText("data/test_buffer_recording_order.vs.slang");
-        var vsOrNull = vsFile.Text;
-        var fsFile = Io.LoadText("data/test_buffer_recording_order.fs.slang");
-        var csFile = Io.LoadText("data/test_frame_buffer.cs.slang");
-        var fs3File = Io.LoadText("data/test_frame_buffer_stride.fs.slang");
-        if (vsOrNull is not { } vs || fsFile.Text is not { } fs || csFile.Text is not { } cs || fs3File.Text is not { } fs3)
+        var vsOrNull = Io.LoadText("data/test_buffer_recording_order.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_buffer_recording_order.fs.slang").Text;
+        var csOrNull = Io.LoadText("data/test_frame_buffer.cs.slang").Text;
+        var fs3OrNull = Io.LoadText("data/test_frame_buffer_stride.fs.slang").Text;
+        if (vsOrNull is not { } vs || fsOrNull is not { } fs || csOrNull is not { } cs || fs3OrNull is not { } fs3)
             return;
-        var sh = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
-        var sh3 = Gfx.UseShader("sh3", vs, fs3, vsFile.Version ^ fs3File.Version);
-        var shC = Gfx.UseComputeShader("cs", cs, csFile.Version);
+        var sh = Gfx.UseShader("sh", vs, fs);
+        var sh3 = Gfx.UseShader("sh3", vs, fs3);
+        var shC = Gfx.UseComputeShader("cs", cs);
         var opts = BindingsTestUtil.Flat();
 
         var rtOpts = new TextureOptions { Target = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp };

@@ -73,9 +73,9 @@ class TestStorageFormat : IGame
         frames++;
         Check.That(frames < 300, "test_storage_format: readback never became ready");
 
-        var vsFile = Io.LoadText("data/test_storage_preserve.vs.slang");
-        var fsFile = Io.LoadText("data/test_storage_format.fs.slang");
-        if (vsFile.Text is not { } vs || fsFile.Text is not { } fs)
+        var vsOrNull = Io.LoadText("data/test_storage_preserve.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_storage_format.fs.slang").Text;
+        if (vsOrNull is not { } vs || fsOrNull is not { } fs)
         {
             frames--;
             return;
@@ -83,7 +83,7 @@ class TestStorageFormat : IGame
 
         if (verified)
         {
-            var sh = Gfx.UseComputeShader("mismatch_cs", Compute(float4Decl, float4Value), 1);
+            var sh = Gfx.UseComputeShader("mismatch_cs", Compute(float4Decl, float4Value));
             var tex = Gfx.UseTextureEmpty("mismatch", 1, 1, GfxPixelFormat.Rgba16f, storageOpts);
             if (mismatchTried)
             {
@@ -98,7 +98,7 @@ class TestStorageFormat : IGame
 
         var rt = Gfx.UseTextureEmpty("rt", cases.Count, 1, GfxPixelFormat.Rgba8,
             new TextureOptions { Target = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
-        var shR = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
+        var shR = Gfx.UseShader("sh", vs, fs);
 
         if (frames == 1)
         {
@@ -107,7 +107,7 @@ class TestStorageFormat : IGame
             for (var i = 0; i < cases.Count; i++)
             {
                 var c = cases[i];
-                var cs = Gfx.UseComputeShader($"cs{i}", Compute(c.Decl, c.Value), 1);
+                var cs = Gfx.UseComputeShader($"cs{i}", Compute(c.Decl, c.Value));
                 var tex = Gfx.UseTextureEmpty($"tex{i}", 1, 1, c.Format, storageOpts);
                 Gfx.Dispatch(cs, 1, 1, 1, [new Binding("dst", tex)]);
                 Gfx.BeginPass(new PassOptions { Target = rt, Load = GfxLoadAction.Load });

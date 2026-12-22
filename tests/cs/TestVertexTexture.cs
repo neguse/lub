@@ -39,13 +39,11 @@ class TestVertexTexture : IGame
         }
         frames++;
         Check.That(frames < 300, "read_texture never became ready");
-        var vsFile = Io.LoadText("data/test_vertex_texture.vs.slang");
-        var vsOrNull = vsFile.Text;
-        var fsFile = Io.LoadText("data/test_vertex_texture.fs.slang");
-        var fsOrNull = fsFile.Text;
+        var vsOrNull = Io.LoadText("data/test_vertex_texture.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_vertex_texture.fs.slang").Text;
         Check.That(vsOrNull != null && fsOrNull != null, "shader source missing");
         if (vsOrNull is not { } vs || fsOrNull is not { } fs) return;
-        var sh = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
+        var sh = Gfx.UseShader("sh", vs, fs);
         var texOpts = new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp };
         var tex = Gfx.UseTexture("tex", 2, 1, GfxPixelFormat.Rgba8, texels, 1, texOpts);
         var rt = Gfx.UseTextureEmpty("rt", 2, 1, GfxPixelFormat.Rgba8,

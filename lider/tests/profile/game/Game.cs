@@ -16,7 +16,7 @@ class Game : IGame
         for (int i = 0; i < 200000; i++)
             sum += i;
         keep = Lists.Repeat(0, 1000);
-        var sh = Gfx.UseShader("profile", Vs, Fs, 1);
+        var sh = Gfx.UseShader("profile", Vs, Fs);
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
         Gfx.Draw(sh, 4, [new Binding("rect", new Vec4(-1, -1, 1, 1))],
             new DrawOptions { Primitive = GfxPrimitive.TriangleStrip, Cull = GfxCull.None });

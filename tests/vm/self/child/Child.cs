@@ -28,7 +28,7 @@ class Child : IGame
 
     public void Frame(float dt)
     {
-        var shader = Gfx.UseShader("half", Vertex, Fragment, 1);
+        var shader = Gfx.UseShader("half", Vertex, Fragment);
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
         left.Draw(shader);
         right.Draw(shader);

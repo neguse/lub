@@ -31,7 +31,7 @@ static class XrColorsPicture
 
     static void Rect(Vec4 rect, Color color)
     {
-        Gfx.Draw(Gfx.UseShader("xr_colors", Vs, Fs, 1), 4, [new Binding("rect", rect), new Binding("color", new Vec4(color.R, color.G, color.B, color.A))],
+        Gfx.Draw(Gfx.UseShader("xr_colors", Vs, Fs), 4, [new Binding("rect", rect), new Binding("color", new Vec4(color.R, color.G, color.B, color.A))],
             new DrawOptions { Blend = Blends.Alpha, Cull = GfxCull.None, Primitive = GfxPrimitive.TriangleStrip, Depth = false });
     }
 

@@ -76,7 +76,7 @@ class TestEmptyContents : IGame
         var picture = Empty("picture", height, GfxPixelFormat.Rgba8, false);
 
         Gfx.BeginPass(new PassOptions { Target = picture, ClearColor = new Color(0, 0, 0, 0) });
-        Gfx.Draw(Gfx.UseShader("holds", Vs, Fs, 1), 3,
+        Gfx.Draw(Gfx.UseShader("holds", Vs, Fs), 3,
             [
                 new Binding("drawn", drawn),
                 new Binding("written", written),
@@ -89,7 +89,7 @@ class TestEmptyContents : IGame
 
         Gfx.BeginPass(new PassOptions { Target = drawn, DepthTarget = depth, ClearColor = new Color(1, 1, 1), ClearDepth = 1 });
         Gfx.EndPass();
-        Gfx.Dispatch(Gfx.UseComputeShader("fill", Fill, 1), Width / 8, 8, 1,
+        Gfx.Dispatch(Gfx.UseComputeShader("fill", Fill), Width / 8, 8, 1,
             [new Binding("written", written), new Binding("values", values), new Binding("size", size)]);
 
         BindingsTestUtil.EmptyMainPass();

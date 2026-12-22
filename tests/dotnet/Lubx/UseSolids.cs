@@ -172,7 +172,7 @@ class UseSolids
             new Draw3dOptions { Tint = new Color(0.4f, 0.7f, 1, 0.5f), Blend = Blends.Alpha });
         if (pattern.Ready() && pattern.Texture is { } texture)
         {
-            var glow = Gfx.UseShader("use_glow", $"{Renderer3d.ShaderUniforms}{GlowVs}", GlowFs, 1);
+            var glow = Gfx.UseShader("use_glow", $"{Renderer3d.ShaderUniforms}{GlowVs}", GlowFs);
             var options = new Draw3dOptions { Shader = glow };
             options.Textures["pattern"] = texture;
             ren.Draw(cube, Mat4.Translate(new Vec3(5, -2.2f, 1)) * Mat4.Scale(Vec3.Splat(0.5f)), options);

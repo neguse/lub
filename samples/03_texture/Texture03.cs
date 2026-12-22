@@ -17,12 +17,12 @@ class Texture03 : IGame
 
     public void Frame(float dt)
     {
-        var vertex = Io.LoadText("data/03_tex.vs.slang");
-        var fragment = Io.LoadText("data/03_tex.fs.slang");
+        var vertex = Io.LoadText("data/03_tex.vs.slang").Text;
+        var fragment = Io.LoadText("data/03_tex.fs.slang").Text;
         var image = Png.Load("data/03_tex.png");
-        if (vertex.Text is not { } vs || fragment.Text is not { } fs || image.Pixels is not { } pixels) return;
+        if (vertex is not { } vs || fragment is not { } fs || image.Pixels is not { } pixels) return;
 
-        var shader = Gfx.UseShader("tex_shader", vs, fs, vertex.Version * 31 + fragment.Version);
+        var shader = Gfx.UseShader("tex_shader", vs, fs);
         var vertices = Gfx.UseBuffer("tex_verts", Triangle, 1);
         var texture = Gfx.UseTexture(
             "tex_chk", image.Width, image.Height, image.Format, pixels, image.Version, new TextureOptions { });

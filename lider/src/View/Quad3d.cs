@@ -101,9 +101,9 @@ static class Quad3d
 
     public static bool Ensure()
     {
-        shader = Gfx.UseShader("lider_quad", Vs, Fs, 1);
-        curved = Gfx.UseShader("lider_curved", CurvedVs, Fs, 1);
-        round = Gfx.UseShader("lider_round", RoundVs, RoundFs, 1);
+        shader = Gfx.UseShader("lider_quad", Vs, Fs);
+        curved = Gfx.UseShader("lider_curved", CurvedVs, Fs);
+        round = Gfx.UseShader("lider_round", RoundVs, RoundFs);
         if (white.W == 0)
             white.SetPixels(4, 4, WhitePixels());
         white.Ensure();

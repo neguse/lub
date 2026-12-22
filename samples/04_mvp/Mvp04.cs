@@ -22,11 +22,11 @@ class Mvp04 : IGame
     {
         time += dt;
 
-        var vertex = Io.LoadText("data/04_mvp.vs.slang");
-        var fragment = Io.LoadText("data/04_mvp.fs.slang");
-        if (vertex.Text is not { } vs || fragment.Text is not { } fs) return;
+        var vertex = Io.LoadText("data/04_mvp.vs.slang").Text;
+        var fragment = Io.LoadText("data/04_mvp.fs.slang").Text;
+        if (vertex is not { } vs || fragment is not { } fs) return;
 
-        var shader = Gfx.UseShader("mvp_shader", vs, fs, vertex.Version * 31 + fragment.Version);
+        var shader = Gfx.UseShader("mvp_shader", vs, fs);
         var vertices = Gfx.UseBuffer("mvp_verts", Triangle, 1);
 
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.1f, 0.1f, 0.2f) });

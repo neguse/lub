@@ -151,12 +151,12 @@ class Renderer3d
     {
         var w = v.Area.W;
         var h = v.Area.H;
-        var litStatic = Gfx.UseShader($"{Key}/lit_s", Renderer3dShaders.LitStaticVs, Renderer3dShaders.LitFs, 1);
-        var litSkinned = Gfx.UseShader($"{Key}/lit_k", Renderer3dShaders.LitSkinnedVs, Renderer3dShaders.LitFs, 1);
+        var litStatic = Gfx.UseShader($"{Key}/lit_s", Renderer3dShaders.LitStaticVs, Renderer3dShaders.LitFs);
+        var litSkinned = Gfx.UseShader($"{Key}/lit_k", Renderer3dShaders.LitSkinnedVs, Renderer3dShaders.LitFs);
         var shadowStatic =
-            Gfx.UseShader($"{Key}/sh_s", Renderer3dShaders.ShadowStaticVs, Renderer3dShaders.ShadowFs, 1);
+            Gfx.UseShader($"{Key}/sh_s", Renderer3dShaders.ShadowStaticVs, Renderer3dShaders.ShadowFs);
         var shadowSkinned =
-            Gfx.UseShader($"{Key}/sh_k", Renderer3dShaders.ShadowSkinnedVs, Renderer3dShaders.ShadowFs, 1);
+            Gfx.UseShader($"{Key}/sh_k", Renderer3dShaders.ShadowSkinnedVs, Renderer3dShaders.ShadowFs);
 
         var hdr = Image("hdr", w, h, GfxPixelFormat.Rgba16f);
         var depth = Image("depth", w, h, GfxPixelFormat.Depth32f);

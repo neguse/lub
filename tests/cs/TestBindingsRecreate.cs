@@ -67,7 +67,7 @@ class TestBindingsRecreate : IGame
         if (Check.Over()) return;
         frames++;
         Check.That(frames < 600, $"test_bindings_recreate: stage {stage} never finished");
-        var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Fs, 1);
+        var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Fs);
         var rt = BindingsTestUtil.Target("rt", 1, 1);
         var opts = BindingsTestUtil.Flat();
 

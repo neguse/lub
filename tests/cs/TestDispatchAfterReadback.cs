@@ -40,16 +40,13 @@ class TestDispatchAfterReadback : IGame
         frame++;
         Check.That(frame < 300, $"verified {verified} of {frames} frames");
 
-        var csFile = Io.LoadText("data/test_dispatch_after_readback.cs.slang");
-        var csOrNull = csFile.Text;
-        var vsFile = Io.LoadText("data/test_dispatch_after_readback.vs.slang");
-        var vsOrNull = vsFile.Text;
-        var fsFile = Io.LoadText("data/test_dispatch_after_readback.fs.slang");
-        var fsOrNull = fsFile.Text;
+        var csOrNull = Io.LoadText("data/test_dispatch_after_readback.cs.slang").Text;
+        var vsOrNull = Io.LoadText("data/test_dispatch_after_readback.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_dispatch_after_readback.fs.slang").Text;
         Check.That(csOrNull != null && vsOrNull != null && fsOrNull != null, "shader source missing");
         if (csOrNull is not { } cs || vsOrNull is not { } vs || fsOrNull is not { } fs) return;
-        var shC = Gfx.UseComputeShader("cs", cs, csFile.Version);
-        var shR = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
+        var shC = Gfx.UseComputeShader("cs", cs);
+        var shR = Gfx.UseShader("sh", vs, fs);
         var opts = new TextureOptions { Target = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp };
         var rtA = Gfx.UseTextureEmpty("rt_a", 4, 1, GfxPixelFormat.Rgba8, opts);
         var rtB = Gfx.UseTextureEmpty("rt_b", 4, 1, GfxPixelFormat.Rgba8, opts);

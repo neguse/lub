@@ -18,11 +18,11 @@ class TestBufferInts : IGame
         if (Check.Over()) return;
         frames++;
         Check.That(frames < 300, "test_buffer_ints: readback never became ready");
-        var vsFile = Io.LoadText("data/test_buffer_ints.vs.slang");
-        var fsFile = Io.LoadText("data/test_buffer_ints.fs.slang");
-        if (vsFile.Text is not { } vs || fsFile.Text is not { } fs)
+        var vsOrNull = Io.LoadText("data/test_buffer_ints.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_buffer_ints.fs.slang").Text;
+        if (vsOrNull is not { } vs || fsOrNull is not { } fs)
             return;
-        var sh = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
+        var sh = Gfx.UseShader("sh", vs, fs);
         var buf = Gfx.UseBuffer("vals", values, 1);
         var rt = Gfx.UseTextureEmpty("rt", 2, 2, GfxPixelFormat.Rgba8,
             new TextureOptions { Target = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });

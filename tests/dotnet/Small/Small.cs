@@ -72,7 +72,7 @@ class Small : IGame
     {
         var loaded = Io.LoadText("data/triangle.slang");
         if (loaded.Text is not { } source) return;
-        var shader = Gfx.UseShader("turning", source, source, loaded.Version);
+        var shader = Gfx.UseShader("turning", source, source);
         List<Corner> corners =
         [
             new Corner(new Vec2(-0.5f, -0.5f), Vec2.Zero, new Color(1, 0.2f, 0.2f)),
@@ -118,7 +118,7 @@ class Small : IGame
             new QuadCorner(new Vec2(r.X, r.Y), new Vec2(0, 0)), new QuadCorner(new Vec2(r.X + r.W, r.Y), new Vec2(1, 0)),
             new QuadCorner(new Vec2(r.X, r.Y + r.H), new Vec2(0, 1)), new QuadCorner(new Vec2(r.X + r.W, r.Y + r.H), new Vec2(1, 1)),
         ];
-        Gfx.Draw(Gfx.UseShader("quad", source, source, loaded.Version), 6,
+        Gfx.Draw(Gfx.UseShader("quad", source, source), 6,
             [
                 new Binding("corners", Gfx.FrameData(corners)), new Binding("indices", Gfx.FrameIndices([0, 1, 2, 2, 1, 3])),
                 new Binding("screen", new Vec2(w, h)), new Binding("only_alpha", new Vec2(onlyAlpha ? 1 : 0, 0)),

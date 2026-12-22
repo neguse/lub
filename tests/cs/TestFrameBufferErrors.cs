@@ -27,13 +27,13 @@ class TestFrameBufferErrors : IGame
     public void Frame(float dt)
     {
         if (Check.Over()) return;
-        var vsFile = Io.LoadText("data/test_buffer_recording_order.vs.slang");
-        var fsFile = Io.LoadText("data/test_buffer_recording_order.fs.slang");
-        var csFile = Io.LoadText("data/test_frame_buffer_write.cs.slang");
-        if (vsFile.Text is not { } vs || fsFile.Text is not { } fs || csFile.Text is not { } cs)
+        var vsOrNull = Io.LoadText("data/test_buffer_recording_order.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_buffer_recording_order.fs.slang").Text;
+        var csOrNull = Io.LoadText("data/test_frame_buffer_write.cs.slang").Text;
+        if (vsOrNull is not { } vs || fsOrNull is not { } fs || csOrNull is not { } cs)
             return;
-        var sh = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
-        var shC = Gfx.UseComputeShader("cs", cs, csFile.Version);
+        var sh = Gfx.UseShader("sh", vs, fs);
+        var shC = Gfx.UseComputeShader("cs", cs);
         frame++;
         BindingsTestUtil.Set(kept, "side", new Vec4(0, 0, 0, 0));
         switch (frame)

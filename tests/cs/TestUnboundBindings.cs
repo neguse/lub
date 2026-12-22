@@ -45,12 +45,10 @@ class TestUnboundBindings : IGame
         frames++;
         Check.That(frames < 300, "readback never became ready");
 
-        var vsFile = Io.LoadText("data/test_unbound_bindings.vs.slang");
-        var vs = vsFile.Text;
-        var fsFile = Io.LoadText("data/test_unbound_bindings.fs.slang");
-        var fs = fsFile.Text;
+        var vs = Io.LoadText("data/test_unbound_bindings.vs.slang").Text;
+        var fs = Io.LoadText("data/test_unbound_bindings.fs.slang").Text;
         Check.That(vs != null && fs != null, "shader source missing");
-        var sh = Gfx.UseShader("sh", vs ?? throw new Exception("no vs"), fs ?? throw new Exception("no fs"), vsFile.Version ^ fsFile.Version);
+        var sh = Gfx.UseShader("sh", vs ?? throw new Exception("no vs"), fs ?? throw new Exception("no fs"));
         var texOpts = new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp };
         List<byte> pixels = [a, 0, 0, 255];
         var texA = Gfx.UseTexture("tex_a", 1, 1, GfxPixelFormat.Rgba8, pixels, 1, texOpts);

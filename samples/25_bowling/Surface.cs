@@ -93,5 +93,5 @@ static class Surface
 
     static ShaderRef Make(string key, bool isMarble) => Gfx.UseShader(key,
         $"{Renderer3d.ShaderUniforms}static const bool MARBLE = {(isMarble ? "true" : "false")}; static const float RADIUS = {Ball.Radius};\n{Vs}",
-        $"{Renderer3d.ShaderUniforms}{Fs}", 1);
+        $"{Renderer3d.ShaderUniforms}{Fs}");
 }

@@ -28,16 +28,15 @@ class TestUnboundStorage : IGame
         frames++;
         Check.That(frames < 300, "test_unbound_storage: readback never became ready");
 
-        var vsFile = Io.LoadText("data/test_buffer_recording_order.vs.slang");
-        var vsOrNull = vsFile.Text;
-        var fsFile = Io.LoadText("data/test_buffer_recording_order.fs.slang");
-        var fsSFile = Io.LoadText("data/test_unbound_storage.fs.slang");
-        var csFile = Io.LoadText("data/test_unbound_storage.cs.slang");
-        if (vsOrNull is not { } vs || fsFile.Text is not { } fs || fsSFile.Text is not { } fsS || csFile.Text is not { } cs)
+        var vsOrNull = Io.LoadText("data/test_buffer_recording_order.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_buffer_recording_order.fs.slang").Text;
+        var fsSOrNull = Io.LoadText("data/test_unbound_storage.fs.slang").Text;
+        var csOrNull = Io.LoadText("data/test_unbound_storage.cs.slang").Text;
+        if (vsOrNull is not { } vs || fsOrNull is not { } fs || fsSOrNull is not { } fsS || csOrNull is not { } cs)
             return;
-        var sh = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
-        var shS = Gfx.UseShader("sh_storage", vs, fsS, vsFile.Version ^ fsSFile.Version);
-        var shC = Gfx.UseComputeShader("cs", cs, csFile.Version);
+        var sh = Gfx.UseShader("sh", vs, fs);
+        var shS = Gfx.UseShader("sh_storage", vs, fsS);
+        var shC = Gfx.UseComputeShader("cs", cs);
         var rtOpts = new TextureOptions { Target = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp };
         List<TextureRef> rts = [];
         for (var i = 0; i < cases.Count; i++)

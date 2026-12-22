@@ -167,7 +167,7 @@ class TestLubxKeys : IGame
         }
         else if (frame == 3 + sweepFrames + 2)
         {
-            Check.Error("two shaders on the same path must conflict", "different versions");
+            Check.Error("two shaders on the same path must conflict", "different sources");
             _ = Assets.Shader("game_a/shader", vsPath, fsPathB);
         }
         else

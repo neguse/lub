@@ -27,7 +27,7 @@ class TestBindingsMainTex : IGame
         if (Check.Over()) return;
         frame++;
         Check.That(frame < 300, "test_bindings_main_tex: never finished");
-        var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Fs, 1);
+        var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Fs);
         List<byte> pixels = [0, 255, 0, 255];
         var green = Gfx.UseTexture("green", 1, 1, GfxPixelFormat.Rgba8, pixels, 1,
             new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
