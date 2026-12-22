@@ -76,17 +76,19 @@ static class Words
         ("__refvalue", "__refvalue is a word of the C# compiler and no name"),
     ];
 
-    // Words that C# reads in a way of its own in some places, and names that the language knows itself.
-    static readonly HashSet<string> NoTypeNames = [
-        "add", "alias", "allows", "ascending", "assembly", "by", "closed", "descending", "equals", "field", "file", "from",
-        "get", "group", "init", "into", "join", "let", "managed", "method", "module", "nint", "notnull", "nuint", "on", "orderby", "param",
-        "property", "remove", "safe", "select", "set", "type", "typevar", "unmanaged", "value", "Enum", "Exception", "Func",
-    ];
+    // Names of types that the language knows itself.
+    static readonly HashSet<string> OwnTypes = ["Enum", "Exception", "Func"];
 
     public static TokenKind KindOf(string word) =>
         Kinds.GetOrNull(word) ?? (Foreign.ContainsKey(word) ? TokenKind.Foreign : TokenKind.Name);
 
     public static string Advice(string word) => Foreign.GetOrNull(word) ?? "";
 
-    public static bool CanNameType(string name) => !NoTypeNames.Contains(name);
+    // Why no type of a program can have the name, or null.
+    public static string? AgainstType(string name)
+    {
+        if (OwnTypes.Contains(name)) return $"{name} means something else in C#; take another name for the type";
+        var isSmall = name != "" && name.Utf8().All(letter => letter >= 'a' && letter <= 'z');
+        return isSmall ? $"{name} has only small letters, which C# keeps for words of its own; a type begins with a capital letter" : null;
+    }
 }

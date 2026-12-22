@@ -1,9 +1,8 @@
 #pragma once
 // SDF tree -> triangle mesh.
-// The tree is received through the C API (LubSdfNodeDesc array in
+// The tree is received through the C API (LubSdfNode array in
 // include/lub/lub_api.h), converted here into SdfNode for evaluation, and
-// turned into a mesh with surface nets. Does not touch the VM (the tcs VM host
-// functions are in src/gen/vm_api_gen.c).
+// turned into a mesh with surface nets.
 //
 // n = cell count of the longest axis; bounds are derived from a conservative
 // per-node AABB with a one-cell margin, cells stay cubic. If there are bone
@@ -124,7 +123,7 @@ typedef struct SdfMeshOut {
 // Converts the public form of the tree into the evaluation form (validation,
 // precision calculation, bone paths). On failure, returns false with the reason
 // in err.
-bool sdf_tree_convert(const LubSdfNodeDesc *nodes, int count, int root,
+bool sdf_tree_convert(const LubSdfNode *nodes, int count, int root,
                       SdfTree *out, char *err, size_t err_size);
 void sdf_tree_free(SdfTree *t);
 

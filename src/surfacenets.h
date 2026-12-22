@@ -18,7 +18,7 @@
 //   vert_count / index_count
 //
 // sn_mesh_from_grid returns 0 on OOM; free with sn_mesh_free.
-typedef struct {
+typedef struct SnMesh {
   float *positions; // 3 * vert_count
   float *normals;   // 3 * vert_count
   int32_t *indices; // index_count, 0-based

@@ -93,8 +93,8 @@ static class Every
             case (null, { } y): return y;
             case ({ } x, null): return x;
             case ({ } x, { } y): return x + y;
-            default: return 4;
         }
+        return 4;
     }
 
     static bool OfBools(bool a) => a switch { true => false, false => true };
@@ -115,7 +115,7 @@ static class Every
         {
             case Hit or Miss: return 1;
             case Late late: return late.Why.Chars().Count;
-            default: return 0;
         }
+        return 0;
     }
 }

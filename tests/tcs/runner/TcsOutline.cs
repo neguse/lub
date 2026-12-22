@@ -84,7 +84,7 @@ sealed class TcsOutline
         Node(heading.IsInternal ? $"internal {kind} {heading.Name.Text}" : $"{kind} {heading.Name.Text}", heading.Name.At, () =>
         {
             Doc(heading.Doc);
-            Attributes(heading.Attributes);
+            ForInitial(heading.IsForInitial);
             TypeParameters(heading.Parameters);
             inside();
             Each(fields, Field);
@@ -97,8 +97,10 @@ sealed class TcsOutline
         if (doc != "") o.Line($"doc {Outline.Quote(doc)}");
     }
 
-    void Attributes(TinySystem.List<AttributeSyntax> attributes) =>
-        Each(attributes, attribute => Node($"attribute {attribute.Name.Text}", attribute.Name.At, () => Each(attribute.Arguments, Expression)));
+    void ForInitial(bool isForInitial)
+    {
+        if (isForInitial) o.Line("for initial values");
+    }
 
     void TypeParameters(TinySystem.List<TypeParameter> parameters) =>
         Each(parameters, parameter => Name($"type parameter {parameter.Constraint}", parameter.Name));
@@ -106,7 +108,6 @@ sealed class TcsOutline
     void Field(FieldDeclaration field) => Node($"field {field.Access} {field.Kind} {field.Name.Text}", field.Name.At, () =>
     {
         Doc(field.Doc);
-        Attributes(field.Attributes);
         Type(field.Type);
         if (field.Initial is { } initial) Expression(initial);
         else o.Line("required");
@@ -115,7 +116,7 @@ sealed class TcsOutline
     void Method(string words, Signature signature, Body body) => Node($"method {words} {signature.Name.Text}", signature.Name.At, () =>
     {
         Doc(signature.Doc);
-        Attributes(signature.Attributes);
+        ForInitial(signature.IsForInitial);
         TypeParameters(signature.TypeParameters);
         if (signature.Result is { } result) Type(result);
         else o.Line("void");
@@ -130,7 +131,6 @@ sealed class TcsOutline
 
     void Parameter(ParameterSyntax parameter) => Node($"parameter {parameter.Name.Text}", parameter.Name.At, () =>
     {
-        Attributes(parameter.Attributes);
         Type(parameter.Type);
         if (parameter.Default is { } value) Expression(value);
     });

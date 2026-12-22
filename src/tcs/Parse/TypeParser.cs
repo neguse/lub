@@ -31,6 +31,9 @@ static class TypeParser
             type = new TypeSyntax(tokens.Since(start), new MaybeType(type));
         }
         RefuseArray(tokens);
+        var star = tokens.Now();
+        if (tokens.Take(TokenKind.Star)) tokens.Refuse(tokens.Of(star), "there are no pointers; an object is handed over as it is");
+        while (tokens.Take(TokenKind.Star)) { }
         tokens.Higher(1);
         return type;
     }
@@ -104,7 +107,7 @@ static class TypeParser
     static TupleElement ReadElement(Tokens tokens)
     {
         var type = ReadType(tokens);
-        if (!tokens.Is(TokenKind.Comma) && !tokens.Is(TokenKind.CloseParen)) return new TupleElement(type, tokens.ExpectName("a name for this part"));
+        if (!tokens.Is(TokenKind.Comma) && !tokens.Is(TokenKind.CloseParen)) return new TupleElement(type, tokens.NewName("a name for this part"));
         return new TupleElement(type, new Name(type.At, ""));
     }
 
@@ -125,6 +128,7 @@ static class TypeParser
             if (tokens.Match(end) is not { } close) return null;
             end = close + 1;
         }
+        if (tokens.KindAt(end) == TokenKind.Star && tokens.KindAt(end + 1) == TokenKind.CloseParen) end++;
         return end;
     }
 

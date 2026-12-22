@@ -149,11 +149,7 @@ bool app_init(App *app, Process *proc) {
   phys2d_state_init(&app->phys);
   phys3d_state_init(&app->phys3);
   pipeline_cache_init(&app->pip_cache);
-  app->frame_index = 0;
   app->declare_epoch = 1;
-  app->resource_frame = 0;
-  app->quit_requested = false;
-  app->exit_code = 0;
   app->readback_depth = 8;
   app->resource_sweep_after_frames = 120;
   return true;
@@ -333,11 +329,10 @@ static void app_on_shader_release(void *ctx, uintptr_t old_shader) {
   pipeline_cache_invalidate_shader(&app->pip_cache, old_shader);
 }
 
-void app_frame_end(App *app, bool frame_ok) {
+void app_frame_end(App *app) {
   // Sweep of snds / readback queues declared by key.
   // The PCM of retired snds is reclaimed afterwards by audio_state_frame_end.
   api_audio_frame_end(app);
-  api_app_frame_end(app);
   api_gfx_frame_end(app);
   if (app->audio) {
     audio_state_frame_end(app->audio);
@@ -353,7 +348,8 @@ void app_frame_end(App *app, bool frame_ok) {
   // Reclaim the backing data of frame-scoped views
   app_frame_garbage_drain(app);
   digest_frame_end(app);
-  if (frame_ok)
+  app->reloaded = false;
+  if (!app->stopped)
     app->resource_frame++;
   app->frame_index++;
 }
@@ -383,6 +379,11 @@ void app_shutdown(App *app) {
   app->args = NULL;
   app->args_text = NULL;
   app->nargs = 0;
+  free(app->events);
+  app->events = NULL;
+  app->nevents = app->capevents = 0;
+  free(app->error);
+  app->error = NULL;
   gpu_time_forget(app);
   pick_shutdown(app);
   // Pipelines reference shaders, so destroy pipelines before resources.
@@ -390,10 +391,7 @@ void app_shutdown(App *app) {
   api_gfx_shutdown(
       app); // readback queues (including the backend's readback requests)
   api_audio_shutdown(app);
-  app_frame_garbage_drain(app);
-  free(app->frame_garbage);
-  app->frame_garbage = NULL;
-  app->frame_garbage_count = app->frame_garbage_cap = 0;
+  app_frame_garbage_free(app);
   api_io_shutdown(app);
   audio_state_destroy(app->audio);
   app->audio = NULL;

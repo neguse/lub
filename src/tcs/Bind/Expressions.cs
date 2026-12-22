@@ -105,12 +105,18 @@ static class Expressions
     public static Condition ReadTest(BodyReader body, ExpressionSyntax syntax)
     {
         var condition = ReadBoth(body, syntax);
-        _ = body.Note(condition.Value);
         body.Set = condition.WhenTrue;
         return condition;
     }
 
     static Condition ReadBoth(BodyReader body, ExpressionSyntax syntax)
+    {
+        var condition = ReadWays(body, syntax);
+        _ = body.Note(condition.Value);
+        return condition;
+    }
+
+    static Condition ReadWays(BodyReader body, ExpressionSyntax syntax)
     {
         switch (syntax.Form)
         {
@@ -211,6 +217,7 @@ static class Expressions
                 return Operands.Of(at, inside, Writer.After(first, content));
             case Operand right:
                 if (right.Form is Failed) return Operands.Fail(at);
+                if (right.Form is NullOperand) return body.Fail(right.At, "?? null changes nothing; leave it out");
                 if (!Conversions.Can(body, right, inside) && Conversions.Can(body, right, value.Type))
                     return Operands.Of(at, value.Type, Writer.After(first, new Conditional(new IsCase(held, 1), held, Conversions.To(body, right, value.Type))));
                 if (!Conversions.Can(body, right, inside) && right.Form is Typed typed && Conversions.CanChange(body.Contents, inside, typed.Type))

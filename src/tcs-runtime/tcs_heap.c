@@ -13,7 +13,8 @@ enum {
   LARGE = 32 * 1024,             // from here on a thing has memory of its own
   PAGE = 32 * 1024,
   LEAST_ENOUGH = 1024 * 1024,
-  POISON = 0xA5
+  POISON = 0xA5,
+  WHY = 1024
 };
 
 struct TcsChunk {
@@ -738,21 +739,41 @@ void tcs_stop_on(TcsHeap *heap) {
   longjmp(heap->entry->back, 1);
 }
 
+void tcs_because(TcsHeap *heap, const char *format, ...) {
+  if (!heap->why && !(heap->why = malloc(WHY)))
+    return;
+  va_list values;
+  va_start(values, format);
+  vsnprintf(heap->why, WHY, format, values);
+  va_end(values);
+}
+
 const TcsStop *tcs_stopped(TcsHeap *heap) {
   return heap->has_stopped ? &heap->stop : NULL;
 }
 
 // ---- The host
 
-TcsHeap *tcs_heap_new(const TcsProgram *program, void *host) {
+TcsHeap *tcs_heap_aside(const TcsProgram *program) {
   TcsHeap *heap = calloc(1, sizeof *heap);
   if (!heap)
     return NULL;
   heap->program = program;
-  heap->host = host;
   heap->old_enough = LEAST_ENOUGH;
   heap->statics = calloc(1, program->statics_size + 1u);
-  if (!heap->statics || (program->attach && !program->attach(heap))) {
+  if (!heap->statics) {
+    free(heap);
+    return NULL;
+  }
+  return heap;
+}
+
+TcsHeap *tcs_heap_new(const TcsProgram *program, void *host) {
+  TcsHeap *heap = tcs_heap_aside(program);
+  if (!heap)
+    return NULL;
+  heap->host = host;
+  if (program->attach && !program->attach(heap)) {
     free(heap->statics);
     free(heap);
     return NULL;
@@ -760,11 +781,8 @@ TcsHeap *tcs_heap_new(const TcsProgram *program, void *host) {
   return heap;
 }
 
-void tcs_heap_free(TcsHeap *heap) {
-  if (!heap)
-    return;
-  if (heap->program->detach)
-    heap->program->detach(heap);
+// Everything that the program has made, and its statics.
+static void free_contents(TcsHeap *heap) {
   for (TcsChunk *chunk = heap->chunks, *next; chunk; chunk = next) {
     next = chunk->next;
     free(chunk);
@@ -784,9 +802,55 @@ void tcs_heap_free(TcsHeap *heap) {
     }
   free(heap->statics);
   free(heap->dirty);
-  free(heap->pending);
   free(heap->watched);
   free(heap->watched_blocks);
+  free(heap->forms);
+}
+
+void tcs_heap_replace(TcsHeap *heap, TcsHeap *from) {
+  free_contents(heap);
+  heap->room = from->room;
+  heap->room_end = from->room_end;
+  heap->statics = from->statics;
+  heap->program = from->program;
+  heap->last_id = from->last_id;
+  heap->chunks = from->chunks;
+  heap->chunk = from->chunk;
+  heap->new_large = from->new_large;
+  heap->old_large = from->old_large;
+  memcpy(heap->pages, from->pages, sizeof heap->pages);
+  memcpy(heap->free_cells, from->free_cells, sizeof heap->free_cells);
+  heap->dirty = from->dirty;
+  heap->dirty_count = from->dirty_count;
+  heap->dirty_space = from->dirty_space;
+  heap->watched = from->watched;
+  heap->watched_blocks = from->watched_blocks;
+  heap->watched_count = from->watched_count;
+  heap->watched_space = from->watched_space;
+  heap->new_in_full = from->new_in_full;
+  heap->old_added = 0;
+  heap->old_enough = from->memory.old_bytes > LEAST_ENOUGH
+                         ? from->memory.old_bytes
+                         : LEAST_ENOUGH;
+  heap->memory.old_bytes = from->memory.old_bytes;
+  heap->memory.old_blocks = from->memory.old_blocks;
+  heap->started = from->started;
+  heap->forms = from->forms;
+  heap->fingerprint = from->fingerprint;
+  free(from->pending);
+  free(from->stop_text);
+  free(from->why);
+  free(from);
+}
+
+void tcs_heap_free(TcsHeap *heap) {
+  if (!heap)
+    return;
+  if (heap->runner && heap->program->detach)
+    heap->program->detach(heap);
+  free_contents(heap);
+  free(heap->pending);
+  free(heap->why);
   free(heap->stop_text);
   free(heap);
 }
@@ -815,16 +879,28 @@ static void run_function(TcsHeap *heap, void *function, void *into,
   heap->program->call(heap, *(int32_t *)function, into, arguments);
 }
 
+static void refuse(TcsHeap *heap, void *context, void *into,
+                   void *const *arguments) {
+  (void)context;
+  (void)into;
+  (void)arguments;
+  tcs_stop(heap, "the program has not been started");
+}
+
 // The functions of a TcsGame and `main` have no result: one byte that nobody
 // reads.
 static bool call_function(TcsHeap *heap, int32_t function,
                           void *const *arguments) {
   uint64_t none;
-  return tcs_enter(heap, run_function, &function, &none, arguments);
+  return tcs_enter(heap, heap->started ? run_function : refuse, &function,
+                   &none, arguments);
 }
 
 bool tcs_start(TcsHeap *heap) {
-  return tcs_enter(heap, run_start, NULL, NULL, NULL);
+  if (!tcs_enter(heap, run_start, NULL, NULL, NULL))
+    return false;
+  heap->started = true;
+  return true;
 }
 
 bool tcs_game_start(TcsHeap *heap, const TcsGame *game) {

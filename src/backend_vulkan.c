@@ -127,8 +127,8 @@ typedef struct UploadAlloc {
 // Map of sets allocated from the frame slot's descriptor pool.
 // It is emptied together with the slot's pool on reset, so sets are reused only
 // within a single frame. ids are the per-binding object generation and range;
-// LubHandle cannot be the key because it does not change when the object is
-// recreated.
+// the Id of a resource cannot be the key because it does not change when the
+// object is recreated.
 typedef struct SetCacheEntry {
   VkDescriptorSet set; // VK_NULL_HANDLE = empty
   VkDescriptorSetLayout dsl;
