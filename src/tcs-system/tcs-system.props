@@ -8,9 +8,11 @@
     <!-- Text is compared by the numbers of its characters, and numbers are shown the same way everywhere, as tcs does -->
     <InvariantGlobalization>true</InvariantGlobalization>
     <!-- What C# only warns about and TinyC# allows: a required field that nothing sets yet (CS0649), a private one that nothing reads
-         (CS0169, CS0414), a local that nothing reads (CS0168, CS0219), statements that are never reached (CS0162). CS8524 asks for the enum
-         values that have no name, which TinyC# has none of; CS8509, a name that a switch leaves out, stays an error -->
-    <NoWarn>$(NoWarn);CS0649;CS0169;CS0414;CS0168;CS0219;CS0162;CS8524</NoWarn>
+         (CS0169, CS0414), a local that nothing reads (CS0168, CS0219), statements that are never reached (CS0162), a loop's name that nothing
+         uses (CS0164), x = x and x == x (CS1717, CS1718), a number compared with one that its type cannot hold (CS0652), a negative int that
+         meets a long in | (CS0675). CS8524 asks for the enum values that have no name, which TinyC# has none of, and CS8655 for a null in a T
+         that is never null; CS8509, a name that a switch leaves out, stays an error -->
+    <NoWarn>$(NoWarn);CS0649;CS0169;CS0414;CS0168;CS0219;CS0162;CS0164;CS1717;CS1718;CS0652;CS0675;CS8524;CS8655</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)*.cs" Link="TinySystem/%(Filename)%(Extension)" Visible="false" />
