@@ -314,6 +314,28 @@ static void run_wgsl_groups(void) {
     shader_blob_free(&csb);
   }
   report("wgsl storage texture", ok, NULL, err);
+
+  ok = shader_compile_compute(
+      "[format(\"rgba16f\")] RWTexture2D<float4> dst;\n"
+      "void put(RWTexture2D<float4> to, uint2 at) { to[at] = 1.0; }\n"
+      "[shader(\"compute\")][numthreads(8, 8, 1)]\n"
+      "void cs_main(uint3 tid : SV_DispatchThreadID) { put(dst, tid.xy); }\n",
+      SHADER_TARGET_WGSL, &csb, &refl, err, sizeof(err));
+  if (ok) {
+    check_wgsl("wgsl storage texture parameter", &csb);
+    shader_blob_free(&csb);
+  }
+  report("wgsl storage texture parameter", ok, NULL, err);
+
+  ok =
+      shader_compile_compute("[format(\"rgba8\")] RWTexture2D<float4> dst;\n"
+                             "[shader(\"compute\")][numthreads(8, 8, 1)]\n"
+                             "void cs_main(uint3 tid : SV_DispatchThreadID) {\n"
+                             "  dst[tid.xy] = dst[tid.xy] * 0.5; }\n",
+                             SHADER_TARGET_WGSL, &csb, &refl, err, sizeof(err));
+  if (ok)
+    shader_blob_free(&csb);
+  report("wgsl storage texture read", ok, "can only write", err);
 }
 
 // Format operand of a SPIR-V storage image.
@@ -369,15 +391,15 @@ static void expect_storage_format(ShaderTargetBackend target, const char *decl,
 static void run_storage_format_target(ShaderTargetBackend target) {
   static const char kFloat4[] = "float4(1, 0, 0, 1)";
   expect_storage_format(target, "RWTexture2D<float4>", kFloat4, SGL_PF_RGBA32F,
-                        1, "rgba32float");
+                        1, "rgba32float, write>");
   expect_storage_format(target, "RWTexture2D<float>", "1.0", SGL_PF_R32F, 3,
-                        "r32float");
+                        "r32float, write>");
   expect_storage_format(target, "[format(\"rgba32f\")] RWTexture2D<float4>",
-                        kFloat4, SGL_PF_RGBA32F, 1, "rgba32float");
+                        kFloat4, SGL_PF_RGBA32F, 1, "rgba32float, write>");
   expect_storage_format(target, "[format(\"rgba16f\")] RWTexture2D<float4>",
-                        kFloat4, SGL_PF_RGBA16F, 2, "rgba16float");
+                        kFloat4, SGL_PF_RGBA16F, 2, "rgba16float, write>");
   expect_storage_format(target, "[format(\"rgba8\")] RWTexture2D<float4>",
-                        kFloat4, SGL_PF_RGBA8, 4, "rgba8unorm");
+                        kFloat4, SGL_PF_RGBA8, 4, "rgba8unorm, write>");
 
   ShaderBlob csb = {0};
   ShaderReflection refl;

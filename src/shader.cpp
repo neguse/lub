@@ -2839,34 +2839,7 @@ static int remap_wgsl_groups(std::string &s) {
   return count;
 }
 
-// WebGPU core only has write-only storage textures. Slang emits read_write
-// for RWTexture2D; downgrade it to match the backend's writeonly
-// bind-group layout entry.
-static void downgrade_wgsl_storage_textures(std::string &s) {
-  static const char kPrefix[] = "texture_storage_";
-  size_t pos = 0;
-  while ((pos = s.find(kPrefix, pos)) != std::string::npos) {
-    size_t start = pos++;
-    size_t w0 = start + strlen(kPrefix);
-    size_t w1 = w0;
-    while (w1 < s.size() && wgsl_is_word(s[w1]))
-      w1++;
-    if (w1 == w0 || w1 >= s.size() || s[w1] != '<')
-      continue;
-    size_t comma = s.find(',', w1 + 1);
-    if (comma == std::string::npos || comma == w1 + 1)
-      continue;
-    size_t p = wgsl_skip_space(s, comma + 1);
-    if (s.compare(p, strlen("read_write>"), "read_write>") != 0)
-      continue;
-    size_t end = p + strlen("read_write>");
-    std::string rep = s.substr(start, comma - start) + ", write>";
-    s.replace(start, end - start, rep);
-    pos = start + rep.size();
-  }
-}
-
-// Bind groups and storage access the backend expects, from Slang's raw WGSL.
+// Bind groups the backend expects, from Slang's raw WGSL.
 static void finish_raw_wgsl(std::string &wgsl, const std::string &refl_json) {
   int remapped = remap_wgsl_groups(wgsl);
   json j = json::parse(refl_json, nullptr, false);
@@ -2881,14 +2854,33 @@ static void finish_raw_wgsl(std::string &wgsl, const std::string &refl_json) {
             "shader: WGSL group remap matched %d declarations but reflection "
             "reports %d parameters; group rewrite may have missed a form\n",
             remapped, expected);
-  downgrade_wgsl_storage_textures(wgsl);
 }
+
+// WebGPU core only has write-only storage textures, and the webgpu backend
+// binds them so. An RWTexture2D therefore becomes Slang's own write-only type,
+// and the extension gives that type the `dst[xy] = color` it lacks.
+static const char kWriteOnlyTexture[] = "#define RWTexture2D WTexture2D\n";
+// Behind the source of the shader, where it shifts no line that a message names
+static const char kWriteOnlyTextureStore[] = R"(
+extension<T : ITexelElement, let samples : int, let format : int>
+WTexture2D<T, samples, format> {
+  __subscript(uint2 at) -> T {
+    get {
+      static_assert(false, "WebGPU can only write an RWTexture2D; "
+                           "read it as a texture in a later pass");
+      T none = {};
+      return none;
+    }
+    [nonmutating] set { Store(at, newValue); }
+  }
+}
+)";
 
 bool wgsl_compile_stage(WgslStageCompiler cc, const char *src,
                         SglShaderStage stage, CompiledStage *out, char *err_buf,
                         size_t err_buf_size) {
-  std::string source =
-      std::string(prelude_for_target(SHADER_TARGET_WGSL)) + src;
+  std::string source = std::string(prelude_for_target(SHADER_TARGET_WGSL)) +
+                       kWriteOnlyTexture + src + kWriteOnlyTextureStore;
   std::string refl_json;
   if (!cc(source.c_str(), entry_name(stage), stage, out->code, refl_json,
           err_buf, err_buf_size))
