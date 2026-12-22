@@ -125,6 +125,8 @@ class Lider : IGame
     bool TreeVisible() => InspectBoard.Shown && !ZenShown() && InspectWindow.Position != null;
     // Widens panels to the screen width, hides the left board, and dims the game. Not applied while focus is on the game (so the game can be played)
     public bool Zen = false;
+    // How the running version is shown while the text differs from it: on a board at the side, or inside the text (command code:diff-side)
+    public bool DiffBeside = true;
     bool ZenShown() => Zen && Work is { } work && !work.OnGame();
     // Screens placed in space (the game image at the back, and the cylinder of code panels).
     // Flat screens fixed to the view are drawn first by ScreenView, and the code panels and boards are drawn in front of them by DrawScene
@@ -159,7 +161,14 @@ class Lider : IGame
     // Radius of the boards shown in front (the running-version board, the band when an area is set)
     const float InspectR = Space.R - 0.12f;
     // Non-XR opens panels large, so the inspector text is made about the same size
-    static float InspectScale() => Space.Flat ? 1.4f : 1;
+    static float InspectScale() => Unrolled() ? 1.4f : 1;
+
+    // Whether the cylinder is unrolled: outside XR you cannot turn your head to read
+    static bool Unrolled() => !Xr.Active();
+
+    // How the cylinder around the viewer is seen, and how screen is seen
+    static ScreenShape Around() => Unrolled() ? ScreenShape.Plane : ScreenShape.Cylinder;
+    static ScreenShape ShapeOf(Screen screen) => OnPlane(screen) ? ScreenShape.Plane : Around();
     // Hints for the operations that currently apply to the pointed-at thing
     HintCard hintCard = new HintCard { };
     // Hint window and the screen it goes on (a flat screen fixed to the view; stacked in the bottom right corner)
@@ -208,7 +217,7 @@ class Lider : IGame
             SetArea(Options.AreaX, Options.AreaY, Options.AreaW, Options.AreaH);
         // Show the difference between the text and the running version inside the panel (inline) from the start (can be switched with the command code:diff-side)
         if (Options.InlineDiff)
-            PanelView.SideBySide = false;
+            DiffBeside = false;
         // Record from startup, even when lider is not shown, so it can go back to frames before pausing.
         // While recording, the whole game state (statics and the objects reachable from them) is copied before each game step, so every frame is heavier by that much.
         // --rewind 0 disables recording
@@ -574,7 +583,7 @@ class Lider : IGame
         }
     }
 
-    static float SearchScale() => Space.Flat ? Space.FlatScale * 0.8f : 1;
+    static float SearchScale() => Unrolled() ? Space.FlatScale * 0.8f : 1;
 
     // Put the search and asset windows on the screen only while shown, size them to the board, and place them by the rule (downward from the middle of the top edge)
     void PlacePalette(Workspace w)
@@ -767,30 +776,27 @@ class Lider : IGame
     // Screen px, in the last drawn frame, of (x, y) on screen's surface
     public Vec2 SurfacePx(Screen screen, float x, float y)
     {
-        var flat = Space.Flat;
-        Space.Flat = flat || screen.Shape == ScreenShape.Plane;
-        var k = Apparent(screen);
-        var p = OnPlane(screen) ? Space.At((screen.Position.X + x) / screen.Position.Z, (screen.Position.Y + y) * k, Space.R) : Space.At(screen.AngleAt(x), y, Space.R);
-        Space.Flat = flat;
+        var shape = ShapeOf(screen);
+        var p = OnPlane(screen)
+            ? shape.At((screen.Position.X + x) / screen.Position.Z, (screen.Position.Y + y) * Apparent(screen), Space.R)
+            : shape.At(screen.AngleAt(x), y, Space.R);
         return ViewportOn(screen, p);
     }
 
     // Draw a rectangle on screen's surface (center x and y, width, height) with a color or a texture
-    void SurfaceQuad(Screen screen, Mat4 world, Vec4 rect, Color color, TextureRef? picture)
+    void SurfaceQuad(Screen screen, Canvas world, Vec4 rect, Color color, TextureRef? picture)
     {
-        var flat = Space.Flat;
-        Space.Flat = flat || screen.Shape == ScreenShape.Plane;
+        var on = CanvasOf(screen, world);
         var k = Apparent(screen);
         var angle = OnPlane(screen) ? (screen.Position.X + rect.X) / screen.Position.Z : screen.AngleAt(rect.X);
         var y = OnPlane(screen) ? (screen.Position.Y + rect.Y) * k : rect.Y;
         if (picture is { } tex)
-            Quad3d.Curved(VpOf(screen, world), tex, color, angle, y, Space.R, rect.Z * k, rect.W * k, 0, 1);
+            Quad3d.Curved(on, tex, color, angle, y, Space.R, rect.Z * k, rect.W * k, 0, 1);
         else
-            Quad3d.CurvedSolid(VpOf(screen, world), color, angle, y, Space.R, rect.Z * k, rect.W * k);
-        Space.Flat = flat;
+            Quad3d.CurvedSolid(on, color, angle, y, Space.R, rect.Z * k, rect.W * k);
     }
 
-    void DrawScreenTags(Workspace w, Mat4 world)
+    void DrawScreenTags(Workspace w, Canvas world)
     {
         if (!ScreensLit())
             return;
@@ -846,11 +852,7 @@ class Lider : IGame
     // Where ray hits screen's surface (coordinates on the screen surface; null if it does not hit)
     Vec2? SurfacePoint(Screen screen, Ray ray)
     {
-        var flat = Space.Flat;
-        Space.Flat = flat || screen.Shape == ScreenShape.Plane;
-        var hit = Space.OnCylinderAt(RayOn(screen, ray), Space.R);
-        Space.Flat = flat;
-        if (hit is not { } at)
+        if (ShapeOf(screen).Meet(RayOn(screen, ray), Space.R) is not { } at)
             return null;
         // Flat screens fixed to the view are hit at radius Space.R with the same apparent size, so scale back to the screen's distance
         if (OnPlane(screen))
@@ -952,7 +954,7 @@ class Lider : IGame
     }
 
     // Window size changed per key press (meters; apparent length at radius Space.R; about 8 columns)
-    static float SizeStep() => 64 * PanelView.BaseW / PanelView.BasePxW * (Space.Flat ? Space.FlatScale : 1);
+    static float SizeStep() => 64 * PanelView.BaseW / PanelView.BasePxW * (Unrolled() ? Space.FlatScale : 1);
 
     // All commands of lider (those of the editor are in EditorCommands)
     List<Command> commands = [];
@@ -1054,7 +1056,7 @@ class Lider : IGame
                 if (w.NextError() is { } error)
                     Search.GoToPlace(w, error.Path, error.Line - 1);
                 return true;
-            case LiderCommand.SwitchDiff: PanelView.SideBySide = !PanelView.SideBySide; return true;
+            case LiderCommand.SwitchDiff: DiffBeside = !DiffBeside; return true;
             case LiderCommand.CloseWindow: CloseFocused(w); return true;
             case LiderCommand.FocusLeft: FocusToward(w, -1, 0); return true;
             case LiderCommand.FocusRight: FocusToward(w, 1, 0); return true;
@@ -1217,12 +1219,10 @@ class Lider : IGame
     // Screen position (px) of the top edge of the cursor in the focused panel, and its height (Z). Unchanged in frames that are not drawn
     public Vec3 CaretViewport = new Vec3(0, 0, 0);
 
-    void LogCaret(Mat4 vp)
+    void LogCaret(Mat4 vp, CaretEnds caret)
     {
-        if (!PanelView.CaretDrawn)
-            return;
-        var top = ViewportOf(vp, PanelView.CaretTop);
-        var bottom = ViewportOf(vp, PanelView.CaretBottom);
+        var top = ViewportOf(vp, caret.Top);
+        var bottom = ViewportOf(vp, caret.Bottom);
         CaretViewport = new Vec3(top.X, top.Y, bottom.Y - top.Y);
         var s = $"lider_caret {(int)top.X} {(int)top.Y} {(int)(bottom.Y - top.Y)}";
         if (!Options.CaretLog || s == loggedCaret)
@@ -1249,8 +1249,9 @@ class Lider : IGame
     public Vec4 BoardViewport()
     {
         var size = InspectSize();
-        var a = ViewportPoint(Space.At(BoardAngle() - size.X * 0.5f / Space.R, InspectY() + size.Y * 0.5f, Space.R));
-        var b = ViewportPoint(Space.At(BoardAngle() + size.X * 0.5f / Space.R, InspectY() - size.Y * 0.5f, Space.R));
+        var shape = Around();
+        var a = ViewportPoint(shape.At(BoardAngle() - size.X * 0.5f / Space.R, InspectY() + size.Y * 0.5f, Space.R));
+        var b = ViewportPoint(shape.At(BoardAngle() + size.X * 0.5f / Space.R, InspectY() - size.Y * 0.5f, Space.R));
         return new Vec4(a.X, a.Y, b.X, b.Y);
     }
 
@@ -1391,13 +1392,13 @@ class Lider : IGame
         }
         if (InspectBoard.RowAt(uv) is not { } row)
             return;
-        if (row.Target != "" && InspectView.OnJump(uv))
+        if (row.Target != "" && InspectBoard.OnJump(uv))
         {
             Fields.Select(row.Key);
             w.FocusCode();
             Search.GoTo(w, row.Target);
         }
-        else if (row.Scopable && InspectView.OnScope(uv))
+        else if (row.Scopable && InspectBoard.OnScope(uv))
             EnterScope(row);
         else if (row.Openable && !row.Cycle)
             InspectBoard.Tree.Toggle(row.Key);
@@ -1430,7 +1431,7 @@ class Lider : IGame
             InspectShown = InspectBoard.Shown,
             Zen = Zen,
             Differs = w.FocusWindow is { } focusWindow && focusWindow.Code().Doc().Differs(),
-            SideBySide = PanelView.SideBySide,
+            SideBySide = DiffBeside,
             Paused = Paused(),
             Errors = w.NextError() != null,
             What = What,
@@ -1457,8 +1458,8 @@ class Lider : IGame
                 c.Openable = row.Openable && !row.Cycle;
                 c.Editable = Editable(row);
                 c.Open = row.Open;
-                c.Jump = row.Target != "" && InspectView.OnJump(uv);
-                c.Scope = row.Scopable && InspectView.OnScope(uv);
+                c.Jump = row.Target != "" && InspectBoard.OnJump(uv);
+                c.Scope = row.Scopable && InspectBoard.OnScope(uv);
             }
         }
         else if (WindowAt(w, ray) is { } over)
@@ -1649,12 +1650,12 @@ class Lider : IGame
         else
             w.CodeScreen.Origin = row.FirstOrNull(window => window.Content is Code);
         // In a single row, the inspector's pixel count and scale decide its size
-        InspectWindow.PxW = InspectView.PxW;
-        InspectWindow.PxH = InspectView.PxH;
+        InspectWindow.PxW = InspectBoard.PxW;
+        InspectWindow.PxH = InspectBoard.PxH;
         InspectWindow.Scale = InspectScale();
         // On flat screens, fit it into the rectangle decided by the arrangement rule
         if (on is { } plane && OnPlane(plane) && InspectWindow.Position != null)
-            InspectView.SetSize(InspectWindow.Size.X * ViewScale(plane) / InspectScale(), (InspectWindow.Size.Y * ViewScale(plane) - InspectTitleH()) / InspectScale());
+            InspectBoard.SetSize(InspectWindow.Size.X * ViewScale(plane) / InspectScale(), (InspectWindow.Size.Y * ViewScale(plane) - InspectTitleH()) / InspectScale());
         // Do not put focus on a hidden window
         if (w.Focused() == InspectWindow && !TreeVisible())
             w.FocusCode();
@@ -1745,7 +1746,7 @@ class Lider : IGame
     MonoText PanelText()
     {
         var density = 1;
-        if (Space.Flat)
+        if (Unrolled())
         {
             var sh = Gfx.Size().Height;
             // On web, Gfx.Size is in CSS px, so the page passes the pixel ratio
@@ -1843,15 +1844,14 @@ class Lider : IGame
         return (ByViewer(screen) ? viewVp : world) * Pose(screen);
     }
 
+    // Where things on screen are drawn (world is where things in world coordinates are)
+    Canvas CanvasOf(Screen screen, Canvas world) => world with { Vp = VpOf(screen, world.Vp), Shape = ShapeOf(screen) };
+
     // Where ray points on the board of width w and height h centered at angle angle and height y on screen (0..1 within the board).
     // Flat screens are not curved, even in XR
     Vec2? HitOn(Screen screen, Ray ray, float angle, float y, float w, float h)
     {
-        var flat = Space.Flat;
-        Space.Flat = flat || screen.Shape == ScreenShape.Plane;
-        var uv = Space.HitCurved(RayOn(screen, ray), angle, y, Space.R, w, h);
-        Space.Flat = flat;
-        return uv;
+        return ShapeOf(screen).HitBoard(RayOn(screen, ray), angle, y, Space.R, w, h);
     }
 
     // Factor that turns a length on a flat screen (distance Position.Z) into the same apparent length at radius Space.R
@@ -1976,7 +1976,7 @@ class Lider : IGame
         {
             // While versions are side by side, also show the name of the version being viewed
             title.Label = $"{(InspectBoard.Load ? "Load" : "Inspector")}{(DraftGame.Shown() ? $": {(Watched.Version == GameVersion.Draft ? DraftGame.Label() : "保存済み")}" : "")}";
-            title.PxW = BarPxW(window) ?? InspectView.PxW;
+            title.PxW = BarPxW(window) ?? InspectBoard.PxW;
             title.Marks.Add(TitleView.Close);
         }
         else
@@ -2138,19 +2138,16 @@ class Lider : IGame
     }
 
     // Draws window's title band (world is the view-projection in world coordinates)
-    void DrawTitle(Workspace w, Window window, Mat4 world)
+    void DrawTitle(Workspace w, Window window, Canvas world)
     {
         if (TitlePlaceOf(w, window) is not { } place || titles.GetOrNull(window) is not { } title || title.Texture is not { } texture)
             return;
-        var flat = Space.Flat;
-        Space.Flat = flat || OnPlane(place.Screen);
-        var on = VpOf(place.Screen, world);
+        var on = CanvasOf(place.Screen, world);
         var k = place.R / Space.R;
         // For Code, the board (PanelView) also draws the title background
         if (window.Content is not Code)
             Theme.Plate(on, Theme.Surface, place.Angle, place.Y, Space.R, place.W, place.H);
         Quad3d.Curved(on, texture, new Color(1, 1, 1, 1), place.Angle, place.Y * k, place.R, place.W * k, place.H * k, 0, 1);
-        Space.Flat = flat;
     }
 
     // When the Gfx.Pick result arrives: for a click, opens the first file in the caller chain that is in the list, at that line; when only pointing, puts it in What
@@ -2421,7 +2418,8 @@ class Lider : IGame
         if (uv == null)
             return null;
         var half = window.Size.X * 0.5f / Space.R;
-        gameScreenW = Math.Max(1, Math.Abs(ViewportPoint(Space.At(angle + half, cy, Space.R)).X - ViewportPoint(Space.At(angle - half, cy, Space.R)).X));
+        var shape = Around();
+        gameScreenW = Math.Max(1, Math.Abs(ViewportPoint(shape.At(angle + half, cy, Space.R)).X - ViewportPoint(shape.At(angle - half, cy, Space.R)).X));
         return uv;
     }
 
@@ -2433,7 +2431,7 @@ class Lider : IGame
     // While lider's elements are hidden (only the game is shown), the band is not shown
     void SetTitleBars(Screen screen, float perM)
     {
-        var bar = Math.Round(PanelView.TitleH * (Space.Flat ? Space.FlatScale : 1) / ViewScale(screen) * perM);
+        var bar = Math.Round(PanelView.TitleH * (Unrolled() ? Space.FlatScale : 1) / ViewScale(screen) * perM);
         foreach (var window in screen.Windows)
             if (window.Content is GameView || window.Content is Inspector)
                 window.TitleBar = Work != null && LiderShown() ? bar : 0;
@@ -2809,7 +2807,7 @@ class Lider : IGame
     }
 
     // Highlights the edge being pointed at or dragged (world is the view-projection in world coordinates)
-    void DrawEdge(Workspace w, Mat4 world)
+    void DrawEdge(Workspace w, Canvas world)
     {
         var edge = sizing != null ? sizingEdge : edgeHover;
         if ((sizing ?? edgeHoverWindow) is not { } window || window.Position is not { } at)
@@ -2928,8 +2926,7 @@ class Lider : IGame
     void DeclareFrame(Workspace w, float dt)
     {
         FitWindows();
-        DeclareGap.Frame++;
-        Space.Flat = !Xr.Active();
+        InspectBoard.Lapse();
         LoadArrangements(w);
         LoadKeys();
         PlaceInspector(w);
@@ -2978,7 +2975,7 @@ class Lider : IGame
         // Texture redraws are done outside the pass to the display
         foreach (var window in w.Windows())
         {
-            if (Space.Flat && !window.Sized)
+            if (Unrolled() && !window.Sized)
             {
                 window.Sized = true;
                 window.Scale = Space.FlatScale;
@@ -2990,9 +2987,9 @@ class Lider : IGame
             panel.Costs = Costs;
             panel.Fields = Fields.For(Search.DeclarationsIn(window.Code().Doc().Path), EditorHost.FirstLine(window.Code().ViewId()), EditorHost.LastLine(window.Code().ViewId()));
             var differs = window == w.FocusWindow && window.Code().Doc().Differs();
-            panel.OldShown = differs && PanelView.SideBySide && !ZenShown();
+            panel.OldShown = differs && DiffBeside && !ZenShown();
             PlaceDiff(window, panel.OldShown);
-            panel.Inline = differs && !PanelView.SideBySide;
+            panel.Inline = differs && !DiffBeside;
             EditorHost.SetGaps(window.Code().ViewId(), panel.Inline ? window.Code().Doc().InlineGaps() : []);
             _ = panel.Prepare(window.Code().Doc(), panelText, w.Trace);
         }
@@ -3112,7 +3109,7 @@ class Lider : IGame
     void FitArea(Workspace w, float pxPerM)
     {
         // The inspector goes at the left of the area, at the same height as the panel body
-        InspectView.SetSize(AreaW * AreaBoard / pxPerM / InspectScale(), (AreaH / pxPerM - PanelView.TitleH * Space.FlatScale) / InspectScale());
+        InspectBoard.SetSize(AreaW * AreaBoard / pxPerM / InspectScale(), (AreaH / pxPerM - PanelView.TitleH * Space.FlatScale) / InspectScale());
         var gap = Strip.Gap * pxPerM;
         foreach (var window in w.Windows())
         {
@@ -3334,7 +3331,7 @@ class Lider : IGame
         var none = new XrInput(false, new Vec2(0, 0), 0, 0, false, false, false, false, null, null);
         var right = Xr.Input(XrHand.Right) ?? none;
         var left = Xr.Input(XrHand.Left) ?? none;
-        pointer = Space.OnCylinderAt(RayOn(w.CodeScreen, aim), Space.R);
+        pointer = ShapeOf(w.CodeScreen).Meet(RayOn(w.CodeScreen, aim), Space.R);
 
         var rGrip = right.Grip > (rightGrip ? 0.3f : 0.7f);
         var lGrip = left.Grip > (leftGrip ? 0.3f : 0.7f);
@@ -3633,40 +3630,40 @@ class Lider : IGame
     }
 
     // A ring is 4 bars that get thinner as they spread
-    static void DrawRing(Mat4 vp, Ring ring)
+    static void DrawRing(Canvas on, Ring ring)
     {
         var t = ring.Age / Ring.Seconds;
         var size = ring.Size * (1 + 0.9f * t);
         var bar = 0.035f * (1 - t) * (1 - t) + 0.002f;
         var r = Space.R - PanelView.FrontGap - 0.03f;
         var da = size * 0.5f / r;
-        Quad3d.CurvedSolid(vp, ring.Color, ring.Angle, ring.Y + size * 0.5f, r, size, bar);
-        Quad3d.CurvedSolid(vp, ring.Color, ring.Angle, ring.Y - size * 0.5f, r, size, bar);
-        Quad3d.CurvedSolid(vp, ring.Color, ring.Angle - da, ring.Y, r, bar, size);
-        Quad3d.CurvedSolid(vp, ring.Color, ring.Angle + da, ring.Y, r, bar, size);
+        Quad3d.CurvedSolid(on, ring.Color, ring.Angle, ring.Y + size * 0.5f, r, size, bar);
+        Quad3d.CurvedSolid(on, ring.Color, ring.Angle, ring.Y - size * 0.5f, r, size, bar);
+        Quad3d.CurvedSolid(on, ring.Color, ring.Angle - da, ring.Y, r, bar, size);
+        Quad3d.CurvedSolid(on, ring.Color, ring.Angle + da, ring.Y, r, bar, size);
     }
 
     // Full-screen flash: mix in a dark color for an instant, then brighten, so it is visible on any background
-    void DrawFlash(Mat4 vp)
+    void DrawFlash(Canvas on)
     {
         if (Flash <= 0)
             return;
-        if (Space.OnCylinderAt(lastEye != null ? gaze : PointerRay(viewportW * 0.5f, viewportH * 0.5f), Space.R) is not { } at)
+        if (on.Shape.Meet(lastEye != null ? gaze : PointerRay(viewportW * 0.5f, viewportH * 0.5f), Space.R) is not { } at)
             return;
         var color = Flash > 0.8f ? new Color(0, 0, 0, 0.35f) : new Color(1, 1, 1, 0.24f * Flash);
-        Quad3d.CurvedSolid(vp, color, at.Angle, 0, Space.R - 0.35f, 12, 8);
+        Quad3d.CurvedSolid(on, color, at.Angle, 0, Space.R - 0.35f, 12, 8);
     }
 
     // In XR, if the focused panel is outside the view, show a row of dots shrinking toward it beside where you are looking
-    void DrawFocusCue(Workspace w, Mat4 vp)
+    void DrawFocusCue(Workspace w, Canvas on)
     {
-        if (lastEye == null || w.FocusWindow is not { } window || Space.OnCylinderAt(gaze, Space.R) is not { } at)
+        if (lastEye == null || w.FocusWindow is not { } window || on.Shape.Meet(gaze, Space.R) is not { } at)
             return;
         var side = Space.OffView(at.Angle, WindowAngle(w, window), window.UnscaledSize().X * window.Scale * 0.5f / Space.R, CueFov);
         for (var i = 0; side != 0 && i < 3; i++)
         {
             var size = 0.05f - i * 0.015f;
-            Quad3d.Solid(vp * Space.OnCylinder(at.Angle + side * (CueOffset + i * 0.05f), at.Y, Space.R - PanelView.FrontGap - 0.02f, size, size),
+            Quad3d.Solid(on, on.Shape.Board(at.Angle + side * (CueOffset + i * 0.05f), at.Y, Space.R - PanelView.FrontGap - 0.02f, size, size),
                 new Color(0.5f, 0.9f, 1.0f, 0.9f));
         }
     }
@@ -3677,12 +3674,12 @@ class Lider : IGame
 
     void DrawScene(Workspace w, Mat4 vp)
     {
-        Quad3d.Opacity = Opacity;
+        var world = new Canvas(vp, Around(), Opacity);
         // While paused, wrap the space in a cold color
         if (Cold > 0.001f)
-            Quad3d.CurvedSolid(vp, new Color(0.25f, 0.45f, 1.0f, 0.07f * Cold), 0, 0, Space.R + 2, 2 * Math.PI * (Space.R + 2), 6);
+            Quad3d.CurvedSolid(world, new Color(0.25f, 0.45f, 1.0f, 0.07f * Cold), 0, 0, Space.R + 2, 2 * Math.PI * (Space.R + 2), 6);
         if (ZenShown())
-            Quad3d.CurvedSolid(vp, new Color(0, 0, 0, 0.55f), 0, 0, Space.R + 2, 2 * Math.PI * (Space.R + 2), 40);
+            Quad3d.CurvedSolid(world, new Color(0, 0, 0, 0.55f), 0, 0, Space.R + 2, 2 * Math.PI * (Space.R + 2), 40);
         // Light that panels cast at their feet (the focused panel is a little brighter)
         foreach (var (window, m) in motions.Pairs())
         {
@@ -3690,13 +3687,11 @@ class Lider : IGame
             if (OnPlane(ScreenFor(w, window)))
                 continue;
             var a = m.Angle.Value;
-            var at = Space.At(a, FloorY, FloorR);
+            var at = world.Shape.At(a, FloorY, FloorR);
             var size = window.UnscaledSize().X * m.Scale.Value * 1.4f;
-            Quad3d.Soft(vp * Mat4.Translate(at) * Mat4.RotateY(Space.Facing(a)) * Mat4.RotateX(-Math.PI / 2) * Mat4.Scale(new Vec3(size, size * 0.7f, 1)),
+            Quad3d.Soft(world, Mat4.Translate(at) * Mat4.RotateY(world.Shape.Facing(a)) * Mat4.RotateX(-Math.PI / 2) * Mat4.Scale(new Vec3(size, size * 0.7f, 1)),
                 new Color(0.35f, 0.75f, 1.0f, 0.06f + 0.06f * Math.Max(0, Math.Min(1, m.Glow.Value))));
         }
-        var worldVp = vp;
-        var worldFlat = Space.Flat;
         // In XR, images on flat screens (game image, inspector) are drawn as screen surfaces before everything else (outside XR, ScreenView puts them on the display)
         if (lastEye != null)
             foreach (var screen in Screens)
@@ -3712,7 +3707,7 @@ class Lider : IGame
                     var perM = whole.W / window.Size.X;
                     var rect = new Vec4(at.X + (part.X + part.W * 0.5f - whole.X - whole.W * 0.5f) / perM,
                         at.Y - (part.Y + part.H * 0.5f - whole.Y - whole.H * 0.5f) / perM, part.W / perM, part.H / perM);
-                    SurfaceQuad(screen, worldVp, rect, new Color(1, 1, 1, screen.Opacity), picture);
+                    SurfaceQuad(screen, world, rect, new Color(1, 1, 1, screen.Opacity), picture);
                 }
             }
         // Titles of images on flat screens (game image, inspector) are drawn before everything else, like the images
@@ -3720,46 +3715,42 @@ class Lider : IGame
             if (screen.Shown && OnPlane(screen))
                 foreach (var window in screen.Windows)
                     if (window.Content is not Code)
-                        DrawTitle(w, window, worldVp);
+                        DrawTitle(w, window, world);
         foreach (var (window, m) in motions.Pairs())
         {
             var angle = m.Angle.Value;
             var y = m.Y.Value;
             var scale = m.Scale.Value;
             var panel = Panel(window);
-            // Panels on flat screens fixed to the view are drawn in view coordinates, without curving
-            var onView = OnPlane(ScreenFor(w, window));
-            vp = VpOf(ScreenFor(w, window), worldVp);
-            Space.Flat = worldFlat || onView;
+            var on = CanvasOf(ScreenFor(w, window), world);
             panel.Flat = lastEye == null;
             panel.FrameAngle = (particles.Next() - 0.5f) * 0.03f * m.Shake * m.Shake;
             panel.FrameY = (particles.Next() - 0.5f) * 0.05f * m.Shake * m.Shake;
-            panel.Draw(window.Code().Doc(), angle, y, scale, vp, m.Z.Value, m.Glow.Value, m.Alarm);
-            DrawTitle(w, window, worldVp);
+            panel.Draw(window.Code().Doc(), angle, y, scale, on, m.Z.Value, m.Glow.Value, m.Alarm);
+            DrawTitle(w, window, world);
             // The running-version board is a child of the code window: placed in the parent's coordinates and drawn in front of the parent
             if (DiffOf(window) is { } board && board.Position is { } position)
-                panel.DrawOld(vp, angle + position.X * scale / window.Scale / Space.R, y + position.Y, board.Size.X * scale / window.Scale,
+                panel.DrawOld(on, angle + position.X * scale / window.Scale / Space.R, y + position.Y, board.Size.X * scale / window.Scale,
                     board.Size.Y * scale / window.Scale, Space.R + position.Z);
             foreach (var l in Landings)
                 if (l.Window == window)
-                    panel.DrawLanding(vp, window.Code().Doc(), angle, y, scale, m.Z.Value, l);
+                    panel.DrawLanding(on, window.Code().Doc(), angle, y, scale, m.Z.Value, l);
             if (m.CaretShown)
             {
                 var id = window.Code().ViewId();
                 var scroll = EditorHost.ScrollY(id);
-                PanelView.CaretDrawn = false;
-                panel.DrawCaret(vp, window.Code().Doc(), angle, y, scale, m.Z.Value, m.CaretX.Value, m.CaretY.Value - scroll);
-                if (window == w.FocusWindow)
-                    LogCaret(vp);
+                var drawn = panel.DrawCaret(on, window.Code().Doc(), angle, y, scale, m.Z.Value, m.CaretX.Value, m.CaretY.Value - scroll);
+                if (window == w.FocusWindow && drawn is { } caret)
+                    LogCaret(on.Vp, caret);
                 // Cursors from the second one on (multiple selections) do not slide
                 for (var i = 1; i < EditorHost.CaretCount(id); i++)
-                    panel.DrawCaret(vp, window.Code().Doc(), angle, y, scale, m.Z.Value, EditorHost.CaretX(id, i), EditorHost.CaretY(id, i));
+                    _ = panel.DrawCaret(on, window.Code().Doc(), angle, y, scale, m.Z.Value, EditorHost.CaretX(id, i), EditorHost.CaretY(id, i));
             }
             var r = Space.R + m.Z.Value - PanelView.FrontGap - 0.005f;
             var width = window.UnscaledSize().X * scale * r / Space.R;
             // Save wave: a bright band flows from top to bottom
             if (m.Wave > 0)
-                Quad3d.CurvedSolid(vp, new Color(0.6f, 0.95f, 1.0f, 0.45f * m.Wave), angle,
+                Quad3d.CurvedSolid(on, new Color(0.6f, 0.95f, 1.0f, 0.45f * m.Wave), angle,
                     y + window.UnscaledSize().Y * scale * (m.Wave - 0.5f), r, width, 0.025f * scale);
             // Wave spreading up and down from the line that finished sinking
             if (m.Ripple > 0)
@@ -3770,28 +3761,27 @@ class Lider : IGame
                 List<float> pys = [m.RippleAt - spread, m.RippleAt + spread];
                 foreach (var py in pys)
                     if (py >= 0 && py <= window.PxH)
-                        Quad3d.CurvedSolid(vp, new Color(0.6f, 0.95f, 1.0f, 0.5f * m.Ripple), angle,
+                        Quad3d.CurvedSolid(on, new Color(0.6f, 0.95f, 1.0f, 0.5f * m.Ripple), angle,
                             panel.YAt(y, scale, py) * face / Space.R, face, window.UnscaledSize().X * scale * face / Space.R, band);
             }
             // Red glow for compile errors
             if (m.Alarm > 0)
-                Quad3d.CurvedSolid(vp, new Color(1.0f, 0.2f, 0.15f, 0.25f * m.Alarm), angle, y, r, width,
+                Quad3d.CurvedSolid(on, new Color(1.0f, 0.2f, 0.15f, 0.25f * m.Alarm), angle, y, r, width,
                     window.UnscaledSize().Y * scale);
             // Mark on the jumped-to line: a bright band between dark lines (visible on any background)
             if (m.Arrive > 0 && text is { } t && window == w.FocusWindow)
             {
                 var cy = CursorY(window, m);
                 var bandH = t.LineH / window.PxH * window.UnscaledSize().Y * scale;
-                Quad3d.CurvedSolid(vp, new Color(0.5f, 0.9f, 1.0f, 0.5f * m.Arrive), angle, cy, r, width, bandH);
-                Quad3d.CurvedSolid(vp, new Color(0, 0, 0, 0.7f * m.Arrive), angle, cy + bandH * 0.55f, r, width, bandH * 0.1f);
-                Quad3d.CurvedSolid(vp, new Color(0, 0, 0, 0.7f * m.Arrive), angle, cy - bandH * 0.55f, r, width, bandH * 0.1f);
+                Quad3d.CurvedSolid(on, new Color(0.5f, 0.9f, 1.0f, 0.5f * m.Arrive), angle, cy, r, width, bandH);
+                Quad3d.CurvedSolid(on, new Color(0, 0, 0, 0.7f * m.Arrive), angle, cy + bandH * 0.55f, r, width, bandH * 0.1f);
+                Quad3d.CurvedSolid(on, new Color(0, 0, 0, 0.7f * m.Arrive), angle, cy - bandH * 0.55f, r, width, bandH * 0.1f);
             }
             // The typed line flashes briefly
             if (m.Pulse > 0 && text is { } glyphs && window == w.FocusWindow)
-                Quad3d.CurvedSolid(vp, new Color(1.0f, 0.85f, 0.4f, 0.18f * m.Pulse), angle,
+                Quad3d.CurvedSolid(on, new Color(1.0f, 0.85f, 0.4f, 0.18f * m.Pulse), angle,
                     CursorY(window, m), r, width, glyphs.LineH / window.PxH * window.UnscaledSize().Y * scale);
         }
-        Space.Flat = worldFlat;
         // Game images on screens pasted on the display that are not flat are drawn on surfaces in space (images on flat screens pasted on the display are drawn by ScreenView)
         foreach (var screen in Screens)
         {
@@ -3803,66 +3793,61 @@ class Lider : IGame
                     continue;
                 var a = WindowAngle(w, window);
                 var y = WindowY(w, window);
-                var on = VpOf(screen, worldVp);
+                var on = CanvasOf(screen, world);
                 Theme.Plate(on, Theme.Surface, a, y, Space.R, window.Size.X, window.Size.Y);
                 Quad3d.Curved(on, picture, new Color(1, 1, 1, 1), a, y, Space.R, window.Size.X, window.Size.Y, 0, 1);
-                DrawTitle(w, window, worldVp);
+                DrawTitle(w, window, world);
             }
         }
         // Lights and marks attached to panels move together with the code screen
-        vp = VpOf(w.CodeScreen, worldVp);
+        var row = CanvasOf(w.CodeScreen, world);
         // When focus moves, light flows from the previous panel to the next
         if (comet < 1)
         {
             var t = comet * comet * (3 - 2 * comet);
             var a = cometFrom + (cometTo - cometFrom) * t;
-            Quad3d.Solid(vp * Space.OnCylinder(a, cometY, Space.R - PanelView.FrontGap - 0.02f, 0.04f, 0.04f),
+            Quad3d.Solid(row, row.Shape.Board(a, cometY, Space.R - PanelView.FrontGap - 0.02f, 0.04f, 0.04f),
                 new Color(0.5f, 0.9f, 1.0f, 0.9f * (1 - comet * 0.5f)));
         }
         foreach (var p in particles.Live)
         {
             var size = (0.01f + 0.01f * p.Life / p.MaxLife) * p.Size;
-            Quad3d.Solid(vp * Space.OnCylinder(p.Angle, p.Y, p.Radius, size, size),
+            Quad3d.Solid(row, row.Shape.Board(p.Angle, p.Y, p.Radius, size, size),
                 new Color(p.Color.R, p.Color.G, p.Color.B, p.Life / p.MaxLife));
         }
         // The inspector on a non-flat screen is drawn on a surface in space (images on flat screens are shown through the same path as the game image)
         if (TreeVisible() && InspectBoard.Texture is { } texture && !OnPlane(ScreenFor(w, InspectWindow)))
         {
             var size = InspectSize();
-            var on = VpOf(ScreenFor(w, InspectWindow), worldVp);
+            var on = CanvasOf(ScreenFor(w, InspectWindow), world);
             Theme.Plate(on, Theme.Surface, BoardAngle(), InspectY(), Space.R, size.X, size.Y);
             Quad3d.Curved(on, texture, new Color(1, 1, 1, 1), BoardAngle(), InspectY(), Space.R, size.X, size.Y, 0, 1);
-            DrawTitle(w, InspectWindow, worldVp);
+            DrawTitle(w, InspectWindow, world);
         }
         foreach (var ring in rings)
-            DrawRing(vp, ring);
-        DrawFlash(vp);
-        DrawFocusCue(w, vp);
-        DrawEdge(w, worldVp);
+            DrawRing(row, ring);
+        DrawFlash(row);
+        DrawFocusCue(w, row);
+        DrawEdge(w, world);
         // The on-screen keyboard is drawn in front of other windows
         if (w.ScreenOf(KeyboardWindow) is { } keys && keys.Shown && KeyboardWindow.Position is { } keysAt && Keyboard.Picture != null)
-            SurfaceQuad(keys, worldVp, new Vec4(keysAt.X, keysAt.Y, KeyboardWindow.Size.X, KeyboardWindow.Size.Y), new Color(1, 1, 1, 1), Keyboard.Picture);
-        DrawScreenTags(w, worldVp);
+            SurfaceQuad(keys, world, new Vec4(keysAt.X, keysAt.Y, KeyboardWindow.Size.X, KeyboardWindow.Size.Y), new Color(1, 1, 1, 1), Keyboard.Picture);
+        DrawScreenTags(w, world);
         // Points the controllers point at (both hands; shown on the pointed surface with the same apparent size). Drawn after the keyboard so they are visible over the on-screen keyboard too
         for (var h = 0; lastEye != null && h < 2; h++)
         {
             if (aimScreen[h] is not { } on)
                 continue;
             var dot = 0.014f / Apparent(on);
-            SurfaceQuad(on, worldVp, new Vec4(aimAt[h].X, aimAt[h].Y, dot, dot), new Color(0.4f, 0.9f, 1.0f, 0.95f), null);
+            SurfaceQuad(on, world, new Vec4(aimAt[h].X, aimAt[h].Y, dot, dot), new Color(0.4f, 0.9f, 1.0f, 0.95f), null);
         }
         // Hints are drawn on a flat screen, without curving
-        Space.Flat = true;
-        hintCard.Draw(VpOf(hud, worldVp));
-        Space.Flat = worldFlat;
+        hintCard.Draw(CanvasOf(hud, world));
         // Search and assets are also drawn on a flat screen, without curving
-        Space.Flat = true;
         if (assetWindow.Position != null)
-            AssetBoard.Draw(VpOf(palette, worldVp), WindowAngle(w, assetWindow), WindowTop(w, assetWindow), SearchScale());
+            AssetBoard.Draw(CanvasOf(palette, world), WindowAngle(w, assetWindow), WindowTop(w, assetWindow), SearchScale());
         if (SearchWindow.Position != null)
-            searchView.Draw(VpOf(palette, worldVp), WindowAngle(w, SearchWindow), WindowTop(w, SearchWindow), SearchScale());
-        Space.Flat = worldFlat;
-        Quad3d.Opacity = 1;
+            searchView.Draw(CanvasOf(palette, world), WindowAngle(w, SearchWindow), WindowTop(w, SearchWindow), SearchScale());
     }
 }
 

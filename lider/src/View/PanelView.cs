@@ -114,8 +114,6 @@ class PanelView
     // Line loads (passed by Lider; Enabled is false if not shown)
     public LoadProfile? Costs = null;
 
-    // How to show the running version while the text differs from the version the game is running (switched with the command code:diff-side; true is side by side, false is inline)
-    public static bool SideBySide = true;
     // Whether to show the running-version board (side-by-side form) (Lider decides before Prepare). While shown, executed-line glow and assigned values go on that board
     public bool OldShown = false;
     // Whether to insert unmatched lines of the running version into blank lines in the panel (inline form; Lider decides before Prepare, and EditorHost.SetGaps makes the blank lines)
@@ -160,8 +158,6 @@ class PanelView
         return line < 0 || (line > 0 && doc.LineChanged(line - 1));
     }
 
-    DeclareGap gap = new DeclareGap { };
-
     // Height of the center of the title band
     public float TitleY(float y, float scale)
     {
@@ -172,6 +168,8 @@ class PanelView
     public TextureRef? FaceTexture = null;
     public TextureRef? FrontTexture = null;
     public TextureRef? BackTexture = null;
+    // The surface that was drawn on last
+    TextureRef? drawnOn = null;
     TextureRef? trace = null;
     bool traceDrawn = false;
     TextureRef? values = null;
@@ -248,12 +246,6 @@ class PanelView
     // The shader and atlas too: if nothing is typed for a while, they would be compiled or uploaded again on the next keystroke
     public void Declare(MonoText text)
     {
-        if (gap.Lapsed())
-        {
-            // Redraw everything in the next Prepare
-            drawnVersion = -1;
-            drawnText = -1;
-        }
         if (sizedW != PxW || sizedH != PxH)
         {
             sizedW = PxW;
@@ -273,6 +265,13 @@ class PanelView
         trace = Assets.RenderTarget(TraceKey, pw, ph, GfxPixelFormat.Rgba8);
         values = Assets.RenderTarget(ValuesKey, pw, ph, GfxPixelFormat.Rgba8);
         old = OldShown ? Assets.RenderTarget(OldKey, OldPxW * density, ph, GfxPixelFormat.Rgba8) : null;
+        if (FaceTexture != drawnOn)
+        {
+            // lub gave empty new textures after the declaration lapsed: redraw everything in the next Prepare
+            drawnOn = FaceTexture;
+            drawnVersion = -1;
+            drawnText = -1;
+        }
         Batch.Ensure();
         OldBatch.Ensure();
         text.Glyphs.Ensure();
@@ -321,7 +320,7 @@ class PanelView
 
     // Draws into the pass to the display, within the frame that was Prepared.
     // scale is the panel size factor, z is depth (meters, negative is nearer), glow is the edge glow (0 to 1), shake is the error-line shake (0 to 1)
-    public void Draw(Document doc, float angle, float y, float scale, Mat4 vp, float z, float glow, float shake)
+    public void Draw(Document doc, float angle, float y, float scale, Canvas on, float z, float glow, float shake)
     {
         if (FaceTexture is not { } face || FrontTexture is not { } front || BackTexture is not { } back)
             return;
@@ -340,15 +339,15 @@ class PanelView
         var clamped = Math.Max(0, Math.Min(1, glow));
         if (glow > 0.01f)
         {
-            Quad3d.Round(vp, new Color(Theme.Accent.R, Theme.Accent.G, Theme.Accent.B, 0.14f * clamped), angle + FrameAngle, plateY, plate + 0.006f, plateW + 0.05f, plateH + 0.05f, Theme.Corner + 0.025f, 0.025f);
-            Quad3d.Round(vp, new Color(Theme.Accent.R, Theme.Accent.G, Theme.Accent.B, 0.75f * clamped), angle + FrameAngle, plateY, plate + 0.002f, plateW + 0.004f, plateH + 0.004f, Theme.Corner + 0.002f, 0);
+            Quad3d.Round(on, new Color(Theme.Accent.R, Theme.Accent.G, Theme.Accent.B, 0.14f * clamped), angle + FrameAngle, plateY, plate + 0.006f, plateW + 0.05f, plateH + 0.05f, Theme.Corner + 0.025f, 0.025f);
+            Quad3d.Round(on, new Color(Theme.Accent.R, Theme.Accent.G, Theme.Accent.B, 0.75f * clamped), angle + FrameAngle, plateY, plate + 0.002f, plateW + 0.004f, plateH + 0.004f, Theme.Corner + 0.002f, 0);
         }
-        Theme.Plate(vp, new Color(Theme.Surface.R, Theme.Surface.G, Theme.Surface.B, Math.Min(0.97f, 0.72f + 0.18f * clamped + 0.1f * lift)), angle + FrameAngle, plateY, plate, plateW, plateH);
+        Theme.Plate(on, new Color(Theme.Surface.R, Theme.Surface.G, Theme.Surface.B, Math.Min(0.97f, 0.72f + 0.18f * clamped + 0.1f * lift)), angle + FrameAngle, plateY, plate, plateW, plateH);
         var titleY = TitleY(y, scale);
-        Quad3d.CurvedSolid(vp, Theme.Hairline, angle + FrameAngle, (titleY + FrameY - TitleH * 0.5f * scale) * k, plate, plateW, 0.0015f);
-        Layer(vp, back, Flat ? new Color(1, 1, 1, 0.5f) : white, angle, y, scale, r + BackGap, null);
+        Quad3d.CurvedSolid(on, Theme.Hairline, angle + FrameAngle, (titleY + FrameY - TitleH * 0.5f * scale) * k, plate, plateW, 0.0015f);
+        Layer(on, back, Flat ? new Color(1, 1, 1, 0.5f) : white, angle, y, scale, r + BackGap, null);
         if (trace is { } glowing)
-            Layer(vp, glowing, white, angle, y, scale, r, null);
+            Layer(on, glowing, white, angle, y, scale, r, null);
         // Bands of lines moving between layers and of error lines (line number, top and bottom v in the texture, whether in the front layer)
         List<int> strips = [];
         Dictionary<int, bool> errorLines = [];
@@ -372,8 +371,8 @@ class PanelView
             holes.Add(bottom / PxH);
             strips.Add(line);
         }
-        Layer(vp, face, white, angle, y, scale, r, faceHoles);
-        Scrollbars(vp, angle, y, scale, r);
+        Layer(on, face, white, angle, y, scale, r, faceHoles);
+        Scrollbars(on, angle, y, scale, r);
         // Lines moving between layers move from the original layer to the destination layer. Error lines are red and sway sideways while shaking
         foreach (var line in strips)
         {
@@ -386,20 +385,20 @@ class PanelView
                 var e = 1 - (1 - t) * (1 - t) * (1 - t);
                 var from = up ? r : r - FrontGap;
                 var to = up ? r - FrontGap : r;
-                Piece(vp, up ? front : face, errorLines.ContainsKey(line) ? ErrorTint : white, angle, y, scale, from + (to - from) * e, top, bottom);
+                Piece(on, up ? front : face, errorLines.ContainsKey(line) ? ErrorTint : white, angle, y, scale, from + (to - from) * e, top, bottom);
             }
             else
             {
                 var a = angle + 0.004f * shake * Math.Sin(Sys.Seconds() * 70);
-                Piece(vp, Front(doc, line) ? front : face, ErrorTint, a, y, scale, Front(doc, line) ? r - FrontGap : r, top, bottom);
+                Piece(on, Front(doc, line) ? front : face, ErrorTint, a, y, scale, Front(doc, line) ? r - FrontGap : r, top, bottom);
             }
         }
         // In non-VR, the front layer's shadow is cast toward the bottom right on the surface
         if (Flat)
-            Layer(vp, front, new Color(0, 0, 0, 0.45f), angle + FlatShift, y - FlatShift, scale, r, frontHoles);
-        Layer(vp, front, white, angle, y, scale, r - FrontGap, frontHoles);
+            Layer(on, front, new Color(0, 0, 0, 0.45f), angle + FlatShift, y - FlatShift, scale, r, frontHoles);
+        Layer(on, front, white, angle, y, scale, r - FrontGap, frontHoles);
         if (values is { } v && valuesDrawn)
-            Layer(vp, v, white, angle, y, scale, r - FrontGap, null);
+            Layer(on, v, white, angle, y, scale, r - FrontGap, null);
     }
 
     // Text color of compile error lines
@@ -417,22 +416,14 @@ class PanelView
         return y + (0.5f - py / PxH) * H() * scale;
     }
 
-    // Top and bottom ends of the cursor last drawn by DrawCaret (positions in space). CaretDrawn is false if not drawn
-    public static Vec3 CaretTop = new Vec3(0, 0, 0);
-    public static Vec3 CaretBottom = new Vec3(0, 0, 0);
-    public static bool CaretDrawn = false;
-
     // Cursor drawn outside the panel texture (x and top are px in the view).
-    // Placed on the same layer as the line beneath it (the front if the line is lifted to the front)
-    public void DrawCaret(Mat4 vp, Document doc, float angle, float y, float scale, float z, float x, float top)
+    // Placed on the same layer as the line beneath it (the front if the line is lifted to the front).
+    // Returns its ends (what the off-screen recording tool looks at; --caret-log), null if it is outside the panel
+    public CaretEnds? DrawCaret(Canvas on, Document doc, float angle, float y, float scale, float z, float x, float top)
     {
         var lh = EditorHost.LineHeight(View);
         if (lh <= 0 || top < 0 || top + lh > PxH || x < 0 || x > PxW)
-            return;
-        // Top and bottom ends of the cursor (what the off-screen recording tool looks at; --caret-log)
-        CaretTop = Space.At(AngleAt(angle, scale, x), YAt(y, scale, top), Space.R);
-        CaretBottom = Space.At(AngleAt(angle, scale, x), YAt(y, scale, top + lh), Space.R);
-        CaretDrawn = true;
+            return null;
         // The last line whose top edge is above the middle of the cursor (with blank lines, it cannot be found by dividing by the line height)
         var line = EditorHost.FirstLine(View);
         for (var l = line + 1; l <= EditorHost.LastLine(View) && EditorHost.LineY(View, l) <= top + lh * 0.5f; l++)
@@ -440,12 +431,13 @@ class PanelView
         var r = Space.R + z - (Front(doc, line) ? FrontGap : 0);
         var k = r / Space.R;
         var w = EditorHost.CaretWidth();
-        Quad3d.CurvedSolid(vp, Unpack(EditorHost.CaretColor()), AngleAt(angle, scale, x + w * 0.5f) + ShiftAngle(r), (YAt(y, scale, top + lh * 0.5f) + ShiftY(r)) * k, r,
+        Quad3d.CurvedSolid(on, Unpack(EditorHost.CaretColor()), AngleAt(angle, scale, x + w * 0.5f) + ShiftAngle(r), (YAt(y, scale, top + lh * 0.5f) + ShiftY(r)) * k, r,
             w / PxW * W() * scale * k, lh / PxH * H() * scale * k);
+        return new CaretEnds(on.Shape.At(AngleAt(angle, scale, x), YAt(y, scale, top), Space.R), on.Shape.At(AngleAt(angle, scale, x), YAt(y, scale, top + lh), Space.R));
     }
 
     // Typed characters: draw the same part of that line's layer texture lifted in front and larger, settle it into the layer over Landing.Seconds, then remove it
-    public void DrawLanding(Mat4 vp, Document doc, float angle, float y, float scale, float z, Landing l)
+    public void DrawLanding(Canvas on, Document doc, float angle, float y, float scale, float z, Landing l)
     {
         var front = Front(doc, l.Line);
         var lh = EditorHost.LineHeight(View);
@@ -458,12 +450,12 @@ class PanelView
         var k = r / Space.R;
         var grow = 1 + 0.35f * (1 - e);
         var uv = new Vec4(l.X0 / PxW, top / PxH, l.X1 / PxW, (top + lh) / PxH);
-        Quad3d.Part(vp * Space.OnCylinder(AngleAt(angle, scale, (l.X0 + l.X1) * 0.5f) + ShiftAngle(r), (YAt(y, scale, top + lh * 0.5f) + ShiftY(r)) * k, r,
+        Quad3d.Part(on, on.Shape.Board(AngleAt(angle, scale, (l.X0 + l.X1) * 0.5f) + ShiftAngle(r), (YAt(y, scale, top + lh * 0.5f) + ShiftY(r)) * k, r,
             (l.X1 - l.X0) / PxW * W() * scale * k * grow, lh / PxH * H() * scale * k * grow), tex, new Color(1, 1, 1, 1 - e), uv);
     }
 
     // Places the editor's scrollbar rect curved, at the same place as the surface
-    void Scrollbars(Mat4 vp, float angle, float y, float scale, float r)
+    void Scrollbars(Canvas on, float angle, float y, float scale, float r)
     {
         var k = r / Space.R;
         var span = W() * scale / Space.R;
@@ -475,34 +467,34 @@ class PanelView
             var h = scrollbars[i * 4 + 3];
             var a = angle + ((x0 + w * 0.5f) / PxW - 0.5f) * span;
             var cy = y * k + (0.5f - (y0 + h * 0.5f) / PxH) * H() * scale * k;
-            Quad3d.CurvedSolid(vp, Unpack(scrollbarColors[i]), a, cy, r, w / PxW * span * r, h / PxH * H() * scale * k);
+            Quad3d.CurvedSolid(on, Unpack(scrollbarColors[i]), a, cy, r, w / PxW * span * r, h / PxH * H() * scale * k);
         }
     }
 
     // Places a layer of radius r curved along the cylinder, at a size that spans the same angle from the viewer (origin) as the surface.
     // The layer difference becomes only binocular parallax, and with one eye the text overlaps the surface
     // holes are the parts to cut out (pairs of top and bottom v from the texture top, listed from the top)
-    void Layer(Mat4 vp, TextureRef tex, Color tint, float angle, float y, float scale, float r, List<float>? holes)
+    void Layer(Canvas on, TextureRef tex, Color tint, float angle, float y, float scale, float r, List<float>? holes)
     {
         var at = 0.0f;
         if (holes is { } cut)
         {
             for (var i = 0; i < cut.Count; i += 2)
             {
-                Piece(vp, tex, tint, angle, y, scale, r, at, cut[i]);
+                Piece(on, tex, tint, angle, y, scale, r, at, cut[i]);
                 at = cut[i + 1];
             }
         }
-        Piece(vp, tex, tint, angle, y, scale, r, at, 1);
+        Piece(on, tex, tint, angle, y, scale, r, at, 1);
     }
 
     // Places the vertical band v0 to v1 of the layer texture at the same place on the board
-    void Piece(Mat4 vp, TextureRef tex, Color tint, float angle, float y, float scale, float r, float v0, float v1)
+    void Piece(Canvas on, TextureRef tex, Color tint, float angle, float y, float scale, float r, float v0, float v1)
     {
         if (v1 <= v0)
             return;
         var k = r / Space.R;
-        Quad3d.Curved(vp, tex, tint, angle + ShiftAngle(r), (YAt(y, scale, (v0 + v1) * 0.5f * PxH) + ShiftY(r)) * k, r, W() * scale * k,
+        Quad3d.Curved(on, tex, tint, angle + ShiftAngle(r), (YAt(y, scale, (v0 + v1) * 0.5f * PxH) + ShiftY(r)) * k, r, W() * scale * k,
             (v1 - v0) * H() * scale * k, v0, v1);
     }
 
@@ -807,13 +799,13 @@ class PanelView
     }
 
     // Draws the running-version board at radius r, with center angle angle and height y, width w and height h (meters at radius Space.R)
-    public void DrawOld(Mat4 vp, float angle, float y, float w, float h, float r)
+    public void DrawOld(Canvas on, float angle, float y, float w, float h, float r)
     {
         if (old is not { } running)
             return;
         var k = r / Space.R;
-        Theme.Plate(vp, Theme.Surface, angle, y * k, r, w * k, h * k);
-        Quad3d.Curved(vp, running, new Color(1, 1, 1, 1), angle, y * k, r, w * k, h * k, 0, 1);
+        Theme.Plate(on, Theme.Surface, angle, y * k, r, w * k, h * k);
+        Quad3d.Curved(on, running, new Color(1, 1, 1, 1), angle, y * k, r, w * k, h * k, 0, 1);
     }
 
     // To the right of declaration line text, shows "= value" for a field or instance marks for a class, and remembers where the marks are (to select by pressing)
@@ -1361,3 +1353,6 @@ class PanelView
         return new Color(((c >> 24) & 255) / 255.0f, ((c >> 16) & 255) / 255.0f, ((c >> 8) & 255) / 255.0f, (c & 255) / 255.0f);
     }
 }
+
+// Top and bottom end of a cursor (positions in space)
+record struct CaretEnds(Vec3 Top, Vec3 Bottom);

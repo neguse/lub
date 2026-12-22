@@ -26,10 +26,10 @@ static class Theme
     }
 
     // Background board: layered as shadow, thin edge, then surface. y is the middle of the board
-    public static void Plate(Mat4 vp, Color surface, float angle, float y, float r, float w, float h)
+    public static void Plate(Canvas on, Color surface, float angle, float y, float r, float w, float h)
     {
-        Quad3d.Round(vp, new Color(0, 0, 0, 0.35f), angle, y - 0.006f, r + 0.002f, w + 0.03f, h + 0.03f, Corner + 0.015f, 0.015f);
-        Quad3d.Round(vp, Hairline, angle, y, r + 0.001f, w + 0.003f, h + 0.003f, Corner + 0.0015f, 0);
-        Quad3d.Round(vp, surface, angle, y, r, w, h, Corner, 0);
+        Quad3d.Round(on, new Color(0, 0, 0, 0.35f), angle, y - 0.006f, r + 0.002f, w + 0.03f, h + 0.03f, Corner + 0.015f, 0.015f);
+        Quad3d.Round(on, Hairline, angle, y, r + 0.001f, w + 0.003f, h + 0.003f, Corner + 0.0015f, 0);
+        Quad3d.Round(on, surface, angle, y, r, w, h, Corner, 0);
     }
 }

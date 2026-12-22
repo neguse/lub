@@ -1,7 +1,7 @@
 // lider's space: the viewer is at the origin, and code is laid out on the surface of a cylinder of radius R.
 // Coordinates are left-handed like lub's 3D world (+X right, +Y up, +Z forward), in meters.
 // For the XR view (right-handed, forward -Z), Z is flipped.
-// In non-XR you cannot turn your head to read, so the cylinder is unrolled onto the plane z = r. Angle a becomes x = r * a.
+// In non-XR you cannot turn your head to read, so the cylinder is unrolled onto the plane z = r: it is seen as ScreenShape.Plane. Angle a becomes x = r * a.
 using Lub;
 using Lubx;
 
@@ -13,61 +13,41 @@ static class Space
     // TODO: decide by measuring the Frame's focal distance
     public const float R = 1.6f;
 
-    // Whether the cylinder is unrolled flat (outside XR)
-    public static bool Flat = false;
     // Size of panels opened flat. With the default field of view, the panel height is 90% of the display
     public const float FlatScale = 1.5f;
     // Default field of view in non-XR (degrees)
     public const float FlatFov = 50;
 
     // Point on the surface at angle a, height y, radius r
-    public static Vec3 At(float a, float y, float r)
+    public static Vec3 At(this ScreenShape shape, float a, float y, float r)
     {
-        return Flat ? new Vec3(r * a, y, r) : new Vec3(r * Math.Sin(a), y, r * Math.Cos(a));
+        return shape == ScreenShape.Plane ? new Vec3(r * a, y, r) : new Vec3(r * Math.Sin(a), y, r * Math.Cos(a));
     }
 
     // Facing direction of the surface at angle a (angle around the Y axis)
-    public static float Facing(float a)
+    public static float Facing(this ScreenShape shape, float a)
     {
-        return Flat ? 0 : a;
+        return shape == ScreenShape.Plane ? 0 : a;
     }
 
     // Model matrix that places a board of width w and height h at radius r, at cylinder angle a (positive to the right, radians) and height y
-    public static Mat4 OnCylinder(float a, float y, float r, float w, float h)
+    public static Mat4 Board(this ScreenShape shape, float a, float y, float r, float w, float h)
     {
-        return Mat4.Translate(At(a, y, r)) * Mat4.RotateY(Facing(a)) * Mat4.Scale(new Vec3(w, h, 1));
-    }
-
-    // Position within a board on the cylinder pointed at by a ray (top left 0,0, bottom right 1,1).
-    // null if it does not hit
-    public static Vec2? Hit(Ray ray, float a, float y, float r, float w, float h)
-    {
-        var center = At(a, y, r);
-        var face = Facing(a);
-        var normal = new Vec3(-Math.Sin(face), 0, -Math.Cos(face));
-        if (ray.IntersectPlane(center, normal) is not { } t)
-            return null;
-        var d = ray.At(t) - center;
-        var right = new Vec3(Math.Cos(face), 0, -Math.Sin(face));
-        var u = d.Dot(right) / w + 0.5f;
-        var v = 0.5f - d.Y / h;
-        if (u < 0 || u > 1 || v < 0 || v > 1)
-            return null;
-        return new Vec2(u, v);
+        return Mat4.Translate(shape.At(a, y, r)) * Mat4.RotateY(shape.Facing(a)) * Mat4.Scale(new Vec3(w, h, 1));
     }
 
     // Position within a board curved along the cylinder (radius r) pointed at by a ray (top left 0,0, bottom right 1,1).
     // The board is centered at angle angle and height y, with arc length w and height h.
     // The ray starts inside the cylinder (the viewer is near the origin).
     // null if it does not hit
-    public static Vec2? HitCurved(Ray ray, float angle, float y, float r, float w, float h)
+    public static Vec2? HitBoard(this ScreenShape shape, Ray ray, float angle, float y, float r, float w, float h)
     {
-        if (OnCylinderAt(ray, r) is not { } p)
+        if (shape.Meet(ray, r) is not { } p)
             return null;
         var da = p.Angle - angle;
-        while (!Flat && da > Math.PI)
+        while (shape == ScreenShape.Cylinder && da > Math.PI)
             da -= 2 * Math.PI;
-        while (!Flat && da < -Math.PI)
+        while (shape == ScreenShape.Cylinder && da < -Math.PI)
             da += 2 * Math.PI;
         var u = da / (w / r) + 0.5f;
         var v = 0.5f - (p.Y - y) / h;
@@ -103,11 +83,11 @@ static class Space
     }
 
     // Angle and height of the point where ray hits a cylinder of radius r from inside (null if it does not hit)
-    public static CylinderPoint? OnCylinderAt(Ray ray, float r)
+    public static CylinderPoint? Meet(this ScreenShape shape, Ray ray, float r)
     {
         var o = ray.Origin;
         var d = ray.Dir;
-        if (Flat)
+        if (shape == ScreenShape.Plane)
         {
             if (d.Z < 1e-5f)
                 return null;
