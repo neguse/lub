@@ -92,6 +92,8 @@ static class Every
         var p = a ? x(1) : x(2);
         var q = c is { } r ? r : 0;
         var s = d is { } cell && cell.X > 1 ? cell.Y : 0;
+        var t = (g ?? [])[0];
+        var u = (g ?? [d])[0];
         return a ? (1) : (2);
     }
     static int x(int a) => a;
