@@ -214,7 +214,7 @@ static class ExpressionParser
         var start = tokens.Position();
         var value = ReadAtom(tokens);
         var isParenthesized = tokens.IsParenthesized(start, value.At);
-        if (isParenthesized && value.Form is NameSyntax && BeginsValue(tokens.Ahead(0)) && !IsInfixToo(tokens.Ahead(0))) tokens.Fail(NoCast);
+        if (isParenthesized && value.Form is NameSyntax or MemberSyntax && BeginsValue(tokens.Ahead(0)) && !IsInfixToo(tokens.Ahead(0))) tokens.Fail(NoCast);
         if (tokens.Is(TokenKind.OpenParen) && (isParenthesized || !(value.Form is NameSyntax or MemberSyntax))) tokens.Fail(NoCall);
         var steps = 0;
         while (ReadSuffix(tokens, value) is { } form)
@@ -291,6 +291,7 @@ static class ExpressionParser
             case TokenKind.Name:
                 if (token.Text == "from" && tokens.Ahead(1) == TokenKind.Name && tokens.Ahead(2) == TokenKind.In)
                     tokens.Fail("there are no queries; write xs.Where(x => ...).Select(x => ...)");
+                if (token.Text == "from" && tokens.Ahead(1) == TokenKind.With) tokens.Refuse(tokens.Of(token), "C# reads from as the beginning of a query here; write (from) with { ... }");
                 _ = tokens.Next();
                 var types = ReadCallTypes(tokens);
                 return new ExpressionSyntax(tokens.Since(start), new NameSyntax(token.Text, types));
@@ -329,7 +330,7 @@ static class ExpressionParser
     {
         var token = tokens.Next();
         if (TypeParser.IsNumber(token.Kind)) return new ExpressionSyntax(tokens.Of(token), new NameSyntax(token.Text, []));
-        tokens.Refuse(tokens.Of(token), token.Kind == TokenKind.ForeignType ? Words.Advice(token.Text) : $"there is nothing in {token.Text}; a text is put together with $\"...\"");
+        tokens.Refuse(tokens.Of(token), token.Kind == TokenKind.ForeignType ? Words.Advice(token.Text) : $"there is no {tokens.TextAhead(1)} in {token.Text}; a text is put together with $\"...\"");
         return new ExpressionSyntax(tokens.Of(token), new NameSyntax("", []));
     }
 
@@ -480,7 +481,7 @@ static class ExpressionParser
     {
         var start = tokens.Position();
         List<Name> parameters = [];
-        if (!tokens.Take(TokenKind.OpenParen)) parameters.Add(tokens.ExpectName("the name of a parameter"));
+        if (!tokens.Take(TokenKind.OpenParen)) parameters.Add(tokens.NewName("the name of a parameter"));
         else
         {
             var hasTypes = false;
@@ -492,7 +493,7 @@ static class ExpressionParser
                     if (!hasTypes) tokens.Refuse(type.At, "the parameters of a lambda have no types; write only the names");
                     hasTypes = true;
                 }
-                parameters.Add(tokens.ExpectName("the name of a parameter"));
+                parameters.Add(tokens.NewName("the name of a parameter"));
                 if (!tokens.Take(TokenKind.Comma)) break;
             }
             tokens.Expect(TokenKind.CloseParen);

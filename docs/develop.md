@@ -156,7 +156,7 @@ scripts/gen-api.sh --check   # API 生成物が stub に追いついているか
 - `tests/c/` — C 内部モジュールの単体テスト (CMake の `lub_*_smoke` ターゲット)
 - `tests/vm/` — ホットリロード・プロジェクト監視・拡張など player 周りの結合テスト
 - `tests/dotnet/` / `tests/cmake/` — .NET バインディングと外部 CMake 組み込みの検証
-- `tests/tcs*/` — tcs 自身のテスト
+- `tests/tcs*/` — tcs 自身のテスト。`scripts/tcs-test.sh` で動かす ([docs/tcs/design.md](tcs/design.md) の 9 章)
 - `tests/lub-test/` — テストを走らせるランナー
 
 `tests/cs/` のテストは `<Entry>.cs` と 1 行の `<Entry>.csproj` で書き、判定には `tests/cs/Check.cs`、一覧は `tests/cs/tests.json` に置く。

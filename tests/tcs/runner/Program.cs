@@ -9,7 +9,7 @@ namespace TcsTests;
 //   accept/*.cs   tcs and the C# compiler take the file, and both read the same tree, with the same types, constants and methods in it
 //   refuse/*.cs   cases, each behind a line `//---- title`. A line that ends in `//! text` gives one error with that text in it, one that ends in
 //                 `//! one //! two` gives two, and a line that is nothing but `//! text` speaks of the next line. No other line gives any
-//   run/*.cs      programs that print; nothing runs them yet
+//   run/*.cs      programs that print. run/run.sh runs them
 //   the repo      all TinyC# in it: tcs reads the tree that the C# compiler reads, and takes itself as it takes a file of accept/
 //   edits         accept/parse-*.cs with one token taken out, doubled or moved: never a crash, few errors for one mistake, and what tcs still
 //                 takes, the C# compiler reads as the same tree
@@ -23,6 +23,9 @@ static class Program
     const int MostShown = 40;
     const int Threads = 4;
 
+    // Where TinyC# stands in the repository besides tcs and the library, each folder without those in it.
+    static readonly string[] TinyCSharp = ["cs-lib", "cs-lib/lub", "tests/tcs/run"];
+
     static readonly ConcurrentQueue<string> failures = [];
 
     static int Main(string[] arguments)
@@ -33,7 +36,9 @@ static class Program
         var system = Path.Combine(root, "src", "tcs-system");
         var library = Files(system, "").Concat(Files(Path.Combine(system, "tcs"), "")).Select(file => file with { IsLibrary = true }).ToArray();
         var repo = Files(Path.Combine(root, "src", "tcs"), "*").Where(file => !file.IsIn("dotnet"))
-            .Concat(library).ToArray();
+            .Concat(library)
+            .Concat(TinyCSharp.SelectMany(folder => Files(Path.Combine(root, folder), "")))
+            .ToArray();
         var watch = Stopwatch.StartNew();
         foreach (var file in repo) Tcs.Read(file.Text, file.IsLibrary);
         var reading = watch.ElapsedMilliseconds;

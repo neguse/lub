@@ -1,16 +1,14 @@
 using System.Xml.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace TcsTests;
 
 // The C# compiler of the SDK that runs this, as it compiles a program written in TinyC# (src/tcs-system/tcs-system.props).
 sealed class CSharp
 {
-    // What the compiler misses in a file of a library that stands alone: the other part of a partial method, and the classes of the attributes.
-    static bool IsElsewhere(Diagnostic diagnostic, SyntaxTree tree) =>
-        diagnostic.Id == "CS8795" || diagnostic.Id == "CS0246" && tree.GetRoot().FindNode(diagnostic.Location.SourceSpan).FirstAncestorOrSelf<AttributeListSyntax>() != null;
+    // What the compiler misses in a file of a library that stands alone: the other part of a partial method.
+    const string NoOtherPart = "CS8795";
 
     static readonly CSharpParseOptions ParseOptions = new(
         LanguageVersionFacts.TryParse("15", out var version) ? version : LanguageVersion.Default, DocumentationMode.Parse);
@@ -42,7 +40,7 @@ sealed class CSharp
     // What the compiler says about one file of a program.
     public static IEnumerable<string> Mistakes(CSharpCompilation program, SyntaxTree tree, bool isLibrary) =>
         program.GetSemanticModel(tree).GetDiagnostics()
-            .Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning && !diagnostic.IsSuppressed && !(isLibrary && IsElsewhere(diagnostic, tree)))
+            .Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning && !diagnostic.IsSuppressed && !(isLibrary && diagnostic.Id == NoOtherPart))
             .Select(Show);
 
     static string Show(Diagnostic diagnostic) => $"line {diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1}: {diagnostic.Id} {diagnostic.GetMessage()}";

@@ -298,12 +298,9 @@ class DeclarationReader
         }
         AskDefaults(signature.Parameters, "parameter");
         var result = signature.Result is { } written ? types.Read(written, TypeUse.Result) : Types.None;
-        var isForInitial = IsForInitial(signature.Attributes) || declared.Sources.Any(source => IsForInitial(NameTable.HeadingOf(source.Declaration).Attributes));
+        var isForInitial = signature.IsForInitial || declared.Sources.Any(source => NameTable.HeadingOf(source.Declaration).IsForInitial);
         return new Method(signature.Name, type, reader.Site.File, kind, access, variables, signature.TypeParameters.Count, parameters, result, body, isForInitial);
     }
-
-    // [Initial] in front of a method of the library, or of its whole class: an initial value may call it.
-    static bool IsForInitial(List<AttributeSyntax> attributes) => attributes.Any(attribute => attribute.Name.Text == "Initial");
 
     static DefaultValue? DefaultOf(ParameterSyntax parameter) =>
         parameter.Default is { } value ? new DefaultValue { Syntax = value } : null;

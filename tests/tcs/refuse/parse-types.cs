@@ -116,7 +116,7 @@ class A
 {
     static int B(int c = ) => c; //! expected a value
     static int D<>(int c) => c; //! the name of a type parameter
-    static int E<in F>(int c) => c; //! a type parameter has nothing in front
+    static int E<in F>(int c) => c; //! a type parameter has no in and no out
     static int G(int c) => ; //! expected a value
     static int H int c) => c; //! expected ;
 }
@@ -219,7 +219,7 @@ class A
     Func<int, int>? i = null; //! a Func is always there
     global::A j = 1; //! there is no global
     List<> k = []; //! expected a type
-    int* l = null; //! a name
+    int* l = null; //! there are no pointers
     (int a, int b) m = 1;
     (int c, int 1) n = 1; //! expected a name for this part
 }
@@ -238,45 +238,54 @@ class A
     static List<char> K(int l) => []; //! there is no char
 }
 //---- names that no type can have
-class add { } //! means something else in C#
-class alias { } //! means something else in C#
-class allows { } //! means something else in C#
-class ascending { } //! means something else in C#
-class assembly { } //! means something else in C#
-class by { } //! means something else in C#
-class closed { } //! means something else in C#
-class descending { } //! means something else in C#
-class equals { } //! means something else in C#
-class field { } //! means something else in C#
-class file { } //! means something else in C#
-class from { } //! means something else in C#
-class get { } //! means something else in C#
-class group { } //! means something else in C#
-class init { } //! means something else in C#
-class into { } //! means something else in C#
-class join { } //! means something else in C#
-class let { } //! means something else in C#
-class managed { } //! means something else in C#
-class method { } //! means something else in C#
-class module { } //! means something else in C#
-class nint { } //! means something else in C#
-class notnull { } //! means something else in C#
-class nuint { } //! means something else in C#
-class on { } //! means something else in C#
-class orderby { } //! means something else in C#
-class param { } //! means something else in C#
-class property { } //! means something else in C#
-class remove { } //! means something else in C#
-class safe { } //! means something else in C#
-class select { } //! means something else in C#
-class set { } //! means something else in C#
-class type { } //! means something else in C#
-class typevar { } //! means something else in C#
-class unmanaged { } //! means something else in C#
-class value { } //! means something else in C#
-enum Enum { A } //! means something else in C#
-record struct Exception(); //! means something else in C#
-interface Func { } //! means something else in C#
+class add { } //! add has only small letters
+record struct nint(int A); //! nint has only small letters
+enum from { A } //! from has only small letters
+class A<type, B> { } //! type has only small letters
+interface Enum { } //! Enum means something else in C#
+class Exception { } //! Exception means something else in C#
+class Func { } //! Func means something else in C#
+class C { static int D<value>() => 1; } //! value has only small letters
+//---- names that C# keeps
+namespace A__B; //! A__B has two _ in a row
+class __C { } //! __C has two _ in a row
+class D<T__1> { } //! T__1 has two _ in a row
+enum E { F__ } //! F__ has two _ in a row
+class G
+{
+    int h__h = 1; //! h__h has two _ in a row
+    int __i() => h__h; //! __i has two _ in a row
+    int J(int k__) => k__; //! k__ has two _ in a row
+    void L(List<int> xs, Shot? shot)
+    {
+        var m__ = 1; //! m__ has two _ in a row
+        foreach (var n__ in xs) Go(o__ => 1); //! n__ has two _ in a row //! o__ has two _ in a row
+        var (_, p__) = Two(); //! p__ has two _ in a row
+        if (shot is { } q__) return; //! q__ has two _ in a row
+    r__: while (true) break r__; //! r__ has two _ in a row
+        (int s__, int T) u = Two(); //! s__ has two _ in a row
+    }
+}
+//---- the words in front of a type parameter
+interface A<in T> { static T B() => default; } //! no in and no out //! has no word in front //! has no body //! there is no default
+class C<out T, [D] E> { } //! no in and no out //! there are no attributes
+//---- constructors are not read
+class A
+{
+    int b = 1;
+    A() => b = 2; //! there are no constructors
+    A(int c) : this() { b = c = 1; goto d; } //! there are no constructors
+    int E() => 1 //! expected ;
+}
+//---- what only structs of C# have
+ref struct A : IB { public void C() { try { } } } //! there is no ref //! a struct is a record struct
+interface IB { void C(); }
+//---- operators of other kinds
+record struct A(int B)
+{
+    public static A operator checked +(A a, A b) => a; //! there is no checked
+    public static A operator checked(A a, A b) => a; //! there is no checked
+}
 //---- words of C# as names
 class A
 {
@@ -303,4 +312,22 @@ class A
     static int V(int class) => 1; //! class is a word of C#
     static int W(int _) => 1; //! _ is no name
     static int X(int __arglist) => 1; //! __arglist is a word of C#
+}
+//---- pointers
+class A
+{
+    static int B(int* c, A** d) //! there are no pointers //! there are no pointers
+    {
+        int* e = c; //! there are no pointers
+        return (int*)e; //! a cast makes only one kind of number
+    }
+}
+//---- what an interface does not hold
+interface IA
+{
+    int B = 1; //! an interface holds only methods
+    const int C = 1; //! has no word in front
+    static IA() { } //! has no word in front
+    D(); //! stands the type of its result
+    void E();
 }

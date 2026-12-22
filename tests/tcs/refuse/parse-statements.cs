@@ -187,3 +187,26 @@ class A
         return throw new Exception("a"); //! a throw stands as a statement
     }
 }
+//---- words of C# with statements behind them
+class A
+{
+    static void B(int c, List<int> d)
+    {
+        do c++; while (c < 3); //! there is no do
+        do { c++; } while (c < 4); //! there is no do
+        try { c = 1; } //! there is no try
+        catch (Exception e) when (e != null) { c = 2; }
+        finally { goto f; } //! there is no goto
+        for (ref int g = ref c; g < 3; g++) { } //! there is no ref
+        foreach (ref var h in d) { goto i; } //! there is no ref //! there is no goto
+        c = 5 //! expected ;
+    }
+    static int J(int k)
+    {
+        switch (k)
+        {
+            default: return 1; //! default stands behind all the others
+            case 1: return 2;
+        }
+    }
+}
