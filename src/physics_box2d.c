@@ -554,15 +554,15 @@ LubStatus lub_phys2d_world(LubContext *ctx, LubStr key,
   const char *fn = "phys2d.world";
   char name[PHYS_KEY_MAX];
   if (!check_outside(app, fn) || !check_key(app, key, name, fn) ||
-      !CHECK_FINITE(app, fn, "gravity", options->gravity.x,
+      !CHECK_FINITE(app, fn, "Gravity", options->gravity.x,
                     options->gravity.y) ||
-      !CHECK_NOT_NEGATIVE(app, fn, "fixed_dt and hit_event_threshold",
+      !CHECK_NOT_NEGATIVE(app, fn, "FixedDt and HitEventThreshold",
                           options->fixed_dt, options->hit_event_threshold))
     return LUB_ERROR;
   if (options->fixed_dt == 0.0f || options->substeps < 1 ||
       options->max_steps < 1)
     return lub_api_fail(
-        app, "%s: fixed_dt, substeps and max_steps must be above 0", fn);
+        app, "%s: FixedDt, Substeps and MaxSteps must be above 0", fn);
 
   PhysWorld *w = entry_find(state->worlds, PHYS2D_WORLD_BUCKETS, name);
   uint64_t made = (uint64_t)options->version;
@@ -666,21 +666,20 @@ LubStatus lub_phys2d_body(LubContext *ctx, LubWorldRef2d world, LubStr key,
   char name[PHYS_KEY_MAX];
   PhysWorld *w = check_begun(app, world, fn);
   if (!w || !check_key(app, key, name, fn) ||
-      !CHECK_FINITE(app, fn,
-                    "position, angle, velocity, angular_velocity and "
-                    "gravity_scale",
-                    options->position.x, options->position.y, options->angle,
-                    options->velocity.x, options->velocity.y,
-                    options->angular_velocity, options->gravity_scale) ||
+      !CHECK_FINITE(
+          app, fn,
+          "Position, Angle, Velocity, AngularVelocity and GravityScale",
+          options->position.x, options->position.y, options->angle,
+          options->velocity.x, options->velocity.y, options->angular_velocity,
+          options->gravity_scale) ||
       !CHECK_NOT_NEGATIVE(app, fn,
-                          "sleep_threshold, linear_damping and "
-                          "angular_damping",
+                          "SleepThreshold, LinearDamping and AngularDamping",
                           options->sleep_threshold, options->linear_damping,
                           options->angular_damping))
     return LUB_ERROR;
   if (options->type < LUB_PHYS2D_BODY_TYPE_STATIC ||
       options->type > LUB_PHYS2D_BODY_TYPE_DYNAMIC)
-    return lub_api_fail(app, "%s: no such type: %d", fn, (int)options->type);
+    return lub_api_fail(app, "%s: no such Type: %d", fn, (int)options->type);
 
   PhysBody *b = entry_find(w->bodies, BODY_BUCKETS, name);
   uint64_t made = hash_body(options);
@@ -719,7 +718,7 @@ static bool read_box(App *app, const char *fn, const LubBoxShape2d *box,
                     box->center.y, box->angle))
     return false;
   if (hx <= 0.0f || hy <= 0.0f) {
-    lub_api_fail(app, "%s: half_size of a box must be above 0", fn);
+    lub_api_fail(app, "%s: HalfSize of a box must be above 0", fn);
     return false;
   }
   bool moved =
@@ -737,7 +736,7 @@ static bool read_circle(App *app, const char *fn, const LubCircleShape2d *c,
                     c->center.y))
     return false;
   if (c->radius <= 0.0f) {
-    lub_api_fail(app, "%s: radius of a circle must be above 0", fn);
+    lub_api_fail(app, "%s: Radius of a circle must be above 0", fn);
     return false;
   }
   out->kind = LUB_PHYS2D_SHAPE_KIND_CIRCLE;
@@ -746,10 +745,10 @@ static bool read_circle(App *app, const char *fn, const LubCircleShape2d *c,
 }
 
 static bool read_ends(App *app, const char *fn, LubVec2 a, LubVec2 b) {
-  if (!CHECK_FINITE(app, fn, "a and b", a.x, a.y, b.x, b.y))
+  if (!CHECK_FINITE(app, fn, "A and B", a.x, a.y, b.x, b.y))
     return false;
   if (too_close(b2_of(a), b2_of(b))) {
-    lub_api_fail(app, "%s: a and b must be more than %g apart", fn,
+    lub_api_fail(app, "%s: A and B must be more than %g apart", fn,
                  (double)B2_LINEAR_SLOP);
     return false;
   }
@@ -759,10 +758,10 @@ static bool read_ends(App *app, const char *fn, LubVec2 a, LubVec2 b) {
 static bool read_capsule(App *app, const char *fn, const LubCapsuleShape2d *c,
                          Form *out) {
   if (!read_ends(app, fn, c->a, c->b) ||
-      !CHECK_FINITE(app, fn, "radius", c->radius))
+      !CHECK_FINITE(app, fn, "Radius", c->radius))
     return false;
   if (c->radius <= 0.0f) {
-    lub_api_fail(app, "%s: radius of a capsule must be above 0", fn);
+    lub_api_fail(app, "%s: Radius of a capsule must be above 0", fn);
     return false;
   }
   out->kind = LUB_PHYS2D_SHAPE_KIND_CAPSULE;
@@ -786,7 +785,7 @@ static bool read_polygon(App *app, const char *fn, const LubPolygonShape2d *p,
                  B2_MAX_POLYGON_VERTICES, (int)p->points_count);
     return false;
   }
-  if (!CHECK_NOT_NEGATIVE(app, fn, "radius of a polygon", p->radius))
+  if (!CHECK_NOT_NEGATIVE(app, fn, "Radius of a polygon", p->radius))
     return false;
   b2Vec2 points[B2_MAX_POLYGON_VERTICES];
   for (int32_t i = 0; i < p->points_count; ++i) {
@@ -923,7 +922,7 @@ LubStatus lub_phys2d_shape(LubContext *ctx, LubBodyRef2d body, LubStr key,
   char name[PHYS_KEY_MAX];
   PhysBody *b = check_body(app, body, fn);
   if (!b || !check_key(app, key, name, fn) ||
-      !CHECK_NOT_NEGATIVE(app, fn, "density, friction and restitution",
+      !CHECK_NOT_NEGATIVE(app, fn, "Density, Friction and Restitution",
                           options->density, options->friction,
                           options->restitution))
     return LUB_ERROR;
@@ -998,7 +997,7 @@ static bool read_chain(App *app, const char *fn, const LubVec2 *from,
       app, (size_t)o->materials_count * sizeof(*materials));
   for (int32_t i = 0; i < o->materials_count; ++i) {
     const LubSurfaceMaterial *m = &o->materials[i];
-    if (!CHECK_NOT_NEGATIVE(app, fn, "friction and restitution of a material",
+    if (!CHECK_NOT_NEGATIVE(app, fn, "Friction and Restitution of a material",
                             m->friction, m->restitution))
       return false;
     materials[i] = b2DefaultSurfaceMaterial();
@@ -1073,7 +1072,7 @@ LubStatus lub_phys2d_chain(LubContext *ctx, LubBodyRef2d body, LubStr key,
   char name[PHYS_KEY_MAX];
   PhysBody *b = check_body(app, body, fn);
   if (!b || !check_key(app, key, name, fn) ||
-      !CHECK_NOT_NEGATIVE(app, fn, "friction and restitution",
+      !CHECK_NOT_NEGATIVE(app, fn, "Friction and Restitution",
                           options->friction, options->restitution))
     return LUB_ERROR;
 
@@ -1125,19 +1124,19 @@ static LubJointSpring spring_or_0(bool on, LubJointSpring spring) {
   }
 
 static bool check_spring(App *app, const char *fn, LubJointSpring s) {
-  return CHECK_NOT_NEGATIVE(app, fn, "hertz and damping_ratio of a spring",
+  return CHECK_NOT_NEGATIVE(app, fn, "Hertz and DampingRatio of a spring",
                             s.hertz, s.damping_ratio);
 }
 
 static bool check_parts(App *app, const char *fn, const JointParts *p) {
   if (!check_spring(app, fn, p->spring) ||
-      !CHECK_FINITE(app, fn, "limit and speed", p->limit.lower, p->limit.upper,
+      !CHECK_FINITE(app, fn, "Limit and Speed", p->limit.lower, p->limit.upper,
                     p->motor.speed) ||
-      !CHECK_NOT_NEGATIVE(app, fn, "max_strength of a motor",
+      !CHECK_NOT_NEGATIVE(app, fn, "MaxStrength of a motor",
                           p->motor.max_strength))
     return false;
   if (p->limit.lower > p->limit.upper) {
-    lub_api_fail(app, "%s: lower of a limit is above upper", fn);
+    lub_api_fail(app, "%s: Lower of a limit is above Upper", fn);
     return false;
   }
   return true;
@@ -1168,10 +1167,10 @@ static bool check_joint_kind(App *app, const char *fn, const LubJointKind2d *k,
   case LUB_JOINT_KIND2D_DISTANCE_JOINT2D: {
     const LubDistanceJoint2d *o = &k->of.distance_joint2d;
     p = JOINT_PARTS(*o);
-    if (!CHECK_FINITE(app, fn, "length", o->length))
+    if (!CHECK_FINITE(app, fn, "Length", o->length))
       return false;
     if (o->length <= 0.0f) {
-      lub_api_fail(app, "%s: length must be above 0", fn);
+      lub_api_fail(app, "%s: Length must be above 0", fn);
       return false;
     }
     h = phys_hash_f32(h, o->length);
@@ -1181,11 +1180,10 @@ static bool check_joint_kind(App *app, const char *fn, const LubJointKind2d *k,
     break;
   case LUB_JOINT_KIND2D_MOTOR_JOINT2D: {
     const LubMotorJoint2d *o = &k->of.motor_joint2d;
-    if (!CHECK_FINITE(app, fn, "velocity and angular_velocity", o->velocity.x,
+    if (!CHECK_FINITE(app, fn, "Velocity and AngularVelocity", o->velocity.x,
                       o->velocity.y, o->angular_velocity) ||
         !CHECK_NOT_NEGATIVE(
-            app, fn,
-            "max_force, max_torque, max_spring_force and max_spring_torque",
+            app, fn, "MaxForce, MaxTorque, MaxSpringForce and MaxSpringTorque",
             o->max_force, o->max_torque, o->max_spring_force,
             o->max_spring_torque) ||
         !check_spring(app, fn, o->linear_spring) ||
@@ -1203,13 +1201,13 @@ static bool check_joint_kind(App *app, const char *fn, const LubJointKind2d *k,
   }
   case LUB_JOINT_KIND2D_PRISMATIC_JOINT2D:
     p = JOINT_PARTS(k->of.prismatic_joint2d);
-    if (!CHECK_FINITE(app, fn, "target", k->of.prismatic_joint2d.target))
+    if (!CHECK_FINITE(app, fn, "Target", k->of.prismatic_joint2d.target))
       return false;
     h = phys_hash_f32(h, k->of.prismatic_joint2d.target);
     break;
   case LUB_JOINT_KIND2D_REVOLUTE_JOINT2D:
     p = JOINT_PARTS(k->of.revolute_joint2d);
-    if (!CHECK_FINITE(app, fn, "target_angle",
+    if (!CHECK_FINITE(app, fn, "TargetAngle",
                       k->of.revolute_joint2d.target_angle))
       return false;
     h = phys_hash_f32(h, k->of.revolute_joint2d.target_angle);
@@ -1244,11 +1242,11 @@ static bool joint_axis(App *app, const char *fn, const LubJointKind2d *k,
     *out = b2_of(k->of.prismatic_joint2d.axis);
   if (k->which == LUB_JOINT_KIND2D_WHEEL_JOINT2D)
     *out = b2_of(k->of.wheel_joint2d.axis);
-  if (!CHECK_FINITE(app, fn, "axis", out->x, out->y))
+  if (!CHECK_FINITE(app, fn, "Axis", out->x, out->y))
     return false;
   float length_squared = b2LengthSquared(*out);
   if (length_squared <= 1e-12f || !isfinite(length_squared)) {
-    lub_api_fail(app, "%s: axis must be a direction, about 1 long", fn);
+    lub_api_fail(app, "%s: Axis must be a direction, about 1 long", fn);
     return false;
   }
   *out = b2Normalize(*out);
@@ -1475,16 +1473,16 @@ LubStatus lub_phys2d_joint(LubContext *ctx, LubWorldRef2d world, LubStr key,
   PhysWorld *w = check_begun(app, world, fn);
   if (!w || !check_key(app, key, name, fn))
     return LUB_ERROR;
-  PhysBody *a = joint_body(app, fn, "body_a", w, options->body_a);
-  PhysBody *b = a ? joint_body(app, fn, "body_b", w, options->body_b) : NULL;
+  PhysBody *a = joint_body(app, fn, "BodyA", w, options->body_a);
+  PhysBody *b = a ? joint_body(app, fn, "BodyB", w, options->body_b) : NULL;
   if (!b)
     return LUB_ERROR;
   if (a == b)
-    return lub_api_fail(app, "%s: body_a and body_b are both '%s'", fn,
+    return lub_api_fail(app, "%s: BodyA and BodyB are both '%s'", fn,
                         a->entry.key);
   b2Vec2 axis;
   uint64_t applied;
-  if (!CHECK_FINITE(app, fn, "anchor_a, anchor_b and rest_angle",
+  if (!CHECK_FINITE(app, fn, "AnchorA, AnchorB and RestAngle",
                     options->anchor_a.x, options->anchor_a.y,
                     options->anchor_b.x, options->anchor_b.y,
                     options->rest_angle) ||
@@ -1622,7 +1620,6 @@ static void set_functions(b2WorldId world, StepFunctions *f) {
                               f->pre_solve ? on_pre_continuous : NULL, f);
   b2World_SetFrictionCallback(world, f->friction ? on_friction : NULL);
   b2World_SetRestitutionCallback(world, f->restitution ? on_restitution : NULL);
-  g_mixing = f->friction || f->restitution ? f : NULL;
 }
 
 static void prune_joints(PhysWorld *w) {
@@ -1828,7 +1825,6 @@ static void read_body_events(PhysWorld *w) {
       b->moved_at = w->moves.count;
       LubBodyEvent2d *e = list_push(&w->moves, sizeof(LubBodyEvent2d));
       e->body = phys_str(need(phys_strdup(b->entry.key)));
-      e->valid = true;
     }
     LubBodyEvent2d *e = (LubBodyEvent2d *)w->moves.items + b->moved_at;
     e->position = vec2_of(from->transform.p);
@@ -1837,8 +1833,12 @@ static void read_body_events(PhysWorld *w) {
   }
 }
 
-static void fixed_step(PhysWorld *w) {
+static void fixed_step(PhysWorld *w, const StepFunctions *functions) {
+  // A function of the game can step another app.
+  const StepFunctions *outer = g_mixing;
+  g_mixing = functions;
   b2World_Step(w->id, w->fixed_dt, w->substeps);
+  g_mixing = outer;
   // The events are only of the last step of Box2D, so they are read after each.
   if (w->buried.count > 1)
     SDL_qsort(w->buried.items, (size_t)w->buried.count, sizeof(PhysBuried),
@@ -1871,7 +1871,7 @@ static LubStatus step_world(PhysWorld *w, float dt, StepFunctions *functions,
   int32_t steps = 0;
   while (w->accumulator + slack >= (double)w->fixed_dt &&
          steps < w->max_steps) {
-    fixed_step(w);
+    fixed_step(w, functions);
     w->accumulator -= (double)w->fixed_dt;
     steps++;
   }
@@ -2073,7 +2073,6 @@ static LubJointView2d give_joint(App *app, const PhysJoint *j) {
       .type = j->type,
       .a = lub_api_frame_str(app, j->a->entry.key),
       .b = lub_api_frame_str(app, j->b->entry.key),
-      .valid = true,
   };
 }
 
@@ -2528,11 +2527,11 @@ LubStatus lub_phys2d_shape_cast_all(LubContext *ctx, LubWorldRef2d world,
 }
 
 static bool check_bounds(App *app, const char *fn, LubBounds2d bounds) {
-  if (!CHECK_FINITE(app, fn, "min and max", bounds.min.x, bounds.min.y,
+  if (!CHECK_FINITE(app, fn, "Min and Max", bounds.min.x, bounds.min.y,
                     bounds.max.x, bounds.max.y))
     return false;
   if (bounds.min.x > bounds.max.x || bounds.min.y > bounds.max.y) {
-    lub_api_fail(app, "%s: min of the bounds is above max", fn);
+    lub_api_fail(app, "%s: Min of the bounds is above Max", fn);
     return false;
   }
   return true;
@@ -2570,7 +2569,7 @@ static bool read_mover(App *app, const char *fn, const LubCapsuleShape2d *mover,
   // Box2D asserts more than 2 slops. A little above keeps clear of rounding.
   const float thinnest = 2.2f * B2_LINEAR_SLOP;
   if (mover->radius <= thinnest) {
-    lub_api_fail(app, "%s: radius of a mover must be above %g", fn,
+    lub_api_fail(app, "%s: Radius of a mover must be above %g", fn,
                  (double)thinnest);
     return false;
   }
@@ -2658,7 +2657,7 @@ LubStatus lub_phys2d_explode(LubContext *ctx, LubWorldRef2d world,
   const char *fn = "phys2d.explode";
   PhysWorld *w = check_world(app, world, fn);
   if (!w ||
-      !CHECK_FINITE(app, fn, "position and impulse_per_length", position.x,
+      !CHECK_FINITE(app, fn, "position and impulsePerLength", position.x,
                     position.y, impulse_per_length) ||
       !CHECK_NOT_NEGATIVE(app, fn, "radius and falloff", radius, falloff))
     return LUB_ERROR;
