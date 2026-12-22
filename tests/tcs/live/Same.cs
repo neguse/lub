@@ -126,7 +126,7 @@ sealed class Same
         // Where nothing says which comes first, a new Binder takes the order of the source, and so has every other.
         if (!Names(one.StaticOrder, number => one.Statics[number].Name).SequenceEqual(Names(other.StaticOrder, number => other.Statics[number].Name)))
             return $"the statics are in another order\n  {string.Join(" ", Names(one.StaticOrder, number => one.Statics[number].Name))}\n  {string.Join(" ", Names(other.StaticOrder, number => other.Statics[number].Name))}";
-        if (!All(one.Games, other.Games, (a, b) => a.Name == b.Name && functions[a.Start] == b.Start && functions[a.Frame] == b.Frame)) return "the games are others";
+        if (!All(one.Games, other.Games, (a, b) => a.Name == b.Name && functions[a.Make] == b.Make && functions[a.Init] == b.Init && functions[a.Frame] == b.Frame)) return "the games are others";
         return (one.Main is { } main ? functions[main] : null) == other.Main ? null : "Main is another function";
     }
 

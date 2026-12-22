@@ -194,8 +194,9 @@ static class CWriter
         if (module.Main is { } main) lines.Add($"  case {main}: {unit.NameOf(main)}(h); break;");
         foreach (var game in module.Games)
         {
-            games.Add($"  {{{CText.Quoted(game.Name)}, {game.Start}, {game.Frame}}}");
-            lines.Add($"  case {game.Start}: {unit.NameOf(game.Start)}(h); break;");
+            games.Add($"  {{{CText.Quoted(game.Name)}, {game.Make}, {game.Init}, {game.Frame}}}");
+            lines.Add($"  case {game.Make}: {unit.NameOf(game.Make)}(h); break;");
+            lines.Add($"  case {game.Init}: {unit.NameOf(game.Init)}(h); break;");
             lines.Add($"  case {game.Frame}: {unit.NameOf(game.Frame)}(h, *(const float *)arguments[0]); break;");
         }
         lines.Add("  default: break;");

@@ -154,7 +154,8 @@ static void play(Run *run) {
     is_good = tcs_main(run->heap);
   } else if (games > 0) {
     is_good = run->has_begun ? tcs_game_frame(run->heap, game, 0.125f)
-                             : tcs_game_start(run->heap, game);
+                             : tcs_game_make(run->heap, game) &&
+                                   tcs_game_init(run->heap, game);
     run->has_begun = true;
   }
   set_clock(NULL, 0);

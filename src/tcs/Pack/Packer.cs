@@ -10,7 +10,7 @@ namespace Pack;
 static class Packer
 {
     // Goes up when the bytes of the same Patch become other ones.
-    const int Version = 3;
+    const int Version = 4;
 
     public static List<byte> Pack(Patch patch)
     {
@@ -39,7 +39,8 @@ static class Packer
         foreach (var game in module.Games)
         {
             to.WriteString(game.Name);
-            to.WriteInt(game.Start);
+            to.WriteInt(game.Make);
+            to.WriteInt(game.Init);
             to.WriteInt(game.Frame);
         }
         to.WriteOptionalInt(module.Main);

@@ -84,7 +84,7 @@ class Calls
     {
         List<int> open = [];
         if (Module.Main is { } main) open.Add(main);
-        foreach (var game in Module.Games) open = [.. open, game.Start, game.Frame];
+        foreach (var game in Module.Games) open = [.. open, game.Make, game.Init, game.Frame];
         foreach (var number in Module.StaticOrder) open.Add(Module.Statics[number].Initial);
         while (open.Count > 0)
         {

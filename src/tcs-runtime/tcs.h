@@ -169,7 +169,7 @@ typedef struct TcsProgram TcsProgram;
 
 typedef struct TcsGame {
   const char *name; // whole: "Cave.Game"
-  int32_t start, frame;
+  int32_t make, init, frame;
 } TcsGame;
 
 // The program that `tcs c` wrote into the C file that is linked in. The VM
@@ -193,9 +193,11 @@ void tcs_on_write(TcsHeap *heap, TcsWriter write);
 // moment, and the host may go on calling.
 //
 // tcs_start gives the statics their initial values. Nothing else runs before it
-// has gone well once.
+// has gone well once. tcs_game_make makes the object of the game, with the
+// initial values of its fields. Its Init and its Frame need it.
 bool tcs_start(TcsHeap *heap);
-bool tcs_game_start(TcsHeap *heap, const TcsGame *game);
+bool tcs_game_make(TcsHeap *heap, const TcsGame *game);
+bool tcs_game_init(TcsHeap *heap, const TcsGame *game);
 bool tcs_game_frame(TcsHeap *heap, const TcsGame *game, float dt);
 bool tcs_main(TcsHeap *heap);
 

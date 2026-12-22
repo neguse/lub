@@ -4,7 +4,7 @@ using Shapes;
 
 namespace Bind;
 
-// Writes the entry of a class that implements IGame: the two functions that the host calls, and the static in which the object stands, so that
+// Writes the entry of a class that implements IGame: the three functions that the host calls, and the static in which the object stands, so that
 // it lives from one frame to the next and through a reload.
 class GameWriter
 {
@@ -25,20 +25,25 @@ class GameWriter
         To.Add(initial, FunctionOf($"initial(game({name}))", [], 0, maybe, [Make(new Return(new NewCase(0, Writer.Nothing, maybe)))]), null);
         entry.Draft = new DraftStatic($"game({name})", maybe, false, "null");
 
-        var made = new LoadLocal(0, game);
         _ = To.Maker(type, Nowhere);
-        var init = new Call(To.Function(To.Contents.MethodIn(number, "Init"), [], Nowhere), [made], Types.None);
-        To.Add(functions.NumberOf($"start({name})"), FunctionOf($"start({name})", [new Local("", game)], 0, Types.None, [
-            Make(new StoreLocal(0, new NewObject([], game))),
-            Make(new StoreStatic(entry.Number, new NewCase(1, made, maybe))),
-            Make(new Evaluate(init)),
+        To.Add(functions.NumberOf($"make({name})"), FunctionOf($"make({name})", [], 0, Types.None, [
+            Make(new StoreStatic(entry.Number, new NewCase(1, new NewObject([], game), maybe))),
             Writer.End(Nowhere)]), null);
+        AddCall(number, "Init", $"init({name})", []);
+        AddCall(number, "Frame", $"frame({name})", [new Local("dt", Types.Float)]);
+    }
 
-        var there = new LoadStatic(entry.Number, maybe);
-        var frame = new Call(To.Function(To.Contents.MethodIn(number, "Frame"), [], Nowhere), [new LoadCase(there, 1, game), new LoadLocal(0, Types.Float)], Types.None);
-        To.Add(functions.NumberOf($"frame({name})"), FunctionOf($"frame({name})", [new Local("dt", Types.Float)], 1, Types.None, [
-            Make(new If(new IsCase(there, 1), [], [Make(new Stop(new StringLiteral("the game has not been started")))])),
-            Make(new Evaluate(frame)),
+    // A function that calls this method of the object. It hands on what it takes.
+    void AddCall(TypeNumber number, string method, string name, List<Local> parameters)
+    {
+        var game = To.Contents.Table.MakeDeclared(number, []);
+        var there = new LoadStatic(To.Entry.Number, To.Type(To.Contents.Table.MakeMaybe(game), Nowhere));
+        List<Expression> given = [new LoadCase(there, 1, To.Type(game, Nowhere))];
+        for (var i = 0; i < parameters.Count; i++) given.Add(new LoadLocal(i, parameters[i].Type));
+        var call = new Call(To.Function(To.Contents.MethodIn(number, method), [], Nowhere), given, Types.None);
+        To.Add(To.Entries.Functions.NumberOf(name), FunctionOf(name, parameters, parameters.Count, Types.None, [
+            Make(new If(new IsCase(there, 1), [], [Make(new Stop(new StringLiteral("the game has not been made")))])),
+            Make(new Evaluate(call)),
             Writer.End(Nowhere)]), null);
     }
 

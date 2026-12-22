@@ -24,6 +24,12 @@ static void say(const TcsStop *stop) {
           (int)stop->callers[0].at.line);
 }
 
+// The initial values, and Init of the game if there is one.
+static bool start(TcsHeap *heap, const TcsGame *game) {
+  return tcs_start(heap) &&
+         (!game || (tcs_game_make(heap, game) && tcs_game_init(heap, game)));
+}
+
 static bool run(TcsHeap *heap, const TcsGame *game) {
   return game ? tcs_game_frame(heap, game, 0.125f) : tcs_main(heap);
 }
@@ -43,7 +49,7 @@ static bool stays_whole(const TcsProgram *program, const TcsGame *game,
   leave_room(heap, bytes);
   bool is_whole = tcs_start(heap) || tcs_heap_check(heap);
   heap->new_most = 0;
-  if (is_whole && tcs_start(heap) && (!game || tcs_game_start(heap, game))) {
+  if (is_whole && start(heap, game)) {
     leave_room(heap, bytes);
     (void)run(heap, game);
     is_whole = tcs_heap_check(heap);
@@ -71,7 +77,7 @@ static int run_times(const TcsProgram *program, const TcsGame *game,
   }
   tcs_stress(heap, times > 1);
   int end = 0;
-  if (!tcs_start(heap) || (game && !tcs_game_start(heap, game))) {
+  if (!start(heap, game)) {
     say(tcs_stopped(heap));
     times = 0;
     end = 3;

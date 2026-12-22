@@ -73,9 +73,9 @@ class External
     public required TypeId Result;
 }
 
-// A class that implements IGame, for the host to run. Start makes the object, keeps it in a static and calls its Init; Frame takes the float
-// dt and calls the Frame of that object. Both are functions that Bind wrote.
-record struct Game(string Name, int Start, int Frame);
+// A class that implements IGame, for the host to run. Make makes the object and keeps it in a static; Init, and Frame, which takes the float
+// dt, call the methods of that object. All three are functions that Bind wrote.
+record struct Game(string Name, int Make, int Init, int Frame);
 
 enum NumberKind { Byte, Int, Long, Float, Double }
 enum ArithmeticOperator { Add, Subtract, Multiply, Divide, Remainder, And, Or, Xor, ShiftLeft, ShiftRight, ShiftRightUnsigned }

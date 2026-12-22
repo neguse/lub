@@ -1037,8 +1037,12 @@ bool tcs_start(TcsHeap *heap) {
   return true;
 }
 
-bool tcs_game_start(TcsHeap *heap, const TcsGame *game) {
-  return call_function(heap, game->start, NULL);
+bool tcs_game_make(TcsHeap *heap, const TcsGame *game) {
+  return call_function(heap, game->make, NULL);
+}
+
+bool tcs_game_init(TcsHeap *heap, const TcsGame *game) {
+  return call_function(heap, game->init, NULL);
 }
 
 bool tcs_game_frame(TcsHeap *heap, const TcsGame *game, float dt) {

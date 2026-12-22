@@ -78,7 +78,8 @@ class Sound
         Ask(before.Count == Program.Statics.Where(one => one.Name != "").Count, "a static is missing in the order");
         foreach (var game in Program.Games)
         {
-            AskTakes(Program.Functions[game.Start], [], Types.None);
+            AskTakes(Program.Functions[game.Make], [], Types.None);
+            AskTakes(Program.Functions[game.Init], [], Types.None);
             AskTakes(Program.Functions[game.Frame], [Types.Float], Types.None);
         }
         if (Program.Main is { } main) AskTakes(Program.Functions[main], [], Types.None);

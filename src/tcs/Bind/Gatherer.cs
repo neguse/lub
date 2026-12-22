@@ -96,7 +96,7 @@ class Gatherer
         if (Changes.IsAnew) Changes.ClearOthers(Walk);
         List<Game> starts = [];
         foreach (var game in games)
-            if (game.Game is { } one) starts.Add(new Game(one.Name, one.Functions[1].Number, one.Functions[2].Number));
+            if (game.Game is { } one) starts.Add(new Game(one.Name, one.Functions[1].Number, one.Functions[2].Number, one.Functions[3].Number));
         var program = new Program
         {
             Files = files.Select(file => file.File),

@@ -26,7 +26,7 @@ struct Player {
   Program *newest;
   Program *program;
   TcsHeap *heap;
-  bool is_running; // the statics have their first values
+  bool is_running; // the statics and the game have their first values
   TcsGame game;
   int32_t reloads, restarts;
   uint64_t restart_for; // when the change came that asks for a restart, or 0
@@ -153,7 +153,7 @@ static void stopped(Player *p, const char *what) {
   free(text.text);
 }
 
-typedef enum Call { STATICS, INIT, FRAME } Call;
+typedef enum Call { INITIAL_VALUES, INIT, FRAME } Call;
 static const char *const call_names[] = {"the initial values", "Init", "Frame"};
 
 static bool call(Player *p, Call which, float dt) {
@@ -164,9 +164,10 @@ static bool call(Player *p, Call which, float dt) {
   if (p->observer)
     p->observer->before(p->observer, p->heap);
   watchdog_enter(running_what);
-  bool went_well = which == STATICS ? tcs_start(p->heap)
-                   : which == INIT  ? tcs_game_start(p->heap, &p->game)
-                                    : tcs_game_frame(p->heap, &p->game, dt);
+  bool went_well = which == INITIAL_VALUES
+                       ? tcs_start(p->heap) && tcs_game_make(p->heap, &p->game)
+                   : which == INIT ? tcs_game_init(p->heap, &p->game)
+                                   : tcs_game_frame(p->heap, &p->game, dt);
   watchdog_leave();
   running = outer;
   running_what = outer_what;
@@ -203,7 +204,7 @@ static bool start(Player *p, TcsGame game) {
   if (control_on())
     tcs_on_write(p->heap, write_line);
   game_host_begins(p->app);
-  p->is_running = call(p, STATICS, 0);
+  p->is_running = call(p, INITIAL_VALUES, 0);
   if (p->is_running)
     call(p, INIT, 0);
   return p->is_running;

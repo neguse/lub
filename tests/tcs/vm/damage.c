@@ -158,7 +158,8 @@ static void run_once(TcsHeap *heap) {
   set_clock(heap);
   bool is_good = !tcs_has_main(heap->program) || tcs_main(heap);
   if (is_good && games)
-    is_good = tcs_game_start(heap, game) && tcs_game_frame(heap, game, 0.1);
+    is_good = tcs_game_make(heap, game) && tcs_game_init(heap, game) &&
+              tcs_game_frame(heap, game, 0.1);
   set_clock(NULL);
   *(is_good ? &ran : &stopped) += 1;
 }

@@ -70,7 +70,7 @@ static void stops(void) {
   CHECK(tcs_start(heap));
   CHECK(tcs_stopped(heap) == NULL);
   for (int round = 0; round < 20; round++) {
-    CHECK(!tcs_game_start(heap, &games[1]));
+    CHECK(!tcs_game_init(heap, &games[1]));
     const TcsStop *stop = tcs_stopped(heap);
     CHECK(stop && strcmp(stop->text, "the bug number 7") == 0);
     CHECK(stop->caller_count == 1);

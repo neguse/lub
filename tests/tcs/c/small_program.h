@@ -363,8 +363,8 @@ static const TcsCaller places[] = {
     {"Test.Step", {"Test.cs", 0, 0, 1, 1}},
     {"Test.Stop", {"Test.cs", 10, 20, 3, 5}},
 };
-static const TcsGame games[] = {{"Test.Game", STEP, MANY},
-                                {"Test.Stops", STOP, STOP_IN_FUNC}};
+static const TcsGame games[] = {{"Test.Game", STEP, STEP, MANY},
+                                {"Test.Stops", STEP, STOP, STOP_IN_FUNC}};
 static const TcsProgram program = {
     .types = types,
     .type_count = TYPES,

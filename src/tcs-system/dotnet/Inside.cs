@@ -67,6 +67,27 @@ static class ListBuilder
     public static List<T> Create<T>(System.ReadOnlySpan<T> items) => List<T>.Of(items.ToArray());
 }
 
+static class Statics
+{
+    // Gives all static fields of these types their initial values, as a program has them in C and on the VM before it begins. .NET would do it when
+    // a type is used for the first time, and hide why an initial value stopped.
+    [UnconditionalSuppressMessage("Trimming", "IL2059", Justification = "A type that is left out has no static field that anybody reads")]
+    public static void Make(System.Collections.Generic.IEnumerable<System.Type> types)
+    {
+        try
+        {
+            foreach (var type in types)
+                if (!type.ContainsGenericParameters) RuntimeHelpers.RunClassConstructor(type.TypeHandle);
+        }
+        catch (System.TypeInitializationException stop)
+        {
+            System.Exception why = stop;
+            while (why is System.TypeInitializationException && why.InnerException is { } inside) why = inside;
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(why);
+        }
+    }
+}
+
 static class Fault
 {
     [DoesNotReturn]

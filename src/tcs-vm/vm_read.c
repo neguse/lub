@@ -9,7 +9,7 @@
 #include <stdlib.h>
 
 enum {
-  VERSION = 3,
+  VERSION = 4,
   MOST_DEPTH = 100, // values in values; walks over a value call themselves
   MOST_METHODS = 1 << 16,
   MOST_SIZE = 16 * 1024 *
@@ -1248,9 +1248,11 @@ static void read_games(Maker *m) {
   TcsGame *games = take_room(reader, (size_t)count, sizeof(TcsGame));
   for (int32_t i = 0; i < count; i++) {
     games[i].name = read_string(reader, NULL);
-    games[i].start = read_function(m);
+    games[i].make = read_function(m);
+    games[i].init = read_function(m);
     games[i].frame = read_function(m);
-    function_like(m, games[i].start, games[i].name, -1, TCS_NONE);
+    function_like(m, games[i].make, games[i].name, -1, TCS_NONE);
+    function_like(m, games[i].init, games[i].name, -1, TCS_NONE);
     function_like(m, games[i].frame, games[i].name, TCS_FLOAT, TCS_NONE);
   }
   program->base.games = games;

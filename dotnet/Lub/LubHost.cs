@@ -4,6 +4,7 @@ namespace Lub;
 
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using TinySystem;
 
@@ -111,8 +112,8 @@ static unsafe class LubHost
                 if (!LubNative.lub_host_control(host, &ControlledFrame, host)) return 1;
                 System.Console.SetOut(new ControlledOutput(host));
             }
-            running = (IGame)System.Activator.CreateInstance(game, nonPublic: true)!;
-            Call(host, "Init", running.Init);
+            if (!Call(host, "the initial values", () => Make(game))) return 1;
+            _ = Call(host, "Init", running!.Init);
             if (LubNative.lub_host_start(host) != 0) return LubNative.lub_host_exit_code(host);
             while (true)
             {
@@ -136,6 +137,13 @@ static unsafe class LubHost
         }
     }
 
+    static void Make(System.Type game)
+    {
+        TinyInside.Statics.Make(game.Assembly.GetTypes());
+        const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        running = (IGame)System.Activator.CreateInstance(game, Any | BindingFlags.DoNotWrapExceptions, null, null, null)!;
+    }
+
     // One frame, or what stands in its place.
     static LubNative.LubHostStep Step(void* host)
     {
@@ -143,7 +151,7 @@ static unsafe class LubHost
         var step = LubNative.lub_host_frame_begin(host, &dt);
         if (step != LubNative.LubHostStep.Frame) return step;
         var seconds = dt;
-        Call(host, "Frame", () => running!.Frame(seconds));
+        _ = Call(host, "Frame", () => running!.Frame(seconds));
         LubNative.lub_host_frame_end(host);
         return step;
     }
@@ -151,17 +159,19 @@ static unsafe class LubHost
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
     static byte ControlledFrame(void* host) => Step(host) == LubNative.LubHostStep.Frame ? (byte)1 : (byte)0;
 
-    // A game that stops for a bug goes on with its next frame, as it does in the player.
-    static void Call(void* host, string hook, System.Action run)
+    // Whether it went to its end. A game that stops for a bug goes on with its next frame, as it does in the player.
+    static bool Call(void* host, string hook, System.Action run)
     {
         try
         {
             run();
+            return true;
         }
         catch (System.Exception stop)
         {
             using var call = LubCall.Begin();
             LubNative.lub_host_stopped(host, call.Text(hook + "\0").ptr, call.Text(stop.ToString()));
+            return false;
         }
     }
 
