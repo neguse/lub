@@ -6,11 +6,11 @@ namespace TcsTests;
 
 // tcs-tests <root of the repository> [part of a name]
 //
-//   accept/*.cs   tcs and the C# compiler take the file, and both read the same tree
+//   accept/*.cs   tcs and the C# compiler take the file, and both read the same tree, with the same types, constants and methods in it
 //   refuse/*.cs   cases, each behind a line `//---- title`. A line that ends in `//! text` gives one error with that text in it, one that ends in `//! text //! text` two in that order,
 //                 and no other line gives any
 //   run/*.cs      programs that print; nothing runs them yet
-//   the repo      all TinyC# in it: tcs reads the tree that the C# compiler reads
+//   the repo      all TinyC# in it: tcs reads the tree that the C# compiler reads, and takes itself as it takes a file of accept/
 //   edits         accept/parse-*.cs with one token taken out, doubled or moved: never a crash, few errors for one mistake, and what tcs still
 //                 takes, the C# compiler reads as the same tree
 //
@@ -21,6 +21,7 @@ static class Program
     const int MostErrors = 3;
 
     const int MostShown = 40;
+    const int Threads = 4;
 
     static readonly ConcurrentQueue<string> failures = [];
 
@@ -41,6 +42,8 @@ static class Program
         var csharp = new Lazy<CSharp>(() => new CSharp(system));
         var accept = Files(Path.Combine(tests, "accept"), "");
         var all = new List<(string Name, Action<string> Run)>();
+        // The longest one first, so that the others run beside it.
+        all.Add(("src/tcs", name => Accept(name, repo.Except(library).ToArray(), Files(Path.Combine(root, "src", "tcs", "dotnet"), "").ToArray(), tcs, csharp.Value)));
         foreach (var file in repo) all.Add((file.NameIn(root), name => Same(name, file)));
         foreach (var file in accept) all.Add((file.NameIn(tests), name => Accept(name, file, tcs, csharp.Value)));
         foreach (var file in Files(Path.Combine(tests, "refuse"), ""))
@@ -50,7 +53,7 @@ static class Program
             foreach (var edits in EditsOf(file).Chunk(100)) all.Add(($"edits of {file.NameIn(tests)}", name => Array.ForEach(edits, edit => Edited(name, file, edit))));
 
         var chosen = all.Where(test => test.Name.Contains(part)).ToArray();
-        Parallel.ForEach(chosen, new ParallelOptions { MaxDegreeOfParallelism = 4 }, test =>
+        Parallel.ForEach(chosen, new ParallelOptions { MaxDegreeOfParallelism = Threads }, test =>
         {
             try
             {
@@ -109,15 +112,34 @@ static class Program
 
     static void Accept(string name, SourceText file, Tcs tcs, CSharp csharp)
     {
-        if (tcs.Check(file.Text, file.IsLibrary) is { Count: > 0 } mistakes) Fail(name, Show(mistakes));
-        else
+        Same(name, file);
+        Same($"{name} with CR LF", Windows(file));
+        Same($"{name} on one line", Joined(file, (_, _) => " "));
+        Same($"{name} without spaces", Joined(file, Close));
+        Accept(name, [file], [], tcs, csharp);
+    }
+
+    // The files as one program. `beside` is what only the C# compiler needs of it.
+    static void Accept(string name, SourceText[] files, SourceText[] beside, Tcs tcs, CSharp csharp)
+    {
+        var parsed = tcs.With(files);
+        if (tcs.Check(parsed) is { Count: > 0 } mistakes)
         {
-            Same(name, file);
-            Same($"{name} with CR LF", Windows(file));
-            Same($"{name} on one line", Joined(file, (_, _) => " "));
-            Same($"{name} without spaces", Joined(file, Close));
+            Fail(name, Show(mistakes));
+            return;
         }
-        if (csharp.Compile(CSharp.Read(file.Text, file.Path), file.IsLibrary).ToArray() is { Length: > 0 } errors) Fail(name, $"the C# compiler refuses it\n  {string.Join("\n  ", errors)}");
+        var trees = files.Select(file => CSharp.Read(file.Text, file.Path)).ToArray();
+        var program = csharp.With([.. trees, .. beside.Select(file => CSharp.Read(file.Text, file.Path))]);
+        var meaning = new Semantics(parsed, program);
+        Parallel.For(0, files.Length, new ParallelOptions { MaxDegreeOfParallelism = Threads }, i =>
+        {
+            var file = files[i];
+            var own = files.Length == 1 ? name : $"{name} {Path.GetFileName(file.Path)}";
+            var errors = CSharp.Mistakes(program, trees[i], file.IsLibrary).ToArray();
+            if (errors.Length > 0) Fail(own, $"the C# compiler refuses it\n  {string.Join("\n  ", errors)}");
+            else if (meaning.Differences(tcs.Count + i, file.Text, trees[i]) is { Count: > 0 } differences)
+                Fail(own, $"{differences.Count} differences to C#\n  {string.Join("\n  ", differences.Take(MostShown))}");
+        });
     }
 
     static void Refuse(string name, Case one, Tcs tcs)
