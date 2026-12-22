@@ -37,12 +37,16 @@ class Specializer
 
     Function Function(string name, Template template)
     {
-        if (template.Body.Count > 0) at = template.Body[0].At;
+        if (template.Body.Count > 0) at = PlaceOf(template.Body[0]);
         var locals = Lists.Repeat(new Local("", Types.None), template.Locals.Count);
         for (var i = 0; i < locals.Count; i++) locals[Place(i)] = new Local(template.Locals[i].Name, Type(template.Locals[i].Type));
         var result = Type(template.Result);
-        return new Function(name, locals, template.ParameterCount, result, All(template.Body));
+        return new Function { Name = name, Locals = locals, ParameterCount = template.ParameterCount, Result = result, Body = All(template.Body) };
     }
+
+    Home Home() => Written is { } written ? written.Home : throw new Exception("only a piece has statements");
+
+    Place PlaceOf(Statement statement) => new Place(Home().File, statement.At.Start, statement.At.End);
 
     int Place(int local) => Order.Count == 0 ? local : Order[local];
 
@@ -63,8 +67,9 @@ class Specializer
 
     Statement Copy(Statement statement)
     {
-        at = statement.At;
-        return Writer.Make(statement.At, statement.Form switch
+        at = PlaceOf(statement);
+        var start = Home().Start;
+        return new Statement(new Span(at.Start - start, at.End - start), statement.Form switch
         {
             StoreLocal x => new StoreLocal(Place(x.Local), Value(x.Value)),
             StoreStatic x => new StoreStatic(To.StaticOf(new StaticNumber(x.Static)), Value(x.Value)),
@@ -77,7 +82,7 @@ class Specializer
             ClearList x => new ClearList(Value(x.List)),
             Evaluate x => new Evaluate(Value(x.Value)),
             If x => new If(Value(x.Condition), All(x.Then), All(x.Else)),
-            Switch x => new Switch(Value(x.On), x.Arms.Select(arm => arm with { Body = All(arm.Body) }), All(x.Else)),
+            Switch x => new Switch(Value(x.On), x.Arms.Select(arm => arm with { Body = All(arm.Body) }), x.Else is { } rest ? All(rest) : null),
             Loop x => x with { Body = All(x.Body), Step = All(x.Step) },
             Break x => x,
             Continue x => x,

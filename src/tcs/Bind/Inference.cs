@@ -19,7 +19,10 @@ class Inference
     {
         var inference = new Inference { Body = body, Fixed = Known(method, ofType), Bounds = NoBounds(method), Parameters = parameters };
         for (var i = 0; i < arguments.Count; i++)
+        {
             if (arguments[i].Value is { } value) inference.FromOperand(value, parameters[i]);
+            if (arguments[i].Lambda is { } lambda && inference.FuncOf(parameters[i]) is { } wanted && !Lambdas.TakesAll(body, lambda.Syntax, wanted)) return null;
+        }
         while (inference.Fixed.Any(type => type == null))
         {
             if (!inference.FixSome(arguments) && !inference.ReadSome(arguments)) return inference.Fail(at, method);
@@ -45,7 +48,8 @@ class Inference
 
     static List<Bounds> NoBounds(Method method) => method.Variables.Select(variable => new Bounds { });
 
-    // Whether an extension method extends this type, by its first parameter alone.
+    // Whether an extension method extends this type, by its first parameter alone. C# looks for it without a glance at the ? of objects, and
+    // whether the value fits is asked behind that.
     public static bool Extends(BodyReader body, Method method, TypeId type)
     {
         var to = method.Parameters[0].Type;
@@ -54,7 +58,8 @@ class Inference
         foreach (var number in inference.In(to)) inference.Fixed[number] = inference.Best(inference.Bounds[number]);
         var filled = inference.FillKnown(to);
         if (filled == TypeTable.Unknown) return false;
-        if (filled != type && !(body.Contents.IsInterface(filled) && Conversions.CanChange(body.Contents, type, filled))) return false;
+        var table = body.Table();
+        if (filled != type && table.Bare(filled) != table.Bare(type) && !(body.Contents.IsInterface(filled) && Conversions.CanChange(body.Contents, type, filled))) return false;
         for (var i = 0; i < method.Variables.Count; i++)
             if (inference.Fixed[i] is { } known && !Fits(body, known, method.Variables[i])) return false;
         return true;
@@ -253,11 +258,6 @@ class Inference
             var argument = arguments[i];
             if (argument.Lambda is not { } lambda || argument.Read != null || FuncOf(Parameters[i]) is not { } func) continue;
             if (func.Parameters.Any(parameter => In(parameter).Any(number => Fixed[number] == null))) continue;
-            if (func.Parameters.Count != lambda.Syntax.Parameters.Count)
-            {
-                Lose(func.Result);
-                continue;
-            }
             var read = Lambdas.Read(Body, lambda, func.Parameters.Select(parameter => FillKnown(parameter)));
             argument.Read = read;
             hasRead = true;

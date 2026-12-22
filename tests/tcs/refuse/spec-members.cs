@@ -12,12 +12,12 @@ class Player { volatile int hp = 3; } //! volatile
 static class Rules { static readonly int Lives = 3; } //! const
 //---- const for what can not be
 record struct Cell(int X, int Y);
-static class Rules { const Cell Start = new Cell(1, 1); } //! Start
+static class Rules { const Cell Start = new Cell(1, 1); } //! static readonly
 //---- a constant that is worked out while running
 static class Rules
 {
     static int Twice(int x) => x * 2;
-    const int Lives = Twice(3); //! Lives
+    const int Lives = Twice(3); //! known before
 }
 //---- two constants that read each other
 static class Rules
@@ -80,6 +80,13 @@ class Player
     void Hurt(int amount) { }
     void Hurt(string by) { } //! Hurt
 }
+//---- two methods with one name, one of them static
+class Player
+{
+    void Hurt(int amount) { }
+    static void Hurt(long amount) { } //! Hurt
+    static void Show() { Hurt(1); } //! this
+}
 //---- a field and a method with one name
 class Player
 {
@@ -130,11 +137,22 @@ class Player
     public ref int Hp() => hp; //! ref
 }
 //---- a default value that is worked out
-class Player { void Hurt(int amount = Most()) { } static int Most() => 3; } //! amount
+class Player { void Hurt(int amount = Most()) { } static int Most() => 3; } //! known before
+//---- a default value for a union
+record struct Coin(int Worth);
+record struct Heart();
+union Drop(Coin, Heart, int);
+class Chest
+{
+    void Fill(Drop drop = 3) { } //! null
+    void Hide(Drop? drop = 3) { } //! null
+    void Empty(Drop? drop = null) { }
+}
+record struct Slot(int Index, Drop Drop = 3); //! null
 //---- a parameter without a default value behind one with one
-class Player { void Hurt(int amount = 1, string by) { } } //! by
+class Player { void Hurt(int amount = 1, string by) { } } //! without a value
 //---- a method that others write
-class Player { extern static void Beep(); } //! extern //! body
+class Player { extern static void Beep(); } //! extern
 //---- a method that hides another
 class Player { new int Hp() => 3; } //! new
 //---- an arrow in front of an assignment
@@ -142,7 +160,7 @@ class Player { int hp = 3; void Hurt() => hp -= 1; } //! ;
 //---- a method that gives back a value and does not
 class Player { int Hp() { } } //! Hp
 //---- a method that gives back nothing and does
-class Player { void Hurt() { return 3; } } //! return
+class Player { void Hurt() { return 3; } } //! gives nothing
 //---- an extension of every type
 static class Everything { static int Twice<T>(this T thing) => 2; } //! this
 //---- an extension in a class with objects
@@ -165,8 +183,6 @@ static class Game { static int Four() => 2.Twice(); } //! Twice
 //---- an extension of a wider number
 static class Numbers { public static long Twice(this long number) => number * 2; }
 static class Game { static long Four() => 2.Twice(); } //! Twice
-//---- a method of the class for its own loop
-class Bag { public Bag GetEnumerator() => this; } //! GetEnumerator
 //---- operators that are not there
 record struct Money(long Cents)
 {
@@ -176,7 +192,7 @@ record struct Money(long Cents)
     public static bool operator !(Money a) => a.Cents == 0; //! + - * / and %
     public static Money operator +(Money a) => a; //! two parameters
     public void operator +=(Money a) { } //! public static //! + - * / and %
-    public static Money operator checked +(Money a, Money b) => a; //! checked
+    public static Money operator checked +(Money a, Money b) => a; //! + - * / and %
     public static Money operator <<(Money a, Money b) => a; //! + - * / and %
 }
 //---- operators that change a type

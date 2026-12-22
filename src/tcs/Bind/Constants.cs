@@ -57,7 +57,7 @@ static class Constants
 
     static ConstState Evaluate(Declarations declarations, ExpressionSyntax syntax, TypeId type, Site site)
     {
-        var body = BodyReader.Start(declarations, site, Purpose.Constant, type);
+        var body = BodyReader.Start(declarations, site, syntax.At, Purpose.Constant, type);
         var operand = Expressions.Read(body, syntax);
         var state = operand.Form is NullOperand && body.Table().InMaybe(type) != null ? new NullConstant() : StateOf(Of(body, operand, body.Table().InMaybe(type) ?? type));
         foreach (var error in body.To.Errors) declarations.ConstErrors.Add(error);

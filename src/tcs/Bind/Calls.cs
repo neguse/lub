@@ -133,7 +133,8 @@ static class Calls
     {
         var name = syntax.Name;
         var type = receiver.Type;
-        if (body.Table().InMaybe(type) is { } inside) return Wrong(body, syntax.Of.At, Lookup.WhyMaybe(body, inside), arguments);
+        var inside = body.Table().InMaybe(type);
+        if (inside is { } held && body.Contents.MembersOf(held) is { } its && its.ByName.ContainsKey(name.Text)) return Wrong(body, syntax.Of.At, Lookup.WhyMaybe(body, held), arguments);
         if (body.Table().Of(type) is Declared declared && body.Contents.MembersOf(type) is { } members && members.ByName.GetOrNull(name.Text) is { } member)
         {
             if (member is not MethodMember methods) return Wrong(body, name.At, $"{name.Text} is no method; without the ( ) it is a value", arguments);
@@ -146,7 +147,7 @@ static class Calls
         {
             case MethodMember found: return Finish(body, at, new Callee(name.Text, name.At, found.Methods, [], receiver, true), syntax.TypeArguments, arguments);
             case UnclearExtension why: return Wrong(body, name.At, why.Why, arguments);
-            case NoExtension: return Wrong(body, name.At, $"{body.Show(type)} has no method {name.Text}", arguments);
+            case NoExtension: return inside is { } x ? Wrong(body, syntax.Of.At, Lookup.WhyMaybe(body, x), arguments) : Wrong(body, name.At, $"{body.Show(type)} has no method {name.Text}", arguments);
         }
         throw new Exception("neither found nor missing");
     }
@@ -277,11 +278,7 @@ static class Calls
             body.Wrong(argument.At, $"{body.A(type)} stands here, not a lambda");
             return Writer.Broken;
         }
-        if (func.Parameters.Count != lambda.Syntax.Parameters.Count)
-        {
-            body.Wrong(argument.At, $"this lambda is handed {Words.Counted(func.Parameters.Count, "value")}, not {lambda.Syntax.Parameters.Count}");
-            return Writer.Broken;
-        }
+        if (!Lambdas.TakesAll(body, lambda.Syntax, func)) return Writer.Broken;
         return Lambdas.Finish(body, argument.At, argument.Read ?? Lambdas.Read(body, lambda, func.Parameters), func, type);
     }
 

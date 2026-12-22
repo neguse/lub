@@ -12,9 +12,10 @@ namespace Bind;
 //   Declarations   what each type holds, what each method takes and gives, and the consts
 //   Pieces         every body, read once and alone, with its T's in their places
 //   Gatherer       what the program needs of the pieces, with a number for everything
-static class Binder
+class Binder
 {
-    public static Bound Bind(List<Parsed> files)
+    // The place of a file in the list is its number.
+    public Bound Bind(List<Parsed> files)
     {
         List<Error> errors = [];
         foreach (var file in files)
@@ -76,16 +77,20 @@ static class Binder
         {
             Files = files.Select(file => file.File),
             Types = gatherer.Types,
-            Statics = gatherer.Statics,
+            Statics = gatherer.Statics.Select(one => Finished(one, "")),
             StaticOrder = order,
             Functions = gatherer.Functions,
+            Homes = gatherer.Homes,
             Externals = gatherer.Externals,
             Games = entries,
             Main = first,
         };
-        for (var i = 0; i < program.Statics.Count; i++) program.Statics[i] = program.Statics[i] with { Written = IlText.Initial(program, i) };
+        for (var i = 0; i < program.Statics.Count; i++) program.Statics[i] = Finished(gatherer.Statics[i], IlText.Initial(program, i));
         return program;
     }
+
+    static Static Finished(DraftStatic one, string written) =>
+        new Static { Name = one.Name, Type = one.Type, IsReadonly = one.IsReadonly, Initial = one.Initial, Written = written, Reads = one.Reads };
 
     static bool IsLibrary(Declarations declarations, TypeNumber type) => declarations.Names.Types[type.Number].IsLibrary;
 

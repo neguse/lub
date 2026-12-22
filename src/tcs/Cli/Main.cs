@@ -16,6 +16,7 @@ static class Tcs
         "check" => Check.Run(arguments),
         "il" => Check.ShowIl(arguments),
         "c" => ToC.Run(arguments),
+        "vm" => ToVm.Run(arguments),
         _ => Usage(),
     };
 
@@ -24,6 +25,7 @@ static class Tcs
         Host.Error("usage: tcs check <file>...    says what is wrong in a program");
         Host.Error("       tcs il <file>...       shows what the program means to the layers behind Bind");
         Host.Error("       tcs c <out> <file>...  writes the program as one file of C");
+        Host.Error("       tcs vm <out> <file>... writes the program as the module that the tcs VM runs");
         Host.Error("  A file that ends in .ref.cs, or that has --lib in front of it, is a file of a library.");
         return 2;
     }

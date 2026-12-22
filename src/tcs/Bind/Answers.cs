@@ -133,7 +133,7 @@ class Answers
             Ability.Text => TextBody(job, given[0]),
             Ability.Order => throw new Exception("what has an order needs no function for it"),
         };
-        return new Function($"{word}({To.Table.Whole(job.Type)})", locals, count, result, code);
+        return new Function { Name = $"{word}({To.Table.Whole(job.Type)})", Locals = locals, ParameterCount = count, Result = result, Body = code };
     }
 
     static Statement Give(Place at, Expression value) => Writer.Make(at, new Return(value));
@@ -165,7 +165,7 @@ class Answers
             }
             arms.Add(new Arm([i], [Give(at, answer)]));
         }
-        return [Writer.Make(at, new Switch(given[0], arms, []))];
+        return [Writer.Make(at, new Switch(given[0], arms, null))];
     }
 
     // The types behind the cases, with null for the case of a T? that holds nothing.
@@ -193,7 +193,7 @@ class Answers
             arms.Add(new Arm([i], [Give(at, cases[i] is { } one
                 ? Primitive("HashWith", [new IntLiteral(i), Ask(Ability.Hash, one, [new LoadCase(given, i, To.Number(one, at))], at)], Types.Int, at)
                 : new IntLiteral(0))]));
-        return [Writer.Make(at, new Switch(given, arms, []))];
+        return [Writer.Make(at, new Switch(given, arms, null))];
     }
 
     // As C# writes it: Cell { X = 1, Y = 2 }, and the name for an enum.
@@ -210,7 +210,7 @@ class Answers
                 numbers.Add(name.Number);
                 arms.Add(new Arm([name.Number], [Give(at, new StringLiteral(name.Name))]));
             }
-            return [Writer.Make(at, new Switch(given, arms, []))];
+            return [Writer.Make(at, new Switch(given, arms, null))];
         }
         if (To.Contents.ValueOf(job.Type) is not { } content || To.Table.Of(job.Type) is not Declared declared) throw new Exception("a type without a text");
         var types = To.Contents.PartsOf(job.Type) ?? [];

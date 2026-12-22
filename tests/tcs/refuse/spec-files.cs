@@ -8,7 +8,7 @@ class Player { }
 using static Cave; //! using
 static class Cave { public const int Width = 3; }
 //---- using for every file
-global using TinySystem; //! file
+global using TinySystem; //! global
 class Player { }
 //---- a library under another name
 extern alias Physics; //! extern //! types
@@ -34,7 +34,7 @@ namespace Cave;
 class Player { Cave.Bag bag = new Bag { }; } //! one word
 class Bag { }
 //---- a name with global::
-class Player { global::Bag bag = new Bag { }; } //! global //! ::
+class Player { global::Bag bag = new Bag { }; } //! global
 class Bag { }
 //---- attributes of the whole program
 [assembly: Version(1)] //! attribute
@@ -48,7 +48,7 @@ class Player
 {
     [method: Slow] void Step() { } //! attribute
     void Hurt([param: Slow] int amount) { } //! attribute
-    static void Heal<[typevar: Slow] T>(T thing) { } //! attribute
+    static void Heal<[typevar: Slow] T>(T thing) { } //! attributes
 }
 //---- a namespace of .NET
 namespace System; //! System
@@ -92,8 +92,8 @@ class Player
 
     int Hit()
     {
-        var left = hp - 1; //! hp
-        var hp = 5;
+        var left = hp - 1;
+        var hp = 5; //! hp
         return left + hp;
     }
 }
@@ -113,10 +113,10 @@ static class Dice
     {
         if (sides > 6)
         {
-            var sum = 1; //! sum
+            var sum = 1;
             return sum;
         }
-        var sum = 2;
+        var sum = 2; //! sum
         return sum;
     }
 }

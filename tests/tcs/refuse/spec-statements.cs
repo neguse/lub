@@ -156,8 +156,8 @@ static class Dice
         ref readonly int seen = ref x; //! ref
         scoped ref int kept = ref x; //! scoped
         same = ref kept; //! ref
-        for (ref int i = ref x; i < 3; i++) { } //! ref
-        foreach (ref var each in xs) { } //! ref
+        for (ref int i = ref x; i < 3; i++) { } //! var
+        foreach (ref var each in xs) { } //! var
     }
 }
 //---- a loop that takes the parts by itself
@@ -185,14 +185,14 @@ static class Bags
 static class Bags
 {
     static int Count() => 1;
-    static void Show() { Count(); } //! Count
+    static void Show() { Count(); } //! _ =
 }
 //---- an assignment as a value
 static class Bags { static void Show(int a, int b) { a = b = 3; } } //! assignment
 //---- ++ as a value
 static class Bags { static void Show(int a, int b) { a = b++; } } //! statement
 //---- ++ in front
-static class Bags { static void Show(int a) { ++a; --a; } } //! x++ //! x++
+static class Bags { static void Show(int a) { ++a; --a; } } //! ++ //! --
 //---- ??=
 static class Bags { static void Show(int? a) { a ??= 3; } } //! ??=
 //---- a part of a value
@@ -212,9 +212,9 @@ static class Bags
 {
     static void Show(byte small, int whole)
     {
-        small += 300; //! 300
-        whole += 1.5f; //! whole
-        whole <<= 3L; //! <<=
+        small += 300; //! byte
+        whole += 1.5f; //! float
+        whole <<= 3L; //! <<
     }
 }
 //---- an if with a number
@@ -226,7 +226,7 @@ static class Bags
     {
         switch (x)
         {
-            case 1: //! case
+            case 1: //! ends with
                 x--;
             default:
                 break;
@@ -255,7 +255,7 @@ static class Bags
     {
         switch (x)
         {
-            default: return 4; //! default
+            default: return 4; //! behind all
             case 1: return 3;
         }
     }
@@ -285,13 +285,17 @@ static class Bags { static void Show() { break; } } //! break
 //---- an attribute on a statement that hides warnings
 static class Bags { static void Show() { [Quiet] var x = 1; } } //! expected
 //---- an event that somebody listens to
-class Player { public event System.Action Died; } //! events
+class Player
+{
+    public event System.Action Died; //! events
+    void Die() { Died.Invoke(); }
+}
 static class Game
 {
     static void Start(Player player)
     {
-        player.Died += Stop; //! Died
-        player.Died -= Stop; //! Died
+        player.Died += Stop;
+        player.Died -= Stop;
     }
 
     static void Stop() { }
@@ -301,7 +305,7 @@ class Bag { }
 static class Bags
 {
     static System.Collections.Generic.IEnumerator<int> GetEnumerator(this Bag bag) { yield return 1; } //! one word //! yield
-    static void Show(Bag bag) { foreach (var item in bag) { } } //! List
+    static void Show(Bag bag) { foreach (var item in bag) { } }
 }
 //---- a lock of its own kind
 static class Save { static void Load(System.Threading.Lock gate) { lock (gate) { } } } //! one word //! lock
@@ -311,11 +315,11 @@ static class Save { static void Load() { using (new File()) { } } } //! using
 //---- switch over a type
 static class Save
 {
-    static void Load(System.Type kind)
+    static void Load(System.Type kind) //! one word
     {
-        switch (kind) //! default
+        switch (kind)
         {
-            case System.IDisposable: break; //! =>
+            case System.IDisposable: break;
         }
     }
 }

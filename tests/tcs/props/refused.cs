@@ -14,6 +14,8 @@ class Bat
     public string Say() => "x";
 }
 
+record struct cell(int X); //!
+
 class NoValue
 {
     public string Name; //!

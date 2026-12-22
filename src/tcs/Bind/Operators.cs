@@ -206,8 +206,8 @@ static class Operators
     // The one type as which two are compared: one becomes the other by itself.
     static TypeId? CommonOf(BodyReader body, TypeId a, TypeId b)
     {
-        if (a == b) return a;
         if (Numbers.KindOf(a) is { } x && Numbers.KindOf(b) is { } y) return Types.OfNumber(Numbers.Common(x, y));
+        if (a == b) return a;
         if (body.Contents.IsInterface(b) && Conversions.CanChange(body.Contents, a, b)) return b;
         return body.Contents.IsInterface(a) && Conversions.CanChange(body.Contents, b, a) ? a : null;
     }
@@ -254,7 +254,7 @@ static class Operators
         if (to == TypeTable.Unknown || Conversions.Settle(body, NumberOf(of)) is not { } value) return Operands.Fail(at);
         if (Numbers.KindOf(to) is not { } wanted) return body.Fail(at, $"only numbers are converted by a type in front, not to {body.Show(to)}");
         if (Numbers.KindOf(value.Type) is not { } given)
-            return body.Fail(at, body.Table().InMaybe(value.Type) is { } inside ? Lookup.WhyMaybe(body, inside) : body.Contents.EnumOf(value.Type) != null ? "an enum has no numbers; a switch gives one for each name" : $"{body.A(value.Type)} does not become {body.A(to)}");
+            return body.Fail(at, body.Table().InMaybe(value.Type) is { } inside ? Lookup.WhyMaybe(body, inside) : body.Contents.EnumOf(value.Type) != null ? $"the enum {body.Show(value.Type)} has no numbers; a switch gives one for each name" : $"{body.A(value.Type)} does not become {body.A(to)}");
         if (value.Constant is not { } known) return Operands.Of(at, to, given == wanted ? value.Code : new Convert(given, wanted, value.Code));
         return Numbers.Fits(known, wanted) ? Operands.Known(at, to, Numbers.Change(known, wanted)) : body.Fail(at, $"this number does not fit into {body.A(to)}");
     }

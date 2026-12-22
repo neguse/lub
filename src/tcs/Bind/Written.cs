@@ -8,6 +8,7 @@ namespace Bind;
 // alone. Its types have the numbers of its own table, and its calls count in Uses; Gatherer gives the numbers of the program.
 class Written
 {
+    public required Home Home;
     public required TypeTable Table;
     public List<Error> Errors = [];
     public List<Mention> Mentions = [];
@@ -27,14 +28,14 @@ record struct LambdaTarget(int Function); // in Functions of the same piece
 // What the library asks about values whose type it does not know, and what $"{x}" asks. The answer is a function for each type.
 enum Ability { Same, Hash, Order, Text }
 
-// A function that may still have T's in it. Order says for each local which number it has in the program: a lambda first finds out while it is
+// A function that may still have T's in it. The places in it count from the beginning of the file, those of the program from the Home. Order says for each local which number it has in the program: a lambda first finds out while it is
 // read which values it keeps, and they come before its parameters. Empty when all stay where they are.
 record struct Template(List<Local> Locals, List<int> Order, int ParameterCount, TypeId Result, List<Statement> Body);
 
 // Every statement of the IL is made here, with its place.
 static class Writer
 {
-    public static Statement Make(Place at, StatementForm form) => new Statement(at, form);
+    public static Statement Make(Place at, StatementForm form) => new Statement(new Span(at.Start, at.End), form);
 
     public static readonly Expression Nothing = new NewValue([], Types.None);
 

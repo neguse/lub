@@ -93,7 +93,7 @@ class DeclarationReader
             var asked = reader.Read(syntax, TypeUse.Argument);
             if (asked == TypeTable.Unknown) continue;
             if (!IsInterface(asked)) Wrong(syntax.At, $"{To.Table.Show(asked)} is no interface; a class only implements interfaces");
-            else if (interfaces.Contains(asked)) Wrong(syntax.At, $"{To.Table.Show(asked)} stands here twice");
+            else if (interfaces.Any(other => To.Table.Bare(other) == To.Table.Bare(asked))) Wrong(syntax.At, $"{To.Table.Show(asked)} stands here twice");
             else interfaces.Add(asked);
         }
         if (d.IsStatic && d.Interfaces.Count > 0) Wrong(d.Interfaces[0].At, "a static class has no objects that could implement an interface");
@@ -155,7 +155,7 @@ class DeclarationReader
             var one = reader.Read(syntax, TypeUse.Case);
             if (one == TypeTable.Unknown) continue;
             if (NoCase(To, To.Table, one) is { } why) Wrong(syntax.At, why);
-            else if (cases.Contains(one)) Wrong(syntax.At, $"{To.Table.Show(one)} is a case already");
+            else if (cases.Any(other => To.Table.Bare(other) == To.Table.Bare(one))) Wrong(syntax.At, $"{To.Table.Show(one)} is a case already");
             else cases.Add(one);
         }
         members.Content = new UnionContent(cases);
@@ -275,7 +275,7 @@ class DeclarationReader
         To.Methods.Add(MethodOf(type, signature, kind, access, body, members, reader));
         members.Methods.Add(number);
         var name = signature.Name;
-        if (members.ByName.GetOrNull(name.Text) is { } there && there is MethodMember same && AreForNumbers(same.Methods[0], number)) AddByWidth(same.Methods, number);
+        if (members.ByName.GetOrNull(name.Text) is { } there && there is MethodMember same && AreForNumbers(same.Methods[0], number) && !HasSame(same.Methods, number)) AddByWidth(same.Methods, number);
         else AddMember(type, members, name, new MethodMember([number]));
         if (kind == MethodKind.Extension) AddExtension(type, number);
         return number;
@@ -316,6 +316,19 @@ class DeclarationReader
     }
 
     // ---- Several methods of one name: only in the library, where only the kinds of numbers differ
+
+    bool HasSame(List<MethodNumber> methods, MethodNumber number)
+    {
+        var parameters = To.Methods[number.Number].Parameters.Select(parameter => parameter.Type);
+        return methods.Any(other => AreSame(To.Methods[other.Number].Parameters.Select(parameter => parameter.Type), parameters));
+    }
+
+    bool AreSame(List<TypeId> ones, List<TypeId> others)
+    {
+        for (var i = 0; i < ones.Count; i++)
+            if (To.Table.Bare(ones[i]) != To.Table.Bare(others[i])) return false;
+        return true;
+    }
 
     bool AreForNumbers(MethodNumber one, MethodNumber other)
     {
@@ -405,11 +418,7 @@ class DeclarationReader
         To.Methods.Add(method);
     }
 
-    static bool IsSameOperator(Method one, Method other)
-    {
-        if (one.Name.Text != other.Name.Text || one.Parameters.Count != other.Parameters.Count) return false;
-        for (var i = 0; i < one.Parameters.Count; i++)
-            if (one.Parameters[i].Type != other.Parameters[i].Type) return false;
-        return true;
-    }
+    bool IsSameOperator(Method one, Method other) =>
+        one.Name.Text == other.Name.Text && one.Parameters.Count == other.Parameters.Count
+        && AreSame(one.Parameters.Select(parameter => parameter.Type), other.Parameters.Select(parameter => parameter.Type));
 }

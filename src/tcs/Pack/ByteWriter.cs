@@ -1,6 +1,6 @@
 namespace Pack;
 
-// The plain values as bytes, by the table in chapter 6 of docs/tcs/design.md.
+// The plain values as bytes, by the table in chapter 7 of docs/tcs/design.md.
 class ByteWriter
 {
     public List<byte> Bytes = [];

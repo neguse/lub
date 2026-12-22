@@ -1,5 +1,5 @@
 // The methods that src/tcs-system declares without writing them, as C
-// functions. docs/tcs/design.md, chapter 5, says how a declaration becomes a
+// functions. docs/tcs/design.md, chapter 6, says how a declaration becomes a
 // name and a signature here.
 //
 // The program has checked what can be checked. So none of these stops, except

@@ -12,7 +12,7 @@ static class Bodies
     {
         var method = declarations.Methods[number.Number];
         var site = new Site(method.File, IsLibrary(declarations, method.In), method.In, method.Variables);
-        var body = BodyReader.Start(declarations, site, Purpose.Run, method.Result);
+        var body = BodyReader.Start(declarations, site, method.Name.At, Purpose.Run, method.Result);
         body.To.Functions.Add(new Template([], [], 0, method.Result, []));
         if (method.Kind == MethodKind.Instance) body.This = body.Declare(new Name(method.Name.At, "this"), declarations.Members[method.In.Number].Self, new LocalRule(false, true));
         // What the declaration has said about them is not said again.
@@ -61,7 +61,7 @@ static class Bodies
     public static Written ReadInitial(Declarations declarations, StaticNumber number)
     {
         var field = declarations.Statics[number.Number];
-        var body = BodyReader.Start(declarations, new Site(field.File, IsLibrary(declarations, field.In), field.In, []), Purpose.Initial, field.Type);
+        var body = BodyReader.Start(declarations, new Site(field.File, IsLibrary(declarations, field.In), field.In, []), field.Name.At, Purpose.Initial, field.Type);
         body.Initial = number;
         body.To.Functions.Add(new Template([], [], 0, field.Type, []));
         var code = Expressions.ReadAs(body, field.Initial, field.Type);
@@ -74,7 +74,7 @@ static class Bodies
     {
         var members = declarations.Members[type.Number];
         var declared = declarations.Names.Types[type.Number];
-        var body = BodyReader.Start(declarations, new Site(declared.Sources[0].File, declared.IsLibrary, type, members.Variables), Purpose.Initial, Types.None);
+        var body = BodyReader.Start(declarations, new Site(declared.Sources[0].File, declared.IsLibrary, type, members.Variables), declared.Heading.Name.At, Purpose.Initial, Types.None);
         body.To.Functions.Add(new Template([], [], 0, Types.None, []));
         // Not body.This: an initial value does not see the object.
         var self = body.Declare(new Name(declared.Heading.Name.At, "this"), members.Self, new LocalRule(false, true));
