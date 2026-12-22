@@ -28,6 +28,7 @@ static class CWriter
             "#elif defined(__GNUC__)",
             "// A union is copied whole, with the bytes that its other cases would use. gcc takes those for values that somebody forgot to set.",
             "#pragma GCC diagnostic ignored \"-Wmaybe-uninitialized\"",
+            "#pragma GCC diagnostic ignored \"-Wuninitialized\"",
             "#endif",
             .. unit.Types.Structs(),
             $"typedef struct Statics {{ {unit.Types.Members(module.Statics.Select(one => one.Type), "s")} }} Statics;",

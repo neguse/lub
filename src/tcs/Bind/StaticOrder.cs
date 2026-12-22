@@ -28,12 +28,14 @@ class StaticOrder
                 now.Add(visited[i]);
                 if (i < rooted) asked.Add(visited[i]);
             }
-        IsOld = IsOld || Declared.HasOtherOrder || now.Count != Statics.Count || now.Any(entry => !entry.IsOrdered);
         Wrong = [];
-        if (!IsOld) return null;
+        IsOld = IsOld || now.Count != Statics.Count || now.Any(entry => !entry.IsOrdered);
         foreach (var entry in Statics) entry.IsOrdered = false;
         foreach (var entry in now) entry.IsOrdered = true;
-        Statics = InText();
+        var inText = InText();
+        IsOld = IsOld || !Alike.All(Statics, inText, (one, other) => one == other);
+        if (!IsOld) return null;
+        Statics = inText;
         for (var i = 0; i < Statics.Count; i++)
         {
             Statics[i].Place = i;
