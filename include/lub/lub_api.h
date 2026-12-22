@@ -58,13 +58,6 @@ typedef struct LubAppRef {
   int32_t id;
 } LubAppRef;
 
-typedef struct LubProjectInputs {
-  LubStr entry;
-  const LubStr *dirs; int32_t dirs_count;
-  const LubStr *sources; int32_t sources_count;
-  const LubStr *refs; int32_t refs_count;
-} LubProjectInputs;
-
 typedef struct LubTextureRef {
   int32_t id;
   int32_t version;
@@ -292,12 +285,19 @@ typedef struct LubStepInput {
   bool has_replay; int32_t replay;
 } LubStepInput;
 
+typedef struct LubBuildError {
+  LubStr path;
+  int32_t line;
+  int32_t column;
+  LubStr text;
+} LubBuildError;
+
 typedef struct LubAppStatus {
   bool running;
   int32_t reloads;
   int32_t restarts;
-  LubStr build_error;
-  LubStr reload_notes;
+  const LubBuildError *build_errors; int32_t build_errors_count;
+  const LubStr *reload_notes; int32_t reload_notes_count;
 } LubAppStatus;
 
 typedef enum LubXrEye {
@@ -1789,7 +1789,7 @@ LUB_API LubStatus lub_app_take_error(LubContext *ctx, LubStr *out);
 LUB_API LubStatus lub_app_args(LubContext *ctx, const LubStr **out, int32_t *out_count);
 LUB_API LubStatus lub_app_restart(LubContext *ctx, LubAppRef app);
 LUB_API LubStatus lub_app_use(LubContext *ctx, LubStr key, LubStr module, LubStr entry, LubAppRef *out);
-LUB_API LubStatus lub_app_inputs(LubContext *ctx, LubStr csproj, LubProjectInputs *out);
+LUB_API LubStatus lub_app_edit(LubContext *ctx, LubAppRef app, LubStr path, const LubStr *text);
 LUB_API LubStatus lub_app_step(LubContext *ctx, LubAppRef app, LubTextureRef target, float dt, const LubStepInput *input, bool *out);
 LUB_API LubStatus lub_app_status(LubContext *ctx, LubAppRef app, LubAppStatus *out);
 LUB_API LubStatus lub_app_save(LubContext *ctx, LubAppRef app, int32_t slot, LubStr *out);

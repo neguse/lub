@@ -1,123 +1,110 @@
 // The frame in which readback results arrive.
 // Every frame, clears a render target with a color that differs per frame, and reads it back with the frame number as the id.
-// TestReadbackFixedLatency: in the latency-guaranteeing mode (ConfigOpts.ReadbackFixedLatency), a request from frame N becomes Ready exactly at the poll in frame N+2, and earlier polls stay Processing even if the GPU has finished.
+// TestReadbackFixedLatency: in the latency-guaranteeing mode (ConfigOptions.ReadbackFixedLatency), a request from frame N arrives exactly in frame N+2, and is not there earlier even if the GPU has finished.
 // TestReadbackNoWait: in the non-guaranteeing mode, the GPU is not waited for readbacks.
 // The commands of a frame are not sent to the GPU until the end of that frame, so a poll within the frame that queued the request does not get it, and it arrives in a later frame.
-using System;
 using Lub;
 
-public static class TestReadbackLatency
+static class TestReadbackLatency
 {
     // The red of the render target at frame k.
     // Checks which frame the arrived pixels belong to.
     static int Red(int k) { return (k % 8) * 32; }
 
-    public static TextureRef? Draw(int frame)
+    public static TextureRef Draw(int frame)
     {
-        var rt = Gfx.UseTexture("rt", 4, 4, Gfx.PixelFormat.Rgba8, null, 1,
-            new TextureOpts { Target = true, Filter = Gfx.Filter.Nearest });
-        if (rt == null) return null;
-        Gfx.BeginPass(new PassOpts { Target = rt, ClearColor = new float[] { Red(frame) / 255.0f, 0.0f, 1.0f, 1.0f } });
+        var rt = Gfx.UseTextureEmpty("rt", 4, 4, GfxPixelFormat.Rgba8,
+            new TextureOptions { Target = true, Filter = GfxFilter.Nearest });
+        Gfx.BeginPass(new PassOptions { Target = rt, ClearColor = new Color(Red(frame) / 255.0f, 0.0f, 1.0f) });
         Gfx.EndPass();
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
         return rt;
     }
 
     public static void ExpectPixels(Bytes bytes, int id)
     {
-        var want = new int[] { Red(id), 0, 255, 255 };
+        List<int> want = [Red(id), 0, 255, 255];
         for (var i = 0; i < 4; i++)
         {
-            var got = bytes.Get(i);
+            var got = bytes.At(i);
             Check.That(Math.Abs(got - want[i]) <= 1, $"readback {id} byte {i}: got {got}, want {want[i]}");
         }
     }
 }
 
-public static class TestReadbackFixedLatency
+class TestReadbackFixedLatency : IGame
 {
     const int frames = 12;
-    static Readback? rb;
-    static int frame;
+    int frame = 0;
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts
-        {
+        App.Config(new ConfigOptions {
             ReadbackFixedLatency = true,
         });
-        rb = Gfx.Readback("fixed");
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        Check.Frame();
+        if (Check.Over()) return;
         var rt = TestReadbackLatency.Draw(frame);
-        Check.That(rt != null, "UseTexture failed");
-        if (rt == null) return;
-        Gfx.ReadTexture(rb!, rt, frame, out var st, out var bytes, out _, out _, out _, out _, out var id, out _, out var err);
+        _ = Gfx.RequestRead("fixed", rt, frame);
+        var readOrNull = Gfx.TakeRead("fixed");
         if (frame < 2)
         {
-            Check.That(st == Gfx.ReadbackStatus.Processing, $"frame {frame}: got {st} {err}, want Processing");
+            Check.That(readOrNull == null, $"frame {frame}: the readback came early");
         }
         else
         {
-            Check.That(st == Gfx.ReadbackStatus.Ready, $"frame {frame}: got {st} {err}, want Ready");
-            if (st != Gfx.ReadbackStatus.Ready) return;
-            Check.That(id == frame - 2, $"frame {frame}: got readback {id}, want {frame - 2}");
-            TestReadbackLatency.ExpectPixels(bytes!, id);
+            Check.That(readOrNull != null, $"frame {frame}: the readback is not there");
+            if (readOrNull is not { } read) return;
+            Check.That(read.Id == frame - 2, $"frame {frame}: got readback {read.Id}, want {frame - 2}");
+            TestReadbackLatency.ExpectPixels(read.Pixels, read.Id);
         }
         // The next request (frame - 1) is not handed over in this frame even if the GPU has finished
-        Gfx.ReadTexture(rb!, rt, null, out st, out _, out _, out _, out _, out _, out id, out _, out err);
-        Check.That(st == Gfx.ReadbackStatus.Processing, $"frame {frame}: readback {id} came early ({st} {err})");
+        var taken = Gfx.TakeRead("fixed");
+        Check.That(taken == null, $"frame {frame}: a readback came early");
         frame++;
         if (frame == frames)
             Check.Pass();
     }
-
-    public static ErrorAction OnError(string message) { return Check.OnError(message); }
 }
 
-public static class TestReadbackNoWait
+class TestReadbackNoWait : IGame
 {
     const int rounds = 5;
-    static Readback? rb;
-    static int frame;
-    static int pending = -1;
-    static int done;
+    int frame = 0;
+    int pending = -1;
+    int done = 0;
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts
-        {
+        App.Config(new ConfigOptions {
             ReadbackFixedLatency = false,
         });
-        rb = Gfx.Readback("no_wait");
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        Check.Frame();
+        if (Check.Over()) return;
         var rt = TestReadbackLatency.Draw(frame);
-        Check.That(rt != null, "UseTexture failed");
-        if (rt == null) return;
         if (pending < 0)
         {
-            Gfx.ReadTexture(rb!, rt, frame, out var st, out _, out _, out _, out _, out _, out _, out _, out var err);
-            Check.That(st == Gfx.ReadbackStatus.Processing, $"frame {frame}: got {st} {err}, want Processing");
+            _ = Gfx.RequestRead("no_wait", rt, frame);
+            var read = Gfx.TakeRead("no_wait");
+            Check.That(read == null, $"frame {frame}: the readback came early");
             pending = frame;
-            Gfx.ReadTexture(rb!, rt, null, out st, out _, out _, out _, out _, out _, out _, out _, out err);
-            Check.That(st == Gfx.ReadbackStatus.Processing, $"readback {frame} arrived in the frame that requested it ({st} {err})");
+            var taken = Gfx.TakeRead("no_wait");
+            Check.That(taken == null, $"readback {frame} arrived in the frame that requested it");
         }
         else
         {
-            Gfx.ReadTexture(rb!, rt, null, out var st, out var bytes, out _, out _, out _, out _, out var id, out _, out var err);
-            Check.That(st == Gfx.ReadbackStatus.Processing || st == Gfx.ReadbackStatus.Ready, $"frame {frame}: got {st} {err}");
-            if (st == Gfx.ReadbackStatus.Ready)
+            var arrivedOrNull = Gfx.TakeRead("no_wait");
+            if (arrivedOrNull is { } arrived)
             {
-                Check.That(id == pending, $"frame {frame}: got readback {id}, want {pending}");
-                TestReadbackLatency.ExpectPixels(bytes!, id);
+                Check.That(arrived.Id == pending, $"frame {frame}: got readback {arrived.Id}, want {pending}");
+                TestReadbackLatency.ExpectPixels(arrived.Pixels, arrived.Id);
                 pending = -1;
                 done++;
             }
@@ -130,6 +117,4 @@ public static class TestReadbackNoWait
         if (done == rounds)
             Check.Pass();
     }
-
-    public static ErrorAction OnError(string message) { return Check.OnError(message); }
 }

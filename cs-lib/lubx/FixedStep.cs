@@ -1,6 +1,7 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
+using TinySystem;
 
 /// 画面の速さに関係なく、決まった間隔の tick でゲームを進める。
 ///

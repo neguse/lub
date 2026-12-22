@@ -1,5 +1,6 @@
-using System;
 namespace TinySystem;
+
+using System;
 
 // tanf: the C# of tanf.c (derived from CORE-MATH, MIT. The copyright notice and
 // license text are at the top of tanf.c)

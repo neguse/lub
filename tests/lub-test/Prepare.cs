@@ -22,17 +22,18 @@ public static class Prepare
         return ["dotnet", site.Path_("build-tcs", "tcs.dll").Replace('\\', '/')];
     }
 
-    /// <summary>The inputs of a C# program given to lub as a directory: every .cs under it (not in bin, obj or hidden directories), then the implementation sources of cs-lib
-    /// (the same convention as the lub CLI). Paths are relative to the repo root, in a fixed order.</summary>
+    /// <summary>What tcs is given for the program in a directory: the standard library, the engine and cs-lib as libraries, then every .cs under the directory
+    /// (not in bin, obj or hidden directories). Paths are relative to the repo root, in a fixed order.</summary>
     public static List<string> Sources(Site site, string directory)
     {
         static bool Skipped(string root, string file) =>
             Path.GetRelativePath(root, file).Split(Path.DirectorySeparatorChar)[..^1].Any(p => p is "bin" or "obj" || p.StartsWith('.'));
-        var lib = site.Path_("cs-lib");
-        var sources = Directory.GetFiles(directory, "*.cs", SearchOption.AllDirectories).Where(f => !Skipped(directory, f)).Order(StringComparer.Ordinal).ToList();
-        // lub_stub.cs only declares the API, and is given as --ref
-        sources.AddRange(Directory.GetFiles(lib, "*.cs", SearchOption.AllDirectories).Where(f => Path.GetFileName(f) != "lub_stub.cs").Order(StringComparer.Ordinal));
-        return [.. sources.Select(f => Path.GetRelativePath(site.Root, f).Replace('\\', '/'))];
+        string Name(string file) => Path.GetRelativePath(site.Root, file).Replace('\\', '/');
+        var inputs = new List<string>();
+        foreach (var library in new[] { site.Path_("src", "tcs-system"), site.Path_("src", "tcs-system", "tcs"), site.Path_("cs-lib"), site.Path_("cs-lib", "lub"), site.Path_("cs-lib", "lubx") })
+            foreach (var file in Directory.GetFiles(library, "*.cs").Order(StringComparer.Ordinal)) inputs.AddRange(["--lib", Name(file)]);
+        inputs.AddRange(Directory.GetFiles(directory, "*.cs", SearchOption.AllDirectories).Where(f => !Skipped(directory, f)).Order(StringComparer.Ordinal).Select(Name));
+        return inputs;
     }
 
     /// <summary>The tcs VM as a library (src/tcs-vm built once into build-tcs-vm/): the compiler arguments that include and link it.</summary>
@@ -66,7 +67,7 @@ public static class Prepare
         var entry = SampleEntry(dir);
         var module = Path.Combine(dir, ".lub", entry + ".tcsb");
         Directory.CreateDirectory(Path.GetDirectoryName(module)!);
-        await run.MustTcs(["vm", .. Sources(site, dir), "--ref", "cs-lib/lub_stub.cs", "--export", entry + ".*", "-o", module]);
+        await run.MustTcs(["vm", module, .. Sources(site, dir)]);
         return module;
     }
 
@@ -88,16 +89,34 @@ public static class Prepare
         await run.Must("cmake", ["--build", build, "--target", "lub", "--parallel"], timeout: TimeSpan.FromHours(1));
     }
 
-    /// <summary>All of tests/cs as one tcs VM module. A test is selected with --entry.</summary>
+    /// <summary>The project of a test of tests/cs: what lub is given to run it.</summary>
+    public static string CsProject(Site site, string entry) => site.Path_("tests", "cs", entry + ".csproj");
+
+    /// <summary>All of tests/cs as one tcs VM module: what the tests of App.Use open, and what runs where no compiler is. A test is selected with --entry.</summary>
     public static string AllTcsb(Site site) => site.Path_("tests", "cs", ".lub", "all.tcsb");
 
     public static Task CsTests(Run run) => run.Site.Need("all.tcsb", async () =>
     {
         var site = run.Site;
         Directory.CreateDirectory(Path.GetDirectoryName(AllTcsb(site))!);
-        var exports = Directory.GetFiles(site.Path_("tests", "cs"), "*.csproj").Order(StringComparer.Ordinal)
-            .SelectMany(p => new[] { "--export", Path.GetFileNameWithoutExtension(p) + ".*" });
-        await run.MustTcs(["vm", .. Sources(site, site.Path_("tests", "cs")), "--ref", "cs-lib/lub_stub.cs", .. exports, "-o", "tests/cs/.lub/all.tcsb"]);
+        await run.MustTcs(["vm", "tests/cs/.lub/all.tcsb", .. Sources(site, site.Path_("tests", "cs"))]);
+    });
+
+    /// <summary>All of tests/cs as the C of `tcs c`, built into a lub of its own (build-tcs-c-tests/). A test is selected with --entry.</summary>
+    public static string CTests(Site site) => site.Path_("build-tcs-c-tests", "lub");
+
+    public static Task CCsTests(Run run) => run.Site.Need("c-tests", async () =>
+    {
+        var site = run.Site;
+        var build = site.Path_("build-tcs-c-tests");
+        var c = Path.Combine(build, "tests.c");
+        Directory.CreateDirectory(build);
+        await run.MustTcs(["c", c, .. Sources(site, site.Path_("tests", "cs"))]);
+        await site.WithCmake(async () =>
+        {
+            await BuildLub(run, build, "-DLUB_PLAYERS=ON", "-DLUB_GAME_C=" + c);
+            return 0;
+        });
     });
 
     /// <summary>The .NET execution of all of tests/cs (dotnet/SampleRunner with -p:Tests=true). A test is selected with --entry.</summary>

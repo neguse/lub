@@ -210,10 +210,7 @@ bool files_pack(FileSource *out, const void *blob, size_t len, FileError *err);
 // A host directory as a source. dir is absolute.
 void files_host(FileSource *out, const char *dir);
 
-// The directory of a project, made absolute against the working directory:
-// the directory of a .csproj or a .tcsb, or of the directory that holds
-// `.lub/` when the .tcsb is a build in it (where lub and lider build a
-// project).
+// The directory that a .csproj or a .tcsb lies in, absolute.
 void files_project_dir(const char *entry, char *out, size_t cap);
 
 // A command-line argument as an absolute path, against the working directory
@@ -242,12 +239,6 @@ bool files_list(const FileView *view, const char *path, FileList *out,
 void files_list_free(FileList *list);
 void files_free(void *bytes);
 bool files_real_path(const FileView *view, const char *path, char *out,
-                     size_t cap);
-// The path in view of real, an absolute path of this machine: under the mount
-// or the root whose directory holds it most closely. A path that is not
-// absolute is already a path of the view (cs-lib/... of the pack) and is
-// copied. false when no directory of view holds it.
-bool files_view_path(const FileView *view, const char *real, char *out,
                      size_t cap);
 bool files_write(const FileView *view, const char *path, const void *data,
                  size_t len, FileError *err);

@@ -3,48 +3,48 @@
 // The opener opens 2 apps (a and b), reads back the textures they drew, and compares them.
 //   frame 4: loads the state of a into b. After that, a and b draw the same color.
 //   frame 8: saves a copy of the state of a. Loading it into a and b at frame 12 draws the colors from frame 8 again.
-using System;
-using System.Collections.Generic;
 using Lub;
 
-public static class TestAppStateChild
+class TestAppStateChild : IGame
 {
-    static int frame;
-    static int seed = 12345;
-    static List<int> seen = new List<int>();
+    int frame = 0;
+    int seed = 12345;
+    List<int> seen = [];
 
-    public static void OnFrame(float dt)
+    public void Init()
+    {
+    }
+
+    public void Frame(float dt)
     {
         seed = (seed * 1103515245 + 12345) & 0x7fffffff;
         seen.Add((seed >> 8) % 251);
         var sum = 0;
         foreach (var v in seen) sum = (sum * 7 + v) % 256;
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { sum / 255.0f, (frame % 256) / 255.0f, 0, 1 } });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(sum / 255.0f, (frame % 256) / 255.0f, 0) });
         Gfx.EndPass();
         frame++;
     }
 }
 
-public static class TestAppState
+class TestAppState : IGame
 {
-    const int loadAt = 4, saveAt = 8, rewindAt = 12, frames = 18;
-    static Readback? rbA;
-    static Readback? rbB;
-    static int frame;
+    const int loadAt = 4;
+    const int saveAt = 8;
+    const int rewindAt = 12;
+    const int frames = 18;
+    int frame = 0;
     // Read-back colors (red and green per frame; -1 means not yet)
-    static int[] redA = new int[frames];
-    static int[] greenA = new int[frames];
-    static int[] redB = new int[frames];
-    static int[] greenB = new int[frames];
+    List<int> redA = Lists.Repeat(0, frames);
+    List<int> greenA = Lists.Repeat(0, frames);
+    List<int> redB = Lists.Repeat(0, frames);
+    List<int> greenB = Lists.Repeat(0, frames);
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts
-        {
+        App.Config(new ConfigOptions {
             ReadbackFixedLatency = true,
         });
-        rbA = Gfx.Readback("app_state_a");
-        rbB = Gfx.Readback("app_state_b");
         for (var i = 0; i < frames; i++)
         {
             redA[i] = -1;
@@ -52,61 +52,69 @@ public static class TestAppState
         }
     }
 
-    static TextureRef? Target(string key)
+    static TextureRef Target(string key)
     {
-        var rt = Gfx.UseTexture(key, 4, 4, Gfx.PixelFormat.Rgba8, null, 1,
-            new TextureOpts { Target = true, Filter = Gfx.Filter.Nearest });
-        Check.That(rt != null, "UseTexture failed");
+        var rt = Gfx.UseTextureEmpty(key, 4, 4, GfxPixelFormat.Rgba8,
+            new TextureOptions { Target = true, Filter = GfxFilter.Nearest });
         return rt;
     }
 
-    static void Read(Readback rb, TextureRef rt, int[] red, int[] green)
+    void Read(string rb, TextureRef rt, List<int> red, List<int> green)
     {
-        Gfx.ReadTexture(rb, rt, frame, out var st, out var bytes, out _, out _, out _, out _, out var id, out _, out var err);
+        _ = Gfx.RequestRead(rb, rt, frame);
+        var readOrNull = Gfx.TakeRead(rb);
         if (frame < 2) return;
-        Check.That(st == Gfx.ReadbackStatus.Ready, $"frame {frame}: got {st} {err}, want Ready");
-        if (st != Gfx.ReadbackStatus.Ready) return;
-        red[id] = bytes!.Get(0);
-        green[id] = bytes.Get(1);
+        Check.That(readOrNull != null, $"frame {frame}: got {(readOrNull != null ? "Ready" : "Processing")}, want Ready");
+        if (readOrNull is not { } read) return;
+        red[read.Id] = read.Pixels.At(0);
+        green[read.Id] = read.Pixels.At(1);
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        Check.Frame();
+        if (Check.Over()) return;
         var rtA = Target("a");
         var rtB = Target("b");
-        if (rtA == null || rtB == null) return;
-        const string module = ".lub/all.tcsb";
+        var module = ".lub/all.tcsb";
         var a = App.Use("a", module, "TestAppStateChild");
         var b = App.Use("b", module, "TestAppStateChild");
         if (frame == 0)
         {
-            Check.That(!App.Load(a, 0, out var empty), "Load from an empty slot must fail");
-            Check.That(empty != null && empty.Contains("slot 0 is empty"), $"empty slot: got {empty}");
+            var emptyOrNull = App.Load(a, 0);
+            Check.That(emptyOrNull != null, "Load from an empty slot must fail");
+            Check.That(emptyOrNull is { } empty && empty.Contains("slot 0 is empty"), $"empty slot: got {emptyOrNull ?? ""}");
         }
         if (frame == loadAt)
         {
             // b has not Stepped yet. Loading opens the module
-            Check.That(App.Save(a, 0, out var e1), $"Save: {e1}");
-            Check.That(App.Load(b, 0, out var e2), $"Load into another app: {e2}");
+            var e1 = App.Save(a, 0);
+            Check.That(e1 == null, $"Save: {e1 ?? ""}");
+            var e2 = App.Load(b, 0);
+            Check.That(e2 == null, $"Load into another app: {e2 ?? ""}");
         }
         if (frame == saveAt)
-            Check.That(App.Save(a, 1, out var e3), $"Save: {e3}");
+            {
+                var e3 = App.Save(a, 1);
+                Check.That(e3 == null, $"Save: {e3 ?? ""}");
+            }
         if (frame == rewindAt)
         {
-            Check.That(App.Load(a, 1, out var e4), $"Load into the same app: {e4}");
-            Check.That(App.Load(b, 1, out var e5), $"Load: {e5}");
+            var e4 = App.Load(a, 1);
+            Check.That(e4 == null, $"Load into the same app: {e4 ?? ""}");
+            var e5 = App.Load(b, 1);
+            Check.That(e5 == null, $"Load: {e5 ?? ""}");
             App.Drop(1);
-            Check.That(!App.Load(a, 1, out var dropped), "Load from a dropped slot must fail");
-            Check.That(dropped != null && dropped.Contains("slot 1 is empty"), $"dropped slot: got {dropped}");
+            var droppedOrNull = App.Load(a, 1);
+            Check.That(droppedOrNull != null, "Load from a dropped slot must fail");
+            Check.That(droppedOrNull is { } dropped && dropped.Contains("slot 1 is empty"), $"dropped slot: got {droppedOrNull ?? ""}");
         }
-        Check.That(App.Step(a, rtA, dt), $"frame {frame}: Step a failed");
+        Check.That(App.Step(a, rtA, dt, new StepInput { }), $"frame {frame}: Step a failed");
         if (frame >= loadAt)
-            Check.That(App.Step(b, rtB, dt), $"frame {frame}: Step b failed");
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
+            Check.That(App.Step(b, rtB, dt, new StepInput { }), $"frame {frame}: Step b failed");
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
-        Read(rbA!, rtA, redA, greenA);
-        Read(rbB!, rtB, redB, greenB);
+        Read("app_state_a", rtA, redA, greenA);
+        Read("app_state_b", rtB, redB, greenB);
         frame++;
         if (frame < frames) return;
         // The read-back of the last 2 frames has not arrived yet
@@ -130,11 +138,9 @@ public static class TestAppState
                 $"frame {k}: a drew {redA[k]},{greenA[k]}, frame {from} drew {redA[from]},{greenA[from]}");
         }
         // Colors differ per frame (if all colors were the same, the comparison above would check nothing)
-        var distinct = new HashSet<int>();
+        HashSet<int> distinct = [];
         for (var k = 0; k < rewindAt; k++) distinct.Add(redA[k]);
         Check.That(distinct.Count >= 6, $"only {distinct.Count} distinct colors");
         Check.Pass();
     }
-
-    public static ErrorAction OnError(string message) { return Check.OnError(message); }
 }

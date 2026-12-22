@@ -607,7 +607,7 @@ static bool load(TcsHeap *heap, Loader *loader) {
     return false;
   }
   memcpy(&fingerprint, get(loader, sizeof fingerprint), sizeof fingerprint);
-  if (fingerprint != heap->fingerprint) {
+  if (fingerprint != loader->heap->fingerprint) {
     tcs_because(heap, "a program with other types or other statics has saved "
                       "this state");
     return false;
@@ -621,21 +621,39 @@ static bool load(TcsHeap *heap, Loader *loader) {
   return true;
 }
 
+// What was worked out about the program goes along, and comes back when the
+// heap does not.
+static void move_forms(TcsHeap *from, TcsHeap *into) {
+  if (from->program != into->program || into->forms)
+    return;
+  into->forms = from->forms;
+  into->fingerprint = from->fingerprint;
+  from->forms = NULL;
+}
+
+TcsHeap *tcs_load_aside(TcsHeap *heap, const TcsProgram *program,
+                        const uint8_t *bytes, size_t size) {
+  tcs_because(heap, "out of memory");
+  Loader loader = {.at = bytes, .end = bytes + size};
+  loader.heap = tcs_heap_aside(program);
+  if (!loader.heap)
+    return NULL;
+  move_forms(heap, loader.heap);
+  loader.forms = prepared(loader.heap);
+  bool is_good = loader.forms && load(heap, &loader);
+  free(loader.things);
+  if (is_good)
+    return loader.heap;
+  move_forms(loader.heap, heap);
+  tcs_heap_free(loader.heap);
+  return NULL;
+}
+
 bool tcs_load(TcsHeap *heap, const uint8_t *bytes, size_t size) {
   if (!is_idle(heap, "loaded"))
     return false;
-  tcs_because(heap, "out of memory");
-  Loader loader = {.at = bytes, .end = bytes + size, .forms = prepared(heap)};
-  loader.heap = tcs_heap_aside(heap->program);
-  if (!loader.heap || !loader.forms) {
-    tcs_heap_free(loader.heap);
-    return false;
-  }
-  bool is_good = load(heap, &loader);
-  free(loader.things);
-  if (is_good)
-    tcs_heap_replace(heap, loader.heap);
-  else
-    tcs_heap_free(loader.heap);
-  return is_good;
+  TcsHeap *from = tcs_load_aside(heap, heap->program, bytes, size);
+  if (from)
+    tcs_heap_replace(heap, from);
+  return from != NULL;
 }

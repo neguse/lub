@@ -1,26 +1,26 @@
 // Ui.Render draws using the UI shader of the runtime.
 // On the export backend, that shader is also compiled for the export target (the export tests of tests/lub-test check this).
-using System;
 using Lub;
 
-public static class TestUiRender
+class TestUiRender : IGame
 {
-    static int frames;
+    int frames = 0;
 
-    // lub export draws 1 frame and records the shaders and files used
-    public static void OnExport() { OnFrame(0); }
-
-    public static void OnFrame(float dt)
+    public void Init()
     {
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
+    }
+
+    public void Frame(float dt)
+    {
+        if (Check.Over()) return;
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         if (Ui.BeginWindow("ui"))
             Ui.Text("hello");
         Ui.EndWindow();
         Ui.Render();
         Gfx.EndPass();
-        if (++frames >= 3)
+        frames++;
+        if (frames >= 3)
             Check.Pass();
     }
-
-    public static ErrorAction OnError(string message) { return Check.OnError(message); }
 }

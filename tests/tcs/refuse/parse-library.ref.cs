@@ -33,7 +33,7 @@ class C { }
 class E { }
 [Initial] //
 enum G { [Initial] H, I } //! the only attribute is [Initial] //! can not stand here
-[Initial] record struct J(int K); //! the only attribute is [Initial]
+[Initial] union J(int, string); //! the only attribute is [Initial]
 interface L { [Initial] void M(); } //! can not stand here
 //---- where
 static class A

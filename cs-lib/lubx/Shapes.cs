@@ -1,6 +1,7 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
+using TinySystem;
 
 /// 形を、三角形の頂点の列にして dst の後ろに足す。
 /// 1 つの頂点は Stride 個の float で、shader の次の struct と同じ並び。`Gfx.UseBuffer` か `Gfx.FrameData` でそのまま渡せる。

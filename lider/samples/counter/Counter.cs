@@ -1,97 +1,89 @@
-// A small game for running with lider layered on top.
-// Counts up every frame and moves a square left and right.
-// If you edit and save this file in lider, the count does not rewind and only the motion changes.
-// In XR, the same picture is drawn to a texture and put on a board 2 m in front of the eyes.
-using System;
-using System.Collections.Generic;
+// A small game to run behind lider: a square moves from side to side, and a row of marks counts the frames.
+// Change Speed and save. The square moves on from where it is, and the count does not start again.
+// In XR the same picture is on a board, 2 m in front of the eyes.
 using Lub;
 using Lubx;
 
-public static class Counter
+class Counter : IGame
 {
-    public static int Frames;
-    static float t;
-    static SpriteBatch? batch;
-    static readonly XrAnchor anchor = new XrAnchor();
-    static readonly float[] eyeVp = new float[16];
-    static readonly float[] background = new float[] { 0.08f, 0.1f, 0.16f, 1 };
+    // The picture has this size, however large the window is
+    const int Width = 1280;
+    const int Height = 720;
 
-    const string ScreenVs = "struct Uniforms { float4x4 mvp; };\n"
-        + "ConstantBuffer<Uniforms> u;\n"
-        + "struct VSOut { float2 uv : TEXCOORD0; float4 pos : SV_Position; };\n"
-        + "[shader(\"vertex\")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {\n"
-        + "  float2 c = float2(float(vid & 1), float(vid >> 1));\n"
-        + "  VSOut o;\n"
-        + "  o.pos = mul(u.mvp, float4(c.x - 0.5, 0.5 - c.y, 0.0, 1.0));\n"
-        + "  o.uv = c;\n"
-        + "  return o;\n"
-        + "}\n";
-    const string ScreenFs = "LUB_TEXTURE2D(screen);\n"
-        + "struct FSIn { float2 uv : TEXCOORD0; };\n"
-        + "[shader(\"fragment\")] float4 fs_main(FSIn i) : SV_Target { return LUB_SAMPLE(screen, i.uv); }\n";
+    static readonly Color Background = new Color(0.08f, 0.1f, 0.16f);
 
-    public static void OnInit()
+    const string BoardVs = """
+        struct Uniforms { float4x4 mvp; };
+        ConstantBuffer<Uniforms> u;
+        struct VSOut { float2 uv : TEXCOORD0; float4 pos : SV_Position; };
+        [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
+          float2 c = float2(float(vid & 1), float(vid >> 1));
+          VSOut o;
+          o.pos = mul(u.mvp, float4(c.x - 0.5, 0.5 - c.y, 0.0, 1.0));
+          o.uv = c;
+          return o;
+        }
+        """;
+
+    const string BoardFs = """
+        LUB_TEXTURE2D(screen);
+        struct FSIn { float2 uv : TEXCOORD0; };
+        [shader("fragment")] float4 fs_main(FSIn i) : SV_Target { return LUB_SAMPLE(screen, i.uv); }
+        """;
+
+    int frames = 0;
+    float time = 0;
+    SpriteBatch batch = new SpriteBatch { Key = "counter", LogicalW = Width, LogicalH = Height };
+    XrAnchor anchor = new XrAnchor { };
+
+    static float Speed() => 1;
+
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 1280, Height = 720 });
+        App.Config(new ConfigOptions { Width = Width, Height = Height });
     }
 
-    public static float Speed()
+    public void Frame(float dt)
     {
-        return 1.0f;
-    }
+        frames++;
+        time += dt * Speed();
 
-    public static void OnFrame(float dt)
-    {
-        Frames++;
-        t += dt * Speed();
-        // During XR there is no main_tex, so it draws to a texture in place of the screen
-        var xr = Xr.Active();
-        var target = xr
-            ? Gfx.UseTexture("counter_screen", 1280, 720, Gfx.PixelFormat.Rgba8, null, 1,
-                new TextureOpts { Filter = Gfx.Filter.Linear, Wrap = Gfx.Wrap.Clamp, Target = true })
-            : Gfx.MainTex;
-        if (target == null)
+        if (!Xr.Active())
+        {
+            DrawPicture(Gfx.MainTex);
             return;
-        var w = 1280;
-        var h = 720;
-        if (!xr)
-            Gfx.Size(out w, out h);
-        batch ??= new SpriteBatch("counter", w, h);
-        Gfx.BeginPass(new PassOpts { Target = target, ClearColor = background });
+        }
+        // XR has no screen to draw on
+        var screen = Assets.RenderTarget("counter_screen", Width, Height, GfxPixelFormat.Rgba8);
+        DrawPicture(screen);
+        DrawBoard(screen);
+    }
+
+    void DrawPicture(TextureRef target)
+    {
+        Gfx.BeginPass(new PassOptions { Target = target, ClearColor = Background });
         batch.Begin();
-        var x = w * 0.5f + (float)Math.Sin(t) * w * 0.35f;
-        batch.Rect(x - 40, h * 0.5f - 40, 80, 80, Color.Rgb(0.95f, 0.75f, 0.2f));
-        for (var i = 0; i < Frames % 120; i++)
-            batch.Rect(20 + i * 6, h - 30, 4, 12, Color.Rgb(0.4f, 0.8f, 0.5f));
+        var x = Width * 0.5f + Math.Sin(time) * Width * 0.35f;
+        batch.Rect(x - 40, Height * 0.5f - 40, 80, 80, new Color(0.95f, 0.75f, 0.2f));
+        for (var i = 0; i < frames % 120; i++) batch.Rect(20 + i * 6, Height - 30, 4, 12, new Color(0.4f, 0.8f, 0.5f));
         batch.Flush();
         Gfx.EndPass();
-        if (xr)
-            DrawInXr(target);
     }
 
-    static void DrawInXr(TextureRef screen)
+    void DrawBoard(TextureRef screen)
     {
-        var left = Xr.View(0, 0.05f, 100);
-        var right = Xr.View(1, 0.05f, 100);
-        var sh = Gfx.UseShader("counter_screen_quad", ScreenVs, ScreenFs, 1);
-        if (left == null || right == null || sh == null)
-            return;
-        if (!anchor.IsSet())
-            anchor.Recenter(left, right);
-        // In the reference space, -z is forward, as in OpenXR. The board is 1.6 m x 0.9 m
-        var model = Mat4.Translate(new Vec3(0, 0, -2)) * Mat4.Scale(new Vec3(1.6f, 0.9f, 1));
-        foreach (var view in new[] { left, right })
+        var shader = Gfx.UseShader("counter_screen_quad", BoardVs, BoardFs, 1);
+        if (Xr.View(XrEye.Left, 0.05f, 100) is not { } left || Xr.View(XrEye.Right, 0.05f, 100) is not { } right) return;
+        if (!anchor.IsSet()) anchor.Recenter(left, right);
+
+        // 1.6 m wide. In front is -z here, as in OpenXR.
+        var board = Mat4.Translate(new Vec3(0, 0, -2)) * Mat4.Scale(new Vec3(1.6f, 0.9f, 1));
+        List<XrView> eyes = [left, right];
+        foreach (var eye in eyes)
         {
-            anchor.ViewProjection(view, eyeVp);
-            var values = new List<float>();
-            foreach (var v in eyeVp)
-                values.Add(v);
-            var vp = Mat4.FromList(values, 0);
-            Gfx.BeginPass(new PassOpts { Target = view.Target, ClearColor = background });
-            var bindings = new Bindings();
-            bindings.Set("screen", screen);
-            bindings.Set("mvp", vp * model);
-            Gfx.Draw(4, bindings, new DrawOpts { Shader = sh, Primitive = Gfx.Primitive.TriangleStrip, Cull = Gfx.Cull.None, Depth = false });
+            Gfx.BeginPass(new PassOptions { Target = eye.Target, ClearColor = Background });
+            Gfx.Draw(shader, 4, [new Binding("screen", screen), new Binding("mvp", anchor.ViewProjection(eye) * board)],
+                new DrawOptions { Primitive = GfxPrimitive.TriangleStrip, Cull = GfxCull.None, Depth = false });
             Gfx.EndPass();
         }
     }

@@ -15,3 +15,12 @@ namespace Sound;
 
 interface IVoice { void Play(); }
 static class Voices { public static T Same<T>(T voice) where T : IVoice => voice; } //! where
+//---- a using in front of the namespace of a library
+using TinySystem;
+namespace Sound; //! in front of the usings
+
+static class Voices { public static List<int> Of() => []; }
+//---- a library names what it uses, TinySystem too
+namespace Sound;
+
+static class Voices { public static List<int> Of() => []; } //! there is no type List

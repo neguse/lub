@@ -194,7 +194,7 @@ static class Calls
             return arguments.Any(argument => argument.IsWrong()) ? Operands.Fail(at) : body.Fail(at, $"there is no {callee.Name} for {arguments.Select(argument => Describe(body, argument)).Join(" and ")}");
         var method = body.Declarations.Methods[number.Number];
         if (body.Purpose == Purpose.Initial && !method.IsForInitial)
-            return body.Fail(at, $"an initial value does not call {callee.Name}; only new, [ ], calculations and Lists.Repeat, Grid<T>.Make and Math stand here");
+            return body.Fail(at, $"an initial value does not call {callee.Name}; here stand new, [ ], calculations and the functions of the library that are marked [Initial]");
 
         var filled = SlotsOf(method).Select(slot => slot with { Type = body.Table().Fill(slot.Type, types) });
         List<Placed> placed = [];
@@ -364,6 +364,7 @@ record struct Levels(FileNames From)
     {
         var own = From.Namespace;
         var used = From.Uses.Where(use => use != own);
+        if (From.IsClosed()) return [[own], used];
         return own == "" ? [[""], used] : [[own], [""], used];
     }
 }

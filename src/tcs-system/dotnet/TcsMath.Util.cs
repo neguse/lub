@@ -1,7 +1,7 @@
+namespace TinySystem;
+
 using System;
 using System.Numerics;
-
-namespace TinySystem;
 
 // The same steps as in src/tcs-runtime/math, so the results are the same to the last bit.
 // The arithmetic of .NET is that of IEEE 754, and its compiler does not fuse a multiplication with an addition.

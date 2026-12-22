@@ -1,12 +1,12 @@
 // Not TinyC#: on .NET this file stands for what the compiler writes out itself, and for the names that the language knows.
 global using TinySystem;
 
+namespace TinySystem;
+
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-
-namespace TinySystem;
 
 // The only way to stop for a bug: throw new Exception(text). Nothing in TinyC# can catch it; the engine gets the text.
 sealed class Exception(string message) : System.Exception(message);

@@ -82,6 +82,7 @@ typedef struct Function {
   uint32_t frame_size;
   uint32_t taken; // how far the parameters go that a caller puts into the frame
   bool is_lambda;
+  uint8_t change;          // of vm_run_program
   struct Body *body;       // what is written into others, once somebody asks
   struct Written *written; // what `code` is a part of
 } Function;
@@ -200,7 +201,7 @@ typedef struct External {
 // The types as they lie in memory. Two programs have the same ones when nothing
 // alive can be of a type that another Patch in between has changed: then the
 // state of one is a state of the other. More types may come behind the last
-// one, or in the place of one that is gone.
+// one.
 typedef struct Types {
   int32_t uses; // programs
   Arena arena;
@@ -423,7 +424,8 @@ void read_instruction(Reader *reader, Instruction *into, Numbers *lists);
 typedef struct Vm Vm;
 
 // Runs `now` from the next call on. What was made of functions that are the
-// same in it stays. False without memory; then nothing has changed.
+// same in it stays. False without memory; then nothing has changed. It can
+// always go back to the program that ran before.
 bool vm_run_program(Vm *vm, const Program *now);
 // Writes the function, which has been laid out. False when it is not one, or
 // without memory; then `why` says so.
@@ -448,6 +450,9 @@ typedef struct Checker {
 bool vm_begin_check(Checker *checker, const Program *program);
 // `what` has this initial value. False when it is none; then `why` says so.
 bool vm_check(Checker *checker, int32_t function, const char *what, char *why);
+// What it has looked at are the functions that made the constants, `all` of
+// them or some besides those that the Vm knows of.
+void vm_keep_makers(Vm *vm, Checker *checker, bool all);
 void vm_end_check(Checker *checker);
 
 // ---- Running
@@ -486,7 +491,11 @@ struct Vm {
   // class: [the interface's first_method + method]
   Function ***methods;
   Function **no_methods; // the row of a class whose methods nobody called
-  int32_t method_types;
+  int32_t method_types, method_space; // how many rows, and how long
+  // The functions that made the constants. As long as they are the same, the
+  // constants are.
+  bool *makes_constants;
+  int32_t makes_count;
   struct Writer *writer;
   // Each text that stands in the code, once. The state may hold it for longer
   // than there is code that names it.
@@ -587,13 +596,11 @@ void vm_end_watch(Vm *vm);
 typedef enum EntryKind {
   TO,      // of a name its number, of a case its place
   INSTEAD, // the name is gone, and the value becomes this one
-  GONE,    // the case is gone. The nearest place outwards that has an initial
-           // value gets it again
+  GONE,    // the case is gone, and with it every value of it
   FROM,    // what this part or field of the old type holds
-  FILL,    // what stands behind the `=` of the part
-  AS_MADE, // the initial value that the Maker sets
-  LOST,    // there is nothing to go on with
-  REFUSED  // `number` is a class whose objects can not stand here any more
+  INITIAL, // its initial value: of a part what the function `number` gives, of
+           // a field what the Maker sets. `why` when it had a value before
+  LOST     // it has nothing to go on with
 } EntryKind;
 
 typedef struct Entry {
@@ -602,35 +609,54 @@ typedef struct Entry {
   const char *why;
 } Entry;
 
+// A class whose objects can not stand in a place for an interface any more.
+typedef struct Refusal {
+  int32_t class;
+  const char *why;
+} Refusal;
+
 // What becomes of the values of an old type.
 typedef struct TypePlan {
-  const TcsType *type; // the new one. NULL when it is lost, and `why` says why
+  const TcsType *type; // the new one. NULL when a value of it can not go on;
+                       // then `why` says why
   const char *why;
-  Entry *entries; // of an enum and a union by the old ones, of a value and a
-                  // class by the new ones, of an interface what it refuses
+  const char *gone; // of a class or a value of the library: why all of them are
+  Entry *entries;   // of an enum and a union by the old ones, of a value and a
+                    // class by the new ones
   int32_t entry_count;
-  int32_t rehash; // of a class: a function, or -1
-  bool is_copy;   // the new value has the same bytes, and no pointer in it
+  Refusal *refusals; // of an interface
+  int32_t refusal_count;
+  int32_t rehash; // of a class: the function that puts its keys in order when
+                  // their hash can be another one, or -1
+  bool is_same;   // whoever looks at the value finds the same as before
+  bool is_copy;   // it has the same bytes too, and no pointer in it
+  bool is_library;
 } TypePlan;
+
+typedef struct StaticPlan {
+  int32_t from;     // the old one, or -1 when it is new
+  const char *why;  // it gets its initial value again. NULL: it goes on, unless
+                    // its initial value reads a constant that has changed
+  bool is_constant; // readonly and data: it is no state
+  bool is_made;     // a constant that is made anew
+} StaticPlan;
 
 // Made from the two programs alone, before anyone looks at the state.
 typedef struct Plan {
   Arena arena;
   const Program *was, *now;
-  int32_t *type_to; // for each old type the new one, or -1
-  int32_t *statics; // for each new one the old one that it goes on with, or -1:
-                    // it gets its initial value
+  StaticPlan *statics; // for each new one
+  bool has_changes;    // some statics do not go on, or may not
+  // Only when the programs do not have the same types.
+  int32_t *type_to; // for each old type the new one of that name, or -1
   TypePlan *types;  // for each old one
-  const char **notes;
-  int32_t note_count, note_space;
-  bool can_go;     // a value can be gone
-  bool can_rehash; // an object has to be put in order
+  bool can_go;      // there are values that have nowhere to go
 } Plan;
 
-// The statics alone, for programs with the same types.
-bool vm_plan_statics(Plan *plan, const Program *was, const Program *now,
-                     char *why);
-bool vm_plan(Plan *plan, const Program *was, const Program *now, char *why);
+// `renews` when any constant may have another value now, and not only those
+// that are written in another way. False without memory.
+bool vm_make_plan(Plan *plan, const Program *was, const Program *now,
+                  bool renews);
 
 bool vm_attach(TcsHeap *heap);
 void vm_detach(TcsHeap *heap);

@@ -1,9 +1,10 @@
 // Not TinyC#: on .NET this file stands for the strings that the tcs runtime has in C.
+
+namespace TinySystem;
+
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
-
-namespace TinySystem;
 
 static partial class Texts
 {

@@ -2,10 +2,6 @@
 // Where a run writes (--state-dir, LubHostOpts.state_dir). With one, each
 // writer of lub puts what it writes for the run under it, so that runs of the
 // same game at once share nothing:
-//   <dir>/build/<project dir name>-<8 hex>/  the build of a project
-//       (<Entry>.tcsb; without a state directory, the project's .lub/). The
-//       hex is a hash of the project's directory, so two projects with the
-//       same name do not meet
 //   <dir>/save/<name>/   save/<name>/ of the game (without one, the user's data
 //       directory)
 //   <dir>/appdata/<app>/   the AppData mounts the project declares

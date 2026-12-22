@@ -1,9 +1,11 @@
 // What the functions in Lub.g.cs need: the shared library, the memory of one call, and the way back of texts and lists.
+
+namespace Lub;
+
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
-
-namespace Lub;
+using TinySystem;
 
 static unsafe partial class LubNative
 {
