@@ -16,7 +16,8 @@ extern "C" {
 #endif
 
 // ---- Values
-//
+
+// clang-format off
 //   bool                         bool
 //   byte                         uint8_t
 //   int, an enum                 int32_t
@@ -25,15 +26,14 @@ extern "C" {
 //   string                       TcsString *, never NULL
 //   a class, an interface        a pointer to the object, never NULL
 //   List<T>                      TcsList *, never NULL
-//   Func<...>                    TcsFunc *, NULL only where the declaration
-//   says Func<...>? a record struct, a tuple     a struct with one member for
-//   each part, in their order; without parts it holds one unused byte T? where
-//   T is a pointer      the pointer, NULL for null T? of anything else struct {
-//   int32_t has; T value; } a union                      struct { int32_t
-//   which; union { one member for each case } of; }; a boxed case is a pointer
-//   to its value
+//   Func<...>                    TcsFunc *, NULL only where the declaration says Func<...>?
+//   a record struct, a tuple     a struct with one member for each part, in their order; without parts it holds one unused byte
+//   T? where T is a pointer      the pointer, NULL for null
+//   T? of anything else          struct { int32_t has; T value; }
+//   a union                      struct { int32_t which; union { one member for each case } of; }; a boxed case is a pointer to its value
 //
 // An object is a struct with one member for each field, in their order.
+// clang-format on
 
 typedef struct TcsString {
   int32_t count;
