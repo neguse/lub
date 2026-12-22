@@ -83,7 +83,7 @@ class BodyReader
         var local = Add(name.Text, type, rule);
         if (name.Text == "_" || name.Text == "") return local;
         if (Scopes.Declare(name.Text, local) is { } why) Wrong(name.At, why);
-        else if (Where().Variables.Any(variable => Show(variable) == name.Text)) Wrong(name.At, $"{name.Text} is one of the types to fill in");
+        else if (Where().Variables.Any(variable => Show(variable) == name.Text)) Wrong(name.At, $"{name.Text} is a type parameter");
         return local;
     }
 

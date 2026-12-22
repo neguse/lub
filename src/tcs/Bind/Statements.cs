@@ -37,7 +37,7 @@ static class Statements
             case LocalSyntax x: return ReadLocal(body, at, x);
             case DeconstructSyntax x: return ReadDeconstruct(body, at, x);
             case AssignSyntax x: return Assignments.Read(body, at, x);
-            case CallSyntax x: return ReadCall(body, at, x.Call);
+            case CallSyntax x: return ReadCall(body, at, x.Call, "write _ = in front to throw it away");
             case DiscardSyntax x: return Conversions.Settle(body, Expressions.Read(body, x.Value)) is { } value ? [Writer.Make(at, new Evaluate(value.Code))] : [];
             case IfSyntax x: return ReadIf(body, at, x);
             case SwitchSyntax x: return ReadSwitch(body, at, x);
@@ -53,11 +53,11 @@ static class Statements
     }
 
     // A call that gives nothing, as a statement. One that gives something says so.
-    public static List<Statement> ReadCall(BodyReader body, Place at, ExpressionSyntax syntax)
+    public static List<Statement> ReadCall(BodyReader body, Place at, ExpressionSyntax syntax, string help)
     {
         var operand = Expressions.Read(body, syntax);
         if (operand.Form is NoResult none) return none.Does.Select(statement => statement with { At = at });
-        if (operand.Form is not Failed) body.Wrong(at, "the result is not used; write _ = in front to throw it away");
+        if (operand.Form is not Failed) body.Wrong(at, $"the result is not used; {help}");
         return [];
     }
 
@@ -225,6 +225,11 @@ static class Statements
     {
         if (body.Table().InList(type) is { } item) return item;
         if (type == TypeTable.Unknown) return type;
+        if (body.Table().InMaybe(type) is { } inside)
+        {
+            body.Wrong(at, Lookup.WhyMaybe(body, inside));
+            return TypeTable.Unknown;
+        }
         var hint = body.Contents.ContainerOf(type) switch
         {
             ContainerKind.Dictionary => "; write .Pairs() behind it",

@@ -191,7 +191,7 @@ static class Conversions
         return null;
     }
 
-    static string WhyNoType(OperandForm form) => form switch
+    public static string WhyNoType(OperandForm form) => form switch
     {
         NoResult x => $"{x.Name} gives nothing",
         NullOperand => "null has no type by itself; write the type in front",

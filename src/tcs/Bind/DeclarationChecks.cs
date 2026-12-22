@@ -36,7 +36,7 @@ class DeclarationChecks
                 var name = method.Name.Text;
                 if (members.ByName.GetOrNull(name) is not { } member || member is not MethodMember own)
                 {
-                    Wrong(at, $"{declared.Name} has no {name}, which {table.Show(one)} asks for");
+                    Wrong(at, $"{declared.Name} has no method {name}, which {table.Show(one)} asks for");
                     continue;
                 }
                 var there = Declarations.Methods[own.Methods[0].Number];

@@ -86,7 +86,7 @@ class DeclarationReader
 
     void ReadClass(TypeNumber type, ClassDeclaration d, TypeMembers members, TypeReader reader)
     {
-        if (d.IsStatic && d.Heading.Parameters.Count > 0) Wrong(d.Heading.Parameters[0].Name.At, "a static class has no types to fill in; give them to its methods");
+        if (d.IsStatic && d.Heading.Parameters.Count > 0) Wrong(d.Heading.Parameters[0].Name.At, "a static class has no type parameters; its methods have them");
         List<TypeId> interfaces = [];
         foreach (var syntax in d.Interfaces)
         {
@@ -218,7 +218,7 @@ class DeclarationReader
         List<MethodNumber> methods = [];
         foreach (var signature in d.Methods)
         {
-            if (signature.TypeParameters.Count > 0) Wrong(signature.TypeParameters[0].Name.At, "a method of an interface has no types to fill in");
+            if (signature.TypeParameters.Count > 0) Wrong(signature.TypeParameters[0].Name.At, "a method of an interface has no type parameters");
             foreach (var parameter in signature.Parameters)
                 if (parameter.Default is { } value) Wrong(value.At, "a method of an interface has no values for what is left out");
             methods.Add(Add(type, signature, MethodKind.Instance, Access.Public, new NoBody(), members, reader));
@@ -241,7 +241,7 @@ class DeclarationReader
 
     void AddStatic(TypeNumber type, FieldDeclaration field, TypeMembers members, TypeReader reader)
     {
-        if (members.Variables.Count > 0) Wrong(field.Name.At, "a type with types to fill in has no static fields and no consts; put them into a static class");
+        if (members.Variables.Count > 0) Wrong(field.Name.At, "a type with type parameters has no static fields and no consts; put them into a static class");
         var read = reader.Read(field.Type, TypeUse.Field);
         var known = read == TypeTable.Unknown || CanBeConst(read);
         if (field.Initial is not { } initial) return;
@@ -293,7 +293,7 @@ class DeclarationReader
         {
             var name = parameter.Name;
             if (parameters.Any(other => other.Name.Text == name.Text)) Wrong(name.At, $"there are two parameters {name.Text}");
-            if (signature.TypeParameters.Any(own => own.Name.Text == name.Text)) Wrong(name.At, $"{name.Text} is one of the types to fill in");
+            if (signature.TypeParameters.Any(own => own.Name.Text == name.Text)) Wrong(name.At, $"{name.Text} is a type parameter");
             parameters.Add(new Parameter(name, types.Read(parameter.Type, TypeUse.Parameter), DefaultOf(parameter)));
         }
         AskDefaults(signature.Parameters, "parameter");
@@ -392,7 +392,7 @@ class DeclarationReader
         var signature = declaration.Signature;
         var at = signature.Name.At;
         var count = signature.Parameters.Count;
-        if (signature.TypeParameters.Count > 0) Wrong(at, "an operator has no types to fill in");
+        if (signature.TypeParameters.Count > 0) Wrong(at, "an operator has no type parameters");
         if (signature.Parameters.FirstOrNull(parameter => parameter.Default != null) is { } left) Wrong(left.Name.At, "an operator takes both sides; no value stands for one");
         var method = MethodOf(type, signature, MethodKind.Operator, Access.Public, declaration.Body, members, reader);
         if (method.Result == Types.None) Wrong(at, "an operator gives a result");

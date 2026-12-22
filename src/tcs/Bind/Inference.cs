@@ -28,6 +28,11 @@ class Inference
         List<TypeId> types = [];
         foreach (var one in inference.Fixed)
             if (one is { } type) types.Add(type);
+        if (types.IndexOrNull(type => body.Table().Of(type) is Callable) is { } func)
+        {
+            body.Wrong(at, $"{body.Declarations.Table.Show(method.Variables[func])} would stand for a Func; a Func is only called and handed on as a Func");
+            return null;
+        }
         return types;
     }
 
@@ -78,6 +83,11 @@ class Inference
         for (var i = 0; i < Fixed.Count; i++)
             if (Fixed[i] == null && !isSaid)
             {
+                if (Bounds[i].Untyped is { } operand)
+                {
+                    Body.Wrong(operand.At, Conversions.WhyNoType(operand.Form));
+                    return null;
+                }
                 Body.Wrong(at, $"the arguments do not say which type {Body.Declarations.Table.Show(method.Variables[i])} is; write {method.Name.Text}<...>( )");
                 return null;
             }
@@ -99,14 +109,23 @@ class Inference
                     for (var i = 0; i < wanted.Types.Count; i++) FromOperand(tuple.Elements[i], wanted.Types[i]);
                 break;
             case ListOperand list:
-                if (Listing.ItemOf(Contents(), to) is not { } item) break;
+                if (Listing.ItemOf(Contents(), to) is not { } item)
+                {
+                    Miss(operand, to);
+                    break;
+                }
                 foreach (var part in list.Parts)
                     if (!part.IsSpread) FromOperand(part.Value, item);
                     else if (part.Value.Form is Typed spread && Table().InList(spread.Type) is { } from) Lower(from, item);
                 break;
             // They have no type by themselves, so they say nothing.
-            case NullOperand or CharacterOperand or ChoiceOperand or SwitchOperand or NoResult: break;
+            case NullOperand or CharacterOperand or ChoiceOperand or SwitchOperand or NoResult: Miss(operand, to); break;
         }
+    }
+
+    void Miss(Operand operand, TypeId to)
+    {
+        foreach (var number in In(to)) Bounds[number].Untyped = operand;
     }
 
     // Parameters speak of T's in the table of the declarations; all types here are in that of the body, which stands on it.
@@ -144,13 +163,7 @@ class Inference
                 if (Table().Of(from) is Tuple given && given.Types.Count == wanted.Types.Count)
                     for (var i = 0; i < given.Types.Count; i++) Lower(given.Types[i], wanted.Types[i]);
                 break;
-            case Declared:
-                Exact(from, to);
-                // A class says it through the one interface that it implements.
-                if (Contents().IsInterface(to) && Contents().InterfacesOf(from) is { } interfaces)
-                    foreach (var one in interfaces) Exact(one, to);
-                break;
-            case Callable: Exact(from, to); break;
+            case Declared or Callable: Exact(from, to); break;
             default: break;
         }
     }
@@ -308,6 +321,7 @@ class Bounds
     public List<TypeId> Exact = [];
     public List<TypeId> Lower = [];
     public bool IsLost = false;
+    public Operand? Untyped = null; // an argument that has no type by itself
 
     public bool HasAny() => IsLost || Exact.Count > 0 || Lower.Count > 0;
 }

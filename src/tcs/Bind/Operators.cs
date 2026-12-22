@@ -11,6 +11,8 @@ static class Operators
     public static Operand Binary(BodyReader body, Place at, BinaryOperator by, Operand left, Operand right)
     {
         if (left.Form is Failed || right.Form is Failed) return Operands.Fail(at);
+        if (IsText(left) && right.Form is CharacterOperand || IsText(right) && left.Form is CharacterOperand)
+            return body.Fail(at, "a character is a whole number here, no string; write it in \"\"");
         if (Folding.RelationOf(by) is { } relation)
         {
             if (relation == Relation.Equal || relation == Relation.Unequal) return Equality(body, at, relation == Relation.Equal, left, right);
@@ -26,6 +28,8 @@ static class Operators
             _ => Calculate(body, at, arithmetic, a, b, SignOf(by)),
         };
     }
+
+    static bool IsText(Operand operand) => operand.Form is Typed value && value.Type == Types.String;
 
     // 'a' is a number wherever one can stand.
     static Operand NumberOf(Operand operand) => operand.Form is CharacterOperand x ? Operands.Known(operand.At, Types.Int, x.Number) : operand;
@@ -250,7 +254,7 @@ static class Operators
         if (to == TypeTable.Unknown || Conversions.Settle(body, NumberOf(of)) is not { } value) return Operands.Fail(at);
         if (Numbers.KindOf(to) is not { } wanted) return body.Fail(at, $"only numbers are converted by a type in front, not to {body.Show(to)}");
         if (Numbers.KindOf(value.Type) is not { } given)
-            return body.Fail(at, body.Table().InMaybe(value.Type) is { } inside ? Lookup.WhyMaybe(body, inside) : $"{body.A(value.Type)} does not become {body.A(to)}");
+            return body.Fail(at, body.Table().InMaybe(value.Type) is { } inside ? Lookup.WhyMaybe(body, inside) : body.Contents.EnumOf(value.Type) != null ? "an enum has no numbers; a switch gives one for each name" : $"{body.A(value.Type)} does not become {body.A(to)}");
         if (value.Constant is not { } known) return Operands.Of(at, to, given == wanted ? value.Code : new Convert(given, wanted, value.Code));
         return Numbers.Fits(known, wanted) ? Operands.Known(at, to, Numbers.Change(known, wanted)) : body.Fail(at, $"this number does not fit into {body.A(to)}");
     }

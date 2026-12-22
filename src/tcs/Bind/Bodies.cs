@@ -49,7 +49,7 @@ static class Bodies
             case ExpressionSyntax value:
                 if (method.Result == Types.None)
                 {
-                    if (value.Form is InvocationSyntax) return Statements.ReadCall(body, value.At, value);
+                    if (value.Form is InvocationSyntax) return Statements.ReadCall(body, value.At, value, "write the method with { } and _ = in front of the call");
                     body.Wrong(value.At, "a method that gives nothing has a call behind its =>");
                     return [];
                 }
