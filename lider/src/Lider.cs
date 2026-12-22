@@ -38,6 +38,9 @@ class Lider : IGame
     public CodePanels Panels = new CodePanels { };
     public Titles Titles = new Titles { };
     public Picks Picks = new Picks { };
+    public OnScreenKeyboard Keyboard = new OnScreenKeyboard { };
+    public Palette Palette = new Palette { };
+    HintPanel Hints = new HintPanel { };
     public Arrangements Arrangements = new Arrangements { };
     SavedStates States = new SavedStates { };
     KeyFile Keys = new KeyFile { };
@@ -57,35 +60,13 @@ class Lider : IGame
     bool leftGrip = false;
     float stepWait = 0;
     CylinderPoint? pointer = null;
-    // On-screen keyboard (toggled with the command keyboard:toggle and the left hand's Y). Its content is the Osk window, first shown on the screen low in front (desk)
-    public Osk Keyboard = new Osk { };
-    OskView oskView = new OskView { };
-    public Window KeyboardWindow = new Window { Content = new GameView { } };
-    // Surface low in front where the on-screen keyboard goes (placed in the world)
-    Screen desk = new Screen
-    {
-        Name = "desk",
-        Anchor = ScreenAnchor.World,
-        Position = new Vec3(0, -0.3f, 1.1f),
-        Size = new Vec2(1.4f, 0.42f),
-        Layout = new Stack { AlignX = 0 },
-    };
-    // Scale of the on-screen keyboard (1 means the same pixel size as panel body text)
-    const float OskScale = 0.75f;
     bool oskButton = false;
     // Opacity of what lider draws (moves toward GameOpacity while focus is on the game)
     public float Opacity = 1;
     const float GameOpacity = 0.35f;
     bool inspectButton = false;
-    // Hints for the operations that currently apply to the pointed-at thing
-    HintCard hintCard = new HintCard { };
-    // Hint window and the screen it goes on (a flat screen fixed to the view; stacked in the bottom right corner)
-    public Window HintWindow = new Window { Content = new GameView { } };
-    Screen hud = new Screen { Name = "hud", Position = new Vec3(0, 0, Space.R), Fills = true, Layout = new Stack { } };
     // Search for files and declarations (Ctrl+P). Angle on the cylinder where the board goes, and the height of its top edge
     public Search Search = new Search { };
-    SearchView searchView = new SearchView { };
-    public AssetView AssetBoard = new AssetView { };
     // Current values shown on field declaration lines
     public FieldValues Fields = new FieldValues { };
     // Per-line load (shown in the panel's line column or tag, and in the load list on the inspector board)
@@ -94,10 +75,6 @@ class Lider : IGame
     int fieldFrames = 0;
     // Interval for reloading declarations
     const int ScanFrames = 15;
-    // Search and asset windows and the screen they go on (a flat screen fixed to the view; stacked downward from the middle of the top edge)
-    public Window SearchWindow = new Window { Content = new GameView { } };
-    Window assetWindow = new Window { Content = new GameView { } };
-    Screen palette = new Screen { Name = "palette", Position = new Vec3(0, 0, Space.R), Fills = true, Layout = new Stack { AlignX = 0, FromTop = true } };
 
     public void Init()
     {
@@ -115,12 +92,9 @@ class Lider : IGame
         Game.Project = Options.Game != "" ? Paths.Normalize(Options.Game) : "";
         Pictures.Init(Stage, Game);
         Inspector.Init();
-        KeyboardWindow.Content = Keyboard;
-        HintWindow.Content = new Hints { Card = hintCard };
-        SearchWindow.Content = Search;
-        assetWindow.Content = new Asset { View = AssetBoard };
-        Search.Window = SearchWindow;
-        hud.Windows.Add(HintWindow);
+        Keyboard.Init();
+        Palette.Init(Search);
+        Hints.Init();
         Slide.Area = Options.Area;
         // Show the difference between the text and the running version inside the panel (inline) from the start (can be switched with the command code:diff-side)
         if (Options.InlineDiff)
@@ -134,7 +108,7 @@ class Lider : IGame
         // The columns and lines of the editor are those of the characters that lider draws
         work.Editor.Metrics.CellW = Fonts.Plain().CellW;
         work.Editor.Metrics.LineH = Fonts.Plain().LineH;
-        work.Screens = [Stage.Backdrop, work.CodeScreen, palette, hud, desk];
+        work.Screens = [Stage.Backdrop, work.CodeScreen, Palette.Screen, Hints.Screen, Keyboard.Desk];
         // At startup show only the game and put focus on the game (with --active, show everything from the start and put focus on Code)
         SetHidden(true);
         if (Options.Active)
@@ -212,7 +186,7 @@ class Lider : IGame
     // Whether the ray points at a lider element (a window, its title and edges, the search board)
     bool OverLider(Workspace w, Ray ray)
     {
-        return Search.Shown || OskUv(w, ray) != null || Tags.At(Stage, ray) != null || Tags.OnSpaceTag(Stage, ray) || Inspector.At(Stage, ray) != null || Stage.TitleAt(ray) != null || Stage.CodeAt(ray) != null
+        return Search.Shown || Keyboard.UvAt(Stage, ray) != null || Tags.At(Stage, ray) != null || Tags.OnSpaceTag(Stage, ray) || Inspector.At(Stage, ray) != null || Stage.TitleAt(ray) != null || Stage.CodeAt(ray) != null
             || Edges.At(Stage, ray) != null;
     }
 
@@ -290,7 +264,7 @@ class Lider : IGame
         if (Search.Shown)
         {
             // Pressing on a board does not reach the panel below it
-            var onBoard = !Stage.Eye.InXr && SearchWindow.ViewportRect is { } board && board.Contains(at.X, at.Y);
+            var onBoard = !Stage.Eye.InXr && Palette.OnSearch(at.X, at.Y);
             Search.Cancel(w);
             if (onBoard)
                 return;
@@ -444,31 +418,6 @@ class Lider : IGame
         }
     }
 
-    float SearchScale() => Stage.Eye.Unrolled() ? Space.FlatScale * 0.8f : 1;
-
-    // Put the search and asset windows on the screen only while shown, size them to the board, and place them by the rule (downward from the middle of the top edge)
-    void PlacePalette(Workspace w)
-    {
-        Show(palette, SearchWindow, Search.Shown, 0);
-        Show(palette, assetWindow, w.ShownAsset != "", palette.Windows.Count);
-        SearchWindow.Size = new Vec2(SearchView.W * SearchScale() / palette.ViewScale(), searchView.Height(SearchScale()) / palette.ViewScale());
-        assetWindow.Size = new Vec2(AssetView.W * SearchScale() / palette.ViewScale(), AssetView.H * SearchScale() / palette.ViewScale());
-        palette.Arrange();
-    }
-
-    // Puts window in screen's list at index at, only while shown
-    static void Show(Screen screen, Window window, bool shown, int at)
-    {
-        var on = screen.Windows.Contains(window);
-        if (shown && !on)
-            screen.Windows.Insert(Math.Min(at, screen.Windows.Count), window);
-        else if (!shown && on)
-        {
-            screen.Windows.Remove(window);
-            window.Position = null;
-        }
-    }
-
     // Grab the window pointed at with the mouse (any window content, on any screen).
     // The game image is grabbed by its title band (the mouse over the image belongs to the game)
     void GrabAt(Workspace w, float x, float y)
@@ -494,19 +443,21 @@ class Lider : IGame
     // Closes a window (works for any window content). If it had focus, focus goes back to the Code window
     public void Close(Workspace w, Window window)
     {
-        if (window.Content is Code)
-            w.Close(window);
-        else if (Pictures.IsDraft(window))
-            Pictures.ToggleCompare(Stage, Game);
-        else if (window == SearchWindow)
-            Search.Cancel(w);
-        else if (window == assetWindow)
-            w.ShownAsset = "";
-        else if (window == Inspector.Window)
+        switch (window.Content)
         {
-            Inspector.Board.Shown = false;
-            if (w.Focused() == window)
-                w.FocusCode();
+            case Code: w.Close(window); break;
+            case Search search: search.Cancel(w); break;
+            case Asset: w.ShownAsset = ""; break;
+            case GameView:
+                if (Pictures.IsDraft(window))
+                    Pictures.ToggleCompare(Stage, Game);
+                break;
+            case Inspector values:
+                values.View.Shown = false;
+                if (w.Focused() == window)
+                    w.FocusCode();
+                break;
+            default: break;
         }
     }
 
@@ -643,7 +594,7 @@ class Lider : IGame
                 return true;
             case LiderCommand.SetKey: Search.Ask(w, "key を変える命令", AskedName.Command); return true;
             case LiderCommand.ResetKeys: KeyFile.Reset(w.Editor.Keymap); return true;
-            case LiderCommand.ToggleKeyboard: Keyboard.Shown = !Keyboard.Shown; return true;
+            case LiderCommand.ToggleKeyboard: Keyboard.Keys.Shown = !Keyboard.Keys.Shown; return true;
             case LiderCommand.Pause: Game.TogglePause(); return true;
             case LiderCommand.Restart: Game.Saved.Restart(); return true;
             case LiderCommand.StepBack: Game.StepBack(); return true;
@@ -748,7 +699,7 @@ class Lider : IGame
     // At the pointed place, does one of the following: a title mark runs its action (close, move to Space); a tab shows that tab; a title moves focus to that window; a panel moves focus to it and moves the cursor. false if nothing of lider is there
     public bool Click(Workspace w, Ray ray)
     {
-        if (PressOsk(w, ray))
+        if (TypeOnScreen(1, ray))
             return true;
         if (Inspector.At(Stage, ray) is { } uv)
         {
@@ -813,10 +764,7 @@ class Lider : IGame
             HideHints();
             var detail = DetailHints(w, ray);
             if (detail.Count > 0)
-            {
-                hintCard.Prepare(detail, Fonts.Plain());
-                PlaceHints(w);
-            }
+                Hints.Show(Stage, detail, Fonts.Plain());
             return;
         }
         var c = new HintContext
@@ -845,8 +793,7 @@ class Lider : IGame
         var hints = DetailHints(w, ray);
         foreach (var h in HintRules.For(c, w.Editor.Keymap))
             hints.Add(h);
-        hintCard.Prepare(hints, Fonts.Plain());
-        PlaceHints(w);
+        Hints.Show(Stage, hints, Fonts.Plain());
     }
 
     // Hints while the mouse belongs to the game: shows only operations that do not depend on what is pointed at
@@ -854,81 +801,23 @@ class Lider : IGame
     {
         if (!Options.Hints)
             return;
-        hintCard.Prepare(HintRules.For(new HintContext
+        Hints.Show(Stage, HintRules.For(new HintContext
         {
             InspectShown = Inspector.Board.Shown,
             Zen = Stage.Zen,
             Paused = Game.Paused(),
             Errors = w.NextError() != null,
         }, w.Editor.Keymap), Fonts.Plain());
-        PlaceHints(w);
     }
 
-    // Put the on-screen keyboard window on a screen only while shown, and size it to the image. It is first put on desk, and afterwards stays where it was moved
-    void PlaceOsk(Workspace w)
+    // Presses the key of the on-screen keyboard at which a pointer points, the same as a key of a real one. false if ray does not hit it
+    bool TypeOnScreen(int pointer, Ray ray)
     {
-        if (!Keyboard.Shown)
-        {
-            if (w.ScreenOf(KeyboardWindow) == null)
-                return;
-            w.TakeOut(KeyboardWindow);
-            KeyboardWindow.Position = null;
-            KeyboardWindow.ViewportRect = null;
-            KeyboardWindow.ContentRect = null;
-            Keyboard.Point(0, -1, -1);
-            Keyboard.Point(1, -1, -1);
-            return;
-        }
-        var on = w.ScreenOf(KeyboardWindow) ?? desk;
-        if (!on.Windows.Contains(KeyboardWindow))
-            on.Windows.Add(KeyboardWindow);
-        var perPx = PanelView.BaseW / PanelView.BasePxW * OskScale;
-        KeyboardWindow.Size = new Vec2(OskView.PxW * perPx, OskView.PxH(Keyboard) * perPx);
-        if (on.Layout is Stack)
-            on.Arrange();
-    }
-
-    // Where the ray points on the on-screen keyboard (0..1 in the image; null if not pointing at it)
-    Vec2? OskUv(Workspace w, Ray ray)
-    {
-        if (w.ScreenOf(KeyboardWindow) is not { } on || !on.Shown || KeyboardWindow.Position is not { } position || KeyboardWindow.Size.X <= 0)
-            return null;
-        if (Stage.Eye.Meet(on, ray) is not { } at)
-            return null;
-        var u = (at.X - position.X) / KeyboardWindow.Size.X + 0.5f;
-        var v = 0.5f - (at.Y - position.Y) / KeyboardWindow.Size.Y;
-        if (u < 0 || u >= 1 || v < 0 || v >= 1)
-            return null;
-        return new Vec2(u, v);
-    }
-
-    // Highlights the key that the ray of pointer (left hand 0, right hand or mouse 1) points at (no highlight if there is no ray)
-    void PointOsk(Workspace w, int pointer, Ray? pointed)
-    {
-        var uv = pointed is { } ray && OskUv(w, ray) is { } at ? at : new Vec2(-1, -1);
-        Keyboard.Point(pointer, uv.X, uv.Y);
-    }
-
-    // If the ray points at a key of the on-screen keyboard, presses that key (sends the same event as a connected keyboard). Returns true if it points at the keyboard
-    public bool PressOsk(Workspace w, Ray ray, int pointer = 1)
-    {
-        if (OskUv(w, ray) is not { } uv)
+        if (Keyboard.Press(Stage, pointer, ray) is not { } events)
             return false;
-        Keyboard.Point(pointer, uv.X, uv.Y);
-        if (Keyboard.Hovered(pointer) is { } key)
-            foreach (var e in Keyboard.Press(key))
-                TakeEvent(e);
+        foreach (var e in events)
+            TakeEvent(e);
         return true;
-    }
-
-    // Size the hint window to fit the tag text and place it by the screen rule (bottom right corner)
-    void PlaceHints(Workspace w)
-    {
-        hintCard.Shown = true;
-        HintWindow.Size = new Vec2(hintCard.UsedW() / hud.ViewScale(), hintCard.Height() / hud.ViewScale());
-        hud.Arrange();
-        hintCard.Angle = Stage.AngleOf(HintWindow);
-        hintCard.Y = Stage.HeightOf(HintWindow);
     }
 
     // If pointing at a row of the load list or at the load to the right of a panel line, shows that line's load as a text-only line (above the hint tag)
@@ -943,7 +832,7 @@ class Lider : IGame
     // While the mouse and controllers belong to the game, clears the hints and highlight for the pointed thing
     void HideHints()
     {
-        hintCard.Shown = false;
+        Hints.Hide();
         Titles.PointAway();
         Edges.Point(null);
         pointer = null;
@@ -1059,14 +948,9 @@ class Lider : IGame
             Search.Refresh(w);
         Inspector.Board.Prepare(panelText, Game.Watched(), w, Search, Fields, Costs);
         Titles.Prepare(Stage, Game, Effects, panelText);
-        if (Search.Shown)
-            searchView.Prepare(Search, panelText);
         Tags.Prepare(Stage, Game, panelText);
-        PlaceOsk(w);
-        if (Keyboard.Shown)
-            oskView.Prepare(Keyboard, panelText);
-        AssetBoard.Prepare(w.ShownAsset, w.ShownAsset == "" ? "" : w.Relative(w.ShownAsset), panelText);
-        PlacePalette(w);
+        Keyboard.Prepare(w, panelText);
+        Palette.Prepare(Stage, Search, panelText);
         Stage.Step(dt);
         Effects.Step(Stage, Panels, Game.Paused(), dt);
 
@@ -1082,11 +966,11 @@ class Lider : IGame
             // The left hand's Y toggles the on-screen keyboard
             var y = Xr.Input(XrHand.Left) is { } leftHand && leftHand.Secondary;
             if (y && !oskButton)
-                Keyboard.Shown = !Keyboard.Shown;
+                Keyboard.Keys.Shown = !Keyboard.Keys.Shown;
             oskButton = y;
             // On the on-screen keyboard, the key each hand points at lights up
             for (var h = 0; h < 2; h++)
-                PointOsk(w, h, HandRay(h));
+                Keyboard.Point(Stage, h, HandRay(h));
             Triggers(w, w.OnGame());
             if (!w.OnGame())
             {
@@ -1107,8 +991,8 @@ class Lider : IGame
         if (!forGame && Input.MouseDown(MouseButton.Right) && !Stage.Grab.Holding() && Tags.Held == null)
             Slide.Drag(Stage, Input.MouseDelta().X);
         Slide.Step(Stage, Inspector, Panels.OldW(Stage), dt);
-        PointOsk(w, 0, null);
-        PointOsk(w, 1, Stage.Eye.RayAt(mouse.X, mouse.Y));
+        Keyboard.Point(Stage, 0, null);
+        Keyboard.Point(Stage, 1, Stage.Eye.RayAt(mouse.X, mouse.Y));
         if (!forGame)
         {
             var ray = Stage.Eye.RayAt(mouse.X, mouse.Y);
@@ -1155,12 +1039,12 @@ class Lider : IGame
             if (down && HandRay(h) is { } ray)
             {
                 if (!triggerDown[h] && oskOnly)
-                    _ = PressOsk(w, ray, h);
+                    _ = TypeOnScreen(h, ray);
                 else if (!triggerDown[h] && activeHand < 0)
                 {
                     activeHand = h;
                     // On the on-screen keyboard, press the key the pressing hand points at
-                    if (!PressOsk(w, ray, h))
+                    if (!TypeOnScreen(h, ray))
                         _ = Click(w, ray);
                 }
                 else if (activeHand == h && !oskOnly)
@@ -1339,9 +1223,7 @@ class Lider : IGame
             Titles.Draw(Stage, Inspector.Window, world);
         Effects.DrawFront(Stage, row);
         Edges.Draw(Stage, world);
-        // The on-screen keyboard is drawn in front of other windows
-        if (w.ScreenOf(KeyboardWindow) is { } keys && keys.Shown && KeyboardWindow.Position is { } keysAt && Keyboard.Picture != null)
-            Stage.Eye.DrawRect(keys, world, new Vec4(keysAt.X, keysAt.Y, KeyboardWindow.Size.X, KeyboardWindow.Size.Y), new Color(1, 1, 1, 1), Keyboard.Picture);
+        Keyboard.Draw(Stage, world);
         Tags.Draw(Stage, world);
         // Points the controllers point at (both hands; shown on the pointed surface with the same apparent size). Drawn after the keyboard so they are visible over the on-screen keyboard too
         for (var h = 0; Stage.Eye.InXr && h < 2; h++)
@@ -1351,12 +1233,7 @@ class Lider : IGame
             var dot = 0.014f / on.Apparent();
             Stage.Eye.DrawRect(on, world, new Vec4(aimAt[h].X, aimAt[h].Y, dot, dot), new Color(0.4f, 0.9f, 1.0f, 0.95f));
         }
-        // Hints are drawn on a flat screen, without curving
-        hintCard.Draw(Stage.Eye.CanvasOf(hud, world));
-        // Search and assets are also drawn on a flat screen, without curving
-        if (assetWindow.Position != null)
-            AssetBoard.Draw(Stage.Eye.CanvasOf(palette, world), Stage.AngleOf(assetWindow), Stage.TopOf(assetWindow), SearchScale());
-        if (SearchWindow.Position != null)
-            searchView.Draw(Stage.Eye.CanvasOf(palette, world), Stage.AngleOf(SearchWindow), Stage.TopOf(SearchWindow), SearchScale());
+        Hints.Draw(Stage, world);
+        Palette.Draw(Stage, world);
     }
 }

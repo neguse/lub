@@ -47,8 +47,8 @@ class LiderTest
     public void FocusCode() => lider.FocusCode();
 
     public Window InspectWindow() => lider.Inspector.Window;
-    public Window SearchWindow() => lider.SearchWindow;
-    public Window KeyboardWindow() => lider.KeyboardWindow;
+    public Window SearchWindow() => lider.Palette.SearchWindow;
+    public Window KeyboardWindow() => lider.Keyboard.Window;
     public PanelView Panel(Window window) => lider.Panels.Of(window);
     public TitleView TitleOf(Window window) => lider.Titles.Of(lider.Stage, lider.Game, lider.Effects, window);
     public WindowMotion? MotionOf(Window window) => lider.Stage.MotionOf(window);
@@ -191,8 +191,8 @@ class LiderTest
     // ---- The search, the on-screen keyboard, the keys
 
     public Search Search() => lider.Search;
-    public AssetView AssetBoard() => lider.AssetBoard;
-    public Osk Keyboard() => lider.Keyboard;
+    public AssetView AssetBoard() => lider.Palette.AssetBoard;
+    public Osk Keyboard() => lider.Keyboard.Keys;
     // The command that waits for a new key
     public string? KeyFor() => lider.Search.KeyFor();
     public Mods HeldMods() => Work().Editor.Mods;
