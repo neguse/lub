@@ -36,21 +36,21 @@ record struct EnumDeclaration(Heading Heading, List<EnumMember> Members);
 record struct InterfaceDeclaration(Heading Heading, List<Signature> Methods);
 
 // What stands at the head of every type. Doc is the text of the `///` lines above it, "" without them. IsInternal: only the library sees it.
-record struct Heading(Name Name, bool IsInternal, List<TypeParameter> Parameters, List<AttributeSyntax> Attributes, string Doc);
+// IsForInitial: [Initial] stands in front of a class of the library, or of one of its methods. An initial value may call them.
+record struct Heading(Name Name, bool IsInternal, bool IsForInitial, List<TypeParameter> Parameters, string Doc);
 record struct TypeParameter(Name Name, Constraint Constraint);
 enum Constraint { None, Class, Struct } // where T : class, only in a library file
-record struct AttributeSyntax(Name Name, List<ExpressionSyntax> Arguments); // only in a library file
 record struct EnumMember(Name Name, ExpressionSyntax? Number, string Doc); // a Number only in a library file
 
 // Without an Initial value the field is `required`; all others have one. The fields of a value and a union are Const or StaticReadonly.
-record struct FieldDeclaration(Name Name, TypeSyntax Type, Access Access, FieldKind Kind, ExpressionSyntax? Initial, List<AttributeSyntax> Attributes, string Doc);
+record struct FieldDeclaration(Name Name, TypeSyntax Type, Access Access, FieldKind Kind, ExpressionSyntax? Initial, string Doc);
 enum FieldKind { Instance, Static, StaticReadonly, Const }
 enum Access { Private, Internal, Public } // Private: nothing is written. Internal only in a library file: all of the library sees it, a game does not
 
 record struct MethodDeclaration(Signature Signature, Access Access, MethodKind Kind, Body Body);
 enum MethodKind { Instance, Static, Extension, Operator } // the name of an operator is its sign, "-" with one parameter is the sign in front
-record struct Signature(Name Name, List<TypeParameter> TypeParameters, List<ParameterSyntax> Parameters, TypeSyntax? Result, List<AttributeSyntax> Attributes, string Doc); // no Result: void
-record struct ParameterSyntax(TypeSyntax Type, Name Name, ExpressionSyntax? Default, List<AttributeSyntax> Attributes);
+record struct Signature(Name Name, List<TypeParameter> TypeParameters, List<ParameterSyntax> Parameters, TypeSyntax? Result, bool IsForInitial, string Doc); // no Result: void
+record struct ParameterSyntax(TypeSyntax Type, Name Name, ExpressionSyntax? Default);
 union Body(BlockSyntax, ArrowBody, NoBody); // { ... }, => ..., or nothing
 record struct ArrowBody(Outcome Value); // in a method without a result the expression is a call
 record struct NoBody(); // `partial`: written in C, only in a library file

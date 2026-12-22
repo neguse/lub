@@ -51,23 +51,24 @@ static class PatternParser
         if (!tokens.Is(TokenKind.CloseBrace)) tokens.Fail("between these { } stands nothing; the parts are read from the name behind them");
         tokens.Expect(TokenKind.CloseBrace);
         if (!tokens.Is(TokenKind.Name) && !Tokens.IsWord(tokens.Ahead(0))) tokens.Fail("behind { } stands a name; whether there is something is asked with x != null");
-        return new SomePattern(tokens.ExpectName("a name"));
+        return new SomePattern(tokens.NewName("a name"));
     }
 
     // name | '_'
     public static Name ReadDesignation(Tokens tokens)
     {
         var token = tokens.Now();
-        return tokens.Take(TokenKind.Underscore) ? new Name(tokens.Of(token), "_") : tokens.ExpectName("a name or _");
+        return tokens.Take(TokenKind.Underscore) ? new Name(tokens.Of(token), "_") : tokens.NewName("a name or _");
     }
 
     static CasePattern ReadCases(Tokens tokens)
     {
         List<TypeSyntax> cases = [TypeParser.ReadNamedType(tokens)];
+        if (tokens.Is(TokenKind.OpenBracket)) TypeParser.RefuseArray(tokens);
         if (tokens.Is(TokenKind.Underscore)) tokens.Fail("a type alone asks the same; leave out the _");
         if (tokens.Is(TokenKind.Name))
         {
-            var name = tokens.ExpectName("a name");
+            var name = tokens.NewName("a name");
             if (tokens.Is(TokenKind.Or)) tokens.Fail(NoName);
             return new CasePattern(cases, name);
         }
@@ -135,7 +136,7 @@ static class PatternParser
         {
             if (tokens.Is(TokenKind.OpenParen)) tokens.Fail("each name has a var of its own: (var a, var b)");
             if (tokens.Is(TokenKind.Underscore)) tokens.Fail("what is not needed is _ alone, without var");
-            return new AnyPattern(tokens.ExpectName("a name"));
+            return new AnyPattern(tokens.NewName("a name"));
         }
         if (tokens.Is(TokenKind.OpenParen)) return ReadTuple(tokens);
         if (tokens.Is(TokenKind.OpenBrace))

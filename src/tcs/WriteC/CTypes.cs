@@ -1,3 +1,4 @@
+using Il;
 using Shapes;
 
 namespace WriteC;
@@ -5,13 +6,15 @@ namespace WriteC;
 // What each type is in C (the table in tcs.h), and the same once more as data for the runtime.
 class CTypes
 {
-    public required List<TypeInfo> Types;
+    public required List<TypeInfo> Infos;
     // For each type whether a value of it can hold a pointer; empty until somebody asks.
     Dictionary<TypeId, bool> withPointers = [];
 
-    public TypeInfo InfoOf(TypeId type) => Types[type.Number];
+    public TypeInfo InfoOf(TypeId type) => Infos[type.Number];
     public Shape ShapeOf(TypeId type) => InfoOf(type).Shape;
-    public bool IsNone(TypeId type) => type == Il.Types.None;
+    public bool IsNone(TypeId type) => type == Types.None;
+    public bool IsBool(TypeId type) => type == Types.Bool;
+    public bool IsString(TypeId type) => type == Types.String;
 
     public string Name(TypeId type) => ShapeOf(type) switch
     {
@@ -78,12 +81,12 @@ class CTypes
     public List<string> Structs()
     {
         List<string> lines = [];
-        for (var i = 0; i < Types.Count; i++)
-            if (IsStruct(new TypeId(i)) || Types[i].Shape is ClassShape) lines.Add($"typedef struct T{i} T{i}; // {Types[i].Name}");
+        for (var i = 0; i < Infos.Count; i++)
+            if (IsStruct(new TypeId(i)) || Infos[i].Shape is ClassShape) lines.Add($"typedef struct T{i} T{i}; // {Infos[i].Name}");
         HashSet<TypeId> written = [];
-        for (var i = 0; i < Types.Count; i++) AddStruct(new TypeId(i), written, lines);
-        for (var i = 0; i < Types.Count; i++)
-            if (Types[i].Shape is ClassShape x) lines.Add($"struct T{i} {{ {Members(x.Fields.Select(field => field.Type), "f")} }};");
+        for (var i = 0; i < Infos.Count; i++) AddStruct(new TypeId(i), written, lines);
+        for (var i = 0; i < Infos.Count; i++)
+            if (Infos[i].Shape is ClassShape x) lines.Add($"struct T{i} {{ {Members(x.Fields.Select(field => field.Type), "f")} }};");
         return lines;
     }
 
@@ -127,14 +130,14 @@ class CTypes
     public List<string> Tables()
     {
         List<string> lines = [];
-        for (var i = 0; i < Types.Count; i++)
+        for (var i = 0; i < Infos.Count; i++)
         {
             var members = MembersOf(new TypeId(i));
             if (members.Count > 0) lines.Add($"static const TcsMember m{i}[] = {{\n{members.Join(",\n")}}};");
         }
         List<string> all = [];
-        for (var i = 0; i < Types.Count; i++) all.Add(Table(new TypeId(i)));
-        lines.Add($"static const TcsType types[{Types.Count}] = {{\n{all.Join(",\n")}}};");
+        for (var i = 0; i < Infos.Count; i++) all.Add(Table(new TypeId(i)));
+        lines.Add($"static const TcsType types[{Infos.Count}] = {{\n{all.Join(",\n")}}};");
         return lines;
     }
 
@@ -197,8 +200,8 @@ class CTypes
                 foreach (var field in x.Fields) members.Add(Member(field.Name, field.Type, $"offsetof(T{type.Number}, f{members.Count})", false));
                 break;
             case InterfaceShape:
-                for (var i = 0; i < Types.Count; i++)
-                    if (Types[i].Shape is ClassShape x && x.Implements.Any(one => one.Interface == type)) members.Add(Member(Types[i].Name, new TypeId(i), "0", false));
+                for (var i = 0; i < Infos.Count; i++)
+                    if (Infos[i].Shape is ClassShape x && x.Implements.Any(one => one.Interface == type)) members.Add(Member(Infos[i].Name, new TypeId(i), "0", false));
                 break;
             default: break;
         }

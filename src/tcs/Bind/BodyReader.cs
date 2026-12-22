@@ -36,7 +36,7 @@ class BodyReader
     public static BodyReader Start(Declarations declarations, Site site, Purpose purpose, TypeId result)
     {
         var types = TypeTable.Over(declarations.Table);
-        var to = new Written { Table = types };
+        var to = new Written { Table = types, Readings = declarations.KeepsReadings ? [] : null };
         var body = new BodyReader
         {
             Declarations = declarations,
@@ -152,6 +152,17 @@ class BodyReader
     public bool HasThis() => This != null || Around is { } around && around.HasThis();
 
     // ---- What is written
+
+    public Operand Note(Operand operand)
+    {
+        if (To.Readings is { } readings && operand.Form is Typed typed) readings.Add(new Reading(operand.At, typed.Type, typed.Constant, false));
+        return operand;
+    }
+
+    public void NotePlace(Place at, TypeId type)
+    {
+        if (To.Readings is { } readings) readings.Add(new Reading(at, type, null, true));
+    }
 
     // A call of a function with these types for its T's, as a number in Uses.
     public int Use(Target target, List<TypeId> arguments, Place at)

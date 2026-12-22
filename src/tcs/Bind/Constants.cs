@@ -24,7 +24,7 @@ static class Constants
     static bool IsLibrary(Declarations declarations, TypeNumber type) => declarations.Names.Types[type.Number].IsLibrary;
 
     static Site SiteOf(Declarations declarations, TypeNumber type) =>
-        new Site(declarations.Names.Types[type.Number].Pieces[0].File, IsLibrary(declarations, type), type, declarations.Members[type.Number].Variables);
+        new Site(declarations.Names.Types[type.Number].Sources[0].File, IsLibrary(declarations, type), type, declarations.Members[type.Number].Variables);
 
     // null when it has none; that is said where it is declared.
     public static Constant? Read(Declarations declarations, ConstNumber number)
@@ -45,7 +45,8 @@ static class Constants
         // It has been marked as wrong when it asked for itself.
         if (field.Value is BeingRead) field.Value = value is Constant found ? found : new NoConstant();
         if (field.Value is NoConstant && value is NullConstant) declarations.ConstErrors.Add(new Error(field.Initial.At, "a const is never null"));
-        return field.Value is Constant known ? known : null;
+        if (field.Value is Constant known) return known;
+        return null;
     }
 
     static void ReadDefault(Declarations declarations, DefaultValue value, TypeId type, Site site)

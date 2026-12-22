@@ -31,11 +31,14 @@ static class TypeParser
             type = new TypeSyntax(tokens.Since(start), new MaybeType(type));
         }
         RefuseArray(tokens);
+        var star = tokens.Now();
+        if (tokens.Take(TokenKind.Star)) tokens.Refuse(tokens.Of(star), "there are no pointers; an object is handed over as it is");
+        while (tokens.Take(TokenKind.Star)) { }
         tokens.Higher(1);
         return type;
     }
 
-    static void RefuseArray(Tokens tokens)
+    public static void RefuseArray(Tokens tokens)
     {
         while (tokens.Is(TokenKind.OpenBracket))
         {
@@ -94,6 +97,8 @@ static class TypeParser
         tokens.Expect(TokenKind.OpenParen);
         List<TupleElement> elements = [ReadElement(tokens)];
         while (tokens.Take(TokenKind.Comma)) elements.Add(ReadElement(tokens));
+        if (elements.FirstOrNull(element => element.Name.Text == "") is { } nameless)
+            tokens.Refuse(nameless.Type.At, "each part of a tuple has a name: (int Low, int High)");
         tokens.Expect(TokenKind.CloseParen);
         if (elements.Count == 1) tokens.Refuse(tokens.Since(start), "a tuple has two parts or more");
         return new TupleType(elements);
@@ -102,8 +107,7 @@ static class TypeParser
     static TupleElement ReadElement(Tokens tokens)
     {
         var type = ReadType(tokens);
-        if (!tokens.Is(TokenKind.Comma) && !tokens.Is(TokenKind.CloseParen)) return new TupleElement(type, tokens.ExpectName("a name for this part"));
-        tokens.Refuse(type.At, "each part of a tuple has a name: (int Low, int High)");
+        if (!tokens.Is(TokenKind.Comma) && !tokens.Is(TokenKind.CloseParen)) return new TupleElement(type, tokens.NewName("a name for this part"));
         return new TupleElement(type, new Name(type.At, ""));
     }
 
@@ -124,6 +128,7 @@ static class TypeParser
             if (tokens.Match(end) is not { } close) return null;
             end = close + 1;
         }
+        if (tokens.KindAt(end) == TokenKind.Star && tokens.KindAt(end + 1) == TokenKind.CloseParen) end++;
         return end;
     }
 

@@ -12,7 +12,7 @@ record struct LoopLabels(int Step, int Behind);
 // RegisterPlanner puts them together afterwards.
 class FunctionEmitter
 {
-    public required List<TypeInfo> Types;
+    public required List<TypeInfo> Infos;
     List<Local> registers = [];
     List<Instruction> instructions = [];
     List<Place> places = [];
@@ -29,7 +29,7 @@ class FunctionEmitter
 
     public static Routine Emit(Function function, List<TypeInfo> types)
     {
-        var emitter = new FunctionEmitter { Types = types, registers = [.. function.Locals] };
+        var emitter = new FunctionEmitter { Infos = types, registers = [.. function.Locals] };
         emitter.WriteAll(function.Body);
         List<int> same = [];
         for (var i = 0; i < emitter.registers.Count; i++) same.Add(i);
@@ -37,7 +37,7 @@ class FunctionEmitter
         return new Routine(function.Name, emitter.registers, function.ParameterCount, function.Result, instructions, emitter.places);
     }
 
-    Shape ShapeOf(TypeId type) => Types[type.Number].Shape;
+    Shape ShapeOf(TypeId type) => Infos[type.Number].Shape;
 
     // ---- Statements
 
@@ -145,7 +145,7 @@ class FunctionEmitter
         var on = Value(form.On);
         var end = NewLabel();
         // Where the arms are for all there is, the last one also takes the place of the Else, so that every way leads into an arm.
-        var isWhole = form.Else.Count == 0 && form.Arms.Sum(arm => arm.Numbers.Count) == CountOf(Il.Types.Of(form.On));
+        var isWhole = form.Else.Count == 0 && form.Arms.Sum(arm => arm.Numbers.Count) == CountOf(Types.Of(form.On));
         var starts = form.Arms.Select(arm => NewLabel());
         var otherwise = isWhole ? starts[starts.Count - 1] : form.Else.Count == 0 ? end : NewLabel();
         List<SwitchTarget> to = [];
@@ -242,7 +242,7 @@ class FunctionEmitter
             WriteAll(sequence.First);
             return Value(sequence.Then);
         }
-        var into = NewRegister(Il.Types.Of(e));
+        var into = NewRegister(Types.Of(e));
         Put(e, into, true);
         return into;
     }
@@ -299,12 +299,15 @@ class FunctionEmitter
                 break;
             case Conditional x: PutConditional(x, into, isNew); break;
             case NewValue x:
-                if (x.Type != Il.Types.None) Add(new NewValueOp(into, Values(x.Parts)));
+                if (x.Type != Types.None) Add(new NewValueOp(into, Values(x.Parts)));
                 break;
             case NewCase x: Add(new NewCaseOp(into, x.Case, Value(x.Of))); break;
             case NewObject x: PutObject(x, into, isNew); break;
             case NewList x: Add(new NewListOp(into, Values(x.Items))); break;
-            case NewString x: Add(new NewStringOp(into, Values(x.Pieces))); break;
+            case NewString x:
+                if (x.Pieces.Count == 1) Put(x.Pieces[0], into, isNew);
+                else Add(new NewStringOp(into, Values(x.Pieces)));
+                break;
             case NewFunc x: Add(new NewFuncOp(into, x.Function, Values(x.Keeps))); break;
             case IsCase x: Add(new IsCaseOp(into, Value(x.Union), x.Case)); break;
             case EnumNumber x: Add(new EnumNumberOp(into, Value(x.Of))); break;
@@ -350,7 +353,7 @@ class FunctionEmitter
     // `left && right` is false as soon as left is; `left || right` is true as soon as left is. `both` is the outcome that needs both sides.
     void PutBoth(Expression left, Expression right, bool both, int into, bool isNew)
     {
-        var made = isNew ? into : NewRegister(Il.Types.Bool);
+        var made = isNew ? into : NewRegister(Types.Bool);
         var end = NewLabel();
         Put(left, made, true);
         JumpIf(made, !both, end);
@@ -423,7 +426,7 @@ class FunctionEmitter
 
     int NewRegister(TypeId type)
     {
-        if (type == Il.Types.None)
+        if (type == Types.None)
         {
             if (none is { } there) return there;
             none = registers.Count;

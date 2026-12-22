@@ -2,6 +2,7 @@
 namespace Spots;
 
 record struct Cell(int X, int Y);
+record struct Two(int First, int Second);
 record struct Box<T>(T Item)
 {
     public T Get() => Item;
@@ -42,8 +43,8 @@ static class Every
         List<Box<List<int>>> t = [];
         Dictionary<int, List<int?>>? u = null;
         Box<Box<int>?>? v = null;
-        var w = a<b;
-        var x = a>b;
+        var w = a < b;
+        var x = a > b;
         var y = G<int, List<int>>(a) > -b;
         var z = new Box<Box<int>>(new Box<int>(a)).Item.Item < b;
         foreach (var item in Same<List<int>>(xs)) a = item;
@@ -64,14 +65,14 @@ static class Every
         var m = ((a, b), (a), (a + b, (c, d)));
         var n = (xs)[0] + (xs).Count + (xs[0]);
         var o = Fold((x, y) => x + y) + Fold((x, y) => (x) + (y)) + Fold((x, y) => (int)(x * c) + y);
-        var p = Pair(x => (x, x), 1).Second + Pair(x => (x, (x)), (a)).First;
+        var p = Pair(x => new Two(x, x), 1).Second + Pair(x => new Two(x, (x)), (a)).First;
         var q = !(a < b) && !(a > b) == false;
         var r = ((int)c, (a) < b);
         var s = -(a) - (-b) - -(b);
         var t = Zero(() => (a));
     }
     static int Fold(Func<int, int, int> add) => add(1, 2);
-    static (int First, int Second) Pair(Func<int, (int First, int Second)> make, int a) => make(a);
+    static Two Pair(Func<int, Two> make, int a) => make(a);
     static int Zero(Func<int> make) => make();
 
     // ? between two values, behind a type, in front of a list

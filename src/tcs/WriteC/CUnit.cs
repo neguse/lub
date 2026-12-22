@@ -27,7 +27,7 @@ class CUnit
 
     public static CUnit Of(Module module)
     {
-        var unit = new CUnit { Module = module, Types = new CTypes { Types = module.Types }, Calls = Calls.Of(module) };
+        var unit = new CUnit { Module = module, Types = new CTypes { Infos = module.Types }, Calls = Calls.Of(module) };
         foreach (var function in module.Functions)
             foreach (var instruction in function.Instructions)
                 if (instruction is NewFuncOp made) unit.kept[made.Function] = made.Keeps.Count;

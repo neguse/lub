@@ -16,7 +16,7 @@ static class CWriter
             if (unit.Calls.IsReached(i))
             {
                 heads.Add($"{unit.HeadOf(i)};");
-                foreach (var line in CFunction.Write(unit, i)) bodies.Add(line);
+                foreach (var line in CFunction.Lines(unit, i)) bodies.Add(line);
             }
         List<string> program = Program(unit);
         List<string> lines =
@@ -25,6 +25,9 @@ static class CWriter
             "#include \"tcs_c.h\"",
             "#if defined(__clang__)",
             "#pragma STDC FP_CONTRACT OFF",
+            "#elif defined(__GNUC__)",
+            "// A union is copied whole, with the bytes that its other cases would use. gcc takes those for values that somebody forgot to set.",
+            "#pragma GCC diagnostic ignored \"-Wmaybe-uninitialized\"",
             "#endif",
             .. unit.Types.Structs(),
             $"typedef struct Statics {{ {unit.Types.Members(module.Statics.Select(one => one.Type), "s")} }} Statics;",

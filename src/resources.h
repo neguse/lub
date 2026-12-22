@@ -12,7 +12,7 @@ typedef enum { RES_NONE = 0, RES_BUFFER, RES_TEXTURE, RES_SHADER } ResKind;
 typedef struct ResEntry {
   char *key; // strdup'd
   ResKind kind;
-  // C API handle (LubHandle in lub_api.h).
+  // The Id of a TextureRef, ShaderRef or BufferRef.
   // Keeps the same value for the lifetime of the entry, and is stale after the
   // entry is removed by sweep. A 1-based serial number; when it reaches the
   // int32 maximum, it wraps back to 1, skipping live values.
@@ -71,11 +71,6 @@ typedef struct ResSwept {
 } ResSwept;
 
 typedef struct ResTable {
-  // Effective-version counter for "content changed" declarations (use_* with
-  // a NULL version).  Lives in the table so it can never desync from the
-  // entries it versions: entry hot reloads keep both, a fresh player resets
-  // both together.
-  int64_t revision;
   ResEntry *buckets[RES_BUCKETS];
   // handle → entry.
   // Open addressing table holding only live entries (linear probing, capacity
@@ -96,14 +91,7 @@ typedef struct ResTable {
 void res_table_init(ResTable *t, int32_t *counter);
 void res_table_shutdown(ResTable *t);
 
-// Issues a fresh effective version for a "content changed" declaration.
-// Monotonic within the table's lifetime, so it never repeats a value a live
-// entry may still store.
-int64_t res_table_next_revision(ResTable *t);
-
 ResEntry *res_table_get(ResTable *t, const char *key);
-// Variant that takes the key length (for LubStr that is not NUL-terminated).
-ResEntry *res_table_get_n(ResTable *t, const char *key, size_t len);
 ResEntry *res_table_get_by_handle(ResTable *t, int32_t handle);
 // Record of a handle removed by sweep. NULL if it is not remembered.
 const ResSwept *res_table_find_swept(const ResTable *t, int32_t handle);

@@ -13,7 +13,11 @@ class Written
     public List<Mention> Mentions = [];
     public List<Use> Uses = [];
     public List<Template> Functions = []; // the piece itself, then its lambdas
+    public required List<Reading>? Readings; // null unless Declarations.KeepsReadings
 }
+
+// What an expression turned out to be: its own type, or with IsPlaced the type it gets from the place where it stands.
+record struct Reading(Place At, TypeId Type, Constant? Constant, bool IsPlaced);
 
 // A function where it is called, with the types for its T's: those of its type first, then its own.
 record struct Use(Target Target, List<TypeId> Arguments, Place At);
@@ -33,6 +37,9 @@ static class Writer
     public static Statement Make(Place at, StatementForm form) => new Statement(at, form);
 
     public static readonly Expression Nothing = new NewValue([], Types.None);
+
+    // Every way through a function ends with a Return, also where it gives nothing.
+    public static Statement End(Place at) => Make(at, new Return(Nothing));
 
     // For what was wrong. Nobody sees it, because a program with an error is not handed on.
     public static readonly Expression Broken = new IntLiteral(0);

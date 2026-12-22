@@ -239,8 +239,14 @@ class Lexer
     {
         var start = at;
         at++;
+        var known = mistakes.Count;
         var code = AtLineEnd() || Byte(at) == '\'' ? 0 : Byte(at) == '\\' ? Escape() : WholeCharacter();
-        if (at > start + 1 && Byte(at) == '\'') at++;
+        if (mistakes.Count > known)
+        {
+            while (!AtLineEnd() && Byte(at) != '\'') at++;
+            if (!AtLineEnd()) at++;
+        }
+        else if (at > start + 1 && Byte(at) == '\'') at++;
         else
         {
             while (!AtLineEnd() && Byte(at) != '\'') at++;
@@ -369,19 +375,27 @@ class Lexer
     {
         var start = at;
         var quotes = Quotes();
+        // With more than three of them C# reads up to as many. Where they do not come again, three were meant.
+        var ending = 3;
+        for (var i = at; i < Source.Count && ending == 3; i++)
+            if (quotes > 3 && QuotesFrom(i) >= quotes) ending = quotes;
         List<byte> bytes = [];
         var firstLine = at;
         while (Byte(at) == ' ' || Byte(at) == '\t') at++;
-        if (AtLineEnd()) RawLines(start, quotes, bytes);
+        if (AtLineEnd()) RawLines(start, quotes, ending, bytes);
         else
         {
             at = firstLine;
-            while (!AtLineEnd() && !StandsHere('"', '"', '"'))
+            while (!AtLineEnd() && QuotesFrom(at) < ending)
             {
                 bytes.Add(Source[at]);
                 at++;
             }
-            if (AtLineEnd()) Refuse(start, at, "this string has no end; write \"\"\"");
+            if (AtLineEnd())
+            {
+                Refuse(firstLine, at, "behind the first \"\"\" of a string of several lines stands nothing; without them, write \"\"\" at the end of this line");
+                RawLines(start, quotes, ending, bytes);
+            }
             else if (Quotes() != 3 || quotes != 3) Refuse(start, at, "a raw string stands between three \" and three \"");
         }
         AddString(start, bytes);
@@ -390,12 +404,20 @@ class Lexer
     // Steps over the " that stand here and counts them.
     int Quotes()
     {
-        var start = at;
-        while (Byte(at) == '"') at++;
-        return at - start;
+        var count = QuotesFrom(at);
+        at += count;
+        return count;
     }
 
-    void RawLines(int start, int quotes, List<byte> bytes)
+    int QuotesFrom(int start)
+    {
+        var end = start;
+        while (Byte(end) == '"') end++;
+        return end - start;
+    }
+
+    // `ending`: how many " end the string.
+    void RawLines(int start, int quotes, int ending, List<byte> bytes)
     {
         List<int> lines = [];
         while (at < Source.Count)
@@ -404,7 +426,7 @@ class Lexer
             at += Byte(at) == '\r' ? 2 : 1;
             var line = at;
             while (Byte(at) == ' ' || Byte(at) == '\t') at++;
-            if (StandsHere('"', '"', '"'))
+            if (QuotesFrom(at) >= ending)
             {
                 var close = at;
                 if (Quotes() != 3 || quotes != 3) Refuse(start, start + quotes, "a raw string stands between three \" and three \"");
@@ -413,7 +435,7 @@ class Lexer
                 return;
             }
             lines.Add(line);
-            while (!AtLineEnd() && !StandsHere('"', '"', '"')) at++;
+            while (!AtLineEnd() && QuotesFrom(at) < ending) at++;
             if (!AtLineEnd())
             {
                 Refuse(at, at + 3, "the \"\"\" that ends this string stands on a line of its own");
@@ -421,7 +443,7 @@ class Lexer
                 return;
             }
         }
-        Refuse(start, start + quotes, "this string has no end; write \"\"\" on a line of its own");
+        Refuse(start, at, "this string has no end; write \"\"\" on a line of its own");
     }
 
     // The line that begins at `line`, with the end of the line as it stands in the file, but not beyond `end`. The `width` bytes at `spaces` are
@@ -482,6 +504,7 @@ class Lexer
     void Interpolation()
     {
         var start = at;
+        var known = mistakes.Count;
         at += 2;
         Add(TokenKind.InterpolationStart, start);
         InterpolationText();
@@ -489,7 +512,7 @@ class Lexer
         var end = at;
         if (Byte(at) == '"') at++;
         Add(TokenKind.InterpolationEnd, end);
-        if (holes == 0 && (end == at || Slice(start, at).Contains("\n"))) Refuse(start, start + 2, "$\"...\" ends on the line where it begins");
+        if (holes == 0 && mistakes.Count == known && (end == at || Slice(start, at).Contains("\n"))) Refuse(start, at, "$\"...\" ends on the line where it begins");
     }
 
     void InterpolationText()
@@ -525,13 +548,13 @@ class Lexer
         Add(TokenKind.HoleStart, start);
         if (holes == DeepestNesting)
         {
-            Refuse(start, at, "this is nested too deeply");
             while (!AtLineEnd()) at++;
+            Refuse(start, at, "this is nested too deeply");
             return false;
         }
         holes++;
         var open = 0;
-        while (!AtLineEnd() && (open > 0 || Byte(at) != '}'))
+        while ((!AtLineEnd() || GoesOnBelow()) && (open > 0 || Byte(at) != '}'))
         {
             var b = Byte(at);
             if (b == '(' || b == '[' || b == '{') open++;
@@ -546,12 +569,25 @@ class Lexer
         return true;
     }
 
+    // Whether the hole ends on one of the next lines, which C# allows: a } and a " stand there, and nothing in front of them that ends a
+    // statement. Steps to where it goes on.
+    bool GoesOnBelow()
+    {
+        var end = at;
+        while (end < Source.Count && Byte(end) != '}' && Byte(end) != '{' && Byte(end) != ';' && Byte(end) != '"') end++;
+        if (Byte(end) != '}') return false;
+        while (end < Source.Count && Byte(end) != '\n' && Byte(end) != '"') end++;
+        if (Byte(end) != '"') return false;
+        while (Byte(at) == '\r' || Byte(at) == '\n' || Byte(at) == ' ' || Byte(at) == '\t') at++;
+        return true;
+    }
+
     void Format()
     {
-        at++;
         var start = at;
+        at++;
         while (!AtLineEnd() && Byte(at) != '}' && Byte(at) != '"') at++;
-        AddText(TokenKind.HoleFormat, start, Slice(start, at));
+        AddText(TokenKind.HoleFormat, start, Slice(start + 1, at));
     }
 
     // ---- Signs

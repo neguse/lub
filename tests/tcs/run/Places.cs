@@ -48,6 +48,7 @@ class Holder<T>
         Value = value;
     }
 }
+record struct Planted(Point At, Tree Tree);
 record struct Pair<T>(T A, T B)
 {
     public Pair<T> Turned() => new Pair<T>(B, A);
@@ -227,8 +228,7 @@ static class Program
         var both = Range([7]);
         Console.WriteLine($"{both.Low} {both.High}");
         var (_, name, more) = Three();
-        var (at, tree) = more;
-        Console.WriteLine($"{name} {at} {OfTree(tree)} {OfTree(more.Tree)}");
+        Console.WriteLine($"{name} {more.At} {OfTree(more.Tree)} {OfTree(more.Tree)}");
         List<(int Low, int High)> all = [Range([1]), both, (3, 4)];
         foreach (var (a, b) in all) Console.WriteLine($"{a} {b}");
         Console.WriteLine($"{MaybeRange([]) == null} {(MaybeRange([5, 6]) is { } found ? found.High : -1)}");
@@ -252,5 +252,5 @@ static class Program
         return Range(xs);
     }
 
-    static (bool Is, string Name, (Point At, Tree Tree) More) Three() => (true, "three", (new Point(1, 1), new Leaf("t")));
+    static (bool Is, string Name, Planted More) Three() => (true, "three", new Planted(new Point(1, 1), new Leaf("t")));
 }

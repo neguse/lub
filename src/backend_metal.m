@@ -32,8 +32,8 @@
 //     Scissor rects are clamped to the pass viewport; an empty clamp drops
 //     draws until the next set_scissor.
 //   * High pixel density & safe area: rendering uses physical pixels and mouse
-//     coordinates are scaled via lub_host_pixel_density. On notched devices,
-//     the main image has the size of the safe area (lub_host_main_rect);
+//     coordinates are scaled via process_pixel_density. On notched devices,
+//     the main image has the size of the safe area (process_main_rect);
 //     end_frame clears the drawable to black and copies the main image to
 //     the safe area.
 //   * Readback: readback blits to a CPU-readable buffer on the frame
@@ -43,7 +43,6 @@
 #include "backend.h"
 #include "gpu_stats.h"
 #include "gpu_time.h"
-#include "host_api.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_metal.h>
 #include <stdint.h>
@@ -163,7 +162,7 @@ static id<MTLCommandBuffer> g_cmd; // current frame
 static id<MTLCommandBuffer> g_frame_cmds[MT_FRAMES_IN_FLIGHT];
 static int g_frame_slot;
 
-// Where in the drawable end_frame puts the main image (lub_host_main_rect):
+// Where in the drawable end_frame puts the main image (process_main_rect):
 // the safe area on a notched device, everything otherwise.
 static int g_main_x, g_main_y;
 
@@ -563,7 +562,7 @@ static void mt_begin_frame(Process *proc, int *out_w, int *out_h) {
       g_layer.drawableSize = CGSizeMake(w, h);
     g_main_x = g_main_y = 0;
     int mx = 0, my = 0, mw = 0, mh = 0;
-    lub_host_main_rect(proc, &mx, &my, &mw, &mh);
+    process_main_rect(proc, &mx, &my, &mw, &mh);
     if (mw > 0 && mh > 0 && mx + mw <= w && my + mh <= h) {
       g_main_x = mx;
       g_main_y = my;
