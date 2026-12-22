@@ -66,3 +66,8 @@ void path_relative(const char *dir, const char *path, char *out, size_t outsz) {
       SDL_strlcat(out, "../", outsz);
   SDL_strlcat(out, path[same] == '/' ? path + same + 1 : path + same, outsz);
 }
+
+bool path_ends_with(const char *path, const char *end) {
+  size_t size = strlen(path), of = strlen(end);
+  return size >= of && SDL_strcasecmp(path + size - of, end) == 0;
+}
