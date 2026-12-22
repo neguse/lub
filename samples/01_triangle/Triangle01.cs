@@ -1,57 +1,33 @@
-// Entry of lub's samples/01_triangle.
-// Run: lub samples/01_triangle/Triangle01.csproj (transpile + watch + hot reload)
-using System;
-using System.Collections.Generic;
+// A triangle: its corners in a buffer, and a shader that is read from two files.
+// Run: lub samples/01_triangle/Triangle01.csproj
 using Lub;
 
-public static class Triangle01
+// The same as V in data/01_triangle.vs.slang. The next vertex begins at a multiple of 16 bytes, so 4 are left free.
+record struct Vertex(Vec3 Position, float Pad = 0);
+
+class Triangle01 : IGame
 {
-    // pos.x, pos.y, pos.z, pad0
-    static List<float> verts = new List<float>
+    static readonly List<Vertex> Triangle = [
+        new Vertex(new Vec3(0, 0.5f, 0)),
+        new Vertex(new Vec3(-0.5f, -0.5f, 0)),
+        new Vertex(new Vec3(0.5f, -0.5f, 0)),
+    ];
+
+    public void Init() { }
+
+    public void Frame(float dt)
     {
-         0.0f,  0.5f, 0.0f, 0.0f,
-        -0.5f, -0.5f, 0.0f, 0.0f,
-         0.5f, -0.5f, 0.0f, 0.0f,
-    };
+        var vertex = Io.LoadText("data/01_triangle.vs.slang");
+        var fragment = Io.LoadText("data/01_triangle.fs.slang");
+        // A file that is not here yet has no text. On the web that takes a few frames
+        if (vertex.Text is not { } vs || fragment.Text is not { } fs) return;
 
-    public static void OnInit()
-    {
-    }
+        // A saved file has another version, so the shader is compiled again
+        var shader = Gfx.UseShader("tri_shader", vs, fs, vertex.Version * 31 + fragment.Version);
+        var vertices = Gfx.UseBuffer("tri_verts", Triangle, 1);
 
-    public static void OnEvent(EventData e)
-    {
-    }
-
-    public static void OnQuit()
-    {
-    }
-
-    public static void OnFrame(float dt)
-    {
-        Io.LoadText("data/01_triangle.vs.slang",
-            out var vs, out var vsv, out _, out _);
-        Io.LoadText("data/01_triangle.fs.slang",
-            out var fs, out var fsv, out _, out _);
-        if (vs == null || fs == null) return;
-
-        var shader = Gfx.UseShader("tri_shader", vs, fs, vsv * 31 + fsv);
-        var vbuf = Gfx.UseBuffer("tri_verts", Gfx.BufferType.Storage, verts);
-        if (shader == null || vbuf == null) return;
-
-        Gfx.BeginPass(new PassOpts
-        {
-            Target = Gfx.MainTex,
-            ClearColor = new float[] { 0.1f, 0.1f, 0.2f, 1.0f },
-        });
-        var bindings = new Bindings();
-        bindings.Set("verts", vbuf);
-        Gfx.Draw(3, bindings,
-            new DrawOpts
-            {
-                Shader = shader,
-                Depth = false,
-                Cull = Gfx.Cull.None,
-            });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.1f, 0.1f, 0.2f) });
+        Gfx.Draw(shader, 3, [new Binding("verts", vertices)], new DrawOptions { Depth = false, Cull = GfxCull.None });
         Gfx.EndPass();
     }
 }
