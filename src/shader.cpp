@@ -29,6 +29,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 // Per-target shader prelude. SDL_GPU wants textures and samplers as
@@ -303,6 +304,67 @@ static bool merge_fits(const ShaderReflection *dst, const ShaderReflection *src,
   return true;
 }
 
+// One stage as it comes out of the compiler. A shader is made of its stages by
+// giving what they declare the slots of one table.
+struct CompiledStage {
+  std::string code;      // SPIR-V or DXIL, or the text of WGSL or MSL
+  ShaderReflection refl; // in the slots that the compiler gave
+};
+
+// The stages of a shader in their order: a vertex and a fragment stage, or a
+// compute stage alone.
+static SglShaderStage stage_at(int count, int i) {
+  return count == 1 ? SGL_STAGE_COMPUTE
+         : i == 0   ? SGL_STAGE_VERTEX
+                    : SGL_STAGE_FRAGMENT;
+}
+
+static const char *entry_name(SglShaderStage stage) {
+  return stage == SGL_STAGE_VERTEX     ? "vs_main"
+         : stage == SGL_STAGE_FRAGMENT ? "fs_main"
+                                       : "cs_main";
+}
+
+static bool compile_stage(ShaderTargetBackend target, SglShaderStage stage,
+                          const char *src, CompiledStage *out, char *err_buf,
+                          size_t err_buf_size);
+
+// The stages that were compiled, by target, stage and source.
+static std::unordered_map<std::string, CompiledStage> g_stages;
+
+// The stage of this source, nullptr with the reason in err_buf. It follows from
+// the target, the stage and the source alone, so it is compiled once: when a
+// fragment shader is edited the vertex shader stays, and a stage that several
+// shaders share is compiled for the first of them.
+static const CompiledStage *stage_of(ShaderTargetBackend target,
+                                     SglShaderStage stage, const char *src,
+                                     char *err_buf, size_t err_buf_size) {
+  std::string key = std::to_string(target) + entry_name(stage) + src;
+  auto at = g_stages.find(key);
+  if (at != g_stages.end())
+    return &at->second;
+  CompiledStage made = {};
+  if (!compile_stage(target, stage, src, &made, err_buf, err_buf_size))
+    return nullptr;
+  return &g_stages.emplace(std::move(key), std::move(made)).first->second;
+}
+
+// A copy of the code for the caller, with a NUL behind it for those that read
+// it as text.
+static bool copy_code(const std::string &code, ShaderBlob *out, char *err_buf,
+                      size_t err_buf_size) {
+  out->spirv = (uint32_t *)malloc(code.size() + 1);
+  if (!out->spirv) {
+    if (err_buf && err_buf_size)
+      snprintf(err_buf, err_buf_size, "out of memory (%zu bytes of code)",
+               code.size());
+    return false;
+  }
+  memcpy(out->spirv, code.c_str(), code.size() + 1);
+  out->bytes = code.size();
+  return true;
+}
+
 // WGSL target. The wasm build compiles in the page with slang-wasm (the
 // EM_JS bridge below); native builds compile with Slang to export a
 // web package. Both hand Slang's raw WGSL and reflection JSON for one entry
@@ -316,13 +378,12 @@ typedef bool (*WgslStageCompiler)(const char *src, const char *entry,
                                   std::string &refl_json, char *err_buf,
                                   size_t err_buf_size);
 namespace {
-bool wgsl_compile_graphics(WgslStageCompiler cc, const char *vs_src,
-                           const char *fs_src, ShaderBlob *out_vs,
-                           ShaderBlob *out_fs, ShaderReflection *out_refl,
-                           char *err_buf, size_t err_buf_size);
-bool wgsl_compile_compute(WgslStageCompiler cc, const char *cs_src,
-                          ShaderBlob *out_cs, ShaderReflection *out_refl,
-                          char *err_buf, size_t err_buf_size);
+bool wgsl_compile_stage(WgslStageCompiler cc, const char *src,
+                        SglShaderStage stage, CompiledStage *out, char *err_buf,
+                        size_t err_buf_size);
+bool wgsl_join_stages(const CompiledStage *const *stages, int count,
+                      ShaderBlob *const *blobs, ShaderReflection *out_refl,
+                      char *err_buf, size_t err_buf_size);
 } // namespace
 #endif
 
@@ -384,10 +445,12 @@ static void configure_target(TargetDesc *target, ShaderTargetBackend backend) {
   configure_spirv_target(target);
 }
 
-bool ensure_global_session() {
+bool ensure_global_session(char *err_buf, size_t err_buf_size) {
   if (g_slang.g)
     return true;
   if (SLANG_FAILED(slang::createGlobalSession(&g_slang.g))) {
+    if (err_buf && err_buf_size)
+      snprintf(err_buf, err_buf_size, "createGlobalSession failed");
     return false;
   }
   // Target spirv_1_0 to match SDL_GPU's Vulkan 1.0 target-env (silences
@@ -1007,24 +1070,6 @@ bool fill_global_reflection(ProgramLayout *layout, ShaderReflection *out,
   return pair_samplers(out, stage, ss, err, errsz);
 }
 
-// Slang puts everything in set 0 by default, and strict drivers crash because
-// the VkPipelineLayout and the SPIR-V disagree.
-// patch_spirv_bindings_from_reflection rewrites the decorations to the set and
-// binding of spirv_layout.h.
-enum class SpvStage { Vertex, Fragment, Compute };
-
-SglShaderStage to_sgl_stage(SpvStage stage) {
-  switch (stage) {
-  case SpvStage::Vertex:
-    return SGL_STAGE_VERTEX;
-  case SpvStage::Fragment:
-    return SGL_STAGE_FRAGMENT;
-  case SpvStage::Compute:
-    return SGL_STAGE_COMPUTE;
-  }
-  return SGL_STAGE_NONE;
-}
-
 // A texture and its paired sampler share one combined image-sampler binding:
 // SPIR-V may read a combined descriptor through separate image and sampler
 // variables decorated with the same set and binding.
@@ -1063,8 +1108,11 @@ static bool reflected_binding_for_name(const ShaderReflection *refl,
   return true;
 }
 
+// Slang puts everything in set 0 by default, and strict drivers crash because
+// the VkPipelineLayout and the SPIR-V disagree. This rewrites the decorations
+// to the set and binding of spirv_layout.h.
 void patch_spirv_bindings_from_reflection(void *spv, size_t size_bytes,
-                                          SpvStage spv_stage,
+                                          SglShaderStage stage,
                                           const ShaderReflection *refl) {
   if (!spv || size_bytes < 20 || !refl)
     return;
@@ -1107,7 +1155,6 @@ void patch_spirv_bindings_from_reflection(void *spv, size_t size_bytes,
     return nullptr;
   };
 
-  SglShaderStage stage = to_sgl_stage(spv_stage);
   i = 5;
   while (i < nwords) {
     uint32_t hdr = words[i];
@@ -1137,8 +1184,9 @@ void patch_spirv_bindings_from_reflection(void *spv, size_t size_bytes,
 // sit where the reflection (and so the backend's layout) puts it. One that
 // was left at Slang's own numbering reads a descriptor the pipeline layout
 // doesn't have, which is undefined behavior on the GPU instead of an error.
-bool check_spirv_layout(const void *spv, size_t size_bytes, SpvStage spv_stage,
-                        const ShaderReflection *refl, char *err, size_t errsz) {
+bool check_spirv_layout(const void *spv, size_t size_bytes,
+                        SglShaderStage stage, const ShaderReflection *refl,
+                        char *err, size_t errsz) {
   if (!spv || size_bytes < 20 || !refl)
     return true;
   const uint32_t *words = (const uint32_t *)spv;
@@ -1195,7 +1243,6 @@ bool check_spirv_layout(const void *spv, size_t size_bytes, SpvStage spv_stage,
     }
   }
 
-  SglShaderStage stage = to_sgl_stage(spv_stage);
   for (const Var &v : vars) {
     if (v.set < 0 && v.binding < 0)
       continue;
@@ -1219,7 +1266,7 @@ bool check_spirv_layout(const void *spv, size_t size_bytes, SpvStage spv_stage,
 }
 
 void patch_spirv_storage_image_formats(void *spv, size_t size_bytes,
-                                       SpvStage spv_stage,
+                                       SglShaderStage stage,
                                        const ShaderReflection *refl) {
   if (!spv || size_bytes < 20 || !refl)
     return;
@@ -1294,7 +1341,6 @@ void patch_spirv_storage_image_formats(void *spv, size_t size_bytes,
   auto image_format_for_name = [&](const char *name, uint32_t *out) -> bool {
     if (!name || !out)
       return false;
-    SglShaderStage stage = to_sgl_stage(spv_stage);
     for (int k = 0; k < refl->storage_tex_count; ++k) {
       const ShaderStorageTexture *st = &refl->storage_texs[k];
       if (st->stage == stage && strcmp(st->name, name) == 0) {
@@ -1461,21 +1507,6 @@ static void msl_pack_buffer_structs(std::string &msl) {
         name + "_packed$1");
 }
 
-// Metal: turn Slang's MSL blob into the NUL-terminated source the backend
-// hands to newLibraryWithSource.
-static bool finish_msl_blob(ShaderBlob *blob) {
-  std::string msl((const char *)blob->spirv, blob->bytes);
-  msl_pack_buffer_structs(msl);
-  char *text = (char *)malloc(msl.size() + 1);
-  if (!text)
-    return false;
-  memcpy(text, msl.c_str(), msl.size() + 1);
-  free(blob->spirv);
-  blob->spirv = (uint32_t *)text;
-  blob->bytes = msl.size();
-  return true;
-}
-
 static void remap_stage_for_sdlgpu(ShaderReflection *stage) {
   for (int i = 0; i < stage->ub_count; ++i) {
     stage->ubs[i].slot = i;
@@ -1552,6 +1583,8 @@ bool compile_d3d12_graphics(const char *vs_src, const char *fs_src,
                             ShaderBlob *out_vs, ShaderBlob *out_fs,
                             ShaderReflection *out_refl, char *err_buf,
                             size_t err_buf_size) {
+  if (!ensure_global_session(err_buf, err_buf_size))
+    return false;
   TargetDesc slang_target = {};
   configure_target(&slang_target, SHADER_TARGET_D3D12);
   SessionDesc sd = {};
@@ -1770,33 +1803,17 @@ static bool compile_wgsl_stage_native(const char *src, const char *entry,
   return true;
 }
 
-static bool compile_graphics(const char *vs_src, const char *fs_src,
-                             ShaderTargetBackend target, ShaderBlob *out_vs,
-                             ShaderBlob *out_fs, ShaderReflection *out_refl,
-                             char *err_buf, size_t err_buf_size) {
-  if (!ensure_global_session()) {
-    if (err_buf && err_buf_size)
-      snprintf(err_buf, err_buf_size, "createGlobalSession failed");
-    return false;
-  }
-
-  if (target == SHADER_TARGET_D3D12) {
-    return compile_d3d12_graphics(vs_src, fs_src, out_vs, out_fs, out_refl,
-                                  err_buf, err_buf_size);
-  }
-  if (target == SHADER_TARGET_WGSL)
-    return wgsl_compile_graphics(compile_wgsl_stage_native, vs_src, fs_src,
-                                 out_vs, out_fs, out_refl, err_buf,
-                                 err_buf_size);
-
+// Compiles one stage for every target but WGSL.
+static bool compile_native_stage(ShaderTargetBackend target,
+                                 SglShaderStage stage, const char *src,
+                                 CompiledStage *out, char *err_buf,
+                                 size_t err_buf_size) {
   TargetDesc slang_target = {};
   configure_target(&slang_target, target);
-
   SessionDesc sd = {};
   sd.targets = &slang_target;
   sd.targetCount = 1;
   sd.defaultMatrixLayoutMode = SLANG_MATRIX_LAYOUT_ROW_MAJOR;
-
   ComPtr<ISession> session;
   if (SLANG_FAILED(g_slang.g->createSession(sd, session.writeRef()))) {
     if (err_buf && err_buf_size)
@@ -1804,185 +1821,31 @@ static bool compile_graphics(const char *vs_src, const char *fs_src,
     return false;
   }
 
-  const char *prelude = prelude_for_target(target);
-
-  auto compile_stage = [&](const char *src, const char *entry,
-                           const char *module_name, SglShaderStage sgl_stage,
-                           SpvStage spv_stage, ShaderBlob *out_blob,
-                           ShaderReflection *stage_refl) -> bool {
-    memset(stage_refl, 0, sizeof(*stage_refl));
-    std::string source;
-    source.reserve(strlen(prelude) + strlen(src) + 1);
-    source.append(prelude);
-    source.append(src);
-
-    ComPtr<IBlob> diag;
-    IModule *modRaw = session->loadModuleFromSourceString(
-        module_name, (std::string(module_name) + ".slang").c_str(),
-        source.c_str(), diag.writeRef());
-    if (!modRaw) {
-      copy_diag(diag.get(), err_buf, err_buf_size);
-      return false;
-    }
-    ComPtr<IModule> module(modRaw);
-
-    ComPtr<IEntryPoint> ep;
-    if (SLANG_FAILED(module->findEntryPointByName(entry, ep.writeRef())) ||
-        !ep) {
-      if (err_buf && err_buf_size)
-        snprintf(err_buf, err_buf_size, "%s entry point not found", entry);
-      return false;
-    }
-
-    IComponentType *components[] = {module.get(), ep.get()};
-    ComPtr<IComponentType> composite;
-    if (SLANG_FAILED(session->createCompositeComponentType(
-            components, 2, composite.writeRef(), diag.writeRef()))) {
-      copy_diag(diag.get(), err_buf, err_buf_size);
-      return false;
-    }
-    ComPtr<IComponentType> linked;
-    if (SLANG_FAILED(composite->link(linked.writeRef(), diag.writeRef()))) {
-      copy_diag(diag.get(), err_buf, err_buf_size);
-      return false;
-    }
-
-    ComPtr<IBlob> code;
-    if (SLANG_FAILED(linked->getEntryPointCode(0, 0, code.writeRef(),
-                                               diag.writeRef()))) {
-      copy_diag(diag.get(), err_buf, err_buf_size);
-      return false;
-    }
-
-    ProgramLayout *programLayout = linked->getLayout(0, diag.writeRef());
-    if (!programLayout) {
-      copy_diag(diag.get(), err_buf, err_buf_size);
-      return false;
-    }
-
-    ComPtr<slang::IMetadata> md;
-    linked->getEntryPointMetadata(0, 0, md.writeRef(), diag.writeRef());
-    if (!fill_global_reflection(programLayout, stage_refl, sgl_stage, target,
-                                md.get(), err_buf, err_buf_size))
-      return false;
-
-    size_t size = code->getBufferSize();
-    out_blob->spirv = (uint32_t *)malloc(size);
-    if (!out_blob->spirv) {
-      if (err_buf && err_buf_size)
-        snprintf(err_buf, err_buf_size, "OOM (%s blob)", entry);
-      return false;
-    }
-    memcpy(out_blob->spirv, code->getBufferPointer(), size);
-    out_blob->bytes = size;
-    (void)spv_stage;
-    return true;
-  };
-
-  ShaderReflection vs_refl;
-  ShaderReflection fs_refl;
-  memset(&vs_refl, 0, sizeof(vs_refl));
-  memset(&fs_refl, 0, sizeof(fs_refl));
-  if (!compile_stage(vs_src, "vs_main", "user_vs", SGL_STAGE_VERTEX,
-                     SpvStage::Vertex, out_vs, &vs_refl)) {
-    shader_blob_free(out_vs);
-    return false;
-  }
-  if (!compile_stage(fs_src, "fs_main", "user_fs", SGL_STAGE_FRAGMENT,
-                     SpvStage::Fragment, out_fs, &fs_refl)) {
-    shader_blob_free(out_vs);
-    shader_blob_free(out_fs);
-    return false;
-  }
-
-  merge_stage_reflection(out_refl, &vs_refl, target);
-  if (!merge_fits(out_refl, &fs_refl, err_buf, err_buf_size)) {
-    shader_blob_free(out_vs);
-    shader_blob_free(out_fs);
-    return false;
-  }
-  merge_stage_reflection(out_refl, &fs_refl, target);
-
-  if (target == SHADER_TARGET_SDLGPU) {
-    patch_spirv_bindings_from_reflection(out_vs->spirv, out_vs->bytes,
-                                         SpvStage::Vertex, out_refl);
-    patch_spirv_bindings_from_reflection(out_fs->spirv, out_fs->bytes,
-                                         SpvStage::Fragment, out_refl);
-    patch_spirv_storage_image_formats(out_vs->spirv, out_vs->bytes,
-                                      SpvStage::Vertex, out_refl);
-    patch_spirv_storage_image_formats(out_fs->spirv, out_fs->bytes,
-                                      SpvStage::Fragment, out_refl);
-    if (!check_spirv_layout(out_vs->spirv, out_vs->bytes, SpvStage::Vertex,
-                            out_refl, err_buf, err_buf_size) ||
-        !check_spirv_layout(out_fs->spirv, out_fs->bytes, SpvStage::Fragment,
-                            out_refl, err_buf, err_buf_size)) {
-      shader_blob_free(out_vs);
-      shader_blob_free(out_fs);
-      return false;
-    }
-  }
-  if (target == SHADER_TARGET_METAL &&
-      (!finish_msl_blob(out_vs) || !finish_msl_blob(out_fs))) {
-    shader_blob_free(out_vs);
-    shader_blob_free(out_fs);
-    if (err_buf && err_buf_size)
-      snprintf(err_buf, err_buf_size, "OOM (msl blobs)");
-    return false;
-  }
-  return true;
-}
-
-static bool compile_compute(const char *cs_src, ShaderTargetBackend target,
-                            ShaderBlob *out_cs, ShaderReflection *out_refl,
-                            char *err_buf, size_t err_buf_size) {
-  if (!ensure_global_session()) {
-    if (err_buf && err_buf_size)
-      snprintf(err_buf, err_buf_size, "createGlobalSession failed");
-    return false;
-  }
-  if (target == SHADER_TARGET_WGSL)
-    return wgsl_compile_compute(compile_wgsl_stage_native, cs_src, out_cs,
-                                out_refl, err_buf, err_buf_size);
-
-  TargetDesc slang_target = {};
-  configure_target(&slang_target, target);
-
-  SessionDesc sd = {};
-  sd.targets = &slang_target;
-  sd.targetCount = 1;
-  sd.defaultMatrixLayoutMode = SLANG_MATRIX_LAYOUT_ROW_MAJOR;
-
-  ComPtr<ISession> session;
-  if (SLANG_FAILED(g_slang.g->createSession(sd, session.writeRef()))) {
-    if (err_buf && err_buf_size)
-      snprintf(err_buf, err_buf_size, "createSession failed");
-    return false;
-  }
-
-  const char *prelude = prelude_for_target(target);
-  std::string cs_with_prelude;
-  cs_with_prelude.reserve(strlen(prelude) + strlen(cs_src) + 1);
-  cs_with_prelude.append(prelude);
-  cs_with_prelude.append(cs_src);
-
+  // What the messages of the compiler call the source
+  std::string name = stage == SGL_STAGE_VERTEX     ? "user_vs"
+                     : stage == SGL_STAGE_FRAGMENT ? "user_fs"
+                                                   : "user_cs";
+  std::string source = std::string(prelude_for_target(target)) + src;
   ComPtr<IBlob> diag;
   IModule *modRaw = session->loadModuleFromSourceString(
-      "user_cs", "user_cs.slang", cs_with_prelude.c_str(), diag.writeRef());
+      name.c_str(), (name + ".slang").c_str(), source.c_str(), diag.writeRef());
   if (!modRaw) {
     copy_diag(diag.get(), err_buf, err_buf_size);
     return false;
   }
   ComPtr<IModule> module(modRaw);
 
-  ComPtr<IEntryPoint> csEp;
-  if (SLANG_FAILED(module->findEntryPointByName("cs_main", csEp.writeRef())) ||
-      !csEp) {
+  ComPtr<IEntryPoint> ep;
+  if (SLANG_FAILED(
+          module->findEntryPointByName(entry_name(stage), ep.writeRef())) ||
+      !ep) {
     if (err_buf && err_buf_size)
-      snprintf(err_buf, err_buf_size, "cs_main entry point not found");
+      snprintf(err_buf, err_buf_size, "%s entry point not found",
+               entry_name(stage));
     return false;
   }
 
-  IComponentType *components[] = {module.get(), csEp.get()};
+  IComponentType *components[] = {module.get(), ep.get()};
   ComPtr<IComponentType> composite;
   if (SLANG_FAILED(session->createCompositeComponentType(
           components, 2, composite.writeRef(), diag.writeRef()))) {
@@ -1994,68 +1857,73 @@ static bool compile_compute(const char *cs_src, ShaderTargetBackend target,
     copy_diag(diag.get(), err_buf, err_buf_size);
     return false;
   }
-
-  ComPtr<IBlob> csBlob;
-  if (SLANG_FAILED(linked->getEntryPointCode(0, 0, csBlob.writeRef(),
-                                             diag.writeRef()))) {
+  ComPtr<IBlob> code;
+  if (SLANG_FAILED(
+          linked->getEntryPointCode(0, 0, code.writeRef(), diag.writeRef()))) {
+    copy_diag(diag.get(), err_buf, err_buf_size);
+    return false;
+  }
+  ProgramLayout *layout = linked->getLayout(0, diag.writeRef());
+  if (!layout) {
     copy_diag(diag.get(), err_buf, err_buf_size);
     return false;
   }
 
-  ProgramLayout *programLayout = linked->getLayout(0, diag.writeRef());
-  if (!programLayout) {
-    copy_diag(diag.get(), err_buf, err_buf_size);
-    return false;
-  }
-
-  out_refl->is_compute = true;
-  out_refl->workgroup[0] = out_refl->workgroup[1] = out_refl->workgroup[2] = 1;
-  SlangUInt epc = programLayout->getEntryPointCount();
-  for (SlangUInt i = 0; i < epc; ++i) {
-    EntryPointReflection *ep = programLayout->getEntryPointByIndex(i);
-    if (!ep || ep->getStage() != SLANG_STAGE_COMPUTE)
-      continue;
+  if (stage == SGL_STAGE_COMPUTE) {
     SlangUInt sizes[3] = {1, 1, 1};
-    ep->getComputeThreadGroupSize(3, sizes);
-    out_refl->workgroup[0] = (int)sizes[0];
-    out_refl->workgroup[1] = (int)sizes[1];
-    out_refl->workgroup[2] = (int)sizes[2];
-    break;
+    layout->getEntryPointByIndex(0)->getComputeThreadGroupSize(3, sizes);
+    out->refl.is_compute = true;
+    for (int i = 0; i < 3; ++i)
+      out->refl.workgroup[i] = (int)sizes[i];
   }
   ComPtr<slang::IMetadata> md;
   linked->getEntryPointMetadata(0, 0, md.writeRef(), diag.writeRef());
-  if (!fill_global_reflection(programLayout, out_refl, SGL_STAGE_COMPUTE,
-                              target, md.get(), err_buf, err_buf_size))
+  if (!fill_global_reflection(layout, &out->refl, stage, target, md.get(),
+                              err_buf, err_buf_size))
     return false;
-  if (target == SHADER_TARGET_SDLGPU)
-    remap_stage_for_sdlgpu(out_refl);
 
-  size_t cs_size = csBlob->getBufferSize();
-  out_cs->spirv = (uint32_t *)malloc(cs_size);
-  if (!out_cs->spirv) {
-    if (err_buf && err_buf_size)
-      snprintf(err_buf, err_buf_size, "OOM (cs blob)");
+  out->code.assign((const char *)code->getBufferPointer(),
+                   code->getBufferSize());
+  if (target == SHADER_TARGET_METAL)
+    msl_pack_buffer_structs(out->code);
+  return true;
+}
+
+static bool compile_stage(ShaderTargetBackend target, SglShaderStage stage,
+                          const char *src, CompiledStage *out, char *err_buf,
+                          size_t err_buf_size) {
+  if (!ensure_global_session(err_buf, err_buf_size))
     return false;
-  }
-  memcpy(out_cs->spirv, csBlob->getBufferPointer(), cs_size);
-  out_cs->bytes = cs_size;
+  if (target == SHADER_TARGET_WGSL)
+    return wgsl_compile_stage(compile_wgsl_stage_native, src, stage, out,
+                              err_buf, err_buf_size);
+  return compile_native_stage(target, stage, src, out, err_buf, err_buf_size);
+}
 
-  if (target == SHADER_TARGET_SDLGPU) {
-    patch_spirv_bindings_from_reflection(out_cs->spirv, out_cs->bytes,
-                                         SpvStage::Compute, out_refl);
-    patch_spirv_storage_image_formats(out_cs->spirv, out_cs->bytes,
-                                      SpvStage::Compute, out_refl);
-    if (!check_spirv_layout(out_cs->spirv, out_cs->bytes, SpvStage::Compute,
-                            out_refl, err_buf, err_buf_size)) {
-      shader_blob_free(out_cs);
+static bool join_stages(ShaderTargetBackend target,
+                        const CompiledStage *const *stages, int count,
+                        ShaderBlob *const *blobs, ShaderReflection *out_refl,
+                        char *err_buf, size_t err_buf_size) {
+  if (target == SHADER_TARGET_WGSL)
+    return wgsl_join_stages(stages, count, blobs, out_refl, err_buf,
+                            err_buf_size);
+  for (int i = 0; i < count; ++i) {
+    if (!merge_fits(out_refl, &stages[i]->refl, err_buf, err_buf_size) ||
+        !copy_code(stages[i]->code, blobs[i], err_buf, err_buf_size))
       return false;
-    }
+    merge_stage_reflection(out_refl, &stages[i]->refl, target);
   }
-  if (target == SHADER_TARGET_METAL && !finish_msl_blob(out_cs)) {
-    shader_blob_free(out_cs);
-    if (err_buf && err_buf_size)
-      snprintf(err_buf, err_buf_size, "OOM (msl blob)");
-    return false;
+  if (target != SHADER_TARGET_SDLGPU)
+    return true;
+  for (int i = 0; i < count; ++i) {
+    SglShaderStage stage = stage_at(count, i);
+    patch_spirv_bindings_from_reflection(blobs[i]->spirv, blobs[i]->bytes,
+                                         stage, out_refl);
+    patch_spirv_storage_image_formats(blobs[i]->spirv, blobs[i]->bytes, stage,
+                                      out_refl);
+    if (!check_spirv_layout(blobs[i]->spirv, blobs[i]->bytes, stage, out_refl,
+                            err_buf, err_buf_size))
+      return false;
   }
   return true;
 }
@@ -2555,9 +2423,8 @@ bool process_global_parameter(const json &p, ShaderReflection *out,
 // The webgpu backend expects UBs in @group(0) and the rest in @group(1).
 // remap_wgsl_groups patches the WGSL group indices. The slots here start
 // from Slang's descriptorTableSlot index and are compacted per group at the
-// end; patch_wgsl_bindings_from_reflection rewrites the @binding numbers to
-// match.
-bool reflect_from_slang_json(const char *json_text, const ShaderBlob *wgsl,
+// end; wgsl_with_bindings rewrites the @binding numbers to match.
+bool reflect_from_slang_json(const char *json_text, const std::string &wgsl,
                              ShaderReflection *out,
                              SglShaderStage reflect_stage, char *err,
                              size_t errsz) {
@@ -2578,22 +2445,17 @@ bool reflect_from_slang_json(const char *json_text, const ShaderBlob *wgsl,
     // Slang leaves the globals an entry point never reads out of the WGSL,
     // so a global is used when the WGSL declares its binding.
     std::vector<std::string> vars;
-    if (wgsl && wgsl->spirv) {
-      std::string src((const char *)wgsl->spirv, wgsl->bytes);
-      size_t pos = 0;
-      while (pos < src.size()) {
-        size_t end = src.find('\n', pos);
-        if (end == std::string::npos)
-          end = src.size();
-        std::string line = src.substr(pos, end - pos);
-        if (line.find("@binding(") != std::string::npos)
-          vars.push_back(wgsl_extract_var_name(line));
-        pos = end + 1;
-      }
+    size_t pos = 0;
+    while (pos < wgsl.size()) {
+      size_t end = wgsl.find('\n', pos);
+      if (end == std::string::npos)
+        end = wgsl.size();
+      std::string line = wgsl.substr(pos, end - pos);
+      if (line.find("@binding(") != std::string::npos)
+        vars.push_back(wgsl_extract_var_name(line));
+      pos = end + 1;
     }
     auto used = [&](const char *name) {
-      if (!wgsl || !wgsl->spirv)
-        return true;
       for (const auto &v : vars)
         if (wgsl_name_matches(v, name))
           return true;
@@ -2851,12 +2713,10 @@ static std::string wgsl_extract_var_name(const std::string &line) {
   return p > start ? line.substr(start, p - start) : "";
 }
 
-static void patch_wgsl_bindings_from_reflection(ShaderBlob *blob,
-                                                SglShaderStage stage,
-                                                const ShaderReflection *refl) {
-  if (!blob || !blob->spirv || !refl)
-    return;
-  std::string src((const char *)blob->spirv, blob->bytes);
+// The code of a stage with the slots that the shader gives its declarations.
+static std::string wgsl_with_bindings(const std::string &src,
+                                      SglShaderStage stage,
+                                      const ShaderReflection *refl) {
   std::string out;
   out.reserve(src.size());
   size_t pos = 0;
@@ -2882,14 +2742,7 @@ static void patch_wgsl_bindings_from_reflection(ShaderBlob *blob,
       out.push_back('\n');
     pos = end + 1;
   }
-  uint32_t *patched = (uint32_t *)malloc(out.size() + 1);
-  if (!patched)
-    return;
-  memcpy(patched, out.data(), out.size());
-  ((char *)patched)[out.size()] = '\0';
-  free(blob->spirv);
-  blob->spirv = patched;
-  blob->bytes = out.size();
+  return out;
 }
 
 static bool wgsl_is_space(char c) {
@@ -3031,82 +2884,39 @@ static void finish_raw_wgsl(std::string &wgsl, const std::string &refl_json) {
   downgrade_wgsl_storage_textures(wgsl);
 }
 
-static bool wgsl_compile_stage(WgslStageCompiler cc, const char *src,
-                               const char *entry, SglShaderStage stage,
-                               ShaderBlob *out_blob, std::string &refl_json,
-                               char *err_buf, size_t err_buf_size) {
+bool wgsl_compile_stage(WgslStageCompiler cc, const char *src,
+                        SglShaderStage stage, CompiledStage *out, char *err_buf,
+                        size_t err_buf_size) {
   std::string source =
       std::string(prelude_for_target(SHADER_TARGET_WGSL)) + src;
-  std::string wgsl;
-  if (!cc(source.c_str(), entry, stage, wgsl, refl_json, err_buf, err_buf_size))
-    return false;
-  finish_raw_wgsl(wgsl, refl_json);
-  // WGSL source text, NUL-terminated, in the blob's byte container.
-  out_blob->spirv = (uint32_t *)malloc(wgsl.size() + 1);
-  if (!out_blob->spirv) {
-    if (err_buf && err_buf_size)
-      snprintf(err_buf, err_buf_size, "OOM copying WGSL (%zu bytes)",
-               wgsl.size());
-    return false;
-  }
-  memcpy(out_blob->spirv, wgsl.data(), wgsl.size());
-  ((char *)out_blob->spirv)[wgsl.size()] = '\0';
-  out_blob->bytes = wgsl.size();
-  return true;
-}
-
-bool wgsl_compile_graphics(WgslStageCompiler cc, const char *vs_src,
-                           const char *fs_src, ShaderBlob *out_vs,
-                           ShaderBlob *out_fs, ShaderReflection *out_refl,
-                           char *err_buf, size_t err_buf_size) {
-  std::string vs_refl_json, fs_refl_json;
-  if (!wgsl_compile_stage(cc, vs_src, "vs_main", SGL_STAGE_VERTEX, out_vs,
-                          vs_refl_json, err_buf, err_buf_size))
-    return false;
-  if (!wgsl_compile_stage(cc, fs_src, "fs_main", SGL_STAGE_FRAGMENT, out_fs,
-                          fs_refl_json, err_buf, err_buf_size)) {
-    shader_blob_free(out_vs);
-    return false;
-  }
-  ShaderReflection vs_refl;
-  ShaderReflection fs_refl;
-  memset(&vs_refl, 0, sizeof(vs_refl));
-  memset(&fs_refl, 0, sizeof(fs_refl));
-  if (!reflect_from_slang_json(vs_refl_json.c_str(), out_vs, &vs_refl,
-                               SGL_STAGE_VERTEX, err_buf, err_buf_size) ||
-      !reflect_from_slang_json(fs_refl_json.c_str(), out_fs, &fs_refl,
-                               SGL_STAGE_FRAGMENT, err_buf, err_buf_size)) {
-    shader_blob_free(out_vs);
-    shader_blob_free(out_fs);
-    return false;
-  }
-  wgsl_merge_stage_reflection(out_refl, &vs_refl);
-  if (!merge_fits(out_refl, &fs_refl, err_buf, err_buf_size)) {
-    shader_blob_free(out_vs);
-    shader_blob_free(out_fs);
-    return false;
-  }
-  wgsl_merge_stage_reflection(out_refl, &fs_refl);
-  patch_wgsl_bindings_from_reflection(out_vs, SGL_STAGE_VERTEX, out_refl);
-  patch_wgsl_bindings_from_reflection(out_fs, SGL_STAGE_FRAGMENT, out_refl);
-  return true;
-}
-
-bool wgsl_compile_compute(WgslStageCompiler cc, const char *cs_src,
-                          ShaderBlob *out_cs, ShaderReflection *out_refl,
-                          char *err_buf, size_t err_buf_size) {
   std::string refl_json;
-  if (!wgsl_compile_stage(cc, cs_src, "cs_main", SGL_STAGE_COMPUTE, out_cs,
-                          refl_json, err_buf, err_buf_size))
+  if (!cc(source.c_str(), entry_name(stage), stage, out->code, refl_json,
+          err_buf, err_buf_size))
     return false;
-  out_refl->is_compute = true;
-  out_refl->workgroup[0] = out_refl->workgroup[1] = out_refl->workgroup[2] = 1;
-  if (!reflect_from_slang_json(refl_json.c_str(), out_cs, out_refl,
-                               SGL_STAGE_COMPUTE, err_buf, err_buf_size)) {
-    shader_blob_free(out_cs);
-    return false;
+  finish_raw_wgsl(out->code, refl_json);
+  if (stage == SGL_STAGE_COMPUTE) {
+    out->refl.is_compute = true;
+    out->refl.workgroup[0] = out->refl.workgroup[1] = out->refl.workgroup[2] =
+        1;
   }
-  patch_wgsl_bindings_from_reflection(out_cs, SGL_STAGE_COMPUTE, out_refl);
+  return reflect_from_slang_json(refl_json.c_str(), out->code, &out->refl,
+                                 stage, err_buf, err_buf_size);
+}
+
+bool wgsl_join_stages(const CompiledStage *const *stages, int count,
+                      ShaderBlob *const *blobs, ShaderReflection *out_refl,
+                      char *err_buf, size_t err_buf_size) {
+  for (int i = 0; i < count; ++i) {
+    if (!merge_fits(out_refl, &stages[i]->refl, err_buf, err_buf_size))
+      return false;
+    wgsl_merge_stage_reflection(out_refl, &stages[i]->refl);
+  }
+  for (int i = 0; i < count; ++i) {
+    if (!copy_code(
+            wgsl_with_bindings(stages[i]->code, stage_at(count, i), out_refl),
+            blobs[i], err_buf, err_buf_size))
+      return false;
+  }
   return true;
 }
 
@@ -3175,24 +2985,49 @@ EM_JS(int, lub_slang_available_js, (void), {
 
 static bool have_compiler() { return lub_slang_available_js(); }
 
-static bool compile_graphics(const char *vs_src, const char *fs_src,
-                             ShaderTargetBackend target, ShaderBlob *out_vs,
-                             ShaderBlob *out_fs, ShaderReflection *out_refl,
-                             char *err_buf, size_t err_buf_size) {
+static bool compile_stage(ShaderTargetBackend target, SglShaderStage stage,
+                          const char *src, CompiledStage *out, char *err_buf,
+                          size_t err_buf_size) {
   (void)target;
-  return wgsl_compile_graphics(compile_one, vs_src, fs_src, out_vs, out_fs,
-                               out_refl, err_buf, err_buf_size);
+  return wgsl_compile_stage(compile_one, src, stage, out, err_buf,
+                            err_buf_size);
 }
 
-static bool compile_compute(const char *cs_src, ShaderTargetBackend target,
-                            ShaderBlob *out_cs, ShaderReflection *out_refl,
-                            char *err_buf, size_t err_buf_size) {
+static bool join_stages(ShaderTargetBackend target,
+                        const CompiledStage *const *stages, int count,
+                        ShaderBlob *const *blobs, ShaderReflection *out_refl,
+                        char *err_buf, size_t err_buf_size) {
   (void)target;
-  return wgsl_compile_compute(compile_one, cs_src, out_cs, out_refl, err_buf,
-                              err_buf_size);
+  return wgsl_join_stages(stages, count, blobs, out_refl, err_buf,
+                          err_buf_size);
 }
 #elif defined(LUB_HAS_SLANG)
 static bool have_compiler() { return true; }
+#endif
+
+#if defined(__EMSCRIPTEN__) || defined(LUB_HAS_SLANG)
+static bool compile_stages(ShaderTargetBackend target, const char *const *srcs,
+                           int count, ShaderBlob *const *blobs,
+                           ShaderReflection *out_refl, char *err_buf,
+                           size_t err_buf_size) {
+#ifdef LUB_HAS_SLANG
+  if (target == SHADER_TARGET_D3D12 && count == 2)
+    return compile_d3d12_graphics(srcs[0], srcs[1], blobs[0], blobs[1],
+                                  out_refl, err_buf, err_buf_size);
+#endif
+  // Every edit of a shader leaves a stage behind
+  if (g_stages.size() > 1000)
+    g_stages.clear();
+  const CompiledStage *stages[2];
+  for (int i = 0; i < count; ++i) {
+    stages[i] =
+        stage_of(target, stage_at(count, i), srcs[i], err_buf, err_buf_size);
+    if (!stages[i])
+      return false;
+  }
+  return join_stages(target, stages, count, blobs, out_refl, err_buf,
+                     err_buf_size);
+}
 #endif
 
 // Entry points: shader cache first, then the compiler this player has. A
@@ -3217,29 +3052,42 @@ static bool cache_miss(const char *key, char *err_buf, size_t err_buf_size) {
   return false;
 }
 
+// The shader of these stages: a vertex and a fragment source, or a compute
+// source.
+static bool compile_shader(ShaderTargetBackend target, const char *const *srcs,
+                           int count, ShaderBlob *const *blobs,
+                           ShaderReflection *out_refl, char *err_buf,
+                           size_t err_buf_size) {
+  for (int i = 0; i < count; ++i)
+    *blobs[i] = {};
+  memset(out_refl, 0, sizeof(*out_refl));
+  char key[SHADER_CACHE_KEY_CHARS];
+  shader_cache_key(target, srcs, count, key);
+  if (shader_cache_load(key, blobs, count, out_refl))
+    return true;
+#if defined(__EMSCRIPTEN__) || defined(LUB_HAS_SLANG)
+  if (have_compiler()) {
+    if (compile_stages(target, srcs, count, blobs, out_refl, err_buf,
+                       err_buf_size)) {
+      shader_cache_store(key, blobs, count, out_refl);
+      return true;
+    }
+    for (int i = 0; i < count; ++i)
+      shader_blob_free(blobs[i]);
+    return false;
+  }
+#endif
+  return cache_miss(key, err_buf, err_buf_size);
+}
+
 extern "C" bool shader_compile(const char *vs_src, const char *fs_src,
                                ShaderTargetBackend target, ShaderBlob *out_vs,
                                ShaderBlob *out_fs, ShaderReflection *out_refl,
                                char *err_buf, size_t err_buf_size) {
-  *out_vs = {};
-  *out_fs = {};
-  memset(out_refl, 0, sizeof(*out_refl));
-  const char *sources[] = {vs_src, fs_src};
+  const char *srcs[] = {vs_src, fs_src};
   ShaderBlob *blobs[] = {out_vs, out_fs};
-  char key[SHADER_CACHE_KEY_CHARS];
-  shader_cache_key(target, sources, 2, key);
-  if (shader_cache_load(key, blobs, 2, out_refl))
-    return true;
-#if defined(__EMSCRIPTEN__) || defined(LUB_HAS_SLANG)
-  if (have_compiler()) {
-    if (!compile_graphics(vs_src, fs_src, target, out_vs, out_fs, out_refl,
-                          err_buf, err_buf_size))
-      return false;
-    shader_cache_store(key, blobs, 2, out_refl);
-    return true;
-  }
-#endif
-  return cache_miss(key, err_buf, err_buf_size);
+  return compile_shader(target, srcs, 2, blobs, out_refl, err_buf,
+                        err_buf_size);
 }
 
 extern "C" bool shader_compile_compute(const char *cs_src,
@@ -3247,22 +3095,6 @@ extern "C" bool shader_compile_compute(const char *cs_src,
                                        ShaderBlob *out_cs,
                                        ShaderReflection *out_refl,
                                        char *err_buf, size_t err_buf_size) {
-  *out_cs = {};
-  memset(out_refl, 0, sizeof(*out_refl));
-  const char *sources[] = {cs_src};
-  ShaderBlob *blobs[] = {out_cs};
-  char key[SHADER_CACHE_KEY_CHARS];
-  shader_cache_key(target, sources, 1, key);
-  if (shader_cache_load(key, blobs, 1, out_refl))
-    return true;
-#if defined(__EMSCRIPTEN__) || defined(LUB_HAS_SLANG)
-  if (have_compiler()) {
-    if (!compile_compute(cs_src, target, out_cs, out_refl, err_buf,
-                         err_buf_size))
-      return false;
-    shader_cache_store(key, blobs, 1, out_refl);
-    return true;
-  }
-#endif
-  return cache_miss(key, err_buf, err_buf_size);
+  return compile_shader(target, &cs_src, 1, &out_cs, out_refl, err_buf,
+                        err_buf_size);
 }

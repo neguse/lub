@@ -7,7 +7,8 @@
 // separately declared textures and samplers pair up, and that shapes lub
 // can't bind fail the compile instead of reaching the GPU. The WGSL target
 // (what the web player runs) checks the pairing and the bind groups the
-// webgpu backend expects.
+// webgpu backend expects. Shaders that share a stage come out as they do
+// without the other.
 #include "../../src/shader.h"
 #include <stdio.h>
 #include <string.h>
@@ -512,6 +513,64 @@ static void run_ub_limit_target(ShaderTargetBackend target) {
     shader_blob_free(&csb);
 }
 
+static bool same_shader(const ShaderBlob *a, const ShaderBlob *b,
+                        const ShaderReflection *ra,
+                        const ShaderReflection *rb) {
+  for (int i = 0; i < 2; i++)
+    if (a[i].bytes != b[i].bytes || memcmp(a[i].spirv, b[i].spirv, a[i].bytes))
+      return false;
+  return memcmp(ra, rb, sizeof *ra) == 0;
+}
+
+// Two shaders share the vertex stage. The slots of a fragment stage go behind
+// those of the vertex stage, so the code of each depends on both. Each has to
+// come out as it does when no other shader has its stages.
+static void run_shared_stage(ShaderTargetBackend target) {
+  static const char kVs[] =
+      "struct VSOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; };\n"
+      "ConstantBuffer<float4> place;\n"
+      "StructuredBuffer<float4> verts;\n"
+      "LUB_TEXTURE2D(heights);\n"
+      "[shader(\"vertex\")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {\n"
+      "  VSOut o; o.uv = verts[vid].xy;\n"
+      "  o.pos = place + LUB_SAMPLE_LOD(heights, o.uv); return o; }\n";
+  static const char *const kFss[] = {
+      "ConstantBuffer<float4> tint;\n"
+      "[shader(\"fragment\")] float4 fs_main(float2 uv : TEXCOORD0)\n"
+      "    : SV_Target { return tint; }\n",
+      "LUB_TEXTURE2D(front);\n"
+      "LUB_TEXTURE2D(back);\n"
+      "[shader(\"fragment\")] float4 fs_main(float2 uv : TEXCOORD0)\n"
+      "    : SV_Target { return LUB_SAMPLE(front, uv) +\n"
+      "                         LUB_SAMPLE(back, uv); }\n",
+  };
+  // The first one again at the end: the second one left the stages as they were
+  static const int kOrder[] = {0, 1, 0};
+  for (int i = 0; i < 3; i++) {
+    const char *fs = kFss[kOrder[i]];
+    // Another text with the same meaning
+    char own_vs[1024], own_fs[1024];
+    snprintf(own_vs, sizeof own_vs, "%s// %d\n", kVs, i);
+    snprintf(own_fs, sizeof own_fs, "%s// %d\n", fs, i);
+    ShaderBlob shared[2] = {0}, own[2] = {0};
+    ShaderReflection shared_refl, own_refl;
+    char err[1024] = {0};
+    bool ok = shader_compile(kVs, fs, target, &shared[0], &shared[1],
+                             &shared_refl, err, sizeof err) &&
+              shader_compile(own_vs, own_fs, target, &own[0], &own[1],
+                             &own_refl, err, sizeof err);
+    CHECK(ok, "shared stage, target %d: %s", target, err);
+    CHECK(!ok || same_shader(shared, own, &shared_refl, &own_refl),
+          "shared stage, target %d: shader %d differs from the one with "
+          "stages of its own",
+          target, i);
+    for (int k = 0; k < 2; k++) {
+      shader_blob_free(&shared[k]);
+      shader_blob_free(&own[k]);
+    }
+  }
+}
+
 int main(void) {
   run_target(SHADER_TARGET_SDLGPU);
   run_texture_target(SHADER_TARGET_SDLGPU);
@@ -521,10 +580,13 @@ int main(void) {
   run_storage_format_target(SHADER_TARGET_WGSL);
   run_ub_limit_target(SHADER_TARGET_SDLGPU);
   run_ub_limit_target(SHADER_TARGET_WGSL);
+  run_shared_stage(SHADER_TARGET_SDLGPU);
+  run_shared_stage(SHADER_TARGET_WGSL);
 #ifdef __APPLE__
   run_target(SHADER_TARGET_METAL);
   run_texture_target(SHADER_TARGET_METAL);
   run_ub_limit_target(SHADER_TARGET_METAL);
+  run_shared_stage(SHADER_TARGET_METAL);
 #endif
   if (g_failures) {
     printf("%d failure(s)\n", g_failures);
