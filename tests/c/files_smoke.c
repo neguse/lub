@@ -75,9 +75,9 @@ static void test_pack(void) {
   expect("the top lists", pack.ops->list(&pack, "", &top, &err));
   expect("the top is Lub.ref.cs, lub/, lubx/",
          top.count == 3 && !strcmp(top.entries[0].name, "Lub.ref.cs") &&
-             top.entries[0].kind == FILE_REGULAR &&
+             top.entries[0].stat.kind == FILE_REGULAR &&
              !strcmp(top.entries[1].name, "lub") &&
-             top.entries[1].kind == FILE_DIRECTORY &&
+             top.entries[1].stat.kind == FILE_DIRECTORY &&
              !strcmp(top.entries[2].name, "lubx"));
   files_list_free(&top);
 

@@ -50,30 +50,23 @@ class Contents
     }
 
     // Whether it is made of values alone, with no object and no list in it that could change.
-    public bool IsOnlyValues(TypeId type) => Table.Of(type) switch
-    {
-        Plain => true,
-        Maybe x => IsOnlyValues(x.Of),
-        Tuple x => x.Types.All(part => IsOnlyValues(part)),
-        Declared x => Declarations.Members[x.Type.Number].Content switch
-        {
-            EnumContent => true,
-            ValueContent content => content.Parts.All(part => IsOnlyValues(Table.Fill(part.Type, x.Arguments))),
-            UnionContent => HasOnlyValues(type, []),
-            _ => false,
-        },
-        _ => false,
-    };
+    public bool IsOnlyValues(TypeId type) => HasOnlyValues(type, []);
 
-    // A union can hold itself, so this one remembers where it has been.
-    bool HasOnlyValues(TypeId type, List<TypeId> before)
+    bool HasOnlyValues(TypeId type, List<TypeId> seen)
     {
-        if (before.Contains(type)) return true;
-        List<TypeId> now = [.. before, type];
-        if (CasesOf(type) is { } cases) return cases.All(one => HasOnlyValues(one, now));
-        if (PartsOf(type) is { } parts) return parts.All(part => HasOnlyValues(part, now));
-        if (Table.InMaybe(type) is { } inside) return HasOnlyValues(inside, now);
+        if (!IsNew(type, seen)) return true;
+        if (Table.InMaybe(type) is { } inside) return HasOnlyValues(inside, seen);
+        if ((PartsOf(type) ?? CasesOf(type)) is { } held) return held.All(one => HasOnlyValues(one, seen));
         return Table.Of(type) is Plain || EnumOf(type) != null;
+    }
+
+    // A union can hold itself, and a wrong record struct too, so whoever goes into a type remembers where it has been. One that holds ever larger
+    // types has no end; Growth refuses it.
+    static bool IsNew(TypeId type, List<TypeId> seen)
+    {
+        if (seen.Count == 1000 || seen.Contains(type)) return false;
+        seen.Add(type);
+        return true;
     }
 
     // ---- What may be asked about the values of a type. Each says why not.
@@ -82,38 +75,37 @@ class Contents
     {
         Ability.Same or Ability.Hash => NoKey(type, []),
         Ability.Order => NoOrder(type),
-        Ability.Text => NoText(type),
+        Ability.Text => NoText(type, []),
     };
 
     // Whether two of them can be the same inside of a value, a dictionary or `Contains`.
-    string? NoKey(TypeId type, List<TypeId> before)
+    string? NoKey(TypeId type, List<TypeId> seen)
     {
-        if (before.Contains(type)) return null;
+        if (!IsNew(type, seen)) return null;
         switch (Table.Of(type))
         {
             case Plain or Missing: return null;
-            case Maybe x: return NoKey(x.Of, before);
+            case Maybe x: return NoKey(x.Of, seen);
             case Tuple: return "a tuple can not be compared; declare a record struct";
             case Callable: return "a Func can not be compared";
             case Variable x: return $"{x.Name} can be a type that can not be compared";
             case Declared: break;
         }
         if (ContainerOf(type) != ContainerKind.None) return $"{Table.A(type)} can not be compared";
-        List<TypeId> now = [.. before, type];
         foreach (var part in PartsOf(type) ?? CasesOf(type) ?? [])
-            if (NoKey(part, now) is { } why) return why;
+            if (NoKey(part, seen) is { } why) return why;
         return null;
     }
 
     string? NoOrder(TypeId type) =>
         Table.Of(type) is Plain or Missing || EnumOf(type) != null ? null : $"{Table.Show(type)} has no order; only numbers, bool, string and enums have one";
 
-    string? NoText(TypeId type)
+    string? NoText(TypeId type, List<TypeId> seen)
     {
-        if (Table.Of(type) is Plain or Missing || EnumOf(type) != null) return null;
+        if (!IsNew(type, seen) || Table.Of(type) is Plain or Missing || EnumOf(type) != null) return null;
         if (ValueOf(type) == null) return $"{Table.Show(type)} has no text of its own; put its parts into the string";
         foreach (var part in PartsOf(type) ?? [])
-            if (NoText(part) is { } why) return why;
+            if (NoText(part, seen) is { } why) return why;
         return null;
     }
 }

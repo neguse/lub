@@ -377,8 +377,8 @@ endif()
 endif()
 
 if(LUB_PLAYERS)
-# tcs in the process (src/compiler.h): the C that tcs makes of its own source, and what it asks of the machine. A player that builds projects
-# links it. tcs on .NET (scripts/tcs.sh) turns src/tcs into C.
+# What builds a project: its files (src/project.h, src/watch.h), and tcs in the process (src/compiler.h), which is the C that tcs makes of its own
+# source. tcs on .NET (scripts/tcs.sh) makes it.
 set(LUB_HAS_COMPILER OFF)
 if(NOT ANDROID AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
   set(LUB_HAS_COMPILER ON)
@@ -402,9 +402,18 @@ if(LUB_HAS_COMPILER)
     DEPENDS ${TCS_SYSTEM_SOURCES} ${TCS_SOURCES} scripts/tcs.sh
     COMMENT "Turning tcs into C"
     VERBATIM)
-  add_library(lub_compiler STATIC src/compiler.c "${TCS_C}")
+  # The sources that tcs compiles with every game (src/project.c)
+  set(TCS_SYSTEM_PACK_C "${CMAKE_CURRENT_BINARY_DIR}/tcs_system_pack.c")
+  add_custom_command(OUTPUT "${TCS_SYSTEM_PACK_C}"
+    COMMAND "${CMAKE_COMMAND}" -DGLOB=*.cs -DEXCLUDE=^dotnet/ -DNAME=lub_tcs_system_pack -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tcs-system-pack
+      -DOUT=${TCS_SYSTEM_PACK_C} -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/src/tcs-system"
+    DEPENDS ${TCS_SYSTEM_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
+    COMMENT "Packing the standard library of TinyC#"
+    VERBATIM)
+  add_library(lub_compiler STATIC src/compiler.c "${TCS_C}" src/project.c src/watch.c "${TCS_SYSTEM_PACK_C}")
   target_include_directories(lub_compiler PRIVATE src)
-  target_link_libraries(lub_compiler PUBLIC tcs-runtime)
+  target_link_libraries(lub_compiler PUBLIC tcs-runtime SDL3::SDL3)
   # As in tcs-runtime: every machine gives the same bits
   if(MSVC)
     target_compile_options(lub_compiler PRIVATE /fp:precise)
@@ -727,7 +736,9 @@ endif()
 
 if(LUB_HAS_COMPILER)
   add_executable(lub_compiler_smoke tests/c/compiler_smoke.c)
-  target_link_libraries(lub_compiler_smoke PRIVATE SDL3::SDL3 lub_compiler)
+  target_link_libraries(lub_compiler_smoke PRIVATE lub_compiler)
+  add_executable(lub_project_smoke tests/c/project_smoke.c src/files.c src/csproj.c src/path_util.c "${CS_LIB_PACK_C}")
+  target_link_libraries(lub_project_smoke PRIVATE lub_compiler)
 endif()
 # C-side smoke tests (native only).
 if(LUB_HAS_OPENXR)
@@ -740,6 +751,7 @@ if(NOT LUB_WASM)
   add_executable(lub_files_smoke
     tests/c/files_smoke.c
     src/files.c
+    src/path_util.c
     "${CS_LIB_PACK_C}"
   )
   target_link_libraries(lub_files_smoke PRIVATE SDL3::SDL3)
