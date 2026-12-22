@@ -220,11 +220,9 @@ class LoadProfile
     // The version that counts now (null if none does)
     GameVersion? counting = null;
     Dictionary<string, LineCost> sums = [];
-    List<string> sumKeys = [];
     Dictionary<string, Dictionary<string, float>> holders = [];
-    // Sums per pass (trace key and render target → sum) and their order
+    // Sums per pass (trace key and render target → sum)
     Dictionary<string, PassCost> passSums = [];
-    List<string> passKeys = [];
 
     // Called every frame. Counting is done by lub's Sys.ProfileLines; while counting, game statements run slower, and each carry-over collection walks the whole game state.
     // Normally it counts only 1 frame in every SampleEvery frames (used for the labels on severe lines), and counts every frame while the load list is shown.
@@ -283,12 +281,8 @@ class LoadProfile
             if (SumAt(g.Site) is not { } sum)
                 continue;
             var key = $"{g.Site}\n{g.Target}";
-            if (!passSums.ContainsKey(key))
-            {
-                passSums[key] = new PassCost { Name = g.Target, Path = sum.Path, Line = sum.Line };
-                passKeys.Add(key);
-            }
-            var pass = passSums[key];
+            var pass = passSums.GetOrNull(key) ?? new PassCost { Name = g.Target, Path = sum.Path, Line = sum.Line };
+            passSums[key] = pass;
             pass.Draws += g.Draws;
             if (g.Seconds is { } seconds)
             {
@@ -310,7 +304,6 @@ class LoadProfile
             return null;
         var sum = new LineCost { Path = site.Slice(0, colon), Line = line };
         sums[site] = sum;
-        sumKeys.Add(site);
         return sum;
     }
 
@@ -334,22 +327,14 @@ class LoadProfile
     {
         Lines.Clear();
         byKey.Clear();
-        foreach (var key in sumKeys)
-        {
-            var sum = sums[key];
+        foreach (var (key, sum) in sums.Pairs())
             Set(new LineCost { Path = sum.Path, Line = sum.Line, Ms = sum.Ms / counted, Bytes = sum.Bytes / counted, Carry = sum.Carry / counted, Holder = TopHolder(key), Gpu = sum.Gpu / counted });
-        }
         Passes.Clear();
-        foreach (var key in passKeys)
-        {
-            var pass = passSums[key];
+        foreach (var (_, pass) in passSums.Pairs())
             Passes.Add(new PassCost { Name = pass.Name, Path = pass.Path, Line = pass.Line, Gpu = pass.Gpu / counted, Draws = (pass.Draws + counted / 2) / counted });
-        }
         sums.Clear();
-        sumKeys.Clear();
         holders.Clear();
         passSums.Clear();
-        passKeys.Clear();
         counted = 0;
     }
 
