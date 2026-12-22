@@ -146,13 +146,31 @@ bool app_init(App *app, Process *proc) {
   pass_state_set_app(&app->pass, app);
   profile_state_init(&app->profile);
   res_table_init(&app->res, &proc->res_next_handle);
-  phys2d_state_init(&app->phys);
-  phys3d_state_init(&app->phys3);
   pipeline_cache_init(&app->pip_cache);
   app->declare_epoch = 1;
+  app_begin(app);
+  return true;
+}
+
+void app_begin(App *app) {
+  app->in_init = true;
+  // What App.Config sets
   app->readback_depth = 8;
   app->resource_sweep_after_frames = 120;
-  return true;
+  app->readback_fixed_latency = app->proc->readback_fixed_latency;
+  phys2d_state_shutdown(&app->phys);
+  phys2d_state_init(&app->phys);
+  phys3d_state_shutdown(&app->phys3);
+  phys3d_state_init(&app->phys3);
+  api_app_shutdown(app);
+  // Answers to questions of the game that was here before
+  api_gfx_drop_reads(app);
+  pick_shutdown(app);
+  free(app->error);
+  app->error = NULL;
+  if (app->audio)
+    audio_master_volume(app->audio, 1.0f);
+  api_input_release_mouse(app);
 }
 
 bool app_backend_init(App *app) {
@@ -374,6 +392,7 @@ bool app_set_args(App *app, LubStr args) {
 void app_shutdown(App *app) {
   // Close opened apps while the backend still exists
   api_app_shutdown(app);
+  api_input_release_mouse(app);
   free(app->args);
   free(app->args_text);
   app->args = NULL;

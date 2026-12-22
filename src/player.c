@@ -189,8 +189,7 @@ static bool start(Player *p) {
   }
   if (control_on())
     tcs_on_write(p->heap, write_line);
-  // Init may call App.Config
-  p->app->in_init = true;
+  game_host_begins(p->app);
   p->is_running = call(p, STATICS, 0);
   if (p->is_running)
     call(p, INIT, 0);
