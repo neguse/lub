@@ -252,10 +252,10 @@ class LiderTest
     }
     public List<Landing> Landings() => lider.Landings;
     public int ParticleCount() => lider.ParticleCount();
-    public string LastCue() => Cues.Last;
+    public string LastCue() => lider.Cues.Last;
     public void ForgetCue()
     {
-        Cues.Last = "";
+        lider.Cues.Last = "";
     }
-    public Dictionary<string, float> CuePeaks() => Cues.Peaks;
+    public Dictionary<string, float> CuePeaks() => lider.Cues.Peaks;
 }
