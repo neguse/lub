@@ -27,7 +27,7 @@ class FieldValue
     public required int Line;
     // Value ("" for class lines)
     public string Text = "";
-    // Path of the value node (the Path of Watched.Inspect; "" for class lines)
+    // Path of the value node (the Path of GameVersion.Inspect; "" for class lines)
     public string Path = "";
     // Strength of the highlight after a change (0 to 1)
     public float Glow = 0;
@@ -67,15 +67,22 @@ class FieldValues
     ValueFlash flash = new ValueFlash { };
     int frame = 0;
 
-    // Called every frame
-    public void Refresh()
+    // The version whose values are shown (null before the first Refresh), and the frames that the game had advanced by then
+    GameVersion? game = null;
+    int gameFrames = 0;
+
+    // Called every frame. Everything until the next call is about the version that is watched now
+    public void Refresh(OpenGame opened)
     {
+        var watched = opened.Watched();
+        game = watched;
+        gameFrames = opened.Frames;
         flash.Tick();
         var now = frame;
         frame++;
         if (now % DiscoverFrames == 0)
         {
-            Discover();
+            Discover(watched);
             Forget();
         }
     }
@@ -89,9 +96,9 @@ class FieldValues
             return null;
         var h = histories.GetOrNull(key) ?? new History { };
         histories[key] = h;
-        if (h.Frame != GameApp.Frames)
+        if (h.Frame != gameFrames)
         {
-            h.Frame = GameApp.Frames;
+            h.Frame = gameFrames;
             h.Values.Add(v);
             if (h.Values.Count > TraceLog.Fade)
                 h.Values.RemoveAt(0);
@@ -103,19 +110,19 @@ class FieldValues
     void Forget()
     {
         foreach (var (key, history) in histories.Pairs())
-            if (GameApp.Frames - history.Frame > TraceLog.Fade)
+            if (gameFrames - history.Frame > TraceLog.Fade)
                 histories.Remove(key);
     }
 
     // Finds instances by walking from the roots (each instance once, at the first path found), and clears the selection of instances that were collected or are no longer reachable
-    void Discover()
+    void Discover(GameVersion game)
     {
         statics = [];
-        foreach (var root in Watched.Inspect("", 0, MaxChildren))
+        foreach (var root in game.Inspect("", 0, MaxChildren))
             if (root.Id == "")
                 statics[InspectTree.ClassOf(root.Name)] = root.Path;
         instances = [];
-        foreach (var n in Watched.InspectInstances(MaxDepth, MaxChildren))
+        foreach (var n in game.InspectInstances(MaxDepth, MaxChildren))
         {
             var type = InspectTree.ClassOf(n.Type);
             var list = instances.GetOrNull(type) ?? [];
@@ -123,10 +130,10 @@ class FieldValues
             list.Add(new FoundInstance { Path = n.Path, Id = n.Id });
         }
         foreach (var (cls, id) in selected.Pairs())
-            if (!Watched.InspectPinned(cls, id) || instances.GetOrNull(cls) is not { } found || IndexOf(found, id) < 0)
+            if (!game.InspectPinned(cls, id) || instances.GetOrNull(cls) is not { } found || IndexOf(found, id) < 0)
             {
                 selected.Remove(cls);
-                Watched.InspectPin(cls, "");
+                game.InspectPin(cls, "");
             }
     }
 
@@ -201,7 +208,7 @@ class FieldValues
     }
 
     // Current path of an instance ("" if the parent has no child with the same Id)
-    static string Fresh(Dictionary<string, List<InspectNode>> read, FoundInstance found)
+    string Fresh(Dictionary<string, List<InspectNode>> read, FoundInstance found)
     {
         var path = found.Path;
         if ((path.EndsWith("]") ? path.LastIndexOrNull("[") : LastDot(path)) is not { } cut)
@@ -217,13 +224,13 @@ class FieldValues
     }
 
     // The child node of path named name
-    static InspectNode? Child(Dictionary<string, List<InspectNode>> read, string path, string name) =>
+    InspectNode? Child(Dictionary<string, List<InspectNode>> read, string path, string name) =>
         Children(read, path).FirstOrNull(child => child.Name == name);
 
     // The children of path (those looked up are kept in read)
-    static List<InspectNode> Children(Dictionary<string, List<InspectNode>> read, string path)
+    List<InspectNode> Children(Dictionary<string, List<InspectNode>> read, string path)
     {
-        var children = read.GetOrNull(path) ?? Watched.Inspect(path, 0, MaxChildren);
+        var children = read.GetOrNull(path) ?? (game is { } g ? g.Inspect(path, 0, MaxChildren) : []);
         read[path] = children;
         return children;
     }
@@ -265,10 +272,17 @@ class FieldValues
         return selected.GetOrNull(cls) is { } now && now == id;
     }
 
+    // The app holds the selected instance of cls weakly, and tells when it is gone ("" for path lets it go)
+    void Pin(string cls, string path)
+    {
+        if (game is { } g)
+            g.InspectPin(cls, path);
+    }
+
     void Choose(string cls, FoundInstance found)
     {
         selected[cls] = found.Id;
-        Watched.InspectPin(cls, found.Path);
+        Pin(cls, found.Path);
     }
 
     // Selects the nearest instance among path and its ancestors (from an inspector line)
@@ -296,7 +310,7 @@ class FieldValues
         if (IsSelected(cls, id))
         {
             selected.Remove(cls);
-            Watched.InspectPin(cls, "");
+            Pin(cls, "");
             return;
         }
         Choose(cls, list[IndexOf(list, id)]);
@@ -316,7 +330,7 @@ class FieldValues
 class History
 {
     public List<float> Values = [];
-    // The last frame appended (GameApp.Frames)
+    // The frame of the game appended last
     public int Frame = -1;
 }
 

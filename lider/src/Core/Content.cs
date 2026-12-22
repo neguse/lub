@@ -12,7 +12,7 @@ static class Contents
     {
         // Only a picture declared in the previous frame (nothing is declared while lider is hidden)
         Inspector inspector => inspector.View.DeclaredAt == DeclareGap.Frame ? inspector.View.Texture : null,
-        GameView view => view.Version == GameVersion.Saved ? GameApp.Target : DraftGame.Target,
+        GameView view => view.Version is { } version ? version.Picture : null,
         Code or Diff or Hints or Asset or Osk or Search => null,
     };
 }
@@ -55,15 +55,8 @@ class Asset
     public required AssetView View;
 }
 
-// Game versions: the saved version (GameApp) and the version being edited (DraftGame; built from the unsaved text)
-enum GameVersion
-{
-    Saved,
-    Draft,
-}
-
-// The game picture
+// The picture of a version of the game (null for none)
 class GameView
 {
-    public GameVersion Version = GameVersion.Saved;
+    public GameVersion? Version = null;
 }
