@@ -115,6 +115,6 @@ class TestKeymap : IGame
         lider.Run("keys:set");
         lider.Search().Type(w, Toggle);
         Test.Check(lider.Search().Results.Count > 0 && lider.Search().Results[0].Command == Toggle, "the command is not the first result");
-        lider.Search().Commit(w);
+        lider.Press(Key.Enter);
     }
 }

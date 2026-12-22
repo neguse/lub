@@ -1,12 +1,13 @@
-// When the initializer of a game static (game/Target.cs) is removed and saved, lub recreates the game's VM and starts from OnInit (restart). lider's windows, tabs, focus, and cursors are kept across the recreation.
-// lider's VM is not recreated, so the windows stay as they were placed.
-// The recreation is checked by the game's count (incremented every frame by game/Game.cs) going back to its initial value, and the static whose initializer was removed becoming 0. Values are read through the same path lider uses to look at the game (GameApp.Inspect).
+// When a required field is added to a class of the game (game/Target.cs) that has a living object, lub can not go on with that object and starts the game again from Init (restart).
+// lider's windows, tabs, focus, and cursors are kept across the restart.
+// The restart is seen in the game's count (incremented every frame by game/Game.cs), which goes back to its initial value, and in the new field.
 using Lub;
 using LiderCore;
 
 class TestRelayout : IGame
 {
     LiderTest lider = new LiderTest { };
+    const string Seen = $"{LiderTest.Game}.Seen";
     bool changed = false;
     int before = 0;
     int reloads = 0;
@@ -48,11 +49,20 @@ class TestRelayout : IGame
             w.FocusNth(1);
             lider.FocusFile().MoveTo(3, 4);
             Test.Check(Shape(w) == "[*Target.cs Third.cs] [*Second.cs] focus 1", $"the layout before the restart is {Shape(w)}");
-            Test.Check(lider.NumberOf("Target", "Value") == 1, $"the game has the initializer {lider.NumberOf("Target", "Value")} before the change, want 1");
+            Test.Check(lider.NumberOf(Seen, "Value") == 1 && lider.NumberOf(Seen, "Size") == -1, "the game has another Target before the change");
             before = lider.NumberOf(LiderTest.Game, "Count");
             reloads = lider.Reloads();
-            // Remove the static's initializer (this recreates the game's VM)
-            _ = Io.SaveText(target, "// TestRelayout が開き、static の初期化子を消す file (ゲームの build に入る)。\npublic static class Target\n{\n    public static int Value;\n}\n");
+            _ = Io.SaveText(target, """
+                // TestRelayout.cs opens this file and adds a required field to Target (part of the game build).
+                class Target
+                {
+                    public int Value = 1;
+                    public required int Size;
+
+                    public static Target Make() => new Target { Size = 2 };
+                }
+
+                """);
             changed = true;
             waited = 0;
             return;
@@ -60,10 +70,10 @@ class TestRelayout : IGame
         var count = lider.NumberOf(LiderTest.Game, "Count");
         if (lider.Reloads() == reloads || count < 0 || count >= before)
         {
-            Test.Check(waited < 60, $"removing the static initializer did not restart the game: count {count} after {before}, {lider.Reloads() - reloads} reloads");
+            Test.Check(waited < 60, $"adding a required field did not restart the game: count {count} after {before}, {lider.Reloads() - reloads} reloads");
             return;
         }
-        Test.Check(lider.NumberOf("Target", "Value") == 0, $"the restarted game has the removed initializer: {lider.NumberOf("Target", "Value")}");
+        Test.Check(lider.NumberOf(Seen, "Size") == 2, $"the restarted game has the Size {lider.NumberOf(Seen, "Size")}, want 2");
         Test.Check(Shape(w) == "[*Target.cs Third.cs] [*Second.cs] focus 1", $"after the restart the layout is {Shape(w)}");
         Test.Check(w.Windows()[0].Code().Doc().Line() == 3 && w.Windows()[0].Code().Doc().Col() == 8, "the cursor of Target.cs is not kept");
         Test.Check(w.Focus() is { } f && f.Line() == 3 && f.Col() == 4, "the cursor of Second.cs is not kept");

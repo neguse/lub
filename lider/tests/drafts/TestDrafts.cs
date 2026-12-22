@@ -71,7 +71,7 @@ class TestDrafts : IGame
         Test.Check(!doc.Dirty(), "dirty after saving");
 
         // A file with a deep path is also restored to the same path. A draft with the same text is discarded
-        _ = Io.SaveText($"{dir}/Other.cs", "public static class Other\n{\n}");
+        _ = Io.SaveText($"{dir}/Other.cs", "static class Other\n{\n}");
         drafts.Restore(w);
         Test.Check(!Test.Exists($"{dir}/Other.cs"), "kept a draft equal to the file");
         Test.Check(Drafts.NameOf("a/b%c.cs") == "a%2Fb%25c.cs", $"name: {Drafts.NameOf("a/b%c.cs")}");

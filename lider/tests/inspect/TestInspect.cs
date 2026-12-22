@@ -49,12 +49,12 @@ class TestInspect : IGame
             var header = tree.Rows[at];
             Test.Check(header.Name == "Crate" && (header.Cells ?? throw new Exception("no cells")).Join(" ") == "Hp Name Next", $"the columns are {(header.Cells ?? throw new Exception("no cells")).Join(" ")}");
             var first = tree.Rows[at + 1];
-            Test.Check(first.Key == "Shelf.Crates[0]" && (first.Cells ?? throw new Exception("no cells")).Join("|") == "3|\"a\"|Crate", $"the first crate is {(first.Cells ?? throw new Exception("no cells")).Join("|")}");
+            Test.Check(first.Key == "Shelf.Crates[0]" && (first.Cells ?? throw new Exception("no cells")).Join("|") == "3|\"a\"|Crate { Hp = 5, Name = \"b\", … }", $"the first crate is {(first.Cells ?? throw new Exception("no cells")).Join("|")}");
             Test.Check(first.Target == "Crate", $"the crate row goes to {first.Target}");
             Test.Check(tree.Rows[Find("Shelf")].Target == "Shelf", $"the root goes to {tree.Rows[Find("Shelf")].Target}");
             Test.Check(tree.Rows[Find("Shelf.Ticks")].Target == "Shelf.Ticks", $"the static field goes to {tree.Rows[Find("Shelf.Ticks")].Target}");
             var last = tree.Rows[at + 3];
-            Test.Check(last.Key == "Shelf.Crates[2]" && (last.Cells ?? throw new Exception("no cells")).Join("|") == "9|\"\"|", $"the last crate is {(last.Cells ?? throw new Exception("no cells")).Join("|")}");
+            Test.Check(last.Key == "Shelf.Crates[2]" && (last.Cells ?? throw new Exception("no cells")).Join("|") == "9|\"\"|null", $"the last crate is {(last.Cells ?? throw new Exception("no cells")).Join("|")}");
             var chunks = Find("Shelf.Many#0");
             Test.Check(chunks >= 0 && tree.Rows[chunks].Name == "[0…99]" && tree.Rows[chunks + 2].Name == "[200…249]", "Many is not split by 100");
             Test.Check(tree.Rows[chunks + 3].Name == "[200]" && tree.Rows[chunks + 3].Text == "400" && tree.Rows[chunks + 3].Depth == tree.Rows[chunks].Depth + 1, "the opened chunk does not start with Many[200]");

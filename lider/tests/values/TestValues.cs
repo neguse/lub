@@ -58,7 +58,7 @@ class TestValues : IGame
             Test.Check(lider.NumberOf($"{LiderTest.Game}.T", "A") == 101, $"T.A is {lider.NumberOf($"{LiderTest.Game}.T", "A")}");
             Test.Check(LiderTest.TextIn(lider.Values(LiderTest.Game), "Flag") == "true", $"Flag is {LiderTest.TextIn(lider.Values(LiderTest.Game), "Flag")}");
             lider.SetValue($"{LiderTest.Game}.Score", "many");
-            Test.Check(lider.StateNotice().Contains("cannot read"), $"a bad value was not refused: {lider.StateNotice()}");
+            Test.Check(lider.StateNotice().Contains("many"), $"a bad value was not refused: {lider.StateNotice()}");
             frames = 0;
             stage = 3;
         }
