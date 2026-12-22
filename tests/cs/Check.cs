@@ -1,71 +1,73 @@
-// Common checks for the tests/cs runtime tests.
-// Prints the first failure and exits with exit code 1.
-// If everything passes, Check.Pass() prints PASS and exits with exit code 0.
+// What the tests of tests/cs check with.
+// A failed check prints FAIL with the reason and ends the test with exit code 1. Check.Pass() prints PASS and ends it with exit code 0.
 //
-// For an expected error, place the call that should fail after Check.Error(what, want).
-// When the call fails, the callback stops there, and the entry's OnError (whose body is `return Check.OnError(message);`) checks whether message contains want.
-// An unexpected error is a failure.
-// If the call succeeds anyway, the next Check.Frame() (called at the start of OnFrame) or Check.Pass() reports a failure.
-using System;
+// Every test begins its Frame with
+//     if (Check.Over()) return;
+// which looks at how the last frame ended.
+//
+// A call that has to be an error stands behind the words that say so, as the last thing of its frame:
+//     Check.Error("draw without a shader", "shader");
+//     Gfx.Draw(...);
+// It stops the frame. The next Check.Over() fails when there was no error, or one without the second text in it. An error that nothing announced fails, too.
 using Lub;
 
-public static class Check
-{
-    static bool failed;
-    static string? expectWhat;
-    static string? expectWant;
+record struct ExpectedError(string What, string Text);
 
-    public static void That(bool cond, string message)
+static class Check
+{
+    static bool over = false;
+    static ExpectedError? expected = null;
+
+    // True when the test has passed or failed: the engine runs one more frame then, in which nothing is left to do.
+    public static bool Over()
     {
-        if (!cond)
-            Fail(message);
+        if (over) return true;
+        var error = App.TakeError();
+        if (expected is { } want)
+        {
+            expected = null;
+            if (error is not { } got) Fail($"{want.What}: expected an error with '{want.Text}'");
+            else That(got.Contains(want.Text), $"{want.What}: want an error with '{want.Text}', got '{got}'");
+        }
+        else if (error is { } unexpected)
+        {
+            Fail($"unexpected error: {unexpected}");
+        }
+        return over;
     }
 
+    public static void Error(string what, string text)
+    {
+        NothingExpected();
+        expected = new ExpectedError(what, text);
+    }
+
+    public static void That(bool condition, string message)
+    {
+        if (!condition) Fail(message);
+    }
+
+    // Only the first failure is said.
     public static void Fail(string message)
     {
-        if (failed)
-            return;
-        failed = true;
-        Console.WriteLine("FAIL " + message);
+        if (over) return;
+        over = true;
+        Console.WriteLine($"FAIL {message}");
         App.Quit(1);
     }
 
     public static void Pass()
     {
-        Frame();
-        if (failed)
-            return;
-        // The web export page check (the web-export.page tests of tests/lub-test), which cannot receive the exit code, uses this line to decide pass or fail
+        NothingExpected();
+        if (over) return;
+        over = true;
+        // The tests of the exported web page (web-export.page of tests/lub-test), which get no exit code, look for this line
         Console.WriteLine("PASS");
         App.Quit(0);
     }
 
-    public static void Error(string what, string want)
+    static void NothingExpected()
     {
-        Frame();
-        expectWhat = what;
-        expectWant = want;
-    }
-
-    public static void Frame()
-    {
-        if (expectWhat != null)
-            Fail(expectWhat + ": expected an error with '" + expectWant + "'");
-        expectWhat = null;
-        expectWant = null;
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        if (expectWhat == null)
-        {
-            Fail("unexpected error: " + message);
-            return ErrorAction.Abort;
-        }
-        if (!message.Contains(expectWant!))
-            Fail(expectWhat + ": want an error with '" + expectWant + "', got '" + message + "'");
-        expectWhat = null;
-        expectWant = null;
-        return failed ? ErrorAction.Abort : ErrorAction.Log;
+        if (expected is { } want) Fail($"{want.What}: expected an error with '{want.Text}'");
     }
 }

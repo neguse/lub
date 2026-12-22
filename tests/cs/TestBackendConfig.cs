@@ -4,19 +4,18 @@
 // The web draws with webgpu whatever App.Config says, so there it passes.
 using Lub;
 
-public static class TestBackendConfig
+class TestBackendConfig : IGame
 {
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { Backend = "openxr" });
+        App.Config(new ConfigOptions { Backend = "openxr" });
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 1, 1 } });
+        if (Check.Over()) return;
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 1) });
         Gfx.EndPass();
         Check.Pass();
     }
-
-    public static ErrorAction OnError(string message) { return Check.OnError(message); }
 }

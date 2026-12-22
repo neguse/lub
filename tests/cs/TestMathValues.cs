@@ -1,52 +1,51 @@
-using System;
-using System.Collections.Generic;
 using Lub;
 
 // Vec and Mat4 are values; assignment and argument passing make independent copies.
-public static class TestMathValues
+class TestMathValues : IGame
 {
     static void Bump(Vec3 v)
     {
-        v.X = 100;
+        v = v with { X = 100 };
     }
 
     static void SetCorner(Mat4 m)
     {
-        m.M33 = 100;
+        m = m with { M33 = 100 };
     }
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 64, Height = 64 });
+        App.Config(new ConfigOptions { Width = 64, Height = 64 });
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
+        if (Check.Over()) return;
         var a = new Vec3(1, 2, 3);
         var b = a;
-        b.X = 9;
+        b = b with { X = 9 };
         Check.That(a.X == 1, "a copy must not write back");
 
         Bump(a);
         Check.That(a.X == 1, "an argument must be a copy");
 
-        var list = new List<Vec2> { new Vec2(1, 2) };
+        List<Vec2> list = [new Vec2(1, 2)];
         var e = list[0];
-        e.X = 9;
+        e = e with { X = 9 };
         Check.That(list[0].X == 1, "a list element read must be a copy");
 
-        var m = Mat4.Identity();
+        var m = Mat4.Identity;
         var n = m;
-        n.M00 = 9;
+        n = n with { M00 = 9 };
         Check.That(m.M00 == 1, "a Mat4 copy must not write back");
         SetCorner(m);
         Check.That(m.M33 == 1, "a Mat4 argument must be a copy");
 
-        Check.That(new Mat4().M00 == 0, "new Mat4() is zero");
-        Check.That(Mat4.Zero().M33 == 0, "Zero is zero");
+        Check.That(new Mat4(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0).M00 == 0, "new Mat4() is zero");
+        Check.That(Mat4.Zero.M33 == 0, "Zero is zero");
 
         var t = Mat4.Translate(new Vec3(1, 2, 3));
-        var values = t.ToList();
+        List<float> values = t.ToList();
         Check.That(values.Count == 16, "ToList has 16 values");
         Check.That(values[3] == 1 && values[7] == 2 && values[11] == 3, "ToList is row-major");
         var round = Mat4.FromList(values, 0);
@@ -61,10 +60,5 @@ public static class TestMathValues
         Check.That((none ?? new Vec3(7, 0, 0)).X == 7, "Vec3? holds null");
 
         Check.Pass();
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }

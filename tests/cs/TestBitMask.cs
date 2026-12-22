@@ -1,57 +1,38 @@
-// A bit mask string is 1 to 16 hex digits (a 0x prefix is allowed).
-// Empty strings, 17 or more digits, and non-hex characters (including NUL) are errors (the tcs2c and .NET bindings follow the same rule).
-using System;
+// The 64 bits of a collision filter: a ray hits what has a bit of its mask as category, up to the highest one.
 using Lub;
 
-public static class TestBitMask
+class TestBitMask : IGame
 {
-    static int step;
-    static WorldRef? world;
+    const long High = 1L << 63;
 
-    static readonly string[] badMasks = new string[] { "", "0x", "1ffffffffffffffff", "0x00000000000000001", "12g", "1\0zz", "1\0" };
-    static readonly string[] badWants = new string[] { "empty", "empty", "16 hex digits", "16 hex digits", "invalid hex", "invalid hex", "invalid hex" };
-
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 64, Height = 64 });
+        App.Config(new ConfigOptions { Width = 64, Height = 64 });
     }
 
-    static RayHit? Ray(string mask)
+    static bool Hits(WorldRef2d world, float y, long mask) =>
+        Phys2d.Raycast(world, new Vec2(0, y), new Vec2(2, 0), new CollisionFilter(1, mask)) != null;
+
+    static void Box(WorldRef2d world, string key, float y, long category)
     {
-        return Phys2d.Raycast(world!, new RaycastDesc { X = 0, Y = 0, Dx = 2, Dy = 0, Filter = new FilterDesc { MaskBits = mask } });
+        var body = Phys2d.Body(world, key, new BodyOptions2d { Position = new Vec2(1, y) });
+        _ = Phys2d.Shape(body, key, new BoxShape2d { HalfSize = new Vec2(0.2f, 0.2f) },
+            new ShapeOptions { Filter = new CollisionFilter(category, CollisionFilter.All) });
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        Check.Frame();
-        world = Phys2d.World("bits", new WorldOpts { Gravity = new Vec2d { X = 0, Y = 0 } });
-        Phys2d.Begin(world!);
-        var body = Phys2d.Body(world!, "box", new BodyDesc { Type = Phys2d.BodyType.Static, Initial = new InitialState { X = 1, Y = 0 } });
-        Phys2d.Box(body!, "box", new BoxDesc { Hx = 0.2f, Hy = 0.2f });
-        Phys2d.Step(world!, 1.0f / 60.0f);
+        if (Check.Over()) return;
+        var world = Phys2d.World("bits", new WorldOptions2d { Gravity = new Vec2(0, 0) });
+        Phys2d.Begin(world);
+        Box(world, "low", 0, 1);
+        Box(world, "high", 5, High);
+        _ = Phys2d.Step(world, 1.0f / 60.0f);
 
-        // Advance the stage before a call that should fail (when it fails, OnFrame ends there)
-        var s = step;
-        step++;
-        if (s == 0)
-        {
-            Check.That(Ray("1") != null && Ray("0x1") != null && Ray("ffffffffffffffff") != null, "valid mask missed the box");
-            Check.That(Ray("0") == null && Ray("0x0000000000000000") == null, "mask 0 hit the box");
-        }
-        else if (s <= badMasks.Length)
-        {
-            var i = s - 1;
-            Check.Error("mask '" + badMasks[i] + "'", badWants[i]);
-            Ray(badMasks[i]);
-        }
-        else
-        {
-            Check.Pass();
-        }
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
+        Check.That(Hits(world, 0, 1) && Hits(world, 0, CollisionFilter.All), "a mask with the lowest bit missed the box");
+        Check.That(!Hits(world, 0, 0) && !Hits(world, 0, ~1L), "a mask without the lowest bit hit the box");
+        Check.That(Hits(world, 5, High) && Hits(world, 5, CollisionFilter.All), "a mask with the highest bit missed the box");
+        Check.That(!Hits(world, 5, 0) && !Hits(world, 5, long.MaxValue), "a mask without the highest bit hit the box");
+        Check.Pass();
     }
 }

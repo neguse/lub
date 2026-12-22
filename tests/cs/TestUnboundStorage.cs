@@ -5,81 +5,72 @@
 // - dispatch: passes no texture, StructuredBuffer, or storage texture, and writes green to the bound dst.
 //   Draws with dst as col.
 // In both cases the pixels of the left half become green.
-using System;
-using System.Collections.Generic;
 using Lub;
 
-public static class TestUnboundStorage
+class TestUnboundStorage : IGame
 {
-    static readonly string[] cases = new string[] { "draw", "dispatch" };
-    static readonly List<Readback> rbs = new List<Readback>();
-    static readonly bool[] done = new bool[2];
-    static readonly List<string> mismatches = new List<string>();
-    static int frames;
-    static bool requested;
+    static readonly List<string> cases = ["draw", "dispatch"];
+    List<string> rbs = [];
+    List<bool> done = Lists.Repeat(false, 2);
+    List<string> mismatches = [];
+    int frames = 0;
+    bool requested = false;
 
-    public static void OnInit()
+    public void Init()
     {
-        for (var i = 0; i < cases.Length; i++)
-            rbs.Add(Gfx.Readback("unbound_storage_" + cases[i])!);
+        for (var i = 0; i < cases.Count; i++)
+            rbs.Add($"unbound_storage_{cases[i]}");
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
+        if (Check.Over()) return;
         frames++;
         Check.That(frames < 300, "test_unbound_storage: readback never became ready");
 
-        Io.LoadText("data/test_buffer_recording_order.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("data/test_buffer_recording_order.fs.slang", out var fs, out var verFs, out _, out _);
-        Io.LoadText("data/test_unbound_storage.fs.slang", out var fsS, out var verFsS, out _, out _);
-        Io.LoadText("data/test_unbound_storage.cs.slang", out var cs, out var verCs, out _, out _);
-        if (vs == null || fs == null || fsS == null || cs == null)
+        var vsFile = Io.LoadText("data/test_buffer_recording_order.vs.slang");
+        var vsOrNull = vsFile.Text;
+        var fsFile = Io.LoadText("data/test_buffer_recording_order.fs.slang");
+        var fsSFile = Io.LoadText("data/test_unbound_storage.fs.slang");
+        var csFile = Io.LoadText("data/test_unbound_storage.cs.slang");
+        if (vsOrNull is not { } vs || fsFile.Text is not { } fs || fsSFile.Text is not { } fsS || csFile.Text is not { } cs)
             return;
-        var sh = Gfx.UseShader("sh", vs, fs, verVs ^ verFs)!;
-        var shS = Gfx.UseShader("sh_storage", vs, fsS, verVs ^ verFsS)!;
-        var shC = Gfx.UseShaderCompute("cs", cs, verCs)!;
-        var rtOpts = new TextureOpts { Target = true, Filter = Gfx.Filter.Nearest, Wrap = Gfx.Wrap.Clamp };
-        var rts = new List<TextureRef>();
-        for (var i = 0; i < cases.Length; i++)
-            rts.Add(Gfx.UseTexture("rt_" + cases[i], 4, 4, Gfx.PixelFormat.Rgba8, null, 1, rtOpts)!);
-        var clear = new float[] { 0, 0, 0, 1 };
-        var green = Gfx.UseBuffer("green", Gfx.BufferType.Storage, new List<float> { 0, 1, 0, 1 }, 1)!;
+        var sh = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
+        var shS = Gfx.UseShader("sh_storage", vs, fsS, vsFile.Version ^ fsSFile.Version);
+        var shC = Gfx.UseComputeShader("cs", cs, csFile.Version);
+        var rtOpts = new TextureOptions { Target = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp };
+        List<TextureRef> rts = [];
+        for (var i = 0; i < cases.Count; i++)
+            rts.Add(Gfx.UseTextureEmpty($"rt_{cases[i]}", 4, 4, GfxPixelFormat.Rgba8, rtOpts));
+        Color clear = new Color(0, 0, 0);
+        var green = Gfx.UseBuffer("green", [0f, 1, 0, 1], 1);
 
-        Gfx.BeginPass(new PassOpts { Target = rts[0], ClearColor = clear });
-        var drawn = new Bindings();
-        drawn.Set("col", green);
-        drawn.Set("side", new Vec4(0, 0, 0, 0));
-        Gfx.Draw(6, drawn, new DrawOpts { Shader = shS, Depth = false, Cull = Gfx.Cull.None });
+        Gfx.BeginPass(new PassOptions { Target = rts[0], ClearColor = clear });
+        Gfx.Draw(shS, 6, [new Binding("col", green), new Binding("side", new Vec4(0, 0, 0, 0))],
+            new DrawOptions { Depth = false, Cull = GfxCull.None });
         Gfx.EndPass();
 
-        var dst = Gfx.UseBufferEmpty("dst", Gfx.BufferType.Storage, 4, 1)!;
-        var dispatch = new Bindings();
-        dispatch.Set("dst", dst);
-        Gfx.Dispatch(1, 1, 1, dispatch, new DispatchOpts { Shader = shC });
-        Gfx.BeginPass(new PassOpts { Target = rts[1], ClearColor = clear });
-        var fromDst = new Bindings();
-        fromDst.Set("col", dst);
-        fromDst.Set("side", new Vec4(0, 0, 0, 0));
-        Gfx.Draw(6, fromDst, new DrawOpts { Shader = sh, Depth = false, Cull = Gfx.Cull.None });
+        var dst = Gfx.UseBufferEmpty("dst", 4 * 4);
+        Gfx.Dispatch(shC, 1, 1, 1, [new Binding("dst", dst)]);
+        Gfx.BeginPass(new PassOptions { Target = rts[1], ClearColor = clear });
+        Gfx.Draw(sh, 6, [new Binding("col", dst), new Binding("side", new Vec4(0, 0, 0, 0))],
+            new DrawOptions { Depth = false, Cull = GfxCull.None });
         Gfx.EndPass();
 
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = clear });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = clear });
         Gfx.EndPass();
 
         var allDone = true;
-        for (var i = 0; i < cases.Length; i++)
+        for (var i = 0; i < cases.Count; i++)
         {
             if (done[i])
                 continue;
-            int? req = requested ? null : 1;
-            Gfx.ReadTexture(rbs[i], rts[i], req, out var st, out var bytes, out _, out _, out _,
-                out var stride, out _, out _, out var err);
-            Check.That(st != Gfx.ReadbackStatus.Error, cases[i] + ": read_texture failed: " + err);
-            if (st == Gfx.ReadbackStatus.Ready)
+            if (!requested) _ = Gfx.RequestRead(rbs[i], rts[i], 1);
+            if (Gfx.TakeRead(rbs[i]) is { } read)
             {
-                var r = bytes!.Get(stride + 4);
-                var g = bytes.Get(stride + 5);
-                var b = bytes.Get(stride + 6);
+                var r = read.Pixels.At(read.Stride + 4);
+                var g = read.Pixels.At(read.Stride + 5);
+                var b = read.Pixels.At(read.Stride + 6);
                 if (!(r == 0 && g == 255 && b == 0))
                     mismatches.Add($"{cases[i]}: ({r}, {g}, {b}) want (0, 255, 0)");
                 done[i] = true;
@@ -92,13 +83,8 @@ public static class TestUnboundStorage
         requested = true;
         if (allDone)
         {
-            Check.That(mismatches.Count == 0, string.Join("; ", mismatches));
+            Check.That(mismatches.Count == 0, mismatches.Join("; "));
             Check.Pass();
         }
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }

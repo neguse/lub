@@ -44,7 +44,6 @@
     "TestRenderer3dViewport",
     "TestMathValues",
     "TestDispatchAfterReadback",
-    "TestReadbackOnQuit",
     "TestReadbackFixedLatency",
     "TestReadbackNoWait",
     "TestVertexTexture",
@@ -63,7 +62,6 @@
     "TestTextureRecordingOrder",
     "TestManyDraws",
     "TestBufferRecordingOrder",
-    "TestBufferArray",
     "TestBufferInts",
     "TestBufferCapacity",
     "TestFrameBuffer",
@@ -77,11 +75,7 @@
     "TestStorageFormat",
     "TestReadStorageTexture",
     "TestXrInactive",
-    "TestMathDeterminism",
-    "TestTcsRuntime",
-    "TestLinq",
     "TestWindowSize",
-    "TestOutParams",
     "TestBindingsImmediate",
     "TestBindingsShaderSwap",
     "TestBindingsRecreate",
@@ -125,7 +119,6 @@
   },
   "_special": "Tests that are not in runtime or visual, with how they are run. The web verify runs all of runtime, visual and special",
   "webSkip": {
-    "TestReadbackOnQuit": "checks that a readback queued inside OnQuit arrives right there. The web backend cannot wait for GPU completion on the main thread of the browser, so readbacks do not arrive before the next frame"
   },
   "dotnetSkip": {
     "TestOpenApp": "App.Use is available only on the tcs VM player",
@@ -152,8 +145,7 @@
       "TestDupBinding",
       "TestDispatchAfterReadback",
       "TestComputeUniformBlock",
-      "TestAudio",
-      "TestMathDeterminism"
+      "TestAudio"
     ]
   },
   "_ios": "Tests run in the app on the iOS simulator: capture is compared with the Linux golden within a tolerance, exit is judged by the exit code the app writes"

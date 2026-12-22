@@ -6,42 +6,41 @@
 // 2. A shader that shares one sampler between 2 textures, and a shader that uses a sampler without
 //    a paired texture, produce a shader compile error instead of crashing at draw time,
 //    and the error points to LUB_TEXTURE2D.
-using System;
-using System.Collections.Generic;
 using Lub;
 
-public static class TestSeparateSampler
+class TestSeparateSampler : IGame
 {
-    static readonly List<int> left = new List<int> { 255, 0, 0, 255, 0, 255, 0, 255 };
-    static readonly List<int> right = new List<int> { 0, 0, 255, 255, 255, 255, 0, 255 };
-    static readonly List<int> want = new List<int> { 255, 0, 0, 255, 255, 255, 0, 255 };
-    static readonly List<int> white = new List<int> { 255, 255, 255, 255 };
+    static readonly List<byte> left = [255, 0, 0, 255, 0, 255, 0, 255];
+    static readonly List<byte> right = [0, 0, 255, 255, 255, 255, 0, 255];
+    static readonly List<int> want = [255, 0, 0, 255, 255, 255, 0, 255];
+    static readonly List<byte> white = [255, 255, 255, 255];
 
-    static readonly string[] names = new string[] { "separate", "macro" };
-    static readonly List<Readback> rbs = new List<Readback>();
-    static bool[] requested = new bool[2];
-    static bool[] got = new bool[2];
-    static int frames;
-    static bool compared;
-    static int errStep;
+    static readonly List<string> names = ["separate", "macro"];
+    List<string> rbs = [];
+    List<bool> requested = Lists.Repeat(false, 2);
+    List<bool> got = Lists.Repeat(false, 2);
+    int frames = 0;
+    bool compared = false;
+    int errStep = 0;
 
-    public static void OnInit()
+    public void Init()
     {
         for (var i = 0; i < 2; i++)
-            rbs.Add(Gfx.Readback(names[i])!);
+            rbs.Add(names[i]);
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        Check.Frame();
+        if (Check.Over()) return;
         frames++;
         Check.That(frames < 300, "test_separate_sampler: read_texture never became ready");
-        Io.LoadText("data/test_separate_sampler.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("data/test_separate_sampler.fs.slang", out var separateFs, out var verSeparate, out _, out _);
-        Io.LoadText("data/test_separate_sampler_macro.fs.slang", out var macroFs, out var verMacro, out _, out _);
-        Io.LoadText("data/test_separate_sampler_shared.fs.slang", out var sharedFs, out _, out _, out _);
-        Io.LoadText("data/test_separate_sampler_extra.fs.slang", out var extraFs, out _, out _, out _);
-        if (vs == null || separateFs == null || macroFs == null || sharedFs == null || extraFs == null)
+        var vsFile = Io.LoadText("data/test_separate_sampler.vs.slang");
+        var vsOrNull = vsFile.Text;
+        var separateFsFile = Io.LoadText("data/test_separate_sampler.fs.slang");
+        var macroFsFile = Io.LoadText("data/test_separate_sampler_macro.fs.slang");
+        var sharedFsOrNull = Io.LoadText("data/test_separate_sampler_shared.fs.slang").Text;
+        var extraFsOrNull = Io.LoadText("data/test_separate_sampler_extra.fs.slang").Text;
+        if (vsOrNull is not { } vs || separateFsFile.Text is not { } separateFs || macroFsFile.Text is not { } macroFs || sharedFsOrNull is not { } sharedFs || extraFsOrNull is not { } extraFs)
             return;
 
         if (compared)
@@ -50,56 +49,52 @@ public static class TestSeparateSampler
             // Advance the stage and check them one by one
             var s = errStep;
             errStep++;
-            if (s == 0) { Check.Error("shared", "second"); Gfx.UseShader("shared", vs, sharedFs, 1); }
-            else if (s == 1) { Check.Error("shared", "shared"); Gfx.UseShader("shared", vs, sharedFs, 1); }
-            else if (s == 2) { Check.Error("shared", "LUB_TEXTURE2D"); Gfx.UseShader("shared", vs, sharedFs, 1); }
-            else if (s == 3) { Check.Error("extra", "extra"); Gfx.UseShader("extra", vs, extraFs, 1); }
-            else if (s == 4) { Check.Error("extra", "LUB_TEXTURE2D"); Gfx.UseShader("extra", vs, extraFs, 1); }
+            if (s == 0) { Check.Error("shared", "second"); _ = Gfx.UseShader("shared", vs, sharedFs, 1); }
+            else if (s == 1) { Check.Error("shared", "shared"); _ = Gfx.UseShader("shared", vs, sharedFs, 1); }
+            else if (s == 2) { Check.Error("shared", "LUB_TEXTURE2D"); _ = Gfx.UseShader("shared", vs, sharedFs, 1); }
+            else if (s == 3) { Check.Error("extra", "extra"); _ = Gfx.UseShader("extra", vs, extraFs, 1); }
+            else if (s == 4) { Check.Error("extra", "LUB_TEXTURE2D"); _ = Gfx.UseShader("extra", vs, extraFs, 1); }
             else Check.Pass();
             return;
         }
 
-        var shSeparate = Gfx.UseShader("separate", vs, separateFs, verVs * 31 + verSeparate);
-        var shMacro = Gfx.UseShader("macro", vs, macroFs, verVs * 31 + verMacro);
-        var leftTex = Gfx.UseTexture("left", 2, 1, Gfx.PixelFormat.Rgba8, left, 1,
-            new TextureOpts { Filter = Gfx.Filter.Nearest, Wrap = Gfx.Wrap.Repeat });
-        var rightTex = Gfx.UseTexture("right", 2, 1, Gfx.PixelFormat.Rgba8, right, 1,
-            new TextureOpts { Filter = Gfx.Filter.Nearest, Wrap = Gfx.Wrap.Clamp });
-        var lut = Gfx.UseTexture("lut", 1, 1, Gfx.PixelFormat.Rgba8, white, 1);
-        if (shSeparate == null || shMacro == null || leftTex == null || rightTex == null || lut == null) return;
+        var shSeparate = Gfx.UseShader("separate", vs, separateFs, vsFile.Version * 31 + separateFsFile.Version);
+        var shMacro = Gfx.UseShader("macro", vs, macroFs, vsFile.Version * 31 + macroFsFile.Version);
+        var leftTex = Gfx.UseTexture("left", 2, 1, GfxPixelFormat.Rgba8, left, 1,
+            new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Repeat });
+        var rightTex = Gfx.UseTexture("right", 2, 1, GfxPixelFormat.Rgba8, right, 1,
+            new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
+        var lut = Gfx.UseTexture("lut", 1, 1, GfxPixelFormat.Rgba8, white, 1, new TextureOptions { });
 
         var pending = 0;
-        var bindings = new Bindings();
         for (var i = 0; i < 2; i++)
         {
-            var rt = Gfx.UseTexture(names[i] + "_rt", 2, 1, Gfx.PixelFormat.Rgba8, null, 1,
-                new TextureOpts { Target = true, Filter = Gfx.Filter.Nearest });
-            if (rt == null) return;
-            Gfx.BeginPass(new PassOpts { Target = rt, ClearColor = new float[] { 0.0f, 0.0f, 0.0f, 1.0f } });
-            bindings.Clear();
-            bindings.Set("left", leftTex);
-            bindings.Set("right", rightTex);
-            bindings.Set("lut", lut);
-            Gfx.Draw(3, bindings,
-                new DrawOpts { Shader = i == 0 ? shSeparate : shMacro, Depth = false, Cull = Gfx.Cull.None });
+            var rt = Gfx.UseTextureEmpty($"{names[i]}_rt", 2, 1, GfxPixelFormat.Rgba8,
+                new TextureOptions { Target = true, Filter = GfxFilter.Nearest });
+            Gfx.BeginPass(new PassOptions { Target = rt, ClearColor = new Color(0.0f, 0.0f, 0.0f) });
+            Gfx.Draw(i == 0 ? shSeparate : shMacro, 3,
+                [
+                    new Binding("left", leftTex),
+                    new Binding("right", rightTex),
+                    new Binding("lut", lut),
+                ],
+                new DrawOptions { Depth = false, Cull = GfxCull.None });
             Gfx.EndPass();
 
             if (!got[i])
             {
                 // Queue a readback the first time, then poll until the result arrives
-                int? req = requested[i] ? null : 1;
+                int? reqOrNull = requested[i] ? null : 1;
                 requested[i] = true;
-                Gfx.ReadTexture(rbs[i], rt, req, out var st, out var bytes, out var w, out var h, out var fmt,
-                    out var stride, out _, out _, out var err);
-                Check.That(st != Gfx.ReadbackStatus.Error, names[i] + ": read_texture failed: " + err);
-                if (st == Gfx.ReadbackStatus.Ready)
+                if (reqOrNull is { } req) _ = Gfx.RequestRead(rbs[i], rt, req);
+                if (Gfx.TakeRead(rbs[i]) is { } read)
                 {
-                    Check.That(w == 2 && h == 1 && fmt == Gfx.PixelFormat.Rgba8 && stride == 8,
-                        names[i] + ": unexpected readback shape");
+                    Check.That(read.Width == 2 && read.Height == 1 && read.Format == GfxPixelFormat.Rgba8 && read.Stride == 8,
+                        $"{names[i]}: unexpected readback shape");
                     // bytes cannot be kept across frames, so compare them here
                     for (var j = 0; j < 8; j++)
                     {
-                        var g = bytes!.Get(j);
+                        var g = read.Pixels.At(j);
                         Check.That(Math.Abs(g - want[j]) <= 1, $"{names[i]}: byte {j + 1}: got {g}, want {want[j]}");
                     }
                     got[i] = true;
@@ -111,15 +106,10 @@ public static class TestSeparateSampler
             }
         }
 
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0.0f, 0.0f, 0.0f, 1.0f } });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.0f, 0.0f, 0.0f) });
         Gfx.EndPass();
         if (pending > 0)
             return;
         compared = true;
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }

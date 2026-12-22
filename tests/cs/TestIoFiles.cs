@@ -1,100 +1,101 @@
-// Io.Stat / List / Remove / RealPath, on the same file layer as Io.Load*.
+// Io.Stat / ListDirectory / Remove / RealPath, on the same file layer as Io.Load*.
 // A relative path is in the directory of the project (tests/cs), and one that goes above it names nothing, even a file that is there. So does an absolute path: a game names no place of the machine.
 // cs-lib/... is in the pack embedded in lub: it can be read and listed, has no real path, and cannot be written or removed.
-using System;
 using Lub;
 
-public static class TestIoFiles
+class TestIoFiles : IGame
 {
-    static int step;
+    int step = 0;
 
     // .lub/ is already in gitignore. The test removes what it made
     const string root = ".lub/io_files";
 
-    public static void OnFrame(float dt)
+    public void Init()
     {
-        Check.Frame();
+    }
+
+    // What is in the directory, as "Directory a, File b.txt".
+    static string Names(string path) =>
+        Io.ListDirectory(path) is { } entries ? entries.Select(entry => $"{entry.Kind} {entry.Name}").Join(", ") : "nothing";
+
+    public void Frame(float dt)
+    {
+        if (Check.Over()) return;
         var s = step;
         step++;
         if (s == 0)
         {
-            Io.SaveText(root + "/b.txt", "bb");
-            Io.SaveText(root + "/a/c.txt", "c");
-            Io.Stat(root + "/b.txt", out var file, out var size, out _);
-            Check.That(file == Io.Kind.File && size == 2, "Stat of a file: " + file + " " + size);
-            Io.Stat(root + "/a", out var dir, out _, out _);
-            Check.That(dir == Io.Kind.Directory, "Stat of a directory: " + dir);
-            Io.Stat(root + "/missing.txt", out var missing, out var zero, out var none);
-            Check.That(missing == Io.Kind.Missing && zero == 0 && none == 0, "Stat of a missing path");
-            Io.List(root, out var names);
-            Check.That(names == "a/\nb.txt\n", "List of a directory: " + names);
-            Io.List(root + "/b.txt", out var notDir);
-            Check.That(notDir == null, "List of a file is null");
-            Io.RealPath(root + "/a/c.txt", out var real);
-            Check.That(real != null && real.EndsWith("/tests/cs/.lub/io_files/a/c.txt"), "RealPath is in the project: " + real);
-            Check.That(!Io.Remove(root + "/a", out var full) && full != null, "Remove of a directory that is not empty");
-            Check.That(Io.Remove(root + "/b.txt", out _), "Remove of a file");
-            Io.Stat(root + "/b.txt", out var removed, out _, out _);
-            Check.That(removed == Io.Kind.Missing, "the removed file is still there");
-            Check.That(!Io.Remove(root + "/b.txt", out var gone) && gone != null, "Remove of a missing file");
-            Check.That(Io.Remove(root + "/a/c.txt", out _) && Io.Remove(root + "/a", out _), "Remove of a file and an empty directory");
+            Check.That(Io.SaveText($"{root}/b.txt", "bb") == null && Io.SaveText($"{root}/a/c.txt", "c") == null, "SaveText");
+            var fileStat = Io.Stat($"{root}/b.txt");
+            Check.That(fileStat.Kind == IoKind.File && fileStat.Size == 2, $"Stat of a file: {fileStat.Kind} {fileStat.Size}");
+            var dir = Io.Stat($"{root}/a").Kind;
+            Check.That(dir == IoKind.Directory, $"Stat of a directory: {dir}");
+            var missingStat = Io.Stat($"{root}/missing.txt");
+            Check.That(missingStat.Kind == IoKind.Missing && missingStat.Size == 0 && missingStat.Version == 0, "Stat of a missing path");
+            Check.That(Names(root) == "Directory a, File b.txt", $"ListDirectory: {Names(root)}");
+            Check.That(Io.ListDirectory($"{root}/b.txt") == null, "ListDirectory of a file is null");
+            var realOrNull = Io.RealPath($"{root}/a/c.txt");
+            Check.That(realOrNull is { } real && real.EndsWith("/tests/cs/.lub/io_files/a/c.txt"), $"RealPath is in the project: {realOrNull ?? ""}");
+            Check.That(Io.Remove($"{root}/a") != null, "Remove of a directory that is not empty");
+            Check.That(Io.Remove($"{root}/b.txt") == null, "Remove of a file");
+            var removed = Io.Stat($"{root}/b.txt").Kind;
+            Check.That(removed == IoKind.Missing, "the removed file is still there");
+            Check.That(Io.Remove($"{root}/b.txt") != null, "Remove of a missing file");
+            Check.That(Io.Remove($"{root}/a/c.txt") == null && Io.Remove($"{root}/a") == null, "Remove of a file and an empty directory");
             // This file, by a path that leaves the project and comes back
-            const string outside = "../cs/TestIoFiles.cs";
-            Io.Stat("TestIoFiles.cs", out var inside, out _, out _);
-            Check.That(inside == Io.Kind.File, "Stat of this file: " + inside);
-            Io.Stat(outside, out var above, out _, out _);
-            Check.That(above == Io.Kind.Missing, "Stat above the project: " + above);
-            Io.LoadText(outside, out var aboveText, out _, out var aboveStatus, out var aboveError);
-            Check.That(aboveStatus == Io.Status.Error && aboveText == null && aboveError != null && aboveError.Contains("outside the project"), "LoadText above the project: " + aboveStatus + " " + aboveError);
-            Io.List("..", out var aboveNames);
-            Check.That(aboveNames == null, "List above the project: " + aboveNames);
-            Io.RealPath(outside, out var aboveReal);
-            Check.That(aboveReal == null, "RealPath above the project: " + aboveReal);
-            Check.That(!Io.Remove(outside, out var aboveRemove) && aboveRemove != null && aboveRemove.Contains("outside the project"), "Remove above the project: " + aboveRemove);
-            Io.Stat("TestIoFiles.cs", out var kept, out _, out _);
-            Check.That(kept == Io.Kind.File, "this file is gone");
-            Io.Stat("data/../TestIoFiles.cs", out var within, out _, out _);
-            Check.That(within == Io.Kind.File, "a path that climbs inside the project: " + within);
+            var outside = "../cs/TestIoFiles.cs";
+            var inside = Io.Stat("TestIoFiles.cs").Kind;
+            Check.That(inside == IoKind.File, $"Stat of this file: {inside}");
+            var above = Io.Stat(outside).Kind;
+            Check.That(above == IoKind.Missing, $"Stat above the project: {above}");
+            var aboveTextFile = Io.LoadText(outside);
+            Check.That(aboveTextFile.Status == IoStatus.Error && aboveTextFile.Text == null && aboveTextFile.Error.Contains("outside the project"),
+                $"LoadText above the project: {aboveTextFile.Status} {aboveTextFile.Error}");
+            Check.That(Io.ListDirectory("..") == null, $"ListDirectory above the project: {Names("..")}");
+            var aboveReal = Io.RealPath(outside);
+            Check.That(aboveReal == null, $"RealPath above the project: {aboveReal ?? ""}");
+            var aboveRemove = Io.Remove(outside) ?? "removed";
+            Check.That(aboveRemove.Contains("outside the project"), $"Remove above the project: {aboveRemove}");
+            var kept = Io.Stat("TestIoFiles.cs").Kind;
+            Check.That(kept == IoKind.File, "this file is gone");
+            var within = Io.Stat("data/../TestIoFiles.cs").Kind;
+            Check.That(within == IoKind.File, $"a path that climbs inside the project: {within}");
             // This file and its directory by their absolute paths
-            Io.RealPath("TestIoFiles.cs", out var absolute);
-            Io.RealPath(".", out var absoluteDir);
-            Check.That(absolute != null && absoluteDir != null && (absolute.StartsWith("/") || absolute.Contains(":")), "RealPath of this file: " + absolute);
-            Io.Stat(absolute!, out var byHost, out _, out _);
-            Check.That(byHost == Io.Kind.Missing, "Stat of an absolute path: " + byHost);
-            Io.LoadText(absolute!, out var hostText, out _, out var hostStatus, out var hostError);
-            Check.That(hostStatus == Io.Status.Error && hostText == null && hostError != null && hostError.Contains("is absolute"), "LoadText of an absolute path: " + hostStatus + " " + hostError);
-            Io.List(absoluteDir!, out var hostNames);
-            Check.That(hostNames == null, "List of an absolute path: " + hostNames);
-            Io.RealPath(absolute!, out var hostReal);
-            Check.That(hostReal == null, "RealPath of an absolute path: " + hostReal);
-            Check.That(!Io.Remove(absolute!, out var hostRemove) && hostRemove != null && hostRemove.Contains("is absolute"), "Remove of an absolute path: " + hostRemove);
-            Io.Stat("TestIoFiles.cs", out var still, out _, out _);
-            Check.That(still == Io.Kind.File, "this file is gone after Remove of its absolute path");
+            var a = Io.RealPath("TestIoFiles.cs") ?? "";
+            var absoluteDirectory = Io.RealPath(".") ?? "";
+            Check.That(absoluteDirectory != "" && (a.StartsWith("/") || a.Contains(":")), $"RealPath of this file: {a}");
+            var byHost = Io.Stat(a).Kind;
+            Check.That(byHost == IoKind.Missing, $"Stat of an absolute path: {byHost}");
+            var hostTextFile = Io.LoadText(a);
+            Check.That(hostTextFile.Status == IoStatus.Error && hostTextFile.Text == null && hostTextFile.Error.Contains("is absolute"),
+                $"LoadText of an absolute path: {hostTextFile.Status} {hostTextFile.Error}");
+            Check.That(Io.ListDirectory(absoluteDirectory) == null, $"ListDirectory of an absolute path: {Names(absoluteDirectory)}");
+            var hostReal = Io.RealPath(a);
+            Check.That(hostReal == null, $"RealPath of an absolute path: {hostReal ?? ""}");
+            var hostRemove = Io.Remove(a) ?? "removed";
+            Check.That(hostRemove.Contains("is absolute"), $"Remove of an absolute path: {hostRemove}");
+            var still = Io.Stat("TestIoFiles.cs").Kind;
+            Check.That(still == IoKind.File, "this file is gone after Remove of its absolute path");
         }
         else if (s == 1)
         {
-            Io.Stat("cs-lib/lub_stub.cs", out var stub, out var size, out _);
-            Check.That(stub == Io.Kind.File && size > 0, "cs-lib/lub_stub.cs is not in the pack");
-            Io.LoadText("cs-lib/lub_stub.cs", out var text, out _, out var status, out _);
-            Check.That(status == Io.Status.Ready && text != null && text.Contains("public static class Io"), "LoadText of cs-lib/lub_stub.cs");
-            Io.List("cs-lib", out var lib);
-            Check.That(lib != null && lib.Contains("lub_stub.cs\n") && lib.Contains("lubx/\n"), "List of cs-lib: " + lib);
-            Io.RealPath("cs-lib/lub_stub.cs", out var packed);
-            Check.That(packed == null, "cs-lib/lub_stub.cs has a real path: " + packed);
-            Check.That(!Io.Remove("cs-lib/lub_stub.cs", out var readOnly) && readOnly != null && readOnly.Contains("read-only"), "Remove in cs-lib: " + readOnly);
-            Check.Error("save to cs-lib", "read-only");
-            Io.SaveText("cs-lib/lubx/Added.cs", "public static class Added { }");
+            var stubStat = Io.Stat("cs-lib/Lub.ref.cs");
+            Check.That(stubStat.Kind == IoKind.File && stubStat.Size > 0, "cs-lib/Lub.ref.cs is not in the pack");
+            var file2 = Io.LoadText("cs-lib/Lub.ref.cs");
+            Check.That(file2.Status == IoStatus.Ready && file2.Text is { } text && text.Contains("static partial class Io"), "LoadText of cs-lib/Lub.ref.cs");
+            Check.That(Names("cs-lib").Contains("File Lub.ref.cs") && Names("cs-lib").Contains("Directory lubx"), $"ListDirectory of cs-lib: {Names("cs-lib")}");
+            var packed = Io.RealPath("cs-lib/Lub.ref.cs");
+            Check.That(packed == null, $"cs-lib/Lub.ref.cs has a real path: {packed ?? ""}");
+            var readOnly = Io.Remove("cs-lib/Lub.ref.cs") ?? "removed";
+            Check.That(readOnly.Contains("read-only"), $"Remove in cs-lib: {readOnly}");
+            var save = Io.SaveText("cs-lib/lubx/Added.cs", "static class Added { }") ?? "saved";
+            Check.That(save.Contains("read-only"), $"SaveText in cs-lib: {save}");
         }
         else
         {
-            Io.Stat("cs-lib/lubx/Added.cs", out var added, out _, out _);
-            Check.That(added == Io.Kind.Missing, "a failed save added a file to cs-lib");
+            var added = Io.Stat("cs-lib/lubx/Added.cs").Kind;
+            Check.That(added == IoKind.Missing, "a failed save added a file to cs-lib");
             Check.Pass();
         }
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }

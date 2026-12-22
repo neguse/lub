@@ -3,101 +3,88 @@
 // In the last frame, draws acc and img into rt and reads it back.
 // Expected: acc is 6, and all 6 columns of img are 1.
 // On a backend that discards the previous contents and swaps in another region, acc does not reach 6 and the columns of earlier dispatches disappear.
-using System;
-using System.Collections.Generic;
 using Lub;
 
-public static class TestStoragePreserve
+class TestStoragePreserve : IGame
 {
     const int frameCount = 3;
     const int perFrame = 2;
     const int n = frameCount * perFrame;
 
-    static Readback? rb;
-    static int frames;
+    int frames = 0;
 
-    static readonly List<float> zeros = new List<float> { 0, 0, 0, 0 };
+    static readonly List<float> zeros = [0, 0, 0, 0];
 
-    public static void OnInit()
+    public void Init()
     {
-        rb = Gfx.Readback("storage_preserve");
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
+        if (Check.Over()) return;
         frames++;
         Check.That(frames < 300, "test_storage_preserve: readback never became ready");
 
-        Io.LoadText("data/test_storage_preserve.cs.slang", out var cs, out var verCs, out _, out _);
-        Io.LoadText("data/test_storage_preserve.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("data/test_storage_preserve.fs.slang", out var fs, out var verFs, out _, out _);
-        Check.That(cs != null && vs != null && fs != null, "test_storage_preserve: shader source missing");
-        if (cs == null || vs == null || fs == null) return;
-        var shC = Gfx.UseShaderCompute("cs", cs, verCs);
-        var shR = Gfx.UseShader("sh", vs, fs, verVs ^ verFs);
-        var acc = Gfx.UseBuffer("acc", Gfx.BufferType.Storage, zeros, 1);
-        var img = Gfx.UseTexture("img", n, 1, Gfx.PixelFormat.Rgba32f, null, 1,
-            new TextureOpts { Target = true, Storage = true, Filter = Gfx.Filter.Nearest, Wrap = Gfx.Wrap.Clamp });
-        var rt = Gfx.UseTexture("rt", n, 1, Gfx.PixelFormat.Rgba8, null, 1,
-            new TextureOpts { Target = true, Filter = Gfx.Filter.Nearest, Wrap = Gfx.Wrap.Clamp });
-        if (shC == null || shR == null || acc == null || img == null || rt == null) return;
+        var csFile = Io.LoadText("data/test_storage_preserve.cs.slang");
+        var csOrNull = csFile.Text;
+        var vsFile = Io.LoadText("data/test_storage_preserve.vs.slang");
+        var vsOrNull = vsFile.Text;
+        var fsFile = Io.LoadText("data/test_storage_preserve.fs.slang");
+        var fsOrNull = fsFile.Text;
+        Check.That(csOrNull != null && vsOrNull != null && fsOrNull != null, "test_storage_preserve: shader source missing");
+        if (csOrNull is not { } cs || vsOrNull is not { } vs || fsOrNull is not { } fs) return;
+        var shC = Gfx.UseComputeShader("cs", cs, csFile.Version);
+        var shR = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
+        var acc = Gfx.UseBuffer("acc", zeros, 1);
+        var img = Gfx.UseTextureEmpty("img", n, 1, GfxPixelFormat.Rgba32f,
+            new TextureOptions { Target = true, Storage = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
+        var rt = Gfx.UseTextureEmpty("rt", n, 1, GfxPixelFormat.Rgba8,
+            new TextureOptions { Target = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
 
         if (frames == 1)
         {
-            Gfx.BeginPass(new PassOpts { Target = img, ClearColor = new float[] { 0, 0, 0, 0 } });
+            Gfx.BeginPass(new PassOptions { Target = img, ClearColor = new Color(0, 0, 0, 0) });
             Gfx.EndPass();
         }
         if (frames <= frameCount)
         {
-            var bindings = new Bindings();
             for (var k = 0; k < perFrame; k++)
             {
                 var texel = (frames - 1) * perFrame + k;
-                bindings.Clear();
-                bindings.Set("acc", acc);
-                bindings.Set("img", img);
-                bindings.Set("texel", new Vec4(texel, 0, 0, 0));
-                Gfx.Dispatch(1, 1, 1, bindings,
-                    new DispatchOpts { Shader = shC });
+                Gfx.Dispatch(shC, 1, 1, 1,
+                    [
+                        new Binding("acc", acc),
+                        new Binding("img", img),
+                        new Binding("texel", new Vec4(texel, 0, 0, 0)),
+                    ]);
             }
         }
         if (frames == frameCount)
         {
-            Gfx.BeginPass(new PassOpts { Target = rt, ClearColor = new float[] { 0, 0, 0, 1 } });
-            var bindings = new Bindings();
-            bindings.Set("img", img);
-            bindings.Set("acc", acc);
-            Gfx.Draw(3, bindings,
-                new DrawOpts { Shader = shR, Depth = false, Cull = Gfx.Cull.None });
+            Gfx.BeginPass(new PassOptions { Target = rt, ClearColor = new Color(0, 0, 0) });
+            Gfx.Draw(shR, 3, [new Binding("img", img), new Binding("acc", acc)],
+                new DrawOptions { Depth = false, Cull = GfxCull.None });
             Gfx.EndPass();
         }
 
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
 
         if (frames < frameCount)
             return;
-        int? req = frames == frameCount ? 1 : null;
-        Gfx.ReadTexture(rb!, rt, req, out var st, out var bytes, out var w, out var h, out _,
-            out _, out var id, out _, out var err);
-        Check.That(st != Gfx.ReadbackStatus.Error, "test_storage_preserve: read_texture failed: " + err);
-        if (st != Gfx.ReadbackStatus.Ready)
+        if (frames == frameCount) _ = Gfx.RequestRead("storage_preserve", rt, 1);
+        if (Gfx.TakeRead("storage_preserve") is not { } read)
             return;
-        Check.That(id == 1 && w == n && h == 1, "test_storage_preserve: unexpected readback result");
-        var bad = new List<string>();
+        Check.That(read.Id == 1 && read.Width == n && read.Height == 1, "test_storage_preserve: unexpected readback result");
+        List<string> bad = [];
         for (var x = 0; x < n; x++)
         {
-            var r = bytes!.Get(x * 4);
-            var g = bytes.Get(x * 4 + 1);
+            var r = read.Pixels.At(x * 4);
+            var g = read.Pixels.At(x * 4 + 1);
             if (r != 255 || g != n)
                 bad.Add($"px {x}: img {r} want 255, acc {g} want {n}");
         }
-        Check.That(bad.Count == 0, "test_storage_preserve: " + string.Join("; ", bad));
+        Check.That(bad.Count == 0, $"test_storage_preserve: {bad.Join("; ")}");
         Check.Pass();
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }
