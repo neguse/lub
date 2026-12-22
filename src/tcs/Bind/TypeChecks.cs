@@ -22,7 +22,7 @@ class TypeChecks
         Declared.Backlog.Read = [];
         foreach (var reading in readings)
             if (!reading.IsGone)
-                foreach (var mention in reading.Mentions) _ = WhyNot(mention.Type);
+                foreach (var mention in reading.Mentions ?? []) _ = WhyNot(mention.Type);
     }
 
     static bool IsStale(TypeCheck check) => check.Reading is not { } reading || reading.IsStale;
@@ -33,7 +33,7 @@ class TypeChecks
     public void AddErrors(List<Reading> readings, List<Error> errors, HashSet<TypeId> said)
     {
         foreach (var reading in readings)
-            foreach (var mention in reading.Mentions)
+            foreach (var mention in reading.Mentions ?? [])
                 if (WhyNot(mention.Type) is { } why && !said.Contains(mention.Type))
                 {
                     said.Add(mention.Type);
@@ -58,6 +58,7 @@ class TypeChecks
 
     void Read(TypeCheck check)
     {
+        Declared.Backlog.Drop(check.Reading);
         var reading = Declared.Backlog.Begin(check, 0);
         check.Reading = reading;
         var before = check.Why;

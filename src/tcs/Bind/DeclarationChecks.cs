@@ -56,19 +56,19 @@ class DeclarationChecks
         // That it has type parameters is wrong where it is declared.
         if (method.OwnVariables > 0) return;
         var table = Declared.Table;
-        var errors = contents.For.Errors;
+        var reading = contents.For;
         var name = method.Name;
         if (contents.MemberOf(type.Number, name) is not { } member || member is not MethodMember own)
         {
-            errors.Add(new Error(NameOf(type).At, $"{Words.Name(type.Number)} has no method {name}, which {table.Show(asked)} asks for"));
+            reading.Wrong(NameOf(type).At, $"{Words.Name(type.Number)} has no method {name}, which {table.Show(asked)} asks for");
             return;
         }
         var there = own.Methods[0];
         var at = Declared.Methods[there.Number.Number].Syntax.Signature.Name.At;
         var arguments = contents.ArgumentsOf(asked);
-        if (there.Kind != MethodKind.Instance) errors.Add(new Error(at, $"{table.Show(asked)} asks for {Words.A(name)} without static"));
-        else if (there.Access != Access.Public) errors.Add(new Error(at, $"{name} does what {table.Show(asked)} asks for, so it is public"));
-        else if (there.OwnVariables > 0 || !IsSame(method, there, arguments)) errors.Add(new Error(at, $"{table.Show(asked)} asks for {Signed(method, arguments)}"));
+        if (there.Kind != MethodKind.Instance) reading.Wrong(at, $"{table.Show(asked)} asks for {Words.A(name)} without static");
+        else if (there.Access != Access.Public) reading.Wrong(at, $"{name} does what {table.Show(asked)} asks for, so it is public");
+        else if (there.OwnVariables > 0 || !IsSame(method, there, arguments)) reading.Wrong(at, $"{table.Show(asked)} asks for {Signed(method, arguments)}");
     }
 
     bool IsSame(Method asked, Method own, List<TypeId> arguments)
