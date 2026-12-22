@@ -26,7 +26,7 @@ typedef uintptr_t BackendReadback;
 typedef struct ImageDesc {
   SglPixelFormat fmt;
   int w, h;
-  const uint8_t *data;
+  const uint8_t *data; // NULL = the image holds 0, in every format
   size_t data_bytes;
   SglFilter filter;   // 0 = default (LINEAR)
   SglWrap wrap;       // 0 = default (REPEAT)
@@ -185,6 +185,7 @@ typedef struct RenderBackend {
   void (*begin_frame)(struct Process *proc, int *out_w, int *out_h);
   void (*end_frame)(struct Process *proc);
 
+  // data NULL = the buffer holds 0.
   BackendBuffer (*make_buffer)(SglBufferType type, const void *data,
                                size_t bytes);
   BackendImage (*make_image)(const ImageDesc *desc);
