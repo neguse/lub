@@ -50,7 +50,7 @@ static class Lookup
         }
         body.UseElsewhere(name.Name);
         if (name.TypeArguments.Count == 0 && TypeNamed(body, name.Name) is NoType && !IsVariable(body, name.Name))
-            return body.Fail(syntax.At, $"there is no {name.Name} here");
+            return body.Fail(syntax.At, NoName(name.Name));
         var read = body.Reader.Read(new TypeSyntax(syntax.At, new NamedType(name.Name, name.TypeArguments)), TypeUse.Qualifier);
         return read == TypeTable.Unknown ? Operands.Fail(syntax.At) : new TypeOwner(read);
     }
@@ -85,7 +85,7 @@ static class Lookup
         if (OwnMember(body, name) is not { } member)
         {
             if (TypeReader.PlainNamed(name) == null && !IsVariable(body, name) && TypeNamed(body, name) is NoType)
-                return body.Fail(at, $"there is no {name} here");
+                return body.Fail(at, NoName(name));
             body.UseElsewhere(name);
             return body.Fail(at, $"{name} is a type, not a value");
         }
@@ -161,8 +161,8 @@ static class Lookup
                 : body.Fail(name.At, tuple.Names[0] == "" ? "the parts of this tuple have no names; write var (a, b) = ..." : $"{body.Show(owner.Type)} has no part {name.Text}");
         if (name.Text == "Count" && contents.ContainerOf(owner.Type) != ContainerKind.None) return ReadCount(body, at, owner, name);
         if (table.Of(owner.Type) is not Declared declared)
-            return body.Fail(name.At, $"{body.A(owner.Type)} has no {name.Text}{HintFor(owner.Type, name.Text)}");
-        if (contents.MemberOf(declared.Type, name.Text) is not { } member) return body.Fail(name.At, $"{body.Show(owner.Type)} has no {name.Text}");
+            return body.Fail(name.At, $"{body.A(owner.Type)} has no {name.Text}{Habits.Instead(name.Text)}");
+        if (contents.MemberOf(declared.Type, name.Text) is not { } member) return body.Fail(name.At, $"{body.Show(owner.Type)} has no {name.Text}{Habits.Instead(name.Text)}");
         switch (member)
         {
             case MethodMember: return body.Fail(name.At, $"{name.Text} is a method; it is called with ( )");
@@ -179,7 +179,7 @@ static class Lookup
         throw new Exception("a member that nobody reads");
     }
 
-    static string HintFor(TypeId type, string name) => type == Types.String && (name == "Length" || name == "Count") ? "; s.Chars().Count counts the characters" : "";
+    static string NoName(string name) => $"there is no {name} here{Habits.Instead(name)}";
 
     public static string WhyMaybe(BodyReader body, TypeId inside) => $"this may be null; take the {body.Show(inside)} out with `is {{ }} x` or ??";
 
@@ -199,7 +199,7 @@ static class Lookup
     {
         if (Numbers.KindOf(type) is { } kind)
             return LimitOf(kind, name.Text) is { } limit ? Operands.Known(at, type, limit) : body.Fail(name.At, $"{body.Show(type)} has no {name.Text}");
-        if (body.Table().Of(type) is not Declared declared || body.Contents.MemberOf(declared.Type, name.Text) is not { } member) return body.Fail(name.At, $"{body.Show(type)} has no {name.Text}");
+        if (body.Table().Of(type) is not Declared declared || body.Contents.MemberOf(declared.Type, name.Text) is not { } member) return body.Fail(name.At, $"{body.Show(type)} has no {name.Text}{Habits.Instead(name.Text)}");
         switch (member)
         {
             case EnumNameMember x: return Operands.Known(at, type, new EnumConstant(x.Number, type));

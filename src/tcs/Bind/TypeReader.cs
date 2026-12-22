@@ -44,7 +44,7 @@ class TypeReader
         switch (found)
         {
             case TypeNumber type: return ReadDeclared(at, type, named, use);
-            case NoType: return Wrong(at, $"there is no type {named.Name}");
+            case NoType: return Wrong(at, $"there is no type {named.Name}{Habits.Instead(named.Name)}");
             case UnclearType unclear: return Wrong(at, unclear.Why);
         }
         throw new Exception("a type that is neither there nor missing");

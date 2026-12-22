@@ -163,4 +163,6 @@ foreach (var (color, count) in coins.Pairs()) Console.WriteLine($"{color}: {coun
 | `xs.Length`、`xs[^1]`、`xs.First()` | `xs.Count`、`xs[xs.Count - 1]`、`xs[0]` |
 | `private`、型の前の `public` | 書かない |
 
-書けるものと標準ライブラリの全部は、[TinyC# の言語仕様](https://github.com/neguse/lub/blob/master/docs/tcs/language.md) にある。リリースには、その版の仕様が `manual/tinycs.md` として入っている。
+`FirstOrDefault` や `TryGetValue` のような .NET の名前を書いたときも、同じように代わりが出る。
+
+書けるものと標準ライブラリの全部と、.NET の名前の代わりの表は、[TinyC# の言語仕様](https://github.com/neguse/lub/blob/master/docs/tcs/language.md) にある。リリースには、その版の仕様が `manual/tinycs.md` として入っている。

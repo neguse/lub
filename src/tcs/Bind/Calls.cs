@@ -90,7 +90,7 @@ static class Calls
         var name = syntax.Name;
         if (Numbers.KindOf(type) is { } kind) return ReadNumberTest(body, at, name, type, kind, arguments);
         if (body.Table().Of(type) is not Declared declared || body.Contents.MemberOf(declared.Type, name.Text) is not { } member)
-            return Wrong(body, name.At, $"{body.Show(type)} has no method {name.Text}", arguments);
+            return Wrong(body, name.At, NoMethod(body, type, name.Text), arguments);
         if (member is not MethodMember methods) return Wrong(body, name.At, $"{name.Text} is no method", arguments);
         var method = methods.Methods[0];
         if (method.Kind == MethodKind.Instance) return Wrong(body, name.At, $"{name.Text} is called on a value of the type {body.Show(type)}, not on the type", arguments);
@@ -98,10 +98,12 @@ static class Calls
         return Finish(body, at, new Callee(name.Text, name.At, methods.Methods, declared.Arguments, null, false), syntax.TypeArguments, arguments);
     }
 
+    static string NoMethod(BodyReader body, TypeId type, string name) => $"{body.Show(type)} has no method {name}{Habits.Instead(name)}";
+
     // float.IsNaN(x), double.IsFinite(x)
     static Operand ReadNumberTest(BodyReader body, Place at, Name name, TypeId type, NumberKind kind, List<ArgumentSyntax> arguments)
     {
-        if (Numbers.IsWhole(kind) || name.Text != "IsNaN" && name.Text != "IsFinite") return Wrong(body, name.At, $"{body.Show(type)} has no method {name.Text}", arguments);
+        if (Numbers.IsWhole(kind) || name.Text != "IsNaN" && name.Text != "IsFinite") return Wrong(body, name.At, NoMethod(body, type, name.Text), arguments);
         var given = Arguments.Read(body, arguments);
         if (Arguments.Arrange(body, at, name.Text, "argument", [new Slot("", type, null)], given) is not { } arranged) return Operands.Fail(at);
         if (body.Purpose != Purpose.Run) return body.Fail(at, $"an initial value does not ask {name.Text}");
@@ -146,7 +148,7 @@ static class Calls
         {
             case MethodMember found: return Finish(body, at, new Callee(name.Text, name.At, found.Methods, [], receiver, true), syntax.TypeArguments, arguments);
             case UnclearExtension why: return Wrong(body, name.At, why.Why, arguments);
-            case NoExtension: return inside is { } x ? Wrong(body, syntax.Of.At, Lookup.WhyMaybe(body, x), arguments) : Wrong(body, name.At, $"{body.Show(type)} has no method {name.Text}", arguments);
+            case NoExtension: return inside is { } x ? Wrong(body, syntax.Of.At, Lookup.WhyMaybe(body, x), arguments) : Wrong(body, name.At, NoMethod(body, type, name.Text), arguments);
         }
         throw new Exception("neither found nor missing");
     }

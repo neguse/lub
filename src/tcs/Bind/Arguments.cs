@@ -68,7 +68,7 @@ static class Arguments
         for (var i = 0; i < slots.Count; i++)
             if (!places.Contains(i) && slots[i].Default == null)
             {
-                body.Wrong(at, $"{of} needs a value for {slots[i].Name}");
+                body.Wrong(at, $"{of} needs a value for {slots[i].Name}{Habits.Instead($"{of}()")}");
                 return null;
             }
         return places;
