@@ -200,8 +200,8 @@ class CTypes
                 foreach (var field in x.Fields) members.Add(Member(field.Name, field.Type, $"offsetof(T{type.Number}, f{members.Count})", false));
                 break;
             case InterfaceShape:
-                for (var i = 0; i < Types.Count; i++)
-                    if (Types[i].Shape is ClassShape x && x.Implements.Any(one => one.Interface == type)) members.Add(Member(Types[i].Name, new TypeId(i), "0", false));
+                for (var i = 0; i < Infos.Count; i++)
+                    if (Infos[i].Shape is ClassShape x && x.Implements.Any(one => one.Interface == type)) members.Add(Member(Infos[i].Name, new TypeId(i), "0", false));
                 break;
             default: break;
         }
