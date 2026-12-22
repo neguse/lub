@@ -634,10 +634,10 @@ static class EditorHost
     // Whether CommandView or NagView asks for something
     public static bool AskShown() => EditorCore.Active == EditorCore.CommandId || EditorCore.Active == EditorCore.NagId;
 
-    // Starts loading the kana-kanji conversion dictionary in the background. false if there is no jamo
-    public static bool ImeDict(string path)
+    // Starts loading the kana-kanji conversion dictionary in the background
+    public static void ImeDict(string path)
     {
-        return Ime.SetDict(path);
+        Ime.SetDict(path);
     }
 
     // Toggles kana mode (same as Ctrl+Space)
