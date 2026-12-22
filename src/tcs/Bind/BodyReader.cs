@@ -26,6 +26,7 @@ class BodyReader
     public List<LocalRule> Rules = [];
     public int? This = null;
     public List<int>? Set = []; // see Flow
+    public List<int> Assigned = []; // the locals that the assignments so far have set, one after the other
     public List<Exit> Exits = [];
     public int NextLoop = 0;
     // The locals of Around that the lambda keeps, and the locals here that hold them.

@@ -88,8 +88,12 @@ static class Assignments
 
     static Statement Store(BodyReader body, Place at, Assignable target, Expression value)
     {
-        // From here on it has a value for certain.
-        if (target is LocalTarget local) body.Set = Flow.With(body.Set, local.Local);
+        if (target is LocalTarget local)
+        {
+            // From here on it has a value for certain.
+            body.Set = Flow.With(body.Set, local.Local);
+            body.Assigned.Add(local.Local);
+        }
         return target switch
         {
             LocalTarget x => Writer.Make(at, new StoreLocal(x.Local, value)),

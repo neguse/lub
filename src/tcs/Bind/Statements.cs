@@ -203,6 +203,7 @@ static class Statements
         var item = list is { } known ? ItemOf(body, syntax.List.At, known.Type) : TypeTable.Unknown;
         var held = list is { } value ? body.Hold(first, syntax.List.At, value.Code) : Writer.Broken;
         var before = body.Set;
+        var assigned = body.Assigned.Count;
         List<Statement> inside = [];
         var each = syntax.Names.Count == 1 ? body.Declare(syntax.Names[0], item, new LocalRule(false, true)) : body.AddTemporary(item);
         if (syntax.Names.Count > 1)
@@ -219,6 +220,13 @@ static class Statements
         body.Scopes.Leave();
         End(body);
         body.Set = Flow.Join(before, exit.Behind);
+        // It walks the list that was there at the start, also when the variable gets another one on the way.
+        if (held is LoadLocal variable && body.Assigned.Skip(assigned).Contains(variable.Local))
+        {
+            var kept = body.AddTemporary(variable.Type);
+            first.Add(Writer.Make(syntax.List.At, new StoreLocal(kept, held)));
+            held = body.Load(kept);
+        }
         return [.. first, .. Listing.WalkIn(body, at, exit.Number, held, each, item, inside)];
     }
 
