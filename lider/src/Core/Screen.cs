@@ -33,6 +33,8 @@ class Screen
     public Vec3 Position = new Vec3(0, 0, 1);
     // Width and height (meters). Not used for screens sized by their contents (Strip)
     public Vec2 Size = new Vec2(1, 1);
+    // Whether it always fills the field of view (Stage.Project keeps its size)
+    public bool Fills = false;
     // Opacity (1 = opaque)
     public float Opacity = 1;
     // Whether it is shown (while hidden, its windows are not drawn and receive no input)

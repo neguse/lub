@@ -61,37 +61,6 @@ class WindowMotion
     public bool Closing = false;
     public float ClosingFor = 0;
     public const float CloseSeconds = 0.35f;
-    // Strength of the frame shake when a save is applied, and the mark on the jumped-to line (both decrease from 1 to 0)
-    public float Shake = 0;
-    public float Arrive = 0;
-    // Time of the save, the seconds the apply took, and the remaining seconds for showing it in the title
-    public float SavedAt = 0;
-    public float LandSeconds = 0;
-    public float LandLabel = 0;
-    // Save wave (decreases from 1 to 0), the typed-line flash, and the red glow for compile errors
-    public float Wave = 0;
-    public float Pulse = 0;
-    public float Alarm = 0;
-    // Wave spreading from where a line finished sinking into the surface (decreases from 1 to 0), and its center (px in the view)
-    public float Ripple = 0;
-    public float RippleAt = 0;
-    // Cursor visual (x is px in the view, y is px from the start of the text).
-    // Settles in about 0.2 seconds without overshoot, to keep up with typing speed
-    public Spring CaretX = new Spring { Value = 0, Stiffness = 1600, Damping = 80 };
-    public Spring CaretY = new Spring { Value = 0, Stiffness = 1600, Damping = 80 };
-    public bool CaretShown = false;
-    // Cursor in the previous frame (line and byte column), the byte length of that line, and the cursor x
-    public int TypedLine = 0;
-    public int TypedCol = 0;
-    public int TypedLength = 0;
-    public float TypedX = 0;
-    // File the Seen* values were taken from (changes when the tab changes)
-    public Document? SeenDoc = null;
-    public int SeenRemoved = 0;
-    public int SeenSaved = 0;
-    public int SeenFailures = 0;
-    public int SeenLanded = 0;
-    public int SeenRevision = 0;
 
     public static WindowMotion Make(float angle, float y, float scale)
     {
@@ -110,13 +79,6 @@ class WindowMotion
         Z.Step(z, dt);
         Scale.Step(scale, dt);
         Glow.Step(focused ? 1 : 0, dt);
-        Shake = Math.Max(0, Shake - dt / 0.3f);
-        Arrive = Math.Max(0, Arrive - dt / 0.4f);
-        LandLabel = Math.Max(0, LandLabel - dt);
-        Wave = Math.Max(0, Wave - dt / 0.45f);
-        Pulse = Math.Max(0, Pulse - dt / 0.25f);
-        Alarm = Math.Max(0, Alarm - dt / 0.8f);
-        Ripple = Math.Max(0, Ripple - dt / 0.6f);
         if (Closing)
             ClosingFor += dt;
     }
