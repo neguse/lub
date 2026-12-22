@@ -353,3 +353,55 @@ static class Game
 ----
 again: Cave.Game.scene: Cave.Over was a record struct and is a class
 ----
+==== what was taken out of a container is not alive
+record struct Idle();
+record struct Over();
+record struct Run();
+union Scene(Idle, Over, Run);
+class Hero { public int Hp = 1; }
+static class Game
+{
+    static Queue<Scene> coming = [];
+    static Dictionary<string, Scene> byName = [];
+    static HashSet<Scene> all = [];
+    static Queue<Hero> heroes = [];
+    static void Main()
+    {
+        for (var i = 0; i < 3; i++) coming.Enqueue(new Over());
+        for (var i = 0; i < 9; i++) coming.Enqueue(i % 2 == 0 ? new Idle() : new Run());
+        for (var i = 0; i < 3; i++) _ = coming.Dequeue();
+        for (var i = 0; i < 9; i++) byName[$"{i}"] = i % 3 == 0 ? new Over() : new Run();
+        for (var i = 0; i < 9; i++)
+            if (i % 3 == 0) byName.Remove($"{i}");
+        all = [new Over(), new Idle(), new Run()];
+        all.Remove(new Over());
+        heroes.Enqueue(new Hero { });
+        _ = heroes.Dequeue();
+    }
+}
+----
+record struct Idle();
+record struct Run();
+union Scene(Idle, Run);
+class Hero { public required int Mp; }
+static class Game
+{
+    static Queue<Scene> coming = [];
+    static Dictionary<string, Scene> byName = [];
+    static HashSet<Scene> all = [];
+    static Queue<Hero> heroes = [];
+    static string Said(Scene scene) => scene switch { Idle => "idle", Run => "run" };
+    static void Main()
+    {
+        Console.WriteLine($"{coming.Count} {Said(coming.Dequeue())} {Said(coming.Dequeue())}");
+        Console.WriteLine($"{byName.Count} {byName.ContainsKey("0")} {byName.ContainsKey("1")} {Said(byName["8"])}");
+        byName["0"] = new Idle();
+        byName.Remove("4");
+        Console.WriteLine($"{byName.Count} {Said(byName["0"])} {all.Count} {all.Contains(new Idle())} {all.Contains(new Run())} {heroes.Count}");
+    }
+}
+----
+----
+9 idle run
+6 False True run
+6 idle 2 True True 0

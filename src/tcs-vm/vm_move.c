@@ -36,7 +36,7 @@ typedef struct Mover {
   TcsHeap *from, *into; // the same one when the state stays where it is
   const char *statics;  // the old ones
   const Plan *plan;
-  bool *is_changed; // the constants that have another value now
+  bool *is_changed; // the statics that have another value now
   Checker checker;
   TcsWalk walk; // the old things. Each has its number + 1 in its block
   Thing *things;
@@ -286,6 +286,8 @@ static const char *gone_inside(Mover *m, int32_t number) {
   m->start = at;
   if (type->kind == TCS_CLASS) {
     const TypePlan *plan = plan_of(m, type);
+    if (plan->is_library)
+      tcs_tidy(block + 1);
     for (int32_t i = 0; i < plan->entry_count; i++) {
       const Entry *entry = &plan->entries[i];
       if (entry->kind != FROM)
@@ -589,12 +591,14 @@ static void fill_object(Mover *m, const TcsType *type, const char *was,
 }
 
 static void fill(Mover *m, int32_t number) {
-  const TcsBlock *block = m->walk.found[number].block;
+  TcsBlock *block = m->walk.found[number].block;
   const TcsType *type = block->of.type;
   const char *was = (const char *)(block + 1);
   m->holder = number;
   m->start = was;
   m->filling = m->things[number].made;
+  if (type->kind == TCS_CLASS && plan_of(m, type)->is_library)
+    tcs_tidy(block + 1);
   if (type->kind == TCS_CLASS)
     fill_object(m, type, was, m->filling);
   else if (type->kind == TCS_LIST)
@@ -754,6 +758,7 @@ static void move_static(Mover *m, int32_t number) {
       memcpy(to, m->start, type->size);
     if (!why)
       return;
+    m->is_changed[number] = true;
     note_static(m, one, why, again);
   }
   m->filling = NULL;
