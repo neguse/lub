@@ -1,18 +1,23 @@
 namespace TinySystem;
 
-// Numbers by chance, with nothing hidden: the seed it began with and how many numbers it has given are fields. A snapshot holds both,
-// and a copy with the same two fields gives the same numbers from there on.
-// The algorithm is SplitMix64: its state is the seed plus a fixed odd number for each number given, and the 64 bits of the result are
-// the state mixed by two multiplications and three shifts. Every seed is a good one, and all whole-number arithmetic wraps, so the
-// numbers are the same wherever the program runs.
+// The algorithm is SplitMix64: its state is the seed plus a fixed odd number for each number given, and the 64 bits of the result are the state
+// mixed by two multiplications and three shifts. Every seed is a good one, and all whole-number arithmetic wraps, so the numbers are the same
+// wherever the program runs.
+
+/// 乱数。
+/// 同じ `Seed` と `Given` からは、同じ数が同じ順に出る。
 class Random
 {
+    /// 並びを決める数。
     public required long Seed;
+    /// いままでに出した数の個数。
     public long Given = 0;
 
-    // 64 bits, each as likely set as not. The three numbers are 0x9E3779B97F4A7C15, 0xBF58476D1CE4E5B9 and 0x94D049BB133111EB.
+    /// 64 個のビット。
+    /// どのビットも半分の割合で 1 になる。
     public long NextBits()
     {
+        // The three numbers are 0x9E3779B97F4A7C15, 0xBF58476D1CE4E5B9 and 0x94D049BB133111EB.
         Given += 1;
         var bits = Seed + Given * -7046029254386353131L;
         bits = (bits ^ (bits >>> 30)) * -4658895280553007687L;
@@ -20,20 +25,23 @@ class Random
         return bits ^ (bits >>> 31);
     }
 
-    // A whole number from 0 up to, but not reaching, `below`.
+    /// 0 以上 `below` 未満の整数。
+    /// `below` が 0 なら 0 になる。
     public int Next(int below)
     {
-        if (below <= 0) throw new Exception($"there is no number from 0 up to {below}");
+        if (below < 0) throw new Exception($"there is no number from 0 up to {below}");
         // The upper 32 bits as a fraction of `below`.
         return (int)(((NextBits() >>> 32) * below) >>> 32);
     }
 
-    // From 0 up to, but not reaching, 1. Every result is a multiple of 1 / 16777216, which a float holds exactly.
+    /// 0 以上 1 未満の小数。
     public float NextSingle() => (NextBits() >>> 40) / 16777216f;
 
-    // The same in steps of 1 / 9007199254740992.
+    /// 0 以上 1 未満の小数。
     public double NextDouble() => (NextBits() >>> 11) / 9007199254740992.0;
 
-    // One of the items, each as likely as the others.
+    /// 並びの中の 1 つ。
+    /// どれも同じ割合で出る。
+    /// 空の並びでは bug である。
     public T Pick<T>(List<T> from) => from[Next(from.Count)];
 }
