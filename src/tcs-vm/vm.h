@@ -81,9 +81,7 @@ typedef struct Function {
                      // types alone
   uint32_t frame_size;
   uint32_t taken; // how far the parameters go that a caller puts into the frame
-  bool is_lambda;
-  uint8_t change;          // of vm_run_program
-  struct Body *body;       // what is written into others, once somebody asks
+  bool is_settled; // `keeps` is what some code of this program counts on
   struct Written *written; // what `code` is a part of
 } Function;
 
@@ -180,14 +178,6 @@ typedef struct Routine {
                                                     // bytes
 } Routine;
 
-// Whether both are called in the same way.
-static inline bool has_same_form(const Routine *a, const Routine *b) {
-  return a->parameter_count == b->parameter_count && a->result == b->result &&
-         (a->parameter_count == 0 ||
-          memcmp(a->types, b->types,
-                 (size_t)a->parameter_count * sizeof(int32_t)) == 0);
-}
-
 // Where the places of a function count from. The file is -1 when tcs wrote it.
 typedef struct Home {
   int32_t file, start;
@@ -270,12 +260,9 @@ static inline const Program *program_of(const TcsProgram *program) {
 
 // ---- Code that is written
 
-// A statement, and for the code of a function that was written into another
-// one, the statement that calls it. The bytes count from the Home of the
-// function.
+// A statement. The bytes count from the Home of the function.
 typedef struct Spot {
-  int32_t function, start, end;
-  int32_t caller; // the number of a Spot, or -1
+  int32_t start, end;
 } Spot;
 
 typedef struct Mark {
@@ -290,7 +277,6 @@ typedef struct Mark {
 // A place where something gets a value.
 typedef struct Site {
   int32_t spot;
-  int32_t function;
   const char *name;
   const TcsType *type;
   uint8_t has_value;
@@ -305,10 +291,6 @@ typedef struct Written {
   int32_t code_count;
   Spot *spots;
   int32_t spot_count;
-  // The functions that are written into it, and behind them those whose
-  // parameters and results it counts on.
-  int32_t *others;
-  int32_t inside_count, other_count;
   // Only when it is watched.
   Mark *marks;
   int32_t mark_count;
@@ -516,7 +498,9 @@ struct Vm {
   Code leave[2]; // what the outermost function of a call from C returns to
   TcsCaller *callers;
   int32_t caller_space;
-  char *notes; // of tcs_vm_notes
+  TcsNote *notes; // of tcs_vm_notes
+  int32_t note_count;
+  Arena note_arena;
 
   bool is_watching;
   bool has_begun;  // a call of the host, while it is watched
@@ -558,19 +542,19 @@ void set_op(Code *code, Operation op);
 // Tells the runtime how the program is run.
 void vm_set_program(TcsProgram *program);
 
-TcsPlace vm_place(const Program *program, const Spot *spot);
+TcsPlace vm_place(const Program *program, int32_t function, const Spot *spot);
 
-// The functions that are under way, the last one first. `frame` is NULL for one
-// that was written into the next one.
+// The functions that are under way, the last one first.
 typedef struct Callers {
   const Vm *vm;
-  const Code *pc;
-  char *frame, *own;
-  const Written *written;
-  int32_t spot;
+  const Code *pc; // of the next one
+  char *next;
+  const Function *function; // of the one that vm_next_caller came to
+  const Spot *spot;
+  char *frame;
 } Callers;
-Callers vm_first_caller(const Vm *vm);
-bool vm_next_caller(Callers *it, const Spot **spot, char **frame);
+Callers vm_callers_of(const Vm *vm);
+bool vm_next_caller(Callers *it);
 
 // ---- Watching (vm_watch.c)
 
@@ -606,12 +590,17 @@ typedef enum EntryKind {
   LOST     // it has nothing to go on with
 } EntryKind;
 
+// Why a value can not stay, and what the source declares otherwise (TcsNote).
+typedef struct Reason {
+  const char *text, *declared;
+} Reason;
+
 typedef struct Entry {
   EntryKind kind;
   int32_t number;
   int32_t initial; // of a part the function that gives its initial value, of a
                    // field the Maker, which sets it. -1: it has none
-  const char *why;
+  const Reason *why;
 } Entry;
 
 // A class whose objects can not stand in a place for an interface any more.
@@ -625,25 +614,28 @@ typedef struct TypePlan {
   const TcsType *type; // the new one. NULL when a value of it can not go on;
                        // then `why` says why
   const char *why;
-  const char *gone; // of a class or a value of the library: why all of them are
-  Entry *entries;   // of an enum and a union by the old members, of a value and
-                    // a class by the new ones
+  const Reason *gone; // of a class or a value of the library: why all are
+  Entry *entries; // of an enum and a union by the old members, of a value and
+                  // a class by the new ones
   int32_t entry_count;
   Refusal *refusals; // of an interface
   int32_t refusal_count;
-  int32_t rehash; // of a class: the function that puts its keys in order when
-                  // their hash can be another one, or -1
-  bool is_same;   // whoever looks at the value finds the same as before
-  bool is_copy;   // it has the same bytes too, and no pointer in it
+  int32_t rehash;  // of a class: the function that puts its keys in order when
+                   // their hash can be another one, or -1
+  bool is_same;    // whoever looks at the value finds the same as before
+  int32_t changed; // of one that is not the same: the old type whose
+                   // declaration makes it so, itself or one that is in it
+  bool is_copy;    // it has the same bytes too, and no pointer in it
   bool is_library;
 } TypePlan;
 
 typedef struct StaticPlan {
-  int32_t from;     // the old one, or -1 when it is new
-  const char *why;  // it gets its initial value again. NULL: it goes on, unless
-                    // its initial value reads a constant that has changed
-  bool is_constant; // readonly and data: it is no state
-  bool is_made;     // a constant that is made anew
+  int32_t from;      // the old one, or -1 when it is new
+  const Reason *why; // it gets its initial value again. NULL: it goes on,
+                     // unless its initial value reads a constant that has
+                     // changed
+  bool is_constant;  // readonly and data: it is no state
+  bool is_made;      // a constant that is made anew
 } StaticPlan;
 
 // A game that the new program does not have. While it runs, nothing can take
@@ -671,6 +663,10 @@ typedef struct Plan {
 // that are written in another way. False without memory.
 bool vm_make_plan(Plan *plan, const Program *was, const Program *now,
                   bool renews);
+// `text` is kept, and of `name`, a whole one, the last `words` words: 2 for
+// Cave.Actor.Hp, 1 for the type Cave.Color. NULL without memory.
+const Reason *vm_reason(Arena *arena, const char *text, const char *name,
+                        int32_t words);
 
 bool vm_attach(TcsHeap *heap);
 void vm_detach(TcsHeap *heap);

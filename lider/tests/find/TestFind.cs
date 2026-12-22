@@ -1,4 +1,4 @@
-// Uses the editor's bars in lider's window: the one that asks for a text (search, go to line), and the one that asks whether to delete a file. Keys are fed through Workspace.Key.
+// Uses the editor's bars in lider's window: the one that asks for a text (search, go to line), and the one that asks whether to delete a file. Keys are fed through Workspace.Type.
 //   - Ctrl+F shows the search bar at the bottom of the window, searches for the typed text, and Return selects the match. F3 finds the next one
 //   - Ctrl+G goes to a line
 //   - Escape while the bar is shown closes the bar, not the window

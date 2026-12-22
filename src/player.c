@@ -32,7 +32,9 @@ struct Player {
   uint64_t restart_for; // when the change came that asks for a restart, or 0
   BuildError *errors;
   int32_t error_count;
-  Text error_text, notes;
+  Text error_text;
+  TcsNote *notes; // of the last reload
+  int32_t note_count;
   ReloadEnd end;     // of the last update or restart
   ReloadEnd trouble; // why there is no newer program, or RELOAD_NONE
 };
@@ -242,6 +244,29 @@ void player_refuse(Player *p, ReloadEnd end, const BuildError *errors,
   p->end = p->trouble = end;
 }
 
+static void forget_notes(Player *p) {
+  for (int32_t i = 0; i < p->note_count; i++) {
+    SDL_free((void *)p->notes[i].path);
+    SDL_free((void *)p->notes[i].declared);
+    SDL_free((void *)p->notes[i].text);
+  }
+  free(p->notes);
+  p->notes = NULL;
+  p->note_count = 0;
+}
+
+// They are the heap's, which has others after an App.Load.
+static void keep_notes(Player *p) {
+  forget_notes(p);
+  int32_t count;
+  const TcsNote *notes = p->program->ops->notes(p->heap, &count);
+  p->notes = (TcsNote *)calloc((size_t)count + 1, sizeof(TcsNote));
+  for (int32_t i = 0; p->notes && i < count; i++)
+    p->notes[p->note_count++] =
+        (TcsNote){SDL_strdup(notes[i].path), notes[i].more,
+                  SDL_strdup(notes[i].declared), SDL_strdup(notes[i].text)};
+}
+
 static void refuse_for(Player *p, const char *format, ...) {
   char text[1024];
   va_list values;
@@ -299,11 +324,13 @@ void player_take(Player *p, Program *program, const char *changed,
   p->reloads++;
   p->end = RELOAD_APPLIED;
   game_host_reloaded(p->app);
-  clear_text(&p->notes);
-  add_text(&p->notes, "%s", program->ops->notes(p->heap));
-  SDL_Log("lub: reloaded %s (%.1f ms)%s%s", changed,
-          (double)(SDL_GetTicksNS() - began) / 1e6, p->notes.size ? "\n" : "",
-          text_of(&p->notes));
+  keep_notes(p);
+  Text lines = {0};
+  for (int32_t i = 0; i < p->note_count; i++)
+    add_text(&lines, "\n%s", p->notes[i].text);
+  SDL_Log("lub: reloaded %s (%.1f ms)%s", changed,
+          (double)(SDL_GetTicksNS() - began) / 1e6, text_of(&lines));
+  free(lines.text);
 }
 
 // ---- player.h
@@ -332,7 +359,7 @@ void player_free(Player *p) {
   p->origin->free(p->origin);
   forget_errors(p);
   free(p->error_text.text);
-  free(p->notes.text);
+  forget_notes(p);
   free(p);
 }
 
@@ -397,8 +424,8 @@ const char *player_unstarted(Player *p, const char **errors) {
 }
 
 PlayerStatus player_status(const Player *p) {
-  return (PlayerStatus){p->is_running, p->reloads,     p->restarts,
-                        p->errors,     p->error_count, text_of(&p->notes)};
+  return (PlayerStatus){p->is_running,  p->reloads, p->restarts,  p->errors,
+                        p->error_count, p->notes,   p->note_count};
 }
 
 // ---- Where the game is

@@ -28,7 +28,8 @@ static const Written *written_of(const Vm *vm, int32_t function) {
 }
 
 static TcsPlace place_of(const Vm *vm, int32_t function, int32_t spot) {
-  return vm_place(vm->program, &written_of(vm, function)->spots[spot]);
+  return vm_place(vm->program, function,
+                  &written_of(vm, function)->spots[spot]);
 }
 
 static TcsPlace place_of_mark(const Vm *vm, const Mark *mark) {
@@ -57,12 +58,12 @@ static int32_t line_from(const Vm *vm, const char *path, int32_t line) {
     Reader places = {.at = routine->places, .end = routine->batch->end};
     int32_t before = -1;
     for (int32_t k = 0; k < routine->instruction_count; k++) {
-      Spot spot = {.function = i, .start = read_int(&places)};
+      Spot spot = {.start = read_int(&places)};
       read_int(&places);
       if (spot.start == before)
         continue;
       before = spot.start;
-      int32_t at = vm_place(program, &spot).line;
+      int32_t at = vm_place(program, i, &spot).line;
       if (at >= line && (best == 0 || at < best))
         best = at;
     }
@@ -79,7 +80,7 @@ static int32_t line_of(const Vm *vm, Break *it) {
 void vm_set_breaks(Vm *vm, const Written *written) {
   for (int32_t i = 0; i < written->mark_count; i++) {
     Mark *mark = &written->marks[i];
-    TcsPlace at = vm_place(vm->program, &written->spots[mark->spot]);
+    TcsPlace at = place_of_mark(vm, mark);
     bool is_there = false;
     for (int32_t k = 0; k < vm->break_count && !is_there; k++)
       is_there = at.line == line_of(vm, &vm->breaks[k]) &&
@@ -156,7 +157,6 @@ bool tcs_vm_watch(TcsHeap *heap, const char *const *paths, int32_t count,
     free_folders(vm);
   vm->is_watching = vm->folder_count > 0;
   vm_forget_code(vm);
-  vm_forget_costs(vm);
   return is_good;
 }
 
@@ -619,38 +619,28 @@ static void nothing(TcsHeap *heap, void *context, void *into,
 }
 
 void tcs_vm_give_up(TcsHeap *heap) {
-  Vm *vm = vm_of(heap);
   if (!heap->paused)
     return;
   heap->paused = false;
-  vm->pc = NULL;
-  vm->frame = NULL;
   tcs_enter(heap, nothing, NULL, NULL, NULL);
-}
-
-// The function of a frame, when it is watched: then all of its registers mean
-// something.
-static const Function *watched_at(const Callers *at, const Spot *spot,
-                                  const char *frame) {
-  return frame && at->written->names ? function_at(at->vm, spot->function)
-                                     : NULL;
 }
 
 void tcs_vm_stack(TcsHeap *heap, TcsTakeCaller take, void *context) {
   const Vm *vm = vm_of(heap);
   const Program *program = vm->program;
-  Callers all = vm_first_caller(vm);
-  const Spot *spot;
-  char *frame;
-  while (vm_next_caller(&all, &spot, &frame)) {
-    const Function *function = watched_at(&all, spot, frame);
-    const Routine *routine = program->routines[spot->function];
+  Callers all = vm_callers_of(vm);
+  while (vm_next_caller(&all)) {
+    const Function *function = all.function;
+    const Routine *routine = program->routines[function->number];
+    const char **names = function->written->names;
     uint32_t self = 0;
-    for (int32_t i = 0; function && !self && i < routine->parameter_count; i++)
-      if (strcmp(function->written->names[i], "this") == 0 &&
+    for (int32_t i = 0; names && !self && i < routine->parameter_count; i++)
+      if (strcmp(names[i], "this") == 0 &&
           program->base.types[routine->types[i]].kind == TCS_CLASS)
-        self = tcs_id(heap, *(void **)(void *)(frame + function->offsets[i]));
-    TcsCaller caller = {routine->name, vm_place(program, spot)};
+        self =
+            tcs_id(heap, *(void **)(void *)(all.frame + function->offsets[i]));
+    TcsCaller caller = {routine->name,
+                        vm_place(program, function->number, all.spot)};
     take(context, &caller, self);
   }
 }
@@ -658,18 +648,18 @@ void tcs_vm_stack(TcsHeap *heap, TcsTakeCaller take, void *context) {
 char *vm_local(TcsHeap *heap, int32_t number, int32_t local, const char **name,
                const TcsType **type) {
   const Vm *vm = vm_of(heap);
-  Callers all = vm_first_caller(vm);
-  const Spot *spot;
-  char *frame;
+  Callers all = vm_callers_of(vm);
   do {
-    if (!vm_next_caller(&all, &spot, &frame))
+    if (!vm_next_caller(&all))
       return NULL;
   } while (number-- > 0);
-  const Function *function = watched_at(&all, spot, frame);
-  const Routine *routine = vm->program->routines[spot->function];
-  if (!function || local < 0 || local >= routine->register_count)
+  // Only when it is watched, all of its registers mean something.
+  const Function *function = all.function;
+  const Routine *routine = vm->program->routines[function->number];
+  if (!function->written->names || local < 0 ||
+      local >= routine->register_count)
     return NULL;
   *name = function->written->names[local];
   *type = &vm->program->base.types[routine->types[local]];
-  return frame + function->offsets[local];
+  return all.frame + function->offsets[local];
 }

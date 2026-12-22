@@ -2,7 +2,7 @@
 //   - A CRLF file is saved with CRLF, and a file without a final newline gets one added on save
 //   - FollowDisk copies only the lines changed outside into a doc that has no edits, keeps the cursor on the same character, and counts the doc as saved. It does not copy into a doc that has edits
 //   - Restore puts a draft in as unsaved edits, and undo goes back to the original. A draft with the same text, or an empty draft, is not put in
-//   - The removal count and position (RemovedCount, RemovedX, RemovedY) increase on each removal and on each insertion reverted by undo
+//   - The removal count and position (Doc.Removed, DocView.RemovedAt) increase on each removal and on each insertion reverted by undo
 //   - ChangeId changes on edits and goes back to the previous number on undo. Saving makes the doc no longer Dirty, and undo makes it Dirty
 using Lub;
 using LiderEditor;
@@ -51,6 +51,14 @@ class TestFiles : IGame
             Test.Check(!Ed.Dirty(view) && Ed.SaveCount(view) == saves + 1, "following the disk is not a save");
             // The cursor stays where the number of preceding non-whitespace characters is the same (before int on line 3)
             Ed.CheckCursor(view, 3, 5);
+            // The last lines are gone, and then there are some again
+            _ = Io.SaveText(path, "class F\n{\n    int aa;\n");
+            Ed.FollowDisk(view);
+            Test.Check(Ed.LineCount(view) == 3 && Ed.Line(view, 3) == "    int aa;", $"followed a file that ends earlier: {Ed.LineCount(view)} lines, {Ed.Line(view, 3)}");
+            Ed.CheckCursor(view, 3, 5);
+            _ = Io.SaveText(path, "class F\n{\n    int aa;\n    int z;\n}\n");
+            Ed.FollowDisk(view);
+            Test.Check(Ed.LineCount(view) == 5 && Ed.Line(view, 5) == "}", $"followed a file that ends later: {Ed.LineCount(view)} lines, {Ed.Line(view, 5)}");
             Ed.Insert(view, "c");
             _ = Io.SaveText(path, "changed\n");
             Ed.FollowDisk(view);

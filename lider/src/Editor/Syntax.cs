@@ -14,72 +14,77 @@ record struct ColoredText(TokenColor Color, string Text);
 class LineColors
 {
     public required string Text;
-    // What the previous line left open, and what this one leaves open
+    // What the previous line left open
     public required LineState Before;
-    public LineState After = LineState.Code;
     public List<ColoredText> Parts = [];
 }
 
-// Rebuilds the colors of each doc line as far as needed and remembers them.
-// Lines from the edited one onward are marked for rebuilding, and when requested they are rebuilt in order from the previous line's state
+// Makes the colors of the lines that are asked for and remembers them.
+// Of the lines in front of them it only needs what each leaves open, which it finds out in order from the edited line on
 class Highlighter
 {
     List<LineColors?> lines = [];
     public bool CSharp = false;
-    // For lines from here on, the previous line's state may have changed
-    int firstInvalid = 1;
+    // What each line leaves open. Right for the first `known` lines
+    List<LineState> states = [];
+    int known = 0;
 
     public void SetCSharp(bool on)
     {
         if (on == CSharp)
             return;
         CSharp = on;
-        Reset();
-    }
-
-    public void Reset()
-    {
         lines.Clear();
-        firstInvalid = 1;
+        known = 0;
     }
 
     public void InsertNotify(int line, int n)
     {
-        firstInvalid = Math.Min(firstInvalid, line);
-        for (var i = 0; i < n && line - 1 <= lines.Count; i++)
-            lines.Insert(Math.Min(line - 1, lines.Count), null);
+        known = Math.Min(known, line - 1);
+        if (n > 0 && line - 1 <= lines.Count)
+            lines = [.. lines.Take(line - 1), .. Lists.Repeat<LineColors?>(null, n), .. lines.Skip(line - 1)];
     }
 
     public void RemoveNotify(int line, int n)
     {
-        firstInvalid = Math.Min(firstInvalid, line);
-        for (var i = 0; i < n && line < lines.Count; i++)
-            lines.RemoveAt(line);
+        known = Math.Min(known, line - 1);
+        if (n > 0 && line < lines.Count)
+            lines = [.. lines.Take(line), .. lines.Skip(line + n)];
     }
 
     // The parts of line number line (from 1) of a doc that has these texts
     public List<ColoredText> PartsOf(List<string> texts, int line)
     {
-        while (lines.Count < texts.Count)
-            lines.Add(null);
-        while (lines.Count > texts.Count)
-            lines.RemoveAt(lines.Count - 1);
-        for (var i = Math.Max(1, firstInvalid); i <= line; i++)
-            lines[i - 1] = Colored(texts[i - 1], i > 1 && lines[i - 2] is { } previous ? previous.After : LineState.Code, lines[i - 1]);
-        firstInvalid = Math.Max(firstInvalid, line + 1);
-        return lines[line - 1] is { } found ? found.Parts : [];
-    }
-
-    LineColors Colored(string text, LineState before, LineColors? old)
-    {
-        if (old is { } o && o.Before == before && o.Text == text)
-            return o;
+        if (lines.Count != texts.Count)
+            lines = [.. lines.Take(texts.Count), .. Lists.Repeat<LineColors?>(null, texts.Count - Math.Min(lines.Count, texts.Count))];
+        var before = Before(texts, line);
+        var text = texts[line - 1];
+        if (lines[line - 1] is { } old && old.Before == before && old.Text == text)
+            return old.Parts;
         var made = new LineColors { Text = text, Before = before };
         if (CSharp)
-            made.After = CSharpSyntax.Color(text, before, made.Parts);
+            CSharpSyntax.Color(text, before, made.Parts);
         else if (text != "")
             made.Parts.Add(new ColoredText(TokenColor.Normal, text));
-        return made;
+        lines[line - 1] = made;
+        return made.Parts;
+    }
+
+    // What the lines in front of line leave open
+    LineState Before(List<string> texts, int line)
+    {
+        if (!CSharp)
+            return LineState.Code;
+        while (known < line - 1)
+        {
+            var after = Lexer.After(texts[known], known > 0 ? states[known - 1] : LineState.Code);
+            if (known < states.Count)
+                states[known] = after;
+            else
+                states.Add(after);
+            known++;
+        }
+        return line > 1 ? states[line - 2] : LineState.Code;
     }
 }
 
@@ -94,17 +99,16 @@ static class CSharpSyntax
     static readonly HashSet<string> literals = ["true", "false", "null"];
     const string Operators = "+-=/*^%<>!~|&?:";
 
-    // Adds the colored parts of a line to parts. before is what the previous line left open; returns what this one leaves open
-    public static LineState Color(string line, LineState before, List<ColoredText> parts)
+    // Adds the colored parts of a line to parts. before is what the previous line left open
+    public static void Color(string line, LineState before, List<ColoredText> parts)
     {
         List<Token> tokens = [];
-        var after = Lexer.Read(line, before, tokens);
+        _ = Lexer.Read(line, before, tokens);
         for (var i = 0; i < tokens.Count; i++)
         {
             var called = i + 1 < tokens.Count && tokens[i + 1].Text == "(";
             Push(parts, ColorOf(tokens[i], called), tokens[i].Text);
         }
-        return after;
     }
 
     static TokenColor ColorOf(Token token, bool called) => token.Kind switch

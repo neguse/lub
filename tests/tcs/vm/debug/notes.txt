@@ -1,0 +1,88 @@
+==== what a reload could not keep, with the declaration that it came of
+namespace Cave;
+enum Color { Red, Green, Blue }
+record struct Cell(int X, int Y);
+record struct Spot(Color Color, int Y);
+record struct Leaf(int Of);
+record struct Both(Tree Left, Color Color);
+union Tree(Leaf, Both);
+record struct Circle(float Radius);
+union Shape(Circle, Cell);
+class Box<T> { public int Count = 1; public required T Value; }
+class Actor { public int Hp = 3; public Color Color = Color.Red; public Shape? Shape = null; }
+static class Game
+{
+    static readonly Cell Most = new Cell(3, 1);
+    static int score = 1;
+    static int left = Most.X * 2;
+    static List<Actor> all = [];
+    static Dictionary<Cell, int> byCell = [];
+    static Dictionary<Color, int> byColor = [];
+    static Dictionary<Spot, int> bySpot = [];
+    static Dictionary<Tree, int> byTree = [];
+    static Dictionary<string, Box<Cell>> boxes = [];
+    static void Main()
+    {
+        for (var i = 0; i < 3; i++) all.Add(new Actor { });
+        all[1].Color = Color.Green;
+        all[2].Shape = new Circle(2);
+        for (var i = 0; i < 4; i++) byCell[new Cell(i / 2, i)] = i;
+        byColor[Color.Red] = 1;
+        byColor[Color.Green] = 2;
+        List<Color> colors = [Color.Red, Color.Green];
+        foreach (var color in colors)
+        {
+            bySpot[new Spot(color, 1)] = 1;
+            byTree[new Both(new Leaf(1), color)] = 1;
+        }
+        boxes["a"] = new Box<Cell> { Value = new Cell(5, 5) };
+    }
+}
+----
+namespace Cave;
+enum Color { Red, Blue }
+record struct Cell(int X);
+record struct Spot(Color Color);
+record struct Leaf(int Of);
+record struct Both(Tree Left, Color Color);
+union Tree(Leaf, Both);
+record struct Circle(float Radius);
+union Shape(string, Cell);
+class Box<T> { public long Count = 1; public required T Value; }
+class Actor { public long Hp = 3; public Color Color = Color.Red; public Shape? Shape = null; }
+static class Game
+{
+    static readonly Cell Most = new Cell(4);
+    static int score = 2;
+    static int left = Most.X * 2;
+    static List<Actor> all = [];
+    static Dictionary<Cell, int> byCell = [];
+    static Dictionary<Color, int> byColor = [];
+    static Dictionary<Spot, int> bySpot = [];
+    static Dictionary<Tree, int> byTree = [];
+    static Dictionary<string, Box<Cell>> boxes = [];
+    static void Main() { }
+}
+----
+> main
+done
+> edit
+Cave.Game.score: what stands behind its = is something else, so it has its initial value again
+Cave.Game.left: Cave.Game.Most, which it is made from, has another value, so it has its initial value again
+Cave.Game.all[0] and 2 more: Cave.Actor.Hp has another type, so it has its initial value
+Cave.Game.all[1].Color and 3 more: Cave.Color.Green is gone, so it is Red now
+Cave.Game.all[2].Shape: Cave.Circle is no Cave.Shape any more, so it is null now
+Cave.Game.boxes["a"]: Cave.Box<Cave.Cell>.Count has another type, so it has its initial value
+Cave.Game.byCell: 2 of the keys have become the same as others and are gone
+Cave.Game.byColor and 1 more: 2 of the keys have become the same as others and are gone
+Cave.Game.bySpot: 1 of the keys have become the same as others and are gone
+> notes
+Cave.Game.score and 0 more: Game.score
+Cave.Game.left and 0 more: Game.Most
+Cave.Game.all[0] and 2 more: Actor.Hp
+Cave.Game.all[1].Color and 3 more: Color
+Cave.Game.all[2].Shape and 0 more: Shape
+Cave.Game.boxes["a"] and 0 more: Box.Count
+Cave.Game.byCell and 0 more: Cell
+Cave.Game.byColor and 1 more: Color
+Cave.Game.bySpot and 0 more: Spot
