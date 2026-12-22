@@ -36,7 +36,7 @@ class TestBufferInts : IGame
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
 
-        if (!requested) _ = Gfx.RequestRead("buffer_ints", rt, 1);
+        if (!requested) Gfx.RequestRead("buffer_ints", rt, 1);
         requested = true;
         if (Gfx.TakeRead("buffer_ints") is not { } read)
             return;

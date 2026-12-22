@@ -49,7 +49,7 @@ class TestDupBinding : IGame
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
 
-        if (!requested) _ = Gfx.RequestRead("dup_binding", rt, 1);
+        if (!requested) Gfx.RequestRead("dup_binding", rt, 1);
         requested = true;
         if (Gfx.TakeRead("dup_binding") is not { } read)
             return;

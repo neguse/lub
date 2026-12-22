@@ -58,7 +58,7 @@ class TestOpenApp : IGame
         Check.That(App.Step(child, rt, dt, new StepInput { }), $"frame {frame}: Step failed");
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
-        _ = Gfx.RequestRead("open_app", rt, frame);
+        Gfx.RequestRead("open_app", rt, frame);
         var readOrNull = Gfx.TakeRead("open_app");
         if (frame >= 2)
         {

@@ -130,6 +130,7 @@ typedef struct Phys3dWorld {
   Phys3dList sensors[2];  // LubSensorEvent3d, by LubPhys3dEventKind
   Phys3dList moves;       // LubBodyEvent3d
   Phys3dList strained;    // LubJointView3d
+  LubStepInfo last;
 } Phys3dWorld;
 
 static void *need(void *memory) {
@@ -1366,7 +1367,7 @@ static void apply_shape(Phys3dShape *s, const LubShapeOptions *o) {
 
 LubStatus lub_phys3d_shape(LubContext *ctx, LubBodyRef3d body, LubStr key,
                            const LubShape3d *form,
-                           const LubShapeOptions *options, LubShapeRef3d *out) {
+                           const LubShapeOptions *options) {
   App *app = lub_api_app(ctx);
   const char *fn = "phys3d.shape";
   char name[PHYS_KEY_MAX];
@@ -1397,7 +1398,6 @@ LubStatus lub_phys3d_shape(LubContext *ctx, LubBodyRef3d body, LubStr key,
     apply_shape(s, options);
   }
   s->entry.seen = b->world->generation;
-  *out = (LubShapeRef3d){s->entry.handle};
   return LUB_OK;
 }
 
@@ -1769,8 +1769,7 @@ static Phys3dBody *joint_body(App *app, const char *fn, const char *what,
 }
 
 LubStatus lub_phys3d_joint(LubContext *ctx, LubWorldRef3d world, LubStr key,
-                           const LubJointOptions3d *options,
-                           LubJointRef3d *out) {
+                           const LubJointOptions3d *options) {
   App *app = lub_api_app(ctx);
   const char *fn = "phys3d.joint";
   char name[PHYS_KEY_MAX];
@@ -1807,7 +1806,6 @@ LubStatus lub_phys3d_joint(LubContext *ctx, LubWorldRef3d world, LubStr key,
   }
   j->applied = applied;
   j->entry.seen = w->generation;
-  *out = (LubJointRef3d){j->entry.handle};
   return LUB_OK;
 }
 
@@ -2155,8 +2153,7 @@ static void fixed_step(Phys3dWorld *w, const StepFunctions *functions,
   clear_buried(w);
 }
 
-static LubStatus step_world(Phys3dWorld *w, float dt, StepFunctions *functions,
-                            LubStepInfo *out) {
+static void step_world(Phys3dWorld *w, float dt, StepFunctions *functions) {
   if (!w->begun && !w->begin_missed) {
     SDL_Log("phys3d.step: no Phys3d.Begin since the last Step of world '%s'; "
             "what was declared before stays",
@@ -2189,7 +2186,7 @@ static LubStatus step_world(Phys3dWorld *w, float dt, StepFunctions *functions,
   set_functions(w->id, &(StepFunctions){0});
   w->begun = false;
 
-  *out = (LubStepInfo){
+  w->last = (LubStepInfo){
       .steps = steps,
       .alpha = (float)(w->accumulator / (double)w->fixed_dt),
       .dropped = dropped,
@@ -2201,7 +2198,6 @@ static LubStatus step_world(Phys3dWorld *w, float dt, StepFunctions *functions,
       .body_events = w->moves.count,
       .joint_events = w->strained.count,
   };
-  return LUB_OK;
 }
 
 LubStatus lub_phys3d_step(
@@ -2212,7 +2208,7 @@ LubStatus lub_phys3d_step(
     float (*friction)(void *user, LubMaterialValue, LubMaterialValue),
     void *friction_user,
     float (*restitution)(void *user, LubMaterialValue, LubMaterialValue),
-    void *restitution_user, LubStepInfo *out) {
+    void *restitution_user) {
   App *app = lub_api_app(ctx);
   const char *fn = "phys3d.step";
   StepFunctions functions = {
@@ -2226,16 +2222,17 @@ LubStatus lub_phys3d_step(
       .restitution = restitution,
       .restitution_user = restitution_user,
   };
-  LubStatus status = LUB_ERROR;
   Phys3dWorld *w = check_world(app, world, fn);
   if (w && check_finite1(app, fn, "dt", dt))
-    status = step_world(w, dt, &functions, out);
+    step_world(w, dt, &functions);
+  else
+    w = NULL;
   if (app->digest.enabled) {
     digest_tag(app, "phys3d_step");
     digest_i32(app, world.id);
-    digest_i32(app, status == LUB_OK ? out->steps : -1);
+    digest_i32(app, w ? w->last.steps : -1);
   }
-  return status;
+  return w ? LUB_OK : LUB_ERROR;
 }
 
 // ------------------------------------------------------------------ find
@@ -2677,6 +2674,16 @@ LubStatus lub_phys3d_world_info(LubContext *ctx, LubWorldRef3d world,
 
 // The lists of the world hold until its next Step, which can come before the
 // end of the frame, so the game gets copies.
+
+LubStatus lub_phys3d_step_info(LubContext *ctx, LubWorldRef3d world,
+                               LubStepInfo *out) {
+  const Phys3dWorld *w =
+      check_world(lub_api_app(ctx), world, "phys3d.step_info");
+  if (!w)
+    return LUB_ERROR;
+  *out = w->last;
+  return LUB_OK;
+}
 
 LubStatus lub_phys3d_contacts(LubContext *ctx, LubWorldRef3d world,
                               LubPhys3dEventKind kind,

@@ -203,7 +203,7 @@ void ReadCenter(TextureRef picture)
         var at = read.Height / 2 * read.Stride + read.Width / 2 * 4;
         Console.WriteLine($"red: {read.Pixels.At(at)}");
     }
-    _ = Gfx.RequestRead("center", picture, 0);
+    Gfx.RequestRead("center", picture, 0);
 }
 ```
 

@@ -32,10 +32,11 @@ no such glyph
 -- sounds
 no sound yet
 kept
-True True 1
+True False 1
 1 22050 8820
 no sound in it
 -- 2d
+StepInfo { Steps = 0, Alpha = 0, Dropped = False, ContactBegins = 0, ContactEnds = 0, ContactHits = 0, SensorBegins = 0, SensorEnds = 0, BodyEvents = 0, JointEvents = 0 }
 StepInfo { Steps = 2, Alpha = 0.9999999, Dropped = False, ContactBegins = 1, ContactEnds = 0, ContactHits = 1, SensorBegins = 0, SensorEnds = 0, BodyEvents = 2, JointEvents = 0 }
 ground/floor/:stone ball/round/:rubber True 3 9
 hit ground/floor/:stone ball/round/:rubber Vec2 { X = 0, Y = 1 } 5.166666
@@ -45,7 +46,7 @@ ShapeInfo2d { View = ShapeView2d { Body = ball, Shape = round, Chain = , Tag = r
 ground/fence/fence:wire ground/fence/fence:wire
 JointView2d { Joint = hinge, Type = Revolute, A = ground, B = crate }
 JointView2d { Joint = hinge, Type = Revolute, A = ground, B = crate } 0.034031734 1.7626525 -99
-found none found
+found none none none
 RayHit2d { Shape = ShapeView2d { Body = ground, Shape = floor, Chain = , Tag = stone, MaterialName = , MaterialId = 3, Valid = True }, Point = Vec2 { X = -5, Y = 0 }, Normal = Vec2 { X = 0, Y = 1 }, Fraction = 0.5 }
 the sky
 crate/hull/: crate/pill/: ground/floor/:stone
@@ -70,7 +71,6 @@ tool/handle: tool/tip:
 5 8 1 WorldInfo3d { Gravity = Vec3 { X = 0, Y = -9.8, Z = 0 }, FixedDt = 0.016666668, Substeps = 4, MaxSteps = 4, Accumulator = 0.016666666, AwakeBodies = 3 }
 -- pictures
 32 16 True True True
-True True
 41 4 4 Rgba8 128 0 255 128
 42 0 255 0 255
 done

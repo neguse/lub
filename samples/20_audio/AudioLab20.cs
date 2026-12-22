@@ -55,7 +55,7 @@ class AudioLab20 : IGame
         // A voice sounds for as long as it is declared in every frame, and fades out after that.
         // It follows the sliders while it sounds.
         if (looping && sound is { } playing)
-            _ = Audio.Voice("lab", playing, volume: volume, pitch: pitch, pan: pan, loop: true);
+            Audio.Voice("lab", playing, volume: volume, pitch: pitch, pan: pan, loop: true);
 
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.08f, 0.06f, 0.12f) });
         Ui.Render();
@@ -99,7 +99,7 @@ class AudioLab20 : IGame
         Ui.SameLine();
         playOnChange = Ui.Checkbox("play on change", playOnChange);
         if (changed && playOnChange && !looping) play = true;
-        if (play && sound is { } ready) _ = Audio.Play(ready, volume: volume, pitch: pitch, pan: pan);
+        if (play && sound is { } ready) Audio.Play(ready, volume: volume, pitch: pitch, pan: pan);
         Ui.Separator();
 
         looping = Ui.Checkbox("loop voice", looping);

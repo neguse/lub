@@ -25,11 +25,14 @@ class TestPhysicsBox2dJoints : IGame
     BodyRef2d DynamicBody(string key, float x, float y)
     {
         var b = Phys2d.Body(world ?? throw new Exception("no world"), key, new BodyOptions2d { Type = Phys2dBodyType.Dynamic, Position = new Vec2(x, y) });
-        _ = Phys2d.Shape(b, "solid", new CircleShape2d { Radius = 0.12f }, new ShapeOptions { Density = 1 });
+        Phys2d.Shape(b, "solid", new CircleShape2d { Radius = 0.12f }, new ShapeOptions { Density = 1 });
         return b;
     }
 
-    JointRef2d Joint(string key, BodyRef2d a, BodyRef2d b, JointKind2d kind) =>
+    JointRef2d Named(string key) =>
+        Phys2d.FindJoint(world ?? throw new Exception("no world"), key) ?? throw new Exception($"no joint {key}");
+
+    void Joint(string key, BodyRef2d a, BodyRef2d b, JointKind2d kind) =>
         Phys2d.Joint(world ?? throw new Exception("no world"), key, new JointOptions2d { BodyA = a, BodyB = b, Kind = kind });
 
     public void Init()
@@ -50,7 +53,7 @@ class TestPhysicsBox2dJoints : IGame
         Phys2d.Begin(worldNow);
 
         var ground = Phys2d.Body(worldNow, "ground", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(0, 0) });
-        _ = Phys2d.Shape(ground, "solid", new BoxShape2d { HalfSize = new Vec2(0.2f, 0.2f) }, new ShapeOptions { });
+        Phys2d.Shape(ground, "solid", new BoxShape2d { HalfSize = new Vec2(0.2f, 0.2f) }, new ShapeOptions { });
 
         var bob = DynamicBody("bob", 0, 1);
         var rotor = DynamicBody("rotor", 1, 0);
@@ -63,17 +66,18 @@ class TestPhysicsBox2dJoints : IGame
         var framed = DynamicBody("framed", -2, -1);
         var turned = DynamicBody("turned", 0, -2);
         var rested = Phys2d.Body(worldNow, "rested", new BodyOptions2d { Type = Phys2dBodyType.Dynamic, Position = new Vec2(1, -2), Angle = 0.25f });
-        _ = Phys2d.Shape(rested, "solid", new CircleShape2d { Radius = 0.12f }, new ShapeOptions { Density = 1 });
+        Phys2d.Shape(rested, "solid", new CircleShape2d { Radius = 0.12f }, new ShapeOptions { Density = 1 });
         var hand = Phys2d.Body(worldNow, "hand", new BodyOptions2d { Type = Phys2dBodyType.Kinematic, Position = new Vec2(2.5f, 1.5f) });
 
-        _ = Joint("distance", ground, bob, new DistanceJoint2d { Length = 1.0f, Spring = new JointSpring(2.0f, 0.7f), Motor = new JointMotor(0.0f, 5.0f) });
-        var firstHinge = Joint("hinge", ground, rotor, new RevoluteJoint2d { Motor = new JointMotor(1.0f, 3.0f), Limit = new JointLimit(-0.5f, 0.5f) });
-        _ = Joint("slider_joint", ground, slider, new PrismaticJoint2d { Axis = new Vec2(1, 0), Limit = new JointLimit(-0.5f, 0.5f), Motor = new JointMotor(0.1f, 4.0f) });
-        _ = Joint("wheel_joint", ground, wheel, new WheelJoint2d { Axis = new Vec2(0, 1), Spring = new JointSpring(2.0f, 0.7f) });
-        _ = Joint("weld_joint", ground, panel, new WeldJoint2d { LinearSpring = new JointSpring(2.0f, 0), AngularSpring = new JointSpring(2.0f, 0) });
-        _ = Joint("motor_joint", ground, motorBody, new MotorJoint2d { Velocity = new Vec2(0.5f, 0), MaxForce = 50.0f, MaxTorque = 5.0f });
-        _ = Joint("drag_joint", hand, dragBody, new MotorJoint2d { LinearSpring = new JointSpring(4.0f, 1.0f), MaxSpringForce = 100.0f });
-        var framedJoint = Phys2d.Joint(worldNow, "framed_joint", new JointOptions2d {
+        Joint("distance", ground, bob, new DistanceJoint2d { Length = 1.0f, Spring = new JointSpring(2.0f, 0.7f), Motor = new JointMotor(0.0f, 5.0f) });
+        Joint("hinge", ground, rotor, new RevoluteJoint2d { Motor = new JointMotor(1.0f, 3.0f), Limit = new JointLimit(-0.5f, 0.5f) });
+        var firstHinge = Named("hinge");
+        Joint("slider_joint", ground, slider, new PrismaticJoint2d { Axis = new Vec2(1, 0), Limit = new JointLimit(-0.5f, 0.5f), Motor = new JointMotor(0.1f, 4.0f) });
+        Joint("wheel_joint", ground, wheel, new WheelJoint2d { Axis = new Vec2(0, 1), Spring = new JointSpring(2.0f, 0.7f) });
+        Joint("weld_joint", ground, panel, new WeldJoint2d { LinearSpring = new JointSpring(2.0f, 0), AngularSpring = new JointSpring(2.0f, 0) });
+        Joint("motor_joint", ground, motorBody, new MotorJoint2d { Velocity = new Vec2(0.5f, 0), MaxForce = 50.0f, MaxTorque = 5.0f });
+        Joint("drag_joint", hand, dragBody, new MotorJoint2d { LinearSpring = new JointSpring(4.0f, 1.0f), MaxSpringForce = 100.0f });
+        Phys2d.Joint(worldNow, "framed_joint", new JointOptions2d {
             BodyA = ground,
             BodyB = framed,
             AnchorA = new Vec2(-2.0f, -1.0f),
@@ -81,13 +85,14 @@ class TestPhysicsBox2dJoints : IGame
             RestAngle = 0.25f,
             Kind = new PrismaticJoint2d { Axis = new Vec2(0.6f, 0.8f) },
         });
-        _ = Joint("filter_joint", ground, filterBody, new FilterJoint2d());
+        Joint("filter_joint", ground, filterBody, new FilterJoint2d());
 
         // Declared again with other values, a joint takes them and stays the same joint
-        var hinge = Joint("hinge", ground, rotor, new RevoluteJoint2d { Motor = new JointMotor(0.5f, 4.0f), Limit = new JointLimit(-0.6f, 0.6f) });
-        var distance = Joint("distance", ground, bob, new DistanceJoint2d { Length = 1.0f, Spring = new JointSpring(3.0f, 0.8f), Motor = new JointMotor(0.0f, 5.0f) });
-        var prismatic = Joint("slider_joint", ground, slider,
+        Joint("hinge", ground, rotor, new RevoluteJoint2d { Motor = new JointMotor(0.5f, 4.0f), Limit = new JointLimit(-0.6f, 0.6f) });
+        Joint("distance", ground, bob, new DistanceJoint2d { Length = 1.0f, Spring = new JointSpring(3.0f, 0.8f), Motor = new JointMotor(0.0f, 5.0f) });
+        Joint("slider_joint", ground, slider,
             new PrismaticJoint2d { Axis = new Vec2(1, 0), Limit = new JointLimit(-0.5f, 0.5f), Motor = new JointMotor(0.1f, 4.0f), Target = 0.1f });
+        var hinge = Named("hinge");
         Check.That(hinge == firstHinge, "new values made another joint");
 
         var info = Phys2d.JointInfo(hinge);
@@ -98,27 +103,28 @@ class TestPhysicsBox2dJoints : IGame
         }
         Check.That(Phys2d.JointInfo(hinge).Angle != null, "revolute angle readback missing");
         Check.That(Phys2d.JointInfo(hinge).MotorTorque != null, "revolute motor torque readback missing");
-        Check.That(Phys2d.JointInfo(distance).Length != null, "distance length readback missing");
-        Check.That(Phys2d.JointInfo(prismatic).Translation != null && Phys2d.JointInfo(prismatic).Speed != null, "prismatic readback missing");
+        Check.That(Phys2d.JointInfo(Named("distance")).Length != null, "distance length readback missing");
+        var prismatic = Phys2d.JointInfo(Named("slider_joint"));
+        Check.That(prismatic.Translation != null && prismatic.Speed != null, "prismatic readback missing");
         Check.That(HasJoint(Phys2d.BodyJoints(ground), "hinge", Phys2dJointType.Revolute), "body joint enumeration missing hinge");
 
         if (frame == 0)
         {
             // The anchor of framed is (0.1, -0.05) away from that of the ground: 0.02 along the axis and 0.11 beside it. framed is at angle 0, 0.25 off the rest angle
-            var framedInfo = Phys2d.JointInfo(framedJoint);
+            var framedInfo = Phys2d.JointInfo(Named("framed_joint"));
             var translation = framedInfo.Translation ?? throw new Exception("no translation");
             Check.That(Near(translation, 0.02f, 1e-5f), $"translation along the axis: got {translation}");
             Check.That(Near(framedInfo.LinearSeparation, 0.11f, 1e-5f), $"separation from the axis: got {framedInfo.LinearSeparation}");
             Check.That(Near(Math.Abs(framedInfo.AngularSeparation), 0.25f, 0.002f), $"separation from the rest angle: got {framedInfo.AngularSeparation}");
         }
-        var turnedJoint = Phys2d.Joint(worldNow, "turned_joint", new JointOptions2d {
+        Phys2d.Joint(worldNow, "turned_joint", new JointOptions2d {
             BodyA = ground,
             BodyB = turned,
             AnchorA = new Vec2(0, -2),
             RestAngle = 0.25f,
             Kind = new RevoluteJoint2d { },
         });
-        var restedJoint = Phys2d.Joint(worldNow, "rested_joint", new JointOptions2d {
+        Phys2d.Joint(worldNow, "rested_joint", new JointOptions2d {
             BodyA = ground,
             BodyB = rested,
             AnchorA = new Vec2(1, -2),
@@ -128,14 +134,14 @@ class TestPhysicsBox2dJoints : IGame
         if (frame == 0)
         {
             // The body is at angle 0, so the joint is off its rest angle by it
-            var angle = Phys2d.JointInfo(turnedJoint).Angle ?? throw new Exception("no angle");
+            var angle = Phys2d.JointInfo(Named("turned_joint")).Angle ?? throw new Exception("no angle");
             Check.That(Near(angle, -0.25f, 0.002f), $"revolute angle with a rest angle: got {angle}");
             // A body declared at the rest angle is at rest
-            var rest = Phys2d.JointInfo(restedJoint).Angle ?? throw new Exception("no rest");
+            var rest = Phys2d.JointInfo(Named("rested_joint")).Angle ?? throw new Exception("no rest");
             Check.That(Near(rest, 0, 1e-5f), $"revolute angle of a body at the rest angle: got {rest}");
         }
 
-        _ = Phys2d.Step(worldNow, 1.0f / 60.0f);
+        Phys2d.Step(worldNow, 1.0f / 60.0f);
         var joints = Phys2d.Counters(worldNow).Joints;
         Check.That(joints >= 11, $"expected 11 joints, got {joints}");
 

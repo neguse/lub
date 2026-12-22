@@ -16,7 +16,7 @@ class TestBitMask : IGame
     static void Box(WorldRef2d world, string key, float y, long category)
     {
         var body = Phys2d.Body(world, key, new BodyOptions2d { Position = new Vec2(1, y) });
-        _ = Phys2d.Shape(body, key, new BoxShape2d { HalfSize = new Vec2(0.2f, 0.2f) },
+        Phys2d.Shape(body, key, new BoxShape2d { HalfSize = new Vec2(0.2f, 0.2f) },
             new ShapeOptions { Filter = new CollisionFilter(category, CollisionFilter.All) });
     }
 
@@ -27,7 +27,7 @@ class TestBitMask : IGame
         Phys2d.Begin(world);
         Box(world, "low", 0, 1);
         Box(world, "high", 5, High);
-        _ = Phys2d.Step(world, 1.0f / 60.0f);
+        Phys2d.Step(world, 1.0f / 60.0f);
 
         Check.That(Hits(world, 0, 1) && Hits(world, 0, CollisionFilter.All), "a mask with the lowest bit missed the box");
         Check.That(!Hits(world, 0, 0) && !Hits(world, 0, ~1L), "a mask without the lowest bit hit the box");

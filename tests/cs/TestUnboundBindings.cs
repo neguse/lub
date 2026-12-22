@@ -87,7 +87,7 @@ class TestUnboundBindings : IGame
         {
             if (!done[i])
             {
-                if (!requested) _ = Gfx.RequestRead(readbacks[i], targets[i], 1);
+                if (!requested) Gfx.RequestRead(readbacks[i], targets[i], 1);
                 if (Gfx.TakeRead(readbacks[i]) is { } read)
                 {
                     Check.That(read.Id == 1 && read.Width == 1 && read.Height == 1, $"{names[i]}: unexpected readback result");

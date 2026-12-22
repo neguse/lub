@@ -75,7 +75,7 @@ class TestBindingsShaderSwap : IGame
         Gfx.EndPass();
         BindingsTestUtil.EmptyMainPass();
 
-        if (requested < version) _ = Gfx.RequestRead("bindings_shader_swap", rt, version);
+        if (requested < version) Gfx.RequestRead("bindings_shader_swap", rt, version);
         requested = version;
         if (Gfx.TakeRead("bindings_shader_swap") is not { } read || read.Id != version)
             return;

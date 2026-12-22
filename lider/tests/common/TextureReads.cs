@@ -21,7 +21,7 @@ class TextureReads
         pictures = [];
         for (var i = 0; i < asked.Count; i++)
         {
-            _ = Gfx.RequestRead(KeyOf(i), asked[i], i);
+            Gfx.RequestRead(KeyOf(i), asked[i], i);
             pictures.Add(null);
         }
     }

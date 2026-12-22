@@ -88,14 +88,11 @@ class Text
         }
     }
 
-    /// 文字を 1 つ描き、次の文字までの幅 (px) を返す。cp は文字の番号 (Unicode のコードポイント)。
-    /// font に無い文字なら、描かずに 0。
+    /// 文字を 1 つ描く。cp は文字の番号 (Unicode のコードポイント)。
     /// 同じ幅で数字を並べるときのように、置く場所を自分で決めるのに使う。
-    public float DrawGlyph(SpriteBatch batch, int cp, float x, float y, Color? tint = null)
+    public void DrawGlyph(SpriteBatch batch, int cp, float x, float y, Color? tint = null)
     {
-        if (Find(cp) is not { } glyph) return 0;
-        Put(batch, glyph, x, y, tint, 1);
-        return glyph.Advance;
+        if (Find(cp) is { } glyph) Put(batch, glyph, x, y, tint, 1);
     }
 
     /// 次の文字までの幅 (px)。font に無い文字なら 0。

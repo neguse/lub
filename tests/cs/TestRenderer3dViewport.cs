@@ -43,7 +43,7 @@ class TestRenderer3dViewport : IGame
         Check.That(ldrOrNull != null, "r3d_viewport/ldr was not declared");
         if (ldrOrNull is not { } ldr)
             return;
-        if (frame == 3) _ = Gfx.RequestRead("r3d_viewport_rb", ldr, 1);
+        if (frame == 3) Gfx.RequestRead("r3d_viewport_rb", ldr, 1);
         if (Gfx.TakeRead("r3d_viewport_rb") is { } read)
         {
             Check.That(read.Width == VW && read.Height == VH, $"ldr is {read.Width}x{read.Height}, want the viewport size {VW}x{VH}");

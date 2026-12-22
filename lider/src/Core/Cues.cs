@@ -51,7 +51,7 @@ static class Cues
         Last = name;
         if (handles.GetOrNull(name) is not { } snd)
             return;
-        _ = Audio.Play(snd, volume: volume * Loudest, pitch: pitch);
+        Audio.Play(snd, volume: volume * Loudest, pitch: pitch);
         var peak = wavePeaks[name] * volume * Loudest;
         if (Peaks.GetOrNull(name) is not { } loudest || peak > loudest)
             Peaks[name] = peak;

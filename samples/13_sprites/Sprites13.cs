@@ -110,7 +110,8 @@ class Sprites13 : IGame
     public void Frame(float dt)
     {
         if (atlas is not { } pictures) return;
-        var fps = meter.Tick();
+        meter.Tick();
+        var fps = meter.Fps;
 
         Profiler.BeginScope("sprites.update");
         if (scoreFrame > 0)

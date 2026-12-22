@@ -82,7 +82,7 @@ class MonoText
             {
                 var gx = left + (cells * CellW - Advance(cp)) * 0.5f;
                 if (Density == 1)
-                    _ = Glyphs.DrawGlyph(batch, cp, gx, baseline, color);
+                    Glyphs.DrawGlyph(batch, cp, gx, baseline, color);
                 else
                 {
                     var one = chars.GetOrNull(cp) ?? s.Slice(at, n);

@@ -163,7 +163,7 @@ class TestFrameBuffer : IGame
         {
             if (done[i])
                 continue;
-            if (!requested) _ = Gfx.RequestRead(rbs[i], rts[i], 1);
+            if (!requested) Gfx.RequestRead(rbs[i], rts[i], 1);
             if (Gfx.TakeRead(rbs[i]) is { } read)
             {
                 var lr = read.Pixels.At(read.Stride + 4);

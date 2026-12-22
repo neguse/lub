@@ -51,12 +51,12 @@ class Bears
     static void DeclareShapes(BodyRef3d body)
     {
         var options = new ShapeOptions { Density = 50, Friction = 0.6f, Restitution = 0.02f };
-        _ = Phys3d.Shape(body, "torso", new SphereShape3d { Radius = 0.100f, Center = new Vec3(0, 0.100f, 0) }, options);
-        _ = Phys3d.Shape(body, "head", new SphereShape3d { Radius = 0.072f, Center = new Vec3(0, 0.220f, 0) }, options);
-        _ = Phys3d.Shape(body, "arm_r", new CapsuleShape3d(new Vec3(0.080f, 0.150f, 0.010f), new Vec3(0.130f, 0.075f, 0.030f), 0.027f), options);
-        _ = Phys3d.Shape(body, "arm_l", new CapsuleShape3d(new Vec3(-0.080f, 0.150f, 0.010f), new Vec3(-0.130f, 0.075f, 0.030f), 0.027f), options);
-        _ = Phys3d.Shape(body, "leg_r", new CapsuleShape3d(new Vec3(0.050f, 0.045f, 0.020f), new Vec3(0.100f, 0.035f, 0.105f), 0.033f), options);
-        _ = Phys3d.Shape(body, "leg_l", new CapsuleShape3d(new Vec3(-0.050f, 0.045f, 0.020f), new Vec3(-0.100f, 0.035f, 0.105f), 0.033f), options);
+        Phys3d.Shape(body, "torso", new SphereShape3d { Radius = 0.100f, Center = new Vec3(0, 0.100f, 0) }, options);
+        Phys3d.Shape(body, "head", new SphereShape3d { Radius = 0.072f, Center = new Vec3(0, 0.220f, 0) }, options);
+        Phys3d.Shape(body, "arm_r", new CapsuleShape3d(new Vec3(0.080f, 0.150f, 0.010f), new Vec3(0.130f, 0.075f, 0.030f), 0.027f), options);
+        Phys3d.Shape(body, "arm_l", new CapsuleShape3d(new Vec3(-0.080f, 0.150f, 0.010f), new Vec3(-0.130f, 0.075f, 0.030f), 0.027f), options);
+        Phys3d.Shape(body, "leg_r", new CapsuleShape3d(new Vec3(0.050f, 0.045f, 0.020f), new Vec3(0.100f, 0.035f, 0.105f), 0.033f), options);
+        Phys3d.Shape(body, "leg_l", new CapsuleShape3d(new Vec3(-0.050f, 0.045f, 0.020f), new Vec3(-0.100f, 0.035f, 0.105f), 0.033f), options);
     }
 
     // Takes out the bears that have fallen out of the field, and gives how many of them went through the chute.

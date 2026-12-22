@@ -53,7 +53,7 @@ class TestReadbackCapture : IGame
         Gfx.BeginPass(new PassOptions { Target = rt, ClearColor = new Color(0.0f, 0.0f, 1.0f) });
         Gfx.EndPass();
 
-        _ = Gfx.RequestRead("rt", rt, frame);
+        Gfx.RequestRead("rt", rt, frame);
         var readOrNull = Gfx.TakeRead("rt");
         if ((readOrNull != null) != (frame > 2))
         {

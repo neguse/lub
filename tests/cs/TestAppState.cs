@@ -61,7 +61,7 @@ class TestAppState : IGame
 
     void Read(string rb, TextureRef rt, List<int> red, List<int> green)
     {
-        _ = Gfx.RequestRead(rb, rt, frame);
+        Gfx.RequestRead(rb, rt, frame);
         var readOrNull = Gfx.TakeRead(rb);
         if (frame < 2) return;
         Check.That(readOrNull != null, $"frame {frame}: got {(readOrNull != null ? "Ready" : "Processing")}, want Ready");

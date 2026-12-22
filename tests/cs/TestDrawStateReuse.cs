@@ -135,7 +135,7 @@ class TestDrawStateReuse : IGame
 
         if (frames < readFrame)
             return;
-        if (frames == readFrame) _ = Gfx.RequestRead("draw_state_reuse", rt, 1);
+        if (frames == readFrame) Gfx.RequestRead("draw_state_reuse", rt, 1);
         if (Gfx.TakeRead("draw_state_reuse") is not { } read)
             return;
         Check.That(read.Id == 1 && read.Width == w && read.Height == 1, "unexpected readback result");

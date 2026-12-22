@@ -49,7 +49,7 @@ class TestReadbackFixedLatency : IGame
     {
         if (Check.Over()) return;
         var rt = TestReadbackLatency.Draw(frame);
-        _ = Gfx.RequestRead("fixed", rt, frame);
+        Gfx.RequestRead("fixed", rt, frame);
         var readOrNull = Gfx.TakeRead("fixed");
         if (frame < 2)
         {
@@ -91,7 +91,7 @@ class TestReadbackNoWait : IGame
         var rt = TestReadbackLatency.Draw(frame);
         if (pending < 0)
         {
-            _ = Gfx.RequestRead("no_wait", rt, frame);
+            Gfx.RequestRead("no_wait", rt, frame);
             var read = Gfx.TakeRead("no_wait");
             Check.That(read == null, $"frame {frame}: the readback came early");
             pending = frame;

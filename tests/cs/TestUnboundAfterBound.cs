@@ -62,7 +62,7 @@ class TestUnboundAfterBound : IGame
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
 
-        if (!requested) _ = Gfx.RequestRead("unbound_after_bound", rt, 1);
+        if (!requested) Gfx.RequestRead("unbound_after_bound", rt, 1);
         requested = true;
         if (Gfx.TakeRead("unbound_after_bound") is not { } read)
             return;

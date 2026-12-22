@@ -19,7 +19,7 @@ static class Ball
             Velocity = thrown.Velocity(),
             AngularVelocity = thrown.Spin(),
         });
-        _ = Phys3d.Shape(body, "solid", new SphereShape3d { Radius = Radius },
+        Phys3d.Shape(body, "solid", new SphereShape3d { Radius = Radius },
             new ShapeOptions { Density = Density, Friction = 0.2f, Restitution = 0.03f });
     }
 

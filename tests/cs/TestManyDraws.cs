@@ -174,7 +174,7 @@ class TestManyDraws : IGame
         if (heavy)
         {
             pending = heavyDone + 1;
-            _ = Gfx.RequestRead("many_draws", rt, pending);
+            Gfx.RequestRead("many_draws", rt, pending);
         }
         else
         {

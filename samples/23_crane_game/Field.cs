@@ -37,7 +37,7 @@ static class Field
         {
             var box = Boxes[i];
             var body = Phys3d.Body(world, $"static:{i}", new BodyOptions3d { Type = Phys3dBodyType.Static, Position = box.Center });
-            _ = Phys3d.Shape(body, "solid", new BoxShape3d { HalfSize = box.HalfSize },
+            Phys3d.Shape(body, "solid", new BoxShape3d { HalfSize = box.HalfSize },
                 new ShapeOptions { Friction = 0.5f, Restitution = 0.05f });
         }
     }

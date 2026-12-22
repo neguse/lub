@@ -50,7 +50,7 @@ class TestSpriteBatchOrder : IGame
         }
         batch.Flush();
         Gfx.EndPass();
-        if (frame == 2) _ = Gfx.RequestRead("sb_order_rb", rt, 2);
+        if (frame == 2) Gfx.RequestRead("sb_order_rb", rt, 2);
         if (Gfx.TakeRead("sb_order_rb") is { } read)
         {
             var center = 2 * read.Stride + 2 * 4;
