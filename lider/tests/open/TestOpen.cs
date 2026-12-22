@@ -55,7 +55,7 @@ class TestOpen : IGame
         w.FocusOn(path);
         OpenFile(w);
         Test.Check(!Ed.Modal(), "Return did not close the open bar");
-        Test.Check(lider.FocusWindow().Code().Tabs.Count == 3 && lider.FocusFile().Path.EndsWith("other.cs") && lider.FocusFile().Text(1) == "public static class Other",
+        Test.Check(lider.FocusWindow().Code().Tabs.Count == 3 && lider.FocusFile().Path.EndsWith("other.cs") && lider.FocusFile().Text(1) == "static class Other",
             $"Ctrl+O other.cs opened '{lider.FocusFile().Path}' with {lider.FocusWindow().Code().Tabs.Count} tabs");
         if (Test.Failed)
             return;

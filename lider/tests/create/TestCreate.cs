@@ -57,7 +57,7 @@ class TestCreate : IGame
         Test.Check(!search.Shown, "the search stayed open");
         Test.Check(w.Files.Contains(fresh), "the file is not listed");
         Test.Check(w.Focus() is { } focus && focus.Path == fresh, "the new file is not focused");
-        Test.Check(lider.FocusFile().Text(0) == "public class Fresh", $"the new file has {lider.FocusFile().Text(0)}");
+        Test.Check(lider.FocusFile().Text(0) == "class Fresh", $"the new file has {lider.FocusFile().Text(0)}");
 
         asked = lider.FocusFile();
         Ed.Focus(lider.FocusFile().Id);

@@ -7,6 +7,11 @@ using LiderCore;
 
 class TestProfile : IGame
 {
+    // Lines of game/Game.cs
+    const int WorkLine = 17;
+    const int KeepLine = 18;
+    const int PassLine = 20;
+
     LiderTest lider = new LiderTest { };
     int frames = 0;
 
@@ -32,13 +37,13 @@ class TestProfile : IGame
         LineCost? allocOrNull = null;
         PassCost? pass = null;
         foreach (var p in lider.Costs().Passes)
-            if (p.Path.EndsWith("Game.cs") && p.Line == 18 && p.Name == "main" && p.Draws == 2 && p.Gpu > 0)
+            if (p.Path.EndsWith("Game.cs") && p.Line == PassLine && p.Name == "main" && p.Draws == 2 && p.Gpu > 0)
                 pass = p;
         foreach (var c in lider.Costs().Lines)
         {
-            if (c.Path.EndsWith("Game.cs") && c.Line == 13)
+            if (c.Path.EndsWith("Game.cs") && c.Line == WorkLine)
                 workOrNull = c;
-            if (c.Path.EndsWith("Game.cs") && c.Line == 14)
+            if (c.Path.EndsWith("Game.cs") && c.Line == KeepLine)
                 allocOrNull = c;
         }
         if (workOrNull is { } work && work.Ms > 0 && allocOrNull is { } alloc && alloc.Bytes >= 4000 && alloc.Carry >= 1 && alloc.Holder == "Game.keep" && pass != null)
@@ -47,8 +52,7 @@ class TestProfile : IGame
         }
         else if (frames > 400)
         {
-            Console.WriteLine($"FAIL no time on line 13, no allocation and kept object on line 14, or no timed pass begun at line 18 ({lider.Costs().Lines.Count} lines{(allocOrNull is { } a ? $", line 14 kept {a.Carry} in '{a.Holder}'" : "")}, {lider.Costs().Passes.Count} passes)");
-            App.Quit(1);
+            Test.Check(false, $"no time on line {WorkLine}, no allocation and kept object on line {KeepLine}, or no timed pass begun at line {PassLine} ({lider.Costs().Lines.Count} lines{(allocOrNull is { } a ? $", line {KeepLine} kept {a.Carry} in '{a.Holder}'" : "")}, {lider.Costs().Passes.Count} passes)");
         }
     }
 }

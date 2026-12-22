@@ -9,7 +9,7 @@ using LiderEditor;
 class TestFollow : IGame
 {
     LiderTest lider = new LiderTest { };
-    const string Formatted = "public static class Target\n{\n    static int One(int a, int b)\n    {\n        return a + b;\n    }\n}\n";
+    const string Formatted = "static class Target\n{\n    static int One(int a, int b)\n    {\n        return a + b;\n    }\n}\n";
     bool ran = false;
 
     public void Init()
@@ -52,7 +52,7 @@ class TestFollow : IGame
         // Not copied into a window that is being edited
         doc.Type("// typing\n");
         var typed = doc.Lines().Count;
-        _ = Io.SaveText(path, "public static class Target\n{\n}\n");
+        _ = Io.SaveText(path, "static class Target\n{\n}\n");
         w.Tick(0);
         Test.Check(doc.Lines().Count == typed, "overwrote a dirty window");
         Test.Pass();

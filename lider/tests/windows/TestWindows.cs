@@ -22,9 +22,10 @@ class TestWindows : IGame
 
     public void Init()
     {
-        lider.Init(320, 180, overlay: true);
+        lider.Init(320, 180);
         // Put the inspector away so the first code window is at the head of the row
         lider.Inspector().Shown = false;
+        lider.Arrange(Lider.Overlay);
     }
 
     public void Frame(float dt)
@@ -103,13 +104,13 @@ class TestWindows : IGame
     void CheckStrip(Workspace w, Window first, string target, string second)
     {
         var third = target.Replace("Target.cs", "Third.cs");
-        var b = first;
-        w.FocusWindow = b;
+        w.FocusWindow = first;
         w.FocusOn(second);
         w.MoveTab(1);
+        var b = lider.FocusWindow();
         w.FocusOn(third);
         w.MoveTab(1);
-        var c = b;
+        var c = lider.FocusWindow();
         lider.Run("window:move-back");
         Test.Check(Order(w) == "Target Third Second", $"the windows are not in order: {Order(w)}");
         c.Scale = 2;
