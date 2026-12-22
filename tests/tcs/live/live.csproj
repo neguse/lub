@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Edits programs and compares a Binder that has seen every edit with a new one (tests/tcs/live/live.sh). Normal C# -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>15</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>LiveTests</RootNamespace>
+    <AssemblyName>tcs-live-tests</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="measure/**" />
+    <ProjectReference Include="../../../src/tcs/tcs.csproj" />
+  </ItemGroup>
+</Project>

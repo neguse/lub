@@ -55,6 +55,13 @@ NATIVE(Machine_Host_Error) {
   fprintf(stderr, "%s\n", TEXT(0));
 }
 
+NATIVE(Machine_Host_Mistake) {
+  UNUSED;
+  fprintf(stderr, "%s(%d,%d): error: %s\n", TEXT(0),
+          (int)*(int32_t *)arguments[1], (int)*(int32_t *)arguments[2],
+          TEXT(3));
+}
+
 NATIVE(Machine_Host_SetExitCode) {
   UNUSED;
   code = *(int32_t *)arguments[0];
@@ -66,8 +73,8 @@ NATIVE(Machine_Host_SetExitCode) {
 #define ROW(name) {#name, name}
 static const TcsExternal externals[] = {
     ROW(Machine_Host_Arguments), ROW(Machine_Host_ReadOrNull),
-    ROW(Machine_Host_Write), ROW(Machine_Host_Error),
-    ROW(Machine_Host_SetExitCode)};
+    ROW(Machine_Host_Write),     ROW(Machine_Host_Error),
+    ROW(Machine_Host_Mistake),   ROW(Machine_Host_SetExitCode)};
 
 static TcsProgram *load(const char *path) {
   static uint8_t bytes[1 << 24];

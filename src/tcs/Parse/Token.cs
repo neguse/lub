@@ -23,6 +23,5 @@ enum TokenKind
     Equal, PlusEqual, MinusEqual, StarEqual, SlashEqual, PercentEqual, AmpersandEqual, BarEqual, CaretEqual, LessLessEqual,
 }
 
-// Start and End count bytes. Text is a word or a number as it is written, a string or a piece of one as it is meant, "" for a sign. Code is
-// the number of the character of a CharacterLiteral.
-record struct Token(TokenKind Kind, int Start, int End, bool StartsLine, string Text, int Code);
+// Start and End count bytes. Text is a word or a number as it is written, a character, a string or a piece of one as it is meant, "" for a sign.
+record struct Token(TokenKind Kind, int Start, int End, bool StartsLine, string Text);

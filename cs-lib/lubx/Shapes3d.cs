@@ -1,222 +1,142 @@
-// Shapes3d of the implementation library lubx.
-// MeshData is built with an object initializer of the MeshData class in the stub (cs-lib/lub_stub.cs).
-
-using System;
-using System.Collections.Generic;
 using Lub;
 
 namespace Lubx;
 
-/// <summary>Generates unit primitives in MeshData form (indexed, positions + normals + white).
-/// Can be passed to Mesh3d.rebuild() as is, and goes through the same rendering path as SDF / glTF meshes.
-/// Coloring is done with the tint on the draw side (white × tint = the tint is the albedo as is).
-/// The existing Shapes is a separate thing: non-indexed, Stride 12 generation for sfb / 11_shadow.
-/// </summary>
-public static class Shapes3d
+/// 基本の形の mesh。`Mesh3d.Rebuild` に渡す。
+/// 大きさは `Renderer3d.Draw` に渡す行列で、色は `Draw3dOptions.Tint` で決める。頂点の色は白。
+static class Shapes3d
 {
-    private static MeshData Mesh(List<float> positions, List<float> normals,
-        List<int> indices)
+    /// `Shapes` で作った頂点の列を mesh にする。
+    /// 色の A は捨てる。
+    public static MeshData FromInterleaved(List<float> vertices)
     {
-        // Vertex color is white (the interleave default is 0.8 gray).
-        // So that the draw-side tint becomes the albedo as is.
-        int n = positions.Count / 3;
-        var colors = new List<float>();
-        for (int i = 0; i < n * 3; i++)
-            colors.Add(1.0f);
-        return new MeshData
+        var mesh = new MeshData { };
+        for (var i = 0; i < vertices.Count / Shapes.Stride; i++)
         {
-            Positions = positions,
-            Normals = normals,
-            Colors = colors,
-            Indices = indices,
-            VertCount = n,
-            IndexCount = indices.Count,
-        };
-    }
-
-    /// <summary>Converts the output of Shapes (Stride 12: pos3 pad normal3 pad rgba) into MeshData.
-    /// Bridge for putting geometry built with the existing Shapes.box/quad/sphere onto Mesh3d / Renderer3d.
-    /// alpha is dropped.
-    /// </summary>
-    public static MeshData FromInterleaved(List<float> v)
-    {
-        int n = v.Count / Shapes.Stride;
-        var pos = new List<float>();
-        var nrm = new List<float>();
-        var col = new List<float>();
-        var indices = new List<int>();
-        for (int i = 0; i < n; i++)
-        {
-            int o = i * Shapes.Stride;
-            pos.Add(v[o]);
-            pos.Add(v[o + 1]);
-            pos.Add(v[o + 2]);
-            nrm.Add(v[o + 4]);
-            nrm.Add(v[o + 5]);
-            nrm.Add(v[o + 6]);
-            col.Add(v[o + 8]);
-            col.Add(v[o + 9]);
-            col.Add(v[o + 10]);
-            indices.Add(i);
+            var at = i * Shapes.Stride;
+            mesh.Positions.Add(new Vec3(vertices[at], vertices[at + 1], vertices[at + 2]));
+            mesh.Normals.Add(new Vec3(vertices[at + 4], vertices[at + 5], vertices[at + 6]));
+            mesh.Colors.Add(new Vec3(vertices[at + 8], vertices[at + 9], vertices[at + 10]));
+            mesh.Indices.Add(i);
         }
-        return new MeshData
-        {
-            Positions = pos,
-            Normals = nrm,
-            Colors = col,
-            Indices = indices,
-            VertCount = n,
-            IndexCount = n,
-        };
+        return mesh;
     }
 
-    /// <summary>Cube with side length 2 (centered at the origin, ±1).
-    /// Scale it with the model matrix.
-    /// </summary>
+    /// 立方体。中心は原点で、辺の長さは 2。
     public static MeshData Cube()
     {
-        var pos = new List<float>();
-        var nrm = new List<float>();
-        var indices = new List<int>();
-        // { normal n, in-plane basis u, v } of each face, laid out as the 9 elements n.xyz, u.xyz, v.xyz.
-        var faces = new List<List<float>>
+        // The directions of the edges of each face
+        List<CubeFace> faces = [
+            new CubeFace(new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1)),
+            new CubeFace(new Vec3(-1, 0, 0), new Vec3(0, 0, 1), new Vec3(0, 1, 0)),
+            new CubeFace(new Vec3(0, 1, 0), new Vec3(0, 0, 1), new Vec3(1, 0, 0)),
+            new CubeFace(new Vec3(0, -1, 0), new Vec3(1, 0, 0), new Vec3(0, 0, 1)),
+            new CubeFace(new Vec3(0, 0, 1), new Vec3(1, 0, 0), new Vec3(0, 1, 0)),
+            new CubeFace(new Vec3(0, 0, -1), new Vec3(0, 1, 0), new Vec3(1, 0, 0)),
+        ];
+        var mesh = new MeshData { };
+        foreach (var face in faces)
         {
-            new List<float> { 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f },
-            new List<float> { -1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f },
-            new List<float> { 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f },
-            new List<float> { 0.0f, -1.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f },
-            new List<float> { 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f },
-            new List<float> { 0.0f, 0.0f, -1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f },
-        };
-        foreach (var f in faces)
-        {
-            int baseIdx = pos.Count / 3;
-            for (int i = 0; i < 4; i++)
-            {
-                float su = (i == 1 || i == 2) ? 1.0f : -1.0f;
-                float sv = (i >= 2) ? 1.0f : -1.0f;
-                for (int k = 0; k < 3; k++)
-                    pos.Add(f[k] + f[3 + k] * su + f[6 + k] * sv);
-                for (int k = 0; k < 3; k++)
-                    nrm.Add(f[k]);
-            }
-            foreach (var idx in new List<int> { 0, 1, 2, 0, 2, 3 })
-                indices.Add(baseIdx + idx);
+            var first = mesh.Positions.Count;
+            Add(mesh, face.Normal - face.U - face.V, face.Normal);
+            Add(mesh, face.Normal + face.U - face.V, face.Normal);
+            Add(mesh, face.Normal + face.U + face.V, face.Normal);
+            Add(mesh, face.Normal - face.U + face.V, face.Normal);
+            Triangle(mesh, first, first + 1, first + 2);
+            Triangle(mesh, first, first + 2, first + 3);
         }
-        return Mesh(pos, nrm, indices);
+        return mesh;
     }
 
-    /// <summary>Cylinder of height 1 (y = ±0.5) and radius 1.
-    /// </summary>
+    /// 円柱。中心は原点で、高さは 1 (y が -0.5 から 0.5)、半径は 1。
+    /// まわりを sides 個に分ける。
     public static MeshData Cylinder(int sides)
     {
-        var pos = new List<float>();
-        var nrm = new List<float>();
-        var indices = new List<int>();
-        for (int i = 0; i < sides; i++)
+        var mesh = new MeshData { };
+        for (var i = 0; i < sides; i++)
         {
-            float a = (float)i / sides * (float)Math.PI * 2.0f;
-            float nx = (float)Math.Cos(a);
-            float nz = (float)Math.Sin(a);
-            pos.Add(nx);
-            pos.Add(-0.5f);
-            pos.Add(nz);
-            nrm.Add(nx);
-            nrm.Add(0.0f);
-            nrm.Add(nz);
-            pos.Add(nx);
-            pos.Add(0.5f);
-            pos.Add(nz);
-            nrm.Add(nx);
-            nrm.Add(0.0f);
-            nrm.Add(nz);
+            var side = Around(i, sides);
+            Add(mesh, side + new Vec3(0, -0.5f, 0), side);
+            Add(mesh, side + new Vec3(0, 0.5f, 0), side);
         }
-        for (int i = 0; i < sides; i++)
+        for (var i = 0; i < sides; i++)
         {
-            int b0 = i * 2;
-            int i1 = (i + 1) % sides;
-            int b1 = i1 * 2;
-            foreach (var idx in new List<int> { b0, b0 + 1, b1 + 1, b0, b1 + 1, b1 })
-                indices.Add(idx);
+            var low = i * 2;
+            var nextLow = (i + 1) % sides * 2;
+            Triangle(mesh, low, low + 1, nextLow + 1);
+            Triangle(mesh, low, nextLow + 1, nextLow);
         }
-        for (int side = 0; side < 2; side++)
-        {
-            float ny = side == 0 ? 1.0f : -1.0f;
-            float y = ny * 0.5f;
-            int center = pos.Count / 3;
-            pos.Add(0.0f);
-            pos.Add(y);
-            pos.Add(0.0f);
-            nrm.Add(0.0f);
-            nrm.Add(ny);
-            nrm.Add(0.0f);
-            for (int i = 0; i < sides; i++)
-            {
-                float a = (float)i / sides * (float)Math.PI * 2.0f;
-                pos.Add((float)Math.Cos(a));
-                pos.Add(y);
-                pos.Add((float)Math.Sin(a));
-                nrm.Add(0.0f);
-                nrm.Add(ny);
-                nrm.Add(0.0f);
-            }
-            for (int i = 0; i < sides; i++)
-            {
-                int i1 = (i + 1) % sides;
-                int r0 = center + 1 + i;
-                int r1 = center + 1 + i1;
-                if (ny > 0)
-                {
-                    indices.Add(center);
-                    indices.Add(r0);
-                    indices.Add(r1);
-                }
-                else
-                {
-                    indices.Add(center);
-                    indices.Add(r1);
-                    indices.Add(r0);
-                }
-            }
-        }
-        return Mesh(pos, nrm, indices);
+        Lid(mesh, sides, new Vec3(0, 1, 0));
+        Lid(mesh, sides, new Vec3(0, -1, 0));
+        return mesh;
     }
 
-    /// <summary>UV sphere of radius 1.
-    /// </summary>
+    // The top or the bottom of the cylinder.
+    static void Lid(MeshData mesh, int sides, Vec3 up)
+    {
+        var center = mesh.Positions.Count;
+        Add(mesh, up * 0.5f, up);
+        for (var i = 0; i < sides; i++) Add(mesh, Around(i, sides) + up * 0.5f, up);
+        for (var i = 0; i < sides; i++)
+        {
+            var a = center + 1 + i;
+            var b = center + 1 + (i + 1) % sides;
+            if (up.Y > 0) Triangle(mesh, center, a, b);
+            else Triangle(mesh, center, b, a);
+        }
+    }
+
+    /// 球。中心は原点で、半径は 1。
+    /// 縦に stacks 個、まわりに slices 個に分ける。
     public static MeshData Sphere(int stacks, int slices)
     {
-        var pos = new List<float>();
-        var nrm = new List<float>();
-        var indices = new List<int>();
-        for (int st = 0; st < stacks + 1; st++)
+        var mesh = new MeshData { };
+        for (var stack = 0; stack <= stacks; stack++)
         {
-            float phi = (float)st / stacks * (float)Math.PI;
-            float y = (float)Math.Cos(phi);
-            float r = (float)Math.Sin(phi);
-            for (int sl = 0; sl < slices + 1; sl++)
+            var down = (float)stack / stacks * Math.PI;
+            var y = Math.Cos(down);
+            var r = Math.Sin(down);
+            for (var slice = 0; slice <= slices; slice++)
             {
-                float th = (float)sl / slices * (float)Math.PI * 2.0f;
-                float x = r * (float)Math.Cos(th);
-                float z = r * (float)Math.Sin(th);
-                pos.Add(x);
-                pos.Add(y);
-                pos.Add(z);
-                nrm.Add(x);
-                nrm.Add(y);
-                nrm.Add(z);
+                var side = Around(slice, slices);
+                var p = new Vec3(side.X * r, y, side.Z * r);
+                Add(mesh, p, p);
             }
         }
-        for (int st = 0; st < stacks; st++)
+        for (var stack = 0; stack < stacks; stack++)
         {
-            for (int sl = 0; sl < slices; sl++)
+            for (var slice = 0; slice < slices; slice++)
             {
-                int a = st * (slices + 1) + sl;
-                int b = a + slices + 1;
-                foreach (var idx in new List<int> { a, b, a + 1, a + 1, b, b + 1 })
-                    indices.Add(idx);
+                var a = stack * (slices + 1) + slice;
+                var b = a + slices + 1;
+                Triangle(mesh, a, b, a + 1);
+                Triangle(mesh, a + 1, b, b + 1);
             }
         }
-        return Mesh(pos, nrm, indices);
+        return mesh;
+    }
+
+    // The point of the unit circle around y at step i of count.
+    static Vec3 Around(int i, int count)
+    {
+        var angle = (float)i / count * Math.PI * 2;
+        return new Vec3(Math.Cos(angle), 0, Math.Sin(angle));
+    }
+
+    static void Add(MeshData mesh, Vec3 position, Vec3 normal)
+    {
+        mesh.Positions.Add(position);
+        mesh.Normals.Add(normal);
+        mesh.Colors.Add(Vec3.One);
+    }
+
+    static void Triangle(MeshData mesh, int a, int b, int c)
+    {
+        mesh.Indices.Add(a);
+        mesh.Indices.Add(b);
+        mesh.Indices.Add(c);
     }
 }
+
+/// `Shapes3d.Cube` の 1 つの面。U と V は辺の向き。
+record struct CubeFace(Vec3 Normal, Vec3 U, Vec3 V);

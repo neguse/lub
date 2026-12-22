@@ -1,119 +1,84 @@
-// Atlas of the implementation library lubx.
-using System.Collections.Generic;
 using Lub;
 
 namespace Lubx;
 
-/// <summary>
-/// Texture atlas for SpriteBatch.
-/// Created from a PNG (fromPng) or raw pixels (fromPixels), and usable for drawing from the frame in which ensure() returns true (on the web, false until loading completes).
-/// </summary>
-public class Atlas
+/// `SpriteBatch` で描く画像。1 枚の中に、いくつもの sprite や文字を並べておける。
+/// PNG の file (`FromPng`) か、画素の並び (`FromPixels`) から作る。
+class Atlas
 {
+    /// texture の key。
+    public required string Key;
+    /// 宣言した texture。まだ読めていなければ null。
     public TextureRef? Texture = null;
+    /// 画像の大きさ (px)。まだ読めていなければ 0。
     public int W = 0;
     public int H = 0;
-    public string Key;
 
-    private string? path = null;
-    private List<int>? pixels = null;
-    private Gfx.PixelFormat format = Gfx.PixelFormat.Rgba8;
-    private int? version = null;
-    private bool dirty = true;
-    private TextureOpts? opts = null;
+    // The pixels come from the file, or from the list when there is one
+    string path = "";
+    List<byte>? pixels = null;
+    int version = 0;
+    TextureOptions options = new TextureOptions { };
 
-    public Atlas(string key)
-    {
-        this.Key = key;
-    }
+    // The versions that atlases number themselves. They are below zero, so they are never one that a game gave.
+    static int numbered = 0;
 
-    public static Atlas FromPng(string key, string path, TextureOpts? opts = null)
-    {
-        var a = new Atlas(key);
-        a.path = path;
-        a.opts = opts;
-        return a;
-    }
+    /// PNG の file から作る。
+    /// file を書き換えると、次の `Ensure` で読み直す。
+    /// options が null なら、なめらかに拡大し、端の外は端の色。
+    public static Atlas FromPng(string key, string path, TextureOptions? options = null) =>
+        new Atlas { Key = key, path = path, options = options ?? Smooth() };
 
-    /// <summary>
-    /// Pass version only when there is an identity value derivable from the content (a constant for immutable content).
-    /// If omitted, Atlas manages "declaring changes + re-asserting ref.version" internally.
-    /// </summary>
-    public static Atlas FromPixels(string key, int w, int h, List<int> pixels,
-        int? version = null, TextureOpts? opts = null)
-    {
-        var a = new Atlas(key);
-        a.W = w;
-        a.H = h;
-        a.pixels = pixels;
-        a.version = version;
-        a.format = Gfx.PixelFormat.Rgba8;
-        a.opts = opts;
-        return a;
-    }
+    /// 画素の並び (Rgba8、上の行から) から作る。
+    /// version は中身の番号で、変わらない画像なら 1 のような定数。
+    /// null なら Atlas が番号を付け、作るたびに GPU に送る。
+    /// options が null なら、なめらかに拡大し、端の外は端の色。
+    public static Atlas FromPixels(
+        string key, int w, int h, List<byte> pixels, int? version = null, TextureOptions? options = null) =>
+        new Atlas
+        {
+            Key = key,
+            W = w,
+            H = h,
+            pixels = pixels,
+            version = version ?? NextNumber(),
+            options = options ?? Smooth(),
+        };
 
-    /// <summary> Whether ensure() has not been called yet since UpdatePixels (the next ensure() uploads).
-    /// </summary>
-    public bool Changed => pixels != null && dirty;
-
-    /// <summary> For dynamic atlases: replaces the pixel array and declares a change.
-    /// Re-uploaded at the next ensure() (used by glyph additions in Lubx.Text).
-    /// </summary>
-    public void UpdatePixels(List<int> pixels)
+    /// `FromPixels` の画素を取り替える。大きさは変えられない。
+    /// 次の `Ensure` で GPU に送る。
+    public void UpdatePixels(List<byte> pixels)
     {
         this.pixels = pixels;
-        this.dirty = true;
+        version = NextNumber();
     }
 
-    private TextureOpts TextureOpts()
-    {
-        if (opts != null)
-        {
-            return opts;
-        }
-        return new TextureOpts { Filter = Gfx.Filter.Linear, Wrap = Gfx.Wrap.Clamp };
-    }
+    /// 取り替えた画素を、まだ GPU に送っていないか。
+    public bool Changed() => pixels != null && !(Texture is { } texture && texture.Version == version);
 
+    /// texture を宣言する。
+    /// file をまだ読めていなければ false。
+    /// `SpriteBatch` は描く前に呼ぶ。
     public bool Ensure()
     {
-        if (pixels != null)
+        if (pixels is { } made)
         {
-            // Identity value provided by the caller, or the previous effective version if nothing changed
-            int? claim = version;
-            if (claim == null && !dirty && Texture != null)
-                claim = Texture.Version;
-            // The binding converts every element of pixels before looking at version, so do not pass pixels while the runtime holds the same version
-            var live = claim != null ? Gfx.LookupTexture(Key) : null;
-            if (live != null && live.Version == claim)
-            {
-                Texture = Gfx.UseTexture(Key, W, H, format, null, claim,
-                    TextureOpts());
-            }
-            else
-            {
-                // An omitted version declares a change: the runtime issues one and always uploads
-                Texture = Gfx.UseTexture(Key, W, H, format, pixels, version,
-                    TextureOpts());
-                dirty = false;
-            }
+            Texture = Gfx.UseTexture(Key, W, H, GfxPixelFormat.Rgba8, made, version, options);
             return true;
         }
-
-        if (path == null || path == "")
-        {
-            return Texture != null;
-        }
-
-        Png.Load(path, out var bytes, out var pw, out var ph, out var pfmt,
-            out _, out var pv, out _, out _);
-        if (bytes == null)
-        {
-            return false;
-        }
-        W = pw;
-        H = ph;
-        Texture = Gfx.UseTextureBytes(Key, pw, ph, (Gfx.PixelFormat)pfmt, bytes,
-            pv, TextureOpts());
+        var image = Png.Load(path);
+        if (image.Pixels is not { } loaded) return false;
+        W = image.Width;
+        H = image.Height;
+        Texture = Gfx.UseTexture(Key, W, H, image.Format, loaded, image.Version, options);
         return true;
+    }
+
+    static TextureOptions Smooth() => new TextureOptions { Filter = GfxFilter.Linear, Wrap = GfxWrap.Clamp };
+
+    static int NextNumber()
+    {
+        numbered -= 1;
+        return numbered;
     }
 }

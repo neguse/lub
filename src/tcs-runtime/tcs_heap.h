@@ -119,6 +119,7 @@ typedef struct TcsLarge TcsLarge;
 typedef struct TcsPage TcsPage;
 
 enum { TCS_CELL = 16, TCS_CELL_SIZES = 32 }; // cells of 16, 32, ... 512 bytes
+enum { TCS_LARGE_SIZES = 16 }; // from 32 KB on, each twice the one before
 
 struct TcsHeap {
   char *room, *room_end; // the next new thing goes here
@@ -136,6 +137,7 @@ struct TcsHeap {
   uint32_t last_id;
   TcsChunk *chunks, *chunk; // all, and the one that `room` is in
   TcsLarge *new_large, *old_large;
+  TcsLarge *spare_large[TCS_LARGE_SIZES]; // by the last call, for the next one
   TcsPage *pages[TCS_CELL_SIZES];
   TcsBlock *free_cells[TCS_CELL_SIZES];
   TcsBlock **dirty;

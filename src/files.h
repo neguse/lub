@@ -11,7 +11,7 @@
 //                 that folds above the root names nothing
 //   absolute      nothing
 //
-// lub's own reads (the build, the tcs worker, the saves) pass no view: a
+// lub's own reads (the build, the saves) pass no view: a
 // relative path is under a mount, and an absolute path is the machine's.
 // A path resolves to exactly one source. Nothing is searched and nothing is
 // layered. save/<name>/... is not a path of this layer (src/api_io.c).
@@ -21,13 +21,12 @@
 // The mounts are the process's and are set once at startup (files_mount):
 // cs-lib, then each mount the started project declares, at the target lub
 // chooses for its kind, then --mount, which gives any prefix a directory. They
-// never change after, so the main thread and the tcs worker read them without
-// a lock. The app lub starts sees all of them. An app another app opens
-// (App.Use) sees its own project and cs-lib only, so that content cannot gain
-// a mount by writing a .csproj and opening it; the one exception is the game
-// lub edit opens, whose .csproj lub was given on its command line: lub reads
-// its declarations at startup, as `lub Game.csproj` does, and gives them to
-// the app whose project is that game's directory.
+// never change after. The app lub starts sees all of them. An app another app
+// opens (App.Use) sees its own project and cs-lib only, so that content cannot
+// gain a mount by writing a .csproj and opening it; the one exception is the
+// game lub edit opens, whose .csproj lub was given on its command line: lub
+// reads its declarations at startup, as `lub Game.csproj` does, and gives them
+// to the app whose project is that game's directory.
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -58,7 +57,7 @@ typedef struct FileError {
 // One entry of a directory
 typedef struct FileEntry {
   char *name;
-  FileKind kind;
+  FileStat stat;
 } FileEntry;
 
 // The entries of a directory, ascending by name (files_list_free frees them)
@@ -226,7 +225,7 @@ void files_from_cwd(const char *arg, char *out, size_t cap);
 void files_normalize(const char *in, char *out, size_t cap);
 
 // The operations on a path. view is the game's, or NULL for lub's own reads
-// (the tcs worker, lub check, the saves): a relative path outside every mount
+// (the build, lub check, the saves): a relative path outside every mount
 // then fails.
 bool files_stat(const FileView *view, const char *path, FileStat *out);
 // Whether path names a place in view: false, with why in err, for an absolute

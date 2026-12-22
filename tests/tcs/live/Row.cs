@@ -1,0 +1,240 @@
+using Bind;
+using Common;
+using Il;
+using Layers;
+
+namespace LiveTests;
+
+// A Binder that lives through a row of edits, and what has to be true of it after each.
+sealed class Life
+{
+    readonly Binder binder = new() { };
+    Il.Program? last;
+    // Every name that has come up, with its number, and the other way round.
+    readonly Dictionary<string, string> names = [];
+    readonly Dictionary<string, string> numbers = [];
+
+    // For the row as a whole: how many of its programs were right.
+    public int Right { get; private set; }
+
+    static TinySystem.List<Parsed> Read(Doc[] files) => [.. files.Select(file => file.Parsed)];
+
+    // What a new Binder says. null where an edit of the library has taken away what the language needs: then it stops, or what it writes calls
+    // methods that are others now. No game can do that.
+    public static Bound? Fresh(Doc[] files)
+    {
+        var isOther = files.Any(file => file.IsLibrary && file.IsEdited);
+        try
+        {
+            var made = new Binder { }.Bind(Read(files));
+            if (isOther && made is Il.Program program && Sound.Check(program).Count > 0) return null;
+            return made;
+        }
+        catch (Exception) when (isOther)
+        {
+            return null;
+        }
+    }
+
+    // Why the Binder does not say what a new one says, or null.
+    public string? Next(Doc[] files, Bound fresh, bool isKept)
+    {
+        Bound own;
+        try
+        {
+            own = binder.Bind(Read(files));
+        }
+        catch (Exception exception)
+        {
+            return $"it stops: {exception}";
+        }
+        switch (own, fresh)
+        {
+            case (Refused a, Refused b):
+                return a.Errors.Count == b.Errors.Count && a.Errors.Zip(b.Errors).All(pair => pair.First == pair.Second)
+                    ? null
+                    : $"the errors are others\n  after the edits\n    {Show(files, a)}\n  from the start\n    {Show(files, b)}";
+            case (Refused a, Il.Program): return $"it refuses what a new one takes\n    {Show(files, a)}";
+            case (Il.Program, Refused b): return $"it takes what a new one refuses\n    {Show(files, b)}";
+            case (Il.Program a, Il.Program b):
+                Right++;
+                var why = Same.Difference(a, b) ?? Unsound(a) ?? (isKept ? Changed(a) ?? Renumbered(a) : null);
+                last = a;
+                return why;
+        }
+        return "neither a program nor refused";
+    }
+
+    static string Show(Doc[] files, Refused refused) => string.Join("\n    ", refused.Errors.Take(30).Select(error =>
+    {
+        var file = files[error.At.File];
+        return $"{Path.GetFileName(file.Path)}:{Lines.At(file.Parsed.File.LineStarts, error.At.Start) + 1} ({error.At.Start}-{error.At.End}) {error.Text}";
+    }));
+
+    static string? Unsound(Il.Program program) => Sound.Check(program) is { Count: > 0 } wrong ? $"the program is not sound: {string.Join("; ", wrong.Take(5))}" : null;
+
+    // What is as it was has to be the very same object.
+    string? Changed(Il.Program now)
+    {
+        if (last is not { } before) return null;
+        var same = Same.OfOneBinder(before, now);
+        for (var i = 0; i < before.Functions.Count; i++)
+            if (before.Functions[i] != now.Functions[i] && same.IsFunction(before.Functions[i], now.Functions[i])) return $"the function {now.Functions[i].Name} is a new object, and nothing in it is different";
+        for (var i = 0; i < before.Types.Count; i++)
+            if (before.Types[i] != now.Types[i] && same.IsType(before.Types[i], now.Types[i], i)) return $"the type {now.Types[i].Name} is a new object, and nothing in it is different";
+        for (var i = 0; i < before.Statics.Count; i++)
+            if (before.Statics[i] != now.Statics[i] && same.IsStatic(before.Statics[i], now.Statics[i])) return $"the static {now.Statics[i].Name} is a new object, and nothing in it is different";
+        for (var i = 0; i < before.Externals.Count; i++)
+            if (before.Externals[i] != now.Externals[i] && same.IsExternal(before.Externals[i], now.Externals[i])) return $"the external {now.Externals[i].Name} is a new object, and nothing in it is different";
+        return null;
+    }
+
+    // A number belongs to one name for ever, and a name has one number.
+    string? Renumbered(Il.Program now)
+    {
+        for (var i = 0; i < now.Types.Count; i++)
+        {
+            if (Taken("type", i, now.Types[i].Name) is { } why) return why;
+            if (now.Types[i].Shape is not Shapes.ClassShape made) continue;
+            for (var j = 0; j < made.Fields.Count; j++)
+                if (Taken($"field of {now.Types[i].Name}", j, made.Fields[j].Name) is { } field) return field;
+        }
+        for (var i = 0; i < now.Functions.Count; i++)
+            if (Taken("function", i, now.Functions[i].Name) is { } why) return why;
+        for (var i = 0; i < now.Statics.Count; i++)
+            if (Taken("static", i, now.Statics[i].Name) is { } why) return why;
+        for (var i = 0; i < now.Externals.Count; i++)
+        {
+            var one = now.Externals[i];
+            var name = one.Name == "" ? "" : $"{one.Name}({string.Join(", ", one.Parameters.Select(type => type.Number))}) {one.Result.Number}";
+            if (Taken("external", i, name) is { } why) return why;
+        }
+        return null;
+    }
+
+    string? Taken(string what, int number, string name)
+    {
+        if (name == "") return null;
+        if (names.TryAdd($"{what} {name}", $"{number}") is false && names[$"{what} {name}"] != $"{number}") return $"the {what} {name} was {names[$"{what} {name}"]} and is {number}";
+        if (numbers.TryAdd($"{what} {number}", name) is false && numbers[$"{what} {number}"] != name) return $"the {what} {number} was {numbers[$"{what} {number}"]} and is {name}";
+        return null;
+    }
+}
+
+// A row of programs, each the one before it after an edit.
+sealed class Row
+{
+    public required List<Doc[]> States;
+
+    // The first state in which something is wrong and what it is, or null.
+    public (int At, string Why)? Fails(bool isKept)
+    {
+        var life = new Life();
+        for (var i = 0; i < States.Count; i++)
+            if (Life.Fresh(States[i]) is not { } fresh) return null;
+            else if (life.Next(States[i], fresh, isKept) is { } why) return (i, why);
+        return null;
+    }
+
+    // A short row of small programs in which something is still wrong.
+    public Row Shorter(bool isKept, TimeSpan time)
+    {
+        var end = DateTime.UtcNow + time;
+        var best = this;
+        bool isBetter(Row row)
+        {
+            if (DateTime.UtcNow > end || row.Fails(isKept) is not var (at, _)) return false;
+            best = new Row { States = row.States[..(at + 1)] };
+            return true;
+        }
+        best.WithoutStates(isBetter, () => best);
+        while (DateTime.UtcNow < end)
+        {
+            var before = best;
+            best.WithoutText(isBetter, () => best);
+            best.WithoutStates(isBetter, () => best);
+            if (best == before) break;
+        }
+        return best;
+    }
+
+    void WithoutStates(Func<Row, bool> isBetter, Func<Row> best)
+    {
+        for (var size = States.Count / 2; size > 0; size /= 2)
+            for (var i = 0; i + size < best().States.Count;)
+                if (!isBetter(new Row { States = [.. best().States[..i], .. best().States[(i + size)..]] })) i += size;
+    }
+
+    // Files, types, members and statements leave all states at once, wherever their text stands.
+    void WithoutText(Func<Row, bool> isBetter, Func<Row> best)
+    {
+        for (var i = best().States[^1].Length - 1; i >= 0; i--)
+        {
+            var number = i;
+            if (best().States.Any(state => number < state.Length && state[number].Text != "")) isBetter(best().Mapped(doc => doc.Number == number ? doc.With("") : doc));
+        }
+        foreach (var find in new Func<Doc, IEnumerable<string>>[] {
+            doc => doc.Outline.Types.Select(type => doc.Between(type.At.Start, type.At.End)),
+            doc => doc.Outline.Members.Select(member => doc.Between(member.At.Start, member.At.End)),
+            doc => doc.Outline.Blocks.SelectMany(block => block.Select(one => doc.Of(one.At))),
+            doc => doc.Parsed.Syntax.Usings.Select(name => $"using {name.Text};")})
+            foreach (var text in best().States.SelectMany(state => state).DistinctBy(doc => (doc.Number, doc.Text)).SelectMany(find).Where(text => text.Length > 1).Distinct().OrderByDescending(text => text.Length).ToArray())
+                if (best().States.Any(state => state.Any(doc => doc.Text.Contains(text)))) isBetter(best().Mapped(doc => doc.Text.Contains(text) ? doc.With(doc.Text.Replace(text, "")) : doc));
+    }
+
+    // One document stays one object, as it is while a program is edited.
+    Row Mapped(Func<Doc, Doc> change)
+    {
+        var made = new Dictionary<Doc, Doc>();
+        return new Row { States = [.. States.Select(state => state.Select(doc => made.TryGetValue(doc, out var known) ? known : made[doc] = change(doc)).ToArray())] };
+    }
+
+    // The first state whole, and of the others what is different.
+    public string Text()
+    {
+        var text = new System.Text.StringBuilder();
+        for (var i = 0; i < States.Count; i++)
+            foreach (var doc in States[i])
+            {
+                var old = i > 0 && doc.Number < States[i - 1].Length ? States[i - 1][doc.Number] : null;
+                if (old == null ? doc.Text.Trim() == "" : old.Text == doc.Text) continue;
+                text.AppendLine($"---- state {i}, {Path.GetFileName(doc.Path)}{(doc.IsLibrary ? " (library)" : "")}");
+                text.AppendLine(old == null || old.Text.Length < 400 ? doc.Text.Trim() : Difference(old.Text.Split('\n'), doc.Text.Split('\n')));
+            }
+        return text.ToString();
+    }
+
+    static string Difference(string[] before, string[] now)
+    {
+        var start = 0;
+        while (start < before.Length && start < now.Length && before[start] == now[start]) start++;
+        var end = 0;
+        while (end < before.Length - start && end < now.Length - start && before[^(end + 1)] == now[^(end + 1)]) end++;
+        return $"at line {start + 1}\n{string.Join("\n", before[start..^end].Take(40).Select(line => $"- {line}"))}\n{string.Join("\n", now[start..^end].Take(40).Select(line => $"+ {line}"))}";
+    }
+
+    // Each state as a folder, so that the row can be looked at and run again.
+    public void Save(string folder)
+    {
+        for (var i = 0; i < States.Count; i++)
+            foreach (var doc in States[i])
+            {
+                var path = Path.Combine(folder, $"{i:D3}", $"{doc.Number:D3}{(doc.IsLibrary ? "-library" : "")}-{Path.GetFileName(doc.Path)}");
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, doc.Text);
+            }
+    }
+
+    public static Row Load(string folder)
+    {
+        var states = new List<Doc[]>();
+        var last = new Dictionary<(int, string), Doc>();
+        foreach (var state in Directory.GetDirectories(folder).Order(StringComparer.Ordinal))
+            states.Add([.. Directory.GetFiles(state).Order(StringComparer.Ordinal).Select((path, number) =>
+            {
+                var text = File.ReadAllText(path);
+                return last.TryGetValue((number, text), out var known) ? known : last[(number, text)] = new Doc(number, path, path.Contains("-library-"), text, states.Count > 0);
+            })]);
+        return new Row { States = states };
+    }
+}

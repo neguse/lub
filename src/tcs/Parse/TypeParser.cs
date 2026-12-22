@@ -6,6 +6,9 @@ static class TypeParser
 {
     const int DeepestLook = 50;
 
+    // Most names have no type arguments. All of these have the same list, to which nobody adds.
+    public static readonly List<TypeSyntax> NoArguments = [];
+
     // byte int long float double
     public static bool IsNumber(TokenKind kind) =>
         kind == TokenKind.Byte || kind == TokenKind.Int || kind == TokenKind.Long || kind == TokenKind.Float || kind == TokenKind.Double;
@@ -55,9 +58,9 @@ static class TypeParser
         if (tokens.Take(TokenKind.ForeignType))
         {
             tokens.Refuse(tokens.Of(token), Words.Advice(token.Text));
-            return new NamedType("", []);
+            return new NamedType("", NoArguments);
         }
-        if (IsBuiltIn(tokens.Ahead(0))) return new NamedType(tokens.Next().Text, []);
+        if (IsBuiltIn(tokens.Kind())) return new NamedType(tokens.Next().Text, NoArguments);
         var start = tokens.Position();
         var name = tokens.ExpectName("a type");
         while (tokens.Is(TokenKind.Dot) && tokens.Ahead(1) == TokenKind.Name)
@@ -67,9 +70,7 @@ static class TypeParser
             tokens.Refuse(tokens.Since(start), "a type has a name of one word that no other has; nothing stands in front of it");
             name = new Name(name.At, "");
         }
-        List<TypeSyntax> arguments = [];
-        if (tokens.Is(TokenKind.Less)) arguments = ReadArguments(tokens);
-        return new NamedType(name.Text, arguments);
+        return new NamedType(name.Text, tokens.Is(TokenKind.Less) ? ReadArguments(tokens) : NoArguments);
     }
 
     // A named type that is a type of its own, without a ? behind it.

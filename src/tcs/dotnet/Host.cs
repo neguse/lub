@@ -19,5 +19,8 @@ static partial class Host
 
     public static partial void Error(string line) => System.Console.Error.WriteLine(line);
 
+    public static partial void Mistake(string path, int line, int column, string text) =>
+        System.Console.Error.WriteLine($"{path}({line},{column}): error: {text}");
+
     public static partial void SetExitCode(int code) => System.Environment.ExitCode = code;
 }
