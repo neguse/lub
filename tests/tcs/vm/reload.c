@@ -81,12 +81,14 @@ typedef struct Run {
   Text printed;
 } Run;
 
-static volatile sig_atomic_t was_slow;
+// A call has met a limit of this test, LONGEST or MOST_NEW. Where in the
+// program that happens hangs on the machine and on what the heap has held.
+static volatile sig_atomic_t was_cut;
 static TcsHeap *volatile running;
 
 static void too_long(int signal) {
   (void)signal;
-  was_slow = 1;
+  was_cut = 1;
   if (running)
     tcs_vm_interrupt(running, "too long");
 }
@@ -122,6 +124,8 @@ static void close_run(Run *run) {
 
 static void say_stop(Run *run) {
   const TcsStop *stop = tcs_stopped(run->heap);
+  if (strcmp(stop->text, "out of memory") == 0)
+    was_cut = 1;
   put(&run->printed, "stopped: %s\n", stop->text);
   for (int32_t i = 0; i < stop->caller_count && i < 20; i++)
     put(&run->printed, "  at %s:%d:%d %s\n", stop->callers[i].at.path,
@@ -437,29 +441,29 @@ typedef struct Two {
   TcsProgram *own, *fresh; // by the Patches, and by a new Session
 } Two;
 
-// Whether both programs do the same from a fresh start. false when that took
-// too long.
+// Whether both programs do the same from a fresh start. false when that met a
+// limit.
 static bool same_start(const Two *now) {
   Run a, b;
-  was_slow = 0;
+  was_cut = 0;
   open_run(&a, now->own);
   open_run(&b, now->fresh);
   bool a_good = start(&a), b_good = start(&b);
   for (int i = 0; i < 2 && a_good && b_good; i++) {
     play(&a);
     play(&b);
-    if (!was_slow)
+    if (!was_cut)
       same_text("it prints something else than a new one", text_of(&a.printed),
                 text_of(&b.printed));
   }
-  if (!was_slow)
+  if (!was_cut)
     same_text("it starts in another way than a new one", text_of(&a.printed),
               text_of(&b.printed));
-  if (!was_slow && a_good && b_good)
+  if (!was_cut && a_good && b_good)
     same_state("it has another state than a new one", a.heap, b.heap);
   close_run(&a);
   close_run(&b);
-  return !was_slow;
+  return !was_cut;
 }
 
 static void begin_again(Run *run, const TcsProgram *program) {
@@ -522,14 +526,14 @@ static void go_on(Run *run, const Two *was, const Two *now, bool says) {
     same_state("a saved state is another one", run->heap, loaded.heap);
     same_state("a state that went by names is another one", run->heap,
                named.heap);
-    was_slow = 0;
+    was_cut = 0;
     tcs_stress(loaded.heap, true);
     play(run);
     play(&loaded);
     play(&named);
     if (says)
       fputs(text_of(&run->printed), stdout);
-    if (!was_slow) {
+    if (!was_cut) {
       same_text("a saved state goes on in another way", text_of(&run->printed),
                 text_of(&loaded.printed));
       same_text("a state that went by names goes on in another way",
