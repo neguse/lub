@@ -423,10 +423,9 @@ static void write_texts(const Vm *vm) {
   }
 }
 
-void vm_ended(TcsHeap *heap) {
-  Vm *vm = vm_of(heap);
+void vm_ends(Vm *vm) {
   // C can make something without a call into the program.
-  if (!vm || !vm->has_begun)
+  if (!vm->has_begun)
     return;
   vm->has_begun = false;
   account(vm);

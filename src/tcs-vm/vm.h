@@ -586,7 +586,7 @@ void vm_set_breaks(Vm *vm, const Written *written);
 void vm_begins(Vm *vm);
 // Whether things count for the statement that made them.
 void vm_count_made(Vm *vm, bool on);
-void vm_ended(TcsHeap *heap);
+void vm_ends(Vm *vm);
 char *vm_local(TcsHeap *heap, int32_t frame, int32_t local, const char **name,
                const TcsType **type);
 // Marks may have gone away, and with them what was counted for them. The lines

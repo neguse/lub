@@ -481,3 +481,34 @@ static class Game
 again: Cave.Game.all[0]: Cave.INamed was an interface and is a class
 ----
 2
+==== a bug has stopped the program, and what it left can not go on
+class Hero { public int Hp = 1; }
+static class Game
+{
+    static List<Hero> all = [];
+    static void Main()
+    {
+        all.Add(new Hero { });
+        Hurt(all[0], 1);
+    }
+    static void Hurt(Hero hero, int by)
+    {
+        if (by == 0) hero = all[5];
+        Hurt(hero, by - 1);
+    }
+}
+----
+class Hero { public required string Name; }
+static class Game
+{
+    static List<Hero> all = [];
+    static void Main() => Hurt(3);
+    static void Hurt(int by) => Console.WriteLine($"{all.Count} {by}");
+}
+----
+again: Cave.Game.all[0]: Cave.Hero.Name is new, and there is no initial value for it
+----
+stopped: index 5 is outside a list of 2
+  at Cave.cs:13:22 Cave.Game.Hurt
+  at Cave.cs:14:9 Cave.Game.Hurt
+  at Cave.cs:9:9 Cave.Game.Main

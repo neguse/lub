@@ -829,10 +829,6 @@ bool is_op(const Code *code, Operation op) {
 // where the program was, and has room for the result.
 static char *call_from_c(Vm *vm, Function *function) {
   if (!vm->heap->entry->outer) {
-    vm->top = vm->stack;
-    vm->pc = NULL;
-    vm->frame = NULL;
-    vm->depth = 0;
     atomic_write_pointer(&vm->limit, vm->stack_end);
     atomic_take(&vm->is_interrupted);
     if (vm->is_watching)
@@ -1065,6 +1061,18 @@ void vm_detach(TcsHeap *heap) {
   free(vm->stack);
   free(vm);
   heap->runner = NULL;
+}
+
+// The call of the host is over. A stop has left the frames as they were.
+static void vm_ended(TcsHeap *heap) {
+  Vm *vm = vm_of(heap);
+  if (!vm)
+    return;
+  vm->top = vm->stack;
+  vm->pc = NULL;
+  vm->frame = NULL;
+  vm->depth = 0;
+  vm_ends(vm);
 }
 
 void vm_set_program(TcsProgram *program) {
