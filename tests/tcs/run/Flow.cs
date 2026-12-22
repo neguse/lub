@@ -34,9 +34,9 @@ static class Program
         for (var i = -1; i <= 5; i++) Console.WriteLine($"{i} {Word(i)} {Early(i)}");
         foreach (var text in Of<string>(["one", "two", "", "three", "other"])) Console.WriteLine($"<{text}> {OfText(text)}");
         foreach (var number in Of<long>([-1L, 0L, 5000000000L, 7L])) Console.WriteLine($"{number} {OfLong(number)}");
-        foreach (var maybe in Of<int?>([null, 0, 3, 9])) Console.WriteLine($"{maybe ?? -1} {OfMaybe(maybe)}");
+        foreach (var maybe in Of<int?>([null, 0, 3, 9])) Console.WriteLine($"{maybe ?? -1} {OfMaybe(maybe)} {OfAllButNull(maybe)}");
         foreach (var maybe in Of<Shape?>([null, new Circle(1), new Empty()])) Console.WriteLine(OfMaybeShape(maybe));
-        foreach (var maybe in Of<Color?>([null, Color.Red, Color.Black])) Console.WriteLine(OfMaybeColor(maybe));
+        foreach (var maybe in Of<Color?>([null, Color.Red, Color.Black])) Console.WriteLine($"{OfMaybeColor(maybe)} {OfAllColors(maybe)}");
         foreach (var yes in Of<bool>([true, false])) Console.WriteLine($"{yes switch { true => "yes", false => "no" }} {(byte)(yes ? 3 : 200) switch { 3 => "three", 200 => "two hundred", _ => "else" }}");
     }
 
@@ -262,4 +262,15 @@ static class Program
             default: return "a color";
         }
     }
+    // All but null is taken in front of the default.
+    static string OfAllButNull(int? maybe)
+    {
+        switch (maybe)
+        {
+            case 0: return "zero";
+            case { } n: return $"some {n}";
+            default: return "none";
+        }
+    }
+    static string OfAllColors(Color? maybe) => maybe switch { Color.Red => "red", { } color => $"some {color}", _ => "none" };
 }
