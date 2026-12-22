@@ -57,7 +57,7 @@ static class Program
     static void Shown()
     {
         var line = new Line(new Point(-1, 0.5f), new Point(int.MinValue, -0f), Kind.SecondOne, "n", true);
-        Console.WriteLine($"{line} {new Lone()} {Kind.First} {line.From} {line == line with { }} {line == line with { Name = "m" }}");
+        Console.WriteLine($"{line} {new Lone()} {Kind.First} {line.From} {line == line with { IsOn = line.IsOn }} {line == line with { Name = "m" }}");
         Console.WriteLine($"{new Point(1, float.NaN) == new Point(1, float.NaN)} {new Point(1, 0f) == new Point(1, -0f)}");
         Console.WriteLine($"{1e15} {1e16} {123456789012345680.0} {1e-4} {1e-5} {0.1f} {1e10f} {16777216f} {1.0} {100.0} {-0.0} {5e-324} {1.7976931348623157e308}");
         Console.WriteLine($"{'a' + 1} {(byte)'z'} {true} {(byte)7} {-5L}");

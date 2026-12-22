@@ -26,13 +26,13 @@ void *tcs_new_slowly(TcsHeap *heap, const TcsType *type, size_t size,
 
 TcsString *tcs_join(TcsHeap *heap, int32_t place, TcsString *const *pieces,
                     int32_t count) {
-  size_t whole = 0;
+  uint64_t whole = 0;
   for (int32_t i = 0; i < count; i++)
-    whole += (size_t)pieces[i]->count;
+    whole += (uint64_t)pieces[i]->count;
   heap->place = place;
   if (whole > INT32_MAX - 1)
     tcs_stop(heap, "a string of more than 2147483646 bytes");
-  TcsString *joined = tcs_string_space(heap, whole);
+  TcsString *joined = tcs_string_space(heap, (size_t)whole);
   char *to = joined->bytes;
   for (int32_t i = 0; i < count; i++) {
     memcpy(to, pieces[i]->bytes, (size_t)pieces[i]->count);
