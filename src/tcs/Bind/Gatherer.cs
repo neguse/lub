@@ -479,8 +479,15 @@ class Gatherer
     static Static StaticOf(Entry entry)
     {
         if (entry.Draft is not { } draft) throw new Exception($"nobody has written {entry.Name}");
-        return new Static { Name = draft.Name, Type = draft.Type, IsReadonly = draft.IsReadonly, Initial = entry.Functions[0].Number, Written = draft.Written, Reads = entry.Reads.Select(read => read.Number).OrderBy(number => number) };
+        return new Static { Name = draft.Name, Type = draft.Type, IsReadonly = draft.IsReadonly, Initial = entry.Functions[0].Number, Written = draft.Written, Reads = MadeFrom(entry) };
     }
+
+    // Only what stands behind its own `=`. What the objects in it read when they are made is not among them: a reload leaves objects as they are.
+    // Of a game that is nothing, as it is null until it starts.
+    static List<int> MadeFrom(Entry entry) =>
+        entry.Source is InitialSource
+            ? entry.Needs.Where(need => need.Entry.Source is InitialSource).Select(need => need.Entry.Number).OrderBy(number => number)
+            : [];
 
     static Home? HomeOf(Piece? piece) =>
         piece is { } source && source.Written is { } written && source.Reading is { } reading ? new Home(written.Home.File, written.Home.Start + reading.Shift) : null;

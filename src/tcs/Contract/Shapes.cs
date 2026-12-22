@@ -50,7 +50,7 @@ record struct Local(string Name, TypeId Type);
 
 // Initial is the function that gives the initial value. Written and Reads are for a reload, which gives a static its initial value again when
 // the text behind the `=` is another one, or when a static among Reads got its own again. Written is that text without spaces and comments,
-// and the values of the consts in it. Reads are the statics that the initial value reads.
+// and the values of the consts in it. Reads are the statics in that text, and not those that a function or an object in it reads.
 class Static
 {
     public required string Name;
