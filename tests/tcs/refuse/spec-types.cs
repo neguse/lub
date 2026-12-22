@@ -27,7 +27,7 @@ class Player { unsafe delegate*<int, void> hit = null; } //! unsafe //! delegate
 //---- a pointer to a function of C
 class Player { unsafe delegate* unmanaged[Cdecl]<int, void> hit = null; } //! unsafe //! delegate
 //---- a type for functions
-delegate int Step(int x); //! types
+delegate int Step(int x); //! delegate
 //---- a function in a field
 class Player { Func<int, int>? step = null; } //! Func
 //---- a function in a local
@@ -59,7 +59,7 @@ readonly struct Cell { } //! readonly //! record struct
 ref struct Cell { } //! ref //! record struct
 //---- a ref struct with an interface
 interface IActor { void Step(); }
-ref struct Bat : IActor { public void Step() { } } //! ref //! record struct
+ref struct Bat : IActor { public void Step() { } } //! ref //! record struct //! interface
 //---- a record that is an object
 record Cell(int X, int Y); //! record struct
 //---- a record that says that it is an object
@@ -168,7 +168,7 @@ interface IActor { static abstract int Count(); } //! no word
 //---- static members of an interface
 interface IActor
 {
-    static int count = 0; //! no word //! assignment
+    static int count = 0; //! no word //! only methods
     static abstract IActor operator +(IActor a, IActor b); //! no word //! operator
 }
 //---- a property in an interface
@@ -266,7 +266,7 @@ class Bat : Actor { public override Bat Copy() => new Bat { }; } //! override
 static class Counting { static int Of<T>() where T : ICounted => T.Count(); } //! where
 interface ICounted { static abstract int Count(); } //! no word
 //---- static members that change with a type parameter
-interface IBox<in T> { static T First() => default; } //! in //! no word //! no body //! value
+interface IBox<in T> { static T First() => default; } //! in front
 //---- a method of an interface that is not public
 interface IActor { internal void Step(); } //! no word
 class Bat : IActor { public void Step() { } }
@@ -281,33 +281,33 @@ class Player
 //---- pointers
 class Memory
 {
-    static unsafe void Read(int* a, void* b, byte* c, Box<int>* d, nint e) //! unsafe //! name
+    static unsafe void Read(int* a, void* b, byte* c, Box<int>* d, nint e) //! unsafe //! name of a parameter
     {
         b = a;
         a = null;
-        a = (int*)b;
-        c = (byte*)a;
-        a = (int*)e;
-        e = (nint)a;
-        a[1] = *a + a[0];
+        a = (int*)b; //! value
+        c = (byte*)a; //! value
+        a = (int*)e; //! value
+        e = (nint)a; //! cast
+        a[1] = *a + a[0]; //! value
         a = a + 1;
-        if (a is null) return;
-        fixed (int* at = &size) { }
-        System.Span<int> parts = stackalloc int[3];
-        int* more = stackalloc int[3];
-        fixed (int* at = parts) { }
-        fixed (char* at = "bat") { }
-        Look(stackalloc int[3]);
-        delegate*<int, void> call = &Hit;
-        delegate* managed<int, void> other = call;
+        if (a is null) return; //! == null
+        fixed (int* at = &size) { } //! fixed
+        System.Span<int> parts = stackalloc int[3]; //! one word //! stackalloc
+        int* more = stackalloc int[3]; //! name of the variable
+        fixed (int* at = parts) { } //! fixed
+        fixed (char* at = "bat") { } //! fixed
+        Look(stackalloc int[3]); //! stackalloc
+        delegate*<int, void> call = &Hit; //! delegate
+        delegate* managed<int, void> other = call; //! delegate
         call(3);
         head.Parts[a[0]] = 3;
     }
 
     static int size = 3;
-    static Head head;
+    static Head head; //! initial value
     static void Hit(int x) { }
-    static void Look(System.Span<int> parts) { }
+    static void Look(System.Span<int> parts) { } //! one word
 }
 struct Box<T> { public T Item; } //! record struct
 unsafe struct Head { public fixed int Parts[3]; } //! unsafe //! record struct
@@ -328,15 +328,38 @@ struct Cell //! record struct
 struct Three { int first; } //! record struct
 static class Threes
 {
-    static int Last(Three three) => three[2]; //! Three
+    static int Last(Three three) => three[2];
     static System.Span<int> All(ref Three three) => three; //! one word //! ref
 }
 //---- static members of an interface with everything
 interface ICounted
 {
-    const int Most = 3; //! no word
-    static ICounted() { } //! no word
+    const int Most = 3; //! no word //! only methods
+    static ICounted() { } //! no word //! name of a method
     static void Main() { } //! no word //! no body
 }
 //---- a list that a method takes in pieces
 static class Bags { static int Count(params System.ReadOnlySpan<int> sizes) => 1; } //! params //! one word
+//---- pointers to functions, taken and handed on
+static class Hits
+{
+    static unsafe void Show(delegate*<object, void> hit) //! unsafe //! delegate
+    {
+        delegate*<string, void> narrow = hit; //! delegate
+        var taken = &Hit; //! value
+    }
+
+    static void Hit(object thing) { } //! object
+}
+//---- the last place of an array
+static class Bags { static int Last(int[] sizes) => sizes[^1]; } //! arrays //! ^
+//---- an array that is cast to a part of it
+static class Bags { static void Show(object[] things) { _ = (System.Span<string>)things; } } //! object //! cast
+//---- as many values as the caller likes, as in C
+class Printer
+{
+    void Print(__arglist) { Take(new System.ArgIterator(__arglist)); } //! __arglist //! one word //! __arglist
+    void Take(System.ArgIterator values) { } //! one word
+}
+//---- a method that says that it is safe
+static class Speaker { safe static extern void Beep(); } //! name

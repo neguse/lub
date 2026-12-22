@@ -5,7 +5,7 @@
 // other primitives and operators land on independently derived surfaces, and
 // invalid trees are rejected by the converter instead of passing silently.
 // Calls the C core (sdf_tree_convert / sdf_mesh_build) directly. The C# surface
-// (SdfNodeDesc trees) is covered by tests/cs and golden (19_sdf).
+// (Sdf trees) is covered by tests/cs and golden (19_sdf).
 #include "sdf.h"
 
 #include <math.h>
@@ -17,18 +17,19 @@ static int fail(const char *msg) {
   return 1;
 }
 
-static LubSdfNodeDesc node(int op, int a, int b, const float *p, int np) {
-  LubSdfNodeDesc n;
-  memset(&n, 0, sizeof(n));
-  n.op = op;
-  n.a = a;
-  n.b = b;
+static LubSdfNode node(LubMeshSdfOp op, int a, int b, const float *p, int np) {
+  // The numbers of the last nodes. The arrays of the callers may be gone when
+  // the tree is read
+  static float params[256][10];
+  static int next;
+  float *own = params[next++ % 256];
   for (int i = 0; i < np; ++i)
-    n.params[i] = p[i];
-  return n;
+    own[i] = p[i];
+  return (LubSdfNode){
+      .op = op, .a = a, .b = b, .params = own, .params_count = np};
 }
 
-static int build(const LubSdfNodeDesc *nodes, int count, int root, int n,
+static int build(const LubSdfNode *nodes, int count, int root, int n,
                  float skin_k, SdfMeshOut *out, char *err, size_t err_size) {
   SdfTree t;
   if (!sdf_tree_convert(nodes, count, root, &t, err, err_size))
@@ -47,7 +48,7 @@ typedef int (*VertCheck)(const float *p, float cell, const float *arg);
 
 // Meshes nodes (root 0) and runs check on every vertex; also returns the
 // vertex AABB so callers can compare extents.
-static int mesh_check(const LubSdfNodeDesc *nodes, int count, int n,
+static int mesh_check(const LubSdfNode *nodes, int count, int n,
                       VertCheck check, const float *arg, const char *what,
                       float vmn[3], float vmx[3]) {
   char err[256];
@@ -224,7 +225,7 @@ static int chk_xor(const float *p, float cell, const float *a) {
 
 static int expect_reject(int op, const float *p, int np, const char *what) {
   char err[256];
-  LubSdfNodeDesc nodes[] = {node(op, -1, -1, p, np)};
+  LubSdfNode nodes[] = {node(op, -1, -1, p, np)};
   SdfTree t;
   if (sdf_tree_convert(nodes, 1, 0, &t, err, sizeof(err))) {
     sdf_tree_free(&t);
@@ -238,7 +239,7 @@ static int test_more_ops(void) {
   // round_box
   {
     float p[] = {0.5f, 0.3f, 0.4f, 0.1f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_ROUND_BOX, -1, -1, p, 4)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_ROUND_BOX, -1, -1, p, 4)};
     if (mesh_check(nd, 1, 48, chk_round_box, p, "round_box", mn, mx))
       return 1;
     float lo[] = {-0.5f, -0.3f, -0.4f}, hi[] = {0.5f, 0.3f, 0.4f};
@@ -248,7 +249,7 @@ static int test_more_ops(void) {
   // box_frame: only the 12 edges remain, the faces are open
   {
     float p[] = {0.5f, 0.4f, 0.3f, 0.05f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_BOX_FRAME, -1, -1, p, 4)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_BOX_FRAME, -1, -1, p, 4)};
     if (mesh_check(nd, 1, 64, NULL, NULL, "box_frame", mn, mx))
       return 1;
     float lo[] = {-0.5f, -0.4f, -0.3f}, hi[] = {0.5f, 0.4f, 0.3f};
@@ -271,7 +272,7 @@ static int test_more_ops(void) {
   // ellipsoid
   {
     float p[] = {0.6f, 0.3f, 0.4f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_ELLIPSOID, -1, -1, p, 3)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_ELLIPSOID, -1, -1, p, 3)};
     if (mesh_check(nd, 1, 64, chk_ellipsoid, p, "ellipsoid", mn, mx))
       return 1;
     float lo[] = {-0.6f, -0.3f, -0.4f}, hi[] = {0.6f, 0.3f, 0.4f};
@@ -281,15 +282,14 @@ static int test_more_ops(void) {
   // capped_cylinder and capped_cone along x: flat caps at both ends
   {
     float pc[] = {-0.5f, 0, 0, 0.5f, 0, 0, 0.25f};
-    LubSdfNodeDesc nd[] = {
-        node(LUB_MESH_SDF_OP_CAPPED_CYLINDER, -1, -1, pc, 7)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_CAPPED_CYLINDER, -1, -1, pc, 7)};
     if (mesh_check(nd, 1, 48, NULL, NULL, "capped_cylinder", mn, mx))
       return 1;
     float lo[] = {-0.5f, -0.25f, -0.25f}, hi[] = {0.5f, 0.25f, 0.25f};
     if (!near_ext(mn, mx, lo, hi, 0.03f))
       return fail("capped_cylinder extents");
     float pk[] = {-0.5f, 0, 0, 0.5f, 0, 0, 0.3f, 0.1f};
-    LubSdfNodeDesc nk[] = {node(LUB_MESH_SDF_OP_CAPPED_CONE, -1, -1, pk, 8)};
+    LubSdfNode nk[] = {node(LUB_MESH_SDF_OP_CAPPED_CONE, -1, -1, pk, 8)};
     if (mesh_check(nk, 1, 48, NULL, NULL, "capped_cone", mn, mx))
       return 1;
     float klo[] = {-0.5f, -0.3f, -0.3f}, khi[] = {0.5f, 0.3f, 0.3f};
@@ -299,8 +299,7 @@ static int test_more_ops(void) {
   // rounded_cylinder
   {
     float p[] = {0.4f, 0.3f, 0.1f};
-    LubSdfNodeDesc nd[] = {
-        node(LUB_MESH_SDF_OP_ROUNDED_CYLINDER, -1, -1, p, 3)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_ROUNDED_CYLINDER, -1, -1, p, 3)};
     if (mesh_check(nd, 1, 48, chk_rounded_cyl, p, "rounded_cylinder", mn, mx))
       return 1;
     float lo[] = {-0.4f, -0.3f, -0.4f}, hi[] = {0.4f, 0.3f, 0.4f};
@@ -310,7 +309,7 @@ static int test_more_ops(void) {
   // capped_torus: arc of +-1 rad around +y
   {
     float p[] = {1.0f, 0.5f, 0.1f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_CAPPED_TORUS, -1, -1, p, 3)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_CAPPED_TORUS, -1, -1, p, 3)};
     if (mesh_check(nd, 1, 64, chk_capped_torus, p, "capped_torus", mn, mx))
       return 1;
     if (mn[1] < 0.5f * cosf(1.0f) - 0.1f - 0.03f)
@@ -319,7 +318,7 @@ static int test_more_ops(void) {
   // capped_torus: the grid covers only the arc, not the whole circle
   {
     float p[] = {0.5f, 0.5f, 0.05f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_CAPPED_TORUS, -1, -1, p, 3)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_CAPPED_TORUS, -1, -1, p, 3)};
     char err[256];
     SdfMeshOut m;
     if (!build(nd, 1, 0, 64, 0, &m, err, sizeof(err))) {
@@ -335,7 +334,7 @@ static int test_more_ops(void) {
   // link: ring of radius 0.3 stretched by 0.2 along y
   {
     float p[] = {0.2f, 0.3f, 0.08f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_LINK, -1, -1, p, 3)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_LINK, -1, -1, p, 3)};
     if (mesh_check(nd, 1, 48, NULL, NULL, "link", mn, mx))
       return 1;
     float lo[] = {-0.38f, -0.58f, -0.08f}, hi[] = {0.38f, 0.58f, 0.08f};
@@ -345,7 +344,7 @@ static int test_more_ops(void) {
   // hex_prism: flat top at y = h, corners at x = h / cos 30
   {
     float p[] = {0.4f, 0.2f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_HEX_PRISM, -1, -1, p, 2)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_HEX_PRISM, -1, -1, p, 2)};
     if (mesh_check(nd, 1, 48, NULL, NULL, "hex_prism", mn, mx))
       return 1;
     float lo[] = {-0.4619f, -0.4f, -0.2f}, hi[] = {0.4619f, 0.4f, 0.2f};
@@ -355,7 +354,7 @@ static int test_more_ops(void) {
   // tri_prism: base at y = -h/2, apex at y = h
   {
     float p[] = {0.6f, 0.2f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_TRI_PRISM, -1, -1, p, 2)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_TRI_PRISM, -1, -1, p, 2)};
     if (mesh_check(nd, 1, 48, NULL, NULL, "tri_prism", mn, mx))
       return 1;
     float lo[] = {-0.5196f, -0.3f, -0.2f}, hi[] = {0.5196f, 0.6f, 0.2f};
@@ -365,7 +364,7 @@ static int test_more_ops(void) {
   // octahedron
   {
     float p[] = {0.5f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_OCTAHEDRON, -1, -1, p, 1)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_OCTAHEDRON, -1, -1, p, 1)};
     if (mesh_check(nd, 1, 48, chk_octahedron, p, "octahedron", mn, mx))
       return 1;
     float lo[] = {-0.5f, -0.5f, -0.5f}, hi[] = {0.5f, 0.5f, 0.5f};
@@ -375,7 +374,7 @@ static int test_more_ops(void) {
   // pyramid
   {
     float p[] = {0.4f, 0.7f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_PYRAMID, -1, -1, p, 2)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_PYRAMID, -1, -1, p, 2)};
     if (mesh_check(nd, 1, 48, chk_pyramid, p, "pyramid", mn, mx))
       return 1;
     float lo[] = {-0.4f, 0, -0.4f}, hi[] = {0.4f, 0.7f, 0.4f};
@@ -385,7 +384,7 @@ static int test_more_ops(void) {
   // cut_sphere
   {
     float p[] = {0.5f, -0.2f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_CUT_SPHERE, -1, -1, p, 2)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_CUT_SPHERE, -1, -1, p, 2)};
     if (mesh_check(nd, 1, 48, chk_cut_sphere, p, "cut_sphere", mn, mx))
       return 1;
     float lo[] = {-0.5f, -0.2f, -0.5f}, hi[] = {0.5f, 0.5f, 0.5f};
@@ -395,14 +394,14 @@ static int test_more_ops(void) {
   // solid_angle
   {
     float p[] = {0.6f, 0.6f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_SOLID_ANGLE, -1, -1, p, 2)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_SOLID_ANGLE, -1, -1, p, 2)};
     if (mesh_check(nd, 1, 64, chk_solid_angle, p, "solid_angle", mn, mx))
       return 1;
   }
   // rhombus: half-diagonals 0.5 (x) and 0.3 (z), rounded 0.05, h 0.1
   {
     float p[] = {0.5f, 0.3f, 0.1f, 0.05f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_RHOMBUS, -1, -1, p, 4)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_RHOMBUS, -1, -1, p, 4)};
     if (mesh_check(nd, 1, 64, NULL, NULL, "rhombus", mn, mx))
       return 1;
     // the rounded tips pull in from the sharp ones by about r / sin(half angle)
@@ -412,7 +411,7 @@ static int test_more_ops(void) {
   // vesica: pointed ends at x = +-0.5, widest 0.2 at the middle
   {
     float p[] = {-0.5f, 0, 0, 0.5f, 0, 0, 0.2f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_VESICA, -1, -1, p, 7)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_VESICA, -1, -1, p, 7)};
     if (mesh_check(nd, 1, 64, NULL, NULL, "vesica", mn, mx))
       return 1;
     float lo[] = {-0.5f, -0.2f, -0.2f}, hi[] = {0.5f, 0.2f, 0.2f};
@@ -425,9 +424,9 @@ static int test_more_ops(void) {
     float pr[] = {0.2f}, pm[] = {0, 0.4f, 0.3f};
     for (int axis = 0; axis < 2; ++axis) {
       int op = axis == 0 ? LUB_MESH_SDF_OP_MIRROR_Y : LUB_MESH_SDF_OP_MIRROR_Z;
-      LubSdfNodeDesc nd[] = {node(op, 1, -1, NULL, 0),
-                             node(LUB_MESH_SDF_OP_MOVE, 2, -1, pm, 3),
-                             node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
+      LubSdfNode nd[] = {node(op, 1, -1, NULL, 0),
+                         node(LUB_MESH_SDF_OP_MOVE, 2, -1, pm, 3),
+                         node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
       if (mesh_check(nd, 3, 48, NULL, NULL, "mirror_y/z", mn, mx))
         return 1;
       int i = axis == 0 ? 1 : 2;
@@ -438,8 +437,8 @@ static int test_more_ops(void) {
   // elongate: sphere stretched along x becomes a capsule
   {
     float pe[] = {0.3f, 0, 0}, pr[] = {0.25f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_ELONGATE, 1, -1, pe, 3),
-                           node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_ELONGATE, 1, -1, pe, 3),
+                       node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
     float arg[] = {0.3f, 0.25f};
     if (mesh_check(nd, 2, 48, chk_elongate, arg, "elongate", mn, mx))
       return 1;
@@ -448,8 +447,8 @@ static int test_more_ops(void) {
   {
     float k = 1.5707963f;
     float pt[] = {k}, pb[] = {0.4f, 0.5f, 0.1f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_TWIST, 1, -1, pt, 1),
-                           node(LUB_MESH_SDF_OP_BOX, -1, -1, pb, 3)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_TWIST, 1, -1, pt, 1),
+                       node(LUB_MESH_SDF_OP_BOX, -1, -1, pb, 3)};
     float arg[] = {k, 0.4f, 0.5f, 0.1f};
     if (mesh_check(nd, 2, 48, chk_twist, arg, "twist", mn, mx))
       return 1;
@@ -457,8 +456,8 @@ static int test_more_ops(void) {
   // bend: a bar bent upward stays connected and leaves the x axis
   {
     float pk[] = {1.2f}, pb[] = {0.6f, 0.08f, 0.08f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_BEND, 1, -1, pk, 1),
-                           node(LUB_MESH_SDF_OP_BOX, -1, -1, pb, 3)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_BEND, 1, -1, pk, 1),
+                       node(LUB_MESH_SDF_OP_BOX, -1, -1, pb, 3)};
     if (mesh_check(nd, 2, 48, NULL, NULL, "bend", mn, mx))
       return 1;
     if (mx[1] < 0.15f || mx[0] > 0.6f)
@@ -468,11 +467,11 @@ static int test_more_ops(void) {
   // grid, so copies past the count would show)
   {
     float pp[] = {0.3f, 0, 0, 2, 0, 0}, pr[] = {0.1f}, pm[] = {1.6f, 0, 0};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_UNION, 1, 3, NULL, 0),
-                           node(LUB_MESH_SDF_OP_REPEAT, 2, -1, pp, 6),
-                           node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1),
-                           node(LUB_MESH_SDF_OP_MOVE, 4, -1, pm, 3),
-                           node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_UNION, 1, 3, NULL, 0),
+                       node(LUB_MESH_SDF_OP_REPEAT, 2, -1, pp, 6),
+                       node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1),
+                       node(LUB_MESH_SDF_OP_MOVE, 4, -1, pm, 3),
+                       node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
     float arg[] = {0.3f, 2, 0.1f};
     if (mesh_check(nd, 5, 128, chk_repeat, arg, "repeat", mn, mx))
       return 1;
@@ -482,9 +481,9 @@ static int test_more_ops(void) {
   // round of a box, keeping the child's paint
   {
     float pr[] = {0.1f}, pc[] = {1, 0, 0, 0, 0.8f}, pb[] = {0.3f, 0.2f, 0.25f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_ROUND, 1, -1, pr, 1),
-                           node(LUB_MESH_SDF_OP_PAINT, 2, -1, pc, 5),
-                           node(LUB_MESH_SDF_OP_BOX, -1, -1, pb, 3)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_ROUND, 1, -1, pr, 1),
+                       node(LUB_MESH_SDF_OP_PAINT, 2, -1, pc, 5),
+                       node(LUB_MESH_SDF_OP_BOX, -1, -1, pb, 3)};
     float arg[] = {0.3f, 0.2f, 0.25f, 0.1f};
     if (mesh_check(nd, 3, 48, chk_round_op, arg, "round", mn, mx))
       return 1;
@@ -500,8 +499,8 @@ static int test_more_ops(void) {
   // onion: a sphere becomes a shell with an inner and an outer surface
   {
     float pt[] = {0.05f}, pr[] = {0.4f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_ONION, 1, -1, pt, 1),
-                           node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_ONION, 1, -1, pt, 1),
+                       node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
     float arg[] = {0.4f, 0.05f};
     if (mesh_check(nd, 2, 64, chk_onion, arg, "onion", mn, mx))
       return 1;
@@ -522,11 +521,11 @@ static int test_more_ops(void) {
   {
     float pk[] = {0.1f}, pr[] = {0.4f}, pl[] = {-0.2f, 0, 0},
           pm[] = {0.2f, 0, 0};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_SMAX, 1, 3, pk, 1),
-                           node(LUB_MESH_SDF_OP_MOVE, 2, -1, pl, 3),
-                           node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1),
-                           node(LUB_MESH_SDF_OP_MOVE, 4, -1, pm, 3),
-                           node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_SMAX, 1, 3, pk, 1),
+                       node(LUB_MESH_SDF_OP_MOVE, 2, -1, pl, 3),
+                       node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1),
+                       node(LUB_MESH_SDF_OP_MOVE, 4, -1, pm, 3),
+                       node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
     float arg[] = {-0.2f, 0.4f, 0.2f, 0.4f};
     if (mesh_check(nd, 5, 48, chk_smax, arg, "smax", mn, mx))
       return 1;
@@ -554,9 +553,9 @@ static int test_more_ops(void) {
   // a bone under the new point transforms still binds every vertex
   {
     float pp[] = {0.3f, 0, 0, 1, 0, 0}, pb[] = {0, 0, 0}, pr[] = {0.1f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_REPEAT, 1, -1, pp, 6),
-                           node(LUB_MESH_SDF_OP_BONE, 2, -1, pb, 3),
-                           node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_REPEAT, 1, -1, pp, 6),
+                       node(LUB_MESH_SDF_OP_BONE, 2, -1, pb, 3),
+                       node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
     nd[1].name.ptr = "ball";
     nd[1].name.len = 4;
     if (mesh_check(nd, 3, 32, NULL, NULL, "bone under repeat", mn, mx))
@@ -584,10 +583,10 @@ static int test_more_ops(void) {
       return 1;
     char err[256];
     float t0[] = {0}, sr[] = {0.2f}, rp[] = {-0.1f, 0, 0, 1, 0, 0};
-    LubSdfNodeDesc on[] = {node(LUB_MESH_SDF_OP_ONION, 1, -1, t0, 1),
-                           node(LUB_MESH_SDF_OP_SPHERE, -1, -1, sr, 1)};
-    LubSdfNodeDesc re[] = {node(LUB_MESH_SDF_OP_REPEAT, 1, -1, rp, 6),
-                           node(LUB_MESH_SDF_OP_SPHERE, -1, -1, sr, 1)};
+    LubSdfNode on[] = {node(LUB_MESH_SDF_OP_ONION, 1, -1, t0, 1),
+                       node(LUB_MESH_SDF_OP_SPHERE, -1, -1, sr, 1)};
+    LubSdfNode re[] = {node(LUB_MESH_SDF_OP_REPEAT, 1, -1, rp, 6),
+                       node(LUB_MESH_SDF_OP_SPHERE, -1, -1, sr, 1)};
     SdfTree t;
     if (sdf_tree_convert(on, 2, 0, &t, err, sizeof(err)))
       return fail("onion t = 0 accepted");
@@ -664,9 +663,9 @@ static int test_shader_ops(void) {
   // polar_repeat: 6 spheres around y
   {
     float pn[] = {6}, pm[] = {0.5f, 0, 0}, pr[] = {0.12f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_POLAR_REPEAT, 1, -1, pn, 1),
-                           node(LUB_MESH_SDF_OP_MOVE, 2, -1, pm, 3),
-                           node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_POLAR_REPEAT, 1, -1, pn, 1),
+                       node(LUB_MESH_SDF_OP_MOVE, 2, -1, pm, 3),
+                       node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
     float arg[] = {6, 0.5f, 0.12f};
     if (mesh_check(nd, 3, 64, chk_polar, arg, "polar_repeat", mn, mx))
       return 1;
@@ -677,8 +676,8 @@ static int test_shader_ops(void) {
   // revolve: a circle at x = 0.45 spun about y is a torus
   {
     float po[] = {0.45f}, pr[] = {0.15f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_REVOLVE, 1, -1, po, 1),
-                           node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_REVOLVE, 1, -1, po, 1),
+                       node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
     float arg[] = {0.45f, 0.15f};
     if (mesh_check(nd, 2, 64, chk_revolve, arg, "revolve", mn, mx))
       return 1;
@@ -689,8 +688,8 @@ static int test_shader_ops(void) {
   // extrude: a circle in xy pushed along z is a cylinder
   {
     float ph[] = {0.4f}, pr[] = {0.3f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_EXTRUDE, 1, -1, ph, 1),
-                           node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_EXTRUDE, 1, -1, ph, 1),
+                       node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
     float arg[] = {0.3f, 0.4f};
     if (mesh_check(nd, 2, 64, chk_extrude, arg, "extrude", mn, mx))
       return 1;
@@ -715,8 +714,8 @@ static int test_shader_ops(void) {
   // same parameters give the same mesh
   {
     float pd[] = {0.12f, 4, 3, 7}, pr[] = {0.5f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_DISPLACE, 1, -1, pd, 4),
-                           node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_DISPLACE, 1, -1, pd, 4),
+                       node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
     float arg[] = {0.5f, 0.12f};
     if (mesh_check(nd, 2, 64, chk_displace, arg, "displace", mn, mx))
       return 1;
@@ -748,11 +747,11 @@ static int test_shader_ops(void) {
                  LUB_MESH_SDF_OP_INTERSECT_CHAMFER};
     float sign[] = {-1, 1};
     for (int i = 0; i < 2; ++i) {
-      LubSdfNodeDesc nd[] = {node(ops[i], 1, 3, r, 1),
-                             node(LUB_MESH_SDF_OP_MOVE, 2, -1, pa, 3),
-                             node(LUB_MESH_SDF_OP_BOX, -1, -1, sa, 3),
-                             node(LUB_MESH_SDF_OP_MOVE, 4, -1, pb, 3),
-                             node(LUB_MESH_SDF_OP_BOX, -1, -1, sb, 3)};
+      LubSdfNode nd[] = {node(ops[i], 1, 3, r, 1),
+                         node(LUB_MESH_SDF_OP_MOVE, 2, -1, pa, 3),
+                         node(LUB_MESH_SDF_OP_BOX, -1, -1, sa, 3),
+                         node(LUB_MESH_SDF_OP_MOVE, 4, -1, pb, 3),
+                         node(LUB_MESH_SDF_OP_BOX, -1, -1, sb, 3)};
       float arg[] = {0.15f, sign[i]};
       if (mesh_check(nd, 5, 64, chk_chamfer, arg, "chamfer", mn, mx))
         return 1;
@@ -771,9 +770,9 @@ static int test_shader_ops(void) {
     }
     // subtract_chamfer: a box with a box cut out; the cut edge is bevelled
     float ca[] = {0.5f, 0.3f, 0.3f}, cb[] = {0.2f, 0.5f, 0.5f};
-    LubSdfNodeDesc sd[] = {node(LUB_MESH_SDF_OP_SUBTRACT_CHAMFER, 1, 2, r, 1),
-                           node(LUB_MESH_SDF_OP_BOX, -1, -1, ca, 3),
-                           node(LUB_MESH_SDF_OP_BOX, -1, -1, cb, 3)};
+    LubSdfNode sd[] = {node(LUB_MESH_SDF_OP_SUBTRACT_CHAMFER, 1, 2, r, 1),
+                       node(LUB_MESH_SDF_OP_BOX, -1, -1, ca, 3),
+                       node(LUB_MESH_SDF_OP_BOX, -1, -1, cb, 3)};
     char err[256];
     SdfMeshOut m;
     if (!build(sd, 3, 0, 64, 0, &m, err, sizeof(err)))
@@ -797,11 +796,11 @@ static int test_shader_ops(void) {
     float pr[] = {0.2f, 3};
     float pa[] = {0, -0.25f, 0}, sa[] = {0.5f, 0.25f, 0.3f};
     float pb[] = {0.25f, 0, 0}, sb[] = {0.25f, 0.5f, 0.3f};
-    LubSdfNodeDesc nd[] = {node(LUB_MESH_SDF_OP_UNION_STAIRS, 1, 3, pr, 2),
-                           node(LUB_MESH_SDF_OP_MOVE, 2, -1, pa, 3),
-                           node(LUB_MESH_SDF_OP_BOX, -1, -1, sa, 3),
-                           node(LUB_MESH_SDF_OP_MOVE, 4, -1, pb, 3),
-                           node(LUB_MESH_SDF_OP_BOX, -1, -1, sb, 3)};
+    LubSdfNode nd[] = {node(LUB_MESH_SDF_OP_UNION_STAIRS, 1, 3, pr, 2),
+                       node(LUB_MESH_SDF_OP_MOVE, 2, -1, pa, 3),
+                       node(LUB_MESH_SDF_OP_BOX, -1, -1, sa, 3),
+                       node(LUB_MESH_SDF_OP_MOVE, 4, -1, pb, 3),
+                       node(LUB_MESH_SDF_OP_BOX, -1, -1, sb, 3)};
     float arg[] = {0.2f};
     if (mesh_check(nd, 5, 64, chk_stairs, arg, "union_stairs", mn, mx))
       return 1;
@@ -815,10 +814,10 @@ static int test_shader_ops(void) {
                  LUB_MESH_SDF_OP_ENGRAVE, LUB_MESH_SDF_OP_PIPE};
     int np[] = {2, 2, 1, 1};
     for (int i = 0; i < 4; ++i) {
-      LubSdfNodeDesc nd[] = {node(ops[i], 1, 2, g, np[i]),
-                             node(LUB_MESH_SDF_OP_BOX, -1, -1, sbx, 3),
-                             node(LUB_MESH_SDF_OP_MOVE, 3, -1, mv, 3),
-                             node(LUB_MESH_SDF_OP_SPHERE, -1, -1, ssp, 1)};
+      LubSdfNode nd[] = {node(ops[i], 1, 2, g, np[i]),
+                         node(LUB_MESH_SDF_OP_BOX, -1, -1, sbx, 3),
+                         node(LUB_MESH_SDF_OP_MOVE, 3, -1, mv, 3),
+                         node(LUB_MESH_SDF_OP_SPHERE, -1, -1, ssp, 1)};
       char err[256];
       SdfMeshOut m;
       if (!build(nd, 4, 0, 64, 0, &m, err, sizeof(err)))
@@ -867,16 +866,16 @@ static int test_shader_ops(void) {
     char err[256];
     SdfTree t;
     float sr[] = {0.2f}, z[] = {0}, d[] = {0.1f, 0, 2, 0}, st[] = {0.1f, 0};
-    LubSdfNodeDesc pr[] = {node(LUB_MESH_SDF_OP_POLAR_REPEAT, 1, -1, z, 1),
-                           node(LUB_MESH_SDF_OP_SPHERE, -1, -1, sr, 1)};
-    LubSdfNodeDesc ex[] = {node(LUB_MESH_SDF_OP_EXTRUDE, 1, -1, z, 1),
-                           node(LUB_MESH_SDF_OP_SPHERE, -1, -1, sr, 1)};
-    LubSdfNodeDesc dp[] = {node(LUB_MESH_SDF_OP_DISPLACE, 1, -1, d, 4),
-                           node(LUB_MESH_SDF_OP_SPHERE, -1, -1, sr, 1)};
-    LubSdfNodeDesc us[] = {node(LUB_MESH_SDF_OP_UNION_STAIRS, 1, 1, st, 2),
-                           node(LUB_MESH_SDF_OP_SPHERE, -1, -1, sr, 1)};
-    LubSdfNodeDesc ch[] = {node(LUB_MESH_SDF_OP_UNION_CHAMFER, 1, 1, z, 1),
-                           node(LUB_MESH_SDF_OP_SPHERE, -1, -1, sr, 1)};
+    LubSdfNode pr[] = {node(LUB_MESH_SDF_OP_POLAR_REPEAT, 1, -1, z, 1),
+                       node(LUB_MESH_SDF_OP_SPHERE, -1, -1, sr, 1)};
+    LubSdfNode ex[] = {node(LUB_MESH_SDF_OP_EXTRUDE, 1, -1, z, 1),
+                       node(LUB_MESH_SDF_OP_SPHERE, -1, -1, sr, 1)};
+    LubSdfNode dp[] = {node(LUB_MESH_SDF_OP_DISPLACE, 1, -1, d, 4),
+                       node(LUB_MESH_SDF_OP_SPHERE, -1, -1, sr, 1)};
+    LubSdfNode us[] = {node(LUB_MESH_SDF_OP_UNION_STAIRS, 1, 1, st, 2),
+                       node(LUB_MESH_SDF_OP_SPHERE, -1, -1, sr, 1)};
+    LubSdfNode ch[] = {node(LUB_MESH_SDF_OP_UNION_CHAMFER, 1, 1, z, 1),
+                       node(LUB_MESH_SDF_OP_SPHERE, -1, -1, sr, 1)};
     if (sdf_tree_convert(pr, 2, 0, &t, err, sizeof(err)))
       return fail("polar_repeat n = 0 accepted");
     if (sdf_tree_convert(ex, 2, 0, &t, err, sizeof(err)))
@@ -897,7 +896,7 @@ int main(void) {
   // sphere: analytic checks
   {
     float p[] = {r};
-    LubSdfNodeDesc nodes[] = {node(LUB_MESH_SDF_OP_SPHERE, -1, -1, p, 1)};
+    LubSdfNode nodes[] = {node(LUB_MESH_SDF_OP_SPHERE, -1, -1, p, 1)};
     SdfMeshOut m;
     if (!build(nodes, 1, 0, 32, 0, &m, err, sizeof(err)))
       return fail(err);
@@ -944,7 +943,7 @@ int main(void) {
     for (int c = 0; c < 3; ++c) {
       float ra = radii[c][0], rb = radii[c][1];
       float p[] = {ax, ay, 0, bx, by, 0, ra, rb};
-      LubSdfNodeDesc nodes[] = {node(LUB_MESH_SDF_OP_ROUND_CONE, -1, -1, p, 8)};
+      LubSdfNode nodes[] = {node(LUB_MESH_SDF_OP_ROUND_CONE, -1, -1, p, 8)};
       SdfMeshOut m;
       if (!build(nodes, 1, 0, 48, 0, &m, err, sizeof(err)))
         return fail(err);
@@ -975,7 +974,7 @@ int main(void) {
     }
     // one sphere containing the other: the hull is the larger sphere
     float pin[] = {0, 0, 0, 0.1f, 0, 0, 0.5f, 0.2f};
-    LubSdfNodeDesc inner[] = {node(LUB_MESH_SDF_OP_ROUND_CONE, -1, -1, pin, 8)};
+    LubSdfNode inner[] = {node(LUB_MESH_SDF_OP_ROUND_CONE, -1, -1, pin, 8)};
     SdfMeshOut m;
     if (!build(inner, 1, 0, 32, 0, &m, err, sizeof(err)))
       return fail(err);
@@ -987,7 +986,7 @@ int main(void) {
     }
     sdf_mesh_out_free(&m);
     float pneg[] = {0, 0, 0, 1, 0, 0, -0.1f, 0.2f};
-    LubSdfNodeDesc bad[] = {node(LUB_MESH_SDF_OP_ROUND_CONE, -1, -1, pneg, 8)};
+    LubSdfNode bad[] = {node(LUB_MESH_SDF_OP_ROUND_CONE, -1, -1, pneg, 8)};
     SdfTree t;
     if (sdf_tree_convert(bad, 1, 0, &t, err, sizeof(err)))
       return fail("negative round cone radius accepted");
@@ -1000,7 +999,7 @@ int main(void) {
     float prot[] = {0, 0, s2, s2};
     float pbox[] = {0.5f, 0.2f, 0.2f};
     float pcap[] = {0.3f, 0, 0, 0.9f, 0.5f, 0, 0.15f};
-    LubSdfNodeDesc nodes[] = {
+    LubSdfNode nodes[] = {
         node(LUB_MESH_SDF_OP_SMIN, 1, 4, pk, 1),        // 0
         node(LUB_MESH_SDF_OP_MOVE, 2, -1, pmove, 3),    // 1
         node(LUB_MESH_SDF_OP_ROTATE, 3, -1, prot, 4),   // 2
@@ -1031,8 +1030,8 @@ int main(void) {
   {
     float ps[] = {2.0f};
     float pr[] = {0.25f};
-    LubSdfNodeDesc nodes[] = {node(LUB_MESH_SDF_OP_SCALE, 1, -1, ps, 1),
-                              node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
+    LubSdfNode nodes[] = {node(LUB_MESH_SDF_OP_SCALE, 1, -1, ps, 1),
+                          node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
     SdfMeshOut m;
     if (!build(nodes, 2, 0, 24, 0, &m, err, sizeof(err)))
       return fail(err);
@@ -1048,7 +1047,7 @@ int main(void) {
     float pbig[] = {0.5f};
     float pmove[] = {0, 0, -0.5f};
     float psmall[] = {0.15f};
-    LubSdfNodeDesc nodes[] = {
+    LubSdfNode nodes[] = {
         node(LUB_MESH_SDF_OP_SSUB, 1, 3, pk, 1),         // 0
         node(LUB_MESH_SDF_OP_PAINT, 2, -1, pred, 5),     // 1
         node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pbig, 1),   // 2
@@ -1083,7 +1082,7 @@ int main(void) {
     float pr_[] = {0.5f, 0, 0};
     float pmr[] = {0.5f, 0, 0};
     float ps[] = {0.3f};
-    LubSdfNodeDesc nodes[] = {
+    LubSdfNode nodes[] = {
         node(LUB_MESH_SDF_OP_UNION, 1, 4, NULL, 0),  // 0
         node(LUB_MESH_SDF_OP_BONE, 2, -1, pl, 3),    // 1
         node(LUB_MESH_SDF_OP_MOVE, 3, -1, pml, 3),   // 2
@@ -1124,7 +1123,7 @@ int main(void) {
     sdf_mesh_out_free(&m);
   }
   {
-    LubSdfNodeDesc nodes[66];
+    LubSdfNode nodes[66];
     char names[16][8];
     float radius[] = {0.12f};
     for (int i = 0; i < 16; ++i) {
@@ -1162,18 +1161,17 @@ int main(void) {
   {
     float pk[] = {0.1f};
     float pr[] = {1.0f};
-    LubSdfNodeDesc bad_op[] = {node(99, -1, -1, NULL, 0)};
+    LubSdfNode bad_op[] = {node(99, -1, -1, NULL, 0)};
     SdfTree t;
     if (sdf_tree_convert(bad_op, 1, 0, &t, err, sizeof(err)))
       return fail("unknown op did not error");
-    LubSdfNodeDesc missing_child[] = {
-        node(LUB_MESH_SDF_OP_SMIN, 1, -1, pk, 1),
-        node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
+    LubSdfNode missing_child[] = {node(LUB_MESH_SDF_OP_SMIN, 1, -1, pk, 1),
+                                  node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
     if (sdf_tree_convert(missing_child, 2, 0, &t, err, sizeof(err)))
       return fail("missing child did not error");
     float pzero[] = {0.0f};
-    LubSdfNodeDesc bad_k[] = {node(LUB_MESH_SDF_OP_SMIN, 1, 1, pzero, 1),
-                              node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
+    LubSdfNode bad_k[] = {node(LUB_MESH_SDF_OP_SMIN, 1, 1, pzero, 1),
+                          node(LUB_MESH_SDF_OP_SPHERE, -1, -1, pr, 1)};
     if (sdf_tree_convert(bad_k, 2, 0, &t, err, sizeof(err)))
       return fail("k <= 0 did not error");
   }

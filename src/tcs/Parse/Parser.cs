@@ -11,6 +11,7 @@ static class Parser
         var lexed = Braces.Mend(Lexer.Read(source.Text));
         var tokens = new Tokens { File = file, IsLibrary = source.IsLibrary, Source = lexed };
         var syntax = DeclarationParser.ReadFile(tokens);
-        return new Parsed(new FileInfo(source.Path, lexed.LineStarts), source.IsLibrary, syntax, tokens.Errors());
+        var info = new FileInfo { Path = source.Path, LineStarts = lexed.LineStarts };
+        return new Parsed(info, source.IsLibrary, source.Text, syntax, tokens.Errors());
     }
 }

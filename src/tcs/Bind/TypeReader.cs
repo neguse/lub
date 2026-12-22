@@ -76,15 +76,13 @@ class TypeReader
         if (use != TypeUse.Qualifier && declared.Declaration is ClassDeclaration x && x.IsStatic)
             return Wrong(at, $"{named.Name} is a static class; there are no values of it");
         var wanted = declared.Heading.Parameters.Count;
-        if (named.Arguments.Count != wanted) return Wrong(at, $"{named.Name} takes {Counted(wanted, "type")}, not {named.Arguments.Count}");
+        if (named.Arguments.Count != wanted) return Wrong(at, $"{named.Name} takes {Words.Counted(wanted, "type")}, not {named.Arguments.Count}");
         // Only a List may hold tuples, and only where a tuple may stand itself.
         var inside = type == Names.Library.List && AllowsTuple(use) ? use : TypeUse.Argument;
         var made = Table.MakeDeclared(type, named.Arguments.Select(argument => Read(argument, inside)));
         if (wanted > 0 && made != TypeTable.Unknown) Mentions.Add(new Mention(made, at));
         return made;
     }
-
-    public static string Counted(int count, string what) => count == 0 ? $"no {what}" : count == 1 ? $"1 {what}" : $"{count} {what}s";
 
     TypeId ReadFunc(Place at, List<TypeSyntax> arguments, TypeUse use)
     {

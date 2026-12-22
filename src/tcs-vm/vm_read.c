@@ -74,7 +74,7 @@ void *take(Reader *reader, size_t count, size_t size) {
   return at;
 }
 
-// ---- Plain values, by the table in chapter 6 of docs/tcs/design.md
+// ---- Plain values, by the table in chapter 7 of docs/tcs/design.md
 
 static uint64_t read_number(Reader *reader, int bits) {
   uint64_t number = 0;

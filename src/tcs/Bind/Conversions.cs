@@ -142,6 +142,8 @@ static class Conversions
             return inside == to ? literal : new NewCase(1, literal, to);
         }
         if (CanChange(body.Contents, typed.Type, to)) return Change(body, at, typed.Code, typed.Type, to);
+        if (typed.Constant != null && inside == Types.Byte && typed.Type == Types.Int) return Wrong(body, at, "this number does not fit into a byte");
+        if (typed.Constant != null && inside == Types.Float && typed.Type == Types.Double) return Wrong(body, at, "a double does not become a float by itself; write f behind the number");
         return Wrong(body, at, WhyNot(body, typed.Type, to));
     }
 
@@ -150,10 +152,10 @@ static class Conversions
         var table = body.Table();
         var given = table.Show(from);
         var wanted = table.Show(to);
-        if (table.InMaybe(from) is { } inside && CanChange(body.Contents, inside, to)) return $"this is a {given} and may be null; take the {table.Show(inside)} out with `is {{ }} x` or ??";
-        if (Numbers.KindOf(from) != null && Numbers.KindOf(to) != null) return $"a {given} does not become a {wanted} by itself; write ({wanted}) in front";
-        if (table.InList(from) is { } some && table.InList(to) is { } other && CanChange(body.Contents, some, other)) return $"a {given} is no {wanted}; write [.. xs] for a new list of these items";
-        return $"this is a {given}, not a {wanted}";
+        if (table.InMaybe(from) is { } inside && CanChange(body.Contents, inside, to)) return $"this is {Words.A(given)} and may be null; take the {table.Show(inside)} out with `is {{ }} x` or ??";
+        if (Numbers.KindOf(from) != null && Numbers.KindOf(to) != null) return $"{Words.A(given)} does not become {Words.A(wanted)} by itself; write ({wanted}) in front";
+        if (table.InList(from) is { } some && table.InList(to) is { } other && CanChange(body.Contents, some, other)) return $"{Words.A(given)} is no {wanted}; write [.. xs] for a new list of these items";
+        return $"this is {Words.A(given)}, not {Words.A(wanted)}";
     }
 
     static Expression ToTuple(BodyReader body, Place at, TupleOperand tuple, TypeId to)
@@ -191,7 +193,7 @@ static class Conversions
         return null;
     }
 
-    static string WhyNoType(OperandForm form) => form switch
+    public static string WhyNoType(OperandForm form) => form switch
     {
         NoResult x => $"{x.Name} gives nothing",
         NullOperand => "null has no type by itself; write the type in front",

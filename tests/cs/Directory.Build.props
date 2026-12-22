@@ -1,28 +1,5 @@
 <Project>
-  <!-- Settings shared by the csproj of each test in tests/cs (<Entry>.csproj, which is empty).
-       lub does not evaluate the csproj as MSBuild; it reads only the basename (= entry class) and
-       the *.cs under this directory: lub tests/cs/TestBitMask.csproj
-       On the dotnet side (IDE), type checking, completion, and TCS diagnostics work here. -->
-  <Import Project="../../Lub.props" />
-  <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
-    <LangVersion>15</LangVersion>
-    <Nullable>enable</Nullable>
-    <OutputType>Library</OutputType>
-    <DefaultItemExcludes>$(DefaultItemExcludes);.lub/**</DefaultItemExcludes>
-  </PropertyGroup>
-
-  <ItemGroup>
-    <Compile Include="../../cs-lib/lub_stub.cs" Link="lub_stub.cs" TinyCsRef="true" />
-    <CompilerVisibleItemMetadata Include="Compile" MetadataName="TinyCsRef" />
-    <Compile Include="../../cs-lib/lubx/**/*.cs" Link="lubx/%(RecursiveDir)%(Filename)%(Extension)" />
-    <Compile Include="../../cs-lib/lub/**/*.cs" Link="lub/%(RecursiveDir)%(Filename)%(Extension)" />
-    <ProjectReference Include="$(LubRoot)/src/tcs-system/tcs-system.csproj" />
-    <ProjectReference Include="$(LubRoot)/src/tcs-analyzers/tcs-analyzers.csproj"
-                      OutputItemType="Analyzer"
-                      ReferenceOutputAssembly="false"
-                      PrivateAssets="all" />
-  </ItemGroup>
-  <!-- Maps Math / MathF to TinySystem.Math (the same implementation as tcs VM / tcs2c) -->
-  <Import Project="$(LubRoot)/src/tcs-system/tcs-system.props" />
+  <!-- Common to the .csproj of every test in tests/cs (<Entry>.csproj, which is empty): what a game needs to run on .NET.
+       To lub a .csproj says where the game is and what its class is called: lub tests/cs/TestBitMask.csproj -->
+  <Import Project="../../dotnet/Lub/Game.props" />
 </Project>

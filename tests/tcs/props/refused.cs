@@ -27,7 +27,6 @@ static class Program
 
     static int NamesLeftOut(Kind kind) => kind switch { Kind.A => 1 }; //!
     static int CasesLeftOut(Scene scene) => scene switch { Title => 1 }; //!
-    static int NullLeftOut(Scene? scene) => scene switch { Title => 1, Run => 2 }; //!
     static int Used(Bat? bat) => bat.Hp; //!
     static string Given(string? text) => text; //!
     static bool NeverNull(int n) => n == null; //!

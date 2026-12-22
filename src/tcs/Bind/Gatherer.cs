@@ -16,7 +16,8 @@ class Gatherer
     public required Contents Contents;
     public List<TypeInfo> Types = [];
     public List<Function> Functions = [];
-    public List<Static> Statics = [];
+    public List<Home?> Homes = [];
+    public List<DraftStatic> Statics = [];
     public List<Place> StaticPlaces = [];
     public List<StaticNumber?> StaticSources = [];
     public List<External> Externals = [];
@@ -25,6 +26,8 @@ class Gatherer
     Dictionary<StaticNumber, int> statics = [];
     Dictionary<FunctionKey, int> externals = [];
     HashSet<TypeId> asked = [];
+    // Types that can not be. What would go wrong in their methods follows from that, and is not said again.
+    HashSet<TypeId> bad = [];
     Queue<Job> jobs = [];
 
     public static Gatherer Start(Declarations declarations, Pieces pieces, List<Error> errors)
@@ -42,7 +45,7 @@ class Gatherer
         {
             var type = new TypeId(gatherer.Types.Count);
             gatherer.types[type] = type;
-            gatherer.Types.Add(new TypeInfo(table.Whole(type), plain));
+            gatherer.Types.Add(new TypeInfo { Name = table.Whole(type), Shape = plain });
         }
         return gatherer;
     }
@@ -71,8 +74,10 @@ class Gatherer
         var number = new TypeId(Types.Count);
         types[type] = number;
         // A type can lead back to itself, so it has its number before its shape.
-        Types.Add(new TypeInfo(Table.Whole(type), Plain.None));
-        Types[number.Number] = Types[number.Number] with { Shape = ShapeOf(type, at) };
+        var name = Table.Whole(type);
+        Types.Add(new TypeInfo { Name = name, Shape = Plain.None });
+        if (bad.Contains(type)) return number;
+        Types[number.Number] = new TypeInfo { Name = name, Shape = ShapeOf(type, at) };
         return number;
     }
 
@@ -83,11 +88,24 @@ class Gatherer
         asked.Add(type);
         var kind = Contents.ContainerOf(type);
         if (kind == ContainerKind.Dictionary || kind == ContainerKind.HashSet)
-            if (Contents.NoAnswer(Ability.Same, Contents.ArgumentsOf(type)[0]) is { } why) Wrong(at, $"no {Table.Show(type)}: {why}");
+            if (Contents.NoAnswer(Ability.Same, Contents.ArgumentsOf(type)[0]) is { } why)
+                WrongType(type, at, why);
         if (Contents.CasesOf(type) is not { } cases) return;
         for (var i = 0; i < cases.Count; i++)
-            if (DeclarationReader.NoCase(Declarations, Table, cases[i]) is { } bad) Wrong(at, $"no {Table.Show(type)}: {bad}");
-            else if (cases.Take(i).Contains(cases[i])) Wrong(at, $"no {Table.Show(type)}: {Table.Show(cases[i])} would be a case twice");
+            if (DeclarationReader.NoCase(Declarations, Table, cases[i]) is { } none) WrongType(type, at, none);
+            else if (cases.Take(i).Contains(cases[i])) WrongType(type, at, $"{Table.Show(cases[i])} would be a case twice");
+    }
+
+    void WrongType(TypeId type, Place at, string why)
+    {
+        Wrong(at, $"no {Table.Show(type)}: {why}");
+        bad.Add(type);
+    }
+
+    bool IsInBadType(MethodNumber number, List<TypeId> arguments)
+    {
+        var method = Declarations.Methods[number.Number];
+        return bad.Count > 0 && arguments.Count > method.OwnVariables && bad.Contains(Table.MakeDeclared(method.In, arguments.Take(arguments.Count - method.OwnVariables)));
     }
 
     Shape ShapeOf(TypeId type, Place at)
@@ -132,7 +150,10 @@ class Gatherer
         var number = Number(of, at);
         if (part.Default is not { } value) return new Part(part.Name.Text, number, null);
         var code = Constants.Default(value, Table, of);
-        var function = AddFunction(new Function($"default({Table.Whole(type)}.{part.Name.Text})", [], 0, number, [Writer.Make(value.Syntax.At, new Return(Specializer.Renumber(this, code, value.Syntax.At)))]));
+        var home = new Home(part.Name.At.File, part.Name.At.Start);
+        var span = new Span(value.Syntax.At.Start - home.Start, value.Syntax.At.End - home.Start);
+        var body = new Statement(span, new Return(Specializer.Renumber(this, code, value.Syntax.At)));
+        var function = AddFunction(new Function { Name = $"default({Table.Whole(type)}.{part.Name.Text})", Locals = [], ParameterCount = 0, Result = number, Body = [body] }, home);
         return new Part(part.Name.Text, number, function);
     }
 
@@ -162,7 +183,7 @@ class Gatherer
             if (Types[i].Shape is UnionShape held)
             {
                 var own = components[i];
-                Types[i] = Types[i] with { Shape = new UnionShape(held.Cases.Select(one => one with { IsBoxed = components[one.Type.Number] == own })) };
+                Types[i] = new TypeInfo { Name = Types[i].Name, Shape = new UnionShape(held.Cases.Select(one => one with { IsBoxed = components[one.Type.Number] == own })) };
             }
     }
 
@@ -176,13 +197,14 @@ class Gatherer
 
     // ---- Functions
 
-    public int AddFunction(Function function)
+    public int AddFunction(Function function, Home? home)
     {
         Functions.Add(function);
+        Homes.Add(home);
         return Functions.Count - 1;
     }
 
-    static Function Empty() => new Function("", [], 0, new TypeId(0), []);
+    static Function Empty() => new Function { Name = "", Locals = [], ParameterCount = 0, Result = new TypeId(0), Body = [] };
 
     // The number of a method with these types for its T's. `at` is where it is used, and `from` where the program asked for the piece that uses it:
     // what is wrong with a type inside of the library is wrong there.
@@ -191,6 +213,7 @@ class Gatherer
         var key = new FunctionKey(new MethodSource(number), Table.Row(arguments));
         if (functions.GetOrNull(key) is { } known) return known;
         if (Pieces.Methods[number.Number] is not { } written) throw new Exception($"{Declarations.Methods[number.Number].Name.Text} has no body");
+        if (IsInBadType(number, arguments)) return AddFunction(Empty(), null);
         return AddPiece(key, written, NameOf(number, arguments), arguments, arguments.Count == 0 ? null : from ?? at);
     }
 
@@ -199,8 +222,8 @@ class Gatherer
     {
         var first = Functions.Count;
         functions[key] = first;
-        foreach (var function in written.Functions) _ = AddFunction(Empty());
-        jobs.Enqueue(new PieceJob(written, first, name, arguments, from));
+        foreach (var function in written.Functions) _ = AddFunction(Empty(), written.Home);
+        if (written.Errors.Count == 0) jobs.Enqueue(new PieceJob(written, first, name, arguments, from));
         return first;
     }
 
@@ -233,7 +256,7 @@ class Gatherer
     {
         var key = new FunctionKey(new AnswerSource(ability), Table.Row([type]));
         if (functions.GetOrNull(key) is { } known) return known;
-        var function = AddFunction(Empty());
+        var function = AddFunction(Empty(), null);
         functions[key] = function;
         jobs.Enqueue(new AnswerJob(ability, type, function, at));
         return function;
@@ -246,13 +269,13 @@ class Gatherer
         if (statics.GetOrNull(number) is { } known) return known;
         var field = Declarations.Statics[number.Number];
         var name = $"{Declarations.Names.Types[field.In.Number].WholeName}.{field.Name.Text}";
-        var added = AddStatic(new Static(name, Number(field.Type, field.Initial.At), field.IsReadonly, 0, "", []), field.Name.At, number);
+        var added = AddStatic(new DraftStatic(name, Number(field.Type, field.Initial.At), field.IsReadonly, 0, []), field.Name.At, number);
         statics[number] = added;
         Statics[added] = Statics[added] with { Initial = AddPiece(new FunctionKey(new InitialSource(number), 0), Pieces.Initials[number.Number], $"initial({name})", [], null) };
         return added;
     }
 
-    public int AddStatic(Static one, Place at, StaticNumber? source)
+    public int AddStatic(DraftStatic one, Place at, StaticNumber? source)
     {
         Statics.Add(one);
         StaticPlaces.Add(at);
@@ -271,11 +294,20 @@ class Gatherer
         var types = method.Parameters.Select(parameter => Table.Fill(parameter.Type, arguments));
         if (!IsAlone(number, method) && types.Count > 0) name = $"{name}_{Table.Show(types[0])}";
         if (method.Kind == MethodKind.Instance) types = [Table.MakeDeclared(method.In, arguments), .. types];
-        Externals.Add(new External(name, space == NameTable.Library, types.Select(one => Number(one, at)), Number(Table.Fill(method.Result, arguments), at)));
+        Externals.Add(new External
+        {
+            Name = name,
+            IsRuntime = space == NameTable.Library,
+            Parameters = types.Select(one => Number(one, at)),
+            Result = Number(Table.Fill(method.Result, arguments), at),
+        });
         externals[key] = Externals.Count - 1;
         return Externals.Count - 1;
     }
 }
+
+// A static of which not everything is known yet.
+record struct DraftStatic(string Name, TypeId Type, bool IsReadonly, int Initial, List<int> Reads);
 
 // What a function of the program was made from, and with which types: a row of Table.
 record struct FunctionKey(Source Source, int Row);

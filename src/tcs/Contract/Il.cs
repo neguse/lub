@@ -3,24 +3,32 @@ using Shapes;
 
 namespace Il;
 
-// The IL: what Bind hands to Emit. It says what the program means. Every name has become a number, every type is known, every T has been
+// The IL: what Bind hands on. It says what the program means. Every name has become a number, every type is known, every T has been
 // replaced, and nothing in here can be refused any more. What always holds is written out as code in Sound.cs.
 class Program
 {
     public required List<FileInfo> Files;
     public required List<TypeInfo> Types;
     public required List<Static> Statics;
-    // The numbers of the statics in the order in which they get their initial values: each behind those that it reads.
+    // The statics that are there, in the order in which they get their initial values: each behind those that it reads.
     public required List<int> StaticOrder;
     public required List<Function> Functions;
+    public required List<Home?> Homes; // of each function; null for one that Bind wrote by itself. Its places say nothing
     public required List<External> Externals;
     public required List<Game> Games;
     public required int? Main; // the function `static void Main()`
 }
 
 // The first ParameterCount locals are the parameters; the first one of an instance method is `this`. In a lambda the values it keeps stand
-// before its own parameters.
-record struct Function(string Name, List<Local> Locals, int ParameterCount, TypeId Result, List<Statement> Body);
+// before its own parameters. Every way through the Body ends with a Return or a Stop.
+class Function
+{
+    public required string Name;
+    public required List<Local> Locals;
+    public required int ParameterCount;
+    public required TypeId Result;
+    public required List<Statement> Body;
+}
 
 // ---- Expressions. Each says its own type (Types.Of); nobody has to ask anyone else.
 
@@ -76,7 +84,7 @@ record struct Sequence(List<Statement> First, Expression Then); // First sets on
 
 // ---- Statements
 
-record struct Statement(Place At, StatementForm Form);
+record struct Statement(Span At, StatementForm Form);
 union StatementForm(
     StoreLocal, StoreStatic, StoreField, StoreItem, AddItem, AddItems, InsertItem, RemoveItem, ClearList,
     Evaluate, If, Switch, Loop, Break, Continue, Return, Stop);
@@ -91,7 +99,7 @@ record struct RemoveItem(Expression List, Expression At);
 record struct ClearList(Expression List);
 record struct Evaluate(Expression Value); // for what it does; its value is None or not wanted
 record struct If(Expression Condition, List<Statement> Then, List<Statement> Else);
-record struct Switch(Expression On, List<Arm> Arms, List<Statement> Else); // by an int, the number of an enum's name or a union's case; no Else behind arms for all
+record struct Switch(Expression On, List<Arm> Arms, List<Statement>? Else); // by an int, the number of an enum's name or a union's case; null behind arms for all there is
 record struct Arm(List<int> Numbers, List<Statement> Body);
 record struct Loop(int Number, List<Statement> Body, List<Statement> Step); // Body, Step, Body, Step, ...
 record struct Break(int Loop); // to behind the loop of that number

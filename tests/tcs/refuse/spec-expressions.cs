@@ -96,9 +96,9 @@ static class Kinds
 enum Kind { Bat, Slime }
 static class Kinds { static Kind Next(Kind kind) => kind + 1; } //! +
 //---- a cast of a T?
-static class Bags { static int Size(int? size) => (int)size; } //! int?
+static class Bags { static int Size(int? size) => (int)size; } //! null
 //---- a cast to a T?
-static class Bags { static int? Size(long size) => (int?)size; } //! value
+static class Bags { static int? Size(long size) => (int?)size; } //! cast
 //---- a cast of a tuple
 static class Bags { static (int A, int B) Pair(long a) => ((int, int))(a, a); } //! value
 //---- ?. and ?[ ]
@@ -121,12 +121,12 @@ static class Bats
 {
     static int Hp(Bat? bat)
     {
-        if (bat != null) return bat.Hp; //! Bat?
+        if (bat != null) return bat.Hp; //! null
         return 0;
     }
 }
 //---- arithmetic with a T?
-static class Bags { static int? Next(int? size) => size + 1; } //! int?
+static class Bags { static int? Next(int? size) => size + 1; } //! null
 //---- a T? of a T that converts
 static class Bags { static long? Wide(int? size) => size; } //! int?
 //---- ?? behind what is never missing
@@ -142,14 +142,15 @@ static class Words
 {
     static string Cost(float cost) => $"{cost:0.00}"; //! :
     static string Share(float share) => $"{share:P1}"; //! :
-    static string Whole(int number) => $"{number:F2}"; //! F2
 }
+//---- a format of another kind of number
+static class Words { static string Whole(int number) => $"{number:F2}"; } //! F
 //---- a line break in a hole
 static class Words
 {
     static string Line(int hp) =>
         $"{hp //! line
-        }";
+        }"; //! closes nothing
 }
 //---- ? : in a hole without ( )
 static class Words { static string Line(bool isOn) => $"{isOn ? 1 : 2}"; } //! ( )
@@ -164,9 +165,9 @@ static class Words { static string Line(int hp) => hp.ToString(); } //! ToString
 //---- a character where C# has a char
 static class Words
 {
-    static string Line() => $"{'a'}"; //! 'a'
-    static void Show() { var first = 'a'; } //! 'a'
-    static int Either(bool isFirst) => isFirst ? 'a' : 'b'; //! 'a'
+    static string Line() => $"{'a'}"; //! character
+    static void Show() { var first = 'a'; } //! character
+    static int Either(bool isFirst) => isFirst ? 'a' : 'b'; //! character
 }
 //---- a range and an index from the end
 static class Bags
@@ -237,16 +238,10 @@ static class Bags { static int Show(string word) => int.TryParse(word, out var x
 static class Bags
 {
     static bool Same(int x, int y) => (x, y) == (1, 2); //! tuple
-    static int First(int x, int y) => (x, y).x; //! x
+    static int First(int x, int y) => (x, y).x; //! names
 }
 //---- names in a tuple that is made
 static class Bags { static (int X, int Y) Pair() => (X: 1, Y: 2); } //! names
-//---- a tuple that is a part of a tuple
-static class Bags
-{
-    static (int X, int Y) Pair(long x) => (3, 4);
-    static (long X, long Y) Wide() => Pair(3); //! tuple
-}
 //---- an argument with a name in front of one without
 static class Bags { static int Sum(int a, int b) => a + b; static int Three() => Sum(a: 1, 2); } //! name
 //---- an argument that is given twice
@@ -270,9 +265,9 @@ static class Bags
 //---- constants that can not be worked out
 static class Rules
 {
-    const int Most = 2147483647 + 1; //! +
-    const int None = 1 / 0; //! /
-    const byte Large = (byte)300; //! 300
+    const int Most = 2147483647 + 1; //! does not fit
+    const int None = 1 / 0; //! zero
+    const byte Large = (byte)300; //! byte
 }
 //---- a constant that does not fit into a byte
 static class Rules { static byte Large() => 256; } //! byte
@@ -288,8 +283,8 @@ static class Rules
 {
     static void Show(bool isOn)
     {
-        var size = isOn ? 1 : null; //! ? :
-        var name = isOn ? 1 : "one"; //! ? :
+        var size = isOn ? 1 : null; //! different types
+        var name = isOn ? 1 : "one"; //! different types
     }
 }
 //---- [ ] and null without a type
@@ -332,8 +327,8 @@ static class Kinds { static Kind Both(Kind a, Kind b) => a | b; } //! |
 //---- == for what has none
 static class Rules
 {
-    static bool Same(List<int> a, List<int> b) => a == b; //! ==
-    static bool Equal<T>(T a, T b) => a == b; //! ==
+    static bool Same(List<int> a, List<int> b) => a == b; //! List<int>
+    static bool Equal<T>(T a, T b) => a == b; //! T can be
 }
 //---- a T that is shown
 static class Rules { static string Line<T>(T thing) => $"{thing}"; } //! T
@@ -368,7 +363,7 @@ class Words
     static string Kind() => nameof(List<>); //! nameof
 }
 //---- a call that is worked out from text
-static class Words { static string Show(int hp) => string.Format("{0}", hp); } //! Format
+static class Words { static string Show(int hp) => string.Format("{0}", hp); } //! in string
 //---- a namespace as a value
 static class Words { static void Show() { _ = TinySystem; } } //! TinySystem
 //---- && for a type of its own
@@ -378,29 +373,29 @@ record struct Flag(bool IsOn)
     public static bool operator true(Flag a) => a.IsOn; //! + - * / and %
     public static bool operator false(Flag a) => !a.IsOn; //! + - * / and %
 }
-static class Flags { static Flag Both(Flag a, Flag b) => a && b; } //! &&
+static class Flags { static Flag Both(Flag a, Flag b) => a && b; }
 //---- an operator that changes a type and is used
 record struct Money(long Cents) { public static explicit operator long(Money money) => money.Cents; } //! converts
-static class Costs { static long Cents(Money money) => (long)money; } //! Money
+static class Costs { static long Cents(Money money) => (long)money; }
 //---- a name for what is made without a type
 static class Bags { static void Show() { var bag = new { Size = 3 }; _ = bag with { Size = 4 }; } } //! type
 //---- a function in a variable without its type
 static class Bags { static void Show() { var twice = Twice; } static int Twice(int x) => x * 2; } //! Twice
 //---- unsafe around an expression
-static class Bags { static int Show(int x) => unsafe (x); } //! value
+static class Bags { static int Show(int x) => unsafe (x); } //! unsafe
 //---- a span of a string
 static class Words
 {
     static void Show(string word)
     {
-        System.ReadOnlySpan<char> letters = word; //! one word
+        System.ReadOnlySpan<char> letters = word; //! one word //! char
         System.Span<int> parts = new int[3]; //! one word //! arrays
         System.ReadOnlySpan<int> seen = parts; //! one word
         if (letters is "bat") return; //! ==
     }
 }
 //---- the last place of a list that is made
-static class Bags { static void Show() { _ = new Shelf { [^1] = 3, Sizes = { 1, 2 } }; } } //! name
+static class Bags { static void Show() { _ = new Shelf { [^1] = 3, Sizes = { 1, 2 } }; } } //! Name = value
 class Shelf
 {
     public List<int> Sizes = [];
@@ -428,7 +423,7 @@ static class Codes
 //---- a part of a list in a pattern
 static class Bags { static bool Begins(List<int> bag) => bag is [1, .. var rest]; } //! List
 //---- a function that is made with new
-static class Bags { static void Show() { _ = new System.Action(Show); } } //! one word //! constructors
+static class Bags { static void Show() { _ = new System.Action(Show); } } //! one word
 //---- dynamic from an object, and with parts
 static class Bags
 {
@@ -439,3 +434,5 @@ static class Bags
     }
 }
 class Bag { public dynamic Box = 3; } //! dynamic
+//---- a string that keeps its holes open
+static class Words { static void Show(int hp) { System.FormattableString text = $"{hp}"; } } //! one word

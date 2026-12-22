@@ -1,0 +1,242 @@
+//---- a type that is not there
+class Bag { Shelf shelf = new Shelf { }; } //! there is no type Shelf //! there is no type Shelf
+//---- an unknown type is said once, not again where it is used
+static class Bags
+{
+    static Bag Make() => new Bag { }; //! there is no type Bag //! there is no type Bag
+    static int Size() => Make().Size + 1;
+    static bool IsSame() => Make() == Make();
+}
+//---- a type out of a namespace that is not used
+class Bag { Parsed? file = null; } //! there is no type Parsed
+//---- a namespace as a type
+namespace Caves;
+
+class Bag { Caves? cave = null; } //! namespace
+//---- a member that is not there
+class Bag { public int Size = 3; }
+record struct Cell(int X, int Y);
+static class Bags
+{
+    static int Weight(Bag bag) => bag.Weight; //! Weight
+    static int Depth(Cell cell) => cell.Z; //! Z
+    static int Call(Bag bag) => bag.Weigh(); //! Weigh
+    static int Shared() => Bags.Most; //! Most
+    static int Name() => size; //! size
+    static int Method() => Weigh(3); //! Weigh
+}
+//---- a member that nobody else can see
+class Bag
+{
+    int size = 3;
+    int Weigh() => size;
+    static int count = 0;
+}
+static class Bags
+{
+    static int Size(Bag bag) => bag.size; //! size
+    static int Weigh(Bag bag) => bag.Weigh(); //! Weigh
+    static int Count() => Bag.count; //! count
+    static Bag Make() => new Bag { size = 4 }; //! size
+}
+//---- a parameter hides the type parameter
+static class Bags { static int Count<T>(List<T> T) => 3; } //! T
+//---- a local hides the type parameter
+static class Bags
+{
+    static int Count<T>(List<T> all)
+    {
+        var T = 3; //! T
+        return T;
+    }
+}
+//---- a type parameter with the name of a member, of the type and of another type parameter
+class Bag<Size> { public int Size = 3; } //! Size
+class Shelf<Shelf> { } //! Shelf
+class Box<T> { public int Count<T>(T one) => 1; } //! T
+class Pair<T, T> { } //! T
+//---- a type parameter with the name of a parameter of a type
+record struct Two<T>(int T); //! T
+//---- two parameters with one name
+static class Bags { static int Sum(int a, int a) => 3; } //! a
+//---- a local with the name of a parameter
+static class Bags
+{
+    static int Size(int size)
+    {
+        var size = 3; //! size
+        return size;
+    }
+}
+//---- the block inside comes first
+static class Bags
+{
+    static void Show()
+    {
+        for (var i = 0; i < 3; i++) { }
+        var i = 3; //! i
+        _ = i;
+    }
+}
+//---- a pattern gives a name that is there
+static class Bags
+{
+    static int Size(int? size, int count)
+    {
+        if (size is { } count) return count; //! count
+        return 0;
+    }
+}
+//---- a name out of the condition of a loop
+static class Bags
+{
+    static int Size(int? size)
+    {
+        while (size is { } count) return count;
+        return count; //! count
+    }
+}
+//---- a name out of the body of an if
+static class Bags
+{
+    static int Size(int? size, bool isOpen)
+    {
+        if (isOpen) _ = size is { } count;
+        return count; //! count
+    }
+}
+//---- a name from the line of a switch
+static class Bags
+{
+    static int Size(int? size)
+    {
+        var most = size switch { { } count => count, null => 0 };
+        return most + count; //! count
+    }
+}
+//---- the name of a pattern in another section
+union Bag(int, string);
+static class Bags
+{
+    static int Size(Bag bag)
+    {
+        switch (bag)
+        {
+            case int size: return size;
+            case string text: return size; //! size
+        }
+        return 0;
+    }
+}
+//---- two sections with one local
+static class Bags
+{
+    static int Size(bool isOpen)
+    {
+        switch (isOpen)
+        {
+            case true:
+                var size = 3;
+                return size;
+            case false:
+                var size = 4; //! size
+                return size;
+        }
+        return 0;
+    }
+}
+//---- the local of another section
+static class Bags
+{
+    static int Size(bool isOpen)
+    {
+        switch (isOpen)
+        {
+            case true:
+                var size = 3;
+                return size;
+            case false:
+                size = 4; //! size
+                return 3;
+        }
+        return 0;
+    }
+}
+//---- the parameters of a lambda with one name
+static class Bags { static List<int> Sums(List<int> all) => all.SelectTwo((a, a) => 3); } //! SelectTwo
+static class Pairs { static int Fold(Func<int, int, int> add) => add(1, 2); static int Three() => Fold((a, a) => 3); } //! a
+//---- a loop in a loop with its name
+static class Bags
+{
+    static void Show(List<int> all)
+    {
+        outer: foreach (var a in all)
+        {
+            outer: foreach (var b in all) break outer; //! outer
+        }
+    }
+}
+//---- a jump to a loop that is not there
+static class Bags
+{
+    static void Show(List<int> all)
+    {
+        inner: foreach (var a in all) { }
+        foreach (var a in all) break inner; //! inner
+        foreach (var a in all) continue other; //! other
+    }
+}
+//---- the object in a static method
+class Bag
+{
+    int size = 3;
+    int Weigh() => size;
+    static int Size() => size; //! size
+    static int Weight() => Weigh(); //! Weigh
+    static Bag Me() => this; //! this
+}
+//---- static members through an object, and the others through the type
+class Bag
+{
+    public int Size = 3;
+    public static int Count = 0;
+    public int Weigh() => Size;
+    public static int Most() => 4;
+}
+static class Bags
+{
+    static int A(Bag bag) => bag.Count; //! Count
+    static int B(Bag bag) => bag.Most(); //! Most
+    static int C() => Bag.Size; //! Size
+    static int D() => Bag.Weigh(); //! Weigh
+}
+//---- a method without its ( ), and a field that is called
+class Bag
+{
+    public int Size = 3;
+    public int Weigh() => Size;
+    public static int Most() => 4;
+}
+static class Bags
+{
+    static int A(Bag bag) => bag.Weigh; //! Weigh
+    static int B() => Bag.Most; //! Most
+    static int C(Bag bag) => bag.Size(); //! Size
+    static int D(int size) => size(); //! size
+}
+//---- a type where a value stands
+enum Kind { Bat, Slime }
+static class Kinds
+{
+    static Kind A() => Kind; //! Kind
+    static int B(Kind kind) => kind == Kind ? 1 : 2; //! Kind
+}
+//---- a name of an enum that is not there
+enum Kind { Bat, Slime }
+static class Kinds
+{
+    static Kind A() => Kind.Ghost; //! Ghost
+    static int B(Kind kind) => kind switch { Kind.Bat => 1, Kind.Ghost => 2, _ => 3 }; //! Ghost
+}
+//---- a type parameter as a value
+static class Bags { static int A<T>(T one) => T.Count; } //! T

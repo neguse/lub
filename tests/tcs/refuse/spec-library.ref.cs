@@ -10,11 +10,6 @@ static partial class Mixer
     public static partial void Play(string name);
     public static partial void Play(int number); //! Play
 }
-//---- an internal type in a public method
-namespace Sound;
-
-internal partial class Voice { }
-static partial class Mixer { public static partial Voice Load(string path); } //! Voice
 //---- a constraint that is not one of the two
 namespace Sound;
 

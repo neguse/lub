@@ -4,10 +4,17 @@ namespace TinySystem;
 // 0 ends the chain, and -1 marks an entry that was removed and is in no chain.
 internal record struct Link(int Hash, int Next);
 
+// A class that keeps its keys by their hash. A hot reload calls it once everything has been moved into the new types, when the hash of a key can
+// be another one now. The result says how many keys had to go, because another one has become the same.
+internal interface IRehash
+{
+    int Rehash();
+}
+
 /// キーから値を引く。
 /// 並びは、キーを最初に足した順である。
 /// ほかのキーを取り除いても、残りの順は変わらない。
-partial class Dictionary<K, V>
+partial class Dictionary<K, V> : IRehash
 {
     // By the low bits of the hash, the number + 1 of the first entry. Always a power of two, and never fewer than the entries.
     List<int> heads = [0, 0, 0, 0];
@@ -103,6 +110,25 @@ partial class Dictionary<K, V>
     }
 
     int Size() => links.Count - removed;
+
+    // Of two keys that have become the same, the one that was added first stays.
+    public int Rehash()
+    {
+        var (oldLinks, oldKeys, oldValues) = (links, keys, values);
+        heads = [0, 0, 0, 0];
+        links = [];
+        keys = [];
+        values = [];
+        removed = 0;
+        var gone = 0;
+        for (var i = 0; i < oldLinks.Count; i++)
+        {
+            if (oldLinks[i].Next < 0) continue;
+            if (ContainsKey(oldKeys[i])) gone++;
+            else Set(oldKeys[i], oldValues[i]);
+        }
+        return gone;
+    }
 
     int Search(K key, int hash)
     {

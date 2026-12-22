@@ -37,7 +37,7 @@ static class Statements
             case LocalSyntax x: return ReadLocal(body, at, x);
             case DeconstructSyntax x: return ReadDeconstruct(body, at, x);
             case AssignSyntax x: return Assignments.Read(body, at, x);
-            case CallSyntax x: return ReadCall(body, at, x.Call);
+            case CallSyntax x: return ReadCall(body, at, x.Call, "write _ = in front to throw it away");
             case DiscardSyntax x: return Conversions.Settle(body, Expressions.Read(body, x.Value)) is { } value ? [Writer.Make(at, new Evaluate(value.Code))] : [];
             case IfSyntax x: return ReadIf(body, at, x);
             case SwitchSyntax x: return ReadSwitch(body, at, x);
@@ -53,11 +53,11 @@ static class Statements
     }
 
     // A call that gives nothing, as a statement. One that gives something says so.
-    public static List<Statement> ReadCall(BodyReader body, Place at, ExpressionSyntax syntax)
+    public static List<Statement> ReadCall(BodyReader body, Place at, ExpressionSyntax syntax, string help)
     {
         var operand = Expressions.Read(body, syntax);
-        if (operand.Form is NoResult none) return none.Does.Select(statement => statement with { At = at });
-        if (operand.Form is not Failed) body.Wrong(at, "the result is not used; write _ = in front to throw it away");
+        if (operand.Form is NoResult none) return none.Does.Select(statement => statement with { At = new Span(at.Start, at.End) });
+        if (operand.Form is not Failed) body.Wrong(at, $"the result is not used; {help}");
         return [];
     }
 
@@ -80,7 +80,7 @@ static class Statements
             }
             else code = Conversions.To(body, operand, body.Result);
         }
-        else if (body.Result != Types.None && body.Result != TypeTable.Unknown) body.Wrong(at, $"return gives a {body.Show(body.Result)} here");
+        else if (body.Result != Types.None && body.Result != TypeTable.Unknown) body.Wrong(at, $"return gives {body.A(body.Result)} here");
         body.Set = null;
         return [Writer.Make(at, new Return(code))];
     }
@@ -100,15 +100,7 @@ static class Statements
             code = value.Code;
             if (value.Type != TypeTable.Unknown && body.Table().Of(value.Type) is Callable) body.Wrong(syntax.Name.At, "a Func is not kept in a variable");
         }
-        return [Writer.Make(at, new StoreLocal(DeclareSet(body, syntax.Name, type ?? TypeTable.Unknown), code))];
-    }
-
-    // The sections of a switch see the variables of each other, which have no value there.
-    static int DeclareSet(BodyReader body, Name name, TypeId type)
-    {
-        var local = body.Declare(name, type, new LocalRule(body.Scopes.IsPassing(), false));
-        if (body.Rules[local].IsPattern) body.Set = Flow.With(body.Set, local);
-        return local;
+        return [Writer.Make(at, new StoreLocal(body.Declare(syntax.Name, type ?? TypeTable.Unknown, new LocalRule(false, false)), code))];
     }
 
     static List<Statement> ReadDeconstruct(BodyReader body, Place at, DeconstructSyntax syntax)
@@ -121,7 +113,7 @@ static class Statements
         {
             var type = tuple is { } parts ? parts[i] : TypeTable.Unknown;
             if (syntax.Names[i].Text == "_") continue;
-            code.Add(Writer.Make(at, new StoreLocal(DeclareSet(body, syntax.Names[i], type), tuple == null ? Writer.Broken : Conversions.Part(held, i, type))));
+            code.Add(Writer.Make(at, new StoreLocal(body.Declare(syntax.Names[i], type, new LocalRule(false, false)), tuple == null ? Writer.Broken : Conversions.Part(held, i, type))));
         }
         return code;
     }
@@ -133,7 +125,7 @@ static class Statements
     static List<TypeId>? TakeApart(BodyReader body, Place at, int count, TypeId type)
     {
         if (type == TypeTable.Unknown) return null;
-        if (body.Table().Of(type) is not Tuple tuple) body.Wrong(at, $"only a tuple is taken apart, not a {body.Show(type)}");
+        if (body.Table().Of(type) is not Tuple tuple) body.Wrong(at, $"only a tuple is taken apart, not {body.A(type)}");
         else if (tuple.Types.Count != count) body.Wrong(at, $"{count} names for the {tuple.Types.Count} parts of {body.Show(type)}");
         else return tuple.Types;
         return null;
@@ -233,13 +225,12 @@ static class Statements
     {
         if (body.Table().InList(type) is { } item) return item;
         if (type == TypeTable.Unknown) return type;
-        var hint = body.Contents.ContainerOf(type) switch
+        if (body.Table().InMaybe(type) is { } inside)
         {
-            ContainerKind.Dictionary => "; write .Pairs() behind it",
-            ContainerKind.HashSet or ContainerKind.Queue => "; write .Items() behind it",
-            _ => type == Types.String ? "; s.Chars() gives its characters" : "",
-        };
-        body.Wrong(at, $"foreach walks a List, not a {body.Show(type)}{hint}");
+            body.Wrong(at, Lookup.WhyMaybe(body, inside));
+            return TypeTable.Unknown;
+        }
+        body.Wrong(at, $"foreach walks a List, not {body.A(type)}{Listing.HintFor(body, type)}");
         return TypeTable.Unknown;
     }
 
@@ -314,7 +305,7 @@ static class Statements
         // Without a default C# sees a way around all sections, also where they are for everything there is.
         body.Set = fits.Any(fit => fit is AnyFit) && isRight ? exit.Behind : Flow.Join(before, exit.Behind);
         if (!isRight) return [];
-        _ = Patterns.AskCovering(body, at, fits, syntax.Sections.Select(section => section.Pattern.At), subject.Type);
+        _ = Patterns.AskCovering(body, at, fits, syntax.Sections.Select(section => section.Pattern.At), subject.Type, "default");
         var chosen = Switches.Write(body, at, subject, fits, arms);
         if (!exit.IsLeft) return [.. code, .. chosen];
         return [.. code, Writer.Make(at, new Loop(exit.Number, [.. chosen, Writer.Make(at, new Break(exit.Number))], []))];
