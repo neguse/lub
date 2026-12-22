@@ -1,7 +1,7 @@
-// A scene drawn with Renderer3d of Lubx, which makes the light, the shadows, the haze around bright things and the colors of the picture.
+// A scene drawn with Renderer3d of Lubx, which makes the light, the shadows and the haze around bright things.
 // Run: lub samples/26_renderer3d/RendererDemo26.csproj
-// Words after -- change the picture: style (fog, lines around things, dark corners), nossao (no dark in the gaps between things), and
-// debug=ao, debug=bloom or debug=hdr (a picture from the middle of the work instead of the last one).
+// Words after -- change the picture: style (fog, lines around things, dark corners), nossao (no dark in the gaps
+// between things), and debug=ao, debug=bloom or debug=hdr (a picture from the middle of the work, not the last one).
 using Lub;
 using Lubx;
 
@@ -63,7 +63,8 @@ class RendererDemo26 : IGame
 
         // Before they are scaled, the cube and the ball are 2 high and the cylinder 1
         Draw(cube, new Vec3(0, -0.1f, 0), new Vec3(5.5f, 0.1f, 5.5f), Color.Hex(0x76816F));
-        renderer.Draw(cube, Mat4.Translate(new Vec3(-2.2f, 0.5f, 1.2f)) * Mat4.RotateY(-time * 0.7f) * Mat4.Scale(Vec3.Splat(0.5f)),
+        renderer.Draw(cube,
+            Mat4.Translate(new Vec3(-2.2f, 0.5f, 1.2f)) * Mat4.RotateY(-time * 0.7f) * Mat4.Scale(Vec3.Splat(0.5f)),
             new Draw3dOptions { Tint = Color.Hex(0xE8A33D) });
         Draw(cylinder, new Vec3(2.1f, 0.6f, 1.4f), new Vec3(0.45f, 1.2f, 0.45f), Color.Hex(0x4FB8C4));
         Draw(ball, new Vec3(1.6f, 0.55f + Math.Abs(Math.Sin(time * 2)) * 0.8f, -1.6f), Vec3.Splat(0.55f), Color.Hex(0xE85C5C));
