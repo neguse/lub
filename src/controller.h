@@ -30,7 +30,7 @@ typedef struct ControlPlayer {
   bool (*frame)(void *user);
   // Looks once for the end of a reload: how it ended (RELOAD_NONE: not yet),
   // and for RELOAD_BUILD_FAILED and RELOAD_FAILED, *errors says why. NULL for
-  // a player that does not reload.
+  // a game that does not reload.
   ReloadEnd (*reload)(void *user, const char **errors);
   // Why the game has not started ("its build has errors"), with *errors, or
   // NULL once it has. NULL for a player whose game starts with it.

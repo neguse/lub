@@ -339,6 +339,21 @@ public static class Control
             lub.Kill();
         }
 
+        // A module does not change while it runs, so waiting for it is answered at once
+        var shipped = Path.Combine(run.Temp, "shipped");
+        await run.Must(site.Lub, ["export", site.Os, Path.Combine(dir, "Game.csproj"), "-o", shipped]);
+        lub = run.Control(site.Lub, [Path.Combine(shipped, "Game.tcsb")], env, dir);
+        try
+        {
+            await lub.Must("""{"cmd":"run","frames":1}""", limit);
+            var answer = await lub.Send("""{"cmd":"wait","for":"reload"}""", limit);
+            run.Check(answer["ok"]!.GetValue<bool>() == false && Frame(answer) == 1, "waiting for the reload of a module: " + answer.ToJsonString());
+        }
+        finally
+        {
+            lub.Kill();
+        }
+
         // A game that has not started (its first build has errors, then its first values stop) answers every command:
         // what needs the game fails with why, input waits for the first frame, and a reload starts the game from Init with its App.Config
         var later = Path.Combine(run.Temp, "later");
@@ -484,7 +499,7 @@ public static class Control
         await run.MustTcs(["c", game, .. Prepare.Sources(site, dir)]);
         await site.WithCmake(async () =>
         {
-            await Prepare.BuildLub(run, build, "-DLUB_PLAYERS=ON", "-DLUB_GAME_C=" + game);
+            await Prepare.BuildLub(run, build, "-DLUB_GAME_C=" + game);
             return 0;
         });
         var exe = Path.Combine(build, "lub");
@@ -526,7 +541,7 @@ public static class Control
         try
         {
             await lub.Must("""{"cmd":"run","frames":1}""", TimeSpan.FromMinutes(5));
-            foreach (var cannot in new[] { """{"cmd":"wait","for":"reload","timeout":1}""", """{"cmd":"inspect","path":"Game"}""" })
+            foreach (var cannot in new[] { """{"cmd":"wait","for":"reload"}""", """{"cmd":"inspect","path":"Game"}""" })
             {
                 var answer = await lub.Send(cannot);
                 run.Check(answer["ok"]!.GetValue<bool>() == false && Frame(answer) == 1, cannot + ": " + answer.ToJsonString());
