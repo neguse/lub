@@ -149,7 +149,7 @@ static class Lookup
         if (table.InMaybe(owner.Type) is { } inside) return body.Fail(name.At, WhyMaybe(body, inside));
         if (table.Of(owner.Type) is Tuple tuple)
             return tuple.Names.IndexOrNull(part => part == name.Text) is { } found
-                ? Operands.Of(at, tuple.Types[found], Conversions.Part(owner.Code, found, tuple.Types[found]))
+                ? Operands.Of(at, tuple.Types[found], new LoadPart(owner.Code, found, tuple.Types[found]))
                 : body.Fail(name.At, tuple.Names[0] == "" ? "the parts of this tuple have no names; write var (a, b) = ..." : $"{body.Show(owner.Type)} has no part {name.Text}");
         if (name.Text == "Count" && contents.ContainerOf(owner.Type) != ContainerKind.None) return ReadCount(body, at, owner, name);
         if (table.Of(owner.Type) is not Declared declared)
@@ -161,7 +161,7 @@ static class Lookup
             case StaticMember or ConstMember or EnumNameMember: return body.Fail(name.At, $"{name.Text} belongs to the type; write {Words.Name(declared.Type)}.{name.Text}");
             case PartMember x:
                 var part = table.Fill(x.Type, declared.Arguments);
-                return Operands.Of(at, part, Conversions.Part(owner.Code, x.Part, part));
+                return Operands.Of(at, part, new LoadPart(owner.Code, x.Part, part));
             case FieldMember x:
                 if (body.Purpose == Purpose.Initial) return body.Fail(name.At, "an initial value does not look into an object");
                 if (!CanSee(body, x.Access, declared.Type)) return body.Fail(name.At, WhyHidden(body, name.Text, declared.Type));

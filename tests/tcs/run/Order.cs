@@ -106,6 +106,13 @@ static class Program
         Tell($"with {both}");
         Dictionary<int, int> map = [(Say("k1", 1), Say("v1", 2)), (Say("k2", 3), Say("v2", 4))];
         Tell($"dictionary {map[3]}");
+        // A value is made as a whole, also where only one part of it is read.
+        var part = new Both(Say("a", 1), Say("b", 2)).A;
+        Tell($"part {part}");
+        part = (both with { A = Say("a", 7), B = Say("b", 8) }).B;
+        Tell($"part of with {part}");
+        _ = new Both(Say("a", 1), Say("b", 2)).B;
+        Tell("part for nothing");
     }
 
     // The left side was read before the right side changed it.

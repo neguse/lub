@@ -51,7 +51,7 @@ static class Conversions
         return Writer.After(first, new NewValue(parts, type));
     }
 
-    // A part of a value that can be read again and again, or that is only being put together.
+    // A part of a value that can be read again and again, or that is only being put together and gives each part once, in their order.
     public static Expression Part(Expression value, int part, TypeId type) => value is NewValue made ? made.Parts[part] : new LoadPart(value, part, type);
 
     // ---- From an expression, which knows more than its type does
