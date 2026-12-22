@@ -1,33 +1,29 @@
+// Two SpriteBatches with keys of their own have the same shaders and the same pipeline: the counts of LUB_GPU_STATS say so (../expect.txt).
 using Lub;
 using Lubx;
 
-// Draws 2 SpriteBatches with different keys and exits.
-// Checks through the shader count in the LUB_GPU_STATS line at exit that a shader with the same contents is not created per batch (expect.txt).
-public static class Game
+class Game : IGame
 {
-    static SpriteBatch? a;
-    static SpriteBatch? b;
-    static int frames;
+    SpriteBatch first = new SpriteBatch { Key = "first", LogicalW = 64, LogicalH = 64 };
+    SpriteBatch second = new SpriteBatch { Key = "second", LogicalW = 64, LogicalH = 64 };
+    int frame = 0;
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 64, Height = 64 });
-        a = new SpriteBatch("vm_sprite_a", 64, 64);
-        b = new SpriteBatch("vm_sprite_b", 64, 64);
+        App.Config(new ConfigOptions { Width = 64, Height = 64 });
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
-        a!.Begin();
-        a.Rect(0, 0, 8, 8);
-        a.Flush();
-        b!.Begin();
-        b.Rect(8, 8, 8, 8);
-        b.Flush();
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
+        first.Begin();
+        first.Rect(0, 0, 8, 8);
+        first.Flush();
+        second.Begin();
+        second.Rect(8, 8, 8, 8);
+        second.Flush();
         Gfx.EndPass();
-        frames++;
-        if (frames == 3)
-            App.Quit();
+        frame += 1;
+        if (frame == 3) App.Quit();
     }
 }

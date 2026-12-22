@@ -1,22 +1,24 @@
-// Checks that on a crash (SIGSEGV), the player prints the callback it was running and the frames of the C# call stack.
-// The expected output is ../expect-crash.txt (tests/lub-test compares them)
+// When the process crashes, lub says what the game was doing and where: each function with its line, from the inside out (../expect-crash.txt).
 using Lub;
 
-public static class Game
+class Game : IGame
 {
-    static int frames;
+    int frame = 0;
 
-    public static void OnInit() { App.Config(new ConfigOpts { Width = 64, Height = 64 }); }
-
-    public static void OnFrame(float dt)
+    public void Init()
     {
-        frames++;
-        if (frames == 3)
-            Fall();
+        App.Config(new ConfigOptions { Width = 64, Height = 64 });
     }
 
-    static void Fall()
+    public void Frame(float dt)
     {
-        Crash.Now();
+        frame += 1;
+        if (frame == 3) Fall(frame);
+    }
+
+    static void Fall(int depth)
+    {
+        if (depth > 0) Fall(depth - 1);
+        else Crash.Now();
     }
 }

@@ -649,7 +649,7 @@ static void control_wait_reload(void) {
   }
 #ifndef __EMSCRIPTEN__
   // On the web the browser paces the loop, and a delay would only spin
-  SDL_Delay(10);
+  SDL_Delay(1);
 #endif
 }
 

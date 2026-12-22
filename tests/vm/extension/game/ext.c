@@ -1,38 +1,44 @@
-// The native extension of tests/vm/extension (tests/lub-test builds
-// it into Ext.so).
-#include <lub/lub_vm_extension.h>
-#include <stdio.h>
+// Built into Ext.so.
+#include <lub/lub_extension.h>
 #include <string.h>
 
-static const LubVmExtensionApi *api;
-
-static TvmStatus add(TvmVm *vm, TvmSlot *args, TvmSlot *rets, void *user) {
-  (void)vm;
-  (void)user;
-  rets[0].i = args[0].i + args[1].i;
-  return TVM_OK;
+LUB_NATIVE(Ext_Add) {
+  (void)heap;
+  (void)types;
+  *(int32_t *)into = *(int32_t *)arguments[0] + *(int32_t *)arguments[1];
 }
 
-// bool Greet(string name, out string? text): text is written to the location
-// the VM passes (args[1].p), and rets holds only the return value
-static TvmStatus greet(TvmVm *vm, TvmSlot *args, TvmSlot *rets, void *user) {
-  (void)user;
-  size_t len = 0;
-  const char *name = args[0].p ? api->string_data(args[0].p, &len) : NULL;
-  if (!name)
-    return api->host_fault(vm, "ext.greet: name is null");
+LUB_NATIVE(Ext_Greet) {
+  (void)types;
+  const TcsString *name = *(TcsString **)arguments[0];
   char text[128];
-  int n = snprintf(text, sizeof text, "hello %.*s", (int)len, name);
-  rets[0].i = 1;
-  *(void **)args[1].p = api->string_new(vm, text, (size_t)n);
-  return TVM_OK;
+  int size = snprintf(text, sizeof text, "hello %s", name->bytes);
+  *(TcsString **)into = name->count ? tcs_string(heap, text, size) : NULL;
 }
 
-LUB_VM_EXTENSION_EXPORT bool lub_vm_extension(const LubVmExtensionApi *a,
-                                              TvmVm *vm) {
-  if (a->version != LUB_VM_EXTENSION_VERSION)
-    return false;
-  api = a;
-  return a->host(vm, "ext.add", "ii", "i", add, NULL) &&
-         a->host(vm, "ext.greet", "s&s", "b", greet, NULL);
+typedef struct Pair {
+  int32_t id;
+  TcsString *name;
+} Pair;
+
+LUB_NATIVE(Ext_Pairs) {
+  int32_t count = *(int32_t *)arguments[0];
+  if (count < 0)
+    tcs_stop(heap, "Ext.Pairs: there is no list of %d", (int)count);
+  TcsList *list = tcs_list(heap, types->result, count);
+  for (int32_t i = 0; i < count; i++)
+    ((Pair *)list->items)[i] =
+        (Pair){i, tcs_string_z(heap, i % 2 ? "odd" : "even")};
+  *(TcsList **)into = list;
 }
+
+LUB_NATIVE(Ext_RealPath) {
+  (void)types;
+  char path[1024];
+  const TcsString *of = *(TcsString **)arguments[0];
+  bool is_there = lub_real_path(heap, of->bytes, path, sizeof path);
+  *(TcsString **)into = tcs_string_z(heap, is_there ? path : "nowhere");
+}
+
+LUB_EXTENSION(Ext, LUB_FUNCTION(Ext_Add), LUB_FUNCTION(Ext_Greet),
+              LUB_FUNCTION(Ext_Pairs), LUB_FUNCTION(Ext_RealPath))
