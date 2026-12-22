@@ -1,0 +1,272 @@
+using Common;
+using Syntax;
+
+namespace Parse;
+
+// The tokens of one file and how far the parsers have read.
+//
+// After a mistake (Fail) every parser sees the end of the file until GoOn. So each of them comes back by itself, no matter how deep it stands,
+// and one mistake gives one error. What could not be read is a name without text, "".
+class Tokens
+{
+    const int DeepestNesting = 200;
+
+    public required int File;
+    public required bool IsLibrary;
+    public required Lexed Source;
+    List<Error> errors = [];
+    int at = 0; // how many tokens have been read
+    bool failed = false;
+    int depth = 0;
+
+    // ---- Reading
+
+    // The number of the token that is read next.
+    public int Position() => at;
+    public Token Now() => Source.Tokens[at];
+    public TokenKind KindAt(int number) => failed || number >= Source.Tokens.Count ? TokenKind.End : Source.Tokens[number].Kind;
+    public TokenKind Ahead(int count) => KindAt(at + count);
+    public bool Is(TokenKind kind) => KindAt(at) == kind;
+    public bool Failed() => failed;
+    // Whether nothing stands between the token `count` steps ahead and the one before it.
+    public bool IsJoined(int count) => Source.Tokens[at + count - 1].End == Source.Tokens[at + count].Start;
+    // The `///` lines in front of the next token.
+    public string Doc() => Source.Docs.GetOrNull(at) ?? "";
+
+    public Token Next()
+    {
+        var token = Now();
+        if (!Is(TokenKind.End)) at++;
+        return token;
+    }
+
+    public bool Take(TokenKind kind)
+    {
+        if (!Is(kind)) return false;
+        at++;
+        return true;
+    }
+
+    public void Expect(TokenKind kind)
+    {
+        if (!Take(kind)) Fail($"expected {Spelling(kind)}");
+    }
+
+    public Name ExpectName(string what)
+    {
+        var token = Now();
+        if (Take(TokenKind.Name)) return new Name(Of(token), token.Text);
+        if (token.Kind == TokenKind.Underscore) Fail($"expected {what}; _ is no name");
+        else if (IsWord(token.Kind) && !token.StartsLine) Fail($"expected {what}; {token.Text} is a word of C# and no name");
+        else Fail($"expected {what}");
+        return new Name(Here(), "");
+    }
+
+    public static bool IsWord(TokenKind kind) => kind >= TokenKind.Foreign && kind <= TokenKind.With;
+
+    // The ; at the end of a statement or a member. Where nothing but the ; is missing, reading goes on.
+    public void EndStatement()
+    {
+        if (Take(TokenKind.Semicolon)) return;
+        if (Now().StartsLine || Is(TokenKind.CloseBrace) || Is(TokenKind.End)) Refuse(Here(), "expected ;");
+        else Fail("expected ;");
+    }
+
+    // The bracket that closes the one at token number `open`. After a mistake between the two reading goes on behind the second.
+    // Where the first is missing, that is the mistake.
+    public void Close(int open)
+    {
+        if (Source.Tokens[open].Kind != TokenKind.OpenParen) return;
+        var closing = Closing(Source.Tokens[open].Kind);
+        if (Take(closing)) return;
+        Fail($"expected {Spelling(closing)}");
+        if (Match(open) is not { } end || end < at) return;
+        at = end + 1;
+        failed = false;
+    }
+
+    // ---- Places
+
+    // All places of the tree and of the errors are made here.
+    Place Between(int start, int end) => new Place(File, start, end);
+
+    public Place Of(Token token) => Between(token.Start, token.End);
+
+    // From token number `start` up to the last one that has been read.
+    public Place Since(int start)
+    {
+        var first = Source.Tokens[start].Start;
+        return Between(first, at > start ? Source.Tokens[at - 1].End : first);
+    }
+
+    // Whether the value that has been read from token number `start` on stands in ( ), which its place leaves out.
+    public bool IsParenthesized(int start, Place value) => Source.Tokens[start].Start != value.Start;
+
+    // Where something is missing: the next token, or behind the last one when the next one stands on another line.
+    public Place Here()
+    {
+        var token = Now();
+        if (at == 0 || !token.StartsLine && token.Kind != TokenKind.End) return Of(token);
+        var end = Source.Tokens[at - 1].End;
+        return Between(end, end);
+    }
+
+    // ---- Mistakes
+
+    // Says what is wrong with something that has been understood. Reading goes on.
+    public void Refuse(Place place, string text)
+    {
+        if (!failed) errors.Add(new Error(place, text));
+    }
+
+    // Says what is wrong where nobody knows how to go on.
+    public void Fail(string text)
+    {
+        if (failed) return;
+        var token = Now();
+        if (token.Kind != TokenKind.Wrong) errors.Add(new Error(Here(), token.StartsLine ? text : Known(token) ?? text));
+        failed = true;
+    }
+
+    // What is said about a token that C# has in many places and TinyC# in few or none.
+    static string? Known(Token token) => token.Kind switch
+    {
+        TokenKind.Foreign or TokenKind.ForeignType => Words.Advice(token.Text),
+        TokenKind.PlusPlus or TokenKind.MinusMinus => "x++ and x-- are statements and have no value",
+        TokenKind.Equal => "an assignment is a statement and has no value",
+        TokenKind.Arrow => "a lambda can stand only as an argument",
+        TokenKind.Throw => "a throw stands as a statement, or behind =>, behind ?? and on both sides of ? :",
+        TokenKind.DotDot => "there are no ranges; write xs.Skip(a).Take(b)",
+        TokenKind.HoleFormat => "a ? : in $\"...\" stands in ( )",
+        _ => null,
+    };
+
+    // All mistakes of the file in the order of their places. A second one at the same place comes from the first.
+    public List<Error> Errors()
+    {
+        var all = Source.Mistakes.Select(mistake => new Error(Between(mistake.Start, mistake.End), mistake.Text));
+        foreach (var error in errors) all.Add(error);
+        List<Error> once = [];
+        foreach (var error in all.OrderBy(error => error.At.Start))
+            if (once.Count == 0 || once[once.Count - 1].At.Start != error.At.Start) once.Add(error);
+        return once;
+    }
+
+    // Goes on behind a mistake in the statement, the member or the type that began at token number `start`: at the next one, or at the } that
+    // closes the block around it. Without a mistake nothing happens, but that at least one token has been read afterwards.
+    public void GoOn(int start)
+    {
+        if (failed)
+        {
+            failed = false;
+            Skip(start);
+        }
+        if (at == start && !Is(TokenKind.End)) at++;
+    }
+
+    void Skip(int start)
+    {
+        var column = Column(start);
+        var open = 0; // braces that opened since `start`
+        for (var i = start; i < at; i++)
+        {
+            if (KindAt(i) == TokenKind.OpenBrace) open++;
+            if (KindAt(i) == TokenKind.CloseBrace && open > 0) open--;
+        }
+        while (!Is(TokenKind.End) && (open > 0 || !Is(TokenKind.CloseBrace) && !BeginsAnew(start, column)))
+        {
+            var kind = Next().Kind;
+            if (kind == TokenKind.OpenBrace) open++;
+            if (kind == TokenKind.CloseBrace) open--;
+            var isEnd = kind == TokenKind.Semicolon || kind == TokenKind.CloseBrace && Now().StartsLine && CanBegin(Ahead(0));
+            if (open == 0 && isEnd) return;
+        }
+    }
+
+    // Whether the next token begins something new: it is the first of its line, and stands no further to the right than the last beginning.
+    bool BeginsAnew(int start, int column) => at > start && Now().StartsLine && CanBegin(Ahead(0)) && Column(at) <= column;
+
+    // Whether a statement or a member can begin with it. The others go on with what stands before them.
+    static bool CanBegin(TokenKind kind) => kind switch
+    {
+        TokenKind.OpenBrace or TokenKind.Else or TokenKind.CloseParen or TokenKind.CloseBracket or TokenKind.Semicolon => false,
+        TokenKind.Dot or TokenKind.Comma or TokenKind.Colon or TokenKind.Question or TokenKind.QuestionQuestion or TokenKind.Arrow => false,
+        _ => true,
+    };
+
+    // How far the line of a token is indented, in bytes.
+    int Column(int number)
+    {
+        var first = number;
+        while (first > 0 && !Source.Tokens[first].StartsLine) first--;
+        var start = Source.Tokens[first].Start;
+        return start - Source.LineStarts[Lines.At(Source.LineStarts, start)];
+    }
+
+    // ---- Brackets
+
+    static TokenKind Closing(TokenKind open) => open switch
+    {
+        TokenKind.OpenParen => TokenKind.CloseParen,
+        TokenKind.OpenBracket => TokenKind.CloseBracket,
+        _ => TokenKind.CloseBrace,
+    };
+
+    // The number of the token that closes the bracket at token number `open`, looked up also behind a mistake. null when nothing closes it.
+    public int? Match(int open)
+    {
+        var parens = 0; // ( and [
+        var braces = 0;
+        for (var i = open; i < Source.Tokens.Count; i++)
+        {
+            var kind = Source.Tokens[i].Kind;
+            if (kind == TokenKind.OpenBrace) braces++;
+            if (kind == TokenKind.CloseBrace) braces--;
+            if (braces == 0 && (kind == TokenKind.OpenParen || kind == TokenKind.OpenBracket)) parens++;
+            if (braces == 0 && (kind == TokenKind.CloseParen || kind == TokenKind.CloseBracket)) parens--;
+            if (braces == 0 && parens == 0) return i;
+            if (braces < 0) return null;
+        }
+        return null;
+    }
+
+    // Steps over the bracket that stands here and all up to the one that closes it.
+    public void SkipBrackets()
+    {
+        if (failed) return;
+        if (Match(at) is { } end) at = end + 1;
+        else Fail($"there is no {Spelling(Closing(Ahead(0)))} to this");
+    }
+
+    // ---- Depth
+
+    // One step down in the tree. The layers behind walk it with functions that call themselves, so it can not be of any depth.
+    public void Deeper()
+    {
+        depth++;
+        if (depth > DeepestNesting) Fail("this is nested too deeply");
+    }
+
+    public void Higher(int steps)
+    {
+        depth -= steps;
+    }
+
+    static string Spelling(TokenKind kind) => kind switch
+    {
+        TokenKind.OpenBrace => "{",
+        TokenKind.CloseBrace => "}",
+        TokenKind.OpenParen => "(",
+        TokenKind.CloseParen => ")",
+        TokenKind.CloseBracket => "]",
+        TokenKind.Less => "<",
+        TokenKind.Greater => ">",
+        TokenKind.Colon => ":",
+        TokenKind.Equal => "=",
+        TokenKind.Arrow => "=>",
+        TokenKind.In => "in",
+        TokenKind.HoleEnd => "}",
+        TokenKind.InterpolationEnd => "\"",
+        _ => "something else",
+    };
+}
