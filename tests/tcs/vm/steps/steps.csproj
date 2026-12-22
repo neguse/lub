@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Edits programs and writes what the VM gets for each edit (tests/tcs/vm/reload.sh). Normal C# -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>15</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>VmTests</RootNamespace>
+    <AssemblyName>tcs-vm-tests</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../live/Doc.cs;../../live/Edits.cs" />
+    <ProjectReference Include="../../../../src/tcs/tcs.csproj" />
+  </ItemGroup>
+</Project>

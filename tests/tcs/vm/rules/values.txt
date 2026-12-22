@@ -1,0 +1,189 @@
+==== parts go by their names
+record struct Cell(int X, int Y);
+static class Game
+{
+    static Cell at = new Cell(0, 0);
+    static List<Cell> all = [];
+    static void Main()
+    {
+        at = new Cell(1, 2);
+        all = [new Cell(3, 4), new Cell(5, 6)];
+    }
+}
+----
+record struct Cell(int Y, int Light = 9, int X = 1);
+static class Game
+{
+    static Cell at = new Cell(0, 0, 0);
+    static List<Cell> all = [];
+    static void Main() => Console.WriteLine($"{all[0]} {all[1]}");
+}
+----
+Cave.Game.at: what stands behind its = is something else, so it has its initial value again
+----
+Cell { Y = 4, Light = 9, X = 3 } Cell { Y = 6, Light = 9, X = 5 }
+==== a part of another type has its default value
+record struct Cell(int X, int Light = 1);
+static class Game
+{
+    static List<Cell> all = [];
+    static void Main() { all = [new Cell(3, 4), new Cell(5, 6)]; }
+}
+----
+record struct Cell(int X, float Light = 0.5f);
+static class Game
+{
+    static List<Cell> all = [];
+    static void Main() => Console.WriteLine($"{all[0]} {all[1]}");
+}
+----
+Cave.Game.all[0] and 1 more: Cave.Cell.Light has another type, so it has its default value
+----
+Cell { X = 3, Light = 0.5 } Cell { X = 5, Light = 0.5 }
+==== a new part without a default value
+record struct Cell(int X);
+static class Game
+{
+    static List<Cell> all = [];
+    static void Main()
+    {
+        all.Add(new Cell(3));
+        Console.WriteLine($"{all.Count}");
+    }
+}
+----
+record struct Cell(int X, int Y);
+static class Game
+{
+    static List<Cell> all = [];
+    static void Main() => Console.WriteLine("never");
+}
+----
+again: Cave.Game.all[0]: Cave.Cell.Y is new, and there is no default value for it
+----
+2
+==== a new part without a default value, and no value is alive
+record struct Cell(int X);
+static class Game
+{
+    static List<Cell> all = [];
+    static Cell? none = null;
+    static int score = 1;
+    static void Main() { score = 4; }
+}
+----
+record struct Cell(int X, int Y);
+static class Game
+{
+    static List<Cell> all = [];
+    static Cell? none = null;
+    static int score = 1;
+    static void Main() => Console.WriteLine($"{all.Count} {score}");
+}
+----
+----
+0 4
+==== the names of an enum stand in another order, and one is new
+enum Kind { Slime, Bat, Ghost }
+static class Game
+{
+    static Kind one = Kind.Slime;
+    static List<Kind> all = [];
+    static void Main()
+    {
+        one = Kind.Ghost;
+        all = [Kind.Slime, Kind.Bat, Kind.Ghost];
+    }
+}
+----
+enum Kind { Ghost, Fog, Bat, Slime }
+static class Game
+{
+    static Kind one = Kind.Slime;
+    static List<Kind> all = [];
+    static void Main() => Console.WriteLine($"{one} {all[0]} {all[1]} {all[2]}");
+}
+----
+----
+Ghost Slime Bat Ghost
+==== a name of an enum is gone
+enum Kind { Slime, Bat, Ghost }
+class Actor { public Kind Kind = Kind.Slime; }
+static class Game
+{
+    static Kind one = Kind.Slime;
+    static Kind? maybe = null;
+    static List<Actor> all = [];
+    static void Main()
+    {
+        one = Kind.Bat;
+        maybe = Kind.Bat;
+        all = [new Actor { Kind = Kind.Bat }, new Actor { Kind = Kind.Ghost }, new Actor { Kind = Kind.Bat }];
+    }
+}
+----
+enum Kind { Ghost, Slime }
+class Actor { public Kind Kind = Kind.Slime; }
+static class Game
+{
+    static Kind one = Kind.Slime;
+    static Kind? maybe = null;
+    static List<Actor> all = [];
+    static void Main() => Console.WriteLine($"{one} {maybe ?? Kind.Slime} {all[0].Kind} {all[1].Kind} {all[2].Kind}");
+}
+----
+Cave.Game.one and 3 more: Cave.Kind.Bat is gone, so it is Ghost now
+----
+Ghost Ghost Ghost Ghost Ghost
+==== the cases of a union stand in another order, and one is new
+record struct Idle();
+record struct Hunt(string Prey);
+record struct Hurt(int Left);
+union Mood(Idle, Hunt, Hurt);
+static class Game
+{
+    static List<Mood> all = [];
+    static void Main() { all = [new Idle(), new Hunt("bat"), new Hurt(3)]; }
+}
+----
+record struct Idle();
+record struct Hunt(string Prey);
+record struct Hurt(int Left);
+record struct Fled(string From, int Far);
+union Mood(Fled, Hurt, Hunt, Idle);
+static class Game
+{
+    static List<Mood> all = [];
+    static string Said(Mood mood) => mood switch
+    {
+        Idle => "idle",
+        Hunt x => x.Prey,
+        Hurt x => $"{x.Left}",
+        Fled x => x.From,
+    };
+    static void Main() => Console.WriteLine($"{Said(all[0])} {Said(all[1])} {Said(all[2])}");
+}
+----
+----
+idle bat 3
+==== a union that holds itself no longer needs a box
+record struct Pair(Tree Left, Tree Right);
+union Tree(int, Pair);
+static class Game
+{
+    static Tree tree = 0;
+    static void Main() { tree = new Pair(1, 2); }
+}
+----
+record struct Pair(int Left = 5, int Right = 6);
+union Tree(Pair, int);
+static class Game
+{
+    static Tree tree = 0;
+    static void Main() => Console.WriteLine(tree switch { int x => $"{x}", Pair x => $"{x.Left} {x.Right}" });
+}
+----
+Cave.Game.tree: Cave.Pair.Left has another type, so it has its default value
+Cave.Game.tree: Cave.Pair.Right has another type, so it has its default value
+----
+5 6
