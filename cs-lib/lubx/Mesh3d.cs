@@ -1,76 +1,54 @@
-// Mesh3d of the implementation library lubx.
-using System.Collections.Generic;
-using Lub;
-
 namespace Lubx;
 
-/// <summary>
-/// Instance that turns MeshData (Mesh.sdf_mesh / Io.load_gltf / Shapes3d) into GPU buffers and holds them.
-/// rebuild() uploads with a "change declaration" that omits version, so the caller does not need to manage version (just call rebuild() on every hot reload or edit).
-/// MeshData with bones automatically uses the skinned layout (Io.interleave_pncmw, 20 floats), otherwise Io.interleave_pncm (16 floats: pos pad nrm pad albedo pad mr pad).
-/// This vertex layout is the material contract of Renderer3d.
-/// The buffers are re-asserted with the previous version each time ready() is called (data is not read), so they are not swept as long as they keep being drawn.
-/// Renderer3d.Draw goes through ready(), so the drawing side does not need to think about re-asserting.
-/// </summary>
-public class Mesh3d
-{
-    private string key;
-    // UseBuffer keys (not recreated by every frame's Ready)
-    private string vbKey;
-    private string ibKey;
-    // Interleaved vertices and indices built by rebuild().
-    // Used for re-asserting in ready() and for recreating after a sweep.
-    private List<float>? verts = null;
-    private List<float>? indices = null;
+using Lub;
+using TinySystem;
 
-    public MeshData? Data;
-    public BufferRef? Vb;
-    public BufferRef? Ib;
+/// GPU に送った mesh。`Renderer3d.Draw` で描く。
+/// 形は `Mesh.SdfMesh`、`Io.LoadGltf`、`Sdf.ToMesh`、`Shapes3d` で作り、`Rebuild` で入れる。
+/// 頂点は `MeshLayout.PositionNormalColor`、骨のある mesh では `MeshLayout.PositionNormalColorSkin` の並びになる。
+class Mesh3d
+{
+    /// 資源の key。頂点は `<Key>/vb`、index は `<Key>/ib`。
+    public required string Key;
+    /// 最後に `Rebuild` に渡した mesh。
+    public MeshData? Data = null;
+    public BufferRef? Vb = null;
+    public BufferRef? Ib = null;
     public int IndexCount = 0;
+    /// 骨があるか。
     public bool Skinned = false;
 
-    public Mesh3d(string key)
-    {
-        this.key = key;
-        vbKey = key + "/vb";
-        ibKey = key + "/ib";
-    }
+    // Made again from these when the buffers were swept
+    List<float> verts = [];
+    int version = 0;
+    string vbKey = "";
+    string ibKey = "";
 
-    /// <summary>Replaces the mesh (including the first time).
-    /// Re-uploads to the GPU on every call.
-    /// </summary>
+    // Counts the calls of all meshes, so that a new Mesh3d of a used key does not take up an old version
+    static int rebuilds = 0;
+
+    /// mesh を取り替える。
+    /// 呼ぶたびに GPU に送るので、形が変わったときだけ、1 frame に 1 度まで呼ぶ。
     public void Rebuild(MeshData data)
     {
-        this.Data = data;
-        Skinned = data.Bones != null;
-        var v = Skinned ? Io.InterleavePncmw(data) : Io.InterleavePncm(data);
-        Vb = Gfx.UseBuffer(vbKey, Gfx.BufferType.Storage, v);
-        // use_buffer takes a List<float>, so indices are repacked.
-        // The runtime copies the INDEX float sequence into uint32, so the GPU indices are the same as the original integers.
-        var idx = new List<float>();
-        foreach (var i in data.Indices)
-        {
-            idx.Add(i);
-        }
-        Ib = Gfx.UseBuffer(ibKey, Gfx.BufferType.Index, idx);
-        verts = v;
-        indices = idx;
-        IndexCount = data.IndexCount;
+        Data = data;
+        Skinned = data.Bones.Count > 0;
+        IndexCount = data.Indices.Count;
+        verts = Mesh.Interleave(data, Skinned ? MeshLayout.PositionNormalColorSkin : MeshLayout.PositionNormalColor);
+        rebuilds += 1;
+        version = rebuilds;
+        vbKey = $"{Key}/vb";
+        ibKey = $"{Key}/ib";
+        _ = Ready();
     }
 
-    /// <summary>Whether it has been rebuilt and can be drawn.
-    /// Call it in every frame that draws (Renderer3d.Draw calls it).
-    /// Re-asserts the buffers with the previous version to prevent sweep.
-    /// </summary>
+    /// 描けるか。
+    /// 描ける mesh は buffer を宣言し直すので、描く frame では毎回呼ぶ (`Renderer3d.Draw` が呼ぶ)。
     public bool Ready()
     {
-        if (Vb == null || Ib == null || verts == null || indices == null
-            || IndexCount <= 0)
-        {
-            return false;
-        }
-        Vb = Gfx.UseBuffer(vbKey, Gfx.BufferType.Storage, verts, Vb.Version);
-        Ib = Gfx.UseBuffer(ibKey, Gfx.BufferType.Index, indices, Ib.Version);
-        return Vb != null && Ib != null;
+        if (Data is not { } data || IndexCount == 0) return false;
+        Vb = Gfx.UseBuffer(vbKey, verts, version);
+        Ib = Gfx.UseIndices(ibKey, data.Indices, version);
+        return true;
     }
 }

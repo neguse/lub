@@ -151,16 +151,17 @@ scripts/gen-api.sh --check   # 生成物が engine の宣言に追いついて�
 
 テストは `tests/` の下に目的別に分かれている。
 
-- `tests/cs/` — エンジン API の挙動テスト (C# で書き、`lub` と .NET の両方で動かして終了コードで判定)
+- `tests/cs/` — エンジン API の挙動テスト (TinyC# で書き、`lub` の VM、.NET、`tcs c` の C で動かして終了コードで判定)
 - `tests/golden/` — 描画テスト (`tests/cs/` の一部) の正解画像
 - `tests/c/` — C 内部モジュールの単体テスト (CMake の `lub_*_smoke` ターゲット)
 - `tests/vm/` — ホットリロード・プロジェクト監視・拡張など player 周りの結合テスト
-- `tests/dotnet/` — engine との結びのテスト。`Values` はどの種類の値も engine に渡して受け取り、`Small` は絵、文字、音、入力を 1 つずつ使うゲーム、`Layout` は struct の並びが C と .NET で同じことを確かめる
+- `tests/dotnet/` — engine との結びのテスト。`Values` はどの種類の値も engine に渡して受け取り、`Small` は絵、文字、音、入力を 1 つずつ使うゲーム、`Lubx` は `cs-lib/lubx` の全部を 1 度ずつ使い、`Layout` は struct の並びが C と .NET で同じことを確かめる
 - `tests/cmake/` — 外部 CMake 組み込みの検証
 - `tests/tcs*/` — tcs 自身のテスト。`scripts/tcs-test.sh` で動かす ([docs/tcs/design.md](tcs/design.md) の 9 章)
 - `tests/lub-test/` — テストを走らせるランナー
 
 `tests/cs/` のテストは `<Entry>.cs` と 1 行の `<Entry>.csproj` で書き、判定には `tests/cs/Check.cs`、一覧は `tests/cs/tests.json` に置く。
+テストへの指示は `--` の後に置く語で渡し、`tests/cs/Words.cs` で読む。
 
 テストは全部、ランナー (`tests/lub-test`) から走らせる。
 ランナーは、どのテストを、どの OS の、どの backend で走らせるかの宣言 (`tests/lub-test/Tests/`) を 1 か所に持ち、並列、timeout、絞り込み、分割、画面なしでの起動を受け持つ。

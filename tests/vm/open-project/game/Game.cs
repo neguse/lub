@@ -1,135 +1,93 @@
-// Checks opening a .csproj with App.Use: the opener does not stop while waiting for the build of the opened app, and the app draws from the frame in which the build finishes.
-// When the source of the opened app is rewritten and saved, only the opened app draws the new color through hot reload, and its statics (the counted frames) remain.
-// Checks through App.Status the reload count, the diagnostics of a failing build, and that the diagnostics disappear after the fix.
-// Passing the opened app to App.Restart recreates only the opened app.
-using System;
+// Opens a .csproj with App.Use and edits it as an editor does.
+// A save on the disk and a text given with App.Edit both go into the running app at its next Step, which keeps what it has counted.
+// A text that does not build is told by App.Status, and the app goes on as it was.
+// A second app of the same project sees its own text, and takes a state that the first one had before its code changed.
 using Lub;
 
-public static class Game
+// What the app has drawn: the color says which code ran, blue how many frames it has counted.
+record struct Seen(int Red, int Green, int Frames);
+
+class Game : IGame
 {
-    static Readback? rb;
-    static int frames;
-    static bool edited;
-    static int blueAtEdit;
-    static int phase;
-    static int blueAtRestart;
+    const string Project = "test/child/Child.csproj";
+    const string Source = "test/child/Child.cs";
+    const string Red = "new Color(1, 0, ";
+    const string Green = "new Color(0, 1, ";
+    const string Yellow = "new Color(1, 1, ";
 
-    static string ChildDir()
+    int frame = 0;
+    string text = "";
+
+    public void Init()
     {
-        // GAME_CS is test/game/Game.cs (the mount test is the directory of the test)
-        var game = Environment.GetEnvironmentVariable("GAME_CS") ?? "";
-        return game.Replace("game/Game.cs", "child/");
+        App.Config(new ConfigOptions { Width = 64, Height = 64, ReadbackFixedLatency = true });
+        text = Io.LoadText(Source).Text ?? "";
     }
 
-    // Rewrite and save the source of the opened app
-    static void Edit(string from, string to)
+    public void Frame(float dt)
     {
-        var path = ChildDir() + "Child.cs";
-        Io.LoadText(path, out var text, out _, out _, out _);
-        if (text == null || !text.Contains(from))
+        frame += 1;
+        var saved = App.Use("saved", Project, "");
+        var edited = App.Use("edited", Project, "Child");
+        switch (frame)
         {
-            Console.WriteLine("FAIL cannot edit " + path + ": " + from);
-            App.Quit(1);
-            return;
+            case 5: Expect("the disk", Io.SaveText(Source, text.Replace(Red, Green)) ?? "", ""); break;
+            case 10: App.Edit(edited, "Child.cs", text.Replace(Red, Yellow)); break;
+            case 15: App.Edit(edited, "Child.cs", text.Replace("frame += 1", "frame += oops")); break;
+            case 20: App.Edit(edited, "Child.cs", null); break;
+            case 25: Expect("save", App.Save(saved, 1) ?? "", ""); break;
+            case 27: App.Edit(edited, "Child.cs", text.Replace(Red, Yellow).Replace("int frame = 0;", "int frame = 0;\n    int other = 7;")); break;
+            case 30: Expect("load", App.Load(edited, 1) ?? "", ""); break;
+            case 35: App.Restart(saved); break;
+            default: break;
         }
-        Io.SaveText(path, text.Replace(from, to));
-    }
-
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Width = 64, Height = 64 });
-        rb = Gfx.Readback("child");
-    }
-
-    public static void OnFrame(float dt)
-    {
-        var rt = Gfx.UseTexture("child", 4, 4, Gfx.PixelFormat.Rgba8, null, 1,
-            new TextureOpts { Target = true, Filter = Gfx.Filter.Nearest });
-        if (rt == null) return;
-        var child = App.Use("child", ChildDir() + "Child.csproj");
-        App.Step(child, rt, dt);
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
+        Step(saved, "saved", dt);
+        Step(edited, "edited", dt);
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
         Gfx.EndPass();
-        Gfx.ReadTexture(rb!, rt, frames, out var st, out var bytes, out _, out _, out _, out _, out _, out _, out _);
-        frames++;
-        if (Sys.Seconds() > 120)
-        {
-            Console.WriteLine("FAIL the opened app did not draw the edited color");
-            App.Quit(1);
-            return;
-        }
-        if (frames == 1 && App.Status(child).Running)
-        {
-            Console.WriteLine("FAIL the opened app is running before its build");
-            App.Quit(1);
-            return;
-        }
-        // The alpha of the texture does not become 255 until the opened app draws
-        if (st != Gfx.ReadbackStatus.Ready || bytes!.Get(3) != 255) return;
-        int red = bytes.Get(0), green = bytes.Get(1), blue = bytes.Get(2);
-        if (!edited && red == 255 && green == 0 && blue >= 3)
-        {
-            // The strings to replace are written split up, so this line is not rewritten
-            var before = App.Status(child);
-            if (!before.Running || before.Reloads != 0)
-            {
-                Console.WriteLine($"FAIL before the edit: running={before.Running} reloads={before.Reloads}");
-                App.Quit(1);
-                return;
-            }
-            Edit("{ 1.0f, " + "0.0f, blue", "{ 0.0f, " + "1.0f, blue");
-            edited = true;
-            blueAtEdit = blue;
-        }
-        if (edited && phase == 0 && red == 0 && green == 255)
-        {
-            if (blue < blueAtEdit)
-            {
-                Console.WriteLine("FAIL the opened app started again: blue " + blue + " after " + blueAtEdit);
-                App.Quit(1);
-                return;
-            }
-            var status = App.Status(child);
-            if (!status.Running || status.Reloads != 1 || status.Restarts != 0 || status.BuildError != "")
-            {
-                Console.WriteLine($"FAIL after the reload: running={status.Running} reloads={status.Reloads} restarts={status.Restarts} error={status.BuildError}");
-                App.Quit(1);
-                return;
-            }
-            // Save a source that does not build
-            Edit("frame" + "++;", "frame" + "++ oops;");
-            phase = 1;
-        }
-        if (phase == 1 && App.Status(child).BuildError != "")
-        {
-            var status = App.Status(child);
-            if (!status.BuildError.Contains("Child.cs") || status.Reloads != 1 || !status.Running)
-            {
-                Console.WriteLine($"FAIL after the failed build: reloads={status.Reloads} running={status.Running} error={status.BuildError}");
-                App.Quit(1);
-                return;
-            }
-            // Fix it, and change the color too
-            Edit("frame" + "++ oops;", "frame" + "++;");
-            Edit("{ 0.0f, " + "1.0f, blue", "{ 0.5f, " + "1.0f, blue");
-            phase = 2;
-        }
-        if (phase == 2)
-        {
-            var status = App.Status(child);
-            // Before recreating, wait until the counted frames appear in blue
-            if (status.Reloads >= 2 && status.BuildError == "" && blue >= 30)
-            {
-                blueAtRestart = blue;
-                App.Restart(child);
-                phase = 3;
-            }
-        }
-        else if (phase == 3 && App.Status(child).Restarts == 1 && blue < blueAtRestart)
-        {
-            // Only the opened app starts over from OnInit, and its statics (the counted frames) return to their initial values
-            Console.WriteLine("PASS");
-            App.Quit(0);
-        }
+        if (Gfx.TakeRead("saved") is { } ofSaved) Look(ofSaved, true);
+        if (Gfx.TakeRead("edited") is { } ofEdited) Look(ofEdited, false);
+        Follow(App.Status(saved), App.Status(edited));
+        if (frame != 45) return;
+        Console.WriteLine("PASS");
+        App.Quit();
+    }
+
+    void Step(AppRef app, string key, float dt)
+    {
+        var target = Gfx.UseTextureEmpty(key, 4, 4, GfxPixelFormat.Rgba8, new TextureOptions { Target = true, Filter = GfxFilter.Nearest });
+        if (!App.Step(app, target, dt, new StepInput { }) && frame != 0) Fail($"{key} did not step");
+        if (!Gfx.RequestRead(key, target, frame)) Fail("too many reads wait");
+    }
+
+    void Look(TextureRead read, bool isSaved)
+    {
+        var seen = new Seen(read.Pixels.At(0), read.Pixels.At(1), read.Pixels.At(2));
+        var at = read.Id;
+        var want = isSaved
+            ? new Seen(at < 5 ? 255 : 0, at < 5 ? 0 : 255, at <= 35 ? at : at - 35)
+            : new Seen(at < 5 || (at >= 10 && at < 20) || at >= 27 ? 255 : 0, at < 5 ? 0 : 255, at < 30 ? at : at - 5);
+        if (seen != want) Fail($"frame {at} of the {(isSaved ? "saved" : "edited")} app: {seen}, not {want}");
+    }
+
+    void Follow(AppStatus saved, AppStatus edited)
+    {
+        Expect($"the restarts in frame {frame}", $"{saved.Restarts} {edited.Restarts}", frame < 35 ? "0 0" : "1 0");
+        if (frame == 9) Expect("the reloads after a save", $"{saved.Reloads} {edited.Reloads}", "1 1");
+        if (frame == 14) Expect("the reloads after an edit", $"{saved.Reloads} {edited.Reloads}", "1 2");
+        // An error is told once nothing else has changed for a while
+        if (frame == 19 && edited.BuildErrors.Count == 1) Expect("the error", $"{edited.BuildErrors[0]}", "BuildError { Path = Child.cs, Line = 12, Column = 18, Text = there is no oops here }");
+        if (frame > 20) Expect("no error", $"{saved.BuildErrors.Count} {edited.BuildErrors.Count}", "0 0");
+    }
+
+    void Expect(string what, string got, string want)
+    {
+        if (got != want) Fail($"{what}: {got}, not {want}");
+    }
+
+    void Fail(string message)
+    {
+        Console.WriteLine($"FAIL {message}");
+        App.Quit(1);
     }
 }

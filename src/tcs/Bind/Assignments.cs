@@ -151,7 +151,7 @@ static class Assignments
         if (body.Table().Of(type) is not Declared declared || body.Contents.MemberOf(declared.Type, name.Text) is not { } member)
             return Wrong(body, name.At, $"{body.Show(type)} has no {name.Text}");
         if (AccessOf(member) is { } access && !Lookup.CanSee(body, access, declared.Type)) return Wrong(body, name.At, Lookup.WhyHidden(body, name.Text, declared.Type));
-        if (member is StaticMember && owner is Operand) return Wrong(body, name.At, $"{name.Text} belongs to the type; write {body.Table().NameOf(declared.Type)}.{name.Text}");
+        if (member is StaticMember && owner is Operand) return Wrong(body, name.At, $"{name.Text} belongs to the type; write {Words.Name(declared.Type)}.{name.Text}");
         if (member is FieldMember field && self is { } code) return new FieldTarget(code, field.Field, body.Table().Fill(field.Type, declared.Arguments));
         return ToMember(body, at, member, name.Text, null);
     }

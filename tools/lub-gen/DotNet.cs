@@ -9,10 +9,11 @@ sealed class DotNet
         // The functions of the engine on .NET. A value made of numbers goes across as it is; everything else is written into a struct of
         // LubNative, which lies in memory like the one of the same name in include/lub/lub_api.h.
         #nullable enable
-        using System.Runtime.CompilerServices;
-        using System.Runtime.InteropServices;
 
         """;
+
+    // They stand behind the namespace, where C# looks before it looks at the types of the game.
+    static readonly string[] Usings = ["System.Runtime.CompilerServices", "System.Runtime.InteropServices", "TinySystem"];
 
     readonly Text natives = new(4), externs = new(4), helpers = new(4), callbacks = new(4);
     readonly HashSet<string> known = [];
@@ -26,7 +27,7 @@ sealed class DotNet
         {
             owners.Block($"namespace {space.Key}", () =>
             {
-                if (space.Key != "Lub") owners.Line("using Lub;");
+                foreach (var name in space.Key == "Lub" ? Usings : ["Lub", .. Usings]) owners.Line($"using {name};");
                 foreach (var owner in space.GroupBy(function => (function.Owner, IsValue: function.Self != null)))
                     owners.Block($"{(owner.Key.IsValue ? "unsafe partial record struct" : "static unsafe partial class")} {owner.Key.Owner}", () =>
                     {
@@ -37,6 +38,7 @@ sealed class DotNet
         var native = new Text(4);
         native.Block("namespace Lub", () =>
         {
+            foreach (var name in Usings) native.Line($"using {name};");
             native.Line("static unsafe partial class LubNative");
             native.Line("{");
             native.Line($"{writer.natives}{writer.externs}".TrimEnd());

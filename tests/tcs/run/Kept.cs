@@ -39,6 +39,8 @@ static class Program
     static Dictionary<string, Node> byName = [];
     static Part part = new Point(1, 1);
     static Named named = new Named("first", null, 1);
+    static Part link = new Chain(new Point(1, 2), new Named("first", null, 3));
+    static List<Part> links = [new Point(1, 2)];
     static string text = "";
     static Node? maybe = null;
     static List<List<string>> table = [];
@@ -48,8 +50,10 @@ static class Program
     {
         run++;
         for (var i = 0; i < 2; i++) Step(random.Next(14), random.Next(1000));
+        Link(run);
         Console.WriteLine($"{run}: {all.Count} {Sum(root, 6)} {OfPart(part, 5)} {named.Name} {(named.Of is { } of ? of.Value : -1)} {text.Utf8().Count} {maybe == null}");
         Console.WriteLine($"{byName.Pairs().Select(pair => $"{pair.Key}={pair.Value.Value}").Join(" ")}");
+        Console.WriteLine($"{links.Select(one => $"{OfPart(one, 4)}").Join(" ")} {OfPart(link, 4)} {OfPart(links[0], 9)}");
         Console.WriteLine($"{table.Select(row => row.Join(",")).Join(";")}");
         Console.WriteLine($"{all.Take(6).Select(node => $"{node.Value}:{node.Text}:{node.Words.Join(",")}:{node.Children.Count}:{node.Names.Count}").Join(" ")}");
         if (table.Count > 6) table = [];
@@ -121,6 +125,20 @@ static class Program
                 old.Names = old.Names.Where(name => name.Number % 2 == 0);
                 break;
         }
+    }
+
+    // Everywhere a new value takes the place of one of another case.
+    static void Link(int number)
+    {
+        link = new Point(number, number);
+        links[0] = new Point(number, -1);
+        root.Part = new Point(1, number);
+        link = new Chain(new Point(number, 2), new Named("static", root, number));
+        links[number % links.Count] = new Chain(new Point(number, 3), new Named("item", root, number));
+        root.Part = new Chain(new Point(number, 4), new Named("field", null, number));
+        links.Add(new Chain(new Point(number, 5), new Named("added", null, number)));
+        links.Insert(1, new Chain(new Point(number, 6), new Named("inserted", null, number)));
+        if (links.Count > 9) links = [new Chain(new Point(number, 7), new Named("listed", null, number)), links[1]];
     }
 
     static int Sum(Node node, int depth)

@@ -1,165 +1,101 @@
-// Entry of lub's samples/16_box2d.
-// Run: lub samples/16_box2d/Box2d16.csproj (transpile + watch + hot reload) Declares world/body/shape every simulation tick with the Phys2d immediate-mode API, and bakes the latest pose into a vertex list every render frame to draw it in 1 draw.
-using System;
-using System.Collections.Generic;
+// Four boxes fall on a floor and pile up, moved by the 2D physics. They light up for a moment when two things begin to touch.
+// Run: lub samples/16_box2d/Box2d16.csproj
 using Lub;
 using Lubx;
 
-public static class Box2d16
+// The same as V in data/16_color.vs.slang
+record struct Vertex(Vec3 Position, float Pad, Color Color);
+
+class Box2d16 : IGame
 {
-    const float tickDt = 1.0f / 60.0f;
-    const float ppmX = 4.0f;
-    const float ppmY = 2.7f;
-    static int contactFlash = 0;
-    static FixedStep? step = null;
+    const int Boxes = 4;
+    static readonly Vec2 BoxHalf = new Vec2(0.26f, 0.26f);
+    static readonly Vec2 FloorHalf = new Vec2(3.4f, 0.18f);
 
-    public static void OnInit()
+    // How many meters the screen shows on each side of its middle
+    const float ViewX = 4;
+    const float ViewY = 2.7f;
+
+    // Ticks for which the boxes stay bright
+    const int FlashTicks = 12;
+
+    FixedStep step = new FixedStep { };
+    int flash = 0;
+
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 640, Height = 360 });
+        App.Config(new ConfigOptions { Width = 640, Height = 360 });
     }
 
-    public static void OnEvent(EventData e)
+    public void Frame(float dt)
     {
-    }
+        // step catches up when the screen is slow, so the world takes one step at a time
+        var world = Phys2d.World("box2d16", new WorldOptions2d { Gravity = new Vec2(0, -10), FixedDt = step.TickDt(), MaxSteps = 1 });
+        step.Add(dt);
+        while (step.Next()) Tick(world);
 
-    public static void OnQuit()
-    {
-    }
-
-    static void PushVertex(List<float> verts, float x, float y,
-        float r, float g, float b, float a)
-    {
-        verts.Add(x / ppmX);
-        verts.Add(y / ppmY);
-        verts.Add(0.0f);
-        verts.Add(0.0f);
-        verts.Add(r);
-        verts.Add(g);
-        verts.Add(b);
-        verts.Add(a);
-    }
-
-    static void PushBox(List<float> verts, Pose pose, float hx, float hy,
-        float[] color)
-    {
-        float c = (float)Math.Cos(pose.Angle);
-        float s = (float)Math.Sin(pose.Angle);
-        var cxs = new float[] { -hx, hx, hx, -hx };
-        var cys = new float[] { -hy, -hy, hy, hy };
-        var wx = new List<float>();
-        var wy = new List<float>();
-        for (int i = 0; i < 4; i++)
+        // The world has nothing in it before the first tick
+        if (Phys2d.FindBody(world, "ground") is not { } ground) return;
+        List<Vertex> vertices = [];
+        AddBox(vertices, Phys2d.BodyState(ground), FloorHalf, new Color(0.28f, 0.33f, 0.36f));
+        var blue = new Color(flash > 0 ? 0.32f : 0.20f, 0.62f, 0.88f);
+        for (var i = 0; i < Boxes; i++)
         {
-            wx.Add(pose.X + c * cxs[i] - s * cys[i]);
-            wy.Add(pose.Y + s * cxs[i] + c * cys[i]);
+            if (Phys2d.FindBody(world, $"box:{i}") is { } box) AddBox(vertices, Phys2d.BodyState(box), BoxHalf, blue);
         }
-        var idx = new int[] { 0, 1, 2, 0, 2, 3 };
-        foreach (var i in idx)
-        {
-            PushVertex(verts, wx[i], wy[i],
-                color[0], color[1], color[2], color[3]);
-        }
+
+        if (Assets.Shader("box2d16_color", "data/16_color.vs.slang", "data/16_color.fs.slang") is not { } shader) return;
+        var all = Gfx.FrameData(vertices);
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.03f, 0.04f, 0.055f) });
+        Gfx.Draw(shader, vertices.Count, [new Binding("verts", all)], new DrawOptions { Depth = false, Cull = GfxCull.None });
+        Gfx.EndPass();
     }
 
-    static void Simulate(WorldRef world)
+    // The bodies are declared in every tick, like what is on the GPU in every frame. What has a new key is made, and what
+    // is not declared any more goes away. Position and Angle say where a body begins: after that, the physics moves it.
+    void Tick(WorldRef2d world)
     {
         Phys2d.Begin(world);
 
-        var ground = Phys2d.Body(world, "ground", new BodyDesc
-        {
-            Type = Phys2d.BodyType.Static,
-            Initial = new InitialState { X = 0.0f, Y = -1.55f },
-        });
-        if (ground == null) return;
-        Phys2d.Box(ground, "floor", new BoxDesc
-        {
-            Hx = 3.4f,
-            Hy = 0.18f,
-            Density = 0.0f,
-            Friction = 0.85f,
-            Contact = true,
-        });
+        var ground = Phys2d.Body(world, "ground", new BodyOptions2d { Position = new Vec2(0, -1.55f) });
+        _ = Phys2d.Shape(ground, "floor", new BoxShape2d { HalfSize = FloorHalf },
+            new ShapeOptions { Density = 0, Friction = 0.85f, ContactEvents = true });
 
-        for (int i = 0; i < 4; i++)
+        for (var i = 0; i < Boxes; i++)
         {
-            bool even = i == 0 || i == 2;
-            var b = Phys2d.Body(world, "box:" + i, new BodyDesc
+            var box = Phys2d.Body(world, $"box:{i}", new BodyOptions2d
             {
-                Type = Phys2d.BodyType.Dynamic,
-                Initial = new InitialState
-                {
-                    X = even ? -0.18f : 0.18f,
-                    Y = -0.95f + i * 0.58f,
-                    Angle = (i - 1) * 0.08f,
-                },
+                Type = Phys2dBodyType.Dynamic,
+                Position = new Vec2(i % 2 == 0 ? -0.18f : 0.18f, -0.95f + i * 0.58f),
+                Angle = (i - 1) * 0.08f,
             });
-            if (b == null) return;
-            Phys2d.Box(b, "solid", new BoxDesc
-            {
-                Hx = 0.26f,
-                Hy = 0.26f,
-                Density = 1.0f,
-                Friction = 0.65f,
-                Contact = true,
-            });
+            _ = Phys2d.Shape(box, "solid", new BoxShape2d { HalfSize = BoxHalf },
+                new ShapeOptions { Friction = 0.65f, ContactEvents = true });
         }
 
-        Phys2d.Step(world, tickDt);
+        _ = Phys2d.Step(world, step.TickDt());
 
-        var contacts = Phys2d.Contacts(world, Phys2d.EventKind.Begin);
-        if (contacts.Count > 0) contactFlash = 12;
-        if (contactFlash > 0) contactFlash = contactFlash - 1;
+        if (Phys2d.Contacts(world, Phys2dEventKind.Begin).Count > 0) flash = FlashTicks;
+        if (flash > 0) flash--;
     }
 
-    public static void OnFrame(float dt)
+    static void AddBox(List<Vertex> vertices, BodyState2d body, Vec2 half, Color color)
     {
-        var world = Phys2d.World("box2d16", new WorldOpts
-        {
-            Gravity = new Vec2d { X = 0.0f, Y = -10.0f },
-            FixedDt = tickDt,
-            Substeps = 4,
-            MaxSteps = 1,
-        });
-        if (world == null) return;
+        var a = OnScreen(body, new Vec2(-half.X, -half.Y));
+        var b = OnScreen(body, new Vec2(half.X, -half.Y));
+        var c = OnScreen(body, new Vec2(half.X, half.Y));
+        var d = OnScreen(body, new Vec2(-half.X, half.Y));
+        List<Vec3> corners = [a, b, c, a, c, d];
+        foreach (var corner in corners) vertices.Add(new Vertex(corner, 0, color));
+    }
 
-        var stepNow = step ?? new FixedStep();
-        step = stepNow;
-        stepNow.Frame(dt, _ => Simulate(world));
-
-        var verts = new List<float>();
-        var groundPose = Phys2d.PoseByKey(world, "ground");
-        if (groundPose == null) return;
-        PushBox(verts, groundPose, 3.4f, 0.18f,
-            new float[] { 0.28f, 0.33f, 0.36f, 1.0f });
-        int boxCount = 1;
-        for (int i = 0; i < 4; i++)
-        {
-            var pose = Phys2d.PoseByKey(world, "box:" + i);
-            if (pose == null) continue;
-            float hot = contactFlash > 0 ? 0.12f : 0.0f;
-            PushBox(verts, pose, 0.26f, 0.26f,
-                new float[] { 0.20f + hot, 0.62f, 0.88f, 1.0f });
-            boxCount = boxCount + 1;
-        }
-
-        Io.LoadText("data/16_color.vs.slang",
-            out var vs, out var vsv, out _, out _);
-        Io.LoadText("data/16_color.fs.slang",
-            out var fs, out var fsv, out _, out _);
-        if (vs == null || fs == null) return;
-        var shader = Gfx.UseShader("box2d16_color", vs, fs, vsv * 31 + fsv);
-        var mesh = Gfx.UseBuffer("box2d16_mesh", Gfx.BufferType.Storage, verts);
-        if (shader == null || mesh == null) return;
-
-        Gfx.BeginPass(new PassOpts
-        {
-            Target = Gfx.MainTex,
-            ClearColor = new float[] { 0.03f, 0.04f, 0.055f, 1.0f },
-        });
-        var bindings = new Bindings();
-        bindings.Set("verts", mesh);
-        Gfx.Draw(boxCount * 6, bindings,
-            new DrawOpts { Shader = shader, Depth = false, Cull = Gfx.Cull.None });
-        Gfx.EndPass();
+    // Where a point of the body is on the screen, which goes from -1 to 1
+    static Vec3 OnScreen(BodyState2d body, Vec2 point)
+    {
+        var cos = Math.Cos(body.Angle);
+        var sin = Math.Sin(body.Angle);
+        var x = body.Position.X + cos * point.X - sin * point.Y;
+        var y = body.Position.Y + sin * point.X + cos * point.Y;
+        return new Vec3(x / ViewX, y / ViewY, 0);
     }
 }

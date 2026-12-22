@@ -23,7 +23,7 @@ class Binder
         Kept = steps;
         return steps.Bind(files) switch
         {
-            Refused refused => new Refused(InOrder(refused.Errors)),
+            Refused refused => new Refused(InOrder(refused.Errors).Select(error => Words.Finished(error, steps.Table))),
             Program program => program,
         };
     }

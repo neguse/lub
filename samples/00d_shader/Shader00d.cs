@@ -1,46 +1,39 @@
-// Entry of lub's samples/00d_shader.
-// Run: lub samples/00d_shader/Shader00d.csproj (transpile + watch + hot reload)
-using System;
+// A shader, written in Slang inside of the game. Nothing is drawn with it yet: 01_triangle does that.
+// Run: lub samples/00d_shader/Shader00d.csproj
 using Lub;
 
-public static class Shader00d
+class Shader00d : IGame
 {
-    static string vs = "struct V { float3 pos; float pad0; };\n"
-        + "StructuredBuffer<V> verts;\n"
-        + "struct VSOut { float4 pos : SV_Position; };\n"
-        + "[shader(\"vertex\")]\n"
-        + "VSOut vs_main(uint vid : LUB_VERTEX_ID) { V i = verts[vid]; VSOut o; o.pos = float4(i.pos, 1.0); return o; }\n";
+    const string Vertex = """
+        struct V { float3 pos; float pad0; };
+        StructuredBuffer<V> verts;
+        struct VSOut { float4 pos : SV_Position; };
+        [shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
+          VSOut o;
+          o.pos = float4(verts[vid].pos, 1.0);
+          return o;
+        }
+        """;
 
-    static string fs = "[shader(\"fragment\")]\n"
-        + "float4 fs_main() : SV_Target { return float4(1.0, 0.5, 0.0, 1.0); }\n";
+    const string Fragment = """
+        [shader("fragment")] float4 fs_main() : SV_Target { return float4(1.0, 0.5, 0.0, 1.0); }
+        """;
 
-    static bool printed = false;
+    bool compiled = false;
 
-    public static void OnInit()
+    public void Init() { }
+
+    public void Frame(float dt)
     {
-    }
-
-    public static void OnEvent(EventData e)
-    {
-    }
-
-    public static void OnQuit()
-    {
-    }
-
-    public static void OnFrame(float dt)
-    {
-        var s = Gfx.UseShader("test", vs, fs, 1);
-        if (!printed && s != null)
+        // Compiled in the first frame, and again when the version changes
+        _ = Gfx.UseShader("test", Vertex, Fragment, 1);
+        if (!compiled)
         {
             Console.WriteLine("shader compiled: test");
-            printed = true;
+            compiled = true;
         }
-        Gfx.BeginPass(new PassOpts
-        {
-            Target = Gfx.MainTex,
-            ClearColor = new float[] { 0.1f, 0.1f, 0.2f, 1.0f },
-        });
+
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.1f, 0.1f, 0.2f) });
         Gfx.EndPass();
     }
 }

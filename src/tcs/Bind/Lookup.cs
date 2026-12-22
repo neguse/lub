@@ -24,7 +24,6 @@ static class Lookup
         Access.Internal => body.Where().Scope.IsLibrary,
     };
 
-    static string NameOf(BodyReader body, TypeNumber type) => body.Table().NameOf(type);
 
     // What the name means as a type here.
     public static TypeByName TypeNamed(BodyReader body, string name) => body.Contents.TypeNamed(body.Where().Scope, name);
@@ -179,7 +178,7 @@ static class Lookup
         switch (member)
         {
             case MethodMember: return body.Fail(name.At, $"{name.Text} is a method; it is called with ( )");
-            case StaticMember or ConstMember or EnumNameMember: return body.Fail(name.At, $"{name.Text} belongs to the type; write {NameOf(body, declared.Type)}.{name.Text}");
+            case StaticMember or ConstMember or EnumNameMember: return body.Fail(name.At, $"{name.Text} belongs to the type; write {Words.Name(declared.Type)}.{name.Text}");
             case PartMember x:
                 var part = table.Fill(x.Type, declared.Arguments);
                 return Operands.Of(at, part, Conversions.Part(owner.Code, x.Part, part));
@@ -196,7 +195,7 @@ static class Lookup
 
     public static string WhyMaybe(BodyReader body, TypeId inside) => $"this may be null; take the {body.Show(inside)} out with `is {{ }} x` or ??";
 
-    public static string WhyHidden(BodyReader body, string name, TypeNumber type) => $"only {NameOf(body, type)} itself sees {name}; write public in front of it there";
+    public static string WhyHidden(BodyReader body, string name, TypeNumber type) => $"only {Words.Name(type)} itself sees {name}; write public in front of it there";
 
     static Operand ReadCount(BodyReader body, Place at, Typed owner, Name name)
     {

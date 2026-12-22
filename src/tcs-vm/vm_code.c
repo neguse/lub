@@ -1,4 +1,5 @@
-// The instructions of a function, checked, and turned into Code.
+// The instructions of a function, checked, and turned into Code when it is
+// called for the first time.
 //
 // First each instruction becomes a few steps, which are operations of vm_ops.h
 // with more room for what is said about them. A small function is written into
@@ -17,14 +18,15 @@
 #include <stdlib.h>
 
 enum {
-  MOST_FRAME = 1 << 24, // bytes
-  MOST_BITS = 1 << 28,  // that the walks over a function may need
-  MOST_JOINED = 4096,   // bytes of a frame for which the steps are joined
-  MOST_INLINE = 40,     // steps of a function that is written into others
-  MOST_STEPS = 6000,    // of a function that others are written into
-  MOST_DEEP = 6,        // functions written into functions
+  MOST_FRAME = 1 << 24,  // bytes
+  MOST_BITS = 1 << 28,   // that the walks over a function may need
+  MOST_JOINED = 4096,    // bytes of a frame for which the steps are joined
+  MOST_INLINE = 40,      // steps of a function that is written into others
+  MOST_READ = 160,       // instructions of a function that may become so few
+  MOST_STEPS = 6000,     // of a function that others are written into
+  MOST_DEEP = 6,         // functions written into functions
+  MOST_VALUES = 1 << 24, // bytes of the values of its Sites
   FACTS = 24,
-  MOVED = 16,
   LOOK_BACK = 60
 };
 
@@ -41,13 +43,14 @@ typedef struct Step {
   int32_t to;     // the label of a jump; of a LABEL its own
   uint32_t about;
   int32_t known;
-  uint64_t wide; // of WIDE, POINTER and CALL_FUNCTION
+  uint64_t wide; // of WIDE, POINTER, NEW_FUNC and CALL_FUNCTION
 } Step;
 
 typedef struct Label {
   int32_t uses;
   int32_t at;               // the number of its Code
   int32_t live;             // the number of its row in Writer.live
+  bool is_loop;             // somebody behind it jumps there
   int32_t fact, fact_count; // what holds at the only jump that comes here, in
                             // Writer.carried
 } Label;
@@ -62,13 +65,21 @@ typedef struct Fact {
   uint64_t value;
 } Fact;
 
-// The steps of a function that is small enough to be written into others.
+// What is written into others. Without steps it is not: the function is too
+// large, or it is none.
 typedef struct Body {
   Step *steps;
   int32_t step_count, label_count;
   uint32_t extent;
   int32_t depth; // of functions that were written into it
+  Spot *spots;
+  int32_t spot_count;
+  int32_t *others; // as in Written
+  int32_t inside_count, other_count;
 } Body;
+
+// Stands for the body of a function while that is being made.
+static Body being_made;
 
 // What an instruction does with registers, for the check.
 typedef struct Use {
@@ -80,24 +91,36 @@ typedef struct Use {
   bool returns;
 } Use;
 
+// One for each depth of functions that are written into others. Its arrays stay
+// from one function to the next.
 typedef struct Writer {
-  Reader *reader;
-  Module *module;
-  CodeSet *set;
-  bool joins; // whether steps may be joined and functions written into others
-  Body *bodies;
+  Reader reader;
+  Vm *vm;
+  const Program *program;
+  const TcsType *types;
+  struct Writer *inner;
+  int32_t level;
+  bool joins; // whether steps may be joined and functions written into this one
+  bool is_maker;
 
+  Function *function;
   const Routine *routine;
-  int32_t number;
+  Instruction *instructions;
+  int32_t instruction_space;
+  Numbers lists;
   Step *steps;
   int32_t step_count, step_space;
   Label *labels;
   int32_t label_count, label_space;
   uint32_t out; // where the frame of a call begins
   int32_t spot;
-  int32_t moved[MOVED][2]; // the spots of a function that is written into this
-                           // one, and what they became
-  int32_t moved_count;
+  Spot *spots;
+  int32_t spot_count, spot_space;
+  int32_t *moved; // for each Spot of a function that is written into this one
+                  // what it became, or -1
+  int32_t moved_space;
+  int32_t *inside, *others; // together those of Written
+  int32_t inside_count, inside_space, other_count, other_space;
   int32_t depth;
   uint32_t extent;
 
@@ -108,8 +131,8 @@ typedef struct Writer {
   uint64_t *live;
   int32_t live_space;
 
-  Use *uses;
-  int32_t use_count, use_space;
+  Use *uses, *use; // of all instructions, and of the one that is written
+  int32_t use_space;
   int32_t *reads;
   int32_t read_count, read_space;
   int32_t *edges; // two for each instruction: -1 for the next one, -2 for none,
@@ -119,10 +142,30 @@ typedef struct Writer {
   int32_t target_count, target_space;
   int32_t *made; // for each register the first bit for its fields, or -1
   int32_t made_space, bit_count;
+  int32_t *blocks; // the number of the block that each instruction is in
+  int32_t block_space;
+  uint64_t *bits; // what is set at the start of each block
+  int32_t bit_space;
 
   Code *code;
-  int32_t *spots;
-  int32_t code_count, code_space, spot_space;
+  int32_t *spot_of;
+  int32_t code_count, code_space, spot_of_space;
+
+  bool is_watched;
+  bool *is_again; // of its instructions: something behind it jumps there
+  int32_t again_space;
+  int32_t *names; // where the name of each register stands in `text`
+  int32_t name_space;
+  char *text;
+  int32_t text_count, text_space;
+  int32_t *marks; // the Spot of each
+  int32_t mark_count, mark_space;
+  Site *sites;
+  int32_t *site_names; // where the name of each stands in `text`
+  int32_t site_count, site_space, site_name_space;
+  uint32_t values_size;
+  int32_t mark;  // of the statement
+  uint32_t self; // where `this` is in the frame, or 0
 } Writer;
 
 static const struct {
@@ -140,43 +183,85 @@ static uint32_t aligned(uint32_t at, uint32_t align) {
   return (at + align - 1) & ~(align - 1);
 }
 
-static uint32_t put(Reader *reader, Routine *routine, int32_t number,
-                    uint32_t at) {
-  Register *it = &routine->registers[number];
-  const TcsType *type = &reader->module->types[it->type];
-  it->offset = aligned(at, type->align < 4 ? 4 : type->align);
-  if (it->offset + type->size > MOST_FRAME)
-    bad(reader, "%s needs too much memory for its registers", routine->name);
-  return it->offset + type->size;
+static const TcsType *type_at(const Writer *w, int32_t number) {
+  return &w->types[number];
+}
+
+// Behind the registers up to `at`. Beyond MOST_FRAME it only says that.
+static uint64_t put(const Writer *w, const Routine *routine, uint32_t *offsets,
+                    int32_t number, uint64_t at) {
+  if (at > MOST_FRAME)
+    return at;
+  const TcsType *type = type_at(w, routine->types[number]);
+  offsets[number] = aligned((uint32_t)at, type->align < 4 ? 4 : type->align);
+  return (uint64_t)offsets[number] + type->size;
 }
 
 // The parameters first, so that a caller knows where they are, whoever is
 // called. What a lambda keeps stands behind those of its own.
-static void lay_out(Reader *reader, Routine *routine) {
-  int32_t keeps = routine->keeps < 0 ? 0 : routine->keeps;
-  if (keeps > routine->parameter_count)
-    bad(reader, "%s keeps more than it takes", routine->name);
-  uint32_t at = sizeof(Frame);
+static bool lay_out(const Writer *w, Function *function, uint32_t *offsets,
+                    int32_t keeps) {
+  const Routine *routine = w->program->routines[function->number];
+  uint64_t at = sizeof(Frame);
   for (int32_t i = keeps; i < routine->parameter_count; i++)
-    at = put(reader, routine, i, at);
-  routine->taken = at;
-  routine->keep_at = aligned(at, 8);
-  at = routine->keep_at;
+    at = put(w, routine, offsets, i, at);
+  uint64_t taken = at, keep_at = aligned((uint32_t)at, 8);
+  if (keeps)
+    at = keep_at;
   for (int32_t i = 0; i < keeps; i++)
-    at = put(reader, routine, i, at);
-  routine->keep_size = keeps ? at - routine->keep_at : 0;
-  if (!keeps)
-    at = routine->taken;
+    at = put(w, routine, offsets, i, at);
+  uint64_t keep_size = keeps ? at - keep_at : 0;
+  uint64_t kept_to = at;
   for (int32_t i = routine->parameter_count; i < routine->register_count; i++)
-    at = put(reader, routine, i, at);
-  routine->frame_size = aligned(at, 8);
+    at = put(w, routine, offsets, i, at);
+  if (at > MOST_FRAME)
+    return false;
+  function->taken = (uint32_t)taken;
+  function->keep_at = (uint32_t)keep_at;
+  function->keep_size = (uint32_t)keep_size;
+  // What a caller puts there has to fit in before there is any code.
+  function->need = aligned((uint32_t)kept_to, 8);
+  function->frame_size = aligned((uint32_t)at, 8);
+  function->result_size =
+      routine->result == TCS_NONE ? 0 : type_at(w, routine->result)->size;
+  return true;
+}
+
+// The function, when it keeps so many values everywhere.
+static Function *laid_out(Writer *w, int32_t number, int32_t keeps) {
+  const Program *program = w->program;
+  if (number < 0 || number >= program->routine_count ||
+      !program->routines[number]->name[0])
+    bad(&w->reader, "there is no function %d", number);
+  Function *function = function_at(w->vm, number);
+  const Routine *routine = program->routines[number];
+  if (function->keeps == keeps && function->offsets)
+    return function;
+  if ((function->keeps >= 0 && function->keeps != keeps) || keeps < 0 ||
+      keeps > routine->parameter_count)
+    bad(&w->reader, "%s keeps other values in one place than in another",
+        routine->name);
+  uint32_t *offsets =
+      malloc(((size_t)routine->register_count + 1) * sizeof(uint32_t));
+  if (!offsets)
+    bad(&w->reader, "out of memory");
+  if (!lay_out(w, function, offsets, keeps)) {
+    free(offsets);
+    bad(&w->reader, "%s needs too much memory for its registers",
+        routine->name);
+  }
+  free(function->offsets);
+  function->offsets = offsets;
+  function->keeps = keeps;
+  return function;
 }
 
 // ---- Steps
 
 static Step *step(Writer *w, Operation op) {
-  w->steps = grown(w->reader, w->steps, &w->step_space,
-                   (int64_t)w->step_count + 1, sizeof(Step));
+  if (w->step_count == w->step_space)
+    w->steps = grown(&w->reader, w->steps, &w->step_space,
+                     (int64_t)w->step_count + 1, sizeof(Step));
   Step *it = &w->steps[w->step_count++];
   *it = (Step){.op = (uint16_t)op, .spot = w->spot, .to = -1};
   return it;
@@ -184,7 +269,8 @@ static Step *step(Writer *w, Operation op) {
 
 static int32_t new_labels(Writer *w, int32_t count) {
   int64_t need = (int64_t)w->label_count + count;
-  w->labels = grown(w->reader, w->labels, &w->label_space, need, sizeof(Label));
+  w->labels =
+      grown(&w->reader, w->labels, &w->label_space, need, sizeof(Label));
   int32_t first = w->label_count;
   memset(w->labels + first, 0, (size_t)count * sizeof(Label));
   w->label_count += count;
@@ -231,31 +317,31 @@ static Step *jump(Writer *w, Operation op, uint32_t a, uint32_t b, int32_t to) {
 
 // ---- Registers and types of an instruction
 
-static const TcsType *type_at(const Writer *w, int32_t number) {
-  return &w->module->types[number];
-}
-
 static int32_t number_of(const Writer *w, const TcsType *type) {
-  return (int32_t)(type - w->module->types);
+  return (int32_t)(type - w->types);
 }
 
 static const Shape *shape_of(const Writer *w, const TcsType *type) {
-  return &w->module->shapes[type - w->module->types];
+  return w->program->shapes[type - w->types];
 }
 
 static const TcsType *any(Writer *w, int32_t number) {
   if (number < 0 || number >= w->routine->register_count)
-    bad(w->reader, "%s has no register %d", w->routine->name, number);
-  return type_at(w, w->routine->registers[number].type);
+    bad(&w->reader, "%s has no register %d", w->routine->name, number);
+  return type_at(w, w->routine->types[number]);
 }
 
 static uint32_t place(const Writer *w, int32_t number) {
-  return w->routine->registers[number].offset;
+  return w->function->offsets[number];
+}
+
+static const int32_t *list_of(const Writer *w, const Instruction *it) {
+  return w->lists.all + it->list;
 }
 
 static void wrong(Writer *w, const TcsType *type, const char *what) {
-  bad(w->reader, "%s has a %s where %s has to be", w->routine->name, type->name,
-      what);
+  bad(&w->reader, "%s has a %s where %s has to be", w->routine->name,
+      type->name, what);
 }
 
 static uint32_t of_type(Writer *w, int32_t number, const TcsType *type) {
@@ -277,16 +363,17 @@ static const TcsType *of_kind(Writer *w, int32_t number, TcsKind kind,
   return type;
 }
 
-static void reads(Writer *w, int32_t number) {
-  w->reads = grown(w->reader, w->reads, &w->read_space,
-                   (int64_t)w->read_count + 1, sizeof(int32_t));
+static void reads(Writer *w, Use *use, int32_t number) {
+  if (w->read_count == w->read_space)
+    w->reads = grown(&w->reader, w->reads, &w->read_space,
+                     (int64_t)w->read_count + 1, sizeof(int32_t));
   w->reads[w->read_count++] = number;
-  w->uses[w->use_count - 1].read_count++;
+  use->read_count++;
 }
 
 static uint32_t read_type_of(Writer *w, int32_t number, const TcsType *type) {
   uint32_t at = of_type(w, number, type);
-  reads(w, number);
+  reads(w, w->use, number);
   return at;
 }
 
@@ -296,7 +383,7 @@ static uint32_t read_plain(Writer *w, int32_t number, TcsKind kind) {
 
 static const TcsMember *member(Writer *w, const TcsType *type, int32_t number) {
   if (number < 0 || number >= type->member_count)
-    bad(w->reader, "%s has no part %d", type->name, number);
+    bad(&w->reader, "%s has no part %d", type->name, number);
   return &type->members[number];
 }
 
@@ -304,7 +391,7 @@ static TcsKind kind_of_number(Writer *w, int32_t number) {
   static const TcsKind kinds[] = {TCS_BYTE, TCS_INT, TCS_LONG, TCS_FLOAT,
                                   TCS_DOUBLE};
   if (number < 0 || number > 4)
-    bad(w->reader, "there is no kind of number %d", number);
+    bad(&w->reader, "there is no kind of number %d", number);
   return kinds[number];
 }
 
@@ -312,24 +399,65 @@ static TcsKind kind_of_number(Writer *w, int32_t number) {
 
 static int32_t to_instruction(Writer *w, int32_t to) {
   if (to < 0 || to >= w->routine->instruction_count)
-    bad(w->reader, "%s jumps to %d, which is outside of it", w->routine->name,
+    bad(&w->reader, "%s jumps to %d, which is outside of it", w->routine->name,
         to);
   return to; // the first labels are those of the instructions
 }
 
-static void make_string(Writer *w, const Instruction *it) {
-  if (!tcs_utf8_is_valid((const unsigned char *)it->text, (size_t)it->count))
-    bad(w->reader, "%s has a text that is not UTF-8", w->routine->name);
+static uint32_t hash_of(const char *text, int32_t count) {
+  uint32_t hash = 2166136261u;
+  for (int32_t i = 0; i < count; i++)
+    hash = (hash ^ (uint8_t)text[i]) * 16777619u;
+  return hash;
+}
+
+// Where the text stands in the table, or where it would.
+static TcsString **text_at(TcsString **texts, uint32_t space, const char *text,
+                           int32_t count) {
+  uint32_t at = hash_of(text, count) & (space - 1);
+  while (texts[at] && (texts[at]->count != count ||
+                       memcmp(texts[at]->bytes, text, (size_t)count) != 0))
+    at = (at + 1) & (space - 1);
+  return &texts[at];
+}
+
+static const TcsString *text_of(Writer *w, const char *text, int32_t count) {
+  Vm *vm = w->vm;
+  if (vm->text_count * 2 >= vm->text_space) {
+    uint32_t space = vm->text_space ? vm->text_space * 2 : 256;
+    TcsString **texts = calloc(space, sizeof(TcsString *));
+    if (!texts)
+      bad(&w->reader, "out of memory");
+    for (uint32_t i = 0; i < vm->text_space; i++)
+      if (vm->texts[i])
+        *text_at(texts, space, vm->texts[i]->bytes, vm->texts[i]->count) =
+            vm->texts[i];
+    free(vm->texts);
+    vm->texts = texts;
+    vm->text_space = space;
+  }
+  TcsString **known = text_at(vm->texts, vm->text_space, text, count);
+  if (*known)
+    return *known;
+  if (!tcs_utf8_is_valid((const unsigned char *)text, (size_t)count))
+    bad(&w->reader, "%s has a text that is not UTF-8", w->routine->name);
   TcsBlock *block =
-      take(w->reader, 1,
-           sizeof(TcsBlock) + sizeof(TcsString) + (size_t)it->count + 1);
+      arena_take(&vm->text_arena,
+                 sizeof(TcsBlock) + sizeof(TcsString) + (size_t)count + 1);
+  if (!block)
+    bad(&w->reader, "out of memory");
   block->flags = TCS_CONSTANT;
-  TcsString *text = (TcsString *)(void *)(block + 1);
-  text->count = it->count;
-  memcpy(text->bytes, it->text, (size_t)it->count);
-  Step *step_ = step(w, POINTER_OPERATION);
-  step_->a = of_plain(w, it->v[0], TCS_STRING);
-  step_->wide = (uint64_t)(uintptr_t)text;
+  TcsString *made = (TcsString *)(void *)(block + 1);
+  made->count = count;
+  memcpy(made->bytes, text, (size_t)count);
+  vm->text_count++;
+  return *known = made;
+}
+
+static void make_string(Writer *w, const Instruction *it) {
+  Step *make = step(w, POINTER_OPERATION);
+  make->a = of_plain(w, it->v[0], TCS_STRING);
+  make->wide = (uint64_t)(uintptr_t)text_of(w, it->text, it->count);
 }
 
 static void arithmetic(Writer *w, const Instruction *it) {
@@ -339,7 +467,7 @@ static void arithmetic(Writer *w, const Instruction *it) {
   bool is_whole = kind == TCS_INT || kind == TCS_LONG;
   if (operation < 0 || operation > 10 || kind == TCS_BYTE ||
       (operation > 4 && !is_whole))
-    bad(w->reader, "%s has arithmetic that there is not", w->routine->name);
+    bad(&w->reader, "%s has arithmetic that there is not", w->routine->name);
   uint32_t into = of_plain(w, it->v[0], kind);
   uint32_t left = read_plain(w, it->v[3], kind);
   uint32_t right = read_plain(w, it->v[4], is_shift ? TCS_INT : kind);
@@ -388,7 +516,7 @@ static void compare(Writer *w, const Instruction *it) {
   int32_t relation = it->v[1];
   TcsKind kind = kind_of_number(w, it->v[2]);
   if (relation < 0 || relation > 5)
-    bad(w->reader, "%s has a comparison that there is not", w->routine->name);
+    bad(&w->reader, "%s has a comparison that there is not", w->routine->name);
   uint32_t into = of_plain(w, it->v[0], TCS_BOOL);
   uint32_t left = read_plain(w, it->v[3], kind);
   uint32_t right = read_plain(w, it->v[4], kind);
@@ -447,7 +575,7 @@ static void equal(Writer *w, const Instruction *it) {
     op = EQUAL_POINTER_OPERATION;
     break;
   default:
-    bad(w->reader, "%s compares two %s", w->routine->name, type->name);
+    bad(&w->reader, "%s compares two %s", w->routine->name, type->name);
   }
   simple(w, op, into, left, right);
 }
@@ -455,13 +583,13 @@ static void equal(Writer *w, const Instruction *it) {
 static void new_value(Writer *w, const Instruction *it) {
   const TcsType *type = of_kind(w, it->v[0], TCS_VALUE, "a value with parts");
   if (it->count != type->member_count)
-    bad(w->reader, "%s makes a %s with %d parts", w->routine->name, type->name,
+    bad(&w->reader, "%s makes a %s with %d parts", w->routine->name, type->name,
         it->count);
   uint32_t into = place(w, it->v[0]);
   begin(w, into, type->size);
   for (int32_t i = 0; i < it->count; i++) {
     const TcsMember *part = &type->members[i];
-    uint32_t from = read_type_of(w, it->list[i], part->type);
+    uint32_t from = read_type_of(w, list_of(w, it)[i], part->type);
     copy(w, into + part->offset, from, part->type->size);
   }
 }
@@ -473,7 +601,7 @@ static const TcsType *case_of(Writer *w, const TcsType *type, int32_t number) {
   if (type->kind != TCS_MAYBE)
     wrong(w, type, "a union");
   if (number != 0 && number != 1)
-    bad(w->reader, "%s has no case %d", type->name, number);
+    bad(&w->reader, "%s has no case %d", type->name, number);
   return number == 0 ? type_at(w, TCS_NONE) : type->of;
 }
 
@@ -536,50 +664,82 @@ static void is_case(Writer *w, const Instruction *it) {
     simple(w, EQUAL_INT_K_OPERATION, into, from, (uint32_t)it->v[2]);
 }
 
-static Function *function_at(Writer *w, int32_t number) {
-  return &w->set->functions[number];
-}
-
 static int32_t add_spot(Writer *w, const Spot *spot) {
-  Module *module = w->module;
-  if (module->spot_count == 0 ||
-      memcmp(&module->spots[module->spot_count - 1], spot, sizeof *spot)) {
-    module->spots = grown(w->reader, module->spots, &module->spot_space,
-                          (int64_t)module->spot_count + 1, sizeof(Spot));
-    module->spots[module->spot_count++] = *spot;
+  if (w->spot_count == 0 ||
+      memcmp(&w->spots[w->spot_count - 1], spot, sizeof *spot)) {
+    w->spots = grown(&w->reader, w->spots, &w->spot_space,
+                     (int64_t)w->spot_count + 1, sizeof(Spot));
+    w->spots[w->spot_count++] = *spot;
   }
-  return module->spot_count - 1;
+  return w->spot_count - 1;
 }
 
-// The spot of a function that is written into this one, at the statement
+static bool has_number(const int32_t *numbers, int32_t count, int32_t number) {
+  for (int32_t i = 0; i < count; i++)
+    if (numbers[i] == number)
+      return true;
+  return false;
+}
+
+static void add_inside(Writer *w, int32_t number) {
+  if (has_number(w->inside, w->inside_count, number))
+    return;
+  w->inside = grown(&w->reader, w->inside, &w->inside_space,
+                    (int64_t)w->inside_count + 1, sizeof(int32_t));
+  w->inside[w->inside_count++] = number;
+}
+
+static void add_other(Writer *w, int32_t number) {
+  if (has_number(w->others, w->other_count, number))
+    return;
+  w->others = grown(&w->reader, w->others, &w->other_space,
+                    (int64_t)w->other_count + 1, sizeof(int32_t));
+  w->others[w->other_count++] = number;
+}
+
+// A function that this one calls or makes a Func of.
+static Function *callee(Writer *w, int32_t number, int32_t keeps) {
+  Function *function = laid_out(w, number, keeps);
+  add_other(w, number);
+  return function;
+}
+
+// The Spot of a function that is written into this one, at the statement
 // `outer`.
-static int32_t move_spot(Writer *w, int32_t number, int32_t outer) {
-  for (int32_t i = 0; i < w->moved_count; i++)
-    if (w->moved[i][0] == number)
-      return w->moved[i][1];
-  Spot spot = w->module->spots[number];
-  spot.caller = spot.caller < 0 ? outer : move_spot(w, spot.caller, outer);
-  int32_t to = add_spot(w, &spot);
-  if (w->moved_count == MOVED)
-    w->moved_count = 0;
-  w->moved[w->moved_count][0] = number;
-  w->moved[w->moved_count++][1] = to;
-  return to;
+static int32_t move_spot(Writer *w, const Body *body, int32_t number,
+                         int32_t outer) {
+  if (w->moved[number] < 0) {
+    Spot spot = body->spots[number];
+    spot.caller =
+        spot.caller < 0 ? outer : move_spot(w, body, spot.caller, outer);
+    w->moved[number] = add_spot(w, &spot);
+  }
+  return w->moved[number];
 }
 
 // Writes the steps of a small function here instead of a call. Its parameters
 // stand where its frame begins already.
-static void write_in(Writer *w, const Body *body, uint32_t into) {
+static void write_in(Writer *w, int32_t number, const Body *body,
+                     uint32_t into) {
   int32_t end = new_labels(w, body->label_count + 1);
   int32_t labels = end + 1;
   int32_t outer = w->spot;
   uint32_t by = w->out;
-  w->moved_count = 0;
+  w->moved = grown(&w->reader, w->moved, &w->moved_space, body->spot_count,
+                   sizeof(int32_t));
+  for (int32_t i = 0; i < body->spot_count; i++)
+    w->moved[i] = -1;
+  add_inside(w, number);
+  for (int32_t i = 0; i < body->other_count; i++)
+    if (i < body->inside_count)
+      add_inside(w, body->others[i]);
+    else
+      add_other(w, body->others[i]);
   if (w->depth <= body->depth)
     w->depth = body->depth + 1;
   for (int32_t i = 0; i < body->step_count; i++) {
     const Step *from = &body->steps[i];
-    w->spot = move_spot(w, from->spot, outer);
+    w->spot = move_spot(w, body, from->spot, outer);
     if (from->op == RETURN_NONE_OPERATION || from->op == RETURN_N_OPERATION) {
       if (from->op == RETURN_N_OPERATION)
         copy(w, into, from->a + by, from->size);
@@ -608,19 +768,21 @@ static void write_in(Writer *w, const Body *body, uint32_t into) {
   label(w, end);
 }
 
-static void call_function(Writer *w, int32_t number, uint32_t into) {
-  const Body *body = &w->bodies[number];
-  if (w->joins && body->steps && body->depth < MOST_DEEP &&
+static const Body *body_of(Writer *w, Function *function);
+
+// The function has been laid out, and its arguments stand where they belong.
+static void call_function(Writer *w, Function *function, uint32_t into) {
+  const Body *body = body_of(w, function);
+  if (body && body->depth < MOST_DEEP &&
       w->step_count + body->step_count < MOST_STEPS &&
       w->out + body->extent < MOST_JOINED) {
-    write_in(w, body, into);
+    write_in(w, function->number, body, into);
     return;
   }
-  const Routine *routine = &w->module->routines[number];
   Step *it = simple(w, CALL_FUNCTION_OPERATION, into, w->out, 0);
-  it->wide = (uint64_t)(uintptr_t)function_at(w, number);
-  it->size = function_at(w, number)->result_size;
-  it->taken = routine->taken;
+  it->wide = (uint64_t)(uintptr_t)function;
+  it->size = function->result_size;
+  it->taken = function->taken;
 }
 
 static uint32_t result_into(Writer *w, int32_t number, int32_t type,
@@ -635,44 +797,42 @@ static uint32_t result_into(Writer *w, int32_t number, int32_t type,
 static uint32_t pass(Writer *w, const Signature *signature,
                      const Instruction *it, uint32_t at) {
   if (it->count != signature->parameter_count)
-    bad(w->reader, "%s calls something with %d arguments", w->routine->name,
+    bad(&w->reader, "%s calls something with %d arguments", w->routine->name,
         it->count);
   for (int32_t i = 0; i < it->count; i++) {
     const TcsType *type = type_at(w, signature->parameters[i]);
     at = aligned(at, type->align < 4 ? 4 : type->align);
-    copy(w, w->out + at, read_type_of(w, it->list[i], type), type->size);
+    copy(w, w->out + at, read_type_of(w, list_of(w, it)[i], type), type->size);
     at += type->size;
   }
   return at;
 }
 
 static void call(Writer *w, const Instruction *it) {
-  const Routine *routine = &w->module->routines[it->v[1]];
-  if (routine->keeps > 0)
-    bad(w->reader, "%s calls %s, which keeps values", w->routine->name,
-        routine->name);
+  Function *function = callee(w, it->v[1], 0);
+  const Routine *routine = w->program->routines[it->v[1]];
   if (it->count != routine->parameter_count)
-    bad(w->reader, "%s calls %s with %d arguments", w->routine->name,
+    bad(&w->reader, "%s calls %s with %d arguments", w->routine->name,
         routine->name, it->count);
   uint32_t size;
   uint32_t into = result_into(w, it->v[0], routine->result, &size);
   for (int32_t i = 0; i < it->count; i++) {
-    const Register *parameter = &routine->registers[i];
-    const TcsType *type = type_at(w, parameter->type);
-    copy(w, w->out + parameter->offset, read_type_of(w, it->list[i], type),
-         type->size);
+    const TcsType *type = type_at(w, routine->types[i]);
+    copy(w, w->out + function->offsets[i],
+         read_type_of(w, list_of(w, it)[i], type), type->size);
   }
-  call_function(w, it->v[1], into);
+  call_function(w, function, into);
 }
 
 static void call_external(Writer *w, const Instruction *it) {
   int32_t number = it->v[1];
-  if (number < 0 || number >= w->module->external_count)
-    bad(w->reader, "there is no external %d", number);
-  const External *external = &w->module->externals[number];
+  if (number < 0 || number >= w->program->external_count ||
+      !w->program->externals[number]->name[0])
+    bad(&w->reader, "there is no external %d", number);
+  const External *external = w->program->externals[number];
   const Signature *signature = &external->signature;
   if (it->count != signature->parameter_count)
-    bad(w->reader, "%s calls %s with %d arguments", w->routine->name,
+    bad(&w->reader, "%s calls %s with %d arguments", w->routine->name,
         external->name, it->count);
   uint32_t size;
   uint32_t into = result_into(w, it->v[0], signature->result, &size);
@@ -681,10 +841,9 @@ static void call_external(Writer *w, const Instruction *it) {
   bool is_argument = false;
   for (int32_t i = 0; i < it->count; i++) {
     const TcsType *type = type_at(w, signature->parameters[i]);
-    Step *argument = step(w, ARGUMENT_OPERATION);
-    argument->a = read_type_of(w, it->list[i], type);
-    argument->size = type->size;
-    is_argument |= it->list[i] == it->v[0];
+    uint32_t from = read_type_of(w, list_of(w, it)[i], type);
+    simple(w, ARGUMENT_OPERATION, from, 0, 0)->size = type->size;
+    is_argument |= list_of(w, it)[i] == it->v[0];
   }
   uint32_t result = is_argument ? w->out : into;
   Step *call =
@@ -697,44 +856,45 @@ static void call_external(Writer *w, const Instruction *it) {
 
 static void new_func(Writer *w, const Instruction *it, uint32_t *storage) {
   const TcsType *type = of_kind(w, it->v[0], TCS_FUNC, "a Func");
-  const Routine *routine = &w->module->routines[it->v[1]];
-  const Signature *signature = &shape_of(w, type)->methods[0];
   int32_t keeps = it->count;
+  Function *function = callee(w, it->v[1], keeps);
+  function->is_lambda = true;
+  const Routine *routine = w->program->routines[it->v[1]];
+  const Signature *signature = &shape_of(w, type)->methods[0];
   bool is_right =
       routine->result == signature->result &&
       routine->parameter_count - keeps == signature->parameter_count;
   for (int32_t i = 0; is_right && i < signature->parameter_count; i++)
-    is_right = routine->registers[keeps + i].type == signature->parameters[i];
+    is_right = routine->types[keeps + i] == signature->parameters[i];
   if (!is_right)
-    bad(w->reader, "%s is not a %s", routine->name, type->name);
+    bad(&w->reader, "%s is not a %s", routine->name, type->name);
   uint32_t at = *storage;
-  uint32_t size = KEEPS + routine->keep_size;
+  uint32_t size = KEEPS + function->keep_size;
   *storage = aligned(at + size, 8);
   begin(w, at, size);
   for (int32_t i = 0; i < keeps; i++) {
-    const Register *kept = &routine->registers[i];
-    const TcsType *kept_type = type_at(w, kept->type);
-    copy(w, at + KEEPS + (kept->offset - routine->keep_at),
-         read_type_of(w, it->list[i], kept_type), kept_type->size);
+    const TcsType *kept = type_at(w, routine->types[i]);
+    copy(w, at + KEEPS + (function->offsets[i] - function->keep_at),
+         read_type_of(w, list_of(w, it)[i], kept), kept->size);
     w->steps[w->step_count - 1].is_kept = true;
   }
-  simple(w, NEW_FUNC_OPERATION, place(w, it->v[0]), at, (uint32_t)it->v[1])
-      ->size = size;
+  Step *make = simple(w, NEW_FUNC_OPERATION, place(w, it->v[0]), at, 0);
+  make->size = size;
+  make->wide = (uint64_t)(uintptr_t)function;
 }
 
-static uint32_t func_space(Writer *w, uint32_t storage) {
-  // Each NewFuncOp has its own place in the frame, so that it holds as long as
-  // the function runs.
-  const Routine *routine = w->routine;
-  uint64_t whole = storage;
-  for (int32_t i = 0; i < routine->link_count; i++) {
-    int32_t to = w->module->links[routine->link + i];
-    if (to >= 0 && to < w->module->routine_count &&
-        w->module->routines[to].keeps >= 0)
-      whole += aligned(KEEPS + w->module->routines[to].keep_size, 8);
+// Each NewFuncOp has its own place in the frame, so that it holds as long as
+// the function runs.
+static uint32_t func_space(Writer *w) {
+  uint64_t whole = w->function->frame_size;
+  for (int32_t i = 0; i < w->routine->instruction_count; i++) {
+    const Instruction *it = &w->instructions[i];
+    if (it->kind == NEW_FUNC_OP)
+      whole += aligned(KEEPS + laid_out(w, it->v[1], it->count)->keep_size, 8);
+    if (whole > MOST_FRAME)
+      bad(&w->reader, "%s needs too much memory for its lambdas",
+          w->routine->name);
   }
-  if (whole > MOST_FRAME)
-    bad(w->reader, "%s needs too much memory for its lambdas", routine->name);
   return (uint32_t)whole;
 }
 
@@ -747,7 +907,7 @@ static void switch_by(Writer *w, const Instruction *it) {
   const TcsType *type = any(w, it->v[0]);
   uint32_t on = read_type_of(w, it->v[0], type);
   int32_t otherwise = to_instruction(w, it->v[1]);
-  int32_t *rows = it->list;
+  int32_t *rows = w->lists.all + it->list;
   int32_t count = it->count;
   for (int32_t i = 0; i < count; i++)
     to_instruction(w, rows[i * 2 + 1]);
@@ -755,7 +915,7 @@ static void switch_by(Writer *w, const Instruction *it) {
     qsort(rows, (size_t)count, 2 * sizeof(int32_t), compare_targets);
   for (int32_t i = 1; i < count; i++)
     if (rows[i * 2] == rows[i * 2 - 2])
-      bad(w->reader, "%s has two ways for %d", w->routine->name, rows[i * 2]);
+      bad(&w->reader, "%s has two ways for %d", w->routine->name, rows[i * 2]);
   if (type->kind == TCS_MAYBE && tcs_is_pointer(type->of)) {
     for (int32_t i = 0; i < count; i++)
       if (rows[i * 2] == 0 || rows[i * 2] == 1)
@@ -837,11 +997,11 @@ static void edges(Writer *w, const Instruction *it, int32_t at) {
     edge[0] = it->v[1];
     edge[1] = -3 - w->target_count;
     w->targets =
-        grown(w->reader, w->targets, &w->target_space,
+        grown(&w->reader, w->targets, &w->target_space,
               (int64_t)w->target_count + it->count + 1, sizeof(int32_t));
     w->targets[w->target_count++] = it->count;
     for (int32_t i = 0; i < it->count; i++)
-      w->targets[w->target_count++] = it->list[i * 2 + 1];
+      w->targets[w->target_count++] = list_of(w, it)[i * 2 + 1];
     break;
   case RETURN_OP:
   case STOP_OP:
@@ -859,18 +1019,18 @@ static void store_into(Writer *w, Operation op, uint32_t a, uint32_t b,
   it->has_pointers = type->has_pointers;
 }
 
-static void write_instruction(Writer *w, const Instruction *it, int32_t at,
+static void write_instruction(Writer *w, const Instruction *it,
                               uint32_t *storage) {
   const int32_t *v = it->v;
-  const Module *module = w->module;
-  Use *use = &w->uses[at];
+  const TcsProgram *program = &w->program->base;
+  Use *use = w->use;
   switch (it->kind) {
   case INT_OP: {
     const TcsType *type = any(w, v[0]);
     use->into = v[0];
     if (type->kind == TCS_BOOL || type->kind == TCS_BYTE) {
       if (v[1] < 0 || v[1] > (type->kind == TCS_BOOL ? 1 : 255))
-        bad(w->reader, "%s has the %s %d", w->routine->name, type->name, v[1]);
+        bad(&w->reader, "%s has the %s %d", w->routine->name, type->name, v[1]);
       simple(w, BYTE_OPERATION, place(w, v[0]), (uint32_t)v[1], 0);
     } else {
       if (type->kind != TCS_INT && type->kind != TCS_ENUM)
@@ -905,18 +1065,19 @@ static void write_instruction(Writer *w, const Instruction *it, int32_t at,
   case STORE_STATIC_OP: {
     bool is_load = it->kind == LOAD_STATIC_OP;
     int32_t number = is_load ? v[1] : v[0];
-    if (number < 0 || number >= module->program.static_count)
-      bad(w->reader, "there is no static %d", number);
-    const TcsStatic *it_ = &module->program.statics[number];
+    if (number < 0 || number >= program->static_count ||
+        !program->statics[number].name[0])
+      bad(&w->reader, "there is no static %d", number);
+    const TcsStatic *one = &program->statics[number];
     if (is_load) {
       use->into = v[0];
-      simple(w, LOAD_STATIC_N_OPERATION, of_type(w, v[0], it_->type),
-             it_->offset, 0)
-          ->size = it_->type->size;
+      simple(w, LOAD_STATIC_N_OPERATION, of_type(w, v[0], one->type),
+             one->offset, 0)
+          ->size = one->type->size;
     } else {
-      simple(w, STORE_STATIC_N_OPERATION, read_type_of(w, v[1], it_->type),
-             it_->offset, 0)
-          ->size = it_->type->size;
+      simple(w, STORE_STATIC_N_OPERATION, read_type_of(w, v[1], one->type),
+             one->offset, 0)
+          ->size = one->type->size;
     }
     break;
   }
@@ -940,7 +1101,7 @@ static void write_instruction(Writer *w, const Instruction *it, int32_t at,
       use->object = v[0];
       use->field = v[1];
     } else {
-      reads(w, v[0]);
+      reads(w, use, v[0]);
     }
     store_into(w, STORE_N_OPERATION, place(w, v[0]), field->offset, from,
                field->type);
@@ -1018,7 +1179,7 @@ static void write_instruction(Writer *w, const Instruction *it, int32_t at,
     TcsKind kind = kind_of_number(w, v[1]);
     use->into = v[0];
     if (kind == TCS_BYTE)
-      bad(w->reader, "%s has arithmetic that there is not", w->routine->name);
+      bad(&w->reader, "%s has arithmetic that there is not", w->routine->name);
     simple(w,
            kind == TCS_INT     ? NEGATE_INT_OPERATION
            : kind == TCS_LONG  ? NEGATE_LONG_OPERATION
@@ -1054,14 +1215,15 @@ static void write_instruction(Writer *w, const Instruction *it, int32_t at,
     break;
   case NEW_OBJECT_OP: {
     const TcsType *type = of_kind(w, v[0], TCS_CLASS, "an object");
-    int32_t maker = shape_of(w, type)->maker;
+    Function *maker = callee(w, shape_of(w, type)->maker, 0);
     use->into = v[0];
     use->makes = true;
     uint32_t into = place(w, v[0]);
     simple(w, NEW_OBJECT_OPERATION, into, (uint32_t)number_of(w, type),
            type->object_size);
-    copy(w, w->out + module->routines[maker].registers[0].offset, into,
-         sizeof(void *));
+    if (w->is_watched)
+      simple(w, ZERO_OBJECT_OPERATION, into, type->object_size, 0);
+    copy(w, w->out + maker->offsets[0], into, sizeof(void *));
     call_function(w, maker, w->out);
     break;
   }
@@ -1070,11 +1232,11 @@ static void write_instruction(Writer *w, const Instruction *it, int32_t at,
     use->into = v[0];
     uint32_t size = type->of->size;
     if ((uint64_t)it->count * size > MOST_FRAME)
-      bad(w->reader, "%s makes a list with too many items", w->routine->name);
+      bad(&w->reader, "%s makes a list with too many items", w->routine->name);
     begin(w, w->out, (uint32_t)it->count * size);
     for (int32_t i = 0; i < it->count; i++)
       copy(w, w->out + (uint32_t)i * size,
-           read_type_of(w, it->list[i], type->of), size);
+           read_type_of(w, list_of(w, it)[i], type->of), size);
     simple(w, NEW_LIST_OPERATION, place(w, v[0]), w->out,
            (uint32_t)number_of(w, type))
         ->size = (uint32_t)it->count * size;
@@ -1096,7 +1258,7 @@ static void write_instruction(Writer *w, const Instruction *it, int32_t at,
     begin(w, w->out, (uint32_t)it->count * size);
     for (int32_t i = 0; i < it->count; i++)
       copy(w, w->out + (uint32_t)i * size,
-           read_plain(w, it->list[i], TCS_STRING), size);
+           read_plain(w, list_of(w, it)[i], TCS_STRING), size);
     simple(w, NEW_STRING_OPERATION, of_plain(w, v[0], TCS_STRING), w->out,
            (uint32_t)it->count)
         ->size = (uint32_t)it->count * size;
@@ -1126,7 +1288,7 @@ static void write_instruction(Writer *w, const Instruction *it, int32_t at,
            shape->implementations[i].interface != number_of(w, interface))
       i++;
     if (i == shape->implementation_count)
-      bad(w->reader, "%s does not implement %s", type->name, interface->name);
+      bad(&w->reader, "%s does not implement %s", type->name, interface->name);
     copy(w, place(w, v[0]), read_type_of(w, v[1], type), sizeof(void *));
     break;
   }
@@ -1142,7 +1304,7 @@ static void write_instruction(Writer *w, const Instruction *it, int32_t at,
     const TcsType *type = of_kind(w, v[1], TCS_INTERFACE, "an interface");
     const Shape *shape = shape_of(w, type);
     if (v[2] < 0 || v[2] >= shape->method_count)
-      bad(w->reader, "%s has no method %d", type->name, v[2]);
+      bad(&w->reader, "%s has no method %d", type->name, v[2]);
     const Signature *method = &shape->methods[v[2]];
     use->into = v[0];
     uint32_t size;
@@ -1151,8 +1313,9 @@ static void write_instruction(Writer *w, const Instruction *it, int32_t at,
          sizeof(void *));
     uint32_t taken =
         pass(w, method, it, (uint32_t)(sizeof(Frame) + sizeof(void *)));
+    int32_t first = w->program->types->first_method[number_of(w, type)];
     Step *call = simple(w, CALL_INTERFACE_OPERATION, into, w->out,
-                        (uint32_t)(shape->first_method + v[2]));
+                        (uint32_t)(first + v[2]));
     call->size = size;
     call->taken = taken;
     break;
@@ -1218,19 +1381,20 @@ static bool has_bit(const uint64_t *bits, int32_t at) {
 }
 
 static bool is_required(const Writer *w, int32_t number, int32_t field) {
-  const TcsType *type = type_at(w, w->routine->registers[number].type);
-  return shape_of(w, type)->required[field];
+  return w->program->shapes[w->routine->types[number]]
+      ->parts[field]
+      .is_required;
 }
 
 static int32_t field_count(const Writer *w, int32_t number) {
-  return type_at(w, w->routine->registers[number].type)->member_count;
+  return type_at(w, w->routine->types[number])->member_count;
 }
 
 static void give_bits(Writer *w, int32_t number) {
   if (w->made[number] >= 0)
     return;
   if ((int64_t)w->bit_count + field_count(w, number) > MOST_BITS)
-    bad(w->reader, "%s is too large", w->routine->name);
+    bad(&w->reader, "%s is too large", w->routine->name);
   w->made[number] = w->bit_count;
   w->bit_count += field_count(w, number);
 }
@@ -1241,30 +1405,30 @@ static void follow_use(Writer *w, const Use *use, uint64_t *bits, bool checks) {
   const Routine *routine = w->routine;
   for (int32_t i = 0; checks && i < use->read_count; i++) {
     int32_t number = w->reads[use->read + i];
-    if (routine->registers[number].type == TCS_NONE)
+    if (routine->types[number] == TCS_NONE)
       continue;
     bool is_there = has_bit(bits, number);
     if (is_there && w->made[number] >= 0)
       for (int32_t k = 0; is_there && k < field_count(w, number); k++)
         is_there = has_bit(bits, w->made[number] + k);
     if (!is_there)
-      bad(w->reader, "%s reads register %d before it is set", routine->name,
+      bad(&w->reader, "%s reads register %d before it is set", routine->name,
           number);
   }
   if (use->object >= 0) {
     if (checks && !has_bit(bits, use->object))
-      bad(w->reader, "%s reads register %d before it is set", routine->name,
+      bad(&w->reader, "%s reads register %d before it is set", routine->name,
           use->object);
     set_bit(bits, w->made[use->object] + use->field);
   }
-  if (checks && use->returns && routine->is_maker)
+  if (checks && use->returns && w->is_maker)
     for (int32_t k = 0; k < field_count(w, 0); k++)
       if (!is_required(w, 0, k) && !has_bit(bits, w->made[0] + k))
-        bad(w->reader, "%s leaves %s without a value", routine->name,
-            type_at(w, routine->registers[0].type)->members[k].name);
+        bad(&w->reader, "%s leaves %s without a value", routine->name,
+            type_at(w, routine->types[0])->members[k].name);
   if (use->into >= 0) {
-    if (use->into == 0 && routine->is_maker)
-      bad(w->reader, "%s puts something else in the place of its object",
+    if (use->into == 0 && w->is_maker)
+      bad(&w->reader, "%s puts something else in the place of its object",
           routine->name);
     set_bit(bits, use->into);
     if (w->made[use->into] >= 0)
@@ -1287,11 +1451,12 @@ static bool meet(uint64_t *into, const uint64_t *from, int32_t words) {
   return has_changed;
 }
 
-static void check_uses(Writer *w) {
-  const Routine *routine = w->routine;
-  int32_t count = w->use_count;
-  int32_t *block_at = take(w->reader, (size_t)count + 1, sizeof(int32_t));
+static int32_t find_blocks(Writer *w) {
+  int32_t count = w->routine->instruction_count;
   const int32_t *edge = w->edges;
+  int32_t *block_at = w->blocks = grown(&w->reader, w->blocks, &w->block_space,
+                                        (int64_t)count + 1, sizeof(int32_t));
+  memset(block_at, 0, ((size_t)count + 1) * sizeof(int32_t));
   for (int32_t i = 0; i < count; i++) {
     bool ends = edge[i * 2] != -1 || edge[i * 2 + 1] != -2;
     for (int32_t k = 0; k < 2; k++) {
@@ -1311,24 +1476,45 @@ static void check_uses(Writer *w) {
     blocks += block_at[i];
     block_at[i] = blocks - 1;
   }
+  return blocks;
+}
+
+// What is known behind an instruction holds where it goes to. False when that
+// lies behind it and was not new.
+static bool go_to(Writer *w, int32_t from, int32_t to, const uint64_t *bits,
+                  int32_t words, bool *is_reached) {
+  int32_t next = w->blocks[to];
+  bool is_new = !is_reached[next];
+  is_reached[next] = true;
+  is_new |= meet(w->bits + (size_t)next * (size_t)words, bits, words);
+  return is_new && to <= from;
+}
+
+static void check_uses(Writer *w) {
+  const Routine *routine = w->routine;
+  int32_t count = routine->instruction_count;
+  int32_t blocks = find_blocks(w);
+  const int32_t *block_at = w->blocks, *edge = w->edges;
   int32_t words = w->bit_count / 64 + 1;
-  if ((int64_t)words * 64 * (blocks + 1) > MOST_BITS)
-    bad(w->reader, "%s is too large", routine->name);
-  int32_t space = 0;
-  uint64_t *all = grown(w->reader, NULL, &space, (int64_t)words * (blocks + 1),
-                        sizeof(uint64_t));
+  int64_t reached = blocks / 8 + 1; // as many words behind the bits
+  int64_t whole = (int64_t)words * (blocks + 1) + reached;
+  if (whole * 64 > MOST_BITS)
+    bad(&w->reader, "%s is too large", routine->name);
+  w->bits = grown(&w->reader, w->bits, &w->bit_space, whole, sizeof(uint64_t));
+  uint64_t *all = w->bits, *bits = all + (size_t)words * (size_t)blocks;
+  bool *is_reached = (bool *)(void *)(bits + words);
   memset(all, 0xFF, (size_t)words * (size_t)blocks * sizeof(uint64_t));
-  uint64_t *bits = all + (size_t)words * (size_t)blocks;
   memset(all, 0, (size_t)words * sizeof(uint64_t));
+  memset(is_reached, 0, (size_t)blocks);
   for (int32_t i = 0; i < routine->parameter_count; i++) {
     set_bit(all, i);
     if (w->made[i] >= 0)
       for (int32_t k = 0; k < field_count(w, i); k++)
-        if (!(routine->is_maker && i == 0) || is_required(w, i, k))
+        if (!(w->is_maker && i == 0) || is_required(w, i, k))
           set_bit(all, w->made[i] + k);
   }
-  bool *is_reached = take(w->reader, (size_t)blocks, sizeof(bool));
   is_reached[0] = true;
+  // Once more only when a jump back has brought something new.
   for (bool again = true; again;) {
     again = false;
     for (int32_t i = 0; i < count;) {
@@ -1344,18 +1530,17 @@ static void check_uses(Writer *w) {
              (size_t)words * sizeof(uint64_t));
       for (; i < end; i++)
         follow_use(w, &w->uses[i], bits, false);
-      int32_t to[2] = {edge[(end - 1) * 2], edge[(end - 1) * 2 + 1]};
-      if (to[0] == -1)
-        to[0] = end; // the last instruction never goes on, so there is one
+      int32_t last = end - 1;
+      // The last instruction never goes on, so there is one behind this.
+      if (edge[last * 2] == -1)
+        again |= go_to(w, last, end, bits, words, is_reached);
       for (int32_t k = 0; k < 2; k++) {
-        int32_t targets = to[k] <= -3 ? w->targets[-3 - to[k]] : to[k] >= 0;
-        for (int32_t n = 0; n < targets; n++) {
-          int32_t next =
-              block_at[to[k] >= 0 ? to[k] : w->targets[-3 - to[k] + 1 + n]];
-          again |= !is_reached[next];
-          is_reached[next] = true;
-          again |= meet(all + (size_t)next * (size_t)words, bits, words);
-        }
+        int32_t to = edge[last * 2 + k];
+        if (to >= 0)
+          again |= go_to(w, last, to, bits, words, is_reached);
+        for (int32_t n = 0; to <= -3 && n < w->targets[-3 - to]; n++)
+          again |= go_to(w, last, w->targets[-3 - to + 1 + n], bits, words,
+                         is_reached);
       }
     }
   }
@@ -1655,7 +1840,7 @@ static void with_comparison(Writer *w, Step *it, int32_t before) {
 }
 
 static void jump_with_constant(Writer *w, Step *it, int32_t before) {
-  int32_t value;
+  int32_t value = 0;
   bool on_left = constant_int(w, it->a, &value);
   bool on_right = !on_left && constant_int(w, it->b, &value);
   uint16_t op;
@@ -1747,7 +1932,7 @@ static void carry(Writer *w, const Step *it, uint32_t was) {
   if (to->uses != 1)
     return;
   w->carried =
-      grown(w->reader, w->carried, &w->carried_space,
+      grown(&w->reader, w->carried, &w->carried_space,
             (int64_t)w->carried_count + w->fact_count + 2, sizeof(Fact));
   Fact *facts = &w->carried[w->carried_count];
   int32_t count = 0;
@@ -1837,7 +2022,7 @@ static void forwards(Writer *w) {
     } else {
       with_constants(w, it);
     }
-    int32_t value;
+    int32_t value = 0;
     if (it->op == CHECK_CASE_OPERATION && constant_int(w, it->a, &value) &&
         value == (int32_t)it->b) {
       drop(it);
@@ -2102,43 +2287,70 @@ static void load_less(Step *it, const uint64_t *live) {
   it->size = high - low;
 }
 
-static void backwards(Writer *w) {
-  find_extent(w);
-  int32_t rows = 0;
-  for (int32_t i = 0; i < w->step_count; i++)
-    if (w->steps[i].op == LABEL_OPERATION)
-      w->labels[w->steps[i].to].live = rows++;
-  int32_t words = (int32_t)(w->extent / 64 + 1);
-  if (w->extent > MOST_JOINED || (int64_t)words * (rows + 1) * 64 > MOST_BITS)
-    return;
-  size_t whole = (size_t)words * (size_t)(rows + 1);
-  w->live = grown(w->reader, w->live, &w->live_space, (int64_t)whole,
-                  sizeof(uint64_t));
-  memset(w->live, 0, whole * sizeof(uint64_t));
-  uint64_t *live = w->live + (size_t)rows * (size_t)words;
+// The rows of the labels, and whether there is a jump back.
+static bool find_labels(Writer *w, int32_t *rows) {
+  bool has_loops = false;
+  for (int32_t i = 0; i < w->label_count; i++) {
+    w->labels[i].live = -1;
+    w->labels[i].is_loop = false;
+  }
+  for (int32_t i = 0; i < w->step_count; i++) {
+    const Step *it = &w->steps[i];
+    if (it->op == LABEL_OPERATION)
+      w->labels[it->to].live = (*rows)++;
+    else if (is_jump(it) && w->labels[it->to].live >= 0)
+      has_loops = w->labels[it->to].is_loop = true;
+  }
+  return has_loops;
+}
+
+// What is read behind each label, by way of the jumps back too.
+static void find_live(Writer *w, uint64_t *live, int32_t words) {
   for (bool again = true; again;) {
     again = false;
     memset(live, 0, (size_t)words * sizeof(uint64_t));
     for (int32_t i = w->step_count - 1; i >= 0; i--) {
       const Step *it = &w->steps[i];
-      if (it->op == LABEL_OPERATION) {
-        uint64_t *here = live_at(w, it->to, words);
-        for (int32_t k = 0; k < words; k++) {
-          again |= (live[k] & ~here[k]) != 0;
-          here[k] |= live[k];
-        }
-      } else {
+      if (it->op != LABEL_OPERATION) {
         step_back(w, i, live, words);
+        continue;
       }
+      uint64_t *here = live_at(w, it->to, words);
+      bool is_new = false;
+      for (int32_t k = 0; k < words; k++) {
+        is_new |= (live[k] & ~here[k]) != 0;
+        here[k] |= live[k];
+      }
+      again |= is_new && w->labels[it->to].is_loop;
     }
-    if (rows == 0)
-      break;
   }
+}
+
+static void backwards(Writer *w) {
+  find_extent(w);
+  int32_t rows = 0;
+  bool has_loops = find_labels(w, &rows);
+  int32_t words = (int32_t)(w->extent / 64 + 1);
+  if (w->extent > MOST_JOINED || (int64_t)words * (rows + 1) * 64 > MOST_BITS)
+    return;
+  size_t whole = (size_t)words * (size_t)(rows + 1);
+  w->live = grown(&w->reader, w->live, &w->live_space, (int64_t)whole,
+                  sizeof(uint64_t));
+  memset(w->live, 0, whole * sizeof(uint64_t));
+  uint64_t *live = w->live + (size_t)rows * (size_t)words;
+  if (has_loops)
+    find_live(w, live, words);
   memset(live, 0, (size_t)words * sizeof(uint64_t));
   for (int32_t i = w->step_count - 1; i >= 0; i--) {
     Step *it = &w->steps[i];
-    if (it->op == LABEL_OPERATION || it->op == GONE_OPERATION)
+    if (it->op == GONE_OPERATION)
       continue;
+    if (it->op == LABEL_OPERATION) {
+      if (!has_loops) // Every jump to it is still to come.
+        memcpy(live_at(w, it->to, words), live,
+               (size_t)words * sizeof(uint64_t));
+      continue;
+    }
     Range set = set_by(it);
     if (operations[it->op].traits & PURE && !is_live(live, set.at, set.end)) {
       // A BEGIN says where a value starts to be made, also when each byte of it
@@ -2160,29 +2372,6 @@ static void squeeze(Writer *w) {
     if (w->steps[i].op != GONE_OPERATION)
       w->steps[kept++] = w->steps[i];
   w->step_count = kept;
-}
-
-static void keep_body(Writer *w) {
-  int32_t count = 0;
-  for (int32_t i = 0; i < w->step_count; i++)
-    count +=
-        w->steps[i].op != BEGIN_OPERATION && w->steps[i].op != LABEL_OPERATION;
-  if (!w->joins || count > MOST_INLINE)
-    return;
-  Body *body = &w->bodies[w->number];
-  int32_t space = 0;
-  body->steps = grown(w->reader, NULL, &space, w->step_count, sizeof(Step));
-  memcpy(body->steps, w->steps, (size_t)w->step_count * sizeof(Step));
-  body->step_count = w->step_count;
-  body->extent = w->extent;
-  body->depth = w->depth;
-  // Only the labels that are still there, numbered anew.
-  for (int32_t i = 0; i < w->step_count; i++)
-    if (w->steps[i].op == LABEL_OPERATION)
-      w->labels[w->steps[i].to].live = body->label_count++;
-  for (int32_t i = 0; i < w->step_count; i++)
-    if (w->steps[i].to >= 0)
-      body->steps[i].to = w->labels[w->steps[i].to].live;
 }
 
 // ---- Steps to Code
@@ -2228,11 +2417,13 @@ static Operation sized(const Step *it) {
 }
 
 static Code *add_code(Writer *w, const Step *it, Operation op) {
-  w->code = grown(w->reader, w->code, &w->code_space,
-                  (int64_t)w->code_count + 1, sizeof(Code));
-  w->spots = grown(w->reader, w->spots, &w->spot_space,
-                   (int64_t)w->code_count + 1, sizeof(int32_t));
-  w->spots[w->code_count] = it->spot;
+  if (w->code_count == w->code_space || w->code_count == w->spot_of_space) {
+    int64_t need = (int64_t)w->code_count + 1;
+    w->code = grown(&w->reader, w->code, &w->code_space, need, sizeof(Code));
+    w->spot_of =
+        grown(&w->reader, w->spot_of, &w->spot_of_space, need, sizeof(int32_t));
+  }
+  w->spot_of[w->code_count] = it->spot;
   Code *code = &w->code[w->code_count++];
   set_op(code, op);
   code->a = it->a;
@@ -2252,8 +2443,9 @@ static bool is_next(const Writer *w, int32_t i, int32_t to) {
   return false;
 }
 
-static void emit(Writer *w) {
-  int32_t start = w->code_count;
+// What it needs of the stack.
+static uint32_t emit(Writer *w) {
+  w->code_count = 0;
   find_extent(w);
   uint32_t array = w->extent, need = w->extent;
   // First with labels in the place of jumps, whose Code is written down in `at`
@@ -2280,6 +2472,7 @@ static void emit(Writer *w) {
     switch (it->op) {
     case WIDE_OPERATION:
     case POINTER_OPERATION:
+    case NEW_FUNC_OPERATION:
     case CALL_FUNCTION_OPERATION:
       set_wide(code, it->wide);
       break;
@@ -2319,7 +2512,7 @@ static void emit(Writer *w) {
     }
   }
   // Then each jump gets how far it is.
-  int32_t at = start;
+  int32_t at = 0;
   for (int32_t i = 0; i < w->step_count; i++) {
     const Step *it = &w->steps[i];
     if (it->op == LABEL_OPERATION || it->op == BEGIN_OPERATION ||
@@ -2338,237 +2531,769 @@ static void emit(Writer *w) {
     }
     at++;
   }
-  Function *function = function_at(w, w->number);
-  function->need = aligned(need, 8);
-  function->code_count = w->code_count - start;
-  // The place in the array that will be. It moves until the last function is
-  // written.
-  function->number = start;
+  return aligned(need, 8);
+}
+
+// ---- What a function that is watched does besides
+
+static int32_t add_text(Writer *w, const char *text, int32_t count) {
+  int32_t at = w->text_count;
+  w->text =
+      grown(&w->reader, w->text, &w->text_space, (int64_t)at + count + 1, 1);
+  memcpy(w->text + at, text, (size_t)count);
+  w->text[at + count] = 0;
+  w->text_count += count + 1;
+  return at;
+}
+
+static void read_names(Writer *w) {
+  const Routine *routine = w->routine;
+  w->names = grown(&w->reader, w->names, &w->name_space,
+                   routine->register_count, sizeof(int32_t));
+  Reader reader = w->reader;
+  reader.at = routine->registers;
+  for (int32_t i = 0; i < routine->register_count; i++) {
+    int32_t count = read_count(&reader);
+    w->names[i] = add_text(w, (const char *)reader.at, count);
+    reader.at += count;
+    read_int(&reader);
+  }
+}
+
+static const char *name_of(const Writer *w, int32_t number) {
+  return w->text + w->names[number];
+}
+
+// Where a loop begins again, its statement is there again.
+static void find_again(Writer *w) {
+  int32_t count = w->routine->instruction_count;
+  w->is_again =
+      grown(&w->reader, w->is_again, &w->again_space, count, sizeof(bool));
+  memset(w->is_again, 0, (size_t)count * sizeof(bool));
+  for (int32_t i = 0; i < count; i++) {
+    const Instruction *it = &w->instructions[i];
+    int32_t to = it->kind == JUMP_OP      ? it->v[0]
+                 : it->kind == JUMP_IF_OP ? it->v[2]
+                                          : count;
+    if (to >= 0 && to <= i)
+      w->is_again[to] = true;
+  }
+}
+
+static void begin_watched(Writer *w) {
+  const Routine *routine = w->routine;
+  const Function *function = w->function;
+  read_names(w);
+  find_again(w);
+  for (int32_t i = 0; i < routine->parameter_count && !w->self; i++)
+    if (strcmp(name_of(w, i), "this") == 0 &&
+        type_at(w, routine->types[i])->kind == TCS_CLASS)
+      w->self = place(w, i);
+  // Whoever looks at a register before it is set finds nothing there.
+  uint32_t from = function->keep_size ? function->keep_at + function->keep_size
+                                      : function->taken;
+  if (from < function->frame_size)
+    simple(w, ZERO_FRAME_OPERATION, from, function->frame_size - from, 0);
+}
+
+static void mark_statement(Writer *w) {
+  w->marks = grown(&w->reader, w->marks, &w->mark_space,
+                   (int64_t)w->mark_count + 1, sizeof(int32_t));
+  w->mark = w->mark_count++;
+  w->marks[w->mark] = w->spot;
+  simple(w, MARK_OPERATION, (uint32_t)w->mark, w->self, 0);
+}
+
+static void note_value(Writer *w, const char *name, int32_t number) {
+  const TcsType *type = any(w, number);
+  if (type->kind == TCS_FUNC || type->kind == TCS_NONE ||
+      (type->kind == TCS_MAYBE && type->of->kind == TCS_FUNC) ||
+      w->values_size + type->size > MOST_VALUES)
+    return;
+  int64_t need = (int64_t)w->site_count + 1;
+  w->sites = grown(&w->reader, w->sites, &w->site_space, need, sizeof(Site));
+  w->site_names = grown(&w->reader, w->site_names, &w->site_name_space, need,
+                        sizeof(int32_t));
+  w->sites[w->site_count] = (Site){.spot = w->spot, .type = type};
+  bool is_own = name >= w->text && name < w->text + w->text_count;
+  w->site_names[w->site_count] = is_own
+                                     ? (int32_t)(name - w->text)
+                                     : add_text(w, name, (int32_t)strlen(name));
+  simple(w, VALUE_OPERATION, (uint32_t)w->site_count++, place(w, number), 0)
+      ->size = type->size;
+  w->values_size += aligned(type->size, 8);
+}
+
+// Behind an instruction: what it has put where the writer can see it, and that
+// the statement goes on after a call.
+static void watch_instruction(Writer *w, const Instruction *it, int32_t into) {
+  const int32_t *v = it->v;
+  switch (it->kind) {
+  case NEW_OBJECT_OP:
+  case CALL_OP:
+  case CALL_EXTERNAL_OP:
+  case CALL_INTERFACE_OP:
+  case CALL_FUNC_OP:
+    simple(w, MARK_AGAIN_OPERATION, (uint32_t)w->mark, w->self, 0);
+    break;
+  case STORE_STATIC_OP:
+    note_value(w, w->program->base.statics[v[0]].name, v[1]);
+    break;
+  case STORE_FIELD_OP:
+    note_value(w, member(w, any(w, v[0]), v[1])->name, v[2]);
+    break;
+  case STORE_ITEM_OP:
+    note_value(w, "[]", v[2]);
+    break;
+  default:
+    break;
+  }
+  if (into >= 0 && name_of(w, into)[0])
+    note_value(w, name_of(w, into), into);
 }
 
 // ---- A function
 
-static int32_t read_spot(Writer *w, Reader *places) {
-  Spot spot = {.function = w->number, .caller = -1};
-  spot.file = read_int(places);
-  spot.start = read_int(places);
-  spot.end = read_int(places);
-  return add_spot(w, &spot);
+static void read_all(Writer *w) {
+  int32_t count = w->routine->instruction_count;
+  w->instructions = grown(&w->reader, w->instructions, &w->instruction_space,
+                          count, sizeof(Instruction));
+  w->lists.count = 0;
+  Reader reader = w->reader;
+  reader.at = w->routine->instructions;
+  for (int32_t i = 0; i < count; i++)
+    read_instruction(&reader, &w->instructions[i], &w->lists);
 }
 
-static void write_function(Writer *w, int32_t number, Instruction *it) {
-  const Routine *routine = &w->module->routines[number];
+static void begin_function(Writer *w, Function *function) {
+  const Routine *routine = w->program->routines[function->number];
   int32_t count = routine->instruction_count;
+  w->function = function;
   w->routine = routine;
-  w->number = number;
-  w->step_count = w->label_count = w->depth = 0;
-  w->use_count = w->read_count = w->target_count = 0;
-  w->uses =
-      grown(w->reader, w->uses, &w->use_space, (int64_t)count, sizeof(Use));
-  w->edges = grown(w->reader, w->edges, &w->edge_space, (int64_t)count * 2,
+  w->reader.end = routine->batch->end;
+  w->step_count = w->label_count = w->spot_count = w->depth = 0;
+  w->inside_count = w->other_count = 0;
+  w->read_count = w->target_count = 0;
+  w->text_count = w->mark_count = w->site_count = 0;
+  w->values_size = w->self = 0;
+  const Shape *of = routine->parameter_count == 1
+                        ? w->program->shapes[routine->types[0]]
+                        : NULL;
+  w->is_maker = of && of->kind == TCS_CLASS && of->maker == function->number;
+  w->uses = grown(&w->reader, w->uses, &w->use_space, count, sizeof(Use));
+  w->edges = grown(&w->reader, w->edges, &w->edge_space, (int64_t)count * 2,
                    sizeof(int32_t));
-  w->made = grown(w->reader, w->made, &w->made_space, routine->register_count,
+  w->made = grown(&w->reader, w->made, &w->made_space, routine->register_count,
                   sizeof(int32_t));
   w->bit_count = routine->register_count;
   for (int32_t i = 0; i < routine->register_count; i++)
     w->made[i] = -1;
-  if (routine->is_maker)
+  if (w->is_maker)
     give_bits(w, 0);
-  new_labels(w, count);
-
-  Reader instructions = *w->reader, places = *w->reader;
-  instructions.at = routine->instructions;
+  read_all(w);
   // Which registers new objects come into has to be known before the first
   // store.
-  bool makes = false;
-  for (int32_t i = 0; i < routine->link_count && !makes; i++) {
-    int32_t to = w->module->links[routine->link + i];
-    makes = to >= 0 && to < w->module->routine_count &&
-            w->module->routines[to].is_maker;
-  }
-  for (int32_t i = 0; makes && i < count; i++) {
-    read_instruction(&instructions, it);
-    if (it->kind == NEW_OBJECT_OP)
-      give_bits(w, it->v[0]);
-  }
-  instructions.at = routine->instructions;
-  places.at = routine->places;
+  for (int32_t i = 0; i < count; i++)
+    if (w->instructions[i].kind == NEW_OBJECT_OP) {
+      of_kind(w, w->instructions[i].v[0], TCS_CLASS, "an object");
+      give_bits(w, w->instructions[i].v[0]);
+    }
+  if (!function->offsets)
+    laid_out(w, function->number, function->keeps);
+}
 
-  uint32_t storage = routine->frame_size;
-  w->out = func_space(w, storage);
+// The steps of the function, as few as they can be.
+static void write_steps(Writer *w, Function *function) {
+  begin_function(w, function);
+  const Routine *routine = w->routine;
+  int32_t count = routine->instruction_count;
+  uint32_t storage = function->frame_size;
+  w->out = func_space(w);
+  new_labels(w, count);
+  Reader places = w->reader;
+  places.at = routine->places;
+  if (w->is_watched)
+    begin_watched(w);
   for (int32_t i = 0; i < count; i++) {
-    read_instruction(&instructions, it);
-    w->spot = read_spot(w, &places);
-    w->uses[w->use_count++] =
-        (Use){.into = -1, .read = w->read_count, .object = -1};
+    const Instruction *it = &w->instructions[i];
+    int32_t before = i ? w->spot : -1;
+    Spot spot = {.function = function->number, .caller = -1};
+    spot.start = read_int(&places);
+    spot.end = read_int(&places);
+    w->spot = add_spot(w, &spot);
+    w->use = &w->uses[i];
+    *w->use = (Use){.into = -1, .read = w->read_count, .object = -1};
     label(w, i);
-    write_instruction(w, it, i, &storage);
+    if (w->is_watched && (w->spot != before || w->is_again[i]))
+      mark_statement(w);
+    write_instruction(w, it, &storage);
+    if (w->is_watched)
+      watch_instruction(w, it, w->use->into);
     edges(w, it, i);
   }
   if (count == 0 || w->edges[count * 2 - 2] == -1)
-    bad(w->reader, "%s goes on behind its last instruction", routine->name);
+    bad(&w->reader, "%s goes on behind its last instruction", routine->name);
   check_uses(w);
-  if (w->joins) {
-    forwards(w);
-    squeeze(w);
-    backwards(w);
-    squeeze(w);
+  for (int32_t i = 0; w->joins && i < 2; i++) {
     forwards(w);
     squeeze(w);
     backwards(w);
     squeeze(w);
   }
-  emit(w);
-  keep_body(w);
+}
+
+// ---- What is left of it
+
+// One piece of memory for several things. Without memory it is only measured.
+typedef struct Parts {
+  char *memory;
+  size_t size;
+} Parts;
+
+static void *part(Parts *parts, int64_t count, size_t size) {
+  void *at = parts->memory ? parts->memory + parts->size : NULL;
+  parts->size += ((size_t)count * size + 7) & ~(size_t)7;
+  return at;
+}
+
+static void put_numbers(int32_t *to, const int32_t *from, int32_t count) {
+  if (count)
+    memcpy(to, from, (size_t)count * sizeof(int32_t));
+}
+
+static Written *place_written(const Writer *w, Parts *parts, char **values) {
+  Written at = {.code_count = w->code_count,
+                .spot_count = w->spot_count,
+                .inside_count = w->inside_count,
+                .other_count = w->inside_count + w->other_count,
+                .mark_count = w->mark_count,
+                .site_count = w->site_count};
+  Written *written = part(parts, 1, sizeof(Written));
+  at.code = part(parts, (int64_t)w->code_count + 1, sizeof(Code));
+  at.spot_of = part(parts, w->code_count, sizeof(int32_t));
+  at.spots = part(parts, w->spot_count, sizeof(Spot));
+  at.others = part(parts, at.other_count, sizeof(int32_t));
+  at.marks = part(parts, w->mark_count, sizeof(Mark));
+  at.sites = part(parts, w->site_count, sizeof(Site));
+  *values = part(parts, w->values_size, 1);
+  if (w->is_watched) {
+    at.names = part(parts, w->routine->register_count, sizeof(const char *));
+    at.text = part(parts, w->text_count, 1);
+  }
+  if (written)
+    *written = at;
+  return written;
+}
+
+static void fill_watched(const Writer *w, Written *to, char *values) {
+  int32_t number = w->function->number;
+  if (w->text_count)
+    memcpy(to->text, w->text, (size_t)w->text_count);
+  for (int32_t i = 0; i < w->routine->register_count; i++)
+    to->names[i] = to->text + w->names[i];
+  for (int32_t i = 0; i < w->mark_count; i++)
+    to->marks[i] = (Mark){.spot = w->marks[i], .function = number};
+  for (int32_t i = 0; i < w->site_count; i++) {
+    to->sites[i] = w->sites[i];
+    to->sites[i].function = number;
+    to->sites[i].name = to->text + w->site_names[i];
+    to->sites[i].value = values;
+    values += aligned(w->sites[i].type->size, 8);
+  }
+  for (int32_t i = 0; i < to->code_count; i++) {
+    Code *code = &to->code[i];
+    if (is_op(code, MARK_OPERATION) || is_op(code, MARK_AGAIN_OPERATION))
+      set_wide(code, (uintptr_t)&to->marks[code->a]);
+    if (is_op(code, VALUE_OPERATION))
+      set_wide(code, (uintptr_t)&to->sites[code->a]);
+  }
+}
+
+static void write_code(Writer *w) {
+  uint32_t need = emit(w);
+  Parts parts = {0};
+  char *values;
+  place_written(w, &parts, &values);
+  parts.memory = calloc(1, parts.size);
+  parts.size = 0;
+  if (!parts.memory)
+    bad(&w->reader, "out of memory");
+  Written *written = place_written(w, &parts, &values);
+  memcpy(written->code, w->code, (size_t)w->code_count * sizeof(Code));
+  put_numbers(written->spot_of, w->spot_of, w->code_count);
+  memcpy(written->spots, w->spots, (size_t)w->spot_count * sizeof(Spot));
+  put_numbers(written->others, w->inside, w->inside_count);
+  put_numbers(written->others + w->inside_count, w->others, w->other_count);
+  if (w->is_watched)
+    fill_watched(w, written, values);
+  Function *function = w->function;
+  Code *owner = &written->code[w->code_count];
+  set_op(owner, OWNER_OPERATION);
+  set_wide(owner, (uintptr_t)function);
+  function->written = written;
+  function->code = written->code;
+  function->need = need;
+  if (w->is_watched)
+    vm_set_breaks(w->vm, written);
+}
+
+static Body *place_body(const Writer *w, Parts *parts, bool has_steps) {
+  Body at = {.step_count = has_steps ? w->step_count : 0,
+             .extent = w->extent,
+             .depth = w->depth,
+             .spot_count = has_steps ? w->spot_count : 0,
+             .inside_count = w->inside_count,
+             .other_count = w->inside_count + w->other_count};
+  Body *body = part(parts, 1, sizeof(Body));
+  at.spots = part(parts, at.spot_count, sizeof(Spot));
+  at.others = part(parts, at.other_count, sizeof(int32_t));
+  if (has_steps)
+    at.steps = part(parts, at.step_count, sizeof(Step));
+  if (body)
+    *body = at;
+  return body;
+}
+
+// NULL without memory.
+static Body *keep_body(Writer *w, bool is_good) {
+  int32_t count = 0;
+  for (int32_t i = 0; i < w->step_count; i++)
+    count +=
+        w->steps[i].op != BEGIN_OPERATION && w->steps[i].op != LABEL_OPERATION;
+  bool has_steps = is_good && count <= MOST_INLINE;
+  Parts parts = {0};
+  place_body(w, &parts, has_steps);
+  parts.memory = calloc(1, parts.size);
+  parts.size = 0;
+  if (!parts.memory)
+    return NULL;
+  Body *body = place_body(w, &parts, has_steps);
+  put_numbers(body->others, w->inside, w->inside_count);
+  put_numbers(body->others + w->inside_count, w->others, w->other_count);
+  if (!has_steps)
+    return body;
+  memcpy(body->spots, w->spots, (size_t)w->spot_count * sizeof(Spot));
+  memcpy(body->steps, w->steps, (size_t)w->step_count * sizeof(Step));
+  // Only the labels that are still there, numbered anew.
+  for (int32_t i = 0; i < w->step_count; i++)
+    if (w->steps[i].op == LABEL_OPERATION)
+      w->labels[w->steps[i].to].live = body->label_count++;
+  for (int32_t i = 0; i < w->step_count; i++)
+    if (w->steps[i].to >= 0)
+      body->steps[i].to = w->labels[w->steps[i].to].live;
+  return body;
+}
+
+// ---- Writers
+
+// The one that writes what goes into the function of `outer`, or the first one.
+static Writer *writer_in(Vm *vm, Writer *outer) {
+  Writer **at = outer ? &outer->inner : &vm->writer;
+  if (!*at)
+    *at = calloc(1, sizeof(Writer));
+  if (*at)
+    (*at)->level = outer ? outer->level + 1 : 0;
+  return *at;
+}
+
+static void begin_writer(Writer *w, Vm *vm, jmp_buf *back, char *why) {
+  w->reader = (Reader){.back = back, .why = why};
+  w->vm = vm;
+  w->program = vm->program;
+  w->types = vm->program->base.types;
+  w->is_watched = false;
+  w->joins = true;
+}
+
+static bool try_body(Writer *w, Vm *vm, Function *function) {
+  jmp_buf back;
+  char why[WHY];
+  begin_writer(w, vm, &back, why);
+  if (setjmp(back) != 0)
+    return false;
+  write_steps(w, function);
+  find_extent(w);
+  return true;
+}
+
+static const Body *body_of(Writer *w, Function *function) {
+  if (!w->joins)
+    return NULL;
+  if (!function->body) {
+    const Routine *routine = w->program->routines[function->number];
+    if (w->level == MOST_DEEP || routine->instruction_count > MOST_READ ||
+        vm_is_watched(w->vm, function->number))
+      return NULL;
+    Writer *inner = writer_in(w->vm, w);
+    if (!inner)
+      return NULL;
+    function->body = &being_made;
+    function->body = keep_body(inner, try_body(inner, w->vm, function));
+  }
+  return function->body && function->body->steps ? function->body : NULL;
+}
+
+static bool say_no_memory(char *why) {
+  strcpy(why, "out of memory");
+  return false;
+}
+
+bool vm_write(Vm *vm, Function *function, char *why) {
+  Writer *w = writer_in(vm, NULL);
+  if (!w)
+    return say_no_memory(why);
+  jmp_buf back;
+  begin_writer(w, vm, &back, why);
+  w->is_watched = vm_is_watched(vm, function->number);
+  w->joins = !w->is_watched;
+  if (setjmp(back) != 0)
+    return false;
+  write_steps(w, function);
+  write_code(w);
+  return true;
+}
+
+Function *vm_callable(Vm *vm, int32_t number, char *why) {
+  Writer *w = writer_in(vm, NULL);
+  if (!w) {
+    say_no_memory(why);
+    return NULL;
+  }
+  jmp_buf back;
+  begin_writer(w, vm, &back, why);
+  if (setjmp(back) != 0)
+    return NULL;
+  return laid_out(w, number, 0);
+}
+
+static void free_writers(Writer *w) {
+  while (w) {
+    void *all[] = {
+        w->instructions, w->lists.all, w->steps,  w->labels,  w->spots,
+        w->moved,        w->inside,    w->others, w->carried, w->live,
+        w->uses,         w->reads,     w->edges,  w->targets, w->made,
+        w->blocks,       w->bits,      w->code,   w->spot_of, w->is_again,
+        w->names,        w->text,      w->marks,  w->sites,   w->site_names};
+    for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
+      free(all[i]);
+    Writer *inner = w->inner;
+    free(w);
+    w = inner;
+  }
 }
 
 // ---- All functions
 
-// The initial value of a static must not read one that has none yet, in
-// whatever it calls either.
-static void check_statics(Reader *reader) {
-  Module *module = reader->module;
-  int32_t count = module->program.static_count;
-  bool *has_value = take(reader, (size_t)count, sizeof(bool));
-  size_t nodes =
-      (size_t)module->routine_count + (size_t)module->program.type_count;
-  bool *is_seen = take(reader, nodes, sizeof(bool));
-  int32_t *open = NULL, open_space = 0, open_count = 0;
-  for (int32_t i = 0; i < count; i++) {
-    int32_t number = module->static_order[i];
-    open = grown(reader, open, &open_space, 1, sizeof(int32_t));
-    open[open_count++] = module->initials[number].function;
-    while (open_count > 0) {
-      int32_t at = open[--open_count];
-      if (at < 0 && !has_value[-1 - at])
-        bad(reader, "%s reads %s, which has no value yet",
-            module->program.statics[number].name,
-            module->program.statics[-1 - at].name);
-      if (at < 0 || is_seen[at])
-        continue;
-      is_seen[at] = true;
-      if (at < module->routine_count) {
-        const Routine *routine = &module->routines[at];
-        open =
-            grown(reader, open, &open_space,
-                  (int64_t)open_count + routine->link_count, sizeof(int32_t));
-        for (int32_t k = 0; k < routine->link_count; k++)
-          open[open_count++] = module->links[routine->link + k];
-        continue;
-      }
-      int32_t interface = at - module->routine_count;
-      for (int32_t type = 0; type < module->program.type_count; type++)
-        for (int32_t k = 0; k < module->shapes[type].implementation_count;
-             k++) {
-          const Implementation *one = &module->shapes[type].implementations[k];
-          if (one->interface != interface)
-            continue;
-          open =
-              grown(reader, open, &open_space,
-                    (int64_t)open_count + one->function_count, sizeof(int32_t));
-          for (int32_t m = 0; m < one->function_count; m++)
-            open[open_count++] = one->functions[m];
-        }
-    }
-    has_value[number] = true;
-  }
+static void forget_code_of(Function *function) {
+  if (function->written)
+    for (int32_t i = 0; i < function->written->site_count; i++)
+      free(function->written->sites[i].text.bytes);
+  free(function->written);
+  free(function->body);
+  function->written = NULL;
+  function->body = NULL;
+  function->code = &function->first;
+  function->need =
+      aligned(function->keep_size ? function->keep_at + function->keep_size
+                                  : function->taken,
+              8);
 }
 
-static void set_methods(Reader *reader, CodeSet *set) {
-  Module *module = reader->module;
-  int32_t types = module->program.type_count;
-  int64_t methods = 0;
-  for (int32_t i = 0; i < types; i++) {
-    if (module->types[i].kind != TCS_INTERFACE)
-      continue;
-    module->shapes[i].first_method = (int32_t)methods;
-    methods += module->shapes[i].method_count;
+static void forget_registers_of(Function *function) {
+  free(function->offsets);
+  function->offsets = NULL;
+}
+
+static void forget_function(Function *function) {
+  forget_code_of(function);
+  forget_registers_of(function);
+  function->keeps = -1;
+  function->is_lambda = false;
+}
+
+void vm_forget_code(Vm *vm) {
+  for (int32_t i = 0; i < vm->function_count; i++)
+    forget_code_of(function_at(vm, i));
+}
+
+static bool more_functions(Vm *vm, int32_t count) {
+  int32_t pieces = (vm->function_count + FUNCTIONS - 1) / FUNCTIONS;
+  int32_t need = (int32_t)(((int64_t)count + FUNCTIONS - 1) / FUNCTIONS);
+  if (need <= pieces)
+    return true;
+  Function **functions =
+      realloc(vm->functions, (size_t)need * sizeof(Function *));
+  if (!functions)
+    return false;
+  vm->functions = functions;
+  for (; pieces < need; pieces++) {
+    Function *piece = calloc(FUNCTIONS, sizeof(Function));
+    if (!piece)
+      return false;
+    functions[pieces] = piece;
+    for (int32_t i = 0; i < FUNCTIONS; i++) {
+      Function *function = &piece[i];
+      function->number = vm->function_count++;
+      function->keeps = -1;
+      set_op(&function->first, WRITE_OPERATION);
+      set_wide(&function->first, (uintptr_t)function);
+      function->code = &function->first;
+    }
   }
-  if (methods * types > 1 << 24)
-    bad(reader, "the module has too many methods");
-  set->methods =
-      take(reader, (size_t)(methods * types), sizeof(const Function *));
-  module->method_count = (int32_t)methods;
+  return true;
+}
+
+static int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
+
+// Whether something that code names by its place is another one now.
+static bool has_other_places(const Program *was, const Program *now) {
+  int32_t statics = least(was->base.static_count, now->base.static_count);
+  int32_t externals = least(was->external_count, now->external_count);
+  for (int32_t i = 0; i < statics; i++) {
+    const TcsStatic *one = &was->base.statics[i],
+                    *other = &now->base.statics[i];
+    if (one->offset != other->offset || one->type != other->type)
+      return true;
+  }
+  return externals > 0 &&
+         memcmp(was->externals, now->externals,
+                (size_t)externals * sizeof(was->externals[0])) != 0;
+}
+
+enum { OTHER_CODE = 1, OTHER_FORM = 2 };
+
+static bool counts_on_changed(const Vm *vm, const int32_t *others,
+                              int32_t inside, int32_t count) {
+  for (int32_t i = 0; i < count; i++)
+    if (function_at(vm, others[i])->change >=
+        (i < inside ? OTHER_CODE : OTHER_FORM))
+      return true;
+  return false;
+}
+
+// The types are the same, and all statics and externals that there were.
+static void forget_changed(Vm *vm, const Program *was, const Program *now) {
+  bool is_changed = false;
+  for (int32_t i = 0; i < was->routine_count; i++) {
+    const Routine *one = was->routines[i];
+    const Routine *other = i < now->routine_count ? now->routines[i] : NULL;
+    if (one == other)
+      continue;
+    Function *function = function_at(vm, i);
+    // A Func can keep other values with the same parameters.
+    bool stays = other && has_same_form(one, other) && !function->is_lambda;
+    function->change = stays ? OTHER_CODE : OTHER_FORM;
+    is_changed = true;
+    if (stays) {
+      forget_code_of(function);
+      forget_registers_of(function);
+    } else {
+      forget_function(function);
+    }
+  }
+  for (int32_t i = 0; is_changed && i < was->routine_count; i++) {
+    Function *function = function_at(vm, i);
+    const Written *written = function->written;
+    const Body *body = function->body;
+    if ((written &&
+         counts_on_changed(vm, written->others, written->inside_count,
+                           written->other_count)) ||
+        (body && counts_on_changed(vm, body->others, body->inside_count,
+                                   body->other_count)))
+      forget_code_of(function);
+  }
+  for (int32_t i = 0; is_changed && i < was->routine_count; i++)
+    function_at(vm, i)->change = 0;
+}
+
+// What a class has for the methods of the interfaces is looked up when it is
+// called (vm_run.c). Until then every class has the same empty row.
+static void forget_methods(Vm *vm) {
+  for (int32_t i = 0; i < vm->method_types; i++)
+    if (vm->methods[i] != vm->no_methods) {
+      free(vm->methods[i]);
+      vm->methods[i] = vm->no_methods;
+    }
+}
+
+static bool more_methods(Vm *vm, const Program *now) {
+  int32_t types = now->base.type_count, methods = now->types->method_count + 1;
+  forget_methods(vm);
+  if (types <= vm->method_types && methods <= vm->method_space)
+    return true;
+  types = types > vm->method_types ? types : vm->method_types;
+  methods = methods > vm->method_space ? methods : vm->method_space;
+  Function ***rows = malloc((size_t)types * sizeof(Function **));
+  Function **empty = calloc((size_t)methods, sizeof(Function *));
+  if (!rows || !empty) {
+    free(rows);
+    free(empty);
+    return false;
+  }
   for (int32_t i = 0; i < types; i++)
-    for (int32_t k = 0; k < module->shapes[i].implementation_count; k++) {
-      const Implementation *one = &module->shapes[i].implementations[k];
-      const Shape *interface = &module->shapes[one->interface];
-      for (int32_t m = 0; m < one->function_count; m++)
-        set->methods[i * methods + interface->first_method + m] =
-            &set->functions[one->functions[m]];
-    }
+    rows[i] = empty;
+  free(vm->methods);
+  free(vm->no_methods);
+  vm->methods = rows;
+  vm->no_methods = empty;
+  vm->method_types = types;
+  vm->method_space = methods;
+  return true;
 }
 
-// Each function behind those that it calls, so that they can be written into
-// it.
-static int32_t *in_order(Reader *reader) {
-  Module *module = reader->module;
-  int32_t count = module->routine_count;
-  int32_t *order = take(reader, (size_t)count, sizeof(int32_t));
-  int32_t *next = take(reader, (size_t)count, sizeof(int32_t));
-  int32_t *open = take(reader, (size_t)count, sizeof(int32_t));
-  bool *is_seen = take(reader, (size_t)count, sizeof(bool));
-  int32_t done = 0;
-  for (int32_t i = 0; i < count; i++) {
-    if (is_seen[i])
+bool vm_run_program(Vm *vm, const Program *now) {
+  const Program *was = vm->program;
+  if (!more_functions(vm, now->routine_count) || !more_methods(vm, now))
+    return false;
+  if (was && was->types == now->types && !has_other_places(was, now))
+    forget_changed(vm, was, now);
+  else
+    for (int32_t i = 0; was && i < vm->function_count; i++)
+      forget_function(function_at(vm, i));
+  vm->program = now;
+  vm_forget_costs(vm);
+  return true;
+}
+
+void vm_end_code(Vm *vm) {
+  for (int32_t i = 0; i < vm->function_count; i++)
+    forget_function(function_at(vm, i));
+  for (int32_t i = 0; i < vm->function_count; i += FUNCTIONS)
+    free(vm->functions[i / FUNCTIONS]);
+  free(vm->functions);
+  forget_methods(vm);
+  free(vm->methods);
+  free(vm->no_methods);
+  free(vm->makes_constants);
+  free_writers(vm->writer);
+  free(vm->texts);
+  arena_free(&vm->text_arena);
+}
+
+// ---- What initial values may do
+
+static void look_at(Checker *c, Reader *reader, int32_t node) {
+  c->open = grown(reader, c->open, &c->open_space, (int64_t)c->open_count + 1,
+                  sizeof(int32_t));
+  c->open[c->open_count++] = node;
+}
+
+static const TcsType *type_of(const Checker *c, Reader *reader,
+                              const Routine *routine, int32_t number) {
+  if (number < 0 || number >= routine->register_count)
+    bad(reader, "%s has no register %d", routine->name, number);
+  return &c->program->base.types[routine->types[number]];
+}
+
+static void check_function(Checker *c, Reader *reader, const char *what,
+                           int32_t number) {
+  const Program *program = c->program;
+  const Routine *routine = program->routines[number];
+  reader->at = routine->instructions;
+  reader->end = routine->batch->end;
+  for (int32_t i = 0; i < routine->instruction_count; i++) {
+    Instruction it;
+    c->lists.count = 0;
+    read_instruction(reader, &it, &c->lists);
+    switch (it.kind) {
+    case CALL_OP:
+    case NEW_FUNC_OP:
+      look_at(c, reader, it.v[1]);
+      break;
+    case NEW_OBJECT_OP: {
+      const TcsType *type = type_of(c, reader, routine, it.v[0]);
+      if (type->kind == TCS_CLASS)
+        look_at(c, reader, program->shapes[type - program->base.types]->maker);
+      break;
+    }
+    case CALL_INTERFACE_OP:
+      look_at(c, reader,
+              program->routine_count +
+                  (int32_t)(type_of(c, reader, routine, it.v[1]) -
+                            program->base.types));
+      break;
+    case LOAD_STATIC_OP: {
+      int32_t from = it.v[1];
+      if (from < 0 || from >= program->base.static_count)
+        bad(reader, "there is no static %d", from);
+      const TcsStatic *read = &program->base.statics[from];
+      if (!read->is_readonly ||
+          !program->types->is_data[read->type - program->base.types])
+        bad(reader, "the initial value of %s reads %s, which can change", what,
+            read->name);
+      if (!c->has_value[from])
+        bad(reader, "the initial value of %s reads %s, which has none yet",
+            what, read->name);
+      break;
+    }
+    default:
+      break;
+    }
+  }
+}
+
+static void check_interface(Checker *c, Reader *reader, int32_t interface) {
+  const Program *program = c->program;
+  for (int32_t type = 0; type < program->base.type_count; type++) {
+    const Shape *shape = program->shapes[type];
+    for (int32_t k = 0; k < shape->implementation_count; k++) {
+      const Implementation *one = &shape->implementations[k];
+      for (int32_t m = 0;
+           one->interface == interface && m < one->function_count; m++)
+        look_at(c, reader, one->functions[m]);
+    }
+  }
+}
+
+bool vm_begin_check(Checker *c, const Program *program) {
+  *c = (Checker){.program = program};
+  c->has_value = calloc((size_t)program->base.static_count + 1, sizeof(bool));
+  c->is_seen = calloc((size_t)program->routine_count +
+                          (size_t)program->base.type_count + 1,
+                      sizeof(bool));
+  if (c->has_value && c->is_seen)
+    return true;
+  vm_end_check(c);
+  return false;
+}
+
+bool vm_check(Checker *c, int32_t function, const char *what, char *why) {
+  jmp_buf back;
+  Reader reader = {.back = &back, .why = why};
+  if (setjmp(back) != 0)
+    return false;
+  int32_t functions = c->program->routine_count;
+  c->open_count = 0;
+  look_at(c, &reader, function);
+  while (c->open_count > 0) {
+    int32_t at = c->open[--c->open_count];
+    if (at < 0 || at >= functions + c->program->base.type_count)
+      bad(&reader, "there is no function %d", at);
+    if (c->is_seen[at])
       continue;
-    int32_t open_count = 1;
-    open[0] = i;
-    is_seen[i] = true;
-    while (open_count > 0) {
-      int32_t at = open[open_count - 1];
-      const Routine *routine = &module->routines[at];
-      if (next[at] == routine->link_count) {
-        order[done++] = at;
-        open_count--;
-        continue;
-      }
-      int32_t to = module->links[routine->link + next[at]++];
-      if (to < 0 || to >= count || is_seen[to])
-        continue;
-      is_seen[to] = true;
-      open[open_count++] = to;
-    }
+    if (at < functions)
+      check_function(c, &reader, what, at);
+    else
+      check_interface(c, &reader, at - functions);
+    c->is_seen[at] = true;
   }
-  return order;
+  return true;
 }
 
-void write_code(Reader *reader, CodeSet *set, bool joins) {
-  Module *module = reader->module;
-  int32_t count = module->routine_count;
-  for (int32_t i = 0; i < count; i++)
-    lay_out(reader, &module->routines[i]);
-  check_statics(reader);
-  set->functions = take(reader, (size_t)count, sizeof(Function));
-  for (int32_t i = 0; i < count; i++) {
-    const Routine *routine = &module->routines[i];
-    Function *function = &set->functions[i];
-    function->keep_at = routine->keep_at;
-    function->keep_size = routine->keep_size;
-    function->result_size =
-        routine->result == TCS_NONE ? 0 : module->types[routine->result].size;
-  }
-  set_methods(reader, set);
-  Writer w = {.reader = reader, .module = module, .set = set, .joins = joins};
-  w.bodies = take(reader, (size_t)count, sizeof(Body));
-  const int32_t *order = in_order(reader);
-  Instruction instruction = {0};
-  for (int32_t i = 0; i < count; i++)
-    write_function(&w, order[i], &instruction);
-  set->code_count = w.code_count;
-  set->code = take(reader, (size_t)w.code_count, sizeof(Code));
-  set->spots = take(reader, (size_t)w.code_count, sizeof(int32_t));
-  if (w.code_count) {
-    memcpy(set->code, w.code, (size_t)w.code_count * sizeof(Code));
-    memcpy(set->spots, w.spots, (size_t)w.code_count * sizeof(int32_t));
-  }
-  for (int32_t i = 0; i < count; i++) {
-    set->functions[i].code = &set->code[set->functions[i].number];
-    set->functions[i].number = i;
-  }
-  Spot *spots = take(reader, (size_t)module->spot_count, sizeof(Spot));
-  if (module->spot_count)
-    memcpy(spots, module->spots, (size_t)module->spot_count * sizeof(Spot));
-  module->spots = spots;
-  module->spot_space = module->spot_count;
+void vm_keep_makers(Vm *vm, Checker *c, bool all) {
+  int32_t count = least(vm->makes_count, c->program->routine_count);
+  for (int32_t i = 0; !all && i < count; i++)
+    c->is_seen[i] |= vm->makes_constants[i];
+  free(vm->makes_constants);
+  vm->makes_constants = c->is_seen;
+  vm->makes_count = c->program->routine_count;
+  c->is_seen = NULL;
+}
+
+void vm_end_check(Checker *c) {
+  free(c->has_value);
+  free(c->is_seen);
+  free(c->open);
+  free(c->lists.all);
+  *c = (Checker){0};
 }

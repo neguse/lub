@@ -87,6 +87,25 @@ bool tcs_set(TcsHeap *heap, const char *path, const char *text);
 bool tcs_write_json(TcsHeap *heap, const char *path, int32_t depth,
                     int32_t items, TcsBytes *into);
 
+// ---- Memory
+
+typedef struct TcsMemory {
+  size_t old_bytes; // of what stays from one call of the host to the next one,
+                    // with 16 more bytes for each thing
+  size_t old_blocks;
+  size_t new_bytes;     // made by the last call of the host
+  size_t kept_bytes;    // of these, what was still in use when it returned
+  uint32_t returns;     // how often a call of the host has returned
+  uint32_t collections; // how often all that stays was looked through
+} TcsMemory;
+
+const TcsMemory *tcs_memory(const TcsHeap *heap);
+
+// Is told when the collector begins, and when it has ended. That is after each
+// outermost call of the host.
+typedef void (*TcsCollects)(void *host, bool begins);
+void tcs_on_collect(TcsHeap *heap, TcsCollects collects);
+
 #ifdef __cplusplus
 }
 #endif

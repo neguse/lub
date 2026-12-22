@@ -91,8 +91,8 @@ class Gatherer
     string NameOf(Method method, List<TypeId> arguments)
     {
         var ofType = arguments.Count - method.OwnVariables;
-        var type = $"{Table.WholeNameOf(method.In)}{Table.InBrackets(arguments.Take(ofType), true)}";
-        var name = $"{type}.{method.Name}{Table.InBrackets(arguments.Skip(ofType), true)}";
+        var type = $"{Table.WholeNameOf(method.In)}{Table.InBrackets(arguments.Take(ofType), Naming.Whole)}";
+        var name = $"{type}.{method.Name}{Table.InBrackets(arguments.Skip(ofType), Naming.Whole)}";
         // Only what the parameters are tells operators, and methods for several kinds of numbers, apart.
         return method.IsAlone ? name : $"{name}({method.Parameters.Select(parameter => Table.Whole(Table.Fill(parameter.Type, arguments))).Join(", ")})";
     }
@@ -209,7 +209,7 @@ class Gatherer
         if (Declared.Names.Types[method.In.Number] is not { } type) return;
         var name = $"{(type.Space == "" ? "" : $"{type.Space}_")}{Table.NameOf(method.In)}_{method.Name}";
         var parameters = method.Parameters.Select(parameter => Table.Fill(parameter.Type, entry.Arguments));
-        if (!method.IsAlone && parameters.Count > 0) name = $"{name}_{Table.Show(parameters[0])}";
+        if (!method.IsAlone && parameters.Count > 0) name = $"{name}_{Table.Short(parameters[0])}";
         if (method.Kind == MethodKind.Instance) parameters = [Table.MakeDeclared(method.In, entry.Arguments), .. parameters];
         var nowhere = new Place(0, 0, 0);
         var made = new External

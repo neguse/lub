@@ -1,9 +1,10 @@
 // Not TinyC#: on .NET this file stands for the list that the tcs runtime has in C.
+
+namespace TinySystem;
+
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-
-namespace TinySystem;
 
 [CollectionBuilder(typeof(ListBuilder), nameof(ListBuilder.Create))]
 sealed partial class List<T> : System.Collections.Generic.IEnumerable<T>

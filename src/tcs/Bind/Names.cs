@@ -210,7 +210,8 @@ class Names
     // Files with the same namespace and the same usings have one.
     FileScope ScopeOf(Parsed file)
     {
-        List<string> uses = [Known.Library];
+        var isClosed = file.IsLibrary && SpaceOf(file) != "";
+        List<string> uses = isClosed ? [] : [Known.Library];
         foreach (var use in file.Syntax.Usings)
             if (!uses.Contains(use.Text)) uses.Add(use.Text);
         var key = $"{(file.IsLibrary ? "library " : "")}{SpaceOf(file)}:{uses.Join(",")}";
@@ -233,11 +234,15 @@ class Names
     }
 
     // The order of C#: the own namespace, then outside of any namespace, where also the namespaces themselves are names, then what is used.
+    // A using behind the namespace, as in a library file, comes before what is outside; there tcs does not look at all.
     TypeByName FindAny(FileScope from, string name)
     {
         if (InNamespace(from.Namespace, name) is { } own) return own;
-        if (InNamespace("", name) is { } outside) return outside;
-        if (IsNamespace(name)) return new UnclearType($"{name} is a namespace, and it hides a type of that name");
+        if (!from.IsClosed())
+        {
+            if (InNamespace("", name) is { } outside) return outside;
+            if (IsNamespace(name)) return new UnclearType($"{name} is a namespace, and it hides a type of that name");
+        }
         TypeNumber? found = null;
         foreach (var use in from.Uses)
             if (use != from.Namespace && InNamespace(use, name) is { } used)
@@ -285,7 +290,7 @@ class FileNames
     }
 }
 
-// What decides which type a name means in a file: its namespace and the ones it uses, TinySystem always among them.
+// What decides which type a name means in a file: its namespace and the ones it uses. A game always uses TinySystem.
 class FileScope
 {
     public required string Namespace;
@@ -316,10 +321,14 @@ class FileScope
         foreach (var (name, fact) in found.Pairs()) fact.Set(all.Find(this, name));
     }
 
+    // A library file with a namespace. It does not look outside of any namespace, where the types of a game stand.
+    public bool IsClosed() => IsLibrary && Namespace != "";
+
     // The namespaces in which an extension method is looked for, one step after the other.
     public List<List<string>> Levels()
     {
         var used = Uses.Where(use => use != Namespace);
+        if (IsClosed()) return [[Namespace], used];
         return Namespace == "" ? [[""], used] : [[Namespace], [""], used];
     }
 }

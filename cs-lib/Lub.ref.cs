@@ -1,5 +1,7 @@
 namespace Lub;
 
+using TinySystem;
+
 // The engine, as a game sees it. tools/lub-gen makes the C header, the C glue and the .NET side from this file, and the API reference of the site from the comments.
 // The numbers of an enum are the ones of its C side.
 
@@ -52,20 +54,20 @@ class ConfigOptions
 /// `App.Self` はこの app 自身。
 record struct AppRef(int Id);
 
-/// 開いた app の今の様子。
-/// Reloads と Restarts は増えていく数で、前に見た値と比べて、その間に起きたことを知る。
-/// Running は、module を読み込んで動いているか。build を待つ間と、module を読めなかった後は false。
-/// Reloads は hot reload を当てた回数、Restarts は VM を作り直した回数 (差分で移せない変更、`App.Restart`、module の書き直し)。
-/// BuildError は最後の build が通らなかったときの診断で、次に build が通ると空に戻る。
-/// ReloadNotes は最後に当てた hot reload の知らせ (field の初期値の変更など) で、無ければ空。
-record struct AppStatus(bool Running, int Reloads, int Restarts, string BuildError, string ReloadNotes);
+/// 開いた app を build したときの error。
+/// Path は、その .csproj の directory からの path (cs-lib のソースは "cs-lib/…")。
+/// Line と Column は 1 から数え、Column の 1 つは 1 文字。
+/// ソースの場所を持たない error では Line と Column は 0 で、.tcsb を読めない error では Path は module の path。
+record struct BuildError(string Path, int Line, int Column, string Text);
 
-/// ゲームの .csproj の変換の入力。
-/// path はゲームの path (.csproj の下の file は、渡した .csproj の path と同じ所から。ほかは project の directory か mount から)。
-/// Entry は entry class (.csproj の名前)。
-/// Dirs はソースを探した directory (.csproj の directory と、`Lub="Source"` の参照先。cs-lib は含まない)。
-/// Sources は変換する *.cs (cs-lib の実装を含む)、Refs は宣言だけの *.ref.cs。
-record struct ProjectInputs(string Entry, List<string> Dirs, List<string> Sources, List<string> Refs);
+/// 開いた app の今の様子。
+/// Running は、プログラムがあって動いているか。
+/// 最初の build が通らない間と、.tcsb を読めなかったときは false。
+/// Reloads と Restarts は増えていく数で、前に見た値と比べて、その間に起きたことを知る。
+/// Reloads は hot reload を当てた回数、Restarts は `Init` からやり直した回数 (状態を引き継げない変更と `App.Restart`)。
+/// BuildErrors は最後の build の error で、build が通ると空に戻る。
+/// ReloadNotes は、最後に当てた hot reload で値を引き継げなかった物と理由。1 つが 1 行。
+record struct AppStatus(bool Running, int Reloads, int Restarts, List<BuildError> BuildErrors, List<string> ReloadNotes);
 
 /// 開いた app に見せる XR の片眼。
 /// Target は描き先で、`Target = true` で宣言した color の texture。
@@ -148,63 +150,65 @@ static partial class App
     public static partial List<string> Args();
 
     /// ゲームを作り直すよう求める。
-    /// `Quitting` が true の frame を 1 回動かしてから VM を作り直し、`Init` から始める (hot reload が差分を当てられないときの作り直しと同じ)。
+    /// `Quitting` が true の frame を 1 回動かしてから、`Init` から始める (hot reload が状態を引き継げないときの作り直しと同じ)。
     /// ゲームの変数はすべて初期値に戻り、key で宣言した GPU の資源と音は残る。
-    /// 開発中の player (`lub <Entry>.csproj`、web) だけで効き、release build では何もしない。
+    /// .NET で動かしているときは何もしない。
     /// `App.Use` で開いた app なら、次の `Step` が `Quitting` の frame になり、その後に作り直す。閉じた app では何もしない。
     public static partial void Restart(AppRef app);
 
     /// 別の app を key で宣言する。
-    /// module は tcs VM の bytecode (.tcsb) か、ゲームの .csproj の path。
-    /// entry はその中の entry class の名前で、空なら module の名前。
-    /// .csproj は `lub <Entry>.csproj` と同じに build して watch し、ソースを保存すると開いた app だけに hot reload を当てる。
-    /// build を待つ間は `Step` が false を返し、この app は止まらない。
-    /// .csproj の app のソースは tcs の --trace で変換する。
-    /// .csproj を開けるのは `lub <Entry>.csproj` の player だけで、web では .tcsb を開く。
-    /// .tcsb の app は、隣の `<Entry>.batch` (tcs vm の差分) を当て、.tcsb の書き直しで作り直す。
-    /// batch を当てた時の .tcsb は当てた版として扱うので、batch と一緒に、当てた後の版の .tcsb を batch より先に書いてよい (作り直す時に読む版が揃う)。
-    /// 隣に `<Entry>.errors` (通らなかった build の診断) を置くと、読んで消し、`Status` の BuildError に入れる。
-    /// 開かれた app は自分の VM、key の資源、物理、音を持ち、この app とは何も共有しない。
+    /// module は、ゲームの .csproj か、`lub export` などが作る .tcsb の path。
+    /// entry は、その中の `IGame` の class の名前。
+    /// 空なら、プログラムに 1 つだけある `IGame` か、いくつかあれば module の file と同じ名前のもの。
+    /// .csproj は lub が build し、`lub Game.csproj` と同じに、ソースが変わると次の `Step` の始めに、動いている app に当てる。
+    /// build が通らないときは、当てずに前のまま動く (`Status` の BuildErrors)。
+    /// 状態を引き継げない変更なら、その `Step` が `Quitting` の frame になり、その後に作り直す。
+    /// .tcsb は読んだものがずっと動く。web の player は .tcsb だけを開ける (`lub edit` の page は .csproj も開ける)。
+    /// 開かれた app は、変数、key の資源、物理、音を自分だけで持ち、この app とは何も共有しない。
+    /// file の path は、開かれた app の .csproj か .tcsb の directory からになる。
     /// 宣言が途切れると、資源と同じ規則で閉じる。閉じる前に、`Quitting` が true の frame を 1 回動かす。
     /// 同じ key で module か entry を変えると、閉じて開き直す。
-    /// module の読み込みと `Init` は最初の `Step` で行う。
-    /// tcs VM の player (`lub <Entry>.csproj`、web) だけで使え、ほかでは error。
+    /// 最初の build と `Init` は、最初の `Step` で行う。
+    /// `tcs c` で作ったゲームと .NET では error になる。
     public static partial AppRef Use(string key, string module, string entry);
 
-    /// ゲームの .csproj から、変換の入力を集める (`lub <Entry>.csproj` と同じ規則)。
-    /// 自分で変換し、できた .tcsb を `Use` で開く app (エディタなど) が使う。
-    /// .csproj を読める player (`lub <Entry>.csproj`) だけで使え、web と、読めない .csproj と、入力にゲームが名指せない file (project の directory と mount の外) があるときは null。
-    public static partial ProjectInputs? Inputs(string csproj);
+    /// 開いた app の .csproj のソース 1 つを、disk の file の代わりに text にする (エディタの、まだ保存していない文字)。
+    /// path は、その .csproj の directory からの path で、`BuildError` の Path と同じ書き方。
+    /// 無い file を渡すと、その file が足されたのと同じになる。
+    /// null を渡すと、disk の file に戻る。
+    /// 次の `Step` の始めに、file を保存したときと同じに build して当てる。
+    /// cs-lib のソースと、.tcsb で開いた app では何もしない。
+    public static partial void Edit(AppRef app, string path, string? text);
 
     /// 開いた app を 1 frame 進める。
     /// app の `Gfx.MainTex` への描画は target に入り、`Gfx.Size` は target の大きさを返す。
     /// target は `Target = true` で宣言した color の texture。
     /// `Frame` の中で、pass の外から呼ぶ。
     /// 進めた frame が最後まで動いたら true。
-    /// module を読めないか、`Frame` が途中で止まったか、app が `App.Quit` を呼んだ後なら false。
+    /// 動くプログラムが無いか、`Frame` が途中で止まったか、app が `App.Quit` を呼んだ後なら false。
     /// 開いた app の中では、`Ui` は何もせず、`App.Use` は error になる。
     public static partial bool Step(AppRef app, TextureRef target, float dt, StepInput input);
 
     /// 開いた app の今の様子。
-    /// まだ `Step` していない app は、何も起きていない状態を返す。
+    /// まだ `Step` していない app では、何も起きていない。
     public static partial AppStatus Status(AppRef app);
 
     /// 開いた app の状態を、番号 slot の控えに書く (同じ番号の前の控えは置き換える)。
     /// 状態は、app の変数の全部と、そこから届く object。
     /// 控えはこの app (開いた側) が持ち、`Drop` で捨てるか、この app が終わるまで残る。
     /// 物理の world、音、file、key で宣言した資源の中身は入らない。
-    /// まだ `Step` していない app は、module を読み込んで `Init` を呼んでから書く。
-    /// 書けたら null、書けなければ理由 (module を読めない、など)。
+    /// まだ `Step` していない app は、build して `Init` を呼んでから書く。
+    /// 書けたら null、書けなければ理由。
     public static partial string? Save(AppRef app, int slot);
 
     /// 番号 slot の控えを、開いた app に読み込む。
     /// app の変数は控えの値に置き換わり、次の `Step` はそこから続く。
-    /// 控えを書いた app と別の app にも、控えた後にコードを変えた app にも読み込める。
-    /// 関数の中身は違ってよい。型の形が違えば、field を名前で対応させて移す (種類と型が同じ field は控えの値、足した field と型を変えた field は初期値、消した field は捨てる)。
+    /// 控えを書いた後にコードを変えた app にも、同じゲームを開いた別の app にも読み込める。
+    /// 型や変数が変わっていれば、hot reload と同じ決まりで値を引き継ぐ。
     /// 物理の world、音、file は読み込む前のまま。
     /// 資源の ref は控えを書いた app のもので、別の app に読み込むと、宣言し直すまで使えない。
-    /// まだ `Step` していない app は、module を読み込んで `Init` を呼んでから読み込む。
-    /// 読み込めたら null。断ったら理由 (控えが無い、控えにある型が今の版に無い、など) で、app の状態は変わらない。
+    /// まだ `Step` していない app は、build して `Init` を呼んでから読み込む。
+    /// 読み込めたら null。読み込めなければ理由で、app の状態は変わらない。
     public static partial string? Load(AppRef app, int slot);
 
     /// 番号 slot の控え (状態と入力) を捨てる。控えが無ければ何もしない。
@@ -390,7 +394,7 @@ record struct TextureRead(int Id, int Width, int Height, GfxPixelFormat Format, 
 /// draw を呼んだ所の 1 段。
 /// Site は "file:line"。
 /// Self は、その段の this の個体の Id (`InspectNode` の Id と同じ書き方)。
-/// this の無い段と、--trace で変換していないソースの段では空。
+/// this の無い段と、`Sys` の観察の関数で見ていない app では空。
 record struct PickCaller(string Site, string Self);
 
 /// `Gfx.PickResult` の結果。
@@ -1060,14 +1064,15 @@ static partial class Audio
 // ---------------------------------------------------------------- sys
 
 /// `Sys.TakeValues` の 1 件。
-/// Site は "file:line:col:代入先" (代入先は C# の書き方)、Text は値を短い文字にしたもの。
+/// Site は "file:line:col:代入先"。col は文の始まり、代入先は変数の名前か、field の C# の書き方。
+/// Text は値を短い文字にしたもので、`InspectNode` と同じ。
 record struct TraceValue(string Site, string Text);
 
 /// `Sys.Inspect` の 1 件。
-/// Path は子の C# の書き方で、そのまま `Sys.Inspect` に渡せる。Name は親から見た名前 (Count、[2]、["key"])。
-/// Type は class の instance ならその class の名前、それ以外は空。
-/// Count は子の数 (0 なら開けない)。Cycle は祖先と同じ object で、開けない。
-/// Id は object に振った通し番号の文字列で、object が生きている間は変わらず、別の object とは違う (string と値型は空)。`App.Save` で控えた状態を `App.Load` で読み込んでも、同じ個体は同じ Id のままになる。
+/// Path は C# の書き方で、そのまま `Sys.Inspect` に渡せる。Name は親から見た名前 (At、[2]、["key"])。
+/// Text は値を短い文字にしたもの (12、"abc"、Color.Red、Enemy、要素が 3 つの List は [3])、Type は型の名前。
+/// Count は子の数。Cycle は、path の途中にもある object。
+/// Id は object に振った番号の文字列で、object が生きている間は変わらず、別の object とは違う (object でなければ空)。hot reload と、`App.Save` と `App.Load` を通っても同じ。
 record struct InspectNode(string Path, string Name, string Text, string Type, string Id, int Count, bool Cycle);
 
 /// `Sys.InspectInstances` の 1 件。
@@ -1075,8 +1080,8 @@ record struct InspectNode(string Path, string Name, string Text, string Type, st
 record struct InspectInstance(string Type, string Path, string Id);
 
 /// `Sys.TakeProfile` の 1 件 (前に取り出してからの和)。
-/// Site は "file:line"。Ms はその行を実行していた時間の見積もり (0.25 ms ごとの知らせを足したもの) で、--trace で変換していない関数と API の中の時間を含み、--trace で変換した関数を呼んだ先の時間は含まない。
-/// Bytes と Allocs はその行の確保の byte (object の header を含む) と回数で、時間と同じく呼んだ先を含む。
+/// Site は "file:line"。Ms はその行を実行していた時間の見積もり (0.25 ms ごとに、いま実行している行に足したもの) で、行が呼んだ API と cs-lib の時間を含み、ゲームの関数の時間は含まない。
+/// Bytes と Allocs はその行が作った物の byte と数で、呼んだ先の数え方は時間と同じ。
 record struct ProfileLine(string Site, float Ms, int Bytes, int Allocs);
 
 /// `Sys.TakeGcPauses` の 1 件。
@@ -1085,19 +1090,21 @@ record struct GcPause(float Ms, int LiveKb);
 
 /// `Sys.TakeKept` の 1 件。
 /// Site は作った行 ("file:line")、Holder はそれを持つ field ("型.field"。static は "class.field")。
-/// Holder は、ゲームの状態の根から一番近い、前からある物の field で、新しく作った物の中の物はその新しい物を持つ field、List と Dictionary の中の物はその入れ物を持つ field になる。
-/// Count は物の数 (List の中身の並びなども 1 つと数える)、Bytes はその byte (object の header を含む)。
+/// 新しく作った物の中の物では、一番外の新しい物を持つ field になる。
+/// Count は物の数 (List と中身の並びは別に数える)、Bytes はその byte。
 record struct KeptObject(string Site, string Holder, int Count, int Bytes);
 
 /// `Sys.TakeGpuPasses` の 1 件 (1 frame の 1 つの pass)。
-/// Site は pass を始めた行 ("file:line"。tcs VM の player で、--trace で変換したソースの行から始めたときだけ。ほかは空)、Target は描き先 (texture の key、MainTex は "main"、XR の眼は "xr0" と "xr1"、depth だけの pass は depth の key)。
+/// Site は pass を始めた行 ("file:line"。負荷を数えていない間は空)、Target は描き先 (texture の key、MainTex は "main"、XR の眼は "xr0" と "xr1"、depth だけの pass は depth の key)。
 /// Ms は pass の GPU の時間で、測れない backend (metal、webgpu、sdlgpu) と測れなかった pass では -1。Draws はその pass の draw の数。
 record struct GpuPass(string Site, string Target, float Ms, int Draws);
 
 /// 時計と、動いている app の観察。
 /// 観察の関数は、`App.Self` か、`App.Use` で開いた app を受ける。閉じた app では、何も無いときと同じ結果になる。
-/// ソースの行と値は、tcs の --trace で変換したソースだけが記録する。
-/// tcs VM の player (`lub Game.csproj`) は、`App.Use` で .csproj を開いた app のソース (entry と `Lub="Source"` の参照先の directory の下の .cs) を --trace で変換する。
+/// lub が .csproj か .tcsb を動かすときだけ使え、`tcs c` で作ったゲームと .NET では、いつも何も無い。
+/// 行と値は、最初に尋ねた次の frame から記録する。記録している間、app は遅くなる。
+/// 記録するのはゲームのソースで、cs-lib と標準ライブラリの行は入らない (.tcsb で開いた app では入る)。
+/// ソースの file は、その app の .csproj の directory からの path で書く。
 static partial class Sys
 {
     /// web で動いているか。
@@ -1119,28 +1126,20 @@ static partial class Sys
     /// `TakeTrace` と同じに、前に呼んでから実行した行を返し、記録を空にする。
     /// ただし、`InspectPin` で key に覚えた個体と同じ class の別の個体を this にして通っただけの行は返さない (別の class と static のメソッドの行は返す)。
     /// key に覚えた個体が無ければ `TakeTrace` と同じ。
-    /// tcs VM の player だけ (ほかの player ではいつも空)。
     public static partial List<string> TakeTraceFor(AppRef app, string key);
 
     /// 前に呼んでから代入した値を返し、記録を空にする。
     /// 1 frame に何度も通る代入は最後の値になる。
-    /// 数はそのまま、bool は true か false、文字列は "" で囲み 40 byte で切り、null は null。
-    /// class と record struct は型の名前で、field が 4 つ以下で数と bool だけなら名前の後に {X=1 Y=2} を付ける。
-    /// List は [要素の数]、Dictionary は {…}。
     /// 順番は決まっていない。
     public static partial List<TraceValue> TakeValues(AppRef app);
 
-    /// --trace で変換した class から辿れる、今の値の木の節の子を 1 段返す。
-    /// path は節の C# の書き方 (Game.Field.Items[2]、Dictionary の項目は ["key"] か [3])。空なら根で、子は --trace で変換した class (entry が先頭、ほかは名前の順)。
-    /// class の子は static field (宣言の順)、instance と record struct の子は field (名前の順)、List の子は要素、Dictionary の子は項目 (key の順)。null の field と関数は返さない。
+    /// 今の値の木の、path の節の子を返す。
+    /// path は節の C# の書き方 (Game.Field.Items[2]、Dictionary の項目は ["key"])。空なら根で、子は static のある class。
     /// 子のうち offset 番目から count 個を返す (子の数は親の節の Count)。path が辿れなければ空。
-    /// Text は `TakeValues` と同じ書き方。
     public static partial List<InspectNode> Inspect(AppRef app, string path, int offset, int count);
 
-    /// --trace で変換した class の static から幅優先で 1 回辿り、class の instance を見つけた順に 1 度ずつ返す。
-    /// 同じ object は最初に見つけた path で 1 度だけ返す。
+    /// static から届く class の object を、一番短い path で 1 度ずつ返す。
     /// 深さは static field を 1 として maxDepth まで、List などの子は先頭の maxChildren 個まで辿る。
-    /// `Inspect` を節ごとに呼んで探すより速い (path を根から辿り直さず、値の文字を作らない)。
     public static partial List<InspectInstance> InspectInstances(AppRef app, int maxDepth, int maxChildren);
 
     /// path の節の object を key で弱く覚える (object の寿命は延ばさない)。
@@ -1151,16 +1150,15 @@ static partial class Sys
     public static partial bool InspectPinned(AppRef app, string key, string id);
 
     /// path の節の値を、text の値に書き換える (path は `Inspect` の Path)。
-    /// 書けるのは、int (10 進。enum の値も int)、float、bool (true と false)、string (" で囲む。\\ と \" と \n が使える)、参照を null にすること (text が null)。
+    /// 書けるのは、数、bool (true と false)、enum の名前、string (" で囲む。\\ と \" と \n が使える)、null。
     /// record struct、object、List、Dictionary そのものは書けない (その中の値を書く)。
     /// 書くのは呼んだ時で、app の次の frame はその値から動く。
-    /// tcs VM の player だけ。
     /// 書けたら null、書けなければ理由 (path が辿れない、書けない種類、text が値として読めない)。
     public static partial string? InspectSet(AppRef app, string path, string text);
 
     /// 行ごとの負荷 (`TakeProfile`)、GC の止まり (`TakeGcPauses`)、持ち越し (`TakeKept`)、pass ごとの GPU の時間 (`TakeGpuPasses`) を数え始める (true) か止める (false)。
-    /// GPU の pass のほかは tcs VM の player だけが数える。
-    /// 数えている間は、別の thread が 0.25 ms ごとに経った時間を知らせ、そのとき実行していた行に足す (thread の無い環境では時間を数えない)。
+    /// GPU の pass は、`tcs c` で作ったゲームと .NET でも数える。
+    /// web では、行ごとの時間を数えない (0 のまま)。
     public static partial void ProfileLines(AppRef app, bool on);
 
     /// 前に呼んでから、行ごとに足した負荷を返し、0 に戻す。
@@ -1171,8 +1169,7 @@ static partial class Sys
     public static partial List<GcPause> TakeGcPauses(AppRef app);
 
     /// frame の境目をまたいで持ち越す物を、作った行と、それを持つ field ごとに返す。
-    /// 数えるのは、前の frame の境目の後に --trace で変換したソースの行で作られ、今ゲームの状態 (entry の class と --trace で変換した class の static) から辿れる物で、一度返した物は次から返さない。
-    /// 開いた app の frame の分は、その `App.Step` の後、次の `App.Step` の前に取る。
+    /// 数えるのは、前に呼んでからの frame で作られ、その frame が終わったときにゲームの状態から辿れた物。
     /// 順番は決まっていない。
     public static partial List<KeptObject> TakeKept(AppRef app);
 

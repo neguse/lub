@@ -29,7 +29,7 @@ class DeclarationChecks
     {
         foreach (var type in endless)
         {
-            var name = Words.A(Declared.Table.NameOf(type.Number));
+            var name = Words.A(Words.Name(type.Number));
             if (type.Head != null) errors.Add(new Error(NameOf(type).At, $"{name} would have {name} in it, and so on without an end; put a List or a union between"));
         }
     }
@@ -59,7 +59,7 @@ class DeclarationChecks
         var name = method.Name;
         if (contents.MemberOf(type.Number, name) is not { } member || member is not MethodMember own)
         {
-            errors.Add(new Error(NameOf(type).At, $"{table.NameOf(type.Number)} has no method {name}, which {table.Show(asked)} asks for"));
+            errors.Add(new Error(NameOf(type).At, $"{Words.Name(type.Number)} has no method {name}, which {table.Show(asked)} asks for"));
             return;
         }
         var there = own.Methods[0];

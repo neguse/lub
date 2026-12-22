@@ -13,8 +13,8 @@ namespace Live;
 class Session
 {
     Binder binder = new Binder { };
-    // Each file by its number. One that is gone is an empty file.
-    List<Parsed> files = [];
+    // Each file by its number, which is the one in the place of an Error. One that is gone is an empty file.
+    public List<Parsed> Files = [];
     Dictionary<string, int> numbers = [];
     // Each function by its number, as it went through Emit, and what came out.
     List<Function> functions = [];
@@ -41,7 +41,7 @@ class Session
         foreach (var path in gone) ReadOne(new SourceFile(path, "", false));
     }
 
-    public Bound Bind() => binder.Bind(files);
+    public Bound Bind() => binder.Bind(Files);
 
     public Patch Take(Program program)
     {
@@ -53,15 +53,15 @@ class Session
 
     void ReadOne(SourceFile source)
     {
-        var number = numbers.GetOrNull(source.Path) ?? files.Count;
+        var number = numbers.GetOrNull(source.Path) ?? Files.Count;
         var parsed = Parser.Parse(number, source);
-        if (number < files.Count)
+        if (number < Files.Count)
         {
-            files[number] = parsed;
+            Files[number] = parsed;
             return;
         }
         numbers[source.Path] = number;
-        files.Add(parsed);
+        Files.Add(parsed);
     }
 
     Module Emitted(Program program)

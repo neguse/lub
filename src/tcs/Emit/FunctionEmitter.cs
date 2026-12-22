@@ -176,24 +176,20 @@ class FunctionEmitter
         Mark(end);
     }
 
-    // A loop that begins with a test gets it at the end, where one jump is enough for the test and the way back.
+    // A loop that begins with a test gets it twice: in front, where it may lead past the loop, and at the end, where one jump is enough for the test
+    // and the way back. So what the test says is known in the whole body, and a C compiler can use it there.
     void WriteLoop(Loop form)
     {
         if (form.Body.Count > 0 && form.Body[0].Form is If first && WayOut(first, form.Number) is { } leavesWhen)
         {
-            var test = NewLabel();
-            Jump(test);
-            var top = StartOfLoop();
             var tested = new LoopLabels(NewLabel(), NewLabel());
             loops[form.Number] = tested;
+            WriteTest(form.Body[0].At, first.Condition, leavesWhen, tested.Behind);
+            var top = StartOfLoop();
             WriteAll(form.Body.Skip(1));
             Mark(tested.Step);
             WriteAll(form.Step);
-            Mark(test);
-            var outer = at;
-            at = form.Body[0].At;
-            JumpWhen(first.Condition, !leavesWhen, top);
-            at = outer;
+            WriteTest(form.Body[0].At, first.Condition, !leavesWhen, top);
             Mark(tested.Behind);
             return;
         }
@@ -205,6 +201,14 @@ class FunctionEmitter
         WriteAll(form.Step);
         Jump(again);
         Mark(labelsOf.Behind);
+    }
+
+    void WriteTest(Span place, Expression condition, bool wanted, int label)
+    {
+        var outer = at;
+        at = place;
+        JumpWhen(condition, wanted, label);
+        at = outer;
     }
 
     // Whether the loop is left when the condition is true or when it is false, for an `if` that does nothing else.

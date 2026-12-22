@@ -1,254 +1,104 @@
-// SdfPanel of the implementation library lubx.
-// Widgets rewrite the Params (per-op number list) of the typed SdfNode in place.
-// Fields are enumerated in a fixed order in the code, so the widget order is fixed too.
-using System.Collections.Generic;
-using Lub;
-
 namespace Lubx;
 
-/// <summary>Automatically generates an ImGui tuning UI from an SDF tree.
-/// Widgets rewrite the node Params in place and return true if any of them changed (the caller uses that to trigger a remesh).
-/// Hot reload rebuilds the tree from code, so panel edits are a temporary overlay until the reload.
-/// <code>
-/// if (SdfPanel.Draw(tree))
-///     meshDirty = true;
-/// </code></summary>
-public static class SdfPanel
+using Lub;
+using TinySystem;
+
+/// `Sdf` の形の数を、画面の部品 (`Ui`) で動かして確かめる。
+///
+/// ```
+/// if (SdfPanel.Draw(shape)) mesh3d.Rebuild(Sdf.ToMesh(shape, 64));
+/// ```
+///
+/// 動かした数は `SdfShape.Params` に入るだけで、コードには残らない。気に入った数は、コードに書き写す。
+static class SdfPanel
 {
-    /// <summary>Draws the widgets from the root.
-    /// true if anything was edited.
-    /// </summary>
-    public static bool Draw(SdfNode root)
+    // The fields that begin with the two ends of a stick
+    static readonly List<string> ends = ["ax", "ay", "az", "bx", "by", "bz"];
+
+    /// shape とその元の形の部品を、木にして置く。`Ui.BeginWindow` と `Ui.EndWindow` の間で呼ぶ。
+    /// どれかの数が変わった frame は true。
+    public static bool Draw(SdfShape shape) => Node(shape, "/");
+
+    // The path tells the parts of one shape from those of another, and stays the same when a shape is folded.
+    static bool Node(SdfShape shape, string path)
     {
-        return Node(root, "/");
+        var name = shape.Name == "" ? Sdf.OpName(shape.Op) : $"{Sdf.OpName(shape.Op)} ({shape.Name})";
+        if (!Ui.TreeNode($"{name}##{path}", true)) return false;
+        var changed = Numbers(shape, path);
+        if (shape.A is { } a) changed = Node(a, $"{path}a/") || changed;
+        if (shape.B is { } b) changed = Node(b, $"{path}b/") || changed;
+        Ui.TreePop();
+        return changed;
     }
 
-    // ImGui IDs are built from the path in the tree (##/a/c etc.).
-    // With a visit-order counter, collapsing a node would shift the IDs after it and lose the open/closed state.
-    private static bool Num(SdfNode n, int index, string field, float speed,
-        string path)
+    static bool Numbers(SdfShape shape, string path) => shape.Op switch
     {
-        float v = n.Params[index];
-        float nv = Ui.DragFloat(field + "##" + path, v, speed);
-        if (nv == v)
-            return false;
-        n.Params[index] = nv;
-        return true;
-    }
+        MeshSdfOp.Sphere => Drag(shape, 0, ["r"], 0.005f, path),
+        MeshSdfOp.Box => Drag(shape, 0, ["hx", "hy", "hz"], 0.005f, path),
+        MeshSdfOp.RoundBox or MeshSdfOp.BoxFrame => Drag(shape, 0, ["hx", "hy", "hz", "e"], 0.005f, path),
+        MeshSdfOp.Ellipsoid => Drag(shape, 0, ["rx", "ry", "rz"], 0.005f, path),
+        MeshSdfOp.Capsule or MeshSdfOp.CappedCylinder =>
+            Drag(shape, 0, ends, 0.01f, path) | Drag(shape, 6, ["r"], 0.005f, path),
+        MeshSdfOp.RoundCone or MeshSdfOp.CappedCone =>
+            Drag(shape, 0, ends, 0.01f, path) | Drag(shape, 6, ["ra", "rb"], 0.005f, path),
+        MeshSdfOp.Vesica => Drag(shape, 0, ends, 0.01f, path) | Drag(shape, 6, ["w"], 0.005f, path),
+        MeshSdfOp.RoundedCylinder => Drag(shape, 0, ["r", "h", "e"], 0.005f, path),
+        MeshSdfOp.Torus => Drag(shape, 0, ["rmajor", "rminor"], 0.005f, path),
+        MeshSdfOp.CappedTorus => Drag(shape, 0, ["angle", "rmajor", "rminor"], 0.005f, path),
+        MeshSdfOp.Link => Drag(shape, 0, ["le", "rmajor", "rminor"], 0.005f, path),
+        MeshSdfOp.HexPrism or MeshSdfOp.TriPrism => Drag(shape, 0, ["h", "depth"], 0.005f, path),
+        MeshSdfOp.Octahedron => Drag(shape, 0, ["s"], 0.005f, path),
+        MeshSdfOp.Pyramid => Drag(shape, 0, ["w", "h"], 0.005f, path),
+        MeshSdfOp.CutSphere => Drag(shape, 0, ["r", "h"], 0.005f, path),
+        MeshSdfOp.SolidAngle => Drag(shape, 0, ["angle", "r"], 0.005f, path),
+        MeshSdfOp.Rhombus => Drag(shape, 0, ["la", "lb", "h", "r"], 0.005f, path),
+        MeshSdfOp.Move => Drag(shape, 0, ["x", "y", "z"], 0.01f, path),
+        MeshSdfOp.Scale => Drag(shape, 0, ["s"], 0.005f, path),
+        MeshSdfOp.Elongate => Drag(shape, 0, ["hx", "hy", "hz"], 0.005f, path),
+        MeshSdfOp.Twist or MeshSdfOp.Bend => Drag(shape, 0, ["k"], 0.01f, path),
+        MeshSdfOp.Repeat => Drag(shape, 0, ["sx", "sy", "sz"], 0.005f, path),
+        MeshSdfOp.Revolve => Drag(shape, 0, ["o"], 0.005f, path),
+        MeshSdfOp.Extrude => Drag(shape, 0, ["h"], 0.005f, path),
+        MeshSdfOp.Displace => Drag(shape, 0, ["amp", "freq"], 0.005f, path),
+        MeshSdfOp.Onion => Drag(shape, 0, ["t"], 0.002f, path),
+        MeshSdfOp.Paint =>
+            Albedo(shape, path) | Slide(shape, 3, "metallic", path) | Slide(shape, 4, "roughness", path),
+        MeshSdfOp.Bone => Drag(shape, 0, ["px", "py", "pz"], 0.01f, path),
+        MeshSdfOp.Smin or MeshSdfOp.Ssub or MeshSdfOp.Smax => Drag(shape, 0, ["k"], 0.002f, path),
+        MeshSdfOp.Round or MeshSdfOp.UnionChamfer or MeshSdfOp.IntersectChamfer or MeshSdfOp.SubtractChamfer
+            or MeshSdfOp.UnionStairs or MeshSdfOp.Pipe or MeshSdfOp.Engrave => Drag(shape, 0, ["r"], 0.002f, path),
+        MeshSdfOp.Groove or MeshSdfOp.Tongue => Drag(shape, 0, ["ra", "rb"], 0.002f, path),
+        // The four numbers of a rotation mean nothing one by one, and a count is not a number to drag
+        MeshSdfOp.Rotate or MeshSdfOp.PolarRepeat => false,
+        MeshSdfOp.MirrorX or MeshSdfOp.MirrorY or MeshSdfOp.MirrorZ or MeshSdfOp.Union or MeshSdfOp.Subtract
+            or MeshSdfOp.Intersect or MeshSdfOp.Xor => false,
+    };
 
-    private static bool Num01(SdfNode n, int index, string field, string path)
+    // One part for each field, for the numbers from first on. speed is the change for a pixel of the mouse.
+    static bool Drag(SdfShape shape, int first, List<string> fields, float speed, string path)
     {
-        float v = n.Params[index];
-        float nv = Ui.SliderFloat(field + "##" + path, v, 0, 1);
-        if (nv == v)
-            return false;
-        n.Params[index] = nv;
-        return true;
-    }
-
-    private static bool Color(SdfNode n, string path)
-    {
-        float cr = n.Params[0];
-        float cg = n.Params[1];
-        float cb = n.Params[2];
-        Ui.ColorEdit3("albedo##" + path, cr, cg, cb, out var r, out var g,
-            out var b);
-        if (r == cr && g == cg && b == cb)
-            return false;
-        n.Params[0] = r;
-        n.Params[1] = g;
-        n.Params[2] = b;
-        return true;
-    }
-
-    private static bool Nums(SdfNode n, List<string> fields, float speed,
-        string path)
-    {
-        bool changed = false;
+        var changed = false;
         for (var i = 0; i < fields.Count; i++)
-            changed = Num(n, i, fields[i], speed, path) || changed;
-        return changed;
-    }
-
-    private static bool OpParams(SdfNode n, string path)
-    {
-        bool changed = false;
-        switch (n.Op)
         {
-            case Lub.Mesh.SdfOp.Sphere:
-                changed = Num(n, 0, "r", 0.005f, path);
-                break;
-            case Lub.Mesh.SdfOp.Box:
-                changed = Nums(n, new List<string> { "hx", "hy", "hz" }, 0.005f,
-                    path);
-                break;
-            case Lub.Mesh.SdfOp.Capsule:
-                changed = Nums(n,
-                    new List<string> { "ax", "ay", "az", "bx", "by", "bz" },
-                    0.01f, path);
-                changed = Num(n, 6, "r", 0.005f, path) || changed;
-                break;
-            case Lub.Mesh.SdfOp.RoundCone:
-                changed = Nums(n,
-                    new List<string> { "ax", "ay", "az", "bx", "by", "bz" },
-                    0.01f, path);
-                changed = Num(n, 6, "ra", 0.005f, path) || changed;
-                changed = Num(n, 7, "rb", 0.005f, path) || changed;
-                break;
-            case Lub.Mesh.SdfOp.RoundBox:
-            case Lub.Mesh.SdfOp.BoxFrame:
-                changed = Nums(n, new List<string> { "hx", "hy", "hz", "e" },
-                    0.005f, path);
-                break;
-            case Lub.Mesh.SdfOp.Ellipsoid:
-                changed = Nums(n, new List<string> { "rx", "ry", "rz" }, 0.005f,
-                    path);
-                break;
-            case Lub.Mesh.SdfOp.CappedCylinder:
-                changed = Nums(n,
-                    new List<string> { "ax", "ay", "az", "bx", "by", "bz" },
-                    0.01f, path);
-                changed = Num(n, 6, "r", 0.005f, path) || changed;
-                break;
-            case Lub.Mesh.SdfOp.CappedCone:
-            case Lub.Mesh.SdfOp.Vesica:
-                changed = Nums(n,
-                    new List<string> { "ax", "ay", "az", "bx", "by", "bz" },
-                    0.01f, path);
-                if (n.Op == Lub.Mesh.SdfOp.Vesica)
-                {
-                    changed = Num(n, 6, "w", 0.005f, path) || changed;
-                }
-                else
-                {
-                    changed = Num(n, 6, "ra", 0.005f, path) || changed;
-                    changed = Num(n, 7, "rb", 0.005f, path) || changed;
-                }
-                break;
-            case Lub.Mesh.SdfOp.RoundedCylinder:
-                changed = Nums(n, new List<string> { "r", "h", "e" }, 0.005f,
-                    path);
-                break;
-            case Lub.Mesh.SdfOp.CappedTorus:
-                changed = Nums(n,
-                    new List<string> { "angle", "rmajor", "rminor" }, 0.005f,
-                    path);
-                break;
-            case Lub.Mesh.SdfOp.Link:
-                changed = Nums(n, new List<string> { "le", "rmajor", "rminor" },
-                    0.005f, path);
-                break;
-            case Lub.Mesh.SdfOp.HexPrism:
-            case Lub.Mesh.SdfOp.TriPrism:
-                changed = Nums(n, new List<string> { "h", "depth" }, 0.005f,
-                    path);
-                break;
-            case Lub.Mesh.SdfOp.Octahedron:
-                changed = Num(n, 0, "s", 0.005f, path);
-                break;
-            case Lub.Mesh.SdfOp.Pyramid:
-                changed = Nums(n, new List<string> { "w", "h" }, 0.005f, path);
-                break;
-            case Lub.Mesh.SdfOp.CutSphere:
-                changed = Nums(n, new List<string> { "r", "h" }, 0.005f, path);
-                break;
-            case Lub.Mesh.SdfOp.SolidAngle:
-                changed = Nums(n, new List<string> { "angle", "r" }, 0.005f,
-                    path);
-                break;
-            case Lub.Mesh.SdfOp.Rhombus:
-                changed = Nums(n, new List<string> { "la", "lb", "h", "r" },
-                    0.005f, path);
-                break;
-            case Lub.Mesh.SdfOp.Elongate:
-                changed = Nums(n, new List<string> { "hx", "hy", "hz" }, 0.005f,
-                    path);
-                break;
-            case Lub.Mesh.SdfOp.Twist:
-            case Lub.Mesh.SdfOp.Bend:
-                changed = Num(n, 0, "k", 0.01f, path);
-                break;
-            case Lub.Mesh.SdfOp.Repeat:
-                changed = Nums(n, new List<string> { "sx", "sy", "sz" }, 0.005f,
-                    path);
-                break;
-            case Lub.Mesh.SdfOp.Revolve:
-                changed = Num(n, 0, "o", 0.005f, path);
-                break;
-            case Lub.Mesh.SdfOp.Extrude:
-                changed = Num(n, 0, "h", 0.005f, path);
-                break;
-            case Lub.Mesh.SdfOp.Displace:
-                changed = Nums(n, new List<string> { "amp", "freq" }, 0.005f,
-                    path);
-                break;
-            case Lub.Mesh.SdfOp.Round:
-            case Lub.Mesh.SdfOp.UnionChamfer:
-            case Lub.Mesh.SdfOp.IntersectChamfer:
-            case Lub.Mesh.SdfOp.SubtractChamfer:
-            case Lub.Mesh.SdfOp.Pipe:
-            case Lub.Mesh.SdfOp.Engrave:
-            case Lub.Mesh.SdfOp.UnionStairs:
-                changed = Num(n, 0, "r", 0.002f, path);
-                break;
-            case Lub.Mesh.SdfOp.Groove:
-            case Lub.Mesh.SdfOp.Tongue:
-                changed = Nums(n, new List<string> { "ra", "rb" }, 0.002f, path);
-                break;
-            case Lub.Mesh.SdfOp.Onion:
-                changed = Num(n, 0, "t", 0.002f, path);
-                break;
-            case Lub.Mesh.SdfOp.Torus:
-                changed = Nums(n, new List<string> { "rmajor", "rminor" },
-                    0.005f, path);
-                break;
-            case Lub.Mesh.SdfOp.Move:
-                changed = Nums(n, new List<string> { "x", "y", "z" }, 0.01f,
-                    path);
-                break;
-            case Lub.Mesh.SdfOp.Scale:
-                changed = Num(n, 0, "s", 0.005f, path);
-                break;
-            case Lub.Mesh.SdfOp.Smin:
-            case Lub.Mesh.SdfOp.Ssub:
-            case Lub.Mesh.SdfOp.Smax:
-                changed = Num(n, 0, "k", 0.002f, path);
-                break;
-            case Lub.Mesh.SdfOp.Paint:
-                changed = Color(n, path) || changed;
-                changed = Num01(n, 3, "metallic", path) || changed;
-                changed = Num01(n, 4, "roughness", path) || changed;
-                break;
-            case Lub.Mesh.SdfOp.Bone:
-                changed = Nums(n, new List<string> { "px", "py", "pz" }, 0.01f,
-                    path);
-                break;
-            default:
-                // rotate (the quat is not edited directly) / mirror_x / union / ...
-                break;
+            var value = shape.Params[first + i];
+            changed = Put(shape, first + i, Ui.DragFloat($"{fields[i]}##{path}", value, speed, 0, 0)) || changed;
         }
         return changed;
     }
 
-    private static bool Node(SdfNode n, string path)
+    static bool Slide(SdfShape shape, int index, string field, string path) =>
+        Put(shape, index, Ui.SliderFloat($"{field}##{path}", shape.Params[index], 0, 1));
+
+    static bool Albedo(SdfShape shape, string path)
     {
-        string op = Sdf.OpName(n.Op);
-        string label = op;
-        if (n.Name != null)
-            label = op + " (" + n.Name + ")";
-        label = label + "##" + path;
-        bool changed = false;
-        if (Ui.TreeNode(label, true))
-        {
-            changed = OpParams(n, path);
-            if (n.C != null)
-                changed = Node(n.C, path + "c/") || changed;
-            if (n.A != null)
-                changed = Node(n.A, path + "a/") || changed;
-            if (n.B != null)
-                changed = Node(n.B, path + "b/") || changed;
-            Ui.TreePop();
-        }
-        return changed;
+        var color = Ui.ColorEdit($"albedo##{path}", new Color(shape.Params[0], shape.Params[1], shape.Params[2]));
+        return Put(shape, 0, color.R) | Put(shape, 1, color.G) | Put(shape, 2, color.B);
+    }
+
+    static bool Put(SdfShape shape, int index, float value)
+    {
+        if (shape.Params[index] == value) return false;
+        shape.Params[index] = value;
+        return true;
     }
 }

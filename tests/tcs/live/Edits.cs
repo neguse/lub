@@ -70,6 +70,8 @@ sealed class Edits(Random random, Doc[] first)
         ("a type away", 4, x => x.DeleteType),
         ("a type twice", 4, x => x.CopyType),
         ("a type moved", 5, x => x.MoveType),
+        ("a type with a name of the library", 4, x => x.AddLikeLibrary),
+        ("a type with a name of the library away", 4, x => x.DeleteLikeLibrary),
         ("a file away", 2, x => x.DeleteFile),
         ("a new file", 2, x => x.AddFile),
         ("another namespace", 4, x => x.ChangeNamespace),
@@ -537,6 +539,24 @@ sealed class Edits(Random random, Doc[] first)
         return into == file
             ? With(now, file.With((at.Start, at.End, ""), (file.Bytes.Length, file.Bytes.Length, $"\n{text}\n")))
             : With(now, file.With((at.Start, at.End, "")), into.With((into.Bytes.Length, into.Bytes.Length, $"\n{text}\n")));
+    }
+
+    // What a library file means stays the same.
+    Doc[]? AddLikeLibrary(Doc[] now)
+    {
+        if (Any([.. now.Where(doc => doc.IsLibrary && doc.Outline.Types.Count > 0)]) is not { } from || Any(from.Outline.Types) is not var (type, at)) return null;
+        if (Any([.. now.Where(doc => !doc.IsLibrary && doc.Text != "")]) is not { } into) return null;
+        var parameters = Bind.Names.HeadingOf(type).Parameters;
+        var name = parameters.Count == 0 ? at.Name : $"{at.Name}<{string.Join(", ", parameters.Select(parameter => parameter.Name.Text))}>";
+        var text = Chance(0.5) ? $"class {name} {{ public int Size = 1; public static int Of(int a) => a; }}" : $"record struct {name}(int Size) {{ public static int Of(int a) => a; }}";
+        return With(now, into.With((into.Bytes.Length, into.Bytes.Length, $"\n{text}\n")));
+    }
+
+    Doc[]? DeleteLikeLibrary(Doc[] now)
+    {
+        var names = now.Where(doc => doc.IsLibrary).SelectMany(doc => doc.Outline.Types).Select(type => type.At.Name).ToHashSet();
+        var all = now.Where(doc => !doc.IsLibrary).SelectMany(doc => doc.Outline.Types.Where(type => names.Contains(type.At.Name)).Select(type => (Doc: doc, type.At))).ToList();
+        return Any(random, all) is var (file, one) ? With(now, file.With((one.Start, one.End, ""))) : null;
     }
 
     // ---- Files

@@ -1,34 +1,19 @@
-// FpsMeter of the implementation library lubx.
-// fps being read-only is expressed by a field + doc comment.
+namespace Lubx;
 
 using Lub;
 
-namespace Lubx;
-
-/// <summary>
-/// Small helper that only holds the value of Sys.actual_fps.
-/// Keeps returning initialFps until a measurement arrives (right after startup).
-/// Call tick() every frame.
-/// </summary>
-public class FpsMeter
+/// 1 秒に何 frame 進んでいるかを覚えておく。
+/// 毎 frame `Tick` を呼ぶ。
+class FpsMeter
 {
-    /// <summary>Most recent measured FPS.
-    /// Updated by tick() (read-only for the caller).
-    /// </summary>
-    public float Fps;
-
-    public FpsMeter(float? initialFps = null)
-    {
-        Fps = initialFps ?? 60.0f;
-    }
+    /// 最後に測れた値。
+    /// 起動した直後はまだ測れていないので、`new` で渡した値のまま。
+    public float Fps = 60;
 
     public float Tick()
     {
         var measured = Sys.ActualFps();
-        if (measured > 0)
-        {
-            Fps = measured;
-        }
+        if (measured > 0) Fps = measured;
         return Fps;
     }
 }

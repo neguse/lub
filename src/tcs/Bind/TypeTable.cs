@@ -154,32 +154,39 @@ class TypeTable
     // T for a List<T>
     public TypeId? InList(TypeId type) => Of(type) is Declared x && x.Type == Library.List ? x.Arguments[0] : null;
 
-    public string Show(TypeId type) => Name(type, false);
+    // As it stands in an error, see Words.Finished.
+    public string Show(TypeId type) => Name(type, Naming.InError);
     public string A(TypeId type) => Words.A(Show(type));
     // With the namespaces: the name by which a program goes on after a reload.
-    public string Whole(TypeId type) => Name(type, true);
+    public string Whole(TypeId type) => Name(type, Naming.Whole);
+    public string Short(TypeId type) => Name(type, Naming.Short);
 
-    string Name(TypeId type, bool isWhole) => Of(type) switch
+    string Name(TypeId type, Naming naming) => Of(type) switch
     {
         Plain x => PlainName(x),
-        Declared x => $"{DeclaredName(x.Type, isWhole)}{InBrackets(x.Arguments, isWhole)}",
-        Maybe x => $"{Name(x.Of, isWhole)}?",
-        Tuple x => TupleName(x, isWhole),
-        Callable x => $"Func{InBrackets([.. x.Parameters, x.Result], isWhole)}",
+        Declared x => $"{DeclaredName(x.Type, naming)}{InBrackets(x.Arguments, naming)}",
+        Maybe x => $"{Name(x.Of, naming)}?",
+        Tuple x => TupleName(x, naming),
+        Callable x => $"Func{InBrackets([.. x.Parameters, x.Result], naming)}",
         Variable x => x.Name,
         Missing => "?",
     };
 
-    string DeclaredName(TypeNumber type, bool isWhole) => isWhole ? WholeNameOf(type) : NameOf(type);
+    string DeclaredName(TypeNumber type, Naming naming) => naming switch
+    {
+        Naming.Short => NameOf(type),
+        Naming.Whole => WholeNameOf(type),
+        Naming.InError => Words.Name(type),
+    };
 
-    public string InBrackets(List<TypeId> types, bool isWhole) => types.Count == 0 ? "" : $"<{types.Select(type => Name(type, isWhole)).Join(", ")}>";
+    public string InBrackets(List<TypeId> types, Naming naming) => types.Count == 0 ? "" : $"<{types.Select(type => Name(type, naming)).Join(", ")}>";
 
-    string TupleName(Tuple tuple, bool isWhole)
+    string TupleName(Tuple tuple, Naming naming)
     {
         List<string> parts = [];
         for (var i = 0; i < tuple.Types.Count; i++)
         {
-            var type = Name(tuple.Types[i], isWhole);
+            var type = Name(tuple.Types[i], naming);
             parts.Add(tuple.Names[i] == "" ? type : $"{type} {tuple.Names[i]}");
         }
         return $"({parts.Join(", ")})";
@@ -197,6 +204,8 @@ class TypeTable
         Plain.String => "string",
     };
 }
+
+enum Naming { Short, Whole, InError }
 
 enum Kind { Declared, Maybe, Tuple, Callable, Variable }
 record struct TypeKey(Kind Kind, int First, int Second);

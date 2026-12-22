@@ -277,18 +277,16 @@ class DeclarationReader
         Loosen(type);
         type.Content = null;
         type.Interfaces = [];
-        if (type.Head is not { } head)
-        {
+        if (type.Head is not { } head || head.Kind != TypeKind.Value)
             foreach (var (_, value) in type.DefaultsByName.Pairs()) DropValue(value);
-            return;
-        }
+        if (type.Head is not { } there) return;
         var reading = Backlog.Begin(type, 0);
         type.Reading = reading;
         foreach (var source in type.Sources)
         {
             var declaration = Names.DeclarationOf(source);
-            AskVariables(reading, type, head, Names.HeadingOf(declaration).Parameters);
-            var reader = ReaderFor(reading, Names.Files[source.File].Scope, type.Number, head.Variables);
+            AskVariables(reading, type, there, Names.HeadingOf(declaration).Parameters);
+            var reader = ReaderFor(reading, Names.Files[source.File].Scope, type.Number, there.Variables);
             // The T's stand in all that is read here.
             _ = reader.Contents.HeadOf(type.Number);
             switch (declaration)

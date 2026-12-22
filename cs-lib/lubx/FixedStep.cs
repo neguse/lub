@@ -1,208 +1,105 @@
-// FixedStep of the implementation library lubx.
-// The pending set is kept as a List of bool parallel to keys.
-
-using System;
-using System.Collections.Generic;
-using Lub;
-
 namespace Lubx;
 
-/// <summary> Fixed tick driver.
-/// Calling frame() every frame from the variable-rate onFrame(dt) separates game progress (per-frame rules, physics, AI) into fixed-Hz ticks independent of the display refresh.
-/// Ticks run 0 to maxCatchUp times per frame.
-/// Edges such as keyPressed are delivered at tick granularity, and edges in frames with 0 ticks are not lost.
-/// Read edges inside the tick callback.
-/// The callback is not kept (it is passed to frame() every frame), so after a live hot reload the new code is called from the next frame.
-/// </summary>
-public class FixedStep
+using Lub;
+using TinySystem;
+
+/// 画面の速さに関係なく、決まった間隔の tick でゲームを進める。
+///
+/// ```
+/// step.Add(dt);
+/// while (step.Next()) Tick();
+/// ```
+///
+/// tick は、画面が速ければ 0 回の frame があり、遅ければ 1 frame に何回か続く。
+/// key や button を押したかは、`Input` の代わりにここに聞く。tick の無い frame に押したものも、次の tick に届く。
+class FixedStep
 {
-    /// <summary>Fixed dt (= 1/hz) in seconds passed to the tick callback.
-    /// </summary>
-    public float TickDt;
+    /// 1 秒の tick の数。
+    public float Hz = 60;
+    /// 1 frame に続けて進める tick の数の上限。
+    /// これより遅れた分は捨てる。
+    public int MaxCatchUp = 8;
 
-    private int maxCatchUp;
-    private float accumulator = 0;
-    private bool stopped = false;
+    // Time that has passed and that no tick has used yet
+    float left = 0;
+    // What was pressed since the last tick, and what the running tick can ask for
+    FixedStepEdges waiting = new FixedStepEdges { };
+    FixedStepEdges current = new FixedStepEdges { };
 
-    // Key names scanned every frame from the start.
-    // Names not listed here (f1..f12, aliases, SDL scancode names) are added to keys the first time KeyPressed / KeyReleased asks about them.
-    // TODO: once the runtime exposes timestamped input events, replace this scan
-    // with event consumption (without changing the public API).
-    private static string[] scanKeys = new string[]
+    /// 1 回の tick の時間 (秒)。
+    public float TickDt() => 1 / Hz;
+
+    /// 過ぎた時間を足す。毎 frame、`Next` の前に 1 度呼ぶ。
+    public void Add(float dt)
     {
-        "space", "enter", "escape", "tab", "backspace",
-        "left", "right", "up", "down",
-        "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
-        "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z",
-        "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
-    };
-
-    // Key names to scan.
-    // Starts with scanKeys, and names that are asked about get added.
-    private List<string> keys = new List<string>();
-
-    // Pending tick-granularity edges.
-    // Carried over across frames until the next tick consumes them.
-    // The element count matches keys (4 for mouse, which does not use index 0).
-    private List<bool> pendingKeyPressed = new List<bool>();
-    private List<bool> pendingKeyReleased = new List<bool>();
-    private List<bool> pendingMousePressed = new List<bool>();
-    private List<bool> pendingMouseReleased = new List<bool>();
-
-    /// <summary>hz: tick frequency (positive, default = 60).
-    /// maxCatchUp: upper limit of ticks run in one frame() (1 or more, default = 8).
-    /// </summary>
-    public FixedStep(float? hz = null, int? maxCatchUp = null)
-    {
-        TickDt = 1.0f / (hz ?? 60.0f);
-        this.maxCatchUp = maxCatchUp ?? 8;
-        for (int i = 0; i < scanKeys.Length; i++)
-        {
-            keys.Add(scanKeys[i]);
-            pendingKeyPressed.Add(false);
-            pendingKeyReleased.Add(false);
-        }
-        for (int b = 0; b < 4; b++)
-        {
-            pendingMousePressed.Add(false);
-            pendingMouseReleased.Add(false);
-        }
+        waiting.Collect();
+        left = Math.Min(left + Math.Max(dt, 0), TickDt() * MaxCatchUp);
     }
 
-    /// <summary>Call every frame from onFrame.
-    /// Accumulates the measured dt and runs the fixed tick 0 to maxCatchUp times.
-    /// tick is not kept.
-    /// </summary>
-    public void Frame(float dt, Action<float> tick)
+    /// 次の tick に進む時間が残っていれば、その分を使って true。
+    public bool Next()
     {
-        LatchEdges();
-        if (dt > 0)
-        {
-            accumulator = Math.Min(accumulator + dt, TickDt * maxCatchUp);
-        }
-        stopped = false;
-        int steps = 0;
-        while (accumulator + 1e-9f >= TickDt && steps < maxCatchUp && !stopped)
-        {
-            tick(TickDt);
-            ClearPending();
-            accumulator = accumulator - TickDt;
-            if (accumulator < 0)
-            {
-                accumulator = 0;
-            }
-            steps = steps + 1;
-        }
+        current.Clear();
+        if (left + 1e-9f < TickDt()) return false;
+        left = Math.Max(left - TickDt(), 0);
+        var used = current;
+        current = waiting;
+        waiting = used;
+        return true;
     }
 
-    /// <summary>When called from inside the tick callback, discards the remaining catch-up ticks and the accumulated time for this frame and exits frame().
-    /// </summary>
+    /// 残っている時間を捨て、この frame の tick を終える。
+    /// 場面が変わったときのように、続きを進めたくないときに tick の中で呼ぶ。
     public void Stop()
     {
-        stopped = true;
-        accumulator = 0;
+        left = 0;
     }
 
-    /// <summary>Whether the key was pressed since the previous tick.
-    /// Read inside the tick callback.
-    /// Accepts the same key names as Input.KeyPressed (case-insensitive).
-    /// Names other than space, enter, escape, tab, backspace, arrows, a..z, 0..9 carry edges over starting from the frame in which they are first asked about.
-    /// </summary>
-    public bool KeyPressed(string key)
-    {
-        return pendingKeyPressed[KeyIndex(key)];
-    }
+    /// 前の tick より後に、key を押したか。tick の中で読む。
+    public bool KeyPressed(Key key) => current.KeysPressed.Contains(key);
 
-    /// <summary>Whether the key was released since the previous tick.
-    /// Read inside the tick callback.
-    /// Key names are the same as for KeyPressed.
-    /// </summary>
-    public bool KeyReleased(string key)
-    {
-        return pendingKeyReleased[KeyIndex(key)];
-    }
+    /// 前の tick より後に、key を離したか。tick の中で読む。
+    public bool KeyReleased(Key key) => current.KeysReleased.Contains(key);
 
-    /// <summary>Whether the button was pressed since the previous tick (1=left 2=middle 3=right, default = left).
-    /// </summary>
-    public bool MousePressed(int? button = null)
-    {
-        int b = button ?? 1;
-        return b >= 1 && b <= 3 && pendingMousePressed[b];
-    }
+    /// 前の tick より後に、button を押したか。tick の中で読む。
+    public bool MousePressed(MouseButton button = MouseButton.Left) => current.ButtonsPressed.Contains(button);
 
-    /// <summary>Whether the button was released since the previous tick (1=left 2=middle 3=right, default = left).
-    /// </summary>
-    public bool MouseReleased(int? button = null)
-    {
-        int b = button ?? 1;
-        return b >= 1 && b <= 3 && pendingMouseReleased[b];
-    }
+    /// 前の tick より後に、button を離したか。tick の中で読む。
+    public bool MouseReleased(MouseButton button = MouseButton.Left) => current.ButtonsReleased.Contains(button);
 
-    /// <summary>Fraction of time elapsed from the latest tick to the next tick (0 to 1).
-    /// For interpolation.
-    /// </summary>
-    public float Alpha()
-    {
-        return Math.Min(accumulator / TickDt, 1.0f);
-    }
+    /// 最後の tick から次の tick までの、どこにいるか (0 から 1)。
+    /// tick と tick の間をなめらかに描くのに使う。
+    public float Alpha() => Math.Min(left / TickDt(), 1);
+}
 
-    // Position of the key name in keys.
-    // If missing, add it and take the edge the runtime latched this frame as the pending value as is (from the next frame on, LatchEdges picks it up).
-    // The same key written differently ("R" and "r", "esc" and "escape") gets separate rows, but Input looks both up as the same key
-    private int KeyIndex(string key)
+/// `FixedStep` が覚えておく、押したものと離したもの。
+class FixedStepEdges
+{
+    public HashSet<Key> KeysPressed = [];
+    public HashSet<Key> KeysReleased = [];
+    public HashSet<MouseButton> ButtonsPressed = [];
+    public HashSet<MouseButton> ButtonsReleased = [];
+
+    /// この frame に押したものと離したものを足す。
+    public void Collect()
     {
-        for (int i = 0; i < keys.Count; i++)
+        foreach (var key in Enum.GetValues<Key>())
         {
-            if (keys[i] == key)
-            {
-                return i;
-            }
+            if (Input.KeyPressed(key)) KeysPressed.Add(key);
+            if (Input.KeyReleased(key)) KeysReleased.Add(key);
         }
-        keys.Add(key);
-        pendingKeyPressed.Add(Input.KeyPressed(key));
-        pendingKeyReleased.Add(Input.KeyReleased(key));
-        return keys.Count - 1;
-    }
-
-    // Every frame, pull in the edges the runtime latched for the frame.
-    // This is the carry-over that keeps them from being lost even in frames with 0 ticks.
-    private void LatchEdges()
-    {
-        for (int i = 0; i < keys.Count; i++)
+        foreach (var button in Enum.GetValues<MouseButton>())
         {
-            if (Input.KeyPressed(keys[i]))
-            {
-                pendingKeyPressed[i] = true;
-            }
-            if (Input.KeyReleased(keys[i]))
-            {
-                pendingKeyReleased[i] = true;
-            }
-        }
-        for (int b = 1; b <= 3; b++)
-        {
-            if (Input.MousePressed(b))
-            {
-                pendingMousePressed[b] = true;
-            }
-            if (Input.MouseReleased(b))
-            {
-                pendingMouseReleased[b] = true;
-            }
+            if (Input.MousePressed(button)) ButtonsPressed.Add(button);
+            if (Input.MouseReleased(button)) ButtonsReleased.Add(button);
         }
     }
 
-    private void ClearPending()
+    public void Clear()
     {
-        for (int i = 0; i < pendingKeyPressed.Count; i++)
-        {
-            pendingKeyPressed[i] = false;
-            pendingKeyReleased[i] = false;
-        }
-        for (int b = 0; b < pendingMousePressed.Count; b++)
-        {
-            pendingMousePressed[b] = false;
-            pendingMouseReleased[b] = false;
-        }
+        KeysPressed.Clear();
+        KeysReleased.Clear();
+        ButtonsPressed.Clear();
+        ButtonsReleased.Clear();
     }
 }

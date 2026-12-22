@@ -138,7 +138,7 @@ static class Calls
         {
             if (member is not MethodMember methods) return Wrong(body, name.At, $"{name.Text} is no method; without the ( ) it is a value", arguments);
             var method = methods.Methods[0];
-            if (method.Kind != MethodKind.Instance) return Wrong(body, name.At, $"{name.Text} belongs to the type; write {body.Table().NameOf(declared.Type)}.{name.Text}(...)", arguments);
+            if (method.Kind != MethodKind.Instance) return Wrong(body, name.At, $"{name.Text} belongs to the type; write {Words.Name(declared.Type)}.{name.Text}(...)", arguments);
             if (!Lookup.CanSee(body, method.Access, declared.Type)) return Wrong(body, name.At, Lookup.WhyHidden(body, name.Text, declared.Type), arguments);
             return Finish(body, at, new Callee(name.Text, name.At, methods.Methods, declared.Arguments, receiver, false), syntax.TypeArguments, arguments);
         }
@@ -187,7 +187,7 @@ static class Calls
         if (Choose(body, callee, places, types, arguments) is not { } method)
             return arguments.Any(argument => argument.IsWrong()) ? Operands.Fail(at) : body.Fail(at, $"there is no {callee.Name} for {arguments.Select(argument => Describe(body, argument)).Join(" and ")}");
         if (body.Purpose == Purpose.Initial && !method.IsForInitial)
-            return body.Fail(at, $"an initial value does not call {callee.Name}; only new, [ ], calculations and Lists.Repeat, Grid<T>.Make and Math stand here");
+            return body.Fail(at, $"an initial value does not call {callee.Name}; here stand new, [ ], calculations and the functions of the library that are marked [Initial]");
 
         var filled = SlotsOf(method).Select(slot => slot with { Type = body.Table().Fill(slot.Type, types) });
         List<Placed> placed = [];

@@ -36,7 +36,8 @@ record struct EnumDeclaration(Heading Heading, List<EnumMember> Members);
 record struct InterfaceDeclaration(Heading Heading, List<Signature> Methods);
 
 // What stands at the head of every type. Doc is the text of the `///` lines above it, "" without them. IsInternal: only the library sees it.
-// IsForInitial: [Initial] stands in front of a class of the library, or of one of its methods. An initial value may call them.
+// IsForInitial: [Initial] stands in front of a class or a record struct of the library, or of one of its methods or operators. An initial value
+// may call them.
 record struct Heading(Name Name, bool IsInternal, bool IsForInitial, List<TypeParameter> Parameters, string Doc);
 record struct TypeParameter(Name Name, Constraint Constraint);
 enum Constraint { None, Class, Struct } // where T : class, only in a library file
