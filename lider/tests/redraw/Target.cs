@@ -31,4 +31,12 @@ static class RedrawTarget
     public static int Value27() { return 27; } // コメント 27
     public static int Value28() { return 28; } // コメント 28
     public static int Value29() { return 29; } // コメント 29
+    static int More1() => 1;
+    static int More2() => 2;
+    static int More3() => 3;
+    static int More4() => 4;
+    static int More5() => 5;
+    static int More6() => 6;
+    static int More7() => 7;
+    static int More8() => 8;
 }

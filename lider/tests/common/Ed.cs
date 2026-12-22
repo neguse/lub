@@ -197,6 +197,7 @@ static class Ed
     // ---- What is drawn
 
     public static int FirstLine(DocView view) => view.FirstVisibleLine();
+    public static int LastLine(DocView view) => view.LastVisibleLine();
     public static float TextX(DocView view) => view.LineX();
     public static float LineY(DocView view, int line) => view.LineY(line);
     public static float LineHeight(DocView view) => view.LineHeight();

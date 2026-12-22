@@ -102,11 +102,14 @@ class PanelView
     Dictionary<int, List<string>>? drawnTexts = null;
     int drawnMiscHash = 0;
     List<string> drawnMiscTexts = [];
-    // Compile errors of this file, what to know about its applied save (shown while there are no errors), and Workspace.ErrorsVersion (redraw when it changes)
+    // Compile errors of this file, with Workspace.ErrorsVersion (redraw when it changes), and what else there is to tell
     public List<BuildError> Errors = [];
-    public List<string> Notices = [];
     public int ErrorsVersion = 0;
+    public List<string> Notices = [];
     int drawnErrors = -1;
+    string drawnNotices = "";
+    // Top edge of the bands that tell them (px; PxH if there are none)
+    float toldTop = 0;
     // Current values shown on field declaration lines (Lider decides them every frame)
     public List<FieldValue> Fields = [];
     // Line loads (passed by Lider; Enabled is false if not shown)
@@ -160,11 +163,11 @@ class PanelView
     public TextureRef? FaceTexture = null;
     public TextureRef? FrontTexture = null;
     public TextureRef? BackTexture = null;
+    public TextureRef? ValuesTexture = null;
     // The surface that was drawn on last
     TextureRef? drawnOn = null;
     TextureRef? trace = null;
     bool traceDrawn = false;
-    TextureRef? values = null;
     bool valuesDrawn = false;
     // Seconds taken to move between layers
     public const float MoveSeconds = 0.3f;
@@ -255,7 +258,7 @@ class PanelView
         FrontTexture = Assets.RenderTarget(FrontKey, pw, ph, GfxPixelFormat.Rgba8);
         BackTexture = Assets.RenderTarget(BackKey, pw, ph, GfxPixelFormat.Rgba8);
         trace = Assets.RenderTarget(TraceKey, pw, ph, GfxPixelFormat.Rgba8);
-        values = Assets.RenderTarget(ValuesKey, pw, ph, GfxPixelFormat.Rgba8);
+        ValuesTexture = Assets.RenderTarget(ValuesKey, pw, ph, GfxPixelFormat.Rgba8);
         old = OldShown ? Assets.RenderTarget(OldKey, OldPxW * density, ph, GfxPixelFormat.Rgba8) : null;
         if (FaceTexture != drawnOn)
         {
@@ -279,17 +282,19 @@ class PanelView
             return false;
         var look = editor.Look(Doc.View);
         var gapsVersion = Doc.View.GapsVersion;
+        var notices = Notices.Join("\n");
         if (look != drawnLook || Doc.Revision != drawnRevision || text.Version != drawnText
-            || ErrorsVersion != drawnErrors || density != drawnDensity || gapsVersion != drawnGaps)
+            || ErrorsVersion != drawnErrors || notices != drawnNotices || density != drawnDensity || gapsVersion != drawnGaps)
         {
             // When the blank lines change, line heights shift, so bands alone cannot be redrawn
-            var part = text.Version == drawnText && ErrorsVersion == drawnErrors && Errors.Count == 0 && Notices.Count == 0 && density == drawnDensity
+            var part = text.Version == drawnText && ErrorsVersion == drawnErrors && Errors.Count == 0 && notices == "" && drawnNotices == "" && density == drawnDensity
                 && gapsVersion == drawnGaps;
             Render(editor, text, face, front, back, part);
             drawnLook = look;
             drawnRevision = Doc.Revision;
             drawnText = text.Version;
             drawnErrors = ErrorsVersion;
+            drawnNotices = notices;
             drawnDensity = density;
             drawnGaps = gapsVersion;
         }
@@ -300,7 +305,7 @@ class PanelView
             traceDrawn = active;
             inlineDrawn = Inline;
         }
-        if (values is { } v && (active || valuesDrawn || Fields.Count > 0))
+        if (ValuesTexture is { } v && (active || valuesDrawn || Fields.Count > 0))
         {
             RenderValues(text, log, v);
             valuesDrawn = active || Fields.Count > 0;
@@ -389,7 +394,7 @@ class PanelView
         if (Flat)
             Layer(on, front, new Color(0, 0, 0, 0.45f), angle + FlatShift, y - FlatShift, scale, r, frontHoles);
         Layer(on, front, white, angle, y, scale, r - FrontGap, frontHoles);
-        if (values is { } v && valuesDrawn)
+        if (ValuesTexture is { } v && valuesDrawn)
             Layer(on, v, white, angle, y, scale, r - FrontGap, null);
     }
 
@@ -585,8 +590,9 @@ class PanelView
         tagLeft.Clear();
         tagRight.Clear();
         foreach (var f in Fields)
-            RenderField(text, f, x0, lh);
-        for (var line = Doc.View.FirstVisibleLine(); !OldShown && line <= last; line++)
+            if (!IsCovered(f.Line))
+                RenderField(text, f, x0, lh);
+        for (var line = Doc.View.FirstVisibleLine(); !OldShown && line <= last && !IsCovered(line); line++)
         {
             var live = Doc.LiveLine(line - 1);
             var y = Doc.View.LineY(line);
@@ -834,7 +840,7 @@ class PanelView
         foreach (var f in Fields)
         {
             var top = Doc.View.LineY(f.Line);
-            if (f.Text == "" || f.Path == "" || y < top || y >= top + lh)
+            if (f.Text == "" || f.Path == "" || y < top || y >= top + lh || IsCovered(f.Line))
                 continue;
             var body = Doc.Text(f.Line - 1);
             var left = Doc.View.LineX() + (Cells.Before(body, body.ByteCount()) + 2) * valueCellW;
@@ -852,7 +858,7 @@ class PanelView
         foreach (var f in Fields)
         {
             var top = Doc.View.LineY(f.Line);
-            if (y < top || y >= top + lh)
+            if (y < top || y >= top + lh || IsCovered(f.Line))
                 continue;
             foreach (var m in f.Marks)
                 if (x >= m.X0 && x <= m.X1)
@@ -1000,7 +1006,7 @@ class PanelView
         if (barX1 > barX0)
             Batch.Rect(barX0, barY0, barX1 - barX0, barY1 - barY0, new Color(0.1f, 0.13f, 0.19f, 0.96f));
         Replay(text, layer, true, null);
-        ErrorBar(text);
+        Told(text);
         End();
     }
 
@@ -1241,29 +1247,34 @@ class PanelView
 
     float bandH = 0;
 
-    // Most rows that the band at the bottom of the panel has for errors, and for notices
+    // Most rows for errors, and for notices
     const int MaxErrorRows = 3;
     const int MaxNoticeRows = 6;
 
-    // Shows the errors in the band at the bottom of the panel, a row for each. If there are none, shows the notices in yellow, in as many rows as they need
-    void ErrorBar(MonoText text)
+    // Shows the errors in a red band at the bottom of the panel, a row for each, and the notices in a yellow one above it, in as many rows as they need
+    void Told(MonoText text)
     {
-        var notice = Errors.Count == 0;
-        List<string> rows = [];
-        foreach (var error in Errors)
-            rows.Add($"{(error.Line > 0 ? $"{error.Line}: " : "")}{error.Text}");
-        if (notice)
-            foreach (var line in Notices)
-                foreach (var row in Cells.Wrap(line, (int)((PxW - 16) / text.CellW)))
-                    rows.Add(row);
-        var n = Math.Min(notice ? MaxNoticeRows : MaxErrorRows, rows.Count);
-        if (n == 0)
-            return;
-        var lh = text.LineH;
-        var y0 = PxH - n * lh - 8;
-        Batch.Rect(0, y0, PxW, n * lh + 8, notice ? new Color(0.3f, 0.22f, 0.04f, 0.94f) : new Color(0.32f, 0.06f, 0.06f, 0.94f));
-        for (var i = 0; i < n; i++)
-            text.Draw(Batch, rows[i], 8, y0 + 4 + i * lh, notice ? new Color(1.0f, 0.93f, 0.7f) : new Color(1.0f, 0.85f, 0.82f), 0, PxW - 8);
+        var errors = Errors.Select(error => $"{(error.Line > 0 ? $"{error.Line}: " : "")}{error.Text}");
+        List<string> notices = [];
+        foreach (var line in Notices)
+            notices = [.. notices, .. Cells.Wrap(line, (int)((PxW - 16) / text.CellW))];
+        toldTop = DrawBand(text, errors.Take(MaxErrorRows), PxH, new Color(0.32f, 0.06f, 0.06f, 0.94f), new Color(1.0f, 0.85f, 0.82f));
+        toldTop = DrawBand(text, notices.Take(MaxNoticeRows), toldTop, new Color(0.3f, 0.22f, 0.04f, 0.94f), new Color(1.0f, 0.93f, 0.7f));
+    }
+
+    // Whether the bands cover the line or a part of it. What stands beside a covered line is not shown
+    bool IsCovered(int line) => toldTop < PxH && Doc.View.LineY(line) + Doc.View.LineHeight() > toldTop;
+
+    // Draws the rows in a band that ends at bottom. Returns its top edge
+    float DrawBand(MonoText text, List<string> rows, float bottom, Color back, Color ink)
+    {
+        if (rows.Count == 0)
+            return bottom;
+        var top = bottom - rows.Count * text.LineH - 8;
+        Batch.Rect(0, top, PxW, bottom - top, back);
+        for (var i = 0; i < rows.Count; i++)
+            text.Draw(Batch, rows[i], 8, top + 4 + i * text.LineH, ink, 0, PxW - 8);
+        return top;
     }
 
     // Draws the commands in the list that belong to the front layer (front) or to the surface. Clipping follows all commands.

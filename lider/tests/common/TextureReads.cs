@@ -27,12 +27,13 @@ class TextureReads
             Gfx.RequestRead(Key, textures[pictures.Count], pictures.Count);
     }
 
-    // The face, the front and the back of the one board, each beside that of the other
+    // The face, the front, the back and the values of the one board, each beside that of the other
     public void AskLayers(PanelView one, PanelView other) =>
         Ask([
             Drawn(one.FaceTexture), Drawn(other.FaceTexture),
             Drawn(one.FrontTexture), Drawn(other.FrontTexture),
             Drawn(one.BackTexture), Drawn(other.BackTexture),
+            Drawn(one.ValuesTexture), Drawn(other.ValuesTexture),
         ]);
 
     public static TextureRef Drawn(TextureRef? texture) => texture ?? throw new Exception("the board is not drawn yet");
@@ -55,6 +56,7 @@ class TextureReads
         Test.Check(At(0) == At(1), $"the face layer differs after {after}");
         Test.Check(At(2) == At(3), $"the front layer differs after {after}");
         Test.Check(At(4) == At(5), $"the back layer differs after {after}");
+        Test.Check(At(6) == At(7), $"the values layer differs after {after}");
     }
 
     // The hash is made of every byte. The ink ends at the last column that is not transparent
