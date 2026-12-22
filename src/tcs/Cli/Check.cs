@@ -37,31 +37,30 @@ static class Check
         {
             case Program program: return program;
             case Refused refused:
-                Report(files, refused.Errors);
+                Report(parsed, refused.Errors);
                 return null;
         }
         throw new Exception("neither a program nor refused");
     }
 
-    // path(line,column): error: text. Lines and columns count from 1, and a column is a character.
-    public static void Report(List<SourceFile> files, List<Error> errors)
+    // `files` by the numbers that the places of the errors have.
+    public static void Report(List<Parsed> files, List<Error> errors)
     {
         var number = -1;
         List<byte> bytes = [];
-        List<int> lineStarts = [];
         foreach (var error in errors)
         {
             if (error.At.File != number)
             {
                 number = error.At.File;
                 bytes = files[number].Text.Utf8();
-                lineStarts = Lines.StartsOf(bytes);
             }
-            var line = Lines.At(lineStarts, error.At.Start);
+            var file = files[number].File;
+            var line = Lines.At(file.LineStarts, error.At.Start);
             var column = 1;
-            for (var i = lineStarts[line]; i < error.At.Start; i++)
+            for (var i = file.LineStarts[line]; i < error.At.Start; i++)
                 if ((bytes[i] & 0xC0) != 0x80) column++; // the first byte of a character
-            Host.Error($"{files[number].Path}({line + 1},{column}): error: {error.Text}");
+            Host.Mistake(file.Path, line + 1, column, error.Text);
         }
     }
 }
