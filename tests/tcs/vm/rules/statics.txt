@@ -362,3 +362,27 @@ static class Game
 again: Cave.cs:5: an initial value stops: a list of -5 items
 ----
 3
+==== a game goes on when a static that its Frame reads begins again
+class Cat : IGame
+{
+    static readonly List<int> steps = [1, 2];
+    int at = 0;
+    public void Init() { at = 7; }
+    public void Frame(float dt) { at += steps[0]; }
+}
+----
+class Cat : IGame
+{
+    static readonly List<int> steps = [10, 2];
+    int at = 0;
+    public void Init() { at = 7; }
+    public void Frame(float dt)
+    {
+        at += steps[0];
+        Console.WriteLine($"{at}");
+    }
+}
+----
+Cave.Cat.steps: what stands behind its = is something else, so it has its initial value again
+----
+17

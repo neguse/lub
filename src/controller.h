@@ -4,10 +4,8 @@
 // drives lub (stdin; on the web, lub_control from the page), runs each command
 // over as many iterations of the loop as it takes, and writes the answers and
 // the events (stdout; on the web, Module.onControlLine). src/control.c reads
-// a line and builds the lines that go back; the player gives the frames of its
-// game and its reloads (ControlPlayer). Every player that
-// takes --control (the tcs VM player, src/vm_player.c, and the tcs C host,
-// src/tcs_host.c) runs the commands here, so they answer the same lines.
+// a line and builds the lines that go back; src/run.c gives the frames of its
+// game and its reloads (ControlPlayer).
 #include <lub/lub_host.h>
 #include <stdbool.h>
 #include <stddef.h>

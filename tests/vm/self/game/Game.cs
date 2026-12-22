@@ -1,6 +1,6 @@
 // What Sys and Gfx.Pick say about one object of a class of the app that was opened (../child/Child.cs).
 // - Sys.InspectInstances gives each object that the state holds once, with the path and the id that Sys.Inspect gives.
-// - Sys.TakeTraceFor leaves out the lines that only other objects of the class of the pinned one ran.
+// - Sys.TakeTraceFor leaves out the lines that only other objects of the class of the pinned one ran, also in the first call after another was pinned.
 // - A PickCaller has the id of `this` of each step on the way to the draw.
 using Lub;
 
@@ -36,13 +36,16 @@ class Game : IGame
                 _ = Sys.TakeTraceFor(child, "left");
                 break;
             case 4:
-                // Begins to leave out lines
-                _ = Sys.TakeTraceFor(child, "left");
+                Expect("the lines of the left one", Of(Sys.TakeTraceFor(child, "left")), "Draw, Frame");
+                Sys.InspectPin(child, "left", "game(Child).right");
                 break;
             case 5:
-                Expect("the lines of the left one", Of(Sys.TakeTraceFor(child, "left")), "Draw, Frame");
+                Expect("the lines of the right one under the same key", Of(Sys.TakeTraceFor(child, "left")), "Draw, Spin, Frame");
                 break;
             case 6:
+                // What ran in this frame was the right one's
+                Sys.InspectPin(child, "left", "game(Child).left");
+                Expect("the lines from before the key was given to another", Of(Sys.TakeTraceFor(child, "left")), "");
                 _ = Sys.TakeTraceFor(child, "");
                 break;
             case 7:
