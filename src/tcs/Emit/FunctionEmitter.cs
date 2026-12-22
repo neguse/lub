@@ -285,9 +285,18 @@ class FunctionEmitter
                 var one = Value(x.Left);
                 Add(new EqualOp(into, one, Value(x.Right)));
                 break;
-            case Not x: Add(new NotOp(into, Value(x.Of))); break;
-            case And x: PutBoth(x.Left, x.Right, true, into, isNew); break;
-            case Or x: PutBoth(x.Left, x.Right, false, into, isNew); break;
+            case Not x:
+                if (HasWays(x.Of)) PutByWays(e, into);
+                else Add(new NotOp(into, Value(x.Of)));
+                break;
+            case And x:
+                if (HasWays(x.Left)) PutByWays(e, into);
+                else PutBoth(x.Left, x.Right, true, into, isNew);
+                break;
+            case Or x:
+                if (HasWays(x.Left)) PutByWays(e, into);
+                else PutBoth(x.Left, x.Right, false, into, isNew);
+                break;
             case Conditional x: PutConditional(x, into, isNew); break;
             case NewValue x:
                 if (x.Type != Types.None) Add(new NewValueOp(into, Values(x.Parts)));
@@ -348,6 +357,23 @@ class FunctionEmitter
         Put(right, made, true);
         Mark(end);
         if (made != into) Add(new CopyOp(into, made));
+    }
+
+    // Whether the expression can come out one way without having set what it sets on the other: `x is { } y`.
+    static bool HasWays(Expression e) => e is And or Or or Not or Conditional or Sequence;
+
+    // Every register is set on every way to where it is read. So a truth that such an expression decides is not first put into a register and
+    // then asked for again.
+    void PutByWays(Expression e, int into)
+    {
+        var otherwise = NewLabel();
+        var end = NewLabel();
+        JumpWhen(e, false, otherwise);
+        Add(new IntOp(into, 1));
+        Jump(end);
+        Mark(otherwise);
+        Add(new IntOp(into, 0));
+        Mark(end);
     }
 
     // Goes to the label when the condition comes out as wanted, otherwise on to the next instruction.
