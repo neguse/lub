@@ -20,6 +20,10 @@ record Block(string Title, SourceText[] Files, IReadOnlyList<Mistake> Expected)
         ["csharp statements"] = ($"{Begin} void Frame(float dt) {{", "} }"),
     };
 
+    // What its lines say about errors.
+    public static Mistake[] ErrorsIn(SourceText file) =>
+        file.Text.Split('\n').Index().Where(line => line.Item.Contains(Mark)).Select(line => new Mistake(line.Index + 1, line.Item.Split(Mark)[1].Trim())).ToArray();
+
     public static IEnumerable<Block> Split(SourceText page)
     {
         var lines = page.Text.Split('\n');
@@ -36,8 +40,7 @@ record Block(string Title, SourceText[] Files, IReadOnlyList<Mistake> Expected)
             // The lines keep the numbers that they have in the page.
             var own = Enumerable.Repeat("", start).Append(around.Before).Concat(lines[(start + 1)..i]).Append(around.After);
             var file = page with { Text = string.Join('\n', own) };
-            var expected = own.Index().Where(line => line.Item.Contains(Mark)).Select(line => new Mistake(line.Index + 1, line.Item.Split(Mark)[1].Trim()));
-            yield return new($"line {start + 1}", [.. above, file], expected.ToArray());
+            yield return new($"line {start + 1}", [.. above, file], ErrorsIn(file));
             if (what == "csharp") above.Add(file);
         }
     }
