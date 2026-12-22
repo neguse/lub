@@ -146,9 +146,10 @@ static class PatternParser
         }
         if (tokens.Is(TokenKind.RealLiteral) || tokens.Is(TokenKind.Minus) && tokens.Ahead(1) == TokenKind.RealLiteral) tokens.Fail("a switch takes no float and no double; write if");
         if (tokens.Is(TokenKind.InterpolationStart)) tokens.Fail("a pattern is a constant; write \"...\"");
+        if (TypeParser.IsBuiltIn(tokens.Ahead(0)) && tokens.Ahead(1) == TokenKind.Dot) tokens.Fail($"give this constant of {tokens.Now().Text} a name of its own with const, and write that name");
         if (tokens.Is(TokenKind.Not)) tokens.Fail("there is no not in a switch; write _ behind all the others");
         RefuseCondition(tokens);
-        if (IsValue(tokens.Ahead(0)) || tokens.Ahead(1) == TokenKind.Dot && (tokens.Is(TokenKind.Name) || TypeParser.IsBuiltIn(tokens.Ahead(0)))) return new ConstantPattern(ExpressionParser.ReadConstant(tokens));
+        if (IsValue(tokens.Ahead(0)) || tokens.Is(TokenKind.Name) && tokens.Ahead(1) == TokenKind.Dot) return new ConstantPattern(ExpressionParser.ReadConstant(tokens));
         Question cases = ReadCases(tokens);
         return cases;
     }

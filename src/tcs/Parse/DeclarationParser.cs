@@ -180,7 +180,7 @@ static class DeclarationParser
                 tokens.Refuse(tokens.Of(token), "there is no ; behind a type");
                 break;
             default:
-                tokens.Fail(token.Text == "global" && tokens.Ahead(1) == TokenKind.Using ? "a using is for one file; write it in every file that needs it"
+                tokens.Fail(token.Text == "global" && tokens.Ahead(1) == TokenKind.Using ? "there is no global using; write it in every file that needs it"
                     : token.Kind == TokenKind.Foreign ? Words.Advice(token.Text)
                     : token.Text == "file" ? "there is no file; every type is seen everywhere"
                     : "in a file stand types; fields, methods and statements stand in a type");
@@ -212,7 +212,7 @@ static class DeclarationParser
     static TypeParameter ReadTypeParameter(Tokens tokens)
     {
         RefuseAttributes(tokens);
-        if (tokens.Is(TokenKind.In) || tokens.TextAhead(0) == "out") tokens.Refuse(tokens.Of(tokens.Next()), "a type parameter has no in and no out; List<Bat> is no List<IActor>");
+        if (tokens.Is(TokenKind.In) || tokens.TextAhead(0) == "out") tokens.Refuse(tokens.Of(tokens.Next()), "a type parameter has no in and no out in front; List<Bat> is no List<IActor>");
         return new TypeParameter(ReadTypeName(tokens, "the name of a type parameter"), Constraint.None);
     }
 
@@ -630,14 +630,15 @@ static class DeclarationParser
     // 'public' 'static' type 'operator' ('+' | '-' | '*' | '/' | '%') '(' parameters ')' body. The type has been read.
     static MethodDeclaration? ReadOperator(Tokens tokens, Holder holder, Front front, TypeSyntax? result)
     {
-        var word = tokens.Next();
+        var operatorWord = tokens.Next();
         var sign = tokens.Now();
-        if (holder.Kind != HolderKind.Value) tokens.Refuse(tokens.Of(word), "operators stand only in a record struct");
-        else if (front.Access != Access.Public || !front.IsStatic || front.IsReadonly || front.IsPartial) tokens.Refuse(tokens.Of(word), "in front of an operator stands public static");
-        else if (result == null) tokens.Refuse(tokens.Of(word), "an operator has a result");
+        if (holder.Kind != HolderKind.Value) tokens.Refuse(tokens.Of(operatorWord), "operators stand only in a record struct");
+        else if (front.Access != Access.Public || !front.IsStatic || front.IsReadonly || front.IsPartial) tokens.Refuse(tokens.Of(operatorWord), "in front of an operator stands public static");
+        else if (result == null) tokens.Refuse(tokens.Of(operatorWord), "an operator has a result");
         if (SignOf(sign.Kind) is not { } text)
         {
-            tokens.Fail(sign.Kind == TokenKind.Foreign ? Words.Advice(sign.Text) : "only + - * / and % can be written for a type");
+            var word = sign.Kind == TokenKind.Foreign ? $"there is no {sign.Text} here; " : "";
+            tokens.Fail($"{word}only + - * / and % can be written for a type");
             return null;
         }
         var name = new Name(tokens.Of(tokens.Next()), text);
