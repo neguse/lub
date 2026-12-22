@@ -15,7 +15,6 @@ class DeclaredType
     public TypeHead? Head = null; // null: it is not there
     // Where it is declared. Several only for a static class of the library, in the order of the files.
     public List<DeclaredAt> Sources = [];
-    public List<DeclaredAt> Before = [];
     public Place? At = null; // see Names.PlaceOf; null when it stands at several
     public bool IsTouched = false;
     public bool IsLoose = false; // its members have to be put together again

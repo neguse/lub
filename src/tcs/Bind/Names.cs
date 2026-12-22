@@ -40,14 +40,11 @@ class Names
         if (isSame) return;
         // One type away or a new one can change what a name means in any file.
         HasOtherTypes = true;
-        foreach (var type in InOrder) type.Before = type.Sources;
-        var before = InOrder;
+        var before = Types.Select(type => type is { } one ? one.Sources : []);
         Declare();
         foreach (var i in changed) Touch(Files[i].Types, touched);
-        foreach (var type in before)
-            if (type.Sources.Count == 0) Touch([type], touched);
-        foreach (var type in InOrder)
-            if (!Alike.All(type.Before, type.Sources, (one, other) => one.File == other.File)) Touch([type], touched);
+        for (var i = 0; i < Types.Count; i++)
+            if (Types[i] is { } type && !Alike.All(i < before.Count ? before[i] : [], type.Sources, (one, other) => one.File == other.File)) Touch([type], touched);
         foreach (var (_, scope) in scopes.Pairs()) scope.Refresh(others);
     }
 
