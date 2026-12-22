@@ -14,7 +14,7 @@
 
 | コマンド | すること |
 | --- | --- |
-| `lub Game.csproj` | 動かす。ソースを保存すると、動いているゲームが変わる ([ゲームが動く仕組み](03-lifecycle.md)) |
+| `lub Game.csproj` | 動かす。ソースを保存すると、動いているゲームが変わる ([ライフサイクルとホットリロード](03-lifecycle.md)) |
 | `lub check Game.csproj` | 動かさずに、C# の間違いだけを調べる |
 | `lub edit Game.csproj` | lub に入っているエディタ (lider) で開く |
 | `lub export <プラットフォーム> Game.csproj -o dist` | 配る形に書き出す (下の「配る」) |
@@ -28,7 +28,7 @@
 | --- | --- |
 | `--entry CLASS` | 動かすクラスを選ぶ |
 | `--backend B[:D]` | グラフィックスバックエンド B で、デバイス D に描く |
-| `--mount PREFIX=DIR` | `PREFIX/` で始まるパスを、ディレクトリ DIR の中から読む ([ファイルと画像・音・モデル](09-io.md)) |
+| `--mount PREFIX=DIR` | `PREFIX/` で始まるパスを、ディレクトリ DIR の中から読む ([ファイルとアセット](09-io.md)) |
 | `--state-dir DIR` | セーブを DIR の下に書く |
 | `--extension LIB` | C で書いたライブラリを読み込む |
 | `--headless` | ウィンドウを出さず、音を鳴らさず、キーボードやマウスを読まずに動かす |
