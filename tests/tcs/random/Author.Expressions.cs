@@ -508,9 +508,11 @@ sealed partial class Author
         var sign = chance.Pick<string>(["/", "%"]);
         var (left, right) = Sides(b, wanted, depth);
         left = NotConstant(left);
+        // What is left of a negative number is negative.
+        if (chance.Is(0.25)) left = new($"-{Negated(In(left, Level.Unary))}", Level.Unary, left.Natural);
         var by = In(right, Level.Unary);
         // Dividing by 0 is a bug. It should stay a rare one.
-        if (wanted.IsWhole) by = IsConstant(right) ? $"{chance.Pick<string>(["2", "3", "7", "-1", "-2", "-5", "10", "256", "2147483647"])}{(wanted.Kind == Kind.Long ? "L" : "")}"
+        if (wanted.IsWhole) by = IsConstant(right) || chance.Is(0.2) ? $"{chance.Pick<string>(["2", "3", "7", "-1", "-2", "-5", "10", "256", "2147483647"])}{(wanted.Kind == Kind.Long ? "L" : "")}"
             : Dares(0.05) ? by
             : chance.Is(0.5) ? $"(({In(right, Level.And)} & 15) + 1)" : $"({In(right, Level.Or)} | 1)";
         return new($"{In(left, Level.Multiplicative)} {sign} {by}", Level.Multiplicative, wanted);
