@@ -689,8 +689,8 @@
                 {
                   "name": "PerspectiveLh",
                   "kind": "method",
-                  "signature": "static Mat4 PerspectiveLh(float fovDeg, float aspect, float near, float far)",
-                  "doc": "左手系の透視投影。fovDeg は縦の視野角 (度)、深度は 0 から 1。"
+                  "signature": "static Mat4 PerspectiveLh(float fov, float aspect, float near, float far)",
+                  "doc": "左手系の透視投影。fov は縦に見える角度 (ラジアン)、深度は 0 から 1。"
                 },
                 {
                   "name": "OrthoLh",
@@ -5330,7 +5330,7 @@
               "name": "ProfileLine",
               "module": "Lub.Sys",
               "file": "cs-lib/Lub.ref.cs#L1095",
-              "doc": "`Sys.TakeProfile` の 1 件 (前に取り出してからの和)。\nSite は \"file:line\"。Ms はその行を実行していた時間の見積もり (0.25 ms ごとに、いま実行している行に足したもの) で、行が呼んだ API と cs-lib の時間を含み、ゲームの関数の時間は含まない。\nBytes と Allocs はその行が作った物の byte と数で、呼んだ先の数え方は時間と同じ。",
+              "doc": "`Sys.TakeProfile` の 1 件 (前に取り出してからの和)。\nSite は \"file:line\"。Seconds はその行を実行していた秒の見積もり (0.25 ms ごとに、いま実行している行に足したもの) で、行が呼んだ API と cs-lib の時間を含み、ゲームの関数の時間は含まない。\nBytes と Allocs はその行が作った物の byte と数で、呼んだ先の数え方は時間と同じ。",
               "members": [
                 {
                   "name": "Site",
@@ -5339,9 +5339,9 @@
                   "doc": ""
                 },
                 {
-                  "name": "Ms",
+                  "name": "Seconds",
                   "kind": "field",
-                  "signature": "float Ms",
+                  "signature": "float Seconds",
                   "doc": ""
                 },
                 {
@@ -5364,18 +5364,18 @@
               "name": "GcPause",
               "module": "Lub.Sys",
               "file": "cs-lib/Lub.ref.cs#L1099",
-              "doc": "`Sys.TakeGcPauses` の 1 件。\nMs は GC が止めた時間 (行の時間には入らない)、LiveKb は回収の後に生きている KB。",
+              "doc": "`Sys.TakeGcPauses` の 1 件。\nSeconds は GC が止めた秒 (行の時間には入らない)、LiveBytes は回収の後に生きている byte (2^31 - 1 で頭打ち)。",
               "members": [
                 {
-                  "name": "Ms",
+                  "name": "Seconds",
                   "kind": "field",
-                  "signature": "float Ms",
+                  "signature": "float Seconds",
                   "doc": ""
                 },
                 {
-                  "name": "LiveKb",
+                  "name": "LiveBytes",
                   "kind": "field",
-                  "signature": "int LiveKb",
+                  "signature": "int LiveBytes",
                   "doc": ""
                 }
               ]
@@ -5420,7 +5420,7 @@
               "name": "GpuPass",
               "module": "Lub.Sys",
               "file": "cs-lib/Lub.ref.cs#L1110",
-              "doc": "`Sys.TakeGpuPasses` の 1 件 (1 frame の 1 つの pass)。\nSite は pass を始めた行 (\"file:line\"。負荷を数えていない間は空)、Target は描き先 (texture の key、MainTex は \"main\"、XR の眼は \"xr0\" と \"xr1\"、depth だけの pass は depth の key)。\nMs は pass の GPU の時間で、測れない backend (metal、webgpu、sdlgpu) と測れなかった pass では -1。Draws はその pass の draw の数。",
+              "doc": "`Sys.TakeGpuPasses` の 1 件 (1 frame の 1 つの pass)。\nSite は pass を始めた行 (\"file:line\"。負荷を数えていない間は空)、Target は描き先 (texture の key、MainTex は \"main\"、XR の眼は \"xr0\" と \"xr1\"、depth だけの pass は depth の key)。\nSeconds は pass の GPU の秒で、測れない backend (metal、webgpu、sdlgpu) と測れなかった pass では null。Draws はその pass の draw の数。",
               "members": [
                 {
                   "name": "Site",
@@ -5435,9 +5435,9 @@
                   "doc": ""
                 },
                 {
-                  "name": "Ms",
+                  "name": "Seconds",
                   "kind": "field",
-                  "signature": "float Ms",
+                  "signature": "float? Seconds",
                   "doc": ""
                 },
                 {
@@ -6122,7 +6122,7 @@
               "name": "PhysicsProfile",
               "module": "Lub.Phys2d",
               "file": "cs-lib/Lub.ref.cs#L1284",
-              "doc": "`Step` の中の時間 (ms)。",
+              "doc": "`Step` の中の時間 (秒)。",
               "members": [
                 {
                   "name": "Step",

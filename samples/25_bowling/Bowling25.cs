@@ -37,7 +37,7 @@ class Bowling25 : IGame
     bool inGutter = false;
     int stalledTicks = 0;
 
-    View view = new View(new Vec3(0, 0.46f, -1.8f), new Vec3(0, 0.20f, 8), 38);
+    View view = new View(new Vec3(0, 0.46f, -1.8f), new Vec3(0, 0.20f, 8), MathUtil.Radians(38));
     Scene scene = new Scene { };
     Hud hud = new Hud { };
 

@@ -32,7 +32,7 @@ class MeshText
           float c = cos(u.psr.w);
           float s = sin(u.psr.w);
           float2 l = (verts[vid].pos - u.center.xy) * u.psr.z;
-          float2 r = float2(l.x * c - l.y * s, l.x * s + l.y * c);
+          float2 r = float2(l.x * c + l.y * s, l.y * c - l.x * s);
           float2 p = float2(u.psr.x + r.x, u.psr.y - r.y);
           VSOut o;
           o.pos = float4(p.x / u.viewport.x * 2.0 - 1.0, 1.0 - p.y / u.viewport.y * 2.0,
@@ -63,7 +63,7 @@ class MeshText
 
     /// 文字を 1 つ描く。cp は文字の番号 (Unicode のコードポイント)。
     /// (x, y) は baseline の左端で、centered なら文字の真ん中。
-    /// angle は左回りの角度 (ラジアン)。
+    /// angle (ラジアン) だけ右に回す。
     public void Glyph(
         int cp, float x, float y, float size, float angle = 0, Color? tint = null, bool centered = false)
     {

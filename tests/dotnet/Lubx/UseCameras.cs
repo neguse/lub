@@ -37,7 +37,7 @@ class UseCameras
             Eye = new Vec3(0, 0, -5),
             Target = Vec3.Zero,
             Up = new Vec3(0, 1, 0),
-            Fov = 90,
+            Fov = MathUtil.Radians(90),
             Near = 1,
             Far = 9,
             Aspect = 2,

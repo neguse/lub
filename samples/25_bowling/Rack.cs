@@ -101,9 +101,9 @@ class Rack
         var neck = Sdf.Capsule(new Vec3(0, 0.22f, 0), new Vec3(0, 0.30f, 0), 0.034f);
         var head = Sdf.Sphere(0.040f).Move(0, 0.335f, 0);
         var body = foot.Smin(belly, 0.03f).Smin(shoulder, 0.035f).Smin(neck, 0.045f).Smin(head, 0.025f);
-        return Stripe(body, 0.265f).Union(Stripe(body, 0.298f)).Union(body.Paint(0xFFF8E9, 0, 0.18f));
+        return Stripe(body, 0.265f).Union(Stripe(body, 0.298f)).Union(body.Paint(Color.Hex(0xFFF8E9), 0, 0.18f));
     }
 
     static SdfShape Stripe(SdfShape body, float y) =>
-        body.Intersect(Sdf.Box(0.1f, 0.008f, 0.1f).Move(0, y, 0)).Paint(0xD53242, 0, 0.18f);
+        body.Intersect(Sdf.Box(0.1f, 0.008f, 0.1f).Move(0, y, 0)).Paint(Color.Hex(0xD53242), 0, 0.18f);
 }

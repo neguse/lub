@@ -27,8 +27,8 @@ class Game : IGame
         if (frame == 10) LookAt(child);
         foreach (var pass in Sys.TakeGpuPasses(child))
         {
-            Expect("the pass", pass.Site == "Child.cs:19" && pass.Target == "main" && pass.Draws == 2, $"{pass}");
-            isTimed = isTimed || pass.Ms >= 0;
+            Expect("the pass", pass.Site == "Child.cs:19" && pass.Target == "main" && pass.Draws == 2, $"{pass.Site} {pass.Target} {pass.Draws}");
+            isTimed = isTimed || pass.Seconds is { } seconds && seconds >= 0;
         }
         Expect("the passes of this app", Sys.TakeGpuPasses(App.Self).Count == 0, "there are some");
         if (frame != 24) return;
@@ -45,11 +45,11 @@ class Game : IGame
         var lines = Sys.TakeProfile(child);
         var all = lines.Select(line => $"{line}").Join(" ");
         Expect("Child.cs:14 makes a list", lines.Any(line => line.Site == "Child.cs:14" && line.Allocs >= 8 && line.Bytes > 0), all);
-        Expect("Child.cs:16 takes time", lines.Any(line => line.Site == "Child.cs:16" && line.Ms > 0 && line.Allocs == 0), all);
+        Expect("Child.cs:16 takes time", lines.Any(line => line.Site == "Child.cs:16" && line.Seconds > 0 && line.Allocs == 0), all);
         Expect("Child.cs:17 makes much", lines.Any(line => line.Site == "Child.cs:17" && line.Bytes >= 8 * 400_000), all);
         Expect("this app", lines.All(line => line.Site.StartsWith("Child.cs:")), all);
         var pauses = Sys.TakeGcPauses(child);
-        Expect("the pauses", pauses.Count > 0 && pauses.All(pause => pause.Ms >= 0 && pause.LiveKb > 0), pauses.Select(pause => $"{pause}").Join(" "));
+        Expect("the pauses", pauses.Count > 0 && pauses.All(pause => pause.Seconds >= 0 && pause.LiveBytes > 0), pauses.Select(pause => $"{pause}").Join(" "));
         var kept = Sys.TakeKept(child);
         var allKept = kept.Select(one => $"{one}").Join(" ");
         // Each of the 9 frames left a list and its items to the next one

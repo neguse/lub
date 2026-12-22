@@ -9,7 +9,7 @@ using TinySystem;
 /// ```
 /// var body = Sdf.Sphere(0.72f).Move(0, -0.42f, 0);
 /// var head = Sdf.Sphere(0.46f).Move(0, 0.48f, 0);
-/// mesh3d.Rebuild(Sdf.ToMesh(body.Smin(head, 0.22f).Paint(0xC05030), 64));
+/// mesh3d.Rebuild(Sdf.ToMesh(body.Smin(head, 0.22f).Paint(Color.Hex(0xC05030)), 64));
 /// ```
 ///
 /// 形はどれも原点を中心に作る。
@@ -254,14 +254,11 @@ class SdfShape
     /// 面だけを厚さ t の殻にする。中は空で、`Subtract` などで切ると見える。
     public SdfShape Onion(float t) => Then(MeshSdfOp.Onion, [t]);
 
-    /// 色と質感を付ける。rgb は `0xRRGGBB`。
+    /// 色と質感を付ける。
     /// metallic は金属か (0 か 1)、roughness は表面のざらつき (0 から 1)。
     /// 先に付けたものが残る。`Smin` などでは、形と同じように混ざる。`Subtract` の切り口は、けずったほうの色になる。
-    public SdfShape Paint(int rgb, float metallic = 0, float roughness = 0.8f)
-    {
-        var color = Color.Hex(rgb);
-        return Then(MeshSdfOp.Paint, [color.R, color.G, color.B, metallic, roughness]);
-    }
+    public SdfShape Paint(Color color, float metallic = 0, float roughness = 0.8f) =>
+        Then(MeshSdfOp.Paint, [color.R, color.G, color.B, metallic, roughness]);
 
     /// 骨を付ける。自分の全部が、この骨で動く。
     /// pivot は付け根の位置。

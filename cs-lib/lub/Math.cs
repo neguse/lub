@@ -455,10 +455,10 @@ record struct Mat4(
             0, 0, 0, 1);
     }
 
-    /// 左手系の透視投影。fovDeg は縦の視野角 (度)、深度は 0 から 1。
-    public static Mat4 PerspectiveLh(float fovDeg, float aspect, float near, float far)
+    /// 左手系の透視投影。fov は縦に見える角度 (ラジアン)、深度は 0 から 1。
+    public static Mat4 PerspectiveLh(float fov, float aspect, float near, float far)
     {
-        var f = 1 / Math.Tan(fovDeg * Math.PI / 360);
+        var f = 1 / Math.Tan(fov / 2);
         return new Mat4(f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, far / (far - near), -far * near / (far - near), 0, 0, 1, 0);
     }
 

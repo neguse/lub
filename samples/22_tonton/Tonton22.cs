@@ -31,7 +31,7 @@ class Tonton22 : IGame
     const int MarkTicks = 10;
 
     static readonly Vec3 LookAt = new Vec3(0, 0.4f, 0);
-    const float Fov = 40;
+    const float Fov = 40 * (Math.PI / 180);
 
     static readonly Color Clay = new Color(0.72f, 0.55f, 0.38f);
     static readonly Color Straw = new Color(0.92f, 0.88f, 0.78f);
@@ -46,7 +46,7 @@ class Tonton22 : IGame
             Name = "あか",
             HomeX = -0.9f,
             Color = new Color(0.86f, 0.28f, 0.24f),
-            BodyRgb = 0xC94434,
+            BodyColor = Color.Hex(0xC94434),
             Push = 9,
             Lean = 2,
             PulseHertz = 2.2f,
@@ -59,7 +59,7 @@ class Tonton22 : IGame
             Name = "あお",
             HomeX = 0.9f,
             Color = new Color(0.27f, 0.47f, 0.88f),
-            BodyRgb = 0x3E6ED8,
+            BodyColor = Color.Hex(0x3E6ED8),
             Push = 7.5f,
             Lean = 1.2f,
             PulseHertz = 1.6f,
@@ -261,7 +261,7 @@ class Tonton22 : IGame
         var forward = (LookAt - eye).Normalize();
         var right = Vec3.Up.Cross(forward).Normalize();
         var up = forward.Cross(right);
-        var reach = Math.Tan(Fov * Math.PI / 360);
+        var reach = Math.Tan(Fov / 2);
         var aspect = (float)width / height;
         return Ray.Toward(eye, forward + right * (x * reach * aspect) + up * (y * reach));
     }
@@ -332,7 +332,7 @@ class Tonton22 : IGame
     {
         // The shape is made of numbers in Daruma.cs, so it is made again when they were changed
         var mesh = darumas[wrestler.Index];
-        if (!mesh.Ready() || App.Reloaded()) mesh.Rebuild(Daruma.Make(wrestler.BodyRgb));
+        if (!mesh.Ready() || App.Reloaded()) mesh.Rebuild(Daruma.Make(wrestler.BodyColor));
         if (mesh.Data is not { } data) return;
 
         // The capsule turns around itself as it likes. That is not shown: the daruma leans as the capsule does, and always looks at the opponent.

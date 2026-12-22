@@ -27,10 +27,10 @@ class Sdf19 : IGame
         var right = Sdf.Capsule(new Vec3(-0.56f, -0.32f, 0), new Vec3(-1.04f, 0.24f, 0), 0.13f)
             .Bone("arm_r", new Vec3(-0.56f, -0.32f, 0));
         // The eyes are hollows, and a hollow has the color of the shape that cuts it out
-        var eyes = Sdf.Sphere(0.11f).Move(0.17f, 0.56f, -0.40f).MirrorX().Paint(0x1E2130, 0, 0.15f);
+        var eyes = Sdf.Sphere(0.11f).Move(0.17f, 0.56f, -0.40f).MirrorX().Paint(Color.Hex(0x1E2130), 0, 0.15f);
 
         // Smin joins two shapes with a soft seam, and Ssub cuts one out with a soft edge
-        return body.Smin(head, 0.22f).Smin(left, 0.10f).Smin(right, 0.10f).Paint(0xE58B52).Ssub(eyes, 0.06f);
+        return body.Smin(head, 0.22f).Smin(left, 0.10f).Smin(right, 0.10f).Paint(Color.Hex(0xE58B52)).Ssub(eyes, 0.06f);
     }
 
     public void Init() { }
@@ -58,7 +58,7 @@ class Sdf19 : IGame
         // Takes some milliseconds, so only when there is something new
         if (changed) mesh.Rebuild(Sdf.ToMesh(shape, Cells));
 
-        renderer.Begin(new Camera { Eye = new Vec3(0, 0.55f, -3.1f), Target = new Vec3(0, 0.05f, 0), Fov = 45 });
+        renderer.Begin(new Camera { Eye = new Vec3(0, 0.55f, -3.1f), Target = new Vec3(0, 0.05f, 0), Fov = MathUtil.Radians(45) });
         renderer.Draw(mesh, Mat4.RotateY(-time * 0.7f), new Draw3dOptions { Bones = Pose() });
         renderer.End();
 
