@@ -16,29 +16,32 @@ Program *program_of_vm(TcsProgram *tcs) {
 
 typedef struct Module {
   Origin origin;
-  char *path; // NULL once it was read, with whatever result
+  char *path;  // NULL once it was read, with whatever result
+  char *bytes; // what is in it, or NULL as long as nobody has read it
+  size_t size;
   char *name; // for whoever opened it
 } Module;
 
 // NULL with why in *why, which is given back with free.
-static TcsProgram *read_module(const char *path, char **why) {
-  if (!path_ends_with(path, ".tcsb")) {
+static TcsProgram *read_module(Module *m, char **why) {
+  if (!m->bytes && !path_ends_with(m->path, ".tcsb")) {
     *why = strdup("this lub does not compile; it runs a .tcsb");
     return NULL;
   }
-  size_t size;
   FileError error;
-  char *bytes = files_read(NULL, path, &size, &error);
-  if (!bytes) {
+  if (!m->bytes)
+    m->bytes = files_read(NULL, m->path, &m->size, &error);
+  if (!m->bytes) {
     *why = strdup(error.text);
     return NULL;
   }
   Externals externals = {0};
   externals_begin(&externals);
-  TcsProgram *tcs = tcs_vm_load((const uint8_t *)bytes, size, externals.items,
-                                externals.count, why);
+  TcsProgram *tcs = tcs_vm_load((const uint8_t *)m->bytes, m->size,
+                                externals.items, externals.count, why);
   externals_free(&externals);
-  files_free(bytes);
+  files_free(m->bytes);
+  m->bytes = NULL;
   return tcs;
 }
 
@@ -48,7 +51,7 @@ static void update(Origin *origin, Player *player) {
     return;
   uint64_t began = SDL_GetTicksNS();
   char *why = NULL;
-  TcsProgram *tcs = read_module(m->path, &why);
+  TcsProgram *tcs = read_module(m, &why);
   Program *program = tcs ? program_of_vm(tcs) : NULL;
   if (program)
     player_take(player, program, m->name, began);
@@ -66,6 +69,7 @@ static void update(Origin *origin, Player *player) {
 static void close_module(Origin *origin) {
   Module *m = (Module *)origin;
   free(m->path);
+  files_free(m->bytes);
   free(m->name);
   free(m);
 }
@@ -82,6 +86,17 @@ Origin *module_open(const char *path, const char *name) {
     return NULL;
   }
   return &m->origin;
+}
+
+Origin *module_of_bytes(char *bytes, size_t size, const char *name) {
+  Origin *origin = module_open("", name);
+  if (!origin) {
+    files_free(bytes);
+    return NULL;
+  }
+  ((Module *)origin)->bytes = bytes;
+  ((Module *)origin)->size = size;
+  return origin;
 }
 
 Origin *origin_of(const char *path, const char *name) {

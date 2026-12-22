@@ -131,6 +131,7 @@ typedef struct App {
 
   DigestState digest;  // --digest (host opts)
   bool quit_requested; // Set by App.Quit
+  bool captures_mouse; // Input.CaptureMouse
   int32_t exit_code;   // Quit code (0 = success)
   // Set by App.Restart. The next frame is a last one (quitting), and the game
   // is made anew behind it
@@ -230,6 +231,12 @@ bool process_init(Process *proc, LubStr backend, bool headless);
 // before SDL_Quit)
 void process_shutdown(Process *proc);
 bool app_init(App *app, Process *proc);
+// A game begins, the first one of the app or, after a restart, one in the place
+// of another. What a game makes while it runs is as in the beginning: the
+// settings of App.Config, the physics worlds, the apps it opened and the states
+// it saved of them, the master volume, the mouse. The resources and sounds
+// declared by a key stay, so that they need not be made again.
+void app_begin(App *app);
 bool app_backend_init(App *app); // call after Init has run; returns false
                                  // on backend init failure
 // A screen frame starts with process_frame_begin; after the context callbacks,

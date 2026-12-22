@@ -8,70 +8,51 @@ using LiderEditor;
 
 class TestLayers : IGame
 {
-    Lider lider = new Lider { };
+    LiderTest lider = new LiderTest { };
     int frames = 0;
-    bool failed = false;
 
     public void Init()
     {
-        TestInit();
-        lider.Init();
+        lider.Init(320, 180);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame(dt);
         lider.Frame(dt);
-    }
-
-    static void TestInit()
-    {
-        App.Config(new ConfigOptions { Width = 320, Height = 180 });
     }
 
     void TestFrame(float dt)
     {
         frames++;
-        if (failed || frames != 3)
+        if (Test.Failed || frames != 3)
             return;
-        Lider.FocusGame();
+        lider.FocusGame();
         var text = MonoText.Make("test_layers_mono", "data/UDEVGothic-Regular.ttf", 15);
-        Document.Boot(text.CellW, text.LineH);
-        var doc = Document.Open(Options.TestFile) ?? throw new Exception("no open");
+        var doc = Ed.OpenFile(Options.TestFile, text);
         var log = new TraceLog { };
         var panel = PanelView.Make("test_layers", doc.Id);
         _ = panel.Prepare(doc, text, log);
-        Check(!panel.Moving(5), "a line moved on the first draw");
+        Test.Check(!panel.Moving(5), "a line moved on the first draw");
 
         doc.MoveTo(4, doc.Text(4).ByteCount());
         doc.Type("x");
-        EditorHost.Step();
+        Ed.Step();
         _ = panel.Prepare(doc, text, log);
-        Check(panel.Moving(5) && panel.MovingToFront(5), "the typed line 5 did not start to float");
-        Check(!panel.Moving(4), "an untouched line moved");
-        Check(panel.Step(PanelView.MoveSeconds * 0.5f) == 0 && panel.Moving(5), "the floating line stopped halfway");
-        Check(panel.Step(PanelView.MoveSeconds) == 0 && !panel.Moving(5), "the floating line did not arrive or counted as sunk");
+        Test.Check(panel.Moving(5) && panel.MovingToFront(5), "the typed line 5 did not start to float");
+        Test.Check(!panel.Moving(4), "an untouched line moved");
+        Test.Check(panel.Step(PanelView.MoveSeconds * 0.5f) == 0 && panel.Moving(5), "the floating line stopped halfway");
+        Test.Check(panel.Step(PanelView.MoveSeconds) == 0 && !panel.Moving(5), "the floating line did not arrive or counted as sunk");
 
         doc.Save();
-        doc.Reloaded();
+        _ = doc.Reloaded();
         _ = panel.Prepare(doc, text, log);
-        Check(panel.Moving(5) && !panel.MovingToFront(5), "the reloaded line 5 did not start to sink");
+        Test.Check(panel.Moving(5) && !panel.MovingToFront(5), "the reloaded line 5 did not start to sink");
         var sank = panel.Step(PanelView.MoveSeconds + 0.01f);
-        Check(sank == 1 && !panel.Moving(5), $"sinking ended with {sank} lines, want 1");
-        Check(panel.SankAt > EditorHost.LineY(doc.Id, 5) && panel.SankAt < EditorHost.LineY(doc.Id, 6),
+        Test.Check(sank == 1 && !panel.Moving(5), $"sinking ended with {sank} lines, want 1");
+        Test.Check(panel.SankAt > Ed.LineY(doc.Id, 5) && panel.SankAt < Ed.LineY(doc.Id, 6),
             $"the sunk lines are at y {panel.SankAt}, not on line 5");
-        if (failed)
-            return;
-        Console.WriteLine("PASS");
-        App.Quit(0);
-    }
-
-    void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
+        Test.Pass();
     }
 }

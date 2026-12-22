@@ -7,40 +7,32 @@ using LiderCore;
 
 class TestInspectFit : IGame
 {
-    Lider lider = new Lider { };
+    LiderTest lider = new LiderTest { };
     int frames = 0;
-    bool failed = false;
     bool whole = false;
     bool cut = false;
 
     public void Init()
     {
-        TestInit();
-        lider.Init();
-        // Check in the overlay layout (code windows lined up in a horizontal row on the cylindrical screen in space)
-        _ = Lider.Arrange(Lider.Overlay);
+        lider.Init(640, 360, overlay: true);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame(dt);
         lider.Frame(dt);
-    }
-
-    static void TestInit()
-    {
-        App.Config(new ConfigOptions { Width = 640, Height = 360 });
     }
 
     void TestFrame(float dt)
     {
         // Wait for the game build
-        if (GameApp.Frames == 0)
+        if (lider.GameFrames() == 0)
             return;
         frames++;
-        if (failed || frames < 20)
+        if (Test.Failed || frames < 20)
             return;
-        var tree = Lider.Inspector.Tree;
+        var tree = lider.Inspector().Tree;
         if (frames == 20)
         {
             tree.Toggle("Stage");
@@ -52,8 +44,8 @@ class TestInspectFit : IGame
         foreach (var r in tree.Rows)
             if (r.Key == "Stage.ClearTicks")
                 rowOrNull = r;
-        Check(rowOrNull is { } row && row.Text == "4980", "the inspector does not show Stage.ClearTicks = 4980");
-        if (failed)
+        Test.Check(rowOrNull is { } row && row.Text == "4980", "the inspector does not show Stage.ClearTicks = 4980");
+        if (Test.Failed)
             return;
         var shown = (rowOrNull ?? throw new Exception("no row")).Shown.Count > 0 ? (rowOrNull ?? throw new Exception("no row")).Shown[0] : "";
         var head = shown.EndsWith("…") ? shown.Slice(0, shown.ByteCount() - "…".ByteCount()) : "";
@@ -62,27 +54,15 @@ class TestInspectFit : IGame
         else if (shown.EndsWith("…") && "4980".StartsWith(head))
             cut = true;
         else
-            Check(shown == "", $"the board {InspectView.PxW} px wide drew 4980 as '{shown}'");
+            Test.Check(shown == "", $"the board {InspectView.PxW} px wide drew 4980 as '{shown}'");
         // Narrow the board by 2 px every frame (Prepare redraws it on the next frame)
         if (InspectView.PxW > 160)
         {
             InspectView.PxW = Math.Max(160, InspectView.PxW - 2);
             return;
         }
-        Check(whole, "the board never drew the whole value");
-        Check(cut, "the board never cut the value with …");
-        if (failed)
-            return;
-        Console.WriteLine("PASS");
-        App.Quit(0);
-    }
-
-    void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
+        Test.Check(whole, "the board never drew the whole value");
+        Test.Check(cut, "the board never cut the value with …");
+        Test.Pass();
     }
 }

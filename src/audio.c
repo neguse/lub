@@ -81,7 +81,7 @@ struct AudioState {
   bool context_inited;
   ma_device device;
   float k_vol, k_pitch; // per-sample one-pole coefficients (tau 5ms / 20ms)
-  SDL_AtomicU32 master; // float bits
+  SDL_AtomicU32 master, listener; // float bits
 };
 
 static uint32_t f2b(float f) {
@@ -119,7 +119,8 @@ static void audio_data_callback(ma_device *dev, void *out_v, const void *in_v,
   AudioState *st = (AudioState *)dev->pUserData;
   float *out = (float *)out_v;
   memset(out, 0, (size_t)nframes * 2 * sizeof(float));
-  const float master = b2f(SDL_GetAtomicU32(&st->master));
+  const float master =
+      b2f(SDL_GetAtomicU32(&st->master)) * b2f(SDL_GetAtomicU32(&st->listener));
   const float k_vol = st->k_vol;
   const float k_pitch = st->k_pitch;
   const double dev_rate = dev->sampleRate ? (double)dev->sampleRate : 48000.0;
@@ -467,6 +468,10 @@ void audio_master_volume(AudioState *st, float volume) {
   SDL_SetAtomicU32(&st->master, f2b(volume));
 }
 
+void audio_listener_volume(AudioState *st, float volume) {
+  SDL_SetAtomicU32(&st->listener, f2b(volume));
+}
+
 void audio_state_frame_end(AudioState *st) {
   // Move declared voices whose declarations stopped to fade out
   for (int i = 0; i < AUDIO_MAX_VOICES; i++) {
@@ -516,6 +521,7 @@ AudioState *audio_state_create(bool null_device) {
     return NULL;
   st->null_device = null_device;
   SDL_SetAtomicU32(&st->master, f2b(1.0f));
+  SDL_SetAtomicU32(&st->listener, f2b(1.0f));
   // Default values so the coefficients are not zero even before the device
   // starts (equivalent to 48kHz)
   st->k_vol = 1.0f - expf(-1.0f / (0.005f * 48000.0f));

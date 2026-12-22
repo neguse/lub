@@ -97,7 +97,6 @@ static bool open_app_frame(App *owner, OpenApp *o, float dt, bool closes) {
   child->ended = ends;
   if (child->quitting && !ends) {
     child->restart_requested = false;
-    child->in_init = true;
     owner->host.apps->restart(o->player);
   }
   child->quitting = false;
@@ -209,8 +208,6 @@ LubStatus lub_app_use(LubContext *ctx, LubStr key, LubStr module, LubStr entry,
       return lub_api_fail(app, "app_use: out of memory");
     }
     want.app->opened_by = app;
-    want.app->in_init = true;
-    want.app->readback_fixed_latency = app->proc->readback_fixed_latency;
     // The opened app's relative paths go to its own project, and of the mounts
     // it has cs-lib only
     char root[FILES_PATH_MAX];

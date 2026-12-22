@@ -1,6 +1,7 @@
 // The editor core (src/Editor) as the tests see it: what they do with it and what they read of it goes through here.
 // Keys come in the order in which lider's Workspace gives them: the modifier keys, the key with the character it types without Shift, the typed character when Ctrl is not down, and the release.
 using Lub;
+using LiderCore;
 using LiderEditor;
 
 static class Ed
@@ -33,6 +34,13 @@ static class Ed
 
     // Opens path in a new view. The keys go on to the view that has them
     public static int OpenView(string path) => EditorHost.Open(path);
+    // Opens path outside of a window of lider, drawn with the characters of text
+    public static Document OpenFile(string path, MonoText text)
+    {
+        Document.Boot(text.CellW, text.LineH);
+        return Document.Open(path) ?? throw new Exception($"cannot open {path}");
+    }
+
     public static void Close(int id) => EditorHost.Close(id);
     public static void Focus(int id) => EditorHost.Focus(id);
     public static void Step() => EditorHost.Step();
@@ -101,6 +109,21 @@ static class Ed
 
     // Types text as the keyboard of the system gives it
     public static void Text(string text) => EditorHost.Text(text);
+
+    // The modifier key goes down or up and stays there for the following keys, without going through Mods
+    public static void Hold(Key key, bool down) => EditorHost.EditorKey(key, down);
+
+    // Replaces from by to in the first line of doc that has line in it, by the keys Delete and those of to
+    public static void Retype(Document doc, string line, string from, string to)
+    {
+        var at = Test.LineWith(doc.Lines(), line);
+        Test.Check(at >= 0, $"no line of {doc.Path} has '{line}'");
+        Focus(doc.Id);
+        doc.MoveTo(at, doc.Text(at).IndexOrNull(from) ?? 0);
+        for (var i = 0; i < from.Chars().Count; i++)
+            Press(Key.Delete);
+        doc.Type(to);
+    }
 
     // ---- Mouse. x and y are px in the view
 

@@ -356,6 +356,9 @@ typedef struct TcsWalk {
 bool tcs_walk(TcsHeap *heap, TcsWalk *walk, int32_t depth, int32_t items,
               bool strings);
 void tcs_walk_end(TcsWalk *walk);
+// A container of the library can hold on to what was taken out of it for a
+// while. This gives that up. Nobody who uses the container sees a difference.
+void tcs_tidy(void *object);
 // The path of a place in `holder`, behind what `into` holds. It ends with a NUL
 // that `size` does not count. A value and its first part lie at the same
 // offset: `type` says which one is meant, NULL the innermost one.

@@ -1717,6 +1717,10 @@ void api_gfx_shutdown(App *app) {
     free(app->frame_ranges);
     app->frame_ranges = NULL;
   }
+  api_gfx_drop_reads(app);
+}
+
+void api_gfx_drop_reads(App *app) {
   struct GfxReadbackQueues *qs = app->readbacks;
   if (!qs)
     return;

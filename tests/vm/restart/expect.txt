@@ -1,2 +1,4 @@
+the child begins
+the child ends
 lub: restarted
 PASS

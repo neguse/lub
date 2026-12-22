@@ -8,50 +8,38 @@ using LiderCore;
 
 class TestNextError : IGame
 {
-    Lider lider = new Lider { };
+    LiderTest lider = new LiderTest { };
     int frames = 0;
-    bool failed = false;
 
     public void Init()
     {
-        TestInit();
-        lider.Init();
+        lider.Init(640, 360);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame(dt);
         lider.Frame(dt);
-    }
-
-    static void TestInit()
-    {
-        App.Config(new ConfigOptions { Width = 640, Height = 360 });
     }
 
     void TestFrame(float dt)
     {
         frames++;
-        if (failed || frames != 3)
+        if (Test.Failed || frames != 3)
             return;
-        var w = Lider.Work ?? throw new Exception("no work");
+        var w = lider.Work();
         var target = Options.TestFile;
         var other = $"{Options.Root}/TestNextError.cs";
         w.FocusOn(target);
-        var focus = w.Focus() ?? throw new Exception("no focus");
-        focus.MoveTo(40, 0);
-        // TODO(tcs): a long text with values in it: is a list of its parts the best way to write it?
-        // TODO(tcs): give this list a name: [ … ] needs a place with a type
-        w.BuildFailed([
-            "broken without a place\n",
-            target,
-            "(4,1): error CS0001: a\n",
-            target,
-            "(8,3): error CS0002: b\n",
-            other,
-            "(2,1): error CS0003: c\n",
-        ].Join(""));
-        Check(w.Windows().Count == 1 && (w.FocusWindow ?? throw new Exception("no focus window")).Code().Tabs.Count == 1, "the other file has a tab already");
+        lider.FocusFile().MoveTo(40, 0);
+        w.TakeErrors([
+            new BuildError("", 0, 0, "broken without a place"),
+            new BuildError(target, 4, 1, "a"),
+            new BuildError(target, 8, 3, "b"),
+            new BuildError(other, 2, 1, "c"),
+        ]);
+        Test.Check(w.Windows().Count == 1 && lider.FocusWindow().Code().Tabs.Count == 1, "the other file has a tab already");
 
         NextError();
         At(target, 3, "the first error from a line without an error");
@@ -59,44 +47,26 @@ class TestNextError : IGame
         At(target, 7, "the next error in the same file");
         NextError();
         At(other, 1, "the error in a file without a window");
-        Check(w.Windows().Count == 1 && (w.FocusWindow ?? throw new Exception("no focus window")).Code().Tabs.Count == 2, "no tab opened for the other file");
+        Test.Check(w.Windows().Count == 1 && lider.FocusWindow().Code().Tabs.Count == 2, "no tab opened for the other file");
         NextError();
         At(target, 3, "the first error after the last");
 
-        lider.OnEvent(new KeyDownEvent(Keys.LeftCtrl, Keys.ModCtrl, 0, 0));
-        lider.OnEvent(new KeyDownEvent(Keys.Minus, Keys.ModCtrl, 0, 0));
-        lider.OnEvent(new KeyUpEvent(Keys.LeftCtrl, 0, 0, 0));
+        lider.KeyDown(Key.LeftCtrl, KeyMods.Ctrl);
+        lider.Press(Key.Minus, KeyMods.Ctrl);
+        lider.KeyUp(Key.LeftCtrl);
         At(other, 1, "Ctrl+- after Ctrl+E");
 
-        w.BuildFailed("broken without a place\n");
+        w.TakeErrors([new BuildError("", 0, 0, "broken without a place")]);
         NextError();
         At(other, 1, "Ctrl+E without a place to go");
-        if (failed)
-            return;
-        Console.WriteLine("PASS");
-        App.Quit(0);
+        Test.Pass();
     }
 
-    void NextError()
-    {
-        lider.OnEvent(new KeyDownEvent(8, Keys.ModCtrl, 0, 0));
-        lider.OnEvent(new KeyUpEvent(8, 0, 0, 0));
-    }
+    void NextError() => lider.Press(Key.E, KeyMods.Ctrl);
 
     void At(string path, int line, string what)
     {
-        var work = Lider.Work ?? throw new Exception("no work");
-        var docOrNull = work.Focus();
-        Check(docOrNull is { } d && d.Path == path && d.Line() == line,
-            $"{what}: at {(docOrNull is { } doc ? $"{doc.Path}:{doc.Line()}" : "nothing")}, want {path}:{line}");
-    }
-
-    void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
+        var place = lider.Work().Focus() is { } doc ? $"{doc.Path}:{doc.Line()}" : "nothing";
+        Test.Check(place == $"{path}:{line}", $"{what}: at {place}, want {path}:{line}");
     }
 }

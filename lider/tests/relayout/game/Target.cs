@@ -1,5 +1,7 @@
-// File opened by TestRelayout to remove a static initializer (part of the game build).
-static class Target
+// TestRelayout.cs opens this file and adds a required field to Target (part of the game build).
+class Target
 {
-    public static int Value = 1;
+    public int Value = 1;
+
+    public static Target Make() => new Target { };
 }

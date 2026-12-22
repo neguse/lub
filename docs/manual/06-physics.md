@@ -1,63 +1,149 @@
-# 物理 (2D / 3D)
+# 物理
 
-`Phys2d` (Box2D ベース) と `Phys3d` (Box3D ベース) は、`Gfx` と同じく毎フレーム宣言する immediate な物理 API。
-座標系は 2D / 3D とも +Y 上向きで、単位はメートル相当。
+物理は 2D の `Phys2d` ([Box2D](https://box2d.org/)) と 3D の `Phys3d` ([Box3D](https://github.com/erincatto/box3d)) の 2 つで、使い方は同じである。
+描くときと同じように、いまある物を毎回名前 (`key`) で宣言し、`Step` で時間を進める。初めての名前なら作られ、宣言しなかった物は消える。宣言に書くのは始めの位置で、そのあとどこにいるかは物理が決める。
 
-## 基本の流れ (`Begin` → 宣言 → `Step`)
-
-1 ティックの中でワールドと剛体・形状・ジョイントを宣言し、`Step` で進めて結果の姿勢を読む:
+## 床で弾むボール
 
 ```csharp
-var world = Phys2d.World("main", new WorldOpts { Gravity = new Vec2d { X = 0, Y = -9.8f } });
-if (world == null) return;
+using Lub;
+using Lubx;
 
-Phys2d.Begin(world);
-
-var floor = Phys2d.Body(world, "floor", new BodyDesc { Type = Phys2d.BodyType.Static });
-if (floor != null)
+class Game : IGame
 {
-    Phys2d.Box(floor, "box", new BoxDesc { Hx = 10, Hy = 0.5f });
+    const float Radius = 0.5f;
+    static readonly Vec2 Floor = new Vec2(6, 0.2f);
+
+    SpriteBatch batch = new SpriteBatch { Key = "game", LogicalW = 1280, LogicalH = 720 };
+    Camera2d camera = new Camera2d { LogicalW = 1280, LogicalH = 720, Ppm = 80, OriginX = 640, OriginY = 600 };
+
+    public void Init() { }
+
+    public void Frame(float dt)
+    {
+        var world = Phys2d.World("main", new WorldOptions2d { });
+        Phys2d.Begin(world);
+
+        var floor = Phys2d.Body(world, "floor", new BodyOptions2d { });
+        _ = Phys2d.Shape(floor, "box", new BoxShape2d { HalfSize = Floor }, new ShapeOptions { });
+
+        var ball = Phys2d.Body(world, "ball", new BodyOptions2d { Type = Phys2dBodyType.Dynamic, Position = new Vec2(0, 5) });
+        _ = Phys2d.Shape(ball, "circle", new CircleShape2d { Radius = Radius }, new ShapeOptions { Restitution = 0.7f });
+        if (Input.KeyPressed(Key.Space)) Phys2d.AddImpulse(ball, new Vec2(0, 5));
+
+        _ = Phys2d.Step(world, dt);
+
+        var at = Phys2d.BodyState(ball).Position;
+        batch.Begin();
+        batch.Rect(camera.Sx(-Floor.X), camera.Sy(Floor.Y), Floor.X * 2 * camera.Ppm, Floor.Y * 2 * camera.Ppm);
+        batch.Disc(camera.Sx(at.X), camera.Sy(at.Y), Radius * camera.Ppm);
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
+        batch.Flush();
+        Gfx.EndPass();
+    }
 }
-
-var ball = Phys2d.Body(world, "ball", new BodyDesc
-{
-    Type = Phys2d.BodyType.Dynamic,
-    Initial = new InitialState { X = 0, Y = 4 },
-});
-if (ball != null)
-{
-    Phys2d.Circle(ball, "col", new CircleDesc { R = 0.5f });
-}
-
-Phys2d.Step(world, tickDt);
-var pose = Phys2d.Pose(ball);
 ```
 
-- 既定では `Begin(world)` から次の `Step` までの間に宣言されなかった body / shape / joint は自動で削除 (prune) される。自動削除を止めたいフレームは `Begin(world, new BeginOpts { Prune = false })` を使う。
-- 宣言から `Step`・力や速度の操作 (`AddForce` / `AddImpulse` / `SetVelocity` 等) までは、`FixedStep` の固定 tick コールバック内にまとめる (描画フレームごとに呼ぶと、tick が 0 回のフレームで操作が重複する)。
-- 物理だけ高頻度 (例: 240 Hz) で回したいときは、固定 tick 内で整数分割 (`for` で 4 回 `Step(tickDt / 4)`) する。
-- ホットリロードで自動リスタートが起きたときは物理ワールドも破棄されて作り直される。
+- ワールドは、物が動く場所の全体である。長さはメートル、Y は上向きで、何も書かなければ 1 秒に 9.8 m/s ずつ下へ引かれる。
+- ボディは、位置と速さを持つ物である。`Static` は動かず、`Dynamic` は力で動き、`Kinematic` は決めた速さで動いて押されない。
+- シェイプは、ボディに付ける形である。摩擦、反発、密度は `ShapeOptions` に書く。1 つのボディにいくつ付けてもよい。
+- `World`、`Body`、`Shape` が返す値は、そのフレームの中だけで使う。フィールドには名前や番号を覚えておき、後で読むときは `Phys2d.FindBody(world, "ball")` で探す。
 
-## 作り直しと `Version`
+## 作り直す値と、その場で変わる値
 
-宣言フィールドには 2 種類ある:
+毎回宣言するので、値を変えればすぐに効く。変えたときに何が起きるかは、値によって 2 つに分かれる。
 
-- 変えると作り直すフィールド: 形状の形・サイズ・`Sensor`・`Filter`、body の `Initial`、ジョイントの種類や接続先など。
-- 宣言のたびに反映するフィールド: 密度・摩擦・イベント設定、body の `Type` や damping など。
+| 変えた値 | 起きること |
+| --- | --- |
+| ボディの `Position`、`Angle` (3D では `Rotation`)、`Velocity`、`AngularVelocity` | その状態で作り直す |
+| シェイプの形、`Sensor`、`Filter` | 作り直す |
+| どれかの `Version` | 作り直す。同じ始めの状態からやり直すときに、番号を 1 つ増やす |
+| ボディの `Type`、`GravityScale`、`LinearDamping` など、シェイプの摩擦、反発、密度 | いまの物にそのまま効く |
 
-body や shape を作り直すと接触状態や sleep はリセットされる。リスポーンなどで初期状態 (`Initial`) へ戻したいときは `Version` を上げる。
-逆に `Version` にフレーム番号のような毎フレーム変わる値を渡すと毎フレーム作り直されてシミュレーションが壊れる。
-`Version` を省略すると作り直し対象フィールドのハッシュが使われ、`Version` を明示するとその値が変わったときだけ作り直される。
+`Position` にいまの位置を渡し続けると、毎回作り直されて物理が進まない。動いている物を好きな場所へ移すには `Teleport`、突くには `AddImpulse`、押し続けるには毎フレーム `AddForce`、速さを決めるには `SetVelocity` を呼ぶ。
+3D の `HullShape3d` や `MeshShape3d` のように列を渡す形は、列の中身を毎回は比べない。中身を変えたら `Version` を変える。
 
-## 2D と 3D の違い
+## 当たったことを知る
 
-基本的なモデル (`World` → `Begin` → `Body` / 形状 / `Joint` → `Step` → `Pose` / イベント / クエリ) は `Phys2d` と `Phys3d` で共通:
+触れ始め、離れ、強くぶつかったことは、`Step` の後に読む。知りたいシェイプの `ShapeOptions` に `ContactEvents = true` (強くぶつかったことは `HitEvents = true`) を付けておく。
 
-- `Phys2d`: `Vec2d` と回転角。形状は `Box` / `Circle` / `Capsule` / `Segment` / `Polygon` / `Chain`。
-- `Phys3d`: `Vec3d` と `Quat3d`。形状は `Sphere` / `Box` / `Capsule` / `Cylinder` / `Cone` / `Hull` / `Mesh` / `HeightField` / `Compound`。
+```csharp members
+int score = 0;
 
-## イベントとクエリ
+void CountHits(WorldRef2d world)
+{
+    foreach (var contact in Phys2d.Contacts(world, Phys2dEventKind.Begin))
+        if (contact.A.Tag == "target" || contact.B.Tag == "target") score++;
+}
+```
 
-- 接触・センサーイベントは `Step` の後に `Contacts(world, kind)` (`Begin` / `End` / `Hit`) やセンサー取得 API で読む。
-- 空間クエリ (`Raycast` / `RaycastAll` / `ShapeCast` / `Overlap*` / `CastMover` 等) はワールドに対して即座に実行できる。
-- 衝突フィルタ (`FilterDesc`) の `CategoryBits` / `MaskBits` は 64 bit の 16 進文字列と `Group` で指定する。
+ぶつからずに、重なったことだけを知るシェイプは `Sensor = true` にする。入った物は `Sensors` で読む。ゴールやアイテムに使う。センサーと入ってくる側の両方に `SensorEvents = true` が要る。
+
+何と何が当たるかは、`Filter` で決める。`CollisionFilter` の 1 つ目は自分の種類、2 つ目は当たる相手の種類で、どちらも 1 ビットが 1 種類を表す。
+
+```csharp members
+const long Player = 1;
+const long Enemy = 2;
+const long Wall = 4;
+
+// 敵どうしは当たらない
+static readonly CollisionFilter EnemyFilter = new CollisionFilter(Enemy, Player | Wall);
+```
+
+## ワールドに尋ねる
+
+どこに何があるかは、いつでも尋ねられる。`Raycast` は線を飛ばして最初に当たる所を、`ShapeCast` は形を動かして最初に当たる所を、`OverlapBounds` は範囲に重なるシェイプを返す。
+
+```csharp members
+bool OnGround(WorldRef2d world, Vec2 feet) =>
+    Phys2d.Raycast(world, feet, new Vec2(0, -0.1f), CollisionFilter.Default) != null;
+```
+
+画面をクリックして 3D の物を選ぶには、`Camera3d.ViewportRay` で作った線を `Phys3d.Raycast` に渡す。
+
+## ジョイント
+
+2 つのボディは `Joint` でつなぐ。蝶番の `RevoluteJoint2d`、滑る `PrismaticJoint2d`、車輪の `WheelJoint2d`、棒とばねの `DistanceJoint2d`、固定する `WeldJoint2d` などがあり、`Kind` に渡す。
+
+```csharp members
+// ランプの 2 m 上を、天井に留める
+JointRef2d Hang(WorldRef2d world, BodyRef2d ceiling, BodyRef2d lamp) =>
+    Phys2d.Joint(world, "chain", new JointOptions2d
+    {
+        BodyA = ceiling,
+        BodyB = lamp,
+        AnchorB = new Vec2(0, 2),
+        Kind = new RevoluteJoint2d { Limit = new JointLimit(-1, 1) },
+    });
+```
+
+取り付ける位置は、それぞれのボディから見た位置で書く。
+
+## 時間の進め方
+
+`Step` は、渡した時間を貯めておき、中では 1/60 秒ずつ進む。だから、画面の速さが違っても、物の動き方は同じである。
+
+ゲームの規則も同じ刻みで進めるときは、[`FixedStep`](03-lifecycle.md) の `Tick` の中で `Begin` から `Step` までを行い、ワールドの刻みを 1 回に揃える。
+
+```csharp members
+FixedStep step = new FixedStep { };
+
+public void Frame(float dt)
+{
+    var world = Phys2d.World("main", new WorldOptions2d { FixedDt = step.TickDt(), MaxSteps = 1 });
+    step.Add(dt);
+    while (step.Next())
+    {
+        Phys2d.Begin(world);
+        DeclareBodies(world);
+        _ = Phys2d.Step(world, step.TickDt());
+    }
+}
+
+void DeclareBodies(WorldRef2d world)
+{
+    _ = Phys2d.Body(world, "floor", new BodyOptions2d { });
+}
+```
+
+`Begin` から `Step` までは、1 つの `Tick` に収める。力を加える関数もその中で呼ぶ。`Tick` のないフレームで宣言すると、次の `Begin` で始めからになる。
