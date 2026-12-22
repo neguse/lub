@@ -5,7 +5,7 @@ using Shapes;
 namespace Bind;
 
 // What one piece of source became: a method with its lambdas, or an initial value. It depends on that source and on the facts alone. Its T's
-// stay as they are, and its calls count in Uses; Gatherer gives the numbers of the program. A piece without T's goes into the program once: then
+// stay as they are, and its calls count in Uses; Entries gives the numbers of the program. A piece without T's goes into the program once: then
 // its Functions and its Uses are gone, and it is read again when they are needed again.
 class Written
 {

@@ -108,13 +108,13 @@ class Answers
 
     // ---- The functions. No source says them, so they stand nowhere
 
-    static readonly Place nowhere = new Place(0, 0, 0);
+    static readonly Place Nowhere = new Place(0, 0, 0);
 
     public static string NameOf(Ability ability) => ability switch { Ability.Same => "same", Ability.Hash => "hash", Ability.Order => "order", Ability.Text => "text" };
 
     public Function Write(string name, Ability ability, TypeId asked)
     {
-        var type = To.Type(asked, nowhere);
+        var type = To.Type(asked, Nowhere);
         var count = ability == Ability.Same ? 2 : 1;
         List<Local> locals = [];
         List<Expression> given = [];
@@ -134,7 +134,7 @@ class Answers
         return new Function { Name = name, Locals = locals, ParameterCount = count, Result = result, Body = code };
     }
 
-    static Statement Give(Expression value) => Writer.Make(nowhere, new Return(value));
+    static Statement Give(Expression value) => Writer.Make(Nowhere, new Return(value));
 
     List<Statement> SameBody(TypeId asked, List<Expression> given)
     {
@@ -143,8 +143,8 @@ class Answers
             Expression? all = null;
             for (var i = 0; i < parts.Count; i++)
             {
-                var type = To.Type(parts[i], nowhere);
-                var same = Ask(Ability.Same, parts[i], [new LoadPart(given[0], i, type), new LoadPart(given[1], i, type)], nowhere);
+                var type = To.Type(parts[i], Nowhere);
+                var same = Ask(Ability.Same, parts[i], [new LoadPart(given[0], i, type), new LoadPart(given[1], i, type)], Nowhere);
                 all = all is { } before ? new And(before, same) : same;
             }
             return [Give(all ?? new BoolLiteral(true))];
@@ -157,12 +157,12 @@ class Answers
             Expression answer = isToo;
             if (cases[i] is { } one)
             {
-                var type = To.Type(one, nowhere);
-                answer = new And(isToo, Ask(Ability.Same, one, [new LoadCase(given[0], i, type), new LoadCase(given[1], i, type)], nowhere));
+                var type = To.Type(one, Nowhere);
+                answer = new And(isToo, Ask(Ability.Same, one, [new LoadCase(given[0], i, type), new LoadCase(given[1], i, type)], Nowhere));
             }
             arms.Add(new Arm([i], [Give(answer)]));
         }
-        return [Writer.Make(nowhere, new Switch(given[0], arms, null))];
+        return [Writer.Make(Nowhere, new Switch(given[0], arms, null))];
     }
 
     // The types behind the cases, with null for the case of a T? that holds nothing.
@@ -180,16 +180,16 @@ class Answers
         {
             Expression all = new IntLiteral(0);
             for (var i = 0; i < parts.Count; i++)
-                all = Primitive("HashWith", [all, Ask(Ability.Hash, parts[i], [new LoadPart(given, i, To.Type(parts[i], nowhere))], nowhere)], Types.Int, nowhere);
+                all = Primitive("HashWith", [all, Ask(Ability.Hash, parts[i], [new LoadPart(given, i, To.Type(parts[i], Nowhere))], Nowhere)], Types.Int, Nowhere);
             return [Give(all)];
         }
         List<Arm> arms = [];
         var cases = CasesOf(asked);
         for (var i = 0; i < cases.Count; i++)
             arms.Add(new Arm([i], [Give(cases[i] is { } one
-                ? Primitive("HashWith", [new IntLiteral(i), Ask(Ability.Hash, one, [new LoadCase(given, i, To.Type(one, nowhere))], nowhere)], Types.Int, nowhere)
+                ? Primitive("HashWith", [new IntLiteral(i), Ask(Ability.Hash, one, [new LoadCase(given, i, To.Type(one, Nowhere))], Nowhere)], Types.Int, Nowhere)
                 : new IntLiteral(0))]));
-        return [Writer.Make(nowhere, new Switch(given, arms, null))];
+        return [Writer.Make(Nowhere, new Switch(given, arms, null))];
     }
 
     // As C# writes it: Cell { X = 1, Y = 2 }, and the name for an enum.
@@ -205,7 +205,7 @@ class Answers
                 numbers.Add(name.Number);
                 arms.Add(new Arm([name.Number], [Give(new StringLiteral(name.Name))]));
             }
-            return [Writer.Make(nowhere, new Switch(given, arms, null))];
+            return [Writer.Make(Nowhere, new Switch(given, arms, null))];
         }
         if (To.Contents.ValueIn(asked) is not { } content || To.Contents.Table.Of(asked) is not Declared declared) throw new Exception("a type without a text");
         var types = To.Contents.PartsOf(asked) ?? [];
@@ -214,7 +214,7 @@ class Answers
         for (var i = 0; i < types.Count; i++)
         {
             pieces.Add(new StringLiteral($"{before}{content.Parts[i].Name} = "));
-            pieces.Add(Ask(Ability.Text, types[i], [new LoadPart(given, i, To.Type(types[i], nowhere))], nowhere));
+            pieces.Add(Ask(Ability.Text, types[i], [new LoadPart(given, i, To.Type(types[i], Nowhere))], Nowhere));
             before = ", ";
         }
         pieces.Add(new StringLiteral(types.Count == 0 ? $"{before}}}" : " }"));

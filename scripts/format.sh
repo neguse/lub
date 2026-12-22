@@ -3,7 +3,7 @@
 # The only config is .clang-format, which selects LLVM style.
 #
 #   clang-format     : C/C++/Objective-C and Slang-as-HLSL (LLVM default)
-#   prettier         : Web TS/MJS/JSON/HTML    - `npm --prefix web install`
+#   prettier         : Web TS/MJS/JSON/HTML    - npx gets the version that web/package-lock.json names
 #   dotnet format    : C# (whitespace)         - bundled with the dotnet SDK
 #
 # Usage:
@@ -56,11 +56,18 @@ run_if_any() {
     fi
 }
 
+# npx alone would take what is in web/node_modules, and without that the newest version.
+prettier() {
+    local version
+    version=$(node -p "require('./web/package-lock.json').packages['node_modules/prettier'].version")
+    npx --yes "prettier@$version" "$@"
+}
+
 # In a git pathspec `*` crosses `/`.
-# tests/tcs/refuse holds programs that are wrong on purpose, some of them in how they are laid out.
+# tests/tcs/refuse holds programs that are wrong on purpose, some of them in how they are laid out. lider/tests/follow formats its Target.cs itself.
 mapfile -d '' C_FILES < <(git_files '*.c' '*.cc' '*.cpp' '*.h' '*.hpp' '*.m')
 mapfile -d '' SLANG_FILES < <(git_files '*.slang')
-mapfile -d '' CS_FILES < <(git_files '*.cs' ':!:tests/tcs/refuse/*')
+mapfile -d '' CS_FILES < <(git_files '*.cs' ':!:tests/tcs/refuse/*' ':!:lider/tests/follow/Target.cs')
 mapfile -d '' WEB_FILES < <(git_files \
     'web/*.html' \
     'web/*.json' \
@@ -70,11 +77,11 @@ mapfile -d '' WEB_FILES < <(git_files \
 if [[ $check -eq 1 ]]; then
     run_if_any C_FILES clang-format --dry-run --Werror
     run_if_any SLANG_FILES clang-format --assume-filename=shader.hlsl --dry-run --Werror
-    run_if_any WEB_FILES npx --prefix web prettier --check
+    run_if_any WEB_FILES prettier --check
     run_if_any CS_FILES dotnet format whitespace . --folder --verify-no-changes --include
 else
     run_if_any C_FILES clang-format -i
     run_if_any SLANG_FILES clang-format --assume-filename=shader.hlsl -i
-    run_if_any WEB_FILES npx --prefix web prettier --write
+    run_if_any WEB_FILES prettier --write
     run_if_any CS_FILES dotnet format whitespace . --folder --include
 fi

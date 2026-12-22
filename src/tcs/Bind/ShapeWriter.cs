@@ -8,9 +8,9 @@ namespace Bind;
 class ShapeWriter
 {
     public required EntryWriter To;
-    static readonly Place nowhere = new Place(0, 0, 0);
+    static readonly Place Nowhere = new Place(0, 0, 0);
 
-    TypeId Number(TypeId type) => To.Type(type, nowhere);
+    TypeId Number(TypeId type) => To.Type(type, Nowhere);
 
     public Shape Write(TypeId type)
     {
@@ -55,9 +55,9 @@ class ShapeWriter
         if (part.Default is not { } value) return new Part(part.Name, number, null);
         var name = $"default({table.Whole(type)}.{part.Name})";
         var code = Given(Constants.Default(To.Contents.ValueOf(value), table, of));
-        var function = To.To.Functions.NumberOf(name);
+        var function = To.Entries.Functions.NumberOf(name);
         var made = new Function { Name = name, Locals = [], ParameterCount = 0, Result = number, Body = [new Statement(To.Contents.PlaceOf(value), new Return(code))] };
-        var known = To.To.Declared.Values[value.Number];
+        var known = To.Entries.Declared.Values[value.Number];
         if (!known.Entries.Contains(To.Entry)) known.Entries.Add(To.Entry);
         To.Add(function, made, known);
         return new Part(part.Name, number, function);
@@ -80,7 +80,7 @@ class ShapeWriter
         List<Implementation> implements = [];
         foreach (var one in To.Contents.InterfacesOf(type) ?? [])
             if (To.Contents.ContentIn(one) is { } asked && asked is InterfaceContent wanted)
-                implements.Add(new Implementation(Number(one), wanted.Methods.Select(method => To.Function(To.Contents.MethodIn(declared.Type, method.Name), declared.Arguments, nowhere))));
-        return new ClassShape(fields, To.Maker(type, nowhere), implements);
+                implements.Add(new Implementation(Number(one), wanted.Methods.Select(method => To.Function(To.Contents.MethodIn(declared.Type, method.Name), declared.Arguments, Nowhere))));
+        return new ClassShape(fields, To.Maker(type, Nowhere), implements);
     }
 }
