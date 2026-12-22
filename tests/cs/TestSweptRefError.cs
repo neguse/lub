@@ -1,48 +1,45 @@
 // Passing a reference (old ref) to a resource that was swept after its declarations stopped to draw bindings or as a BeginPass target is an error, instead of silently dropping the binding.
 // Even after redeclaring with the same key, the old ref stays an error; use the new ref returned by the declaration.
-using System;
-using System.Collections.Generic;
 using Lub;
 
-public static class TestSweptRefError
+class TestSweptRefError : IGame
 {
     const int sweep = 2;
 
-    static int frame;
-    static BufferRef? buf;
-    static TextureRef? tex;
-    static ShaderRef? shader;
-    static readonly List<float> verts = new List<float> { -1, -1, 3, -1, -1, 3 };
+    int frame = 0;
+    BufferRef? buf = null;
+    TextureRef? tex = null;
+    ShaderRef? shader = null;
+    static readonly List<float> verts = [-1, -1, 3, -1, -1, 3];
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { ResourceSweepAfterFrames = sweep });
+        App.Config(new ConfigOptions { ResourceSweepAfterFrames = sweep });
     }
 
-    static void DrawSwept()
+    void DrawSwept()
     {
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
-        var bindings = new Bindings();
-        bindings.Set("verts", buf!);
-        Gfx.Draw(3, bindings, new DrawOpts { Shader = shader!, Cull = Gfx.Cull.None });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
+        Gfx.Draw(shader ?? throw new Exception("no shader"), 3, [new Binding("verts", buf ?? throw new Exception("no buf"))], new DrawOptions { Cull = GfxCull.None });
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        Check.Frame();
+        if (Check.Over()) return;
         frame++;
-        Io.LoadText("data/test_swept_ref_error.vs.slang", out var vs, out _, out _, out _);
-        Io.LoadText("data/test_swept_ref_error.fs.slang", out var fs, out _, out _, out _);
-        if (vs == null || fs == null)
+        var vsOrNull = Io.LoadText("data/test_swept_ref_error.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_swept_ref_error.fs.slang").Text;
+        if (vsOrNull is not { } vs || fsOrNull is not { } fs)
             return;
         if (frame == 1)
         {
-            buf = Gfx.UseBuffer("swept_buf", Gfx.BufferType.Storage, verts, 1);
-            tex = Gfx.UseTexture("swept_tex", 4, 4, Gfx.PixelFormat.Rgba8, null, 1, new TextureOpts { Target = true });
+            buf = Gfx.UseBuffer("swept_buf", verts, 1);
+            tex = Gfx.UseTextureEmpty("swept_tex", 4, 4, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
             return;
         }
         // frame 2..5: do not declare (only the shader is declared every frame to keep it alive)
-        shader = Gfx.UseShader("swept_sh", vs, fs, 1);
+        var shaderNow = Gfx.UseShader("swept_sh", vs, fs, 1);
+        shader = shaderNow;
         if (frame < 6)
             return;
 
@@ -61,12 +58,12 @@ public static class TestSweptRefError
         else if (frame == 8)
         {
             Check.Error("begin_pass with a swept texture must say swept", "swept");
-            Gfx.BeginPass(new PassOpts { Target = tex, ClearColor = new float[] { 0, 0, 0, 1 } });
+            Gfx.BeginPass(new PassOptions { Target = tex, ClearColor = new Color(0, 0, 0) });
         }
         else if (frame == 9)
         {
             Check.Error("begin_pass with a swept texture must name the target", "target");
-            Gfx.BeginPass(new PassOpts { Target = tex, ClearColor = new float[] { 0, 0, 0, 1 } });
+            Gfx.BeginPass(new PassOptions { Target = tex, ClearColor = new Color(0, 0, 0) });
         }
         else if (frame == 10)
         {
@@ -78,17 +75,15 @@ public static class TestSweptRefError
         {
             Redeclare();
             Check.Error("begin_pass with the old texture ref after redeclaring must say swept", "swept");
-            Gfx.BeginPass(new PassOpts { Target = tex, ClearColor = new float[] { 0, 0, 0, 1 } });
+            Gfx.BeginPass(new PassOptions { Target = tex, ClearColor = new Color(0, 0, 0) });
         }
         else
         {
             // The new ref returned by the declaration can be used
-            var newBuf = Gfx.UseBuffer("swept_buf", Gfx.BufferType.Storage, verts, 1);
-            var newTex = Gfx.UseTexture("swept_tex", 4, 4, Gfx.PixelFormat.Rgba8, null, 1, new TextureOpts { Target = true });
-            Gfx.BeginPass(new PassOpts { Target = newTex, ClearColor = new float[] { 0, 0, 0, 1 } });
-            var bindings = new Bindings();
-            bindings.Set("verts", newBuf!);
-            Gfx.Draw(3, bindings, new DrawOpts { Shader = shader!, Cull = Gfx.Cull.None });
+            var newBuf = Gfx.UseBuffer("swept_buf", verts, 1);
+            var newTex = Gfx.UseTextureEmpty("swept_tex", 4, 4, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
+            Gfx.BeginPass(new PassOptions { Target = newTex, ClearColor = new Color(0, 0, 0) });
+            Gfx.Draw(shaderNow, 3, [new Binding("verts", newBuf)], new DrawOptions { Cull = GfxCull.None });
             Gfx.EndPass();
             Check.Pass();
         }
@@ -96,9 +91,7 @@ public static class TestSweptRefError
 
     static void Redeclare()
     {
-        Gfx.UseBuffer("swept_buf", Gfx.BufferType.Storage, verts, 1);
-        Gfx.UseTexture("swept_tex", 4, 4, Gfx.PixelFormat.Rgba8, null, 1, new TextureOpts { Target = true });
+        _ = Gfx.UseBuffer("swept_buf", verts, 1);
+        _ = Gfx.UseTextureEmpty("swept_tex", 4, 4, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
     }
-
-    public static ErrorAction OnError(string message) { return Check.OnError(message); }
 }

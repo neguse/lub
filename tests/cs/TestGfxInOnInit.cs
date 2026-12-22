@@ -1,56 +1,49 @@
-// The backend starts after OnInit.
-// Calling APIs that use the backend (UseBuffer / BeginPass / UseTexture) inside OnInit is an error rather than a crash.
-// The same calls pass in OnFrame.
-// OnInit ends at the first failure, so each API has its own entry (TestGfxInOnInitBuffer and others).
-using System;
-using System.Collections.Generic;
+// The backend starts after Init.
+// Calling APIs that use the backend (UseBuffer / BeginPass / UseTexture) inside Init is an error rather than a crash, which the first Frame can take.
+// The same calls pass in Frame.
+// Init ends at the first error, so each API has its own entry (TestGfxInOnInitBuffer and others).
 using Lub;
 
-public static class TestGfxInOnInit
+static class TestGfxInOnInit
 {
-    static readonly List<float> data = new List<float> { 0, 0, 0, 1, 0, 0, 0, 1, 0 };
+    static readonly List<float> data = [0, 0, 0, 1, 0, 0, 0, 1, 0];
 
     public static void Init(string api)
     {
-        Check.Error(api + " in OnInit", "OnInit");
+        Check.Error($"{api} in Init", "not available in Init");
         if (api == "UseBuffer")
-            Gfx.UseBuffer("init_test", Gfx.BufferType.Storage, data);
+            _ = Gfx.UseBuffer("init_test", data, 1);
         else if (api == "BeginPass")
-            Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex });
+            Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
         else
-            Gfx.UseTexture("init_tex", 2, 2, Gfx.PixelFormat.Rgba8, null, 1, new TextureOpts { Target = true });
+            _ = Gfx.UseTextureEmpty("init_tex", 2, 2, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
     }
 
     public static void Frame()
     {
-        Check.Frame();
-        var b = Gfx.UseBuffer("init_test", Gfx.BufferType.Storage, data);
-        Check.That(b != null, "UseBuffer in OnFrame must succeed");
-        var t = Gfx.UseTexture("init_tex", 2, 2, Gfx.PixelFormat.Rgba8, null, 1, new TextureOpts { Target = true });
-        Check.That(t != null, "UseTexture in OnFrame must succeed");
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
+        if (Check.Over()) return;
+        _ = Gfx.UseBuffer("init_test", data, 1);
+        _ = Gfx.UseTextureEmpty("init_tex", 2, 2, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
         Check.Pass();
     }
 }
 
-public static class TestGfxInOnInitBuffer
+class TestGfxInOnInitBuffer : IGame
 {
-    public static void OnInit() { TestGfxInOnInit.Init("UseBuffer"); }
-    public static void OnFrame(float dt) { TestGfxInOnInit.Frame(); }
-    public static ErrorAction OnError(string message) { return Check.OnError(message); }
+    public void Init() { TestGfxInOnInit.Init("UseBuffer"); }
+    public void Frame(float dt) { TestGfxInOnInit.Frame(); }
 }
 
-public static class TestGfxInOnInitPass
+class TestGfxInOnInitPass : IGame
 {
-    public static void OnInit() { TestGfxInOnInit.Init("BeginPass"); }
-    public static void OnFrame(float dt) { TestGfxInOnInit.Frame(); }
-    public static ErrorAction OnError(string message) { return Check.OnError(message); }
+    public void Init() { TestGfxInOnInit.Init("BeginPass"); }
+    public void Frame(float dt) { TestGfxInOnInit.Frame(); }
 }
 
-public static class TestGfxInOnInitTexture
+class TestGfxInOnInitTexture : IGame
 {
-    public static void OnInit() { TestGfxInOnInit.Init("UseTexture"); }
-    public static void OnFrame(float dt) { TestGfxInOnInit.Frame(); }
-    public static ErrorAction OnError(string message) { return Check.OnError(message); }
+    public void Init() { TestGfxInOnInit.Init("UseTexture"); }
+    public void Frame(float dt) { TestGfxInOnInit.Frame(); }
 }

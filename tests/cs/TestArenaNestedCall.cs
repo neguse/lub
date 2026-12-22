@@ -1,32 +1,30 @@
-// The interleave output is not corrupted even after a large allocation moves the binding arena to another chunk (1 MiB).
-// Passing positions (12 KB) and normals (about 1 MB) moves it to the next chunk.
-// If the uvs read by the outer side overwrote normals, uvs values would mix into the output normals.
-using System;
-using System.Collections.Generic;
+// The output of Mesh.Interleave is not corrupted by the lists of a mesh that are not in the layout, however large they are.
+// If the uvs overwrote normals on the way to the engine, values of uvs would mix into the normals of the output.
 using Lub;
 
-public static class TestArenaNestedCall
+class TestArenaNestedCall : IGame
 {
-    const int verts = 1000;
-    const int normalFloats = 260144; // A size that does not fit in a 1 MiB chunk together with positions
+    const int verts = 90000; // About 1 MB each of positions and normals
     const float normal = 0.25f;
     const float uv = 777.0f;
     const int stride = 8; // PN: position 3 + pad 1 + normal 3 + pad 1
 
-    public static void OnFrame(float dt)
+    public void Init()
     {
-        var mesh = new MeshData { Positions = new List<float>(), Normals = new List<float>() };
-        for (int i = 0; i < verts * 3; i++)
-            mesh.Positions.Add(0.0f);
-        for (int i = 0; i < normalFloats; i++)
-            mesh.Normals.Add(normal);
-        mesh.Uvs = new List<float>();
-        for (int i = 0; i < verts * 2; i++)
-            mesh.Uvs.Add(uv);
-        mesh.VertCount = verts;
+    }
 
-        var o = Io.InterleavePn(mesh);
-        Check.That(o.Count == verts * stride, "unexpected output size " + o.Count);
+    public void Frame(float dt)
+    {
+        if (Check.Over()) return;
+        var mesh = new MeshData
+        {
+            Positions = Lists.Repeat(Vec3.Zero, verts),
+            Normals = Lists.Repeat(Vec3.Splat(normal), verts),
+            Uvs = Lists.Repeat(Vec2.Splat(uv), verts),
+        };
+
+        var o = Mesh.Interleave(mesh, MeshLayout.PositionNormal);
+        Check.That(o.Count == verts * stride, $"unexpected output size {o.Count}");
         int corrupted = 0;
         for (int v = 0; v < verts; v++)
         {
@@ -36,9 +34,7 @@ public static class TestArenaNestedCall
                     corrupted++;
             }
         }
-        Check.That(corrupted == 0, "corrupted_normal_floats=" + corrupted);
+        Check.That(corrupted == 0, $"corrupted_normal_floats={corrupted}");
         Check.Pass();
     }
-
-    public static ErrorAction OnError(string message) { return Check.OnError(message); }
 }
