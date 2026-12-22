@@ -34,6 +34,9 @@ static class Writer
 
     public static readonly Expression Nothing = new NewValue([], Types.None);
 
+    // Every way through a function ends with a Return, also where it gives nothing.
+    public static Statement End(Place at) => Make(at, new Return(Nothing));
+
     // For what was wrong. Nobody sees it, because a program with an error is not handed on.
     public static readonly Expression Broken = new IntLiteral(0);
 

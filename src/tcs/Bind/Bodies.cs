@@ -23,6 +23,7 @@ static class Bodies
         var code = ReadBody(body, method);
         if (body.Set != null && method.Result != Types.None && method.Result != TypeTable.Unknown && method.Body is BlockSyntax)
             body.Wrong(method.Name.At, $"not every way through {method.Name.Text} ends with return");
+        if (body.Set != null && method.Result == Types.None) code.Add(Writer.End(method.Name.At));
         body.Finish(0, code, method.Result, parameters);
         return body.To;
     }
@@ -82,6 +83,7 @@ static class Bodies
             for (var i = 0; i < content.Fields.Count; i++)
                 if (content.Fields[i].Initial is { } initial)
                     code.Add(Writer.Make(initial.At, new StoreField(body.Load(self), i, Expressions.ReadAs(body, initial, content.Fields[i].Type))));
+        code.Add(Writer.End(declared.Heading.Name.At));
         body.Finish(0, code, Types.None, 1);
         return body.To;
     }
