@@ -6,6 +6,13 @@ class Room : Cell { } //! interface
 //---- one interface twice
 interface IActor { void Act(); }
 class Bat : IActor, IActor { public void Act() { } } //! twice
+//---- one interface twice with a type parameter
+interface IBox<T> { int Size(); }
+interface IPair<A, B> { int Size(); }
+class One<T> : IBox<T>, IBox<int> { public int Size() => 1; } //! may become the same
+class Two<T, U> : IBox<T>, IPair<T, U>, IBox<U> { public int Size() => 1; } //! may become the same
+class Three : IBox<string>, IBox<int>, IPair<int, string>, IPair<string, int> { public int Size() => 1; }
+class Four<T> : IPair<T, int>, IBox<List<T>> { public int Size() => 1; }
 //---- the methods that an interface asks for
 interface IActor
 {

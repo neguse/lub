@@ -400,10 +400,16 @@ class DeclarationReader
             if (asked == TypeTable.Unknown) continue;
             if (!reader.Contents.IsInterface(asked)) reading.Wrong(syntax.At, $"{Table.Show(asked)} is no interface; a class only implements interfaces");
             else if (type.Interfaces.Any(other => reader.Contents.Bare(other) == reader.Contents.Bare(asked))) reading.Wrong(syntax.At, $"{Table.Show(asked)} stands here twice");
+            else if (type.Interfaces.FirstOrNull(other => MayMeet(other, asked)) is { } like)
+                reading.Wrong(syntax.At, $"{Table.Show(like)} and {Table.Show(asked)} may become the same; an interface with a type parameter in it stands here once");
             else type.Interfaces.Add(asked);
         }
         if (d.IsStatic && d.Interfaces.Count > 0) reading.Wrong(d.Interfaces[0].At, "a static class has no objects that could implement an interface");
     }
+
+    // Whether the T's of the class could make one of the two. C# looks closer and lets IBox<T> stand beside IBox<List<T>>.
+    bool MayMeet(TypeId a, TypeId b) =>
+        Table.Of(a) is Declared x && Table.Of(b) is Declared y && x.Type == y.Type && (Table.IsOpen(a) || Table.IsOpen(b));
 
     void ReadParts(DeclaredType type, ValueDeclaration d, TypeReader reader)
     {
