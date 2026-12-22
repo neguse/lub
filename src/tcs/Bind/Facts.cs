@@ -201,11 +201,13 @@ class InterfacesFact
         return answer;
     }
 
-    public void Set(List<TypeId> now)
+    // Whether they are others.
+    public bool Set(List<TypeId> now)
     {
-        if (Alike.Types(answer, now)) return;
+        if (Alike.Types(answer, now)) return false;
         answer = now;
         asked.Changed();
+        return true;
     }
 }
 

@@ -27,7 +27,7 @@ class Sample
     public required int Functions; // how many of them went through Emit
 }
 
-// `measure <edits of each kind> <file>...` drives a Session through edits of the program that the files make. The host calls Main again and
+// `measure <edits of each kind> <part of a kind> <file>...` drives a Session through edits of the program that the files make. The host calls Main again and
 // again until there is nothing left to do: each call is one save, and what a save leaves behind is collected between two calls.
 static class Measurement
 {
@@ -52,9 +52,9 @@ static class Measurement
     static void Start()
     {
         var arguments = Host.Arguments();
-        files = Sources.ReadOrNull(arguments.Skip(1)) ?? throw new Exception("the files can not be read");
+        files = Sources.ReadOrNull(arguments.Skip(2)) ?? throw new Exception("the files can not be read");
         samples.Add(Measured("the first time", files, []));
-        edits = new Maker { Files = files, Most = arguments[0].ToIntOrNull() ?? 10 }.All();
+        edits = new Maker { Files = files, Most = arguments[0].ToIntOrNull() ?? 10 }.All().Where(edit => edit.Kind.Contains(arguments[1]));
     }
 
     static void Save(int number, bool isBack)
