@@ -51,14 +51,14 @@ class TestGrab : IGame
         var grab = new Grab { };
         grab.Start(window, 0.25f, 0.0f);
         grab.Move(0.45f, -0.2f);
-        Test.Near(Position(window).X, 0.4f, "x after a one-hand move");
-        Test.Near(Position(window).Y, -0.1f, "height after a one-hand move");
+        Test.Near(LiderTest.PositionOf(window).X, 0.4f, "x after a one-hand move");
+        Test.Near(LiderTest.PositionOf(window).Y, -0.1f, "height after a one-hand move");
 
         grab.StartTwo(new Vec3(-0.1f, 0, 0.3f), new Vec3(0.1f, 0, 0.3f));
         grab.MoveTwo(new Vec3(-0.2f, 0, 0.3f), new Vec3(0.2f, 0, 0.3f));
         Test.Near(window.Scale, 2, "scale after doubling the hands' distance");
         grab.Move(0.9f, 0.9f);
-        Test.Near(Position(window).X, 0.4f, "a one-hand move during a two-hand grab");
+        Test.Near(LiderTest.PositionOf(window).X, 0.4f, "a one-hand move during a two-hand grab");
         grab.MoveTwo(new Vec3(-5, 0, 0.3f), new Vec3(5, 0, 0.3f));
         Test.Near(window.Scale, Grab.MaxScale, "scale clamped at the maximum");
         grab.MoveTwo(new Vec3(-0.001f, 0, 0.3f), new Vec3(0.001f, 0, 0.3f));
@@ -66,8 +66,8 @@ class TestGrab : IGame
 
         grab.ReleaseTwo(0.5f, 0.0f);
         grab.Move(0.6f, 0.1f);
-        Test.Near(Position(window).X, 0.5f, "x after going back to one hand");
-        Test.Near(Position(window).Y, 0.0f, "height after going back to one hand");
+        Test.Near(LiderTest.PositionOf(window).X, 0.5f, "x after going back to one hand");
+        Test.Near(LiderTest.PositionOf(window).Y, 0.0f, "height after going back to one hand");
         grab.Release();
         Test.Check(!grab.Holding(), "still holding after release");
 
@@ -106,8 +106,6 @@ class TestGrab : IGame
         Test.Near(uv.X, 0.5f, "u at the center of a flat window");
         Test.Near(uv.Y, 0.5f, "v at the center of a flat window");
     }
-
-    static Vec3 Position(Window window) => window.Position ?? throw new Exception("the window is not placed");
 
     void Dragged()
     {

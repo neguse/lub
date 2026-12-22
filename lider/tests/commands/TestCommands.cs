@@ -82,9 +82,9 @@ class TestCommands : IGame
                 break;
             case 3:
                 var (sw, sh) = Gfx.Size();
-                var atOrNull = lider.SearchWindow().ViewportRect;
-                Test.Check(atOrNull is { } at && Math.Abs(at.X + at.W * 0.5f - sw * 0.5f) <= 1 && at.Y > 0 && at.Y < sh * 0.1f,
-                    $"the search is not at the top center: {(atOrNull is { } a ? $"{a.X},{a.Y} {a.W}x{a.H}" : "none")}");
+                var at = LiderTest.WholeOf(lider.SearchWindow());
+                Test.Check(Math.Abs(at.X + at.W * 0.5f - sw * 0.5f) <= 1 && at.Y > 0 && at.Y < sh * 0.1f,
+                    $"the search is not at the top center: {at.X},{at.Y} {at.W}x{at.H}");
                 lider.Press(Key.Escape);
                 Test.Check(!lider.Search().Shown && w.Focused() == inspector, "cancelling the search did not return the focus to the inspector");
                 lider.Press(Key.P, KeyMods.Ctrl);

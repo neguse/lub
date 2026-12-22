@@ -878,6 +878,40 @@ static id<MTLSamplerState> mt_sampler(SglFilter filter, SglWrap wrap) {
   return cache[f][c];
 }
 
+// Metal does not say what a new texture holds. The clear of a target runs
+// before the open frame, whose command buffer is committed later.
+static bool mt_clear_image(MtImage *im) {
+  if (!im->render_target) {
+    size_t row = (size_t)im->w * (size_t)mt_bytes_per_pixel(im->fmt);
+    void *zeros = calloc((size_t)im->h, row);
+    if (!zeros)
+      return false;
+    [im->tex replaceRegion:MTLRegionMake2D(0, 0, (NSUInteger)im->w,
+                                           (NSUInteger)im->h)
+               mipmapLevel:0
+                 withBytes:zeros
+               bytesPerRow:row];
+    free(zeros);
+    return true;
+  }
+  MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
+  if (mt_is_depth_format(im->fmt)) {
+    rp.depthAttachment.texture = im->tex;
+    rp.depthAttachment.loadAction = MTLLoadActionClear;
+    rp.depthAttachment.storeAction = MTLStoreActionStore;
+    rp.depthAttachment.clearDepth = 0;
+  } else {
+    rp.colorAttachments[0].texture = im->tex;
+    rp.colorAttachments[0].loadAction = MTLLoadActionClear;
+    rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+    rp.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
+  }
+  id<MTLCommandBuffer> cmd = [g_queue commandBuffer];
+  [[cmd renderCommandEncoderWithDescriptor:rp] endEncoding];
+  [cmd commit];
+  return true;
+}
+
 static BackendImage mt_make_image(const ImageDesc *d) {
   if (!g_device) {
     SDL_Log("mt_make_image: no Metal device");
@@ -890,8 +924,9 @@ static BackendImage mt_make_image(const ImageDesc *d) {
     im->fmt = d->fmt;
     im->render_target = d->render_target;
     im->storage = d->storage;
-    im->tex =
-        mt_new_texture(im, d->render_target ? NULL : d->data, d->data_bytes);
+    im->tex = mt_new_texture(im, d->data, d->data_bytes);
+    if (im->tex && !d->data && !mt_clear_image(im))
+      im->tex = nil;
     im->gen = ++g_last_gen;
     im->smp = mt_sampler(d->filter, d->wrap);
     if (!im->tex || !im->smp) {

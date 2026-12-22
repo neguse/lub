@@ -35,11 +35,11 @@ static class Steps
     // ---- The rules, one by one
 
     // A file has cases. Each begins with a line `==== <what it shows>`, and lines `----` divide it into the program, what the edit makes of it,
-    // what the writer is told, and what Main prints when it is called after the edit. An edit with which the state can not go on is told as
+    // what the writer is told, and what Main prints when it is called after the edit (a game has Init before the edit, and Frame after it). An edit with which the state can not go on is told as
     // `again: <why>`.
     static int Rules(string root, string folder)
     {
-        var system = Library(root);
+        var system = Library(root, [Path.Combine(root, "tests", "tcs", "run", "Toy.ref.cs")]);
         var refused = 0;
         foreach (var path in Files(Path.Combine(root, "tests", "tcs", "vm", "rules"), "*.txt"))
         {
@@ -53,7 +53,7 @@ static class Steps
                 var writer = new Writer(Path.Combine(folder, name + ".steps"));
                 foreach (var text in parts[..2])
                 {
-                    var file = new Doc(system.Length, "Cave.cs", false, $"namespace Cave;\n{text}");
+                    var file = new Doc(system.Length, "Cave.cs", false, $"using Toy; namespace Cave;\n{text}");
                     if (writer.Add([.. system, file])) continue;
                     Console.Error.WriteLine($"{name} ({title}): {writer.Why}");
                     refused++;

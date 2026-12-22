@@ -96,6 +96,20 @@ static bool is_called(const TcsGame *game, const char *name) {
   return strcmp(game->name, name) == 0 || (dot && strcmp(dot + 1, name) == 0);
 }
 
+// The game that runs, in a later program.
+static bool find_running(const Player *p, const TcsProgram *program,
+                         TcsGame *out) {
+  int32_t count;
+  const TcsGame *games = tcs_games(program, &count);
+  for (int32_t i = 0; p->is_running && i < count; i++)
+    if (strcmp(games[i].name, p->game.name) == 0) {
+      *out = games[i];
+      return true;
+    }
+  return false;
+}
+
+// The game that a start gives.
 static bool find_game(const Player *p, const TcsProgram *program,
                       TcsGame *out) {
   int32_t count;
@@ -174,10 +188,9 @@ static void end_heap(Player *p) {
 
 // Starts a heap of its own for the newest program, in the place of the one
 // that is there.
-static bool start(Player *p) {
-  if (!find_game(p, p->newest->tcs, &p->game))
-    return false; // player_take has looked
+static bool start(Player *p, TcsGame game) {
   end_heap(p);
+  p->game = game;
   program_drop(p->program);
   p->program = program_keep(p->newest);
   p->heap = tcs_heap_new(p->program->tcs, lub_api_ctx(p->app));
@@ -260,7 +273,8 @@ static void refuse_games(Player *p, const TcsProgram *program) {
 void player_take(Player *p, Program *program, const char *changed,
                  uint64_t began) {
   TcsGame game;
-  if (!find_game(p, program->tcs, &game)) {
+  if (!find_running(p, program->tcs, &game) &&
+      !find_game(p, program->tcs, &game)) {
     refuse_games(p, program->tcs);
     return;
   }
@@ -335,8 +349,14 @@ bool player_frame(Player *p, float dt) {
 void player_restart(Player *p) {
   if (!p->newest)
     return;
+  TcsGame game;
+  if (!find_game(p, p->newest->tcs, &game)) {
+    refuse_games(p, p->newest->tcs);
+    p->restart_for = 0;
+    return;
+  }
   bool is_first = !p->heap;
-  p->end = start(p) ? RELOAD_RESTARTED : RELOAD_FAILED;
+  p->end = start(p, game) ? RELOAD_RESTARTED : RELOAD_FAILED;
   if (!is_first && p->end == RELOAD_RESTARTED) {
     p->restarts++;
     if (p->restart_for)

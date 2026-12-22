@@ -16,6 +16,7 @@ class Entry
     public int Number = 0;
     public Method? Method = null; // the one after which it was named
     public Reading? Reading = null; // null: nothing is written
+    public Piece? Piece = null; // which has this among its Entries
     public Written? Written = null; // what its piece was then
     // What it uses, each once, in the order in which it comes to it, and where.
     public List<Need> Needs = [];
@@ -31,8 +32,10 @@ class Entry
     public List<Entry> Reads = [];
     public int Place = 0;
     public bool IsOrdered = false;
-    public bool IsKept = false; // in Gatherer.written
+    public bool IsWritten = false; // in Gatherer.written
+    public bool IsKept = false; // in Gatherer.Kept
     public int Walk = 0; // the last one that came here
+    public Entry? From = null; // and through which it came; null where it began
     public int Noted = 0; // the last one that took it into its Needs, see EntryWriter
 }
 
@@ -73,9 +76,10 @@ class Numbered<T>
 
     public T Last(int number) => last[number];
 
-    public void Begin()
+    // With nothing in it, or with what the last one had.
+    public void Begin(bool isEmpty)
     {
-        now = Lists.Repeat(Hole, numbers.Count);
+        now = isEmpty ? Lists.Repeat(Hole, numbers.Count) : [.. last];
     }
 
     public void Put(int number, T one)

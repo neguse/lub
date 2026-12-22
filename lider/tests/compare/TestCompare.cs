@@ -43,12 +43,12 @@ class TestCompare : IGame
         {
             var windows = lider.Backdrop().Windows;
             Test.Check(windows.Count == 2, $"want 2 game windows, got {windows.Count}");
-            var left = windows[0].ViewportRect ?? throw new Exception("no viewport rect");
-            var right = windows[1].ViewportRect ?? throw new Exception("no viewport rect");
+            var left = LiderTest.WholeOf(windows[0]);
+            var right = LiderTest.WholeOf(windows[1]);
             Test.Check(left.W > 0 && Math.Abs(left.W - right.W) <= 1 && left.X < right.X && Math.Abs(left.X + left.W - right.X) <= 1,
                 $"the windows are not side by side: {left.X}+{left.W} and {right.X}+{right.W}");
             // While side by side, both images get a title band, and each image fits below it
-            var body = windows[1].ContentRect ?? throw new Exception("no content rect");
+            var body = LiderTest.ContentOf(windows[1]);
             Test.Check(windows[0].TitleBar > 0 && body.Y == right.Y + windows[1].TitleBar && Math.Abs(body.H + windows[1].TitleBar - right.H) <= 1,
                 $"the picture is not under the title bar: {body.Y}+{body.H} in {right.Y}+{right.H}");
             copiedAt = SavedCount();
@@ -80,8 +80,7 @@ class TestCompare : IGame
             Test.Check(draft >= 500, $"the draft should run the unsaved edit: {draft} in 10 frames");
             var d = doc ?? throw new Exception("no doc");
             Test.Check(d.Dirty(), "the edit should stay unsaved");
-            var diskOrNull = Io.LoadText(Options.TestFile).Text;
-            Test.Check(diskOrNull is { } disk && disk.Contains("return 1;"), "the file on disk changed");
+            Test.Check(Test.FileText(Options.TestFile).Contains("return 1;"), "the file on disk changed");
             Test.Check(lider.DraftLabel() == "編集中", $"label {lider.DraftLabel()}");
             Ed.Retype(doc ?? throw new Exception("no doc"), "return 100;", "100", "100 +");
             stage = 5;
@@ -90,8 +89,8 @@ class TestCompare : IGame
         {
             Test.Check(lider.DraftLabel() == "編集中 (変換エラー: 最後に通った版)", $"label {lider.DraftLabel()}");
             // Pressing the draft version's title moves focus to it, and pressing its close mark stops the side-by-side view. The saved version's title has no close mark
-            var saved = lider.Backdrop().Windows[0].ViewportRect ?? throw new Exception("no viewport rect");
-            var draft = lider.Backdrop().Windows[1].ViewportRect ?? throw new Exception("no viewport rect");
+            var saved = LiderTest.WholeOf(lider.Backdrop().Windows[0]);
+            var draft = LiderTest.WholeOf(lider.Backdrop().Windows[1]);
             // On a small display the Code window overlaps the game image's title, so move the Code screen down out of the way (the nearer title gets pressed first)
             w.CodeScreen.Shift(0, -3);
             // The right end is the move-to-Space mark, so press to its left
@@ -110,7 +109,7 @@ class TestCompare : IGame
             Test.Check(lider.WatchesDraft(), "lider does not watch the focused draft");
             Test.Check(watched == DraftCount() && watched != SavedCount(), $"the watched count {watched} is not the draft's {DraftCount()} (saved {SavedCount()})");
             Test.Check(lider.TitleOf(lider.InspectWindow()).Label.Contains("編集中"), $"the inspector title does not name the draft: {lider.TitleOf(lider.InspectWindow()).Label}");
-            var draft = lider.Backdrop().Windows[1].ViewportRect ?? throw new Exception("no viewport rect");
+            var draft = LiderTest.WholeOf(lider.Backdrop().Windows[1]);
             var bar = lider.Backdrop().Windows[0].TitleBar;
             lider.Click(draft.X + draft.W - bar * 0.5f, draft.Y + bar * 0.5f);
             Test.Check(w.Focused() == lider.Backdrop().Windows[0], "closing the focused draft did not move the focus to the saved version");

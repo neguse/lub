@@ -2749,7 +2749,7 @@ static void write_steps(Writer *w, Function *function) {
   if (count == 0 || w->edges[count * 2 - 2] == -1)
     bad(&w->reader, "%s goes on behind its last instruction", routine->name);
   check_uses(w);
-  for (int32_t i = 0; w->joins && i < 2; i++) {
+  if (w->joins) {
     forwards(w);
     squeeze(w);
     backwards(w);

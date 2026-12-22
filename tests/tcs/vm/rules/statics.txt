@@ -134,6 +134,41 @@ static class Game
 Cave.Game.at: Cave.Game.Start, which it is made from, has another value, so it has its initial value again
 ----
 Cell { X = 1, Y = 3 } Cell { X = 8, Y = 8 } Cell { X = 1, Y = 3 }
+==== an object stays when what its fields were made from has another value
+record struct Cell(int X, int Y);
+static class Map
+{
+    public static readonly Cell Start = new Cell(1, 2);
+}
+class Actor
+{
+    public Cell At = Map.Start;
+    public int Hp = 3;
+}
+static class Game
+{
+    static Actor one = new Actor { };
+    static void Main() { one.Hp = 1; }
+}
+----
+record struct Cell(int X, int Y);
+static class Map
+{
+    public static readonly Cell Start = new Cell(1, 7);
+}
+class Actor
+{
+    public Cell At = Map.Start;
+    public int Hp = 3;
+}
+static class Game
+{
+    static Actor one = new Actor { };
+    static void Main() => Console.WriteLine($"{one.Hp} {one.At} {new Actor { }.At}");
+}
+----
+----
+1 Cell { X = 1, Y = 2 } Cell { X = 1, Y = 7 }
 ==== a static readonly has another value because the default value of a part is another one
 record struct Cell(int X, int Light = 1);
 static class Game
@@ -183,6 +218,28 @@ static class Game
 ----
 ----
 4
+==== a static readonly that holds a list begins again with another list behind its =
+static class Game
+{
+    static readonly List<int> all = [1, 2];
+    static List<int> seen = [];
+    static void Main()
+    {
+        all.Add(9);
+        seen.Add(all.Count);
+    }
+}
+----
+static class Game
+{
+    static readonly List<int> all = [1, 2, 3];
+    static List<int> seen = [];
+    static void Main() => Console.WriteLine($"{all.Count} {all[2]} {seen[0]}");
+}
+----
+Cave.Game.all: what stands behind its = is something else, so it has its initial value again
+----
+3 3 3
 ==== a static becomes readonly and has the value that is written there
 record struct Cell(int X, int Y);
 static class Game
@@ -305,3 +362,27 @@ static class Game
 again: Cave.cs:5: an initial value stops: a list of -5 items
 ----
 3
+==== a game goes on when a static that its Frame reads begins again
+class Cat : IGame
+{
+    static readonly List<int> steps = [1, 2];
+    int at = 0;
+    public void Init() { at = 7; }
+    public void Frame(float dt) { at += steps[0]; }
+}
+----
+class Cat : IGame
+{
+    static readonly List<int> steps = [10, 2];
+    int at = 0;
+    public void Init() { at = 7; }
+    public void Frame(float dt)
+    {
+        at += steps[0];
+        Console.WriteLine($"{at}");
+    }
+}
+----
+Cave.Cat.steps: what stands behind its = is something else, so it has its initial value again
+----
+17

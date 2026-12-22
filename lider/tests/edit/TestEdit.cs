@@ -1,5 +1,5 @@
 // Checks that edit operations fed into lider and saved are applied while the game keeps its state.
-// The game (game/Game.cs) counts up every frame and reads Target.Value(). The count and the value are read through the same path lider uses to look at the game (GameApp.Inspect).
+// The game (game/Game.cs) counts up every frame and reads Target.Value(). The count and the value are read through the same path lider uses to look at the game (GameVersion.Inspect).
 // Once the game is running, lider rewrites `return 1;` in game/Target.cs to `return 2;` and saves it, and once the reload chunk is applied, the following are checked.
 //   - Target.Value() returns 2 (the change was applied)
 //   - lider received the game's reload (Lider.Reloads)
@@ -43,7 +43,7 @@ class TestEdit : IGame
             Test.Check(waited < 60, "the game did not start in 60 seconds");
             return;
         }
-        if (edited is not { } editedNow)
+        if (edited is not { } doc)
         {
             Edit();
             waited = 0;
@@ -53,16 +53,16 @@ class TestEdit : IGame
         if (value == 1)
         {
             Test.Check(lider.Reloads() == 0, "lider got a reload before the edit was applied");
-            Test.Check(editedNow.LineChanged(editedNow.Line()), "the saved line sank before the reload");
-            Test.Check(InFront(editedNow, "return 2;"), "the saved line is not drawn in the front layer before the reload");
+            Test.Check(doc.LineChanged(doc.Line()), "the saved line sank before the reload");
+            Test.Check(InFront(doc, "return 2;"), "the saved line is not drawn in the front layer before the reload");
             Test.Check(waited < 60, "the edit was not applied in 60 seconds");
             return;
         }
         Test.Check(value == 2, $"Target.Value() is {value}, want 2");
         Test.Check(lider.Reloads() >= 1, "lider did not get the reload");
         Test.Check(lider.NumberOf(LiderTest.Game, "Count") > countAt, $"the game frame count went back to its initial value: {lider.NumberOf(LiderTest.Game, "Count")} after {countAt}");
-        Test.Check(!editedNow.LineChanged(editedNow.Line()), "the saved line is still floating after the reload");
-        Test.Check(!InFront(editedNow, "return 2;"), "the saved line is still drawn in the front layer after the reload");
+        Test.Check(!doc.LineChanged(doc.Line()), "the saved line is still floating after the reload");
+        Test.Check(!InFront(doc, "return 2;"), "the saved line is still drawn in the front layer after the reload");
         Test.Pass();
     }
 
@@ -86,8 +86,8 @@ class TestEdit : IGame
         Test.Check(doc.Dirty(), "the document is not dirty after typing");
         lider.PressInCode(Key.S, KeyMods.Ctrl);
         Test.Check(!doc.Dirty(), "the document is still dirty after saving");
-        var textOrNull = Io.LoadText(path).Text;
-        Test.Check(textOrNull is { } text && text.Contains("return 2;") && !text.Contains("return 1;"), "the saved file was not edited");
+        var text = Test.FileText(path);
+        Test.Check(text.Contains("return 2;") && !text.Contains("return 1;"), "the saved file was not edited");
         countAt = lider.NumberOf(LiderTest.Game, "Count");
         Test.Check(countAt > 0, "cannot read the game frame count");
         edited = doc;

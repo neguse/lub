@@ -1,5 +1,5 @@
 // Checks that lider can pause the game, step back and forward 1 frame at a time, and continue from there.
-// The game (game/Game.cs) increments a count by 1 every frame. The count is read through the same path lider uses to look at the game (GameApp.Inspect).
+// The game (game/Game.cs) increments a count by 1 every frame. The count is read through the same path lider uses to look at the game (GameVersion.Inspect).
 // While paused, the game is recreated from the state of the paused frame, so the count stays at the value of the paused frame.
 // Keys are fed to Lider.OnEvent, the same as events that come from lub, and the following are also checked.
 //   - Even if F5 is held down and repeated KeyDowns arrive, it pauses only once

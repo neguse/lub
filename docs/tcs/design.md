@@ -168,7 +168,7 @@ C の関数は、ライブラリのファイルに `partial` のメソッドと�
 | `tests/tcs/vm/measure.sh` | 動いているプログラムを入れ替える時間。初めての読み込み、メソッドの直し、`static` の初期値の直し、生きているクラスへのフィールドの追加を測る |
 | `tests/tcs/speed.sh <commit>` | 保存と入れ替えにかかる命令の数を、その commit と比べる。3% より増えていれば失敗する。上の 2 つの `measure.sh` のプログラムを valgrind で数える |
 | `scripts/tcs-spec.sh` | 言語仕様の対応の文書に抜けがなく、例と合っていることを調べる |
-| `scripts/tcs-test.sh` | `accept` と `refuse` を試し、リポジトリにある TinyC# の全部について、tcs の読んだ木を C# のコンパイラの木と比べる。でたらめに作った Module を `Packer` に書かせ、型だけを頼りに読み戻して、同じものになることも確かめる。マニュアル (`docs/manual`) の C# の例も、engine と lubx と一緒に読ませる。名前の一部を渡すと、それを含むものだけを試す |
+| `scripts/tcs-test.sh` | `accept` と `refuse` を試し、リポジトリにある TinyC# の全部について、tcs の読んだ木を C# のコンパイラの木と比べる。でたらめに作った Module を `Packer` に書かせ、型だけを頼りに読み戻して、同じものになることも確かめる。マニュアル (`docs/manual`) の C# の例も、engine と lubx と一緒に読ませる。ゲームは、前のゲームを読んだ `Binder` が、直した後のように続けて読む。名前の一部を渡すと、それを含むものだけを試す |
 
 速さを測る 2 つの `measure.sh` と `speed.sh` のほかは、ランナー `tests/lub-test` のラベル `tcs` のテストになっている。
 

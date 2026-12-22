@@ -217,8 +217,8 @@ class LoadProfile
 
     // Number of frames counted, the per-line sums over them (trace key → sum), and the counts per field holding carry-overs (trace key → field → sum)
     int counted = 0;
-    bool counting = false;
-    int seenSwitches = 0;
+    // The version that counts now (null if none does)
+    GameVersion? counting = null;
     Dictionary<string, LineCost> sums = [];
     List<string> sumKeys = [];
     Dictionary<string, Dictionary<string, float>> holders = [];
@@ -233,24 +233,24 @@ class LoadProfile
     const int Window = 20;
     const int SampleWindow = 4;
 
-    public void Refresh()
+    public void Refresh(GameVersion game)
     {
         Frame++;
         if (!Enabled)
             return;
-        if (counting)
-            Take();
-        // When the watched game changes, starts over by having the new game count
-        if (seenSwitches != Watched.Switches)
+        // When another version is watched, the one before stops, and the new one counts from its next frame on
+        if (counting is { } before && before != game)
         {
-            seenSwitches = Watched.Switches;
-            counting = false;
+            before.ProfileLines(false);
+            counting = null;
         }
+        if (counting != null)
+            Take(game);
         var want = Viewing || Frame % SampleEvery == 0;
-        if (want != counting)
+        if (want != (counting != null))
         {
-            Watched.ProfileLines(want);
-            counting = want;
+            game.ProfileLines(want);
+            counting = want ? game : null;
         }
         if (counted >= (Viewing ? Window : SampleWindow))
             Publish();
@@ -259,17 +259,17 @@ class LoadProfile
     }
 
     // Adds the 1 frame since counting last started
-    void Take()
+    void Take(GameVersion game)
     {
         counted++;
-        foreach (var p in Watched.TakeProfile())
+        foreach (var p in game.TakeProfile())
         {
             if (SumAt(p.Site) is not { } sum)
                 continue;
             sum.Ms += p.Ms;
             sum.Bytes += p.Bytes;
         }
-        foreach (var k in Watched.TakeKept())
+        foreach (var k in game.TakeKept())
         {
             if (SumAt(k.Site) is not { } sum)
                 continue;
@@ -278,7 +278,7 @@ class LoadProfile
             holders[k.Site] = by;
             by[k.Holder] = (by.GetOrNull(k.Holder) ?? 0) + k.Count;
         }
-        foreach (var g in Watched.TakeGpuPasses())
+        foreach (var g in game.TakeGpuPasses())
         {
             if (SumAt(g.Site) is not { } sum)
                 continue;
@@ -296,7 +296,7 @@ class LoadProfile
                 sum.Gpu += g.Ms;
             }
         }
-        foreach (var g in Watched.TakeGcPauses())
+        foreach (var g in game.TakeGcPauses())
             Stops.Add(new GcStop { Frame = Frame, Ms = g.Ms });
     }
 
