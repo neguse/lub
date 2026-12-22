@@ -62,7 +62,7 @@ class InspectView
     }
 
     // Declares the texture and, if shown, rebuilds the tree and draws it (call outside the pass to the display)
-    public void Prepare(MonoText text, Workspace w, Search search, FieldValues fields, LoadProfile profile)
+    public void Prepare(MonoText text, GameVersion game, Workspace w, Search search, FieldValues fields, LoadProfile profile)
     {
         if (PxW != batchW || PxH != batchH)
         {
@@ -82,7 +82,7 @@ class InspectView
             RenderLoad(text, profile);
             return;
         }
-        Tree.Refresh(w, search);
+        Tree.Refresh(game, w, search);
         foreach (var row in Tree.Rows)
         {
             row.Running = row.Target != "" && !row.Target.Contains(".") && search.Find(row.Target) is { } item && w.Trace.Active(item.Path);

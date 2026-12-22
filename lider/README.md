@@ -73,14 +73,14 @@ XR (OpenXR) で動かすには `--backend openxr` を渡す。
 - どこに並べるかは配置の規則 (`ILayout`、`src/Core/Layout.cs`) が決め、ウィンドウは中身 (`IContent`、`src/Core/Content.cs`) を 1 つ映す。
 - ゲームの絵 (`GameView`) は、視点に固定して視野を覆う平面のスクリーン (背景) に映す。画面に描くのは `src/View/ScreenView.cs`。
 - コードの窓は、中身が `Code` (file を開いたタブの並び) のウィンドウで、世界に固定した円筒のスクリーンに、横一列 (`Strip`) で並べる。円筒は XR では曲げ、非 XR では平らに開く。
-- Alt+D (`game:compare`) で、保存した版 (`GameApp`) と編集中の版 (`DraftGame`。保存していない本文で変換する) のゲームを、スクリーンを左右に等分して (`Even`) 並べる。編集中の版は保存した版の状態を写して、同じ入力で動く。
+- Alt+D (`game:compare`) で、保存した版 (`OpenGame.Saved`) と編集中の版 (`DraftGame`。保存していない本文で変換する) のゲームを、スクリーンを左右に等分して (`Even`) 並べる。編集中の版は保存した版の状態を写して、同じ入力で動く。
 - 値の木の板、差分の板、検索、画像と音の板、案内のカードは、ウィンドウにせず、コードの窓の円筒の手前に描く。
 
 ## 置き場所
 
 | 場所 | 中身 |
 |---|---|
-| `src/` | lider の本体 (lider の project)。entry は `src/Lider.cs`、引数は `src/Core/Options.cs`、ゲームを開いて進めるのは `src/Core/GameApp.cs` |
+| `src/` | lider の本体 (lider の project)。entry は `src/Lider.cs`、引数は `src/Core/Options.cs`、ゲームを開いて進めるのは `src/Core/OpenGame.cs` |
 | `src/data/` | font |
 | `data/` | かな漢字変換の辞書 (`scripts/build-dict.sh` が作る。リポジトリに無い) |
 | `tests/` | runtime テスト。`tests/<name>/` は lider を動かす test、`tests/editor/` はエディタの core だけの test |
