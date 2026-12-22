@@ -14,135 +14,103 @@ using LiderCore;
 
 class TestRewind : IGame
 {
-    Lider lider = new Lider { };
+    LiderTest lider = new LiderTest { };
     int frames = 0;
     int at = 0;
-    bool failed = false;
     int kept = 0;
 
     public void Init()
     {
-        App.Config(new ConfigOptions { Width = 640, Height = 360 });
-        lider.Init();
+        lider.Init(640, 360);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         lider.Frame(dt);
         // Wait for the game build
-        if (GameApp.Frames == 0 || failed)
+        if (lider.GameFrames() == 0 || Test.Failed)
             return;
-        Check();
+        Step();
     }
 
-    // Current value of the game's Count (-1 if it cannot be read)
-    static int Count()
-    {
-        foreach (var n in GameApp.Inspect("Game", 0, 100))
-            if (n.Name == "Count" && n.Text.ToIntOrNull() is { } count)
-                return count;
-        return -1;
-    }
+    int Count() => lider.NumberOf(LiderTest.Game, "Count");
 
-    void Check()
+    void Step()
     {
         frames++;
         var fail = "";
         if (frames == 20)
         {
             at = Count();
-            Down(Keys.F5);
-            Down(Keys.F5);
-            Up(Keys.F5);
+            lider.KeyDown(Key.F5);
+            lider.KeyDown(Key.F5);
+            lider.KeyUp(Key.F5);
         }
         else if (frames == 22)
         {
-            if (Count() != at || GameApp.Position() != 0)
-                fail = $"paused: count {Count()} at {GameApp.Position()}, want {at} at 0";
-            kept = GameApp.Count();
-            Press(Keys.F7);
+            if (Count() != at || lider.FramesBack() != 0)
+                fail = $"paused: count {Count()} at {lider.FramesBack()}, want {at} at 0";
+            kept = lider.KeptFrames();
+            lider.Press(Key.F7);
         }
         else if (frames == 24)
         {
-            if (Count() != at + 1 || GameApp.Position() != 0 || GameApp.Count() != kept + 1)
-                fail = $"F7 on the newest frame: count {Count()} at {GameApp.Position()} of {GameApp.Count()}, want {at + 1} at 0 of {kept + 1}";
+            if (Count() != at + 1 || lider.FramesBack() != 0 || lider.KeptFrames() != kept + 1)
+                fail = $"F7 on the newest frame: count {Count()} at {lider.FramesBack()} of {lider.KeptFrames()}, want {at + 1} at 0 of {kept + 1}";
             at = Count();
-            Press(Keys.F6);
+            lider.Press(Key.F6);
         }
         else if (frames == 26)
         {
-            if (Lider.Cold <= 0)
+            if (lider.Cold() <= 0)
                 fail = "the space did not cool while paused";
             // While paused, the band of recorded frames appears at the bottom edge of the game view
             var sh = Gfx.Size().Height;
-            var band = Lider.TimelineViewport();
+            var band = lider.TimelineViewport();
             if (fail == "" && (band.Z <= band.X || band.W > sh || band.Y < sh - 40))
                 fail = $"the timeline is not at the bottom of the game: {band.X},{band.Y} - {band.Z},{band.W}";
-            if (fail == "" && (Count() != at - 1 || GameApp.Position() != 1))
-                fail = $"one back: count {Count()} at {GameApp.Position()}, want {at - 1} at 1";
-            Press(Keys.F7);
+            if (fail == "" && (Count() != at - 1 || lider.FramesBack() != 1))
+                fail = $"one back: count {Count()} at {lider.FramesBack()}, want {at - 1} at 1";
+            lider.Press(Key.F7);
         }
         else if (frames == 28)
         {
-            if (Count() != at || GameApp.Position() != 0)
-                fail = $"forward again: count {Count()} at {GameApp.Position()}, want {at} at 0";
-            Press(Keys.F5);
+            if (Count() != at || lider.FramesBack() != 0)
+                fail = $"forward again: count {Count()} at {lider.FramesBack()}, want {at} at 0";
+            lider.Press(Key.F5);
         }
         else if (frames == 30)
         {
-            if (GameApp.Position() != -1 || Count() != at + 1)
-                fail = $"resumed: count {Count()} at {GameApp.Position()}, want {at + 1} at -1";
-            if (fail == "" && Lider.TimelineViewport().Z != 0)
+            if (lider.FramesBack() != -1 || Count() != at + 1)
+                fail = $"resumed: count {Count()} at {lider.FramesBack()}, want {at + 1} at -1";
+            if (fail == "" && lider.TimelineViewport().Z != 0)
                 fail = "the timeline stayed after resuming";
-            Lider.FocusGame();
-            Press(Keys.F5);
-            if (fail == "" && GameApp.Position() != -1)
+            lider.FocusGame();
+            lider.Press(Key.F5);
+            if (fail == "" && lider.FramesBack() != -1)
                 fail = "F5 while lider was hidden paused the game";
-            Lider.FocusCode();
-            Press(Keys.F5);
+            lider.FocusCode();
+            lider.Press(Key.F5);
             at = Count();
-            for (var i = 0; i < GameApp.Count() + 2; i++)
-                Press(Keys.F6);
-            if (fail == "" && GameApp.Position() != GameApp.Count() - 1)
-                fail = $"F6 past the oldest frame moved to {GameApp.Position()}, want {GameApp.Count() - 1}";
+            for (var i = 0; i < lider.KeptFrames() + 2; i++)
+                lider.Press(Key.F6);
+            if (fail == "" && lider.FramesBack() != lider.KeptFrames() - 1)
+                fail = $"F6 past the oldest frame moved to {lider.FramesBack()}, want {lider.KeptFrames() - 1}";
         }
         else if (frames == 32)
         {
-            if (Count() != at - GameApp.Position())
-                fail = $"oldest: count {Count()}, want {at - GameApp.Position()}";
-            Lider.Record(0);
-            if (fail == "" && GameApp.Count() != 0)
-                fail = $"--rewind 0 kept {GameApp.Count()} frames";
-            Press(Keys.F5);
-            if (fail == "" && GameApp.Position() != -1)
-                fail = $"F5 with no frames paused at {GameApp.Position()}";
-            if (fail == "")
-            {
-                Console.WriteLine("PASS");
-                App.Quit(0);
-            }
+            if (Count() != at - lider.FramesBack())
+                fail = $"oldest: count {Count()}, want {at - lider.FramesBack()}";
+            lider.KeepFrames(0);
+            if (fail == "" && lider.KeptFrames() != 0)
+                fail = $"--rewind 0 kept {lider.KeptFrames()} frames";
+            lider.Press(Key.F5);
+            if (fail == "" && lider.FramesBack() != -1)
+                fail = $"F5 with no frames paused at {lider.FramesBack()}";
         }
-        if (fail != "")
-        {
-            failed = true;
-            Console.WriteLine($"FAIL {fail}");
-            App.Quit(1);
-        }
-    }
-
-    void Down(int key)
-    {
-        lider.OnEvent(new KeyDownEvent(key, 0, Keys.UsChar(key, false), Keys.UsChar(key, false)));
-    }
-
-    void Up(int key)
-    {
-        lider.OnEvent(new KeyUpEvent(key, 0, Keys.UsChar(key, false), Keys.UsChar(key, false)));
-    }
-
-    void Press(int key)
-    {
-        Down(key);
-        Up(key);
+        Test.Check(fail == "", fail);
+        if (frames == 32)
+            Test.Pass();
     }
 }

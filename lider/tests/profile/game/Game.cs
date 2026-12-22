@@ -1,5 +1,5 @@
-// The game ../TestProfile.cs opens in lider. Every frame it repeats additions, makes an array and puts it in a static (Game.keep), and emits two draws in a pass to MainTex.
-// ../TestProfile.cs looks at the line numbers, so keep them in sync if you add lines.
+// The game ../TestProfile.cs opens in lider. Every frame it repeats additions, makes an array and puts it in a field (Game.keep), and emits two draws in a pass to MainTex.
+// ../TestProfile.cs has the line numbers, so change them there if you add lines.
 using Lub;
 
 class Game : IGame

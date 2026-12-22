@@ -182,10 +182,10 @@ class Gatherer
                 if (now is { } maker) Specializer.Write(to, maker, entry.Number, entry.Name);
                 break;
             case InitialSource x:
-                entry.IsCode = x.Field.Syntax.Kind == FieldKind.StaticReadonly && to.Contents.IsOnlyValues(x.Field.Type);
-                entry.Draft = new DraftStatic(entry.Name, to.Type(x.Field.Type, x.Field.Syntax.Name.At), x.Field.Syntax.Kind == FieldKind.StaticReadonly);
+                if (now is not { } initial) break;
+                entry.Draft = new DraftStatic(entry.Name, to.Type(x.Field.Type, x.Field.Syntax.Name.At), x.Field.Syntax.Kind == FieldKind.StaticReadonly, InitialText.Of(Declared, x.Field, initial));
                 var name = $"initial({entry.Name})";
-                if (now is { } initial) Specializer.Write(to, initial, Functions.NumberOf(name), name);
+                Specializer.Write(to, initial, Functions.NumberOf(name), name);
                 break;
             case AnswerSource x: to.Add(entry.Number, new Answers { To = to }.Write(entry.Name, x.Ability, x.Type), null); break;
             case GameSource x: new GameWriter { To = to }.Write(x.Type.Number, entry.Name); break;
@@ -451,7 +451,7 @@ class Gatherer
             Games = starts,
             Main = main is { } first && first.Method is { } method ? EntryOfMethod(method, []).Number : null,
         };
-        PutStatics(program);
+        PutStatics();
         Types.Finish();
         Functions.Finish();
         Statics.Finish();
@@ -460,14 +460,13 @@ class Gatherer
     }
 
     // What a static says of its initial value follows from the rest of the program, so they are made last.
-    void PutStatics(Program program)
+    void PutStatics()
     {
         if (Order.IsOld)
         {
-            foreach (var entry in Order.Statics) Statics.Put(entry.Number, StaticOf(entry, ""));
             foreach (var entry in Order.Statics)
             {
-                var made = StaticOf(entry, InitialText.Of(Declared, program, entry));
+                var made = StaticOf(entry);
                 var last = Statics.Last(entry.Number);
                 entry.Static = SameIl.IsStatic(last, made) ? last : made;
             }
@@ -477,10 +476,10 @@ class Gatherer
         Order.Settle();
     }
 
-    static Static StaticOf(Entry entry, string text)
+    static Static StaticOf(Entry entry)
     {
         if (entry.Draft is not { } draft) throw new Exception($"nobody has written {entry.Name}");
-        return new Static { Name = draft.Name, Type = draft.Type, IsReadonly = draft.IsReadonly, Initial = entry.Functions[0].Number, Written = text, Reads = entry.Reads.Select(read => read.Number).OrderBy(number => number) };
+        return new Static { Name = draft.Name, Type = draft.Type, IsReadonly = draft.IsReadonly, Initial = entry.Functions[0].Number, Written = draft.Written, Reads = entry.Reads.Select(read => read.Number).OrderBy(number => number) };
     }
 
     static Home? HomeOf(Piece? piece) =>

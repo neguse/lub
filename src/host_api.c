@@ -259,21 +259,20 @@ static bool open_state_dir(const LubHostOpts *opts) {
 #ifndef __EMSCRIPTEN__
 static void write_exit_file(int32_t code);
 
-// A hook of the game has not returned, and the tcs VM cannot stop it, so the
-// run ends here, on the watchdog's thread, while the main thread is still in
-// the hook. The program that drives lub reads a failed answer, not the end of
-// stdout. The line on stderr comes last: a stderr that nobody reads would
-// keep it waiting. tcs runs on a thread of lub (src/tcs_worker.c), so it ends
-// here too.
-static void hang(const char *hook, int seconds) {
+// A call into the game has not returned, and nothing can stop it, so the run
+// ends here, on the watchdog's thread, while the main thread is still in the
+// call. The program that drives lub reads a failed answer, not the end of
+// stdout. The line on stderr comes last: a stderr that nobody reads would keep
+// it waiting.
+static void hang(const char *call, int seconds) {
   char why[160];
   SDL_snprintf(why, sizeof(why),
                "%s has not returned in %d seconds, so lub ends (exit code 1)",
-               hook, seconds);
+               call, seconds);
   control_hang(why);
   state_dir_close();
   write_exit_file(1);
-  SDL_Log("lub: %s; --debug lets a hook take as long as it takes", why);
+  SDL_Log("lub: %s; --debug lets a call take as long as it takes", why);
   _Exit(1);
 }
 #endif
@@ -380,7 +379,6 @@ LubContext *lub_host_create(const LubHostOpts *opts) {
       }
     }
   }
-  app->in_init = true;
   if (proc->window)
     gamepads_init(app);
   // Without a window (--headless), what drives the game is where input comes
@@ -579,11 +577,17 @@ void game_host_sdl_event(App *app, const SDL_Event *e) {
 
 void game_host_set(App *app, const GameHost *host) { app->host = *host; }
 
+void game_host_begins(App *app) { app_begin(app); }
+
 void game_host_reloaded(App *app) { app->reloaded = true; }
 
 void lub_host_stopped(LubContext *ctx, LubStr why) {
   App *app = lub_api_app(ctx);
   app->stopped = true;
+#ifndef __EMSCRIPTEN__
+  if (export_active())
+    export_fail();
+#endif
   SDL_Log("the game stopped: %.*s", (int)why.len, why.ptr);
   free(app->error);
   app->error = (char *)malloc((size_t)why.len + 1);
@@ -618,7 +622,6 @@ LubHostStep lub_host_frame_begin(LubContext *ctx, float *dt) {
       return LUB_HOST_END;
     app->quitting = false;
     app->restart_requested = false;
-    app->in_init = true;
     return LUB_HOST_RESTART;
   }
   int w = 0, h = 0;
@@ -681,9 +684,9 @@ void lub_host_frame_end(LubContext *ctx) {
   if (pass_state_in_pass(&app->pass))
     pass_state_end(&app->pass);
   profile_end_scope(&app->profile, "runtime.pass_guard");
-  // Quit in the last frame of App.Restart ends the game, too
-  bool last = app->exporting || (app->quitting && game_host_quits(app));
-  api_app_close_unused(app, last);
+  // The apps that the game opened have their last frame with it, before the end
+  // as before a restart
+  api_app_close_unused(app, app->exporting || app->quitting);
   pick_frame_end(app);
   profile_begin_scope(&app->profile, "runtime.end_frame");
   process_frame_submit(app->proc);
@@ -691,7 +694,8 @@ void lub_host_frame_end(LubContext *ctx) {
   process_frame_end(app->proc);
   profile_end_scope(&app->profile, "runtime.end_frame");
   profile_frame_end(&app->profile, profile_frame);
-  app->ended = last;
+  // Quit in the last frame of App.Restart ends the game, too
+  app->ended = app->exporting || (app->quitting && game_host_quits(app));
 }
 
 int32_t lub_host_exit_code(LubContext *ctx) {

@@ -194,6 +194,12 @@ LubStatus lub_audio_master_volume(LubContext *ctx, float volume) {
   return LUB_OK;
 }
 
+void game_host_volume(App *app, float volume) {
+  AudioState *st = audio_lazy(app);
+  if (st)
+    audio_listener_volume(st, volume);
+}
+
 LubStatus lub_audio_info(LubContext *ctx, LubAudioInfo *out) {
   memset(out, 0, sizeof(*out));
   AudioState *st = audio_lazy(lub_api_app(ctx));

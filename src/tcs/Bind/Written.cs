@@ -11,9 +11,7 @@ class Written
     public required Home Home; // where its name stood when it was read
     public List<Use> Uses = [];
     public List<Template> Functions = []; // the piece itself, then its lambdas
-    // The values of the consts and the statics that the source names, in the order in which they stand there.
-    public List<string> Consts = [];
-    public List<StaticNumber> Statics = [];
+    public List<string> Consts = []; // the names and the values of those in an initial value, in the order in which they stand there
     public required List<Finding>? Findings; // null unless the tests ask for them
 }
 

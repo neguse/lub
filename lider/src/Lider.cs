@@ -2868,23 +2868,25 @@ class Lider : IGame
     // Moves the dragged edge to where the ray points (the screen rule decides which borders move and how)
     public void DragEdge(Workspace w, Ray ray)
     {
-        if (sizing is not { } window || Zen || window.Position is not { } position)
+        if (sizing is not { } window || Zen || window.Position == null)
             return;
         var screen = ScreenFor(w, window);
         if (SurfacePoint(screen, ray) is not { } p)
             return;
         // The edge does not necessarily move by as much as the size grew (a non-moving window in the middle expands to both sides), so repeat until the edge comes close to the pointed place
-        for (var i = 0; i < 4 && window.Position != null; i++)
+        for (var i = 0; i < 4 && BottomRight(window) is { } corner; i++)
         {
-            var right = position.X + window.Size.X * 0.5f;
-            var bottom = position.Y - window.Size.Y * 0.5f;
-            screen.Layout.Grow(screen, window, (sizingEdge & 1) != 0 ? p.X - right : 0, (sizingEdge & 2) != 0 ? bottom - p.Y : 0);
+            screen.Layout.Grow(screen, window, (sizingEdge & 1) != 0 ? p.X - corner.X : 0, (sizingEdge & 2) != 0 ? corner.Y - p.Y : 0);
             screen.Arrange();
             // For rules where the edge does not move even after relayout (the size is decided on the next frame), the next drag continues bringing it closer
-            if (window.Position == null || (position.X + window.Size.X * 0.5f == right && position.Y - window.Size.Y * 0.5f == bottom))
+            if (BottomRight(window) is { } moved && moved == corner)
                 break;
         }
     }
+
+    // The corner of a window on its screen (null while it has no place there)
+    static Vec2? BottomRight(Window window) =>
+        window.Position is { } center ? new Vec2(center.X + window.Size.X * 0.5f, center.Y - window.Size.Y * 0.5f) : null;
 
     // Grows the focused window's width by dx and its height by dy meters (apparent length at radius Space.R)
     void GrowFocused(Workspace w, float dx, float dy)
@@ -2934,12 +2936,12 @@ class Lider : IGame
         LoadKeys();
         PlaceInspector(w);
         // Records are received and discarded even while lider is not shown (not accumulated)
-        if (InspectBoard.Tree.ScopeId != tracedScope)
-        {
-            tracedScope = InspectBoard.Tree.ScopeId;
-            w.Trace.ForgetLines();
-        }
+        var changed = InspectBoard.Tree.ScopeId != tracedScope;
+        tracedScope = InspectBoard.Tree.ScopeId;
         w.Trace.Take(tracedScope != "" ? InspectTree.ScopePin : "");
+        // The lines taken now ran before the scope changed, so they are of other instances too
+        if (changed)
+            w.Trace.ForgetLines();
         Costs.Refresh();
         Costs.Viewing = InspectBoard.Shown && InspectBoard.Load;
         // While viewing the profile, show load numbers in place of line numbers (line numbers are not drawn, and the column is wide enough for 4 digits)

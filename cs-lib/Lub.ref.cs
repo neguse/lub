@@ -151,7 +151,8 @@ static partial class App
 
     /// ゲームを作り直すよう求める。
     /// `Quitting` が true の frame を 1 回動かしてから、`Init` から始める (hot reload が状態を引き継げないときの作り直しと同じ)。
-    /// ゲームの変数はすべて初期値に戻り、key で宣言した GPU の資源と音は残る。
+    /// ゲームが動きながら作ったものは始めに戻る。変数は初期値に、物理の world と `App.Use` で開いた app は無くなり、`App.Config` の設定と `Audio.MasterVolume` も既定に戻る。
+    /// 残るのは、key で宣言した GPU の資源と音だけ。
     /// .NET で動かしているときは何もしない。
     /// `App.Use` で開いた app なら、次の `Step` が `Quitting` の frame になり、その後に作り直す。閉じた app では何もしない。
     public static partial void Restart(AppRef app);

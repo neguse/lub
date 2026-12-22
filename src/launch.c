@@ -2,8 +2,12 @@
 // run a program, to check, edit or export one.
 #include "api_internal.h"
 #include "debug.h"
+#ifdef LUB_HAS_COMPILER
+#include "build_once.h"
+#endif
 #include "extension.h"
 #include "files.h"
+#include "launch.h"
 #include "opened.h"
 #include "path_util.h"
 #include "player_args.h"
@@ -16,7 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static bool is_file(const char *path) {
+bool launch_is_file(const char *path) {
   SDL_PathInfo info;
   return SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_FILE;
 }
@@ -103,7 +107,7 @@ static void print_usage(void) {
       "applied|build_failed|restarted|failed\n"
       "  {\"cmd\":\"wait\",\"for\":\"log\",\"text\":\"x\",\"frames\":N}  run "
       "until the game writes a line with x\n"
-      "  {\"cmd\":\"inspect\",\"path\":\"Game\"}  {\"cmd\":\"quit\"}\n"
+      "  {\"cmd\":\"inspect\",\"path\":\"game(Game)\"}  {\"cmd\":\"quit\"}\n"
       "answers: {\"ok\":true,\"frame\":N,...} or "
       "{\"ok\":false,\"error\":\"...\",\"frame\":N}\n"
       "events:  {\"event\":\"log\",\"frame\":N,\"text\":\"...\"}  "
@@ -145,27 +149,24 @@ static const char *find_sample(const char *word) {
   return path ? path : word;
 }
 
-static const char *find_program(const char *word) {
+const char *launch_find(const char *word) {
   return word ? find_sample(word) : find_beside();
 }
 
-// Where the paths of the program go, and the .csproj that declares its mounts:
-// that of the program, or for a .tcsb the one of the same name beside it, which
-// `lub export` puts there.
-static void place(RunOptions *options, const char *path) {
+void launch_place(LubHostOpts *host, const char *program) {
   char root[FILES_PATH_MAX], csproj[FILES_PATH_MAX];
-  files_project_dir(path, root, sizeof root);
-  if (path_ends_with(path, ".csproj")) {
-    files_from_cwd(path, csproj, sizeof csproj);
+  files_project_dir(program, root, sizeof root);
+  if (path_ends_with(program, ".csproj")) {
+    files_from_cwd(program, csproj, sizeof csproj);
   } else {
     char name[256];
-    path_basename_noext(path, name, sizeof name);
+    path_basename_noext(program, name, sizeof name);
     SDL_snprintf(csproj, sizeof csproj, "%s/%s.csproj", root, name);
-    if (!is_file(csproj))
+    if (!launch_is_file(csproj))
       csproj[0] = 0;
   }
-  options->host.root = lub_str_c(SDL_strdup(root));
-  options->host.project = lub_str_c(SDL_strdup(csproj));
+  host->root = lub_str_c(SDL_strdup(root));
+  host->project = lub_str_c(SDL_strdup(csproj));
 }
 
 static Origin *open_program(const RunOptions *options, const char **module) {
@@ -176,14 +177,38 @@ static Origin *open_program(const RunOptions *options, const char **module) {
 }
 
 static SDL_AppResult launch_run(RunOptions *options) {
-  static const RunKind kind = {open_program, &opened_apps, &debug_hooks};
-  options->words[0] = find_program(options->words[0]);
+  static const RunKind kind = {open_program, &opened_apps, &debug_hooks, NULL};
+  options->words[0] = launch_find(options->words[0]);
   if (!options->words[0] || options->word_count > 1) {
     print_usage();
     return SDL_APP_FAILURE;
   }
-  place(options, options->words[0]);
+  launch_place(&options->host, options->words[0]);
   return run_begin(options, &kind);
+}
+
+static SDL_AppResult launch_check(int argc, char **argv) {
+#ifdef LUB_HAS_COMPILER
+  if (argc != 3 || !path_ends_with(argv[2], ".csproj")) {
+    SDL_Log("usage: lub check <Entry>.csproj");
+    return SDL_APP_FAILURE;
+  }
+  // cs-lib/ is what lub carries
+  FileError error;
+  if (!files_mount(&(FileMounting){0}, &error)) {
+    SDL_Log("lub: %s", error.text);
+    return SDL_APP_FAILURE;
+  }
+  BuiltOnce built = build_once(argv[2]);
+  bool is_right = built.bytes != NULL;
+  built_once_free(&built);
+  return is_right ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
+#else
+  (void)argc;
+  (void)argv;
+  SDL_Log("lub check: this lub does not compile");
+  return SDL_APP_FAILURE;
+#endif
 }
 
 // ---- lub_player.h
@@ -199,13 +224,25 @@ SDL_AppResult lub_player_init(int argc, char **argv, const LubPlayer *player) {
   }
   for (int32_t i = 0; i < player->count; i++)
     extension_link(player->externals[i].items, *player->externals[i].count);
+  if (!strcmp(command, "check"))
+    return launch_check(argc, argv);
+  bool edits = !strcmp(command, "edit"), exports = !strcmp(command, "export");
   RunOptions options;
-  if (!run_options(&options, argc, argv, 1))
+  if (!run_options(&options, argc, argv, edits || exports ? 2 : 1))
     return SDL_APP_FAILURE;
   for (int i = 0; i < options.extension_count; i++)
     if (!extension_link_library(options.extensions[i]))
       return SDL_APP_FAILURE;
-  return launch_run(&options);
+  if (edits)
+    return launch_edit(&options, player);
+  if (!exports)
+    return launch_run(&options);
+#if defined(LUB_HAS_COMPILER) && !defined(__EMSCRIPTEN__)
+  return launch_export(&options);
+#else
+  SDL_Log("lub export: this lub does not export");
+  return SDL_APP_FAILURE;
+#endif
 }
 
 SDL_AppResult lub_player_event(const SDL_Event *event) {

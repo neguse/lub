@@ -30,6 +30,14 @@ static class Test
             Check(false, error);
     }
 
+    public static void Near(float got, float want, string what, float within = 0.001f) =>
+        Check(Math.Abs(got - want) <= within, $"{what}: {got}, want {want}");
+
+    // The first line that has part in it (-1 if none has)
+    public static int LineWith(List<string> lines, string part) => lines.IndexOrNull(line => line.Contains(part)) ?? -1;
+
+    public static bool Exists(string path) => Io.Stat(path).Kind != IoKind.Missing;
+
     // The character that key types on a US keyboard (0 if none)
     public static int CodeOf(Key key, bool shift = false) => UsLayout.Code(key, shift);
 

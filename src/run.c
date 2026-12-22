@@ -16,6 +16,7 @@ static struct {
   bool is_live;    // a program that is not there yet can still come
   bool controlled; // --control: frames and reloads are commands
   bool is_started; // the game has run Init, and what it draws with is open
+  bool (*finish)(void);
 } run;
 
 // ---- The command line
@@ -159,7 +160,9 @@ static LubHostStep step(void) {
 }
 
 static SDL_AppResult result(void) {
-  return lub_host_exit_code(run.ctx) == 0 ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
+  bool went_well =
+      lub_host_exit_code(run.ctx) == 0 && (!run.finish || run.finish());
+  return went_well ? SDL_APP_SUCCESS : SDL_APP_FAILURE;
 }
 
 // ---- --control (controller.h)
@@ -200,18 +203,23 @@ static const char *control_unstarted(void *user, const char **errors) {
 SDL_AppResult run_begin(const RunOptions *options, const RunKind *kind) {
   player_catch_crashes();
   run.controlled = options->controlled;
+  run.finish = kind->finish;
   run.ctx = lub_host_create(&options->host);
   if (!run.ctx)
-    return SDL_APP_FAILURE;
-  ControlPlayer player = {NULL, control_frame, control_reload,
-                          control_unstarted};
-  if (run.controlled && !control_start(run.ctx, &player))
     return SDL_APP_FAILURE;
   const char *module = "";
   Origin *origin = kind->open(options, &module);
   if (!origin)
     return SDL_APP_FAILURE;
   run.is_live = origin->is_live;
+  // Only a program that can change is waited for
+  ControlPlayer player = {NULL, control_frame,
+                          run.is_live ? control_reload : NULL,
+                          control_unstarted};
+  if (run.controlled && !control_start(run.ctx, &player)) {
+    origin->free(origin);
+    return SDL_APP_FAILURE;
+  }
   run.player =
       player_new(app(), origin, options->entry ? options->entry : "", module);
   if (!run.player)
@@ -306,6 +314,6 @@ EMSCRIPTEN_KEEPALIVE void lub_player_shutdown(void) {
 
 EMSCRIPTEN_KEEPALIVE void lub_player_volume(float volume) {
   if (run.ctx)
-    lub_audio_master_volume(run.ctx, volume);
+    game_host_volume(app(), volume);
 }
 #endif
