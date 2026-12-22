@@ -198,7 +198,11 @@ static Program *build(Live *live) {
   char *why = NULL;
   TcsProgram *tcs = next_program(live, &made, &why);
   if (!tcs && live->newest) {
-    // It may need C that was not there when the program was loaded
+    // It may need C that was not there when the program was loaded. The log
+    // says why, because this is slower than a patch
+    SDL_Log("lub: compiling the whole project again, because the program that "
+            "runs can not take the change: %s",
+            why ? why : "out of memory");
     free(why);
     why = NULL;
     begin_anew(live);
