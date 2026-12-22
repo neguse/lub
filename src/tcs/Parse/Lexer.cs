@@ -1,10 +1,16 @@
+using Common;
+
 namespace Parse;
 
 // A mistake in a token, by its first byte and the one behind it.
 record struct Mistake(int Start, int End, string Text);
 
 // Docs holds the text of the `///` lines in front of a token, by the number of the token.
-record struct Lexed(List<Token> Tokens, Dictionary<int, string> Docs, List<int> LineStarts, List<Mistake> Mistakes);
+record struct Lexed(List<Token> Tokens, Dictionary<int, string> Docs, List<int> LineStarts, List<Mistake> Mistakes)
+{
+    // How far the line of a byte is indented, for a byte that is the first of its line behind the spaces.
+    public int ColumnAt(int start) => start - LineStarts[Lines.At(LineStarts, start)];
+}
 
 // A sign, and what is wrong with it when only C# has it. Then Kind is the one that comes nearest.
 record struct Sign(TokenKind Kind, int Length, string? Wrong);

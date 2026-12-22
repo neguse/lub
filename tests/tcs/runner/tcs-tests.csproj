@@ -8,6 +8,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>TcsTests</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- The run is short, and most of it would be over before the loops of tcs are compiled a second time -->
+    <TieredCompilation>false</TieredCompilation>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>

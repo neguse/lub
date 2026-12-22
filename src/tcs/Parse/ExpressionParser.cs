@@ -232,7 +232,10 @@ static class ExpressionParser
         if (tokens.Take(TokenKind.Dot))
         {
             var name = tokens.ExpectName("the name of a field or a method");
-            return new MemberSyntax(value, name, ReadCallTypes(tokens));
+            var start = tokens.Position();
+            var types = ReadCallTypes(tokens);
+            if (types.Count > 0 && tokens.Is(TokenKind.Dot)) tokens.Refuse(tokens.Since(start), "nothing stands in front of the name of a type");
+            return new MemberSyntax(value, name, types);
         }
         if (tokens.Is(TokenKind.OpenBracket)) return new IndexSyntax(value, ReadIndex(tokens));
         if (tokens.Is(TokenKind.OpenParen))
@@ -240,7 +243,8 @@ static class ExpressionParser
             if (!(value.Form is NameSyntax or MemberSyntax)) tokens.Fail(NoCall);
             return new InvocationSyntax(value, ReadArguments(tokens));
         }
-        if (!tokens.Take(TokenKind.Exclamation)) return null;
+        if (!tokens.Is(TokenKind.Exclamation) || BeginsValue(tokens.Ahead(1)) && !IsInfixToo(tokens.Ahead(1))) return null;
+        _ = tokens.Next();
         tokens.Refuse(tokens.Of(token), "there is no ! behind a value; write if (x is { } v)");
         return value.Form;
     }
@@ -298,7 +302,6 @@ static class ExpressionParser
         var start = tokens.Position();
         if (tokens.Take(TokenKind.Minus))
         {
-            if (!tokens.Is(TokenKind.IntegerLiteral)) tokens.Fail("behind this - stands a whole number");
             var number = ReadInteger(tokens, true);
             return new ExpressionSyntax(tokens.Since(start), new UnarySyntax(UnaryOperator.Minus, number));
         }
@@ -323,6 +326,11 @@ static class ExpressionParser
 
     static ExpressionSyntax ReadInteger(Tokens tokens, bool isNegative)
     {
+        if (!tokens.Is(TokenKind.IntegerLiteral))
+        {
+            tokens.Fail("behind this - stands a whole number");
+            return Missing(tokens);
+        }
         var token = tokens.Next();
         if (Fits(token.Text, isNegative)) return new ExpressionSyntax(tokens.Of(token), new NumberSyntax(token.Text));
         tokens.Refuse(tokens.Of(token), token.Text.EndsWith("L") ? "this number does not fit into a long" : "this number does not fit into an int; a long ends with L");

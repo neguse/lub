@@ -14,7 +14,6 @@ class Tokens
     public required int File;
     public required bool IsLibrary;
     public required Lexed Source;
-    public int MemberColumn = 0; // how far the member that is read is indented
     List<Error> errors = [];
     int at = 0; // how many tokens have been read
     bool failed = false;
@@ -65,25 +64,13 @@ class Tokens
 
     public static bool IsWord(TokenKind kind) => kind >= TokenKind.Foreign && kind <= TokenKind.With;
 
-    // The ; at the end of a statement or a member. Where nothing but the ; is missing, reading goes on.
+    // The ; at the end of a statement or a member. Where nothing but the ; is missing, reading goes on. In front of a { more is missing.
     public void EndStatement()
     {
         if (Take(TokenKind.Semicolon)) return;
-        if (Now().StartsLine || Is(TokenKind.CloseBrace) || Is(TokenKind.End)) Refuse(Here(), "expected ;");
+        if (Now().StartsLine && !Is(TokenKind.OpenBrace) || Is(TokenKind.CloseBrace) || Is(TokenKind.End)) Refuse(Here(), "expected ;");
         else Fail("expected ;");
     }
-
-    // The { in front of members or cases. When it is the only thing that is missing, what belongs behind it stands further to the right on the next
-    // line, and reading goes on as if it was there.
-    public void OpenBody()
-    {
-        if (Take(TokenKind.OpenBrace)) return;
-        if (IsIndented()) Refuse(Here(), "expected {");
-        else Fail("expected {");
-    }
-
-    // Whether the next token begins a line that stands further to the right than the one before.
-    public bool IsIndented() => !failed && at > 0 && Now().StartsLine && Column(at) > Column(at - 1);
 
     // The bracket that closes the one at token number `open`. After a mistake between the two reading goes on behind the second.
     // Where the first is missing, that is the mistake.
@@ -180,6 +167,7 @@ class Tokens
     void Skip(int start)
     {
         var column = Column(start);
+        if (OpenParen(start) is { } paren && Match(paren) is { } end && end >= at) at = end + 1;
         var open = 0; // braces that opened since `start`
         for (var i = start; i < at; i++)
         {
@@ -196,6 +184,27 @@ class Tokens
         }
     }
 
+    // The number of the first ( since token number `start` that is still open.
+    int? OpenParen(int start)
+    {
+        var parens = 0;
+        int? first = null;
+        for (var i = start; i < at; i++)
+        {
+            if (KindAt(i) == TokenKind.OpenParen)
+            {
+                if (parens == 0) first = i;
+                parens++;
+            }
+            if (KindAt(i) == TokenKind.CloseParen && parens > 0)
+            {
+                parens--;
+                if (parens == 0) first = null;
+            }
+        }
+        return first;
+    }
+
     // Whether the next token begins something new: it is the first of its line, and stands no further to the right than the last beginning.
     bool BeginsAnew(int start, int column) => at > start && Now().StartsLine && CanBegin(Ahead(0)) && Column(at) <= column;
 
@@ -207,14 +216,12 @@ class Tokens
         _ => true,
     };
 
-    // How far the line of a token is indented, in bytes. It decides nothing about a file without mistakes; behind a mistake it tells what the
-    // writer thinks of as one block.
-    public int Column(int number)
+    // How far the line of a token is indented, in bytes.
+    int Column(int number)
     {
         var first = number;
         while (first > 0 && !Source.Tokens[first].StartsLine) first--;
-        var start = Source.Tokens[first].Start;
-        return start - Source.LineStarts[Lines.At(Source.LineStarts, start)];
+        return Source.ColumnAt(Source.Tokens[first].Start);
     }
 
     // ---- Brackets

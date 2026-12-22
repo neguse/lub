@@ -50,7 +50,7 @@ static class PatternParser
         tokens.Expect(TokenKind.OpenBrace);
         if (!tokens.Is(TokenKind.CloseBrace)) tokens.Fail("between these { } stands nothing; the parts are read from the name behind them");
         tokens.Expect(TokenKind.CloseBrace);
-        if (!tokens.Is(TokenKind.Name)) tokens.Fail("behind { } stands a name; whether there is something is asked with x != null");
+        if (!tokens.Is(TokenKind.Name) && !Tokens.IsWord(tokens.Ahead(0))) tokens.Fail("behind { } stands a name; whether there is something is asked with x != null");
         return new SomePattern(tokens.ExpectName("a name"));
     }
 
@@ -145,6 +145,7 @@ static class PatternParser
         }
         if (tokens.Is(TokenKind.RealLiteral) || tokens.Is(TokenKind.Minus) && tokens.Ahead(1) == TokenKind.RealLiteral) tokens.Fail("a switch takes no float and no double; write if");
         if (tokens.Is(TokenKind.InterpolationStart)) tokens.Fail("a pattern is a constant; write \"...\"");
+        if (TypeParser.IsBuiltIn(tokens.Ahead(0)) && tokens.Ahead(1) == TokenKind.Dot) tokens.Fail($"give this constant of {tokens.Now().Text} a name of its own with const, and write that name");
         if (tokens.Is(TokenKind.Not)) tokens.Fail("there is no not in a switch; write _ behind all the others");
         RefuseCondition(tokens);
         if (IsValue(tokens.Ahead(0)) || tokens.Is(TokenKind.Name) && tokens.Ahead(1) == TokenKind.Dot) return new ConstantPattern(ExpressionParser.ReadConstant(tokens));
