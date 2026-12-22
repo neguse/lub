@@ -93,7 +93,7 @@ class TestLiveLine : IGame
 
         // Add one line below the '{' of Step: Hp = 1 becomes line 9 and Hp = 2 becomes line 10
         doc.MoveTo(6, doc.Text(6).ByteCount());
-        doc.Type("\n        var x = 0;");
+        Ed.Put(doc, "\n        var x = 0;");
         Ed.Step();
         Test.Check(doc.Text(8) == "        Hp = 1;", $"line 9 is {doc.Text(8)}");
         Test.Check(doc.LineChanged(7), "the added line 8 is not changed");
@@ -105,14 +105,14 @@ class TestLiveLine : IGame
 
         // Rewrite Hp = 2: no value is shown on that line
         doc.MoveTo(9, doc.Text(9).ByteCount() - 1);
-        doc.Type("0");
+        Ed.Put(doc, "0");
         Ed.Step();
         Test.Check(doc.Text(9) == "        Hp = 20;", $"line 10 is {doc.Text(9)}");
         Test.Check(doc.LineChanged(9) && Shown(doc, log, 10) == "", $"the changed line 10 shows {Shown(doc, log, 10)}");
         Test.Check(Shown(doc, log, 9) == "1", $"the untouched line 9 shows {Shown(doc, log, 9)}");
 
         // When a reload is applied, the text becomes the live version as it is
-        doc.Save();
+        Ed.SaveFile(doc);
         _ = doc.Reloaded();
         Test.Check(doc.LiveLine(9) == 9 && !doc.LineChanged(7) && !doc.LineChanged(9), "lines are still changed after the reload");
     }

@@ -36,7 +36,7 @@ static class Ed
     public static Document OpenFile(string path, MonoText text)
     {
         editor.Metrics = new Metrics { CellW = text.CellW, LineH = text.LineH };
-        return Document.Make(path, editor.Open(path));
+        return Document.Make(editor.Open(path));
     }
 
     public static void Focus(DocView view) => editor.Focus(view);
@@ -121,22 +121,54 @@ static class Ed
     public static void Retype(Document doc, string line, string from, string to)
     {
         var at = Test.LineWith(doc.Lines(), line);
-        Test.Check(at >= 0, $"no line of {doc.Path} has '{line}'");
+        Test.Check(at >= 0, $"no line of {doc.Path()} has '{line}'");
         Focus(doc.View);
         doc.MoveTo(at, doc.Text(at).IndexOrNull(from) ?? 0);
         for (var i = 0; i < from.Chars().Count; i++)
             Press(Key.Delete);
-        doc.Type(to);
+        Ed.Put(doc, to);
     }
 
     // ---- Mouse. x and y are px in the view
 
-    public static void Click(DocView view, float x, float y) => editor.Click(view, x, y);
+    public static void Click(DocView view, float x, float y)
+    {
+        PressAt(view, x, y);
+        Release(view);
+    }
+
     public static void PressAt(DocView view, float x, float y) => editor.Press(view, x, y, name => editor.Run(name));
     public static void Drag(DocView view, float x, float y) => view.Drag(x, y, editor.Mods.Ctrl);
     public static void Release(DocView view) => view.Release();
     public static void Scroll(DocView view, float notches) => view.Scroll(notches);
     public static void ScrollToTop(DocView view, int line) => view.ScrollToTop(line);
+
+    // ---- An open file of lider
+
+    // Types text at the cursor
+    public static void Put(Document doc, string text)
+    {
+        doc.View.Doc.TextInput(text);
+        _ = doc.Sync();
+    }
+
+    public static void SaveFile(Document doc)
+    {
+        doc.View.Doc.Save();
+        _ = doc.Sync();
+    }
+
+    // Puts the cursor where text comes first (false if it is not there)
+    public static bool GoTo(Document doc, string text)
+    {
+        for (var i = 0; i < doc.LineCount(); i++)
+            if (doc.Text(i).IndexOrNull(text) is { } at)
+            {
+                doc.MoveTo(i, at);
+                return true;
+            }
+        return false;
+    }
 
     // ---- The text and the cursor. Lines and columns count from 1
 

@@ -61,7 +61,7 @@ class DraftGame
             return;
         foreach (var doc in docs)
         {
-            var path = doc.Path;
+            var path = doc.Path();
             // A doc without a name is no source of the game
             if (path == "")
                 continue;

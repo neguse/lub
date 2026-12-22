@@ -40,8 +40,8 @@ class TestJuice : IGame
         else if (stage == 1)
         {
             lider.ForgetLanding();
-            lider.FocusFile().Type("// a\n");
-            lider.FocusFile().Save();
+            Ed.Put(lider.FocusFile(), "// a\n");
+            Ed.SaveFile(lider.FocusFile());
         }
         else if (stage == 2)
         {
@@ -58,8 +58,8 @@ class TestJuice : IGame
             Test.Check(lider.TitleOf(lider.FocusWindow()).Label.EndsWith("s"), $"the title has no seconds: {lider.TitleOf(lider.FocusWindow()).Label}");
             lider.EndFlash();
             m.Shake = 0;
-            lider.FocusFile().Type("// b\n");
-            lider.FocusFile().Save();
+            Ed.Put(lider.FocusFile(), "// b\n");
+            Ed.SaveFile(lider.FocusFile());
             w.Reloaded(false);
         }
         else if (stage == 4)
@@ -67,14 +67,14 @@ class TestJuice : IGame
             var m = lider.MotionOf(lider.FocusWindow()) ?? throw new Exception("no motion of");
             Test.Check(lider.Flash() == 0, "a repeated landing flashed");
             Test.Check(m.Shake > 0 && m.Shake < 0.5f, $"a repeated landing shook too much: {m.Shake}");
-            w.TakeErrors([new BuildError(lider.FocusFile().Path, 1, 1, "broken")]);
+            w.TakeErrors([new BuildError(lider.FocusFile().Path(), 1, 1, "broken")]);
         }
         else if (stage == 5)
         {
             Test.Check(lider.LastCue() == Cues.Error, $"the error did not sound: {lider.LastCue()}");
             lider.ForgetLanding();
-            lider.FocusFile().Type("// c\n");
-            lider.FocusFile().Save();
+            Ed.Put(lider.FocusFile(), "// c\n");
+            Ed.SaveFile(lider.FocusFile());
             w.Reloaded(false);
         }
         else if (stage == 6)
@@ -92,8 +92,8 @@ class TestJuice : IGame
             lider.SetJuice(1);
             lider.ForgetCue();
             lider.ForgetLanding();
-            lider.FocusFile().Type("// d\n");
-            lider.FocusFile().Save();
+            Ed.Put(lider.FocusFile(), "// d\n");
+            Ed.SaveFile(lider.FocusFile());
             w.Reloaded(false);
         }
         else if (stage == 8)
@@ -103,8 +103,8 @@ class TestJuice : IGame
             lider.EndFlash();
             lider.SetJuice(0);
             lider.ForgetLanding();
-            lider.FocusFile().Type("// e\n");
-            lider.FocusFile().Save();
+            Ed.Put(lider.FocusFile(), "// e\n");
+            Ed.SaveFile(lider.FocusFile());
             w.Reloaded(false);
         }
         else
