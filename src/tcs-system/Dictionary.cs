@@ -1,9 +1,12 @@
 namespace TinySystem;
 
-// Where an entry stands in the search: the hash of its key, and the number + 1 of the next entry with the same head, 0 at the end.
-internal record struct Link(int Hash, int Next, bool Gone);
+// Where an entry stands in the search: the hash of its key, and the number + 1 of the next entry under the same head.
+// 0 ends the chain, and -1 marks an entry that was removed and is in no chain.
+internal record struct Link(int Hash, int Next);
 
-// Pairs stand in the order their keys were first added, and removing one keeps the order of the rest.
+/// キーから値を引く。
+/// 並びは、キーを最初に足した順である。
+/// ほかのキーを取り除いても、残りの順は変わらない。
 partial class Dictionary<K, V>
 {
     // By the low bits of the hash, the number + 1 of the first entry. Always a power of two, and never fewer than the entries.
@@ -12,85 +15,132 @@ partial class Dictionary<K, V>
     List<Link> links = [];
     List<K> keys = [];
     List<V> values = [];
-    int gone = 0;
+    int removed = 0;
 
-    public bool ContainsKey(K key) => Find(key) != null;
+    /// キーがあるか。
+    public bool ContainsKey(K key) => Find(key) >= 0;
 
+    /// キーと値を取り除く。
+    /// なければ何もしない。
     public void Remove(K key)
     {
-        if (Find(key) is not { } at) return;
-        links[at] = links[at] with { Gone = true };
-        gone++;
-        // Entries that are gone stay in their chains; they leave when they are half of all.
-        if (gone * 2 > links.Count) Rebuild(heads.Count);
+        var at = Find(key);
+        if (at < 0) return;
+        var link = links[at];
+        var head = link.Hash & (heads.Count - 1);
+        if (heads[head] == at + 1)
+        {
+            heads[head] = link.Next;
+        }
+        else
+        {
+            var before = heads[head] - 1;
+            while (links[before].Next != at + 1) before = links[before].Next - 1;
+            links[before] = links[before] with { Next = link.Next };
+        }
+        links[at] = new Link(link.Hash, -1);
+        removed++;
+        // A removed entry keeps its place, so that the others stay where they are, until half of all are such.
+        if (removed * 2 > links.Count) Arrange(heads.Count);
     }
 
+    /// 全部取り除く。
     public void Clear()
     {
-        heads = [0, 0, 0, 0];
-        links = [];
-        keys = [];
-        values = [];
-        gone = 0;
+        foreach (var link in links) heads[link.Hash & (heads.Count - 1)] = 0;
+        links.Clear();
+        keys.Clear();
+        values.Clear();
+        removed = 0;
     }
 
-    // A list of its own: the dictionary may change while one walks it.
+    /// キーと値の組を、足した順に並べたもの。
+    /// 新しい `List` なので、回している間に元を変えてよい。
     public List<(K Key, V Value)> Pairs()
     {
         List<(K Key, V Value)> pairs = [];
         for (var i = 0; i < links.Count; i++)
-            if (!links[i].Gone) pairs.Add((keys[i], values[i]));
+            if (links[i].Next >= 0) pairs.Add((keys[i], values[i]));
         return pairs;
     }
 
-    // The number of the entry that holds the key, good until the next change.
-    internal int? Find(K key)
+    internal List<K> AllKeys()
     {
-        var hash = Keys.Hash(key);
-        var next = heads[hash & (heads.Count - 1)];
-        while (next > 0)
-        {
-            var link = links[next - 1];
-            if (link.Hash == hash && !link.Gone && Keys.Same(keys[next - 1], key)) return next - 1;
-            next = link.Next;
-        }
-        return null;
+        List<K> all = [];
+        for (var i = 0; i < links.Count; i++)
+            if (links[i].Next >= 0) all.Add(keys[i]);
+        return all;
     }
+
+    // The number of the entry that holds the key, good until the next change. -1 without one.
+    internal int Find(K key) => Search(key, Keys.Hash(key));
 
     internal V At(int entry) => values[entry];
 
     // map[key], map[key] = value and map.Count. [(key, value), ...] is one Set for each pair.
-    V Get(K key) => Find(key) is { } at ? values[at] : throw new Exception("the dictionary has no such key");
+    V Get(K key)
+    {
+        var at = Find(key);
+        return at >= 0 ? values[at] : throw new Exception("the dictionary has no such key");
+    }
 
     void Set(K key, V value)
     {
-        if (Find(key) is { } at) values[at] = value;
-        else Append(Keys.Hash(key), key, value);
-    }
-
-    int Size() => links.Count - gone;
-
-    void Append(int hash, K key, V value)
-    {
-        if (links.Count == heads.Count) Rebuild(heads.Count * 2);
+        var hash = Keys.Hash(key);
+        var at = Search(key, hash);
+        if (at >= 0)
+        {
+            values[at] = value;
+            return;
+        }
+        // A few removed entries make room again only when they are worth the walk.
+        if (links.Count == heads.Count) Arrange(removed * 4 > links.Count ? heads.Count : heads.Count * 2);
         var head = hash & (heads.Count - 1);
-        links.Add(new Link(hash, heads[head], false));
+        links.Add(new Link(hash, heads[head]));
         keys.Add(key);
         values.Add(value);
         heads[head] = links.Count;
     }
 
-    void Rebuild(int size)
+    int Size() => links.Count - removed;
+
+    int Search(K key, int hash)
     {
-        var old = links;
-        var oldKeys = keys;
-        var oldValues = values;
+        var next = heads[hash & (heads.Count - 1)];
+        while (next > 0)
+        {
+            var link = links[next - 1];
+            if (link.Hash == hash && Keys.Same(keys[next - 1], key)) return next - 1;
+            next = link.Next;
+        }
+        return -1;
+    }
+
+    // Closes the gaps of the removed entries, and puts every entry under one of `size` heads.
+    void Arrange(int size)
+    {
         heads = Lists.Repeat(0, size);
-        links = [];
-        keys = [];
-        values = [];
-        gone = 0;
-        for (var i = 0; i < old.Count; i++)
-            if (!old[i].Gone) Append(old[i].Hash, oldKeys[i], oldValues[i]);
+        var count = 0;
+        for (var i = 0; i < links.Count; i++)
+        {
+            var link = links[i];
+            if (link.Next < 0) continue;
+            var head = link.Hash & (size - 1);
+            links[count] = new Link(link.Hash, heads[head]);
+            if (count < i)
+            {
+                keys[count] = keys[i];
+                values[count] = values[i];
+            }
+            count++;
+            heads[head] = count;
+        }
+        while (links.Count > count)
+        {
+            links.RemoveAt(links.Count - 1);
+            keys.RemoveAt(keys.Count - 1);
+            values.RemoveAt(values.Count - 1);
+        }
+        removed = 0;
     }
 }

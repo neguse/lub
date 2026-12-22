@@ -1,42 +1,53 @@
 namespace TinySystem;
 
-// Those that wait, the one that was added first at the front.
+/// 順番待ちの列。
+/// 先に入れたものから出る。
 partial class Queue<T>
 {
-    // What waits is items[first] and all behind it. What stands before has been taken away and leaves when it is half of all.
+    // What waits is items[first] and all behind it.
     List<T> items = [];
     int first = 0;
 
-    // To the end.
+    /// 最後に並べる。
     public void Enqueue(T item)
     {
         items.Add(item);
     }
 
-    // The first one. It stays where it is.
+    /// 先頭のもの。
+    /// 列からは取り除かない。
+    /// 空の列では bug である。
     public T Peek() => first < items.Count ? items[first] : throw new Exception("the queue is empty");
 
-    // Takes the first one away.
+    /// 先頭のものを取り出す。
+    /// 空の列では bug である。
     public T Dequeue()
     {
         var item = Peek();
         first++;
-        if (first * 2 > items.Count)
-        {
-            items = items.Skip(first);
-            first = 0;
-        }
+        // What has left goes away when it is half of all.
+        if (first * 2 >= items.Count) MoveUp();
         return item;
     }
 
+    /// 全部取り除く。
     public void Clear()
     {
-        items = [];
+        items.Clear();
         first = 0;
     }
 
-    // A list of its own, the first one first: the queue may change while one walks it.
+    /// 先頭から順に並べたもの。
+    /// 新しい `List` なので、回している間に列を変えてよい。
     public List<T> Items() => items.Skip(first);
 
     int Size() => items.Count - first;
+
+    void MoveUp()
+    {
+        var count = Size();
+        for (var i = 0; i < count; i++) items[i] = items[first + i];
+        while (items.Count > count) items.RemoveAt(items.Count - 1);
+        first = 0;
+    }
 }

@@ -1,7 +1,7 @@
 using System;
 namespace TinySystem;
 
-// tanf: C# version of runtime/math/tanf.c (derived from CORE-MATH, MIT. The copyright notice and
+// tanf: the C# of tanf.c (derived from CORE-MATH, MIT. The copyright notice and
 // license text are at the top of tanf.c)
 internal static partial class TcsMath
 {
@@ -54,16 +54,16 @@ internal static partial class TcsMath
         return z;
     }
 
-    static readonly double[] TanCn = [1.5707963267948966, -0.49720165641032027, 0.02683402276915988, -0.00017660096093977045];
-    static readonly double[] TanCd = [1.0, -1.1389954387488281, 0.1421268437745497, -0.0031314039049681057];
-    static readonly double[] TanSw = [0, 1];
+    static ReadOnlySpan<double> TanCn => [1.5707963267948966, -0.49720165641032027, 0.02683402276915988, -0.00017660096093977045];
+    static ReadOnlySpan<double> TanCd => [1.0, -1.1389954387488281, 0.1421268437745497, -0.0031314039049681057];
+    static ReadOnlySpan<double> TanSw => [0, 1];
 
     // Inputs that the rational approximation rounds incorrectly, and their correct values (rh + rl)
-    static readonly float[] TanArg =
+    static ReadOnlySpan<float> TanArg =>
         [1.0790827f, 2.2526088e+08f, 4.7430978e+14f, 4.512996e+15f, 9.3166134e+21f, 6.9559356e+25f, 1.2778496e+26f, 7.1710355e+30f];
-    static readonly float[] TanRh =
+    static ReadOnlySpan<float> TanRh =>
         [1.8670954f, 0.238287f, 0.34455025f, 1.7895327f, 0.6748017f, -3.9000707f, -0.88550705f, -1.8912677f];
-    static readonly float[] TanRl =
+    static ReadOnlySpan<float> TanRl =>
         [-3.409719e-16f, 4.358793e-18f, -3.268032e-17f, 2.1771658e-16f, 1.7449128e-16f, 8.1730744e-16f, -1.2783293e-16f, -2.478792e-16f];
 
     public static float Tan(float x)
