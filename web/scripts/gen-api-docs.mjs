@@ -59,6 +59,17 @@ md.renderer.rules.code_inline = (tokens, idx, options, env, self) => {
   return rendered;
 };
 
+// A link from one page of the manual to another goes to its section:
+// all of them are on one page of the site.
+const defaultLinkOpen =
+  md.renderer.rules.link_open ||
+  ((tokens, idx, options, env, self) => self.renderToken(tokens, idx, options));
+md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+  const page = tokens[idx].attrGet("href").match(/^(\d\d-[\w-]+)\.md$/);
+  if (page) tokens[idx].attrSet("href", `#g-${page[1]}`);
+  return defaultLinkOpen(tokens, idx, options, env, self);
+};
+
 // ---------------------------------------------------------------------------
 // 3) The API (already in the shape of ApiDocs in web/docs/main.ts).
 //    doc markdown to HTML
