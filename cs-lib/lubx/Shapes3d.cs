@@ -87,7 +87,7 @@ static class Shapes3d
     }
 
     /// 球。中心は原点で、半径は 1。
-    /// 上から下に stacks 段、まわりに slices 個に分ける。
+    /// 縦に stacks 個、まわりに slices 個に分ける。
     public static MeshData Sphere(int stacks, int slices)
     {
         var mesh = new MeshData { };
