@@ -4,6 +4,12 @@ if(APPLE)
   enable_language(OBJC)
 endif()
 
+# lub and the third-party libraries must agree on whether assert is compiled in, so there is always a build type.
+get_property(LUB_MULTI_CONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(NOT CMAKE_BUILD_TYPE AND NOT LUB_MULTI_CONFIG)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Release, RelWithDebInfo or Debug" FORCE)
+endif()
+
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 17)
