@@ -108,22 +108,33 @@ class CodePanels
 
     // ---- Drawing
 
-    // What the panel of window says below its text: the fields declared in its file whose changed initial value did not reach the running objects.
-    // The focused window also says which of them are declared nowhere, and what others have to tell (more)
+    // What the panel of window says below its text: what the last reload did to values that are declared in its file.
+    // The focused window also says what no window shows the declaration of, and what others have to tell (more)
     public static List<string> NoticesOf(Workspace w, Search search, Window window, List<string> more)
     {
         List<string> notices = [];
         foreach (var name in w.InitChanged)
-        {
-            var declared = search.Find(name);
-            if (declared is { } item ? item.Path != window.Code().Doc().Path() : window != w.FocusWindow)
-                continue;
-            notices.Add($"{(declared is { } at ? $"{at.Line + 1}: " : "")}{name} の初期値は動いている物に入りません (Shift+F5 で作り直すと入る)");
-        }
+            if (Told(w, window, search.Find(name), $"{name} の初期値は動いている物に入りません (Shift+F5 で作り直すと入る)") is { } line)
+                notices.Add(line);
+        foreach (var note in w.ReloadNotes)
+            if (Told(w, window, search.FindNoted(note), note) is { } line)
+                notices.Add(line);
         if (window == w.FocusWindow)
             foreach (var line in more)
                 notices.Add(line);
         return notices;
+    }
+
+    // text, which is about the declaration item, with its place, if window is the one to say it (null if not)
+    static string? Told(Workspace w, Window window, SearchItem? item, string text)
+    {
+        if (item is not { } at)
+            return window == w.FocusWindow ? text : null;
+        if (at.Path == window.Code().Doc().Path())
+            return $"{at.Line + 1}: {text}";
+        if (window != w.FocusWindow || w.Windows().Any(other => other.Code().Doc().Path() == at.Path))
+            return null;
+        return $"{w.Relative(at.Path)}:{at.Line + 1}: {text}";
     }
 
     // Draws the textures of the panels (outside the pass to the display)

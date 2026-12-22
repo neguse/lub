@@ -26,7 +26,7 @@ build-release-linux/lub edit /tmp/flappy/Flappy.csproj -- --active
 ```
 
 - Ctrl+S で保存すると、動いているゲームが新しいコードになる。外のエディタで保存しても同じである。
-- `--` より後ろは lider の引数。`--active` は、起動したときからコードの窓を出し、focus をコードに置く。無ければ F1 で出す。lider が受ける引数は `src/Core/Options.cs` の先頭、key は `src/Lider.cs` の先頭にある。
+- `--` より後ろは lider の引数。`--active` は、起動したときからコードの窓を出し、focus をコードに置く。無ければ F1 で出す。lider が受ける引数は `src/Core/Options.cs` の先頭、key の割り当ての既定は `src/Editor/Keymap.cs` の先頭にある。
 - lub のオプション (`--virtual`、`--state-dir` など) は `docs/manual/11-export-and-run.md` にある。
 
 lider もゲームと同じく、自分のディレクトリと、次の mount のほかは見ない (`docs/manual/09-io.md`)。どれも `--mount work=<dir>` のように、別の directory にできる。
@@ -38,6 +38,22 @@ lider もゲームと同じく、自分のディレクトリと、次の mount �
 | `dict/` | かな漢字変換の辞書 (`mozc.dict`)。lub の実行ファイルの directory の隣の `lider/data/` |
 
 font は lider の project の `data/` から読む。
+
+### 操作
+
+操作はどれも名前のある命令で、Ctrl+P で名前か説明から探して実行できる。
+key は命令に割り当てる。`keys:set` で替え、`keys:reset` で既定に戻す。
+いま何ができるかは、画面の右下に、指している物に合わせて出る。
+
+- F1 で focus をゲームとコードの間で移す。押した窓にも移る。key は focus のある窓に、mouse は指している窓に届く。
+- F5 でゲームを止め、続ける。止めている間は F6 で 1 frame 戻し、F7 で進める。Shift+F5 で最初から作り直す。
+- 止めている間は、ゲームの絵の上の物を押すと、それを描いたコードを開く。手前にコードがあれば、中ボタンで後ろの物を指す。
+- Alt+D で、保存した版と、保存していない本文の版を並べる。もう一度で戻る。入力は両方に届き、`game:copy-to-draft` は保存した版の状態を写す。
+- Ctrl+E で、エラーの行を順に回る。
+- Alt+L で配置を替える。配置は、どの screen にどの窓をどの規則で並べるかで、名前を付けて控えられる。始めからあるのは、ゲームの右にコードを並べるものと、ゲームの上にコードを重ねるものである。
+- Alt と矢印で隣の窓へ、Alt と数字でその番号の窓へ移る。Alt+Shift と矢印で窓を並べ替える。
+- 窓を右ドラッグすると掴んで並べ替え、その間の wheel で大きさを変える。窓の外の右ドラッグは、窓の列を動かす。
+- Alt を押している間、screen の輪郭と名札が出る。名札を右ドラッグすると screen が動き、その間の wheel で近づけ、遠ざける。
 
 ### lider を直す
 
@@ -97,6 +113,28 @@ XR (OpenXR) で動かすには `--backend openxr` を渡す。
 | `tests/` | runtime テスト。`tests/<name>/` は lider を動かす test、`tests/editor/` はエディタの core だけの test |
 | `samples/` | lider で開くゲームの例 |
 | `scripts/` | かな漢字変換の辞書を作る script |
+
+### `src/` の中
+
+`src/Lider.cs` を読むと、1 frame にすること、入力の行き先、命令ですることが、順に分かる。
+窓と、その見える所は `Stage` が持ち、ほかの部品は `Stage` を渡されて働く。
+部品は `Lider` を知らず、ほかの部品にしてほしいことは戻り値で返す。
+
+| 場所 | 中身 |
+|---|---|
+| `src/Stage.cs` | 窓の集まり (`Workspace`) と、窓の見える所と動き、光線が当たる窓 |
+| `src/GameWindows.cs`、`src/Picks.cs` | ゲームの絵の窓と、絵の中の mouse。絵を描いたコードを尋ねること |
+| `src/CodePanels.cs`、`src/Titles.cs`、`src/Edges.cs` | コードの窓の絵、窓の題、窓の縁 |
+| `src/InspectorPanel.cs` | 値と負荷の板 |
+| `src/ScreenTags.cs`、`src/Slide.cs`、`src/Hands.cs` | screen の名札、窓の列の横への動き、XR の手 |
+| `src/OnScreenKeyboard.cs`、`src/Palette.cs`、`src/HintPanel.cs` | 画面のキーボード、探す板と画像や音の板、右下の案内 |
+| `src/Effects.cs` | 保存、反映、エラー、打鍵に返す光と粒と音 |
+| `src/Arrangements.cs`、`src/SavedStates.cs`、`src/KeyFile.cs` | 名前を付けた配置と状態、利用者が替えた key |
+| `src/LiderCommand.cs` | lider の命令の名前と説明 |
+| `src/RecordingLog.cs` | 録画する道具に告げる、caret の位置と打鍵の行き先 |
+| `src/Core/` | 絵を描かない部分。ゲームの版 (`OpenGame`、`GameVersion`)、file と窓 (`Workspace`)、検索、配置の規則 |
+| `src/Editor/` | 本文の編集 (`Editor`)。key の割り当て、検索と置換、かな漢字変換 |
+| `src/View/` | 1 つの物の絵。視点 (`Eye`)、空間への描き方 (`Quad3d`)、窓の中身ごとの絵 |
 
 lub に入る lider の build と、かな漢字変換 (jamo) の link は、lub の `CMakeLists.txt` の `lub_editor`。
 

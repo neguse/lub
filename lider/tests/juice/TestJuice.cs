@@ -46,7 +46,7 @@ class TestJuice : IGame
         else if (stage == 2)
         {
             Test.Check(lider.LastCue() == Cues.Save, $"saving did not sound: {lider.LastCue()}");
-            w.Reloaded(false);
+            w.Reloaded(false, []);
         }
         else if (stage == 3)
         {
@@ -60,7 +60,7 @@ class TestJuice : IGame
             mark.Shake = 0;
             Ed.Put(lider.FocusFile(), "// b\n");
             Ed.SaveFile(lider.FocusFile());
-            w.Reloaded(false);
+            w.Reloaded(false, []);
         }
         else if (stage == 4)
         {
@@ -75,7 +75,7 @@ class TestJuice : IGame
             lider.ForgetLanding();
             Ed.Put(lider.FocusFile(), "// c\n");
             Ed.SaveFile(lider.FocusFile());
-            w.Reloaded(false);
+            w.Reloaded(false, []);
         }
         else if (stage == 6)
         {
@@ -94,7 +94,7 @@ class TestJuice : IGame
             lider.ForgetLanding();
             Ed.Put(lider.FocusFile(), "// d\n");
             Ed.SaveFile(lider.FocusFile());
-            w.Reloaded(false);
+            w.Reloaded(false, []);
         }
         else if (stage == 8)
         {
@@ -105,7 +105,7 @@ class TestJuice : IGame
             lider.ForgetLanding();
             Ed.Put(lider.FocusFile(), "// e\n");
             Ed.SaveFile(lider.FocusFile());
-            w.Reloaded(false);
+            w.Reloaded(false, []);
         }
         else
         {

@@ -189,7 +189,7 @@ public static class Files
     /// <summary>A game whose csproj declares keep (AppData) and work (WorkDir): it writes keep/note.txt and reads work/marker.txt.
     /// AppData is appdata/kinds in the state directory with --state-dir, else the user's data directory ($XDG_DATA_HOME/kinds, Linux);
     /// --mount gives keep a directory, and then lub makes nothing in the user's data directory; WorkDir is where lub starts;
-    /// a .tcsb reads the mounts from the .csproj of its name in its project; a Kind lub does not know ends lub before it starts.</summary>
+    /// a .tcsb reads the mounts from the .csproj of the same name beside it; a Kind lub does not know ends lub before it starts.</summary>
     /// <summary>A game that declares an AppData mount (keep/) and a WorkDir one (work/), in run.Temp/game, that writes keep/note.txt and prints work/marker.txt;
     /// the directory to start lub in, which has marker.txt; and an environment that keeps the user's data directories in run.Temp.</summary>
     private static (string Csproj, string Start, Dictionary<string, string?> Env) KindsGame(Run run)
@@ -272,9 +272,9 @@ public static class Files
             run.Check(File.ReadAllText(Path.Combine(exported, "appdata", "kinds", "note.txt")) == "kept", "the snapshot did not keep the mounts of the project");
         }
 
-        // The build in .lub/, started as a .tcsb: the mounts come from Kinds.csproj next to .lub/
-        var built = Path.Combine(Path.GetDirectoryName(csproj)!, ".lub", "Kinds.tcsb");
-        run.Check(File.Exists(built), built + " was not built");
+        // Started as a .tcsb: the mounts come from the .csproj of the same name beside it
+        var built = Path.ChangeExtension(csproj, ".tcsb");
+        await run.MustTcs(["vm", built, .. Prepare.Sources(run.Site, Path.GetDirectoryName(csproj)!)]);
         var again = Path.Combine(run.Temp, "again");
         await Start(run.Site.Lub, built, "--state-dir", again);
         run.Check(File.ReadAllText(Path.Combine(again, "appdata", "kinds", "note.txt")) == "kept", "a .tcsb did not read the mounts of its .csproj");

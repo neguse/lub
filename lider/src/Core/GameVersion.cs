@@ -95,6 +95,9 @@ class GameVersion
         var status = Status();
         var change = new Change { Started = status.Running && !Running, Restarted = status.Restarts != restarts };
         change.Reloaded = change.Restarted || status.Reloads != reloads;
+        // A game that started over kept nothing anyway
+        if (change.Reloaded && !change.Restarted)
+            change.Notes = status.ReloadNotes;
         if (!Same(status.BuildErrors, errors))
             change.Errors = status.BuildErrors;
         // The frames from before the start are another run
@@ -199,6 +202,8 @@ class Change
     // A reload was applied, or it started over
     public bool Reloaded = false;
     public bool Restarted = false;
+    // What the reload could not keep, a line for each (AppStatus.ReloadNotes)
+    public List<string> Notes = [];
     // The errors of the last build when they are others than before (null if they are not; empty when it passed)
     public List<BuildError>? Errors = null;
 }

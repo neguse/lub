@@ -31,6 +31,12 @@ static class Lambdas
         return new ReadLambda(function, inside, parameters, value);
     }
 
+    // A lambda that nobody can take. What is wrong in it is said all the same; nothing is known of what it is handed.
+    public static void ReadLost(BodyReader body, Waiting lambda)
+    {
+        _ = Read(body, lambda, lambda.Syntax.Parameters.Select(parameter => TypeTable.Unknown));
+    }
+
     // The function as a value of this type. `func` is the type without the ? that a parameter of the library may have.
     public static Expression Finish(BodyReader body, Place at, ReadLambda lambda, Callable func, TypeId type)
     {

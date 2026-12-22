@@ -29,12 +29,12 @@ class TypeChecks
 
     public bool HasWrong() => wrong > 0;
 
-    // The types that can not be, each where it is written first. `said` gets them.
+    // The types that can not be, wherever they are written. `said` gets them.
     public void AddErrors(List<Reading> readings, List<Error> errors, HashSet<TypeId> said)
     {
         foreach (var reading in readings)
             foreach (var mention in reading.Mentions ?? [])
-                if (WhyNot(mention.Type) is { } why && !said.Contains(mention.Type))
+                if (WhyNot(mention.Type) is { } why)
                 {
                     said.Add(mention.Type);
                     errors.Add(new Error(reading.Placed(mention.At), why));

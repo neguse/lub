@@ -1,5 +1,7 @@
-// When the initial value of a field is changed and saved, the field is noted (Workspace.InitChanged), and "Shift+F5 で作り直すと入る" appears at the bottom edge of the window that declares that field.
-// It disappears when the next reload is applied.
+// What a reload did to values appears at the bottom edge of the window that shows their declaration.
+//   - The changed initial value of a field, which the objects do not take: "Shift+F5 で作り直すと入る"
+//   - The values that the game could not keep, in the words of lub (AppStatus.ReloadNotes). While no window shows the declaration, the focused one tells them, with the file
+// They disappear when the next reload is applied.
 // The window rewrites and saves game/Target.cs (part of the game build lider opens), so this goes through lub's watch and tcs.
 // The rewrite happens after the game starts running.
 using Lub;
@@ -18,6 +20,9 @@ class TestReloadNotes : IGame
     public void Init()
     {
         lider.Init(320, 180);
+        // A long one takes several rows
+        Test.Check(Cells.Wrap("Game.score: it has another type", 14).Join("|") == "Game.score: |it has |another type", $"wrapped as {Cells.Wrap("Game.score: it has another type", 14).Join("|")}");
+        Test.Check(Cells.Wrap("初期値は入りません", 8).Join("|") == "初期値は|入りませ|ん", $"wrapped as {Cells.Wrap("初期値は入りません", 8).Join("|")}");
     }
 
     public void Frame(float dt)
@@ -55,21 +60,45 @@ class TestReloadNotes : IGame
         {
             if (w.InitChanged.Count == 0)
                 return;
-            var notices = lider.InitNotices(lider.FocusWindow());
+            var notices = lider.NoticesOf(lider.FocusWindow());
             Test.Check(w.InitChanged.Count == 1 && w.InitChanged[0] == "ReloadNotesTarget.Hp", $"got the notes {w.InitChanged.Join(", ")}");
             Test.Check(notices.Count == 1 && notices[0].StartsWith("4: ReloadNotesTarget.Hp ") && notices[0].Contains("Shift+F5"), $"the window shows {notices.Join(", ")}");
             if (Test.Failed)
                 return;
-            reloads = lider.Reloads();
-            Replace("Hp * 2", "2", "3");
-            stage = 2;
-            waited = 0;
+            Save("Hp * 2", "2", "3");
             return;
         }
         if (lider.Reloads() == reloads)
             return;
-        Test.Check(w.InitChanged.Count == 0, "the note stayed after the next reload");
-        Test.Pass();
+        var shown = lider.NoticesOf(lider.FocusWindow());
+        if (stage == 2)
+        {
+            Test.Check(w.InitChanged.Count == 0 && shown.Count == 0, $"the note stayed after the next reload: {shown.Join(", ")}");
+            Save("Best = 7", "7", "9");
+        }
+        else if (stage == 3)
+        {
+            Test.Check(shown.Count == 1 && shown[0].StartsWith("5: ReloadNotesTarget.Best: ") && shown[0].Contains("initial value"), $"a static with another initial value: the window shows {shown.Join(", ")}");
+            Save("public int Size", "int", "long");
+        }
+        else if (stage == 4)
+        {
+            Test.Check(shown.Count == 1 && shown[0].StartsWith("6: ") && shown[0].Contains("ReloadNotesTarget.Size has another type"), $"a field with another type: the window shows {shown.Join(", ")}");
+            w.FocusOn(Options.TestFile.Replace("Target.cs", "Game.cs"));
+            var elsewhere = lider.NoticesOf(lider.FocusWindow());
+            Test.Check(elsewhere.Count == 1 && elsewhere[0].Contains("Target.cs:6: "), $"a field of a file that no window shows: the window shows {elsewhere.Join(", ")}");
+            stage++;
+            Test.Pass();
+        }
+    }
+
+    // Changes the file, and goes on when the game took it in
+    void Save(string line, string from, string to)
+    {
+        reloads = lider.Reloads();
+        Replace(line, from, to);
+        stage++;
+        waited = 0;
     }
 
     // Types to in the place of from in line, and saves
