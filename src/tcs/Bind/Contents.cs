@@ -98,7 +98,7 @@ class Contents
             case Variable x: return $"{x.Name} can be a type that can not be compared";
             case Declared: break;
         }
-        if (ContainerOf(type) != ContainerKind.None) return $"a {Table.Show(type)} can not be compared";
+        if (ContainerOf(type) != ContainerKind.None) return $"{Table.A(type)} can not be compared";
         List<TypeId> now = [.. before, type];
         foreach (var part in PartsOf(type) ?? CasesOf(type) ?? [])
             if (NoKey(part, now) is { } why) return why;

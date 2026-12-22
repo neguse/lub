@@ -1,50 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- lub game template. For lub it is the entry specification (basename = entry class,
-       input = *.cs under this directory), and for dotnet it is the project for .NET
-       execution. LubRoot is the lub checkout or the extracted release kit (update it if you copy this out with cp -r). -->
+  <!-- To lub this file says where the game is and what its class is called: lub Game.csproj
+       dotnet builds the game with it for .NET, and an IDE checks and completes its C#.
+       LubRoot is the checkout of lub or the extracted release kit. Change it when you copy this directory elsewhere. -->
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <TargetFramework>net11.0</TargetFramework>
-    <LangVersion>15</LangVersion>
-    <Nullable>enable</Nullable>
-    <RootNamespace></RootNamespace>
     <LubRoot Condition="'$(LubRoot)' == ''">$(MSBuildThisFileDirectory)../../../../..</LubRoot>
-    <!-- The release kit has the prebuilt assemblies in dotnet/ instead of the lub projects -->
-    <LubKit Condition="'$(LubKit)' == '' and !Exists('$(LubRoot)/dotnet/Lub/Lub.csproj')">true</LubKit>
-    <!-- Location of the shared library: bin/ of the release kit, or the lub release build of the checkout -->
-    <LubNativeDir Condition="'$(LubNativeDir)' == '' and '$(LubKit)' == 'true'">$(LubRoot)/bin</LubNativeDir>
-    <LubNativeDir Condition="'$(LubNativeDir)' == ''">$(LubRoot)/build-release-linux</LubNativeDir>
-    <DefaultItemExcludes>$(DefaultItemExcludes);.lub/**</DefaultItemExcludes>
-    <NoWarn>$(NoWarn);CS8981</NoWarn>
   </PropertyGroup>
-
-  <ItemGroup>
-    <!-- The implementation sources of cs-lib (lub.Math, lubx) are included in compile, as in the tcs VM player -->
-    <Compile Include="$(LubRoot)/cs-lib/lubx/**/*.cs" Link="lubx/%(RecursiveDir)%(Filename)%(Extension)" />
-    <Compile Include="$(LubRoot)/cs-lib/lub/**/*.cs" Link="lub/%(RecursiveDir)%(Filename)%(Extension)" />
-    <!-- Passes the lub API declarations as tcs refs to the TinyC# analyzer (the same compiler as tcs check) -->
-    <AdditionalFiles Include="$(LubRoot)/cs-lib/lub_stub.cs" TinyCsRef="true" />
-    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="TinyCsRef" />
-    <!-- Records the directory of the shared library in the runtime config. The host loads it from there, where it is (dotnet/Lub/LubRuntime.cs) -->
-    <RuntimeHostConfigurationOption Include="Lub.NativeDir"
-                                    Value="$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(LubNativeDir)'))" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(LubKit)' != 'true'">
-    <ProjectReference Include="$(LubRoot)/dotnet/Lub/Lub.csproj" />
-    <ProjectReference Include="$(LubRoot)/src/tcs-system/tcs-system.csproj" />
-    <ProjectReference Include="$(LubRoot)/src/tcs-analyzers/tcs-analyzers.csproj"
-                      OutputItemType="Analyzer"
-                      ReferenceOutputAssembly="false"
-                      PrivateAssets="all" />
-  </ItemGroup>
-  <!-- The same three, built in advance for the release kit (scripts/build-dotnet-lib.sh) -->
-  <ItemGroup Condition="'$(LubKit)' == 'true'">
-    <Reference Include="Lub" HintPath="$(LubRoot)/dotnet/Lub.dll" />
-    <Reference Include="tcs-system" HintPath="$(LubRoot)/dotnet/tcs-system.dll" />
-    <Analyzer Include="$(LubRoot)/dotnet/tcs-analyzers.dll" />
-  </ItemGroup>
-  <!-- Maps Math / MathF to TinySystem.Math so that, even in .NET execution, the Math transcendental functions
-       give bit-identical results to tcs VM / tcs2c -->
-  <Import Project="$(LubRoot)/src/tcs-system/tcs-system.props" Condition="'$(LubKit)' != 'true'" />
-  <Import Project="$(LubRoot)/dotnet/tcs-system/tcs-system.props" Condition="'$(LubKit)' == 'true'" />
+  <Import Project="$(LubRoot)/dotnet/Lub/Game.props" />
 </Project>

@@ -51,7 +51,7 @@ static class Lookup
         return read == TypeTable.Unknown ? Operands.Fail(syntax.At) : new TypeOwner(read);
     }
 
-    static bool IsVariable(BodyReader body, string name) => body.Where().Variables.Any(variable => body.Show(variable) == name);
+    public static bool IsVariable(BodyReader body, string name) => body.Where().Variables.Any(variable => body.Show(variable) == name);
 
     static TypeId TypeOf(Operand operand) => operand.Form is Typed typed ? typed.Type : TypeTable.Unknown;
 
@@ -164,7 +164,7 @@ static class Lookup
                 : body.Fail(name.At, tuple.Names[0] == "" ? "the parts of this tuple have no names; write var (a, b) = ..." : $"{body.Show(owner.Type)} has no part {name.Text}");
         if (name.Text == "Count" && contents.ContainerOf(owner.Type) != ContainerKind.None) return ReadCount(body, at, owner, name);
         if (contents.MembersOf(owner.Type) is not { } members || table.Of(owner.Type) is not Declared declared)
-            return body.Fail(name.At, $"a {body.Show(owner.Type)} has no {name.Text}{HintFor(owner.Type, name.Text)}");
+            return body.Fail(name.At, $"{body.A(owner.Type)} has no {name.Text}{HintFor(owner.Type, name.Text)}");
         if (members.ByName.GetOrNull(name.Text) is not { } member) return body.Fail(name.At, $"{body.Show(owner.Type)} has no {name.Text}");
         switch (member)
         {

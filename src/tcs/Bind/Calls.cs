@@ -57,7 +57,7 @@ static class Calls
     {
         var type = Types.Of(func);
         if (body.Table().InMaybe(type) is { } inside && body.Table().Of(inside) is Callable) return Wrong(body, at, Lookup.WhyMaybe(body, inside), arguments);
-        if (body.Table().Of(type) is not Callable callable) return type == TypeTable.Unknown ? Lost(body, at, arguments) : Wrong(body, at, $"{name} is a {body.Show(type)}, not a method", arguments);
+        if (body.Table().Of(type) is not Callable callable) return type == TypeTable.Unknown ? Lost(body, at, arguments) : Wrong(body, at, $"{name} is {body.A(type)}, not a method", arguments);
         var given = Arguments.Read(body, arguments);
         if (given.FirstOrNull(argument => argument.Name != null) is { } named) return body.Fail(named.At, "the arguments of a Func have no names");
         if (Arguments.Arrange(body, at, name, "argument", callable.Parameters.Select(parameter => new Slot("", parameter, null)), given) is not { } arranged) return Operands.Fail(at);
@@ -221,7 +221,7 @@ static class Calls
             var given = written.Select(syntax => body.Reader.Read(syntax, TypeUse.Argument));
             if (written.Count != method.OwnVariables)
             {
-                body.Wrong(callee.At, $"{callee.Name} takes {TypeReader.Counted(method.OwnVariables, "type")}, not {written.Count}");
+                body.Wrong(callee.At, $"{callee.Name} takes {Words.Counted(method.OwnVariables, "type")}, not {written.Count}");
                 return null;
             }
             types = [.. callee.OfType, .. given];
@@ -265,7 +265,7 @@ static class Calls
     static string Describe(BodyReader body, CallArgument argument)
     {
         if (argument.Value is { } value && value.Form is Typed typed) return body.Show(typed.Type);
-        return argument.Read is { } read && read.Value.Form is Typed given ? $"a lambda that gives a {body.Show(given.Type)}" : "this";
+        return argument.Read is { } read && read.Value.Form is Typed given ? $"a lambda that gives {body.A(given.Type)}" : "this";
     }
 
     static Expression Convert(BodyReader body, CallArgument argument, TypeId type)
@@ -274,14 +274,10 @@ static class Calls
         if (argument.Lambda is not { } lambda || type == TypeTable.Unknown) return Writer.Broken;
         if (Inference.FuncIn(body.Table(), type) is not { } func)
         {
-            body.Wrong(argument.At, $"a {body.Show(type)} stands here, not a lambda");
+            body.Wrong(argument.At, $"{body.A(type)} stands here, not a lambda");
             return Writer.Broken;
         }
-        if (func.Parameters.Count != lambda.Syntax.Parameters.Count)
-        {
-            body.Wrong(argument.At, $"this lambda is handed {TypeReader.Counted(func.Parameters.Count, "value")}, not {lambda.Syntax.Parameters.Count}");
-            return Writer.Broken;
-        }
+        if (!Lambdas.TakesAll(body, lambda.Syntax, func)) return Writer.Broken;
         return Lambdas.Finish(body, argument.At, argument.Read ?? Lambdas.Read(body, lambda, func.Parameters), func, type);
     }
 

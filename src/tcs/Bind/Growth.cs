@@ -17,12 +17,13 @@ class Growth
     List<List<int>> edges = [];
     List<GrowingEdge> growing = [];
 
-    public static void Ask(Declarations declarations, Pieces pieces, List<Error> errors)
+    // Whether it ends. What does not is an error.
+    public static bool Ask(Declarations declarations, Pieces pieces, List<Error> errors)
     {
         var growth = new Growth { Declarations = declarations, Pieces = pieces, Errors = errors };
         growth.AddNodes();
         growth.AddEdges();
-        growth.Report();
+        return growth.Report();
     }
 
     void AddNodes()
@@ -125,12 +126,18 @@ class Growth
         }
     }
 
-    void Report()
+    bool Report()
     {
-        if (growing.Count == 0) return;
+        if (growing.Count == 0) return true;
         var components = Components.Find(edges);
+        var isFinite = true;
         foreach (var edge in growing)
-            if (components[edge.From] == components[edge.To]) Errors.Add(new Error(edge.At, "this leads back here with ever larger types, without an end"));
+            if (components[edge.From] == components[edge.To])
+            {
+                isFinite = false;
+                Errors.Add(new Error(edge.At, "this leads back here with ever larger types, without an end"));
+            }
+        return isFinite;
     }
 }
 

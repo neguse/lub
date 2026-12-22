@@ -1,15 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- To lub this file says where the game is and what its class is called: lub Flappy.csproj
+       dotnet builds the game with it for .NET, and an IDE checks and completes its C#.
+       LubRoot is the checkout of lub or the extracted release kit. Change it when you copy this directory elsewhere. -->
   <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
-    <LangVersion>15</LangVersion>
-    <Nullable>enable</Nullable>
-    <OutputType>Library</OutputType>
     <LubRoot Condition="'$(LubRoot)' == ''">$(MSBuildThisFileDirectory)../../..</LubRoot>
-    <DefaultItemExcludes>$(DefaultItemExcludes);.lub/**</DefaultItemExcludes>
   </PropertyGroup>
-  <ItemGroup>
-    <Compile Include="$(LubRoot)/cs-lib/lub_stub.cs" Link="lub_stub.cs" />
-    <Compile Include="$(LubRoot)/cs-lib/lubx/**/*.cs" Link="lubx/%(RecursiveDir)%(Filename)%(Extension)" />
-    <Compile Include="$(LubRoot)/cs-lib/lub/**/*.cs" Link="lub/%(RecursiveDir)%(Filename)%(Extension)" />
-  </ItemGroup>
+  <Import Project="$(LubRoot)/dotnet/Lub/Game.props" />
 </Project>

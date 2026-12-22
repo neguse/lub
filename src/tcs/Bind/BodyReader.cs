@@ -33,10 +33,11 @@ class BodyReader
     public List<int> Kept = [];
     public List<int> Keeps = [];
 
-    public static BodyReader Start(Declarations declarations, Site site, Purpose purpose, TypeId result)
+    // `name` is where the name of the piece stands.
+    public static BodyReader Start(Declarations declarations, Site site, Place name, Purpose purpose, TypeId result)
     {
         var types = TypeTable.Over(declarations.Table);
-        var to = new Written { Table = types, Readings = declarations.KeepsReadings ? [] : null };
+        var to = new Written { Home = new Home(name.File, name.Start), Table = types, Readings = declarations.KeepsReadings ? [] : null };
         var body = new BodyReader
         {
             Declarations = declarations,
@@ -64,6 +65,7 @@ class BodyReader
 
     public TypeTable Table() => To.Table;
     public string Show(TypeId type) => To.Table.Show(type);
+    public string A(TypeId type) => To.Table.A(type);
     public Site Where() => Reader.Site;
 
     public void Wrong(Place at, string text) => To.Errors.Add(new Error(at, text));
@@ -82,7 +84,7 @@ class BodyReader
         var local = Add(name.Text, type, rule);
         if (name.Text == "_" || name.Text == "") return local;
         if (Scopes.Declare(name.Text, local) is { } why) Wrong(name.At, why);
-        else if (Where().Variables.Any(variable => Show(variable) == name.Text)) Wrong(name.At, $"{name.Text} is one of the types to fill in");
+        else if (Where().Variables.Any(variable => Show(variable) == name.Text)) Wrong(name.At, $"{name.Text} is a type parameter");
         return local;
     }
 
@@ -110,12 +112,18 @@ class BodyReader
     // The local of this name, here or around a lambda. There it becomes one that the lambda keeps.
     public int? FindLocal(string name, Place at)
     {
-        if (Scopes.Find(name) is { } own)
+        if (FindOwn(name, at) is { } own)
         {
             if (Rules[own].IsPattern && !Flow.IsSet(Set, own)) Wrong(at, $"{name} has no value here; it has one only where its pattern fits");
             return own;
         }
         return Around is { } around && around.FindLocal(name, at) is { } outer ? Keep(outer) : null;
+    }
+
+    public int? FindOwn(string name, Place at)
+    {
+        if (Scopes.IsElsewhere(name)) Wrong(at, $"{name} belongs to another section of this switch; declare it in front of the switch, or give this one another name");
+        return Scopes.Find(name);
     }
 
     public bool HasLocal(string name) => Scopes.Find(name) != null || Around is { } around && around.HasLocal(name);

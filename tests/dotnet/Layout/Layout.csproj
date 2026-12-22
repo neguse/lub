@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Prints C that compiles only when every struct lies in memory on .NET as it does in C:
+       dotnet run ‐‐project tests/dotnet/Layout > layout.c && cc -std=gnu11 -fsyntax-only -Iinclude layout.c (‐‐ is two ASCII hyphens) -->
+  <Import Project="$(LubRoot)/dotnet/Lub/Game.props" />
+  <ItemGroup>
+    <Compile Remove="$(LubRoot)/dotnet/Lub/Main.cs;$(LubRoot)/cs-lib/lubx/*.cs" />
+    <Compile Include="$(LubRoot)/cs-lib/lubx/*.ref.cs" Visible="false" />
+  </ItemGroup>
+</Project>

@@ -871,6 +871,8 @@ bool tcs_vm_go_on(TcsHeap *heap, TcsStep step) {
 // ---- Who called whom
 
 TcsPlace vm_place(const Module *module, const Spot *spot) {
+  if (spot->file < 0)
+    return (TcsPlace){.path = ""};
   const File *file = &module->files[spot->file];
   int32_t low = 0, high = file->line_count;
   while (high - low > 1) {

@@ -4,16 +4,17 @@ namespace TinySystem;
 // 0 ends the chain, and -1 marks an entry that was removed and is in no chain.
 internal record struct Link(int Hash, int Next);
 
-// What has to be put in order when a reload has changed what it holds. Planner asks for it by this name.
-internal interface IRenewed
+// A class that keeps its keys by their hash. A hot reload calls it once everything has been moved into the new types, when the hash of a key can
+// be another one now. The result says how many keys had to go, because another one has become the same.
+internal interface IRehash
 {
-    void Renew();
+    int Rehash();
 }
 
 /// キーから値を引く。
 /// 並びは、キーを最初に足した順である。
 /// ほかのキーを取り除いても、残りの順は変わらない。
-partial class Dictionary<K, V> : IRenewed
+partial class Dictionary<K, V> : IRehash
 {
     // By the low bits of the hash, the number + 1 of the first entry. Always a power of two, and never fewer than the entries.
     List<int> heads = [0, 0, 0, 0];
@@ -70,21 +71,6 @@ partial class Dictionary<K, V> : IRenewed
         return pairs;
     }
 
-    // Sets every key again. Two keys that have become the same one leave one entry.
-    public void Renew()
-    {
-        var oldLinks = links;
-        var oldKeys = keys;
-        var oldValues = values;
-        heads = [0, 0, 0, 0];
-        links = [];
-        keys = [];
-        values = [];
-        removed = 0;
-        for (var i = 0; i < oldLinks.Count; i++)
-            if (oldLinks[i].Next >= 0) Set(oldKeys[i], oldValues[i]);
-    }
-
     internal List<K> AllKeys()
     {
         List<K> all = [];
@@ -124,6 +110,25 @@ partial class Dictionary<K, V> : IRenewed
     }
 
     int Size() => links.Count - removed;
+
+    // Of two keys that have become the same, the one that was added first stays.
+    public int Rehash()
+    {
+        var (oldLinks, oldKeys, oldValues) = (links, keys, values);
+        heads = [0, 0, 0, 0];
+        links = [];
+        keys = [];
+        values = [];
+        removed = 0;
+        var gone = 0;
+        for (var i = 0; i < oldLinks.Count; i++)
+        {
+            if (oldLinks[i].Next < 0) continue;
+            if (ContainsKey(oldKeys[i])) gone++;
+            else Set(oldKeys[i], oldValues[i]);
+        }
+        return gone;
+    }
 
     int Search(K key, int hash)
     {

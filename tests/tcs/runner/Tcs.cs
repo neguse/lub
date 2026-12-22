@@ -38,7 +38,7 @@ sealed class Tcs(IEnumerable<SourceText> library)
     public IReadOnlyList<Mistake> Check(TinySystem.List<Parsed> files)
     {
         var mistakes = new List<Mistake>();
-        switch (Binder.Bind(files))
+        switch (new Binder { }.Bind(files))
         {
             case Refused refused:
                 foreach (var error in refused.Errors)

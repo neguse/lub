@@ -51,9 +51,11 @@ static class Arguments
             }
             else places.Add(places.Count);
         }
-        if (arguments.Count > slots.Count || places.Any(place => place >= slots.Count))
+        // What a Func takes has no names.
+        var isNameless = slots.Any(slot => slot.Name == "");
+        if (arguments.Count > slots.Count || places.Any(place => place >= slots.Count) || isNameless && arguments.Count < slots.Count)
         {
-            body.Wrong(at, $"{of} takes {TypeReader.Counted(slots.Count, what)}, not {arguments.Count}");
+            body.Wrong(at, $"{of} takes {Words.Counted(slots.Count, what)}, not {arguments.Count}");
             return null;
         }
         for (var i = 0; i < slots.Count; i++)

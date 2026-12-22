@@ -1,14 +1,23 @@
+using Shapes;
+
 namespace Reload;
 
-// What becomes of the state of a running game when new code is put under it. Planner makes it from the old Module and the new one alone; the
-// VM carries it out and decides nothing. What depends on the state stands here as an entry that the VM meets or does not meet.
-// A number counts in the new module, unless its entry says that it counts in the old one.
+// What becomes of the state of a running game when new code is put under it. Planner makes it from the Module that the VM has and the new one
+// alone; the VM carries it out and decides nothing. What depends on the state stands here as an entry that the VM meets or does not meet.
+//
+// Only what changes is named. Everything else stays as it is, and what it holds goes by the plan of its own type. What is one object or one list
+// before is one after. A number is the same before and after.
 class Plan
 {
-    public required List<StaticPlan> Statics; // for each static of the new module
-    public required List<TypePlan> Types;     // for each type of the old module: where a value of it goes
-    public required List<string> Notes;       // what the writer is told in any case
+    // The statics that get their initial value, the new ones among them, in this order. The others keep what they hold.
+    public required List<int> Again;
+    public required List<TypePlan> Types;
+    public required List<Rehash> Rehashes;
+    public required List<string> Notes; // what the writer is told in any case
 }
+
+record struct TypePlan(TypeId Type, Change Change);
+union Change(Lost, Gone, EnumPlan, ValuePlan, UnionPlan, ClassPlan, InterfacePlan);
 
 // The state can not go on under the new code. Where the VM meets one, it moves nothing at all: the old state stays as it was, the game
 // starts again, and the writer is told why.
@@ -19,32 +28,23 @@ record struct Lost(string Why);
 // whoever holds them. A required field has nothing to go on with, so there it is as if it was Lost. The writer is told the place and why.
 record struct Gone(string Why);
 
-union StaticPlan(Keep, Again);
-record struct Keep(int Old); // what this static of the old module holds, by the plan of its type
-record struct Again(); // what its Initial gives
-
-// A value that holds others hands each of them to the plan of the type it has in the old module. What is one object or one list before is one
-// after.
-union TypePlan(Lost, Gone, AsItIs, EnumPlan, ValuePlan, MaybePlan, UnionPlan, ListPlan, ClassPlan, ByItsClass);
-record struct AsItIs(); // a number, a bool, a string, nothing
-record struct EnumPlan(int Type, List<NamePlan> Names); // for each name of the old enum, in its order
-record struct ValuePlan(int Type, List<PartPlan> Parts); // for each part of the new value
-record struct MaybePlan(int Type); // what is there goes as its own type says
-record struct UnionPlan(int Type, List<CasePlan> Cases); // for each case of the old union; the content goes as that case's type says
-record struct ListPlan(int Type); // its items, each as the type of the items says
-// An object of the class Type, made by its Maker; then for each of its fields. Renew is the function that puts its insides in order when what they
-// go by, the hash of a key, may be another one now. It is called with the object when everything has moved.
-record struct ClassPlan(int Type, List<FieldPlan> Fields, int? Renew);
-record struct ByItsClass(int Type, List<Refusal> Refusals); // an interface: the object goes as its own class says, unless that is refused
+record struct EnumPlan(List<NamePlan> Names); // for each name of the old enum, in its order
+record struct ValuePlan(List<PartPlan> Parts); // for each part of the new value
+record struct UnionPlan(List<CasePlan> Cases); // for each case of the old union; the content goes as that case's type says
+record struct ClassPlan(List<int> AsMade); // these fields get the initial value, which the Maker sets; the others keep what they hold
+record struct InterfacePlan(List<Refusal> Refusals); // the classes whose objects can not stand here any more
 
 union NamePlan(To, Instead);
 union CasePlan(To, Gone);
 record struct To(int Number); // the number of the new enum's name, or the new union's case
 record struct Instead(int Number, string Why); // the name is gone, and the value becomes this one. The writer is told the place and why
-record struct Refusal(int Class, string Why); // objects of this class of the old module do not have the interface any more: Lost
+record struct Refusal(TypeId Class, string Why); // Lost
 
 union PartPlan(From, Fill, Lost);
-union FieldPlan(From, AsMade, Lost);
-record struct From(int Old); // what this part or field of the old type holds, by the plan of its type
+record struct From(int Old); // what this part of the old type holds
 record struct Fill(int Function); // what this function gives: the value that the writer put behind the `=` of the part
-record struct AsMade(); // the initial value, which the Maker has set
+
+// The objects of this class keep their keys in an order that comes from the hash, and the hash of a key can be another one now. The function takes
+// the object once everything has been moved, puts it in order and gives how many keys had to go because another one has become the same. A class
+// of the library asks for this with the interface IRehash.
+record struct Rehash(TypeId Class, int Function);

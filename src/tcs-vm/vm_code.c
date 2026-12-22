@@ -2350,22 +2350,18 @@ static void emit(Writer *w) {
 // ---- A function
 
 static int32_t read_spot(Writer *w, Reader *places) {
-  Spot spot = {.function = w->number, .caller = -1};
-  spot.file = read_int(places);
-  spot.start = read_int(places);
-  spot.end = read_int(places);
+  int32_t start = w->routine->start;
+  Spot spot = {.file = w->routine->file, .function = w->number, .caller = -1};
+  spot.start = start + read_int(places);
+  spot.end = start + read_int(places);
   return add_spot(w, &spot);
 }
 
 // ---- What a function that is watched does besides
 
 static bool is_watched(const Writer *w, int32_t number) {
-  const Routine *routine = &w->module->routines[number];
-  if (routine->instruction_count == 0)
-    return false;
-  Reader places = *w->reader;
-  places.at = routine->places;
-  return w->watch->is_watched[read_int(&places)];
+  int32_t file = w->module->routines[number].file;
+  return file >= 0 && w->watch->is_watched[file];
 }
 
 // Where a loop begins again, its statement is there again.

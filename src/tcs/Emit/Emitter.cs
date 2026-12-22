@@ -3,16 +3,19 @@ using Il;
 
 namespace Emit;
 
-// Il.Program to Code.Module. What becomes of a function follows from its IL and from the types it names, and from nothing else.
 static class Emitter
 {
-    public static Module Emit(Program program) => new Module
+    public static Routine Emit(Function function) => RegisterPlanner.Plan(FunctionEmitter.Emit(function));
+
+    // The program with these routines in the places of its functions.
+    public static Module Join(Program program, List<Routine> routines) => new Module
     {
         Files = program.Files,
         Types = program.Types,
         Statics = program.Statics,
         StaticOrder = program.StaticOrder,
-        Functions = program.Functions.Select(function => RegisterPlanner.Plan(FunctionEmitter.Emit(function, program.Types))),
+        Functions = routines,
+        Homes = program.Homes,
         Externals = program.Externals,
         Games = program.Games,
         Main = program.Main,

@@ -12,9 +12,10 @@ namespace Bind;
 //   Declarations   what each type holds, what each method takes and gives, and the consts
 //   Pieces         every body, read once and alone, with its T's in their places
 //   Gatherer       what the program needs of the pieces, with a number for everything
-static class Binder
+class Binder
 {
-    public static Bound Bind(List<Parsed> files)
+    // The place of a file in the list is its number.
+    public Bound Bind(List<Parsed> files)
     {
         List<Error> errors = [];
         foreach (var file in files)
@@ -31,15 +32,18 @@ static class Binder
         var games = Entries.FindGames(declarations, errors);
         var pieces = Pieces.Read(declarations);
         foreach (var error in declarations.ConstErrors) errors.Add(error);
+        var isDeclared = errors.Count == 0;
         foreach (var piece in pieces.All())
             foreach (var error in piece.Errors) errors.Add(error);
-        if (errors.Count > 0) return Refuse(errors);
+        // Without right declarations nothing can be filled in. A wrong body is only left out.
+        if (!isDeclared) return Refuse(errors);
 
-        Growth.Ask(declarations, pieces, errors);
+        var isFinite = Growth.Ask(declarations, pieces, errors);
         var gatherer = Gatherer.Start(declarations, pieces, errors);
         AskMentions(gatherer, declarations.Table, mentions);
         foreach (var piece in pieces.All()) AskMentions(gatherer, piece.Table, piece.Mentions);
-        if (errors.Count > 0) return Refuse(errors);
+        // What fills in larger and larger types would never end.
+        if (!isFinite) return Refuse(errors);
 
         return Gather(gatherer, files, main, games);
     }
@@ -48,7 +52,7 @@ static class Binder
     static void AskMentions(Gatherer gatherer, TypeTable table, List<Mention> mentions)
     {
         foreach (var mention in mentions)
-            if (!table.IsOpen(mention.Type)) gatherer.AskType(gatherer.Table.Rebuild(table, mention.Type, []), mention.At);
+            if (mention.Type != TypeTable.Unknown && !table.IsOpen(mention.Type)) gatherer.AskType(gatherer.Table.Rebuild(table, mention.Type, []), mention.At);
     }
 
     static Bound Gather(Gatherer gatherer, List<Parsed> files, MethodNumber? main, List<TypeNumber> games)
@@ -73,16 +77,20 @@ static class Binder
         {
             Files = files.Select(file => file.File),
             Types = gatherer.Types,
-            Statics = gatherer.Statics,
+            Statics = gatherer.Statics.Select(one => Finished(one, "")),
             StaticOrder = order,
             Functions = gatherer.Functions,
+            Homes = gatherer.Homes,
             Externals = gatherer.Externals,
             Games = entries,
             Main = first,
         };
-        for (var i = 0; i < program.Statics.Count; i++) program.Statics[i] = program.Statics[i] with { Written = IlText.Initial(program, i) };
+        for (var i = 0; i < program.Statics.Count; i++) program.Statics[i] = Finished(gatherer.Statics[i], IlText.Initial(program, i));
         return program;
     }
+
+    static Static Finished(DraftStatic one, string written) =>
+        new Static { Name = one.Name, Type = one.Type, IsReadonly = one.IsReadonly, Initial = one.Initial, Written = written, Reads = one.Reads };
 
     static bool IsLibrary(Declarations declarations, TypeNumber type) => declarations.Names.Types[type.Number].IsLibrary;
 

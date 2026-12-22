@@ -1,0 +1,224 @@
+//---- a class with a class or a value in front of its { }
+class Bat { }
+class Big : Bat { } //! interface
+record struct Cell(int X, int Y);
+class Room : Cell { } //! interface
+//---- one interface twice
+interface IActor { void Act(); }
+class Bat : IActor, IActor { public void Act() { } } //! twice
+//---- the methods that an interface asks for
+interface IActor
+{
+    void Act();
+    int Count(int by);
+}
+class A : IActor { public void Act() { } } //! Count
+class B : IActor { public void Act() { } int Count(int by) => by; } //! public
+class C : IActor { public void Act() { } public static int Count(int by) => by; } //! static
+class D : IActor { public void Act() { } public long Count(int by) => by; } //! Count
+class E : IActor { public void Act() { } public int Count(long by) => 3; } //! Count
+class F : IActor { public void Act() { } public int Count() => 3; } //! Count
+class G : IActor { public void Act() { } public int Count = 3; } //! Count
+class H : IActor { public void Act() { } public int Count<T>(int by) => 3; } //! Count
+//---- the names in a tuple that an interface asks for
+interface IRange { (int Low, int High) Range(); }
+class A : IRange { public (int Low, int High) Range() => (1, 2); }
+class B : IRange { public (int From, int To) Range() => (1, 2); } //! Range
+//---- the types of an interface with types to fill in
+interface IBox<T> { T Get(); }
+class A : IBox<int> { public string Get() => ""; } //! Get
+//---- two interfaces that ask for different things under one name
+interface IOne { int Get(); }
+interface ITwo { string Get(); }
+class A : IOne, ITwo { public int Get() => 3; } //! Get
+//---- a static class with what belongs to objects
+static class B { int size = 3; } //! static
+static class C { int Size() => 3; } //! static
+//---- objects of what has none
+static class A { public static int Size = 3; }
+interface IActor { void Act(); }
+enum Kind { Bat }
+union Some(int, string);
+class Bat { }
+record struct Cell(int X, int Y);
+static class Makers
+{
+    static void Show()
+    {
+        _ = new A { }; //! static
+        _ = new IActor { }; //! IActor
+        _ = new Kind { }; //! Kind
+        _ = new Some(3); //! Some
+        _ = new Bat(); //! Bat
+        _ = new Cell { X = 3 }; //! Cell
+        _ = new List<int> { }; //! [ ]
+        _ = new Bat(3); //! Bat
+    }
+}
+//---- a static class as a type
+static class Tools { }
+static class Users
+{
+    static int A(Tools tools) => 3; //! Tools
+    static List<Tools> B() => []; //! Tools
+}
+//---- fields that new does not fill, or fills wrongly
+class Bat
+{
+    public required int Hp;
+    public required string Name;
+    public int Age = 3;
+    public static int Count = 0;
+    public const int Most = 3;
+    public int Bite() => 3;
+}
+static class Makers
+{
+    static Bat A() => new Bat { Hp = 3 }; //! Name
+    static Bat B() => new Bat { Hp = 3, Name = "a", Hp = 4 }; //! Hp
+    static Bat C() => new Bat { Hp = 3, Name = "a", Size = 4 }; //! Size
+    static Bat D() => new Bat { Hp = "3", Name = "a" }; //! string
+    static Bat E() => new Bat { Hp = 3, Name = "a", Count = 3 }; //! Count
+    static Bat F() => new Bat { Hp = 3, Name = "a", Most = 3 }; //! Most
+    static Bat G() => new Bat { Hp = 3, Name = "a", Bite = 3 }; //! Bite
+    static Bat H() => new Bat { }; //! Hp
+}
+//---- the parts of a value
+record struct Cell(int X, int Y = 3);
+static class Makers
+{
+    static Cell A() => new Cell(); //! at least one part
+    static Cell B() => new Cell(1, 2, 3); //! 2 parts
+    static Cell C() => new Cell("1"); //! string
+    static Cell D() => new Cell(Y: 3); //! X
+    static Cell E() => new Cell(1, X: 3); //! X
+    static Cell F() => new Cell(1, Z: 3); //! Z
+    static Cell G() => new Cell(X: 1, 3); //! name
+}
+//---- a value whose parts all have a value
+record struct Cell(int X = 1, int Y = 2);
+static class Makers { static Cell A() => new Cell(); } //! at least one part
+//---- parts that get a value
+record struct Cell(int X, int Y)
+{
+    public int Grow() { X = 3; return X; } //! X
+    public int Turn() { this.Y = 3; return X; } //! Y
+}
+class Room { public Cell At = new Cell(1, 2); }
+static class Rooms
+{
+    static void A(Cell cell) { cell.X = 3; } //! with
+    static void B(Room room) { room.At.X = 3; } //! with
+    static void C(List<Cell> cells) { cells[0].X++; } //! with
+}
+//---- a copy with other parts
+record struct Cell(int X, int Y);
+class Bat { public int Hp = 3; }
+static class Cells
+{
+    static Cell A(Cell cell) => cell with { Z = 3 }; //! Z
+    static Cell B(Cell cell) => cell with { X = 3, X = 4 }; //! X
+    static Cell C(Cell cell) => cell with { X = "3" }; //! string
+    static Bat D(Bat bat) => bat with { Hp = 4 }; //! record struct
+    static int E(int one) => one with { X = 3 }; //! record struct
+}
+//---- the value that a part has when it is left out
+record struct Cell(int X = "3"); //! string
+record struct Room(int Size, Cell At = Cells.Start); //! before the program runs
+record struct Way(int Length = 3, int Width); //! without a value
+static class Cells { public static readonly Cell Start = new Cell(3); }
+//---- fields in a value and in a union
+record struct Cell(int X)
+{
+    int size = 3; //! static readonly
+    static int count = 0; //! static
+}
+union Some(int, string)
+{
+    int size = 3; //! static readonly
+    static int count = 0; //! static
+}
+//---- a value in itself
+record struct A(int X, A Next); //! A
+//---- a value in itself around another one
+record struct A(int X, B? Next); //! A
+record struct B(A Back); //! B
+//---- a value in itself through a type to fill in
+record struct Box<T>(T One);
+record struct A(Box<A> Next); //! A
+//---- the cases of a union
+interface IActor { void Act(); }
+union B(int, int); //! already
+union C(int, string?); //! ?
+union D(int, IActor); //! interface
+union E(int, (int Low, int High)); //! tuple
+union F(int, Func<int>); //! Func
+//---- a type filled in for a case
+union Some<T>(T, int);
+interface IActor { void Act(); }
+static class Users
+{
+    static int A(Some<string> some) => 3;
+    static int B(Some<int> some) => 3; //! int
+    static int C(Some<int?> some) => 3; //! int?
+    static int D(Some<IActor> some) => 3; //! IActor
+}
+//---- what an enum does not have
+enum Kind { Bat, Slime }
+static class Kinds
+{
+    static int A(Kind kind) => (int)kind; //! the enum Kind has no numbers
+    static Kind C(Kind kind) => kind + 1; //! +
+    static void D(Kind kind) { kind++; } //! number
+    static int E(Kind kind) => kind; //! Kind
+    static Kind F() => 0; //! int
+    static bool G(Kind kind) => kind == 0; //! ==
+    static Kind H(Kind kind) => kind | Kind.Bat; //! |
+}
+//---- the same name twice in an enum
+enum Kind { Bat, Slime, Bat } //! Bat
+//---- what an interface is asked
+interface IActor { void Act(); }
+class Bat : IActor { public void Act() { } public int Hp = 3; }
+static class Actors
+{
+    static int A(IActor actor) => actor.Hp; //! Hp
+    static bool B(IActor actor) => actor is Bat; //! union
+    static Bat C(IActor actor) => actor; //! IActor
+    static int D(IActor actor) => actor switch { Bat => 1, _ => 2 }; //! switch
+}
+//---- an interface that is not implemented
+interface IActor { void Act(); }
+class Bat { public void Act() { } }
+static class Actors { static IActor A(Bat bat) => bat; } //! Bat
+//---- a value of a T
+interface IActor { void Act(); }
+class Box<T>
+{
+    public required T One;
+    public bool A(T other) => One == other; //! compared
+    public string B() => $"{One}"; //! T
+    public bool C() => One is int; //! union
+    public int D() => One.Count; //! Count
+    public void E() => One.Act(); //! Act
+    public T F() => new T { }; //! T
+    public T G() => null; //! null
+    public T H() => 3; //! T
+    public int I() => One switch { _ => 3 }; //! switch
+}
+//---- statics in a type with types to fill in
+class Box<T>
+{
+    static int count = 0; //! static class
+    const int Most = 3; //! static class
+    static readonly List<int> All = []; //! static class
+}
+//---- a method of an interface with types to fill in, and with a value for a parameter
+interface IActor
+{
+    void Act<T>(T one); //! type
+    void Move(int by = 3); //! value
+}
+//---- types that grow without an end
+static class Deep { public static int Count<T>(T one, int depth) => depth == 0 ? 0 : Count<List<T>>([one], depth - 1); } //! end
+class Tree<T> { List<Tree<List<T>>> all = []; } //! end

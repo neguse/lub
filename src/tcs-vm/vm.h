@@ -129,6 +129,7 @@ typedef struct Register {
 
 typedef struct Routine {
   const char *name;
+  int32_t file, start; // from where its places count. -1: tcs wrote it
   Register *registers;
   int32_t register_count, parameter_count;
   int32_t result;

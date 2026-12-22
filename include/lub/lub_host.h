@@ -33,8 +33,8 @@ typedef struct LubHostOpts {
   // 0 = measured.
   float fixed_dt;
   // len 0 = none.
-  // Writes frame number capture_frame to a PNG, after which
-  // lub_host_quit_requested returns true.
+  // Writes frame number capture_frame to a PNG, and then ends the run as Quit
+  // does.
   LubStr capture_path;
   int32_t capture_frame;
   // Prints a digest of each frame (the structure of draws and resource
@@ -54,9 +54,10 @@ typedef struct LubHostOpts {
   // directory, removed when the run ends.
   LubStr state_dir;
   bool state_dir_temporary;
-  // A person is debugging, and a hook of the game may stop at a breakpoint:
-  // no hook is timed (src/watchdog.h). Otherwise a hook that the player marks
-  // and that has not returned in 10 seconds ends the process with exit code 1.
+  // A person is debugging, and the game may stop at a breakpoint:
+  // no call into it is timed (src/watchdog.h). Otherwise one that the player
+  // marks and that has not returned in 10 seconds ends the process with exit
+  // code 1.
   bool debug;
   // The directory the game's relative paths go to (src/files.h): the
   // directory of its project. len 0 = the working directory at the start.
@@ -95,6 +96,7 @@ LUB_API LubContext *lub_host_create(const LubHostOpts *opts);
 
 // Call after the game's Init, whose App.Config chose the size and the backend.
 // Opens the backend. Nothing to open, and LUB_OK, when Init called App.Quit.
+// On LUB_ERROR the reason is in the log and the exit code is 1.
 LUB_API LubStatus lub_host_start(LubContext *ctx);
 
 typedef enum LubHostStep {

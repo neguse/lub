@@ -8,7 +8,7 @@ namespace Il;
 class Sound
 {
     public required Program Program;
-    Function function = new Function("", [], 0, Types.None, []);
+    Function function = new Function { Name = "", Locals = [], ParameterCount = 0, Result = Types.None, Body = [] };
     List<OpenLoop> loops = [];
     // For each local whether it is certainly set; null where no way leads.
     List<bool>? set = null;
@@ -22,7 +22,8 @@ class Sound
     {
         var sound = new Sound { Program = program };
         sound.AskProgram();
-        foreach (var one in program.Functions) sound.AskFunction(one);
+        foreach (var one in program.Functions)
+            if (one.Name != "") sound.AskFunction(one);
         return sound.wrong;
     }
 
@@ -30,6 +31,9 @@ class Sound
     {
         if (!holds) wrong.Add($"{function.Name}: {otherwise}");
     }
+
+    // Nothing leads to what is gone.
+    void AskThere(string name, string what) => Ask(name != "", $"{what} that is gone");
 
     string NameOf(TypeId type) => Program.Types[type.Number].Name;
     Shape ShapeOf(TypeId type) => Program.Types[type.Number].Shape;
@@ -44,17 +48,21 @@ class Sound
         for (var i = 0; i < Program.Types.Count; i++)
         {
             var type = Program.Types[i];
+            if (type.Name == "") continue;
             Ask(!names.Contains(type.Name), $"two types are named {type.Name}");
             names.Add(type.Name);
             Ask(i < plains.Count || type.Shape is not Plain, $"{type.Name} has no shape");
+            foreach (var inside in InsideOf(type.Shape)) AskThere(NameOf(inside), $"in {type.Name} a type");
             if (type.Shape is ClassShape made) AskClass(new TypeId(i), made);
             if (type.Shape is ValueShape value)
                 foreach (var part in value.Parts)
                     if (part.Default is { } number) AskTakes(Program.Functions[number], [], part.Type);
         }
         HashSet<string> functions = [];
+        Ask(Program.Homes.Count == Program.Functions.Count, "not every function has its Home");
         foreach (var one in Program.Functions)
         {
+            if (one.Name == "") continue;
             Ask(!functions.Contains(one.Name), $"two functions are named {one.Name}");
             functions.Add(one.Name);
         }
@@ -62,11 +70,12 @@ class Sound
         foreach (var number in Program.StaticOrder)
         {
             var one = Program.Statics[number];
+            AskThere(one.Name, "a static in the order");
             AskTakes(Program.Functions[one.Initial], [], one.Type);
             Ask(one.Reads.All(other => before.Contains(other)), $"{one.Name} gets its value before what it reads");
             before.Add(number);
         }
-        Ask(before.Count == Program.Statics.Count, "a static is missing in the order");
+        Ask(before.Count == Program.Statics.Where(one => one.Name != "").Count, "a static is missing in the order");
         foreach (var game in Program.Games)
         {
             AskTakes(Program.Functions[game.Start], [], Types.None);
@@ -88,6 +97,7 @@ class Sound
 
     void AskTakes(Function asked, List<TypeId> parameters, TypeId result)
     {
+        AskThere(asked.Name, "a function");
         var own = asked.Locals.Take(asked.ParameterCount).Select(local => local.Type);
         Ask(own.Count == parameters.Count && asked.Result == result, $"{asked.Name} has another form than it is used with");
         for (var i = 0; i < own.Count && i < parameters.Count; i++) Ask(own[i] == parameters[i], $"{asked.Name} takes another type in place {i}");
@@ -99,6 +109,7 @@ class Sound
     {
         function = one;
         Ask(one.ParameterCount <= one.Locals.Count, "more parameters than locals");
+        foreach (var local in one.Locals) AskThere(NameOf(local.Type), "a type");
         set = [.. Lists.Repeat(true, one.ParameterCount), .. Lists.Repeat(false, one.Locals.Count - one.ParameterCount)];
         read = [];
         AskAll(one.Body);
@@ -131,9 +142,13 @@ class Sound
                 Ask(!around.Contains(x.Local), $"local {x.Local} {function.Locals[x.Local].Name} is set inside of an expression that has read it");
                 if (set is { } known) set = [.. known.Take(x.Local), true, .. known.Skip(x.Local + 1)];
                 break;
-            case StoreStatic x: AskType(x.Value, Program.Statics[x.Static].Type, $"the value for {Program.Statics[x.Static].Name}"); break;
+            case StoreStatic x:
+                AskThere(Program.Statics[x.Static].Name, "a static");
+                AskType(x.Value, Program.Statics[x.Static].Type, $"the value for {Program.Statics[x.Static].Name}");
+                break;
             case StoreField x:
                 AskValue(x.Object);
+                AskThere(FieldsOf(Types.Of(x.Object))[x.Field].Name, "a field");
                 AskType(x.Value, FieldsOf(Types.Of(x.Object))[x.Field].Type, "the value for a field");
                 break;
             case StoreItem x:
@@ -217,11 +232,11 @@ class Sound
             AskAll(arm.Body);
             behind = Join(behind, set);
         }
-        // Where every number has its arm, no way leads to Else.
+        // Where every number has its arm, no way leads to an Else.
         var isWhole = count is { } all && numbers.Items().Count == all;
-        Ask(!isWhole || form.Else.Count == 0, "an Else behind arms for everything");
+        Ask(isWhole == (form.Else == null), "an Else behind arms for everything, or none behind others");
         set = isWhole ? null : before;
-        AskAll(form.Else);
+        AskAll(form.Else ?? []);
         set = Join(behind, set);
     }
 
@@ -287,9 +302,13 @@ class Sound
                 if (set is { } known) Ask(known[x.Local], $"local {x.Local} {function.Locals[x.Local].Name} is read and may not be set");
                 read.Add(x.Local);
                 break;
-            case LoadStatic x: Ask(Program.Statics[x.Static].Type == x.Type, $"{Program.Statics[x.Static].Name} read as {NameOf(x.Type)}"); break;
+            case LoadStatic x:
+                AskThere(Program.Statics[x.Static].Name, "a static");
+                Ask(Program.Statics[x.Static].Type == x.Type, $"{Program.Statics[x.Static].Name} read as {NameOf(x.Type)}");
+                break;
             case LoadField x:
                 AskValue(x.Object);
+                AskThere(FieldsOf(Types.Of(x.Object))[x.Field].Name, "a field");
                 Ask(FieldsOf(Types.Of(x.Object))[x.Field].Type == x.Type, $"a field read as {NameOf(x.Type)}");
                 break;
             case LoadPart x:
@@ -362,11 +381,13 @@ class Sound
                 break;
             case Call x:
                 var called = Program.Functions[x.Function];
+                AskThere(called.Name, "a function");
                 AskArguments(x.Arguments, called.Locals.Take(called.ParameterCount).Select(local => local.Type));
                 Ask(called.Result == x.Type, $"{called.Name} does not give {NameOf(x.Type)}");
                 break;
             case CallExternal x:
                 var external = Program.Externals[x.External];
+                AskThere(external.Name, "a function written in C");
                 AskArguments(x.Arguments, external.Parameters);
                 Ask(external.Result == x.Type, $"{external.Name} does not give {NameOf(x.Type)}");
                 break;
@@ -500,6 +521,26 @@ class Sound
     TypeId ItemOf(TypeId type) => ShapeOf(type) is ListShape x ? x.Item : throw new Exception($"{function.Name}: {NameOf(type)} is no list");
     FuncShape FuncOf(TypeId type) => ShapeOf(type) is FuncShape x ? x : throw new Exception($"{function.Name}: {NameOf(type)} can not be called");
     List<FuncShape> MethodsOf(TypeId type) => ShapeOf(type) is InterfaceShape x ? x.Methods : throw new Exception($"{function.Name}: {NameOf(type)} is no interface");
+
+    // The types that the shape names.
+    static List<TypeId> InsideOf(Shape shape)
+    {
+        switch (shape)
+        {
+            case Plain or EnumShape: return [];
+            case ValueShape x: return x.Parts.Select(part => part.Type);
+            case MaybeShape x: return [x.Of];
+            case UnionShape x: return x.Cases.Select(one => one.Type);
+            case ClassShape x: return [.. x.Fields.Select(field => field.Type), .. x.Implements.Select(one => one.Interface)];
+            case ListShape x: return [x.Item];
+            case FuncShape x: return [.. x.Parameters, x.Result];
+            case InterfaceShape x:
+                List<TypeId> inside = [];
+                foreach (var method in x.Methods) inside = [.. inside, .. InsideOf(method)];
+                return inside;
+        }
+        throw new Exception("a shape that is none of these");
+    }
 
     List<TypeId> CasesOf(TypeId type) => ShapeOf(type) switch
     {

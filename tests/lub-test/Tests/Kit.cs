@@ -31,18 +31,7 @@ public static class Kit
             var game = Template(run, kit);
             await run.Must(Program(site, kit, "bin/lub"), ["check", "Game.csproj"], WithoutDotnet(), game);
         });
-        // With no dotnet in PATH, the lub-gen of the kit reads the stub and makes the glue code of the template (as with tcs c, the inputs are the game and then the cs-lib implementation)
-        yield return Make("lub-gen", async (run, kit) =>
-        {
-            var game = Template(run, kit);
-            var sources = new List<string> { Path.Combine(game, "Game.cs") };
-            foreach (var dir in new[] { "lub", "lubx" })
-                sources.AddRange(Directory.GetFiles(Path.Combine(kit, "cs-lib", dir), "*.cs").Order(StringComparer.Ordinal));
-            await run.Must(Program(site, kit, "bin/tcs/lub-gen"),
-                ["tcs", "--stub", Path.Combine(kit, "cs-lib", "lub_stub.cs"), .. sources.SelectMany(s => new[] { "--source", s }), "-o", "binding.c"], WithoutDotnet(), game);
-            NotEmpty(run, Path.Combine(game, "binding.c"));
-        });
-        // .NET execution: dotnet run builds the template with the .NET assemblies of the kit and runs it on the liblub of the kit; it ends after capturing a picture.
+        // .NET execution: dotnet run builds the template with the sources of the kit and runs it on the liblub of the kit; it ends after capturing a picture.
         // The template was copied out of the kit, so LubRoot points at the kit. The variable Platform that Windows sets would change the output directory of the build
         yield return Make("dotnet", async (run, kit) =>
         {

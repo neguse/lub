@@ -25,18 +25,15 @@ while (!File.Exists(Path.Combine(root, "tcs.slnx")))
     root = Path.GetDirectoryName(root) ?? throw new InvalidOperationException("the repo root was not found above " + AppContext.BaseDirectory);
 
 // Tools that share code with the tests, for the scripts and for use by hand:
-//   lub-test gen-api                 writes the files generated from the API description (GenApi.cs)
 //   lub-test cs-tests                compiles all of tests/cs into tests/cs/.lub/all.tcsb (what lub runs with --entry <Entry>)
 //   lub-test png-diff <a> <b>        compares two captures within the tolerance of the golden tests (PngDiff)
-if (args is ["gen-api"] or ["cs-tests"])
+if (args is ["cs-tests"])
 {
     var tool = new Site(root, null, 1, null);
     var work = new Run(tool, new Test(args[0], [], _ => Task.CompletedTask), CancellationToken.None);
     try
     {
-        if (args[0] == "gen-api") await GenApi.Generate(work, check: false);
-        else await Prepare.CsTests(work);
-        foreach (var line in work.LogText.Split('\n').Where(l => l.StartsWith("gen-api: ", StringComparison.Ordinal))) Console.WriteLine(line);
+        await Prepare.CsTests(work);
         Directory.Delete(tool.Logs, true);
         return 0;
     }

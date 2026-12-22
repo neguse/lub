@@ -79,8 +79,9 @@ class IlText
                     Line(margin, $"case {arm.Numbers.Select(number => Case(Types.Of(x.On), number)).Join(" or ")}");
                     All(arm.Body, inside);
                 }
-                if (x.Else.Count > 0) Line(margin, "else");
-                All(x.Else, inside);
+                if (x.Else is not { } rest) break;
+                Line(margin, "else");
+                All(rest, inside);
                 break;
             case Loop x:
                 Line(margin, $"loop {x.Number}");

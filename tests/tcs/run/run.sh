@@ -1,10 +1,11 @@
 #!/bin/bash
-# tests/tcs/run/run.sh [names ...]: each program here (or those named) on .NET and through C, which have to say the same.
+# tests/tcs/run/run.sh [names ...]: each program here (or those named) on .NET, through C and on the tcs VM, which have to say the same.
 #
-# The C is built in every way that VARIANTS names, and a warning of the C compiler counts as a failure:
+# It runs in every way that VARIANTS names, and a warning of the C compiler counts as a failure:
 #   gcc clang                -O2
 #   gcc-check clang-check    -O1 with the address and the undefined behavior sanitizer
 #   emcc                     -O2, and node runs it
+#   vm vm-check              the tcs VM, built like gcc and like gcc-check
 # LUB_TCS is the tcs to use (scripts/build-tcs-dotnet.sh).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -14,7 +15,7 @@ out=${OUT:-$(mktemp -d)}
 mkdir -p "$out"
 tcs=${LUB_TCS:-$("$here/../../../scripts/build-tcs-dotnet.sh")} || exit 1
 libraries=()
-for file in "$src"/tcs-system/*.cs "$src"/tcs-system/tcs/*.cs; do libraries+=(--lib "$file"); done
+for file in "$src"/tcs-system/*.cs "$src"/tcs-system/tcs/*.cs "$here"/*.ref.cs; do libraries+=(--lib "$file"); done
 
 flags="-std=c17 -Wall -Wextra -Werror -ffp-contract=off -I $runtime"
 emcc_link="-sALLOW_MEMORY_GROWTH -sEXIT_RUNTIME"
@@ -23,25 +24,33 @@ compile() { # variant, C files
   local variant=$1
   shift
   case $variant in
-    gcc) gcc $flags -O2 "$@" ;;
+    gcc | vm) gcc $flags -O2 "$@" ;;
     clang) clang $flags -O2 "$@" ;;
-    gcc-check) gcc $flags $checks "$@" ;;
+    gcc-check | vm-check) gcc $flags $checks "$@" ;;
     clang-check) clang $flags $checks "$@" ;;
     emcc) emcc $flags -O2 "$@" ;;
     *) echo "no such variant: $variant" && return 1 ;;
   esac
 }
 
-variants=${VARIANTS:-gcc}
+variants=${VARIANTS:-gcc vm}
 (cd "$here/dotnet" && dotnet build -c Release -v q -o "$out/dotnet" >"$out/dotnet.log" 2>&1) || {
   grep -E "error" "$out/dotnet.log" | sort -u | head -20
   exit 1
 }
 for variant in $variants; do
   mkdir -p "$out/$variant"
-  for file in "$here/host.c" "$runtime"/*.c "$runtime"/{fmt,math,utf8}/*.c; do
+  for file in "$here"/{host,engine}.c "$runtime"/*.c "$runtime"/{fmt,math,utf8}/*.c; do
     compile "$variant" -c -o "$out/$variant/$(basename "$file" .c).o" "$file" || exit 1
   done
+  if [[ $variant == vm* ]]; then
+    cmake -DSYSTEM="$src/tcs-system" -DOUT="$out/$variant/vm_library.c" -P "$src/tcs-vm/library.cmake" || exit 1
+    compile "$variant" -DHOST_VM -c -o "$out/$variant/host.o" -I "$src/tcs-vm" "$here/host.c" || exit 1
+    # The VM reads a register as whatever its instruction says, and jumps to where its tables say: gcc has to allow both.
+    # Its warnings are looked at where it is built.
+    compile "$variant" -std=gnu17 -fno-strict-aliasing -w -o "$out/$variant/run" -I "$src/tcs-vm" "$src"/tcs-vm/vm_*.c "$out/$variant"/vm_library.c \
+      "$out/$variant"/*.o -lm || exit 1
+  fi
 done
 
 failed=0
@@ -50,7 +59,7 @@ fail() {
   failed=1
 }
 names=("$@")
-[ $# -gt 0 ] || for file in "$here"/*.cs; do names+=("$(basename "$file" .cs)"); done
+[ $# -gt 0 ] || for file in "$here"/*.cs; do [[ $file == *.ref.cs ]] || names+=("$(basename "$file" .cs)"); done
 for name in "${names[@]}"; do
   times=$(sed -n 's,^// Runs \([0-9]*\) times\.$,\1,p' "$here/$name.cs")
   times=${times:-3}
@@ -61,11 +70,16 @@ for name in "${names[@]}"; do
     fail "$name: not compiled" && head -5 "$out/$name.log"
     continue
   }
+  $tcs vm "$out/$name.tcsb" "${libraries[@]}" "$here/$name.cs" >"$out/$name.log" 2>&1 || {
+    fail "$name: no module" && head -5 "$out/$name.log"
+    continue
+  }
   for variant in $variants; do
     program=$out/$variant/$name
     run=("$program.program")
     [ "$variant" != emcc ] || run=(node "$program.program")
-    compile "$variant" -o "$program.program" "$out/$name.c" "$out/$variant"/*.o -lm $([ "$variant" != emcc ] || echo "$emcc_link") 2>"$out/$name.log" || {
+    [[ $variant != vm* ]] || run=("$out/$variant/run" "$out/$name.tcsb")
+    [[ $variant == vm* ]] || compile "$variant" -o "$program.program" "$out/$name.c" "$out/$variant"/*.o -lm $([ "$variant" != emcc ] || echo "$emcc_link") 2>"$out/$name.log" || {
       fail "$name: C of $variant" && head -20 "$out/$name.log"
       continue
     }

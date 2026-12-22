@@ -139,6 +139,7 @@ class TypeTable
     public TypeId? InList(TypeId type) => Of(type) is Declared x && x.Type == Names.Library.List ? x.Arguments[0] : null;
 
     public string Show(TypeId type) => Name(type, false);
+    public string A(TypeId type) => Words.A(Show(type));
     // With the namespaces: the name by which a program goes on after a reload.
     public string Whole(TypeId type) => Name(type, true);
 

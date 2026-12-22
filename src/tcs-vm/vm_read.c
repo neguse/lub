@@ -9,7 +9,7 @@
 #include <stdlib.h>
 
 enum {
-  VERSION = 1,
+  VERSION = 2,
   MOST_DEPTH = 100, // values in values; walks over a value call themselves
   MOST_SIZE = 16 * 1024 *
       1024 // bytes of one value, of an object or of all statics
@@ -74,7 +74,7 @@ void *take(Reader *reader, size_t count, size_t size) {
   return at;
 }
 
-// ---- Plain values, by the table in chapter 6 of docs/tcs/design.md
+// ---- Plain values, by the table in chapter 7 of docs/tcs/design.md
 
 static uint64_t read_number(Reader *reader, int bits) {
   uint64_t number = 0;
@@ -164,6 +164,19 @@ static Signature read_signature(Reader *reader) {
                    reader->module->program.type_count, "type");
   signature.result = read_type(reader);
   return signature;
+}
+
+// How long a table is. All of its entries follow, each behind its number.
+static int32_t read_table(Reader *reader) {
+  int32_t count = read_count(reader);
+  if (read_int(reader) != count)
+    bad(reader, "a part of the program is missing");
+  return count;
+}
+
+static void read_place(Reader *reader, int32_t number) {
+  if (read_int(reader) != number)
+    bad(reader, "a part of the program is missing");
 }
 
 // ---- Instructions
@@ -538,15 +551,17 @@ static void find_data(Reader *reader) {
 
 static void read_types(Reader *reader) {
   Module *module = reader->module;
-  int32_t count = read_count(reader);
+  int32_t count = read_table(reader);
   if (count <= TCS_STRING)
     bad(reader, "the plain types are missing");
   module->types = take(reader, (size_t)count, sizeof(TcsType));
   module->shapes = take(reader, (size_t)count, sizeof(Shape));
   module->program.types = module->types;
   module->program.type_count = count;
-  for (int32_t i = 0; i < count; i++)
+  for (int32_t i = 0; i < count; i++) {
+    read_place(reader, i);
     read_type_info(reader, i);
+  }
   for (int32_t i = 0; i < count; i++)
     set_layout(reader, &module->types[i], 0);
   for (int32_t i = 0; i < count; i++) {
@@ -562,10 +577,11 @@ static void read_types(Reader *reader) {
 
 static void read_files(Reader *reader) {
   Module *module = reader->module;
-  module->file_count = read_count(reader);
+  module->file_count = read_table(reader);
   module->files = take(reader, (size_t)module->file_count, sizeof(File));
   for (int32_t i = 0; i < module->file_count; i++) {
     File *file = &module->files[i];
+    read_place(reader, i);
     file->path = read_string(reader, NULL);
     file->lines =
         read_numbers(reader, &file->line_count, INT32_MAX, "first byte");
@@ -574,12 +590,13 @@ static void read_files(Reader *reader) {
 
 static void read_statics(Reader *reader) {
   Module *module = reader->module;
-  int32_t count = read_count(reader);
+  int32_t count = read_table(reader);
   TcsStatic *statics = take(reader, (size_t)count, sizeof(TcsStatic));
   module->initials = take(reader, (size_t)count, sizeof(Initial));
   uint32_t size = 0;
   for (int32_t i = 0; i < count; i++) {
     Initial *initial = &module->initials[i];
+    read_place(reader, i);
     statics[i].name = read_string(reader, NULL);
     statics[i].type = &module->types[read_type(reader)];
     if (statics[i].type->kind == TCS_FUNC ||
@@ -599,6 +616,12 @@ static void read_statics(Reader *reader) {
   module->program.statics = statics;
   module->program.static_count = count;
   module->program.statics_size = size;
+}
+
+static void read_order(Reader *reader) {
+  Module *module = reader->module;
+  int32_t count = module->program.static_count;
+  const TcsStatic *statics = module->program.statics;
   int32_t in_order;
   module->static_order = read_numbers(reader, &in_order, count, "static");
   bool *is_there = take(reader, (size_t)count, sizeof(bool));
@@ -700,22 +723,38 @@ static void read_routine(Reader *reader, Routine *routine,
     bad(reader, "%s does not have a place for each instruction", routine->name);
   routine->places = reader->at;
   for (int32_t i = 0; i < routine->instruction_count; i++) {
-    read_below(reader, module->file_count, "file");
     read_int(reader);
     read_int(reader);
   }
 }
 
+static void read_homes(Reader *reader) {
+  Module *module = reader->module;
+  if (read_table(reader) != module->routine_count)
+    bad(reader, "not every function has a home");
+  for (int32_t i = 0; i < module->routine_count; i++) {
+    Routine *routine = &module->routines[i];
+    read_place(reader, i);
+    routine->file = -1;
+    if (!read_bool(reader))
+      continue;
+    routine->file = read_below(reader, module->file_count, "file");
+    routine->start = read_int(reader);
+  }
+}
+
 static void read_routines(Reader *reader) {
   Module *module = reader->module;
-  module->routine_count = read_count(reader);
+  module->routine_count = read_table(reader);
   module->routines =
       take(reader, (size_t)module->routine_count, sizeof(Routine));
   for (int32_t i = 0; i < module->routine_count; i++)
     module->routines[i].keeps = -1;
   Instruction instruction = {0};
-  for (int32_t i = 0; i < module->routine_count; i++)
+  for (int32_t i = 0; i < module->routine_count; i++) {
+    read_place(reader, i);
     read_routine(reader, &module->routines[i], &instruction);
+  }
   int32_t *links = take(reader, (size_t)module->link_count, sizeof(int32_t));
   if (module->link_count)
     memcpy(links, module->links, (size_t)module->link_count * sizeof(int32_t));
@@ -782,11 +821,12 @@ static void read_externals(Reader *reader, const TcsExternal *given,
       at = (at + 1) & (size - 1);
     by_hash[at] = &given[i];
   }
-  module->external_count = read_count(reader);
+  module->external_count = read_table(reader);
   module->externals =
       take(reader, (size_t)module->external_count, sizeof(External));
   for (int32_t i = 0; i < module->external_count; i++) {
     External *external = &module->externals[i];
+    read_place(reader, i);
     external->name = read_string(reader, NULL);
     bool is_runtime = read_bool(reader);
     external->signature = read_signature(reader);
@@ -940,8 +980,12 @@ static void read_module(Reader *reader, const TcsExternal *externals,
   read_types(reader);
   read_statics(reader);
   read_routines(reader);
+  read_homes(reader);
   read_externals(reader, externals, external_count);
+  read_order(reader);
   read_games(reader);
+  if (read_bool(reader))
+    bad(reader, "there is no state yet for a plan");
   if (reader->at != reader->end)
     bad(reader, "the module goes on behind its end");
   check_functions(reader);

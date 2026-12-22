@@ -409,9 +409,11 @@ LubStatus lub_host_start(LubContext *ctx) {
     proc->fixed_h = proc->cfg_h > 0 ? proc->cfg_h : LUB_DEFAULT_WINDOW_H;
   }
 #endif
-  if (!app_backend_init(app))
-    return lub_api_fail(app, "backend init failed");
-  return LUB_OK;
+  if (app_backend_init(app))
+    return LUB_OK;
+  SDL_Log("lub: backend init failed");
+  app->exit_code = 1;
+  return lub_api_fail(app, "backend init failed");
 }
 
 // SDL reports the mouse in window coordinates. On a high pixel density window
