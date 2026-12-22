@@ -118,7 +118,7 @@ class Braces
         }
         mistakes.Add(new Mistake(token.Start, token.End, "this } closes nothing"));
         if (token.StartsLine || tokens.Count == 0 || tokens[tokens.Count - 1].Kind == TokenKind.CloseBrace) return false;
-        tokens.Add(new Token(TokenKind.OpenBrace, token.Start, token.Start, false, "", 0));
+        tokens.Add(new Token(TokenKind.OpenBrace, token.Start, token.Start, false, ""));
         return true;
     }
 
@@ -150,7 +150,7 @@ class Braces
     void Put(int at, TokenKind kind, string text)
     {
         var place = at > 0 ? tokens[at - 1].End : 0;
-        tokens.Insert(at, new Token(kind, place, place, false, "", 0));
+        tokens.Insert(at, new Token(kind, place, place, false, ""));
         mistakes.Add(new Mistake(place, place, text));
     }
 

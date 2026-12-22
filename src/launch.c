@@ -1,0 +1,219 @@
+// What the command line of the player asks for (include/lub/lub_player.h): to
+// run a program, to check, edit or export one.
+#include "api_internal.h"
+#include "debug.h"
+#include "extension.h"
+#include "files.h"
+#include "opened.h"
+#include "path_util.h"
+#include "player_args.h"
+#include "run.h"
+#include "vm_origin.h"
+#include "watchdog.h"
+#include <SDL3/SDL.h>
+#define SDL_MAIN_NOIMPL // main is where LUB_PLAYER_MAIN is
+#include <lub/lub_player.h>
+#include <stdlib.h>
+#include <string.h>
+
+static bool is_file(const char *path) {
+  SDL_PathInfo info;
+  return SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_FILE;
+}
+
+static void print_usage(void) {
+  char virtual_[256];
+  player_args_virtual_text(virtual_, sizeof(virtual_));
+  SDL_Log(
+      "usage: lub <Entry>.csproj|<Entry>.tcsb|<sample> [options] [-- args...]\n"
+      "       lub check <Entry>.csproj\n"
+      "       lub edit [<Game>.csproj] [options] [-- lider's arguments]\n"
+      "       lub export <web|linux|windows|macos|ios|android> <entry> "
+      "-o <dir>\n"
+      "\n"
+      "options:\n"
+      "  --entry CLASS              the class of the game, when the program "
+      "has several\n"
+      "  --backend B[:D]            draw with backend B on device D (no D = "
+      "the GPU),\n"
+      "                             over the Backend of App.Config\n"
+      "                             B: d3d12|vulkan|metal|sdlgpu|openxr\n"
+      "                             D: warp (d3d12), "
+      "lavapipe|swiftshader|<icd>.json\n"
+      "                             (vulkan, sdlgpu)\n"
+      "  --extension LIB            load a library with C for the game\n"
+      "  --capture PNG              save a frame to PNG and exit\n"
+      "  --capture-frame N          frame number to capture\n"
+      "  --fixed-dt S               fixed frame dt in seconds (0 < S <= 0.25, "
+      "tests/replay)\n"
+      "  --readback-fixed-latency   deliver Gfx.RequestRead on frame N+2\n"
+      "  --digest                   print per-frame API call digests\n"
+      "  --headless                 show no window, open no audio device, "
+      "read no OS input,\n"
+      "                             connect to no D-Bus\n"
+      "  --window                   show the window (the opposite of "
+      "--headless)\n"
+      "  --control                  take commands on stdin (below)\n"
+      "  --state-dir DIR            write the saves (save/) under DIR, not in "
+      "the user's\n"
+      "                             data directory\n"
+      "  --debug                    a person is debugging: a call into the "
+      "game may take\n"
+      "                             any time (below)\n"
+      "  --mount PREFIX=DIR         serve the game's paths under PREFIX from "
+      "DIR\n"
+      "                             (--mount cs-lib=cs-lib: edit cs-lib with "
+      "hot reload;\n"
+      "                             lub edit --mount lider=lider/src: edit "
+      "lider)\n"
+      "  --virtual                  a run for a program to drive: the "
+      "switches below, each\n"
+      "                             unless the command line gives it "
+      "(--window for\n"
+      "                             --headless). The temporary directory goes "
+      "when lub ends\n"
+      "                             %s\n"
+      "  -h, --help                 show this help\n"
+      "\n"
+      "What follows -- is the game's (App.Args); lub reads none of it.\n"
+      "\n"
+      "A call into the game (Init, Frame) that has not returned in %d seconds "
+      "ends lub\n"
+      "with exit code 1, unless --debug.\n"
+      "\n"
+      "env:\n"
+      "  LUB_PROFILE=1              enable CPU profiler "
+      "(LUB_PROFILE_START_FRAME/FRAME/EVERY/LABEL)\n"
+      "\n"
+      "--control: one JSON object per line. Frames run, reloads apply and "
+      "input comes\n"
+      "only when a command says so.\n"
+      "  {\"cmd\":\"run\",\"frames\":N[,\"capture\":\"a.png\"]}  advance N "
+      "frames\n"
+      "  {\"cmd\":\"key\",\"key\":\"space\",\"down\":true}  "
+      "{\"cmd\":\"text\",\"text\":\"abc\"}\n"
+      "  {\"cmd\":\"mouse\",\"x\":X,\"y\":Y}  "
+      "{\"cmd\":\"mouse\",\"button\":1,\"down\":true}  "
+      "{\"cmd\":\"mouse\",\"wheel_y\":1}\n"
+      "  {\"cmd\":\"pad\",\"slot\":0,\"connected\":true}  "
+      "(or \"button\":\"South\",\"down\":true / "
+      "\"axis\":\"LeftX\",\"value\":0.5)\n"
+      "      input for the next frame (US layout)\n"
+      "  {\"cmd\":\"wait\",\"for\":\"reload\"[,\"timeout\":S]}  "
+      "applied|build_failed|restarted|failed\n"
+      "  {\"cmd\":\"wait\",\"for\":\"log\",\"text\":\"x\",\"frames\":N}  run "
+      "until the game writes a line with x\n"
+      "  {\"cmd\":\"inspect\",\"path\":\"Game\"}  {\"cmd\":\"quit\"}\n"
+      "answers: {\"ok\":true,\"frame\":N,...} or "
+      "{\"ok\":false,\"error\":\"...\",\"frame\":N}\n"
+      "events:  {\"event\":\"log\",\"frame\":N,\"text\":\"...\"}  "
+      "{\"event\":\"error\",\"frame\":N,\"in\":\"Frame\",\"text\":\"...\"}\n"
+      "         {\"event\":\"digest\",\"frame\":N,\"hash\":\"...\"}",
+      virtual_, WATCHDOG_SECONDS);
+}
+
+// ---- The program to run
+
+// The .tcsb beside lub, which is what `lub export` puts there and where the
+// resources of an app bundle are. NULL when there is none.
+static const char *find_beside(void) {
+  const char *base = SDL_GetBasePath();
+  int count = 0;
+  char **found =
+      base ? SDL_GlobDirectory(base, "*.tcsb", SDL_GLOB_CASEINSENSITIVE, &count)
+           : NULL;
+  char *path = NULL;
+  if (count > 0)
+    SDL_asprintf(&path, "%s%s", base, found[0]);
+  SDL_free(found);
+  return path;
+}
+
+// A name that is no path is a sample: samples/<name>/<Entry>.csproj.
+static const char *find_sample(const char *word) {
+  if (path_ends_with(word, ".csproj") || path_ends_with(word, ".tcsb") ||
+      strpbrk(word, "/\\"))
+    return word;
+  char dir[512];
+  SDL_snprintf(dir, sizeof dir, "samples/%s", word);
+  int count = 0;
+  char **found = SDL_GlobDirectory(dir, "*.csproj", 0, &count);
+  char *path = NULL;
+  if (count > 0)
+    SDL_asprintf(&path, "%s/%s", dir, found[0]);
+  SDL_free(found);
+  return path ? path : word;
+}
+
+static const char *find_program(const char *word) {
+  return word ? find_sample(word) : find_beside();
+}
+
+// Where the paths of the program go, and the .csproj that declares its mounts:
+// that of the program, or for a .tcsb the one of the same name beside it, which
+// `lub export` puts there.
+static void place(RunOptions *options, const char *path) {
+  char root[FILES_PATH_MAX], csproj[FILES_PATH_MAX];
+  files_project_dir(path, root, sizeof root);
+  if (path_ends_with(path, ".csproj")) {
+    files_from_cwd(path, csproj, sizeof csproj);
+  } else {
+    char name[256];
+    path_basename_noext(path, name, sizeof name);
+    SDL_snprintf(csproj, sizeof csproj, "%s/%s.csproj", root, name);
+    if (!is_file(csproj))
+      csproj[0] = 0;
+  }
+  options->host.root = lub_str_c(SDL_strdup(root));
+  options->host.project = lub_str_c(SDL_strdup(csproj));
+}
+
+static Origin *open_program(const RunOptions *options, const char **name) {
+  static char given[256];
+  char path[FILES_PATH_MAX];
+  path_basename_noext(options->words[0], given, sizeof given);
+  *name = given;
+  files_from_cwd(options->words[0], path, sizeof path);
+  return origin_of(path);
+}
+
+static SDL_AppResult launch_run(RunOptions *options) {
+  static const RunKind kind = {open_program, &opened_apps, &debug_hooks};
+  options->words[0] = find_program(options->words[0]);
+  if (!options->words[0] || options->word_count > 1) {
+    print_usage();
+    return SDL_APP_FAILURE;
+  }
+  place(options, options->words[0]);
+  return run_begin(options, &kind);
+}
+
+// ---- lub_player.h
+
+SDL_AppResult lub_player_init(int argc, char **argv, const LubPlayer *player) {
+  // Nobody is there to answer the dialog of an assertion in a run without a
+  // window. The environment variable SDL_ASSERT wins
+  SDL_SetHint(SDL_HINT_ASSERT, "abort");
+  const char *command = argc > 1 ? argv[1] : "";
+  if (!strcmp(command, "-h") || !strcmp(command, "--help")) {
+    print_usage();
+    return SDL_APP_SUCCESS;
+  }
+  for (int32_t i = 0; i < player->count; i++)
+    extension_link(player->externals[i].items, *player->externals[i].count);
+  RunOptions options;
+  if (!run_options(&options, argc, argv, 1))
+    return SDL_APP_FAILURE;
+  for (int i = 0; i < options.extension_count; i++)
+    if (!extension_link_library(options.extensions[i]))
+      return SDL_APP_FAILURE;
+  return launch_run(&options);
+}
+
+SDL_AppResult lub_player_event(const SDL_Event *event) {
+  return run_event(event);
+}
+
+SDL_AppResult lub_player_iterate(void) { return run_iterate(); }
+
+void lub_player_quit(SDL_AppResult result) { run_end(result); }

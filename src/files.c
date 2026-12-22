@@ -1,5 +1,6 @@
 // The file layer (src/files.h).
 #include "files.h"
+#include "path_util.h"
 #include <SDL3/SDL.h>
 #include <string.h>
 
@@ -8,10 +9,6 @@ static FileMounts g_mounts, g_opened, g_game;
 // The project directory of the game lub edit opens (g_game), "" for none
 static char g_game_dir[FILES_PATH_MAX];
 static int compare_entries(const void *a, const void *b);
-
-static bool is_absolute(const char *p) {
-  return p[0] == '/' || p[0] == '\\' || (p[0] && p[1] == ':');
-}
 
 void files_normalize(const char *in, char *out, size_t cap) {
   char buf[FILES_PATH_MAX];
@@ -48,7 +45,7 @@ void files_normalize(const char *in, char *out, size_t cap) {
 
 // Whether a relative path goes above its root
 static bool climbs(const char *path) {
-  if (is_absolute(path))
+  if (path_is_absolute(path))
     return false;
   char norm[FILES_PATH_MAX];
   files_normalize(path, norm, sizeof(norm));
@@ -58,15 +55,10 @@ static bool climbs(const char *path) {
 
 void files_from_cwd(const char *arg, char *out, size_t cap) {
   char joined[FILES_PATH_MAX * 2];
-  char *cwd = is_absolute(arg) ? NULL : SDL_GetCurrentDirectory();
+  char *cwd = path_is_absolute(arg) ? NULL : SDL_GetCurrentDirectory();
   SDL_snprintf(joined, sizeof(joined), "%s%s", cwd ? cwd : "", arg);
   SDL_free(cwd);
   files_normalize(joined, out, cap);
-}
-
-static bool ends_with(const char *s, const char *suffix) {
-  size_t ls = SDL_strlen(s), lf = SDL_strlen(suffix);
-  return ls >= lf && SDL_strcasecmp(s + ls - lf, suffix) == 0;
 }
 
 // The directory part of an absolute, normalized path ("/a/b" -> "/a", "/a" ->
@@ -86,12 +78,6 @@ void files_project_dir(const char *entry, char *out, size_t cap) {
   char abs[FILES_PATH_MAX];
   files_from_cwd(entry, abs, sizeof(abs));
   parent_of(abs, out, cap);
-  const char *base = SDL_strrchr(out, '/');
-  if (ends_with(entry, ".tcsb") && base && SDL_strcmp(base, "/.lub") == 0) {
-    char built_in[FILES_PATH_MAX];
-    SDL_strlcpy(built_in, out, sizeof(built_in));
-    parent_of(built_in, out, cap);
-  }
 }
 
 // ---- Host directories ----
@@ -119,17 +105,20 @@ static void host_error(FileError *err, const char *what, const char *path) {
                  SDL_GetError());
 }
 
+static FileStat stat_of(const SDL_PathInfo *info) {
+  FileKind kind = info->type == SDL_PATHTYPE_DIRECTORY ? FILE_DIRECTORY
+                  : info->type == SDL_PATHTYPE_FILE    ? FILE_REGULAR
+                                                       : FILE_MISSING;
+  return (FileStat){kind, info->size, (int64_t)info->modify_time};
+}
+
 static bool host_stat(const FileSource *s, const char *path, FileStat *out) {
   char full[FILES_PATH_MAX];
   SDL_PathInfo info;
   *out = (FileStat){FILE_MISSING, 0, 0};
   if (!host_path(s, path, full, sizeof(full)) || !SDL_GetPathInfo(full, &info))
     return false;
-  out->kind = info.type == SDL_PATHTYPE_DIRECTORY ? FILE_DIRECTORY
-              : info.type == SDL_PATHTYPE_FILE    ? FILE_REGULAR
-                                                  : FILE_MISSING;
-  out->size = info.size;
-  out->version = (int64_t)info.modify_time;
+  *out = stat_of(&info);
   return out->kind != FILE_MISSING;
 }
 
@@ -179,15 +168,12 @@ static SDL_EnumerationResult SDLCALL host_entry(void *user, const char *dir,
     l->entries = grown;
     h->cap = cap;
   }
-  FileKind kind = info.type == SDL_PATHTYPE_DIRECTORY ? FILE_DIRECTORY
-                  : info.type == SDL_PATHTYPE_FILE    ? FILE_REGULAR
-                                                      : FILE_MISSING;
   char *copy = SDL_strdup(name);
   if (!copy) {
     h->failed = true;
     return SDL_ENUM_FAILURE;
   }
-  l->entries[l->count++] = (FileEntry){copy, kind};
+  l->entries[l->count++] = (FileEntry){copy, stat_of(&info)};
   return SDL_ENUM_CONTINUE;
 }
 
@@ -364,7 +350,7 @@ static bool pack_list(const FileSource *s, const char *path, FileList *out,
     // A directory is named by each entry under it; the entries are sorted, so
     // those come one after another
     if (slash && out->count > 0 &&
-        out->entries[out->count - 1].kind == FILE_DIRECTORY &&
+        out->entries[out->count - 1].stat.kind == FILE_DIRECTORY &&
         SDL_strlen(out->entries[out->count - 1].name) == name_len &&
         SDL_memcmp(out->entries[out->count - 1].name, rest, name_len) == 0)
       continue;
@@ -384,7 +370,8 @@ static bool pack_list(const FileSource *s, const char *path, FileList *out,
       return false;
     }
     out->entries[out->count++] =
-        (FileEntry){name, slash ? FILE_DIRECTORY : FILE_REGULAR};
+        (FileEntry){name, slash ? (FileStat){FILE_DIRECTORY, 0, 0}
+                                : (FileStat){FILE_REGULAR, e->size, e->crc}};
   }
   if (out->count > 1)
     SDL_qsort(out->entries, (size_t)out->count, sizeof(FileEntry),
@@ -763,7 +750,7 @@ static const FileSource *resolve(const FileView *view, const char *path,
                                  char *rest, size_t cap, FileError *err) {
   char norm[FILES_PATH_MAX];
   files_normalize(path, norm, sizeof(norm));
-  if (is_absolute(path)) {
+  if (path_is_absolute(path)) {
     // A game names no place of the machine: what it can name is its view
     if (view) {
       if (err)
@@ -808,57 +795,8 @@ bool files_names(const FileView *view, const char *path, FileError *err) {
 bool files_mounted(const FileView *view, const char *path) {
   char norm[FILES_PATH_MAX];
   files_normalize(path, norm, sizeof(norm));
-  return !is_absolute(path) &&
+  return !path_is_absolute(path) &&
          mount_of(view ? view->mounts : &g_mounts, norm) != NULL;
-}
-
-// Whether dir, an absolute folded directory, holds path, and the rest of path
-// in it ("" for dir itself)
-static bool holds(const char *dir, const char *path, const char **rest) {
-  size_t n = SDL_strlen(dir);
-  // A root directory ("/", "C:/") already ends with its separator
-  bool sep = n > 0 && dir[n - 1] == '/';
-  if (SDL_strncmp(dir, path, n) != 0 || (path[n] && !sep && path[n] != '/'))
-    return false;
-  *rest = path + n + (path[n] == '/' ? 1 : 0);
-  return true;
-}
-
-bool files_view_path(const FileView *view, const char *real, char *out,
-                     size_t cap) {
-  if (!is_absolute(real)) {
-    SDL_strlcpy(out, real, cap);
-    return true;
-  }
-  char norm[FILES_PATH_MAX];
-  files_normalize(real, norm, sizeof(norm));
-  // A mount is named before the root that holds the same directory
-  const char *best = NULL, *best_prefix = NULL;
-  size_t best_len = 0;
-  const char *rest;
-  for (int i = 0; i < view->mounts->count; i++) {
-    const FileMount *m = &view->mounts->items[i];
-    size_t n = SDL_strlen(m->source.host.dir);
-    if (m->source.ops == &host_ops && (!best || n > best_len) &&
-        holds(m->source.host.dir, norm, &rest)) {
-      best = rest;
-      best_len = n;
-      best_prefix = m->prefix;
-    }
-  }
-  size_t n = SDL_strlen(view->root.host.dir);
-  if (view->root.ops == &host_ops && (!best || n > best_len) &&
-      holds(view->root.host.dir, norm, &rest)) {
-    best = rest;
-    best_prefix = NULL;
-  }
-  if (!best)
-    return false;
-  if (best_prefix)
-    SDL_snprintf(out, cap, "%s%s%s", best_prefix, *best ? "/" : "", best);
-  else
-    SDL_strlcpy(out, *best ? best : ".", cap);
-  return true;
 }
 
 bool files_stat(const FileView *view, const char *path, FileStat *out) {

@@ -974,8 +974,8 @@ static void test_distance_joint(void) {
   run = joint_frames("distance", 300, -10, V(0, -2), &o);
   NEAR(run.info.length, 2 + sag(1), 0.01);
 
-  // A spring without force leaves the limit and the motor to hold it.
-  d->spring.hertz = 0;
+  // Without a spring, the limit and the motor alone hold it.
+  d->has_spring = false;
   d->has_limit = true;
   d->limit = (LubJointLimit){1, 3};
   run = joint_frames("distance", 120, -10, V(0, -2), &o);
@@ -989,7 +989,7 @@ static void test_distance_joint(void) {
   NEAR(run.info.length, 1, 0.01);
 
   // null turns them off again.
-  d->has_spring = d->has_limit = d->has_motor = false;
+  d->has_limit = d->has_motor = false;
   run = joint_frames("distance", 120, -10, V(0, -2), &o);
   NEAR(run.info.length, 2, 0.01);
 }

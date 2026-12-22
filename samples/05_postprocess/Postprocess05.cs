@@ -1,91 +1,51 @@
-// Entry of lub's samples/05_postprocess.
-// Run: lub samples/05_postprocess/Postprocess05.csproj (transpile + watch + hot reload) A 2-pass setup that draws a triangle into an offscreen RT and pastes it over the full screen with the post shader.
-
-using System;
-using System.Collections.Generic;
+// Two passes: a triangle is drawn into a texture, and a second shader puts that texture over the whole screen.
+// Run: lub samples/05_postprocess/Postprocess05.csproj
 using Lub;
+using Lubx;
 
-public static class Postprocess05
+// The same as V in data/05_offscreen.vs.slang
+record struct Vertex(Vec3 Position, float Pad, Color Color);
+
+// The same as V in data/05_post.vs.slang
+record struct ScreenVertex(Vec2 Position, Vec2 Uv);
+
+class Postprocess05 : IGame
 {
-    // pos.x, pos.y, pos.z, pad0, color.r, color.g, color.b, color.a
-    static List<float> offscreenVerts = new List<float>
+    static readonly List<Vertex> Triangle = [
+        new Vertex(new Vec3(0, 0.7f, 0), 0, new Color(1, 0, 0)),
+        new Vertex(new Vec3(-0.7f, -0.7f, 0), 0, new Color(0, 1, 0)),
+        new Vertex(new Vec3(0.7f, -0.7f, 0), 0, new Color(0, 0, 1)),
+    ];
+
+    // Two triangles that cover the screen, which goes from (-1, -1) at the lower left to (1, 1).
+    // Uv (0, 0) is the upper left of the texture, so this shows it upside down.
+    static readonly List<ScreenVertex> Screen = [
+        new ScreenVertex(new Vec2(-1, -1), new Vec2(0, 0)),
+        new ScreenVertex(new Vec2(1, -1), new Vec2(1, 0)),
+        new ScreenVertex(new Vec2(1, 1), new Vec2(1, 1)),
+        new ScreenVertex(new Vec2(-1, -1), new Vec2(0, 0)),
+        new ScreenVertex(new Vec2(1, 1), new Vec2(1, 1)),
+        new ScreenVertex(new Vec2(-1, 1), new Vec2(0, 1)),
+    ];
+
+    public void Init() { }
+
+    public void Frame(float dt)
     {
-         0.0f,  0.7f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f,
-        -0.7f, -0.7f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f,
-         0.7f, -0.7f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f,
-    };
+        var flat = new DrawOptions { Depth = false, Cull = GfxCull.None };
 
-    // full screen quad in clip space (pos.xy, uv.xy)
-    // Vulkan/SDL_GPU clip-space y is down; uv (0,0) is the top-left texel,
-    // matching the offscreen pass that rendered at clip y = -1 onto row 0.
-    static List<float> postVerts = new List<float>
-    {
-        -1.0f, -1.0f, 0.0f, 0.0f,
-         1.0f, -1.0f, 1.0f, 0.0f,
-         1.0f,  1.0f, 1.0f, 1.0f,
-        -1.0f, -1.0f, 0.0f, 0.0f,
-         1.0f,  1.0f, 1.0f, 1.0f,
-        -1.0f,  1.0f, 0.0f, 1.0f,
-    };
-
-    const int rtW = 256;
-    const int rtH = 256;
-
-    public static void OnInit()
-    {
-    }
-
-    public static void OnEvent(EventData e)
-    {
-    }
-
-    public static void OnQuit()
-    {
-    }
-
-    public static void OnFrame(float dt)
-    {
-        Io.LoadText("data/05_offscreen.vs.slang",
-            out var ovs, out var ovsv, out _, out _);
-        Io.LoadText("data/05_offscreen.fs.slang",
-            out var ofs, out var ofsv, out _, out _);
-        Io.LoadText("data/05_post.vs.slang",
-            out var pvs, out var pvsv, out _, out _);
-        Io.LoadText("data/05_post.fs.slang",
-            out var pfs, out var pfsv, out _, out _);
-        if (ovs == null || ofs == null || pvs == null || pfs == null) return;
-
-        var rt = Gfx.UseTexture("rt_scene", rtW, rtH, Gfx.PixelFormat.Rgba8, null, 1,
-            new TextureOpts { Filter = Gfx.Filter.Linear, Wrap = Gfx.Wrap.Clamp, Target = true });
-        if (rt == null) return;
-
-        var shOff = Gfx.UseShader("off_shader", ovs, ofs, ovsv * 31 + ofsv);
-        var bOff = Gfx.UseBuffer("off_verts", Gfx.BufferType.Storage, offscreenVerts);
-        if (shOff == null || bOff == null) return;
-        Gfx.BeginPass(new PassOpts
-        {
-            Target = rt,
-            ClearColor = new float[] { 0.1f, 0.1f, 0.2f, 1.0f },
-        });
-        var bindings = new Bindings();
-        bindings.Set("verts", bOff);
-        Gfx.Draw(3, bindings,
-            new DrawOpts { Shader = shOff, Depth = false, Cull = Gfx.Cull.None });
+        // Assets.Shader does what 01 to 04 did by hand: it reads both files and compiles them again when one is saved
+        var scene = Assets.RenderTarget("rt_scene", 256, 256, GfxPixelFormat.Rgba8);
+        if (Assets.Shader("off_shader", "data/05_offscreen.vs.slang", "data/05_offscreen.fs.slang") is not { } draw) return;
+        var triangle = Gfx.UseBuffer("off_verts", Triangle, 1);
+        Gfx.BeginPass(new PassOptions { Target = scene, ClearColor = new Color(0.1f, 0.1f, 0.2f) });
+        Gfx.Draw(draw, 3, [new Binding("verts", triangle)], flat);
         Gfx.EndPass();
 
-        var shPost = Gfx.UseShader("post_shader", pvs, pfs, pvsv * 31 + pfsv);
-        var bPost = Gfx.UseBuffer("post_verts", Gfx.BufferType.Storage, postVerts);
-        if (shPost == null || bPost == null) return;
-        Gfx.BeginPass(new PassOpts
-        {
-            Target = Gfx.MainTex,
-            ClearColor = new float[] { 0.0f, 0.0f, 0.0f, 1.0f },
-        });
-        bindings.Clear();
-        bindings.Set("verts", bPost);
-        bindings.Set("scene", rt);
-        Gfx.Draw(6, bindings,
-            new DrawOpts { Shader = shPost, Depth = false, Cull = Gfx.Cull.None });
+        if (Assets.Shader("post_shader", "data/05_post.vs.slang", "data/05_post.fs.slang") is not { } post) return;
+        var screen = Gfx.UseBuffer("post_verts", Screen, 1);
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
+        Gfx.Draw(post, 6, [new Binding("verts", screen), new Binding("scene", scene)], flat);
         Gfx.EndPass();
     }
 }

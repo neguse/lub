@@ -222,3 +222,15 @@ interface IActor
 //---- types that grow without an end
 static class Deep { public static int Count<T>(T one, int depth) => depth == 0 ? 0 : Count<List<T>>([one], depth - 1); } //! end
 class Tree<T> { List<Tree<List<T>>> all = []; } //! end
+
+//---- a value that holds itself is asked what is in it
+record struct Loop(int X, Loop Next) //! would have a Loop in it
+{
+    public static readonly Loop First = new Loop(1, First); //! needs its own value
+}
+static class Asks
+{
+    static List<Loop> all = [Loop.First];
+    static string Text(Loop a) => $"{a}";
+    static bool Same(Loop a, Loop b) => a == b;
+}

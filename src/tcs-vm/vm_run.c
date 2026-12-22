@@ -12,43 +12,6 @@ enum {
                   // takes from the stack of C too
 };
 
-// Another thread may write `attention` and `limit`. What it wants is written
-// before the first, and read behind it.
-#if defined(__GNUC__) || defined(__clang__)
-static inline int32_t wanted(const Vm *vm) {
-  return __atomic_load_n(&vm->attention, __ATOMIC_RELAXED);
-}
-static inline char *limit_of(const Vm *vm) {
-  return __atomic_load_n(&vm->limit, __ATOMIC_RELAXED);
-}
-static void set_limit(Vm *vm, char *limit) {
-  __atomic_store_n(&vm->limit, limit, __ATOMIC_RELAXED);
-}
-static void want(Vm *vm, int32_t what) {
-  __atomic_fetch_or(&vm->attention, what, __ATOMIC_ACQ_REL);
-}
-static int32_t take_wanted(Vm *vm) {
-  return __atomic_exchange_n(&vm->attention, 0, __ATOMIC_ACQ_REL);
-}
-#else
-#include <intrin.h>
-static inline int32_t wanted(const Vm *vm) {
-  return *(const volatile int32_t *)&vm->attention;
-}
-static inline char *limit_of(const Vm *vm) {
-  return *(char *const volatile *)&vm->limit;
-}
-static void set_limit(Vm *vm, char *limit) {
-  *(char *volatile *)&vm->limit = limit;
-}
-static void want(Vm *vm, int32_t what) {
-  _InterlockedOr((volatile long *)&vm->attention, what);
-}
-static int32_t take_wanted(Vm *vm) {
-  return _InterlockedExchange((volatile long *)&vm->attention, 0);
-}
-#endif
-
 // ---- What rarely happens
 
 TCS_STOPS static void stop_outside(Vm *vm, int32_t at, int32_t count) {
@@ -66,8 +29,10 @@ TCS_STOPS static void stop_case(Vm *vm) {
 
 // Somebody wants something, or the stack is full.
 TCS_COLD static void look_up(Vm *vm) {
-  set_limit(vm, vm->stack_end);
-  int32_t wants = take_wanted(vm);
+  atomic_write_pointer(&vm->limit, vm->stack_end);
+  int32_t wants = atomic_take(&vm->attention);
+  if (wants & PAUSE)
+    vm_step(vm, vm->stack_end);
   if (wants & INTERRUPT)
     tcs_stop(vm->heap, "%s", vm->interrupt);
 }
@@ -81,8 +46,52 @@ TCS_COLD static void look_up_for(Vm *vm, const char *end) {
 void tcs_vm_interrupt(TcsHeap *heap, const char *text) {
   Vm *vm = vm_of(heap);
   vm->interrupt = text;
-  want(vm, INTERRUPT);
-  set_limit(vm, vm->stack);
+  atomic_set_bits(&vm->attention, INTERRUPT);
+  atomic_write_pointer(&vm->limit, vm->stack);
+}
+
+void tcs_vm_pause(TcsHeap *heap) {
+  Vm *vm = vm_of(heap);
+  atomic_set_bits(&vm->attention, PAUSE);
+  atomic_write_pointer(&vm->limit, vm->stack);
+}
+
+// The function has no code yet, and its frame begins at `frame`.
+TCS_COLD static void write_now(Vm *vm, Function *function, const char *frame) {
+  char why[WHY];
+  if (!vm_write(vm, function, why))
+    tcs_stop(vm->heap, "%s", why);
+  if (function->need > (size_t)(vm->stack_end - frame))
+    tcs_stop(vm->heap, "the calls are nested too deep");
+}
+
+static Function *callable(Vm *vm, int32_t number) {
+  char why[WHY];
+  Function *function = vm_callable(vm, number, why);
+  if (!function)
+    tcs_stop(vm->heap, "%s", why);
+  return function;
+}
+
+// What the class number `type` has for a method of an interface.
+TCS_COLD static Function *find_method(Vm *vm, size_t type, uint32_t method) {
+  const Program *program = vm->program;
+  size_t methods = (size_t)program->types->method_count + 1;
+  if (vm->methods[type] == vm->no_methods) {
+    Function **row = calloc(methods, sizeof(Function *));
+    if (!row)
+      tcs_stop(vm->heap, "out of memory");
+    vm->methods[type] = row;
+  }
+  const Shape *shape = program->shapes[type];
+  for (int32_t i = 0; i < shape->implementation_count; i++) {
+    const Implementation *one = &shape->implementations[i];
+    uint32_t first = (uint32_t)program->types->first_method[one->interface];
+    if (method >= first && method - first < (uint32_t)one->function_count)
+      return vm->methods[type][method] =
+                 callable(vm, one->functions[method - first]);
+  }
+  tcs_stop(vm->heap, "%s has no such method", shape->name);
 }
 
 static void *new_list(TcsHeap *heap, const TcsType *type, const char *items,
@@ -110,6 +119,12 @@ static void *new_string(TcsHeap *heap, const char *pieces, uint32_t count) {
 
 static void call_lambda(TcsHeap *heap, TcsFunc *func, void *into,
                         void *const *arguments);
+
+// The call of the host comes back, and the stack stays as it is.
+TCS_STOPS static void pause_here(Vm *vm) {
+  vm->heap->paused = true;
+  longjmp(vm->heap->entry->back, 1);
+}
 
 // ---- The loop
 
@@ -163,7 +178,7 @@ static inline void copy_bytes(void *to, const void *from, uint32_t size) {
 // A loop without a call comes by here, so that it can be interrupted.
 #define JUMP_BY(offset)                                                        \
   do {                                                                         \
-    if (TCS_UNLIKELY(wanted(vm))) {                                            \
+    if (TCS_UNLIKELY(atomic_read(&vm->attention))) {                           \
       SAVE;                                                                    \
       look_up(vm);                                                             \
     }                                                                          \
@@ -261,7 +276,7 @@ static const void *run(Vm *vm, const Code *pc, char *frame, Operation which) {
 #endif
   TcsHeap *heap = vm->heap;
   char *statics = heap->statics;
-  const TcsType *types = vm->module->program.types;
+  const TcsType *types = vm->program->base.types;
 
 #ifdef VM_THREADED
   GO;
@@ -272,7 +287,8 @@ next:
 
 #define OP(n, type)                                                            \
   CASE(COPY_##n) {                                                             \
-    A(type) = B(type);                                                         \
+    type value = B(type); /* the two can overlap */                            \
+    A(type) = value;                                                           \
     NEXT;                                                                      \
   }                                                                            \
   CASE(LOAD_STATIC_##n) {                                                      \
@@ -621,7 +637,7 @@ next:
   }
   CASE(NEW_FUNC) {
     Lambda *lambda = &B(Lambda);
-    lambda->function = &vm->set->functions[pc->c];
+    lambda->function = (const Function *)(uintptr_t)wide_of(pc);
     lambda->head.call = call_lambda;
     lambda->head.result_size = lambda->function->result_size;
     A(void *) = lambda;
@@ -645,7 +661,8 @@ next:
 #define CALL_IT(put_more)                                                      \
   do {                                                                         \
     char *new_frame = frame + pc->b;                                           \
-    if (TCS_UNLIKELY(new_frame + function->need > limit_of(vm))) {             \
+    if (TCS_UNLIKELY(new_frame + function->need >                              \
+                     atomic_read_pointer(&vm->limit))) {                       \
       SAVE;                                                                    \
       look_up_for(vm, new_frame + function->need);                             \
     }                                                                          \
@@ -665,8 +682,11 @@ next:
     const void *object =
         *(void **)(void *)(frame + pc->b + (uint32_t)sizeof(Frame));
     size_t type = (size_t)(tcs_type_of(object) - types);
-    const Function *function =
-        vm->set->methods[type * (size_t)vm->module->method_count + pc->c];
+    const Function *function = vm->methods[type][pc->c];
+    if (TCS_UNLIKELY(!function)) {
+      SAVE;
+      function = find_method(vm, type, pc->c);
+    }
     CALL_IT((void)0);
   }
   CASE(CALL_FUNC) {
@@ -677,7 +697,7 @@ next:
                        (const char *)lambda + KEEPS, function->keep_size));
   }
   CASE(CALL_EXTERNAL) {
-    const External *external = &vm->module->externals[pc->d];
+    const Called *called = &vm->program->called[pc->d];
     void **arguments = &B(void *);
     uint32_t count = pc->c;
     for (uint32_t i = 0; i < count; i++)
@@ -685,8 +705,7 @@ next:
     SAVE;
     char *top = vm->top;
     vm->top = (char *)(arguments + count);
-    external->call(heap, pc->a ? frame + pc->a : NULL, arguments,
-                   &external->types);
+    called->call(heap, pc->a ? frame + pc->a : NULL, arguments, &called->types);
     vm->top = top;
     if (TCS_UNLIKELY(heap->stopping))
       tcs_stop_on(heap);
@@ -726,8 +745,55 @@ next:
     tcs_stop(heap, "%s", A(TcsString *)->bytes);
   }
   CASE(LEAVE) { return NULL; }
+  CASE(WRITE) {
+    SAVE;
+    Function *function = (Function *)(uintptr_t)wide_of(pc);
+    write_now(vm, function, frame);
+    pc = function->code;
+    GO;
+  }
+
+  CASE(MARK) {
+    Mark *mark = (Mark *)(uintptr_t)wide_of(pc);
+    if (TCS_UNLIKELY(atomic_read(&vm->cares))) {
+      SAVE;
+      if (vm_meet(vm, mark, pc->b))
+        pause_here(vm);
+    } else {
+      vm->mark = mark;
+      mark->flags |= RAN;
+    }
+    NEXT;
+  }
+  CASE(MARK_AGAIN) {
+    Mark *mark = (Mark *)(uintptr_t)wide_of(pc);
+    if (TCS_UNLIKELY(atomic_read(&vm->cares))) {
+      SAVE;
+      vm_meet_again(vm, mark, pc->b);
+    } else {
+      vm->mark = mark;
+    }
+    NEXT;
+  }
+  CASE(VALUE) {
+    if (vm->watches & TCS_LINES && !vm->skips) {
+      Site *site = (Site *)(uintptr_t)wide_of(pc);
+      copy_bytes(site->value, frame + pc->b, site->type->size);
+      site->has_value = 1;
+    }
+    NEXT;
+  }
+  CASE(ZERO_FRAME) {
+    memset(frame + pc->a, 0, pc->b);
+    NEXT;
+  }
+  CASE(ZERO_OBJECT) {
+    memset(A(void *), 0, pc->b);
+    NEXT;
+  }
 
   CASE(ITEM_PART_N)
+  CASE(OWNER)
   CASE(TARGET)
   CASE(ARGUMENT)
   CASE(BEGIN)
@@ -756,23 +822,36 @@ void set_op(Code *code, Operation op) {
 #endif
 }
 
+bool is_op(const Code *code, Operation op) {
+  Code other;
+  set_op(&other, op);
+  return code->op == other.op;
+}
+
 // ---- Calls from C
 
 // Where the frame of the function will be. In front of it stands one that says
 // where the program was, and has room for the result.
-static char *call_from_c(Vm *vm, const Function *function) {
+static char *call_from_c(Vm *vm, Function *function) {
   if (!vm->heap->entry->outer) {
     vm->top = vm->stack;
     vm->pc = NULL;
     vm->frame = NULL;
     vm->depth = 0;
-    set_limit(vm, vm->stack_end);
-    take_wanted(vm);
+    atomic_write_pointer(&vm->limit, vm->stack_end);
+    int32_t wants = atomic_take(&vm->attention);
+    if (vm->is_watching)
+      vm_begins(vm);
+    if (wants & PAUSE)
+      vm_step(vm, vm->stack_end);
   }
   char *outer = vm->top;
   size_t size = sizeof(Frame) + ((function->result_size + 7) & ~7u);
-  if (vm->depth >= MOST_DEEP ||
-      size + function->need > (size_t)(vm->stack_end - outer))
+  if (vm->depth >= MOST_DEEP || size > (size_t)(vm->stack_end - outer))
+    tcs_stop(vm->heap, "the calls are nested too deep");
+  if (!function->written)
+    write_now(vm, function, outer + size);
+  else if (size + function->need > (size_t)(vm->stack_end - outer))
     tcs_stop(vm->heap, "the calls are nested too deep");
   *(Frame *)(void *)outer = (Frame){vm->pc, vm->frame};
   *(Frame *)(void *)(outer + size) = (Frame){&vm->leave[1], outer};
@@ -792,15 +871,21 @@ static void run_from_c(Vm *vm, const Function *function, char *frame,
   vm->top = outer;
 }
 
+// All parameters but those that a lambda keeps.
+static void put_arguments(const Vm *vm, const Function *function, char *frame,
+                          void *const *arguments) {
+  const Routine *routine = vm->program->routines[function->number];
+  for (int32_t i = function->keeps; i < routine->parameter_count; i++)
+    memcpy(frame + function->offsets[i], arguments[i - function->keeps],
+           vm->program->base.types[routine->types[i]].size);
+}
+
 void vm_call(TcsHeap *heap, int32_t number, void *into,
              void *const *arguments) {
   Vm *vm = vm_of(heap);
-  const Routine *routine = &vm->module->routines[number];
-  const Function *function = &vm->set->functions[number];
+  Function *function = callable(vm, number);
   char *frame = call_from_c(vm, function);
-  for (int32_t i = 0; i < routine->parameter_count; i++)
-    memcpy(frame + routine->registers[i].offset, arguments[i],
-           vm->module->types[routine->registers[i].type].size);
+  put_arguments(vm, function, frame, arguments);
   run_from_c(vm, function, frame, into);
 }
 
@@ -808,13 +893,9 @@ static void call_lambda(TcsHeap *heap, TcsFunc *func, void *into,
                         void *const *arguments) {
   Vm *vm = vm_of(heap);
   const Lambda *lambda = (const Lambda *)(const void *)func;
-  const Function *function = lambda->function;
-  const Routine *routine = &vm->module->routines[function->number];
+  Function *function = function_at(vm, lambda->function->number);
   char *frame = call_from_c(vm, function);
-  int32_t keeps = routine->keeps < 0 ? 0 : routine->keeps;
-  for (int32_t i = keeps; i < routine->parameter_count; i++)
-    memcpy(frame + routine->registers[i].offset, arguments[i - keeps],
-           vm->module->types[routine->registers[i].type].size);
+  put_arguments(vm, function, frame, arguments);
   if (function->keep_size)
     memcpy(frame + function->keep_at, (const char *)lambda + KEEPS,
            function->keep_size);
@@ -822,71 +903,137 @@ static void call_lambda(TcsHeap *heap, TcsFunc *func, void *into,
 }
 
 void vm_start(TcsHeap *heap) {
-  const Module *module = vm_of(heap)->module;
-  for (int32_t i = 0; i < module->program.static_count; i++) {
-    int32_t number = module->static_order[i];
-    vm_call(heap, module->initials[number].function,
-            heap->statics + module->program.statics[number].offset, NULL);
+  const Program *program = vm_of(heap)->program;
+  Checker checker;
+  char why[WHY] = "out of memory";
+  bool is_good = vm_begin_check(&checker, program);
+  for (int32_t i = 0; is_good && i < program->order_count; i++) {
+    int32_t number = program->static_order[i];
+    const Static *one = program->statics[number];
+    is_good = vm_check(&checker, one->initial, one->name, why);
+    checker.has_value[number] = true;
   }
+  if (is_good)
+    vm_keep_makers(vm_of(heap), &checker, true);
+  vm_end_check(&checker);
+  if (!is_good)
+    tcs_stop(heap, "%s", why);
+  for (int32_t i = 0; i < program->order_count; i++) {
+    int32_t number = program->static_order[i];
+    vm_call(heap, program->statics[number]->initial,
+            heap->statics + program->base.statics[number].offset, NULL);
+  }
+}
+
+static void go_on(TcsHeap *heap, void *context, void *into,
+                  void *const *arguments) {
+  (void)context;
+  (void)into;
+  (void)arguments;
+  Vm *vm = vm_of(heap);
+  run(vm, vm->pc + 1, vm->frame, LEAVE_OPERATION);
+  vm->depth = 0;
+  vm->pc = NULL;
+  vm->frame = NULL;
+  vm->top = vm->stack;
+}
+
+bool tcs_vm_go_on(TcsHeap *heap, TcsStep step) {
+  Vm *vm = vm_of(heap);
+  if (!heap->paused)
+    return false;
+  heap->paused = false;
+  if (step != TCS_GO)
+    vm_step(vm, step == TCS_INTO   ? vm->stack_end
+                : step == TCS_OVER ? vm->frame
+                                   : vm->frame - 1);
+  return tcs_enter(heap, go_on, NULL, NULL, NULL);
 }
 
 // ---- Who called whom
 
-static TcsPlace place_of(const Module *module, const Spot *spot) {
-  const File *file = &module->files[spot->file];
+TcsPlace vm_place(const Program *program, const Spot *spot) {
+  const Home *home = &program->homes[spot->function];
+  if (home->file < 0)
+    return (TcsPlace){.path = ""};
+  const File *file = program->files[home->file];
+  int32_t start = home->start + spot->start;
   int32_t low = 0, high = file->line_count;
   while (high - low > 1) {
     int32_t middle = low + (high - low) / 2;
-    if (file->lines[middle] <= spot->start)
+    if (file->lines[middle] <= start)
       low = middle;
     else
       high = middle;
   }
   int32_t first = file->line_count ? file->lines[low] : 0;
   return (TcsPlace){.path = file->path,
-                    .start = spot->start,
-                    .end = spot->end,
+                    .start = start,
+                    .end = home->start + spot->end,
                     .line = low + 1,
-                    .column = spot->start - first + 1};
+                    .column = start - first + 1};
+}
+
+Callers vm_first_caller(const Vm *vm) {
+  return (Callers){.vm = vm, .pc = vm->pc, .frame = vm->frame, .spot = -1};
+}
+
+// The number of the Spot that the code is at.
+static int32_t spot_at(Callers *it, const Code *pc) {
+  // A function without code is not under way yet.
+  if (!pc || is_op(pc, WRITE_OPERATION))
+    return -1;
+  const Code *owner = pc;
+  while (!is_op(owner, OWNER_OPERATION))
+    owner++;
+  it->written = ((const Function *)(uintptr_t)wide_of(owner))->written;
+  return it->written->spot_of[pc - it->written->code];
+}
+
+bool vm_next_caller(Callers *it, const Spot **spot, char **frame) {
+  while (it->spot < 0) {
+    if (!it->frame)
+      return false;
+    it->own = it->frame;
+    it->spot = spot_at(it, it->pc);
+    const Frame *here = (const Frame *)(const void *)it->frame;
+    it->pc = here->back;
+    it->frame = here->caller;
+    // A call from C stands in between: its frame says where the program was,
+    // and that is not behind a call.
+    if (it->pc == &it->vm->leave[1]) {
+      const Frame *outer = (const Frame *)(const void *)it->frame;
+      it->pc = outer->back;
+      it->frame = outer->caller;
+    } else {
+      it->pc--;
+    }
+  }
+  *spot = &it->written->spots[it->spot];
+  it->spot = (*spot)->caller;
+  *frame = it->spot < 0 ? it->own : NULL;
+  return true;
 }
 
 void vm_callers(TcsHeap *heap, TcsStop *stop) {
   Vm *vm = vm_of(heap);
-  const Module *module = vm->module;
-  const CodeSet *set = vm->set;
-  const Code *pc = vm->pc;
-  const char *frame = vm->frame;
   int32_t count = 0;
-  while (frame) {
-    if (pc >= set->code && pc < set->code + set->code_count) {
-      for (int32_t at = set->spots[pc - set->code]; at >= 0;
-           at = module->spots[at].caller) {
-        if (count == vm->caller_space) {
-          int32_t space = count * 2 + 16;
-          TcsCaller *callers =
-              realloc(vm->callers, (size_t)space * sizeof(TcsCaller));
-          if (!callers)
-            break;
-          vm->callers = callers;
-          vm->caller_space = space;
-        }
-        const Spot *spot = &module->spots[at];
-        vm->callers[count++] = (TcsCaller){
-            module->routines[spot->function].name, place_of(module, spot)};
-      }
+  Callers all = vm_first_caller(vm);
+  const Spot *spot;
+  char *frame;
+  while (vm_next_caller(&all, &spot, &frame)) {
+    if (count == vm->caller_space) {
+      int32_t space = count * 2 + 16;
+      TcsCaller *callers =
+          realloc(vm->callers, (size_t)space * sizeof(TcsCaller));
+      if (!callers)
+        break;
+      vm->callers = callers;
+      vm->caller_space = space;
     }
-    const Frame *here = (const Frame *)(const void *)frame;
-    pc = here->back;
-    frame = here->caller;
-    // A call from C stands in between: its frame says where the program was,
-    // and that is not behind a call.
-    if (pc == &vm->leave[1]) {
-      const Frame *outer = (const Frame *)(const void *)frame;
-      pc = outer->back;
-      frame = outer->caller;
-    } else {
-      pc--;
-    }
+    vm->callers[count++] =
+        (TcsCaller){vm->program->routines[spot->function]->name,
+                    vm_place(vm->program, spot)};
   }
   stop->callers = vm->callers;
   stop->caller_count = count;
@@ -898,21 +1045,19 @@ bool vm_attach(TcsHeap *heap) {
   Vm *vm = calloc(1, sizeof *vm);
   if (!vm)
     return false;
+  vm->heap = heap;
+  heap->runner = vm;
   vm->stack = malloc(STACK);
-  if (!vm->stack) {
-    free(vm);
+  if (!vm->stack || !vm_run_program(vm, program_of(heap->program))) {
+    vm_detach(heap);
     return false;
   }
-  vm->heap = heap;
-  vm->module = (const Module *)(const void *)heap->program;
-  vm->set = &vm->module->plain;
   vm->stack_end = vm->limit = vm->stack + STACK;
   vm->top = vm->stack;
   for (int i = 0; i < 2; i++) {
     set_op(&vm->leave[i], LEAVE_OPERATION);
     vm->leave[i].a = sizeof(Frame);
   }
-  heap->runner = vm;
   return true;
 }
 
@@ -920,8 +1065,21 @@ void vm_detach(TcsHeap *heap) {
   Vm *vm = vm_of(heap);
   if (!vm)
     return;
+  vm_end_watch(vm);
+  vm_end_code(vm);
+  free(vm->notes);
   free(vm->callers);
   free(vm->stack);
   free(vm);
   heap->runner = NULL;
+}
+
+void vm_set_program(TcsProgram *program) {
+  program->start = vm_start;
+  program->call = vm_call;
+  program->callers = vm_callers;
+  program->local = vm_local;
+  program->ended = vm_ended;
+  program->attach = vm_attach;
+  program->detach = vm_detach;
 }

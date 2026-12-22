@@ -9,11 +9,9 @@
 // D3D12 switches heaps inside a dispatch when the descriptor heap of the frame slot fills for the first time, and the later draws draw the same set of textures as the earlier half in the new heap.
 // The 2nd heavy frame has draws only (Vulkan in sdlgpu binds uniforms with dynamic offsets, and lavapipe creates a descriptor set at run time for each such bind. Dispatching in both frames makes that allocation fail on the CI lavapipe, and it crashes).
 // A light frame is placed after the heavy frame, then another heavy frame is checked (Vulkan returns surplus descriptor pools in the light frame).
-using System;
-using System.Collections.Generic;
 using Lub;
 
-public static class TestManyDraws
+class TestManyDraws : IGame
 {
     const int w = 200;
     const int h = 100;
@@ -25,16 +23,15 @@ public static class TestManyDraws
     const int lightFrames = 4;
     const int heavyFrames = 2;
 
-    static Readback? rb;
-    static int frames;
-    static readonly List<float[]> cells = new List<float[]>();
-    static readonly List<float[]> tints = new List<float[]>();
-    static readonly List<float> codes = new List<float>();
-    static readonly float[] counterCell = new float[] { 0, h, w, h + 1 };
+    int frames = 0;
+    List<List<float>> cells = [];
+    List<List<float>> tints = [];
+    List<float> codes = [];
+    List<float> counterCell = [0, h, w, h + 1];
 
-    static int heavyDone;
-    static int pending;
-    static int lightLeft;
+    int heavyDone = 0;
+    int pending = 0;
+    int lightLeft = 0;
 
     // The (filter, wrap) of texture t, and the value returned by PROBE in fs (0..255).
     static bool Nearest(int t)
@@ -56,13 +53,12 @@ public static class TestManyDraws
         return 0.25f * between + 0.75f * outside;
     }
 
-    public static void OnInit()
+    public void Init()
     {
-        rb = Gfx.Readback("many_draws");
         for (var k = 0; k < n; k++)
         {
-            cells.Add(new float[] { k % w, k / w, w, h + 1 });
-            tints.Add(new float[] { (k % ntint) / 255.0f, 0, 0, 0 });
+            cells.Add([k % w, k / w, w, h + 1]);
+            tints.Add([(k % ntint) / 255.0f, 0, 0, 0]);
         }
         for (var t = 0; t < ntex; t++)
             codes.Add(Probe(t));
@@ -73,17 +69,17 @@ public static class TestManyDraws
         return Math.Abs(v - want) <= 3;
     }
 
-    static void Verify(Bytes bytes, int stride, bool dispatched)
+    void Verify(Bytes bytes, int stride, bool dispatched)
     {
         for (var k = 0; k < n; k++)
         {
             var off = (k / w) * stride + (k % w) * 4;
             var t = k % ntex;
             var t2 = (k + 2) % ntex;
-            var r = bytes.Get(off);
-            var g = bytes.Get(off + 1);
-            var b = bytes.Get(off + 2);
-            var a = bytes.Get(off + 3);
+            var r = bytes.At(off);
+            var g = bytes.At(off + 1);
+            var b = bytes.At(off + 2);
+            var a = bytes.At(off + 3);
             if (!Near(r, codes[t]) || !Near(g, codes[t2]) || b != k % ntint || a != t)
             {
                 Check.Fail($"test_many_draws: draw {k} of {n} wrote ({r}, {g}, {b}, {a}), want ({codes[t]:F0}, {codes[t2]:F0}, {k % ntint}, {t})");
@@ -93,48 +89,47 @@ public static class TestManyDraws
         if (!dispatched)
             return;
         var o = h * stride;
-        var count = bytes.Get(o) + bytes.Get(o + 1) * 256;
-        var last = bytes.Get(o + 2) + bytes.Get(o + 3) * 256;
+        var count = bytes.At(o) + bytes.At(o + 1) * 256;
+        var last = bytes.At(o + 2) + bytes.At(o + 3) * 256;
         Check.That(count == ndispatch && last == ndispatch - 1,
             $"test_many_draws: {ndispatch} dispatches counted {count} (last step {last}), want {ndispatch} (last step {ndispatch - 1})");
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
+        if (Check.Over()) return;
         frames++;
         Check.That(frames < 600, "test_many_draws: readback never became ready");
 
-        Io.LoadText("data/test_many_draws.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("data/test_many_draws.fs.slang", out var fs, out var verFs, out _, out _);
-        Io.LoadText("data/test_many_draws.cs.slang", out var cs, out var verCs, out _, out _);
-        Io.LoadText("data/test_many_draws_counter.fs.slang", out var counterFs, out var verCounter, out _, out _);
-        if (vs == null || fs == null || cs == null || counterFs == null)
+        var vsFile = Io.LoadText("data/test_many_draws.vs.slang");
+        var vsOrNull = vsFile.Text;
+        var fsFile = Io.LoadText("data/test_many_draws.fs.slang");
+        var csFile = Io.LoadText("data/test_many_draws.cs.slang");
+        var counterFsFile = Io.LoadText("data/test_many_draws_counter.fs.slang");
+        if (vsOrNull is not { } vs || fsFile.Text is not { } fs || csFile.Text is not { } cs || counterFsFile.Text is not { } counterFs)
             return;
-        var sh = Gfx.UseShader("sh", vs, fs, verVs ^ verFs);
-        var shCounter = Gfx.UseShader("counter", vs, counterFs, verVs ^ verCounter);
-        var shCs = Gfx.UseShaderCompute("cs", cs, verCs);
-        var texs = new List<TextureRef>();
+        var sh = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
+        var shCounter = Gfx.UseShader("counter", vs, counterFs, vsFile.Version ^ counterFsFile.Version);
+        var shCs = Gfx.UseComputeShader("cs", cs, csFile.Version);
+        List<TextureRef> texs = [];
         for (var t = 0; t < ntex; t++)
         {
-            texs.Add(Gfx.UseTexture("tex" + t, 2, 1, Gfx.PixelFormat.Rgba8, new List<int> { 0, t, 0, 255, 255, t, 0, 255 }, 1,
-                new TextureOpts
-                {
-                    Filter = Nearest(t) ? Gfx.Filter.Nearest : Gfx.Filter.Linear,
-                    Wrap = Clamp(t) ? Gfx.Wrap.Clamp : Gfx.Wrap.Repeat,
-                })!);
+            List<byte> pixels = [0, (byte)t, 0, 255, 255, (byte)t, 0, 255];
+            texs.Add(Gfx.UseTexture($"tex{t}", 2, 1, GfxPixelFormat.Rgba8, pixels, 1, new TextureOptions {
+                    Filter = Nearest(t) ? GfxFilter.Nearest : GfxFilter.Linear,
+                    Wrap = Clamp(t) ? GfxWrap.Clamp : GfxWrap.Repeat,
+                }));
         }
-        var counts = new List<BufferRef>();
-        counts.Add(Gfx.UseBuffer("count0", Gfx.BufferType.Storage, new List<float> { 0, 0, 0, 0 }, 1)!);
-        counts.Add(Gfx.UseBuffer("count1", Gfx.BufferType.Storage, new List<float> { 0, 0, 0, 0 }, 1)!);
-        var rt = Gfx.UseTexture("rt", w, h + 1, Gfx.PixelFormat.Rgba8, null, 1,
-            new TextureOpts { Target = true, Filter = Gfx.Filter.Nearest, Wrap = Gfx.Wrap.Clamp });
-        if (sh == null || shCounter == null || shCs == null || rt == null) return;
-        var opts = new DrawOpts { Shader = sh, Depth = false, Cull = Gfx.Cull.None };
+        List<BufferRef> counts = [];
+        counts.Add(Gfx.UseBuffer("count0", [0f, 0, 0, 0], 1));
+        counts.Add(Gfx.UseBuffer("count1", [0f, 0, 0, 0], 1));
+        var rt = Gfx.UseTextureEmpty("rt", w, h + 1, GfxPixelFormat.Rgba8,
+            new TextureOptions { Target = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
+        var opts = new DrawOptions { Depth = false, Cull = GfxCull.None };
 
         var heavy = pending == 0 && lightLeft == 0;
         var dispatching = heavy && heavyDone == 0;
-        var bindings = new Bindings();
-        Gfx.BeginPass(new PassOpts { Target = rt, ClearColor = new float[] { 0, 0, 0, 0 } });
+        Gfx.BeginPass(new PassOptions { Target = rt, ClearColor = new Color(0, 0, 0, 0) });
         var draws = heavy ? n : nlight;
         for (var k = 0; k < draws; k++)
         {
@@ -143,57 +138,52 @@ public static class TestManyDraws
                 Gfx.EndPass();
                 for (var i = 0; i < ndispatch; i++)
                 {
-                    bindings.Clear();
-                    bindings.Set("src", counts[i % 2]);
-                    bindings.Set("dst", counts[(i + 1) % 2]);
-                    bindings.Set("step", new Vec4(i, 0, 0, 0));
-                    Gfx.Dispatch(1, 1, 1, bindings,
-                        new DispatchOpts { Shader = shCs });
+                    Gfx.Dispatch(shCs, 1, 1, 1,
+                        [
+                            new Binding("src", counts[i % 2]),
+                            new Binding("dst", counts[(i + 1) % 2]),
+                            new Binding("step", new Vec4(i, 0, 0, 0)),
+                        ]);
                 }
-                Gfx.BeginPass(new PassOpts { Target = rt, Load = Gfx.LoadAction.Load });
+                Gfx.BeginPass(new PassOptions { Target = rt, Load = GfxLoadAction.Load });
             }
-            bindings.Clear();
-            bindings.Set("tex", texs[k % ntex]);
-            bindings.Set("tex2", texs[(k + 2) % ntex]);
-            bindings.Set("cell", cells[k]);
-            bindings.Set("tint", tints[k]);
-            Gfx.Draw(6, bindings, opts);
+            Gfx.Draw(sh, 6,
+                [
+                    new Binding("tex", texs[k % ntex]),
+                    new Binding("tex2", texs[(k + 2) % ntex]),
+                    new Binding("cell", cells[k]),
+                    new Binding("tint", tints[k]),
+                ],
+                opts);
         }
         if (dispatching)
         {
-            bindings.Clear();
-            bindings.Set("counter", counts[ndispatch % 2]);
-            bindings.Set("cell", counterCell);
-            Gfx.Draw(6, bindings,
-                new DrawOpts { Shader = shCounter, Depth = false, Cull = Gfx.Cull.None });
+            Gfx.Draw(shCounter, 6,
+                [
+                    new Binding("counter", counts[ndispatch % 2]),
+                    new Binding("cell", counterCell),
+                ],
+                new DrawOptions { Depth = false, Cull = GfxCull.None });
         }
         Gfx.EndPass();
 
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
 
-        Gfx.ReadbackStatus st;
-        Bytes? bytes;
-        int rw;
-        int rh;
-        int stride;
-        int id;
-        string? err;
+        var readOrNull = Gfx.TakeRead("many_draws");
         if (heavy)
         {
             pending = heavyDone + 1;
-            Gfx.ReadTexture(rb!, rt, pending, out st, out bytes, out rw, out rh, out _, out stride, out id, out _, out err);
+            _ = Gfx.RequestRead("many_draws", rt, pending);
         }
         else
         {
             lightLeft = Math.Max(lightLeft - 1, 0);
-            Gfx.ReadTexture(rb!, rt, null, out st, out bytes, out rw, out rh, out _, out stride, out id, out _, out err);
         }
-        Check.That(st != Gfx.ReadbackStatus.Error, "read_texture failed: " + err);
-        if (st != Gfx.ReadbackStatus.Ready)
+        if (readOrNull is not { } read)
             return;
-        Check.That(id == pending && rw == w && rh == h + 1, "unexpected readback result");
-        Verify(bytes!, stride, pending == 1);
+        Check.That(read.Id == pending && read.Width == w && read.Height == h + 1, "unexpected readback result");
+        Verify(read.Pixels, read.Stride, pending == 1);
         heavyDone = pending;
         pending = 0;
         if (heavyDone == heavyFrames)
@@ -202,10 +192,5 @@ public static class TestManyDraws
             return;
         }
         lightLeft = lightFrames;
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }

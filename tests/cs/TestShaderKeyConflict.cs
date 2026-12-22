@@ -2,25 +2,25 @@
 // A declaration with the same version returns the same ref, and a different version in the same frame is an error.
 // A different version in the next frame is an edit, so it is recreated; this also works in the frame after one that ended with an error.
 // A declaration that failed to compile is also a declaration; declaring the same version again is not a conflict and does not recompile.
-using System;
 using Lub;
 
-public static class TestShaderKeyConflict
+class TestShaderKeyConflict : IGame
 {
-    static int frame;
+    int frame = 0;
+    int good = 0;
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 64, Height = 64 });
+        App.Config(new ConfigOptions { Width = 64, Height = 64 });
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        Check.Frame();
+        if (Check.Over()) return;
         frame++;
-        Io.LoadText("data/test_swept_ref_error.vs.slang", out var vs, out _, out _, out _);
-        Io.LoadText("data/test_swept_ref_error.fs.slang", out var fs, out _, out _, out _);
-        if (vs == null || fs == null)
+        var vsOrNull = Io.LoadText("data/test_swept_ref_error.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_swept_ref_error.fs.slang").Text;
+        if (vsOrNull is not { } vs || fsOrNull is not { } fs)
         {
             frame--;
             return;
@@ -30,7 +30,7 @@ public static class TestShaderKeyConflict
             // A failed version is not recompiled, so "recompile failed" appears in the log only once.
             var kept = Gfx.UseShader("conflict_sh", "broken", "broken", 105);
             var again = Gfx.UseShader("conflict_sh", "broken", "broken", 105);
-            Check.That(kept != null && kept.Version == 4 && again != null && again.Version == 4,
+            Check.That(kept == again && kept.Id == good,
                 "a failed compile must keep the old shader without a conflict");
             return;
         }
@@ -41,16 +41,12 @@ public static class TestShaderKeyConflict
         }
         var first = Gfx.UseShader("conflict_sh", vs, fs, frame);
         var second = Gfx.UseShader("conflict_sh", vs, fs, frame);
-        Check.That(first != null && first.Version == frame && second != null && second.Version == frame, "the same version must return the same shader");
+        Check.That(first.Version == frame && second.Version == frame, "the same version must return the same shader");
+        good = first.Id;
         if (frame == 3)
         {
             Check.Error("a different version in the same frame must fail", "different versions");
-            Gfx.UseShader("conflict_sh", vs, fs, frame + 100);
+            _ = Gfx.UseShader("conflict_sh", vs, fs, frame + 100);
         }
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }

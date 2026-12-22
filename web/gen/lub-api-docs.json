@@ -872,43 +872,43 @@
                   "name": "Restart",
                   "kind": "method",
                   "signature": "static void Restart(AppRef app)",
-                  "doc": "ゲームを作り直すよう求める。\n`Quitting` が true の frame を 1 回動かしてから VM を作り直し、`Init` から始める (hot reload が差分を当てられないときの作り直しと同じ)。\nゲームの変数はすべて初期値に戻り、key で宣言した GPU の資源と音は残る。\n開発中の player (`lub <Entry>.csproj`、web) だけで効き、release build では何もしない。\n`App.Use` で開いた app なら、次の `Step` が `Quitting` の frame になり、その後に作り直す。閉じた app では何もしない。"
+                  "doc": "ゲームを作り直すよう求める。\n`Quitting` が true の frame を 1 回動かしてから、`Init` から始める (hot reload が状態を引き継げないときの作り直しと同じ)。\nゲームの変数はすべて初期値に戻り、key で宣言した GPU の資源と音は残る。\n.NET で動かしているときは何もしない。\n`App.Use` で開いた app なら、次の `Step` が `Quitting` の frame になり、その後に作り直す。閉じた app では何もしない。"
                 },
                 {
                   "name": "Use",
                   "kind": "method",
                   "signature": "static AppRef Use(string key, string module, string entry)",
-                  "doc": "別の app を key で宣言する。\nmodule は tcs VM の bytecode (.tcsb) か、ゲームの .csproj の path。\nentry はその中の entry class の名前で、空なら module の名前。\n.csproj は `lub <Entry>.csproj` と同じに build して watch し、ソースを保存すると開いた app だけに hot reload を当てる。\nbuild を待つ間は `Step` が false を返し、この app は止まらない。\n.csproj の app のソースは tcs の --trace で変換する。\n.csproj を開けるのは `lub <Entry>.csproj` の player だけで、web では .tcsb を開く。\n.tcsb の app は、隣の `<Entry>.batch` (tcs vm の差分) を当て、.tcsb の書き直しで作り直す。\nbatch を当てた時の .tcsb は当てた版として扱うので、batch と一緒に、当てた後の版の .tcsb を batch より先に書いてよい (作り直す時に読む版が揃う)。\n隣に `<Entry>.errors` (通らなかった build の診断) を置くと、読んで消し、`Status` の BuildError に入れる。\n開かれた app は自分の VM、key の資源、物理、音を持ち、この app とは何も共有しない。\n宣言が途切れると、資源と同じ規則で閉じる。閉じる前に、`Quitting` が true の frame を 1 回動かす。\n同じ key で module か entry を変えると、閉じて開き直す。\nmodule の読み込みと `Init` は最初の `Step` で行う。\ntcs VM の player (`lub <Entry>.csproj`、web) だけで使え、ほかでは error。"
+                  "doc": "別の app を key で宣言する。\nmodule は、ゲームの .csproj か、`lub export` などが作る .tcsb の path。\nentry は、その中の `IGame` の class の名前。\n空なら、プログラムに 1 つだけある `IGame` か、いくつかあれば module の file と同じ名前のもの。\n.csproj は lub が build し、`lub Game.csproj` と同じに、ソースが変わると次の `Step` の始めに、動いている app に当てる。\nbuild が通らないときは、当てずに前のまま動く (`Status` の BuildErrors)。\n状態を引き継げない変更なら、その `Step` が `Quitting` の frame になり、その後に作り直す。\n.tcsb は読んだものがずっと動く。web の player は .tcsb だけを開ける (`lub edit` の page は .csproj も開ける)。\n開かれた app は、変数、key の資源、物理、音を自分だけで持ち、この app とは何も共有しない。\nfile の path は、開かれた app の .csproj か .tcsb の directory からになる。\n宣言が途切れると、資源と同じ規則で閉じる。閉じる前に、`Quitting` が true の frame を 1 回動かす。\n同じ key で module か entry を変えると、閉じて開き直す。\n最初の build と `Init` は、最初の `Step` で行う。\n`tcs c` で作ったゲームと .NET では error になる。"
                 },
                 {
-                  "name": "Inputs",
+                  "name": "Edit",
                   "kind": "method",
-                  "signature": "static ProjectInputs? Inputs(string csproj)",
-                  "doc": "ゲームの .csproj から、変換の入力を集める (`lub <Entry>.csproj` と同じ規則)。\n自分で変換し、できた .tcsb を `Use` で開く app (エディタなど) が使う。\n.csproj を読める player (`lub <Entry>.csproj`) だけで使え、web と、読めない .csproj と、入力にゲームが名指せない file (project の directory と mount の外) があるときは null。"
+                  "signature": "static void Edit(AppRef app, string path, string? text)",
+                  "doc": "開いた app の .csproj のソース 1 つを、disk の file の代わりに text にする (エディタの、まだ保存していない文字)。\npath は、その .csproj の directory からの path で、`BuildError` の Path と同じ書き方。\n無い file を渡すと、その file が足されたのと同じになる。\nnull を渡すと、disk の file に戻る。\n次の `Step` の始めに、file を保存したときと同じに build して当てる。\ncs-lib のソースと、.tcsb で開いた app では何もしない。"
                 },
                 {
                   "name": "Step",
                   "kind": "method",
                   "signature": "static bool Step(AppRef app, TextureRef target, float dt, StepInput input)",
-                  "doc": "開いた app を 1 frame 進める。\napp の `Gfx.MainTex` への描画は target に入り、`Gfx.Size` は target の大きさを返す。\ntarget は `Target = true` で宣言した color の texture。\n`Frame` の中で、pass の外から呼ぶ。\n進めた frame が最後まで動いたら true。\nmodule を読めないか、`Frame` が途中で止まったか、app が `App.Quit` を呼んだ後なら false。\n開いた app の中では、`Ui` は何もせず、`App.Use` は error になる。"
+                  "doc": "開いた app を 1 frame 進める。\napp の `Gfx.MainTex` への描画は target に入り、`Gfx.Size` は target の大きさを返す。\ntarget は `Target = true` で宣言した color の texture。\n`Frame` の中で、pass の外から呼ぶ。\n進めた frame が最後まで動いたら true。\n動くプログラムが無いか、`Frame` が途中で止まったか、app が `App.Quit` を呼んだ後なら false。\n開いた app の中では、`Ui` は何もせず、`App.Use` は error になる。"
                 },
                 {
                   "name": "Status",
                   "kind": "method",
                   "signature": "static AppStatus Status(AppRef app)",
-                  "doc": "開いた app の今の様子。\nまだ `Step` していない app は、何も起きていない状態を返す。"
+                  "doc": "開いた app の今の様子。\nまだ `Step` していない app では、何も起きていない。"
                 },
                 {
                   "name": "Save",
                   "kind": "method",
                   "signature": "static string? Save(AppRef app, int slot)",
-                  "doc": "開いた app の状態を、番号 slot の控えに書く (同じ番号の前の控えは置き換える)。\n状態は、app の変数の全部と、そこから届く object。\n控えはこの app (開いた側) が持ち、`Drop` で捨てるか、この app が終わるまで残る。\n物理の world、音、file、key で宣言した資源の中身は入らない。\nまだ `Step` していない app は、module を読み込んで `Init` を呼んでから書く。\n書けたら null、書けなければ理由 (module を読めない、など)。"
+                  "doc": "開いた app の状態を、番号 slot の控えに書く (同じ番号の前の控えは置き換える)。\n状態は、app の変数の全部と、そこから届く object。\n控えはこの app (開いた側) が持ち、`Drop` で捨てるか、この app が終わるまで残る。\n物理の world、音、file、key で宣言した資源の中身は入らない。\nまだ `Step` していない app は、build して `Init` を呼んでから書く。\n書けたら null、書けなければ理由。"
                 },
                 {
                   "name": "Load",
                   "kind": "method",
                   "signature": "static string? Load(AppRef app, int slot)",
-                  "doc": "番号 slot の控えを、開いた app に読み込む。\napp の変数は控えの値に置き換わり、次の `Step` はそこから続く。\n控えを書いた app と別の app にも、控えた後にコードを変えた app にも読み込める。\n関数の中身は違ってよい。型の形が違えば、field を名前で対応させて移す (種類と型が同じ field は控えの値、足した field と型を変えた field は初期値、消した field は捨てる)。\n物理の world、音、file は読み込む前のまま。\n資源の ref は控えを書いた app のもので、別の app に読み込むと、宣言し直すまで使えない。\nまだ `Step` していない app は、module を読み込んで `Init` を呼んでから読み込む。\n読み込めたら null。断ったら理由 (控えが無い、控えにある型が今の版に無い、など) で、app の状態は変わらない。"
+                  "doc": "番号 slot の控えを、開いた app に読み込む。\napp の変数は控えの値に置き換わり、次の `Step` はそこから続く。\n控えを書いた後にコードを変えた app にも、同じゲームを開いた別の app にも読み込める。\n型や変数が変わっていれば、hot reload と同じ決まりで値を引き継ぐ。\n物理の world、音、file は読み込む前のまま。\n資源の ref は控えを書いた app のもので、別の app に読み込むと、宣言し直すまで使えない。\nまだ `Step` していない app は、build して `Init` を呼んでから読み込む。\n読み込めたら null。読み込めなければ理由で、app の状態は変わらない。"
                 },
                 {
                   "name": "Drop",
@@ -982,11 +982,45 @@
             },
             {
               "kind": "struct",
+              "path": "BuildError",
+              "name": "BuildError",
+              "module": "Lub.App",
+              "file": "cs-lib/Lub.ref.cs#L59",
+              "doc": "開いた app を build したときの error。\nPath は、その .csproj の directory からの path (cs-lib のソースは \"cs-lib/…\")。\nLine と Column は 1 から数え、Column の 1 つは 1 文字。\nソースの場所を持たない error では Line と Column は 0 で、.tcsb を読めない error では Path は module の path。",
+              "members": [
+                {
+                  "name": "Path",
+                  "kind": "field",
+                  "signature": "string Path",
+                  "doc": ""
+                },
+                {
+                  "name": "Line",
+                  "kind": "field",
+                  "signature": "int Line",
+                  "doc": ""
+                },
+                {
+                  "name": "Column",
+                  "kind": "field",
+                  "signature": "int Column",
+                  "doc": ""
+                },
+                {
+                  "name": "Text",
+                  "kind": "field",
+                  "signature": "string Text",
+                  "doc": ""
+                }
+              ]
+            },
+            {
+              "kind": "struct",
               "path": "AppStatus",
               "name": "AppStatus",
               "module": "Lub.App",
-              "file": "cs-lib/Lub.ref.cs#L61",
-              "doc": "開いた app の今の様子。\nReloads と Restarts は増えていく数で、前に見た値と比べて、その間に起きたことを知る。\nRunning は、module を読み込んで動いているか。build を待つ間と、module を読めなかった後は false。\nReloads は hot reload を当てた回数、Restarts は VM を作り直した回数 (差分で移せない変更、`App.Restart`、module の書き直し)。\nBuildError は最後の build が通らなかったときの診断で、次に build が通ると空に戻る。\nReloadNotes は最後に当てた hot reload の知らせ (field の初期値の変更など) で、無ければ空。",
+              "file": "cs-lib/Lub.ref.cs#L68",
+              "doc": "開いた app の今の様子。\nRunning は、プログラムがあって動いているか。\n最初の build が通らない間と、.tcsb を読めなかったときは false。\nReloads と Restarts は増えていく数で、前に見た値と比べて、その間に起きたことを知る。\nReloads は hot reload を当てた回数、Restarts は `Init` からやり直した回数 (状態を引き継げない変更と `App.Restart`)。\nBuildErrors は最後の build の error で、build が通ると空に戻る。\nReloadNotes は、最後に当てた hot reload で値を引き継げなかった物と理由。1 つが 1 行。",
               "members": [
                 {
                   "name": "Running",
@@ -1007,49 +1041,15 @@
                   "doc": ""
                 },
                 {
-                  "name": "BuildError",
+                  "name": "BuildErrors",
                   "kind": "field",
-                  "signature": "string BuildError",
+                  "signature": "List<BuildError> BuildErrors",
                   "doc": ""
                 },
                 {
                   "name": "ReloadNotes",
                   "kind": "field",
-                  "signature": "string ReloadNotes",
-                  "doc": ""
-                }
-              ]
-            },
-            {
-              "kind": "struct",
-              "path": "ProjectInputs",
-              "name": "ProjectInputs",
-              "module": "Lub.App",
-              "file": "cs-lib/Lub.ref.cs#L68",
-              "doc": "ゲームの .csproj の変換の入力。\npath はゲームの path (.csproj の下の file は、渡した .csproj の path と同じ所から。ほかは project の directory か mount から)。\nEntry は entry class (.csproj の名前)。\nDirs はソースを探した directory (.csproj の directory と、`Lub=\"Source\"` の参照先。cs-lib は含まない)。\nSources は変換する *.cs (cs-lib の実装を含む)、Refs は宣言だけの *.ref.cs。",
-              "members": [
-                {
-                  "name": "Entry",
-                  "kind": "field",
-                  "signature": "string Entry",
-                  "doc": ""
-                },
-                {
-                  "name": "Dirs",
-                  "kind": "field",
-                  "signature": "List<string> Dirs",
-                  "doc": ""
-                },
-                {
-                  "name": "Sources",
-                  "kind": "field",
-                  "signature": "List<string> Sources",
-                  "doc": ""
-                },
-                {
-                  "name": "Refs",
-                  "kind": "field",
-                  "signature": "List<string> Refs",
+                  "signature": "List<string> ReloadNotes",
                   "doc": ""
                 }
               ]
@@ -1146,14 +1146,14 @@
           "module": "Lub.Xr",
           "package": "lub",
           "name": "Xr",
-          "file": "cs-lib/Lub.ref.cs#L239",
+          "file": "cs-lib/Lub.ref.cs#L241",
           "types": [
             {
               "kind": "class",
               "path": "Lub.Xr",
               "name": "Xr",
               "module": "Lub.Xr",
-              "file": "cs-lib/Lub.ref.cs#L239",
+              "file": "cs-lib/Lub.ref.cs#L241",
               "doc": "VR と AR。",
               "members": [
                 {
@@ -1187,7 +1187,7 @@
               "path": "XrEye",
               "name": "XrEye",
               "module": "Lub.Xr",
-              "file": "cs-lib/Lub.ref.cs#L217",
+              "file": "cs-lib/Lub.ref.cs#L219",
               "doc": "XR の眼。",
               "members": [
                 {
@@ -1209,7 +1209,7 @@
               "path": "XrHand",
               "name": "XrHand",
               "module": "Lub.Xr",
-              "file": "cs-lib/Lub.ref.cs#L220",
+              "file": "cs-lib/Lub.ref.cs#L222",
               "doc": "XR の手。",
               "members": [
                 {
@@ -1231,7 +1231,7 @@
               "path": "XrPose",
               "name": "XrPose",
               "module": "Lub.Xr",
-              "file": "cs-lib/Lub.ref.cs#L223",
+              "file": "cs-lib/Lub.ref.cs#L225",
               "doc": "LOCAL 空間の位置 (メートル) と向き。",
               "members": [
                 {
@@ -1253,7 +1253,7 @@
               "path": "XrView",
               "name": "XrView",
               "module": "Lub.Xr",
-              "file": "cs-lib/Lub.ref.cs#L230",
+              "file": "cs-lib/Lub.ref.cs#L232",
               "doc": "XR の片眼。\nTarget はこの frame の描き先で、`PassOptions.Target` に渡す。\n`Gfx.MainTex` と同じく depth は既定のものを使い、他の target とは組み合わせない。\nPosition と Orientation は LOCAL 空間の眼の位置 (メートル) と向き。\nViewProjection は projection * view で、右手系、メートル、前方 -Z、深度 0 から 1。",
               "members": [
                 {
@@ -1299,7 +1299,7 @@
               "path": "XrInput",
               "name": "XrInput",
               "module": "Lub.Xr",
-              "file": "cs-lib/Lub.ref.cs#L235",
+              "file": "cs-lib/Lub.ref.cs#L237",
               "doc": "XR の片手の入力。\nActive は、その手の controller が使えるか。\nAimPose は指す向き (-Z が指す向き)、GripPose は握った所で、取れない frame (手が見えないなど) は null。",
               "members": [
                 {
@@ -1370,14 +1370,14 @@
           "module": "Lub.Gfx",
           "package": "lub",
           "name": "Gfx",
-          "file": "cs-lib/Lub.ref.cs#L407",
+          "file": "cs-lib/Lub.ref.cs#L409",
           "types": [
             {
               "kind": "class",
               "path": "Lub.Gfx",
               "name": "Gfx",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L407",
+              "file": "cs-lib/Lub.ref.cs#L409",
               "doc": "GPU で描く。\n資源は毎 frame key で宣言し、宣言が途切れると破棄される (`ConfigOptions.ResourceSweepAfterFrames`)。\nversion は中身の番号で、同じ番号は同じ中身という約束。\n前と同じ version なら data を読まず、違えば作り直す。\ndata を作るのが重いときは、`KeepBuffer` と `KeepTexture` で前のものが残っているかを先に見る。\n同じ key の buffer か shader を同じ frame に違う version で宣言すると error。",
               "members": [
                 {
@@ -1513,7 +1513,7 @@
               "path": "TextureRef",
               "name": "TextureRef",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L265",
+              "file": "cs-lib/Lub.ref.cs#L267",
               "doc": "`Gfx.UseTexture` で宣言した texture。\n宣言した frame の中で使う。\n破棄された texture の ref を draw や pass に渡すと error で、同じ key で宣言し直しても古い ref は使えない。\nVersion は、宣言したときの version。",
               "members": [
                 {
@@ -1535,7 +1535,7 @@
               "path": "ShaderRef",
               "name": "ShaderRef",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L269",
+              "file": "cs-lib/Lub.ref.cs#L271",
               "doc": "`Gfx.UseShader` で宣言した shader。\n寿命と Version は `TextureRef` と同じ。",
               "members": [
                 {
@@ -1557,7 +1557,7 @@
               "path": "BufferRef",
               "name": "BufferRef",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L273",
+              "file": "cs-lib/Lub.ref.cs#L275",
               "doc": "`Gfx.UseBuffer` で宣言した buffer。\n寿命と Version は `TextureRef` と同じ。",
               "members": [
                 {
@@ -1579,7 +1579,7 @@
               "path": "FrameRange",
               "name": "FrameRange",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L277",
+              "file": "cs-lib/Lub.ref.cs#L279",
               "doc": "`Gfx.FrameData` が渡した、この frame だけの buffer の範囲。\n次の frame の draw に渡すと error になる。",
               "members": [
                 {
@@ -1595,7 +1595,7 @@
               "path": "GfxPixelFormat",
               "name": "GfxPixelFormat",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L280",
+              "file": "cs-lib/Lub.ref.cs#L282",
               "doc": "texture の画素の形。",
               "members": [
                 {
@@ -1671,7 +1671,7 @@
               "path": "GfxLoadAction",
               "name": "GfxLoadAction",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L288",
+              "file": "cs-lib/Lub.ref.cs#L290",
               "doc": "pass を始めるときに、target の前の内容をどうするか。\nClear は決めた値で塗り、Load は内容を保って描き足す。",
               "members": [
                 {
@@ -1693,7 +1693,7 @@
               "path": "GfxBlendFactor",
               "name": "GfxBlendFactor",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L293",
+              "file": "cs-lib/Lub.ref.cs#L295",
               "doc": "混ぜるときに掛ける係数。\nSrc は描く値、Dst は target にある値で、Alpha の付くものはその alpha。\nalpha の係数には Zero と One と、Alpha の付くものだけを使える。",
               "members": [
                 {
@@ -1763,7 +1763,7 @@
               "path": "GfxBlendOp",
               "name": "GfxBlendOp",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L301",
+              "file": "cs-lib/Lub.ref.cs#L303",
               "doc": "混ぜる演算。\nMin と Max は係数を使わず、係数は One にする。",
               "members": [
                 {
@@ -1803,7 +1803,7 @@
               "path": "GfxCull",
               "name": "GfxCull",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L304",
+              "file": "cs-lib/Lub.ref.cs#L306",
               "doc": "描かない三角形の向き。",
               "members": [
                 {
@@ -1831,7 +1831,7 @@
               "path": "GfxPrimitive",
               "name": "GfxPrimitive",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L307",
+              "file": "cs-lib/Lub.ref.cs#L309",
               "doc": "頂点のつなぎ方。",
               "members": [
                 {
@@ -1871,7 +1871,7 @@
               "path": "GfxFilter",
               "name": "GfxFilter",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L310",
+              "file": "cs-lib/Lub.ref.cs#L312",
               "doc": "画素の間の色の決め方。",
               "members": [
                 {
@@ -1893,7 +1893,7 @@
               "path": "GfxWrap",
               "name": "GfxWrap",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L313",
+              "file": "cs-lib/Lub.ref.cs#L315",
               "doc": "0 から 1 の外の uv の読み方。",
               "members": [
                 {
@@ -1915,7 +1915,7 @@
               "path": "Blend",
               "name": "Blend",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L318",
+              "file": "cs-lib/Lub.ref.cs#L320",
               "doc": "描いた値と target の値の混ぜ方。\n色 (rgb) は Src × 描く値 (Op) Dst × target の値、alpha は SrcAlpha、DstAlpha、OpAlpha で別に計算する。\nよく使う組は `Blends` にある。",
               "members": [
                 {
@@ -1961,7 +1961,7 @@
               "path": "ColorTarget",
               "name": "ColorTarget",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L322",
+              "file": "cs-lib/Lub.ref.cs#L324",
               "doc": "2 枚目から後の color の target と、その塗る色。",
               "members": [
                 {
@@ -1983,7 +1983,7 @@
               "path": "PassOptions",
               "name": "PassOptions",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L325",
+              "file": "cs-lib/Lub.ref.cs#L327",
               "doc": "`Gfx.BeginPass` のオプション。",
               "members": [
                 {
@@ -2029,7 +2029,7 @@
               "path": "DrawOptions",
               "name": "DrawOptions",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L347",
+              "file": "cs-lib/Lub.ref.cs#L349",
               "doc": "`Gfx.Draw` のオプション。",
               "members": [
                 {
@@ -2069,7 +2069,7 @@
               "path": "TextureOptions",
               "name": "TextureOptions",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L363",
+              "file": "cs-lib/Lub.ref.cs#L365",
               "doc": "texture の読み方と使い道。",
               "members": [
                 {
@@ -2103,7 +2103,7 @@
               "path": "BindingValue",
               "name": "BindingValue",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L379",
+              "file": "cs-lib/Lub.ref.cs#L381",
               "doc": "shader に渡す値。\n数と行列は同じ名前の uniform に、texture と buffer は同じ名前の資源に入る。\n`List<float>` は float の配列。",
               "members": [
                 {
@@ -2173,7 +2173,7 @@
               "path": "Binding",
               "name": "Binding",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L383",
+              "file": "cs-lib/Lub.ref.cs#L385",
               "doc": "shader の中の名前と、渡す値。\n`indices` という名前の buffer は、index の列になる。",
               "members": [
                 {
@@ -2195,7 +2195,7 @@
               "path": "TextureRead",
               "name": "TextureRead",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L388",
+              "file": "cs-lib/Lub.ref.cs#L390",
               "doc": "読み戻した画素。\nId は `Gfx.RequestRead` に渡した番号。\nPixels は上の行から並び、1 行は Stride byte。",
               "members": [
                 {
@@ -2241,8 +2241,8 @@
               "path": "PickCaller",
               "name": "PickCaller",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L394",
-              "doc": "draw を呼んだ所の 1 段。\nSite は \"file:line\"。\nSelf は、その段の this の個体の Id (`InspectNode` の Id と同じ書き方)。\nthis の無い段と、--trace で変換していないソースの段では空。",
+              "file": "cs-lib/Lub.ref.cs#L396",
+              "doc": "draw を呼んだ所の 1 段。\nSite は \"file:line\"。\nSelf は、その段の this の個体の Id (`InspectNode` の Id と同じ書き方)。\nthis の無い段と、`Sys` の観察の関数で見ていない app では空。",
               "members": [
                 {
                   "name": "Site",
@@ -2263,7 +2263,7 @@
               "path": "PickHit",
               "name": "PickHit",
               "module": "Lub.Gfx",
-              "file": "cs-lib/Lub.ref.cs#L399",
+              "file": "cs-lib/Lub.ref.cs#L401",
               "doc": "`Gfx.PickResult` の結果。\nDraw はその frame で何番目の draw か (0 から)。何も描かれていなければ -1。\nCallers は draw を呼んだ所で、呼んだ行から外側へ順に並ぶ (player が場所を知らなければ空)。",
               "members": [
                 {
@@ -2286,14 +2286,14 @@
           "module": "Lub.KeyMods",
           "package": "lub",
           "name": "KeyMods",
-          "file": "cs-lib/Lub.ref.cs#L521",
+          "file": "cs-lib/Lub.ref.cs#L523",
           "types": [
             {
               "kind": "class",
               "path": "Lub.KeyMods",
               "name": "KeyMods",
               "module": "Lub.KeyMods",
-              "file": "cs-lib/Lub.ref.cs#L521",
+              "file": "cs-lib/Lub.ref.cs#L523",
               "doc": "押されている修飾 key。\n足し合わせた数で表し、`(e.Mods & KeyMods.Ctrl) != 0` のように見る。",
               "members": [
                 {
@@ -2322,14 +2322,14 @@
           "module": "Lub.Input",
           "package": "lub",
           "name": "Input",
-          "file": "cs-lib/Lub.ref.cs#L614",
+          "file": "cs-lib/Lub.ref.cs#L616",
           "types": [
             {
               "kind": "class",
               "path": "Lub.Input",
               "name": "Input",
               "module": "Lub.Input",
-              "file": "cs-lib/Lub.ref.cs#L614",
+              "file": "cs-lib/Lub.ref.cs#L616",
               "doc": "入力。\n値は frame の始まりに決まり、frame の中で何度読んでも同じ。\nDown は押されている間、Pressed は押した frame だけ、Released は離した frame だけ true。\nタッチ画面 (スマホの web、iOS) の指は、1 本目が mouse の Left として届く。",
               "members": [
                 {
@@ -2435,7 +2435,7 @@
               "path": "Key",
               "name": "Key",
               "module": "Lub.Input",
-              "file": "cs-lib/Lub.ref.cs#L531",
+              "file": "cs-lib/Lub.ref.cs#L533",
               "doc": "keyboard の key。\n印字ではなく物理の位置で、名前は US 配列での呼び方。\nここに名前の無い key は、どの名前とも違う数で届く。",
               "members": [
                 {
@@ -3111,7 +3111,7 @@
               "path": "MouseButton",
               "name": "MouseButton",
               "module": "Lub.Input",
-              "file": "cs-lib/Lub.ref.cs#L566",
+              "file": "cs-lib/Lub.ref.cs#L568",
               "doc": "mouse の button。",
               "members": [
                 {
@@ -3151,7 +3151,7 @@
               "path": "InputPadAxis",
               "name": "InputPadAxis",
               "module": "Lub.Input",
-              "file": "cs-lib/Lub.ref.cs#L570",
+              "file": "cs-lib/Lub.ref.cs#L572",
               "doc": "gamepad の軸。\nstick は -1 から 1 (右と下が +)、trigger は 0 から 1。",
               "members": [
                 {
@@ -3197,7 +3197,7 @@
               "path": "InputPadButton",
               "name": "InputPadButton",
               "module": "Lub.Input",
-              "file": "cs-lib/Lub.ref.cs#L574",
+              "file": "cs-lib/Lub.ref.cs#L576",
               "doc": "gamepad の button。\n印字 (A、B など) ではなく位置で呼ぶ (South は下の button)。",
               "members": [
                 {
@@ -3297,7 +3297,7 @@
               "path": "KeyDownEvent",
               "name": "KeyDownEvent",
               "module": "Lub.Input",
-              "file": "cs-lib/Lub.ref.cs#L585",
+              "file": "cs-lib/Lub.ref.cs#L587",
               "doc": "key を押した。押し続けている間の繰り返しも届く。\nMods は、その変化の後の `KeyMods` の和で、どの物理の key を修飾 key にしているかによらない。\nTyped は、今の配列と修飾 key で打つ文字の code point (Ctrl を押していても入る)。文字を打たない key は 0。\nPlain は、修飾 key なしで打つ文字の code point。Key が物理の位置なのに対して、ショートカットの名前に使える。",
               "members": [
                 {
@@ -3331,7 +3331,7 @@
               "path": "KeyUpEvent",
               "name": "KeyUpEvent",
               "module": "Lub.Input",
-              "file": "cs-lib/Lub.ref.cs#L589",
+              "file": "cs-lib/Lub.ref.cs#L591",
               "doc": "key を離した。\nfield は `KeyDownEvent` と同じ。",
               "members": [
                 {
@@ -3365,7 +3365,7 @@
               "path": "MouseDownEvent",
               "name": "MouseDownEvent",
               "module": "Lub.Input",
-              "file": "cs-lib/Lub.ref.cs#L592",
+              "file": "cs-lib/Lub.ref.cs#L594",
               "doc": "mouse の button を押した。Position は window の左上からの px。",
               "members": [
                 {
@@ -3387,7 +3387,7 @@
               "path": "MouseUpEvent",
               "name": "MouseUpEvent",
               "module": "Lub.Input",
-              "file": "cs-lib/Lub.ref.cs#L595",
+              "file": "cs-lib/Lub.ref.cs#L597",
               "doc": "mouse の button を離した。",
               "members": [
                 {
@@ -3409,7 +3409,7 @@
               "path": "MouseMoveEvent",
               "name": "MouseMoveEvent",
               "module": "Lub.Input",
-              "file": "cs-lib/Lub.ref.cs#L598",
+              "file": "cs-lib/Lub.ref.cs#L600",
               "doc": "mouse が動いた。Delta は動いた量。",
               "members": [
                 {
@@ -3431,7 +3431,7 @@
               "path": "MouseWheelEvent",
               "name": "MouseWheelEvent",
               "module": "Lub.Input",
-              "file": "cs-lib/Lub.ref.cs#L601",
+              "file": "cs-lib/Lub.ref.cs#L603",
               "doc": "wheel を回した。",
               "members": [
                 {
@@ -3447,7 +3447,7 @@
               "path": "WindowResizeEvent",
               "name": "WindowResizeEvent",
               "module": "Lub.Input",
-              "file": "cs-lib/Lub.ref.cs#L604",
+              "file": "cs-lib/Lub.ref.cs#L606",
               "doc": "window の大きさが変わった。",
               "members": [
                 {
@@ -3469,7 +3469,7 @@
               "path": "InputEvent",
               "name": "InputEvent",
               "module": "Lub.Input",
-              "file": "cs-lib/Lub.ref.cs#L607",
+              "file": "cs-lib/Lub.ref.cs#L609",
               "doc": "入力の event。",
               "members": [
                 {
@@ -3522,14 +3522,14 @@
           "module": "Lub.Io",
           "package": "lub",
           "name": "Io",
-          "file": "cs-lib/Lub.ref.cs#L748",
+          "file": "cs-lib/Lub.ref.cs#L750",
           "types": [
             {
               "kind": "class",
               "path": "Lub.Io",
               "name": "Io",
               "module": "Lub.Io",
-              "file": "cs-lib/Lub.ref.cs#L748",
+              "file": "cs-lib/Lub.ref.cs#L750",
               "doc": "file。\n`Load` で始まる関数は毎 frame 呼べて、file が書き換わると新しい中身を返す。\n読めるまで Status が Pending の結果を返し、待たない。\npath は project の directory から。",
               "members": [
                 {
@@ -3587,7 +3587,7 @@
               "path": "Bytes",
               "name": "Bytes",
               "module": "Lub.Io",
-              "file": "cs-lib/Lub.ref.cs#L678",
+              "file": "cs-lib/Lub.ref.cs#L680",
               "doc": "runtime が持つ byte の並び。\n返された frame の終わりまで使え、その後に使うと error になる。\nframe をまたいで持ちたい中身は `Bytes.ToList` で写す。",
               "members": [
                 {
@@ -3621,7 +3621,7 @@
               "path": "ByteSource",
               "name": "ByteSource",
               "module": "Lub.Io",
-              "file": "cs-lib/Lub.ref.cs#L688",
+              "file": "cs-lib/Lub.ref.cs#L690",
               "doc": "byte の並びを受ける引数。",
               "members": [
                 {
@@ -3643,7 +3643,7 @@
               "path": "IoStatus",
               "name": "IoStatus",
               "module": "Lub.Io",
-              "file": "cs-lib/Lub.ref.cs#L693",
+              "file": "cs-lib/Lub.ref.cs#L695",
               "doc": "読み込みの状態。",
               "members": [
                 {
@@ -3671,7 +3671,7 @@
               "path": "IoKind",
               "name": "IoKind",
               "module": "Lub.Io",
-              "file": "cs-lib/Lub.ref.cs#L696",
+              "file": "cs-lib/Lub.ref.cs#L698",
               "doc": "path の先にあるものの種類。",
               "members": [
                 {
@@ -3699,7 +3699,7 @@
               "path": "LoadedText",
               "name": "LoadedText",
               "module": "Lub.Io",
-              "file": "cs-lib/Lub.ref.cs#L703",
+              "file": "cs-lib/Lub.ref.cs#L705",
               "doc": "`Io.LoadText` の結果。\nText は、まだ読めていなければ null。\nVersion は中身が変わると変わる番号で、shader などの version に使える。\nError は Status が Error のときの理由で、ほかは空。\n読み直しに失敗したときは、Status が Error のまま、前の Text が残る。",
               "members": [
                 {
@@ -3733,7 +3733,7 @@
               "path": "LoadedBytes",
               "name": "LoadedBytes",
               "module": "Lub.Io",
-              "file": "cs-lib/Lub.ref.cs#L707",
+              "file": "cs-lib/Lub.ref.cs#L709",
               "doc": "`Io.LoadBytes` の結果。\nData 以外は `LoadedText` と同じ。",
               "members": [
                 {
@@ -3767,7 +3767,7 @@
               "path": "LoadedGltf",
               "name": "LoadedGltf",
               "module": "Lub.Io",
-              "file": "cs-lib/Lub.ref.cs#L712",
+              "file": "cs-lib/Lub.ref.cs#L714",
               "doc": "`Io.LoadGltf` の結果。\nPrimitives は、まだ読めていなければ空。\nほかは `LoadedText` と同じ。",
               "members": [
                 {
@@ -3801,7 +3801,7 @@
               "path": "LoadedImage",
               "name": "LoadedImage",
               "module": "Lub.Io",
-              "file": "cs-lib/Lub.ref.cs#L718",
+              "file": "cs-lib/Lub.ref.cs#L720",
               "doc": "`Png.Load` の結果。\nPixels は、まだ読めていなければ null。\n1 行は Stride byte。\nほかは `LoadedText` と同じ。",
               "members": [
                 {
@@ -3859,7 +3859,7 @@
               "path": "FileStat",
               "name": "FileStat",
               "module": "Lub.Io",
-              "file": "cs-lib/Lub.ref.cs#L725",
+              "file": "cs-lib/Lub.ref.cs#L727",
               "doc": "path の先にあるもの。\nSize は file の byte 数 (2^31 - 1 で頭打ち)。\nVersion は中身が変わったかもしれないときに変わる番号で、前に見た値と比べるためだけに使う (machine の file は更新時刻から、lub に埋めた cs-lib は中身から作る)。\nKind が Missing なら、Size と Version は 0。",
               "members": [
                 {
@@ -3887,7 +3887,7 @@
               "path": "IoEntry",
               "name": "IoEntry",
               "module": "Lub.Io",
-              "file": "cs-lib/Lub.ref.cs#L728",
+              "file": "cs-lib/Lub.ref.cs#L730",
               "doc": "directory の中の 1 つ。",
               "members": [
                 {
@@ -3909,7 +3909,7 @@
               "path": "GltfAlphaMode",
               "name": "GltfAlphaMode",
               "module": "Lub.Io",
-              "file": "cs-lib/Lub.ref.cs#L732",
+              "file": "cs-lib/Lub.ref.cs#L734",
               "doc": "glTF の alpha の扱い。\nMask は AlphaCutoff より薄い画素を捨て、Blend は混ぜる。",
               "members": [
                 {
@@ -3937,7 +3937,7 @@
               "path": "GltfMaterial",
               "name": "GltfMaterial",
               "module": "Lub.Io",
-              "file": "cs-lib/Lub.ref.cs#L736",
+              "file": "cs-lib/Lub.ref.cs#L738",
               "doc": "glTF の material。\npath はゲームの path で、texture が無ければ null。",
               "members": [
                 {
@@ -4013,7 +4013,7 @@
               "path": "GltfPrimitive",
               "name": "GltfPrimitive",
               "module": "Lub.Io",
-              "file": "cs-lib/Lub.ref.cs#L742",
+              "file": "cs-lib/Lub.ref.cs#L744",
               "doc": "glTF の primitive 1 つ。\nMaterial は、material の無い primitive では null。",
               "members": [
                 {
@@ -4042,14 +4042,14 @@
           "module": "Lub.Png",
           "package": "lub",
           "name": "Png",
-          "file": "cs-lib/Lub.ref.cs#L791",
+          "file": "cs-lib/Lub.ref.cs#L793",
           "types": [
             {
               "kind": "class",
               "path": "Lub.Png",
               "name": "Png",
               "module": "Lub.Png",
-              "file": "cs-lib/Lub.ref.cs#L791",
+              "file": "cs-lib/Lub.ref.cs#L793",
               "doc": "PNG の画像。",
               "members": [
                 {
@@ -4072,14 +4072,14 @@
           "module": "Lub.Mesh",
           "package": "lub",
           "name": "Mesh",
-          "file": "cs-lib/Lub.ref.cs#L875",
+          "file": "cs-lib/Lub.ref.cs#L877",
           "types": [
             {
               "kind": "class",
               "path": "Lub.Mesh",
               "name": "Mesh",
               "module": "Lub.Mesh",
-              "file": "cs-lib/Lub.ref.cs#L875",
+              "file": "cs-lib/Lub.ref.cs#L877",
               "doc": "mesh を CPU で作る。",
               "members": [
                 {
@@ -4107,7 +4107,7 @@
               "path": "MeshData",
               "name": "MeshData",
               "module": "Lub.Mesh",
-              "file": "cs-lib/Lub.ref.cs#L807",
+              "file": "cs-lib/Lub.ref.cs#L809",
               "doc": "三角形の mesh。\n頂点ごとの列は Positions と同じ順で、同じ長さか、その値が無ければ空。",
               "members": [
                 {
@@ -4195,7 +4195,7 @@
               "path": "SdfBone",
               "name": "SdfBone",
               "module": "Lub.Mesh",
-              "file": "cs-lib/Lub.ref.cs#L836",
+              "file": "cs-lib/Lub.ref.cs#L838",
               "doc": "`Mesh.SdfMesh` の bone。\nPivot は回す中心。",
               "members": [
                 {
@@ -4217,7 +4217,7 @@
               "path": "MeshSdfOp",
               "name": "MeshSdfOp",
               "module": "Lub.Mesh",
-              "file": "cs-lib/Lub.ref.cs#L839",
+              "file": "cs-lib/Lub.ref.cs#L841",
               "doc": "sdf の演算。",
               "members": [
                 {
@@ -4551,7 +4551,7 @@
               "path": "SdfNode",
               "name": "SdfNode",
               "module": "Lub.Mesh",
-              "file": "cs-lib/Lub.ref.cs#L856",
+              "file": "cs-lib/Lub.ref.cs#L858",
               "doc": "sdf の木の節 (平らな List の要素)。\nA と B は子の番号 (0 から)、無ければ -1。\nParams は演算ごとの数で、最大 8 個。並びは Lubx の `Sdf` の引数と同じ。\n形: Sphere は r、Box は hx hy hz、Capsule は ax ay az bx by bz r、Torus は rmajor rminor、RoundCone は ax ay az bx by bz ra rb、RoundBox と BoxFrame は hx hy hz e、Ellipsoid は rx ry rz、CappedCylinder は ax ay az bx by bz r、CappedCone は ax ay az bx by bz ra rb、RoundedCylinder は r h e、CappedTorus は angle rmajor rminor、Link は le rmajor rminor、HexPrism と TriPrism は h depth、Octahedron は s、Pyramid は w h、CutSphere は r h、SolidAngle は angle r、Rhombus は la lb h r、Vesica は ax ay az bx by bz w。\n演算: Move は x y z、Rotate は qx qy qz qw、Scale は s、Elongate は hx hy hz、Twist と Bend は k、Repeat は sx sy sz nx ny nz、PolarRepeat は n、Revolve は o、Extrude は h、Displace は amp freq octaves seed、Round は r、Onion は t、Paint は r g b metallic roughness、Bone は px py pz、Smin と Ssub と Smax は k、UnionChamfer と IntersectChamfer と SubtractChamfer と Pipe と Engrave は r、UnionStairs は r n、Groove と Tongue は ra rb。ほかは無し。\nName は Bone の名前で、ほかは空。",
               "members": [
                 {
@@ -4591,7 +4591,7 @@
               "path": "MeshLayout",
               "name": "MeshLayout",
               "module": "Lub.Mesh",
-              "file": "cs-lib/Lub.ref.cs#L860",
+              "file": "cs-lib/Lub.ref.cs#L862",
               "doc": "頂点の列の並び。\nどれも 4 float ごとに区切れ、shader の struct とそのまま合う。",
               "members": [
                 {
@@ -4632,14 +4632,14 @@
           "module": "Lub.Font",
           "package": "lub",
           "name": "Font",
-          "file": "cs-lib/Lub.ref.cs#L911",
+          "file": "cs-lib/Lub.ref.cs#L913",
           "types": [
             {
               "kind": "class",
               "path": "Lub.Font",
               "name": "Font",
               "module": "Lub.Font",
-              "file": "cs-lib/Lub.ref.cs#L911",
+              "file": "cs-lib/Lub.ref.cs#L913",
               "doc": "TrueType の font。\n中身 (`Io.LoadBytes` の結果) を毎回渡す。",
               "members": [
                 {
@@ -4673,7 +4673,7 @@
               "path": "FontMetrics",
               "name": "FontMetrics",
               "module": "Lub.Font",
-              "file": "cs-lib/Lub.ref.cs#L897",
+              "file": "cs-lib/Lub.ref.cs#L899",
               "doc": "font の縦の寸法 (em 単位)。Descent は負。",
               "members": [
                 {
@@ -4701,7 +4701,7 @@
               "path": "GlyphBitmap",
               "name": "GlyphBitmap",
               "module": "Lub.Font",
-              "file": "cs-lib/Lub.ref.cs#L903",
+              "file": "cs-lib/Lub.ref.cs#L905",
               "doc": "文字 1 つの画像。\nOffsetX と OffsetY は、文字を書く位置 (baseline の上) から画像の左上までの px で、y は下向き。\nAdvance は次の文字までの px。\nCoverage は Width × Height の、画素ごとの濃さ (0 から 255)。空白では大きさが 0 で空。",
               "members": [
                 {
@@ -4747,7 +4747,7 @@
               "path": "GlyphMesh",
               "name": "GlyphMesh",
               "module": "Lub.Font",
-              "file": "cs-lib/Lub.ref.cs#L907",
+              "file": "cs-lib/Lub.ref.cs#L909",
               "doc": "文字 1 つの mesh (em 単位、y は上向き)。\n空白では空の mesh。",
               "members": [
                 {
@@ -4770,14 +4770,14 @@
           "module": "Lub.Ui",
           "package": "lub",
           "name": "Ui",
-          "file": "cs-lib/Lub.ref.cs#L934",
+          "file": "cs-lib/Lub.ref.cs#L936",
           "types": [
             {
               "kind": "class",
               "path": "Lub.Ui",
               "name": "Ui",
               "module": "Lub.Ui",
-              "file": "cs-lib/Lub.ref.cs#L934",
+              "file": "cs-lib/Lub.ref.cs#L936",
               "doc": "開発用の UI (Dear ImGui)。\n毎 frame、`Render` を pass の中で 1 回呼ぶ。\n値を変える部品は、いまの値を受けて新しい値を返す。",
               "members": [
                 {
@@ -4884,14 +4884,14 @@
           "module": "Lub.Host",
           "package": "lub",
           "name": "Host",
-          "file": "cs-lib/Lub.ref.cs#L991",
+          "file": "cs-lib/Lub.ref.cs#L993",
           "types": [
             {
               "kind": "class",
               "path": "Lub.Host",
               "name": "Host",
               "module": "Lub.Host",
-              "file": "cs-lib/Lub.ref.cs#L991",
+              "file": "cs-lib/Lub.ref.cs#L993",
               "doc": "ゲームを載せたページとのやり取り (web だけ)。",
               "members": [
                 {
@@ -4919,7 +4919,7 @@
               "path": "HostMessage",
               "name": "HostMessage",
               "module": "Lub.Host",
-              "file": "cs-lib/Lub.ref.cs#L988",
+              "file": "cs-lib/Lub.ref.cs#L990",
               "doc": "ホストのページから届いた文。",
               "members": [
                 {
@@ -4942,14 +4942,14 @@
           "module": "Lub.Audio",
           "package": "lub",
           "name": "Audio",
-          "file": "cs-lib/Lub.ref.cs#L1025",
+          "file": "cs-lib/Lub.ref.cs#L1027",
           "types": [
             {
               "kind": "class",
               "path": "Lub.Audio",
               "name": "Audio",
               "module": "Lub.Audio",
-              "file": "cs-lib/Lub.ref.cs#L1025",
+              "file": "cs-lib/Lub.ref.cs#L1027",
               "doc": "音。\n音も key で宣言し、宣言が途切れると破棄される (鳴っている音は最後まで鳴る)。\nversion の決まりは `Gfx` と同じ。",
               "members": [
                 {
@@ -5001,7 +5001,7 @@
               "path": "SoundRef",
               "name": "SoundRef",
               "module": "Lub.Audio",
-              "file": "cs-lib/Lub.ref.cs#L1008",
+              "file": "cs-lib/Lub.ref.cs#L1010",
               "doc": "`Audio.UseSound` で宣言した音。\n同じ中身の音は同じ Id になる。",
               "members": [
                 {
@@ -5017,7 +5017,7 @@
               "path": "DecodedAudio",
               "name": "DecodedAudio",
               "module": "Lub.Audio",
-              "file": "cs-lib/Lub.ref.cs#L1012",
+              "file": "cs-lib/Lub.ref.cs#L1014",
               "doc": "`Audio.Decode` の結果。\nSamples は f32 で、channel を交互に並べる。",
               "members": [
                 {
@@ -5045,7 +5045,7 @@
               "path": "AudioInfo",
               "name": "AudioInfo",
               "module": "Lub.Audio",
-              "file": "cs-lib/Lub.ref.cs#L1016",
+              "file": "cs-lib/Lub.ref.cs#L1018",
               "doc": "音の様子。\nDevice は音を出す device があるか、Rate は device の sample rate、Voices は鳴っている数、Sounds は宣言した音の数。",
               "members": [
                 {
@@ -5079,7 +5079,7 @@
               "path": "SampleSource",
               "name": "SampleSource",
               "module": "Lub.Audio",
-              "file": "cs-lib/Lub.ref.cs#L1020",
+              "file": "cs-lib/Lub.ref.cs#L1022",
               "doc": "音の sample を受ける引数。\n`List<float>` は -1 から 1 の値、`Bytes` は f32 の並び。どちらも channel を交互に並べる。",
               "members": [
                 {
@@ -5102,15 +5102,15 @@
           "module": "Lub.Sys",
           "package": "lub",
           "name": "Sys",
-          "file": "cs-lib/Lub.ref.cs#L1101",
+          "file": "cs-lib/Lub.ref.cs#L1106",
           "types": [
             {
               "kind": "class",
               "path": "Lub.Sys",
               "name": "Sys",
               "module": "Lub.Sys",
-              "file": "cs-lib/Lub.ref.cs#L1101",
-              "doc": "時計と、動いている app の観察。\n観察の関数は、`App.Self` か、`App.Use` で開いた app を受ける。閉じた app では、何も無いときと同じ結果になる。\nソースの行と値は、tcs の --trace で変換したソースだけが記録する。\ntcs VM の player (`lub Game.csproj`) は、`App.Use` で .csproj を開いた app のソース (entry と `Lub=\"Source\"` の参照先の directory の下の .cs) を --trace で変換する。",
+              "file": "cs-lib/Lub.ref.cs#L1106",
+              "doc": "時計と、動いている app の観察。\n観察の関数は、`App.Self` か、`App.Use` で開いた app を受ける。閉じた app では、何も無いときと同じ結果になる。\nlub が .csproj か .tcsb を動かすときだけ使え、`tcs c` で作ったゲームと .NET では、いつも何も無い。\n行と値は、最初に尋ねた次の frame から記録する。記録している間、app は遅くなる。\n記録するのはゲームのソースで、cs-lib と標準ライブラリの行は入らない (.tcsb で開いた app では入る)。\nソースの file は、その app の .csproj の directory からの path で書く。",
               "members": [
                 {
                   "name": "IsWeb",
@@ -5140,25 +5140,25 @@
                   "name": "TakeTraceFor",
                   "kind": "method",
                   "signature": "static List<string> TakeTraceFor(AppRef app, string key)",
-                  "doc": "`TakeTrace` と同じに、前に呼んでから実行した行を返し、記録を空にする。\nただし、`InspectPin` で key に覚えた個体と同じ class の別の個体を this にして通っただけの行は返さない (別の class と static のメソッドの行は返す)。\nkey に覚えた個体が無ければ `TakeTrace` と同じ。\ntcs VM の player だけ (ほかの player ではいつも空)。"
+                  "doc": "`TakeTrace` と同じに、前に呼んでから実行した行を返し、記録を空にする。\nただし、`InspectPin` で key に覚えた個体と同じ class の別の個体を this にして通っただけの行は返さない (別の class と static のメソッドの行は返す)。\nkey に覚えた個体が無ければ `TakeTrace` と同じ。"
                 },
                 {
                   "name": "TakeValues",
                   "kind": "method",
                   "signature": "static List<TraceValue> TakeValues(AppRef app)",
-                  "doc": "前に呼んでから代入した値を返し、記録を空にする。\n1 frame に何度も通る代入は最後の値になる。\n数はそのまま、bool は true か false、文字列は \"\" で囲み 40 byte で切り、null は null。\nclass と record struct は型の名前で、field が 4 つ以下で数と bool だけなら名前の後に {X=1 Y=2} を付ける。\nList は [要素の数]、Dictionary は {…}。\n順番は決まっていない。"
+                  "doc": "前に呼んでから代入した値を返し、記録を空にする。\n1 frame に何度も通る代入は最後の値になる。\n順番は決まっていない。"
                 },
                 {
                   "name": "Inspect",
                   "kind": "method",
                   "signature": "static List<InspectNode> Inspect(AppRef app, string path, int offset, int count)",
-                  "doc": "--trace で変換した class から辿れる、今の値の木の節の子を 1 段返す。\npath は節の C# の書き方 (Game.Field.Items[2]、Dictionary の項目は [\"key\"] か [3])。空なら根で、子は --trace で変換した class (entry が先頭、ほかは名前の順)。\nclass の子は static field (宣言の順)、instance と record struct の子は field (名前の順)、List の子は要素、Dictionary の子は項目 (key の順)。null の field と関数は返さない。\n子のうち offset 番目から count 個を返す (子の数は親の節の Count)。path が辿れなければ空。\nText は `TakeValues` と同じ書き方。"
+                  "doc": "今の値の木の、path の節の子を返す。\npath は節の C# の書き方 (Game.Field.Items[2]、Dictionary の項目は [\"key\"])。空なら根で、子は static のある class。\n子のうち offset 番目から count 個を返す (子の数は親の節の Count)。path が辿れなければ空。"
                 },
                 {
                   "name": "InspectInstances",
                   "kind": "method",
                   "signature": "static List<InspectInstance> InspectInstances(AppRef app, int maxDepth, int maxChildren)",
-                  "doc": "--trace で変換した class の static から幅優先で 1 回辿り、class の instance を見つけた順に 1 度ずつ返す。\n同じ object は最初に見つけた path で 1 度だけ返す。\n深さは static field を 1 として maxDepth まで、List などの子は先頭の maxChildren 個まで辿る。\n`Inspect` を節ごとに呼んで探すより速い (path を根から辿り直さず、値の文字を作らない)。"
+                  "doc": "static から届く class の object を、一番短い path で 1 度ずつ返す。\n深さは static field を 1 として maxDepth まで、List などの子は先頭の maxChildren 個まで辿る。"
                 },
                 {
                   "name": "InspectPin",
@@ -5176,13 +5176,13 @@
                   "name": "InspectSet",
                   "kind": "method",
                   "signature": "static string? InspectSet(AppRef app, string path, string text)",
-                  "doc": "path の節の値を、text の値に書き換える (path は `Inspect` の Path)。\n書けるのは、int (10 進。enum の値も int)、float、bool (true と false)、string (\" で囲む。\\\\ と \\\" と \\n が使える)、参照を null にすること (text が null)。\nrecord struct、object、List、Dictionary そのものは書けない (その中の値を書く)。\n書くのは呼んだ時で、app の次の frame はその値から動く。\ntcs VM の player だけ。\n書けたら null、書けなければ理由 (path が辿れない、書けない種類、text が値として読めない)。"
+                  "doc": "path の節の値を、text の値に書き換える (path は `Inspect` の Path)。\n書けるのは、数、bool (true と false)、enum の名前、string (\" で囲む。\\\\ と \\\" と \\n が使える)、null。\nrecord struct、object、List、Dictionary そのものは書けない (その中の値を書く)。\n書くのは呼んだ時で、app の次の frame はその値から動く。\n書けたら null、書けなければ理由 (path が辿れない、書けない種類、text が値として読めない)。"
                 },
                 {
                   "name": "ProfileLines",
                   "kind": "method",
                   "signature": "static void ProfileLines(AppRef app, bool on)",
-                  "doc": "行ごとの負荷 (`TakeProfile`)、GC の止まり (`TakeGcPauses`)、持ち越し (`TakeKept`)、pass ごとの GPU の時間 (`TakeGpuPasses`) を数え始める (true) か止める (false)。\nGPU の pass のほかは tcs VM の player だけが数える。\n数えている間は、別の thread が 0.25 ms ごとに経った時間を知らせ、そのとき実行していた行に足す (thread の無い環境では時間を数えない)。"
+                  "doc": "行ごとの負荷 (`TakeProfile`)、GC の止まり (`TakeGcPauses`)、持ち越し (`TakeKept`)、pass ごとの GPU の時間 (`TakeGpuPasses`) を数え始める (true) か止める (false)。\nGPU の pass は、`tcs c` で作ったゲームと .NET でも数える。\nweb では、行ごとの時間を数えない (0 のまま)。"
                 },
                 {
                   "name": "TakeProfile",
@@ -5200,7 +5200,7 @@
                   "name": "TakeKept",
                   "kind": "method",
                   "signature": "static List<KeptObject> TakeKept(AppRef app)",
-                  "doc": "frame の境目をまたいで持ち越す物を、作った行と、それを持つ field ごとに返す。\n数えるのは、前の frame の境目の後に --trace で変換したソースの行で作られ、今ゲームの状態 (entry の class と --trace で変換した class の static) から辿れる物で、一度返した物は次から返さない。\n開いた app の frame の分は、その `App.Step` の後、次の `App.Step` の前に取る。\n順番は決まっていない。"
+                  "doc": "frame の境目をまたいで持ち越す物を、作った行と、それを持つ field ごとに返す。\n数えるのは、前に呼んでからの frame で作られ、その frame が終わったときにゲームの状態から辿れた物。\n順番は決まっていない。"
                 },
                 {
                   "name": "TakeGpuPasses",
@@ -5215,8 +5215,8 @@
               "path": "TraceValue",
               "name": "TraceValue",
               "module": "Lub.Sys",
-              "file": "cs-lib/Lub.ref.cs#L1064",
-              "doc": "`Sys.TakeValues` の 1 件。\nSite は \"file:line:col:代入先\" (代入先は C# の書き方)、Text は値を短い文字にしたもの。",
+              "file": "cs-lib/Lub.ref.cs#L1067",
+              "doc": "`Sys.TakeValues` の 1 件。\nSite は \"file:line:col:代入先\"。col は文の始まり、代入先は変数の名前か、field の C# の書き方。\nText は値を短い文字にしたもので、`InspectNode` と同じ。",
               "members": [
                 {
                   "name": "Site",
@@ -5237,8 +5237,8 @@
               "path": "InspectNode",
               "name": "InspectNode",
               "module": "Lub.Sys",
-              "file": "cs-lib/Lub.ref.cs#L1071",
-              "doc": "`Sys.Inspect` の 1 件。\nPath は子の C# の書き方で、そのまま `Sys.Inspect` に渡せる。Name は親から見た名前 (Count、[2]、[\"key\"])。\nType は class の instance ならその class の名前、それ以外は空。\nCount は子の数 (0 なら開けない)。Cycle は祖先と同じ object で、開けない。\nId は object に振った通し番号の文字列で、object が生きている間は変わらず、別の object とは違う (string と値型は空)。`App.Save` で控えた状態を `App.Load` で読み込んでも、同じ個体は同じ Id のままになる。",
+              "file": "cs-lib/Lub.ref.cs#L1074",
+              "doc": "`Sys.Inspect` の 1 件。\nPath は C# の書き方で、そのまま `Sys.Inspect` に渡せる。Name は親から見た名前 (At、[2]、[\"key\"])。\nText は値を短い文字にしたもの (12、\"abc\"、Color.Red、Enemy、要素が 3 つの List は [3])、Type は型の名前。\nCount は子の数。Cycle は、path の途中にもある object。\nId は object に振った番号の文字列で、object が生きている間は変わらず、別の object とは違う (object でなければ空)。hot reload と、`App.Save` と `App.Load` を通っても同じ。",
               "members": [
                 {
                   "name": "Path",
@@ -5289,7 +5289,7 @@
               "path": "InspectInstance",
               "name": "InspectInstance",
               "module": "Lub.Sys",
-              "file": "cs-lib/Lub.ref.cs#L1075",
+              "file": "cs-lib/Lub.ref.cs#L1078",
               "doc": "`Sys.InspectInstances` の 1 件。\nType は class の名前、Path と Id は `InspectNode` と同じ。",
               "members": [
                 {
@@ -5317,8 +5317,8 @@
               "path": "ProfileLine",
               "name": "ProfileLine",
               "module": "Lub.Sys",
-              "file": "cs-lib/Lub.ref.cs#L1080",
-              "doc": "`Sys.TakeProfile` の 1 件 (前に取り出してからの和)。\nSite は \"file:line\"。Ms はその行を実行していた時間の見積もり (0.25 ms ごとの知らせを足したもの) で、--trace で変換していない関数と API の中の時間を含み、--trace で変換した関数を呼んだ先の時間は含まない。\nBytes と Allocs はその行の確保の byte (object の header を含む) と回数で、時間と同じく呼んだ先を含む。",
+              "file": "cs-lib/Lub.ref.cs#L1083",
+              "doc": "`Sys.TakeProfile` の 1 件 (前に取り出してからの和)。\nSite は \"file:line\"。Ms はその行を実行していた時間の見積もり (0.25 ms ごとに、いま実行している行に足したもの) で、行が呼んだ API と cs-lib の時間を含み、ゲームの関数の時間は含まない。\nBytes と Allocs はその行が作った物の byte と数で、呼んだ先の数え方は時間と同じ。",
               "members": [
                 {
                   "name": "Site",
@@ -5351,7 +5351,7 @@
               "path": "GcPause",
               "name": "GcPause",
               "module": "Lub.Sys",
-              "file": "cs-lib/Lub.ref.cs#L1084",
+              "file": "cs-lib/Lub.ref.cs#L1087",
               "doc": "`Sys.TakeGcPauses` の 1 件。\nMs は GC が止めた時間 (行の時間には入らない)、LiveKb は回収の後に生きている KB。",
               "members": [
                 {
@@ -5373,8 +5373,8 @@
               "path": "KeptObject",
               "name": "KeptObject",
               "module": "Lub.Sys",
-              "file": "cs-lib/Lub.ref.cs#L1090",
-              "doc": "`Sys.TakeKept` の 1 件。\nSite は作った行 (\"file:line\")、Holder はそれを持つ field (\"型.field\"。static は \"class.field\")。\nHolder は、ゲームの状態の根から一番近い、前からある物の field で、新しく作った物の中の物はその新しい物を持つ field、List と Dictionary の中の物はその入れ物を持つ field になる。\nCount は物の数 (List の中身の並びなども 1 つと数える)、Bytes はその byte (object の header を含む)。",
+              "file": "cs-lib/Lub.ref.cs#L1093",
+              "doc": "`Sys.TakeKept` の 1 件。\nSite は作った行 (\"file:line\")、Holder はそれを持つ field (\"型.field\"。static は \"class.field\")。\n新しく作った物の中の物では、一番外の新しい物を持つ field になる。\nCount は物の数 (List と中身の並びは別に数える)、Bytes はその byte。",
               "members": [
                 {
                   "name": "Site",
@@ -5407,8 +5407,8 @@
               "path": "GpuPass",
               "name": "GpuPass",
               "module": "Lub.Sys",
-              "file": "cs-lib/Lub.ref.cs#L1095",
-              "doc": "`Sys.TakeGpuPasses` の 1 件 (1 frame の 1 つの pass)。\nSite は pass を始めた行 (\"file:line\"。tcs VM の player で、--trace で変換したソースの行から始めたときだけ。ほかは空)、Target は描き先 (texture の key、MainTex は \"main\"、XR の眼は \"xr0\" と \"xr1\"、depth だけの pass は depth の key)。\nMs は pass の GPU の時間で、測れない backend (metal、webgpu、sdlgpu) と測れなかった pass では -1。Draws はその pass の draw の数。",
+              "file": "cs-lib/Lub.ref.cs#L1098",
+              "doc": "`Sys.TakeGpuPasses` の 1 件 (1 frame の 1 つの pass)。\nSite は pass を始めた行 (\"file:line\"。負荷を数えていない間は空)、Target は描き先 (texture の key、MainTex は \"main\"、XR の眼は \"xr0\" と \"xr1\"、depth だけの pass は depth の key)。\nMs は pass の GPU の時間で、測れない backend (metal、webgpu、sdlgpu) と測れなかった pass では -1。Draws はその pass の draw の数。",
               "members": [
                 {
                   "name": "Site",
@@ -5442,14 +5442,14 @@
           "module": "Lub.Profiler",
           "package": "lub",
           "name": "Profiler",
-          "file": "cs-lib/Lub.ref.cs#L1187",
+          "file": "cs-lib/Lub.ref.cs#L1182",
           "types": [
             {
               "kind": "class",
               "path": "Lub.Profiler",
               "name": "Profiler",
               "module": "Lub.Profiler",
-              "file": "cs-lib/Lub.ref.cs#L1187",
+              "file": "cs-lib/Lub.ref.cs#L1182",
               "doc": "CPU の時間を区切りごとに測る (環境変数 LUB_PROFILE=1 で動く)。\n結果はログに出る。",
               "members": [
                 {
@@ -5472,14 +5472,14 @@
           "module": "Lub.Phys2d",
           "package": "lub",
           "name": "Phys2d",
-          "file": "cs-lib/Lub.ref.cs#L1621",
+          "file": "cs-lib/Lub.ref.cs#L1616",
           "types": [
             {
               "kind": "class",
               "path": "Lub.Phys2d",
               "name": "Phys2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1621",
+              "file": "cs-lib/Lub.ref.cs#L1616",
               "doc": "2D の物理 (Box2D)。\n長さはメートル、角度はラジアン、y は上向き。\n毎 frame、`World`、`Begin`、`Body`、`Shape`、`Joint` の順に宣言し、`Step` で進める。\n宣言の値には、変わると物を作り直すものと、今の物に当てるものがあり、それぞれのオプションに書いてある。\n作り直すと接触や休みの状態は引き継がれない。\n宣言されなかった物は、次の `Step` で消える。\n力や速度を変える関数は、次の `Step` の始めに効く。",
               "members": [
                 {
@@ -5783,7 +5783,7 @@
               "path": "CollisionFilter",
               "name": "CollisionFilter",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1206",
+              "file": "cs-lib/Lub.ref.cs#L1201",
               "doc": "物理の、当たる相手の選び方。\nCategory は自分の種類の bit、Mask は当たる相手の種類の bit。\n2 つの shape は、互いの Category が相手の Mask に入っていれば当たる。\nGroup が同じ 2 つは、正ならいつも当たり、負なら決して当たらない。0 なら Category と Mask で決まる。\n問い合わせ (`Raycast` など) に渡すときも、互いの Category が相手の Mask に入っている shape だけが返り、Group は使わない。",
               "members": [
                 {
@@ -5823,7 +5823,7 @@
               "path": "SurfaceMaterial",
               "name": "SurfaceMaterial",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1216",
+              "file": "cs-lib/Lub.ref.cs#L1211",
               "doc": "面の材質。\nFriction は摩擦、Restitution は反発、MaterialId は event と混ぜ方の関数に届く番号。",
               "members": [
                 {
@@ -5851,7 +5851,7 @@
               "path": "MaterialValue",
               "name": "MaterialValue",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1220",
+              "file": "cs-lib/Lub.ref.cs#L1215",
               "doc": "材質の値を混ぜる関数が受ける、片方の材質。\nValue は、混ぜる値 (摩擦か反発)。",
               "members": [
                 {
@@ -5873,7 +5873,7 @@
               "path": "JointSpring",
               "name": "JointSpring",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1224",
+              "file": "cs-lib/Lub.ref.cs#L1219",
               "doc": "ばね。\nHertz は 1 秒に揺れる回数、DampingRatio は揺れの止まりやすさ (1 なら揺れずに止まる)。",
               "members": [
                 {
@@ -5895,7 +5895,7 @@
               "path": "JointLimit",
               "name": "JointLimit",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1227",
+              "file": "cs-lib/Lub.ref.cs#L1222",
               "doc": "joint が動ける範囲。",
               "members": [
                 {
@@ -5917,7 +5917,7 @@
               "path": "JointMotor",
               "name": "JointMotor",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1231",
+              "file": "cs-lib/Lub.ref.cs#L1226",
               "doc": "joint を動かす motor。\nSpeed は保つ速さ、MaxStrength は出せる力の上限 (滑る joint では力、回る joint では torque)。",
               "members": [
                 {
@@ -5939,7 +5939,7 @@
               "path": "ShapeOptions",
               "name": "ShapeOptions",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1236",
+              "file": "cs-lib/Lub.ref.cs#L1231",
               "doc": "shape の、形のほかの性質。2D と 3D で同じ。\n形、Sensor、Filter、Version のどれかが変わると shape を作り直し、ほかは今の shape に当てる。\ncompound と、Materials のある mesh の面には、Friction、Restitution、MaterialId は使われない。",
               "members": [
                 {
@@ -6027,7 +6027,7 @@
               "path": "StepInfo",
               "name": "StepInfo",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1272",
+              "file": "cs-lib/Lub.ref.cs#L1267",
               "doc": "`Step` の結果。\nSteps は進めた固定刻みの数。\nAlpha は次の刻みまでの割合で、前と今の姿勢を混ぜて描くときに使う。\nDropped は、MaxSteps を超えて捨てた時間があるか。\n残りは、その event の数。JointEvents は 3D だけ。",
               "members": [
                 {
@@ -6097,7 +6097,7 @@
               "path": "PhysicsProfile",
               "name": "PhysicsProfile",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1276",
+              "file": "cs-lib/Lub.ref.cs#L1271",
               "doc": "`Step` の中の時間 (ms)。",
               "members": [
                 {
@@ -6245,7 +6245,7 @@
               "path": "PhysicsCounters",
               "name": "PhysicsCounters",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1282",
+              "file": "cs-lib/Lub.ref.cs#L1277",
               "doc": "world の中の物の数。",
               "members": [
                 {
@@ -6315,7 +6315,7 @@
               "path": "WorldRef2d",
               "name": "WorldRef2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1289",
+              "file": "cs-lib/Lub.ref.cs#L1284",
               "doc": "`Phys2d.World` で宣言した world。\nどの ref も、宣言した frame の中で使う。",
               "members": [
                 {
@@ -6331,7 +6331,7 @@
               "path": "BodyRef2d",
               "name": "BodyRef2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1292",
+              "file": "cs-lib/Lub.ref.cs#L1287",
               "doc": "`Phys2d.Body` で宣言した body。",
               "members": [
                 {
@@ -6347,7 +6347,7 @@
               "path": "ShapeRef2d",
               "name": "ShapeRef2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1295",
+              "file": "cs-lib/Lub.ref.cs#L1290",
               "doc": "`Phys2d.Shape` で宣言した shape。",
               "members": [
                 {
@@ -6363,7 +6363,7 @@
               "path": "ChainRef2d",
               "name": "ChainRef2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1298",
+              "file": "cs-lib/Lub.ref.cs#L1293",
               "doc": "`Phys2d.Chain` で宣言した chain。",
               "members": [
                 {
@@ -6379,7 +6379,7 @@
               "path": "JointRef2d",
               "name": "JointRef2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1301",
+              "file": "cs-lib/Lub.ref.cs#L1296",
               "doc": "`Phys2d.Joint` で宣言した joint。",
               "members": [
                 {
@@ -6395,7 +6395,7 @@
               "path": "Phys2dBodyType",
               "name": "Phys2dBodyType",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1305",
+              "file": "cs-lib/Lub.ref.cs#L1300",
               "doc": "body の動き方。\nStatic は動かず、Kinematic は決めた速さで動いて押されず、Dynamic は力で動く。",
               "members": [
                 {
@@ -6423,7 +6423,7 @@
               "path": "Phys2dShapeKind",
               "name": "Phys2dShapeKind",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1308",
+              "file": "cs-lib/Lub.ref.cs#L1303",
               "doc": "shape の種類。",
               "members": [
                 {
@@ -6469,7 +6469,7 @@
               "path": "Phys2dJointType",
               "name": "Phys2dJointType",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1311",
+              "file": "cs-lib/Lub.ref.cs#L1306",
               "doc": "joint の種類。",
               "members": [
                 {
@@ -6521,7 +6521,7 @@
               "path": "Phys2dEventKind",
               "name": "Phys2dEventKind",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1315",
+              "file": "cs-lib/Lub.ref.cs#L1310",
               "doc": "接触と sensor の event の種類。\nHit は接触だけで、強くぶつかったとき。",
               "members": [
                 {
@@ -6549,7 +6549,7 @@
               "path": "WorldOptions2d",
               "name": "WorldOptions2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1319",
+              "file": "cs-lib/Lub.ref.cs#L1314",
               "doc": "`Phys2d.World` のオプション。\nVersion を変えると、中の物ごと作り直す。",
               "members": [
                 {
@@ -6607,7 +6607,7 @@
               "path": "BodyOptions2d",
               "name": "BodyOptions2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1340",
+              "file": "cs-lib/Lub.ref.cs#L1335",
               "doc": "`Phys2d.Body` のオプション。\nPosition、Angle、Velocity、AngularVelocity、Awake は作るときの状態で、これか Version が変わると、その状態で作り直す。\nほかは今の body に当てる。",
               "members": [
                 {
@@ -6707,7 +6707,7 @@
               "path": "BoxShape2d",
               "name": "BoxShape2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1372",
+              "file": "cs-lib/Lub.ref.cs#L1367",
               "doc": "箱。HalfSize は中心から辺まで。",
               "members": [
                 {
@@ -6735,7 +6735,7 @@
               "path": "CircleShape2d",
               "name": "CircleShape2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1381",
+              "file": "cs-lib/Lub.ref.cs#L1376",
               "doc": "円。",
               "members": [
                 {
@@ -6757,7 +6757,7 @@
               "path": "CapsuleShape2d",
               "name": "CapsuleShape2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1388",
+              "file": "cs-lib/Lub.ref.cs#L1383",
               "doc": "A から B までの線に太さを付けた形。",
               "members": [
                 {
@@ -6785,7 +6785,7 @@
               "path": "SegmentShape2d",
               "name": "SegmentShape2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1391",
+              "file": "cs-lib/Lub.ref.cs#L1386",
               "doc": "A から B までの線。",
               "members": [
                 {
@@ -6807,7 +6807,7 @@
               "path": "PolygonShape2d",
               "name": "PolygonShape2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1396",
+              "file": "cs-lib/Lub.ref.cs#L1391",
               "doc": "凸多角形。\nPoints は 3 点から 8 点で、凸でない分は埋まる。\nRadius は角の丸み。",
               "members": [
                 {
@@ -6829,7 +6829,7 @@
               "path": "Shape2d",
               "name": "Shape2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1400",
+              "file": "cs-lib/Lub.ref.cs#L1395",
               "doc": "2D の shape の形。\n位置は body から見た座標で、問い合わせでは world の座標。",
               "members": [
                 {
@@ -6869,7 +6869,7 @@
               "path": "ChainOptions2d",
               "name": "ChainOptions2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1405",
+              "file": "cs-lib/Lub.ref.cs#L1400",
               "doc": "`Phys2d.Chain` のオプション。\nVersion、Loop、Filter が変わると作り直す。\n点の列と Materials は、作るときだけ読む。",
               "members": [
                 {
@@ -6939,8 +6939,8 @@
               "path": "DistanceJoint2d",
               "name": "DistanceJoint2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1425",
-              "doc": "2 つの取り付け位置の間を Length に保つ。\nSpring があれば、ばねで寄せる。\nLimit は長さの範囲、Motor は伸び縮みの速さで、どちらも Spring があるときだけ効く (ばねが要らなければ Hertz を 0 にする)。",
+              "file": "cs-lib/Lub.ref.cs#L1420",
+              "doc": "2 つの取り付け位置の間の長さを決める。\nSpring は Length に寄せるばね、Limit は長さの範囲、Motor は伸び縮みの速さ。\nどれも無ければ、Length のままの棒になる。",
               "members": [
                 {
                   "name": "Length",
@@ -6973,7 +6973,7 @@
               "path": "FilterJoint2d",
               "name": "FilterJoint2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1434",
+              "file": "cs-lib/Lub.ref.cs#L1429",
               "doc": "つないだ 2 つの body を、互いに当たらなくするだけ。",
               "members": []
             },
@@ -6982,7 +6982,7 @@
               "path": "MotorJoint2d",
               "name": "MotorJoint2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1441",
+              "file": "cs-lib/Lub.ref.cs#L1436",
               "doc": "B を A に対して寄せる。\nVelocity と AngularVelocity は B の A に対する保つ速さで、MaxForce と MaxTorque が出せる力の上限。\nLinearSpring は B の取り付け位置を A の取り付け位置へ、AngularSpring は B の向きを RestAngle へ寄せるばねで、MaxSpringForce と MaxSpringTorque が上限。\n上限が 0 の分は効かない。\n点を掴んで引くには、kinematic の body を引く先へ動かし、その body とつなぐ。",
               "members": [
                 {
@@ -7040,7 +7040,7 @@
               "path": "PrismaticJoint2d",
               "name": "PrismaticJoint2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1456",
+              "file": "cs-lib/Lub.ref.cs#L1451",
               "doc": "Axis に沿って滑る。\nAxis は A から見た向き。\nSpring は Target へ寄せるばね、Limit は動ける範囲。",
               "members": [
                 {
@@ -7080,7 +7080,7 @@
               "path": "RevoluteJoint2d",
               "name": "RevoluteJoint2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1468",
+              "file": "cs-lib/Lub.ref.cs#L1463",
               "doc": "取り付け位置のまわりに回る。\n角度は RestAngle からのラジアン。\nSpring は TargetAngle へ寄せるばね、Limit は回れる範囲。",
               "members": [
                 {
@@ -7114,7 +7114,7 @@
               "path": "WeldJoint2d",
               "name": "WeldJoint2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1478",
+              "file": "cs-lib/Lub.ref.cs#L1473",
               "doc": "くっつける。\nばねを渡すと、その分だけ柔らかくなる。",
               "members": [
                 {
@@ -7136,7 +7136,7 @@
               "path": "WheelJoint2d",
               "name": "WheelJoint2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1488",
+              "file": "cs-lib/Lub.ref.cs#L1483",
               "doc": "車輪。\nB は Axis に沿って上下し、自由に回る。\nAxis は A から見た、車輪が動く向き。\nSpring はサスペンション、Limit は動ける範囲、Motor は車輪を回す。",
               "members": [
                 {
@@ -7170,7 +7170,7 @@
               "path": "JointKind2d",
               "name": "JointKind2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1497",
+              "file": "cs-lib/Lub.ref.cs#L1492",
               "doc": "joint の種類と、種類ごとの値。",
               "members": [
                 {
@@ -7222,7 +7222,7 @@
               "path": "JointOptions2d",
               "name": "JointOptions2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1502",
+              "file": "cs-lib/Lub.ref.cs#L1497",
               "doc": "`Phys2d.Joint` のオプション。\nKind の種類、2 つの body、取り付け位置、Axis、RestAngle、CollideConnected、Version のどれかが変わると作り直し、ほかは今の joint に当てる。",
               "members": [
                 {
@@ -7280,7 +7280,7 @@
               "path": "Bounds2d",
               "name": "Bounds2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1520",
+              "file": "cs-lib/Lub.ref.cs#L1515",
               "doc": "四角の範囲。",
               "members": [
                 {
@@ -7302,7 +7302,7 @@
               "path": "ShapeView2d",
               "name": "ShapeView2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1525",
+              "file": "cs-lib/Lub.ref.cs#L1520",
               "doc": "event と問い合わせが返す shape。\nBody と Shape は宣言の key。Chain は、chain の区間ならその chain の key で、ほかは空。\n壊した shape の End の event でも key は入り、Valid が false になる。",
               "members": [
                 {
@@ -7354,7 +7354,7 @@
               "path": "ShapeInfo2d",
               "name": "ShapeInfo2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1530",
+              "file": "cs-lib/Lub.ref.cs#L1525",
               "doc": "`Phys2d.ShapeInfo` の結果。\nBounds は、形より少し広い。",
               "members": [
                 {
@@ -7436,7 +7436,7 @@
               "path": "WorldInfo2d",
               "name": "WorldInfo2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1537",
+              "file": "cs-lib/Lub.ref.cs#L1532",
               "doc": "`Phys2d.WorldInfo` の結果。\nAccumulator は、まだ進めていない秒。\nAwakeBodies は、休んでいない body の数。",
               "members": [
                 {
@@ -7482,7 +7482,7 @@
               "path": "BodyState2d",
               "name": "BodyState2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1540",
+              "file": "cs-lib/Lub.ref.cs#L1535",
               "doc": "body の今の状態。",
               "members": [
                 {
@@ -7522,7 +7522,7 @@
               "path": "MassData2d",
               "name": "MassData2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1544",
+              "file": "cs-lib/Lub.ref.cs#L1539",
               "doc": "body の重さ。\nCenter は world の、LocalCenter は body から見た重心。",
               "members": [
                 {
@@ -7556,7 +7556,7 @@
               "path": "JointView2d",
               "name": "JointView2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1548",
+              "file": "cs-lib/Lub.ref.cs#L1543",
               "doc": "名前で見た joint。\nA と B は body の key。",
               "members": [
                 {
@@ -7590,7 +7590,7 @@
               "path": "JointInfo2d",
               "name": "JointInfo2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1553",
+              "file": "cs-lib/Lub.ref.cs#L1548",
               "doc": "`Phys2d.JointInfo` の結果。\nForce と Torque は joint が今出している力、LinearSeparation と AngularSeparation は joint のずれ。\n残りは、その種類の joint に無い値なら null。",
               "members": [
                 {
@@ -7666,7 +7666,7 @@
               "path": "Contact2d",
               "name": "Contact2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1559",
+              "file": "cs-lib/Lub.ref.cs#L1554",
               "doc": "2 つの shape の接触。\nNormal は A から B への向き。\nPoint と Separation は 1 つ目の点の値で、PointCount が 0 なら 0。",
               "members": [
                 {
@@ -7712,7 +7712,7 @@
               "path": "ContactEvent2d",
               "name": "ContactEvent2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1565",
+              "file": "cs-lib/Lub.ref.cs#L1560",
               "doc": "接触の event。\nNormal は A から B への向き。\nApproachSpeed は Hit のときのぶつかる速さで、ほかでは 0。\nEnd では Point と Normal も 0。",
               "members": [
                 {
@@ -7752,7 +7752,7 @@
               "path": "SensorEvent2d",
               "name": "SensorEvent2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1569",
+              "file": "cs-lib/Lub.ref.cs#L1564",
               "doc": "sensor の event。\nVisitor が、入ってきた shape。",
               "members": [
                 {
@@ -7774,7 +7774,7 @@
               "path": "BodyEvent2d",
               "name": "BodyEvent2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1573",
+              "file": "cs-lib/Lub.ref.cs#L1568",
               "doc": "動いた body。\nFellAsleep は、この `Step` で休んだか。",
               "members": [
                 {
@@ -7808,7 +7808,7 @@
               "path": "RayHit2d",
               "name": "RayHit2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1577",
+              "file": "cs-lib/Lub.ref.cs#L1572",
               "doc": "線か形が当たった所。\nFraction は、動く向きのどこで当たったか (0 から 1)。",
               "members": [
                 {
@@ -7842,7 +7842,7 @@
               "path": "MoverPlane2d",
               "name": "MoverPlane2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1582",
+              "file": "cs-lib/Lub.ref.cs#L1577",
               "doc": "`Phys2d.CollideMover` が触れた面。\nPoint は面の上の点、Normal は面の外の向き。\nDepth は、capsule が面にどれだけ入っているか。Normal の向きにこれだけ動けば離れる。",
               "members": [
                 {
@@ -7876,7 +7876,7 @@
               "path": "DebugOptions2d",
               "name": "DebugOptions2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1585",
+              "file": "cs-lib/Lub.ref.cs#L1580",
               "doc": "`Phys2d.Debug` に出すもの。",
               "members": [
                 {
@@ -7958,7 +7958,7 @@
               "path": "DebugSegment2d",
               "name": "DebugSegment2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1603",
+              "file": "cs-lib/Lub.ref.cs#L1598",
               "doc": "",
               "members": [
                 {
@@ -7986,7 +7986,7 @@
               "path": "DebugCircle2d",
               "name": "DebugCircle2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1604",
+              "file": "cs-lib/Lub.ref.cs#L1599",
               "doc": "",
               "members": [
                 {
@@ -8014,7 +8014,7 @@
               "path": "DebugCapsule2d",
               "name": "DebugCapsule2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1605",
+              "file": "cs-lib/Lub.ref.cs#L1600",
               "doc": "",
               "members": [
                 {
@@ -8048,7 +8048,7 @@
               "path": "DebugPolygon2d",
               "name": "DebugPolygon2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1606",
+              "file": "cs-lib/Lub.ref.cs#L1601",
               "doc": "",
               "members": [
                 {
@@ -8076,7 +8076,7 @@
               "path": "DebugPoint2d",
               "name": "DebugPoint2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1608",
+              "file": "cs-lib/Lub.ref.cs#L1603",
               "doc": "Size は px。",
               "members": [
                 {
@@ -8104,7 +8104,7 @@
               "path": "DebugShapes2d",
               "name": "DebugShapes2d",
               "module": "Lub.Phys2d",
-              "file": "cs-lib/Lub.ref.cs#L1611",
+              "file": "cs-lib/Lub.ref.cs#L1606",
               "doc": "`Phys2d.Debug` の結果。",
               "members": [
                 {
@@ -8145,14 +8145,14 @@
           "module": "Lub.Phys3d",
           "package": "lub",
           "name": "Phys3d",
-          "file": "cs-lib/Lub.ref.cs#L2234",
+          "file": "cs-lib/Lub.ref.cs#L2229",
           "types": [
             {
               "kind": "class",
               "path": "Lub.Phys3d",
               "name": "Phys3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2234",
+              "file": "cs-lib/Lub.ref.cs#L2229",
               "doc": "3D の物理 (Box3D)。\n長さはメートル、角度はラジアン。\n毎 frame、`World`、`Begin`、`Body`、`Shape`、`Joint` の順に宣言し、`Step` で進める。\n宣言の値には、変わると物を作り直すものと、今の物に当てるものがあり、それぞれのオプションに書いてある。\n作り直すと接触や休みの状態は引き継がれない。\n宣言されなかった物は、次の `Step` で消える。\n力や速度を変える関数は、次の `Step` の始めに効く。",
               "members": [
                 {
@@ -8432,7 +8432,7 @@
               "path": "WorldRef3d",
               "name": "WorldRef3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1807",
+              "file": "cs-lib/Lub.ref.cs#L1802",
               "doc": "`Phys3d.World` で宣言した world。\nどの ref も、宣言した frame の中で使う。",
               "members": [
                 {
@@ -8448,7 +8448,7 @@
               "path": "BodyRef3d",
               "name": "BodyRef3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1810",
+              "file": "cs-lib/Lub.ref.cs#L1805",
               "doc": "`Phys3d.Body` で宣言した body。",
               "members": [
                 {
@@ -8464,7 +8464,7 @@
               "path": "ShapeRef3d",
               "name": "ShapeRef3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1813",
+              "file": "cs-lib/Lub.ref.cs#L1808",
               "doc": "`Phys3d.Shape` で宣言した shape。",
               "members": [
                 {
@@ -8480,7 +8480,7 @@
               "path": "JointRef3d",
               "name": "JointRef3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1816",
+              "file": "cs-lib/Lub.ref.cs#L1811",
               "doc": "`Phys3d.Joint` で宣言した joint。",
               "members": [
                 {
@@ -8496,7 +8496,7 @@
               "path": "Phys3dBodyType",
               "name": "Phys3dBodyType",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1820",
+              "file": "cs-lib/Lub.ref.cs#L1815",
               "doc": "body の動き方。\nStatic は動かず、Kinematic は決めた速さで動いて押されず、Dynamic は力で動く。",
               "members": [
                 {
@@ -8524,7 +8524,7 @@
               "path": "Phys3dShapeKind",
               "name": "Phys3dShapeKind",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1823",
+              "file": "cs-lib/Lub.ref.cs#L1818",
               "doc": "shape の種類。",
               "members": [
                 {
@@ -8588,7 +8588,7 @@
               "path": "Phys3dJointType",
               "name": "Phys3dJointType",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1829",
+              "file": "cs-lib/Lub.ref.cs#L1824",
               "doc": "joint の種類。",
               "members": [
                 {
@@ -8658,7 +8658,7 @@
               "path": "Phys3dEventKind",
               "name": "Phys3dEventKind",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1837",
+              "file": "cs-lib/Lub.ref.cs#L1832",
               "doc": "接触と sensor の event の種類。\nHit は接触だけで、強くぶつかったとき。",
               "members": [
                 {
@@ -8686,7 +8686,7 @@
               "path": "WorldOptions3d",
               "name": "WorldOptions3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1841",
+              "file": "cs-lib/Lub.ref.cs#L1836",
               "doc": "`Phys3d.World` のオプション。\nVersion を変えると、中の物ごと作り直す。",
               "members": [
                 {
@@ -8744,7 +8744,7 @@
               "path": "BodyOptions3d",
               "name": "BodyOptions3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1862",
+              "file": "cs-lib/Lub.ref.cs#L1857",
               "doc": "`Phys3d.Body` のオプション。\nPosition、Rotation、Velocity、AngularVelocity、Awake は作るときの状態で、これか Version が変わると、その状態で作り直す。\nほかは今の body に当てる。",
               "members": [
                 {
@@ -8844,7 +8844,7 @@
               "path": "SphereShape3d",
               "name": "SphereShape3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1894",
+              "file": "cs-lib/Lub.ref.cs#L1889",
               "doc": "球。",
               "members": [
                 {
@@ -8866,7 +8866,7 @@
               "path": "BoxShape3d",
               "name": "BoxShape3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1901",
+              "file": "cs-lib/Lub.ref.cs#L1896",
               "doc": "箱。HalfSize は中心から面まで。",
               "members": [
                 {
@@ -8894,7 +8894,7 @@
               "path": "CapsuleShape3d",
               "name": "CapsuleShape3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1909",
+              "file": "cs-lib/Lub.ref.cs#L1904",
               "doc": "A から B までの線に太さを付けた形。",
               "members": [
                 {
@@ -8922,7 +8922,7 @@
               "path": "CylinderShape3d",
               "name": "CylinderShape3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1912",
+              "file": "cs-lib/Lub.ref.cs#L1907",
               "doc": "円柱。軸は y。",
               "members": [
                 {
@@ -8956,7 +8956,7 @@
               "path": "ConeShape3d",
               "name": "ConeShape3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1923",
+              "file": "cs-lib/Lub.ref.cs#L1918",
               "doc": "円錐か、上を切った円錐。軸は y で、底が y = 0 にある。",
               "members": [
                 {
@@ -8990,7 +8990,7 @@
               "path": "HullShape3d",
               "name": "HullShape3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1934",
+              "file": "cs-lib/Lub.ref.cs#L1929",
               "doc": "点を包む凸の形。\n点は 4 つ以上で、`ShapeOptions` の Version が変わったときだけ読む。",
               "members": [
                 {
@@ -9012,7 +9012,7 @@
               "path": "MeshShape3d",
               "name": "MeshShape3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1944",
+              "file": "cs-lib/Lub.ref.cs#L1939",
               "doc": "三角形の mesh。\nIndices は 3 つで 1 つの三角形。\n列は `ShapeOptions` の Version が変わったときだけ読む。",
               "members": [
                 {
@@ -9076,7 +9076,7 @@
               "path": "HeightFieldShape3d",
               "name": "HeightFieldShape3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1968",
+              "file": "cs-lib/Lub.ref.cs#L1963",
               "doc": "高さの格子の地面。\nHeights は XCount × ZCount 個で、x の向きに先に並ぶ。\nScale は 1 目の幅、高さに掛ける数、1 目の奥行き。\n列は `ShapeOptions` の Version が変わったときだけ読む。\nstatic の body だけに付けられる。",
               "members": [
                 {
@@ -9116,7 +9116,7 @@
               "path": "SolidShape3d",
               "name": "SolidShape3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1980",
+              "file": "cs-lib/Lub.ref.cs#L1975",
               "doc": "凸で、向きと位置を持てる形。\n問い合わせでは、位置は world の座標。",
               "members": [
                 {
@@ -9144,7 +9144,7 @@
               "path": "CompoundPart3d",
               "name": "CompoundPart3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1983",
+              "file": "cs-lib/Lub.ref.cs#L1978",
               "doc": "`CompoundShape3d` の 1 つ。",
               "members": [
                 {
@@ -9166,7 +9166,7 @@
               "path": "CompoundShape3d",
               "name": "CompoundShape3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1988",
+              "file": "cs-lib/Lub.ref.cs#L1983",
               "doc": "たくさんの形を 1 つにしたもの。\nstatic の body だけに付けられる。\nParts は `ShapeOptions` の Version が変わったときだけ読む。",
               "members": [
                 {
@@ -9182,7 +9182,7 @@
               "path": "Shape3d",
               "name": "Shape3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1992",
+              "file": "cs-lib/Lub.ref.cs#L1987",
               "doc": "3D の shape の形。\n位置は body から見た座標。",
               "members": [
                 {
@@ -9246,8 +9246,8 @@
               "path": "DistanceJoint3d",
               "name": "DistanceJoint3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L1998",
-              "doc": "2 つの取り付け位置の間を Length に保つ。\nSpring があれば、ばねで寄せる。\nLimit は長さの範囲、Motor は伸び縮みの速さで、どちらも Spring があるときだけ効く (ばねが要らなければ Hertz を 0 にする)。",
+              "file": "cs-lib/Lub.ref.cs#L1993",
+              "doc": "2 つの取り付け位置の間の長さを決める。\nSpring は Length に寄せるばね、Limit は長さの範囲、Motor は伸び縮みの速さ。\nどれも無ければ、Length のままの棒になる。",
               "members": [
                 {
                   "name": "Length",
@@ -9280,7 +9280,7 @@
               "path": "FilterJoint3d",
               "name": "FilterJoint3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2007",
+              "file": "cs-lib/Lub.ref.cs#L2002",
               "doc": "つないだ 2 つの body を、互いに当たらなくするだけ。",
               "members": []
             },
@@ -9289,7 +9289,7 @@
               "path": "MotorJoint3d",
               "name": "MotorJoint3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2014",
+              "file": "cs-lib/Lub.ref.cs#L2009",
               "doc": "B を A に対して寄せる。\nVelocity と AngularVelocity は B の A に対する保つ速さで、MaxForce と MaxTorque が出せる力の上限。\nLinearSpring は B の取り付け位置を A の取り付け位置へ、AngularSpring は B の向きを RestRotation へ寄せるばねで、MaxSpringForce と MaxSpringTorque が上限。\n2 つの速さは world の軸での値。\n上限が 0 の分は効かない。",
               "members": [
                 {
@@ -9347,7 +9347,7 @@
               "path": "ParallelJoint3d",
               "name": "ParallelJoint3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2027",
+              "file": "cs-lib/Lub.ref.cs#L2022",
               "doc": "B の Axis を A の Axis と平行に保つばね。",
               "members": [
                 {
@@ -9375,7 +9375,7 @@
               "path": "PrismaticJoint3d",
               "name": "PrismaticJoint3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2037",
+              "file": "cs-lib/Lub.ref.cs#L2032",
               "doc": "Axis に沿って滑る。\nSpring は Target へ寄せるばね、Limit は動ける範囲。",
               "members": [
                 {
@@ -9415,7 +9415,7 @@
               "path": "RevoluteJoint3d",
               "name": "RevoluteJoint3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2050",
+              "file": "cs-lib/Lub.ref.cs#L2045",
               "doc": "Axis のまわりに回る。\n角度は RestRotation からのラジアン。\nSpring は TargetAngle へ寄せるばね、Limit は回れる範囲。",
               "members": [
                 {
@@ -9455,7 +9455,7 @@
               "path": "SphericalJoint3d",
               "name": "SphericalJoint3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2062",
+              "file": "cs-lib/Lub.ref.cs#L2057",
               "doc": "取り付け位置のまわりに、どの向きにも回る。\nSpring は TargetRotation へ寄せるばね。",
               "members": [
                 {
@@ -9507,7 +9507,7 @@
               "path": "WeldJoint3d",
               "name": "WeldJoint3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2082",
+              "file": "cs-lib/Lub.ref.cs#L2077",
               "doc": "くっつける。\nばねを渡すと、その分だけ柔らかくなる。",
               "members": [
                 {
@@ -9529,7 +9529,7 @@
               "path": "WheelSteering",
               "name": "WheelSteering",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2090",
+              "file": "cs-lib/Lub.ref.cs#L2085",
               "doc": "車輪のハンドル。\nAngle へ Spring で向け、MaxTorque が上限。",
               "members": [
                 {
@@ -9557,7 +9557,7 @@
               "path": "WheelJoint3d",
               "name": "WheelJoint3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2095",
+              "file": "cs-lib/Lub.ref.cs#L2090",
               "doc": "車輪。\nB は Axis に沿って上下し、SpinAxis のまわりに回る。\nSpring はサスペンション、Limit は動ける範囲、Motor は車輪を回す。",
               "members": [
                 {
@@ -9609,7 +9609,7 @@
               "path": "MotionLockJoint3d",
               "name": "MotionLockJoint3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2115",
+              "file": "cs-lib/Lub.ref.cs#L2110",
               "doc": "B の動きを、Rotation の軸に沿って止める。\nLinearX、LinearY、LinearZ は、B の取り付け位置がその軸の向きに動くのを止める (1 つで面の上、2 つで線の上、3 つで点)。\nAngularXY は、B の z 軸を A の z 軸と平行に保つ (z 軸のまわりには回れる)。\nLinearZ と AngularXY で、xy 平面の上の 2D の動きになる。\nworld に対して止めるには、A を static の body にする。",
               "members": [
                 {
@@ -9649,7 +9649,7 @@
               "path": "JointKind3d",
               "name": "JointKind3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2126",
+              "file": "cs-lib/Lub.ref.cs#L2121",
               "doc": "joint の種類と、種類ごとの値。",
               "members": [
                 {
@@ -9719,7 +9719,7 @@
               "path": "JointOptions3d",
               "name": "JointOptions3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2131",
+              "file": "cs-lib/Lub.ref.cs#L2126",
               "doc": "`Phys3d.Joint` のオプション。\nKind の種類、2 つの body、取り付け位置、軸、RestRotation、CollideConnected、Version のどれかが変わると作り直し、ほかは今の joint に当てる。",
               "members": [
                 {
@@ -9795,7 +9795,7 @@
               "path": "Bounds3d",
               "name": "Bounds3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2155",
+              "file": "cs-lib/Lub.ref.cs#L2150",
               "doc": "箱の範囲。",
               "members": [
                 {
@@ -9817,7 +9817,7 @@
               "path": "ShapeView3d",
               "name": "ShapeView3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2160",
+              "file": "cs-lib/Lub.ref.cs#L2155",
               "doc": "event と問い合わせが返す shape。\nBody と Shape は宣言の key。\n壊した shape の End の event でも key は入り、Valid が false になる。",
               "members": [
                 {
@@ -9863,7 +9863,7 @@
               "path": "ShapeInfo3d",
               "name": "ShapeInfo3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2164",
+              "file": "cs-lib/Lub.ref.cs#L2159",
               "doc": "`Phys3d.ShapeInfo` の結果。\nBounds は、形より少し広い。",
               "members": [
                 {
@@ -9945,7 +9945,7 @@
               "path": "WorldInfo3d",
               "name": "WorldInfo3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2171",
+              "file": "cs-lib/Lub.ref.cs#L2166",
               "doc": "`Phys3d.WorldInfo` の結果。\nAccumulator は、まだ進めていない秒。\nAwakeBodies は、休んでいない body の数。",
               "members": [
                 {
@@ -9991,7 +9991,7 @@
               "path": "BodyState3d",
               "name": "BodyState3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2174",
+              "file": "cs-lib/Lub.ref.cs#L2169",
               "doc": "body の今の状態。",
               "members": [
                 {
@@ -10031,7 +10031,7 @@
               "path": "Inertia3d",
               "name": "Inertia3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2177",
+              "file": "cs-lib/Lub.ref.cs#L2172",
               "doc": "回りにくさ。対称な行列の 6 つの値。",
               "members": [
                 {
@@ -10077,7 +10077,7 @@
               "path": "MassData3d",
               "name": "MassData3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2181",
+              "file": "cs-lib/Lub.ref.cs#L2176",
               "doc": "body の重さ。\nCenter は world の、LocalCenter は body から見た重心。",
               "members": [
                 {
@@ -10111,7 +10111,7 @@
               "path": "JointView3d",
               "name": "JointView3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2185",
+              "file": "cs-lib/Lub.ref.cs#L2180",
               "doc": "名前で見た joint。\nA と B は body の key。",
               "members": [
                 {
@@ -10145,7 +10145,7 @@
               "path": "JointInfo3d",
               "name": "JointInfo3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2191",
+              "file": "cs-lib/Lub.ref.cs#L2186",
               "doc": "`Phys3d.JointInfo` の結果。\nForce と Torque は joint が今出している力、LinearSeparation と AngularSeparation は joint のずれ。\n残りは、その種類の joint に無い値なら null。\nMotorTorqueVector は spherical の motor の torque。",
               "members": [
                 {
@@ -10227,7 +10227,7 @@
               "path": "Contact3d",
               "name": "Contact3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2198",
+              "file": "cs-lib/Lub.ref.cs#L2193",
               "doc": "2 つの shape の接触。\nNormal は A から B への向き。\nPoint と Separation は 1 つ目の点の値で、PointCount が 0 なら 0。",
               "members": [
                 {
@@ -10273,7 +10273,7 @@
               "path": "ContactEvent3d",
               "name": "ContactEvent3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2204",
+              "file": "cs-lib/Lub.ref.cs#L2199",
               "doc": "接触の event。\nNormal は A から B への向き。\nApproachSpeed は Hit のときのぶつかる速さで、ほかでは 0。\nEnd では Point と Normal も 0。",
               "members": [
                 {
@@ -10313,7 +10313,7 @@
               "path": "SensorEvent3d",
               "name": "SensorEvent3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2208",
+              "file": "cs-lib/Lub.ref.cs#L2203",
               "doc": "sensor の event。\nVisitor が、入ってきた shape。",
               "members": [
                 {
@@ -10335,7 +10335,7 @@
               "path": "BodyEvent3d",
               "name": "BodyEvent3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2212",
+              "file": "cs-lib/Lub.ref.cs#L2207",
               "doc": "動いた body。\nFellAsleep は、この `Step` で休んだか。",
               "members": [
                 {
@@ -10369,7 +10369,7 @@
               "path": "RayHit3d",
               "name": "RayHit3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2219",
+              "file": "cs-lib/Lub.ref.cs#L2214",
               "doc": "線か形が当たった所。\nFraction は、動く向きのどこで当たったか (0 から 1)。\nMaterialId は当たった面の材質。\nTriangle は mesh と height field の三角形の番号、Child は compound の何番目かで、ほかでは 0。\nheight field では 2 * (z の番目 * (XCount - 1) + x の番目) と、その次の番号が、1 つの目の 2 枚の三角形になる。",
               "members": [
                 {
@@ -10421,7 +10421,7 @@
               "path": "MoverPlane3d",
               "name": "MoverPlane3d",
               "module": "Lub.Phys3d",
-              "file": "cs-lib/Lub.ref.cs#L2225",
+              "file": "cs-lib/Lub.ref.cs#L2220",
               "doc": "`Phys3d.CollideMover` が触れた面。\nPoint は面の上の点、Normal は面の外の向き。\nDepth は、capsule が面にどれだけ入っているか。Normal の向きにこれだけ動けば離れる。",
               "members": [
                 {

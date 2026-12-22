@@ -1,80 +1,84 @@
-// The same declaration makes the same C API calls whether it is new every time, reused, or Cleared again.
-// env LUB_TEST_BINDINGS_MODE = new / reuse / clear.
-// reuse and clear use the same Bindings; clear Clears it for each draw and Sets everything again.
+// The same declaration makes the same C API calls whether its list is new every time, reused, or cleared and filled again.
+// The word mode=new, mode=reuse or mode=clear says which.
+// reuse and clear use one list for all draws. clear empties it for each draw and adds everything again, reuse replaces the values in it.
 // The test runner (tests/lub-test, cs.TestBindingsDigest) compares the digests.
-using System;
-using System.Collections.Generic;
 using Lub;
 
-public static class TestBindingsDigest
+class TestBindingsDigest : IGame
 {
-    const string Fs = @"
-struct FsUniforms { float4 tint; float2 extra; };
-ConstantBuffer<FsUniforms> fu;
-LUB_TEXTURE2D(tex);
-struct FSIn { float4 pos : SV_Position; };
-[shader(""fragment"")] float4 fs_main(FSIn i) : SV_Target {
-  return float4(fu.tint.rgb + float3(fu.extra, 0.0) * 0.0, 1.0) * LUB_SAMPLE(tex, float2(0.5, 0.5));
-}";
+    const string Fs = """
+
+        struct FsUniforms { float4 tint; float2 extra; };
+        ConstantBuffer<FsUniforms> fu;
+        LUB_TEXTURE2D(tex);
+        struct FSIn { float4 pos : SV_Position; };
+        [shader("fragment")] float4 fs_main(FSIn i) : SV_Target {
+          return float4(fu.tint.rgb + float3(fu.extra, 0.0) * 0.0, 1.0) * LUB_SAMPLE(tex, float2(0.5, 0.5));
+        }
+        """;
 
     // A shader whose extra is a float (for the draw that changes the value length under the same name)
-    const string Fs1 = @"
-struct FsUniforms { float4 tint; float extra; };
-ConstantBuffer<FsUniforms> fu;
-LUB_TEXTURE2D(tex);
-struct FSIn { float4 pos : SV_Position; };
-[shader(""fragment"")] float4 fs_main(FSIn i) : SV_Target {
-  return float4(fu.tint.rgb + fu.extra * 0.0, 1.0) * LUB_SAMPLE(tex, float2(0.5, 0.5));
-}";
+    const string Fs1 = """
 
-    static string mode = "";
-    static int frames;
-    static Bindings? kept;
+        struct FsUniforms { float4 tint; float extra; };
+        ConstantBuffer<FsUniforms> fu;
+        LUB_TEXTURE2D(tex);
+        struct FSIn { float4 pos : SV_Position; };
+        [shader("fragment")] float4 fs_main(FSIn i) : SV_Target {
+          return float4(fu.tint.rgb + fu.extra * 0.0, 1.0) * LUB_SAMPLE(tex, float2(0.5, 0.5));
+        }
+        """;
 
-    public static void OnInit()
+    string mode = "";
+    int frames = 0;
+    List<Binding> kept = [];
+
+    public void Init()
     {
-        mode = Environment.GetEnvironmentVariable("LUB_TEST_BINDINGS_MODE") ?? "reuse";
+        mode = Words.Value("mode") ?? "";
+        Check.That(mode == "new" || mode == "reuse" || mode == "clear", $"no mode={mode}");
     }
 
     // The k-th draw.
     // Odd draws pass extra as float2; even draws change the length under the same name and draw with the shader whose extra is a float.
-    static void DrawOne(int k, DrawOpts opts2, DrawOpts opts1, TextureRef tex)
+    void DrawOne(int k, ShaderRef sh, ShaderRef sh1, TextureRef tex)
     {
         var tint = new Vec4(k * 0.25f, 0, 1, 1);
         var cell = new Vec4(k, 0, 4, 1);
         var extra = new Vec2(1, 2);
-        var b = mode == "new" ? new Bindings() : kept!;
+        List<Binding> b = mode == "new" ? [] : kept;
         if (mode == "clear")
             b.Clear();
-        b.Set("tex", tex);
-        b.Set("cell", cell);
-        b.Set("tint", tint);
+        BindingsTestUtil.Set(b, "tex", tex);
+        BindingsTestUtil.Set(b, "cell", cell);
+        BindingsTestUtil.Set(b, "tint", tint);
         if (k % 2 == 1)
         {
-            b.Set("extra", extra);
-            Gfx.Draw(6, b, opts2);
+            BindingsTestUtil.Set(b, "extra", extra);
+            Gfx.Draw(sh, 6, b, BindingsTestUtil.Flat());
         }
         else
         {
-            b.Set("extra", extra.X);
-            Gfx.Draw(6, b, opts1);
+            BindingsTestUtil.Set(b, "extra", extra.X);
+            Gfx.Draw(sh1, 6, b, BindingsTestUtil.Flat());
         }
     }
 
     // Draws whose set of names differs per draw (no texture is passed; they draw with the default texture).
-    // Reusing the same Bindings requires Clear.
-    static void DrawFewer(DrawOpts opts2)
+    // A list that is reused has to be cleared for it.
+    void DrawFewer(ShaderRef sh)
     {
-        var b = mode == "new" ? new Bindings() : kept!;
+        List<Binding> b = mode == "new" ? [] : kept;
         b.Clear();
-        b.Set("cell", new Vec4(0, 0, 4, 1));
-        b.Set("tint", new Vec4(0, 0, 1, 1));
-        b.Set("extra", new Vec2(1, 2));
-        Gfx.Draw(6, b, opts2);
+        b.Add(new Binding("cell", new Vec4(0, 0, 4, 1)));
+        b.Add(new Binding("tint", new Vec4(0, 0, 1, 1)));
+        b.Add(new Binding("extra", new Vec2(1, 2)));
+        Gfx.Draw(sh, 6, b, BindingsTestUtil.Flat());
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
+        if (Check.Over()) return;
         frames++;
         if (frames > 20)
         {
@@ -83,23 +87,15 @@ struct FSIn { float4 pos : SV_Position; };
         }
         var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Fs, 1);
         var sh1 = Gfx.UseShader("sh1", BindingsTestUtil.Vs, Fs1, 1);
-        if (sh == null || sh1 == null)
-            return;
-        var tex = Gfx.UseTexture("tex", 1, 1, Gfx.PixelFormat.Rgba8, new List<int> { 255, 255, 255, 255 }, 1, new TextureOpts { Filter = Gfx.Filter.Nearest, Wrap = Gfx.Wrap.Clamp })!;
+        List<byte> pixels = [255, 255, 255, 255];
+        var tex = Gfx.UseTexture("tex", 1, 1, GfxPixelFormat.Rgba8, pixels, 1,
+            new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
         var rt = BindingsTestUtil.Target("rt", 4, 1);
-        if (kept == null) kept = new Bindings();
-        var opts2 = BindingsTestUtil.Opts(sh);
-        var opts1 = BindingsTestUtil.Opts(sh1);
-        Gfx.BeginPass(new PassOpts { Target = rt, ClearColor = new float[] { 0, 0, 0, 1 } });
-        for (int k = 0; k < 4; k++) DrawOne(k, opts2, opts1, tex);
-        DrawFewer(opts2);
-        for (int k = 0; k < 4; k++) DrawOne(k, opts2, opts1, tex);
+        Gfx.BeginPass(new PassOptions { Target = rt, ClearColor = new Color(0, 0, 0) });
+        for (int k = 0; k < 4; k++) DrawOne(k, sh, sh1, tex);
+        DrawFewer(sh);
+        for (int k = 0; k < 4; k++) DrawOne(k, sh, sh1, tex);
         Gfx.EndPass();
         BindingsTestUtil.EmptyMainPass();
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }

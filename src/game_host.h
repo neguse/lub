@@ -51,29 +51,31 @@ typedef struct LubDebugHooks {
 // The player's side of App.Use and App.Step. child is the app it opens, with
 // resources, physics, sound and input of its own; player is what open gave.
 typedef struct LubAppHooks {
-  // Open the entry of the module (.tcsb or .csproj) and call its Init. Gives
-  // the player's state even when the module cannot be read (it waits until it
-  // can), and NULL only without memory.
+  // The game `entry` of the module (.csproj or .tcsb), "" for the one that the
+  // module is about. NULL only without memory: what is wrong with the module
+  // is told by status.
   void *(*open)(struct App *owner, struct App *child, const char *module,
                 const char *entry);
-  // Call Frame(dt). false when there is no module or Frame stopped
-  // (lub_host_stopped). A player that wants to make the app anew by itself
-  // calls lub_app_restart for it.
-  bool (*step)(void *player, float dt);
-  // Make the app anew: everything at its first value, then Init
-  void (*restart)(void *player);
   void (*close)(void *player);
-  // out comes zero-filled; what it points to lies in the frame memory of owner
+  // From now on, what the app has for a source; NULL: what the disk has.
+  void (*edit)(void *player, const char *path, const char *text);
+  // Takes what is new in the module, before a frame; the first time it calls
+  // Init. When the state cannot go on it asks for a restart
+  // (App.restart_requested).
+  void (*update)(void *player);
+  // Calls Frame(dt). false when there is no game or Frame stopped
+  // (lub_host_stopped).
+  bool (*frame)(void *player, float dt);
+  // Makes the game anew: everything at its first value, then Init.
+  void (*restart)(void *player);
+  // out comes zero-filled; what it points to lies in the frame memory of owner.
   void (*status)(void *player, struct App *owner, LubAppStatus *out);
-  // bytes is from malloc and becomes the caller's. false with why in error
-  bool (*save)(void *player, uint8_t **bytes, size_t *size, char *error,
-               size_t error_size);
-  // Refused: false with why in error, and the app is as before
-  bool (*load)(void *player, const uint8_t *bytes, size_t size, char *error,
-               size_t error_size);
-  // What the .csproj compiles, as paths of this machine, in the frame memory
-  // of owner. false when it cannot be read. NULL in a player that reads none
-  bool (*inputs)(struct App *owner, const char *csproj, LubProjectInputs *out);
+  // The state of the game, to be given to load and once to drop. NULL with why
+  // in error.
+  void *(*save)(void *player, char *error, size_t error_size);
+  // false with why in error, and the game is as before.
+  bool (*load)(void *player, const void *state, char *error, size_t error_size);
+  void (*drop)(void *state);
 } LubAppHooks;
 
 // Writes where in the game the call that runs was made: one "file:line" for

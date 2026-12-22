@@ -103,7 +103,7 @@ static class DeclarationParser
     }
 
     // The place of a word in the order of those in front of a declaration, 0 for one that only C# has. null when no such word stands here.
-    static int? Rank(Tokens tokens) => tokens.Ahead(0) switch
+    static int? Rank(Tokens tokens) => tokens.Kind() switch
     {
         TokenKind.Public or TokenKind.Internal => 1,
         TokenKind.Static or TokenKind.Const or TokenKind.Required => 2,
@@ -166,9 +166,9 @@ static class DeclarationParser
     static void ReadDeclaration(Tokens tokens, Front front, List<Declaration> types)
     {
         var token = tokens.Now();
-        if (front.IsStatic && !tokens.Is(TokenKind.Class) && IsTypeWord(tokens.Ahead(0))) tokens.Refuse(tokens.Of(token), "only a class can be static");
+        if (front.IsStatic && !tokens.Is(TokenKind.Class) && IsTypeWord(tokens.Kind())) tokens.Refuse(tokens.Of(token), "only a class can be static");
         if (front.IsForInitial && !tokens.Is(TokenKind.Class)) tokens.Refuse(tokens.Of(token), InitialPlace);
-        switch (tokens.Ahead(0))
+        switch (tokens.Kind())
         {
             case TokenKind.Class: types.Add(ReadClass(tokens, front)); break;
             case TokenKind.Record or TokenKind.Struct: types.Add(ReadValue(tokens, front)); break;
@@ -219,6 +219,7 @@ static class DeclarationParser
     // ('where' name ':' ('struct' | 'class'))*, in a library file
     static List<TypeParameter> ReadConstraints(Tokens tokens, List<TypeParameter> parameters)
     {
+        if (!tokens.Is(TokenKind.Where)) return parameters;
         Dictionary<string, Constraint> constraints = [];
         while (tokens.Is(TokenKind.Where))
         {
@@ -437,7 +438,7 @@ static class DeclarationParser
         var start = tokens.Position();
         var front = ReadFront(tokens, true);
         var token = tokens.Now();
-        if (IsTypeWord(tokens.Ahead(0)))
+        if (IsTypeWord(tokens.Kind()))
         {
             tokens.Refuse(tokens.Of(token), "a type does not stand in another one; write it next to it");
             List<Declaration> unused = [];
@@ -453,7 +454,7 @@ static class DeclarationParser
             return;
         }
         if (tokens.Take(TokenKind.Var)) tokens.Refuse(tokens.Of(token), "a field says its type; var is for variables in a method");
-        var result = token.Kind == TokenKind.Var ? new TypeSyntax(tokens.Of(token), new NamedType("", [])) : ReadResult(tokens);
+        var result = token.Kind == TokenKind.Var ? new TypeSyntax(tokens.Of(token), new NamedType("", TypeParser.NoArguments)) : ReadResult(tokens);
         if (tokens.Is(TokenKind.Operator))
         {
             if (ReadOperator(tokens, holder, start, front, result) is { } method) members.Methods.Add(method);
@@ -533,7 +534,7 @@ static class DeclarationParser
         else if (!front.IsRequired && tokens.Is(TokenKind.Semicolon)) tokens.Refuse(name.At, "a field has an initial value, or it is public required");
         if (tokens.Is(TokenKind.Comma)) tokens.Fail("a declaration makes one field; write another one for the next");
         tokens.EndStatement();
-        return new FieldDeclaration(tokens.Since(start), name, type ?? new TypeSyntax(name.At, new NamedType("", [])), front.Access, kind, initial, front.Doc);
+        return new FieldDeclaration(tokens.Since(start), name, type ?? new TypeSyntax(name.At, new NamedType("", TypeParser.NoArguments)), front.Access, kind, initial, front.Doc);
     }
 
     static string? WrongField(Holder holder, Front front, TypeSyntax? type, bool isConstant)

@@ -85,10 +85,13 @@ struct TcsProgram {
   const TcsCaller *places;
   // Fills in TcsStop.callers when the program stops. NULL for the C of `tcs c`.
   void (*callers)(TcsHeap *heap, TcsStop *stop);
-  // While the program is paused: register number `local` of the function that
-  // was called `frame` calls before the last one. NULL behind the last.
+  // Register number `local` of the function that was called `frame` calls
+  // before the last one. NULL behind the last.
   char *(*local)(TcsHeap *heap, int32_t frame, int32_t local, const char **name,
                  const TcsType **type);
+  // The outermost call of the host is over, and what is new is still where it
+  // was. May be NULL.
+  void (*ended)(TcsHeap *heap);
   // What the VM keeps for one heap: made and given back together with it.
   bool (*attach)(TcsHeap *heap);
   void (*detach)(TcsHeap *heap);
@@ -116,15 +119,7 @@ typedef struct TcsLarge TcsLarge;
 typedef struct TcsPage TcsPage;
 
 enum { TCS_CELL = 16, TCS_CELL_SIZES = 32 }; // cells of 16, 32, ... 512 bytes
-
-typedef struct TcsMemory {
-  size_t old_bytes; // in the old generation, headers counted in
-  size_t old_blocks;
-  size_t new_bytes;     // made by the last call of the host
-  size_t kept_bytes;    // of these, what was still in use when it returned
-  uint32_t returns;     // how often a call of the host has returned
-  uint32_t collections; // how often the old generation was collected
-} TcsMemory;
+enum { TCS_LARGE_SIZES = 16 }; // from 32 KB on, each twice the one before
 
 struct TcsHeap {
   char *room, *room_end; // the next new thing goes here
@@ -142,6 +137,7 @@ struct TcsHeap {
   uint32_t last_id;
   TcsChunk *chunks, *chunk; // all, and the one that `room` is in
   TcsLarge *new_large, *old_large;
+  TcsLarge *spare_large[TCS_LARGE_SIZES]; // by the last call, for the next one
   TcsPage *pages[TCS_CELL_SIZES];
   TcsBlock *free_cells[TCS_CELL_SIZES];
   TcsBlock **dirty;
@@ -158,6 +154,9 @@ struct TcsHeap {
   TcsMemory memory;
   bool stress;
   bool started; // the statics have values
+  bool paused;  // the call of the host is not over yet (tcs_vm.h). What is new
+                // stays where it is
+  TcsCollects collects; // of tcs_on_collect
 
   // What tcs_save works out about the program the first time.
   void *forms;
@@ -216,6 +215,24 @@ static inline uint32_t tcs_id(TcsHeap *heap, void *object) {
 
 // ---- Lists
 
+// A place in what is new, and what was made behind it: each block with its
+// header, in the order in which they were made. Only before the collection that
+// the end of the call brings. The items of a list have in `id` for how many
+// there is room.
+typedef struct TcsNewAt {
+  TcsChunk *chunk;
+  char *room;
+  TcsLarge *large;
+} TcsNewAt;
+static inline TcsNewAt tcs_new_at(const TcsHeap *heap) {
+  return (TcsNewAt){heap->chunk, heap->room, heap->new_large};
+}
+// The bytes of a block that is new, with its header.
+size_t tcs_block_size(const TcsBlock *block);
+void tcs_each_new(TcsHeap *heap, TcsNewAt from,
+                  void (*take)(void *context, TcsBlock *block, size_t size),
+                  void *context);
+
 // A string of `count` bytes for the caller to write. The NUL behind them stands
 // already.
 TcsString *tcs_string_space(TcsHeap *heap, size_t count);
@@ -236,11 +253,18 @@ void tcs_list_append(TcsHeap *heap, TcsList *list, const TcsList *from);
 
 // ---- Calls and stops
 
+typedef void TcsBody(TcsHeap *heap, void *context, void *into,
+                     void *const *arguments);
+
 // Calls the program from the outside. False when a bug stopped it.
-bool tcs_enter(TcsHeap *heap,
-               void (*body)(TcsHeap *heap, void *context, void *into,
-                            void *const *arguments),
-               void *context, void *into, void *const *arguments);
+bool tcs_enter(TcsHeap *heap, TcsBody *body, void *context, void *into,
+               void *const *arguments);
+
+// The two halves of it, for who has to put things in order before what nobody
+// holds goes away.
+bool tcs_try(TcsHeap *heap, TcsBody *body, void *context, void *into,
+             void *const *arguments);
+void tcs_finish(TcsHeap *heap);
 
 // Goes on with a stop that a function of the engine lay in between of. To be
 // called when `stopping` is set behind a call of such a function.
@@ -270,6 +294,12 @@ void *tcs_take_old(TcsHeap *heap, const TcsType *type, size_t size,
 
 // A heap that nothing can run in, to put things into.
 TcsHeap *tcs_heap_aside(const TcsProgram *program);
+
+// A state that tcs_save wrote under `program`, in a heap aside, with an eye on
+// what `heap` keeps one on. NULL when the bytes are none; then tcs_why of
+// `heap` says why.
+TcsHeap *tcs_load_aside(TcsHeap *heap, const TcsProgram *program,
+                        const uint8_t *bytes, size_t size);
 
 // Puts everything that `from` holds, its program too, in the place of what
 // `heap` holds, and gives `from` back. What the host set stays: `host`,
@@ -307,15 +337,17 @@ typedef struct TcsWalk {
 } TcsWalk;
 
 // Finds every thing once, the ones nearest to a static first, no further away
-// than `depth` and among the first `items` of a list. Until tcs_walk_end, the
-// number of a thing plus 1 stands in its block (TCS_NUMBER). False without
-// memory; then nothing is to be ended.
-bool tcs_walk(TcsHeap *heap, TcsWalk *walk, int32_t depth, int32_t items);
+// than `depth` and among the first `items` of a list. Strings only when they
+// are asked for. Until tcs_walk_end, the number of a thing plus 1 stands in its
+// block (TCS_NUMBER). False without memory; then nothing is to be ended.
+bool tcs_walk(TcsHeap *heap, TcsWalk *walk, int32_t depth, int32_t items,
+              bool strings);
 void tcs_walk_end(TcsWalk *walk);
 // The path of a place in `holder`, behind what `into` holds. It ends with a NUL
-// that `size` does not count.
+// that `size` does not count. A value and its first part lie at the same
+// offset: `type` says which one is meant, NULL the innermost one.
 void tcs_write_path(const TcsWalk *walk, int32_t holder, size_t offset,
-                    TcsBytes *into);
+                    const TcsType *type, TcsBytes *into);
 // The value as TcsNode.text has it, in the same way.
 void tcs_write_value(const TcsType *type, const char *at, TcsBytes *into);
 

@@ -456,12 +456,10 @@ public static class Control
         Directory.CreateDirectory(gen);
         string[] sources = [source, .. new[] { "lub", "lubx" }.SelectMany(d => Directory.GetFiles(site.Path_("cs-lib", d), "*.cs").Order(StringComparer.Ordinal))];
         var game = Path.Combine(gen, "game.c");
-        var binding = Path.Combine(gen, "binding.c");
         await run.MustTcs(["c", "--lib", "--ref", "cs-lib/lub_stub.cs", .. sources, "-o", game]);
-        await Prepare.MustLubGen(run, ["tcs", "--stub", "cs-lib/lub_stub.cs", .. sources.SelectMany(s => new[] { "--source", s }), "-o", binding]);
         await site.WithCmake(async () =>
         {
-            await Prepare.BuildLub(run, build, "-DLUB_TCS_GAME=" + game, "-DLUB_TCS_BINDING=" + binding);
+            await Prepare.BuildLub(run, build, "-DLUB_TCS_GAME=" + game);
             return 0;
         });
         var exe = Path.Combine(build, "lub");

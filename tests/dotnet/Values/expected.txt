@@ -1,0 +1,76 @@
+args 2: one|two 二
+-- files
+none Error True
+saved
+one
+two 二
+|Ready|
+12: 111 228 111 110 101 10 116 119 111 32 228 186 140 10
+Directory 12 Missing
+IoEntry { Name = 日本語.txt, Kind = File }
+no such directory
+saved
+2 2 Rgba8 8 Ready
+255 0 0 255 0 255 0 255 0 0 255 255 9 8 7 6
+saved
+removed
+refused
+Ready  1
+24 36 Vec3 { X = 0.5, Y = -0.5, Z = 0.5 } Vec3 { X = -0.5, Y = -0.5, Z = -0.5 } Vec3 { X = 0.5, Y = 0.5, Z = 0.5 }
+0 Red Color { R = 0.8, G = 0, B = 0, A = 1 } 0 Opaque none
+-- meshes
+98 576 Vec3 { X = 1, Y = 0.5, Z = 0.25 } Vec2 { X = 0, Y = 1 } 196 196 SdfBone { Name = head, Pivot = Vec3 { X = 0, Y = 0.5, Z = 0 } }
+Vec3 { X = -0.15104795, Y = -0.32744706, Z = -0.32744706 } Vec3 { X = -0.31173766, Y = -0.6718704, Z = -0.6718704 } 0.2 Vec3 { X = -0.5, Y = -0.5, Z = -0.5 }
+1960 -0.15104795 -0.32744706 -0.32744706 0 -0.31173766 -0.6718704
+0 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0
+8 36 Vec3 { X = -0.16666669, Y = -0.16666669, Z = -0.16666669 }
+-- fonts
+FontMetrics { Ascent = 1.075, Descent = -0.32000002, LineGap = 0.09 } FontMetrics { Ascent = 1.075, Descent = -0.32000002, LineGap = 0.09 }
+8 13 0 -9 9.168 104 0 22 219 247 3 237 49 0
+no such glyph
+86 258 0.573
+-- sounds
+no sound yet
+kept
+True True 1
+1 22050 8820
+no sound in it
+-- 2d
+StepInfo { Steps = 2, Alpha = 0.9999999, Dropped = False, ContactBegins = 1, ContactEnds = 0, ContactHits = 1, SensorBegins = 0, SensorEnds = 0, BodyEvents = 2, JointEvents = 0 }
+ground/floor/:stone ball/round/:rubber True 3 9
+hit ground/floor/:stone ball/round/:rubber Vec2 { X = 0, Y = 1 } 5.166666
+BodyState2d { Position = Vec2 { X = 0.027887011, Y = 0.49993017 }, Angle = -0.022110013, Velocity = Vec2 { X = 0.67322063, Y = 2.583333 }, AngularVelocity = -1.3266338, Awake = True }
+MassData2d { Mass = 0.7853982, Inertia = 0.09817477, Center = Vec2 { X = 0.027887011, Y = 0.49993017 }, LocalCenter = Vec2 { X = 0, Y = 0 } } Vec2 { X = 1.0276427, Y = 0.47782198 }
+ShapeInfo2d { View = ShapeView2d { Body = ball, Shape = round, Chain = , Tag = rubber, MaterialName = gum, MaterialId = 9, Valid = True }, Kind = Circle, Density = 1, Friction = 0.6, Restitution = 0, Filter = CollisionFilter { Category = 2, Mask = -1, Group = 0 }, Sensor = False, ContactEvents = True, HitEvents = True, SensorEvents = False, PreSolve = True, Bounds = Bounds2d { Min = Vec2 { X = -0.492113, Y = -0.020069826 }, Max = Vec2 { X = 0.547887, Y = 1.0199301 } } }
+ground/fence/fence:wire ground/fence/fence:wire
+JointView2d { Joint = hinge, Type = Revolute, A = ground, B = crate }
+JointView2d { Joint = hinge, Type = Revolute, A = ground, B = crate } 0.034031734 1.7626525 -99
+found none found
+RayHit2d { Shape = ShapeView2d { Body = ground, Shape = floor, Chain = , Tag = stone, MaterialName = , MaterialId = 3, Valid = True }, Point = Vec2 { X = -5, Y = 0 }, Normal = Vec2 { X = 0, Y = 1 }, Fraction = 0.5 }
+the sky
+crate/hull/: crate/pill/: ground/floor/:stone
+0.499375 ground/floor/:stone
+ball/round/:rubber ground/floor/:stone
+0.50100005
+MoverPlane2d { Shape = ShapeView2d { Body = ground, Shape = floor, Chain = , Tag = stone, MaterialName = , MaterialId = 3, Valid = True }, Point = Vec2 { X = -5, Y = 0 }, Normal = Vec2 { X = 0, Y = 1 }, Depth = 0.099999994 }
+2 1 2 True True
+3 6 1 True WorldInfo2d { Gravity = Vec2 { X = 0, Y = -10 }, FixedDt = 0.016666668, Substeps = 4, MaxSteps = 4, Accumulator = 0.016666666, AwakeBodies = 2 }
+-- 3d
+StepInfo { Steps = 2, Alpha = 0.9999999, Dropped = False, ContactBegins = 1, ContactEnds = 0, ContactHits = 1, SensorBegins = 0, SensorEnds = 0, BodyEvents = 3, JointEvents = 0 } True
+hit ground/land:land ball/round:rubber Vec3 { X = 0, Y = 1, Z = 0 } 5.163334
+BodyState3d { Position = Vec3 { X = -2, Y = 0.5049767, Z = -3 }, Rotation = Quat { X = 0, Y = 0, Z = 0, W = 1 }, Velocity = Vec3 { X = 0, Y = 2.581667, Z = 0 }, AngularVelocity = Vec3 { X = 0, Y = 0, Z = 0 }, Awake = True }
+MassData3d { Mass = 0.5235988, Inertia = Inertia3d { Xx = 0.05235988, Yy = 0.05235988, Zz = 0.05235988, Xy = 0, Xz = 0, Yz = 0 }, Center = Vec3 { X = -2, Y = 0.5049767, Z = -3 }, LocalCenter = Vec3 { X = 0, Y = 0, Z = 0 } }
+ShapeInfo3d { View = ShapeView3d { Body = ball, Shape = round, Tag = rubber, MaterialName = , MaterialId = 0, Valid = True }, Kind = Sphere, Density = 1, Friction = 0.6, Restitution = 0, Filter = CollisionFilter { Category = 1, Mask = -1, Group = 0 }, Sensor = False, ContactEvents = True, HitEvents = True, SensorEvents = False, PreSolve = False, Bounds = Bounds3d { Min = Vec3 { X = -2.52, Y = -0.01502331, Z = -3.52 }, Max = Vec3 { X = -1.48, Y = 1.0249767, Z = -2.48 } } }
+JointView3d { Joint = arm, Type = Spherical, A = shelf, B = tool } -99 -99 Vec3 { X = 0, Y = 0, Z = 0 }
+RayHit3d { Shape = ShapeView3d { Body = ground, Shape = land, Tag = land, MaterialName = , MaterialId = 0, Valid = True }, Point = Vec3 { X = -4, Y = 0, Z = 4 }, Normal = Vec3 { X = 0, Y = 1, Z = 0 }, Fraction = 0.5, MaterialId = 21, Triangle = 0, Child = 0 }
+ground/hills:hills 0 0; ground/land:land 22 0; shelf/parts:shelf 32 1
+ground/land:land 0.47550002
+tool/handle: tool/tip:
+1
+5 8 1 WorldInfo3d { Gravity = Vec3 { X = 0, Y = -9.8, Z = 0 }, FixedDt = 0.016666668, Substeps = 4, MaxSteps = 4, Accumulator = 0.016666666, AwakeBodies = 3 }
+-- pictures
+32 16 True True True
+True True
+41 4 4 Rgba8 128 0 255 128
+42 0 255 0 255
+done

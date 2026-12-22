@@ -1,129 +1,86 @@
-// Within one frame, redeclares the buffer with the same key with different contents, omitting version, and draws after each declaration.
-// A draw reads the contents in the order the declarations were recorded, so in every case the left half is drawn with the contents before the redeclaration and the right half with the contents after it: the left is red and the right is green.
+// Within one frame, compute writes a buffer with other contents after a draw that reads it.
+// A draw reads the contents in the order of the calls, so the left half is drawn with the contents before the second write and the right half with those after it: the left is red and the right is green.
 // On a backend where writes overtake the recording order, the left is also drawn with the later contents.
-// - storage: rewrites the STORAGE buffer the draw reads.
-// - index: rewrites the INDEX buffer.
-//   The earlier index points to the left quad, and the later one
-//   to the right quad.
-// - compute: after the draw, the CPU rewrites with green the buffer that compute wrote red into.
-// - resize: redeclares with contents of a different size, recreating the buffer the draw used.
-using System;
-using System.Collections.Generic;
+// - rewrite: writes into the same buffer.
+// - resize: declares the key with another size, so the buffer that the first draw used is destroyed before the GPU has run it.
 using Lub;
 
-public static class TestBufferRecordingOrder
+class TestBufferRecordingOrder : IGame
 {
-    static readonly string[] cases = new string[] { "storage", "index", "compute", "resize" };
-    static readonly List<Readback> rbs = new List<Readback>();
-    static readonly bool[] done = new bool[4];
-    static readonly List<string> mismatches = new List<string>();
-    static int frames;
-    static bool requested;
+    static readonly List<string> cases = ["rewrite", "resize"];
+    List<string> rbs = [];
+    List<bool> done = Lists.Repeat(false, 2);
+    List<string> mismatches = [];
+    int frames = 0;
+    bool requested = false;
 
-    public static void OnInit()
+    public void Init()
     {
-        for (var i = 0; i < 4; i++)
-            rbs.Add(Gfx.Readback("buffer_recording_order_" + cases[i])!);
+        for (var i = 0; i < cases.Count; i++)
+            rbs.Add($"buffer_recording_order_{cases[i]}");
     }
 
-    static List<int> QuadIndices(int first)
-    {
-        var t = new List<int>();
-        for (var i = 0; i < 6; i++)
-            t.Add(first + i);
-        return t;
-    }
+    static void Copy(ShaderRef copy, BufferRef from, BufferRef to) =>
+        Gfx.Dispatch(copy, 1, 1, 1, [new Binding("src", from), new Binding("dst", to)]);
 
-    static Bindings Col(BufferRef col, float side)
-    {
-        var bindings = new Bindings();
-        bindings.Set("col", col);
-        bindings.Set("side", new Vec4(side, 0, 0, 0));
-        return bindings;
-    }
+    static List<Binding> Col(BufferRef col, float side) =>
+        [new Binding("col", col), new Binding("side", new Vec4(side, 0, 0, 0))];
 
-    static Bindings Indexed(BufferRef idx, BufferRef col)
+    public void Frame(float dt)
     {
-        var bindings = Col(col, 0);
-        bindings.Set("indices", idx);
-        return bindings;
-    }
-
-    public static void OnFrame(float dt)
-    {
+        if (Check.Over()) return;
         frames++;
         Check.That(frames < 300, "test_buffer_recording_order: readback never became ready");
 
-        Io.LoadText("data/test_buffer_recording_order.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("data/test_buffer_recording_order.fs.slang", out var fs, out var verFs, out _, out _);
-        Io.LoadText("data/test_buffer_recording_order.cs.slang", out var cs, out var verCs, out _, out _);
-        if (vs == null || fs == null || cs == null)
+        var vsFile = Io.LoadText("data/test_buffer_recording_order.vs.slang");
+        var fsFile = Io.LoadText("data/test_buffer_recording_order.fs.slang");
+        var csFile = Io.LoadText("data/test_frame_buffer.cs.slang");
+        if (vsFile.Text is not { } vs || fsFile.Text is not { } fs || csFile.Text is not { } cs)
             return;
-        var sh = Gfx.UseShader("sh", vs, fs, verVs ^ verFs);
-        var shC = Gfx.UseShaderCompute("cs", cs, verCs);
-        if (sh == null || shC == null) return;
-        var opts = new DrawOpts { Shader = sh, Depth = false, Cull = Gfx.Cull.None };
-        var red = Gfx.UseBuffer("red", Gfx.BufferType.Storage, new List<float> { 1, 0, 0, 1 }, 1)!;
-        var green = Gfx.UseBuffer("green", Gfx.BufferType.Storage, new List<float> { 0, 1, 0, 1 }, 1)!;
+        var sh = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
+        var copy = Gfx.UseComputeShader("cs", cs, csFile.Version);
+        var opts = new DrawOptions { Depth = false, Cull = GfxCull.None };
+        var red = Gfx.UseBuffer("red", [1f, 0, 0, 1], 1);
+        var green = Gfx.UseBuffer("green", [0f, 1, 0, 1], 1);
 
-        var rtOpts = new TextureOpts { Target = true, Filter = Gfx.Filter.Nearest, Wrap = Gfx.Wrap.Clamp };
-        var rts = new List<TextureRef>();
-        for (var i = 0; i < 4; i++)
-            rts.Add(Gfx.UseTexture("rt_" + cases[i], 4, 4, Gfx.PixelFormat.Rgba8, null, 1, rtOpts)!);
+        var rtOpts = new TextureOptions { Target = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp };
+        List<TextureRef> rts = [];
+        for (var i = 0; i < cases.Count; i++)
+            rts.Add(Gfx.UseTextureEmpty($"rt_{cases[i]}", 4, 4, GfxPixelFormat.Rgba8, rtOpts));
 
-        Gfx.BeginPass(new PassOpts { Target = rts[0], ClearColor = new float[] { 0, 0, 0, 1 } });
-        var col = Gfx.UseBuffer("col", Gfx.BufferType.Storage, new List<float> { 1, 0, 0, 1 })!;
-        Gfx.Draw(6, Col(col, 0), opts);
-        col = Gfx.UseBuffer("col", Gfx.BufferType.Storage, new List<float> { 0, 1, 0, 1 })!;
-        Gfx.Draw(6, Col(col, 1), opts);
-        Gfx.EndPass();
+        // Both sides are drawn from one key. After the left side it holds green, in the same buffer or in a larger one made anew.
+        for (var i = 0; i < cases.Count; i++)
+        {
+            var written = Gfx.UseBufferEmpty(cases[i], 4 * 4);
+            Copy(copy, red, written);
+            Gfx.BeginPass(new PassOptions { Target = rts[i], ClearColor = new Color(0, 0, 0) });
+            Gfx.Draw(sh, 6, Col(written, 0), opts);
+            Gfx.EndPass();
+            if (cases[i] == "resize") written = Gfx.UseBufferEmpty(cases[i], 8 * 4);
+            Copy(copy, green, written);
+            Gfx.BeginPass(new PassOptions { Target = rts[i], Load = GfxLoadAction.Load });
+            Gfx.Draw(sh, 6, Col(written, 1), opts);
+            Gfx.EndPass();
+        }
 
-        Gfx.BeginPass(new PassOpts { Target = rts[1], ClearColor = new float[] { 0, 0, 0, 1 } });
-        var idx = Gfx.UseBufferInts("idx", Gfx.BufferType.Index, QuadIndices(0))!;
-        Gfx.Draw(6, Indexed(idx, red), opts);
-        idx = Gfx.UseBufferInts("idx", Gfx.BufferType.Index, QuadIndices(6))!;
-        Gfx.Draw(6, Indexed(idx, green), opts);
-        Gfx.EndPass();
-
-        var outBuf = Gfx.UseBuffer("out", Gfx.BufferType.Storage, new List<float> { 0, 0, 0, 1 })!;
-        var bindings = new Bindings();
-        bindings.Set("col", outBuf);
-        Gfx.Dispatch(1, 1, 1, bindings,
-            new DispatchOpts { Shader = shC });
-        Gfx.BeginPass(new PassOpts { Target = rts[2], ClearColor = new float[] { 0, 0, 0, 1 } });
-        Gfx.Draw(6, Col(outBuf, 0), opts);
-        outBuf = Gfx.UseBuffer("out", Gfx.BufferType.Storage, new List<float> { 0, 1, 0, 1 })!;
-        Gfx.Draw(6, Col(outBuf, 1), opts);
-        Gfx.EndPass();
-
-        Gfx.BeginPass(new PassOpts { Target = rts[3], ClearColor = new float[] { 0, 0, 0, 1 } });
-        var sized = Gfx.UseBuffer("sized", Gfx.BufferType.Storage, new List<float> { 1, 0, 0, 1 })!;
-        Gfx.Draw(6, Col(sized, 0), opts);
-        sized = Gfx.UseBuffer("sized", Gfx.BufferType.Storage, new List<float> { 0, 1, 0, 1, 0, 0, 0, 0 })!;
-        Gfx.Draw(6, Col(sized, 1), opts);
-        Gfx.EndPass();
-
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
 
         var allDone = true;
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < cases.Count; i++)
         {
             if (done[i])
                 continue;
-            int? req = requested ? null : 1;
-            Gfx.ReadTexture(rbs[i], rts[i], req, out var st, out var bytes, out var w, out var h, out _,
-                out var stride, out var id, out _, out var err);
-            Check.That(st != Gfx.ReadbackStatus.Error, cases[i] + ": read_texture failed: " + err);
-            if (st == Gfx.ReadbackStatus.Ready)
+            if (!requested) _ = Gfx.RequestRead(rbs[i], rts[i], 1);
+            if (Gfx.TakeRead(rbs[i]) is { } read)
             {
-                Check.That(id == 1 && w == 4 && h == 4, cases[i] + ": unexpected readback result");
-                var lr = bytes!.Get(stride + 4);
-                var lg = bytes.Get(stride + 5);
-                var lb = bytes.Get(stride + 6);
-                var rr = bytes.Get(stride + 8);
-                var rg = bytes.Get(stride + 9);
-                var rb = bytes.Get(stride + 10);
+                Check.That(read.Id == 1 && read.Width == 4 && read.Height == 4, $"{cases[i]}: unexpected readback result");
+                var lr = read.Pixels.At(read.Stride + 4);
+                var lg = read.Pixels.At(read.Stride + 5);
+                var lb = read.Pixels.At(read.Stride + 6);
+                var rr = read.Pixels.At(read.Stride + 8);
+                var rg = read.Pixels.At(read.Stride + 9);
+                var rb = read.Pixels.At(read.Stride + 10);
                 if (!(lr == 255 && lg == 0 && lb == 0 && rr == 0 && rg == 255 && rb == 0))
                 {
                     mismatches.Add($"test_buffer_recording_order {cases[i]}: left ({lr}, {lg}, {lb}) want (255, 0, 0), right ({rr}, {rg}, {rb}) want (0, 255, 0)");
@@ -138,13 +95,8 @@ public static class TestBufferRecordingOrder
         requested = true;
         if (allDone)
         {
-            Check.That(mismatches.Count == 0, string.Join("; ", mismatches));
+            Check.That(mismatches.Count == 0, mismatches.Join("; "));
             Check.Pass();
         }
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }

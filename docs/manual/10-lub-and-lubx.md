@@ -4,7 +4,7 @@
 
 ## 2 層の役割と使い分け
 
-- `Lub API` (`cs-lib/lub_stub.cs`): `liblub` が直接提供する機能。起動設定 (`App`)、GPU 描画 (`Gfx`)、入力 (`Input`)、ファイル入出力 (`Io`)、物理 (`Phys2d` / `Phys3d`)、音 (`Audio`)、XR (`Xr`)、ホスト連携 (`Host`)、計測 (`Profiler` / `Sys`) など。
+- `Lub API` (`cs-lib/Lub.ref.cs`): `liblub` が直接提供する機能。起動設定 (`App`)、GPU 描画 (`Gfx`)、入力 (`Input`)、ファイル入出力 (`Io`)、物理 (`Phys2d` / `Phys3d`)、音 (`Audio`)、XR (`Xr`)、ホスト連携 (`Host`)、計測 (`Profiler` / `Sys`) など。
 - `Lubx API` (`cs-lib/lubx/`): `Lub API` を組み合わせて作る便利部品。`SpriteBatch` / `Atlas` / `Shapes` / `Text` (2D)、`Renderer3d` / `Mesh3d` / `Shapes3d` / `Bones` (3D)、`Camera2d` / `Camera3d`、`FixedStep`、`Assets`、`Sfx`、`Rand`、`XrAnchor` など。
 
 使い分けの目安:
