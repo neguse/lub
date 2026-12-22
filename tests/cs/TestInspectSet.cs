@@ -98,24 +98,24 @@ class TestInspectSet : IGame
             Check.That(Read(child, Child, "counter") == "50", $"counter is {Read(child, Child, "counter")}");
             Check.That(Read(child, Class, "speed") == "-2.25", $"speed is {Read(child, Class, "speed")}");
             Check.That(Read(child, Child, "on") == "true", $"on is {Read(child, Child, "on")}");
-            Check.That(Read(child, Child, "label") == "\"he said \"hi\"\"", $"label is {Read(child, Child, "label")}");
+            Check.That(Read(child, Child, "label") == "\"he said \\\"hi\\\"\"", $"label is {Read(child, Child, "label")}");
             Check.That(Read(child, $"{Child}.at", "X") == "7" && Read(child, $"{Child}.at", "Y") == "0.5", $"at is {Read(child, Child, "at")}");
             Check.That(Read(child, $"{Child}.items", "[1]") == "20", $"items[1] is {Read(child, $"{Child}.items", "[1]")}");
             Check.That(Read(child, $"{Child}.thing", "Hp") == "9", $"thing.Hp is {Read(child, $"{Child}.thing", "Hp")}");
             Check.That(Read(child, $"{Child}.thing.Next", "Name") == "\"b\"", $"thing.Next.Name is {Read(child, $"{Child}.thing.Next", "Name")}");
             // Refuses things that cannot be written, and the value does not change
-            Refused(child, $"{Child}.counter", "many", "cannot read");
-            Refused(child, $"{Child}.counter", "1.5", "cannot read");
-            Refused(child, $"{Child}.on", "1", "cannot read");
-            Refused(child, $"{Child}.label", "bare", "cannot read");
-            Refused(child, $"{Child}.thing", "5", "is an object");
-            Refused(child, $"{Child}.at", "5", "is a struct");
-            Refused(child, $"{Child}.missing", "5", "no value at");
-            Refused(child, Child, "5", "no value at");
+            Refused(child, $"{Child}.counter", "many", "is no value of the type");
+            Refused(child, $"{Child}.counter", "1.5", "is no value of the type");
+            Refused(child, $"{Child}.on", "1", "is no value of the type");
+            Refused(child, $"{Child}.label", "bare", "is no value of the type");
+            Refused(child, $"{Child}.thing", "5", "can not be set");
+            Refused(child, $"{Child}.at", "5", "can not be set");
+            Refused(child, $"{Child}.missing", "5", "nothing is at");
+            Refused(child, Child, "5", "can not be set");
             Check.That(Read(child, Child, "counter") == "50", $"a refused write changed counter: {Read(child, Child, "counter")}");
             // References can be set to null
             Set(child, $"{Child}.thing.Next", "null");
-            Check.That(Read(child, $"{Child}.thing", "Next") == "(none)", "thing.Next is still there");
+            Check.That(Read(child, $"{Child}.thing", "Next") == "null", "thing.Next is still there");
         }
         if (frame == 2)
         {
