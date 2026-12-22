@@ -14,16 +14,18 @@ web/public/api-docs.json
 web/public/lub.js
 web/public/lub.wasm
 .lub/
-# dotnet build (IDE type checking) output of the C# samples
+# dotnet build output of the samples
 samples/*/bin/
 samples/*/obj/
 tests/cs/bin/
 tests/cs/obj/
 tools/*/bin/
 tools/*/obj/
-# dotnet build output of .NET execution (facade / host / runner) and the template
+# dotnet build output of games that run on .NET
 dotnet/*/bin/
 dotnet/*/obj/
+tests/dotnet/*/bin/
+tests/dotnet/*/obj/
 templates/game/bin/
 templates/game/obj/
 # dotnet build output of tcs

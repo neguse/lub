@@ -206,11 +206,6 @@ jobs:
         if: matrix.part != 'bindings'
         run: bash scripts/build-release.sh
 
-      # The C lub-gen, whose output the bindings part compares with lub-gen on .NET
-      - name: Build lub-gen
-        if: matrix.part == 'bindings'
-        run: bash scripts/build-lub-gen.sh build-release-linux
-
       - name: Tests (${{ matrix.part }})
         run: dotnet run --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --backend sdlgpu:lavapipe --backend vulkan:lavapipe ${{ matrix.select }}
 
@@ -664,7 +659,6 @@ jobs:
           mkdir -p common/wasm/vm common/dict
           cp build/wasm/vm/lub.js build/wasm/vm/lub.wasm common/wasm/vm/
           cp lider/data/mozc.dict lider/data/mozc-README.txt lider/data/mozc-LICENSE.txt common/dict/
-          bash scripts/build-dotnet-lib.sh common/dotnet
 
       - uses: actions/upload-artifact@v4
         with:
@@ -1049,7 +1043,7 @@ jobs:
         run: python3 tests/tcs-perf/selfbench/run.py --base HEAD --base-only --tasks vm --modes c,vm --runs 0 --base-results selfbench-base.json
 
   # Build the release bundle per target every time, and in a location where only the bundle is extracted, export and check the template, then open and run it in lider.
-  # Build lub (with lider in it), tcs (tcs converted to C by tcs2c; also checks that it gives the same output as the .NET tcs) and lub-gen on that target, and pack them together with the OS-independent parts (kit-common) built by web-build.
+  # Build lub (with lider in it), tcs (tcs converted to C by tcs2c; also checks that it gives the same output as the .NET tcs) on that target, and pack them together with the OS-independent parts (kit-common) built by web-build.
   # On a tag (v*) push, the publish job puts this on the GitHub release.
   kit:
     name: kit (${{ matrix.target }})
@@ -1153,7 +1147,7 @@ jobs:
           [ "$RUNNER_OS" = Linux ] || export CC=clang
           bash scripts/kit-tools-cache-key.sh ${{ matrix.target }} >> "$GITHUB_OUTPUT"
 
-      # For the C tcs and lub-gen, if the inputs (src/tcs etc.) have the same content, reuse the build that passed the comparison with the .NET version (scripts/kit-tools-cache-key.sh)
+      # For the C tcs, if the inputs (src/tcs etc.) have the same content, reuse the build that passed the comparison with the .NET version (scripts/kit-tools-cache-key.sh)
       - name: Cache tcs
         id: tcs-cache
         uses: actions/cache@v4
@@ -1164,15 +1158,6 @@ jobs:
             build-kit/tcs/runtime
             build-kit/tcs/lib
           key: ${{ steps.tools.outputs.tcs }}
-
-      - name: Cache lub-gen
-        id: lub-gen-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            build-kit/tcs/lub-gen
-            build-kit/tcs/lub-gen.exe
-          key: ${{ steps.tools.outputs.lub-gen }}
 
       # Pinned-version ccache (scripts/install-ccache.sh)
       - name: Install ccache
@@ -1201,7 +1186,7 @@ jobs:
           HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
         run: brew install bash ninja
 
-      # dotnet builds the C tcs and lub-gen (when their caches miss), and the bundle check runs the template with .NET execution
+      # dotnet builds the C tcs (when its cache misses), and the bundle check runs the template with .NET execution
       # On Windows the .NET SDK is not in the image and is fetched every time, so the install directory is fixed and cached
       - name: .NET install dir (Windows)
         if: runner.os == 'Windows'
@@ -1247,15 +1232,6 @@ jobs:
           [ "$RUNNER_OS" = Linux ] || export CC=clang
           bash scripts/build-tcs-native.sh build-kit
           dotnet run --project tests/lub-test -- --build build-kit --label tcs-native
-
-      # Convert lub-gen (TinyC#) to C with the C tcs (also checks that it gives the same output as lub-gen run on .NET)
-      - name: Build lub-gen
-        if: steps.lub-gen-cache.outputs.cache-hit != 'true'
-        run: |
-          unset Platform
-          [ "$RUNNER_OS" = Linux ] || export CC=clang
-          bash scripts/build-lub-gen.sh build-kit
-          dotnet run --project tests/lub-test -- --build build-kit --name '^bindings\.lub-gen$'
 
       - name: ccache stats
         if: always()

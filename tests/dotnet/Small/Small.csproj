@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The engine alone: cs-lib/lubx stands on it and is left out -->
+  <Import Project="$(LubRoot)/dotnet/Lub/Game.props" />
+  <ItemGroup>
+    <Compile Remove="$(LubRoot)/cs-lib/lubx/*.cs" />
+    <Compile Include="$(LubRoot)/cs-lib/lubx/*.ref.cs" Visible="false" />
+  </ItemGroup>
+</Project>
