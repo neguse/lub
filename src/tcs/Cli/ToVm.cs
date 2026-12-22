@@ -16,7 +16,7 @@ static class ToVm
         }
         if (Sources.ReadOrNull(arguments.Skip(1)) is not { } files) return 2;
         var path = arguments[0];
-        switch (new Session { }.Update(files))
+        switch (new Session { }.Update(files, []))
         {
             case Refused refused:
                 Check.Report(files, refused.Errors);

@@ -1,12 +1,21 @@
 using Common;
 using Il;
 using Shapes;
+using Syntax;
 
 namespace Bind;
 
 // x => ..., a function of its own that keeps what it needs from the place where it stands.
 static class Lambdas
 {
+    // Whether it has a name for each value that it is handed.
+    public static bool TakesAll(BodyReader body, LambdaSyntax lambda, Callable func)
+    {
+        if (func.Parameters.Count == lambda.Parameters.Count) return true;
+        body.Wrong(lambda.At, $"this lambda is handed {Words.Counted(func.Parameters.Count, "value")}, not {lambda.Parameters.Count}");
+        return false;
+    }
+
     public static ReadLambda Read(BodyReader body, Waiting lambda, List<TypeId> parameters)
     {
         var inside = BodyReader.Inside(body);

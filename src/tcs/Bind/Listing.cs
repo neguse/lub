@@ -7,6 +7,14 @@ namespace Bind;
 // [a, .. b] as each of the containers that can be made with it.
 static class Listing
 {
+    // How the items come out of what is no List.
+    public static string HintFor(BodyReader body, TypeId type) => body.Contents.ContainerOf(type) switch
+    {
+        ContainerKind.Dictionary => "; write .Pairs() behind it",
+        ContainerKind.HashSet or ContainerKind.Queue => "; write .Items() behind it",
+        _ => type == Types.String ? "; s.Chars() gives its characters" : "",
+    };
+
     // What stands between the brackets for this container; null when it can not be made so, or only empty.
     public static TypeId? ItemOf(Contents contents, TypeId container)
     {
@@ -54,7 +62,7 @@ static class Listing
             if (Conversions.Settle(body, part.Value) is not { } spread) isRight = false;
             else if (body.Table().InList(spread.Type) is not { } from)
             {
-                body.Wrong(part.Value.At, $".. takes a list, not {body.A(spread.Type)}");
+                body.Wrong(part.Value.At, $".. takes a List, not {body.A(spread.Type)}{HintFor(body, spread.Type)}");
                 isRight = false;
             }
             else if (!Conversions.CanChange(body.Contents, from, item))

@@ -147,6 +147,7 @@ static class Assignments
         if (type == TypeTable.Unknown) return null;
         if (body.Table().InMaybe(type) is { } inside) return Wrong(body, syntax.Of.At, Lookup.WhyMaybe(body, inside));
         if (body.Table().Of(type) is Tuple) return Wrong(body, at, "a part of a tuple never changes");
+        if (name.Text == "Count" && body.Contents.ContainerOf(type) != ContainerKind.None) return Wrong(body, at, "Count is only read; Add and Remove change it");
         if (body.Table().Of(type) is not Declared declared || body.Contents.MembersOf(type) is not { } members || members.ByName.GetOrNull(name.Text) is not { } member)
             return Wrong(body, name.At, $"{body.Show(type)} has no {name.Text}");
         if (AccessOf(body, members, member) is { } access && !Lookup.CanSee(body, access, declared.Type)) return Wrong(body, name.At, Lookup.WhyHidden(body, name.Text, declared.Type));

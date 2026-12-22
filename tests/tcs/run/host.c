@@ -27,14 +27,14 @@ static void say(const TcsStop *stop) {
 extern const TcsExternal toy_externals[];
 extern const int32_t toy_external_count;
 
-static const TcsProgram *load(const char *path) {
+static TcsProgram *load(const char *path) {
   static uint8_t bytes[1 << 22];
   FILE *file = fopen(path, "rb");
   size_t size = file ? fread(bytes, 1, sizeof bytes, file) : 0;
   if (file)
     fclose(file);
   char *why = NULL;
-  const TcsProgram *program =
+  TcsProgram *program =
       tcs_vm_load(bytes, size, toy_externals, toy_external_count, &why);
   if (!program)
     fprintf(stderr, "%s: %s\n", path, why ? why : "out of memory");
@@ -44,7 +44,7 @@ static const TcsProgram *load(const char *path) {
 
 int main(int argc, char **argv) {
 #ifdef HOST_VM
-  const TcsProgram *program = argc > 1 ? load(argv[1]) : NULL;
+  TcsProgram *program = argc > 1 ? load(argv[1]) : NULL;
   if (!program)
     return 2;
   argc--;
@@ -83,5 +83,8 @@ int main(int argc, char **argv) {
     }
   }
   tcs_heap_free(heap);
+#ifdef HOST_VM
+  tcs_vm_unload(program);
+#endif
   return end;
 }

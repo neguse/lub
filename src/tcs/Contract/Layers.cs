@@ -12,7 +12,7 @@ namespace Layers;
 //   CWriter.Write   a Code.Module                             -> the text of one C file
 //   Planner.Plan    the Module that the VM has, the new one   -> Reload.Plan?
 //   Packer.Pack     a Code.Patch                              -> bytes for the VM
-//   session.Update  the SourceFile of all files at once       -> Answer
+//   session.Update  the SourceFile that are new or changed    -> Answer
 //
 // Only Parse and Bind can refuse. The doors behind them have no way to say no, because nothing is left to refuse.
 //
