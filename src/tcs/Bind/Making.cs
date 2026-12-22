@@ -78,7 +78,6 @@ static class Making
         List<Operand> values = [];
         foreach (var setting in syntax.Settings) values.Add(Expressions.Read(body, setting.Value));
         if (of is not { } value) return Operands.Fail(at);
-        if (body.Purpose != Purpose.Run) return body.Fail(at, "an initial value has no with; write all parts");
         if (body.Table().InMaybe(value.Type) is { } inside) return body.Fail(at, Lookup.WhyMaybe(body, inside));
         if (body.Contents.ValueOf(value.Type) is not { } content || body.Contents.PartsOf(value.Type) is not { } types)
             return body.Fail(at, $"with makes a copy of a record struct, not of a {body.Show(value.Type)}");

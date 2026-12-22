@@ -20,9 +20,9 @@ record struct LibraryTypes(TypeNumber? List, TypeNumber? Dictionary, TypeNumber?
 // A declared type, by its place in Names.Types.
 record struct TypeNumber(int Number);
 
-// Pieces: where it is written. Only a static class of the library stands in several files.
-record struct DeclaredType(string Name, string WholeName, Heading Heading, Declaration Declaration, List<Piece> Pieces, bool IsLibrary);
-record struct Piece(int File, Declaration Declaration);
+// Sources: where it is written. Only a static class of the library stands in several files.
+record struct DeclaredType(string Name, string WholeName, Heading Heading, Declaration Declaration, List<DeclaredAt> Sources, bool IsLibrary);
+record struct DeclaredAt(int File, Declaration Declaration);
 
 // The namespace of a file and the ones it uses, TinySystem always among them.
 record struct FileNames(string Namespace, List<string> Uses, bool IsLibrary);
@@ -74,7 +74,7 @@ static class NameTable
         else if (names.Namespaces[space].GetOrNull(name) is { } there)
         {
             if (file.IsLibrary && names.Types[there.Number].IsLibrary && IsStatic(declaration) && IsStatic(names.Types[there.Number].Declaration))
-                names.Types[there.Number].Pieces.Add(new Piece(file.Syntax.File, declaration));
+                names.Types[there.Number].Sources.Add(new DeclaredAt(file.Syntax.File, declaration));
             else errors.Add(new Error(heading.Name.At, $"there is already a type {name}"));
         }
         else if (space == "" && IsNamespace(names, name)) errors.Add(new Error(heading.Name.At, $"{name} is the name of a namespace"));
@@ -82,7 +82,7 @@ static class NameTable
         {
             names.Namespaces[space][name] = new TypeNumber(names.Types.Count);
             var whole = space == "" ? name : $"{space}.{name}";
-            names.Types.Add(new DeclaredType(name, whole, heading, declaration, [new Piece(file.Syntax.File, declaration)], file.IsLibrary));
+            names.Types.Add(new DeclaredType(name, whole, heading, declaration, [new DeclaredAt(file.Syntax.File, declaration)], file.IsLibrary));
         }
     }
 
