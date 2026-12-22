@@ -352,6 +352,7 @@ static class DeclarationParser
     static InterfaceDeclaration ReadInterface(Tokens tokens, Front front)
     {
         tokens.Expect(TokenKind.Interface);
+        if (front.IsPartial) tokens.Refuse(tokens.Since(tokens.Position() - 1), "an interface is not partial");
         var name = ReadTypeName(tokens, "the name of the type");
         var parameters = ReadTypeParameters(tokens);
         if (tokens.Is(TokenKind.Colon)) tokens.Fail("an interface takes no other one in");

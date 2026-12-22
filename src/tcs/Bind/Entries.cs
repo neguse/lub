@@ -54,23 +54,26 @@ static class Entries
         var type = to.Table.MakeDeclared(number, []);
         var game = to.Number(type, at);
         var maybe = to.Number(to.Table.MakeMaybe(type), at);
-        var initial = to.AddFunction(new Function($"initial(game({name}))", [], 0, maybe, [Writer.Make(at, new Return(new NewCase(0, Writer.Nothing, maybe)))]));
-        var held = to.AddStatic(new Static($"game({name})", maybe, false, initial, "", []), at, null);
+        var initial = to.AddFunction(FunctionOf($"initial(game({name}))", [], 0, maybe, [Writer.Make(at, new Return(new NewCase(0, Writer.Nothing, maybe)))]), null);
+        var held = to.AddStatic(new DraftStatic($"game({name})", maybe, false, initial, []), at, null);
 
         var made = new LoadLocal(0, game);
         var init = new Call(to.MethodOf(closed, "Init", at), [made], Types.None);
-        var start = to.AddFunction(new Function($"start({name})", [new Local("", game)], 0, Types.None, [
+        var start = to.AddFunction(FunctionOf($"start({name})", [new Local("", game)], 0, Types.None, [
             Writer.Make(at, new StoreLocal(0, new NewObject([], game))),
             Writer.Make(at, new StoreStatic(held, new NewCase(1, made, maybe))),
             Writer.Make(at, new Evaluate(init)),
-            Writer.End(at)]));
+            Writer.End(at)]), null);
 
         var there = new LoadStatic(held, maybe);
         var frame = new Call(to.MethodOf(closed, "Frame", at), [new LoadCase(there, 1, game), new LoadLocal(0, Types.Float)], Types.None);
-        var step = to.AddFunction(new Function($"frame({name})", [new Local("dt", Types.Float)], 1, Types.None, [
+        var step = to.AddFunction(FunctionOf($"frame({name})", [new Local("dt", Types.Float)], 1, Types.None, [
             Writer.Make(at, new If(new IsCase(there, 1), [], [Writer.Make(at, new Stop(new StringLiteral("the game has not been started")))])),
             Writer.Make(at, new Evaluate(frame)),
-            Writer.End(at)]));
+            Writer.End(at)]), null);
         return new Game(name, start, step);
     }
+
+    static Function FunctionOf(string name, List<Local> locals, int parameters, TypeId result, List<Statement> body) =>
+        new Function { Name = name, Locals = locals, ParameterCount = parameters, Result = result, Body = body };
 }

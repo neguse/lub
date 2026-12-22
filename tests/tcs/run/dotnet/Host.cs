@@ -1,16 +1,15 @@
-// Not TinyC#. `run <name> [times]` runs the Main of the namespace of that name like host.c does, says the same of a bug and ends the same way.
+// Not TinyC#. `run <name> [times]` runs the program of the namespace of that name like host.c does, says the same of a bug and ends the same way.
 static class Host
 {
     static int Main(string[] arguments)
     {
-        var main = typeof(Host).Assembly.GetType($"{arguments[0]}.Program", true)!
-            .GetMethod("Main", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.CreateDelegate<System.Action>();
+        var run = MainOf(arguments[0]) ?? GameOf(arguments[0]);
         var end = 0;
         for (var times = arguments.Length > 1 ? int.Parse(arguments[1]) : 1; times > 0; times--)
         {
             try
             {
-                main();
+                run();
             }
             catch (System.Exception stop)
             {
@@ -23,6 +22,16 @@ static class Host
         return end;
     }
 
+    static System.Action? MainOf(string name) => typeof(Host).Assembly.GetType($"{name}.Program")
+        ?.GetMethod("Main", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)?.CreateDelegate<System.Action>();
+
+    static System.Action GameOf(string name)
+    {
+        var game = (Toy.IGame)System.Activator.CreateInstance(System.Array.Find(typeof(Host).Assembly.GetTypes(), type => type.Namespace == name && type.IsAssignableTo(typeof(Toy.IGame)))!)!;
+        game.Init();
+        return () => game.Frame(0.125f);
+    }
+
     // .NET has words of its own for what the processor stops.
     static string TextOf(System.Exception stop) => stop switch
     {
@@ -31,11 +40,11 @@ static class Host
         _ => stop.Message,
     };
 
-    // The innermost line of TinyC#. What stands in the folder dotnet does the work of C.
+    // The innermost line of TinyC#. What stands in a folder dotnet does the work of C.
     static string PlaceOf(System.Exception stop)
     {
         foreach (var frame in new System.Diagnostics.StackTrace(stop, true).GetFrames())
-            if (frame.GetFileName() is { } file && !file.Contains("/tcs-system/dotnet/")) return $"{System.IO.Path.GetFileName(file)}:{frame.GetFileLineNumber()}";
+            if (frame.GetFileName() is { } file && !file.Contains("/dotnet/")) return $"{System.IO.Path.GetFileName(file)}:{frame.GetFileLineNumber()}";
         return "nowhere";
     }
 }

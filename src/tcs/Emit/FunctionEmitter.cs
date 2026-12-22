@@ -12,10 +12,9 @@ record struct LoopLabels(int Step, int Behind);
 // RegisterPlanner puts them together afterwards.
 class FunctionEmitter
 {
-    public required List<TypeInfo> Infos;
     List<Local> registers = [];
     List<Instruction> instructions = [];
-    List<Place> places = [];
+    List<Span> places = [];
     // For each label the instruction it stands before. Until the end a jump holds the number of its label.
     List<int> labels = [];
     // The labels that a jump goes to.
@@ -23,21 +22,27 @@ class FunctionEmitter
     Dictionary<int, LoopLabels> loops = [];
     // The one register for everything that has no value.
     int? none = null;
-    Place at = new Place(0, 0, 0);
+    Span at = new Span(0, 0);
     // Whether the program can come to the end of what is written. Where it can not, nothing is written.
     bool isReachable = true;
 
-    public static Routine Emit(Function function, List<TypeInfo> types)
+    public static Routine Emit(Function function)
     {
-        var emitter = new FunctionEmitter { Infos = types, registers = [.. function.Locals] };
+        var emitter = new FunctionEmitter { registers = [.. function.Locals] };
         emitter.WriteAll(function.Body);
         List<int> same = [];
         for (var i = 0; i < emitter.registers.Count; i++) same.Add(i);
         var instructions = emitter.instructions.Select(instruction => Registers.Renamed(instruction, same, emitter.labels));
-        return new Routine(function.Name, emitter.registers, function.ParameterCount, function.Result, instructions, emitter.places);
+        return new Routine
+        {
+            Name = function.Name,
+            Registers = emitter.registers,
+            ParameterCount = function.ParameterCount,
+            Result = function.Result,
+            Instructions = instructions,
+            Places = emitter.places,
+        };
     }
-
-    Shape ShapeOf(TypeId type) => Infos[type.Number].Shape;
 
     // ---- Statements
 
@@ -144,10 +149,10 @@ class FunctionEmitter
     {
         var on = Value(form.On);
         var end = NewLabel();
-        // Where the arms are for all there is, the last one also takes the place of the Else, so that every way leads into an arm.
-        var isWhole = form.Else.Count == 0 && form.Arms.Sum(arm => arm.Numbers.Count) == CountOf(Types.Of(form.On));
         var starts = form.Arms.Select(arm => NewLabel());
-        var otherwise = isWhole ? starts[starts.Count - 1] : form.Else.Count == 0 ? end : NewLabel();
+        // Without an Else the last arm also takes its place, so that every way leads into an arm.
+        var rest = form.Else ?? [];
+        var otherwise = form.Else == null ? starts[starts.Count - 1] : rest.Count == 0 ? end : NewLabel();
         List<SwitchTarget> to = [];
         for (var i = 0; i < form.Arms.Count; i++)
             if (starts[i] != otherwise)
@@ -161,24 +166,15 @@ class FunctionEmitter
         {
             Mark(starts[i]);
             WriteAll(form.Arms[i].Body);
-            if (i < form.Arms.Count - 1 || form.Else.Count > 0) Jump(end);
+            if (i < form.Arms.Count - 1 || rest.Count > 0) Jump(end);
         }
-        if (form.Else.Count > 0)
+        if (rest.Count > 0)
         {
             Mark(otherwise);
-            WriteAll(form.Else);
+            WriteAll(rest);
         }
         Mark(end);
     }
-
-    // How many numbers a switch on the type can meet; nothing where they are not few.
-    int? CountOf(TypeId type) => ShapeOf(type) switch
-    {
-        EnumShape x => x.Names.Count,
-        UnionShape x => x.Cases.Count,
-        MaybeShape => 2,
-        _ => null,
-    };
 
     // A loop that begins with a test gets it at the end, where one jump is enough for the test and the way back.
     void WriteLoop(Loop form)

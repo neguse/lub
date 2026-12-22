@@ -6,7 +6,7 @@ union Outcome(Hit, Miss, Late);
 
 static class Report
 {
-    static bool IsLate(Outcome outcome) => outcome is not Hit or Miss; //! is not A or B
+    static bool IsLate(Outcome outcome) => outcome is not Hit or Miss; //! is not Hit
 }
 //---- is with a value
 static class Rules
@@ -16,6 +16,8 @@ static class Rules
 }
 //---- is with what is never missing
 static class Rules { static bool Has(int x) => x is { } y; } //! int
+//---- a constant of a type of numbers in a pattern
+static class Rules { static int Size(int x) => x switch { int.MaxValue => 1, _ => 4 }; } //! const
 //---- a comparison
 static class Rules { static int Size(int x) => x switch { 3 => 1, < 3 => 2, _ => 4 }; } //! < and >
 //---- two comparisons
@@ -113,7 +115,7 @@ static class Kinds
     {
         Kind.Bat => 1,
         Kind.Slime => 2,
-        _ => 3, //! _
+        _ => 3, //! take all
     };
 }
 //---- a value that stands twice
@@ -122,7 +124,7 @@ static class Kinds
     static int Hp(int kind) => kind switch
     {
         1 => 1,
-        2 or 1 => 2, //! 1
+        2 or 1 => 2, //! take all
         _ => 3,
     };
 }
@@ -172,3 +174,5 @@ static class Kinds
         }
     }
 }
+//---- a tuple inside of an object
+static class Rules { static bool IsPair(object box) => box is (1, 2); } //! object //! type

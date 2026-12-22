@@ -5,49 +5,37 @@ using Shapes;
 
 namespace Pack;
 
-// A Module and a Plan as bytes: everything in the order in which the contract declares it, so the reader needs no table. The number before a
-// case is its place in the declaration of its union.
+// A Patch as bytes. First the lists of the Module, in its order: how long the list is, how many entries of it the Patch names, and each of them
+// behind its number. The Homes are as many as the functions. Then the order of the statics, the games, the Main and the Plan. Inside of an entry
+// everything stands in the order in which the contract declares it, and the number before a case is its place in the declaration of its union.
 static class Packer
 {
-    // Goes up when the bytes of the same Module or Plan become other ones.
-    const int Version = 1;
+    // Goes up when the bytes of the same Patch become other ones.
+    const int Version = 2;
 
-    public static List<byte> Pack(Module module)
+    public static List<byte> Pack(Patch patch)
     {
         var to = Start();
+        var module = patch.Module;
         to.WriteInt(module.Files.Count);
-        foreach (var file in module.Files)
-        {
-            to.WriteString(file.Path);
-            to.WriteInts(file.LineStarts);
-        }
+        to.WriteInt(patch.Files.Count);
+        foreach (var number in patch.Files) WriteFile(to, number, module.Files[number]);
         to.WriteInt(module.Types.Count);
-        foreach (var type in module.Types)
-        {
-            to.WriteString(type.Name);
-            WriteShape(to, type.Shape);
-        }
+        to.WriteInt(patch.Types.Count);
+        foreach (var number in patch.Types) WriteInfo(to, number, module.Types[number]);
         to.WriteInt(module.Statics.Count);
-        foreach (var one in module.Statics)
-        {
-            to.WriteString(one.Name);
-            WriteType(to, one.Type);
-            to.WriteBool(one.IsReadonly);
-            to.WriteInt(one.Initial);
-            to.WriteString(one.Written);
-            to.WriteInts(one.Reads);
-        }
-        to.WriteInts(module.StaticOrder);
+        to.WriteInt(patch.Statics.Count);
+        foreach (var number in patch.Statics) WriteStatic(to, number, module.Statics[number]);
         to.WriteInt(module.Functions.Count);
-        foreach (var function in module.Functions) WriteRoutine(to, function);
+        to.WriteInt(patch.Functions.Count);
+        foreach (var number in patch.Functions) WriteRoutine(to, number, module.Functions[number]);
+        to.WriteInt(module.Homes.Count);
+        to.WriteInt(patch.Homes.Count);
+        foreach (var number in patch.Homes) WriteHome(to, number, module.Homes[number]);
         to.WriteInt(module.Externals.Count);
-        foreach (var external in module.Externals)
-        {
-            to.WriteString(external.Name);
-            to.WriteBool(external.IsRuntime);
-            WriteTypes(to, external.Parameters);
-            WriteType(to, external.Result);
-        }
+        to.WriteInt(patch.Externals.Count);
+        foreach (var number in patch.Externals) WriteExternal(to, number, module.Externals[number]);
+        to.WriteInts(module.StaticOrder);
         to.WriteInt(module.Games.Count);
         foreach (var game in module.Games)
         {
@@ -56,18 +44,8 @@ static class Packer
             to.WriteInt(game.Frame);
         }
         to.WriteOptionalInt(module.Main);
-        return to.Bytes;
-    }
-
-    public static List<byte> PackPlan(Plan plan)
-    {
-        var to = Start();
-        to.WriteInt(plan.Statics.Count);
-        foreach (var one in plan.Statics) WriteStaticPlan(to, one);
-        to.WriteInt(plan.Types.Count);
-        foreach (var type in plan.Types) WriteTypePlan(to, type);
-        to.WriteInt(plan.Notes.Count);
-        foreach (var note in plan.Notes) to.WriteString(note);
+        to.WriteBool(patch.Plan != null);
+        if (patch.Plan is { } plan) WritePlan(to, plan);
         return to.Bytes;
     }
 
@@ -77,6 +55,68 @@ static class Packer
         foreach (var letter in "tcsb".Utf8()) to.WriteByte(letter);
         to.WriteInt(Version);
         return to;
+    }
+
+    // ---- Entries, each behind its number
+
+    static void WriteFile(ByteWriter to, int number, FileInfo file)
+    {
+        to.WriteInt(number);
+        to.WriteString(file.Path);
+        to.WriteInts(file.LineStarts);
+    }
+
+    static void WriteInfo(ByteWriter to, int number, TypeInfo type)
+    {
+        to.WriteInt(number);
+        to.WriteString(type.Name);
+        WriteShape(to, type.Shape);
+    }
+
+    static void WriteStatic(ByteWriter to, int number, Static one)
+    {
+        to.WriteInt(number);
+        to.WriteString(one.Name);
+        WriteType(to, one.Type);
+        to.WriteBool(one.IsReadonly);
+        to.WriteInt(one.Initial);
+        to.WriteString(one.Written);
+        to.WriteInts(one.Reads);
+    }
+
+    static void WriteHome(ByteWriter to, int number, Home? home)
+    {
+        to.WriteInt(number);
+        to.WriteBool(home != null);
+        if (home is not { } from) return;
+        to.WriteInt(from.File);
+        to.WriteInt(from.Start);
+    }
+
+    static void WriteExternal(ByteWriter to, int number, External external)
+    {
+        to.WriteInt(number);
+        to.WriteString(external.Name);
+        to.WriteBool(external.IsRuntime);
+        WriteTypes(to, external.Parameters);
+        WriteType(to, external.Result);
+    }
+
+    static void WriteRoutine(ByteWriter to, int number, Routine function)
+    {
+        to.WriteInt(number);
+        to.WriteString(function.Name);
+        WriteLocals(to, function.Registers);
+        to.WriteInt(function.ParameterCount);
+        WriteType(to, function.Result);
+        to.WriteInt(function.Instructions.Count);
+        foreach (var instruction in function.Instructions) WriteInstruction(to, instruction);
+        to.WriteInt(function.Places.Count);
+        foreach (var place in function.Places)
+        {
+            to.WriteInt(place.Start);
+            to.WriteInt(place.End);
+        }
     }
 
     // ---- Types
@@ -181,24 +221,7 @@ static class Packer
         }
     }
 
-    // ---- Functions
-
-    static void WriteRoutine(ByteWriter to, Routine function)
-    {
-        to.WriteString(function.Name);
-        WriteLocals(to, function.Registers);
-        to.WriteInt(function.ParameterCount);
-        WriteType(to, function.Result);
-        to.WriteInt(function.Instructions.Count);
-        foreach (var instruction in function.Instructions) WriteInstruction(to, instruction);
-        to.WriteInt(function.Places.Count);
-        foreach (var place in function.Places)
-        {
-            to.WriteInt(place.File);
-            to.WriteInt(place.Start);
-            to.WriteInt(place.End);
-        }
-    }
+    // ---- Instructions
 
     static void WriteTwo(ByteWriter to, int number, int first, int second)
     {
@@ -350,6 +373,25 @@ static class Packer
 
     // ---- The plan of a reload
 
+    static void WritePlan(ByteWriter to, Plan plan)
+    {
+        to.WriteInts(plan.Again);
+        to.WriteInt(plan.Types.Count);
+        foreach (var one in plan.Types)
+        {
+            WriteType(to, one.Type);
+            WriteChange(to, one.Change);
+        }
+        to.WriteInt(plan.Rehashes.Count);
+        foreach (var one in plan.Rehashes)
+        {
+            WriteType(to, one.Class);
+            to.WriteInt(one.Function);
+        }
+        to.WriteInt(plan.Notes.Count);
+        foreach (var note in plan.Notes) to.WriteString(note);
+    }
+
     // A case that holds only the reason.
     static void WriteWhy(ByteWriter to, int number, string why)
     {
@@ -357,52 +399,35 @@ static class Packer
         to.WriteString(why);
     }
 
-    static void WriteStaticPlan(ByteWriter to, StaticPlan plan)
+    static void WriteChange(ByteWriter to, Change change)
     {
-        switch (plan)
-        {
-            case Keep x:
-                to.WriteInt(0);
-                to.WriteInt(x.Old);
-                break;
-            case Again: to.WriteInt(1); break;
-        }
-    }
-
-    static void WriteTypePlan(ByteWriter to, TypePlan plan)
-    {
-        switch (plan)
+        switch (change)
         {
             case Lost x: WriteWhy(to, 0, x.Why); break;
             case Gone x: WriteWhy(to, 1, x.Why); break;
-            case AsItIs: to.WriteInt(2); break;
             case EnumPlan x:
-                WriteTwo(to, 3, x.Type, x.Names.Count);
+                to.WriteInt(2);
+                to.WriteInt(x.Names.Count);
                 foreach (var name in x.Names) WriteNamePlan(to, name);
                 break;
             case ValuePlan x:
-                WriteTwo(to, 4, x.Type, x.Parts.Count);
+                to.WriteInt(3);
+                to.WriteInt(x.Parts.Count);
                 foreach (var part in x.Parts) WritePartPlan(to, part);
                 break;
-            case MaybePlan x:
-                to.WriteInt(5);
-                to.WriteInt(x.Type);
-                break;
             case UnionPlan x:
-                WriteTwo(to, 6, x.Type, x.Cases.Count);
+                to.WriteInt(4);
+                to.WriteInt(x.Cases.Count);
                 foreach (var one in x.Cases) WriteCasePlan(to, one);
                 break;
-            case ListPlan x:
-                to.WriteInt(7);
-                to.WriteInt(x.Type);
-                break;
             case ClassPlan x:
-                WriteTwo(to, 8, x.Type, x.Fields.Count);
-                foreach (var field in x.Fields) WriteFieldPlan(to, field);
+                to.WriteInt(5);
+                to.WriteInts(x.AsMade);
                 break;
-            case ByItsClass x:
-                WriteTwo(to, 9, x.Type, x.Refusals.Count);
-                foreach (var refusal in x.Refusals) WriteWhy(to, refusal.Class, refusal.Why);
+            case InterfacePlan x:
+                to.WriteInt(6);
+                to.WriteInt(x.Refusals.Count);
+                foreach (var refusal in x.Refusals) WriteWhy(to, refusal.Class.Number, refusal.Why);
                 break;
         }
     }
@@ -446,19 +471,6 @@ static class Packer
                 to.WriteInt(1);
                 to.WriteInt(x.Function);
                 break;
-            case Lost x: WriteWhy(to, 2, x.Why); break;
-        }
-    }
-
-    static void WriteFieldPlan(ByteWriter to, FieldPlan plan)
-    {
-        switch (plan)
-        {
-            case From x:
-                to.WriteInt(0);
-                to.WriteInt(x.Old);
-                break;
-            case AsMade: to.WriteInt(1); break;
             case Lost x: WriteWhy(to, 2, x.Why); break;
         }
     }

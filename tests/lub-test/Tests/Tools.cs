@@ -5,29 +5,9 @@ public static class Tools
 {
     public static IEnumerable<Test> All(Site site)
     {
-        // The C lub-gen (lub-gen converted to C with tcs c, as shipped in the release kit; scripts/build-lub-gen.sh puts it in <build>/tcs/) gives the same output as lub-gen on .NET
-        yield return new Test("bindings.lub-gen", ["bindings"], async run =>
-        {
-            var native = Path.Combine(site.Build, "tcs", site.Windows ? "lub-gen.exe" : "lub-gen");
-            run.Check(File.Exists(native), native + " is missing (build it with scripts/build-lub-gen.sh " + site.Build + ")");
-            async Task Same(string name, params string[] args)
-            {
-                var fromC = Path.Combine(run.Temp, "native." + name);
-                var fromDotnet = Path.Combine(run.Temp, "dotnet." + name);
-                await run.Must(native, [.. args, "-o", fromC]);
-                await Prepare.MustLubGen(run, [.. args, "-o", fromDotnet]);
-                run.Check(File.ReadAllBytes(fromC).AsSpan().SequenceEqual(File.ReadAllBytes(fromDotnet)), "lub-gen " + name + ": the C and the .NET outputs differ");
-            }
-            foreach (var verb in new[] { "header", "vm", "docs", "facade", "facade-lubx", "model" }) await Same(verb, verb);
-            // lub-gen tcs reads lib/TinySystem from the directory of the executable (as tcs does)
-            string[] sources = [.. Directory.GetFiles(site.Path_("cs-lib", "lub"), "*.cs").Order(StringComparer.Ordinal),
-                .. Directory.GetFiles(site.Path_("cs-lib", "lubx"), "*.cs").Order(StringComparer.Ordinal), "samples/13_sprites/Sprites13.cs"];
-            await Same("tcs", ["tcs", "--stub", "cs-lib/lub_stub.cs", .. sources.SelectMany(x => new[] { "--source", x })]);
-        });
-
         // ---- tools
-        // The description of the API surface (cs-lib/lub_stub.cs) and the files generated from it agree (GenApi.cs). If they differ, regenerate with scripts/gen-api.sh
-        yield return new Test("tools.gen-api", ["tools"], run => GenApi.Generate(run, check: true));
+        // The declarations of the engine (cs-lib/Lub.ref.cs) and the files generated from them agree. If they differ, regenerate with scripts/gen-api.sh
+        yield return new Test("tools.gen-api", ["tools"], run => run.Must("bash", ["scripts/gen-api.sh", "--check"], timeout: TimeSpan.FromMinutes(20)));
         // The files generated from the IL records (src/tcs/Compiler/Il.cs) are what the generator gives now. If they differ, regenerate with python3 -I src/tcs/Compiler/gen-ilnodes.py
         yield return new Test("tools.gen-ilnodes", ["tools"], run => run.Must("python3", ["-I", "src/tcs/Compiler/gen-ilnodes.py", "--check"]));
         // The same for the file generated from the bound tree records (src/tcs/Compiler/Bound.cs). Regenerate with python3 -I src/tcs/Compiler/gen-boundnodes.py
@@ -38,12 +18,22 @@ public static class Tools
         yield return new Test("tools.gen-builtins", ["tools"], run => run.Must("python3", ["-I", "src/tcs/Compiler/gen-builtins.py", "--check"]));
         // The shape of the compiler (src/tcs/shape.py): every predicate marked enforced holds, and every one that holds is marked enforced
         yield return new Test("tools.tcs-shape", ["tools", "tcs"], run => run.Must("python3", ["-I", "src/tcs/shape.py", "--check"]));
-        // The facade and the host of .NET execution
-        yield return new Test("tools.dotnet-bindings", ["tools"], async run =>
+        // Every struct lies in memory on .NET as it does in C
+        yield return new Test("tools.dotnet-layout", ["tools"], async run =>
+        {
+            var c = Path.Combine(run.Temp, "layout.c");
+            File.WriteAllText(c, (await run.Must("dotnet", ["run", "--project", "tests/dotnet/Layout"], timeout: TimeSpan.FromMinutes(20))).Stdout);
+            await run.Must(Environment.GetEnvironmentVariable("CC") ?? "cc", ["-std=gnu11", "-fsyntax-only", "-Iinclude", c]);
+        });
+        // A small game that uses each part of the engine once runs on .NET
+        yield return new Test("tools.dotnet-game", ["tools"], async run =>
         {
             await Prepare.Target(run, "lub_shared");
-            await run.Must("dotnet", ["build", "dotnet/Lub", "-nologo", "-v", "q"], timeout: TimeSpan.FromMinutes(20));
-            await run.Must("dotnet", ["run", "--project", "tests/dotnet/Bindings", "-c", "Release"], Prepare.NativeLib(site), timeout: TimeSpan.FromMinutes(20));
+            var png = Path.Combine(run.Temp, "small.png");
+            var output = await run.Headless("dotnet", ["run", "--project", "tests/dotnet/Small", "--", "--fixed-dt", "0.016", "--capture", png, "--capture-frame", "20",
+                "--mount", "fonts=" + site.Path_("tests", "cs", "data", "fonts")], env: Prepare.NativeLib(site), timeout: TimeSpan.FromMinutes(20));
+            run.Check(output.ExitCode == 0 && output.Stdout.Contains("last frame 21, played 1, sounds 1", StringComparison.Ordinal), "the game did not run to its last frame");
+            run.Check(File.Exists(png), "no picture was written");
         });
         // tcs vm does not stop on warnings, so the warnings of tests/cs are checked with tcs check
         yield return new Test("tools.cs-tests-check", ["tools"], run =>

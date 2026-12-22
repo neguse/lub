@@ -56,7 +56,7 @@ static class Statements
     public static List<Statement> ReadCall(BodyReader body, Place at, ExpressionSyntax syntax, string help)
     {
         var operand = Expressions.Read(body, syntax);
-        if (operand.Form is NoResult none) return none.Does.Select(statement => statement with { At = at });
+        if (operand.Form is NoResult none) return none.Does.Select(statement => statement with { At = new Span(at.Start, at.End) });
         if (operand.Form is not Failed) body.Wrong(at, $"the result is not used; {help}");
         return [];
     }

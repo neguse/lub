@@ -17,7 +17,7 @@ static class ToC
         if (Sources.ReadOrNull(arguments.Skip(1)) is not { } files) return 2;
         if (Check.BindOrNull(files) is not { } program) return 1;
         var path = arguments[0];
-        if (Host.Write(path, CWriter.Write(Emitter.Emit(program)).Utf8())) return 0;
+        if (Host.Write(path, CWriter.Write(Emitter.Join(program, program.Functions.Select(function => Emitter.Emit(function)))).Utf8())) return 0;
         Host.Error($"{path}: error: this file can not be written");
         return 2;
     }

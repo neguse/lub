@@ -13,7 +13,7 @@
   </PropertyGroup>
   <Import Project="../../../../src/tcs-system/tcs-system.props" />
   <ItemGroup>
-    <Compile Include="Host.cs" />
+    <Compile Include="*.cs" />
     <Compile Include="../*.cs" />
   </ItemGroup>
 </Project>

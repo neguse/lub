@@ -1,7 +1,8 @@
 // The state of a program for tools: kept as bytes, and looked at by name.
 //
-// The state is what the statics hold and all that can be reached from there.
-// Nothing here may be called while the program runs.
+// The state is what the statics hold and all that can be reached from there. It
+// is saved and loaded only while the program does not run. Looking at it is
+// good from C that the program calls, too.
 #ifndef TCS_STATE_H
 #define TCS_STATE_H
 
@@ -32,6 +33,59 @@ bool tcs_save(TcsHeap *heap, TcsBytes *into);
 // have to be the same. False when they are not, or when the bytes are damaged:
 // then nothing has changed.
 bool tcs_load(TcsHeap *heap, const uint8_t *bytes, size_t size);
+
+// ---- Looking at it
+//
+// A path says where a value is, as C# would write it: Cave.Game.score,
+// Cave.Game.world.Enemies[2].At.X, Cave.Game.byName["a"]. What a T? holds and
+// what a union holds are at the path of the T? and of the union. While the
+// program is paused (tcs_vm.h), "0:hero.At" is in the local `hero` of the
+// function that was called last, and "1:" stands for the one that called it.
+
+typedef struct TcsNode {
+  const char *path;
+  const char *name; // the last part of the path: At, [2], ["a"]
+  const char *text; // the value, short: 12, "abc", Color.Red, Enemy, [3]
+  const char *type; // the whole name. "" for a class whose statics are inside
+  uint32_t id;     // of an object: its own as long as it lives, through saving,
+                   // loading and a reload. 0 for all else
+  int32_t count;   // of what is inside
+  bool is_outside; // the object is one of those that the path goes through
+} TcsNode;
+
+typedef void (*TcsTakeNode)(void *context, const TcsNode *node);
+
+// Hands over what is inside of `path`, from number `from` on and at most
+// `count`. The path "" has the classes that have statics inside, and "0:" the
+// locals. False when the path leads nowhere.
+bool tcs_look(TcsHeap *heap, const char *path, int32_t from, int32_t count,
+              TcsTakeNode take, void *context);
+
+// The value at the path alone.
+bool tcs_look_at(TcsHeap *heap, const char *path, TcsTakeNode take,
+                 void *context);
+
+// Every object once, by the shortest path to it, no more than `depth` steps
+// away from a static and among the first `items` of a list. Without `text`.
+bool tcs_objects(TcsHeap *heap, int32_t depth, int32_t items, TcsTakeNode take,
+                 void *context);
+
+// Keeps an eye on the object at the path without keeping it alive, and gives
+// its id. 0 when no object is there.
+uint32_t tcs_watch_at(TcsHeap *heap, const char *path);
+void tcs_unwatch(TcsHeap *heap, uint32_t id);
+bool tcs_is_alive(TcsHeap *heap, uint32_t id);
+
+// Puts a value where the path leads: a number, true, false, a name of an enum,
+// a text in quotes with \\ \" \n in it, null. The program goes on with it.
+bool tcs_set(TcsHeap *heap, const char *path, const char *text);
+
+// The value at the path and what is inside of it as JSON, `depth` steps down
+// and with the first `items` of each list. The path "" gives all statics. An
+// object has "$type" and "$id", a union has "$case", and what stands for a list
+// that is deeper down has "$count".
+bool tcs_write_json(TcsHeap *heap, const char *path, int32_t depth,
+                    int32_t items, TcsBytes *into);
 
 #ifdef __cplusplus
 }

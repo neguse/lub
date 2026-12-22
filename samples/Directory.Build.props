@@ -1,6 +1,4 @@
 <Project>
-  <!-- Common to every csproj in samples (for IDE type checking): resolve Math / MathF to
-       TinySystem.Math (the same implementation as the tcs VM / tcs2c) -->
-  <Import Project="../Lub.props" />
-  <Import Project="$(LubRoot)/src/tcs-system/tcs-system.props" />
+  <!-- Common to the .csproj of every sample: what a game needs to run on .NET -->
+  <Import Project="../dotnet/Lub/Game.props" />
 </Project>

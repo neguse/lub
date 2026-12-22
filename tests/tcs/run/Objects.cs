@@ -67,14 +67,14 @@ class Tree
 }
 class Summed : IVisitor<int>
 {
-    public int Visit(Tree tree) => tree.Value + (tree.Left is { } left ? left.Accept(this) : 0) + (tree.Right is { } right ? right.Accept(this) : 0);
+    public int Visit(Tree tree) => tree.Value + (tree.Left is { } left ? left.Accept<int>(this) : 0) + (tree.Right is { } right ? right.Accept<int>(this) : 0);
 }
 class Written : IVisitor<string>
 {
     public string Visit(Tree tree)
     {
-        var left = tree.Left is { } l ? l.Accept(this) : "";
-        var right = tree.Right is { } r ? r.Accept(this) : "";
+        var left = tree.Left is { } l ? l.Accept<string>(this) : "";
+        var right = tree.Right is { } r ? r.Accept<string>(this) : "";
         return $"({left}{tree.Value}{right})";
     }
 }
@@ -155,12 +155,12 @@ static class Program
     static void Trees()
     {
         var tree = new Tree { Value = 1, Left = new Tree { Value = 2, Right = new Tree { Value = 3 } }, Right = new Tree { Value = 4 } };
-        Console.WriteLine($"{tree.Accept(new Summed { })} {tree.Accept(new Written { })}");
+        Console.WriteLine($"{tree.Accept<int>(new Summed { })} {tree.Accept<string>(new Written { })}");
         tree.Left = tree.Right;
-        Console.WriteLine($"{tree.Accept(new Summed { })} {tree.Accept(new Written { })}");
+        Console.WriteLine($"{tree.Accept<int>(new Summed { })} {tree.Accept<string>(new Written { })}");
         Tree? chain = null;
         for (var i = 0; i < 5000; i++) chain = new Tree { Value = i, Left = chain };
-        if (chain is { } whole) Console.WriteLine($"{whole.Accept(new Summed { })}");
+        if (chain is { } whole) Console.WriteLine($"{whole.Accept<int>(new Summed { })}");
     }
 
     static void Fields()

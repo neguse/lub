@@ -1,4 +1,5 @@
 using Common;
+using Reload;
 using Shapes;
 
 namespace Code;
@@ -12,16 +13,41 @@ class Module
     public required List<Static> Statics;
     public required List<int> StaticOrder;
     public required List<Routine> Functions;
+    public required List<Home?> Homes;
     public required List<External> Externals;
     public required List<Game> Games;
     public required int? Main;
 }
 
+// What the VM gets: the Module as it is now, and the numbers of what it does not have yet or has in another way. The rest it has. At the start
+// these are all numbers. The order of the statics, the games and the Main are always given whole.
+class Patch
+{
+    public required Module Module;
+    public required List<int> Files;
+    public required List<int> Types;
+    public required List<int> Statics;
+    public required List<int> Functions;
+    public required List<int> Homes;
+    public required List<int> Externals;
+    // null when the state can stay as it is, as after an edit inside of a method: then the VM does not look at it.
+    public required Plan? Plan;
+}
+
 // A register has one type for the whole function. The first ones are the parameters, then the writer's locals under their names, then
 // nameless ones. A register of the type None holds nothing: a call without a result names one, a `return` without a value reads one, and
 // nobody sets it. All others are set on every way that leads to where they are read, and a new object has all its required fields before anything
-// but a StoreFieldOp reads its register: the VM refuses what does not keep to this. Places[i] is the statement that Instructions[i] belongs to. The last instruction is one behind which the program does not go on.
-record struct Routine(string Name, List<Local> Registers, int ParameterCount, TypeId Result, List<Instruction> Instructions, List<Place> Places);
+// but a StoreFieldOp reads its register: the VM refuses what does not keep to this. Places[i] is the statement that Instructions[i] belongs to,
+// counted from the function's Home. The last instruction is one behind which the program does not go on.
+class Routine
+{
+    public required string Name;
+    public required List<Local> Registers;
+    public required int ParameterCount;
+    public required TypeId Result;
+    public required List<Instruction> Instructions;
+    public required List<Span> Places;
+}
 
 // Each number is a register, unless its name says what else it counts. An instruction reads all its registers before it sets Into, which can
 // be one of them. A jump names the instruction it goes to.

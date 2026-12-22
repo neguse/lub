@@ -48,20 +48,23 @@ union Attack(Hit, Miss);
 
 union Tree<T>(T, List<Tree<T>>)
 {
-    const int Deepest = 16;
-    static readonly Vec2 Origin = new Vec2();
-
     public int Count() => this switch
     {
         T => 1,
         List<Tree<T>> branches => branches.Sum(branch => branch.Count()),
     };
-
-    public static int Limit() => Deepest;
-    public static Vec2 Root() => Origin;
 }
 
 union Event(Attack, string, int)
+{
+    const int Loudest = 16;
+    static readonly Vec2 Origin = new Vec2(0);
+
+    public static int Limit() => Loudest;
+    public static Vec2 Root() => Origin;
+}
+
+union Nobody(Miss, Nothing)
 {
 }
 
@@ -130,6 +133,9 @@ static class Use
         return (low, high);
     }
 
+    static (int Least, int Most) Teeth() => (2, 32);
+    static (long Least, double Most) Lengths() => Teeth();
+
     static double Values(byte small, int whole, long big, float real, double fine, bool isLong)
     {
         double sum = small;
@@ -156,11 +162,13 @@ static class Use
         happened = swing;
         if (Range([3, 1, 2]) is { } range) Console.WriteLine($"{range.Low} {range.High}");
         var (first, _) = Range([5]) ?? (0, 0);
+        Console.WriteLine($"{Lengths().Most}");
         Vec2? place = knight.At;
+        int? wound = swing switch { Hit hit => hit.Damage, Miss => null };
         Tree<string> tree = "leaf";
         List<Tree<string>> branches = [tree, "other"];
         tree = branches;
-        Console.WriteLine($"{Twice(x => x * 2, first)} {Pick(true, "a", "b")} {Pick<long>(true, 1, 2)} {place == null}");
+        Console.WriteLine($"{Twice(x => x * 2, first)} {Pick(true, "a", "b")} {Pick<long>(true, 1, 2)} {place == null} {wound ?? 0}");
         Console.WriteLine($"{Element.Fire.Name() ?? "none"} {Element.Fire.IsStrong(Element.Wind)} {tree.Count()} {Values(1, 2, 3, 4, 5, happened is Attack)}");
     }
 }
