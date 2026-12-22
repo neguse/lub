@@ -23,7 +23,7 @@ while (!File.Exists(Path.Combine(root, "global.json")))
     root = Path.GetDirectoryName(root) ?? throw new InvalidOperationException("the repo root was not found above " + AppContext.BaseDirectory);
 
 // Tools that share code with the tests, for the scripts and for use by hand:
-//   lub-test cs-tests                compiles all of tests/cs into tests/cs/.lub/all.tcsb (what lub runs with --entry <Entry>)
+//   lub-test cs-tests                compiles all of tests/cs into tests/cs/all.tcsb (what lub runs with --entry <Entry>)
 //   lub-test png-diff <a> <b>        compares two captures within the tolerance of the golden tests (PngDiff)
 if (args is ["cs-tests"])
 {

@@ -122,7 +122,7 @@ class Effects
             {
                 // A file with an error glows red, and red particles spill from it
                 r.SeenFailures = w.Failures;
-                if (w.ErrorsIn(doc.Path).Count > 0)
+                if (w.ErrorsIn(doc.Path()).Count > 0)
                 {
                     r.Alarm = 1;
                     r.Shake = Juice > 0 ? 1 : 0;

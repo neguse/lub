@@ -294,7 +294,7 @@ class PanelView
             drawnDensity = density;
             drawnGaps = gapsVersion;
         }
-        var active = log.Active(Doc.Path);
+        var active = log.Active(Doc.Path());
         if (trace is { } t && (active || traceDrawn || Inline || inlineDrawn))
         {
             RenderTrace(text, log, t);
@@ -534,9 +534,9 @@ class PanelView
                 continue;
             var body = Doc.LiveLines[olds[i]];
             Batch.Rect(x0 - 6, y, PxW - x0 + 6, lh, ChangedTint);
-            Glow(TraceLog.Glow(log.Age(Doc.Path, olds[i] + 1)), y, x0, lh);
+            Glow(TraceLog.Glow(log.Age(Doc.Path(), olds[i] + 1)), y, x0, lh);
             text.Draw(Batch, body, x0, y, InlineInk, 0, PxW);
-            _ = DrawValues(Batch, text, log, log.ValuesAt(Doc.Path, olds[i] + 1), x0 + (Cells.Before(body, body.ByteCount()) + 2) * text.CellW, y, lh, PxW);
+            _ = DrawValues(Batch, text, log, log.ValuesAt(Doc.Path(), olds[i] + 1), x0 + (Cells.Before(body, body.ByteCount()) + 2) * text.CellW, y, lh, PxW);
         }
     }
 
@@ -558,14 +558,14 @@ class PanelView
     public static int AgeAt(Document doc, TraceLog log, int line)
     {
         var live = doc.LiveLine(line - 1);
-        return live < 0 ? -1 : log.Age(doc.Path, live + 1);
+        return live < 0 ? -1 : log.Age(doc.Path(), live + 1);
     }
 
     // Values assigned by the version the game is running on line line (from 1) of the panel (none for changed and added lines)
     public static List<TracedValue> ValuesAt(Document doc, TraceLog log, int line)
     {
         var live = doc.LiveLine(line - 1);
-        return live < 0 ? [] : log.ValuesAt(doc.Path, live + 1);
+        return live < 0 ? [] : log.ValuesAt(doc.Path(), live + 1);
     }
 
     // Number of frames a value glows after it changes.
@@ -591,7 +591,7 @@ class PanelView
         {
             var live = Doc.LiveLine(line - 1);
             var y = Doc.View.LineY(line);
-            if (live >= 0 && Costs is { } costs && costs.Enabled && costs.At(Doc.Path, live + 1) is { } cost)
+            if (live >= 0 && Costs is { } costs && costs.Enabled && costs.At(Doc.Path(), live + 1) is { } cost)
             {
                 if (costs.Viewing)
                     DrawColumn(text, costs, cost, line, x0, y, lh);
@@ -741,7 +741,7 @@ class PanelView
             var y = top + i * lh;
             if (!kept[i])
                 OldBatch.Rect(0, y, maxX, lh, ChangedTint);
-            var glow = TraceLog.Glow(log.Age(Doc.Path, i + 1));
+            var glow = TraceLog.Glow(log.Age(Doc.Path(), i + 1));
             if (glow > 0)
             {
                 OldBatch.Rect(0, y + 2, 4, lh - 4, new Color(1.0f, 0.6f, 0.15f, 0.25f + 0.75f * glow));
@@ -749,7 +749,7 @@ class PanelView
             }
             var body = lines[i];
             text.Draw(OldBatch, body, x0, y, kept[i] ? Theme.Muted : ErrorTint, 0, maxX);
-            _ = DrawValues(OldBatch, text, log, log.ValuesAt(Doc.Path, i + 1), x0 + (Cells.Before(body, body.ByteCount()) + 2) * text.CellW, y, lh, maxX);
+            _ = DrawValues(OldBatch, text, log, log.ValuesAt(Doc.Path(), i + 1), x0 + (Cells.Before(body, body.ByteCount()) + 2) * text.CellW, y, lh, maxX);
         }
         // Height of the top edge of a panel line (from 0) (extended at the same spacing beyond the text lines)
         var newTop = Doc.View.LineY(1);

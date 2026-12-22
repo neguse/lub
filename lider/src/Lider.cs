@@ -160,7 +160,7 @@ class Lider : IGame
         Inspector.TakeTrace(w, Game);
         Costs.Refresh(Game.Watched());
         Costs.Viewing = Inspector.Board.Shown && Inspector.Board.Load;
-        Log.TakeFocus(!w.OnGame() && !Search.Shown && w.Focus() is { } typed ? typed.Path : "");
+        Log.TakeFocus(!w.OnGame() && !Search.Shown && w.Focus() is { } typed ? typed.Path() : "");
     }
 
     // Brings everything that is seen up to date: the textures, which are drawn outside the pass to the display, and the places of the windows
@@ -328,7 +328,7 @@ class Lider : IGame
             return;
         }
         // Keys become commands through the table (Keymap). Keys that do not become commands go into the focused Code
-        _ = w.Type(key.Key, true, key.Typed, key.Plain, name => RunByKey(name, repeated));
+        w.Type(key.Key, key.Typed, key.Plain, name => RunByKey(name, repeated));
     }
 
     public void KeyUp(KeyUpEvent key)
@@ -336,9 +336,7 @@ class Lider : IGame
         var w = Stage.Work;
         w.SetMods(key.Mods);
         _ = w.Repeated(key.Key, false);
-        if (!w.OnGame())
-            _ = w.Type(key.Key, false, key.Typed, key.Plain, name => RunByKey(name, false));
-        else if (!LeavesGame(key.Key, key.Plain))
+        if (w.OnGame() && !LeavesGame(key.Key, key.Plain))
             Game.Send(key);
     }
 

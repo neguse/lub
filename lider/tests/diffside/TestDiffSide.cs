@@ -50,7 +50,7 @@ class TestDiffSide : IGame
             boardBefore = lider.BoardAngle();
             // Add one line below the '{' of Step (line 7)
             doc.MoveTo(6, doc.Text(6).ByteCount());
-            doc.Type("\n        var x = 0;");
+            Ed.Put(doc, "\n        var x = 0;");
             Ed.Step();
         }
         // After the live version board appears, advance until the board and the window finish moving into place
@@ -83,7 +83,7 @@ class TestDiffSide : IGame
             Test.Check(w.ScreenOf(window) is { } screen && !screen.Windows.Contains(board), "the board is in the order of the screen");
             Test.Check(LiderTest.PositionOf(board).X < -window.UnscaledSize().X * window.Scale * 0.5f && LiderTest.PositionOf(board).Z < 0,
                 "the board is not at the front left of its parent");
-            doc.Save();
+            Ed.SaveFile(doc);
             _ = doc.Reloaded();
         }
         if (frames == 68)

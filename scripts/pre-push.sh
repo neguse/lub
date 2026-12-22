@@ -103,7 +103,7 @@ else
   printf '%s\n' "$npm_hash" >"$npm_stamp"
 fi
 
-format_stamp="web/format-assets/parts.json"
+format_stamp="web/format-assets/dotnet.js"
 if [[ -f "$format_stamp" && -z "$(find src/tcs-format global.json web/scripts/gen-format.mjs \( -name bin -o -name obj \) -prune -o -type f -newer "$format_stamp" -print -quit)" ]]; then
   echo
   echo "==> gen-format skipped (src/tcs-format unchanged)"

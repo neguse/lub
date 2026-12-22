@@ -65,7 +65,7 @@ class BodyReader
 
     public void Wrong(Place at, string text)
     {
-        Contents.For.Errors.Add(new Error(at, text));
+        Contents.For.Wrong(at, text);
     }
 
     public Operand Fail(Place at, string text)

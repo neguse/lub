@@ -56,8 +56,8 @@ class TestBuildError : IGame
         {
             if (w.Errors.Count == 0)
                 return;
-            var mine = w.ErrorsIn(lider.FocusFile().Path);
-            Test.Check(w.Failures == 1 && mine.Count == 1, $"got {w.Errors.Count} errors, {mine.Count} in {lider.FocusFile().Path} ({(w.Errors.Count > 0 ? w.Errors[0].Path : "")})");
+            var mine = w.ErrorsIn(lider.FocusFile().Path());
+            Test.Check(w.Failures == 1 && mine.Count == 1, $"got {w.Errors.Count} errors, {mine.Count} in {lider.FocusFile().Path()} ({(w.Errors.Count > 0 ? w.Errors[0].Path : "")})");
             if (Test.Failed)
                 return;
             Test.Check(lider.Reloads() == reloads, "the version with the error was reloaded");
@@ -80,6 +80,6 @@ class TestBuildError : IGame
     {
         var d = doc ?? throw new Exception("no doc");
         Ed.Retype(d, "return", from, to);
-        d.Save();
+        Ed.SaveFile(d);
     }
 }

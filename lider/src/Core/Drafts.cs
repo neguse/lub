@@ -40,7 +40,7 @@ class Drafts
             var doc = w.Open(path);
             if (doc.View.Doc.Restore(Io.LoadText(draft).Text ?? ""))
             {
-                doc.Sync();
+                _ = doc.Sync();
                 written[path] = doc.Revision;
             }
             else
@@ -56,7 +56,7 @@ class Drafts
         since = 0;
         foreach (var doc in w.Docs)
         {
-            var path = doc.Path;
+            var path = doc.Path();
             if (doc.Dirty())
             {
                 if (w.Files.Contains(path) && (written.GetOrNull(path) is not { } revision || revision != doc.Revision))

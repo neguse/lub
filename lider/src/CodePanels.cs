@@ -77,10 +77,10 @@ class CodePanels
         var doc = hit.Window.Code().Doc();
         var line = Of(hit.Window).CostLineAt(hit.Px().X, hit.Px().Y);
         var live = line < 0 ? -1 : doc.LiveLine(line - 1);
-        if (live < 0 || costs.At(doc.Path, live + 1) is not { } cost)
+        if (live < 0 || costs.At(doc.Path(), live + 1) is not { } cost)
             return [];
-        var method = search.MethodAt(doc.Path, line);
-        return LoadProfile.Detail(cost, $"{(method != "" ? $"{method}  " : "")}{w.Relative(doc.Path)}:{line}", costs.PassesAt(doc.Path, live + 1));
+        var method = search.MethodAt(doc.Path(), line);
+        return LoadProfile.Detail(cost, $"{(method != "" ? $"{method}  " : "")}{w.Relative(doc.Path())}:{line}", costs.PassesAt(doc.Path(), live + 1));
     }
 
     // Puts the cursor where hit points. Moving the pointer selects from there. run runs the command of a name
@@ -130,9 +130,9 @@ class CodePanels
     {
         if (item is not { } at)
             return window == w.FocusWindow ? text : null;
-        if (at.Path == window.Code().Doc().Path)
+        if (at.Path == window.Code().Doc().Path())
             return $"{at.Line + 1}: {text}";
-        if (window != w.FocusWindow || w.Windows().Any(other => other.Code().Doc().Path == at.Path))
+        if (window != w.FocusWindow || w.Windows().Any(other => other.Code().Doc().Path() == at.Path))
             return null;
         return $"{w.Relative(at.Path)}:{at.Line + 1}: {text}";
     }
@@ -158,11 +158,11 @@ class CodePanels
             var panel = Of(window);
             panel.PxW = window.PxW;
             panel.PxH = window.PxH;
-            panel.Errors = w.ErrorsIn(doc.Path);
+            panel.Errors = w.ErrorsIn(doc.Path());
             panel.Notices = NoticesOf(w, search, window, notices);
             panel.ErrorsVersion = w.ErrorsVersion;
             panel.Costs = costs;
-            panel.Fields = fields.For(search.DeclarationsIn(doc.Path), view.FirstVisibleLine(), view.LastVisibleLine());
+            panel.Fields = fields.For(search.DeclarationsIn(doc.Path()), view.FirstVisibleLine(), view.LastVisibleLine());
             var differs = window == w.FocusWindow && doc.Differs();
             panel.OldShown = differs && Beside && !stage.ZenShown();
             PlaceOld(window, panel.OldShown);

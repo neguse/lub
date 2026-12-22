@@ -54,14 +54,14 @@ public static class Prepare
     /// <summary>The project of a test of tests/cs: what lub is given to run it.</summary>
     public static string CsProject(Site site, string entry) => site.Path_("tests", "cs", entry + ".csproj");
 
-    /// <summary>All of tests/cs as one tcs VM module: what the tests of App.Use open, and what runs where no compiler is. A test is selected with --entry.</summary>
-    public static string AllTcsb(Site site) => site.Path_("tests", "cs", ".lub", "all.tcsb");
+    /// <summary>All of tests/cs as one tcs VM module: what the tests of App.Use open, and what runs where no compiler is.
+    /// It stands where the tests do, because a path of a game is from the directory of its module. A test is selected with --entry.</summary>
+    public static string AllTcsb(Site site) => site.Path_("tests", "cs", "all.tcsb");
 
     public static Task CsTests(Run run) => run.Site.Need("all.tcsb", async () =>
     {
         var site = run.Site;
-        Directory.CreateDirectory(Path.GetDirectoryName(AllTcsb(site))!);
-        await run.MustTcs(["vm", "tests/cs/.lub/all.tcsb", .. Sources(site, site.Path_("tests", "cs"))]);
+        await run.MustTcs(["vm", "tests/cs/all.tcsb", .. Sources(site, site.Path_("tests", "cs"))]);
     });
 
     /// <summary>The program in a directory as the C of `tcs c`: an executable of its own, build-tcs-c/&lt;name&gt;, which starts the game.
@@ -80,6 +80,8 @@ public static class Prepare
             {
                 var game = Path.Combine(build, "game.c");
                 File.Move(written, game, overwrite: true);
+                // Another game may have been compiled since this one was written
+                File.SetLastWriteTimeUtc(game, DateTime.UtcNow);
                 await BuildLub(run, build, "-DLUB_GAME_C=" + game);
                 File.Copy(Path.Combine(build, site.Windows ? "lub.exe" : "lub"), exe, overwrite: true);
                 return 0;

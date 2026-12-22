@@ -153,8 +153,7 @@ class LiderTest
         var w = Work();
         if (mods != 0)
             w.SetMods(mods);
-        _ = w.UsKey(key, true);
-        _ = w.UsKey(key, false);
+        w.Type(key, Test.CodeOf(key, w.Editor.Mods.Shift), Test.CodeOf(key), name => w.Editor.Run(name));
         if (mods != 0)
             w.SetMods(0);
     }

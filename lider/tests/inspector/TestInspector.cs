@@ -61,7 +61,7 @@ class TestInspector : IGame
             w.FocusOn($"{Options.Root}/Target.cs");
             var before = w.Focus();
             Press(view, "Busy.Tick()", 1 - 0.5f * 32 / view.PxW);
-            Test.Check(w.Focus() != before && lider.FocusFile().Path.EndsWith("game/Game.cs") && lider.FocusFile().Text(lider.FocusFile().Line()).Contains("void Tick"), "pressing → did not jump to the method");
+            Test.Check(w.Focus() != before && lider.FocusFile().Path().EndsWith("game/Game.cs") && lider.FocusFile().Text(lider.FocusFile().Line()).Contains("void Tick"), "pressing → did not jump to the method");
             w.Back();
             Test.Check(w.Focus() == before, "going back did not return");
             // Narrow to the class with ≫

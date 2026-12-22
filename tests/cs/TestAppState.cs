@@ -76,7 +76,7 @@ class TestAppState : IGame
         if (Check.Over()) return;
         var rtA = Target("a");
         var rtB = Target("b");
-        var module = ".lub/all.tcsb";
+        var module = "all.tcsb";
         var a = App.Use("a", module, "TestAppStateChild");
         var b = App.Use("b", module, "TestAppStateChild");
         if (frame == 0)

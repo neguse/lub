@@ -42,7 +42,7 @@ class TestKeys : IGame
             Test.Check(false, $"cannot open {path}");
             return;
         }
-        Test.Check(doc.Find("static int"), $"no 'static int' in {path}");
+        Test.Check(Ed.GoTo(doc, "static int"), $"no 'static int' in {path}");
         if (Test.Failed)
             return;
 
@@ -104,7 +104,7 @@ class TestKeys : IGame
         var jisLine = doc.Line();
         lider.PressAs(Key.LeftBracket, KeyMods.Ctrl, '@', '@');
         Test.Check(doc.Line() == jisLine, $"Ctrl+@ ran the binding of Ctrl+[: line {doc.Line()}");
-        var deep = doc.Find("return 1;");
+        var deep = Ed.GoTo(doc, "return 1;");
         Test.Check(deep, "no 'return 1;'");
         var bodyLine = doc.Line();
         lider.PressAs(Key.RightBracket, KeyMods.Ctrl, '[', '[');

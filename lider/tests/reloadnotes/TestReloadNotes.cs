@@ -106,6 +106,6 @@ class TestReloadNotes : IGame
     {
         var d = doc ?? throw new Exception("no doc");
         Ed.Retype(d, line, from, to);
-        d.Save();
+        Ed.SaveFile(d);
     }
 }

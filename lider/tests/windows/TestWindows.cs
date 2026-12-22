@@ -178,7 +178,7 @@ class TestWindows : IGame
         var s = "";
         foreach (var window in w.Windows())
         {
-            var name = window.Code().Doc().Path;
+            var name = window.Code().Doc().Path();
             name = name.Slice(name.ByteCount() - 9);
             s = $"{s}{(s == "" ? "" : " ")}{name.Replace(".cs", "").Replace("/", "")}";
         }

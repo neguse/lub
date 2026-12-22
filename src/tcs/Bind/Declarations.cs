@@ -22,11 +22,11 @@ class DeclaredType
     // What is there, in the order of the text.
     public List<DeclaredField> Fields = [];
     public List<DeclaredMethod> Methods = [];
-    // All that have ever been there.
-    public Dictionary<string, List<DeclaredField>> FieldsByName = [];
-    public Dictionary<string, List<DeclaredMethod>> MethodsByName = [];
-    public Dictionary<string, KnownValue> DefaultsByName = []; // behind the `=` of a part
-    public Dictionary<string, int> FieldNumbers = [];
+    // All that have ever been there: the first of each name, and at that the next. null where there has never been one.
+    public Dictionary<string, DeclaredField>? FieldsByName = null;
+    public Dictionary<string, DeclaredMethod>? MethodsByName = null;
+    public List<KnownValue> Defaults = []; // behind the `=` of a part
+    public int FieldCount = 0; // how many numbers the fields of its objects have used up
     // Everything but the fields and the methods, read.
     public Reading? Reading = null;
     public Content? Content = null;
@@ -53,10 +53,11 @@ class DeclaredField
 {
     public required TypeNumber In;
     public required FieldDeclaration Syntax;
+    public DeclaredField? Next = null; // of the same name
     public bool IsThere = true;
     public Reading? Reading = null; // of its type; null when it says something new
     public TypeId Type = TypeTable.Unknown;
-    public int Number = 0; // of a field of an object
+    public int Number = -1; // once it has been a field of an object
     public StaticNumber? Static = null; // once it has been a static
     public Piece? Initial = null; // of a static
     public KnownValue? Value = null; // of a const
@@ -68,6 +69,7 @@ class DeclaredMethod
     public required MethodNumber Number;
     public required TypeNumber In;
     public required MethodSyntax Syntax;
+    public DeclaredMethod? Next = null; // of the same name
     public bool IsThere = true;
     public Reading? Reading = null; // of its signature; null when it says something new
     public Method? Method = null;
@@ -75,7 +77,7 @@ class DeclaredMethod
     public List<TypeId> BareTypes = []; // of its parameters, by which C# tells it from another one of its name
     public List<KnownValue?> Defaults = []; // by parameter
     public Entry? Entry = null; // without types
-    public Dictionary<int, Entry> Entries = []; // by the types for its T's, as a TypeTable.Row
+    public Dictionary<int, Entry>? Entries = null; // by the types for its T's, as a TypeTable.Row
 }
 
 // Whole: null in an interface, where nobody knows from where to where it goes.
