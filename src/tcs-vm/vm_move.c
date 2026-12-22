@@ -846,12 +846,15 @@ static void put_program(TcsHeap *heap, const Program *program, char *statics) {
   heap->forms = NULL;
 }
 
-// The Vm of `heap` runs code in another one for a while.
+// The Vm of `heap` runs code in another one for a while. What the reload makes
+// is no work of the program.
 static void lend(TcsHeap *heap, TcsHeap *other) {
   vm_of(heap)->heap = other;
   other->runner = vm_of(heap);
+  vm_count_made(vm_of(heap), false);
 }
 static void take_back(TcsHeap *heap, TcsHeap *other) {
+  vm_count_made(vm_of(heap), true);
   vm_of(heap)->heap = heap;
   if (other != heap)
     other->runner = NULL;

@@ -30,10 +30,7 @@ TCS_STOPS static void stop_case(Vm *vm) {
 // Somebody wants something, or the stack is full.
 TCS_COLD static void look_up(Vm *vm) {
   atomic_write_pointer(&vm->limit, vm->stack_end);
-  int32_t wants = atomic_take(&vm->attention);
-  if (wants & PAUSE)
-    vm_step(vm, vm->stack_end);
-  if (wants & INTERRUPT)
+  if (atomic_take(&vm->is_interrupted))
     tcs_stop(vm->heap, "%s", vm->interrupt);
 }
 
@@ -46,14 +43,12 @@ TCS_COLD static void look_up_for(Vm *vm, const char *end) {
 void tcs_vm_interrupt(TcsHeap *heap, const char *text) {
   Vm *vm = vm_of(heap);
   vm->interrupt = text;
-  atomic_set_bits(&vm->attention, INTERRUPT);
+  atomic_set_bits(&vm->is_interrupted, 1);
   atomic_write_pointer(&vm->limit, vm->stack);
 }
 
 void tcs_vm_pause(TcsHeap *heap) {
-  Vm *vm = vm_of(heap);
-  atomic_set_bits(&vm->attention, PAUSE);
-  atomic_write_pointer(&vm->limit, vm->stack);
+  atomic_set_bits(&vm_of(heap)->cares, ASKED);
 }
 
 // The function has no code yet, and its frame begins at `frame`.
@@ -178,7 +173,7 @@ static inline void copy_bytes(void *to, const void *from, uint32_t size) {
 // A loop without a call comes by here, so that it can be interrupted.
 #define JUMP_BY(offset)                                                        \
   do {                                                                         \
-    if (TCS_UNLIKELY(atomic_read(&vm->attention))) {                           \
+    if (TCS_UNLIKELY(atomic_read(&vm->is_interrupted))) {                      \
       SAVE;                                                                    \
       look_up(vm);                                                             \
     }                                                                          \
@@ -839,11 +834,9 @@ static char *call_from_c(Vm *vm, Function *function) {
     vm->frame = NULL;
     vm->depth = 0;
     atomic_write_pointer(&vm->limit, vm->stack_end);
-    int32_t wants = atomic_take(&vm->attention);
+    atomic_take(&vm->is_interrupted);
     if (vm->is_watching)
       vm_begins(vm);
-    if (wants & PAUSE)
-      vm_step(vm, vm->stack_end);
   }
   char *outer = vm->top;
   size_t size = sizeof(Frame) + ((function->result_size + 7) & ~7u);
