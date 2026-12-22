@@ -104,6 +104,7 @@ typedef struct { TcsString * body; TcsString * shape; TcsString * chain; TcsStri
 typedef struct { G_ShapeView2d a; G_ShapeView2d b; LubVec2 normal; int32_t point_count; LubVec2 point; float separation; } G_Contact2d;
 typedef struct { int32_t has; LubBodyRef2d value; } G_Maybe_BodyRef2d;
 typedef struct { int32_t has; LubShapeRef2d value; } G_Maybe_ShapeRef2d;
+typedef struct { int32_t has; LubChainRef2d value; } G_Maybe_ChainRef2d;
 typedef struct { int32_t has; LubJointRef2d value; } G_Maybe_JointRef2d;
 typedef struct { TcsString * joint; LubPhys2dJointType type; TcsString * a; TcsString * b; } G_JointView2d;
 typedef struct { int32_t has; float value; } G_Maybe_float;
@@ -2475,12 +2476,7 @@ void Lub_Gfx_RequestRead(TcsHeap *heap, void *into, void *const *arguments, cons
   assert(types->parameters[1]->size == sizeof(*p_texture));
   int32_t const *p_id = arguments[2];
   assert(types->parameters[2]->size == sizeof(*p_id));
-  bool r_out;
-  memset(&r_out, 0, sizeof(r_out));
-  done(heap, ctx, lub_gfx_request_read(ctx, text((*p_key)), *p_texture, *p_id, &r_out));
-  bool *to = into;
-  assert(types->result->size == sizeof(*to));
-  (*to) = r_out;
+  done(heap, ctx, lub_gfx_request_read(ctx, text((*p_key)), *p_texture, *p_id));
 }
 
 void Lub_Gfx_TakeRead(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
@@ -2689,9 +2685,17 @@ void Lub_Input_CaptureMouse(TcsHeap *heap, void *into, void *const *arguments, c
   LubContext *ctx = tcs_host(heap);
   bool const *p_captured = arguments[0];
   assert(types->parameters[0]->size == sizeof(*p_captured));
+  done(heap, ctx, lub_input_capture_mouse(ctx, *p_captured));
+}
+
+void Lub_Input_MouseCaptured(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
+  (void)into;
+  (void)arguments;
+  (void)types;
+  LubContext *ctx = tcs_host(heap);
   bool r_out;
   memset(&r_out, 0, sizeof(r_out));
-  done(heap, ctx, lub_input_capture_mouse(ctx, *p_captured, &r_out));
+  done(heap, ctx, lub_input_mouse_captured(ctx, &r_out));
   bool *to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = r_out;
@@ -3506,12 +3510,7 @@ void Lub_Audio_Play(TcsHeap *heap, void *into, void *const *arguments, const Tcs
   assert(types->parameters[2]->size == sizeof(*p_pitch));
   float const *p_pan = arguments[3];
   assert(types->parameters[3]->size == sizeof(*p_pan));
-  bool r_out;
-  memset(&r_out, 0, sizeof(r_out));
-  done(heap, ctx, lub_audio_play(ctx, *p_sound, *p_volume, *p_pitch, *p_pan, &r_out));
-  bool *to = into;
-  assert(types->result->size == sizeof(*to));
-  (*to) = r_out;
+  done(heap, ctx, lub_audio_play(ctx, *p_sound, *p_volume, *p_pitch, *p_pan));
 }
 
 void Lub_Audio_Voice(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
@@ -3531,9 +3530,19 @@ void Lub_Audio_Voice(TcsHeap *heap, void *into, void *const *arguments, const Tc
   assert(types->parameters[4]->size == sizeof(*p_pan));
   bool const *p_loop = arguments[5];
   assert(types->parameters[5]->size == sizeof(*p_loop));
+  done(heap, ctx, lub_audio_voice(ctx, text((*p_key)), *p_sound, *p_volume, *p_pitch, *p_pan, *p_loop));
+}
+
+void Lub_Audio_VoicePlaying(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
+  (void)into;
+  (void)arguments;
+  (void)types;
+  LubContext *ctx = tcs_host(heap);
+  TcsString *const *p_key = arguments[0];
+  assert(types->parameters[0]->size == sizeof(*p_key));
   bool r_out;
   memset(&r_out, 0, sizeof(r_out));
-  done(heap, ctx, lub_audio_voice(ctx, text((*p_key)), *p_sound, *p_volume, *p_pitch, *p_pan, *p_loop, &r_out));
+  done(heap, ctx, lub_audio_voice_playing(ctx, text((*p_key)), &r_out));
   bool *to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = r_out;
@@ -3929,12 +3938,7 @@ void Lub_Phys2d_Shape(TcsHeap *heap, void *into, void *const *arguments, const T
   assert(types->parameters[3]->size == sizeof(*p_options));
   LubShapeOptions a_options;
   in_ShapeOptions(ctx, (*p_options), &a_options);
-  LubShapeRef2d r_out;
-  memset(&r_out, 0, sizeof(r_out));
-  done(heap, ctx, lub_phys2d_shape(ctx, *p_body, text((*p_key)), &a_form, &a_options, &r_out));
-  LubShapeRef2d *to = into;
-  assert(types->result->size == sizeof(*to));
-  (*to) = r_out;
+  done(heap, ctx, lub_phys2d_shape(ctx, *p_body, text((*p_key)), &a_form, &a_options));
 }
 
 void Lub_Phys2d_Chain(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
@@ -3954,12 +3958,7 @@ void Lub_Phys2d_Chain(TcsHeap *heap, void *into, void *const *arguments, const T
   assert(types->parameters[3]->size == sizeof(*p_options));
   LubChainOptions2d a_options;
   in_ChainOptions2d(ctx, (*p_options), &a_options);
-  LubChainRef2d r_out;
-  memset(&r_out, 0, sizeof(r_out));
-  done(heap, ctx, lub_phys2d_chain(ctx, *p_body, text((*p_key)), a_points, (*p_points)->count, &a_options, &r_out));
-  LubChainRef2d *to = into;
-  assert(types->result->size == sizeof(*to));
-  (*to) = r_out;
+  done(heap, ctx, lub_phys2d_chain(ctx, *p_body, text((*p_key)), a_points, (*p_points)->count, &a_options));
 }
 
 void Lub_Phys2d_Joint(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
@@ -3975,12 +3974,7 @@ void Lub_Phys2d_Joint(TcsHeap *heap, void *into, void *const *arguments, const T
   assert(types->parameters[2]->size == sizeof(*p_options));
   LubJointOptions2d a_options;
   in_JointOptions2d(ctx, (*p_options), &a_options);
-  LubJointRef2d r_out;
-  memset(&r_out, 0, sizeof(r_out));
-  done(heap, ctx, lub_phys2d_joint(ctx, *p_world, text((*p_key)), &a_options, &r_out));
-  LubJointRef2d *to = into;
-  assert(types->result->size == sizeof(*to));
-  (*to) = r_out;
+  done(heap, ctx, lub_phys2d_joint(ctx, *p_world, text((*p_key)), &a_options));
 }
 
 void Lub_Phys2d_Step(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
@@ -4004,12 +3998,7 @@ void Lub_Phys2d_Step(TcsHeap *heap, void *into, void *const *arguments, const Tc
   TcsFunc *const *p_restitution = arguments[5];
   assert(types->parameters[5]->size == sizeof(*p_restitution));
   Callback a_restitution = {heap, (*p_restitution)};
-  LubStepInfo r_out;
-  memset(&r_out, 0, sizeof(r_out));
-  done(heap, ctx, lub_phys2d_step(ctx, *p_world, *p_dt, a_filter.func ? call_Phys2d_Step_filter : NULL, &a_filter, a_pre_solve.func ? call_Phys2d_Step_preSolve : NULL, &a_pre_solve, a_friction.func ? call_Phys2d_Step_friction : NULL, &a_friction, a_restitution.func ? call_Phys2d_Step_restitution : NULL, &a_restitution, &r_out));
-  LubStepInfo *to = into;
-  assert(types->result->size == sizeof(*to));
-  (*to) = r_out;
+  done(heap, ctx, lub_phys2d_step(ctx, *p_world, *p_dt, a_filter.func ? call_Phys2d_Step_filter : NULL, &a_filter, a_pre_solve.func ? call_Phys2d_Step_preSolve : NULL, &a_pre_solve, a_friction.func ? call_Phys2d_Step_friction : NULL, &a_friction, a_restitution.func ? call_Phys2d_Step_restitution : NULL, &a_restitution));
 }
 
 void Lub_Phys2d_FindBody(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
@@ -4046,6 +4035,27 @@ void Lub_Phys2d_FindShape(TcsHeap *heap, void *into, void *const *arguments, con
   memset(&r_out, 0, sizeof(r_out));
   bool has = done(heap, ctx, lub_phys2d_find_shape(ctx, *p_body, text((*p_key)), &r_out));
   G_Maybe_ShapeRef2d *to = into;
+  assert(types->result->size == sizeof(*to));
+  memset(to, 0, sizeof(*to));
+  if (has) {
+    to->has = 1;
+    to->value = r_out;
+  }
+}
+
+void Lub_Phys2d_FindChain(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
+  (void)into;
+  (void)arguments;
+  (void)types;
+  LubContext *ctx = tcs_host(heap);
+  LubBodyRef2d const *p_body = arguments[0];
+  assert(types->parameters[0]->size == sizeof(*p_body));
+  TcsString *const *p_key = arguments[1];
+  assert(types->parameters[1]->size == sizeof(*p_key));
+  LubChainRef2d r_out;
+  memset(&r_out, 0, sizeof(r_out));
+  bool has = done(heap, ctx, lub_phys2d_find_chain(ctx, *p_body, text((*p_key)), &r_out));
+  G_Maybe_ChainRef2d *to = into;
   assert(types->result->size == sizeof(*to));
   memset(to, 0, sizeof(*to));
   if (has) {
@@ -4326,6 +4336,21 @@ void Lub_Phys2d_WorldInfo(TcsHeap *heap, void *into, void *const *arguments, con
   memset(&r_out, 0, sizeof(r_out));
   done(heap, ctx, lub_phys2d_world_info(ctx, *p_world, &r_out));
   LubWorldInfo2d *to = into;
+  assert(types->result->size == sizeof(*to));
+  (*to) = r_out;
+}
+
+void Lub_Phys2d_StepInfo(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
+  (void)into;
+  (void)arguments;
+  (void)types;
+  LubContext *ctx = tcs_host(heap);
+  LubWorldRef2d const *p_world = arguments[0];
+  assert(types->parameters[0]->size == sizeof(*p_world));
+  LubStepInfo r_out;
+  memset(&r_out, 0, sizeof(r_out));
+  done(heap, ctx, lub_phys2d_step_info(ctx, *p_world, &r_out));
+  LubStepInfo *to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = r_out;
 }
@@ -4849,12 +4874,7 @@ void Lub_Phys3d_Shape(TcsHeap *heap, void *into, void *const *arguments, const T
   assert(types->parameters[3]->size == sizeof(*p_options));
   LubShapeOptions a_options;
   in_ShapeOptions(ctx, (*p_options), &a_options);
-  LubShapeRef3d r_out;
-  memset(&r_out, 0, sizeof(r_out));
-  done(heap, ctx, lub_phys3d_shape(ctx, *p_body, text((*p_key)), &a_form, &a_options, &r_out));
-  LubShapeRef3d *to = into;
-  assert(types->result->size == sizeof(*to));
-  (*to) = r_out;
+  done(heap, ctx, lub_phys3d_shape(ctx, *p_body, text((*p_key)), &a_form, &a_options));
 }
 
 void Lub_Phys3d_Joint(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
@@ -4870,12 +4890,7 @@ void Lub_Phys3d_Joint(TcsHeap *heap, void *into, void *const *arguments, const T
   assert(types->parameters[2]->size == sizeof(*p_options));
   LubJointOptions3d a_options;
   in_JointOptions3d(ctx, (*p_options), &a_options);
-  LubJointRef3d r_out;
-  memset(&r_out, 0, sizeof(r_out));
-  done(heap, ctx, lub_phys3d_joint(ctx, *p_world, text((*p_key)), &a_options, &r_out));
-  LubJointRef3d *to = into;
-  assert(types->result->size == sizeof(*to));
-  (*to) = r_out;
+  done(heap, ctx, lub_phys3d_joint(ctx, *p_world, text((*p_key)), &a_options));
 }
 
 void Lub_Phys3d_Step(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
@@ -4899,12 +4914,7 @@ void Lub_Phys3d_Step(TcsHeap *heap, void *into, void *const *arguments, const Tc
   TcsFunc *const *p_restitution = arguments[5];
   assert(types->parameters[5]->size == sizeof(*p_restitution));
   Callback a_restitution = {heap, (*p_restitution)};
-  LubStepInfo r_out;
-  memset(&r_out, 0, sizeof(r_out));
-  done(heap, ctx, lub_phys3d_step(ctx, *p_world, *p_dt, a_filter.func ? call_Phys3d_Step_filter : NULL, &a_filter, a_pre_solve.func ? call_Phys3d_Step_preSolve : NULL, &a_pre_solve, a_friction.func ? call_Phys3d_Step_friction : NULL, &a_friction, a_restitution.func ? call_Phys3d_Step_restitution : NULL, &a_restitution, &r_out));
-  LubStepInfo *to = into;
-  assert(types->result->size == sizeof(*to));
-  (*to) = r_out;
+  done(heap, ctx, lub_phys3d_step(ctx, *p_world, *p_dt, a_filter.func ? call_Phys3d_Step_filter : NULL, &a_filter, a_pre_solve.func ? call_Phys3d_Step_preSolve : NULL, &a_pre_solve, a_friction.func ? call_Phys3d_Step_friction : NULL, &a_friction, a_restitution.func ? call_Phys3d_Step_restitution : NULL, &a_restitution));
 }
 
 void Lub_Phys3d_FindBody(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
@@ -5186,6 +5196,21 @@ void Lub_Phys3d_WorldInfo(TcsHeap *heap, void *into, void *const *arguments, con
   memset(&r_out, 0, sizeof(r_out));
   done(heap, ctx, lub_phys3d_world_info(ctx, *p_world, &r_out));
   LubWorldInfo3d *to = into;
+  assert(types->result->size == sizeof(*to));
+  (*to) = r_out;
+}
+
+void Lub_Phys3d_StepInfo(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
+  (void)into;
+  (void)arguments;
+  (void)types;
+  LubContext *ctx = tcs_host(heap);
+  LubWorldRef3d const *p_world = arguments[0];
+  assert(types->parameters[0]->size == sizeof(*p_world));
+  LubStepInfo r_out;
+  memset(&r_out, 0, sizeof(r_out));
+  done(heap, ctx, lub_phys3d_step_info(ctx, *p_world, &r_out));
+  LubStepInfo *to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = r_out;
 }
@@ -5697,6 +5722,7 @@ const TcsExternal lub_externals[] = {
   {"Lub_Input_Events", Lub_Input_Events},
   {"Lub_Input_Focused", Lub_Input_Focused},
   {"Lub_Input_CaptureMouse", Lub_Input_CaptureMouse},
+  {"Lub_Input_MouseCaptured", Lub_Input_MouseCaptured},
   {"Lub_Input_GamepadConnected", Lub_Input_GamepadConnected},
   {"Lub_Input_GamepadAxis", Lub_Input_GamepadAxis},
   {"Lub_Input_GamepadDown", Lub_Input_GamepadDown},
@@ -5745,6 +5771,7 @@ const TcsExternal lub_externals[] = {
   {"Lub_Audio_Decode", Lub_Audio_Decode},
   {"Lub_Audio_Play", Lub_Audio_Play},
   {"Lub_Audio_Voice", Lub_Audio_Voice},
+  {"Lub_Audio_VoicePlaying", Lub_Audio_VoicePlaying},
   {"Lub_Audio_MasterVolume", Lub_Audio_MasterVolume},
   {"Lub_Audio_Info", Lub_Audio_Info},
   {"Lub_Sys_IsWeb", Lub_Sys_IsWeb},
@@ -5774,6 +5801,7 @@ const TcsExternal lub_externals[] = {
   {"Lub_Phys2d_Step", Lub_Phys2d_Step},
   {"Lub_Phys2d_FindBody", Lub_Phys2d_FindBody},
   {"Lub_Phys2d_FindShape", Lub_Phys2d_FindShape},
+  {"Lub_Phys2d_FindChain", Lub_Phys2d_FindChain},
   {"Lub_Phys2d_FindJoint", Lub_Phys2d_FindJoint},
   {"Lub_Phys2d_BodyState", Lub_Phys2d_BodyState},
   {"Lub_Phys2d_Mass", Lub_Phys2d_Mass},
@@ -5790,6 +5818,7 @@ const TcsExternal lub_externals[] = {
   {"Lub_Phys2d_ShapeClosestPoint", Lub_Phys2d_ShapeClosestPoint},
   {"Lub_Phys2d_ShapeRaycast", Lub_Phys2d_ShapeRaycast},
   {"Lub_Phys2d_WorldInfo", Lub_Phys2d_WorldInfo},
+  {"Lub_Phys2d_StepInfo", Lub_Phys2d_StepInfo},
   {"Lub_Phys2d_Contacts", Lub_Phys2d_Contacts},
   {"Lub_Phys2d_Sensors", Lub_Phys2d_Sensors},
   {"Lub_Phys2d_BodyEvents", Lub_Phys2d_BodyEvents},
@@ -5836,6 +5865,7 @@ const TcsExternal lub_externals[] = {
   {"Lub_Phys3d_ShapeClosestPoint", Lub_Phys3d_ShapeClosestPoint},
   {"Lub_Phys3d_ShapeRaycast", Lub_Phys3d_ShapeRaycast},
   {"Lub_Phys3d_WorldInfo", Lub_Phys3d_WorldInfo},
+  {"Lub_Phys3d_StepInfo", Lub_Phys3d_StepInfo},
   {"Lub_Phys3d_Contacts", Lub_Phys3d_Contacts},
   {"Lub_Phys3d_Sensors", Lub_Phys3d_Sensors},
   {"Lub_Phys3d_BodyEvents", Lub_Phys3d_BodyEvents},

@@ -72,7 +72,7 @@ class TestStoragePreserve : IGame
 
         if (frames < frameCount)
             return;
-        if (frames == frameCount) _ = Gfx.RequestRead("storage_preserve", rt, 1);
+        if (frames == frameCount) Gfx.RequestRead("storage_preserve", rt, 1);
         if (Gfx.TakeRead("storage_preserve") is not { } read)
             return;
         Check.That(read.Id == 1 && read.Width == n && read.Height == 1, "test_storage_preserve: unexpected readback result");

@@ -59,7 +59,7 @@ class Box2d16 : IGame
         Phys2d.Begin(world);
 
         var ground = Phys2d.Body(world, "ground", new BodyOptions2d { Position = new Vec2(0, -1.55f) });
-        _ = Phys2d.Shape(ground, "floor", new BoxShape2d { HalfSize = FloorHalf },
+        Phys2d.Shape(ground, "floor", new BoxShape2d { HalfSize = FloorHalf },
             new ShapeOptions { Density = 0, Friction = 0.85f, ContactEvents = true });
 
         for (var i = 0; i < Boxes; i++)
@@ -70,11 +70,11 @@ class Box2d16 : IGame
                 Position = new Vec2(i % 2 == 0 ? -0.18f : 0.18f, -0.95f + i * 0.58f),
                 Angle = (i - 1) * 0.08f,
             });
-            _ = Phys2d.Shape(box, "solid", new BoxShape2d { HalfSize = BoxHalf },
+            Phys2d.Shape(box, "solid", new BoxShape2d { HalfSize = BoxHalf },
                 new ShapeOptions { Friction = 0.65f, ContactEvents = true });
         }
 
-        _ = Phys2d.Step(world, step.TickDt());
+        Phys2d.Step(world, step.TickDt());
 
         if (Phys2d.Contacts(world, Phys2dEventKind.Begin).Count > 0) flash = FlashTicks;
         if (flash > 0) flash--;

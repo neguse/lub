@@ -27,11 +27,11 @@ static class Ring
     {
         // Wrestlers that fall off the ring roll here
         var ground = Phys3d.Body(world, "ground", new BodyOptions3d { Position = GroundCenter });
-        _ = Phys3d.Shape(ground, "solid",
+        Phys3d.Shape(ground, "solid",
             new BoxShape3d { HalfSize = GroundHalfSize },
             new ShapeOptions { Friction = 0.7f });
         var stand = Phys3d.Body(world, "base", new BodyOptions3d { Position = BaseCenter });
-        _ = Phys3d.Shape(stand, "solid",
+        Phys3d.Shape(stand, "solid",
             new CylinderShape3d { Height = BaseHeight, Radius = BaseRadius, Sides = 24 },
             new ShapeOptions { });
     }
@@ -41,7 +41,7 @@ static class Ring
         // Without gravity it rests exactly at its home
         var body = Phys3d.Body(world, "dohyo",
             new BodyOptions3d { Type = Phys3dBodyType.Dynamic, GravityScale = 0, Position = new Vec3(0, HomeY, 0) });
-        _ = Phys3d.Shape(body, "solid",
+        Phys3d.Shape(body, "solid",
             new CylinderShape3d { Height = Height, Radius = Radius, Sides = 28 },
             new ShapeOptions { Friction = 0.9f });
         return body;

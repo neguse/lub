@@ -88,7 +88,7 @@ class Wrestler
             AngularDamping = 0.5f,
         });
         // The friction is high: the feet stay where they are and the body tilts. He slides when a tap throws him into the air.
-        _ = Phys3d.Shape(body, "solid",
+        Phys3d.Shape(body, "solid",
             new CapsuleShape3d(new Vec3(0, CapsuleRadius, 0), new Vec3(0, 0.95f, 0), CapsuleRadius),
             new ShapeOptions { Friction = 0.85f });
         return body;

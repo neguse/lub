@@ -206,7 +206,7 @@ class CoinPusher18 : IGame
         foreach (var block in Blocks) DeclareBlock(world, block);
         var pusher = DeclarePusher(world);
         var bodies = coins.Select(coin => DeclareCoin(world, coin));
-        _ = Phys3d.Step(world, step.TickDt());
+        Phys3d.Step(world, step.TickDt());
 
         pusherPose = Renderer3d.PoseMat(Phys3d.BodyState(pusher));
         Dictionary<string, Coin> byKey = [];
@@ -237,7 +237,7 @@ class CoinPusher18 : IGame
     static void DeclareBlock(WorldRef3d world, Block block)
     {
         var body = Phys3d.Body(world, block.Key, new BodyOptions3d { Position = block.Center });
-        _ = Phys3d.Shape(body, "solid",
+        Phys3d.Shape(body, "solid",
             new BoxShape3d { HalfSize = block.HalfSize },
             new ShapeOptions { Friction = block.Friction });
     }
@@ -246,7 +246,7 @@ class CoinPusher18 : IGame
     {
         var body = Phys3d.Body(world, "pusher",
             new BodyOptions3d { Type = Phys3dBodyType.Kinematic, Position = PusherAt(0) });
-        _ = Phys3d.Shape(body, "solid", new BoxShape3d { HalfSize = PusherHalfSize }, new ShapeOptions { Friction = 0.7f });
+        Phys3d.Shape(body, "solid", new BoxShape3d { HalfSize = PusherHalfSize }, new ShapeOptions { Friction = 0.7f });
         // Moved by a target it has a speed, and so it pushes the coins and drags them along
         Phys3d.SetTarget(body, PusherAt(ticks * step.TickDt()), Quat.Identity, step.TickDt());
         return body;
@@ -265,7 +265,7 @@ class CoinPusher18 : IGame
             Position = coin.Start,
             Rotation = Quat.FromAxisAngle(Vec3.Up, coin.Slot * 0.61803f % 6.283f),
         });
-        _ = Phys3d.Shape(body, "solid",
+        Phys3d.Shape(body, "solid",
             new CylinderShape3d { Height = coin.Kind.Height, Radius = coin.Kind.Radius, Sides = 20 },
             new ShapeOptions { Friction = 0.22f, ContactEvents = true });
         return body;

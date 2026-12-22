@@ -60,9 +60,12 @@ int audio_snd_from_pcm(AudioState *st, const float *interleaved,
 // with the same contents brings back the same snd through dedupe.
 bool audio_snd_retire(AudioState *st, int snd);
 
+// Whether the handle is one of a snd that is not retired.
+bool audio_snd_alive(AudioState *st, int snd);
+
 // oneshot.
 // If pitch<0, playback starts from the end in reverse.
-bool audio_play(AudioState *st, int snd, float volume, float pitch, float pan);
+void audio_play(AudioState *st, int snd, float volume, float pitch, float pan);
 
 // Maximum key length for voices and snds (including the terminating NUL).
 // Matches the length of gfx keys.
@@ -72,8 +75,11 @@ bool audio_play(AudioState *st, int snd, float volume, float pitch, float pan);
 // Call every frame.
 // As long as the key is the same, the same voice is updated.
 // If snd changes, fade out the old voice and start a new one.
-bool audio_voice(AudioState *st, const char *key, int snd, bool loop,
+void audio_voice(AudioState *st, const char *key, int snd, bool loop,
                  float volume, float pitch, float pan);
+
+// Whether the declared voice of the key has not come to its end.
+bool audio_voice_playing(AudioState *st, const char *key);
 
 void audio_master_volume(AudioState *st, float volume);
 // The volume of the page that shows the game, beside that of the game itself.

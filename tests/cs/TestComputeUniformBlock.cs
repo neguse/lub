@@ -64,7 +64,7 @@ class TestComputeUniformBlock : IGame
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
 
-        if (!requested) _ = Gfx.RequestRead("compute_uniform_block", rt, 1);
+        if (!requested) Gfx.RequestRead("compute_uniform_block", rt, 1);
         requested = true;
         if (Gfx.TakeRead("compute_uniform_block") is not { } read)
             return;

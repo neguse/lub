@@ -52,10 +52,10 @@ class Rack
                 AngularDamping = 0.05f,
                 Position = pin.Spot,
             });
-            _ = Phys3d.Shape(body, "base", new CylinderShape3d { Height = 0.10f, Radius = 0.051f, CenterY = 0.05f }, options);
-            _ = Phys3d.Shape(body, "belly", new SphereShape3d { Radius = 0.0605f, Center = new Vec3(0, 0.155f, 0) }, options);
-            _ = Phys3d.Shape(body, "neck", new CapsuleShape3d(new Vec3(0, 0.21f, 0), new Vec3(0, 0.31f, 0), 0.032f), options);
-            _ = Phys3d.Shape(body, "head", new SphereShape3d { Radius = 0.040f, Center = new Vec3(0, 0.335f, 0) }, options);
+            Phys3d.Shape(body, "base", new CylinderShape3d { Height = 0.10f, Radius = 0.051f, CenterY = 0.05f }, options);
+            Phys3d.Shape(body, "belly", new SphereShape3d { Radius = 0.0605f, Center = new Vec3(0, 0.155f, 0) }, options);
+            Phys3d.Shape(body, "neck", new CapsuleShape3d(new Vec3(0, 0.21f, 0), new Vec3(0, 0.31f, 0), 0.032f), options);
+            Phys3d.Shape(body, "head", new SphereShape3d { Radius = 0.040f, Center = new Vec3(0, 0.335f, 0) }, options);
         }
     }
 

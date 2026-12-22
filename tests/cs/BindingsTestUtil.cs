@@ -43,7 +43,7 @@ static class BindingsTestUtil
     public static Bytes? Read(string key, TextureRef texture, bool ask)
     {
         var read = Gfx.TakeRead(key);
-        if (ask) _ = Gfx.RequestRead(key, texture, 1);
+        if (ask) Gfx.RequestRead(key, texture, 1);
         return read is { } picture ? picture.Pixels : null;
     }
 

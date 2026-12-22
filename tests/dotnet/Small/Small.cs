@@ -37,7 +37,8 @@ class Small : IGame
         if (frames == 1 || Input.KeyPressed(Key.Space))
         {
             played += 1;
-            if (Audio.Play(beep, volume: 0.2f)) sounds += 1;
+            Audio.Play(beep, volume: 0.2f);
+            if (Audio.Info().Voices > 0) sounds += 1;
         }
 
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.05f, 0.05f, 0.15f) });

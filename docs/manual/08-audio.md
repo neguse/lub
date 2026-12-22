@@ -12,8 +12,8 @@ void Sounds()
     var jump = Assets.Wav("jump", "data/jump.wav");
     var stage = Assets.Ogg("stage", "data/stage.ogg");
 
-    if (Input.KeyPressed(Key.Space) && jump is { } hop) _ = Audio.Play(hop, volume: 0.8f);
-    if (inGame && stage is { } music) _ = Audio.Voice("bgm", music, volume: 0.5f, loop: true);
+    if (Input.KeyPressed(Key.Space) && jump is { } hop) Audio.Play(hop, volume: 0.8f);
+    if (inGame && stage is { } music) Audio.Voice("bgm", music, volume: 0.5f, loop: true);
 }
 ```
 
@@ -35,7 +35,7 @@ void Sounds()
 - `pitch` は速さで、2 なら 1 オクターブ上がり、負の数なら後ろから鳴る。同じ音が続くときに少しずつ変えると、耳につきにくい。
 - 鳴らした後は変えられない。
 
-一度に鳴らせる音は、`Voice` と合わせて 64 個までである。超えると鳴らず、`false` が返る。
+一度に鳴らせる音は、`Voice` と合わせて 64 個までである。超えた分は鳴らない。
 
 ## 鳴らし続ける音 (`Audio.Voice`)
 
@@ -43,7 +43,7 @@ void Sounds()
 
 - 音量、速さ、左右は、呼ぶたびに変えられる。エンジンの回転数に `pitch` を合わせるような音に使う。`pitch` を 0 にすると、その場で止まって待つ。
 - 同じ `key` で違う音を渡すと、前の音が小さくなり、新しい音が始まる。曲の切り替えは、渡す音を変えるだけでよい。
-- `loop: true` で繰り返す。書かなければ、終わりまで鳴って止まる。
+- `loop: true` で繰り返す。書かなければ、終わりまで鳴って止まる。まだ鳴っているかは `Audio.VoicePlaying("bgm")` で尋ねられる。
 
 全部の音量は `Audio.MasterVolume` で変える。
 
@@ -52,7 +52,7 @@ void Sounds()
 ファイルが無くても、試しに音を付けられる。`Sfx.Blip` は高さが動く「ピッ」、`Sfx.Noise` は「ザッ」である。
 
 ```csharp statements
-if (Input.KeyPressed(Key.C)) _ = Audio.Play(Sfx.Blip(880, 1320, 0.08f, 0.4f));
+if (Input.KeyPressed(Key.C)) Audio.Play(Sfx.Blip(880, 1320, 0.08f, 0.4f));
 ```
 
 自分の式で作るときは `Sfx.Synth` に渡す。`t` は始めからの秒、`u` は全体のどこかを 0 から 1 で表し、-1 から 1 の値を返す。

@@ -16,9 +16,9 @@ class Child : IGame
         var world = Phys2d.World("main", new WorldOptions2d { });
         Phys2d.Begin(world);
         var ball = Phys2d.Body(world, "ball", new BodyOptions2d { Type = Phys2dBodyType.Dynamic, Position = new Vec2(0, 5) });
-        _ = Phys2d.Shape(ball, "s", new CircleShape2d { Radius = 1 }, new ShapeOptions { });
+        Phys2d.Shape(ball, "s", new CircleShape2d { Radius = 1 }, new ShapeOptions { });
         if (frames == 1 && Phys2d.BodyState(ball).Position.Y != 5) Console.WriteLine($"FAIL the child's ball begins at {Phys2d.BodyState(ball).Position.Y}");
-        _ = Phys2d.Step(world, dt);
+        Phys2d.Step(world, dt);
         if (App.Quitting()) Console.WriteLine("the child ends");
     }
 }

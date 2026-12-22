@@ -140,7 +140,7 @@ class Tonton22 : IGame
         Control(blue, blueBody, red, redBody);
         Referee();
         if (scene is Fight && TappedPlace() is { } place) Tap(ring, place);
-        _ = Phys3d.Step(world, step.TickDt());
+        Phys3d.Step(world, step.TickDt());
 
         ringPose = Renderer3d.PoseMat(Phys3d.BodyState(ring));
         red.Follow(Phys3d.BodyState(redBody));
@@ -191,8 +191,8 @@ class Tonton22 : IGame
         scene = result;
         shake = 1;
         // The crowd
-        _ = Audio.Play(Sfx.Noise(0.7f, 0.28f, 0xbeef));
-        _ = Audio.Play(Sfx.Blip(520, 780, 0.22f, 0.22f));
+        Audio.Play(Sfx.Noise(0.7f, 0.28f, 0xbeef));
+        Audio.Play(Sfx.Blip(520, 780, 0.22f, 0.22f));
         if (auto)
         {
             var index = result.Winner is { } w ? w.Index : -1;
@@ -214,7 +214,7 @@ class Tonton22 : IGame
     // The wooden clappers that open a bout
     static void Clap(float pitch)
     {
-        _ = Audio.Play(Sfx.Blip(2400, 2100, 0.05f, 0.35f), pitch: pitch);
+        Audio.Play(Sfx.Blip(2400, 2100, 0.05f, 0.35f), pitch: pitch);
     }
 
     // True while the wrestlers touch. The moment they meet is heard and felt.
@@ -224,8 +224,8 @@ class Tonton22 : IGame
         var isTouching = way.X * way.X + way.Z * way.Z < Wrestler.TouchDistance * Wrestler.TouchDistance;
         if (isTouching && !fight.IsTouching)
         {
-            _ = Audio.Play(Sfx.Noise(0.12f, 0.45f));
-            _ = Audio.Play(Sfx.Blip(90, 55, 0.07f, 0.3f));
+            Audio.Play(Sfx.Noise(0.12f, 0.45f));
+            Audio.Play(Sfx.Blip(90, 55, 0.07f, 0.3f));
             shake = Math.Max(shake, 0.6f);
         }
         return isTouching;
@@ -269,8 +269,8 @@ class Tonton22 : IGame
     void Tap(BodyRef3d ring, Vec3 place)
     {
         lastTap = ticks;
-        _ = Audio.Play(Sfx.Blip(150, 45, 0.09f, 0.5f));
-        _ = Audio.Play(Sfx.Noise(0.05f, 0.18f));
+        Audio.Play(Sfx.Blip(150, 45, 0.09f, 0.5f));
+        Audio.Play(Sfx.Noise(0.05f, 0.18f));
         Phys3d.AddImpulseAt(ring, new Vec3(0, -TapImpulse, 0), place);
         mark = place;
         markTicks = MarkTicks;

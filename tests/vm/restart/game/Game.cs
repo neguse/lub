@@ -47,15 +47,15 @@ class Game : IGame
         var flat = Phys2d.World("main", new WorldOptions2d { });
         Phys2d.Begin(flat);
         var disc = Phys2d.Body(flat, "ball", new BodyOptions2d { Type = Phys2dBodyType.Dynamic, Position = new Vec2(0, 5) });
-        _ = Phys2d.Shape(disc, "s", new CircleShape2d { Radius = 1 }, new ShapeOptions { });
+        Phys2d.Shape(disc, "s", new CircleShape2d { Radius = 1 }, new ShapeOptions { });
         var deep = Phys3d.World("main", new WorldOptions3d { });
         Phys3d.Begin(deep);
         var ball = Phys3d.Body(deep, "ball", new BodyOptions3d { Type = Phys3dBodyType.Dynamic, Position = new Vec3(0, 5, 0) });
-        _ = Phys3d.Shape(ball, "s", new SphereShape3d { Radius = 1 }, new ShapeOptions { });
+        Phys3d.Shape(ball, "s", new SphereShape3d { Radius = 1 }, new ShapeOptions { });
         if (frames == 1 && Phys2d.BodyState(disc).Position.Y != 5) Fail($"the disc begins at {Phys2d.BodyState(disc).Position.Y}");
         if (frames == 1 && Phys3d.BodyState(ball).Position.Y != 5) Fail($"the ball begins at {Phys3d.BodyState(ball).Position.Y}");
-        _ = Phys2d.Step(flat, dt);
-        _ = Phys3d.Step(deep, dt);
+        Phys2d.Step(flat, dt);
+        Phys3d.Step(deep, dt);
     }
 
     // The second frame asks for another start of the child, which its third step gives

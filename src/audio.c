@@ -392,78 +392,83 @@ static bool voice_matches(AudioState *st, Declared *d) {
          v->spawn_gen == d->voice_gen;
 }
 
-bool audio_play(AudioState *st, int id, float volume, float pitch, float pan) {
-  audio_ensure_device(st);
-  Snd *snd = snd_lookup(st, id);
-  if (!snd)
-    return false;
-  return voice_spawn(st, snd, false, volume, pitch, pan, NULL, NULL);
+bool audio_snd_alive(AudioState *st, int id) {
+  return snd_lookup(st, id) != NULL;
 }
 
-bool audio_voice(AudioState *st, const char *key, int id, bool loop,
-                 float volume, float pitch, float pan) {
+void audio_play(AudioState *st, int id, float volume, float pitch, float pan) {
   audio_ensure_device(st);
-  if (!key || !key[0])
-    return false;
   Snd *snd = snd_lookup(st, id);
-  if (!snd)
-    return false;
+  if (snd)
+    voice_spawn(st, snd, false, volume, pitch, pan, NULL, NULL);
+}
 
-  Declared *entry = NULL;
-  Declared *free_entry = NULL;
+static Declared *declared_find(AudioState *st, const char *key) {
   for (int i = 0; i < AUDIO_MAX_VOICES; i++) {
     Declared *d = &st->declared[i];
-    if (!d->in_use) {
-      if (!free_entry)
-        free_entry = d;
-      continue;
-    }
-    if (strcmp(d->key, key) == 0) {
-      entry = d;
-      break;
-    }
+    if (d->in_use && strcmp(d->key, key) == 0)
+      return d;
   }
+  return NULL;
+}
 
+static Declared *declared_free(AudioState *st) {
+  for (int i = 0; i < AUDIO_MAX_VOICES; i++)
+    if (!st->declared[i].in_use)
+      return &st->declared[i];
+  return NULL;
+}
+
+void audio_voice(AudioState *st, const char *key, int id, bool loop,
+                 float volume, float pitch, float pan) {
+  audio_ensure_device(st);
+  Snd *snd = snd_lookup(st, id);
+  if (!snd)
+    return;
+
+  Declared *entry = declared_find(st, key);
   if (entry) {
     entry->declared_frame = st->frame;
+    // A voice that came to the end of its samples does not start again until
+    // the key goes away.
+    if (!voice_matches(st, entry))
+      entry->ended = true;
     if (entry->ended)
-      return true; // Already ended naturally. Do not fire again until the key
-                   // goes away
-    if (!voice_matches(st, entry)) {
-      entry->ended =
-          true; // Ended at the end of the sample (non-loop declared voice)
-      return true;
-    }
+      return;
     Voice *v = &st->voices[entry->voice_idx];
     if (entry->snd_id == id && v->loop == loop) {
       SDL_SetAtomicU32(&v->t_vol, f2b(volume));
       SDL_SetAtomicU32(&v->t_pitch, f2b(pitch));
       SDL_SetAtomicU32(&v->t_pan, f2b(pan));
-      return true;
+      return;
     }
     // snd (or loop) changed: fade out the old voice and replace it
     SDL_CompareAndSwapAtomicInt(&v->state, V_PLAYING, V_STOPPING);
     entry->snd_id = id;
-    return voice_spawn(st, snd, loop, volume, pitch, pan, &entry->voice_idx,
-                       &entry->voice_gen);
+    voice_spawn(st, snd, loop, volume, pitch, pan, &entry->voice_idx,
+                &entry->voice_gen);
+    return;
   }
 
-  if (!free_entry)
-    return false;
+  entry = declared_free(st);
   int vidx = 0;
   uint32_t vgen = 0;
-  if (!voice_spawn(st, snd, loop, volume, pitch, pan, &vidx, &vgen))
-    return false;
-  memset(free_entry, 0, sizeof(*free_entry));
+  if (!entry || !voice_spawn(st, snd, loop, volume, pitch, pan, &vidx, &vgen))
+    return;
+  memset(entry, 0, sizeof(*entry));
   // The caller (lub_audio_voice) has already checked that the length is less
   // than AUDIO_KEY_MAX.
-  memcpy(free_entry->key, key, strlen(key) + 1);
-  free_entry->in_use = true;
-  free_entry->snd_id = id;
-  free_entry->voice_idx = vidx;
-  free_entry->voice_gen = vgen;
-  free_entry->declared_frame = st->frame;
-  return true;
+  memcpy(entry->key, key, strlen(key) + 1);
+  entry->in_use = true;
+  entry->snd_id = id;
+  entry->voice_idx = vidx;
+  entry->voice_gen = vgen;
+  entry->declared_frame = st->frame;
+}
+
+bool audio_voice_playing(AudioState *st, const char *key) {
+  Declared *entry = declared_find(st, key);
+  return entry && !entry->ended && voice_matches(st, entry);
 }
 
 void audio_master_volume(AudioState *st, float volume) {

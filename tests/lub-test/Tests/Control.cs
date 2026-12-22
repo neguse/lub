@@ -463,10 +463,10 @@ public static class Control
                     foreach (var name in names)
                     {
                         var body = Phys2d.Body(world, name, new BodyOptions2d { Type = Phys2dBodyType.Dynamic });
-                        _ = Phys2d.Shape(body, "s", new CircleShape2d { Radius = 1 }, new ShapeOptions { });
+                        Phys2d.Shape(body, "s", new CircleShape2d { Radius = 1 }, new ShapeOptions { });
                     }
-                    var step = Phys2d.Step(world, 0.02f, filter: (one, other) => Touches());
-                    Console.WriteLine($"stepped {step.Steps}");
+                    Phys2d.Step(world, 0.02f, filter: (one, other) => Touches());
+                    Console.WriteLine($"stepped {Phys2d.StepInfo(world).Steps}");
                 }
 
                 static bool Touches()

@@ -168,7 +168,7 @@ class TestLubxGameHelpers : IGame
         frame++;
 
         var rt = Assets.RenderTarget("game_helpers_rt", 64, 32, GfxPixelFormat.Rgba8);
-        if (frame == 1) _ = Gfx.RequestRead("game_helpers_rb", rt, 1);
+        if (frame == 1) Gfx.RequestRead("game_helpers_rb", rt, 1);
         if (Gfx.TakeRead("game_helpers_rb") is { } read)
         {
             sizeRead = true;

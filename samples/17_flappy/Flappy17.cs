@@ -68,7 +68,7 @@ class Flappy17 : IGame
         if (flap)
         {
             velocityY = FlapSpeed;
-            _ = Audio.Play(Sfx.Blip(300, 700, 0.09f, 0.4f));
+            Audio.Play(Sfx.Blip(300, 700, 0.09f, 0.4f));
         }
         velocityY -= Gravity * dt;
         playerY += velocityY * dt;
@@ -79,18 +79,18 @@ class Flappy17 : IGame
             pipeX = PipeStart;
             gapY = Math.Sin(time * 1.7f) * 1.5f;
             score++;
-            _ = Audio.Play(Sfx.Blip(660, 990, 0.12f, 0.35f));
+            Audio.Play(Sfx.Blip(660, 990, 0.12f, 0.35f));
         }
 
         var atPipe = Math.Abs(pipeX) < 1;
         var outsideGap = playerY > gapY + HalfGap || playerY < gapY - HalfGap;
         dead = Math.Abs(playerY) > Ceiling || (atPipe && outsideGap);
-        if (dead) _ = Audio.Play(Sfx.Noise(0.3f, 0.5f));
+        if (dead) Audio.Play(Sfx.Noise(0.3f, 0.5f));
 
         // The faster the cube moves, the louder and higher the wind. A voice sounds for as long as it is declared
         // in every frame, and fades out by itself after that.
         var wind = Math.Min(1, Math.Abs(velocityY) * 0.25f);
-        _ = Audio.Voice("wind", Sfx.Noise(0.3f, 0.5f), volume: 0.05f * wind, pitch: 0.5f + wind, loop: true);
+        Audio.Voice("wind", Sfx.Noise(0.3f, 0.5f), volume: 0.05f * wind, pitch: 0.5f + wind, loop: true);
     }
 
     void Restart()

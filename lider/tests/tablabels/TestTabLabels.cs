@@ -60,7 +60,7 @@ class TestTabLabels : IGame
 
     void Read(TitleView panel, int? idOrNull)
     {
-        if (idOrNull is { } id) _ = Gfx.RequestRead("test_tablabels_rb", panel.Texture ?? throw new Exception("no texture"), id);
+        if (idOrNull is { } id) Gfx.RequestRead("test_tablabels_rb", panel.Texture ?? throw new Exception("no texture"), id);
         if (Gfx.TakeRead("test_tablabels_rb") is not { } read)
             return;
         var density = read.Width / panel.PxW;

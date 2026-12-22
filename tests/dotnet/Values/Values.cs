@@ -125,7 +125,9 @@ class Values : IGame
         Line(Audio.KeepSound("saw", 1) == null ? "no sound yet" : "a sound");
         var saw = Audio.UseSound("saw", samples, 1, 48000, 1);
         Line(Audio.KeepSound("saw", 1) == saw ? "kept" : "another sound");
-        Line($"{Audio.Play(saw, volume: 0.1f, pan: -1)} {Audio.Voice("hum", saw, loop: true)} {Audio.Info().Sounds}");
+        Audio.Play(saw, volume: 0.1f, pan: -1);
+        Audio.Voice("hum", saw, loop: true);
+        Line($"{Audio.VoicePlaying("hum")} {Audio.VoicePlaying("ding")} {Audio.Info().Sounds}");
         if (Io.LoadBytes("sounds/test_audio_decode.wav").Data is { } file && Audio.Decode(file) is { } decoded)
         {
             Line($"{decoded.Channels} {decoded.Rate} {decoded.Samples.Count}");
@@ -182,7 +184,8 @@ class Values : IGame
         {
             Line("-- pictures");
             Line($"{Gfx.Size().Width} {Gfx.Size().Height} {target.Id != extra.Id} {Gfx.KeepTexture("picture", 1) == picture} {Gfx.KeepTexture("picture", 2) == null}");
-            Line($"{Gfx.RequestRead("target", target, 41)} {Gfx.RequestRead("extra", extra, 42)}");
+            Gfx.RequestRead("target", target, 41);
+            Gfx.RequestRead("extra", extra, 42);
         }
         if (Gfx.TakeRead("target") is { } read) Line($"{read.Id} {read.Width} {read.Height} {read.Format} {Bytes(read.Pixels.ToList().Take(4))}");
         if (Gfx.TakeRead("extra") is { } other)
@@ -229,32 +232,36 @@ class Values : IGame
         var world = Phys2d.World("flat", new WorldOptions2d { Gravity = new Vec2(0, -10), HitEventThreshold = 0.1f });
         Phys2d.Begin(world);
         var ground = Phys2d.Body(world, "ground", new BodyOptions2d { });
-        _ = Phys2d.Shape(ground, "floor", new BoxShape2d { HalfSize = new Vec2(10, 1), Center = new Vec2(0, -1) }, new ShapeOptions { Tag = "stone", MaterialId = 3 });
-        var fence = Phys2d.Chain(ground, "fence", [new Vec2(20, 0), new Vec2(15, 0), new Vec2(12, 1), new Vec2(12, 4), new Vec2(12, 6)],
+        Phys2d.Shape(ground, "floor", new BoxShape2d { HalfSize = new Vec2(10, 1), Center = new Vec2(0, -1) }, new ShapeOptions { Tag = "stone", MaterialId = 3 });
+        Phys2d.Chain(ground, "fence", [new Vec2(20, 0), new Vec2(15, 0), new Vec2(12, 1), new Vec2(12, 4), new Vec2(12, 6)],
             new ChainOptions2d { Tag = "wire", Materials = [new SurfaceMaterial(0.1f, 0, 1), new SurfaceMaterial(0.2f, 0, 2), new SurfaceMaterial(0.3f, 0, 3), new SurfaceMaterial(0.4f, 0, 4), new SurfaceMaterial(0.5f, 0, 5)] });
         var ball = Phys2d.Body(world, "ball", new BodyOptions2d { Type = Phys2dBodyType.Dynamic, Position = new Vec2(0, 0.6f), Velocity = new Vec2(1, -5) });
-        var round = Phys2d.Shape(ball, "round", new CircleShape2d { Radius = 0.5f },
+        Phys2d.Shape(ball, "round", new CircleShape2d { Radius = 0.5f },
             new ShapeOptions { Tag = "rubber", MaterialName = "gum", MaterialId = 9, ContactEvents = true, HitEvents = true, PreSolve = true, Filter = new CollisionFilter(2, CollisionFilter.All) });
         var crate = Phys2d.Body(world, "crate", new BodyOptions2d { Type = Phys2dBodyType.Dynamic, Position = new Vec2(5, 3) });
-        _ = Phys2d.Shape(crate, "hull", new PolygonShape2d([new Vec2(-0.5f, -0.5f), new Vec2(0.5f, -0.5f), new Vec2(0, 0.5f)], 0), new ShapeOptions { });
-        _ = Phys2d.Shape(crate, "pill", new CapsuleShape2d(new Vec2(0, 0), new Vec2(0, 1), 0.2f), new ShapeOptions { });
-        var hinge = Phys2d.Joint(world, "hinge", new JointOptions2d
+        Phys2d.Shape(crate, "hull", new PolygonShape2d([new Vec2(-0.5f, -0.5f), new Vec2(0.5f, -0.5f), new Vec2(0, 0.5f)], 0), new ShapeOptions { });
+        Phys2d.Shape(crate, "pill", new CapsuleShape2d(new Vec2(0, 0), new Vec2(0, 1), 0.2f), new ShapeOptions { });
+        Phys2d.Joint(world, "hinge", new JointOptions2d
         {
             BodyA = ground, BodyB = crate, AnchorA = new Vec2(5, 4), AnchorB = new Vec2(0, 1),
             Kind = new RevoluteJoint2d { Limit = new JointLimit(-1, 1), Motor = new JointMotor(2, 50) },
         });
-        var step = Phys2d.Step(world, 0.05f, filter: (a, b) => Meets(a, b), preSolve: contact => Touches(contact.PointCount), friction: (a, b) => Rubs(a, b), restitution: (a, b) => 0.5f);
-        Line($"{step}");
+        Line($"{Phys2d.StepInfo(world)}");
+        Phys2d.Step(world, 0.05f, filter: (a, b) => Meets(a, b), preSolve: contact => Touches(contact.PointCount), friction: (a, b) => Rubs(a, b), restitution: (a, b) => 0.5f);
+        Line($"{Phys2d.StepInfo(world)}");
         Line($"{met.OrderBy(name => name).Join("; ")} {touches > 0} {rubbed.OrderBy(name => name).Join("; ")}");
         foreach (var hit in Phys2d.Contacts(world, Phys2dEventKind.Hit)) Line($"hit {FlatName(hit.A)} {FlatName(hit.B)} {hit.Normal} {hit.ApproachSpeed}");
         Line($"{Phys2d.BodyState(ball)}");
         Line($"{Phys2d.Mass(ball)} {Phys2d.WorldPoint(ball, new Vec2(1, 0))}");
-        Line($"{Phys2d.ShapeInfo(round)}");
-        Line(Phys2d.ChainSegments(fence).Select(segment => FlatName(segment)).Join(" "));
+        if (Phys2d.FindShape(ball, "round") is { } round) Line($"{Phys2d.ShapeInfo(round)}");
+        if (Phys2d.FindChain(ground, "fence") is { } fence) Line(Phys2d.ChainSegments(fence).Select(segment => FlatName(segment)).Join(" "));
         Line(Phys2d.BodyJoints(crate).Select(joint => $"{joint}").Join(" "));
-        var held = Phys2d.JointInfo(hinge);
-        Line($"{held.View} {held.Angle ?? -99} {held.Speed ?? -99} {held.Length ?? -99}");
-        Line($"{(Phys2d.FindBody(world, "ball") == ball ? "found" : "lost")} {(Phys2d.FindShape(ball, "none") == null ? "none" : "one")} {(Phys2d.FindJoint(world, "hinge") == hinge ? "found" : "lost")}");
+        if (Phys2d.FindJoint(world, "hinge") is { } hinge)
+        {
+            var held = Phys2d.JointInfo(hinge);
+            Line($"{held.View} {held.Angle ?? -99} {held.Speed ?? -99} {held.Length ?? -99}");
+        }
+        Line($"{(Phys2d.FindBody(world, "ball") == ball ? "found" : "lost")} {(Phys2d.FindShape(ball, "none") == null ? "none" : "one")} {(Phys2d.FindChain(ball, "fence") == null ? "none" : "one")} {(Phys2d.FindJoint(world, "none") == null ? "none" : "one")}");
         if (Phys2d.Raycast(world, new Vec2(-5, 5), new Vec2(0, -10), CollisionFilter.Default) is { } ray) Line($"{ray}");
         Line(Phys2d.Raycast(world, new Vec2(-5, 5), new Vec2(0, 10), CollisionFilter.Default) == null ? "the sky" : "a shape");
         Line(Phys2d.RaycastAll(world, new Vec2(5, 9), new Vec2(0, -20), CollisionFilter.Default).Select(hit => FlatName(hit.Shape)).OrderBy(name => name).Join(" "));
@@ -274,38 +281,41 @@ class Values : IGame
         var world = Phys3d.World("solid", new WorldOptions3d { HitEventThreshold = 0.1f });
         Phys3d.Begin(world);
         var ground = Phys3d.Body(world, "ground", new BodyOptions3d { });
-        _ = Phys3d.Shape(ground, "land", new MeshShape3d
+        Phys3d.Shape(ground, "land", new MeshShape3d
         {
             Positions = [new Vec3(-5, 0, -5), new Vec3(-5, 0, 5), new Vec3(5, 0, 5), new Vec3(5, 0, -5)], Indices = [0, 1, 2, 0, 2, 3],
             Materials = [new SurfaceMaterial(0.5f, 0, 21), new SurfaceMaterial(0.5f, 0, 22)], MaterialIndices = [0, 1],
         }, new ShapeOptions { Tag = "land" });
         List<float> heights = [];
         for (var i = 0; i < 16; i++) heights.Add(i % 3 * 0.1f);
-        _ = Phys3d.Shape(ground, "hills", new HeightFieldShape3d { Heights = heights, XCount = 4, ZCount = 4, Scale = new Vec3(1, 1, 1) }, new ShapeOptions { Tag = "hills" });
+        Phys3d.Shape(ground, "hills", new HeightFieldShape3d { Heights = heights, XCount = 4, ZCount = 4, Scale = new Vec3(1, 1, 1) }, new ShapeOptions { Tag = "hills" });
         var ball = Phys3d.Body(world, "ball", new BodyOptions3d { Type = Phys3dBodyType.Dynamic, Position = new Vec3(-2, 0.6f, -3), Velocity = new Vec3(0, -5, 0) });
-        var round = Phys3d.Shape(ball, "round", new SphereShape3d { Radius = 0.5f }, new ShapeOptions { Tag = "rubber", ContactEvents = true, HitEvents = true });
-        _ = Phys3d.Shape(ground, "pad", new BoxShape3d { HalfSize = new Vec3(1, 1, 1), Center = new Vec3(8, -1, 0) }, new ShapeOptions { });
+        Phys3d.Shape(ball, "round", new SphereShape3d { Radius = 0.5f }, new ShapeOptions { Tag = "rubber", ContactEvents = true, HitEvents = true });
+        Phys3d.Shape(ground, "pad", new BoxShape3d { HalfSize = new Vec3(1, 1, 1), Center = new Vec3(8, -1, 0) }, new ShapeOptions { });
         var cube = Phys3d.Body(world, "cube", new BodyOptions3d { Type = Phys3dBodyType.Dynamic, Position = new Vec3(8, 0.6f, 0), Velocity = new Vec3(0, -5, 0) });
-        _ = Phys3d.Shape(cube, "box", new BoxShape3d { HalfSize = new Vec3(0.5f, 0.5f, 0.5f) }, new ShapeOptions { PreSolve = true });
+        Phys3d.Shape(cube, "box", new BoxShape3d { HalfSize = new Vec3(0.5f, 0.5f, 0.5f) }, new ShapeOptions { PreSolve = true });
         var tool = Phys3d.Body(world, "tool", new BodyOptions3d { Type = Phys3dBodyType.Dynamic, Position = new Vec3(0, 6, 0), Rotation = new Quat(0, 0, 0, 1) });
-        _ = Phys3d.Shape(tool, "handle", new CylinderShape3d { Height = 2, Radius = 0.2f, Sides = 8 }, new ShapeOptions { });
-        _ = Phys3d.Shape(tool, "tip", new HullShape3d { Points = [new Vec3(0, 1, 0), new Vec3(1, 1, 0), new Vec3(0, 2, 0), new Vec3(0, 1, 1)] }, new ShapeOptions { });
+        Phys3d.Shape(tool, "handle", new CylinderShape3d { Height = 2, Radius = 0.2f, Sides = 8 }, new ShapeOptions { });
+        Phys3d.Shape(tool, "tip", new HullShape3d { Points = [new Vec3(0, 1, 0), new Vec3(1, 1, 0), new Vec3(0, 2, 0), new Vec3(0, 1, 1)] }, new ShapeOptions { });
         var shelf = Phys3d.Body(world, "shelf", new BodyOptions3d { Position = new Vec3(0, 12, 0) });
-        _ = Phys3d.Shape(shelf, "parts", new CompoundShape3d([
+        Phys3d.Shape(shelf, "parts", new CompoundShape3d([
             new CompoundPart3d(new BoxShape3d { HalfSize = new Vec3(1, 0.1f, 1) }, new SurfaceMaterial(0.5f, 0, 31)),
             new CompoundPart3d(new CapsuleShape3d(new Vec3(2, 0, 0), new Vec3(3, 0, 0), 0.3f), new SurfaceMaterial(0.5f, 0, 32)),
         ]), new ShapeOptions { Tag = "shelf" });
-        var arm = Phys3d.Joint(world, "arm", new JointOptions3d { BodyA = shelf, BodyB = tool, AnchorA = new Vec3(0, -5, 0), AnchorB = new Vec3(0, 1, 0), Kind = new SphericalJoint3d { ConeLimit = 0.5f, TwistLimit = new JointLimit(-1, 1) } });
+        Phys3d.Joint(world, "arm", new JointOptions3d { BodyA = shelf, BodyB = tool, AnchorA = new Vec3(0, -5, 0), AnchorB = new Vec3(0, 1, 0), Kind = new SphericalJoint3d { ConeLimit = 0.5f, TwistLimit = new JointLimit(-1, 1) } });
         touches = 0;
-        var step = Phys3d.Step(world, 0.05f, filter: (a, b) => a.Body != b.Body, preSolve: contact => Touches(contact.PointCount),
+        Phys3d.Step(world, 0.05f, filter: (a, b) => a.Body != b.Body, preSolve: contact => Touches(contact.PointCount),
             friction: (a, b) => Math.Max(a.Value, b.Value), restitution: (a, b) => 0.5f);
-        Line($"{step} {touches > 0}");
+        Line($"{Phys3d.StepInfo(world)} {touches > 0}");
         foreach (var hit in Phys3d.Contacts(world, Phys3dEventKind.Hit)) Line($"hit {SolidName(hit.A)} {SolidName(hit.B)} {hit.Normal} {hit.ApproachSpeed}");
         Line($"{Phys3d.BodyState(ball)}");
         Line($"{Phys3d.Mass(ball)}");
-        Line($"{Phys3d.ShapeInfo(round)}");
-        var held = Phys3d.JointInfo(arm);
-        Line($"{held.View} {held.Angle ?? -99} {held.Length ?? -99} {(held.MotorTorqueVector is { } torque ? $"{torque}" : "none")}");
+        if (Phys3d.FindShape(ball, "round") is { } round) Line($"{Phys3d.ShapeInfo(round)}");
+        if (Phys3d.FindJoint(world, "arm") is { } arm)
+        {
+            var held = Phys3d.JointInfo(arm);
+            Line($"{held.View} {held.Angle ?? -99} {held.Length ?? -99} {(held.MotorTorqueVector is { } torque ? $"{torque}" : "none")}");
+        }
         if (Phys3d.Raycast(world, new Vec3(-4, 5, 4), new Vec3(0, -10, 0), CollisionFilter.Default) is { } ray) Line($"{ray}");
         Line(Phys3d.RaycastAll(world, new Vec3(2.5f, 20, 0), new Vec3(0, -30, 0), CollisionFilter.Default).Select(hit => $"{SolidName(hit.Shape)} {hit.MaterialId} {hit.Child}").OrderBy(name => name).Join("; "));
         if (Phys3d.ShapeCast(world, new SphereShape3d { Radius = 0.25f, Center = new Vec3(-4, 5, 4) }, new Vec3(0, -10, 0), CollisionFilter.Default) is { } cast) Line($"{SolidName(cast.Shape)} {cast.Fraction}");
