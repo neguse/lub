@@ -16,8 +16,9 @@ typedef struct Project Project;
 // What a compiler has to know. It is good until the next question.
 typedef struct ProjectChange {
   // The sources that say something else than when they were given last, and
-  // those that are gone. The path of one is absolute, or for a file that lub
-  // carries cs-lib/... and tcs-system/...
+  // those that are gone. The path of one is from the directory of the .csproj,
+  // and cs-lib/... or tcs-system/... for one of the libraries, wherever those
+  // are
   const SourceText *files;
   int32_t count;
   // What is wrong with the .csproj. The sources stay as they were then
@@ -39,9 +40,12 @@ bool project_may_have_changed(Project *project);
 // has nothing yet.
 ProjectChange project_change(Project *project, bool all);
 
-// What an editor has for the source with this absolute path, which stands in
-// front of what the disk has. NULL: the disk counts again.
+// What an editor has for the source with this path, which stands in front of
+// what the disk has. NULL: the disk counts again.
 void project_edit(Project *project, const char *path, const char *text);
 
 // The sources as they were given last. One without a text is gone.
 const SourceText *project_sources(const Project *project, int32_t *count);
+// Where the source with this number is on the disk. NULL for one that lub
+// carries.
+const char *project_file(const Project *project, int32_t number);

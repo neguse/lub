@@ -44,3 +44,25 @@ void path_dirname(const char *path, char *out, size_t outsz) {
     SDL_snprintf(out, outsz, ".");
   }
 }
+
+void path_relative(const char *dir, const char *path, char *out, size_t outsz) {
+  // What both begin with, up to the end of a name
+  size_t same = 0;
+  for (size_t i = 0;; i++) {
+    bool dir_ends = !dir[i] || dir[i] == '/',
+         path_ends = !path[i] || path[i] == '/';
+    if (dir_ends && path_ends)
+      same = i;
+    if (!dir[i] || dir[i] != path[i])
+      break;
+  }
+  SDL_strlcpy(out, "", outsz);
+  if (same == 0 && dir[0] != '/') {
+    SDL_strlcpy(out, path, outsz);
+    return;
+  }
+  for (const char *c = dir + same; *c; c++)
+    if (*c == '/' && c[1])
+      SDL_strlcat(out, "../", outsz);
+  SDL_strlcat(out, path[same] == '/' ? path + same + 1 : path + same, outsz);
+}
