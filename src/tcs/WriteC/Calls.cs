@@ -18,7 +18,7 @@ class Calls
     List<HashSet<TypeId>> changed = [];
     HashSet<int> reached = [];
 
-    static readonly TypeId Every = Il.Types.None;
+    static readonly TypeId Every = new TypeId(0);
 
     public static Calls Of(Module module)
     {
