@@ -310,9 +310,10 @@ typedef struct TcsWalk {
 bool tcs_walk(TcsHeap *heap, TcsWalk *walk, int32_t depth, int32_t items);
 void tcs_walk_end(TcsWalk *walk);
 // The path of a place in `holder`, behind what `into` holds. It ends with a NUL
-// that `size` does not count.
+// that `size` does not count. A value and its first part lie at the same
+// offset: `type` says which one is meant, NULL the innermost one.
 void tcs_write_path(const TcsWalk *walk, int32_t holder, size_t offset,
-                    TcsBytes *into);
+                    const TcsType *type, TcsBytes *into);
 // The value as TcsNode.text has it, in the same way.
 void tcs_write_value(const TcsType *type, const char *at, TcsBytes *into);
 

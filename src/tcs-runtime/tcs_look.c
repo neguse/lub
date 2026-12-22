@@ -1016,10 +1016,11 @@ void tcs_walk_end(TcsWalk *walk) {
   *walk = (TcsWalk){0};
 }
 
-// The names down to what lies `offset` bytes into a value.
+// The names down to what lies `offset` bytes into a value, or to the `until`
+// that lies there.
 static void put_inner(TcsBytes *into, const TcsType *type, const char *at,
-                      size_t offset, bool is_object) {
-  for (;;) {
+                      size_t offset, bool is_object, const TcsType *until) {
+  while (is_object || type != until) {
     const TcsMember *member = NULL;
     if (type->kind == TCS_VALUE || is_object) {
       for (int32_t i = 0; i < type->member_count; i++)
@@ -1047,24 +1048,24 @@ static void put_inner(TcsBytes *into, const TcsType *type, const char *at,
 }
 
 void tcs_write_path(const TcsWalk *walk, int32_t holder, size_t offset,
-                    TcsBytes *into) {
+                    const TcsType *type, TcsBytes *into) {
   if (holder < 0) {
     const TcsStatic *one = &walk->heap->program->statics[-1 - holder];
     put_z(into, one->name);
-    put_inner(into, one->type, walk->heap->statics + one->offset, offset,
-              false);
+    put_inner(into, one->type, walk->heap->statics + one->offset, offset, false,
+              type);
     return;
   }
   const TcsFound *found = &walk->found[holder];
-  const TcsType *type = found->block->of.type;
+  const TcsType *own = found->block->of.type;
   char *at = (char *)(found->block + 1);
-  if (type->kind != TCS_LIST) {
-    tcs_write_path(walk, found->holder, found->offset, into);
-    put_inner(into, type, at, offset, type->kind == TCS_CLASS);
+  if (own->kind != TCS_LIST) {
+    tcs_write_path(walk, found->holder, found->offset, NULL, into);
+    put_inner(into, own, at, offset, own->kind == TCS_CLASS, type);
     return;
   }
   const TcsList *list = (const TcsList *)(const void *)at;
-  int32_t item = (int32_t)(offset / type->of->size);
+  int32_t item = (int32_t)(offset / own->of->size);
   // A list of a container is not seen: its items are those of the container.
   const TcsFound *owner = found;
   Container container = NONE;
@@ -1078,11 +1079,11 @@ void tcs_write_path(const TcsWalk *walk, int32_t holder, size_t offset,
     owner = &walk->found[owner->holder];
     container = HASH_SET;
   }
-  tcs_write_path(walk, owner->holder, owner->offset, into);
+  tcs_write_path(walk, owner->holder, owner->offset, NULL, into);
   put_key(into, walk->heap, container, (char *)(owner->block + 1), item);
-  put_inner(into, type->of,
-            (const char *)list->items + (size_t)item * type->of->size,
-            offset % type->of->size, false);
+  put_inner(into, own->of,
+            (const char *)list->items + (size_t)item * own->of->size,
+            offset % own->of->size, false, type);
 }
 
 bool tcs_objects(TcsHeap *heap, int32_t depth, int32_t items, TcsTakeNode take,
@@ -1098,7 +1099,7 @@ bool tcs_objects(TcsHeap *heap, int32_t depth, int32_t items, TcsTakeNode take,
     if (type->kind != TCS_CLASS || container_of(type) != NONE)
       continue;
     path.size = 0;
-    tcs_write_path(&walk, found->holder, found->offset, &path);
+    tcs_write_path(&walk, found->holder, found->offset, NULL, &path);
     TcsNode node = {.path = text_of(&path),
                     .name = "",
                     .text = "",

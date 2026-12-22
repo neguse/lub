@@ -2414,54 +2414,88 @@ static void write_function(Writer *w, int32_t number, Instruction *it) {
 
 // ---- All functions
 
-// The initial value of a static must not read one that has none yet, in
-// whatever it calls either.
-static void check_statics(Reader *reader) {
-  Module *module = reader->module;
-  int32_t count = module->program.static_count;
-  bool *has_value = take(reader, (size_t)count, sizeof(bool));
-  size_t nodes =
-      (size_t)module->routine_count + (size_t)module->program.type_count;
-  bool *is_seen = take(reader, nodes, sizeof(bool));
-  int32_t *open = NULL, open_space = 0, open_count = 0;
-  for (int32_t i = 0; i < count; i++) {
-    int32_t number = module->static_order[i];
-    open = grown(reader, open, &open_space, 1, sizeof(int32_t));
-    open[open_count++] = module->initials[number].function;
-    while (open_count > 0) {
-      int32_t at = open[--open_count];
-      if (at < 0 && !has_value[-1 - at])
-        bad(reader, "%s reads %s, which has no value yet",
-            module->program.statics[number].name,
-            module->program.statics[-1 - at].name);
-      if (at < 0 || is_seen[at])
-        continue;
-      is_seen[at] = true;
-      if (at < module->routine_count) {
-        const Routine *routine = &module->routines[at];
-        open =
-            grown(reader, open, &open_space,
-                  (int64_t)open_count + routine->link_count, sizeof(int32_t));
-        for (int32_t k = 0; k < routine->link_count; k++)
-          open[open_count++] = module->links[routine->link + k];
-        continue;
-      }
-      int32_t interface = at - module->routine_count;
-      for (int32_t type = 0; type < module->program.type_count; type++)
-        for (int32_t k = 0; k < module->shapes[type].implementation_count;
-             k++) {
-          const Implementation *one = &module->shapes[type].implementations[k];
-          if (one->interface != interface)
-            continue;
-          open =
-              grown(reader, open, &open_space,
-                    (int64_t)open_count + one->function_count, sizeof(int32_t));
-          for (int32_t m = 0; m < one->function_count; m++)
-            open[open_count++] = one->functions[m];
-        }
+// Follows what a function calls to the statics that are read there.
+typedef struct Follower {
+  Reader *reader;
+  bool *has_value; // of the statics
+  bool *is_seen;   // of the functions, and behind them of the types
+  int32_t *open;
+  int32_t open_space;
+} Follower;
+
+// An initial value reads only what is data, never changes and has its value
+// already. So it is the same whenever it is made, and a reload can make it
+// while the objects are not whole.
+static void follow_initial(Follower *f, int32_t function, const char *what) {
+  Reader *reader = f->reader;
+  const Module *module = reader->module;
+  int32_t open_count = 1;
+  f->open = grown(reader, f->open, &f->open_space, 1, sizeof(int32_t));
+  f->open[0] = function;
+  while (open_count > 0) {
+    int32_t at = f->open[--open_count];
+    if (at < 0) {
+      const TcsStatic *read = &module->program.statics[-1 - at];
+      if (!read->is_readonly || !module->is_data[read->type - module->types])
+        bad(reader, "the initial value of %s reads %s, which can change", what,
+            read->name);
+      if (!f->has_value[-1 - at])
+        bad(reader, "the initial value of %s reads %s, which has none yet",
+            what, read->name);
+      continue;
     }
-    has_value[number] = true;
+    if (f->is_seen[at])
+      continue;
+    f->is_seen[at] = true;
+    if (at < module->routine_count) {
+      const Routine *routine = &module->routines[at];
+      f->open =
+          grown(reader, f->open, &f->open_space,
+                (int64_t)open_count + routine->link_count, sizeof(int32_t));
+      for (int32_t k = 0; k < routine->link_count; k++)
+        f->open[open_count++] = module->links[routine->link + k];
+      continue;
+    }
+    int32_t interface = at - module->routine_count;
+    for (int32_t type = 0; type < module->program.type_count; type++)
+      for (int32_t k = 0; k < module->shapes[type].implementation_count; k++) {
+        const Implementation *one = &module->shapes[type].implementations[k];
+        if (one->interface != interface)
+          continue;
+        f->open =
+            grown(reader, f->open, &f->open_space,
+                  (int64_t)open_count + one->function_count, sizeof(int32_t));
+        for (int32_t m = 0; m < one->function_count; m++)
+          f->open[open_count++] = one->functions[m];
+      }
   }
+}
+
+static void check_initials(Reader *reader) {
+  const Module *module = reader->module;
+  const TcsProgram *program = &module->program;
+  size_t nodes = (size_t)module->routine_count + (size_t)program->type_count;
+  Follower f = {.reader = reader,
+                .has_value =
+                    take(reader, (size_t)program->static_count, sizeof(bool)),
+                .is_seen = take(reader, nodes, sizeof(bool))};
+  // The value behind the `=` of a part may be asked for before the statics have
+  // theirs.
+  for (int32_t i = 0; i < program->type_count; i++)
+    for (int32_t k = 0;
+         module->shapes[i].defaults && k < module->types[i].member_count; k++)
+      if (module->shapes[i].defaults[k] >= 0)
+        follow_initial(&f, module->shapes[i].defaults[k],
+                       module->types[i].members[k].name);
+  for (int32_t i = 0; i < program->static_count; i++) {
+    int32_t number = module->static_order[i];
+    follow_initial(&f, module->initials[number].function,
+                   program->statics[number].name);
+    f.has_value[number] = true;
+  }
+  for (int32_t i = 0; i < program->type_count; i++)
+    if (module->types[i].kind == TCS_CLASS)
+      follow_initial(&f, module->shapes[i].maker, module->types[i].name);
 }
 
 static void set_methods(Reader *reader, CodeSet *set) {
@@ -2528,7 +2562,7 @@ void write_code(Reader *reader, CodeSet *set, bool joins) {
   int32_t count = module->routine_count;
   for (int32_t i = 0; i < count; i++)
     lay_out(reader, &module->routines[i]);
-  check_statics(reader);
+  check_initials(reader);
   set->functions = take(reader, (size_t)count, sizeof(Function));
   for (int32_t i = 0; i < count; i++) {
     const Routine *routine = &module->routines[i];

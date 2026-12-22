@@ -808,6 +808,8 @@ static void free_contents(TcsHeap *heap) {
 }
 
 void tcs_heap_replace(TcsHeap *heap, TcsHeap *from) {
+  if (from->runner && from->program->detach)
+    from->program->detach(from);
   free_contents(heap);
   heap->room = from->room;
   heap->room_end = from->room_end;
@@ -835,6 +837,7 @@ void tcs_heap_replace(TcsHeap *heap, TcsHeap *from) {
   heap->memory.old_bytes = from->memory.old_bytes;
   heap->memory.old_blocks = from->memory.old_blocks;
   heap->started = from->started;
+  heap->has_stopped = false;
   heap->forms = from->forms;
   heap->fingerprint = from->fingerprint;
   free(from->pending);

@@ -889,6 +889,11 @@ void vm_callers(TcsHeap *heap, TcsStop *stop) {
 
 // ---- What the VM has for one heap
 
+void vm_run_program(Vm *vm, const TcsProgram *program) {
+  vm->module = (const Module *)(const void *)program;
+  vm->set = &vm->module->plain;
+}
+
 bool vm_attach(TcsHeap *heap) {
   Vm *vm = calloc(1, sizeof *vm);
   if (!vm)
@@ -899,8 +904,7 @@ bool vm_attach(TcsHeap *heap) {
     return false;
   }
   vm->heap = heap;
-  vm->module = (const Module *)(const void *)heap->program;
-  vm->set = &vm->module->plain;
+  vm_run_program(vm, heap->program);
   vm->stack_end = vm->limit = vm->stack + STACK;
   vm->top = vm->stack;
   for (int i = 0; i < 2; i++) {
@@ -915,6 +919,7 @@ void vm_detach(TcsHeap *heap) {
   Vm *vm = vm_of(heap);
   if (!vm)
     return;
+  free(vm->notes);
   free(vm->callers);
   free(vm->stack);
   free(vm);

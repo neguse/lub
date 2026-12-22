@@ -3,6 +3,7 @@
 //   vm_read.c   the bytes of a module -> tables, with every number checked
 //   vm_code.c   the instructions of a function -> checked, and turned into Code
 //   vm_run.c    runs Code
+//   vm_move.c   moves the state of a program under another one
 #ifndef VM_H
 #define VM_H
 
@@ -175,6 +176,7 @@ typedef struct Module {
   int32_t file_count;
   TcsType *types;
   Shape *shapes;
+  bool *is_data;     // of the types: nothing in it is an object or a list
   Initial *initials; // of the statics
   int32_t *static_order;
   Routine *routines;
@@ -191,10 +193,11 @@ typedef struct Module {
 } Module;
 
 // ---- Reading. A Reader that comes to something that can not be says so and
-// jumps back to tcs_vm_load.
+// jumps back to where the reading began.
 
 typedef struct Reader {
   const uint8_t *at, *end;
+  Arena *arena, *scratch; // what is taken, and what is only there while reading
   Module *module;
   jmp_buf *back;
   char *why; // the text goes here
@@ -222,7 +225,14 @@ int32_t read_below(Reader *reader, int32_t below, const char *what);
 // The number of things that follow, each of at least one byte.
 int32_t read_count(Reader *reader);
 const char *read_string(Reader *reader, int32_t *count);
+// What stands in front of everything that Packer writes.
+void read_mark(Reader *reader, const char *what);
 void read_bytes(Reader *reader, void *into, size_t count);
+
+// Whether a function that a table names for `what` takes one value of the type
+// `parameter`, or nothing when that is -1, and gives a `result`.
+void function_like(Reader *reader, const Module *module, int32_t number,
+                   const char *what, int32_t parameter, int32_t result);
 
 // An instruction of the contract as it was read. `v` holds its numbers in their
 // order, up to a list, which stands in `list`.
@@ -312,6 +322,7 @@ typedef struct Vm {
   Code leave[2]; // what the outermost function of a call from C returns to
   TcsCaller *callers;
   int32_t caller_space;
+  char *notes; // of tcs_vm_notes
 } Vm;
 
 // What `attention` asks for.
@@ -321,6 +332,8 @@ static inline Vm *vm_of(TcsHeap *heap) { return heap->runner; }
 
 void set_op(Code *code, Operation op);
 
+// Runs the functions of `program` from the next call on.
+void vm_run_program(Vm *vm, const TcsProgram *program);
 bool vm_attach(TcsHeap *heap);
 void vm_detach(TcsHeap *heap);
 void vm_start(TcsHeap *heap);
