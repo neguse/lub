@@ -112,6 +112,8 @@ class Search
     public int Selected = 0;
     public List<SearchItem> Results = [];
     Dictionary<string, ScannedFile> scanned = [];
+    // The same files in the order they were read, for Find
+    List<ScannedFile> files = [];
     // The tab that had focus before the search, and the tab opened temporarily by selection
     Document? origin = null;
     Document? opened = null;
@@ -180,11 +182,11 @@ class Search
         return name;
     }
 
-    // Declarations of a name (Member of Type.Member also matches). Called every frame, so no string is created per declaration
+    // Declarations of a name (Member of Type.Member also matches). Called every frame, so it allocates nothing
     public SearchItem? Find(string name)
     {
         var n = name.ByteCount();
-        foreach (var (_, file) in scanned.Pairs())
+        foreach (var file in files)
             foreach (var item in file.Items)
             {
                 if (item.Text == name)
@@ -287,10 +289,19 @@ class Search
         Finish(w);
     }
 
+    ScannedFile FileAt(string path)
+    {
+        if (scanned.GetOrNull(path) is { } known)
+            return known;
+        var file = new ScannedFile { };
+        scanned[path] = file;
+        files.Add(file);
+        return file;
+    }
+
     bool Scan(Workspace w, string path)
     {
-        var file = scanned.GetOrNull(path) ?? new ScannedFile { };
-        scanned[path] = file;
+        var file = FileAt(path);
         List<string> lines = [];
         if (w.Docs.GetOrNull(path) is { } doc)
         {
