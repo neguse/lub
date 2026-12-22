@@ -247,7 +247,8 @@ class Folder
         return x * By;
     }
     // The second lambda keeps the folder, and reads it only where nothing leads to.
-    public string All(List<int> xs) => $"{xs.Sum(x => One(x))} {calls} {xs.Sum(x => true ? x : By)}";
+    public string All(List<int> xs) => $"{xs.Sum(x => One(x))} {calls} {xs.Sum(x => true ? x : By)} {AllAsLongAs(xs, xs.Count)}";
+    static int AllAsLongAs(List<int> xs, int count) => xs.Sum(x => count == count ? x : 0);
     // Nobody calls it, and yet others call a Func that is like its lambda.
     public int Uncalled(List<int> xs) => xs.Sum(x => x + By) + xs.Sum(x => x * 2);
 }

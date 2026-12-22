@@ -52,8 +52,8 @@ static class CText
 
     public static string Compared(Relation relation, NumberKind number, string left, string right)
     {
-        // C compilers warn about this one.
-        if (!IsReal(number) && left == right) return relation == Relation.Equal || relation == Relation.LessOrEqual || relation == Relation.GreaterOrEqual ? "true" : "false";
+        // C compilers warn about this one, and about a variable that nothing reads.
+        if (!IsReal(number) && left == right) return $"((void){left}, {(relation == Relation.Equal || relation == Relation.LessOrEqual || relation == Relation.GreaterOrEqual ? "true" : "false")})";
         if (IsReal(number) && relation == Relation.LessOrEqual) return $"TCS_AT_MOST({left}, {right})";
         if (IsReal(number) && relation == Relation.GreaterOrEqual) return $"TCS_AT_LEAST({left}, {right})";
         return $"{left} {Sign(relation)} {right}";
