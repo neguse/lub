@@ -140,9 +140,9 @@ sealed partial class Author
         return types.Int;
     }
 
-    // Whether all its cases can be cases, and no type is one twice.
+    // Whether all its cases can be cases, and no type is one twice: List<string?> is no other type than List<string>.
     bool HasOtherCases(Type type) => type.Kind != Kind.Union
-        || types.CasesOf(type).All(one => one.Kind is not (Kind.Maybe or Kind.Interface)) && types.CasesOf(type).Distinct().Count() == type.Declared!.Cases.Count;
+        || types.CasesOf(type).All(one => one.Kind is not (Kind.Maybe or Kind.Interface)) && types.CasesOf(type).DistinctBy(one => one.ToString().Replace("?", "")).Count() == type.Declared!.Cases.Count;
 
     string PartName(Declared owner, Type type, int number)
     {
