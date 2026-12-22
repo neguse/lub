@@ -1,6 +1,7 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
+using TinySystem;
 
 /// GPU に送った mesh。`Renderer3d.Draw` で描く。
 /// 形は `Mesh.SdfMesh`、`Io.LoadGltf`、`Sdf.ToMesh`、`Shapes3d` で作り、`Rebuild` で入れる。

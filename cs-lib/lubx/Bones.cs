@@ -1,6 +1,7 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
+using TinySystem;
 
 /// 骨のある mesh を動かす行列。
 /// どの骨をどう動かすかはゲームが決め、ここでは `Mesh3d` と `Renderer3d` が読む並びにする。

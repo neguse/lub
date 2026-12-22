@@ -1,5 +1,6 @@
-using System;
 namespace TinySystem;
+
+using System;
 
 // sinf / cosf: the C# of sincosf.c (derived from CORE-MATH, MIT.
 // The copyright notice and license text are at the top of sincosf.c)

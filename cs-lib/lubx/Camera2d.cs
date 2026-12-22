@@ -1,6 +1,6 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
 
 /// 2D の world と画面の、位置を直し合う。
 /// world は y が上、単位はゲームが決める。

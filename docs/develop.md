@@ -151,7 +151,7 @@ scripts/gen-api.sh --check   # 生成物が engine の宣言に追いついて�
 
 テストは `tests/` の下に目的別に分かれている。
 
-- `tests/cs/` — エンジン API の挙動テスト (C# で書き、`lub` と .NET の両方で動かして終了コードで判定)
+- `tests/cs/` — エンジン API の挙動テスト (TinyC# で書き、`lub` の VM、.NET、`tcs c` の C で動かして終了コードで判定)
 - `tests/golden/` — 描画テスト (`tests/cs/` の一部) の正解画像
 - `tests/c/` — C 内部モジュールの単体テスト (CMake の `lub_*_smoke` ターゲット)
 - `tests/vm/` — ホットリロード・プロジェクト監視・拡張など player 周りの結合テスト
@@ -161,6 +161,7 @@ scripts/gen-api.sh --check   # 生成物が engine の宣言に追いついて�
 - `tests/lub-test/` — テストを走らせるランナー
 
 `tests/cs/` のテストは `<Entry>.cs` と 1 行の `<Entry>.csproj` で書き、判定には `tests/cs/Check.cs`、一覧は `tests/cs/tests.json` に置く。
+テストへの指示は `--` の後に置く語で渡し、`tests/cs/Words.cs` で読む。
 
 テストは全部、ランナー (`tests/lub-test`) から走らせる。
 ランナーは、どのテストを、どの OS の、どの backend で走らせるかの宣言 (`tests/lub-test/Tests/`) を 1 か所に持ち、並列、timeout、絞り込み、分割、画面なしでの起動を受け持つ。

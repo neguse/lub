@@ -1,6 +1,6 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
 
 /// 1 秒に何 frame 進んでいるかを覚えておく。
 /// 毎 frame `Tick` を呼ぶ。

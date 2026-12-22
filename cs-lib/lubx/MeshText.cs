@@ -1,6 +1,7 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
+using TinySystem;
 
 /// 文字の輪郭を mesh にして描く。
 /// いくら大きくしても縁がなめらかなので、題名のような大きい文字に使う。小さい文字は `Text` のほうが速い。

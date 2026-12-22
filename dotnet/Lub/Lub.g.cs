@@ -2,10 +2,11 @@
 // The functions of the engine on .NET. A value made of numbers goes across as it is; everything else is written into a struct of
 // LubNative, which lies in memory like the one of the same name in include/lub/lub_api.h.
 #nullable enable
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 
 namespace Lub {
+    using System.Runtime.CompilerServices;
+    using System.Runtime.InteropServices;
+    using TinySystem;
     static unsafe partial class App {
         public static partial void Config(ConfigOptions options) {
             using var call = LubCall.Begin();
@@ -1345,6 +1346,9 @@ namespace Lub {
 }
 namespace Lubx {
     using Lub;
+    using System.Runtime.CompilerServices;
+    using System.Runtime.InteropServices;
+    using TinySystem;
     static unsafe partial class Vorbis {
         public static partial DecodedAudio? Decode(ByteSource file) {
             using var call = LubCall.Begin();
@@ -1358,6 +1362,9 @@ namespace Lubx {
 }
 
 namespace Lub {
+    using System.Runtime.CompilerServices;
+    using System.Runtime.InteropServices;
+    using TinySystem;
     static unsafe partial class LubNative
     {
     internal struct LubConfigOptions {
