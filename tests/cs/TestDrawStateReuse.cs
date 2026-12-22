@@ -78,18 +78,16 @@ class TestDrawStateReuse : IGame
         frames++;
         Check.That(frames < 300, "test_draw_state_reuse: readback never became ready");
 
-        var vsFile = Io.LoadText("data/test_draw_state_reuse.vs.slang");
-        var vsOrNull = vsFile.Text;
-        var fsFile = Io.LoadText("data/test_draw_state_reuse.fs.slang");
-        var fsOrNull = fsFile.Text;
-        var vs2File = Io.LoadText("data/test_draw_state_reuse_other.vs.slang");
-        var fs2File = Io.LoadText("data/test_draw_state_reuse_other.fs.slang");
-        var fs3File = Io.LoadText("data/test_draw_state_reuse_tex.fs.slang");
-        if (vsOrNull is not { } vs || fsOrNull is not { } fs || vs2File.Text is not { } vs2 || fs2File.Text is not { } fs2 || fs3File.Text is not { } fs3)
+        var vsOrNull = Io.LoadText("data/test_draw_state_reuse.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_draw_state_reuse.fs.slang").Text;
+        var vs2OrNull = Io.LoadText("data/test_draw_state_reuse_other.vs.slang").Text;
+        var fs2OrNull = Io.LoadText("data/test_draw_state_reuse_other.fs.slang").Text;
+        var fs3OrNull = Io.LoadText("data/test_draw_state_reuse_tex.fs.slang").Text;
+        if (vsOrNull is not { } vs || fsOrNull is not { } fs || vs2OrNull is not { } vs2 || fs2OrNull is not { } fs2 || fs3OrNull is not { } fs3)
             return;
-        var sh = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
-        var other = Gfx.UseShader("other", vs2, fs2, vs2File.Version ^ fs2File.Version);
-        var one = Gfx.UseShader("one", vs2, fs3, vs2File.Version ^ fs3File.Version);
+        var sh = Gfx.UseShader("sh", vs, fs);
+        var other = Gfx.UseShader("other", vs2, fs2);
+        var one = Gfx.UseShader("one", vs2, fs3);
         var opts = new DrawOptions { Depth = false, Cull = GfxCull.None };
         var otherOpts = new DrawOptions { Depth = false, Cull = GfxCull.None };
         var oneOpts = new DrawOptions { Depth = false, Cull = GfxCull.None };

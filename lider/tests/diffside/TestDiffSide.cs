@@ -70,7 +70,7 @@ class TestDiffSide : IGame
         if (frames == 64)
         {
             Test.Check(!lider.DiffBeside() && !panel.OldShown, "code:diff-side did not hide the board");
-            Test.Check(Lider.DiffOf(window) == null && window.Children.Count == 0, "the hidden board is still a child of the window");
+            Test.Check(CodePanels.OldOf(window) == null && window.Children.Count == 0, "the hidden board is still a child of the window");
             Test.Check(Math.Abs(lider.BoardAngle() - boardBefore) < oldSpan * 0.01f, $"the inspector moved: {lider.BoardAngle()}, want {boardBefore}");
             lider.Run("code:diff-side");
         }
@@ -78,13 +78,13 @@ class TestDiffSide : IGame
         {
             Test.Check(lider.DiffBeside() && panel.OldShown, "code:diff-side did not bring the board back");
             // The board is a child of the code window, is not in the screen's order, and sits in front of and to the left of its parent
-            var board = Lider.DiffOf(window) ?? throw new Exception("the code window has no board beside it");
+            var board = CodePanels.OldOf(window) ?? throw new Exception("the code window has no board beside it");
             Test.Check(board.Parent == window && board.Content is Diff, "the board is not a child of the code window");
             Test.Check(w.ScreenOf(window) is { } screen && !screen.Windows.Contains(board), "the board is in the order of the screen");
             Test.Check(LiderTest.PositionOf(board).X < -window.UnscaledSize().X * window.Scale * 0.5f && LiderTest.PositionOf(board).Z < 0,
                 "the board is not at the front left of its parent");
             Ed.SaveFile(doc);
-            _ = doc.Reloaded();
+            _ = doc.Reloaded(new DeclarationReader { });
         }
         if (frames == 68)
         {

@@ -46,7 +46,7 @@ class CraneGame23 : IGame
 
     public void Frame(float dt)
     {
-        scene.MakeModels();
+        if (App.JustLoaded()) scene.MakeModels();
         var (width, height) = Gfx.Size();
         var layout = new PanelLayout(width, height);
         ReadInput(layout);
@@ -84,13 +84,13 @@ class CraneGame23 : IGame
         var mouse = Input.MousePos();
         var click = Input.MousePressed() && !Ui.WantCaptureMouse();
         if (Input.KeyPressed(Key.F2)) settings.Open = !settings.Open;
-        if (Input.KeyPressed(Key.Tab) || click && PanelLayout.Inside(layout.View(), mouse)) sideView = !sideView;
-        if (click && PanelLayout.Inside(layout.Demo(), mouse)) demo.Toggle(stage == Stage.Idle);
+        if (Input.KeyPressed(Key.Tab) || click && layout.View().Contains(mouse)) sideView = !sideView;
+        if (click && layout.Demo().Contains(mouse)) demo.Toggle(stage == Stage.Idle);
 
         if (!Input.MouseDown()) grabbed = null;
         held = false;
         if (Lit() is not { } button) return;
-        var over = PanelLayout.Inside(layout.Move(button), mouse);
+        var over = layout.Move(button).Contains(mouse);
         if (click && over) grabbed = button;
         held = Input.KeyDown(Key.Space) || grabbed == button && over;
         if (Input.KeyPressed(Key.Space) || click && grabbed == button)

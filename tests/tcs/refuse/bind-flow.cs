@@ -46,6 +46,33 @@ static class Tools
     }
     static int K(Some some) => some is int a && some is string b ? 1 : a; //! a
     static int L(List<int> all, int? a) => all.Sum(one => a is { } b ? b : b); //! b
+    static int M(int? a, bool isOpen)
+    {
+        if (a is { } b || isOpen)
+        {
+            b = b + 1; //! b
+            return b;
+        }
+        return 3;
+    }
+    static int N(int? a, bool isOpen)
+    {
+        if (a is { } b || isOpen)
+        {
+            b += 1; //! b has no value here
+            return b;
+        }
+        return 3;
+    }
+    static int O(int? a, bool isOpen)
+    {
+        if (a is { } b || isOpen)
+        {
+            b--; //! b has no value here
+            return b;
+        }
+        return 3;
+    }
 }
 //---- what is certain, and what is only possible
 static class Tools

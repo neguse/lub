@@ -10,9 +10,10 @@ API は 2 つの層に分かれている。
 | すること | Lubx API のクラス |
 | --- | --- |
 | 2D の絵 | `SpriteBatch`、`Atlas`、`Camera2d` |
+| 描いた絵を加工する | `Fill` ([描画](05-graphics.md)) |
 | 文字 | `Text` (決まった大きさ)、`MeshText` (大きな題名) |
 | 3D の絵 | `Renderer3d`、`Mesh3d`、`Camera3d` |
-| 3D の形を作る | `Shapes3d` (立方体、球、円柱)、`Sdf` (球や箱の足し引き)、`Bones` (骨で動かす) |
+| 3D の形を作る | `Shapes` (箱、球、円柱、四角形を集める)、`Sdf` (球や箱の足し引き)、`Bones` (骨で動かす) |
 | ファイルを使えるものにする | `Assets` |
 | 効果音を式から作る | `Sfx` |
 | 決まった間隔で進める | `FixedStep` |
@@ -31,30 +32,23 @@ using Lubx;
 class Game : IGame
 {
     SpriteBatch batch = new SpriteBatch { Key = "screen", LogicalW = 320, LogicalH = 180 };
-    Atlas? sheet = null;
-    Text? font = null;
+    Atlas sheet = new Atlas { Key = "sheet", Path = "data/sheet.png" };
+    Text font = new Text { Key = "font", Path = "data/font.ttf", Px = 16 };
     float angle = 0;
 
-    public void Init()
-    {
-        sheet = Atlas.FromPng("sheet", "data/sheet.png");
-    }
+    public void Init() { }
 
     public void Frame(float dt)
     {
         angle += dt;
-        // 文字は、フォントのファイルが読めてから作る
-        if (font == null && Io.LoadBytes("data/font.ttf").Data != null) font = Text.Make("font", "data/font.ttf", 16);
-        if (sheet is not { } pictures || font is not { } letters) return;
-
         batch.Begin();
         batch.Rect(8, 8, 120, 32, new Color(0.2f, 0.2f, 0.3f));
         batch.Disc(280, 90, 12, new Color(1, 0.8f, 0.2f));
         // 画像の左上の 16 × 16 を、(40, 80) に置く
-        batch.Quad(pictures, new Rect(0, 0, 16, 16), 40, 80, 16, 16);
+        batch.Quad(sheet, new Rect(0, 0, 16, 16), 40, 80, 16, 16);
         // となりの 16 × 16 を、(160, 90) を中心に回す
-        batch.Sprite(pictures, new Rect(16, 0, 16, 16), 160, 90, 32, 32, angle);
-        letters.Draw(batch, "SCORE 100", 16, 28);
+        batch.Sprite(sheet, new Rect(16, 0, 16, 16), 160, 90, 32, 32, angle);
+        font.Draw(batch, "SCORE 100", 16, 28);
 
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.1f, 0.1f, 0.15f) });
         batch.Flush();
@@ -62,6 +56,8 @@ class Game : IGame
     }
 }
 ```
+
+`Atlas` と `Text` は、書いたファイルを自分で読む。読めるまでは何も描かず、ファイルを書き換えると新しい絵や文字になる。読めたかは `Ready()` でわかる。ファイルが無ければ、パスと理由がログに 1 度だけ出る。
 
 `SpriteBatch` は `Begin` から `Flush` までに置いたものを、画像ごとにまとめて描く。だから、違う画像を置いた順に重ねるには、重ねる層ごとに `Begin` から `Flush` までを分ける。同じ画像の中では、置いた順に重なる。
 
@@ -77,7 +73,7 @@ void DrawLayers(SpriteBatch batch, Atlas background, Atlas characters)
 }
 ```
 
-ドット絵をぼかさずに大きくするには、`Atlas.FromPng` に `new TextureOptions { Filter = GfxFilter.Nearest }` を渡す。
+ドット絵をぼかさずに大きくするには、`Atlas` に `Options = new TextureOptions { Filter = GfxFilter.Nearest }` と書く。画素を自分で作る画像は、`Path` を書かずに `SetPixels` で渡す。
 
 ## 3D (`Renderer3d`)
 
@@ -99,22 +95,21 @@ class Game : IGame
     public void Frame(float dt)
     {
         time += dt;
-        if (ball.Data == null || App.Reloaded())
+        if (App.JustLoaded())
         {
-            floor.Rebuild(Shapes3d.Cube());
-            ball.Rebuild(Shapes3d.Sphere(16, 24));
+            floor.SetParts([Shapes.Box(Vec3.Zero, new Vec3(5, 0.1f, 5), new Color(0.5f, 0.6f, 0.5f))]);
+            ball.SetParts([Shapes.Sphere(Vec3.Zero, 1, new Color(0.9f, 0.4f, 0.3f))]);
         }
 
         renderer.Begin(new Camera { Eye = new Vec3(0, 4, -8), Target = new Vec3(0, 1, 0) });
-        renderer.Draw(floor, Mat4.Scale(new Vec3(5, 0.1f, 5)), new Draw3dOptions { Tint = new Color(0.5f, 0.6f, 0.5f) });
-        renderer.Draw(ball, Mat4.Translate(new Vec3(0, 1 + Math.Abs(Math.Sin(time * 3)) * 2, 0)),
-            new Draw3dOptions { Tint = new Color(0.9f, 0.4f, 0.3f) });
+        renderer.Draw(floor, Mat4.Identity);
+        renderer.Draw(ball, Mat4.Translate(new Vec3(0, 1 + Math.Abs(Math.Sin(time * 3)) * 2, 0)));
         renderer.End();
     }
 }
 ```
 
-- 形は、`Shapes3d` と `Sdf` で作るか、glTF のファイルから読む ([ファイルとアセット](09-io.md))。`Rebuild` は GPU に送り直すので、形が変わったときだけ呼ぶ。
+- 形は `Mesh3d` に入れる。`Shapes` の部品は `SetParts`、`Sdf` の形は `SetSdf`、glTF のファイルから読んだ mesh は `SetData` ([ファイルとアセット](09-io.md))。`SetParts` と `SetSdf` は、前と同じ形なら何もしない。だから、`App.JustLoaded()` のフレームに全部の形を入れておくと、コードを直したとき、変わった形だけが作り直される。
 - 光は `renderer.Light`、影の届く範囲は `renderer.Shadow`、霧は `renderer.Fog`、輪郭線は `renderer.Outline` で変える。
 - 透ける物には、`Tint` の透明度と一緒に `Blend = Blends.Alpha` を渡す。
 - `End` の後に 2D を重ねるときは、`Load = GfxLoadAction.Load` で pass を始める。
@@ -127,11 +122,8 @@ class Game : IGame
 // ファイルが読めるまでは null で、いつものシェーダで描かれる
 ShaderRef? Stripes()
 {
-    var vertex = Io.LoadText("data/stripes.vs.slang");
-    var fragment = Io.LoadText("data/stripes.fs.slang");
-    if (vertex.Text is not { } vs || fragment.Text is not { } fs) return null;
-    return Gfx.UseShader("stripes", $"{Renderer3d.ShaderUniforms}{vs}", $"{Renderer3d.ShaderUniforms}{fs}",
-        vertex.Version * 31 + fragment.Version);
+    if (Io.LoadText("data/stripes.vs.slang").Text is not { } vs || Io.LoadText("data/stripes.fs.slang").Text is not { } fs) return null;
+    return Gfx.UseShader("stripes", $"{Renderer3d.ShaderUniforms}{vs}", $"{Renderer3d.ShaderUniforms}{fs}");
 }
 
 void DrawStriped(Renderer3d renderer, Mesh3d mesh) =>

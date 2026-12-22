@@ -63,25 +63,21 @@ class Scene
     Mesh3d ball = new Mesh3d { Key = "cg_rod_sphere" };
     Mesh3d headMesh = new Mesh3d { Key = "cg_head" };
     Mesh3d cube = new Mesh3d { Key = "cg_cube" };
-    bool made = false;
 
-    // The models are made once, and again when the code of a running game has changed.
     public void MakeModels()
     {
-        if (made && !App.Reloaded()) return;
-        foreach (var (kind, mesh) in bearMeshes.Pairs()) mesh.Rebuild(Sdf.ToMesh(Bears.Model(kind), 56));
-        cylinder.Rebuild(Shapes3d.Cylinder(32));
-        ball.Rebuild(Shapes3d.Sphere(16, 32));
-        headMesh.Rebuild(Sdf.ToMesh(HeadModel(), 56));
-        cube.Rebuild(Shapes3d.Cube());
-        made = true;
+        foreach (var (kind, mesh) in bearMeshes.Pairs()) mesh.SetSdf(Bears.Model(kind), 56);
+        cylinder.SetParts([Shapes.Cylinder(Vec3.Zero, 1, 1, Color.White, 32)]);
+        ball.SetParts([Shapes.Sphere(Vec3.Zero, 1, Color.White, 16, 32)]);
+        headMesh.SetSdf(HeadModel(), 56);
+        cube.SetParts([Shapes.Box(Vec3.Zero, Vec3.One, Color.White)]);
     }
 
     // A dome on a ring.
     static SdfShape HeadModel()
     {
         var dome = Sdf.Sphere(0.105f)
-            .Intersect(Sdf.Box(0.11f, 0.055f, 0.11f).Move(0, 0.055f, 0))
+            .Intersect(Sdf.Box(new Vec3(0.11f, 0.055f, 0.11f)).Move(new Vec3(0, 0.055f, 0)))
             .Paint(Color.Hex(0xF2F2F4), 0.1f, 0.4f);
         var ring = Sdf.Torus(0.095f, 0.032f).Paint(Color.Hex(0xE0405A), 0.2f, 0.5f);
         return dome.Smin(ring, 0.015f);

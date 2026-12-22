@@ -15,31 +15,34 @@ static class Assignments
 {
     public static List<Statement> Read(BodyReader body, Place at, AssignSyntax syntax)
     {
-        var target = ReadTarget(body, syntax.Target);
+        var target = ReadTarget(body, syntax.Target, syntax.Operator != null);
+        // Also when nothing can be set there: the value may have something to say.
         var right = Expressions.Read(body, syntax.Value);
-        if (target is not { } known)
+        if (target is not { } known) return [];
+        return syntax.Operator is { } by ? Change(body, at, known, syntax.Target.At, by, right) : [Store(body, at, known, Conversions.To(body, right, TypeOf(known)))];
+    }
+
+    public static List<Statement> ReadStep(BodyReader body, Place at, StepSyntax syntax)
+    {
+        if (ReadTarget(body, syntax.Target, true) is not { } target) return [];
+        var type = TypeOf(target);
+        if (type != TypeTable.Unknown && Numbers.KindOf(type) == null)
         {
-            // An item of something wrong has said so. The value may still have something to say.
+            body.Wrong(at, body.Table().InMaybe(type) is { } inside ? Lookup.WhyMaybe(body, inside) : $"only a number counts up and down, not {body.A(type)}");
             return [];
         }
-        _ = body.Note(Operands.Of(syntax.Target.At, TypeOf(known), Writer.Broken));
-        if (known is LocalTarget local) body.Set = Flow.With(body.Set, local.Local);
-        if (syntax.Operator is not { } by) return [Store(body, at, known, Conversions.To(body, right, TypeOf(known)))];
-        if (IsStep(syntax.Value) && Numbers.KindOf(TypeOf(known)) == null && TypeOf(known) != TypeTable.Unknown)
-        {
-            body.Wrong(at, body.Table().InMaybe(TypeOf(known)) is { } inside ? Lookup.WhyMaybe(body, inside) : $"only a number counts up and down, not {body.A(TypeOf(known))}");
-            return [];
-        }
-        // The object and the numbers are evaluated once, and the old value is read before the right side.
+        return Change(body, at, target, syntax.Target.At, syntax.Operator, Operands.Known(at, Types.Int, 1));
+    }
+
+    // The object and the numbers are evaluated once, and the old value is read before the right side.
+    static List<Statement> Change(BodyReader body, Place at, Assignable target, Place targetAt, BinaryOperator by, Operand right)
+    {
         List<Statement> first = [];
-        var held = Hold(body, first, at, known);
-        var old = Operands.Of(syntax.Target.At, TypeOf(held), Load(body, at, held));
+        var held = Hold(body, first, at, target);
+        var old = Operands.Of(targetAt, TypeOf(held), Load(body, at, held));
         var result = Operators.Binary(body, at, by, old, right);
         return [.. first, Store(body, at, held, Back(body, at, by, result, right, TypeOf(held)))];
     }
-
-    // ++ has no 1 in the source: the place of its number is that of the sign, which is longer.
-    static bool IsStep(ExpressionSyntax value) => value.Form is NumberSyntax number && number.Text == "1" && value.At.End - value.At.Start == 2;
 
     // The result as the type of the target. As in C#, a byte takes the int that comes out when it would take the right side by itself.
     static Expression Back(BodyReader body, Place at, BinaryOperator by, Operand result, Operand right, TypeId type)
@@ -83,13 +86,18 @@ static class Assignments
         Item x => Indexing.Load(body, at, x),
     };
 
-    static Statement Store(BodyReader body, Place at, Assignable target, Expression value) => target switch
+    static Statement Store(BodyReader body, Place at, Assignable target, Expression value)
     {
-        LocalTarget x => Writer.Make(at, new StoreLocal(x.Local, value)),
-        StaticTarget x => Writer.Make(at, new StoreStatic(x.Static.Number, value)),
-        FieldTarget x => Writer.Make(at, new StoreField(x.Object, x.Field, value)),
-        Item x => Indexing.Store(body, at, x, value),
-    };
+        // From here on it has a value for certain.
+        if (target is LocalTarget local) body.Set = Flow.With(body.Set, local.Local);
+        return target switch
+        {
+            LocalTarget x => Writer.Make(at, new StoreLocal(x.Local, value)),
+            StaticTarget x => Writer.Make(at, new StoreStatic(x.Static.Number, value)),
+            FieldTarget x => Writer.Make(at, new StoreField(x.Object, x.Field, value)),
+            Item x => Indexing.Store(body, at, x, value),
+        };
+    }
 
     // ---- What the left side means
 
@@ -99,7 +107,16 @@ static class Assignments
         return null;
     }
 
-    static Assignable? ReadTarget(BodyReader body, ExpressionSyntax syntax)
+    // IsRead: its old value is needed as well.
+    static Assignable? ReadTarget(BodyReader body, ExpressionSyntax syntax, bool isRead)
+    {
+        if (FindTarget(body, syntax) is not { } target) return null;
+        _ = body.Note(Operands.Of(syntax.At, TypeOf(target), Writer.Broken));
+        if (isRead && target is LocalTarget local) body.AskValue(local.Local, syntax.At);
+        return target;
+    }
+
+    static Assignable? FindTarget(BodyReader body, ExpressionSyntax syntax)
     {
         switch (syntax.Form)
         {
@@ -143,7 +160,7 @@ static class Assignments
         if (body.Table().Of(type) is Tuple) return Wrong(body, at, "a part of a tuple never changes");
         if (name.Text == "Count" && body.Contents.ContainerOf(type) != ContainerKind.None) return Wrong(body, at, "Count is only read; Add and Remove change it");
         if (body.Table().Of(type) is not Declared declared || body.Contents.MemberOf(declared.Type, name.Text) is not { } member)
-            return Wrong(body, name.At, $"{body.Show(type)} has no {name.Text}");
+            return Wrong(body, name.At, $"{body.Show(type)} has no {name.Text}{Habits.Instead(name.Text)}");
         if (AccessOf(member) is { } access && !Lookup.CanSee(body, access, declared.Type)) return Wrong(body, name.At, Lookup.WhyHidden(body, name.Text, declared.Type));
         if (member is StaticMember && owner is Operand) return Wrong(body, name.At, $"{name.Text} belongs to the type; write {Words.Name(declared.Type)}.{name.Text}");
         if (member is FieldMember field && ValueOf(body, owner) is { } code) return new FieldTarget(code, field.Field, body.Table().Fill(field.Type, declared.Arguments));

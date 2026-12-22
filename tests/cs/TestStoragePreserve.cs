@@ -25,16 +25,13 @@ class TestStoragePreserve : IGame
         frames++;
         Check.That(frames < 300, "test_storage_preserve: readback never became ready");
 
-        var csFile = Io.LoadText("data/test_storage_preserve.cs.slang");
-        var csOrNull = csFile.Text;
-        var vsFile = Io.LoadText("data/test_storage_preserve.vs.slang");
-        var vsOrNull = vsFile.Text;
-        var fsFile = Io.LoadText("data/test_storage_preserve.fs.slang");
-        var fsOrNull = fsFile.Text;
+        var csOrNull = Io.LoadText("data/test_storage_preserve.cs.slang").Text;
+        var vsOrNull = Io.LoadText("data/test_storage_preserve.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_storage_preserve.fs.slang").Text;
         Check.That(csOrNull != null && vsOrNull != null && fsOrNull != null, "test_storage_preserve: shader source missing");
         if (csOrNull is not { } cs || vsOrNull is not { } vs || fsOrNull is not { } fs) return;
-        var shC = Gfx.UseComputeShader("cs", cs, csFile.Version);
-        var shR = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
+        var shC = Gfx.UseComputeShader("cs", cs);
+        var shR = Gfx.UseShader("sh", vs, fs);
         var acc = Gfx.UseBuffer("acc", zeros, 1);
         var img = Gfx.UseTextureEmpty("img", n, 1, GfxPixelFormat.Rgba32f,
             new TextureOptions { Target = true, Storage = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });

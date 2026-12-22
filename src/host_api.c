@@ -579,7 +579,7 @@ void game_host_set(App *app, const GameHost *host) { app->host = *host; }
 
 void game_host_begins(App *app) { app_begin(app); }
 
-void game_host_reloaded(App *app) { app->reloaded = true; }
+void game_host_reloaded(App *app) { app->just_loaded = true; }
 
 void lub_host_stopped(LubContext *ctx, const char *in, LubStr why) {
   App *app = lub_api_app(ctx);

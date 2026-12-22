@@ -54,14 +54,12 @@ class InspectTree
 {
     public const int ChunkSize = 100;
     public const int MaxColumns = 8;
-    // Key that weakly holds the scoped instance (Sys.InspectPin; TraceLog.Take also uses it to look up the lines for that instance)
+    // Key that weakly holds the scoped instance (Sys.InspectPin; InspectorPanel.TakeTrace also uses it to look up the lines for that instance)
     public const string ScopePin = "lider_scope";
 
     public List<InspectRow> Rows = [];
     Dictionary<string, bool> opened = [];
     ValueFlash flash = new ValueFlash { };
-    Workspace? work = null;
-    Search? search = null;
 
     // Scope: class (ScopeClass), instance (ScopeBase is its Path, ScopeId its Id), and a node below it (ScopePath). For everything, all are ""
     public string ScopeClass = "";
@@ -70,9 +68,6 @@ class InspectTree
     public string ScopePath = "";
     // Path of the root that the scoped class or node belongs to
     string scopeRoot = "";
-    // The root whose lines are being added
-    string root = "";
-    string rootPath = "";
 
     public bool IsOpen(string key)
     {
@@ -160,11 +155,9 @@ class InspectTree
     }
 
     // Rebuilds Rows by walking the open nodes from the roots of the values of game.
-    // With w and search, lists methods under classes and orders fields by declaration (otherwise in Sys.Inspect order)
-    public void Refresh(GameVersion game, Workspace? w = null, Search? s = null)
+    // With work and search, lists methods under classes and orders fields by declaration (otherwise in Sys.Inspect order)
+    public void Refresh(GameVersion game, Workspace? work = null, Search? search = null)
     {
-        work = w;
-        search = s;
         flash.Tick();
         Rows.Clear();
         // If the scoped instance is collected or no longer reachable, goes back to the class (does not move to another instance)
@@ -172,23 +165,21 @@ class InspectTree
             ScopeTo(game, 1);
         if (ScopePath != "")
         {
-            root = ScopeClass;
-            rootPath = scopeRoot;
+            var inside = new Walk { Game = game, Work = work, Search = search, Root = ScopeClass, RootPath = scopeRoot };
             // Under an instance, also lists the methods hit on that instance (TraceLog holds only that instance's lines)
             if (ScopePath == ScopeBase)
-                AddMembers(game, ScopeClass, ScopePath, 0, true);
+                AddMembers(inside, ScopeClass, ScopePath, 0, true);
             else
-                AddRange(game, ScopePath, 0, 1000, 0, ScopeClass);
+                AddRange(inside, ScopePath, 0, 1000, 0, ScopeClass);
             return;
         }
         foreach (var top in Roots(game))
         {
-            root = top.Name;
-            rootPath = top.Paths[0];
+            var walk = new Walk { Game = game, Work = work, Search = search, Root = top.Name, RootPath = top.Paths[0] };
             if (ScopeClass == "")
-                AddRoot(game, top);
-            else if (root == ScopeClass)
-                AddRootMembers(game, top, 0);
+                AddRoot(walk, top);
+            else if (top.Name == ScopeClass)
+                AddRootMembers(walk, top, 0);
         }
     }
 
@@ -207,32 +198,32 @@ class InspectTree
         return roots;
     }
 
-    void AddRoot(GameVersion game, InspectRoot top)
+    void AddRoot(Walk walk, InspectRoot top)
     {
-        var open = IsOpen(rootPath);
+        var open = IsOpen(walk.RootPath);
         Rows.Add(new InspectRow
         {
-            Root = root,
-            RootPath = rootPath,
-            Key = rootPath,
+            Root = walk.Root,
+            RootPath = walk.RootPath,
+            Key = walk.RootPath,
             Depth = 0,
-            Name = root,
-            Target = root,
+            Name = walk.Root,
+            Target = walk.Root,
             Openable = true,
             Open = open,
             Scopable = true,
         });
         if (open)
-            AddRootMembers(game, top, 1);
+            AddRootMembers(walk, top, 1);
     }
 
     // Lists the methods of a root once, and the fields of its object and its static ones
-    void AddRootMembers(GameVersion game, InspectRoot top, int depth)
+    void AddRootMembers(Walk walk, InspectRoot top, int depth)
     {
         for (var i = 0; i < top.Paths.Count; i++)
         {
-            rootPath = top.Paths[i];
-            AddMembers(game, root, rootPath, depth, i == 0);
+            walk.RootPath = top.Paths[i];
+            AddMembers(walk, walk.Root, walk.RootPath, depth, i == 0);
         }
     }
 
@@ -240,13 +231,13 @@ class InspectTree
     public static string ClassOf(string type) => type.LastIndexOrNull(".") is { } dot ? type.Slice(dot + 1) : type;
 
     // Turns node n in the owning class (owner) into a line
-    void AddNode(GameVersion game, InspectNode n, int depth, string owner)
+    void AddNode(Walk walk, InspectNode n, int depth, string owner)
     {
         var target = n.Id != "" ? ClassOf(n.Type) : owner != "" && !n.Name.StartsWith("[") ? $"{owner}.{n.Name}" : "";
         var row = new InspectRow
         {
-            Root = root,
-            RootPath = rootPath,
+            Root = walk.Root,
+            RootPath = walk.RootPath,
             Key = n.Path,
             Depth = depth,
             Name = n.Name,
@@ -264,12 +255,12 @@ class InspectTree
             return;
         if (n.Id != "")
         {
-            AddMembers(game, ClassOf(n.Type), n.Path, depth + 1, false);
+            AddMembers(walk, ClassOf(n.Type), n.Path, depth + 1, false);
             return;
         }
         if (n.Count <= ChunkSize)
         {
-            AddRange(game, n.Path, 0, n.Count, depth + 1, owner);
+            AddRange(walk, n.Path, 0, n.Count, depth + 1, owner);
             return;
         }
         for (var at = 0; at < n.Count; at += ChunkSize)
@@ -278,8 +269,8 @@ class InspectTree
             var key = $"{n.Path}#{at / ChunkSize}";
             var chunk = new InspectRow
             {
-                Root = root,
-                RootPath = rootPath,
+                Root = walk.Root,
+                RootPath = walk.RootPath,
                 Key = key,
                 Depth = depth + 1,
                 Name = $"[{at}…{at + len - 1}]",
@@ -289,26 +280,26 @@ class InspectTree
             };
             Rows.Add(chunk);
             if (chunk.Open)
-                AddRange(game, n.Path, at, len, depth + 2, owner);
+                AddRange(walk, n.Path, at, len, depth + 2, owner);
         }
     }
 
     // Lists the children of the node at path of class cls in declaration order. With methods, also lists the class's methods (with execution marks).
     // Fields whose declaration is not found follow at the end
-    void AddMembers(GameVersion game, string cls, string path, int depth, bool methods)
+    void AddMembers(Walk walk, string cls, string path, int depth, bool methods)
     {
-        var fields = game.Inspect(path, 0, 1000);
+        var fields = walk.Game.Inspect(path, 0, 1000);
         Dictionary<string, bool> used = [];
-        foreach (var m in Members(cls))
+        foreach (var m in MembersOf(walk, cls))
         {
             var name = m.Decl.Name.Slice(cls.ByteCount() + 1);
-            if (m.Decl.IsCode)
+            if (m.Decl.Kind == DeclarationKind.Method)
             {
                 if (methods)
                     Rows.Add(new InspectRow
                     {
-                        Root = root,
-                        RootPath = rootPath,
+                        Root = walk.Root,
+                        RootPath = walk.RootPath,
                         Key = $"{cls}.{name}()",
                         Depth = depth,
                         Name = $"{name}()",
@@ -322,20 +313,20 @@ class InspectTree
                 if (f.Name == name && !used.ContainsKey(name))
                 {
                     used[name] = true;
-                    AddNode(game, f, depth, cls);
+                    AddNode(walk, f, depth, cls);
                 }
         }
         foreach (var f in fields)
             if (!used.ContainsKey(f.Name))
-                AddNode(game, f, depth, cls);
+                AddNode(walk, f, depth, cls);
     }
 
     // Direct declarations of class cls (methods and fields, not types), in source order.
     // Methods get their recent-execution strength
-    List<Member> Members(string cls)
+    static List<Member> MembersOf(Walk walk, string cls)
     {
         List<Member> members = [];
-        if (work is not { } w || search is not { } s)
+        if (walk.Work is not { } w || walk.Search is not { } s)
             return members;
         foreach (var path in w.Files)
         {
@@ -344,7 +335,7 @@ class InspectTree
             for (var i = 0; i < decls.Count; i++)
             {
                 var d = decls[i];
-                if (d.IsType || !d.Name.StartsWith($"{cls}.") )
+                if (d.Kind == DeclarationKind.Type || !d.Name.StartsWith($"{cls}."))
                     continue;
                 var glows = known ?? MethodGlows(w, path, decls);
                 known = glows;
@@ -364,7 +355,7 @@ class InspectTree
             {
                 var at = -1;
                 for (var i = 0; i < decls.Count; i++)
-                    if (decls[i].IsCode && decls[i].Line + 1 <= line)
+                    if (decls[i].Kind == DeclarationKind.Method && decls[i].Line + 1 <= line)
                         at = i;
                 if (at >= 0)
                     ages[at] = Math.Min(ages[at], w.Trace.Frame - passed);
@@ -373,23 +364,23 @@ class InspectTree
     }
 
     // Adds count children of path starting at offset, as table or tree lines
-    void AddRange(GameVersion game, string path, int offset, int count, int depth, string owner)
+    void AddRange(Walk walk, string path, int offset, int count, int depth, string owner)
     {
-        var children = game.Inspect(path, offset, count);
+        var children = walk.Game.Inspect(path, offset, count);
         if (!SameClass(children))
         {
             foreach (var c in children)
-                AddNode(game, c, depth, owner);
+                AddNode(walk, c, depth, owner);
             return;
         }
-        var columns = game.Inspect(children[0].Path, 0, MaxColumns).Select(f => f.Name);
+        var columns = walk.Game.Inspect(children[0].Path, 0, MaxColumns).Select(f => f.Name);
         var type = ClassOf(children[0].Type);
-        Rows.Add(new InspectRow { Root = root, RootPath = rootPath, Key = $"{path}#columns", Depth = depth, Name = type, Cells = columns, Header = true });
+        Rows.Add(new InspectRow { Root = walk.Root, RootPath = walk.RootPath, Key = $"{path}#columns", Depth = depth, Name = type, Cells = columns, Header = true });
         foreach (var c in children)
         {
             List<string> cells = [];
             List<float> glow = [];
-            var fields = game.Inspect(c.Path, 0, MaxColumns);
+            var fields = walk.Game.Inspect(c.Path, 0, MaxColumns);
             foreach (var col in columns)
             {
                 var text = fields.FirstOrNull(f => f.Name == col) is { } field ? field.Text : "";
@@ -398,8 +389,8 @@ class InspectTree
             }
             var row = new InspectRow
             {
-                Root = root,
-                RootPath = rootPath,
+                Root = walk.Root,
+                RootPath = walk.RootPath,
                 Key = c.Path,
                 Depth = depth,
                 Name = c.Name,
@@ -415,7 +406,7 @@ class InspectTree
             };
             Rows.Add(row);
             if (row.Open)
-                AddMembers(game, type, c.Path, depth + 1, false);
+                AddMembers(walk, type, c.Path, depth + 1, false);
         }
     }
 
@@ -424,9 +415,19 @@ class InspectTree
         children.Count >= 2 && children.All(c => c.Id != "" && c.Type == children[0].Type && c.Name.StartsWith("["));
 }
 
+// What one Refresh reads from, and the root whose rows are being added
+class Walk
+{
+    public required GameVersion Game;
+    public Workspace? Work = null;
+    public Search? Search = null;
+    public required string Root;
+    public required string RootPath;
+}
+
 // A direct declaration of a class and, for methods, its recent-execution strength
 class Member
 {
-    public Declaration Decl = new Declaration { };
+    public required Declaration Decl;
     public required float Glow;
 }

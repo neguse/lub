@@ -13,16 +13,8 @@ using Lubx;
 // What the screen shows: the finished picture, or one of the textures that it is made from.
 enum View { Beauty, Albedo, Normal, Depth, Roughness, Metallic, Ao, Shadow }
 
-enum Pass { Geometry, Shadow, Ssao, Lighting, Copy, Present, Fog, Bright, BlurX, BlurY, Combine, Outline, Dof, Motion, Screen }
-
-// The shader of a pass. Vertex and Fragment are the files data/14_sponza_<Vertex>.vs.slang and data/14_sponza_<Fragment>.fs.slang.
-record struct PassShader(Pass Pass, string Key, string Vertex, string Fragment);
-
 // A piece of the scene that has one material
 record struct Part(List<Binding> Buffers, int Count, GltfMaterial Material);
-
-// The same as V in data/14_sponza_quad.vs.slang
-record struct ScreenVertex(Vec2 Position, Vec2 Uv);
 
 class Sponza14 : IGame
 {
@@ -30,48 +22,7 @@ class Sponza14 : IGame
     const float SceneScale = 0.002f;
     const int ShadowSize = 2048;
 
-    static readonly List<PassShader> PassShaders =
-    [
-        new PassShader(Pass.Geometry, "sponza_gbuffer", "gbuffer", "gbuffer"),
-        new PassShader(Pass.Shadow, "sponza_shadow", "shadow", "shadow"),
-        new PassShader(Pass.Ssao, "sponza_ssao", "quad", "ssao"),
-        new PassShader(Pass.Lighting, "sponza_lighting", "quad", "light"),
-        new PassShader(Pass.Copy, "sponza_copy", "quad", "copy"),
-        new PassShader(Pass.Present, "sponza_present", "quad", "present"),
-        new PassShader(Pass.Fog, "sponza_fog", "quad", "fog"),
-        new PassShader(Pass.Bright, "sponza_bright", "quad", "bright"),
-        new PassShader(Pass.BlurX, "sponza_blurh", "quad", "blur_h"),
-        new PassShader(Pass.BlurY, "sponza_blurv", "quad", "blur_v"),
-        new PassShader(Pass.Combine, "sponza_combine", "quad", "combine"),
-        new PassShader(Pass.Outline, "sponza_outline", "quad", "outline"),
-        new PassShader(Pass.Dof, "sponza_dof", "quad", "dof"),
-        new PassShader(Pass.Motion, "sponza_motion", "quad", "motion"),
-        new PassShader(Pass.Screen, "sponza_screen", "quad", "screen"),
-    ];
-
-    // Two triangles that cover the target
-    static readonly List<ScreenVertex> Screen =
-    [
-        new ScreenVertex(new Vec2(-1, -1), new Vec2(0, 1)),
-        new ScreenVertex(new Vec2(1, -1), new Vec2(1, 1)),
-        new ScreenVertex(new Vec2(1, 1), new Vec2(1, 0)),
-        new ScreenVertex(new Vec2(-1, -1), new Vec2(0, 1)),
-        new ScreenVertex(new Vec2(1, 1), new Vec2(1, 0)),
-        new ScreenVertex(new Vec2(-1, 1), new Vec2(0, 0)),
-    ];
-    // The same, but it shows the texture upside down
-    static readonly List<ScreenVertex> ScreenFlipped =
-    [
-        new ScreenVertex(new Vec2(-1, -1), new Vec2(0, 0)),
-        new ScreenVertex(new Vec2(1, -1), new Vec2(1, 0)),
-        new ScreenVertex(new Vec2(1, 1), new Vec2(1, 1)),
-        new ScreenVertex(new Vec2(-1, -1), new Vec2(0, 0)),
-        new ScreenVertex(new Vec2(1, 1), new Vec2(1, 1)),
-        new ScreenVertex(new Vec2(-1, 1), new Vec2(0, 1)),
-    ];
-
     static readonly DrawOptions Solid = new DrawOptions { Depth = true, DepthWrite = true, Cull = GfxCull.None };
-    static readonly DrawOptions Flat = new DrawOptions { Depth = false, Cull = GfxCull.None };
 
     // The directions toward the two lights. Only the sun throws shadows.
     static readonly Vec3 Sun = new Vec3(-0.42f, 0.92f, -0.32f).Normalize();
@@ -83,9 +34,9 @@ class Sponza14 : IGame
 
     View view = View.Beauty;
     bool spin = false;
-    bool outline = true;
-    bool dof = true;
-    bool motion = true;
+    bool hasOutline = true;
+    bool hasDof = true;
+    bool hasMotion = true;
 
     // The camera. Angles are in radians.
     Vec3 eye = new Vec3(-1.5f, 0.25f, 0);
@@ -95,7 +46,20 @@ class Sponza14 : IGame
     // From the world to the screen, in the frame before. The motion blur needs it.
     Mat4? lastViewProj = null;
 
-    Dictionary<Pass, ShaderRef> shaders = [];
+    // Each of these fills a texture from others, with a shader that runs for every pixel
+    Fill ssao = new Fill { Key = "sponza_ssao", Path = "data/14_sponza_ssao.fs.slang" };
+    Fill lighting = new Fill { Key = "sponza_lighting", Path = "data/14_sponza_light.fs.slang" };
+    Fill fog = new Fill { Key = "sponza_fog", Path = "data/14_sponza_fog.fs.slang" };
+    Fill bright = new Fill { Key = "sponza_bright", Path = "data/14_sponza_bright.fs.slang" };
+    Fill blurX = new Fill { Key = "sponza_blurh", Path = "data/14_sponza_blur_h.fs.slang" };
+    Fill blurY = new Fill { Key = "sponza_blurv", Path = "data/14_sponza_blur_v.fs.slang" };
+    Fill combine = new Fill { Key = "sponza_combine", Path = "data/14_sponza_combine.fs.slang" };
+    Fill outline = new Fill { Key = "sponza_outline", Path = "data/14_sponza_outline.fs.slang" };
+    Fill dof = new Fill { Key = "sponza_dof", Path = "data/14_sponza_dof.fs.slang" };
+    Fill motion = new Fill { Key = "sponza_motion", Path = "data/14_sponza_motion.fs.slang" };
+    Fill choose = new Fill { Key = "sponza_screen", Path = "data/14_sponza_screen.fs.slang" };
+    Fill present = new Fill { Key = "sponza_present", Path = "data/14_sponza_present.fs.slang" };
+    Fill copy = new Fill { Key = "sponza_copy", Path = "data/14_sponza_copy.fs.slang" };
     List<GltfPrimitive> scene = [];
     // The version of the file that scene was read from
     int sceneVersion = 0;
@@ -110,13 +74,13 @@ class Sponza14 : IGame
                     spin = true;
                     break;
                 case "no-outline":
-                    outline = false;
+                    hasOutline = false;
                     break;
                 case "no-dof":
-                    dof = false;
+                    hasDof = false;
                     break;
                 case "no-motion":
-                    motion = false;
+                    hasMotion = false;
                     break;
                 default:
                     if (word.Cut("=") is { } setting) Set(setting.Before, setting.After);
@@ -162,7 +126,8 @@ class Sponza14 : IGame
     public void Frame(float dt)
     {
         time += dt;
-        if (!LoadShaders()) return;
+        if (Assets.Shader("sponza_gbuffer", "data/14_sponza_gbuffer.vs.slang", "data/14_sponza_gbuffer.fs.slang") is not { } drawParts) return;
+        if (Assets.Shader("sponza_shadow", "data/14_sponza_shadow.vs.slang", "data/14_sponza_shadow.fs.slang") is not { } castParts) return;
         LoadScene();
         var parts = DeclareParts();
 
@@ -180,22 +145,18 @@ class Sponza14 : IGame
         var b = Assets.RenderTarget("sponza_texB", width, height, GfxPixelFormat.Rgba16f);
         var blurred = Assets.RenderTarget("sponza_bloomA", width, height, GfxPixelFormat.Rgba16f);
         var halfBlurred = Assets.RenderTarget("sponza_bloomB", width, height, GfxPixelFormat.Rgba16f);
-        var screenFlipped = Gfx.UseBuffer("sponza_quad", ScreenFlipped, 1);
-        var screen = Gfx.UseBuffer("sponza_quadF", Screen, 1);
 
         MoveCamera(dt);
         var toView = Mat4.LookAtLh(eye, eye + Forward(), Vec3.Up);
         var toWorld = toView.RigidInverse(eye);
-        // It turns the picture upside down, and the last pass turns it back
         var proj = Mat4.PerspectiveLh(MathUtil.Radians(55), (float)width / height, 0.05f, 80);
-        proj = proj with { M11 = -proj.M11 };
         var viewProj = proj * toView;
         var model = Mat4.ScaleTrans(SceneScale, Vec3.Zero);
         var sunTarget = new Vec3(0, 1.1f, 0);
         var toSun = Mat4.OrthoLh(8, 8, 0.1f, 15) * Mat4.LookAtLh(sunTarget + Sun * 7, sunTarget, Vec3.Up);
 
-        DrawShadows(parts, shadow, shadowDepth, model, toSun);
-        DrawGeometry(parts, new PassOptions
+        DrawShadows(castParts, parts, shadow, shadowDepth, model, toSun);
+        DrawGeometry(drawParts, parts, new PassOptions
         {
             Target = albedo,
             ClearColor = Color.Black,
@@ -208,10 +169,10 @@ class Sponza14 : IGame
             ClearDepth = 1,
         }, proj, toView, model, toSun);
         var scenePosition = new Binding("gpos", position);
-        Fill(ao, Pass.Ssao, screen,
+        ssao.Draw(ao,
             [new Binding("gnormal", normal), scenePosition, new Binding("params", new Vec4(proj.M00, proj.M11, 0, 0))]);
 
-        Fill(a, Pass.Lighting, screen,
+        lighting.Draw(a,
         [
             new Binding("g_albedo", albedo),
             new Binding("g_normal", normal),
@@ -224,31 +185,31 @@ class Sponza14 : IGame
             new Binding("params", new Vec4(1, 0.05f, 0.82f, 0.85f)),
             .. RowBindings("vl", toSun * toWorld),
         ]);
-        Fill(b, Pass.Fog, screen, [new Binding("scene", a), scenePosition]);
+        fog.Draw(b, [new Binding("scene", a), scenePosition]);
 
         // Bloom: what is bright is blurred and added again
-        Fill(blurred, Pass.Bright, screen, [new Binding("scene", b)]);
-        Fill(halfBlurred, Pass.BlurX, screen, [new Binding("scene", blurred)]);
-        Fill(blurred, Pass.BlurY, screen, [new Binding("scene", halfBlurred)]);
-        Fill(a, Pass.Combine, screen, [new Binding("scene", b), new Binding("bloom", blurred)]);
+        bright.Draw(blurred, [new Binding("scene", b)]);
+        blurX.Draw(halfBlurred, [new Binding("scene", blurred)]);
+        blurY.Draw(blurred, [new Binding("scene", halfBlurred)]);
+        combine.Draw(a, [new Binding("scene", b), new Binding("bloom", blurred)]);
 
-        if (outline) Fill(b, Pass.Outline, screen, [new Binding("scene", a), new Binding("gnormal", normal), scenePosition]);
-        else Fill(b, Pass.Copy, screen, [new Binding("scene", a)]);
+        if (hasOutline) outline.Draw(b, [new Binding("scene", a), new Binding("gnormal", normal), scenePosition]);
+        else copy.Draw(b, [new Binding("scene", a)]);
 
         // Depth of field: the farther something is from the distance in focus, the more of the blurred picture it gets
-        if (dof)
+        if (hasDof)
         {
-            Fill(halfBlurred, Pass.BlurX, screen, [new Binding("scene", b)]);
-            Fill(blurred, Pass.BlurY, screen, [new Binding("scene", halfBlurred)]);
-            Fill(a, Pass.Dof, screen, [new Binding("scene", b), new Binding("blurred", blurred), scenePosition]);
+            blurX.Draw(halfBlurred, [new Binding("scene", b)]);
+            blurY.Draw(blurred, [new Binding("scene", halfBlurred)]);
+            dof.Draw(a, [new Binding("scene", b), new Binding("blurred", blurred), scenePosition]);
         }
-        else Fill(a, Pass.Copy, screen, [new Binding("scene", b)]);
+        else copy.Draw(a, [new Binding("scene", b)]);
 
         var picture = a;
         var free = b;
-        if (motion && lastViewProj is { } last && last != viewProj)
+        if (hasMotion && lastViewProj is { } last && last != viewProj)
         {
-            Fill(b, Pass.Motion, screen, [new Binding("scene", a), scenePosition, .. RowBindings("r", last * toWorld)]);
+            motion.Draw(b, [new Binding("scene", a), scenePosition, .. RowBindings("r", last * toWorld)]);
             picture = b;
             free = a;
         }
@@ -266,8 +227,8 @@ class Sponza14 : IGame
             View.Ao => (ao, 6),
             View.Shadow => (shadow, 7),
         };
-        Fill(free, Pass.Screen, screen, [new Binding("scene", shown), new Binding("params", new Vec4(number, 0, 0, 0))]);
-        Fill(Gfx.MainTex, Pass.Present, screenFlipped, [new Binding("scene", free)]);
+        choose.Draw(free, [new Binding("scene", shown), new Binding("params", new Vec4(number, 0, 0, 0))]);
+        present.Draw(Gfx.MainTex, [new Binding("scene", free)]);
     }
 
     // --- Camera ---
@@ -295,19 +256,6 @@ class Sponza14 : IGame
     Vec3 Forward() => new Vec3(Math.Sin(yaw) * Math.Cos(pitch), Math.Sin(pitch), Math.Cos(yaw) * Math.Cos(pitch));
 
     // --- Resources ---
-
-    // False until all of them are read.
-    bool LoadShaders()
-    {
-        shaders = [];
-        foreach (var pass in PassShaders)
-        {
-            var vertex = $"data/14_sponza_{pass.Vertex}.vs.slang";
-            var fragment = $"data/14_sponza_{pass.Fragment}.fs.slang";
-            if (Assets.Shader(pass.Key, vertex, fragment) is { } shader) shaders[pass.Pass] = shader;
-        }
-        return shaders.Count == PassShaders.Count;
-    }
 
     // Io.LoadGltf copies the whole scene, so it is called only when the file has changed.
     void LoadScene()
@@ -356,7 +304,7 @@ class Sponza14 : IGame
     // --- Passes ---
 
     // The shadow map: how far from the sun the nearest surface is.
-    void DrawShadows(List<Part> parts, TextureRef target, TextureRef depth, Mat4 model, Mat4 toSun)
+    void DrawShadows(ShaderRef shader, List<Part> parts, TextureRef target, TextureRef depth, Mat4 model, Mat4 toSun)
     {
         Gfx.BeginPass(new PassOptions { Target = target, DepthTarget = depth, ClearColor = Color.White, ClearDepth = 1 });
         foreach (var part in parts)
@@ -370,12 +318,12 @@ class Sponza14 : IGame
                 new Binding("model", model),
                 .. MaterialBindings(part.Material),
             ];
-            Gfx.Draw(shaders[Pass.Shadow], part.Count, bindings, Solid);
+            Gfx.Draw(shader, part.Count, bindings, Solid);
         }
         Gfx.EndPass();
     }
 
-    void DrawGeometry(List<Part> parts, PassOptions targets, Mat4 proj, Mat4 toView, Mat4 model, Mat4 toSun)
+    void DrawGeometry(ShaderRef shader, List<Part> parts, PassOptions targets, Mat4 proj, Mat4 toView, Mat4 model, Mat4 toSun)
     {
         Gfx.BeginPass(targets);
         foreach (var part in parts)
@@ -393,7 +341,7 @@ class Sponza14 : IGame
                 .. MaterialBindings(part.Material),
                 new Binding("normal_params", new Vec4(part.Material.NormalScale, 0, 0, 0)),
             ];
-            Gfx.Draw(shaders[Pass.Geometry], part.Count, bindings, Solid);
+            Gfx.Draw(shader, part.Count, bindings, Solid);
         }
         Gfx.EndPass();
     }
@@ -407,14 +355,6 @@ class Sponza14 : IGame
             new Binding("base_color_factor", material.BaseColor),
             new Binding("material", new Vec4(material.Metallic, material.Roughness, material.AlphaCutoff, hasHoles)),
         ];
-    }
-
-    // Runs the shader of a pass for every pixel of target.
-    void Fill(TextureRef target, Pass pass, BufferRef screen, List<Binding> bindings)
-    {
-        Gfx.BeginPass(new PassOptions { Target = target, ClearColor = Color.Black });
-        Gfx.Draw(shaders[pass], 6, [new Binding("verts", screen), .. bindings], Flat);
-        Gfx.EndPass();
     }
 
     // The shader wants the direction as the camera sees it, and the strength in w.

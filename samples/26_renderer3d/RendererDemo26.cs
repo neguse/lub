@@ -51,7 +51,7 @@ class RendererDemo26 : IGame
     public void Frame(float dt)
     {
         time += dt;
-        if (snowman.Data == null) MakeMeshes();
+        if (App.JustLoaded()) MakeMeshes();
 
         // The camera goes around the scene
         renderer.Begin(new Camera
@@ -78,13 +78,12 @@ class RendererDemo26 : IGame
         renderer.End();
     }
 
-    // In the first frame, and not in Init: nothing can be sent to the GPU before it
     void MakeMeshes()
     {
-        cube.Rebuild(Shapes3d.Cube());
-        cylinder.Rebuild(Shapes3d.Cylinder(28));
-        ball.Rebuild(Shapes3d.Sphere(14, 24));
-        snowman.Rebuild(Sdf.ToMesh(Snowman(), 48));
+        cube.SetParts([Shapes.Box(Vec3.Zero, Vec3.One, Color.White)]);
+        cylinder.SetParts([Shapes.Cylinder(Vec3.Zero, 1, 1, Color.White, 28)]);
+        ball.SetParts([Shapes.Sphere(Vec3.Zero, 1, Color.White, 14, 24)]);
+        snowman.SetSdf(Snowman(), 48);
     }
 
     void Draw(Mesh3d mesh, Vec3 position, Vec3 size, Color color)
@@ -95,13 +94,13 @@ class RendererDemo26 : IGame
     // 19_sdf shows how such a shape is made
     static SdfShape Snowman()
     {
-        var body = Sdf.Sphere(0.5f).Move(0, 0.5f, 0).Bone("body", new Vec3(0, 0.3f, 0));
-        var head = Sdf.Sphere(0.32f).Move(0, 1.05f, 0).Bone("head", new Vec3(0, 0.8f, 0));
+        var body = Sdf.Sphere(0.5f).Move(new Vec3(0, 0.5f, 0)).Bone("body", new Vec3(0, 0.3f, 0));
+        var head = Sdf.Sphere(0.32f).Move(new Vec3(0, 1.05f, 0)).Bone("head", new Vec3(0, 0.8f, 0));
         var left = Sdf.Capsule(new Vec3(0.42f, 0.75f, 0), new Vec3(0.95f, 1.05f, 0), 0.09f)
             .Bone("arm_l", new Vec3(0.42f, 0.75f, 0));
         var right = Sdf.Capsule(new Vec3(-0.42f, 0.75f, 0), new Vec3(-0.95f, 1.05f, 0), 0.09f)
             .Bone("arm_r", new Vec3(-0.42f, 0.75f, 0));
-        var eyes = Sdf.Sphere(0.045f).Move(0.11f, 1.14f, -0.27f).MirrorX().Paint(Color.Hex(0x24211E), 0, 0.3f);
+        var eyes = Sdf.Sphere(0.045f).Move(new Vec3(0.11f, 1.14f, -0.27f)).MirrorX().Paint(Color.Hex(0x24211E), 0, 0.3f);
         var nose = Sdf.Capsule(new Vec3(0, 1.02f, -0.30f), new Vec3(0, 1, -0.48f), 0.05f).Paint(Color.Hex(0xE07830));
         return body.Smin(head, 0.08f).Smin(left, 0.05f).Smin(right, 0.05f).Paint(Color.Hex(0xF2EEE6)).Union(eyes).Union(nose);
     }
@@ -111,11 +110,11 @@ class RendererDemo26 : IGame
     {
         var wave = Math.Sin(time * 3) * 0.5f;
         var nod = -Math.Sin(time * 1.7f) * 0.12f;
-        return Bones.Pack(snowman.Data, (bone, x, y, z) => bone switch
+        return Bones.Pack(snowman.Data, bone => bone.Name switch
         {
-            "arm_l" => Bones.PivotRot(x, y, z, Mat4.RotateZ(-0.3f - wave * 0.6f)),
-            "arm_r" => Bones.PivotRot(x, y, z, Mat4.RotateZ(0.3f - wave * 0.6f)),
-            "head" => Bones.PivotRot(x, y, z, Mat4.RotateX(nod)),
+            "arm_l" => Bones.PivotRot(bone.Pivot, Mat4.RotateZ(-0.3f - wave * 0.6f)),
+            "arm_r" => Bones.PivotRot(bone.Pivot, Mat4.RotateZ(0.3f - wave * 0.6f)),
+            "head" => Bones.PivotRot(bone.Pivot, Mat4.RotateX(nod)),
             _ => null,
         });
     }

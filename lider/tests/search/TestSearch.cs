@@ -1,12 +1,11 @@
-// Search for files and declarations (Search, Declarations).
-//   - Declarations pick up types, methods, constructors, properties, and fields. Things inside strings, comments, bodies, and initializers, and enum members, are not picked up
+// Search for files and declarations (Search).
 //   - Typing narrows the candidates, and both files and declarations can be looked up in the same field
 //   - Choosing with up/down opens a tab provisionally, and Escape closes it and restores the focus and cursor
 //   - Return moves to the line of the chosen declaration and closes, and a file that already has a tab does not get another tab
 //   - Pressing on the search board does not reach the window below
 //   - Return with no candidates goes back to the state before opening, the same as Escape
 //   - Declarations are not reloaded while typing, but after typing ends
-//   - GoTo jumps to the declaration of the name, and Ctrl+- goes back. A missing name does not move
+//   - GoTo jumps to the declaration of the name, not to a member that is called the same, and Ctrl+- goes back. A missing name does not move
 //   - F12 jumps if the word at the cursor has one declaration, and if there is none, opens search with that word entered. Ctrl+- goes back to the place before the jump
 using Lub;
 using LiderCore;
@@ -36,7 +35,6 @@ class TestSearch : IGame
         var w = lider.Work();
         if (frames == 1)
         {
-            ScanDeclarations();
             w.FocusOn(Options.TestFile);
             lider.Search().Open(w);
             return;
@@ -145,6 +143,9 @@ class TestSearch : IGame
         s.GoTo(w, "Nothing");
         Test.Check(lider.FocusFile().Path().EndsWith("Beacon.cs") && lider.FocusFile().Line() == 3, "GoTo moved for a missing name");
         w.Back();
+        s.GoTo(w, "Siren");
+        Test.Check(lider.FocusFile().Path().EndsWith("Target.cs") && lider.FocusFile().Line() == 11, "GoTo jumped to the field that is called like the type");
+        w.Back();
         Test.Check(lider.FocusFile() == before && before.Line() == 0, "going back after GoTo did not return");
         // Pressing on the search board only closes it, and the cursor of the window below does not move
         s.Open(w);
@@ -167,53 +168,5 @@ class TestSearch : IGame
     {
         foreach (var letter in text.Chars())
             lider.Search().Type(w, letter);
-    }
-
-    void ScanDeclarations()
-    {
-        List<string> lines = [
-            "using Lub;",
-            "namespace Game;",
-            "// class Commented { }",
-            "class Outer : IThing",
-            "{",
-            "    public const string Text = \"class Quoted { void No() { } }\";",
-            "    static readonly List<float> Colors = [1, 2];",
-            "    public required int Size;",
-            "    public int Twice(int x) => x * 2;",
-            "    public static List<U> Make<U>(U u) where U : struct",
-            "    {",
-            "        int local = 0;",
-            "        if (local == 0) { Call(); }",
-            "        return [];",
-            "    }",
-            "    public (int, int) Pair() { return (1, 2); }",
-            "    public static Outer operator +(Outer a, Outer b) => a;",
-            "    /* void Hidden() { } */",
-            "    public void Act() { }",
-            "}",
-            "interface IThing { void Act(); }",
-            "enum Kind { One, Two = 2 }",
-            "static partial class Native {",
-            "    static int Quote = '\\u0041'; static int After = '{';",
-            "    public static partial void Beep(int a);",
-            "}",
-            "record struct Point(int X);",
-            "union Shape(Point, Outer)",
-            "{",
-            "    public int Corners() => 4;",
-            "}",
-        ];
-        var got = "";
-        foreach (var d in Declarations.Scan(lines))
-            got = $"{got}{d.Name}:{d.Line} ";
-        var want = "Outer:3 Outer.Text:5 Outer.Colors:6 Outer.Size:7 Outer.Twice:8 Outer.Make:9 Outer.Pair:15 Outer.Act:18 IThing:20 IThing.Act:20 Kind:21 Native:22 Native.Quote:23 Native.After:23 Native.Beep:24 Point:26 Shape:27 Shape.Corners:29 ";
-        Test.Check(got == want, $"got {got}\nwant {want}");
-        Test.Check(Declarations.Scan(["class A {", "  const int B = 1;", "  int C = 2;", "}"])[1].Const
-            && !Declarations.Scan(["class A {", "  const int B = 1;", "  int C = 2;", "}"])[2].Const, "a const field is not marked");
-        Test.Check(Declarations.Scan(["class A {", "  int C = 2;", "}"])[0].IsType
-            && !Declarations.Scan(["class A {", "  int C = 2;", "}"])[1].IsType, "a type is not marked");
-        var kinds = Declarations.Scan(["class A {", "  int F = 1;", "  void M() { }", "  int E() => 1;", "}"]);
-        Test.Check(!kinds[1].IsCode && kinds[2].IsCode && kinds[3].IsCode, "the code declarations are not marked");
     }
 }

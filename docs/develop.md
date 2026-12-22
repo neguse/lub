@@ -79,7 +79,7 @@ cmake -S . -B build -G Ninja
 cmake --build build -j
 ```
 
-速い `lub` を作るには、1 行目に `-DCMAKE_BUILD_TYPE=Release` を付ける。テストは、`scripts/build-release.sh` が作る Release のビルドを使う。Windows では `scripts/build-release.ps1` が、Visual Studio の環境に入るところから同じビルドを作る。
+何も付けなければ、最適化した Release のビルドになる。C の assert を入れて調べるには、1 行目に `-DCMAKE_BUILD_TYPE=Debug` を付ける。テストは、`scripts/build-release.sh` が作る Release のビルドを使う。Windows では `scripts/build-release.ps1` が、Visual Studio の環境に入るところから同じビルドを作る。
 
 ## 整形と検査
 

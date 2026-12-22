@@ -3,7 +3,7 @@ using Lubx;
 
 namespace UseLubx;
 
-/// `Mesh3d`、`Shapes`、`Shapes3d`、`Sdf`、`SdfPanel`、`Bones`、`Renderer3d`: 立体。
+/// `Mesh3d`、`Shapes`、`Sdf`、`SdfPanel`、`Bones`、`Renderer3d`: 立体。
 class UseSolids
 {
     const string GlowVs = """
@@ -42,7 +42,7 @@ class UseSolids
     Mesh3d doll = new Mesh3d { Key = "use_doll" };
     Mesh3d many = new Mesh3d { Key = "use_many" };
     SdfShape? shape = null;
-    Atlas? pattern = null;
+    Atlas pattern = new Atlas { Key = "use_pattern" };
     float time = 0;
 
     static SdfShape Doll()
@@ -59,17 +59,17 @@ class UseSolids
     static SdfShape Many()
     {
         var up = new Vec3(0, 0.5f, 0);
-        var box = Sdf.Box(0.3f, 0.1f, 0.1f).Rotate(new Vec3(0, 0, 1), 0.5f);
+        var box = Sdf.Box(new Vec3(0.3f, 0.1f, 0.1f)).Rotate(new Vec3(0, 0, 1), 0.5f);
         var ball = Sdf.Sphere(0.25f);
         List<SdfShape> shapes = [
-            Sdf.Box(0.2f, 0.2f, 0.2f).Round(0.05f),
-            Sdf.RoundBox(0.3f, 0.2f, 0.2f, 0.05f).Twist(1),
-            Sdf.BoxFrame(0.3f, 0.3f, 0.3f, 0.04f),
-            Sdf.Ellipsoid(0.3f, 0.2f, 0.1f).Bend(0.5f),
+            Sdf.Box(Vec3.Splat(0.2f)).Round(0.05f),
+            Sdf.RoundBox(new Vec3(0.3f, 0.2f, 0.2f), 0.05f).Twist(1),
+            Sdf.BoxFrame(Vec3.Splat(0.3f), 0.04f),
+            Sdf.Ellipsoid(new Vec3(0.3f, 0.2f, 0.1f)).Bend(0.5f),
             Sdf.RoundCone(Vec3.Zero, up, 0.2f, 0.1f),
             Sdf.CappedCylinder(Vec3.Zero, up, 0.2f).Onion(0.05f),
             Sdf.RoundedCylinder(0.2f, 0.3f, 0.05f),
-            Sdf.Torus(0.25f, 0.1f).Elongate(0.1f, 0, 0),
+            Sdf.Torus(0.25f, 0.1f).Elongate(new Vec3(0.1f, 0, 0)),
             Sdf.CappedTorus(1, 0.3f, 0.05f),
             Sdf.Link(0.1f, 0.2f, 0.05f),
             Sdf.HexPrism(0.2f, 0.1f).Extrude(0.1f),
@@ -80,9 +80,9 @@ class UseSolids
             Sdf.SolidAngle(0.6f, 0.4f),
             Sdf.Rhombus(0.3f, 0.2f, 0.05f, 0.02f),
             Sdf.Vesica(Vec3.Zero, new Vec3(0.4f, 0, 0), 0.1f).PolarRepeat(5),
-            Sdf.Sphere(0.1f).Move(0.2f, 0.1f, 0.1f).MirrorX().MirrorY().MirrorZ(),
-            Sdf.Box(0.05f, 0.3f, 0.1f).Revolve(0.2f),
-            Sdf.Sphere(0.1f).Repeat(0.3f, 0, 0, 1, 0, 0),
+            Sdf.Sphere(0.1f).Move(new Vec3(0.2f, 0.1f, 0.1f)).MirrorX().MirrorY().MirrorZ(),
+            Sdf.Box(new Vec3(0.05f, 0.3f, 0.1f)).Revolve(0.2f),
+            Sdf.Sphere(0.1f).Repeat(new Vec3(0.3f, 0, 0), 1, 0, 0),
             Sdf.Sphere(0.3f).Displace(0.05f, 4, 3, 1),
             ball.Subtract(box),
             ball.Ssub(box, 0.05f),
@@ -99,40 +99,52 @@ class UseSolids
             ball.Engrave(box, 0.05f),
         ];
         var rows = shapes[0];
-        for (var i = 1; i < shapes.Count; i++) rows = rows.Union(shapes[i].Move(i % 7 * 0.9f, i / 7 * -0.9f, 0));
+        for (var i = 1; i < shapes.Count; i++) rows = rows.Union(shapes[i].Move(new Vec3(i % 7 * 0.9f, i / 7 * -0.9f, 0)));
         return rows;
     }
 
     void Build()
     {
         Check.That(!cube.Ready(), "a mesh without data can not be drawn");
-        cube.Rebuild(Shapes3d.Cube());
+        cube.SetParts([Shapes.Box(Vec3.Zero, Vec3.One, Color.White)]);
         Check.That(cube.Ready() && cube.IndexCount == 36, "the cube can be drawn");
-        cylinder.Rebuild(Shapes3d.Cylinder(24));
-        ball.Rebuild(Shapes3d.Sphere(12, 24));
+        cylinder.SetParts([Shapes.Cylinder(Vec3.Zero, 1, 1, Color.White)]);
+        ball.SetParts([Shapes.Sphere(Vec3.Zero, 1, Color.White)]);
 
-        List<float> vertices = [];
-        Shapes.Box(vertices, 0, 0, 0, 1, 0.5f, 1, new Color(0.8f, 0.3f, 0.3f));
-        Shapes.Sphere(vertices, 0, 0.6f, 0, 0.4f, new Color(0.3f, 0.3f, 0.8f), 8, 12);
-        Shapes.Quad(vertices, new Vec3(-1, 0, -1), new Vec3(-1, 0, 1), new Vec3(1, 0, 1), new Vec3(1, 0, -1),
-            new Vec3(0, 1, 0), new Color(0.5f, 0.5f, 0.5f));
-        Shapes.Tri(vertices, new Vec3(-1, 1, 0), new Vec3(0, 2, 0), new Vec3(1, 1, 0), new Vec3(0, 0, -1), Color.White);
-        Check.That(vertices.Count / Shapes.Stride == 36 + 8 * 12 * 6 + 6 + 3, "the number of vertices");
-        mixed.Rebuild(Shapes3d.FromInterleaved(vertices));
+        List<MeshPart> parts = [
+            Shapes.Box(Vec3.Zero, new Vec3(0.5f, 0.25f, 0.5f), new Color(0.8f, 0.3f, 0.3f)),
+            Shapes.Sphere(new Vec3(0, 0.6f, 0), 0.4f, new Color(0.3f, 0.3f, 0.8f), 8, 12),
+            Shapes.Quad(new Vec3(-1, 0, -1), new Vec3(-1, 0, 1), new Vec3(1, 0, 1), new Vec3(1, 0, -1), Vec3.Up, new Color(0.5f, 0.5f, 0.5f)),
+            Shapes.Tri(new Vec3(-1, 1, 0), new Vec3(0, 2, 0), new Vec3(1, 1, 0), new Vec3(0, 0, -1), Color.White),
+        ];
+        mixed.SetParts(parts);
+        Check.That(mixed.IndexCount == 36 + 8 * 12 * 6 + 6 + 3, "three corners for each triangle");
+        var made = mixed.Data;
+        mixed.SetParts([.. parts]);
+        Check.That(mixed.Data == made, "the same parts make no new mesh");
+        parts[0] = parts[0] with { Roughness = 0.5f };
+        mixed.SetParts(parts);
+        Check.That(mixed.Data != made, "a part that differs makes a new mesh");
 
-        doll.Rebuild(Sdf.ToMesh(Doll(), 40, 0.05f));
+        doll.SetSdf(Doll(), 40, 0.05f);
         Check.That(doll.Skinned && !cube.Skinned, "the doll has bones");
+        made = doll.Data;
+        doll.SetSdf(Doll(), 40, 0.05f);
+        Check.That(doll.Data == made, "the same shape makes no new mesh");
+        doll.SetSdf(Doll().Scale(0.9f), 40, 0.05f);
+        Check.That(doll.Data != made, "a shape that differs makes a new mesh");
+        doll.SetSdf(Doll(), 40, 0.05f);
         var rows = Many();
-        many.Rebuild(Sdf.ToMesh(rows, 120));
+        many.SetSdf(rows, 120);
         shape = rows;
-        pattern = Atlas.FromPixels("use_pattern", 2, 2, Lists.Repeat((byte)255, 16), 1);
+        pattern.SetPixels(2, 2, Lists.Repeat((byte)255, 16));
     }
 
     /// 左半分に描く。pass の外で呼ぶ。
     public void Draw(float dt)
     {
         time += dt;
-        if (cube.Data == null) Build();
+        if (App.JustLoaded()) Build();
         Settings();
         ren.Begin(new Camera
         {
@@ -151,19 +163,19 @@ class UseSolids
         ren.Draw(mixed, Mat4.Translate(new Vec3(-1.5f, -2, -1)));
 
         var swing = Mat4.RotateZ(0.6f + Math.Sin(time * 3) * 0.4f);
-        var bones = Bones.Pack(doll.Data, (name, x, y, z) => name == "arm" ? Bones.PivotRot(x, y, z, swing) : null);
+        var bones = Bones.Pack(doll.Data, bone => bone.Name == "arm" ? Bones.PivotRot(bone.Pivot, swing) : null);
         Check.That(bones.Count == Bones.Max * 16, "there is a matrix for each bone");
         ren.Draw(doll, Mat4.Translate(new Vec3(1, -2, -2)), new Draw3dOptions { Bones = bones });
         ren.Draw(doll, Mat4.Translate(new Vec3(3, -2, -2)));
 
-        ren.Draw(cube, Mat4.Translate(new Vec3(5, -2.2f, -2)) * Mat4.Scale(new Vec3(0.5f, 0.5f, 0.5f)),
+        ren.Draw(cube, Mat4.Translate(new Vec3(5, -2.2f, -2)) * Mat4.Scale(Vec3.Splat(0.5f)),
             new Draw3dOptions { Tint = new Color(0.4f, 0.7f, 1, 0.5f), Blend = Blends.Alpha });
-        if (pattern is { } white && white.Ensure() && white.Texture is { } texture)
+        if (pattern.Ready() && pattern.Texture is { } texture)
         {
-            var glow = Gfx.UseShader("use_glow", $"{Renderer3d.ShaderUniforms}{GlowVs}", GlowFs, 1);
+            var glow = Gfx.UseShader("use_glow", $"{Renderer3d.ShaderUniforms}{GlowVs}", GlowFs);
             var options = new Draw3dOptions { Shader = glow };
             options.Textures["pattern"] = texture;
-            ren.Draw(cube, Mat4.Translate(new Vec3(5, -2.2f, 1)) * Mat4.Scale(new Vec3(0.5f, 0.5f, 0.5f)), options);
+            ren.Draw(cube, Mat4.Translate(new Vec3(5, -2.2f, 1)) * Mat4.Scale(Vec3.Splat(0.5f)), options);
         }
         Check.That(ren.ViewProj != null, "Begin makes the matrix");
         ren.End();
@@ -186,22 +198,26 @@ class UseSolids
     /// 形の数を動かす部品を置く。
     public void Panel()
     {
-        if (Ui.BeginWindow("shape") && shape is { } rows) _ = SdfPanel.Draw(rows);
+        if (Ui.BeginWindow("shape") && shape is { } rows) SdfPanel.Draw(rows);
         Ui.EndWindow();
     }
 
-    // The vertices of Shapes as they are, with a shader of the game.
+    // A mesh of Shapes, with a shader of the game.
     static void Plain()
     {
         if (Assets.Shader("use_shader", "shapes/shapes.vs.slang", "shapes/shapes.fs.slang") is not { } shader) return;
-        List<float> vertices = [];
-        Shapes.Box(vertices, 0, 0, 0, 1, 1, 1, new Color(0.9f, 0.7f, 0.2f));
+        var mesh = Mesh.PartsMesh([Shapes.Box(Vec3.Zero, Vec3.Splat(0.5f), new Color(0.9f, 0.7f, 0.2f))]);
         var image = Assets.RenderTarget("use_plain_image", 64, 64, GfxPixelFormat.Rgba8, GfxFilter.Nearest, GfxWrap.Repeat);
         var depth = Assets.RenderTarget("use_plain_depth", 64, 64, GfxPixelFormat.Depth32f);
         var mvp = Camera3d.Vp(new Camera3dOptions { Eye = new Vec3(1.5f, 1.5f, -2), Target = Vec3.Zero });
         Gfx.BeginPass(new PassOptions { Target = image, DepthTarget = depth });
-        Gfx.Draw(shader, vertices.Count / Shapes.Stride,
-            [new Binding("verts", Gfx.FrameData(vertices)), new Binding("mvp", mvp)], new DrawOptions { Cull = GfxCull.None });
+        Gfx.Draw(shader, mesh.Indices.Count,
+            [
+                new Binding("verts", Gfx.FrameData(Mesh.Interleave(mesh, MeshLayout.PositionNormalColor))),
+                new Binding("indices", Gfx.FrameIndices(mesh.Indices)),
+                new Binding("mvp", mvp),
+            ],
+            new DrawOptions { Cull = GfxCull.None });
         Gfx.EndPass();
     }
 }

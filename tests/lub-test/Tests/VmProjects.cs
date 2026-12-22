@@ -25,12 +25,12 @@ public static class VmProjects
         CopyTree(source, dir);
         var game = Path.Combine(dir, "game");
         // The C behind <Name>.ref.cs is <name>.c, and lub looks for it in <Name>.so
-        foreach (var reference in Directory.GetFiles(game, "*.ref.cs"))
+        foreach (var c in Directory.GetFiles(game, "*.c"))
         {
-            var stem = reference[..^".ref.cs".Length];
-            var c = Path.Combine(game, Path.GetFileName(stem).ToLowerInvariant() + ".c");
+            var name = Path.GetFileNameWithoutExtension(c);
+            var library = Path.Combine(game, char.ToUpperInvariant(name[0]) + name[1..] + ".so");
             await run.Must(Environment.GetEnvironmentVariable("CC") ?? "cc",
-                ["-shared", "-fPIC", "-O2", "-I" + site.Path_("include"), "-I" + site.Path_("src", "tcs-runtime"), c, "-o", stem + ".so"]);
+                ["-shared", "-fPIC", "-O2", "-I" + site.Path_("include"), "-I" + site.Path_("src", "tcs-runtime"), c, "-o", library]);
         }
         var env = new Dictionary<string, string?>();
         var envFile = Path.Combine(dir, "env");

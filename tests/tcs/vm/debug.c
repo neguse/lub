@@ -17,6 +17,7 @@
 //   save, load                     a state; `cut <bytes>` leaves only so many,
 //                                  and `byte <at> <value>` damages one
 //   edit                           goes on in the next program
+//   notes                          what that could not keep, as data
 //   heap <number>                  another one with the same program
 #include "tcs_c.h"
 #include "vm.h"
@@ -24,7 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-enum { HEAPS = 3, PROGRAMS = 20 };
+enum { HEAPS = 3, PROGRAMS = 20, MOST_CALLERS = 10 };
 
 static TcsHeap *heaps[HEAPS], *heap;
 static TcsProgram *programs[PROGRAMS];
@@ -57,6 +58,18 @@ NATIVE(call_back) {
   UNUSED;
   tcs_call_func(of, *(TcsFunc **)arguments[0], into, &arguments[1]);
 }
+NATIVE(sum_of) {
+  UNUSED;
+  int32_t sum = 0;
+  for (int32_t i = 1; i <= *(int32_t *)arguments[1]; i++) {
+    int32_t one = -1;
+    void *value = &i;
+    tcs_call_func(of, *(TcsFunc **)arguments[0], &one, &value);
+    sum += one;
+  }
+  printf("the sum is %d\n", (int)sum);
+  *(int32_t *)into = sum;
+}
 NATIVE(write_stack) {
   UNUSED;
   show_stack(of);
@@ -65,7 +78,7 @@ NATIVE(write_stack) {
 static const TcsExternal externals[] = {
     {"Host_Debugger_Tick", tick},         {"Host_Debugger_Pause", ask_pause},
     {"Host_Debugger_Interrupt", ask_end}, {"Host_Debugger_Call", call_back},
-    {"Host_Debugger_Stack", write_stack},
+    {"Host_Debugger_Stack", write_stack}, {"Host_Debugger_Sum", sum_of},
 };
 
 static void write_line(void *host, const char *line, int32_t count) {
@@ -102,9 +115,12 @@ static void show_result(bool is_good) {
       return;
     }
     printf("stopped: %s\n", stop->text);
-    for (int32_t i = 0; i < stop->caller_count; i++)
+    int32_t count = stop->caller_count;
+    for (int32_t i = 0; i < count && i < MOST_CALLERS; i++)
       printf("  at %s %d:%d\n", stop->callers[i].function,
              (int)stop->callers[i].at.line, (int)stop->callers[i].at.column);
+    if (count > MOST_CALLERS)
+      printf("  and %d more\n", (int)(count - MOST_CALLERS));
   }
 }
 
@@ -208,11 +224,21 @@ static void edit(void) {
     if (!heaps[i])
       continue;
     bool is_good = tcs_vm_reload(heaps[i], programs[at_program]);
-    if (heaps[i] == heap)
-      printf("%s", is_good ? tcs_vm_notes(heap) : "");
+    int32_t count;
+    const TcsNote *notes = tcs_vm_notes(heaps[i], &count);
+    for (int32_t k = 0; is_good && heaps[i] == heap && k < count; k++)
+      puts(notes[k].text);
     if (!is_good)
       printf("again: %s\n", tcs_why(heaps[i]));
   }
+}
+
+static void show_notes(void) {
+  int32_t count;
+  const TcsNote *notes = tcs_vm_notes(heap, &count);
+  for (int32_t i = 0; i < count; i++)
+    printf("%s and %d more: %s\n", notes[i].path, (int)notes[i].more,
+           notes[i].declared[0] ? notes[i].declared : "of the library");
 }
 
 static void watch(const char *what) {
@@ -298,6 +324,8 @@ static void obey(const char *line) {
     why_not(tcs_load(heap, saved.bytes, saved.size));
   } else if (is(line, "edit", &rest)) {
     edit();
+  } else if (is(line, "notes", &rest)) {
+    show_notes();
   } else if (is(line, "heap", &rest)) {
     int32_t number = atoi(rest) - 1;
     if (!heaps[number])

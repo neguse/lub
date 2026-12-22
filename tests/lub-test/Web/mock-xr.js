@@ -1,5 +1,5 @@
 // Inserted into the player page before its scripts run (tests/lub-test/Tests/Web.cs).
-// XR session for TestXrCapture.
+// XR session for TestXrCapture and TestXrColors.
 // Puts lubXR on the Emscripten Module from the start, so the XR path is used from player startup.
 // One eye is 32x64, and the 64x64 canvas the page sets is both eyes side by side.
 const transform = {

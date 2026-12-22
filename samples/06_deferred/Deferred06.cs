@@ -6,14 +6,9 @@ using Lubx;
 // The same as V in data/06_gbuffer.vs.slang. Color0 goes to the first texture, Color1 to the second.
 record struct Vertex(Vec3 Position, float Pad, Color Color0, Color Color1);
 
-// The same as V in data/06_view.vs.slang
-record struct ScreenVertex(Vec2 Position, Vec2 Uv);
-
 class Deferred06 : IGame
 {
     const int Size = 256;
-
-    static readonly DrawOptions Flat = new DrawOptions { Depth = false, Cull = GfxCull.None };
 
     static readonly List<Vertex> Triangle = [
         new Vertex(new Vec3(0, 0.7f, 0), 0, new Color(1, 0, 0), new Color(0, 1, 1)),
@@ -21,15 +16,8 @@ class Deferred06 : IGame
         new Vertex(new Vec3(0.7f, -0.7f, 0), 0, new Color(0, 0, 1), new Color(1, 1, 0)),
     ];
 
-    // Two triangles that cover the screen. As in 05_postprocess, they show a texture upside down.
-    static readonly List<ScreenVertex> Screen = [
-        new ScreenVertex(new Vec2(-1, -1), new Vec2(0, 0)),
-        new ScreenVertex(new Vec2(1, -1), new Vec2(1, 0)),
-        new ScreenVertex(new Vec2(1, 1), new Vec2(1, 1)),
-        new ScreenVertex(new Vec2(-1, -1), new Vec2(0, 0)),
-        new ScreenVertex(new Vec2(1, 1), new Vec2(1, 1)),
-        new ScreenVertex(new Vec2(-1, 1), new Vec2(0, 1)),
-    ];
+    // Runs a shader for every pixel of a target
+    Fill view = new Fill { Key = "view_shader", Path = "data/06_view.fs.slang" };
 
     public void Init() { }
 
@@ -47,23 +35,11 @@ class Deferred06 : IGame
             ClearColor = new Color(0.1f, 0.1f, 0.15f),
             ExtraTargets = [new ColorTarget(second, new Color(0.15f, 0.1f, 0.1f))],
         });
-        Gfx.Draw(write, 3, [new Binding("verts", triangle)], Flat);
+        Gfx.Draw(write, 3, [new Binding("verts", triangle)], new DrawOptions { Depth = false, Cull = GfxCull.None });
         Gfx.EndPass();
 
-        if (Assets.Shader("view_shader", "data/06_view.vs.slang", "data/06_view.fs.slang") is not { } view) return;
-        var screen = Gfx.UseBuffer("view_verts", Screen, 1);
-        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
-        Show(view, screen, first, -0.5f);
-        Show(view, screen, second, 0.5f);
-        Gfx.EndPass();
-    }
-
-    // Draws a texture over half of the screen. `middle` is where the half has its middle, from -1 (left) to 1 (right).
-    static void Show(ShaderRef view, BufferRef screen, TextureRef texture, float middle)
-    {
-        // The shader scales a corner with x and y and moves it by z and w
-        var transform = new Vec4(0.5f, 1, middle, 0);
-        Gfx.Draw(view, 6,
-            [new Binding("verts", screen), new Binding("gbuf", texture), new Binding("transform", transform)], Flat);
+        // The left half of the screen, and the right one: x, y, width and height, where the whole is 1 wide and 1 high
+        view.Draw(Gfx.MainTex, [new Binding("gbuf", first)], new Vec4(0, 0, 0.5f, 1));
+        view.Draw(Gfx.MainTex, [new Binding("gbuf", second)], new Vec4(0.5f, 0, 0.5f, 1));
     }
 }

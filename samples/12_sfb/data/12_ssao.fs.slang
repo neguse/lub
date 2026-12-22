@@ -2,11 +2,8 @@
 // Projection is reduced to the two scalars (proj00, proj11), so a view-space
 // sample point projects to uv as:
 //   suv.x = (proj00 * x / z) * 0.5 + 0.5
-//   suv.y = (proj11 * y / z) * 0.5 + 0.5
-// The G-buffer is an offscreen target stored y-down, so the sample uv still
-// needs suv.y = 1 - suv.y (same flip the shadow map needs); without it the AO
-// samples a vertically mirrored location and smears a floating band across the
-// floor behind objects.
+//   suv.y = 0.5 - (proj11 * y / z) * 0.5
+// y goes up in view space and down in uv.
 LUB_TEXTURE2D(scene);
 LUB_TEXTURE2D(gnormal);
 LUB_TEXTURE2D(gpos);
@@ -53,7 +50,7 @@ float hash12(float2 p) {
 
     float2 suv =
         float2(u.params.x * sp.x / sp.z, u.params.y * sp.y / sp.z) * 0.5 + 0.5;
-    suv.y = 1.0 - suv.y; // G-buffer is offscreen (y-down) vs the sample uv
+    suv.y = 1.0 - suv.y;
     if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0)
       continue;
 

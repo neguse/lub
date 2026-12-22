@@ -46,7 +46,7 @@ class TestLayers : IGame
         Test.Check(panel.Step(PanelView.MoveSeconds) == 0 && !panel.Moving(5), "the floating line did not arrive or counted as sunk");
 
         Ed.SaveFile(doc);
-        _ = doc.Reloaded();
+        _ = doc.Reloaded(new DeclarationReader { });
         Ed.Prepare(panel, text, log);
         Test.Check(panel.Moving(5) && !panel.MovingToFront(5), "the reloaded line 5 did not start to sink");
         var sank = panel.Step(PanelView.MoveSeconds + 0.01f);

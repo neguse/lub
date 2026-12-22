@@ -7,10 +7,10 @@
 #endif
 #include "extension.h"
 #include "files.h"
-#include "launch.h"
 #include "opened.h"
 #include "path_util.h"
 #include "player_args.h"
+#include "player_launch.h"
 #include "run.h"
 #include "vm_origin.h"
 #include "watchdog.h"

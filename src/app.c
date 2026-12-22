@@ -154,6 +154,7 @@ bool app_init(App *app, Process *proc) {
 
 void app_begin(App *app) {
   app->in_init = true;
+  app->just_loaded = true;
   // What App.Config sets
   app->readback_depth = 8;
   app->resource_sweep_after_frames = 120;
@@ -366,7 +367,7 @@ void app_frame_end(App *app) {
   // Reclaim the backing data of frame-scoped views
   app_frame_garbage_drain(app);
   digest_frame_end(app);
-  app->reloaded = false;
+  app->just_loaded = false;
   if (!app->stopped)
     app->resource_frame++;
   app->frame_index++;

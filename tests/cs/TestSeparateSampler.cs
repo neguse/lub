@@ -34,13 +34,12 @@ class TestSeparateSampler : IGame
         if (Check.Over()) return;
         frames++;
         Check.That(frames < 300, "test_separate_sampler: read_texture never became ready");
-        var vsFile = Io.LoadText("data/test_separate_sampler.vs.slang");
-        var vsOrNull = vsFile.Text;
-        var separateFsFile = Io.LoadText("data/test_separate_sampler.fs.slang");
-        var macroFsFile = Io.LoadText("data/test_separate_sampler_macro.fs.slang");
+        var vsOrNull = Io.LoadText("data/test_separate_sampler.vs.slang").Text;
         var sharedFsOrNull = Io.LoadText("data/test_separate_sampler_shared.fs.slang").Text;
         var extraFsOrNull = Io.LoadText("data/test_separate_sampler_extra.fs.slang").Text;
-        if (vsOrNull is not { } vs || separateFsFile.Text is not { } separateFs || macroFsFile.Text is not { } macroFs || sharedFsOrNull is not { } sharedFs || extraFsOrNull is not { } extraFs)
+        var separateFsOrNull = Io.LoadText("data/test_separate_sampler.fs.slang").Text;
+        var macroFsOrNull = Io.LoadText("data/test_separate_sampler_macro.fs.slang").Text;
+        if (vsOrNull is not { } vs || separateFsOrNull is not { } separateFs || macroFsOrNull is not { } macroFs || sharedFsOrNull is not { } sharedFs || extraFsOrNull is not { } extraFs)
             return;
 
         if (compared)
@@ -49,17 +48,17 @@ class TestSeparateSampler : IGame
             // Advance the stage and check them one by one
             var s = errStep;
             errStep++;
-            if (s == 0) { Check.Error("shared", "second"); _ = Gfx.UseShader("shared", vs, sharedFs, 1); }
-            else if (s == 1) { Check.Error("shared", "shared"); _ = Gfx.UseShader("shared", vs, sharedFs, 1); }
-            else if (s == 2) { Check.Error("shared", "LUB_TEXTURE2D"); _ = Gfx.UseShader("shared", vs, sharedFs, 1); }
-            else if (s == 3) { Check.Error("extra", "extra"); _ = Gfx.UseShader("extra", vs, extraFs, 1); }
-            else if (s == 4) { Check.Error("extra", "LUB_TEXTURE2D"); _ = Gfx.UseShader("extra", vs, extraFs, 1); }
+            if (s == 0) { Check.Error("shared", "second"); _ = Gfx.UseShader("shared", vs, sharedFs); }
+            else if (s == 1) { Check.Error("shared", "shared"); _ = Gfx.UseShader("shared", vs, sharedFs); }
+            else if (s == 2) { Check.Error("shared", "LUB_TEXTURE2D"); _ = Gfx.UseShader("shared", vs, sharedFs); }
+            else if (s == 3) { Check.Error("extra", "extra"); _ = Gfx.UseShader("extra", vs, extraFs); }
+            else if (s == 4) { Check.Error("extra", "LUB_TEXTURE2D"); _ = Gfx.UseShader("extra", vs, extraFs); }
             else Check.Pass();
             return;
         }
 
-        var shSeparate = Gfx.UseShader("separate", vs, separateFs, vsFile.Version * 31 + separateFsFile.Version);
-        var shMacro = Gfx.UseShader("macro", vs, macroFs, vsFile.Version * 31 + macroFsFile.Version);
+        var shSeparate = Gfx.UseShader("separate", vs, separateFs);
+        var shMacro = Gfx.UseShader("macro", vs, macroFs);
         var leftTex = Gfx.UseTexture("left", 2, 1, GfxPixelFormat.Rgba8, left, 1,
             new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Repeat });
         var rightTex = Gfx.UseTexture("right", 2, 1, GfxPixelFormat.Rgba8, right, 1,

@@ -60,14 +60,21 @@ record struct AppRef(int Id);
 /// ソースの場所を持たない error では Line と Column は 0 で、.tcsb を読めない error では Path は `App.Use` に渡した module。
 record struct BuildError(string Path, int Line, int Column, string Text);
 
+/// hot reload で値を引き継げなかったこと。
+/// Path は値の場所で、同じ理由の値がほかにもあるときは最初の 1 つの場所。More はほかの値の数。
+/// Declared は、宣言が変わったために値を引き継げなくなった物の名前で、namespace と型引数を除いて書く。
+/// field は "Actor.Hp"、static は "Game.score"、enum や union などの型は "Color"。library の中の物なら ""。
+/// Text は、場所と理由と今の値を人に伝える 1 行で、log に出る物と同じ。
+record struct ReloadNote(string Path, int More, string Declared, string Text);
+
 /// 開いた app の今の様子。
 /// Running は、プログラムがあって動いているか。
 /// 最初の build が通らない間と、.tcsb を読めなかったときは false。
 /// Reloads と Restarts は増えていく数で、前に見た値と比べて、その間に起きたことを知る。
 /// Reloads は hot reload を当てた回数、Restarts は `Init` からやり直した回数 (状態を引き継げない変更と `App.Restart`)。
 /// BuildErrors は最後の build の error で、build が通ると空に戻る。
-/// ReloadNotes は、最後に当てた hot reload で値を引き継げなかった物と理由。1 つが 1 行。
-record struct AppStatus(bool Running, int Reloads, int Restarts, List<BuildError> BuildErrors, List<string> ReloadNotes);
+/// ReloadNotes は、最後に当てた hot reload で値を引き継げなかったこと。
+record struct AppStatus(bool Running, int Reloads, int Restarts, List<BuildError> BuildErrors, List<ReloadNote> ReloadNotes);
 
 /// 開いた app に見せる XR の片眼。
 /// Target は描き先で、`Target = true` で宣言した color の texture。
@@ -135,8 +142,11 @@ static partial class App
     /// 途中の場面でしか使わない shader と file も、この frame で全部宣言し、読む。
     public static partial bool Exporting();
 
-    /// hot reload を当てた後の最初の frame か。
-    public static partial bool Reloaded();
+    /// いまのコードで動く最初の frame か。
+    /// 始めの frame と、`Restart` などで作り直した後の最初の frame と、hot reload を当てた後の最初の frame で true。`Init` の中でも true。
+    /// コードで作る形や表を `if (App.JustLoaded())` の中で作ると、始めに 1 度作り、コードを直すと作り直す。
+    /// 前のコードで書いた状態を `Load` で戻した後も、最初の frame で true。
+    public static partial bool JustLoaded();
 
     /// `Init` か `Frame` が途中で止まったときの、止まった理由と場所。
     /// 前に呼んでから止まっていなければ null。
@@ -270,8 +280,8 @@ static partial class Xr
 record struct TextureRef(int Id, int Version);
 
 /// `Gfx.UseShader` で宣言した shader。
-/// 寿命と Version は `TextureRef` と同じ。
-record struct ShaderRef(int Id, int Version);
+/// 寿命は `TextureRef` と同じ。
+record struct ShaderRef(int Id);
 
 /// `Gfx.UseBuffer` で宣言した buffer。
 /// 寿命と Version は `TextureRef` と同じ。
@@ -405,10 +415,11 @@ record struct PickHit(int Draw, List<PickCaller> Callers);
 
 /// GPU で描く。
 /// 資源は毎 frame key で宣言し、宣言が途切れると破棄される (`ConfigOptions.ResourceSweepAfterFrames`)。
-/// version は中身の番号で、同じ番号は同じ中身という約束。
+/// buffer と texture の version は中身の番号で、同じ番号は同じ中身という約束。
 /// 前と同じ version なら data を読まず、違えば作り直す。
+/// shader に番号は無く、ソースが前と違えば作り直す。
 /// data を作るのが重いときは、`KeepBuffer` と `KeepTexture` で前のものが残っているかを先に見る。
-/// 同じ key の buffer か shader を同じ frame に違う version で宣言すると error。
+/// 同じ key の buffer を同じ frame に違う version で、または shader を違うソースで宣言すると error。
 static partial class Gfx
 {
     /// 画面。
@@ -424,11 +435,11 @@ static partial class Gfx
     /// 描く shader を宣言する (Slang)。
     /// vertex は `vs_main`、fragment は `fs_main` を持つ。
     /// 作り直しで compile できなければ、ログに出して前の shader のまま描く。
-    public static partial ShaderRef UseShader(string key, string vertex, string fragment, int version);
+    public static partial ShaderRef UseShader(string key, string vertex, string fragment);
 
     /// compute shader を宣言する。
     /// source は `cs_main` を持つ。
-    public static partial ShaderRef UseComputeShader(string key, string source, int version);
+    public static partial ShaderRef UseComputeShader(string key, string source);
 
     /// shader が読む buffer を宣言する。
     /// T は数だけでできた型 (`float`、`int`、`Vec3`、自分の `record struct`) で、そのまま詰めて渡し、shader は同じ並びの struct の `StructuredBuffer` で読む。
@@ -705,30 +716,30 @@ enum IoKind { Missing = 0, File = 1, Directory = 2 }
 
 /// `Io.LoadText` の結果。
 /// Text は、まだ読めていなければ null。
-/// Version は中身が変わると変わる番号で、shader などの version に使える。
-/// Error は Status が Error のときの理由で、ほかは空。
+/// Version は中身が変わると変わる番号で、この Text から作る buffer などの version に使える。
+/// Error は Status が Error のときの理由で、ほかは null。
 /// 読み直しに失敗したときは、Status が Error のまま、前の Text が残る。
-record struct LoadedText(string? Text, int Version, IoStatus Status, string Error);
+record struct LoadedText(string? Text, int Version, IoStatus Status, string? Error);
 
 /// `Io.LoadBytes` の結果。
 /// Data 以外は `LoadedText` と同じ。
-record struct LoadedBytes(Bytes? Data, int Version, IoStatus Status, string Error);
+record struct LoadedBytes(Bytes? Data, int Version, IoStatus Status, string? Error);
 
 /// `Io.LoadGltf` の結果。
 /// Primitives は、まだ読めていなければ空。
 /// ほかは `LoadedText` と同じ。
-record struct LoadedGltf(List<GltfPrimitive> Primitives, int Version, IoStatus Status, string Error);
+record struct LoadedGltf(List<GltfPrimitive> Primitives, int Version, IoStatus Status, string? Error);
 
 /// `Png.Load` の結果。
 /// Pixels は、まだ読めていなければ null。
 /// 1 行は Stride byte。
 /// ほかは `LoadedText` と同じ。
 record struct LoadedImage(Bytes? Pixels, int Width, int Height, GfxPixelFormat Format, int Stride, int Version,
-    IoStatus Status, string Error);
+    IoStatus Status, string? Error);
 
 /// path の先にあるもの。
 /// Size は file の byte 数 (2^31 - 1 で頭打ち)。
-/// Version は中身が変わったかもしれないときに変わる番号で、前に見た値と比べるためだけに使う (machine の file は更新時刻から、lub に埋めた cs-lib は中身から作る)。
+/// Version は中身が変わったかもしれないときに変わる番号で、前に見た値と比べるためだけに使う (machine の file は更新時刻と大きさから、lub に埋めた cs-lib は中身から作る)。
 /// Kind が Missing なら、Size と Version は 0。
 record struct FileStat(IoKind Kind, int Size, int Version);
 
@@ -750,7 +761,8 @@ record struct GltfMaterial(string? Name, Color BaseColor, float Metallic, float 
 record struct GltfPrimitive(MeshData Mesh, int MaterialIndex, GltfMaterial? Material);
 
 /// file。
-/// `Load` で始まる関数は毎 frame 呼べて、file が書き換わると新しい中身を返す。
+/// `Load` で始まる関数は毎 frame 呼べて、file が書き換わると、次の frame から新しい中身を返す。
+/// 1 つの frame の中では、何度呼んでも同じ結果になる (ゲームが自分で書いた file は、すぐ新しくなる)。
 /// 読めるまで Status が Pending の結果を返し、待たない。
 /// path は project の directory から (空の path は project の directory)。
 static partial class Io
@@ -863,6 +875,14 @@ enum MeshSdfOp
 /// Name は Bone の名前で、ほかは空。
 record struct SdfNode(MeshSdfOp Op, int A, int B, List<float> Params, string Name);
 
+/// mesh の部品の形。
+enum MeshPartKind { Triangle = 1, Quad = 2, Box = 3, Sphere = 4, Cylinder = 5 }
+
+/// mesh の部品 1 つ (平らな List の要素)。
+/// Triangle は角 A、B、C と法線 Normal。Quad は縁に沿った順の角 A、B、C、D と法線 Normal。Box は中心 A と、中心から面までの B。Sphere は中心 A と半径 B.X で、縦に Rings、まわりに Segs に分ける。Cylinder は軸が y で、中心 A、半径 B.X、高さ B.Y で、まわりを Segs に分ける。
+/// 使わない値は 0 で、Color の A はどれも使わない。
+record struct MeshPart(MeshPartKind Kind, Vec3 A, Vec3 B, Vec3 C, Vec3 D, Vec3 Normal, int Rings, int Segs, Color Color, float Metallic, float Roughness);
+
 /// 頂点の列の並び。
 /// どれも 4 float ごとに区切れ、shader の struct とそのまま合う。
 enum MeshLayout
@@ -894,6 +914,10 @@ static partial class Mesh
     /// 木は Lubx の `Sdf` で組み立てる。
     public static partial MeshData SdfMesh(List<SdfNode> nodes, int root, int n, float skinK);
 
+    /// 部品を集めて、1 つの mesh にする。
+    /// 部品は Lubx の `Shapes` で作る。
+    public static partial MeshData PartsMesh(List<MeshPart> parts);
+
     /// 頂点を 1 本の float の列に並べる。
     /// mesh に無い値は、法線は (0, 0, 1)、tangent は (1, 0, 0, 0)、色は 0.8 の灰色、metallic は 0、roughness は 0.8、uv は 0、skin は最初の bone だけで埋める。
     public static partial List<float> Interleave(MeshData mesh, MeshLayout layout);
@@ -919,7 +943,8 @@ record struct GlyphMesh(MeshData Mesh, float Advance);
 static partial class Font
 {
     /// 縦の寸法。
-    public static partial FontMetrics Metrics(ByteSource font);
+    /// font として読めない中身なら null。
+    public static partial FontMetrics? Metrics(ByteSource font);
 
     /// 文字を px の大きさで画像にする。
     /// font に無い codepoint は null。

@@ -68,7 +68,8 @@ bool tcs_look_at(TcsHeap *heap, const char *path, TcsTakeNode take,
                  void *context);
 
 // Every object once, by the shortest path to it, no more than `depth` steps
-// away from a static and among the first `items` of a list. Without `text`.
+// away from a static and among the first `items` of a list. Without `text`. The
+// middle of a long path is … and leads nowhere.
 bool tcs_objects(TcsHeap *heap, int32_t depth, int32_t items, TcsTakeNode take,
                  void *context);
 

@@ -36,8 +36,9 @@ static partial class Texts
     /// どちらの端も文字の境目でなければ bug である。
     public static string Slice(this string text, int from, int? count = null)
     {
-        var size = count ?? text.ByteCount() - from;
-        return size >= 0 ? Part(text, Edge(text, from), Edge(text, from + size) - from) : throw new Exception($"a text of {size} bytes");
+        var start = Edge(text, from);
+        var size = count ?? text.ByteCount() - start;
+        return size >= 0 ? Part(text, start, Edge(text, start + size) - start) : throw new Exception($"a text of {size} bytes");
     }
 
     /// 位置 `from` から後ろで、最初の `part` の位置。

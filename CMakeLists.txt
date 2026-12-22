@@ -4,6 +4,12 @@ if(APPLE)
   enable_language(OBJC)
 endif()
 
+# lub and the third-party libraries must agree on whether assert is compiled in, so there is always a build type.
+get_property(LUB_MULTI_CONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(NOT CMAKE_BUILD_TYPE AND NOT LUB_MULTI_CONFIG)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Release, RelWithDebInfo or Debug" FORCE)
+endif()
+
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 17)
@@ -14,6 +20,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # sequences as line continuations. Applies to every target incl. smoke tests.
 if(MSVC)
   add_compile_options(/utf-8)
+endif()
+
+# Every machine gives the same bits: a * b + c is rounded twice, also where the
+# processor has an instruction that rounds once. MSVC does so by itself.
+if(NOT MSVC)
+  add_compile_options(-ffp-contract=off)
 endif()
 
 # Emscripten branch toggle. LUB_WASM is the canonical flag for everything
@@ -359,12 +371,6 @@ if(LUB_GAME_C)
     add_executable(lub ${LUB_MAIN_SOURCES})
   endif()
   target_link_libraries(lub PRIVATE lub_objs tcs-runtime)
-  if(MSVC)
-    set_source_files_properties("${LUB_GAME_C}" PROPERTIES COMPILE_OPTIONS /fp:precise)
-  else()
-    # Every machine gives the same bits, as in tcs-runtime
-    set_source_files_properties("${LUB_GAME_C}" PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-fast-math")
-  endif()
 elseif(ANDROID)
   message(FATAL_ERROR "The Android player is a game made with tcs c: set LUB_GAME_C")
 elseif(NOT LUB_WASM)
@@ -409,11 +415,7 @@ if(LUB_HAS_COMPILER)
   add_library(lub_compiler STATIC EXCLUDE_FROM_ALL src/compiler.c "${TCS_C}" src/project.c src/watch.c "${TCS_SYSTEM_PACK_C}")
   target_include_directories(lub_compiler PRIVATE src)
   target_link_libraries(lub_compiler PUBLIC tcs-runtime SDL3::SDL3)
-  # As in tcs-runtime: every machine gives the same bits
-  if(MSVC)
-    target_compile_options(lub_compiler PRIVATE /fp:precise)
-  else()
-    target_compile_options(lub_compiler PRIVATE -ffp-contract=off -fno-fast-math)
+  if(NOT MSVC)
     # Fast in a Debug build of lub too: every save waits for it
     set_source_files_properties("${TCS_C}" PROPERTIES COMPILE_OPTIONS -O2)
   endif()

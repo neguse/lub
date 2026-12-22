@@ -81,8 +81,8 @@ class SpriteBatch
     ];
 
     const int DiscSize = 64;
-    static Atlas? white = null;
-    static Atlas? disc = null;
+    static readonly Atlas White = new Atlas { Key = "lubx_white" };
+    static readonly Atlas Ball = new Atlas { Key = "lubx_disc" };
 
     /// 資源の key の始まり。
     public required string Key;
@@ -106,8 +106,8 @@ class SpriteBatch
 
     // The source is always the same, so all batches share one shader.
     ShaderRef UseShader() => Instanced
-        ? Gfx.UseShader("lubx/sprite/instanced", InstancedVs, Fs, 1)
-        : Gfx.UseShader("lubx/sprite/legacy", VertexVs, Fs, 1);
+        ? Gfx.UseShader("lubx/sprite/instanced", InstancedVs, Fs)
+        : Gfx.UseShader("lubx/sprite/legacy", VertexVs, Fs);
 
     /// 絵を集め始める。前に集めたものは捨てる。
     public void Begin()
@@ -136,13 +136,12 @@ class SpriteBatch
         Put(atlas, src, new Vec2(cx, cy), new Vec2(w, h), rot, tint ?? Color.White);
     }
 
-    /// `Sprite` に、角度の cos と sin、色の 4 つの値を別々に渡す。
-    /// 角度の変わらない絵をたくさん置くとき、cos と sin を 1 度だけ求めておける。
-    public void SpriteColor(
-        Atlas atlas, Rect src, float cx, float cy, float w, float h, float cos, float sin,
-        float r, float g, float b, float a)
+    /// `Sprite` に、角度の代わりに、絵の右の辺が向く方向を渡す。right の長さは 1。
+    /// たくさんの絵を回すとき、方向を持っておけば、毎 frame cos と sin を求めなくてよい。
+    public void SpriteFacing(
+        Atlas atlas, Rect src, float cx, float cy, float w, float h, Vec2 right, Color? tint = null)
     {
-        Put(atlas, src, new Vec2(cx, cy), new Vec2(w, h), new Vec2(cos, sin), new Color(r, g, b, a));
+        Put(atlas, src, new Vec2(cx, cy), new Vec2(w, h), right, tint ?? Color.White);
     }
 
     /// 1 色の長方形を、(x, y) が左上になるように置く。
@@ -188,7 +187,7 @@ class SpriteBatch
     // Text may have added glyphs to the atlas after the layer was opened.
     static TextureRef? TextureOf(SpriteLayer layer)
     {
-        if (layer.Atlas.Changed()) _ = layer.Atlas.Ensure();
+        if (layer.Atlas.Changed()) layer.Atlas.Ensure();
         return layer.Atlas.Texture;
     }
 
@@ -227,7 +226,7 @@ class SpriteBatch
         layers[atlas.Key] = layer;
         if (!layer.Open)
         {
-            if (!atlas.Ensure()) return null;
+            if (!atlas.Ready()) return null;
             layer.Atlas = atlas;
             layer.Open = true;
             order.Add(layer);
@@ -238,14 +237,13 @@ class SpriteBatch
 
     static Atlas WhiteAtlas()
     {
-        var atlas = white ?? Atlas.FromPixels("lubx_white", 4, 4, Lists.Repeat((byte)255, 4 * 4 * 4), 1);
-        white = atlas;
-        return atlas;
+        if (White.W == 0) White.SetPixels(4, 4, Lists.Repeat((byte)255, 4 * 4 * 4));
+        return White;
     }
 
     static Atlas DiscAtlas()
     {
-        if (disc is { } made) return made;
+        if (Ball.W > 0) return Ball;
         List<byte> pixels = [];
         for (var y = 0; y < DiscSize; y++)
         {
@@ -260,9 +258,8 @@ class SpriteBatch
                 pixels.Add((byte)(int)(alpha * 255));
             }
         }
-        var atlas = Atlas.FromPixels("lubx_disc", DiscSize, DiscSize, pixels, 1);
-        disc = atlas;
-        return atlas;
+        Ball.SetPixels(DiscSize, DiscSize, pixels);
+        return Ball;
     }
 }
 

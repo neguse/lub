@@ -37,6 +37,7 @@ static class Statements
             case LocalSyntax x: return ReadLocal(body, at, x);
             case DeconstructSyntax x: return ReadDeconstruct(body, at, x);
             case AssignSyntax x: return Assignments.Read(body, at, x);
+            case StepSyntax x: return Assignments.ReadStep(body, at, x);
             case CallSyntax x: return ReadCall(body, at, x.Call, "write _ = in front to throw it away");
             case DiscardSyntax x: return Conversions.Settle(body, Expressions.Read(body, x.Value)) is { } value ? [Writer.Make(at, new Evaluate(value.Code))] : [];
             case IfSyntax x: return ReadIf(body, at, x);

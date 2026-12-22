@@ -382,11 +382,7 @@ sealed class CSharpOutline
                 });
                 break;
             case PostfixUnaryExpressionSyntax x when x.Kind() is SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression:
-                Node(x.IsKind(SyntaxKind.PostIncrementExpression) ? "assign Add" : "assign Subtract", whole, () =>
-                {
-                    Expression(x.Operand);
-                    o.Line("number int 1", At(x.OperatorToken.Span));
-                });
+                Node(x.IsKind(SyntaxKind.PostIncrementExpression) ? "step Add" : "step Subtract", whole, () => Expression(x.Operand));
                 break;
             case InvocationExpressionSyntax x: Node("evaluate", whole, () => Expression(x)); break;
             default: Unknown(expression); break;

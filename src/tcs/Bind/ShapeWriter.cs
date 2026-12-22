@@ -55,9 +55,9 @@ class ShapeWriter
         if (part.Default is not { } value) return new Part(part.Name, number, null);
         var name = $"default({table.Whole(type)}.{part.Name})";
         var code = Given(Constants.Default(To.Contents.ValueOf(value), table, of));
-        var function = To.To.Functions.NumberOf(name);
+        var function = To.Entries.Functions.NumberOf(name);
         var made = new Function { Name = name, Locals = [], ParameterCount = 0, Result = number, Body = [new Statement(To.Contents.PlaceOf(value), new Return(code))] };
-        var known = To.To.Declared.Values[value.Number];
+        var known = To.Entries.Declared.Values[value.Number];
         if (!known.Entries.Contains(To.Entry)) known.Entries.Add(To.Entry);
         To.Add(function, made, known);
         return new Part(part.Name, number, function);

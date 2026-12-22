@@ -10,6 +10,7 @@
 #include <string.h>
 
 typedef struct Opened {
+  App *app;
   Player *player;
   Origin *origin; // the player's
 } Opened;
@@ -26,7 +27,7 @@ static void *open_app(App *owner, App *child, const char *path,
     free(o);
     return NULL;
   }
-  *o = (Opened){player, origin};
+  *o = (Opened){child, player, origin};
   game_host_set(child, &(GameHost){.debug = &debug_hooks,
                                    .call_sites = player_call_sites,
                                    .user = player,
@@ -53,25 +54,10 @@ static void restart(void *opened) {
   player_restart(((Opened *)opened)->player);
 }
 
-static LubStr text_for(App *owner, const char *text, size_t size) {
+static LubStr text_for(App *owner, const char *text) {
+  size_t size = strlen(text);
   return (LubStr){(const char *)lub_api_frame_copy(owner, text, size),
                   (int32_t)size};
-}
-
-// The lines of a text.
-static const LubStr *lines_for(App *owner, const char *text, int32_t *count) {
-  int32_t most = 1;
-  for (const char *c = text; *c; c++)
-    most += *c == '\n';
-  LubStr *lines =
-      (LubStr *)lub_api_frame_memory(owner, (size_t)most * sizeof(LubStr));
-  *count = 0;
-  while (*text) {
-    size_t size = strcspn(text, "\n");
-    lines[(*count)++] = text_for(owner, text, size);
-    text += size + (text[size] == '\n');
-  }
-  return lines;
 }
 
 static void status(void *opened, App *owner, LubAppStatus *out) {
@@ -83,13 +69,21 @@ static void status(void *opened, App *owner, LubAppStatus *out) {
       owner, (size_t)(now.error_count + 1) * sizeof(LubBuildError));
   for (int32_t i = 0; i < now.error_count; i++) {
     const BuildError *e = &now.errors[i];
-    errors[i] =
-        (LubBuildError){text_for(owner, e->path, strlen(e->path)), e->line,
-                        e->column, text_for(owner, e->text, strlen(e->text))};
+    errors[i] = (LubBuildError){text_for(owner, e->path), e->line, e->column,
+                                text_for(owner, e->text)};
   }
   out->build_errors = errors;
   out->build_errors_count = now.error_count;
-  out->reload_notes = lines_for(owner, now.notes, &out->reload_notes_count);
+  LubReloadNote *notes = (LubReloadNote *)lub_api_frame_memory(
+      owner, (size_t)(now.note_count + 1) * sizeof(LubReloadNote));
+  for (int32_t i = 0; i < now.note_count; i++) {
+    const TcsNote *n = &now.notes[i];
+    notes[i] =
+        (LubReloadNote){text_for(owner, n->path), n->more,
+                        text_for(owner, n->declared), text_for(owner, n->text)};
+  }
+  out->reload_notes = notes;
+  out->reload_notes_count = now.note_count;
 }
 
 // A state and the program that it was saved under, which says what the bytes
@@ -97,6 +91,7 @@ static void status(void *opened, App *owner, LubAppStatus *out) {
 typedef struct Saved {
   Program *program;
   TcsBytes state;
+  bool just_loaded; // App.JustLoaded of the frame that comes after it
 } Saved;
 
 static void drop(void *saved) {
@@ -107,7 +102,8 @@ static void drop(void *saved) {
 }
 
 static void *save(void *opened, char *error, size_t error_size) {
-  const Player *player = ((Opened *)opened)->player;
+  const Opened *o = (const Opened *)opened;
+  const Player *player = o->player;
   TcsHeap *heap = player_heap(player);
   if (!heap) {
     SDL_strlcpy(error, "the app does not run", error_size);
@@ -117,6 +113,7 @@ static void *save(void *opened, char *error, size_t error_size) {
   if (!s)
     return NULL;
   s->program = program_keep(player_program(player));
+  s->just_loaded = o->app->just_loaded;
   if (tcs_save(heap, &s->state))
     return s;
   SDL_strlcpy(error, tcs_why(heap), error_size);
@@ -126,12 +123,17 @@ static void *save(void *opened, char *error, size_t error_size) {
 
 static bool load(void *opened, const void *saved, char *error,
                  size_t error_size) {
-  const Player *player = ((Opened *)opened)->player;
+  const Opened *o = (const Opened *)opened;
+  const Player *player = o->player;
   const Saved *s = (const Saved *)saved;
   TcsHeap *heap = player_heap(player);
-  if (heap && player_program(player)->ops->load_state(
-                  heap, s->program->tcs, s->state.bytes, s->state.size))
+  const Program *now = player_program(player);
+  if (heap && now->ops->load_state(heap, s->program->tcs, s->state.bytes,
+                                   s->state.size)) {
+    // What other code made is made again
+    o->app->just_loaded = s->just_loaded || s->program != now;
     return true;
+  }
   SDL_strlcpy(error, heap ? tcs_why(heap) : "the app does not run", error_size);
   return false;
 }

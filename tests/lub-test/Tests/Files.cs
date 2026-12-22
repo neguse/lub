@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace LubTest.Tests;
@@ -17,6 +18,7 @@ public static class Files
         yield return new Test("files.kinds", ["tools", "files", "process"], Kinds);
         yield return new Test("files.edit", ["tools", "files", "process", "lider"], Edit);
         yield return new Test("files.two-writes", ["tools", "files", "process"], TwoWrites);
+        yield return new Test("files.arrive", ["tools", "files", "process"], Arrive);
         // The snapshot runs a copy of the lub executable, which finds its shared libraries only on Linux
         if (site.Linux) yield return new Test("files.bundle", ["tools", "files"], Bundle);
     }
@@ -45,6 +47,94 @@ public static class Files
         await lub.Must("""{"cmd":"quit"}""");
         var code = await lub.Exit(TimeSpan.FromMinutes(1));
         run.Check(code == 0, "lub exited with " + code + " after quit");
+    }
+
+    /// <summary>What a game makes at its start from files (Text, Atlas, Assets) while they are not there, when they come, when they change, and when they are none of their kind.
+    /// The game tells what is ready each time it changes, and lub says each file that can not be used once.</summary>
+    private static async Task Arrive(Run run)
+    {
+        await Prepare.Lub(run);
+        var game = Path.Combine(run.Temp, "game");
+        Directory.CreateDirectory(Path.Combine(game, "data"));
+        File.WriteAllText(Path.Combine(game, "Arrive.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+        File.WriteAllText(Path.Combine(game, "Arrive.cs"), """
+            using Lub;
+            using Lubx;
+
+            class Arrive : IGame
+            {
+                SpriteBatch batch = new SpriteBatch { Key = "batch", LogicalW = 64, LogicalH = 64 };
+                Text font = new Text { Key = "font", Path = "data/font.ttf", Px = 16 };
+                Atlas picture = new Atlas { Key = "picture", Path = "data/picture.png" };
+                string told = "";
+
+                public void Init() => App.Config(new ConfigOptions { Width = 64, Height = 64 });
+
+                public void Frame(float dt)
+                {
+                    var shader = Assets.Shader("shader", "data/none.vs.slang", "data/none.fs.slang");
+                    var now = $"font {font.Ready()} {Math.Round(font.LineHeight())} {Math.Round(font.Width("AA"))}, picture {picture.Ready()} {picture.W}, shader {shader != null}";
+                    if (now != told) Console.WriteLine(now);
+                    told = now;
+                    batch.Begin();
+                    font.Draw(batch, "AA", 0, 20);
+                    batch.Quad(picture, new Rect(0, 0, 8, 8), 32, 32, 32, 32);
+                    Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
+                    batch.Flush();
+                    Gfx.EndPass();
+                }
+            }
+            """);
+        var font = Path.Combine(game, "data", "font.ttf");
+        var picture = Path.Combine(game, "data", "picture.png");
+        var lub = run.Control(run.Site.Lub, [Path.Combine(game, "Arrive.csproj")]);
+        try
+        {
+            // The lines that some frames write, and whether the letters (above) and the picture (below) are drawn
+            var capture = Path.Combine(run.Temp, "seen.png");
+            async Task<(string Lines, bool Letters, bool Picture)> Frames()
+            {
+                var first = lub.Events.Count;
+                await lub.Must($$"""{"cmd":"run","frames":4,"capture":{{JsonSerializer.Serialize(capture)}}}""", TimeSpan.FromMinutes(5));
+                var lines = lub.Events.Skip(first).Where(e => e["event"]?.GetValue<string>() == "log").Select(e => e["text"]!.GetValue<string>());
+                var seen = PngDiff.Load(capture);
+                bool Any(int left, int top, int right, int bottom) => Enumerable.Range(top, bottom - top)
+                    .Any(y => Enumerable.Range(left, right - left).Any(x => seen.Rgb(x, y) != (0, 0, 0)));
+                return (string.Join("\n", lines), Any(0, 0, 32, 32), Any(32, 32, 64, 64));
+            }
+            async Task Expect(string what, bool letters, bool isPicture, params string[] lines)
+            {
+                var seen = await Frames();
+                run.Check(seen == (string.Join("\n", lines), letters, isPicture), $"{what}: letters {seen.Letters}, picture {seen.Picture}, lines:\n{seen.Lines}");
+            }
+
+            await Expect("no file is there", false, false,
+                "lubx: data/none.vs.slang: missing", "lubx: data/none.fs.slang: missing", "lubx: data/font.ttf: missing", "lubx: data/picture.png: missing",
+                "font False 0 0, picture False 0, shader False");
+            await Expect("still none", false, false);
+            File.Copy(run.Site.Path_("tests", "cs", "data", "fonts", "MPLUS1p-subset.ttf"), font);
+            await Expect("the font comes", true, false, "font True 24 22, picture False 0, shader False");
+            File.Copy(run.Site.Path_("tests", "dotnet", "Small", "data", "picture.png"), picture);
+            await Expect("the picture comes", true, true, "font True 24 22, picture True 32, shader False");
+            // Files out of one archive have one time
+            var time = File.GetLastWriteTimeUtc(font);
+            File.Copy(run.Site.Path_("lider", "src", "data", "UDEVGothic-Regular.ttf"), font, true);
+            File.SetLastWriteTimeUtc(font, time);
+            await Expect("the font changes", true, true, "font True 19 16, picture True 32, shader False");
+            File.WriteAllBytes(font, File.ReadAllBytes(font)[..100_000]);
+            await Expect("half of a font", false, true, "lubx: data/font.ttf: it is no TrueType font", "font False 0 0, picture True 32, shader False");
+            File.Copy(run.Site.Path_("lider", "src", "data", "UDEVGothic-Regular.ttf"), font, true);
+            await Expect("all of it", true, true, "font True 19 16, picture True 32, shader False");
+            File.WriteAllText(picture, "no picture");
+            await Expect("the picture is broken, and the one before stays", true, true, "lubx: data/picture.png: png_load failed: unknown image type");
+            File.Copy(run.Site.Path_("lider", "tests", "asset", "pic.png"), picture, true);
+            await Expect("another picture comes", true, true, "font True 19 16, picture True 8, shader False");
+            await Quit(run, lub);
+        }
+        finally
+        {
+            lub.Kill();
+        }
     }
 
     /// <summary>The game lub edit opens in lider has the mounts its .csproj declares, at the targets lub chooses for their kinds, as under `lub Game.csproj`:

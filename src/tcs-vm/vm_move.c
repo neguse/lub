@@ -18,15 +18,16 @@
 
 // What an old thing has become.
 typedef struct Thing {
-  void *made;       // NULL until something that goes on holds it. Of a value
-                    // that is not boxed any more: itself
-  const char *gone; // a list, an object of the library or a boxed value that
-                    // has nowhere to go
+  void *made;         // NULL until something that goes on holds it. Of a value
+                      // that is not boxed any more: itself
+  const Reason *gone; // a list, an object of the library or a boxed value that
+                      // has nowhere to go
 } Thing;
 
 typedef struct Note {
-  const char *why, *end; // `end` says what stands there now
-  TcsBytes path;         // of the first place
+  const Reason *why;
+  const char *end; // what stands there now
+  TcsBytes path;   // of the first place
   int32_t count;
   int64_t keys;   // that went
   bool is_static; // it is about this static and nothing else
@@ -103,7 +104,7 @@ TCS_STOPS static void lose(Mover *m, const TcsType *type, const char *at,
   lose_at(m, m->holder, (size_t)(at - m->start), type, why);
 }
 
-static Note *new_note(Mover *m, const char *why, const char *end) {
+static Note *new_note(Mover *m, const Reason *why, const char *end) {
   if (m->note_count == m->note_space) {
     int32_t space = m->note_space * 2 + 8;
     m->notes = room_for(m, m->notes, (size_t)space, sizeof(Note));
@@ -116,10 +117,11 @@ static Note *new_note(Mover *m, const char *why, const char *end) {
 
 // The same thing about many places is said once.
 static Note *note_at(Mover *m, int32_t holder, size_t offset,
-                     const TcsType *type, const char *why, const char *end) {
+                     const TcsType *type, const Reason *why, const char *end) {
   for (int32_t i = 0; i < m->note_count; i++)
-    if (m->notes[i].why == why && m->notes[i].end == end &&
-        !m->notes[i].is_static) {
+    if (m->notes[i].why->text == why->text && m->notes[i].end == end &&
+        !m->notes[i].is_static &&
+        strcmp(m->notes[i].why->declared, why->declared) == 0) {
       m->notes[i].count++;
       return &m->notes[i];
     }
@@ -128,16 +130,24 @@ static Note *note_at(Mover *m, int32_t holder, size_t offset,
   return made;
 }
 
-static void note_static(Mover *m, const Static *one, const char *why,
+static void note_static(Mover *m, const Static *one, const Reason *why,
                         const char *end) {
   Note *made = new_note(m, why, end);
   made->is_static = true;
   put_text(&made->path, one->name);
 }
 
-static void note(Mover *m, const TcsType *type, const char *at, const char *why,
-                 const char *end) {
+static void note(Mover *m, const TcsType *type, const char *at,
+                 const Reason *why, const char *end) {
   note_at(m, m->holder, (size_t)(at - m->start), type, why, end);
+}
+
+static const Reason *reason(Mover *m, const char *text, const char *name,
+                            int32_t words) {
+  const Reason *made = vm_reason(&m->texts, text, name, words);
+  if (!made)
+    tcs_stop(m->into, "out of memory");
+  return made;
 }
 
 static const char again[] = ", so it has its initial value again";
@@ -146,25 +156,24 @@ static const char default_now[] = ", so it has its default value";
 static const char null_now[] = ", so it is null now";
 static const char same_keys[] = " have become the same as others and are gone";
 
-static void put_notes(const Mover *m, TcsBytes *into) {
+static const char *path_of(const Note *note) {
+  return note->path.bytes ? (const char *)note->path.bytes : "";
+}
+
+static void put_note(const Note *note, TcsBytes *into) {
   char number[48];
-  for (int32_t i = 0; i < m->note_count; i++) {
-    const Note *note = &m->notes[i];
-    put_text(into, note->path.bytes ? (const char *)note->path.bytes : "");
-    if (note->count > 1) {
-      snprintf(number, sizeof number, " and %d more", (int)note->count - 1);
-      put_text(into, number);
-    }
-    put_text(into, ": ");
-    if (note->keys) {
-      snprintf(number, sizeof number, "%lld of the keys",
-               (long long)note->keys);
-      put_text(into, number);
-    }
-    put_text(into, note->why);
-    put_text(into, note->end);
-    put_text(into, "\n");
+  put_text(into, path_of(note));
+  if (note->count > 1) {
+    snprintf(number, sizeof number, " and %d more", (int)note->count - 1);
+    put_text(into, number);
   }
+  put_text(into, ": ");
+  if (note->keys) {
+    snprintf(number, sizeof number, "%lld of the keys", (long long)note->keys);
+    put_text(into, number);
+  }
+  put_text(into, note->why->text);
+  put_text(into, note->end);
 }
 
 // ---- Running the new program
@@ -235,7 +244,8 @@ static const char *why_lost(const TcsHeap *from, const Plan *plan) {
 
 // ---- What has nowhere to go
 
-static const char *gone_object(Mover *m, const TypePlan *plan, const char *at) {
+static const Reason *gone_object(Mover *m, const TypePlan *plan,
+                                 const char *at) {
   if (!plan->type)
     return NULL;
   return plan->gone ? plan->gone : thing_of(m, pointer_at(at), at)->gone;
@@ -246,9 +256,9 @@ static const char *gone_object(Mover *m, const TypePlan *plan, const char *at) {
 // something to put in the place of that one. What becomes of a list, of an
 // object of the library and of a boxed value is known from find_gone. A value
 // with which the whole state is lost has not gone.
-static const char *gone(Mover *m, const TcsType *type, const char *at) {
+static const Reason *gone(Mover *m, const TcsType *type, const char *at) {
   const TypePlan *plan = plan_of(m, type);
-  const char *why = plan->gone;
+  const Reason *why = plan->gone;
   if (why || !plan->type || plan->is_copy)
     return why;
   switch (type->kind) {
@@ -258,7 +268,7 @@ static const char *gone(Mover *m, const TcsType *type, const char *at) {
       if (entry->kind != FROM)
         continue;
       const TcsMember *part = &type->members[entry->number];
-      const char *one = gone(m, part->type, at + part->offset);
+      const Reason *one = gone(m, part->type, at + part->offset);
       if (one && entry->initial < 0)
         why = one;
     }
@@ -288,11 +298,11 @@ static const char *gone(Mover *m, const TcsType *type, const char *at) {
   }
 }
 
-static const char *gone_inside(Mover *m, int32_t number) {
+static const Reason *gone_inside(Mover *m, int32_t number) {
   TcsBlock *block = m->walk.found[number].block;
   const TcsType *type = block->of.type;
   const char *at = (const char *)(block + 1);
-  const char *why = NULL;
+  const Reason *why = NULL;
   m->holder = number;
   m->start = at;
   if (type->kind == TCS_CLASS) {
@@ -304,7 +314,7 @@ static const char *gone_inside(Mover *m, int32_t number) {
       if (entry->kind != FROM)
         continue;
       const TcsMember *field = &type->members[entry->number];
-      const char *one = gone(m, field->type, at + field->offset);
+      const Reason *one = gone(m, field->type, at + field->offset);
       if (one && plan->is_library)
         why = one;
     }
@@ -317,7 +327,8 @@ static const char *gone_inside(Mover *m, int32_t number) {
     return NULL;
   m->start = list->items;
   for (int32_t i = 0; i < list->count; i++) {
-    const char *one = gone(m, type->of, m->start + (size_t)i * type->of->size);
+    const Reason *one =
+        gone(m, type->of, m->start + (size_t)i * type->of->size);
     if (one)
       why = one;
   }
@@ -343,13 +354,13 @@ static void find_gone(Mover *m) {
     }
   }
   for (int32_t i = 0; i < m->walk.count; i++) {
-    const char *why = gone_inside(m, i);
+    const Reason *why = gone_inside(m, i);
     m->things[i].gone = why;
   }
   for (bool is_done = false; !is_done;) {
     is_done = true;
     for (int32_t i = m->walk.count; i-- > 0;) {
-      const char *why = m->things[i].gone ? NULL : gone_inside(m, i);
+      const Reason *why = m->things[i].gone ? NULL : gone_inside(m, i);
       if (why) {
         m->things[i].gone = why;
         is_done = false;
@@ -358,7 +369,7 @@ static void find_gone(Mover *m) {
   }
 }
 
-static const char *why_gone(Mover *m, const TcsType *type, const char *at) {
+static const Reason *why_gone(Mover *m, const TcsType *type, const char *at) {
   return m->plan->can_go ? gone(m, type, at) : NULL;
 }
 
@@ -433,10 +444,10 @@ static void move_parts(Mover *m, const TcsType *type, const TypePlan *plan,
     const Entry *entry = &plan->entries[i];
     const TcsMember *into = &plan->type->members[i];
     if (entry->kind == LOST)
-      lose(m, type, at, entry->why);
+      lose(m, type, at, entry->why->text);
     if (entry->kind == FROM) {
       const TcsMember *was = &type->members[entry->number];
-      const char *why = why_gone(m, was->type, at + was->offset);
+      const Reason *why = why_gone(m, was->type, at + was->offset);
       if (!why) {
         move_value(m, was->type, at + was->offset, to + into->offset);
         continue;
@@ -517,7 +528,7 @@ static void move_value(Mover *m, const TcsType *type, const char *at,
     if (!is_there(type, at))
       return;
     const char *of = at + type->members[0].offset;
-    const char *why = why_gone(m, type->of, of);
+    const Reason *why = why_gone(m, type->of, of);
     if (why) {
       note(m, type, at, why, null_now);
       return;
@@ -575,16 +586,16 @@ static void fill_object(Mover *m, const TcsType *type, const char *was,
     const TcsMember *into = &plan->type->members[i];
     if (entry->kind == LOST)
       lose_at(m, m->walk.found[m->holder].holder,
-              m->walk.found[m->holder].offset, NULL, entry->why);
+              m->walk.found[m->holder].offset, NULL, entry->why->text);
     if (entry->kind == FROM) {
       const TcsMember *from = &type->members[entry->number];
-      const char *why = why_gone(m, from->type, was + from->offset);
+      const Reason *why = why_gone(m, from->type, was + from->offset);
       if (!why) {
         move_value(m, from->type, was + from->offset, now + into->offset);
         continue;
       }
       if (entry->initial < 0)
-        lose(m, from->type, was + from->offset, why);
+        lose(m, from->type, was + from->offset, why->text);
       note(m, from->type, was + from->offset, why, again);
     } else if (entry->why) {
       note_at(m, m->walk.found[m->holder].holder,
@@ -618,6 +629,18 @@ static void fill(Mover *m, int32_t number) {
     move_value(m, type, was, m->filling);
 }
 
+// The type whose declaration makes the keys of a Dictionary others. They stand
+// in its field `keys`.
+static const char *changed_key(const Mover *m, const TcsType *type) {
+  for (int32_t i = 0; i < type->member_count; i++)
+    if (strcmp(type->members[i].name, "keys") == 0 &&
+        type->members[i].type->kind == TCS_LIST) {
+      const TypePlan *key = plan_of(m, type->members[i].type->of);
+      return m->plan->was->base.types[key->changed].name;
+    }
+  return "";
+}
+
 // Puts the keys in order whose hash can be another one now.
 static void rehash(Mover *m) {
   m->filling = NULL;
@@ -630,8 +653,9 @@ static void rehash(Mover *m) {
     void *object = m->things[m->queue[i]].made;
     run(m, plan_of(m, type)->rehash, &went, (void *[]){&object});
     if (went > 0)
-      note_at(m, found->holder, found->offset, NULL, same_keys, "")->keys +=
-          went;
+      note_at(m, found->holder, found->offset, NULL,
+              reason(m, same_keys, changed_key(m, type), 1), "")
+          ->keys += went;
   }
 }
 
@@ -734,7 +758,7 @@ static void make_constants(Mover *m) {
 
 // Why the static begins again though its own text is what it was: it is made
 // from a constant that has changed.
-static const char *why_read(Mover *m, const Static *one) {
+static const Reason *why_read(Mover *m, const Static *one) {
   for (int32_t i = 0; i < one->read_count; i++) {
     if (!m->is_changed[one->reads[i]])
       continue;
@@ -746,7 +770,7 @@ static const char *why_read(Mover *m, const Static *one) {
       tcs_stop(m->into, "out of memory");
     memcpy(why, name, length);
     memcpy(why + length, end, sizeof end);
-    return why;
+    return reason(m, why, name, 2);
   }
   return NULL;
 }
@@ -758,7 +782,7 @@ static void move_static(Mover *m, int32_t number) {
   char *to = m->into->statics + now->base.statics[number].offset;
   if (plan->from >= 0) {
     const TcsType *type = old_static(m, plan->from)->type;
-    const char *why = plan->why;
+    const Reason *why = plan->why;
     if (!why)
       why = why_read(m, one);
     if (!why)
@@ -930,11 +954,38 @@ static bool may_differ(const Vm *vm, const Program *was, const Program *now) {
   return false;
 }
 
+static void forget_notes(Vm *vm) {
+  arena_free(&vm->note_arena);
+  vm->notes = NULL;
+  vm->note_count = 0;
+}
+
+static const char *kept_text(Vm *vm, const char *text) {
+  size_t size = strlen(text) + 1;
+  char *to = arena_take(&vm->note_arena, size);
+  return to ? memcpy(to, text, size) : "";
+}
+
 static void keep_notes(Vm *vm, const Mover *m) {
-  TcsBytes notes = {0};
-  put_notes(m, &notes);
-  free(vm->notes);
-  vm->notes = (char *)notes.bytes;
+  forget_notes(vm);
+  if (m->note_count == 0)
+    return;
+  vm->notes =
+      arena_take(&vm->note_arena, (size_t)m->note_count * sizeof(TcsNote));
+  if (!vm->notes)
+    return;
+  vm->note_count = m->note_count;
+  TcsBytes line = {0};
+  for (int32_t i = 0; i < m->note_count; i++) {
+    const Note *note = &m->notes[i];
+    line.size = 0;
+    put_note(note, &line);
+    vm->notes[i] =
+        (TcsNote){kept_text(vm, path_of(note)), note->count - 1,
+                  kept_text(vm, note->why->declared),
+                  kept_text(vm, line.bytes ? (const char *)line.bytes : "")};
+  }
+  free(line.bytes);
 }
 
 // `from` holds the state now: the heap itself, or one aside, which is given
@@ -1005,8 +1056,7 @@ bool tcs_vm_load_state(TcsHeap *heap, const TcsProgram *program,
     return false;
   if (program == heap->program) {
     tcs_heap_replace(heap, from);
-    free(vm_of(heap)->notes);
-    vm_of(heap)->notes = NULL;
+    forget_notes(vm_of(heap));
     return true;
   }
   Plan plan;
@@ -1020,7 +1070,7 @@ bool tcs_vm_load_state(TcsHeap *heap, const TcsProgram *program,
   return is_good;
 }
 
-const char *tcs_vm_notes(TcsHeap *heap) {
-  const char *notes = vm_of(heap)->notes;
-  return notes ? notes : "";
+const TcsNote *tcs_vm_notes(TcsHeap *heap, int32_t *count) {
+  *count = vm_of(heap)->note_count;
+  return vm_of(heap)->notes;
 }

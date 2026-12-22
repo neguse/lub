@@ -33,12 +33,10 @@ class TestInstanceCountZero : IGame
         }
         frames++;
         Check.That(frames < 300, $"readback {stage} never became ready");
-        var vsFile = Io.LoadText("data/test_instance_count_zero.vs.slang");
-        var vs = vsFile.Text;
-        var fsFile = Io.LoadText("data/test_instance_count_zero.fs.slang");
-        var fs = fsFile.Text;
+        var vs = Io.LoadText("data/test_instance_count_zero.vs.slang").Text;
+        var fs = Io.LoadText("data/test_instance_count_zero.fs.slang").Text;
         Check.That(vs != null && fs != null, "shader source missing");
-        var s = Gfx.UseShader("ic_sh", vs ?? throw new Exception("no vs"), fs ?? throw new Exception("no fs"), vsFile.Version ^ fsFile.Version);
+        var s = Gfx.UseShader("ic_sh", vs ?? throw new Exception("no vs"), fs ?? throw new Exception("no fs"));
         // A triangle that covers the whole screen
         var verts = Gfx.UseBuffer("ic_vb", [-1f, -1, 3, -1, -1, 3], 1);
 

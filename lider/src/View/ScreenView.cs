@@ -1,6 +1,6 @@
-// Draws screens on the display.
-// Fills the display with black and, starting from the farthest screen, copies each window's content image into the window's rectangle on the display.
-// Image colors are copied as opaque and blended with the screen's opacity.
+// Draws the pictures of the windows, those of the game and of the inspector.
+// On flat screens they are copied to the display, each into the rectangle of its window, from the farthest screen on. Colors are copied as opaque and blended with the opacity of the screen.
+// In XR there is no display to copy to: then, and on screens around the viewer, they are surfaces in space.
 using Lub;
 using LiderCore;
 
@@ -34,7 +34,7 @@ static class ScreenView
     // behind is the game image placed in Space (null if none). Copied full-screen, behind every screen
     public static void Draw(List<Screen> screens, float viewportW, float viewportH, TextureRef? behind)
     {
-        var shader = Gfx.UseShader("lider_screen", Vs, Fs, 1);
+        var shader = Gfx.UseShader("lider_screen", Vs, Fs);
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         if (behind is { } game)
         {
@@ -66,5 +66,38 @@ static class ScreenView
             }
         }
         Gfx.EndPass();
+    }
+
+    // In XR: the pictures on flat screens, as surfaces in space. The rectangle of the picture within that of the window is the one that the display would have
+    public static void DrawFlat(Stage stage, Canvas world)
+    {
+        foreach (var screen in stage.Work.Screens)
+        {
+            if (!screen.Shown || !screen.OnPlane())
+                continue;
+            foreach (var window in screen.Windows)
+            {
+                if (window.ViewportRect is not { } whole || window.ContentRect is not { } part || window.Content.Picture() is not { } picture
+                    || window.Position is not { } at || whole.W <= 0)
+                    continue;
+                var perM = whole.W / window.Size.X;
+                var rect = new Vec4(at.X + (part.X + part.W * 0.5f - whole.X - whole.W * 0.5f) / perM,
+                    at.Y - (part.Y + part.H * 0.5f - whole.Y - whole.H * 0.5f) / perM, part.W / perM, part.H / perM);
+                stage.Eye.DrawRect(screen, world, rect, new Color(1, 1, 1, screen.Opacity), picture);
+            }
+        }
+    }
+
+    // The picture of the game in a window on a screen around the viewer. false while there is none
+    public static bool DrawRound(Stage stage, Screen screen, Window window, Canvas world)
+    {
+        if (window.Content is not GameView || window.Content.Picture() is not { } picture || window.Position == null)
+            return false;
+        var angle = stage.AngleOf(window);
+        var y = stage.HeightOf(window);
+        var on = stage.Eye.CanvasOf(screen, world);
+        Theme.Plate(on, Theme.Surface, angle, y, Space.R, window.Size.X, window.Size.Y);
+        Quad3d.Curved(on, picture, new Color(1, 1, 1, 1), angle, y, Space.R, window.Size.X, window.Size.Y, 0, 1);
+        return true;
     }
 }

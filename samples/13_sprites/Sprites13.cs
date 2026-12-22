@@ -60,7 +60,7 @@ class Sprites13 : IGame
     int scoreFrame = 0;
 
     SpriteBatch batch = new SpriteBatch { Key = "sprites13_batch", LogicalW = Width, LogicalH = Height };
-    Atlas? atlas = null;
+    Atlas atlas = new Atlas { Key = "sprites13_atlas" };
     FpsMeter meter = new FpsMeter { };
     FixedStep step = new FixedStep { };
 
@@ -79,7 +79,7 @@ class Sprites13 : IGame
             else Console.WriteLine($"unknown word: {word}");
         }
         meter.Fps = targetFps;
-        atlas = Atlas.FromPixels("sprites13_atlas", Cell * 5, Cell, Pixels(), 1);
+        atlas.SetPixels(Cell * 5, Cell, Pixels());
     }
 
     void Set(string name, string value)
@@ -109,7 +109,6 @@ class Sprites13 : IGame
 
     public void Frame(float dt)
     {
-        if (atlas is not { } pictures) return;
         meter.Tick();
         var fps = meter.Fps;
 
@@ -131,12 +130,12 @@ class Sprites13 : IGame
 
         batch.Begin();
         Profiler.BeginScope("sprites.draw");
-        foreach (var sprite in sprites) DrawSprite(pictures, sprite);
+        foreach (var sprite in sprites) DrawSprite(sprite);
         Profiler.EndScope("sprites.draw");
         Profiler.BeginScope("sprites.hud");
-        batch.Quad(pictures, White, 8, 8, 248, 46, new Color(0, 0, 0, 0.56f));
-        DrawText(pictures, 16, 16, $"SPRITES:{sprites.Count}", 3, new Color(0.90f, 0.96f, 1));
-        DrawText(pictures, 16, 36, $"FPS:{Rounded(fps)} TARGET:{Rounded(targetFps)}", 2, new Color(0.78f, 1, 0.70f));
+        batch.Quad(atlas, White, 8, 8, 248, 46, new Color(0, 0, 0, 0.56f));
+        DrawText(16, 16, $"SPRITES:{sprites.Count}", 3, new Color(0.90f, 0.96f, 1));
+        DrawText(16, 36, $"FPS:{Rounded(fps)} TARGET:{Rounded(targetFps)}", 2, new Color(0.78f, 1, 0.70f));
         Profiler.EndScope("sprites.hud");
         Profiler.BeginScope("batch.flush");
         batch.Flush();
@@ -218,7 +217,7 @@ class Sprites13 : IGame
     }
 
     // A sprite grows and shrinks again over its life
-    void DrawSprite(Atlas pictures, Sprite sprite)
+    void DrawSprite(Sprite sprite)
     {
         var age = (sprite.Life - sprite.Left) / sprite.Life;
         var pulse = Math.Sin(Math.PI * age);
@@ -231,11 +230,11 @@ class Sprites13 : IGame
         var red = 0.58f + 0.42f * sin;
         var green = 0.58f + 0.42f * (-0.5f * sin + 0.8660254f * cos);
         var blue = 0.58f + 0.42f * (-0.5f * sin - 0.8660254f * cos);
-        batch.SpriteColor(pictures, sprite.Picture, sprite.Position.X * Width, sprite.Position.Y * Height, size, size,
-            sprite.Angle.X, sprite.Angle.Y, red, green, blue, alpha);
+        batch.SpriteFacing(atlas, sprite.Picture, sprite.Position.X * Width, sprite.Position.Y * Height, size, size,
+            sprite.Angle, new Color(red, green, blue, alpha));
     }
 
-    void DrawText(Atlas pictures, int x, int y, string text, int scale, Color color)
+    void DrawText(int x, int y, string text, int scale, Color color)
     {
         var left = x;
         foreach (var letter in text.Chars())
@@ -246,7 +245,7 @@ class Sprites13 : IGame
                 for (var column = 0; column < 3; column++)
                 {
                     if ((rows[row] & (4 >> column)) == 0) continue;
-                    batch.Quad(pictures, White, left + column * scale, y + row * scale, scale, scale, color);
+                    batch.Quad(atlas, White, left + column * scale, y + row * scale, scale, scale, color);
                 }
             }
             left += 4 * scale;

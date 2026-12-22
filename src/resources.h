@@ -20,7 +20,8 @@ typedef struct ResEntry {
   int64_t version;
   int64_t last_seen_frame;
   // The App.declare_epoch of the last declaration, and the version at that
-  // time. Differs from version when compile fails.
+  // time, which differs from version when the declaration failed. A shader has
+  // no version: its text says what it is.
   uint64_t declared_epoch;
   int64_t declared_version;
   union {
@@ -42,14 +43,17 @@ typedef struct ResEntry {
     struct {
       uintptr_t h;
       ShaderReflection refl;
-      // Version whose compile failed.
-      // Declarations with the same version are not compiled again until it is
-      // fixed.
-      bool failed;
-      int64_t failed_version;
-      // Vertex shader source used by Gfx.Pick to replay draws (graphics shaders
-      // only). pick_h is the shader that combines it with a fragment shader
-      // writing the draw index, created on the first Pick
+      // What the last declaration was given, compiled or not: the vertex or the
+      // compute source, NUL, the fragment source, NUL. fs_len is -1 for a
+      // compute shader. NULL before the first declaration.
+      char *text;
+      int32_t first_len, fs_len;
+      // Why there is no h: the text did not compile, and there was no shader
+      // before it.
+      char *error;
+      // The vertex source of h, with which Gfx.Pick replays draws (NULL for a
+      // compute shader). pick_h is the shader that combines it with a fragment
+      // shader writing the draw index, created on the first Pick
       char *vs_src;
       uintptr_t pick_h;
       ShaderReflection pick_refl;

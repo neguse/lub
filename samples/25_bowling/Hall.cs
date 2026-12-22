@@ -12,38 +12,38 @@ static class Hall
 
     public static MeshData Model()
     {
-        List<float> hall = [];
-        Shapes.Box(hall, 0, 2.5f, 22, 16, 6, 0.3f, Navy);
+        List<MeshPart> hall = [];
+        hall.Add(Shapes.Box(new Vec3(0, 2.5f, 22), new Vec3(8, 3, 0.15f), Navy));
         for (var lane = -2; lane <= 2; lane++)
         {
             var x = lane * 2.25f;
             AddBoards(hall, x);
             if (lane != 0)
             {
-                Shapes.Box(hall, x - 0.7f, -0.06f, 9, 0.31f, 0.06f, 23, Navy);
-                Shapes.Box(hall, x + 0.7f, -0.06f, 9, 0.31f, 0.06f, 23, Navy);
+                hall.Add(Shapes.Box(new Vec3(x - 0.7f, -0.06f, 9), new Vec3(0.155f, 0.03f, 11.5f), Navy));
+                hall.Add(Shapes.Box(new Vec3(x + 0.7f, -0.06f, 9), new Vec3(0.155f, 0.03f, 11.5f), Navy));
             }
             AddMachine(hall, x);
             for (var i = 0; i < 4; i++)
             {
                 var z = 1f + i * 5;
-                Shapes.Box(hall, x, 4.65f, z, 0.42f, 0.16f, 3.2f, Brass);
-                Shapes.Box(hall, x, 4.54f, z, 0.27f, 0.035f, 3.0f, Lamp);
+                hall.Add(Shapes.Box(new Vec3(x, 4.65f, z), new Vec3(0.21f, 0.08f, 1.6f), Brass));
+                hall.Add(Shapes.Box(new Vec3(x, 4.54f, z), new Vec3(0.135f, 0.0175f, 1.5f), Lamp));
             }
         }
         // The lamp above the pins
-        Shapes.Box(hall, 0, 0.57f, 18.30f, 1.2f, 0.025f, 0.045f, Lamp);
+        hall.Add(Shapes.Box(new Vec3(0, 0.57f, 18.30f), new Vec3(0.6f, 0.0125f, 0.0225f), Lamp));
         AddWall(hall, -1);
         AddWall(hall, 1);
 
-        var mesh = Shapes3d.FromInterleaved(hall);
+        var mesh = Mesh.PartsMesh(hall);
         // What lies on the floor is polished
         mesh.MetalRough = mesh.Positions.Select(at => new Vec2(0, at.Y < 0.03f ? 0.22f : 0.65f));
         return mesh;
     }
 
     // The 39 boards of a lane, each of nine pieces that differ a little in color.
-    static void AddBoards(List<float> hall, float laneX)
+    static void AddBoards(List<MeshPart> hall, float laneX)
     {
         var half = Lane.HalfWidth / 39;
         var length = (Lane.DeckEnd + 2.5f) / 9;
@@ -56,31 +56,33 @@ static class Hall
                 var wood = new Color(0.73f + tone, 0.53f + tone, 0.31f + tone);
                 var near = -2.5f + piece * length;
                 var far = near + length;
-                Shapes.Quad(hall, new Vec3(x - half, 0, near), new Vec3(x - half, 0, far), new Vec3(x + half, 0, far),
-                    new Vec3(x + half, 0, near), Vec3.Up, wood);
+                hall.Add(Shapes.Quad(
+                    new Vec3(x - half, 0, near), new Vec3(x - half, 0, far), new Vec3(x + half, 0, far), new Vec3(x + half, 0, near),
+                    Vec3.Up, wood));
             }
         }
     }
 
     // The front of the machine that sets up the pins, with five bars on it.
-    static void AddMachine(List<float> hall, float x)
+    static void AddMachine(List<MeshPart> hall, float x)
     {
-        Shapes.Box(hall, x, 1.15f, 20.8f, 2.05f, 1.55f, 0.18f, Navy);
-        Shapes.Box(hall, x, 1.86f, 20.68f, 1.90f, 0.04f, 0.05f, Brass);
-        Shapes.Box(hall, x, 0.45f, 20.68f, 1.90f, 0.025f, 0.05f, Blue);
+        hall.Add(Shapes.Box(new Vec3(x, 1.15f, 20.8f), new Vec3(1.025f, 0.775f, 0.09f), Navy));
+        hall.Add(Shapes.Box(new Vec3(x, 1.86f, 20.68f), new Vec3(0.95f, 0.02f, 0.025f), Brass));
+        hall.Add(Shapes.Box(new Vec3(x, 0.45f, 20.68f), new Vec3(0.95f, 0.0125f, 0.025f), Blue));
         for (var bar = 0; bar < 5; bar++)
         {
             var height = 0.4f + (2 - Math.Abs(bar - 2)) * 0.18f;
-            Shapes.Box(hall, x - 0.64f + bar * 0.32f, 1.15f, 20.67f, 0.055f, height, 0.03f, Brass);
+            hall.Add(Shapes.Box(new Vec3(x - 0.64f + bar * 0.32f, 1.15f, 20.67f), new Vec3(0.0275f, height * 0.5f, 0.015f), Brass));
         }
     }
 
     // side is -1 for the left wall and 1 for the right one.
-    static void AddWall(List<float> hall, int side)
+    static void AddWall(List<MeshPart> hall, int side)
     {
-        Shapes.Box(hall, side * 6.3f, 2.2f, 9, 0.22f, 4.4f, 26, Navy);
-        for (var rib = 0; rib < 14; rib++) Shapes.Box(hall, side * 6.16f, 2.2f, -3 + rib * 1.9f, 0.10f, 4.4f, 0.10f, Brass);
+        hall.Add(Shapes.Box(new Vec3(side * 6.3f, 2.2f, 9), new Vec3(0.11f, 2.2f, 13), Navy));
+        for (var rib = 0; rib < 14; rib++)
+            hall.Add(Shapes.Box(new Vec3(side * 6.16f, 2.2f, -3 + rib * 1.9f), new Vec3(0.05f, 2.2f, 0.05f), Brass));
         // The strip of light along the lane
-        Shapes.Box(hall, side * (Lane.HalfWidth + Lane.GutterWidth + 0.04f), 0.31f, 10, 0.025f, 0.018f, 20, Lamp);
+        hall.Add(Shapes.Box(new Vec3(side * (Lane.HalfWidth + Lane.GutterWidth + 0.04f), 0.31f, 10), new Vec3(0.0125f, 0.009f, 10), Lamp));
     }
 }

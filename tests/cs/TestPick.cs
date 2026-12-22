@@ -47,7 +47,7 @@ class TestPick : IGame
     {
         if (Check.Over()) return;
         frame++;
-        var sh = Gfx.UseShader("test_pick", Vs, Fs, 1);
+        var sh = Gfx.UseShader("test_pick", Vs, Fs);
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
         Quad(sh, -1, 1, 0.5f);
         Quad(sh, -1, 0, 0.3f);

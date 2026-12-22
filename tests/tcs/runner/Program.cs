@@ -117,6 +117,8 @@ static class Program
         SourceText[] inNet = [.. Files(Path.Combine(system, "dotnet"), ""), .. engineInNet];
         all.Add(("names of a game", name => AnyNames(name, library, engine, inNet, tcs, csharp.Value)));
 
+        all.Add(("names of .NET in docs/tcs/language.md", name => Habits(name, File.ReadAllText(Path.Combine(root, "docs", "tcs", "language.md")))));
+
         var chosen = all.Where(test => test.Name.Contains(part)).ToArray();
         Parallel.ForEach(chosen, new ParallelOptions { MaxDegreeOfParallelism = Threads }, test =>
         {
@@ -221,6 +223,16 @@ static class Program
         if (tcs.Check(tcs.With([.. engine, game])) is { Count: > 0 } mistakes) Fail(name, Show(mistakes));
         var beside = inNet.Where(file => !file.IsIn("tcs-system")).Concat(engine).Append(game).Select(file => CSharp.Read(file.Text, file.Path)).ToArray();
         if (csharp.Broken(beside).Take(MostShown).ToArray() is { Length: > 0 } broken) Fail(name, $"the C# compiler refuses it\n  {string.Join("\n  ", broken)}");
+    }
+
+    // The first column of the table in chapter 20.1 has every name for which an error says what to write instead, and no other.
+    static void Habits(string name, string language)
+    {
+        var rows = language.Split("### 20.1 ")[1].Split('\n').Where(line => line.StartsWith("| `"));
+        var told = rows.SelectMany(row => row.Split('|')[1].Split('`').Where((_, i) => i % 2 == 1)).ToArray();
+        var known = Bind.Habits.Ways.Pairs().Select(pair => pair.Key);
+        if (told.Except(known).Concat(known.Except(told)).ToArray() is { Length: > 0 } other) Fail(name, $"only on one side: {string.Join(" ", other)}");
+        if (told.Distinct().Count() < told.Length) Fail(name, "a name stands there twice");
     }
 
     static void Refuse(string name, Case one, Tcs tcs)

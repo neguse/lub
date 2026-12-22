@@ -1,6 +1,6 @@
 // The shaders the windows use are declared before any file window is open.
 // If shader creation starts on the frame that first opens a file, that frame stalls while they are created.
-// Declaring a key again with another version in the same frame is an error, so the test declares each of them after lider and looks for that error.
+// Declaring a key again with another source in the same frame is an error, so the test declares each of them after lider and looks for that error.
 using Lub;
 using LiderCore;
 
@@ -26,7 +26,7 @@ class TestPanelShaders : IGame
         if (asked < 0)
             Test.Check(error == "", error);
         else
-            Test.Check(error.Contains(Keys[asked]) && error.Contains("different versions"), $"{Keys[asked]} is not declared before the first window opens: {error}");
+            Test.Check(error.Contains(Keys[asked]) && error.Contains("different sources"), $"{Keys[asked]} is not declared before the first window opens: {error}");
         lider.Frame(dt);
         frames++;
         if (frames < 3)
@@ -34,7 +34,7 @@ class TestPanelShaders : IGame
         Test.Check(lider.Work().Windows().Count == 0, "a window is open already");
         asked++;
         if (asked < Keys.Count)
-            _ = Gfx.UseShader(Keys[asked], Vs, Fs, 2);
+            _ = Gfx.UseShader(Keys[asked], Vs, Fs);
         else
             Test.Pass();
     }

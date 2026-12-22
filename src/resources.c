@@ -36,6 +36,8 @@ static void res_entry_release(ResEntry *e) {
       g_backend->destroy_shader(e->u.sh.h);
     if (e->u.sh.pick_h)
       g_backend->destroy_shader(e->u.sh.pick_h);
+    free(e->u.sh.text);
+    free(e->u.sh.error);
     free(e->u.sh.vs_src);
     break;
   default:

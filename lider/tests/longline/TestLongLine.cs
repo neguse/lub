@@ -70,7 +70,7 @@ class TestLongLine : IGame
         waited = 1;
     }
 
-    // Whether the cursor of the focused window (Lider.CaretViewport) is between the left and right edges of the window
+    // Whether the cursor of the focused window (RecordingLog.Caret) is between the left and right edges of the window
     bool InWindow(Workspace w)
     {
         var window = lider.FocusWindow();

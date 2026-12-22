@@ -32,13 +32,13 @@ class TestBufferRecordingOrder : IGame
         frames++;
         Check.That(frames < 300, "test_buffer_recording_order: readback never became ready");
 
-        var vsFile = Io.LoadText("data/test_buffer_recording_order.vs.slang");
-        var fsFile = Io.LoadText("data/test_buffer_recording_order.fs.slang");
-        var csFile = Io.LoadText("data/test_frame_buffer.cs.slang");
-        if (vsFile.Text is not { } vs || fsFile.Text is not { } fs || csFile.Text is not { } cs)
+        var vsOrNull = Io.LoadText("data/test_buffer_recording_order.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_buffer_recording_order.fs.slang").Text;
+        var csOrNull = Io.LoadText("data/test_frame_buffer.cs.slang").Text;
+        if (vsOrNull is not { } vs || fsOrNull is not { } fs || csOrNull is not { } cs)
             return;
-        var sh = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
-        var copy = Gfx.UseComputeShader("cs", cs, csFile.Version);
+        var sh = Gfx.UseShader("sh", vs, fs);
+        var copy = Gfx.UseComputeShader("cs", cs);
         var opts = new DrawOptions { Depth = false, Cull = GfxCull.None };
         var red = Gfx.UseBuffer("red", [1f, 0, 0, 1], 1);
         var green = Gfx.UseBuffer("green", [0f, 1, 0, 1], 1);

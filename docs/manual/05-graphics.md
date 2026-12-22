@@ -81,11 +81,15 @@ C# とシェーダは、名前でつながる。`new Binding("verts", …)` は�
 
 ## 資源と `version`
 
-シェーダ、バッファ、テクスチャは、名前 (`key`) と `version` で宣言する。`version` は中身の番号である。前と同じ番号なら GPU にあるものが使われ、違えば渡した中身で作り直される。
+シェーダ、バッファ、テクスチャは、名前 (`key`) と中身で宣言する。
+
+シェーダの中身はソースである。前と同じソースなら GPU にあるものが使われ、違えばコンパイルし直される。ファイルに書いても、コードの中の文字列に書いても、保存すれば新しいシェーダで描かれる。
+
+バッファとテクスチャの中身は大きいので、`version` という中身の番号も渡す。前と同じ番号なら GPU にあるものが使われ、違えば渡した中身で作り直される。
 
 | 中身 | 渡し方 | `version` |
 | --- | --- | --- |
-| ファイル | `Io` や `Png` で読んで渡す | 読んだ結果の `Version`。2 つのファイルから作るなら `a.Version * 31 + b.Version` |
+| ファイル | `Io` や `Png` で読んで渡す | 読んだ結果の `Version` |
 | コードで作る大きなデータ | `Gfx.UseBuffer`、`Gfx.UseIndices`、`Gfx.UseTexture` | 中身を変えるたびに変える番号 |
 | 小さいデータ、毎フレーム変わるデータ | `Gfx.FrameData`、`Gfx.FrameIndices` | 要らない |
 
@@ -106,7 +110,7 @@ List<Vec4> MakeTerrain()
 }
 ```
 
-- 同じフレームに、同じ `key` のバッファやシェーダを違う `version` で宣言すると、エラーになる。
+- 同じフレームに、同じ `key` のバッファを違う `version` で、またはシェーダを違うソースで宣言すると、エラーになる。
 - 書き換えたシェーダがコンパイルできなければ、理由がログに出て、前のシェーダのまま描かれる。
 
 ## 毎フレーム変わるデータ (`Gfx.FrameData`)
@@ -141,10 +145,12 @@ class Sky
 | 同時に何枚か | 2 枚目からを `ExtraTargets` に並べる。シェーダは `SV_Target1`、`SV_Target2` に書く |
 | 深度だけ | `Target` を書かず、`DepthTarget` に深度のテクスチャを渡す |
 
-次の例は、小さなテクスチャに描いてから、それを画面いっぱいに広げる。
+次の例は、小さなテクスチャに描いてから、それを画面いっぱいに広げる。絵から次の絵を作るには、描き先の全部を自分の fragment shader で塗る `Fill` (Lubx API) を使う。
 
 ```csharp members
-void DrawLowResolution(ShaderRef scene, ShaderRef copy)
+Fill copy = new Fill { Key = "copy", Path = "data/copy.fs.slang" };
+
+void DrawLowResolution(ShaderRef scene)
 {
     var small = Assets.RenderTarget("small", 320, 180, GfxPixelFormat.Rgba8, GfxFilter.Nearest);
     var depth = Assets.RenderTarget("small_depth", 320, 180, GfxPixelFormat.Depth32f);
@@ -153,9 +159,17 @@ void DrawLowResolution(ShaderRef scene, ShaderRef copy)
     Gfx.Draw(scene, 36, [], new DrawOptions { });
     Gfx.EndPass();
 
-    Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
-    Gfx.Draw(copy, 3, [new Binding("picture", small)], new DrawOptions { Depth = false });
-    Gfx.EndPass();
+    copy.Draw(Gfx.MainTex, [new Binding("picture", small)]);
+}
+```
+
+`data/copy.fs.slang` は、描き先の画素ごとに 1 回動く。受け取る `uv` は、描き先の左上が (0, 0)、右下が (1, 1) で、テクスチャの uv と同じ向きである。だから同じ `uv` で読めば、どのグラフィックスバックエンドでも、描いた絵がそのままの向きで出る。
+
+```hlsl
+LUB_TEXTURE2D(picture);
+
+[shader("fragment")] float4 fs_main(float2 uv : TEXCOORD0) : SV_Target {
+  return LUB_SAMPLE(picture, uv);
 }
 ```
 

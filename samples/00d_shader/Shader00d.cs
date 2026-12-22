@@ -25,8 +25,8 @@ class Shader00d : IGame
 
     public void Frame(float dt)
     {
-        // Compiled in the first frame, and again when the version changes
-        _ = Gfx.UseShader("test", Vertex, Fragment, 1);
+        // Compiled in the first frame, and again when its text changes
+        _ = Gfx.UseShader("test", Vertex, Fragment);
         if (!compiled)
         {
             Console.WriteLine("shader compiled: test");

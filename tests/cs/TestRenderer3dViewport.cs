@@ -32,7 +32,7 @@ class TestRenderer3dViewport : IGame
         if (Check.Over()) return;
         frame++;
         if (frame == 1)
-            cube.Rebuild(Shapes3d.Cube());
+            cube.SetParts([Shapes.Box(Vec3.Zero, Vec3.One, Color.White)]);
         // Toward the top right of the region (if the aspect ratio is not the ratio of the region, the position shifts)
         var at = new Vec3(2.0f, 0.8f, 0);
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
@@ -51,7 +51,7 @@ class TestRenderer3dViewport : IGame
             var vp = ren.ViewProj ?? throw new Exception("no view proj");
             Check.That(Math.Abs(vp.M11 / vp.M00 - (float)VW / VH) < 0.001f,
                 $"the camera aspect is {vp.M11 / vp.M00}, want {(float)VW / VH}");
-            var p = Camera3d.Project(vp, at.X, at.Y, at.Z, VW, VH);
+            var p = Camera3d.Project(vp, at, VW, VH);
             Check.That(p != null, "the cube is behind the camera");
             if (p is not { } pNow) return;
             int x = (int)pNow.X;

@@ -116,10 +116,10 @@ class CoinPusher18 : IGame
 
     public void Frame(float dt)
     {
-        if (!cube.Ready())
+        if (App.JustLoaded())
         {
-            cube.Rebuild(Shapes3d.Cube());
-            cylinder.Rebuild(Shapes3d.Cylinder(24));
+            cube.SetParts([Shapes.Box(Vec3.Zero, Vec3.One, Color.White)]);
+            cylinder.SetParts([Shapes.Cylinder(Vec3.Zero, 1, 1, Color.White, 24)]);
         }
         BeginPicture();
         if (renderer.ViewProj is { } viewProj) FollowPointer(viewProj);

@@ -22,13 +22,13 @@ LubStatus lub_font_metrics(LubContext *ctx, const LubByteSource *font,
                            LubFontMetrics *out) {
   App *app = lub_api_app(ctx);
   const uint8_t *data;
-  size_t size;
-  if (!font_data(app, font, "font_metrics", &data, &size))
+  int32_t size;
+  if (!lub_api_source(app, font, &data, &size))
     return LUB_ERROR;
-  if (!font_metrics_get(data, size, &out->ascent, &out->descent,
-                        &out->line_gap))
-    return lub_api_fail(app, "font: invalid font data");
-  return LUB_OK;
+  return font_metrics_get(data, (size_t)size, &out->ascent, &out->descent,
+                          &out->line_gap)
+             ? LUB_OK
+             : LUB_NONE;
 }
 
 LubStatus lub_font_glyph(LubContext *ctx, const LubByteSource *font,

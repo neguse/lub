@@ -121,7 +121,7 @@ typedef struct App {
   PipelineCache pip_cache;
   uint64_t frame_index;
   // A counter that advances by 1 on each call of Frame. Used to check whether
-  // declarations of different versions for the same key are in the same call (a
+  // declarations of different contents for the same key are in the same call (a
   // contradiction). 0 is used for "not declared yet", so it starts at 1.
   uint64_t declare_epoch;
   // Frame number used to count resource lifetimes.
@@ -137,10 +137,11 @@ typedef struct App {
   // is made anew behind it
   bool restart_requested;
   // Where the game is. in_init: from its creation to its first frame, when
-  // App.Config may be called. quitting, reloaded: App.Quitting and App.Reloaded
-  // of this frame. stopped: this frame stopped before its end. ended: the last
-  // frame was run
-  bool in_init, quitting, exporting, reloaded, stopped, ended;
+  // App.Config may be called. quitting: App.Quitting of this frame.
+  // just_loaded: no frame has ended yet with this code and this state
+  // (App.JustLoaded). stopped: this frame stopped before its end. ended: the
+  // last frame was run
+  bool in_init, quitting, exporting, just_loaded, stopped, ended;
   // What App.TakeError gives next (malloc, NULL = nothing)
   char *error;
 

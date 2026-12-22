@@ -101,16 +101,15 @@ class TestManyDraws : IGame
         frames++;
         Check.That(frames < 600, "test_many_draws: readback never became ready");
 
-        var vsFile = Io.LoadText("data/test_many_draws.vs.slang");
-        var vsOrNull = vsFile.Text;
-        var fsFile = Io.LoadText("data/test_many_draws.fs.slang");
-        var csFile = Io.LoadText("data/test_many_draws.cs.slang");
-        var counterFsFile = Io.LoadText("data/test_many_draws_counter.fs.slang");
-        if (vsOrNull is not { } vs || fsFile.Text is not { } fs || csFile.Text is not { } cs || counterFsFile.Text is not { } counterFs)
+        var vsOrNull = Io.LoadText("data/test_many_draws.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_many_draws.fs.slang").Text;
+        var csOrNull = Io.LoadText("data/test_many_draws.cs.slang").Text;
+        var counterFsOrNull = Io.LoadText("data/test_many_draws_counter.fs.slang").Text;
+        if (vsOrNull is not { } vs || fsOrNull is not { } fs || csOrNull is not { } cs || counterFsOrNull is not { } counterFs)
             return;
-        var sh = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
-        var shCounter = Gfx.UseShader("counter", vs, counterFs, vsFile.Version ^ counterFsFile.Version);
-        var shCs = Gfx.UseComputeShader("cs", cs, csFile.Version);
+        var sh = Gfx.UseShader("sh", vs, fs);
+        var shCounter = Gfx.UseShader("counter", vs, counterFs);
+        var shCs = Gfx.UseComputeShader("cs", cs);
         List<TextureRef> texs = [];
         for (var t = 0; t < ntex; t++)
         {

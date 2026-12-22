@@ -6,14 +6,9 @@ using Lubx;
 class TestSpriteBatchOrder : IGame
 {
     int frame = 0;
-    Atlas? redMade = null;
-    Atlas? blueMade = null;
+    Atlas red = new Atlas { Key = "sb_order_red" };
+    Atlas blue = new Atlas { Key = "sb_order_blue" };
     SpriteBatch batch = new SpriteBatch { Key = "sb_order", LogicalW = 4, LogicalH = 4 };
-
-    static Atlas Solid(string key, int r, int g, int b)
-    {
-        return Atlas.FromPixels(key, 1, 1, [(byte)r, (byte)g, (byte)b, 255]);
-    }
 
     public void Init()
     {
@@ -22,14 +17,13 @@ class TestSpriteBatchOrder : IGame
             Width = 320,
             Height = 180,
         });
-        redMade = Solid("sb_order_red", 255, 0, 0);
-        blueMade = Solid("sb_order_blue", 0, 0, 255);
+        red.SetPixels(1, 1, [255, 0, 0, 255]);
+        blue.SetPixels(1, 1, [0, 0, 255, 255]);
     }
 
     public void Frame(float dt)
     {
         if (Check.Over()) return;
-        if (redMade is not { } red || blueMade is not { } blue) return;
         frame++;
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();

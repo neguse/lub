@@ -304,12 +304,23 @@ class Workspace
             Rescan();
     }
 
-    // The game took in saved source. started tells whether it started over with it
-    public void Reloaded(bool started)
+    Dictionary<string, DeclarationReader> readers = [];
+
+    // What reads the declarations of the file: any version of its text, and the quicker the less is different from the one of the last time
+    public DeclarationReader ReaderOf(string path)
     {
+        var reader = readers.GetOrNull(path) ?? new DeclarationReader { };
+        readers[path] = reader;
+        return reader;
+    }
+
+    // The game took in saved source. started tells whether it started over with it, notes what it could not keep
+    public void Reloaded(bool started, List<ReloadNote> notes)
+    {
+        ReloadNotes = notes;
         InitChanged = [];
         foreach (var doc in Docs)
-            foreach (var name in doc.Reloaded())
+            foreach (var name in doc.Reloaded(ReaderOf(doc.Path())))
                 if (!started)
                     InitChanged.Add(name);
         ErrorsVersion++;
@@ -318,9 +329,11 @@ class Workspace
 
     // Fields whose initial value changed with the last reload ("Type.Field"): the running objects keep the value they had
     public List<string> InitChanged = [];
+    // Values that did not go through the last reload
+    public List<ReloadNote> ReloadNotes = [];
 
     // Errors of the build of the last saved version. The paths are those of the list.
-    // ErrorsVersion goes up every time Errors or InitChanged changes
+    // ErrorsVersion goes up every time Errors, InitChanged or ReloadNotes changes
     public List<BuildError> Errors = [];
     public int ErrorsVersion = 0;
     // Number of builds that failed, and number of times the errors were gone after that
@@ -498,10 +511,7 @@ class Workspace
     public void Arrange(Window? held)
     {
         foreach (var screen in Screens)
-        {
-            screen.Held = screen.Windows.FirstOrNull(window => window == held);
-            screen.Arrange();
-        }
+            screen.Arrange(held);
     }
 
     // Code windows on screen (in arrangement order)

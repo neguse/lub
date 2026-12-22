@@ -666,110 +666,113 @@ LubStatus lub_gfx_keep_texture(LubContext *ctx, LubStr key, int32_t version,
   return LUB_OK;
 }
 
-// Compile and swap in vs/fs (graphics) or cs (compute).
-// On failure, keep the existing shader and only log if there is one; otherwise
-// LUB_ERROR.
-static LubStatus use_shader(App *app, const char *fn, LubStr key, LubStr vs,
-                            LubStr fs, LubStr cs, int32_t version,
-                            LubShaderRef *out) {
+// Whether the last declaration of the entry was given this text.
+static bool same_text(const ResEntry *e, LubStr first, LubStr fs,
+                      bool compute) {
+  const char *text = e->u.sh.text;
+  return text && e->u.sh.first_len == first.len &&
+         e->u.sh.fs_len == (compute ? -1 : fs.len) &&
+         memcmp(text, first.ptr, (size_t)first.len) == 0 &&
+         (compute || memcmp(text + first.len + 1, fs.ptr, (size_t)fs.len) == 0);
+}
+
+static bool keep_text(ResEntry *e, LubStr first, LubStr fs, bool compute) {
+  int32_t fs_len = compute ? 0 : fs.len;
+  char *text = (char *)malloc((size_t)first.len + (size_t)fs_len + 2);
+  if (!text)
+    return false;
+  memcpy(text, first.ptr, (size_t)first.len);
+  text[first.len] = '\0';
+  char *text_fs = text + first.len + 1;
+  if (fs_len > 0)
+    memcpy(text_fs, fs.ptr, (size_t)fs_len);
+  text_fs[fs_len] = '\0';
+  free(e->u.sh.text);
+  e->u.sh.text = text;
+  e->u.sh.first_len = first.len;
+  e->u.sh.fs_len = compute ? -1 : fs.len;
+  return true;
+}
+
+// The shader of the text that the entry keeps. 0 with the reason in err.
+static BackendShader make_shader(const ResEntry *e, ShaderReflection *refl,
+                                 char *err, size_t err_size) {
+  bool compute = e->u.sh.fs_len < 0;
+  const char *text = e->u.sh.text;
+  ShaderBlob vsb = {0}, fsb = {0}, csb = {0};
+  bool ok =
+      compute
+          ? shader_compile_compute_for_backend(text, &csb, refl, err, err_size)
+          : shader_compile_for_backend(text, text + e->u.sh.first_len + 1, &vsb,
+                                       &fsb, refl, err, err_size);
+  BackendShader made = 0;
+  if (ok) {
+    ShaderDesc sd = {
+        .vs_spirv = vsb.spirv,
+        .vs_bytes = vsb.bytes,
+        .fs_spirv = fsb.spirv,
+        .fs_bytes = fsb.bytes,
+        .cs_spirv = csb.spirv,
+        .cs_bytes = csb.bytes,
+        .refl = refl,
+    };
+    made = backend_make_shader(&sd);
+    if (!made)
+      SDL_snprintf(err, err_size, "the backend refused it (see the log)");
+  }
+  shader_blob_free(&vsb);
+  shader_blob_free(&fsb);
+  shader_blob_free(&csb);
+  return made;
+}
+
+// Declares a shader by its text: first and fs are the vertex and the fragment
+// source, or first is a compute source.
+// The text of the last declaration has the same answer as then, also when it
+// did not compile. Another text is compiled. If that fails, an older shader
+// stays in use and the log says why; without one it is an error.
+static LubStatus use_shader(App *app, const char *fn, LubStr key, LubStr first,
+                            LubStr fs, bool compute, LubShaderRef *out) {
   if (app->digest.enabled) {
-    digest_tag(app, cs.ptr ? "use_shader_compute" : "use_shader");
+    digest_tag(app, compute ? "use_shader_compute" : "use_shader");
     digest_str(app, key);
-    digest_i32(app, version);
   }
   char kbuf[LUB_KEY_MAX];
   ResEntry *e = declared_entry(app, fn, key, RES_SHADER, kbuf);
   if (!e)
     return LUB_ERROR;
-  if (declare_conflicts(app, e, version))
+  bool same = same_text(e, first, fs, compute);
+  if (!same && e->declared_epoch == app->declare_epoch)
     return lub_api_fail(
-        app, "%s: key '%s' declared twice in a frame with different versions",
+        app, "%s: key '%s' declared twice in a frame with different sources",
         fn, kbuf);
-  declare_mark(app, e, version);
-  *out = (LubShaderRef){e->handle, version};
-  // A failed version is not recompiled until it is fixed, and the old shader
-  // stays in use.
-  if (e->u.sh.h != 0 && (e->version == version ||
-                         (e->u.sh.failed && e->u.sh.failed_version == version)))
-    return LUB_OK;
+  e->declared_epoch = app->declare_epoch;
+  *out = (LubShaderRef){e->handle};
+  if (same)
+    return e->u.sh.h ? LUB_OK : lub_api_fail(app, "%s", e->u.sh.error);
 
-  // Copy the source, which is borrowed only for the call, into a NUL-terminated
-  // buffer.
-  char *vs_s = NULL, *fs_s = NULL, *cs_s = NULL;
-  bool compute = cs.ptr != NULL;
-  if (compute) {
-    cs_s = (char *)malloc((size_t)cs.len + 1);
-    if (!cs_s)
-      return lub_api_fail(app, "%s: out of memory", fn);
-    memcpy(cs_s, cs.ptr, (size_t)cs.len);
-    cs_s[cs.len] = '\0';
-  } else {
-    vs_s = (char *)malloc((size_t)vs.len + 1);
-    fs_s = (char *)malloc((size_t)fs.len + 1);
-    if (!vs_s || !fs_s) {
-      free(vs_s);
-      free(fs_s);
-      return lub_api_fail(app, "%s: out of memory", fn);
-    }
-    memcpy(vs_s, vs.ptr, (size_t)vs.len);
-    vs_s[vs.len] = '\0';
-    memcpy(fs_s, fs.ptr, (size_t)fs.len);
-    fs_s[fs.len] = '\0';
-  }
-  // Keep the vertex shader source for Gfx.Pick (moved to the entry once swapped
-  // in)
-  char *vs_keep = vs_s ? strdup(vs_s) : NULL;
-
+  if (!keep_text(e, first, fs, compute))
+    return lub_api_fail(app, "%s: out of memory", fn);
+  free(e->u.sh.error);
+  e->u.sh.error = NULL;
   char err[1024];
-  ShaderBlob vsb = {0}, fsb = {0}, csb = {0};
-  ShaderReflection new_refl;
-  bool ok = compute ? shader_compile_compute_for_backend(cs_s, &csb, &new_refl,
-                                                         err, sizeof(err))
-                    : shader_compile_for_backend(vs_s, fs_s, &vsb, &fsb,
-                                                 &new_refl, err, sizeof(err));
-  free(vs_s);
-  free(fs_s);
-  free(cs_s);
-  if (!ok) {
-    free(vs_keep);
-    shader_blob_free(&vsb);
-    shader_blob_free(&fsb);
-    shader_blob_free(&csb);
-    if (e->u.sh.h == 0)
-      return lub_api_fail(app, "%s compile error: %s",
-                          compute ? "compute shader" : "shader", err);
+  ShaderReflection refl;
+  BackendShader made = make_shader(e, &refl, err, sizeof(err));
+  if (!made && e->u.sh.h) {
     SDL_Log("%s: recompile failed for key '%s': %s (keeping old)", fn, kbuf,
             err);
-    e->u.sh.failed = true;
-    e->u.sh.failed_version = version;
     return LUB_OK;
   }
-  ShaderDesc sd = {
-      .vs_spirv = vsb.spirv,
-      .vs_bytes = vsb.bytes,
-      .fs_spirv = fsb.spirv,
-      .fs_bytes = fsb.bytes,
-      .cs_spirv = csb.spirv,
-      .cs_bytes = csb.bytes,
-      .refl = &new_refl,
-  };
-  BackendShader new_h = backend_make_shader(&sd);
-  shader_blob_free(&vsb);
-  shader_blob_free(&fsb);
-  shader_blob_free(&csb);
-  if (!new_h) {
-    free(vs_keep);
-    if (e->u.sh.h == 0)
-      return lub_api_fail(app, "%s: make_shader failed for key '%s'", fn, kbuf);
-    SDL_Log("%s: make_shader failed for key '%s' (keeping old)", fn, kbuf);
-    e->u.sh.failed = true;
-    e->u.sh.failed_version = version;
-    return LUB_OK;
+  if (!made) {
+    char why[1100];
+    SDL_snprintf(why, sizeof(why), "%s compile error: %s",
+                 compute ? "compute shader" : "shader", err);
+    e->u.sh.error = strdup(why);
+    return lub_api_fail(app, "%s", why);
   }
-  BackendShader old_h = e->u.sh.h;
-  if (old_h) {
-    pipeline_cache_invalidate_shader(&app->pip_cache, (uintptr_t)old_h);
-    g_backend->destroy_shader(old_h);
+  if (e->u.sh.h) {
+    pipeline_cache_invalidate_shader(&app->pip_cache, e->u.sh.h);
+    g_backend->destroy_shader(e->u.sh.h);
   }
   if (e->u.sh.pick_h) {
     pipeline_cache_invalidate_shader(&app->pip_cache, e->u.sh.pick_h);
@@ -777,26 +780,22 @@ static LubStatus use_shader(App *app, const char *fn, LubStr key, LubStr vs,
     e->u.sh.pick_h = 0;
   }
   free(e->u.sh.vs_src);
-  e->u.sh.vs_src = vs_keep;
-  e->u.sh.h = new_h;
-  e->u.sh.refl = new_refl;
-  e->u.sh.failed = false;
-  e->version = version;
+  e->u.sh.vs_src = compute ? NULL : strdup(e->u.sh.text);
+  e->u.sh.h = made;
+  e->u.sh.refl = refl;
   return LUB_OK;
 }
 
 LubStatus lub_gfx_use_shader(LubContext *ctx, LubStr key, LubStr vertex,
-                             LubStr fragment, int32_t version,
-                             LubShaderRef *out) {
+                             LubStr fragment, LubShaderRef *out) {
   return use_shader(lub_api_app(ctx), "use_shader", key, vertex, fragment,
-                    (LubStr){NULL, 0}, version, out);
+                    false, out);
 }
 
 LubStatus lub_gfx_use_compute_shader(LubContext *ctx, LubStr key, LubStr source,
-                                     int32_t version, LubShaderRef *out) {
-  LubStr none = {NULL, 0};
-  return use_shader(lub_api_app(ctx), "use_compute_shader", key, none, none,
-                    source.ptr ? source : lub_str_c(""), version, out);
+                                     LubShaderRef *out) {
+  return use_shader(lub_api_app(ctx), "use_compute_shader", key, source,
+                    (LubStr){NULL, 0}, true, out);
 }
 
 // ----------------------------------------------------------------- pass

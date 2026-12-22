@@ -64,12 +64,13 @@ union Outcome(ExpressionSyntax, ThrowSyntax);
 
 record struct StatementSyntax(Place At, StatementForm Form);
 union StatementForm(
-    BlockSyntax, LocalSyntax, DeconstructSyntax, AssignSyntax, CallSyntax, DiscardSyntax, IfSyntax, SwitchSyntax,
+    BlockSyntax, LocalSyntax, DeconstructSyntax, AssignSyntax, StepSyntax, CallSyntax, DiscardSyntax, IfSyntax, SwitchSyntax,
     WhileSyntax, ForSyntax, ForeachSyntax, BreakSyntax, ContinueSyntax, ReturnSyntax, ThrowSyntax);
 record struct BlockSyntax(List<StatementSyntax> Statements);
 record struct LocalSyntax(Name Name, TypeSyntax? Type, ExpressionSyntax Value); // no Type: var
 record struct DeconstructSyntax(List<Name> Names, ExpressionSyntax Value); // var (a, _) = ...; the name _ takes nothing
-record struct AssignSyntax(ExpressionSyntax Target, BinaryOperator? Operator, ExpressionSyntax Value); // no Operator: =, otherwise += and so on; ++ is += 1
+record struct AssignSyntax(ExpressionSyntax Target, BinaryOperator? Operator, ExpressionSyntax Value); // no Operator: =, otherwise += and so on
+record struct StepSyntax(ExpressionSyntax Target, BinaryOperator Operator); // x++ and x--: Add and Subtract
 record struct CallSyntax(ExpressionSyntax Call);
 record struct DiscardSyntax(ExpressionSyntax Value); // _ = ...
 record struct IfSyntax(ExpressionSyntax Condition, StatementSyntax Then, StatementSyntax? Else);

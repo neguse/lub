@@ -86,7 +86,7 @@ class Tonton22 : IGame
     Mesh3d cube = new Mesh3d { Key = "tt_cube" };
     Mesh3d cylinder = new Mesh3d { Key = "tt_cyl" };
     List<Mesh3d> darumas = [new Mesh3d { Key = "tt_daruma0" }, new Mesh3d { Key = "tt_daruma1" }];
-    MeshText? loadedText = null;
+    MeshText text = new MeshText { Key = "tonton_mtext", Path = FontPath, LogicalW = Width, LogicalH = Height };
 
     public void Init()
     {
@@ -96,10 +96,11 @@ class Tonton22 : IGame
 
     public void Frame(float dt)
     {
-        if (cube.Data == null)
+        if (App.JustLoaded())
         {
-            cube.Rebuild(Shapes3d.Cube());
-            cylinder.Rebuild(Shapes3d.Cylinder(28));
+            cube.SetParts([Shapes.Box(Vec3.Zero, Vec3.One, Color.White)]);
+            cylinder.SetParts([Shapes.Cylinder(Vec3.Zero, 1, 1, Color.White, 28)]);
+            foreach (var wrestler in wrestlers) darumas[wrestler.Index].SetSdf(Daruma.Model(wrestler.BodyColor), Daruma.Cells);
         }
         step.Add(dt);
         while (step.Next())
@@ -112,7 +113,7 @@ class Tonton22 : IGame
 
         DrawWorld();
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, Load = GfxLoadAction.Load });
-        if (LoadText() is { } text) DrawText(text);
+        DrawText();
         Gfx.EndPass();
     }
 
@@ -330,9 +331,7 @@ class Tonton22 : IGame
 
     void DrawWrestler(Wrestler wrestler, Wrestler opponent)
     {
-        // The shape is made of numbers in Daruma.cs, so it is made again when they were changed
         var mesh = darumas[wrestler.Index];
-        if (!mesh.Ready() || App.Reloaded()) mesh.Rebuild(Daruma.Make(wrestler.BodyColor));
         if (mesh.Data is not { } data) return;
 
         // The capsule turns around itself as it likes. That is not shown: the daruma leans as the capsule does, and always looks at the opponent.
@@ -355,24 +354,7 @@ class Tonton22 : IGame
 
     // --- Text ---
 
-    // null until the font is loaded.
-    MeshText? LoadText()
-    {
-        var file = Io.LoadBytes(FontPath);
-        if (file.Data == null) return null;
-        if (loadedText is { } loaded && loaded.Version == file.Version) return loaded;
-        loadedText = new MeshText
-        {
-            Key = "tonton_mtext",
-            TtfPath = FontPath,
-            Version = file.Version,
-            LogicalW = Width,
-            LogicalH = Height,
-        };
-        return loadedText;
-    }
-
-    void DrawText(MeshText text)
+    void DrawText()
     {
         var middle = Width / 2;
         var red = wrestlers[0];
@@ -384,7 +366,7 @@ class Tonton22 : IGame
                 break;
             case Fight fight:
                 if (ticks - 1 - fight.Start < 50) text.TextCentered("はっけよい", middle, 120, 44, new Color(0.98f, 0.85f, 0.4f));
-                foreach (var wrestler in wrestlers) DrawThought(text, wrestler);
+                foreach (var wrestler in wrestlers) DrawThought(wrestler);
                 break;
             case Result result:
                 if (result.Winner is { } winner)
@@ -398,11 +380,11 @@ class Tonton22 : IGame
     }
 
     // What a wrestler wants to do now, above his head
-    void DrawThought(MeshText text, Wrestler wrestler)
+    void DrawThought(Wrestler wrestler)
     {
         if (renderer.ViewProj is not { } viewProj) return;
         var position = wrestler.State.Position;
-        if (Camera3d.Project(viewProj, position.X, position.Y + 1.5f, position.Z, Width, Height) is not { } at) return;
+        if (Camera3d.Project(viewProj, position + Vec3.Up * 1.5f, Width, Height) is not { } at) return;
         var (word, color) = wrestler.Tactic switch
         {
             Tactic.Push => ("おす", new Color(1, 0.66f, 0.25f)),

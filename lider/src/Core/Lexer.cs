@@ -55,6 +55,17 @@ static class Lexer
         return state;
     }
 
+    // Whether nothing in line can open or close a /* */ or a """ """. True for most lines, and seen in far less time than it takes to read the tokens
+    public static bool IsPlain(string line, LineState state) => state switch
+    {
+        LineState.Code => !line.Contains("/*") && !line.Contains("\"\"\""),
+        LineState.Comment => !line.Contains("*/"),
+        LineState.RawText => !line.Contains("\"\"\""),
+    };
+
+    // What line leaves open
+    public static LineState After(string line, LineState state) => IsPlain(line, state) ? state : Read(line, state, []);
+
     public static bool IsDigit(int b) => b >= '0' && b <= '9';
 
     // Whether the byte can stand in a name

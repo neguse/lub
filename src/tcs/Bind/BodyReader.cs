@@ -112,10 +112,15 @@ class BodyReader
     {
         if (FindOwn(name, at) is { } own)
         {
-            if (Rules[own].IsPattern && !Flow.IsSet(Set, own)) Wrong(at, $"{name} has no value here; it has one only where its pattern fits");
+            AskValue(own, at);
             return own;
         }
         return Around is { } around && around.FindLocal(name, at) is { } outer ? Keep(outer) : null;
+    }
+
+    public void AskValue(int local, Place at)
+    {
+        if (Rules[local].IsPattern && !Flow.IsSet(Set, local)) Wrong(at, $"{Locals[local].Name} has no value here; it has one only where its pattern fits");
     }
 
     public int? FindOwn(string name, Place at)

@@ -1,23 +1,24 @@
+using System.Diagnostics;
 using System.Text;
-using Code;
 using Common;
 using Layers;
 using Live;
-using LiveTests;
 using Pack;
+using LiveTests;
 
 namespace VmTests;
 
 // tcs-vm-tests rules <root of the repository> <folder>
 // tcs-vm-tests debug <root> <folder>
-// tcs-vm-tests rows <root> <folder> [--edits n] [--rows n] [--seed n] [part of a name]
+// tcs-vm-tests rows <root> <folder> [--check program] [--jobs n] [--edits n] [--rows n] [--seed n] [part of a name]
 // tcs-vm-tests measure <root> <folder>
 //
 // Writes files for reload.c, debug.c and measure.c: a program, and what each edit makes of it. For each step there is a line `step <bytes> <bytes>` and behind it a
-// Patch that fits the program of the step before (Kept.cs), and one that holds everything.
+// Patch from the Session that has seen all steps so far, and one with everything, which owes nothing to them.
 //
 // `rules` takes tests/tcs/vm/rules/*.txt, and `debug` tests/tcs/vm/debug/*.txt. `rows` takes the programs in worlds and in tests/tcs/run through random edits
-// (tests/tcs/live/Edits.cs). `measure` makes one edit of each kind in a program of the size of tcs, and takes it back.
+// (tests/tcs/live/Edits.cs). A file of a row is large, so with --check the program gets each as soon as it is written, and what it takes is
+// deleted at once. `measure` makes one edit of each kind in a program of the size of tcs, and takes it back.
 static class Steps
 {
     static int Main(string[] arguments)
@@ -47,7 +48,7 @@ static class Steps
     }
 
     // The same with debug/*.txt, but `----` stands between the programs, each an edit of the one before, and in front of what debug.c is to do and
-    // writes then.
+    // writes then. One that begins with `// wrong` is refused, and is no step.
     static int Debug(string root, string folder)
     {
         var debug = Path.Combine(root, "tests", "tcs", "vm", "debug");
@@ -70,8 +71,9 @@ static class Steps
                 foreach (var text in programs)
                 {
                     var file = new Doc(system.Length, "Cave.cs", false, text);
-                    if (writer.Add([.. system, file])) continue;
-                    Console.Error.WriteLine($"{name} ({title}): {writer.Why}");
+                    var isWrong = text.StartsWith("// wrong");
+                    if (writer.Add([.. system, file]) != isWrong) continue;
+                    Console.Error.WriteLine($"{name} ({title}): {(isWrong ? "nothing is wrong" : writer.Why)}");
                     refused++;
                 }
                 writer.Close();
@@ -86,11 +88,13 @@ static class Steps
 
     static int Rows(string root, string folder, string[] arguments)
     {
-        int edits = 40, rows = 1, seed = 1;
-        var part = "";
+        int edits = 40, rows = 1, seed = 1, jobs = 4;
+        var (part, check) = ("", "");
         for (var i = 0; i < arguments.Length; i++)
             switch (arguments[i])
             {
+                case "--check": check = arguments[++i]; break;
+                case "--jobs": jobs = int.Parse(arguments[++i]); break;
                 case "--edits": edits = int.Parse(arguments[++i]); break;
                 case "--rows": rows = int.Parse(arguments[++i]); break;
                 case "--seed": seed = int.Parse(arguments[++i]); break;
@@ -99,15 +103,32 @@ static class Steps
         var run = Path.Combine(root, "tests", "tcs", "run");
         var system = Library(root, Files(run, "*.ref.cs"));
         // What Engine.cs calls keeps a state in C, which no VM knows of.
-        string[] all = [.. Files(Path.Combine(root, "tests", "tcs", "vm", "worlds"), "*.cs"), .. Files(run, "*.cs")];
-        var programs = all.Where(path => Path.GetFileName(path) is var name && !name.EndsWith(".ref.cs") && name != "Engine.cs" && name.Contains(part));
-        var jobs = programs.SelectMany(path => Enumerable.Range(seed, rows).Select(number => (Path: path, Seed: number)));
-        Parallel.ForEach(jobs, new ParallelOptions { MaxDegreeOfParallelism = 4 }, job =>
+        string[] sources = [.. Files(Path.Combine(root, "tests", "tcs", "vm", "worlds"), "*.cs"), .. Files(run, "*.cs")];
+        var programs = sources.Where(path => Path.GetFileName(path) is var name && !name.EndsWith(".ref.cs") && name != "Engine.cs" && name.Contains(part));
+        var all = programs.SelectMany(path => Enumerable.Range(seed, rows).Select(number => (Path: path, Seed: number))).ToArray();
+        var failed = 0;
+        Parallel.ForEach(all, new ParallelOptions { MaxDegreeOfParallelism = jobs }, job =>
         {
             var file = new Doc(system.Length, job.Path, false, File.ReadAllText(job.Path));
-            Row([.. system, file], job.Seed, edits, Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(job.Path)}-{job.Seed}.steps"));
+            var steps = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(job.Path)}-{job.Seed}.steps");
+            Row([.. system, file], job.Seed, edits, steps);
+            if (check == "") return;
+            if (IsTaken(check, steps)) File.Delete(steps);
+            else Interlocked.Increment(ref failed);
         });
-        return 0;
+        Console.WriteLine($"{all.Length} rows, {failed} failures");
+        return failed == 0 ? 0 : 1;
+    }
+
+    static bool IsTaken(string check, string steps)
+    {
+        using var run = Process.Start(new ProcessStartInfo(check, [steps]) { RedirectStandardOutput = true, RedirectStandardError = true })!;
+        var error = run.StandardError.ReadToEndAsync();
+        var said = run.StandardOutput.ReadToEnd() + error.Result;
+        run.WaitForExit();
+        if (run.ExitCode == 0) return true;
+        Console.WriteLine($"FAIL {steps}\n{said[..Math.Min(said.Length, 3000)]}");
+        return false;
     }
 
     static void Row(Doc[] files, int seed, int edits, string path)
@@ -172,7 +193,8 @@ static class Steps
 sealed class Writer(string path)
 {
     readonly FileStream into = File.Create(path);
-    readonly Kept kept = new();
+    readonly Session session = new Session { };
+    Doc[] given = []; // to the Session
 
     public Doc[] Right { get; private set; } = [];
     public int Count { get; private set; }
@@ -180,24 +202,25 @@ sealed class Writer(string path)
 
     public bool Add(Doc[] files)
     {
-        var session = new Session { };
-        session.Read([.. files.Select(Source)], []);
-        Patch module;
-        switch (session.Bind())
+        SourceFile[] changed = [.. files.Where((file, i) => i >= given.Length || file.Text != given[i].Text).Select(Source)];
+        given = files;
+        // It keeps what has once been in the program, and so the new one has to know of that.
+        var whole = Kept.Bind([.. files.Select(file => file.Parsed)], session.Binder);
+        switch (session.Update([.. changed], []), whole)
         {
-            case Refused refused:
+            case (Refused refused, Refused):
                 Why = string.Join("; ", refused.Errors.Select(error => $"{files[error.At.File].Path}: {error.Text} at \"{files[error.At.File].Of(error.At)}\""));
                 return false;
-            case Il.Program program: module = session.Take(program); break;
-            default: throw new InvalidOperationException("neither a program nor refused");
+            case (TinySystem.List<byte> patch, Il.Program program):
+                var all = Packer.Pack(new Session { }.Take(program));
+                into.Write(Encoding.UTF8.GetBytes($"step {patch.Count} {all.Count}\n"));
+                into.Write([.. patch]);
+                into.Write([.. all]);
+                Right = files;
+                Count++;
+                return true;
+            default: throw new InvalidOperationException($"{path}, step {Count}: one Session refuses it, and the other one does not");
         }
-        var (patch, whole) = (kept.Next(module.Module), Packer.Pack(module));
-        into.Write(Encoding.UTF8.GetBytes($"step {patch.Count} {whole.Count}\n"));
-        into.Write([.. patch]);
-        into.Write([.. whole]);
-        Right = files;
-        Count++;
-        return true;
     }
 
     static SourceFile Source(Doc doc) => new(doc.Path, doc.Text, doc.IsLibrary);

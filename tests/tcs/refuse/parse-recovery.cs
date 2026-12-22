@@ -1,5 +1,5 @@
 //---- several mistakes, each reported once, and what stands between them is read
-using System.Collections; //! a name of one word
+using System.Collections; //! leave this line out
 class A
 {
     public int B { get; set; } //! there are no properties

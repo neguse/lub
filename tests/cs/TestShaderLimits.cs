@@ -114,45 +114,45 @@ class TestShaderLimits : IGame
         if (frame == 1)
         {
             Check.Error("9 textures in the fragment shader", "at most 8 textures");
-            _ = Gfx.UseShader("limit_fs", Vs, Fs("t", 9), 1);
+            _ = Gfx.UseShader("limit_fs", Vs, Fs("t", 9));
         }
         else if (frame == 2)
         {
             Check.Error("2 + 7 textures in the vertex and fragment shaders", "at most 8 textures");
-            _ = Gfx.UseShader("limit_vs_fs", VsTex, Fs("t", 7), 1);
+            _ = Gfx.UseShader("limit_vs_fs", VsTex, Fs("t", 7));
         }
         else if (frame == 3)
         {
             Check.Error("5 storage buffers", "at most 4 storage buffers");
-            _ = Gfx.UseComputeShader("limit_sbuf", Cs(false, 5), 1);
+            _ = Gfx.UseComputeShader("limit_sbuf", Cs(false, 5));
         }
         else if (frame == 4)
         {
             Check.Error("5 storage textures", "at most 4 storage textures");
-            _ = Gfx.UseComputeShader("limit_stex", Cs(true, 5), 1);
+            _ = Gfx.UseComputeShader("limit_stex", Cs(true, 5));
         }
         else if (frame == 5)
         {
             Check.Error("3 uniform blocks in the fragment shader", "at most 2 uniform blocks");
-            _ = Gfx.UseShader("limit_ub_fs", Vs, FsUb(3), 1);
+            _ = Gfx.UseShader("limit_ub_fs", Vs, FsUb(3));
         }
         else if (frame == 6)
         {
             Check.Error("1 + 2 uniform blocks in the vertex and fragment shaders", "at most 2 uniform blocks");
-            _ = Gfx.UseShader("limit_ub_vs_fs", VsUb, FsUb(2), 1);
+            _ = Gfx.UseShader("limit_ub_vs_fs", VsUb, FsUb(2));
         }
         else if (frame == 7)
         {
             Check.Error("3 uniform blocks in a compute shader", "at most 2 uniform blocks");
-            _ = Gfx.UseComputeShader("limit_ub_cs", CsUb(3), 1);
+            _ = Gfx.UseComputeShader("limit_ub_cs", CsUb(3));
         }
         else if (frame == 8)
         {
-            _ = Gfx.UseShader("limit_ok", Vs, Fs("t", 8), 1);
-            _ = Gfx.UseShader("limit_ok_ub", VsUb, FsUb(1), 1);
-            _ = Gfx.UseComputeShader("limit_ok_ub_cs", CsUb(2), 1);
-            _ = Gfx.UseComputeShader("limit_ok_sbuf", Cs(false, 4), 1);
-            _ = Gfx.UseComputeShader("limit_ok_stex", Cs(true, 4), 1);
+            _ = Gfx.UseShader("limit_ok", Vs, Fs("t", 8));
+            _ = Gfx.UseShader("limit_ok_ub", VsUb, FsUb(1));
+            _ = Gfx.UseComputeShader("limit_ok_ub_cs", CsUb(2));
+            _ = Gfx.UseComputeShader("limit_ok_sbuf", Cs(false, 4));
+            _ = Gfx.UseComputeShader("limit_ok_stex", Cs(true, 4));
         }
         else
         {

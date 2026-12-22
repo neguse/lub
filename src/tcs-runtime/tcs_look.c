@@ -11,7 +11,8 @@ enum {
   SHORT_VALUE = 4,   // parts that a value may have to be shown whole, and
                      // fields that are shown of an object
   MOST_NAME = 64,
-  MOST_OUTSIDE = 128 // objects that a path goes through
+  MOST_OUTSIDE = 128, // objects that a path goes through
+  MOST_STEPS = 16     // that tcs_write_path writes
 };
 
 // ---- Text. Without memory it stays as long as it is.
@@ -1181,45 +1182,72 @@ static void put_inner(TcsBytes *into, const TcsType *type, const char *at,
   }
 }
 
+// What a thing belongs to: the container of the library that a list is a part
+// of, which is not seen itself, or else the thing.
+static int32_t whole_of(const TcsWalk *walk, int32_t number,
+                        Container *container) {
+  const TcsFound *all = walk->found;
+  *container = NONE;
+  int32_t object = all[number].holder;
+  if (all[number].block->of.type->kind != TCS_LIST || object < 0 ||
+      all[object].block->of.type->kind != TCS_CLASS)
+    return number;
+  *container = container_in((char *)(all[object].block + 1));
+  if (*container == NONE)
+    return number;
+  int32_t set = all[object].holder;
+  if (*container == DICTIONARY && set >= 0 &&
+      container_of(all[set].block->of.type) == HASH_SET) {
+    *container = HASH_SET;
+    return set;
+  }
+  return object;
+}
+
+// The part of the path that lies in the thing.
+static void put_step(TcsBytes *into, const TcsWalk *walk, int32_t number,
+                     size_t offset, const TcsType *until) {
+  TcsBlock *block = walk->found[number].block;
+  const TcsType *type = block->of.type;
+  char *at = (char *)(block + 1);
+  if (type->kind != TCS_LIST) {
+    // The fields of a container are not seen either.
+    if (container_of(type) == NONE)
+      put_inner(into, type, at, offset, type->kind == TCS_CLASS, until);
+    return;
+  }
+  Container container;
+  int32_t whole = whole_of(walk, number, &container);
+  size_t size = type->of->size;
+  put_key(into, walk->heap, container, (char *)(walk->found[whole].block + 1),
+          (int32_t)(offset / size));
+  put_inner(into, type->of,
+            (const char *)((const TcsList *)(const void *)at)->items +
+                offset / size * size,
+            offset % size, false, until);
+}
+
 void tcs_write_path(const TcsWalk *walk, int32_t holder, size_t offset,
                     const TcsType *type, TcsBytes *into) {
-  if (holder < 0) {
-    const TcsStatic *one = &walk->heap->program->statics[-1 - holder];
-    put_z(into, one->name);
-    put_inner(into, one->type, walk->heap->statics + one->offset, offset, false,
-              type);
-    return;
+  TcsFound steps[MOST_STEPS]; // the last ones, from the place on
+  TcsFound step = {.holder = holder, .offset = offset};
+  int32_t count = 0;
+  for (Container container; step.holder >= 0; count++) {
+    if (count < MOST_STEPS)
+      steps[count] = step;
+    step = walk->found[whole_of(walk, step.holder, &container)];
   }
-  const TcsFound *found = &walk->found[holder];
-  const TcsType *own = found->block->of.type;
-  char *at = (char *)(found->block + 1);
-  if (own->kind != TCS_LIST) {
-    tcs_write_path(walk, found->holder, found->offset, NULL, into);
-    // The fields of a container are not seen either.
-    if (container_of(own) == NONE)
-      put_inner(into, own, at, offset, own->kind == TCS_CLASS, type);
-    return;
+  const TcsStatic *one = &walk->heap->program->statics[-1 - step.holder];
+  put_z(into, one->name);
+  put_inner(into, one->type, walk->heap->statics + one->offset, step.offset,
+            false, count > 0 ? NULL : type);
+  if (count > MOST_STEPS) {
+    put_z(into, ".…");
+    count = MOST_STEPS;
   }
-  const TcsList *list = (const TcsList *)(const void *)at;
-  int32_t item = (int32_t)(offset / own->of->size);
-  // A list of a container is not seen: its items are those of the container.
-  const TcsFound *owner = found;
-  Container container = NONE;
-  if (found->holder >= 0 &&
-      walk->found[found->holder].block->of.type->kind == TCS_CLASS)
-    container = container_in((char *)(walk->found[found->holder].block + 1));
-  if (container != NONE)
-    owner = &walk->found[found->holder];
-  if (container == DICTIONARY && owner->holder >= 0 &&
-      container_of(walk->found[owner->holder].block->of.type) == HASH_SET) {
-    owner = &walk->found[owner->holder];
-    container = HASH_SET;
-  }
-  tcs_write_path(walk, owner->holder, owner->offset, NULL, into);
-  put_key(into, walk->heap, container, (char *)(owner->block + 1), item);
-  put_inner(into, own->of,
-            (const char *)list->items + (size_t)item * own->of->size,
-            offset % own->of->size, false, type);
+  while (count-- > 0)
+    put_step(into, walk, steps[count].holder, steps[count].offset,
+             count > 0 ? NULL : type);
 }
 
 bool tcs_objects(TcsHeap *heap, int32_t depth, int32_t items, TcsTakeNode take,
@@ -1620,6 +1648,8 @@ bool tcs_write_json(TcsHeap *heap, const char *text, int32_t depth,
   put(into, "{", 1);
   for (int32_t i = 0; i < heap->program->static_count; i++) {
     const TcsStatic *one = &heap->program->statics[i];
+    if (!one->name[0])
+      continue;
     put_member(&json, &is_first, one->name);
     put_json(&json, (Place){one->type, heap->statics + one->offset, NULL},
              depth - 1);

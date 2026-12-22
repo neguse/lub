@@ -72,6 +72,13 @@ class DeclarationReader
     void Match(DeclaredType type)
     {
         type.IsTouched = false;
+        var before = type.At;
+        type.At = type.Sources.Count == 1 ? Names.PlaceOf(type.Sources[0]) : null;
+        if (before is { } old && type.At is { } now && IsRight(type) && Names.Files[now.File].SaysTheSame(old, now))
+        {
+            MoveType(type, Names.DeclarationOf(type.Sources[0]), now.Start);
+            return;
+        }
         var fields = type.Fields;
         var methods = type.Methods;
         foreach (var field in fields) field.IsThere = false;
@@ -88,8 +95,11 @@ class DeclarationReader
         foreach (var field in type.Fields)
             if (field.Reading == null) ReadField(type, field);
         foreach (var method in type.Methods)
-            if (method.Reading == null || method.Method is { } before && before.IsAlone != IsAlone(type, method)) ReadMethod(type, method);
+            if (method.Reading == null || method.Method is { } known && known.IsAlone != IsAlone(type, method)) ReadMethod(type, method);
     }
+
+    // Whether all that is known of it holds, with nothing in it that is wrong only when all of it is seen together.
+    static bool IsRight(DeclaredType type) => type.Reading is { } reading && !reading.IsStale && type.Misfits.Count == 0 && type.Errors.Count == 0;
 
     void MatchSource(DeclaredType type, FileNames file, Declaration declaration)
     {
@@ -108,7 +118,7 @@ class DeclarationReader
                 MatchMethods(type, file, d.Methods);
                 break;
             case InterfaceDeclaration d:
-                for (var i = 0; i < d.Methods.Count; i++) MatchMethod(type, file, new MethodSyntax(null, d.Methods[i], MethodKind.Instance, Access.Public, new NoBody(), i));
+                for (var i = 0; i < d.Methods.Count; i++) MatchMethod(type, file, AskedOf(d, i));
                 break;
             case EnumDeclaration: break;
         }
@@ -132,18 +142,14 @@ class DeclarationReader
         var field = FieldFor(type, syntax);
         field.IsThere = true;
         type.Fields.Add(field);
-        var isSame = field.Reading is { } reading && file.SaysTheSame(field.Syntax.At, syntax.At);
-        field.Syntax = syntax;
-        if (!isSame)
+        if (field.Reading is { } reading && file.SaysTheSame(field.Syntax.At, syntax.At))
         {
-            Backlog.Drop(field.Reading);
-            field.Reading = null;
+            MoveField(field, syntax);
             return;
         }
-        var start = syntax.Name.At.Start;
-        Move(field.Reading, start);
-        if (field.Initial is { } initial) Move(initial.Reading, start);
-        if (field.Value is { } value) MoveValue(value, syntax.Name, syntax.Initial);
+        field.Syntax = syntax;
+        Backlog.Drop(field.Reading);
+        field.Reading = null;
     }
 
     static DeclaredField FieldFor(DeclaredType type, FieldDeclaration syntax)
@@ -181,6 +187,55 @@ class DeclarationReader
         return made;
     }
 
+    // ---- What says the same as before, and may stand elsewhere. It takes the new syntax also where it has not moved: the old one of the whole
+    // file can go then.
+
+    static void MoveType(DeclaredType type, Declaration declaration, int start)
+    {
+        Move(type.Reading, start);
+        if (type.Maker is { } maker) Move(maker.Reading, start);
+        switch (declaration)
+        {
+            case ClassDeclaration d: MoveMembers(type, d.Fields, d.Methods); break;
+            case ValueDeclaration d:
+                type.PartNames = d.Parts.Select(part => part.Name);
+                foreach (var value in type.Defaults)
+                    if (d.Parts.FirstOrNull(part => part.Name.Text == value.Name.Text) is { } part && part.Default is { } syntax) MoveValue(value, part.Name, syntax);
+                MoveMembers(type, d.Fields, d.Methods);
+                break;
+            case UnionDeclaration d: MoveMembers(type, d.Fields, d.Methods); break;
+            case InterfaceDeclaration d:
+                for (var i = 0; i < d.Methods.Count; i++) MoveMethod(type.Methods[i], AskedOf(d, i));
+                break;
+            case EnumDeclaration: break;
+        }
+    }
+
+    static void MoveMembers(DeclaredType type, List<FieldDeclaration> fields, List<MethodDeclaration> methods)
+    {
+        for (var i = 0; i < fields.Count; i++) MoveField(type.Fields[i], fields[i]);
+        for (var i = 0; i < methods.Count; i++) MoveMethod(type.Methods[i], SyntaxOf(methods[i]));
+    }
+
+    static void MoveField(DeclaredField field, FieldDeclaration syntax)
+    {
+        field.Syntax = syntax;
+        var start = syntax.Name.At.Start;
+        Move(field.Reading, start);
+        if (field.Initial is { } initial) Move(initial.Reading, start);
+        if (field.Value is { } value) MoveValue(value, syntax.Name, syntax.Initial);
+    }
+
+    static void MoveMethod(DeclaredMethod method, MethodSyntax syntax)
+    {
+        method.Syntax = syntax;
+        var start = syntax.Signature.Name.At.Start;
+        Move(method.Reading, start);
+        if (method.Body is { } body) Move(body.Reading, start);
+        for (var i = 0; i < syntax.Signature.Parameters.Count; i++)
+            if (method.Defaults[i] is { } value) MoveValue(value, syntax.Signature.Parameters[i].Name, syntax.Signature.Parameters[i].Default);
+    }
+
     static void Move(Reading? reading, int start)
     {
         if (reading is { } there) there.Move(start);
@@ -199,9 +254,12 @@ class DeclarationReader
         {
             var at = method.Signature.Name.At;
             if (WhyNoMethod(type, method.Kind) is { } why) Misfit(type, at, why);
-            else MatchMethod(type, file, new MethodSyntax(method.At, method.Signature, method.Kind, method.Access, method.Body, null));
+            else MatchMethod(type, file, SyntaxOf(method));
         }
     }
+
+    static MethodSyntax SyntaxOf(MethodDeclaration d) => new MethodSyntax(d.At, d.Signature, d.Kind, d.Access, d.Body, null);
+    static MethodSyntax AskedOf(InterfaceDeclaration d, int i) => new MethodSyntax(null, d.Methods[i], MethodKind.Instance, Access.Public, new NoBody(), i);
 
     static string? WhyNoMethod(DeclaredType type, MethodKind kind)
     {
@@ -213,22 +271,17 @@ class DeclarationReader
 
     void MatchMethod(DeclaredType type, FileNames file, MethodSyntax syntax)
     {
-        var name = syntax.Signature.Name;
         var method = MethodFor(type, syntax);
         method.IsThere = true;
         type.Methods.Add(method);
-        var isSame = method.Reading != null && method.Syntax.Whole is { } before && syntax.Whole is { } now && file.SaysTheSame(before, now);
-        method.Syntax = syntax;
-        if (!isSame)
+        if (method.Reading != null && method.Syntax.Whole is { } before && syntax.Whole is { } now && file.SaysTheSame(before, now))
         {
-            Backlog.Drop(method.Reading);
-            method.Reading = null;
+            MoveMethod(method, syntax);
             return;
         }
-        Move(method.Reading, name.At.Start);
-        if (method.Body is { } body) Move(body.Reading, name.At.Start);
-        for (var i = 0; i < syntax.Signature.Parameters.Count; i++)
-            if (method.Defaults[i] is { } value) MoveValue(value, syntax.Signature.Parameters[i].Name, syntax.Signature.Parameters[i].Default);
+        method.Syntax = syntax;
+        Backlog.Drop(method.Reading);
+        method.Reading = null;
     }
 
     // Of what is gone only the name is kept: the source would stay in memory for nothing.
@@ -305,7 +358,7 @@ class DeclarationReader
         if (type.Head is not { } head || head.Kind != TypeKind.Value)
             foreach (var value in type.Defaults) DropValue(value);
         if (type.Head is not { } there) return;
-        var reading = Backlog.Begin(type, 0);
+        var reading = Backlog.Begin(type, Names.HeadingOf(Names.DeclarationOf(type.Sources[0])).Name.At.Start);
         type.Reading = reading;
         foreach (var source in type.Sources)
         {
@@ -695,16 +748,16 @@ class DeclarationReader
             type.MakerFields = [];
             return;
         }
-        var start = Names.HeadingOf(Names.DeclarationOf(type.Sources[0])).Name.At.Start;
+        var at = Names.HeadingOf(Names.DeclarationOf(type.Sources[0])).Name.At;
         List<MakerField> fields = [];
         foreach (var field in type.Fields)
             if (field.Syntax.Kind == FieldKind.Instance && field.Syntax.Initial != null && field.Reading is { } reading)
-                fields.Add(new MakerField(field.Number, reading, field.Syntax.Name.At.Start - start));
+                fields.Add(new MakerField(field.Number, reading, field.Syntax.Name.At.Start - at.Start));
         var maker = type.Maker ?? new Piece { Of = type };
         type.Maker = maker;
-        if (maker.Reading is { } made && Alike.All(type.MakerFields, fields, (one, other) => one == other))
+        if (maker.Reading is { } made && maker.Written is { } written && written.Home.File == at.File && Alike.All(type.MakerFields, fields, (one, other) => one == other))
         {
-            made.Move(start);
+            made.Move(at.Start);
             return;
         }
         type.MakerFields = fields;

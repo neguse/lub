@@ -2,9 +2,14 @@
 class ReloadNotesTarget
 {
     public int Hp = 40;
+    public static int Best = 7;
+    public int Size = 3;
+    public Mood Mood = Mood.Angry;
 
     public int Twice()
     {
-        return Hp * 2;
+        return Hp * 2 + Best + (int)Size;
     }
 }
+
+enum Mood { Calm, Angry }

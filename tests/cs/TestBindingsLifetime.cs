@@ -31,7 +31,7 @@ class TestBindingsLifetime : IGame
         if (Check.Over()) return;
         frames++;
         Check.That(frames < Frames + 300, "test_bindings_lifetime: readback never became ready");
-        var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Fs, 1);
+        var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Fs);
         var rt = BindingsTestUtil.Target("rt", 1, 1);
         List<byte> pixels = [0, 0, 0, 255];
         var filler = Gfx.UseTexture("filler", 1, 1, GfxPixelFormat.Rgba8, pixels, 1,

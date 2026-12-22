@@ -106,7 +106,7 @@ class TestSaveDir : IGame
         Save("save/lub-test/model.bin", gltfBuffer);
         Save("save/lub-test/model.gltf", GltfJson("model.bin"));
         var meshFile = Io.LoadGltf("save/lub-test/model.gltf");
-        Check.That(IsTriangle(meshFile), $"the saved glTF must load, got {meshFile.Status} {meshFile.Error}");
+        Check.That(IsTriangle(meshFile), $"the saved glTF must load, got {meshFile.Status} {meshFile.Error ?? "no error"}");
         foreach (var primitive in meshFile.Primitives)
         {
             var image = primitive.Material is { } material ? material.BaseColorPath ?? "" : "";
@@ -114,7 +114,7 @@ class TestSaveDir : IGame
         }
         Save("save/lub-test/model.glb", GltfBinary("model.bin"));
         var binaryFile = Io.LoadGltf("save/lub-test/model.glb");
-        Check.That(IsTriangle(binaryFile), $"the saved GLB must load, got {binaryFile.Status} {binaryFile.Error}");
+        Check.That(IsTriangle(binaryFile), $"the saved GLB must load, got {binaryFile.Status} {binaryFile.Error ?? "no error"}");
 
         Save("save/lub-test-other/secret.bin", gltfBuffer);
         List<string> uris = [
@@ -130,10 +130,10 @@ class TestSaveDir : IGame
         {
             Save("save/lub-test/escape.gltf", GltfJson(uri));
             var gltf = Io.LoadGltf("save/lub-test/escape.gltf");
-            Check.That(gltf.Status == IoStatus.Error && gltf.Error.Contains("external uri not allowed"), $".gltf buffer uri {uri} must be an error, got {gltf.Status} {gltf.Error}");
+            Check.That(gltf.Status == IoStatus.Error && (gltf.Error ?? "").Contains("external uri not allowed"), $".gltf buffer uri {uri} must be an error, got {gltf.Status} {gltf.Error ?? "no error"}");
             Save("save/lub-test/escape.glb", GltfBinary(uri));
             var glb = Io.LoadGltf("save/lub-test/escape.glb");
-            Check.That(glb.Status == IoStatus.Error && glb.Error.Contains("external uri not allowed"), $".glb buffer uri {uri} must be an error, got {glb.Status} {glb.Error}");
+            Check.That(glb.Status == IoStatus.Error && (glb.Error ?? "").Contains("external uri not allowed"), $".glb buffer uri {uri} must be an error, got {glb.Status} {glb.Error ?? "no error"}");
         }
     }
 
@@ -146,7 +146,7 @@ class TestSaveDir : IGame
                 Check.Fail("the save directory stayed pending");
             return;
         }
-        Check.That(file.Status == IoStatus.Error && file.Error == "the save directory is not available", $"load: {file.Status} {file.Error}");
+        Check.That(file.Status == IoStatus.Error && file.Error == "the save directory is not available", $"load: {file.Status} {file.Error ?? "no error"}");
         SaveFails("save to an unavailable save directory", path, "the save directory is not available");
         Check.Pass();
     }

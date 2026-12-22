@@ -52,6 +52,7 @@ static class DeclarationParser
     {
         tokens.Expect(TokenKind.Using);
         if (tokens.Is(TokenKind.Static)) tokens.Fail("there is no using static; write the name of the type in front");
+        if (tokens.Now().Text == "System") tokens.Fail("what there is of .NET is seen without a using; leave this line out");
         if (tokens.Ahead(1) == TokenKind.Equal) tokens.Fail("a type has one name; write a record struct with a name of its own");
         var name = ReadNamespaceName(tokens);
         tokens.EndStatement();

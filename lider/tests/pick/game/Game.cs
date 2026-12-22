@@ -31,7 +31,7 @@ class Game : IGame
     public void Frame(float dt)
     {
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
-        var sh = Gfx.UseShader("test_pick_quad", Vs, Fs, 1);
+        var sh = Gfx.UseShader("test_pick_quad", Vs, Fs);
         Shown.Draw(sh);
         Gfx.EndPass();
     }

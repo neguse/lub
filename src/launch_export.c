@@ -1,13 +1,13 @@
-// `lub export <os> <program> -o <dir>` (launch.h): what is shipped is the
-// module of the game, its .csproj, which declares its mounts, the shaders and
-// files that one frame of it asks for (src/backend_export.c), and for the web
-// the page that has all of it in it (src/export_web.c).
+// `lub export <os> <program> -o <dir>` (player_launch.h): what is shipped is
+// the module of the game, its .csproj, which declares its mounts, the shaders
+// and files that one frame of it asks for (src/backend_export.c), and for the
+// web the page that has all of it in it (src/export_web.c).
 #include "backend.h"
 #include "build_once.h"
 #include "extension.h"
 #include "files.h"
-#include "launch.h"
 #include "path_util.h"
+#include "player_launch.h"
 #include "vm_origin.h"
 #include <SDL3/SDL.h>
 #include <string.h>

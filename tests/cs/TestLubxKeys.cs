@@ -1,6 +1,7 @@
 // lubx components take the key as their first argument and declare resources under that key or key + "/name".
 // Checks that using the same component under 2 paths in one app does not conflict, and that the same path refers to the same resource.
-// Only the SpriteBatch shader has constant contents, so a single one (lubx/sprite/instanced) is shared regardless of the path.
+// The shaders of SpriteBatch (lubx/sprite/instanced) and of the passes in which Renderer3d makes a picture from pictures (lubx/renderer3d/...) are always
+// the same, so all paths share them.
 using Lub;
 using Lubx;
 
@@ -22,20 +23,22 @@ class TestLubxKeysGame
     {
         var itsSnd = Sfx.Synth($"{root}/sfx", 0.01f, 1, (t, u) => gain);
         var mesh = new Mesh3d { Key = $"{root}/mesh" };
-        mesh.Rebuild(Shapes3d.Cube());
+        mesh.SetParts([Shapes.Box(Vec3.Zero, Vec3.One, Color.White)]);
         List<byte> pixels = [];
         for (int i = 0; i < 2 * 2 * 4; i++)
             pixels.Add(255);
+        var atlas = new Atlas { Key = $"{root}/atlas" };
+        atlas.SetPixels(2, 2, pixels);
         return new TestLubxKeysGame
         {
             Root = root,
             Fs = fs,
             Snd = itsSnd,
             Mesh = mesh,
-            Atlas = Atlas.FromPixels($"{root}/atlas", 2, 2, pixels),
+            Atlas = atlas,
             Batch = new SpriteBatch { Key = $"{root}/batch", LogicalW = 320, LogicalH = 180 },
-            Text = Text.Make($"{root}/text", font, 16, 32),
-            MeshText = new MeshText { Key = $"{root}/mesh_text", TtfPath = font, Version = 1, LogicalW = 320, LogicalH = 180 },
+            Text = new Text { Key = $"{root}/text", Path = font, Px = 16, AtlasSize = 32 },
+            MeshText = new MeshText { Key = $"{root}/mesh_text", Path = font, LogicalW = 320, LogicalH = 180 },
             Ren = new Renderer3d { Key = $"{root}/ren" },
         };
     }
@@ -63,9 +66,8 @@ class TestLubxKeysGame
         int n = 0;
         if (Mesh.Vb is { } vb && Gfx.KeepBuffer($"{Root}/mesh/vb", vb.Version) != null) n++;
         if (Mesh.Ib is { } ib && Gfx.KeepBuffer($"{Root}/mesh/ib", ib.Version) != null) n++;
-        if (Gfx.KeepBuffer($"{Root}/mesh_text/v:65", 1) != null) n++;
+        if (Gfx.KeepBuffer($"{Root}/mesh_text/v:65", Io.LoadBytes(MeshText.Path).Version) != null) n++;
         if (Gfx.KeepBuffer($"{Root}/batch/quad", 1) != null) n++;
-        if (Gfx.KeepBuffer($"{Root}/ren/quad", 2) != null) n++;
         if (Atlas.Texture is { } texture && Gfx.KeepTexture($"{Root}/atlas", texture.Version) != null) n++;
         if (Gfx.KeepTexture($"{Root}/rt", 1) != null) n++;
         if (Gfx.KeepTexture($"{Root}/ren/hdr", 1) != null) n++;
@@ -76,7 +78,7 @@ class TestLubxKeysGame
     // To ask for a resource of another kind is an error, so this ends the frame when one is still there, whatever its version is.
     public void CheckGone()
     {
-        List<string> buffers = ["/mesh/vb", "/mesh/ib", "/mesh_text/v:65", "/batch/quad", "/ren/quad"];
+        List<string> buffers = ["/mesh/vb", "/mesh/ib", "/mesh_text/v:65", "/batch/quad"];
         foreach (var name in buffers) _ = Gfx.KeepTexture($"{Root}{name}", 0);
         List<string> others = ["/atlas", "/text", "/rt", "/ren/hdr", "/mesh_text/shader", "/ren/lit_s"];
         foreach (var name in others) _ = Gfx.KeepBuffer($"{Root}{name}", 0);
@@ -86,7 +88,7 @@ class TestLubxKeysGame
 class TestLubxKeys : IGame
 {
     const int sweepFrames = 2;
-    const int allResources = 8;
+    const int allResources = 7;
     const string fontPath = "data/fonts/MPLUS1p-subset.ttf";
     const string vsPath = "data/test_dup_binding.vs.slang";
     const string fsPathA = "data/test_dup_binding.fs.slang";
@@ -111,8 +113,7 @@ class TestLubxKeys : IGame
     public void Frame(float dt)
     {
         if (Check.Over()) return;
-        if (Io.LoadBytes(fontPath).Data == null || Assets.Shader("game_a/shader", vsPath, fsPathA) == null
-            || Assets.Shader("game_b/shader", vsPath, fsPathB) == null)
+        if (Assets.Shader("game_a/shader", vsPath, fsPathA) == null || Assets.Shader("game_b/shader", vsPath, fsPathB) == null)
             return;
         frame++;
 
@@ -166,7 +167,7 @@ class TestLubxKeys : IGame
         }
         else if (frame == 3 + sweepFrames + 2)
         {
-            Check.Error("two shaders on the same path must conflict", "different versions");
+            Check.Error("two shaders on the same path must conflict", "different sources");
             _ = Assets.Shader("game_a/shader", vsPath, fsPathB);
         }
         else

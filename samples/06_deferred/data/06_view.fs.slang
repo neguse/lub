@@ -1,6 +1,5 @@
-// Single-texture fullscreen view. Sample 6 reuses this shader twice — once
-// per G-buffer target — to demonstrate that the MRT pass wrote distinct
-// pixels into each attachment.
+// Shows one texture. The sample draws it twice, once for each texture that the
+// first pass wrote.
 LUB_TEXTURE2D(gbuf);
 struct FSIn {
   float2 uv : TEXCOORD0;

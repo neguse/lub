@@ -15,13 +15,13 @@ class TestIoMissing : IGame
     {
         if (Check.Over()) return;
         var text = Io.LoadText($"{missing}.txt");
-        Check.That(text.Text == null && text.Status == IoStatus.Error && text.Error == "missing", $"load_text: {text.Error}");
+        Check.That(text.Text == null && text.Status == IoStatus.Error && text.Error == "missing", $"load_text: {text.Error ?? "no error"}");
         var bytes = Io.LoadBytes($"{missing}.bin");
-        Check.That(bytes.Data == null && bytes.Status == IoStatus.Error && bytes.Error == "missing", $"load_bytes: {bytes.Error}");
+        Check.That(bytes.Data == null && bytes.Status == IoStatus.Error && bytes.Error == "missing", $"load_bytes: {bytes.Error ?? "no error"}");
         var mesh = Io.LoadGltf($"{missing}.gltf");
-        Check.That(mesh.Primitives.Count == 0 && mesh.Status == IoStatus.Error && mesh.Error == "missing", $"load_gltf: {mesh.Error}");
+        Check.That(mesh.Primitives.Count == 0 && mesh.Status == IoStatus.Error && mesh.Error == "missing", $"load_gltf: {mesh.Error ?? "no error"}");
         var png = Png.Load($"{missing}.png");
-        Check.That(png.Pixels == null && png.Status == IoStatus.Error && png.Error == "missing", $"png.load: {png.Error}");
+        Check.That(png.Pixels == null && png.Status == IoStatus.Error && png.Error == "missing", $"png.load: {png.Error ?? "no error"}");
         Check.Pass();
     }
 }

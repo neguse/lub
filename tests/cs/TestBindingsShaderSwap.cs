@@ -1,5 +1,5 @@
 // Even when the shader is replaced, a list of bindings that is kept is matched with the new one.
-// Puts a = red, b = green in only once, then raises the version of the shader with the same key, changing the uniform layout and the values it uses.
+// Puts a = red, b = green in only once, then declares another shader with the same key, which has another uniform layout and uses other values.
 // Version 1 reads a, version 2 reorders the layout and reads a (the offset changes), version 3 reads b.
 // Version 4 reads a texture name that was not used up to version 3.
 using Lub;
@@ -58,7 +58,7 @@ class TestBindingsShaderSwap : IGame
         if (Check.Over()) return;
         frames++;
         Check.That(frames < 600, "test_bindings_shader_swap: readback never became ready");
-        var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Source(version), version);
+        var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Source(version));
         List<byte> pixels = [0, 0, 255, 255];
         var blue = Gfx.UseTexture("blue", 1, 1, GfxPixelFormat.Rgba8, pixels, 1,
             new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });

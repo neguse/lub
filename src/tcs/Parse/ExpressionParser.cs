@@ -141,7 +141,7 @@ static class ExpressionParser
         while (!tokens.Is(TokenKind.CloseBrace))
         {
             if (!tokens.Failed() && (!tokens.Is(TokenKind.Name) || tokens.Ahead(1) != TokenKind.Equal))
-                tokens.Fail("in these { } stands `Name = value`; a List is written [a, b]");
+                tokens.Fail("in these { } stands `Name = value`; a List is written [a, b], and a Dictionary [(key, value)]");
             var name = tokens.ExpectName("a name");
             tokens.Expect(TokenKind.Equal);
             settings.Add(new Setting(name, ReadExpression(tokens)));
@@ -336,7 +336,7 @@ static class ExpressionParser
     {
         var token = tokens.Next();
         if (TypeParser.IsNumber(token.Kind)) return new ExpressionSyntax(tokens.Of(token), new NameSyntax(token.Text, TypeParser.NoArguments));
-        tokens.Refuse(tokens.Of(token), token.Kind == TokenKind.ForeignType ? Words.Advice(token.Text) : $"there is no {tokens.TextAhead(1)} in {token.Text}; a text is put together with $\"...\"");
+        tokens.Refuse(tokens.Of(token), token.Kind == TokenKind.ForeignType ? Words.Advice(token.Text) : $"there is no {tokens.TextAhead(1)} in {token.Text}; write $\"...\", xs.Join(\", \") or s == \"\"");
         return new ExpressionSyntax(tokens.Of(token), new NameSyntax("", TypeParser.NoArguments));
     }
 

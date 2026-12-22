@@ -19,11 +19,11 @@ class TestLoadOp : IGame
     public void Frame(float dt)
     {
         if (Check.Over()) return;
-        var vsFile = Io.LoadText("data/test_load_op.vs.slang");
-        var fsFile = Io.LoadText("data/test_load_op.fs.slang");
-        if (vsFile.Text is not { } vs || fsFile.Text is not { } fs)
+        var vsOrNull = Io.LoadText("data/test_load_op.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_load_op.fs.slang").Text;
+        if (vsOrNull is not { } vs || fsOrNull is not { } fs)
             return;
-        var s = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
+        var s = Gfx.UseShader("sh", vs, fs);
 
         var green = Gfx.UseBuffer("vb_green", QuadVerts(-0.8f, -0.4f, -0.2f, 0.4f), 1);
         var blue = Gfx.UseBuffer("vb_blue", QuadVerts(-0.6f, -0.6f, 0.6f, 0.6f), 1);

@@ -177,24 +177,18 @@ class Search
     {
         var name = "";
         foreach (var d in DeclarationsIn(path))
-            if (d.IsCode && d.Line + 1 <= line)
+            if (d.Kind == DeclarationKind.Method && d.Line + 1 <= line)
                 name = d.Name;
         return name;
     }
 
-    // Declarations of a name (Member of Type.Member also matches). Called every frame, so it allocates nothing
+    // The declaration of a type or of a Type.Member. Called every frame, so it allocates nothing
     public SearchItem? Find(string name)
     {
-        var n = name.ByteCount();
         foreach (var file in files)
             foreach (var item in file.Items)
-            {
                 if (item.Text == name)
                     return item;
-                var t = item.Text.ByteCount();
-                if (t > n && item.Text.ByteAt(t - n - 1) == '.' && item.Text.EndsWith(name))
-                    return item;
-            }
         return null;
     }
 
@@ -329,7 +323,7 @@ class Search
             lines = TextBuffer.Lines(text);
         }
         file.Items.Clear();
-        file.Declarations = Declarations.Scan(lines);
+        file.Declarations = w.ReaderOf(path).Read(lines);
         foreach (var d in file.Declarations)
             file.Items.Add(new SearchItem { Text = d.Name, Path = path, Line = d.Line, Where = $"{w.Relative(path)}:{d.Line + 1}" });
         return true;

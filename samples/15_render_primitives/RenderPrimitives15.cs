@@ -49,9 +49,7 @@ class RenderPrimitives15 : IGame
         if (Assets.Shader("rp15_depth_scene", "data/15_depth_scene.vs.slang", "data/15_depth_scene.fs.slang")
             is not { } depthScene) return;
         if (Assets.Shader("rp15_present", "data/15_present.vs.slang", "data/15_present.fs.slang") is not { } present) return;
-        var source = Io.LoadText("data/15_storage.cs.slang");
-        if (source.Text is not { } text) return;
-        var paint = Gfx.UseComputeShader("rp15_compute_tex", text, source.Version);
+        if (Assets.ComputeShader("rp15_compute_tex", "data/15_storage.cs.slang") is not { } paint) return;
 
         var quad = Gfx.UseBuffer("rp15_quad", Quad, 1);
         var triangle = Gfx.UseBuffer("rp15_tri", Triangle, 1);

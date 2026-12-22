@@ -91,15 +91,14 @@ class Renderer3d
     /// 途中の絵を、画面にそのまま出す。
     public Renderer3dDebugView DebugView = Renderer3dDebugView.Off;
 
-    // The corners of the whole target: clip position, uv. The first row of a target is up in both.
-    static readonly List<Vec4> Quad = [
-        new Vec4(-1, -1, 0, 1),
-        new Vec4(1, -1, 1, 1),
-        new Vec4(1, 1, 1, 0),
-        new Vec4(-1, -1, 0, 1),
-        new Vec4(1, 1, 1, 0),
-        new Vec4(-1, 1, 0, 0),
-    ];
+    // The passes that make a picture from pictures. All renderers share them.
+    static readonly Fill SsaoFill = new Fill { Key = "lubx/renderer3d/ssao", Source = Renderer3dShaders.SsaoFs };
+    static readonly Fill BrightFill = new Fill { Key = "lubx/renderer3d/bright", Source = Renderer3dShaders.BrightFs };
+    static readonly Fill TentFill = new Fill { Key = "lubx/renderer3d/tent", Source = Renderer3dShaders.TentFs };
+    static readonly Fill CompositeFill = new Fill { Key = "lubx/renderer3d/composite", Source = Renderer3dShaders.CompositeFs };
+    static readonly Fill TonemapFill = new Fill { Key = "lubx/renderer3d/tonemap", Source = Renderer3dShaders.TonemapFs };
+    static readonly Fill FxaaFill = new Fill { Key = "lubx/renderer3d/fxaa", Source = Renderer3dShaders.FxaaFs };
+    static readonly Fill PlainFill = new Fill { Key = "lubx/renderer3d/plain", Source = Renderer3dShaders.PresentFs };
 
     Renderer3dView? view = null;
     List<Renderer3dDraw> draws = [];
@@ -130,10 +129,11 @@ class Renderer3d
     }
 
     /// mesh を置く。model は、mesh の位置を world の位置にする行列。
-    /// mesh がまだ `Rebuild` されていなければ、何もしない。
+    /// mesh にまだ形が入っていなければ、何もしない。
     public void Draw(Mesh3d mesh, Mat4 model, Draw3dOptions? options = null)
     {
-        if (!mesh.Ready() || mesh.Vb is not { } vb || mesh.Ib is not { } ib) return;
+        mesh.Ensure();
+        if (mesh.Vb is not { } vb || mesh.Ib is not { } ib) return;
         var o = options ?? new Draw3dOptions { };
         draws.Add(new Renderer3dDraw(
             vb, ib, mesh.IndexCount, mesh.Skinned, model, o.Tint, o.Blend, o.Bones, o.Shader, o.Textures));
@@ -151,24 +151,16 @@ class Renderer3d
     {
         var w = v.Area.W;
         var h = v.Area.H;
-        var litStatic = Gfx.UseShader($"{Key}/lit_s", Renderer3dShaders.LitStaticVs, Renderer3dShaders.LitFs, 1);
-        var litSkinned = Gfx.UseShader($"{Key}/lit_k", Renderer3dShaders.LitSkinnedVs, Renderer3dShaders.LitFs, 1);
+        var litStatic = Gfx.UseShader($"{Key}/lit_s", Renderer3dShaders.LitStaticVs, Renderer3dShaders.LitFs);
+        var litSkinned = Gfx.UseShader($"{Key}/lit_k", Renderer3dShaders.LitSkinnedVs, Renderer3dShaders.LitFs);
         var shadowStatic =
-            Gfx.UseShader($"{Key}/sh_s", Renderer3dShaders.ShadowStaticVs, Renderer3dShaders.ShadowFs, 1);
+            Gfx.UseShader($"{Key}/sh_s", Renderer3dShaders.ShadowStaticVs, Renderer3dShaders.ShadowFs);
         var shadowSkinned =
-            Gfx.UseShader($"{Key}/sh_k", Renderer3dShaders.ShadowSkinnedVs, Renderer3dShaders.ShadowFs, 1);
-        var tonemap = Gfx.UseShader($"{Key}/tm", Renderer3dShaders.QuadVs, Renderer3dShaders.TonemapFs, 1);
-        var ssao = Gfx.UseShader($"{Key}/ssao", Renderer3dShaders.QuadVs, Renderer3dShaders.SsaoFs, 1);
-        var bright = Gfx.UseShader($"{Key}/br", Renderer3dShaders.QuadVs, Renderer3dShaders.BrightFs, 1);
-        var tent = Gfx.UseShader($"{Key}/tent", Renderer3dShaders.QuadVs, Renderer3dShaders.TentFs, 1);
-        var composite = Gfx.UseShader($"{Key}/comp", Renderer3dShaders.QuadVs, Renderer3dShaders.CompositeFs, 1);
-        var fxaa = Gfx.UseShader($"{Key}/fxaa", Renderer3dShaders.PresentVs, Renderer3dShaders.FxaaFs, 2);
-        var plain = Gfx.UseShader($"{Key}/pr", Renderer3dShaders.PresentVs, Renderer3dShaders.PresentFs, 2);
+            Gfx.UseShader($"{Key}/sh_k", Renderer3dShaders.ShadowSkinnedVs, Renderer3dShaders.ShadowFs);
 
         var hdr = Image("hdr", w, h, GfxPixelFormat.Rgba16f);
         var depth = Image("depth", w, h, GfxPixelFormat.Depth32f);
         var shadowMap = Image("sm", Shadow.Size, Shadow.Size, GfxPixelFormat.Depth32f);
-        var corners = Gfx.UseBuffer($"{Key}/quad", Quad, 2);
 
         var toLight = LightViewProj();
         if (Shadow.Enabled) ShadowPass(shadowMap, toLight, shadowStatic, shadowSkinned);
@@ -196,7 +188,7 @@ class Renderer3d
         if (Ssao.Enabled)
         {
             var image = Image("ao", w / 2, h / 2, GfxPixelFormat.R8);
-            Blit(image, corners, ssao,
+            SsaoFill.Draw(image,
                 [
                     new Binding("depth_tex", depth),
                     new Binding("pp", fromDepth),
@@ -204,11 +196,11 @@ class Renderer3d
                 ]);
             ao = image;
         }
-        var bloom = Bloom.Enabled ? BloomPass(hdr, w, h, corners, bright, tent) : null;
+        var bloom = Bloom.Enabled ? BloomPass(hdr, w, h) : null;
 
         var post = Image("post", w, h, GfxPixelFormat.Rgba16f);
         var pixel = new Vec4(1f / w, 1f / h, 0, 0);
-        Blit(post, corners, composite,
+        CompositeFill.Draw(post,
             [
                 new Binding("scene", hdr),
                 // An image has to be there even when the shader does not read it
@@ -224,7 +216,7 @@ class Renderer3d
             ]);
 
         var ldr = Image("ldr", w, h, GfxPixelFormat.Rgba8);
-        Blit(ldr, corners, tonemap,
+        TonemapFill.Draw(ldr,
             [
                 new Binding("scene", post),
                 new Binding("grade", new Vec4(Exposure, Vignette, Dither ? 1 : 0, h)),
@@ -237,20 +229,10 @@ class Renderer3d
             Renderer3dDebugView.Bloom => bloom,
             Renderer3dDebugView.Hdr => hdr,
         };
-        var finish = debug == null && Aa.Enabled;
-        Gfx.BeginPass(new PassOptions
-        {
-            Target = Gfx.MainTex,
-            Load = Viewport == null ? GfxLoadAction.Clear : GfxLoadAction.Load,
-        });
-        List<Binding> bindings = [
-            new Binding("verts", corners),
-            new Binding("dst", ClipArea(v)),
-            new Binding("scene", debug ?? ldr),
-        ];
-        if (finish) bindings.Add(new Binding("px", pixel));
-        Gfx.Draw(finish ? fxaa : plain, Quad.Count, bindings, new DrawOptions { Depth = false, Cull = GfxCull.None });
-        Gfx.EndPass();
+        // Without a viewport, the screen is cleared first
+        Vec4? area = Viewport == null ? null : AreaOf(v);
+        if (debug == null && Aa.Enabled) FxaaFill.Draw(Gfx.MainTex, [new Binding("scene", ldr), new Binding("px", pixel)], area);
+        else PlainFill.Draw(Gfx.MainTex, [new Binding("scene", debug ?? ldr)], area);
     }
 
     TextureRef Image(string name, int w, int h, GfxPixelFormat format) =>
@@ -300,7 +282,7 @@ class Renderer3d
     }
 
     // Makes what is bright smaller step by step, and adds the steps up again on the way back. null when the screen is too small for it.
-    TextureRef? BloomPass(TextureRef hdr, int w, int h, BufferRef corners, ShaderRef bright, ShaderRef tent)
+    TextureRef? BloomPass(TextureRef hdr, int w, int h)
     {
         List<TextureRef> steps = [];
         // The size of a pixel of each step
@@ -315,38 +297,25 @@ class Renderer3d
             stepH = stepH / 2;
         }
         if (steps.Count == 0) return null;
-        Blit(steps[0], corners, bright,
+        BrightFill.Draw(steps[0],
             [new Binding("scene", hdr), new Binding("bl", new Vec4(Bloom.Threshold, 0.5f, 0, 0))]);
         for (var i = 1; i < steps.Count; i++)
         {
-            Blit(steps[i], corners, tent,
+            TentFill.Draw(steps[i],
                 [new Binding("scene", steps[i - 1]), new Binding("st", new Vec4(pixels[i - 1].X, pixels[i - 1].Y, 1, 0))]);
         }
         for (var i = steps.Count - 1; i > 0; i--)
         {
-            Blit(steps[i - 1], corners, tent,
+            TentFill.Draw(steps[i - 1],
                 [new Binding("scene", steps[i]), new Binding("st", new Vec4(pixels[i].X, pixels[i].Y, 0.7f, 0))],
-                add: true);
+                blend: Blends.Additive);
         }
         return steps[0];
     }
 
-    // One pass over the whole of target. add puts the result on top of what is there.
-    static void Blit(TextureRef target, BufferRef corners, ShaderRef shader, List<Binding> bindings, bool add = false)
-    {
-        Gfx.BeginPass(new PassOptions { Target = target, Load = add ? GfxLoadAction.Load : GfxLoadAction.Clear });
-        bindings.Add(new Binding("verts", corners));
-        Gfx.Draw(shader, Quad.Count, bindings,
-            new DrawOptions { Depth = false, Cull = GfxCull.None, Blend = add ? Blends.Additive : null });
-        Gfx.EndPass();
-    }
-
-    // The area on the screen as left, bottom, right and top in clip space.
-    static Vec4 ClipArea(Renderer3dView v) => new Vec4(
-        (float)v.Area.X / v.ScreenW * 2 - 1,
-        1 - (float)(v.Area.Y + v.Area.H) / v.ScreenH * 2,
-        (float)(v.Area.X + v.Area.W) / v.ScreenW * 2 - 1,
-        1 - (float)v.Area.Y / v.ScreenH * 2);
+    // The area on the screen, which is 1 x 1.
+    static Vec4 AreaOf(Renderer3dView v) => new Vec4(
+        (float)v.Area.X / v.ScreenW, (float)v.Area.Y / v.ScreenH, (float)v.Area.W / v.ScreenW, (float)v.Area.H / v.ScreenH);
 
     Vec3 LightDir()
     {
@@ -365,7 +334,7 @@ class Renderer3d
             * Mat4.LookAtLh(Shadow.Center + dir * distance, Shadow.Center, up);
     }
 
-    static List<float> RestingBones() => Bones.Pack(null, (name, x, y, z) => null);
+    static List<float> RestingBones() => Bones.Pack(null, bone => null);
 
     // Colors are given in sRGB, and light is added up in linear values.
     static float Linear(float srgb) => Math.Pow(srgb, 2.2f);

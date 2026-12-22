@@ -7,7 +7,7 @@ namespace Bind;
 // Writes one entry: everything that it uses gets its number here, and is noted in its Needs.
 class EntryWriter
 {
-    public required Gatherer To;
+    public required Entries Entries;
     public required Entry Entry;
     public required Contents Contents;
     public required int Turn; // see Entry.Noted
@@ -27,21 +27,21 @@ class EntryWriter
     // The number of a type without a T.
     public TypeId Type(TypeId type, Place at)
     {
-        var entry = To.EntryOfType(type);
+        var entry = Entries.EntryOfType(type);
         Need(entry, at);
         return new TypeId(entry.Number);
     }
 
     public Expression Call(Method method, List<TypeId> arguments, List<Expression> values, TypeId result, Place at)
     {
-        var entry = To.EntryOfMethod(method, arguments);
+        var entry = Entries.EntryOfMethod(method, arguments);
         Need(entry, at);
         return method.HasBody ? new Call(entry.Number, values, result) : new CallExternal(entry.Number, values, result);
     }
 
     public int Function(Method method, List<TypeId> arguments, Place at)
     {
-        var entry = To.EntryOfMethod(method, arguments);
+        var entry = Entries.EntryOfMethod(method, arguments);
         Need(entry, at);
         return entry.Number;
     }
@@ -49,14 +49,14 @@ class EntryWriter
     // The function that puts the initial values into a new object of this type.
     public int Maker(TypeId type, Place at)
     {
-        var entry = To.EntryOfMaker(type);
+        var entry = Entries.EntryOfMaker(type);
         Need(entry, at);
         return entry.Number;
     }
 
     public int Static(StaticNumber number, Place at)
     {
-        var entry = To.EntryOfStatic(To.Declared.Statics[number.Number]);
+        var entry = Entries.EntryOfStatic(Entries.Declared.Statics[number.Number]);
         Need(entry, at);
         return entry.Number;
     }
@@ -64,7 +64,7 @@ class EntryWriter
     // The function that answers a question about a type.
     public int Answer(Ability ability, TypeId type, Place at)
     {
-        var entry = To.EntryOfAnswer(ability, type);
+        var entry = Entries.EntryOfAnswer(ability, type);
         Need(entry, at);
         return entry.Number;
     }
@@ -72,7 +72,7 @@ class EntryWriter
     // The very same object as in the last program, when it says the same.
     public void Add(int number, Function made, KnownValue? of)
     {
-        var last = To.Functions.Last(number);
+        var last = Entries.Functions.Last(number);
         Entry.Functions.Add(new MadeFunction(number, SameIl.IsFunction(last, made) ? last : made, of));
     }
 }

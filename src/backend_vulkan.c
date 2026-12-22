@@ -381,8 +381,6 @@ static VkFormat vkb_format(SglPixelFormat fmt) {
     return g.depth24_fmt; // D24S8 or D32S8, whichever the device supports
   case SGL_PF_BGRA8:
     return VK_FORMAT_B8G8R8A8_UNORM;
-  case SGL_PF_RGBA8_SRGB:
-    return VK_FORMAT_R8G8B8A8_SRGB;
   case SGL_PF_RGBA8:
   default:
     return VK_FORMAT_R8G8B8A8_UNORM;
@@ -1634,7 +1632,7 @@ static bool vkb_init(Process *proc) {
                      proc->capture.pending))
       return false;
     lubxr_size(&g.sw_w, &g.sw_h);
-    g.sc_format = VK_FORMAT_R8G8B8A8_SRGB;
+    g.sc_format = VK_FORMAT_R8G8B8A8_UNORM;
     ImageDesc depth = {.fmt = SGL_PF_DEPTH24_STENCIL8,
                        .w = g.sw_w,
                        .h = g.sw_h,

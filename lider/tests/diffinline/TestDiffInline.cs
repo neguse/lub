@@ -67,7 +67,7 @@ class TestDiffInline : IGame
             Ed.Click(view, Ed.TextX(view) + 4, Ed.LineY(view, 9) + lh * 0.5f);
             Test.Check(Ed.CursorLine(view) == 9, $"clicking line 9 went to line {Ed.CursorLine(view)}");
             Ed.SaveFile(doc);
-            _ = doc.Reloaded();
+            _ = doc.Reloaded(new DeclarationReader { });
         }
         if (frames == 10)
         {

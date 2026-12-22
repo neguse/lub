@@ -13,15 +13,14 @@ class TestDepthSample : IGame
     public void Frame(float dt)
     {
         if (Check.Over()) return;
-        var wvsFile = Io.LoadText("data/test_depth_sample.vs.slang");
-        var wvsOrNull = wvsFile.Text;
-        var wfsFile = Io.LoadText("data/test_depth_sample.fs.slang");
-        var rvsFile = Io.LoadText("data/test_depth_sample_read.vs.slang");
-        var rfsFile = Io.LoadText("data/test_depth_sample_read.fs.slang");
-        if (wvsOrNull is not { } wvs || wfsFile.Text is not { } wfs || rvsFile.Text is not { } rvs || rfsFile.Text is not { } rfs)
+        var wvsOrNull = Io.LoadText("data/test_depth_sample.vs.slang").Text;
+        var wfsOrNull = Io.LoadText("data/test_depth_sample.fs.slang").Text;
+        var rvsOrNull = Io.LoadText("data/test_depth_sample_read.vs.slang").Text;
+        var rfsOrNull = Io.LoadText("data/test_depth_sample_read.fs.slang").Text;
+        if (wvsOrNull is not { } wvs || wfsOrNull is not { } wfs || rvsOrNull is not { } rvs || rfsOrNull is not { } rfs)
             return;
-        var writeSh = Gfx.UseShader("sh_w", wvs, wfs, wvsFile.Version ^ wfsFile.Version);
-        var readSh = Gfx.UseShader("sh_r", rvs, rfs, rvsFile.Version ^ rfsFile.Version);
+        var writeSh = Gfx.UseShader("sh_w", wvs, wfs);
+        var readSh = Gfx.UseShader("sh_r", rvs, rfs);
 
         var dt2 = Gfx.UseTextureEmpty("dt", 256, 256, GfxPixelFormat.Depth32f,
             new TextureOptions { Target = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });

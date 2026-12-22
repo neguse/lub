@@ -32,9 +32,9 @@ class Entry
     public List<Entry> Reads = [];
     public int Place = 0;
     public bool IsOrdered = false;
-    public bool IsWritten = false; // in Gatherer.written
+    public bool IsWritten = false; // in Changes.written
     public bool IsKept = false; // in Gatherer.Kept
-    public int Walk = 0; // the last one that came here
+    public int Walk = 0; // the last one that came here, see Walk
     public Entry? From = null; // and through which it came; null where it began
     public int Noted = 0; // the last one that took it into its Needs, see EntryWriter
 }
@@ -70,16 +70,16 @@ class Numbered<T>
         if (numbers.GetOrNull(name) is { } known) return known;
         var number = numbers.Count;
         numbers[name] = number;
-        last.Add(Hole);
         return number;
     }
 
-    public T Last(int number) => last[number];
+    public T Last(int number) => number < last.Count ? last[number] : Hole;
 
     // With nothing in it, or with what the last one had.
     public void Begin(bool isEmpty)
     {
-        now = isEmpty ? Lists.Repeat(Hole, numbers.Count) : [.. last];
+        now = isEmpty ? [] : [.. last];
+        while (now.Count < numbers.Count) now.Add(Hole);
     }
 
     public void Put(int number, T one)

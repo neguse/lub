@@ -49,11 +49,11 @@ class TestUniformMatch : IGame
     public void Frame(float dt)
     {
         if (Check.Over()) return;
-        var csFile = Io.LoadText("data/test_compute_uniform_block.cs.slang");
-        if (csFile.Text is not { } cs)
+        var csOrNull = Io.LoadText("data/test_compute_uniform_block.cs.slang").Text;
+        if (csOrNull is not { } cs)
             return;
-        var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Fs, 1);
-        var shC = Gfx.UseComputeShader("cs", cs, csFile.Version);
+        var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Fs);
+        var shC = Gfx.UseComputeShader("cs", cs);
         var buf = Gfx.UseBuffer("buf", [0f, 0, 0, 0, 0, 0, 0, 0], 1);
         frame++;
         switch (frame)
@@ -107,7 +107,7 @@ class TestUniformMatch : IGame
                 }
             case 6:
                 Check.Error("a field name longer than the reflection holds must fail", "'a_field_name_of_32_characters___' in 'fu' is 32 characters; the limit is 31");
-                _ = Gfx.UseShader("long", BindingsTestUtil.Vs, LongFs, 1);
+                _ = Gfx.UseShader("long", BindingsTestUtil.Vs, LongFs);
                 break;
             default:
                 {

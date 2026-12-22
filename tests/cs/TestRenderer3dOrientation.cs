@@ -37,7 +37,7 @@ class TestRenderer3dOrientation : IGame
         if (Check.Over()) return;
         frame++;
         if (frame == 1)
-            cube.Rebuild(Shapes3d.Cube());
+            cube.SetParts([Shapes.Box(Vec3.Zero, Vec3.One, Color.White)]);
         // Place the cube near the top of the view (world +Y)
         var at = new Vec3(0, 1.2f, 0);
         ren.Begin(new Camera { Eye = new Vec3(0, 0, -5), Target = new Vec3(0, 0, 0) });
@@ -50,7 +50,7 @@ class TestRenderer3dOrientation : IGame
         if (frame == 3) Gfx.RequestRead("r3d_orient_rb", ldr, 1);
         if (Gfx.TakeRead("r3d_orient_rb") is { } read)
         {
-            var p = Camera3d.Project(ren.ViewProj ?? throw new Exception("no view proj"), at.X, at.Y, at.Z, read.Width, read.Height);
+            var p = Camera3d.Project(ren.ViewProj ?? throw new Exception("no view proj"), at, read.Width, read.Height);
             Check.That(p != null, "the cube is behind the camera");
             if (p is not { } pNow) return;
             int x = (int)pNow.X;

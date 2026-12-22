@@ -17,7 +17,8 @@ class DeclarationChecks
     // `touched`: what stands in a file that was read again. The errors are at names that may have moved.
     public void Update(List<DeclaredType> touched)
     {
-        foreach (var type in touched) AskInterfaces(type);
+        foreach (var type in touched)
+            if (type.Checked is not { } known || known.IsStale || known.Errors != null) AskInterfaces(type);
         var stale = Declared.Backlog.Interfaces;
         Declared.Backlog.Interfaces = [];
         foreach (var type in stale)

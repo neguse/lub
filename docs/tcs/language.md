@@ -326,7 +326,7 @@ keyword と記号は次のものだけを使う。
 - 名前空間は 1 語で、1 ファイルに 1 つまで書ける。書かないファイルの型は、名前空間の外に置かれる。名前空間を前に付けて名前を呼ぶ書き方 (`Cave.World`) はない。
 - 名前空間と型を同じ名前にはできない。`System` と `Microsoft` は .NET が使っているので、どちらの名前にもできない。ゲームは、ライブラリの名前空間に型を足せない。
 - 同じ名前空間に、同じ名前の型は 1 つである。型引数の数だけが違う同じ名前の型もない。
-- `using` には、プログラムかライブラリにある名前空間を書く。標準ライブラリの名前空間 `TinySystem` は、書かなくても `using` してあるのと同じに見える。
+- `using` には、プログラムかライブラリにある名前空間を書く。標準ライブラリの名前空間 `TinySystem` は、書かなくても `using` してあるのと同じに見える。`using System;` のような .NET の名前空間は書かない。
 - 型の名前は、C# と同じ順に探す (7.8)。自分の名前空間、名前空間の外、`using` した名前空間の順で、先に見つかったものに決まる。`using` した名前空間の 2 つに同じ名前があり、その名前を使えば error である。だから、自分の名前空間の型は、同じ名前のライブラリの型より先に選ばれる。
 - ライブラリのファイルからゲームの型は見えない ([18 章](#18-ライブラリのファイルだけに書けるもの))。ゲームが `Key` や `Random` という型を作っても、ライブラリの中の `Key` と `Random` の意味は変わらない。
 - 見せる範囲は 2 つである。`public` を付けたメンバーはどこからでも、付けないメンバーは同じ型の中からだけ見える (7.5)。型の宣言に `public` は付けない。型はプログラムのどこからでも見える。`enum` の名前、`record struct` の部品、`interface` のメソッドは、書かなくても見える。
@@ -838,3 +838,80 @@ enum_member    : name ('=' expression)? ;
 | `x++` を式として使うこと、`a = b = c` | 文を分ける | 代入は文だけにする |
 | `new()`、`new[] { … }`、`new List<int> { … }` | 型を書いた `new`、`[ ]` | 作り方を 1 つにする |
 | `where T : …` | ラムダ式か `interface` で受け取る | 型引数の値は、しまう、渡す、返すだけにする |
+
+### 20.1 .NET の名前
+
+.NET にはあって TinyC# にはない名前を書くと、error の終わりに、下の書き方が出る。`xs` と `ys` は `List`、`d` は `Dictionary`、`q` は `Queue`、`s` は `string`、`x` はどの型の値でもよい。
+
+| .NET の名前 | TinyC# での書き方 |
+| --- | --- |
+| `First` `Single` | `xs[0]`、`xs.FirstOrNull(x => …)` |
+| `FirstOrDefault` `SingleOrDefault` `Find` | `xs.FirstOrNull(x => …)` |
+| `Last` `LastOrDefault` | `xs[xs.Count - 1]` |
+| `ElementAt` | `xs[i]` |
+| `IndexOf` `FindIndex` | `xs.IndexOrNull(x => …)`、`s.IndexOrNull(part)` |
+| `LastIndexOf` | `s.LastIndexOrNull(part)` |
+| `FindAll` | `xs.Where(x => …)` |
+| `ConvertAll` | `xs.Select(x => …)` |
+| `Exists` | `xs.Any(x => …)` |
+| `TrueForAll` | `xs.All(x => …)` |
+| `Max` `MaxBy` | `xs.MaxByOrNull(x => …)` |
+| `Min` `MinBy` | `xs.MinByOrNull(x => …)` |
+| `Average` | `xs.Sum(x => …) / xs.Count` |
+| `Aggregate` | `foreach` と変数 |
+| `Count()` | `xs.Count` |
+| `Any()` | `xs.Count > 0` |
+| `Sum()` | `xs.Sum(x => x)` |
+| `ToList` `ToArray` | 書かない。`Where` や `Select` は `List` を返す。写しは `[.. xs]` |
+| `Sort` `Order` | `xs = xs.OrderBy(x => …)` |
+| `ThenBy` | `OrderBy` は同じものの順を変えないので、2 番目のキーで先に並べる |
+| `AddRange` `Concat` | `xs = [.. xs, .. ys]` |
+| `RemoveAll` | 残すものを選ぶ `xs = xs.Where(x => …)` |
+| `GetRange` | `xs.Skip(from).Take(count)` |
+| `Reverse` | `for (var i = xs.Count - 1; i >= 0; i--)` |
+| `ForEach` | `foreach (var x in xs)` |
+| `SelectMany` | `foreach` と `Add` |
+| `Zip` | `for` と、`xs[i]`、`ys[i]` |
+| `Distinct` `ToHashSet` | `HashSet<T>` |
+| `GroupBy` `ToDictionary` | `Dictionary<K, V>` |
+| `Enumerable` | `for`、`Lists.Repeat(x, count)` |
+| `Add` | `Dictionary` は `d[key] = value`、`Queue` は `q.Enqueue(x)` |
+| `TryAdd` | `if (!d.ContainsKey(key)) d[key] = value;` |
+| `TryGetValue` | `if (d.GetOrNull(key) is { } value)` |
+| `GetValueOrDefault` | `d.GetOrNull(key) ?? 0` |
+| `Keys` `Values` | `d.Pairs()` |
+| `TryDequeue` `TryPeek` | 先に `q.Count > 0` を見る |
+| `Length` `Count` | `List` は `xs.Count`。文字列は `s.Chars().Count` が文字の数、`s.ByteCount()` がバイトの数 |
+| `Substring` | `s.Slice(from, count)`。バイトで数える |
+| `Split` | `s.SplitBy(mark)` |
+| `ToCharArray` | `s.Chars()` |
+| `ToLower` `ToLowerInvariant` | `s.ToLowerAscii()` |
+| `ToUpper` `ToUpperInvariant` | `s.ToUpperAscii()` |
+| `TrimStart` `TrimEnd` | `s.Trim()` |
+| `PadLeft` `PadRight` | 足りない空白 `Lists.Repeat(" ", n).Join("")` を足す |
+| `Parse` `TryParse` | `s.ToIntOrNull()`、`s.ToFloatOrNull()` など |
+| `Convert` | 数は `(int)x`、文字列は `s.ToIntOrNull()` など |
+| `StringBuilder` | `List<string>` と `Join` |
+| `ToString` | `$"{x}"` |
+| `Equals` | `==` |
+| `CompareTo` | `<`、`OrderBy` |
+| `GetHashCode` | 要らない。比べられるものは、そのままキーになる |
+| `GetType` | `union` と `switch` |
+| `Write` | 1 行を作ってから `Console.WriteLine` |
+| `MathF` | `Math` |
+| `Atan` | `Math.Atan2(x, 1)` |
+| `Asin` | `Math.Atan2(x, Math.Sqrt(1 - x * x))` |
+| `Acos` | `Math.Atan2(Math.Sqrt(1 - x * x), x)` |
+| `Log2` `Log10` | `Math.Log(x) / Math.Log(2)`、`Math.Log(x) / Math.Log(10)` |
+| `Truncate` | `(int)x` |
+| `Shared` | `new Random { Seed = 1 }` をフィールドに持つ |
+| `Array` `IEnumerable` `IList` `ICollection` `IReadOnlyList` `Span` `LinkedList` | `List<T>` |
+| `Stack` | `List<T>` の `Add` と `RemoveAt(xs.Count - 1)` |
+| `PriorityQueue` | `List<T>` と `MinByOrNull` |
+| `IDictionary` `SortedDictionary` | `Dictionary<K, V>` |
+| `ISet` `SortedSet` | `HashSet<T>` |
+| `KeyValuePair` `Tuple` | `record struct` |
+| `Nullable` | `T?` |
+| `Action` `EventHandler` | 起きたことをデータで返す |
+| `Predicate` | `Func<T, bool>` |
+| `Task` | どこまで進んだかをフィールドに持つ |
