@@ -15,7 +15,7 @@
 | コマンド | すること |
 | --- | --- |
 | `lub Game.csproj` | 動かす。ソースを保存すると、動いているゲームが変わる ([ライフサイクルとホットリロード](03-lifecycle.md)) |
-| `lub check Game.csproj` | 動かさずに、C# の間違いだけを調べる |
+| `lub check Game.csproj` | 動かさずに、C# の間違いだけを調べる。間違いがあれば、場所と理由を書いて終了コード 1 で終わる |
 | `lub edit Game.csproj` | lub に入っているエディタ (lider) で開く |
 | `lub export <プラットフォーム> Game.csproj -o dist` | 配る形に書き出す (下の「配る」) |
 
@@ -192,7 +192,7 @@ dotnet run -- --headless --capture title.png
 
 ## C にする
 
-`tcs c` は、ゲームの C# とエンジンのライブラリの C# を、1 つの C のファイルにする。それを lub のソースと一緒にコンパイルすると、VM の入っていない `lub` ができる。それがゲームの実行ファイルで、引数なしで起動するとゲームが始まる。
+`tcs c` は、ゲームの C# とエンジンのライブラリの C# を、1 つの C のファイルにする。それを lub のソースと一緒にコンパイルすると、VM の入っていない `lub` ができる。それがゲームの実行ファイルで、引数なしで起動するとゲームが始まる。ファイルは、起動したときのディレクトリから読む。
 コンパイルには lub のソースと CMake が要る。手順は lub の [docs/develop.md](https://github.com/neguse/lub/blob/master/docs/develop.md) にある。
 
 `--control` の命令には、`tcs VM` と同じ答えと同じ画像を返す。違うのは次のところである。
@@ -208,6 +208,7 @@ lub export web Game.csproj -o dist
 
 `web`、`linux`、`windows`、`macos`、`ios`、`android` のどれかを書く。`windows` は、Windows の lub でだけ書き出せる。
 
+`-o` には、新しいディレクトリか空のディレクトリを書く。
 lub は `Init` と、`App.Exporting()` が `true` の `Frame` を 1 回だけ動かし、その間にゲームが使ったものを `dist` に集める。GPU もウィンドウも使わない。
 
 | `dist` に入るもの | |
