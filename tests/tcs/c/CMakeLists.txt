@@ -21,6 +21,7 @@ function(tcs_test name library)
 endfunction()
 
 tcs_test(heap_test tcs-runtime)
+tcs_test(state_test tcs-runtime)
 
 # scripts/tcs-lib-test.sh writes this file and feeds the program.
 set(TCS_LIBRARY_CALLS "" CACHE FILEPATH "The C that tests/tcs/library writes for library_test")

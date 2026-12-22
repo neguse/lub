@@ -152,7 +152,13 @@ struct TcsHeap {
   size_t new_most; // more than this in one call is a stop. 0: no limit
   TcsMemory memory;
   bool stress;
+  bool started; // the statics have values
 
+  // What tcs_save works out about the program the first time.
+  void *forms;
+  uint64_t fingerprint;
+
+  char *why; // of tcs_why
   TcsStop stop;
   bool has_stopped;
   char *stop_text;
@@ -253,6 +259,20 @@ bool tcs_heap_check(TcsHeap *heap);
 // be old anyway. NULL when there is no memory.
 void *tcs_take_old(TcsHeap *heap, const TcsType *type, size_t size,
                    uint32_t flags);
+
+// A heap that nothing can run in, to put things into.
+TcsHeap *tcs_heap_aside(const TcsProgram *program);
+
+// Puts everything that `from` holds, its program too, in the place of what
+// `heap` holds, and gives `from` back. What the host set stays: `host`,
+// `write`, and what the VM keeps in `runner`.
+void tcs_heap_replace(TcsHeap *heap, TcsHeap *from);
+
+// The text of tcs_why.
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((cold, format(printf, 2, 3)))
+#endif
+void tcs_because(TcsHeap *heap, const char *format, ...);
 
 // Keeps an eye on an object without keeping it alive: tcs_watched gives it as
 // long as it lives, and NULL after that.
