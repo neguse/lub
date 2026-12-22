@@ -749,7 +749,7 @@ record struct GltfPrimitive(MeshData Mesh, int MaterialIndex, GltfMaterial? Mate
 /// file。
 /// `Load` で始まる関数は毎 frame 呼べて、file が書き換わると新しい中身を返す。
 /// 読めるまで Status が Pending の結果を返し、待たない。
-/// path は project の directory から。
+/// path は project の directory から (空の path は project の directory)。
 static partial class Io
 {
     /// text の file を読む (shader のソースなど)。
@@ -1128,6 +1128,7 @@ static partial class Sys
 
     /// `TakeTrace` と同じに、前に呼んでから実行した行を返し、記録を空にする。
     /// ただし、`InspectPin` で key に覚えた個体と同じ class の別の個体を this にして通っただけの行は返さない (別の class と static のメソッドの行は返す)。
+    /// 覚える個体が替わった後は、替わってから実行した行だけを返す。
     /// key に覚えた個体が無ければ `TakeTrace` と同じ。
     public static partial List<string> TakeTraceFor(AppRef app, string key);
 
