@@ -1,37 +1,12 @@
-// File paths and the file system (a reduced version of Lite XL core's project dir and common path functions).
-// A path is one lider names through lub's Io (its project, or a mount such as work/), never one of the machine.
-// The project dir is the directory of the code lider shows (Lider sets it to its workspace), or else lider's own project (".").
-// A doc is named by its full path (the project dir and the path in it); what is typed and shown is the path in the project dir.
+// File paths. A path is one that lub's Io names from lider's project or a mount such as work/, never one of the machine.
+// A doc is named by its full path. What is typed and shown is the path in the project dir, the directory of the code that lider shows.
 using Lub;
 
 namespace LiderEditor;
 
 static class Paths
 {
-    public static string ProjectDir = ".";
-    static bool projectDirSet = false;
-
-    public static void Init()
-    {
-        if (!projectDirSet)
-            SetProjectDir(".");
-    }
-
-    public static void SetProjectDir(string dir)
-    {
-        ProjectDir = Normalize(dir);
-        projectDirSet = true;
-    }
-
-    public static bool Exists(string path)
-    {
-        return path != "" && Io.Stat(path).Kind != IoKind.Missing;
-    }
-
-    public static bool IsDir(string path)
-    {
-        return path != "" && Io.Stat(path).Kind == IoKind.Directory;
-    }
+    public static bool Exists(string path) => path != "" && Io.Stat(path).Kind != IoKind.Missing;
 
     // Removes "." and cancels ".." against the preceding part
     public static string Normalize(string path)
@@ -50,20 +25,15 @@ static class Paths
         return npath == "" ? "." : npath;
     }
 
-    // A full path: if inside the project dir, the path from there
-    public static string ToProject(string filename)
+    // The path that is shown for a full path: the one in the project dir if it is inside of it
+    public static string ToProject(string projectDir, string path)
     {
-        filename = Normalize(filename);
-        if (ProjectDir != "." && filename.StartsWith($"{ProjectDir}/"))
-            filename = filename.Slice(ProjectDir.ByteCount() + 1);
-        return filename;
+        path = Normalize(path);
+        return projectDir != "." && path.StartsWith($"{projectDir}/") ? path.Slice(projectDir.ByteCount() + 1) : path;
     }
 
     // The full path of a path in the project dir
-    public static string Absolute(string filename)
-    {
-        return Normalize($"{ProjectDir}/{filename}");
-    }
+    public static string Absolute(string projectDir, string path) => Normalize($"{projectDir}/{path}");
 
     // The dir part of path (null if none)
     public static string? Dirname(string path)
@@ -83,39 +53,28 @@ static class Paths
         return $"{up}{to.Skip(same).Join("/")}";
     }
 
-    // Deletes the file (false if it cannot)
-    public static bool Remove(string path)
+    // Files and dirs in the dir of text that start with text (paths in the project dir; dirs get "/")
+    public static List<string> Suggest(string projectDir, string text)
     {
-        return Io.Remove(path) == null;
-    }
-
-    // Files and dirs in text's dir that start with text (paths in the project dir; dirs get "/")
-    public static List<string> Suggest(string text)
-    {
-        List<string> res = [];
+        List<string> found = [];
         var path = text.LastIndexOrNull("/") is { } slash ? text.Slice(0, slash + 1) : "";
-        var dir = Absolute(path);
-        if (!IsDir(dir))
-            return res;
         var lower = text.ToLowerAscii();
-        foreach (var e in Io.ListDirectory(dir) ?? [])
+        foreach (var e in Io.ListDirectory(Absolute(projectDir, path)) ?? [])
         {
             var file = $"{path}{e.Name}{(e.Kind == IoKind.Directory ? "/" : "")}";
             if (file.ToLowerAscii().StartsWith(lower))
-                res.Add(file);
+                found.Add(file);
         }
-        return res;
+        return found;
     }
 
-    public const int MaxProjectFiles = 2000;
+    const int MaxProjectFiles = 2000;
 
-    // Files under the project dir (paths from the project). null if there are too many
-    public static List<string>? ProjectFiles()
+    // Files under the project dir (paths in it). null if there are too many
+    public static List<string>? ProjectFiles(string projectDir)
     {
         List<string> files = [];
-        if (!Walk(ProjectDir, "", files, 0))
-            return null;
-        return files;
+        return Walk(projectDir, "", files, 0) ? files : null;
     }
 
     static bool Walk(string dir, string prefix, List<string> files, int depth)

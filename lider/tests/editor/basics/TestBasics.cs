@@ -97,7 +97,6 @@ class TestBasics : IGame
         else
         {
             Measure();
-            Test.Check(Ed.LastError() == "", $"error: {Ed.LastError()}");
             Test.Pass();
             return;
         }

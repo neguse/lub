@@ -17,6 +17,8 @@ static class EditorCore
     public static int Active = 0;
     public static int LastActive = 0;
     static int nextActive = NoView;
+    // Directory of the code that lider shows. What is typed and shown of a path begins there
+    public static string ProjectDir = ".";
     public static readonly Metrics Metrics = new Metrics { };
     public static CommandView Command = new CommandView { View = new DocView { Doc = new Doc { SingleLine = true }, Metrics = new Metrics { }, Bar = true, SizeY = 0 } };
     public static NagView Nag = new NagView { };
@@ -24,7 +26,6 @@ static class EditorCore
     public static readonly List<int> Opened = [];
     // Views of files the user chose to delete
     public static readonly List<int> Deleted = [];
-    public static string LastError = "";
     // Size of things newly opened by the command view and others (the last drawn size)
     public static float RootW = 800;
     public static float RootH = 600;
@@ -36,13 +37,9 @@ static class EditorCore
     public static readonly Ime Ime = new Ime { };
     // Whether the previous key became a command (the character typed by that key is discarded)
     public static bool DidKeymap = false;
-    // Cut and paste (per selection, and the whole text)
-    public static string Clipboard = "";
-    public static List<string> CursorClipboard = [];
-    public static List<bool> CursorClipboardWholeLine = [];
-    public static string CursorClipboardFull = "";
-    public static readonly List<string> PreviousFind = [];
-    public static readonly List<string> PreviousReplace = [];
+    public static readonly Finding Finding = new Finding { };
+    // What was cut or copied last
+    public static List<Clip> Clips = [new Clip("", false)];
     public static readonly List<string> VisitedFiles = [];
 
     public static void Boot()
@@ -51,12 +48,6 @@ static class EditorCore
             return;
         Booted = true;
         Command.View.Metrics = Metrics;
-        Paths.Init();
-    }
-
-    public static void Error(string message)
-    {
-        LastError = message;
     }
 
     public static bool IsActive(DocView v)
@@ -147,7 +138,7 @@ static class EditorCore
         string? path = filename is { } f ? Paths.Normalize(f) : null;
         if (path != null && Docs.FirstOrNull(doc => doc.AbsFilename == path) is { } open)
             return open;
-        var opened = path is { } p ? Doc.Open(Paths.ToProject(p), p, !Paths.Exists(p)) : Doc.Open(null, null, true);
+        var opened = path is { } p ? Doc.Open(Paths.ToProject(ProjectDir, p), p, !Paths.Exists(p)) : Doc.Open(null, null, true);
         Docs.Add(opened);
         return opened;
     }
@@ -207,11 +198,5 @@ static class EditorCore
             view.Doc.TextInput(text);
         DidKeymap = false;
         UpdateViews();
-    }
-
-    public static void AddPreviousFind(List<string> list, string text)
-    {
-        list.Remove(text);
-        list.Insert(0, text);
     }
 }

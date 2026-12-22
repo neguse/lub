@@ -10,9 +10,6 @@ namespace LiderEditor;
 
 static class EditorHost
 {
-    // Fuzzy score when text does not contain query
-    public const int NoMatch = Fuzzy.NoMatch;
-
     static int focused = 0;
     // The previous press position, used to count consecutive presses
     static int pressView = 0;
@@ -45,6 +42,8 @@ static class EditorHost
         if (id == focused)
             EditorCore.Commit();
         EditorCore.Views.Remove(id);
+        if (EditorCore.Finding.From == view)
+            EditorCore.Finding.From = null;
         if (EditorCore.Active == id)
             EditorCore.SetActive(0);
         if (id == focused)
@@ -523,8 +522,8 @@ static class EditorHost
 
     public static void Save(int id)
     {
-        if (DocOf(id) is { } doc && !doc.Save(null, null))
-            EditorCore.Error("no filename set to default to");
+        if (DocOf(id) is { } doc)
+            doc.Save(null, null);
     }
 
     // Whether the editor takes the current key (composing, CommandView, NagView)
@@ -547,18 +546,6 @@ static class EditorHost
     public static bool ImeComposing()
     {
         return EditorCore.Ime.Composing();
-    }
-
-    // Score of whether text contains the characters of query in order (higher is better; NoMatch if it does not contain them). Whitespace is ignored
-    public static int FuzzyMatch(string text, string query)
-    {
-        return Fuzzy.Match(text, query, false);
-    }
-
-    // The last error (an error that happened inside the editor)
-    public static string LastError()
-    {
-        return EditorCore.LastError;
     }
 
     // Shows the confirmation strip (the answer is in LastAnswer). The first of answers is "yes", the last is "no"
@@ -600,11 +587,6 @@ static class EditorHost
     public static void AskDeleteFile(string path)
     {
         AskDeletePath(path, NagView.ActionDeleteFile, 0);
-    }
-
-    public static void RemoveFile(string path)
-    {
-        _ = Paths.Remove(path);
     }
 
     // ids of the views of deleted files, one at a time (0 if none)

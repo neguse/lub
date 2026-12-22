@@ -219,7 +219,7 @@ class Lider : IGame
         var work = Workspace.Make(Options.Root != "" ? Paths.Normalize(Options.Root) : Game.Dir());
         Work = work;
         // The editor's project is the code lider shows: lider does not see the working directory
-        Paths.SetProjectDir(work.Root);
+        EditorCore.ProjectDir = work.Root;
         Screens = [backdrop, work.CodeScreen, palette, hud, desk];
         // Keep only one list of screens
         work.Screens = Screens;

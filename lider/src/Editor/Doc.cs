@@ -113,18 +113,17 @@ class Doc
         return $"{Lines.Join(nl)}{nl}";
     }
 
-    // Saves to filename (the current name if null). false if it cannot write
-    public bool Save(string? newFilename, string? newAbs)
+    // Saves to filename (the current name if null). A doc without a name has nowhere to go
+    public void Save(string? newFilename, string? newAbs)
     {
         if ((newFilename ?? Filename) is not { } filename)
-            return false;
+            return;
         var abs = newFilename == null ? AbsFilename : newAbs;
         _ = Io.SaveText(abs ?? filename, Content());
         SetFilename(filename, abs);
         NewFile = false;
         Clean();
         Saves++;
-        return true;
     }
 
     public bool IsDirty()

@@ -166,14 +166,14 @@ class CommandView
     List<Suggestion> Suggest(string text)
     {
         if (Kind == FieldKind.Find)
-            Commands.UpdatePreview(text);
+            EditorCore.Finding.Preview(text);
         return Kind switch
         {
             FieldKind.None => [],
-            FieldKind.Find or FieldKind.ReplaceFind => Listed(EditorCore.PreviousFind),
-            FieldKind.ReplaceWith => Listed(EditorCore.PreviousReplace),
+            FieldKind.Find or FieldKind.ReplaceFind => Listed(EditorCore.Finding.Texts),
+            FieldKind.ReplaceWith => Listed(EditorCore.Finding.Replacements),
             FieldKind.GoToLine => AllDigits(text) ? [] : FuzzyItems(GoToItems(), text, false),
-            FieldKind.OpenFile or FieldKind.SaveAs => Listed(Paths.Suggest(text)),
+            FieldKind.OpenFile or FieldKind.SaveAs => Listed(Paths.Suggest(EditorCore.ProjectDir, text)),
             FieldKind.FindFile => FuzzyFiles(text),
         };
     }
@@ -221,7 +221,7 @@ class CommandView
 
     List<Suggestion> FuzzyFiles(string query)
     {
-        var pf = projectFiles ?? Paths.ProjectFiles() ?? [];
+        var pf = projectFiles ?? Paths.ProjectFiles(EditorCore.ProjectDir) ?? [];
         projectFiles = pf;
         var items = Listed(pf);
         if (query != "")

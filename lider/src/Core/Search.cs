@@ -402,8 +402,8 @@ class Search
 
     void Rank(SearchItem item, List<int> scores, string query)
     {
-        var score = EditorHost.FuzzyMatch(item.Text, query);
-        if (score == EditorHost.NoMatch)
+        var score = Fuzzy.Match(item.Text, query, false);
+        if (score == Fuzzy.NoMatch)
             return;
         var at = Results.Count;
         while (at > 0 && scores[at - 1] < score)

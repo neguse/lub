@@ -91,7 +91,6 @@ class TestFiles : IGame
             var removed = Ed.RemovedCount(id);
             Ed.Ctrl(Key.Z);
             Test.Check(Ed.RemovedCount(id) == removed + 1, "undoing the insert was not counted");
-            Test.Check(Ed.LastError() == "", $"error: {Ed.LastError()}");
             Test.Pass();
             return;
         }

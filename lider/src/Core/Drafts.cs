@@ -35,7 +35,7 @@ class Drafts
             var draft = $"{Dir}/{e.Name}";
             if (!w.Files.Contains(path))
             {
-                EditorHost.RemoveFile(draft);
+                _ = Io.Remove(draft);
                 continue;
             }
             w.FocusOn(path);
@@ -46,7 +46,7 @@ class Drafts
                 written[path] = doc.Revision;
             }
             else
-                EditorHost.RemoveFile(draft);
+                _ = Io.Remove(draft);
         }
     }
 
@@ -75,7 +75,7 @@ class Drafts
     public void Forget(Workspace w, string path)
     {
         written.Remove(path);
-        EditorHost.RemoveFile(DraftOf(w, path));
+        _ = Io.Remove(DraftOf(w, path));
     }
 
     string DraftOf(Workspace w, string path)
