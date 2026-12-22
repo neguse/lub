@@ -21,8 +21,6 @@ void res_table_init(ResTable *t, int32_t *counter) {
   t->next_handle = counter;
 }
 
-int64_t res_table_next_revision(ResTable *t) { return ++t->revision; }
-
 static void res_entry_release(ResEntry *e) {
   switch (e->kind) {
   case RES_BUFFER:
@@ -86,19 +84,6 @@ void res_table_shutdown(ResTable *t) {
   t->by_handle = NULL;
   t->handle_cap = 0;
   t->handle_count = 0;
-}
-
-ResEntry *res_table_get_n(ResTable *t, const char *key, size_t len) {
-  uint32_t h = 2166136261u;
-  for (size_t k = 0; k < len; ++k) {
-    h ^= (uint8_t)key[k];
-    h *= 16777619u;
-  }
-  for (ResEntry *e = t->buckets[h & (RES_BUCKETS - 1)]; e; e = e->next) {
-    if (strlen(e->key) == len && memcmp(e->key, key, len) == 0)
-      return e;
-  }
-  return NULL;
 }
 
 // Handle table (ResTable.by_handle).

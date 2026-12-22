@@ -212,7 +212,7 @@ extern "C" void ui_shutdown(void) {
 // ---- C API (include/lub/lub_api.h) -----------------------------------------
 
 // When no frame is open (before new_frame / after render), widget calls
-// silently return default values. So that ordering mistakes in OnFrame do not
+// silently return default values. So that ordering mistakes in Frame do not
 // cause a crash. ImGui takes NUL-terminated strings, so the LubStr is copied
 // into scratch.
 static const char *ui_cstr(LubStr s) {
@@ -360,124 +360,108 @@ extern "C" LubStatus lub_ui_render(LubContext *ctx) {
   return LUB_OK;
 }
 
-extern "C" bool lub_ui_begin_window(LubContext *ctx, LubStr title) {
-  (void)ctx;
-  if (!ui_open())
-    return false;
-  return ImGui::Begin(ui_cstr(title));
+extern "C" LubStatus lub_ui_begin_window(LubContext *, LubStr title,
+                                         bool *out) {
+  *out = ui_open() && ImGui::Begin(ui_cstr(title));
+  return LUB_OK;
 }
 
-extern "C" void lub_ui_end_window(LubContext *ctx) {
-  (void)ctx;
+extern "C" LubStatus lub_ui_end_window(LubContext *) {
   if (ui_open())
     ImGui::End();
+  return LUB_OK;
 }
 
-extern "C" void lub_ui_text(LubContext *ctx, LubStr text) {
-  (void)ctx;
-  if (!ui_open())
-    return;
-  ImGui::TextUnformatted(text.ptr, text.ptr ? text.ptr + text.len : nullptr);
-}
-
-extern "C" bool lub_ui_button(LubContext *ctx, LubStr label) {
-  (void)ctx;
-  if (!ui_open())
-    return false;
-  return ImGui::Button(ui_cstr(label));
-}
-
-extern "C" bool lub_ui_checkbox(LubContext *ctx, LubStr label, bool value) {
-  (void)ctx;
-  if (!ui_open())
-    return value;
-  ImGui::Checkbox(ui_cstr(label), &value);
-  return value;
-}
-
-extern "C" float lub_ui_slider_float(LubContext *ctx, LubStr label, float value,
-                                     float min, float max) {
-  (void)ctx;
-  if (!ui_open())
-    return value;
-  ImGui::SliderFloat(ui_cstr(label), &value, min, max);
-  return value;
-}
-
-extern "C" int32_t lub_ui_slider_int(LubContext *ctx, LubStr label,
-                                     int32_t value, int32_t min, int32_t max) {
-  (void)ctx;
-  if (!ui_open())
-    return value;
-  int v = value;
-  ImGui::SliderInt(ui_cstr(label), &v, min, max);
-  return v;
-}
-
-extern "C" float lub_ui_drag_float(LubContext *ctx, LubStr label, float value,
-                                   const float *speed, const float *min,
-                                   const float *max) {
-  (void)ctx;
-  if (!ui_open())
-    return value;
-  ImGui::DragFloat(ui_cstr(label), &value, speed && *speed > 0 ? *speed : 1.0f,
-                   min ? *min : 0.0f, max ? *max : 0.0f);
-  return value;
-}
-
-extern "C" void lub_ui_color_edit3(LubContext *ctx, LubStr label, float r,
-                                   float g, float b, float *new_r, float *new_g,
-                                   float *new_b) {
-  (void)ctx;
-  float rgb[3] = {r, g, b};
+extern "C" LubStatus lub_ui_text(LubContext *, LubStr text) {
   if (ui_open())
-    ImGui::ColorEdit3(ui_cstr(label), rgb);
-  *new_r = rgb[0];
-  *new_g = rgb[1];
-  *new_b = rgb[2];
+    ImGui::TextUnformatted(text.ptr, text.ptr + text.len);
+  return LUB_OK;
 }
 
-extern "C" void lub_ui_separator(LubContext *ctx) {
-  (void)ctx;
+extern "C" LubStatus lub_ui_button(LubContext *, LubStr label, bool *out) {
+  *out = ui_open() && ImGui::Button(ui_cstr(label));
+  return LUB_OK;
+}
+
+extern "C" LubStatus lub_ui_checkbox(LubContext *, LubStr label, bool value,
+                                     bool *out) {
+  *out = value;
+  if (ui_open())
+    ImGui::Checkbox(ui_cstr(label), out);
+  return LUB_OK;
+}
+
+extern "C" LubStatus lub_ui_slider_float(LubContext *, LubStr label,
+                                         float value, float min, float max,
+                                         float *out) {
+  *out = value;
+  if (ui_open())
+    ImGui::SliderFloat(ui_cstr(label), out, min, max);
+  return LUB_OK;
+}
+
+extern "C" LubStatus lub_ui_slider_int(LubContext *, LubStr label,
+                                       int32_t value, int32_t min, int32_t max,
+                                       int32_t *out) {
+  *out = value;
+  if (ui_open())
+    ImGui::SliderInt(ui_cstr(label), out, min, max);
+  return LUB_OK;
+}
+
+extern "C" LubStatus lub_ui_drag_float(LubContext *, LubStr label, float value,
+                                       float speed, float min, float max,
+                                       float *out) {
+  *out = value;
+  if (ui_open())
+    ImGui::DragFloat(ui_cstr(label), out, speed, min, max);
+  return LUB_OK;
+}
+
+extern "C" LubStatus lub_ui_color_edit(LubContext *, LubStr label,
+                                       LubColor value, LubColor *out) {
+  *out = value;
+  if (ui_open())
+    ImGui::ColorEdit3(ui_cstr(label), &out->r);
+  return LUB_OK;
+}
+
+extern "C" LubStatus lub_ui_separator(LubContext *) {
   if (ui_open())
     ImGui::Separator();
+  return LUB_OK;
 }
 
-extern "C" void lub_ui_same_line(LubContext *ctx) {
-  (void)ctx;
+extern "C" LubStatus lub_ui_same_line(LubContext *) {
   if (ui_open())
     ImGui::SameLine();
+  return LUB_OK;
 }
 
-// Hierarchical UI.
-// If it returns true, draw the children and call tree_pop.
-extern "C" bool lub_ui_tree_node(LubContext *ctx, LubStr label,
-                                 const bool *default_open) {
-  (void)ctx;
-  if (!ui_open())
-    return false;
-  return ImGui::TreeNodeEx(ui_cstr(label), default_open && *default_open
-                                               ? ImGuiTreeNodeFlags_DefaultOpen
-                                               : 0);
+extern "C" LubStatus lub_ui_tree_node(LubContext *, LubStr label,
+                                      bool default_open, bool *out) {
+  *out = ui_open() &&
+         ImGui::TreeNodeEx(ui_cstr(label),
+                           default_open ? ImGuiTreeNodeFlags_DefaultOpen : 0);
+  return LUB_OK;
 }
 
-extern "C" void lub_ui_tree_pop(LubContext *ctx) {
-  (void)ctx;
+extern "C" LubStatus lub_ui_tree_pop(LubContext *) {
   if (ui_open())
     ImGui::TreePop();
+  return LUB_OK;
 }
 
-extern "C" void lub_ui_set_next_window(LubContext *ctx, float x, float y,
-                                       float w, float h) {
-  (void)ctx;
-  if (!ui_open())
-    return;
-  ImGui::SetNextWindowPos(ImVec2(x, y), ImGuiCond_FirstUseEver);
-  ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_FirstUseEver);
+extern "C" LubStatus lub_ui_set_next_window(LubContext *, float x, float y,
+                                            float width, float height) {
+  if (ui_open()) {
+    ImGui::SetNextWindowPos(ImVec2(x, y), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_FirstUseEver);
+  }
+  return LUB_OK;
 }
 
-// While the UI holds the mouse, the game side can ignore clicks.
-extern "C" bool lub_ui_want_capture_mouse(LubContext *ctx) {
-  (void)ctx;
-  return g_ctx_ready && ImGui::GetIO().WantCaptureMouse;
+extern "C" LubStatus lub_ui_want_capture_mouse(LubContext *, bool *out) {
+  *out = g_ctx_ready && ImGui::GetIO().WantCaptureMouse;
+  return LUB_OK;
 }

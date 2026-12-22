@@ -4,6 +4,7 @@
 #include "capture.h"
 #include "digest.h"
 #include "files.h"
+#include "game_host.h"
 #include "input.h"
 #include "lub/lub_api.h"
 #include "pass.h"
@@ -21,43 +22,6 @@ typedef enum { APP_PHASE_PRE_BACKEND, APP_PHASE_POST_BACKEND } AppPhase;
 // Window size when App.Config does not specify Width / Height.
 #define LUB_DEFAULT_WINDOW_W 1280
 #define LUB_DEFAULT_WINDOW_H 720
-
-struct App;
-// Inspection entry points (Sys.TakeTrace / TakeValues / Inspect*).
-// Result arrays and strings are valid until the next call of the same function.
-typedef struct LubDebugHooks {
-  // Exclude lines passed only by other instances of the same class as the
-  // instance remembered for key (all lines if key is empty)
-  void (*take_trace)(struct App *app, LubStr key, const LubStr **out,
-                     int32_t *count);
-  void (*take_values)(struct App *app, const LubTraceValue **out,
-                      int32_t *count);
-  // false (and no nodes) if it cannot give the children: there is no game, or
-  // the path cannot be followed
-  bool (*inspect)(struct App *app, LubStr path, int32_t offset, int32_t count,
-                  const LubInspectNode **out, int32_t *n);
-  void (*inspect_pin)(struct App *app, LubStr key, LubStr path);
-  bool (*inspect_pinned)(struct App *app, LubStr key, LubStr id);
-  // Update the value at path to text (Sys.InspectSet). If it cannot be written,
-  // return false and write the reason to error (cap bytes)
-  bool (*inspect_set)(struct App *app, LubStr path, LubStr text, char *error,
-                      int32_t cap);
-  // Start / stop counting per-line cost, per-line cost and GC pauses since the
-  // last take, and objects carried over across frame boundaries
-  void (*profile_lines)(struct App *app, bool on);
-  void (*take_profile)(struct App *app, const LubProfileLine **out,
-                       int32_t *count);
-  void (*take_gc_pauses)(struct App *app, const LubGcPause **out,
-                         int32_t *count);
-  void (*take_kept)(struct App *app, const LubKeptObject **out, int32_t *count);
-  // The current --trace line ("file:line") while cost is being counted. false
-  // if none
-  bool (*profile_site)(struct App *app, char *out, int32_t cap);
-  // Class instances reachable from statics (Sys.InspectInstances)
-  void (*inspect_instances)(struct App *app, int32_t max_depth,
-                            int32_t max_children,
-                            const LubInspectInstance **out, int32_t *n);
-} LubDebugHooks;
 
 // The per-process part: SDL, window and screen size, backend choice, gamepads,
 // frame clock. App (the per-VM context) points to this via proc.
@@ -77,7 +41,7 @@ typedef struct Process {
   // With a window, end_frame copies it to the window. --capture reads it.
   uintptr_t main_color, main_depth;
   int last_w, last_h;
-  // Set by lub_host_translate_event on SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED.
+  // Set by game_host_sdl_event on SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED.
   // The backend's begin_frame checks this and rebuilds its swapchain before
   // acquire. The vulkan backend's VkResult path (OUT_OF_DATE / SUBOPTIMAL)
   // sets its own need_recreate, which begin_frame checks alongside this flag,
@@ -88,7 +52,7 @@ typedef struct Process {
   // backend from the host's choice (--backend; none = the platform's default
   // backend on its GPU: Windows d3d12, Linux vulkan, Apple metal, wasm webgpu,
   // else sdlgpu). The game's App.Config() may replace the default during
-  // OnInit (PRE_BACKEND only), but not the host's choice, so that whoever
+  // Init (PRE_BACKEND only), but not the host's choice, so that whoever
   // starts lub (CI, an agent) can draw with a device the game did not name.
   // app_backend_init flips phase to POST_BACKEND after init() succeeds.
   AppPhase phase;
@@ -99,7 +63,7 @@ typedef struct Process {
   SDL_Gamepad *gamepads[LUB_GAMEPAD_SLOTS];
   SDL_JoystickID gamepad_ids[LUB_GAMEPAD_SLOTS];
 
-  // Effective frame delta time in seconds, passed to UI and OnFrame(dt).
+  // Effective frame delta time in seconds, passed to UI and Frame(dt).
   // Normally measured from the real frame clock and clamped so a debugger
   // pause or window drag does not produce a giant step.
   double frame_dt;
@@ -125,6 +89,9 @@ typedef struct Process {
   CaptureState capture;
   bool capture_then_exit; // set by process_frame_submit after a successful
                           // capture
+  // --readback-fixed-latency: App.readback_fixed_latency whatever the game's
+  // Config says
+  bool readback_fixed_latency;
   // Set when the window is closed or the XR session ends (App.Quit uses the
   // App's quit_requested)
   bool quit_requested;
@@ -136,39 +103,6 @@ typedef struct Process {
   // points to another app's resource
   int32_t res_next_handle;
 } Process;
-
-// Entry points to open and run other apps (App.Use / App.Step, api_app.c). Set
-// by the tcs VM player.
-typedef struct LubAppHooks {
-  // Open the entry of the module (.tcsb) on child and call OnInit.
-  // Returns the player state even if the module cannot be loaded (waits for it
-  // to be rewritten). NULL only when out of memory
-  void *(*open)(struct App *owner, struct App *child, const char *module,
-                const char *entry);
-  // Call OnFrame(dt). false if there is no module or OnFrame fails
-  bool (*step)(void *player, float dt);
-  // Call OnQuit and discard the player state
-  void (*close)(void *player);
-  // Call OnEvent(e). If there is no module or no OnEvent, do nothing and return
-  // true. false on failure
-  bool (*event)(void *player, const LubEventData *e);
-  // Current status (App.Status). out is passed zero-filled. Strings are valid
-  // until the next hook call
-  void (*status)(void *player, LubAppStatus *out);
-  // Write the state to a byte array. bytes is allocated with malloc, and the
-  // caller frees it. If it cannot be written, return false and write the reason
-  // to error
-  bool (*save)(void *player, uint8_t **bytes, size_t *size, char *error,
-               size_t error_size);
-  // Load the state from a byte array. If refused, return false, leave the state
-  // unchanged, and write the reason to error
-  bool (*load)(void *player, const uint8_t *bytes, size_t size, char *error,
-               size_t error_size);
-  // Collect the inputs for compiling the .csproj (App.Inputs).
-  // false if they cannot be collected. Strings are valid until the next call.
-  // NULL in players that cannot read .csproj
-  bool (*inputs)(const char *csproj, LubProjectInputs *out);
-} LubAppHooks;
 
 typedef struct App {
   Process *proc;
@@ -186,37 +120,46 @@ typedef struct App {
   AudioState *audio;
   PipelineCache pip_cache;
   uint64_t frame_index;
-  // A counter that advances by 1 on each callback call (OnFrame / OnEvent).
-  // Used to check whether declarations of different versions for the same key
-  // are in the same call (a contradiction). 0 is used for "not declared yet",
-  // so it starts at 1.
+  // A counter that advances by 1 on each call of Frame. Used to check whether
+  // declarations of different versions for the same key are in the same call (a
+  // contradiction). 0 is used for "not declared yet", so it starts at 1.
   uint64_t declare_epoch;
   // Frame number used to count resource lifetimes.
-  // It does not advance on frames where OnFrame ended in an error (including
+  // It does not advance on frames where Frame ended in an error (including
   // frames without a VM), so nothing is swept while the code is being fixed.
   int64_t resource_frame;
 
   DigestState digest;  // --digest (host opts)
   bool quit_requested; // Set by App.Quit
   int32_t exit_code;   // Quit code (0 = success)
-  // Set by App.Restart; the player recreates it at the end of the frame
+  // Set by App.Restart. The next frame is a last one (quitting), and the game
+  // is made anew behind it
   bool restart_requested;
+  // Where the game is. in_init: from its creation to its first frame, when
+  // App.Config may be called. quitting, reloaded: App.Quitting and App.Reloaded
+  // of this frame. stopped: this frame stopped before its end. ended: the last
+  // frame was run
+  bool in_init, quitting, exporting, reloaded, stopped, ended;
+  // What App.TakeError gives next (malloc, NULL = nothing)
+  char *error;
 
-  // Input read by Input.* (input.h).
+  // Input read by Input.* (input.h), and the events of this frame
   InputState input;
+  LubInputEvent *events;
+  int32_t nevents, capevents;
 
   // How many frames after its declarations (use* / snd / readback poll) stop a
   // resource is destroyed. Default 120; 0 never destroys. app_frame_end drops
   // entries whose last_seen_frame is older than (resource_frame -
-  // resource_sweep_after_frames). Can be changed with Config in OnInit.
+  // resource_sweep_after_frames). Can be changed with Config in Init.
   int resource_sweep_after_frames;
 
-  // Default readback queue depth for Gfx.Readback(key) queues. Configurable
-  // via App.Config (ReadbackDepth) during OnInit.
+  // Default readback queue depth for Gfx.RequestRead queues. Configurable
+  // via App.Config (ReadbackDepth) during Init.
   int readback_depth;
   // Mode that guarantees the frame in which readbacks arrive
-  // (ConfigOpts.ReadbackFixedLatency, startup option --readback-fixed-latency).
-  // Used by api_gfx.c.
+  // (ConfigOptions.ReadbackFixedLatency, startup option
+  // --readback-fixed-latency). Used by api_gfx.c.
   bool readback_fixed_latency;
 
   // State for the C API (include/lub/lub_api.h).
@@ -228,21 +171,16 @@ typedef struct App {
       *frame_ranges; // FrameBuffers of this frame (owned by api_gfx.c)
   struct AudioSnds *audio_snds; // snds declared by key (owned by api_audio.c)
   struct IoCache *io_cache;     // File cache for lub_io_* / lub_png_load
-  // Backing data of frame-scoped views (readback pixels, audio_decode PCM, font
-  // / mesh results, etc.). app_frame_end releases each with its free_fn.
+  // What the functions of the API gave the game in this frame:
+  // lub_api_frame_memory, the memory of other libraries (app_frame_garbage),
+  // and what a Bytes of the game stands for (lub_api_bytes)
+  struct FrameMemory *frame_memory;
   struct FrameGarbage *frame_garbage;
   int frame_garbage_count, frame_garbage_cap;
+  struct FrameBytes *frame_bytes;
 
-  // true only during OnInit after the VM is recreated.
-  // This is after the backend starts, so App.Config applies only the other
-  // settings without changing the backend or window size
-  bool entry_restarting;
-  // Inspection entry points held by the player (set by the tcs VM player. If
-  // missing, Sys.TakeTrace and others return empty)
-  const struct LubDebugHooks *debug_hooks;
-  // Player state passed to the inspection entry points (the entry point
-  // functions look it up from app)
-  void *debug_user;
+  // What the player gives (game_host_set). All of it can be missing
+  GameHost host;
   // true only while the opener steps with recorded input (StepInput.Replay).
   // The same frame is being recreated, so do not play sound
   bool replaying;
@@ -252,11 +190,6 @@ typedef struct App {
   uint64_t gpu_time_from;
   // Gfx.Pick state (owned by pick.c, created on the first request).
   struct PickState *pick;
-  // Function that writes the caller of a draw recorded by Gfx.Pick, and its
-  // argument (set by the player with pick_set_sites, pick.h). If NULL,
-  // PickHit.Site is empty.
-  void (*pick_sites)(void *user, char *out, size_t cap);
-  void *pick_sites_user;
 
   // The arguments App.Args returns (LubHostOpts.args): views into args_text.
   // An app opened with App.Use has none
@@ -264,10 +197,8 @@ typedef struct App {
   int32_t nargs;
   char *args_text;
 
-  // Table of apps opened with App.Use (owned by api_app.c), and the entry
-  // points to open them.
+  // Table of apps opened with App.Use (owned by api_app.c)
   struct OpenApps *open_apps;
-  const LubAppHooks *app_hooks;
   // The app that opened this app with App.Use (NULL for the app that draws to
   // the window).
   struct App *opened_by;
@@ -283,12 +214,12 @@ typedef struct App {
   // is false).
   bool xr_hidden;
   // XR eyes provided by the opener (only during a Step that passed
-  // StepInput.XrTargets). Render target and depth, size, view-projection.
+  // StepInput.Eyes). Render target and depth, size, view-projection.
   bool xr_given;
   uintptr_t xr_color[2], xr_depth[2];
   SglPixelFormat xr_fmt[2];
   int xr_w[2], xr_h[2];
-  float xr_vp[2][16];
+  LubMat4 xr_vp[2];
 } App;
 
 // Call after SDL_Init. Decides the backend and creates the window (none when
@@ -299,7 +230,7 @@ bool process_init(Process *proc, LubStr backend, bool headless);
 // before SDL_Quit)
 void process_shutdown(Process *proc);
 bool app_init(App *app, Process *proc);
-bool app_backend_init(App *app); // call after OnInit has run; returns false
+bool app_backend_init(App *app); // call after Init has run; returns false
                                  // on backend init failure
 // A screen frame starts with process_frame_begin; after the context callbacks,
 // process_frame_submit hands it to the backend to present, and after the
@@ -315,10 +246,20 @@ void process_frame_end(Process *proc);
 // host does not start a frame meanwhile.
 bool app_frame_waits_for_gpu(App *app);
 // End-of-frame cleanup for a context (resource sweep, reclaiming frame-scoped
-// views, digest). frame_ok is whether OnFrame finished without an error
-// (whether to advance resource_frame).
-void app_frame_end(App *app, bool frame_ok);
+// views, digest).
+void app_frame_end(App *app);
 void app_shutdown(App *app);
 // Keeps a copy of the arguments App.Args returns (LubHostOpts.args: each
 // followed by a NUL). false when out of memory
 bool app_set_args(App *app, LubStr args);
+
+// Scale from window coordinates (SDL mouse) to framebuffer pixels.
+// 1 except for high pixel density windows (metal backend).
+float process_pixel_density(Process *proc);
+
+// Rectangle of the main target (framebuffer pixels).
+// On devices with a notch or home indicator it is the safe area, and the origin
+// for game drawing and input is its top-left corner. Otherwise it is the whole
+// window (x = y = 0). A fixed size (Process.fixed_w) replaces the window, and
+// without a window it is Width / Height from App.Config.
+void process_main_rect(Process *proc, int *x, int *y, int *w, int *h);
