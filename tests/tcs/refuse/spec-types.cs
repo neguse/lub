@@ -69,7 +69,7 @@ readonly record struct Cell(int X, int Y); //! readonly
 //---- a class that others build on
 abstract class Actor //! abstract
 {
-    public abstract void Step(); //! abstract //! body
+    public abstract void Step(); //! abstract
 }
 //---- a class that nobody builds on
 sealed class Actor { } //! sealed

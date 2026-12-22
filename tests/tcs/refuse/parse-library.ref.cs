@@ -16,7 +16,7 @@ private class K { } //! there is no private
 static class A
 {
     public static partial int B(); //! in a partial type
-    public static partial int C();
+    public static partial int C(); //! in a partial type
 }
 //---- attributes
 [Native("a")] //! Native can not stand here

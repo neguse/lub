@@ -429,8 +429,6 @@ static class DeclarationParser
             tokens.GoOn(start);
         }
         tokens.Expect(TokenKind.CloseBrace);
-        if (!holder.IsPartial && members.Methods.FirstOrNull(method => method.Body is NoBody && method.Access != Access.Private) is { } bare)
-            tokens.Refuse(bare.Signature.Name.At, "a method without a body stands in a partial type");
         return members;
     }
 
@@ -558,13 +556,14 @@ static class DeclarationParser
         if (isExtension && !(front.IsStatic && holder.Kind == HolderKind.StaticClass)) tokens.Refuse(name.At, "a method with this in front of its first parameter is static and stands in a static class");
         var signature = ReadMethodHead(tokens, front.IsForInitial, front.Doc, result, name, isExtension);
         var kind = isExtension ? MethodKind.Extension : front.IsStatic ? MethodKind.Static : MethodKind.Instance;
-        var body = ReadMethodBody(tokens, front, name);
+        var body = ReadMethodBody(tokens, holder, front, name);
         return new MethodDeclaration(tokens.Since(start), signature, front.Access, kind, body);
     }
 
-    static Body ReadMethodBody(Tokens tokens, Front front, Name name)
+    static Body ReadMethodBody(Tokens tokens, Holder holder, Front front, Name name)
     {
         if (front.IsPartial && front.Access == Access.Private) tokens.Refuse(name.At, "a partial method is public or internal");
+        else if (front.IsPartial && !holder.IsPartial) tokens.Refuse(name.At, "a partial method stands in a partial type");
         if (tokens.Take(TokenKind.Semicolon))
         {
             if (!front.IsPartial && front.IsWhole) tokens.Refuse(name.At, "a method has a body: { } or =>");
