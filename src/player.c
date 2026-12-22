@@ -223,6 +223,10 @@ static void forget_errors(Player *p) {
   p->trouble = RELOAD_NONE;
 }
 
+// Of many errors, the log and the answers to --control have the first ones,
+// which often are the cause of the others. The status has them all
+static const int32_t MOST_TOLD = 20;
+
 void player_refuse(Player *p, ReloadEnd end, const BuildError *errors,
                    int32_t count) {
   forget_errors(p);
@@ -231,6 +235,8 @@ void player_refuse(Player *p, ReloadEnd end, const BuildError *errors,
     const BuildError *e = &errors[i];
     p->errors[p->error_count++] = (BuildError){SDL_strdup(e->path), e->line,
                                                e->column, SDL_strdup(e->text)};
+    if (i >= MOST_TOLD)
+      continue;
     if (e->line > 0)
       add_text(&p->error_text, "%s(%d,%d): error: ", e->path, (int)e->line,
                (int)e->column);
@@ -238,6 +244,8 @@ void player_refuse(Player *p, ReloadEnd end, const BuildError *errors,
       add_text(&p->error_text, "%s: error: ", e->path);
     add_text(&p->error_text, "%s\n", e->text);
   }
+  if (count > MOST_TOLD)
+    add_text(&p->error_text, "and %d more\n", (int)(count - MOST_TOLD));
   SDL_Log("lub: %s %s, because of this:\n%s", p->title,
           p->is_running ? "goes on as it was" : "can not start",
           text_of(&p->error_text));

@@ -88,7 +88,7 @@ the game stopped: index 9 is outside a list of 2
 
 - ゲームのクラスのフィールドも、もうあるオブジェクトのフィールドである。`int lives = 3;` を `5` に直しても、いまの `lives` は変わらない。始めから試すときは `App.Restart` を使う。
 - コードで作って持っているもの (形、表、音の波形) は、作るコードを直しても古いままである。`Init` ではなく、`Frame` の中の `if (App.JustLoaded())` で作ると、直すたびに作り直す。
-- コードに間違いがあれば、`lub: the game goes on as it was, because of this:` の後に間違いの場所が出て、前のコードのまま動き続ける。
+- コードに間違いがあれば、`lub: the game goes on as it was, because of this:` の後に間違いの場所が出て、前のコードのまま動き続ける。間違いが多ければ、最初の方だけが出る。
 
 値を引き継ぎようのない直し方もある。`required` のフィールドを足したとき、いまあるオブジェクトに入れる値はどこにもない。
 そのときは、`App.Quitting()` が `true` のフレームを 1 回動かしてから、`Init` からやり直す。ログには `lub: Game.cs: the game starts again, because its state can not go on:` の後に理由が出る。

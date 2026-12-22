@@ -1,2 +1,4 @@
 lub: the game can not start, because of this:
 Game.cs(6,17): error: this is a string, not an int
+error: there is no n19 here
+and 2 more
