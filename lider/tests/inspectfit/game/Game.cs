@@ -1,7 +1,7 @@
 // The game ../TestInspectFit.cs opens in lider. Holds one value to show in the inspector.
 using Lub;
 
-static class Stage
+static class Level
 {
     public static int ClearTicks = 4980;
 }
@@ -14,6 +14,6 @@ class Game : IGame
 
     public void Frame(float dt)
     {
-        Stage.ClearTicks = 4980;
+        Level.ClearTicks = 4980;
     }
 }

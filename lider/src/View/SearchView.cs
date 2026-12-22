@@ -16,8 +16,9 @@ class SearchView
 
     SpriteBatch batch = new SpriteBatch { Key = "lider_search", LogicalW = PxW, LogicalH = PxH };
     TextureRef? texture = null;
+    // What is drawn on which texture (lub gives an empty new one after the declaration lapsed)
     string drawn = "";
-    DeclareGap gap = new DeclareGap { };
+    TextureRef? drawnOn = null;
     // Number of lines used (typed text and candidates)
     int rows = 1;
 
@@ -27,15 +28,14 @@ class SearchView
         batch.Ensure();
         text.Glyphs.Ensure();
         texture = Assets.RenderTarget("lider_search", PxW * text.Density, PxH * text.Density, GfxPixelFormat.Rgba8);
-        if (gap.Lapsed())
-            drawn = "";
         rows = search.Results.Count + 1;
         var key = $"{search.Query}\n{search.Prompt}\n{search.Selected}\n{text.Version}\n{text.Density}\n";
         foreach (var item in search.Results)
             key = $"{key}{item.Text}{(item.Dirty ? " *" : "")}\t{item.Where}\n";
-        if (texture == null || key == drawn)
+        if (texture == null || (key == drawn && texture == drawnOn))
             return;
         drawn = key;
+        drawnOn = texture;
         Gfx.BeginPass(new PassOptions { Target = texture, ClearColor = new Color(0, 0, 0, 0) });
         batch.Begin();
         // SpriteBatch draws in the order atlases are first used, so fill before the text
@@ -70,23 +70,15 @@ class SearchView
         return H * ((float)(rows * RowH + Pad * 2) / PxH) * scale;
     }
 
-    // Whether ray hits the board placed with the middle of its top edge at (angle, top)
-    public bool Hit(Ray ray, float angle, float top, float scale)
-    {
-        var k = R / Space.R;
-        var h = Height(scale);
-        return Space.HitCurved(ray, angle, (top - h * 0.5f) * k, R, W * scale * k, h * k) != null;
-    }
-
     // Drawn with the middle of the top edge at cylinder (angle, top)
-    public void Draw(Mat4 vp, float angle, float top, float scale)
+    public void Draw(Canvas on, float angle, float top, float scale)
     {
         if (texture is not { } t)
             return;
         var k = R / Space.R;
         var used = (float)(rows * RowH + Pad * 2) / PxH;
         var h = H * used * scale;
-        Theme.Plate(vp, Theme.Surface, angle, (top - h * 0.5f) * k, R + 0.003f, W * scale * k, h * k);
-        Quad3d.Curved(vp, t, new Color(1, 1, 1), angle, (top - h * 0.5f) * k, R, W * scale * k, h * k, 0, used);
+        Theme.Plate(on, Theme.Surface, angle, (top - h * 0.5f) * k, R + 0.003f, W * scale * k, h * k);
+        Quad3d.Curved(on, t, new Color(1, 1, 1), angle, (top - h * 0.5f) * k, R, W * scale * k, h * k, 0, used);
     }
 }

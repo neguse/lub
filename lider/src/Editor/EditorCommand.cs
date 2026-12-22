@@ -6,9 +6,9 @@ namespace LiderEditor;
 enum EditorCommand
 {
     FindFile, OpenFile, NewDoc,
-    // In the input field of CommandView
-    SubmitField, CompleteField, CloseField, PreviousSuggestion, NextSuggestion,
-    // In the confirmation strip
+    // In a prompt
+    SubmitPrompt, CompletePrompt, ClosePrompt, PreviousSuggestion, NextSuggestion,
+    // In a question
     PreviousAnswer, NextAnswer, AnswerYes, AnswerNo, Answer,
     Find, Replace, RepeatFind, PreviousFind, ToggleCase, SelectNextMatch, SelectPreviousMatch, AddNextMatch, AddAllMatches,
     SelectNone, Cut, Copy, Paste, Undo, Redo, Newline, NewlineBelow, NewlineAbove, Delete, Backspace,
@@ -61,9 +61,9 @@ static class EditorCommands
         EditorCommand.FindFile => "core:find-file",
         EditorCommand.OpenFile => "core:open-file",
         EditorCommand.NewDoc => "core:new-doc",
-        EditorCommand.SubmitField => "command:submit",
-        EditorCommand.CompleteField => "command:complete",
-        EditorCommand.CloseField => "command:escape",
+        EditorCommand.SubmitPrompt => "command:submit",
+        EditorCommand.CompletePrompt => "command:complete",
+        EditorCommand.ClosePrompt => "command:escape",
         EditorCommand.PreviousSuggestion => "command:select-previous",
         EditorCommand.NextSuggestion => "command:select-next",
         EditorCommand.PreviousAnswer => "dialog:previous-entry",

@@ -8,7 +8,7 @@ using LiderCore;
 
 class TestAllocProbe : IGame
 {
-    Workspace? work = null;
+    Workspace work = new Workspace { };
     Search search = new Search { };
     SpriteBatch batch = new SpriteBatch { Key = "test_alloc_sb", LogicalW = 320, LogicalH = 180 };
     MonoText? mono = null;
@@ -18,18 +18,18 @@ class TestAllocProbe : IGame
 
     public void Init()
     {
-        work = Workspace.Make(".");
+        work.OpenFolder(".");
         mono = MonoText.Make("test_alloc_mono", "data/UDEVGothic-Regular.ttf", 15, 2);
     }
 
     public void Frame(float dt)
     {
-        if (work is not { } w || mono is not { } text)
+        if (mono is not { } text)
             return;
         if (!search.Shown)
-            search.Open(w);
+            search.Open(work);
         if (!Scanned)
-            search.Refresh(w);
+            search.Refresh(work);
         kept = Lists.Repeat(0, 8);
         _ = search.Find("NoSuchDeclaration");
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });

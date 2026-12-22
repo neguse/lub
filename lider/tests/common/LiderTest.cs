@@ -16,6 +16,7 @@ class LiderTest
     {
         App.Config(new ConfigOptions { Width = width, Height = height });
         lider.Init();
+        Ed.Use(Work().Editor);
         if (overlay)
             Arrange(Lider.Overlay);
     }
@@ -35,7 +36,7 @@ class LiderTest
 
     // ---- Windows
 
-    public Workspace Work() => lider.Work ?? throw new Exception("lider has no workspace");
+    public Workspace Work() => lider.Stage.Work;
     // The code window with the focus, and its file
     public Window FocusWindow() => Work().FocusWindow ?? throw new Exception("no code window has the focus");
     public Document FocusFile() => Work().Focus() ?? throw new Exception("no code window has the focus");
@@ -47,23 +48,25 @@ class LiderTest
     public Window KeyboardWindow() => lider.KeyboardWindow;
     public PanelView Panel(Window window) => lider.Panel(window);
     public TitleView TitleOf(Window window) => lider.TitleOf(window);
-    public WindowMotion? MotionOf(Window window) => lider.MotionOf(window);
+    public WindowMotion? MotionOf(Window window) => lider.Stage.MotionOf(window);
+    // Whether the running version is shown beside a changed file (else between its lines)
+    public bool DiffBeside() => lider.DiffBeside;
     public void ShowTab(Window window, int tab) => lider.ShowTab(window, tab);
     // Without lider's windows, only the game
-    public bool Hidden() => lider.Hidden();
+    public bool Hidden() => lider.Stage.Hidden;
     public void SetHidden(bool hidden) => lider.SetHidden(hidden);
     public float Opacity() => lider.Opacity;
 
     // ---- Screens and arrangements
 
     // The screen that the game is on at first, behind the others
-    public Screen Backdrop() => lider.Screens[0];
+    public Screen Backdrop() => lider.Stage.Work.Screens[0];
     public void Arrange(string name) => Test.Check(lider.Arrange(name), $"there is no arrangement {name}");
     public string ArrangementName() => lider.ArrangementName;
     public void SaveArrangement(string name) => lider.SaveArrangement(name);
     // Whether the code windows are on the backdrop, beside the game
     public bool Tiled() => lider.Tiled();
-    public void MoveToNextScreen(Window window) => lider.MoveToNextScreen(Work(), window);
+    public void MoveToNextScreen(Window window) => lider.Stage.MoveToNextScreen(window);
     // The name tags of the screens, which are out while Alt is down
     public bool ScreensLit() => lider.ScreensLit();
     public Vec4? TagOf(Screen screen) => lider.TagOf(screen);
@@ -77,12 +80,15 @@ class LiderTest
     public static PixelRect ContentOf(Window window) => window.ContentRect ?? throw new Exception("the window shows no content");
     // Where a window is on its screen, as it is now
     public static Vec3 PositionOf(Window window) => window.Position ?? throw new Exception("the window is not placed");
-    public float WindowAngle(Window window) => lider.WindowAngle(Work(), window);
-    public float WindowY(Window window) => lider.WindowY(Work(), window);
-    public float BoardAngle() => lider.BoardAngle();
+    public float WindowAngle(Window window) => lider.Stage.AngleOf(window);
+    public float WindowY(Window window) => lider.Stage.HeightOf(window);
+    public float BoardAngle() => lider.Stage.AngleOf(lider.InspectWindow);
+    // The point of the space at that angle and height of the cylinder around the viewer, which is unrolled outside XR
+    public Vec3 PointAt(float angle, float y) => lider.Stage.Eye.Around().At(angle, y, Space.R);
+    public bool Unrolled() => lider.Stage.Eye.Unrolled();
     // Px of a point of the space, and of a point of a screen
     public Vec2 ViewportPoint(Vec3 point) => lider.ViewportPoint(point);
-    public Vec2 SurfacePx(Screen screen, float x, float y) => lider.SurfacePx(screen, x, y);
+    public Vec2 SurfacePx(Screen screen, float x, float y) => lider.Stage.Eye.PxAt(screen, x, y);
     // Px of the upper end of the caret (X, Y) and its height (Z)
     public Vec3 CaretViewport() => lider.CaretViewport;
     // Px of the left end (X, Y) and the right end (Z, W) of the recorded frames, all 0 when they are not shown
@@ -171,13 +177,14 @@ class LiderTest
     public Osk Keyboard() => lider.Keyboard;
     // The command that waits for a new key
     public string? KeyFor() => lider.Search.KeyFor();
-    public string StrokeOf(string command) => Keymap.StrokeOf(command);
-    public string ShownStrokeOf(string command) => Keymap.ShownOf(command);
-    public string CommandsOf(string stroke) => Keymap.CommandsOf(stroke);
+    public Mods HeldMods() => Work().Editor.Mods;
+    public string StrokeOf(string command) => Work().Editor.Keymap.StrokeOf(command);
+    public string ShownStrokeOf(string command) => Work().Editor.Keymap.ShownOf(command);
+    public string CommandsOf(string stroke) => Work().Editor.Keymap.CommandsOf(stroke);
     // The lines of the key file
-    public string KeyFile() => Keymap.Lines().Select(line => $"{line}\n").Join("");
-    public void LoadKeyFile(string text) => Keymap.Load(text);
-    public void ResetKeys() => Keymap.Reset();
+    public string KeyFile() => Work().Editor.Keymap.Lines().Select(line => $"{line}\n").Join("");
+    public void LoadKeyFile(string text) => Work().Editor.Keymap.Load(text);
+    public void ResetKeys() => Work().Editor.Keymap.Reset();
 
     // ---- The inspector and the marks of instances
 
@@ -225,6 +232,7 @@ class LiderTest
     // How often the draft took over the state of the saved version
     public int DraftCopies() => lider.Game.Draft is { } draft ? draft.Copies : 0;
     public AppStatus DraftStatus() => (lider.Game.Draft ?? throw new Exception("there is no draft")).Version.Status();
+    public int DraftPictureW() => lider.Game.Draft is { } draft ? draft.Version.Map.W : 0;
     public bool WatchesDraft() => lider.Game.Draft is { } draft && lider.Game.Watched() == draft.Version;
 
     public void SaveState(string name) => lider.SaveState(name);

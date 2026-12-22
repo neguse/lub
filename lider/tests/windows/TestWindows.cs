@@ -92,7 +92,7 @@ class TestWindows : IGame
         Test.Check(lider.FocusWindow() == next, "pressing the title changed the focus to the wrong window");
         PressTitle(first, 0.5f);
         Test.Check(lider.FocusWindow() == first, "pressing the title did not move the focus");
-        Ed.Insert(next.Code().ViewId(), "// x\n");
+        Ed.Insert(next.Code().View(), "// x\n");
         Test.Check(w.Title(next) == "Second.cs *", $"the title does not mark the unsaved text: {w.Title(next)}");
         PressTitle(next, 0.99f);
         Test.Check(w.Windows().Count == 1 && lider.FocusWindow() == first, "the close mark did not close a window without focus");
@@ -156,11 +156,11 @@ class TestWindows : IGame
         Test.Check(w.Windows().Count == 0 || w.FocusWindow != null, "closing a closed window broke the focus");
 
         w.SetMods(KeyMods.Alt);
-        Test.Check(w.Alt, "Alt is not tracked");
+        Test.Check(lider.HeldMods().Alt, "Alt is not tracked");
         w.FocusTo(new Window { Content = new GameView { } });
         w.SetMods(0);
         w.FocusCode();
-        Test.Check(!w.Alt, "Alt stayed down after it was released while hidden");
+        Test.Check(!lider.HeldMods().Alt, "Alt stayed down after it was released while hidden");
 
         Test.Near(Space.FollowX(0, 0.5f, 0.3f, 1), 0, "a visible window moved the view");
         Test.Near(Space.FollowX(0, 2, 0.3f, 1), 1.3f, "the view did not go right to the window");
@@ -189,7 +189,7 @@ class TestWindows : IGame
     void PressTitle(Window window, float u)
     {
         var a = lider.WindowAngle(window) + (u - 0.5f) * PanelView.BaseW * window.Scale / Space.R;
-        var at = Space.At(a, lider.Panel(window).TitleY(lider.WindowY(window), window.Scale), Space.R);
+        var at = lider.PointAt(a, lider.Panel(window).TitleY(lider.WindowY(window), window.Scale));
         lider.ClickAlong(at);
     }
 }

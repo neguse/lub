@@ -60,12 +60,12 @@ class TestInspector : IGame
             // Pressing → jumps to the declaration
             w.FocusOn($"{Options.Root}/Target.cs");
             var before = w.Focus();
-            Press(view, "Busy.Tick()", 1 - 0.5f * 32 / InspectView.PxW);
+            Press(view, "Busy.Tick()", 1 - 0.5f * 32 / view.PxW);
             Test.Check(w.Focus() != before && lider.FocusFile().Path.EndsWith("game/Game.cs") && lider.FocusFile().Text(lider.FocusFile().Line()).Contains("void Tick"), "pressing → did not jump to the method");
             w.Back();
             Test.Check(w.Focus() == before, "going back did not return");
             // Narrow to the class with ≫
-            Press(view, "Busy", 1 - 1.5f * 32 / InspectView.PxW);
+            Press(view, "Busy", 1 - 1.5f * 32 / view.PxW);
             Test.Check(tree.Crumbs().Join("|") == "全体|Busy", $"the crumbs are {tree.Crumbs().Join("|")}");
             return;
         }
@@ -170,8 +170,8 @@ class TestInspector : IGame
     void Press(InspectView view, string key, float u)
     {
         var i = view.Tree.Rows.IndexOrNull(row => row.Key == key) ?? throw new Exception($"the inspector has no row {key}");
-        var lineH = Ed.LineHeight(lider.FocusWindow().Code().ViewId());
-        lider.ClickAlong(PointAt(new Vec2(u, (view.RowY(i) + lineH * 0.5f) / InspectView.PxH)));
+        var lineH = Ed.LineHeight(lider.FocusWindow().Code().View());
+        lider.ClickAlong(PointAt(new Vec2(u, (view.RowY(i) + lineH * 0.5f) / view.PxH)));
     }
 
     // Where a position inside the board is in the space
@@ -179,8 +179,8 @@ class TestInspector : IGame
     {
         var scale = 1.4f; // of the board without XR
         var r = Space.R;
-        var angle = lider.BoardAngle() + (uv.X - 0.5f) * InspectView.W() * scale / r;
-        var y = (0.5f - uv.Y) * InspectView.H() * scale;
-        return Space.At(angle, y, r);
+        var angle = lider.BoardAngle() + (uv.X - 0.5f) * lider.Inspector().W() * scale / r;
+        var y = (0.5f - uv.Y) * lider.Inspector().H() * scale;
+        return lider.PointAt(angle, y);
     }
 }

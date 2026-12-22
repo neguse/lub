@@ -1,4 +1,4 @@
-// Position where a ray points at a board curved along the cylinder (Space.HitCurved).
+// Position where a ray points at a board curved along the cylinder (ScreenShape.HitBoard).
 //   - A ray from the origin toward the angle of the board's center hits the board's center (0.5, 0.5)
 //   - Shifting only the angle moves u in proportion to the angle span (where a flat board would shift by tan)
 //   - The height is determined by the height of the hit point
@@ -46,12 +46,12 @@ class TestSpace : IGame
         var h = 0.8f;
         var span = w / r;
         var o = new Vec3(0, 0, 0);
-        Near(Space.HitCurved(Toward(o, a, 0, r), a, 0, r, w, h), 0.5f, 0.5f, "center");
-        Near(Space.HitCurved(Toward(o, a + span * 0.4f, 0, r), a, 0, r, w, h), 0.9f, 0.5f, "toward the right edge");
-        Near(Space.HitCurved(Toward(o, a - span * 0.25f, h * 0.25f, r), a, 0, r, w, h), 0.25f, 0.25f, "up and left");
-        Test.Check(Space.HitCurved(Toward(o, a + span * 0.6f, 0, r), a, 0, r, w, h) == null, "a ray outside the board hit it");
+        Near(ScreenShape.Cylinder.HitBoard(Toward(o, a, 0, r), a, 0, r, w, h), 0.5f, 0.5f, "center");
+        Near(ScreenShape.Cylinder.HitBoard(Toward(o, a + span * 0.4f, 0, r), a, 0, r, w, h), 0.9f, 0.5f, "toward the right edge");
+        Near(ScreenShape.Cylinder.HitBoard(Toward(o, a - span * 0.25f, h * 0.25f, r), a, 0, r, w, h), 0.25f, 0.25f, "up and left");
+        Test.Check(ScreenShape.Cylinder.HitBoard(Toward(o, a + span * 0.6f, 0, r), a, 0, r, w, h) == null, "a ray outside the board hit it");
         var eye = new Vec3(0.032f, 0.05f, -0.02f);
-        Near(Space.HitCurved(Toward(eye, a, 0, r), a, 0, r, w, h), 0.5f, 0.5f, "from the eye");
+        Near(ScreenShape.Cylinder.HitBoard(Toward(eye, a, 0, r), a, 0, r, w, h), 0.5f, 0.5f, "from the eye");
         Test.Pass();
     }
 }

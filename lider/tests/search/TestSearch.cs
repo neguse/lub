@@ -99,7 +99,7 @@ class TestSearch : IGame
         Test.Check(s.Find("Fresh.Typed") != null, "opening the search did not rescan");
         s.Cancel(w);
         lastType.Type("");
-        Ed.SetCursor(lastType.Id, 1, 1);
+        Ed.SetCursor(lastType.View, 1, 1);
         for (var i = 0; i < 27; i++)
             Ed.Press(Key.Delete);
         lastType.Sync();

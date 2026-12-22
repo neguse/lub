@@ -71,16 +71,16 @@ class TestKeys : IGame
 
         // With any physical key, if Mods is Ctrl it works as Ctrl (for setups that map CapsLock to Ctrl)
         lider.KeyDown(Key.CapsLock, KeyMods.Ctrl);
-        Test.Check(w.Ctrl, "Mods did not make Ctrl down");
+        Test.Check(lider.HeldMods().Ctrl, "Mods did not make Ctrl down");
         lider.KeyUp(Key.CapsLock);
-        Test.Check(!w.Ctrl, "Mods did not make Ctrl up");
+        Test.Check(!lider.HeldMods().Ctrl, "Mods did not make Ctrl up");
 
         // Feed them in the order they arrive from lub.
         // The a typed while hidden belongs to the game and does not go into the Document
         lider.KeyDown(Key.F1);
         lider.KeyDown(Key.LeftCtrl, KeyMods.Ctrl);
         lider.KeyUp(Key.LeftCtrl);
-        Test.Check(!w.Ctrl, "Ctrl stayed down after it was released while hidden");
+        Test.Check(!lider.HeldMods().Ctrl, "Ctrl stayed down after it was released while hidden");
         lider.KeyUp(Key.F1);
         lider.KeyDown(Key.A);
         lider.KeyUp(Key.A);
@@ -122,13 +122,13 @@ class TestKeys : IGame
     // The ASCII line is split into per-word commands by highlighting, so the widths of the text commands on that line are added up
     void CheckCells(Document doc, string wide, int asciiLine)
     {
-        var n = Ed.Draw(doc.Id, PanelView.BasePxW, PanelView.BasePxH);
+        var n = Ed.Draw(doc.View, PanelView.BasePxW, PanelView.BasePxH);
         var ascii = doc.Text(asciiLine - 1);
         var wideW = -1.0f;
         var asciiW = 0.0f;
         for (var i = 0; i < n; i++)
         {
-            if (Ed.CmdKind(i) != Ed.Glyphs)
+            if (Ed.CmdKind(i) != DrawKind.Text)
                 continue;
             if (Ed.CmdText(i) == wide)
                 wideW = Ed.CmdW(i);

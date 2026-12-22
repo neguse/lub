@@ -20,13 +20,14 @@ class AssetView
     const string SoundKey = "lider_asset_sound";
 
     SpriteBatch batch = new SpriteBatch { Key = "lider_asset", LogicalW = PxW, LogicalH = PxH };
-    DeclareGap gap = new DeclareGap { };
     TextureRef? board = null;
     TextureRef? image = null;
     int imageW = 0;
     int imageH = 0;
     string path = "";
+    // What is drawn on which texture (lub gives an empty new one after the declaration lapsed)
     string drawn = "";
+    TextureRef? drawnOn = null;
     List<float>? peaks = null;
     // Size or length, or a note that it could not be read
     public string Info = "";
@@ -67,12 +68,11 @@ class AssetView
         batch.Ensure();
         text.Glyphs.Ensure();
         board = Assets.RenderTarget("lider_asset", PxW * text.Density, PxH * text.Density, GfxPixelFormat.Rgba8);
-        if (gap.Lapsed())
-            drawn = "";
         var key = $"{path}\n{Info}\n{text.Version}\n{text.Density}\n{peaks != null}";
-        if (board == null || key == drawn)
+        if (board == null || (key == drawn && board == drawnOn))
             return;
         drawn = key;
+        drawnOn = board;
         Gfx.BeginPass(new PassOptions { Target = board, ClearColor = new Color(0, 0, 0, 0) });
         batch.Begin();
         // SpriteBatch draws in the order atlases are first used, so fill before the text
@@ -161,14 +161,14 @@ class AssetView
     }
 
     // Drawn with the middle of the top edge at cylinder (angle, top)
-    public void Draw(Mat4 vp, float angle, float top, float scale)
+    public void Draw(Canvas on, float angle, float top, float scale)
     {
         if (path == "" || board is not { } b)
             return;
         var k = R / Space.R;
         var h = H * scale;
-        Theme.Plate(vp, Theme.Surface, angle, (top - h * 0.5f) * k, R + 0.003f, W * scale * k, h * k);
-        Quad3d.Curved(vp, b, new Color(1, 1, 1), angle, (top - h * 0.5f) * k, R, W * scale * k, h * k, 0, 1);
+        Theme.Plate(on, Theme.Surface, angle, (top - h * 0.5f) * k, R + 0.003f, W * scale * k, h * k);
+        Quad3d.Curved(on, b, new Color(1, 1, 1), angle, (top - h * 0.5f) * k, R, W * scale * k, h * k, 0, 1);
         if (image is not { } picture || imageW == 0 || imageH == 0)
             return;
         // Fit into the area below the text, keeping the aspect ratio
@@ -176,6 +176,6 @@ class AssetView
         var areaH = h * (PxH - RowH - Pad * 2) / PxH;
         var fit = Math.Min(areaW / imageW, areaH / imageH);
         var center = top - h * (RowH + (PxH - RowH) * 0.5f) / PxH;
-        Quad3d.Curved(vp, picture, new Color(1, 1, 1), angle, center * k, R - 0.01f, imageW * fit * k, imageH * fit * k, 0, 1);
+        Quad3d.Curved(on, picture, new Color(1, 1, 1), angle, center * k, R - 0.01f, imageW * fit * k, imageH * fit * k, 0, 1);
     }
 }

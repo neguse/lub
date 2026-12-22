@@ -17,13 +17,13 @@ class InspectView
     const int BasePxW = 520;
     const float BaseW = PanelView.BaseW * BasePxW / PanelView.BasePxW;
     // Board size (px). Default 520 x 624; changed by SetSize (--area)
-    public static int PxW = BasePxW;
-    public static int PxH = 624;
-    public static float W() => BaseW * PxW / BasePxW;
-    public static float H() => W() * PxH / PxW;
+    public int PxW = BasePxW;
+    public int PxH = 624;
+    public float W() => BaseW * PxW / BasePxW;
+    public float H() => W() * PxH / PxW;
 
     // Sets the board size to w meters wide and h meters high (before applying InspectScale)
-    public static void SetSize(float w, float h)
+    public void SetSize(float w, float h)
     {
         PxW = Math.Max(160, (int)(w / BaseW * BasePxW));
         PxH = Math.Max(120, (int)(h / BaseW * BasePxW));
@@ -51,10 +51,15 @@ class InspectView
     SpriteBatch batch = new SpriteBatch { Key = "lider_inspect_520x624", LogicalW = BasePxW, LogicalH = 624 };
     int batchW = BasePxW;
     int batchH = 624;
+    // null in frames that did not declare it (Lapse)
     public TextureRef? Texture = null;
-    // Frame in which the texture was last declared (DeclareGap.Frame). lub discards textures whose declaration lapsed, so after a lapse it is not shown
-    public int DeclaredAt = -1;
     float lineH = 16;
+
+    // Call at the start of a frame: without a Prepare after it there is no picture to show, since lub discards a texture whose declaration lapsed
+    public void Lapse()
+    {
+        Texture = null;
+    }
 
     // Declares the texture and, if shown, rebuilds the tree and draws it (call outside the pass to the display)
     public void Prepare(MonoText text, GameVersion game, Workspace w, Search search, FieldValues fields, LoadProfile profile)
@@ -67,7 +72,6 @@ class InspectView
         }
         batch.Ensure();
         Texture = Assets.RenderTarget($"lider_inspect_{PxW}x{PxH}", PxW * text.Density, PxH * text.Density, GfxPixelFormat.Rgba8);
-        DeclaredAt = DeclareGap.Frame;
         if (!Shown || Texture == null)
             return;
         lineH = text.LineH;
@@ -92,13 +96,13 @@ class InspectView
     List<string> crumbs = [];
 
     // Whether a position in the board is on the jump-to-declaration mark
-    public static bool OnJump(Vec2 uv)
+    public bool OnJump(Vec2 uv)
     {
         return uv.X * PxW >= PxW - JumpW;
     }
 
     // Whether a position in the board is on the narrow mark
-    public static bool OnScope(Vec2 uv)
+    public bool OnScope(Vec2 uv)
     {
         return uv.X * PxW >= PxW - MarksW && uv.X * PxW < PxW - JumpW;
     }

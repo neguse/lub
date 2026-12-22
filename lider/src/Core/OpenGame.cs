@@ -72,7 +72,7 @@ class OpenGame
     }
 
     // Advances the draft by one frame, after the saved version. docs are the open files, whose unsaved texts it runs
-    public void StepDraft(float dt, int w, int h, GameInput seen, Dictionary<string, Document> docs)
+    public void StepDraft(float dt, int w, int h, GameInput seen, List<Document> docs)
     {
         if (Draft is not { } draft)
             return;
@@ -81,7 +81,9 @@ class OpenGame
             draft.Version.Skip();
             return;
         }
-        draft.Version.Declare(Project, w, h);
+        // While time stands still it does not draw, so its picture stays as it is, in its size
+        var still = Position() >= 0 && draft.Version.Picture != null;
+        draft.Version.Declare(Project, still ? draft.Version.Map.W : w, still ? draft.Version.Map.H : h);
         draft.PassTexts(Dir(), dt, docs);
         // A draft that took the state of the saved version is at its frame already
         if (draft.CopyFrom(Saved) || Position() >= 0)

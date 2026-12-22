@@ -10,8 +10,9 @@ class OskView
     public const int RowPx = 50;
     public const int PxW = 15 * UnitPx;
     SpriteBatch batch = new SpriteBatch { Key = "lider_osk", LogicalW = PxW, LogicalH = 6 * RowPx };
-    DeclareGap gap = new DeclareGap { };
+    // What is drawn on which texture (lub gives an empty new one after the declaration lapsed)
     string drawn = "";
+    TextureRef? drawnOn = null;
 
     public static int PxH(Osk osk)
     {
@@ -21,16 +22,15 @@ class OskView
     // Declares the texture and redraws if the appearance changed (call outside the pass to the display)
     public void Prepare(Osk osk, MonoText text)
     {
-        if (gap.Lapsed())
-            drawn = "";
         var density = text.Density;
         osk.Picture = Assets.RenderTarget("lider_osk_tex", PxW * density, PxH(osk) * density, GfxPixelFormat.Rgba8);
         batch.Ensure();
         text.Glyphs.Ensure();
         var state = $"{osk.Mods} {osk.HoverRow[0]} {osk.HoverAt[0]} {osk.HoverRow[1]} {osk.HoverAt[1]} {density} {text.Version}";
-        if (osk.Picture == null || state == drawn)
+        if (osk.Picture == null || (state == drawn && osk.Picture == drawnOn))
             return;
         drawn = state;
+        drawnOn = osk.Picture;
         Gfx.BeginPass(new PassOptions { Target = osk.Picture, ClearColor = new Color(Theme.Surface.R, Theme.Surface.G, Theme.Surface.B) });
         batch.Begin();
         for (var r = 0; r < osk.Rows.Count; r++)

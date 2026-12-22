@@ -18,8 +18,9 @@ class HintCard
     SpriteBatch batch = new SpriteBatch { Key = "lider_hints", LogicalW = 1, LogicalH = 1 };
     // Null until the first drawing
     Atlas? icons = null;
+    // What is drawn on which texture (lub gives an empty new one after the declaration lapsed)
     string drawn = "";
-    DeclareGap gap = new DeclareGap { };
+    TextureRef? drawnOn = null;
     int rows = 0;
     // Tag size (px). Decided by the number of hint lines shown and the longest line
     int pxW = 1;
@@ -48,15 +49,14 @@ class HintCard
         batch.LogicalH = texH;
         batch.Ensure();
         Texture = Assets.RenderTarget("lider_hints", texW, texH, GfxPixelFormat.Rgba8);
-        if (gap.Lapsed())
-            drawn = "";
         // Growing the image recreates the texture, so redraw
         var key = $"{texW}x{texH}\n";
         foreach (var h in hints)
             key = $"{key}{h.Icon} {h.Key}\t{h.Label}\n";
-        if (Texture == null || key == drawn)
+        if (Texture == null || (key == drawn && Texture == drawnOn))
             return;
         drawn = key;
+        drawnOn = Texture;
         rows = hints.Count;
         var sheet = icons ?? Atlas.FromPixels("lider_hint_icons", Cell * 7, Cell, IconPixels(), 1);
         icons = sheet;
@@ -80,14 +80,14 @@ class HintCard
         return PerPx * pxH;
     }
 
-    public void Draw(Mat4 vp)
+    public void Draw(Canvas on)
     {
         if (!Shown || Texture is not { } texture || rows == 0)
             return;
-        Theme.Plate(vp, new Color(Theme.Surface.R, Theme.Surface.G, Theme.Surface.B, 0.92f), Angle, Y, Radius() + 0.003f, UsedW(), Height());
+        Theme.Plate(on, new Color(Theme.Surface.R, Theme.Surface.G, Theme.Surface.B, 0.92f), Angle, Y, Radius() + 0.003f, UsedW(), Height());
         // The image uses only the tag size from the top left, so shift the image-width board to the right so the tag's middle comes to Angle
         var wide = PerPx * texW;
-        Quad3d.Curved(vp, texture, new Color(1, 1, 1, 1), Angle + (wide - UsedW()) * 0.5f / Radius(), Y, Radius(), wide, Height(), 0, (float)pxH / texH);
+        Quad3d.Curved(on, texture, new Color(1, 1, 1, 1), Angle + (wide - UsedW()) * 0.5f / Radius(), Y, Radius(), wide, Height(), 0, (float)pxH / texH);
     }
 
     void Render(List<Hint> hints, MonoText text, Atlas sheet)

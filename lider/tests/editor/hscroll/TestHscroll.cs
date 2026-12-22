@@ -18,21 +18,20 @@ class TestHscroll : IGame
         if (ran)
             return;
         ran = true;
-        Ed.Boot();
         var text = "using System;\nclass A\n{\n    // xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n    int x = 1;\n}\n";
-        var id = Ed.Open(Ed.Write("Hscroll.cs", text));
-        var left = Ed.TextX(id);
+        var view = Ed.Open(Ed.Write("Hscroll.cs", text));
+        var left = Ed.TextX(view);
         // To the end of line 4 (a line longer than the window)
-        Ed.SetCursor(id, 4, 78);
+        Ed.SetCursor(view, 4, 78);
         Ed.Step();
-        _ = Ed.Draw(id);
-        Test.Check(Ed.TextX(id) < left, $"the end of the long line did not scroll: text at {Ed.TextX(id)}, left {left}");
+        _ = Ed.Draw(view);
+        Test.Check(Ed.TextX(view) < left, $"the end of the long line did not scroll: text at {Ed.TextX(view)}, left {left}");
         // To the end of the short line below (column 9): visible without scrolling
         Ed.Press(Key.Down);
         Ed.Step();
-        _ = Ed.Draw(id);
-        Ed.CheckCursor(id, 5, 15);
-        Test.Check(Ed.TextX(id) == left, $"the view stayed scrolled on a short line: text at {Ed.TextX(id)}, want {left}");
+        _ = Ed.Draw(view);
+        Ed.CheckCursor(view, 5, 15);
+        Test.Check(Ed.TextX(view) == left, $"the view stayed scrolled on a short line: text at {Ed.TextX(view)}, want {left}");
         Test.Pass();
     }
 }
