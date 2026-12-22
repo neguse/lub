@@ -76,16 +76,20 @@ static class Binder
         {
             Files = files.Select(file => file.File),
             Types = gatherer.Types,
-            Statics = gatherer.Statics,
+            Statics = gatherer.Statics.Select(one => Finished(one, "")),
             StaticOrder = order,
             Functions = gatherer.Functions,
+            Homes = gatherer.Homes,
             Externals = gatherer.Externals,
             Games = entries,
             Main = first,
         };
-        for (var i = 0; i < program.Statics.Count; i++) program.Statics[i] = program.Statics[i] with { Written = IlText.Initial(program, i) };
+        for (var i = 0; i < program.Statics.Count; i++) program.Statics[i] = Finished(gatherer.Statics[i], IlText.Initial(program, i));
         return program;
     }
+
+    static Static Finished(DraftStatic one, string written) =>
+        new Static { Name = one.Name, Type = one.Type, IsReadonly = one.IsReadonly, Initial = one.Initial, Written = written, Reads = one.Reads };
 
     static bool IsLibrary(Declarations declarations, TypeNumber type) => declarations.Names.Types[type.Number].IsLibrary;
 

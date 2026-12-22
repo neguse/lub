@@ -1,12 +1,26 @@
 namespace Shapes;
 
-// Types as data. The IL and the bytecode say the same thing about types, so they share this file.
+// What the IL and the bytecode say in the same way: types as data, statics, functions written in C and games.
+//
+// A program is lists of files, types, statics, functions and externals, and each of them is known by its number, the place in its list. It gets
+// the number when its name first comes up and keeps it for as long as the program is being edited. So what was made of one function still fits when
+// another one has changed. The number of what is gone is given to nobody else: there stands an entry with the Name "" (of a file, the Path), and
+// nothing leads to it. The fields of a class have their numbers in the same way. In a program that is compiled once, nothing is gone.
+//
+// An entry is never changed. As long as nothing about it is different, the program after an edit has the very same object in that place: who has
+// made something of it can keep that, and what an edit has changed is found with ==.
+//
+// The parts of a value, the cases of a union and the methods of an interface are counted as they are written.
 
-// The number of a type in the program's list of types. The ones of Plain stand first, in their order, in every program.
+// The number of a type. The ones of Plain stand first, in their order, in every program.
 record struct TypeId(int Number);
 
-// The name is whole: "Cave.Cell", "TinySystem.List<Cave.Cell>", "Cave.Cell?". A reload goes by it. No later layer makes a name or takes one apart.
-record struct TypeInfo(string Name, Shape Shape);
+// The name is whole: "Cave.Cell", "TinySystem.List<Cave.Cell>", "Cave.Cell?". No later layer makes a name or takes one apart.
+class TypeInfo
+{
+    public required string Name;
+    public required Shape Shape;
+}
 union Shape(Plain, EnumShape, ValueShape, MaybeShape, UnionShape, ClassShape, InterfaceShape, ListShape, FuncShape);
 
 enum Plain { None, Bool, Byte, Int, Long, Float, Double, String }
@@ -24,7 +38,8 @@ record struct FuncShape(List<TypeId> Parameters, TypeId Result);
 // Default is the function without parameters that gives what the writer put behind the `=` of the part. Calls have filled it in long before;
 // only a reload asks, when the values that are alive have to grow a part.
 record struct Part(string Name, TypeId Type, int? Default);
-// A required field has no initial value of its own. All the others are set by the Maker, a function that takes the new object.
+// A required field has no initial value of its own. All the others are set by the Maker, a function that takes the new object. Where a field is
+// gone, the Name is "" and the Type is None.
 record struct Field(string Name, TypeId Type, bool IsRequired);
 // The functions by which a class does what an interface asks, in the order of the interface.
 record struct Implementation(TypeId Interface, List<int> Functions);
@@ -35,13 +50,27 @@ record struct Local(string Name, TypeId Type);
 // Initial is the function that gives the initial value. Written and Reads are for a reload, which gives a static its initial value again when
 // the text behind the `=` is another one, or when a static among Reads got its own again. Written is that text without spaces and comments,
 // and the values of the consts in it. Reads are the statics that the initial value reads.
-record struct Static(string Name, TypeId Type, bool IsReadonly, int Initial, string Written, List<int> Reads);
+class Static
+{
+    public required string Name;
+    public required TypeId Type;
+    public required bool IsReadonly;
+    public required int Initial;
+    public required string Written;
+    public required List<int> Reads;
+}
 
 // A function written in C, by its name there. One of the runtime is called like any C function, with the types as they are in C. It takes the
 // heap first. Behind it, when the result is a list, comes the type of that list, and when the result is a struct in C, the place where the result
 // goes (void *), instead of a result. All others, of the engine and of extensions, have one shape:
 // void name(TcsHeap *, void *into, void *const *arguments, const TcsSignature *types).
-record struct External(string Name, bool IsRuntime, List<TypeId> Parameters, TypeId Result);
+class External
+{
+    public required string Name;
+    public required bool IsRuntime;
+    public required List<TypeId> Parameters;
+    public required TypeId Result;
+}
 
 // A class that implements IGame, for the host to run. Start makes the object, keeps it in a static and calls its Init; Frame takes the float
 // dt and calls the Frame of that object. Both are functions that Bind wrote.

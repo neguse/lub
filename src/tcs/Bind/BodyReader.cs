@@ -33,10 +33,11 @@ class BodyReader
     public List<int> Kept = [];
     public List<int> Keeps = [];
 
-    public static BodyReader Start(Declarations declarations, Site site, Purpose purpose, TypeId result)
+    // `name` is where the name of the piece stands.
+    public static BodyReader Start(Declarations declarations, Site site, Place name, Purpose purpose, TypeId result)
     {
         var types = TypeTable.Over(declarations.Table);
-        var to = new Written { Table = types, Readings = declarations.KeepsReadings ? [] : null };
+        var to = new Written { Home = new Home(name.File, name.Start), Table = types, Readings = declarations.KeepsReadings ? [] : null };
         var body = new BodyReader
         {
             Declarations = declarations,

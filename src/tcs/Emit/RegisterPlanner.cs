@@ -159,14 +159,22 @@ class RegisterPlanner
         var targets = places.Select(place => place);
         for (var i = 0; i < targets.Count; i++) targets[i] = places[Destination(i)];
         List<Instruction> instructions = [];
-        List<Place> at = [];
+        List<Span> at = [];
         for (var i = 0; i < isGone.Count; i++)
             if (!isGone[i])
             {
                 instructions.Add(Registers.Renamed(Function.Instructions[i], numbers, targets));
                 at.Add(Function.Places[i]);
             }
-        return Function with { Registers = registers, Instructions = instructions, Places = at };
+        return new Routine
+        {
+            Name = Function.Name,
+            Registers = registers,
+            ParameterCount = Function.ParameterCount,
+            Result = Function.Result,
+            Instructions = instructions,
+            Places = at,
+        };
     }
 
     int EndOf(int register)

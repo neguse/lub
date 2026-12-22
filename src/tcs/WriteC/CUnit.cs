@@ -82,18 +82,24 @@ class CUnit
         return $"TCS_CONSTANT_STRING(t{number})";
     }
 
-    public int StopAt(int function, Place at)
+    public int StopAt(int function, Span at)
     {
         var key = new StopKey(function, at);
         if (stops.GetOrNull(key) is { } known) return known;
         var number = stops.Count;
         stops[key] = number;
-        var file = Module.Files[at.File];
-        var line = 0;
-        while (line < file.LineStarts.Count && file.LineStarts[line] <= at.Start) line++;
-        var column = line == 0 ? 0 : at.Start - file.LineStarts[line - 1] + 1;
-        stopLines.Add($"  {{{CText.Quoted(FunctionOf(function).Name)}, {{{CText.Quoted(file.Path)}, {at.Start}, {at.End}, {line}, {column}}}}}");
+        stopLines.Add($"  {{{CText.Quoted(FunctionOf(function).Name)}, {{{PlaceOf(Module.Homes[function], at)}}}}}");
         return number;
+    }
+
+    // A TcsPlace: the file, the first byte and the one behind the last, the line and the column. A line 0 is no place at all.
+    string PlaceOf(Home? home, Span at)
+    {
+        if (home is not { } from) return "\"\", 0, 0, 0, 0";
+        var file = Module.Files[from.File];
+        var start = from.Start + at.Start;
+        var line = Lines.At(file.LineStarts, start);
+        return $"{CText.Quoted(file.Path)}, {start}, {from.Start + at.End}, {line + 1}, {start - file.LineStarts[line] + 1}";
     }
 
     public List<string> Stops()
@@ -103,5 +109,5 @@ class CUnit
     }
 }
 
-record struct StopKey(int Function, Place At);
+record struct StopKey(int Function, Span At);
 record struct MethodKey(TypeId Interface, int Method);

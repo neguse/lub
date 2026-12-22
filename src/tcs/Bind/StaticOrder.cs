@@ -116,7 +116,7 @@ class Reach
                 case Switch x:
                     Value(x.On);
                     foreach (var arm in x.Arms) All(arm.Body);
-                    All(x.Else);
+                    All(x.Else ?? []);
                     break;
                 case Loop x:
                     All(x.Body);
