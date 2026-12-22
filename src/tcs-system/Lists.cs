@@ -4,6 +4,7 @@ namespace TinySystem;
 static class Lists
 {
     /// 同じものを `count` 個並べたもの。
+    [Initial]
     public static List<T> Repeat<T>(T item, int count)
     {
         if (count < 0) throw new Exception($"a list of {count} items");

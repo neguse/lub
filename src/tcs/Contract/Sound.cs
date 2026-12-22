@@ -102,7 +102,7 @@ class Sound
         set = [.. Lists.Repeat(true, one.ParameterCount), .. Lists.Repeat(false, one.Locals.Count - one.ParameterCount)];
         read = [];
         AskAll(one.Body);
-        Ask(set == null || one.Result == Types.None, "the end can be reached without a Return");
+        Ask(set == null, "the end can be reached without a Return");
     }
 
     void AskAll(List<Statement> statements)

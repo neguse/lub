@@ -76,6 +76,6 @@ class A
     const string D = "a b"; //! C# ends a line at this character
 }
 //---- a using for all files
-global using A; //! write it in every file that needs it
+global using A; //! there is no global using
 global class B { } //! there is no global
 class C { }

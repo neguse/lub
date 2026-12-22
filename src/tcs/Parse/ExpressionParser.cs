@@ -214,7 +214,7 @@ static class ExpressionParser
         var start = tokens.Position();
         var value = ReadAtom(tokens);
         var isParenthesized = tokens.IsParenthesized(start, value.At);
-        if (isParenthesized && value.Form is NameSyntax && BeginsValue(tokens.Ahead(0)) && !IsInfixToo(tokens.Ahead(0))) tokens.Fail(NoCast);
+        if (isParenthesized && value.Form is NameSyntax or MemberSyntax && BeginsValue(tokens.Ahead(0)) && !IsInfixToo(tokens.Ahead(0))) tokens.Fail(NoCast);
         if (tokens.Is(TokenKind.OpenParen) && (isParenthesized || !(value.Form is NameSyntax or MemberSyntax))) tokens.Fail(NoCall);
         var steps = 0;
         while (ReadSuffix(tokens, value) is { } form)
@@ -306,7 +306,7 @@ static class ExpressionParser
         }
     }
 
-    // '-'? integer | character | string | 'true' | 'false' | 'null' | (name | number_type) '.' name, in a pattern
+    // '-'? integer | character | string | 'true' | 'false' | 'null' | name '.' name, in a pattern
     public static ExpressionSyntax ReadConstant(Tokens tokens)
     {
         var start = tokens.Position();
@@ -315,7 +315,7 @@ static class ExpressionParser
             var number = ReadInteger(tokens, true);
             return new ExpressionSyntax(tokens.Since(start), new UnarySyntax(UnaryOperator.Minus, number));
         }
-        if (tokens.Ahead(1) != TokenKind.Dot || !tokens.Is(TokenKind.Name) && !TypeParser.IsBuiltIn(tokens.Ahead(0))) return ReadAtom(tokens);
+        if (!tokens.Is(TokenKind.Name)) return ReadAtom(tokens);
         var of = ReadAtom(tokens);
         tokens.Expect(TokenKind.Dot);
         var name = tokens.ExpectName("the name of a constant");
@@ -330,7 +330,7 @@ static class ExpressionParser
     {
         var token = tokens.Next();
         if (TypeParser.IsNumber(token.Kind)) return new ExpressionSyntax(tokens.Of(token), new NameSyntax(token.Text, []));
-        tokens.Refuse(tokens.Of(token), token.Kind == TokenKind.ForeignType ? Words.Advice(token.Text) : $"there is no {token.Text}.{tokens.TextAhead(1)}; a text is put together with $\"...\"");
+        tokens.Refuse(tokens.Of(token), token.Kind == TokenKind.ForeignType ? Words.Advice(token.Text) : $"there is no {tokens.TextAhead(1)} in {token.Text}; a text is put together with $\"...\"");
         return new ExpressionSyntax(tokens.Of(token), new NameSyntax("", []));
     }
 

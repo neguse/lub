@@ -7,9 +7,9 @@ namespace TcsTests;
 // tcs-tests <root of the repository> [part of a name]
 //
 //   accept/*.cs   tcs and the C# compiler take the file, and both read the same tree
-//   refuse/*.cs   cases, each behind a line `//---- title`. A line that ends in `//! text` gives one error with that text in it, one that ends in `//! text //! text` two in that order,
-//                 and no other line gives any. A line with nothing but `//! text` speaks of the next one
-//   run/*.cs      programs that print; nothing runs them yet
+//   refuse/*.cs   cases, each behind a line `//---- title`. A line that ends in `//! text` gives one error with that text in it, one that ends in
+//                 `//! one //! two` gives two, and a line that is nothing but `//! text` speaks of the next line. No other line gives any
+//   run/*.cs      programs that print. run/run.sh runs them
 //   the repo      all TinyC# in it: tcs reads the tree that the C# compiler reads
 //   edits         accept/parse-*.cs with one token taken out, doubled or moved: never a crash, few errors for one mistake, and what tcs still
 //                 takes, the C# compiler reads as the same tree
@@ -22,6 +22,9 @@ static class Program
 
     const int MostShown = 40;
 
+    // Where TinyC# stands in the repository besides tcs and the library, each folder without those in it.
+    static readonly string[] TinyCSharp = ["cs-lib", "cs-lib/lub", "tests/tcs/run"];
+
     static readonly ConcurrentQueue<string> failures = [];
 
     static int Main(string[] arguments)
@@ -32,7 +35,9 @@ static class Program
         var system = Path.Combine(root, "src", "tcs-system");
         var library = Files(system, "").Concat(Files(Path.Combine(system, "tcs"), "")).Select(file => file with { IsLibrary = true }).ToArray();
         var repo = Files(Path.Combine(root, "src", "tcs"), "*").Where(file => !file.IsIn("dotnet"))
-            .Concat(library).ToArray();
+            .Concat(library)
+            .Concat(TinyCSharp.SelectMany(folder => Files(Path.Combine(root, folder), "")))
+            .ToArray();
         var watch = Stopwatch.StartNew();
         foreach (var file in repo) Tcs.Read(file.Text, file.IsLibrary);
         var reading = watch.ElapsedMilliseconds;
@@ -203,9 +208,8 @@ record Case(string Title, string Text, bool IsLibrary, IReadOnlyList<Mistake> Ex
         {
             var end = i + 1 < starts.Length ? starts[i + 1] : lines.Length;
             var own = lines[..end].Select((line, number) => number < starts[i] ? "" : line).ToArray();
-            var expected = own.Index()
-                .Where(line => line.Item.Contains(Mark))
-                .SelectMany(line => line.Item.Split(Mark).Skip(1).Select(text => new Mistake(line.Item.TrimStart().StartsWith(Mark) ? line.Index + 2 : line.Index + 1, text.Trim())));
+            var expected = own.Index().SelectMany(line =>
+                line.Item.Split(Mark).Skip(1).Select(text => new Mistake(line.Index + (line.Item.TrimStart().StartsWith(Mark) ? 2 : 1), text.Trim())));
             yield return new Case(lines[starts[i]][Begin.Length..].Trim(), string.Join('\n', own), file.IsLibrary, expected.ToArray());
         }
     }

@@ -285,8 +285,7 @@ static class StatementParser
         tokens.Expect(TokenKind.For);
         var open = tokens.Position();
         tokens.Expect(TokenKind.OpenParen);
-        if (tokens.Is(TokenKind.Foreign)) tokens.Lack("a variable");
-        if (!IsDeclaration(tokens)) tokens.Fail("a for makes its own variable: for (var i = 0; i < 3; i++); all else is a while");
+        if (!IsDeclaration(tokens)) tokens.Fail($"{NoWord(tokens)}a for makes its own variable: for (var i = 0; i < 3; i++); all else is a while");
         var counter = ReadLocal(tokens);
         if (tokens.Is(TokenKind.Comma)) tokens.Fail(NoSecond);
         tokens.Expect(TokenKind.Semicolon);
@@ -302,6 +301,11 @@ static class StatementParser
         return new ForSyntax(label, counter, condition, step, ReadEmbedded(tokens));
     }
 
+    const string WithVar = "a foreach is written with var: foreach (var x in xs)";
+
+    // What is said first about a word that only C# has.
+    static string NoWord(Tokens tokens) => tokens.Is(TokenKind.Foreign) ? $"there is no {tokens.Now().Text}; " : "";
+
     // 'foreach' '(' 'var' (name | '(' designation (',' designation)+ ')') 'in' expression ')' embedded
     static ForeachSyntax ReadForeach(Tokens tokens, Name? label)
     {
@@ -309,10 +313,10 @@ static class StatementParser
         var open = tokens.Position();
         tokens.Expect(TokenKind.OpenParen);
         List<Name> names = [];
-        if (tokens.Is(TokenKind.Foreign)) tokens.Lack("var");
+        if (tokens.Is(TokenKind.Foreign)) tokens.Fail($"{NoWord(tokens)}{WithVar}");
         if (!tokens.Take(TokenKind.Var) && !tokens.Failed())
         {
-            tokens.Refuse(tokens.Of(tokens.Now()), "a foreach is written with var: foreach (var x in xs)");
+            tokens.Refuse(tokens.Of(tokens.Now()), WithVar);
             if (tokens.Is(TokenKind.OpenParen)) tokens.SkipBrackets();
             else if (tokens.Ahead(1) != TokenKind.In) _ = TypeParser.ReadType(tokens);
             names.Add(tokens.Is(TokenKind.In) ? new Name(tokens.Here(), "") : tokens.NewName("the name of the variable"));

@@ -105,6 +105,7 @@ static class Conversions
     public static Expression To(BodyReader body, Operand operand, TypeId to)
     {
         if (to == TypeTable.Unknown) return Writer.Broken;
+        body.NotePlace(operand.At, to);
         var table = body.Table();
         if (operand.Form is CharacterOperand or TupleOperand or ListOperand && table.InMaybe(to) is { } inside) return new NewCase(1, To(body, operand, inside), to);
         switch (operand.Form)

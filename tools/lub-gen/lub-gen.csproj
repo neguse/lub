@@ -1,20 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Generator that reads the lub API description (cs-lib/lub_stub.cs), checks the surface, and produces the generated files.
-       The main code is TinyC# (the *.cs in this dir) and reads the stub with the tcs compiler (Compiler).
-       On .NET it runs from host/Program.cs on top of the .NET tcs (src/tcs: the compiler, and the .NET implementations of TcsFiles and CliProcess).
-       The C lub-gen is built with tcs c by scripts/build-lub-gen.sh. -->
+  <!-- Ties the declarations of the engine (cs-lib/Lub.ref.cs and what it uses) to C and to .NET. Normal C#; it reads the declarations with the parser of tcs.
+       scripts/gen-api.sh runs it -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
     <LangVersion>15</LangVersion>
     <Nullable>enable</Nullable>
-    <ImplicitUsings>disable</ImplicitUsings>
+    <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>LubGen</RootNamespace>
     <AssemblyName>lub-gen</AssemblyName>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
-
   <ItemGroup>
-    <ProjectReference Include="$(LubRoot)/src/tcs/tcs.csproj" />
+    <ProjectReference Include="../../src/tcs/tcs.csproj" />
   </ItemGroup>
 </Project>

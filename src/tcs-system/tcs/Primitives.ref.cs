@@ -24,8 +24,9 @@ internal static partial class Show
 internal static partial class Primitives
 {
     // Numbers that are equal have one hash: 0 and -0, and everything that is not a number.
-    public static partial int HashFloat(float value);
-    public static partial int HashDouble(double value);
+    public static int HashFloat(float value) => HashInt(value == 0f ? 0 : Bits.OfFloat(value));
+    public static int HashDouble(double value) => HashLong(value == 0.0 ? 0L : Bits.OfDouble(value));
+    // The same on every machine and in every run, because a saved state holds them.
     public static partial int HashString(string value);
     // Of an object of any class. The same as long as the object lives, also through a reload and a saved state.
     public static partial int HashObject<T>(T value);
@@ -44,7 +45,7 @@ internal static partial class Primitives
     public static bool SameFloat(float a, float b) => a == b || a != a && b != b;
     public static bool SameDouble(double a, double b) => a == b || a != a && b != b;
 
-    // Below 0 when a comes first. What is not a number comes before all numbers.
+    // -1, 0 or 1, as Keys.Order. What is not a number comes before all numbers.
     public static int OrderBool(bool a, bool b) => (a ? 1 : 0) - (b ? 1 : 0);
     public static int OrderInt(int a, int b) => a < b ? -1 : a > b ? 1 : 0;
     public static int OrderLong(long a, long b) => a < b ? -1 : a > b ? 1 : 0;

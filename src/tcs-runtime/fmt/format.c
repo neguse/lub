@@ -206,7 +206,7 @@ static uint32_t divide_large(Large *large, uint32_t by) {
   return (uint32_t)rest;
 }
 
-/* The digits of mantissa * 2^exponent, all of them */
+/* The digits of mantissa * 2^exponent, up to the last one that is not 0 */
 static void exact_digits(TcsFixed *fixed, uint64_t mantissa, int32_t exponent) {
   Large large = {{(uint32_t)mantissa, (uint32_t)(mantissa >> 32)}, 2};
   /* m * 2^-n is m * 5^n * 10^-n */
@@ -232,6 +232,9 @@ static void exact_digits(TcsFixed *fixed, uint64_t mantissa, int32_t exponent) {
   fixed->point = count + (exponent < 0 ? exponent : 0);
   for (int32_t i = 0; i < count; i++)
     fixed->digits[i] = reversed[count - 1 - i];
+  /* The rounding asks whether anything stands behind a digit. */
+  while (fixed->digits[fixed->count - 1] == '0')
+    fixed->count--;
 }
 
 void tcs_fix(TcsFixed *fixed, double value, int32_t places) {

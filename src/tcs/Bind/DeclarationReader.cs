@@ -70,10 +70,10 @@ class DeclarationReader
     void ReadType(TypeNumber type, DeclaredType declared)
     {
         var members = To.Members[type.Number];
-        foreach (var piece in declared.Pieces)
+        foreach (var source in declared.Sources)
         {
-            var reader = TypesFor(piece.File, type, members.Variables);
-            switch (piece.Declaration)
+            var reader = TypesFor(source.File, type, members.Variables);
+            switch (source.Declaration)
             {
                 case ClassDeclaration d: ReadClass(type, d, members, reader); break;
                 case ValueDeclaration d: ReadValue(type, d, members, reader); break;
@@ -298,7 +298,7 @@ class DeclarationReader
         }
         AskDefaults(signature.Parameters, "parameter");
         var result = signature.Result is { } written ? types.Read(written, TypeUse.Result) : Types.None;
-        var isForInitial = signature.IsForInitial || declared.Pieces.Any(piece => NameTable.HeadingOf(piece.Declaration).IsForInitial);
+        var isForInitial = signature.IsForInitial || declared.Sources.Any(source => NameTable.HeadingOf(source.Declaration).IsForInitial);
         return new Method(signature.Name, type, reader.Site.File, kind, access, variables, signature.TypeParameters.Count, parameters, result, body, isForInitial);
     }
 

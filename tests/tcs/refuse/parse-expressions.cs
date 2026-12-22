@@ -41,10 +41,10 @@ class A
         var n = ref c; //! there is no ref
         var o = delegate(int a) { }; //! there is no delegate
         var p = from a in c select a; //! there are no queries
-        var q = string.Format("a", c); //! there is no string.Format
-        var r = string.Empty; //! there is no string.Empty
+        var q = string.Format("a", c); //! there is no Format in string
+        var r = string.Empty; //! there is no Empty in string
         var s = char.IsDigit(c); //! there is no char
-        var t = bool.Parse(c); //! there is no bool.Parse
+        var t = bool.Parse(c); //! there is no Parse in bool
         var u = object.Equals(c, c); //! there is no object
         var v = int; //! expected a value
         var w = _ + 1; //! _ is no name
@@ -69,6 +69,7 @@ class A
         var j = (A)"a"; //! a cast makes only one kind of number
         var k = (List<int>)c; //! a cast makes only one kind of number
         var l = (int?)c; //! a cast makes only one kind of number
+        var la = (Gfx.Format)c; //! a cast makes only one kind of number
         var m = (A)new A { }; //! a cast makes only one kind of number
         var n = (A)!c; //! a cast makes only one kind of number
         var o = (A)(c); //! a cast makes only one kind of number

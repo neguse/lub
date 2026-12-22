@@ -92,10 +92,14 @@ static void halve_by(Digits *a, int32_t bits) {
 }
 
 static void scale_by(Digits *a, int32_t bits) {
-  for (; a->count > 0 && bits > 0; bits -= MOST_BITS)
-    double_by(a, bits < MOST_BITS ? bits : MOST_BITS);
-  for (; a->count > 0 && bits < 0; bits += MOST_BITS)
-    halve_by(a, -bits < MOST_BITS ? -bits : MOST_BITS);
+  for (; a->count > 0 && bits > MOST_BITS; bits -= MOST_BITS)
+    double_by(a, MOST_BITS);
+  for (; a->count > 0 && bits < -MOST_BITS; bits += MOST_BITS)
+    halve_by(a, MOST_BITS);
+  if (bits > 0)
+    double_by(a, bits);
+  else
+    halve_by(a, -bits);
 }
 
 /* The nearest whole number, from the middle the even one */
@@ -125,10 +129,8 @@ static uint64_t bits_of(Digits *a, Kind kind) {
     return infinity;
   /* Bring it into 1/2 <= a < 1. 8^n never overshoots 10^n. */
   int32_t exponent = 0;
-  while (a->point > 0 || a->digit[0] < 5 || a->point < 0) {
-    int32_t bits = a->point > 0   ? -3 * a->point
-                   : a->point < 0 ? -3 * a->point
-                                  : 1;
+  while (a->point != 0 || a->digit[0] < 5) {
+    int32_t bits = a->point != 0 ? -3 * a->point : 1;
     bits = bits > MOST_BITS ? MOST_BITS : bits < -MOST_BITS ? -MOST_BITS : bits;
     scale_by(a, bits);
     exponent -= bits;
