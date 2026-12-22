@@ -214,13 +214,17 @@ static void part_cylinder(PartsOut *o, const LubMeshPart *part) {
   }
   int32_t bottom = first + segs, top = first + segs * 2 + 1;
   int32_t cover = top + segs;
+  // The lids come behind the whole side: a cylinder that is seen through shows
+  // its triangles in this order
   for (int seg = 0; seg < segs; ++seg) {
     int next = (seg + 1) % segs;
     part_triangle(o, first + seg, top + seg, top + next);
     part_triangle(o, first + seg, top + next, first + next);
-    part_triangle(o, bottom, bottom + 1 + next, bottom + 1 + seg);
-    part_triangle(o, cover, cover + 1 + seg, cover + 1 + next);
   }
+  for (int seg = 0; seg < segs; ++seg)
+    part_triangle(o, cover, cover + 1 + seg, cover + 1 + (seg + 1) % segs);
+  for (int seg = 0; seg < segs; ++seg)
+    part_triangle(o, bottom, bottom + 1 + (seg + 1) % segs, bottom + 1 + seg);
 }
 
 static bool part_cuts_fit(int32_t cuts, int32_t least) {
