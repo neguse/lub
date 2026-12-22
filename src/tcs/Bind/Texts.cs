@@ -10,23 +10,30 @@ static class Texts
 {
     public static Operand Read(BodyReader body, Place at, InterpolationSyntax syntax)
     {
-        if (body.Purpose != Purpose.Run) return body.Fail(at, "an initial value puts no string together; write a method that gives it");
-        List<Expression> pieces = [];
-        foreach (var piece in syntax.Pieces)
-            switch (piece)
-            {
-                case string text: pieces.Add(new StringLiteral(text)); break;
-                case Hole hole: pieces.Add(ReadHole(body, hole)); break;
-            }
-        return Operands.Of(at, Types.String, new NewString(pieces));
+        var pieces = syntax.Pieces.Select(piece => ReadPiece(body, piece));
+        if (pieces.Any(piece => piece.Type == TypeTable.Unknown)) return Operands.Fail(at);
+        if (pieces.All(piece => piece.Constant is string)) return Operands.Known(at, Types.String, pieces.Select(piece => piece.Constant is string text ? text : "").Join(""));
+        if (body.Purpose != Purpose.Run) return body.Fail(at, "an initial value puts no string together, except from consts that are strings; write a method that gives it");
+        return Operands.Of(at, Types.String, new NewString(pieces.Select(piece => piece.Code)));
     }
 
-    static Expression ReadHole(BodyReader body, Hole hole)
+    static Typed ReadPiece(BodyReader body, Piece piece)
+    {
+        switch (piece)
+        {
+            case string text: return new Typed(Types.String, new StringLiteral(text), text);
+            case Hole hole:
+                if (Conversions.Settle(body, Expressions.Read(body, hole.Value)) is not { } value) return new Typed(TypeTable.Unknown, Writer.Broken, null);
+                if (hole.Format == Format.None && value.Type == Types.String) return value;
+                return new Typed(Types.String, TextOf(body, hole, value), null);
+        }
+        throw new Exception("neither text nor a hole");
+    }
+
+    static Expression TextOf(BodyReader body, Hole hole, Typed value)
     {
         var at = hole.Value.At;
-        if (Conversions.Settle(body, Expressions.Read(body, hole.Value)) is not { } value) return Writer.Broken;
         if (hole.Format != Format.None) return ReadFormatted(body, at, hole, value);
-        if (value.Type == Types.String) return value.Code;
         if (body.Table().InMaybe(value.Type) is { } inside) return Wrong(body, at, Lookup.WhyMaybe(body, inside));
         return body.Contents.NoAnswer(Ability.Text, value.Type) is { } why ? Wrong(body, at, why) : new Call(body.Use(Ability.Text, [value.Type], at), [value.Code], Types.String);
     }
