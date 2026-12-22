@@ -9,7 +9,7 @@ namespace TcsTests;
 //   accept/*.cs   tcs and the C# compiler take the file, and both read the same tree
 //   refuse/*.cs   cases, each behind a line `//---- title`. A line that ends in `//! text` gives one error with that text in it, one that ends in
 //                 `//! one //! two` gives two, and a line that is nothing but `//! text` speaks of the next line. No other line gives any
-//   run/*.cs      programs that print. run/run.sh runs them
+//   run/*.cs      programs that print; nothing runs them yet
 //   the repo      all TinyC# in it: tcs reads the tree that the C# compiler reads
 //   edits         accept/parse-*.cs with one token taken out, doubled or moved: never a crash, few errors for one mistake, and what tcs still
 //                 takes, the C# compiler reads as the same tree
@@ -35,9 +35,7 @@ static class Program
         var system = Path.Combine(root, "src", "tcs-system");
         var library = Files(system, "").Concat(Files(Path.Combine(system, "tcs"), "")).Select(file => file with { IsLibrary = true }).ToArray();
         var repo = Files(Path.Combine(root, "src", "tcs"), "*").Where(file => !file.IsIn("dotnet"))
-            .Concat(library)
-            .Concat(TinyCSharp.SelectMany(folder => Files(Path.Combine(root, folder), "")))
-            .ToArray();
+            .Concat(library).ToArray();
         var watch = Stopwatch.StartNew();
         foreach (var file in repo) Tcs.Read(file.Text, file.IsLibrary);
         var reading = watch.ElapsedMilliseconds;
@@ -53,6 +51,8 @@ static class Program
         // A part of the edits of one file is one test, so that a long file does not hold up the others.
         foreach (var file in accept.Where(file => file.NameIn(tests).StartsWith("accept/parse-")))
             foreach (var edits in EditsOf(file).Chunk(100)) all.Add(($"edits of {file.NameIn(tests)}", name => Array.ForEach(edits, edit => Edited(name, file, edit))));
+
+        foreach (var file in TinyCSharp.SelectMany(folder => Files(Path.Combine(root, folder), ""))) all.Add((file.NameIn(root), name => Same(name, file)));
 
         var chosen = all.Where(test => test.Name.Contains(part)).ToArray();
         Parallel.ForEach(chosen, new ParallelOptions { MaxDegreeOfParallelism = 4 }, test =>
