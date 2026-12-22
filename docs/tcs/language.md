@@ -68,12 +68,14 @@ field     : 'public'? 'static'? type name '=' initial_value ';'
           | constant ;
 constant  : 'public'? 'const' type name '=' expression ';'
           | 'public'? 'static' 'readonly' type name '=' initial_value ';' ;
-method    : 'public'? 'static'? signature_head body ;
-extension : 'public'? 'static' (type | 'void') name type_parameters? '(' 'this' parameter (',' parameter)* ')' body ;
-operator  : 'public' 'static' type 'operator' ('+' | '-' | '*' | '/' | '%') '(' parameter ',' parameter ')' body
-          | 'public' 'static' type 'operator' '-' '(' parameter ')' body ;
-signature : signature_head ';' ;
-signature_head : (type | 'void') name type_parameters? '(' parameters? ')' ;
+method    : 'public'? 'static'? method_head body ;
+extension : 'public'? 'static' extension_head body ;
+operator  : 'public' 'static' operator_head body ;
+signature : (type | 'void') name '(' (type name (',' type name)*)? ')' ';' ;
+method_head    : (type | 'void') name type_parameters? '(' parameters? ')' ;
+extension_head : (type | 'void') name type_parameters? '(' 'this' type name (',' parameter)* ')' ;
+operator_head  : type 'operator' ('+' | '-' | '*' | '/' | '%') '(' type name ',' type name ')'
+               | type 'operator' '-' '(' type name ')' ;
 parameters : parameter (',' parameter)* ;
 parameter  : type name ('=' expression)? ;
 body       : block | '=>' outcome ';' ;
@@ -100,11 +102,9 @@ initial_value : expression ;
 
 ```antlr
 type       : named_type '?'? | tuple_type '?'? ;
-named_type : name type_arguments? ;
+named_type : name type_arguments? | 'bool' | 'byte' | 'int' | 'long' | 'float' | 'double' | 'string' ;
 tuple_type : '(' type name (',' type name)+ ')' ;
 ```
-
-`bool` `byte` `int` `long` `float` `double` `string` は `named_type` として読む。終端記号 `name` `integer` `real` `character` `string` `raw_string` と `text` は 3 章にある。
 
 | 形 | 規格 | SyntaxKind |
 | --- | --- | --- |
@@ -126,19 +126,20 @@ embedded  : block
           | '_' '=' expression ';'
           | call ';'
           | 'if' '(' expression ')' embedded ('else' embedded)?
-          | 'switch' '(' expression ')' '{' section+ '}'
+          | 'switch' '(' expression ')' '{' (section+ rest? | rest) '}'
           | loop
           | 'break' name? ';'
           | 'continue' name? ';'
           | 'return' expression? ';'
           | throw ';' ;
-section   : ('case' pattern | 'default') ':' statement+ ;
+section   : 'case' pattern ':' statement+ ;
+rest      : 'default' ':' statement+ ;
 loop      : 'while' '(' expression ')' embedded
           | 'for' '(' ('var' | type) name '=' expression ';' expression ';' step ')' embedded
           | 'foreach' '(' 'var' (name | '(' designation (',' designation)+ ')') 'in' expression ')' embedded ;
 assignment_operator : '=' | '+=' | '-=' | '*=' | '/=' | '%=' | '&=' | '|=' | '^=' | '<<=' | '>>=' | '>>>=' ;
 step      : place assignment_operator expression | place ('++' | '--') | call ;
-place     : name | expression '.' name | expression '[' expression (',' expression)? ']' ;
+place     : name | primary '.' name | primary '[' expression (',' expression)? ']' ;
 designation : name | '_' ;
 throw     : 'throw' 'new' 'Exception' '(' expression ')' ;
 ```
@@ -178,7 +179,7 @@ or         : xor ('|' xor)* ;
 xor        : and ('^' and)* ;
 and        : equality ('&' equality)* ;
 equality   : relational (('==' | '!=') relational)* ;
-relational : shift (('<' | '>' | '<=' | '>=') shift | 'is' question | 'is' 'not' single)* ;
+relational : shift (('<' | '>' | '<=' | '>=') shift | 'is' (cases | single) | 'is' 'not' single)? ;
 shift      : additive (('<<' | '>>' | '>>>') additive)* ;
 additive   : multiplicative (('+' | '-') multiplicative)* ;
 multiplicative : choice (('*' | '/' | '%') choice)* ;
@@ -204,7 +205,7 @@ setting    : name '=' expression ;
 arm        : pattern '=>' outcome ;
 outcome    : expression | throw ;
 literal    : integer | real | character | string | raw_string | 'true' | 'false' | 'null' ;
-interpolated_string : '$"' (text | '{' expression (':' format)? '}')* '"' ;
+interpolated_string : '$"' (text | '{' coalesce (':' format)? '}')* '"' ;
 format     : ('F' | 'D' | 'X') digit digit? ;
 ```
 
@@ -240,19 +241,15 @@ format     : ('F' | 'D' | 'X') digit digit? ;
 ### 2.6 パターン
 
 ```antlr
-question : single | named_type ('or' named_type)+ ;
+cases    : named_type ('or' named_type)+ ;
 single   : named_type name? | '{' '}' name ;
-pattern  : alternative ('or' alternative)* ;
-alternative
-         : question
-         | value_pattern
-         | '_'
-         | 'var' name
-         | '(' pattern (',' pattern)+ ')' ;
-value_pattern : '-'? integer | character | string | raw_string | 'true' | 'false' | 'null' | name | name '.' name ;
+pattern  : tests | named_type name | '{' '}' name | 'var' name | '(' pattern (',' pattern)+ ')' ;
+tests    : test ('or' test)* ;
+test     : named_type | value_pattern | '_' | '(' tests (',' tests)+ ')' ;
+value_pattern : '-'? integer | character | string | raw_string | 'true' | 'false' | 'null' | name '.' name ;
 ```
 
-`question` は `is` の後ろにも `switch` の中にも書ける。残りは `switch` の中だけに書ける。名前を受けるパターン (`Hit h`、`{ } x`、`var n`) は `or` で並べられない。
+`is` の後ろには `cases` か `single` を、`switch` の中には `pattern` を書く。名前を受けるパターン (`Hit h`、`{ } x`、`var n`) は `or` で並べられない。
 
 `is not` の後ろに書くのは 1 つだけである。`x is not A or B` は error で、`x is not A && x is not B` と書く。C# はこれを「`A` でないか、または `B`」と読む。
 
@@ -276,11 +273,18 @@ integer    : digits 'L'? | '0x' hex_digits 'L'? ;
 real       : digits '.' digits exponent? 'f'? | digits exponent 'f'? | digits 'f' ;
 exponent   : 'e' '-'? digits ;
 digits     : digit ('_'* digit)* ;
+digit      : '0'..'9' ;
 hex_digits : hex_digit ('_'* hex_digit)* ;
-character  : '\'' (escape | any_but_quote) '\'' ;
-string     : '"' (escape | any_but_double_quote)* '"' ;
+hex_digit  : digit | 'a'..'f' | 'A'..'F' ;
+character  : '\'' (escape | ~('\'' | '\\' | '\r' | '\n')) '\'' ;
+string     : '"' (escape | ~('"' | '\\' | '\r' | '\n'))* '"' ;
+text       : (escape | '{{' | '}}' | ~('"' | '\\' | '{' | '}' | '\r' | '\n'))+ ;
 escape     : '\\' ('\\' | '"' | '\'' | '0' | 'n' | 'r' | 't') | '\\u' hex_digit{4} | '\\U' hex_digit{8} ;
-raw_string : '"""' any '"""' ;
+raw_string : '"""' ~('"' | '\r' | '\n') raw_part* '"""'
+           | '"""' blank* line_end (blank* raw_part* ('"' '"'?)? line_end)+ blank* '"""' ;
+raw_part   : ('"' '"'?)? ~('"' | '\r' | '\n') ;
+line_end   : '\n' | '\r\n' ;
+blank      : ' ' | '\t' ;
 ```
 
 | 字句 | 規格 | SyntaxKind |
@@ -298,7 +302,7 @@ raw_string : '"""' any '"""' ;
 - 行の終わりのほかの CR、タブのほかの制御文字、U+0085、U+2028、U+2029 は、注釈と文字列の中にも書けない。C# はこれらの多くを行の終わりとして読む。
 - 注釈は `//` と `/* */` (6.3.3)。`///` も注釈である。ライブラリの宣言の `///` からは文書を作る。
 - `#` で始まる行はない (6.5)。
-- 名前は英字、数字、`_` で 255 文字まで書き、数字で始めない (6.4.3)。.NET は 1023 byte より長い名前を持てず、C# は書いた名前から、それより長い名前を作る。`__` を含む名前は、C# のコンパイラのために取ってあるので使えない。`@` の付いた名前、英字以外の文字はない。
+- 名前は英字、数字、`_` で 255 文字まで書き、数字で始めない (6.4.3)。大文字と小文字は別の文字である。.NET は 1023 byte より長い名前を持てず、C# は書いた名前から、それより長い名前を作る。`__` を含む名前は、C# のコンパイラのために取ってあるので使えない。`@` の付いた名前、英字以外の文字はない。
 - 名前に使えないのは、C# の keyword (6.4.4) と、`and` `or` `not` `when` `with` `where` `var` `record` `union` `required` `partial` `yield` `await` `async` `dynamic` `nameof` `extension` `scoped` `global` である。C# はこれらの多くを場所によっては名前として読む。`_` は名前ではない。
 - 型と型引数の名前は、小文字の英字だけでは書けない。C# はそういう名前を、将来の keyword のために取っておく。言語が名前で知っている `Exception` `Enum` `Func` も使えない。
 - 名前 `from` のすぐ後ろに `with` は書けない。C# は query と読む。別の名前にする。
@@ -306,7 +310,9 @@ raw_string : '"""' any '"""' ;
 - 小数は `1.5` `1e9` `1.5e-3` が `double`、`f` を付けた `1.5f` `2f` が `float` である。表せる範囲より大きければ error、0 に近すぎれば 0 になる。
 - 文字は `'a'`。UTF-16 の 1 単位に入る文字だけを書ける (`'👍'` は error)。型は 5.7 に書く。
 - 文字列は `"…"` と `"""…"""`。`"…"` は 1 行で書く。エスケープは `\\` `\"` `\'` `\0` `\n` `\r` `\t` `\uXXXX` `\UXXXXXXXX` である。`\uD83D` のような、文字ではない番号は error である。`"👍"` か `"\U0001F44D"` と書く。
-- `"""` の間は、エスケープなしでそのまま読む。1 行で書くか、開く `"""` と閉じる `"""` をそれぞれの行に置いて間の行を書く。間の行からは、C# と同じく、閉じる `"""` の前の空白を取る。最後の行の終わりは入らない。行の終わりは、ファイルにあるまま (LF か CR LF) 入る。間に `"""` を含むものは書けない。
+- `"""` の間は、エスケープなしでそのまま読む。開くのも閉じるのも、ちょうど 3 つの `"` である。間に `"""` を含むものは書けない。
+  - 1 行で書くときは、間に 1 文字以上を書く。`"` で始めることも、`"` で終えることもできない。
+  - 何行かに分けるときは、開く `"""` の後ろと、閉じる `"""` の前には何も書かず、間に 1 行以上を書く。間の行は、閉じる `"""` の前と同じ空白で始め、その空白は C# と同じく取られる。同じ空白で始まらない行は error である。空白だけの行は、途中で終わってもよい。最後の行の終わりは入らない。ほかの行の終わりは、ファイルにあるまま (LF か CR LF) 入る。
 - `$"…"` は 1 行で書く。`{` と `}` の文字は `{{` と `}}` と書く。`{ }` の中に `? :` を書くときは `( )` で囲む。形式は `:` のすぐ後ろに、空白なしで `}` まで書く。
 
 keyword と記号は次のものだけを使う。
@@ -651,7 +657,7 @@ keyword と記号は次のものだけを使う。
 - `switch` にかけられるのは、`byte` `int` `long`、`bool`、`string`、`enum`、`union`、それらの `T?`、それらを部品にしたタプルである。その場で並べるときは `switch ((a, b))`、`(a, b) switch { … }` と書く。かけた式は、始めに 1 度だけ計算する。
 - パターンの値は、かけたものの型に自動で変わる (10 章) 定数である。名前は 4.2 の順に探し、`const` かケースの型に決まる。
 - 行は上から順に試す。`or` の片方でも合えば合う。
-- `switch` は、式でも文でも、全部の場合を書く (11.4)。足りなければ error である。残りをまとめるには、式では `_ =>`、文では最後の節に `default:` を書く。全部の場合を書ける型は、`bool`、`enum`、`union` と、それらの `T?` (`null` も書く) と、それらを並べたものである。
+- `switch` は、式でも文でも、全部の場合を書く (11.4)。足りなければ error である。残りをまとめるには、式では `_ =>`、文では最後の節に `default:` を書く。文で `case _:` とは書かない。全部の場合を書ける型は、`bool`、`enum`、`union` と、それらの `T?` (`null` も書く) と、それらを並べたものである。
 - 前の行が全部受けていて、届かない行は error である (11.3)。全部の名前を書いた後の `_` も、`or` で並べたものの 1 つだけが届かないときも同じである。名前を足したとき、直す場所が error で分かる。
 - `switch` 文の節は、終わりまで進んではならない。`break;` `return` `throw` `continue` か、終わらないループで終わる。
 - 条件で分けるときは、`if` と `? :` を書く。`< 3` や `and`、`when` はない。
@@ -766,21 +772,34 @@ class Game : IGame
 2 章の文法は、ライブラリのファイルでは次の所が変わる。
 
 ```antlr
-file           : namespace? using* type_declaration* ;
-type_front     : initial? 'internal'? 'static'? 'partial'? ;
-member_front   : initial? ('public' | 'internal')? 'static'? ;
-partial_method : initial? ('public' | 'internal') 'static'? 'partial' signature_head constraint* ';' ;
-initial        : '[' 'Initial' ']' ;
-constraint     : 'where' name ':' ('struct' | 'class') ;
-enum_member    : name ('=' '-'? integer)? ;
+file         : namespace? using* type_declaration* ;
+class        : initial? 'internal'? 'partial'? 'class' name type_parameters? (':' named_type (',' named_type)*)? constraint* '{' (field | method | partial_method)* '}' ;
+static_class : initial? 'internal'? 'static' 'partial'? 'class' name '{' (field | method | extension | partial_method | partial_extension)* '}' ;
+value        : initial? 'internal'? 'partial'? 'record' 'struct' name type_parameters? '(' parameters? ')' constraint* (';' | '{' (constant | method | operator | partial_method)* '}') ;
+union        : 'internal'? 'partial'? 'union' name type_parameters? '(' type (',' type)+ ')' constraint* (';' | '{' (constant | method | partial_method)* '}') ;
+enum         : 'internal'? 'enum' name '{' enum_member (',' enum_member)* ','? '}' ;
+interface    : 'internal'? 'interface' name type_parameters? constraint* '{' signature* '}' ;
+enum_member  : name ('=' '-'? integer)? ;
+constraint   : 'where' name ':' ('struct' | 'class') ;
+initial      : '[' 'Initial' ']' ;
+
+field     : access? 'static'? type name '=' initial_value ';'
+          | access 'required' type name ';'
+          | constant ;
+constant  : access? 'const' type name '=' expression ';'
+          | access? 'static' 'readonly' type name '=' initial_value ';' ;
+method    : initial? access? 'static'? method_head constraint* body ;
+extension : initial? access? 'static' extension_head constraint* body ;
+operator  : initial? 'public' 'static' operator_head body ;
+partial_method    : initial? access 'static'? 'partial' method_head constraint* ';' ;
+partial_extension : initial? access 'static' 'partial' extension_head constraint* ';' ;
+access    : 'public' | 'internal' ;
 ```
 
 - `using` は `namespace` の後ろに書く。C# は、そこに書いた `using` の名前空間を、名前空間の外より先に探す。TinyC# は、自分の名前空間、`using` した名前空間の順に探し、名前空間の外は見ない。`TinySystem` も、使うなら `using` に書く。
 - `namespace` のないライブラリのファイルは、ゲームのファイルと同じに名前を探す。1 つのゲームが、自分だけの C の関数を宣言するときの形である。
-- `type_front` は型の前に書く。`static` は `class` だけ、`initial` は `class` と `record struct` だけ、`partial` は `class` と `record struct` と `union` だけに付く。
-- `member_front` はメンバーの前に書く。`initial` が付くのはメソッドと演算子だけである。
-- `partial_method` は `partial` の型の中に書く。`public` も `internal` もない、中身のないメソッドは、C# が黙って消すので書けない。
-- `constraint` は、型とメソッドの `{` `;` `=>` の前に書く。
+- `partial_method` と `partial_extension` は `partial` の型の中に書く。`public` も `internal` もない、中身のないメソッドは、C# が黙って消すので書けない。
+- `where` に書くのは、その宣言の型引数の名前である。1 つの型引数に `where` は 1 つまで書ける。
 
 言語が名前で知っている型と、その特別な書き方は次のとおりである。
 
