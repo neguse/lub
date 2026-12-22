@@ -9,21 +9,21 @@ union Layout(Strip, Even, MainStack, Stack, Full);
 
 static class Layouts
 {
-    public static void Arrange(this Layout layout, Screen screen)
+    public static void Arrange(this Layout layout, Screen screen, Window? held)
     {
         switch (layout)
         {
             case Strip strip:
-                strip.Arrange(screen);
+                strip.Arrange(screen, held);
                 break;
             case Even even:
-                even.Arrange(screen);
+                even.Arrange(screen, held);
                 break;
             case MainStack main:
-                main.Arrange(screen);
+                main.Arrange(screen, held);
                 break;
             case Stack stack:
-                stack.Arrange(screen);
+                stack.Arrange(screen, held);
                 break;
             case Full full:
                 full.Arrange(screen);
@@ -131,16 +131,16 @@ static class LayoutMessage
 
 // A single horizontal row. Windows keep their own size (Window.UnscaledSize and Scale) and are laid out from the left with Gap between them.
 // The center of the Screen.Origin window (the first window if none) is placed at the center of the screen.
-// The held window (Screen.Held) is not moved, and when it crosses the center of a neighboring window they swap places in the order
+// The window that is grabbed (held) is not moved, and when it crosses the center of a neighboring window they swap places in the order
 class Strip
 {
     // Gap between windows (meters)
     public const float Gap = 0.06f;
 
-    public void Arrange(Screen screen)
+    public void Arrange(Screen screen, Window? held)
     {
         var windows = screen.Windows;
-        if (screen.Held is { } held && held.Position is { } position && windows.IndexOrNull(window => window == held) is { } at)
+        if (held is { } moving && moving.Position is { } position && windows.IndexOrNull(window => window == moving) is { } at)
         {
             if (at + 1 < windows.Count && windows[at + 1].Position is { } next && position.X > next.X)
                 Swap(windows, at, at + 1);
@@ -166,7 +166,7 @@ class Strip
             var half = size.X * 0.5f;
             var center = i == 0 ? 0 : right + half;
             right = center + half + Gap;
-            if (window == screen.Held)
+            if (window == held)
                 continue;
             window.Place(center - origin, 0);
             window.Size = size;
@@ -182,27 +182,27 @@ class Strip
 }
 
 // Shared by rules that split the screen into cells: assigns cell centers and sizes to windows in order.
-// The held window (Screen.Held) is not moved, and when its center enters another cell it swaps places in the order with that cell's window
+// The window that is grabbed (held) is not moved, and when its center enters another cell it swaps places in the order with that cell's window
 static class Tiles
 {
-    public static void Assign(Screen screen, List<Vec2> centers, List<Vec2> sizes)
+    public static void Assign(Screen screen, Window? held, List<Vec2> centers, List<Vec2> sizes)
     {
         var windows = screen.Windows;
-        if (screen.Held is { } held && held.Position is { } p && windows.IndexOrNull(window => window == held) is { } at)
+        if (held is { } moving && moving.Position is { } p && windows.IndexOrNull(window => window == moving) is { } at)
         {
             for (var i = 0; i < windows.Count; i++)
             {
                 if (i == at || Math.Abs(p.X - centers[i].X) > sizes[i].X * 0.5f || Math.Abs(p.Y - centers[i].Y) > sizes[i].Y * 0.5f)
                     continue;
                 windows[at] = windows[i];
-                windows[i] = held;
+                windows[i] = moving;
                 break;
             }
         }
         for (var i = 0; i < windows.Count; i++)
         {
             windows[i].Size = sizes[i];
-            if (windows[i] != screen.Held || windows[i].Position == null)
+            if (windows[i] != held || windows[i].Position == null)
                 windows[i].Place(centers[i].X, centers[i].Y);
         }
     }
@@ -213,7 +213,7 @@ class Even
 {
     public bool Rows = false;
 
-    public void Arrange(Screen screen)
+    public void Arrange(Screen screen, Window? held)
     {
         var n = screen.Windows.Count;
         var w = screen.Size.X;
@@ -225,7 +225,7 @@ class Even
             centers.Add(Rows ? new Vec2(0, h * 0.5f - h * (i + 0.5f) / n) : new Vec2(-w * 0.5f + w * (i + 0.5f) / n, 0));
             sizes.Add(Rows ? new Vec2(w, h / n) : new Vec2(w / n, h));
         }
-        Tiles.Assign(screen, centers, sizes);
+        Tiles.Assign(screen, held, centers, sizes);
     }
 }
 
@@ -276,7 +276,7 @@ class MainStack
         return shares;
     }
 
-    public void Arrange(Screen screen)
+    public void Arrange(Screen screen, Window? held)
     {
         var n = screen.Windows.Count;
         var w = screen.Size.X;
@@ -303,7 +303,7 @@ class MainStack
             sizes.Add(new Vec2(w * widths[mains], h * share));
             top -= h * share;
         }
-        Tiles.Assign(screen, centers, sizes);
+        Tiles.Assign(screen, held, centers, sizes);
     }
 
     // The right edge can be dragged on windows with a column to their right. The bottom edge can be dragged on windows with a window stacked below them
@@ -364,7 +364,7 @@ class Stack
     // Gap between the edge and windows, and between windows
     public float Margin = 0.03f;
 
-    public void Arrange(Screen screen)
+    public void Arrange(Screen screen, Window? held)
     {
         var edge = screen.Size.Y * 0.5f - Margin;
         foreach (var window in screen.Windows)
@@ -376,12 +376,12 @@ class Stack
     }
 }
 
-// Shows only the focused window (the first if none), filling the screen. Other windows are not shown
+// Shows only the first window, filling the screen. Other windows are not shown
 class Full
 {
     public void Arrange(Screen screen)
     {
-        var shown = screen.Focus ?? screen.Windows.FirstOrNull(window => true);
+        var shown = screen.Windows.FirstOrNull(window => true);
         foreach (var window in screen.Windows)
         {
             if (window != shown)

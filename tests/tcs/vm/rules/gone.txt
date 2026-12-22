@@ -405,3 +405,38 @@ static class Game
 9 idle run
 6 False True run
 6 idle 2 True True 0
+==== a case that is gone at the end of a chain that goes deeper than the stack of C
+record struct Leaf();
+union Mark(int, Leaf, bool);
+class Link { public Mark Mark = 0; public Link? Next = null; }
+static class Game
+{
+    static Link? first = null;
+    static void Main()
+    {
+        first = new Link { Mark = new Leaf() };
+        for (var i = 0; i < 200000; i++) first = new Link { Mark = i, Next = first };
+    }
+}
+----
+union Mark(int, bool);
+class Link { public Mark Mark = 0; public Link? Next = null; }
+static class Game
+{
+    static Link? first = null;
+    static void Main()
+    {
+        var count = 0;
+        var at = first;
+        while (at is { } link)
+        {
+            count++;
+            at = link.Next;
+        }
+        Console.WriteLine($"{count}");
+    }
+}
+----
+Cave.Game.first.….Next.Next.Next.Next.Next.Next.Next.Next.Next.Next.Next.Next.Next.Next.Next.Mark: Cave.Leaf is no Cave.Mark any more, so it has its initial value again
+----
+200001

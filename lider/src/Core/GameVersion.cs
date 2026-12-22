@@ -202,7 +202,7 @@ class Change
     // A reload was applied, or it started over
     public bool Reloaded = false;
     public bool Restarted = false;
-    // What the reload could not keep (AppStatus.ReloadNotes)
+    // What the reload could not keep
     public List<ReloadNote> Notes = [];
     // The errors of the last build when they are others than before (null if they are not; empty when it passed)
     public List<BuildError>? Errors = null;

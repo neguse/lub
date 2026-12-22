@@ -24,6 +24,8 @@ class Sample
     public required double Emit; // and the plan
     public required double Pack;
     public double Collect = 0; // what the heap needs behind the call
+    public required int Read; // how much of the source Bind has read
+    public required int Written; // and how much of the program it has written
     public required int Functions; // how many of them went through Emit
 }
 
@@ -92,6 +94,7 @@ static class Measurement
         var start = Clock.Now();
         session.Read(changed, gone);
         var parsed = Clock.Now();
+        var before = Made();
         var bound = session.Bind();
         var known = Clock.Now();
         var emitted = known;
@@ -106,8 +109,12 @@ static class Measurement
                 break;
             case Refused refused: break;
         }
-        return new Sample { Kind = kind, Parse = parsed - start, Bind = known - parsed, Emit = emitted - known, Pack = Clock.Now() - emitted, Functions = functions };
+        return new Sample { Kind = kind, Parse = parsed - start, Bind = known - parsed, Emit = emitted - known, Pack = Clock.Now() - emitted, Read = Made().Read - before.Read, Written = Made().Written - before.Written, Functions = functions };
     }
+
+    // How much Bind has made since it began.
+    static (int Read, int Written) Made() =>
+        session.Binder.Kept is { } steps ? (steps.Declared.Backlog.ReadCount, steps.Declared.Backlog.WrittenCount) : (0, 0);
 
     // For each kind the least, the median and the most of every step.
     static void Report()
@@ -115,12 +122,11 @@ static class Measurement
         List<string> kinds = [];
         foreach (var sample in samples)
             if (!kinds.Contains(sample.Kind)) kinds.Add(sample.Kind);
-        Console.WriteLine($"{Left("milliseconds: least median most", 34)} saves {Left("parse", 22)} {Left("bind", 22)} {Left("emit and plan", 22)} {Left("pack", 22)} {Left("collect", 22)} functions");
+        Console.WriteLine($"{Left("milliseconds: least median most", 34)} saves {Left("parse", 22)} {Left("bind", 22)} {Left("emit and plan", 22)} {Left("pack", 22)} {Left("collect", 22)} {Left("read", 16)} {Left("written", 16)} functions");
         foreach (var kind in kinds)
         {
             var own = samples.Where(sample => sample.Kind == kind);
-            var functions = own.Select(sample => sample.Functions).OrderBy(count => count);
-            Console.WriteLine($"{Left(kind, 34)} {Right($"{own.Count}", 5)} {Three(own.Select(sample => sample.Parse))} {Three(own.Select(sample => sample.Bind))} {Three(own.Select(sample => sample.Emit))} {Three(own.Select(sample => sample.Pack))} {Three(own.Select(sample => sample.Collect))} {functions[0]} {functions[functions.Count / 2]} {functions[functions.Count - 1]}");
+            Console.WriteLine($"{Left(kind, 34)} {Right($"{own.Count}", 5)} {Three(own.Select(sample => sample.Parse))} {Three(own.Select(sample => sample.Bind))} {Three(own.Select(sample => sample.Emit))} {Three(own.Select(sample => sample.Pack))} {Three(own.Select(sample => sample.Collect))} {Counts(own.Select(sample => sample.Read))} {Counts(own.Select(sample => sample.Written))} {Counts(own.Select(sample => sample.Functions))}");
         }
         Console.WriteLine($"in use at the end: {Clock.Memory()} KiB");
     }
@@ -129,6 +135,12 @@ static class Measurement
     {
         var sorted = times.OrderBy(time => time);
         return $"{Right($"{sorted[0]:F2}", 6)} {Right($"{sorted[sorted.Count / 2]:F2}", 7)} {Right($"{sorted[sorted.Count - 1]:F2}", 7)}";
+    }
+
+    static string Counts(List<int> counts)
+    {
+        var sorted = counts.OrderBy(count => count);
+        return $"{Right($"{sorted[0]}", 4)} {Right($"{sorted[sorted.Count / 2]}", 5)} {Right($"{sorted[sorted.Count - 1]}", 5)}";
     }
 
     static string Left(string text, int width) => $"{text}{Spaces(width - text.ByteCount())}";

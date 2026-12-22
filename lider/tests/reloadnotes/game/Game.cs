@@ -8,7 +8,6 @@ class Game : IGame
 
     public void Init()
     {
-        Target.Cheer();
     }
 
     public void Frame(float dt)

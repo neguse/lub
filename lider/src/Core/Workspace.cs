@@ -319,7 +319,7 @@ class Workspace
 
     // Fields whose initial value changed with the last reload ("Type.Field"): the running objects keep the value they had
     public List<string> InitChanged = [];
-    // What the last reload could not keep
+    // Values that did not go through the last reload
     public List<ReloadNote> ReloadNotes = [];
 
     // Errors of the build of the last saved version. The paths are those of the list.
@@ -501,10 +501,7 @@ class Workspace
     public void Arrange(Window? held)
     {
         foreach (var screen in Screens)
-        {
-            screen.Held = screen.Windows.FirstOrNull(window => window == held);
-            screen.Arrange();
-        }
+            screen.Arrange(held);
     }
 
     // Code windows on screen (in arrangement order)

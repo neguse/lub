@@ -698,8 +698,6 @@ class Lider : IGame
         if (GrabbableAt(w, ray) is not { } window || window.Position == null || Stage.Eye.Meet(Stage.ScreenFor(window), ray) is not { } at)
             return;
         Stage.Grab.Start(window, at.X, at.Y);
-        // From the next layout on, the arrangement rule does not move this window
-        Stage.ScreenFor(window).Held = window;
     }
 
     // The window that a grab at ray takes: that of a title, the inspector, or a panel
@@ -934,18 +932,18 @@ class Lider : IGame
     // ---- The commands
 
     // The commands of lider with the arrangements and the states that have a name now
-    List<Command> commands = [];
+    List<Command> OwnCommands() => LiderCommands.All(Arrangements.All.Select(arrangement => arrangement.Name), States.Names);
 
+    // Tells the search the commands it lists. Called whenever a name was added
     void ListCommands()
     {
-        commands = LiderCommands.All(Arrangements.All.Select(arrangement => arrangement.Name), States.Names);
-        Search.Commands = commands.Select(command => LiderCommands.InfoOf(command));
+        Search.Commands = OwnCommands().Select(command => LiderCommands.InfoOf(command));
     }
 
     // The command of a name (null if there is none)
     Command? FindCommand(string name)
     {
-        if (commands.FirstOrNull(command => LiderCommands.InfoOf(command).Name == name) is { } own)
+        if (OwnCommands().FirstOrNull(command => LiderCommands.InfoOf(command).Name == name) is { } own)
             return own;
         if (EditorCommands.Find(name) is { } edit)
             return edit;

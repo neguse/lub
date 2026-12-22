@@ -1,4 +1,4 @@
-// Feeds keys and characters into the editor core and checks the text, cursor, undo, saving, and drawn commands (the same operations as the former TestLiteXl).
+// Feeds keys and characters into the editor core and checks the text, cursor, undo, saving, and drawn commands.
 //   - Ctrl+Home, followed by typed ASCII and Japanese, goes into the text even when queued in the same frame
 //   - Moves with up/down/left/right and End, and does not stop in the middle of a Japanese character
 //   - Typed characters replace the range selected with Shift+End

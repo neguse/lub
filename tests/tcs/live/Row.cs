@@ -44,7 +44,7 @@ sealed class Life
     }
 
     // Why the Binder does not say what a new one says, or null.
-    public string? Next(Doc[] files, Bound fresh, bool isKept)
+    public string? Next(Doc[] files, Bound fresh)
     {
         Bound own;
         if (Kept.Forgotten(binder, last) is { } gone) return gone;
@@ -66,7 +66,7 @@ sealed class Life
             case (Il.Program, Refused b): return $"it takes what a new one refuses\n    {Show(files, b)}";
             case (Il.Program a, Il.Program b):
                 Right++;
-                var why = Same.Difference(a, b) ?? Unsound(a) ?? (isKept ? Changed(a) ?? Renumbered(a) : null);
+                var why = Same.Difference(a, b) ?? Unsound(a) ?? Changed(a) ?? Renumbered(a);
                 last = a;
                 return why;
         }
@@ -190,23 +190,23 @@ sealed class Row
     public required List<Doc[]> States;
 
     // The first state in which something is wrong and what it is, or null.
-    public (int At, string Why)? Fails(bool isKept)
+    public (int At, string Why)? Fails()
     {
         var life = new Life();
         for (var i = 0; i < States.Count; i++)
             if (life.Fresh(States[i]) is not { } fresh) return null;
-            else if (life.Next(States[i], fresh, isKept) is { } why) return (i, why);
+            else if (life.Next(States[i], fresh) is { } why) return (i, why);
         return null;
     }
 
     // A short row of small programs in which something is still wrong.
-    public Row Shorter(bool isKept, TimeSpan time)
+    public Row Shorter(TimeSpan time)
     {
         var end = DateTime.UtcNow + time;
         var best = this;
         bool isBetter(Row row)
         {
-            if (DateTime.UtcNow > end || row.Fails(isKept) is not var (at, _)) return false;
+            if (DateTime.UtcNow > end || row.Fails() is not var (at, _)) return false;
             best = new Row { States = row.States[..(at + 1)] };
             return true;
         }

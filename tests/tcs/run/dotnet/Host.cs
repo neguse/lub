@@ -3,6 +3,7 @@ static class Host
 {
     static int Main(string[] arguments)
     {
+        System.Console.OutputEncoding = new System.Text.UTF8Encoding(false);
         var run = MainOf(arguments[0]) ?? GameOf(arguments[0]);
         var end = 0;
         for (var times = arguments.Length > 1 ? int.Parse(arguments[1]) : 1; times > 0; times--)
@@ -44,7 +45,7 @@ static class Host
     static string PlaceOf(System.Exception stop)
     {
         foreach (var frame in new System.Diagnostics.StackTrace(stop, true).GetFrames())
-            if (frame.GetFileName() is { } file && !file.Contains("/dotnet/")) return $"{System.IO.Path.GetFileName(file)}:{frame.GetFileLineNumber()}";
+            if (frame.GetFileName() is { } file && System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(file)) != "dotnet") return $"{System.IO.Path.GetFileName(file)}:{frame.GetFileLineNumber()}";
         return "nowhere";
     }
 }

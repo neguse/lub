@@ -52,7 +52,6 @@ class TraceLog
     public int Frame = 0;
     // Record per file (the path in the trace key)
     Dictionary<string, TracedFile> files = [];
-    List<string> names = [];
     // Keys already read (the same key arrives every frame, so it is read only the first time)
     Dictionary<string, TraceSite> sites = [];
     // Sites of values already read (the value of an unreadable site belongs to no file)
@@ -64,8 +63,8 @@ class TraceLog
     // Keeps the file and the last frame it was passed (for the mark of the running file)
     public void ForgetLines()
     {
-        foreach (var name in names)
-            files[name].Lines = [];
+        foreach (var (_, file) in files.Pairs())
+            file.Lines = [];
     }
 
     // Takes what the game did in a frame: the lines it passed and the values it assigned.
@@ -142,7 +141,6 @@ class TraceLog
         if (!files.ContainsKey(name))
         {
             files[name] = new TracedFile { };
-            names.Add(name);
             // When a new file arrives, retries the lookups that were not found
             alias = [];
         }
@@ -154,7 +152,7 @@ class TraceLog
 
     TracedFile? Find(string path)
     {
-        var name = alias.GetOrNull(path) ?? Match(path, names) ?? "";
+        var name = alias.GetOrNull(path) ?? Match(path, files.Pairs().Select(file => file.Key)) ?? "";
         alias[path] = name;
         return files.GetOrNull(name);
     }
