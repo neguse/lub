@@ -37,6 +37,7 @@ class Lider : IGame
     public Edges Edges = new Edges { };
     public CodePanels Panels = new CodePanels { };
     public Titles Titles = new Titles { };
+    public Picks Picks = new Picks { };
     public Effects Effects = new Effects { };
     public RecordingLog Log = new RecordingLog { };
     public Fonts Fonts = new Fonts { };
@@ -53,17 +54,6 @@ class Lider : IGame
     bool leftGrip = false;
     float stepWait = 0;
     CylinderPoint? pointer = null;
-    // While pointing at a game object and waiting for the Gfx.Pick result
-    bool pickPending = false;
-    float pickX = 0;
-    float pickY = 0;
-    // Whether the inspected object is only pointed at rather than clicked
-    bool hoverPick = false;
-    float hoverX = 0;
-    float hoverY = 0;
-    float hoverStill = 0;
-    // Code that drew the pointed game object (innermost first)
-    public List<string> What = [];
     // On-screen keyboard (toggled with the command keyboard:toggle and the left hand's Y). Its content is the Osk window, first shown on the screen low in front (desk)
     public Osk Keyboard = new Osk { };
     OskView oskView = new OskView { };
@@ -708,26 +698,23 @@ class Lider : IGame
             w.TakeFromSpace();
             return;
         }
-        pickX = x;
-        pickY = y;
-        Click(w, Stage.Eye.Pointed(x, y), true);
+        // What was drawn there in the paused game is looked up when nothing of lider is in front
+        if (!Click(w, Stage.Eye.Pointed(x, y)) && Game.Paused())
+            Picks.Ask(Stage, Game, Pictures, x, y, false);
     }
 
     // Finds the code that drew the game object behind, even if a code board is in front (middle button). Works only while the game is paused
     public void PickAt(float x, float y)
     {
-        if (!Game.Paused())
-            return;
-        pickX = x;
-        pickY = y;
-        RequestPick(Stage.Eye.Pointed(x, y));
+        if (Game.Paused())
+            Picks.Ask(Stage, Game, Pictures, x, y, false);
     }
 
-    // At the pointed place, does one of the following: a title mark runs its action (close, move to Space); a tab shows that tab; a title moves focus to that window; a panel moves focus to it and moves the cursor; otherwise finds the code that drew the game object (Gfx.Pick)
-    public void Click(Workspace w, Ray ray, bool pickGame)
+    // At the pointed place, does one of the following: a title mark runs its action (close, move to Space); a tab shows that tab; a title moves focus to that window; a panel moves focus to it and moves the cursor. false if nothing of lider is there
+    public bool Click(Workspace w, Ray ray)
     {
         if (PressOsk(w, ray))
-            return;
+            return true;
         if (Inspector.At(Stage, ray) is { } uv)
         {
             // Focus moves to the pressed window (if a line that jumps to code is pressed, focus moves to the opened Code)
@@ -736,7 +723,7 @@ class Lider : IGame
                 Inspector.PressLoad(w, Costs, Search, uv);
             else if (Inspector.PressTree(w, Game, Fields, Search, uv) is { } row)
                 EditValue(w, row.Key, row.Text);
-            return;
+            return true;
         }
         if (Edges.At(Stage, ray) is { } edge)
         {
@@ -744,7 +731,7 @@ class Lider : IGame
             if (edge.Window.Content is Code && Stage.ScreenFor(edge.Window).Layout is Strip)
                 w.FocusTo(edge.Window);
             Edges.Grab(edge);
-            return;
+            return true;
         }
         if (Stage.TitleAt(ray) is { } head)
         {
@@ -758,7 +745,7 @@ class Lider : IGame
                 ShowTab(head.Window, title.TabAt(head.Uv.X));
             else
                 w.FocusTo(head.Window);
-            return;
+            return true;
         }
         if (Stage.CodeAt(ray) is { } hit)
         {
@@ -775,10 +762,9 @@ class Lider : IGame
                 EditValue(w, value.Path, value.Text);
             else
                 Panels.Press(w, hit, name => RunByKey(name, false));
-            return;
+            return true;
         }
-        if (pickGame && Game.Paused())
-            RequestPick(ray);
+        return false;
     }
 
     // Shows hints for operations on what the ray points at, in a fixed place at the bottom right (call outside the pass to the screen).
@@ -807,7 +793,7 @@ class Lider : IGame
             SideBySide = Panels.Beside,
             Paused = Game.Paused(),
             Errors = w.NextError() != null,
-            What = What,
+            What = Picks.What,
             Juice = Effects.Juice,
         };
         var onBoard = Inspector.At(Stage, ray);
@@ -926,110 +912,8 @@ class Lider : IGame
         Titles.PointAway();
         Edges.Point(null);
         pointer = null;
-        What = [];
+        Picks.What = [];
     }
-
-    void RequestPick(Ray ray)
-    {
-        pickPending = true;
-        hoverPick = false;
-        // Inspect only when pointing at the game image of the version lider is looking at (in XR the game is not drawn in space, so it cannot be pointed at)
-        if (Stage.Eye.InXr)
-            return;
-        Pictures.Point(Stage, Game, pickX, pickY);
-        if (Pictures.Pointed is { } on && on == GameWindows.Of(Stage, Game.Watched()))
-            Game.Watched().Pick(Pictures.Uv);
-    }
-
-    // When the Gfx.Pick result arrives: for a click, opens the first file in the caller chain that is in the list, at that line; when only pointing, puts it in What
-    void TakePick(Workspace w)
-    {
-        if (!pickPending)
-            return;
-        if (Game.Watched().PickResult() is not { } hit)
-            return;
-        pickPending = false;
-        if (hoverPick)
-        {
-            What = hit.Draw < 0 ? [] : WhatOf(w, hit.Callers);
-            return;
-        }
-        if (hit.Draw < 0)
-            return;
-        foreach (var caller in hit.Callers)
-        {
-            if (PlaceOf(w, caller.Site) is not { } place)
-                continue;
-            w.Remember(w.Here());
-            w.FocusCode();
-            w.FocusOn(place.Path);
-            if (w.Focus() is { } doc)
-                doc.MoveTo(place.Line, 0);
-            // Narrow to the instance that drew it (the this of the stack level of the opened line)
-            if (caller.Self != "")
-                Inspector.ScopeToInstance(Game, Fields, caller.Self);
-            return;
-        }
-    }
-
-    // The place of a site ("path:line") in a file of the list (null if it is in none)
-    static Place? PlaceOf(Workspace w, string site)
-    {
-        var colon = TraceLog.LastColon(site);
-        if (colon <= 0 || site.Slice(colon + 1).ToIntOrNull() is not { } line || w.Resolve(site.Slice(0, colon)) is not { } path)
-            return null;
-        return new Place { Path = path, Line = line - 1, Col = 0 };
-    }
-
-    // Turns the callers that are in the list into "method (file:line)" lines (MaxWhat of them, innermost first)
-    List<string> WhatOf(Workspace w, List<PickCaller> callers)
-    {
-        List<string> rows = [];
-        foreach (var caller in callers)
-        {
-            if (PlaceOf(w, caller.Site) is not { } at)
-                continue;
-            var method = Search.MethodAt(at.Path, at.Line + 1);
-            var place = $"{w.Relative(at.Path)}:{at.Line + 1}";
-            rows.Add($"{(rows.Count > 0 ? "← " : "")}{(method != "" ? $"{method} ({place})" : place)}");
-            if (rows.Count == MaxWhat)
-                break;
-        }
-        return rows;
-    }
-
-    const int MaxWhat = 3;
-
-    // Inspects what is drawn at screen (x, y) (when pointing without clicking)
-    public void HoverAt(float x, float y)
-    {
-        pickX = x;
-        pickY = y;
-        RequestPick(Stage.Eye.RayAt(x, y));
-        hoverPick = true;
-    }
-
-    // While the mouse rests pointing at a game object, inspects what is drawn every HoverSeconds. Cleared when pointing elsewhere or moving
-    void Hover(Workspace w, Ray ray, float mx, float my, float dt)
-    {
-        var moved = mx != hoverX || my != hoverY;
-        hoverX = mx;
-        hoverY = my;
-        var game = Game.Paused() && Inspector.At(Stage, ray) == null && Stage.TitleAt(ray) == null && Stage.CodeAt(ray) == null && !Search.Shown;
-        if (moved || !game)
-        {
-            hoverStill = 0;
-            What = [];
-            return;
-        }
-        hoverStill += dt;
-        if (hoverStill < HoverSeconds || pickPending)
-            return;
-        hoverStill = 0;
-        HoverAt(mx, my);
-    }
-
-    const float HoverSeconds = 0.25f;
 
     public void Frame(float dt)
     {
@@ -1329,7 +1213,18 @@ class Lider : IGame
         var panelText = Fonts.OnPanels(Stage.Eye.Unrolled());
         w.Tick(dt);
         w.Sync();
-        TakePick(w);
+        // A click on something in the picture of the game goes to the code that drew it
+        if (Picks.Take(w, Search) is { } drawn)
+        {
+            w.Remember(w.Here());
+            w.FocusCode();
+            w.FocusOn(drawn.At.Path);
+            if (w.Focus() is { } doc)
+                doc.MoveTo(drawn.At.Line, 0);
+            // The inspector then shows the instance that drew it
+            if (drawn.Self != "")
+                Inspector.ScopeToInstance(Game, Fields, drawn.Self);
+        }
 
         Effects.Cues.Declare();
         Fields.Refresh(Game);
@@ -1400,8 +1295,10 @@ class Lider : IGame
         PointOsk(w, 1, Stage.Eye.RayAt(mouse.X, mouse.Y));
         if (!forGame)
         {
-            Hover(w, Stage.Eye.RayAt(mouse.X, mouse.Y), mouse.X, mouse.Y, dt);
-            ShowHints(w, Stage.Eye.RayAt(mouse.X, mouse.Y));
+            var ray = Stage.Eye.RayAt(mouse.X, mouse.Y);
+            var bare = Game.Paused() && !Search.Shown && Inspector.At(Stage, ray) == null && Stage.TitleAt(ray) == null && Stage.CodeAt(ray) == null;
+            Picks.Rest(Stage, Game, Pictures, bare, mouse.X, mouse.Y, dt);
+            ShowHints(w, ray);
         }
         else
         {
@@ -1448,7 +1345,7 @@ class Lider : IGame
                     activeHand = h;
                     // On the on-screen keyboard, press the key the pressing hand points at
                     if (!PressOsk(w, ray, h))
-                        Click(w, ray, true);
+                        _ = Click(w, ray);
                 }
                 else if (activeHand == h && !oskOnly)
                     Panels.Drag(Stage, ray);

@@ -177,7 +177,10 @@ class LiderTest
     }
 
     // A click along a ray from the viewer, as with a controller
-    public void ClickAlong(Vec3 to) => lider.Click(Work(), new Ray(new Vec3(0, 0, 0), to), false);
+    public void ClickAlong(Vec3 to)
+    {
+        _ = lider.Click(Work(), new Ray(new Vec3(0, 0, 0), to));
+    }
 
     // The edges of a window that a ray to that point meets (1 right, 2 bottom)
     public int EdgeAt(Window window, Vec3 to) => Edges.Of(lider.Stage, window, new Ray(new Vec3(0, 0, 0), to));
@@ -256,8 +259,8 @@ class LiderTest
     // What window says about changed initial values that the running objects do not take
     public List<string> InitNotices(Window window) => CodePanels.NoticesOf(Work(), lider.Search, window, lider.Notices());
     // The code that drew what is under the pointer, the nearest first
-    public List<string> What() => lider.What;
-    public void HoverAt(float x, float y) => lider.HoverAt(x, y);
+    public List<string> What() => lider.Picks.What;
+    public void HoverAt(float x, float y) => lider.Picks.Ask(lider.Stage, lider.Game, lider.Pictures, x, y, true);
 
     // ---- Effects and sounds
 
