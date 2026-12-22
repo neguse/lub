@@ -8,7 +8,8 @@
 
 enum {
   SHORT_STRING = 40, // bytes of a string that TcsNode.text shows
-  SHORT_VALUE = 4,   // parts that a value may have to be shown whole
+  SHORT_VALUE = 4,   // parts that a value may have to be shown whole, and
+                     // fields that are shown of an object
   MOST_NAME = 64,
   MOST_OUTSIDE = 128 // objects that a path goes through
 };
@@ -264,6 +265,33 @@ static bool is_short(const TcsType *type) {
   return true;
 }
 
+static void put_value(TcsBytes *into, TcsHeap *heap, const TcsType *type,
+                      const char *at);
+
+// Of an object, the first fields that hold a number, a word or a short value.
+static void put_fields(TcsBytes *into, const TcsType *type, const char *at) {
+  int32_t shown = 0;
+  bool is_more = false;
+  for (int32_t i = 0; i < type->member_count; i++) {
+    const TcsMember *field = &type->members[i];
+    const TcsType *of =
+        field->type->kind == TCS_MAYBE ? field->type->of : field->type;
+    if (of->kind == TCS_NONE) // it is gone
+      continue;
+    if (shown == SHORT_VALUE || !(is_simple(of) || of->kind == TCS_STRING ||
+                                  (of->kind == TCS_VALUE && is_short(of)))) {
+      is_more = true;
+      continue;
+    }
+    put_z(into, shown++ > 0 ? ", " : " { ");
+    put_z(into, field->name);
+    put_z(into, " = ");
+    put_value(into, NULL, field->type, at + field->offset);
+  }
+  if (shown > 0)
+    put_z(into, is_more ? ", \xE2\x80\xA6 }" : " }");
+}
+
 // `heap` is given for the text of a key: that is whole, and no other key has
 // the same one.
 static void put_value(TcsBytes *into, TcsHeap *heap, const TcsType *type,
@@ -355,6 +383,8 @@ static void put_value(TcsBytes *into, TcsHeap *heap, const TcsType *type,
       if (heap) {
         put(into, "#", 1);
         put_int(into, tcs_id(heap, (void *)at));
+      } else {
+        put_fields(into, type, at);
       }
     } else if (container == GRID) {
       put(into, "[", 1);
@@ -781,15 +811,35 @@ static bool is_same_class(const char *name, const char *other, size_t length) {
   return class_in(other) == length && memcmp(name, other, length) == 0;
 }
 
+// The statics that no class has are the games.
+static void look_at_games(Path *path, int32_t *from, int32_t *count,
+                          Texts *texts, TcsTakeNode take, void *context) {
+  const TcsProgram *program = path->heap->program;
+  for (int32_t i = 0; i < program->static_count && *count > 0; i++) {
+    const TcsStatic *one = &program->statics[i];
+    if (!one->name[0] || class_in(one->name) > 0 || (*from)-- > 0)
+      continue;
+    (*count)--;
+    texts->name.size = 0;
+    put_z(&texts->name, one->name);
+    put_last(texts, 0);
+    hand_over(path, (Place){one->type, path->heap->statics + one->offset, 0},
+              texts, take, context);
+  }
+}
+
 static void look_at_classes(Path *path, int32_t from, int32_t count,
                             Texts *texts, TcsTakeNode take, void *context) {
   const TcsProgram *program = path->heap->program;
+  look_at_games(path, &from, &count, texts, take, context);
   for (int32_t i = 0; i < program->static_count && count > 0; i++) {
     const TcsStatic *one = &program->statics[i];
     size_t length = class_in(one->name);
+    if (length == 0)
+      continue;
     bool is_first = true;
     int32_t inside = 0;
-    for (int32_t k = 0; k < program->static_count && length > 0; k++)
+    for (int32_t k = 0; k < program->static_count; k++)
       if (is_same_class(one->name, program->statics[k].name, length)) {
         is_first &= k >= i;
         inside++;
@@ -797,19 +847,15 @@ static void look_at_classes(Path *path, int32_t from, int32_t count,
     if (!is_first || from-- > 0)
       continue;
     count--;
-    texts->name.size = texts->path.size = 0;
-    put(&texts->name, one->name, length ? length : strlen(one->name));
+    texts->name.size = 0;
+    put(&texts->name, one->name, length);
     put_last(texts, 0);
-    if (length == 0) {
-      hand_over(path, (Place){one->type, path->heap->statics + one->offset, 0},
-                texts, take, context);
-      continue;
-    }
     TcsNode node = {.path = text_of(&texts->path),
                     .name = text_of(&texts->name),
                     .text = "",
                     .type = "",
-                    .count = inside};
+                    .count = inside,
+                    .file = one->file};
     take(context, &node);
   }
 }
