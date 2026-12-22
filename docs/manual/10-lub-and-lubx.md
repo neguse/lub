@@ -1,13 +1,13 @@
-# エンジンと Lubx
+# Lub API と Lubx API
 
 API は 2 つの層に分かれている。
 
-- `Lub` はエンジンである。`Gfx`、`Input`、`Io`、`Audio`、`Phys2d`、`Phys3d`、`Xr` など、OS や GPU に触る機能がここにある。
-- `Lubx` は、`Lub` の上に TinyC# で書いたライブラリである。スプライト、文字、3D の描画、カメラなど、どのゲームでも書くことになるものがある。
+- Lub API (`using Lub;`) はエンジンである。`Gfx`、`Input`、`Io`、`Audio`、`Phys2d`、`Phys3d`、`Xr` など、OS や GPU に触る機能がここにある。
+- Lubx API (`using Lubx;`) は、Lub API の上に TinyC# で書いたライブラリである。スプライト、文字、3D の描画、カメラなど、どのゲームでも書くことになるものがある。
 
-まず `Lubx` で書き、思いどおりにならない所だけ `Lub` を直接使う。`Lubx` のソースは、配布物の `cs-lib/lubx/` で読める。動きを変えたいものは、ソースを自分のゲームに写し、名前を変えて直す。
+まず Lubx API で書き、思いどおりにならない所だけ Lub API を直接使う。Lubx API のソースは、配布物の `cs-lib/lubx/` で読める。動きを変えたいものは、ソースを自分のゲームに写し、名前を変えて直す。
 
-| すること | `Lubx` のクラス |
+| すること | Lubx API のクラス |
 | --- | --- |
 | 2D の絵 | `SpriteBatch`、`Atlas`、`Camera2d` |
 | 文字 | `Text` (決まった大きさ)、`MeshText` (大きな題名) |
@@ -18,7 +18,7 @@ API は 2 つの層に分かれている。
 | 決まった間隔で進める | `FixedStep` |
 | XR で立つ位置を決める | `XrAnchor` |
 
-どのクラスとメソッドにも、宣言のすぐ上に説明がある。エンジンの API は `cs-lib/Lub.ref.cs` にまとまっていて、[lub.neguse.net/docs](https://lub.neguse.net/docs) でも読める。
+どのクラスとメソッドにも、宣言のすぐ上に説明がある。Lub API は `cs-lib/Lub.ref.cs` にまとまっていて、[lub.neguse.net/docs](https://lub.neguse.net/docs) でも読める。
 
 ## 2D (`SpriteBatch`)
 
@@ -187,5 +187,5 @@ struct Input {
 ## `key` の付け方
 
 `key` は、フレームをまたいで同じものだと知らせるための名前である。ゲーム全体で 1 つなので、同じ種類の中で重ならないように付ける。
-`Lubx` のクラスは、渡した `Key` の後に自分の名前を足して使う。`Renderer3d { Key = "scene" }` は、`scene/hdr` のような `key` を使う。
+Lubx API のクラスは、渡した `Key` の後に自分の名前を足して使う。`Renderer3d { Key = "scene" }` は、`scene/hdr` のような `key` を使う。
 たくさんある物には、`$"enemy/{id}"` のように番号を入れる。リストの何番目かを番号にすると、途中の 1 つが消えたときに後ろの全部が別の物になるので、物ごとに変わらない番号を持たせる。
