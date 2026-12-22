@@ -65,6 +65,7 @@ public static class Web
             new("load-fails", Words: ["save=load-fails"], Init: "block-indexeddb.js"),
         ],
         ["TestXrCapture"] = [new(Args: ["--capture", "/xr.png", "--capture-frame", "4", "--mount", "out=/"], Words: ["out=out/xr.png"], Init: "mock-xr.js")],
+        ["TestXrColors"] = [new(Args: ["--capture", "/xr.png", "--capture-frame", "6", "--mount", "out=/"], Words: ["out=out/xr.png"], Init: "mock-xr.js")],
     };
 
     public static IEnumerable<Test> All(Site site)
