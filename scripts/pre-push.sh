@@ -33,7 +33,7 @@ esac
 
 timeout_cmd=()
 if command -v timeout >/dev/null 2>&1; then
-  timeout_cmd=(timeout -k 30s 2h)
+  timeout_cmd=(timeout -k 30s 4h)
 fi
 
 run() {
