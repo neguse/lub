@@ -136,10 +136,12 @@ async function fetchBytes(url: string): Promise<Uint8Array> {
 
 async function fetchTree(paths: string[]): Promise<Map<string, Uint8Array>> {
   const got = await Promise.all(
-    paths.map(async (p): Promise<[string, Uint8Array]> => [
-      p,
-      await fetchBytes(FS_URL + p),
-    ]),
+    paths.map(
+      async (p): Promise<[string, Uint8Array]> => [
+        p,
+        await fetchBytes(FS_URL + p),
+      ],
+    ),
   );
   return new Map(got);
 }
