@@ -886,7 +886,7 @@ jobs:
           - part: language
             select: --name '^tcs\.(language|spec|library|runtime)$'
           - part: live
-            select: --name '^tcs\.(live|reload)$'
+            select: --name '^tcs\.(live|reload|debug|damage)$'
           - part: self
             select: --name '^tcs\.self$'
           - part: run

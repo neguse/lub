@@ -19,6 +19,8 @@ public static class Tcs
         yield return One("library", "scripts/tcs-lib-test.sh");
         yield return One("runtime", "tests/tcs/c/c.sh");
         yield return One("reload", "tests/tcs/vm/reload.sh");
+        yield return One("debug", "tests/tcs/vm/debug.sh");
+        yield return One("damage", "tests/tcs/vm/damage.sh");
         foreach (var variant in new[] { "clang", "gcc-check", "clang-check", "vm-check" }) yield return Programs(variant);
     }
 
