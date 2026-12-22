@@ -318,7 +318,6 @@ class CFunction
     void WriteString(NewStringOp x)
     {
         if (x.Pieces.Count == 0) Set(x.Into, Unit.StringOf(""));
-        else if (x.Pieces.Count == 1) Set(x.Into, R(x.Pieces[0]));
         else Set(x.Into, $"tcs_join(h, {Place()}, (TcsString *const[]){{{Rs(x.Pieces).Join(", ")}}}, {x.Pieces.Count})");
     }
 
