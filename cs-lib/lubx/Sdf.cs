@@ -1,6 +1,7 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
+using TinySystem;
 
 /// 形を、球や箱の足し引きで作る。
 /// `Sdf` で元になる形を作り、`SdfShape` のメソッドをつないで動かしたり合わせたりして、`Sdf.ToMesh` で mesh にする。

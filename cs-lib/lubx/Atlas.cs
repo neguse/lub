@@ -1,6 +1,7 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
+using TinySystem;
 
 /// `SpriteBatch` で描く画像。1 枚の中に、いくつもの sprite や文字を並べておける。
 /// PNG の file (`FromPng`) か、画素の並び (`FromPixels`) から作る。

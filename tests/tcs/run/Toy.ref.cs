@@ -1,5 +1,7 @@
 namespace Toy;
 
+using TinySystem;
+
 // A small engine for Engine.cs and Game.cs: something of every kind goes to C and comes back. Its C is engine.c, its .NET side is dotnet/Engine.cs.
 
 interface IGame

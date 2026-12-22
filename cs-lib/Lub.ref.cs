@@ -1,5 +1,7 @@
 namespace Lub;
 
+using TinySystem;
+
 // The engine, as a game sees it. tools/lub-gen makes the C header, the C glue and the .NET side from this file, and the API reference of the site from the comments.
 // The numbers of an enum are the ones of its C side.
 

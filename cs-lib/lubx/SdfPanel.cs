@@ -1,6 +1,7 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
+using TinySystem;
 
 /// `Sdf` の形の数を、画面の部品 (`Ui`) で動かして確かめる。
 ///

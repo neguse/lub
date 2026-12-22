@@ -1,6 +1,9 @@
 namespace Lub;
 
+using TinySystem;
+
 /// 色。どの部品も 0 から 1 で、A が 1 なら不透明。
+[Initial]
 record struct Color(float R, float G, float B, float A = 1)
 {
     public static readonly Color White = new Color(1, 1, 1);

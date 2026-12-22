@@ -1,5 +1,6 @@
-using System;
 namespace TinySystem;
+
+using System;
 
 // expf and logf: the C# of exppowf.c and logf.c in src/tcs-runtime/math (derived from musl's Arm code, Copyright (c) 2017-2018, Arm Limited.
 // SPDX-License-Identifier: MIT)

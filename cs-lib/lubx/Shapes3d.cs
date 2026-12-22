@@ -1,6 +1,7 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
+using TinySystem;
 
 /// 基本の形の mesh。`Mesh3d.Rebuild` に渡す。
 /// 大きさは `Renderer3d.Draw` に渡す行列で、色は `Draw3dOptions.Tint` で決める。頂点の色は白。

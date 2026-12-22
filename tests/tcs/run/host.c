@@ -4,6 +4,9 @@
 // many calls of Frame, behind the one of Init. A bug ends only the call that it
 // is in. Its text and its place go to stderr, and the program ends with 3.
 //
+// `program short` ends the memory at one place after the other instead, and
+// looks after each stop whether everything that is in use is still whole.
+//
 // With HOST_VM it runs the module that `tcs vm` wrote: `program <module>
 // [times]`.
 #include "tcs_heap.h"
@@ -19,6 +22,43 @@ static void say(const TcsStop *stop) {
   const char *file = strrchr(stop->callers[0].at.path, '/');
   fprintf(stderr, "  at %s:%d\n", file ? file + 1 : stop->callers[0].at.path,
           (int)stop->callers[0].at.line);
+}
+
+static bool run(TcsHeap *heap, const TcsGame *game) {
+  return game ? tcs_game_frame(heap, game, 0.125f) : tcs_main(heap);
+}
+
+// Leaves room for so many bytes of new things in the next call.
+static void leave_room(TcsHeap *heap, size_t bytes) {
+  (void)tcs_string_z(heap, "so that there is a chunk");
+  if ((size_t)(heap->room_end - heap->room) > bytes)
+    heap->room_end = heap->room + bytes;
+  heap->new_most = 1;
+}
+
+static bool stays_whole(const TcsProgram *program, const TcsGame *game,
+                        size_t bytes) {
+  int calls = 0;
+  TcsHeap *heap = tcs_heap_new(program, &calls);
+  leave_room(heap, bytes);
+  bool is_whole = tcs_start(heap) || tcs_heap_check(heap);
+  heap->new_most = 0;
+  if (is_whole && tcs_start(heap) && (!game || tcs_game_start(heap, game))) {
+    leave_room(heap, bytes);
+    (void)run(heap, game);
+    is_whole = tcs_heap_check(heap);
+  }
+  tcs_heap_free(heap);
+  return is_whole;
+}
+
+static int run_short(const TcsProgram *program, const TcsGame *game) {
+  for (size_t bytes = 0; bytes < 1 << 18; bytes += 8 + bytes / 64 * 8)
+    if (!stays_whole(program, game, bytes)) {
+      fprintf(stderr, "the heap is broken with room for %zu bytes\n", bytes);
+      return 4;
+    }
+  return 0;
 }
 
 #ifdef HOST_VM
@@ -58,6 +98,10 @@ int main(int argc, char **argv) {
     fprintf(stderr, "no Main and no game\n");
     return 2;
   }
+  if (games != 1)
+    game = NULL;
+  if (argc > 1 && strcmp(argv[1], "short") == 0)
+    return run_short(program, game);
   int calls = 0; // for engine.c
   TcsHeap *heap = tcs_heap_new(program, &calls);
   if (!heap) {
@@ -67,13 +111,13 @@ int main(int argc, char **argv) {
   int times = argc > 1 ? atoi(argv[1]) : 1;
   tcs_stress(heap, times > 1);
   int end = 0;
-  if (!tcs_start(heap) || (games == 1 && !tcs_game_start(heap, game))) {
+  if (!tcs_start(heap) || (game && !tcs_game_start(heap, game))) {
     say(tcs_stopped(heap));
     times = 0;
     end = 3;
   }
   for (int i = 0; i < times; i++) {
-    if (!(games == 1 ? tcs_game_frame(heap, game, 0.125f) : tcs_main(heap))) {
+    if (!run(heap, game)) {
       say(tcs_stopped(heap));
       end = 3;
     }

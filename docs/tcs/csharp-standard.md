@@ -100,7 +100,7 @@ C# 規格 (`third_party/csharpstandard`) の見出し全部に、TinyC# に入�
 | 7.7.2.3 Hiding through inheritance | 入らない | 継承がない |
 | 7.8 Namespace and type names | 一部 | 型の名前は 1 語 [4.1](language.md#41-名前空間と型) |
 | 7.8.1 General | 一部 | `Cave.World` のように付けた名前と `global::` はない [4.1](language.md#41-名前空間と型) |
-| 7.8.2 Unqualified names | 入る | 自分の名前空間、名前空間の外、`using` した名前空間の順 [4.1](language.md#41-名前空間と型) |
+| 7.8.2 Unqualified names | 入る | 自分の名前空間、名前空間の外、`using` した名前空間の順 [4.1](language.md#41-名前空間と型)。`namespace` の後ろの `using` は、名前空間の外より先 [18](language.md#18-ライブラリのファイルだけに書けるもの) |
 | 7.8.3 Fully qualified names | 入らない | 名前を付けて呼ばないので、全部を付けた名前は使わない |
 | 7.9 Automatic memory management | 一部 | 使わなくなったメモリは自動で片付く。終わるときに呼ばれるメソッドはない [15](language.md#15-動き) |
 | 7.10 Execution order | 入る | 書いた順に動く [9](language.md#9-式)。別の thread はない |
@@ -587,7 +587,7 @@ C# 規格 (`third_party/csharpstandard`) の見出し全部に、TinyC# に入�
 | --- | --- | --- |
 | 14 Namespaces | 一部 | [4.1](language.md#41-名前空間と型) |
 | 14.1 General | 一部 | [4.1](language.md#41-名前空間と型) |
-| 14.2 Compilation units | 一部 | `using`、`namespace`、型の順 [2.1](language.md#21-ファイル) |
+| 14.2 Compilation units | 一部 | `using`、`namespace`、型の順 [2.1](language.md#21-ファイル)。ライブラリのファイルでは `namespace` が先 [18](language.md#18-ライブラリのファイルだけに書けるもの) |
 | 14.3 Namespace declarations | 一部 | 1 ファイルに 1 つ、1 語の `namespace Cave;` だけ [4.1](language.md#41-名前空間と型) |
 | 14.4 Extern alias directives | 入らない | 同じ名前の別のライブラリを使い分けることはない |
 | 14.5 Global using directives | 入らない | `TinySystem` はいつも見える。ほかはファイルごとに `using` を書く |
