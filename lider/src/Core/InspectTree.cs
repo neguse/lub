@@ -1,5 +1,5 @@
 // Inspector lines: lists the game's current values (lub's Sys.Inspect) and recently executed methods (TraceLog), walking only the open nodes.
-// The roots are the object of the game (shown by the name of its class) and the classes with static fields.
+// The roots are the classes of the game that have a value: first that of the game's object, then those with static fields. Classes of the engine are left out.
 // Under a class, methods (with execution marks) and static fields (with values) are listed in the order of declaration in the source. Under an instance, fields are listed in declaration order.
 // Sequences (List and arrays) whose elements are all instances of the same class become a table, with one element per row and fields as columns.
 // Sequences with more than ChunkSize elements are split into nodes of ChunkSize each.
@@ -46,6 +46,9 @@ class InspectRow
     // The drawn value (Text, or the per-column values of a table row; values that did not fit the width end with …; set by InspectView)
     public List<string> Shown = [];
 }
+
+// A class at the top of the tree, and where its values are: its object, its static fields, or both
+record struct InspectRoot(string Name, List<string> Paths);
 
 class InspectTree
 {
@@ -178,19 +181,60 @@ class InspectTree
                 AddRange(ScopePath, 0, 1000, 0, ScopeClass);
             return;
         }
-        // A class can have static fields and be that of the game: its methods are listed once
-        var listed = false;
-        foreach (var n in Watched.Inspect("", 0, 1000))
+        foreach (var top in Roots())
         {
-            root = ClassOf(n.Id != "" ? n.Type : n.Name);
-            rootPath = n.Path;
+            root = top.Name;
+            rootPath = top.Paths[0];
             if (ScopeClass == "")
-                AddNode(n, 0, "");
+                AddRoot(top);
             else if (root == ScopeClass)
-            {
-                AddMembers(root, n.Path, 0, !listed);
-                listed = true;
-            }
+                AddRootMembers(top, 0);
+        }
+    }
+
+    // The roots. With a search, only the classes that are declared in the game's files
+    List<InspectRoot> Roots()
+    {
+        List<InspectRoot> roots = [];
+        foreach (var n in Watched.Inspect("", 0, 1000).OrderBy(n => n.Id != "" ? 0 : 1))
+        {
+            var name = ClassOf(n.Id != "" ? n.Type : n.Name);
+            if (search is { } s && s.Find(name) == null)
+                continue;
+            if (roots.FirstOrNull(known => known.Name == name) is { } same)
+                same.Paths.Add(n.Path);
+            else
+                roots.Add(new InspectRoot(name, [n.Path]));
+        }
+        return roots;
+    }
+
+    void AddRoot(InspectRoot top)
+    {
+        var open = IsOpen(rootPath);
+        Rows.Add(new InspectRow
+        {
+            Root = root,
+            RootPath = rootPath,
+            Key = rootPath,
+            Depth = 0,
+            Name = root,
+            Target = root,
+            Openable = true,
+            Open = open,
+            Scopable = true,
+        });
+        if (open)
+            AddRootMembers(top, 1);
+    }
+
+    // Lists the methods of a root once, and the fields of its object and its static ones
+    void AddRootMembers(InspectRoot top, int depth)
+    {
+        for (var i = 0; i < top.Paths.Count; i++)
+        {
+            rootPath = top.Paths[i];
+            AddMembers(root, rootPath, depth, i == 0);
         }
     }
 
@@ -200,33 +244,26 @@ class InspectTree
     // Turns node n in the owning class (owner) into a line
     void AddNode(InspectNode n, int depth, string owner)
     {
-        var isRoot = depth == 0 && ScopeClass == "";
-        var target = isRoot ? root : n.Id != "" ? ClassOf(n.Type) : owner != "" && !n.Name.StartsWith("[") ? $"{owner}.{n.Name}" : "";
+        var target = n.Id != "" ? ClassOf(n.Type) : owner != "" && !n.Name.StartsWith("[") ? $"{owner}.{n.Name}" : "";
         var row = new InspectRow
         {
             Root = root,
             RootPath = rootPath,
             Key = n.Path,
             Depth = depth,
-            Name = isRoot ? root : n.Name,
-            Id = isRoot ? "" : n.Id,
+            Name = n.Name,
+            Id = n.Id,
             Target = target,
-            // The value of a root (class) is a shortened class table with nothing worth reading
-            Text = isRoot ? "" : n.Text,
-            Openable = n.Count > 0 || isRoot,
-            Open = (n.Count > 0 || isRoot) && IsOpen(n.Path),
+            Text = n.Text,
+            Openable = n.Count > 0,
+            Open = n.Count > 0 && IsOpen(n.Path),
             Cycle = n.Cycle,
-            Scopable = !n.Cycle && (n.Count > 0 || isRoot),
+            Scopable = !n.Cycle && n.Count > 0,
             Glow = flash.Track(n.Path, n.Text),
         };
         Rows.Add(row);
         if (!row.Open)
             return;
-        if (isRoot)
-        {
-            AddMembers(root, n.Path, depth + 1, true);
-            return;
-        }
         if (n.Id != "")
         {
             AddMembers(ClassOf(n.Type), n.Path, depth + 1, false);
