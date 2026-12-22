@@ -290,3 +290,15 @@ static class Asks
     static string Text(Loop a) => $"{a}";
     static bool Same(Loop a, Loop b) => a == b;
 }
+//---- throw in what a field, a static and a const begin with
+class Bat
+{
+    public int Hp = Rules.IsHard ? 3 : throw new Exception("too easy"); //! throw
+    static int count = Rules.IsHard ? throw new Exception("too hard") : 3; //! throw
+}
+static class Rules
+{
+    public const bool IsHard = true;
+    const int Lives = IsHard ? 3 : throw new Exception("too easy"); //! throw
+    static readonly List<int> Scores = [IsHard ? 3 : throw new Exception("too easy")]; //! throw
+}

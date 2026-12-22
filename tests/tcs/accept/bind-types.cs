@@ -135,7 +135,10 @@ static class Functions
 
 static class Characters
 {
+    const int Either = true ? 1 : 'a';
+    const float Other = false ? 1.5f : 'b';
     static int Turn(int n) => n;
+    static int Again(int n = Either > 1 ? 'c' : 3, long l = true ? 'd' : 4L) => n;
     static int? Maybe() => 'x';
     static int Of(string s, int n, long l, int? maybe, byte b)
     {
@@ -173,6 +176,9 @@ static class Known
         Bat? one = new Bat { };
         int? number = 3;
         List<List<Bat?>> lists = [One<Bat?>(one), all.Select<int, Bat?>(n => one)];
+        Dictionary<int, Bat?> bats = [];
+        lists.Add(bats.Pairs().Select<(int Key, Bat? Value), Bat?>(pair => pair.Value));
+        var lows = all.Select<int, (int Low, List<int>? High)>(n => (n, null));
         var a = One(Find(bat));
         var b = One(some[0]);
         var c = Two(null, one);
@@ -189,7 +195,7 @@ static class Known
         f.Add(null);
         g.Add(null);
         h.Add(null);
-        return Count(one, some) + Count(bat, [bat, one ?? bat]) + Count(Find(bat), [one, null]) + lists.Count;
+        return Count(one, some) + Count(bat, [bat, one ?? bat]) + Count(Find(bat), [one, null]) + lists.Count + lows[0].Low;
     }
 }
 

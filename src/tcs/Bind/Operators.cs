@@ -215,7 +215,7 @@ static class Operators
         return body.Contents.IsInterface(a) && Conversions.CanChange(body.Contents, b, a) ? a : null;
     }
 
-    static string? NoEquality(BodyReader body, TypeId type)
+    public static string? NoEquality(BodyReader body, TypeId type)
     {
         var contents = body.Contents;
         if (contents.ContainerOf(type) != ContainerKind.None) return $"{body.A(type)} can not be compared; compare what is in it";

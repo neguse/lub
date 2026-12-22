@@ -192,6 +192,7 @@ static class Expressions
         {
             case ExpressionSyntax value: return Read(body, value);
             case ThrowSyntax stop:
+                if (body.Purpose != Purpose.Run) return body.Fail(stop.At, "throw stands only in a method");
                 var text = ReadAs(body, stop.Text, Types.String);
                 body.Here = body.Here.Left();
                 return new StopBranch(stop.At, text);

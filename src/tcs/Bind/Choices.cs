@@ -20,10 +20,11 @@ static class Choices
     // With a condition that is known, two constants of one type are the constant of its side.
     public static Operand? Known(BodyReader body, Place at, bool condition, Branch then, Branch other)
     {
-        if (then is not Operand a || other is not Operand b || a.Form is not Typed x || b.Form is not Typed y) return null;
-        if (x.Constant == null || y.Constant == null || Conversions.Common(body, [a, b]) is not { } type) return null;
+        if (then is not Operand a || other is not Operand b || !IsKnown(a) || !IsKnown(b) || Conversions.Common(body, [a, b]) is not { } type) return null;
         return Constants.Of(body, condition ? a : b, type) is { } value ? Operands.Known(at, type, value) : null;
     }
+
+    static bool IsKnown(Operand operand) => operand.Form is CharacterOperand || operand.Form is Typed typed && typed.Constant != null;
 
     public static Operand SettleSwitch(BodyReader body, Place at, SwitchOperand choice)
     {
