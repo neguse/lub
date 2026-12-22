@@ -4126,7 +4126,7 @@
                   "name": "SdfMesh",
                   "kind": "method",
                   "signature": "static MeshData SdfMesh(List<SdfNode> nodes, int root, int n, float skinK)",
-                  "doc": "sdf の木を mesh にする。\nnodes は木の節、root は根の番号。\nn は一番長い辺を何目に切るか。\nskinK は bone の境目を混ぜる幅で、0 なら混ぜない。\n木は Lubx の `Sdf` で組み立てる。"
+                  "doc": "sdf の木を mesh にする。\nnodes は木の節、root は根の番号。\nn は、一番長い辺に並べる格子点の数で、4 から 512 まで。\nskinK は bone の境目を混ぜる幅で、0 なら混ぜない。\n木は Lubx の `Sdf` で組み立てる。"
                 },
                 {
                   "name": "PartsMesh",

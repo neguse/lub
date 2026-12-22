@@ -94,8 +94,8 @@ static class Sdf
     static SdfShape Leaf(MeshSdfOp op, List<float> numbers) => new SdfShape { Op = op, Params = numbers };
 
     /// 形を mesh にする。
-    /// n は、一番長い辺を何目に切るか。大きいほど細かく、遅い。
-    /// `Bone` を付けた形なら、骨の重みも作る。skinK は、骨の境目の重みを混ぜる幅。
+    /// n は、一番長い辺に並べる格子点の数で、4 から 512 まで。大きいほど細かく、遅い。
+    /// `Bone` を付けた形なら、骨の重みも作る。skinK は、骨の境目の重みを混ぜる幅で、0 なら混ぜない。
     public static MeshData ToMesh(SdfShape shape, int n, float skinK = 0.1f)
     {
         var nodes = Nodes(shape);

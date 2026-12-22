@@ -909,7 +909,7 @@ static partial class Mesh
 
     /// sdf の木を mesh にする。
     /// nodes は木の節、root は根の番号。
-    /// n は一番長い辺を何目に切るか。
+    /// n は、一番長い辺に並べる格子点の数で、4 から 512 まで。
     /// skinK は bone の境目を混ぜる幅で、0 なら混ぜない。
     /// 木は Lubx の `Sdf` で組み立てる。
     public static partial MeshData SdfMesh(List<SdfNode> nodes, int root, int n, float skinK);

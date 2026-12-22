@@ -1510,6 +1510,11 @@ bool sdf_mesh_build(const SdfTree *t, int n, float skin_k, SdfMeshOut *out,
     snprintf(err, err_size, "sdf_mesh: n must be in [4, 512] (got %d)", n);
     return false;
   }
+  if (!(skin_k >= 0)) {
+    snprintf(err, err_size, "sdf_mesh: skinK can not be negative (got %g)",
+             skin_k);
+    return false;
+  }
   const SdfNode *nodes = t->nodes;
   int root = t->root;
   float mn[3], mx[3];
@@ -1588,10 +1593,8 @@ bool sdf_mesh_build(const SdfTree *t, int n, float skin_k, SdfMeshOut *out,
 
   // skinning: if there are bone nodes, bake the weights of the two nearest
   // parts per vertex. w0 = the two-part version of softmax(-d/k) = 1 / (1 +
-  // e^((d0-d1)/k)). k is the blend width.
+  // e^((d0-d1)/k)). k is the blend width, and 0 gives all to the nearest.
   if (t->part_count > 0) {
-    if (skin_k <= 0)
-      skin_k = 0.1f;
     out->joints = (float *)malloc((vc ? vc : 1) * 2 * sizeof(float));
     out->weights = (float *)malloc((vc ? vc : 1) * 2 * sizeof(float));
     if (!out->joints || !out->weights) {
@@ -1617,8 +1620,9 @@ bool sdf_mesh_build(const SdfTree *t, int n, float skin_k, SdfMeshOut *out,
           j1 = pi;
         }
       }
-      float w0 =
-          t->part_count > 1 ? 1.0f / (1.0f + expf((d0 - d1) / skin_k)) : 1.0f;
+      float w0 = t->part_count > 1 && skin_k > 0
+                     ? 1.0f / (1.0f + expf((d0 - d1) / skin_k))
+                     : 1.0f;
       out->joints[v * 2] = (float)j0;
       out->joints[v * 2 + 1] = (float)j1;
       out->weights[v * 2] = w0;

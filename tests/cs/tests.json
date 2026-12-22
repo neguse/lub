@@ -64,6 +64,7 @@
     "TestEmptyContents",
     "TestManyDraws",
     "TestMeshParts",
+    "TestSdfSkin",
     "TestBufferRecordingOrder",
     "TestBufferInts",
     "TestBufferCapacity",
