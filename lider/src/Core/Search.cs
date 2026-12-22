@@ -198,6 +198,25 @@ class Search
         return null;
     }
 
+    // The declaration of the field that a line of Workspace.ReloadNotes is about (null if the files read so far do not have it).
+    // The reason names it when it is a field of an object: "Game.all[0]: Actor.Hp has another type, ...". Otherwise the value itself is named: "Game.score: it has another type, ..."
+    public SearchItem? FindNoted(string note)
+    {
+        var words = note.SplitBy(": ");
+        var reason = words.Count > 1 ? words[1].SplitBy(" ")[0] : "";
+        return FindMember(reason) ?? FindMember(words[0].SplitBy(" ")[0].SplitBy("[")[0]);
+    }
+
+    // The member in a name as the program has it, with its namespace before it or members of members after it: the first "Type.Member" in it that is declared
+    SearchItem? FindMember(string name)
+    {
+        var parts = name.SplitBy(".");
+        for (var i = 0; i + 1 < parts.Count; i++)
+            if (Find($"{parts[i]}.{parts[i + 1]}") is { } item)
+                return item;
+        return null;
+    }
+
     // Jumps to line line of path (from 0; -1 just opens the file)
     public void GoToPlace(Workspace w, string path, int line)
     {

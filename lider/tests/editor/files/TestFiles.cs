@@ -2,7 +2,7 @@
 //   - A CRLF file is saved with CRLF, and a file without a final newline gets one added on save
 //   - FollowDisk copies only the lines changed outside into a doc that has no edits, keeps the cursor on the same character, and counts the doc as saved. It does not copy into a doc that has edits
 //   - Restore puts a draft in as unsaved edits, and undo goes back to the original. A draft with the same text, or an empty draft, is not put in
-//   - The removal count and position (RemovedCount, RemovedX, RemovedY) increase on each removal and on each insertion reverted by undo
+//   - The removal count and position (Doc.Removed, DocView.RemovedAt) increase on each removal and on each insertion reverted by undo
 //   - ChangeId changes on edits and goes back to the previous number on undo. Saving makes the doc no longer Dirty, and undo makes it Dirty
 using Lub;
 using LiderEditor;

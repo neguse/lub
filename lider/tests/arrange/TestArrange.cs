@@ -47,12 +47,12 @@ class TestArrange : IGame
         switch (now)
         {
             case 0:
-                Test.Check(lider.ArrangementName() == Lider.SideBySide && lider.Tiled() && w.ScreenOf(code) == backdrop, "not side-by-side at first");
+                Test.Check(lider.ArrangementName() == Arrangements.SideBySide && lider.Tiled() && w.ScreenOf(code) == backdrop, "not side-by-side at first");
                 // Code panels opened after startup also go into the order decided by the arrangement (before the inspector)
                 Test.Check(Order(w, backdrop) == "game:saved code:Target.cs inspector", $"the order at first: {Order(w, backdrop)}");
-                lider.Run($"arrange:{Lider.Overlay}");
-                Test.Check(lider.ArrangementName() == Lider.Overlay && w.ScreenOf(code) == w.CodeScreen && w.ScreenOf(inspector) == w.CodeScreen, "overlay did not move the windows to the code screen");
-                lider.Run($"arrange:{Lider.SideBySide}");
+                lider.Run($"arrange:{Arrangements.Overlay}");
+                Test.Check(lider.ArrangementName() == Arrangements.Overlay && w.ScreenOf(code) == w.CodeScreen && w.ScreenOf(inspector) == w.CodeScreen, "overlay did not move the windows to the code screen");
+                lider.Run($"arrange:{Arrangements.SideBySide}");
                 Test.Check(lider.Tiled() && w.ScreenOf(code) == backdrop && w.ScreenOf(inspector) == backdrop, "side-by-side did not move the windows to the backdrop");
                 Test.Check(backdrop.Layout is MainStack && Order(w, backdrop) == "game:saved code:Target.cs inspector", $"side-by-side order: {Order(w, backdrop)}");
                 break;
@@ -66,7 +66,7 @@ class TestArrange : IGame
                 Test.Check(text.Contains("arrangement mine\n") && text.Contains(" Even rows\n") && text.Contains("window inspector\n"), $"the file: {text}");
                 var read = Arrangement.Read(text);
                 Test.Check(read.Count == 1 && $"{read[0].Lines().Join("\n")}\n" == text, "reading the file back gave different lines");
-                lider.Run($"arrange:{Lider.Overlay}");
+                lider.Run($"arrange:{Arrangements.Overlay}");
                 Test.Check(!lider.Tiled() && w.ScreenOf(code) == w.CodeScreen && w.ScreenOf(inspector) == w.CodeScreen && backdrop.Layout is Even,
                     "the overlay did not move the windows back");
                 Test.Check(Order(w, w.CodeScreen) == "inspector code:Target.cs", $"overlay order: {Order(w, w.CodeScreen)}");

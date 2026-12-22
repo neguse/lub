@@ -24,6 +24,9 @@ class OpenGame
     // The versions there are, the one shown in front first
     public List<GameVersion> Versions() => Draft is { } draft ? [draft.Version, Saved] : [Saved];
 
+    // What a version is called while there are two
+    public string NameOf(GameVersion version) => Draft is not { } draft ? "Game" : version == draft.Version ? draft.Label() : "保存済み";
+
     public GameVersion Watched() => watched ?? Saved;
 
     public void Watch(GameVersion version)
@@ -122,6 +125,57 @@ class OpenGame
     {
         if (Saved.Timeline is { } t)
             t.Resume();
+    }
+
+    // Frames left to run until the game pauses again, while it is let run for one frame from the newest one
+    int stepping = 0;
+
+    // Whether the game is paused for the user. While it is let run for one frame it still is
+    public bool Paused() => Position() >= 0 || stepping > 0;
+
+    // Pauses, or resumes from the paused frame
+    public void TogglePause()
+    {
+        if (Position() < 0)
+            Pause(0);
+        else
+            Resume();
+        stepping = 0;
+    }
+
+    // While paused, 1 frame back
+    public void StepBack()
+    {
+        var at = Position();
+        if (at >= 0 && at + 1 < Kept())
+            Pause(at + 1);
+    }
+
+    // While paused, 1 frame forward.
+    // At the newest frame, runs the game 1 frame, adds it to the record, and pauses there.
+    // Resuming recreates the paused frame with the current input, so it runs 2 frames and pauses again on the next frame (another step meanwhile adds 1 frame)
+    public void StepForward()
+    {
+        var at = Position();
+        if (stepping > 0)
+            stepping++;
+        else if (at > 0)
+            Pause(at - 1);
+        else if (at == 0)
+        {
+            Resume();
+            stepping = 2;
+        }
+    }
+
+    // Called after each frame: pauses again when the frames of a step have run
+    public void EndStep()
+    {
+        if (stepping == 0)
+            return;
+        stepping--;
+        if (stepping == 0)
+            Pause(0);
     }
 
     // Writes text to the value at path of the watched version, which works while the game is paused. null if done, else why not

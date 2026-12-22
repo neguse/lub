@@ -98,7 +98,7 @@ class TestScreens : IGame
                 var fixedCenter = lider.ViewportPoint(lider.PointAt(lider.WindowAngle(window), lider.WindowY(window)));
                 Test.Check(fixedCenter.X > 0 && fixedCenter.X < 1280 && fixedCenter.Y > 0 && fixedCenter.Y < 720, $"the window is off the viewport on the view: {fixedCenter.X} {fixedCenter.Y}");
                 // Restoring the arrangement also restores the screen's position and anchor
-                lider.Run($"arrange:{Lider.Overlay}");
+                lider.Run($"arrange:{Arrangements.Overlay}");
                 Test.Check(code.Anchor == ScreenAnchor.World, "the arrangement did not put the screen back on the world");
                 Test.Near(code.Radius(), Space.R, "the depth after the arrangement", 0.001f);
                 Test.Near(code.Position.Y, 0, "the height after the arrangement", 0.001f);
