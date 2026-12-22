@@ -155,7 +155,7 @@ static class ExpressionParser
     static ExpressionSyntax ReadUnary(Tokens tokens)
     {
         var sign = tokens.Now();
-        switch (tokens.Ahead(0))
+        switch (tokens.Kind())
         {
             case TokenKind.Minus: return ReadSigned(tokens, UnaryOperator.Minus);
             case TokenKind.Exclamation: return ReadSigned(tokens, UnaryOperator.Not);
@@ -194,7 +194,7 @@ static class ExpressionParser
     {
         var start = tokens.Position();
         _ = tokens.Next();
-        if (!tokens.Is(TokenKind.ForeignType) && !(TypeParser.IsNumber(tokens.Ahead(0)) && tokens.Ahead(1) == TokenKind.CloseParen))
+        if (!tokens.Is(TokenKind.ForeignType) && !(TypeParser.IsNumber(tokens.Kind()) && tokens.Ahead(1) == TokenKind.CloseParen))
             tokens.Refuse(tokens.Of(tokens.Now()), NoCast);
         var type = TypeParser.ReadType(tokens);
         tokens.Expect(TokenKind.CloseParen);
@@ -214,7 +214,7 @@ static class ExpressionParser
         var start = tokens.Position();
         var value = ReadAtom(tokens);
         var isParenthesized = tokens.IsParenthesized(start, value.At);
-        if (isParenthesized && value.Form is NameSyntax or MemberSyntax && BeginsValue(tokens.Ahead(0)) && !IsInfixToo(tokens.Ahead(0))) tokens.Fail(NoCast);
+        if (isParenthesized && value.Form is NameSyntax or MemberSyntax && BeginsValue(tokens.Kind()) && !IsInfixToo(tokens.Kind())) tokens.Fail(NoCast);
         if (tokens.Is(TokenKind.OpenParen) && (isParenthesized || !(value.Form is NameSyntax or MemberSyntax))) tokens.Fail(NoCall);
         var steps = 0;
         while (ReadSuffix(tokens, value) is { } form)
@@ -272,17 +272,17 @@ static class ExpressionParser
     };
 
     // What a value that could not be read leaves behind.
-    static ExpressionSyntax Missing(Tokens tokens) => new ExpressionSyntax(tokens.Here(), new NameSyntax("", []));
+    static ExpressionSyntax Missing(Tokens tokens) => new ExpressionSyntax(tokens.Here(), new NameSyntax("", TypeParser.NoArguments));
 
     static ExpressionSyntax ReadAtom(Tokens tokens)
     {
         var start = tokens.Position();
         var token = tokens.Now();
-        switch (tokens.Ahead(0))
+        switch (tokens.Kind())
         {
             case TokenKind.IntegerLiteral: return ReadInteger(tokens, false);
             case TokenKind.RealLiteral: return ReadWord(tokens, new NumberSyntax(token.Text));
-            case TokenKind.CharacterLiteral: return ReadWord(tokens, new CharacterSyntax(token.Code));
+            case TokenKind.CharacterLiteral: return ReadWord(tokens, new CharacterSyntax(token.Text.CodeAt(0)));
             case TokenKind.StringLiteral: return ReadWord(tokens, new StringSyntax(token.Text));
             case TokenKind.True: return ReadWord(tokens, new BoolSyntax(true));
             case TokenKind.False: return ReadWord(tokens, new BoolSyntax(false));
@@ -300,7 +300,7 @@ static class ExpressionParser
             case TokenKind.OpenBracket: return ReadList(tokens);
             case TokenKind.New: return ReadNew(tokens);
             default:
-                if (TypeParser.IsBuiltIn(tokens.Ahead(0)) && tokens.Ahead(1) == TokenKind.Dot) return ReadBuiltIn(tokens);
+                if (TypeParser.IsBuiltIn(tokens.Kind()) && tokens.Ahead(1) == TokenKind.Dot) return ReadBuiltIn(tokens);
                 tokens.Lack(token.Kind == TokenKind.Underscore ? "a value; _ is no name" : "a value");
                 return Missing(tokens);
         }
@@ -319,7 +319,7 @@ static class ExpressionParser
         var of = ReadAtom(tokens);
         tokens.Expect(TokenKind.Dot);
         var name = tokens.ExpectName("the name of a constant");
-        return new ExpressionSyntax(tokens.Since(start), new MemberSyntax(of, name, []));
+        return new ExpressionSyntax(tokens.Since(start), new MemberSyntax(of, name, TypeParser.NoArguments));
     }
 
     // A value that is one token.
@@ -329,9 +329,9 @@ static class ExpressionParser
     static ExpressionSyntax ReadBuiltIn(Tokens tokens)
     {
         var token = tokens.Next();
-        if (TypeParser.IsNumber(token.Kind)) return new ExpressionSyntax(tokens.Of(token), new NameSyntax(token.Text, []));
+        if (TypeParser.IsNumber(token.Kind)) return new ExpressionSyntax(tokens.Of(token), new NameSyntax(token.Text, TypeParser.NoArguments));
         tokens.Refuse(tokens.Of(token), token.Kind == TokenKind.ForeignType ? Words.Advice(token.Text) : $"there is no {tokens.TextAhead(1)} in {token.Text}; a text is put together with $\"...\"");
-        return new ExpressionSyntax(tokens.Of(token), new NameSyntax("", []));
+        return new ExpressionSyntax(tokens.Of(token), new NameSyntax("", TypeParser.NoArguments));
     }
 
     static ExpressionSyntax ReadInteger(Tokens tokens, bool isNegative)
@@ -354,9 +354,10 @@ static class ExpressionParser
         var lowest = text.EndsWith("L") ? long.MinValue : (long)int.MinValue;
         var radix = isHex ? 16 : 10;
         var value = 0L;
-        foreach (var b in text.Replace("0x", "").Replace("_", "").Replace("L", "").Utf8())
+        for (var i = isHex ? 2 : 0; i < text.ByteCount(); i++)
         {
-            var digit = Lexer.HexDigit(b);
+            var digit = Lexer.HexDigit(text.ByteAt(i));
+            if (digit < 0) continue; // a _ or the L
             if (value < (lowest + digit) / radix) return false;
             value = value * radix - digit;
         }
@@ -367,11 +368,11 @@ static class ExpressionParser
     // beginning of type arguments when what stands behind the > fits (standard, 6.2.5), so `F(a < b, c > (d))` has one argument.
     static List<TypeSyntax> ReadCallTypes(Tokens tokens)
     {
-        if (!tokens.Is(TokenKind.Less) || TypeParser.BehindArguments(tokens, tokens.Position()) is not { } end) return [];
+        if (!tokens.Is(TokenKind.Less) || TypeParser.BehindArguments(tokens, tokens.Position()) is not { } end) return TypeParser.NoArguments;
         var next = tokens.KindAt(end);
         if (next == TokenKind.OpenParen || next == TokenKind.Dot) return TypeParser.ReadArguments(tokens);
         if (next == TokenKind.OpenBracket) tokens.Fail("C# reads this < and > as type arguments; write ( ) around one of the two");
-        return [];
+        return TypeParser.NoArguments;
     }
 
     // '[' expression (',' expression)? ']'

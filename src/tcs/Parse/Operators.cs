@@ -14,7 +14,7 @@ static class Operators
     public const int RelationalLevel = 7; // also of `is`
 
     // The operator that stands here, if one does.
-    public static Infix? Ahead(Tokens tokens) => tokens.Ahead(0) switch
+    public static Infix? Ahead(Tokens tokens) => tokens.Kind() switch
     {
         TokenKind.BarBar => new Infix(BinaryOperator.OrElse, LowestLevel, 1),
         TokenKind.AmpersandAmpersand => new Infix(BinaryOperator.AndAlso, 2, 1),
@@ -54,7 +54,7 @@ static class Operators
         return count;
     }
 
-    public static Assignment? AssignmentAhead(Tokens tokens) => tokens.Ahead(0) switch
+    public static Assignment? AssignmentAhead(Tokens tokens) => tokens.Kind() switch
     {
         TokenKind.Equal => new Assignment(null, 1),
         TokenKind.PlusEqual => new Assignment(BinaryOperator.Add, 1),
