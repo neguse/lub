@@ -46,11 +46,11 @@ class LiderTest
     public Window InspectWindow() => lider.Inspector.Window;
     public Window SearchWindow() => lider.SearchWindow;
     public Window KeyboardWindow() => lider.KeyboardWindow;
-    public PanelView Panel(Window window) => lider.Panel(window);
+    public PanelView Panel(Window window) => lider.Panels.Of(window);
     public TitleView TitleOf(Window window) => lider.TitleOf(window);
     public WindowMotion? MotionOf(Window window) => lider.Stage.MotionOf(window);
     // Whether the running version is shown beside a changed file (else between its lines)
-    public bool DiffBeside() => lider.DiffBeside;
+    public bool DiffBeside() => lider.Panels.Beside;
     public void ShowTab(Window window, int tab) => lider.ShowTab(window, tab);
     // Without lider's windows, only the game
     public bool Hidden() => lider.Stage.Hidden;
@@ -101,10 +101,10 @@ class LiderTest
         var b = ViewportPoint(PointAt(at.Angle + at.W * 0.5f / Space.R, at.Y - at.H * 0.5f));
         return new Vec4(a.X, a.Y, b.X, b.Y);
     }
-    public float PixelRatio() => lider.PixelRatio;
+    public float PixelRatio() => lider.Fonts.PixelRatio;
     public void SetPixelRatio(float ratio)
     {
-        lider.PixelRatio = ratio;
+        lider.Fonts.PixelRatio = ratio;
     }
     // Shows everything in this part of the display only
     public void SetArea(float x, float y, float w, float h)
@@ -249,7 +249,7 @@ class LiderTest
     // What went wrong with a state or a value, "" if nothing did
     public string StateNotice() => lider.StateNotice;
     // What window says about changed initial values that the running objects do not take
-    public List<string> InitNotices(Window window) => lider.InitNotices(Work(), window);
+    public List<string> InitNotices(Window window) => CodePanels.NoticesOf(Work(), lider.Search, window, lider.Notices());
     // The code that drew what is under the pointer, the nearest first
     public List<string> What() => lider.What;
     public void HoverAt(float x, float y) => lider.HoverAt(x, y);

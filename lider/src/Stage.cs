@@ -17,8 +17,8 @@ class Stage
     // Window whose order or size was changed by a key, and seconds to keep it lifted
     Window? keyMoved = null;
     float keyLift = 0;
-    // Whether only the game picture is shown
-    public bool Hidden = false;
+    // Whether only the game picture is shown, as at the start
+    public bool Hidden = true;
     // Zen widens the focused window to the display, puts the inspector away, and dims the game. Not applied while focus is on the game, so that the game can be played
     public bool Zen = false;
     // Fraction of the display that a window in Zen takes
@@ -357,4 +357,7 @@ class WindowHit
 {
     public required Window Window;
     public required Vec2 Uv;
+
+    // The position in px of the window
+    public Vec2 Px() => new Vec2(Uv.X * Window.PxW, Uv.Y * Window.PxH);
 }

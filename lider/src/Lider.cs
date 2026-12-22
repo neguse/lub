@@ -34,12 +34,10 @@ class Lider : IGame
     public Slide Slide = new Slide { };
     public ScreenTags Tags = new ScreenTags { };
     public Edges Edges = new Edges { };
+    public CodePanels Panels = new CodePanels { };
+    public Fonts Fonts = new Fonts { };
     // Number of times the game took in saved source
     public int Reloads = 0;
-    MonoText? text = null;
-    // Glyphs for the panel body text (density → glyphs). Same column width and line height as text
-    Dictionary<int, MonoText> panelTexts = [];
-    Dictionary<Document, PanelView> panels = [];
     // Controllers: point with the right hand's aim, click with trigger, grab with grip (spread with both hands), scroll with the right stick, and step frames with the left stick while paused
     // Per hand (left 0, right 1): whether the trigger is pulled, the surface it points at, and the position on that surface
     List<bool> triggerDown = Lists.Repeat(false, 2);
@@ -47,8 +45,6 @@ class Lider : IGame
     List<Vec2> aimAt = [new Vec2(0, 0), new Vec2(0, 0)];
     // The hand that is pressing (-1 if none). Only one hand can press at a time
     int activeHand = -1;
-    // Panel where the left button or trigger was pressed (until release, selects up to the pointed position)
-    Window? pressed = null;
     bool rightGrip = false;
     bool leftGrip = false;
     float stepWait = 0;
@@ -87,10 +83,6 @@ class Lider : IGame
     float hoverStill = 0;
     // Code that drew the pointed game object (innermost first)
     public List<string> What = [];
-    // Number of MainTex pixels per 1 unit of screen coordinates (CSS px on web)
-    public float PixelRatio = 1;
-    // How the running version is shown while the text differs from it: on a board at the side, or inside the text (command code:diff-side)
-    public bool DiffBeside = true;
     // On-screen keyboard (toggled with the command keyboard:toggle and the left hand's Y). Its content is the Osk window, first shown on the screen low in front (desk)
     public Osk Keyboard = new Osk { };
     OskView oskView = new OskView { };
@@ -115,8 +107,6 @@ class Lider : IGame
     public float Opacity = 1;
     const float GameOpacity = 0.35f;
     bool inspectButton = false;
-    // Radius of the boards shown in front (the running-version board, the band when an area is set)
-    const float InspectR = Space.R - 0.12f;
     // Hints for the operations that currently apply to the pointed-at thing
     HintCard hintCard = new HintCard { };
     // Hint window and the screen it goes on (a flat screen fixed to the view; stacked in the bottom right corner)
@@ -150,7 +140,7 @@ class Lider : IGame
         }
         if (Options.Width > 0)
             App.Config(new ConfigOptions { Width = Options.Width, Height = Options.Height });
-        PixelRatio = Options.PixelRatio;
+        Fonts.PixelRatio = Options.PixelRatio;
         Costs.Enabled = Options.Profile;
         Game.Project = Options.Game != "" ? Paths.Normalize(Options.Game) : "";
         gameWindow.Content = new GameView { Version = Game.Saved };
@@ -165,7 +155,7 @@ class Lider : IGame
         Slide.Area = Options.Area;
         // Show the difference between the text and the running version inside the panel (inline) from the start (can be switched with the command code:diff-side)
         if (Options.InlineDiff)
-            DiffBeside = false;
+            Panels.Beside = false;
         // Record from startup, even when lider is not shown, so it can go back to frames before pausing.
         // While recording, the whole game state (statics and the objects reachable from them) is copied before each game step, so every frame is heavier by that much.
         // --rewind 0 disables recording
@@ -173,10 +163,8 @@ class Lider : IGame
         var work = Stage.Work;
         work.OpenFolder(Options.Root != "" ? Paths.Normalize(Options.Root) : Game.Dir());
         // The columns and lines of the editor are those of the characters that lider draws
-        var glyphs = MonoText.Make("lider_mono", Ttf, 15);
-        text = glyphs;
-        work.Editor.Metrics.CellW = glyphs.CellW;
-        work.Editor.Metrics.LineH = glyphs.LineH;
+        work.Editor.Metrics.CellW = Fonts.Plain().CellW;
+        work.Editor.Metrics.LineH = Fonts.Plain().LineH;
         work.Screens = [Stage.Backdrop, work.CodeScreen, palette, hud, desk];
         // At startup show only the game and put focus on the game (with --active, show everything from the start and put focus on Code)
         SetHidden(true);
@@ -194,21 +182,13 @@ class Lider : IGame
             work.FocusOn(Options.Open);
     }
 
-    // Notices about changed initial values of fields declared in the panel's file that did not reach the running instances.
-    // Fields whose declaration is not found go to the focused panel
-    public List<string> InitNotices(Workspace w, Window window)
+    // What the focused code window is to say, besides what belongs to its file
+    public List<string> Notices()
     {
         List<string> notices = [];
-        foreach (var name in w.InitChanged)
-        {
-            var declared = Search.Find(name);
-            if (declared is { } item ? item.Path != window.Code().Doc().Path : window != w.FocusWindow)
-                continue;
-            notices.Add($"{(declared is { } at ? $"{at.Line + 1}: " : "")}{name} の初期値は動いている物に入りません (Shift+F5 で作り直すと入る)");
-        }
-        if (Game.Draft is { } draft && draft.Notice != "" && window == w.FocusWindow)
+        if (Game.Draft is { } draft && draft.Notice != "")
             notices.Add(draft.Notice);
-        if (StateNotice != "" && window == w.FocusWindow)
+        if (StateNotice != "")
             notices.Add(StateNotice);
         return notices;
     }
@@ -258,7 +238,7 @@ class Lider : IGame
             return w.OnGame();
         if (gameHeld)
             return true;
-        if (Game.Paused() || pressed != null || Edges.Holding() || Stage.Grab.Holding() || Tags.Held != null)
+        if (Game.Paused() || Panels.Holding() || Edges.Holding() || Stage.Grab.Holding() || Tags.Held != null)
             return false;
         return !OverLider(w, Stage.Eye.RayAt(x, y));
     }
@@ -380,7 +360,7 @@ class Lider : IGame
             if (Edges.Holding())
                 Edges.Release();
             else
-                ReleasePress(w);
+                Panels.Release();
         }
     }
 
@@ -402,8 +382,8 @@ class Lider : IGame
         }
         else if (Edges.Holding())
             Edges.Drag(Stage, Stage.Eye.RayAt(at.X, at.Y));
-        else if (pressed != null)
-            DragTo(w, Stage.Eye.Pointed(at.X, at.Y));
+        else if (Panels.Holding())
+            Panels.Drag(Stage, Stage.Eye.Pointed(at.X, at.Y));
     }
 
     public void MouseWheel(MouseWheelEvent mouse)
@@ -694,7 +674,7 @@ class Lider : IGame
                 if (w.NextError() is { } error)
                     Search.GoToPlace(w, error.Path, error.Line - 1);
                 return true;
-            case LiderCommand.SwitchDiff: DiffBeside = !DiffBeside; return true;
+            case LiderCommand.SwitchDiff: Panels.Beside = !Panels.Beside; return true;
             case LiderCommand.CloseWindow: CloseFocused(w); return true;
             case LiderCommand.FocusLeft: Stage.FocusToward(-1, 0); return true;
             case LiderCommand.FocusRight: Stage.FocusToward(1, 0); return true;
@@ -859,25 +839,21 @@ class Lider : IGame
                 w.FocusTo(head.Window);
             return;
         }
-        if (Stage.CodeAt(ray) is { } hit && text != null)
+        if (Stage.CodeAt(ray) is { } hit)
         {
             w.FocusTo(hit.Window);
-            if (Panel(hit.Window).MarkAt(hit.Uv.X * hit.Window.PxW, hit.Uv.Y * hit.Window.PxH) is { } instance)
+            if (Panels.MarkAt(hit) is { } instance)
             {
                 if (instance.Id != "")
                     Inspector.ToggleInstance(Game, Fields, instance.Class, instance.Id);
                 else
                     Fields.NextPage(instance.Class);
-                return;
             }
             // While paused, pressing the value after a line rewrites that value
-            if (Game.Paused() && Panel(hit.Window).ValueAt(hit.Uv.X * hit.Window.PxW, hit.Uv.Y * hit.Window.PxH) is { } value)
-            {
+            else if (Game.Paused() && Panels.ValueAt(hit) is { } value)
                 EditValue(w, value.Path, value.Text);
-                return;
-            }
-            pressed = hit.Window;
-            w.Editor.Press(hit.Window.Code().View(), hit.Uv.X * hit.Window.PxW, hit.Uv.Y * hit.Window.PxH, name => RunByKey(name, false));
+            else
+                Panels.Press(w, hit, name => RunByKey(name, false));
             return;
         }
         if (pickGame && Game.Paused())
@@ -889,8 +865,6 @@ class Lider : IGame
     void ShowHints(Workspace w, Ray ray)
     {
         HoverMarks(w, ray);
-        if (text is not { } textNow)
-            return;
         if (!Options.Hints)
         {
             // Operation hints are not shown, but the load tag is
@@ -898,7 +872,7 @@ class Lider : IGame
             var detail = DetailHints(w, ray);
             if (detail.Count > 0)
             {
-                hintCard.Prepare(detail, textNow);
+                hintCard.Prepare(detail, Fonts.Plain());
                 PlaceHints(w);
             }
             return;
@@ -909,7 +883,7 @@ class Lider : IGame
             InspectShown = Inspector.Board.Shown,
             Zen = Stage.Zen,
             Differs = w.FocusWindow is { } focusWindow && focusWindow.Code().Doc().Differs(),
-            SideBySide = DiffBeside,
+            SideBySide = Panels.Beside,
             Paused = Game.Paused(),
             Errors = w.NextError() != null,
             What = What,
@@ -926,26 +900,18 @@ class Lider : IGame
         else if (onBoard is { } uv)
             Inspector.Hint(c, Game, uv);
         else if (Stage.CodeAt(ray) is { } over)
-        {
-            c.Target = HintTarget.Window;
-            c.Editable = Game.Paused() && Panel(over.Window).ValueAt(over.Uv.X * over.Window.PxW, over.Uv.Y * over.Window.PxH) != null;
-            if (Panel(over.Window).MarkAt(over.Uv.X * over.Window.PxW, over.Uv.Y * over.Window.PxH) is { } mark)
-            {
-                c.InstanceMark = mark.Id != "";
-                c.MoreMark = mark.Id == "";
-            }
-        }
+            Panels.Hint(c, Game, over);
         var hints = DetailHints(w, ray);
         foreach (var h in HintRules.For(c, w.Editor.Keymap))
             hints.Add(h);
-        hintCard.Prepare(hints, textNow);
+        hintCard.Prepare(hints, Fonts.Plain());
         PlaceHints(w);
     }
 
     // Hints while the mouse belongs to the game: shows only operations that do not depend on what is pointed at
     void ShowGameHints(Workspace w)
     {
-        if (text is not { } t || !Options.Hints)
+        if (!Options.Hints)
             return;
         hintCard.Prepare(HintRules.For(new HintContext
         {
@@ -953,7 +919,7 @@ class Lider : IGame
             Zen = Stage.Zen,
             Paused = Game.Paused(),
             Errors = w.NextError() != null,
-        }, w.Editor.Keymap), t);
+        }, w.Editor.Keymap), Fonts.Plain());
         PlaceHints(w);
     }
 
@@ -1029,20 +995,8 @@ class Lider : IGame
     {
         if (!Costs.Enabled)
             return [];
-        var lines = Inspector.At(Stage, ray) is { } uv ? Inspector.LoadAt(uv) : Stage.CodeAt(ray) is { } over ? LoadAt(w, over) : [];
+        var lines = Inspector.At(Stage, ray) is { } uv ? Inspector.LoadAt(uv) : Stage.CodeAt(ray) is { } over ? Panels.LoadAt(w, Costs, Search, over) : [];
         return lines.Select(line => new Hint { Icon = HintIcon.None, Key = "", Label = line });
-    }
-
-    // The load of the line at which hit points in words (nothing if there is no load there)
-    List<string> LoadAt(Workspace w, WindowHit hit)
-    {
-        var doc = hit.Window.Code().Doc();
-        var line = Panel(hit.Window).CostLineAt(hit.Uv.X * hit.Window.PxW, hit.Uv.Y * hit.Window.PxH);
-        var live = line < 0 ? -1 : doc.LiveLine(line - 1);
-        if (live < 0 || Costs.At(doc.Path, live + 1) is not { } cost)
-            return [];
-        var method = Search.MethodAt(doc.Path, line);
-        return LoadProfile.Detail(cost, $"{(method != "" ? $"{method}  " : "")}{w.Relative(doc.Path)}:{line}", Costs.PassesAt(doc.Path, live + 1));
     }
 
     // While the mouse and controllers belong to the game, clears the hints and highlight for the pointed thing
@@ -1056,31 +1010,6 @@ class Lider : IGame
         What = [];
     }
 
-    // Width between the focused panel and the running-version board to its left (meters on the surface; 0 if not shown)
-    float OldBoardW()
-    {
-        if (Stage.Work.FocusWindow is not { } window || !Panel(window).OldShown)
-            return 0;
-        return PanelView.OldW * (Stage.MotionOf(window) is { } m ? m.Scale.Value : window.Scale) + PanelView.OldGap;
-    }
-
-    // If pointing over the pressed panel, select from the pressed point to there
-    void DragTo(Workspace w, Ray ray)
-    {
-        if (pressed is not { } p || !w.Windows().Contains(p))
-            return;
-        if (Stage.HitCode(p, ray) is { } uv)
-            p.Code().View().Drag(uv.X * p.PxW, uv.Y * p.PxH, w.Editor.Mods.Ctrl);
-    }
-
-    void ReleasePress(Workspace w)
-    {
-        if (pressed is not { } p)
-            return;
-        p.Code().View().Release();
-        pressed = null;
-    }
-
     void RequestPick(Ray ray)
     {
         pickPending = true;
@@ -1091,56 +1020,6 @@ class Lider : IGame
         PointGames(pickX, pickY);
         if (gamePointed != null && gamePointed == GameWindow(Game.Watched()))
             Game.Watched().Pick(gameUv);
-    }
-
-    // Panel body text glyphs at the density that fits the current screen
-    MonoText PanelText()
-    {
-        var density = 1;
-        if (Stage.Eye.Unrolled())
-        {
-            var sh = Gfx.Size().Height;
-            // On web, Gfx.Size is in CSS px, so the page passes the pixel ratio
-            density = PanelView.DensityFor((int)(sh * PixelRatio));
-        }
-        if (density == 1)
-            return text ?? throw new Exception("no text");
-        var dense = panelTexts.GetOrNull(density) ?? MonoText.Make($"lider_mono_{density}", Ttf, 15, density);
-        panelTexts[density] = dense;
-        return dense;
-    }
-
-    const string Ttf = "data/UDEVGothic-Regular.ttf";
-
-    // Board for each panel view
-    public PanelView Panel(Window window)
-    {
-        var doc = window.Code().Doc();
-        var panel = panels.GetOrNull(doc) ?? PanelView.Make($"lider_panel_{panels.Count}", doc);
-        panels[doc] = panel;
-        return panel;
-    }
-
-    // Child board of a code window that shows the running version side by side (null if there is none)
-    public static Window? DiffOf(Window window)
-    {
-        return window.Children.FirstOrNull(child => child.Content is Diff);
-    }
-
-    // Make the running-version board a child of the code window only while shown, and place it in front, to the left of the parent (the parent's order does not change)
-    static void PlaceDiff(Window window, bool shown)
-    {
-        if (!shown)
-        {
-            if (DiffOf(window) is { } old)
-                window.Disown(old);
-            return;
-        }
-        var board = DiffOf(window) ?? new Window { Content = new Diff { Code = window.Code() } };
-        if (board.Parent == null)
-            window.Adopt(board);
-        board.Size = new Vec2(PanelView.OldW * window.Scale, window.UnscaledSize().Y * window.Scale);
-        board.Position = new Vec3(-(window.UnscaledSize().X * window.Scale * 0.5f + PanelView.OldGap + board.Size.X * 0.5f), 0, InspectR - Space.R);
     }
 
     // Window title band. The same one is attached to windows of any content, and placement, hit testing, and drawing are handled in one path
@@ -1172,7 +1051,7 @@ class Lider : IGame
             title.Tab = window.Code().Tab;
             // Show the seconds it took to apply the change after the tabs
             title.Label = Stage.MotionOf(window) is { } motion && motion.LandLabel > 0 ? $"{(int)(motion.LandSeconds * 100) / 100.0f}s" : "";
-            title.PxW = Panel(window).PxW;
+            title.PxW = window.PxW;
             title.Marks.Add(TitleView.Close);
         }
         else if (window == Inspector.Window)
@@ -1436,12 +1315,12 @@ class Lider : IGame
     // Pixel count for drawing the game image. On a flat screen pasted on the display, the pixels of the rectangle on the display; on other screens, pixels that fit the window size
     int GamePxW(Window window)
     {
-        return (int)((window.ContentRect is { } contentRect ? contentRect.W : window.Size.X * PanelView.BasePxW / PanelView.BaseW) * PixelRatio);
+        return (int)((window.ContentRect is { } contentRect ? contentRect.W : window.Size.X * PanelView.BasePxW / PanelView.BaseW) * Fonts.PixelRatio);
     }
 
     int GamePxH(Window window)
     {
-        return (int)((window.ContentRect is { } contentRect ? contentRect.H : window.Size.Y * PanelView.BasePxW / PanelView.BaseW) * PixelRatio);
+        return (int)((window.ContentRect is { } contentRect ? contentRect.H : window.Size.Y * PanelView.BasePxW / PanelView.BaseW) * Fonts.PixelRatio);
     }
 
     // The game image window the mouse last pointed at (null if none), the position within the image, and the width of the image on the display
@@ -1768,12 +1647,6 @@ class Lider : IGame
     void DeclareFrame(Workspace w, float dt)
     {
         Stage.FitCode();
-        foreach (var window in w.Windows())
-        {
-            var panel = Panel(window);
-            panel.PxW = window.PxW;
-            panel.PxH = window.PxH;
-        }
         Inspector.Board.Lapse();
         LoadArrangements(w);
         LoadKeys();
@@ -1782,16 +1655,12 @@ class Lider : IGame
         Inspector.TakeTrace(w, Game);
         Costs.Refresh(Game.Watched());
         Costs.Viewing = Inspector.Board.Shown && Inspector.Board.Load;
-        // While viewing the profile, show load numbers in place of line numbers (line numbers are not drawn, and the column is wide enough for 4 digits)
-        var numbersOff = Costs.Enabled && Costs.Viewing;
-        w.Editor.Metrics.LineNumbers = !numbersOff;
-        w.Editor.Metrics.MinNumberWidth = numbersOff ? PanelView.NumberCells * PanelText().CellW : 0;
         LogFocus(w);
-        if (text is not { } glyphs || Stage.Hidden || !Quad3d.Ensure())
+        if (Stage.Hidden || !Quad3d.Ensure())
             return;
         PanelView.DeclareShaders();
         Opacity = Ease.Toward(Opacity, w.OnGame() ? GameOpacity : 1, dt, 0.25f);
-        var panelText = PanelText();
+        var panelText = Fonts.OnPanels(Stage.Eye.Unrolled());
         w.Tick(dt);
         w.Sync();
         TakePick(w);
@@ -1804,34 +1673,11 @@ class Lider : IGame
         fieldFrames++;
         if (now % ScanFrames == 0)
             Search.Refresh(w);
-        // Texture redraws are done outside the pass to the display
-        foreach (var window in w.Windows())
-        {
-            if (Stage.Eye.Unrolled() && !window.Sized)
-            {
-                window.Sized = true;
-                window.Scale = Space.FlatScale;
-            }
-            var panel = Panel(window);
-            panel.Errors = w.ErrorsIn(window.Code().Doc().Path);
-            panel.Notices = InitNotices(w, window);
-            panel.ErrorsVersion = w.ErrorsVersion;
-            panel.Costs = Costs;
-            panel.Fields = Fields.For(Search.DeclarationsIn(window.Code().Doc().Path), window.Code().View().FirstVisibleLine(), window.Code().View().LastVisibleLine());
-            var differs = window == w.FocusWindow && window.Code().Doc().Differs();
-            panel.OldShown = differs && DiffBeside && !Stage.ZenShown();
-            PlaceDiff(window, panel.OldShown);
-            panel.Inline = differs && !DiffBeside;
-            window.Code().View().SetGaps(panel.Inline ? window.Code().Doc().InlineGaps() : []);
-            _ = panel.Prepare(w.Editor, panelText, w.Trace);
-        }
+        // The textures are drawn outside the pass to the display
+        Panels.Prepare(Stage, panelText, Search, Fields, Costs, Notices());
         Stage.Arrange();
-        // Panels in their closing animation are not redrawn, but they are drawn, so keep declaring the texture
-        foreach (var (window, _) in Stage.Motions.Pairs())
-            if (!w.Windows().Contains(window))
-                Panel(window).Declare(panelText);
         // Keep the atlas even for text other than the panel body text, since hints and inspect use it
-        glyphs.Glyphs.Ensure();
+        Fonts.Plain().Glyphs.Ensure();
         if (Search.Shown || Inspector.Board.Shown)
             Search.Refresh(w);
         Inspector.Board.Prepare(panelText, Game.Watched(), w, Search, Fields, Costs);
@@ -1882,7 +1728,7 @@ class Lider : IGame
         var forGame = MouseForGame(w, mouse.X, mouse.Y);
         if (!forGame && Input.MouseDown(MouseButton.Right) && !Stage.Grab.Holding() && Tags.Held == null)
             Slide.Drag(Stage, Input.MouseDelta().X);
-        Slide.Step(Stage, Inspector, OldBoardW(), dt);
+        Slide.Step(Stage, Inspector, Panels.OldW(Stage), dt);
         PointOsk(w, 0, null);
         PointOsk(w, 1, Stage.Eye.RayAt(mouse.X, mouse.Y));
         if (!forGame)
@@ -1899,10 +1745,6 @@ class Lider : IGame
         DrawScene(w, Stage.Eye.World);
         Gfx.EndPass();
     }
-
-    // Height of the floor where panels cast light, and distance from the cylinder axis (the origin is the midpoint of both eyes after Recenter; the floor height is provisional)
-    const float FloorY = -1.1f;
-    const float FloorR = Space.R * 0.8f;
 
     static XrHand Hand(int hand) => hand == 0 ? XrHand.Left : XrHand.Right;
 
@@ -1942,11 +1784,11 @@ class Lider : IGame
                         Click(w, ray, true);
                 }
                 else if (activeHand == h && !oskOnly)
-                    DragTo(w, ray);
+                    Panels.Drag(Stage, ray);
             }
             else if (activeHand == h)
             {
-                ReleasePress(w);
+                Panels.Release();
                 activeHand = -1;
             }
             triggerDown[h] = down;
@@ -2093,7 +1935,7 @@ class Lider : IGame
                 LastLandAt = now;
             }
             // When a line finishes sinking into the surface, a wave spreads from there
-            var panel = Panel(window);
+            var panel = Panels.Of(window);
             if (panel.Step(dt) > 0)
             {
                 m.Ripple = 1;
@@ -2226,14 +2068,14 @@ class Lider : IGame
     float CursorY(Window window, WindowMotion m)
     {
         var view = window.Code().View();
-        var v = (view.LineY(view.Doc.Selected().Line1) + (text is { } t ? t.LineH * 0.5f : 0)) / window.PxH;
+        var v = (view.LineY(view.Doc.Selected().Line1) + view.LineHeight() * 0.5f) / window.PxH;
         return m.Y.Value + (0.5f - v) * window.UnscaledSize().Y * m.Scale.Value;
     }
 
     // Scatters particles from at, px in the panel's view (top left of the line) (not if outside the panel)
     void BurstAt(Window window, WindowMotion m, Vec2 at, Color color, int n, float life)
     {
-        var panel = Panel(window);
+        var panel = Panels.Of(window);
         var lh = window.Code().View().LineHeight();
         if (at.Y < 0 || at.Y + lh > window.PxH || at.X < 0 || at.X > window.PxW)
             return;
@@ -2301,18 +2143,7 @@ class Lider : IGame
             Quad3d.CurvedSolid(world, new Color(0.25f, 0.45f, 1.0f, 0.07f * Cold), 0, 0, Space.R + 2, 2 * Math.PI * (Space.R + 2), 6);
         if (Stage.ZenShown())
             Quad3d.CurvedSolid(world, new Color(0, 0, 0, 0.55f), 0, 0, Space.R + 2, 2 * Math.PI * (Space.R + 2), 40);
-        // Light that panels cast at their feet (the focused panel is a little brighter)
-        foreach (var (window, m) in Stage.Motions.Pairs())
-        {
-            // Only panels placed in the world cast light on the floor
-            if (Stage.ScreenFor(window).OnPlane())
-                continue;
-            var a = m.Angle.Value;
-            var at = world.Shape.At(a, FloorY, FloorR);
-            var size = window.UnscaledSize().X * m.Scale.Value * 1.4f;
-            Quad3d.Soft(world, Mat4.Translate(at) * Mat4.RotateY(world.Shape.Facing(a)) * Mat4.RotateX(-Math.PI / 2) * Mat4.Scale(new Vec3(size, size * 0.7f, 1)),
-                new Color(0.35f, 0.75f, 1.0f, 0.06f + 0.06f * Math.Max(0, Math.Min(1, m.Glow.Value))));
-        }
+        Panels.DrawLight(Stage, world);
         // In XR, images on flat screens (game image, inspector) are drawn as screen surfaces before everything else (outside XR, ScreenView puts them on the display)
         if (Stage.Eye.InXr)
             foreach (var screen in Stage.Work.Screens)
@@ -2342,17 +2173,12 @@ class Lider : IGame
             var angle = m.Angle.Value;
             var y = m.Y.Value;
             var scale = m.Scale.Value;
-            var panel = Panel(window);
             var on = Stage.Eye.CanvasOf(Stage.ScreenFor(window), world);
-            panel.Flat = !Stage.Eye.InXr;
-            panel.FrameAngle = (particles.Next() - 0.5f) * 0.03f * m.Shake * m.Shake;
-            panel.FrameY = (particles.Next() - 0.5f) * 0.05f * m.Shake * m.Shake;
-            panel.Draw(angle, y, scale, on, m.Z.Value, m.Glow.Value, m.Alarm);
+            var shake = new Vec2((particles.Next() - 0.5f) * 0.03f * m.Shake * m.Shake, (particles.Next() - 0.5f) * 0.05f * m.Shake * m.Shake);
+            Panels.Draw(Stage, window, m, shake, m.Alarm, world);
             DrawTitle(w, window, world);
-            // The running-version board is a child of the code window: placed in the parent's coordinates and drawn in front of the parent
-            if (DiffOf(window) is { } board && board.Position is { } position)
-                panel.DrawOld(on, angle + position.X * scale / window.Scale / Space.R, y + position.Y, board.Size.X * scale / window.Scale,
-                    board.Size.Y * scale / window.Scale, Space.R + position.Z);
+            Panels.DrawOld(Stage, window, m, world);
+            var panel = Panels.Of(window);
             foreach (var l in Landings)
                 if (l.Window == window)
                     panel.DrawLanding(on, angle, y, scale, m.Z.Value, l);
@@ -2390,18 +2216,18 @@ class Lider : IGame
                 Quad3d.CurvedSolid(on, new Color(1.0f, 0.2f, 0.15f, 0.25f * m.Alarm), angle, y, r, width,
                     window.UnscaledSize().Y * scale);
             // Mark on the jumped-to line: a bright band between dark lines (visible on any background)
-            if (m.Arrive > 0 && text is { } t && window == w.FocusWindow)
+            if (m.Arrive > 0 && window == w.FocusWindow)
             {
                 var cy = CursorY(window, m);
-                var bandH = t.LineH / window.PxH * window.UnscaledSize().Y * scale;
+                var bandH = panel.Doc.View.LineHeight() / window.PxH * window.UnscaledSize().Y * scale;
                 Quad3d.CurvedSolid(on, new Color(0.5f, 0.9f, 1.0f, 0.5f * m.Arrive), angle, cy, r, width, bandH);
                 Quad3d.CurvedSolid(on, new Color(0, 0, 0, 0.7f * m.Arrive), angle, cy + bandH * 0.55f, r, width, bandH * 0.1f);
                 Quad3d.CurvedSolid(on, new Color(0, 0, 0, 0.7f * m.Arrive), angle, cy - bandH * 0.55f, r, width, bandH * 0.1f);
             }
             // The typed line flashes briefly
-            if (m.Pulse > 0 && text is { } glyphs && window == w.FocusWindow)
+            if (m.Pulse > 0 && window == w.FocusWindow)
                 Quad3d.CurvedSolid(on, new Color(1.0f, 0.85f, 0.4f, 0.18f * m.Pulse), angle,
-                    CursorY(window, m), r, width, glyphs.LineH / window.PxH * window.UnscaledSize().Y * scale);
+                    CursorY(window, m), r, width, panel.Doc.View.LineHeight() / window.PxH * window.UnscaledSize().Y * scale);
         }
         // Game images on screens pasted on the display that are not flat are drawn on surfaces in space (images on flat screens pasted on the display are drawn by ScreenView)
         foreach (var screen in Stage.Work.Screens)
