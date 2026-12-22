@@ -208,13 +208,20 @@ static void drop_line(void *context, const TcsLine *line) {
   (void)line;
 }
 
-// Who ran a line is known only while it runs, so the lines from before are
-// gone when they were not left out for this thing.
+static void drop_value(void *context, const TcsValue *value) {
+  (void)context;
+  (void)value;
+}
+
+// Who ran a line is known only while it runs, so the lines and the values from
+// before are gone when they were not left out for this thing.
 static void narrow(Debug *d, TcsHeap *heap, uint32_t id) {
   if (id == d->only)
     return;
-  if (id)
+  if (id) {
     tcs_vm_take_lines(heap, drop_line, NULL);
+    tcs_vm_take_values(heap, drop_value, NULL);
+  }
   tcs_vm_watch_only(heap, id);
   d->only = id;
 }

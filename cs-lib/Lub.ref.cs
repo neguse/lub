@@ -1166,6 +1166,7 @@ static partial class Sys
 
     /// 前に呼んでから代入した値を返し、記録を空にする。
     /// 1 frame に何度も通る代入は最後の値になる。
+    /// 最後の `TakeTraceFor` が個体で選んでいる間は、代入も同じに選ぶ。
     /// 順番は決まっていない。
     public static partial List<TraceValue> TakeValues(AppRef app);
 

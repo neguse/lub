@@ -4,6 +4,7 @@
 //   - Active is whether any part of the file ran within Fade frames
 //   - The site "file:line:col:target" of an assigned value is split at the last 3 ':', and ValuesAt returns the values of a line in column order (they disappear after Fade frames).
 //     ChangedAt is the frame where the text changed (a value seen for the first time does not count as changed), and Steady is the number of frames the text before the change lasted. For numbers, the values of the most recent Fade frames are kept in Samples
+//   - After Forget, no line has run and no value was assigned, but the file still counts as one that runs
 //   - Even if written differently, paths whose tails match at '/' boundaries are the same file, and files that come later are matched again
 //   - If several files match, it chooses in the order of the same path, then the single longest match, and if it cannot choose, it picks none of them.
 //     Workspace.Resolve, which looks up from the minimap list, chooses the same way
@@ -106,6 +107,12 @@ class TestTrace : IGame
             log.Value("C:/src/a/Foo.cs:3:20:b.Hp", $"{i}");
         }
         Test.Check(vs[1].Count == TraceLog.Fade, $"kept {vs[1].Count} samples, want {TraceLog.Fade}");
+        log.Hit("C:/src/a/Foo.cs:3");
+        log.Forget();
+        Test.Check(log.Age("a/Foo.cs", 3) == -1 && log.ValuesAt("a/Foo.cs", 3).Count == 0 && log.Active("a/Foo.cs"), "did not forget the line and its values, or the file");
+        log.Value("C:/src/a/Foo.cs:3:20:b.Hp", "9");
+        var again = log.ValuesAt("a/Foo.cs", 3);
+        Test.Check(again.Count == 1 && again[0].Count == 1 && again[0].ChangedAt < 0, "a value after Forget is not the first one");
     }
 
     void CheckSameName()

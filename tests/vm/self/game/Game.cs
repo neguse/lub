@@ -1,6 +1,7 @@
 // What Sys and Gfx.Pick say about one object of a class of the app that was opened (../child/Child.cs).
 // - Sys.InspectInstances gives each object that the state holds once, with the path and the id that Sys.Inspect gives.
 // - Sys.TakeTraceFor leaves out the lines that only other objects of the class of the pinned one ran, also in the first call after another was pinned.
+//   Sys.TakeValues leaves out what they assigned.
 // - A PickCaller has the id of `this` of each step on the way to the draw.
 using Lub;
 
@@ -34,22 +35,27 @@ class Game : IGame
                 Expect("the instances", found, "Child game(Child), Crate game(Child).left (left), Crate game(Child).right");
                 Sys.InspectPin(child, "left", "game(Child).left");
                 _ = Sys.TakeTraceFor(child, "left");
+                _ = Spins(child);
                 break;
             case 4:
                 Expect("the lines of the left one", Of(Sys.TakeTraceFor(child, "left")), "Draw, Frame");
+                Expect("the values of the left one", Spins(child), "");
                 Sys.InspectPin(child, "left", "game(Child).right");
                 break;
             case 5:
                 Expect("the lines of the right one under the same key", Of(Sys.TakeTraceFor(child, "left")), "Draw, Spin, Frame");
+                Expect("the values of the right one", Spins(child), "Child.cs:18:9:Spins = 5");
                 break;
             case 6:
                 // What ran in this frame was the right one's
                 Sys.InspectPin(child, "left", "game(Child).left");
                 Expect("the lines from before the key was given to another", Of(Sys.TakeTraceFor(child, "left")), "");
+                Expect("the values from before", Spins(child), "");
                 _ = Sys.TakeTraceFor(child, "");
                 break;
             case 7:
                 Expect("the lines of all", Of(Sys.TakeTraceFor(child, "")), "Draw, Spin, Frame");
+                Expect("the values of all", Spins(child), "Child.cs:18:9:Spins = 7");
                 Gfx.Pick(child, Gfx.MainTex, 16, 32);
                 break;
             default: break;
@@ -72,6 +78,10 @@ class Game : IGame
         if (lines.Contains("Child.cs:34")) names.Add("Frame");
         return names.Join(", ");
     }
+
+    // What was assigned to Crate.Spins
+    static string Spins(AppRef app) =>
+        Sys.TakeValues(app).Where(value => value.Site.EndsWith(":Spins")).Select(value => $"{value.Site} = {value.Text}").Join(", ");
 
     static string IdOf(AppRef app, string path, string name)
     {

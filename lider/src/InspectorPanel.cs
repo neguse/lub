@@ -227,8 +227,8 @@ class InspectorPanel
         var changed = Board.Tree.ScopeId != traced;
         traced = Board.Tree.ScopeId;
         w.Trace.Take(game.Watched().TakeTraceFor(traced != "" ? InspectTree.ScopePin : ""), game.Watched().TakeValues());
-        // The lines taken now ran before the scope changed, so they are of other instances too
+        // What was taken so far may be of other instances
         if (changed)
-            w.Trace.ForgetLines();
+            w.Trace.Forget();
     }
 }

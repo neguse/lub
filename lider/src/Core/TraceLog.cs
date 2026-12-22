@@ -59,12 +59,16 @@ class TraceLog
     // lider path → trace path (the same file if the endings match, even when written differently)
     Dictionary<string, string> alias = [];
 
-    // When the filter changes, clears the marks of earlier lines (so marks from the previous instance do not remain).
+    // When the filter changes, clears the marks and the values of earlier lines, which may be of another instance.
     // Keeps the file and the last frame it was passed (for the mark of the running file)
-    public void ForgetLines()
+    public void Forget()
     {
+        valueSites = [];
         foreach (var (_, file) in files.Pairs())
+        {
             file.Lines = [];
+            file.Values = [];
+        }
     }
 
     // Takes what the game did in a frame: the lines it passed and the values it assigned.
