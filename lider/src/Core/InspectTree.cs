@@ -344,7 +344,7 @@ class InspectTree
             for (var i = 0; i < decls.Count; i++)
             {
                 var d = decls[i];
-                if (d.IsType || !d.Name.StartsWith($"{cls}.") )
+                if (d.IsType || !d.Name.StartsWith($"{cls}."))
                     continue;
                 var glows = known ?? MethodGlows(w, path, decls);
                 known = glows;
