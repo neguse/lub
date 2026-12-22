@@ -95,6 +95,18 @@ static class Kinds
         Kind.Slime => 2,
     };
 }
+//---- a switch that gives back something for every case, and nothing behind it
+static class Kinds
+{
+    static int Show(bool isBat) //! return
+    {
+        switch (isBat)
+        {
+            case true: return 1;
+            case false: return 2;
+        }
+    }
+}
 //---- a switch over a number without the rest
 static class Kinds
 {
