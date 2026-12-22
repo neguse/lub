@@ -1,0 +1,112 @@
+# Writes vm_library.c: the functions of the standard library that are written in C (src/tcs-runtime/tcs_library.h), each in the shape TcsNative
+# in which the VM calls C. What there is and with which types stands in the `partial` methods of src/tcs-system.
+#
+#   cmake -DSYSTEM=<src/tcs-system> -DOUT=<vm_library.c> -P library.cmake
+
+file(GLOB_RECURSE declarations ${SYSTEM}/*.ref.cs)
+list(SORT declarations)
+
+# The letters for a type, as is_like in vm_library.h reads them, and what it is in C.
+function(read_type type letters c)
+  if(type MATCHES "^\\((.*)\\)\\?$")
+    # Of a tuple only the types of its parts.
+    string(REPLACE ", " ";" parts "${CMAKE_MATCH_1}")
+    set(all "")
+    foreach(part IN LISTS parts)
+      string(REGEX REPLACE " .*" "" part "${part}")
+      read_type("${part}" one ignored)
+      string(APPEND all "${one}")
+    endforeach()
+    set(${letters} "?(${all})" PARENT_SCOPE)
+    set(${c} "" PARENT_SCOPE)
+  elseif(type MATCHES "^List<(.*)>$")
+    read_type("${CMAKE_MATCH_1}" item ignored)
+    set(${letters} "L${item}" PARENT_SCOPE)
+    set(${c} "TcsList *" PARENT_SCOPE)
+  elseif(type MATCHES "^(.*)\\?$")
+    read_type("${CMAKE_MATCH_1}" of of_c)
+    set(${letters} "?${of}" PARENT_SCOPE)
+    if(of_c MATCHES "\\*$")
+      set(${c} "${of_c}" PARENT_SCOPE)
+    else()
+      set(${c} "" PARENT_SCOPE)
+    endif()
+  else()
+    set(names void bool byte int long float double string T)
+    set(all_letters v b y i l f d s o)
+    set(all_c void bool uint8_t int32_t int64_t float double "TcsString *" "void *")
+    list(FIND names "${type}" at)
+    if(at LESS 0)
+      message(FATAL_ERROR "vm_library.c: no word for the type ${type}")
+    endif()
+    list(GET all_letters ${at} letter)
+    list(GET all_c ${at} name)
+    set(${letters} "${letter}" PARENT_SCOPE)
+    set(${c} "${name}" PARENT_SCOPE)
+  endif()
+endfunction()
+
+set(methods "")
+foreach(file IN LISTS declarations)
+  file(STRINGS ${file} lines REGEX "partial")
+  foreach(line IN LISTS lines)
+    if(line MATCHES "partial class ([A-Za-z]+)")
+      set(class ${CMAKE_MATCH_1})
+    elseif(line MATCHES "static partial (.+) ([A-Za-z0-9]+)(<T>)?\\((.*)\\)")
+      set(result "${CMAKE_MATCH_1}")
+      set(name "TinySystem_${class}_${CMAKE_MATCH_2}")
+      string(REPLACE "this " "" parameters "${CMAKE_MATCH_4}")
+      string(REPLACE ", " "|" parameters "${parameters}")
+      list(APPEND methods "${name}@${result}@${parameters}")
+      math(EXPR count_${name} "0${count_${name}} + 1")
+    endif()
+  endforeach()
+endforeach()
+
+set(functions "")
+set(rows "")
+foreach(method IN LISTS methods)
+  string(REPLACE "@" ";" method "${method}")
+  list(GET method 0 name)
+  list(GET method 1 result)
+  list(GET method 2 parameters)
+  string(REPLACE "|" ";" parameters "${parameters}")
+  # Methods that differ only in the kind of number have it behind their name.
+  if(count_${name} GREATER 1)
+    string(REGEX REPLACE " .*" "" kind "${parameters}")
+    string(APPEND name "_${kind}")
+  endif()
+  read_type("${result}" letters result_c)
+  set(passed "heap")
+  if(letters MATCHES "^L")
+    string(APPEND passed ", types->result")
+  elseif(result_c STREQUAL "")
+    string(APPEND passed ", into")
+  endif()
+  set(at 0)
+  foreach(parameter IN LISTS parameters)
+    string(REGEX REPLACE " [A-Za-z0-9]+$" "" type "${parameter}")
+    read_type("${type}" letter type_c)
+    string(APPEND letters "${letter}")
+    string(APPEND passed ", *(${type_c} *)arguments[${at}]")
+    math(EXPR at "${at} + 1")
+  endforeach()
+  if(result_c STREQUAL "" OR result_c STREQUAL "void")
+    set(put "")
+  else()
+    set(put "*(${result_c} *)into = ")
+  endif()
+  string(APPEND functions "static void call_${name}(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {\n"
+    "  (void)into, (void)types;\n  ${put}${name}(${passed});\n}\n")
+  string(APPEND rows "  {\"${name}\", \"${letters}\", call_${name}},\n")
+endforeach()
+
+file(CONFIGURE OUTPUT ${OUT} @ONLY CONTENT [[
+// Written by library.cmake.
+#include "tcs_library.h"
+#include "vm_library.h"
+
+@functions@
+const LibraryFunction library_functions[] = {
+@rows@  {0, 0, 0}};
+]])
