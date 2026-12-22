@@ -2,8 +2,8 @@ using Shapes;
 
 namespace Il;
 
-// Functions of the IL as text, one line for each statement: for people who want to see what Bind made of a line, for its tests, and for the
-// reload, which compares the text of initial values. It names things and shows no numbers of the program, because those change with every edit.
+// Functions of the IL as text, one line for each statement: for people who want to see what Bind made of a line, and for its tests. It names
+// things and shows no numbers of the program.
 class IlText
 {
     public required Program Program;
@@ -18,14 +18,6 @@ class IlText
         show.lines.Add($"{show.NameOf(function.Result)} {function.Name}({parameters.Join(", ")})");
         show.All(function.Body, "    ");
         return show.lines;
-    }
-
-    // What the initial value of a static says.
-    public static string Initial(Program program, int number)
-    {
-        var function = program.Functions[program.Statics[number].Initial];
-        if (function.Body.Count == 1 && function.Body[0].Form is Return only) return new IlText { Program = program, Function = function }.Text(only.Value);
-        return Lines(program, function).Skip(1).Join("\n");
     }
 
     string NameOf(TypeId type) => Program.Types[type.Number].Name;
