@@ -92,6 +92,27 @@ static class Registers
         _ => [at + 1],
     };
 
+    // Whether the program can come from the instruction to the one behind it without a jump.
+    public static bool GoesOn(Instruction instruction) => !(instruction is JumpOp or SwitchOp or ReturnOp or StopOp);
+
+    // For each instruction that is jumped to, the ones that do.
+    public static Dictionary<int, List<int>> JumpsTo(List<Instruction> instructions)
+    {
+        Dictionary<int, List<int>> jumps = [];
+        for (var i = 0; i < instructions.Count; i++)
+        {
+            if (GoesOn(instructions[i]) && instructions[i] is not JumpIfOp) continue;
+            var next = NextOf(instructions[i], i);
+            // The way of a JumpIf that is not a jump comes last.
+            foreach (var to in instructions[i] is JumpIfOp ? next.Take(1) : next)
+            {
+                if (!jumps.ContainsKey(to)) jumps[to] = [];
+                if (!jumps[to].Contains(i)) jumps[to].Add(i);
+            }
+        }
+        return jumps;
+    }
+
     // The same instruction with register number i called registers[i], and a jump to instruction number i going to instructions[i].
     public static Instruction Renamed(Instruction instruction, List<int> registers, List<int> instructions) => instruction switch
     {
