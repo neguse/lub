@@ -21,7 +21,7 @@ class Player { object bag = 3; } //! object
 //---- a type that is found while running
 class Player { dynamic bag = 3; } //! dynamic
 //---- a pointer
-class Player { unsafe int* hp = null; } //! unsafe //! name
+class Player { unsafe int* hp = null; } //! unsafe //! pointers
 //---- a pointer to a function
 class Player { unsafe delegate*<int, void> hit = null; } //! unsafe //! delegate
 //---- a pointer to a function of C
@@ -59,7 +59,7 @@ readonly struct Cell { } //! readonly //! record struct
 ref struct Cell { } //! ref //! record struct
 //---- a ref struct with an interface
 interface IActor { void Step(); }
-ref struct Bat : IActor { public void Step() { } } //! ref //! record struct //! interface
+ref struct Bat : IActor { public void Step() { } } //! ref //! record struct
 //---- a record that is an object
 record Cell(int X, int Y); //! record struct
 //---- a record that says that it is an object
@@ -81,7 +81,7 @@ class Bat(int hp) : Actor(hp) { } //! constructors //! {
 class Actor { }
 //---- a record with a base record
 record Cell(int X); //! record struct
-record Wall(int X) : Cell(X); //! record struct //! class
+record Wall(int X) : Cell(X); //! record struct
 //---- virtual, override and base
 class Actor { public virtual int Hp() => 1; } //! virtual
 class Bat : Actor
@@ -168,7 +168,7 @@ interface IActor { static abstract int Count(); } //! no word
 //---- static members of an interface
 interface IActor
 {
-    static int count = 0; //! no word //! only methods
+    static int count = 0; //! no word
     static abstract IActor operator +(IActor a, IActor b); //! no word //! operator
 }
 //---- a property in an interface
@@ -258,7 +258,7 @@ record Cell(int X, int Y) //! record struct
 {
     public sealed override string ToString() => "cell";
 }
-record Wall(int X, int Y) : Cell(X, Y); //! record struct //! class
+record Wall(int X, int Y) : Cell(X, Y); //! record struct
 //---- a class that gives back more than its base
 class Actor { public virtual Actor Copy() => new Actor { }; } //! virtual
 class Bat : Actor { public override Bat Copy() => new Bat { }; } //! override
@@ -266,7 +266,7 @@ class Bat : Actor { public override Bat Copy() => new Bat { }; } //! override
 static class Counting { static int Of<T>() where T : ICounted => T.Count(); } //! where
 interface ICounted { static abstract int Count(); } //! no word
 //---- static members that change with a type parameter
-interface IBox<in T> { static T First() => default; } //! in front
+interface IBox<in T> { static T First() => default; } //! in front //! no word //! no body //! default
 //---- a method of an interface that is not public
 interface IActor { internal void Step(); } //! no word
 class Bat : IActor { public void Step() { } }
@@ -281,20 +281,20 @@ class Player
 //---- pointers
 class Memory
 {
-    static unsafe void Read(int* a, void* b, byte* c, Box<int>* d, nint e) //! unsafe //! name of a parameter
+    static unsafe void Read(int* a, void* b, byte* c, Box<int>* d, nint e) //! unsafe //! pointers //! void
     {
         b = a;
         a = null;
-        a = (int*)b; //! value
-        c = (byte*)a; //! value
-        a = (int*)e; //! value
+        a = (int*)b; //! cast
+        c = (byte*)a; //! cast
+        a = (int*)e; //! cast
         e = (nint)a; //! cast
         a[1] = *a + a[0]; //! value
         a = a + 1;
         if (a is null) return; //! == null
         fixed (int* at = &size) { } //! fixed
         System.Span<int> parts = stackalloc int[3]; //! one word //! stackalloc
-        int* more = stackalloc int[3]; //! name of the variable
+        int* more = stackalloc int[3]; //! pointers
         fixed (int* at = parts) { } //! fixed
         fixed (char* at = "bat") { } //! fixed
         Look(stackalloc int[3]); //! stackalloc
@@ -334,8 +334,8 @@ static class Threes
 //---- static members of an interface with everything
 interface ICounted
 {
-    const int Most = 3; //! no word //! only methods
-    static ICounted() { } //! no word //! name of a method
+    const int Most = 3; //! no word
+    static ICounted() { } //! no word
     static void Main() { } //! no word //! no body
 }
 //---- a list that a method takes in pieces

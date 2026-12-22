@@ -1,7 +1,7 @@
 //---- a field without a value
 class Player { int hp; } //! initial value
 //---- constructors that are one expression
-class Player { int hp = 3; Player() => hp = 4; } //! constructors //! assignment
+class Player { int hp = 3; Player() => hp = 4; } //! constructors
 //---- several fields in one line
 class Player { int hp = 3, mana = 2; } //! ;
 //---- readonly for an object
@@ -138,6 +138,17 @@ class Player
 }
 //---- a default value that is worked out
 class Player { void Hurt(int amount = Most()) { } static int Most() => 3; } //! known before
+//---- a default value for a union
+record struct Coin(int Worth);
+record struct Heart();
+union Drop(Coin, Heart, int);
+class Chest
+{
+    void Fill(Drop drop = 3) { } //! null
+    void Hide(Drop? drop = 3) { } //! null
+    void Empty(Drop? drop = null) { }
+}
+record struct Slot(int Index, Drop Drop = 3); //! null
 //---- a parameter without a default value behind one with one
 class Player { void Hurt(int amount = 1, string by) { } } //! without a value
 //---- a method that others write
