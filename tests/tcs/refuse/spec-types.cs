@@ -294,7 +294,7 @@ class Memory
         if (a is null) return; //! == null
         fixed (int* at = &size) { } //! fixed
         System.Span<int> parts = stackalloc int[3]; //! one word //! stackalloc
-        int* more = stackalloc int[3]; //! pointers
+        int* more = stackalloc int[3]; //! pointers //! stackalloc
         fixed (int* at = parts) { } //! fixed
         fixed (char* at = "bat") { } //! fixed
         Look(stackalloc int[3]); //! stackalloc

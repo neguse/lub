@@ -95,21 +95,6 @@ namespace Lub {
             call.Done(LubNative.lub_app_drop(call.Context, slot));
         }
     }
-    unsafe partial record struct Bytes {
-        public partial byte At(int index) {
-            using var call = LubCall.Begin();
-            byte r_out = default;
-            call.Done(LubNative.lub_bytes_at(call.Context, this, index, &r_out));
-            return r_out;
-        }
-        public partial List<byte> ToList() {
-            using var call = LubCall.Begin();
-            byte* r_out = null;
-            int r_out_count = 0;
-            call.Done(LubNative.lub_bytes_to_list(call.Context, this, &r_out, &r_out_count));
-            return LubCall.List(r_out, r_out_count);
-        }
-    }
     static unsafe partial class Xr {
         public static partial bool Active() {
             using var call = LubCall.Begin();
@@ -366,6 +351,21 @@ namespace Lub {
             bool r_out = default;
             call.Done(LubNative.lub_input_gamepad_released(call.Context, slot, button, &r_out));
             return r_out;
+        }
+    }
+    unsafe partial record struct Bytes {
+        public partial byte At(int index) {
+            using var call = LubCall.Begin();
+            byte r_out = default;
+            call.Done(LubNative.lub_bytes_at(call.Context, this, index, &r_out));
+            return r_out;
+        }
+        public partial List<byte> ToList() {
+            using var call = LubCall.Begin();
+            byte* r_out = null;
+            int r_out_count = 0;
+            call.Done(LubNative.lub_bytes_to_list(call.Context, this, &r_out, &r_out_count));
+            return LubCall.List(r_out, r_out_count);
         }
     }
     static unsafe partial class Io {
@@ -1826,7 +1826,6 @@ internal struct LubJointView2d {
     public Phys2dJointType type;
     public LubNative.LubStr a;
     public LubNative.LubStr b;
-    public bool valid;
 }
 
 internal struct LubJointInfo2d {
@@ -1880,7 +1879,6 @@ internal struct LubSensorEvent2d {
 
 internal struct LubBodyEvent2d {
     public LubNative.LubStr body;
-    public bool valid;
     public Vec2 position;
     public float angle;
     public bool fell_asleep;
@@ -1888,10 +1886,9 @@ internal struct LubBodyEvent2d {
 
 internal struct LubMoverPlane2d {
     public LubNative.LubShapeView2d shape;
-    public bool hit;
     public Vec2 point;
     public Vec2 normal;
-    public float offset;
+    public float depth;
 }
 
 internal struct LubDebugOptions2d {
@@ -1904,7 +1901,6 @@ internal struct LubDebugOptions2d {
     public bool graph_colors;
     public bool contact_normals;
     public bool contact_forces;
-    public bool contact_features;
     public bool friction_forces;
     public bool islands;
     public bool has_area; public Bounds2d area;
@@ -2168,7 +2164,6 @@ internal struct LubJointView3d {
     public Phys3dJointType type;
     public LubNative.LubStr a;
     public LubNative.LubStr b;
-    public bool valid;
 }
 
 internal struct LubJointInfo3d {
@@ -2226,7 +2221,6 @@ internal struct LubSensorEvent3d {
 
 internal struct LubBodyEvent3d {
     public LubNative.LubStr body;
-    public bool valid;
     public Vec3 position;
     public Quat rotation;
     public bool fell_asleep;
@@ -2236,7 +2230,7 @@ internal struct LubMoverPlane3d {
     public LubNative.LubShapeView3d shape;
     public Vec3 point;
     public Vec3 normal;
-    public float offset;
+    public float depth;
 }
 
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_config(void* ctx, LubNative.LubConfigOptions* a_options);
@@ -2254,8 +2248,6 @@ internal struct LubMoverPlane3d {
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_save(void* ctx, AppRef a_app, int a_slot, LubNative.LubStr* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_load(void* ctx, AppRef a_app, int a_slot, LubNative.LubStr* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_drop(void* ctx, int a_slot);
-[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_bytes_at(void* ctx, Bytes self, int a_index, byte* r_out);
-[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_bytes_to_list(void* ctx, Bytes self, byte** r_out, int* r_out_count);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_xr_active(void* ctx, bool* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_xr_focused(void* ctx, bool* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_xr_view(void* ctx, XrEye a_eye, float a_near, float a_far, XrView* r_out);
@@ -2296,6 +2288,8 @@ internal struct LubMoverPlane3d {
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_input_gamepad_down(void* ctx, int a_slot, InputPadButton a_button, bool* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_input_gamepad_pressed(void* ctx, int a_slot, InputPadButton a_button, bool* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_input_gamepad_released(void* ctx, int a_slot, InputPadButton a_button, bool* r_out);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_bytes_at(void* ctx, Bytes self, int a_index, byte* r_out);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_bytes_to_list(void* ctx, Bytes self, byte** r_out, int* r_out_count);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_io_load_text(void* ctx, LubNative.LubStr a_path, LubNative.LubLoadedText* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_io_load_bytes(void* ctx, LubNative.LubStr a_path, LubNative.LubLoadedBytes* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_io_load_gltf(void* ctx, LubNative.LubStr a_path, LubNative.LubLoadedGltf* r_out);
@@ -3050,7 +3044,7 @@ internal static ShapeView2d Out_ShapeView2d(LubNative.LubShapeView2d from) => ne
 
 internal static Contact2d Out_Contact2d(LubNative.LubContact2d from) => new(LubConvert.Out_ShapeView2d(from.a), LubConvert.Out_ShapeView2d(from.b), from.normal, from.point_count, from.point, from.separation);
 
-internal static JointView2d Out_JointView2d(LubNative.LubJointView2d from) => new(LubCall.String(from.joint), from.type, LubCall.String(from.a), LubCall.String(from.b), from.valid);
+internal static JointView2d Out_JointView2d(LubNative.LubJointView2d from) => new(LubCall.String(from.joint), from.type, LubCall.String(from.a), LubCall.String(from.b));
 
 internal static JointInfo2d Out_JointInfo2d(LubNative.LubJointInfo2d from) => new(LubConvert.Out_JointView2d(from.view), from.force, from.torque, from.linear_separation, from.angular_separation, from.has_angle ? from.angle : null, from.has_translation ? from.translation : null, from.has_speed ? from.speed : null, from.has_length ? from.length : null, from.has_motor_force ? from.motor_force : null, from.has_motor_torque ? from.motor_torque : null);
 
@@ -3062,9 +3056,9 @@ internal static ContactEvent2d Out_ContactEvent2d(LubNative.LubContactEvent2d fr
 
 internal static SensorEvent2d Out_SensorEvent2d(LubNative.LubSensorEvent2d from) => new(LubConvert.Out_ShapeView2d(from.sensor), LubConvert.Out_ShapeView2d(from.visitor));
 
-internal static BodyEvent2d Out_BodyEvent2d(LubNative.LubBodyEvent2d from) => new(LubCall.String(from.body), from.valid, from.position, from.angle, from.fell_asleep);
+internal static BodyEvent2d Out_BodyEvent2d(LubNative.LubBodyEvent2d from) => new(LubCall.String(from.body), from.position, from.angle, from.fell_asleep);
 
-internal static MoverPlane2d Out_MoverPlane2d(LubNative.LubMoverPlane2d from) => new(LubConvert.Out_ShapeView2d(from.shape), from.hit, from.point, from.normal, from.offset);
+internal static MoverPlane2d Out_MoverPlane2d(LubNative.LubMoverPlane2d from) => new(LubConvert.Out_ShapeView2d(from.shape), from.point, from.normal, from.depth);
 
 internal static void In_DebugOptions2d(LubCall call, DebugOptions2d from, out LubNative.LubDebugOptions2d to) {
     to = default;
@@ -3077,7 +3071,6 @@ internal static void In_DebugOptions2d(LubCall call, DebugOptions2d from, out Lu
     to.graph_colors = from.GraphColors;
     to.contact_normals = from.ContactNormals;
     to.contact_forces = from.ContactForces;
-    to.contact_features = from.ContactFeatures;
     to.friction_forces = from.FrictionForces;
     to.islands = from.Islands;
     if (from.Area is { } some26) {
@@ -3486,7 +3479,7 @@ internal static ShapeView3d Out_ShapeView3d(LubNative.LubShapeView3d from) => ne
 
 internal static Contact3d Out_Contact3d(LubNative.LubContact3d from) => new(LubConvert.Out_ShapeView3d(from.a), LubConvert.Out_ShapeView3d(from.b), from.normal, from.point_count, from.point, from.separation);
 
-internal static JointView3d Out_JointView3d(LubNative.LubJointView3d from) => new(LubCall.String(from.joint), from.type, LubCall.String(from.a), LubCall.String(from.b), from.valid);
+internal static JointView3d Out_JointView3d(LubNative.LubJointView3d from) => new(LubCall.String(from.joint), from.type, LubCall.String(from.a), LubCall.String(from.b));
 
 internal static JointInfo3d Out_JointInfo3d(LubNative.LubJointInfo3d from) => new(LubConvert.Out_JointView3d(from.view), from.force, from.torque, from.linear_separation, from.angular_separation, from.has_angle ? from.angle : null, from.has_translation ? from.translation : null, from.has_speed ? from.speed : null, from.has_length ? from.length : null, from.has_motor_force ? from.motor_force : null, from.has_motor_torque ? from.motor_torque : null, from.has_motor_torque_vector ? from.motor_torque_vector : null);
 
@@ -3498,9 +3491,9 @@ internal static ContactEvent3d Out_ContactEvent3d(LubNative.LubContactEvent3d fr
 
 internal static SensorEvent3d Out_SensorEvent3d(LubNative.LubSensorEvent3d from) => new(LubConvert.Out_ShapeView3d(from.sensor), LubConvert.Out_ShapeView3d(from.visitor));
 
-internal static BodyEvent3d Out_BodyEvent3d(LubNative.LubBodyEvent3d from) => new(LubCall.String(from.body), from.valid, from.position, from.rotation, from.fell_asleep);
+internal static BodyEvent3d Out_BodyEvent3d(LubNative.LubBodyEvent3d from) => new(LubCall.String(from.body), from.position, from.rotation, from.fell_asleep);
 
-internal static MoverPlane3d Out_MoverPlane3d(LubNative.LubMoverPlane3d from) => new(LubConvert.Out_ShapeView3d(from.shape), from.point, from.normal, from.offset);
+internal static MoverPlane3d Out_MoverPlane3d(LubNative.LubMoverPlane3d from) => new(LubConvert.Out_ShapeView3d(from.shape), from.point, from.normal, from.depth);
 
 [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
 internal static byte Call_Phys2d_Step_filter(void* user, LubNative.LubShapeView2d* a0, LubNative.LubShapeView2d* a1) {

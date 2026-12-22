@@ -211,23 +211,6 @@ static partial class App
     public static partial void Drop(int slot);
 }
 
-// ---------------------------------------------------------------- bytes
-
-/// runtime が持つ byte の並び。
-/// 返された frame の終わりまで使え、その後に使うと error になる。
-/// frame をまたいで持ちたい中身は `Bytes.ToList` で写す。
-partial record struct Bytes(int Id, int Count)
-{
-    /// index 番目 (0 から) の byte。
-    public partial byte At(int index);
-
-    /// 全部を写した List。
-    public partial List<byte> ToList();
-}
-
-/// byte の並びを受ける引数。
-union ByteSource(List<byte>, Bytes);
-
 // ---------------------------------------------------------------- xr
 
 /// XR の眼。
@@ -533,6 +516,15 @@ static partial class Gfx
 
 // ---------------------------------------------------------------- input
 
+/// 押されている修飾 key。
+/// 足し合わせた数で表し、`(e.Mods & KeyMods.Ctrl) != 0` のように見る。
+static class KeyMods
+{
+    public const long Shift = 1;
+    public const long Ctrl = 2;
+    public const long Alt = 4;
+}
+
 /// keyboard の key。
 /// 印字ではなく物理の位置で、名前は US 配列での呼び方。
 /// ここに名前の無い key は、どの名前とも違う数で届く。
@@ -584,15 +576,6 @@ enum InputPadButton
     South = 0, East = 1, West = 2, North = 3, Back = 4, Guide = 5, Start = 6,
     LeftStick = 7, RightStick = 8, LeftShoulder = 9, RightShoulder = 10,
     DpadUp = 11, DpadDown = 12, DpadLeft = 13, DpadRight = 14,
-}
-
-/// 押されている修飾 key。
-/// 足し合わせた数で表し、`(e.Mods & KeyMods.Ctrl) != 0` のように見る。
-static class KeyMods
-{
-    public const long Shift = 1;
-    public const long Ctrl = 2;
-    public const long Alt = 4;
 }
 
 /// key を押した。押し続けている間の繰り返しも届く。
@@ -686,6 +669,23 @@ static partial class Input
     /// 抜いたときに押していた button も、その frame で離したことになる。
     public static partial bool GamepadReleased(int slot, InputPadButton button);
 }
+
+// ---------------------------------------------------------------- bytes
+
+/// runtime が持つ byte の並び。
+/// 返された frame の終わりまで使え、その後に使うと error になる。
+/// frame をまたいで持ちたい中身は `Bytes.ToList` で写す。
+partial record struct Bytes(int Id, int Count)
+{
+    /// index 番目 (0 から) の byte。
+    public partial byte At(int index);
+
+    /// 全部を写した List。
+    public partial List<byte> ToList();
+}
+
+/// byte の並びを受ける引数。
+union ByteSource(List<byte>, Bytes);
 
 // ---------------------------------------------------------------- io
 
@@ -1202,7 +1202,7 @@ static partial class Profiler
 /// Category は自分の種類の bit、Mask は当たる相手の種類の bit。
 /// 2 つの shape は、互いの Category が相手の Mask に入っていれば当たる。
 /// Group が同じ 2 つは、正ならいつも当たり、負なら決して当たらない。0 なら Category と Mask で決まる。
-/// 問い合わせ (`Raycast` など) に渡すときは、Mask に入る種類の shape だけが返り、Group は使わない。
+/// 問い合わせ (`Raycast` など) に渡すときも、互いの Category が相手の Mask に入っている shape だけが返り、Group は使わない。
 record struct CollisionFilter(long Category, long Mask, int Group = 0)
 {
     /// 全部の種類。
@@ -1232,6 +1232,7 @@ record struct JointMotor(float Speed, float MaxStrength);
 
 /// shape の、形のほかの性質。2D と 3D で同じ。
 /// 形、Sensor、Filter、Version のどれかが変わると shape を作り直し、ほかは今の shape に当てる。
+/// compound と、Materials のある mesh の面には、Friction、Restitution、MaterialId は使われない。
 class ShapeOptions
 {
     /// 変えると作り直す番号。
@@ -1257,6 +1258,7 @@ class ShapeOptions
     /// 強くぶつかった event を出す (強さの境は world の HitEventThreshold)。
     public bool HitEvents = false;
     /// sensor との重なりの event を出す。
+    /// sensor と、入ってくる shape の両方に要る。
     public bool SensorEvents = false;
     /// `Step` の preSolve に渡す。
     public bool PreSolve = false;
@@ -1398,7 +1400,8 @@ record struct PolygonShape2d(List<Vec2> Points, float Radius);
 union Shape2d(BoxShape2d, CircleShape2d, CapsuleShape2d, SegmentShape2d, PolygonShape2d);
 
 /// `Phys2d.Chain` のオプション。
-/// 点の列は Version が変わったときだけ読む。
+/// Version、Loop、Filter が変わると作り直す。
+/// 点の列と Materials は、作るときだけ読む。
 class ChainOptions2d
 {
     public int Version = 0;
@@ -1418,7 +1421,7 @@ class ChainOptions2d
 
 /// 2 つの取り付け位置の間を Length に保つ。
 /// Spring があれば、ばねで寄せる。
-/// Limit は長さの範囲、Motor は伸び縮みの速さ。
+/// Limit は長さの範囲、Motor は伸び縮みの速さで、どちらも Spring があるときだけ効く (ばねが要らなければ Hertz を 0 にする)。
 class DistanceJoint2d
 {
     public float Length = 1;
@@ -1523,6 +1526,7 @@ record struct ShapeView2d(string Body, string Shape, string Chain, string Tag, s
     bool Valid);
 
 /// `Phys2d.ShapeInfo` の結果。
+/// Bounds は、形より少し広い。
 record struct ShapeInfo2d(ShapeView2d View, Phys2dShapeKind Kind, float Density, float Friction, float Restitution,
     CollisionFilter Filter, bool Sensor, bool ContactEvents, bool HitEvents, bool SensorEvents, bool PreSolve,
     Bounds2d Bounds);
@@ -1541,7 +1545,7 @@ record struct MassData2d(float Mass, float Inertia, Vec2 Center, Vec2 LocalCente
 
 /// 名前で見た joint。
 /// A と B は body の key。
-record struct JointView2d(string Joint, Phys2dJointType Type, string A, string B, bool Valid);
+record struct JointView2d(string Joint, Phys2dJointType Type, string A, string B);
 
 /// `Phys2d.JointInfo` の結果。
 /// Force と Torque は joint が今出している力、LinearSeparation と AngularSeparation は joint のずれ。
@@ -1566,16 +1570,16 @@ record struct SensorEvent2d(ShapeView2d Sensor, ShapeView2d Visitor);
 
 /// 動いた body。
 /// FellAsleep は、この `Step` で休んだか。
-record struct BodyEvent2d(string Body, bool Valid, Vec2 Position, float Angle, bool FellAsleep);
+record struct BodyEvent2d(string Body, Vec2 Position, float Angle, bool FellAsleep);
 
 /// 線か形が当たった所。
 /// Fraction は、動く向きのどこで当たったか (0 から 1)。
 record struct RayHit2d(ShapeView2d Shape, Vec2 Point, Vec2 Normal, float Fraction);
 
 /// `Phys2d.CollideMover` が触れた面。
-/// Hit は、面があるか。
-/// Offset は面の式 `Normal・p = Offset` の右側。
-record struct MoverPlane2d(ShapeView2d Shape, bool Hit, Vec2 Point, Vec2 Normal, float Offset);
+/// Point は面の上の点、Normal は面の外の向き。
+/// Depth は、capsule が面にどれだけ入っているか。Normal の向きにこれだけ動けば離れる。
+record struct MoverPlane2d(ShapeView2d Shape, Vec2 Point, Vec2 Normal, float Depth);
 
 /// `Phys2d.Debug` に出すもの。
 class DebugOptions2d
@@ -1589,7 +1593,6 @@ class DebugOptions2d
     public bool GraphColors = false;
     public bool ContactNormals = false;
     public bool ContactForces = false;
-    public bool ContactFeatures = false;
     public bool FrictionForces = false;
     public bool Islands = false;
     /// 出す範囲。
@@ -1737,10 +1740,12 @@ static partial class Phys2d
     public static partial List<ShapeView2d> OverlapBounds(WorldRef2d world, Bounds2d bounds, CollisionFilter filter);
 
     /// 歩く人のような capsule を translation だけ動かし、進める割合を返す (1 なら全部)。
+    /// Radius は 0.011 より大きくする。
     public static partial float CastMover(WorldRef2d world, CapsuleShape2d mover, Vec2 translation,
         CollisionFilter filter);
 
     /// capsule が触れている面。
+    /// Radius は 0.011 より大きくする。
     public static partial List<MoverPlane2d> CollideMover(WorldRef2d world, CapsuleShape2d mover,
         CollisionFilter filter);
 
@@ -1759,12 +1764,12 @@ static partial class Phys2d
     /// world の中の物の数。
     public static partial PhysicsCounters Counters(WorldRef2d world);
 
-    /// 重心に力をかける。
-    /// 続けてかけるには毎 frame 呼ぶ。
+    /// 次の `Step` に渡す dt の間、重心に力をかける。
+    /// かけ続けるには毎 frame 呼ぶ。
     /// wake が false なら、休んでいる body は起こさず、力もかからない。
     public static partial void AddForce(BodyRef2d body, Vec2 force, bool wake = true);
 
-    /// world の点に力をかける。
+    /// 次の `Step` に渡す dt の間、world の点に力をかける。
     public static partial void AddForceAt(BodyRef2d body, Vec2 force, Vec2 point, bool wake = true);
 
     /// 重心を突く。速度がすぐに変わる。
@@ -1773,13 +1778,14 @@ static partial class Phys2d
     /// world の点を突く。
     public static partial void AddImpulseAt(BodyRef2d body, Vec2 impulse, Vec2 point, bool wake = true);
 
-    /// 回す力をかける。
+    /// 次の `Step` に渡す dt の間、回す力をかける。
     public static partial void AddTorque(BodyRef2d body, float torque, bool wake = true);
 
     /// 回る速さをすぐに変える。
     public static partial void AddAngularImpulse(BodyRef2d body, float impulse, bool wake = true);
 
     /// 速度を決める。
+    /// wake が false なら、休んでいる body には何もしない。
     public static partial void SetVelocity(BodyRef2d body, Vec2 velocity, float angularVelocity, bool wake = true);
 
     /// 途中を通らずに動かす。
@@ -1928,7 +1934,8 @@ class ConeShape3d
 class HullShape3d
 {
     public required List<Vec3> Points;
-    public int MaxVertices = 255;
+    /// 形の頂点の数の上限 (4 から 128)。点が多ければ、これに収まる近い形にする。
+    public int MaxVertices = 128;
 }
 
 /// 三角形の mesh。
@@ -1957,12 +1964,14 @@ class MeshShape3d
 /// Heights は XCount × ZCount 個で、x の向きに先に並ぶ。
 /// Scale は 1 目の幅、高さに掛ける数、1 目の奥行き。
 /// 列は `ShapeOptions` の Version が変わったときだけ読む。
+/// static の body だけに付けられる。
 class HeightFieldShape3d
 {
     public required List<float> Heights;
     public required int XCount;
     public required int ZCount;
     public Vec3 Scale = new Vec3(1, 1, 1);
+    /// 面を下に向ける。天井に使う。
     public bool ClockwiseWinding = false;
 }
 
@@ -1985,7 +1994,7 @@ union Shape3d(SphereShape3d, BoxShape3d, CapsuleShape3d, CylinderShape3d, ConeSh
 
 /// 2 つの取り付け位置の間を Length に保つ。
 /// Spring があれば、ばねで寄せる。
-/// Limit は長さの範囲、Motor は伸び縮みの速さ。
+/// Limit は長さの範囲、Motor は伸び縮みの速さで、どちらも Spring があるときだけ効く (ばねが要らなければ Hertz を 0 にする)。
 class DistanceJoint3d
 {
     public float Length = 1;
@@ -2000,6 +2009,7 @@ record struct FilterJoint3d();
 /// B を A に対して寄せる。
 /// Velocity と AngularVelocity は B の A に対する保つ速さで、MaxForce と MaxTorque が出せる力の上限。
 /// LinearSpring は B の取り付け位置を A の取り付け位置へ、AngularSpring は B の向きを RestRotation へ寄せるばねで、MaxSpringForce と MaxSpringTorque が上限。
+/// 2 つの速さは world の軸での値。
 /// 上限が 0 の分は効かない。
 class MotorJoint3d
 {
@@ -2054,13 +2064,14 @@ class SphericalJoint3d
     /// 円錐とねじりの範囲を決める軸。A から見た向き。
     public Vec3 Axis = new Vec3(0, 0, 1);
     public JointSpring? Spring = null;
+    /// A から見た B の向き。
     public Quat TargetRotation = new Quat(0, 0, 0, 1);
     /// 軸が傾ける角度の上限 (ラジアン)。
     /// null なら、いくらでも傾く。
     public float? ConeLimit = null;
     /// 軸のまわりにねじれる範囲 (ラジアン)。
     public JointLimit? TwistLimit = null;
-    /// 保つ回る速さ。
+    /// 保つ回る速さ。A から見た軸での値。
     public Vec3 MotorVelocity = new Vec3(0, 0, 0);
     /// motor が出せる torque の上限。0 なら motor は無い。
     public float MotorMaxTorque = 0;
@@ -2149,6 +2160,7 @@ record struct Bounds3d(Vec3 Min, Vec3 Max);
 record struct ShapeView3d(string Body, string Shape, string Tag, string MaterialName, int MaterialId, bool Valid);
 
 /// `Phys3d.ShapeInfo` の結果。
+/// Bounds は、形より少し広い。
 record struct ShapeInfo3d(ShapeView3d View, Phys3dShapeKind Kind, float Density, float Friction, float Restitution,
     CollisionFilter Filter, bool Sensor, bool ContactEvents, bool HitEvents, bool SensorEvents, bool PreSolve,
     Bounds3d Bounds);
@@ -2170,7 +2182,7 @@ record struct MassData3d(float Mass, Inertia3d Inertia, Vec3 Center, Vec3 LocalC
 
 /// 名前で見た joint。
 /// A と B は body の key。
-record struct JointView3d(string Joint, Phys3dJointType Type, string A, string B, bool Valid);
+record struct JointView3d(string Joint, Phys3dJointType Type, string A, string B);
 
 /// `Phys3d.JointInfo` の結果。
 /// Force と Torque は joint が今出している力、LinearSeparation と AngularSeparation は joint のずれ。
@@ -2197,18 +2209,20 @@ record struct SensorEvent3d(ShapeView3d Sensor, ShapeView3d Visitor);
 
 /// 動いた body。
 /// FellAsleep は、この `Step` で休んだか。
-record struct BodyEvent3d(string Body, bool Valid, Vec3 Position, Quat Rotation, bool FellAsleep);
+record struct BodyEvent3d(string Body, Vec3 Position, Quat Rotation, bool FellAsleep);
 
 /// 線か形が当たった所。
 /// Fraction は、動く向きのどこで当たったか (0 から 1)。
 /// MaterialId は当たった面の材質。
 /// Triangle は mesh と height field の三角形の番号、Child は compound の何番目かで、ほかでは 0。
+/// height field では 2 * (z の番目 * (XCount - 1) + x の番目) と、その次の番号が、1 つの目の 2 枚の三角形になる。
 record struct RayHit3d(ShapeView3d Shape, Vec3 Point, Vec3 Normal, float Fraction, int MaterialId, int Triangle,
     int Child);
 
 /// `Phys3d.CollideMover` が触れた面。
-/// Offset は面の式 `Normal・p = Offset` の右側。
-record struct MoverPlane3d(ShapeView3d Shape, Vec3 Point, Vec3 Normal, float Offset);
+/// Point は面の上の点、Normal は面の外の向き。
+/// Depth は、capsule が面にどれだけ入っているか。Normal の向きにこれだけ動けば離れる。
+record struct MoverPlane3d(ShapeView3d Shape, Vec3 Point, Vec3 Normal, float Depth);
 
 /// 3D の物理 (Box3D)。
 /// 長さはメートル、角度はラジアン。
@@ -2289,6 +2303,7 @@ static partial class Phys3d
     public static partial ShapeInfo3d ShapeInfo(ShapeRef3d shape);
 
     /// shape の上で、点に一番近い所。
+    /// 凸の形だけで、mesh、height field、compound では error。
     public static partial Vec3 ShapeClosestPoint(ShapeRef3d shape, Vec3 point);
 
     /// 1 つの shape だけに線を飛ばす。
@@ -2337,10 +2352,13 @@ static partial class Phys3d
     public static partial List<ShapeView3d> OverlapShape(WorldRef3d world, SolidShape3d form, CollisionFilter filter);
 
     /// 歩く人のような capsule を translation だけ動かし、進める割合を返す (1 なら全部)。
+    /// Radius は 0.011 より大きくする。
     public static partial float CastMover(WorldRef3d world, CapsuleShape3d mover, Vec3 translation,
         CollisionFilter filter);
 
     /// capsule が触れている面。
+    /// Radius は 0.011 より大きくする。
+    /// capsule の芯まで箱、hull、mesh の中に入ると、その面は返らない。
     public static partial List<MoverPlane3d> CollideMover(WorldRef3d world, CapsuleShape3d mover,
         CollisionFilter filter);
 
@@ -2350,12 +2368,12 @@ static partial class Phys3d
     /// world の中の物の数。
     public static partial PhysicsCounters Counters(WorldRef3d world);
 
-    /// 重心に力をかける。
-    /// 続けてかけるには毎 frame 呼ぶ。
+    /// 次の `Step` に渡す dt の間、重心に力をかける。
+    /// かけ続けるには毎 frame 呼ぶ。
     /// wake が false なら、休んでいる body は起こさず、力もかからない。
     public static partial void AddForce(BodyRef3d body, Vec3 force, bool wake = true);
 
-    /// world の点に力をかける。
+    /// 次の `Step` に渡す dt の間、world の点に力をかける。
     public static partial void AddForceAt(BodyRef3d body, Vec3 force, Vec3 point, bool wake = true);
 
     /// 重心を突く。速度がすぐに変わる。
@@ -2364,13 +2382,14 @@ static partial class Phys3d
     /// world の点を突く。
     public static partial void AddImpulseAt(BodyRef3d body, Vec3 impulse, Vec3 point, bool wake = true);
 
-    /// 回す力をかける。
+    /// 次の `Step` に渡す dt の間、回す力をかける。
     public static partial void AddTorque(BodyRef3d body, Vec3 torque, bool wake = true);
 
     /// 回る速さをすぐに変える。
     public static partial void AddAngularImpulse(BodyRef3d body, Vec3 impulse, bool wake = true);
 
     /// 速度を決める。
+    /// wake が false なら、休んでいる body には何もしない。
     public static partial void SetVelocity(BodyRef3d body, Vec3 velocity, Vec3 angularVelocity, bool wake = true);
 
     /// 途中を通らずに動かす。
