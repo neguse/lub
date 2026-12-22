@@ -34,9 +34,12 @@ sealed class CSharp
     public static string? FirstSyntaxError(SyntaxTree tree) =>
         tree.GetDiagnostics().FirstOrDefault(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error) is { } error ? Show(error) : null;
 
-    // What the compiler says about the file, compiled together with the library.
-    public IEnumerable<string> Compile(SyntaxTree tree, bool isLibrary) =>
-        library.AddSyntaxTrees(tree).GetSemanticModel(tree).GetDiagnostics()
+    // The program of these files and the library.
+    public CSharpCompilation With(params IEnumerable<SyntaxTree> trees) => library.AddSyntaxTrees(trees);
+
+    // What the compiler says about one file of a program.
+    public static IEnumerable<string> Mistakes(CSharpCompilation program, SyntaxTree tree, bool isLibrary) =>
+        program.GetSemanticModel(tree).GetDiagnostics()
             .Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning && !diagnostic.IsSuppressed && !(isLibrary && diagnostic.Id == NoOtherPart))
             .Select(Show);
 
