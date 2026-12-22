@@ -170,7 +170,7 @@ class TestInspector : IGame
     void Press(InspectView view, string key, float u)
     {
         var i = view.Tree.Rows.IndexOrNull(row => row.Key == key) ?? throw new Exception($"the inspector has no row {key}");
-        var lineH = Ed.LineHeight(lider.FocusWindow().Code().ViewId());
+        var lineH = Ed.LineHeight(lider.FocusWindow().Code().View());
         lider.ClickAlong(PointAt(new Vec2(u, (view.RowY(i) + lineH * 0.5f) / view.PxH)));
     }
 

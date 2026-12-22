@@ -72,7 +72,7 @@ class OpenGame
     }
 
     // Advances the draft by one frame, after the saved version. docs are the open files, whose unsaved texts it runs
-    public void StepDraft(float dt, int w, int h, GameInput seen, Dictionary<string, Document> docs)
+    public void StepDraft(float dt, int w, int h, GameInput seen, List<Document> docs)
     {
         if (Draft is not { } draft)
             return;

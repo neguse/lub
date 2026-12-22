@@ -36,8 +36,8 @@ class TestDiffInline : IGame
         var window = lider.FocusWindow();
         var doc = window.Code().Doc();
         var panel = lider.Panel(window);
-        var id = window.Code().ViewId();
-        var lh = Ed.LineHeight(id);
+        var view = window.Code().View();
+        var lh = Ed.LineHeight(view);
         if (frames == 6)
         {
             lider.Run("code:diff-side");
@@ -58,20 +58,20 @@ class TestDiffInline : IGame
             var olds = doc.InlineOld();
             Test.Check(olds.Count == 2 && olds[0] == 7 && olds[1] == 8 && doc.InlineAt()[0] == 8 && doc.InlineAt()[1] == 8,
                 "the live lines Hp = 1 and Hp = 2 are not above line 8");
-            Test.Check(Math.Abs(Ed.LineY(id, 8) - Ed.LineY(id, 7) - 3 * lh) < 0.01f, "line 8 is not 2 rows lower");
-            Test.Check(Math.Abs(Ed.LineY(id, 9) - Ed.LineY(id, 8) - lh) < 0.01f, "line 9 does not follow line 8");
-            Test.Check(Math.Abs(panel.InlineY(doc, 0) - (Ed.LineY(id, 8) - 2 * lh)) < 0.01f
-                && Math.Abs(panel.InlineY(doc, 1) - (Ed.LineY(id, 8) - lh)) < 0.01f, "the live lines are not in the gap");
-            Ed.Click(id, Ed.TextX(id) + 4, Ed.LineY(id, 8) + lh * 0.5f);
-            Test.Check(Ed.CursorLine(id) == 8, $"clicking line 8 went to line {Ed.CursorLine(id)}");
-            Ed.Click(id, Ed.TextX(id) + 4, Ed.LineY(id, 9) + lh * 0.5f);
-            Test.Check(Ed.CursorLine(id) == 9, $"clicking line 9 went to line {Ed.CursorLine(id)}");
+            Test.Check(Math.Abs(Ed.LineY(view, 8) - Ed.LineY(view, 7) - 3 * lh) < 0.01f, "line 8 is not 2 rows lower");
+            Test.Check(Math.Abs(Ed.LineY(view, 9) - Ed.LineY(view, 8) - lh) < 0.01f, "line 9 does not follow line 8");
+            Test.Check(Math.Abs(panel.InlineY(0) - (Ed.LineY(view, 8) - 2 * lh)) < 0.01f
+                && Math.Abs(panel.InlineY(1) - (Ed.LineY(view, 8) - lh)) < 0.01f, "the live lines are not in the gap");
+            Ed.Click(view, Ed.TextX(view) + 4, Ed.LineY(view, 8) + lh * 0.5f);
+            Test.Check(Ed.CursorLine(view) == 8, $"clicking line 8 went to line {Ed.CursorLine(view)}");
+            Ed.Click(view, Ed.TextX(view) + 4, Ed.LineY(view, 9) + lh * 0.5f);
+            Test.Check(Ed.CursorLine(view) == 9, $"clicking line 9 went to line {Ed.CursorLine(view)}");
             doc.Save();
             _ = doc.Reloaded();
         }
         if (frames == 10)
         {
-            Test.Check(!panel.Inline && Math.Abs(Ed.LineY(id, 8) - Ed.LineY(id, 7) - lh) < 0.01f, "the gap is left after the reload");
+            Test.Check(!panel.Inline && Math.Abs(Ed.LineY(view, 8) - Ed.LineY(view, 7) - lh) < 0.01f, "the gap is left after the reload");
             lider.Run("code:diff-side");
             Test.Pass();
         }

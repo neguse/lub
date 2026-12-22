@@ -50,7 +50,7 @@ class Lider : IGame
     float followedScale = 0;
     float followedBoard = 0;
     float followedOld = 0;
-    Dictionary<int, PanelView> panels = [];
+    Dictionary<Document, PanelView> panels = [];
     // Controllers: point with the right hand's aim, click with trigger, grab with grip (spread with both hands), scroll with the right stick, and step frames with the left stick while paused
     // Per hand (left 0, right 1): whether the trigger is pulled, the surface it points at, and the position on that surface
     List<bool> triggerDown = Lists.Repeat(false, 2);
@@ -196,8 +196,11 @@ class Lider : IGame
         Record(Options.Rewind);
         var work = Stage.Work;
         work.OpenFolder(Options.Root != "" ? Paths.Normalize(Options.Root) : Game.Dir());
-        // The editor's project is the code lider shows: lider does not see the working directory
-        EditorCore.ProjectDir = work.Root;
+        // The columns and lines of the editor are those of the characters that lider draws
+        var glyphs = MonoText.Make("lider_mono", Ttf, 15);
+        text = glyphs;
+        work.Editor.Metrics.CellW = glyphs.CellW;
+        work.Editor.Metrics.LineH = glyphs.LineH;
         work.Screens = [backdrop, work.CodeScreen, palette, hud, desk];
         // At startup show only the game and put focus on the game (with --active, show everything from the start and put focus on Code)
         SetHidden(true);
@@ -340,9 +343,9 @@ class Lider : IGame
             SendGame(key);
     }
 
-    // Whether the key moves focus between the game and Code. Before the editor is started, the table cannot be looked up, so it is F1
-    static bool LeavesGame(Key key, int plain) =>
-        Document.Booted ? EditorHost.NameOf(key, plain) is { } name && EditorCore.Keymap.Binds(EditorCore.Mods.Stroke(name), "focus:game") : key == Key.F1;
+    // Whether the key moves focus between the game and Code
+    bool LeavesGame(Key key, int plain) =>
+        Keymap.NameOf(key, plain) is { } name && Stage.Work.Editor.Keymap.Binds(Stage.Work.Editor.Mods.Stroke(name), "focus:game");
 
     public void MouseDown(MouseDownEvent mouse)
     {
@@ -440,10 +443,10 @@ class Lider : IGame
         else if (Stage.Grab.Holding() && !Stage.Eye.InXr)
             Stage.Grab.Zoom(notches);
         // On a panel, scroll; with Ctrl held, change the field of view to zoom in
-        else if (!EditorCore.Mods.Ctrl && InspectAt(ray) != null)
+        else if (!w.Editor.Mods.Ctrl && InspectAt(ray) != null)
             InspectBoard.Scroll -= notches * 3;
-        else if (!EditorCore.Mods.Ctrl && !Stage.Eye.InXr && Stage.CodeAt(ray) is { } hit)
-            EditorHost.Scroll(hit.Window.Code().ViewId(), notches);
+        else if (!w.Editor.Mods.Ctrl && !Stage.Eye.InXr && Stage.CodeAt(ray) is { } hit)
+            hit.Window.Code().View().Scroll(notches);
         else
             Stage.Eye.Zoom(notches);
     }
@@ -475,7 +478,7 @@ class Lider : IGame
         // The key that moves focus to the game works even while search is shown (search is closed)
         if (LeavesGame(key, pressedKey.Plain))
             return false;
-        if (key == Key.Escape || (EditorCore.Mods.Ctrl && key == Key.P))
+        if (key == Key.Escape || (w.Editor.Mods.Ctrl && key == Key.P))
             Search.Cancel(w);
         else if (key == Key.Enter)
             Search.Commit(w);
@@ -485,7 +488,7 @@ class Lider : IGame
             Search.Move(w, 1);
         else if (key == Key.Backspace)
             Search.Backspace(w);
-        else if (!EditorCore.Mods.Ctrl && pressedKey.Typed != 0)
+        else if (!w.Editor.Mods.Ctrl && pressedKey.Typed != 0)
             Search.Type(w, Texts.CharOf(pressedKey.Typed));
         return true;
     }
@@ -563,7 +566,7 @@ class Lider : IGame
     const float OutlineW = 0.004f;
     const float OutlinePad = 0.02f;
 
-    public bool ScreensLit() => HeldScreen != null || (EditorCore.Mods.Alt && !Stage.Work.OnGame() && !Stage.Hidden);
+    public bool ScreensLit() => HeldScreen != null || (Stage.Work.Editor.Mods.Alt && !Stage.Work.OnGame() && !Stage.Hidden);
 
     // Outline of screen (a rectangle on the screen surface: center x and y, width, height).
     // A screen with a size uses that size; a screen sized by its contents uses the rectangle around its shown windows
@@ -891,7 +894,7 @@ class Lider : IGame
         if (FindCommand(name) is not { } command)
             return false;
         var info = LiderCommands.InfoOf(command);
-        if (!info.OverField && EditorHost.AskShown())
+        if (!info.OverField && Stage.Work.Editor.Asks())
             return false;
         // A command that does not repeat only takes the key while it is held
         return (repeated && !info.Repeats) || RunCommand(command);
@@ -903,7 +906,7 @@ class Lider : IGame
         var w = Stage.Work;
         return command switch
         {
-            EditCommand edit => Commands.Run(edit),
+            EditCommand edit => Commands.Run(w.Editor, edit),
             LiderCommand own => RunOwn(w, own),
             FocusCodeWindow to => FocusCodeAt(w, to.Number),
             GoToArrangement to => Arrange(to.Name),
@@ -936,7 +939,7 @@ class Lider : IGame
                 return true;
             case LiderCommand.SetKey: Search.Ask(w, "key を変える命令", AskedName.Command); return true;
             case LiderCommand.ResetKeys:
-                EditorCore.Keymap.Reset();
+                w.Editor.Keymap.Reset();
                 SaveKeys();
                 return true;
             case LiderCommand.ToggleKeyboard: Keyboard.Shown = !Keyboard.Shown; return true;
@@ -1018,7 +1021,7 @@ class Lider : IGame
 
     bool Composing()
     {
-        return Document.Booted && EditorHost.ImeComposing();
+        return Stage.Work.Editor.Ime.Composing();
     }
 
     // While stepping 1 frame from the newest frame, the number of frames left until pausing again
@@ -1186,13 +1189,13 @@ class Lider : IGame
                 return;
             }
             // While paused, pressing the value after a line rewrites that value
-            if (Paused() && Panel(hit.Window).ValueAt(hit.Window.Code().Doc(), hit.Uv.X * hit.Window.PxW, hit.Uv.Y * hit.Window.PxH) is { } value)
+            if (Paused() && Panel(hit.Window).ValueAt(hit.Uv.X * hit.Window.PxW, hit.Uv.Y * hit.Window.PxH) is { } value)
             {
                 EditValue(w, value.Path, value.Text);
                 return;
             }
             pressed = hit.Window;
-            EditorHost.Press(hit.Window.Code().ViewId(), hit.Uv.X * hit.Window.PxW, hit.Uv.Y * hit.Window.PxH, name => RunByKey(name, false));
+            w.Editor.Press(hit.Window.Code().View(), hit.Uv.X * hit.Window.PxW, hit.Uv.Y * hit.Window.PxH, name => RunByKey(name, false));
             return;
         }
         if (pickGame && Paused())
@@ -1296,7 +1299,7 @@ class Lider : IGame
         else if (Stage.CodeAt(ray) is { } over)
         {
             c.Target = HintTarget.Window;
-            c.Editable = Paused() && Panel(over.Window).ValueAt(over.Window.Code().Doc(), over.Uv.X * over.Window.PxW, over.Uv.Y * over.Window.PxH) != null;
+            c.Editable = Paused() && Panel(over.Window).ValueAt(over.Uv.X * over.Window.PxW, over.Uv.Y * over.Window.PxH) != null;
             if (Panel(over.Window).MarkAt(over.Uv.X * over.Window.PxW, over.Uv.Y * over.Window.PxH) is { } mark)
             {
                 c.InstanceMark = mark.Id != "";
@@ -1304,7 +1307,7 @@ class Lider : IGame
             }
         }
         var hints = DetailHints(w, ray);
-        foreach (var h in HintRules.For(c))
+        foreach (var h in HintRules.For(c, w.Editor.Keymap))
             hints.Add(h);
         hintCard.Prepare(hints, textNow);
         PlaceHints(w);
@@ -1321,7 +1324,7 @@ class Lider : IGame
             Zen = Stage.Zen,
             Paused = Paused(),
             Errors = w.NextError() != null,
-        }), t);
+        }, w.Editor.Keymap), t);
         PlaceHints(w);
     }
 
@@ -1514,14 +1517,14 @@ class Lider : IGame
         if (pressed is not { } p || !w.Windows().Contains(p))
             return;
         if (Stage.HitCode(p, ray) is { } uv)
-            EditorHost.Drag(p.Code().ViewId(), uv.X * p.PxW, uv.Y * p.PxH);
+            p.Code().View().Drag(uv.X * p.PxW, uv.Y * p.PxH, w.Editor.Mods.Ctrl);
     }
 
     void ReleasePress(Workspace w)
     {
         if (pressed is not { } p)
             return;
-        EditorHost.Release(p.Code().ViewId(), 0, 0);
+        p.Code().View().Release();
         pressed = null;
     }
 
@@ -1559,9 +1562,9 @@ class Lider : IGame
     // Board for each panel view
     public PanelView Panel(Window window)
     {
-        var id = window.Code().ViewId();
-        var panel = panels.GetOrNull(id) ?? PanelView.Make($"lider_panel_{panels.Count}", id);
-        panels[id] = panel;
+        var doc = window.Code().Doc();
+        var panel = panels.GetOrNull(doc) ?? PanelView.Make($"lider_panel_{panels.Count}", doc);
+        panels[doc] = panel;
         return panel;
     }
 
@@ -2112,44 +2115,45 @@ class Lider : IGame
         keysLoaded = true;
         if (file.Text is not { } text)
             return;
-        EditorCore.Keymap.Load(text);
+        var keys = Stage.Work.Editor.Keymap;
+        keys.Load(text);
         // At least one key that brings focus back from the game is always needed
-        if (EditorCore.Keymap.StrokeOf("focus:game") == "")
-            EditorCore.Keymap.Bind("f1", "focus:game");
+        if (keys.StrokeOf("focus:game") == "")
+            keys.Bind("f1", "focus:game");
     }
 
-    static void SaveKeys()
+    void SaveKeys()
     {
-        _ = Io.SaveText(KeysPath, $"{EditorCore.Keymap.Lines().Join("\n")}\n");
+        _ = Io.SaveText(KeysPath, $"{Stage.Work.Editor.Keymap.Lines().Join("\n")}\n");
     }
 
-    static string KeyPrompt(string name)
+    string KeyPrompt(string name)
     {
-        var now = EditorCore.Keymap.ShownOf(name);
+        var now = Stage.Work.Editor.Keymap.ShownOf(name);
         return $"{name} の key を押す (今は {(now != "" ? now : "無し")}。Esc でやめる)";
     }
 
     // Binds the pressed key to the command that waits for one. Esc cancels. For keys that cannot be bound, shows the reason and keeps waiting
     void TakeKey(Workspace w, string command, KeyDownEvent pressedKey)
     {
-        if (pressedKey.Key == Key.Escape || EditorHost.NameOf(pressedKey.Key, pressedKey.Plain) is not { } key)
+        if (pressedKey.Key == Key.Escape || Keymap.NameOf(pressedKey.Key, pressedKey.Plain) is not { } key)
         {
             Search.Cancel(w);
             return;
         }
-        var stroke = EditorCore.Mods.Stroke(key);
+        var stroke = w.Editor.Mods.Stroke(key);
         if (!Keymap.Assignable(stroke))
         {
             Search.Prompt = $"{Keymap.Shown(stroke)} は割り当てられない (Ctrl か Alt を付けた key か、F key)";
             return;
         }
         // Do not let other commands take the key that brings focus back from the game
-        if (command != "focus:game" && EditorCore.Keymap.Binds(stroke, "focus:game"))
+        if (command != "focus:game" && w.Editor.Keymap.Binds(stroke, "focus:game"))
         {
             Search.Prompt = $"{Keymap.Shown(stroke)} は focus:game の key なので割り当てられない";
             return;
         }
-        EditorCore.Keymap.Bind(stroke, command);
+        w.Editor.Keymap.Bind(stroke, command);
         SaveKeys();
         Search.Cancel(w);
     }
@@ -2432,26 +2436,15 @@ class Lider : IGame
         Costs.Viewing = InspectBoard.Shown && InspectBoard.Load;
         // While viewing the profile, show load numbers in place of line numbers (line numbers are not drawn, and the column is wide enough for 4 digits)
         var numbersOff = Costs.Enabled && Costs.Viewing;
-        EditorCore.Metrics.LineNumbers = !numbersOff;
-        EditorCore.Metrics.MinNumberWidth = numbersOff && text != null ? PanelView.NumberCells * PanelText().CellW : 0;
+        w.Editor.Metrics.LineNumbers = !numbersOff;
+        w.Editor.Metrics.MinNumberWidth = numbersOff ? PanelView.NumberCells * PanelText().CellW : 0;
         LogFocus(w);
-        if (Stage.Hidden || !Quad3d.Ensure())
+        if (text is not { } glyphs || Stage.Hidden || !Quad3d.Ensure())
             return;
         PanelView.DeclareShaders();
         Opacity = Ease.Toward(Opacity, w.OnGame() ? GameOpacity : 1, dt, 0.25f);
-        var glyphs = text ?? MonoText.Make("lider_mono", Ttf, 15);
-        if (text == null)
-        {
-            text = glyphs;
-            // Match the editor width and line height to lider's columns
-            Document.Boot(glyphs.CellW, glyphs.LineH);
-            Session.ScrollTops();
-        }
         var panelText = PanelText();
         w.Tick(dt);
-        if (w.FocusWindow is { } focusWindow)
-            EditorHost.Focus(focusWindow.Code().ViewId());
-        EditorHost.Step();
         w.Sync();
         TakePick(w);
 
@@ -2476,13 +2469,13 @@ class Lider : IGame
             panel.Notices = InitNotices(w, window);
             panel.ErrorsVersion = w.ErrorsVersion;
             panel.Costs = Costs;
-            panel.Fields = Fields.For(Search.DeclarationsIn(window.Code().Doc().Path), EditorHost.FirstLine(window.Code().ViewId()), EditorHost.LastLine(window.Code().ViewId()));
+            panel.Fields = Fields.For(Search.DeclarationsIn(window.Code().Doc().Path), window.Code().View().FirstVisibleLine(), window.Code().View().LastVisibleLine());
             var differs = window == w.FocusWindow && window.Code().Doc().Differs();
             panel.OldShown = differs && DiffBeside && !Stage.ZenShown();
             PlaceDiff(window, panel.OldShown);
             panel.Inline = differs && !DiffBeside;
-            EditorHost.SetGaps(window.Code().ViewId(), panel.Inline ? window.Code().Doc().InlineGaps() : []);
-            _ = panel.Prepare(window.Code().Doc(), panelText, w.Trace);
+            window.Code().View().SetGaps(panel.Inline ? window.Code().Doc().InlineGaps() : []);
+            _ = panel.Prepare(w.Editor, panelText, w.Trace);
         }
         Stage.Arrange();
         // Panels in their closing animation are not redrawn, but they are drawn, so keep declaring the texture
@@ -2836,7 +2829,7 @@ class Lider : IGame
             if (InspectAt(aim) != null)
                 InspectBoard.Scroll -= right.Stick.Y * dt * 18;
             else if (w.FocusWindow is { } focus)
-                EditorHost.Scroll(focus.Code().ViewId(), right.Stick.Y * dt * 6);
+                focus.Code().View().Scroll(right.Stick.Y * dt * 6);
         }
         // While paused, tilting the left stick steps frames (every 0.12 seconds while held)
         stepWait -= dt;
@@ -2880,7 +2873,7 @@ class Lider : IGame
                 m.SeenSaved = window.Code().Doc().Saved;
                 m.SeenLanded = window.Code().Doc().Landed;
                 m.SeenRevision = window.Code().Doc().Revision;
-                m.SeenRemoved = EditorHost.RemovedCount(window.Code().ViewId());
+                m.SeenRemoved = window.Code().View().Doc.Removed;
             }
             if (window == w.FocusWindow)
                 FollowCaret(window, m, dt);
@@ -2911,12 +2904,12 @@ class Lider : IGame
                 m.RippleAt = panel.SankAt;
             }
             // When characters disappear from the text, particles scatter from where they were
-            var removed = EditorHost.RemovedCount(window.Code().ViewId());
+            var removed = window.Code().View().Doc.Removed;
             if (removed != m.SeenRemoved)
             {
                 m.SeenRemoved = removed;
                 Sound(Cues.Key, 0.1f, 0.68f + Cues.Random() * 0.1f);
-                BurstAt(window, m, EditorHost.RemovedX(window.Code().ViewId()), EditorHost.RemovedY(window.Code().ViewId()),
+                BurstAt(window, m, window.Code().View().RemovedAt(),
                     new Color(0.95f, 0.75f, 0.35f, 1), 8, 0.35f);
             }
             if (window.Code().Doc().Revision != m.SeenRevision)
@@ -3003,17 +2996,17 @@ class Lider : IGame
     // If the cursor advances on the same line and the line got longer by that much, the advanced part becomes a Landing as typed characters
     void FollowCaret(Window window, WindowMotion m, float dt)
     {
-        var id = window.Code().ViewId();
-        if (EditorHost.Carets(id).FirstOrNull(caret => true) is not { } first)
+        var view = window.Code().View();
+        if (view.Drawn.Carets.FirstOrNull(caret => true) is not { } first)
         {
             m.CaretShown = false;
             return;
         }
         var x = first.X;
-        var y = first.Y + EditorHost.ScrollY(id);
-        var line = EditorHost.CursorLine(id);
-        var col = EditorHost.CursorCol(id);
-        var length = EditorHost.Line(id, line).ByteCount();
+        var y = first.Y + view.ScrollY;
+        var line = view.Doc.Selected().Line1;
+        var col = view.Doc.Selected().Col1;
+        var length = view.Doc.Lines[line - 1].ByteCount();
         if (!m.CaretShown)
         {
             m.CaretX.Snap(x);
@@ -3036,20 +3029,19 @@ class Lider : IGame
     // Height on the cylinder of the line with the cursor
     float CursorY(Window window, WindowMotion m)
     {
-        var id = window.Code().ViewId();
-        var panel = Panel(window);
-        var v = (EditorHost.LineY(id, EditorHost.CursorLine(id)) + (text is { } t ? t.LineH * 0.5f : 0)) / window.PxH;
+        var view = window.Code().View();
+        var v = (view.LineY(view.Doc.Selected().Line1) + (text is { } t ? t.LineH * 0.5f : 0)) / window.PxH;
         return m.Y.Value + (0.5f - v) * window.UnscaledSize().Y * m.Scale.Value;
     }
 
-    // Scatters particles from (x, y) px in the panel's view (top left of the line) (not if outside the panel)
-    void BurstAt(Window window, WindowMotion m, float x, float y, Color color, int n, float life)
+    // Scatters particles from at, px in the panel's view (top left of the line) (not if outside the panel)
+    void BurstAt(Window window, WindowMotion m, Vec2 at, Color color, int n, float life)
     {
         var panel = Panel(window);
-        var lh = EditorHost.LineHeight(window.Code().ViewId());
-        if (y < 0 || y + lh > window.PxH || x < 0 || x > window.PxW)
+        var lh = window.Code().View().LineHeight();
+        if (at.Y < 0 || at.Y + lh > window.PxH || at.X < 0 || at.X > window.PxW)
             return;
-        particles.Burst(panel.AngleAt(m.Angle.Value, m.Scale.Value, x), panel.YAt(m.Y.Value, m.Scale.Value, y + lh * 0.5f),
+        particles.Burst(panel.AngleAt(m.Angle.Value, m.Scale.Value, at.X), panel.YAt(m.Y.Value, m.Scale.Value, at.Y + lh * 0.5f),
             Space.R - PanelView.FrontGap - 0.01f, n, 0.25f, -0.3f, color, life);
     }
 
@@ -3159,7 +3151,7 @@ class Lider : IGame
             panel.Flat = !Stage.Eye.InXr;
             panel.FrameAngle = (particles.Next() - 0.5f) * 0.03f * m.Shake * m.Shake;
             panel.FrameY = (particles.Next() - 0.5f) * 0.05f * m.Shake * m.Shake;
-            panel.Draw(window.Code().Doc(), angle, y, scale, on, m.Z.Value, m.Glow.Value, m.Alarm);
+            panel.Draw(angle, y, scale, on, m.Z.Value, m.Glow.Value, m.Alarm);
             DrawTitle(w, window, world);
             // The running-version board is a child of the code window: placed in the parent's coordinates and drawn in front of the parent
             if (DiffOf(window) is { } board && board.Position is { } position)
@@ -3167,18 +3159,17 @@ class Lider : IGame
                     board.Size.Y * scale / window.Scale, Space.R + position.Z);
             foreach (var l in Landings)
                 if (l.Window == window)
-                    panel.DrawLanding(on, window.Code().Doc(), angle, y, scale, m.Z.Value, l);
+                    panel.DrawLanding(on, angle, y, scale, m.Z.Value, l);
             if (m.CaretShown)
             {
-                var id = window.Code().ViewId();
-                var scroll = EditorHost.ScrollY(id);
-                var drawn = panel.DrawCaret(on, window.Code().Doc(), angle, y, scale, m.Z.Value, m.CaretX.Value, m.CaretY.Value - scroll);
+                var view = window.Code().View();
+                var drawn = panel.DrawCaret(on, angle, y, scale, m.Z.Value, m.CaretX.Value, m.CaretY.Value - view.ScrollY);
                 if (window == w.FocusWindow && drawn is { } caret)
                     LogCaret(on.Vp, caret);
                 // Cursors from the second one on (multiple selections) do not slide
-                var carets = EditorHost.Carets(id);
+                var carets = view.Drawn.Carets;
                 for (var i = 1; i < carets.Count; i++)
-                    _ = panel.DrawCaret(on, window.Code().Doc(), angle, y, scale, m.Z.Value, carets[i].X, carets[i].Y);
+                    _ = panel.DrawCaret(on, angle, y, scale, m.Z.Value, carets[i].X, carets[i].Y);
             }
             var r = Space.R + m.Z.Value - PanelView.FrontGap - 0.005f;
             var width = window.UnscaledSize().X * scale * r / Space.R;

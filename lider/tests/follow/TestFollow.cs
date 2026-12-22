@@ -45,7 +45,7 @@ class TestFollow : IGame
         doc.Sync();
         Test.Check(doc.Text(2) == "    static int One(int a, int b)", $"line 3: {doc.Text(2)}");
         Test.Check(doc.Text(4) == "        return a + b;", $"line 5: {doc.Text(4)}");
-        Test.Check(!Ed.Dirty(doc.Id), "the formatted file is dirty");
+        Test.Check(!Ed.Dirty(doc.View), "the formatted file is dirty");
         Test.Check(doc.Saved > saved, "not treated as a save");
         Test.Check(doc.Text(2).ByteAt(doc.Col()) == 'b', $"the cursor moved to column {doc.Col()}");
 

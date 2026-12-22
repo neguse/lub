@@ -46,7 +46,7 @@ class TestLongLine : IGame
         if (frames < 3 || waited < 1.5f)
             return;
         var doc = lider.FocusFile();
-        var view = lider.FocusWindow().Code().ViewId();
+        var view = lider.FocusWindow().Code().View();
         if (stage == 0)
         {
             Test.Check(InWindow(w), "the caret at the start of the long line is outside the window");

@@ -209,7 +209,7 @@ class TestFields : IGame
         Test.Check(mark.Text == Tag(0), $"the mark says {mark.Text}");
         Test.Check(mark.X1 > mark.X0, "the mark has no place");
         var px = (mark.X0 + mark.X1) * 0.5f;
-        var py = Ed.LineY(window.Code().ViewId(), row) + Ed.LineHeight(window.Code().ViewId()) * 0.5f;
+        var py = Ed.LineY(window.Code().View(), row) + Ed.LineHeight(window.Code().View()) * 0.5f;
         Test.Check(panel.MarkAt(px, py) == mark, "MarkAt does not find the mark");
         var a = lider.WindowAngle(window) + (px / PanelView.BasePxW - 0.5f) * PanelView.BaseW * window.Scale / Space.R;
         var y = (0.5f - py / PanelView.BasePxH) * PanelView.BaseH * window.Scale;

@@ -19,6 +19,9 @@ class UndoEdit
     public List<int> Sel = [];
 }
 
+// A selection. Line1 and Col1 are the cursor side
+record struct Selection(int Line1, int Col1, int Line2, int Col2);
+
 class Doc
 {
     public const int UndoSelection = 0;
@@ -33,9 +36,8 @@ class Doc
     public List<UndoEdit> RedoStack = [];
     public int CleanChangeId = 1;
     public bool NewFile = false;
-    // Path from the project dir (the full path if outside it) and the full path. null for an unnamed doc
-    public string? Filename = null;
-    public string? AbsFilename = null;
+    // The full path of the file ("" for a doc without a name)
+    public string Path = "";
     public bool Crlf = false;
     public Highlighter Highlighter = new Highlighter { };
     // Number of saves (also counts copying in external changes)
@@ -46,44 +48,29 @@ class Doc
     public int RemovedCol = 1;
     // Not counted as a removal while the composing text is being replaced
     public bool Quiet = false;
-    // Modification time and size of the file on disk (FollowDisk)
-    public string DiskStamp = "";
-    // CommandView input field (no newlines)
+    // Modification time and size of the file when FollowDisk read it
+    string diskStamp = "";
+    // The text of a prompt (no newlines)
     public bool SingleLine = false;
 
-    // Doc that opened file. If the file does not exist, a new doc with only the name
-    public static Doc Open(string? filename, string? abs, bool newFile)
+    // The doc of the file at path, a full path. If the file does not exist, a new doc with only the name
+    public static Doc Open(string path)
     {
-        var doc = new Doc { NewFile = newFile };
-        if (filename is { } name)
-        {
-            doc.SetFilename(name, abs);
-            if (!newFile)
-                doc.Load(abs ?? name);
-        }
+        var doc = new Doc { NewFile = !Paths.Exists(path) };
+        doc.SetPath(path);
+        if (doc.NewFile)
+            return doc;
+        // The lines come without the CR of a CRLF file, and saving puts it back
+        var (lines, crlf) = SplitFile(Io.LoadText(path).Text ?? "");
+        doc.Lines = lines;
+        doc.Crlf = crlf;
         return doc;
     }
 
-    public void SetFilename(string? filename, string? abs)
+    void SetPath(string path)
     {
-        Filename = filename;
-        AbsFilename = abs;
-        var path = abs ?? filename ?? "";
+        Path = path;
         Highlighter.SetCSharp(path.EndsWith(".cs") || path.EndsWith(".csx"));
-    }
-
-    // Reads the file. For CRLF files, removes the CR at the end of each line and restores it when saving
-    public void Load(string path)
-    {
-        var (lines, crlf) = SplitFile(Io.LoadText(path).Text ?? "");
-        Lines = lines;
-        Crlf = crlf;
-        Selections = [1, 1, 1, 1];
-        LastSelection = 1;
-        UndoStack = [];
-        RedoStack = [];
-        CleanChangeId = 1;
-        Highlighter.Reset();
     }
 
     // Splits the file contents into lines (does not create an empty line after the last newline), and tells whether it found CRLF
@@ -113,24 +100,120 @@ class Doc
         return $"{Lines.Join(nl)}{nl}";
     }
 
-    // Saves to filename (the current name if null). A doc without a name has nowhere to go
-    public void Save(string? newFilename, string? newAbs)
+    // Saves to the file. A doc without a name has nowhere to go
+    public void Save()
     {
-        if ((newFilename ?? Filename) is not { } filename)
+        if (Path == "")
             return;
-        var abs = newFilename == null ? AbsFilename : newAbs;
-        _ = Io.SaveText(abs ?? filename, Content());
-        SetFilename(filename, abs);
+        _ = Io.SaveText(Path, Content());
         NewFile = false;
         Clean();
         Saves++;
+    }
+
+    // Saves to the file at path, a full path, which is the file of the doc from now on
+    public void SaveAs(string path)
+    {
+        SetPath(path);
+        Save();
+    }
+
+    // If the file of an unedited doc changed on disk, copies in only the changed lines.
+    // Keeps it in undo and keeps the cursor on the same character. Treated the same as a save
+    public void FollowDisk()
+    {
+        if (Path == "" || IsDirty())
+            return;
+        var info = Io.Stat(Path);
+        if (info.Kind == IoKind.Missing)
+            return;
+        var stamp = $"{info.Version}:{info.Size}";
+        if (stamp == diskStamp)
+            return;
+        diskStamp = stamp;
+        if (Io.LoadText(Path).Text is not { } text)
+            return;
+        var lines = SplitFile(text).Lines;
+        var first = 1;
+        while (first <= Lines.Count && first <= lines.Count && Lines[first - 1] == lines[first - 1])
+            first++;
+        if (first > Lines.Count && first > lines.Count)
+            return;
+        var tail = 0;
+        while (tail < Lines.Count - first + 1 && tail < lines.Count - first + 1 && Lines[Lines.Count - 1 - tail] == lines[lines.Count - 1 - tail])
+            tail++;
+        var (cursorLine, cursorCol, _, _) = GetSelection(false);
+        var ink = InkBefore(cursorLine, cursorCol);
+        var middle = "";
+        for (var i = first; i <= lines.Count - tail; i++)
+            middle = $"{middle}{lines[i - 1]}\n";
+        // The doc keeps the newline of the last line, so if no lines remain, replaces up to just before the newline
+        var count = Lines.Count;
+        if (tail > 0)
+        {
+            if (count - tail >= first)
+                Remove(first, 1, count - tail + 1, 1);
+            if (middle != "")
+                Insert(first, 1, middle);
+        }
+        else
+        {
+            Remove(first, 1, count, LineSize(count));
+            Insert(first, 1, middle.Slice(0, middle.ByteCount() - 1));
+        }
+        Clean();
+        Saves++;
+        var (line, col) = InkPosition(ink);
+        SetCaret(line, col);
+    }
+
+    // Number of non-whitespace bytes before line, col
+    int InkBefore(int line, int col)
+    {
+        var n = 0;
+        for (var i = 1; i <= line && i <= Lines.Count; i++)
+        {
+            var text = Lines[i - 1];
+            for (var at = 0; at < text.ByteCount() && (i < line || at < col - 1); at++)
+                if (!Str.IsSpace(text.ByteAt(at)))
+                    n++;
+        }
+        return n;
+    }
+
+    // The position where the number of non-whitespace bytes reaches n
+    (int Line, int Col) InkPosition(int n)
+    {
+        for (var line = 1; line <= Lines.Count; line++)
+        {
+            var text = Lines[line - 1];
+            for (var at = 0; at < text.ByteCount(); at++)
+            {
+                if (Str.IsSpace(text.ByteAt(at)))
+                    continue;
+                if (n <= 0)
+                    return (line, at + 1);
+                n--;
+            }
+        }
+        return (Lines.Count, LineSize(Lines.Count));
+    }
+
+    // Puts text in as an unsaved edit (undo returns to the current text). false if the text is the same or empty
+    public bool Restore(string text)
+    {
+        if (text == "" || text == GetAllText())
+            return false;
+        Remove(1, 1, Lines.Count, Str.Huge);
+        Insert(1, 1, text);
+        return true;
     }
 
     public bool IsDirty()
     {
         if (NewFile)
         {
-            if (Filename != null)
+            if (Path != "")
                 return true;
             return Lines.Count > 1 || Lines[0] != "";
         }
@@ -199,26 +282,22 @@ class Doc
         return (l1, c1, l2, c2);
     }
 
-    public bool HasSelection()
+    // The selection of the cursor that was set last
+    public Selection Selected()
     {
-        var (l1, c1, l2, c2) = GetSelection(false);
-        return l1 != l2 || c1 != c2;
+        var (line1, col1, line2, col2) = GetSelection(false);
+        return new Selection(line1, col1, line2, col2);
     }
 
-    public string GetSelectionText()
+    public void Select(Selection selection)
     {
-        List<string> parts = [];
-        for (var idx = 1; idx <= SelectionCount(); idx++)
-        {
-            var (l1, c1, l2, c2, _) = GetSelectionIdx(idx, true);
-            if (l1 != l2 || c1 != c2)
-            {
-                var t = GetText(l1, c1, l2, c2);
-                if (t != "")
-                    parts.Add(t);
-            }
-        }
-        return parts.Join("\n");
+        SetSelection(selection.Line1, selection.Col1, selection.Line2, selection.Col2);
+    }
+
+    public string SelectedText()
+    {
+        var (line1, col1, line2, col2) = GetSelection(false);
+        return GetText(line1, col1, line2, col2);
     }
 
     public void SanitizeSelection()

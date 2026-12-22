@@ -49,7 +49,7 @@ class TestOpen : IGame
         lider.TypeInCode("cs");
         lider.PressInCode(Return);
         w.Sync();
-        Test.Check(untitled.Path.EndsWith("made.cs") && w.Resolve(untitled.Path) == untitled.Path && w.Docs.ContainsKey(untitled.Path) && w.Docs[untitled.Path] == untitled,
+        Test.Check(untitled.Path.EndsWith("made.cs") && w.Resolve(untitled.Path) == untitled.Path && w.DocAt(untitled.Path) == untitled,
             $"after saving the new doc as made.cs, its path is '{untitled.Path}'");
 
         w.FocusOn(path);

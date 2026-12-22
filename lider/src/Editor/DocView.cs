@@ -1,48 +1,41 @@
 // View that draws a doc (a port of Lite XL's core/docview.lua and core/view.lua).
-// One per window, and one for the CommandView input field (Bar).
-// Positions are px within the view. Scrolling is not animated and moves to the destination at once (lider redraws only when something changes).
+// Every open file has one, and the prompt has one for its text (Bar).
+// Positions are px within the view. Scrolling is not animated (lider redraws only when something changes).
 using LiderCore;
 using Lub;
 
 namespace LiderEditor;
 
+// Selecting with the button held: where it began, and by what it goes
+record struct Selecting(int Line, int Col, SelectBy By);
+
+enum SelectBy { Character, Word, Line }
+
 class DocView
 {
-    public int Id = 0;
     public required Doc Doc;
     public required Metrics Metrics;
-    // Whether this is the CommandView input field (1 line, label in the gutter, no scrolling)
-    public required bool Bar;
+    // Whether this is the text of a prompt (1 line, label in the gutter, no scrolling)
+    public bool Bar = false;
     public string Label = "";
-    public float BarGutter = 0;
 
-    public float PosX = 0;
+    // Where the prompt is within the view that it was opened from
     public float PosY = 0;
     public float SizeX = 800;
     public float SizeY = 600;
     public float ScrollX = 0;
     public float ScrollY = 0;
-    public float ToX = 0;
-    public float ToY = 0;
-    // Fractional part of Host.Scroll (px)
-    public float ScrollRest = 0;
+    // The part of a px that Scroll has not scrolled yet
+    float scrollRest = 0;
 
-    // Selection at the previous update (if it changes, scrolls so the cursor is visible)
-    int lastLine1 = -1;
-    int lastCol1 = 0;
-    int lastLine2 = 0;
-    int lastCol2 = 0;
+    // Selection at the last step (if it changes, scrolls so the cursor is visible)
+    Selection seen = new Selection(-1, 0, 0, 0);
     // x before moving up or down (returns to the earlier column even after passing short lines)
     int xoLine = -1;
     int xoCol = 0;
     float xoOffset = 0;
 
-    public bool HoveringGutter = false;
-    // While selecting with the button held: the pressed position and the selection mode (0 = none, 1 = character, 2 = word, 3 = line)
-    public bool MouseSelecting = false;
-    int msLine = 0;
-    int msCol = 0;
-    int msSnap = 0;
+    Selecting? selecting = null;
 
     // The composing text that stands selected at the cursors (null if there is none)
     Preedit? preedit = null;
@@ -56,9 +49,6 @@ class DocView
 
     // What it drew last
     public DrawList Drawn = new DrawList { Metrics = new Metrics { } };
-    // A number that goes up every time the appearance changes, and the string that determines it
-    public int Version = 0;
-    public string Signature = "";
 
     public float LineHeight()
     {
@@ -68,7 +58,7 @@ class DocView
     public float GutterWidth()
     {
         if (Bar)
-            return BarGutter;
+            return Metrics.Width(Label) + Style.PaddingX;
         return Math.Max(Metrics.Width($"{Doc.Lines.Count}"), Metrics.MinNumberWidth) + Style.PaddingX * 2;
     }
 
@@ -79,7 +69,7 @@ class DocView
 
     public float ContentOffsetX()
     {
-        return DrawList.Round(PosX - ScrollX);
+        return DrawList.Round(-ScrollX);
     }
 
     public float ContentOffsetY()
@@ -138,6 +128,9 @@ class DocView
     {
         return LineX() + ColXOffset(line, col);
     }
+
+    // Where something was removed from the text last (the top left of the line there)
+    public Vec2 RemovedAt() => new Vec2(ColX(Doc.RemovedLine, Doc.RemovedCol), LineY(Doc.RemovedLine));
 
     public float ScrollableSize()
     {
@@ -239,19 +232,28 @@ class DocView
         return (xoLine, xoCol);
     }
 
-    public void ScrollToLine(int line, bool ignoreIfVisible, bool instant)
+    // Scrolls so that the line is in the middle, unless it can be seen already
+    public void ScrollToLine(int line)
     {
-        if (Bar)
+        if (Bar || (line > FirstVisibleLine() && line < LastVisibleLine()))
             return;
-        var min = FirstVisibleLine();
-        var max = LastVisibleLine();
-        if (!(ignoreIfVisible && line > min && line < max))
-        {
-            var y = LineY(line) - ContentOffsetY();
-            ToY = Math.Max(0, y - SizeY / 2);
-            if (instant)
-                ScrollY = ToY;
-        }
+        ScrollY = Math.Max(0, LineY(line) - ContentOffsetY() - SizeY / 2);
+    }
+
+    // Scrolls so that the line is at the top
+    public void ScrollToTop(int line)
+    {
+        ScrollY = Row(line) * LineHeight();
+    }
+
+    // Scrolls by notches of the wheel (positive is up; fractions are allowed).
+    // The scroll stays at whole px and the fraction carries over to the next call (lider shifts the panel texture by the scrolled amount, so fractional px would blur the text)
+    public void Scroll(float notches)
+    {
+        var px = scrollRest + notches * -Style.WheelScroll;
+        var whole = px >= 0 ? Math.Floor(px) : -Math.Floor(-px);
+        scrollRest = px - whole;
+        ScrollY += whole;
     }
 
     public void ScrollToMakeVisible(int line, int col)
@@ -261,7 +263,7 @@ class DocView
         var ly = LineY(line) - ContentOffsetY();
         var lh = LineHeight();
         var overscroll = Math.Min(lh * 2, SizeY);
-        ToY = Math.Max(Math.Min(ToY, ly - lh), ly - SizeY + overscroll);
+        ScrollY = Math.Max(Math.Min(ScrollY, ly - lh), ly - SizeY + overscroll);
         var gw = GutterWidth();
         var xoffset = ColXOffset(line, col);
         var xmargin = 3 * Metrics.CellW;
@@ -272,51 +274,35 @@ class DocView
         // Lite XL keeps the horizontal scroll as long as the cursor is visible, but then the start of a line stays cut off even after leaving a line longer than the window, so
         // it returns to the left edge if the cursor is visible without scrolling
         if (xsup <= sizeX)
-            ToX = 0;
+            ScrollX = 0;
         else if (xsup > ScrollX + sizeX)
-            ToX = xsup - sizeX;
+            ScrollX = xsup - sizeX;
         else if (xinf < ScrollX)
-            ToX = Math.Max(0, xinf);
+            ScrollX = Math.Max(0, xinf);
     }
 
-    public void ClampScroll()
-    {
-        if (Bar)
-        {
-            ToX = 0;
-            ToY = 0;
-            return;
-        }
-        ToY = Math.Max(Math.Min(ToY, ScrollableSize() - SizeY), 0);
-        ToX = Math.Max(ToX, 0);
-    }
+    // Everything of it that decides how it is drawn
+    public string Look() =>
+        $"{Doc.ChangeId()};{Doc.Selections.Select(at => $"{at}").Join(",")};{(int)Math.Floor(ScrollX)};{(int)Math.Floor(ScrollY)};{GapsVersion};{Metrics.LineNumbers}{Metrics.MinNumberWidth}";
 
-    // When the selection changes in the view that has the keys (active), scrolls so the cursor is visible. Moves the scroll to the destination
-    public void Update(bool active)
+    // Follows the cursor if it has the keys (active) and the selection changed, and keeps the scroll within the text
+    public void Step(bool active)
     {
-        var (l1, c1, l2, c2) = Doc.GetSelection(false);
-        if ((l1 != lastLine1 || c1 != lastCol1 || l2 != lastLine2 || c2 != lastCol2) && SizeX > 0)
+        if (seen != Doc.Selected())
         {
+            seen = Doc.Selected();
             if (active && preedit == null)
-                ScrollToMakeVisible(l1, c1);
-            lastLine1 = l1;
-            lastCol1 = c1;
-            lastLine2 = l2;
-            lastCol2 = c2;
+                ScrollToMakeVisible(seen.Line1, seen.Col1);
         }
-        ClampScroll();
-        ScrollX = ToX;
-        ScrollY = ToY;
+        ScrollY = Bar ? 0 : Math.Max(Math.Min(ScrollY, ScrollableSize() - SizeY), 0);
+        ScrollX = Bar ? 0 : Math.Max(ScrollX, 0);
     }
 
-    // Does not scroll to follow the cursor when everything is selected
-    public void ForgetSelection()
+    // Everything is selected now, and the view stays where it is
+    public void SelectAll()
     {
-        var (l1, c1, l2, c2) = Doc.GetSelection(false);
-        lastLine1 = l1;
-        lastCol1 = c1;
-        lastLine2 = l2;
-        lastCol2 = c2;
+        Doc.SetSelection(1, 1, Str.Huge, Str.Huge);
+        seen = Doc.Selected();
     }
 
     // Puts the composing text at the cursors in place of the one that stood there (null takes that away)
@@ -348,40 +334,29 @@ class DocView
         return new Area(LineX() + left, LineY(line), ColXOffset(line, to) - left, LineHeight());
     }
 
-    // columns selects the same columns of every line in between
-    public void OnMouseMoved(float x, float y, bool columns)
+    // The mouse moves to (x, y) px while the button is held. columns selects the same columns of every line in between
+    public void Drag(float x, float y, bool columns)
     {
-        var gw = GutterWidth();
-        HoveringGutter = gw > 0 && x >= PosX && x <= PosX + gw;
-        if (!MouseSelecting)
+        if (selecting is not { } from)
             return;
-        var (l1, c1) = ResolvePixelPosition(x, y);
-        var l2 = msLine;
-        var c2 = msCol;
+        var (line, col) = ResolvePixelPosition(x, y);
         if (columns)
         {
-            if (l1 > l2)
-            {
-                var t = l1;
-                l1 = l2;
-                l2 = t;
-            }
+            var top = Math.Min(line, from.Line);
             Doc.Selections = [];
-            for (var i = l1; i <= l2; i++)
-                Doc.SetSelections(i - l1 + 1, i, Math.Min(c1, Doc.LineSize(i)), i, Math.Min(c2, Doc.LineSize(i)));
+            for (var i = top; i <= Math.Max(line, from.Line); i++)
+                Doc.SetSelections(i - top + 1, i, Math.Min(col, Doc.LineSize(i)), i, Math.Min(from.Col, Doc.LineSize(i)));
             return;
         }
-        if (msSnap != 0)
-        {
-            var (s1, sc1, s2, sc2) = MouseSelection(msSnap, l1, c1, l2, c2);
-            Doc.SetSelection(s1, sc1, s2, sc2);
-            return;
-        }
-        Doc.SetSelection(l1, c1, l2, c2);
+        var (line1, col1, line2, col2) = Widened(from.By, line, col, from.Line, from.Col);
+        Doc.SetSelection(line1, col1, line2, col2);
     }
 
-    (int R1, int Rc1, int R2, int Rc2) MouseSelection(int snap, int line1, int col1, int line2, int col2)
+    // The selection from the one place to the other, with the whole of the words or lines at its ends
+    (int R1, int Rc1, int R2, int Rc2) Widened(SelectBy by, int line1, int col1, int line2, int col2)
     {
+        if (by == SelectBy.Character)
+            return (line1, col1, line2, col2);
         var swap = line2 < line1 || (line2 == line1 && col2 <= col1);
         if (swap)
         {
@@ -392,7 +367,7 @@ class DocView
             line2 = l;
             col2 = c;
         }
-        if (snap == 2)
+        if (by == SelectBy.Word)
         {
             var (a, b) = Doc.Moved(Move.StartOfWord, this, line1, col1);
             var (e, f) = Doc.Moved(Move.EndOfWord, this, line2, col2);
@@ -401,7 +376,7 @@ class DocView
             line2 = e;
             col2 = f;
         }
-        else if (snap == 3)
+        else
         {
             col1 = 1;
             col2 = Str.Huge;
@@ -413,18 +388,16 @@ class DocView
         return (line1, col1, line2, col2);
     }
 
-    public void StartMouseSelection(int line, int col, int snap)
+    // Selects from here on while the button is held
+    public void StartSelecting(int line, int col, SelectBy by)
     {
-        MouseSelecting = true;
-        msLine = line;
-        msCol = col;
-        msSnap = snap;
+        selecting = new Selecting(line, col, by);
     }
 
-    // If the gutter was pressed, selects the line and returns true. extend selects up to the line instead
-    public bool OnMousePressed(float x, float y, int clicks, bool extend)
+    // The button went down. In the gutter, selects the line and returns true. extend selects up to the line instead
+    public bool PressGutter(float x, float y, int clicks, bool extend)
     {
-        if (!HoveringGutter)
+        if (x > GutterWidth())
             return false;
         var line = ResolvePixelPosition(x, y).Line;
         if (extend)
@@ -442,9 +415,10 @@ class DocView
         return true;
     }
 
-    public void OnMouseReleased()
+    // The button went up
+    public void Release()
     {
-        MouseSelecting = false;
+        selecting = null;
     }
 
     // Drawing ------------------------------------------------------------------
@@ -452,15 +426,15 @@ class DocView
     // active tells whether it has the keys
     public void Draw(DrawList list, bool active)
     {
-        list.Rect(PosX, PosY, SizeX, SizeY, Style.Background);
+        list.Rect(0, PosY, SizeX, SizeY, Style.Background);
         var minline = FirstVisibleLine();
         var maxline = LastVisibleLine();
         var gw = GutterWidth();
         var gpad = GutterPadding();
         for (var i = minline; i <= maxline; i++)
-            DrawLineGutter(list, i, PosX, LineY(i), gw - gpad);
+            DrawLineGutter(list, i, LineY(i), gw - gpad);
         var x = LineX();
-        list.PushClip(PosX + gw, PosY, SizeX - gw, SizeY);
+        list.PushClip(gw, PosY, SizeX - gw, SizeY);
         for (var i = minline; i <= maxline; i++)
         {
             Mark(list, i);
@@ -481,14 +455,14 @@ class DocView
             list.Line = line;
     }
 
-    void DrawLineGutter(DrawList list, int line, float x, float y, float width)
+    void DrawLineGutter(DrawList list, int line, float y, float width)
     {
         var lh = LineHeight();
         if (Bar)
         {
             var yoffset = (lh - Metrics.LineH) / 2;
-            list.PushClip(PosX, PosY, BarGutter, SizeY);
-            _ = list.Text(Label, x + Style.PaddingX, y + yoffset, Style.Text);
+            list.PushClip(0, PosY, GutterWidth(), SizeY);
+            _ = list.Text(Label, Style.PaddingX, y + yoffset, Style.Text);
             list.PopClip();
             return;
         }
@@ -504,7 +478,7 @@ class DocView
                 break;
             }
         }
-        _ = list.TextIn(new Area(x + Style.PaddingX, y, width, lh), $"{line}", color, Align.Right);
+        _ = list.TextIn(new Area(Style.PaddingX, y, width, lh), $"{line}", color, Align.Right);
     }
 
     void DrawLineBody(DrawList list, int line, float x, float y, bool active)
@@ -546,7 +520,7 @@ class DocView
         foreach (var part in Doc.Highlighter.PartsOf(Doc.Lines, line))
         {
             tx = list.Text(part.Text, tx, ty, Style.Syntax(part.Color));
-            if (tx > PosX + SizeX)
+            if (tx > SizeX)
                 break;
         }
     }
@@ -603,6 +577,6 @@ class DocView
             return;
         var along = Math.Max(20, SizeY * SizeY / sz);
         var y = PosY + ScrollY * (SizeY - along) / (sz - SizeY);
-        list.Rect(PosX + SizeX - Style.ScrollbarSize, y, Style.ScrollbarSize, along, Style.Scrollbar);
+        list.Rect(SizeX - Style.ScrollbarSize, y, Style.ScrollbarSize, along, Style.Scrollbar);
     }
 }

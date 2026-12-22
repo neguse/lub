@@ -60,7 +60,7 @@ class TestCreate : IGame
         Test.Check(lider.FocusFile().Text(0) == "class Fresh", $"the new file has {lider.FocusFile().Text(0)}");
 
         asked = lider.FocusFile();
-        Ed.Focus(lider.FocusFile().Id);
+        Ed.Focus(lider.FocusFile().View);
         lider.Run("file:delete");
         Test.Check(Ed.Modal(), "Alt+Delete did not ask");
     }
@@ -70,7 +70,7 @@ class TestCreate : IGame
         var search = lider.Search();
         var fresh = w.PathOf("Fresh.cs");
         asked = null;
-        var n = Ed.Draw(doc.Id, PanelView.BasePxW, PanelView.BasePxH);
+        var n = Ed.Draw(doc.View, PanelView.BasePxW, PanelView.BasePxH);
         var tallest = 0f;
         for (var i = 0; i < n; i++)
             if (Ed.CmdLine(i) < 0 && Ed.CmdKind(i) == DrawKind.Rect)
@@ -86,7 +86,7 @@ class TestCreate : IGame
         w.Tick(0);
         Test.Check(!Ed.Modal(), "the question stayed after yes");
         Test.Check(!w.Files.Contains(fresh), "the deleted file is listed");
-        Test.Check(w.WindowOf(doc) == null && !w.Docs.ContainsKey(fresh), "the window of the deleted file stayed");
+        Test.Check(w.WindowOf(doc) == null && w.DocAt(fresh) == null, "the window of the deleted file stayed");
         search.Open(w);
         search.Type(w, "Fresh");
         Test.Check(Offers(w, "Fresh"), "the deleted file is not offered again");

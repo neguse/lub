@@ -12,7 +12,7 @@ class TestSelect : IGame
     const string Word = "abcdefghijklmnopqrstuvwxyz";
     int stage = 0;
     float next = 0;
-    int id = 0;
+    DocView view = new DocView { Doc = new Doc { }, Metrics = new Metrics { } };
     // Remaining time of the window's opening animation. The animation advances by dt, so with heavy frames it does not finish even when waiting in real time
     float opening = 0;
 
@@ -45,7 +45,7 @@ class TestSelect : IGame
             // Put the inspector away so the window is placed in the middle of the screen
             lider.Inspector().Shown = false;
             w.FocusOn(path);
-            id = lider.FocusWindow().Code().ViewId();
+            view = lider.FocusWindow().Code().View();
             // While it is moving, point at it using its visible size
             opening = 1.5f;
         }
@@ -54,19 +54,19 @@ class TestSelect : IGame
             lider.MouseDown(cx, cy);
             lider.MouseMove(cx, cy + 60);
             lider.MouseUp(cx, cy + 60);
-            var s = Ed.Selection(id);
+            var s = Ed.Selection(view);
             Test.Check(s.SplitBy("\n").Count >= 3, $"dragging down selected '{s}'");
             lider.MouseMove(cx, cy + 120);
-            Test.Check(Ed.Selection(id) == s, $"moving after the release changed the selection to '{Ed.Selection(id)}'");
+            Test.Check(Ed.Selection(view) == s, $"moving after the release changed the selection to '{Ed.Selection(view)}'");
         }
         else if (stage == 2)
         {
             lider.Click(cx, cy);
             lider.Click(cx, cy);
-            Test.Check(Ed.Selection(id) == Word, $"a double click selected '{Ed.Selection(id)}'");
+            Test.Check(Ed.Selection(view) == Word, $"a double click selected '{Ed.Selection(view)}'");
             lider.Click(cx, cy);
             var line = $"// {Lists.Repeat(Word, 8).Join(" ")}";
-            var s = Ed.Selection(id);
+            var s = Ed.Selection(view);
             Test.Check(s == line || s == $"{line}\n", $"a triple click selected '{s}'");
         }
         else

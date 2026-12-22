@@ -122,7 +122,7 @@ class TestKeys : IGame
     // The ASCII line is split into per-word commands by highlighting, so the widths of the text commands on that line are added up
     void CheckCells(Document doc, string wide, int asciiLine)
     {
-        var n = Ed.Draw(doc.Id, PanelView.BasePxW, PanelView.BasePxH);
+        var n = Ed.Draw(doc.View, PanelView.BasePxW, PanelView.BasePxH);
         var ascii = doc.Text(asciiLine - 1);
         var wideW = -1.0f;
         var asciiW = 0.0f;
