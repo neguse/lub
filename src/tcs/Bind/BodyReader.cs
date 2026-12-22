@@ -170,7 +170,11 @@ class BodyReader
 
     public Operand Note(Operand operand)
     {
-        if (To.Findings is { } findings && operand.Form is Typed typed) findings.Add(new Finding(operand.At, typed.Type, typed.Constant, false));
+        if (To.Findings is { } findings)
+        {
+            if (operand.Form is Typed typed) findings.Add(new Finding(operand.At, typed.Type, typed.Constant, false));
+            if (operand.Form is SwitchOperand choice && choice.IsSmall) findings.Add(new Finding(operand.At, Types.Int, null, false));
+        }
         return operand;
     }
 

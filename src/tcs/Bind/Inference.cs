@@ -89,7 +89,7 @@ class Inference
             {
                 if (Bounds[i].Untyped is { } operand)
                 {
-                    Body.Wrong(operand.At, Conversions.WhyNoType(operand.Form));
+                    Body.Wrong(operand.At, Conversions.WhyNoType(operand.Form, $"write {method.Name}<...>( )"));
                     return null;
                 }
                 Body.Wrong(at, $"the arguments do not say which type {Body.Show(method.Variables[i])} is; write {method.Name}<...>( )");
@@ -103,17 +103,20 @@ class Inference
     void FromOperand(Operand operand, TypeId to)
     {
         if (!Table().IsOpen(to)) return;
+        if (Conversions.TypeOf(Body, operand) is { } type)
+        {
+            Lower(type, to);
+            return;
+        }
         switch (operand.Form)
         {
-            case Typed typed: Lower(typed.Type, to); break;
             case Failed: Lose(to); break;
             case TupleOperand tuple:
-                if (Conversions.TypeOf(Body, operand) is { } whole) Lower(whole, to);
-                else if (Table().Of(to) is Tuple wanted && wanted.Types.Count == tuple.Elements.Count)
+                if (Table().Of(to) is Tuple wanted && wanted.Types.Count == tuple.Elements.Count)
                     for (var i = 0; i < wanted.Types.Count; i++) FromOperand(tuple.Elements[i], wanted.Types[i]);
                 break;
             case ListOperand list:
-                if (Listing.ItemOf(Contents(), to) is not { } item)
+                if (Listing.ItemOf(Contents(), Table().InMaybe(to) ?? to) is not { } item)
                 {
                     Miss(operand, to);
                     break;
@@ -123,8 +126,16 @@ class Inference
                     else if (part.Value.Form is Typed spread && Table().InList(spread.Type) is { } from) Lower(from, item);
                 break;
             // They have no type by themselves, so they say nothing.
-            case NullOperand or CharacterOperand or ChoiceOperand or SwitchOperand or NoResult: Miss(operand, to); break;
+            case NullOperand or CharacterOperand or ChoiceOperand or SwitchOperand or NoResult or Typed: Miss(operand, to); break;
         }
+    }
+
+    // What a lambda gives. C# looks at its type alone, so a [ ] says nothing here.
+    void FromResult(Operand operand, TypeId to)
+    {
+        if (operand.Form is Failed) Lose(to);
+        else if (Conversions.TypeOf(Body, operand) is { } type) Lower(type, to);
+        else Miss(operand, to);
     }
 
     void Miss(Operand operand, TypeId to)
@@ -160,15 +171,27 @@ class Inference
         switch (Table().Of(to))
         {
             case Maybe wanted:
-                if (Table().InMaybe(from) is { } inside) Lower(inside, wanted.Of);
+                if (InsideFor(from, wanted) is { } inside) Lower(inside, wanted.Of);
                 break;
             case Tuple wanted:
                 if (Table().Of(from) is Tuple given && given.Types.Count == wanted.Types.Count)
                     for (var i = 0; i < given.Types.Count; i++) Lower(given.Types[i], wanted.Types[i]);
                 break;
-            case Declared or Callable: Exact(from, to); break;
+            case Declared or Callable: Exact(AsInterface(from, to), to); break;
             default: break;
         }
+    }
+
+    // An object has one type with and without its ?.
+    TypeId? InsideFor(TypeId from, Maybe wanted) => Table().InMaybe(from) ?? (Contents().IsObject(wanted.Of) ? from : null);
+    TypeId WithoutMark(TypeId type) => Table().InMaybe(type) is { } inside && Contents().IsObject(inside) ? inside : type;
+
+    // A class as the interface that is wanted, when it implements that once.
+    TypeId AsInterface(TypeId from, TypeId to)
+    {
+        if (!Contents().IsInterface(to) || Contents().InterfacesOf(WithoutMark(from)) is not { } all) return from;
+        var fitting = all.Where(one => Table().Of(one) is Declared x && Table().Of(to) is Declared wanted && x.Type == wanted.Type);
+        return fitting.Count == 1 ? fitting[0] : from;
     }
 
     // `from` is `to`.
@@ -183,16 +206,16 @@ class Inference
         switch (Table().Of(to))
         {
             case Maybe wanted:
-                if (Table().InMaybe(from) is { } inside) Exact(inside, wanted.Of);
+                if (InsideFor(from, wanted) is { } inside) Exact(inside, wanted.Of);
                 break;
             case Tuple wanted:
                 if (Table().Of(from) is Tuple tuple && tuple.Types.Count == wanted.Types.Count) ExactAll(tuple.Types, wanted.Types);
                 break;
             case Declared wanted:
-                if (Table().Of(from) is Declared given && given.Type == wanted.Type) ExactAll(given.Arguments, wanted.Arguments);
+                if (Table().Of(WithoutMark(from)) is Declared given && given.Type == wanted.Type) ExactAll(given.Arguments, wanted.Arguments);
                 break;
             case Callable wanted:
-                if (Table().Of(from) is Callable func && func.Parameters.Count == wanted.Parameters.Count)
+                if (Table().Of(WithoutMark(from)) is Callable func && func.Parameters.Count == wanted.Parameters.Count)
                 {
                     ExactAll(func.Parameters, wanted.Parameters);
                     Exact(func.Result, wanted.Result);
@@ -256,7 +279,7 @@ class Inference
             if (func.Parameters.Any(parameter => In(parameter).Any(number => Fixed[number] == null))) continue;
             var read = Lambdas.Read(Body, lambda, func.Parameters.Select(parameter => FillKnown(parameter)));
             argument.Read = read;
-            FromOperand(read.Value, func.Result);
+            FromResult(read.Value, func.Result);
         }
     }
 

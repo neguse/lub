@@ -70,14 +70,14 @@ static class Conversions
             case TupleOperand tuple: return table.Of(table.InMaybe(to) ?? to) is Tuple wanted && CanAll(body, tuple.Elements, wanted.Types);
             case ListOperand list: return CanList(body, list, table.InMaybe(to) ?? to);
             case ChoiceOperand choice: return CanBranch(body, choice.Then, to) && CanBranch(body, choice.Else, to);
-            case SwitchOperand choice: return choice.Branches.All(branch => CanBranch(body, branch, to));
+            case SwitchOperand choice: return choice.IsSmall && CanChange(body.Contents, Types.Int, to) || choice.Branches.All(branch => CanBranch(body, branch, to));
         }
         throw new Exception("a form of operand that nobody converts");
     }
 
     // A constant of the kind int that fits becomes a byte.
     static bool IsSmall(Typed typed, TypeId to) =>
-        to == Types.Byte && typed.Type == Types.Int && (typed.IsSmall || typed.Constant is { } value && Numbers.Fits(value, NumberKind.Byte));
+        to == Types.Byte && typed.Type == Types.Int && typed.Constant is { } value && Numbers.Fits(value, NumberKind.Byte);
 
     public static bool CanBranch(BodyReader body, Branch branch, TypeId to) => branch switch
     {
@@ -121,7 +121,10 @@ static class Conversions
             case TupleOperand tuple: return ToTuple(body, operand.At, tuple, to);
             case ListOperand list: return Listing.Make(body, operand.At, list, to);
             case ChoiceOperand choice: return Choices.Finish(body, operand.At, choice, to);
-            case SwitchOperand choice: return Choices.FinishSwitch(body, operand.At, choice, to);
+            case SwitchOperand choice:
+                return choice.IsSmall && to != Types.Int && (table.InMaybe(to) ?? to) != Types.Byte
+                    ? ToFromTyped(body, operand.At, new Typed(Types.Int, Choices.FinishSwitch(body, operand.At, choice, Types.Int), null), to)
+                    : Choices.FinishSwitch(body, operand.At, choice, to);
         }
         throw new Exception("a form of operand that nobody converts");
     }
@@ -141,7 +144,7 @@ static class Conversions
             var literal = Numbers.Literal(Numbers.Change(value, kind), inside);
             return inside == to ? literal : new NewCase(1, literal, to);
         }
-        if (IsSmall(typed, inside) || CanChange(body.Contents, typed.Type, to)) return Change(body, at, typed.Code, typed.Type, to);
+        if (CanChange(body.Contents, typed.Type, to)) return Change(body, at, typed.Code, typed.Type, to);
         if (typed.Constant != null && inside == Types.Byte && typed.Type == Types.Int) return Wrong(body, at, "this number does not fit into a byte");
         if (typed.Constant != null && inside == Types.Float && typed.Type == Types.Double) return Wrong(body, at, "a double does not become a float by itself; write f behind the number");
         return Wrong(body, at, WhyNot(body, typed.Type, to));
@@ -173,6 +176,7 @@ static class Conversions
     public static TypeId? TypeOf(BodyReader body, Operand operand)
     {
         if (operand.Form is Typed typed) return typed.Type;
+        if (operand.Form is SwitchOperand choice && choice.IsSmall) return Types.Int;
         if (operand.Form is not TupleOperand tuple) return null;
         List<TypeId> types = [];
         foreach (var element in tuple.Elements)
@@ -189,19 +193,19 @@ static class Conversions
         if (operand.Form is Typed typed) return typed;
         if (operand.Form is Failed) return null;
         if (TypeOf(body, operand) is { } type && type != TypeTable.Unknown) return new Typed(type, To(body, operand, type), null);
-        body.Wrong(operand.At, WhyNoType(operand.Form));
+        body.Wrong(operand.At, WhyNoType(operand.Form, "write the type in front"));
         return null;
     }
 
-    public static string WhyNoType(OperandForm form) => form switch
+    public static string WhyNoType(OperandForm form, string instead) => form switch
     {
         NoResult x => $"{x.Name} gives nothing",
-        NullOperand => "null has no type by itself; write the type in front",
+        NullOperand => $"null has no type by itself; {instead}",
         CharacterOperand => "a character has no type by itself; write (int) in front",
-        ListOperand => "[ ] has no type by itself; write the type in front",
-        ChoiceOperand => "the two sides are of different types; write the type in front",
-        SwitchOperand => "the arms are of different types; write the type in front",
-        Typed or TupleOperand or Failed => "a part of the tuple has no type by itself; write the type in front",
+        ListOperand => $"[ ] has no type by itself; {instead}",
+        ChoiceOperand => $"the two sides are of different types; {instead}",
+        SwitchOperand => $"the arms are of different types; {instead}",
+        Typed or TupleOperand or Failed => $"a part of the tuple has no type by itself; {instead}",
     };
 
     // The one type among those of the operands that all of them become. null when there is none.

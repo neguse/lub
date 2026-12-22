@@ -20,7 +20,7 @@ static class Operators
         }
         if (Folding.ArithmeticOf(by) is not { } arithmetic) throw new Exception("&& and || are conditions");
         if (Conversions.Settle(body, NumberOf(left)) is not { } a || Conversions.Settle(body, NumberOf(right)) is not { } b) return Operands.Fail(at);
-        if (HasOperators(body, a.Type) || HasOperators(body, b.Type)) return Written(body, at, SignOf(by), [new Operand(left.At, a), new Operand(right.At, b)]);
+        if (HasOperators(body, a.Type) || HasOperators(body, b.Type)) return Written(body, at, SignOf(by), [AsSide(left, a), AsSide(right, b)]);
         return arithmetic switch
         {
             ArithmeticOperator.ShiftLeft or ArithmeticOperator.ShiftRight or ArithmeticOperator.ShiftRightUnsigned => Shift(body, at, arithmetic, a, b, SignOf(by)),
@@ -33,6 +33,9 @@ static class Operators
 
     // 'a' is a number wherever one can stand.
     static Operand NumberOf(Operand operand) => operand.Form is CharacterOperand x ? Operands.Known(operand.At, Types.Int, x.Number) : operand;
+
+    // An operator that is written takes 'a' and a switch as any other place does: the one becomes no byte, the other may.
+    static Operand AsSide(Operand side, Typed settled) => side.Form is CharacterOperand or SwitchOperand ? side : new Operand(side.At, settled);
 
     static string SignOf(BinaryOperator by) => by switch
     {
@@ -273,7 +276,7 @@ static class Operators
                 asked.Add(typed.Type);
                 foreach (var one in Fitting(body, sign, sides, typed.Type)) found.Add(one);
             }
-        var types = sides.Select(side => side.Form is Typed typed ? body.Show(typed.Type) : "?").Join(" and ");
+        var types = sides.Select(side => Conversions.TypeOf(body, side) is { } type ? body.Show(type) : "a character").Join(" and ");
         if (found.Count == 0) return body.Fail(at, $"there is no {sign} for {types}");
         if (found.Count > 1) return body.Fail(at, $"there are {found.Count} operators {sign} that take {types}");
         var by = found[0];

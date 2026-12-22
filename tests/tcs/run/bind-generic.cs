@@ -49,6 +49,15 @@ class Cache<K, V>
 }
 enum Kind { Bat, Slime }
 
+interface IHolds<T> { T Get(); }
+class Numbered : IHolds<int>, IShown { public int Get() => 41; public string Show() => "numbered"; }
+// They win over those of the library: a ? behind an object makes no other type.
+static class Own
+{
+    public static int Count<T>(this List<T>? all, Func<T, bool> test) => 77;
+    public static List<int> Take<T>(this List<List<T>?> all, int count) => [7, 7, 7];
+}
+
 static class Program
 {
     static int Same<T>(List<T> all, T one)
@@ -69,6 +78,8 @@ static class Program
         foreach (var one in all) value = step(value, one);
         return value;
     }
+    static T Of<T>(IHolds<T> holds) => holds.Get();
+    static T Beside<T>(T one, List<T>? others) => others is { } all ? all[0] : one;
     static T Later<T>(T one, Func<T> other) => other();
     static T After<T>(T one, Func<int, T> other) => other(1);
     static R Through<A, R>(A one, Func<A, R> first, Func<R, R> second) => second(first(one));
@@ -98,6 +109,10 @@ static class Program
         Console.WriteLine($"{shown.Show()} {Pick(false, 1, 2.5)} {Repeat("a", 3).Join("")} {Fold([1, 2, 3], "", (text, n) => $"{text}{n}")} {Fold([1, 2, 3], 0L, (sum, n) => sum + n)}");
         // What a lambda gives counts before its T is fixed, so these are of the type int.
         var small = (byte)1;
+        Console.WriteLine($"{Beside(small, [300, 2])} {Beside(small, null)} {Of(new Numbered { })} {Of(new Numbered { }) + 1}");
+        List<int> some = [1, 2, 3];
+        List<List<int>?> pile = [some, [4]];
+        Console.WriteLine($"{some.Count(x => x > 1)} {pile.Take(1).Count} {pile.Skip(1).Count}");
         Console.WriteLine($"{Later(small, () => 300)} {After(small, n => n + 300)} {Later(0.5f, () => 0.1)} {Through(small, n => n, n => n)}");
         Console.WriteLine($"{Even(10)} {Odd(10)} {Math.Max(1, 2L)} {Math.Max(1f, 2)} {Math.Min((byte)3, (byte)4)}");
     }

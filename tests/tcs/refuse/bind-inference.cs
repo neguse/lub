@@ -4,6 +4,8 @@ class Slime : IActor { public void Act() { } }
 interface IActor { void Act(); }
 interface IBox<T> { T Get(); }
 class Box : IBox<int> { public int Get() => 3; }
+class Both : IBox<int>, IMark<int>, IMark<string> { public int Get() => 3; public void Mark() { } }
+interface IMark<T> { void Mark(); }
 static class Tools
 {
     static T Pick<T>(T one, T other) => one;
@@ -12,10 +14,12 @@ static class Tools
     static R Turn<T, R>(T one, Func<T, R> turn) => turn(one);
     static T Open<T>(IBox<T> box) => box.Get();
     static int Size<T>(T one, int by) => by;
+    static List<T> Marked<T>(IMark<T> mark) => [];
     static T Later<T>(T one, Func<T> other) => other();
+    static List<R> Listed<T, R>(T one, Func<T, List<R>> make) => make(one);
     static R Fold<T, R>(T one, R start, Func<T, R> step) => step(one);
 
-    static void Show(int n, long l, float f, string text, Bat bat, Slime slime, IActor actor, List<int> all, List<Bat> bats, Box box, int? maybe, byte? small)
+    static void Show(int n, long l, float f, string text, Bat bat, Slime slime, IActor actor, List<int> all, List<Bat> bats, Box box, Both both, int? maybe, byte? small)
     {
         _ = Pick(n, text); //! T
         _ = Pick(bat, slime); //! T
@@ -36,7 +40,9 @@ static class Tools
         _ = Turn(n, x => x.Size); //! Size
         _ = Turn(n, x => Turn(text, y => (x, y).Item1)); //! names
         _ = Turn(n, () => 3); //! 1 value
-        _ = Open(box); //! T
+        _ = Open(box);
+        _ = Open(both);
+        _ = Marked(both); //! T
         _ = Open<int>(box);
         _ = Pick<int>(n, l); //! long
         _ = Pick<int, int>(n, n); //! 1 type
@@ -51,6 +57,8 @@ static class Tools
         _ = Later(bat, () => slime); //! T
         _ = Fold(bat, slime, one => one); //! R
         _ = Fold(bat, actor, one => one);
+        _ = Listed(n, one => [one, 2]); //! [ ]
+        _ = Listed<int, int>(n, one => [one, 2]);
     }
 }
 //---- two sides

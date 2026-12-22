@@ -100,7 +100,7 @@ class Contents
     List<TypeId> BareAll(List<TypeId> types) => types.Select(type => Bare(type));
 
     // What is an object in .NET, where null is one more value of the type itself.
-    bool IsObject(TypeId type) => Table.Of(type) switch
+    public bool IsObject(TypeId type) => Table.Of(type) switch
     {
         Plain x => x == Plain.String,
         Declared => IsClass(type) || IsInterface(type),

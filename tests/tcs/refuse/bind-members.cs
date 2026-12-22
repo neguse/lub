@@ -221,6 +221,21 @@ static class Tools
     static int A() => 3.Twice(); //! Twice
     static int B() => One.Twice(3);
 }
+//---- an extension method for the same object with a ? inside, and one that two interfaces of a class have
+class Bat : IActor, IHolds<int> { public int Act() => 3; public int Get() => 3; }
+interface IActor { int Act(); }
+interface IHolds<T> { T Get(); }
+static class One
+{
+    public static int Twice<T>(this IHolds<T> holds) => 3;
+    public static int Take<T>(this List<List<T>> all, int count) => 3;
+}
+static class Two { public static int Twice(this IActor actor) => 3; }
+static class Tools
+{
+    static int A(Bat bat) => bat.Twice(); //! Twice
+    static int B(List<List<int>?> all) => all.Take(1); //! List<List<int>?>
+}
 //---- names of extension methods that .NET has
 enum Kind { Bat }
 static class More
