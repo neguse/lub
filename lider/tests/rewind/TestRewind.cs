@@ -8,7 +8,7 @@
 //   - Pressing F7 at the newest frame runs the game for 1 frame, adds it to the recorded frames, and pauses there
 //   - F5 while lider is hidden, and F5 when nothing is recorded, do not pause
 //   - Recording 0 frames (--rewind 0) turns recording off
-// Checks run after lider advances the game (after Lider.OnFrame). Frames are counted from when the game starts running.
+// Checks run after lider advances the game (after Lider.Frame). Frames are counted from when the game starts running.
 using Lub;
 using LiderCore;
 

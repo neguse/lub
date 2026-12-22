@@ -4,16 +4,16 @@ using Microsoft.Playwright;
 namespace LubTest.Tests;
 
 /// <summary>The entry page of the site (index.html, the page that runs lider), driven in headless chromium with WebGPU on swiftshader.
-/// The compiling is done by the tcs inside lub (the editor wasm, lub_edit), and lider writes the result to the console (its GameBuild); the checks read those lines.
-/// It does not check that lider shows compile errors in its window (only up to lider receiving the diagnostic).
+/// The tcs inside lub (the editor wasm, lub_edit) builds the game, and lub writes to the console what came of it; the checks read those lines.
+/// It does not check that lider shows compile errors in its window.
 ///   L1. Startup: the page shows `ready` and the canvas is not black.
 ///   L2. lider and the game: at startup the lider window is drawn over the game, and the command screen:hide leaves only the game (the picture changes).
-///   L3. A diff: when the body of a function in a project file (Render.cs) is rewritten in MEMFS, lider compiles it (`lider: build saved batch`) and applies it without starting the game again, and the game draws the change.
-///   L4. A compile error: a file that does not compile gives `lider: build saved error` and a diagnostic, and the running game does not change.
-///   L5. The fix: a file that compiles again gives `lider: build saved batch`, and the background color changes.
-///   L10. Formatting: a .cs saved with squeezed whitespace is formatted by the page (the .NET wasm of tcs-format) and written back, with no warning that the formatter cannot run.
-///   L6. Reopening a failing project: after a file that does not compile is saved and the page is reloaded, lider starts and reports the error, and fixing the file starts the game.
-///   L7. Side by side: Alt+D while editing makes lider compile the version being edited (`lider: build draft module`), and two games appear on the left and the right, showing the same scene.
+///   L3. A save: when a project file (Render.cs) is rewritten in MEMFS, the running game is reloaded, not started again, and draws the change.
+///   L4. A compile error: for a file that does not compile lub says what is wrong, and the running game does not change.
+///   L5. The fix: a file that compiles again is reloaded, and the background color changes.
+///   L10. Formatting: a .cs saved with squeezed whitespace is formatted by the page (src/tcs-format) and written back, and the game is built once for it.
+///   L6. Reopening a failing project: after a file that does not compile is saved and the page is reloaded, lider starts, lub says what is wrong, and fixing the file starts the game.
+///   L7. Side by side: Alt+D while editing makes lider run the version being edited (`lider: draft state copied`), and two games appear on the left and the right, showing the same scene.
 ///   L8. Samples: the old lider page (lider.html#sample=17_flappy) moves to the entry keeping the hash, the lub sample becomes the project and starts, and an edit to it is applied.
 ///   L9. The menu has a Doc link and the list of samples, and the Doc page renders the guides.
 ///   No request to the same origin gets 404.
@@ -23,9 +23,7 @@ public static class WebSite
     // Time limit for startup (loading tcs and the formatting runtime, compiling the project), and from a save until it is compiled and applied
     private static readonly TimeSpan ReadyLimit = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan ApplyLimit = TimeSpan.FromMinutes(1);
-    private const string Entry = "Flappy";
     private const string Source = "/lider/project/Render.cs";
-    private const string Module = "/lider/project/.lub/" + Entry + ".tcsb";
     private const string Sample = "17_flappy";
     private const string SampleSource = "/lider/samples/" + Sample + "/Flappy17.cs";
     // The background of the pass of the sample, and that of the project
@@ -114,12 +112,12 @@ public static class WebSite
             }
             return -1;
         }
-        // The line with the compile result of the version lider saved (`lider: build saved <kind> (revision N)`)
-        static Func<string, bool> Built(string kind) => t => t.StartsWith($"lider: build saved {kind} (revision ", StringComparison.Ordinal);
-        // A line saying the game module was loaded again and the game started again (not applied as a diff)
+        // What lub says of a save: the game took it, or not (the lines after it say why)
+        static Func<string, bool> Reloaded(string file) => t => t.Contains("lub: reloaded ", StringComparison.Ordinal) && t.Contains(file, StringComparison.Ordinal);
+        static bool Refused(string t) => t.Contains(", because of this:", StringComparison.Ordinal);
         bool Restarted(int from)
         {
-            lock (logs) return logs.Skip(from).Any(t => t.Contains("starting the VM again", StringComparison.Ordinal) && t.Contains(Module, StringComparison.Ordinal));
+            lock (logs) return logs.Skip(from).Any(t => t.Contains("lub: restarted", StringComparison.Ordinal));
         }
         async Task<PngDiff.Image> Shot(string name)
         {
@@ -186,8 +184,8 @@ public static class WebSite
             string Edit(string color) => original.Replace(Background, $"Background = new Color({color})");
             int from = Count();
             await WriteSource(Edit("0, 0.8f, 0"));
-            int at = await WaitLog(from, Built("batch"), ApplyLimit);
-            Check("L3 lider builds the edit as a batch", at >= 0, At(at));
+            int at = await WaitLog(from, Reloaded("Render.cs"), ApplyLimit);
+            Check("L3 the game takes the save", at >= 0, At(at));
             var greenNow = await WaitColor("green", Green, TimeSpan.FromSeconds(10));
             Check("L3 the game draws the edit", greenNow > 0.3, "green " + Pct(greenNow));
             Check("L3 the game was not started again", !Restarted(from));
@@ -195,48 +193,47 @@ public static class WebSite
             // L4
             from = Count();
             await WriteSource(Edit("nope"));
-            at = await WaitLog(from, Built("error"), ApplyLimit);
-            Check("L4 lider reports the compile error", at >= 0, At(at));
-            Check("L4 the diagnostic names the error", await WaitLog(from, t => t.Contains("CS0103", StringComparison.Ordinal), TimeSpan.FromSeconds(5)) >= 0);
+            at = await WaitLog(from, Refused, ApplyLimit);
+            Check("L4 lub reports the compile error", at >= 0, At(at));
+            Check("L4 the error names the place", await WaitLog(from, t => t.Contains("Render.cs(", StringComparison.Ordinal) && t.Contains("nope", StringComparison.Ordinal), TimeSpan.FromSeconds(5)) >= 0);
             var kept = Fraction(await Shot("broken"), Green);
             Check("L4 the running game is unchanged", kept > 0.3, "green " + Pct(kept));
 
             // L5
             from = Count();
-            await WriteSource(Edit("0.8f, 0, 0.8f, 1"));
-            at = await WaitLog(from, Built("batch"), ApplyLimit);
-            Check("L5 the fixed source is built as a batch", at >= 0, At(at));
+            await WriteSource(Edit("0.8f, 0, 0.8f"));
+            at = await WaitLog(from, Reloaded("Render.cs"), ApplyLimit);
+            Check("L5 the game takes the fix", at >= 0, At(at));
             var magentaNow = await WaitColor("fixed", Magenta, TimeSpan.FromSeconds(10));
             Check("L5 the game draws the fix", magentaNow > 0.3, "magenta " + Pct(magentaNow));
 
             // L10
-            await WriteSource(Edit("0.8f,0,0.8f,1"));
-            var formatted = "";
-            for (var end = DateTime.Now + ApplyLimit; DateTime.Now < end; await Task.Delay(200))
-            {
-                formatted = await ReadSource();
-                if (!formatted.Contains("0.8f,0,0.8f,1", StringComparison.Ordinal)) break;
-            }
-            Check("L10 the page formats the saved source", formatted.Contains("{ 0.8f, 0, 0.8f, 1 }", StringComparison.Ordinal),
-                formatted.Split('\n').FirstOrDefault(l => l.Contains("ClearColor", StringComparison.Ordinal)) ?? "");
-            string? cannotFormat;
-            lock (logs) cannotFormat = logs.FirstOrDefault(t => t.Contains("整形できない", StringComparison.Ordinal));
-            Check("L10 the formatter runs", cannotFormat == null, cannotFormat ?? "");
+            Check("L10 the formatter runs", await WaitLog(0, t => t == "[lider] formatter ready", ReadyLimit) >= 0);
+            from = Count();
+            var saved = DateTime.Now;
+            await WriteSource(Edit("0.7f,0,0.7f"));
+            at = await WaitLog(from, Reloaded("Render.cs"), ApplyLimit);
+            var took = DateTime.Now - saved;
+            var formatted = await ReadSource();
+            Check("L10 the page formats the saved source", formatted.Contains("new Color(0.7f, 0, 0.7f)", StringComparison.Ordinal),
+                formatted.Split('\n').FirstOrDefault(l => l.Contains("Background =", StringComparison.Ordinal)) ?? "");
+            // A second build would come within a few looks at the files
+            await Task.Delay(2000);
+            int builds;
+            lock (logs) builds = logs.Skip(from).Count(Reloaded("Render.cs"));
+            Check("L10 one save is one build", builds == 1, $"{builds} builds, the first {took.TotalMilliseconds:0} ms after the save");
 
             // L6
             await WriteSource(Edit("nope"));
-            await WaitLog(Count(), Built("error"), ApplyLimit);
+            await WaitLog(Count(), Refused, ApplyLimit);
             // The saved file is copied to IndexedDB
             await Task.Delay(1000);
             lock (logs) logs.Clear();
             await page.ReloadAsync(new() { WaitUntil = WaitUntilState.Load });
             var reopened = await WaitStatus(Settled, ReadyLimit);
-            at = await WaitLog(0, Built("error"), ApplyLimit);
+            at = await WaitLog(0, Refused, ApplyLimit);
             Check("L6 a project that does not compile still starts", reopened == "ready" && at >= 0, $"status: {reopened}, {(at >= 0 ? At(at) : "no build error")}");
-            from = Count();
             await WriteSource(Edit("0, 0.8f, 0"));
-            at = await WaitLog(from, Built("module"), ApplyLimit);
-            Check("L6 the fixed project is built", at >= 0, At(at));
             await page.Locator("#canvas").FocusAsync();
             await HideLider();
             var reloaded = await WaitColor("reopened", Green, TimeSpan.FromSeconds(10));
@@ -246,8 +243,8 @@ public static class WebSite
             from = Count();
             await page.Keyboard.PressAsync("F1");
             await page.Keyboard.PressAsync("Alt+d");
-            at = await WaitLog(from, t => t.StartsWith("lider: build draft module (revision ", StringComparison.Ordinal), ApplyLimit);
-            Check("L7 lider builds the draft", at >= 0, At(at));
+            at = await WaitLog(from, t => t == "lider: draft state copied", ApplyLimit);
+            Check("L7 lider runs the draft", at >= 0, At(at));
             await HideLider();
             // Both the left and the right halves turn the green of the game
             (double Left, double Right) both = (0, 0);
@@ -275,16 +272,15 @@ public static class WebSite
             var moved = new Uri(page.Url);
             Check("L8 lider.html moves to the entry with the hash", moved.AbsolutePath == new Uri(baseUrl).AbsolutePath && moved.Fragment == "#sample=" + Sample, page.Url);
             var sampleReady = await WaitStatus(Settled, ReadyLimit);
-            at = await WaitLog(0, Built("module"), ApplyLimit);
-            Check("L8 the sample starts", sampleReady == "ready" && at >= 0, $"status: {sampleReady}, {(at >= 0 ? At(at) : "no build")}");
+            Check("L8 the page is ready", sampleReady == "ready", "status: " + sampleReady);
             await page.Locator("#canvas").FocusAsync();
             await HideLider();
             var sampleText = await ReadSource(SampleSource);
             Check("L8 the sample source has the pass to edit", sampleText.Contains(SampleBackground, StringComparison.Ordinal));
             from = Count();
             await WriteSource(sampleText.Replace(SampleBackground, "ClearColor = new Color(0, 0.8f, 0)"), SampleSource);
-            at = await WaitLog(from, Built("batch"), ApplyLimit);
-            Check("L8 the sample edit is applied", at >= 0, At(at));
+            at = await WaitLog(from, Reloaded("Flappy17.cs"), ApplyLimit);
+            Check("L8 the sample takes the edit", at >= 0, At(at));
             var sampleGreen = await WaitColor("sample-green", Green, TimeSpan.FromSeconds(10));
             Check("L8 the sample draws the edit", sampleGreen > 0.3, "green " + Pct(sampleGreen));
 

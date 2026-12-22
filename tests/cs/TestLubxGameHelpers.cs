@@ -1,5 +1,5 @@
 // Checks the behavior of the game-oriented helpers of Lubx (Assets.Wav / Assets.RenderTarget / Camera3d.Project / Camera3d.ViewportRay / Ray / Sfx.Synth).
-// Pure computations are checked in OnInit, and helpers that declare resources are checked by running frames.
+// Pure computations are checked in Init, and helpers that declare resources are checked by running frames.
 using Lub;
 using Lubx;
 
@@ -152,7 +152,8 @@ class TestLubxGameHelpers : IGame
 
     public void Init()
     {
-        App.Config(new ConfigOptions {
+        App.Config(new ConfigOptions
+        {
             Width = 320,
             Height = 180,
             ResourceSweepAfterFrames = sweepFrames,
