@@ -18,10 +18,12 @@ class Module
 }
 
 // A register has one type for the whole function. The first ones are the parameters, then the writer's locals under their names, then
-// nameless ones. Places[i] is the statement that Instructions[i] belongs to.
+// nameless ones. A register of the type None holds nothing: a call without a result names one, a `return` without a value reads one, and
+// nobody sets it. Places[i] is the statement that Instructions[i] belongs to. The last instruction is one behind which the program does not go on.
 record struct Routine(string Name, List<Local> Registers, int ParameterCount, TypeId Result, List<Instruction> Instructions, List<Place> Places);
 
-// Each number is a register, unless its name says what else it counts. A jump names the instruction it goes to.
+// Each number is a register, unless its name says what else it counts. An instruction reads all its registers before it sets Into, which can
+// be one of them. A jump names the instruction it goes to.
 union Instruction(
     IntOp, LongOp, FloatOp, DoubleOp, StringOp, CopyOp,
     LoadStaticOp, StoreStaticOp, LoadFieldOp, StoreFieldOp, LoadPartOp, LoadItemOp, StoreItemOp, LoadCountOp, LoadCaseOp,
