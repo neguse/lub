@@ -532,12 +532,16 @@ TcsString *tcs_string_space(TcsHeap *heap, size_t count) {
 TcsString *tcs_string(TcsHeap *heap, const char *bytes, int32_t count) {
   const unsigned char *from = (const unsigned char *)bytes;
   size_t length = count > 0 ? (size_t)count : 0;
-  size_t clean = length ? tcs_utf8_scrub_length(from, length) : 0;
-  TcsString *string = tcs_string_space(heap, clean);
-  if (clean == length && length)
-    memcpy(string->bytes, bytes, length);
-  else if (length)
+  if (length == 0)
+    return tcs_string_space(heap, 0);
+  if (!tcs_utf8_is_valid(from, length)) {
+    TcsString *string =
+        tcs_string_space(heap, tcs_utf8_scrub_length(from, length));
     tcs_utf8_scrub(from, length, (unsigned char *)string->bytes);
+    return string;
+  }
+  TcsString *string = tcs_string_space(heap, length);
+  memcpy(string->bytes, bytes, length);
   return string;
 }
 
@@ -788,6 +792,8 @@ void tcs_heap_free(TcsHeap *heap) {
 }
 
 void *tcs_host(TcsHeap *heap) { return heap->host; }
+
+void tcs_on_write(TcsHeap *heap, TcsWriter write) { heap->write = write; }
 
 const TcsGame *tcs_games(const TcsProgram *program, int32_t *count) {
   *count = program->game_count;
