@@ -15,7 +15,7 @@ namespace Lubx;
 /// 位置は LogicalW × LogicalH の画面の px で、左上が原点、y は下。window の大きさが違えば、引き伸ばして描く。
 /// tint は絵の色に掛ける色で、null ならそのままの色。
 /// 同じ Atlas の絵は 1 回の draw になる。重なりは呼んだ順ではなく、Atlas が `Begin` の後に初めて出た順で、同じ Atlas の中だけが呼んだ順。
-/// 違う Atlas の絵を呼んだ順に重ねるには、重ねる段ごとに `Begin` から `Flush` までを分ける。
+/// 違う Atlas の絵を呼んだ順に重ねるには、重ねる順に `Begin` から `Flush` までを分ける。
 class SpriteBatch
 {
     /// 絵 1 つが `Gfx.FrameData` で使う float の数 (Instanced のとき)。

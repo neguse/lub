@@ -1,12 +1,10 @@
 // Lifecycle test of the audio core API.
 // In environments without a real device it falls back to the miniaudio null backend, and the mixer runs the same way.
 // All voices use volume 0 so that no sound is output (the lifecycle is independent of volume).
-// snd is a resource declared every frame by key; when its declarations stop, it is swept after ConfigOpts.ResourceSweepAfterFrames.
-using System;
-using System.Collections.Generic;
+// snd is a resource declared every frame by key; when its declarations stop, it is swept after ConfigOptions.ResourceSweepAfterFrames.
 using Lub;
 
-public static class TestAudio
+class TestAudio : IGame
 {
     const int sweepFrames = 10;
     // Audio advances by wall-clock time, so wait deadlines are kept in seconds, not frames (with fast frames, a frame-count deadline runs out in a short time).
@@ -16,29 +14,29 @@ public static class TestAudio
     const string wavPath = "data/test_audio_decode.wav";
     const string bogusPath = "data/test_indexed_draw.vs.slang";
 
-    static string phase = "init";
-    static int phaseFrame;
-    static float phaseSeconds;
-    static int baselineVoices;
-    static List<float> pcmLong = new List<float>(); // For the 2s loop
-    static List<float> pcmShort = new List<float>(); // ~2ms oneshot
-    static int sndLong;
-    static int sndShort;
-    static int sndDecoded;
-    static int sndSwept;
+    static readonly SoundRef none = new SoundRef(0);
+
+    string phase = "init";
+    int phaseFrame = 0;
+    float phaseSeconds = 0;
+    int baselineVoices = 0;
+    List<float> pcmLong = []; // For the 2s loop
+    List<float> pcmShort = []; // ~2ms oneshot
+    SoundRef sndLong = new SoundRef(0);
+    SoundRef sndShort = new SoundRef(0);
+    SoundRef sndSwept = new SoundRef(0);
 
     static List<float> Sine(float freq, int rate, int frames)
     {
-        var t = new List<float>();
+        List<float> t = [];
         for (int i = 0; i < frames; i++)
-            t.Add((float)Math.Sin(2 * Math.PI * freq * i / rate) * 0.5f);
+            t.Add(Math.Sin(2 * Math.PI * freq * i / rate) * 0.5f);
         return t;
     }
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts
-        {
+        App.Config(new ConfigOptions {
             Width = 320,
             Height = 180,
             ResourceSweepAfterFrames = sweepFrames,
@@ -47,64 +45,66 @@ public static class TestAudio
         pcmShort = Sine(440, 48000, 100);
     }
 
-    static void Fail(string message)
+    void Fail(string message)
     {
-        Check.Fail(phase + ": " + message);
+        Check.Fail($"{phase}: {message}");
     }
 
-    static void SetPhase(string next)
+    void SetPhase(string next)
     {
         phase = next;
         phaseFrame = 0;
         phaseSeconds = 0;
     }
 
-    static bool TimedOut()
+    bool TimedOut()
     {
         return phaseSeconds > phaseTimeoutSeconds;
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0.02f, 0.03f, 0.04f, 1.0f } });
+        if (Check.Over()) return;
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.02f, 0.03f, 0.04f) });
         Gfx.EndPass();
 
         // The wav is read from a file, so wait until it is ready (Bytes is a view valid for the frame)
-        Io.LoadBytes(wavPath, out var wav, out _, out _, out _);
-        if (wav == null)
+        if (Io.LoadBytes(wavPath).Data is not { } wav)
             return;
         phaseFrame++;
         phaseSeconds += dt;
 
         // Declaration every frame.
         // If the version is the same, the runtime does not read the data.
-        sndLong = Audio.Snd("long", pcmLong, 1, 48000, 1) ?? 0;
-        sndShort = Audio.Snd("short", pcmShort, 1, 48000, 1) ?? 0;
-        Audio.Decode(wav, out var decodedBytes, out var decodedChannels, out var decodedRate);
-        sndDecoded = Audio.SndBytes("decoded", decodedBytes, decodedChannels, decodedRate, 1) ?? 0;
+        sndLong = Audio.UseSound("long", pcmLong, 1, 48000, 1);
+        sndShort = Audio.UseSound("short", pcmShort, 1, 48000, 1);
+        if (Audio.Decode(wav) is not { } decoded)
+        {
+            Check.Fail("decode failed");
+            return;
+        }
+        var sndDecoded = Audio.UseSound("decoded", decoded.Samples, decoded.Channels, decoded.Rate, 1);
 
         if (phase == "init")
         {
-            Check.That(sndLong != 0 && sndShort != 0, "snd creation failed");
+            Check.That(sndLong != none && sndShort != none, "snd creation failed");
             Check.That(sndLong != sndShort, "distinct content must get distinct snd");
             // Content dedupe: declaring the same waveform under a different key gives the same handle (the key to hot reload)
-            var again = Audio.Snd("long_again", Sine(220, 48000, 96000), 1, 48000);
-            Check.That(again == sndLong, "content dedupe failed: " + again + " vs " + sndLong);
-            Check.That(Audio.Play(999999) == false, "play with bogus snd must fail");
+            var again = Audio.UseSound("long_again", Sine(220, 48000, 96000), 1, 48000, 1);
+            Check.That(again == sndLong, $"content dedupe failed: {again} vs {sndLong}");
+            Check.That(Audio.Play(new SoundRef(999999)) == false, "play with bogus snd must fail");
 
             // Pure decode function: wav bytes -> pcm (view valid for the frame) -> snd
-            Check.That(decodedBytes != null, "decode failed");
-            Check.That(decodedChannels == 1 && decodedRate == 22050, "decode meta mismatch: ch=" + decodedChannels + " rate=" + decodedRate);
-            Check.That(sndDecoded != 0, "snd from decoded bytes failed");
-            Io.LoadBytes(bogusPath, out var bogus, out _, out _, out _);
-            if (bogus == null)
+            Check.That(decoded.Channels == 1 && decoded.Rate == 22050, $"decode meta mismatch: ch={decoded.Channels} rate={decoded.Rate}");
+            Check.That(sndDecoded != none, "snd from decoded bytes failed");
+            if (Io.LoadBytes(bogusPath).Data is not { } bogus)
             {
                 phaseFrame--;
                 return;
             }
-            Audio.Decode(bogus, out var bogusBytes, out _, out _);
-            Check.That(bogusBytes == null, "bogus decode must return nil");
-            Check.That(Audio.Info().Snds == 3, "expected 3 snds, got " + Audio.Info().Snds);
+            var decoded2 = Audio.Decode(bogus);
+            Check.That(decoded2 == null, "bogus decode must return nil");
+            Check.That(Audio.Info().Sounds == 3, $"expected 3 snds, got {Audio.Info().Sounds}");
 
             SetPhase("oneshot");
             return;
@@ -116,7 +116,7 @@ public static class TestAudio
             if (phaseFrame == 1)
             {
                 baselineVoices = Audio.Info().Voices;
-                Check.That(Audio.Play(sndShort, new PlayOpts { Volume = 0 }), "oneshot play failed");
+                Check.That(Audio.Play(sndShort, volume: 0), "oneshot play failed");
                 Check.That(Audio.Info().Voices == baselineVoices + 1, "oneshot voice not spawned");
                 return;
             }
@@ -133,8 +133,8 @@ public static class TestAudio
         if (phase == "declared")
         {
             // A looping declared voice lives as long as it keeps being declared, and its pitch/volume can be updated every frame (this also checks that a negative pitch = reverse playback can be declared)
-            Audio.Voice("bgm", sndLong, new VoiceOpts { Loop = true, Volume = 0, Pitch = 1 + 0.001f * phaseFrame });
-            Audio.Voice("scratch", sndLong, new VoiceOpts { Loop = true, Volume = 0, Pitch = -0.5f });
+            _ = Audio.Voice("bgm", sndLong, volume: 0, pitch: 1 + 0.001f * phaseFrame, loop: true);
+            _ = Audio.Voice("scratch", sndLong, volume: 0, pitch: -0.5f, loop: true);
             if (phaseFrame == 1)
             {
                 Check.That(Audio.Info().Voices >= 2, "declared voices not spawned");
@@ -151,14 +151,14 @@ public static class TestAudio
         if (phase == "undeclare")
         {
             // Keep declaring only "bgm" and stop declaring "scratch" → it fades out and is released
-            Audio.Voice("bgm", sndLong, new VoiceOpts { Loop = true, Volume = 0 });
+            _ = Audio.Voice("bgm", sndLong, volume: 0, loop: true);
             if (Audio.Info().Voices == 1)
             {
                 SetPhase("tombstone");
                 return;
             }
             if (TimedOut())
-                Fail("undeclared voice did not fade out: voices=" + Audio.Info().Voices);
+                Fail($"undeclared voice did not fade out: voices={Audio.Info().Voices}");
             return;
         }
 
@@ -166,15 +166,15 @@ public static class TestAudio
         {
             // When a non-loop declared voice finishes naturally, it does not retrigger even if the same key keeps being declared (scratch retriggers are done by changing the key).
             // sndShort is 100 frames @48kHz ≈ 2ms, but the audio callback period grows with load, so "until it ends" is waited for by voice count, not frame count.
-            Audio.Voice("bgm", sndLong, new VoiceOpts { Loop = true, Volume = 0 });
-            Audio.Voice("blip", sndShort, new VoiceOpts { Volume = 0 });
+            _ = Audio.Voice("bgm", sndLong, volume: 0, loop: true);
+            _ = Audio.Voice("blip", sndShort, volume: 0);
             if (Audio.Info().Voices == 1)
             {
                 SetPhase("tombstone_hold");
                 return;
             }
             if (TimedOut())
-                Fail("blip voice did not end: voices=" + Audio.Info().Voices);
+                Fail($"blip voice did not end: voices={Audio.Info().Voices}");
             return;
         }
 
@@ -182,13 +182,13 @@ public static class TestAudio
         {
             // Keep declaring after it ends.
             // Retriggers happen on the game thread side, synchronously with the Voice call, so if voices stays 1, it has not retriggered
-            Audio.Voice("bgm", sndLong, new VoiceOpts { Loop = true, Volume = 0 });
-            Audio.Voice("blip", sndShort, new VoiceOpts { Volume = 0 });
-            Check.That(Audio.Info().Voices == 1, "ended declared key must not retrigger: voices=" + Audio.Info().Voices);
+            _ = Audio.Voice("bgm", sndLong, volume: 0, loop: true);
+            _ = Audio.Voice("blip", sndShort, volume: 0);
+            Check.That(Audio.Info().Voices == 1, $"ended declared key must not retrigger: voices={Audio.Info().Voices}");
             if (phaseFrame >= 60)
             {
                 // "long_again" has not been declared since init, but "long" keeps declaring the same snd, so the snd stays alive even after a sweep
-                Check.That(Audio.Info().Snds == 3, "shared snd must survive: snds=" + Audio.Info().Snds);
+                Check.That(Audio.Info().Sounds == 3, $"shared snd must survive: snds={Audio.Info().Sounds}");
                 SetPhase("sweep");
             }
             return;
@@ -196,37 +196,32 @@ public static class TestAudio
 
         if (phase == "sweep")
         {
-            Audio.Voice("bgm", sndLong, new VoiceOpts { Loop = true, Volume = 0 });
+            _ = Audio.Voice("bgm", sndLong, volume: 0, loop: true);
             if (phaseFrame == 1)
             {
                 // Declare for just 1 frame and play.
                 // A snd whose declarations stopped is retired by the sweep, and its PCM is reclaimed after the playing voice ends
-                sndSwept = Audio.Snd("swept", Sine(550, 48000, 4800), 1, 48000) ?? 0;
-                Check.That(sndSwept != 0, "snd for sweep test failed");
-                Check.That(Audio.Play(sndSwept, new PlayOpts { Volume = 0 }), "play before sweep failed");
-                Check.That(Audio.Info().Snds == 4, "expected 4 snds, got " + Audio.Info().Snds);
+                sndSwept = Audio.UseSound("swept", Sine(550, 48000, 4800), 1, 48000, 1);
+                Check.That(sndSwept != none, "snd for sweep test failed");
+                Check.That(Audio.Play(sndSwept, volume: 0), "play before sweep failed");
+                Check.That(Audio.Info().Sounds == 4, $"expected 4 snds, got {Audio.Info().Sounds}");
                 return;
             }
             if (phaseFrame <= sweepFrames)
             {
-                Check.That(Audio.Play(sndSwept, new PlayOpts { Volume = 0 }), "play within the sweep window must succeed");
+                Check.That(Audio.Play(sndSwept, volume: 0), "play within the sweep window must succeed");
                 return;
             }
             var info = Audio.Info();
-            if (info.Voices == 1 && info.Snds == 3)
+            if (info.Voices == 1 && info.Sounds == 3)
             {
                 Check.That(Audio.Play(sndSwept) == false, "play after sweep must fail");
                 Check.Pass();
                 return;
             }
             if (TimedOut())
-                Fail("swept snd not reclaimed: voices=" + info.Voices + " snds=" + info.Snds);
+                Fail($"swept snd not reclaimed: voices={info.Voices} snds={info.Sounds}");
             return;
         }
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }

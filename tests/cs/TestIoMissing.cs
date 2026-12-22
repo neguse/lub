@@ -1,33 +1,27 @@
 // Loading a file that is not present is an error ("missing") on the first call, and the body is null.
 // Neither native nor web returns pending (web places readable files in MEMFS before startup).
-using System;
 using Lub;
 
-public static class TestIoMissing
+class TestIoMissing : IGame
 {
     const string missing = "data/no_such_file";
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 64, Height = 64 });
+        App.Config(new ConfigOptions { Width = 64, Height = 64 });
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        Check.Frame();
-        Io.LoadText(missing + ".txt", out var text, out _, out var textStatus, out var textError);
-        Check.That(text == null && textStatus == Io.Status.Error && textError == "missing", "load_text: " + textError);
-        Io.LoadBytes(missing + ".bin", out var bytes, out _, out var bytesStatus, out var bytesError);
-        Check.That(bytes == null && bytesStatus == Io.Status.Error && bytesError == "missing", "load_bytes: " + bytesError);
-        Io.LoadGltf(missing + ".gltf", out var mesh, out _, out var meshStatus, out var meshError);
-        Check.That(mesh == null && meshStatus == Io.Status.Error && meshError == "missing", "load_gltf: " + meshError);
-        Png.Load(missing + ".png", out var png, out _, out _, out _, out _, out _, out var pngStatus, out var pngError);
-        Check.That(png == null && pngStatus == Io.Status.Error && pngError == "missing", "png.load: " + pngError);
+        if (Check.Over()) return;
+        var text = Io.LoadText($"{missing}.txt");
+        Check.That(text.Text == null && text.Status == IoStatus.Error && text.Error == "missing", $"load_text: {text.Error}");
+        var bytes = Io.LoadBytes($"{missing}.bin");
+        Check.That(bytes.Data == null && bytes.Status == IoStatus.Error && bytes.Error == "missing", $"load_bytes: {bytes.Error}");
+        var mesh = Io.LoadGltf($"{missing}.gltf");
+        Check.That(mesh.Primitives.Count == 0 && mesh.Status == IoStatus.Error && mesh.Error == "missing", $"load_gltf: {mesh.Error}");
+        var png = Png.Load($"{missing}.png");
+        Check.That(png.Pixels == null && png.Status == IoStatus.Error && png.Error == "missing", $"png.load: {png.Error}");
         Check.Pass();
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }

@@ -425,7 +425,7 @@ endif()
 # The player (include/lub/lub_player.h): runs a .tcsb, and a .csproj where the compiler is. A player with C of its own links the same library.
 add_subdirectory(src/tcs-vm)
 include(cmake/LubVmPlayer.cmake)
-add_library(lub_vm_player STATIC ${LUB_PLAYER_SOURCES} src/launch.c src/module.c src/extension.c)
+add_library(lub_vm_player STATIC ${LUB_PLAYER_SOURCES} src/launch.c src/module.c src/extension.c src/opened.c src/debug.c)
 target_link_libraries(lub_vm_player PUBLIC lub_objs tcs-vm)
 if(LUB_HAS_COMPILER)
   target_sources(lub_vm_player PRIVATE src/live.c)

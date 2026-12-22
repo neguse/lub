@@ -6,6 +6,9 @@
 // Whether path starts at a root of the machine: /..., C:/...
 bool path_is_absolute(const char *path);
 
+// Whether path has this ending, in small or in capital letters.
+bool path_ends_with(const char *path, const char *end);
+
 // Copy the basename without its extension to out and return it
 // ("a/b/Game.csproj" → "Game").
 const char *path_basename_noext(const char *path, char *out, size_t outsz);

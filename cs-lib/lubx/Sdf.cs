@@ -38,7 +38,7 @@ static class Sdf
         Leaf(MeshSdfOp.Capsule, [a.X, a.Y, a.Z, b.X, b.Y, b.Z, r]);
 
     /// a から b までの、太さの変わる端の丸い棒。半径は a で ra、b で rb。
-    /// 角、しっぽ、指に使う。端の半径をそろえて折れ線の順に並べると、段のない管になる。
+    /// 角、しっぽ、指に使う。端の半径をそろえて折れ線の順に並べると、なめらかにつながった管になる。
     public static SdfShape RoundCone(Vec3 a, Vec3 b, float ra, float rb) =>
         Leaf(MeshSdfOp.RoundCone, [a.X, a.Y, a.Z, b.X, b.Y, b.Z, ra, rb]);
 
@@ -299,7 +299,7 @@ class SdfShape
     /// b をけずり取り、縁を幅 r で面取りする。
     public SdfShape SubtractChamfer(SdfShape b, float r) => With(b, MeshSdfOp.SubtractChamfer, [r]);
 
-    /// b と合わせ、境目を幅 r の n 段の階段でつなぐ。
+    /// b と合わせ、境目を幅 r の階段の形でつなぐ。n は階段を刻む数。
     public SdfShape UnionStairs(SdfShape b, float r, int n) => With(b, MeshSdfOp.UnionStairs, [r, n]);
 
     /// b の面に沿って、深さ ra、幅の半分が rb の溝を掘る。

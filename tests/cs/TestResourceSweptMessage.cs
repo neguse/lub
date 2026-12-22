@@ -1,26 +1,25 @@
 // The error from passing a ref to a swept resource includes the key and the number of unused frames.
-using System;
 using Lub;
 
-public static class TestResourceSweptMessage
+class TestResourceSweptMessage : IGame
 {
     const int sweep = 2;
 
-    static int frame;
-    static TextureRef? stale;
+    int frame = 0;
+    TextureRef? stale = null;
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { ResourceSweepAfterFrames = sweep });
+        App.Config(new ConfigOptions { ResourceSweepAfterFrames = sweep });
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        Check.Frame();
+        if (Check.Over()) return;
         frame++;
         if (frame == 1)
         {
-            stale = Gfx.UseTexture("swept_rt", 4, 4, Gfx.PixelFormat.Rgba8, null, 1, new TextureOpts { Target = true });
+            stale = Gfx.UseTextureEmpty("swept_rt", 4, 4, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
             Check.That(stale != null, "the render target must be declared");
             return;
         }
@@ -33,8 +32,6 @@ public static class TestResourceSweptMessage
             return;
         }
         Check.Error("swept target", "texture 'swept_rt' was swept (not used for ");
-        Gfx.BeginPass(new PassOpts { Target = stale, ClearColor = new float[] { 0, 0, 0, 1 } });
+        Gfx.BeginPass(new PassOptions { Target = stale, ClearColor = new Color(0, 0, 0) });
     }
-
-    public static ErrorAction OnError(string message) { return Check.OnError(message); }
 }

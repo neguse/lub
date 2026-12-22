@@ -1,28 +1,35 @@
-// Version rules of Use*:
-//   * Omitted = a "contents changed" declaration. The runtime issues a new effective version
-//   * Reasserting ref.Version = matches stored and skips the upload
-using System;
-using System.Collections.Generic;
+// The version of a declaration names the contents.
+// The Version of a ref is the one it was declared with, another version is another ref of the same resource, and the same version is the same ref in a later frame, too.
 using Lub;
 
-public static class TestResourceRevision
+class TestResourceRevision : IGame
 {
-    public static void OnFrame(float dt)
+    static readonly List<float> data = [0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f];
+    BufferRef? first = null;
+    BufferRef? second = null;
+
+    public void Init()
     {
-        var data = new List<float> { 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f };
-
-        // The effective version changes with each change declaration
-        var b1 = Gfx.UseBuffer("rev_test", Gfx.BufferType.Storage, data);
-        Check.That(b1 != null, "ref must carry the effective version");
-        var b2 = Gfx.UseBuffer("rev_test", Gfx.BufferType.Storage, data);
-        Check.That(b2!.Version != b1!.Version, "declaration must issue a fresh version");
-
-        // Reasserting ref.Version matches stored (upload skip path)
-        var b3 = Gfx.UseBuffer("rev_test", Gfx.BufferType.Storage, data, b2.Version);
-        Check.That(b3!.Version == b2.Version, "reassertion must keep the stored version");
-
-        Check.Pass();
     }
 
-    public static ErrorAction OnError(string message) { return Check.OnError(message); }
+    public void Frame(float dt)
+    {
+        if (Check.Over()) return;
+        if (first is not { } b1)
+        {
+            first = Gfx.UseBuffer("rev_test", data, 1);
+            return;
+        }
+        if (second is not { } b2)
+        {
+            var edited = Gfx.UseBuffer("rev_test", data, 2);
+            Check.That(edited.Version == 2 && b1.Version == 1, $"versions {b1.Version} and {edited.Version}, want 1 and 2");
+            Check.That(edited != b1 && edited.Id == b1.Id, "another version must be another ref of the same buffer");
+            second = edited;
+            return;
+        }
+        Check.That(Gfx.UseBuffer("rev_test", data, 2) == b2, "the same version must be the same ref");
+        Check.That(Gfx.KeepBuffer("rev_test", 1) == null && Gfx.KeepBuffer("rev_test", 2) == b2, "only the last version must be there");
+        Check.Pass();
+    }
 }

@@ -1840,7 +1840,7 @@ static void with_comparison(Writer *w, Step *it, int32_t before) {
 }
 
 static void jump_with_constant(Writer *w, Step *it, int32_t before) {
-  int32_t value;
+  int32_t value = 0;
   bool on_left = constant_int(w, it->a, &value);
   bool on_right = !on_left && constant_int(w, it->b, &value);
   uint16_t op;
@@ -3043,42 +3043,47 @@ static bool more_functions(Vm *vm, int32_t count) {
   return true;
 }
 
+static int32_t least(int32_t a, int32_t b) { return a < b ? a : b; }
+
 // Whether something that code names by its place is another one now.
 static bool has_other_places(const Program *was, const Program *now) {
-  for (int32_t i = 0; i < was->base.static_count; i++) {
+  int32_t statics = least(was->base.static_count, now->base.static_count);
+  int32_t externals = least(was->external_count, now->external_count);
+  for (int32_t i = 0; i < statics; i++) {
     const TcsStatic *one = &was->base.statics[i],
                     *other = &now->base.statics[i];
     if (one->offset != other->offset || one->type != other->type)
       return true;
   }
-  return was->external_count > 0 &&
+  return externals > 0 &&
          memcmp(was->externals, now->externals,
-                (size_t)was->external_count * sizeof(was->externals[0])) != 0;
+                (size_t)externals * sizeof(was->externals[0])) != 0;
 }
 
 enum { OTHER_CODE = 1, OTHER_FORM = 2 };
 
-static bool counts_on_changed(const int32_t *others, int32_t inside,
-                              int32_t count, const uint8_t *changes) {
+static bool counts_on_changed(const Vm *vm, const int32_t *others,
+                              int32_t inside, int32_t count) {
   for (int32_t i = 0; i < count; i++)
-    if (changes[others[i]] >= (i < inside ? OTHER_CODE : OTHER_FORM))
+    if (function_at(vm, others[i])->change >=
+        (i < inside ? OTHER_CODE : OTHER_FORM))
       return true;
   return false;
 }
 
 // The types are the same, and all statics and externals that there were.
-static void forget_changed(Vm *vm, const Program *was, const Program *now,
-                           uint8_t *changes) {
-  int32_t changed = 0;
+static void forget_changed(Vm *vm, const Program *was, const Program *now) {
+  bool is_changed = false;
   for (int32_t i = 0; i < was->routine_count; i++) {
-    const Routine *one = was->routines[i], *other = now->routines[i];
+    const Routine *one = was->routines[i];
+    const Routine *other = i < now->routine_count ? now->routines[i] : NULL;
     if (one == other)
       continue;
     Function *function = function_at(vm, i);
     // A Func can keep other values with the same parameters.
-    bool stays = has_same_form(one, other) && !function->is_lambda;
-    changes[i] = stays ? OTHER_CODE : OTHER_FORM;
-    changed++;
+    bool stays = other && has_same_form(one, other) && !function->is_lambda;
+    function->change = stays ? OTHER_CODE : OTHER_FORM;
+    is_changed = true;
     if (stays) {
       forget_code_of(function);
       forget_registers_of(function);
@@ -3086,57 +3091,65 @@ static void forget_changed(Vm *vm, const Program *was, const Program *now,
       forget_function(function);
     }
   }
-  for (int32_t i = 0; changed && i < was->routine_count; i++) {
+  for (int32_t i = 0; is_changed && i < was->routine_count; i++) {
     Function *function = function_at(vm, i);
     const Written *written = function->written;
     const Body *body = function->body;
-    if ((written && counts_on_changed(written->others, written->inside_count,
-                                      written->other_count, changes)) ||
-        (body && counts_on_changed(body->others, body->inside_count,
-                                   body->other_count, changes)))
+    if ((written &&
+         counts_on_changed(vm, written->others, written->inside_count,
+                           written->other_count)) ||
+        (body && counts_on_changed(vm, body->others, body->inside_count,
+                                   body->other_count)))
       forget_code_of(function);
   }
+  for (int32_t i = 0; is_changed && i < was->routine_count; i++)
+    function_at(vm, i)->change = 0;
 }
 
 // What a class has for the methods of the interfaces is looked up when it is
 // called (vm_run.c). Until then every class has the same empty row.
-static bool new_methods(Vm *vm, const Program *now) {
-  size_t types = (size_t)now->base.type_count;
-  size_t methods = (size_t)now->types->method_count + 1;
-  Function ***rows = malloc(types * sizeof(Function **));
-  Function **empty = calloc(methods, sizeof(Function *));
+static void forget_methods(Vm *vm) {
+  for (int32_t i = 0; i < vm->method_types; i++)
+    if (vm->methods[i] != vm->no_methods) {
+      free(vm->methods[i]);
+      vm->methods[i] = vm->no_methods;
+    }
+}
+
+static bool more_methods(Vm *vm, const Program *now) {
+  int32_t types = now->base.type_count, methods = now->types->method_count + 1;
+  forget_methods(vm);
+  if (types <= vm->method_types && methods <= vm->method_space)
+    return true;
+  types = types > vm->method_types ? types : vm->method_types;
+  methods = methods > vm->method_space ? methods : vm->method_space;
+  Function ***rows = malloc((size_t)types * sizeof(Function **));
+  Function **empty = calloc((size_t)methods, sizeof(Function *));
   if (!rows || !empty) {
     free(rows);
     free(empty);
     return false;
   }
-  for (size_t i = 0; i < types; i++)
+  for (int32_t i = 0; i < types; i++)
     rows[i] = empty;
-  for (int32_t i = 0; i < vm->method_types; i++)
-    if (vm->methods[i] != vm->no_methods)
-      free(vm->methods[i]);
   free(vm->methods);
   free(vm->no_methods);
   vm->methods = rows;
   vm->no_methods = empty;
-  vm->method_types = now->base.type_count;
+  vm->method_types = types;
+  vm->method_space = methods;
   return true;
 }
 
 bool vm_run_program(Vm *vm, const Program *now) {
   const Program *was = vm->program;
-  uint8_t *changes = calloc((size_t)now->routine_count + 1, 1);
-  if (!changes || !more_functions(vm, now->routine_count) ||
-      !new_methods(vm, now)) {
-    free(changes);
+  if (!more_functions(vm, now->routine_count) || !more_methods(vm, now))
     return false;
-  }
   if (was && was->types == now->types && !has_other_places(was, now))
-    forget_changed(vm, was, now, changes);
+    forget_changed(vm, was, now);
   else
     for (int32_t i = 0; was && i < vm->function_count; i++)
       forget_function(function_at(vm, i));
-  free(changes);
   vm->program = now;
   vm_forget_costs(vm);
   return true;
@@ -3148,11 +3161,10 @@ void vm_end_code(Vm *vm) {
   for (int32_t i = 0; i < vm->function_count; i += FUNCTIONS)
     free(vm->functions[i / FUNCTIONS]);
   free(vm->functions);
-  for (int32_t i = 0; i < vm->method_types; i++)
-    if (vm->methods[i] != vm->no_methods)
-      free(vm->methods[i]);
+  forget_methods(vm);
   free(vm->methods);
   free(vm->no_methods);
+  free(vm->makes_constants);
   free_writers(vm->writer);
   free(vm->texts);
   arena_free(&vm->text_arena);
@@ -3266,6 +3278,16 @@ bool vm_check(Checker *c, int32_t function, const char *what, char *why) {
     c->is_seen[at] = true;
   }
   return true;
+}
+
+void vm_keep_makers(Vm *vm, Checker *c, bool all) {
+  int32_t count = least(vm->makes_count, c->program->routine_count);
+  for (int32_t i = 0; !all && i < count; i++)
+    c->is_seen[i] |= vm->makes_constants[i];
+  free(vm->makes_constants);
+  vm->makes_constants = c->is_seen;
+  vm->makes_count = c->program->routine_count;
+  c->is_seen = NULL;
 }
 
 void vm_end_check(Checker *c) {

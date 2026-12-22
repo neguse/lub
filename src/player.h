@@ -47,13 +47,18 @@ struct Origin {
   // At the border of a frame, and once before the first one.
   void (*update)(Origin *origin, Player *player);
   void (*free)(Origin *origin);
+  // Gives the beginnings of the paths of the game's own sources, which are what
+  // Sys looks at. NULL: all are.
+  int32_t (*folders)(Origin *origin, const char *const **out);
   // What is wrong with the program can still be put right.
   bool is_live;
 };
 
-// The origin becomes the player's. `game` is the name of the game's class, with
-// or without its namespace.
-Player *player_new(App *app, Origin *origin, const char *game);
+// The origin becomes the player's. The game is the class with the name `entry`,
+// with or without its namespace. "": the only one, or the one with the name
+// `name` when the program has several.
+Player *player_new(App *app, Origin *origin, const char *entry,
+                   const char *name);
 void player_free(Player *player);
 
 // Asks the origin. A game that has none of its own yet starts here, and one
@@ -79,9 +84,10 @@ void player_refuse(Player *player, ReloadEnd end, const BuildError *errors,
 
 // ---- For those who look at a player
 
-// NULL before the first program came.
+// NULL when no game runs.
 TcsHeap *player_heap(const Player *player);
-const Program *player_program(const Player *player);
+Program *player_program(const Player *player);
+int32_t player_folders(Player *player, const char *const **out);
 // How the last player_update or player_restart ended, with the errors as text.
 ReloadEnd player_end(const Player *player, const char **errors);
 // Why there is no game that runs, with the errors as text. NULL when one does.
@@ -97,6 +103,19 @@ typedef struct PlayerStatus {
   const char *notes;
 } PlayerStatus;
 PlayerStatus player_status(const Player *player);
+
+// Somebody who looks at each heap while it runs (src/debug.c).
+typedef struct Observer Observer;
+struct Observer {
+  // In front of each call into the game
+  void (*before)(Observer *observer, TcsHeap *heap);
+  // The heap goes: no other thread may have to do with it from here on
+  void (*ends)(Observer *observer, TcsHeap *heap);
+  void (*free)(Observer *observer);
+};
+// The observer becomes the player's.
+void player_observe(Player *player, Observer *observer);
+Observer *player_observer(const Player *player);
 
 // Where in the game the call that runs was made (CallSites of game_host.h).
 void player_call_sites(void *player, char *out, size_t size);

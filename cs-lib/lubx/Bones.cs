@@ -16,15 +16,17 @@ static class Bones
 
     /// 骨の行列を mesh の骨の順に並べる。`Draw3dOptions.Bones` に渡す。
     /// pose は骨の名前と付け根の位置 (`PivotRot` にそのまま渡せる) から行列を作る。null を返した骨は動かない。
-    public static List<float> Pack(MeshData mesh, Func<string, float, float, float, Mat4?> pose)
+    /// mesh が null (`Mesh3d.Data` に何も入っていない) なら、どの骨も動かない。
+    public static List<float> Pack(MeshData? mesh, Func<string, float, float, float, Mat4?> pose)
     {
+        List<SdfBone> bones = mesh is { } made ? made.Bones : [];
         List<float> packed = [];
         for (var i = 0; i < Max; i++)
         {
             var matrix = Mat4.Identity;
-            if (i < mesh.Bones.Count)
+            if (i < bones.Count)
             {
-                var bone = mesh.Bones[i];
+                var bone = bones[i];
                 matrix = pose(bone.Name, bone.Pivot.X, bone.Pivot.Y, bone.Pivot.Z) ?? Mat4.Identity;
             }
             foreach (var part in matrix.ToList()) packed.Add(part);

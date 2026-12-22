@@ -78,7 +78,7 @@ static class Shapes
     }
 
     /// 球。中心は (cx, cy, cz)、半径は r。
-    /// 下から上に rings 段、まわりに segs 個に分ける。
+    /// 縦に rings 個、まわりに segs 個に分ける。
     public static void Sphere(
         List<float> dst, float cx, float cy, float cz, float r, Color color, int rings = 12, int segs = 24)
     {

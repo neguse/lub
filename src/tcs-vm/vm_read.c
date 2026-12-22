@@ -485,6 +485,9 @@ static void read_types(Maker *m) {
     const Shape *now = program->shapes[number] = read_shape(m, number);
     replaces(m, was ? was->batch : NULL);
     m->has_other_tables = true;
+    // A state of the program from before the type went may still be there.
+    if (was && is_gone(was, number) && !is_gone(now, number))
+      m->has_other_types = true;
     if (!was || is_gone(was, number))
       continue;
     // What is alive can only be of a type that is gone when a place for any

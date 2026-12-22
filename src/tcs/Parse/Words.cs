@@ -79,8 +79,12 @@ static class Words
     // Names of types that the language knows itself.
     static readonly HashSet<string> OwnTypes = ["Enum", "Exception", "Func"];
 
-    public static TokenKind KindOf(string word) =>
-        Kinds.GetOrNull(word) ?? (Foreign.ContainsKey(word) ? TokenKind.Foreign : TokenKind.Name);
+    // No word of C# begins with a capital letter, so most names are not looked up.
+    public static TokenKind KindOf(string word)
+    {
+        if (word.ByteAt(0) >= 'A' && word.ByteAt(0) <= 'Z') return TokenKind.Name;
+        return Kinds.GetOrNull(word) ?? (Foreign.ContainsKey(word) ? TokenKind.Foreign : TokenKind.Name);
+    }
 
     public static string Advice(string word) => Foreign.GetOrNull(word) ?? "";
 
