@@ -1,5 +1,4 @@
 using Common;
-using Reload;
 using Shapes;
 
 namespace Code;
@@ -20,7 +19,8 @@ class Module
 }
 
 // What the VM gets: the Module as it is now, and the numbers of what it does not have yet or has in another way. The rest it has. At the start
-// these are all numbers. The order of the statics, the games and the Main are always given whole.
+// these are all numbers. The order of the statics, the games and the Main are always given whole. What becomes of the state of a game that runs,
+// the VM finds out itself: it has the types and the statics of both programs.
 class Patch
 {
     public required Module Module;
@@ -30,8 +30,6 @@ class Patch
     public required List<int> Functions;
     public required List<int> Homes;
     public required List<int> Externals;
-    // null when the state can stay as it is, as after an edit inside of a method: then the VM does not look at it.
-    public required Plan? Plan;
 }
 
 // A register has one type for the whole function. The first ones are the parameters, then the writer's locals under their names, then
