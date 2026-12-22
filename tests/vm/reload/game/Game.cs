@@ -16,6 +16,8 @@ class Game : IGame
     int saved = 0; // the reloads when the last text was saved
     float savedAt = 0;
     Tree planted = new Tree { };
+    static readonly Vec2 Start = new Vec2(1, 2);
+    Vec2 at = Start;
 
     public void Init()
     {
@@ -48,6 +50,11 @@ class Game : IGame
                 break;
             case 25:
                 Expect("the last text", Step() == 0);
+                Save("Start = new Vec2(1, ", "2);", "5);");
+                break;
+            case 30:
+                Expect("the new start", Start.Y == 5);
+                Expect("where it is", at.Y == 2);
                 if (!failed) Console.WriteLine("PASS");
                 App.Quit(failed ? 1 : 0);
                 break;
