@@ -2936,12 +2936,12 @@ class Lider : IGame
         LoadKeys();
         PlaceInspector(w);
         // Records are received and discarded even while lider is not shown (not accumulated)
-        if (InspectBoard.Tree.ScopeId != tracedScope)
-        {
-            tracedScope = InspectBoard.Tree.ScopeId;
-            w.Trace.ForgetLines();
-        }
+        var changed = InspectBoard.Tree.ScopeId != tracedScope;
+        tracedScope = InspectBoard.Tree.ScopeId;
         w.Trace.Take(tracedScope != "" ? InspectTree.ScopePin : "");
+        // The lines taken now ran before the scope changed, so they are of other instances too
+        if (changed)
+            w.Trace.ForgetLines();
         Costs.Refresh();
         Costs.Viewing = InspectBoard.Shown && InspectBoard.Load;
         // While viewing the profile, show load numbers in place of line numbers (line numbers are not drawn, and the column is wide enough for 4 digits)
