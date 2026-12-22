@@ -1,4 +1,4 @@
 // File that TestTabLabels opens.
-public static class FourthLongName
+static class FourthLongName
 {
 }

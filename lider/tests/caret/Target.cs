@@ -1,6 +1,6 @@
 // The file TestCaret opens.
-public static class CaretTarget
+static class CaretTarget
 {
-    public static int A;
-    public static int B;
+    public static int A = 0;
+    public static int B = 0;
 }

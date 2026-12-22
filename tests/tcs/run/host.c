@@ -61,6 +61,36 @@ static int run_short(const TcsProgram *program, const TcsGame *game) {
   return 0;
 }
 
+static int run_times(const TcsProgram *program, const TcsGame *game,
+                     int times) {
+  int calls = 0; // for engine.c
+  TcsHeap *heap = tcs_heap_new(program, &calls);
+  if (!heap) {
+    fprintf(stderr, "out of memory\n");
+    return 2;
+  }
+  tcs_stress(heap, times > 1);
+  int end = 0;
+  if (!tcs_start(heap) || (game && !tcs_game_start(heap, game))) {
+    say(tcs_stopped(heap));
+    times = 0;
+    end = 3;
+  }
+  for (int i = 0; i < times; i++) {
+    if (!run(heap, game)) {
+      say(tcs_stopped(heap));
+      end = 3;
+    }
+    if (times > 1 && !tcs_heap_check(heap)) {
+      fprintf(stderr, "the heap is broken\n");
+      end = 4;
+      break;
+    }
+  }
+  tcs_heap_free(heap);
+  return end;
+}
+
 #ifdef HOST_VM
 #include "tcs_vm.h"
 
@@ -100,33 +130,9 @@ int main(int argc, char **argv) {
   }
   if (games != 1)
     game = NULL;
-  if (argc > 1 && strcmp(argv[1], "short") == 0)
-    return run_short(program, game);
-  int calls = 0; // for engine.c
-  TcsHeap *heap = tcs_heap_new(program, &calls);
-  if (!heap) {
-    fprintf(stderr, "out of memory\n");
-    return 2;
-  }
-  int times = argc > 1 ? atoi(argv[1]) : 1;
-  tcs_stress(heap, times > 1);
-  int end = 0;
-  if (!tcs_start(heap) || (game && !tcs_game_start(heap, game))) {
-    say(tcs_stopped(heap));
-    times = 0;
-    end = 3;
-  }
-  for (int i = 0; i < times; i++) {
-    if (!run(heap, game)) {
-      say(tcs_stopped(heap));
-      end = 3;
-    }
-    if (times > 1 && !tcs_heap_check(heap)) {
-      fprintf(stderr, "the heap is broken\n");
-      return 4;
-    }
-  }
-  tcs_heap_free(heap);
+  const char *how = argc > 1 ? argv[1] : "1";
+  int end = strcmp(how, "short") == 0 ? run_short(program, game)
+                                      : run_times(program, game, atoi(how));
 #ifdef HOST_VM
   tcs_vm_unload(program);
 #endif

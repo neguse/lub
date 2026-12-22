@@ -216,7 +216,8 @@ LubStatus lub_app_use(LubContext *ctx, LubStr key, LubStr module, LubStr entry,
     char root[FILES_PATH_MAX];
     files_project_dir(want.module, root, sizeof(root));
     files_view(&want.app->view, root, true);
-    want.player = app->host.apps->open(app, want.app, want.module, want.entry);
+    want.player = app->host.apps->open(app, want.app, want.module, module_path,
+                                       want.entry);
     if (!want.player) {
       app_shutdown(want.app);
       free(want.app);

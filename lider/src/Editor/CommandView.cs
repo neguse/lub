@@ -1,60 +1,48 @@
 // Input field in the strip at the bottom of the window (Lite XL's core/commandview.lua). Find, replace, go to line, open file, save as.
 // Builds suggestions from the typed text, selects with up/down, and confirms with Return. Escape closes it.
-using System;
-using System.Collections.Generic;
+
+using LiderCore;
 
 namespace LiderEditor;
 
-public class Suggestion
+class Suggestion
 {
     public string Text = "";
     public string Info = "";
     // Line of the go-to-line suggestion (0 = none)
-    public int Line;
+    public int Line = 0;
 }
 
-public class CommandView
-{
-    public const int None = 0;
-    public const int Find = 1;
-    public const int ReplaceFind = 2;
-    public const int ReplaceWith = 3;
-    public const int GoToLine = 4;
-    public const int OpenFile = 5;
-    public const int FindFile = 6;
-    public const int SaveAs = 7;
+// What the input field asks for (None while it is closed)
+enum FieldKind { None, Find, ReplaceFind, ReplaceWith, GoToLine, OpenFile, FindFile, SaveAs }
 
+class CommandView
+{
     const int MaxSuggestions = 10;
 
-    public readonly DocView View;
-    public int Kind;
+    public DocView View = new DocView { Doc = new Doc { SingleLine = true }, Bar = true, SizeY = 0 };
+    public FieldKind Kind = FieldKind.None;
     public string Label = "";
     public bool ShowSuggestions = true;
     public bool Typeahead = true;
-    public List<Suggestion> Suggestions = new List<Suggestion>();
+    public List<Suggestion> Suggestions = [];
     public int SuggestionIdx = 1;
     int suggestionsOffset = 1;
-    float suggestionsHeight;
-    float selectionOffset;
-    int lastChangeId;
+    float suggestionsHeight = 0;
+    float selectionOffset = 0;
+    int lastChangeId = 0;
     string lastText = "";
-    string? saveSuggestion;
+    string? saveSuggestion = null;
 
     // Data for the opened command
     public string ReplaceOld = "";
-    public int GoToView;
-    List<Suggestion>? goToItems;
-    List<string>? projectFiles;
-
-    public CommandView()
-    {
-        View = new DocView(new Doc { SingleLine = true }, true);
-        View.SizeY = 0;
-    }
+    public int GoToView = 0;
+    List<Suggestion>? goToItems = null;
+    List<string>? projectFiles = null;
 
     public bool IsOpen()
     {
-        return Kind != None;
+        return Kind != FieldKind.None;
     }
 
     public string GetText()
@@ -66,25 +54,14 @@ public class CommandView
     {
         lastText = text;
         View.Doc.Remove(1, 1, Str.Huge, Str.Huge);
-        View.Doc.TextInput(SingleLine(text));
+        View.Doc.TextInput(text.Replace("\n", ""));
         if (select)
             View.Doc.SetSelection(Str.Huge, Str.Huge, 1, 1);
     }
 
-    static string SingleLine(string text)
+    public void Enter(string label, FieldKind kind, string? text, bool selectText, bool showSuggestions)
     {
-        return text.Replace("\n", "");
-    }
-
-    // Text typed in the input field (no newlines)
-    public void TextInput(string text)
-    {
-        View.Doc.TextInput(SingleLine(text));
-    }
-
-    public void Enter(string label, int kind, string? text, bool selectText, bool showSuggestions)
-    {
-        if (Kind != None)
+        if (IsOpen())
             return;
         Kind = kind;
         ShowSuggestions = showSuggestions;
@@ -93,7 +70,7 @@ public class CommandView
             SetText(text ?? "", selectText);
         EditorCore.SetActive(EditorCore.CommandId);
         UpdateSuggestions();
-        Label = label + ": ";
+        Label = $"{label}: ";
         View.Label = Label;
     }
 
@@ -102,9 +79,9 @@ public class CommandView
         var kind = Kind;
         if (EditorCore.Active == EditorCore.CommandId)
             EditorCore.SetActive(EditorCore.LastActive);
-        Kind = None;
+        Kind = FieldKind.None;
         View.Doc = new Doc { SingleLine = true };
-        Suggestions = new List<Suggestion>();
+        Suggestions = [];
         goToItems = null;
         projectFiles = null;
         if (!submitted)
@@ -115,7 +92,7 @@ public class CommandView
 
     public void Submit()
     {
-        var item = SuggestionIdx >= 1 && SuggestionIdx <= Suggestions.Count ? Suggestions[SuggestionIdx - 1] : null;
+        Suggestion? item = SuggestionIdx >= 1 && SuggestionIdx <= Suggestions.Count ? Suggestions[SuggestionIdx - 1] : null;
         var text = GetText();
         var kind = Kind;
         var old = ReplaceOld;
@@ -147,13 +124,13 @@ public class CommandView
         }
         else
         {
-            var current = Suggestions.Count > 0 && SuggestionIdx >= 1 ? Suggestions[SuggestionIdx - 1].Text : null;
+            string? current = Suggestions.Count > 0 && SuggestionIdx >= 1 ? Suggestions[SuggestionIdx - 1].Text : null;
             var text = GetText();
             if (text == current)
             {
                 var n = SuggestionIdx + dir;
-                if (n == 0 && saveSuggestion != null)
-                    SetText(saveSuggestion, false);
+                if (n == 0 && saveSuggestion is { } ss)
+                    SetText(ss, false);
                 else
                 {
                     SuggestionIdx = Overflow(n, Suggestions.Count);
@@ -166,7 +143,7 @@ public class CommandView
                 Complete();
             }
             lastChangeId = View.Doc.ChangeId();
-            Suggest(GetText());
+            _ = Suggest(GetText());
         }
         var maxVisible = Math.Min(MaxSuggestions, Suggestions.Count);
         if (dir > 0)
@@ -188,58 +165,37 @@ public class CommandView
     // Suggestions of the current command (search selects and shows the matches found here)
     List<Suggestion> Suggest(string text)
     {
-        var res = new List<Suggestion>();
-        if (Kind == Find)
-        {
+        if (Kind == FieldKind.Find)
             Commands.UpdatePreview(text);
-            foreach (var s in EditorCore.PreviousFind)
-                res.Add(new Suggestion { Text = s });
-        }
-        else if (Kind == ReplaceFind)
+        return Kind switch
         {
-            foreach (var s in EditorCore.PreviousFind)
-                res.Add(new Suggestion { Text = s });
-        }
-        else if (Kind == ReplaceWith)
-        {
-            foreach (var s in EditorCore.PreviousReplace)
-                res.Add(new Suggestion { Text = s });
-        }
-        else if (Kind == GoToLine)
-        {
-            if (!AllDigits(text))
-                res = FuzzyItems(GoToItems(), text, false);
-        }
-        else if (Kind == OpenFile || Kind == SaveAs)
-        {
-            foreach (var s in Paths.Suggest(text))
-                res.Add(new Suggestion { Text = s });
-        }
-        else if (Kind == FindFile)
-        {
-            res = FuzzyFiles(text);
-        }
-        return res;
+            FieldKind.None => [],
+            FieldKind.Find or FieldKind.ReplaceFind => Listed(EditorCore.PreviousFind),
+            FieldKind.ReplaceWith => Listed(EditorCore.PreviousReplace),
+            FieldKind.GoToLine => AllDigits(text) ? [] : FuzzyItems(GoToItems(), text, false),
+            FieldKind.OpenFile or FieldKind.SaveAs => Listed(Paths.Suggest(text)),
+            FieldKind.FindFile => FuzzyFiles(text),
+        };
     }
+
+    static List<Suggestion> Listed(List<string> texts) => texts.Select(text => new Suggestion { Text = text });
 
     static bool AllDigits(string text)
     {
-        var u = new TinySystem.Text.Utf8Bytes(text);
-        for (var i = 0; i < u.Length; i++)
-            if (u[i] < '0' || u[i] > '9')
+        for (var i = 0; i < text.ByteCount(); i++)
+            if (!Lexer.IsDigit(text.ByteAt(i)))
                 return false;
         return true;
     }
 
     List<Suggestion> GoToItems()
     {
-        if (goToItems != null)
-            return goToItems;
-        var items = new List<Suggestion>();
-        var view = EditorCore.ViewOf(GoToView);
-        if (view != null)
+        if (goToItems is { } gti)
+            return gti;
+        List<Suggestion> items = [];
+        if (EditorCore.ViewOf(GoToView) is { } view)
             for (var i = 1; i <= view.Doc.Lines.Count; i++)
-                items.Add(new Suggestion { Text = view.Doc.Lines[i - 1], Line = i, Info = "line: " + i });
+                items.Add(new Suggestion { Text = view.Doc.Lines[i - 1], Line = i, Info = $"line: {i}" });
         goToItems = items;
         return items;
     }
@@ -247,8 +203,8 @@ public class CommandView
     // Items matching query, highest score first (ties keep the original order)
     static List<Suggestion> FuzzyItems(List<Suggestion> items, string query, bool files)
     {
-        var scored = new List<Suggestion>();
-        var scores = new List<int>();
+        List<Suggestion> scored = [];
+        List<int> scores = [];
         foreach (var item in items)
         {
             var score = Fuzzy.Match(item.Text, query, files);
@@ -265,15 +221,13 @@ public class CommandView
 
     List<Suggestion> FuzzyFiles(string query)
     {
-        if (projectFiles == null)
-            projectFiles = Paths.ProjectFiles() ?? new List<string>();
-        var items = new List<Suggestion>();
-        foreach (var f in projectFiles)
-            items.Add(new Suggestion { Text = f });
+        var pf = projectFiles ?? Paths.ProjectFiles() ?? [];
+        projectFiles = pf;
+        var items = Listed(pf);
         if (query != "")
             return FuzzyItems(items, query, true);
         // If empty, recently opened files (from the second, with the first one last) followed by all files
-        var res = new List<Suggestion>();
+        List<Suggestion> res = [];
         var recents = EditorCore.VisitedFiles;
         for (var i = 1; i < recents.Count; i++)
             res.Add(new Suggestion { Text = recents[i] });
@@ -299,7 +253,7 @@ public class CommandView
     public void Update()
     {
         View.Update();
-        if (EditorCore.Active != EditorCore.CommandId && Kind != None)
+        if (EditorCore.Active != EditorCore.CommandId && IsOpen())
             Exit(false, true);
         if (lastChangeId != View.Doc.ChangeId())
         {
@@ -308,10 +262,10 @@ public class CommandView
             {
                 var current = GetText();
                 var suggested = Suggestions[SuggestionIdx - 1].Text;
-                if (Str.Len(lastText) < Str.Len(current) && suggested.StartsWith(current))
+                if (lastText.ByteCount() < current.ByteCount() && suggested.StartsWith(current))
                 {
                     SetText(suggested, false);
-                    View.Doc.SetSelection(1, Str.Len(current) + 1, 1, Str.Huge);
+                    View.Doc.SetSelection(1, current.ByteCount() + 1, 1, Str.Huge);
                 }
                 lastText = current;
             }
@@ -345,7 +299,7 @@ public class CommandView
         var lh = SuggestionLineHeight();
         var dh = Style.DividerSize;
         var x = View.LineX();
-        var bh = (float)Math.Ceiling(suggestionsHeight);
+        var bh = Math.Ceiling(suggestionsHeight);
         var rx = View.PosX;
         var ry = View.PosY - bh - dh;
         var rw = View.SizeX;
@@ -363,9 +317,9 @@ public class CommandView
             var item = Suggestions[i - 1];
             var color = i == SuggestionIdx ? Style.Accent : Style.Text;
             var y = View.PosY - (i - first + 1) * lh - dh;
-            DrawList.DrawAligned(Style.Font, color, item.Text, 0, x, y, 0, lh);
+            _ = DrawList.DrawAligned(Style.Font, color, item.Text, 0, x, y, 0, lh);
             if (item.Info != "")
-                DrawList.DrawAligned(Style.Font, Style.Dim, item.Info, 2, x, y, View.SizeX - x - Style.PaddingX, lh);
+                _ = DrawList.DrawAligned(Style.Font, Style.Dim, item.Info, 2, x, y, View.SizeX - x - Style.PaddingX, lh);
         }
         DrawList.PopClip();
     }

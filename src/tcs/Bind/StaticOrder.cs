@@ -1,191 +1,143 @@
 using Common;
 using Il;
 using Shapes;
+using Syntax;
 
 namespace Bind;
 
-// Which statics the initial value of each static reads, and by that the order in which they get their values.
+// Which statics the initial value of each static reads, and by that the order in which they get their values: as they stand in the text, but
+// each behind those that it reads.
 class StaticOrder
 {
-    public required Gatherer From;
-    public required List<Error> Errors;
-    List<List<int>> reads = [];
+    public required DeclarationReader Declared;
+    // Whether something that runs before the game does has been written since the last time.
+    public bool IsOld = true;
+    public List<int> InOrder = []; // their numbers
+    public List<Entry> Statics = [];
+    public List<Entry> Wrong = []; // those that are only kept and would read one without its value
 
-    public static List<int> Find(Gatherer from, List<Error> errors)
+    // Puts them in order again, if they are others now. What is wrong with them, or null. The first `rooted` of `visited` are those that a new
+    // Binder would come to.
+    public List<Error>? Find(List<Entry> visited, int rooted)
     {
-        var order = new StaticOrder { From = from, Errors = errors };
-        for (var i = 0; i < from.Statics.Count; i++) order.reads.Add(new Reach { From = from }.Find(from.Statics[i].Initial));
-        for (var i = 0; i < from.Statics.Count; i++) from.Statics[i] = from.Statics[i] with { Reads = order.reads[i] };
-        order.AskTypes();
-        return errors.Count > 0 ? [] : order.InOrder();
+        List<Entry> now = [];
+        List<Entry> asked = [];
+        for (var i = 0; i < visited.Count; i++)
+            if (visited[i].Source is InitialSource or GameSource)
+            {
+                now.Add(visited[i]);
+                if (i < rooted) asked.Add(visited[i]);
+            }
+        IsOld = IsOld || Declared.HasOtherOrder || now.Count != Statics.Count || now.Any(entry => !entry.IsOrdered);
+        Wrong = [];
+        if (!IsOld) return null;
+        foreach (var entry in Statics) entry.IsOrdered = false;
+        foreach (var entry in now) entry.IsOrdered = true;
+        Statics = InText();
+        for (var i = 0; i < Statics.Count; i++)
+        {
+            Statics[i].Place = i;
+            Statics[i].Reads = new Reach { }.Find(Statics[i]);
+        }
+        var wrong = AskTypes(asked);
+        if (wrong.Count > 0) return wrong.Select(one => one.Error);
+        if (asked.Count < now.Count) Wrong = AskTypes(now).Select(one => one.Entry);
+        InOrder = [];
+        var isDone = Lists.Repeat(false, Statics.Count);
+        for (var i = 0; i < Statics.Count; i++) AddTo(isDone, i);
+        return null;
     }
 
-    TypeNumber? HomeOf(int number) => From.StaticSources[number] is { } source ? From.Declarations.Statics[source.Number].In : null;
+    // The program is written with this order.
+    public void Settle()
+    {
+        IsOld = false;
+        Declared.HasOtherOrder = false;
+    }
+
+    List<Entry> InText()
+    {
+        List<Entry> all = [];
+        foreach (var type in Declared.Names.InOrder)
+            foreach (var field in type.Fields)
+                if (field.Entry is { } entry && entry.IsOrdered) all.Add(entry);
+        foreach (var type in Declared.Names.InOrder)
+            if (type.Game is { } entry && entry.IsOrdered) all.Add(entry);
+        return all;
+    }
 
     // C# fills the statics of one type from top to bottom, and those of another type when the first of them is read. Where that would find a
     // static without its value, the program is refused.
-    void AskTypes()
+    List<Misplaced> AskTypes(List<Entry> asked)
     {
-        List<List<int>> edges = [];
-        foreach (var type in From.Declarations.Members) edges.Add([]);
-        for (var i = 0; i < reads.Count; i++)
-            if (HomeOf(i) is { } home)
-                foreach (var read in reads[i])
-                    if (HomeOf(read) is { } other)
+        List<Misplaced> wrong = [];
+        var edges = Declared.Names.Types.Select(type => NoEdges());
+        foreach (var entry in asked)
+            if (FieldOf(entry) is { } field)
+                foreach (var read in entry.Reads)
+                    if (FieldOf(read) is { } other)
                     {
-                        edges[home.Number].Add(other.Number);
-                        if (home == other && IsAbove(i, read)) Wrong(i, read, "stands further down and has no value yet; put it above");
+                        edges[field.In.Number].Add(other.In.Number);
+                        if (field.In == other.In && entry.Place <= read.Place) wrong.Add(Reads(entry, field, read, "stands further down and has no value yet; put it above"));
                     }
         var components = Components.Find(edges);
-        for (var i = 0; i < reads.Count; i++)
-            if (HomeOf(i) is { } home)
-                foreach (var read in reads[i])
-                    if (HomeOf(read) is { } other && home != other && components[home.Number] == components[other.Number])
-                        Wrong(i, read, "is read here, and its type reads statics of this type; put them all into one type");
+        foreach (var entry in asked)
+            if (FieldOf(entry) is { } field)
+                foreach (var read in entry.Reads)
+                    if (FieldOf(read) is { } other && field.In != other.In && components[field.In.Number] == components[other.In.Number])
+                        wrong.Add(Reads(entry, field, read, "is read here, and its type reads statics of this type; put them all into one type"));
+        return wrong;
     }
 
-    bool IsAbove(int one, int other) => From.StaticSources[one] is { } a && From.StaticSources[other] is { } b && a.Number <= b.Number;
+    static List<int> NoEdges() => [];
 
-    void Wrong(int number, int read, string why) => Errors.Add(new Error(From.StaticPlaces[number], $"{From.Statics[read].Name} {why}"));
+    static DeclaredField? FieldOf(Entry entry) => entry.Source is InitialSource initial ? initial.Field : null;
 
-    // No static reads itself any more, so each can wait for the ones that it reads.
-    List<int> InOrder()
+    static Misplaced Reads(Entry entry, DeclaredField field, Entry read, string why) => new Misplaced(entry, new Error(field.Syntax.Name.At, $"{read.Name} {why}"));
+
+    // No static reads itself, so each can wait for the ones that it reads.
+    void AddTo(List<bool> isDone, int place)
     {
-        List<int> order = [];
-        var isDone = Lists.Repeat(false, reads.Count);
-        for (var i = 0; i < reads.Count; i++) AddTo(order, isDone, i);
-        return order;
-    }
-
-    void AddTo(List<int> order, List<bool> isDone, int number)
-    {
-        if (isDone[number]) return;
-        isDone[number] = true;
-        foreach (var read in reads[number]) AddTo(order, isDone, read);
-        order.Add(number);
+        if (isDone[place]) return;
+        isDone[place] = true;
+        foreach (var read in Statics[place].Reads) AddTo(isDone, read.Place);
+        InOrder.Add(Statics[place].Number);
     }
 }
 
-// Every static that a function reads, also through what it calls and the objects it makes.
+record struct Misplaced(Entry Entry, Error Error);
+
+// Every static that an initial value reads, also through what it calls and the objects it makes.
 class Reach
 {
-    public required Gatherer From;
-    HashSet<int> functions = [];
-    HashSet<int> statics = [];
-    List<int> open = [];
+    HashSet<Entry> functions = [];
+    HashSet<Entry> statics = [];
+    List<Entry> open = [];
 
-    public List<int> Find(int function)
+    public List<Entry> Find(Entry entry)
     {
-        Add(function);
+        open.Add(entry);
         while (open.Count > 0)
         {
             var next = open[open.Count - 1];
             open.RemoveAt(open.Count - 1);
-            All(From.Functions[next].Body);
+            next.RunsFirst = true;
+            foreach (var need in next.Needs) Add(need.Entry);
         }
-        return statics.Items().OrderBy(number => number);
+        return statics.Items().OrderBy(one => one.Place);
     }
 
-    void Add(int function)
+    void Add(Entry entry)
     {
-        if (functions.Contains(function)) return;
-        functions.Add(function);
-        open.Add(function);
-    }
-
-    void All(List<Statement> statements)
-    {
-        foreach (var statement in statements)
-            switch (statement.Form)
-            {
-                case StoreLocal x: Value(x.Value); break;
-                case StoreStatic x: Value(x.Value); break;
-                case StoreField x: Every([x.Object, x.Value]); break;
-                case StoreItem x: Every([x.List, x.At, x.Value]); break;
-                case AddItem x: Every([x.List, x.Value]); break;
-                case AddItems x: Every([x.List, x.From]); break;
-                case InsertItem x: Every([x.List, x.At, x.Value]); break;
-                case RemoveItem x: Every([x.List, x.At]); break;
-                case ClearList x: Value(x.List); break;
-                case Evaluate x: Value(x.Value); break;
-                case If x:
-                    Value(x.Condition);
-                    All(x.Then);
-                    All(x.Else);
-                    break;
-                case Switch x:
-                    Value(x.On);
-                    foreach (var arm in x.Arms) All(arm.Body);
-                    All(x.Else ?? []);
-                    break;
-                case Loop x:
-                    All(x.Body);
-                    All(x.Step);
-                    break;
-                case Return x: Value(x.Value); break;
-                case Stop x: Value(x.Text); break;
-                case Break or Continue: break;
-            }
-    }
-
-    void Every(List<Expression> all)
-    {
-        foreach (var one in all) Value(one);
-    }
-
-    void Value(Expression code)
-    {
-        switch (code)
+        switch (entry.Source)
         {
-            case IntLiteral or LongLiteral or FloatLiteral or DoubleLiteral or BoolLiteral or StringLiteral or EnumLiteral or LoadLocal: break;
-            case LoadStatic x: statics.Add(x.Static); break;
-            case LoadField x: Value(x.Object); break;
-            case LoadPart x: Value(x.Value); break;
-            case LoadItem x: Every([x.List, x.At]); break;
-            case LoadCount x: Value(x.List); break;
-            case LoadCase x: Value(x.Union); break;
-            case Arithmetic x: Every([x.Left, x.Right]); break;
-            case Negate x: Value(x.Of); break;
-            case Convert x: Value(x.Of); break;
-            case Compare x: Every([x.Left, x.Right]); break;
-            case Equal x: Every([x.Left, x.Right]); break;
-            case Not x: Value(x.Of); break;
-            case And x: Every([x.Left, x.Right]); break;
-            case Or x: Every([x.Left, x.Right]); break;
-            case Conditional x: Every([x.Condition, x.Then, x.Else]); break;
-            case NewValue x: Every(x.Parts); break;
-            case NewCase x: Value(x.Of); break;
-            case NewObject x:
-                if (From.Types[x.Type.Number].Shape is ClassShape made) Add(made.Maker);
-                foreach (var field in x.Fields) Value(field.Value);
+            case InitialSource or GameSource: statics.Add(entry); break;
+            case MethodSource or MakerSource or AnswerSource:
+                if (functions.Contains(entry)) return;
+                functions.Add(entry);
+                open.Add(entry);
                 break;
-            case NewList x: Every(x.Items); break;
-            case NewFilled x: Every([x.Item, x.Count]); break;
-            case NewString x: Every(x.Pieces); break;
-            case NewFunc x:
-                Add(x.Function);
-                Every(x.Keeps);
-                break;
-            case IsCase x: Value(x.Union); break;
-            case EnumNumber x: Value(x.Of); break;
-            case AsInterface x: Value(x.Object); break;
-            case Call x:
-                Add(x.Function);
-                Every(x.Arguments);
-                break;
-            case CallExternal x: Every(x.Arguments); break;
-            case CallInterface x:
-                Value(x.Object);
-                Every(x.Arguments);
-                break;
-            case CallFunc x:
-                Value(x.Func);
-                Every(x.Arguments);
-                break;
-            case Sequence x:
-                All(x.First);
-                Value(x.Then);
-                break;
+            case TypeSource: break;
         }
     }
 }

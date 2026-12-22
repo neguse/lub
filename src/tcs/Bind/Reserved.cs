@@ -1,6 +1,5 @@
 using Il;
 using Shapes;
-using Syntax;
 
 namespace Bind;
 
@@ -17,12 +16,12 @@ static class Reserved
         "ReplaceLineEndings", "Split", "StartsWith", "Substring", "ToCharArray", "ToLower", "ToLowerInvariant", "ToLowerOrdinal", "ToUpper",
         "ToUpperInvariant", "ToUpperOrdinal", "Trim", "TrimEnd", "TrimStart", "TryCopyTo"];
 
-    public static bool IsMember(string name, Declaration declaration) =>
-        ofEvery.Contains(name) || name.StartsWith("get_") || name.StartsWith("set_") || name.StartsWith("op_") || declaration switch
+    public static bool IsMember(string name, TypeKind kind) =>
+        ofEvery.Contains(name) || name.StartsWith("get_") || name.StartsWith("set_") || name.StartsWith("op_") || kind switch
         {
-            ValueDeclaration => ofValue.Contains(name),
-            UnionDeclaration => name == "Value",
-            ClassDeclaration or EnumDeclaration or InterfaceDeclaration => false,
+            TypeKind.Value => ofValue.Contains(name),
+            TypeKind.Union => name == "Value",
+            TypeKind.Class or TypeKind.Enum or TypeKind.Interface => false,
         };
 
     // The parts Item1, Item2, ... are the names that C# gives itself.
@@ -34,7 +33,7 @@ static class Reserved
         if (contents.Table.InMaybe(extended) is { } inside) return name == "GetValueOrDefault" && inside != Types.String && !contents.IsClass(inside) && !contents.IsInterface(inside);
         if (extended == Types.String) return ofString.Contains(name);
         if (contents.Table.Of(extended) is Plain) return name == "CompareTo" || name == "GetTypeCode" || name == "TryFormat";
-        if (contents.EnumOf(extended) != null) return name == "CompareTo" || name == "GetTypeCode" || name == "HasFlag";
+        if (contents.IsEnum(extended)) return name == "CompareTo" || name == "GetTypeCode" || name == "HasFlag";
         var kind = contents.ContainerOf(extended);
         return kind != ContainerKind.None && (name == "GetEnumerator" || name == "Storage" || name == "Add" && kind == ContainerKind.Dictionary);
     }

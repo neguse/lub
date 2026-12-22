@@ -1,4 +1,5 @@
-// A compute shader writes the corners of a triangle into a buffer, and the pass after it draws them. The corners never exist in the game.
+// A compute shader writes the corners of a triangle into a buffer, and the pass after it draws them.
+// The game itself never has the corners.
 // Run: lub samples/07_compute/Compute07.csproj
 using Lub;
 using Lubx;

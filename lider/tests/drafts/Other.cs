@@ -1,3 +1,3 @@
-public static class Other
+static class Other
 {
 }

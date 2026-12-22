@@ -28,9 +28,9 @@ public static class WebSite
     private const string Module = "/lider/project/.lub/" + Entry + ".tcsb";
     private const string Sample = "17_flappy";
     private const string SampleSource = "/lider/samples/" + Sample + "/Flappy17.cs";
-    // The background of the screen pass of the sample, and of the non-XR pass of the project (in the body of Render.Frame)
-    private const string SampleBackground = "ClearColor = new float[] { 0.05f, 0.05f, 0.15f, 1.0f }";
-    private const string Background = "ClearColor = background }";
+    // The background of the pass of the sample, and that of the project
+    private const string SampleBackground = "ClearColor = new Color(0.05f, 0.05f, 0.15f)";
+    private const string Background = "Background = new Color(0.05f, 0.05f, 0.15f)";
 
     public static IEnumerable<Test> All(Site site)
     {
@@ -182,10 +182,10 @@ public static class WebSite
 
             // L3
             var original = await ReadSource();
-            Check("L3 the source has the pass to edit", original.Contains(Background, StringComparison.Ordinal));
-            string Edit(string color) => original.Replace(Background, $"ClearColor = new float[] {{ {color} }} }}");
+            Check("L3 the source has the color to edit", original.Contains(Background, StringComparison.Ordinal));
+            string Edit(string color) => original.Replace(Background, $"Background = new Color({color})");
             int from = Count();
-            await WriteSource(Edit("0, 0.8f, 0, 1"));
+            await WriteSource(Edit("0, 0.8f, 0"));
             int at = await WaitLog(from, Built("batch"), ApplyLimit);
             Check("L3 lider builds the edit as a batch", at >= 0, At(at));
             var greenNow = await WaitColor("green", Green, TimeSpan.FromSeconds(10));
@@ -234,7 +234,7 @@ public static class WebSite
             at = await WaitLog(0, Built("error"), ApplyLimit);
             Check("L6 a project that does not compile still starts", reopened == "ready" && at >= 0, $"status: {reopened}, {(at >= 0 ? At(at) : "no build error")}");
             from = Count();
-            await WriteSource(Edit("0, 0.8f, 0, 1"));
+            await WriteSource(Edit("0, 0.8f, 0"));
             at = await WaitLog(from, Built("module"), ApplyLimit);
             Check("L6 the fixed project is built", at >= 0, At(at));
             await page.Locator("#canvas").FocusAsync();
@@ -282,7 +282,7 @@ public static class WebSite
             var sampleText = await ReadSource(SampleSource);
             Check("L8 the sample source has the pass to edit", sampleText.Contains(SampleBackground, StringComparison.Ordinal));
             from = Count();
-            await WriteSource(sampleText.Replace(SampleBackground, "ClearColor = new float[] { 0, 0.8f, 0, 1 }"), SampleSource);
+            await WriteSource(sampleText.Replace(SampleBackground, "ClearColor = new Color(0, 0.8f, 0)"), SampleSource);
             at = await WaitLog(from, Built("batch"), ApplyLimit);
             Check("L8 the sample edit is applied", at >= 0, At(at));
             var sampleGreen = await WaitColor("sample-green", Green, TimeSpan.FromSeconds(10));

@@ -77,7 +77,7 @@ static class Patterns
     static string? WordOf(TypeSyntax syntax) => syntax.Form is NamedType named && named.Arguments.Count == 0 ? named.Name : null;
 
     static bool IsType(BodyReader body, string word) =>
-        Known.IsKnown(word) || TypeReader.PlainNamed(word) != null || Lookup.IsVariable(body, word) || NameTable.Find(body.Declarations.Names, body.Where().File, word) is not NoType;
+        Known.IsKnown(word) || TypeReader.PlainNamed(word) != null || Lookup.IsVariable(body, word) || Lookup.TypeNamed(body, word) is not NoType;
 
     // A word alone may be a const. Which type an object has, nobody can ask.
     static Fit? ReadWithoutCases(BodyReader body, Place at, CasePattern pattern, TypeId on)
@@ -110,7 +110,7 @@ static class Patterns
 
     // Whether there are constants of the type that a pattern can name.
     static bool IsSwitchable(Contents contents, TypeId type) =>
-        Numbers.KindOf(type) is { } kind && Numbers.IsWhole(kind) || type == Types.Bool || type == Types.String || contents.EnumOf(type) != null;
+        Numbers.KindOf(type) is { } kind && Numbers.IsWhole(kind) || type == Types.Bool || type == Types.String || contents.IsEnum(type);
 
     static Fit? ReadOr(BodyReader body, OrPattern pattern, TypeId on)
     {

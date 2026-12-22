@@ -1,53 +1,41 @@
 // Tab names in the title bar are drawn even for tabs toward the right of the bar.
 // Opens 4 files, shows the first tab, reads back the title texture, and checks that every tab name area has text pixels
 // (the background of tabs not shown is transparent, so the pixels are 0 if the name is not drawn).
-using System;
-using System.Collections.Generic;
 using Lub;
 using LiderCore;
 
-public static class TestTabLabels
+class TestTabLabels : IGame
 {
-    static int frames;
-    static bool failed;
-    static Window? window;
-    static Readback? queue;
-    static bool asked;
+    Lider lider = new Lider { };
+    int frames = 0;
+    bool failed = false;
+    Window? window = null;
+    bool asked = false;
 
-    public static void OnInit()
+    public void Init()
     {
         TestInit();
-        Lider.OnInit();
+        lider.Init();
     }
 
-    public static void OnEvent(EventData e)
-    {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
         TestFrame(dt);
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
     }
 
     static void TestInit()
     {
-        App.Config(new ConfigOpts { Width = 640, Height = 360 });
+        App.Config(new ConfigOptions { Width = 640, Height = 360 });
     }
 
-    static void TestFrame(float dt)
+    void TestFrame(float dt)
     {
         frames++;
         if (failed)
             return;
         Check(frames < 600, "the readback did not arrive");
-        var w = Lider.Work!;
+        var w = Lider.Work ?? throw new Exception("no work");
         var target = Options.TestFile;
         if (frames == 1)
         {
@@ -55,21 +43,21 @@ public static class TestTabLabels
             w.FocusOn(target.Replace("Target.cs", "SecondLongName.cs"));
             w.FocusOn(target.Replace("Target.cs", "ThirdLongName.cs"));
             w.FocusOn(target.Replace("Target.cs", "FourthLongName.cs"));
-            window = w.FocusWindow!;
-            Lider.ShowTab(window, 0);
+            var windowNow = w.FocusWindow ?? throw new Exception("no focus window");
+            window = windowNow;
+            Lider.ShowTab(windowNow, 0);
             return;
         }
         // Wait until the glyph atlas is complete and the title is redrawn
         if (frames < 20)
             return;
-        var panel = Lider.TitleOf(window!);
+        var panel = Lider.TitleOf(window ?? throw new Exception("no window"));
         var labels = panel.Tabs;
-        Check(labels.Count == 4 && panel.Tab == 0, "the title has " + string.Join("|", labels) + " at tab " + panel.Tab);
+        Check(labels.Count == 4 && panel.Tab == 0, $"the title has {labels.Join("|")} at tab {panel.Tab}");
         if (failed)
             return;
         if (!asked)
         {
-            queue = Gfx.Readback("test_tablabels_rb");
             Read(panel, 1);
             asked = true;
             return;
@@ -77,24 +65,23 @@ public static class TestTabLabels
         Read(panel, null);
     }
 
-    static void Read(TitleView panel, int? id)
+    void Read(TitleView panel, int? idOrNull)
     {
-        Gfx.ReadTexture(queue!, panel.Texture!, id, out var st, out var bytes, out var tw, out var th, out _, out var stride, out _, out _, out var err);
-        Check(st != Gfx.ReadbackStatus.Error, "readback failed: " + err);
-        if (st != Gfx.ReadbackStatus.Ready || bytes == null)
+        if (idOrNull is { } id) _ = Gfx.RequestRead("test_tablabels_rb", panel.Texture ?? throw new Exception("no texture"), id);
+        if (Gfx.TakeRead("test_tablabels_rb") is not { } read)
             return;
-        var density = tw / panel.PxW;
+        var density = read.Width / panel.PxW;
         for (var i = 1; i < panel.Tabs.Count; i++)
         {
             // About the first 3 columns of the name
             var from = (int)(panel.TabX(i) * density);
             var to = from + 32 * density;
             var ink = 0;
-            for (var y = 0; y < th; y++)
-                for (var x = from; x < to && x < tw; x++)
-                    if (bytes.Get(y * stride + x * 4 + 3) > 0)
+            for (var y = 0; y < read.Height; y++)
+                for (var x = from; x < to && x < read.Width; x++)
+                    if (read.Pixels.At(y * read.Stride + x * 4 + 3) > 0)
                         ink++;
-            Check(ink > 0, "tab " + i + " (" + panel.Tabs[i] + " at x " + panel.TabX(i) + ") has no letters");
+            Check(ink > 0, $"tab {i} ({panel.Tabs[i]} at x {panel.TabX(i)}) has no letters");
         }
         if (failed)
             return;
@@ -102,12 +89,12 @@ public static class TestTabLabels
         App.Quit(0);
     }
 
-    static void Check(bool ok, string message)
+    void Check(bool ok, string message)
     {
         if (ok || failed)
             return;
         failed = true;
-        Console.WriteLine("FAIL " + message);
+        Console.WriteLine($"FAIL {message}");
         App.Quit(1);
     }
 }

@@ -1,7 +1,13 @@
 // The game ../TestArea.cs opens in lider. Draws nothing.
-public static class Game
+using Lub;
+
+class Game : IGame
 {
-    public static void OnFrame(float dt)
+    public void Init()
+    {
+    }
+
+    public void Frame(float dt)
     {
     }
 }

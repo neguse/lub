@@ -1,4 +1,4 @@
 // The file TestTabLabels opens.
-public static class TabTarget
+static class TabTarget
 {
 }
