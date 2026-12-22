@@ -261,14 +261,16 @@ bool vm_meet(Vm *vm, Mark *mark, uint32_t self) {
     mark->flags |= RAN;
   if (!vm->heap->started)
     return false;
+  bool is_wanted = mark->flags & BREAK_HERE || vm->frame <= vm->step_to;
   if (vm->depth > 1) {
-    if (mark->flags & BREAK_HERE)
-      vm_step(vm, vm->stack_end);
+    if (is_wanted)
+      set_cares(vm, ASKED, true);
     return false;
   }
-  if (!(mark->flags & BREAK_HERE) && vm->frame > vm->step_to)
+  if (!is_wanted && !(atomic_read(&vm->cares) & ASKED))
     return false;
   vm_step(vm, NULL);
+  set_cares(vm, ASKED, false);
   return true;
 }
 
