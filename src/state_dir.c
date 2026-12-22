@@ -19,10 +19,6 @@ static bool g_open;
 // g_dir is a fresh temporary directory, and state_dir_close removes it
 static bool g_temporary;
 
-static bool is_absolute(const char *p) {
-  return p[0] == '/' || p[0] == '\\' || (p[0] && p[1] == ':');
-}
-
 #ifdef _WIN32
 static bool to_wide(const char *in, wchar_t *out, int cap) {
   return MultiByteToWideChar(CP_UTF8, 0, in, -1, out, cap) > 0;
@@ -133,7 +129,7 @@ bool state_dir_open(const char *dir) {
   } else {
     // Absolute, so that it means the same to the programs lub starts and
     // after the player changes its working directory
-    char *cwd = is_absolute(dir) ? NULL : SDL_GetCurrentDirectory();
+    char *cwd = path_is_absolute(dir) ? NULL : SDL_GetCurrentDirectory();
     int n = SDL_snprintf(g_dir, sizeof g_dir, "%s%s", cwd ? cwd : "", dir);
     SDL_free(cwd);
     if (n <= 0 || (size_t)n >= sizeof g_dir) {

@@ -5,6 +5,7 @@
 # The CRC-32 of an entry is the one in the trailer of its gzip (FORMAT raw), so nothing else is needed.
 # Run in the directory to pack, so that the entries are named from it (lub/Math.cs):
 #   cmake -DGLOB=<pattern, such as *.cs> -DNAME=<symbol> -DWORK=<directory for the gzips> -DOUT=<pack.c> -P Pack.cmake
+# -DEXCLUDE=<regex> leaves files out.
 # The C array is const unsigned char <NAME>[], and its size const size_t <NAME>_size.
 
 # The little-endian hex of value in n bytes
@@ -26,6 +27,9 @@ function(le out value n)
 endfunction()
 
 file(GLOB_RECURSE files RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "${GLOB}")
+if(EXCLUDE)
+  list(FILTER files EXCLUDE REGEX "${EXCLUDE}")
+endif()
 list(SORT files)
 file(MAKE_DIRECTORY "${WORK}")
 set(zip "")
