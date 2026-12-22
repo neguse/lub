@@ -472,7 +472,7 @@ keyword と記号は次のものだけを使う。
   - 値だけでできた `static readonly` と、その部品 (`Up.X`)。値だけでできた型とは、数、`bool`、`string`、`enum` と、それだけでできた `record struct`、`union`、`T?` である。
   - `new`、`[ ]`、`with`。
   - 数と `bool` の計算と変換、文字列の `==`、`? :`。
-  - 初期値で使えると宣言されたライブラリのメソッド (`Lists.Repeat`、`Grid<T>.Make`、`Math` のメソッド)。
+  - ライブラリが `[Initial]` ([18 章](#18-ライブラリのファイルだけに書けるもの)) を付けたメソッド (`Lists.Repeat`、`Grid<T>.Make`、`Math` のメソッド)。
 - だから、プログラムのメソッドの呼び出し、書いた演算子、`static readonly` でない `static` フィールドを読むこと、同じオブジェクトのフィールドを読むこと、`static readonly` が持つオブジェクトの中を読むことは error である。定数どうしが互いを読むことも error である。
 - こうすると、初期値がいつ入るかで結果は変わらない。
 
@@ -709,7 +709,7 @@ class Game : IGame
 | `where T : struct` と `where T : class` | `T?` を返すメソッドを、値とオブジェクトのために 2 つ書く。呼ぶ側からは 1 つに見える | 15.2.5 | `TypeParameterConstraintClause`、`StructConstraint`、`ClassConstraint` |
 | `enum` の番号 | C の側の番号と合わせる | 20.4 | `EqualsValueClause` |
 | 引数の型の `Func<…>?` | 渡さなくてもよい関数 | 8.9.3 | `NullableType` |
-| 属性 | 宣言から C とのつなぎを作る道具が読む | 23.3 | `AttributeList`、`Attribute`、`AttributeArgumentList`、`AttributeArgument` |
+| `[Initial]` | メソッドの前に書けば、そのメソッドを初期値 (7.1) の中で呼べる。クラスの前に書けば、その `static` のメソッド全部。ほかの属性はない | 23.3 | `AttributeList`、`Attribute` |
 
 言語が名前で知っている型と、その特別な書き方は次のとおりである。
 
