@@ -94,7 +94,7 @@ sealed class Semantics
             var info = model.GetTypeInfo(node);
             var theirs = info.Type is { } type && !IsOfNoType(node) ? NameOf(type) : null;
             var our = own.TryGetValue(at, out var known) ? known.Type : null;
-            if (theirs == "void" || our == null && HasNullSide(node)) theirs = null;
+            if (theirs == "void" || our == null && (HasNullSide(node) || HasSideOfNoType(node))) theirs = null;
             if (!Same(our, theirs, info.Type)) Differs(node, $"has the type {our ?? "of its place"}, in C# {theirs ?? "the type of its place"}");
             CompareConstant(node, our == null ? null : known.Constant);
             var converted = info.ConvertedType is { } to ? NameOf(to) : null;
@@ -109,13 +109,19 @@ sealed class Semantics
         static bool IsOfNoType(ExpressionSyntax node) =>
             node.IsKind(SyntaxKind.CharacterLiteralExpression) || node is TupleExpressionSyntax || node is CollectionExpressionSyntax;
 
-        // C# lets a null and a value agree on a type; in TinyC# the place says it. Where the two would not give the same value, tcs refuses it.
-        static bool HasNullSide(SyntaxNode node) => node switch
+        // The place says the type of the whole when a side has none of its own. C# makes one out of the others.
+        static bool HasSideOfNoType(ExpressionSyntax node) => SidesOf(node).Any(side => IsOfNoType(side) || HasSideOfNoType(side));
+
+        static IEnumerable<ExpressionSyntax> SidesOf(SyntaxNode node) => node switch
         {
-            ConditionalExpressionSyntax x => IsNull(x.WhenTrue) || IsNull(x.WhenFalse),
-            SwitchExpressionSyntax x => x.Arms.Any(arm => IsNull(arm.Expression)),
-            _ => false,
+            ParenthesizedExpressionSyntax x => [x.Expression],
+            ConditionalExpressionSyntax x => [x.WhenTrue, x.WhenFalse],
+            SwitchExpressionSyntax x => x.Arms.Select(arm => arm.Expression),
+            _ => [],
         };
+
+        // C# lets a null and a value agree on a type; in TinyC# the place says it. Where the two would not give the same value, tcs refuses it.
+        static bool HasNullSide(SyntaxNode node) => node is ConditionalExpressionSyntax or SwitchExpressionSyntax && SidesOf(node).Any(IsNull);
 
         static bool IsNull(ExpressionSyntax node) => node switch
         {
