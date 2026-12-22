@@ -232,6 +232,10 @@ static class More
     public static int GetEnumerator(this List<int> all) => 3; //! GetEnumerator
     public static int Add(this Dictionary<int, int> all) => 3; //! Add
     public static int TryFormat(this float number) => 3; //! TryFormat
+    public static int Trim(this string? text) => 3; //! Trim
+    public static int Storage(this List<int>? all) => 3; //! Storage
+    public static int Invoke(this Func<int, int> turn) => turn(3); //! Invoke
+    public static int Clone(this Func<int, int> turn) => 3; //! Clone
 }
 //---- an extension method outside of a static class
 class Bat { static int Bite(this Bat bat) => 3; } //! static class

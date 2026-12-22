@@ -16,6 +16,8 @@ static class Reserved
         "ReplaceLineEndings", "Split", "StartsWith", "Substring", "ToCharArray", "ToLower", "ToLowerInvariant", "ToLowerOrdinal", "ToUpper",
         "ToUpperInvariant", "ToUpperOrdinal", "Trim", "TrimEnd", "TrimStart", "TryCopyTo"];
 
+    static readonly HashSet<string> OfFunc = ["BeginInvoke", "Clone", "DynamicInvoke", "EndInvoke", "GetInvocationList", "GetObjectData", "Invoke"];
+
     public static bool IsMember(string name, TypeKind kind) =>
         OfEvery.Contains(name) || name.StartsWith("get_") || name.StartsWith("set_") || name.StartsWith("op_") || kind switch
         {
@@ -27,14 +29,20 @@ static class Reserved
     // The parts Item1, Item2, ... are the names that C# gives itself.
     public static bool IsTuplePart(string name) => OfTuple.Contains(name) || name.StartsWith("Item") && name.Replace("Item", "").ToIntOrNull() != null;
 
-    // Whether .NET has an instance method of this name on what an extension method extends.
+    // Whether .NET has an instance method of this name on what an extension method extends. It is the same with the ? of an object.
     public static bool IsExtension(string name, Contents contents, TypeId extended)
     {
-        if (contents.Table.InMaybe(extended) is { } inside) return name == "GetValueOrDefault" && inside != Types.String && !contents.IsClass(inside) && !contents.IsInterface(inside);
-        if (extended == Types.String) return OfString.Contains(name);
-        if (contents.Table.Of(extended) is Plain) return name == "CompareTo" || name == "GetTypeCode" || name == "TryFormat";
-        if (contents.IsEnum(extended)) return name == "CompareTo" || name == "GetTypeCode" || name == "HasFlag";
-        var kind = contents.ContainerOf(extended);
-        return kind != ContainerKind.None && (name == "GetEnumerator" || name == "Storage" || name == "Add" && kind == ContainerKind.Dictionary);
+        var bare = contents.Bare(extended);
+        if (bare == Types.String) return OfString.Contains(name);
+        if (contents.IsEnum(bare)) return name == "CompareTo" || name == "GetTypeCode" || name == "HasFlag";
+        var kind = contents.ContainerOf(bare);
+        return contents.Table.Of(bare) switch
+        {
+            Maybe => name == "GetValueOrDefault",
+            Plain => name == "CompareTo" || name == "GetTypeCode" || name == "TryFormat",
+            Callable => OfFunc.Contains(name),
+            Declared => kind != ContainerKind.None && (name == "GetEnumerator" || name == "Storage" || name == "Add" && kind == ContainerKind.Dictionary),
+            Tuple or Variable or Missing => false,
+        };
     }
 }

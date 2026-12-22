@@ -516,7 +516,7 @@ keyword と記号は次のものだけを使う。
 - `a` の型に `F` がなければ、拡張メソッドを、型の名前と同じ順に探す (12.8.10.3)。`a` の型が最初の引数に合うものが初めて見つかった所に、合うものがちょうど 1 つあれば、それに決まる。2 つあれば error である。
 - 最初の引数に合うのは、同じ型、`List<T>` のように型引数を当てはめて同じになる型、`a` のクラスが実装した `interface` である。`int` は `long` にも `int?` にも合わない。C# と同じに、クラス、`interface`、`string`、`Func` の型に付く `?` は、探すときには区別しない。`Bat` は `this Bat? bat` に合う。`Bat?` で見つかったものが `this Bat bat` なら、それに決まって error になる。
 - 普通のメソッドとして `Kinds.Name(kind)` と呼んでもよい。
-- .NET の型がもともと持つメソッドの名前は、その型の拡張メソッドに使えない。C# では、拡張メソッドより .NET のメソッドが先に選ばれるからである。標準ライブラリの `Contains` などは、.NET のものと同じ答えになるように作ってある。
+- .NET の型がもともと持つメソッドの名前は、その型の拡張メソッドに使えない。C# では、拡張メソッドより .NET のメソッドが先に選ばれるからである。`string?` のように、オブジェクトの型に `?` を付けても同じである。標準ライブラリの `Contains` などは、.NET のものと同じ答えになるように作ってある。
 
 | 最初の引数の型 | 使えない名前 |
 | --- | --- |
@@ -524,6 +524,7 @@ keyword と記号は次のものだけを使う。
 | 数、`bool` | `CompareTo` `GetTypeCode` `TryFormat` |
 | `enum` | `CompareTo` `GetTypeCode` `HasFlag` |
 | 数、`bool`、`enum`、`record struct`、`union` の `T?` | `GetValueOrDefault` |
+| `Func` | `BeginInvoke` `Clone` `DynamicInvoke` `EndInvoke` `GetInvocationList` `GetObjectData` `Invoke` |
 | 標準ライブラリの型 | `GetEnumerator` `Storage`、`Dictionary` には `Add` も |
 
 ### 7.4 演算子
