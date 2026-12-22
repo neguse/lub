@@ -110,12 +110,18 @@ class BodyReader
     // The local of this name, here or around a lambda. There it becomes one that the lambda keeps.
     public int? FindLocal(string name, Place at)
     {
-        if (Scopes.Find(name) is { } own)
+        if (FindOwn(name, at) is { } own)
         {
             if (Rules[own].IsPattern && !Flow.IsSet(Set, own)) Wrong(at, $"{name} has no value here; it has one only where its pattern fits");
             return own;
         }
         return Around is { } around && around.FindLocal(name, at) is { } outer ? Keep(outer) : null;
+    }
+
+    public int? FindOwn(string name, Place at)
+    {
+        if (Scopes.IsElsewhere(name)) Wrong(at, $"{name} belongs to another section of this switch; declare it in front of the switch, or give this one another name");
+        return Scopes.Find(name);
     }
 
     public bool HasLocal(string name) => Scopes.Find(name) != null || Around is { } around && around.HasLocal(name);

@@ -232,7 +232,7 @@ class DeclarationReader
 
     void AddMember(TypeNumber type, TypeMembers members, Name name, Member member)
     {
-        if (Reserved.IsMember(name.Text)) WrongName(name);
+        if (Reserved.IsMember(name.Text, To.Names.Types[type.Number].Declaration)) WrongName(name);
         else if (name.Text == To.Names.Types[type.Number].Name) Wrong(name.At, $"{name.Text} is the name of the type itself");
         else if (members.ByName.ContainsKey(name.Text) || members.Variables.Any(variable => To.Table.Show(variable) == name.Text))
             Wrong(name.At, $"there is already a {name.Text} in {To.Names.Types[type.Number].Name}");
@@ -382,7 +382,7 @@ class DeclarationReader
         var extended = method.Parameters[0].Type;
         if (To.Table.Of(extended) is Variable) Wrong(method.Name.At, "an extension method for every type is not possible; name a type behind this");
         var declared = To.Names.Types[type.Number];
-        if (!declared.IsLibrary && Reserved.IsExtension(method.Name.Text, extended == Types.String)) WrongName(method.Name);
+        if (!declared.IsLibrary && Reserved.IsExtension(method.Name.Text, new Contents { Declarations = To, Table = To.Table }, extended)) WrongName(method.Name);
         var space = To.Names.Files[method.File].Namespace;
         if (!To.Extensions.ContainsKey(space)) To.Extensions[space] = [];
         var byName = To.Extensions[space];

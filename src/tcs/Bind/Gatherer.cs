@@ -200,7 +200,7 @@ class Gatherer
         var first = Functions.Count;
         functions[key] = first;
         foreach (var function in written.Functions) _ = AddFunction(Empty());
-        jobs.Enqueue(new PieceJob(written, first, name, arguments, from));
+        if (written.Errors.Count == 0) jobs.Enqueue(new PieceJob(written, first, name, arguments, from));
         return first;
     }
 

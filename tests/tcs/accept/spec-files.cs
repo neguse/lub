@@ -1,7 +1,7 @@
 // Chapters 4 and 17: a file with a namespace, the names in it and where the program starts.
 using TinySystem;
 
-namespace Cave;
+namespace Caves;
 
 enum Kind { Bat, Slime }
 

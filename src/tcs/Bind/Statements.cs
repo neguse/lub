@@ -100,15 +100,7 @@ static class Statements
             code = value.Code;
             if (value.Type != TypeTable.Unknown && body.Table().Of(value.Type) is Callable) body.Wrong(syntax.Name.At, "a Func is not kept in a variable");
         }
-        return [Writer.Make(at, new StoreLocal(DeclareSet(body, syntax.Name, type ?? TypeTable.Unknown), code))];
-    }
-
-    // The sections of a switch see the variables of each other, which have no value there.
-    static int DeclareSet(BodyReader body, Name name, TypeId type)
-    {
-        var local = body.Declare(name, type, new LocalRule(body.Scopes.IsPassing(), false));
-        if (body.Rules[local].IsPattern) body.Set = Flow.With(body.Set, local);
-        return local;
+        return [Writer.Make(at, new StoreLocal(body.Declare(syntax.Name, type ?? TypeTable.Unknown, new LocalRule(false, false)), code))];
     }
 
     static List<Statement> ReadDeconstruct(BodyReader body, Place at, DeconstructSyntax syntax)
@@ -121,7 +113,7 @@ static class Statements
         {
             var type = tuple is { } parts ? parts[i] : TypeTable.Unknown;
             if (syntax.Names[i].Text == "_") continue;
-            code.Add(Writer.Make(at, new StoreLocal(DeclareSet(body, syntax.Names[i], type), tuple == null ? Writer.Broken : Conversions.Part(held, i, type))));
+            code.Add(Writer.Make(at, new StoreLocal(body.Declare(syntax.Names[i], type, new LocalRule(false, false)), tuple == null ? Writer.Broken : Conversions.Part(held, i, type))));
         }
         return code;
     }

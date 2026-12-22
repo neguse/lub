@@ -13,6 +13,7 @@ static class Choices
         var operand = new Operand(at, choice);
         if (choice.Then is StopBranch && choice.Else is StopBranch) return body.Fail(at, "both sides stop; write throw as a statement");
         if (HasFailed([choice.Then, choice.Else])) return Operands.Fail(at);
+        if (AreCharacters([choice.Then, choice.Else])) return FailCharacters(body, choice.Then is Operand first ? first.At : at);
         return Conversions.Common(body, ValuesOf([choice.Then, choice.Else])) is { } type ? Operands.Of(at, type, Finish(body, at, choice, type)) : operand;
     }
 
@@ -27,12 +28,17 @@ static class Choices
     public static Operand SettleSwitch(BodyReader body, Place at, SwitchOperand choice)
     {
         if (HasFailed(choice.Branches)) return Operands.Fail(at);
+        if (AreCharacters(choice.Branches)) return FailCharacters(body, ValuesOf(choice.Branches)[0].At);
         return Conversions.Common(body, ValuesOf(choice.Branches)) is { } type
             ? Operands.Of(at, type, FinishSwitch(body, at, choice, type))
             : new Operand(at, choice);
     }
 
     static bool HasFailed(List<Branch> branches) => ValuesOf(branches).Any(value => value.Form is Failed);
+
+    // Where there is nothing but characters, C# has a char.
+    static bool AreCharacters(List<Branch> branches) => ValuesOf(branches).All(value => value.Form is CharacterOperand);
+    static Operand FailCharacters(BodyReader body, Place at) => body.Fail(at, "a character has no type by itself; write (int) in front");
 
     static List<Operand> ValuesOf(List<Branch> branches)
     {

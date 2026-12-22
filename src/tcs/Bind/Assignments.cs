@@ -115,7 +115,7 @@ static class Assignments
     static Assignable? ReadName(BodyReader body, Place at, NameSyntax syntax)
     {
         var name = syntax.Name;
-        if (body.Scopes.Find(name) is { } local)
+        if (body.FindOwn(name, at) is { } local)
             return body.Rules[local].IsFixed ? Wrong(body, at, $"{name} is not set here; take another variable") : new LocalTarget(local, body.Locals[local].Type);
         if (Lookup.OwnMembers(body).ByName.GetOrNull(name) is not { } member)
         {

@@ -31,15 +31,18 @@ static class Binder
         var games = Entries.FindGames(declarations, errors);
         var pieces = Pieces.Read(declarations);
         foreach (var error in declarations.ConstErrors) errors.Add(error);
+        var isDeclared = errors.Count == 0;
         foreach (var piece in pieces.All())
             foreach (var error in piece.Errors) errors.Add(error);
-        if (errors.Count > 0) return Refuse(errors);
+        // Without right declarations nothing can be filled in. A wrong body is only left out.
+        if (!isDeclared) return Refuse(errors);
 
-        Growth.Ask(declarations, pieces, errors);
+        var isFinite = Growth.Ask(declarations, pieces, errors);
         var gatherer = Gatherer.Start(declarations, pieces, errors);
         AskMentions(gatherer, declarations.Table, mentions);
         foreach (var piece in pieces.All()) AskMentions(gatherer, piece.Table, piece.Mentions);
-        if (errors.Count > 0) return Refuse(errors);
+        // What fills in larger and larger types would never end.
+        if (!isFinite) return Refuse(errors);
 
         return Gather(gatherer, files, main, games);
     }
@@ -48,7 +51,7 @@ static class Binder
     static void AskMentions(Gatherer gatherer, TypeTable table, List<Mention> mentions)
     {
         foreach (var mention in mentions)
-            if (!table.IsOpen(mention.Type)) gatherer.AskType(gatherer.Table.Rebuild(table, mention.Type, []), mention.At);
+            if (mention.Type != TypeTable.Unknown && !table.IsOpen(mention.Type)) gatherer.AskType(gatherer.Table.Rebuild(table, mention.Type, []), mention.At);
     }
 
     static Bound Gather(Gatherer gatherer, List<Parsed> files, MethodNumber? main, List<TypeNumber> games)

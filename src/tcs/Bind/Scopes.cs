@@ -5,6 +5,8 @@ namespace Bind;
 class Scopes
 {
     Dictionary<string, int> seen = [];
+    // Those that another section of the same switch has declared.
+    HashSet<string> elsewhere = [];
     List<Scope> open = [];
     // When a name was last declared, and when it last meant something else than a local. Steps of `now`, not places.
     Dictionary<string, int> declared = [];
@@ -19,8 +21,15 @@ class Scopes
 
     public void Leave()
     {
-        foreach (var name in open[open.Count - 1].Names) seen.Remove(name);
+        var scope = open[open.Count - 1];
+        foreach (var name in scope.Names)
+        {
+            seen.Remove(name);
+            elsewhere.Remove(name);
+        }
         open.RemoveAt(open.Count - 1);
+        if (scope.IsPassing)
+            foreach (var name in open[open.Count - 1].Names) elsewhere.Add(name);
     }
 
     // What is declared from now on belongs to the block around this one: all sections of a switch are one block, but each has the names of its
@@ -29,8 +38,6 @@ class Scopes
     {
         open[open.Count - 1].IsPassing = true;
     }
-
-    public bool IsPassing() => open[open.Count - 1].IsPassing;
 
     // The name of a loop. It is no local, so the two may be the same. One block has it once.
     public bool DeclareLabel(string name)
@@ -42,6 +49,7 @@ class Scopes
     }
 
     public int? Find(string name) => seen.GetOrNull(name);
+    public bool IsElsewhere(string name) => elsewhere.Contains(name);
 
     // The name means something else than a local here.
     public void Use(string name)
@@ -58,12 +66,14 @@ class Scopes
         while (open[scope].IsPassing) scope--;
         var start = open[scope].Start;
         if (seen.ContainsKey(name)) return $"there is already a {name} here";
-        if (declared.GetOrNull(name) is { } inside && inside >= start) return $"a block in here has a {name} already; one name is one local in the whole block";
-        if (used.GetOrNull(name) is { } before && before >= start) return $"{name} already stands for something else further up in this block";
+        var isInside = declared.GetOrNull(name) is { } inside && inside >= start;
+        var isUsed = used.GetOrNull(name) is { } before && before >= start;
+        // It is there also when something is wrong with it, so that nobody misses it further down.
         seen[name] = local;
         open[scope].Names.Add(name);
         declared[name] = now;
-        return null;
+        if (isInside) return $"a block in here has a {name} already; one name is one local in the whole block";
+        return isUsed ? $"{name} already stands for something else further up in this block" : null;
     }
 }
 
