@@ -43,7 +43,7 @@ CMake のターゲットは、下のものほど多くを含む。
 | `src/tcs-runtime/`、`src/tcs-vm/` | tcs の作ったプログラムが使う C と、VM |
 | `cs-lib/` | Lub API の宣言 (`Lub.ref.cs`) とその値の型 (`lub/`)、Lubx API (`lubx/`) |
 | `tools/lub-gen/` | `Lub.ref.cs` から、C のヘッダ、VM と .NET のつなぎ、サイトの API リファレンスを書く |
-| `dotnet/` | .NET でゲームを動かすところ (`Lub`) と、`samples/` をそれで動かすプロジェクト (`SampleRunner`) |
+| `dotnet/` | .NET でゲームを動かすところ |
 | `lider/` | エディタ。lub の上で動く TinyC# のアプリである ([lider/README.md](../lider/README.md)) |
 | `web/` | サイト lub.neguse.net と Web のプレイヤー ([web/README.md](../web/README.md)) |
 | `samples/`、`templates/` | サンプルと、ゲームの雛形 |
@@ -79,7 +79,7 @@ cmake -S . -B build -G Ninja
 cmake --build build -j
 ```
 
-速い `lub` を作るには、1 行目に `-DCMAKE_BUILD_TYPE=Release` を付ける。テストは、`scripts/build-release.sh` が作る Release のビルドを使う。
+速い `lub` を作るには、1 行目に `-DCMAKE_BUILD_TYPE=Release` を付ける。テストは、`scripts/build-release.sh` が作る Release のビルドを使う。Windows では `scripts/build-release.ps1` が、Visual Studio の環境に入るところから同じビルドを作る。
 
 ## 整形と検査
 
@@ -94,14 +94,10 @@ scripts/gen-api.sh --check   # 生成するファイルが宣言と合ってい�
 
 ## テスト
 
-テストは 2 つに分かれている。
-
-- `scripts/tcs-test.sh` と [docs/tcs/design.md](tcs/design.md) の 10 章のスクリプトは、tcs、標準ライブラリ、VM だけを調べる。lub のビルドは要らない。マニュアルの C# の例もここで調べる。
-- `tests/lub-test` は、できあがった `lub` を動かして調べる。先に `scripts/build-release.sh` でビルドしておく。
+テストは全部、ランナー `tests/lub-test` で動かす。先に `scripts/build-release.sh` で lub をビルドしておく。
 
 ```sh
-scripts/tcs-test.sh                                              # tcs。名前の一部を渡すと、それだけ
-dotnet run --project tests/lub-test -- --list                    # lub のテストの一覧とラベル
+dotnet run --project tests/lub-test -- --list                    # テストの一覧とラベル
 dotnet run --project tests/lub-test --                           # 全部
 dotnet run --project tests/lub-test -- --label cs                # ラベルで選ぶ
 dotnet run --project tests/lub-test -- --name TestFixedDt        # 名前の正規表現で選ぶ
@@ -112,9 +108,16 @@ dotnet run --project tests/lub-test -- --label leak --leak-frames 60000  # サ�
 
 残りのオプションは `tests/lub-test/Program.cs` の始めにある。失敗したテストは、出力と、作ったファイルの置き場所を示す。
 
+ラベル `tcs` のテストは、tcs、標準ライブラリ、VM だけを調べる。lub のビルドは要らない。1 つのテストが 1 つのスクリプトを動かすので、tcs を直している間は、スクリプトのほうを手で動かしてもよい。スクリプトの一覧は [docs/tcs/design.md](tcs/design.md) の 10 章にある。
+
+```sh
+scripts/tcs-test.sh                                              # 名前の一部を渡すと、それだけを試す
+```
+
 | 場所 | 調べること |
 | --- | --- |
-| `tests/tcs/` | tcs、標準ライブラリ、VM |
+| `tests/tcs/` | tcs、標準ライブラリ、VM (`--label tcs`) |
+| `samples/`、`templates/` | 同じ入力で遊び、3 つの実行モードの画像、ログ、エンジンの呼び方が同じこと (`--label samples`) |
 | `tests/cs/` | Lub API と Lubx API。ゲームと同じ形で書き、3 つの実行モードで動かして、終了コードで判定する。一覧は `tests/cs/tests.json`、判定の関数は `tests/cs/Check.cs` |
 | `tests/golden/` | `tests/cs/` のうち、描いたものを比べるテストの正解の画像 |
 | `tests/c/` | C の部品 (CMake の `lub_*_smoke`) |
@@ -207,3 +210,12 @@ cmake -S . -B build-game -G Ninja -DCMAKE_BUILD_TYPE=Release -DLUB_GAME_C=/tmp/g
 cmake --build build-game --target lub
 cd templates/game && ../../build-game/lub
 ```
+
+Android のアプリも、同じ C から作る。shader のコンパイラは Android に無いので、`lub export android` が書いたディレクトリをデータとして入れる。
+
+```sh
+build/lub export android templates/game/Game.csproj -o /tmp/game-data
+bash scripts/build-android.sh --game /tmp/game.c --assets /tmp/game-data --package com.example.game --label Game -o /tmp/game.apk
+```
+
+Android の SDK と NDK の場所は `ANDROID_HOME` で渡す。要る版は、`scripts/build-android.sh` の始めに書いてある。

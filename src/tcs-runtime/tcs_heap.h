@@ -157,8 +157,9 @@ struct TcsHeap {
   TcsMemory memory;
   bool stress;
   bool started; // the statics have values
-  bool paused;  // the call of the host is not over yet (tcs_vm.h). What is new
-                // stays where it is
+  bool clears_later;
+  bool paused; // the call of the host is not over yet (tcs_vm.h). What is new
+               // stays where it is
   TcsCollects collects; // of tcs_on_collect
 
   // What tcs_save works out about the program the first time.

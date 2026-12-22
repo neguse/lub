@@ -25,13 +25,13 @@ class Game : IGame
         Phys2d.Begin(world);
 
         var floor = Phys2d.Body(world, "floor", new BodyOptions2d { });
-        _ = Phys2d.Shape(floor, "box", new BoxShape2d { HalfSize = Floor }, new ShapeOptions { });
+        Phys2d.Shape(floor, "box", new BoxShape2d { HalfSize = Floor }, new ShapeOptions { });
 
         var ball = Phys2d.Body(world, "ball", new BodyOptions2d { Type = Phys2dBodyType.Dynamic, Position = new Vec2(0, 5) });
-        _ = Phys2d.Shape(ball, "circle", new CircleShape2d { Radius = Radius }, new ShapeOptions { Restitution = 0.7f });
+        Phys2d.Shape(ball, "circle", new CircleShape2d { Radius = Radius }, new ShapeOptions { Restitution = 0.7f });
         if (Input.KeyPressed(Key.Space)) Phys2d.AddImpulse(ball, new Vec2(0, 5));
 
-        _ = Phys2d.Step(world, dt);
+        Phys2d.Step(world, dt);
 
         var at = Phys2d.BodyState(ball).Position;
         batch.Begin();
@@ -47,7 +47,7 @@ class Game : IGame
 - ワールドは、物が動く場所の全体である。長さはメートル、Y は上向きで、何も書かなければ 1 秒に 9.8 m/s ずつ下へ引かれる。
 - ボディは、位置と速さを持つ物である。`Static` は動かず、`Dynamic` は力で動き、`Kinematic` は決めた速さで動いて押されない。
 - シェイプは、ボディに付ける形である。摩擦、反発、密度は `ShapeOptions` に書く。1 つのボディにいくつ付けてもよい。
-- `World`、`Body`、`Shape` が返す値は、そのフレームの中だけで使う。フィールドには名前や番号を覚えておき、後で読むときは `Phys2d.FindBody(world, "ball")` で探す。
+- `World` と `Body` が返す値は、そのフレームの中だけで使う。フィールドには名前や番号を覚えておき、後で読むときは `Phys2d.FindBody(world, "ball")` で探す。シェイプとジョイントも、`FindShape` と `FindJoint` で探せる。
 
 ## 作り直す値と、その場で変わる値
 
@@ -107,7 +107,7 @@ bool OnGround(WorldRef2d world, Vec2 feet) =>
 
 ```csharp members
 // ランプの 2 m 上を、天井に留める
-JointRef2d Hang(WorldRef2d world, BodyRef2d ceiling, BodyRef2d lamp) =>
+void Hang(WorldRef2d world, BodyRef2d ceiling, BodyRef2d lamp) =>
     Phys2d.Joint(world, "chain", new JointOptions2d
     {
         BodyA = ceiling,
@@ -136,7 +136,7 @@ public void Frame(float dt)
     {
         Phys2d.Begin(world);
         DeclareBodies(world);
-        _ = Phys2d.Step(world, step.TickDt());
+        Phys2d.Step(world, step.TickDt());
     }
 }
 

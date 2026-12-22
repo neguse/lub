@@ -45,7 +45,7 @@ class Wrestler
     public required string Name;
     public required float HomeX;
     public required Color Color;
-    public required int BodyRgb;
+    public required Color BodyColor;
 
     // The character. The wrestler pushes in pulses, and Counter is how likely he answers a deep lean of the opponent.
     public required float Push;
@@ -88,7 +88,7 @@ class Wrestler
             AngularDamping = 0.5f,
         });
         // The friction is high: the feet stay where they are and the body tilts. He slides when a tap throws him into the air.
-        _ = Phys3d.Shape(body, "solid",
+        Phys3d.Shape(body, "solid",
             new CapsuleShape3d(new Vec3(0, CapsuleRadius, 0), new Vec3(0, 0.95f, 0), CapsuleRadius),
             new ShapeOptions { Friction = 0.85f });
         return body;

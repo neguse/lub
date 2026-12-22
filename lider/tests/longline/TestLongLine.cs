@@ -46,7 +46,7 @@ class TestLongLine : IGame
         if (frames < 3 || waited < 1.5f)
             return;
         var doc = lider.FocusFile();
-        var view = lider.FocusWindow().Code().ViewId();
+        var view = lider.FocusWindow().Code().View();
         if (stage == 0)
         {
             Test.Check(InWindow(w), "the caret at the start of the long line is outside the window");
@@ -77,8 +77,8 @@ class TestLongLine : IGame
         var angle = lider.WindowAngle(window);
         var half = window.UnscaledSize().X * window.Scale * 0.5f;
         var y = lider.WindowY(window);
-        var l = lider.ViewportPoint(Space.At(angle - half / Space.R, y, Space.R));
-        var r = lider.ViewportPoint(Space.At(angle + half / Space.R, y, Space.R));
+        var l = lider.ViewportPoint(lider.PointAt(angle - half / Space.R, y));
+        var r = lider.ViewportPoint(lider.PointAt(angle + half / Space.R, y));
         var x = lider.CaretViewport().X;
         if (x > l.X && x < r.X)
             return true;

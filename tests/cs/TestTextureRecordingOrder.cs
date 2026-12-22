@@ -95,7 +95,7 @@ class TestTextureRecordingOrder : IGame
         {
             if (done[i])
                 continue;
-            if (!requested) _ = Gfx.RequestRead(rbs[i], rts[i], 1);
+            if (!requested) Gfx.RequestRead(rbs[i], rts[i], 1);
             if (Gfx.TakeRead(rbs[i]) is { } read)
             {
                 Check.That(read.Id == 1 && read.Width == 4 && read.Height == 4, $"{cases[i]}: unexpected readback result");

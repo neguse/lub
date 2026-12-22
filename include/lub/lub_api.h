@@ -825,14 +825,14 @@ typedef struct LubInspectInstance {
 
 typedef struct LubProfileLine {
   LubStr site;
-  float ms;
+  float seconds;
   int32_t bytes;
   int32_t allocs;
 } LubProfileLine;
 
 typedef struct LubGcPause {
-  float ms;
-  int32_t live_kb;
+  float seconds;
+  int32_t live_bytes;
 } LubGcPause;
 
 typedef struct LubKeptObject {
@@ -845,7 +845,7 @@ typedef struct LubKeptObject {
 typedef struct LubGpuPass {
   LubStr site;
   LubStr target;
-  float ms;
+  bool has_seconds; float seconds;
   int32_t draws;
 } LubGpuPass;
 
@@ -958,10 +958,6 @@ typedef struct LubShapeOptions {
   bool pre_solve;
 } LubShapeOptions;
 
-typedef struct LubShapeRef2d {
-  int32_t id;
-} LubShapeRef2d;
-
 typedef struct LubSurfaceMaterial {
   float friction;
   float restitution;
@@ -980,10 +976,6 @@ typedef struct LubChainOptions2d {
   LubCollisionFilter filter;
   bool sensor_events;
 } LubChainOptions2d;
-
-typedef struct LubChainRef2d {
-  int32_t id;
-} LubChainRef2d;
 
 typedef struct LubJointSpring {
   float hertz;
@@ -1081,10 +1073,6 @@ typedef struct LubJointOptions2d {
   LubJointKind2d kind;
 } LubJointOptions2d;
 
-typedef struct LubJointRef2d {
-  int32_t id;
-} LubJointRef2d;
-
 typedef struct LubShapeView2d {
   LubStr body;
   LubStr shape;
@@ -1109,18 +1097,17 @@ typedef struct LubMaterialValue {
   int32_t material_id;
 } LubMaterialValue;
 
-typedef struct LubStepInfo {
-  int32_t steps;
-  float alpha;
-  bool dropped;
-  int32_t contact_begins;
-  int32_t contact_ends;
-  int32_t contact_hits;
-  int32_t sensor_begins;
-  int32_t sensor_ends;
-  int32_t body_events;
-  int32_t joint_events;
-} LubStepInfo;
+typedef struct LubShapeRef2d {
+  int32_t id;
+} LubShapeRef2d;
+
+typedef struct LubChainRef2d {
+  int32_t id;
+} LubChainRef2d;
+
+typedef struct LubJointRef2d {
+  int32_t id;
+} LubJointRef2d;
 
 typedef struct LubBodyState2d {
   LubVec2 position;
@@ -1212,6 +1199,19 @@ typedef struct LubWorldInfo2d {
   float accumulator;
   int32_t awake_bodies;
 } LubWorldInfo2d;
+
+typedef struct LubStepInfo {
+  int32_t steps;
+  float alpha;
+  bool dropped;
+  int32_t contact_begins;
+  int32_t contact_ends;
+  int32_t contact_hits;
+  int32_t sensor_begins;
+  int32_t sensor_ends;
+  int32_t body_events;
+  int32_t joint_events;
+} LubStepInfo;
 
 typedef enum LubPhys2dEventKind {
   LUB_PHYS2D_EVENT_KIND_BEGIN = 0,
@@ -1485,10 +1485,6 @@ typedef struct LubShape3d {
   } of;
 } LubShape3d;
 
-typedef struct LubShapeRef3d {
-  int32_t id;
-} LubShapeRef3d;
-
 typedef struct LubDistanceJoint3d {
   float length;
   bool has_spring; LubJointSpring spring;
@@ -1613,10 +1609,6 @@ typedef struct LubJointOptions3d {
   LubJointKind3d kind;
 } LubJointOptions3d;
 
-typedef struct LubJointRef3d {
-  int32_t id;
-} LubJointRef3d;
-
 typedef struct LubShapeView3d {
   LubStr body;
   LubStr shape;
@@ -1634,6 +1626,14 @@ typedef struct LubContact3d {
   LubVec3 point;
   float separation;
 } LubContact3d;
+
+typedef struct LubShapeRef3d {
+  int32_t id;
+} LubShapeRef3d;
+
+typedef struct LubJointRef3d {
+  int32_t id;
+} LubJointRef3d;
 
 typedef struct LubBodyState3d {
   LubVec3 position;
@@ -1821,7 +1821,7 @@ LUB_API LubStatus lub_gfx_keep_texture(LubContext *ctx, LubStr key, int32_t vers
 LUB_API LubStatus lub_gfx_draw(LubContext *ctx, LubShaderRef shader, int32_t count, const LubBinding *bindings, int32_t bindings_count, const LubDrawOptions *options, int32_t instances);
 LUB_API LubStatus lub_gfx_dispatch(LubContext *ctx, LubShaderRef shader, int32_t x, int32_t y, int32_t z, const LubBinding *bindings, int32_t bindings_count);
 LUB_API LubStatus lub_gfx_size(LubContext *ctx, int32_t *out_width, int32_t *out_height);
-LUB_API LubStatus lub_gfx_request_read(LubContext *ctx, LubStr key, LubTextureRef texture, int32_t id, bool *out);
+LUB_API LubStatus lub_gfx_request_read(LubContext *ctx, LubStr key, LubTextureRef texture, int32_t id);
 LUB_API LubStatus lub_gfx_take_read(LubContext *ctx, LubStr key, LubTextureRead *out);
 LUB_API LubStatus lub_gfx_pick(LubContext *ctx, LubAppRef app, LubTextureRef target, int32_t x, int32_t y);
 LUB_API LubStatus lub_gfx_pick_result(LubContext *ctx, LubAppRef app, LubPickHit *out);
@@ -1838,7 +1838,8 @@ LUB_API LubStatus lub_input_mouse_pos(LubContext *ctx, LubVec2 *out);
 LUB_API LubStatus lub_input_mouse_delta(LubContext *ctx, LubVec2 *out);
 LUB_API LubStatus lub_input_events(LubContext *ctx, const LubInputEvent **out, int32_t *out_count);
 LUB_API LubStatus lub_input_focused(LubContext *ctx, bool *out);
-LUB_API LubStatus lub_input_capture_mouse(LubContext *ctx, bool captured, bool *out);
+LUB_API LubStatus lub_input_capture_mouse(LubContext *ctx, bool captured);
+LUB_API LubStatus lub_input_mouse_captured(LubContext *ctx, bool *out);
 LUB_API LubStatus lub_input_gamepad_connected(LubContext *ctx, int32_t slot, bool *out);
 LUB_API LubStatus lub_input_gamepad_axis(LubContext *ctx, int32_t slot, LubInputPadAxis axis, float *out);
 LUB_API LubStatus lub_input_gamepad_down(LubContext *ctx, int32_t slot, LubInputPadButton button, bool *out);
@@ -1909,8 +1910,9 @@ LUB_API LubStatus lub_host_poll(LubContext *ctx, LubHostMessage *out);
 LUB_API LubStatus lub_audio_use_sound(LubContext *ctx, LubStr key, const LubSampleSource *samples, int32_t channels, int32_t rate, int32_t version, LubSoundRef *out);
 LUB_API LubStatus lub_audio_keep_sound(LubContext *ctx, LubStr key, int32_t version, LubSoundRef *out);
 LUB_API LubStatus lub_audio_decode(LubContext *ctx, const LubByteSource *file, LubDecodedAudio *out);
-LUB_API LubStatus lub_audio_play(LubContext *ctx, LubSoundRef sound, float volume, float pitch, float pan, bool *out);
-LUB_API LubStatus lub_audio_voice(LubContext *ctx, LubStr key, LubSoundRef sound, float volume, float pitch, float pan, bool loop, bool *out);
+LUB_API LubStatus lub_audio_play(LubContext *ctx, LubSoundRef sound, float volume, float pitch, float pan);
+LUB_API LubStatus lub_audio_voice(LubContext *ctx, LubStr key, LubSoundRef sound, float volume, float pitch, float pan, bool loop);
+LUB_API LubStatus lub_audio_voice_playing(LubContext *ctx, LubStr key, bool *out);
 LUB_API LubStatus lub_audio_master_volume(LubContext *ctx, float volume);
 LUB_API LubStatus lub_audio_info(LubContext *ctx, LubAudioInfo *out);
 
@@ -1943,12 +1945,13 @@ LUB_API LubStatus lub_profiler_end_scope(LubContext *ctx, LubStr name);
 LUB_API LubStatus lub_phys2d_world(LubContext *ctx, LubStr key, const LubWorldOptions2d *options, LubWorldRef2d *out);
 LUB_API LubStatus lub_phys2d_begin(LubContext *ctx, LubWorldRef2d world, bool prune);
 LUB_API LubStatus lub_phys2d_body(LubContext *ctx, LubWorldRef2d world, LubStr key, const LubBodyOptions2d *options, LubBodyRef2d *out);
-LUB_API LubStatus lub_phys2d_shape(LubContext *ctx, LubBodyRef2d body, LubStr key, const LubShape2d *form, const LubShapeOptions *options, LubShapeRef2d *out);
-LUB_API LubStatus lub_phys2d_chain(LubContext *ctx, LubBodyRef2d body, LubStr key, const LubVec2 *points, int32_t points_count, const LubChainOptions2d *options, LubChainRef2d *out);
-LUB_API LubStatus lub_phys2d_joint(LubContext *ctx, LubWorldRef2d world, LubStr key, const LubJointOptions2d *options, LubJointRef2d *out);
-LUB_API LubStatus lub_phys2d_step(LubContext *ctx, LubWorldRef2d world, float dt, bool (*filter)(void *user, const LubShapeView2d *, const LubShapeView2d *), void *filter_user, bool (*pre_solve)(void *user, const LubContact2d *), void *pre_solve_user, float (*friction)(void *user, LubMaterialValue, LubMaterialValue), void *friction_user, float (*restitution)(void *user, LubMaterialValue, LubMaterialValue), void *restitution_user, LubStepInfo *out);
+LUB_API LubStatus lub_phys2d_shape(LubContext *ctx, LubBodyRef2d body, LubStr key, const LubShape2d *form, const LubShapeOptions *options);
+LUB_API LubStatus lub_phys2d_chain(LubContext *ctx, LubBodyRef2d body, LubStr key, const LubVec2 *points, int32_t points_count, const LubChainOptions2d *options);
+LUB_API LubStatus lub_phys2d_joint(LubContext *ctx, LubWorldRef2d world, LubStr key, const LubJointOptions2d *options);
+LUB_API LubStatus lub_phys2d_step(LubContext *ctx, LubWorldRef2d world, float dt, bool (*filter)(void *user, const LubShapeView2d *, const LubShapeView2d *), void *filter_user, bool (*pre_solve)(void *user, const LubContact2d *), void *pre_solve_user, float (*friction)(void *user, LubMaterialValue, LubMaterialValue), void *friction_user, float (*restitution)(void *user, LubMaterialValue, LubMaterialValue), void *restitution_user);
 LUB_API LubStatus lub_phys2d_find_body(LubContext *ctx, LubWorldRef2d world, LubStr key, LubBodyRef2d *out);
 LUB_API LubStatus lub_phys2d_find_shape(LubContext *ctx, LubBodyRef2d body, LubStr key, LubShapeRef2d *out);
+LUB_API LubStatus lub_phys2d_find_chain(LubContext *ctx, LubBodyRef2d body, LubStr key, LubChainRef2d *out);
 LUB_API LubStatus lub_phys2d_find_joint(LubContext *ctx, LubWorldRef2d world, LubStr key, LubJointRef2d *out);
 LUB_API LubStatus lub_phys2d_body_state(LubContext *ctx, LubBodyRef2d body, LubBodyState2d *out);
 LUB_API LubStatus lub_phys2d_mass(LubContext *ctx, LubBodyRef2d body, LubMassData2d *out);
@@ -1965,6 +1968,7 @@ LUB_API LubStatus lub_phys2d_shape_test_point(LubContext *ctx, LubShapeRef2d sha
 LUB_API LubStatus lub_phys2d_shape_closest_point(LubContext *ctx, LubShapeRef2d shape, LubVec2 point, LubVec2 *out);
 LUB_API LubStatus lub_phys2d_shape_raycast(LubContext *ctx, LubShapeRef2d shape, LubVec2 from, LubVec2 translation, LubRayHit2d *out);
 LUB_API LubStatus lub_phys2d_world_info(LubContext *ctx, LubWorldRef2d world, LubWorldInfo2d *out);
+LUB_API LubStatus lub_phys2d_step_info(LubContext *ctx, LubWorldRef2d world, LubStepInfo *out);
 LUB_API LubStatus lub_phys2d_contacts(LubContext *ctx, LubWorldRef2d world, LubPhys2dEventKind kind, const LubContactEvent2d **out, int32_t *out_count);
 LUB_API LubStatus lub_phys2d_sensors(LubContext *ctx, LubWorldRef2d world, LubPhys2dEventKind kind, const LubSensorEvent2d **out, int32_t *out_count);
 LUB_API LubStatus lub_phys2d_body_events(LubContext *ctx, LubWorldRef2d world, const LubBodyEvent2d **out, int32_t *out_count);
@@ -1995,9 +1999,9 @@ LUB_API LubStatus lub_phys2d_set_mass(LubContext *ctx, LubBodyRef2d body, float 
 LUB_API LubStatus lub_phys3d_world(LubContext *ctx, LubStr key, const LubWorldOptions3d *options, LubWorldRef3d *out);
 LUB_API LubStatus lub_phys3d_begin(LubContext *ctx, LubWorldRef3d world, bool prune);
 LUB_API LubStatus lub_phys3d_body(LubContext *ctx, LubWorldRef3d world, LubStr key, const LubBodyOptions3d *options, LubBodyRef3d *out);
-LUB_API LubStatus lub_phys3d_shape(LubContext *ctx, LubBodyRef3d body, LubStr key, const LubShape3d *form, const LubShapeOptions *options, LubShapeRef3d *out);
-LUB_API LubStatus lub_phys3d_joint(LubContext *ctx, LubWorldRef3d world, LubStr key, const LubJointOptions3d *options, LubJointRef3d *out);
-LUB_API LubStatus lub_phys3d_step(LubContext *ctx, LubWorldRef3d world, float dt, bool (*filter)(void *user, const LubShapeView3d *, const LubShapeView3d *), void *filter_user, bool (*pre_solve)(void *user, const LubContact3d *), void *pre_solve_user, float (*friction)(void *user, LubMaterialValue, LubMaterialValue), void *friction_user, float (*restitution)(void *user, LubMaterialValue, LubMaterialValue), void *restitution_user, LubStepInfo *out);
+LUB_API LubStatus lub_phys3d_shape(LubContext *ctx, LubBodyRef3d body, LubStr key, const LubShape3d *form, const LubShapeOptions *options);
+LUB_API LubStatus lub_phys3d_joint(LubContext *ctx, LubWorldRef3d world, LubStr key, const LubJointOptions3d *options);
+LUB_API LubStatus lub_phys3d_step(LubContext *ctx, LubWorldRef3d world, float dt, bool (*filter)(void *user, const LubShapeView3d *, const LubShapeView3d *), void *filter_user, bool (*pre_solve)(void *user, const LubContact3d *), void *pre_solve_user, float (*friction)(void *user, LubMaterialValue, LubMaterialValue), void *friction_user, float (*restitution)(void *user, LubMaterialValue, LubMaterialValue), void *restitution_user);
 LUB_API LubStatus lub_phys3d_find_body(LubContext *ctx, LubWorldRef3d world, LubStr key, LubBodyRef3d *out);
 LUB_API LubStatus lub_phys3d_find_shape(LubContext *ctx, LubBodyRef3d body, LubStr key, LubShapeRef3d *out);
 LUB_API LubStatus lub_phys3d_find_joint(LubContext *ctx, LubWorldRef3d world, LubStr key, LubJointRef3d *out);
@@ -2014,6 +2018,7 @@ LUB_API LubStatus lub_phys3d_shape_info(LubContext *ctx, LubShapeRef3d shape, Lu
 LUB_API LubStatus lub_phys3d_shape_closest_point(LubContext *ctx, LubShapeRef3d shape, LubVec3 point, LubVec3 *out);
 LUB_API LubStatus lub_phys3d_shape_raycast(LubContext *ctx, LubShapeRef3d shape, LubVec3 from, LubVec3 translation, LubRayHit3d *out);
 LUB_API LubStatus lub_phys3d_world_info(LubContext *ctx, LubWorldRef3d world, LubWorldInfo3d *out);
+LUB_API LubStatus lub_phys3d_step_info(LubContext *ctx, LubWorldRef3d world, LubStepInfo *out);
 LUB_API LubStatus lub_phys3d_contacts(LubContext *ctx, LubWorldRef3d world, LubPhys3dEventKind kind, const LubContactEvent3d **out, int32_t *out_count);
 LUB_API LubStatus lub_phys3d_sensors(LubContext *ctx, LubWorldRef3d world, LubPhys3dEventKind kind, const LubSensorEvent3d **out, int32_t *out_count);
 LUB_API LubStatus lub_phys3d_body_events(LubContext *ctx, LubWorldRef3d world, const LubBodyEvent3d **out, int32_t *out_count);

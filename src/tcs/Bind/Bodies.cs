@@ -20,7 +20,7 @@ class Bodies
             if (piece.IsThere && (piece.Reading is not { } before || before.IsStale)) Read(piece);
     }
 
-    void Read(Piece piece)
+    public void Read(Piece piece)
     {
         switch (piece.Of)
         {
@@ -51,6 +51,7 @@ class Bodies
     void End(Piece piece, BodyReader body)
     {
         piece.Written = body.To;
+        foreach (var entry in piece.Entries) Declared.Backlog.Entries.Add(entry);
         Declared.Backlog.End(body.Contents.For);
     }
 
@@ -62,7 +63,7 @@ class Bodies
         var parameters = declared.Syntax.Signature.Parameters;
         for (var i = 0; i < parameters.Count; i++) _ = body.Declare(parameters[i].Name, method.Parameters[i].Type, new LocalRule(false, false));
         // What the declaration has said about them is not said again.
-        body.Contents.For.Errors.Clear();
+        body.Contents.For.Errors = null;
         var count = body.Locals.Count;
         var code = ReadBody(body, declared.Syntax.Body, method.Result);
         if (body.Set != null && method.Result != Types.None && method.Result != TypeTable.Unknown && declared.Syntax.Body is BlockSyntax)

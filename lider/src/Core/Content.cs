@@ -1,5 +1,6 @@
 // What a window shows (its content).
 using Lub;
+using LiderEditor;
 
 namespace LiderCore;
 
@@ -10,9 +11,8 @@ static class Contents
     // The picture to copy to the display (null for the contents that lider draws in front of the display itself, and while there is none)
     public static TextureRef? Picture(this Content content) => content switch
     {
-        // Only a picture declared in the previous frame (nothing is declared while lider is hidden)
-        Inspector inspector => inspector.View.DeclaredAt == DeclareGap.Frame ? inspector.View.Texture : null,
-        GameView view => view.Version == GameVersion.Saved ? GameApp.Target : DraftGame.Target,
+        Inspector inspector => inspector.View.Texture,
+        GameView view => view.Version is { } version ? version.Picture : null,
         Code or Diff or Hints or Asset or Osk or Search => null,
     };
 }
@@ -28,7 +28,7 @@ class Code
 
     public Document Doc() => Tabs[Tab];
     // Editor view of the shown tab
-    public int ViewId() => Doc().Id;
+    public DocView View() => Doc().View;
 }
 
 // The game's value tree and the load list (a picture drawn by InspectView)
@@ -55,15 +55,8 @@ class Asset
     public required AssetView View;
 }
 
-// Game versions: the saved version (GameApp) and the version being edited (DraftGame; built from the unsaved text)
-enum GameVersion
-{
-    Saved,
-    Draft,
-}
-
-// The game picture
+// The picture of a version of the game (null for none)
 class GameView
 {
-    public GameVersion Version = GameVersion.Saved;
+    public GameVersion? Version = null;
 }

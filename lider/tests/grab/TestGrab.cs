@@ -51,14 +51,14 @@ class TestGrab : IGame
         var grab = new Grab { };
         grab.Start(window, 0.25f, 0.0f);
         grab.Move(0.45f, -0.2f);
-        Test.Near(Position(window).X, 0.4f, "x after a one-hand move");
-        Test.Near(Position(window).Y, -0.1f, "height after a one-hand move");
+        Test.Near(LiderTest.PositionOf(window).X, 0.4f, "x after a one-hand move");
+        Test.Near(LiderTest.PositionOf(window).Y, -0.1f, "height after a one-hand move");
 
         grab.StartTwo(new Vec3(-0.1f, 0, 0.3f), new Vec3(0.1f, 0, 0.3f));
         grab.MoveTwo(new Vec3(-0.2f, 0, 0.3f), new Vec3(0.2f, 0, 0.3f));
         Test.Near(window.Scale, 2, "scale after doubling the hands' distance");
         grab.Move(0.9f, 0.9f);
-        Test.Near(Position(window).X, 0.4f, "a one-hand move during a two-hand grab");
+        Test.Near(LiderTest.PositionOf(window).X, 0.4f, "a one-hand move during a two-hand grab");
         grab.MoveTwo(new Vec3(-5, 0, 0.3f), new Vec3(5, 0, 0.3f));
         Test.Near(window.Scale, Grab.MaxScale, "scale clamped at the maximum");
         grab.MoveTwo(new Vec3(-0.001f, 0, 0.3f), new Vec3(0.001f, 0, 0.3f));
@@ -66,8 +66,8 @@ class TestGrab : IGame
 
         grab.ReleaseTwo(0.5f, 0.0f);
         grab.Move(0.6f, 0.1f);
-        Test.Near(Position(window).X, 0.5f, "x after going back to one hand");
-        Test.Near(Position(window).Y, 0.0f, "height after going back to one hand");
+        Test.Near(LiderTest.PositionOf(window).X, 0.5f, "x after going back to one hand");
+        Test.Near(LiderTest.PositionOf(window).Y, 0.0f, "height after going back to one hand");
         grab.Release();
         Test.Check(!grab.Holding(), "still holding after release");
 
@@ -75,9 +75,9 @@ class TestGrab : IGame
         window.Scale = 1.5f;
         var edge = 0.2f + PanelView.BaseH * 1.5f * 0.45f;
         var ray = new Ray(new Vec3(0, 0, 0), new Vec3(Math.Sin(0.5f) * Space.R, edge, Math.Cos(0.5f) * Space.R));
-        Test.Check(Space.HitCurved(ray, 0.5f, 0.2f, Space.R, PanelView.BaseW * window.Scale, PanelView.BaseH * window.Scale) != null,
+        Test.Check(ScreenShape.Cylinder.HitBoard(ray, 0.5f, 0.2f, Space.R, PanelView.BaseW * window.Scale, PanelView.BaseH * window.Scale) != null,
             "the scaled and raised window was not hit near its top");
-        Test.Check(Space.HitCurved(ray, 0.5f, 0.2f, Space.R, PanelView.BaseW, PanelView.BaseH) == null,
+        Test.Check(ScreenShape.Cylinder.HitBoard(ray, 0.5f, 0.2f, Space.R, PanelView.BaseW, PanelView.BaseH) == null,
             "an unscaled window was hit where only the scaled one should be");
 
         window.Position = null;
@@ -92,22 +92,20 @@ class TestGrab : IGame
     {
         var work = lider.Work();
         var window = lider.FocusWindow();
-        Test.Check(Space.Flat, "not flat without XR");
+        Test.Check(lider.Unrolled(), "not flat without XR");
         Test.Near(window.Scale, Space.FlatScale, "scale of a window opened without XR");
         window.Scale = 1;
 
         // The point at angle a and height y is at x = R * a, y on the plane
         var a = 0.25f;
         var ray = new Ray(new Vec3(0, 0, 0), new Vec3(a * Space.R, 0.2f, Space.R));
-        var at = Space.OnCylinderAt(ray, Space.R) ?? throw new Exception("no at");
+        var at = ScreenShape.Plane.Meet(ray, Space.R) ?? throw new Exception("no at");
         Test.Near(at.Angle, a, "angle on the plane");
         Test.Near(at.Y, 0.2f, "height on the plane");
-        var uv = Space.HitCurved(ray, a, 0.2f, Space.R, PanelView.BaseW, PanelView.BaseH) ?? throw new Exception("no uv");
+        var uv = ScreenShape.Plane.HitBoard(ray, a, 0.2f, Space.R, PanelView.BaseW, PanelView.BaseH) ?? throw new Exception("no uv");
         Test.Near(uv.X, 0.5f, "u at the center of a flat window");
         Test.Near(uv.Y, 0.5f, "v at the center of a flat window");
     }
-
-    static Vec3 Position(Window window) => window.Position ?? throw new Exception("the window is not placed");
 
     void Dragged()
     {

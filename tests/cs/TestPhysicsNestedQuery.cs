@@ -37,11 +37,11 @@ class TestPhysicsNestedQuery : IGame
         for (int i = 1; i <= 4; i++)
         {
             var row = Phys2d.Body(world, $"row{i}", new BodyOptions2d { Position = new Vec2(i, 0) });
-            _ = Phys2d.Shape(row, "box", new BoxShape2d { HalfSize = new Vec2(0.2f, 0.2f) }, new ShapeOptions { });
+            Phys2d.Shape(row, "box", new BoxShape2d { HalfSize = new Vec2(0.2f, 0.2f) }, new ShapeOptions { });
         }
         var lone = Phys2d.Body(world, "lone", new BodyOptions2d { Position = new Vec2(1, 5) });
-        _ = Phys2d.Shape(lone, "box", new BoxShape2d { HalfSize = new Vec2(0.2f, 0.2f) }, new ShapeOptions { });
-        _ = Phys2d.Step(world, 1.0f / 60.0f);
+        Phys2d.Shape(lone, "box", new BoxShape2d { HalfSize = new Vec2(0.2f, 0.2f) }, new ShapeOptions { });
+        Phys2d.Step(world, 1.0f / 60.0f);
 
         List<string> outer = [];
         List<int> inner = [];
@@ -116,11 +116,11 @@ class TestPhysicsNestedQuery : IGame
         for (int i = 1; i <= 4; i++)
         {
             var row = Phys3d.Body(world, $"row{i}", new BodyOptions3d { Position = new Vec3(i, 0, 0) });
-            _ = Phys3d.Shape(row, "box", new BoxShape3d { HalfSize = Vec3.Splat(0.2f) }, new ShapeOptions { });
+            Phys3d.Shape(row, "box", new BoxShape3d { HalfSize = Vec3.Splat(0.2f) }, new ShapeOptions { });
         }
         var lone = Phys3d.Body(world, "lone", new BodyOptions3d { Position = new Vec3(1, 5, 0) });
-        _ = Phys3d.Shape(lone, "box", new BoxShape3d { HalfSize = Vec3.Splat(0.2f) }, new ShapeOptions { });
-        _ = Phys3d.Step(world, 1.0f / 60.0f);
+        Phys3d.Shape(lone, "box", new BoxShape3d { HalfSize = Vec3.Splat(0.2f) }, new ShapeOptions { });
+        Phys3d.Step(world, 1.0f / 60.0f);
 
         List<string> outer = [];
         List<int> inner = [];

@@ -222,6 +222,17 @@ static bool is_there(const TcsType *maybe, const char *at) {
   return tcs_is_pointer(maybe->of) ? pointer_at(at) != NULL : int_at(at) != 0;
 }
 
+// Why the state can not go on, whatever else is in it. NULL: it may.
+static const char *why_lost(const TcsHeap *from, const Plan *plan) {
+  for (int32_t i = 0; i < plan->lost_game_count; i++) {
+    const LostGame *game = &plan->lost_games[i];
+    const TcsStatic *one = &plan->was->base.statics[game->number];
+    if (is_there(one->type, from->statics + one->offset))
+      return game->why;
+  }
+  return NULL;
+}
+
 // ---- What has nowhere to go
 
 static const char *gone_object(Mover *m, const TypePlan *plan, const char *at) {
@@ -931,7 +942,10 @@ static void keep_notes(Vm *vm, const Mover *m) {
 static bool go_on(TcsHeap *heap, TcsHeap *from, const Plan *plan, bool renews) {
   Mover m = {0};
   TcsHeap *into = from;
-  bool is_good = begin_move(&m, heap, from, plan);
+  const char *lost = why_lost(from, plan);
+  if (lost)
+    tcs_because(heap, "%s", lost);
+  bool is_good = !lost && begin_move(&m, heap, from, plan);
   if (is_good && plan->types)
     is_good = (into = move(&m, heap)) != NULL;
   else if (is_good && plan->has_changes)

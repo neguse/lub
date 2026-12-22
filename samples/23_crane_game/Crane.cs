@@ -108,7 +108,7 @@ class Crane
             AngularDamping = 0.5f,
             Position = start,
         });
-        _ = Phys3d.Shape(head, "solid", new CylinderShape3d { Height = 0.08f, Radius = 0.105f, CenterY = 0.06f },
+        Phys3d.Shape(head, "solid", new CylinderShape3d { Height = 0.08f, Radius = 0.105f, CenterY = 0.06f },
             new ShapeOptions { Density = 400, Friction = 0.3f }); // 1.1 kg
         DeclareWire(world, carriage, head);
 
@@ -125,7 +125,7 @@ class Crane
     {
         var top = new Vec3(0, HeadTop, 0);
         // A spring without strength and a limit make a rope: it pulls, and never pushes
-        _ = Phys3d.Joint(world, "wire", new JointOptions3d
+        Phys3d.Joint(world, "wire", new JointOptions3d
         {
             BodyA = carriage,
             BodyB = head,
@@ -134,7 +134,7 @@ class Crane
         });
         // Beside the wire a real head has a thick power cable, which is too stiff to let the head turn freely.
         // It holds only the direction, and gives way when the head lands on something.
-        _ = Phys3d.Joint(world, "harness", new JointOptions3d
+        Phys3d.Joint(world, "harness", new JointOptions3d
         {
             BodyA = carriage,
             BodyB = head,
@@ -157,7 +157,7 @@ class Crane
     // The claw turns freely in the shoulder. What moves it is the plunger.
     static void DeclareShoulder(WorldRef3d world, string key, BodyRef3d head, BodyRef3d claw, float side, JointLimit limit)
     {
-        _ = Phys3d.Joint(world, key, new JointOptions3d
+        Phys3d.Joint(world, key, new JointOptions3d
         {
             Constraint = Stiff,
             BodyA = head,
@@ -176,9 +176,9 @@ class Crane
             Position = start + new Vec3(0, PlungerY, 0),
         });
         // 0.2 kg. It is inside of the head, so it hits nothing.
-        _ = Phys3d.Shape(plunger, "solid", new BoxShape3d { HalfSize = Vec3.Splat(0.02f) },
+        Phys3d.Shape(plunger, "solid", new BoxShape3d { HalfSize = Vec3.Splat(0.02f) },
             new ShapeOptions { Density = 3125, Filter = new CollisionFilter(1, 0) });
-        _ = Phys3d.Joint(world, "actuator", new JointOptions3d
+        Phys3d.Joint(world, "actuator", new JointOptions3d
         {
             Constraint = Stiff,
             BodyA = head,
@@ -202,7 +202,7 @@ class Crane
     // A rod between the plunger and the lever of a claw.
     static void DeclareLink(WorldRef3d world, string key, BodyRef3d plunger, BodyRef3d claw)
     {
-        _ = Phys3d.Joint(world, key, new JointOptions3d
+        Phys3d.Joint(world, key, new JointOptions3d
         {
             Constraint = Stiff,
             BodyA = plunger,

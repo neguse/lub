@@ -13,9 +13,10 @@ class Reading
     // Where the name of the piece stood when it was read. All places in here, and in what was made of it, are of that time.
     public required int Start;
     public int Shift = 0; // how far it has moved since then
-    public List<Error> Errors = [];
-    public List<Mention> Mentions = [];
-    public List<ValueNumber> Values = []; // the values that it asked for
+    // Each is null where there is nothing, as it is for most.
+    public List<Error>? Errors = null;
+    public List<Mention>? Mentions = null;
+    public List<ValueNumber>? Values = null; // the values that it asked for
     public bool IsStale = false;
     public bool IsGone = false;
 
@@ -29,14 +30,33 @@ class Reading
     // The name of the piece stands here now.
     public void Move(int start)
     {
+        if (Shift == start - Start) return;
         Shift = start - Start;
+        if (Work is Piece piece) Backlog.MovedPieces.Add(piece);
+        if (Work is KnownValue value) Backlog.MovedValues.Add(value);
+    }
+
+    public void Wrong(Place at, string text)
+    {
+        Errors = Few.With(Errors, new Error(at, text));
     }
 
     public Place Placed(Place at) => new Place(at.File, at.Start + Shift, at.End + Shift);
 
     public void AddErrors(List<Error> to)
     {
-        foreach (var error in Errors) to.Add(error with { At = Placed(error.At) });
+        foreach (var error in Errors ?? []) to.Add(error with { At = Placed(error.At) });
+    }
+}
+
+// Lists of which most would be empty.
+static class Few
+{
+    public static List<T> With<T>(List<T>? all, T one)
+    {
+        var some = all ?? [];
+        some.Add(one);
+        return some;
     }
 }
 
@@ -48,7 +68,7 @@ union Work(DeclaredType, InterfaceCheck, DeclaredField, DeclaredMethod, KnownVal
 record struct InterfaceCheck(DeclaredType Type);
 
 // What has to be read again before there is a program. An answer that becomes another one puts it here at once, so nothing is lost when a Bind
-// ends early because something else is wrong. An Entry finds out by itself, when the walk through the program comes to it.
+// ends early because something else is wrong.
 class Backlog
 {
     public List<DeclaredType> Types = [];
@@ -58,8 +78,15 @@ class Backlog
     public List<KnownValue> Values = [];
     public List<Piece> Pieces = [];
     public List<TypeCheck> Checks = [];
+    public List<Entry> Entries = [];
+    // Pieces that have come or gone since the last walk through the program.
+    public List<Piece> Came = [];
+    public List<Piece> Gone = [];
+    // What says the same, but stands elsewhere now.
+    public List<Piece> MovedPieces = [];
+    public List<KnownValue> MovedValues = [];
     public List<Reading> Read = []; // what TypeChecks has not seen yet
-    // How many of the readings that hold have found something wrong: in the declarations, and in the bodies.
+    // How many have something wrong: of the declarations, and of the bodies.
     public int WrongDeclarations = 0;
     public int WrongPieces = 0;
 
@@ -74,7 +101,7 @@ class Backlog
             case KnownValue x: Values.Add(x); break;
             case Piece x: Pieces.Add(x); break;
             case TypeCheck x: Checks.Add(x); break;
-            case Entry: break;
+            case Entry x: Entries.Add(x); break;
         }
     }
 
@@ -83,16 +110,20 @@ class Backlog
     // Everything has been read.
     public void End(Reading reading)
     {
-        if (reading.Errors.Count > 0) Count(reading.Work, 1);
-        if (reading.Mentions.Count > 0) Read.Add(reading);
+        if (reading.Errors != null) Count(reading.Work, 1);
+        if (reading.Mentions != null) Read.Add(reading);
     }
 
     // Nothing is left of it.
     public void Drop(Reading? reading)
     {
         if (reading is not { } old || old.IsGone) return;
+        if (old.Errors != null) Count(old.Work, -1);
+        // Whoever has given an answer to it still has it for a while.
         old.IsGone = true;
-        if (old.Errors.Count > 0) Count(old.Work, -1);
+        old.Errors = null;
+        old.Mentions = null;
+        old.Values = null;
     }
 
     void Count(Work work, int more)

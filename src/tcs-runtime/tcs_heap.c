@@ -783,8 +783,13 @@ void tcs_finish(TcsHeap *heap) {
     return;
   if (heap->program->ended)
     heap->program->ended(heap);
-  tcs_collect(heap, false);
+  if (!heap->clears_later)
+    tcs_collect(heap, false);
 }
+
+void tcs_clear_later(TcsHeap *heap) { heap->clears_later = true; }
+
+void tcs_clear(TcsHeap *heap) { tcs_collect(heap, false); }
 
 bool tcs_try(TcsHeap *heap, TcsBody *body, void *context, void *into,
              void *const *arguments) {

@@ -36,7 +36,7 @@ class TestOpen : IGame
         var targetText = target.Text(0);
 
         lider.PressInCode(Key.N, KeyMods.Ctrl);
-        Test.Check(w.Windows().Count == 1 && lider.FocusWindow().Code().Tabs.Count == 2 && lider.FocusFile() != target && lider.FocusFile().Path == "", "Ctrl+N did not add a tab for a new doc");
+        Test.Check(w.Windows().Count == 1 && lider.FocusWindow().Code().Tabs.Count == 2 && lider.FocusFile() != target && lider.FocusFile().Path() == "", "Ctrl+N did not add a tab for a new doc");
         if (Test.Failed)
             return;
         var untitled = lider.FocusFile();
@@ -49,18 +49,18 @@ class TestOpen : IGame
         lider.TypeInCode("cs");
         lider.PressInCode(Return);
         w.Sync();
-        Test.Check(untitled.Path.EndsWith("made.cs") && w.Resolve(untitled.Path) == untitled.Path && w.Docs.ContainsKey(untitled.Path) && w.Docs[untitled.Path] == untitled,
-            $"after saving the new doc as made.cs, its path is '{untitled.Path}'");
+        Test.Check(untitled.Path().EndsWith("made.cs") && w.Resolve(untitled.Path()) == untitled.Path() && w.DocAt(untitled.Path()) == untitled,
+            $"after saving the new doc as made.cs, its path is '{untitled.Path()}'");
 
         w.FocusOn(path);
         OpenFile(w);
         Test.Check(!Ed.Modal(), "Return did not close the open bar");
-        Test.Check(lider.FocusWindow().Code().Tabs.Count == 3 && lider.FocusFile().Path.EndsWith("other.cs") && lider.FocusFile().Text(1) == "static class Other",
-            $"Ctrl+O other.cs opened '{lider.FocusFile().Path}' with {lider.FocusWindow().Code().Tabs.Count} tabs");
+        Test.Check(lider.FocusWindow().Code().Tabs.Count == 3 && lider.FocusFile().Path().EndsWith("other.cs") && lider.FocusFile().Text(1) == "static class Other",
+            $"Ctrl+O other.cs opened '{lider.FocusFile().Path()}' with {lider.FocusWindow().Code().Tabs.Count} tabs");
         if (Test.Failed)
             return;
         var other = lider.FocusFile();
-        Test.Check(w.Resolve(other.Path) == other.Path, $"the tab's path '{other.Path}' is not the workspace's path for the file");
+        Test.Check(w.Resolve(other.Path()) == other.Path(), $"the tab's path '{other.Path()}' is not the workspace's path for the file");
 
         w.FocusOn(path);
         OpenFile(w);

@@ -2140,6 +2140,18 @@ static VkBufferUsageFlags vkb_buffer_usage(SglBufferType type) {
   return u;
 }
 
+// Vulkan gives memory that can still hold what another buffer had.
+static bool vkb_clear_buffer(VkbBuffer *buf) {
+  RecordCtx ctx = vkb_record_begin();
+  if (!ctx.ok)
+    return false;
+  vkb_memory_barrier(ctx.cmd);
+  vkCmdFillBuffer(ctx.cmd, buf->buf, 0, VK_WHOLE_SIZE, 0);
+  vkb_memory_barrier(ctx.cmd);
+  vkb_record_end(&ctx);
+  return true;
+}
+
 // Copy `data` into `buf` through the per-frame upload arena, in command
 // order (draws recorded before the update read the old contents).
 static bool vkb_upload_buffer_bytes(VkbBuffer *buf, const void *data,
@@ -2175,7 +2187,8 @@ static BackendBuffer vkb_make_buffer(SglBufferType type, const void *data,
     free(buf);
     return 0;
   }
-  if (data && !vkb_upload_buffer_bytes(buf, data, bytes)) {
+  if (!(data ? vkb_upload_buffer_bytes(buf, data, bytes)
+             : vkb_clear_buffer(buf))) {
     vkDestroyBuffer(g.device, buf->buf, NULL);
     vkFreeMemory(g.device, buf->mem, NULL);
     free(buf);
@@ -2221,6 +2234,26 @@ static void vkb_destroy_buffer(BackendBuffer h) {
 
 // --- images
 // ----------------------------------------------------------------------
+
+// Vulkan gives memory that can still hold what another image had.
+static bool vkb_clear_image(VkbImage *im) {
+  RecordCtx ctx = vkb_record_begin();
+  if (!ctx.ok)
+    return false;
+  const VkImageLayout layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+  VkImageAspectFlags aspect = vkb_aspect(im->vkfmt, false);
+  VkImageSubresourceRange all = {aspect, 0, 1, 0, 1};
+  vkb_image_barrier(ctx.cmd, im->img, aspect, im->layout, layout);
+  if (im->is_depth)
+    vkCmdClearDepthStencilImage(ctx.cmd, im->img, layout,
+                                &(VkClearDepthStencilValue){0}, 1, &all);
+  else
+    vkCmdClearColorImage(ctx.cmd, im->img, layout, &(VkClearColorValue){0}, 1,
+                         &all);
+  im->layout = layout;
+  vkb_record_end(&ctx);
+  return true;
+}
 
 // Copy packed pixel data into `im`. Vulkan buffer-image copies accept tight
 // rows (bufferRowLength = 0), so no pitch alignment pass is needed.
@@ -2273,12 +2306,12 @@ static BackendImage vkb_make_image(const ImageDesc *d) {
   im->is_depth = sgl_is_depth_fmt(d->fmt);
   im->layout = VK_IMAGE_LAYOUT_UNDEFINED;
 
-  VkImageUsageFlags usage =
-      VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+  VkImageUsageFlags usage = VK_IMAGE_USAGE_SAMPLED_BIT |
+                            VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                            VK_IMAGE_USAGE_TRANSFER_DST_BIT;
   if (im->is_depth) {
     usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
   } else {
-    usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     if (d->render_target)
       usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     if (d->storage)
@@ -2386,17 +2419,16 @@ static BackendImage vkb_make_image(const ImageDesc *d) {
     return 0;
   }
 
-  if (!d->render_target && d->data && d->data_bytes > 0) {
-    if (!vkb_upload_image_bytes(im, d->data, d->data_bytes)) {
-      vkDestroySampler(g.device, im->sampler, NULL);
-      if (im->attach_view != im->view)
-        vkDestroyImageView(g.device, im->attach_view, NULL);
-      vkDestroyImageView(g.device, im->view, NULL);
-      vkDestroyImage(g.device, im->img, NULL);
-      vkFreeMemory(g.device, im->mem, NULL);
-      free(im);
-      return 0;
-    }
+  if (!(d->data ? vkb_upload_image_bytes(im, d->data, d->data_bytes)
+                : vkb_clear_image(im))) {
+    vkDestroySampler(g.device, im->sampler, NULL);
+    if (im->attach_view != im->view)
+      vkDestroyImageView(g.device, im->attach_view, NULL);
+    vkDestroyImageView(g.device, im->view, NULL);
+    vkDestroyImage(g.device, im->img, NULL);
+    vkFreeMemory(g.device, im->mem, NULL);
+    free(im);
+    return 0;
   }
   gpu_stats_create(GPU_STAT_TEXTURE, gpu_stats_image_bytes(d->fmt, d->w, d->h));
   gpu_stats_create(GPU_STAT_SAMPLER, 0);

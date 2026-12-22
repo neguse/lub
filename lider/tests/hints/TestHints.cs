@@ -6,6 +6,7 @@
 //   - The rule that stacks the hint windows from an edge (Stack) stacks them from the bottom without changing their size
 using Lub;
 using LiderCore;
+using LiderEditor;
 
 class TestHints : IGame
 {
@@ -61,10 +62,10 @@ class TestHints : IGame
         screen.Windows.Add(b);
         screen.Arrange();
         var margin = new Stack { }.Margin;
-        var position = a.Position ?? throw new Exception("no position");
+        var position = LiderTest.PositionOf(a);
         Test.Near(position.X + 0.5f, 2 - margin, "the first window is not at the right edge");
         Test.Near(position.Y - 0.25f, -1 + margin, "the first window is not at the bottom edge");
-        var p = b.Position ?? throw new Exception("no position");
+        var p = LiderTest.PositionOf(b);
         Test.Near(p.X + 0.3f, 2 - margin, "the second window is not at the right edge");
         Test.Near(p.Y - 0.1f, position.Y + 0.25f + margin, "the second window is not above the first");
         Test.Check(a.Size.X == 1 && b.Size.Y == 0.2f, "the layout changed the sizes");
@@ -74,7 +75,7 @@ class TestHints : IGame
     void Expect(HintContext c, string want)
     {
         var got = "";
-        foreach (var h in HintRules.For(c))
+        foreach (var h in HintRules.For(c, new Keymap { }))
             got = $"{got}{(got == "" ? "" : "|")}{Name(h.Icon)}{(h.Key == "" ? "" : $" {h.Key}")}:{h.Label}";
         Test.Check(got == want, $"got {got}, want {want}");
     }

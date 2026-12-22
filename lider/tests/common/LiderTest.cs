@@ -16,6 +16,7 @@ class LiderTest
     {
         App.Config(new ConfigOptions { Width = width, Height = height });
         lider.Init();
+        Ed.Use(Work().Editor);
         if (overlay)
             Arrange(Lider.Overlay);
     }
@@ -35,7 +36,7 @@ class LiderTest
 
     // ---- Windows
 
-    public Workspace Work() => lider.Work ?? throw new Exception("lider has no workspace");
+    public Workspace Work() => lider.Stage.Work;
     // The code window with the focus, and its file
     public Window FocusWindow() => Work().FocusWindow ?? throw new Exception("no code window has the focus");
     public Document FocusFile() => Work().Focus() ?? throw new Exception("no code window has the focus");
@@ -47,23 +48,25 @@ class LiderTest
     public Window KeyboardWindow() => lider.KeyboardWindow;
     public PanelView Panel(Window window) => lider.Panel(window);
     public TitleView TitleOf(Window window) => lider.TitleOf(window);
-    public WindowMotion? MotionOf(Window window) => lider.MotionOf(window);
+    public WindowMotion? MotionOf(Window window) => lider.Stage.MotionOf(window);
+    // Whether the running version is shown beside a changed file (else between its lines)
+    public bool DiffBeside() => lider.DiffBeside;
     public void ShowTab(Window window, int tab) => lider.ShowTab(window, tab);
     // Without lider's windows, only the game
-    public bool Hidden() => lider.Hidden();
+    public bool Hidden() => lider.Stage.Hidden;
     public void SetHidden(bool hidden) => lider.SetHidden(hidden);
     public float Opacity() => lider.Opacity;
 
     // ---- Screens and arrangements
 
     // The screen that the game is on at first, behind the others
-    public Screen Backdrop() => lider.Screens[0];
+    public Screen Backdrop() => lider.Stage.Work.Screens[0];
     public void Arrange(string name) => Test.Check(lider.Arrange(name), $"there is no arrangement {name}");
     public string ArrangementName() => lider.ArrangementName;
     public void SaveArrangement(string name) => lider.SaveArrangement(name);
     // Whether the code windows are on the backdrop, beside the game
     public bool Tiled() => lider.Tiled();
-    public void MoveToNextScreen(Window window) => lider.MoveToNextScreen(Work(), window);
+    public void MoveToNextScreen(Window window) => lider.Stage.MoveToNextScreen(window);
     // The name tags of the screens, which are out while Alt is down
     public bool ScreensLit() => lider.ScreensLit();
     public Vec4? TagOf(Screen screen) => lider.TagOf(screen);
@@ -72,12 +75,20 @@ class LiderTest
 
     // ---- Places. Angles and heights are those of the cylinder around the viewer, px those of the display
 
-    public float WindowAngle(Window window) => lider.WindowAngle(Work(), window);
-    public float WindowY(Window window) => lider.WindowY(Work(), window);
-    public float BoardAngle() => lider.BoardAngle();
+    // Where the whole window and its content are in the viewport (a window of a plane screen)
+    public static PixelRect WholeOf(Window window) => window.ViewportRect ?? throw new Exception("the window is not in the viewport");
+    public static PixelRect ContentOf(Window window) => window.ContentRect ?? throw new Exception("the window shows no content");
+    // Where a window is on its screen, as it is now
+    public static Vec3 PositionOf(Window window) => window.Position ?? throw new Exception("the window is not placed");
+    public float WindowAngle(Window window) => lider.Stage.AngleOf(window);
+    public float WindowY(Window window) => lider.Stage.HeightOf(window);
+    public float BoardAngle() => lider.Stage.AngleOf(lider.InspectWindow);
+    // The point of the space at that angle and height of the cylinder around the viewer, which is unrolled outside XR
+    public Vec3 PointAt(float angle, float y) => lider.Stage.Eye.Around().At(angle, y, Space.R);
+    public bool Unrolled() => lider.Stage.Eye.Unrolled();
     // Px of a point of the space, and of a point of a screen
     public Vec2 ViewportPoint(Vec3 point) => lider.ViewportPoint(point);
-    public Vec2 SurfacePx(Screen screen, float x, float y) => lider.SurfacePx(screen, x, y);
+    public Vec2 SurfacePx(Screen screen, float x, float y) => lider.Stage.Eye.PxAt(screen, x, y);
     // Px of the upper end of the caret (X, Y) and its height (Z)
     public Vec3 CaretViewport() => lider.CaretViewport;
     // Px of the left end (X, Y) and the right end (Z, W) of the recorded frames, all 0 when they are not shown
@@ -127,8 +138,7 @@ class LiderTest
         var w = Work();
         if (mods != 0)
             w.SetMods(mods);
-        _ = w.UsKey(key, true);
-        _ = w.UsKey(key, false);
+        w.Type(key, Test.CodeOf(key, w.Editor.Mods.Shift), Test.CodeOf(key), name => w.Editor.Run(name));
         if (mods != 0)
             w.SetMods(0);
     }
@@ -166,13 +176,14 @@ class LiderTest
     public Osk Keyboard() => lider.Keyboard;
     // The command that waits for a new key
     public string? KeyFor() => lider.Search.KeyFor();
-    public string StrokeOf(string command) => Keymap.StrokeOf(command);
-    public string ShownStrokeOf(string command) => Keymap.ShownOf(command);
-    public string CommandsOf(string stroke) => Keymap.CommandsOf(stroke);
+    public Mods HeldMods() => Work().Editor.Mods;
+    public string StrokeOf(string command) => Work().Editor.Keymap.StrokeOf(command);
+    public string ShownStrokeOf(string command) => Work().Editor.Keymap.ShownOf(command);
+    public string CommandsOf(string stroke) => Work().Editor.Keymap.CommandsOf(stroke);
     // The lines of the key file
-    public string KeyFile() => Keymap.Lines().Select(line => $"{line}\n").Join("");
-    public void LoadKeyFile(string text) => Keymap.Load(text);
-    public void ResetKeys() => Keymap.Reset();
+    public string KeyFile() => Work().Editor.Keymap.Lines().Select(line => $"{line}\n").Join("");
+    public void LoadKeyFile(string text) => Work().Editor.Keymap.Load(text);
+    public void ResetKeys() => Work().Editor.Keymap.Reset();
 
     // ---- The inspector and the marks of instances
 
@@ -188,24 +199,26 @@ class LiderTest
     // ---- The game
 
     // The frames that the saved version of the game ran, 0 until it has started
-    public int GameFrames() => GameApp.Frames;
+    public int GameFrames() => lider.Game.Frames;
     // How often a new version came in
     public int Reloads() => lider.Reloads;
     // How far the paused game is behind its newest frame, -1 while it runs
-    public int FramesBack() => GameApp.Position();
-    public int KeptFrames() => GameApp.Count();
+    public int FramesBack() => lider.Game.Position();
+    public int KeptFrames() => lider.Game.Kept();
     public void KeepFrames(int frames) => lider.Record(frames);
     public void TogglePause() => lider.TogglePause();
     // How far the cool look of a paused game has come (0 to 1)
     public float Cold() => lider.Cold;
     // Where the game gets the pointer, and the px of its picture
-    public InputMap GameInput() => GameApp.Map;
+    public InputMap GameInput() => lider.Game.Saved.Map;
     public LoadProfile Costs() => lider.Costs;
 
+    // The game as lider holds it, for what a test hands it to itself (InspectTree, FieldValues, TraceLog)
+    public OpenGame OpenedGame() => lider.Game;
     // The values below path in the saved version, in the draft, and in the one that lider watches
-    public List<InspectNode> Values(string path) => GameApp.Inspect(path, 0, 100);
-    public List<InspectNode> DraftValues(string path) => DraftGame.Ref is { } app ? Sys.Inspect(app, path, 0, 100) : [];
-    public List<InspectNode> WatchedValues(string path) => Watched.Inspect(path, 0, 100);
+    public List<InspectNode> Values(string path) => lider.Game.Saved.Inspect(path, 0, 100);
+    public List<InspectNode> DraftValues(string path) => lider.Game.Draft is { } draft ? draft.Version.Inspect(path, 0, 100) : [];
+    public List<InspectNode> WatchedValues(string path) => lider.Game.Watched().Inspect(path, 0, 100);
 
     // The value name among values: its text ("" if there is none), and its number (-1 if there is none)
     public static string TextIn(List<InspectNode> values, string name) => values.FirstOrNull(node => node.Name == name) is { } value ? value.Text : "";
@@ -213,12 +226,13 @@ class LiderTest
     public int NumberOf(string path, string name) => NumberIn(Values(path), name);
 
     // The version with the unsaved text, beside the saved one
-    public bool DraftShown() => DraftGame.Shown();
-    public string DraftLabel() => DraftGame.Label();
+    public bool DraftShown() => lider.Game.Draft != null;
+    public string DraftLabel() => lider.Game.Draft is { } draft ? draft.Label() : "";
     // How often the draft took over the state of the saved version
-    public int DraftCopies() => DraftGame.Copies;
-    public AppStatus DraftStatus() => DraftGame.Status();
-    public bool WatchesDraft() => Watched.Version == GameVersion.Draft;
+    public int DraftCopies() => lider.Game.Draft is { } draft ? draft.Copies : 0;
+    public AppStatus DraftStatus() => (lider.Game.Draft ?? throw new Exception("there is no draft")).Version.Status();
+    public int DraftPictureW() => lider.Game.Draft is { } draft ? draft.Version.Map.W : 0;
+    public bool WatchesDraft() => lider.Game.Draft is { } draft && lider.Game.Watched() == draft.Version;
 
     public void SaveState(string name) => lider.SaveState(name);
     // What went wrong with a state or a value, "" if nothing did
@@ -245,10 +259,10 @@ class LiderTest
     }
     public List<Landing> Landings() => lider.Landings;
     public int ParticleCount() => lider.ParticleCount();
-    public string LastCue() => Cues.Last;
+    public string LastCue() => lider.Cues.Last;
     public void ForgetCue()
     {
-        Cues.Last = "";
+        lider.Cues.Last = "";
     }
-    public Dictionary<string, float> CuePeaks() => Cues.Peaks;
+    public Dictionary<string, float> CuePeaks() => lider.Cues.Peaks;
 }

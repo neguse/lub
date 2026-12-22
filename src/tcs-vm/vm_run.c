@@ -811,7 +811,10 @@ stop_outside(vm, B(int32_t), A(TcsList *)->count);
 
 void set_op(Code *code, Operation op) {
 #ifdef VM_THREADED
-  code->op = run(NULL, NULL, NULL, op);
+  // Operations that do the same can have one label. OWNER does nothing, and has
+  // to be told from the others that do nothing.
+  static const char owner;
+  code->op = op == OWNER_OPERATION ? &owner : run(NULL, NULL, NULL, op);
 #else
     code->op = (uint32_t)op;
 #endif

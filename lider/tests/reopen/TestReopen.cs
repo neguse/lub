@@ -43,12 +43,12 @@ class TestReopen : IGame
                 break;
             case 1:
                 // Typing shows a hint (F9). At density 1, the hint and the window share the glyph atlas, and a character appearing in the hint for the first time redraws the whole window, so it is shown first
-                lider.FocusFile().Type("x");
+                Ed.Put(lider.FocusFile(), "x");
                 waitUntil = frames + 3;
                 break;
             case 2:
                 lider.Panel(lider.FocusWindow()).RedrawnLines = Untouched;
-                lider.FocusFile().Type("x");
+                Ed.Put(lider.FocusFile(), "x");
                 waitUntil = frames + 3;
                 break;
             case 3:
@@ -58,10 +58,10 @@ class TestReopen : IGame
                 break;
             case 4:
                 // Declarations continue during the closing animation
-                if (lider.MotionOf(closed ?? throw new Exception("no closed")) != null)
+                var gone = closed ?? throw new Exception("no window was closed");
+                if (lider.MotionOf(gone) != null)
                     return;
-                var c = closed ?? throw new Exception("no closed");
-                lider.Panel(c).RedrawnLines = Untouched;
+                lider.Panel(gone).RedrawnLines = Untouched;
                 waitUntil = frames + SweepFrames;
                 break;
             case 5:

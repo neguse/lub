@@ -62,8 +62,7 @@ class Members
         var syntax = field.Syntax;
         if (syntax.Kind == FieldKind.Instance)
         {
-            var number = NumberOf(syntax.Name.Text);
-            field.Number = number;
+            var number = NumberOf(field);
             Add(syntax.Name, new FieldMember(number, field.Type, syntax.Access));
             Fields.Add(new InstanceField(syntax.Name.Text, number, field.Type, syntax.Access, syntax.Initial == null));
             if (syntax.Initial == null) Required.Add(syntax.Name.Text);
@@ -82,12 +81,14 @@ class Members
     }
 
     // A field keeps its number, and that of one that is gone is given to nobody else.
-    int NumberOf(string name)
+    int NumberOf(DeclaredField field)
     {
-        if (Type.FieldNumbers.GetOrNull(name) is { } known) return known;
-        var number = Type.FieldNumbers.Count;
-        Type.FieldNumbers[name] = number;
-        return number;
+        if (field.Number < 0)
+        {
+            field.Number = Type.FieldCount;
+            Type.FieldCount++;
+        }
+        return field.Number;
     }
 
     // ---- Methods. In the library several can have one name, when only the kinds of numbers differ

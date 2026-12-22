@@ -38,19 +38,19 @@ class TestFollow : IGame
         w.Tick(0);
 
         // Put the cursor on the character b of a line where only whitespace changes
-        Test.Check(doc.Find("b)"), "no 'b)'");
+        Test.Check(Ed.GoTo(doc, "b)"), "no 'b)'");
         var saved = doc.Saved;
         _ = Io.SaveText(path, Formatted);
         w.Tick(0);
-        doc.Sync();
+        _ = doc.Sync();
         Test.Check(doc.Text(2) == "    static int One(int a, int b)", $"line 3: {doc.Text(2)}");
         Test.Check(doc.Text(4) == "        return a + b;", $"line 5: {doc.Text(4)}");
-        Test.Check(!Ed.Dirty(doc.Id), "the formatted file is dirty");
+        Test.Check(!Ed.Dirty(doc.View), "the formatted file is dirty");
         Test.Check(doc.Saved > saved, "not treated as a save");
         Test.Check(doc.Text(2).ByteAt(doc.Col()) == 'b', $"the cursor moved to column {doc.Col()}");
 
         // Not copied into a window that is being edited
-        doc.Type("// typing\n");
+        Ed.Put(doc, "// typing\n");
         var typed = doc.Lines().Count;
         _ = Io.SaveText(path, "static class Target\n{\n}\n");
         w.Tick(0);

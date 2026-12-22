@@ -2,9 +2,9 @@
 # Packs the release archive for one OS and CPU pair (target).
 # Targets are linux-x64, linux-arm64, macos-arm64 (lub-<target>.tar.gz), windows-x64, windows-arm64 (lub-<target>.zip).
 # Inputs:
-#   <build-dir>   the lub build for this target. <build-dir>/tcs holds tcs (the output of scripts/build-tcs-native.sh)
+#   <build-dir>   the lub build for this target
 #   <common-dir>  OS-independent files: wasm/vm/ (the web player), dict/ (lider's kana-kanji dictionary, lider/scripts/build-dict.sh)
-# lub carries lider (lub edit) except its dictionary, which goes to lider/data/ of the kit, where lub edit looks for it (src/vm_player.c).
+# lub carries tcs and lider (lub edit), but not the dictionary of lider, which goes to lider/data/ of the kit, where lub edit looks for it (src/launch_edit.c).
 # Executables and the shared library of lub (liblub, used by .NET execution) load shared libraries from the same directory
 # (RUNPATH is $ORIGIN on Linux, rpath is @executable_path / @loader_path on macOS, and DLLs are placed next to them on Windows).
 #
@@ -32,7 +32,7 @@ esac
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 kit="$work/lub"
-mkdir -p "$kit/bin/wasm/vm" "$kit/bin/tcs/runtime" "$kit/bin/tcs/lib" "$kit/lider/data" "$kit/manual" \
+mkdir -p "$kit/bin/wasm/vm" "$kit/lider/data" "$kit/manual" \
   "$kit/third_party/slang" "$kit/third_party/jamo" "$kit/third_party/udev-gothic"
 
 cp "$build/lub$exe" "$kit/bin/"
@@ -95,11 +95,6 @@ esac
 cp "$common/wasm/vm/lub.js" "$common/wasm/vm/lub.wasm" "$kit/bin/wasm/vm/"
 # createXR for using WebXR on your own page (docs/manual/12-xr.md). Shipped as a pair with the player, from the same commit
 cp web/xr.mjs "$kit/bin/wasm/"
-# The tcs CLI, for tcs c (the tcs C mode; lub compiles with the tcs inside it).
-# tcs reads the files shipped with it (runtime/, lib/) from the dir of the executable. tcs c embeds the C in runtime/ (core, math, etc.) into the generated C
-cp "$build/tcs/tcs$exe" "$kit/bin/tcs/"
-cp -R "$build/tcs/runtime/." "$kit/bin/tcs/runtime/"
-cp -R "$build/tcs/lib/." "$kit/bin/tcs/lib/"
 
 # lider's kana-kanji conversion dictionary and its notices, which lub edit mounts as dict/
 cp "$common/dict/mozc.dict" "$common/dict/mozc-README.txt" "$common/dict/mozc-LICENSE.txt" "$kit/lider/data/"

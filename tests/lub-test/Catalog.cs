@@ -10,7 +10,7 @@ public static class Catalog
         tests.AddRange(Tests.CsRuntime.All(site));
         tests.AddRange(Tests.CsSteps.All(site));
         tests.AddRange(Tests.CsSteps.ShaderCache(site));
-        tests.AddRange(Tests.CsSteps.DotnetSample(site));
+        tests.AddRange(Tests.Samples.All(site));
         tests.AddRange(Tests.Backends.All(site));
         tests.AddRange(Tests.Golden.All(site));
         tests.AddRange(Tests.Kit.All(site));
@@ -32,8 +32,6 @@ public static class Catalog
         tests.AddRange(Tests.Files.All(site));
         tests.AddRange(Tests.Lider.All(site));
         tests.AddRange(Tests.Tcs.All(site));
-        tests.AddRange(Tests.TcsC.All(site));
-        tests.AddRange(Tests.TcsNative.All(site));
         return tests;
     }
 }

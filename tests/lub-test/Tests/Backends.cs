@@ -50,13 +50,11 @@ public static class Backends
         {
             yield return new Test("backend.app-args.dotnet", Labels, async run =>
             {
-                await Prepare.DotnetCsTests(run);
-                await AppArgs(run, Prepare.DotnetTests(run.Site), ["--entry", "TestArgs"], Prepare.NativeLib(run.Site));
+                await AppArgs(run, await Prepare.CsTestsOnDotnet(run), ["--entry", "TestArgs"], Prepare.NativeLib(run.Site));
             });
             yield return new Test("backend.args.dotnet", Labels, async run =>
             {
-                await Prepare.DotnetCsTests(run);
-                await BadArgs(run, Prepare.DotnetTests(run.Site), ["--entry", "TestBitMask", "--headless"], [("--entry", "CLASS"), .. HostValues],
+                await BadArgs(run, await Prepare.CsTestsOnDotnet(run), ["--entry", "TestBitMask", "--headless"], [("--entry", "CLASS"), .. HostValues],
                     Prepare.NativeLib(run.Site));
             });
         }
@@ -92,7 +90,7 @@ public static class Backends
             run.Check(bad.ExitCode == 1 && bad.Text.Contains("lub: --backend needs <backend>[:<device>]", StringComparison.Ordinal),
                 $"--backend --headless: expected exit code 1 and `lub: --backend needs <backend>[:<device>]`, got {bad.ExitCode}");
         });
-        // lub export draws nothing (OnExport runs in place of the first frame), so a --backend it would not use is refused rather than ignored
+        // lub export draws nothing (its one frame runs without a device), so a --backend it would not use is refused rather than ignored
         yield return new Test("backend.export", Labels, async run =>
         {
             await Prepare.Lub(run);
@@ -102,7 +100,7 @@ public static class Backends
             var snapshot = Path.Combine(run.Temp, "snapshot");
             foreach (var (bad, error) in new[]
             {
-                (new[] { "-o", snapshot, "--backend", site.Backend }, "lub: export draws nothing, so it takes no --backend"),
+                (new[] { "-o", snapshot, "--backend", site.Backend }, "lub: export draws nothing and runs one frame, so it takes no --control and no --backend"),
                 (new[] { "--backend", "-o", snapshot }, "lub: --backend needs <backend>[:<device>]"),
                 ([], "usage: lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>"),
             })

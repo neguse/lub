@@ -66,7 +66,7 @@ class TestNextError : IGame
 
     void At(string path, int line, string what)
     {
-        var place = lider.Work().Focus() is { } doc ? $"{doc.Path}:{doc.Line()}" : "nothing";
+        var place = lider.Work().Focus() is { } doc ? $"{doc.Path()}:{doc.Line()}" : "nothing";
         Test.Check(place == $"{path}:{line}", $"{what}: at {place}, want {path}:{line}");
     }
 }

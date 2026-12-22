@@ -147,7 +147,7 @@ public static class Web
                 if (!files.ContainsKey(key) && File.Exists(path)) files[key] = Convert.ToBase64String(File.ReadAllBytes(path));
             }
         }
-        files["/tests/cs/.lub/all.tcsb"] = Convert.ToBase64String(File.ReadAllBytes(Prepare.AllTcsb(site)));
+        files["/tests/cs/all.tcsb"] = Convert.ToBase64String(File.ReadAllBytes(Prepare.AllTcsb(site)));
         return files;
     }
 
@@ -194,7 +194,7 @@ public static class Web
             if (launch.Init != null) await page.AddInitScriptAsync(Script(site, launch.Init));
             await page.GotoAsync(site.WebUrl!.TrimEnd('/') + "/" + launch.PageUrl, new() { WaitUntil = WaitUntilState.Load });
             var entry = launch.Entry ?? name;
-            string[] argv = ["tests/cs/.lub/all.tcsb", "--entry", entry, .. common, .. launch.Args ?? [], .. launch.Words is { } words ? ["--", .. words] : Array.Empty<string>()];
+            string[] argv = ["tests/cs/all.tcsb", "--entry", entry, .. common, .. launch.Args ?? [], .. launch.Words is { } words ? ["--", .. words] : Array.Empty<string>()];
             var env = new Dictionary<string, string> { ["LUB_EXIT_FILE"] = ExitFile };
             // The module stays base64 (the page decodes .tcsb itself); the other files become bytes here
             await page.EvaluateAsync("""

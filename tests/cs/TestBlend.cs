@@ -89,7 +89,7 @@ class TestBlend : IGame
             Draw(sh, rt, c.Clear, c.Color, c.Blend);
             if (c.Done)
                 continue;
-            if (!requested) _ = Gfx.RequestRead(c.Rb, rt, 1);
+            if (!requested) Gfx.RequestRead(c.Rb, rt, 1);
             if (Gfx.TakeRead(c.Rb) is not { } read)
             {
                 allDone = false;

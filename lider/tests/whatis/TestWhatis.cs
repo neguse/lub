@@ -41,10 +41,9 @@ class TestWhatis : IGame
         }
         if (frames < nextAt)
             return;
-        var (w, h) = Gfx.Size();
-        // Middle of the game view (depending on the arrangement, the view covers only part of the screen)
-        var pictureOrNull = lider.Backdrop().Windows[0].ContentRect;
-        var at = pictureOrNull is { } picture ? new Vec2(picture.X + picture.W * 0.5f, picture.Y + picture.H * 0.5f) : new Vec2(w / 2, h / 2);
+        // The middle of the game view
+        var picture = LiderTest.ContentOf(lider.Backdrop().Windows[0]);
+        var at = new Vec2(picture.X + picture.W * 0.5f, picture.Y + picture.H * 0.5f);
         var what = lider.What().Join(" / ");
         if (stage == 0)
         {
@@ -58,7 +57,7 @@ class TestWhatis : IGame
             Test.Check(what.StartsWith("Game.Quad (game/Game.cs:"), $"what: {what}");
             Test.Check(what.Contains(" / ← Game.Frame (game/Game.cs:"), $"the caller is missing: {what}");
             // Top-left corner of the view (where there is no object)
-            lider.HoverAt(at.X - (pictureOrNull is { } p ? p.W : w) * 0.5f + 1, at.Y - (pictureOrNull is { } pictureNow ? pictureNow.H : h) * 0.5f + 1);
+            lider.HoverAt(picture.X + 1, picture.Y + 1);
             stage = 2;
             nextAt = frames + 10;
         }
@@ -71,7 +70,7 @@ class TestWhatis : IGame
         }
         else if (stage == 3 && lider.Work().Focus() is { } focus)
         {
-            Test.Check(focus.Path.EndsWith("game/Game.cs"), $"the click opened {focus.Path}");
+            Test.Check(focus.Path().EndsWith("game/Game.cs"), $"the click opened {focus.Path()}");
             Test.Pass();
         }
     }

@@ -303,7 +303,7 @@ class Search
     {
         var file = FileAt(path);
         List<string> lines = [];
-        if (w.Docs.GetOrNull(path) is { } doc)
+        if (w.DocAt(path) is { } doc)
         {
             if (file.Revision == doc.Revision)
                 return false;
@@ -345,12 +345,12 @@ class Search
         // Starting with ">" lists only commands
         if (Query.StartsWith(">"))
         {
-            RankCommands(Query.Slice(1).Trim(), scores);
+            RankCommands(w.Editor.Keymap, Query.Slice(1).Trim(), scores);
             Selected = Math.Min(Selected, Math.Max(0, Results.Count - 1));
             return;
         }
         foreach (var path in w.Files)
-            RankByQuery(new SearchItem { Text = w.Relative(path), Path = path, Dirty = w.Docs.GetOrNull(path) is { } doc && doc.Dirty() }, scores);
+            RankByQuery(new SearchItem { Text = w.Relative(path), Path = path, Dirty = w.DocAt(path) is { } doc && doc.Dirty() }, scores);
         foreach (var path in w.AssetFiles)
             RankByQuery(new SearchItem { Text = w.Relative(path), Path = path, Asset = true }, scores);
         if (Query.Trim() != "")
@@ -359,7 +359,7 @@ class Search
                     foreach (var item in file.Items)
                         RankByQuery(item, scores);
         if (Query.Trim() != "")
-            RankCommands(Query, scores);
+            RankCommands(w.Editor.Keymap, Query, scores);
         OfferCreate(w);
         Selected = Math.Min(Selected, Math.Max(0, Results.Count - 1));
     }
@@ -386,11 +386,11 @@ class Search
     }
 
     // Looks up commands by name. Shows what each does and its assigned keys on the right
-    void RankCommands(string query, List<int> scores)
+    void RankCommands(Keymap keys, string query, List<int> scores)
     {
         foreach (var command in Commands)
         {
-            var stroke = Keymap.ShownOf(command.Name);
+            var stroke = keys.ShownOf(command.Name);
             Rank(new SearchItem { Text = command.Name, Where = $"{command.Label}{(stroke != "" ? $"  [{stroke}]" : "")}", Command = command.Name }, scores, query);
         }
     }
@@ -402,8 +402,8 @@ class Search
 
     void Rank(SearchItem item, List<int> scores, string query)
     {
-        var score = EditorHost.FuzzyMatch(item.Text, query);
-        if (score == EditorHost.NoMatch)
+        var score = Fuzzy.Match(item.Text, query, false);
+        if (score == Fuzzy.NoMatch)
             return;
         var at = Results.Count;
         while (at > 0 && scores[at - 1] < score)
@@ -519,7 +519,7 @@ class Search
         w.ShownAsset = item.Asset ? item.Path : "";
         if (item.Create || item.Asset || item.Command != "")
             return;
-        var had = w.Docs.GetOrNull(item.Path) is { } open && w.WindowOf(open) != null;
+        var had = w.DocAt(item.Path) is { } open && w.WindowOf(open) != null;
         w.FocusOn(item.Path);
         if (w.Focus() is not { } doc)
             return;
@@ -529,9 +529,9 @@ class Search
         moved = doc;
         movedLine = doc.Line();
         movedCol = doc.Col();
-        movedFirst = EditorHost.FirstLine(doc.Id);
+        movedFirst = doc.View.FirstVisibleLine();
         doc.MoveTo(item.Line, 0);
-        EditorHost.ScrollToLine(doc.Id, Math.Max(1, item.Line + 1 - Workspace.ContextLines));
+        doc.View.ScrollToTop(Math.Max(1, item.Line + 1 - Workspace.ContextLines));
     }
 
     void Undo(Workspace w)
@@ -539,7 +539,7 @@ class Search
         if (moved is { } m)
         {
             m.MoveTo(movedLine, movedCol);
-            EditorHost.ScrollToLine(m.Id, Math.Max(1, movedFirst));
+            m.View.ScrollToTop(movedFirst);
             moved = null;
         }
         if (opened is { } openedNow)

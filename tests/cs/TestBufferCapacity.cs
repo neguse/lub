@@ -52,7 +52,7 @@ class TestBufferCapacity : IGame
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
 
-        if (!requested) _ = Gfx.RequestRead("buffer_capacity", rt, step + 1);
+        if (!requested) Gfx.RequestRead("buffer_capacity", rt, step + 1);
         var readOrNull = Gfx.TakeRead("buffer_capacity");
         requested = true;
         if (readOrNull is not { } read)

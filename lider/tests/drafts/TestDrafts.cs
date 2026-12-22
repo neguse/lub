@@ -36,7 +36,7 @@ class TestDrafts : IGame
         w.Drafts = drafts;
         drafts.Restore(w);
 
-        var doc = w.Docs[path];
+        var doc = w.Open(path);
         Test.Check(w.WindowOf(doc) != null, "no window for the restored file");
         Test.Check(doc.Text(2) == "    public static int One() { return 2; }", $"restored: {doc.Text(2)}");
         Test.Check(doc.Dirty(), "the restored file is not dirty");
@@ -54,7 +54,7 @@ class TestDrafts : IGame
 
         // Typing writes it on the next Tick
         var before = Io.Stat(draft).Size;
-        doc.Type("// typing\n");
+        Ed.Put(doc, "// typing\n");
         w.Tick(Drafts.WriteSeconds);
         Test.Check(Io.Stat(draft).Size > before, "the draft did not grow");
 
@@ -65,7 +65,7 @@ class TestDrafts : IGame
         w.FocusOn(path);
 
         // Saving deletes it. The file gets the draft's text
-        doc.Save();
+        Ed.SaveFile(doc);
         w.Tick(Drafts.WriteSeconds);
         Test.Check(!Test.Exists(draft), "saving kept the draft");
         Test.Check(!doc.Dirty(), "dirty after saving");
@@ -80,7 +80,7 @@ class TestDrafts : IGame
         // Deleting the file also deletes the draft
         var other = w.PathOf("Other.cs");
         w.FocusOn(other);
-        lider.FocusFile().Type("// typing\n");
+        Ed.Put(lider.FocusFile(), "// typing\n");
         w.Tick(Drafts.WriteSeconds);
         Test.Check(Test.Exists($"{dir}/Other.cs"), "no draft of the other file");
         drafts.Forget(w, other);

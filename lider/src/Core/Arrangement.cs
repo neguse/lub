@@ -162,8 +162,8 @@ class Arrangement
     // Key that identifies a window ("" for content the arrangement does not identify)
     public static string KeyOf(Workspace w, Window window) => window.Content switch
     {
-        Code code => $"code:{code.Tabs.Select(doc => w.Relative(doc.Path)).Join("|")}",
-        GameView view => view.Version == GameVersion.Saved ? "game:saved" : "game:draft",
+        Code code => $"code:{code.Tabs.Select(doc => w.Relative(doc.Path())).Join("|")}",
+        GameView view => view.Version is { } version ? $"game:{version.Name}" : "",
         Inspector => "inspector",
         Diff or Hints or Asset or Osk or Search => "",
     };

@@ -22,19 +22,19 @@ class TypeChecks
         Declared.Backlog.Read = [];
         foreach (var reading in readings)
             if (!reading.IsGone)
-                foreach (var mention in reading.Mentions) _ = WhyNot(mention.Type);
+                foreach (var mention in reading.Mentions ?? []) _ = WhyNot(mention.Type);
     }
 
     static bool IsStale(TypeCheck check) => check.Reading is not { } reading || reading.IsStale;
 
     public bool HasWrong() => wrong > 0;
 
-    // The types that can not be, each where it is written first. `said` gets them.
+    // The types that can not be, wherever they are written. `said` gets them.
     public void AddErrors(List<Reading> readings, List<Error> errors, HashSet<TypeId> said)
     {
         foreach (var reading in readings)
-            foreach (var mention in reading.Mentions)
-                if (WhyNot(mention.Type) is { } why && !said.Contains(mention.Type))
+            foreach (var mention in reading.Mentions ?? [])
+                if (WhyNot(mention.Type) is { } why)
                 {
                     said.Add(mention.Type);
                     errors.Add(new Error(reading.Placed(mention.At), why));
@@ -58,11 +58,14 @@ class TypeChecks
 
     void Read(TypeCheck check)
     {
+        Declared.Backlog.Drop(check.Reading);
         var reading = Declared.Backlog.Begin(check, 0);
         check.Reading = reading;
+        var before = check.Why;
         if (check.Why != null) wrong--;
         check.Why = Ask(new Contents { Table = Declared.Table, Facts = Declared.Facts, For = reading }, check.Type);
         if (check.Why != null) wrong++;
+        if (before != check.Why) Declared.HasOtherNames = true;
     }
 
     string? Ask(Contents contents, TypeId type)

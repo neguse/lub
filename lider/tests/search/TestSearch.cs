@@ -69,7 +69,7 @@ class TestSearch : IGame
 
         var count = lider.FocusWindow().Code().Tabs.Count;
         s.Move(w, 1);
-        Test.Check(lider.FocusWindow().Code().Tabs.Count == count + 1 && lider.FocusFile().Path.EndsWith("Beacon.cs") && lider.FocusFile().Line() == 3, "selecting did not preview the place");
+        Test.Check(lider.FocusWindow().Code().Tabs.Count == count + 1 && lider.FocusFile().Path().EndsWith("Beacon.cs") && lider.FocusFile().Line() == 3, "selecting did not preview the place");
         s.Cancel(w);
         Test.Check(!s.Shown && lider.FocusWindow().Code().Tabs.Count == count && lider.FocusFile() == first, "Escape did not go back");
 
@@ -92,17 +92,17 @@ class TestSearch : IGame
         // Not reloaded right after typing, but reloaded when search is opened
         var lastType = first;
         lastType.MoveTo(0, 0);
-        lastType.Type("class Fresh { int Typed; }\n");
+        Ed.Put(lastType, "class Fresh { int Typed; }\n");
         s.Refresh(w);
         Test.Check(s.Find("Fresh.Typed") == null, "a keystroke rescanned at once");
         s.Open(w);
         Test.Check(s.Find("Fresh.Typed") != null, "opening the search did not rescan");
         s.Cancel(w);
-        lastType.Type("");
-        Ed.SetCursor(lastType.Id, 1, 1);
+        Ed.Put(lastType, "");
+        Ed.SetCursor(lastType.View, 1, 1);
         for (var i = 0; i < 27; i++)
             Ed.Press(Key.Delete);
-        lastType.Sync();
+        _ = lastType.Sync();
         s.Open(w);
         s.Cancel(w);
 
@@ -115,7 +115,7 @@ class TestSearch : IGame
         s.Open(w);
         TypeIn(w, "bcn");
         s.Commit(w);
-        Test.Check(lider.FocusWindow().Code().Tabs.Count == count + 1 && lider.FocusFile().Path.EndsWith("Beacon.cs"), "Return did not open the file");
+        Test.Check(lider.FocusWindow().Code().Tabs.Count == count + 1 && lider.FocusFile().Path().EndsWith("Beacon.cs"), "Return did not open the file");
         // Ctrl+- goes back to the place before confirming (the tab stays open)
         w.Back();
         Test.Check(lider.FocusFile() == first && lider.FocusFile().Line() == 3, "going back did not return to the place before Return");
@@ -141,9 +141,9 @@ class TestSearch : IGame
         lider.FocusFile().MoveTo(0, 0);
         var before = lider.FocusFile();
         s.GoTo(w, "Beacon.Blink");
-        Test.Check(lider.FocusFile().Path.EndsWith("Beacon.cs") && lider.FocusFile().Line() == 3, "GoTo did not jump to the declaration");
+        Test.Check(lider.FocusFile().Path().EndsWith("Beacon.cs") && lider.FocusFile().Line() == 3, "GoTo did not jump to the declaration");
         s.GoTo(w, "Nothing");
-        Test.Check(lider.FocusFile().Path.EndsWith("Beacon.cs") && lider.FocusFile().Line() == 3, "GoTo moved for a missing name");
+        Test.Check(lider.FocusFile().Path().EndsWith("Beacon.cs") && lider.FocusFile().Line() == 3, "GoTo moved for a missing name");
         w.Back();
         Test.Check(lider.FocusFile() == before && before.Line() == 0, "going back after GoTo did not return");
         // Pressing on the search board only closes it, and the cursor of the window below does not move

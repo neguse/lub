@@ -16,6 +16,7 @@ class Game : IGame
     const string Yellow = "new Color(1, 1, ";
 
     int frame = 0;
+    int looks = 0;
     bool failed = false;
     string text = "";
 
@@ -52,6 +53,8 @@ class Game : IGame
         if (Gfx.TakeRead("edited") is { } ofEdited) Look(ofEdited, false);
         Follow(App.Status(saved), App.Status(edited));
         if (frame != 45) return;
+        // A picture asked for in frame N comes in frame N+2, so the last two of both apps are still on their way
+        if (looks != 2 * 43) Fail($"{looks} pictures came");
         if (!failed) Console.WriteLine("PASS");
         App.Quit(failed ? 1 : 0);
     }
@@ -60,11 +63,12 @@ class Game : IGame
     {
         var target = Gfx.UseTextureEmpty(key, 4, 4, GfxPixelFormat.Rgba8, new TextureOptions { Target = true, Filter = GfxFilter.Nearest });
         if (!App.Step(app, target, dt, new StepInput { }) && frame != 0) Fail($"{key} did not step");
-        if (!Gfx.RequestRead(key, target, frame)) Fail("too many reads wait");
+        Gfx.RequestRead(key, target, frame);
     }
 
     void Look(TextureRead read, bool isSaved)
     {
+        looks += 1;
         var seen = new Seen(read.Pixels.At(0), read.Pixels.At(1), read.Pixels.At(2));
         var at = read.Id;
         var want = isSaved

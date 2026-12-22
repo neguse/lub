@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Bind;
+using Common;
 using Il;
 using Layers;
 using Microsoft.CodeAnalysis;
@@ -16,15 +17,14 @@ sealed class Semantics
 {
     readonly CSharpCompilation program;
     readonly TypeTable table;
-    readonly ILookup<int, Written> pieces; // by the number of the file. Every piece stands in one file
+    readonly ILookup<int, Piece> pieces; // by the number of the file. Every piece stands in one file
 
-    public Semantics(TinySystem.List<Parsed> parsed, CSharpCompilation program)
+    // `known` comes from a Binder that IsTold.
+    public Semantics(Steps known, CSharpCompilation program)
     {
         this.program = program;
-        var binder = new Binder { IsTold = true };
-        _ = binder.Bind(parsed);
-        table = binder.Kept!.Table;
-        pieces = binder.Kept.Written().ToLookup(piece => piece.Home.File);
+        table = known.Table;
+        pieces = known.Pieces().Where(piece => piece.Written is not null).ToLookup(piece => piece.Written!.Home.File);
     }
 
     public IReadOnlyList<string> Differences(int file, string text, SyntaxTree tree)
@@ -41,18 +41,24 @@ sealed class Semantics
         readonly Dictionary<Span, List<string>> calls = [];
         readonly List<string> differences = [];
 
-        public void Add(Written piece)
+        public void Add(Piece piece)
         {
-            foreach (var reading in piece.Findings ?? [])
+            // It may have been read when it stood somewhere else in the file.
+            Span SpanOf(Place then)
             {
-                var at = new Span(reading.At.Start, reading.At.End);
-                if (reading.IsPlaced) placed.TryAdd(at, NameOf(reading.Type));
-                else own[at] = (NameOf(reading.Type), reading.Constant);
+                var now = piece.Reading!.Placed(then);
+                return new Span(now.Start, now.End);
             }
-            foreach (var use in piece.Uses)
+            foreach (var finding in piece.Written!.Findings ?? [])
+            {
+                var at = SpanOf(finding.At);
+                if (finding.IsPlaced) placed.TryAdd(at, NameOf(finding.Type));
+                else own[at] = (NameOf(finding.Type), finding.Constant);
+            }
+            foreach (var use in piece.Written.Uses)
             {
                 if (use.Target is not Method method) continue;
-                var at = new Span(use.At.Start, use.At.End);
+                var at = SpanOf(use.At);
                 if (!calls.TryGetValue(at, out var known)) calls[at] = known = [];
                 known.Add(NameOf(method, [.. use.Arguments]));
             }

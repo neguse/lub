@@ -31,10 +31,9 @@ err() {
 
 # Ban ** (bold) emphasis. "**/" and "/**" glob
 # patterns inside code spans are not emphasis and are ignored.
-current_docs=(README.md AGENTS.md src/tcs/README.md web/README.md lider/README.md
-  docs/*.md docs/manual/*.md)
+current_docs=(README.md AGENTS.md web/README.md lider/README.md
+  docs/*.md docs/manual/*.md docs/tcs/*.md)
 for f in "${current_docs[@]}"; do
-  [[ -f "$f" ]] || continue
   line="$(sed 's|\*\*/||g; s|/\*\*||g' "$f" | grep -n '\*\*' | head -1 || true)"
   if [[ -n "$line" ]]; then
     err "$f uses ** emphasis (line ${line%%:*}); current-state docs ban bold"
@@ -47,10 +46,6 @@ done
 # the "#anchor" part of a target is not checked. As in CommonMark, text
 # in parentheses is a link only when the target is followed by nothing or by
 # a quoted title, so "[0, 1](WebGPU / D3D)" is not a link.
-link_docs=()
-for f in "${current_docs[@]}"; do
-  [[ -f "$f" ]] && link_docs+=("$f")
-done
 while IFS=$'\t' read -r f ln target; do
   path="${target%%#*}"
   if [[ "$path" == /* ]]; then
@@ -86,14 +81,14 @@ done < <(awk -v q="'" '
       if (t == "" || t ~ /^#/ || t ~ /^[A-Za-z][A-Za-z0-9+.-]*:/) continue
       print FILENAME "\t" FNR "\t" t
     }
-  }' "${link_docs[@]}")
+  }' "${current_docs[@]}")
 
 # Paths to docs/ written in any tracked file (backticks, plain text, code
 # comments) must exist. A path is looked up from the file's directory up to
 # the repo root, so a path that web/README.md writes relative to web/
 # (web/docs/main.ts) passes.
 # Paths into other directories are not checked: docs mention example paths
-# and install-relative paths (bin/tcs/ of the release kit).
+# and paths of the release kit.
 path_exists_from() {
   local dir="$1" path="$2"
   while :; do

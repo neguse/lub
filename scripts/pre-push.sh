@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
-# Full local gate (manual). Runs the Linux and web parts of PR CI: the fast
-# commit gate, the Release build and the tests of lub (tests/lub-test: smokes,
-# C# runtime tests, goldens, C# samples, dev tools, lider), then WASM build,
-# web build, and headless web verification.
-# CI runs the same thing on every PR, so this is usually not needed.
-# An escape hatch for when you want to check everything locally without waiting for CI, or when CI is not available.
+# Full local gate (manual): what CI runs for Linux and the web, except the release kit and the comparison of speed.
+# CI runs it on every PR. This is for when you do not want to wait for CI, or when CI is not available.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -16,12 +12,14 @@ case "${1:-}" in
 Usage: scripts/pre-push.sh
 
 Runs the full local gate:
-  the fast commit gate (scripts/pre-commit.sh), the Release build and the
-  tests of lub (tests/lub-test, all but the tests of tcs itself), WASM
-  build, web build, and headless web verification.
+  the fast commit gate (scripts/pre-commit.sh), the Release build, all tests
+  (tests/lub-test), and then the WASM build, the site, and the tests of both
+  in a headless browser.
+Needs emsdk in ~/emsdk, and the .NET workload
+wasm-tools.
 
-npm ci is skipped when web/package.json + web/package-lock.json are
-unchanged since the last successful install (stamp in web/node_modules).
+npm ci and the formatter of the site are skipped when what they are made of
+is unchanged since the last time.
 EOF
     exit 0
     ;;
@@ -78,21 +76,18 @@ wait_for_url() {
 
 run bash scripts/pre-commit.sh
 run_timed bash scripts/build-release.sh
-run_timed dotnet run --project tests/lub-test -- --skip-label tcs
+run_timed dotnet run --project tests/lub-test --
 
-if [[ -f "$HOME/emsdk/emsdk_env.sh" ]]; then
-  echo
-  echo "==> source ~/emsdk/emsdk_env.sh && emcmake cmake -S . -B build/wasm && cmake --build build/wasm -j"
-  # shellcheck disable=SC1091
-  source "$HOME/emsdk/emsdk_env.sh"
-  run_timed emcmake cmake -S . -B build/wasm
-  run_timed cmake --build build/wasm -j
-  # The editor of the site entry (lub with lider; needs rustup's wasm32-unknown-emscripten)
-  run_timed cmake --build build/wasm --target lub_edit
-else
-  echo "missing $HOME/emsdk/emsdk_env.sh; install/source emsdk before pushing" >&2
+if [[ ! -f "$HOME/emsdk/emsdk_env.sh" ]]; then
+  echo "missing $HOME/emsdk/emsdk_env.sh: install emsdk there" >&2
   exit 1
 fi
+# shellcheck disable=SC1091
+run source "$HOME/emsdk/emsdk_env.sh"
+run_timed emcmake cmake --preset wasm-release
+run_timed cmake --build build/wasm -j
+run_timed cmake --build build/wasm --target lub_edit
+run_timed bash scripts/web-tcs-host-build.sh
 
 # npm ci wipes node_modules; only pay that when the manifests changed
 # since the last successful install. fetch-slang is idempotent and cheap,
@@ -108,20 +103,28 @@ else
   printf '%s\n' "$npm_hash" >"$npm_stamp"
 fi
 
+format_stamp="web/format-assets/dotnet.js"
+if [[ -f "$format_stamp" && -z "$(find src/tcs-format global.json web/scripts/gen-format.mjs \( -name bin -o -name obj \) -prune -o -type f -newer "$format_stamp" -print -quit)" ]]; then
+  echo
+  echo "==> gen-format skipped (src/tcs-format unchanged)"
+else
+  run_timed npm --prefix web run gen-format
+fi
+
 run npm --prefix web run build
 
-dev_port="${LUB_PREPUSH_PORT:-5173}"
-dev_url="http://127.0.0.1:${dev_port}/"
-dev_log="${TMPDIR:-/tmp}/lub-pre-push-vite.log"
-rm -f "$dev_log"
+port="${LUB_PREPUSH_PORT:-4173}"
+url="http://127.0.0.1:${port}/"
+log="${TMPDIR:-/tmp}/lub-pre-push-vite.log"
+rm -f "$log"
 echo
-echo "==> npm --prefix web run dev -- --host 127.0.0.1 --port $dev_port --strictPort"
-npm --prefix web run dev -- --host 127.0.0.1 --port "$dev_port" --strictPort >"$dev_log" 2>&1 &
+echo "==> npm --prefix web run preview -- --host 127.0.0.1 --port $port --strictPort"
+npm --prefix web run preview -- --host 127.0.0.1 --port "$port" --strictPort >"$log" 2>&1 &
 cleanup_pids+=("$!")
-wait_for_url "$dev_url" 45 || {
-  echo "vite dev log:" >&2
-  tail -80 "$dev_log" >&2 || true
+wait_for_url "$url" 45 || {
+  echo "the log of vite:" >&2
+  tail -80 "$log" >&2 || true
   exit 1
 }
 
-run dotnet run -p:Web=true --project tests/lub-test -- --label web --label web-site --web-url "$dev_url"
+run_timed dotnet run -p:Web=true --project tests/lub-test -- --label web --label web-site --label web-export --label web-tcs --web-url "$url"

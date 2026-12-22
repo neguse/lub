@@ -160,8 +160,16 @@ LubStatus lub_audio_decode(LubContext *ctx, const LubByteSource *file,
   return LUB_OK;
 }
 
+static bool snd_check(App *app, AudioState *st, LubSoundRef sound,
+                      const char *fn) {
+  if (audio_snd_alive(st, sound.id))
+    return true;
+  lub_api_fail(app, "%s: sound %d is not declared", fn, (int)sound.id);
+  return false;
+}
+
 LubStatus lub_audio_play(LubContext *ctx, LubSoundRef sound, float volume,
-                         float pitch, float pan, bool *out) {
+                         float pitch, float pan) {
   App *app = lub_api_app(ctx);
   if (app->digest.enabled) {
     digest_tag(app, "audio_play");
@@ -169,20 +177,43 @@ LubStatus lub_audio_play(LubContext *ctx, LubSoundRef sound, float volume,
   }
   // Do not play while the same frame is being recreated from recorded input
   AudioState *st = app->replaying ? NULL : audio_lazy(app);
-  *out = st && audio_play(st, sound.id, volume, pitch, pan);
+  if (!st)
+    return LUB_OK;
+  if (!snd_check(app, st, sound, "audio_play"))
+    return LUB_ERROR;
+  audio_play(st, sound.id, volume, pitch, pan);
   return LUB_OK;
 }
 
+static bool voice_key(App *app, LubStr key, char out[AUDIO_KEY_MAX],
+                      const char *fn) {
+  if (key.len > 0 && lub_str_copy(key, out, AUDIO_KEY_MAX))
+    return true;
+  lub_api_fail(app, "%s: key must be 1 to %d bytes", fn, AUDIO_KEY_MAX - 1);
+  return false;
+}
+
 LubStatus lub_audio_voice(LubContext *ctx, LubStr key, LubSoundRef sound,
-                          float volume, float pitch, float pan, bool loop,
-                          bool *out) {
+                          float volume, float pitch, float pan, bool loop) {
   App *app = lub_api_app(ctx);
   char kbuf[AUDIO_KEY_MAX];
-  if (key.len <= 0 || !lub_str_copy(key, kbuf, sizeof(kbuf)))
-    return lub_api_fail(app, "audio_voice: key must be 1 to %d bytes",
-                        AUDIO_KEY_MAX - 1);
+  if (!voice_key(app, key, kbuf, "audio_voice"))
+    return LUB_ERROR;
   AudioState *st = app->replaying ? NULL : audio_lazy(app);
-  *out = st && audio_voice(st, kbuf, sound.id, loop, volume, pitch, pan);
+  if (!st)
+    return LUB_OK;
+  if (!snd_check(app, st, sound, "audio_voice"))
+    return LUB_ERROR;
+  audio_voice(st, kbuf, sound.id, loop, volume, pitch, pan);
+  return LUB_OK;
+}
+
+LubStatus lub_audio_voice_playing(LubContext *ctx, LubStr key, bool *out) {
+  App *app = lub_api_app(ctx);
+  char kbuf[AUDIO_KEY_MAX];
+  if (!voice_key(app, key, kbuf, "audio_voice_playing"))
+    return LUB_ERROR;
+  *out = app->audio && audio_voice_playing(app->audio, kbuf);
   return LUB_OK;
 }
 

@@ -1,5 +1,5 @@
 // The lider entry point.
-// lub edit runs it (lub edit Game.csproj); it opens and runs the game (Options.Game) in a separate VM (GameApp). It shows the game image on screen and draws the code space on top of it.
+// lub edit runs it (lub edit Game.csproj); it opens and runs the game (Options.Game) in a separate VM (OpenGame). It shows the game image on screen and draws the code space on top of it.
 // Arrangements (which windows go on which screen, by which rule) can be recorded and restored by name (Arrangement).
 // Two are built in: the game image on the left with the code panels on the right, and the code panels overlaid on the game image; at startup the side-by-side one is used. Alt+L switches to the next arrangement.
 // The keyboard goes to the focused window, and the mouse goes to the window it points at.
@@ -12,7 +12,7 @@
 // While Alt is held, screen outlines and name tags are shown. A movable screen is moved along its surface by right-dragging its tag, and nearer or farther with the wheel while dragging (the command screen:anchor switches between fixing it to the view and placing it in the world).
 // Alt + arrow moves to the adjacent window, Alt + Shift + arrow reorders, and Alt + number moves to the panel with that number. In non-XR the view slides until the focused panel is visible.
 // lider reads its font in data/ of its project, and the rest through its mounts: work/ (the game's directory, or the directory lider was started in),
-// liderdata/ the user's data directory of lider (key bindings, kana-kanji learning data), and dict/ the kana-kanji dictionary (lub edit, src/vm_player.c).
+// liderdata/ the user's data directory of lider (key bindings, kana-kanji learning data), and dict/ the kana-kanji dictionary (lub edit).
 // What it is told at start (the game, the file to open, ...) are its arguments (Options).
 // Time: F5 pauses / resumes the game; while paused, F6 steps back 1 frame and F7 steps forward 1 frame. Shift+F5 recreates the game from the start.
 // Ctrl+E jumps through the compile error lines in order.
@@ -25,13 +25,13 @@ using LiderEditor;
 
 class Lider : IGame
 {
-    public Workspace? Work = null;
+    public Stage Stage = new Stage { };
+    public OpenGame Game = new OpenGame { };
     // Number of times the game took in saved source
     public int Reloads = 0;
     MonoText? text = null;
     // Glyphs for the panel body text (density → glyphs). Same column width and line height as text
     Dictionary<int, MonoText> panelTexts = [];
-    XrAnchor anchor = new XrAnchor { };
     // Horizontal position of the non-XR view (x on the plane). The target, and the focused panel at the time the target was set
     Spring viewX = new Spring { Value = 0 };
     float viewTarget = 0;
@@ -50,20 +50,8 @@ class Lider : IGame
     float followedScale = 0;
     float followedBoard = 0;
     float followedOld = 0;
-    // Vertical field of view (degrees) outside VR.
-    // Narrowing it with the wheel zooms in for reading
-    float fov = Space.FlatFov;
-    Mat4 lastVp = Mat4.Zero;
-    // Whether lastVp has been set (whether lider's elements have been drawn at least once)
-    bool cameraSet = false;
-    int viewportW = 1;
-    int viewportH = 1;
-    Dictionary<int, PanelView> panels = [];
-    // Head direction in VR, and the left eye passed to Gfx.Pick
-    Ray gaze = new Ray(new Vec3(0, 0, 0), new Vec3(0, 0, 1));
-    XrView? lastEye = null;
+    Dictionary<Document, PanelView> panels = [];
     // Controllers: point with the right hand's aim, click with trigger, grab with grip (spread with both hands), scroll with the right stick, and step frames with the left stick while paused
-    Grab grab = new Grab { };
     // Per hand (left 0, right 1): whether the trigger is pulled, the surface it points at, and the position on that surface
     List<bool> triggerDown = Lists.Repeat(false, 2);
     List<Screen?> aimScreen = [null, null];
@@ -76,9 +64,9 @@ class Lider : IGame
     bool leftGrip = false;
     float stepWait = 0;
     CylinderPoint? pointer = null;
-    // Interaction feedback: panel visual motion, particles, and the light that flows when focus moves
-    Dictionary<Window, WindowMotion> motions = [];
+    // Interaction feedback: particles, and the light that flows when focus moves
     Particles particles = new Particles { };
+    public Cues Cues = new Cues { };
     List<Ring> rings = [];
     // Strength of sound and effects (command juice:cycle: 2 everything, 1 no sound, 0 also tones down effects)
     public int Juice = 2;
@@ -94,9 +82,6 @@ class Lider : IGame
     float cometTo = 0;
     float cometY = 0;
     float comet = 1;
-    // Panel whose order or size was changed with Alt, and seconds to keep it lifted
-    Window? keyMoved = null;
-    float keyLift = 0;
     // Coldness of the space while paused (0 to 1), and the position of the dot on the bar of recorded frames
     public float Cold = 0;
     Spring timeline = new Spring { Value = 0, Stiffness = 900, Damping = 60 };
@@ -122,13 +107,8 @@ class Lider : IGame
     public InspectView InspectBoard = new InspectView { };
     // The contents of the windows below are objects held here, so Init puts them in
     public Window InspectWindow = new Window { Content = new GameView { } };
-    bool TreeVisible() => InspectBoard.Shown && !ZenShown() && InspectWindow.Position != null;
-    // Widens panels to the screen width, hides the left board, and dims the game. Not applied while focus is on the game (so the game can be played)
-    public bool Zen = false;
-    bool ZenShown() => Zen && Work is { } work && !work.OnGame();
-    // Screens placed in space (the game image at the back, and the cylinder of code panels).
-    // Flat screens fixed to the view are drawn first by ScreenView, and the code panels and boards are drawn in front of them by DrawScene
-    public List<Screen> Screens = [];
+    // How the running version is shown while the text differs from it: on a board at the side, or inside the text (command code:diff-side)
+    public bool DiffBeside = true;
     // On-screen keyboard (toggled with the command keyboard:toggle and the left hand's Y). Its content is the Osk window, first shown on the screen low in front (desk)
     public Osk Keyboard = new Osk { };
     OskView oskView = new OskView { };
@@ -159,7 +139,7 @@ class Lider : IGame
     // Radius of the boards shown in front (the running-version board, the band when an area is set)
     const float InspectR = Space.R - 0.12f;
     // Non-XR opens panels large, so the inspector text is made about the same size
-    static float InspectScale() => Space.Flat ? 1.4f : 1;
+    float InspectScale() => Stage.Eye.Unrolled() ? 1.4f : 1;
     // Hints for the operations that currently apply to the pointed-at thing
     HintCard hintCard = new HintCard { };
     // Hint window and the screen it goes on (a flat screen fixed to the view; stacked in the bottom right corner)
@@ -195,7 +175,8 @@ class Lider : IGame
             App.Config(new ConfigOptions { Width = Options.Width, Height = Options.Height });
         PixelRatio = Options.PixelRatio;
         Costs.Enabled = Options.Profile;
-        GameApp.Open(Options.Game != "" ? Paths.Normalize(Options.Game) : "");
+        Game.Project = Options.Game != "" ? Paths.Normalize(Options.Game) : "";
+        gameWindow.Content = new GameView { Version = Game.Saved };
         InspectWindow.Content = new Inspector { View = InspectBoard };
         KeyboardWindow.Content = Keyboard;
         HintWindow.Content = new Hints { Card = hintCard };
@@ -208,18 +189,19 @@ class Lider : IGame
             SetArea(Options.AreaX, Options.AreaY, Options.AreaW, Options.AreaH);
         // Show the difference between the text and the running version inside the panel (inline) from the start (can be switched with the command code:diff-side)
         if (Options.InlineDiff)
-            PanelView.SideBySide = false;
+            DiffBeside = false;
         // Record from startup, even when lider is not shown, so it can go back to frames before pausing.
         // While recording, the whole game state (statics and the objects reachable from them) is copied before each game step, so every frame is heavier by that much.
         // --rewind 0 disables recording
         Record(Options.Rewind);
-        var work = Workspace.Make(Options.Root != "" ? Paths.Normalize(Options.Root) : GameApp.Dir());
-        Work = work;
-        // The editor's project is the code lider shows: lider does not see the working directory
-        Paths.SetProjectDir(work.Root);
-        Screens = [backdrop, work.CodeScreen, palette, hud, desk];
-        // Keep only one list of screens
-        work.Screens = Screens;
+        var work = Stage.Work;
+        work.OpenFolder(Options.Root != "" ? Paths.Normalize(Options.Root) : Game.Dir());
+        // The columns and lines of the editor are those of the characters that lider draws
+        var glyphs = MonoText.Make("lider_mono", Ttf, 15);
+        text = glyphs;
+        work.Editor.Metrics.CellW = glyphs.CellW;
+        work.Editor.Metrics.LineH = glyphs.LineH;
+        work.Screens = [backdrop, work.CodeScreen, palette, hud, desk];
         // At startup show only the game and put focus on the game (with --active, show everything from the start and put focus on Code)
         SetHidden(true);
         if (Options.Active)
@@ -244,12 +226,12 @@ class Lider : IGame
         foreach (var name in w.InitChanged)
         {
             var declared = Search.Find(name);
-            if (declared is { } item ? item.Path != window.Code().Doc().Path : window != w.FocusWindow)
+            if (declared is { } item ? item.Path != window.Code().Doc().Path() : window != w.FocusWindow)
                 continue;
             notices.Add($"{(declared is { } at ? $"{at.Line + 1}: " : "")}{name} の初期値は動いている物に入りません (Shift+F5 で作り直すと入る)");
         }
-        if (DraftGame.Notice != "" && window == w.FocusWindow)
-            notices.Add(DraftGame.Notice);
+        if (Game.Draft is { } draft && draft.Notice != "" && window == w.FocusWindow)
+            notices.Add(draft.Notice);
         if (StateNotice != "" && window == w.FocusWindow)
             notices.Add(StateNotice);
         return notices;
@@ -258,14 +240,13 @@ class Lider : IGame
     // Sets the number of frames to record (--rewind; 0 disables recording)
     public void Record(int frames)
     {
-        GameApp.Keep(frames);
+        Game.Keep(frames);
     }
 
     // Moves focus to the game image window (the keyboard reaches the game)
     public void FocusGame()
     {
-        if (Work is not { } work)
-            return;
+        var work = Stage.Work;
         work.FocusTo(gameWindow);
         if (Search.Shown)
             Search.Cancel(work);
@@ -274,44 +255,19 @@ class Lider : IGame
     // Moves focus to the Code window (hidden screens are shown)
     public void FocusCode()
     {
-        if (Work is not { } work)
-            return;
+        var work = Stage.Work;
         SetHidden(false);
         work.FocusCode();
     }
 
-    // Whether only the game image is shown
-    public bool Hidden() => Work != null && hidden;
-    bool hidden = false;
-
     // Shows only the game image / restores. When switching to the game image only, moves focus to the game
     public void SetHidden(bool on)
     {
-        if (Work == null)
-            return;
-        hidden = on;
-        PutAway();
-        if (hidden)
+        Stage.Hidden = on;
+        Stage.PutAway();
+        if (on)
             FocusGame();
     }
-
-    // While hidden, show only the game image: screens without the game image are not shown, and on screens with the game image, other windows are put away.
-    // Decided again every frame so it also applies to windows added while hidden
-    void PutAway()
-    {
-        foreach (var screen in Screens)
-        {
-            var game = HasGame(screen);
-            screen.Shown = !hidden || game;
-            foreach (var window in screen.Windows)
-                window.Away = hidden && game && window.Content is not GameView;
-        }
-    }
-
-    static bool HasGame(Screen screen) => screen.Windows.Any(window => window.Content is GameView);
-
-    // Whether lider's drawing (windows other than the game image, search, hints) is shown
-    bool LiderShown() => !hidden;
 
     // Whether a mouse button was pressed on the game image and not released yet (until release, mouse input goes to the game)
     bool gameHeld = false;
@@ -320,22 +276,22 @@ class Lider : IGame
     // While the game runs, it goes to the game unless it points at a lider element. While paused, lider takes it over the game image too (to inspect the code that drew it)
     bool MouseForGame(Workspace w, float x, float y)
     {
-        if (!LiderShown())
+        if (Stage.Hidden)
             return true;
-        if (lastEye != null)
+        if (Stage.Eye.InXr)
             return w.OnGame();
         if (gameHeld)
             return true;
-        if (Paused() || pressed != null || sizing != null || grab.Holding() || HeldScreen != null)
+        if (Paused() || pressed != null || sizing != null || Stage.Grab.Holding() || HeldScreen != null)
             return false;
-        return !OverLider(w, PointerRay(x, y));
+        return !OverLider(w, Stage.Eye.RayAt(x, y));
     }
 
     // Whether the ray points at a lider element (a window, its title and edges, the search board)
     bool OverLider(Workspace w, Ray ray)
     {
-        return Search.Shown || OskUv(w, ray) != null || TagAt(ray) != null || OnSpaceTag(ray) || InspectAt(ray) != null || TitleAt(w, ray) != null || WindowAt(w, ray) != null
-            || (!Zen && EdgeWindow(w, ray) != null);
+        return Search.Shown || OskUv(w, ray) != null || TagAt(ray) != null || OnSpaceTag(ray) || InspectAt(ray) != null || TitleAt(w, ray) != null || Stage.CodeAt(ray) != null
+            || (!Stage.Zen && EdgeWindow(w, ray) != null);
     }
 
     // Takes one input event. The keyboard goes to the focused window, the mouse to the pointed window, and everything else to the game
@@ -355,8 +311,7 @@ class Lider : IGame
 
     public void KeyDown(KeyDownEvent key)
     {
-        if (Work is not { } w)
-            return;
+        var w = Stage.Work;
         w.SetMods(key.Mods);
         var repeated = w.Repeated(key.Key, true);
         if (w.OnGame())
@@ -374,29 +329,25 @@ class Lider : IGame
             return;
         }
         // Keys become commands through the table (Keymap). Keys that do not become commands go into the focused Code
-        _ = w.Type(key.Key, true, key.Typed, key.Plain, name => RunByKey(name, repeated));
+        w.Type(key.Key, key.Typed, key.Plain, name => RunByKey(name, repeated));
     }
 
     public void KeyUp(KeyUpEvent key)
     {
-        if (Work is not { } w)
-            return;
+        var w = Stage.Work;
         w.SetMods(key.Mods);
         _ = w.Repeated(key.Key, false);
-        if (!w.OnGame())
-            _ = w.Type(key.Key, false, key.Typed, key.Plain, name => RunByKey(name, false));
-        else if (!LeavesGame(key.Key, key.Plain))
+        if (w.OnGame() && !LeavesGame(key.Key, key.Plain))
             SendGame(key);
     }
 
-    // Whether the key moves focus between the game and Code. Before the editor is started, the table cannot be looked up, so it is F1
-    static bool LeavesGame(Key key, int plain) =>
-        Document.Booted ? EditorHost.NameOf(key, plain) is { } name && Keymap.Binds(name, "focus:game") : key == Key.F1;
+    // Whether the key moves focus between the game and Code
+    bool LeavesGame(Key key, int plain) =>
+        Keymap.NameOf(key, plain) is { } name && Stage.Work.Editor.Keymap.Binds(Stage.Work.Editor.Mods.Stroke(name), "focus:game");
 
     public void MouseDown(MouseDownEvent mouse)
     {
-        if (Work is not { } w)
-            return;
+        var w = Stage.Work;
         var at = mouse.Position;
         // Where a press goes is decided by what it points at when it starts
         gameHeld = false;
@@ -415,7 +366,7 @@ class Lider : IGame
         if (Search.Shown)
         {
             // Pressing on a board does not reach the panel below it
-            var onBoard = lastEye == null && SearchWindow.ViewportRect is { } board && board.Contains(at.X, at.Y);
+            var onBoard = !Stage.Eye.InXr && SearchWindow.ViewportRect is { } board && board.Contains(at.X, at.Y);
             Search.Cancel(w);
             if (onBoard)
                 return;
@@ -425,14 +376,13 @@ class Lider : IGame
         else if (mouse.Button == MouseButton.Middle)
             PickAt(at.X, at.Y);
         // On a screen's name tag, grab the screen. Otherwise, grab the window pointed at
-        else if (mouse.Button == MouseButton.Right && lastEye == null && !GrabScreenAt(at.X, at.Y))
+        else if (mouse.Button == MouseButton.Right && !Stage.Eye.InXr && !GrabScreenAt(at.X, at.Y))
             GrabAt(w, at.X, at.Y);
     }
 
     public void MouseUp(MouseUpEvent mouse)
     {
-        if (Work is not { } w)
-            return;
+        var w = Stage.Work;
         var forGame = MouseForGame(w, mouse.Position.X, mouse.Position.Y);
         gameHeld = false;
         if (forGame)
@@ -444,8 +394,8 @@ class Lider : IGame
         {
             if (HeldScreen != null)
                 HeldScreen = null;
-            else if (lastEye == null)
-                grab.Release();
+            else if (!Stage.Eye.InXr)
+                Stage.Grab.Release();
         }
         else if (mouse.Button == MouseButton.Left)
         {
@@ -458,8 +408,7 @@ class Lider : IGame
 
     public void MouseMove(MouseMoveEvent mouse)
     {
-        if (Work is not { } w)
-            return;
+        var w = Stage.Work;
         var at = mouse.Position;
         if (MouseForGame(w, at.X, at.Y))
         {
@@ -467,44 +416,49 @@ class Lider : IGame
             SendGame(mouse);
         }
         else if (HeldScreen != null)
-            DragScreen(PointerRay(at.X, at.Y));
-        else if (grab.Window is { } held && lastEye == null)
+            DragScreen(Stage.Eye.RayAt(at.X, at.Y));
+        else if (Stage.Grab.Window is { } held && !Stage.Eye.InXr)
         {
-            if (SurfacePoint(ScreenFor(w, held), PointerRay(at.X, at.Y)) is { } point)
-                grab.Move(point.X, point.Y);
+            if (Stage.Eye.Meet(Stage.ScreenFor(held), Stage.Eye.RayAt(at.X, at.Y)) is { } point)
+                Stage.Grab.Move(point.X, point.Y);
         }
         else if (sizing != null)
-            DragEdge(w, PointerRay(at.X, at.Y));
+            DragEdge(w, Stage.Eye.RayAt(at.X, at.Y));
         else if (pressed != null)
-            DragTo(w, lastEye != null ? gaze : PointerRay(at.X, at.Y));
+            DragTo(w, Stage.Eye.Pointed(at.X, at.Y));
     }
 
     public void MouseWheel(MouseWheelEvent mouse)
     {
-        if (Work is not { } w)
-            return;
+        var w = Stage.Work;
         var at = Input.MousePos();
         var notches = mouse.Delta.Y;
-        var ray = lastEye != null ? gaze : PointerRay(at.X, at.Y);
+        var ray = Stage.Eye.Pointed(at.X, at.Y);
         if (MouseForGame(w, at.X, at.Y))
             SendGame(mouse);
         else if (HeldScreen is { } screen)
             screen.SetDepth(screen.Radius() / Math.Pow(1.1f, notches));
-        else if (grab.Holding() && lastEye == null)
-            grab.Zoom(notches);
+        else if (Stage.Grab.Holding() && !Stage.Eye.InXr)
+            Stage.Grab.Zoom(notches);
         // On a panel, scroll; with Ctrl held, change the field of view to zoom in
-        else if (!w.Ctrl && InspectAt(ray) != null)
+        else if (!w.Editor.Mods.Ctrl && InspectAt(ray) != null)
             InspectBoard.Scroll -= notches * 3;
-        else if (!w.Ctrl && lastEye == null && WindowAt(w, ray) is { } hit)
-            EditorHost.Scroll(hit.Window.Code().ViewId(), notches);
+        else if (!w.Editor.Mods.Ctrl && !Stage.Eye.InXr && Stage.CodeAt(ray) is { } hit)
+            hit.Window.Code().View().Scroll(notches);
         else
-            fov = Math.Max(15, Math.Min(90, fov - notches * 4));
+            Stage.Eye.Zoom(notches);
     }
 
     public void SetJuice(int juice)
     {
         Juice = juice;
-        Cues.Muted = juice < 2;
+    }
+
+    // Plays a sound of Cues
+    void Sound(string name, float volume, float pitch = 1)
+    {
+        if (Juice == 2)
+            Cues.Play(name, volume, pitch);
     }
 
     // A key while search is shown. Returns true if the search took it (modifier keys go on to Workspace)
@@ -522,7 +476,7 @@ class Lider : IGame
         // The key that moves focus to the game works even while search is shown (search is closed)
         if (LeavesGame(key, pressedKey.Plain))
             return false;
-        if (key == Key.Escape || (w.Ctrl && key == Key.P))
+        if (key == Key.Escape || (w.Editor.Mods.Ctrl && key == Key.P))
             Search.Cancel(w);
         else if (key == Key.Enter)
             Search.Commit(w);
@@ -532,7 +486,7 @@ class Lider : IGame
             Search.Move(w, 1);
         else if (key == Key.Backspace)
             Search.Backspace(w);
-        else if (!w.Ctrl && pressedKey.Typed != 0)
+        else if (!w.Editor.Mods.Ctrl && pressedKey.Typed != 0)
             Search.Type(w, Texts.CharOf(pressedKey.Typed));
         return true;
     }
@@ -574,15 +528,15 @@ class Lider : IGame
         }
     }
 
-    static float SearchScale() => Space.Flat ? Space.FlatScale * 0.8f : 1;
+    float SearchScale() => Stage.Eye.Unrolled() ? Space.FlatScale * 0.8f : 1;
 
     // Put the search and asset windows on the screen only while shown, size them to the board, and place them by the rule (downward from the middle of the top edge)
     void PlacePalette(Workspace w)
     {
         Show(palette, SearchWindow, Search.Shown, 0);
         Show(palette, assetWindow, w.ShownAsset != "", palette.Windows.Count);
-        SearchWindow.Size = new Vec2(SearchView.W * SearchScale() / ViewScale(palette), searchView.Height(SearchScale()) / ViewScale(palette));
-        assetWindow.Size = new Vec2(AssetView.W * SearchScale() / ViewScale(palette), AssetView.H * SearchScale() / ViewScale(palette));
+        SearchWindow.Size = new Vec2(SearchView.W * SearchScale() / palette.ViewScale(), searchView.Height(SearchScale()) / palette.ViewScale());
+        assetWindow.Size = new Vec2(AssetView.W * SearchScale() / palette.ViewScale(), AssetView.H * SearchScale() / palette.ViewScale());
         palette.Arrange();
     }
 
@@ -599,12 +553,6 @@ class Lider : IGame
         }
     }
 
-    // Height of the window's top edge (a board is drawn from the middle of its top edge)
-    float WindowTop(Workspace w, Window window)
-    {
-        return WindowY(w, window) + window.Size.Y * ViewScale(ScreenFor(w, window)) * 0.5f;
-    }
-
     // Screen outlines and name tags: shown only while Alt is held and while a screen is grabbed.
     // A movable screen moves along its surface when its tag is grabbed with the right button, and nearer or farther with the wheel while held
     Dictionary<Screen, TitleView> screenTags = [];
@@ -616,19 +564,13 @@ class Lider : IGame
     const float OutlineW = 0.004f;
     const float OutlinePad = 0.02f;
 
-    public bool ScreensLit() => Work is { } work && (HeldScreen != null || (work.Alt && !work.OnGame() && LiderShown()));
-
-    // Factor that turns a length on the surface into the same apparent length at radius Space.R
-    static float Apparent(Screen screen)
-    {
-        return OnPlane(screen) ? ViewScale(screen) : 1;
-    }
+    public bool ScreensLit() => HeldScreen != null || (Stage.Work.Editor.Mods.Alt && !Stage.Work.OnGame() && !Stage.Hidden);
 
     // Outline of screen (a rectangle on the screen surface: center x and y, width, height).
     // A screen with a size uses that size; a screen sized by its contents uses the rectangle around its shown windows
     public Vec4 OutlineOf(Screen screen)
     {
-        if (OnPlane(screen))
+        if (screen.OnPlane())
             return new Vec4(0, 0, screen.Size.X, screen.Size.Y);
         var any = false;
         float x0 = 0;
@@ -659,7 +601,7 @@ class Lider : IGame
     {
         if (!ScreensLit() || !screen.Shown || screenTags.GetOrNull(screen) is not { } tag)
             return null;
-        var k = Apparent(screen);
+        var k = screen.Apparent();
         var perPx = PanelView.BaseW / PanelView.BasePxW * TagScale / k;
         var w = tag.PxW * perPx;
         var h = PanelView.TitlePx * perPx;
@@ -667,9 +609,9 @@ class Lider : IGame
         var left = box.X - box.Z * 0.5f;
         var top = box.Y + box.W * 0.5f;
         var pad = OutlinePad / k;
-        if (!OnPlane(screen))
+        if (!screen.OnPlane())
         {
-            if (lastEye == null && SurfacePoint(screen, PointerRay(0, 0)) is { } corner)
+            if (!Stage.Eye.InXr && Stage.Eye.Meet(screen, Stage.Eye.RayAt(0, 0)) is { } corner)
             {
                 left = Math.Min(Math.Max(left, corner.X), box.X + box.Z * 0.5f - w - 2 * pad);
                 // Leave the top row of the screen free, since the tags of screens with a size are lined up there
@@ -677,11 +619,11 @@ class Lider : IGame
             }
             return new Vec4(left + pad + w * 0.5f, top - pad - h * 0.5f, w, h);
         }
-        foreach (var other in Screens)
+        foreach (var other in Stage.Work.Screens)
         {
             if (other == screen)
                 break;
-            if (other.Shown && OnPlane(other) && screenTags.GetOrNull(other) is { } before)
+            if (other.Shown && other.OnPlane() && screenTags.GetOrNull(other) is { } before)
                 left += before.PxW * perPx + pad;
         }
         return new Vec4(left + pad + w * 0.5f, top - pad - h * 0.5f, w, h);
@@ -694,14 +636,14 @@ class Lider : IGame
     // Rectangle of the Space tag (on the backdrop surface: center x and y, width, height). null if not shown
     public Vec4? SpaceTagOf()
     {
-        if (!ScreensLit() || Work is not { } work || work.InSpace == null || !OnPlane(backdrop))
+        if (!ScreensLit() || Stage.Work.InSpace == null || !backdrop.OnPlane())
             return null;
-        var k = Apparent(backdrop);
+        var k = backdrop.Apparent();
         var perPx = PanelView.BaseW / PanelView.BasePxW * TagScale / k;
         var pad = OutlinePad / k;
         var left = -backdrop.Size.X * 0.5f;
-        foreach (var screen in Screens)
-            if (screen.Shown && OnPlane(screen) && screenTags.GetOrNull(screen) is { } tag)
+        foreach (var screen in Stage.Work.Screens)
+            if (screen.Shown && screen.OnPlane() && screenTags.GetOrNull(screen) is { } tag)
                 left += tag.PxW * perPx + pad;
         var w = spaceTag.PxW * perPx;
         var h = PanelView.TitlePx * perPx;
@@ -711,7 +653,7 @@ class Lider : IGame
     // Whether ray points at the Space tag
     bool OnSpaceTag(Ray ray)
     {
-        return SpaceTagOf() is { } tag && SurfacePoint(backdrop, ray) is { } at && Within(tag, at);
+        return SpaceTagOf() is { } tag && Stage.Eye.Meet(backdrop, ray) is { } at && Within(tag, at);
     }
 
     // Whether point is in rect (center x and y, width, height)
@@ -719,13 +661,13 @@ class Lider : IGame
 
     // Screen whose name tag the ray points at (nearer screens are checked first)
     Screen? TagAt(Ray ray) =>
-        Screens.OrderBy(screen => screen.Distance()).FirstOrNull(screen => TagOf(screen) is { } tag && SurfacePoint(screen, ray) is { } at && Within(tag, at));
+        Stage.Work.Screens.OrderBy(screen => screen.Distance()).FirstOrNull(screen => TagOf(screen) is { } tag && Stage.Eye.Meet(screen, ray) is { } at && Within(tag, at));
 
     // If screen (x, y) is on the name tag of a movable screen, grab that screen
     bool GrabScreenAt(float x, float y)
     {
-        var ray = PointerRay(x, y);
-        if (TagAt(ray) is not { } screen || !screen.Movable || SurfacePoint(screen, ray) is not { } at)
+        var ray = Stage.Eye.RayAt(x, y);
+        if (TagAt(ray) is not { } screen || !screen.Movable || Stage.Eye.Meet(screen, ray) is not { } at)
             return false;
         HeldScreen = screen;
         heldAt = at;
@@ -735,7 +677,7 @@ class Lider : IGame
     // Move the grabbed screen along its surface so the grabbed point comes to where the ray points
     void DragScreen(Ray ray)
     {
-        if (HeldScreen is { } screen && SurfacePoint(screen, ray) is { } at)
+        if (HeldScreen is { } screen && Stage.Eye.Meet(screen, ray) is { } at)
             screen.Shift(at.X - heldAt.X, at.Y - heldAt.Y);
     }
 
@@ -744,7 +686,7 @@ class Lider : IGame
     {
         if (!ScreensLit())
             return;
-        foreach (var screen in Screens)
+        foreach (var screen in Stage.Work.Screens)
         {
             var tag = screenTags.GetOrNull(screen) ?? TitleView.Make($"lider_screen_tag_{screen.Name}");
             screenTags[screen] = tag;
@@ -764,60 +706,34 @@ class Lider : IGame
         }
     }
 
-    // Screen px, in the last drawn frame, of (x, y) on screen's surface
-    public Vec2 SurfacePx(Screen screen, float x, float y)
-    {
-        var flat = Space.Flat;
-        Space.Flat = flat || screen.Shape == ScreenShape.Plane;
-        var k = Apparent(screen);
-        var p = OnPlane(screen) ? Space.At((screen.Position.X + x) / screen.Position.Z, (screen.Position.Y + y) * k, Space.R) : Space.At(screen.AngleAt(x), y, Space.R);
-        Space.Flat = flat;
-        return ViewportOn(screen, p);
-    }
-
-    // Draw a rectangle on screen's surface (center x and y, width, height) with a color or a texture
-    void SurfaceQuad(Screen screen, Mat4 world, Vec4 rect, Color color, TextureRef? picture)
-    {
-        var flat = Space.Flat;
-        Space.Flat = flat || screen.Shape == ScreenShape.Plane;
-        var k = Apparent(screen);
-        var angle = OnPlane(screen) ? (screen.Position.X + rect.X) / screen.Position.Z : screen.AngleAt(rect.X);
-        var y = OnPlane(screen) ? (screen.Position.Y + rect.Y) * k : rect.Y;
-        if (picture is { } tex)
-            Quad3d.Curved(VpOf(screen, world), tex, color, angle, y, Space.R, rect.Z * k, rect.W * k, 0, 1);
-        else
-            Quad3d.CurvedSolid(VpOf(screen, world), color, angle, y, Space.R, rect.Z * k, rect.W * k);
-        Space.Flat = flat;
-    }
-
-    void DrawScreenTags(Workspace w, Mat4 world)
+    void DrawScreenTags(Workspace w, Canvas world)
     {
         if (!ScreensLit())
             return;
-        foreach (var screen in Screens)
+        foreach (var screen in Stage.Work.Screens)
         {
             if (TagOf(screen) is not { } tag)
                 continue;
             var box = OutlineOf(screen);
-            var line = OutlineW / Apparent(screen);
+            var line = OutlineW / screen.Apparent();
             var color = screen == HeldScreen ? new Color(Theme.Accent.R, Theme.Accent.G, Theme.Accent.B, 0.95f)
                 : screen.Movable ? new Color(Theme.Accent.R, Theme.Accent.G, Theme.Accent.B, 0.55f)
                 : new Color(Theme.Muted.R, Theme.Muted.G, Theme.Muted.B, 0.35f);
             // The outline is drawn inside the rectangle (visible even for a full-screen screen)
-            SurfaceQuad(screen, world, new Vec4(box.X, box.Y + (box.W - line) * 0.5f, box.Z, line), color, null);
-            SurfaceQuad(screen, world, new Vec4(box.X, box.Y - (box.W - line) * 0.5f, box.Z, line), color, null);
-            SurfaceQuad(screen, world, new Vec4(box.X - (box.Z - line) * 0.5f, box.Y, line, box.W), color, null);
-            SurfaceQuad(screen, world, new Vec4(box.X + (box.Z - line) * 0.5f, box.Y, line, box.W), color, null);
-            SurfaceQuad(screen, world, tag, Theme.Surface, null);
+            Stage.Eye.DrawRect(screen, world, new Vec4(box.X, box.Y + (box.W - line) * 0.5f, box.Z, line), color);
+            Stage.Eye.DrawRect(screen, world, new Vec4(box.X, box.Y - (box.W - line) * 0.5f, box.Z, line), color);
+            Stage.Eye.DrawRect(screen, world, new Vec4(box.X - (box.Z - line) * 0.5f, box.Y, line, box.W), color);
+            Stage.Eye.DrawRect(screen, world, new Vec4(box.X + (box.Z - line) * 0.5f, box.Y, line, box.W), color);
+            Stage.Eye.DrawRect(screen, world, tag, Theme.Surface);
             var texture = screenTags[screen].Texture;
             if (texture != null)
-                SurfaceQuad(screen, world, tag, new Color(1, 1, 1, 1), texture);
+                Stage.Eye.DrawRect(screen, world, tag, new Color(1, 1, 1, 1), texture);
         }
         if (SpaceTagOf() is { } space)
         {
-            SurfaceQuad(backdrop, world, space, Theme.Surface, null);
+            Stage.Eye.DrawRect(backdrop, world, space, Theme.Surface);
             if (spaceTag.Texture != null)
-                SurfaceQuad(backdrop, world, space, new Color(1, 1, 1, 1), spaceTag.Texture);
+                Stage.Eye.DrawRect(backdrop, world, space, new Color(1, 1, 1, 1), spaceTag.Texture);
         }
     }
 
@@ -825,12 +741,12 @@ class Lider : IGame
     // The game image is grabbed by its title band (the mouse over the image belongs to the game)
     void GrabAt(Workspace w, float x, float y)
     {
-        var ray = PointerRay(x, y);
-        if (GrabbableAt(w, ray) is not { } window || window.Position == null || SurfacePoint(ScreenFor(w, window), ray) is not { } at)
+        var ray = Stage.Eye.RayAt(x, y);
+        if (GrabbableAt(w, ray) is not { } window || window.Position == null || Stage.Eye.Meet(Stage.ScreenFor(window), ray) is not { } at)
             return;
-        grab.Start(window, at.X, at.Y);
+        Stage.Grab.Start(window, at.X, at.Y);
         // From the next layout on, the arrangement rule does not move this window
-        ScreenFor(w, window).Held = window;
+        Stage.ScreenFor(window).Held = window;
     }
 
     // The window that a grab at ray takes: that of a title, the inspector, or a panel
@@ -840,22 +756,7 @@ class Lider : IGame
             return title.Window;
         if (InspectAt(ray) != null)
             return InspectWindow;
-        return WindowAt(w, ray) is { } hit ? hit.Window : null;
-    }
-
-    // Where ray hits screen's surface (coordinates on the screen surface; null if it does not hit)
-    Vec2? SurfacePoint(Screen screen, Ray ray)
-    {
-        var flat = Space.Flat;
-        Space.Flat = flat || screen.Shape == ScreenShape.Plane;
-        var hit = Space.OnCylinderAt(RayOn(screen, ray), Space.R);
-        Space.Flat = flat;
-        if (hit is not { } at)
-            return null;
-        // Flat screens fixed to the view are hit at radius Space.R with the same apparent size, so scale back to the screen's distance
-        if (OnPlane(screen))
-            return new Vec2(at.Angle * screen.Position.Z - screen.Position.X, at.Y / ViewScale(screen) - screen.Position.Y);
-        return new Vec2(screen.XAt(at.Angle), at.Y);
+        return Stage.CodeAt(ray) is { } hit ? hit.Window : null;
     }
 
     // Closes a window (works for any window content). If it had focus, focus goes back to the Code window
@@ -891,7 +792,7 @@ class Lider : IGame
     // Narrows the inspector to a row. For an instance, also makes the editor's field values show that instance
     public void EnterScope(InspectRow row)
     {
-        InspectBoard.Tree.Enter(row);
+        InspectBoard.Tree.Enter(Game.Watched(), row);
         if (row.Id != "")
             Fields.Select(row.Key);
     }
@@ -904,7 +805,7 @@ class Lider : IGame
             return;
         var path = Fields.PathOf(tree.ScopeClass, tree.ScopeId);
         if (path == "")
-            tree.ScopeTo(1);
+            tree.ScopeTo(Game.Watched(), 1);
         else
             tree.Rebase(path);
     }
@@ -918,7 +819,7 @@ class Lider : IGame
         if (Fields.Find(id) is not { } found)
             return;
         Fields.Select(found.Path);
-        InspectBoard.Tree.EnterInstance(found.Class, id, found.Path);
+        InspectBoard.Tree.EnterInstance(Game.Watched(), found.Class, id, found.Path);
     }
 
     // Returns the inspector to the i-th level of the breadcrumbs. When leaving an instance, also clears the editor's instance selection
@@ -926,7 +827,7 @@ class Lider : IGame
     {
         var cls = InspectBoard.Tree.ScopeClass;
         var id = InspectBoard.Tree.ScopeId;
-        InspectBoard.Tree.ScopeTo(i);
+        InspectBoard.Tree.ScopeTo(Game.Watched(), i);
         if (id != "" && InspectBoard.Tree.ScopeId == "" && Fields.IsSelected(cls, id))
             Fields.Toggle(cls, id);
     }
@@ -937,22 +838,22 @@ class Lider : IGame
         Fields.Toggle(cls, id);
         var path = Fields.PathOf(cls, id);
         if (Fields.IsSelected(cls, id) && path != "")
-            InspectBoard.Tree.EnterInstance(cls, id, path);
+            InspectBoard.Tree.EnterInstance(Game.Watched(), cls, id, path);
         else if (InspectBoard.Tree.ScopeId == id)
-            InspectBoard.Tree.ScopeTo(1);
+            InspectBoard.Tree.ScopeTo(Game.Watched(), 1);
     }
 
     // Shows the panel's i-th tab and moves focus to it (a tab in the title was pressed)
     public void ShowTab(Window window, int i)
     {
-        if (Work is not { } w || i < 0 || i >= window.Code().Tabs.Count)
+        if (i < 0 || i >= window.Code().Tabs.Count)
             return;
         window.Code().Tab = i;
-        w.FocusWindow = window;
+        Stage.Work.FocusWindow = window;
     }
 
     // Window size changed per key press (meters; apparent length at radius Space.R; about 8 columns)
-    static float SizeStep() => 64 * PanelView.BaseW / PanelView.BasePxW * (Space.Flat ? Space.FlatScale : 1);
+    float SizeStep() => 64 * PanelView.BaseW / PanelView.BasePxW * (Stage.Eye.Unrolled() ? Space.FlatScale : 1);
 
     // All commands of lider (those of the editor are in EditorCommands)
     List<Command> commands = [];
@@ -991,7 +892,7 @@ class Lider : IGame
         if (FindCommand(name) is not { } command)
             return false;
         var info = LiderCommands.InfoOf(command);
-        if (!info.OverField && EditorHost.AskShown())
+        if (!info.OverField && Stage.Work.Editor.Asks())
             return false;
         // A command that does not repeat only takes the key while it is held
         return (repeated && !info.Repeats) || RunCommand(command);
@@ -1000,11 +901,10 @@ class Lider : IGame
     // Runs command. false if it does not apply
     bool RunCommand(Command command)
     {
-        if (Work is not { } w)
-            return false;
+        var w = Stage.Work;
         return command switch
         {
-            EditCommand edit => Commands.Run(edit),
+            EditCommand edit => Commands.Run(w.Editor, edit),
             LiderCommand own => RunOwn(w, own),
             FocusCodeWindow to => FocusCodeAt(w, to.Number),
             GoToArrangement to => Arrange(to.Name),
@@ -1029,7 +929,7 @@ class Lider : IGame
                 else
                     FocusGame();
                 return true;
-            case LiderCommand.HideScreens: SetHidden(!Hidden()); return true;
+            case LiderCommand.HideScreens: SetHidden(!Stage.Hidden); return true;
             case LiderCommand.AnchorScreen:
                 if (w.Focused() is not { } on || w.ScreenOf(on) is not { } screen || !screen.Movable)
                     return false;
@@ -1037,16 +937,19 @@ class Lider : IGame
                 return true;
             case LiderCommand.SetKey: Search.Ask(w, "key を変える命令", AskedName.Command); return true;
             case LiderCommand.ResetKeys:
-                Keymap.Reset();
+                w.Editor.Keymap.Reset();
                 SaveKeys();
                 return true;
             case LiderCommand.ToggleKeyboard: Keyboard.Shown = !Keyboard.Shown; return true;
             case LiderCommand.Pause: TogglePause(); return true;
-            case LiderCommand.Restart: GameApp.Restart(); return true;
+            case LiderCommand.Restart: Game.Saved.Restart(); return true;
             case LiderCommand.StepBack: StepBack(); return true;
             case LiderCommand.StepForward: StepForward(); return true;
             case LiderCommand.Compare: ToggleCompare(); return true;
-            case LiderCommand.CopyToDraft: DraftGame.CopyPending = true; return true;
+            case LiderCommand.CopyToDraft:
+                if (Game.Draft is { } draft)
+                    draft.CopyPending = true;
+                return true;
             case LiderCommand.OpenSearch: Search.Open(w); return true;
             case LiderCommand.GoToDefinition: Search.Jump(w); return true;
             case LiderCommand.GoBack: w.Back(); return true;
@@ -1054,22 +957,22 @@ class Lider : IGame
                 if (w.NextError() is { } error)
                     Search.GoToPlace(w, error.Path, error.Line - 1);
                 return true;
-            case LiderCommand.SwitchDiff: PanelView.SideBySide = !PanelView.SideBySide; return true;
+            case LiderCommand.SwitchDiff: DiffBeside = !DiffBeside; return true;
             case LiderCommand.CloseWindow: CloseFocused(w); return true;
-            case LiderCommand.FocusLeft: FocusToward(w, -1, 0); return true;
-            case LiderCommand.FocusRight: FocusToward(w, 1, 0); return true;
-            case LiderCommand.FocusUp: FocusToward(w, 0, 1); return true;
-            case LiderCommand.FocusDown: FocusToward(w, 0, -1); return true;
+            case LiderCommand.FocusLeft: Stage.FocusToward(-1, 0); return true;
+            case LiderCommand.FocusRight: Stage.FocusToward(1, 0); return true;
+            case LiderCommand.FocusUp: Stage.FocusToward(0, 1); return true;
+            case LiderCommand.FocusDown: Stage.FocusToward(0, -1); return true;
             case LiderCommand.Widen: GrowFocused(w, SizeStep(), 0); return true;
             case LiderCommand.Narrow: GrowFocused(w, -SizeStep(), 0); return true;
             case LiderCommand.Heighten: GrowFocused(w, 0, SizeStep()); return true;
             case LiderCommand.Lower: GrowFocused(w, 0, -SizeStep()); return true;
             case LiderCommand.MoreMains: TellLayout(w, LayoutMessage.MoreMains); return true;
             case LiderCommand.FewerMains: TellLayout(w, LayoutMessage.FewerMains); return true;
-            case LiderCommand.Zen: Zen = !Zen; return true;
+            case LiderCommand.Zen: Stage.Zen = !Stage.Zen; return true;
             case LiderCommand.MoveToNextScreen:
                 if (w.Focused() is { } moving)
-                    MoveToNextScreen(w, moving);
+                    Stage.MoveToNextScreen(moving);
                 return true;
             case LiderCommand.NextArrangement: NextArrangement(); return true;
             case LiderCommand.SaveArrangement: Search.Ask(w, "配置の名前", AskedName.Arrangement); return true;
@@ -1110,88 +1013,36 @@ class Lider : IGame
             case LiderCommand.Shrink: window.Scale = Math.Max(Grab.MinScale, window.Scale / 1.1f); break;
             default: return false;
         }
-        LiftByKey(window);
+        Stage.LiftByKey(window);
         return true;
-    }
-
-    // While a window is moved by keys, it is lifted the same as when grabbed (while the key repeat continues)
-    void LiftByKey(Window window)
-    {
-        keyMoved = window;
-        keyLift = 0.3f;
-    }
-
-    // Moves focus to the nearest window on the same screen in the (dx, dy) direction from the focused window (+X is right, +Y is up)
-    void FocusToward(Workspace w, int dx, int dy)
-    {
-        if (w.Focused() is not { } from || from.Position == null)
-        {
-            w.FocusBy(dx != 0 ? dx : -dy);
-            return;
-        }
-        var here = Center(w, from);
-        Window? best = null;
-        var bestCost = 0.0f;
-        // Search within the same screen (whether a window on another, overlapping screen is adjacent cannot be decided)
-        var on = ScreenFor(w, from);
-        foreach (var window in on.Windows)
-        {
-            if (window == from || window.Position == null)
-                continue;
-            var at = Center(w, window);
-            var along = (at.X - here.X) * dx + (at.Y - here.Y) * dy;
-            var across = Math.Abs((at.X - here.X) * dy) + Math.Abs((at.Y - here.Y) * dx);
-            // Ones ahead in the direction, whose forward progress is larger than their sideways offset
-            if (along <= 0.001f || across > along)
-                continue;
-            var cost = along + across * 2;
-            if (best == null || cost < bestCost)
-            {
-                best = window;
-                bestCost = cost;
-            }
-        }
-        if (best is { } nearest)
-            w.FocusTo(nearest);
-    }
-
-    // Apparent position of the window center (meters at radius Space.R; straight ahead of the view is 0).
-    // Compares windows on flat screens fixed to the view and on cylinder screens placed in the world with the same measure
-    Vec2 Center(Workspace w, Window window)
-    {
-        var screen = ScreenFor(w, window);
-        var at = window.Position ?? throw new Exception("no position");
-        if (OnPlane(screen))
-            return new Vec2((screen.Position.X + at.X) * ViewScale(screen), (screen.Position.Y + at.Y) * ViewScale(screen));
-        return new Vec2(WindowAngle(w, window) * Space.R - viewX.Value, at.Y);
     }
 
     bool Composing()
     {
-        return Document.Booted && EditorHost.ImeComposing();
+        return Stage.Work.Editor.Ime.Composing();
     }
 
     // While stepping 1 frame from the newest frame, the number of frames left until pausing again
     int stepping = 0;
     // Whether paused (stepping 1 frame also counts as paused)
-    bool Paused() => GameApp.Position() >= 0 || stepping > 0;
+    bool Paused() => Game.Position() >= 0 || stepping > 0;
 
     // Pauses the game (if paused, resumes from the paused frame)
     public void TogglePause()
     {
-        if (GameApp.Position() < 0)
-            GameApp.Pause(0);
+        if (Game.Position() < 0)
+            Game.Pause(0);
         else
-            GameApp.Resume();
+            Game.Resume();
         stepping = 0;
     }
 
     // While paused, 1 frame back
     public void StepBack()
     {
-        var at = GameApp.Position();
-        if (at >= 0 && at + 1 < GameApp.Count())
-            GameApp.Pause(at + 1);
+        var at = Game.Position();
+        if (at >= 0 && at + 1 < Game.Kept())
+            Game.Pause(at + 1);
     }
 
     // While paused, 1 frame forward.
@@ -1199,14 +1050,14 @@ class Lider : IGame
     // Resuming recreates the paused frame with the current input, so it runs 2 frames and pauses again on the next frame (pressing while stepping adds 1 frame)
     public void StepForward()
     {
-        var at = GameApp.Position();
+        var at = Game.Position();
         if (stepping > 0)
             stepping++;
         else if (at > 0)
-            GameApp.Pause(at - 1);
+            Game.Pause(at - 1);
         else if (at == 0)
         {
-            GameApp.Resume();
+            Game.Resume();
             stepping = 2;
         }
     }
@@ -1217,12 +1068,10 @@ class Lider : IGame
     // Screen position (px) of the top edge of the cursor in the focused panel, and its height (Z). Unchanged in frames that are not drawn
     public Vec3 CaretViewport = new Vec3(0, 0, 0);
 
-    void LogCaret(Mat4 vp)
+    void LogCaret(Mat4 vp, CaretEnds caret)
     {
-        if (!PanelView.CaretDrawn)
-            return;
-        var top = ViewportOf(vp, PanelView.CaretTop);
-        var bottom = ViewportOf(vp, PanelView.CaretBottom);
+        var top = Stage.Eye.PxOf(vp, caret.Top);
+        var bottom = Stage.Eye.PxOf(vp, caret.Bottom);
         CaretViewport = new Vec3(top.X, top.Y, bottom.Y - top.Y);
         var s = $"lider_caret {(int)top.X} {(int)top.Y} {(int)(bottom.Y - top.Y)}";
         if (!Options.CaretLog || s == loggedCaret)
@@ -1238,7 +1087,7 @@ class Lider : IGame
 
     void LogFocus(Workspace w)
     {
-        var focus = !w.OnGame() && !Search.Shown && w.Focus() is { } f ? f.Path : "";
+        var focus = !w.OnGame() && !Search.Shown && w.Focus() is { } f ? f.Path() : "";
         if (!Options.CaretLog || focus == loggedFocus)
             return;
         loggedFocus = focus;
@@ -1248,9 +1097,10 @@ class Lider : IGame
     // Screen px of the inspector board in the last drawn frame (left, top, right, bottom)
     public Vec4 BoardViewport()
     {
-        var size = InspectSize();
-        var a = ViewportPoint(Space.At(BoardAngle() - size.X * 0.5f / Space.R, InspectY() + size.Y * 0.5f, Space.R));
-        var b = ViewportPoint(Space.At(BoardAngle() + size.X * 0.5f / Space.R, InspectY() - size.Y * 0.5f, Space.R));
+        var at = InspectPlace();
+        var shape = Stage.Eye.Around();
+        var a = ViewportPoint(shape.At(at.Angle - at.W * 0.5f / Space.R, at.Y + at.H * 0.5f, Space.R));
+        var b = ViewportPoint(shape.At(at.Angle + at.W * 0.5f / Space.R, at.Y - at.H * 0.5f, Space.R));
         return new Vec4(a.X, a.Y, b.X, b.Y);
     }
 
@@ -1261,48 +1111,31 @@ class Lider : IGame
     }
 
     // Screen px (top left is 0,0), in the last drawn frame, of a position on the code screen (in reference layout coordinates)
-    public Vec2 ViewportPoint(Vec3 p)
-    {
-        return Work is { } work ? ViewportOn(work.CodeScreen, p) : ViewportOf(lastVp, p);
-    }
-
-    // Screen px, in the last drawn frame, of a position on screen (in reference layout coordinates)
-    public Vec2 ViewportOn(Screen screen, Vec3 p)
-    {
-        return ViewportOf(VpOf(screen, lastVp), p);
-    }
-
-    // Screen px of a position in space (top left is 0,0)
-    Vec2 ViewportOf(Mat4 vp, Vec3 p)
-    {
-        var c = vp * new Vec4(p.X, p.Y, p.Z, 1);
-        return new Vec2((c.X / c.W * 0.5f + 0.5f) * viewportW, (0.5f - c.Y / c.W * 0.5f) * viewportH);
-    }
+    public Vec2 ViewportPoint(Vec3 p) => Stage.Eye.PxOn(Stage.Work.CodeScreen, p);
 
     // Clicks at screen (x, y) (in VR, the head direction)
     public void ClickAt(float x, float y)
     {
-        if (Work is not { } w)
-            return;
+        var w = Stage.Work;
         // Pressing the Space tag returns the game placed in Space to the window on its original screen
-        if (OnSpaceTag(lastEye != null ? gaze : PointerRay(x, y)))
+        if (OnSpaceTag(Stage.Eye.Pointed(x, y)))
         {
             w.TakeFromSpace();
             return;
         }
         pickX = x;
         pickY = y;
-        Click(w, lastEye != null ? gaze : PointerRay(x, y), true);
+        Click(w, Stage.Eye.Pointed(x, y), true);
     }
 
     // Finds the code that drew the game object behind, even if a code board is in front (middle button). Works only while the game is paused
     public void PickAt(float x, float y)
     {
-        if (Work == null || !Paused())
+        if (!Paused())
             return;
         pickX = x;
         pickY = y;
-        RequestPick(lastEye != null ? gaze : PointerRay(x, y));
+        RequestPick(Stage.Eye.Pointed(x, y));
     }
 
     // At the pointed place, does one of the following: a title mark runs its action (close, move to Space); a tab shows that tab; a title moves focus to that window; a panel moves focus to it and moves the cursor; otherwise finds the code that drew the game object (Gfx.Pick)
@@ -1320,10 +1153,10 @@ class Lider : IGame
                 ClickTree(w, uv);
             return;
         }
-        if (!Zen && lastEye == null && EdgeWindow(w, ray) is { } edged)
+        if (!Stage.Zen && !Stage.Eye.InXr && EdgeWindow(w, ray) is { } edged)
         {
             // A Code window with its own size also takes focus when dragged. Dragging a section border does not move focus
-            if (edged.Content is Code && ScreenFor(w, edged).Layout is Strip)
+            if (edged.Content is Code && Stage.ScreenFor(edged).Layout is Strip)
                 w.FocusTo(edged);
             StartEdge(edged, foundEdge);
             return;
@@ -1342,7 +1175,7 @@ class Lider : IGame
                 w.FocusTo(head.Window);
             return;
         }
-        if (WindowAt(w, ray) is { } hit && text != null)
+        if (Stage.CodeAt(ray) is { } hit && text != null)
         {
             w.FocusTo(hit.Window);
             if (Panel(hit.Window).MarkAt(hit.Uv.X * hit.Window.PxW, hit.Uv.Y * hit.Window.PxH) is { } instance)
@@ -1354,13 +1187,13 @@ class Lider : IGame
                 return;
             }
             // While paused, pressing the value after a line rewrites that value
-            if (Paused() && Panel(hit.Window).ValueAt(hit.Window.Code().Doc(), hit.Uv.X * hit.Window.PxW, hit.Uv.Y * hit.Window.PxH) is { } value)
+            if (Paused() && Panel(hit.Window).ValueAt(hit.Uv.X * hit.Window.PxW, hit.Uv.Y * hit.Window.PxH) is { } value)
             {
                 EditValue(w, value.Path, value.Text);
                 return;
             }
             pressed = hit.Window;
-            EditorHost.Press(hit.Window.Code().ViewId(), hit.Uv.X * hit.Window.PxW, hit.Uv.Y * hit.Window.PxH, name => RunByKey(name, false));
+            w.Editor.Press(hit.Window.Code().View(), hit.Uv.X * hit.Window.PxW, hit.Uv.Y * hit.Window.PxH, name => RunByKey(name, false));
             return;
         }
         if (pickGame && Paused())
@@ -1391,13 +1224,13 @@ class Lider : IGame
         }
         if (InspectBoard.RowAt(uv) is not { } row)
             return;
-        if (row.Target != "" && InspectView.OnJump(uv))
+        if (row.Target != "" && InspectBoard.OnJump(uv))
         {
             Fields.Select(row.Key);
             w.FocusCode();
             Search.GoTo(w, row.Target);
         }
-        else if (row.Scopable && InspectView.OnScope(uv))
+        else if (row.Scopable && InspectBoard.OnScope(uv))
             EnterScope(row);
         else if (row.Openable && !row.Cycle)
             InspectBoard.Tree.Toggle(row.Key);
@@ -1426,11 +1259,11 @@ class Lider : IGame
         }
         var c = new HintContext
         {
-            Vr = lastEye != null,
+            Vr = Stage.Eye.InXr,
             InspectShown = InspectBoard.Shown,
-            Zen = Zen,
+            Zen = Stage.Zen,
             Differs = w.FocusWindow is { } focusWindow && focusWindow.Code().Doc().Differs(),
-            SideBySide = PanelView.SideBySide,
+            SideBySide = DiffBeside,
             Paused = Paused(),
             Errors = w.NextError() != null,
             What = What,
@@ -1438,7 +1271,7 @@ class Lider : IGame
         };
         var onBoard = InspectAt(ray);
         var closing = markHover is { } marked && TitleOf(marked).Marks[markHoverAt] == TitleView.Close;
-        var edged = onBoard == null && lastEye == null && !Zen ? EdgeWindow(w, ray) : null;
+        var edged = onBoard == null && !Stage.Eye.InXr && !Stage.Zen ? EdgeWindow(w, ray) : null;
         edgeHoverWindow = edged;
         edgeHover = foundEdge;
         if (edged != null)
@@ -1457,14 +1290,14 @@ class Lider : IGame
                 c.Openable = row.Openable && !row.Cycle;
                 c.Editable = Editable(row);
                 c.Open = row.Open;
-                c.Jump = row.Target != "" && InspectView.OnJump(uv);
-                c.Scope = row.Scopable && InspectView.OnScope(uv);
+                c.Jump = row.Target != "" && InspectBoard.OnJump(uv);
+                c.Scope = row.Scopable && InspectBoard.OnScope(uv);
             }
         }
-        else if (WindowAt(w, ray) is { } over)
+        else if (Stage.CodeAt(ray) is { } over)
         {
             c.Target = HintTarget.Window;
-            c.Editable = Paused() && Panel(over.Window).ValueAt(over.Window.Code().Doc(), over.Uv.X * over.Window.PxW, over.Uv.Y * over.Window.PxH) != null;
+            c.Editable = Paused() && Panel(over.Window).ValueAt(over.Uv.X * over.Window.PxW, over.Uv.Y * over.Window.PxH) != null;
             if (Panel(over.Window).MarkAt(over.Uv.X * over.Window.PxW, over.Uv.Y * over.Window.PxH) is { } mark)
             {
                 c.InstanceMark = mark.Id != "";
@@ -1472,7 +1305,7 @@ class Lider : IGame
             }
         }
         var hints = DetailHints(w, ray);
-        foreach (var h in HintRules.For(c))
+        foreach (var h in HintRules.For(c, w.Editor.Keymap))
             hints.Add(h);
         hintCard.Prepare(hints, textNow);
         PlaceHints(w);
@@ -1486,10 +1319,10 @@ class Lider : IGame
         hintCard.Prepare(HintRules.For(new HintContext
         {
             InspectShown = InspectBoard.Shown,
-            Zen = Zen,
+            Zen = Stage.Zen,
             Paused = Paused(),
             Errors = w.NextError() != null,
-        }), t);
+        }, w.Editor.Keymap), t);
         PlaceHints(w);
     }
 
@@ -1522,7 +1355,7 @@ class Lider : IGame
     {
         if (w.ScreenOf(KeyboardWindow) is not { } on || !on.Shown || KeyboardWindow.Position is not { } position || KeyboardWindow.Size.X <= 0)
             return null;
-        if (SurfacePoint(on, ray) is not { } at)
+        if (Stage.Eye.Meet(on, ray) is not { } at)
             return null;
         var u = (at.X - position.X) / KeyboardWindow.Size.X + 0.5f;
         var v = 0.5f - (at.Y - position.Y) / KeyboardWindow.Size.Y;
@@ -1554,10 +1387,10 @@ class Lider : IGame
     void PlaceHints(Workspace w)
     {
         hintCard.Shown = true;
-        HintWindow.Size = new Vec2(hintCard.UsedW() / ViewScale(hud), hintCard.Height() / ViewScale(hud));
+        HintWindow.Size = new Vec2(hintCard.UsedW() / hud.ViewScale(), hintCard.Height() / hud.ViewScale());
         hud.Arrange();
-        hintCard.Angle = WindowAngle(w, HintWindow);
-        hintCard.Y = WindowY(w, HintWindow);
+        hintCard.Angle = Stage.AngleOf(HintWindow);
+        hintCard.Y = Stage.HeightOf(HintWindow);
     }
 
     // If pointing at a row of the load list or at the load to the right of a panel line, shows that line's load as a text-only line (above the hint tag)
@@ -1578,15 +1411,15 @@ class Lider : IGame
                 passes = load.Draws > 0 ? $"{load.Draws} draws" : "";
             }
         }
-        else if (WindowAt(w, ray) is { } over)
+        else if (Stage.CodeAt(ray) is { } over)
         {
             var doc = over.Window.Code().Doc();
             var line = Panel(over.Window).CostLineAt(over.Uv.X * over.Window.PxW, over.Uv.Y * over.Window.PxH);
             var live = line < 0 ? -1 : doc.LiveLine(line - 1);
-            found = live < 0 ? null : Costs.At(doc.Path, live + 1);
-            passes = live < 0 ? "" : Costs.PassesAt(doc.Path, live + 1);
-            var method = Search.MethodAt(doc.Path, line);
-            place = $"{(method != "" ? $"{method}  " : "")}{w.Relative(doc.Path)}:{line}";
+            found = live < 0 ? null : Costs.At(doc.Path(), live + 1);
+            passes = live < 0 ? "" : Costs.PassesAt(doc.Path(), live + 1);
+            var method = Search.MethodAt(doc.Path(), line);
+            place = $"{(method != "" ? $"{method}  " : "")}{w.Relative(doc.Path())}:{line}";
         }
         if (found is { } cost)
             foreach (var s in LoadProfile.Detail(cost, place, passes))
@@ -1608,9 +1441,9 @@ class Lider : IGame
     // Width between the focused panel and the running-version board to its left (meters on the surface; 0 if not shown)
     float OldBoardW()
     {
-        if (Work is not { } work || work.FocusWindow is not { } window || !Panel(window).OldShown)
+        if (Stage.Work.FocusWindow is not { } window || !Panel(window).OldShown)
             return 0;
-        return PanelView.OldW * (MotionOf(window) is { } m ? m.Scale.Value : window.Scale) + PanelView.OldGap;
+        return PanelView.OldW * (Stage.MotionOf(window) is { } m ? m.Scale.Value : window.Scale) + PanelView.OldGap;
     }
 
     // Places the inspector window on a screen if shown, and removes it if hidden
@@ -1649,67 +1482,31 @@ class Lider : IGame
         else
             w.CodeScreen.Origin = row.FirstOrNull(window => window.Content is Code);
         // In a single row, the inspector's pixel count and scale decide its size
-        InspectWindow.PxW = InspectView.PxW;
-        InspectWindow.PxH = InspectView.PxH;
+        InspectWindow.PxW = InspectBoard.PxW;
+        InspectWindow.PxH = InspectBoard.PxH;
         InspectWindow.Scale = InspectScale();
         // On flat screens, fit it into the rectangle decided by the arrangement rule
-        if (on is { } plane && OnPlane(plane) && InspectWindow.Position != null)
-            InspectView.SetSize(InspectWindow.Size.X * ViewScale(plane) / InspectScale(), (InspectWindow.Size.Y * ViewScale(plane) - InspectTitleH()) / InspectScale());
+        if (on is { } plane && plane.OnPlane() && InspectWindow.Position != null)
+            InspectBoard.SetSize(InspectPlace().W / InspectScale(), InspectPlace().H / InspectScale());
         // Do not put focus on a hidden window
-        if (w.Focused() == InspectWindow && !TreeVisible())
+        if (w.Focused() == InspectWindow && !Stage.ShowsInspector(InspectWindow))
             w.FocusCode();
     }
 
-    // Inspector's center angle (used by tests that press on the inspector), height, and size (meters at radius Space.R)
-    public float BoardAngle() => Work is { } work ? WindowAngle(work, InspectWindow) : 0;
-
-    float InspectY()
-    {
-        return Work is { } work ? WindowY(work, InspectWindow) : 0;
-    }
-
-    Vec2 InspectSize()
-    {
-        if (Work is not { } work)
-            return InspectWindow.Size;
-        var screen = ScreenFor(work, InspectWindow);
-        // On flat screens, the title also fits in the window rectangle
-        return OnPlane(screen)
-            ? new Vec2(InspectWindow.Size.X * ViewScale(screen), InspectWindow.Size.Y * ViewScale(screen) - InspectTitleH())
-            : InspectWindow.Size;
-    }
-
-    // Height of the inspector's title band, and the center height
-    float InspectTitleH()
-    {
-        if (Work is not { } work)
-            return 0;
-        var screen = ScreenFor(work, InspectWindow);
-        return OnPlane(screen) ? BarH(screen, InspectWindow) : PanelView.TitleH * InspectScale();
-    }
-
-    // On flat screens, height of the title band taken at the top edge of window's rectangle (meters at radius Space.R)
-    static float BarH(Screen screen, Window window)
-    {
-        return window.ViewportRect is { } whole && whole.W > 0 ? window.TitleBar * window.Size.X / whole.W * ViewScale(screen) : 0;
-    }
-
-    float InspectTitleY()
-    {
-        return InspectY() + (InspectSize().Y + InspectTitleH()) * 0.5f;
-    }
+    // Where the inspector is, and its left edge (meters at radius Space.R)
+    BoardPlace InspectPlace() => Stage.InspectorPlace(InspectWindow);
+    float InspectLeft() => InspectPlace().Angle * Space.R - InspectPlace().W * 0.5f;
 
     // If pointing at the inspector, the position within it
     Vec2? InspectAt(Ray ray)
     {
-        if (Work is not { } w || !TreeVisible())
+        if (!Stage.ShowsInspector(InspectWindow))
             return null;
-        var screen = ScreenFor(w, InspectWindow);
+        var place = InspectPlace();
         // Images on flat screens are drawn before Code, so parts hidden behind Code cannot be pointed at
-        if (OnPlane(screen) && WindowAt(w, ray) != null)
+        if (place.Screen.OnPlane() && Stage.CodeAt(ray) != null)
             return null;
-        var size = InspectSize();
-        return HitOn(screen, ray, BoardAngle(), InspectY(), size.X, size.Y);
+        return Stage.Hit(place, ray);
     }
 
     // If pointing over the pressed panel, select from the pressed point to there
@@ -1717,15 +1514,15 @@ class Lider : IGame
     {
         if (pressed is not { } p || !w.Windows().Contains(p))
             return;
-        if (HitWindow(w, p, ray) is { } uv)
-            EditorHost.Drag(p.Code().ViewId(), uv.X * p.PxW, uv.Y * p.PxH);
+        if (Stage.HitCode(p, ray) is { } uv)
+            p.Code().View().Drag(uv.X * p.PxW, uv.Y * p.PxH, w.Editor.Mods.Ctrl);
     }
 
     void ReleasePress(Workspace w)
     {
         if (pressed is not { } p)
             return;
-        EditorHost.Release(p.Code().ViewId(), 0, 0);
+        p.Code().View().Release();
         pressed = null;
     }
 
@@ -1734,18 +1531,18 @@ class Lider : IGame
         pickPending = true;
         hoverPick = false;
         // Inspect only when pointing at the game image of the version lider is looking at (in XR the game is not drawn in space, so it cannot be pointed at)
-        if (lastEye != null)
+        if (Stage.Eye.InXr)
             return;
         PointGames(pickX, pickY);
-        if (gamePointed != null && gamePointed == GameWindow(Watched.Version))
-            Watched.Pick(gameUv);
+        if (gamePointed != null && gamePointed == GameWindow(Game.Watched()))
+            Game.Watched().Pick(gameUv);
     }
 
     // Panel body text glyphs at the density that fits the current screen
     MonoText PanelText()
     {
         var density = 1;
-        if (Space.Flat)
+        if (Stage.Eye.Unrolled())
         {
             var sh = Gfx.Size().Height;
             // On web, Gfx.Size is in CSS px, so the page passes the pixel ratio
@@ -1763,112 +1560,10 @@ class Lider : IGame
     // Board for each panel view
     public PanelView Panel(Window window)
     {
-        var id = window.Code().ViewId();
-        var panel = panels.GetOrNull(id) ?? PanelView.Make($"lider_panel_{panels.Count}", id);
-        panels[id] = panel;
+        var doc = window.Code().Doc();
+        var panel = panels.GetOrNull(doc) ?? PanelView.Make($"lider_panel_{panels.Count}", doc);
+        panels[doc] = panel;
         return panel;
-    }
-
-    Ray PointerRay(float x, float y)
-    {
-        return Camera3d.ViewportRay(lastVp, x, y, viewportW, viewportH);
-    }
-
-    // Screen that window is placed on
-    Screen ScreenFor(Workspace w, Window window)
-    {
-        return w.ScreenOf(window) ?? w.CodeScreen;
-    }
-
-    // Whether it is a flat screen (regardless of what it is fixed to).
-    // Things on it are drawn and hit at radius Space.R so they have the same apparent size from straight in front of the viewer, then carried to the screen's distance by Pose
-    static bool OnPlane(Screen screen)
-    {
-        return screen.Shape == ScreenShape.Plane;
-    }
-
-    // The view-projection in view coordinates (non-XR: the camera with the default field of view; XR: the eye being drawn), and the matrix from view coordinates to lider's space (identity in non-XR)
-    Mat4 viewVp = Mat4.Identity;
-    Mat4 flatViewVp = Mat4.Identity;
-    Mat4 headToWorld = Mat4.Identity;
-
-    // Whether screen is drawn in viewer coordinates (rather than world coordinates).
-    // Always for screens fixed to the view. Outside XR, flat screens too: sliding and zooming the view is for reading the row of panels on the cylinder screen, and does not move flat screens
-    bool ByViewer(Screen screen)
-    {
-        return screen.Anchor == ScreenAnchor.View || (lastEye == null && OnPlane(screen));
-    }
-
-    // Turns a ray in lider's space into the ray used to hit panels on screen (a ray in view coordinates for screens fixed to the view)
-    Ray RayOn(Screen screen, Ray ray)
-    {
-        if (ByViewer(screen))
-        {
-            if (lastEye != null)
-            {
-                var toHead = headToWorld.Inverse();
-                ray = new Ray(toHead.MulPoint(ray.Origin), toHead.MulDir(ray.Dir));
-            }
-            else
-            {
-                // Ray in view coordinates through the same display pixel
-                var px = ViewportOf(lastVp, ray.At(1));
-                ray = Camera3d.ViewportRay(flatViewVp, px.X, px.Y, viewportW, viewportH);
-            }
-        }
-        var back = Pose(screen).Inverse();
-        return new Ray(back.MulPoint(ray.Origin), back.MulDir(ray.Dir));
-    }
-
-    // Matrix that carries screen from the reference layout (cylinder axis through the anchor's origin, height 0) to its current position.
-    // Things on the screen are drawn and hit in reference layout coordinates, and carried by this matrix.
-    // Flat screens put their position into the surface coordinates and are drawn at radius Space.R, so they are scaled from the origin by the distance ratio and carried to the screen's distance
-    Mat4 Pose(Screen screen)
-    {
-        if (OnPlane(screen))
-        {
-            var far = screen.Position.Z / Space.R;
-            return Mat4.Scale(new Vec3(far, far, far));
-        }
-        var deeper = screen.Radius() - Space.R;
-        // While the cylinder is unrolled flat, carry straight back
-        if (!Xr.Active())
-            return Mat4.Translate(new Vec3(0, screen.Position.Y, deeper));
-        return Mat4.Translate(new Vec3(deeper * Math.Sin(screen.Angle()), screen.Position.Y, deeper * Math.Cos(screen.Angle())));
-    }
-
-    // View-projection for drawing things on screen (world is the view-projection in world coordinates)
-    Mat4 VpOf(Screen screen, Mat4 world)
-    {
-        return (ByViewer(screen) ? viewVp : world) * Pose(screen);
-    }
-
-    // Where ray points on the board of width w and height h centered at angle angle and height y on screen (0..1 within the board).
-    // Flat screens are not curved, even in XR
-    Vec2? HitOn(Screen screen, Ray ray, float angle, float y, float w, float h)
-    {
-        var flat = Space.Flat;
-        Space.Flat = flat || screen.Shape == ScreenShape.Plane;
-        var uv = Space.HitCurved(RayOn(screen, ray), angle, y, Space.R, w, h);
-        Space.Flat = flat;
-        return uv;
-    }
-
-    // Factor that turns a length on a flat screen (distance Position.Z) into the same apparent length at radius Space.R
-    static float ViewScale(Screen screen)
-    {
-        return Space.R / screen.Position.Z;
-    }
-
-    // Cylinder angle of a code panel (lays the panels out if not laid out yet)
-    public float WindowAngle(Workspace w, Window window)
-    {
-        if (window.Position == null)
-            w.Arrange(grab.Window);
-        if (window.Position is not { } position)
-            return 0;
-        var screen = ScreenFor(w, window);
-        return OnPlane(screen) ? (screen.Position.X + position.X) / screen.Position.Z : screen.AngleAt(position.X);
     }
 
     // Child board of a code window that shows the running version side by side (null if there is none)
@@ -1893,54 +1588,6 @@ class Lider : IGame
         board.Position = new Vec3(-(window.UnscaledSize().X * window.Scale * 0.5f + PanelView.OldGap + board.Size.X * 0.5f), 0, InspectR - Space.R);
     }
 
-    // Whether it is a window that, on flat screens, fits a title band drawn separately from the body at the top edge of the window rectangle
-    static bool TitleInRect(Window window)
-    {
-        return window.Content is Code || window.Content is Inspector;
-    }
-
-    // Height of the middle of a code panel's body (0 for panels in a single row; changes only while grabbed)
-    public float WindowY(Workspace w, Window window)
-    {
-        if (window.Position == null)
-            w.Arrange(grab.Window);
-        if (window.Position is not { } position)
-            return 0;
-        var screen = ScreenFor(w, window);
-        // On flat screens the title also fits in the window rectangle, so the body moves down by the title height
-        return OnPlane(screen)
-            ? (screen.Position.Y + position.Y) * ViewScale(screen) - (TitleInRect(window) ? (window.Content is Inspector ? BarH(screen, window) : PanelView.TitleH * window.Scale) * 0.5f : 0)
-            : position.Y;
-    }
-
-    // Panel the ray hits (the focused panel is checked first)
-    WindowHit? WindowAt(Workspace w, Ray ray)
-    {
-        if (w.FocusWindow is { } focusWindow)
-        {
-            if (HitWindow(w, focusWindow, ray) is { } uv)
-                return new WindowHit { Window = focusWindow, Uv = uv };
-        }
-        foreach (var window in w.Windows())
-        {
-            if (window == w.FocusWindow)
-                continue;
-            if (HitWindow(w, window, ray) is { } uv)
-                return new WindowHit { Window = window, Uv = uv };
-        }
-        return null;
-    }
-
-    // Where ray hits window (0..1 within the panel)
-    Vec2? HitWindow(Workspace w, Window window, Ray ray)
-    {
-        // While moving, points at where it is visible
-        var size = window.UnscaledSize();
-        if (MotionOf(window) is { } m)
-            return HitOn(ScreenFor(w, window), ray, m.Angle.Value, m.Y.Value, size.X * m.Scale.Value, size.Y * m.Scale.Value);
-        return HitOn(ScreenFor(w, window), ray, WindowAngle(w, window), WindowY(w, window), size.X * window.Scale, size.Y * window.Scale);
-    }
-
     // Window title band. The same one is attached to windows of any content, and placement, hit testing, and drawing are handled in one path
     Dictionary<Window, TitleView> titles = [];
     int titleCount = 0;
@@ -1960,7 +1607,8 @@ class Lider : IGame
             titleCount++;
         }
         // A panel in its closing animation does not change its contents
-        if (Work is not { } w || (window.Content is Code && !w.Windows().Contains(window)))
+        var w = Stage.Work;
+        if (window.Content is Code && !w.Windows().Contains(window))
             return title;
         title.Marks.Clear();
         if (window.Content is Code)
@@ -1968,15 +1616,15 @@ class Lider : IGame
             title.Tabs = w.TabTitles(window);
             title.Tab = window.Code().Tab;
             // Show the seconds it took to apply the change after the tabs
-            title.Label = MotionOf(window) is { } motion && motion.LandLabel > 0 ? $"{(int)(motion.LandSeconds * 100) / 100.0f}s" : "";
+            title.Label = Stage.MotionOf(window) is { } motion && motion.LandLabel > 0 ? $"{(int)(motion.LandSeconds * 100) / 100.0f}s" : "";
             title.PxW = Panel(window).PxW;
             title.Marks.Add(TitleView.Close);
         }
         else if (window == InspectWindow)
         {
             // While versions are side by side, also show the name of the version being viewed
-            title.Label = $"{(InspectBoard.Load ? "Load" : "Inspector")}{(DraftGame.Shown() ? $": {(Watched.Version == GameVersion.Draft ? DraftGame.Label() : "保存済み")}" : "")}";
-            title.PxW = BarPxW(window) ?? InspectView.PxW;
+            title.Label = $"{(InspectBoard.Load ? "Load" : "Inspector")}{(Game.Draft is { } draft ? $": {(Game.Watched() == draft.Version ? draft.Label() : "保存済み")}" : "")}";
+            title.PxW = BarPxW(window) ?? InspectBoard.PxW;
             title.Marks.Add(TitleView.Close);
         }
         else
@@ -2000,71 +1648,6 @@ class Lider : IGame
         return Math.Max(1, (int)(viewportRect.W * PanelView.TitlePx / window.TitleBar));
     }
 
-    // Placement of window's title band (null if the band is not shown).
-    // The band sits at the top edge of the body. On flat screens it fits in the top edge of the window rectangle
-    TitlePlace? TitlePlaceOf(Workspace w, Window window)
-    {
-        var screen = ScreenFor(w, window);
-        if (window.Content is Code)
-        {
-            // While moving, attach it where it is visible
-            if (MotionOf(window) is { } m)
-                return CodeTitle(screen, window, m.Angle.Value, m.Y.Value, m.Scale.Value, Space.R + m.Z.Value);
-            return window.Position == null ? null : CodeTitle(screen, window, WindowAngle(w, window), WindowY(w, window), window.Scale, Space.R);
-        }
-        if (window == InspectWindow)
-        {
-            if (!TreeVisible())
-                return null;
-            return new TitlePlace
-            {
-                Screen = screen,
-                Angle = BoardAngle(),
-                Y = InspectTitleY(),
-                W = InspectSize().X,
-                H = InspectTitleH(),
-                R = Space.R,
-            };
-        }
-        if (window.Content is not GameView || window.Position is not { } at || window == w.InSpace || !screen.Shown || !LiderShown())
-            return null;
-        if (!OnPlane(screen))
-            return new TitlePlace
-            {
-                Screen = screen,
-                Angle = WindowAngle(w, window),
-                Y = WindowY(w, window) + (window.Size.Y + PanelView.TitleH * window.Scale) * 0.5f,
-                W = window.Size.X,
-                H = PanelView.TitleH * window.Scale,
-                R = Space.R,
-            };
-        if (window.ViewportRect is not { } whole || whole.W <= 0 || window.TitleBar <= 0)
-            return null;
-        // Convert the band height on the display into a length on the screen surface
-        var k = ViewScale(screen);
-        var bar = window.TitleBar * window.Size.X / whole.W;
-        return new TitlePlace
-        {
-            Screen = screen,
-            Angle = (screen.Position.X + at.X) / screen.Position.Z,
-            Y = (screen.Position.Y + at.Y + (window.Size.Y - bar) * 0.5f) * k,
-            W = window.Size.X * k,
-            H = bar * k,
-            R = Space.R,
-        };
-    }
-
-    // Title band on top of the body of a code panel at (angle, y)
-    TitlePlace CodeTitle(Screen screen, Window window, float angle, float y, float scale, float r) => new TitlePlace
-    {
-        Screen = screen,
-        Angle = angle,
-        Y = Panel(window).TitleY(y, scale),
-        W = window.UnscaledSize().X * scale,
-        H = PanelView.TitleH * scale,
-        R = r,
-    };
-
     // Windows with a title band. Order of drawing in front: images on non-flat screens (inspector, game image), Code (focused window first), images on flat screens
     List<Window> Titled(Workspace w)
     {
@@ -2072,9 +1655,9 @@ class Lider : IGame
         List<bool> planes = [false, true];
         foreach (var plane in planes)
         {
-            foreach (var screen in Screens)
+            foreach (var screen in Stage.Work.Screens)
                 foreach (var window in screen.Windows)
-                    if ((window.Content is GameView || window.Content is Inspector) && OnPlane(screen) == plane)
+                    if ((window.Content is GameView || window.Content is Inspector) && screen.OnPlane() == plane)
                         all.Add(window);
             if (plane)
                 break;
@@ -2093,18 +1676,13 @@ class Lider : IGame
     {
         foreach (var window in Titled(w))
         {
-            if (HitTitle(w, window, ray) is not { } uv)
+            if (Stage.TitlePlace(window) is not { } place || Stage.Hit(place, ray) is not { } uv)
                 continue;
-            if (window.Content is not Code && OnPlane(ScreenFor(w, window)) && WindowAt(w, ray) != null)
+            if (window.Content is not Code && Stage.ScreenFor(window).OnPlane() && Stage.CodeAt(ray) != null)
                 return null;
             return new WindowHit { Window = window, Uv = uv };
         }
         return null;
-    }
-
-    Vec2? HitTitle(Workspace w, Window window, Ray ray)
-    {
-        return TitlePlaceOf(w, window) is { } place ? HitOn(place.Screen, ray, place.Angle, place.Y, place.W, place.H) : null;
     }
 
     // Remembers the title mark the ray points at (its background is highlighted)
@@ -2126,31 +1704,28 @@ class Lider : IGame
     {
         var live = Titled(w);
         // Panels in their closing animation keep being drawn too
-        foreach (var (window, _) in motions.Pairs())
+        foreach (var (window, _) in Stage.Motions.Pairs())
             if (!live.Contains(window))
                 live.Add(window);
         foreach (var (window, _) in titles.Pairs())
             if (!live.Contains(window))
                 titles.Remove(window);
         foreach (var window in live)
-            if (TitlePlaceOf(w, window) != null)
+            if (Stage.TitlePlace(window) != null)
                 TitleOf(window).Prepare(text);
     }
 
     // Draws window's title band (world is the view-projection in world coordinates)
-    void DrawTitle(Workspace w, Window window, Mat4 world)
+    void DrawTitle(Workspace w, Window window, Canvas world)
     {
-        if (TitlePlaceOf(w, window) is not { } place || titles.GetOrNull(window) is not { } title || title.Texture is not { } texture)
+        if (Stage.TitlePlace(window) is not { } place || titles.GetOrNull(window) is not { } title || title.Texture is not { } texture)
             return;
-        var flat = Space.Flat;
-        Space.Flat = flat || OnPlane(place.Screen);
-        var on = VpOf(place.Screen, world);
+        var on = Stage.Eye.CanvasOf(place.Screen, world);
         var k = place.R / Space.R;
         // For Code, the board (PanelView) also draws the title background
         if (window.Content is not Code)
             Theme.Plate(on, Theme.Surface, place.Angle, place.Y, Space.R, place.W, place.H);
         Quad3d.Curved(on, texture, new Color(1, 1, 1, 1), place.Angle, place.Y * k, place.R, place.W * k, place.H * k, 0, 1);
-        Space.Flat = flat;
     }
 
     // When the Gfx.Pick result arrives: for a click, opens the first file in the caller chain that is in the list, at that line; when only pointing, puts it in What
@@ -2158,7 +1733,7 @@ class Lider : IGame
     {
         if (!pickPending)
             return;
-        if (Watched.PickResult() is not { } hit)
+        if (Game.Watched().PickResult() is not { } hit)
             return;
         pickPending = false;
         if (hoverPick)
@@ -2217,7 +1792,7 @@ class Lider : IGame
     {
         pickX = x;
         pickY = y;
-        RequestPick(PointerRay(x, y));
+        RequestPick(Stage.Eye.RayAt(x, y));
         hoverPick = true;
     }
 
@@ -2227,7 +1802,7 @@ class Lider : IGame
         var moved = mx != hoverX || my != hoverY;
         hoverX = mx;
         hoverY = my;
-        var game = Paused() && InspectAt(ray) == null && TitleAt(w, ray) == null && WindowAt(w, ray) == null && !Search.Shown;
+        var game = Paused() && InspectAt(ray) == null && TitleAt(w, ray) == null && Stage.CodeAt(ray) == null && !Search.Shown;
         if (moved || !game)
         {
             hoverStill = 0;
@@ -2243,34 +1818,9 @@ class Lider : IGame
 
     const float HoverSeconds = 0.25f;
 
-    // Outside XR, sets the screen size and the camera that draws things fixed to the view.
-    // If lider's elements have not been drawn yet (while only the game image is shown since startup), the camera that views the world is the default one, with the view not slid
-    void SetCameras(int sw, int sh)
-    {
-        viewportW = sw;
-        viewportH = sh;
-        flatViewVp = CameraVp(Space.FlatFov);
-        viewVp = flatViewVp;
-        headToWorld = Mat4.Identity;
-        if (!cameraSet)
-            lastVp = CameraVp(fov);
-    }
-
-    // View-projection of the camera at the origin that looks forward, with this vertical field of view (degrees)
-    Mat4 CameraVp(float degrees) => Camera3d.Vp(new Camera3dOptions
-    {
-        Eye = new Vec3(0, 0, 0),
-        Target = new Vec3(0, 0, 1),
-        Fov = degrees,
-        Near = 0.05f,
-        Far = 100,
-        Aspect = (float)viewportW / viewportH,
-    });
-
     public void Frame(float dt)
     {
-        if (Work is not { } w)
-            return;
+        var w = Stage.Work;
         // The last frame before lider ends or starts over
         if (App.Quitting())
             Session.Save(w, Sys.Seconds());
@@ -2280,19 +1830,17 @@ class Lider : IGame
         var (sw, sh) = Gfx.Size();
         var xr = Xr.Active();
         if (!xr)
-            SetCameras(sw, sh);
+            Stage.Eye.Stand(sw, sh);
         // Screens are placed with the default field of view, which does not follow the zoom (fov)
-        PutAway();
+        Stage.PutAway();
         // The game lider looks at is the version of the game image window that last had focus (the saved version once the draft version is closed)
-        if (w.Focused() is { } focused && focused.Content is GameView seen)
-            Watched.Watch(seen.Version);
-        if (!DraftGame.Shown())
-            Watched.Watch(GameVersion.Saved);
+        if (w.Focused() is { } focused && focused.Content is GameView seen && seen.Version is { } version)
+            Game.Watch(version);
         backdrop.Fill(Space.FlatFov, (float)sw / sh);
         hud.Fill(Space.FlatFov, (float)sw / sh);
         palette.Fill(Space.FlatFov, (float)sw / sh);
-        foreach (var screen in Screens)
-            if (OnPlane(screen))
+        foreach (var screen in Stage.Work.Screens)
+            if (screen.OnPlane())
             {
                 // The display position where the middle of the screen surface appears, and the length that 1 meter on the surface covers on the display.
                 // XR has no display, so use the values seen with the default field of view (used for layout inside windows)
@@ -2300,8 +1848,8 @@ class Lider : IGame
                 var origin = new Vec2(sw * 0.5f + screen.Position.X * perM, sh * 0.5f - screen.Position.Y * perM);
                 if (!xr)
                 {
-                    origin = SurfacePx(screen, 0, 0);
-                    perM = SurfacePx(screen, 1, 0).X - origin.X;
+                    origin = Stage.Eye.PxAt(screen, 0, 0);
+                    perM = Stage.Eye.PxAt(screen, 1, 0).X - origin.X;
                 }
                 SetTitleBars(screen, perM);
                 screen.Project(origin, perM);
@@ -2315,27 +1863,25 @@ class Lider : IGame
                 spaced.ViewportRect = new PixelRect { X = 0, Y = 0, W = sw, H = sh };
             spaced.ContentRect = spaced.ViewportRect;
         }
-        // Pass the camera looking at Space (from the previous frame) in the same form as Xr.View (forward is -Z)
-        GameApp.SpaceVp = lastVp * Mat4.Scale(new Vec3(1, 1, -1));
-        GameApp.InSpace = w.InSpace is { } apart && apart.Content is GameView view && view.Version == GameVersion.Saved;
-        DraftGame.InSpace = w.InSpace != null && !GameApp.InSpace;
         // Input goes to both games, as the position within the image of the game window the mouse is over
         var at = Input.MousePos();
         PointGames(at.X, at.Y);
         // The keyboard is shown to the game only when focus is on the game, and the mouse only while it points at the game
         var keyboard = w.OnGame();
         var mouse = MouseForGame(w, at.X, at.Y);
-        if (GameWindow(GameVersion.Saved) is { } saved)
-            GameApp.Step(dt, keyboard, mouse, GamePxW(saved), GamePxH(saved));
-        if (GameWindow(GameVersion.Draft) is { } draft)
-            DraftGame.Step(dt, keyboard, mouse, GameApp.Position() >= 0, GamePxW(draft), GamePxH(draft), w.Docs);
+        // A game that is placed in Space gets the camera looking at Space (from the previous frame), in the same form as Xr.View (forward is -Z)
+        var camera = Stage.Eye.World * Mat4.Scale(new Vec3(1, 1, -1));
+        if (GameWindow(Game.Saved) is { } saved)
+            Game.Step(dt, GamePxW(saved), GamePxH(saved), new GameInput(keyboard, mouse, saved == w.InSpace ? camera : null));
+        if (Game.Draft is { } draft && GameWindow(draft.Version) is { } beside)
+            Game.StepDraft(dt, GamePxW(beside), GamePxH(beside), new GameInput(keyboard, mouse, beside == w.InSpace ? camera : null), w.Docs);
         // XR has no display (it can only draw to the left and right eyes), so images pasted on the display are drawn as surfaces in space inside the pass to the eyes (DrawScene)
         if (!xr)
-            ScreenView.Draw(Screens, sw, sh, w.InSpace is { } behind ? behind.Content.Picture() : null);
+            ScreenView.Draw(Stage.Work.Screens, sw, sh, w.InSpace is { } behind ? behind.Content.Picture() : null);
         StepTimeline(dt);
         if (!xr)
             DrawTimelineBar(sw, sh);
-        var change = GameApp.Changed();
+        var change = Game.Saved.Changed();
         if (change.Reloaded)
         {
             Reloads++;
@@ -2347,7 +1893,7 @@ class Lider : IGame
         {
             stepping--;
             if (stepping == 0)
-                GameApp.Pause(0);
+                Game.Pause(0);
         }
         DeclareFrame(w, dt);
     }
@@ -2355,9 +1901,9 @@ class Lider : IGame
     // Window showing (on the display) the game image of version
     Window? GameWindow(GameVersion version)
     {
-        if (Work is { } work && work.InSpace is { } inSpace && inSpace.Content is GameView spaced && spaced.Version == version)
+        if (Stage.Work.InSpace is { } inSpace && inSpace.Content is GameView spaced && spaced.Version == version)
             return inSpace;
-        foreach (var screen in Screens)
+        foreach (var screen in Stage.Work.Screens)
             foreach (var window in screen.Windows)
                 if (window.Content is GameView view && view.Version == version && window.Position != null)
                     return window;
@@ -2385,8 +1931,7 @@ class Lider : IGame
     void PointGames(float x, float y)
     {
         gamePointed = null;
-        List<GameVersion> versions = [GameVersion.Draft, GameVersion.Saved];
-        foreach (var version in versions)
+        foreach (var version in Game.Versions())
         {
             if (GameWindow(version) is not { } window || GameUv(window, x, y) is not { } uv)
                 continue;
@@ -2394,13 +1939,12 @@ class Lider : IGame
             gameUv = uv;
             break;
         }
-        if (gamePointed == null && GameWindow(GameVersion.Saved) is { } saved && saved.ContentRect is { } at)
+        if (gamePointed == null && GameWindow(Game.Saved) is { } saved && saved.ContentRect is { } at)
         {
             gameUv = new Vec2((x - at.X) / at.W, (y - at.Y) / at.H);
             gameScreenW = at.W;
         }
-        GameApp.Map.Point(gameUv, gameScreenW);
-        DraftGame.Map.Point(gameUv, gameScreenW);
+        Game.Point(gameUv, gameScreenW);
     }
 
     // If display (x, y) points at window's game image, the position within the image (top left is 0,0). Puts the on-display width of the pointed image in gameScreenW
@@ -2413,15 +1957,17 @@ class Lider : IGame
             gameScreenW = at.W;
             return new Vec2((x - at.X) / at.W, (y - at.Y) / at.H);
         }
-        if (Work is not { } w || lastEye != null || !ScreenFor(w, window).Shown)
+        var w = Stage.Work;
+        if (Stage.Eye.InXr || !Stage.ScreenFor(window).Shown)
             return null;
-        var angle = WindowAngle(w, window);
-        var cy = WindowY(w, window);
-        var uv = HitOn(ScreenFor(w, window), PointerRay(x, y), angle, cy, window.Size.X, window.Size.Y);
+        var angle = Stage.AngleOf(window);
+        var cy = Stage.HeightOf(window);
+        var uv = Stage.Eye.HitBoard(Stage.ScreenFor(window), Stage.Eye.RayAt(x, y), angle, cy, window.Size.X, window.Size.Y);
         if (uv == null)
             return null;
         var half = window.Size.X * 0.5f / Space.R;
-        gameScreenW = Math.Max(1, Math.Abs(ViewportPoint(Space.At(angle + half, cy, Space.R)).X - ViewportPoint(Space.At(angle - half, cy, Space.R)).X));
+        var shape = Stage.Eye.Around();
+        gameScreenW = Math.Max(1, Math.Abs(ViewportPoint(shape.At(angle + half, cy, Space.R)).X - ViewportPoint(shape.At(angle - half, cy, Space.R)).X));
         return uv;
     }
 
@@ -2433,23 +1979,23 @@ class Lider : IGame
     // While lider's elements are hidden (only the game is shown), the band is not shown
     void SetTitleBars(Screen screen, float perM)
     {
-        var bar = Math.Round(PanelView.TitleH * (Space.Flat ? Space.FlatScale : 1) / ViewScale(screen) * perM);
+        var bar = Math.Round(PanelView.TitleH * (Stage.Eye.Unrolled() ? Space.FlatScale : 1) / screen.ViewScale() * perM);
         foreach (var window in screen.Windows)
             if (window.Content is GameView || window.Content is Inspector)
-                window.TitleBar = Work != null && LiderShown() ? bar : 0;
+                window.TitleBar = !Stage.Hidden ? bar : 0;
     }
 
     // Whether it is a game image window that can be closed (the saved version cannot be closed)
-    static bool Closable(Window window)
+    bool Closable(Window window)
     {
-        return window.Content is GameView view && view.Version == GameVersion.Draft;
+        return window == draftWindow;
     }
 
     string GameTitle(Window window)
     {
-        if (Closable(window))
-            return DraftGame.Label();
-        return DraftGame.Shown() ? "保存済み" : "Game";
+        if (Game.Draft is not { } draft)
+            return "Game";
+        return Closable(window) ? draft.Label() : "保存済み";
     }
 
     void DrawTimelineBar(int sw, int sh)
@@ -2468,19 +2014,19 @@ class Lider : IGame
     // Passes event to the game (while side by side, to the draft version too)
     void SendGame(InputEvent e)
     {
-        GameApp.Send(e);
-        DraftGame.Send(e);
+        Game.Send(e);
     }
 
     // Shows / stops showing the saved version and the draft version side by side (splits the backdrop screen evenly into left and right)
     public void ToggleCompare()
     {
-        if (DraftGame.Shown())
+        if (Game.Draft != null)
         {
-            DraftGame.Close();
+            Game.StopComparing();
             // If the window being closed has focus, move it to the saved version's window
-            if (Work is { } w && draftWindow is { } closing)
+            if (draftWindow is { } closing)
             {
+                var w = Stage.Work;
                 if (w.Focused() == closing)
                     w.FocusTo(gameWindow);
                 if (w.InSpace == closing)
@@ -2490,8 +2036,7 @@ class Lider : IGame
             draftWindow = null;
             return;
         }
-        DraftGame.Open();
-        var draft = new Window { Content = new GameView { Version = GameVersion.Draft } };
+        var draft = new Window { Content = new GameView { Version = Game.Compare() } };
         draftWindow = draft;
         // The game image is placed before the code panels
         backdrop.Windows.Insert(1, draft);
@@ -2499,7 +2044,7 @@ class Lider : IGame
 
     // Whether the code panels are on the same screen as the game image (backdrop).
     // If false, the code panels are on the code screen in front, overlaid translucently on the game image
-    public bool Tiled() => Work is { } work && work.Home == backdrop;
+    public bool Tiled() => Stage.Work.Home == backdrop;
 
     // Arrangements: the 2 built-in ones (overlay, side by side) and the ones users recorded. Looked up by name
     public List<Arrangement> Arrangements = [];
@@ -2568,44 +2113,45 @@ class Lider : IGame
         keysLoaded = true;
         if (file.Text is not { } text)
             return;
-        Keymap.Load(text);
+        var keys = Stage.Work.Editor.Keymap;
+        keys.Load(text);
         // At least one key that brings focus back from the game is always needed
-        if (Keymap.StrokeOf("focus:game") == "")
-            Keymap.Bind("f1", "focus:game");
+        if (keys.StrokeOf("focus:game") == "")
+            keys.Bind("f1", "focus:game");
     }
 
-    static void SaveKeys()
+    void SaveKeys()
     {
-        _ = Io.SaveText(KeysPath, $"{Keymap.Lines().Join("\n")}\n");
+        _ = Io.SaveText(KeysPath, $"{Stage.Work.Editor.Keymap.Lines().Join("\n")}\n");
     }
 
-    static string KeyPrompt(string name)
+    string KeyPrompt(string name)
     {
-        var now = Keymap.ShownOf(name);
+        var now = Stage.Work.Editor.Keymap.ShownOf(name);
         return $"{name} の key を押す (今は {(now != "" ? now : "無し")}。Esc でやめる)";
     }
 
     // Binds the pressed key to the command that waits for one. Esc cancels. For keys that cannot be bound, shows the reason and keeps waiting
     void TakeKey(Workspace w, string command, KeyDownEvent pressedKey)
     {
-        if (pressedKey.Key == Key.Escape || EditorHost.NameOf(pressedKey.Key, pressedKey.Plain) is not { } key)
+        if (pressedKey.Key == Key.Escape || Keymap.NameOf(pressedKey.Key, pressedKey.Plain) is not { } key)
         {
             Search.Cancel(w);
             return;
         }
-        var stroke = Keymap.Stroke(key);
+        var stroke = w.Editor.Mods.Stroke(key);
         if (!Keymap.Assignable(stroke))
         {
             Search.Prompt = $"{Keymap.Shown(stroke)} は割り当てられない (Ctrl か Alt を付けた key か、F key)";
             return;
         }
         // Do not let other commands take the key that brings focus back from the game
-        if (command != "focus:game" && Keymap.Binds(key, "focus:game"))
+        if (command != "focus:game" && w.Editor.Keymap.Binds(stroke, "focus:game"))
         {
             Search.Prompt = $"{Keymap.Shown(stroke)} は focus:game の key なので割り当てられない";
             return;
         }
-        Keymap.Bind(stroke, command);
+        w.Editor.Keymap.Bind(stroke, command);
         SaveKeys();
         Search.Cancel(w);
     }
@@ -2647,8 +2193,7 @@ class Lider : IGame
     // Restores the named arrangement (false if missing)
     public bool Arrange(string name)
     {
-        if (Work is not { } w)
-            return false;
+        var w = Stage.Work;
         foreach (var a in Arrangements)
         {
             if (a.Name != name)
@@ -2662,7 +2207,7 @@ class Lider : IGame
             viewX.Snap(0);
             followed = null;
             // At the new place, it grows from a small size, the same as when opened
-            motions.Clear();
+            Stage.Motions.Clear();
             PlaceInspector(w);
             return true;
         }
@@ -2683,8 +2228,7 @@ class Lider : IGame
     // Records the current arrangement as name and writes it to the file (overwrites an arrangement with the same name)
     public void SaveArrangement(string name)
     {
-        if (Work is not { } w)
-            return;
+        var w = Stage.Work;
         Keep(Arrangement.Capture(name, w));
         ArrangementName = name;
         List<string> lines = [];
@@ -2714,7 +2258,7 @@ class Lider : IGame
             savedStates.Add(name);
             ListCommands();
         }
-        StateNotice = Watched.Save(StateSlots + at) is not { } error ? "" : $"状態「{name}」を控えられません: {error}";
+        StateNotice = Game.Watched().Save(StateSlots + at) is not { } error ? "" : $"状態「{name}」を控えられません: {error}";
     }
 
     // Whether it is an inspector value row that can be rewritten while paused (expand/collapse rows, method rows, and separator rows cannot be written)
@@ -2737,7 +2281,7 @@ class Lider : IGame
     // Rewrites the value at path in the game of the version lider is looking at to the value of text (only while paused). If it cannot be written, reports the reason
     public void SetValue(string path, string text)
     {
-        StateNotice = Watched.Set(path, text) is not { } error ? "" : $"{path} に書けません: {error}";
+        StateNotice = Game.Set(path, text) is not { } error ? "" : $"{path} に書けません: {error}";
     }
 
     // Loads the state recorded as name into the game of the version lider is looking at. If it cannot be loaded, the game keeps running as is and the reason is reported.
@@ -2746,81 +2290,23 @@ class Lider : IGame
     {
         if (savedStates.IndexOrNull(item => item == name) is not { } at)
             return false;
-        StateNotice = Watched.Load(StateSlots + at) is not { } error ? "" : $"状態「{name}」に戻せません: {error}";
+        StateNotice = Game.Watched().Load(StateSlots + at) is not { } error ? "" : $"状態「{name}」に戻せません: {error}";
         return true;
     }
 
-    // Moves window to the next screen (cycles through the screens that lay out windows).
-    // Screens whose rule stacks from an edge (hints, search) are for showing fixed things, so they are not move targets
-    public void MoveToNextScreen(Workspace w, Window window)
-    {
-        if (w.ScreenOf(window) is not { } on)
-            return;
-        var at = Screens.IndexOrNull(item => item == on) ?? -1;
-        for (var i = 1; i < Screens.Count; i++)
-        {
-            var next = Screens[(at + i) % Screens.Count];
-            if (next.Layout is Stack)
-                continue;
-            w.MoveTo(window, next);
-            // At the new place, it grows from a small size, the same as when opened
-            motions.Remove(window);
-            if (window.Content is Code)
-                w.Home = next == w.CodeScreen ? null : next;
-            return;
-        }
-    }
-
-    // Fits the panel size to Zen. The px for one panel to fit on the display is decided by the panel's px size (scale) and the field of view
-    void FitWindows()
-    {
-        if (Work is not { } w)
-            return;
-        foreach (var window in w.Windows())
-        {
-            window.PxW = window.WidthPx;
-            window.PxH = window.HeightPx;
-            if (ZenShown() && window == w.FocusWindow)
-            {
-                if (lastEye != null)
-                    window.PxW = PanelView.BasePxW * 3 / 2;
-                else
-                {
-                    var (sw, sh) = Gfx.Size();
-                    var half = w.CodeScreen.Radius() * Math.Tan(fov * 0.5f * Math.PI / 180);
-                    var perPx = PanelView.BaseW / PanelView.BasePxW * window.Scale;
-                    window.PxW = Math.Max(window.PxW, (int)(2 * half * sw / sh * ZenFill / perPx));
-                    window.PxH = Math.Max(window.PxH, (int)(2 * half * ZenFill / perPx) - PanelView.TitlePx);
-                }
-            }
-            // On flat screens, fit the title and body exactly into the rectangle decided by the arrangement rule
-            var screen = ScreenFor(w, window);
-            if (OnPlane(screen) && window.Position != null)
-            {
-                var perPx = PanelView.BaseW / PanelView.BasePxW * window.Scale / ViewScale(screen);
-                // To avoid overflowing the rectangle, the user-set minimum size (Window.MinPxW) is not applied
-                window.PxW = Math.Max(1, (int)(window.Size.X / perPx));
-                window.PxH = Math.Max(1, (int)(window.Size.Y / perPx) - PanelView.TitlePx);
-            }
-            var panel = Panel(window);
-            panel.PxW = window.PxW;
-            panel.PxH = window.PxH;
-        }
-    }
-
     // Highlights the edge being pointed at or dragged (world is the view-projection in world coordinates)
-    void DrawEdge(Workspace w, Mat4 world)
+    void DrawEdge(Workspace w, Canvas world)
     {
         var edge = sizing != null ? sizingEdge : edgeHover;
         if ((sizing ?? edgeHoverWindow) is not { } window || window.Position is not { } at)
             return;
-        var screen = ScreenFor(w, window);
+        var screen = Stage.ScreenFor(window);
         var color = new Color(Theme.Accent.R, Theme.Accent.G, Theme.Accent.B, 0.9f);
-        var line = 0.005f / Apparent(screen);
+        var line = 0.005f / screen.Apparent();
         if ((edge & 1) != 0)
-            SurfaceQuad(screen, world, new Vec4(at.X + window.Size.X * 0.5f + line, at.Y, line, window.Size.Y), color, null);
+            Stage.Eye.DrawRect(screen, world, new Vec4(at.X + window.Size.X * 0.5f + line, at.Y, line, window.Size.Y), color);
         if ((edge & 2) != 0)
-            SurfaceQuad(screen, world, new Vec4(at.X, at.Y - window.Size.Y * 0.5f - line, window.Size.X, line), color, null);
+            Stage.Eye.DrawRect(screen, world, new Vec4(at.X, at.Y - window.Size.Y * 0.5f - line, window.Size.X, line), color);
     }
 
     // Width of the part of a window edge that is dragged to resize (meters; apparent length at radius Space.R; outside the window)
@@ -2830,13 +2316,13 @@ class Lider : IGame
     // Only edges that the rule of the window's screen allows can be dragged
     public int EdgeAt(Workspace w, Window window, Ray ray)
     {
-        var screen = ScreenFor(w, window);
-        if (grab.Holding() || window.Position is not { } position || !screen.Shown)
+        var screen = Stage.ScreenFor(window);
+        if (Stage.Grab.Holding() || window.Position is not { } position || !screen.Shown)
             return 0;
         var can = screen.Layout.Edges(screen, window);
-        if (can == 0 || SurfacePoint(screen, ray) is not { } p)
+        if (can == 0 || Stage.Eye.Meet(screen, ray) is not { } p)
             return 0;
-        var band = EdgeW / Apparent(screen);
+        var band = EdgeW / screen.Apparent();
         var x = p.X - (position.X + window.Size.X * 0.5f);
         var y = position.Y - window.Size.Y * 0.5f - p.Y;
         // Outside the right edge and outside the bottom edge (both at the corner)
@@ -2855,7 +2341,7 @@ class Lider : IGame
             if (foundEdge != 0)
                 return focused;
         }
-        foreach (var screen in Screens)
+        foreach (var screen in Stage.Work.Screens)
             foreach (var window in screen.Windows)
             {
                 foundEdge = EdgeAt(w, window, ray);
@@ -2868,10 +2354,10 @@ class Lider : IGame
     // Moves the dragged edge to where the ray points (the screen rule decides which borders move and how)
     public void DragEdge(Workspace w, Ray ray)
     {
-        if (sizing is not { } window || Zen || window.Position == null)
+        if (sizing is not { } window || Stage.Zen || window.Position == null)
             return;
-        var screen = ScreenFor(w, window);
-        if (SurfacePoint(screen, ray) is not { } p)
+        var screen = Stage.ScreenFor(window);
+        if (Stage.Eye.Meet(screen, ray) is not { } p)
             return;
         // The edge does not necessarily move by as much as the size grew (a non-moving window in the middle expands to both sides), so repeat until the edge comes close to the pointed place
         for (var i = 0; i < 4 && BottomRight(window) is { } corner; i++)
@@ -2893,18 +2379,18 @@ class Lider : IGame
     {
         if (w.Focused() is not { } window || window.Position == null)
             return;
-        var screen = ScreenFor(w, window);
-        screen.Layout.Grow(screen, window, dx / Apparent(screen), dy / Apparent(screen));
+        var screen = Stage.ScreenFor(window);
+        screen.Layout.Grow(screen, window, dx / screen.Apparent(), dy / screen.Apparent());
         // A Code window is lifted slightly while it is moved by keys
         if (window == w.FocusWindow)
-            LiftByKey(window);
+            Stage.LiftByKey(window);
     }
 
     // Notifies the rule of the screen that holds the focused window
     void TellLayout(Workspace w, string message)
     {
         if ((w.Focused() ?? w.FocusWindow) is { } window)
-            _ = ScreenFor(w, window).Layout.Tell(message);
+            _ = Stage.ScreenFor(window).Layout.Tell(message);
     }
 
     public void StartEdge(Window window, int edge)
@@ -2924,53 +2410,44 @@ class Lider : IGame
     int foundEdge = 0;
     Window? edgeHoverWindow = null;
 
-    // Fraction of the display taken by a Zen panel
-    const float ZenFill = 0.96f;
-
     void DeclareFrame(Workspace w, float dt)
     {
-        FitWindows();
-        DeclareGap.Frame++;
-        Space.Flat = !Xr.Active();
+        Stage.FitCode();
+        foreach (var window in w.Windows())
+        {
+            var panel = Panel(window);
+            panel.PxW = window.PxW;
+            panel.PxH = window.PxH;
+        }
+        InspectBoard.Lapse();
         LoadArrangements(w);
         LoadKeys();
         PlaceInspector(w);
         // Records are received and discarded even while lider is not shown (not accumulated)
         var changed = InspectBoard.Tree.ScopeId != tracedScope;
         tracedScope = InspectBoard.Tree.ScopeId;
-        w.Trace.Take(tracedScope != "" ? InspectTree.ScopePin : "");
+        w.Trace.Take(Game.Watched().TakeTraceFor(tracedScope != "" ? InspectTree.ScopePin : ""), Game.Watched().TakeValues());
         // The lines taken now ran before the scope changed, so they are of other instances too
         if (changed)
             w.Trace.ForgetLines();
-        Costs.Refresh();
+        Costs.Refresh(Game.Watched());
         Costs.Viewing = InspectBoard.Shown && InspectBoard.Load;
         // While viewing the profile, show load numbers in place of line numbers (line numbers are not drawn, and the column is wide enough for 4 digits)
         var numbersOff = Costs.Enabled && Costs.Viewing;
-        DocView.LineNumbers = !numbersOff;
-        DocView.MinNumberWidth = numbersOff && text != null ? PanelView.NumberCells * PanelText().CellW : 0;
+        w.Editor.Metrics.LineNumbers = !numbersOff;
+        w.Editor.Metrics.MinNumberWidth = numbersOff ? PanelView.NumberCells * PanelText().CellW : 0;
         LogFocus(w);
-        if (!LiderShown() || !Quad3d.Ensure())
+        if (text is not { } glyphs || Stage.Hidden || !Quad3d.Ensure())
             return;
         PanelView.DeclareShaders();
         Opacity = Ease.Toward(Opacity, w.OnGame() ? GameOpacity : 1, dt, 0.25f);
-        var glyphs = text ?? MonoText.Make("lider_mono", Ttf, 15);
-        if (text == null)
-        {
-            text = glyphs;
-            // Match the editor width and line height to lider's columns
-            Document.Boot(glyphs.CellW, glyphs.LineH);
-            Session.ScrollTops();
-        }
         var panelText = PanelText();
         w.Tick(dt);
-        if (w.FocusWindow is { } focusWindow)
-            EditorHost.Focus(focusWindow.Code().ViewId());
-        EditorHost.Step();
         w.Sync();
         TakePick(w);
 
         Cues.Declare();
-        Fields.Refresh();
+        Fields.Refresh(Game);
         FollowScope();
         // Collect the field declarations of the panels and the method declarations of the inspector
         var now = fieldFrames;
@@ -2980,34 +2457,34 @@ class Lider : IGame
         // Texture redraws are done outside the pass to the display
         foreach (var window in w.Windows())
         {
-            if (Space.Flat && !window.Sized)
+            if (Stage.Eye.Unrolled() && !window.Sized)
             {
                 window.Sized = true;
                 window.Scale = Space.FlatScale;
             }
             var panel = Panel(window);
-            panel.Errors = w.ErrorsIn(window.Code().Doc().Path);
+            panel.Errors = w.ErrorsIn(window.Code().Doc().Path());
             panel.Notices = InitNotices(w, window);
             panel.ErrorsVersion = w.ErrorsVersion;
             panel.Costs = Costs;
-            panel.Fields = Fields.For(Search.DeclarationsIn(window.Code().Doc().Path), EditorHost.FirstLine(window.Code().ViewId()), EditorHost.LastLine(window.Code().ViewId()));
+            panel.Fields = Fields.For(Search.DeclarationsIn(window.Code().Doc().Path()), window.Code().View().FirstVisibleLine(), window.Code().View().LastVisibleLine());
             var differs = window == w.FocusWindow && window.Code().Doc().Differs();
-            panel.OldShown = differs && PanelView.SideBySide && !ZenShown();
+            panel.OldShown = differs && DiffBeside && !Stage.ZenShown();
             PlaceDiff(window, panel.OldShown);
-            panel.Inline = differs && !PanelView.SideBySide;
-            EditorHost.SetGaps(window.Code().ViewId(), panel.Inline ? window.Code().Doc().InlineGaps() : []);
-            _ = panel.Prepare(window.Code().Doc(), panelText, w.Trace);
+            panel.Inline = differs && !DiffBeside;
+            window.Code().View().SetGaps(panel.Inline ? window.Code().Doc().InlineGaps() : []);
+            _ = panel.Prepare(w.Editor, panelText, w.Trace);
         }
-        w.Arrange(grab.Window);
+        Stage.Arrange();
         // Panels in their closing animation are not redrawn, but they are drawn, so keep declaring the texture
-        foreach (var (window, _) in motions.Pairs())
+        foreach (var (window, _) in Stage.Motions.Pairs())
             if (!w.Windows().Contains(window))
                 Panel(window).Declare(panelText);
         // Keep the atlas even for text other than the panel body text, since hints and inspect use it
         glyphs.Glyphs.Ensure();
         if (Search.Shown || InspectBoard.Shown)
             Search.Refresh(w);
-        InspectBoard.Prepare(panelText, w, Search, Fields, Costs);
+        InspectBoard.Prepare(panelText, Game.Watched(), w, Search, Fields, Costs);
         PrepareTitles(w, panelText);
         if (Search.Shown)
             searchView.Prepare(Search, panelText);
@@ -3021,15 +2498,11 @@ class Lider : IGame
 
         if (Xr.Active())
         {
-            if (Xr.View(XrEye.Left, 0.05f, 100) is not { } left || Xr.View(XrEye.Right, 0.05f, 100) is not { } right)
+            var eyes = Stage.Eye.Look();
+            if (eyes.Count == 0)
                 return;
-            if (!anchor.IsSet())
-                anchor.Recenter(left, right);
-            lastEye = left;
-            gaze = Gaze(left, right);
-            headToWorld = HeadToWorld(left, right);
             // The pointing ray is the first available of: the pressing hand, the right hand, the left hand
-            var aim = (activeHand >= 0 ? HandRay(activeHand) : null) ?? HandRay(1) ?? HandRay(0) ?? gaze;
+            var aim = (activeHand >= 0 ? HandRay(activeHand) : null) ?? HandRay(1) ?? HandRay(0) ?? Stage.Eye.Gaze;
             for (var h = 0; h < 2; h++)
                 AimAt(h, HandRay(h));
             // The left hand's Y toggles the on-screen keyboard
@@ -3044,51 +2517,44 @@ class Lider : IGame
             if (!w.OnGame())
             {
                 if (!Search.Shown)
-                    w.Look(WindowAt(w, gaze) is { } windowAt ? windowAt.Window : null, dt);
+                    w.Look(Stage.CodeAt(Stage.Eye.Gaze) is { } windowAt ? windowAt.Window : null, dt);
                 Controllers(w, aim, dt);
                 ShowHints(w, aim);
             }
             else
                 HideHints();
-            DrawEye(w, left);
-            DrawEye(w, right);
+            foreach (var eye in eyes)
+                DrawEye(w, eye);
             return;
         }
-        lastEye = null;
 
         // The sideways view slide and the width that fits on the display are counted in meters on the code screen surface
         var depth = w.CodeScreen.Radius();
-        var halfViewportH = depth * Math.Tan(fov * 0.5f * Math.PI / 180);
+        var halfViewportH = Stage.Eye.HalfHeight(depth);
         var mouse = Input.MousePos();
         var forGame = MouseForGame(w, mouse.X, mouse.Y);
-        if (!forGame && Input.MouseDown(MouseButton.Right) && !grab.Holding() && HeldScreen == null)
+        if (!forGame && Input.MouseDown(MouseButton.Right) && !Stage.Grab.Holding() && HeldScreen == null)
         {
             var dx = Input.MouseDelta().X;
-            viewTarget -= dx * 2 * halfViewportH / viewportH;
+            viewTarget -= dx * 2 * halfViewportH / Stage.Eye.DisplayH;
             viewX.Snap(viewTarget);
         }
-        var pxPerM = viewportH / (2 * halfViewportH);
+        var pxPerM = Stage.Eye.DisplayH / (2 * halfViewportH);
         if (AreaW > 0)
             FitArea(w, pxPerM);
         else
-            FollowFocus(w, halfViewportH * viewportW / viewportH);
+            FollowFocus(w, halfViewportH * Stage.Eye.DisplayW / Stage.Eye.DisplayH);
         viewX.Step(viewTarget, dt);
-        // Moving the view causes parallax between layers, so the view stays at the origin and things are shifted sideways in proportion to depth (every layer shifts by the same angle).
-        // If an area is set, align vertically with the middle of the area too
-        var slide = Mat4.Identity with { M02 = -viewX.Value / depth };
-        if (AreaW > 0)
-        {
-            // The panel title sits above the body, so align the middle of the height including the title (height TitleH / 2 on the surface) with the middle of the area
-            slide = slide with { M12 = ((viewportH * 0.5f - AreaY - AreaH * 0.5f) / pxPerM - AreaCenterY() - w.CodeScreen.Position.Y) / depth };
-        }
-        lastVp = CameraVp(fov) * slide;
-        cameraSet = true;
+        // If an area is set, align vertically with the middle of the area too:
+        // the panel title sits above the body, so the middle of the height including the title (height TitleH / 2 on the surface) goes to the middle of the area
+        Stage.Eye.Slide(-viewX.Value / depth,
+            AreaW > 0 ? ((Stage.Eye.DisplayH * 0.5f - AreaY - AreaH * 0.5f) / pxPerM - AreaCenterY() - w.CodeScreen.Position.Y) / depth : 0);
         PointOsk(w, 0, null);
-        PointOsk(w, 1, PointerRay(mouse.X, mouse.Y));
+        PointOsk(w, 1, Stage.Eye.RayAt(mouse.X, mouse.Y));
         if (!forGame)
         {
-            Hover(w, PointerRay(mouse.X, mouse.Y), mouse.X, mouse.Y, dt);
-            ShowHints(w, PointerRay(mouse.X, mouse.Y));
+            Hover(w, Stage.Eye.RayAt(mouse.X, mouse.Y), mouse.X, mouse.Y, dt);
+            ShowHints(w, Stage.Eye.RayAt(mouse.X, mouse.Y));
         }
         else
         {
@@ -3096,7 +2562,7 @@ class Lider : IGame
             ShowGameHints(w);
         }
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, Load = GfxLoadAction.Load });
-        DrawScene(w, lastVp);
+        DrawScene(w, Stage.Eye.World);
         Gfx.EndPass();
     }
 
@@ -3114,7 +2580,7 @@ class Lider : IGame
     void FitArea(Workspace w, float pxPerM)
     {
         // The inspector goes at the left of the area, at the same height as the panel body
-        InspectView.SetSize(AreaW * AreaBoard / pxPerM / InspectScale(), (AreaH / pxPerM - PanelView.TitleH * Space.FlatScale) / InspectScale());
+        InspectBoard.SetSize(AreaW * AreaBoard / pxPerM / InspectScale(), (AreaH / pxPerM - PanelView.TitleH * Space.FlatScale) / InspectScale());
         var gap = Strip.Gap * pxPerM;
         foreach (var window in w.Windows())
         {
@@ -3126,33 +2592,33 @@ class Lider : IGame
         if (w.FocusWindow is not { } focus)
         {
             // If there is no panel, align the inspector's left edge with the area's left edge
-            if (TreeVisible())
+            if (Stage.ShowsInspector(InspectWindow))
             {
-                viewTarget = BoardAngle() * Space.R - InspectSize().X * 0.5f - (AreaX - viewportW * 0.5f) / pxPerM;
+                viewTarget = InspectLeft() - (AreaX - Stage.Eye.DisplayW * 0.5f) / pxPerM;
                 viewX.Snap(viewTarget);
             }
             return;
         }
-        if (grab.Holding())
+        if (Stage.Grab.Holding())
             return;
         // Align the panel's right edge with the area's right edge
-        var right = WindowAngle(w, focus) * Space.R + focus.UnscaledSize().X * focus.Scale * 0.5f;
-        viewTarget = right - (AreaX + AreaW - viewportW * 0.5f) / pxPerM;
+        var right = Stage.AngleOf(focus) * Space.R + focus.UnscaledSize().X * focus.Scale * 0.5f;
+        viewTarget = right - (AreaX + AreaW - Stage.Eye.DisplayW * 0.5f) / pxPerM;
     }
 
     // When focus moves or a panel moves, move the view target until the focused panel is visible (after the row is moved, it does not follow until the next move)
     void FollowFocus(Workspace w, float halfViewport)
     {
         // If there are no code panels, move the inspector to the left edge of the display
-        if (w.FocusWindow == null && TreeVisible() && ScreenFor(w, InspectWindow) == w.CodeScreen)
-            viewTarget = BoardAngle() * Space.R - InspectSize().X * 0.5f - FollowMargin + halfViewport;
-        if (w.FocusWindow is not { } window || grab.Holding() || ScreenFor(w, window) != w.CodeScreen)
+        if (w.FocusWindow == null && Stage.ShowsInspector(InspectWindow) && Stage.ScreenFor(InspectWindow) == w.CodeScreen)
+            viewTarget = InspectLeft() - FollowMargin + halfViewport;
+        if (w.FocusWindow is not { } window || Stage.Grab.Holding() || Stage.ScreenFor(window) != w.CodeScreen)
             return;
-        var angle = WindowAngle(w, window);
+        var angle = Stage.AngleOf(window);
         // If the inspector is lined up right to the left of the focused panel, move the view so the inspector is visible too (its left edge; 0 if not lined up)
         var row = w.CodeScreen.Windows;
-        var beside = TreeVisible() && row.Contains(InspectWindow) && row.IndexOrNull(item => item == InspectWindow) == (row.IndexOrNull(item => item == window) ?? -1) - 1;
-        var board = beside ? BoardAngle() * Space.R - InspectSize().X * 0.5f : 0;
+        var beside = Stage.ShowsInspector(InspectWindow) && row.Contains(InspectWindow) && row.IndexOrNull(item => item == InspectWindow) == (row.IndexOrNull(item => item == window) ?? -1) - 1;
+        var board = beside ? InspectLeft() : 0;
         if (window == followed && angle == followedAngle && window.Scale == followedScale && board == followedBoard && OldBoardW() == followedOld)
             return;
         followed = window;
@@ -3192,7 +2658,7 @@ class Lider : IGame
     // Placed at the bottom edge of the saved version's game image. If an area (--area) is set, at the bottom edge of the part of the image inside the area
     PixelRect? TimelineRect()
     {
-        if (!timelineShown || gameWindow.ContentRect is not { } at || GameApp.Count() == 0)
+        if (!timelineShown || gameWindow.ContentRect is not { } at || Game.Kept() == 0)
             return null;
         var x0 = at.X;
         var x1 = at.X + at.W;
@@ -3215,9 +2681,9 @@ class Lider : IGame
     // While paused, show the bar and slide the paused-position mark to the current frame (even while lider is hidden)
     void StepTimeline(float dt)
     {
-        if (GameApp.Position() >= 0 && GameApp.Count() > 0)
+        if (Game.Position() >= 0 && Game.Kept() > 0)
         {
-            var x = TimelineX(GameApp.Position(), GameApp.Count());
+            var x = TimelineX(Game.Position(), Game.Kept());
             if (!timelineShown)
                 timeline.Snap(x);
             timeline.Step(x, dt);
@@ -3240,19 +2706,6 @@ class Lider : IGame
         barBatch.Rect(band.X + (0.5f + timeline.Value) * band.W - TimelineMarkW * 0.5f, band.Y, TimelineMarkW, TimelineMarkH, new Color(1.0f, 0.6f, 0.15f, 1));
     }
 
-    // Matrix from head coordinates (origin at the midpoint of both eyes, +Z forward) to lider's space
-    Mat4 HeadToWorld(XrView left, XrView right)
-    {
-        var flip = Mat4.Scale(new Vec3(1, 1, -1));
-        return flip * anchor.ToLocal().Inverse() * Mat4.Translate((left.Position + right.Position) * 0.5f) * left.Orientation.ToMat4() * flip;
-    }
-
-    // Turns the head direction (from the midpoint of both eyes, forward along the left eye's direction) into a ray in lider's space
-    Ray Gaze(XrView left, XrView right)
-    {
-        return FromLocal((left.Position + right.Position) * 0.5f, left.Orientation * new Vec3(0, 0, -1));
-    }
-
     static XrHand Hand(int hand) => hand == 0 ? XrHand.Left : XrHand.Right;
 
     // Turns a hand's (0 left, 1 right) aim into a ray in lider's space (null if the pose is not available)
@@ -3260,7 +2713,7 @@ class Lider : IGame
     {
         if (Xr.Input(Hand(hand)) is not { } input || input.AimPose is not { } aim)
             return null;
-        return FromLocal(aim.Position, aim.Orientation * new Vec3(0, 0, -1));
+        return Stage.Eye.FromXr(aim.Position, aim.Orientation * new Vec3(0, 0, -1));
     }
 
     // Converts the hand's grip position into lider's space (null if the pose is not available)
@@ -3268,7 +2721,7 @@ class Lider : IGame
     {
         if (Xr.Input(Hand(hand)) is not { } input || input.GripPose is not { } grip)
             return null;
-        return FromLocal(grip.Position, new Vec3(0, 0, -1)).Origin;
+        return Stage.Eye.FromXr(grip.Position, new Vec3(0, 0, -1)).Origin;
     }
 
     // Triggers of both hands: press where pointing, and drag by moving while pulled. Only one hand at a time can press and drag; it continues until the hand that pulled first releases.
@@ -3310,11 +2763,11 @@ class Lider : IGame
         if (pointed is not { } ray)
             return;
         var onWindow = false;
-        foreach (var screen in Screens)
+        foreach (var screen in Stage.Work.Screens)
         {
             if (!screen.Shown)
                 continue;
-            if (SurfacePoint(screen, ray) is not { } at)
+            if (Stage.Eye.Meet(screen, ray) is not { } at)
                 continue;
             var hit = false;
             foreach (var window in screen.Windows)
@@ -3336,30 +2789,30 @@ class Lider : IGame
         var none = new XrInput(false, new Vec2(0, 0), 0, 0, false, false, false, false, null, null);
         var right = Xr.Input(XrHand.Right) ?? none;
         var left = Xr.Input(XrHand.Left) ?? none;
-        pointer = Space.OnCylinderAt(RayOn(w.CodeScreen, aim), Space.R);
+        pointer = Stage.Eye.OnCylinder(w.CodeScreen, aim);
 
         var rGrip = right.Grip > (rightGrip ? 0.3f : 0.7f);
         var lGrip = left.Grip > (leftGrip ? 0.3f : 0.7f);
-        if (rGrip && !rightGrip && pointer is { } start && WindowAt(w, aim) is { } hit)
+        if (rGrip && !rightGrip && pointer is { } start && Stage.CodeAt(aim) is { } hit)
         {
             w.FocusWindow = hit.Window;
-            if (ScreenFor(w, hit.Window) == w.CodeScreen)
-                grab.Start(hit.Window, w.CodeScreen.XAt(start.Angle), start.Y);
+            if (Stage.ScreenFor(hit.Window) == w.CodeScreen)
+                Stage.Grab.Start(hit.Window, w.CodeScreen.XAt(start.Angle), start.Y);
         }
         if (!rGrip && rightGrip)
-            grab.Release();
-        if (grab.Holding())
+            Stage.Grab.Release();
+        if (Stage.Grab.Holding())
         {
             if (!lGrip && leftGrip && pointer is { } end)
-                grab.ReleaseTwo(w.CodeScreen.XAt(end.Angle), end.Y);
+                Stage.Grab.ReleaseTwo(w.CodeScreen.XAt(end.Angle), end.Y);
             if (lGrip && GripPoint(0) is { } a && GripPoint(1) is { } b)
             {
                 if (!leftGrip)
-                    grab.StartTwo(a, b);
-                grab.MoveTwo(a, b);
+                    Stage.Grab.StartTwo(a, b);
+                Stage.Grab.MoveTwo(a, b);
             }
             else if (pointer is { } to)
-                grab.Move(w.CodeScreen.XAt(to.Angle), to.Y);
+                Stage.Grab.Move(w.CodeScreen.XAt(to.Angle), to.Y);
         }
         rightGrip = rGrip;
         leftGrip = lGrip;
@@ -3374,13 +2827,13 @@ class Lider : IGame
             if (InspectAt(aim) != null)
                 InspectBoard.Scroll -= right.Stick.Y * dt * 18;
             else if (w.FocusWindow is { } focus)
-                EditorHost.Scroll(focus.Code().ViewId(), right.Stick.Y * dt * 6);
+                focus.Code().View().Scroll(right.Stick.Y * dt * 6);
         }
         // While paused, tilting the left stick steps frames (every 0.12 seconds while held)
         stepWait -= dt;
         if (Math.Abs(left.Stick.X) <= 0.6f)
             stepWait = 0;
-        else if (GameApp.Position() >= 0 && stepWait <= 0)
+        else if (Game.Position() >= 0 && stepWait <= 0)
         {
             if (left.Stick.X < 0)
                 StepBack();
@@ -3388,12 +2841,6 @@ class Lider : IGame
                 StepForward();
             stepWait = 0.12f;
         }
-    }
-
-    // Panel visuals (null if not drawn yet)
-    public WindowMotion? MotionOf(Window window)
-    {
-        return motions.GetOrNull(window);
     }
 
     // Moves the panel visuals toward their targets and gives feedback for save, reload, typing, and focus moves
@@ -3406,19 +2853,17 @@ class Lider : IGame
         if (w.Jumps != seenJumps)
         {
             seenJumps = w.Jumps;
-            if (w.FocusWindow is { } focusWindow && motions.GetOrNull(focusWindow) is { } arrived)
+            if (w.FocusWindow is { } focusWindow && Stage.MotionOf(focusWindow) is { } arrived)
                 arrived.Arrive = Juice > 0 ? 1 : 0;
-            Cues.Play(Cues.Move, 0.25f);
+            Sound(Cues.Move, 0.25f);
         }
+        Stage.Step(dt);
         foreach (var window in w.Windows())
         {
-            // An opened panel grows in place from a small size
-            var m = motions.GetOrNull(window) ?? WindowMotion.Make(WindowAngle(w, window), WindowY(w, window), WindowMotion.SmallScale);
-            if (!motions.ContainsKey(window))
-            {
+            if (Stage.MotionOf(window) is not { } m)
+                continue;
+            if (m.SeenDoc == null)
                 m.SeenFailures = w.Failures;
-                motions[window] = m;
-            }
             if (m.SeenDoc != window.Code().Doc())
             {
                 // When a panel opens or its tab changes, track from the current state of that file (so the switch is not mistaken for a save or an apply)
@@ -3426,11 +2871,8 @@ class Lider : IGame
                 m.SeenSaved = window.Code().Doc().Saved;
                 m.SeenLanded = window.Code().Doc().Landed;
                 m.SeenRevision = window.Code().Doc().Revision;
-                m.SeenRemoved = EditorHost.RemovedCount(window.Code().ViewId());
+                m.SeenRemoved = window.Code().View().Doc.Removed;
             }
-            // Grabbed panels and panels moved with Alt are brought forward
-            window.SetZ(grab.Window == window || (keyMoved == window && keyLift > 0) ? -Grab.LiftDistance : 0);
-            m.Step(WindowAngle(w, window), WindowY(w, window), window.Z(), window.Scale, window == w.FocusWindow, dt);
             if (window == w.FocusWindow)
                 FollowCaret(window, m, dt);
             else
@@ -3440,7 +2882,7 @@ class Lider : IGame
                 m.SeenSaved = window.Code().Doc().Saved;
                 m.Wave = 1;
                 m.SavedAt = now;
-                Cues.Play(Cues.Save, 0.35f);
+                Sound(Cues.Save, 0.35f);
             }
             if (window.Code().Doc().Landed != m.SeenLanded)
             {
@@ -3460,12 +2902,12 @@ class Lider : IGame
                 m.RippleAt = panel.SankAt;
             }
             // When characters disappear from the text, particles scatter from where they were
-            var removed = EditorHost.RemovedCount(window.Code().ViewId());
+            var removed = window.Code().View().Doc.Removed;
             if (removed != m.SeenRemoved)
             {
                 m.SeenRemoved = removed;
-                Cues.Play(Cues.Key, 0.1f, 0.68f + Cues.Random() * 0.1f);
-                BurstAt(window, m, EditorHost.RemovedX(window.Code().ViewId()), EditorHost.RemovedY(window.Code().ViewId()),
+                Sound(Cues.Key, 0.1f, 0.68f + Cues.Random() * 0.1f);
+                BurstAt(window, m, window.Code().View().RemovedAt(),
                     new Color(0.95f, 0.75f, 0.35f, 1), 8, 0.35f);
             }
             if (window.Code().Doc().Revision != m.SeenRevision)
@@ -3477,34 +2919,23 @@ class Lider : IGame
             {
                 // If the saved version has a compile error, the panel of the file with the error glows red and red particles spill
                 m.SeenFailures = w.Failures;
-                if (w.ErrorsIn(window.Code().Doc().Path).Count > 0)
+                if (w.ErrorsIn(window.Code().Doc().Path()).Count > 0)
                 {
                     m.Alarm = 1;
                     m.Shake = Juice > 0 ? 1 : 0;
-                    Cues.Play(Cues.Error, 0.7f);
+                    Sound(Cues.Error, 0.7f);
                     particles.Burst(m.Angle.Value, m.Y.Value, Space.R - PanelView.FrontGap, 16, 0.35f, 0.5f,
                         new Color(1.0f, 0.3f, 0.25f, 1), 0.6f);
                 }
             }
         }
         // When the error in a file without a panel is fixed, celebrate in the focused panel
-        if (celebrate && w.FocusWindow is { } focus && motions.GetOrNull(focus) is { } here)
+        if (celebrate && w.FocusWindow is { } focus && Stage.MotionOf(focus) is { } here)
             Land(here, false, true);
-        // A closed panel shrinks in place before disappearing
-        foreach (var (window, m) in motions.Pairs())
-        {
-            if (w.Windows().Contains(window))
-                continue;
-            m.Closing = true;
-            m.CaretShown = false;
-            m.Step(m.Angle.Value, m.Y.Value, 0, WindowMotion.SmallScale, false, dt);
-            if (m.Gone())
-                motions.Remove(window);
-        }
         if (w.FocusWindow != shownFocus)
         {
-            if (shownFocus is { } before && w.FocusWindow is { } after && motions.GetOrNull(before) is { } from
-                && motions.GetOrNull(after) is { } to)
+            if (shownFocus is { } before && w.FocusWindow is { } after && Stage.MotionOf(before) is { } from
+                && Stage.MotionOf(after) is { } to)
             {
                 cometFrom = from.Angle.Value;
                 cometTo = to.Angle.Value;
@@ -3512,10 +2943,9 @@ class Lider : IGame
                 comet = 0;
             }
             shownFocus = w.FocusWindow;
-            Cues.Play(Cues.Move, 0.15f, 1.3f);
+            Sound(Cues.Move, 0.15f, 1.3f);
         }
         comet = Math.Min(1, comet + dt / 0.3f);
-        keyLift -= dt;
         Cold = Ease.Toward(Cold, Paused() ? 1 : 0, dt, 0.4f);
         particles.Step(dt);
         Flash = Math.Max(0, Flash - dt / 0.22f);
@@ -3537,7 +2967,7 @@ class Lider : IGame
     // Shortened while saving repeatedly. When an error is fixed, celebrate bigger than that
     void Land(WindowMotion m, bool repeat, bool celebrate)
     {
-        Cues.Play(celebrate ? Cues.Fixed : Cues.Land, celebrate ? 1 : repeat ? 0.45f : 0.8f);
+        Sound(celebrate ? Cues.Fixed : Cues.Land, celebrate ? 1 : repeat ? 0.45f : 0.8f);
         if (Juice == 0)
         {
             particles.Burst(m.Angle.Value, m.Y.Value, Space.R - PanelView.FrontGap, 8, 0.6f, -1.2f, new Color(0.4f, 0.95f, 1.0f, 1), 0.4f);
@@ -3564,17 +2994,17 @@ class Lider : IGame
     // If the cursor advances on the same line and the line got longer by that much, the advanced part becomes a Landing as typed characters
     void FollowCaret(Window window, WindowMotion m, float dt)
     {
-        var id = window.Code().ViewId();
-        if (EditorHost.CaretCount(id) == 0)
+        var view = window.Code().View();
+        if (view.Drawn.Carets.FirstOrNull(caret => true) is not { } first)
         {
             m.CaretShown = false;
             return;
         }
-        var x = EditorHost.CaretX(id, 0);
-        var y = EditorHost.CaretY(id, 0) + EditorHost.ScrollY(id);
-        var line = EditorHost.CursorLine(id);
-        var col = EditorHost.CursorCol(id);
-        var length = EditorHost.Line(id, line).ByteCount();
+        var x = first.X;
+        var y = first.Y + view.ScrollY;
+        var line = view.Doc.Selected().Line1;
+        var col = view.Doc.Selected().Col1;
+        var length = view.Doc.Lines[line - 1].ByteCount();
         if (!m.CaretShown)
         {
             m.CaretX.Snap(x);
@@ -3584,7 +3014,7 @@ class Lider : IGame
         else if (line == m.TypedLine && col > m.TypedCol && length - m.TypedLength == col - m.TypedCol && x > m.TypedX)
         {
             Landings.Add(new Landing { Window = window, Line = line, X0 = m.TypedX, X1 = x });
-            Cues.Play(Cues.Key, 0.12f, 0.92f + Cues.Random() * 0.16f);
+            Sound(Cues.Key, 0.12f, 0.92f + Cues.Random() * 0.16f);
         }
         m.CaretX.Step(x, dt);
         m.CaretY.Step(y, dt);
@@ -3597,78 +3027,66 @@ class Lider : IGame
     // Height on the cylinder of the line with the cursor
     float CursorY(Window window, WindowMotion m)
     {
-        var id = window.Code().ViewId();
-        var panel = Panel(window);
-        var v = (EditorHost.LineY(id, EditorHost.CursorLine(id)) + (text is { } t ? t.LineH * 0.5f : 0)) / window.PxH;
+        var view = window.Code().View();
+        var v = (view.LineY(view.Doc.Selected().Line1) + (text is { } t ? t.LineH * 0.5f : 0)) / window.PxH;
         return m.Y.Value + (0.5f - v) * window.UnscaledSize().Y * m.Scale.Value;
     }
 
-    // Scatters particles from (x, y) px in the panel's view (top left of the line) (not if outside the panel)
-    void BurstAt(Window window, WindowMotion m, float x, float y, Color color, int n, float life)
+    // Scatters particles from at, px in the panel's view (top left of the line) (not if outside the panel)
+    void BurstAt(Window window, WindowMotion m, Vec2 at, Color color, int n, float life)
     {
         var panel = Panel(window);
-        var lh = EditorHost.LineHeight(window.Code().ViewId());
-        if (y < 0 || y + lh > window.PxH || x < 0 || x > window.PxW)
+        var lh = window.Code().View().LineHeight();
+        if (at.Y < 0 || at.Y + lh > window.PxH || at.X < 0 || at.X > window.PxW)
             return;
-        particles.Burst(panel.AngleAt(m.Angle.Value, m.Scale.Value, x), panel.YAt(m.Y.Value, m.Scale.Value, y + lh * 0.5f),
+        particles.Burst(panel.AngleAt(m.Angle.Value, m.Scale.Value, at.X), panel.YAt(m.Y.Value, m.Scale.Value, at.Y + lh * 0.5f),
             Space.R - PanelView.FrontGap - 0.01f, n, 0.25f, -0.3f, color, life);
-    }
-
-    // Turns a point and direction in the XR LOCAL space into a ray in lider's space
-    Ray FromLocal(Vec3 pos, Vec3 dir)
-    {
-        var toAnchor = anchor.ToLocal().Inverse();
-        var p = toAnchor.MulPoint(pos);
-        var d = toAnchor.MulDir(dir);
-        return new Ray(new Vec3(p.X, p.Y, -p.Z), new Vec3(d.X, d.Y, -d.Z));
     }
 
     void DrawEye(Workspace w, XrView view)
     {
-        var eyeVp = Space.FromXr(anchor.ViewProjection(view));
-        // Screens fixed to the view are drawn in head coordinates
-        viewVp = eyeVp * headToWorld;
+        var world = Stage.Eye.Through(view);
         // If a game placed in Space draws to the eyes, draw on top of it. If no game is placed there, clear the eyes first, then draw
         Gfx.BeginPass(new PassOptions { Target = view.Target, Load = w.InSpace != null ? GfxLoadAction.Load : GfxLoadAction.Clear, ClearColor = new Color(0, 0, 0) });
-        DrawScene(w, eyeVp);
+        DrawScene(w, world);
         Gfx.EndPass();
     }
 
     // A ring is 4 bars that get thinner as they spread
-    static void DrawRing(Mat4 vp, Ring ring)
+    static void DrawRing(Canvas on, Ring ring)
     {
         var t = ring.Age / Ring.Seconds;
         var size = ring.Size * (1 + 0.9f * t);
         var bar = 0.035f * (1 - t) * (1 - t) + 0.002f;
         var r = Space.R - PanelView.FrontGap - 0.03f;
         var da = size * 0.5f / r;
-        Quad3d.CurvedSolid(vp, ring.Color, ring.Angle, ring.Y + size * 0.5f, r, size, bar);
-        Quad3d.CurvedSolid(vp, ring.Color, ring.Angle, ring.Y - size * 0.5f, r, size, bar);
-        Quad3d.CurvedSolid(vp, ring.Color, ring.Angle - da, ring.Y, r, bar, size);
-        Quad3d.CurvedSolid(vp, ring.Color, ring.Angle + da, ring.Y, r, bar, size);
+        Quad3d.CurvedSolid(on, ring.Color, ring.Angle, ring.Y + size * 0.5f, r, size, bar);
+        Quad3d.CurvedSolid(on, ring.Color, ring.Angle, ring.Y - size * 0.5f, r, size, bar);
+        Quad3d.CurvedSolid(on, ring.Color, ring.Angle - da, ring.Y, r, bar, size);
+        Quad3d.CurvedSolid(on, ring.Color, ring.Angle + da, ring.Y, r, bar, size);
     }
 
     // Full-screen flash: mix in a dark color for an instant, then brighten, so it is visible on any background
-    void DrawFlash(Mat4 vp)
+    void DrawFlash(Canvas on)
     {
         if (Flash <= 0)
             return;
-        if (Space.OnCylinderAt(lastEye != null ? gaze : PointerRay(viewportW * 0.5f, viewportH * 0.5f), Space.R) is not { } at)
+        if (on.Shape.Meet(Stage.Eye.Pointed(Stage.Eye.DisplayW * 0.5f, Stage.Eye.DisplayH * 0.5f), Space.R) is not { } at)
             return;
         var color = Flash > 0.8f ? new Color(0, 0, 0, 0.35f) : new Color(1, 1, 1, 0.24f * Flash);
-        Quad3d.CurvedSolid(vp, color, at.Angle, 0, Space.R - 0.35f, 12, 8);
+        Quad3d.CurvedSolid(on, color, at.Angle, 0, Space.R - 0.35f, 12, 8);
     }
 
     // In XR, if the focused panel is outside the view, show a row of dots shrinking toward it beside where you are looking
-    void DrawFocusCue(Workspace w, Mat4 vp)
+    void DrawFocusCue(Workspace w, Canvas on)
     {
-        if (lastEye == null || w.FocusWindow is not { } window || Space.OnCylinderAt(gaze, Space.R) is not { } at)
+        if (!Stage.Eye.InXr || w.FocusWindow is not { } window || on.Shape.Meet(Stage.Eye.Gaze, Space.R) is not { } at)
             return;
-        var side = Space.OffView(at.Angle, WindowAngle(w, window), window.UnscaledSize().X * window.Scale * 0.5f / Space.R, CueFov);
+        var side = Space.OffView(at.Angle, Stage.AngleOf(window), window.UnscaledSize().X * window.Scale * 0.5f / Space.R, CueFov);
         for (var i = 0; side != 0 && i < 3; i++)
         {
             var size = 0.05f - i * 0.015f;
-            Quad3d.Solid(vp * Space.OnCylinder(at.Angle + side * (CueOffset + i * 0.05f), at.Y, Space.R - PanelView.FrontGap - 0.02f, size, size),
+            Quad3d.Solid(on, on.Shape.Board(at.Angle + side * (CueOffset + i * 0.05f), at.Y, Space.R - PanelView.FrontGap - 0.02f, size, size),
                 new Color(0.5f, 0.9f, 1.0f, 0.9f));
         }
     }
@@ -3679,31 +3097,29 @@ class Lider : IGame
 
     void DrawScene(Workspace w, Mat4 vp)
     {
-        Quad3d.Opacity = Opacity;
+        var world = new Canvas(vp, Stage.Eye.Around(), Opacity);
         // While paused, wrap the space in a cold color
         if (Cold > 0.001f)
-            Quad3d.CurvedSolid(vp, new Color(0.25f, 0.45f, 1.0f, 0.07f * Cold), 0, 0, Space.R + 2, 2 * Math.PI * (Space.R + 2), 6);
-        if (ZenShown())
-            Quad3d.CurvedSolid(vp, new Color(0, 0, 0, 0.55f), 0, 0, Space.R + 2, 2 * Math.PI * (Space.R + 2), 40);
+            Quad3d.CurvedSolid(world, new Color(0.25f, 0.45f, 1.0f, 0.07f * Cold), 0, 0, Space.R + 2, 2 * Math.PI * (Space.R + 2), 6);
+        if (Stage.ZenShown())
+            Quad3d.CurvedSolid(world, new Color(0, 0, 0, 0.55f), 0, 0, Space.R + 2, 2 * Math.PI * (Space.R + 2), 40);
         // Light that panels cast at their feet (the focused panel is a little brighter)
-        foreach (var (window, m) in motions.Pairs())
+        foreach (var (window, m) in Stage.Motions.Pairs())
         {
             // Only panels placed in the world cast light on the floor
-            if (OnPlane(ScreenFor(w, window)))
+            if (Stage.ScreenFor(window).OnPlane())
                 continue;
             var a = m.Angle.Value;
-            var at = Space.At(a, FloorY, FloorR);
+            var at = world.Shape.At(a, FloorY, FloorR);
             var size = window.UnscaledSize().X * m.Scale.Value * 1.4f;
-            Quad3d.Soft(vp * Mat4.Translate(at) * Mat4.RotateY(Space.Facing(a)) * Mat4.RotateX(-Math.PI / 2) * Mat4.Scale(new Vec3(size, size * 0.7f, 1)),
+            Quad3d.Soft(world, Mat4.Translate(at) * Mat4.RotateY(world.Shape.Facing(a)) * Mat4.RotateX(-Math.PI / 2) * Mat4.Scale(new Vec3(size, size * 0.7f, 1)),
                 new Color(0.35f, 0.75f, 1.0f, 0.06f + 0.06f * Math.Max(0, Math.Min(1, m.Glow.Value))));
         }
-        var worldVp = vp;
-        var worldFlat = Space.Flat;
         // In XR, images on flat screens (game image, inspector) are drawn as screen surfaces before everything else (outside XR, ScreenView puts them on the display)
-        if (lastEye != null)
-            foreach (var screen in Screens)
+        if (Stage.Eye.InXr)
+            foreach (var screen in Stage.Work.Screens)
             {
-                if (!screen.Shown || !OnPlane(screen))
+                if (!screen.Shown || !screen.OnPlane())
                     continue;
                 foreach (var window in screen.Windows)
                 {
@@ -3714,54 +3130,50 @@ class Lider : IGame
                     var perM = whole.W / window.Size.X;
                     var rect = new Vec4(at.X + (part.X + part.W * 0.5f - whole.X - whole.W * 0.5f) / perM,
                         at.Y - (part.Y + part.H * 0.5f - whole.Y - whole.H * 0.5f) / perM, part.W / perM, part.H / perM);
-                    SurfaceQuad(screen, worldVp, rect, new Color(1, 1, 1, screen.Opacity), picture);
+                    Stage.Eye.DrawRect(screen, world, rect, new Color(1, 1, 1, screen.Opacity), picture);
                 }
             }
         // Titles of images on flat screens (game image, inspector) are drawn before everything else, like the images
-        foreach (var screen in Screens)
-            if (screen.Shown && OnPlane(screen))
+        foreach (var screen in Stage.Work.Screens)
+            if (screen.Shown && screen.OnPlane())
                 foreach (var window in screen.Windows)
                     if (window.Content is not Code)
-                        DrawTitle(w, window, worldVp);
-        foreach (var (window, m) in motions.Pairs())
+                        DrawTitle(w, window, world);
+        foreach (var (window, m) in Stage.Motions.Pairs())
         {
             var angle = m.Angle.Value;
             var y = m.Y.Value;
             var scale = m.Scale.Value;
             var panel = Panel(window);
-            // Panels on flat screens fixed to the view are drawn in view coordinates, without curving
-            var onView = OnPlane(ScreenFor(w, window));
-            vp = VpOf(ScreenFor(w, window), worldVp);
-            Space.Flat = worldFlat || onView;
-            panel.Flat = lastEye == null;
+            var on = Stage.Eye.CanvasOf(Stage.ScreenFor(window), world);
+            panel.Flat = !Stage.Eye.InXr;
             panel.FrameAngle = (particles.Next() - 0.5f) * 0.03f * m.Shake * m.Shake;
             panel.FrameY = (particles.Next() - 0.5f) * 0.05f * m.Shake * m.Shake;
-            panel.Draw(window.Code().Doc(), angle, y, scale, vp, m.Z.Value, m.Glow.Value, m.Alarm);
-            DrawTitle(w, window, worldVp);
+            panel.Draw(angle, y, scale, on, m.Z.Value, m.Glow.Value, m.Alarm);
+            DrawTitle(w, window, world);
             // The running-version board is a child of the code window: placed in the parent's coordinates and drawn in front of the parent
             if (DiffOf(window) is { } board && board.Position is { } position)
-                panel.DrawOld(vp, angle + position.X * scale / window.Scale / Space.R, y + position.Y, board.Size.X * scale / window.Scale,
+                panel.DrawOld(on, angle + position.X * scale / window.Scale / Space.R, y + position.Y, board.Size.X * scale / window.Scale,
                     board.Size.Y * scale / window.Scale, Space.R + position.Z);
             foreach (var l in Landings)
                 if (l.Window == window)
-                    panel.DrawLanding(vp, window.Code().Doc(), angle, y, scale, m.Z.Value, l);
+                    panel.DrawLanding(on, angle, y, scale, m.Z.Value, l);
             if (m.CaretShown)
             {
-                var id = window.Code().ViewId();
-                var scroll = EditorHost.ScrollY(id);
-                PanelView.CaretDrawn = false;
-                panel.DrawCaret(vp, window.Code().Doc(), angle, y, scale, m.Z.Value, m.CaretX.Value, m.CaretY.Value - scroll);
-                if (window == w.FocusWindow)
-                    LogCaret(vp);
+                var view = window.Code().View();
+                var drawn = panel.DrawCaret(on, angle, y, scale, m.Z.Value, m.CaretX.Value, m.CaretY.Value - view.ScrollY);
+                if (window == w.FocusWindow && drawn is { } caret)
+                    LogCaret(on.Vp, caret);
                 // Cursors from the second one on (multiple selections) do not slide
-                for (var i = 1; i < EditorHost.CaretCount(id); i++)
-                    panel.DrawCaret(vp, window.Code().Doc(), angle, y, scale, m.Z.Value, EditorHost.CaretX(id, i), EditorHost.CaretY(id, i));
+                var carets = view.Drawn.Carets;
+                for (var i = 1; i < carets.Count; i++)
+                    _ = panel.DrawCaret(on, angle, y, scale, m.Z.Value, carets[i].X, carets[i].Y);
             }
             var r = Space.R + m.Z.Value - PanelView.FrontGap - 0.005f;
             var width = window.UnscaledSize().X * scale * r / Space.R;
             // Save wave: a bright band flows from top to bottom
             if (m.Wave > 0)
-                Quad3d.CurvedSolid(vp, new Color(0.6f, 0.95f, 1.0f, 0.45f * m.Wave), angle,
+                Quad3d.CurvedSolid(on, new Color(0.6f, 0.95f, 1.0f, 0.45f * m.Wave), angle,
                     y + window.UnscaledSize().Y * scale * (m.Wave - 0.5f), r, width, 0.025f * scale);
             // Wave spreading up and down from the line that finished sinking
             if (m.Ripple > 0)
@@ -3772,109 +3184,92 @@ class Lider : IGame
                 List<float> pys = [m.RippleAt - spread, m.RippleAt + spread];
                 foreach (var py in pys)
                     if (py >= 0 && py <= window.PxH)
-                        Quad3d.CurvedSolid(vp, new Color(0.6f, 0.95f, 1.0f, 0.5f * m.Ripple), angle,
+                        Quad3d.CurvedSolid(on, new Color(0.6f, 0.95f, 1.0f, 0.5f * m.Ripple), angle,
                             panel.YAt(y, scale, py) * face / Space.R, face, window.UnscaledSize().X * scale * face / Space.R, band);
             }
             // Red glow for compile errors
             if (m.Alarm > 0)
-                Quad3d.CurvedSolid(vp, new Color(1.0f, 0.2f, 0.15f, 0.25f * m.Alarm), angle, y, r, width,
+                Quad3d.CurvedSolid(on, new Color(1.0f, 0.2f, 0.15f, 0.25f * m.Alarm), angle, y, r, width,
                     window.UnscaledSize().Y * scale);
             // Mark on the jumped-to line: a bright band between dark lines (visible on any background)
             if (m.Arrive > 0 && text is { } t && window == w.FocusWindow)
             {
                 var cy = CursorY(window, m);
                 var bandH = t.LineH / window.PxH * window.UnscaledSize().Y * scale;
-                Quad3d.CurvedSolid(vp, new Color(0.5f, 0.9f, 1.0f, 0.5f * m.Arrive), angle, cy, r, width, bandH);
-                Quad3d.CurvedSolid(vp, new Color(0, 0, 0, 0.7f * m.Arrive), angle, cy + bandH * 0.55f, r, width, bandH * 0.1f);
-                Quad3d.CurvedSolid(vp, new Color(0, 0, 0, 0.7f * m.Arrive), angle, cy - bandH * 0.55f, r, width, bandH * 0.1f);
+                Quad3d.CurvedSolid(on, new Color(0.5f, 0.9f, 1.0f, 0.5f * m.Arrive), angle, cy, r, width, bandH);
+                Quad3d.CurvedSolid(on, new Color(0, 0, 0, 0.7f * m.Arrive), angle, cy + bandH * 0.55f, r, width, bandH * 0.1f);
+                Quad3d.CurvedSolid(on, new Color(0, 0, 0, 0.7f * m.Arrive), angle, cy - bandH * 0.55f, r, width, bandH * 0.1f);
             }
             // The typed line flashes briefly
             if (m.Pulse > 0 && text is { } glyphs && window == w.FocusWindow)
-                Quad3d.CurvedSolid(vp, new Color(1.0f, 0.85f, 0.4f, 0.18f * m.Pulse), angle,
+                Quad3d.CurvedSolid(on, new Color(1.0f, 0.85f, 0.4f, 0.18f * m.Pulse), angle,
                     CursorY(window, m), r, width, glyphs.LineH / window.PxH * window.UnscaledSize().Y * scale);
         }
-        Space.Flat = worldFlat;
         // Game images on screens pasted on the display that are not flat are drawn on surfaces in space (images on flat screens pasted on the display are drawn by ScreenView)
-        foreach (var screen in Screens)
+        foreach (var screen in Stage.Work.Screens)
         {
-            if (!screen.Shown || OnPlane(screen))
+            if (!screen.Shown || screen.OnPlane())
                 continue;
             foreach (var window in screen.Windows)
             {
                 if (window.Content is not GameView || window.Content.Picture() is not { } picture || window.Position == null)
                     continue;
-                var a = WindowAngle(w, window);
-                var y = WindowY(w, window);
-                var on = VpOf(screen, worldVp);
+                var a = Stage.AngleOf(window);
+                var y = Stage.HeightOf(window);
+                var on = Stage.Eye.CanvasOf(screen, world);
                 Theme.Plate(on, Theme.Surface, a, y, Space.R, window.Size.X, window.Size.Y);
                 Quad3d.Curved(on, picture, new Color(1, 1, 1, 1), a, y, Space.R, window.Size.X, window.Size.Y, 0, 1);
-                DrawTitle(w, window, worldVp);
+                DrawTitle(w, window, world);
             }
         }
         // Lights and marks attached to panels move together with the code screen
-        vp = VpOf(w.CodeScreen, worldVp);
+        var row = Stage.Eye.CanvasOf(w.CodeScreen, world);
         // When focus moves, light flows from the previous panel to the next
         if (comet < 1)
         {
             var t = comet * comet * (3 - 2 * comet);
             var a = cometFrom + (cometTo - cometFrom) * t;
-            Quad3d.Solid(vp * Space.OnCylinder(a, cometY, Space.R - PanelView.FrontGap - 0.02f, 0.04f, 0.04f),
+            Quad3d.Solid(row, row.Shape.Board(a, cometY, Space.R - PanelView.FrontGap - 0.02f, 0.04f, 0.04f),
                 new Color(0.5f, 0.9f, 1.0f, 0.9f * (1 - comet * 0.5f)));
         }
         foreach (var p in particles.Live)
         {
             var size = (0.01f + 0.01f * p.Life / p.MaxLife) * p.Size;
-            Quad3d.Solid(vp * Space.OnCylinder(p.Angle, p.Y, p.Radius, size, size),
+            Quad3d.Solid(row, row.Shape.Board(p.Angle, p.Y, p.Radius, size, size),
                 new Color(p.Color.R, p.Color.G, p.Color.B, p.Life / p.MaxLife));
         }
         // The inspector on a non-flat screen is drawn on a surface in space (images on flat screens are shown through the same path as the game image)
-        if (TreeVisible() && InspectBoard.Texture is { } texture && !OnPlane(ScreenFor(w, InspectWindow)))
+        if (Stage.ShowsInspector(InspectWindow) && InspectBoard.Texture is { } texture && !InspectPlace().Screen.OnPlane())
         {
-            var size = InspectSize();
-            var on = VpOf(ScreenFor(w, InspectWindow), worldVp);
-            Theme.Plate(on, Theme.Surface, BoardAngle(), InspectY(), Space.R, size.X, size.Y);
-            Quad3d.Curved(on, texture, new Color(1, 1, 1, 1), BoardAngle(), InspectY(), Space.R, size.X, size.Y, 0, 1);
-            DrawTitle(w, InspectWindow, worldVp);
+            var place = InspectPlace();
+            var on = Stage.Eye.CanvasOf(place.Screen, world);
+            Theme.Plate(on, Theme.Surface, place.Angle, place.Y, Space.R, place.W, place.H);
+            Quad3d.Curved(on, texture, new Color(1, 1, 1, 1), place.Angle, place.Y, Space.R, place.W, place.H, 0, 1);
+            DrawTitle(w, InspectWindow, world);
         }
         foreach (var ring in rings)
-            DrawRing(vp, ring);
-        DrawFlash(vp);
-        DrawFocusCue(w, vp);
-        DrawEdge(w, worldVp);
+            DrawRing(row, ring);
+        DrawFlash(row);
+        DrawFocusCue(w, row);
+        DrawEdge(w, world);
         // The on-screen keyboard is drawn in front of other windows
         if (w.ScreenOf(KeyboardWindow) is { } keys && keys.Shown && KeyboardWindow.Position is { } keysAt && Keyboard.Picture != null)
-            SurfaceQuad(keys, worldVp, new Vec4(keysAt.X, keysAt.Y, KeyboardWindow.Size.X, KeyboardWindow.Size.Y), new Color(1, 1, 1, 1), Keyboard.Picture);
-        DrawScreenTags(w, worldVp);
+            Stage.Eye.DrawRect(keys, world, new Vec4(keysAt.X, keysAt.Y, KeyboardWindow.Size.X, KeyboardWindow.Size.Y), new Color(1, 1, 1, 1), Keyboard.Picture);
+        DrawScreenTags(w, world);
         // Points the controllers point at (both hands; shown on the pointed surface with the same apparent size). Drawn after the keyboard so they are visible over the on-screen keyboard too
-        for (var h = 0; lastEye != null && h < 2; h++)
+        for (var h = 0; Stage.Eye.InXr && h < 2; h++)
         {
             if (aimScreen[h] is not { } on)
                 continue;
-            var dot = 0.014f / Apparent(on);
-            SurfaceQuad(on, worldVp, new Vec4(aimAt[h].X, aimAt[h].Y, dot, dot), new Color(0.4f, 0.9f, 1.0f, 0.95f), null);
+            var dot = 0.014f / on.Apparent();
+            Stage.Eye.DrawRect(on, world, new Vec4(aimAt[h].X, aimAt[h].Y, dot, dot), new Color(0.4f, 0.9f, 1.0f, 0.95f));
         }
         // Hints are drawn on a flat screen, without curving
-        Space.Flat = true;
-        hintCard.Draw(VpOf(hud, worldVp));
-        Space.Flat = worldFlat;
+        hintCard.Draw(Stage.Eye.CanvasOf(hud, world));
         // Search and assets are also drawn on a flat screen, without curving
-        Space.Flat = true;
         if (assetWindow.Position != null)
-            AssetBoard.Draw(VpOf(palette, worldVp), WindowAngle(w, assetWindow), WindowTop(w, assetWindow), SearchScale());
+            AssetBoard.Draw(Stage.Eye.CanvasOf(palette, world), Stage.AngleOf(assetWindow), Stage.TopOf(assetWindow), SearchScale());
         if (SearchWindow.Position != null)
-            searchView.Draw(VpOf(palette, worldVp), WindowAngle(w, SearchWindow), WindowTop(w, SearchWindow), SearchScale());
-        Space.Flat = worldFlat;
-        Quad3d.Opacity = 1;
+            searchView.Draw(Stage.Eye.CanvasOf(palette, world), Stage.AngleOf(SearchWindow), Stage.TopOf(SearchWindow), SearchScale());
     }
-}
-
-// Title band placement: center angle and height, width, height on the screen (meters at radius Space.R), and the radius to draw at
-class TitlePlace
-{
-    public required Screen Screen;
-    public required float Angle;
-    public required float Y;
-    public required float W;
-    public required float H;
-    public required float R;
 }

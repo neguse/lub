@@ -105,3 +105,44 @@ static class Tools
     static Some A(bool isOpen) => isOpen ? 3 : null; //! null
     static Some? B(bool isOpen, Some some) => isOpen ? some : null; //! null
 }
+//---- what is wrong inside of a lambda that nobody takes
+record struct Cell(int X, int Y);
+static class Turns
+{
+    static int Turn<T>(T one, Func<T, int> by) => by(one);
+    static int Plain(int one, Func<int, int> by) => by(one);
+    static void Show(List<int> all)
+    {
+        _ = all.Missing(x => none); //! Missing //! none
+        _ = lost.Where(x => x.Hp > none); //! lost //! none
+        _ = Lost(x => none + x.Hp); //! Lost //! none
+        _ = Turn(lost, x => none + x.Hp); //! lost //! none
+        _ = Turn(3, 4, x => none); //! 2 arguments //! none
+        _ = Turn<int, int>(3, x => none); //! 1 type //! none
+        _ = Turn(x => none, x => x.Hp); //! which type //! none
+        _ = Plain(3, (x, y) => none); //! 1 value //! none
+        _ = Plain("a", x => none); //! string //! none
+        _ = new Cell(x => none, 3); //! Func //! none
+        _ = new Hall(x => none); //! Hall //! none
+        _ = Turn(3, x => lost.Count(y => none)); //! lost //! none
+    }
+}
+//---- keys and orders that can not be, at every place that asks for them
+class Bat { public int Hp = 3; }
+record struct Bag(List<int> All);
+static class Bats
+{
+    static List<T> Sorted<T>(List<T> all) => all.OrderBy(one => one);
+    static int Count<T>(List<T> all) => Sorted(all).Count;
+    static void Show(List<Bat> bats, List<Bag> bags, List<bool> bools)
+    {
+        _ = Sorted(bats); //! Bat has no order
+        _ = Sorted(bats); //! Bat has no order
+        _ = Count(bats) + Count(bools); //! Bat has no order
+        _ = bags.Contains(bags[0]); //! compared
+        _ = bags.Contains(bags[1]); //! compared
+        Dictionary<Bag, int> one = []; //! compared
+        Dictionary<Bag, int> other = []; //! compared
+    }
+    static List<Bat> Again(List<Bat> bats) => Sorted(bats); //! Bat has no order
+}

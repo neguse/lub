@@ -600,7 +600,7 @@ LubStatus lub_png_load(LubContext *ctx, LubStr path, LubLoadedImage *out) {
 static bool io_where(App *app, LubStr path, const FileView **view, char *file,
                      size_t cap, FileError *err) {
   char key[1024];
-  if (path.len <= 0 || memchr(path.ptr, 0, (size_t)path.len) ||
+  if ((path.len > 0 && memchr(path.ptr, 0, (size_t)path.len)) ||
       !lub_str_copy(path, key, sizeof(key))) {
     SDL_strlcpy(err->text, "invalid path", sizeof(err->text));
     return false;

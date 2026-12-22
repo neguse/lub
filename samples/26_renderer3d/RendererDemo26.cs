@@ -58,7 +58,7 @@ class RendererDemo26 : IGame
         {
             Eye = new Vec3(Math.Cos(time * 0.3f) * 7.5f, 4.2f, Math.Sin(time * 0.3f) * 7.5f),
             Target = new Vec3(0, 0.7f, 0),
-            Fov = 42,
+            Fov = MathUtil.Radians(42),
         });
 
         // Before they are scaled, the cube and the ball are 2 high and the cylinder 1
@@ -101,9 +101,9 @@ class RendererDemo26 : IGame
             .Bone("arm_l", new Vec3(0.42f, 0.75f, 0));
         var right = Sdf.Capsule(new Vec3(-0.42f, 0.75f, 0), new Vec3(-0.95f, 1.05f, 0), 0.09f)
             .Bone("arm_r", new Vec3(-0.42f, 0.75f, 0));
-        var eyes = Sdf.Sphere(0.045f).Move(0.11f, 1.14f, -0.27f).MirrorX().Paint(0x24211E, 0, 0.3f);
-        var nose = Sdf.Capsule(new Vec3(0, 1.02f, -0.30f), new Vec3(0, 1, -0.48f), 0.05f).Paint(0xE07830);
-        return body.Smin(head, 0.08f).Smin(left, 0.05f).Smin(right, 0.05f).Paint(0xF2EEE6).Union(eyes).Union(nose);
+        var eyes = Sdf.Sphere(0.045f).Move(0.11f, 1.14f, -0.27f).MirrorX().Paint(Color.Hex(0x24211E), 0, 0.3f);
+        var nose = Sdf.Capsule(new Vec3(0, 1.02f, -0.30f), new Vec3(0, 1, -0.48f), 0.05f).Paint(Color.Hex(0xE07830));
+        return body.Smin(head, 0.08f).Smin(left, 0.05f).Smin(right, 0.05f).Paint(Color.Hex(0xF2EEE6)).Union(eyes).Union(nose);
     }
 
     // The snowman waves both arms to the same side

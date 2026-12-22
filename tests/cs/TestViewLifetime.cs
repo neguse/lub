@@ -67,8 +67,8 @@ class TestViewLifetime : IGame
         var world = Phys2d.World(key, new WorldOptions2d { Gravity = new Vec2(0, 0), FixedDt = 1.0f / 60.0f });
         Phys2d.Begin(world);
         var body = Phys2d.Body(world, "body", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(x, 0) });
-        _ = Phys2d.Shape(body, "box", new BoxShape2d { HalfSize = new Vec2(1, 1) }, new ShapeOptions { Density = 0 });
-        _ = Phys2d.Step(world, 1.0f / 60.0f);
+        Phys2d.Shape(body, "box", new BoxShape2d { HalfSize = new Vec2(1, 1) }, new ShapeOptions { Density = 0 });
+        Phys2d.Step(world, 1.0f / 60.0f);
         return world;
     }
 

@@ -65,7 +65,7 @@ cd web && npm run dev                    # http://localhost:5173/
 dotnet run -p:Web=true --project tests/lub-test -- --label web-site --web-url http://localhost:5173/   # 入口の page の検査 (../web/README.md)
 ```
 
-整形は tcs の .NET の wasm の CSharpier を使う (`npm run gen-tcs -- --publish`)。
+整形は、page の中の CSharpier (`src/tcs-format`) がする。
 `?gist=<gist の id か URL>` で開くと、公開の gist の file を project にして、ゲームだけで始まる。
 `#sample=<名前>` (メニューの「サンプル」) で開くと、lub のサンプルを project にする。
 

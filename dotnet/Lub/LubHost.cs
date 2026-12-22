@@ -47,7 +47,18 @@ static unsafe partial class LubNative
     internal static extern void lub_host_frame_end(void* ctx);
 
     [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern void lub_host_stopped(void* ctx, LubStr why);
+    internal static extern void lub_host_stopped(void* ctx, byte* @in, LubStr why);
+
+    [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static extern bool lub_host_control(void* ctx, delegate* unmanaged[Cdecl]<void*, byte> frame, void* user);
+
+    [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static extern bool lub_host_command(void* ctx);
+
+    [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void lub_host_wrote(void* ctx, LubStr text);
 
     [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
     internal static extern int lub_host_exit_code(void* ctx);
@@ -59,19 +70,20 @@ static unsafe partial class LubNative
 static unsafe class LubHost
 {
     // The arguments are those of the player (--entry, --backend, --fixed-dt, --capture, --capture-frame, --digest, --readback-fixed-latency,
-    // --headless, --state-dir, --mount), and what follows "--" is the game's.
+    // --headless, --state-dir, --mount, --control), and what follows "--" is the game's.
     // Returns the exit code of the game, or 1 for arguments that the player would refuse.
     internal static int Run(string[] args)
     {
         LubLibrary.Find();
         string? entry = null;
         System.Type? game = null;
+        var isControlled = false;
         void* host;
         using (var call = LubCall.Begin())
         {
             LubNative.LubHostOpts options = default;
             var project = System.AppContext.GetData("Lub.Project") as string;
-            if ((Read(args, call, ref options, ref entry) ?? Entry(entry, Path.GetFileNameWithoutExtension(project), out game)) is { } wrong)
+            if ((Read(args, call, ref options, ref entry, ref isControlled) ?? Entry(entry, Path.GetFileNameWithoutExtension(project), out game)) is { } wrong)
             {
                 System.Console.Error.WriteLine("lub: " + wrong);
                 return 1;
@@ -85,25 +97,29 @@ static unsafe class LubHost
         }
         if (host == null) return 1;
         LubCall.Host = host;
-        return Loop(host, game!);
+        return Loop(host, game!, isControlled);
     }
 
-    static int Loop(void* host, System.Type game)
+    static IGame? running;
+
+    static int Loop(void* host, System.Type game, bool isControlled)
     {
         try
         {
-            var running = (IGame)System.Activator.CreateInstance(game, nonPublic: true)!;
-            Call(host, running.Init);
+            if (isControlled)
+            {
+                if (!LubNative.lub_host_control(host, &ControlledFrame, host)) return 1;
+                System.Console.SetOut(new ControlledOutput(host));
+            }
+            running = (IGame)System.Activator.CreateInstance(game, nonPublic: true)!;
+            Call(host, "Init", running.Init);
             if (LubNative.lub_host_start(host) != 0) return LubNative.lub_host_exit_code(host);
             while (true)
             {
-                float dt;
-                switch (LubNative.lub_host_frame_begin(host, &dt))
+                if (isControlled && LubNative.lub_host_command(host)) continue;
+                switch (Step(host))
                 {
                     case LubNative.LubHostStep.Frame:
-                        var seconds = dt;
-                        Call(host, () => running.Frame(seconds));
-                        LubNative.lub_host_frame_end(host);
                         break;
                     case LubNative.LubHostStep.Wait:
                         System.Threading.Thread.Sleep(5);
@@ -115,22 +131,37 @@ static unsafe class LubHost
         }
         finally
         {
-            LubCall.Host = null;
             LubNative.lub_host_destroy(host);
+            LubCall.Host = null;
         }
     }
 
+    // One frame, or what stands in its place.
+    static LubNative.LubHostStep Step(void* host)
+    {
+        float dt;
+        var step = LubNative.lub_host_frame_begin(host, &dt);
+        if (step != LubNative.LubHostStep.Frame) return step;
+        var seconds = dt;
+        Call(host, "Frame", () => running!.Frame(seconds));
+        LubNative.lub_host_frame_end(host);
+        return step;
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    static byte ControlledFrame(void* host) => Step(host) == LubNative.LubHostStep.Frame ? (byte)1 : (byte)0;
+
     // A game that stops for a bug goes on with its next frame, as it does in the player.
-    static void Call(void* host, System.Action hook)
+    static void Call(void* host, string hook, System.Action run)
     {
         try
         {
-            hook();
+            run();
         }
         catch (System.Exception stop)
         {
             using var call = LubCall.Begin();
-            LubNative.lub_host_stopped(host, call.Text(stop.ToString()));
+            LubNative.lub_host_stopped(host, call.Text(hook + "\0").ptr, call.Text(stop.ToString()));
         }
     }
 
@@ -147,7 +178,7 @@ static unsafe class LubHost
     }
 
     // Reads the arguments into options, with the rule and the errors of the player (src/player_args.c). The result is what is wrong.
-    static string? Read(string[] args, LubCall call, ref LubNative.LubHostOpts options, ref string? entry)
+    static string? Read(string[] args, LubCall call, ref LubNative.LubHostOpts options, ref string? entry, ref bool isControlled)
     {
         var seen = new System.Collections.Generic.HashSet<string>();
         var mounts = "";
@@ -170,7 +201,7 @@ static unsafe class LubHost
                 "--capture" => "PNG",
                 "--capture-frame" => "N",
                 "--state-dir" => "DIR",
-                "--digest" or "--readback-fixed-latency" or "--headless" => "",
+                "--digest" or "--readback-fixed-latency" or "--headless" or "--control" => "",
                 _ => null,
             };
             if (takes == null) return "unknown argument " + option;
@@ -197,10 +228,25 @@ static unsafe class LubHost
                 case "--digest": options.digest = true; break;
                 case "--readback-fixed-latency": options.readback_fixed_latency = true; break;
                 case "--headless": options.headless = true; break;
+                case "--control": isControlled = true; break;
             }
         }
         if (mounts != "") options.mounts = call.Text(mounts);
         if (seen.Contains("--capture") && options.capture_frame == 0) options.capture_frame = 30;
-        return null;
+        return isControlled && seen.Contains("--capture") ? "under --control the command run captures, not --capture" : null;
+    }
+}
+
+// What the game writes, on its way to the program that drives it.
+sealed unsafe class ControlledOutput(void* host) : TextWriter
+{
+    public override System.Text.Encoding Encoding => System.Text.Encoding.UTF8;
+
+    public override void Write(char value) => Write(value.ToString());
+
+    public override void Write(string? value)
+    {
+        using var call = LubCall.Begin();
+        LubNative.lub_host_wrote(host, call.Text(value ?? ""));
     }
 }

@@ -1,5 +1,5 @@
 // Checks that edit operations fed into lider and saved are applied while the game keeps its state.
-// The game (game/Game.cs) counts up every frame and reads Target.Value(). The count and the value are read through the same path lider uses to look at the game (GameApp.Inspect).
+// The game (game/Game.cs) counts up every frame and reads Target.Value(). The count and the value are read through the same path lider uses to look at the game (GameVersion.Inspect).
 // Once the game is running, lider rewrites `return 1;` in game/Target.cs to `return 2;` and saves it, and once the reload chunk is applied, the following are checked.
 //   - Target.Value() returns 2 (the change was applied)
 //   - lider received the game's reload (Lider.Reloads)
@@ -43,7 +43,7 @@ class TestEdit : IGame
             Test.Check(waited < 60, "the game did not start in 60 seconds");
             return;
         }
-        if (edited is not { } editedNow)
+        if (edited is not { } doc)
         {
             Edit();
             waited = 0;
@@ -53,16 +53,16 @@ class TestEdit : IGame
         if (value == 1)
         {
             Test.Check(lider.Reloads() == 0, "lider got a reload before the edit was applied");
-            Test.Check(editedNow.LineChanged(editedNow.Line()), "the saved line sank before the reload");
-            Test.Check(InFront(editedNow, "return 2;"), "the saved line is not drawn in the front layer before the reload");
+            Test.Check(doc.LineChanged(doc.Line()), "the saved line sank before the reload");
+            Test.Check(InFront(doc, "return 2;"), "the saved line is not drawn in the front layer before the reload");
             Test.Check(waited < 60, "the edit was not applied in 60 seconds");
             return;
         }
         Test.Check(value == 2, $"Target.Value() is {value}, want 2");
         Test.Check(lider.Reloads() >= 1, "lider did not get the reload");
         Test.Check(lider.NumberOf(LiderTest.Game, "Count") > countAt, $"the game frame count went back to its initial value: {lider.NumberOf(LiderTest.Game, "Count")} after {countAt}");
-        Test.Check(!editedNow.LineChanged(editedNow.Line()), "the saved line is still floating after the reload");
-        Test.Check(!InFront(editedNow, "return 2;"), "the saved line is still drawn in the front layer after the reload");
+        Test.Check(!doc.LineChanged(doc.Line()), "the saved line is still floating after the reload");
+        Test.Check(!InFront(doc, "return 2;"), "the saved line is still drawn in the front layer after the reload");
         Test.Pass();
     }
 
@@ -77,7 +77,7 @@ class TestEdit : IGame
             Test.Check(false, $"cannot open {path}");
             return;
         }
-        Test.Check(doc.Find("return 1;"), $"no 'return 1;' in {path}");
+        Test.Check(Ed.GoTo(doc, "return 1;"), $"no 'return 1;' in {path}");
         // Move after `return `, delete 1, type 2, and save with Ctrl+S
         for (var i = 0; i < 7; i++)
             lider.PressInCode(Key.Right);
@@ -86,8 +86,8 @@ class TestEdit : IGame
         Test.Check(doc.Dirty(), "the document is not dirty after typing");
         lider.PressInCode(Key.S, KeyMods.Ctrl);
         Test.Check(!doc.Dirty(), "the document is still dirty after saving");
-        var textOrNull = Io.LoadText(path).Text;
-        Test.Check(textOrNull is { } text && text.Contains("return 2;") && !text.Contains("return 1;"), "the saved file was not edited");
+        var text = Test.FileText(path);
+        Test.Check(text.Contains("return 2;") && !text.Contains("return 1;"), "the saved file was not edited");
         countAt = lider.NumberOf(LiderTest.Game, "Count");
         Test.Check(countAt > 0, "cannot read the game frame count");
         edited = doc;
@@ -98,8 +98,8 @@ class TestEdit : IGame
     {
         _ = Io.SaveText(path, "a\r\nb\r\n");
         lider.Work().FocusOn(path);
-        lider.FocusFile().Type("x");
-        lider.FocusFile().Save();
+        Ed.Put(lider.FocusFile(), "x");
+        Ed.SaveFile(lider.FocusFile());
         var text = Io.LoadText(path).Text;
         Test.Check(text == "xa\r\nb\r\n", $"saved a CRLF file as {(text ?? "null").Replace("\r", "\\r").Replace("\n", "\\n")}");
     }
@@ -112,9 +112,9 @@ class TestEdit : IGame
         for (var l = 0; l < doc.LineCount() && line < 0; l++)
             if (doc.Text(l).Contains(text))
                 line = l + 1;
-        var n = Ed.Draw(doc.Id, PanelView.BasePxW, PanelView.BasePxH);
+        var n = Ed.Draw(doc.View, PanelView.BasePxW, PanelView.BasePxH);
         for (var i = 0; i < n; i++)
-            if (line > 0 && Ed.CmdKind(i) == Ed.Glyphs && Ed.CmdLine(i) == line)
+            if (line > 0 && Ed.CmdKind(i) == DrawKind.Text && Ed.CmdLine(i) == line)
                 return PanelView.Front(doc, Ed.CmdLine(i));
         Test.Check(false, $"no text command for '{text}'");
         return false;

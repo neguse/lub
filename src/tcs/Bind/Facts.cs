@@ -54,25 +54,27 @@ class Facts
 // Which readings have got an answer.
 class Asked
 {
-    List<Reading> by = [];
-    int most = 8;
+    List<Reading>? by = null;
+    int most = 4;
 
     public void Note(Reading reading)
     {
-        if (by.Count > 0 && by[by.Count - 1] == reading) return;
-        if (by.Count == most)
+        var all = by ?? [];
+        if (all.Count > 0 && all[all.Count - 1] == reading) return;
+        if (all.Count == most)
         {
-            by = by.Where(one => !one.IsGone);
-            most = Math.Max(by.Count * 2, 8);
+            all = all.Where(one => !one.IsGone);
+            most = Math.Max(all.Count * 2, 4);
         }
-        by.Add(reading);
+        all.Add(reading);
+        by = all;
     }
 
     // The answer is another one now.
     public void Changed()
     {
-        var all = by;
-        by = [];
+        var all = by ?? [];
+        by = null;
         foreach (var one in all) one.MakeStale();
     }
 }
@@ -148,11 +150,13 @@ class HeadFact
         return answer;
     }
 
-    public void Set(TypeHead? now)
+    // Whether it is another one.
+    public bool Set(TypeHead? now)
     {
-        if (Alike.Heads(answer, now)) return;
+        if (Alike.Heads(answer, now)) return false;
         answer = now;
         asked.Changed();
+        return true;
     }
 }
 
@@ -199,11 +203,13 @@ class InterfacesFact
         return answer;
     }
 
-    public void Set(List<TypeId> now)
+    // Whether they are others.
+    public bool Set(List<TypeId> now)
     {
-        if (Alike.Types(answer, now)) return;
+        if (Alike.Types(answer, now)) return false;
         answer = now;
         asked.Changed();
+        return true;
     }
 }
 

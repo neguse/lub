@@ -13,12 +13,14 @@ class TestPhysicsBox2dPhase2 : IGame
         return Math.Abs(a - b) < 0.001f;
     }
 
-    static string SegmentMaterials(ChainRef2d chain)
-    {
-        List<string> ids = [];
-        foreach (var segment in Phys2d.ChainSegments(chain)) ids.Add($"{segment.MaterialId}");
-        return ids.Join(",");
-    }
+    static ShapeRef2d Named(BodyRef2d body, string key) =>
+        Phys2d.FindShape(body, key) ?? throw new Exception($"no shape {key}");
+
+    static List<ShapeView2d> Segments(BodyRef2d body, string chain) =>
+        Phys2d.ChainSegments(Phys2d.FindChain(body, chain) ?? throw new Exception($"no chain {chain}"));
+
+    static string SegmentMaterials(BodyRef2d body, string chain) =>
+        Segments(body, chain).Select(segment => $"{segment.MaterialId}").Join(",");
 
     static bool HasShape(List<ShapeView2d> items, string body, string shape)
     {
@@ -47,7 +49,8 @@ class TestPhysicsBox2dPhase2 : IGame
         if (Check.Over()) return;
         frame = frame + 1;
 
-        var world = Phys2d.World("phase2", new WorldOptions2d {
+        var world = Phys2d.World("phase2", new WorldOptions2d
+        {
             Gravity = new Vec2(0, 0),
             FixedDt = 1.0f / 60.0f,
             Substeps = 4,
@@ -55,12 +58,9 @@ class TestPhysicsBox2dPhase2 : IGame
         });
         if (frame == 1)
         {
-            var noBeginInfo = Phys2d.Step(world, 0);
-            if (noBeginInfo.Steps != 0)
-            {
-                Check.Fail("step without begin did not return empty StepInfo");
-                return;
-            }
+            Check.That(Phys2d.StepInfo(world) == new StepInfo(0, 0, false, 0, 0, 0, 0, 0, 0, 0), "StepInfo before the first Step is not 0");
+            Phys2d.Step(world, 0);
+            Check.That(Phys2d.StepInfo(world).Steps == 0, "a Step of no time without Begin did a step");
         }
         Phys2d.Begin(world);
         var worldInfo = Phys2d.WorldInfo(world);
@@ -74,10 +74,10 @@ class TestPhysicsBox2dPhase2 : IGame
         }
 
         var ground = Phys2d.Body(world, "ground", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(0, 0) });
-        var floorShape = Phys2d.Shape(ground, "floor", new SegmentShape2d(new Vec2(-3, -0.5f), new Vec2(3, -0.5f)), new ShapeOptions { Filter = new CollisionFilter(1, CollisionFilter.All) });
+        Phys2d.Shape(ground, "floor", new SegmentShape2d(new Vec2(-3, -0.5f), new Vec2(3, -0.5f)), new ShapeOptions { Filter = new CollisionFilter(1, CollisionFilter.All) });
 
         var sensor = Phys2d.Body(world, "sensor", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(0, 0) });
-        var sensorShape = Phys2d.Shape(sensor, "zone", new BoxShape2d { HalfSize = new Vec2(0.3f, 0.35f) }, new ShapeOptions
+        Phys2d.Shape(sensor, "zone", new BoxShape2d { HalfSize = new Vec2(0.3f, 0.35f) }, new ShapeOptions
         {
             Sensor = true,
             SensorEvents = true,
@@ -85,10 +85,10 @@ class TestPhysicsBox2dPhase2 : IGame
         });
 
         var rock = Phys2d.Body(world, "rock", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(2, 0) });
-        var rockShape = Phys2d.Shape(rock, "hull", new PolygonShape2d([new Vec2(-0.3f, -0.2f), new Vec2(0.35f, -0.15f), new Vec2(0.2f, 0.25f), new Vec2(-0.25f, 0.3f)], 0.01f), new ShapeOptions { Filter = new CollisionFilter(8, CollisionFilter.All) });
+        Phys2d.Shape(rock, "hull", new PolygonShape2d([new Vec2(-0.3f, -0.2f), new Vec2(0.35f, -0.15f), new Vec2(0.2f, 0.25f), new Vec2(-0.25f, 0.3f)], 0.01f), new ShapeOptions { Filter = new CollisionFilter(8, CollisionFilter.All) });
 
         var terrain = Phys2d.Body(world, "terrain", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(0, 0) });
-        var terrainChain = Phys2d.Chain(terrain, "path", [new Vec2(-3, -0.8f), new Vec2(-1, -0.8f), new Vec2(1, -0.8f), new Vec2(3, -0.8f)], new ChainOptions2d
+        Phys2d.Chain(terrain, "path", [new Vec2(-3, -0.8f), new Vec2(-1, -0.8f), new Vec2(1, -0.8f), new Vec2(3, -0.8f)], new ChainOptions2d
         {
             Version = 1,
             MaterialName = "terrain",
@@ -103,7 +103,7 @@ class TestPhysicsBox2dPhase2 : IGame
         });
         // Far from everything else: these only show which material each segment takes
         var marks = Phys2d.Body(world, "marks", new BodyOptions2d { Type = Phys2dBodyType.Static, Position = new Vec2(100, 0) });
-        var openChain = Phys2d.Chain(marks, "open", [new Vec2(0, 0), new Vec2(1, 0), new Vec2(2, 0), new Vec2(3, 0), new Vec2(4, 0)], new ChainOptions2d
+        Phys2d.Chain(marks, "open", [new Vec2(0, 0), new Vec2(1, 0), new Vec2(2, 0), new Vec2(3, 0), new Vec2(4, 0)], new ChainOptions2d
         {
             Materials = [
                 new SurfaceMaterial(0.6f, 0, 11),
@@ -113,7 +113,7 @@ class TestPhysicsBox2dPhase2 : IGame
                 new SurfaceMaterial(0.6f, 0, 15),
             ],
         });
-        var loopChain = Phys2d.Chain(marks, "loop", [new Vec2(0, 10), new Vec2(1, 10), new Vec2(1, 11), new Vec2(0, 11)], new ChainOptions2d
+        Phys2d.Chain(marks, "loop", [new Vec2(0, 10), new Vec2(1, 10), new Vec2(1, 11), new Vec2(0, 11)], new ChainOptions2d
         {
             Loop = true,
             Materials = [
@@ -136,14 +136,14 @@ class TestPhysicsBox2dPhase2 : IGame
             Awake = false,
             Position = new Vec2(-2.5f, 1.0f),
         });
-        _ = Phys2d.Shape(sleepy, "solid", new BoxShape2d { HalfSize = new Vec2(0.1f, 0.1f) }, new ShapeOptions { Density = 1 });
+        Phys2d.Shape(sleepy, "solid", new BoxShape2d { HalfSize = new Vec2(0.1f, 0.1f) }, new ShapeOptions { Density = 1 });
         var disabled = Phys2d.Body(world, "disabled", new BodyOptions2d
         {
             Type = Phys2dBodyType.Dynamic,
             Enabled = false,
             Position = new Vec2(-2.5f, 1.5f),
         });
-        _ = Phys2d.Shape(disabled, "solid", new BoxShape2d { HalfSize = new Vec2(0.1f, 0.1f) }, new ShapeOptions { Density = 1 });
+        Phys2d.Shape(disabled, "solid", new BoxShape2d { HalfSize = new Vec2(0.1f, 0.1f) }, new ShapeOptions { Density = 1 });
         var nosleep = Phys2d.Body(world, "nosleep", new BodyOptions2d
         {
             Type = Phys2dBodyType.Dynamic,
@@ -151,8 +151,8 @@ class TestPhysicsBox2dPhase2 : IGame
             SleepThreshold = 0.2f,
             Position = new Vec2(-2.8f, 2.0f),
         });
-        _ = Phys2d.Shape(nosleep, "solid", new BoxShape2d { HalfSize = new Vec2(0.1f, 0.1f) }, new ShapeOptions { Density = 1 });
-        var moverShape = Phys2d.Shape(mover, "capsule", new CapsuleShape2d(new Vec2(-0.15f, 0), new Vec2(0.15f, 0), 0.1f), new ShapeOptions
+        Phys2d.Shape(nosleep, "solid", new BoxShape2d { HalfSize = new Vec2(0.1f, 0.1f) }, new ShapeOptions { Density = 1 });
+        Phys2d.Shape(mover, "capsule", new CapsuleShape2d(new Vec2(-0.15f, 0), new Vec2(0.15f, 0), 0.1f), new ShapeOptions
         {
             Density = 1,
             Tag = "player",
@@ -174,7 +174,11 @@ class TestPhysicsBox2dPhase2 : IGame
             Check.Fail("queued velocity command applied before step");
             return;
         }
-        var info = Phys2d.Step(world, 1.0f / 60.0f);
+        Phys2d.Step(world, 1.0f / 60.0f);
+        var floorShape = Named(ground, "floor");
+        var sensorShape = Named(sensor, "zone");
+        var moverShape = Named(mover, "capsule");
+        var info = Phys2d.StepInfo(world);
         if (info.Steps != 1)
         {
             Check.Fail($"unexpected step count: {info.Steps}");
@@ -188,7 +192,7 @@ class TestPhysicsBox2dPhase2 : IGame
         }
         Check.That(HasShape(Around(world, -2.5f, 1.0f), "sleepy", "solid"), "a query missed a body that sleeps");
         Check.That(!HasShape(Around(world, -2.5f, 1.5f), "disabled", "solid"), "a query found a body that is not enabled");
-        var chainSegments = Phys2d.ChainSegments(terrainChain);
+        var chainSegments = Segments(terrain, "path");
         if (chainSegments.Count != 1 || chainSegments[0].Chain != "path")
         {
             Check.Fail("chain segment enumeration missing terrain segment");
@@ -200,8 +204,8 @@ class TestPhysicsBox2dPhase2 : IGame
             return;
         }
         // A segment takes the material of the point it starts at. The end points of an open chain are ghosts, so its segments start at the 2nd and 3rd points
-        Check.That(SegmentMaterials(openChain) == "12,13", $"open chain segment materials: got {SegmentMaterials(openChain)}, want 12,13");
-        Check.That(SegmentMaterials(loopChain) == "21,22,23,24", $"loop chain segment materials: got {SegmentMaterials(loopChain)}, want 21,22,23,24");
+        Check.That(SegmentMaterials(marks, "open") == "12,13", $"open chain segment materials: got {SegmentMaterials(marks, "open")}, want 12,13");
+        Check.That(SegmentMaterials(marks, "loop") == "21,22,23,24", $"loop chain segment materials: got {SegmentMaterials(marks, "loop")}, want 21,22,23,24");
         var terrainShapes = Phys2d.BodyShapes(terrain);
         if (terrainShapes.Count != 1 || terrainShapes[0].Chain != "path")
         {
@@ -257,7 +261,7 @@ class TestPhysicsBox2dPhase2 : IGame
             Check.Fail("shape test_point missed sensor center");
             return;
         }
-        if (!Phys2d.ShapeTestPoint(rockShape, new Vec2(2, 0)))
+        if (!Phys2d.ShapeTestPoint(Named(rock, "hull"), new Vec2(2, 0)))
         {
             Check.Fail("polygon test_point missed rock center");
             return;
@@ -356,7 +360,7 @@ class TestPhysicsBox2dPhase2 : IGame
 
         if (sawSensor && sawBodyMove && checkedQueries)
         {
-            var again = Phys2d.Shape(mover, "capsule", new CapsuleShape2d(new Vec2(-0.15f, 0), new Vec2(0.15f, 0), 0.1f), new ShapeOptions
+            Phys2d.Shape(mover, "capsule", new CapsuleShape2d(new Vec2(-0.15f, 0), new Vec2(0.15f, 0), 0.1f), new ShapeOptions
             {
                 Density = 1.25f,
                 Friction = 0.25f,
@@ -365,7 +369,7 @@ class TestPhysicsBox2dPhase2 : IGame
                 MaterialId = 11,
                 Filter = new CollisionFilter(0x20, 0x20),
             });
-            Check.That(again == moverShape, "other options made another shape");
+            Check.That(Named(mover, "capsule") == moverShape, "other options made another shape");
             var runtimeInfo = Phys2d.ShapeInfo(moverShape);
             if (runtimeInfo.View.MaterialName != "runtime"
                 || runtimeInfo.View.MaterialId != 11

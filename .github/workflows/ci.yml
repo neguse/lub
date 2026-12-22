@@ -4,7 +4,7 @@
 #
 # Caches are keyed by the content of their inputs, and the same inputs reuse the same entry:
 #   - Install directory of third-party libraries (SDL, Box2D, Box3D, OpenXR loader) <build>/deps/ (scripts/deps-cache-key.sh, cmake/LubDeps.cmake)
-#   - tcs wasm assets (content key: hash of the src/tcs-format tree)
+#   - the formatter of the site (content key: hash of the src/tcs-format tree)
 #   - slang prebuilt, emsdk, playwright browsers, npm
 # lub's own source changes with every PR, so compiles are cached with ccache (Linux, macOS, Windows, web).
 # master pushes create the cache and PRs read it (actions/cache branch scope).
@@ -71,8 +71,6 @@ jobs:
 
   # Linux tests: the Release build, then the tests of each part with the test runner (tests/lub-test; docs/develop.md).
   # The parts run as separate jobs in parallel, and the lider tests are split into shares (--shard).
-  # The golden images are not compared here: lavapipe output depends on the mesa version, and the runner's mesa does not match the goldens.
-  # The golden comparison in CI is the windows job (WARP). Enable it here once mesa can be pinned (e.g. with a container).
   linux:
     name: linux (${{ matrix.part }}${{ matrix.shard && format(' {0}', matrix.shard) || '' }})
     strategy:
@@ -80,12 +78,13 @@ jobs:
       matrix:
         include:
           # select is the options of the test runner. The runtime tests mostly wait for the GPU and the display, so more of them run than there are cores
-          - part: bindings
-            select: --label bindings
           - part: runtime
-            select: --label smoke --label cs --label leak --label golden --jobs 16
+            select: --label smoke --label cs-vm --label cs-steps --label leak --label golden --jobs 16
+          # The other two execution modes: a program as C and on .NET does what it does on the tcs VM
+          - part: modes
+            select: --label cs-c --label cs-dotnet --label samples
           - part: tools
-            select: --label tools
+            select: --label tools --label bindings
           - part: lider
             shard: 1/4
             select: --label lider --jobs 4 --shard 1/4
@@ -156,7 +155,7 @@ jobs:
         shell: bash
         run: bash scripts/install-ccache.sh
 
-      # For the test runner, tcs conversion and .NET execution.
+      # For the test runner, for tcs, which the build of lub turns into C, and for the games that run on .NET
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -190,20 +189,16 @@ jobs:
 
       # Prebuilt kana-kanji conversion (jamo-core, Rust), which lub links for lider. Its inputs are the jamo commit and the rustc version, and on a hit cargo does not run (JAMO_CACHE, cmake/Jamo.cmake)
       - name: jamo cache key
-        if: matrix.part != 'bindings'
         id: jamo
         run: echo "key=jamo-lib-linux-$(git rev-parse HEAD:third_party/jamo)-$(rustc -V | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
 
       - name: Cache jamo
-        if: matrix.part != 'bindings'
         uses: actions/cache@v4
         with:
           path: build-jamo
           key: ${{ steps.jamo.outputs.key }}
 
-      # The builds that the tests of the part use. The test runner starts no build script itself
       - name: Build
-        if: matrix.part != 'bindings'
         run: bash scripts/build-release.sh
 
       - name: Tests (${{ matrix.part }})
@@ -221,7 +216,7 @@ jobs:
           path: ~/.ccache
           key: ccache-linux-${{ github.sha }}
 
-      # The lub that web-export uses to write pages, the shared libraries it loads, and the test bytecode.
+      # The lub that web-export uses to write pages, and the shared libraries it loads.
       # The shared libraries are found via RUNPATH (absolute paths in the checkout), so put them back at the same path.
       # Of the slang prebuilt, lub loads only the compiler library.
       - name: Upload lub for web-export
@@ -234,7 +229,6 @@ jobs:
             build-release-linux/deps/lib/libSDL3.so.0
             build-release-linux/deps/lib/libopenxr_loader.so.1
             third_party/slang/lib/libslang-compiler.so.*
-            tests/cs/.lub/all.tcsb
 
       - name: Upload the files of failed tests
         if: failure()
@@ -252,7 +246,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The post-build checks are split into 2 jobs that run in parallel. checks = individual checks and export, runtime = tests/cs runtime tests, golden, and .NET execution
+        # The tests are split into 2 jobs that run in parallel (the steps "Tests" below)
         part: [checks, runtime]
     runs-on: windows-latest
     timeout-minutes: 60
@@ -355,7 +349,7 @@ jobs:
           path: C:\dotnet
           key: dotnet-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('global.json') }}
 
-      # The tests/cs runtime tests and the sample C# are compiled to bytecode with the tcs vm before launch, so dotnet is required.
+      # For the test runner, for tcs, which the build of lub turns into C, and for the sample that runs on .NET
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -407,7 +401,7 @@ jobs:
       # The tests run on d3d12 with WARP (a software rasterizer, so the captures match tests/golden/*_d3d12.png byte for byte even on runners without a GPU)
       # and with the debug layer, whose errors fail a test (tests/lub-test).
       # checks: the C smoke tests, the tests with particular launch arguments, export, the runs driven by commands.
-      # runtime: the tests/cs runtime tests, the golden images, .NET execution of one sample.
+      # runtime: the tests/cs runtime tests, the golden images, a sample and the template on .NET.
       - name: Tests (checks)
         if: matrix.part == 'checks'
         shell: bash
@@ -416,7 +410,7 @@ jobs:
       - name: Tests (runtime)
         if: matrix.part == 'runtime'
         shell: bash
-        run: dotnet run --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --backend d3d12:warp --label cs-vm --label golden --label dotnet-digest
+        run: dotnet run --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" --backend d3d12:warp --label cs-vm --label golden --label samples
 
       # Log which D3D12 runtime (Agility SDK or inbox) and WARP were loaded, and the feature flags the backend sees.
       # WARP uses the runner's inbox version (the goldens were captured with its output; the NuGet version differs in the LSB).
@@ -425,7 +419,7 @@ jobs:
         shell: bash
         run: |
           ls -1 build-release/D3D12
-          ./build-release/lub.exe tests/cs/.lub/all.tcsb --entry TestIndexedDraw --backend d3d12:warp \
+          ./build-release/lub.exe tests/cs/TestIndexedDraw.csproj --headless --backend d3d12:warp \
             --capture "$RUNNER_TEMP/info.png" --capture-frame 1 --fixed-dt 0.0166666666666667 2>&1 \
             | grep -E '^d3d12:'
 
@@ -506,7 +500,7 @@ jobs:
         shell: bash
         run: bash scripts/install-ccache.sh
 
-      # The tests/cs tests and the sample C# are transpiled with tcs before launch, so dotnet is required.
+      # For the test runner, for tcs, which the build of lub turns into C, and for the games that run on .NET
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -553,7 +547,7 @@ jobs:
   # The site builds production only once, and deploy publishes as is the dist (web-dist) that the downstream web-verify and web-export checked.
   # Supply of the prerequisite assets (web/README.md):
   #   - lub player wasm: built in this job with emsdk
-  #   - tcs-format (the formatting wasm): content key cache, published with dotnet only on a miss
+  #   - the formatter (src/tcs-format, .NET as wasm): content key cache, published with dotnet only on a miss
   web-build:
     runs-on: ubuntu-26.04
     timeout-minutes: 120
@@ -570,8 +564,8 @@ jobs:
         shell: bash
         run: git submodule update --init --depth 1 --jobs 8 third_party/SDL third_party/box2d third_party/box3d third_party/openxr third_party/jamo
 
-      - name: Resolve tcs tree hash (cache key)
-        id: tcs
+      - name: Formatter cache key
+        id: format
         run: echo "sha=$(git rev-parse HEAD:src/tcs-format)" >> "$GITHUB_OUTPUT"
 
       # emsdk is placed at a fixed path (~/emsdk).
@@ -594,7 +588,7 @@ jobs:
         run: bash scripts/deps-cache-key.sh "wasm-emsdk-$EMSDK_VERSION" >> "$GITHUB_OUTPUT"
 
       # Install directory of third-party libraries. lub's configure rebuilds them only when the key (cmake/LubDeps.cmake) does not match.
-      # The tcs2c web player (build/wasm-tcs) uses the same one.
+      # The player of a game made with `tcs c` (build/wasm-tcs) uses the same one.
       - name: Cache deps
         uses: actions/cache@v4
         with:
@@ -616,12 +610,12 @@ jobs:
         shell: bash
         run: bash scripts/install-ccache.sh
 
-      # Used for the tcs wasm assets, the tcs2c web player, and the tcs compiler and lider's bytecode in the editor
+      # For tcs, which makes the C of itself and the module of lider in the editor, and for the formatter
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
 
-      # The build of the .NET tcs that later stages use runs in parallel with the wasm build
+      # tcs on .NET, which the editor and the game made with `tcs c` below need, is built beside the player
       - name: Build lub player wasm
         run: |
           scripts/build-tcs-dotnet.sh > "$RUNNER_TEMP/dotnet-build.log" 2>&1 &
@@ -635,7 +629,7 @@ jobs:
           cmake --build build/wasm/export-player
 
       # The release bundle job (kit) waits for this, so build it and hand it over as soon as what it needs (the lub player wasm) is ready
-      # The OS-independent parts of the release bundle: the web tcs VM player (the same one the site serves), lider's kana-kanji conversion dictionary, and the .NET assemblies for .NET execution.
+      # The parts of the release bundle that are the same on every OS: the web player (the one the site serves) and lider's kana-kanji conversion dictionary.
       # The dictionary is determined by build-dict.sh (which fixes the mozc commit to fetch) and the jamo commit, so they are the cache key, and it is built only when missing (same key as the linux lider job)
       - name: Dictionary key
         id: dict
@@ -697,23 +691,23 @@ jobs:
         working-directory: web
         run: npm ci
 
-      # The only input of the tcs wasm assets is src/tcs-format, so they are cached with a content key, and PRs that do not touch it skip them, dotnet workload included.
-      - name: Cache tcs wasm assets
-        id: tcs-wasm-cache
+      # The formatter depends only on src/tcs-format, so PRs that do not touch it take it from the cache and skip the dotnet workload, too.
+      - name: Cache the formatter
+        id: format-cache
         uses: actions/cache@v4
         with:
-          path: web/tcs-wasm-assets
-          key: tcs-wasm-${{ steps.tcs.outputs.sha }}-${{ hashFiles('web/scripts/gen-tcs-assets.mjs') }}
+          path: web/format-assets
+          key: format-${{ steps.format.outputs.sha }}-${{ hashFiles('web/scripts/gen-format.mjs', 'global.json') }}
 
       # Workloads are installed per SDK version. Run inside the repo so they go into the SDK that the root global.json selects.
       - name: Install wasm-tools workload
-        if: steps.tcs-wasm-cache.outputs.cache-hit != 'true'
+        if: steps.format-cache.outputs.cache-hit != 'true'
         run: dotnet workload install wasm-tools
 
-      - name: Generate tcs wasm assets
-        if: steps.tcs-wasm-cache.outputs.cache-hit != 'true'
+      - name: Build the formatter
+        if: steps.format-cache.outputs.cache-hit != 'true'
         working-directory: web
-        run: npm run gen-tcs -- --publish
+        run: npm run gen-format
 
       - name: Build site
         working-directory: web
@@ -727,9 +721,8 @@ jobs:
           path: web/dist
           retention-days: 1
 
-      # Web player of src/tcs_host.c (tests/c/tcs_shutdown.cs).
-      # The web-export job opens it in a page and checks the order in which the page unloads the player.
-      - name: Build tcs2c web player
+      # A game made with `tcs c` for the web (tests/c/shutdown.cs). The web-export job opens it in a page and unloads it.
+      - name: Build a web game with tcs c
         run: |
           source "$HOME/emsdk/emsdk_env.sh"
           bash scripts/web-tcs-host-build.sh
@@ -780,8 +773,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The player page check runs bytecode converted from the tests/cs tests by the native tcs.
-      # The test runner, and the tcs that converts tests/cs
+      # For the test runner, and for tcs, which makes the module of tests/cs that the page runs
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -836,7 +828,7 @@ jobs:
 
   # Open one page written by lub export web (with the web player without slang and the generated cache) in chromium, and check that the tests/cs tests print PASS.
   # export uses the lub built by the linux job, and the player uses the wasm from web-build.
-  # The order in which the page unloads the tcs2c player built by web-build is also checked here (since chromium is available).
+  # The game that web-build made with `tcs c` runs here, too, because this job has a browser.
   web-export:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
@@ -847,7 +839,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The test runner, and the tcs that converts tests/cs
+      # For the test runner, and for tcs, which makes the module of tests/cs
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -858,7 +850,7 @@ jobs:
           packages: libvulkan1
 
       # Finish the setup first, then wait here for what linux and web-build produce (scripts/ci-fetch-artifact.sh)
-      - name: Wait for lub, the site and the tcs2c web player
+      - name: Wait for lub, the site and the web game made with tcs c
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -867,7 +859,7 @@ jobs:
           bash scripts/ci-fetch-artifact.sh web-tcs-player build/wasm-tcs '^web-build$'
 
       # lub comes from the linux job as an artifact, so the runner does not ask cmake for it (--no-build).
-      # web-export: lub export web. web-tcs: when the page unloads the tcs2c player (Module._lub_tcs_shutdown), OnQuit runs exactly once and the player stops
+      # web-export: lub export web. web-tcs: when the page unloads the game (Module._lub_player_shutdown), its last frame runs exactly once and it stops
       - name: Tests (labels web-export and web-tcs of the test runner)
         run: |
           chmod +x build-release-linux/lub
@@ -884,85 +876,55 @@ jobs:
           if-no-files-found: ignore
 
   # ---- Tests of tcs ----
-  # Tests of tcs itself (the C# compiler and VM). The lub jobs check tcs from the user side; these check it against the tcs spec.
-  # The .NET SDK version is pinned by the root global.json.
-  # The tests of tcs itself (label tcs of the test runner), split into parts that run as parallel jobs.
-  # The dotnet test projects are split into shares by class name, and every test is in exactly one share (tests/lub-test/Tests/Tcs.cs)
+  # Tests of tcs itself (label tcs of the test runner): the language, the standard library, the C and the VM. They need no build of lub.
   tcs-test:
     name: tcs-test (${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - part: tcs-1
-            select: --name '^tcs\.tests\.1$'
-          - part: tcs-2
-            select: --name '^tcs\.(tests\.2|analyzers)$'
-          - part: backends-1
-            select: --name '^tcs\.backends\.1$'
-          - part: backends-2
-            select: --name '^tcs\.backends\.2$'
-          - part: backends-3
-            select: --name '^tcs\.backends\.3$'
-          - part: scripts
-            select: --label tcs-scripts
+          - part: language
+            select: --name '^tcs\.(language|spec|library|runtime)$'
+          - part: live
+            select: --name '^tcs\.(live|reload)$'
+          - part: self
+            select: --name '^tcs\.self$'
+          - part: run
+            select: --name '^tcs\.run\.(gcc|clang|vm)$'
+          - part: run with sanitizers
+            select: --name '^tcs\.run\.(gcc|clang|vm)-check$'
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
-    env:
-      CCACHE_MAXSIZE: 200M
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      # Input for spec conformance (examples from the C# spec). Only tests/tcs reads it
+      # docs/tcs is checked against the C# standard, whose text only this part reads
       - name: Init csharpstandard
-        if: startsWith(matrix.part, 'tcs-')
+        if: matrix.part == 'language'
         run: git submodule update --init --depth 1 third_party/csharpstandard
 
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
 
-      # The backends tests compile the C that tcs generates for each test program, and most PRs leave that C as it was.
-      # ccache stands in front of the compiler as `gcc` on PATH (the tests know nothing of it), so only a program whose C changed is compiled.
-      # Each part compiles its own programs and has its own cache. Saved on master and read on PRs, like the ccache of the lub builds
-      - name: Restore ccache
-        if: startsWith(matrix.part, 'backends-')
-        uses: actions/cache/restore@v4
+      - name: Install ninja and clang
+        uses: ./.github/actions/apt-install
         with:
-          path: ~/.ccache
-          key: ccache-tcs-test-${{ matrix.part }}-${{ github.sha }}
-          restore-keys: ccache-tcs-test-${{ matrix.part }}-
-
-      - name: Install ccache
-        if: startsWith(matrix.part, 'backends-')
-        run: bash scripts/install-ccache.sh
-
-      - name: ccache as gcc
-        if: startsWith(matrix.part, 'backends-')
-        run: |
-          mkdir -p "$RUNNER_TEMP/cc"
-          ln -s "$(command -v ccache)" "$RUNNER_TEMP/cc/gcc"
-          echo "$RUNNER_TEMP/cc" >> "$GITHUB_PATH"
-          # The restored cache carries the counts of the runs that filled it; the stats below are of this run alone.
-          ccache -z
+          packages: ninja-build clang
 
       - name: Tests
-        run: dotnet run --project tests/lub-test -- ${{ matrix.select }}
+        run: dotnet run --project tests/lub-test -- --logs "${RUNNER_TEMP}/lub-test-tmp" ${{ matrix.select }}
 
-      - name: ccache stats
-        if: always() && startsWith(matrix.part, 'backends-')
-        run: ccache -s
-
-      - name: Save ccache
-        if: github.event_name != 'pull_request' && startsWith(matrix.part, 'backends-')
-        uses: actions/cache/save@v4
+      - name: Upload the files of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v4
         with:
-          path: ~/.ccache
-          key: ccache-tcs-test-${{ matrix.part }}-${{ github.sha }}
+          name: lub-test-failure-tcs-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/lub-test-tmp
+          if-no-files-found: ignore
 
-  # Performance regression of tcs itself (tests/tcs-perf/selfbench). Measured on the same runner as the PR base (on push, the previous commit), and fails if the deterministic metrics (instruction count, peak managed heap) increase beyond the threshold.
-  # tcs vm is measured with tcs running as C (the same path lider uses to convert games inside the page) and on the tcs VM (the interpreter and the bytecode that tcs vm generates), and time is not measured.
-  tcs-selfbench:
+  # Fails when a save or a reload costs more instructions than at the base of the PR (on a push: at the commit before)
+  tcs-speed:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
@@ -974,76 +936,18 @@ jobs:
         with:
           global-json-file: global.json
 
-      # The base measurement depends only on the base tree and the toolchain (the runner image), so the result is cached with them as the key.
-      # A PR cannot read the cache of another PR: the entry it reads for a base on master is the one tcs-selfbench-base saved
-      - name: Base of the comparison
-        id: base
-        env:
-          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD^1' }}
-        run: |
-          echo "ref=$BASE" >> "$GITHUB_OUTPUT"
-          echo "tree=$(git rev-parse "$BASE^{tree}")" >> "$GITHUB_OUTPUT"
-          echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
-
-      - name: Cache the base results
-        uses: actions/cache@v4
-        with:
-          path: selfbench-base.json
-          key: selfbench-base-vm-c-vm-${{ steps.base.outputs.tree }}-${{ steps.base.outputs.image }}
-
       - name: Install valgrind
         uses: ./.github/actions/apt-install
         with:
           packages: valgrind
 
       - name: Compare with the base
-        run: python3 tests/tcs-perf/selfbench/run.py --base "${{ steps.base.outputs.ref }}" --tasks vm --modes c,vm --runs 0 --base-results selfbench-base.json -o selfbench.json
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD^1' }}
+        run: tests/tcs/speed.sh "$BASE"
 
-      - name: Upload selfbench results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: tcs-selfbench-results
-          path: selfbench.json
-
-  # The measurement of the master tree as a base, saved where every PR can read it (master's cache scope): the PRs based on this tree, and the next push, compare with it without measuring the base again.
-  # The key is the one tcs-selfbench reads. Not part of the gate: when this fails or has not finished, tcs-selfbench measures the base itself.
-  tcs-selfbench-base:
-    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-
-      - name: Key of the tree
-        id: base
-        run: |
-          echo "tree=$(git rev-parse "HEAD^{tree}")" >> "$GITHUB_OUTPUT"
-          echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
-
-      - name: Cache the base results
-        id: cache
-        uses: actions/cache@v4
-        with:
-          path: selfbench-base.json
-          key: selfbench-base-vm-c-vm-${{ steps.base.outputs.tree }}-${{ steps.base.outputs.image }}
-
-      - name: Install valgrind
-        if: steps.cache.outputs.cache-hit != 'true'
-        uses: ./.github/actions/apt-install
-        with:
-          packages: valgrind
-
-      - name: Measure
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: python3 tests/tcs-perf/selfbench/run.py --base HEAD --base-only --tasks vm --modes c,vm --runs 0 --base-results selfbench-base.json
-
-  # Build the release bundle per target every time, and in a location where only the bundle is extracted, export and check the template, then open and run it in lider.
-  # Build lub (with lider in it), tcs (tcs converted to C by tcs2c; also checks that it gives the same output as the .NET tcs) on that target, and pack them together with the OS-independent parts (kit-common) built by web-build.
+  # Build the release bundle of each target, and where nothing but the bundle is unpacked, check the template, export it, run it on .NET and open it in lider.
+  # lub is built on that target, and packed with the parts that are the same everywhere (kit-common), which web-build makes.
   # On a tag (v*) push, the publish job puts this on the GitHub release.
   kit:
     name: kit (${{ matrix.target }})
@@ -1110,8 +1014,6 @@ jobs:
           (
             cl /nologo warm.c /Fe:warm-c.exe
             cl /nologo warm.cpp /Fe:warm-cxx.exe
-            clang-cl /nologo warm.c /Fe:warm-clang-c.exe
-            clang-cl /nologo warm.cpp /Fe:warm-clang-cxx.exe
             rustc -V
           ) > warm.log 2>&1 &
 
@@ -1141,24 +1043,6 @@ jobs:
           key: ${{ steps.deps.outputs.key }}
           restore-keys: ${{ steps.deps.outputs.restore }}
 
-      - name: Tools cache key
-        id: tools
-        run: |
-          [ "$RUNNER_OS" = Linux ] || export CC=clang
-          bash scripts/kit-tools-cache-key.sh ${{ matrix.target }} >> "$GITHUB_OUTPUT"
-
-      # For the C tcs, if the inputs (src/tcs etc.) have the same content, reuse the build that passed the comparison with the .NET version (scripts/kit-tools-cache-key.sh)
-      - name: Cache tcs
-        id: tcs-cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            build-kit/tcs/tcs
-            build-kit/tcs/tcs.exe
-            build-kit/tcs/runtime
-            build-kit/tcs/lib
-          key: ${{ steps.tools.outputs.tcs }}
-
       # Pinned-version ccache (scripts/install-ccache.sh)
       - name: Install ccache
         run: bash scripts/install-ccache.sh
@@ -1186,7 +1070,7 @@ jobs:
           HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
         run: brew install bash ninja
 
-      # dotnet builds the C tcs (when its cache misses), and the bundle check runs the template with .NET execution
+      # For tcs, which the build of lub turns into C, for the test runner, and for the template on .NET.
       # On Windows the .NET SDK is not in the image and is fetched every time, so the install directory is fixed and cached
       - name: .NET install dir (Windows)
         if: runner.os == 'Windows'
@@ -1214,7 +1098,7 @@ jobs:
           path: build-jamo
           key: ${{ steps.jamo.outputs.key }}
 
-      # The build converts tcs to C with the .NET tcs, and lider to bytecode
+      # If the Platform that msvc-dev-cmd sets is there, dotnet puts its output into bin/<Platform>/, where nothing finds it
       - name: Build lub
         env:
           JAMO_CACHE: ${{ github.workspace }}/build-jamo
@@ -1222,16 +1106,6 @@ jobs:
           unset Platform
           cmake -S . -B build-kit -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build-kit
-
-      # tcs converted to C by tcs c, and the tests that it gives the same output as the .NET tcs (tcs.native.* of tests/lub-test). The generated C uses GNU C statement expressions, so targets other than Linux build it with clang.
-      # Remove Platform from env in steps that use dotnet. If the Platform set by msvc-dev-cmd is present, dotnet build output moves to bin/<Platform>/ and the scripts cannot find it
-      - name: Build tcs
-        if: steps.tcs-cache.outputs.cache-hit != 'true'
-        run: |
-          unset Platform
-          [ "$RUNNER_OS" = Linux ] || export CC=clang
-          bash scripts/build-tcs-native.sh build-kit
-          dotnet run --project tests/lub-test -- --build build-kit --label tcs-native
 
       - name: ccache stats
         if: always()
@@ -1253,8 +1127,7 @@ jobs:
       - name: Package
         run: bash scripts/package-release.sh ${{ matrix.target }} build-kit common dist
 
-      # In a location where only the bundle is extracted, export and check the template, then open and run it in lider (label kit of the test runner).
-      # Rendering: Linux uses lavapipe (CPU Vulkan) and a virtual display, Windows uses WARP (CPU D3D12), macOS uses the runner's GPU
+      # Label kit of the test runner. Linux draws with lavapipe and Windows with WARP (both on the CPU), macOS with the GPU of the runner
       - name: Verify the kit
         run: |
           unset Platform
@@ -1281,7 +1154,7 @@ jobs:
     uses: ./.github/workflows/ios.yml
 
   gate:
-    needs: [lint, format, linux, windows, macos, web-build, web-verify, web-export, tcs-test, tcs-selfbench, kit]
+    needs: [lint, format, linux, windows, macos, web-build, web-verify, web-export, tcs-test, tcs-speed, kit]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5

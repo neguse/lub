@@ -21,7 +21,8 @@ class TestAtlas : IGame
 
     public void Init()
     {
-        App.Config(new ConfigOptions {
+        App.Config(new ConfigOptions
+        {
             Width = 320,
             Height = 180,
             ResourceSweepAfterFrames = sweepFrames,

@@ -34,14 +34,14 @@ class TestInspect : IGame
         frames++;
         if (frames == 1)
         {
-            tree.Refresh();
+            tree.Refresh(lider.OpenedGame().Watched());
             Test.Check(Names(0) == "Game", $"the first roots are {Names(0)}");
             Test.Check(Find("Shelf") >= 0 && !tree.Rows[Find("Shelf")].Open, "Shelf is not a closed root");
             tree.Toggle("Shelf");
             tree.Toggle("Shelf.Crates");
             tree.Toggle("Shelf.Many");
             tree.Toggle("Shelf.Many#2");
-            tree.Refresh();
+            tree.Refresh(lider.OpenedGame().Watched());
             var at = Find("Shelf.Crates#columns");
             Test.Check(at >= 0, "the crates are not a table");
             if (at < 0)
@@ -62,7 +62,7 @@ class TestInspect : IGame
             Test.Check(tree.Rows[Find("Shelf.Many[249]")].Target == "", $"an item of ints has a target: {tree.Rows[Find("Shelf.Many[249]")].Target}");
         }
         if (frames >= 2)
-            tree.Refresh();
+            tree.Refresh(lider.OpenedGame().Watched());
         if (Test.Failed || Find("Shelf.Calm") < 0)
             return;
         // Wait until the game changes Calm

@@ -92,7 +92,7 @@ class TestWindows : IGame
         Test.Check(lider.FocusWindow() == next, "pressing the title changed the focus to the wrong window");
         PressTitle(first, 0.5f);
         Test.Check(lider.FocusWindow() == first, "pressing the title did not move the focus");
-        Ed.Insert(next.Code().ViewId(), "// x\n");
+        Ed.Insert(next.Code().View(), "// x\n");
         Test.Check(w.Title(next) == "Second.cs *", $"the title does not mark the unsaved text: {w.Title(next)}");
         PressTitle(next, 0.99f);
         Test.Check(w.Windows().Count == 1 && lider.FocusWindow() == first, "the close mark did not close a window without focus");
@@ -135,20 +135,20 @@ class TestWindows : IGame
 
         w.Arrange(null);
         var grab = new Grab { };
-        grab.Start(first, Position(first).X, 0);
-        grab.Move(Position(b).X + 0.01f, 0.2f);
+        grab.Start(first, LiderTest.PositionOf(first).X, 0);
+        grab.Move(LiderTest.PositionOf(b).X + 0.01f, 0.2f);
         w.Arrange(first);
         Test.Check(Order(w) == "Second Target Third", $"dragging over the neighbour's center did not reorder: {Order(w)}");
-        Test.Check(Position(first).Y == 0.2f, "the held window did not stay at the pointer");
+        Test.Check(LiderTest.PositionOf(first).Y == 0.2f, "the held window did not stay at the pointer");
         grab.Release();
         w.Arrange(null);
-        Test.Check(Position(first).Y == 0 && Position(b).X == 0, "the window did not settle in the row");
+        Test.Check(LiderTest.PositionOf(first).Y == 0 && LiderTest.PositionOf(b).X == 0, "the window did not settle in the row");
 
         w.FocusWindow = first;
-        var keep = Position(c).X;
+        var keep = LiderTest.PositionOf(c).X;
         w.Close(first);
         w.Arrange(null);
-        Test.Check(w.FocusWindow == c && Position(c).X < keep, "closing did not close the gap or focus the right neighbour");
+        Test.Check(w.FocusWindow == c && LiderTest.PositionOf(c).X < keep, "closing did not close the gap or focus the right neighbour");
         w.Close(c);
         Test.Check(w.FocusWindow == b, "closing the right end did not focus the left neighbour");
         w.Close(b);
@@ -156,11 +156,11 @@ class TestWindows : IGame
         Test.Check(w.Windows().Count == 0 || w.FocusWindow != null, "closing a closed window broke the focus");
 
         w.SetMods(KeyMods.Alt);
-        Test.Check(w.Alt, "Alt is not tracked");
+        Test.Check(lider.HeldMods().Alt, "Alt is not tracked");
         w.FocusTo(new Window { Content = new GameView { } });
         w.SetMods(0);
         w.FocusCode();
-        Test.Check(!w.Alt, "Alt stayed down after it was released while hidden");
+        Test.Check(!lider.HeldMods().Alt, "Alt stayed down after it was released while hidden");
 
         Test.Near(Space.FollowX(0, 0.5f, 0.3f, 1), 0, "a visible window moved the view");
         Test.Near(Space.FollowX(0, 2, 0.3f, 1), 1.3f, "the view did not go right to the window");
@@ -173,14 +173,12 @@ class TestWindows : IGame
         w.FocusOn(target);
     }
 
-    static Vec3 Position(Window window) => window.Position ?? throw new Exception("the window is not placed");
-
     static string Order(Workspace w)
     {
         var s = "";
         foreach (var window in w.Windows())
         {
-            var name = window.Code().Doc().Path;
+            var name = window.Code().Doc().Path();
             name = name.Slice(name.ByteCount() - 9);
             s = $"{s}{(s == "" ? "" : " ")}{name.Replace(".cs", "").Replace("/", "")}";
         }
@@ -191,7 +189,7 @@ class TestWindows : IGame
     void PressTitle(Window window, float u)
     {
         var a = lider.WindowAngle(window) + (u - 0.5f) * PanelView.BaseW * window.Scale / Space.R;
-        var at = Space.At(a, lider.Panel(window).TitleY(lider.WindowY(window), window.Scale), Space.R);
+        var at = lider.PointAt(a, lider.Panel(window).TitleY(lider.WindowY(window), window.Scale));
         lider.ClickAlong(at);
     }
 }

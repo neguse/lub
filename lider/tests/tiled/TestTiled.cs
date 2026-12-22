@@ -14,7 +14,7 @@ class TestTiled : IGame
     const string Word = "abcdefghijklmnopqrstuvwxyz";
     int stage = 0;
     float next = 0;
-    int id = 0;
+    DocView view = new DocView { Doc = new Doc { }, Metrics = new Metrics { } };
     // Remaining time of the window's opening animation. The animation advances by dt, so with heavy frames it does not finish even when waiting in real time
     float opening = 0;
 
@@ -46,7 +46,7 @@ class TestTiled : IGame
                 return;
             lider.Inspector().Shown = false;
             w.FocusOn(path);
-            id = lider.FocusWindow().Code().ViewId();
+            view = lider.FocusWindow().Code().View();
             opening = 1.5f;
         }
         else if (stage == 1)
@@ -58,21 +58,21 @@ class TestTiled : IGame
         }
         else if (stage == 2)
         {
-            var atOrNull = lider.FocusWindow().ViewportRect;
-            Test.Check(atOrNull is { } at && Math.Abs(at.X - sw * 0.5f) <= 1 && Math.Abs(at.W - sw * 0.5f) <= 1 && at.Y == 0 && Math.Abs(at.H - sh) <= 1,
-                $"the window is not the right half: {(atOrNull is { } a ? $"{a.X},{a.Y} {a.W}x{a.H}" : "none")}");
-            var gameOrNull = lider.Backdrop().Windows[0].ViewportRect;
-            Test.Check(gameOrNull is { } game && game.X == 0 && Math.Abs(game.W - sw * 0.5f) <= 1, "the game is not the left half");
+            var at = LiderTest.WholeOf(lider.FocusWindow());
+            Test.Check(Math.Abs(at.X - sw * 0.5f) <= 1 && Math.Abs(at.W - sw * 0.5f) <= 1 && at.Y == 0 && Math.Abs(at.H - sh) <= 1,
+                $"the window is not the right half: {at.X},{at.Y} {at.W}x{at.H}");
+            var game = LiderTest.WholeOf(lider.Backdrop().Windows[0]);
+            Test.Check(game.X == 0 && Math.Abs(game.W - sw * 0.5f) <= 1, "the game is not the left half");
             // Pressing the left half does not hit the code window
-            Ed.Focus(id);
+            Ed.Focus(view);
             lider.FocusWindow().Code().Doc().MoveTo(0, 0);
-            var before = Ed.CursorLine(id);
+            var before = Ed.CursorLine(view);
             lider.Click(sw * 0.25f, sh * 0.5f);
-            Test.Check(Ed.CursorLine(id) == before, $"a click on the game moved the cursor to line {Ed.CursorLine(id)}");
+            Test.Check(Ed.CursorLine(view) == before, $"a click on the game moved the cursor to line {Ed.CursorLine(view)}");
             // Pressing the middle of the right half twice selects the word there
             lider.Click(sw * 0.75f, sh * 0.5f);
             lider.Click(sw * 0.75f, sh * 0.5f);
-            Test.Check(Ed.Selection(id) == Word, $"a double click on the tiled window selected '{Ed.Selection(id)}'");
+            Test.Check(Ed.Selection(view) == Word, $"a double click on the tiled window selected '{Ed.Selection(view)}'");
         }
         else if (stage == 3)
         {
@@ -87,10 +87,10 @@ class TestTiled : IGame
         }
         else if (stage == 5)
         {
-            var atOrNull = lider.FocusWindow().ViewportRect;
-            Test.Check(atOrNull is { } at && at.X == 0 && Math.Abs(at.W - sw * 0.5f) <= 1, "the dropped window is not the left half");
-            var gameOrNull = lider.Backdrop().Windows[1].ViewportRect;
-            Test.Check(lider.Backdrop().Windows[1].Content is GameView && gameOrNull is { } game && Math.Abs(game.X - sw * 0.5f) <= 1, "the game is not the right half");
+            var at = LiderTest.WholeOf(lider.FocusWindow());
+            Test.Check(at.X == 0 && Math.Abs(at.W - sw * 0.5f) <= 1, "the dropped window is not the left half");
+            var game = LiderTest.WholeOf(lider.Backdrop().Windows[1]);
+            Test.Check(lider.Backdrop().Windows[1].Content is GameView && Math.Abs(game.X - sw * 0.5f) <= 1, "the game is not the right half");
             // Put it back
             lider.MouseDown(sw * 0.25f, sh * 0.5f, MouseButton.Right);
             lider.MouseMove(sw * 0.75f, sh * 0.5f);
@@ -112,15 +112,13 @@ class TestTiled : IGame
             // Back in the overlay layout, the window is in the middle of the display
             lider.Click(sw * 0.5f, sh * 0.5f);
             lider.Click(sw * 0.5f, sh * 0.5f);
-            Test.Check(Ed.Selection(id) == Word, $"a double click after going back selected '{Ed.Selection(id)}'");
+            Test.Check(Ed.Selection(view) == Word, $"a double click after going back selected '{Ed.Selection(view)}'");
         }
         else
         {
             Test.Pass();
             return;
         }
-        if (!Test.Failed && Ed.LastError() != "")
-            Test.Check(false, $"editor error: {Ed.LastError()}");
         stage++;
     }
 

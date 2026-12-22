@@ -71,6 +71,7 @@ class Steps
         var names = new Names { Table = table, Facts = facts };
         var declared = new DeclarationReader { Names = names, Table = table, Facts = facts, Backlog = new Backlog { } };
         var types = new TypeChecks { Declared = declared };
+        var bodies = new Bodies { Declared = declared, IsTold = isTold };
         return new Steps
         {
             Table = table,
@@ -78,9 +79,9 @@ class Steps
             Declared = declared,
             Constants = new Constants { Declared = declared },
             Checks = new DeclarationChecks { Declared = declared },
-            Bodies = new Bodies { Declared = declared, IsTold = isTold },
+            Bodies = bodies,
             Types = types,
-            Gatherer = Gatherer.Make(declared, types),
+            Gatherer = Gatherer.Make(declared, bodies, types),
         };
     }
 
@@ -121,8 +122,8 @@ class Steps
     void AddDeclarations(List<Error> errors)
     {
         foreach (var error in Names.Errors) errors.Add(error);
-        if (Declared.Backlog.WrongDeclarations > 0)
-            foreach (var reading in DeclaredReadings()) reading.AddErrors(errors);
+        if (Declared.Backlog.WrongDeclarations == 0) return;
+        foreach (var reading in DeclaredReadings()) reading.AddErrors(errors);
         foreach (var type in Names.InOrder)
             foreach (var error in type.Errors) errors.Add(error);
     }
@@ -155,7 +156,8 @@ class Steps
         if (one is { } reading) readings.Add(reading);
     }
 
-    List<Piece> Pieces()
+    // The tests look at them as well.
+    public List<Piece> Pieces()
     {
         List<Piece> pieces = [];
         foreach (var type in Names.InOrder)
@@ -174,14 +176,5 @@ class Steps
         var readings = DeclaredReadings();
         foreach (var piece in Pieces()) AddTo(readings, piece.Reading);
         return readings;
-    }
-
-    // For the tests: every piece as it is read now.
-    public List<Written> Written()
-    {
-        List<Written> all = [];
-        foreach (var piece in Pieces())
-            if (piece.Written is { } written) all.Add(written);
-        return all;
     }
 }

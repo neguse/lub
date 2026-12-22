@@ -16,8 +16,8 @@ public static class Control
         yield return new Test("control.contract", ["tools", "control", "process"], Contract);
         yield return new Test("control.clock", ["tools", "control", "process"], Clock);
         yield return new Test("control.lider", ["lider", "control"], Lider);
-        // The C that tcs makes is built with GCC and Clang only
-        if (!site.Windows) yield return new Test("control.tcs-c", ["tools", "control", "process"], TcsC) { Timeout = TimeSpan.FromMinutes(30) };
+        yield return new Test("control.tcs-c", ["tools", "control", "process"], TcsC) { Timeout = TimeSpan.FromMinutes(30) };
+        yield return new Test("control.dotnet", ["tools", "control", "process"], Dotnet) { Timeout = TimeSpan.FromMinutes(30) };
     }
 
     // The first line of Frame in the template, behind which the tests put their own
@@ -304,7 +304,7 @@ public static class Control
                 var lines = lub.Lines.Count;
                 await lub.Write("""{"cmd":"run","frames":1000000}""");
                 await lub.Blocked(TimeSpan.FromMinutes(2));
-                lub.Signal("INT");
+                lub.Signal("TERM"); // a job in the background of a shell has INT ignored
                 await lub.Exit(TimeSpan.FromMinutes(1));
                 var rest = lub.Lines.Skip(lines).Select(l => JsonNode.Parse(l) as JsonObject ?? throw new TestFailed("not a JSON object on stdout: " + l)).ToList();
                 var digests = rest.Where(e => e["event"]?.GetValue<string>() == "digest").Select(Frame).ToList();
@@ -463,10 +463,10 @@ public static class Control
                     foreach (var name in names)
                     {
                         var body = Phys2d.Body(world, name, new BodyOptions2d { Type = Phys2dBodyType.Dynamic });
-                        _ = Phys2d.Shape(body, "s", new CircleShape2d { Radius = 1 }, new ShapeOptions { });
+                        Phys2d.Shape(body, "s", new CircleShape2d { Radius = 1 }, new ShapeOptions { });
                     }
-                    var step = Phys2d.Step(world, 0.02f, filter: (one, other) => Touches());
-                    Console.WriteLine($"stepped {step.Steps}");
+                    Phys2d.Step(world, 0.02f, filter: (one, other) => Touches());
+                    Console.WriteLine($"stepped {Phys2d.StepInfo(world).Steps}");
                 }
 
                 static bool Touches()
@@ -478,37 +478,25 @@ public static class Control
                 void Restart()
             """);
 
-    /// <summary>The template game made with tcs c, a lub of its own (the build directory build-tcs-c-control), driven with --virtual:
-    /// the same commands give the same lines and captures as on the player with the VM, a fault is an error event, and what this player cannot do (reload, inspect)
-    /// fails and changes nothing.</summary>
-    private static async Task TcsC(Run run)
+    /// <summary>The template game that talks, in a directory of its own.</summary>
+    private static string Talking(Run run)
     {
-        await Prepare.Lub(run);
-        var site = run.Site;
-        var env = new Dictionary<string, string?>();
-
         var dir = Path.Combine(run.Temp, "game");
-        CopyTree(site.Path_("templates", "game"), dir);
+        CopyTree(run.Site.Path_("templates", "game"), dir);
         var source = Path.Combine(dir, "Game.cs");
         File.WriteAllText(source, TalkingGame(File.ReadAllText(source)));
+        return dir;
+    }
 
-        var build = site.Path_("build-tcs-c-control");
-        var gen = Path.Combine(build, "gen");
-        Directory.CreateDirectory(gen);
-        var game = Path.Combine(gen, "game.c");
-        await run.MustTcs(["c", game, .. Prepare.Sources(site, dir)]);
-        await site.WithCmake(async () =>
-        {
-            await Prepare.BuildLub(run, build, "-DLUB_GAME_C=" + game);
-            return 0;
-        });
-        var exe = Path.Combine(build, "lub");
+    /// <summary>The first line of the text of an error, without the places after it.</summary>
+    private static string Reason(JsonNode? text) => text!.GetValue<string>().Split('\n')[0].TrimEnd('\r');
 
-        // The same commands on both players
-        async Task<Transcript> Same(string player, string[] args)
+    /// <summary>The template game in another execution mode answers the same commands with the same lines and captures as on the player with the VM.
+    /// What only the VM can do (reload, inspect) fails and changes nothing, and a fault is an error event that says divided.</summary>
+    private static async Task SameAsVm(Run run, string dir, string mode, Func<Controlled> start, string divided)
+    {
+        async Task<Transcript> Play(Controlled lub)
         {
-            foreach (var png in Directory.GetFiles(dir, "*.png")) File.Delete(png);
-            var lub = run.Control(player, [.. args], env, dir);
             try
             {
                 run.Check(Frame(await lub.Must("""{"cmd":"run","frames":10,"capture":"ten.png"}""", TimeSpan.FromMinutes(5))) == 10, "run 10");
@@ -519,25 +507,26 @@ public static class Control
                 await lub.Must("""{"cmd":"run","frames":1}""");
                 var line = await lub.Must("""{"cmd":"wait","for":"log","text":"t=","frames":5}""");
                 run.Check(Frame(line) == 13 && line["text"]!.GetValue<string>().StartsWith("t=", StringComparison.Ordinal), "wait log: " + line.ToJsonString());
-                return await Quit(run, lub, dir);
+                var played = await Quit(run, lub, dir);
+                foreach (var png in Directory.GetFiles(dir, "*.png")) File.Delete(png);
+                return played;
             }
             finally
             {
                 lub.Kill();
             }
         }
-        var c = await Same(exe, []);
-        var vm = await Same(site.Lub, ["Game.csproj"]);
-        run.Check(c.Lines.SequenceEqual(vm.Lines), "the tcs C game and the player with the VM wrote different lines:\n"
-            + string.Join("\n", c.Lines) + "\n---\n" + string.Join("\n", vm.Lines));
+        await Prepare.Lub(run);
+        var other = await Play(start());
+        var vm = await Play(run.Control(run.Site.Lub, ["Game.csproj"], cwd: dir));
+        run.Check(other.Lines.SequenceEqual(vm.Lines), $"{mode} and the VM wrote different lines:\n" + string.Join("\n", other.Lines) + "\n---\n" + string.Join("\n", vm.Lines));
         foreach (var (name, bytes) in vm.Captures)
-            run.Check(c.Captures.TryGetValue(name, out var other) && bytes.AsSpan().SequenceEqual(other), "the tcs C game and the player with the VM captured different " + name);
-        run.Check(c.Lines[0] == """{"event":"log","frame":0,"text":"init"}""", "the first line is not what Init wrote: " + c.Lines[0]);
-        run.Check(c.Lines[^2] == """{"event":"log","frame":14,"text":"bye"}""", "the line before the answer to quit is not what the last frame wrote: " + c.Lines[^2]);
-        run.Check(c.Lines.Contains("""{"event":"log","frame":12,"text":"move 10,20"}"""), "no line of the mouse move in frame 12");
+            run.Check(other.Captures.TryGetValue(name, out var picture) && bytes.AsSpan().SequenceEqual(picture), $"{mode} and the VM captured different {name}");
+        run.Check(other.Lines[0] == """{"event":"log","frame":0,"text":"init"}""", "the first line is not what Init wrote: " + other.Lines[0]);
+        run.Check(other.Lines[^2] == """{"event":"log","frame":14,"text":"bye"}""", "the line before the answer to quit is not what the last frame wrote: " + other.Lines[^2]);
+        run.Check(other.Lines.Contains("""{"event":"log","frame":12,"text":"move 10,20"}"""), "no line of the mouse move in frame 12");
 
-        // What only the tcs C game answers: it does not reload and has no value tree
-        var lub = run.Control(exe, [], env, dir);
+        var lub = start();
         try
         {
             await lub.Must("""{"cmd":"run","frames":1}""", TimeSpan.FromMinutes(5));
@@ -550,22 +539,45 @@ public static class Control
             var events = lub.Events.Count;
             run.Check(Frame(await lub.Must("""{"cmd":"run","frames":1}""")) == 2, "the frame that stops");
             var errors = lub.Events.Skip(events).Where(e => e["event"]?.GetValue<string>() == "error").ToList();
-            run.Check(errors.Count == 1 && errors[0]["in"]?.GetValue<string>() == "Frame" && Reason(errors[0]["text"]) == "divided by zero" && Frame(errors[0]) == 2,
+            run.Check(errors.Count == 1 && errors[0]["in"]?.GetValue<string>() == "Frame" && Reason(errors[0]["text"]) == divided && Frame(errors[0]) == 2,
                 "the error of the frame: " + string.Join(" ", errors.Select(e => e.ToJsonString())));
+            await lub.Must("""{"cmd":"run","frames":1}""");
             lub.CloseInput();
             var code = await lub.Exit(TimeSpan.FromMinutes(1));
-            run.Check(code == 0, "the tcs C game exited with " + code + " after stdin ended");
+            run.Check(code == 0, $"{mode}: the game exited with {code} after stdin ended");
         }
         finally
         {
             lub.Kill();
         }
+    }
+
+    /// <summary>The template game on .NET, which has --control but not --virtual, so each option of a virtual run is given.</summary>
+    private static async Task Dotnet(Run run)
+    {
+        var dir = Talking(run);
+        var exe = await Prepare.GameOnDotnet(run, "control", Path.Combine(dir, "Game.csproj"));
+        int runs = 0;
+        await SameAsVm(run, dir, "the game on .NET",
+            () => run.Drive(exe, run.GameArgs(["--control", "--headless", "--fixed-dt", "0.0166666666666667", "--state-dir", Path.Combine(run.Temp, "state" + runs++)], null),
+                Prepare.NativeLib(run.Site), dir),
+            "System.DivideByZeroException: Attempted to divide by zero.");
+    }
+
+    /// <summary>The template game made with tcs c, driven with --virtual. Beyond what every mode does, a bug in a function that the engine calls and a frame that never ends
+    /// have the same answers as on the player with the VM.</summary>
+    private static async Task TcsC(Run run)
+    {
+        var site = run.Site;
+        var env = new Dictionary<string, string?>();
+        var dir = Talking(run);
+        var exe = await Prepare.GameInC(run, "control", dir);
+        await SameAsVm(run, dir, "the tcs C game", () => run.Control(exe, [], env, dir), "divided by zero");
         var both = await run.Exec(exe, ["--control", "--capture", Path.Combine(run.Temp, "x.png"), "--headless"], cwd: dir);
         run.Check(!both.Ok && both.Text.Contains("under --control", StringComparison.Ordinal), "--control with --capture was taken");
 
         // A bug in a function that the engine calls stops the frame, and the game goes on. Both players write the same lines, but for where the bug was,
         // which only the VM knows
-        string Reason(JsonNode? text) => text!.GetValue<string>().Split('\n')[0];
         async Task<List<string>> Faulted(string player, string[] args)
         {
             var lub = run.Control(player, args, env, dir);

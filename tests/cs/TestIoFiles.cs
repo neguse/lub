@@ -34,6 +34,10 @@ class TestIoFiles : IGame
             Check.That(missingStat.Kind == IoKind.Missing && missingStat.Size == 0 && missingStat.Version == 0, "Stat of a missing path");
             Check.That(Names(root) == "Directory a, File b.txt", $"ListDirectory: {Names(root)}");
             Check.That(Io.ListDirectory($"{root}/b.txt") == null, "ListDirectory of a file is null");
+            // The empty path is the directory of the project, as "." is
+            Check.That(Names("") == Names(".") && Names("").Contains("File TestIoFiles.cs"), $"ListDirectory of the empty path: {Names("")}");
+            Check.That(Io.Stat("").Kind == IoKind.Directory && Io.RealPath("") == Io.RealPath("."), "Stat and RealPath of the empty path");
+            Check.That(Io.SaveText("", "x") != null && Io.SaveText(".", "x") != null && Io.Remove("") != null, "the directory of the project can not be written or removed");
             var realOrNull = Io.RealPath($"{root}/a/c.txt");
             Check.That(realOrNull is { } real && real.EndsWith("/tests/cs/.lub/io_files/a/c.txt"), $"RealPath is in the project: {realOrNull ?? ""}");
             Check.That(Io.Remove($"{root}/a") != null, "Remove of a directory that is not empty");

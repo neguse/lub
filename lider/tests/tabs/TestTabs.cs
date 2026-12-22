@@ -40,9 +40,9 @@ class TestTabs : IGame
             w.FocusOn(target);
             first = lider.FocusWindow();
             w.FocusOn(second);
-            Test.Check(w.Windows().Count == 1 && lider.FocusWindow().Code().Tabs.Count == 2 && lider.FocusFile().Path == second, $"opening a second file did not add a tab: {Shape(w)}");
+            Test.Check(w.Windows().Count == 1 && lider.FocusWindow().Code().Tabs.Count == 2 && lider.FocusFile().Path() == second, $"opening a second file did not add a tab: {Shape(w)}");
             w.FocusOn(target);
-            Test.Check(w.Windows().Count == 1 && lider.FocusWindow().Code().Tab == 0 && lider.FocusFile().Path == target, $"opening an open file did not show its tab: {Shape(w)}");
+            Test.Check(w.Windows().Count == 1 && lider.FocusWindow().Code().Tab == 0 && lider.FocusFile().Path() == target, $"opening an open file did not show its tab: {Shape(w)}");
             w.FocusOn(third);
             Test.Check(Shape(w) == "[Target.cs *Third.cs Second.cs]", $"a new tab goes right of the current tab: {Shape(w)}");
 
@@ -96,7 +96,7 @@ class TestTabs : IGame
             List<string> tabs = [];
             for (var i = 0; i < window.Code().Tabs.Count; i++)
             {
-                var p = window.Code().Tabs[i].Path;
+                var p = window.Code().Tabs[i].Path();
                 tabs.Add($"{(i == window.Code().Tab ? "*" : "")}{p.Slice((p.LastIndexOrNull("/") ?? -1) + 1)}");
             }
             s = $"{s}{(s == "" ? "" : " ")}[{tabs.Join(" ")}]";

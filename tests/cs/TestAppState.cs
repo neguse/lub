@@ -42,7 +42,8 @@ class TestAppState : IGame
 
     public void Init()
     {
-        App.Config(new ConfigOptions {
+        App.Config(new ConfigOptions
+        {
             ReadbackFixedLatency = true,
         });
         for (var i = 0; i < frames; i++)
@@ -61,7 +62,7 @@ class TestAppState : IGame
 
     void Read(string rb, TextureRef rt, List<int> red, List<int> green)
     {
-        _ = Gfx.RequestRead(rb, rt, frame);
+        Gfx.RequestRead(rb, rt, frame);
         var readOrNull = Gfx.TakeRead(rb);
         if (frame < 2) return;
         Check.That(readOrNull != null, $"frame {frame}: got {(readOrNull != null ? "Ready" : "Processing")}, want Ready");
@@ -75,7 +76,7 @@ class TestAppState : IGame
         if (Check.Over()) return;
         var rtA = Target("a");
         var rtB = Target("b");
-        var module = ".lub/all.tcsb";
+        var module = "all.tcsb";
         var a = App.Use("a", module, "TestAppStateChild");
         var b = App.Use("b", module, "TestAppStateChild");
         if (frame == 0)
@@ -93,10 +94,10 @@ class TestAppState : IGame
             Check.That(e2 == null, $"Load into another app: {e2 ?? ""}");
         }
         if (frame == saveAt)
-            {
-                var e3 = App.Save(a, 1);
-                Check.That(e3 == null, $"Save: {e3 ?? ""}");
-            }
+        {
+            var e3 = App.Save(a, 1);
+            Check.That(e3 == null, $"Save: {e3 ?? ""}");
+        }
         if (frame == rewindAt)
         {
             var e4 = App.Load(a, 1);

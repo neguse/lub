@@ -16,7 +16,7 @@ class TestComputeUniformBlock : IGame
     }
 
     // lub export draws 1 frame and records the shaders and files used (the dispatch that checks the error is not run)
-    void OnExport()
+    void DrawForExport()
     {
         omitted = true;
         Frame(0);
@@ -27,7 +27,7 @@ class TestComputeUniformBlock : IGame
         if (Check.Over()) return;
         if (App.Exporting())
         {
-            OnExport();
+            DrawForExport();
             return;
         }
         frames++;
@@ -64,7 +64,7 @@ class TestComputeUniformBlock : IGame
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
 
-        if (!requested) _ = Gfx.RequestRead("compute_uniform_block", rt, 1);
+        if (!requested) Gfx.RequestRead("compute_uniform_block", rt, 1);
         requested = true;
         if (Gfx.TakeRead("compute_uniform_block") is not { } read)
             return;

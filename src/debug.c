@@ -28,6 +28,7 @@ typedef struct Debug {
   TcsHeap *heap;          // and the one that the ids of the pins are of
   Pin *pins;
   int32_t pin_count;
+  uint32_t only; // the thing whose class leaves out the lines of the others
   LubGcPause pauses[PAUSES]; // a ring
   int32_t pause_count, pause_first;
   uint64_t collecting; // since when
@@ -56,8 +57,8 @@ static void collects(void *host, bool begins) {
     d->pause_count--;
   }
   d->pauses[(d->pause_first + d->pause_count++) % PAUSES] =
-      (LubGcPause){(float)((double)(now - d->collecting) / 1e6),
-                   (int32_t)(tcs_memory(d->heap)->old_bytes / 1024)};
+      (LubGcPause){(float)((double)(now - d->collecting) / 1e9),
+                   (int32_t)SDL_min(tcs_memory(d->heap)->old_bytes, INT32_MAX)};
 }
 
 // ---- The time of the lines
@@ -110,6 +111,7 @@ static void ends(Observer *observer, TcsHeap *heap) {
   (void)heap;
   end_ticker(d);
   forget_pins(d);
+  d->only = 0;
   d->heap = NULL;
   d->is_told = false;
 }
@@ -201,15 +203,32 @@ static void add_line(void *context, const TcsLine *line) {
       site_of(list->asker, line->path, line->line);
 }
 
+static void drop_line(void *context, const TcsLine *line) {
+  (void)context;
+  (void)line;
+}
+
+// Who ran a line is known only while it runs, so the lines from before are
+// gone when they were not left out for this thing.
+static void narrow(Debug *d, TcsHeap *heap, uint32_t id) {
+  if (id == d->only)
+    return;
+  if (id)
+    tcs_vm_take_lines(heap, drop_line, NULL);
+  tcs_vm_watch_only(heap, id);
+  d->only = id;
+}
+
 static void take_trace(App *of, App *asker, LubStr key, const LubStr **out,
                        int32_t *count) {
   List list = {asker, NULL, 0, 0};
-  TcsHeap *heap = watched(of, 0);
-  if (heap) {
+  TcsHeap *heap = watched(of, 0), *any = heap_of(of);
+  Debug *d = debug_of(of);
+  const Pin *pin = d ? pin_of(d, key) : NULL;
+  if (d && any)
+    narrow(d, any, pin ? pin->id : 0);
+  if (heap)
     tcs_vm_take_lines(heap, add_line, &list);
-    const Pin *pin = pin_of(debug_of(of), key);
-    tcs_vm_watch_only(heap, pin ? pin->id : 0);
-  }
   *out = (const LubStr *)list.items;
   *count = list.count;
 }
@@ -318,6 +337,8 @@ static void inspect_pin(App *of, LubStr key, LubStr path) {
   if (pin && pin->id != id) {
     uint32_t was = pin->id;
     pin->id = 0;
+    if (was && was == d->only)
+      narrow(d, heap, id);
     bool is_used = false; // under another key
     for (int32_t i = 0; i < d->pin_count; i++)
       is_used = is_used || d->pins[i].id == was;
@@ -393,7 +414,7 @@ static void add_costs(void *context, const TcsLine *line) {
   LubProfileLine *item =
       (LubProfileLine *)next_item(list, sizeof(LubProfileLine));
   *item = (LubProfileLine){site_of(list->asker, line->path, line->line),
-                           (float)line->microseconds / 1000.0f,
+                           (float)((double)line->microseconds / 1e6),
                            (int32_t)line->bytes, line->made};
 }
 
