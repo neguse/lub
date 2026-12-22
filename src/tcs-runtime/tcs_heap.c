@@ -709,8 +709,11 @@ void tcs_list_grow(TcsHeap *heap, TcsList *list, int32_t more) {
   size_t item = type->of->size;
   int32_t need = list->count + more;
   int32_t space = list->space > INT32_MAX / 2 ? INT32_MAX : list->space * 2;
-  if (space < 4)
-    space = 4;
+  // Most lists stay short, and room for large items that never come costs more
+  // than another step.
+  int32_t least = item <= 16 ? 4 : item <= 32 ? 2 : 1;
+  if (space < least)
+    space = least;
   if (space < need)
     space = need;
   if (list->items) {
