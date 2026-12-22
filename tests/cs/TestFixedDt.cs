@@ -1,5 +1,5 @@
-// Checks that --fixed-dt passes the given value as is to OnFrame(dt), and that Sys.ActualFps and Sys.Seconds are also determined by the fixed dt (independent of the wall clock).
-// Sys.Seconds is the sum of the dt given to OnFrame so far: 0 before the first frame, and frame * dt in a frame.
+// Checks that --fixed-dt passes the given value as is to Frame(dt), and that Sys.ActualFps and Sys.Seconds are also determined by the fixed dt (independent of the wall clock).
+// Sys.Seconds is the sum of the dt given to Frame so far: 0 before the first frame, and frame * dt in a frame.
 // The launch argument is --fixed-dt 0.0125 or 0.0166666666666667.
 using Lub;
 

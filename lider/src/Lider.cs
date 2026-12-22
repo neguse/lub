@@ -12,7 +12,7 @@
 // While Alt is held, screen outlines and name tags are shown. A movable screen is moved along its surface by right-dragging its tag, and nearer or farther with the wheel while dragging (the command screen:anchor switches between fixing it to the view and placing it in the world).
 // Alt + arrow moves to the adjacent window, Alt + Shift + arrow reorders, and Alt + number moves to the panel with that number. In non-XR the view slides until the focused panel is visible.
 // lider reads its font in data/ of its project, and the rest through its mounts: work/ (the game's directory, or the directory lider was started in),
-// liderdata/ the user's data directory of lider (key bindings, kana-kanji learning data), and dict/ the kana-kanji dictionary (lub edit, src/vm_player.c).
+// liderdata/ the user's data directory of lider (key bindings, kana-kanji learning data), and dict/ the kana-kanji dictionary (lub edit).
 // What it is told at start (the game, the file to open, ...) are its arguments (Options).
 // Time: F5 pauses / resumes the game; while paused, F6 steps back 1 frame and F7 steps forward 1 frame. Shift+F5 recreates the game from the start.
 // Ctrl+E jumps through the compile error lines in order.
