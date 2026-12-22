@@ -11,7 +11,8 @@ record struct Holder(HolderKind Kind, string Name, bool IsPartial);
 record struct Front(
     Access Access, bool IsStatic, bool IsConst, bool IsRequired, bool IsReadonly, bool IsPartial, bool IsForInitial, bool IsWhole, string Doc);
 
-record struct Members(List<FieldDeclaration> Fields, List<MethodDeclaration> Methods);
+// Partial: the names of the methods that say partial.
+record struct Members(List<FieldDeclaration> Fields, List<MethodDeclaration> Methods, List<Name> Partial);
 
 static class DeclarationParser
 {
@@ -416,11 +417,11 @@ static class DeclarationParser
 
     // ';' | '{' member* '}'
     static Members ReadOptionalMembers(Tokens tokens, Holder holder) =>
-        tokens.Take(TokenKind.Semicolon) ? new Members([], []) : ReadMembers(tokens, holder);
+        tokens.Take(TokenKind.Semicolon) ? new Members([], [], []) : ReadMembers(tokens, holder);
 
     static Members ReadMembers(Tokens tokens, Holder holder)
     {
-        var members = new Members([], []);
+        var members = new Members([], [], []);
         tokens.Expect(TokenKind.OpenBrace);
         while (!tokens.Is(TokenKind.CloseBrace) && !tokens.Is(TokenKind.End))
         {
@@ -429,6 +430,7 @@ static class DeclarationParser
             tokens.GoOn(start);
         }
         tokens.Expect(TokenKind.CloseBrace);
+        if (!holder.IsPartial && members.Partial.Count > 0) tokens.Refuse(members.Partial[0].At, "a partial method stands in a partial type");
         return members;
     }
 
@@ -469,7 +471,11 @@ static class DeclarationParser
         }
         var name = tokens.NewName("a name");
         if (tokens.Is(TokenKind.Dot)) tokens.Fail("a method has a name of one word; write it without the interface, and public");
-        if (tokens.Is(TokenKind.OpenParen) || tokens.Is(TokenKind.Less)) members.Methods.Add(ReadMethod(tokens, holder, start, front, result, name));
+        if (tokens.Is(TokenKind.OpenParen) || tokens.Is(TokenKind.Less))
+        {
+            members.Methods.Add(ReadMethod(tokens, holder, start, front, result, name));
+            if (front.IsPartial) members.Partial.Add(name);
+        }
         else if (tokens.Is(TokenKind.OpenBrace) || tokens.Is(TokenKind.Arrow)) RefuseProperty(tokens, name);
         else members.Fields.Add(ReadField(tokens, holder, start, front, result, name));
     }
@@ -556,14 +562,13 @@ static class DeclarationParser
         if (isExtension && !(front.IsStatic && holder.Kind == HolderKind.StaticClass)) tokens.Refuse(name.At, "a method with this in front of its first parameter is static and stands in a static class");
         var signature = ReadMethodHead(tokens, front.IsForInitial, front.Doc, result, name, isExtension);
         var kind = isExtension ? MethodKind.Extension : front.IsStatic ? MethodKind.Static : MethodKind.Instance;
-        var body = ReadMethodBody(tokens, holder, front, name);
+        var body = ReadMethodBody(tokens, front, name);
         return new MethodDeclaration(tokens.Since(start), signature, front.Access, kind, body);
     }
 
-    static Body ReadMethodBody(Tokens tokens, Holder holder, Front front, Name name)
+    static Body ReadMethodBody(Tokens tokens, Front front, Name name)
     {
         if (front.IsPartial && front.Access == Access.Private) tokens.Refuse(name.At, "a partial method is public or internal");
-        else if (front.IsPartial && !holder.IsPartial) tokens.Refuse(name.At, "a partial method stands in a partial type");
         if (tokens.Take(TokenKind.Semicolon))
         {
             if (!front.IsPartial && front.IsWhole) tokens.Refuse(name.At, "a method has a body: { } or =>");
