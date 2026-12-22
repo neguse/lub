@@ -11,3 +11,6 @@ bool path_is_absolute(const char *path);
 const char *path_basename_noext(const char *path, char *out, size_t outsz);
 // Copy the dirname to out ("a/b/x" → "a/b", "x" → ".").
 void path_dirname(const char *path, char *out, size_t outsz);
+// How to say the absolute path from the absolute directory dir: "a.cs",
+// "../b/c.cs". The path itself where there is no way, as to another drive.
+void path_relative(const char *dir, const char *path, char *out, size_t outsz);

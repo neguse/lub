@@ -12,7 +12,7 @@
 // - C API (lub_ui_* in include/lub/lub_api.h): begin_window / end_window /
 //   text / button / checkbox / slider_float / ... and render. render must be
 //   called during begin_pass (it issues the draw list with the same internal
-//   mechanism as draw). The tcs VM host functions are in src/gen/vm_api_gen.c.
+//   mechanism as draw).
 // - Positioned as a debug/dev UI.
 //   The main game UI is drawn by the game itself, as before.
 struct App;
