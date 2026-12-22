@@ -43,7 +43,7 @@ class TestLayers : IGame
         _ = panel.Prepare(doc, text, log);
         Check(!panel.Moving(5), "a line moved on the first draw");
 
-        doc.MoveTo(4, Utf8.Bytes(doc.Text(4)));
+        doc.MoveTo(4, doc.Text(4).ByteCount());
         doc.Type("x");
         EditorHost.Step();
         _ = panel.Prepare(doc, text, log);

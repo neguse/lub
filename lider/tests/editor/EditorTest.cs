@@ -82,7 +82,7 @@ static class Ed
         var plain = Keys.UsChar(key, false);
         EditorHost.KeyNamed(key, true, plain);
         if (!ctrl && typed != 0)
-            EditorHost.Text(Utf8.Encode(typed));
+            EditorHost.Text(Texts.CharOf(typed));
         EditorHost.KeyNamed(key, false, plain);
     }
 
@@ -126,7 +126,7 @@ static class Ed
                 key = 56;
             else if (c == ' ')
                 key = Space;
-            Check(key != 0, $"cannot type '{Utf8.Encode(c)}'");
+            Check(key != 0, $"cannot type '{Texts.CharOf(c)}'");
             Press(key);
         }
     }

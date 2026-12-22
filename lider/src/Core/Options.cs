@@ -2,8 +2,8 @@
 //   lub edit [<Game>.csproj] [lub's options] [-- lider's arguments]
 // lub edit puts the game first, as lider names it (work/<Game>.csproj), and then what follows --.
 // A path is one lider can name: under work/ (the game's directory), or another mount.
-//   GAME               the game to open. A .csproj or a directory (the .cs files under it; the web) is compiled by lider (GameBuild); a .tcsb is opened as is
-//   --entry CLASS      the entry class when GAME is a directory (if missing, the static class that has OnFrame)
+//   GAME               the game to open: its .csproj. A .tcsb runs without its source
+//   --entry CLASS      the entry class (if missing, the one the .csproj names)
 //   --root DIR         the directory to search for the .cs files to lay out (default: the directory of the game's .csproj, or work if there is no game)
 //   --open FILE        the file to zoom into at startup
 //   --active           show every screen from startup and put the focus on the code
@@ -19,10 +19,7 @@
 //   --ime-log          write the steps of the kana-kanji conversion to standard output (Ime)
 //   --caret-log        write where the cursor is to standard output (Lider.CaretViewport)
 //   --test-file FILE   the file a test of lider (lider/tests) opens and edits; lider itself does nothing with it
-// An argument lider does not know, an option without its value, a value lider cannot read, or a second GAME is an error (Error), and lider ends (Lider.OnInit).
-// The fields are read when the class is first used, so a test that runs only part of lider reads them too.
-using Lub;
-
+// An argument lider does not know, an option without its value, a value lider cannot read, or a second GAME is an error, and lider ends (Lider.Init).
 namespace LiderCore;
 
 static class Options
@@ -49,12 +46,9 @@ static class Options
     public static bool ImeLog = false;
     public static bool CaretLog = false;
     public static string TestFile = "";
-    // Why the arguments are not all right, "" when they are (Lider.OnInit ends lider with it).
-    // Last, so that the initializers above have run when it fills them in
-    public static readonly string Error = Parse(App.Args());
 
     // Reads args into the fields above. "" if they are all right, else why not
-    static string Parse(List<string> args)
+    public static string Read(List<string> args)
     {
         for (var i = 0; i < args.Count; i++)
         {
@@ -65,18 +59,8 @@ static class Options
                     return $"a second game {arg}";
                 Game = arg;
             }
-            else if (arg == "--active")
-                Active = true;
-            else if (arg == "--follow-disk")
-                FollowDisk = true;
-            else if (arg == "--no-hints")
-                Hints = false;
-            else if (arg == "--no-profile")
-                Profile = false;
-            else if (arg == "--ime-log")
-                ImeLog = true;
-            else if (arg == "--caret-log")
-                CaretLog = true;
+            else if (Flag(arg))
+                continue;
             else if (i + 1 >= args.Count)
                 return arg == "--entry" || arg == "--root" || arg == "--open" || arg == "--drafts" || arg == "--test-file" || arg == "--size"
                     || arg == "--rewind" || arg == "--area" || arg == "--diff" || arg == "--pixel-ratio"
@@ -92,59 +76,90 @@ static class Options
         return "";
     }
 
+    // Reads an option without a value. false if arg is none
+    static bool Flag(string arg)
+    {
+        switch (arg)
+        {
+            case "--active":
+                Active = true;
+                return true;
+            case "--follow-disk":
+                FollowDisk = true;
+                return true;
+            case "--no-hints":
+                Hints = false;
+                return true;
+            case "--no-profile":
+                Profile = false;
+                return true;
+            case "--ime-log":
+                ImeLog = true;
+                return true;
+            case "--caret-log":
+                CaretLog = true;
+                return true;
+            default:
+                return false;
+        }
+    }
+
     // Reads the value of an option that takes one: "" if it is all right, else why not
     static string Value(string option, string value)
     {
-        if (option == "--entry")
-            Entry = value;
-        else if (option == "--root")
-            Root = value;
-        else if (option == "--open")
-            Open = value;
-        else if (option == "--drafts")
-            Drafts = value;
-        else if (option == "--test-file")
-            TestFile = value;
-        else if (option == "--size")
+        switch (option)
         {
-            var size = value.SplitBy("x");
-            if (size.Count != 2 || size[0].ToIntOrNull() is not { } w || size[1].ToIntOrNull() is not { } h || w <= 0 || h <= 0)
-                return $"--size {value}: give WIDTHxHEIGHT";
-            Width = w;
-            Height = h;
+            case "--entry":
+                Entry = value;
+                break;
+            case "--root":
+                Root = value;
+                break;
+            case "--open":
+                Open = value;
+                break;
+            case "--drafts":
+                Drafts = value;
+                break;
+            case "--test-file":
+                TestFile = value;
+                break;
+            case "--size":
+                var size = value.SplitBy("x");
+                if (size.Count != 2 || size[0].ToIntOrNull() is not { } width || size[1].ToIntOrNull() is not { } height || width <= 0 || height <= 0)
+                    return $"--size {value}: give WIDTHxHEIGHT";
+                Width = width;
+                Height = height;
+                break;
+            case "--rewind":
+                if (value.ToIntOrNull() is not { } frames || frames < 0)
+                    return $"--rewind {value}: give a number of frames";
+                Rewind = frames;
+                break;
+            case "--area":
+                var area = value.SplitBy(",");
+                if (area.Count != 4 || area[0].ToFloatOrNull() is not { } x || area[1].ToFloatOrNull() is not { } y
+                    || area[2].ToFloatOrNull() is not { } w || area[3].ToFloatOrNull() is not { } h)
+                    return $"--area {value}: give X,Y,W,H";
+                AreaSet = true;
+                AreaX = x;
+                AreaY = y;
+                AreaW = w;
+                AreaH = h;
+                break;
+            case "--diff":
+                if (value != "inline")
+                    return $"--diff {value}: lider knows inline";
+                InlineDiff = true;
+                break;
+            case "--pixel-ratio":
+                if (value.ToFloatOrNull() is not { } ratio || ratio <= 0)
+                    return $"--pixel-ratio {value}: give a number";
+                PixelRatio = ratio;
+                break;
+            default:
+                return $"unknown argument {option}";
         }
-        else if (option == "--rewind")
-        {
-            if (value.ToIntOrNull() is not { } frames || frames < 0)
-                return $"--rewind {value}: give a number of frames";
-            Rewind = frames;
-        }
-        else if (option == "--area")
-        {
-            var area = value.SplitBy(",");
-            if (area.Count != 4 || area[0].ToFloatOrNull() is not { } x || area[1].ToFloatOrNull() is not { } y
-                || area[2].ToFloatOrNull() is not { } w || area[3].ToFloatOrNull() is not { } h)
-                return $"--area {value}: give X,Y,W,H";
-            AreaSet = true;
-            AreaX = x;
-            AreaY = y;
-            AreaW = w;
-            AreaH = h;
-        }
-        else if (option == "--diff")
-        {
-            if (value != "inline")
-                return $"--diff {value}: lider knows inline";
-            InlineDiff = true;
-        }
-        else if (option == "--pixel-ratio")
-        {
-            if (value.ToFloatOrNull() is not { } ratio || ratio <= 0)
-                return $"--pixel-ratio {value}: give a number";
-            PixelRatio = ratio;
-        }
-        else
-            return $"unknown argument {option}";
         return "";
     }
 }

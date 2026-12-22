@@ -53,7 +53,7 @@ class TestFollow : IGame
         Check(doc.Text(4) == "        return a + b;", $"line 5: {doc.Text(4)}");
         Check(!EditorHost.Dirty(doc.Id), "the formatted file is dirty");
         Check(doc.Saved > saved, "not treated as a save");
-        Check(Utf8.At(doc.Text(2), doc.Col()) == 'b', $"the cursor moved to column {doc.Col()}");
+        Check(doc.Text(2).ByteAt(doc.Col()) == 'b', $"the cursor moved to column {doc.Col()}");
 
         // Not copied into a window that is being edited
         doc.Type("// typing\n");

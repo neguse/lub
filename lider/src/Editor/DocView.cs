@@ -206,19 +206,11 @@ class DocView
         if (line < 1 || line > Doc.Lines.Count)
             return 0;
         var s = Doc.Lines[line - 1];
-        var n = Str.Len(s);
         if (col <= 1)
             return 0;
-        var cells = Str.Cells(Str.Slice(s, 0, Math.Min(col - 1, n)), Style.TabSize);
-        // A column in the middle of a character counts that character
-        var at = Math.Min(col - 1, n);
-        while (at > 0 && at < n && Str.IsCont(Str.Byte(s, at)))
-        {
-            at++;
-            cells = Str.Cells(Str.Slice(s, 0, at), Style.TabSize);
-        }
-        if (col - 1 > n)
-            cells += 1;
+        var cells = Str.Columns(s.Slice(0, Str.CharStart(s, Math.Min(col - 1, s.ByteCount()))), Style.TabSize);
+        if (col > Doc.LineSize(line))
+            cells++;
         return cells * DrawList.CellW;
     }
 
@@ -226,26 +218,17 @@ class DocView
     public int XOffsetCol(int line, float x)
     {
         var s = Doc.Lines[line - 1];
-        var u = s;
         var xoffset = 0.0f;
-        var i = 1;
-        var at = 0;
-        while (at < u.ByteCount())
+        for (var at = 0; at < s.ByteCount(); at = s.NextAt(at))
         {
-            int b = u.ByteAt(at);
-            var len = Math.Max(1, Math.Min(Str.RuneBytes(b), u.ByteCount() - at));
-            var w = (b == 9 ? Style.TabSize : b < 0x80 ? 1 : Utf8.CellWidth(Str.Decode(u, at))) * DrawList.CellW;
+            var w = (s.ByteAt(at) == '\t' ? Style.TabSize : Cells.OfCode(s.CodeAt(at))) * DrawList.CellW;
             if (xoffset + w >= x)
-                return x <= xoffset + w / 2 ? i : i + len;
+                return (x <= xoffset + w / 2 ? at : s.NextAt(at)) + 1;
             xoffset += w;
-            i += len;
-            at += len;
         }
         // 1 column for the newline
-        var nw = DrawList.CellW;
-        if (xoffset + nw >= x)
-            return x <= xoffset + nw / 2 ? i : i + 1;
-        return i;
+        var end = s.ByteCount() + 1;
+        return xoffset + DrawList.CellW / 2 < x && x <= xoffset + DrawList.CellW ? end + 1 : end;
     }
 
     public (int Line, int Col) ResolvePixelPosition(float x, float y)
@@ -432,8 +415,8 @@ class DocView
         }
         if (snap == 2)
         {
-            var (a, b) = Doc.Translate(Move.StartOfWord, this, line1, col1);
-            var (e, f) = Doc.Translate(Move.EndOfWord, this, line2, col2);
+            var (a, b) = Doc.Moved(Move.StartOfWord, this, line1, col1);
+            var (e, f) = Doc.Moved(Move.EndOfWord, this, line2, col2);
             line1 = a;
             col1 = b;
             line2 = e;
@@ -574,10 +557,9 @@ class DocView
     {
         var tx = x;
         var ty = y + (LineHeight() - DrawList.FontHeight()) / 2;
-        var tokens = Doc.Highlighter.GetLine(line);
-        for (var i = 0; i < tokens.Types.Count; i++)
+        foreach (var part in Doc.Highlighter.PartsOf(Doc.Lines, line))
         {
-            tx = DrawList.DrawText(Font(), tokens.Texts[i], tx, ty, Style.Syntax(tokens.Types[i]));
+            tx = DrawList.DrawText(Font(), part.Text, tx, ty, Style.Syntax(part.Color));
             if (tx > PosX + SizeX)
                 break;
         }

@@ -60,7 +60,7 @@ class TestRedraw : IGame
             Document.Boot(t.CellW, t.LineH);
             var d = Document.Open(Options.TestFile) ?? throw new Exception("no open");
             doc = d;
-            d.MoveTo(10, Utf8.Bytes(d.Text(10)));
+            d.MoveTo(10, d.Text(10).ByteCount());
             warm = PanelView.Make("test_redraw_warm", d.Id);
             return;
         }

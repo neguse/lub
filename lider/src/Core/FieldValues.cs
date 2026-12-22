@@ -214,11 +214,11 @@ class FieldValues
         var parts = new NameParts { };
         partsOrNull = parts;
         var dot = LastDot(name);
-        parts.Last = Utf8.From(name, dot + 1);
+        parts.Last = name.Slice(dot + 1);
         if (dot >= 0)
         {
-            var start = LastDot(Utf8.Sub(name, 0, dot)) + 1;
-            parts.Class = Utf8.Sub(name, start, dot - start);
+            var start = LastDot(name.Slice(0, dot)) + 1;
+            parts.Class = name.Slice(start, dot - start);
         }
         names[name] = parts;
         return parts;
@@ -250,15 +250,15 @@ class FieldValues
         var cut = -1;
         if (path.EndsWith("]"))
         {
-            for (var i = Utf8.Bytes(path) - 1; i >= 0 && cut < 0; i--)
-                if (Utf8.At(path, i) == '[')
+            for (var i = path.ByteCount() - 1; i >= 0 && cut < 0; i--)
+                if (path.ByteAt(i) == '[')
                     cut = i;
         }
         else
             cut = LastDot(path);
         if (cut <= 0)
             return path;
-        var parent = Utf8.Sub(path, 0, cut);
+        var parent = path.Slice(0, cut);
         _ = Child(read, parent, "");
         foreach (var c in read[parent])
             if (c.Id == found.Id)
@@ -293,8 +293,8 @@ class FieldValues
 
     static int LastDot(string s)
     {
-        for (var i = Utf8.Bytes(s) - 1; i >= 0; i--)
-            if (Utf8.At(s, i) == '.')
+        for (var i = s.ByteCount() - 1; i >= 0; i--)
+            if (s.ByteAt(i) == '.')
                 return i;
         return -1;
     }
@@ -310,7 +310,7 @@ class FieldValues
         h = h * 31 % 65521;
         var s = "#";
         for (var shift = 12; shift >= 0; shift -= 4)
-            s = $"{s}{Utf8.Sub(digits, (h >> shift) & 15, 1)}";
+            s = $"{s}{digits.Slice((h >> shift) & 15, 1)}";
         return s;
     }
 
@@ -359,7 +359,7 @@ class FieldValues
                         return;
                     }
             var dot = LastDot(at);
-            at = dot < 0 ? "" : Utf8.Sub(at, 0, dot);
+            at = dot < 0 ? "" : at.Slice(0, dot);
         }
     }
 

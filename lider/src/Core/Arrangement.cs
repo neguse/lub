@@ -211,13 +211,13 @@ class Arrangement
         {
             if (line.StartsWith("arrangement "))
             {
-                var aNow = new Arrangement { Name = Utf8.From(line, 12) };
+                var aNow = new Arrangement { Name = line.Slice(12) };
                 aOrNull = aNow;
                 specOrNull = null;
                 all.Add(aNow);
             }
             else if (line.StartsWith("space ") && aOrNull is { } aNow2)
-                aNow2.Space = Utf8.From(line, 6);
+                aNow2.Space = line.Slice(6);
             else if (line.StartsWith("screen ") && aOrNull is { } a)
             {
                 var f = line.SplitBy(" ");
@@ -240,7 +240,7 @@ class Arrangement
                 a.Screens.Add(spec);
             }
             else if (line.StartsWith("window ") && specOrNull is { } s)
-                s.Windows.Add(Utf8.From(line, 7));
+                s.Windows.Add(line.Slice(7));
         }
         return all;
     }

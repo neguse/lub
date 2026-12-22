@@ -54,17 +54,17 @@ class MonoText
         var baseline = y + Glyphs.Ascent / Density;
         var cell = 0;
         var at = 0;
-        while (at < Utf8.Bytes(s))
+        while (at < s.ByteCount())
         {
             // ASCII is 1 byte per column (no UTF-8 decoding)
-            int cp = Utf8.At(s, at);
+            int cp = s.ByteAt(at);
             var n = 1;
             var cells = 1;
             if (cp >= 128)
             {
-                n = Utf8.RuneBytes(Utf8.At(s, at));
-                cp = Utf8.CodeAt(s, at);
-                cells = Utf8.CellWidth(cp);
+                n = Utf8.RuneBytes(s.ByteAt(at));
+                cp = s.CodeAt(at);
+                cells = Cells.OfCode(cp);
             }
             var left = x + cell * CellW;
             if (cp != ' ' && left >= minX && left + cells * CellW <= maxX)
@@ -86,7 +86,7 @@ class MonoText
                     var oneOrNull = chars.GetOrNull(cp);
                     if (oneOrNull == null)
                     {
-                        var oneNow = Utf8.Sub(s, at, n);
+                        var oneNow = s.Slice(at, n);
                         oneOrNull = oneNow;
                         chars[cp] = oneNow;
                     }

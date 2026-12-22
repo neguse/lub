@@ -56,7 +56,7 @@ class TestInspectFit : IGame
         if (failed)
             return;
         var shown = (rowOrNull ?? throw new Exception("no row")).Shown.Count > 0 ? (rowOrNull ?? throw new Exception("no row")).Shown[0] : "";
-        var head = shown.EndsWith("…") ? Utf8.Sub(shown, 0, Utf8.Bytes(shown) - Utf8.Bytes("…")) : "";
+        var head = shown.EndsWith("…") ? shown.Slice(0, shown.ByteCount() - "…".ByteCount()) : "";
         if (shown == "4980")
             whole = true;
         else if (shown.EndsWith("…") && "4980".StartsWith(head))

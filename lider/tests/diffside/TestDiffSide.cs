@@ -55,7 +55,7 @@ class TestDiffSide : IGame
             Check(!doc.Differs() && !panel.OldShown, "the board is shown before editing");
             boardBefore = Lider.BoardAngle();
             // Add one line below the '{' of Step (line 7)
-            doc.MoveTo(6, Utf8.Bytes(doc.Text(6)));
+            doc.MoveTo(6, doc.Text(6).ByteCount());
             doc.Type("\n        var x = 0;");
             EditorHost.Step();
         }

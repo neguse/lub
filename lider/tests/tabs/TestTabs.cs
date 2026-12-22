@@ -104,7 +104,7 @@ class TestTabs : IGame
             for (var i = 0; i < window.Code().Tabs.Count; i++)
             {
                 var p = window.Code().Tabs[i].Path;
-                tabs.Add($"{(i == window.Code().Tab ? "*" : "")}{Utf8.From(p, Utf8.LastIndexOf(p, "/") + 1)}");
+                tabs.Add($"{(i == window.Code().Tab ? "*" : "")}{p.Slice(Utf8.LastIndexOf(p, "/") + 1)}");
             }
             s = $"{s}{(s == "" ? "" : " ")}[{tabs.Join(" ")}]";
         }

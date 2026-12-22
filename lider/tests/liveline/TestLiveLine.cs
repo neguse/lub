@@ -102,7 +102,7 @@ class TestLiveLine : IGame
         Check(Shown(doc, log, 8) == "1" && Shown(doc, log, 9) == "2", $"values before editing are {Shown(doc, log, 8)} and {Shown(doc, log, 9)}");
 
         // Add one line below the '{' of Step: Hp = 1 becomes line 9 and Hp = 2 becomes line 10
-        doc.MoveTo(6, Utf8.Bytes(doc.Text(6)));
+        doc.MoveTo(6, doc.Text(6).ByteCount());
         doc.Type("\n        var x = 0;");
         EditorHost.Step();
         Check(doc.Text(8) == "        Hp = 1;", $"line 9 is {doc.Text(8)}");
@@ -114,7 +114,7 @@ class TestLiveLine : IGame
         Check(PanelView.AgeAt(doc, log, 9) == 0 && PanelView.AgeAt(doc, log, 8) == -1, "the hit line 8 did not follow to line 9");
 
         // Rewrite Hp = 2: no value is shown on that line
-        doc.MoveTo(9, Utf8.Bytes(doc.Text(9)) - 1);
+        doc.MoveTo(9, doc.Text(9).ByteCount() - 1);
         doc.Type("0");
         EditorHost.Step();
         Check(doc.Text(9) == "        Hp = 20;", $"line 10 is {doc.Text(9)}");

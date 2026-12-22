@@ -223,7 +223,7 @@ class InspectView
         for (var i = 0; i < LoadProfile.MetricNames.Count; i++)
         {
             var name = LoadProfile.MetricNames[i];
-            var w = Utf8.Cells(name, Utf8.Bytes(name)) * cw;
+            var w = Cells.Before(name, name.ByteCount()) * cw;
             tabX.Add(x);
             tabW.Add(w);
             if (i == m)
@@ -246,12 +246,12 @@ class InspectView
             var name = row.Place;
             text.Draw(batch, name, Pad, y, level == LoadProfile.Calm ? Theme.Muted : Theme.Ink, 0, numberX - cw);
             if (row.Sub != "")
-                text.Draw(batch, row.Sub, Pad + (Utf8.Cells(name, Utf8.Bytes(name)) + 1) * cw, y, Theme.Muted, 0, numberX - cw);
+                text.Draw(batch, row.Sub, Pad + (Cells.Before(name, name.ByteCount()) + 1) * cw, y, Theme.Muted, 0, numberX - cw);
             var number = LoadProfile.Number(value, m);
             LoadBar.Right(batch, text, number, PxW - Pad, y, Theme.Load(level));
             // For MEM, if anything was carried over across frames, put a dot to the left of the number (so it stands out even if the allocation is small)
             if (m == LoadProfile.Mem && c.Carry > 0)
-                batch.Rect(PxW - Pad - (Utf8.Cells(number, Utf8.Bytes(number)) + 1) * cw, y + lineH * 0.5f - 3, 6, 6, Theme.Load(LoadProfile.Hot));
+                batch.Rect(PxW - Pad - (Cells.Before(number, number.ByteCount()) + 1) * cw, y + lineH * 0.5f - 3, 6, 6, Theme.Load(LoadProfile.Hot));
         }
         batch.Flush();
         Gfx.EndPass();
@@ -317,12 +317,12 @@ class InspectView
             if (row.Header)
             {
                 tableDepth = row.Depth;
-                nameW = Utf8.Cells(row.Name, Utf8.Bytes(row.Name));
+                nameW = Cells.Before(row.Name, row.Name.ByteCount());
                 List<int> widths = [];
                 widthsOrNull = widths;
                 var cells = row.Cells ?? throw new Exception("no cells");
                 foreach (var c in cells)
-                    widths.Add(Math.Min(CellMax, Utf8.Cells(c, Utf8.Bytes(c))));
+                    widths.Add(Math.Min(CellMax, Cells.Before(c, c.ByteCount())));
                 // Also look at the visible element rows to decide the widths
                 for (var j = i + 1; j < rows.Count && j < end; j++)
                 {
@@ -331,9 +331,9 @@ class InspectView
                         break;
                     if (r.Depth != row.Depth || r.Cells is not { } c)
                         continue;
-                    nameW = Math.Max(nameW, Utf8.Cells(r.Label(), Utf8.Bytes(r.Label())) + 2);
+                    nameW = Math.Max(nameW, Cells.Before(r.Label(), r.Label().ByteCount()) + 2);
                     for (var k = 0; k < c.Count && k < widths.Count; k++)
-                        widths[k] = Math.Max(widths[k], Math.Min(CellMax, Utf8.Cells(c[k], Utf8.Bytes(c[k]))));
+                        widths[k] = Math.Max(widths[k], Math.Min(CellMax, Cells.Before(c[k], c[k].ByteCount())));
                 }
             }
             if (i < top)
@@ -359,7 +359,7 @@ class InspectView
                 text.Draw(batch, row.Label(), x, y, row.Method && row.Glow <= 0 ? dim : Theme.Ink, 0, PxW - MarksW);
                 if (row.Text == "")
                     continue;
-                x += (Utf8.Cells(row.Label(), Utf8.Bytes(row.Label())) + 1) * cw;
+                x += (Cells.Before(row.Label(), row.Label().ByteCount()) + 1) * cw;
                 text.Draw(batch, "=", x, y, dim, 0, PxW - MarksW);
                 x += 2 * cw;
                 row.Shown.Add(Cell(text, row.Text, x, y, PxW - MarksW - x, row.Glow));
@@ -371,7 +371,7 @@ class InspectView
             {
                 var w = widthsNow[k] * cw;
                 if (row.Header)
-                    text.Draw(batch, Utf8.Fit(cellsNow[k], Room(text, x, w)), x, y, dim);
+                    text.Draw(batch, Cells.Fit(cellsNow[k], Room(text, x, w)), x, y, dim);
                 else
                     row.Shown.Add(Cell(text, cellsNow[k], x, y, w, row.CellGlow is { } cellGlow && k < cellGlow.Count ? cellGlow[k] : 0));
                 x += w + 2 * cw;
@@ -386,9 +386,9 @@ class InspectView
     // Draws the value fitted into width w (pixels) and returns the drawn string. Highlights the background if it just changed
     string Cell(MonoText text, string s, float x, float y, float w, float glow)
     {
-        var shown = Utf8.Fit(s, Room(text, x, w));
+        var shown = Cells.Fit(s, Room(text, x, w));
         if (glow > 0)
-            batch.Rect(x - 2, y + 1, Utf8.Width(shown) * text.CellW + 4, lineH - 2, new Color(0.5f, 0.4f, 0.12f, 0.8f * glow));
+            batch.Rect(x - 2, y + 1, Cells.Of(shown) * text.CellW + 4, lineH - 2, new Color(0.5f, 0.4f, 0.12f, 0.8f * glow));
         text.Draw(batch, shown, x, y, Theme.Value);
         return shown;
     }
@@ -412,7 +412,7 @@ class InspectView
                 text.Draw(batch, ">", x, Pad, Theme.Muted, 0, PxW);
                 x += 2 * text.CellW;
             }
-            var w = Utf8.Cells(crumbs[i], Utf8.Bytes(crumbs[i])) * text.CellW;
+            var w = Cells.Before(crumbs[i], crumbs[i].ByteCount()) * text.CellW;
             crumbX.Add(x);
             crumbW.Add(w);
             text.Draw(batch, crumbs[i], x, Pad, i == crumbs.Count - 1 ? Theme.Ink : Theme.Accent, 0, PxW);

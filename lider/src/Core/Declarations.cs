@@ -39,24 +39,24 @@ static class Declarations
         var parens = 0;
         // After '=' (skip to ';')
         var skipping = false;
-        for (var i = 0; i < Utf8.Bytes(s); i++)
+        for (var i = 0; i < s.ByteCount(); i++)
         {
-            var c = Utf8.At(s, i);
+            var c = s.ByteAt(i);
             if (c == '\n')
                 line++;
-            var next = i + 1 < Utf8.Bytes(s) ? Utf8.At(s, i + 1) : '\0';
+            var next = i + 1 < s.ByteCount() ? s.ByteAt(i + 1) : '\0';
             if (c == '/' && next == '/')
             {
-                while (i + 1 < Utf8.Bytes(s) && Utf8.At(s, i + 1) != '\n')
+                while (i + 1 < s.ByteCount() && s.ByteAt(i + 1) != '\n')
                     i++;
                 continue;
             }
             if (c == '/' && next == '*')
             {
                 i += 2;
-                while (i + 1 < Utf8.Bytes(s) && !(Utf8.At(s, i) == '*' && Utf8.At(s, i + 1) == '/'))
+                while (i + 1 < s.ByteCount() && !(s.ByteAt(i) == '*' && s.ByteAt(i + 1) == '/'))
                 {
-                    if (Utf8.At(s, i) == '\n')
+                    if (s.ByteAt(i) == '\n')
                         line++;
                     i++;
                 }
@@ -66,8 +66,8 @@ static class Declarations
             if (c == '"')
             {
                 var close = SkipString(s, i);
-                for (var j = i; j < close && j < Utf8.Bytes(s); j++)
-                    if (Utf8.At(s, j) == '\n')
+                for (var j = i; j < close && j < s.ByteCount(); j++)
+                    if (s.ByteAt(j) == '\n')
                         line++;
                 i = close;
                 continue;
@@ -76,13 +76,13 @@ static class Declarations
             {
                 // Up to the closing ' (it can be long, like '\u0041')
                 i++;
-                while (i < Utf8.Bytes(s) && Utf8.At(s, i) != '\'' && Utf8.At(s, i) != '\n')
-                    i += Utf8.At(s, i) == '\\' ? 2 : 1;
+                while (i < s.ByteCount() && s.ByteAt(i) != '\'' && s.ByteAt(i) != '\n')
+                    i += s.ByteAt(i) == '\\' ? 2 : 1;
                 continue;
             }
             if (c == '#' && headEmpty)
             {
-                while (i + 1 < Utf8.Bytes(s) && Utf8.At(s, i + 1) != '\n')
+                while (i + 1 < s.ByteCount() && s.ByteAt(i + 1) != '\n')
                     i++;
                 continue;
             }
@@ -148,14 +148,14 @@ static class Declarations
             if (c == '[' && parens == 0 && headEmpty)
             {
                 var depth = 1;
-                while (i + 1 < Utf8.Bytes(s) && depth > 0)
+                while (i + 1 < s.ByteCount() && depth > 0)
                 {
                     i++;
-                    if (Utf8.At(s, i) == '[')
+                    if (s.ByteAt(i) == '[')
                         depth++;
-                    else if (Utf8.At(s, i) == ']')
+                    else if (s.ByteAt(i) == ']')
                         depth--;
-                    else if (Utf8.At(s, i) == '\n')
+                    else if (s.ByteAt(i) == '\n')
                         line++;
                 }
                 continue;
@@ -178,7 +178,7 @@ static class Declarations
                 headEmpty = false;
             }
             // Appends byte by byte (a UTF-8 character becomes whole again once its following bytes are appended)
-            head = $"{head}{(c == '\n' ? " " : Utf8.Sub(s, i, 1))}";
+            head = $"{head}{(c == '\n' ? " " : s.Slice(i, 1))}";
         }
         return found;
     }
@@ -186,30 +186,30 @@ static class Declarations
     // Position of the closing '"' of the string that starts with the '"' at s[at] (handles @ strings and """)
     static int SkipString(string s, int at)
     {
-        if (at + 2 < Utf8.Bytes(s) && Utf8.At(s, at + 1) == '"' && Utf8.At(s, at + 2) == '"')
+        if (at + 2 < s.ByteCount() && s.ByteAt(at + 1) == '"' && s.ByteAt(at + 2) == '"')
         {
             var i = at + 3;
-            while (i + 2 < Utf8.Bytes(s) && !(Utf8.At(s, i) == '"' && Utf8.At(s, i + 1) == '"' && Utf8.At(s, i + 2) == '"'))
+            while (i + 2 < s.ByteCount() && !(s.ByteAt(i) == '"' && s.ByteAt(i + 1) == '"' && s.ByteAt(i + 2) == '"'))
                 i++;
             return i + 2;
         }
-        var verbatim = (at > 0 && Utf8.At(s, at - 1) == '@') || (at > 1 && Utf8.At(s, at - 2) == '@');
-        for (var i = at + 1; i < Utf8.Bytes(s); i++)
+        var verbatim = (at > 0 && s.ByteAt(at - 1) == '@') || (at > 1 && s.ByteAt(at - 2) == '@');
+        for (var i = at + 1; i < s.ByteCount(); i++)
         {
-            var c = Utf8.At(s, i);
+            var c = s.ByteAt(i);
             if (c == '\n' && !verbatim)
                 return i - 1;
             if (c == '\\' && !verbatim)
                 i++;
             else if (c == '"')
             {
-                if (verbatim && i + 1 < Utf8.Bytes(s) && Utf8.At(s, i + 1) == '"')
+                if (verbatim && i + 1 < s.ByteCount() && s.ByteAt(i + 1) == '"')
                     i++;
                 else
                     return i;
             }
         }
-        return Utf8.Bytes(s);
+        return s.ByteCount();
     }
 
     static bool IsWordChar(int c)
@@ -222,45 +222,45 @@ static class Declarations
     {
         var t = head.Trim();
         var end = 0;
-        while (end < Utf8.Bytes(t) && IsWordChar(Utf8.At(t, end)))
+        while (end < t.ByteCount() && IsWordChar(t.ByteAt(end)))
             end++;
-        return Utf8.Sub(t, 0, end);
+        return t.Slice(0, end);
     }
 
     // If it is the header of a type declaration, the name of that type
     static string? TypeName(string head)
     {
         var i = 0;
-        while (i < Utf8.Bytes(head))
+        while (i < head.ByteCount())
         {
-            if (Utf8.At(head, i) == '(' || Utf8.At(head, i) == '<')
+            if (head.ByteAt(i) == '(' || head.ByteAt(i) == '<')
                 return null;
-            if (!IsWordChar(Utf8.At(head, i)))
+            if (!IsWordChar(head.ByteAt(i)))
             {
                 i++;
                 continue;
             }
             var start = i;
-            while (i < Utf8.Bytes(head) && IsWordChar(Utf8.At(head, i)))
+            while (i < head.ByteCount() && IsWordChar(head.ByteAt(i)))
                 i++;
-            var word = Utf8.Sub(head, start, i - start);
+            var word = head.Slice(start, i - start);
             if (!typeWords.Contains(word))
                 continue;
-            while (i < Utf8.Bytes(head) && !IsWordChar(Utf8.At(head, i)))
+            while (i < head.ByteCount() && !IsWordChar(head.ByteAt(i)))
                 i++;
             start = i;
-            while (i < Utf8.Bytes(head) && IsWordChar(Utf8.At(head, i)))
+            while (i < head.ByteCount() && IsWordChar(head.ByteAt(i)))
                 i++;
             // record struct P, record class P
-            if (word == "record" && (Utf8.Sub(head, start, i - start) == "struct" || Utf8.Sub(head, start, i - start) == "class"))
+            if (word == "record" && (head.Slice(start, i - start) == "struct" || head.Slice(start, i - start) == "class"))
             {
-                while (i < Utf8.Bytes(head) && !IsWordChar(Utf8.At(head, i)))
+                while (i < head.ByteCount() && !IsWordChar(head.ByteAt(i)))
                     i++;
                 start = i;
-                while (i < Utf8.Bytes(head) && IsWordChar(Utf8.At(head, i)))
+                while (i < head.ByteCount() && IsWordChar(head.ByteAt(i)))
                     i++;
             }
-            return i > start ? Utf8.Sub(head, start, i - start) : null;
+            return i > start ? head.Slice(start, i - start) : null;
         }
         return null;
     }
@@ -273,36 +273,36 @@ static class Declarations
         // The parameter parentheses come after a tuple return type and before a constructor initializer (: base(...)) and where
         var open = -1;
         var depth = 0;
-        for (var i = 0; i < Utf8.Bytes(head); i++)
+        for (var i = 0; i < head.ByteCount(); i++)
         {
-            if (Utf8.At(head, i) == ':' && depth == 0 && open >= 0)
+            if (head.ByteAt(i) == ':' && depth == 0 && open >= 0)
                 break;
-            if (depth == 0 && i + 7 <= Utf8.Bytes(head) && Utf8.Sub(head, i, 7) == " where ")
+            if (depth == 0 && i + 7 <= head.ByteCount() && head.Slice(i, 7) == " where ")
                 break;
             // TODO(tcs): take depth++ out of the expression
-            if (Utf8.At(head, i) == '(' && depth++ == 0)
+            if (head.ByteAt(i) == '(' && depth++ == 0)
                 open = i;
-            else if (Utf8.At(head, i) == ')')
+            else if (head.ByteAt(i) == ')')
                 depth--;
         }
-        var end = open >= 0 ? open : Utf8.Bytes(head);
-        while (end > 0 && (Utf8.At(head, end - 1) == ' ' || Utf8.At(head, end - 1) == '\t' || Utf8.At(head, end - 1) == '\r'))
+        var end = open >= 0 ? open : head.ByteCount();
+        while (end > 0 && (head.ByteAt(end - 1) == ' ' || head.ByteAt(end - 1) == '\t' || head.ByteAt(end - 1) == '\r'))
             end--;
         // Strips the <T> of a generic method
-        if (open >= 0 && end > 0 && Utf8.At(head, end - 1) == '>')
+        if (open >= 0 && end > 0 && head.ByteAt(end - 1) == '>')
         {
-            while (end > 0 && Utf8.At(head, end - 1) != '<')
+            while (end > 0 && head.ByteAt(end - 1) != '<')
                 end--;
             end--;
-            while (end > 0 && Utf8.At(head, end - 1) == ' ')
+            while (end > 0 && head.ByteAt(end - 1) == ' ')
                 end--;
         }
         var start = end;
-        while (start > 0 && IsWordChar(Utf8.At(head, start - 1)))
+        while (start > 0 && IsWordChar(head.ByteAt(start - 1)))
             start--;
-        var name = Utf8.Sub(head, start, end - start);
+        var name = head.Slice(start, end - start);
         // TODO(tcs): there is no char: compare the number of the character with '0' and '9'
-        if (name == "" || char.IsDigit((char)Utf8.At(name, 0)) || name == "this" || name == "base" || name == "new" || Utf8.Sub(head, 0, start).Contains("operator"))
+        if (name == "" || char.IsDigit((char)name.ByteAt(0)) || name == "this" || name == "base" || name == "new" || head.Slice(0, start).Contains("operator"))
             return;
         Add(found, stack, name, line);
         found[found.Count - 1].Const = ($" {head} ").Contains(" const ");

@@ -38,7 +38,7 @@ class HintCard
     {
         var width = 1f;
         foreach (var h in hints)
-            width = Math.Max(width, Pad + IconWidth(h, text) + 8 + Utf8.Cells(h.Label, Utf8.Bytes(h.Label)) * text.CellW + Pad);
+            width = Math.Max(width, Pad + IconWidth(h, text) + 8 + Cells.Before(h.Label, h.Label.ByteCount()) * text.CellW + Pad);
         pxW = (int)Math.Ceiling(width);
         pxH = hints.Count * RowH + 2 * Pad;
         texW = Math.Max(texW, (pxW + Grain - 1) / Grain * Grain);
@@ -111,7 +111,7 @@ class HintCard
         if (h.Icon == HintIcon.None)
             return -8;
         if (h.Icon == HintIcon.KeyCap)
-            return Math.Max(IconS, Utf8.Cells(h.Key, Utf8.Bytes(h.Key)) * text.CellW + 12);
+            return Math.Max(IconS, Cells.Before(h.Key, h.Key.ByteCount()) * text.CellW + 12);
         // Room for the hand letter (L or R) added at the bottom right
         if (h.Icon != HintIcon.Face && h.Key != "")
             return IconS + text.CellW;
@@ -134,7 +134,7 @@ class HintCard
             batch.Quad(icons, new Rect(index * Cell, 0, src, Cell), x, y, edge, IconS, light);
             batch.Quad(icons, new Rect(index * Cell + src, 0, Cell - 2 * src, Cell), x + edge, y, w - 2 * edge, IconS, light);
             batch.Quad(icons, new Rect(index * Cell + Cell - src, 0, src, Cell), x + w - edge, y, edge, IconS, light);
-            text.Draw(batch, h.Key, x + (w - Utf8.Cells(h.Key, Utf8.Bytes(h.Key)) * text.CellW) * 0.5f, cy - text.LineH * 0.5f, light, 0, pxW);
+            text.Draw(batch, h.Key, x + (w - Cells.Before(h.Key, h.Key.ByteCount()) * text.CellW) * 0.5f, cy - text.LineH * 0.5f, light, 0, pxW);
             return;
         }
         batch.Quad(icons, new Rect(index * Cell, 0, Cell, Cell), x, y, IconS, IconS, light);

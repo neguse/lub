@@ -37,8 +37,7 @@ class Doc
     public string? Filename = null;
     public string? AbsFilename = null;
     public bool Crlf = false;
-    // TODO(tcs): give Highlighter a value
-    public Highlighter Highlighter;
+    public Highlighter Highlighter = new Highlighter { };
     // Number of saves (also counts copying in external changes)
     public int Saves = 0;
     // Number of times something was removed from the text, and the last place removed
@@ -52,18 +51,10 @@ class Doc
     // CommandView input field (no newlines)
     public bool SingleLine = false;
 
-    public static Doc Make()
-    {
-        var made = new Doc { };
-        made.Highlighter = new Highlighter { Doc = made };
-        return made;
-    }
-
     // Doc that opened file. If the file does not exist, a new doc with only the name
     public static Doc Open(string? filenameOrNull, string? abs, bool newFile)
     {
-        var doc = Doc.Make();
-        doc.NewFile = newFile;
+        var doc = new Doc { NewFile = newFile };
         if (filenameOrNull is { } filename)
         {
             doc.SetFilename(filename, abs);
@@ -84,9 +75,9 @@ class Doc
     // Reads the file. For CRLF files, removes the CR at the end of each line and restores it when saving
     public void Load(string path)
     {
-        var text = Io.LoadText(path).Text;
-        Lines = SplitFile(text ?? "");
-        Crlf = SplitCrlf;
+        var (lines, crlf) = SplitFile(Io.LoadText(path).Text ?? "");
+        Lines = lines;
+        Crlf = crlf;
         Selections = [1, 1, 1, 1];
         LastSelection = 1;
         UndoStack = [];
@@ -95,11 +86,8 @@ class Doc
         Highlighter.Reset();
     }
 
-    // Whether SplitFile found CRLF
-    public static bool SplitCrlf = false;
-
-    // Splits the file contents into lines (does not create an empty line after the last newline)
-    public static List<string> SplitFile(string text)
+    // Splits the file contents into lines (does not create an empty line after the last newline), and tells whether it found CRLF
+    public static (List<string> Lines, bool Crlf) SplitFile(string text)
     {
         var crlf = false;
         List<string> lines = [];
@@ -108,17 +96,14 @@ class Doc
             var line = part;
             if (line.EndsWith("\r"))
             {
-                line = Str.Sub(line, 1, -2);
+                line = line.Slice(0, line.ByteCount() - 1);
                 crlf = true;
             }
             lines.Add(line);
         }
         if (lines.Count > 1 && lines[lines.Count - 1] == "" && text.EndsWith("\n"))
             lines.RemoveAt(lines.Count - 1);
-        if (lines.Count == 0)
-            lines.Add("");
-        SplitCrlf = crlf;
-        return lines;
+        return (lines, crlf);
     }
 
     // The whole text (in the saved form, with a newline after every line)
@@ -129,16 +114,11 @@ class Doc
     }
 
     // Saves to filename (the current name if null). false if it cannot write
-    public bool Save(string? filenameOrNull, string? abs)
+    public bool Save(string? newFilename, string? newAbs)
     {
-        if (filenameOrNull == null)
-        {
-            if (Filename == null)
-                return false;
-            filenameOrNull = Filename;
-            abs = AbsFilename;
-        }
-        var filename = filenameOrNull ?? throw new Exception("no filename");
+        if ((newFilename ?? Filename) is not { } filename)
+            return false;
+        var abs = newFilename == null ? AbsFilename : newAbs;
         _ = Io.SaveText(abs ?? filename, Content());
         SetFilename(filename, abs);
         NewFile = false;
@@ -171,7 +151,7 @@ class Doc
     // Byte count of a line (excluding the newline)
     public int LineLen(int line)
     {
-        return Str.Len(Lines[line - 1]);
+        return Lines[line - 1].ByteCount();
     }
 
     // Lite XL's #doc.lines[line] (length including the newline)
@@ -366,7 +346,26 @@ class Doc
         {
             return (1, 1);
         }
-        return (line, Math.Max(Math.Min(col, LineSize(line)), 1));
+        // A column in the middle of a character counts as the character's first
+        return (line, Str.CharStart(Lines[line - 1], Math.Clamp(col, 1, LineSize(line)) - 1) + 1);
+    }
+
+    // The position of the next character (a newline is one character). The end of the text if there is none
+    public (int L, int C) NextPosition(int line, int col)
+    {
+        var (l, c) = SanitizePosition(line, col);
+        if (c < LineSize(l))
+            return (l, Lines[l - 1].NextAt(c - 1) + 1);
+        return l < Lines.Count ? (l + 1, 1) : (l, c);
+    }
+
+    // The position of the previous character. The start of the text if there is none
+    public (int L, int C) PreviousPosition(int line, int col)
+    {
+        var (l, c) = SanitizePosition(line, col);
+        if (c > 1)
+            return (l, Lines[l - 1].PreviousAt(c - 1) + 1);
+        return l > 1 ? (l - 1, LineSize(l - 1)) : (l, c);
     }
 
     // The position offset bytes ahead of (line, col) (crosses lines; a newline is 1 byte)
@@ -390,11 +389,7 @@ class Doc
     }
 
     // (line, col) moved by move
-    public (int L, int C) Translate(Move move, DocView? dv, int line, int col)
-    {
-        Translate.Run(this, move, dv, line, col);
-        return (Translate.Line, Translate.Col);
-    }
+    public (int L, int C) Moved(Move move, DocView? dv, int line, int col) => Translate.Run(this, move, dv, line, col);
 
     public (int L, int C) OffsetLineCol(int line, int col, int lineOffset, int colOffset)
     {
@@ -426,7 +421,7 @@ class Doc
     {
         var (l, c) = SanitizePosition(line, col);
         var s = Lines[l - 1];
-        return c > Str.Len(s) ? 10 : Str.Byte(s, c - 1);
+        return c > s.ByteCount() ? 10 : Str.Byte(s, c - 1);
     }
 
     static void PushUndo(List<UndoEdit> stack, float time, int kind, int a, int b, int c, int d, string text, List<int>? selOrNull)
@@ -461,19 +456,10 @@ class Doc
         }
     }
 
-    // Lines of text ("a\nb" is "a" and "b", "a\n" is "a" and "")
-    static List<string> SplitLines(string text)
-    {
-        List<string> res = [];
-        foreach (var part in text.SplitBy("\n"))
-            res.Add(part);
-        return res;
-    }
-
     void RawInsert(int line, int col, string text, List<UndoEdit> undo, float time)
     {
-        var lines = SplitLines(text);
-        var len = Str.Len(lines[lines.Count - 1]);
+        var lines = text.SplitBy("\n");
+        var len = lines[lines.Count - 1].ByteCount();
         var cur = Lines[line - 1];
         var before = Str.Slice(cur, 0, col - 1);
         var after = Str.From(cur, col - 1);
@@ -494,7 +480,7 @@ class Doc
             SetSelections(idx, cl1 + lineAdd, cc1 + colAdd, cl2 + lineAdd, cc2 + colAdd);
         }
 
-        var (line2, col2) = OffsetBytes(line, col, Str.Len(text));
+        var (line2, col2) = OffsetBytes(line, col, text.ByteCount());
         PushUndo(undo, time, UndoSelection, 0, 0, 0, 0, "", Selections);
         PushUndo(undo, time, UndoRemove, line, col, line2, col2, "", null);
         Highlighter.InsertNotify(line, lines.Count - 1);
@@ -609,7 +595,7 @@ class Doc
             if (l1 != l2 || c1 != c2)
                 DeleteToCursor(sidx, Move.None, null);
             Insert(l1, c1, text);
-            MoveToCursorBytes(sidx, Str.Len(text));
+            MoveToCursorBytes(sidx, text.ByteCount());
         }
     }
 
@@ -622,7 +608,7 @@ class Doc
             if (l1 != l2 || c1 != c2)
                 DeleteToCursor(sidx, Move.None, null);
             Insert(l1, c1, text);
-            SetSelections(sidx, l1, c1 + Str.Len(text), l1, c1);
+            SetSelections(sidx, l1, c1 + text.ByteCount(), l1, c1);
         }
     }
 
@@ -638,7 +624,7 @@ class Doc
                 Remove(l1, c1, l2, c2);
             else
             {
-                var (tl, tc) = Translate(move, dv, l1, c1);
+                var (tl, tc) = Moved(move, dv, l1, c1);
                 Remove(l1, c1, tl, tc);
                 var (sl, sc, _, _) = SortPositions(l1, c1, tl, tc);
                 l1 = sl;
@@ -679,7 +665,7 @@ class Doc
         for (var sidx = from; sidx <= to && sidx <= SelectionCount(); sidx++)
         {
             var (l, c, _, _, _) = GetSelectionIdx(sidx, false);
-            var (tl, tc) = Translate(move, dv, l, c);
+            var (tl, tc) = Moved(move, dv, l, c);
             SetCursor(sidx, tl, tc);
         }
         MergeCursors(idx);
@@ -705,36 +691,28 @@ class Doc
         for (var sidx = from; sidx <= to && sidx <= SelectionCount(); sidx++)
         {
             var (l, c, l2, c2, _) = GetSelectionIdx(sidx, false);
-            var (tl, tc) = Translate(move, dv, l, c);
+            var (tl, tc) = Moved(move, dv, l, c);
             SetSelections(sidx, tl, tc, l2, c2);
         }
         MergeCursors(idx);
     }
 
     // Indent (Lite XL's soft, 4 columns)
-    public const int IndentSize = 4;
-
-    public string IndentString()
-    {
-        return Str.Repeat(" ", IndentSize);
-    }
+    public const string IndentText = Style.TabText;
+    public const int IndentSize = Style.TabSize;
 
     // Byte count of the leading whitespace of a line (0 if none), and the indent rounded to the configured width
     public static (int LineIndent, string Indent) LineIndent(string line, bool roundUp)
     {
         var e = Str.IndentLength(line);
-        var soft = Str.Repeat(" ", IndentSize);
-        var raw = e > 0 ? Str.Slice(line, 0, e).Replace("\t", soft) : "";
-        var rawLen = Str.Len(raw);
-        var number = rawLen / (float)IndentSize;
-        var n = roundUp ? (int)Math.Ceiling(number) : (int)Math.Floor(number);
-        return (e, Str.Sub(raw, 1, n * IndentSize));
+        var raw = line.Slice(0, e).Replace("\t", IndentText);
+        var n = (raw.ByteCount() + (roundUp ? IndentSize - 1 : 0)) / IndentSize;
+        return (e, Str.Slice(raw, 0, n * IndentSize));
     }
 
     // Adds indent (or removes it if unindent) and returns the new selection
-    public (int R1, int Rc1, int R2, int Rc2) IndentText(bool unindent, int line1, int col1, int line2, int col2)
+    public (int R1, int Rc1, int R2, int Rc2) Indent(bool unindent, int line1, int col1, int line2, int col2)
     {
-        var text = IndentString();
         var se = Str.IndentLength(Lines[line1 - 1]);
         var inBeginning = col1 == 1 || (se > 0 && col1 <= se + 1);
         var hasSelection = line1 != line2 || col1 != col2;
@@ -748,7 +726,7 @@ class Doc
                 {
                     var (e, rnded) = LineIndent(Lines[line - 1], unindent);
                     Remove(line, 1, line, e + 1);
-                    Insert(line, 1, unindent ? Str.Sub(rnded, 1, Str.Len(rnded) - Str.Len(text)) : $"{rnded}{text}");
+                    Insert(line, 1, unindent ? Str.Slice(rnded, 0, rnded.ByteCount() - IndentSize) : $"{rnded}{IndentText}");
                 }
             }
             l1d = LineSize(line1) - l1d;
@@ -760,68 +738,39 @@ class Doc
             }
             return (line1, col1 + l1d, line2, col2 + l2d);
         }
-        Insert(line1, col1, text);
-        return (line1, col1 + Str.Len(text), line1, col1 + Str.Len(text));
+        Insert(line1, col1, IndentText);
+        return (line1, col1 + IndentSize, line1, col1 + IndentSize);
     }
 
     // Searches within the text (the non-regex parts of Lite XL's core/doc/search.lua).
     // Searches for text from (line, col) and returns the found range. With wrap, wraps around from the end; with reverse, searches backward
     public (int L1, int C1, int L2, int C2)? Find(int line, int col, string text, bool noCase, bool wrap, bool reverse)
     {
-        var (sl, sc) = SanitizePosition(line, col);
-        line = sl;
-        col = sc;
-        var l1 = 0;
-        var c1 = 0;
-        var l2 = 0;
-        var c2 = 0;
         if (text == "")
             return null;
-        if (noCase)
-            text = Str.Lower(text);
-        var len = Str.Len(text);
-        var n = Lines.Count;
-        var step = reverse ? -1 : 1;
-        for (var l = line; reverse ? l >= 1 : l <= n; l += step)
+        var (from, at) = SanitizePosition(line, col);
+        var sought = noCase ? text.ToLowerAscii() : text;
+        var len = text.ByteCount();
+        for (var l = from; l >= 1 && l <= Lines.Count; l += reverse ? -1 : 1)
         {
-            var lineText = Lines[l - 1];
-            if (noCase)
-                lineText = Str.Lower(lineText);
-            var s = -1;
-            if (reverse)
-            {
-                // The last match that ends before col - 1
-                var limit = col < 0 ? Str.Huge : col - 1;
-                var at = Str.Find(lineText, text, 0);
-                while (at >= 0 && at + len <= limit)
-                {
-                    s = at;
-                    at = Str.Find(lineText, text, at + 1);
-                }
-            }
-            else
-                s = Str.Find(lineText, text, col - 1);
-            if (s >= 0)
-            {
-                l1 = l;
-                c1 = s + 1;
-                l2 = l;
-                c2 = s + len + 1;
-                return (l1, c1, l2, c2);
-            }
-            col = reverse ? -1 : 1;
+            var lineText = noCase ? Lines[l - 1].ToLowerAscii() : Lines[l - 1];
+            // The first line is searched from (or up to) the position, the others whole
+            var found = reverse ? LastBefore(lineText, sought, l == from ? at - 1 : lineText.ByteCount())
+                : lineText.IndexOrNull(sought, l == from ? at - 1 : 0);
+            if (found is { } s)
+                return (l, s + 1, l, s + len + 1);
         }
         if (!wrap)
             return null;
-        var wl = reverse ? n : 1;
-        var wc = reverse ? LineSize(n) : 1;
-        var found = Find(wl, wc, text, noCase, false, reverse);
-        // TODO(tcs): nothing shows that found is there
-        var f = found ?? throw new Exception("no found");
-        l1 = f.L1;
-        c1 = f.C1;
-        l2 = f.L2;
-        c2 = f.C2;
-        return found != null ? (l1, c1, l2, c2) : null;
+        return reverse ? Find(Lines.Count, LineSize(Lines.Count), text, noCase, false, true) : Find(1, 1, text, noCase, false, false);
+    }
+
+    // The last place of part in text that ends at byte end or before
+    static int? LastBefore(string text, string part, int end)
+    {
+        int? last = null;
+        for (var at = text.IndexOrNull(part); at is { } s && s + part.ByteCount() <= end; at = text.IndexOrNull(part, text.NextAt(s)))
+            last = s;
+        return last;
     }
 }

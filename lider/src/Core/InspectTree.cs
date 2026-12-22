@@ -85,7 +85,7 @@ class InspectTree
             crumbs.Add(FieldValues.Tag(ScopeId));
         var under = ScopeBase != "" ? ScopeBase : ScopeClass;
         if (ScopePath != "" && ScopePath != under)
-            crumbs.Add(ScopePath.StartsWith($"{under}.") ? Utf8.From(ScopePath, Utf8.Bytes(under) + 1) : ScopePath);
+            crumbs.Add(ScopePath.StartsWith($"{under}.") ? ScopePath.Slice(under.ByteCount() + 1) : ScopePath);
         return crumbs;
     }
 
@@ -141,7 +141,7 @@ class InspectTree
     {
         if (ScopeBase == "" || path == ScopeBase)
             return;
-        ScopePath = $"{path}{Utf8.From(ScopePath, Utf8.Bytes(ScopeBase))}";
+        ScopePath = $"{path}{ScopePath.Slice(ScopeBase.ByteCount())}";
         ScopeBase = path;
     }
 
@@ -239,7 +239,7 @@ class InspectTree
         Dictionary<string, bool> used = [];
         foreach (var m in Members(cls))
         {
-            var name = Utf8.From(m.Decl.Name, Utf8.Bytes(cls) + 1);
+            var name = m.Decl.Name.Slice(cls.ByteCount() + 1);
             if (m.Decl.IsCode)
             {
                 if (methods)
@@ -280,7 +280,7 @@ class InspectTree
             for (var i = 0; i < decls.Count; i++)
             {
                 var d = decls[i];
-                if (d.IsType || !d.Name.StartsWith($"{cls}.") || Utf8.IndexOf(d.Name, ".", Utf8.Bytes(cls) + 1) >= 0)
+                if (d.IsType || !d.Name.StartsWith($"{cls}.") || Utf8.IndexOf(d.Name, ".", cls.ByteCount() + 1) >= 0)
                     continue;
                 var glows = glowsOrNull ?? MethodGlows(w, path, decls);
                 glowsOrNull = glows;
@@ -377,7 +377,7 @@ class InspectTree
     static string Root(string path)
     {
         var dot = Utf8.IndexOf(path, ".");
-        return dot < 0 ? path : Utf8.Sub(path, 0, dot);
+        return dot < 0 ? path : path.Slice(0, dot);
     }
 }
 

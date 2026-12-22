@@ -1,6 +1,7 @@
 // Commands from key names (the default keymap of Lite XL's core/keymap.lua).
 // Combines the pressed key with the modifier keys into a name ("ctrl+shift+left") and tries the listed commands in order until one takes effect.
-// Key names are looked up by lub's EventData.Plain (the character without modifiers), so even on JIS, Ctrl+[ works with the key labeled [.
+// Commands are held by name, so the commands of lider, which the editor does not know, stand beside those of the editor.
+// Key names are looked up by the character without modifiers (KeyDownEvent.Plain), so even on JIS, Ctrl+[ works with the key labeled [.
 // The table is the default bindings with the user's changes layered on top. The changes are read and written as text with one "key command" per line (a line without a command unbinds that key).
 
 namespace LiderEditor;
@@ -25,9 +26,9 @@ static class Keymap
         foreach (var (key, value) in defaults.Pairs())
             if (!changes.ContainsKey(key))
                 map[key] = value;
-        foreach (var (key2, item) in changes.Pairs())
-            if (item != "")
-                map[key2] = item;
+        foreach (var (key, value) in changes.Pairs())
+            if (value != "")
+                map[key] = value;
     }
 
     // Sets the binding of stroke to commands (unbinds if empty). If it becomes the same as the default, removes it from the changes
@@ -45,9 +46,9 @@ static class Keymap
     {
         Init();
         List<string> old = [];
-        foreach (var (key2, value) in map.Pairs())
-            if (value == name && key2 != stroke)
-                old.Add(key2);
+        foreach (var (key, value) in map.Pairs())
+            if (value == name && key != stroke)
+                old.Add(key);
         foreach (var key in old)
             Change(key, "");
         Change(stroke, name);
@@ -284,10 +285,9 @@ static class Keymap
         foreach (var (key, value) in map.Pairs())
             if (value == name)
                 return key;
-        foreach (var (key2, item) in map.Pairs())
-            foreach (var command in item.SplitBy(" "))
-                if (command == name)
-                    return key2;
+        foreach (var (key, value) in map.Pairs())
+            if (value.SplitBy(" ").Contains(name))
+                return key;
         return "";
     }
 
@@ -295,12 +295,7 @@ static class Keymap
     public static bool Binds(string key, string name)
     {
         Init();
-        if (map.GetOrNull(Stroke(key)) is not { } commands)
-            return false;
-        foreach (var command in commands.SplitBy(" "))
-            if (command == name)
-                return true;
-        return false;
+        return map.GetOrNull(Stroke(key)) is { } commands && commands.SplitBy(" ").Contains(name);
     }
 
     // Changes state from a modifier key name. true if it is a modifier key
@@ -339,34 +334,21 @@ static class Keymap
         return $"{s}{key}";
     }
 
-    // A key was pressed. true if it became a command
-    public static bool OnKeyPressed(string key)
-    {
-        if (TrackModifier(key, true))
-            return false;
-        return Perform(Stroke(key), 0, 0, 0);
-    }
+    // A key was pressed. true if it became a command. run runs the command of a name, and tells whether it applied
+    public static bool OnKeyPressed(string key, Func<string, bool> run) => !TrackModifier(key, true) && Perform(Stroke(key), run);
 
     public static void OnKeyReleased(string key)
     {
         _ = TrackModifier(key, false);
     }
 
-    static bool Perform(string stroke, float x, float y, int clicks)
-    {
-        if (map.GetOrNull(stroke) is not { } commands)
-            return false;
-        foreach (var name in commands.SplitBy(" "))
-            if (Commands.Perform(name, x, y, clicks))
-                return true;
-        return false;
-    }
+    // Runs the first command of stroke that applies. false if there is none
+    static bool Perform(string stroke, Func<string, bool> run) => map.GetOrNull(stroke) is { } commands && commands.SplitBy(" ").Any(run);
 
     // The left button was pressed (clicks is the number of consecutive presses). true if it did not become a command
-    public static bool OnMousePressed(float x, float y, int clicks)
+    public static bool OnMousePressed(int clicks, Func<string, bool> run)
     {
         var n = (clicks - 1) % 3 + 1;
-        return !(Perform(Stroke($"{n}lclick"), x, y, clicks) || Perform(Stroke("lclick"), x, y, clicks)
-            || Perform(Stroke($"{n}click"), x, y, clicks) || Perform(Stroke("click"), x, y, clicks));
+        return !(Perform(Stroke($"{n}lclick"), run) || Perform(Stroke("lclick"), run) || Perform(Stroke($"{n}click"), run) || Perform(Stroke("click"), run));
     }
 }

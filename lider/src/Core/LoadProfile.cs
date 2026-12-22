@@ -129,7 +129,7 @@ class LoadProfile
         if (c.Carry > 0 && c.Holder != "")
             lines.Add($"    in {c.Holder}");
         var gpu = $"GPU {PadLeft(Dec1(c.Gpu), 6)} ms/f";
-        if (passes == "" || Utf8.Cells($"{gpu}  {passes}", Utf8.Bytes($"{gpu}  {passes}")) <= DetailCells)
+        if (passes == "" || Cells.Before($"{gpu}  {passes}", ($"{gpu}  {passes}").ByteCount()) <= DetailCells)
         {
             lines.Add(passes != "" ? $"{gpu}  {passes}" : gpu);
             return lines;
@@ -138,11 +138,11 @@ class LoadProfile
         var row = "";
         foreach (var part in passes.SplitBy(","))
         {
-            var name = part.StartsWith(" ") ? Utf8.From(part, 1) : part;
+            var name = part.StartsWith(" ") ? part.Slice(1) : part;
             if (name == "")
                 continue;
             var next = row == "" ? name : $"{row}, {name}";
-            if (row != "" && Utf8.Cells($"    {next}", Utf8.Bytes($"    {next}")) > DetailCells)
+            if (row != "" && Cells.Before($"    {next}", ($"    {next}").ByteCount()) > DetailCells)
             {
                 lines.Add($"    {row}");
                 next = name;
@@ -156,7 +156,7 @@ class LoadProfile
 
     static string PadLeft(string s, int cells)
     {
-        while (Utf8.Cells(s, Utf8.Bytes(s)) < cells)
+        while (Cells.Before(s, s.ByteCount()) < cells)
             s = $" {s}";
         return s;
     }
@@ -324,9 +324,9 @@ class LoadProfile
         if (sumOrNull != null)
             return sumOrNull;
         var colon = TraceLog.LastColon(site);
-        if (colon <= 0 || Utf8.From(site, colon + 1).ToIntOrNull() is not { } line)
+        if (colon <= 0 || site.Slice(colon + 1).ToIntOrNull() is not { } line)
             return null;
-        var sum = new LineCost { Path = Utf8.Sub(site, 0, colon), Line = line };
+        var sum = new LineCost { Path = site.Slice(0, colon), Line = line };
         sumOrNull = sum;
         sums[site] = sum;
         sumKeys.Add(site);

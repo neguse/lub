@@ -71,7 +71,7 @@ static class Ime
     {
         if (!EditorCore.ImeEditing && text == "")
             return;
-        var bytes = Str.Len(text);
+        var bytes = text.ByteCount();
         var startByte = 0;
         var lengthBytes = 0;
         if (text == "")
@@ -98,11 +98,10 @@ static class Ime
     // Byte position before character n (the end if beyond the character count)
     static int CharOffset(string text, int n)
     {
-        var u = text;
         var at = 0;
-        for (var i = 0; i < n && at < u.ByteCount(); i++)
-            at += Math.Max(1, Str.RuneBytes(u.ByteAt(at)));
-        return Math.Min(at, u.ByteCount());
+        for (var i = 0; i < n && at < text.ByteCount(); i++)
+            at = text.NextAt(at);
+        return at;
     }
 
     static void SetPreedit(string text, int from, int len)
@@ -112,8 +111,7 @@ static class Ime
 
     static void Sync()
     {
-        // tcs's Lua output breaks when the return value of a host function returning bool is discarded (so the return value is used)
-        var text = Jamo.Preedit() is { } preedit ? preedit ?? "" : "";
+        var text = Jamo.Preedit() ?? "";
         if (text == "")
         {
             if (Composing)
@@ -140,7 +138,7 @@ static class Ime
     {
         if (!Composing)
             return;
-        var text = Jamo.Commit() is { } committed ? committed ?? "" : "";
+        var text = Jamo.Commit() ?? "";
         Insert(text);
         _ = Jamo.SaveUserData(UserPath);
     }
@@ -184,7 +182,7 @@ static class Ime
         var f = Jamo.Focus();
         List<string> list = [];
         for (var j = 0; j < Jamo.CandidateCount(f); j++)
-            list.Add(Jamo.Candidate(f, j) is { } c ? c ?? "" : "");
+            list.Add(Jamo.Candidate(f, j) ?? "");
         Console.WriteLine($"lider_ime {Jamo.ClauseCount()} {f} {list.Join("\t")}");
     }
 
@@ -263,9 +261,9 @@ static class Ime
             Sync();
             LogCandidates();
         }
-        else if (Str.Len(k) == 1 && k != "0" && "123456789".Contains(k))
+        else if (k.ByteCount() == 1 && k.ToIntOrNull() is { } number && number > 0)
         {
-            var j = Math.Max(0, Jamo.Selected(f)) / Page * Page + int.Parse(k) - 1;
+            var j = Math.Max(0, Jamo.Selected(f)) / Page * Page + number - 1;
             if (j < Jamo.CandidateCount(f))
             {
                 _ = Jamo.Select(f, j);
@@ -335,7 +333,7 @@ static class Ime
     // Characters that start conversion (letters, digits, and symbols in the romaji table)
     static bool Starts(string text)
     {
-        if (Str.Len(text) != 1)
+        if (text.ByteCount() != 1)
             return false;
         var b = Str.Byte(text, 0);
         if ((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9'))
@@ -367,7 +365,7 @@ static class Ime
     {
         if (!Composing)
             return Enabled ? "on" : "off";
-        var text = Jamo.Preedit() is { } preedit ? preedit ?? "" : "";
+        var text = Jamo.Preedit() ?? "";
         var f = Jamo.Focus();
         return $"{text}|{(Jamo.Converting() ? "c" : "i")}|{f}|{Jamo.Selected(f)}";
     }
@@ -389,8 +387,7 @@ static class Ime
         var width = 0.0f;
         for (var j = before; j < Math.Min(n, before + Page); j++)
         {
-            var c = Jamo.Candidate(f, j) is { } candidate ? candidate ?? "" : "";
-            var t = $"{j - before + 1} {c}";
+            var t = $"{j - before + 1} {Jamo.Candidate(f, j) ?? ""}";
             texts.Add(t);
             indices.Add(j);
             width = Math.Max(width, DrawList.Width(t));

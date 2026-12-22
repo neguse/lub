@@ -26,222 +26,103 @@ enum Move
 
 static class Translate
 {
-    // Result of Run. The tcs VM does not yet accept out on static methods of another class, so results are returned in fields (Doc.Translate turns them into out)
-    public static int Line = 0;
-    public static int Col = 0;
-    // Results of the inner functions
-    static int rl = 0;
-    static int rc = 0;
-
     // Word separator characters (Lite XL's config.non_word_chars)
     const string NonWord = " \t\n/\\()\"':,.;<>~!@#$%^&*|+=[]{}`?-";
 
     static bool IsNonWord(int b)
     {
-        if (b < 0 || b >= 0x80)
-            return false;
-        // TODO(tcs): $"{x}" writes a value
-        // TODO(tcs): there is no char: a character is a string (s.Chars()), its number an int (s.CodeAt(at))
-        return NonWord.Contains(((char)b).ToString());
+        for (var i = 0; i < NonWord.ByteCount(); i++)
+            if (NonWord.ByteAt(i) == b)
+                return true;
+        return false;
     }
 
     // Movement from the tail of the command name ("previous-char" etc.) (None if none)
     public static Move Parse(string name)
     {
-        switch (name)
-        {
-            case "previous-char": return Move.PreviousChar;
-            case "next-char": return Move.NextChar;
-            case "previous-word-start": return Move.PreviousWordStart;
-            case "next-word-end": return Move.NextWordEnd;
-            case "previous-block-start": return Move.PreviousBlockStart;
-            case "next-block-end": return Move.NextBlockEnd;
-            case "start-of-doc": return Move.StartOfDoc;
-            case "end-of-doc": return Move.EndOfDoc;
-            case "start-of-line": return Move.StartOfLine;
-            case "end-of-line": return Move.EndOfLine;
-            case "start-of-word": return Move.StartOfWord;
-            case "start-of-indentation": return Move.StartOfIndentation;
-            case "end-of-word": return Move.EndOfWord;
-            case "previous-line": return Move.PreviousLine;
-            case "next-line": return Move.NextLine;
-            case "previous-page": return Move.PreviousPage;
-            case "next-page": return Move.NextPage;
-        }
+        foreach (var move in Enum.GetValues<Move>())
+            if (move != Move.None && NameOf(move) == name)
+                return move;
         return Move.None;
     }
 
-    // Puts (line, col) moved by move into Line and Col (clamps into range first, like Doc.position_offset)
-    public static void Run(Doc doc, Move move, DocView? dvOrNull, int line, int col)
+    public static string NameOf(Move move) => move switch
     {
-        var (sl, sc) = doc.SanitizePosition(line, col);
-        line = sl;
-        col = sc;
-        switch (move)
+        Move.None => "",
+        Move.PreviousChar => "previous-char",
+        Move.NextChar => "next-char",
+        Move.PreviousWordStart => "previous-word-start",
+        Move.NextWordEnd => "next-word-end",
+        Move.PreviousBlockStart => "previous-block-start",
+        Move.NextBlockEnd => "next-block-end",
+        Move.StartOfDoc => "start-of-doc",
+        Move.EndOfDoc => "end-of-doc",
+        Move.StartOfLine => "start-of-line",
+        Move.EndOfLine => "end-of-line",
+        Move.StartOfWord => "start-of-word",
+        Move.StartOfIndentation => "start-of-indentation",
+        Move.EndOfWord => "end-of-word",
+        Move.PreviousLine => "previous-line",
+        Move.NextLine => "next-line",
+        Move.PreviousPage => "previous-page",
+        Move.NextPage => "next-page",
+    };
+
+    // (line, col) moved by move (clamps into range first, like Doc.position_offset)
+    public static (int L, int C) Run(Doc doc, Move move, DocView? view, int line, int col)
+    {
+        var (l, c) = doc.SanitizePosition(line, col);
+        return move switch
         {
-            case Move.PreviousChar:
-                PreviousChar(doc, line, col);
-                Line = rl;
-                Col = rc;
-                return;
-            case Move.NextChar:
-                NextChar(doc, line, col);
-                Line = rl;
-                Col = rc;
-                return;
-            case Move.PreviousWordStart:
-                PreviousWordStart(doc, line, col);
-                Line = rl;
-                Col = rc;
-                return;
-            case Move.NextWordEnd:
-                NextWordEnd(doc, line, col);
-                Line = rl;
-                Col = rc;
-                return;
-            case Move.PreviousBlockStart:
-                PreviousBlockStart(doc, line);
-                Line = rl;
-                Col = rc;
-                return;
-            case Move.NextBlockEnd:
-                NextBlockEnd(doc, line);
-                Line = rl;
-                Col = rc;
-                return;
-            case Move.StartOfDoc:
-                Line = 1;
-                Col = 1;
-                return;
-            case Move.EndOfDoc:
-                Line = doc.Lines.Count;
-                Col = doc.LineSize(Line);
-                return;
-            case Move.StartOfLine:
-                Line = line;
-                Col = 1;
-                return;
-            case Move.EndOfLine:
-                Line = line;
-                Col = Str.Huge;
-                return;
-            case Move.StartOfWord:
-                StartOfWord(doc, line, col);
-                Line = rl;
-                Col = rc;
-                return;
-            case Move.EndOfWord:
-                EndOfWord(doc, line, col);
-                Line = rl;
-                Col = rc;
-                return;
-            case Move.StartOfIndentation:
-            {
-                // Lite XL's ^%s* also includes the newline, so on a whitespace-only line it goes up to length + 1
-                var s = doc.Lines[line - 1];
-                var e = Str.FirstInk(s);
-                if (e < 0)
-                    e = Str.Len(s) + 1;
-                Line = line;
-                Col = col > e + 1 ? e + 1 : 1;
-                return;
-            }
-            case Move.PreviousLine:
-                if (line == 1 || dvOrNull is not { } d)
-                {
-                    Line = 1;
-                    Col = 1;
-                    return;
-                }
-                var (ml, mc) = d.MoveToLineOffset(line, col, -1);
-                Line = ml;
-                Col = mc;
-                return;
-            case Move.NextLine:
-                if (line == doc.Lines.Count || dvOrNull is not { } dv)
-                {
-                    Line = doc.Lines.Count;
-                    Col = Str.Huge;
-                    return;
-                }
-                _ = dv.MoveToLineOffset(line, col, 1);
-                Line = ml;
-                Col = mc;
-                return;
-            case Move.PreviousPage:
-            {
-                var span = dvOrNull is { } dvNow ? dvNow.LastVisibleLine() - dvNow.FirstVisibleLine() : 0;
-                Line = line - span;
-                Col = 1;
-                return;
-            }
-            case Move.NextPage:
-            {
-                if (line == doc.Lines.Count)
-                {
-                    Line = line;
-                    Col = doc.LineSize(line);
-                    return;
-                }
-                var span = dvOrNull is { } dvNow ? dvNow.LastVisibleLine() - dvNow.FirstVisibleLine() : 0;
-                Line = line + span;
-                Col = 1;
-                return;
-            }
-        }
-        Line = line;
-        Col = col;
+            Move.None => (l, c),
+            Move.PreviousChar => doc.PreviousPosition(l, c),
+            Move.NextChar => doc.NextPosition(l, c),
+            Move.PreviousWordStart => PreviousWordStart(doc, l, c),
+            Move.NextWordEnd => NextWordEnd(doc, l, c),
+            Move.PreviousBlockStart => PreviousBlockStart(doc, l),
+            Move.NextBlockEnd => NextBlockEnd(doc, l),
+            Move.StartOfDoc => (1, 1),
+            Move.EndOfDoc => (doc.Lines.Count, doc.LineSize(doc.Lines.Count)),
+            Move.StartOfLine => (l, 1),
+            Move.EndOfLine => (l, Str.Huge),
+            Move.StartOfWord => StartOfWord(doc, l, c),
+            Move.EndOfWord => EndOfWord(doc, l, c),
+            Move.StartOfIndentation => StartOfIndentation(doc, l, c),
+            Move.PreviousLine => l == 1 || view is not { } v ? (1, 1) : v.MoveToLineOffset(l, c, -1),
+            Move.NextLine => l == doc.Lines.Count || view is not { } v ? (doc.Lines.Count, Str.Huge) : v.MoveToLineOffset(l, c, 1),
+            Move.PreviousPage => (l - VisibleSpan(view), 1),
+            Move.NextPage => l == doc.Lines.Count ? (l, doc.LineSize(l)) : (l + VisibleSpan(view), 1),
+        };
     }
 
-    static void PreviousChar(Doc doc, int line, int col)
+    static int VisibleSpan(DocView? view) => view is { } v ? v.LastVisibleLine() - v.FirstVisibleLine() : 0;
+
+    // The first non-blank column, or the start of the line if the position is there already.
+    // Lite XL's ^%s* also includes the newline, so on a whitespace-only line it goes up to length + 1
+    static (int L, int C) StartOfIndentation(Doc doc, int line, int col)
     {
-        while (true)
-        {
-            var (nl, nc) = doc.OffsetBytes(line, col, -1);
-            var moved = nl != line || nc != col;
-            line = nl;
-            col = nc;
-            if (!moved)
-                break;
-            if (!Str.IsCont(doc.GetChar(line, col))) break;
-        }
-        rl = line;
-        rc = col;
+        var ink = Str.FirstInk(doc.Lines[line - 1]);
+        var first = ink < 0 ? doc.LineSize(line) + 1 : ink + 1;
+        return (line, col > first ? first : 1);
     }
 
-    static void NextChar(Doc doc, int line, int col)
-    {
-        while (true)
-        {
-            var (nl, nc) = doc.OffsetBytes(line, col, 1);
-            var moved = nl != line || nc != col;
-            line = nl;
-            col = nc;
-            if (!moved)
-                break;
-            if (!Str.IsCont(doc.GetChar(line, col))) break;
-        }
-        rl = line;
-        rc = col;
-    }
-
-    static void PreviousWordStart(Doc doc, int line, int col)
+    static (int L, int C) PreviousWordStart(Doc doc, int line, int col)
     {
         var prev = -1;
         while (line > 1 || col > 1)
         {
-            var (pl, pc) = doc.OffsetBytes(line, col, -1);
-            var ch = doc.GetChar(pl, pc);
+            var (l, c) = doc.PreviousPosition(line, col);
+            var ch = doc.GetChar(l, c);
             if ((prev >= 0 && prev != ch) || !IsNonWord(ch))
                 break;
             prev = ch;
-            line = pl;
-            col = pc;
+            line = l;
+            col = c;
         }
-        StartOfWord(doc, line, col);
+        return StartOfWord(doc, line, col);
     }
 
-    static void NextWordEnd(Doc doc, int line, int col)
+    static (int L, int C) NextWordEnd(Doc doc, int line, int col)
     {
         var prev = -1;
         var endLine = doc.Lines.Count;
@@ -251,86 +132,53 @@ static class Translate
             var ch = doc.GetChar(line, col);
             if ((prev >= 0 && prev != ch) || !IsNonWord(ch))
                 break;
-            var (nl, nc) = doc.OffsetBytes(line, col, 1);
-            line = nl;
-            col = nc;
+            var (l, c) = doc.NextPosition(line, col);
+            line = l;
+            col = c;
             prev = ch;
         }
-        EndOfWord(doc, line, col);
+        return EndOfWord(doc, line, col);
     }
 
-    static void StartOfWord(Doc doc, int line, int col)
+    static (int L, int C) StartOfWord(Doc doc, int line, int col)
     {
         while (true)
         {
-            var (l2, c2) = doc.OffsetBytes(line, col, -1);
-            var ch = doc.GetChar(l2, c2);
-            if (IsNonWord(ch) || (line == l2 && col == c2))
-                break;
-            line = l2;
-            col = c2;
+            var (l, c) = doc.PreviousPosition(line, col);
+            if ((line == l && col == c) || IsNonWord(doc.GetChar(l, c)))
+                return (line, col);
+            line = l;
+            col = c;
         }
-        rl = line;
-        rc = col;
     }
 
-    static void EndOfWord(Doc doc, int line, int col)
+    static (int L, int C) EndOfWord(Doc doc, int line, int col)
     {
         while (true)
         {
-            var (l2, c2) = doc.OffsetBytes(line, col, 1);
-            var ch = doc.GetChar(line, col);
-            if (IsNonWord(ch) || (line == l2 && col == c2))
-                break;
-            line = l2;
-            col = c2;
-        }
-        rl = line;
-        rc = col;
-    }
-
-    static bool Blank(Doc doc, int line)
-    {
-        return Str.FirstInk(doc.Lines[line - 1]) < 0;
-    }
-
-    static void PreviousBlockStart(Doc doc, int line)
-    {
-        while (true)
-        {
-            line--;
-            if (line <= 1)
-            {
-                rl = 1;
-                rc = 1;
-                return;
-            }
-            if (Blank(doc, line - 1) && !Blank(doc, line))
-            {
-                rl = line;
-                rc = Str.FirstInk(doc.Lines[line - 1]) + 1;
-                return;
-            }
+            var (l, c) = doc.NextPosition(line, col);
+            if ((line == l && col == c) || IsNonWord(doc.GetChar(line, col)))
+                return (line, col);
+            line = l;
+            col = c;
         }
     }
 
-    static void NextBlockEnd(Doc doc, int line)
+    static bool Blank(Doc doc, int line) => Str.FirstInk(doc.Lines[line - 1]) < 0;
+
+    static (int L, int C) PreviousBlockStart(Doc doc, int line)
     {
-        while (true)
-        {
-            if (line >= doc.Lines.Count)
-            {
-                rl = doc.Lines.Count;
-                rc = 1;
-                return;
-            }
-            if (Blank(doc, line + 1) && !Blank(doc, line))
-            {
-                rl = line + 1;
-                rc = doc.LineSize(line + 1);
-                return;
-            }
-            line++;
-        }
+        for (var l = line - 1; l > 1; l--)
+            if (Blank(doc, l - 1) && !Blank(doc, l))
+                return (l, Str.FirstInk(doc.Lines[l - 1]) + 1);
+        return (1, 1);
+    }
+
+    static (int L, int C) NextBlockEnd(Doc doc, int line)
+    {
+        for (var l = line; l < doc.Lines.Count; l++)
+            if (Blank(doc, l + 1) && !Blank(doc, l))
+                return (l + 1, doc.LineSize(l + 1));
+        return (doc.Lines.Count, 1);
     }
 }

@@ -50,7 +50,7 @@ static class DrawList
 
     public static float Width(string text)
     {
-        return Str.Cells(text, Style.TabSize) * CellW;
+        return Str.Columns(text, Style.TabSize) * CellW;
     }
 
     static void Push(int kind, float x, float y, float w, float h, int color, string text, int font)
@@ -129,7 +129,7 @@ static class DrawList
     public static float DrawText(int font, string text, float x, float y, int color)
     {
         var w = Width(text);
-        Push(KindText, x, y, w, LineH, color, Str.ExpandTabs(text, Style.TabSize), font);
+        Push(KindText, x, y, w, LineH, color, text.Replace("\t", Style.TabText), font);
         return x + w;
     }
 

@@ -90,7 +90,7 @@ class TestReloadNotes : IGame
         var col = Utf8.IndexOf(d.Text(at), from);
         EditorHost.Focus(d.Id);
         d.MoveTo(at, col);
-        for (var i = 0; i < Utf8.Bytes(from); i++)
+        for (var i = 0; i < from.ByteCount(); i++)
         {
             EditorHost.Key(Delete, true);
             EditorHost.Key(Delete, false);

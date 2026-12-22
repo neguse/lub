@@ -58,7 +58,7 @@ class SearchView
         text.Draw(batch, ">", Pad * 2, Pad + top, Theme.Accent);
         text.Draw(batch, $"{search.Query}_", Pad * 2 + text.CellW * 2, Pad + top, ink);
         // For input that asks the user to type text, show what to type on the right
-        var asking = Utf8.Cells(search.Prompt, Utf8.Bytes(search.Prompt));
+        var asking = Cells.Before(search.Prompt, search.Prompt.ByteCount());
         if (asking > 0)
             text.Draw(batch, search.Prompt, PxW - Pad * 2 - asking * text.CellW, Pad + top, dim);
         for (var i = 0; i < search.Results.Count; i++)
@@ -68,7 +68,7 @@ class SearchView
             if (i == search.Selected)
                 batch.Rect(Pad, y + 1, PxW - Pad * 2, RowH - 2, Theme.Selected);
             text.Draw(batch, item.Dirty ? $"{item.Text} *" : item.Text, Pad * 2, y + top, ink, 0, PxW - Pad);
-            var cells = Utf8.Cells(item.Where, Utf8.Bytes(item.Where));
+            var cells = Cells.Before(item.Where, item.Where.ByteCount());
             if (cells > 0)
                 text.Draw(batch, item.Where, PxW - Pad * 2 - cells * text.CellW, y + top, dim);
         }

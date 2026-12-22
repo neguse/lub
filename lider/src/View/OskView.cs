@@ -47,7 +47,7 @@ class OskView
                 var face = held ? Theme.Accent : lit ? Theme.Selected : Theme.TabCurrent;
                 batch.Rect(x + 2, y + 2, w - 4, RowPx - 4, new Color(face.R, face.G, face.B, held || lit ? 1 : face.A));
                 var label = osk.Label(key);
-                var cells = Utf8.Cells(label, Utf8.Bytes(label));
+                var cells = Cells.Before(label, label.ByteCount());
                 text.Draw(batch, label, x + (w - cells * text.CellW) * 0.5f, y + (RowPx - text.LineH) * 0.5f, held ? Theme.Surface : Theme.Ink);
                 left += key.W;
             }

@@ -1,6 +1,8 @@
 // Input field in the strip at the bottom of the window (Lite XL's core/commandview.lua). Find, replace, go to line, open file, save as.
 // Builds suggestions from the typed text, selects with up/down, and confirms with Return. Escape closes it.
 
+using LiderCore;
+
 namespace LiderEditor;
 
 class Suggestion
@@ -11,21 +13,15 @@ class Suggestion
     public int Line = 0;
 }
 
+// What the input field asks for (None while it is closed)
+enum FieldKind { None, Find, ReplaceFind, ReplaceWith, GoToLine, OpenFile, FindFile, SaveAs }
+
 class CommandView
 {
-    public const int None = 0;
-    public const int Find = 1;
-    public const int ReplaceFind = 2;
-    public const int ReplaceWith = 3;
-    public const int GoToLine = 4;
-    public const int OpenFile = 5;
-    public const int FindFile = 6;
-    public const int SaveAs = 7;
-
     const int MaxSuggestions = 10;
 
-    public required DocView View;
-    public int Kind = 0;
+    public DocView View = new DocView { Doc = new Doc { SingleLine = true }, Bar = true, SizeY = 0 };
+    public FieldKind Kind = FieldKind.None;
     public string Label = "";
     public bool ShowSuggestions = true;
     public bool Typeahead = true;
@@ -44,18 +40,9 @@ class CommandView
     List<Suggestion>? goToItems = null;
     List<string>? projectFiles = null;
 
-    public static CommandView Make()
-    {
-        var doc = Doc.Make();
-        doc.SingleLine = true;
-        var itsView = new DocView { Doc = doc, Bar = true };
-        itsView.SizeY = 0;
-        return new CommandView { View = itsView };
-    }
-
     public bool IsOpen()
     {
-        return Kind != None;
+        return Kind != FieldKind.None;
     }
 
     public string GetText()
@@ -67,25 +54,14 @@ class CommandView
     {
         lastText = text;
         View.Doc.Remove(1, 1, Str.Huge, Str.Huge);
-        View.Doc.TextInput(SingleLine(text));
+        View.Doc.TextInput(text.Replace("\n", ""));
         if (select)
             View.Doc.SetSelection(Str.Huge, Str.Huge, 1, 1);
     }
 
-    static string SingleLine(string text)
+    public void Enter(string label, FieldKind kind, string? text, bool selectText, bool showSuggestions)
     {
-        return text.Replace("\n", "");
-    }
-
-    // Text typed in the input field (no newlines)
-    public void TextInput(string text)
-    {
-        View.Doc.TextInput(SingleLine(text));
-    }
-
-    public void Enter(string label, int kind, string? text, bool selectText, bool showSuggestions)
-    {
-        if (Kind != None)
+        if (IsOpen())
             return;
         Kind = kind;
         ShowSuggestions = showSuggestions;
@@ -103,10 +79,8 @@ class CommandView
         var kind = Kind;
         if (EditorCore.Active == EditorCore.CommandId)
             EditorCore.SetActive(EditorCore.LastActive);
-        Kind = None;
-        var doc = Doc.Make();
-        doc.SingleLine = true;
-        View.Doc = doc;
+        Kind = FieldKind.None;
+        View.Doc = new Doc { SingleLine = true };
         Suggestions = [];
         goToItems = null;
         projectFiles = null;
@@ -118,7 +92,7 @@ class CommandView
 
     public void Submit()
     {
-        var item = SuggestionIdx >= 1 && SuggestionIdx <= Suggestions.Count ? Suggestions[SuggestionIdx - 1] : null;
+        Suggestion? item = SuggestionIdx >= 1 && SuggestionIdx <= Suggestions.Count ? Suggestions[SuggestionIdx - 1] : null;
         var text = GetText();
         var kind = Kind;
         var old = ReplaceOld;
@@ -150,7 +124,7 @@ class CommandView
         }
         else
         {
-            var current = Suggestions.Count > 0 && SuggestionIdx >= 1 ? Suggestions[SuggestionIdx - 1].Text : null;
+            string? current = Suggestions.Count > 0 && SuggestionIdx >= 1 ? Suggestions[SuggestionIdx - 1].Text : null;
             var text = GetText();
             if (text == current)
             {
@@ -191,45 +165,25 @@ class CommandView
     // Suggestions of the current command (search selects and shows the matches found here)
     List<Suggestion> Suggest(string text)
     {
-        List<Suggestion> res = [];
-        if (Kind == Find)
-        {
+        if (Kind == FieldKind.Find)
             Commands.UpdatePreview(text);
-            foreach (var s in EditorCore.PreviousFind)
-                res.Add(new Suggestion { Text = s });
-        }
-        else if (Kind == ReplaceFind)
+        return Kind switch
         {
-            foreach (var s in EditorCore.PreviousFind)
-                res.Add(new Suggestion { Text = s });
-        }
-        else if (Kind == ReplaceWith)
-        {
-            foreach (var s in EditorCore.PreviousReplace)
-                res.Add(new Suggestion { Text = s });
-        }
-        else if (Kind == GoToLine)
-        {
-            if (!AllDigits(text))
-                res = FuzzyItems(GoToItems(), text, false);
-        }
-        else if (Kind == OpenFile || Kind == SaveAs)
-        {
-            foreach (var s in Paths.Suggest(text))
-                res.Add(new Suggestion { Text = s });
-        }
-        else if (Kind == FindFile)
-        {
-            res = FuzzyFiles(text);
-        }
-        return res;
+            FieldKind.None => [],
+            FieldKind.Find or FieldKind.ReplaceFind => Listed(EditorCore.PreviousFind),
+            FieldKind.ReplaceWith => Listed(EditorCore.PreviousReplace),
+            FieldKind.GoToLine => AllDigits(text) ? [] : FuzzyItems(GoToItems(), text, false),
+            FieldKind.OpenFile or FieldKind.SaveAs => Listed(Paths.Suggest(text)),
+            FieldKind.FindFile => FuzzyFiles(text),
+        };
     }
+
+    static List<Suggestion> Listed(List<string> texts) => texts.Select(text => new Suggestion { Text = text });
 
     static bool AllDigits(string text)
     {
-        var u = text;
-        for (var i = 0; i < u.ByteCount(); i++)
-            if (u.ByteAt(i) < '0' || u.ByteAt(i) > '9')
+        for (var i = 0; i < text.ByteCount(); i++)
+            if (!Lexer.IsDigit(text.ByteAt(i)))
                 return false;
         return true;
     }
@@ -269,9 +223,7 @@ class CommandView
     {
         var pf = projectFiles ?? Paths.ProjectFiles() ?? [];
         projectFiles = pf;
-        List<Suggestion> items = [];
-        foreach (var f in pf)
-            items.Add(new Suggestion { Text = f });
+        var items = Listed(pf);
         if (query != "")
             return FuzzyItems(items, query, true);
         // If empty, recently opened files (from the second, with the first one last) followed by all files
@@ -301,7 +253,7 @@ class CommandView
     public void Update()
     {
         View.Update();
-        if (EditorCore.Active != EditorCore.CommandId && Kind != None)
+        if (EditorCore.Active != EditorCore.CommandId && IsOpen())
             Exit(false, true);
         if (lastChangeId != View.Doc.ChangeId())
         {
@@ -310,10 +262,10 @@ class CommandView
             {
                 var current = GetText();
                 var suggested = Suggestions[SuggestionIdx - 1].Text;
-                if (Str.Len(lastText) < Str.Len(current) && suggested.StartsWith(current))
+                if (lastText.ByteCount() < current.ByteCount() && suggested.StartsWith(current))
                 {
                     SetText(suggested, false);
-                    View.Doc.SetSelection(1, Str.Len(current) + 1, 1, Str.Huge);
+                    View.Doc.SetSelection(1, current.ByteCount() + 1, 1, Str.Huge);
                 }
                 lastText = current;
             }

@@ -17,8 +17,7 @@ static class EditorCore
     public static int Active = 0;
     public static int LastActive = 0;
     static int nextActive = NoView;
-    // TODO(tcs): a field cannot start with a call: set it in Init(), or let CommandView be made with new
-    public static CommandView Command = CommandView.Make();
+    public static CommandView Command = new CommandView { };
     public static NagView Nag = new NagView { };
     // Views of docs opened by commands (Ctrl+N, Ctrl+O, Ctrl+P) that lider has not yet put into windows
     public static readonly List<int> Opened = [];
@@ -35,6 +34,9 @@ static class EditorCore
     public static bool Shift = false;
     public static bool Alt = false;
     public static bool AltGr = false;
+    // Where the button was pressed last (px within the view), for the commands of the mouse
+    public static float PressX = 0;
+    public static float PressY = 0;
     // Whether the text contains composing text from the OS or jamo
     public static bool ImeEditing = false;
     // Whether the previous key became a command (the character typed by that key is discarded)
@@ -128,32 +130,20 @@ static class EditorCore
     }
 
     // Doc of file, a full path (the open one if any, otherwise reads it; a new unnamed doc if the name is null)
-    public static Doc OpenDoc(string? filenameOrNull)
+    public static Doc OpenDoc(string? filename)
     {
-        var newFile = filenameOrNull is not { } f || !Paths.Exists(f);
-        string? absOrNull = null;
-        if (filenameOrNull is { } filename)
-        {
-            var abs = Paths.Normalize(filename);
-            absOrNull = abs;
-            filenameOrNull = Paths.ToProject(abs);
-            foreach (var d in Docs)
-                if (d.AbsFilename != null && d.AbsFilename == abs)
-                    return d;
-        }
-        var doc = Doc.Open(filenameOrNull, absOrNull, newFile);
-        Docs.Add(doc);
-        return doc;
+        string? path = filename is { } f ? Paths.Normalize(f) : null;
+        if (path != null && Docs.FirstOrNull(doc => doc.AbsFilename == path) is { } open)
+            return open;
+        var opened = path is { } p ? Doc.Open(Paths.ToProject(p), p, !Paths.Exists(p)) : Doc.Open(null, null, true);
+        Docs.Add(opened);
+        return opened;
     }
 
     public static int AddView(Doc doc)
     {
-        var view = new DocView { Doc = doc, Bar = false };
-        view.SizeX = RootW;
-        view.SizeY = RootH;
         nextView++;
-        view.Id = nextView;
-        Views[nextView] = view;
+        Views[nextView] = new DocView { Id = nextView, Doc = doc, Bar = false, SizeX = RootW, SizeY = RootH };
         return nextView;
     }
 
@@ -173,16 +163,15 @@ static class EditorCore
             value.Update();
     }
 
-    // A key was pressed. true if it became a command
-    public static void KeyPressed(string key)
+    // A key was pressed. run runs the command of a name, and tells whether it applied
+    public static void KeyPressed(string key, Func<string, bool> run)
     {
-        var res = false;
+        DidKeymap = false;
         // If there is composing text, the key is used for the composition
-        if (!ImeEditing)
-            res = Keymap.OnKeyPressed(key);
-        else
+        if (ImeEditing)
             _ = Keymap.TrackModifier(key, true);
-        DidKeymap = res;
+        else
+            DidKeymap = Keymap.OnKeyPressed(key, run);
         Redraw = true;
         UpdateViews();
     }
@@ -210,8 +199,8 @@ static class EditorCore
     {
         if (Active == NagId)
             Nag.OnTextInput(text);
-        else
-            if (ActiveDocView() is { } activeDocView) activeDocView.Doc.TextInput(text);
+        else if (ActiveDocView() is { } view)
+            view.Doc.TextInput(text);
         DidKeymap = false;
         Redraw = true;
         UpdateViews();

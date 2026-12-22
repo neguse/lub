@@ -148,9 +148,9 @@ class TestKeys : IGame
             if (EditorHost.CmdLine(i) == asciiLine)
                 asciiW += EditorHost.CmdW(i);
         }
-        var cell = asciiW / Utf8.Bytes(ascii);
-        Check(wideW > 0 && cell > 0 && Math.Abs(wideW - Utf8.Cells(wide, Utf8.Bytes(wide)) * cell) < 0.01f,
-            $"'{wide}' is {wideW} px wide in the editor, {Utf8.Cells(wide, Utf8.Bytes(wide))} cells of {cell} px in lider");
+        var cell = asciiW / ascii.ByteCount();
+        Check(wideW > 0 && cell > 0 && Math.Abs(wideW - Cells.Before(wide, wide.ByteCount()) * cell) < 0.01f,
+            $"'{wide}' is {wideW} px wide in the editor, {Cells.Before(wide, wide.ByteCount())} cells of {cell} px in lider");
     }
 
     void Send(EventKind kind, int key, int mods = 0)

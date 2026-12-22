@@ -146,7 +146,7 @@ class NagView
     {
         if (!Visible)
             return;
-        var t = Str.Lower(text);
+        var t = text.ToLowerAscii();
         if (t == "y")
             SelectYes();
         else if (t == "n")

@@ -102,7 +102,7 @@ class TestBuildError : IGame
         var col = Utf8.IndexOf(d.Text(line), from);
         EditorHost.Focus(d.Id);
         d.MoveTo(line, col);
-        for (var i = 0; i < Utf8.Bytes(from); i++)
+        for (var i = 0; i < from.ByteCount(); i++)
         {
             EditorHost.Key(Delete, true);
             EditorHost.Key(Delete, false);

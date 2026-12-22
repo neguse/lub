@@ -77,7 +77,7 @@ static class EditorHost
     // Whether CommandView or NagView was opened from this view
     static bool OwnedOverlay(DocView view)
     {
-        return EditorCore.LastActive == view.Id && (EditorCore.Active == EditorCore.CommandId || EditorCore.Active == EditorCore.NagId);
+        return EditorCore.LastActive == view.Id && AskShown();
     }
 
     // Sends key and character input to this view.
@@ -104,96 +104,126 @@ static class EditorHost
             EditorCore.SetActive(0);
     }
 
-    // Name of the key (the name the keymap looks up; null if none)
-    public static string? NameOf(int scancode, int plain)
-    {
-        // TODO(tcs): $"{x}" writes a value
-        // TODO(tcs): there is no char: a character is a string (s.Chars()), its number an int (s.CodeAt(at))
-        return plain > 32 && plain < 127 ? ((char)plain).ToString().ToLowerAscii() : KeyName(scancode);
-    }
-
-    // A key with an SDL scancode was pressed / released. Goes through the keymap immediately
-    public static void Key(int scancode, bool down)
-    {
-        KeyNamed(scancode, down, 0);
-    }
-
-    // Key name from an SDL scancode
-    static string? KeyName(int scancode)
-    {
-        // TODO(tcs): $"{x}" writes a value
-        // TODO(tcs): there is no char: a character is a string (s.Chars()), its number an int (s.CodeAt(at))
-        if (scancode >= 4 && scancode <= 29)
-            return ((char)('a' + scancode - 4)).ToString();
-        if (scancode >= 30 && scancode <= 38)
-            return $"{scancode - 29}";
-        if (scancode == 39)
-            return "0";
-        if (scancode >= 58 && scancode <= 69)
-            return $"f{scancode - 57}";
-        switch (scancode)
-        {
-            case 40: return "return";
-            case 41: return "escape";
-            case 42: return "backspace";
-            case 43: return "tab";
-            case 44: return "space";
-            case 45: return "-";
-            case 46: return "=";
-            case 47: return "[";
-            case 48: return "]";
-            case 49: return "\\";
-            case 51: return ";";
-            case 52: return "'";
-            case 53: return "`";
-            case 54: return ",";
-            case 55: return ".";
-            case 56: return "/";
-            case 57: return "capslock";
-            case 73: return "insert";
-            case 74: return "home";
-            case 75: return "pageup";
-            case 76: return "delete";
-            case 77: return "end";
-            case 78: return "pagedown";
-            case 79: return "right";
-            case 80: return "left";
-            case 81: return "down";
-            case 82: return "up";
-            case 88: return "keypad enter";
-            case 224: return "left ctrl";
-            case 225: return "left shift";
-            case 226: return "left alt";
-            case 227: return "left gui";
-            case 228: return "right ctrl";
-            case 229: return "right shift";
-            case 230: return "right alt";
-            case 231: return "right gui";
-        }
-        return null;
-    }
-
+    // Name of the key (the name the keymap looks up; null if none).
     // plain is the character the key types without modifiers. Symbol positions differ by layout, so the keymap looks up by this character.
     // It is used only when it is ASCII, so that Ctrl+S and the like work even on non-ASCII layouts
-    public static void KeyNamed(int scancode, bool down, int plain)
+    public static string? NameOf(Key key, int plain) => plain > 32 && plain < 127 ? Texts.CharOf(plain).ToLowerAscii() : KeyName(key);
+
+    static string? KeyName(Key key) => key switch
     {
-        if (NameOf(scancode, plain) is not { } name || !EditorCore.Booted)
+        Key.A => "a",
+        Key.B => "b",
+        Key.C => "c",
+        Key.D => "d",
+        Key.E => "e",
+        Key.F => "f",
+        Key.G => "g",
+        Key.H => "h",
+        Key.I => "i",
+        Key.J => "j",
+        Key.K => "k",
+        Key.L => "l",
+        Key.M => "m",
+        Key.N => "n",
+        Key.O => "o",
+        Key.P => "p",
+        Key.Q => "q",
+        Key.R => "r",
+        Key.S => "s",
+        Key.T => "t",
+        Key.U => "u",
+        Key.V => "v",
+        Key.W => "w",
+        Key.X => "x",
+        Key.Y => "y",
+        Key.Z => "z",
+        Key.Digit1 => "1",
+        Key.Digit2 => "2",
+        Key.Digit3 => "3",
+        Key.Digit4 => "4",
+        Key.Digit5 => "5",
+        Key.Digit6 => "6",
+        Key.Digit7 => "7",
+        Key.Digit8 => "8",
+        Key.Digit9 => "9",
+        Key.Digit0 => "0",
+        Key.F1 => "f1",
+        Key.F2 => "f2",
+        Key.F3 => "f3",
+        Key.F4 => "f4",
+        Key.F5 => "f5",
+        Key.F6 => "f6",
+        Key.F7 => "f7",
+        Key.F8 => "f8",
+        Key.F9 => "f9",
+        Key.F10 => "f10",
+        Key.F11 => "f11",
+        Key.F12 => "f12",
+        Key.Enter => "return",
+        Key.Escape => "escape",
+        Key.Backspace => "backspace",
+        Key.Tab => "tab",
+        Key.Space => "space",
+        Key.Minus => "-",
+        Key.Equals => "=",
+        Key.LeftBracket => "[",
+        Key.RightBracket => "]",
+        Key.Backslash => "\\",
+        Key.Semicolon => ";",
+        Key.Apostrophe => "'",
+        Key.Grave => "`",
+        Key.Comma => ",",
+        Key.Period => ".",
+        Key.Slash => "/",
+        Key.CapsLock => "capslock",
+        Key.Insert => "insert",
+        Key.Home => "home",
+        Key.PageUp => "pageup",
+        Key.Delete => "delete",
+        Key.End => "end",
+        Key.PageDown => "pagedown",
+        Key.Right => "right",
+        Key.Left => "left",
+        Key.Down => "down",
+        Key.Up => "up",
+        Key.KeypadEnter => "keypad enter",
+        Key.LeftCtrl => "left ctrl",
+        Key.LeftShift => "left shift",
+        Key.LeftAlt => "left alt",
+        Key.LeftSuper => "left gui",
+        Key.RightCtrl => "right ctrl",
+        Key.RightShift => "right shift",
+        Key.RightAlt => "right alt",
+        Key.RightSuper => "right gui",
+        _ => null,
+    };
+
+    // Runs a command of the editor by name (false if the editor has none of this name, or it does not apply)
+    public static bool Run(string name) => EditorCommands.Find(name) is { } command && Commands.Run(command);
+
+    // A key was pressed or released, with only the commands of the editor
+    public static void EditorKey(Key key, bool down)
+    {
+        OnKey(key, down, 0, name => Run(name));
+    }
+
+    // A key was pressed or released. Goes through the keymap immediately: run runs the command of a name (Run for those of the editor), and tells whether it applied
+    public static void OnKey(Key key, bool down, int plain, Func<string, bool> run)
+    {
+        if (NameOf(key, plain) is not { } name || !EditorCore.Booted)
             return;
-        if (down)
-        {
-            if (Ime.Key(name))
-            {
-                EditorCore.DidKeymap = true;
-                EditorCore.Redraw = true;
-                return;
-            }
-            EditorCore.KeyPressed(name);
-        }
-        else
+        if (!down)
         {
             Ime.Release(name);
             EditorCore.KeyReleased(name);
         }
+        else if (Ime.Key(name))
+        {
+            EditorCore.DidKeymap = true;
+            EditorCore.Redraw = true;
+        }
+        else
+            EditorCore.KeyPressed(name, run);
     }
 
     // Typed text (UTF-8). Discarded if the immediately preceding key became a command (the text typed by that key). In kana mode, the IME receives it
@@ -423,9 +453,9 @@ static class EditorHost
         return EditorCore.ViewOf(id) is { } view ? view.LineHeight() : 0;
     }
 
-    // Presses the left button at (x, y) px in the view.
+    // Presses the left button at (x, y) px in the view. run runs the command of a name, and tells whether it applied.
     // Pressing again near the same spot in the same view within 0.4 seconds selects a word on the second press and a line on the third
-    public static void Press(int id, float x, float y)
+    public static void Press(int id, float x, float y, Func<string, bool> run)
     {
         if (EditorCore.ViewOf(id) is not { } view)
             return;
@@ -441,8 +471,10 @@ static class EditorHost
         pressY = y;
         pressAt = now;
         view.OnMouseMoved(x, y);
+        EditorCore.PressX = x;
+        EditorCore.PressY = y;
         if (!view.OnMousePressed(x, y, pressClicks))
-            _ = Keymap.OnMousePressed(x, y, pressClicks);
+            _ = Keymap.OnMousePressed(pressClicks, run);
         EditorCore.Redraw = true;
     }
 
@@ -466,7 +498,7 @@ static class EditorHost
     // Left-clicks at (x, y) px in the view (moves the cursor)
     public static void Click(int id, float x, float y)
     {
-        Press(id, x, y);
+        Press(id, x, y, name => Run(name));
         Release(id, x, y);
     }
 
@@ -522,16 +554,14 @@ static class EditorHost
     {
         if (DocOf(id) is not { } doc)
             return 0;
-        var line = doc.GetSelection(false).Line1;
-        return line;
+        return doc.GetSelection(false).Line1;
     }
 
     public static int CursorCol(int id)
     {
         if (DocOf(id) is not { } doc)
             return 0;
-        var col = doc.GetSelection(false).Col1;
-        return col;
+        return doc.GetSelection(false).Col1;
     }
 
     public static string Selection(int id)
@@ -581,13 +611,15 @@ static class EditorHost
 
     public static void SetCursor(int id, int line, int col)
     {
-        if (DocOf(id) is { } docOf) docOf.SetCaret(line, col);
+        if (DocOf(id) is { } doc)
+            doc.SetCaret(line, col);
     }
 
     // Types at the cursor (without going through the keymap)
     public static void Insert(int id, string text)
     {
-        if (DocOf(id) is { } docOf) docOf.TextInput(text);
+        if (DocOf(id) is { } doc)
+            doc.TextInput(text);
     }
 
     public static void Save(int id)
@@ -597,12 +629,10 @@ static class EditorHost
     }
 
     // Whether the editor takes the current key (composing, CommandView, NagView)
-    public static bool Modal()
-    {
-        if (!EditorCore.Booted)
-            return false;
-        return Ime.Composing || EditorCore.Active == EditorCore.CommandId || EditorCore.Active == EditorCore.NagId;
-    }
+    public static bool Modal() => EditorCore.Booted && (Ime.Composing || AskShown());
+
+    // Whether CommandView or NagView asks for something
+    public static bool AskShown() => EditorCore.Active == EditorCore.CommandId || EditorCore.Active == EditorCore.NagId;
 
     // Starts loading the kana-kanji conversion dictionary in the background. false if there is no jamo
     public static bool ImeDict(string path)
@@ -703,7 +733,8 @@ static class EditorHost
         var pathOrNull = docOrNull is { } d ? d.AbsFilename : null;
         if (docOrNull is not { } doc || pathOrNull is not { } path || doc.IsDirty())
             return;
-        if (Disk.Stat(path) is not { } info)
+        var info = Io.Stat(path);
+        if (info.Kind == IoKind.Missing)
             return;
         var stamp = $"{info.Version}:{info.Size}";
         if (stamp == doc.DiskStamp)
@@ -711,7 +742,7 @@ static class EditorHost
         doc.DiskStamp = stamp;
         if (Io.LoadText(path).Text is not { } text)
             return;
-        var lines = Doc.SplitFile(text);
+        var lines = Doc.SplitFile(text).Lines;
         var old = doc.Lines;
         var first = 1;
         while (first <= old.Count && first <= lines.Count && old[first - 1] == lines[first - 1])
@@ -738,7 +769,7 @@ static class EditorHost
         else
         {
             doc.Remove(first, 1, oldCount, doc.LineSize(oldCount));
-            doc.Insert(first, 1, Str.Sub(middle, 1, -2));
+            doc.Insert(first, 1, middle.Slice(0, middle.ByteCount() - 1));
         }
         doc.Clean();
         doc.Saves++;
@@ -753,10 +784,9 @@ static class EditorHost
         var n = 0;
         for (var i = 1; i <= line && i <= doc.Lines.Count; i++)
         {
-            var s = i == line ? Str.Slice(doc.Lines[i - 1], 0, col - 1) : doc.Lines[i - 1];
-            var u = s;
-            for (var j = 0; j < u.ByteCount(); j++)
-                if (!Str.IsSpace(u.ByteAt(j)))
+            var text = doc.Lines[i - 1];
+            for (var at = 0; at < text.ByteCount() && (i < line || at < col - 1); at++)
+                if (!Str.IsSpace(text.ByteAt(at)))
                     n++;
         }
         return n;
@@ -765,24 +795,19 @@ static class EditorHost
     // The position where the number of non-whitespace bytes reaches n
     static (int Line, int Col) InkPosition(Doc doc, int n)
     {
-        int line = 0;
-        for (var i = 1; i <= doc.Lines.Count; i++)
+        for (var line = 1; line <= doc.Lines.Count; line++)
         {
-            var u = doc.Lines[i - 1];
-            for (var c = 1; c <= u.ByteCount(); c++)
+            var text = doc.Lines[line - 1];
+            for (var at = 0; at < text.ByteCount(); at++)
             {
-                var ink = !Str.IsSpace(u.ByteAt(c - 1));
-                if (n <= 0 && ink)
-                {
-                    line = i;
-                    return (line, c);
-                }
-                if (ink)
-                    n--;
+                if (Str.IsSpace(text.ByteAt(at)))
+                    continue;
+                if (n <= 0)
+                    return (line, at + 1);
+                n--;
             }
         }
-        line = doc.Lines.Count;
-        return (line, doc.LineSize(line));
+        return (doc.Lines.Count, doc.LineSize(doc.Lines.Count));
     }
 
     // Puts the text of path into doc as an unsaved edit (undo returns to the current text). false if the text is the same or empty

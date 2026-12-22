@@ -66,7 +66,7 @@ class TestSharp : IGame
             Document.Boot(c.CellW, c.LineH);
             var d = Document.Open(Options.TestFile) ?? throw new Exception("no open");
             doc = d;
-            d.MoveTo(1, Utf8.Bytes(d.Text(1)));
+            d.MoveTo(1, d.Text(1).ByteCount());
             low = PanelView.Make("test_sharp_low", d.Id);
             part = PanelView.Make("test_sharp_partial", d.Id);
             step = 1;

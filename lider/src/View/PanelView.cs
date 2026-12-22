@@ -561,7 +561,7 @@ class PanelView
             batch.Rect(x0 - 6, y, PxW - x0 + 6, lh, ChangedTint);
             Glow(TraceLog.Glow(log.Age(doc.Path, olds[i] + 1)), y, x0, lh);
             text.Draw(batch, body, x0, y, InlineInk, 0, PxW);
-            _ = DrawValues(batch, text, log, log.ValuesAt(doc.Path, olds[i] + 1), x0 + (Utf8.Cells(body, Utf8.Bytes(body)) + 2) * text.CellW, y, lh, PxW);
+            _ = DrawValues(batch, text, log, log.ValuesAt(doc.Path, olds[i] + 1), x0 + (Cells.Before(body, body.ByteCount()) + 2) * text.CellW, y, lh, PxW);
         }
     }
 
@@ -625,7 +625,7 @@ class PanelView
             if (shown.Count == 0)
                 continue;
             var body = doc.Text(line - 1);
-            _ = DrawValues(batch, text, log, shown, x0 + (Utf8.Cells(body, Utf8.Bytes(body)) + 2) * text.CellW, y, lh, PxW);
+            _ = DrawValues(batch, text, log, shown, x0 + (Cells.Before(body, body.ByteCount()) + 2) * text.CellW, y, lh, PxW);
         }
         End();
     }
@@ -707,7 +707,7 @@ class PanelView
             if (x >= maxX)
                 break;
             var s = $"{v.Label} = {v.Text}";
-            var w = Utf8.Cells(s, Utf8.Bytes(s)) * text.CellW;
+            var w = Cells.Before(s, s.ByteCount()) * text.CellW;
             var glow = TraceLog.Glow(log.Frame - v.At);
             var changed = v.ChangedAt < 0 || v.Steady < ChangeGlowFrames ? 0 : Math.Max(0, 1 - (float)(log.Frame - v.ChangedAt) / ChangeGlowFrames);
             b.Rect(x - 4, y + 1, Math.Min(w + 8, maxX - x + 4), lh - 2, new Color(0.08f + 0.3f * changed, 0.1f + 0.25f * changed, 0.14f, (0.55f + 0.35f * changed) * glow));
@@ -773,7 +773,7 @@ class PanelView
             }
             var body = lines[i];
             text.Draw(oldBatch, body, x0, y, kept[i] ? Theme.Muted : ErrorTint, 0, maxX);
-            _ = DrawValues(oldBatch, text, log, log.ValuesAt(doc.Path, i + 1), x0 + (Utf8.Cells(body, Utf8.Bytes(body)) + 2) * text.CellW, y, lh, maxX);
+            _ = DrawValues(oldBatch, text, log, log.ValuesAt(doc.Path, i + 1), x0 + (Cells.Before(body, body.ByteCount()) + 2) * text.CellW, y, lh, maxX);
         }
         // Height of the top edge of a panel line (from 0) (extended at the same spacing beyond the text lines)
         var newTop = EditorHost.LineY(View, 1);
@@ -829,12 +829,12 @@ class PanelView
     {
         valueCellW = text.CellW;
         var body = doc.Text(f.Line - 1);
-        var x = x0 + (Utf8.Cells(body, Utf8.Bytes(body)) + 2) * text.CellW;
+        var x = x0 + (Cells.Before(body, body.ByteCount()) + 2) * text.CellW;
         var y = EditorHost.LineY(View, f.Line);
         if (f.Text != "")
         {
             var s = $"= {f.Text}";
-            var w = Math.Min(PxW - x, Utf8.Cells(s, Utf8.Bytes(s)) * text.CellW);
+            var w = Math.Min(PxW - x, Cells.Before(s, s.ByteCount()) * text.CellW);
             // A changed value gets a strongly glowing background and its text bounces a little
             batch.Rect(x - 4, y + 1, w + 8, lh - 2, new Color(0.08f + 0.8f * f.Glow, 0.1f + 0.5f * f.Glow, 0.14f, 0.55f + 0.45f * f.Glow));
             text.Draw(batch, s, x, y - 4 * f.Glow, f.Glow > 0.5f ? new Color(0.1f, 0.06f, 0.02f) : Theme.Value, 0, PxW);
@@ -844,7 +844,7 @@ class PanelView
         foreach (var m in f.Marks)
         {
             m.X0 = x;
-            m.X1 = x + Utf8.Cells(m.Text, Utf8.Bytes(m.Text)) * text.CellW;
+            m.X1 = x + Cells.Before(m.Text, m.Text.ByteCount()) * text.CellW;
             if (m.Selected)
                 batch.Rect(m.X0 - 3, y + 1, m.X1 - m.X0 + 6, lh - 2, Theme.Selected);
             text.Draw(batch, m.Text, x, y, Theme.Accent, 0, PxW);
@@ -862,9 +862,9 @@ class PanelView
             if (f.Text == "" || f.Path == "" || y < top || y >= top + lh)
                 continue;
             var body = doc.Text(f.Line - 1);
-            var left = EditorHost.TextX(View) + (Utf8.Cells(body, Utf8.Bytes(body)) + 2) * valueCellW;
+            var left = EditorHost.TextX(View) + (Cells.Before(body, body.ByteCount()) + 2) * valueCellW;
             var s = $"= {f.Text}";
-            if (x >= left - 4 && x <= left + Utf8.Cells(s, Utf8.Bytes(s)) * valueCellW + 4)
+            if (x >= left - 4 && x <= left + Cells.Before(s, s.ByteCount()) * valueCellW + 4)
                 return f;
         }
         return null;
@@ -1034,7 +1034,7 @@ class PanelView
             if (!doc.LineChanged(line - 1))
                 continue;
             var s = doc.Text(line - 1);
-            batch.Rect(x0 - 4, EditorHost.LineY(View, line), (Utf8.Cells(s, Utf8.Bytes(s)) + 1) * text.CellW + 8, lh,
+            batch.Rect(x0 - 4, EditorHost.LineY(View, line), (Cells.Before(s, s.ByteCount()) + 1) * text.CellW + 8, lh,
                 new Color(0.16f, 0.2f, 0.28f, 0.92f));
         }
         if (barX1 > barX0)
@@ -1192,7 +1192,7 @@ class PanelView
             if (!doc.LineChanged(line - 1))
                 continue;
             var s = doc.Text(line - 1);
-            batch.Rect(x0 - 4, EditorHost.LineY(View, line), (Utf8.Cells(s, Utf8.Bytes(s)) + 1) * text.CellW + 8, lh,
+            batch.Rect(x0 - 4, EditorHost.LineY(View, line), (Cells.Before(s, s.ByteCount()) + 1) * text.CellW + 8, lh,
                 new Color(0.16f, 0.2f, 0.28f, 0.92f));
         }
         Replay(text, layer, true, bands);

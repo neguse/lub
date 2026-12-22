@@ -23,6 +23,6 @@ static class LoadBar
 
     public static void Right(SpriteBatch b, MonoText text, string s, float right, float y, Color ink)
     {
-        text.Draw(b, s, right - Utf8.Cells(s, Utf8.Bytes(s)) * text.CellW, y, ink);
+        text.Draw(b, s, right - Cells.Before(s, s.ByteCount()) * text.CellW, y, ink);
     }
 }

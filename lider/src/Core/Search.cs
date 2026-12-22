@@ -115,17 +115,17 @@ class Search : IContent
     // The word at col in line (or just left of it)
     public static string WordAt(string line, int col)
     {
-        var start = Math.Min(col, Utf8.Bytes(line));
-        if (start == Utf8.Bytes(line) || !IsWordChar(Utf8.At(line, start)))
+        var start = Math.Min(col, line.ByteCount());
+        if (start == line.ByteCount() || !IsWordChar(line.ByteAt(start)))
             start--;
-        if (start < 0 || !IsWordChar(Utf8.At(line, start)))
+        if (start < 0 || !IsWordChar(line.ByteAt(start)))
             return "";
         var end = start;
-        while (start > 0 && IsWordChar(Utf8.At(line, start - 1)))
+        while (start > 0 && IsWordChar(line.ByteAt(start - 1)))
             start--;
-        while (end + 1 < Utf8.Bytes(line) && IsWordChar(Utf8.At(line, end + 1)))
+        while (end + 1 < line.ByteCount() && IsWordChar(line.ByteAt(end + 1)))
             end++;
-        return Utf8.Sub(line, start, end - start + 1);
+        return line.Slice(start, end - start + 1);
     }
 
     static bool IsWordChar(int c)
@@ -153,15 +153,15 @@ class Search : IContent
     // Declarations of a name (Inner of Outer.Inner also matches). Called every frame, so no string is created per declaration
     public SearchItem? Find(string name)
     {
-        var n = Utf8.Bytes(name);
+        var n = name.ByteCount();
         // Values creates a List of the values, so the dictionary is iterated directly
         foreach (var (key, value) in scanned.Pairs())
             foreach (var item in value.Items)
             {
                 if (item.Text == name)
                     return item;
-                var t = Utf8.Bytes(item.Text);
-                if (t > n && Utf8.At(item.Text, t - n - 1) == '.' && item.Text.EndsWith(name))
+                var t = item.Text.ByteCount();
+                if (t > n && item.Text.ByteAt(t - n - 1) == '.' && item.Text.EndsWith(name))
                     return item;
             }
         return null;
@@ -311,7 +311,7 @@ class Search : IContent
         // Starting with ">" lists only commands
         if (Query.StartsWith(">"))
         {
-            RankCommands(Utf8.From(Query, 1).Trim(), scores);
+            RankCommands(Query.Slice(1).Trim(), scores);
             Selected = Math.Min(Selected, Math.Max(0, Results.Count - 1));
             return;
         }
@@ -335,7 +335,7 @@ class Search : IContent
     {
         var name = Query.Trim();
         if (name.EndsWith(".cs"))
-            name = Utf8.Sub(name, 0, Utf8.Bytes(name) - 3);
+            name = name.Slice(0, name.ByteCount() - 3);
         if (!IsTypeName(name))
             return;
         var path = w.PathOf($"{name}.cs");
@@ -349,7 +349,7 @@ class Search : IContent
     static bool IsTypeName(string name)
     {
         // TODO(tcs): there is no char: compare the number of the character with '0' and '9'
-        if (name == "" || char.IsDigit((char)Utf8.At(name, 0)))
+        if (name == "" || char.IsDigit((char)name.ByteAt(0)))
             return false;
         var u = name;
         for (var i = 0; i < u.ByteCount(); i++)
@@ -411,7 +411,7 @@ class Search : IContent
         if (Query == "")
             return;
         // No need to delete a whole UTF-8 character (only ASCII can be typed)
-        Query = Utf8.Sub(Query, 0, Utf8.Bytes(Query) - 1);
+        Query = Query.Slice(0, Query.ByteCount() - 1);
         Selected = 0;
         Filter(w);
     }
@@ -456,7 +456,7 @@ class Search : IContent
         if (item.Create)
         {
             Cancel(w);
-            w.Create(item.Path, Utf8.Sub(item.Text, 0, Utf8.Bytes(item.Text) - 3));
+            w.Create(item.Path, item.Text.Slice(0, item.Text.ByteCount() - 3));
             return;
         }
         Preview(w, item);

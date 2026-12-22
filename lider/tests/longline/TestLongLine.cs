@@ -59,7 +59,7 @@ class TestLongLine : IGame
         {
             Check(InWindow(w), "the caret at the start of the long line is outside the window");
             left = EditorHost.TextX(view);
-            doc.MoveTo(LongLine, Utf8.Bytes(doc.Text(LongLine)));
+            doc.MoveTo(LongLine, doc.Text(LongLine).ByteCount());
         }
         else if (stage == 1)
         {

@@ -12,7 +12,7 @@ static class TextBuffer
         var parts = text.SplitBy("\n");
         var crlf = parts.Count > 1 && parts[0].EndsWith("\r");
         foreach (var line in parts)
-            lines.Add(crlf && line.EndsWith("\r") ? Utf8.Sub(line, 0, Utf8.Bytes(line) - 1) : line);
+            lines.Add(crlf && line.EndsWith("\r") ? line.Slice(0, line.ByteCount() - 1) : line);
         return lines;
     }
 }

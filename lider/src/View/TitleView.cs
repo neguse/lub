@@ -124,7 +124,7 @@ class TitleView
         for (var i = 0; i < Tabs.Count; i++)
         {
             var label = Tabs[i];
-            var w = (Utf8.Cells(label, Utf8.Bytes(label)) + 2) * text.CellW;
+            var w = (Cells.Before(label, label.ByteCount()) + 2) * text.CellW;
             tabX.Add(x);
             tabW.Add(w);
             Batch.Rect(x, 3, w, side - 6, i == Tab ? Theme.TabCurrent : new Color(0, 0, 0, 0));
@@ -135,7 +135,7 @@ class TitleView
             text.Draw(Batch, Label, x + text.CellW, y, ink, 0, right);
         for (var i = 0; i < Marks.Count; i++)
         {
-            var cells = Utf8.Cells(Marks[i], Utf8.Bytes(Marks[i]));
+            var cells = Cells.Before(Marks[i], Marks[i].ByteCount());
             text.Draw(Batch, Marks[i], PxW - side * (i + 0.5f) - cells * text.CellW * 0.5f, y, ink);
         }
         Batch.Flush();

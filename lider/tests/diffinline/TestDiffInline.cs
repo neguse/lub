@@ -48,13 +48,13 @@ class TestDiffInline : IGame
         {
             _ = Lider.Run("code:diff-side");
             // Delete Hp = 1 (line 8) and change Hp = 2 to Hp = 20
-            doc.MoveTo(6, Utf8.Bytes(doc.Text(6)));
-            for (var i = 0; i < Utf8.Bytes(doc.Text(7)) + 1; i++)
+            doc.MoveTo(6, doc.Text(6).ByteCount());
+            for (var i = 0; i < doc.Text(7).ByteCount() + 1; i++)
             {
                 EditorHost.Key(Keys.Delete, true);
                 EditorHost.Key(Keys.Delete, false);
             }
-            doc.MoveTo(7, Utf8.Bytes(doc.Text(7)) - 1);
+            doc.MoveTo(7, doc.Text(7).ByteCount() - 1);
             doc.Type("0");
             EditorHost.Step();
         }

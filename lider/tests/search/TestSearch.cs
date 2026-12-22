@@ -183,7 +183,7 @@ class TestSearch : IGame
     static void TypeIn(Workspace w, string text)
     {
         foreach (var c in Utf8.ByteList(text))
-            Lider.Search.Type(w, Utf8.Encode(c));
+            Lider.Search.Type(w, Texts.CharOf(c));
     }
 
     void ScanDeclarations()

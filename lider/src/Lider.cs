@@ -271,9 +271,9 @@ class Lider : IGame
     static string GameDir()
     {
         var module = GameApp.Project;
-        for (var i = Utf8.Bytes(module) - 1; i > 0; i--)
-            if (Utf8.At(module, i) == '/')
-                return Utf8.Sub(module, 0, i);
+        for (var i = module.ByteCount() - 1; i > 0; i--)
+            if (module.ByteAt(i) == '/')
+                return module.Slice(0, i);
         return module != "" ? "." : "work";
     }
 
@@ -625,7 +625,7 @@ class Lider : IGame
         else if (e.Key == Keys.Backspace)
             Search.Backspace(w);
         else if (!w.Ctrl && e.Typed != 0)
-            Search.Type(w, Utf8.Encode(e.Typed));
+            Search.Type(w, Texts.CharOf(e.Typed));
         return true;
     }
 
@@ -830,7 +830,7 @@ class Lider : IGame
             tag.Label = screen.Name;
             // Tags of screens that cannot be moved are shown faded
             tag.Focused = screen.Movable;
-            tag.PxW = (int)(text.CellW * (Utf8.Bytes(screen.Name) + 2)) + 8;
+            tag.PxW = (int)(text.CellW * (screen.Name.ByteCount() + 2)) + 8;
             if (screen.Shown)
                 tag.Prepare(text);
         }
@@ -838,7 +838,7 @@ class Lider : IGame
         {
             spaceTag.Label = $"space: {GameTitle(inSpace)} ↓";
             spaceTag.Focused = true;
-            spaceTag.PxW = (int)(text.CellW * (Utf8.Cells(spaceTag.Label, Utf8.Bytes(spaceTag.Label)) + 2)) + 8;
+            spaceTag.PxW = (int)(text.CellW * (Cells.Before(spaceTag.Label, spaceTag.Label.ByteCount()) + 2)) + 8;
             spaceTag.Prepare(text);
         }
     }
@@ -2282,9 +2282,9 @@ class Lider : IGame
         {
             var site = sites[i];
             var colon = TraceLog.LastColon(site);
-            if (colon <= 0 || Utf8.From(site, colon + 1).ToIntOrNull() is not { } line)
+            if (colon <= 0 || site.Slice(colon + 1).ToIntOrNull() is not { } line)
                 continue;
-            if (w.Resolve(Utf8.Sub(site, 0, colon)) is not { } path)
+            if (w.Resolve(site.Slice(0, colon)) is not { } path)
                 continue;
             w.Remember(w.Here());
             w.FocusCode();
@@ -2304,9 +2304,9 @@ class Lider : IGame
         foreach (var site in sites.SplitBy("\n"))
         {
             var colon = TraceLog.LastColon(site);
-            if (colon <= 0 || Utf8.From(site, colon + 1).ToIntOrNull() is not { } line)
+            if (colon <= 0 || site.Slice(colon + 1).ToIntOrNull() is not { } line)
                 continue;
-            if (w.Resolve(Utf8.Sub(site, 0, colon)) is not { } path)
+            if (w.Resolve(site.Slice(0, colon)) is not { } path)
                 continue;
             var method = Search.MethodAt(path, line);
             var place = $"{w.Relative(path)}:{line}";
@@ -3781,7 +3781,7 @@ class Lider : IGame
         var y = EditorHost.CaretY(id, 0) + EditorHost.ScrollY(id);
         var line = EditorHost.CursorLine(id);
         var col = EditorHost.CursorCol(id);
-        var length = Utf8.Bytes(EditorHost.Line(id, line));
+        var length = EditorHost.Line(id, line).ByteCount();
         if (!m.CaretShown)
         {
             m.CaretX.Snap(x);

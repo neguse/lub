@@ -114,17 +114,17 @@ class TraceLog
         var c3 = LastColon(site);
         if (c3 <= 0)
             return null;
-        var rest = Utf8.Sub(site, 0, c3);
+        var rest = site.Slice(0, c3);
         var c2 = LastColon(rest);
-        if (c2 <= 0 || Utf8.From(rest, c2 + 1).ToIntOrNull() is not { } col)
+        if (c2 <= 0 || rest.Slice(c2 + 1).ToIntOrNull() is not { } col)
             return null;
-        var place = Read(Utf8.Sub(rest, 0, c2));
+        var place = Read(rest.Slice(0, c2));
         if (place.File is not { } file)
             return null;
         var v = new TracedValue { };
         v.Line = place.Line;
         v.Col = col;
-        v.Label = Utf8.From(site, c3 + 1);
+        v.Label = site.Slice(c3 + 1);
         var listOrNull = file.Values.GetOrNull(v.Line);
         if (listOrNull == null)
         {
@@ -159,9 +159,9 @@ class TraceLog
     {
         var site = new TraceSite { };
         var colon = LastColon(key);
-        if (colon <= 0 || Utf8.From(key, colon + 1).ToIntOrNull() is not { } line)
+        if (colon <= 0 || key.Slice(colon + 1).ToIntOrNull() is not { } line)
             return site;
-        var name = Utf8.Sub(key, 0, colon);
+        var name = key.Slice(0, colon);
         var fileOrNull = files.GetOrNull(name);
         if (fileOrNull == null)
         {
@@ -180,8 +180,8 @@ class TraceLog
     public static int LastColon(string s)
     {
         var at = -1;
-        for (var i = 0; i < Utf8.Bytes(s); i++)
-            if (Utf8.At(s, i) == ':')
+        for (var i = 0; i < s.ByteCount(); i++)
+            if (s.ByteAt(i) == ':')
                 at = i;
         return at;
     }
@@ -206,7 +206,7 @@ class TraceLog
     {
         if (a == b)
             return true;
-        return Utf8.Bytes(a) > Utf8.Bytes(b) ? a.EndsWith($"/{b}") : b.EndsWith($"/{a}");
+        return a.ByteCount() > b.ByteCount() ? a.EndsWith($"/{b}") : b.EndsWith($"/{a}");
     }
 
     // The entry in paths that is the same file as path: the same path, or if there is none, the one with the longest SamePath match.
@@ -222,7 +222,7 @@ class TraceLog
                 return p;
             if (!SamePath(p, path))
                 continue;
-            var length = Math.Min(Utf8.Bytes(p), Utf8.Bytes(path));
+            var length = Math.Min(p.ByteCount(), path.ByteCount());
             if (length > bestLength)
             {
                 best = p;

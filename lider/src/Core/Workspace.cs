@@ -207,11 +207,11 @@ class Workspace
     // Whether a comes before b in ordinal (byte) order
     static bool Before(string a, string b)
     {
-        var n = Math.Min(Utf8.Bytes(a), Utf8.Bytes(b));
+        var n = Math.Min(a.ByteCount(), b.ByteCount());
         for (var i = 0; i < n; i++)
-            if (Utf8.At(a, i) != Utf8.At(b, i))
-                return Utf8.At(a, i) < Utf8.At(b, i);
-        return Utf8.Bytes(a) < Utf8.Bytes(b);
+            if (a.ByteAt(i) != b.ByteAt(i))
+                return a.ByteAt(i) < b.ByteAt(i);
+        return a.ByteCount() < b.ByteCount();
     }
 
     // Like the dotnet default, does not descend into bin / obj or directories starting with '.'
@@ -356,7 +356,7 @@ class Workspace
         var initChanged = "instance field initializer changed: ";
         foreach (var raw in text.SplitBy("\n"))
             if (raw.StartsWith(initChanged))
-                InitChanged.Add(Utf8.From(raw, Utf8.Bytes(initChanged)).Trim());
+                InitChanged.Add(raw.Slice(initChanged.ByteCount()).Trim());
         ErrorsVersion++;
     }
 
@@ -636,7 +636,7 @@ class Workspace
     // Path from Root
     public string Relative(string path)
     {
-        return path.StartsWith($"{Root}/") ? Utf8.From(path, Utf8.Bytes(Root) + 1) : path;
+        return path.StartsWith($"{Root}/") ? path.Slice(Root.ByteCount() + 1) : path;
     }
 
     // Window holding the tab of doc
@@ -728,7 +728,7 @@ class Workspace
             EditorHost.Blur();
         EditorHost.KeyNamed(key, down, plain);
         if (docOrNull != null && down && !Ctrl && typed != 0)
-            EditorHost.Text(Utf8.Encode(typed));
+            EditorHost.Text(Texts.CharOf(typed));
         if (docOrNull is { } doc) doc.Sync();
         TakeOpened();
         return true;

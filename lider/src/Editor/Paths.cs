@@ -25,13 +25,12 @@ static class Paths
 
     public static bool Exists(string path)
     {
-        return path != "" && Disk.Stat(path) != null;
+        return path != "" && Io.Stat(path).Kind != IoKind.Missing;
     }
 
     public static bool IsDir(string path)
     {
-        var stOrNull = path != "" ? Disk.Stat(path) : null;
-        return stOrNull is { } st && st.IsDir;
+        return path != "" && Io.Stat(path).Kind == IoKind.Directory;
     }
 
     // Removes "." and cancels ".." against the preceding part
@@ -56,7 +55,7 @@ static class Paths
     {
         filename = Normalize(filename);
         if (ProjectDir != "." && filename.StartsWith($"{ProjectDir}/"))
-            filename = Str.From(filename, Str.Len(ProjectDir) + 1);
+            filename = filename.Slice(ProjectDir.ByteCount() + 1);
         return filename;
     }
 
@@ -69,39 +68,28 @@ static class Paths
     // The dir part of path (null if none)
     public static string? Dirname(string path)
     {
-        var u = path;
-        for (var i = u.ByteCount() - 1; i > 0; i--)
-            if (u.ByteAt(i) == '/')
-                return i + 1 < u.ByteCount() ? Str.Slice(path, 0, i) : null;
-        return null;
+        return path.LastIndexOrNull("/") is { } slash && slash > 0 && slash + 1 < path.ByteCount() ? path.Slice(0, slash) : null;
     }
 
     // Deletes the file (false if it cannot)
     public static bool Remove(string path)
     {
-        return Disk.Remove(path);
+        return Io.Remove(path) == null;
     }
 
     // Files and dirs in text's dir that start with text (paths in the project dir; dirs get "/")
     public static List<string> Suggest(string text)
     {
         List<string> res = [];
-        var slash = -1;
-        var u = text;
-        for (var i = 0; i < u.ByteCount(); i++)
-            if (u.ByteAt(i) == '/')
-                slash = i;
-        var path = Str.Slice(text, 0, slash + 1);
+        var path = text.LastIndexOrNull("/") is { } slash ? text.Slice(0, slash + 1) : "";
         var dir = Absolute(path);
         if (!IsDir(dir))
             return res;
-        var lower = Str.Lower(text);
-        foreach (var e in Disk.ListDir(dir))
+        var lower = text.ToLowerAscii();
+        foreach (var e in Io.ListDirectory(dir) ?? [])
         {
-            var file = $"{path}{e.Name}";
-            if (e.IsDir)
-                file = $"{file}/";
-            if (Str.Lower(file).StartsWith(lower))
+            var file = $"{path}{e.Name}{(e.Kind == IoKind.Directory ? "/" : "")}";
+            if (file.ToLowerAscii().StartsWith(lower))
                 res.Add(file);
         }
         return res;
@@ -122,13 +110,13 @@ static class Paths
     {
         if (depth > 16)
             return true;
-        List<DirEntry> dirs = [];
-        foreach (var e in Disk.ListDir(dir))
+        List<string> dirs = [];
+        foreach (var e in Io.ListDirectory(dir) ?? [])
         {
-            if (Ignored(e.Name, e.IsDir))
+            if (Ignored(e.Name, e.Kind == IoKind.Directory))
                 continue;
-            if (e.IsDir)
-                dirs.Add(e);
+            if (e.Kind == IoKind.Directory)
+                dirs.Add(e.Name);
             else
             {
                 files.Add($"{prefix}{e.Name}");
@@ -136,8 +124,8 @@ static class Paths
                     return false;
             }
         }
-        foreach (var e in dirs)
-            if (!Walk($"{dir}/{e.Name}", $"{prefix}{e.Name}/", files, depth + 1))
+        foreach (var name in dirs)
+            if (!Walk($"{dir}/{name}", $"{prefix}{name}/", files, depth + 1))
                 return false;
         return true;
     }
