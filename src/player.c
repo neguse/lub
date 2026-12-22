@@ -133,9 +133,7 @@ static void stopped(Player *p, const char *what) {
   add_text(&text, "%s", stop ? stop->text : "for no reason that is known");
   for (int32_t i = 0; stop && i < stop->caller_count; i++)
     put_caller(&text, &stop->callers[i], 0);
-  lub_host_stopped(lub_api_ctx(p->app), lub_str_c(text_of(&text)));
-  if (control_on())
-    control_fault(what, text_of(&text));
+  lub_host_stopped(lub_api_ctx(p->app), what, lub_str_c(text_of(&text)));
   free(text.text);
 }
 
