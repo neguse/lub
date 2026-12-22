@@ -1,8 +1,10 @@
 using Bind;
 using Common;
+using Emit;
 using Il;
 using Layers;
 using Parse;
+using WriteC;
 
 namespace Cli;
 
@@ -25,6 +27,15 @@ static class Check
         var wrong = Sound.Check(program);
         foreach (var line in wrong) Host.Error($"unsound: {line}");
         return wrong.Count == 0 ? 0 : 3;
+    }
+
+    // tcs c <file>...
+    public static int ShowC(List<string> arguments)
+    {
+        if (Sources.ReadOrNull(arguments) is not { } files) return 2;
+        if (BindOrNull(files) is not { } program) return 1;
+        Console.WriteLine(CWriter.Write(Emitter.Emit(program)));
+        return 0;
     }
 
     // null when the program has mistakes. Then they have been written out.

@@ -60,13 +60,15 @@ static class Entries
         var start = to.AddFunction(new Function($"start({name})", [new Local("", game)], 0, Types.None, [
             Writer.Make(at, new StoreLocal(0, new NewObject([], game))),
             Writer.Make(at, new StoreStatic(held, new NewCase(1, made, maybe))),
-            Writer.Make(at, new Evaluate(init))]));
+            Writer.Make(at, new Evaluate(init)),
+            Writer.End(at)]));
 
         var there = new LoadStatic(held, maybe);
         var frame = new Call(to.MethodOf(closed, "Frame", at), [new LoadCase(there, 1, game), new LoadLocal(0, Types.Float)], Types.None);
         var step = to.AddFunction(new Function($"frame({name})", [new Local("dt", Types.Float)], 1, Types.None, [
             Writer.Make(at, new If(new IsCase(there, 1), [], [Writer.Make(at, new Stop(new StringLiteral("the game has not been started")))])),
-            Writer.Make(at, new Evaluate(frame))]));
+            Writer.Make(at, new Evaluate(frame)),
+            Writer.End(at)]));
         return new Game(name, start, step);
     }
 }
