@@ -15,8 +15,8 @@ static class Space
 
     // Size of panels opened flat. With the default field of view, the panel height is 90% of the display
     public const float FlatScale = 1.5f;
-    // Default field of view in non-XR (degrees)
-    public const float FlatFov = 50;
+    // Default vertical field of view in non-XR (50 degrees)
+    public const float FlatFov = 50 * (Math.PI / 180);
 
     // Point on the surface at angle a, height y, radius r
     public static Vec3 At(this ScreenShape shape, float a, float y, float r)

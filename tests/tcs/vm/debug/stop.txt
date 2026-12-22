@@ -1,0 +1,157 @@
+==== C goes on after a bug in what it has called back, and the first bug is the one that is told
+using Host;
+namespace Cave;
+static class Game
+{
+    static int calls = 0;
+    static List<int> all = [10, 20];
+    static int Item(int at)
+    {
+        calls++;
+        return all[at];
+    }
+    static void Main() => Console.WriteLine($"{Debugger.Sum(n => Item(n), 4)}");
+}
+----
+> main
+the sum is 20
+stopped: index 2 is outside a list of 2
+  at Cave.Game.Item 10:9
+  at Cave.Game.Main#0 12:66
+  at Cave.Game.Main 12:27
+> look Cave.Game.calls
+Cave.Game.calls = 2 (int)
+> main
+the sum is 20
+stopped: index 2 is outside a list of 2
+  at Cave.Game.Item 10:9
+  at Cave.Game.Main#0 12:66
+  at Cave.Game.Main 12:27
+> look Cave.Game.calls
+Cave.Game.calls = 4 (int)
+==== a bug in a call that C makes under a call that C makes
+using Host;
+namespace Cave;
+class Hero { public List<int> Hits = []; }
+static class Game
+{
+    static Hero hero = new Hero { };
+    static int zero = 0;
+    static int Hit(int by)
+    {
+        hero.Hits.Add(by);
+        return by / zero;
+    }
+    static void Main()
+    {
+        var sum = Debugger.Sum(n => Debugger.Call(m => Hit(m + n), 10), 3);
+        Console.WriteLine($"never: {sum}");
+    }
+}
+----
+using Host;
+namespace Cave;
+class Hero { public List<int> Hits = []; public int Hp = 3; }
+static class Game
+{
+    static Hero hero = new Hero { };
+    static int zero = 0;
+    static int Hit(int by)
+    {
+        hero.Hits.Add(by);
+        return by - zero;
+    }
+    static void Main()
+    {
+        var sum = Debugger.Sum(n => Debugger.Call(m => Hit(m + n), 10), 3);
+        Console.WriteLine($"{sum} {hero.Hits.Count} {hero.Hp}");
+    }
+}
+----
+> main
+the sum is 0
+stopped: divided by zero
+  at Cave.Game.Hit 11:9
+  at Cave.Game.Main#1 15:56
+  at Cave.Game.Main#0 15:37
+  at Cave.Game.Main 15:9
+> look Cave.Game.hero.Hits
+Cave.Game.hero.Hits = [1] (TinySystem.List<int>)
+> edit
+> look Cave.Game.hero
+Cave.Game.hero = Hero { Hp = 3, … } (Cave.Hero) id 1
+> main
+the sum is 36
+36 4 3
+done
+==== calls that go down through C without an end
+using Host;
+namespace Cave;
+static class Game
+{
+    static int deepest = 0;
+    static int Down(int n)
+    {
+        deepest = n;
+        return Debugger.Call(m => Down(m), n + 1);
+    }
+    static void Main() => Console.WriteLine($"{Down(1)}");
+}
+----
+> main
+stopped: the calls are nested too deep
+  at Cave.Game.Down 9:9
+  at Cave.Game.Down#0 9:35
+  at Cave.Game.Down 9:9
+  at Cave.Game.Down#0 9:35
+  at Cave.Game.Down 9:9
+  at Cave.Game.Down#0 9:35
+  at Cave.Game.Down 9:9
+  at Cave.Game.Down#0 9:35
+  at Cave.Game.Down 9:9
+  at Cave.Game.Down#0 9:35
+  and 390 more
+> look Cave.Game.deepest
+Cave.Game.deepest = 200 (int)
+> main
+stopped: the calls are nested too deep
+  at Cave.Game.Down 9:9
+  at Cave.Game.Down#0 9:35
+  at Cave.Game.Down 9:9
+  at Cave.Game.Down#0 9:35
+  at Cave.Game.Down 9:9
+  at Cave.Game.Down#0 9:35
+  at Cave.Game.Down 9:9
+  at Cave.Game.Down#0 9:35
+  at Cave.Game.Down 9:9
+  at Cave.Game.Down#0 9:35
+  and 390 more
+==== somebody ends a call that goes on for ever under C
+using Host;
+namespace Cave;
+static class Game
+{
+    static int turns = 0;
+    static int Turn(int n)
+    {
+        if (n == 2) Debugger.Interrupt();
+        while (n == 2) turns = 1;
+        return n;
+    }
+    static void Main() => Console.WriteLine($"{Debugger.Sum(n => Turn(n), 3)}");
+}
+----
+> main
+the sum is 1
+stopped: somebody has ended it
+  at Cave.Game.Turn 9:16
+  at Cave.Game.Main#0 12:66
+  at Cave.Game.Main 12:27
+> look Cave.Game.turns
+Cave.Game.turns = 1 (int)
+> main
+the sum is 1
+stopped: somebody has ended it
+  at Cave.Game.Turn 9:16
+  at Cave.Game.Main#0 12:66
+  at Cave.Game.Main 12:27

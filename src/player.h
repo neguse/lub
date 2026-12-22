@@ -12,6 +12,7 @@
 #include "controller.h"
 #include "tcs-runtime/tcs.h"
 #include "tcs-runtime/tcs_state.h"
+#include "tcs-vm/tcs_vm.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -21,7 +22,7 @@ typedef void (*TakeCaller)(void *context, const TcsCaller *caller,
 // What only the VM can do with a program (tcs_vm.h).
 typedef struct ProgramOps {
   bool (*reload)(TcsHeap *heap, const TcsProgram *now);
-  const char *(*notes)(TcsHeap *heap);
+  const TcsNote *(*notes)(TcsHeap *heap, int32_t *count);
   bool (*load_state)(TcsHeap *heap, const TcsProgram *was, const uint8_t *state,
                      size_t size);
   void (*stack)(TcsHeap *heap, TakeCaller take, void *context);
@@ -100,8 +101,9 @@ typedef struct PlayerStatus {
   // Of the last build. None when it went well
   const BuildError *errors;
   int32_t error_count;
-  // Of the last reload: a line for each value that could not stay as it was
-  const char *notes;
+  // What the last reload could not keep
+  const TcsNote *notes;
+  int32_t note_count;
 } PlayerStatus;
 PlayerStatus player_status(const Player *player);
 

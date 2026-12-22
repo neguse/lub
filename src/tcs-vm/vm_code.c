@@ -2,11 +2,9 @@
 // called for the first time.
 //
 // First each instruction becomes a few steps, which are operations of vm_ops.h
-// with more room for what is said about them. A small function is written into
-// the ones that call it: its frame begins where that of a call would begin, so
-// nothing in it has to be moved. Then values that are only copied from one
-// place to another are read where they came from (forwards), and made where
-// they go to (backwards), and what nobody reads is left out. What remains
+// with more room for what is said about them. Then values that are only copied
+// from one place to another are read where they came from (forwards), and made
+// where they go to (backwards), and what nobody reads is left out. What remains
 // becomes Code.
 //
 // A function is looked at a second time by its instructions alone, to see that
@@ -21,10 +19,6 @@ enum {
   MOST_FRAME = 1 << 24,  // bytes
   MOST_BITS = 1 << 28,   // that the walks over a function may need
   MOST_JOINED = 4096,    // bytes of a frame for which the steps are joined
-  MOST_INLINE = 40,      // steps of a function that is written into others
-  MOST_READ = 160,       // instructions of a function that may become so few
-  MOST_STEPS = 6000,     // of a function that others are written into
-  MOST_DEEP = 6,         // functions written into functions
   MOST_VALUES = 1 << 24, // bytes of the values of its Sites
   FACTS = 24,
   LOOK_BACK = 60
@@ -65,22 +59,6 @@ typedef struct Fact {
   uint64_t value;
 } Fact;
 
-// What is written into others. Without steps it is not: the function is too
-// large, or it is none.
-typedef struct Body {
-  Step *steps;
-  int32_t step_count, label_count;
-  uint32_t extent;
-  int32_t depth; // of functions that were written into it
-  Spot *spots;
-  int32_t spot_count;
-  int32_t *others; // as in Written
-  int32_t inside_count, other_count;
-} Body;
-
-// Stands for the body of a function while that is being made.
-static Body being_made;
-
 // What an instruction does with registers, for the check.
 typedef struct Use {
   int32_t into; // -1 for none
@@ -91,16 +69,12 @@ typedef struct Use {
   bool returns;
 } Use;
 
-// One for each depth of functions that are written into others. Its arrays stay
-// from one function to the next.
+// Its arrays stay from one function to the next.
 typedef struct Writer {
   Reader reader;
   Vm *vm;
   const Program *program;
   const TcsType *types;
-  struct Writer *inner;
-  int32_t level;
-  bool joins; // whether steps may be joined and functions written into this one
   bool is_maker;
 
   Function *function;
@@ -116,12 +90,6 @@ typedef struct Writer {
   int32_t spot;
   Spot *spots;
   int32_t spot_count, spot_space;
-  int32_t *moved; // for each Spot of a function that is written into this one
-                  // what it became, or -1
-  int32_t moved_space;
-  int32_t *inside, *others; // together those of Written
-  int32_t inside_count, inside_space, other_count, other_space;
-  int32_t depth;
   uint32_t extent;
 
   Fact facts[FACTS];
@@ -227,7 +195,21 @@ static bool lay_out(const Writer *w, Function *function, uint32_t *offsets,
   return true;
 }
 
-// The function, when it keeps so many values everywhere.
+static void forget_code_of(Function *function) {
+  if (function->written)
+    for (int32_t i = 0; i < function->written->site_count; i++)
+      free(function->written->sites[i].text.bytes);
+  free(function->written);
+  function->written = NULL;
+  function->code = &function->first;
+  function->need =
+      aligned(function->keep_size ? function->keep_at + function->keep_size
+                                  : function->taken,
+              8);
+}
+
+// The function, when it keeps so many values everywhere. After a reload the one
+// that makes a Func of it can be another one and give it others to keep.
 static Function *laid_out(Writer *w, int32_t number, int32_t keeps) {
   const Program *program = w->program;
   if (number < 0 || number >= program->routine_count ||
@@ -235,16 +217,19 @@ static Function *laid_out(Writer *w, int32_t number, int32_t keeps) {
     bad(&w->reader, "there is no function %d", number);
   Function *function = function_at(w->vm, number);
   const Routine *routine = program->routines[number];
-  if (function->keeps == keeps && function->offsets)
+  bool is_same = function->keeps == keeps;
+  bool is_settled = function->is_settled;
+  function->is_settled = true;
+  if (is_same && function->offsets)
     return function;
-  if ((function->keeps >= 0 && function->keeps != keeps) || keeps < 0 ||
-      keeps > routine->parameter_count)
+  if ((is_settled && !is_same) || keeps < 0 || keeps > routine->parameter_count)
     bad(&w->reader, "%s keeps other values in one place than in another",
         routine->name);
   uint32_t *offsets =
       malloc(((size_t)routine->register_count + 1) * sizeof(uint32_t));
   if (!offsets)
     bad(&w->reader, "out of memory");
+  forget_code_of(function);
   if (!lay_out(w, function, offsets, keeps)) {
     free(offsets);
     bad(&w->reader, "%s needs too much memory for its registers",
@@ -674,121 +659,18 @@ static void is_case(Writer *w, const Instruction *it) {
     simple(w, EQUAL_INT_K_OPERATION, into, from, (uint32_t)it->v[2]);
 }
 
-static int32_t add_spot(Writer *w, const Spot *spot) {
-  if (w->spot_count == 0 ||
-      memcmp(&w->spots[w->spot_count - 1], spot, sizeof *spot)) {
+static int32_t add_spot(Writer *w, int32_t start, int32_t end) {
+  const Spot *last = w->spot_count ? &w->spots[w->spot_count - 1] : NULL;
+  if (!last || last->start != start || last->end != end) {
     w->spots = grown(&w->reader, w->spots, &w->spot_space,
                      (int64_t)w->spot_count + 1, sizeof(Spot));
-    w->spots[w->spot_count++] = *spot;
+    w->spots[w->spot_count++] = (Spot){start, end};
   }
   return w->spot_count - 1;
 }
 
-static bool has_number(const int32_t *numbers, int32_t count, int32_t number) {
-  for (int32_t i = 0; i < count; i++)
-    if (numbers[i] == number)
-      return true;
-  return false;
-}
-
-static void add_inside(Writer *w, int32_t number) {
-  if (has_number(w->inside, w->inside_count, number))
-    return;
-  w->inside = grown(&w->reader, w->inside, &w->inside_space,
-                    (int64_t)w->inside_count + 1, sizeof(int32_t));
-  w->inside[w->inside_count++] = number;
-}
-
-static void add_other(Writer *w, int32_t number) {
-  if (has_number(w->others, w->other_count, number))
-    return;
-  w->others = grown(&w->reader, w->others, &w->other_space,
-                    (int64_t)w->other_count + 1, sizeof(int32_t));
-  w->others[w->other_count++] = number;
-}
-
-// A function that this one calls or makes a Func of.
-static Function *callee(Writer *w, int32_t number, int32_t keeps) {
-  Function *function = laid_out(w, number, keeps);
-  add_other(w, number);
-  return function;
-}
-
-// The Spot of a function that is written into this one, at the statement
-// `outer`.
-static int32_t move_spot(Writer *w, const Body *body, int32_t number,
-                         int32_t outer) {
-  if (w->moved[number] < 0) {
-    Spot spot = body->spots[number];
-    spot.caller =
-        spot.caller < 0 ? outer : move_spot(w, body, spot.caller, outer);
-    w->moved[number] = add_spot(w, &spot);
-  }
-  return w->moved[number];
-}
-
-// Writes the steps of a small function here instead of a call. Its parameters
-// stand where its frame begins already.
-static void write_in(Writer *w, int32_t number, const Body *body,
-                     uint32_t into) {
-  int32_t end = new_labels(w, body->label_count + 1);
-  int32_t labels = end + 1;
-  int32_t outer = w->spot;
-  uint32_t by = w->out;
-  w->moved = grown(&w->reader, w->moved, &w->moved_space, body->spot_count,
-                   sizeof(int32_t));
-  for (int32_t i = 0; i < body->spot_count; i++)
-    w->moved[i] = -1;
-  add_inside(w, number);
-  for (int32_t i = 0; i < body->other_count; i++)
-    if (i < body->inside_count)
-      add_inside(w, body->others[i]);
-    else
-      add_other(w, body->others[i]);
-  if (w->depth <= body->depth)
-    w->depth = body->depth + 1;
-  for (int32_t i = 0; i < body->step_count; i++) {
-    const Step *from = &body->steps[i];
-    w->spot = move_spot(w, body, from->spot, outer);
-    if (from->op == RETURN_NONE_OPERATION || from->op == RETURN_N_OPERATION) {
-      if (from->op == RETURN_N_OPERATION)
-        copy(w, into, from->a + by, from->size);
-      if (i + 1 < body->step_count)
-        jump(w, JUMP_OPERATION, 0, 0, end);
-      continue;
-    }
-    Step *it = step(w, (Operation)from->op);
-    int32_t here = it->spot;
-    *it = *from;
-    it->spot = here;
-    const char *form = operations[from->op].form;
-    if (form[0] == 'W' || form[0] == 'R')
-      it->a += by;
-    if (form[0] && (form[2] == 'W' || form[2] == 'R'))
-      it->b += by;
-    if (form[0] && form[2] && (form[4] == 'W' || form[4] == 'R'))
-      it->c += by;
-    if (operations[from->op].traits & CALL)
-      it->b += by;
-    if (it->to >= 0)
-      it->to += labels;
-    it->about += by;
-  }
-  w->spot = outer;
-  label(w, end);
-}
-
-static const Body *body_of(Writer *w, Function *function);
-
 // The function has been laid out, and its arguments stand where they belong.
 static void call_function(Writer *w, Function *function, uint32_t into) {
-  const Body *body = body_of(w, function);
-  if (body && body->depth < MOST_DEEP &&
-      w->step_count + body->step_count < MOST_STEPS &&
-      w->out + body->extent < MOST_JOINED) {
-    write_in(w, function->number, body, into);
-    return;
-  }
   Step *it = simple(w, CALL_FUNCTION_OPERATION, into, w->out, 0);
   it->wide = (uint64_t)(uintptr_t)function;
   it->size = function->result_size;
@@ -819,7 +701,7 @@ static uint32_t pass(Writer *w, const Signature *signature,
 }
 
 static void call(Writer *w, const Instruction *it) {
-  Function *function = callee(w, it->v[1], 0);
+  Function *function = laid_out(w, it->v[1], 0);
   const Routine *routine = w->program->routines[it->v[1]];
   if (it->count != routine->parameter_count)
     bad(&w->reader, "%s calls %s with %d arguments", w->routine->name,
@@ -867,8 +749,7 @@ static void call_external(Writer *w, const Instruction *it) {
 static void new_func(Writer *w, const Instruction *it, uint32_t *storage) {
   const TcsType *type = of_kind(w, it->v[0], TCS_FUNC, "a Func");
   int32_t keeps = it->count;
-  Function *function = callee(w, it->v[1], keeps);
-  function->is_lambda = true;
+  Function *function = laid_out(w, it->v[1], keeps);
   const Routine *routine = w->program->routines[it->v[1]];
   const Signature *signature = &shape_of(w, type)->methods[0];
   bool is_right =
@@ -1226,7 +1107,7 @@ static void write_instruction(Writer *w, const Instruction *it,
     break;
   case NEW_OBJECT_OP: {
     const TcsType *type = of_kind(w, v[0], TCS_CLASS, "an object");
-    Function *maker = callee(w, shape_of(w, type)->maker, 0);
+    Function *maker = laid_out(w, shape_of(w, type)->maker, 0);
     use->into = v[0];
     use->makes = true;
     uint32_t into = place(w, v[0]);
@@ -2686,8 +2567,7 @@ static void begin_function(Writer *w, Function *function) {
   w->function = function;
   w->routine = routine;
   w->reader.end = routine->batch->end;
-  w->step_count = w->label_count = w->spot_count = w->depth = 0;
-  w->inside_count = w->other_count = 0;
+  w->step_count = w->label_count = w->spot_count = 0;
   w->read_count = w->target_count = 0;
   w->text_count = w->mark_count = w->site_count = 0;
   w->values_size = w->self = 0;
@@ -2732,10 +2612,8 @@ static void write_steps(Writer *w, Function *function) {
   for (int32_t i = 0; i < count; i++) {
     const Instruction *it = &w->instructions[i];
     int32_t before = i ? w->spot : -1;
-    Spot spot = {.function = function->number, .caller = -1};
-    spot.start = read_int(&places);
-    spot.end = read_int(&places);
-    w->spot = add_spot(w, &spot);
+    int32_t start = read_int(&places);
+    w->spot = add_spot(w, start, read_int(&places));
     w->use = &w->uses[i];
     *w->use = (Use){.into = -1, .read = w->read_count, .object = -1};
     label(w, i);
@@ -2749,7 +2627,7 @@ static void write_steps(Writer *w, Function *function) {
   if (count == 0 || w->edges[count * 2 - 2] == -1)
     bad(&w->reader, "%s goes on behind its last instruction", routine->name);
   check_uses(w);
-  if (w->joins) {
+  if (!w->is_watched) {
     forwards(w);
     squeeze(w);
     backwards(w);
@@ -2779,15 +2657,12 @@ static void put_numbers(int32_t *to, const int32_t *from, int32_t count) {
 static Written *place_written(const Writer *w, Parts *parts, char **values) {
   Written at = {.code_count = w->code_count,
                 .spot_count = w->spot_count,
-                .inside_count = w->inside_count,
-                .other_count = w->inside_count + w->other_count,
                 .mark_count = w->mark_count,
                 .site_count = w->site_count};
   Written *written = part(parts, 1, sizeof(Written));
   at.code = part(parts, (int64_t)w->code_count + 1, sizeof(Code));
   at.spot_of = part(parts, w->code_count, sizeof(int32_t));
   at.spots = part(parts, w->spot_count, sizeof(Spot));
-  at.others = part(parts, at.other_count, sizeof(int32_t));
   at.marks = part(parts, w->mark_count, sizeof(Mark));
   at.sites = part(parts, w->site_count, sizeof(Site));
   *values = part(parts, w->values_size, 1);
@@ -2810,7 +2685,6 @@ static void fill_watched(const Writer *w, Written *to, char *values) {
     to->marks[i] = (Mark){.spot = w->marks[i], .function = number};
   for (int32_t i = 0; i < w->site_count; i++) {
     to->sites[i] = w->sites[i];
-    to->sites[i].function = number;
     to->sites[i].name = to->text + w->site_names[i];
     to->sites[i].value = values;
     values += aligned(w->sites[i].type->size, 8);
@@ -2837,8 +2711,6 @@ static void write_code(Writer *w) {
   memcpy(written->code, w->code, (size_t)w->code_count * sizeof(Code));
   put_numbers(written->spot_of, w->spot_of, w->code_count);
   memcpy(written->spots, w->spots, (size_t)w->spot_count * sizeof(Spot));
-  put_numbers(written->others, w->inside, w->inside_count);
-  put_numbers(written->others + w->inside_count, w->others, w->other_count);
   if (w->is_watched)
     fill_watched(w, written, values);
   Function *function = w->function;
@@ -2852,63 +2724,12 @@ static void write_code(Writer *w) {
     vm_set_breaks(w->vm, written);
 }
 
-static Body *place_body(const Writer *w, Parts *parts, bool has_steps) {
-  Body at = {.step_count = has_steps ? w->step_count : 0,
-             .extent = w->extent,
-             .depth = w->depth,
-             .spot_count = has_steps ? w->spot_count : 0,
-             .inside_count = w->inside_count,
-             .other_count = w->inside_count + w->other_count};
-  Body *body = part(parts, 1, sizeof(Body));
-  at.spots = part(parts, at.spot_count, sizeof(Spot));
-  at.others = part(parts, at.other_count, sizeof(int32_t));
-  if (has_steps)
-    at.steps = part(parts, at.step_count, sizeof(Step));
-  if (body)
-    *body = at;
-  return body;
-}
-
-// NULL without memory.
-static Body *keep_body(Writer *w, bool is_good) {
-  int32_t count = 0;
-  for (int32_t i = 0; i < w->step_count; i++)
-    count +=
-        w->steps[i].op != BEGIN_OPERATION && w->steps[i].op != LABEL_OPERATION;
-  bool has_steps = is_good && count <= MOST_INLINE;
-  Parts parts = {0};
-  place_body(w, &parts, has_steps);
-  parts.memory = calloc(1, parts.size);
-  parts.size = 0;
-  if (!parts.memory)
-    return NULL;
-  Body *body = place_body(w, &parts, has_steps);
-  put_numbers(body->others, w->inside, w->inside_count);
-  put_numbers(body->others + w->inside_count, w->others, w->other_count);
-  if (!has_steps)
-    return body;
-  memcpy(body->spots, w->spots, (size_t)w->spot_count * sizeof(Spot));
-  memcpy(body->steps, w->steps, (size_t)w->step_count * sizeof(Step));
-  // Only the labels that are still there, numbered anew.
-  for (int32_t i = 0; i < w->step_count; i++)
-    if (w->steps[i].op == LABEL_OPERATION)
-      w->labels[w->steps[i].to].live = body->label_count++;
-  for (int32_t i = 0; i < w->step_count; i++)
-    if (w->steps[i].to >= 0)
-      body->steps[i].to = w->labels[w->steps[i].to].live;
-  return body;
-}
-
 // ---- Writers
 
-// The one that writes what goes into the function of `outer`, or the first one.
-static Writer *writer_in(Vm *vm, Writer *outer) {
-  Writer **at = outer ? &outer->inner : &vm->writer;
-  if (!*at)
-    *at = calloc(1, sizeof(Writer));
-  if (*at)
-    (*at)->level = outer ? outer->level + 1 : 0;
-  return *at;
+static Writer *writer_of(Vm *vm) {
+  if (!vm->writer)
+    vm->writer = calloc(1, sizeof(Writer));
+  return vm->writer;
 }
 
 static void begin_writer(Writer *w, Vm *vm, jmp_buf *back, char *why) {
@@ -2916,36 +2737,6 @@ static void begin_writer(Writer *w, Vm *vm, jmp_buf *back, char *why) {
   w->vm = vm;
   w->program = vm->program;
   w->types = vm->program->base.types;
-  w->is_watched = false;
-  w->joins = true;
-}
-
-static bool try_body(Writer *w, Vm *vm, Function *function) {
-  jmp_buf back;
-  char why[WHY];
-  begin_writer(w, vm, &back, why);
-  if (setjmp(back) != 0)
-    return false;
-  write_steps(w, function);
-  find_extent(w);
-  return true;
-}
-
-static const Body *body_of(Writer *w, Function *function) {
-  if (!w->joins)
-    return NULL;
-  if (!function->body) {
-    const Routine *routine = w->program->routines[function->number];
-    if (w->level == MOST_DEEP || routine->instruction_count > MOST_READ ||
-        vm_is_watched(w->vm, function->number))
-      return NULL;
-    Writer *inner = writer_in(w->vm, w);
-    if (!inner)
-      return NULL;
-    function->body = &being_made;
-    function->body = keep_body(inner, try_body(inner, w->vm, function));
-  }
-  return function->body && function->body->steps ? function->body : NULL;
 }
 
 static bool say_no_memory(char *why) {
@@ -2954,13 +2745,12 @@ static bool say_no_memory(char *why) {
 }
 
 bool vm_write(Vm *vm, Function *function, char *why) {
-  Writer *w = writer_in(vm, NULL);
+  Writer *w = writer_of(vm);
   if (!w)
     return say_no_memory(why);
   jmp_buf back;
   begin_writer(w, vm, &back, why);
   w->is_watched = vm_is_watched(vm, function->number);
-  w->joins = !w->is_watched;
   if (setjmp(back) != 0)
     return false;
   write_steps(w, function);
@@ -2971,10 +2761,12 @@ bool vm_write(Vm *vm, Function *function, char *why) {
 Function *vm_callable(Vm *vm, int32_t number, char *why) {
   if (number >= 0 && number < vm->function_count) {
     Function *function = function_at(vm, number);
-    if (function->keeps == 0 && function->offsets)
+    if (function->keeps == 0 && function->offsets) {
+      function->is_settled = true;
       return function;
+    }
   }
-  Writer *w = writer_in(vm, NULL);
+  Writer *w = writer_of(vm);
   if (!w) {
     say_no_memory(why);
     return NULL;
@@ -2986,54 +2778,31 @@ Function *vm_callable(Vm *vm, int32_t number, char *why) {
   return laid_out(w, number, 0);
 }
 
-static void free_writers(Writer *w) {
-  while (w) {
-    void *all[] = {
-        w->instructions, w->lists.all, w->steps,  w->labels,  w->spots,
-        w->moved,        w->inside,    w->others, w->carried, w->live,
-        w->uses,         w->reads,     w->edges,  w->targets, w->made,
-        w->blocks,       w->bits,      w->code,   w->spot_of, w->is_again,
-        w->names,        w->text,      w->marks,  w->sites,   w->site_names};
-    for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
-      free(all[i]);
-    Writer *inner = w->inner;
-    free(w);
-    w = inner;
-  }
+static void free_writer(Writer *w) {
+  if (!w)
+    return;
+  void *all[] = {w->instructions, w->lists.all, w->steps,  w->labels, w->spots,
+                 w->carried,      w->live,      w->uses,   w->reads,  w->edges,
+                 w->targets,      w->made,      w->blocks, w->bits,   w->code,
+                 w->spot_of,      w->is_again,  w->names,  w->text,   w->marks,
+                 w->sites,        w->site_names};
+  for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
+    free(all[i]);
+  free(w);
 }
 
 // ---- All functions
 
-static void forget_code_of(Function *function) {
-  if (function->written)
-    for (int32_t i = 0; i < function->written->site_count; i++)
-      free(function->written->sites[i].text.bytes);
-  free(function->written);
-  free(function->body);
-  function->written = NULL;
-  function->body = NULL;
-  function->code = &function->first;
-  function->need =
-      aligned(function->keep_size ? function->keep_at + function->keep_size
-                                  : function->taken,
-              8);
-}
-
-static void forget_registers_of(Function *function) {
-  free(function->offsets);
-  function->offsets = NULL;
-}
-
 static void forget_function(Function *function) {
   forget_code_of(function);
-  forget_registers_of(function);
-  function->keeps = -1;
-  function->is_lambda = false;
+  free(function->offsets);
+  function->offsets = NULL;
 }
 
 void vm_forget_code(Vm *vm) {
   for (int32_t i = 0; i < vm->function_count; i++)
     forget_code_of(function_at(vm, i));
+  vm_forget_costs(vm);
 }
 
 static bool more_functions(Vm *vm, int32_t count) {
@@ -3141,17 +2910,6 @@ static bool has_other_places(const Program *was, const Program *now,
                 (size_t)externals * sizeof(was->externals[0])) != 0;
 }
 
-enum { OTHER_CODE = 1, OTHER_FORM = 2 };
-
-static bool counts_on_changed(const Vm *vm, const int32_t *others,
-                              int32_t inside, int32_t count) {
-  for (int32_t i = 0; i < count; i++)
-    if (function_at(vm, others[i])->change >=
-        (i < inside ? OTHER_CODE : OTHER_FORM))
-      return true;
-  return false;
-}
-
 // What is watched keeps the last values, and they need the types that there are
 // now.
 static void name_types_again(const Vm *vm, const Program *was,
@@ -3165,41 +2923,19 @@ static void name_types_again(const Vm *vm, const Program *was,
   }
 }
 
+// A function that stays has registers of the types that those have which it
+// calls. So whatever becomes of them, it calls them in the same way.
 static void forget_changed(Vm *vm, const Program *was, const Program *now,
                            const bool *is_other) {
-  bool is_changed = false, all_same = was->types == now->types;
+  bool all_same = was->types == now->types;
   for (int32_t i = 0; i < was->routine_count; i++) {
     const Routine *one = was->routines[i];
-    const Routine *other = i < now->routine_count ? now->routines[i] : NULL;
     Function *function = function_at(vm, i);
-    if (one == other &&
-        (all_same || !names_other(one, one->register_count, is_other)))
-      continue;
-    // A Func can keep other values with the same parameters.
-    bool stays = other && has_same_form(one, other) && !function->is_lambda &&
-                 !names_other(one, one->parameter_count, is_other);
-    function->change = stays ? OTHER_CODE : OTHER_FORM;
-    is_changed = true;
-    if (stays) {
-      forget_code_of(function);
-      forget_registers_of(function);
-    } else {
+    function->is_settled = false;
+    if (i >= now->routine_count || one != now->routines[i] ||
+        (!all_same && names_other(one, one->register_count, is_other)))
       forget_function(function);
-    }
   }
-  for (int32_t i = 0; is_changed && i < was->routine_count; i++) {
-    Function *function = function_at(vm, i);
-    const Written *written = function->written;
-    const Body *body = function->body;
-    if ((written &&
-         counts_on_changed(vm, written->others, written->inside_count,
-                           written->other_count)) ||
-        (body && counts_on_changed(vm, body->others, body->inside_count,
-                                   body->other_count)))
-      forget_code_of(function);
-  }
-  for (int32_t i = 0; is_changed && i < was->routine_count; i++)
-    function_at(vm, i)->change = 0;
   if (!all_same)
     name_types_again(vm, was, now);
 }
@@ -3267,7 +3003,7 @@ void vm_end_code(Vm *vm) {
   free(vm->methods);
   free(vm->no_methods);
   free(vm->makes_constants);
-  free_writers(vm->writer);
+  free_writer(vm->writer);
   free(vm->texts);
   arena_free(&vm->text_arena);
 }

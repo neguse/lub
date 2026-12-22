@@ -6,7 +6,7 @@
 //   - Pressing on the search board does not reach the window below
 //   - Return with no candidates goes back to the state before opening, the same as Escape
 //   - Declarations are not reloaded while typing, but after typing ends
-//   - GoTo jumps to the declaration of the name, and Ctrl+- goes back. A missing name does not move
+//   - GoTo jumps to the declaration of the name, not to a member that is called the same, and Ctrl+- goes back. A missing name does not move
 //   - F12 jumps if the word at the cursor has one declaration, and if there is none, opens search with that word entered. Ctrl+- goes back to the place before the jump
 using Lub;
 using LiderCore;
@@ -144,6 +144,9 @@ class TestSearch : IGame
         Test.Check(lider.FocusFile().Path().EndsWith("Beacon.cs") && lider.FocusFile().Line() == 3, "GoTo did not jump to the declaration");
         s.GoTo(w, "Nothing");
         Test.Check(lider.FocusFile().Path().EndsWith("Beacon.cs") && lider.FocusFile().Line() == 3, "GoTo moved for a missing name");
+        w.Back();
+        s.GoTo(w, "Siren");
+        Test.Check(lider.FocusFile().Path().EndsWith("Target.cs") && lider.FocusFile().Line() == 11, "GoTo jumped to the field that is called like the type");
         w.Back();
         Test.Check(lider.FocusFile() == before && before.Line() == 0, "going back after GoTo did not return");
         // Pressing on the search board only closes it, and the cursor of the window below does not move

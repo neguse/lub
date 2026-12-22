@@ -1,6 +1,9 @@
 #pragma once
 // What the command line of the player starts (src/launch.c), a function for
 // each kind: a plain run, `lub check`, `lub edit`, `lub export`.
+//
+// Not launch.h: macOS has a header of that name, which the headers of its
+// frameworks include, and src is on the include path.
 #include "run.h"
 
 typedef struct LubPlayer LubPlayer;

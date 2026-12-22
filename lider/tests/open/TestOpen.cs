@@ -1,4 +1,4 @@
-// Turns docs opened by editor commands (Ctrl+N, Ctrl+O) into tabs of lider's window. Keys are fed through Workspace.Key.
+// Turns docs opened by editor commands (Ctrl+N, Ctrl+O) into tabs of lider's window. Keys are fed through Workspace.Type.
 //   - Ctrl+N adds and shows a tab for a doc without a name, and typed characters go into that doc. Saving under a name with Ctrl+S sets the path of the tab's Document to that file
 //   - Typing a path after Ctrl+O and pressing Return adds a tab for that file. For a file that already has a tab, it shows that tab without adding one
 using Lub;

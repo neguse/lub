@@ -38,6 +38,16 @@ EM_JS(bool, read_input, (int hand, float *values, unsigned char *buttons), {
   HEAPU8.set([input.primary, input.secondary, input.menu, input.stickClick], buttons);
   return true;
 })
+EM_JS(bool, read_hand_pose, (int hand, bool grip, float *position, float *orientation), {
+  var state = Module.lubXR, input = state && state.inputs && state.inputs[hand];
+  if (!state || !state.focused || !input || !input.active) return false;
+  var pose = grip ? input.gripPose : input.aimPose;
+  if (!pose) return false;
+  var at = pose.position, rotation = pose.orientation;
+  HEAPF32.set([at.x, at.y, at.z], position >> 2);
+  HEAPF32.set([rotation.x, rotation.y, rotation.z, rotation.w], orientation >> 2);
+  return true;
+})
 // clang-format on
 
 bool lubwebxr_view(int eye, float near_plane, float far_plane, LubXrView *out) {
@@ -63,6 +73,10 @@ bool lubwebxr_input(int hand, LubXrInput *out) {
   out->secondary = buttons[1];
   out->menu = buttons[2];
   out->stick_click = buttons[3];
+  out->has_aim_pose = read_hand_pose(hand, false, &out->aim_pose.position.x,
+                                     &out->aim_pose.orientation.x);
+  out->has_grip_pose = read_hand_pose(hand, true, &out->grip_pose.position.x,
+                                      &out->grip_pose.orientation.x);
   return true;
 }
 

@@ -1,4 +1,4 @@
-// Types Japanese with jamo (kana-kanji conversion) in lider's window. Keys are fed through Workspace.Key.
+// Types Japanese with jamo (kana-kanji conversion) in lider's window. Keys are fed through Workspace.Type.
 //   - Ctrl+Space switches to kana mode, and typing romaji shows the kana being converted inline at the cursor in the text
 //   - Converting with Space shows the candidate list on the layer in front of the window (commands with line number -1)
 //   - Confirming with Return puts the kanji into the text

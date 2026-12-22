@@ -54,25 +54,10 @@ static void restart(void *opened) {
   player_restart(((Opened *)opened)->player);
 }
 
-static LubStr text_for(App *owner, const char *text, size_t size) {
+static LubStr text_for(App *owner, const char *text) {
+  size_t size = strlen(text);
   return (LubStr){(const char *)lub_api_frame_copy(owner, text, size),
                   (int32_t)size};
-}
-
-// The lines of a text.
-static const LubStr *lines_for(App *owner, const char *text, int32_t *count) {
-  int32_t most = 1;
-  for (const char *c = text; *c; c++)
-    most += *c == '\n';
-  LubStr *lines =
-      (LubStr *)lub_api_frame_memory(owner, (size_t)most * sizeof(LubStr));
-  *count = 0;
-  while (*text) {
-    size_t size = strcspn(text, "\n");
-    lines[(*count)++] = text_for(owner, text, size);
-    text += size + (text[size] == '\n');
-  }
-  return lines;
 }
 
 static void status(void *opened, App *owner, LubAppStatus *out) {
@@ -84,13 +69,21 @@ static void status(void *opened, App *owner, LubAppStatus *out) {
       owner, (size_t)(now.error_count + 1) * sizeof(LubBuildError));
   for (int32_t i = 0; i < now.error_count; i++) {
     const BuildError *e = &now.errors[i];
-    errors[i] =
-        (LubBuildError){text_for(owner, e->path, strlen(e->path)), e->line,
-                        e->column, text_for(owner, e->text, strlen(e->text))};
+    errors[i] = (LubBuildError){text_for(owner, e->path), e->line, e->column,
+                                text_for(owner, e->text)};
   }
   out->build_errors = errors;
   out->build_errors_count = now.error_count;
-  out->reload_notes = lines_for(owner, now.notes, &out->reload_notes_count);
+  LubReloadNote *notes = (LubReloadNote *)lub_api_frame_memory(
+      owner, (size_t)(now.note_count + 1) * sizeof(LubReloadNote));
+  for (int32_t i = 0; i < now.note_count; i++) {
+    const TcsNote *n = &now.notes[i];
+    notes[i] =
+        (LubReloadNote){text_for(owner, n->path), n->more,
+                        text_for(owner, n->declared), text_for(owner, n->text)};
+  }
+  out->reload_notes = notes;
+  out->reload_notes_count = now.note_count;
 }
 
 // A state and the program that it was saved under, which says what the bytes

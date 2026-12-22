@@ -48,7 +48,7 @@ class Binder
 //   DeclarationChecks    what several declarations say only together
 //   Bodies               every body, read alone, with its T's in their places
 //   Growth, TypeChecks   whether what stands for the T's is good for them
-//   Gatherer             what the program needs of all that, with a number for everything
+//   Gatherer             what the program needs of all that, with a number for everything (Entries, Walk, Changes)
 //
 // A new Binder goes the same way, with nothing in its tables.
 class Steps

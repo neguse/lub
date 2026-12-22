@@ -985,6 +985,14 @@ static const Routine *read_routine(Maker *m) {
   return routine;
 }
 
+// Whether both are called in the same way.
+static bool has_same_form(const Routine *a, const Routine *b) {
+  return a->parameter_count == b->parameter_count && a->result == b->result &&
+         (a->parameter_count == 0 ||
+          memcmp(a->types, b->types,
+                 (size_t)a->parameter_count * sizeof(int32_t)) == 0);
+}
+
 static void read_routines(Maker *m) {
   Program *program = m->program;
   int32_t before = m->was ? m->was->routine_count : 0;

@@ -292,12 +292,19 @@ typedef struct LubBuildError {
   LubStr text;
 } LubBuildError;
 
+typedef struct LubReloadNote {
+  LubStr path;
+  int32_t more;
+  LubStr declared;
+  LubStr text;
+} LubReloadNote;
+
 typedef struct LubAppStatus {
   bool running;
   int32_t reloads;
   int32_t restarts;
   const LubBuildError *build_errors; int32_t build_errors_count;
-  const LubStr *reload_notes; int32_t reload_notes_count;
+  const LubReloadNote *reload_notes; int32_t reload_notes_count;
 } LubAppStatus;
 
 typedef enum LubXrEye {

@@ -12,7 +12,7 @@ namespace Live;
 // One program while it is being edited, and the VM that runs it.
 class Session
 {
-    Binder binder = new Binder { };
+    public Binder Binder = new Binder { }; // only the measurement looks into it
     // Each file by its number, which is the one in the place of an Error. One that is gone is an empty file.
     public List<Parsed> Files = [];
     Dictionary<string, int> numbers = [];
@@ -41,7 +41,7 @@ class Session
         foreach (var path in gone) ReadOne(new SourceFile(path, "", false));
     }
 
-    public Bound Bind() => binder.Bind(Files);
+    public Bound Bind() => Binder.Bind(Files);
 
     public Patch Take(Program program)
     {
