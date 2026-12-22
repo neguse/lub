@@ -167,7 +167,7 @@ static class Users
 enum Kind { Bat, Slime }
 static class Kinds
 {
-    static int A(Kind kind) => (int)kind; //! an enum has no numbers
+    static int A(Kind kind) => (int)kind; //! the enum Kind has no numbers
     static Kind C(Kind kind) => kind + 1; //! +
     static void D(Kind kind) { kind++; } //! number
     static int E(Kind kind) => kind; //! Kind

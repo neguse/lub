@@ -275,7 +275,7 @@ class DeclarationReader
         To.Methods.Add(MethodOf(type, signature, kind, access, body, members, reader));
         members.Methods.Add(number);
         var name = signature.Name;
-        if (members.ByName.GetOrNull(name.Text) is { } there && there is MethodMember same && AreForNumbers(same.Methods[0], number)) AddByWidth(same.Methods, number);
+        if (members.ByName.GetOrNull(name.Text) is { } there && there is MethodMember same && AreForNumbers(same.Methods[0], number) && !HasSame(same.Methods, number)) AddByWidth(same.Methods, number);
         else AddMember(type, members, name, new MethodMember([number]));
         if (kind == MethodKind.Extension) AddExtension(type, number);
         return number;
@@ -316,6 +316,19 @@ class DeclarationReader
     }
 
     // ---- Several methods of one name: only in the library, where only the kinds of numbers differ
+
+    bool HasSame(List<MethodNumber> methods, MethodNumber number)
+    {
+        var parameters = To.Methods[number.Number].Parameters.Select(parameter => parameter.Type);
+        return methods.Any(other => AreSame(To.Methods[other.Number].Parameters.Select(parameter => parameter.Type), parameters));
+    }
+
+    static bool AreSame(List<TypeId> ones, List<TypeId> others)
+    {
+        for (var i = 0; i < ones.Count; i++)
+            if (ones[i] != others[i]) return false;
+        return true;
+    }
 
     bool AreForNumbers(MethodNumber one, MethodNumber other)
     {

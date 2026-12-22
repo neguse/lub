@@ -142,6 +142,8 @@ static class Conversions
             return inside == to ? literal : new NewCase(1, literal, to);
         }
         if (CanChange(body.Contents, typed.Type, to)) return Change(body, at, typed.Code, typed.Type, to);
+        if (typed.Constant != null && inside == Types.Byte && typed.Type == Types.Int) return Wrong(body, at, "this number does not fit into a byte");
+        if (typed.Constant != null && inside == Types.Float && typed.Type == Types.Double) return Wrong(body, at, "a double does not become a float by itself; write f behind the number");
         return Wrong(body, at, WhyNot(body, typed.Type, to));
     }
 

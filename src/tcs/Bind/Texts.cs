@@ -47,7 +47,7 @@ static class Texts
     static Expression ReadFormatted(BodyReader body, Place at, Hole hole, Typed value)
     {
         var digits = new IntLiteral(hole.Digits);
-        if (Numbers.KindOf(value.Type) is not { } kind) return Wrong(body, at, $"only numbers have a format, not {body.A(value.Type)}");
+        if (Numbers.KindOf(value.Type) is not { } kind) return Wrong(body, at, body.Table().InMaybe(value.Type) is { } inside ? Lookup.WhyMaybe(body, inside) : $"only numbers have a format, not {body.A(value.Type)}");
         if (hole.Format == Format.Fixed)
             return Numbers.IsWhole(kind)
                 ? Wrong(body, at, $"F is for float and double; {body.A(value.Type)} has no digits behind a point")

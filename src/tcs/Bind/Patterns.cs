@@ -72,8 +72,12 @@ static class Patterns
         return null;
     }
 
-    static string? HiddenBy(BodyReader body, TypeSyntax syntax) =>
-        syntax.Form is NamedType named && named.Arguments.Count == 0 && Lookup.IsMemberOrLocal(body, named.Name) ? named.Name : null;
+    static string? HiddenBy(BodyReader body, TypeSyntax syntax) => WordOf(syntax) is { } word && Lookup.IsMemberOrLocal(body, word) ? word : null;
+
+    static string? WordOf(TypeSyntax syntax) => syntax.Form is NamedType named && named.Arguments.Count == 0 ? named.Name : null;
+
+    static bool IsType(BodyReader body, string word) =>
+        Known.IsKnown(word) || TypeReader.PlainNamed(word) != null || Lookup.IsVariable(body, word) || NameTable.Find(body.Declarations.Names, body.Where().File, word) is not NoType;
 
     // A word alone may be a const. Which type an object has, nobody can ask.
     static Fit? ReadWithoutCases(BodyReader body, Place at, CasePattern pattern, TypeId on)
@@ -82,7 +86,7 @@ static class Patterns
         List<Fit> fits = [];
         foreach (var syntax in pattern.Cases)
         {
-            if (pattern.Gets != null || HiddenBy(body, syntax) is not { } name) return Wrong(body, at, WhyNoCases(body, on));
+            if (pattern.Gets != null || HiddenBy(body, syntax) is not { } name) return Wrong(body, at, WordOf(syntax) is { } word && !IsType(body, word) ? $"there is no {word} here" : WhyNoCases(body, on));
             if (ReadConstant(body, new ExpressionSyntax(syntax.At, new NameSyntax(name, [])), on) is not { } fit) return null;
             fits.Add(fit);
         }
@@ -98,7 +102,7 @@ static class Patterns
         if (operand.Form is NullOperand)
             return body.Table().InMaybe(on) == null ? Wrong(body, value.At, $"{body.A(on)} is never null") : new OneFit(Fits.Case(0), []);
         var inside = body.Table().InMaybe(on) ?? on;
-        if (!IsSwitchable(body.Contents, inside)) return Wrong(body, value.At, $"{body.A(on)} has no values that could stand here");
+        if (!IsSwitchable(body.Contents, inside)) return Wrong(body, value.At, $"{body.A(on)} is asked for its cases, not for a value");
         if (Constants.Of(body, operand, inside) is not { } constant) return null;
         var fit = new OneFit(Fits.Known(constant), []);
         return on == inside ? fit : new OneFit(Fits.Case(1), [fit]);
@@ -114,9 +118,9 @@ static class Patterns
         AddWays(ways, pattern.Left);
         AddWays(ways, pattern.Right);
         List<Fit> fits = [];
-        foreach (var way in ways)
+        foreach (var fit in ways.Select(way => Read(body, way, on)))
         {
-            var fit = Read(body, way, on);
+            var way = ways[fits.Count];
             if (fit is not { } known) return null;
             if (known is AnyFit) return Wrong(body, way.At, "this takes everything, so nothing stands beside it");
             if (Switches.LocalsOf(known).Count > 0) return Wrong(body, way.At, "no name in an or: only one of the sides would give it a value");
@@ -137,16 +141,16 @@ static class Patterns
 
     static Fit? ReadTuple(BodyReader body, Place at, TuplePattern pattern, TypeId on)
     {
-        if (on == TypeTable.Unknown) return null;
-        if (body.Table().Of(on) is not Tuple tuple) return Wrong(body, at, $"{body.A(on)} is no tuple");
-        if (tuple.Types.Count != pattern.Elements.Count) return Wrong(body, at, $"{pattern.Elements.Count} patterns for {tuple.Types.Count} values");
+        var types = body.Table().Of(on) is Tuple tuple ? tuple.Types : [];
+        var count = pattern.Elements.Count;
+        // All are read, so that their names are there also when something is wrong.
         List<Fit> fits = [];
-        for (var i = 0; i < tuple.Types.Count; i++)
-        {
-            if (Read(body, pattern.Elements[i], tuple.Types[i]) is not { } fit) return null;
-            fits.Add(fit);
-        }
-        return new OneFit(Fits.Case(0), fits);
+        for (var i = 0; i < count; i++)
+            if (Read(body, pattern.Elements[i], types.Count == count ? types[i] : TypeTable.Unknown) is { } fit) fits.Add(fit);
+        if (on == TypeTable.Unknown) return null;
+        if (types.Count == 0) return Wrong(body, at, $"{body.A(on)} is no tuple");
+        if (types.Count != count) return Wrong(body, at, $"{count} patterns for {types.Count} values");
+        return fits.Count == count ? new OneFit(Fits.Case(0), fits) : null;
     }
 
     // Why a switch can not look at this type; null when it can.
