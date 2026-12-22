@@ -131,8 +131,8 @@ enum BinaryOperator
 // ---- Patterns. `is` asks only which case a union holds, or whether there is something; a switch asks for values as well.
 
 union Question(CasePattern, SomePattern);
-record struct CasePattern(List<TypeSyntax> Cases, Name? Gets); // Hit h, Hit _, Hit or Died (without a name); in a switch a bare word may turn out to be a const
-record struct SomePattern(Name Gets); // { } x, { } _
+record struct CasePattern(List<TypeSyntax> Cases, Name? Gets); // Hit h, Hit or Died (without a name); in a switch a bare word may turn out to be a const
+record struct SomePattern(Name Gets); // { } x
 
 record struct PatternSyntax(Place At, PatternForm Form);
 union PatternForm(Question, ConstantPattern, OrPattern, AnyPattern, TuplePattern);
