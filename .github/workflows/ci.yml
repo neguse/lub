@@ -28,44 +28,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  probe:
-    runs-on: macos-latest
-    timeout-minutes: 5
-    steps:
-      - name: A crash in the crash handler
-        run: |
-          cat > crash.c <<'EOF'
-          // crash.c: what a process does that crashes in its own crash handler.
-          //   crash old   the handler set with signal(), the signal held back while it runs
-          //   crash new   SA_RESETHAND | SA_NODEFER
-          #include <signal.h>
-          #include <stdio.h>
-          #include <string.h>
-          static void crashed(int number) {
-            fprintf(stderr, "crashed (signal %d)\n", number);
-            *(volatile int *)16 = 1;
-            raise(number);
-          }
-          static void crashed_old(int number) {
-            signal(number, SIG_DFL);
-            crashed(number);
-          }
-          int main(int argc, char **argv) {
-            if (argc > 1 && strcmp(argv[1], "new") == 0)
-              sigaction(SIGSEGV, &(struct sigaction){.sa_handler = crashed, .sa_flags = (int)SA_RESETHAND | SA_NODEFER}, NULL);
-            else
-              signal(SIGSEGV, crashed_old);
-            *(volatile int *)8 = 1;
-            return 0;
-          }
-          EOF
-          cc -O1 -o crash crash.c
-          for how in old new; do
-            ./crash $how & p=$!
-            sleep 5
-            if kill -0 $p 2>/dev/null; then echo "$how: still there after 5 seconds"; kill -9 $p; else r=0; wait $p || r=$?; echo "$how: ended with $r"; fi
-          done
-
   lint:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
