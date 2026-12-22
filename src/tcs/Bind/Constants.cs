@@ -24,7 +24,7 @@ static class Constants
     static bool IsLibrary(Declarations declarations, TypeNumber type) => declarations.Names.Types[type.Number].IsLibrary;
 
     static Site SiteOf(Declarations declarations, TypeNumber type) =>
-        new Site(declarations.Names.Types[type.Number].Pieces[0].File, IsLibrary(declarations, type), type, declarations.Members[type.Number].Variables);
+        new Site(declarations.Names.Types[type.Number].Sources[0].File, IsLibrary(declarations, type), type, declarations.Members[type.Number].Variables);
 
     // null when it has none; that is said where it is declared.
     public static Constant? Read(Declarations declarations, ConstNumber number)

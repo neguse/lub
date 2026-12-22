@@ -22,6 +22,7 @@ static class Assignments
             // An item of something wrong has said so. The value may still have something to say.
             return [];
         }
+        _ = body.Note(Operands.Of(syntax.Target.At, TypeOf(known), Writer.Broken));
         if (known is LocalTarget local) body.Set = Flow.With(body.Set, local.Local);
         if (syntax.Operator is not { } by) return [Store(body, at, known, Conversions.To(body, right, TypeOf(known)))];
         if (IsStep(syntax.Value) && Numbers.KindOf(TypeOf(known)) == null && TypeOf(known) != TypeTable.Unknown)

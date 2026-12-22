@@ -7,7 +7,8 @@ namespace TcsTests;
 // tcs-tests <root of the repository> [part of a name]
 //
 //   accept/*.cs   tcs and the C# compiler take the file, and both read the same tree
-//   refuse/*.cs   cases, each behind a line `//---- title`. A line that ends in `//! text` gives one error with that text in it, no other line gives any
+//   refuse/*.cs   cases, each behind a line `//---- title`. A line that ends in `//! text` gives one error with that text in it, one that ends in
+//                 `//! one //! two` gives two, and a line that is nothing but `//! text` speaks of the next line. No other line gives any
 //   run/*.cs      programs that print; nothing runs them yet
 //   the repo      all TinyC# in it: tcs reads the tree that the C# compiler reads
 //   edits         accept/parse-*.cs with one token taken out, doubled or moved: never a crash, few errors for one mistake, and what tcs still
@@ -80,6 +81,25 @@ static class Program
     // The text as another editor would save it: with a mark in front and two characters at the end of each line.
     static SourceText Windows(SourceText file) => file with { Text = "\uFEFF" + file.Text.ReplaceLineEndings("\r\n") };
 
+    // The same tokens without comments, on as few lines as can be, and with `between` deciding what stands between two of them.
+    static SourceText Joined(SourceText file, Func<char, char, string> between)
+    {
+        var bytes = Encoding.UTF8.GetBytes(file.Text);
+        var text = new StringBuilder();
+        Span? before = null;
+        foreach (var token in Tcs.TokensOf(file.Text))
+        {
+            // The pieces of a $"..." stand as close as they stood.
+            if (before is { } last && token.Start > last.End) text.Append(between((char)bytes[last.End - 1], (char)bytes[token.Start]));
+            text.Append(Encoding.UTF8.GetString(bytes[token.Start..token.End]));
+            before = token;
+        }
+        return file with { Text = text.ToString() };
+    }
+
+    static string Close(char left, char right) => IsSign(left) == IsSign(right) ? " " : "";
+    static bool IsSign(char c) => !char.IsLetterOrDigit(c) && c is not ('_' or '"' or '\'' or '$');
+
     static void Same(string name, SourceText file)
     {
         var parsed = Tcs.Read(file.Text, file.IsLibrary);
@@ -94,6 +114,8 @@ static class Program
         {
             Same(name, file);
             Same($"{name} with CR LF", Windows(file));
+            Same($"{name} on one line", Joined(file, (_, _) => " "));
+            Same($"{name} without spaces", Joined(file, Close));
         }
         if (csharp.Compile(CSharp.Read(file.Text, file.Path), file.IsLibrary).ToArray() is { Length: > 0 } errors) Fail(name, $"the C# compiler refuses it\n  {string.Join("\n  ", errors)}");
     }
@@ -107,10 +129,10 @@ static class Program
         else
         {
             var wrong = one.Expected
-                .Where(expected => mistakes.Count(mistake => mistake.Line == expected.Line && mistake.Text.Contains(expected.Text)) != 1)
+                .Where(expected => mistakes.Count(mistake => mistake.Line == expected.Line && mistake.Text.Contains(expected.Text)) < one.Expected.Count(other => other == expected))
                 .Select(expected => $"line {expected.Line} does not say: {expected.Text}")
                 .ToList();
-            if (wrong.Count > 0 || mistakes.Count != one.Expected.Count) Fail(name, $"{string.Join("\n  ", wrong)}\n  tcs says\n  {Show(mistakes)}");
+            if (wrong.Count > 0 || !mistakes.Select(mistake => mistake.Line).Order().SequenceEqual(one.Expected.Select(expected => expected.Line).Order())) Fail(name, $"{string.Join("\n  ", wrong)}\n  tcs says\n  {Show(mistakes)}");
         }
     }
 
@@ -176,9 +198,8 @@ record Case(string Title, string Text, bool IsLibrary, IReadOnlyList<Mistake> Ex
         {
             var end = i + 1 < starts.Length ? starts[i + 1] : lines.Length;
             var own = lines[..end].Select((line, number) => number < starts[i] ? "" : line).ToArray();
-            var expected = own.Index()
-                .Where(line => line.Item.Contains(Mark))
-                .Select(line => new Mistake(line.Index + 1, line.Item[(line.Item.IndexOf(Mark) + Mark.Length)..].Trim()));
+            var expected = own.Index().SelectMany(line =>
+                line.Item.Split(Mark).Skip(1).Select(text => new Mistake(line.Index + (line.Item.TrimStart().StartsWith(Mark) ? 2 : 1), text.Trim())));
             yield return new Case(lines[starts[i]][Begin.Length..].Trim(), string.Join('\n', own), file.IsLibrary, expected.ToArray());
         }
     }

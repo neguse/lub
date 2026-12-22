@@ -10,6 +10,7 @@ partial class Grid<T>
     List<T> cells = [];
 
     /// 全部のマスが `fill` の盤を作る。
+    [Initial]
     public static Grid<T> Make(int width, int height, T fill) =>
         width >= 0 && height >= 0
             ? new Grid<T> { width = width, height = height, cells = Lists.Repeat(fill, width * height) }

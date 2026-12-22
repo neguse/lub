@@ -9,7 +9,9 @@ namespace Bind;
 // from left to right.
 static class Expressions
 {
-    public static Operand Read(BodyReader body, ExpressionSyntax syntax)
+    public static Operand Read(BodyReader body, ExpressionSyntax syntax) => body.Note(ReadForm(body, syntax));
+
+    static Operand ReadForm(BodyReader body, ExpressionSyntax syntax)
     {
         var at = syntax.At;
         switch (syntax.Form)
@@ -103,6 +105,7 @@ static class Expressions
     public static Condition ReadTest(BodyReader body, ExpressionSyntax syntax)
     {
         var condition = ReadBoth(body, syntax);
+        _ = body.Note(condition.Value);
         body.Set = condition.WhenTrue;
         return condition;
     }
@@ -210,6 +213,8 @@ static class Expressions
                 if (right.Form is Failed) return Operands.Fail(at);
                 if (!Conversions.Can(body, right, inside) && Conversions.Can(body, right, value.Type))
                     return Operands.Of(at, value.Type, Writer.After(first, new Conditional(new IsCase(held, 1), held, Conversions.To(body, right, value.Type))));
+                if (!Conversions.Can(body, right, inside) && right.Form is Typed typed && Conversions.CanChange(body.Contents, inside, typed.Type))
+                    return Operands.Of(at, typed.Type, Writer.After(first, new Conditional(new IsCase(held, 1), Conversions.Change(body, at, content, inside, typed.Type), typed.Code)));
                 return Operands.Of(at, inside, Writer.After(first, new Conditional(new IsCase(held, 1), content, Conversions.To(body, right, inside))));
         }
         throw new Exception("neither a value nor a throw");

@@ -19,6 +19,8 @@ class Declarations
     public required TypeNumber? GameInterface;
     // What was wrong in the consts. They are read when another one needs them, so the errors gather here.
     public required List<Error> ConstErrors;
+    // Whether the pieces keep what each expression turned out to be. The program does not need it.
+    public bool KeepsReadings = false;
 }
 
 record struct MethodNumber(int Number);

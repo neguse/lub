@@ -7,8 +7,9 @@ namespace Parse;
 enum HolderKind { Class, StaticClass, Value, Union }
 record struct Holder(HolderKind Kind, string Name, bool IsPartial);
 
-// The words in front of a declaration, and what else stands there.
-record struct Front(Access Access, bool IsStatic, bool IsConst, bool IsRequired, bool IsReadonly, bool IsPartial, List<AttributeSyntax> Attributes, string Doc);
+// The words in front of a declaration, and what else stands there. IsWhole: none of the words was wrong.
+record struct Front(
+    Access Access, bool IsStatic, bool IsConst, bool IsRequired, bool IsReadonly, bool IsPartial, bool IsWhole, List<AttributeSyntax> Attributes, string Doc);
 
 record struct Members(List<FieldDeclaration> Fields, List<MethodDeclaration> Methods);
 
@@ -83,7 +84,7 @@ static class DeclarationParser
     // 'public'? 'static'? and so on, in one order. In a library file also attributes, `internal` and `partial`.
     static Front ReadFront(Tokens tokens, bool isMember)
     {
-        var front = new Front(Access.Private, false, false, false, false, false, [], tokens.Doc());
+        var front = new Front(Access.Private, false, false, false, false, false, true, [], tokens.Doc());
         front = front with { Attributes = ReadAttributes(tokens) };
         var before = 0;
         while (Rank(tokens) is { } rank)
@@ -91,7 +92,11 @@ static class DeclarationParser
             var token = tokens.Next();
             if (rank > 0 && rank <= before) tokens.Refuse(tokens.Of(token), "the words in front stand in the order public static readonly, public static partial");
             if (rank > 0) before = rank;
-            if (WrongWord(token, tokens.IsLibrary, isMember) is { } wrong) tokens.Refuse(tokens.Of(token), wrong);
+            if (WrongWord(token, tokens.IsLibrary, isMember) is { } wrong)
+            {
+                tokens.Refuse(tokens.Of(token), wrong);
+                front = front with { IsWhole = false };
+            }
             else front = With(front, token.Kind);
         }
         return front;
@@ -180,7 +185,9 @@ static class DeclarationParser
                 tokens.Refuse(tokens.Of(token), "there is no ; behind a type");
                 break;
             default:
-                tokens.Fail("in a file stand types; fields, methods and statements stand in a type");
+                tokens.Fail(token.Kind == TokenKind.Foreign ? Words.Advice(token.Text)
+                    : token.Text == "file" ? "there is no file; every type is seen everywhere"
+                    : "in a file stand types; fields, methods and statements stand in a type");
                 break;
         }
     }
@@ -377,7 +384,8 @@ static class DeclarationParser
             RefuseProperty(tokens, name);
             return null;
         }
-        var front = new Front(Access.Private, false, false, false, false, false, attributes, doc);
+        if (tokens.Is(TokenKind.Equal) || tokens.Is(TokenKind.Semicolon)) tokens.Fail("an interface holds only methods");
+        var front = new Front(Access.Private, false, false, false, false, false, true, attributes, doc);
         var signature = ReadMethodHead(tokens, front, result, name, false);
         if (tokens.Is(TokenKind.OpenBrace) || tokens.Is(TokenKind.Arrow))
         {
@@ -423,6 +431,7 @@ static class DeclarationParser
             return;
         }
         if (tokens.Is(TokenKind.Semicolon)) tokens.Fail("there is no ; behind a method");
+        if (tokens.Is(TokenKind.Foreign)) tokens.Fail(Words.Advice(token.Text));
         if (tokens.Is(TokenKind.Tilde)) tokens.Fail("there are no destructors; what has an end is ended by a call");
         if (tokens.Is(TokenKind.Name) && tokens.Ahead(1) == TokenKind.OpenParen)
         {
@@ -537,7 +546,7 @@ static class DeclarationParser
         if (front.IsPartial && front.Access == Access.Private) tokens.Refuse(name.At, "a partial method is public or internal");
         if (tokens.Take(TokenKind.Semicolon))
         {
-            if (!front.IsPartial) tokens.Refuse(name.At, "a method has a body: { } or =>");
+            if (!front.IsPartial && front.IsWhole) tokens.Refuse(name.At, "a method has a body: { } or =>");
             return new NoBody();
         }
         if (front.IsPartial && (tokens.Is(TokenKind.OpenBrace) || tokens.Is(TokenKind.Arrow))) tokens.Refuse(name.At, "a partial method has its body in C; here it ends with ;");

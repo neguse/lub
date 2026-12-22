@@ -1,148 +1,213 @@
-using System.Collections.Generic;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using Common;
+using Syntax;
 
 namespace LubGen;
 
-// API reference data (web/gen/lub-api-docs.json).
-// web/scripts/gen-api-docs.mjs reads it, converts the doc markdown to HTML, and combines it with the guides into web/public/api-docs.json.
-// The shape is ApiDocs in web/docs/main.ts (excluding guides).
-//
-// - module = a namespace of the stub (Lub / Gfx / Input / ...).
-//   The main type is the namespace itself,
-//   and the auxiliary types are the enums of the namespace and the records / handles reachable from the functions of that namespace
-//   (namespaces earlier in declaration order take them first). Types not reachable from any namespace go into the root
-//   Lub.
-// - signature is in C# form.
-// - The kind of a type is class, and struct for struct records.
-public static class Docs
+// web/gen/lub-api-docs.json: every declaration with its text, which web/scripts/gen-api-docs.mjs makes into the pages of the site.
+// A static class is a page. A type belongs to the first page whose functions reach it, the rest to the page of the game itself.
+sealed class Docs
 {
-    private const string RootModule = ApiModelLoader.RootNamespace;
+    sealed record Entry(string Kind, string Path, string Name, string Module, string File, string Doc, List<Member> Members, bool? IsEnum);
+    sealed record Member(string Name, string Kind, string Signature, string Doc);
+    sealed record Module(string Name, string File, List<Entry> Types);
 
-    private static JValue Member(string name, string kind, string signature, string doc) =>
-        JValue.Obj().Set("name", JValue.Str(name)).Set("kind", JValue.Str(kind)).Set("signature", JValue.Str(signature)).Set("doc", JValue.Str(doc));
+    readonly Api api;
+    readonly byte[][] texts; // a Place counts bytes
+    readonly Dictionary<string, (Declaration Declaration, int File)> declared = [];
 
-    private static JValue DocType(string kind, string path, string name, string module, string file, string doc,
-        JValue members, bool isEnum)
+    Docs(Api api, byte[][] texts)
     {
-        var o = JValue.Obj();
-        o.Set("kind", JValue.Str(kind)).Set("path", JValue.Str(path)).Set("name", JValue.Str(name)).Set("module", JValue.Str(module))
-            .Set("file", JValue.Str(file)).Set("doc", JValue.Str(doc)).Set("members", members);
-        if (isEnum) o.Set("isEnum", JValue.Bool(true));
-        return o;
+        this.api = api;
+        this.texts = texts;
+        for (var i = 0; i < api.Files.Count; i++)
+            foreach (var type in api.Files[i].Syntax.Types) declared[Head(type).Name.Text] = (type, i);
     }
 
-    public static string Generate(ApiModel model, string stubPath)
+    public static string Write(Api api, byte[][] texts) => new Docs(api, texts).Write();
+
+    string Write()
     {
-        var owner = AssignTypes(model);
-        var modules = JValue.Arr();
-        foreach (var ns in model.Namespaces)
+        var pages = declared.Values.Where(one => one.Declaration is ClassDeclaration { IsStatic: true }).ToList();
+        var modules = new List<Module>();
+        var taken = new HashSet<string>();
+        foreach (var (page, file) in pages)
         {
-            string parent = ns.HostRoot == "lub" ? RootModule : ApiModelLoader.LubxNamespace;
-            string path = ns.Name == RootModule ? RootModule : parent + "." + ns.Name;
-            string file = stubPath + "#L" + ns.Line;
-            var types = JValue.Arr();
-            types.Add(DocType("class", path, ns.Name, path, file, ns.Doc, NamespaceMembers(ns), false));
-            foreach (var e in ns.Enums)
-                types.Add(DocType("enum", path + "." + e.Name, e.Name, path, stubPath + "#L" + e.Line, e.Doc, EnumMembers(e), true));
-            foreach (var t in model.Types)
-            {
-                if (owner[t.Name] != ns.Name) continue;
-                types.Add(DocType(t.Kind == "struct" ? "struct" : "class", t.Name, t.Name, path, stubPath + "#L" + t.Line, t.Doc, TypeMembers(t), false));
-            }
-            modules.Add(JValue.Obj().Set("module", JValue.Str(path)).Set("package", JValue.Str("lub")).Set("name", JValue.Str(ns.Name))
-                .Set("file", JValue.Str(file)).Set("types", types));
+            var name = Head(page).Name.Text;
+            var module = $"{api.Files[file].Syntax.Namespace?.Text}.{name}";
+            taken.Add(name);
+            modules.Add(new Module(name, Where(page, file), [Of(page, file, module)]));
         }
-        var packages = JValue.Arr().Add(JValue.Obj().Set("name", JValue.Str("lub")).Set("modules", modules));
-        var root = JValue.Obj().Set("source", JValue.Str(stubPath)).Set("packages", packages);
-        return Json.Write(root, true) + "\n";
-    }
-
-    private static bool Traced(LubTypeKind k) =>
-        k == LubTypeKind.Record || k == LubTypeKind.Struct || k == LubTypeKind.Handle || k == LubTypeKind.View || k == LubTypeKind.Keyed;
-
-    // Which namespace module a type goes into.
-    // The first namespace reached by following function arguments / return values / fields from the namespaces in declaration order.
-    private static Dictionary<string, string> AssignTypes(ApiModel model)
-    {
-        var owner = new Dictionary<string, string>();
-        foreach (var ns in model.Namespaces)
+        var all = new List<(string Name, string Module)>();
+        foreach (var (page, i) in pages.Select((page, i) => (page, i)))
         {
-            var queue = new Queue<TypeRef>();
-            foreach (var f in ns.Functions)
+            var module = modules[i].Types[0].Module;
+            var waiting = new Queue<string>(Reached(page.Declaration));
+            while (waiting.TryDequeue(out var name))
             {
-                queue.Enqueue(f.Return);
-                foreach (var p in f.Params) queue.Enqueue(p.Type);
+                if (!declared.TryGetValue(name, out var found) || !taken.Add(name)) continue;
+                modules[i].Types.Add(Of(found.Declaration, found.File, module));
+                foreach (var next in Reached(found.Declaration)) waiting.Enqueue(next);
             }
-            foreach (var f in ns.StaticFields) queue.Enqueue(f.Type);
-            while (queue.Count > 0)
+        }
+        var rest = declared.Where(one => !taken.Contains(one.Key)).Select(one => Of(one.Value.Declaration, one.Value.File, "Lub")).ToList();
+        modules.Insert(0, new Module("Lub", rest[0].File, rest));
+        foreach (var module in modules)
+        {
+            // In the order in which they are declared, behind the page itself
+            var order = declared.Keys.Select((name, i) => (name, i)).ToDictionary(one => one.name, one => one.i);
+            var first = module.Name == "Lub" ? 0 : 1;
+            module.Types.Sort(first, module.Types.Count - first, Comparer<Entry>.Create((a, b) => order[a.Name].CompareTo(order[b.Name])));
+        }
+        var json = new
+        {
+            source = api.Files[0].Path,
+            packages = new[]
             {
-                var r = queue.Dequeue();
-                if (r.Elem != null) queue.Enqueue(r.Elem);
-                if (r.FuncParams != null)
+                new
                 {
-                    foreach (var p in r.FuncParams) queue.Enqueue(p);
-                }
-                if (r.FuncReturn != null) queue.Enqueue(r.FuncReturn);
-                if (!Traced(r.Kind)) continue;
-                var t = model.FindType(r.Name);
-                if (t == null || owner.ContainsKey(t.Name)) continue;
-                owner[t.Name] = ns.Name;
-                foreach (var f in t.Fields) queue.Enqueue(f.Type);
-                foreach (var m in t.Methods)
+                    name = "lub",
+                    modules = modules.Select(module => new { module = module.Types[0].Module, package = "lub", name = module.Name, file = module.File, types = module.Types }),
+                },
+            },
+        };
+        return JsonSerializer.Serialize(json, new JsonSerializerOptions
+        {
+            WriteIndented = true, IndentSize = 2, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, PropertyNamingPolicy = JsonNamingPolicy.CamelCase, NewLine = "\n",
+            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+        }) + "\n";
+    }
+
+    static Heading Head(Declaration declaration) => declaration switch
+    {
+        ClassDeclaration x => x.Heading,
+        ValueDeclaration x => x.Heading,
+        UnionDeclaration x => x.Heading,
+        EnumDeclaration x => x.Heading,
+        InterfaceDeclaration x => x.Heading,
+    };
+
+    string Where(Declaration declaration, int file) => $"{api.Files[file].Path}#L{Api.Line(api.Files[file].Lines, Head(declaration).Name.At)}";
+
+    // What stands in the source from one place to another, on one line.
+    string Written(Place from, Place to) => string.Join(' ', System.Text.Encoding.UTF8.GetString(texts[from.File][from.Start..to.End]).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).Replace("( ", "(");
+
+    Entry Of(Declaration declaration, int file, string module)
+    {
+        var head = Head(declaration);
+        var members = new List<Member>();
+        var kind = "class";
+        switch (declaration)
+        {
+            case EnumDeclaration x:
+                kind = "enum";
+                var number = 0;
+                foreach (var one in x.Members)
                 {
-                    queue.Enqueue(m.Return);
-                    foreach (var p in m.Params) queue.Enqueue(p.Type);
+                    if (one.Number is { } written && int.TryParse(Written(written.At, written.At), out var given)) number = given;
+                    members.Add(new Member(one.Name.Text, "ctor", $"{one.Name.Text} = {number++}", one.Doc));
                 }
+                break;
+            case UnionDeclaration x:
+                kind = "union";
+                foreach (var one in x.Cases) members.Add(new Member(Type(one), "ctor", Type(one), ""));
+                Rest(members, x.Fields, x.Methods);
+                break;
+            case ValueDeclaration x:
+                kind = "struct";
+                foreach (var part in x.Parts) members.Add(new Member(part.Name.Text, "field", Parameter(part), ""));
+                Rest(members, x.Fields, x.Methods);
+                break;
+            case ClassDeclaration x: Rest(members, x.Fields, x.Methods); break;
+            case InterfaceDeclaration x:
+                kind = "interface";
+                foreach (var one in x.Methods) members.Add(new Member(one.Name.Text, "method", Method(one, false), one.Doc));
+                break;
+        }
+        var space = api.Files[file].Syntax.Namespace?.Text;
+        return new Entry(kind, declaration is ClassDeclaration { IsStatic: true } ? $"{space}.{head.Name.Text}" : head.Name.Text, head.Name.Text, module, Where(declaration, file), head.Doc,
+            members, declaration is EnumDeclaration ? true : null);
+    }
+
+    void Rest(List<Member> members, TinySystem.List<FieldDeclaration> fields, TinySystem.List<MethodDeclaration> methods)
+    {
+        foreach (var field in fields)
+        {
+            if (field.Access != Access.Public) continue;
+            var before = field.Kind switch { FieldKind.Const => "const ", FieldKind.Static or FieldKind.StaticReadonly => "static ", _ => field.Initial is null ? "required " : "" };
+            var after = field.Initial is { } initial ? $" = {Written(initial.At, initial.At)}" : "";
+            members.Add(new Member(field.Name.Text, field.Kind == FieldKind.Instance ? "field" : "var", $"{before}{Type(field.Type)} {field.Name.Text}{after}", field.Doc));
+        }
+        foreach (var method in methods)
+        {
+            if (method.Access != Access.Public || method.Kind == MethodKind.Operator) continue;
+            members.Add(new Member(method.Signature.Name.Text, "method", Method(method.Signature, method.Kind != MethodKind.Instance), method.Signature.Doc));
+        }
+    }
+
+    string Method(Signature method, bool isStatic)
+    {
+        var generic = method.TypeParameters.Count == 0 ? "" : $"<{method.TypeParameters[0].Name.Text}>";
+        var parameters = new List<string>();
+        foreach (var one in method.Parameters) parameters.Add(Parameter(one));
+        return $"{(isStatic ? "static " : "")}{(method.Result is { } result ? Type(result) : "void")} {method.Name.Text}{generic}({string.Join(", ", parameters)})";
+    }
+
+    string Parameter(ParameterSyntax parameter) =>
+        $"{Type(parameter.Type)} {parameter.Name.Text}{(parameter.Default is { } value ? $" = {Written(value.At, value.At)}" : "")}";
+
+    static string Type(TypeSyntax type)
+    {
+        switch (type.Form)
+        {
+            case MaybeType x: return Type(x.Of) + "?";
+            case NamedType x:
+                var arguments = new List<string>();
+                foreach (var one in x.Arguments) arguments.Add(Type(one));
+                return arguments.Count == 0 ? x.Name : $"{x.Name}<{string.Join(", ", arguments)}>";
+            case TupleType x:
+                var elements = new List<string>();
+                foreach (var one in x.Elements) elements.Add($"{Type(one.Type)} {one.Name.Text}");
+                return $"({string.Join(", ", elements)})";
+            default: throw new Mistake("this is not a type");
+        }
+    }
+
+    // The names of the types that a declaration speaks of.
+    static IEnumerable<string> Reached(Declaration declaration)
+    {
+        var types = new List<TypeSyntax>();
+        void Fields(TinySystem.List<FieldDeclaration> fields) { foreach (var one in fields) types.Add(one.Type); }
+        void Parameters(TinySystem.List<ParameterSyntax> parameters) { foreach (var one in parameters) types.Add(one.Type); }
+        void Methods(TinySystem.List<MethodDeclaration> methods)
+        {
+            foreach (var one in methods)
+            {
+                Parameters(one.Signature.Parameters);
+                if (one.Signature.Result is { } result) types.Add(result);
             }
         }
-        foreach (var t in model.Types)
+        switch (declaration)
         {
-            if (!owner.ContainsKey(t.Name)) owner[t.Name] = RootModule;
+            case ClassDeclaration x: Fields(x.Fields); Methods(x.Methods); break;
+            case ValueDeclaration x: Parameters(x.Parts); Methods(x.Methods); break;
+            case UnionDeclaration x: foreach (var one in x.Cases) types.Add(one); break;
         }
-        return owner;
-    }
-
-    private static JValue NamespaceMembers(ApiNamespace ns)
-    {
-        var members = JValue.Arr();
-        foreach (var c in ns.Consts)
-            members.Add(Member(c.Name, "var", "const " + CsNames.ConstType(c.Value) + " " + c.Name + " = " + CsNames.Const(c.Value), c.Doc));
-        foreach (var f in ns.StaticFields)
-            members.Add(Member(f.Name, "var", "static " + CsNames.Type(f.Type) + " " + f.Name, f.Doc));
-        foreach (var f in ns.Functions)
-            members.Add(Member(f.Name, "method", "static " + Signature(f), f.Doc));
-        return members;
-    }
-
-    private static JValue EnumMembers(ApiEnum e)
-    {
-        var members = JValue.Arr();
-        foreach (var m in e.Members) members.Add(Member(m.Name, "ctor", m.Name + " = " + m.Value, m.Doc));
-        return members;
-    }
-
-    private static JValue TypeMembers(ApiType t)
-    {
-        var members = JValue.Arr();
-        foreach (var f in t.Fields)
+        var names = new List<string>();
+        void Add(TypeSyntax type)
         {
-            string sig = CsNames.Type(f.Type) + " " + f.Name;
-            if (f.ArrayLen >= 0) sig += " (" + f.ArrayLen + " 個)";
-            members.Add(Member(f.Name, "field", sig, f.Doc));
+            switch (type.Form)
+            {
+                case MaybeType x: Add(x.Of); break;
+                case TupleType x: foreach (var one in x.Elements) Add(one.Type); break;
+                case NamedType x:
+                    names.Add(x.Name);
+                    foreach (var one in x.Arguments) Add(one);
+                    break;
+            }
         }
-        foreach (var m in t.Methods) members.Add(Member(m.Name, "method", Signature(m), m.Doc));
-        return members;
-    }
-
-    private static string Signature(ApiFunction f)
-    {
-        var ps = new List<string>();
-        foreach (var p in f.Params)
-        {
-            string s = CsNames.Type(p.Type) + " " + p.Name;
-            if (p.IsOut) s = "out " + s;
-            if (p.Optional) s += " = " + (p.DefaultLiteral ?? "null");
-            ps.Add(s);
-        }
-        return CsNames.Type(f.Return) + " " + f.Name + "(" + string.Join(", ", ps) + ")";
+        foreach (var type in types) Add(type);
+        return names;
     }
 }

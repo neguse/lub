@@ -62,7 +62,7 @@ static class Every
         from++;
         select = set(from, from: 2) + on.from;
         List<int> let = [from, type];
-        file: foreach (var by in let)
+    file: foreach (var by in let)
             if (by == from) break file;
         var into = let.Select(value => value + from).Where(join => join > 1);
         var (field, method) = (from, select);

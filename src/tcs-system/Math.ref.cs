@@ -2,6 +2,7 @@ namespace TinySystem;
 
 // The result has the kind of number that `a + b` would have.
 // Everything from Sin down is for float only, and the VM, C and .NET agree on every bit of it.
+[Initial]
 static partial class Math
 {
     /// 円周率。
