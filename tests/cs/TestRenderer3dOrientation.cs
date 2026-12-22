@@ -37,7 +37,7 @@ class TestRenderer3dOrientation : IGame
         if (Check.Over()) return;
         frame++;
         if (frame == 1)
-            cube.Rebuild(Shapes3d.Cube());
+            cube.SetParts([Shapes.Box(Vec3.Zero, Vec3.One, Color.White)]);
         // Place the cube near the top of the view (world +Y)
         var at = new Vec3(0, 1.2f, 0);
         ren.Begin(new Camera { Eye = new Vec3(0, 0, -5), Target = new Vec3(0, 0, 0) });

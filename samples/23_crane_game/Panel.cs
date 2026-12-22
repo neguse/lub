@@ -42,22 +42,18 @@ class Panel
     const string FontPath = "data/fonts/MPLUS1p-subset.ttf";
 
     SpriteBatch batch = new SpriteBatch { Key = "crane_hud", LogicalW = 960, LogicalH = 720 };
-    // null until the font is read
-    Text? font = null;
+    Text letters = new Text { Key = "crane_hud_font", Path = FontPath, Px = 24, AtlasSize = 512 };
 
     // Goes into a pass of the caller.
     public void Draw(PanelLayout layout, PanelText text)
     {
-        if (Io.LoadBytes(FontPath).Data == null) return;
-        var letters = font ?? Text.Make("crane_hud_font", FontPath, 24, 512);
-        font = letters;
         batch.LogicalW = layout.Width;
         batch.LogicalH = layout.Height;
         batch.Begin();
         DrawPlates(layout, text);
         batch.Flush();
         batch.Begin();
-        DrawText(letters, layout, text);
+        DrawText(layout, text);
         batch.Flush();
     }
 
@@ -84,7 +80,7 @@ class Panel
         }
     }
 
-    void DrawText(Text letters, PanelLayout layout, PanelText text)
+    void DrawText(PanelLayout layout, PanelText text)
     {
         var w = layout.Width;
         var h = layout.Height;

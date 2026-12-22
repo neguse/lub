@@ -3,7 +3,7 @@ using Lubx;
 
 namespace UseLubx;
 
-/// `Mesh3d`、`Shapes`、`Shapes3d`、`Sdf`、`SdfPanel`、`Bones`、`Renderer3d`: 立体。
+/// `Mesh3d`、`Shapes`、`Sdf`、`SdfPanel`、`Bones`、`Renderer3d`: 立体。
 class UseSolids
 {
     const string GlowVs = """
@@ -42,7 +42,7 @@ class UseSolids
     Mesh3d doll = new Mesh3d { Key = "use_doll" };
     Mesh3d many = new Mesh3d { Key = "use_many" };
     SdfShape? shape = null;
-    Atlas? pattern = null;
+    Atlas pattern = new Atlas { Key = "use_pattern" };
     float time = 0;
 
     static SdfShape Doll()
@@ -106,33 +106,45 @@ class UseSolids
     void Build()
     {
         Check.That(!cube.Ready(), "a mesh without data can not be drawn");
-        cube.Rebuild(Shapes3d.Cube());
+        cube.SetParts([Shapes.Box(Vec3.Zero, Vec3.One, Color.White)]);
         Check.That(cube.Ready() && cube.IndexCount == 36, "the cube can be drawn");
-        cylinder.Rebuild(Shapes3d.Cylinder(24));
-        ball.Rebuild(Shapes3d.Sphere(12, 24));
+        cylinder.SetParts([Shapes.Cylinder(Vec3.Zero, 1, 1, Color.White)]);
+        ball.SetParts([Shapes.Sphere(Vec3.Zero, 1, Color.White)]);
 
-        List<float> vertices = [];
-        Shapes.Box(vertices, 0, 0, 0, 1, 0.5f, 1, new Color(0.8f, 0.3f, 0.3f));
-        Shapes.Sphere(vertices, 0, 0.6f, 0, 0.4f, new Color(0.3f, 0.3f, 0.8f), 8, 12);
-        Shapes.Quad(vertices, new Vec3(-1, 0, -1), new Vec3(-1, 0, 1), new Vec3(1, 0, 1), new Vec3(1, 0, -1),
-            new Vec3(0, 1, 0), new Color(0.5f, 0.5f, 0.5f));
-        Shapes.Tri(vertices, new Vec3(-1, 1, 0), new Vec3(0, 2, 0), new Vec3(1, 1, 0), new Vec3(0, 0, -1), Color.White);
-        Check.That(vertices.Count / Shapes.Stride == 36 + 8 * 12 * 6 + 6 + 3, "the number of vertices");
-        mixed.Rebuild(Shapes3d.FromInterleaved(vertices));
+        List<MeshPart> parts = [
+            Shapes.Box(Vec3.Zero, new Vec3(0.5f, 0.25f, 0.5f), new Color(0.8f, 0.3f, 0.3f)),
+            Shapes.Sphere(new Vec3(0, 0.6f, 0), 0.4f, new Color(0.3f, 0.3f, 0.8f), 8, 12),
+            Shapes.Quad(new Vec3(-1, 0, -1), new Vec3(-1, 0, 1), new Vec3(1, 0, 1), new Vec3(1, 0, -1), Vec3.Up, new Color(0.5f, 0.5f, 0.5f)),
+            Shapes.Tri(new Vec3(-1, 1, 0), new Vec3(0, 2, 0), new Vec3(1, 1, 0), new Vec3(0, 0, -1), Color.White),
+        ];
+        mixed.SetParts(parts);
+        Check.That(mixed.IndexCount == 36 + 8 * 12 * 6 + 6 + 3, "three corners for each triangle");
+        var made = mixed.Data;
+        mixed.SetParts([.. parts]);
+        Check.That(mixed.Data == made, "the same parts make no new mesh");
+        parts[0] = parts[0] with { Roughness = 0.5f };
+        mixed.SetParts(parts);
+        Check.That(mixed.Data != made, "a part that differs makes a new mesh");
 
-        doll.Rebuild(Sdf.ToMesh(Doll(), 40, 0.05f));
+        doll.SetSdf(Doll(), 40, 0.05f);
         Check.That(doll.Skinned && !cube.Skinned, "the doll has bones");
+        made = doll.Data;
+        doll.SetSdf(Doll(), 40, 0.05f);
+        Check.That(doll.Data == made, "the same shape makes no new mesh");
+        doll.SetSdf(Doll().Scale(0.9f), 40, 0.05f);
+        Check.That(doll.Data != made, "a shape that differs makes a new mesh");
+        doll.SetSdf(Doll(), 40, 0.05f);
         var rows = Many();
-        many.Rebuild(Sdf.ToMesh(rows, 120));
+        many.SetSdf(rows, 120);
         shape = rows;
-        pattern = Atlas.FromPixels("use_pattern", 2, 2, Lists.Repeat((byte)255, 16), 1);
+        pattern.SetPixels(2, 2, Lists.Repeat((byte)255, 16));
     }
 
     /// 左半分に描く。pass の外で呼ぶ。
     public void Draw(float dt)
     {
         time += dt;
-        if (cube.Data == null) Build();
+        if (App.JustLoaded()) Build();
         Settings();
         ren.Begin(new Camera
         {
@@ -158,7 +170,7 @@ class UseSolids
 
         ren.Draw(cube, Mat4.Translate(new Vec3(5, -2.2f, -2)) * Mat4.Scale(new Vec3(0.5f, 0.5f, 0.5f)),
             new Draw3dOptions { Tint = new Color(0.4f, 0.7f, 1, 0.5f), Blend = Blends.Alpha });
-        if (pattern is { } white && white.Ensure() && white.Texture is { } texture)
+        if (pattern.Ready() && pattern.Texture is { } texture)
         {
             var glow = Gfx.UseShader("use_glow", $"{Renderer3d.ShaderUniforms}{GlowVs}", GlowFs, 1);
             var options = new Draw3dOptions { Shader = glow };
@@ -186,22 +198,26 @@ class UseSolids
     /// 形の数を動かす部品を置く。
     public void Panel()
     {
-        if (Ui.BeginWindow("shape") && shape is { } rows) _ = SdfPanel.Draw(rows);
+        if (Ui.BeginWindow("shape") && shape is { } rows) SdfPanel.Draw(rows);
         Ui.EndWindow();
     }
 
-    // The vertices of Shapes as they are, with a shader of the game.
+    // A mesh of Shapes, with a shader of the game.
     static void Plain()
     {
         if (Assets.Shader("use_shader", "shapes/shapes.vs.slang", "shapes/shapes.fs.slang") is not { } shader) return;
-        List<float> vertices = [];
-        Shapes.Box(vertices, 0, 0, 0, 1, 1, 1, new Color(0.9f, 0.7f, 0.2f));
+        var mesh = Mesh.PartsMesh([Shapes.Box(Vec3.Zero, Vec3.Splat(0.5f), new Color(0.9f, 0.7f, 0.2f))]);
         var image = Assets.RenderTarget("use_plain_image", 64, 64, GfxPixelFormat.Rgba8, GfxFilter.Nearest, GfxWrap.Repeat);
         var depth = Assets.RenderTarget("use_plain_depth", 64, 64, GfxPixelFormat.Depth32f);
         var mvp = Camera3d.Vp(new Camera3dOptions { Eye = new Vec3(1.5f, 1.5f, -2), Target = Vec3.Zero });
         Gfx.BeginPass(new PassOptions { Target = image, DepthTarget = depth });
-        Gfx.Draw(shader, vertices.Count / Shapes.Stride,
-            [new Binding("verts", Gfx.FrameData(vertices)), new Binding("mvp", mvp)], new DrawOptions { Cull = GfxCull.None });
+        Gfx.Draw(shader, mesh.Indices.Count,
+            [
+                new Binding("verts", Gfx.FrameData(Mesh.Interleave(mesh, MeshLayout.PositionNormalColor))),
+                new Binding("indices", Gfx.FrameIndices(mesh.Indices)),
+                new Binding("mvp", mvp),
+            ],
+            new DrawOptions { Cull = GfxCull.None });
         Gfx.EndPass();
     }
 }

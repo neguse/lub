@@ -12,7 +12,7 @@ class Child : IGame
 
     public void Frame(float dt)
     {
-        if (!ball.Ready()) ball.Rebuild(Shapes3d.Sphere(4, 8));
+        if (App.JustLoaded()) ball.SetParts([Shapes.Sphere(Vec3.Zero, 1, Color.White, 4, 8)]);
         renderer.Begin(new Camera { Eye = new Vec3(0, 0, -3), Target = new Vec3(0, 0, 0) });
         renderer.Draw(ball, Mat4.Identity);
         renderer.End();

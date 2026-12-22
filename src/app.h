@@ -137,10 +137,11 @@ typedef struct App {
   // is made anew behind it
   bool restart_requested;
   // Where the game is. in_init: from its creation to its first frame, when
-  // App.Config may be called. quitting, reloaded: App.Quitting and App.Reloaded
-  // of this frame. stopped: this frame stopped before its end. ended: the last
-  // frame was run
-  bool in_init, quitting, exporting, reloaded, stopped, ended;
+  // App.Config may be called. quitting: App.Quitting of this frame.
+  // just_loaded: no frame has ended yet with this code and this state
+  // (App.JustLoaded). stopped: this frame stopped before its end. ended: the
+  // last frame was run
+  bool in_init, quitting, exporting, just_loaded, stopped, ended;
   // What App.TakeError gives next (malloc, NULL = nothing)
   char *error;
 

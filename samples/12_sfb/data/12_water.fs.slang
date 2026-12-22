@@ -18,12 +18,16 @@ static const int SSR_STEPS = 18;
 static const float SSR_STEP = 0.18;
 static const float SSR_THICKNESS = 0.4;
 
+struct U {
+  float4 ir0;    // inv-view row 0 (world.x from a view point)
+  float4 ir1;    // row 1 (world.y)
+  float4 ir2;    // row 2 (world.z)
+  float4 params; // x=time, y=waterY, z=proj00, w=proj11
+};
+ConstantBuffer<U> u;
+
 struct FSIn {
   float2 uv : TEXCOORD0;
-  float4 a : TEXCOORD1; // inv-view row 0 (world.x from a view point)
-  float4 b : TEXCOORD2; // row 1 (world.y)
-  float4 c : TEXCOORD3; // row 2 (world.z)
-  float4 p : TEXCOORD4; // x=time, y=waterY, z=proj00, w=proj11
 };
 
 float3 ripple_normal(float2 wuv, float2 flow, float t) {
@@ -50,7 +54,7 @@ float4 ssr(float3 start, float3 R, float2 proj) {
     p += R * SSR_STEP;
     float pz = max(p.z, 0.001);
     float2 suv = float2(proj.x * p.x / pz, proj.y * p.y / pz) * 0.5 + 0.5;
-    suv.y = 1.0 - suv.y; // G-buffer offscreen (y-down) vs sample uv
+    suv.y = 1.0 - suv.y; // y goes up in view space and down in uv
     float2 csuv = clamp(suv, 0.0, 1.0);
     float sceneZ = LUB_SAMPLE_LOD(gpos, csuv).z;
     float3 sceneCol = LUB_SAMPLE_LOD(scene, csuv).rgb;
@@ -72,32 +76,32 @@ float4 ssr(float3 start, float3 R, float2 proj) {
   if (P.z <= 0.0001)
     return float4(sceneColor, 1.0); // sky
 
-  float waterY = i.p.y;
-  float3 dir = normalize(P.xyz);   // view-space ray to this pixel
-  float denom = dot(i.b.xyz, dir); // d(world.y)/d(t) along the ray
+  float waterY = u.params.y;
+  float3 dir = normalize(P.xyz);     // view-space ray to this pixel
+  float denom = dot(u.ir1.xyz, dir); // d(world.y)/d(t) along the ray
   if (abs(denom) < 1e-4)
     return float4(sceneColor, 1.0);
-  float s = (waterY - i.b.w) / denom; // ray param where world.y == waterY
+  float s = (waterY - u.ir1.w) / denom; // ray param where world.y == waterY
   float sceneDist = length(P.xyz);
   if (s <= 0.0 || s >= sceneDist)
     return float4(sceneColor, 1.0); // no water here
 
-  float3 wView = dir * s;                 // water hit in view space
-  float wx = dot(i.a.xyz, wView) + i.a.w; // world x/z for map lookup
-  float wz = dot(i.c.xyz, wView) + i.c.w;
+  float3 wView = dir * s;                     // water hit in view space
+  float wx = dot(u.ir0.xyz, wView) + u.ir0.w; // world x/z for map lookup
+  float wz = dot(u.ir2.xyz, wView) + u.ir2.w;
   float2 wuv = float2(wx, wz) * TILE;
 
   float2 flow = LUB_SAMPLE_LOD(flowmap, wuv).xy * 2.0 - 1.0;
-  float3 wn = ripple_normal(wuv, flow, i.p.x);
+  float3 wn = ripple_normal(wuv, flow, u.params.x);
 
   // view-space TBN of the water plane (world up/x/z expressed in view space).
-  float3 Nv = normalize(i.b.xyz);
-  float3 Tv = normalize(i.a.xyz);
-  float3 Bv = normalize(i.c.xyz);
+  float3 Nv = normalize(u.ir1.xyz);
+  float3 Tv = normalize(u.ir0.xyz);
+  float3 Bv = normalize(u.ir2.xyz);
   float3 Np = normalize(Nv + (Tv * wn.x + Bv * wn.y) * 0.55);
 
   // refraction: offset the (submerged) scene sample by the ripple normal
-  float3 refr = LUB_SAMPLE_LOD(scene, i.uv + wn.xy * 0.025).rgb;
+  float3 refr = LUB_SAMPLE_LOD(scene, i.uv + float2(wn.x, -wn.y) * 0.025).rgb;
 
   // shoreline foam where the scene sits just under the surface
   float depthDiff = sceneDist - s;
@@ -106,7 +110,7 @@ float4 ssr(float3 start, float3 R, float2 proj) {
 
   // screen-space reflection of the real scene; sky tint where the ray misses.
   float3 R = reflect(dir, Np);
-  float4 refl = ssr(wView, R, i.p.zw);
+  float4 refl = ssr(wView, R, u.params.zw);
   float3 reflColor = refl.a > 0.5 ? refl.rgb : SKY_TINT;
 
   // fresnel between tinted refraction and the reflection

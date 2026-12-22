@@ -8,11 +8,9 @@ record struct DarumaPose(float ArmsUp, float ArmsOut, float Nod);
 static class Daruma
 {
     // How many cells the longest side is cut into
-    const int Resolution = 56;
+    public const int Cells = 56;
 
-    public static MeshData Make(Color body) => Sdf.ToMesh(Model(body), Resolution);
-
-    static SdfShape Model(Color color)
+    public static SdfShape Model(Color color)
     {
         var leftShoulder = new Vec3(0.40f, 0.76f, -0.06f);
         var rightShoulder = leftShoulder with { X = -0.40f };

@@ -28,8 +28,8 @@ class TestFont : IGame
         var bogusFile = Io.LoadBytes(bogusPath);
         if (step == 0)
         {
-            Check.That(ttfFile.Status != IoStatus.Error, $"font file missing: {fontPath} {ttfFile.Error}");
-            Check.That(bogusFile.Status != IoStatus.Error, $"bogus file missing: {bogusPath} {bogusFile.Error}");
+            Check.That(ttfFile.Status != IoStatus.Error, $"font file missing: {fontPath} {ttfFile.Error ?? "no error"}");
+            Check.That(bogusFile.Status != IoStatus.Error, $"bogus file missing: {bogusPath} {bogusFile.Error ?? "no error"}");
             if (ttfFile.Data is not { } ttf || bogusFile.Data is not { } bogus)
                 return;
             step = 1;
@@ -43,7 +43,7 @@ class TestFont : IGame
     {
         Check.That(ttf.Count > 0, "font file empty");
 
-        var m = Font.Metrics(ttf);
+        var m = Font.Metrics(ttf) ?? throw new Exception("the font has no metrics");
         Check.That(m.Ascent > 0, $"ascent must be positive: {m.Ascent}");
         Check.That(m.Descent < 0, $"descent must be negative: {m.Descent}");
 
@@ -118,8 +118,15 @@ class TestFont : IGame
         var tex = Gfx.UseTexture("font_glyph_i", gi.Width, gi.Height, GfxPixelFormat.R8, pixels, 1, new TextureOptions { });
         var buf = Gfx.UseBuffer("font_mesh_ho", gm.Mesh.Positions, 1);
 
-        // Corrupted data is an error (distinguished from the null of a missing glyph)
+        Check.That(Font.Metrics(bogus) == null, "what is no font has no metrics");
+        List<byte> empty = [];
+        Check.That(Font.Metrics(empty) == null, "an empty file has no metrics");
+
+        var half = ttf.ToList().Take(ttf.Count / 2);
+        Check.That(Font.Metrics(half) == null, "the first half of a font has no metrics");
+
+        // A glyph of what is no font is an error (distinguished from the null of a missing glyph)
         Check.Error("bogus font", "font");
-        _ = Font.Metrics(bogus);
+        _ = Font.Glyph(bogus, Cp("A"), 16);
     }
 }

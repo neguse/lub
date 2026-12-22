@@ -16,8 +16,7 @@ class HintCard
     const float PerPx = PanelView.BaseW / PanelView.BasePxW;
 
     SpriteBatch batch = new SpriteBatch { Key = "lider_hints", LogicalW = 1, LogicalH = 1 };
-    // Null until the first drawing
-    Atlas? icons = null;
+    Atlas icons = new Atlas { Key = "lider_hint_icons" };
     // What is drawn on which texture (lub gives an empty new one after the declaration lapsed)
     string drawn = "";
     TextureRef? drawnOn = null;
@@ -58,9 +57,9 @@ class HintCard
         drawn = key;
         drawnOn = Texture;
         rows = hints.Count;
-        var sheet = icons ?? Atlas.FromPixels("lider_hint_icons", Cell * 7, Cell, IconPixels(), 1);
-        icons = sheet;
-        Render(hints, text, sheet);
+        if (icons.W == 0)
+            icons.SetPixels(Cell * 7, Cell, IconPixels());
+        Render(hints, text, icons);
     }
 
     // Draws on the screen surface (radius Space.R)

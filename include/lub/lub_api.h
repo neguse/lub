@@ -591,14 +591,14 @@ typedef struct LubLoadedText {
   bool has_text; LubStr text;
   int32_t version;
   LubIoStatus status;
-  LubStr error;
+  bool has_error; LubStr error;
 } LubLoadedText;
 
 typedef struct LubLoadedBytes {
   bool has_data; LubBytes data;
   int32_t version;
   LubIoStatus status;
-  LubStr error;
+  bool has_error; LubStr error;
 } LubLoadedBytes;
 
 typedef struct LubSdfBone {
@@ -652,7 +652,7 @@ typedef struct LubLoadedGltf {
   const LubGltfPrimitive *primitives; int32_t primitives_count;
   int32_t version;
   LubIoStatus status;
-  LubStr error;
+  bool has_error; LubStr error;
 } LubLoadedGltf;
 
 typedef enum LubIoKind {
@@ -680,7 +680,7 @@ typedef struct LubLoadedImage {
   int32_t stride;
   int32_t version;
   LubIoStatus status;
-  LubStr error;
+  bool has_error; LubStr error;
 } LubLoadedImage;
 
 typedef enum LubMeshSdfOp {
@@ -747,6 +747,28 @@ typedef struct LubSdfNode {
   const float *params; int32_t params_count;
   LubStr name;
 } LubSdfNode;
+
+typedef enum LubMeshPartKind {
+  LUB_MESH_PART_KIND_TRIANGLE = 1,
+  LUB_MESH_PART_KIND_QUAD = 2,
+  LUB_MESH_PART_KIND_BOX = 3,
+  LUB_MESH_PART_KIND_SPHERE = 4,
+  LUB_MESH_PART_KIND_CYLINDER = 5,
+} LubMeshPartKind;
+
+typedef struct LubMeshPart {
+  LubMeshPartKind kind;
+  LubVec3 a;
+  LubVec3 b;
+  LubVec3 c;
+  LubVec3 d;
+  LubVec3 normal;
+  int32_t rings;
+  int32_t segs;
+  LubColor color;
+  float metallic;
+  float roughness;
+} LubMeshPart;
 
 typedef enum LubMeshLayout {
   LUB_MESH_LAYOUT_POSITION_NORMAL = 1,
@@ -1791,7 +1813,7 @@ LUB_API LubStatus lub_app_config(LubContext *ctx, const LubConfigOptions *option
 LUB_API LubStatus lub_app_quit(LubContext *ctx, int32_t code);
 LUB_API LubStatus lub_app_quitting(LubContext *ctx, bool *out);
 LUB_API LubStatus lub_app_exporting(LubContext *ctx, bool *out);
-LUB_API LubStatus lub_app_reloaded(LubContext *ctx, bool *out);
+LUB_API LubStatus lub_app_just_loaded(LubContext *ctx, bool *out);
 LUB_API LubStatus lub_app_take_error(LubContext *ctx, LubStr *out);
 LUB_API LubStatus lub_app_args(LubContext *ctx, const LubStr **out, int32_t *out_count);
 LUB_API LubStatus lub_app_restart(LubContext *ctx, LubAppRef app);
@@ -1878,6 +1900,7 @@ LUB_API LubStatus lub_png_save(LubContext *ctx, LubStr path, const LubByteSource
 
 LUB_API LubStatus lub_mesh_surface_nets(LubContext *ctx, const float *grid, int32_t grid_count, int32_t nx, int32_t ny, int32_t nz, float cell, LubVec3 origin, LubMeshData *out);
 LUB_API LubStatus lub_mesh_sdf_mesh(LubContext *ctx, const LubSdfNode *nodes, int32_t nodes_count, int32_t root, int32_t n, float skin_k, LubMeshData *out);
+LUB_API LubStatus lub_mesh_parts_mesh(LubContext *ctx, const LubMeshPart *parts, int32_t parts_count, LubMeshData *out);
 LUB_API LubStatus lub_mesh_interleave(LubContext *ctx, const LubMeshData *mesh, LubMeshLayout layout, const float **out, int32_t *out_count);
 
 // ---- Font

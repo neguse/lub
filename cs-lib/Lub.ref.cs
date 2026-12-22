@@ -142,8 +142,11 @@ static partial class App
     /// 途中の場面でしか使わない shader と file も、この frame で全部宣言し、読む。
     public static partial bool Exporting();
 
-    /// hot reload を当てた後の最初の frame か。
-    public static partial bool Reloaded();
+    /// いまのコードで動く最初の frame か。
+    /// 始めの frame と、`Restart` などで作り直した後の最初の frame と、hot reload を当てた後の最初の frame で true。`Init` の中でも true。
+    /// コードで作る形や表を `if (App.JustLoaded())` の中で作ると、始めに 1 度作り、コードを直すと作り直す。
+    /// 前のコードで書いた状態を `Load` で戻した後も、最初の frame で true。
+    public static partial bool JustLoaded();
 
     /// `Init` か `Frame` が途中で止まったときの、止まった理由と場所。
     /// 前に呼んでから止まっていなければ null。
@@ -713,29 +716,29 @@ enum IoKind { Missing = 0, File = 1, Directory = 2 }
 /// `Io.LoadText` の結果。
 /// Text は、まだ読めていなければ null。
 /// Version は中身が変わると変わる番号で、shader などの version に使える。
-/// Error は Status が Error のときの理由で、ほかは空。
+/// Error は Status が Error のときの理由で、ほかは null。
 /// 読み直しに失敗したときは、Status が Error のまま、前の Text が残る。
-record struct LoadedText(string? Text, int Version, IoStatus Status, string Error);
+record struct LoadedText(string? Text, int Version, IoStatus Status, string? Error);
 
 /// `Io.LoadBytes` の結果。
 /// Data 以外は `LoadedText` と同じ。
-record struct LoadedBytes(Bytes? Data, int Version, IoStatus Status, string Error);
+record struct LoadedBytes(Bytes? Data, int Version, IoStatus Status, string? Error);
 
 /// `Io.LoadGltf` の結果。
 /// Primitives は、まだ読めていなければ空。
 /// ほかは `LoadedText` と同じ。
-record struct LoadedGltf(List<GltfPrimitive> Primitives, int Version, IoStatus Status, string Error);
+record struct LoadedGltf(List<GltfPrimitive> Primitives, int Version, IoStatus Status, string? Error);
 
 /// `Png.Load` の結果。
 /// Pixels は、まだ読めていなければ null。
 /// 1 行は Stride byte。
 /// ほかは `LoadedText` と同じ。
 record struct LoadedImage(Bytes? Pixels, int Width, int Height, GfxPixelFormat Format, int Stride, int Version,
-    IoStatus Status, string Error);
+    IoStatus Status, string? Error);
 
 /// path の先にあるもの。
 /// Size は file の byte 数 (2^31 - 1 で頭打ち)。
-/// Version は中身が変わったかもしれないときに変わる番号で、前に見た値と比べるためだけに使う (machine の file は更新時刻から、lub に埋めた cs-lib は中身から作る)。
+/// Version は中身が変わったかもしれないときに変わる番号で、前に見た値と比べるためだけに使う (machine の file は更新時刻と大きさから、lub に埋めた cs-lib は中身から作る)。
 /// Kind が Missing なら、Size と Version は 0。
 record struct FileStat(IoKind Kind, int Size, int Version);
 
@@ -757,7 +760,8 @@ record struct GltfMaterial(string? Name, Color BaseColor, float Metallic, float 
 record struct GltfPrimitive(MeshData Mesh, int MaterialIndex, GltfMaterial? Material);
 
 /// file。
-/// `Load` で始まる関数は毎 frame 呼べて、file が書き換わると新しい中身を返す。
+/// `Load` で始まる関数は毎 frame 呼べて、file が書き換わると、次の frame から新しい中身を返す。
+/// 1 つの frame の中では、何度呼んでも同じ結果になる (ゲームが自分で書いた file は、すぐ新しくなる)。
 /// 読めるまで Status が Pending の結果を返し、待たない。
 /// path は project の directory から (空の path は project の directory)。
 static partial class Io
@@ -870,6 +874,14 @@ enum MeshSdfOp
 /// Name は Bone の名前で、ほかは空。
 record struct SdfNode(MeshSdfOp Op, int A, int B, List<float> Params, string Name);
 
+/// mesh の部品の形。
+enum MeshPartKind { Triangle = 1, Quad = 2, Box = 3, Sphere = 4, Cylinder = 5 }
+
+/// mesh の部品 1 つ (平らな List の要素)。
+/// Triangle は角 A、B、C と法線 Normal。Quad は縁に沿った順の角 A、B、C、D と法線 Normal。Box は中心 A と、中心から面までの B。Sphere は中心 A と半径 B.X で、縦に Rings、まわりに Segs に分ける。Cylinder は軸が y で、中心 A、半径 B.X、高さ B.Y で、まわりを Segs に分ける。
+/// 使わない値は 0 で、Color の A はどれも使わない。
+record struct MeshPart(MeshPartKind Kind, Vec3 A, Vec3 B, Vec3 C, Vec3 D, Vec3 Normal, int Rings, int Segs, Color Color, float Metallic, float Roughness);
+
 /// 頂点の列の並び。
 /// どれも 4 float ごとに区切れ、shader の struct とそのまま合う。
 enum MeshLayout
@@ -901,6 +913,10 @@ static partial class Mesh
     /// 木は Lubx の `Sdf` で組み立てる。
     public static partial MeshData SdfMesh(List<SdfNode> nodes, int root, int n, float skinK);
 
+    /// 部品を集めて、1 つの mesh にする。
+    /// 部品は Lubx の `Shapes` で作る。
+    public static partial MeshData PartsMesh(List<MeshPart> parts);
+
     /// 頂点を 1 本の float の列に並べる。
     /// mesh に無い値は、法線は (0, 0, 1)、tangent は (1, 0, 0, 0)、色は 0.8 の灰色、metallic は 0、roughness は 0.8、uv は 0、skin は最初の bone だけで埋める。
     public static partial List<float> Interleave(MeshData mesh, MeshLayout layout);
@@ -926,7 +942,8 @@ record struct GlyphMesh(MeshData Mesh, float Advance);
 static partial class Font
 {
     /// 縦の寸法。
-    public static partial FontMetrics Metrics(ByteSource font);
+    /// font として読めない中身なら null。
+    public static partial FontMetrics? Metrics(ByteSource font);
 
     /// 文字を px の大きさで画像にする。
     /// font に無い codepoint は null。

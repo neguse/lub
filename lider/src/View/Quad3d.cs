@@ -95,22 +95,22 @@ static class Quad3d
     static ShaderRef? shader = null;
     static ShaderRef? curved = null;
     static ShaderRef? round = null;
-    static Atlas? white = null;
+    static readonly Atlas white = new Atlas { Key = "lider_white" };
     // Circle that is dense in the middle and fades to 0 toward the edge
-    static Atlas? soft = null;
+    static readonly Atlas soft = new Atlas { Key = "lider_soft" };
 
     public static bool Ensure()
     {
         shader = Gfx.UseShader("lider_quad", Vs, Fs, 1);
         curved = Gfx.UseShader("lider_curved", CurvedVs, Fs, 1);
         round = Gfx.UseShader("lider_round", RoundVs, RoundFs, 1);
-        var w = white ?? Atlas.FromPixels("lider_white", 4, 4, WhitePixels());
-        white = w;
-        _ = w.Ensure();
-        var s = soft ?? Atlas.FromPixels("lider_soft", 32, 32, SoftPixels());
-        soft = s;
-        _ = s.Ensure();
-        return shader != null && curved != null && w.Texture != null;
+        if (white.W == 0)
+            white.SetPixels(4, 4, WhitePixels());
+        white.Ensure();
+        if (soft.W == 0)
+            soft.SetPixels(32, 32, SoftPixels());
+        soft.Ensure();
+        return shader != null && curved != null && white.Texture != null;
     }
 
     static List<byte> SoftPixels()
@@ -194,20 +194,20 @@ static class Quad3d
 
     public static void CurvedSolid(Canvas on, Color color, float angle, float y, float r, float w, float h)
     {
-        if (white is { } whiteNow && whiteNow.Texture is { } texture)
+        if (white.Texture is { } texture)
             Curved(on, texture, color, angle, y, r, w, h, 0, 1);
     }
 
     // Round glow fading toward the edge
     public static void Soft(Canvas on, Mat4 model, Color color)
     {
-        if (soft is { } s && s.Texture is { } texture)
+        if (soft.Texture is { } texture)
             Textured(on, model, texture, color);
     }
 
     public static void Solid(Canvas on, Mat4 model, Color color)
     {
-        if (white is { } w && w.Texture is { } texture)
+        if (white.Texture is { } texture)
             Textured(on, model, texture, color);
     }
 }

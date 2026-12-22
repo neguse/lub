@@ -32,6 +32,7 @@
     "TestLubxMeshReassert",
     "TestLubxGameHelpers",
     "TestLubxKeys",
+    "TestFill",
     "TestAudio",
     "TestAudioVoiceKey",
     "TestVorbis",

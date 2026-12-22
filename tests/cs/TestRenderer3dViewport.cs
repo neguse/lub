@@ -32,7 +32,7 @@ class TestRenderer3dViewport : IGame
         if (Check.Over()) return;
         frame++;
         if (frame == 1)
-            cube.Rebuild(Shapes3d.Cube());
+            cube.SetParts([Shapes.Box(Vec3.Zero, Vec3.One, Color.White)]);
         // Toward the top right of the region (if the aspect ratio is not the ratio of the region, the position shifts)
         var at = new Vec3(2.0f, 0.8f, 0);
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });

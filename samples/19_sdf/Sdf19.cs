@@ -11,7 +11,6 @@ class Sdf19 : IGame
 
     Renderer3d renderer = new Renderer3d { Key = "sdf19", Background = new Color(0.09f, 0.09f, 0.12f) };
     Mesh3d mesh = new Mesh3d { Key = "sdf19" };
-    // null: the next frame takes what Model() says
     SdfShape? snowman = null;
     float time = 0;
     bool waving = true;
@@ -40,23 +39,21 @@ class Sdf19 : IGame
         time += dt * 0.96f;
 
         // A new Model() takes the place of what was dragged in the window
-        if (App.Reloaded()) snowman = null;
-        var changed = snowman == null;
-        var shape = snowman ?? Model();
-        snowman = shape;
+        if (App.JustLoaded()) snowman = Model();
+        if (snowman is not { } shape) return;
 
         Ui.SetNextWindow(10, 10, 300, 460);
         if (Ui.BeginWindow("sdf tuning"))
         {
-            changed = SdfPanel.Draw(shape) || changed;
+            SdfPanel.Draw(shape);
             Ui.Separator();
             waving = Ui.Checkbox("wave", waving);
             if (mesh.Data is { } data) Ui.Text($"verts: {data.Positions.Count}");
         }
         Ui.EndWindow();
 
-        // Takes some milliseconds, so only when there is something new
-        if (changed) mesh.Rebuild(Sdf.ToMesh(shape, Cells));
+        // Makes a mesh only when a number has changed
+        mesh.SetSdf(shape, Cells);
 
         renderer.Begin(new Camera { Eye = new Vec3(0, 0.55f, -3.1f), Target = new Vec3(0, 0.05f, 0), Fov = MathUtil.Radians(45) });
         renderer.Draw(mesh, Mat4.RotateY(-time * 0.7f), new Draw3dOptions { Bones = Pose() });

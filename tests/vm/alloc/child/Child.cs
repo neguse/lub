@@ -5,7 +5,7 @@ using Lubx;
 class Child : IGame
 {
     SpriteBatch batch = new SpriteBatch { Key = "alloc", LogicalW = 64, LogicalH = 64 };
-    Text? text = null;
+    Text words = new Text { Key = "alloc_text", Path = "data/fonts/MPLUS1p-subset.ttf", Px = 16 };
     List<int> made = [];
     Color tint = new Color(1, 1, 1);
     Quat turn = Quat.Identity;
@@ -13,12 +13,12 @@ class Child : IGame
 
     public void Init()
     {
-        text = Text.Make("alloc_text", "data/fonts/MPLUS1p-subset.ttf", 16);
+        App.Config(new ConfigOptions { Width = 64, Height = 64 });
     }
 
     public void Frame(float dt)
     {
-        if (text is not { } words) return;
+        // A letter is made when it is drawn for the first time
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
         batch.Begin();
         made = [1];
