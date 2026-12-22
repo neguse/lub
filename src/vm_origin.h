@@ -11,6 +11,9 @@ Program *program_of_vm(TcsProgram *tcs);
 // calls it. NULL without memory.
 Origin *origin_of(const char *path, const char *name);
 Origin *module_open(const char *path, const char *name);
+// The same with what is in the file. The bytes become the origin's, which gives
+// them back with files_free.
+Origin *module_of_bytes(char *bytes, size_t size, const char *name);
 Origin *live_open(const char *csproj);
 
 // What an editor has for a source of a project (project_edit). Nothing for a

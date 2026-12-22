@@ -121,9 +121,12 @@ static TcsList *list_in(const char *object, const char *name) {
   return *(TcsList *const *)(const void *)(object + field->offset);
 }
 
-static int32_t int_in(const char *object, const char *name) {
+static int32_t *int_at(const char *object, const char *name) {
   const TcsMember *field = field_of(tcs_type_of(object), name, TCS_INT);
-  return *(const int32_t *)(const void *)(object + field->offset);
+  return (int32_t *)(void *)(object + field->offset);
+}
+static int32_t int_in(const char *object, const char *name) {
+  return *int_at(object, name);
 }
 
 static bool begins(const char *text, const char *with) {
@@ -135,9 +138,13 @@ static Container container_of(const TcsType *type) {
     return NONE;
   const char *name = type->name + strlen("TinySystem.");
   if (begins(name, "Dictionary<")) {
-    const TcsMember *links = field_of(type, "links", TCS_LIST);
+    const TcsMember *links = field_of(type, "links", TCS_LIST),
+                    *heads = field_of(type, "heads", TCS_LIST);
     if (links && field_of(links->type->of, "Next", TCS_INT) &&
-        field_of(type, "keys", TCS_LIST) && field_of(type, "values", TCS_LIST))
+        field_of(links->type->of, "Hash", TCS_INT) && heads &&
+        heads->type->of->kind == TCS_INT && field_of(type, "keys", TCS_LIST) &&
+        field_of(type, "values", TCS_LIST) &&
+        field_of(type, "removed", TCS_INT))
       return DICTIONARY;
   } else if (begins(name, "HashSet<")) {
     const TcsMember *items = field_of(type, "items", TCS_CLASS);
@@ -156,6 +163,27 @@ static Container container_of(const TcsType *type) {
 
 static char *items_of_set(const char *set);
 
+// Whether the lists of a container fit each other. Those of a state that has
+// been damaged may not.
+static bool is_whole(Container container, const char *object) {
+  switch (container) {
+  case DICTIONARY: {
+    int32_t count = list_in(object, "links")->count;
+    return list_in(object, "keys")->count == count &&
+           list_in(object, "values")->count == count &&
+           list_in(object, "heads")->count > 0;
+  }
+  case HASH_SET:
+    return is_whole(DICTIONARY, items_of_set(object));
+  case QUEUE: {
+    int32_t first = int_in(object, "first");
+    return first >= 0 && first <= list_in(object, "items")->count;
+  }
+  default:
+    return true;
+  }
+}
+
 // The same for an object. One that is not finished has lists that are not there
 // yet: it is shown like any other object.
 static Container container_in(const char *object) {
@@ -169,7 +197,7 @@ static Container container_in(const char *object) {
       return NONE;
   if (container == HASH_SET && container_in(items_of_set(object)) == NONE)
     return NONE;
-  return container;
+  return is_whole(container, object) ? container : NONE;
 }
 
 // The dictionary that a set keeps its items in.
@@ -447,6 +475,57 @@ static Inside look_inside(TcsHeap *heap, Place place) {
     break;
   }
   return inside;
+}
+
+static void move_item(const TcsList *list, int32_t from, int32_t to) {
+  size_t size = tcs_type_of(list)->of->size;
+  char *items = list->items;
+  if (from != to)
+    memcpy(items + (size_t)to * size, items + (size_t)from * size, size);
+}
+
+void tcs_tidy(void *object) {
+  switch (container_in(object)) {
+  case QUEUE: {
+    TcsList *items = list_in(object, "items");
+    int32_t *first = int_at(object, "first");
+    for (int32_t i = *first; i < items->count; i++)
+      move_item(items, i, i - *first);
+    items->count -= *first;
+    *first = 0;
+    return;
+  }
+  case DICTIONARY: {
+    if (int_in(object, "removed") == 0)
+      return;
+    TcsList *links = list_in(object, "links"), *keys = list_in(object, "keys"),
+            *values = list_in(object, "values"),
+            *heads = list_in(object, "heads");
+    const TcsType *link = tcs_type_of(links)->of;
+    int32_t *first = (int32_t *)(void *)heads->items;
+    memset(first, 0, (size_t)heads->count * sizeof(int32_t));
+    int32_t count = 0;
+    for (int32_t i = 0; i < links->count; i++) {
+      if (!is_entry(links, i))
+        continue;
+      move_item(links, i, count);
+      move_item(keys, i, count);
+      move_item(values, i, count);
+      char *at = item_of(links, count).at;
+      int32_t hash =
+          *(int32_t *)(void *)(at + field_of(link, "Hash", TCS_INT)->offset);
+      int32_t *head = &first[hash & (heads->count - 1)];
+      *(int32_t *)(void *)(at + field_of(link, "Next", TCS_INT)->offset) =
+          *head;
+      *head = ++count;
+    }
+    links->count = keys->count = values->count = count;
+    *int_at(object, "removed") = 0;
+    return;
+  }
+  default:
+    return;
+  }
 }
 
 // Where item number `at` of the container is written in its path.
@@ -1044,6 +1123,7 @@ bool tcs_walk(TcsHeap *heap, TcsWalk *walk, int32_t depth, int32_t items,
       break;
     if (type->kind == TCS_STRING)
       continue;
+    tcs_tidy(block + 1);
     walker.start = (const char *)(block + 1);
     if (type->kind == TCS_CLASS) {
       for (int32_t k = 0; k < type->member_count; k++)
@@ -1115,7 +1195,9 @@ void tcs_write_path(const TcsWalk *walk, int32_t holder, size_t offset,
   char *at = (char *)(found->block + 1);
   if (own->kind != TCS_LIST) {
     tcs_write_path(walk, found->holder, found->offset, NULL, into);
-    put_inner(into, own, at, offset, own->kind == TCS_CLASS, type);
+    // The fields of a container are not seen either.
+    if (container_of(own) == NONE)
+      put_inner(into, own, at, offset, own->kind == TCS_CLASS, type);
     return;
   }
   const TcsList *list = (const TcsList *)(const void *)at;

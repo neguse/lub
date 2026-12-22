@@ -23,7 +23,7 @@ class GameWriter
         var maybe = To.Type(table.MakeMaybe(type), nowhere);
         var initial = functions.NumberOf($"initial(game({name}))");
         To.Add(initial, FunctionOf($"initial(game({name}))", [], 0, maybe, [Make(new Return(new NewCase(0, Writer.Nothing, maybe)))]), null);
-        entry.Draft = new DraftStatic($"game({name})", maybe, false);
+        entry.Draft = new DraftStatic($"game({name})", maybe, false, "null");
 
         var made = new LoadLocal(0, game);
         _ = To.Maker(type, nowhere);

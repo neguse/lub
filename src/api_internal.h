@@ -97,6 +97,11 @@ void app_frame_garbage_free(App *app);
 // Release the state owned by api_*.c (readback queues, decode / poll views).
 // Called by app_shutdown.
 void api_gfx_shutdown(App *app);
+// The queues of Gfx.RequestRead
+void api_gfx_drop_reads(App *app);
+// Gives the mouse back to the window when Input.CaptureMouse of this app holds
+// it.
+void api_input_release_mouse(App *app);
 void api_audio_shutdown(App *app);
 // Sweep of apps opened with App.Use, and the cleanup that closes all of them
 // (api_app.c). The app the inspection APIs look at: the app itself for

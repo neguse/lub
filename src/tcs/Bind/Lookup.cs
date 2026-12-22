@@ -120,11 +120,7 @@ static class Lookup
 
     static Operand ReadStatic(BodyReader body, Place at, string name, TypeNumber type, StaticMember member)
     {
-        if (body.Purpose == Purpose.Initial)
-        {
-            if (WhyNotInitial(body, name, type, member) is { } why) return body.Fail(at, why);
-            body.To.Statics.Add(member.Static);
-        }
+        if (body.Purpose == Purpose.Initial && WhyNotInitial(body, name, type, member) is { } why) return body.Fail(at, why);
         return Operands.Of(at, member.Type, new LoadStatic(member.Static.Number, member.Type));
     }
 

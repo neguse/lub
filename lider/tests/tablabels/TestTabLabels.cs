@@ -6,36 +6,30 @@ using LiderCore;
 
 class TestTabLabels : IGame
 {
-    Lider lider = new Lider { };
+    LiderTest lider = new LiderTest { };
     int frames = 0;
-    bool failed = false;
     Window? window = null;
     bool asked = false;
 
     public void Init()
     {
-        TestInit();
-        lider.Init();
+        lider.Init(640, 360);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame(dt);
         lider.Frame(dt);
-    }
-
-    static void TestInit()
-    {
-        App.Config(new ConfigOptions { Width = 640, Height = 360 });
     }
 
     void TestFrame(float dt)
     {
         frames++;
-        if (failed)
+        if (Test.Failed)
             return;
-        Check(frames < 600, "the readback did not arrive");
-        var w = Lider.Work ?? throw new Exception("no work");
+        Test.Check(frames < 600, "the readback did not arrive");
+        var w = lider.Work();
         var target = Options.TestFile;
         if (frames == 1)
         {
@@ -43,18 +37,17 @@ class TestTabLabels : IGame
             w.FocusOn(target.Replace("Target.cs", "SecondLongName.cs"));
             w.FocusOn(target.Replace("Target.cs", "ThirdLongName.cs"));
             w.FocusOn(target.Replace("Target.cs", "FourthLongName.cs"));
-            var windowNow = w.FocusWindow ?? throw new Exception("no focus window");
-            window = windowNow;
-            Lider.ShowTab(windowNow, 0);
+            window = lider.FocusWindow();
+            lider.ShowTab(lider.FocusWindow(), 0);
             return;
         }
         // Wait until the glyph atlas is complete and the title is redrawn
         if (frames < 20)
             return;
-        var panel = Lider.TitleOf(window ?? throw new Exception("no window"));
+        var panel = lider.TitleOf(window ?? throw new Exception("no window"));
         var labels = panel.Tabs;
-        Check(labels.Count == 4 && panel.Tab == 0, $"the title has {labels.Join("|")} at tab {panel.Tab}");
-        if (failed)
+        Test.Check(labels.Count == 4 && panel.Tab == 0, $"the title has {labels.Join("|")} at tab {panel.Tab}");
+        if (Test.Failed)
             return;
         if (!asked)
         {
@@ -81,20 +74,8 @@ class TestTabLabels : IGame
                 for (var x = from; x < to && x < read.Width; x++)
                     if (read.Pixels.At(y * read.Stride + x * 4 + 3) > 0)
                         ink++;
-            Check(ink > 0, $"tab {i} ({panel.Tabs[i]} at x {panel.TabX(i)}) has no letters");
+            Test.Check(ink > 0, $"tab {i} ({panel.Tabs[i]} at x {panel.TabX(i)}) has no letters");
         }
-        if (failed)
-            return;
-        Console.WriteLine("PASS");
-        App.Quit(0);
-    }
-
-    void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
+        Test.Pass();
     }
 }

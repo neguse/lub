@@ -7,39 +7,34 @@ using LiderCore;
 
 class TestProfile : IGame
 {
-    Lider lider = new Lider { };
+    LiderTest lider = new LiderTest { };
     int frames = 0;
 
     public void Init()
     {
-        TestInit();
-        lider.Init();
+        lider.Init(320, 180);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame(dt);
         lider.Frame(dt);
-    }
-
-    static void TestInit()
-    {
-        App.Config(new ConfigOptions { Width = 320, Height = 180 });
     }
 
     void TestFrame(float dt)
     {
         // Wait for the game build
-        if (GameApp.Frames == 0)
+        if (lider.GameFrames() == 0)
             return;
         frames++;
         LineCost? workOrNull = null;
         LineCost? allocOrNull = null;
         PassCost? pass = null;
-        foreach (var p in Lider.Costs.Passes)
+        foreach (var p in lider.Costs().Passes)
             if (p.Path.EndsWith("Game.cs") && p.Line == 18 && p.Name == "main" && p.Draws == 2 && p.Gpu > 0)
                 pass = p;
-        foreach (var c in Lider.Costs.Lines)
+        foreach (var c in lider.Costs().Lines)
         {
             if (c.Path.EndsWith("Game.cs") && c.Line == 13)
                 workOrNull = c;
@@ -48,12 +43,11 @@ class TestProfile : IGame
         }
         if (workOrNull is { } work && work.Ms > 0 && allocOrNull is { } alloc && alloc.Bytes >= 4000 && alloc.Carry >= 1 && alloc.Holder == "Game.keep" && pass != null)
         {
-            Console.WriteLine("PASS");
-            App.Quit(0);
+            Test.Pass();
         }
         else if (frames > 400)
         {
-            Console.WriteLine($"FAIL no time on line 13, no allocation and kept object on line 14, or no timed pass begun at line 18 ({Lider.Costs.Lines.Count} lines{(allocOrNull is { } a ? $", line 14 kept {a.Carry} in '{a.Holder}'" : "")}, {Lider.Costs.Passes.Count} passes)");
+            Console.WriteLine($"FAIL no time on line 13, no allocation and kept object on line 14, or no timed pass begun at line 18 ({lider.Costs().Lines.Count} lines{(allocOrNull is { } a ? $", line 14 kept {a.Carry} in '{a.Holder}'" : "")}, {lider.Costs().Passes.Count} passes)");
             App.Quit(1);
         }
     }

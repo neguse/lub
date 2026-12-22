@@ -6,10 +6,9 @@ using LiderEditor;
 
 class TestSharp : IGame
 {
-    Lider lider = new Lider { };
+    LiderTest lider = new LiderTest { };
     const int Density = 2;
     int frames = 0;
-    bool failed = false;
     MonoText? text = null;
     MonoText? coarse = null;
     Document? doc = null;
@@ -29,42 +28,36 @@ class TestSharp : IGame
 
     public void Init()
     {
-        TestInit();
-        lider.Init();
+        lider.Init(320, 180);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame(dt);
         lider.Frame(dt);
-    }
-
-    static void TestInit()
-    {
-        App.Config(new ConfigOptions { Width = 320, Height = 180 });
     }
 
     void TestFrame(float dt)
     {
         frames++;
-        if (failed || frames < 3)
+        if (Test.Failed || frames < 3)
             return;
-        Check(frames < 1200, "the readback did not arrive");
+        Test.Check(frames < 1200, "the readback did not arrive");
         if (step == 0)
         {
-            Check(PanelView.DensityFor(720) == 1, "720p should not raise the density");
-            Check(PanelView.DensityFor(1080) == 2, "1080p should double the density");
-            Check(PanelView.DensityFor(2160) == 3, "2160p should triple the density");
-            Check(PanelView.DensityFor(8640) == 3, "the density should be capped");
+            Test.Check(PanelView.DensityFor(720) == 1, "720p should not raise the density");
+            Test.Check(PanelView.DensityFor(1080) == 2, "1080p should double the density");
+            Test.Check(PanelView.DensityFor(2160) == 3, "2160p should triple the density");
+            Test.Check(PanelView.DensityFor(8640) == 3, "the density should be capped");
             var ttf = "data/UDEVGothic-Regular.ttf";
             var c = MonoText.Make("test_sharp_coarse", ttf, 15);
             coarse = c;
             var t = MonoText.Make("test_sharp_fine", ttf, 15, Density);
             text = t;
-            Check(Math.Abs(t.CellW - c.CellW) < 0.001f, $"the cell width changed: {t.CellW} {c.CellW}");
-            Check(Math.Abs(t.LineH - c.LineH) < 0.001f, $"the line height changed: {t.LineH} {c.LineH}");
-            Document.Boot(c.CellW, c.LineH);
-            var d = Document.Open(Options.TestFile) ?? throw new Exception("no open");
+            Test.Check(Math.Abs(t.CellW - c.CellW) < 0.001f, $"the cell width changed: {t.CellW} {c.CellW}");
+            Test.Check(Math.Abs(t.LineH - c.LineH) < 0.001f, $"the line height changed: {t.LineH} {c.LineH}");
+            var d = Ed.OpenFile(Options.TestFile, c);
             doc = d;
             d.MoveTo(1, d.Text(1).ByteCount());
             low = PanelView.Make("test_sharp_low", d.Id);
@@ -72,7 +65,7 @@ class TestSharp : IGame
             step = 1;
             return;
         }
-        EditorHost.Step();
+        Ed.Step();
         var lowNow = low ?? throw new Exception("no low");
         var docNow = doc ?? throw new Exception("no doc");
         _ = lowNow.Prepare(docNow, coarse ?? throw new Exception("no coarse"), log);
@@ -100,15 +93,15 @@ class TestSharp : IGame
         }
         if (step == 2)
         {
-            Check(widths[0] == PanelView.BasePxW, $"the coarse texture is {widths[0]} wide");
-            Check(widths[1] == PanelView.BasePxW * Density, $"the fine texture is {widths[1]} wide");
-            Check(rights[0] > 40, "the coarse panel drew nothing");
+            Test.Check(widths[0] == PanelView.BasePxW, $"the coarse texture is {widths[0]} wide");
+            Test.Check(widths[1] == PanelView.BasePxW * Density, $"the fine texture is {widths[1]} wide");
+            Test.Check(rights[0] > 40, "the coarse panel drew nothing");
             // The character at the right edge appears in the same place (doubled in texture px, off by a few px due to differences in glyph shapes)
-            Check(Math.Abs(rights[1] - rights[0] * Density) <= 6, $"text ends at {rights[1]} and {rights[0]}");
+            Test.Check(Math.Abs(rights[1] - rights[0] * Density) <= 6, $"text ends at {rights[1]} and {rights[0]}");
             docNow.Type("1");
-            EditorHost.Step();
+            Ed.Step();
             _ = partNow.Prepare(docNow, textNow, log);
-            Check(partNow.RedrawnLines == 1, $"typing one character redrew {partNow.RedrawnLines} lines (-1 is all)");
+            Test.Check(partNow.RedrawnLines == 1, $"typing one character redrew {partNow.RedrawnLines} lines (-1 is all)");
             var fullNow = PanelView.Make("test_sharp_full", docNow.Id);
             full = fullNow;
             _ = fullNow.Prepare(docNow, textNow, log);
@@ -119,12 +112,12 @@ class TestSharp : IGame
         if (step == 3)
         {
             Same("typing");
-            var top = EditorHost.FirstLine(docNow.Id);
-            EditorHost.Scroll(docNow.Id, -1.3f);
-            EditorHost.Step();
+            var top = Ed.FirstLine(docNow.Id);
+            Ed.Scroll(docNow.Id, -1.3f);
+            Ed.Step();
             _ = partNow.Prepare(docNow, textNow, log);
-            Check(EditorHost.FirstLine(docNow.Id) > top, "scrolling did not move the view");
-            Check(partNow.RedrawnLines >= 0, "scrolling redrew everything");
+            Test.Check(Ed.FirstLine(docNow.Id) > top, "scrolling did not move the view");
+            Test.Check(partNow.RedrawnLines >= 0, "scrolling redrew everything");
             var fullNow = PanelView.Make("test_sharp_scrolled", docNow.Id);
             full = fullNow;
             _ = fullNow.Prepare(docNow, textNow, log);
@@ -133,10 +126,7 @@ class TestSharp : IGame
             return;
         }
         Same("scrolling");
-        if (failed)
-            return;
-        Console.WriteLine("PASS");
-        App.Quit(0);
+        Test.Pass();
     }
 
     void Compare()
@@ -155,7 +145,7 @@ class TestSharp : IGame
     void Same(string after)
     {
         for (var i = 0; i < hashes.Count; i += 2)
-            Check(hashes[i] == hashes[i + 1], $"layer {i / 2} differs after {after}");
+            Test.Check(hashes[i] == hashes[i + 1], $"layer {i / 2} differs after {after}");
     }
 
     void Want(List<TextureRef> textures)
@@ -204,14 +194,5 @@ class TestSharp : IGame
         widths[i] = read.Width;
         rights[i] = right;
         pending--;
-    }
-
-    void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
     }
 }
