@@ -150,9 +150,6 @@ class Workspace
     float lookedFor = 0;
     float sinceKey = QuietSeconds;
     public TraceLog Trace = new TraceLog { };
-    public bool Shift = false;
-    public bool Ctrl = false;
-    public bool Alt = false;
     // Keys held down (lub's KeyDown also delivers auto-repeat while held, so this separates the initial press)
     Dictionary<Key, bool> held = [];
 
@@ -592,24 +589,14 @@ class Workspace
         return down && was;
     }
 
-    // Receives the pressed modifier keys (KeyDownEvent.Mods) and passes the changes to the editor.
-    // Passes them even while not taking input (hiding while a key is held and then releasing it would leave it held)
+    // Tells the editor which modifier keys are held (KeyDownEvent.Mods), also while lider does not take the keys: one that is released then would stay held
     public void SetMods(long mods)
     {
-        Shift = SetMod(Shift, (mods & KeyMods.Shift) != 0, Key.LeftShift);
-        Ctrl = SetMod(Ctrl, (mods & KeyMods.Ctrl) != 0, Key.LeftCtrl);
-        Alt = SetMod(Alt, (mods & KeyMods.Alt) != 0, Key.LeftAlt);
-    }
-
-    static bool SetMod(bool was, bool now, Key key)
-    {
-        if (was != now && Document.Booted)
-            EditorHost.EditorKey(key, now);
-        return now;
+        EditorHost.SetMods(new Mods((mods & KeyMods.Ctrl) != 0, (mods & KeyMods.Shift) != 0, (mods & KeyMods.Alt) != 0));
     }
 
     // Types as a key in the US layout, with only the commands of the editor
-    public bool UsKey(Key key, bool down) => Type(key, down, UsLayout.Code(key, Shift), UsLayout.Code(key, false), name => EditorHost.Run(name));
+    public bool UsKey(Key key, bool down) => Type(key, down, UsLayout.Code(key, EditorCore.Mods.Shift), UsLayout.Code(key, false), name => EditorHost.Run(name));
 
     // Passes key to the editor view of the focused window, and also passes the character for printable keys (not while Ctrl is held).
     // typed and plain are the parts of the same names of KeyDownEvent.
@@ -636,7 +623,7 @@ class Workspace
         else
             EditorHost.Blur();
         EditorHost.OnKey(key, down, plain, run);
-        if (doc != null && down && !Ctrl && typed != 0)
+        if (doc != null && down && !EditorCore.Mods.Ctrl && typed != 0)
             EditorHost.Text(Texts.CharOf(typed));
         if (doc is { } typedInto)
             typedInto.Sync();

@@ -74,8 +74,6 @@ class TestSelect : IGame
             Test.Pass();
             return;
         }
-        if (!Test.Failed && Ed.LastError() != "")
-            Test.Check(false, $"editor error: {Ed.LastError()}");
         stage++;
     }
 }

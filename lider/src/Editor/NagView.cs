@@ -1,5 +1,6 @@
 // Confirmation strip at the top of the window (Lite XL's core/nagview.lua). Takes keys until answered.
 // Left/right selects the answer and Return confirms. y and n also answer, and Escape is "no".
+using Lub;
 
 namespace LiderEditor;
 
@@ -51,7 +52,6 @@ class NagView
             Hovered = current.Yes;
             ForceFocus = true;
             EditorCore.SetActive(EditorCore.NagId);
-            EditorCore.Redraw = true;
         }
         else
         {
@@ -67,7 +67,6 @@ class NagView
         if (i != Hovered)
         {
             Hovered = i;
-            EditorCore.Redraw = true;
         }
     }
 
@@ -111,11 +110,11 @@ class NagView
         LastAnswer = r.Options[Hovered - 1];
         if (yes && r.Action == ActionDeleteView)
         {
-            if (Paths.Remove(r.Path))
+            if (Io.Remove(r.Path) == null)
                 EditorCore.Deleted.Add(r.View);
         }
         else if (yes && r.Action == ActionDeleteFile)
-            _ = Paths.Remove(r.Path);
+            _ = Io.Remove(r.Path);
         Next();
     }
 

@@ -113,7 +113,6 @@ class TestBars : IGame
         Ed.Press(Key.Enter);
         var found = Ed.TakeOpened();
         Test.Check(found > 0 && Ed.Path(found) == Ed.Path(other), $"Ctrl+P othe opened '{Ed.Path(found)}'");
-        Test.Check(Ed.LastError() == "", $"error: {Ed.LastError()}");
         Test.Pass();
     }
 }

@@ -17,6 +17,8 @@ static class EditorCore
     public static int Active = 0;
     public static int LastActive = 0;
     static int nextActive = NoView;
+    // Directory of the code that lider shows. What is typed and shown of a path begins there
+    public static string ProjectDir = ".";
     public static readonly Metrics Metrics = new Metrics { };
     public static CommandView Command = new CommandView { View = new DocView { Doc = new Doc { SingleLine = true }, Metrics = new Metrics { }, Bar = true, SizeY = 0 } };
     public static NagView Nag = new NagView { };
@@ -24,31 +26,20 @@ static class EditorCore
     public static readonly List<int> Opened = [];
     // Views of files the user chose to delete
     public static readonly List<int> Deleted = [];
-    // Whether something somewhere needs redrawing
-    public static bool Redraw = false;
-    public static string LastError = "";
     // Size of things newly opened by the command view and others (the last drawn size)
     public static float RootW = 800;
     public static float RootH = 600;
-    // Modifier keys held down
-    public static bool Ctrl = false;
-    public static bool Shift = false;
-    public static bool Alt = false;
-    public static bool AltGr = false;
+    public static readonly Keymap Keymap = new Keymap { };
+    public static Mods Mods = new Mods(false, false, false);
     // Where the button was pressed last (px within the view), for the commands of the mouse
     public static float PressX = 0;
     public static float PressY = 0;
-    // Whether the text contains composing text from the OS or jamo
-    public static bool ImeEditing = false;
+    public static readonly Ime Ime = new Ime { };
     // Whether the previous key became a command (the character typed by that key is discarded)
     public static bool DidKeymap = false;
-    // Cut and paste (per selection, and the whole text)
-    public static string Clipboard = "";
-    public static List<string> CursorClipboard = [];
-    public static List<bool> CursorClipboardWholeLine = [];
-    public static string CursorClipboardFull = "";
-    public static readonly List<string> PreviousFind = [];
-    public static readonly List<string> PreviousReplace = [];
+    public static readonly Finding Finding = new Finding { };
+    // What was cut or copied last
+    public static List<Clip> Clips = [new Clip("", false)];
     public static readonly List<string> VisitedFiles = [];
 
     public static void Boot()
@@ -57,13 +48,6 @@ static class EditorCore
             return;
         Booted = true;
         Command.View.Metrics = Metrics;
-        Paths.Init();
-        Keymap.Init();
-    }
-
-    public static void Error(string message)
-    {
-        LastError = message;
     }
 
     public static bool IsActive(DocView v)
@@ -100,11 +84,7 @@ static class EditorCore
 
     public static void SetActive(int view)
     {
-        // Commits the composing text to the current view
-        if (Ime.Composing)
-            Ime.Commit();
-        else if (ImeEditing)
-            Ime.OnTextEditing("", 0, 0);
+        Commit();
         if (view == Active)
             return;
         if (Active == NagId && Nag.ForceFocus)
@@ -117,6 +97,27 @@ static class EditorCore
             SetVisited(filename);
         LastActive = Active;
         Active = view;
+    }
+
+    // The composition ends, and its text stays in the view
+    public static void Commit()
+    {
+        if (Ime.Composing())
+            Composed(Ime.Commit());
+    }
+
+    // The conversion took a key or text, and committed this text with it ("" if none): puts it and what is being composed now into the view
+    public static void Composed(string committed)
+    {
+        if (ActiveDocView() is not { } view)
+            return;
+        if (committed != "")
+        {
+            view.Compose(null);
+            view.Doc.TextInput(committed);
+        }
+        view.Compose(Ime.Preedit());
+        UpdateViews();
     }
 
     // View to return to when NagView closes
@@ -137,7 +138,7 @@ static class EditorCore
         string? path = filename is { } f ? Paths.Normalize(f) : null;
         if (path != null && Docs.FirstOrNull(doc => doc.AbsFilename == path) is { } open)
             return open;
-        var opened = path is { } p ? Doc.Open(Paths.ToProject(p), p, !Paths.Exists(p)) : Doc.Open(null, null, true);
+        var opened = path is { } p ? Doc.Open(Paths.ToProject(ProjectDir, p), p, !Paths.Exists(p)) : Doc.Open(null, null, true);
         Docs.Add(opened);
         return opened;
     }
@@ -161,27 +162,20 @@ static class EditorCore
     {
         Command.Update();
         foreach (var (key, value) in Views.Pairs())
-            value.Update();
+            value.Update(IsActive(value));
     }
 
     // A key was pressed. run runs the command of a name, and tells whether it applied
     public static void KeyPressed(string key, Func<string, bool> run)
     {
-        DidKeymap = false;
         // If there is composing text, the key is used for the composition
-        if (ImeEditing)
-            _ = Keymap.TrackModifier(key, true);
-        else
-            DidKeymap = Keymap.OnKeyPressed(key, run);
-        Redraw = true;
+        DidKeymap = !Ime.Composing() && Keymap.Perform(Mods.Stroke(key), run);
         UpdateViews();
     }
 
-    public static void KeyReleased(string key)
+    public static void KeyReleased()
     {
-        Keymap.OnKeyReleased(key);
         DidKeymap = false;
-        Redraw = true;
         UpdateViews();
     }
 
@@ -203,13 +197,6 @@ static class EditorCore
         else if (ActiveDocView() is { } view)
             view.Doc.TextInput(text);
         DidKeymap = false;
-        Redraw = true;
         UpdateViews();
-    }
-
-    public static void AddPreviousFind(List<string> list, string text)
-    {
-        list.Remove(text);
-        list.Insert(0, text);
     }
 }

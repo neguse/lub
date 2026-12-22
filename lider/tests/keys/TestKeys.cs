@@ -71,16 +71,16 @@ class TestKeys : IGame
 
         // With any physical key, if Mods is Ctrl it works as Ctrl (for setups that map CapsLock to Ctrl)
         lider.KeyDown(Key.CapsLock, KeyMods.Ctrl);
-        Test.Check(w.Ctrl, "Mods did not make Ctrl down");
+        Test.Check(lider.HeldMods().Ctrl, "Mods did not make Ctrl down");
         lider.KeyUp(Key.CapsLock);
-        Test.Check(!w.Ctrl, "Mods did not make Ctrl up");
+        Test.Check(!lider.HeldMods().Ctrl, "Mods did not make Ctrl up");
 
         // Feed them in the order they arrive from lub.
         // The a typed while hidden belongs to the game and does not go into the Document
         lider.KeyDown(Key.F1);
         lider.KeyDown(Key.LeftCtrl, KeyMods.Ctrl);
         lider.KeyUp(Key.LeftCtrl);
-        Test.Check(!w.Ctrl, "Ctrl stayed down after it was released while hidden");
+        Test.Check(!lider.HeldMods().Ctrl, "Ctrl stayed down after it was released while hidden");
         lider.KeyUp(Key.F1);
         lider.KeyDown(Key.A);
         lider.KeyUp(Key.A);

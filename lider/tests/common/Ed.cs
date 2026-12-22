@@ -12,8 +12,6 @@ static class Ed
     public const int ViewW = 640;
     public const int ViewH = 360;
 
-    static bool ctrl = false;
-    static bool shift = false;
     // The commands of the last Draw
     static List<DrawCommand> drawn = [];
 
@@ -74,20 +72,15 @@ static class Ed
 
     public static void Mods(bool c, bool s)
     {
-        if (c != ctrl)
-            EditorHost.EditorKey(Key.LeftCtrl, c);
-        if (s != shift)
-            EditorHost.EditorKey(Key.LeftShift, s);
-        ctrl = c;
-        shift = s;
+        EditorHost.SetMods(new Mods(c, s, false));
     }
 
     public static void Press(Key key)
     {
-        var typed = Test.CodeOf(key, shift);
+        var typed = Test.CodeOf(key, EditorCore.Mods.Shift);
         var plain = Test.CodeOf(key);
         EditorHost.OnKey(key, true, plain, name => EditorHost.Run(name));
-        if (!ctrl && typed != 0)
+        if (!EditorCore.Mods.Ctrl && typed != 0)
             Text(Texts.CharOf(typed));
         EditorHost.OnKey(key, false, plain, name => EditorHost.Run(name));
     }
@@ -115,9 +108,6 @@ static class Ed
 
     // Types text as the keyboard of the system gives it
     public static void Text(string text) => EditorHost.Text(text);
-
-    // The modifier key goes down or up and stays there for the following keys, without going through Mods
-    public static void Hold(Key key, bool down) => EditorHost.EditorKey(key, down);
 
     // Replaces from by to in the first line of doc that has line in it, by the keys Delete and those of to
     public static void Retype(Document doc, string line, string from, string to)
@@ -199,7 +189,6 @@ static class Ed
     public static bool Modal() => EditorHost.Modal();
     public static void Ask(int id, string title, string message, List<string> answers) => EditorHost.Ask(id, title, message, answers);
     public static string LastAnswer() => EditorHost.LastAnswer();
-    public static string LastError() => EditorHost.LastError();
     public static void ImeDict(string path) => EditorHost.ImeDict(path);
     public static bool ImeEnabled() => EditorHost.ImeEnabled();
     public static bool ImeComposing() => EditorHost.ImeComposing();

@@ -42,7 +42,7 @@ static class Session
         var path = PathIn(w);
         if (Io.LoadText(path).Text is not { } text || text == "")
             return false;
-        EditorHost.RemoveFile(path);
+        _ = Io.Remove(path);
         var lines = text.SplitBy("\n");
         var head = lines[0].SplitBy(" ");
         if (head.Count != 2 || head[0].ToFloatOrNull() is not { } at || head[1].ToIntOrNull() is not { } focus || now < at || now - at > Seconds)

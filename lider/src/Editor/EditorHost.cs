@@ -10,9 +10,6 @@ namespace LiderEditor;
 
 static class EditorHost
 {
-    // Fuzzy score when text does not contain query
-    public const int NoMatch = Fuzzy.NoMatch;
-
     static int focused = 0;
     // The previous press position, used to count consecutive presses
     static int pressView = 0;
@@ -43,8 +40,10 @@ static class EditorHost
         if (EditorCore.ViewOf(id) is not { } view)
             return;
         if (id == focused)
-            Ime.Commit();
+            EditorCore.Commit();
         EditorCore.Views.Remove(id);
+        if (EditorCore.Finding.From == view)
+            EditorCore.Finding.From = null;
         if (EditorCore.Active == id)
             EditorCore.SetActive(0);
         if (id == focused)
@@ -87,7 +86,7 @@ static class EditorHost
         if (EditorCore.ViewOf(id) is not { } view)
             return;
         if (id != focused)
-            Ime.Commit();
+            EditorCore.Commit();
         focused = id;
         if (EditorCore.Active != id && !OwnedOverlay(view))
             EditorCore.SetActive(id);
@@ -98,7 +97,7 @@ static class EditorHost
     {
         if (!EditorCore.Booted || focused == 0)
             return;
-        Ime.Commit();
+        EditorCore.Commit();
         focused = 0;
         if (EditorCore.ViewOf(EditorCore.Active) is { } active && !OwnedOverlay(active))
             EditorCore.SetActive(0);
@@ -187,24 +186,19 @@ static class EditorHost
         Key.Down => "down",
         Key.Up => "up",
         Key.KeypadEnter => "keypad enter",
-        Key.LeftCtrl => "left ctrl",
-        Key.LeftShift => "left shift",
-        Key.LeftAlt => "left alt",
-        Key.LeftSuper => "left gui",
-        Key.RightCtrl => "right ctrl",
-        Key.RightShift => "right shift",
-        Key.RightAlt => "right alt",
-        Key.RightSuper => "right gui",
         _ => null,
     };
 
     // Runs a command of the editor by name (false if the editor has none of this name, or it does not apply)
     public static bool Run(string name) => EditorCommands.Find(name) is { } command && Commands.Run(command);
 
-    // A key was pressed or released, with only the commands of the editor
-    public static void EditorKey(Key key, bool down)
+    // These modifier keys are held now
+    public static void SetMods(Mods mods)
     {
-        OnKey(key, down, 0, name => Run(name));
+        // Ctrl ends the composition, so that commands such as saving find its text in the doc
+        if (mods.Ctrl && !EditorCore.Mods.Ctrl)
+            EditorCore.Commit();
+        EditorCore.Mods = mods;
     }
 
     // A key was pressed or released. Goes through the keymap immediately: run runs the command of a name (Run for those of the editor), and tells whether it applied
@@ -214,13 +208,12 @@ static class EditorHost
             return;
         if (!down)
         {
-            Ime.Release(name);
-            EditorCore.KeyReleased(name);
+            EditorCore.KeyReleased();
         }
-        else if (Ime.Key(name))
+        else if (EditorCore.Ime.Key(name, EditorCore.Mods) is { } committed)
         {
             EditorCore.DidKeymap = true;
-            EditorCore.Redraw = true;
+            EditorCore.Composed(committed);
         }
         else
             EditorCore.KeyPressed(name, run);
@@ -236,23 +229,15 @@ static class EditorHost
             EditorCore.DidKeymap = false;
             return;
         }
-        var view = EditorCore.ActiveWindowView();
-        if (Ime.Text(text, view != null))
+        // Typing on ends the conversion
+        if (EditorCore.Ime.Converting())
+            EditorCore.Commit();
+        if (EditorCore.Ime.Text(text, EditorCore.ActiveWindowView() != null))
         {
-            EditorCore.Redraw = true;
+            EditorCore.Composed("");
             return;
         }
         EditorCore.TextInput(text);
-    }
-
-    // Composing text of the OS IME. start and length are in characters
-    public static void Editing(string text, int start, int length)
-    {
-        if (!EditorCore.Booted)
-            return;
-        Ime.OnTextEditing(text, start, length);
-        EditorCore.DidKeymap = false;
-        EditorCore.UpdateViews();
     }
 
     // One frame: updates the view (scrolls to the cursor)
@@ -275,7 +260,7 @@ static class EditorHost
         view.SizeY = h;
         EditorCore.RootW = w;
         EditorCore.RootH = h;
-        view.Draw(list);
+        view.Draw(list, EditorCore.IsActive(view));
         list.Line = DrawList.InFront;
         var command = OwnedOverlay(view) && EditorCore.Active == EditorCore.CommandId;
         if (command)
@@ -283,7 +268,7 @@ static class EditorHost
         if (OwnedOverlay(view) && EditorCore.Active == EditorCore.NagId)
             EditorCore.Nag.Draw(list, w);
         if (EditorCore.Active == id)
-            Ime.DrawCandidates(list, w, h);
+            EditorCore.Ime.DrawCandidates(list, view.PreeditArea(), w, h);
         if (command)
             EditorCore.Command.DrawSuggestions(list);
         return list;
@@ -301,15 +286,6 @@ static class EditorHost
     public static int CaretColor()
     {
         return Style.Caret;
-    }
-
-    // Whether something somewhere needs redrawing since the previous call
-    public static bool TakeRedraw()
-    {
-        if (!EditorCore.Redraw)
-            return false;
-        EditorCore.Redraw = false;
-        return true;
     }
 
     // A number that goes up every time the view's appearance (text, selection, scroll, focus, strips, IME) changes
@@ -330,7 +306,7 @@ static class EditorHost
                 sig = $"{sig};{EditorCore.Nag.Signature()}";
         }
         if (id == focused)
-            sig = $"{sig};{Ime.Signature()}";
+            sig = $"{sig};{EditorCore.Ime.Signature()}";
         if (sig != view.Signature)
         {
             view.Signature = sig;
@@ -361,10 +337,7 @@ static class EditorHost
     {
         if (EditorCore.ViewOf(id) is not { } view)
             return;
-        var before = view.GapsVersion;
         view.SetGaps(gaps);
-        if (view.GapsVersion != before)
-            EditorCore.Redraw = true;
     }
 
     // A number that goes up every time the empty lines change
@@ -390,7 +363,7 @@ static class EditorHost
         if (EditorCore.ViewOf(id) is not { } view)
             return;
         Focus(id);
-        Ime.Commit();
+        EditorCore.Commit();
         var now = Sys.Seconds();
         if (pressView == id && now - pressAt < 0.4f && Math.Abs(x - pressX) < 6 && Math.Abs(y - pressY) < 6)
             pressClicks++;
@@ -400,12 +373,11 @@ static class EditorHost
         pressX = x;
         pressY = y;
         pressAt = now;
-        view.OnMouseMoved(x, y);
+        view.OnMouseMoved(x, y, EditorCore.Mods.Ctrl);
         EditorCore.PressX = x;
         EditorCore.PressY = y;
-        if (!view.OnMousePressed(x, y, pressClicks))
-            _ = Keymap.OnMousePressed(pressClicks, run);
-        EditorCore.Redraw = true;
+        if (!view.OnMousePressed(x, y, pressClicks, EditorCore.Mods.Shift))
+            _ = EditorCore.Keymap.Perform(EditorCore.Mods.Stroke($"{(pressClicks - 1) % 3 + 1}lclick"), run);
     }
 
     // Moves to (x, y) px while held (selects from the pressed position to there)
@@ -413,8 +385,7 @@ static class EditorHost
     {
         if (EditorCore.ViewOf(id) is not { } view)
             return;
-        view.OnMouseMoved(x, y);
-        EditorCore.Redraw = true;
+        view.OnMouseMoved(x, y, EditorCore.Mods.Ctrl);
     }
 
     public static void Release(int id, float x, float y)
@@ -422,7 +393,6 @@ static class EditorHost
         if (EditorCore.ViewOf(id) is not { } view)
             return;
         view.OnMouseReleased();
-        EditorCore.Redraw = true;
     }
 
     // Left-clicks at (x, y) px in the view (moves the cursor)
@@ -440,7 +410,6 @@ static class EditorHost
         var y = view.Row(line) * view.LineHeight();
         view.ToY = y;
         view.ScrollY = y;
-        EditorCore.Redraw = true;
     }
 
     // Scrolls the view by wheel notches (positive is up; fractions are allowed).
@@ -453,7 +422,6 @@ static class EditorHost
         var whole = px >= 0 ? Math.Floor(px) : -Math.Floor(-px);
         view.ScrollRest = px - whole;
         view.ToY += whole;
-        EditorCore.Redraw = true;
     }
 
     // Current vertical scroll (px)
@@ -554,12 +522,12 @@ static class EditorHost
 
     public static void Save(int id)
     {
-        if (DocOf(id) is { } doc && !doc.Save(null, null))
-            EditorCore.Error("no filename set to default to");
+        if (DocOf(id) is { } doc)
+            doc.Save(null, null);
     }
 
     // Whether the editor takes the current key (composing, CommandView, NagView)
-    public static bool Modal() => EditorCore.Booted && (Ime.Composing || AskShown());
+    public static bool Modal() => EditorCore.Booted && (EditorCore.Ime.Composing() || AskShown());
 
     // Whether CommandView or NagView asks for something
     public static bool AskShown() => EditorCore.Active == EditorCore.CommandId || EditorCore.Active == EditorCore.NagId;
@@ -567,35 +535,17 @@ static class EditorHost
     // Starts loading the kana-kanji conversion dictionary in the background
     public static void ImeDict(string path)
     {
-        Ime.SetDict(path);
-    }
-
-    // Toggles kana mode (same as Ctrl+Space)
-    public static void ImeToggle()
-    {
-        Ime.Toggle();
+        EditorCore.Ime.SetDict(path);
     }
 
     public static bool ImeEnabled()
     {
-        return Ime.Enabled;
+        return EditorCore.Ime.Enabled;
     }
 
     public static bool ImeComposing()
     {
-        return Ime.Composing;
-    }
-
-    // Score of whether text contains the characters of query in order (higher is better; NoMatch if it does not contain them). Whitespace is ignored
-    public static int FuzzyMatch(string text, string query)
-    {
-        return Fuzzy.Match(text, query, false);
-    }
-
-    // The last error (an error that happened inside the editor)
-    public static string LastError()
-    {
-        return EditorCore.LastError;
+        return EditorCore.Ime.Composing();
     }
 
     // Shows the confirmation strip (the answer is in LastAnswer). The first of answers is "yes", the last is "no"
@@ -637,11 +587,6 @@ static class EditorHost
     public static void AskDeleteFile(string path)
     {
         AskDeletePath(path, NagView.ActionDeleteFile, 0);
-    }
-
-    public static void RemoveFile(string path)
-    {
-        _ = Paths.Remove(path);
     }
 
     // ids of the views of deleted files, one at a time (0 if none)
@@ -702,7 +647,6 @@ static class EditorHost
         doc.Saves++;
         var (nl, nc) = InkPosition(doc, ink);
         doc.SetCaret(nl, nc);
-        EditorCore.Redraw = true;
     }
 
     // Number of non-whitespace bytes before line, col
@@ -746,7 +690,6 @@ static class EditorHost
             return false;
         doc.Remove(1, 1, doc.Lines.Count, Str.Huge);
         doc.Insert(1, 1, text);
-        EditorCore.Redraw = true;
         return true;
     }
 }

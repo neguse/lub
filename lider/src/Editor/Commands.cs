@@ -3,16 +3,11 @@
 
 namespace LiderEditor;
 
+// A text that was cut or copied. IsLine: the whole line of a cursor that had nothing selected
+record struct Clip(string Text, bool IsLine);
+
 static class Commands
 {
-    // Search state (last_view, last_sel, last_text in findreplace.lua)
-    static int lastFindView = 0;
-    static List<int> lastSel = [];
-    static string lastText = "";
-    static bool hasLastFind = false;
-    static bool foundExpression = false;
-    static bool caseSensitive = false;
-
     // Runs the command. false if it does not apply to what receives input now (the key table then tries the next command of the key)
     public static bool Run(EditCommand command) => command switch
     {
@@ -65,17 +60,17 @@ static class Commands
                 return RunInWindow(command);
             case EditorCommand.RepeatFind or EditorCommand.PreviousFind:
             {
-                if (((InField() ? EditorCore.ViewOf(lastFindView) : null) ?? EditorCore.ActiveDocView()) is not { } target)
+                if (((InField() ? EditorCore.Finding.From : null) ?? EditorCore.ActiveDocView()) is not { } target)
                     return false;
-                RepeatFind(target, command == EditorCommand.PreviousFind);
+                EditorCore.Finding.Repeat(target, command == EditorCommand.PreviousFind);
                 return true;
             }
             case EditorCommand.ToggleCase:
                 if (!InField())
                     return false;
-                caseSensitive = !caseSensitive;
-                if (lastSel.Count == 4 && hasLastFind)
-                    UpdatePreview(lastText);
+                EditorCore.Finding.ToggleCase();
+                if (EditorCore.Command.Kind == FieldKind.Find)
+                    EditorCore.Finding.Preview(EditorCore.Command.GetText());
                 return true;
             case EditorCommand.SelectNextMatch or EditorCommand.SelectPreviousMatch or EditorCommand.AddNextMatch or EditorCommand.AddAllMatches:
             {
@@ -154,11 +149,14 @@ static class Commands
         switch (command)
         {
             case EditorCommand.Find:
-                StartFind(window);
+                EditorCore.Command.Enter("Find Text", FieldKind.Find, EditorCore.Finding.Start(window), true, false);
                 break;
             case EditorCommand.Replace:
-                StartReplace(window);
+            {
+                var selected = EditorCore.Finding.Start(window);
+                EditorCore.Command.Enter("Find To Replace Text", FieldKind.ReplaceFind, selected.Contains("\n") ? "" : selected, true, false);
                 break;
+            }
             case EditorCommand.GoToLine:
                 EditorCore.Command.GoToView = window.Id;
                 EditorCore.Command.Enter("Go To Line", FieldKind.GoToLine, null, false, true);
@@ -190,13 +188,13 @@ static class Commands
                 return true;
             }
             case EditorCommand.Cut:
-                CutOrCopy(doc, true);
+                EditorCore.Clips = CutOrCopy(doc, true);
                 return true;
             case EditorCommand.Copy:
-                CutOrCopy(doc, false);
+                EditorCore.Clips = CutOrCopy(doc, false);
                 return true;
             case EditorCommand.Paste:
-                Paste(doc);
+                Paste(doc, EditorCore.Clips);
                 return true;
             case EditorCommand.Undo:
                 doc.Undo();
@@ -637,56 +635,37 @@ static class Commands
         return (line1, col1, line2, col2 + 3);
     }
 
-    static void CutOrCopy(Doc doc, bool delete)
+    // The selected texts of doc, one for each cursor. A cursor without a selection gives its whole line. delete takes them out of the doc
+    static List<Clip> CutOrCopy(Doc doc, bool delete)
     {
-        var full = "";
-        var n = doc.SelectionCount();
-        List<string> clips = [];
-        List<bool> whole = [];
-        for (var i = 0; i < n; i++)
-        {
-            clips.Add("");
-            whole.Add(false);
-        }
-        for (var idx = n; idx >= 1; idx--)
+        var clips = Lists.Repeat(new Clip("", false), doc.SelectionCount());
+        for (var idx = clips.Count; idx >= 1; idx--)
         {
             if (!doc.HasSelectionIdx(idx))
                 continue;
             var (l1, c1, l2, c2, _) = doc.GetSelectionIdx(idx, true);
-            var text = "";
             if (l1 != l2 || c1 != c2)
             {
-                text = doc.GetText(l1, c1, l2, c2);
-                full = full == "" ? text : $"{text} {full}";
-                whole[idx - 1] = false;
+                clips[idx - 1] = new Clip(doc.GetText(l1, c1, l2, c2), false);
                 if (delete)
                     doc.DeleteToCursorLineCol(idx, 0, 0);
+                continue;
             }
-            else
+            clips[idx - 1] = new Clip(doc.Lines[l1 - 1], true);
+            if (delete)
             {
-                // The whole line if nothing is selected
-                text = doc.Lines[l1 - 1];
-                full = full == "" ? $"{text}\n" : $"{text}\n{full}";
-                whole[idx - 1] = true;
-                if (delete)
-                {
-                    if (l1 < doc.Lines.Count)
-                        doc.Remove(l1, 1, l1 + 1, 1);
-                    else if (doc.Lines.Count == 1)
-                        doc.Remove(l1, 1, l1, Str.Huge);
-                    else
-                        doc.Remove(l1 - 1, Str.Huge, l1, Str.Huge);
-                    doc.SetSelections(idx, l1, c1, l2, c2);
-                }
+                if (l1 < doc.Lines.Count)
+                    doc.Remove(l1, 1, l1 + 1, 1);
+                else if (doc.Lines.Count == 1)
+                    doc.Remove(l1, 1, l1, Str.Huge);
+                else
+                    doc.Remove(l1 - 1, Str.Huge, l1, Str.Huge);
+                doc.SetSelections(idx, l1, c1, l2, c2);
             }
-            clips[idx - 1] = text;
         }
         if (delete)
             doc.MergeCursors();
-        EditorCore.CursorClipboard = clips;
-        EditorCore.CursorClipboardWholeLine = whole;
-        EditorCore.CursorClipboardFull = full;
-        EditorCore.Clipboard = full;
+        return clips;
     }
 
     static void InsertPaste(Doc doc, string value, bool wholeLine, int idx)
@@ -703,37 +682,26 @@ static class Commands
             doc.TextInput(value, idx);
     }
 
-    static void Paste(Doc doc)
+    // Puts each clip at its cursor, or all of them at every cursor if there are not as many. They are lines only if all of them are
+    static void Paste(Doc doc, List<Clip> clips)
     {
-        var clipboard = EditorCore.Clipboard;
-        if (EditorCore.CursorClipboardFull != clipboard || EditorCore.CursorClipboard.Count == 0)
-        {
-            EditorCore.CursorClipboard = [];
-            EditorCore.CursorClipboardWholeLine = [];
-            for (var idx = 1; idx <= doc.SelectionCount(); idx++)
-                InsertPaste(doc, clipboard, false, idx);
-            return;
-        }
-        var onlyWhole = true;
-        foreach (var w in EditorCore.CursorClipboardWholeLine)
-            if (!w)
-                onlyWhole = false;
-        if (EditorCore.CursorClipboardWholeLine.Count == doc.SelectionCount())
+        var lines = clips.All(clip => clip.IsLine);
+        if (clips.Count == doc.SelectionCount())
         {
             for (var idx = 1; idx <= doc.SelectionCount(); idx++)
-                InsertPaste(doc, EditorCore.CursorClipboard[idx - 1], onlyWhole, idx);
+                InsertPaste(doc, clips[idx - 1].Text, lines, idx);
             return;
         }
         List<int> selections = [];
         for (var idx = 1; idx <= doc.SelectionCount(); idx++)
         {
-            for (var cb = 0; cb < EditorCore.CursorClipboard.Count; cb++)
+            foreach (var clip in clips)
             {
-                InsertPaste(doc, EditorCore.CursorClipboard[cb], onlyWhole, idx);
-                if (!onlyWhole)
+                InsertPaste(doc, clip.Text, lines, idx);
+                if (!lines)
                     AddSel(doc, idx, selections);
             }
-            if (onlyWhole)
+            if (lines)
                 AddSel(doc, idx, selections);
         }
         for (var i = 0; i + 3 < selections.Count; i += 4)
@@ -783,9 +751,8 @@ static class Commands
 
     static void SaveDoc(Doc doc, string? typed)
     {
-        string? filename = typed is { } t ? Paths.ToProject(t) : null;
-        if (!doc.Save(filename, filename is { } name ? Paths.Absolute(name) : null))
-            EditorCore.Error("no filename set to default to");
+        string? filename = typed is { } t ? Paths.ToProject(EditorCore.ProjectDir, t) : null;
+        doc.Save(filename, filename is { } name ? Paths.Absolute(EditorCore.ProjectDir, name) : null);
     }
 
     static void SaveAs(DocView dv)
@@ -794,7 +761,7 @@ static class Commands
         if (dv.Doc.Filename != null)
             text = dv.Doc.Filename;
         else if (EditorCore.ViewOf(EditorCore.LastActive) is { } last && last.Doc.AbsFilename is { } path && Paths.Dirname(path) is { } dir)
-            text = $"{Paths.ToProject(dir)}/";
+            text = $"{Paths.ToProject(EditorCore.ProjectDir, dir)}/";
         EditorCore.Command.Enter("Save As", FieldKind.SaveAs, text, false, true);
     }
 
@@ -803,15 +770,15 @@ static class Commands
         string? text = null;
         if (EditorCore.ActiveWindowView() is { } dv && dv.Doc.AbsFilename is { } absFilename && Paths.Dirname(absFilename) is { } dir)
         {
-            var place = Paths.ToProject(dir);
-            text = place == Paths.ProjectDir ? "" : $"{place}/";
+            var place = Paths.ToProject(EditorCore.ProjectDir, dir);
+            text = place == EditorCore.ProjectDir ? "" : $"{place}/";
         }
         EditorCore.Command.Enter("Open File", FieldKind.OpenFile, text, false, true);
     }
 
     static void FindFile()
     {
-        if (Paths.ProjectFiles() == null)
+        if (Paths.ProjectFiles(EditorCore.ProjectDir) == null)
         {
             OpenFile();
             return;
@@ -827,23 +794,16 @@ static class Commands
             case FieldKind.None:
                 break;
             case FieldKind.Find:
-                EditorCore.AddPreviousFind(EditorCore.PreviousFind, text);
-                if (foundExpression)
-                {
-                    hasLastFind = true;
-                    lastText = text;
-                    break;
-                }
-                EditorCore.Error($"Couldn't find \"{text}\"");
-                BackToFindStart();
+                Finding.Remember(EditorCore.Finding.Texts, text);
+                EditorCore.Finding.Accept();
                 break;
             case FieldKind.ReplaceFind:
-                EditorCore.AddPreviousFind(EditorCore.PreviousFind, text);
+                Finding.Remember(EditorCore.Finding.Texts, text);
                 EditorCore.Command.ReplaceOld = text;
                 EditorCore.Command.Enter($"Replace Text \"{text}\" With", FieldKind.ReplaceWith, text, true, false);
                 break;
             case FieldKind.ReplaceWith:
-                EditorCore.AddPreviousFind(EditorCore.PreviousReplace, text);
+                Finding.Remember(EditorCore.Finding.Replacements, text);
                 if (FindTarget() is { } target && replaceOld != "")
                     Replace(target.Doc, replaceOld, text);
                 break;
@@ -851,11 +811,11 @@ static class Commands
                 GoToLine(goToView, item is { } i && i.Line > 0 ? i.Line : text.ToIntOrNull() ?? 0, item != null);
                 break;
             case FieldKind.OpenFile:
-                var full = Paths.Absolute(text);
+                var full = Paths.Absolute(EditorCore.ProjectDir, text);
                 EditorCore.OpenDocView(EditorCore.OpenDoc(Paths.Exists(full) ? full : null));
                 break;
             case FieldKind.FindFile:
-                EditorCore.OpenDocView(EditorCore.OpenDoc(Paths.Absolute(item is { } chosen ? chosen.Text : text)));
+                EditorCore.OpenDocView(EditorCore.OpenDoc(Paths.Absolute(EditorCore.ProjectDir, item is { } chosen ? chosen.Text : text)));
                 break;
             case FieldKind.SaveAs:
                 if (EditorCore.ActiveWindowView() is { } window)
@@ -868,98 +828,19 @@ static class Commands
     public static void CancelCommand(FieldKind kind, bool explicitly)
     {
         if (kind == FieldKind.Find && explicitly)
-            BackToFindStart();
+            EditorCore.Finding.Back();
     }
 
     static void GoToLine(int view, int line, bool suggested)
     {
-        if (line <= 0 && !suggested)
-        {
-            EditorCore.Error("Invalid line number or unmatched string");
-            return;
-        }
-        if (EditorCore.ViewOf(view) is not { } target)
+        if ((line <= 0 && !suggested) || EditorCore.ViewOf(view) is not { } target)
             return;
         target.Doc.SetCaret(line, 1);
         target.ScrollToLine(line, true, false);
     }
 
-    // Puts the selection back to where the search started
-    static void BackToFindStart()
-    {
-        if (EditorCore.ViewOf(lastFindView) is not { } view || lastSel.Count != 4)
-            return;
-        view.Doc.SetSelection(lastSel[0], lastSel[1], lastSel[2], lastSel[3]);
-        view.ScrollToMakeVisible(lastSel[0], lastSel[1]);
-    }
-
-    // Search ------------------------------------------------------------------
-
-    // Search target (if called from CommandView, the view where the search started)
-    static DocView? FindTarget()
-    {
-        var w = EditorCore.ActiveWindowView();
-        if (w != null)
-            return w;
-        return EditorCore.ViewOf(lastFindView);
-    }
-
-    static void StartFind(DocView dv)
-    {
-        lastFindView = dv.Id;
-        var (l1, c1, l2, c2) = dv.Doc.GetSelection(false);
-        lastSel = [l1, c1, l2, c2];
-        var text = dv.Doc.GetText(l1, c1, l2, c2);
-        foundExpression = false;
-        EditorCore.Command.Enter("Find Text", FieldKind.Find, text, true, false);
-    }
-
-    static void StartReplace(DocView dv)
-    {
-        lastFindView = dv.Id;
-        var (l1, c1, l2, c2) = dv.Doc.GetSelection(false);
-        var selected = dv.Doc.GetText(l1, c1, l2, c2);
-        EditorCore.Command.Enter("Find To Replace Text", FieldKind.ReplaceFind, l1 == l2 ? selected : "", true, false);
-    }
-
-    // Searches for the typed text from where the search started and selects it
-    public static void UpdatePreview(string text)
-    {
-        if (EditorCore.ViewOf(lastFindView) is not { } view || lastSel.Count != 4)
-            return;
-        if (text != "" && view.Doc.Find(lastSel[0], lastSel[1], text, !caseSensitive, true, false) is { } found)
-        {
-            view.Doc.SetSelection(found.L2, found.C2, found.L1, found.C1);
-            view.ScrollToLine(found.L2, true, false);
-            foundExpression = true;
-        }
-        else
-        {
-            view.Doc.SetSelection(lastSel[0], lastSel[1], lastSel[2], lastSel[3]);
-            foundExpression = false;
-        }
-        hasLastFind = true;
-        lastText = text;
-    }
-
-    static void RepeatFind(DocView dv, bool reverse)
-    {
-        if (!hasLastFind)
-        {
-            EditorCore.Error("No find to continue from");
-            return;
-        }
-        var (sl1, sc1, sl2, sc2) = dv.Doc.GetSelection(true);
-        var line = reverse ? sl1 : sl2;
-        var col = reverse ? sc1 : sc2;
-        if (dv.Doc.Find(line, col, lastText, !caseSensitive, true, reverse) is { } found)
-        {
-            dv.Doc.SetSelection(found.L2, found.C2, found.L1, found.C1);
-            dv.ScrollToLine(found.L2, true, false);
-        }
-        else
-            EditorCore.Error($"Couldn't find \"{lastText}\"");
-    }
+    // The view of the window, also while the bar is open
+    static DocView? FindTarget() => EditorCore.ActiveWindowView() ?? EditorCore.Finding.From;
 
     static bool HasUniqueSelection(Doc doc)
     {
