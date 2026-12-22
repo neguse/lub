@@ -100,7 +100,7 @@ public static class Backends
             var snapshot = Path.Combine(run.Temp, "snapshot");
             foreach (var (bad, error) in new[]
             {
-                (new[] { "-o", snapshot, "--backend", site.Backend }, "lub: export draws nothing, so it takes no --backend"),
+                (new[] { "-o", snapshot, "--backend", site.Backend }, "lub: export draws nothing and runs one frame, so it takes no --control and no --backend"),
                 (new[] { "--backend", "-o", snapshot }, "lub: --backend needs <backend>[:<device>]"),
                 ([], "usage: lub export <web|linux|windows|macos|ios|android> <entry> -o <dir>"),
             })

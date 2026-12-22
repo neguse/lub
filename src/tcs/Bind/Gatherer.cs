@@ -369,6 +369,68 @@ class Gatherer
         return !HasOtherStatics() || Order.Find(visited, 0) == null && Order.Wrong.Count == 0;
     }
 
+    // The walk comes only once to what is wrong with some types inside of something with T's, and says it at the first place that has led there.
+    // This says it at all the others.
+    void SayElsewhere()
+    {
+        var leading = FindLeading();
+        if (leading.Count == 0) return;
+        HashSet<Error> said = [];
+        foreach (var error in errors) said.Add(error);
+        foreach (var entry in visited)
+        {
+            if (entry.Arguments.Count > 0 || PieceOf(entry) is not { } piece || IsLeftOut(entry)) continue;
+            if (!entry.Needs.Any(need => leading.Contains(need.Entry))) continue;
+            // Its Needs have each only once.
+            if (piece.Written is { } written && written.IsTaken) Bodies.Read(piece);
+            if (piece.Reading is not { } reading) continue;
+            List<Need> all = [.. entry.Needs];
+            foreach (var use in piece.Written is { } now ? now.Uses : [])
+                if (use.Target is Method method) all.Add(new Need(EntryOfMethod(method, use.Arguments), use.At));
+                else if (use.Target is Ability ability) all.Add(new Need(EntryOfAnswer(ability, use.Arguments[0]), use.At));
+            foreach (var need in all)
+            {
+                List<string> texts = [];
+                FindWrong(need.Entry, leading, [], texts);
+                foreach (var text in texts)
+                {
+                    var error = new Error(reading.Placed(need.At), text);
+                    if (!said.Contains(error)) errors.Add(error);
+                    said.Add(error);
+                }
+            }
+        }
+    }
+
+    // What is wrong by itself, and all that has its place from where it is asked for and leads there.
+    HashSet<Entry> FindLeading()
+    {
+        HashSet<Entry> leading = [];
+        var inside = visited.Where(entry => (entry.Arguments.Count > 0 || PieceOf(entry) == null) && !IsLeftOut(entry));
+        foreach (var entry in inside)
+            if (entry.Faults != null) leading.Add(entry);
+        var before = 0;
+        while (before < leading.Count)
+        {
+            before = leading.Count;
+            foreach (var entry in inside)
+                if (entry.Needs.Any(need => leading.Contains(need.Entry))) leading.Add(entry);
+        }
+        return leading;
+    }
+
+    static void FindWrong(Entry entry, HashSet<Entry> leading, HashSet<Entry> been, List<string> texts)
+    {
+        if (!leading.Contains(entry) || been.Contains(entry)) return;
+        been.Add(entry);
+        foreach (var fault in entry.Faults ?? []) texts.Add(fault.Text);
+        foreach (var need in entry.Needs) FindWrong(need.Entry, leading, been, texts);
+    }
+
+    // Whether the walk does not go into it: into a wrong body, or into what belongs to a type that can not be.
+    bool IsLeftOut(Entry entry) =>
+        bad.Count > 0 && IsInBadType(entry) || entry.Source is TypeSource type && bad.Contains(type.Type) || PieceOf(entry) is { } piece && (piece.Reading is not { } reading || reading.Errors != null);
+
     void ForgetBacklog()
     {
         Declared.Backlog.Entries = [];
@@ -408,6 +470,7 @@ class Gatherer
         AskRoots();
         foreach (var game in games) Ask(EntryOfGame(game), Names.HeadingOf(Declared.Names.DeclarationOf(game.Sources[0])).Name.At, null);
         Run();
+        if (wrong.Count > before) SayElsewhere();
         if (wrong.Count > before || said.Count > 0) return;
         errors = [];
         var rooted = visited.Count;

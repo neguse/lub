@@ -1446,7 +1446,7 @@ static void put_members(Json *json, const Place *of, bool *is_first,
     char number[16];
     snprintf(number, sizeof number, "Item%d", (int)(i + 1));
     put_member(json, is_first, member->name[0] ? member->name : number);
-    put_json(json, (Place){member->type, of->at + member->offset, of->owner},
+    put_json(json, (Place){member->type, of->at + member->offset, NULL},
              depth - 1);
   }
 }
@@ -1540,6 +1540,7 @@ static void put_json(Json *json, Place place, int32_t depth) {
     put_member(json, &is_first, "$case");
     put_json_text(json->into, name);
   }
+  place.owner = NULL; // until a box is opened
   Place of = open(place);
   if (!of.type) {
     if (name)
@@ -1549,8 +1550,8 @@ static void put_json(Json *json, Place place, int32_t depth) {
     return;
   }
   if (name && of.type->kind == TCS_VALUE) {
-    // One that has a memory of its own can have another one of its kind inside.
-    if (depth > 0 || of.owner == place.owner)
+    // One in a box can have another one of its kind inside.
+    if (depth > 0 || !of.owner)
       put_members(json, &of, &is_first, depth);
     put(json->into, "}", 1);
     return;
