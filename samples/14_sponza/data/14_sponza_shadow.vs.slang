@@ -6,7 +6,7 @@ struct ShadowUniforms {
 };
 ConstantBuffer<ShadowUniforms> u;
 
-// Io.InterleavePnut layout (16 floats per vertex).
+// The layout of MeshLayout.PositionNormalUvTangent.
 struct V {
   float3 pos;
   float pad0;
