@@ -86,7 +86,7 @@ static class Choices
                 foreach (var other in values)
                     if (IsLost(body, other, type, to))
                     {
-                        body.Wrong(other.At, $"in C# this null becomes a {body.Show(type)} without anything in it; write the two ways with if");
+                        body.Wrong(other.At, $"in C# this null becomes {body.A(type)} without anything in it; write the two ways with if");
                         return;
                     }
     }

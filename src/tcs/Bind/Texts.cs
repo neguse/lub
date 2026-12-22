@@ -47,12 +47,12 @@ static class Texts
     static Expression ReadFormatted(BodyReader body, Place at, Hole hole, Typed value)
     {
         var digits = new IntLiteral(hole.Digits);
-        if (Numbers.KindOf(value.Type) is not { } kind) return Wrong(body, at, $"only numbers have a format, not a {body.Show(value.Type)}");
+        if (Numbers.KindOf(value.Type) is not { } kind) return Wrong(body, at, $"only numbers have a format, not {body.A(value.Type)}");
         if (hole.Format == Format.Fixed)
             return Numbers.IsWhole(kind)
-                ? Wrong(body, at, $"F is for float and double; a {body.Show(value.Type)} has no digits behind a point")
+                ? Wrong(body, at, $"F is for float and double; {body.A(value.Type)} has no digits behind a point")
                 : Show(body, at, kind == NumberKind.Float ? "FloatFixed" : "DoubleFixed", value.Code, digits);
-        if (!Numbers.IsWhole(kind)) return Wrong(body, at, $"D and X are for whole numbers, not for a {body.Show(value.Type)}; write F");
+        if (!Numbers.IsWhole(kind)) return Wrong(body, at, $"D and X are for whole numbers, not for {body.A(value.Type)}; write F");
         if (hole.Format == Format.Decimal) return Show(body, at, "LongDecimal", kind == NumberKind.Long ? value.Code : new Convert(kind, NumberKind.Long, value.Code), digits);
         return kind == NumberKind.Long
             ? Show(body, at, "LongHex", value.Code, digits)

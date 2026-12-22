@@ -64,6 +64,7 @@ class BodyReader
 
     public TypeTable Table() => To.Table;
     public string Show(TypeId type) => To.Table.Show(type);
+    public string A(TypeId type) => To.Table.A(type);
     public Site Where() => Reader.Site;
 
     public void Wrong(Place at, string text) => To.Errors.Add(new Error(at, text));

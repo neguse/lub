@@ -150,10 +150,10 @@ static class Conversions
         var table = body.Table();
         var given = table.Show(from);
         var wanted = table.Show(to);
-        if (table.InMaybe(from) is { } inside && CanChange(body.Contents, inside, to)) return $"this is a {given} and may be null; take the {table.Show(inside)} out with `is {{ }} x` or ??";
-        if (Numbers.KindOf(from) != null && Numbers.KindOf(to) != null) return $"a {given} does not become a {wanted} by itself; write ({wanted}) in front";
-        if (table.InList(from) is { } some && table.InList(to) is { } other && CanChange(body.Contents, some, other)) return $"a {given} is no {wanted}; write [.. xs] for a new list of these items";
-        return $"this is a {given}, not a {wanted}";
+        if (table.InMaybe(from) is { } inside && CanChange(body.Contents, inside, to)) return $"this is {Words.A(given)} and may be null; take the {table.Show(inside)} out with `is {{ }} x` or ??";
+        if (Numbers.KindOf(from) != null && Numbers.KindOf(to) != null) return $"{Words.A(given)} does not become {Words.A(wanted)} by itself; write ({wanted}) in front";
+        if (table.InList(from) is { } some && table.InList(to) is { } other && CanChange(body.Contents, some, other)) return $"{Words.A(given)} is no {wanted}; write [.. xs] for a new list of these items";
+        return $"this is {Words.A(given)}, not {Words.A(wanted)}";
     }
 
     static Expression ToTuple(BodyReader body, Place at, TupleOperand tuple, TypeId to)

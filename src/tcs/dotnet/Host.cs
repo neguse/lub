@@ -1,5 +1,5 @@
 // Not TinyC#: the .NET side of src/tcs/Cli/Host.ref.cs.
-namespace Cli;
+namespace Machine;
 
 static partial class Host
 {

@@ -28,10 +28,10 @@ static class Making
     static string WhyNoNew(BodyReader body, TypeId type)
     {
         if (body.Contents.ContainerOf(type) == ContainerKind.Grid) return $"write {body.Show(type)}.Make(width, height, fill)";
-        if (body.Contents.ContainerOf(type) != ContainerKind.None) return $"write [ ] for a {body.Show(type)}, with the type in front of the name";
-        if (body.Contents.CasesOf(type) != null) return $"a {body.Show(type)} is made from one of its cases, without new";
+        if (body.Contents.ContainerOf(type) != ContainerKind.None) return $"write [ ] for {body.A(type)}, with the type in front of the name";
+        if (body.Contents.CasesOf(type) != null) return $"{body.A(type)} is made from one of its cases, without new";
         if (body.Contents.IsInterface(type)) return $"{body.Show(type)} is an interface; make an object of a class that implements it";
-        return $"there is no new for a {body.Show(type)}";
+        return $"there is no new for {body.A(type)}";
     }
 
     public static Operand ReadObject(BodyReader body, Place at, NewObjectSyntax syntax)
@@ -80,7 +80,7 @@ static class Making
         if (of is not { } value) return Operands.Fail(at);
         if (body.Table().InMaybe(value.Type) is { } inside) return body.Fail(at, Lookup.WhyMaybe(body, inside));
         if (body.Contents.ValueOf(value.Type) is not { } content || body.Contents.PartsOf(value.Type) is not { } types)
-            return body.Fail(at, $"with makes a copy of a record struct, not of a {body.Show(value.Type)}");
+            return body.Fail(at, $"with makes a copy of a record struct, not of {body.A(value.Type)}");
 
         List<Statement> first = [];
         var held = body.Hold(first, at, value.Code);

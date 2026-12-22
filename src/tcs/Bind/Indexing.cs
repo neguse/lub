@@ -37,12 +37,12 @@ static class Indexing
         };
         if (wanted.Count == 0)
         {
-            body.Wrong(at, container.Type == Types.String ? "a string has no [ ]; s.Chars() gives its characters" : $"a {body.Show(container.Type)} has no [ ]");
+            body.Wrong(at, container.Type == Types.String ? "a string has no [ ]; s.Chars() gives its characters" : $"{body.A(container.Type)} has no [ ]");
             return null;
         }
         if (wanted.Count != values.Count)
         {
-            body.Wrong(at, $"between the [ ] of a {body.Show(container.Type)} stands {TypeReader.Counted(wanted.Count, "value")}");
+            body.Wrong(at, $"between the [ ] of {body.A(container.Type)} stands {Words.Counted(wanted.Count, "value")}");
             return null;
         }
         List<Expression> places = [];

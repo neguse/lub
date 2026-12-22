@@ -80,7 +80,7 @@ static class Statements
             }
             else code = Conversions.To(body, operand, body.Result);
         }
-        else if (body.Result != Types.None && body.Result != TypeTable.Unknown) body.Wrong(at, $"return gives a {body.Show(body.Result)} here");
+        else if (body.Result != Types.None && body.Result != TypeTable.Unknown) body.Wrong(at, $"return gives {body.A(body.Result)} here");
         body.Set = null;
         return [Writer.Make(at, new Return(code))];
     }
@@ -125,7 +125,7 @@ static class Statements
     static List<TypeId>? TakeApart(BodyReader body, Place at, int count, TypeId type)
     {
         if (type == TypeTable.Unknown) return null;
-        if (body.Table().Of(type) is not Tuple tuple) body.Wrong(at, $"only a tuple is taken apart, not a {body.Show(type)}");
+        if (body.Table().Of(type) is not Tuple tuple) body.Wrong(at, $"only a tuple is taken apart, not {body.A(type)}");
         else if (tuple.Types.Count != count) body.Wrong(at, $"{count} names for the {tuple.Types.Count} parts of {body.Show(type)}");
         else return tuple.Types;
         return null;
@@ -231,7 +231,7 @@ static class Statements
             ContainerKind.HashSet or ContainerKind.Queue => "; write .Items() behind it",
             _ => type == Types.String ? "; s.Chars() gives its characters" : "",
         };
-        body.Wrong(at, $"foreach walks a List, not a {body.Show(type)}{hint}");
+        body.Wrong(at, $"foreach walks a List, not {body.A(type)}{hint}");
         return TypeTable.Unknown;
     }
 
@@ -306,7 +306,7 @@ static class Statements
         // Without a default C# sees a way around all sections, also where they are for everything there is.
         body.Set = fits.Any(fit => fit is AnyFit) && isRight ? exit.Behind : Flow.Join(before, exit.Behind);
         if (!isRight) return [];
-        _ = Patterns.AskCovering(body, at, fits, syntax.Sections.Select(section => section.Pattern.At), subject.Type);
+        _ = Patterns.AskCovering(body, at, fits, syntax.Sections.Select(section => section.Pattern.At), subject.Type, "default");
         var chosen = Switches.Write(body, at, subject, fits, arms);
         if (!exit.IsLeft) return [.. code, .. chosen];
         return [.. code, Writer.Make(at, new Loop(exit.Number, [.. chosen, Writer.Make(at, new Break(exit.Number))], []))];

@@ -65,14 +65,19 @@ class Scopes
         var scope = open.Count - 1;
         while (open[scope].IsPassing) scope--;
         var start = open[scope].Start;
-        if (seen.ContainsKey(name)) return $"there is already a {name} here";
+        if (seen.ContainsKey(name))
+        {
+            // Who declares it again does not mean the one of the other section further down.
+            elsewhere.Remove(name);
+            return $"there is already {Words.A(name)} here";
+        }
         var isInside = declared.GetOrNull(name) is { } inside && inside >= start;
         var isUsed = used.GetOrNull(name) is { } before && before >= start;
         // It is there also when something is wrong with it, so that nobody misses it further down.
         seen[name] = local;
         open[scope].Names.Add(name);
         declared[name] = now;
-        if (isInside) return $"a block in here has a {name} already; one name is one local in the whole block";
+        if (isInside) return $"a block in here has {Words.A(name)} already; one name is one local in the whole block";
         return isUsed ? $"{name} already stands for something else further up in this block" : null;
     }
 }

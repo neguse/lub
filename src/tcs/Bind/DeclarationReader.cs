@@ -61,7 +61,7 @@ class DeclarationReader
         List<TypeId> variables = [.. before];
         foreach (var parameter in parameters)
         {
-            if (variables.Any(other => To.Table.Show(other) == parameter.Name.Text)) Wrong(parameter.Name.At, $"there is already a {parameter.Name.Text}");
+            if (variables.Any(other => To.Table.Show(other) == parameter.Name.Text)) Wrong(parameter.Name.At, $"there is already {Words.A(parameter.Name.Text)}");
             variables.Add(To.Table.MakeVariable(variables.Count, parameter.Name.Text, parameter.Constraint));
         }
         return variables;
@@ -188,7 +188,7 @@ class DeclarationReader
         {
             if (member.Number is { } number) next = NumberOf(number) ?? next;
             if (member.Name.Text == "value__") WrongName(member.Name);
-            if (members.ByName.ContainsKey(member.Name.Text)) Wrong(member.Name.At, $"there is already a {member.Name.Text}");
+            if (members.ByName.ContainsKey(member.Name.Text)) Wrong(member.Name.At, $"there is already {Words.A(member.Name.Text)}");
             else
             {
                 members.ByName[member.Name.Text] = new EnumNameMember(next);
@@ -235,7 +235,7 @@ class DeclarationReader
         if (Reserved.IsMember(name.Text, To.Names.Types[type.Number].Declaration)) WrongName(name);
         else if (name.Text == To.Names.Types[type.Number].Name) Wrong(name.At, $"{name.Text} is the name of the type itself");
         else if (members.ByName.ContainsKey(name.Text) || members.Variables.Any(variable => To.Table.Show(variable) == name.Text))
-            Wrong(name.At, $"there is already a {name.Text} in {To.Names.Types[type.Number].Name}");
+            Wrong(name.At, $"there is already {Words.A(name.Text)} in {To.Names.Types[type.Number].Name}");
         else members.ByName[name.Text] = member;
     }
 
@@ -249,10 +249,10 @@ class DeclarationReader
         {
             if (!known) Wrong(field.Type.At, "a const is a number, a bool, a string or a name of an enum; write static readonly");
             AddMember(type, members, field.Name, new ConstMember(new ConstNumber(To.Consts.Count)));
-            To.Consts.Add(new ConstField { Name = field.Name, In = type, File = reader.Site.File, Type = read, Access = field.Access, Initial = initial });
+            To.Consts.Add(new ConstField { Name = field.Name, In = type, File = reader.Site.File, Type = read, Access = field.Access, Initial = initial, Value = known ? new NotRead() : new NoConstant() });
             return;
         }
-        if (field.Kind == FieldKind.StaticReadonly && known && read != TypeTable.Unknown) Wrong(field.Name.At, $"write const for a {To.Table.Show(read)}");
+        if (field.Kind == FieldKind.StaticReadonly && known && read != TypeTable.Unknown) Wrong(field.Name.At, $"write const for {To.Table.A(read)}");
         AddMember(type, members, field.Name, new StaticMember(new StaticNumber(To.Statics.Count)));
         To.Statics.Add(new StaticField(field.Name, type, reader.Site.File, read, field.Access, field.Kind == FieldKind.StaticReadonly, initial));
     }
@@ -398,7 +398,7 @@ class DeclarationReader
         if (method.Result == Types.None) Wrong(at, "an operator gives a result");
         if (count != 2 && !(count == 1 && signature.Name.Text == "-")) Wrong(at, $"{signature.Name.Text} takes two values; only - can also stand in front of one");
         else if (!method.Parameters.Any(parameter => parameter.Type == members.Self || parameter.Type == TypeTable.Unknown))
-            Wrong(at, $"one side of the operator is a {To.Table.Show(members.Self)}");
+            Wrong(at, $"one side of the operator is {To.Table.A(members.Self)}");
         else if (members.Operators.Any(other => IsSameOperator(To.Methods[other.Number], method))) Wrong(at, $"there is already a {signature.Name.Text} for these types");
         members.Operators.Add(new MethodNumber(To.Methods.Count));
         members.Methods.Add(new MethodNumber(To.Methods.Count));

@@ -195,7 +195,7 @@ static class Operators
     static Operand AgainstNull(BodyReader body, Place at, bool isEqual, Operand other)
     {
         if (Conversions.Settle(body, other) is not { } value) return Operands.Fail(at);
-        if (body.Table().InMaybe(value.Type) == null) return body.Fail(at, $"a {body.Show(value.Type)} is never null");
+        if (body.Table().InMaybe(value.Type) == null) return body.Fail(at, $"{body.A(value.Type)} is never null");
         return Operands.Of(at, Types.Bool, new IsCase(value.Code, isEqual ? 0 : 1));
     }
 
@@ -211,7 +211,7 @@ static class Operators
     static string? NoEquality(BodyReader body, TypeId type)
     {
         var contents = body.Contents;
-        if (contents.ContainerOf(type) != ContainerKind.None) return $"a {body.Show(type)} can not be compared; compare what is in it";
+        if (contents.ContainerOf(type) != ContainerKind.None) return $"{body.A(type)} can not be compared; compare what is in it";
         if (contents.CasesOf(type) != null) return $"the union {body.Show(type)} can not be compared; ask with is or switch";
         return contents.NoAnswer(Ability.Same, type);
     }
@@ -242,7 +242,7 @@ static class Operators
                 ? Folded(body, at, Folding.Calculate(ArithmeticOperator.Xor, bits, ones), Types.OfNumber(kind))
                 : Operands.Of(at, Types.OfNumber(kind), new Arithmetic(ArithmeticOperator.Xor, kind, wide.Code, Numbers.Literal(ones, Types.OfNumber(kind))));
         }
-        return body.Fail(at, body.Table().InMaybe(value.Type) is { } inside ? Lookup.WhyMaybe(body, inside) : $"there is no {sign} for a {body.Show(value.Type)}");
+        return body.Fail(at, body.Table().InMaybe(value.Type) is { } inside ? Lookup.WhyMaybe(body, inside) : $"there is no {sign} for {body.A(value.Type)}");
     }
 
     public static Operand Cast(BodyReader body, Place at, TypeId to, Operand of)
@@ -250,9 +250,9 @@ static class Operators
         if (to == TypeTable.Unknown || Conversions.Settle(body, NumberOf(of)) is not { } value) return Operands.Fail(at);
         if (Numbers.KindOf(to) is not { } wanted) return body.Fail(at, $"only numbers are converted by a type in front, not to {body.Show(to)}");
         if (Numbers.KindOf(value.Type) is not { } given)
-            return body.Fail(at, body.Table().InMaybe(value.Type) is { } inside ? Lookup.WhyMaybe(body, inside) : $"a {body.Show(value.Type)} does not become a {body.Show(to)}");
+            return body.Fail(at, body.Table().InMaybe(value.Type) is { } inside ? Lookup.WhyMaybe(body, inside) : $"{body.A(value.Type)} does not become {body.A(to)}");
         if (value.Constant is not { } known) return Operands.Of(at, to, given == wanted ? value.Code : new Convert(given, wanted, value.Code));
-        return Numbers.Fits(known, wanted) ? Operands.Known(at, to, Numbers.Change(known, wanted)) : body.Fail(at, $"this number does not fit into a {body.Show(to)}");
+        return Numbers.Fits(known, wanted) ? Operands.Known(at, to, Numbers.Change(known, wanted)) : body.Fail(at, $"this number does not fit into {body.A(to)}");
     }
 
     // ---- The operators that a record struct has written

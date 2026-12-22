@@ -40,7 +40,7 @@ class DeclarationChecks
                     continue;
                 }
                 var there = Declarations.Methods[own.Methods[0].Number];
-                if (there.Kind != MethodKind.Instance) Wrong(there.Name.At, $"{table.Show(one)} asks for a {name} without static");
+                if (there.Kind != MethodKind.Instance) Wrong(there.Name.At, $"{table.Show(one)} asks for {Words.A(name)} without static");
                 else if (there.Access != Access.Public) Wrong(there.Name.At, $"{name} does what {table.Show(one)} asks for, so it is public");
                 else if (there.OwnVariables > 0 || !IsSame(method, there, asked.Arguments)) Wrong(there.Name.At, $"{table.Show(one)} asks for {Signed(method, asked.Arguments)}");
             }
@@ -87,7 +87,7 @@ class DeclarationChecks
         var components = Components.Find(edges);
         for (var i = 0; i < edges.Count; i++)
             if (edges[i].Any(other => components[other] == components[i]))
-                Wrong(Declarations.Names.Types[i].Heading.Name.At, $"a {Declarations.Names.Types[i].Name} would have a {Declarations.Names.Types[i].Name} in it, and so on without an end; put a List or a union between");
+                Wrong(Declarations.Names.Types[i].Heading.Name.At, $"{Words.A(Declarations.Names.Types[i].Name)} would have {Words.A(Declarations.Names.Types[i].Name)} in it, and so on without an end; put a List or a union between");
     }
 
     Held Holds(TypeNumber type)

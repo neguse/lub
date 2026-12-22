@@ -27,7 +27,7 @@ static class Assignments
         if (syntax.Operator is not { } by) return [Store(body, at, known, Conversions.To(body, right, TypeOf(known)))];
         if (IsStep(syntax.Value) && Numbers.KindOf(TypeOf(known)) == null && TypeOf(known) != TypeTable.Unknown)
         {
-            body.Wrong(at, $"only a number counts up and down, not a {body.Show(TypeOf(known))}");
+            body.Wrong(at, $"only a number counts up and down, not {body.A(TypeOf(known))}");
             return [];
         }
         // The object and the numbers are evaluated once, and the old value is read before the right side.
