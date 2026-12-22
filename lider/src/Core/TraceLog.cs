@@ -68,14 +68,14 @@ class TraceLog
             files[name].Lines = [];
     }
 
-    // When narrowed to one instance, pin is the key that instance was registered with (Sys.InspectPin).
+    // Takes the record of the last frame of game. When narrowed to one instance, pin is the key that instance was registered with (Sys.InspectPin).
     // Lines passed only by other instances of the same class do not count as passed
-    public void Take(string pin = "")
+    public void Take(GameVersion game, string pin = "")
     {
         Frame++;
-        foreach (var key in Watched.TakeTraceFor(pin))
+        foreach (var key in game.TakeTraceFor(pin))
             Hit(key);
-        foreach (var v in Watched.TakeValues())
+        foreach (var v in game.TakeValues())
             Value(v.Site, v.Text);
     }
 

@@ -187,24 +187,26 @@ class LiderTest
     // ---- The game
 
     // The frames that the saved version of the game ran, 0 until it has started
-    public int GameFrames() => GameApp.Frames;
+    public int GameFrames() => lider.Game.Frames;
     // How often a new version came in
     public int Reloads() => lider.Reloads;
     // How far the paused game is behind its newest frame, -1 while it runs
-    public int FramesBack() => GameApp.Position();
-    public int KeptFrames() => GameApp.Count();
+    public int FramesBack() => lider.Game.Position();
+    public int KeptFrames() => lider.Game.Kept();
     public void KeepFrames(int frames) => lider.Record(frames);
     public void TogglePause() => lider.TogglePause();
     // How far the cool look of a paused game has come (0 to 1)
     public float Cold() => lider.Cold;
     // Where the game gets the pointer, and the px of its picture
-    public InputMap GameInput() => GameApp.Map;
+    public InputMap GameInput() => lider.Game.Saved.Map;
     public LoadProfile Costs() => lider.Costs;
 
+    // The game as lider holds it, for what a test hands it to itself (InspectTree, FieldValues, TraceLog)
+    public OpenGame OpenedGame() => lider.Game;
     // The values below path in the saved version, in the draft, and in the one that lider watches
-    public List<InspectNode> Values(string path) => GameApp.Inspect(path, 0, 100);
-    public List<InspectNode> DraftValues(string path) => DraftGame.Ref is { } app ? Sys.Inspect(app, path, 0, 100) : [];
-    public List<InspectNode> WatchedValues(string path) => Watched.Inspect(path, 0, 100);
+    public List<InspectNode> Values(string path) => lider.Game.Saved.Inspect(path, 0, 100);
+    public List<InspectNode> DraftValues(string path) => lider.Game.Draft is { } draft ? draft.Version.Inspect(path, 0, 100) : [];
+    public List<InspectNode> WatchedValues(string path) => lider.Game.Watched().Inspect(path, 0, 100);
 
     // The text of the value name below path, "" if there is none
     public string TextOf(string path, string name) => Values(path).FirstOrNull(node => node.Name == name) is { } value ? value.Text : "";
@@ -212,10 +214,10 @@ class LiderTest
     public int NumberOf(string path, string name) => TextOf(path, name).ToIntOrNull() ?? -1;
 
     // The version with the unsaved text, beside the saved one
-    public bool DraftShown() => DraftGame.Shown();
-    public string DraftLabel() => DraftGame.Label();
-    public int DraftCopies() => DraftGame.Copies;
-    public bool WatchesDraft() => Watched.Version == GameVersion.Draft;
+    public bool DraftShown() => lider.Game.Draft != null;
+    public string DraftLabel() => lider.Game.Draft is { } draft ? draft.Label() : "";
+    public int DraftCopies() => lider.Game.Draft is { } draft ? draft.Copies : 0;
+    public bool WatchesDraft() => lider.Game.Draft is { } draft && lider.Game.Watched() == draft.Version;
 
     public void SaveState(string name) => lider.SaveState(name);
     // What went wrong with a state or a value, "" if nothing did

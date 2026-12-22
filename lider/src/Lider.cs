@@ -1,5 +1,5 @@
 // The lider entry point.
-// lub edit runs it (lub edit Game.csproj); it opens and runs the game (Options.Game) in a separate VM (GameApp). It shows the game image on screen and draws the code space on top of it.
+// lub edit runs it (lub edit Game.csproj); it opens and runs the game (Options.Game) in a separate VM (OpenGame). It shows the game image on screen and draws the code space on top of it.
 // Arrangements (which windows go on which screen, by which rule) can be recorded and restored by name (Arrangement).
 // Two are built in: the game image on the left with the code panels on the right, and the code panels overlaid on the game image; at startup the side-by-side one is used. Alt+L switches to the next arrangement.
 // The keyboard goes to the focused window, and the mouse goes to the window it points at.
@@ -26,6 +26,7 @@ using LiderEditor;
 class Lider : IGame
 {
     public Workspace? Work = null;
+    public OpenGame Game = new OpenGame { };
     // Number of times the game took in saved source
     public int Reloads = 0;
     MonoText? text = null;
@@ -195,7 +196,8 @@ class Lider : IGame
             App.Config(new ConfigOptions { Width = Options.Width, Height = Options.Height });
         PixelRatio = Options.PixelRatio;
         Costs.Enabled = Options.Profile;
-        GameApp.Open(Options.Game != "" ? Paths.Normalize(Options.Game) : "");
+        Game.Project = Options.Game != "" ? Paths.Normalize(Options.Game) : "";
+        gameWindow.Content = new GameView { Version = Game.Saved };
         InspectWindow.Content = new Inspector { View = InspectBoard };
         KeyboardWindow.Content = Keyboard;
         HintWindow.Content = new Hints { Card = hintCard };
@@ -213,7 +215,7 @@ class Lider : IGame
         // While recording, the whole game state (statics and the objects reachable from them) is copied before each game step, so every frame is heavier by that much.
         // --rewind 0 disables recording
         Record(Options.Rewind);
-        var work = Workspace.Make(Options.Root != "" ? Paths.Normalize(Options.Root) : GameApp.Dir());
+        var work = Workspace.Make(Options.Root != "" ? Paths.Normalize(Options.Root) : Game.Dir());
         Work = work;
         // The editor's project is the code lider shows: lider does not see the working directory
         Paths.SetProjectDir(work.Root);
@@ -248,8 +250,8 @@ class Lider : IGame
                 continue;
             notices.Add($"{(declared is { } at ? $"{at.Line + 1}: " : "")}{name} の初期値は動いている物に入りません (Shift+F5 で作り直すと入る)");
         }
-        if (DraftGame.Notice != "" && window == w.FocusWindow)
-            notices.Add(DraftGame.Notice);
+        if (Game.Draft is { } draft && draft.Notice != "" && window == w.FocusWindow)
+            notices.Add(draft.Notice);
         if (StateNotice != "" && window == w.FocusWindow)
             notices.Add(StateNotice);
         return notices;
@@ -258,7 +260,7 @@ class Lider : IGame
     // Sets the number of frames to record (--rewind; 0 disables recording)
     public void Record(int frames)
     {
-        GameApp.Keep(frames);
+        Game.Keep(frames);
     }
 
     // Moves focus to the game image window (the keyboard reaches the game)
@@ -891,7 +893,7 @@ class Lider : IGame
     // Narrows the inspector to a row. For an instance, also makes the editor's field values show that instance
     public void EnterScope(InspectRow row)
     {
-        InspectBoard.Tree.Enter(row);
+        InspectBoard.Tree.Enter(Game.Watched(), row);
         if (row.Id != "")
             Fields.Select(row.Key);
     }
@@ -904,7 +906,7 @@ class Lider : IGame
             return;
         var path = Fields.PathOf(tree.ScopeClass, tree.ScopeId);
         if (path == "")
-            tree.ScopeTo(1);
+            tree.ScopeTo(Game.Watched(), 1);
         else
             tree.Rebase(path);
     }
@@ -918,7 +920,7 @@ class Lider : IGame
         if (Fields.Find(id) is not { } found)
             return;
         Fields.Select(found.Path);
-        InspectBoard.Tree.EnterInstance(found.Class, id, found.Path);
+        InspectBoard.Tree.EnterInstance(Game.Watched(), found.Class, id, found.Path);
     }
 
     // Returns the inspector to the i-th level of the breadcrumbs. When leaving an instance, also clears the editor's instance selection
@@ -926,7 +928,7 @@ class Lider : IGame
     {
         var cls = InspectBoard.Tree.ScopeClass;
         var id = InspectBoard.Tree.ScopeId;
-        InspectBoard.Tree.ScopeTo(i);
+        InspectBoard.Tree.ScopeTo(Game.Watched(), i);
         if (id != "" && InspectBoard.Tree.ScopeId == "" && Fields.IsSelected(cls, id))
             Fields.Toggle(cls, id);
     }
@@ -937,9 +939,9 @@ class Lider : IGame
         Fields.Toggle(cls, id);
         var path = Fields.PathOf(cls, id);
         if (Fields.IsSelected(cls, id) && path != "")
-            InspectBoard.Tree.EnterInstance(cls, id, path);
+            InspectBoard.Tree.EnterInstance(Game.Watched(), cls, id, path);
         else if (InspectBoard.Tree.ScopeId == id)
-            InspectBoard.Tree.ScopeTo(1);
+            InspectBoard.Tree.ScopeTo(Game.Watched(), 1);
     }
 
     // Shows the panel's i-th tab and moves focus to it (a tab in the title was pressed)
@@ -1042,11 +1044,14 @@ class Lider : IGame
                 return true;
             case LiderCommand.ToggleKeyboard: Keyboard.Shown = !Keyboard.Shown; return true;
             case LiderCommand.Pause: TogglePause(); return true;
-            case LiderCommand.Restart: GameApp.Restart(); return true;
+            case LiderCommand.Restart: Game.Saved.Restart(); return true;
             case LiderCommand.StepBack: StepBack(); return true;
             case LiderCommand.StepForward: StepForward(); return true;
             case LiderCommand.Compare: ToggleCompare(); return true;
-            case LiderCommand.CopyToDraft: DraftGame.CopyPending = true; return true;
+            case LiderCommand.CopyToDraft:
+                if (Game.Draft is { } draft)
+                    draft.CopyPending = true;
+                return true;
             case LiderCommand.OpenSearch: Search.Open(w); return true;
             case LiderCommand.GoToDefinition: Search.Jump(w); return true;
             case LiderCommand.GoBack: w.Back(); return true;
@@ -1174,24 +1179,24 @@ class Lider : IGame
     // While stepping 1 frame from the newest frame, the number of frames left until pausing again
     int stepping = 0;
     // Whether paused (stepping 1 frame also counts as paused)
-    bool Paused() => GameApp.Position() >= 0 || stepping > 0;
+    bool Paused() => Game.Position() >= 0 || stepping > 0;
 
     // Pauses the game (if paused, resumes from the paused frame)
     public void TogglePause()
     {
-        if (GameApp.Position() < 0)
-            GameApp.Pause(0);
+        if (Game.Position() < 0)
+            Game.Pause(0);
         else
-            GameApp.Resume();
+            Game.Resume();
         stepping = 0;
     }
 
     // While paused, 1 frame back
     public void StepBack()
     {
-        var at = GameApp.Position();
-        if (at >= 0 && at + 1 < GameApp.Count())
-            GameApp.Pause(at + 1);
+        var at = Game.Position();
+        if (at >= 0 && at + 1 < Game.Kept())
+            Game.Pause(at + 1);
     }
 
     // While paused, 1 frame forward.
@@ -1199,14 +1204,14 @@ class Lider : IGame
     // Resuming recreates the paused frame with the current input, so it runs 2 frames and pauses again on the next frame (pressing while stepping adds 1 frame)
     public void StepForward()
     {
-        var at = GameApp.Position();
+        var at = Game.Position();
         if (stepping > 0)
             stepping++;
         else if (at > 0)
-            GameApp.Pause(at - 1);
+            Game.Pause(at - 1);
         else if (at == 0)
         {
-            GameApp.Resume();
+            Game.Resume();
             stepping = 2;
         }
     }
@@ -1737,8 +1742,8 @@ class Lider : IGame
         if (lastEye != null)
             return;
         PointGames(pickX, pickY);
-        if (gamePointed != null && gamePointed == GameWindow(Watched.Version))
-            Watched.Pick(gameUv);
+        if (gamePointed != null && gamePointed == GameWindow(Game.Watched()))
+            Game.Watched().Pick(gameUv);
     }
 
     // Panel body text glyphs at the density that fits the current screen
@@ -1975,7 +1980,7 @@ class Lider : IGame
         else if (window == InspectWindow)
         {
             // While versions are side by side, also show the name of the version being viewed
-            title.Label = $"{(InspectBoard.Load ? "Load" : "Inspector")}{(DraftGame.Shown() ? $": {(Watched.Version == GameVersion.Draft ? DraftGame.Label() : "保存済み")}" : "")}";
+            title.Label = $"{(InspectBoard.Load ? "Load" : "Inspector")}{(Game.Draft is { } draft ? $": {(Game.Watched() == draft.Version ? draft.Label() : "保存済み")}" : "")}";
             title.PxW = BarPxW(window) ?? InspectView.PxW;
             title.Marks.Add(TitleView.Close);
         }
@@ -2158,7 +2163,7 @@ class Lider : IGame
     {
         if (!pickPending)
             return;
-        if (Watched.PickResult() is not { } hit)
+        if (Game.Watched().PickResult() is not { } hit)
             return;
         pickPending = false;
         if (hoverPick)
@@ -2284,10 +2289,8 @@ class Lider : IGame
         // Screens are placed with the default field of view, which does not follow the zoom (fov)
         PutAway();
         // The game lider looks at is the version of the game image window that last had focus (the saved version once the draft version is closed)
-        if (w.Focused() is { } focused && focused.Content is GameView seen)
-            Watched.Watch(seen.Version);
-        if (!DraftGame.Shown())
-            Watched.Watch(GameVersion.Saved);
+        if (w.Focused() is { } focused && focused.Content is GameView seen && seen.Version is { } version)
+            Game.Watch(version);
         backdrop.Fill(Space.FlatFov, (float)sw / sh);
         hud.Fill(Space.FlatFov, (float)sw / sh);
         palette.Fill(Space.FlatFov, (float)sw / sh);
@@ -2315,27 +2318,25 @@ class Lider : IGame
                 spaced.ViewportRect = new PixelRect { X = 0, Y = 0, W = sw, H = sh };
             spaced.ContentRect = spaced.ViewportRect;
         }
-        // Pass the camera looking at Space (from the previous frame) in the same form as Xr.View (forward is -Z)
-        GameApp.SpaceVp = lastVp * Mat4.Scale(new Vec3(1, 1, -1));
-        GameApp.InSpace = w.InSpace is { } apart && apart.Content is GameView view && view.Version == GameVersion.Saved;
-        DraftGame.InSpace = w.InSpace != null && !GameApp.InSpace;
         // Input goes to both games, as the position within the image of the game window the mouse is over
         var at = Input.MousePos();
         PointGames(at.X, at.Y);
         // The keyboard is shown to the game only when focus is on the game, and the mouse only while it points at the game
         var keyboard = w.OnGame();
         var mouse = MouseForGame(w, at.X, at.Y);
-        if (GameWindow(GameVersion.Saved) is { } saved)
-            GameApp.Step(dt, keyboard, mouse, GamePxW(saved), GamePxH(saved));
-        if (GameWindow(GameVersion.Draft) is { } draft)
-            DraftGame.Step(dt, keyboard, mouse, GameApp.Position() >= 0, GamePxW(draft), GamePxH(draft), w.Docs);
+        // A game that is placed in Space gets the camera looking at Space (from the previous frame), in the same form as Xr.View (forward is -Z)
+        var camera = lastVp * Mat4.Scale(new Vec3(1, 1, -1));
+        if (GameWindow(Game.Saved) is { } saved)
+            Game.Step(dt, GamePxW(saved), GamePxH(saved), new GameInput(keyboard, mouse, saved == w.InSpace ? camera : null));
+        if (Game.Draft is { } draft && GameWindow(draft.Version) is { } beside)
+            Game.StepDraft(dt, GamePxW(beside), GamePxH(beside), new GameInput(keyboard, mouse, beside == w.InSpace ? camera : null), w.Docs);
         // XR has no display (it can only draw to the left and right eyes), so images pasted on the display are drawn as surfaces in space inside the pass to the eyes (DrawScene)
         if (!xr)
             ScreenView.Draw(Screens, sw, sh, w.InSpace is { } behind ? behind.Content.Picture() : null);
         StepTimeline(dt);
         if (!xr)
             DrawTimelineBar(sw, sh);
-        var change = GameApp.Changed();
+        var change = Game.Saved.Changed();
         if (change.Reloaded)
         {
             Reloads++;
@@ -2347,7 +2348,7 @@ class Lider : IGame
         {
             stepping--;
             if (stepping == 0)
-                GameApp.Pause(0);
+                Game.Pause(0);
         }
         DeclareFrame(w, dt);
     }
@@ -2385,8 +2386,7 @@ class Lider : IGame
     void PointGames(float x, float y)
     {
         gamePointed = null;
-        List<GameVersion> versions = [GameVersion.Draft, GameVersion.Saved];
-        foreach (var version in versions)
+        foreach (var version in Game.Versions())
         {
             if (GameWindow(version) is not { } window || GameUv(window, x, y) is not { } uv)
                 continue;
@@ -2394,13 +2394,12 @@ class Lider : IGame
             gameUv = uv;
             break;
         }
-        if (gamePointed == null && GameWindow(GameVersion.Saved) is { } saved && saved.ContentRect is { } at)
+        if (gamePointed == null && GameWindow(Game.Saved) is { } saved && saved.ContentRect is { } at)
         {
             gameUv = new Vec2((x - at.X) / at.W, (y - at.Y) / at.H);
             gameScreenW = at.W;
         }
-        GameApp.Map.Point(gameUv, gameScreenW);
-        DraftGame.Map.Point(gameUv, gameScreenW);
+        Game.Point(gameUv, gameScreenW);
     }
 
     // If display (x, y) points at window's game image, the position within the image (top left is 0,0). Puts the on-display width of the pointed image in gameScreenW
@@ -2440,16 +2439,16 @@ class Lider : IGame
     }
 
     // Whether it is a game image window that can be closed (the saved version cannot be closed)
-    static bool Closable(Window window)
+    bool Closable(Window window)
     {
-        return window.Content is GameView view && view.Version == GameVersion.Draft;
+        return window == draftWindow;
     }
 
     string GameTitle(Window window)
     {
-        if (Closable(window))
-            return DraftGame.Label();
-        return DraftGame.Shown() ? "保存済み" : "Game";
+        if (Game.Draft is not { } draft)
+            return "Game";
+        return Closable(window) ? draft.Label() : "保存済み";
     }
 
     void DrawTimelineBar(int sw, int sh)
@@ -2468,16 +2467,15 @@ class Lider : IGame
     // Passes event to the game (while side by side, to the draft version too)
     void SendGame(InputEvent e)
     {
-        GameApp.Send(e);
-        DraftGame.Send(e);
+        Game.Send(e);
     }
 
     // Shows / stops showing the saved version and the draft version side by side (splits the backdrop screen evenly into left and right)
     public void ToggleCompare()
     {
-        if (DraftGame.Shown())
+        if (Game.Draft != null)
         {
-            DraftGame.Close();
+            Game.StopComparing();
             // If the window being closed has focus, move it to the saved version's window
             if (Work is { } w && draftWindow is { } closing)
             {
@@ -2490,8 +2488,7 @@ class Lider : IGame
             draftWindow = null;
             return;
         }
-        DraftGame.Open();
-        var draft = new Window { Content = new GameView { Version = GameVersion.Draft } };
+        var draft = new Window { Content = new GameView { Version = Game.Compare() } };
         draftWindow = draft;
         // The game image is placed before the code panels
         backdrop.Windows.Insert(1, draft);
@@ -2714,7 +2711,7 @@ class Lider : IGame
             savedStates.Add(name);
             ListCommands();
         }
-        StateNotice = Watched.Save(StateSlots + at) is not { } error ? "" : $"状態「{name}」を控えられません: {error}";
+        StateNotice = Game.Watched().Save(StateSlots + at) is not { } error ? "" : $"状態「{name}」を控えられません: {error}";
     }
 
     // Whether it is an inspector value row that can be rewritten while paused (expand/collapse rows, method rows, and separator rows cannot be written)
@@ -2737,7 +2734,7 @@ class Lider : IGame
     // Rewrites the value at path in the game of the version lider is looking at to the value of text (only while paused). If it cannot be written, reports the reason
     public void SetValue(string path, string text)
     {
-        StateNotice = Watched.Set(path, text) is not { } error ? "" : $"{path} に書けません: {error}";
+        StateNotice = Game.Set(path, text) is not { } error ? "" : $"{path} に書けません: {error}";
     }
 
     // Loads the state recorded as name into the game of the version lider is looking at. If it cannot be loaded, the game keeps running as is and the reason is reported.
@@ -2746,7 +2743,7 @@ class Lider : IGame
     {
         if (savedStates.IndexOrNull(item => item == name) is not { } at)
             return false;
-        StateNotice = Watched.Load(StateSlots + at) is not { } error ? "" : $"状態「{name}」に戻せません: {error}";
+        StateNotice = Game.Watched().Load(StateSlots + at) is not { } error ? "" : $"状態「{name}」に戻せません: {error}";
         return true;
     }
 
@@ -2939,8 +2936,8 @@ class Lider : IGame
             tracedScope = InspectBoard.Tree.ScopeId;
             w.Trace.ForgetLines();
         }
-        w.Trace.Take(tracedScope != "" ? InspectTree.ScopePin : "");
-        Costs.Refresh();
+        w.Trace.Take(Game.Watched(), tracedScope != "" ? InspectTree.ScopePin : "");
+        Costs.Refresh(Game.Watched());
         Costs.Viewing = InspectBoard.Shown && InspectBoard.Load;
         // While viewing the profile, show load numbers in place of line numbers (line numbers are not drawn, and the column is wide enough for 4 digits)
         var numbersOff = Costs.Enabled && Costs.Viewing;
@@ -2968,7 +2965,7 @@ class Lider : IGame
         TakePick(w);
 
         Cues.Declare();
-        Fields.Refresh();
+        Fields.Refresh(Game);
         FollowScope();
         // Collect the field declarations of the panels and the method declarations of the inspector
         var now = fieldFrames;
@@ -3005,7 +3002,7 @@ class Lider : IGame
         glyphs.Glyphs.Ensure();
         if (Search.Shown || InspectBoard.Shown)
             Search.Refresh(w);
-        InspectBoard.Prepare(panelText, w, Search, Fields, Costs);
+        InspectBoard.Prepare(panelText, Game.Watched(), w, Search, Fields, Costs);
         PrepareTitles(w, panelText);
         if (Search.Shown)
             searchView.Prepare(Search, panelText);
@@ -3190,7 +3187,7 @@ class Lider : IGame
     // Placed at the bottom edge of the saved version's game image. If an area (--area) is set, at the bottom edge of the part of the image inside the area
     PixelRect? TimelineRect()
     {
-        if (!timelineShown || gameWindow.ContentRect is not { } at || GameApp.Count() == 0)
+        if (!timelineShown || gameWindow.ContentRect is not { } at || Game.Kept() == 0)
             return null;
         var x0 = at.X;
         var x1 = at.X + at.W;
@@ -3213,9 +3210,9 @@ class Lider : IGame
     // While paused, show the bar and slide the paused-position mark to the current frame (even while lider is hidden)
     void StepTimeline(float dt)
     {
-        if (GameApp.Position() >= 0 && GameApp.Count() > 0)
+        if (Game.Position() >= 0 && Game.Kept() > 0)
         {
-            var x = TimelineX(GameApp.Position(), GameApp.Count());
+            var x = TimelineX(Game.Position(), Game.Kept());
             if (!timelineShown)
                 timeline.Snap(x);
             timeline.Step(x, dt);
@@ -3378,7 +3375,7 @@ class Lider : IGame
         stepWait -= dt;
         if (Math.Abs(left.Stick.X) <= 0.6f)
             stepWait = 0;
-        else if (GameApp.Position() >= 0 && stepWait <= 0)
+        else if (Game.Position() >= 0 && stepWait <= 0)
         {
             if (left.Stick.X < 0)
                 StepBack();
