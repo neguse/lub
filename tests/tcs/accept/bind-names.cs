@@ -31,6 +31,15 @@ class Enemy : IActor
     public bool IsLike(Enemy other) => other.hp == hp && other.Seen(1) == Seen(1);
 }
 
+// A name in front of a point that is meant as the type uses no value: a lambda here has no `this`, and a local may still be without one.
+record struct Look(Kind Kind, int Size)
+{
+    public int CountOf(List<Kind> all) => all.Where(one => one == Kind.Bat).Count;
+    public static bool IsBat(Mood? mood) => mood is Kind Kind ? Kind == Kind.Bat : Kind.Bat == Kind.Slime;
+}
+
+union Mood(Kind, int);
+
 static class Rooms
 {
     static int Beside(bool isOpen, List<int> all)

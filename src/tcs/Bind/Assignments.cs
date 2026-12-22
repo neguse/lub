@@ -138,12 +138,6 @@ static class Assignments
             EitherOwner x => x.Type,
             EnumOwner => TypeTable.Unknown,
         };
-        var self = owner switch
-        {
-            Operand x => x.Form is Typed typed ? typed.Code : null,
-            EitherOwner x => x.Value.Form is Typed typed ? typed.Code : null,
-            TypeOwner or EnumOwner => NoCode(),
-        };
         if (type == TypeTable.Unknown) return null;
         if (body.Table().InMaybe(type) is { } inside) return Wrong(body, syntax.Of.At, Lookup.WhyMaybe(body, inside));
         if (body.Table().Of(type) is Tuple) return Wrong(body, at, "a part of a tuple never changes");
@@ -152,11 +146,15 @@ static class Assignments
             return Wrong(body, name.At, $"{body.Show(type)} has no {name.Text}");
         if (AccessOf(member) is { } access && !Lookup.CanSee(body, access, declared.Type)) return Wrong(body, name.At, Lookup.WhyHidden(body, name.Text, declared.Type));
         if (member is StaticMember && owner is Operand) return Wrong(body, name.At, $"{name.Text} belongs to the type; write {Words.Name(declared.Type)}.{name.Text}");
-        if (member is FieldMember field && self is { } code) return new FieldTarget(code, field.Field, body.Table().Fill(field.Type, declared.Arguments));
+        if (member is FieldMember field && ValueOf(body, owner) is { } code) return new FieldTarget(code, field.Field, body.Table().Fill(field.Type, declared.Arguments));
         return ToMember(body, at, member, name.Text, null);
     }
 
-    static Expression? NoCode() => null;
+    static Expression? ValueOf(BodyReader body, Owner owner)
+    {
+        Operand? value = owner switch { Operand x => x, EitherOwner x => Expressions.Read(body, x.Value), TypeOwner or EnumOwner => null };
+        return value is { } read && read.Form is Typed typed ? typed.Code : null;
+    }
 
     static Access? AccessOf(Member member) => member switch
     {
