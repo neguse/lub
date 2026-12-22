@@ -15,8 +15,11 @@ class Eye
     // Size of the display (px)
     public int DisplayW = 1;
     public int DisplayH = 1;
-    // Vertical field of view (degrees) outside XR. Narrowing it with the wheel zooms in for reading
+    // Vertical field of view outside XR. Narrowing it with the wheel zooms in for reading: by 4 degrees per notch, between 15 and 90 degrees
     public float Fov = Space.FlatFov;
+    const float NotchFov = 4 * (Math.PI / 180);
+    const float MinFov = 15 * (Math.PI / 180);
+    const float MaxFov = 90 * (Math.PI / 180);
     // View-projection of the world outside XR, as the last frame was drawn
     public Mat4 World = Mat4.Zero;
     // How far the row is slid to the side outside XR, in proportion to the depth
@@ -64,18 +67,18 @@ class Eye
 
     public void Zoom(float notches)
     {
-        Fov = Math.Max(15, Math.Min(90, Fov - notches * 4));
+        Fov = Math.Max(MinFov, Math.Min(MaxFov, Fov - notches * NotchFov));
     }
 
     // Half of the height that the display shows at that depth (meters)
-    public float HalfHeight(float depth) => depth * Math.Tan(Fov * 0.5f * Math.PI / 180);
+    public float HalfHeight(float depth) => depth * Math.Tan(Fov * 0.5f);
 
-    // View-projection of the camera at the origin that looks forward, with this vertical field of view (degrees)
-    Mat4 Camera(float degrees) => Camera3d.Vp(new Camera3dOptions
+    // View-projection of the camera at the origin that looks forward, with this vertical field of view
+    Mat4 Camera(float fov) => Camera3d.Vp(new Camera3dOptions
     {
         Eye = new Vec3(0, 0, 0),
         Target = new Vec3(0, 0, 1),
-        Fov = MathUtil.Radians(degrees),
+        Fov = fov,
         Near = Near,
         Far = Far,
         Aspect = (float)DisplayW / DisplayH,

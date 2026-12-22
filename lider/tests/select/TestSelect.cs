@@ -1,4 +1,4 @@
-// Selects with the mouse inside lider's window. Events are fed to Lider.OnEvent, the same as those that come from lub.
+// Selects with the mouse inside lider's window. Events are fed to Lider.TakeEvent, the same as those that come from lub.
 // The window is placed in front (angle 0), so the center of the display hits a character on the middle line of the window. Every line of Target.cs is the same.
 //   - Pressing, moving down, and releasing selects several lines from the pressed point. Moving after releasing does not change the selection
 //   - Pressing twice in a row selects a word, and three times selects a line

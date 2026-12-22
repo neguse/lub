@@ -1,4 +1,4 @@
-// Display position of the cursor in the focused panel (Lider.CaretViewport; also written to standard output with --caret-log).
+// Display position of the cursor in the focused panel (RecordingLog.Caret; also written to standard output with --caret-log).
 //   - It is inside the display, and its height is about the line height
 //   - Moving it down 1 line moves it down by the line height, at the same x
 using Lub;

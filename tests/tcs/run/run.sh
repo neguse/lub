@@ -4,8 +4,9 @@
 # It runs in every way that VARIANTS names, and a warning of the C compiler counts as a failure:
 #   gcc clang                -O2
 #   gcc-check clang-check    -O1 with the address and the undefined behavior sanitizer; the memory ends at one place after the other as well
+#   cl                       -O2, with MSVC (tests/tcs/cl.sh)
 #   emcc                     -O2, and node runs it
-#   vm vm-check              the tcs VM, built like gcc and like gcc-check
+#   vm vm-check vm-cl        the tcs VM, built like gcc, like gcc-check and like cl
 # LUB_TCS is the tcs to use (scripts/build-tcs-dotnet.sh).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -28,10 +29,14 @@ compile() { # variant, C files
     clang) clang $flags -O2 "$@" ;;
     gcc-check | vm-check) gcc $flags $checks "$@" ;;
     clang-check) clang $flags $checks "$@" ;;
+    cl | vm-cl) "$here/../cl.sh" $flags -O2 "$@" ;;
     emcc) emcc $flags -O2 "$@" ;;
     *) echo "no such variant: $variant" && return 1 ;;
   esac
 }
+
+# macOS has no timeout
+within() { if command -v timeout >/dev/null; then timeout "$@"; else shift && "$@"; fi; }
 
 variants=${VARIANTS:-gcc vm}
 (cd "$here/dotnet" && dotnet build -c Release -v q -o "$out/dotnet" >"$out/dotnet.log" 2>&1) || {
@@ -53,6 +58,8 @@ for variant in $variants; do
   fi
 done
 
+# On Windows, lines end in another way.
+same() { diff --strip-trailing-cr "$@"; }
 failed=0
 fail() {
   echo "FAIL $*"
@@ -79,17 +86,17 @@ for name in "${names[@]}"; do
     run=("$program.program")
     [ "$variant" != emcc ] || run=(node "$program.program")
     [[ $variant != vm* ]] || run=("$out/$variant/run" "$out/$name.tcsb")
-    [[ $variant == vm* ]] || compile "$variant" -o "$program.program" "$out/$name.c" "$out/$variant"/*.o -lm $([ "$variant" != emcc ] || echo "$emcc_link") 2>"$out/$name.log" || {
+    [[ $variant == vm* ]] || compile "$variant" -o "$program.program" "$out/$name.c" "$out/$variant"/*.o -lm $([ "$variant" != emcc ] || echo "$emcc_link") >"$out/$name.log" 2>&1 || {
       fail "$name: C of $variant" && head -20 "$out/$name.log"
       continue
     }
-    timeout 300 "${run[@]}" "$times" >"$program.out" 2>"$program.stops"
+    within 300 "${run[@]}" "$times" >"$program.out" 2>"$program.stops"
     got=$?
     if [ $got != $end ]; then
       fail "$name ($variant): ends with $got instead of $end" && head -20 "$program.stops"
-    elif ! diff "$out/$name.expected" "$program.out" >"$out/$name.log" || ! diff "$out/$name.expected-stops" "$program.stops" >"$out/$name.log"; then
+    elif ! same "$out/$name.expected" "$program.out" >"$out/$name.log" || ! same "$out/$name.expected-stops" "$program.stops" >"$out/$name.log"; then
       fail "$name ($variant): says something else" && head -10 "$out/$name.log"
-    elif [[ $variant == *-check ]] && ! timeout 300 "${run[@]}" short >"$program.out" 2>"$program.stops"; then
+    elif [[ $variant == *-check ]] && ! within 300 "${run[@]}" short >"$program.out" 2>"$program.stops"; then
       fail "$name ($variant): is broken when the memory ends" && head -20 "$program.stops"
     else
       echo "ok $name ($variant)"

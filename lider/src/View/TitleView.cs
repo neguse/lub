@@ -6,8 +6,9 @@ using LiderCore;
 
 class TitleView
 {
-    // Close mark
+    // The mark that closes the window, and the one that places its picture in Space
     public const string Close = "×";
+    public const string ToSpace = "↑";
 
     public required string Key;
     public required SpriteBatch Batch;

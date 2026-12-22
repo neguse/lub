@@ -8,3 +8,8 @@ static class Radar
         return angle;
     }
 }
+
+static class Siren
+{
+    public static int Volume = 1;
+}

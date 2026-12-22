@@ -1,5 +1,5 @@
-// `lub edit [<Game>.csproj] [options] [-- args]` (launch.h) runs the app that
-// the player carries, lider (lider/README.md), with
+// `lub edit [<Game>.csproj] [options] [-- args]` (player_launch.h) runs the app
+// that the player carries, lider (lider/README.md), with
 //   its root     the pack that the player carries, or the directory that
 //                `--mount lider=<dir>` gives: lider's source, which is built
 //                and reloaded as any project is. The app is the .tcsb at its
@@ -15,9 +15,9 @@
 #include "api_internal.h"
 #include "debug.h"
 #include "files.h"
-#include "launch.h"
 #include "opened.h"
 #include "path_util.h"
+#include "player_launch.h"
 #include "vm_origin.h"
 #include <SDL3/SDL.h>
 #define SDL_MAIN_NOIMPL // main is where LUB_PLAYER_MAIN is

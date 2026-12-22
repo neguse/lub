@@ -22,7 +22,7 @@ class InspectView
     public float W() => BaseW * PxW / BasePxW;
     public float H() => W() * PxH / PxW;
 
-    // Sets the board size to w meters wide and h meters high (before applying InspectScale)
+    // Sets the board size to w meters wide and h meters high (before the scale of its window)
     public void SetSize(float w, float h)
     {
         PxW = Math.Max(160, (int)(w / BaseW * BasePxW));

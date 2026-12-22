@@ -182,19 +182,13 @@ class Search
         return name;
     }
 
-    // Declarations of a name (Member of Type.Member also matches). Called every frame, so it allocates nothing
+    // The declaration of a type or of a Type.Member. Called every frame, so it allocates nothing
     public SearchItem? Find(string name)
     {
-        var n = name.ByteCount();
         foreach (var file in files)
             foreach (var item in file.Items)
-            {
                 if (item.Text == name)
                     return item;
-                var t = item.Text.ByteCount();
-                if (t > n && item.Text.ByteAt(t - n - 1) == '.' && item.Text.EndsWith(name))
-                    return item;
-            }
         return null;
     }
 

@@ -11,6 +11,8 @@ static partial class Debugger
     public static partial void Interrupt();
     // Calls `one` back.
     public static partial int Call(Func<int, int> one, int value);
+    // Calls `one` with 1, 2, 3 up to `count`, whatever comes of it, and gives the sum.
+    public static partial int Sum(Func<int, int> one, int count);
     // Writes down who is under way.
     public static partial void Stack();
 }
