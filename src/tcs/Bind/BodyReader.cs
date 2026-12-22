@@ -116,6 +116,7 @@ class BodyReader
         if (FindOwn(name, at) is { } own)
         {
             AskValue(own, at);
+            if (Inference.FuncIn(Table(), Locals[own].Type) != null) To.Funcs = Few.With(To.Funcs, name);
             return own;
         }
         return Around is { } around && around.FindLocal(name, at) is { } outer ? Keep(outer) : null;
@@ -191,6 +192,9 @@ class BodyReader
     {
         if (To.Findings is { } findings) findings.Add(new Finding(at, type, null, true));
     }
+
+    // The field of the object that the code gives.
+    public FieldKey? FieldOf(Expression code, int field) => Table().Of(Types.Of(code)) is Declared x ? new FieldKey(x.Type, field) : null;
 
     // A call of a function with these types for its T's, as a number in Uses.
     public int Use(Target target, List<TypeId> arguments, Place at)

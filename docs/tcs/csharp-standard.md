@@ -407,7 +407,7 @@ C# 規格 (`third_party/csharpstandard`) の見出し全部に、TinyC# に入�
 | 12.8.9.3 Overriding other null analysis warnings | 入らない | `x!` はない。warning がない |
 | 12.8.10 Invocation expressions | 入る | [9](language.md#9-式) |
 | 12.8.10.1 General | 一部 | メソッドと `Func` の引数 [9](language.md#9-式) |
-| 12.8.10.2 Method invocations | 一部 | 名前で 1 つに決まる [7.2](language.md#72-メソッド) |
+| 12.8.10.2 Method invocations | 一部 | 名前で 1 つに決まる [7.2](language.md#72-メソッド)。値のメソッドの途中で変わりうるフィールドに対しては呼べない [9](language.md#9-式) |
 | 12.8.10.3 Extension method invocations | 一部 | 近い所に、合うものがちょうど 1 つ [7.3](language.md#73-拡張メソッド) |
 | 12.8.10.4 Delegate invocations | 一部 | `Func` の引数だけ [5.6](language.md#56-func) |
 | 12.8.11 Null Conditional Invocation Expression | 入らない | `if (x is { } v) v.F();` |
@@ -417,7 +417,7 @@ C# 規格 (`third_party/csharpstandard`) の見出し全部に、TinyC# に入�
 | 12.8.12.3 String access | 入らない | `Chars()` か `Utf8()` を使う |
 | 12.8.12.4 Indexer access | 一部 | 標準ライブラリの 3 つの型だけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
 | 12.8.13 Null Conditional Element Access | 入らない | `if (x is { } v)` で取り出してから読む |
-| 12.8.14 This access | 一部 | クラスと値のメソッドの中。代入はできない [4.2](language.md#42-メソッドの中の名前) |
+| 12.8.14 This access | 一部 | クラスと値のメソッドの中。代入はできない [4.2](language.md#42-メソッドの中の名前)。値の `this` は、メソッドの途中で変わらない [9](language.md#9-式) |
 | 12.8.15 Base access | 入らない | 継承がない |
 | 12.8.16 Postfix increment and decrement operators | 一部 | 文としてだけ [8](language.md#8-文) |
 | 12.8.17 The new operator | 一部 | [9](language.md#9-式) |
@@ -784,7 +784,7 @@ C# 規格 (`third_party/csharpstandard`) の見出し全部に、TinyC# に入�
 | 16.5.4 Assignment | 入る | 変数ごとに別の値になる [6.3](language.md#63-record-struct) |
 | 16.5.5 Default values | 入らない | 書いていない 0 はない |
 | 16.5.6 Boxing and unboxing | 入らない | 値を `object` や `interface` には入れられない |
-| 16.5.7 Meaning of this | 一部 | 読むだけ [4.2](language.md#42-メソッドの中の名前) |
+| 16.5.7 Meaning of this | 一部 | 読むだけ [4.2](language.md#42-メソッドの中の名前)。メソッドの途中で変わらない [9](language.md#9-式) |
 | 16.5.8 Fields | 一部 | 部品だけ [6.3](language.md#63-record-struct) |
 | 16.5.8.1 Field initializers | 一部 | 部品の既定値だけ [6.3](language.md#63-record-struct) |
 | 16.5.8.2 Ref fields | 入らない | `ref` のフィールドはない |

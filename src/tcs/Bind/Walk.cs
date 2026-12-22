@@ -18,6 +18,7 @@ class Walk
     public required TypeTable Table;
     public required Entries Entries;
     public required StaticOrder Order;
+    public required Standing Standing;
     public required Changes Changes;
     // Where it begins.
     DeclaredMethod? main = null;
@@ -169,7 +170,7 @@ class Walk
             else Follow(entry, null);
         }
         Run();
-        if (errors.Count > 0 || hasLost) return false;
+        if (errors.Count > 0 || hasLost || Standing.IsOld && Standing.Find(Visited).Count > 0) return false;
         return !HasOtherStatics() || Order.Find(Visited, 0) == null && Order.Wrong.Count == 0;
     }
 
@@ -205,6 +206,7 @@ class Walk
         errors = wrong;
         isSettled = false;
         Changes.IsAnew = true;
+        Standing.IsOld = true;
         ForgetBacklog();
         var before = wrong.Count;
         for (var i = 0; i < Enum.GetValues<Plain>().Count; i++) Ask(Entries.EntryOfType(new TypeId(i)), Nowhere, null);
@@ -215,8 +217,12 @@ class Walk
         if (wrong.Count > before || said.Count > 0) return;
         errors = [];
         var rooted = Visited.Count;
+        // With a body left out nobody knows all that may run, nor what a static reads.
+        var isWhole = wrong.Count == 0;
+        if (isWhole)
+            foreach (var error in Standing.Find(Visited)) wrong.Add(error);
         foreach (var entry in kept) Keep(entry);
-        if (wrong.Count == 0)
+        if (isWhole)
         {
             if (Order.Find(Visited, rooted) is { } others)
             {
@@ -231,6 +237,8 @@ class Walk
                 foreach (var entry in kept) Keep(entry);
                 _ = Order.Find(Visited, rooted);
             }
+            // The program may come to use again what is only kept.
+            if (wrong.Count == 0 && Visited.Count > rooted) _ = Standing.Find(Visited);
         }
         // What was in the last program and can not stay now may come back before there is another one.
         isSettled = wrong.Count == 0 || kept.All(entry => HasBeenTo(entry));

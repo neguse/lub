@@ -121,6 +121,8 @@ static class TypeParser
         if (depth > Tokens.DeepestNesting) return null;
         if ((tokens.KindAt(from) == TokenKind.OpenParen ? LookTuple(tokens, from, depth) : LookNamed(tokens, from, depth)) is not { } at) return null;
         var end = at;
+        // xs ?? [] is a value.
+        if (tokens.KindAt(end) == TokenKind.QuestionQuestion && tokens.KindAt(end + 1) == TokenKind.OpenBracket) return null;
         if (tokens.KindAt(end) == TokenKind.Question || tokens.KindAt(end) == TokenKind.QuestionQuestion) end++;
         while (tokens.KindAt(end) == TokenKind.OpenBracket && (tokens.KindAt(end + 1) == TokenKind.CloseBracket || tokens.KindAt(end + 1) == TokenKind.Comma))
         {

@@ -42,6 +42,7 @@ sealed class Edits(Random random, Doc[] first)
         ("a statement in an if", 2, x => x.WrapStatement),
         ("another literal", 10, x => x.ChangeLiteral),
         ("another expression", 3, x => x.ReplaceExpression),
+        ("a call on something else", 8, x => x.ReplaceInCall),
         ("another name", 4, x => x.ReplaceName),
         ("another sign", 2, x => x.ReplaceSign),
         ("a token away", 2, x => x.DeleteToken),
@@ -210,6 +211,23 @@ sealed class Edits(Random random, Doc[] first)
     {
         if (File(now) is not { } file || AnyOf(file.Outline.Expressions) is not { } one || AnyOf(file.Outline.Expressions) is not { } other) return null;
         return With(now, file.With((one.At.Start, one.At.End, file.Of(other.At))));
+    }
+
+    // What a method is called on, or an argument, becomes what stands at such a place elsewhere: that fits more often than any other expression.
+    Doc[]? ReplaceInCall(Doc[] now)
+    {
+        if (File(now) is not { } file) return null;
+        var ofMethod = Chance(0.6);
+        List<ExpressionSyntax> all = [];
+        foreach (var expression in file.Outline.Expressions)
+            if (expression.Form is InvocationSyntax call)
+            {
+                if (ofMethod && call.Method.Form is MemberSyntax method) all.Add(method.Of);
+                if (ofMethod) continue;
+                foreach (var argument in call.Arguments)
+                    if (argument.Value is ExpressionSyntax value) all.Add(value);
+            }
+        return AnyOf(all) is { } one && AnyOf(all) is { } other ? With(now, file.With((one.At.Start, one.At.End, file.Of(other.At)))) : null;
     }
 
     Doc[]? ReplaceName(Doc[] now)

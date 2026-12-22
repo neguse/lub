@@ -94,6 +94,7 @@ static class Assignments
             body.Here = body.Here.With(local.Local);
             body.Assigned.Add(local.Local);
         }
+        if (FieldOf(body, target) is { } field && body.Contents.CanHaveMethods(TypeOf(target))) body.To.Sets = Few.With(body.To.Sets, field);
         return target switch
         {
             LocalTarget x => Writer.Make(at, new StoreLocal(x.Local, value)),
@@ -102,6 +103,13 @@ static class Assignments
             Item x => Indexing.Store(body, at, x, value),
         };
     }
+
+    static FieldKey? FieldOf(BodyReader body, Assignable target) => target switch
+    {
+        LocalTarget or Item => null,
+        StaticTarget x => new FieldKey(null, x.Static.Number),
+        FieldTarget x => body.FieldOf(x.Object, x.Field),
+    };
 
     // ---- What the left side means
 

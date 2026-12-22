@@ -79,8 +79,13 @@ class ShapeWriter
         foreach (var field in content.Fields) fields[field.Number] = new Field(field.Name, Number(table.Fill(field.Type, declared.Arguments)), field.IsRequired);
         List<Implementation> implements = [];
         foreach (var one in To.Contents.InterfacesOf(type) ?? [])
-            if (To.Contents.ContentIn(one) is { } asked && asked is InterfaceContent wanted)
-                implements.Add(new Implementation(Number(one), wanted.Methods.Select(method => To.Function(To.Contents.MethodIn(declared.Type, method.Name), declared.Arguments, Nowhere))));
+            if (To.Contents.ContentIn(one) is { } asked && asked is InterfaceContent wanted && table.Of(one) is Declared known)
+            {
+                var number = Number(one);
+                var methods = wanted.Methods.Select(method => To.Method(To.Contents.MethodIn(declared.Type, method.Name), declared.Arguments, Nowhere));
+                for (var i = 0; i < methods.Count; i++) To.Entry.Does = Few.With(To.Entry.Does, new Implemented(new Ask(known.Type, i), methods[i]));
+                implements.Add(new Implementation(number, methods.Select(method => method.Number)));
+            }
         return new ClassShape(fields, To.Maker(type, Nowhere), implements);
     }
 }

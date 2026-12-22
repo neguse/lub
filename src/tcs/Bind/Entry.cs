@@ -37,6 +37,12 @@ class Entry
     public int Walk = 0; // the last one that came here, see Walk
     public Entry? From = null; // and through which it came; null where it began
     public int Noted = 0; // the last one that took it into its Needs, see EntryWriter
+    // See Standing. The lists are null where there is nothing, as it is for most.
+    public List<FieldKey>? Sets = null;
+    public List<Ask>? Asks = null;
+    public List<FieldCall>? Calls = null;
+    public List<Implemented>? Does = null; // of a type that is a class
+    public bool IsWatched = false; // a way leads here from such a call
 }
 
 union Source(MethodSource, MakerSource, InitialSource, AnswerSource, TypeSource, GameSource);

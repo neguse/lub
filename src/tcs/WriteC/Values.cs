@@ -86,6 +86,8 @@ class Values
                 foreach (var (register, making) in open.Pairs()) Close(register, making);
                 open = [];
             }
+            // C has nothing for this one, so nothing can be made there.
+            if (instruction is CopyOp same && same.Into == same.From) continue;
             foreach (var register in Registers.ReadsOf(instruction))
                 if (open.GetOrNull(register) is { } making)
                     open[register] = making with { Reads = making.Reads + 1, Reader = at, IsFit = Takes(instruction, making.At, open) && IsStill(making.At, Registers.IntoOf(instruction), setBy, open) };

@@ -39,12 +39,14 @@ class EntryWriter
         return method.HasBody ? new Call(entry.Number, values, result) : new CallExternal(entry.Number, values, result);
     }
 
-    public int Function(Method method, List<TypeId> arguments, Place at)
+    public Entry Method(Method method, List<TypeId> arguments, Place at)
     {
         var entry = Entries.EntryOfMethod(method, arguments);
         Need(entry, at);
-        return entry.Number;
+        return entry;
     }
+
+    public int Function(Method method, List<TypeId> arguments, Place at) => Method(method, arguments, at).Number;
 
     // The function that puts the initial values into a new object of this type.
     public int Maker(TypeId type, Place at)

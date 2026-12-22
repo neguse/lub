@@ -22,12 +22,13 @@ class Gatherer
     {
         var entries = Entries.Make(declared);
         var order = new StaticOrder { Declared = declared };
-        var changes = new Changes { Declared = declared, Table = declared.Table, Entries = entries, Order = order };
+        var standing = new Standing { Declared = declared };
+        var changes = new Changes { Declared = declared, Table = declared.Table, Entries = entries, Order = order, Standing = standing };
         return new Gatherer
         {
             Declared = declared,
             Entries = entries,
-            Walk = new Walk { Declared = declared, Bodies = bodies, Checks = checks, Table = declared.Table, Entries = entries, Order = order, Changes = changes },
+            Walk = new Walk { Declared = declared, Bodies = bodies, Checks = checks, Table = declared.Table, Entries = entries, Order = order, Standing = standing, Changes = changes },
             Changes = changes,
             Order = order,
         };

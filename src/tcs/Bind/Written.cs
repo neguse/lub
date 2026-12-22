@@ -15,11 +15,20 @@ class Written
     public List<Template> Functions = []; // the piece itself, then its lambdas
     public List<string> Consts = []; // the names and the values of those in an initial value, in the order in which they stand there
     public required List<Finding>? Findings; // null unless the tests ask for them
+    // What Standing asks about. Each is null where there is nothing, as it is for most.
+    public List<FieldKey>? Sets = null; // the fields that it gives another value, of those that can hold a value with methods
+    public List<Ask>? Asks = null;
+    public List<WrittenCall>? Calls = null;
+    public List<string>? Funcs = null; // each name of a Func that stands in it, as often as it does
+
+    public Extent Extent() => new Extent(Uses.Count, (Asks ?? []).Count, (Funcs ?? []).Count);
 
     public void Take()
     {
         IsTaken = true;
         Functions = [];
+        Calls = null;
+        Funcs = null;
         if (Findings == null) Uses = [];
     }
 }

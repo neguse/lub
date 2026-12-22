@@ -113,6 +113,7 @@ static class Program
         Through<ISound>("sound", new Bell { Tone = "dong" }, new Horn { }, x => x.Sound(2));
         Through("list", someInts, [], x => $"[{x.Select(y => $"{y}").Join(",")}]");
         Through<List<List<string>>>("lists", [["a"], [], ["b", "c"]], [], x => $"[{x.Select(y => $"[{y.Join(",")}]").Join(",")}]");
+        Itself();
         Tuples();
     }
 
@@ -223,6 +224,15 @@ static class Program
         aThing.Number += 5;
         aThing.Number++;
         Console.WriteLine($"{aThing.Number}");
+    }
+
+    static void Itself()
+    {
+        Flat flat = new Thing { Number = 3 };
+        flat = flat;
+        var named = new Named("itself", new Point(1, 2), true, 3, 0.5);
+        named = named;
+        Console.WriteLine($"{OfFlat(flat)} {named}");
     }
 
     static void Tuples()

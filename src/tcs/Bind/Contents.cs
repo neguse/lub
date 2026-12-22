@@ -62,6 +62,9 @@ class Contents
     public bool IsInterface(TypeId type) => KindOf(type) == TypeKind.Interface;
     public bool IsClass(TypeId type) => KindOf(type) == TypeKind.Class;
 
+    // Whether it is a value with methods. A T may stand for one.
+    public bool CanHaveMethods(TypeId type) => KindOf(type) is { } kind && (kind == TypeKind.Value || kind == TypeKind.Union) || Table.Of(type) is Variable;
+
     // A record struct. A tuple has parts too, but no declaration.
     public ValueContent? ValueIn(TypeId type) =>
         KindOf(type) == TypeKind.Value && ContentIn(type) is { } content && content is ValueContent held ? held : null;
