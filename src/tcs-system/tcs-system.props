@@ -10,9 +10,9 @@
     <!-- What C# warns about and TinyC# allows: names that nothing uses (CS0168, CS0169, CS0219, CS0414, CS0649, CS0164 for a loop), statements
          that are never reached (CS0162), x = x and x != x (CS1717, CS1718), comparing a byte with a number that is none (CS0652), an `or` with
          a number below 0 (CS0675), and enum values without a name, which TinyC# does not have (CS8524).
-         CS8655, a switch that leaves null out, comes also for a case that is a type parameter, where there is no null. So only `tcs check` finds
-         the null that is really left out -->
-    <NoWarn>$(NoWarn);CS0168;CS0169;CS0219;CS0414;CS0649;CS0164;CS0162;CS1717;CS1718;CS0652;CS0675;CS8524;CS8655</NoWarn>
+         A switch that leaves something out (CS8509) or leaves null out (CS8655) is an error in TinyC# too, but C# says it of more: of all names of
+         an enum with a ?, and of a case that is a type parameter. So only `tcs check` finds what is really left out -->
+    <NoWarn>$(NoWarn);CS0168;CS0169;CS0219;CS0414;CS0649;CS0164;CS0162;CS1717;CS1718;CS0652;CS0675;CS8509;CS8524;CS8655</NoWarn>
     <!-- What C# warns about and TinyC# refuses: a T? used as a T, and a required field that is not there (nullable), a switch that leaves a case
          out (CS8509), null compared with what is never null (CS0472, CS8073, CS0464, CS0458), a question about the type of what is no
          union (CS0183, CS0184), an assignment as a condition (CS0665), an empty statement or switch (CS0642, CS1522), 10l (CS0078), a
