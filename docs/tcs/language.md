@@ -341,7 +341,7 @@ keyword と記号は次のものだけを使う。
 
 ### 5.4 `string`
 
-- 変わらない文字の並びである。中を見るのは、標準ライブラリの `Chars()` (文字ごとの文字列の `List`) と `Utf8()` (バイトの `List`) を通す。`s.Length`、`s[i]`、`foreach` で文字を回すことはない。C# の `Length` は UTF-16 の単位で数え、`"👍".Length` は 2 になる。
+- 変わらない文字の並びである。中を見るのは、標準ライブラリの `Chars()` (文字ごとの文字列の `List`)、`Utf8()` (バイトの `List`)、UTF-8 のバイト数で数えた位置を使う `ByteAt(i)` や `Slice(i, n)` を通す ([19 章](#19-標準ライブラリ))。`s.Length`、`s[i]`、`foreach` で文字を回すことはない。C# の `Length` は UTF-16 の単位で数え、`"👍".Length` は 2 になる。
 - 組み立てるのは `$"…"` だけである。`+` でつなぐことはない。
 
 ### 5.5 タプル
@@ -639,19 +639,22 @@ class Game : IGame
 
 名前は、働きが C# と同じなら C# の名前、違うなら違う名前にしてある。見つからないかもしれないものは `…OrNull` で終わり、`T?` を返す。どのメソッドも、その場で動く。後から動く LINQ はない。
 
+文字列の中の位置は、UTF-8 で数えたバイト数である。先頭の文字の前が 0、最後の文字の後ろが `ByteCount()` になる。文字の途中を指す位置は bug である。
+
 宣言は `src/tcs-system` にある。
 
 | 型 | メソッド |
 | --- | --- |
 | `List<T>` | `Add` `Insert` `RemoveAt` `Clear` |
-| `List<T>` の拡張 (`Lists`) | `Where` `Select` `Any` `All` `Count` `IndexOrNull` `FirstOrNull` `Contains` `Take` `Skip` `Sum` `OrderBy` `OrderByDescending` `Lists.Repeat` |
+| `List<T>` の拡張 (`Lists`) | `Where` `Select` `Any` `All` `Count` `IndexOrNull` `FirstOrNull` `MinByOrNull` `MaxByOrNull` `Contains` `Remove` `Take` `Skip` `Sum` `OrderBy` `OrderByDescending` `Lists.Repeat` |
 | `Dictionary<K, V>` | `GetOrNull` `ContainsKey` `Remove` `Clear` `Pairs` |
 | `HashSet<T>` | `Add` `Contains` `Remove` `Clear` `Items` |
 | `Queue<T>` | `Enqueue` `Dequeue` `Peek` `Clear` `Items` |
 | `Grid<T>` | `Grid<T>.Make` `Has` `Width` `Height` |
-| `string` の拡張 (`Texts`) | `Chars` `Utf8` `Contains` `StartsWith` `EndsWith` `Replace` `Trim` `SplitBy` `Cut` `ToIntOrNull` `ToLongOrNull` `ToFloatOrNull` `ToDoubleOrNull`、`List<string>` の `Join`、`List<byte>` の `ToTextOrNull` |
+| `string` の拡張 (`Texts`) | `Chars` `Utf8` `Contains` `StartsWith` `EndsWith` `Replace` `Trim` `ToLowerAscii` `ToUpperAscii` `SplitBy` `Cut` `ToIntOrNull` `ToLongOrNull` `ToFloatOrNull` `ToDoubleOrNull`。位置で見るもの: `ByteCount` `ByteAt` `CodeAt` `NextAt` `PreviousAt` `Slice` `IndexOrNull` `LastIndexOrNull`。`List<string>` の `Join`、`List<byte>` の `ToTextOrNull`、文字の番号から作る `Texts.CharOf` |
 | `Math` | どの種類の数にも: `Abs` `Sign` `Min` `Max` `Clamp`。`float` と `double` に: `Sqrt` `Floor` `Ceiling` `Round`。`float` だけに: `Sin` `Cos` `Tan` `Atan2` `Pow` `Exp` `Log`、`PI` |
-| `Random` | `Next` `NextSingle` `NextDouble` `NextBits` `Pick` |
+| `Bits` | `float` の 32 ビットを `int` で見る `OfFloat` と、その逆の `ToFloat`。`double` と `long` では `OfDouble` `ToDouble` |
+| `Random` | `new Random { Seed = 1 }` で作る。`Next` `NextSingle` `NextDouble` `NextBits` `Pick`、フィールド `Seed` `Given` |
 | `Console` | `WriteLine` |
 | `Enum` | `Enum.GetValues<E>()` |
 | 数の型 | `int` `long` `byte` の `MaxValue` `MinValue`。`float` `double` の `MaxValue` `MinValue` `PositiveInfinity` `NegativeInfinity` `NaN` と、メソッド `float.IsNaN(x)` `float.IsFinite(x)` |
@@ -672,9 +675,9 @@ class Game : IGame
 | `delegate`、`Action`、`event`、`Func` をしまうこと | 起きたことはデータで返し、呼ぶ側が読む。途中で値を聞くなら引数のラムダ式。後で呼ぶなら `interface` を実装したオブジェクト | 残るのがデータだけになる |
 | 同じ名前で引数の違うメソッド | 名前を分ける | 呼ぶ先が名前で決まる |
 | メソッドの中のメソッド、文のあるラムダ式 | 型の中のメソッド | メソッドの置き場所を 1 つにする |
-| `char`、`s[i]`、`s.Length`、`foreach` で文字を回すこと | `s.Chars()`、`s.Utf8()` | UTF-16 の単位で数えない |
+| `char`、`s[i]`、`s.Length`、`foreach` で文字を回すこと | `s.Chars()`、`s.Utf8()`、位置で見る `s.ByteAt(i)` `s.Slice(i, n)` | UTF-16 の単位で数えない |
 | `"hp " + hp`、`string.Format`、`ToString()` | `$"hp {hp}"` | 文字列の組み立て方を 1 つにする |
-| `$"{x,5}"` | 文字数でそろえるメソッド | C# の幅は UTF-16 の単位で数える |
+| `$"{x,5}"` | 足りない文字数だけ空白を足す: `$"{Lists.Repeat(" ", 5 - s.Chars().Count).Join("")}{s}"` | C# の幅は UTF-16 の単位で数える |
 | `uint`、`short`、`ulong`、`decimal` など | `int` `long` `float` `double` `byte` | 用途ごとに 1 つにする |
 | 後から動く LINQ、`IEnumerable`、query 式 | その場で動く `Where` `Select` など | 書いた順に動く |
 | `yield`、`async`、`await`、`lock` | どこまで進んだかを持つフィールド | 途中で止まったメソッドは、直した code に運べない |

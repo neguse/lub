@@ -1,0 +1,32 @@
+where 4 5 9 6
+select 6 2 8 2 10 18 4 12
+any True False, all True False
+count 8 2, sum 31
+contains True False
+take [3 1 4] [] [] [3 1 4 1 5 9 2 6]
+skip [2 6] [] [3 1 4 1 5 9 2 6]
+repeat [7 7 7] []
+none False True 0 0
+sum of tenths 1
+spread 0 3 1 8
+remove bca
+insert xzcay
+clear n 1
+heroes 1 True False
+cards 1 True
+by rank C2 H2 S2 S9 H9
+by rank down S9 H9 C2 H2 S2
+by suit, then rank S2 S9 H2 H9 C2
+as it was C2 S9 H2 S2 H9
+sorted wrongly 0
+index 1 none
+first 10 none
+first hero Bob none
+least Bob, most Ann
+least 10, most 30
+none none none none none
+words <><B><a><aa><ab><b><あ><�><😀>
+flags False True True
+reals NaN -Infinity -1 -0 0 1 Infinity
+longs -9223372036854775808 -1 0 9223372036854775807
+bytes 200 127 3
