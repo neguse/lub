@@ -59,18 +59,18 @@ class LiderTest
     // ---- Screens and arrangements
 
     // The screen that the game is on at first, behind the others
-    public Screen Backdrop() => lider.Stage.Work.Screens[0];
+    public Screen Backdrop() => lider.Stage.Backdrop;
     public void Arrange(string name) => Test.Check(lider.Arrange(name), $"there is no arrangement {name}");
     public string ArrangementName() => lider.ArrangementName;
     public void SaveArrangement(string name) => lider.SaveArrangement(name);
     // Whether the code windows are on the backdrop, beside the game
-    public bool Tiled() => lider.Tiled();
+    public bool Tiled() => lider.Stage.Tiled();
     public void MoveToNextScreen(Window window) => lider.Stage.MoveToNextScreen(window);
     // The name tags of the screens, which are out while Alt is down
-    public bool ScreensLit() => lider.ScreensLit();
-    public Vec4? TagOf(Screen screen) => lider.TagOf(screen);
-    public Vec4? SpaceTagOf() => lider.SpaceTagOf();
-    public Screen? HeldScreen() => lider.HeldScreen;
+    public bool ScreensLit() => lider.Tags.Lit(lider.Stage);
+    public Vec4? TagOf(Screen screen) => lider.Tags.TagOf(lider.Stage, screen);
+    public Vec4? SpaceTagOf() => lider.Tags.SpaceTagOf(lider.Stage);
+    public Screen? HeldScreen() => lider.Tags.Held;
 
     // ---- Places. Angles and heights are those of the cylinder around the viewer, px those of the display
 
@@ -174,10 +174,10 @@ class LiderTest
     public void ClickAlong(Vec3 to) => lider.Click(Work(), new Ray(new Vec3(0, 0, 0), to), false);
 
     // The edges of a window that a ray to that point meets (1 right, 2 bottom)
-    public int EdgeAt(Window window, Vec3 to) => lider.EdgeAt(Work(), window, new Ray(new Vec3(0, 0, 0), to));
-    public void StartEdge(Window window, int edges) => lider.StartEdge(window, edges);
-    public void DragEdge(Vec3 to) => lider.DragEdge(Work(), new Ray(new Vec3(0, 0, 0), to));
-    public void EndEdge() => lider.EndEdge();
+    public int EdgeAt(Window window, Vec3 to) => Edges.Of(lider.Stage, window, new Ray(new Vec3(0, 0, 0), to));
+    public void StartEdge(Window window, int edges) => lider.Edges.Grab(new EdgeHit(window, edges));
+    public void DragEdge(Vec3 to) => lider.Edges.Drag(lider.Stage, new Ray(new Vec3(0, 0, 0), to));
+    public void EndEdge() => lider.Edges.Release();
 
     // ---- The search, the on-screen keyboard, the keys
 

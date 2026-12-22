@@ -24,6 +24,9 @@ class OpenGame
     // The versions there are, the one shown in front first
     public List<GameVersion> Versions() => Draft is { } draft ? [draft.Version, Saved] : [Saved];
 
+    // What a version is called while there are two
+    public string NameOf(GameVersion version) => Draft is not { } draft ? "Game" : version == draft.Version ? draft.Label() : "保存済み";
+
     public GameVersion Watched() => watched ?? Saved;
 
     public void Watch(GameVersion version)

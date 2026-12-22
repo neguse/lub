@@ -8,6 +8,8 @@ class Stage
 {
     public Workspace Work = new Workspace { };
     public Eye Eye = new Eye { };
+    // Backmost screen, with the picture of the game
+    public Screen Backdrop = new Screen { Name = "backdrop", Position = new Vec3(0, 0, 10), Fills = true, Layout = new Even { } };
     // The window that is grabbed
     public Grab Grab = new Grab { };
     // How each code window looks on its way to its place. A closed window stays here until it has shrunk
@@ -39,6 +41,9 @@ class Stage
         }
     }
 
+    // Whether the code windows are on the backdrop, beside the game. If not, they are on the code screen in front of it, over the picture of the game
+    public bool Tiled() => Work.Home == Backdrop;
+
     // Whether window is the inspector and is to be seen
     public bool ShowsInspector(Window window) => window.Content is Inspector inspector && inspector.View.Shown && window.Position != null && !ZenShown();
 
@@ -51,6 +56,41 @@ class Stage
     public void Arrange()
     {
         Work.Arrange(Grab.Window);
+    }
+
+    // Lays out the windows on flat screens, and decides which part of the display of w x h each of them takes.
+    // Screens are placed with the default field of view, which does not follow the zoom
+    public void Project(int w, int h)
+    {
+        foreach (var screen in Work.Screens)
+        {
+            if (screen.Fills)
+                screen.Fill(Space.FlatFov, (float)w / h);
+            if (!screen.OnPlane())
+                continue;
+            // The px where the middle of the screen appears, and the px that 1 meter on it covers.
+            // XR has no display: the layout inside the windows is then the one seen with the default field of view
+            var perM = h / (2 * screen.Position.Z * Math.Tan(Space.FlatFov * 0.5f * Math.PI / 180));
+            var middle = new Vec2(w * 0.5f + screen.Position.X * perM, h * 0.5f - screen.Position.Y * perM);
+            if (Eye.Unrolled())
+            {
+                middle = Eye.PxAt(screen, 0, 0);
+                perM = Eye.PxAt(screen, 1, 0).X - middle.X;
+            }
+            // Titles look as high as those of the code windows. There are none while only the game is shown
+            var bar = Math.Round(PanelView.TitleH * (Eye.Unrolled() ? Space.FlatScale : 1) / screen.ViewScale() * perM);
+            foreach (var window in screen.Windows)
+                if (window.Content is GameView or Inspector)
+                    window.TitleBar = !Hidden ? bar : 0;
+            screen.Project(middle, perM);
+        }
+        // A game placed in Space fills the display (in XR it draws to the eyes itself)
+        if (Work.InSpace is { } inSpace)
+        {
+            inSpace.TitleBar = 0;
+            inSpace.ViewportRect = Eye.Unrolled() ? new PixelRect { X = 0, Y = 0, W = w, H = h } : null;
+            inSpace.ContentRect = inSpace.ViewportRect;
+        }
     }
 
     // Angle of the middle of window (lays the windows out if they are not yet)
@@ -235,6 +275,25 @@ class Stage
         }
         if (best is { } nearest)
             Work.FocusTo(nearest);
+    }
+
+    // Makes the focused window wider by dx and higher by dy steps of a key press (about 8 columns; apparent length at radius Space.R)
+    public void Grow(int dx, int dy)
+    {
+        if (Work.Focused() is not { } window || window.Position == null)
+            return;
+        var step = 64 * PanelView.BaseW / PanelView.BasePxW * (Eye.Unrolled() ? Space.FlatScale : 1);
+        var screen = ScreenFor(window);
+        screen.Layout.Grow(screen, window, dx * step / screen.Apparent(), dy * step / screen.Apparent());
+        if (window == Work.FocusWindow)
+            LiftByKey(window);
+    }
+
+    // Tells message to the arrangement rule of the screen with the focused window
+    public void TellLayout(string message)
+    {
+        if ((Work.Focused() ?? Work.FocusWindow) is { } window)
+            _ = ScreenFor(window).Layout.Tell(message);
     }
 
     // Moves window to the next screen (cycles through the screens that lay out windows).
