@@ -157,7 +157,7 @@ class Program:
 
 
 class Lub:
-    """lub with a game. `ran` waits for a number that the game says; `took` is what lub wrote about its reloads."""
+    """lub with a game. `ran` waits for a number that the game says, `took` for what lub wrote about its reloads."""
 
     def __init__(self, command, folder: Path):
         self.process = subprocess.Popen(command, cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
@@ -184,6 +184,13 @@ class Lub:
             if not self.news.wait_for(lambda: number in self.said or self.failed or self.process.poll() is not None, limit) or number not in self.said:
                 raise SystemExit(f"no frame ran with the code of save {number}. lub wrote:\n" + "\n".join(self.log[-30:]))
             return self.said[number]
+
+    def took(self, since: int, count: int) -> list:
+        """The milliseconds of the reloads that lub wrote after the first `since` lines. They come through another pipe than what the game says, so the last may be late."""
+        with self.news:
+            found = lambda: [float(m[1]) for m in (re.match(r"lub: reloaded .* \(([\d.]+) ms\)", line) for line in self.log[since:]) if m]
+            self.news.wait_for(lambda: len(found()) >= count, 5)
+            return found()
 
 
 def row(name: str, values) -> str:
@@ -219,7 +226,7 @@ def main():
                         begin = time.perf_counter()
                         path.write_text(text)
                         waits.append((lub.ran(program.sum, 60) - begin) * 1000)
-                    own = [float(m[1]) for m in (re.match(r"lub: reloaded .* \(([\d.]+) ms\)", line) for line in lub.log[first:]) if m]
+                    own = lub.took(first, options.saves)
                     if len(own) != options.saves:
                         raise SystemExit(f"{len(own)} reloads for {options.saves} saves. lub wrote:\n" + "\n".join(lub.log[-30:]))
                     print(row(f"{program.lines} lines: {kind}, save to frame", waits))
