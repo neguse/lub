@@ -51,7 +51,6 @@ class NagView
             Hovered = current.Yes;
             ForceFocus = true;
             EditorCore.SetActive(EditorCore.NagId);
-            EditorCore.Redraw = true;
         }
         else
         {
@@ -67,7 +66,6 @@ class NagView
         if (i != Hovered)
         {
             Hovered = i;
-            EditorCore.Redraw = true;
         }
     }
 

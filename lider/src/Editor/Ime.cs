@@ -12,83 +12,54 @@ using LiderCore;
 
 namespace LiderEditor;
 
-static class Ime
+// The composing text as it stands at the cursor. From and Length are the clause that is being converted (bytes)
+record struct Preedit(string Text, int From, int Length);
+
+class Ime
 {
     const int NBest = 9;
     const int Page = 9;
-
-    public static bool Enabled = false;
-    public static bool Composing = false;
-    static string? dict = null;
-    static bool opened = false;
-
-    // Position of the composing text (where the candidate box goes)
-    public static float LocX = 0;
-    public static float LocY = 0;
-    public static float LocW = 0;
-    public static float LocH = 0;
-
     public const string UserPath = "liderdata/jamo-user.dat";
 
+    // Kana mode
+    public bool Enabled = false;
+    string dict = "";
+    bool opened = false;
+
     // Receives the dictionary path and starts loading it in the background
-    public static void SetDict(string path)
+    public void SetDict(string path)
     {
         dict = path;
         Jamo.Preload(path);
         LogMode();
     }
 
-    static bool Ensure()
+    bool Open()
     {
-        if (opened)
-            return true;
-        if (dict is not { } d)
-            return false;
-        opened = Jamo.Open(d);
-        if (opened)
-            Jamo.LoadUserData(UserPath);
+        if (!opened && dict != "")
+        {
+            opened = Jamo.Open(dict);
+            if (opened)
+                Jamo.LoadUserData(UserPath);
+        }
         return opened;
     }
 
-    public static void SetLocation(float x, float y, float w, float h)
+    // The text that is being composed (null if there is none)
+    public Preedit? Preedit()
     {
-        LocX = x;
-        LocY = y;
-        LocW = w;
-        LocH = h;
+        var text = Jamo.Preedit();
+        if (text == "")
+            return null;
+        var (from, length) = Jamo.FocusedRange();
+        var start = from < 0 ? text.ByteCount() : ByteOf(text, from);
+        return new Preedit(text, start, Math.Max(0, ByteOf(text, from + length) - start));
     }
 
-    // Composing text of the OS IME (start and length are in characters). jamo's composing text also goes through here
-    public static void OnTextEditing(string text, int start, int length)
-    {
-        if (!EditorCore.ImeEditing && text == "")
-            return;
-        var bytes = text.ByteCount();
-        var startByte = 0;
-        var lengthBytes = 0;
-        if (text == "")
-            EditorCore.ImeEditing = false;
-        else
-        {
-            EditorCore.ImeEditing = true;
-            if (start < 0)
-                startByte = bytes;
-            else
-            {
-                startByte = CharOffset(text, start);
-                if (length > 0)
-                {
-                    var end = CharOffset(text, start + length);
-                    lengthBytes = Math.Max(0, end - startByte);
-                }
-            }
-        }
-        if (EditorCore.ActiveDocView() is { } activeDocView) activeDocView.OnImeTextEditing(text, startByte, lengthBytes);
-        EditorCore.Redraw = true;
-    }
+    public bool Composing() => Jamo.Preedit() != "";
 
     // Byte position before character n (the end if beyond the character count)
-    static int CharOffset(string text, int n)
+    static int ByteOf(string text, int n)
     {
         var at = 0;
         for (var i = 0; i < n && at < text.ByteCount(); i++)
@@ -96,77 +67,35 @@ static class Ime
         return at;
     }
 
-    static void SetPreedit(string text, int from, int len)
+    // Ends the composition and returns its text ("" if there was none)
+    public string Commit()
     {
-        OnTextEditing(text, from, len);
-    }
-
-    static void Sync()
-    {
-        var text = Jamo.Preedit();
-        if (text == "")
-        {
-            if (Composing)
-                SetPreedit("", 0, 0);
-            Composing = false;
-            return;
-        }
-        Composing = true;
-        var (from, len) = Jamo.FocusedRange();
-        SetPreedit(text, from, len);
-    }
-
-    // Inserts committed text into the text (removes the composing text first)
-    static void Insert(string text)
-    {
-        if (Composing)
-            SetPreedit("", 0, 0);
-        Composing = false;
-        if (text != "")
-            EditorCore.InsertText(text);
-    }
-
-    public static void Commit()
-    {
-        if (!Composing)
-            return;
+        if (!Composing())
+            return "";
         var text = Jamo.Commit();
-        Insert(text);
         Jamo.SaveUserData(UserPath);
+        return text;
     }
 
-    public static void Cancel()
+    // Turns the kana mode on or off. Returns the text that this committed
+    string Toggle()
     {
-        if (!Composing)
-            return;
-        Jamo.Reset();
-        SetPreedit("", 0, 0);
-        Composing = false;
-    }
-
-    public static void Toggle()
-    {
-        if (Enabled)
-        {
-            Commit();
-            Enabled = false;
-        }
-        else if (Ensure())
-            Enabled = true;
+        var committed = Commit();
+        Enabled = !Enabled && Open();
         LogMode();
+        return committed;
     }
-
-    // With --ime-log, when conversion starts and when a clause is moved, extended, or shrunk, writes
-    // "lider_ime clause-count focused-clause candidate1<TAB>candidate2..." to standard output (so the recording tool can choose the candidate for the text it wants to type)
 
     // With --ime-log, at startup (when the dictionary is received) and on every Ctrl+Space, writes the kana mode to standard output
     // as "lider_ime_mode on" or "lider_ime_mode off" (also when it did not change, so the recording tool knows the mode without test typing)
-    static void LogMode()
+    void LogMode()
     {
         if (Options.ImeLog)
             Console.WriteLine($"lider_ime_mode {(Enabled ? "on" : "off")}");
     }
 
+    // With --ime-log, when conversion starts and when a clause is moved, extended, or shrunk, writes
+    // "lider_ime clause-count focused-clause candidate1<TAB>candidate2..." to standard output (so the recording tool can choose the candidate for the text it wants to type)
     static void LogCandidates()
     {
         if (!Options.ImeLog)
@@ -178,129 +107,116 @@ static class Ime
         Console.WriteLine($"lider_ime {Jamo.ClauseCount()} {f} {list.Join("\t")}");
     }
 
-    static void MoveCandidate(int delta)
+    // A key was pressed. null if it is not for the conversion, else the text that it committed ("" if none)
+    public string? Key(string key, Mods mods)
+    {
+        if (key == "space" && mods.Ctrl)
+            return Toggle();
+        if (!Enabled || !Composing())
+            return null;
+        switch (key)
+        {
+            case "f6":
+                Jamo.Transform(0);
+                return "";
+            case "f7":
+                Jamo.Transform(1);
+                return "";
+            case "f9":
+                Jamo.Transform(3);
+                return "";
+            case "f10":
+                Jamo.Transform(2);
+                return "";
+            case "return":
+                return Commit();
+            default:
+                return Jamo.Converting() ? KeyConverting(key, mods.Shift) : KeyTyping(key);
+        }
+    }
+
+    // A key while kana are typed
+    static string? KeyTyping(string key)
+    {
+        switch (key)
+        {
+            case "space":
+                if (Jamo.Convert(NBest))
+                    LogCandidates();
+                return "";
+            case "escape":
+                Jamo.Reset();
+                return "";
+            case "backspace":
+                Jamo.Backspace();
+                return "";
+            case "delete":
+                Jamo.DeleteForward();
+                return "";
+            case "left":
+                Jamo.MoveCursor(-1);
+                return "";
+            case "right":
+                Jamo.MoveCursor(1);
+                return "";
+            case "up" or "down":
+                return "";
+            default:
+                return null;
+        }
+    }
+
+    // A key while candidates are chosen
+    static string? KeyConverting(string key, bool shift)
+    {
+        switch (key)
+        {
+            case "space" or "down":
+                MoveCandidate(1);
+                return "";
+            case "up":
+                MoveCandidate(-1);
+                return "";
+            case "escape" or "backspace":
+                Jamo.Revert();
+                return "";
+            case "left":
+                MoveClause(-1, shift);
+                return "";
+            case "right":
+                MoveClause(1, shift);
+                return "";
+            default:
+                return key.ByteCount() == 1 && key.ToIntOrNull() is { } number && number > 0 ? Choose(number) : null;
+        }
+    }
+
+    static void MoveCandidate(int by)
     {
         var f = Jamo.Focus();
         var n = Jamo.CandidateCount(f);
         if (n > 0)
-        {
-            var sel = Math.Max(0, Jamo.Selected(f));
-            Jamo.Select(f, ((sel + delta) % n + n) % n);
-            Sync();
-        }
+            Jamo.Select(f, ((Math.Max(0, Jamo.Selected(f)) + by) % n + n) % n);
     }
 
-    static bool KeyInput(string k)
+    // Goes to another clause, or resizes the one in focus
+    static void MoveClause(int by, bool resize)
     {
-        if (k == "space")
-        {
-            if (Jamo.Convert(NBest))
-            {
-                Sync();
-                LogCandidates();
-            }
-        }
-        else if (k == "return")
-            Commit();
-        else if (k == "escape")
-            Cancel();
-        else if (k == "backspace")
-        {
-            Jamo.Backspace();
-            Sync();
-        }
-        else if (k == "delete")
-        {
-            Jamo.DeleteForward();
-            Sync();
-        }
-        else if (k == "left")
-        {
-            Jamo.MoveCursor(-1);
-            Sync();
-        }
-        else if (k == "right")
-        {
-            Jamo.MoveCursor(1);
-            Sync();
-        }
-        else if (k != "up" && k != "down")
-            return false;
-        return true;
+        if (resize)
+            Jamo.Resize(by, NBest);
+        else
+            Jamo.SetFocus(Math.Clamp(Jamo.Focus() + by, 0, Jamo.ClauseCount() - 1));
+        LogCandidates();
     }
 
-    static bool KeyConverting(string k)
+    // Chooses the candidate with this number on the page that is shown
+    static string Choose(int number)
     {
         var f = Jamo.Focus();
-        if (k == "space" || k == "down")
-            MoveCandidate(1);
-        else if (k == "up")
-            MoveCandidate(-1);
-        else if (k == "return")
-            Commit();
-        else if (k == "escape" || k == "backspace")
-        {
-            Jamo.Revert();
-            Sync();
-        }
-        else if (k == "left" || k == "right")
-        {
-            var dir = k == "left" ? -1 : 1;
-            if (EditorCore.Mods.Shift)
-                Jamo.Resize(dir, NBest);
-            else
-                Jamo.SetFocus(Math.Max(0, Math.Min(f + dir, Jamo.ClauseCount() - 1)));
-            Sync();
-            LogCandidates();
-        }
-        else if (k.ByteCount() == 1 && k.ToIntOrNull() is { } number && number > 0)
-        {
-            var j = Math.Max(0, Jamo.Selected(f)) / Page * Page + number - 1;
-            if (j < Jamo.CandidateCount(f))
-            {
-                Jamo.Select(f, j);
-                Sync();
-            }
-        }
-        else
-            return false;
-        return true;
-    }
-
-    // Transforms for F6, F7, F9, F10 (the kind for Jamo.Transform; -1 if none)
-    static int TransformOf(string k)
-    {
-        if (k == "f6")
-            return 0;
-        if (k == "f7")
-            return 1;
-        if (k == "f9")
-            return 3;
-        if (k == "f10")
-            return 2;
-        return -1;
-    }
-
-    // A key was pressed. true if the IME used the key (it is not passed to the editor)
-    public static bool Key(string k)
-    {
-        if (k == "space" && EditorCore.Mods.Ctrl)
-        {
-            Toggle();
-            return true;
-        }
-        if (!Enabled || !Composing)
-            return false;
-        var kind = TransformOf(k);
-        if (kind >= 0)
-        {
-            Jamo.Transform(kind);
-            Sync();
-            return true;
-        }
-        if (!Jamo.Converting())
-            return KeyInput(k);
-        return KeyConverting(k);
+        var index = Math.Max(0, Jamo.Selected(f)) / Page * Page + number - 1;
+        if (index < Jamo.CandidateCount(f))
+            Jamo.Select(f, index);
+        return "";
     }
 
     // Characters that start conversion (letters, digits, and symbols in the romaji table)
@@ -314,37 +230,29 @@ static class Ime
         return ",.-?!/[]~".Contains(text);
     }
 
-    // Typed text. true if the IME used it
-    public static bool Text(string text, bool viewHasDoc)
+    // Whether candidates are chosen. Text that is typed now begins something new
+    public bool Converting() => Jamo.Converting();
+
+    // Text was typed. true if the conversion takes it. canStart tells whether a composition may begin where the text goes
+    public bool Text(string text, bool canStart)
     {
-        if (!Enabled)
-            return false;
-        if (Composing && Jamo.Converting())
-            Commit();
-        if (!Composing && (!viewHasDoc || !Starts(text)))
+        if (!Enabled || (!Composing() && !(canStart && Starts(text))))
             return false;
         Jamo.Input(text);
-        Sync();
         return true;
     }
 
-    public static bool Converting()
+    // Changes with everything that is drawn of the conversion
+    public string Signature()
     {
-        return Composing && Jamo.Converting();
-    }
-
-    // String used to check whether anything that needs redrawing changed
-    public static string Signature()
-    {
-        if (!Composing)
+        if (!Composing())
             return Enabled ? "on" : "off";
-        var text = Jamo.Preedit();
         var f = Jamo.Focus();
-        return $"{text}|{(Jamo.Converting() ? "c" : "i")}|{f}|{Jamo.Selected(f)}";
+        return $"{Jamo.Preedit()}|{Jamo.Converting()}|{f}|{Jamo.Selected(f)}";
     }
 
-    // Draws the candidate list of the clause being converted below the composing text (above if it does not fit)
-    public static void DrawCandidates(DrawList list, float w, float h)
+    // Draws the candidates of the clause that is being converted below its place (above if they do not fit into w x h px)
+    public void DrawCandidates(DrawList list, Area place, float w, float h)
     {
         if (!Converting())
             return;
@@ -367,10 +275,10 @@ static class Ime
         }
         width += Style.PaddingX * 2;
         var boxH = texts.Count * lh;
-        var x = Math.Max(Math.Min(LocX, Math.Max(0, w - width)), 0);
-        var y = LocY + LocH;
+        var x = Math.Max(Math.Min(place.X, Math.Max(0, w - width)), 0);
+        var y = place.Y + place.H;
         if (y + boxH > h)
-            y = LocY - boxH;
+            y = place.Y - boxH;
         list.Rect(x, y, width, boxH, Style.Background3);
         for (var i = 0; i < texts.Count; i++)
         {

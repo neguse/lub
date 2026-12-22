@@ -24,8 +24,6 @@ static class EditorCore
     public static readonly List<int> Opened = [];
     // Views of files the user chose to delete
     public static readonly List<int> Deleted = [];
-    // Whether something somewhere needs redrawing
-    public static bool Redraw = false;
     public static string LastError = "";
     // Size of things newly opened by the command view and others (the last drawn size)
     public static float RootW = 800;
@@ -35,8 +33,7 @@ static class EditorCore
     // Where the button was pressed last (px within the view), for the commands of the mouse
     public static float PressX = 0;
     public static float PressY = 0;
-    // Whether the text contains composing text from the OS or jamo
-    public static bool ImeEditing = false;
+    public static readonly Ime Ime = new Ime { };
     // Whether the previous key became a command (the character typed by that key is discarded)
     public static bool DidKeymap = false;
     // Cut and paste (per selection, and the whole text)
@@ -96,11 +93,7 @@ static class EditorCore
 
     public static void SetActive(int view)
     {
-        // Commits the composing text to the current view
-        if (Ime.Composing)
-            Ime.Commit();
-        else if (ImeEditing)
-            Ime.OnTextEditing("", 0, 0);
+        Commit();
         if (view == Active)
             return;
         if (Active == NagId && Nag.ForceFocus)
@@ -113,6 +106,27 @@ static class EditorCore
             SetVisited(filename);
         LastActive = Active;
         Active = view;
+    }
+
+    // The composition ends, and its text stays in the view
+    public static void Commit()
+    {
+        if (Ime.Composing())
+            Composed(Ime.Commit());
+    }
+
+    // The conversion took a key or text, and committed this text with it ("" if none): puts it and what is being composed now into the view
+    public static void Composed(string committed)
+    {
+        if (ActiveDocView() is not { } view)
+            return;
+        if (committed != "")
+        {
+            view.Compose(null);
+            view.Doc.TextInput(committed);
+        }
+        view.Compose(Ime.Preedit());
+        UpdateViews();
     }
 
     // View to return to when NagView closes
@@ -157,22 +171,20 @@ static class EditorCore
     {
         Command.Update();
         foreach (var (key, value) in Views.Pairs())
-            value.Update();
+            value.Update(IsActive(value));
     }
 
     // A key was pressed. run runs the command of a name, and tells whether it applied
     public static void KeyPressed(string key, Func<string, bool> run)
     {
         // If there is composing text, the key is used for the composition
-        DidKeymap = !ImeEditing && Keymap.Perform(Mods.Stroke(key), run);
-        Redraw = true;
+        DidKeymap = !Ime.Composing() && Keymap.Perform(Mods.Stroke(key), run);
         UpdateViews();
     }
 
     public static void KeyReleased()
     {
         DidKeymap = false;
-        Redraw = true;
         UpdateViews();
     }
 
@@ -194,7 +206,6 @@ static class EditorCore
         else if (ActiveDocView() is { } view)
             view.Doc.TextInput(text);
         DidKeymap = false;
-        Redraw = true;
         UpdateViews();
     }
 

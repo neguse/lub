@@ -252,7 +252,7 @@ class CommandView
 
     public void Update()
     {
-        View.Update();
+        View.Update(EditorCore.IsActive(View));
         if (EditorCore.Active != EditorCore.CommandId && IsOpen())
             Exit(false, true);
         if (lastChangeId != View.Doc.ChangeId())
@@ -287,7 +287,7 @@ class CommandView
         View.PosX = 0;
         View.PosY = h - barH;
         list.PushClip(0, h - barH, w, barH);
-        View.Draw(list);
+        View.Draw(list, EditorCore.IsActive(View));
         list.PopClip();
     }
 

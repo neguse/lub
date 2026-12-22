@@ -44,10 +44,8 @@ class DocView
     int msCol = 0;
     int msSnap = 0;
 
-    // Selected part within the composing text (byte)
-    public bool ImeStatus = false;
-    public int ImeFrom = 0;
-    public int ImeSize = 0;
+    // The composing text that stands selected at the cursors (null if there is none)
+    Preedit? preedit = null;
 
     // Number of lines left empty above a line (where lider inserts lines that are not text). gaps[line] is above line line (from 1), gaps[line count + 1] is below the last line (0 where there is none).
     // gapsThrough[line] is the sum of gaps from line 1 to line line
@@ -293,23 +291,20 @@ class DocView
         ToX = Math.Max(ToX, 0);
     }
 
-    // When the selection changes, scrolls so the cursor is visible, and moves the scroll to the destination
-    public void Update()
+    // When the selection changes in the view that has the keys (active), scrolls so the cursor is visible. Moves the scroll to the destination
+    public void Update(bool active)
     {
         var (l1, c1, l2, c2) = Doc.GetSelection(false);
         if ((l1 != lastLine1 || c1 != lastCol1 || l2 != lastLine2 || c2 != lastCol2) && SizeX > 0)
         {
-            if (EditorCore.IsActive(this) && !EditorCore.ImeEditing)
+            if (active && preedit == null)
                 ScrollToMakeVisible(l1, c1);
             lastLine1 = l1;
             lastCol1 = c1;
             lastLine2 = l2;
             lastCol2 = c2;
         }
-        UpdateImeLocation();
         ClampScroll();
-        if (ScrollX != ToX || ScrollY != ToY)
-            EditorCore.Redraw = true;
         ScrollX = ToX;
         ScrollY = ToY;
     }
@@ -324,46 +319,37 @@ class DocView
         lastCol2 = c2;
     }
 
-    // Uses the range of the composing text as the position for the IME candidates
-    public void UpdateImeLocation()
+    // Puts the composing text at the cursors in place of the one that stood there (null takes that away)
+    public void Compose(Preedit? now)
     {
-        if (!ImeStatus)
+        if (now == null && preedit == null)
             return;
-        var (line1, col1, line2, col2) = Doc.GetSelection(true);
-        var x = LineX();
-        var y = LineY(line1);
-        var col = Math.Min(col1, col2);
-        float x1 = 0;
-        float x2 = 0;
-        if (ImeSize > 0)
-        {
-            var from = col + ImeFrom;
-            x1 = ColXOffset(line1, from);
-            x2 = ColXOffset(line1, from + ImeSize);
-        }
-        else
-        {
-            x1 = ColXOffset(line1, col1);
-            x2 = ColXOffset(line2, col2);
-        }
-        Ime.SetLocation(x + x1, y, x2 - x1, LineHeight());
-    }
-
-    public void OnImeTextEditing(string text, int start, int length)
-    {
+        preedit = now;
+        // Nothing of it was typed yet, so nothing counts as removed
         Doc.Quiet = true;
-        Doc.ImeTextEditing(text);
+        Doc.ImeTextEditing(now is { } text ? text.Text : "");
         Doc.Quiet = false;
-        ImeStatus = text != "";
-        ImeFrom = start;
-        ImeSize = length;
-        var (line1, col1, _, col2) = Doc.GetSelection(true);
-        var col = Math.Min(col1, col2);
-        UpdateImeLocation();
-        ScrollToMakeVisible(line1, col + start);
+        var (line, col1, _, col2) = Doc.GetSelection(true);
+        ScrollToMakeVisible(line, Math.Min(col1, col2) + (now is { } shown ? shown.From : 0));
     }
 
-    public void OnMouseMoved(float x, float y)
+    // Where the clause that is being converted stands (the whole composing text if there is none)
+    public Area PreeditArea()
+    {
+        var (line, col1, _, col2) = Doc.GetSelection(true);
+        var from = Math.Min(col1, col2);
+        var to = Math.Max(col1, col2);
+        if (preedit is { } p && p.Length > 0)
+        {
+            from += p.From;
+            to = from + p.Length;
+        }
+        var left = ColXOffset(line, from);
+        return new Area(LineX() + left, LineY(line), ColXOffset(line, to) - left, LineHeight());
+    }
+
+    // columns selects the same columns of every line in between
+    public void OnMouseMoved(float x, float y, bool columns)
     {
         var gw = GutterWidth();
         HoveringGutter = gw > 0 && x >= PosX && x <= PosX + gw;
@@ -372,7 +358,7 @@ class DocView
         var (l1, c1) = ResolvePixelPosition(x, y);
         var l2 = msLine;
         var c2 = msCol;
-        if (EditorCore.Mods.Ctrl)
+        if (columns)
         {
             if (l1 > l2)
             {
@@ -435,13 +421,13 @@ class DocView
         msSnap = snap;
     }
 
-    // If the gutter was pressed, selects the line and returns true
-    public bool OnMousePressed(float x, float y, int clicks)
+    // If the gutter was pressed, selects the line and returns true. extend selects up to the line instead
+    public bool OnMousePressed(float x, float y, int clicks, bool extend)
     {
         if (!HoveringGutter)
             return false;
         var line = ResolvePixelPosition(x, y).Line;
-        if (EditorCore.Mods.Shift)
+        if (extend)
         {
             var (sline, _, sline2, _) = Doc.GetSelection(true);
             if (line > sline)
@@ -463,7 +449,8 @@ class DocView
 
     // Drawing ------------------------------------------------------------------
 
-    public void Draw(DrawList list)
+    // active tells whether it has the keys
+    public void Draw(DrawList list, bool active)
     {
         list.Rect(PosX, PosY, SizeX, SizeY, Style.Background);
         var minline = FirstVisibleLine();
@@ -477,10 +464,11 @@ class DocView
         for (var i = minline; i <= maxline; i++)
         {
             Mark(list, i);
-            DrawLineBody(list, i, x, LineY(i));
+            DrawLineBody(list, i, x, LineY(i), active);
         }
         Mark(list, Doc.GetSelection(false).Line1);
-        DrawOverlay(list, minline, maxline);
+        if (active)
+            DrawCursors(list, minline, maxline);
         Mark(list, 0);
         list.PopClip();
         DrawScrollbar(list);
@@ -519,10 +507,10 @@ class DocView
         _ = list.TextIn(new Area(x + Style.PaddingX, y, width, lh), $"{line}", color, Align.Right);
     }
 
-    void DrawLineBody(DrawList list, int line, float x, float y)
+    void DrawLineBody(DrawList list, int line, float x, float y, bool active)
     {
         var lh = LineHeight();
-        if (!Bar && EditorCore.IsActive(this))
+        if (!Bar && active)
         {
             for (var idx = 1; idx <= Doc.SelectionCount(); idx++)
             {
@@ -574,23 +562,22 @@ class DocView
         list.Rect(x, y, Style.CaretWidth, LineHeight(), Style.Caret);
     }
 
-    void DrawOverlay(DrawList list, int minline, int maxline)
+    void DrawCursors(DrawList list, int minline, int maxline)
     {
-        if (!EditorCore.IsActive(this))
-            return;
         for (var idx = 1; idx <= Doc.SelectionCount(); idx++)
         {
             var (l1, c1, l2, c2, _) = Doc.GetSelectionIdx(idx, false);
             if (l1 < minline || l1 > maxline)
                 continue;
-            if (EditorCore.ImeEditing)
-                DrawImeDecoration(list, l1, c1, l2, c2);
+            if (preedit is { } composing)
+                DrawPreedit(list, composing, l1, c1, l2, c2);
             else
                 DrawCaret(list, ColX(l1, c1), LineY(l1));
         }
     }
 
-    void DrawImeDecoration(DrawList list, int line1, int col1, int line2, int col2)
+    // Underlines the composing text, and its clause thicker
+    void DrawPreedit(DrawList list, Preedit composing, int line1, int col1, int line2, int col2)
     {
         var x = LineX();
         var y = LineY(line1);
@@ -598,8 +585,8 @@ class DocView
         var x1 = ColXOffset(line1, col1);
         var x2 = ColXOffset(line2, col2);
         list.Rect(x + Math.Min(x1, x2), y + lh - 1, Math.Abs(x1 - x2), 1, Style.Text);
-        var from = Math.Min(col1, col2) + ImeFrom;
-        var to = from + ImeSize;
+        var from = Math.Min(col1, col2) + composing.From;
+        var to = from + composing.Length;
         x1 = ColXOffset(line1, from);
         if (from != to)
         {
