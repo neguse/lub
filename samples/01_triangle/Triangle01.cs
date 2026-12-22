@@ -19,7 +19,7 @@ class Triangle01 : IGame
     {
         var vertex = Io.LoadText("data/01_triangle.vs.slang");
         var fragment = Io.LoadText("data/01_triangle.fs.slang");
-        // A file that is not here yet has no text. On the web that takes a few frames
+        // A file that can not be read has no text
         if (vertex.Text is not { } vs || fragment.Text is not { } fs) return;
 
         // A saved file has another version, so the shader is compiled again
