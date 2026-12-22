@@ -134,6 +134,37 @@ static class Game
 Cave.Game.at: Cave.Game.Start, which it is made from, has another value, so it has its initial value again
 ----
 Cell { X = 1, Y = 3 } Cell { X = 8, Y = 8 } Cell { X = 1, Y = 3 }
+==== a static begins again when a static readonly behind its = has the same numbers in another type
+record struct Cell(int X, int Y);
+record struct Size(int X, int Y);
+static class Game
+{
+    static readonly Cell Start = new Cell(1, 2);
+    static readonly Size All = new Size(1, 2);
+    static int left = Start.X;
+    static int other = All.X;
+    static void Main()
+    {
+        left = 7;
+        other = 8;
+        Console.WriteLine($"{Start} {All}");
+    }
+}
+----
+record struct Cell(int X, int Y);
+record struct Size(int X, int Y);
+static class Game
+{
+    static readonly Size Start = new Size(1, 2);
+    static readonly Size All = new Size(1, 2);
+    static int left = Start.X;
+    static int other = All.X;
+    static void Main() => Console.WriteLine($"{left} {other} {Start} {new Cell(3, 4)}");
+}
+----
+Cave.Game.left: Cave.Game.Start, which it is made from, has another value, so it has its initial value again
+----
+1 8 Size { X = 1, Y = 2 } Cell { X = 3, Y = 4 }
 ==== an object stays when what its fields were made from has another value
 record struct Cell(int X, int Y);
 static class Map

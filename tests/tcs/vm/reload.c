@@ -192,8 +192,14 @@ static int32_t number_of(Dump *dump, void *thing) {
   }
 }
 
+// Behind so much text nothing more is looked at. A tree that holds the same
+// tree on both sides is small, and as text it is not.
+enum { MOST_TEXT = 1 << 22 };
+
 static void dump_value(Dump *dump, const TcsType *type, const char *at) {
   Text *text = &dump->text;
+  if (text->size > MOST_TEXT)
+    return;
   void *pointer;
   int32_t number;
   int64_t wide;

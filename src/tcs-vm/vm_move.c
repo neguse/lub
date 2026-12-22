@@ -684,7 +684,7 @@ static bool has_same_parts(const Mover *m, const TcsType *was, const char *at,
 static bool is_same(const Mover *m, const TcsType *was, const char *at,
                     const TcsType *now, const char *to) {
   const TypePlan *plan = m->plan->types ? plan_of(m, was) : NULL;
-  if (plan && plan->type != now)
+  if ((plan ? plan->type : was) != now)
     return false;
   switch (was->kind) {
   case TCS_STRING: {
