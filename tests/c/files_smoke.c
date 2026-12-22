@@ -73,11 +73,11 @@ static void test_pack(void) {
          !pack.ops->stat(&pack, "lubx/Missing.cs", &st));
   FileList top;
   expect("the top lists", pack.ops->list(&pack, "", &top, &err));
-  expect("the top is lub/, lub_stub.cs, lubx/",
-         top.count == 3 && !strcmp(top.entries[0].name, "lub") &&
-             top.entries[0].kind == FILE_DIRECTORY &&
-             !strcmp(top.entries[1].name, "lub_stub.cs") &&
-             top.entries[1].kind == FILE_REGULAR &&
+  expect("the top is Lub.ref.cs, lub/, lubx/",
+         top.count == 3 && !strcmp(top.entries[0].name, "Lub.ref.cs") &&
+             top.entries[0].kind == FILE_REGULAR &&
+             !strcmp(top.entries[1].name, "lub") &&
+             top.entries[1].kind == FILE_DIRECTORY &&
              !strcmp(top.entries[2].name, "lubx"));
   files_list_free(&top);
 
@@ -238,11 +238,11 @@ static void test_mount(void) {
   FileView packed;
   files_view_pack(&packed, &pack);
   size_t len = 0;
-  char *stub = files_read(&packed, "lub_stub.cs", &len, &err);
-  expect("a file of the pack root reads", stub && len > 0);
-  files_free(stub);
+  char *text = files_read(&packed, "Lub.ref.cs", &len, &err);
+  expect("a file of the pack root reads", text && len > 0);
+  files_free(text);
   expect("a file of the pack root has no real path",
-         !files_real_path(&packed, "lub_stub.cs", real, sizeof(real)));
+         !files_real_path(&packed, "Lub.ref.cs", real, sizeof(real)));
   SDL_snprintf(want, sizeof(want), "%s/CMakeLists.txt", cwd);
   files_view_path(&packed, want, view, sizeof(view));
   expect_str("the pack root's app has the started app's mounts", view,

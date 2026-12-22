@@ -4,8 +4,9 @@ namespace Shapes;
 //
 // A program is lists of files, types, statics, functions and externals, and each of them is known by its number, the place in its list. It gets
 // the number when its name first comes up and keeps it for as long as the program is being edited. So what was made of one function still fits when
-// another one has changed. The number of what is gone is given to nobody else: there stands an entry with the Name "" (of a file, the Path), and
-// nothing leads to it. The fields of a class have their numbers in the same way. In a program that is compiled once, nothing is gone.
+// another one has changed. The number of what is gone is given to nobody else: there stands an entry with the Name "", and nothing
+// leads to it. A file that is gone is an empty one. The fields of a class have their numbers in the same way. In a program that is compiled once,
+// nothing is gone.
 //
 // An entry is never changed. As long as nothing about it is different, the program after an edit has the very same object in that place: who has
 // made something of it can keep that, and what an edit has changed is found with ==.

@@ -26,21 +26,20 @@ class Lexer
     int holes = 0; // how many holes of $"..." the lexer stands in
     List<Token> tokens = [];
     Dictionary<int, string> docs = [];
-    List<int> lineStarts = [0];
     List<Mistake> mistakes = [];
 
     public static Lexed Read(string text)
     {
         var lexer = new Lexer { Source = text.Utf8() };
-        lexer.FindLines();
+        lexer.AskCharacters();
         // The mark that some editors put in front of UTF-8.
         if (lexer.Byte(0) == 0xEF && lexer.Byte(1) == 0xBB && lexer.Byte(2) == 0xBF) lexer.at = 3;
         while (lexer.at < lexer.Source.Count) lexer.Next();
         lexer.Add(TokenKind.End, lexer.at);
-        return new Lexed(lexer.tokens, lexer.docs, lexer.lineStarts, lexer.mistakes);
+        return new Lexed(lexer.tokens, lexer.docs, Lines.StartsOf(lexer.Source), lexer.mistakes);
     }
 
-    // 0 behind the last byte. A 0 in the text has been refused by FindLines.
+    // 0 behind the last byte. A 0 in the text has been refused by AskCharacters.
     int Byte(int place)
     {
         if (place < Source.Count) return Source[place];
@@ -48,13 +47,12 @@ class Lexer
     }
 
     // C# also ends a line, and with it a comment or a string, at a CR alone and at three characters that nobody sees. So these stand nowhere.
-    void FindLines()
+    void AskCharacters()
     {
         for (var i = 0; i < Source.Count; i++)
         {
             int b = Source[i];
-            if (b == '\n') lineStarts.Add(i + 1);
-            else if (b < ' ' && b != '\t' && !(b == '\r' && Byte(i + 1) == '\n'))
+            if (b < ' ' && b != '\n' && b != '\t' && !(b == '\r' && Byte(i + 1) == '\n'))
                 Refuse(i, i + 1, "a control character can not stand in a file; in a string write \\u and its number");
             else if (b == 0xC2 && Byte(i + 1) == 0x85 || b == 0xE2 && Byte(i + 1) == 0x80 && (Byte(i + 2) == 0xA8 || Byte(i + 2) == 0xA9))
                 Refuse(i, i + (b == 0xC2 ? 2 : 3), "C# ends a line at this character; in a string write \\u0085, \\u2028 or \\u2029");
