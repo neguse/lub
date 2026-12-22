@@ -26,7 +26,7 @@ sealed class Semantics
         declarations = DeclarationReader.Read(names, errors, []);
         Constants.ReadAll(declarations);
         declarations.KeepsReadings = true;
-        pieces = Pieces.Read(declarations).All().ToLookup(piece => piece.Readings is { Count: > 0 } readings ? readings[0].At.File : -1);
+        pieces = Pieces.Read(declarations).All().ToLookup(piece => piece.Home.File);
     }
 
     public IReadOnlyList<string> Differences(int file, string text, SyntaxTree tree)

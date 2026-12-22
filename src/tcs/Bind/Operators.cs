@@ -206,8 +206,8 @@ static class Operators
     // The one type as which two are compared: one becomes the other by itself.
     static TypeId? CommonOf(BodyReader body, TypeId a, TypeId b)
     {
-        if (a == b) return a;
         if (Numbers.KindOf(a) is { } x && Numbers.KindOf(b) is { } y) return Types.OfNumber(Numbers.Common(x, y));
+        if (a == b) return a;
         if (body.Contents.IsInterface(b) && Conversions.CanChange(body.Contents, a, b)) return b;
         return body.Contents.IsInterface(a) && Conversions.CanChange(body.Contents, b, a) ? a : null;
     }
