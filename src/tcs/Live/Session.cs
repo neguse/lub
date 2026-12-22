@@ -25,21 +25,33 @@ class Session
     // more. The bytes say what has to become different in the VM; they fit to one that has taken all bytes before them.
     public Answer Update(List<SourceFile> changed, List<string> gone)
     {
-        foreach (var source in changed) Read(source);
-        foreach (var path in gone) Read(new SourceFile(path, "", false));
-        switch (binder.Bind(files))
+        Read(changed, gone);
+        switch (Bind())
         {
             case Refused refused: return refused;
-            case Program program:
-                var module = Emitted(program);
-                var patch = Between(has, module);
-                has = module;
-                return Packer.Pack(patch);
+            case Program program: return Packer.Pack(Take(program));
         }
         throw new Exception("neither a program nor refused");
     }
 
-    void Read(SourceFile source)
+    // The steps of Update.
+    public void Read(List<SourceFile> changed, List<string> gone)
+    {
+        foreach (var source in changed) ReadOne(source);
+        foreach (var path in gone) ReadOne(new SourceFile(path, "", false));
+    }
+
+    public Bound Bind() => binder.Bind(files);
+
+    public Patch Take(Program program)
+    {
+        var module = Emitted(program);
+        var patch = Between(has, module);
+        has = module;
+        return patch;
+    }
+
+    void ReadOne(SourceFile source)
     {
         var number = numbers.GetOrNull(source.Path) ?? files.Count;
         var parsed = Parser.Parse(number, source);
