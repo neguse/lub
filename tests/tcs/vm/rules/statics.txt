@@ -183,6 +183,28 @@ static class Game
 ----
 ----
 4
+==== a static readonly that holds a list begins again with another list behind its =
+static class Game
+{
+    static readonly List<int> all = [1, 2];
+    static List<int> seen = [];
+    static void Main()
+    {
+        all.Add(9);
+        seen.Add(all.Count);
+    }
+}
+----
+static class Game
+{
+    static readonly List<int> all = [1, 2, 3];
+    static List<int> seen = [];
+    static void Main() => Console.WriteLine($"{all.Count} {all[2]} {seen[0]}");
+}
+----
+Cave.Game.all: what stands behind its = is something else, so it has its initial value again
+----
+3 3 3
 ==== a static becomes readonly and has the value that is written there
 record struct Cell(int X, int Y);
 static class Game
