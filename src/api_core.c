@@ -1,7 +1,6 @@
 #include "api_internal.h"
 #include <SDL3/SDL.h>
 #include <stdarg.h>
-#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,16 +17,23 @@ const char *lub_last_error(LubContext *ctx) {
   return lub_api_app(ctx)->last_error;
 }
 
+// Fit for every type that is given out. max_align_t is not in the C of MSVC.
+typedef union {
+  int64_t whole;
+  double real;
+  void *pointer;
+} Unit;
+
 // Blocks of memory for one frame. A block is kept for the next frame, so that
 // after some frames nothing is allocated any more.
 struct FrameMemory {
   struct FrameMemory *next;
   size_t size, used;
-  max_align_t bytes[];
+  Unit units[];
 };
 
 void *lub_api_frame_memory(App *app, size_t size) {
-  const size_t align = sizeof(max_align_t);
+  const size_t align = sizeof(Unit);
   size = (size + align - 1) / align * align;
   struct FrameMemory *m = app->frame_memory;
   if (!m || m->size - m->used < size) {
@@ -42,7 +48,7 @@ void *lub_api_frame_memory(App *app, size_t size) {
     m->used = 0;
     app->frame_memory = m;
   }
-  void *at = (char *)m->bytes + m->used;
+  void *at = (char *)m->units + m->used;
   m->used += size;
   return at;
 }
