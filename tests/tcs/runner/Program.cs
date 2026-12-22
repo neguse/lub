@@ -9,7 +9,7 @@ namespace TcsTests;
 //   accept/*.cs   tcs and the C# compiler take the file, and both read the same tree, with the same types, constants and methods in it
 //   refuse/*.cs   cases, each behind a line `//---- title`. A line that ends in `//! text` gives one error with that text in it, one that ends in
 //                 `//! one //! two` gives two, and a line that is nothing but `//! text` speaks of the next line. No other line gives any
-//   run/*.cs      programs that print. run/run.sh runs them
+//   run/*.cs      programs that print: taken like those of accept/. run/run.sh runs them
 //   the repo      all TinyC# in it: tcs reads the tree that the C# compiler reads, and takes itself as it takes a file of accept/
 //   edits         accept/parse-*.cs with one token taken out, doubled or moved: never a crash, few errors for one mistake, and what tcs still
 //                 takes, the C# compiler reads as the same tree
@@ -51,6 +51,11 @@ static class Program
         // The longest one first, so that the others run beside it.
         all.Add(("src/tcs", name => Accept(name, self, Files(Path.Combine(root, "src", "tcs", "dotnet"), "").ToArray(), tcs, csharp.Value)));
         foreach (var file in repo) all.Add((file.NameIn(root), name => Same(name, file)));
+        // Each of the programs that run is taken like a file of accept/, with the small engine that they share.
+        var engine = Files(Path.Combine(tests, "run"), "").Where(file => file.IsLibrary).ToArray();
+        var engineInNet = Files(Path.Combine(tests, "run", "dotnet"), "").Where(file => Path.GetFileName(file.Path) == "Engine.cs").ToArray();
+        foreach (var file in Files(Path.Combine(tests, "run"), "").Where(file => !file.IsLibrary))
+            all.Add(($"{file.NameIn(tests)} as a program", name => Accept(name, [.. engine, file], engineInNet, tcs, csharp.Value)));
         foreach (var file in accept) all.Add((file.NameIn(tests), name => Accept(name, file, tcs, csharp.Value)));
         foreach (var file in Files(Path.Combine(tests, "refuse"), ""))
             foreach (var one in Case.Split(file)) all.Add(($"{file.NameIn(tests)}: {one.Title}", name => Refuse(name, one, tcs)));
