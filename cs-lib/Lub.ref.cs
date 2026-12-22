@@ -444,6 +444,7 @@ static partial class Gfx
 
     /// shader が読む buffer を宣言する。
     /// T は数だけでできた型 (`float`、`int`、`Vec3`、自分の `record struct`) で、そのまま詰めて渡し、shader は同じ並びの struct の `StructuredBuffer` で読む。
+    /// shader の struct は `float2` を 8 の倍数、`float3` と `float4` を 16 の倍数の byte から置くので、間の空く所には T に数の部品を足す。
     /// 頂点もこれで渡す。
     /// frame ごとに変わるデータは `FrameData` で渡す。
     public static partial BufferRef UseBuffer<T>(string key, List<T> data, int version) where T : struct;

@@ -1,18 +1,13 @@
-// Host for .NET execution.
-// Runs the loop on top of the lub host API (include/lub/lub_host.h) and calls OnInit / OnEvent / OnFrame / OnQuit of the entry class.
-// App.Run(typeof(Game), args) is the entry point (template: templates/game/host/Program.cs).
-#nullable enable
-using System;
-using System.Collections.Generic;
-using System.Reflection;
+// Runs a game on .NET: the loop of include/lub/lub_host.h around the class that is an IGame.
+using System.Globalization;
+using System.IO;
 using System.Runtime.InteropServices;
-using System.Threading;
 
 namespace Lub;
 
-internal static unsafe partial class LubNative
+static unsafe partial class LubNative
 {
-    [StructLayout(LayoutKind.Sequential)]
+    // LubHostOpts of include/lub/lub_host.h
     internal struct LubHostOpts
     {
         public LubStr backend;
@@ -35,268 +30,175 @@ internal static unsafe partial class LubNative
         public LubStr game;
     }
 
-    [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
+    internal enum LubHostStep { Frame = 0, Wait = 1, Restart = 2, End = 3 }
+
+    [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
     internal static extern void* lub_host_create(LubHostOpts* opts);
 
-    [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
+    [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
     internal static extern int lub_host_start(void* ctx);
 
-    [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern byte lub_host_poll_event(void* ctx, LubEventData* e);
+    [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern LubHostStep lub_host_frame_begin(void* ctx, float* dt);
 
-    [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern byte lub_host_frame_begin(void* ctx, float* dt);
+    [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void lub_host_frame_end(void* ctx);
 
-    [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern void lub_host_frame_end(void* ctx, byte frameOk);
+    [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void lub_host_stopped(void* ctx, LubStr why);
 
-    [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
-    internal static extern byte lub_host_quit_requested(void* ctx);
-
-    [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
+    [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
     internal static extern int lub_host_exit_code(void* ctx);
 
-    [DllImport(LubRuntime.LibName, CallingConvention = CallingConvention.Cdecl)]
+    [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)]
     internal static extern void lub_host_destroy(void* ctx);
 }
 
-public static unsafe partial class App
+static unsafe class LubHost
 {
-    /// <summary>Runs the runtime with the static methods of the entry class (a static class).
-    /// OnFrame is required; OnInit / OnEvent / OnQuit / OnError are optional.
-    /// args are the same as the player's (--backend, --fixed-dt, --capture, --capture-frame, --digest,
-    /// --readback-fixed-latency, --headless, --state-dir, --mount), and what follows "--" is the game's (App.Args).
-    /// There is no project at run time, so the game's relative paths go to the working directory, and its mounts are cs-lib and those --mount gives.
-    /// Returns the exit code given to Quit, or 1 for an argument the player would refuse.
-    /// </summary>
-    public static int Run(Type entry, string[]? args = null)
+    // The arguments are those of the player (--entry, --backend, --fixed-dt, --capture, --capture-frame, --digest, --readback-fixed-latency,
+    // --headless, --state-dir, --mount), and what follows "--" is the game's.
+    // Returns the exit code of the game, or 1 for arguments that the player would refuse.
+    internal static int Run(string[] args)
     {
-        var flags = BindingFlags.Public | BindingFlags.Static;
-        var onInit = entry.GetMethod("OnInit", flags, Type.EmptyTypes);
-        var onEvent = entry.GetMethod("OnEvent", flags, new[] { typeof(EventData) });
-        var onFrame = entry.GetMethod("OnFrame", flags, new[] { typeof(float) })
-            ?? throw new ArgumentException($"{entry.Name}: static OnFrame(float) is required");
-        var onQuit = entry.GetMethod("OnQuit", flags, Type.EmptyTypes);
-        var onError = entry.GetMethod("OnError", flags, new[] { typeof(string) });
-        if (onError != null && onError.ReturnType != typeof(ErrorAction))
-            throw new ArgumentException($"{entry.Name}: OnError must return ErrorAction");
-        return Run(
-            onInit == null ? null : (Action)Delegate.CreateDelegate(typeof(Action), onInit),
-            onEvent == null ? null : (Action<EventData>)Delegate.CreateDelegate(typeof(Action<EventData>), onEvent),
-            (Action<float>)Delegate.CreateDelegate(typeof(Action<float>), onFrame),
-            onQuit == null ? null : (Action)Delegate.CreateDelegate(typeof(Action), onQuit),
-            args,
-            onError == null ? null : (Func<string, ErrorAction>)Delegate.CreateDelegate(typeof(Func<string, ErrorAction>), onError));
-    }
-
-    /// <summary>Finds the entry class (the only class with a static OnFrame) in the assembly and runs it.
-    /// If args contain --entry CLASS (MyGame.Game with a namespace), runs that class (same as --entry of the tcs VM player).
-    /// </summary>
-    public static int Run(Assembly assembly, string[]? args = null)
-    {
-        args ??= Array.Empty<string>();
-        string? name = null;
-        var rest = new List<string>();
-        var seen = new HashSet<string>();
-        for (var i = 0; i < args.Length; i++)
+        LubLibrary.Find();
+        string? entry = null;
+        System.Type? game = null;
+        void* host;
+        using (var call = LubCall.Begin())
         {
-            if (args[i] != "--entry")
-                rest.Add(args[i]);
-            else if ((name = OptionValue(args, ref i, "CLASS", seen)) == null)
+            LubNative.LubHostOpts options = default;
+            var project = System.AppContext.GetData("Lub.Project") as string;
+            if ((Read(args, call, ref options, ref entry) ?? Entry(entry, Path.GetFileNameWithoutExtension(project), out game)) is { } wrong)
+            {
+                System.Console.Error.WriteLine("lub: " + wrong);
                 return 1;
+            }
+            if (File.Exists(project))
+            {
+                options.project = call.Text(project);
+                options.root = call.Text(Path.GetDirectoryName(project)!);
+            }
+            host = LubNative.lub_host_create(&options);
         }
-        if (name != null)
-            return Run(assembly.GetType(name) ?? throw new ArgumentException($"no entry class {name}"), rest.ToArray());
-        Type? found = null;
-        foreach (var t in assembly.GetTypes())
-        {
-            if (!t.IsClass || !t.IsAbstract || !t.IsSealed) continue; // static class
-            if (t.GetMethod("OnFrame", BindingFlags.Public | BindingFlags.Static, new[] { typeof(float) }) == null) continue;
-            if (found != null)
-                throw new ArgumentException($"entry class is ambiguous: {found.Name} and {t.Name}");
-            found = t;
-        }
-        if (found == null) throw new ArgumentException("no static class with OnFrame(float)");
-        return Run(found, args);
+        if (host == null) return 1;
+        LubCall.Host = host;
+        return Loop(host, game!);
     }
 
-    // The value of the option at args[i], or null after an error line when it is missing, empty or starts with '-', or when the option was given before (seen):
-    // the same rule and errors as the tcs VM player and a tcs C game (src/player_args.c) give
-    private static string? OptionValue(string[] args, ref int i, string what, HashSet<string> seen)
+    static int Loop(void* host, System.Type game)
     {
-        var option = args[i];
-        if (i + 1 >= args.Length || args[i + 1].Length == 0 || args[i + 1][0] == '-')
-        {
-            Console.Error.WriteLine($"lub: {option} needs {what}");
-            return null;
-        }
-        if (!seen.Add(option))
-        {
-            Console.Error.WriteLine($"lub: {option} is given twice");
-            return null;
-        }
-        return args[++i];
-    }
-
-    public static int Run(Action? onInit, Action<EventData>? onEvent, Action<float> onFrame,
-        Action? onQuit, string[]? args = null, Func<string, ErrorAction>? onError = null)
-    {
-        LubRuntime.EnsureNative();
-        var a = LubRuntime.Arena.Begin();
-        void* ctx;
         try
         {
-            LubNative.LubHostOpts opts = default;
-            args ??= Array.Empty<string>();
-            var seen = new HashSet<string>();
-            var mounts = "";
-            for (var i = 0; i < args.Length; i++)
+            var running = (IGame)System.Activator.CreateInstance(game, nonPublic: true)!;
+            Call(host, running.Init);
+            if (LubNative.lub_host_start(host) != 0) return LubNative.lub_host_exit_code(host);
+            while (true)
             {
-                var option = args[i];
-                // What follows is the game's (App.Args), each followed by a NUL
-                if (option == "--")
+                float dt;
+                switch (LubNative.lub_host_frame_begin(host, &dt))
                 {
-                    var rest = "";
-                    foreach (var arg in args[(i + 1)..])
-                        rest += arg + "\0";
-                    opts.args = a.Str(rest);
-                    break;
-                }
-                // --mount may be given any number of times
-                if (option == "--mount")
-                    seen.Remove(option);
-                var what = option switch
-                {
-                    "--mount" => "PREFIX=DIR",
-                    "--backend" => "<backend>[:<device>]",
-                    "--fixed-dt" => "S",
-                    "--capture" => "PNG",
-                    "--capture-frame" => "N",
-                    "--state-dir" => "DIR",
-                    _ => null,
-                };
-                var value = what == null ? "" : OptionValue(args, ref i, what, seen);
-                if (value == null)
-                    return 1;
-                switch (option)
-                {
-                    case "--backend":
-                        opts.backend = a.Str(value);
+                    case LubNative.LubHostStep.Frame:
+                        var seconds = dt;
+                        Call(host, () => running.Frame(seconds));
+                        LubNative.lub_host_frame_end(host);
                         break;
-                    case "--fixed-dt":
-                        opts.fixed_dt = float.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
-                        break;
-                    case "--capture":
-                        opts.capture_path = a.Str(value);
-                        if (opts.capture_frame == 0) opts.capture_frame = 30;
-                        break;
-                    case "--capture-frame":
-                        opts.capture_frame = int.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
-                        break;
-                    case "--digest":
-                        opts.digest = true;
-                        break;
-                    case "--readback-fixed-latency":
-                        opts.readback_fixed_latency = true;
-                        break;
-                    case "--headless":
-                        opts.headless = true;
-                        break;
-                    case "--state-dir":
-                        opts.state_dir = a.Str(value);
-                        break;
-                    case "--mount":
-                        mounts += value + "\n";
-                        opts.mounts = a.Str(mounts);
+                    case LubNative.LubHostStep.Wait:
+                        System.Threading.Thread.Sleep(5);
                         break;
                     default:
-                        Console.Error.WriteLine($"lub: unknown argument {option}");
-                        return 1;
+                        return LubNative.lub_host_exit_code(host);
                 }
             }
-            ctx = LubNative.lub_host_create(&opts);
         }
         finally
         {
-            a.End();
-        }
-        if (ctx == null)
-        {
-            Console.Error.WriteLine("lub: runtime init failed");
-            return 1;
-        }
-        LubRuntime.Ctx = ctx;
-        try
-        {
-            Guard(onInit, "OnInit", onError);
-            if (LubNative.lub_host_quit_requested(ctx) == 0 && LubNative.lub_host_start(ctx) != LubNative.LUB_OK)
-            {
-                Console.Error.WriteLine("lub: " + LubRuntime.Str(LubNative.lub_last_error(ctx)));
-                App.Quit(1);
-            }
-            while (LubNative.lub_host_quit_requested(ctx) == 0)
-            {
-                LubNative.LubEventData e;
-                while (LubNative.lub_host_poll_event(ctx, &e) != 0)
-                {
-                    if (e.kind == (int)EventKind.Quit) break;
-                    if (onEvent != null)
-                    {
-                        var ev = LubNative.From_LubEventData(&e);
-                        Guard(() => onEvent(ev), "OnEvent", onError);
-                    }
-                }
-                if (LubNative.lub_host_quit_requested(ctx) != 0) break;
-                float dtRaw = 0f;
-                if (LubNative.lub_host_frame_begin(ctx, &dtRaw) == 0)
-                {
-                    Thread.Sleep(16);
-                    continue;
-                }
-                float dt = dtRaw;
-                var frameOk = Guard(() => onFrame(dt), "OnFrame", onError);
-                LubNative.lub_host_frame_end(ctx, frameOk ? (byte)1 : (byte)0);
-            }
-            Guard(onQuit, "OnQuit", onError);
-            return LubNative.lub_host_exit_code(ctx);
-        }
-        finally
-        {
-            LubRuntime.Ctx = null;
-            LubNative.lub_host_destroy(ctx);
+            LubCall.Host = null;
+            LubNative.lub_host_destroy(host);
         }
     }
 
-    // Game exceptions are stopped at the callback boundary and logged, and the entry's OnError decides what to do (Log if there is none).
-    // If OnError itself fails or returns anything other than Log, Abort (exits with exit code 1).
-    // Same as the tcs VM player.
-    // true if f ran to the end.
-    private static bool Guard(Action? f, string what, Func<string, ErrorAction>? onError)
+    // A game that stops for a bug goes on with its next frame, as it does in the player.
+    static void Call(void* host, System.Action hook)
     {
-        if (f == null) return true;
         try
         {
-            f();
-            return true;
+            hook();
         }
-        catch (Exception e)
+        catch (System.Exception stop)
         {
-            Console.Error.WriteLine($"lub: error in {what}: {e}");
-            var action = ErrorAction.Log;
-            if (onError != null)
-            {
-                try
-                {
-                    action = onError(e.Message);
-                }
-                catch (Exception e2)
-                {
-                    Console.Error.WriteLine($"lub: error in OnError: {e2}");
-                    action = ErrorAction.Abort;
-                }
-            }
-            if (action != ErrorAction.Log) App.Quit(1);
-            return false;
+            using var call = LubCall.Begin();
+            LubNative.lub_host_stopped(host, call.Text(stop.ToString()));
         }
+    }
+
+    // The class that is an IGame: the one that --entry names, or the one with the name of the project, or the only one. The result is what is wrong.
+    static string? Entry(string? given, string? project, out System.Type? game)
+    {
+        var all = System.Array.FindAll(typeof(LubHost).Assembly.GetTypes(), type => type.IsClass && typeof(IGame).IsAssignableFrom(type));
+        game = given != null ? System.Array.Find(all, type => type.FullName == given)
+            : System.Array.Find(all, type => type.Name == project) ?? (all.Length == 1 ? all[0] : null);
+        if (game != null) return null;
+        if (given != null) return $"no IGame is named {given}";
+        return all.Length == 0 ? "no class is an IGame"
+            : "several classes are an IGame, choose one with --entry: " + string.Join(", ", System.Array.ConvertAll(all, type => type.FullName));
+    }
+
+    // Reads the arguments into options, with the rule and the errors of the player (src/player_args.c). The result is what is wrong.
+    static string? Read(string[] args, LubCall call, ref LubNative.LubHostOpts options, ref string? entry)
+    {
+        var seen = new System.Collections.Generic.HashSet<string>();
+        var mounts = "";
+        for (var i = 0; i < args.Length; i++)
+        {
+            var option = args[i];
+            if (option == "--")
+            {
+                var rest = "";
+                foreach (var word in args[(i + 1)..]) rest += word + "\0";
+                options.args = call.Text(rest);
+                break;
+            }
+            var takes = option switch
+            {
+                "--entry" => "CLASS",
+                "--mount" => "PREFIX=DIR",
+                "--backend" => "<backend>[:<device>]",
+                "--fixed-dt" => "S",
+                "--capture" => "PNG",
+                "--capture-frame" => "N",
+                "--state-dir" => "DIR",
+                "--digest" or "--readback-fixed-latency" or "--headless" => "",
+                _ => null,
+            };
+            if (takes == null) return "unknown argument " + option;
+            var value = "";
+            if (takes != "")
+            {
+                if (i + 1 >= args.Length || args[i + 1] == "" || args[i + 1][0] == '-') return $"{option} needs {takes}";
+                value = args[++i];
+            }
+            if (!seen.Add(option) && option != "--mount") return option + " is given twice";
+            switch (option)
+            {
+                case "--entry": entry = value; break;
+                case "--mount": mounts += value + "\n"; break;
+                case "--backend": options.backend = call.Text(value); break;
+                case "--fixed-dt":
+                    if (!float.TryParse(value, CultureInfo.InvariantCulture, out options.fixed_dt) || !(options.fixed_dt > 0)) return "--fixed-dt needs S > 0";
+                    break;
+                case "--capture": options.capture_path = call.Text(value); break;
+                case "--capture-frame":
+                    if (!int.TryParse(value, CultureInfo.InvariantCulture, out options.capture_frame) || options.capture_frame <= 0) return "--capture-frame needs N > 0";
+                    break;
+                case "--state-dir": options.state_dir = call.Text(value); break;
+                case "--digest": options.digest = true; break;
+                case "--readback-fixed-latency": options.readback_fixed_latency = true; break;
+                case "--headless": options.headless = true; break;
+            }
+        }
+        if (mounts != "") options.mounts = call.Text(mounts);
+        if (seen.Contains("--capture") && options.capture_frame == 0) options.capture_frame = 30;
+        return null;
     }
 }
