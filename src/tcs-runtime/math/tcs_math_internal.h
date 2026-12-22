@@ -1,7 +1,6 @@
-/* Helpers shared by the runtime/math implementations. Written only in forms
-   that avoid GCC / Clang extensions (__int128,
-   __builtin_*) and give the same results on MSVC too.
-   The C# version (TinySystem/TcsMath.Util.cs) mirrors the same forms. */
+/* What the files of math/ share. Written without extensions of GCC and Clang
+   (__int128, __builtin_*), so that MSVC gives the same results.
+   TcsMath.Util.cs in src/tcs-system/dotnet has the same functions. */
 #ifndef TCS_MATH_INTERNAL_H
 #define TCS_MATH_INTERNAL_H
 
@@ -12,10 +11,10 @@
 #include "tcs_math.h"
 
 #if FLT_EVAL_METHOD != 0
-#error "runtime/math requires FLT_EVAL_METHOD == 0"
+#error "tcs-runtime needs FLT_EVAL_METHOD == 0"
 #endif
 #if defined(__FAST_MATH__)
-#error "runtime/math must not be built with fast-math"
+#error "tcs-runtime must not be built with fast-math"
 #endif
 
 static inline uint32_t tcs_asuint(float f) {

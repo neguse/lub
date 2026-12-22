@@ -1,0 +1,546 @@
+using Common;
+using Syntax;
+
+namespace Parse;
+
+static class ExpressionParser
+{
+    // ---- From the operators that bind last to those that bind first
+
+    // expression | throw
+    public static Outcome ReadOutcome(Tokens tokens) => tokens.Is(TokenKind.Throw) ? ReadThrow(tokens) : ReadExpression(tokens);
+
+    // 'throw' 'new' 'Exception' '(' expression ')'
+    public static ThrowSyntax ReadThrow(Tokens tokens)
+    {
+        var start = tokens.Position();
+        tokens.Expect(TokenKind.Throw);
+        if (!tokens.Take(TokenKind.New) || tokens.Now().Text != "Exception" || !tokens.Take(TokenKind.Name) || !tokens.Take(TokenKind.OpenParen))
+            tokens.Fail("a throw is written throw new Exception(\"why\")");
+        var text = ReadExpression(tokens);
+        tokens.Expect(TokenKind.CloseParen);
+        return new ThrowSyntax(tokens.Since(start), text);
+    }
+
+    // coalesce ('?' outcome ':' outcome)?
+    public static ExpressionSyntax ReadExpression(Tokens tokens)
+    {
+        var start = tokens.Position();
+        tokens.Deeper();
+        var value = ReadCoalesce(tokens);
+        if (tokens.Take(TokenKind.Question))
+        {
+            var then = ReadOutcome(tokens);
+            tokens.Expect(TokenKind.Colon);
+            var other = ReadOutcome(tokens);
+            value = new ExpressionSyntax(tokens.Since(start), new ConditionalSyntax(value, then, other));
+        }
+        tokens.Higher(1);
+        return value;
+    }
+
+    // or_else ('??' (coalesce | throw))?
+    static ExpressionSyntax ReadCoalesce(Tokens tokens)
+    {
+        var start = tokens.Position();
+        var value = ReadBinary(tokens, Operators.LowestLevel);
+        if (!tokens.Take(TokenKind.QuestionQuestion)) return value;
+        tokens.Deeper();
+        Outcome other = tokens.Is(TokenKind.Throw) ? ReadThrow(tokens) : ReadCoalesce(tokens);
+        tokens.Higher(1);
+        return new ExpressionSyntax(tokens.Since(start), new CoalesceSyntax(value, other));
+    }
+
+    // From or_else down to multiplicative: the operators from a level on, those of one level from left to right.
+    static ExpressionSyntax ReadBinary(Tokens tokens, int level)
+    {
+        var start = tokens.Position();
+        var value = ReadChoice(tokens);
+        var steps = 0;
+        while (ReadOperation(tokens, value, level) is { } form)
+        {
+            value = new ExpressionSyntax(tokens.Since(start), form);
+            steps++;
+            tokens.Deeper();
+        }
+        tokens.Higher(steps);
+        return value;
+    }
+
+    // The operator that stands here and what stands to its right, or null when none from this level on does.
+    static ExpressionForm? ReadOperation(Tokens tokens, ExpressionSyntax left, int level)
+    {
+        if (level <= Operators.RelationalLevel && tokens.Is(TokenKind.Is)) return ReadIs(tokens, left);
+        if (Operators.Ahead(tokens) is not { } infix || infix.Level < level) return null;
+        for (var i = 0; i < infix.Tokens; i++) _ = tokens.Next();
+        return new BinarySyntax(infix.Operator, left, ReadBinary(tokens, infix.Level + 1));
+    }
+
+    // 'is' question | 'is' 'not' single
+    static IsSyntax ReadIs(Tokens tokens, ExpressionSyntax of)
+    {
+        tokens.Expect(TokenKind.Is);
+        var start = tokens.Position();
+        var isNot = tokens.Take(TokenKind.Not);
+        var question = PatternParser.ReadQuestion(tokens);
+        if (isNot && question is CasePattern cases && cases.Cases.Count > 1)
+        {
+            var names = cases.Cases.Select(type => type.Form is NamedType named ? named.Name : "");
+            tokens.Refuse(tokens.Since(start), $"C# reads `not {names.Join(" or ")}` as `(not {names[0]}) or ...`; write `x is not {names.Join(" && x is not ")}`");
+        }
+        return new IsSyntax(of, isNot, question);
+    }
+
+    // unary ('switch' '{' arm (',' arm)* ','? '}' | 'with' '{' setting (',' setting)* ','? '}')*
+    static ExpressionSyntax ReadChoice(Tokens tokens)
+    {
+        var start = tokens.Position();
+        var value = ReadUnary(tokens);
+        var steps = 0;
+        while (tokens.Is(TokenKind.Switch) || tokens.Is(TokenKind.With))
+        {
+            ExpressionForm form = tokens.Is(TokenKind.Switch) ? ReadSwitch(tokens, value) : ReadWith(tokens, value);
+            value = new ExpressionSyntax(tokens.Since(start), form);
+            steps++;
+            tokens.Deeper();
+        }
+        tokens.Higher(steps);
+        return value;
+    }
+
+    static SwitchExpressionSyntax ReadSwitch(Tokens tokens, ExpressionSyntax on)
+    {
+        tokens.Expect(TokenKind.Switch);
+        List<ArmSyntax> arms = [];
+        tokens.Expect(TokenKind.OpenBrace);
+        while (!tokens.Is(TokenKind.CloseBrace) || arms.Count == 0)
+        {
+            var pattern = PatternParser.ReadPattern(tokens);
+            tokens.Expect(TokenKind.Arrow);
+            arms.Add(new ArmSyntax(pattern, ReadOutcome(tokens)));
+            if (!tokens.Take(TokenKind.Comma)) break;
+        }
+        tokens.Expect(TokenKind.CloseBrace);
+        return new SwitchExpressionSyntax(on, arms);
+    }
+
+    static WithSyntax ReadWith(Tokens tokens, ExpressionSyntax of)
+    {
+        tokens.Expect(TokenKind.With);
+        var start = tokens.Position();
+        var settings = ReadSettings(tokens);
+        if (settings.Count == 0) tokens.Refuse(tokens.Since(start), "a with changes at least one part");
+        return new WithSyntax(of, settings);
+    }
+
+    // '{' (setting (',' setting)* ','?)? '}'
+    static List<Setting> ReadSettings(Tokens tokens)
+    {
+        List<Setting> settings = [];
+        tokens.Expect(TokenKind.OpenBrace);
+        while (!tokens.Is(TokenKind.CloseBrace))
+        {
+            if (!tokens.Failed() && (!tokens.Is(TokenKind.Name) || tokens.Ahead(1) != TokenKind.Equal))
+                tokens.Fail("in these { } stands `Name = value`; a List is written [a, b]");
+            var name = tokens.ExpectName("a name");
+            tokens.Expect(TokenKind.Equal);
+            settings.Add(new Setting(name, ReadExpression(tokens)));
+            if (!tokens.Take(TokenKind.Comma)) break;
+        }
+        tokens.Expect(TokenKind.CloseBrace);
+        return settings;
+    }
+
+    // ('-' | '!' | '~') unary | '(' number_type ')' unary | primary
+    static ExpressionSyntax ReadUnary(Tokens tokens)
+    {
+        var sign = tokens.Now();
+        switch (tokens.Ahead(0))
+        {
+            case TokenKind.Minus: return ReadSigned(tokens, UnaryOperator.Minus);
+            case TokenKind.Exclamation: return ReadSigned(tokens, UnaryOperator.Not);
+            case TokenKind.Tilde: return ReadSigned(tokens, UnaryOperator.Complement);
+            case TokenKind.Plus:
+                tokens.Refuse(tokens.Of(sign), "there is no + in front of a value; leave it out");
+                _ = tokens.Next();
+                return ReadPrimary(tokens);
+            case TokenKind.OpenParen:
+                if (!TypeParser.IsBuiltIn(tokens.Ahead(1)) || tokens.Ahead(2) != TokenKind.CloseParen) return ReadPrimary(tokens);
+                return ReadCast(tokens);
+            default: return ReadPrimary(tokens);
+        }
+    }
+
+    static ExpressionSyntax ReadSigned(Tokens tokens, UnaryOperator sign)
+    {
+        var start = tokens.Position();
+        _ = tokens.Next();
+        tokens.Deeper();
+        // One more number stands below zero than above, so a number behind a minus is read together with it.
+        var isNumber = sign == UnaryOperator.Minus && tokens.Is(TokenKind.IntegerLiteral) && !ContinuesValue(tokens.Ahead(1));
+        var of = isNumber ? ReadInteger(tokens, true) : ReadUnary(tokens);
+        tokens.Higher(1);
+        return new ExpressionSyntax(tokens.Since(start), new UnarySyntax(sign, of));
+    }
+
+    static ExpressionSyntax ReadCast(Tokens tokens)
+    {
+        var start = tokens.Position();
+        _ = tokens.Next();
+        if (!TypeParser.IsNumber(tokens.Ahead(0)) && !tokens.Is(TokenKind.ForeignType))
+            tokens.Refuse(tokens.Of(tokens.Now()), "a cast makes only one kind of number out of another");
+        var type = TypeParser.ReadNamedType(tokens);
+        tokens.Expect(TokenKind.CloseParen);
+        tokens.Deeper();
+        var of = ReadUnary(tokens);
+        tokens.Higher(1);
+        return new ExpressionSyntax(tokens.Since(start), new CastSyntax(type, of));
+    }
+
+    // ---- Values and what stands directly behind them: .Name [ ] ( )
+
+    static bool ContinuesValue(TokenKind kind) =>
+        kind == TokenKind.Dot || kind == TokenKind.OpenBracket || kind == TokenKind.OpenParen || kind == TokenKind.Exclamation;
+
+    static ExpressionSyntax ReadPrimary(Tokens tokens)
+    {
+        var start = tokens.Position();
+        var value = ReadAtom(tokens);
+        var isParenthesized = tokens.IsParenthesized(start, value.At);
+        if (isParenthesized && value.Form is NameSyntax && BeginsValue(tokens.Ahead(0)) && !IsInfixToo(tokens.Ahead(0))) tokens.Fail(NoCast);
+        if (tokens.Is(TokenKind.OpenParen) && (isParenthesized || !(value.Form is NameSyntax or MemberSyntax))) tokens.Fail(NoCall);
+        var steps = 0;
+        while (ReadSuffix(tokens, value) is { } form)
+        {
+            value = new ExpressionSyntax(tokens.Since(start), form);
+            steps++;
+            tokens.Deeper();
+        }
+        tokens.Higher(steps);
+        return value;
+    }
+
+    // What stands behind a value and belongs to it, or null when nothing does.
+    static ExpressionForm? ReadSuffix(Tokens tokens, ExpressionSyntax value)
+    {
+        var token = tokens.Now();
+        if (tokens.Is(TokenKind.Question) && tokens.Ahead(1) == TokenKind.Dot)
+        {
+            _ = tokens.Next();
+            tokens.Refuse(tokens.Of(token), "there is no ?. ; write if (x is { } v)");
+        }
+        if (tokens.Take(TokenKind.Dot))
+        {
+            var name = tokens.ExpectName("the name of a field or a method");
+            return new MemberSyntax(value, name, ReadCallTypes(tokens));
+        }
+        if (tokens.Is(TokenKind.OpenBracket)) return new IndexSyntax(value, ReadIndex(tokens));
+        if (tokens.Is(TokenKind.OpenParen))
+        {
+            if (!(value.Form is NameSyntax or MemberSyntax)) tokens.Fail(NoCall);
+            return new InvocationSyntax(value, ReadArguments(tokens));
+        }
+        if (!tokens.Take(TokenKind.Exclamation)) return null;
+        tokens.Refuse(tokens.Of(token), "there is no ! behind a value; write if (x is { } v)");
+        return value.Form;
+    }
+
+    const string NoCall = "what is called is a method, by its name";
+    const string NoCast = "a cast makes only one kind of number out of another; ask with `x is Hit h` which case a union holds";
+
+    // (a) - b takes b from a, and is no cast of -b.
+    static bool IsInfixToo(TokenKind kind) => kind == TokenKind.OpenBracket || kind == TokenKind.Minus || kind == TokenKind.Plus;
+
+    // Whether a value can begin with it.
+    public static bool BeginsValue(TokenKind kind) => kind switch
+    {
+        TokenKind.Name or TokenKind.IntegerLiteral or TokenKind.RealLiteral or TokenKind.CharacterLiteral or TokenKind.StringLiteral => true,
+        TokenKind.InterpolationStart or TokenKind.True or TokenKind.False or TokenKind.Null or TokenKind.This or TokenKind.New => true,
+        TokenKind.OpenParen or TokenKind.OpenBracket or TokenKind.Minus or TokenKind.Exclamation or TokenKind.Tilde or TokenKind.Plus => true,
+        _ => TypeParser.IsBuiltIn(kind),
+    };
+
+    // What a value that could not be read leaves behind.
+    static ExpressionSyntax Missing(Tokens tokens) => new ExpressionSyntax(tokens.Here(), new NameSyntax("", []));
+
+    static ExpressionSyntax ReadAtom(Tokens tokens)
+    {
+        var start = tokens.Position();
+        var token = tokens.Now();
+        switch (tokens.Ahead(0))
+        {
+            case TokenKind.IntegerLiteral: return ReadInteger(tokens, false);
+            case TokenKind.RealLiteral: return ReadWord(tokens, new NumberSyntax(token.Text));
+            case TokenKind.CharacterLiteral: return ReadWord(tokens, new CharacterSyntax(token.Code));
+            case TokenKind.StringLiteral: return ReadWord(tokens, new StringSyntax(token.Text));
+            case TokenKind.True: return ReadWord(tokens, new BoolSyntax(true));
+            case TokenKind.False: return ReadWord(tokens, new BoolSyntax(false));
+            case TokenKind.Null: return ReadWord(tokens, new NullSyntax());
+            case TokenKind.This: return ReadWord(tokens, new ThisSyntax());
+            case TokenKind.Name:
+                _ = tokens.Next();
+                var types = ReadCallTypes(tokens);
+                return new ExpressionSyntax(tokens.Since(start), new NameSyntax(token.Text, types));
+            case TokenKind.InterpolationStart: return ReadInterpolation(tokens);
+            case TokenKind.OpenParen: return ReadParenthesized(tokens);
+            case TokenKind.OpenBracket: return ReadList(tokens);
+            case TokenKind.New: return ReadNew(tokens);
+            default:
+                if (TypeParser.IsBuiltIn(tokens.Ahead(0)) && tokens.Ahead(1) == TokenKind.Dot) return ReadBuiltIn(tokens);
+                tokens.Fail(token.Kind == TokenKind.Underscore ? "expected a value; _ is no name" : "expected a value");
+                return Missing(tokens);
+        }
+    }
+
+    // '-'? integer | character | string | 'true' | 'false' | 'null' | name '.' name, in a pattern
+    public static ExpressionSyntax ReadConstant(Tokens tokens)
+    {
+        var start = tokens.Position();
+        if (tokens.Take(TokenKind.Minus))
+        {
+            if (!tokens.Is(TokenKind.IntegerLiteral)) tokens.Fail("behind this - stands a whole number");
+            var number = ReadInteger(tokens, true);
+            return new ExpressionSyntax(tokens.Since(start), new UnarySyntax(UnaryOperator.Minus, number));
+        }
+        if (!tokens.Is(TokenKind.Name)) return ReadAtom(tokens);
+        var of = ReadAtom(tokens);
+        tokens.Expect(TokenKind.Dot);
+        var name = tokens.ExpectName("the name of a constant");
+        return new ExpressionSyntax(tokens.Since(start), new MemberSyntax(of, name, []));
+    }
+
+    // A value that is one token.
+    static ExpressionSyntax ReadWord(Tokens tokens, ExpressionForm form) => new ExpressionSyntax(tokens.Of(tokens.Next()), form);
+
+    // int.MaxValue, float.IsNaN(x)
+    static ExpressionSyntax ReadBuiltIn(Tokens tokens)
+    {
+        var token = tokens.Next();
+        if (TypeParser.IsNumber(token.Kind)) return new ExpressionSyntax(tokens.Of(token), new NameSyntax(token.Text, []));
+        tokens.Refuse(tokens.Of(token), token.Kind == TokenKind.ForeignType ? Words.Advice(token.Text) : $"there is nothing in {token.Text}; a text is put together with $\"...\"");
+        return new ExpressionSyntax(tokens.Of(token), new NameSyntax("", []));
+    }
+
+    static ExpressionSyntax ReadInteger(Tokens tokens, bool isNegative)
+    {
+        var token = tokens.Next();
+        if (Fits(token.Text, isNegative)) return new ExpressionSyntax(tokens.Of(token), new NumberSyntax(token.Text));
+        tokens.Refuse(tokens.Of(token), token.Text.EndsWith("L") ? "this number does not fit into a long" : "this number does not fit into an int; a long ends with L");
+        return new ExpressionSyntax(tokens.Of(token), new NumberSyntax("0"));
+    }
+
+    // Counts downwards, because one more number stands below zero than above. C# joins the minus only with a number that is written in tens.
+    static bool Fits(string text, bool isNegative)
+    {
+        var isHex = text.StartsWith("0x");
+        var lowest = text.EndsWith("L") ? long.MinValue : (long)int.MinValue;
+        var radix = isHex ? 16 : 10;
+        var value = 0L;
+        foreach (var b in text.Replace("0x", "").Replace("_", "").Replace("L", "").Utf8())
+        {
+            var digit = Lexer.HexDigit(b);
+            if (value < (lowest + digit) / radix) return false;
+            value = value * radix - digit;
+        }
+        return value > lowest || isNegative && !isHex;
+    }
+
+    // The type arguments of a method, F<int>(x), or of a type in front of a static method, Grid<int>.Make(3, 3, 0). C# takes a < as the
+    // beginning of type arguments when what stands behind the > fits (standard, 6.2.5), so `F(a < b, c > (d))` has one argument.
+    static List<TypeSyntax> ReadCallTypes(Tokens tokens)
+    {
+        if (!tokens.Is(TokenKind.Less) || TypeParser.BehindArguments(tokens, tokens.Position()) is not { } end) return [];
+        var next = tokens.KindAt(end);
+        if (next == TokenKind.OpenParen || next == TokenKind.Dot) return TypeParser.ReadArguments(tokens);
+        if (next == TokenKind.OpenBracket) tokens.Fail("C# reads this < and > as type arguments; write ( ) around one of the two");
+        return [];
+    }
+
+    // '[' expression (',' expression)? ']'
+    static List<ExpressionSyntax> ReadIndex(Tokens tokens)
+    {
+        tokens.Expect(TokenKind.OpenBracket);
+        if (tokens.Is(TokenKind.Caret)) tokens.Fail("there is no ^ that counts from the end; write xs[xs.Count - 1]");
+        List<ExpressionSyntax> at = [ReadExpression(tokens)];
+        if (tokens.Take(TokenKind.Comma)) at.Add(ReadExpression(tokens));
+        tokens.Expect(TokenKind.CloseBracket);
+        return at;
+    }
+
+    // '(' expression ')' | '(' expression (',' expression)+ ')'. The value in ( ) keeps its own place.
+    static ExpressionSyntax ReadParenthesized(Tokens tokens)
+    {
+        var start = tokens.Position();
+        if (IsLambda(tokens)) tokens.Fail("a lambda can stand only as an argument");
+        tokens.Expect(TokenKind.OpenParen);
+        List<ExpressionSyntax> elements = [ReadElement(tokens)];
+        while (tokens.Take(TokenKind.Comma)) elements.Add(ReadElement(tokens));
+        tokens.Expect(TokenKind.CloseParen);
+        return elements.Count == 1 ? elements[0] : new ExpressionSyntax(tokens.Since(start), new TupleSyntax(elements));
+    }
+
+    static ExpressionSyntax ReadElement(Tokens tokens)
+    {
+        if (tokens.Is(TokenKind.Name) && tokens.Ahead(1) == TokenKind.Colon) tokens.Fail("the parts of a tuple get their names from its type; write only the values");
+        return ReadExpression(tokens);
+    }
+
+    // '[' (item (',' item)* ','?)? ']'
+    static ExpressionSyntax ReadList(Tokens tokens)
+    {
+        var start = tokens.Position();
+        List<ListItem> items = [];
+        tokens.Expect(TokenKind.OpenBracket);
+        while (!tokens.Is(TokenKind.CloseBracket))
+        {
+            var isSpread = tokens.Take(TokenKind.DotDot);
+            items.Add(new ListItem(isSpread, ReadExpression(tokens)));
+            if (!tokens.Take(TokenKind.Comma)) break;
+        }
+        tokens.Expect(TokenKind.CloseBracket);
+        return new ExpressionSyntax(tokens.Since(start), new ListSyntax(items));
+    }
+
+    // 'new' named_type '(' arguments? ')' | 'new' named_type '{' (setting (',' setting)* ','?)? '}'
+    static ExpressionSyntax ReadNew(Tokens tokens)
+    {
+        var start = tokens.Position();
+        tokens.Expect(TokenKind.New);
+        if (tokens.Is(TokenKind.OpenBracket)) tokens.Fail(NoArray);
+        if (tokens.Is(TokenKind.OpenParen) || tokens.Is(TokenKind.OpenBrace)) tokens.Fail("behind new stands the type: new Cell(1, 2) or new Enemy { }");
+        var type = TypeParser.ReadNamedType(tokens);
+        if (tokens.Is(TokenKind.OpenBracket)) tokens.Fail(NoArray);
+        if (tokens.Is(TokenKind.OpenBrace))
+        {
+            var settings = ReadSettings(tokens);
+            return new ExpressionSyntax(tokens.Since(start), new NewObjectSyntax(type, settings));
+        }
+        if (!tokens.Is(TokenKind.OpenParen)) tokens.Fail("behind the type stands ( ) for a record struct or { } for a class");
+        var arguments = ReadArguments(tokens);
+        if (tokens.Is(TokenKind.OpenBrace)) tokens.Fail("there are no constructors; a class is made with new Enemy { Hp = 3 }");
+        return new ExpressionSyntax(tokens.Since(start), new NewValueSyntax(type, arguments));
+    }
+
+    const string NoArray = "there are no arrays; write [a, b], Lists.Repeat(0, 10) or Grid<int>.Make(3, 3, 0)";
+
+    // ---- Arguments
+
+    // '(' (argument (',' argument)*)? ')'
+    static List<ArgumentSyntax> ReadArguments(Tokens tokens)
+    {
+        List<ArgumentSyntax> arguments = [];
+        tokens.Expect(TokenKind.OpenParen);
+        if (tokens.Take(TokenKind.CloseParen)) return arguments;
+        arguments.Add(ReadArgument(tokens));
+        while (tokens.Take(TokenKind.Comma)) arguments.Add(ReadArgument(tokens));
+        tokens.Expect(TokenKind.CloseParen);
+        return arguments;
+    }
+
+    // (name ':')? (expression | lambda)
+    static ArgumentSyntax ReadArgument(Tokens tokens)
+    {
+        Name? name = null;
+        if (tokens.Is(TokenKind.Name) && tokens.Ahead(1) == TokenKind.Colon)
+        {
+            name = tokens.ExpectName("a name");
+            tokens.Expect(TokenKind.Colon);
+        }
+        ArgumentValue value = IsLambda(tokens) ? ReadLambda(tokens) : ReadExpression(tokens);
+        return new ArgumentSyntax(name, value);
+    }
+
+    static bool IsLambda(Tokens tokens)
+    {
+        if (tokens.Is(TokenKind.Name) || tokens.Is(TokenKind.Underscore)) return tokens.Ahead(1) == TokenKind.Arrow;
+        return tokens.Is(TokenKind.OpenParen) && tokens.Match(tokens.Position()) is { } close && tokens.KindAt(close + 1) == TokenKind.Arrow;
+    }
+
+    // (name | '(' (name (',' name)*)? ')') '=>' expression
+    static LambdaSyntax ReadLambda(Tokens tokens)
+    {
+        var start = tokens.Position();
+        List<Name> parameters = [];
+        if (!tokens.Take(TokenKind.OpenParen)) parameters.Add(ReadLambdaParameter(tokens));
+        else if (!tokens.Take(TokenKind.CloseParen))
+        {
+            parameters.Add(ReadLambdaParameter(tokens));
+            while (tokens.Take(TokenKind.Comma)) parameters.Add(ReadLambdaParameter(tokens));
+            tokens.Expect(TokenKind.CloseParen);
+        }
+        tokens.Expect(TokenKind.Arrow);
+        if (!tokens.Is(TokenKind.OpenBrace))
+        {
+            var value = ReadExpression(tokens);
+            return new LambdaSyntax(tokens.Since(start), parameters, value);
+        }
+        tokens.Refuse(tokens.Of(tokens.Now()), "a lambda is one expression; write a method and call it here");
+        var missing = Missing(tokens);
+        tokens.SkipBrackets();
+        return new LambdaSyntax(tokens.Since(start), parameters, missing);
+    }
+
+    static Name ReadLambdaParameter(Tokens tokens)
+    {
+        if (TypeParser.Behind(tokens, tokens.Position()) is { } end && tokens.KindAt(end) == TokenKind.Name)
+        {
+            var type = TypeParser.ReadType(tokens);
+            tokens.Refuse(type.At, "the parameters of a lambda have no types; write only the name");
+        }
+        return tokens.ExpectName("the name of a parameter");
+    }
+
+    // ---- $"..."
+
+    static ExpressionSyntax ReadInterpolation(Tokens tokens)
+    {
+        var start = tokens.Position();
+        List<Piece> pieces = [];
+        tokens.Expect(TokenKind.InterpolationStart);
+        while (!tokens.Is(TokenKind.InterpolationEnd) && !tokens.Is(TokenKind.End))
+        {
+            var token = tokens.Now();
+            if (tokens.Take(TokenKind.InterpolationText)) pieces.Add(token.Text);
+            else pieces.Add(ReadHole(tokens));
+        }
+        tokens.Expect(TokenKind.InterpolationEnd);
+        return new ExpressionSyntax(tokens.Since(start), new InterpolationSyntax(pieces));
+    }
+
+    // '{' expression (':' format)? '}'
+    static Hole ReadHole(Tokens tokens)
+    {
+        tokens.Expect(TokenKind.HoleStart);
+        var value = ReadExpression(tokens);
+        if (tokens.Is(TokenKind.Comma)) tokens.Fail("there is no width in $\"...\"; C# counts it in UTF-16");
+        var hole = new Hole(value, Format.None, 0);
+        var token = tokens.Now();
+        if (tokens.Take(TokenKind.HoleFormat))
+        {
+            if (ReadFormat(value, token.Text) is { } read) hole = read;
+            else tokens.Refuse(tokens.Of(token), "a format is F, D or X and one or two digits, as in {x:F2}");
+        }
+        tokens.Expect(TokenKind.HoleEnd);
+        return hole;
+    }
+
+    // ('F' | 'D' | 'X') digit digit?
+    static Hole? ReadFormat(ExpressionSyntax value, string text)
+    {
+        var bytes = text.Utf8();
+        if (bytes.Count < 2 || bytes.Count > 3) return null;
+        var digits = 0;
+        foreach (var b in bytes.Skip(1))
+        {
+            if (b < '0' || b > '9') return null;
+            digits = digits * 10 + b - '0';
+        }
+        return (int)bytes[0] switch
+        {
+            'F' => new Hole(value, Format.Fixed, digits),
+            'D' => new Hole(value, Format.Decimal, digits),
+            'X' => new Hole(value, Format.Hex, digits),
+            _ => null,
+        };
+    }
+}

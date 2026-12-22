@@ -3,9 +3,9 @@ using System.Numerics;
 
 namespace TinySystem;
 
-// .NET implementation of the Math transcendental functions. It copies the same steps as runtime/math (C) and returns the same results as the tcs C
-// and VM paths, bit for bit. float / double arithmetic is IEEE-754, and
-// RyuJIT does not fuse multiply-add. The transcendental functions of .NET Math / MathF are not used.
+// The same steps as in src/tcs-runtime/math, so the results are the same to the last bit.
+// The arithmetic of .NET is that of IEEE 754, and its compiler does not fuse a multiplication with an addition.
+// The functions of the same kind in System.MathF come from the system, so they are not used.
 internal static partial class TcsMath
 {
     static uint AsUInt(float f) => BitConverter.SingleToUInt32Bits(f);
@@ -31,7 +31,7 @@ internal static partial class TcsMath
 
     static int Clz32(uint x) => BitOperations.LeadingZeroCount(x);
 
-    // Same as tcs_fmaf in runtime/math/tcs_math_internal.h: a correctly rounded fmaf
+    // Same as tcs_fmaf in src/tcs-runtime/math/tcs_math_internal.h: a correctly rounded fmaf
     // using only double arithmetic
     static float Fmaf(float a, float b, float c)
     {

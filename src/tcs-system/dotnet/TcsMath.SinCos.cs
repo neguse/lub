@@ -1,7 +1,7 @@
 using System;
 namespace TinySystem;
 
-// sinf / cosf: C# version of runtime/math/sincosf.c (derived from CORE-MATH, MIT.
+// sinf / cosf: the C# of sincosf.c (derived from CORE-MATH, MIT.
 // The copyright notice and license text are at the top of sincosf.c)
 internal static partial class TcsMath
 {
@@ -61,12 +61,12 @@ internal static partial class TcsMath
         return idh - id;
     }
 
-    static readonly double[] SinCosB =
+    static ReadOnlySpan<double> SinCosB =>
         [0.019276571095877645, -6.193103220211784e-05, 7.958785981094399e-08, -5.4777514393633976e-11];
-    static readonly double[] SinCosA =
+    static ReadOnlySpan<double> SinCosA =>
         [0.19634954084936204, -0.0012616486279372187, 2.432025854080733e-06, -2.2318367225754577e-09];
     // sin(i * pi/16). The cos table (CosTable) is cos(i * pi/16) shifted by 8
-    static readonly double[] SinTable =
+    static ReadOnlySpan<double> SinTable =>
     [
         0.0, 0.19509032201612828, 0.3826834323650898, 0.5555702330196022,
         0.7071067811865476, 0.8314696123025452, 0.9238795325112867, 0.9807852804032304,
@@ -77,7 +77,7 @@ internal static partial class TcsMath
         -1.0, -0.9807852804032304, -0.9238795325112867, -0.8314696123025452,
         -0.7071067811865476, -0.5555702330196022, -0.3826834323650898, -0.19509032201612828,
     ];
-    static readonly double[] CosTable =
+    static ReadOnlySpan<double> CosTable =>
     [
         1.0, 0.9807852804032304, 0.9238795325112867, 0.8314696123025452,
         0.7071067811865476, 0.5555702330196022, 0.3826834323650898, 0.19509032201612828,
@@ -90,9 +90,9 @@ internal static partial class TcsMath
     ];
 
     // Inputs that the polynomial approximation rounds incorrectly, and their correct values (rh + rl)
-    static readonly float[] SinArg = [9830.398f, 0.72992426f, 1.3086903f, 9.424778f];
-    static readonly float[] SinRh = [-0.34761325f, 0.6668132f, 0.9658464f, -2.384976e-08f];
-    static readonly float[] SinRl = [-7.450581e-09f, -1.4901161e-08f, -1.4901161e-08f, -4.440892e-16f];
+    static ReadOnlySpan<float> SinArg => [9830.398f, 0.72992426f, 1.3086903f, 9.424778f];
+    static ReadOnlySpan<float> SinRh => [-0.34761325f, 0.6668132f, 0.9658464f, -2.384976e-08f];
+    static ReadOnlySpan<float> SinRl => [-7.450581e-09f, -1.4901161e-08f, -1.4901161e-08f, -4.440892e-16f];
 
     static float SinDatabase(float x, double r)
     {
@@ -162,9 +162,9 @@ internal static partial class TcsMath
         return (float)r;
     }
 
-    static readonly float[] CosArg = [4.712389f, 2.8616508e+15f, 2.3127222e+16f, 1.1004678e+19f, 1.7269983e+20f];
-    static readonly float[] CosRh = [1.1924881e-08f, 0.5339164f, 0.48877442f, 0.9964101f, 0.969058f];
-    static readonly float[] CosRl = [-2.220446e-16f, -1.4901161e-08f, 7.450581e-09f, 1.4901161e-08f, -1.4901161e-08f];
+    static ReadOnlySpan<float> CosArg => [4.712389f, 2.8616508e+15f, 2.3127222e+16f, 1.1004678e+19f, 1.7269983e+20f];
+    static ReadOnlySpan<float> CosRh => [1.1924881e-08f, 0.5339164f, 0.48877442f, 0.9964101f, 0.969058f];
+    static ReadOnlySpan<float> CosRl => [-2.220446e-16f, -1.4901161e-08f, 7.450581e-09f, 1.4901161e-08f, -1.4901161e-08f];
 
     static float CosDatabase(float x, double r)
     {

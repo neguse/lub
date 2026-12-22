@@ -97,7 +97,7 @@ initial_value : expression ;
 
 ```antlr
 type       : named_type '?'? | tuple_type '?'? ;
-named_type : name ('<' type (',' type)* '>')? ;
+named_type : name type_arguments? ;
 tuple_type : '(' type name (',' type name)+ ')' ;
 ```
 
@@ -113,7 +113,7 @@ tuple_type : '(' type name (',' type name)+ ')' ;
 
 ```antlr
 block     : '{' statement* '}' ;
-statement : declaration | embedded ;
+statement : declaration | name ':' loop | embedded ;
 declaration
           : ('var' | type) name '=' expression ';'
           | 'var' '(' designation (',' designation)+ ')' '=' expression ';' ;
@@ -125,7 +125,7 @@ embedded  : block
           | call ';'
           | 'if' '(' expression ')' embedded ('else' embedded)?
           | 'switch' '(' expression ')' '{' section+ '}'
-          | (name ':')? loop
+          | loop
           | 'break' name? ';'
           | 'continue' name? ';'
           | 'return' expression? ';'
@@ -163,7 +163,7 @@ throw     : 'throw' 'new' 'Exception' '(' expression ')' ;
 
 ### 2.5 式
 
-優先順位は上ほど強く、C# 規格の 12.4.2 と同じである。同じ行の中は左から結び付く。`? :` と `??` だけは右から結び付く。
+優先順位は上ほど強く、C# 規格の 12.4.2 と同じである。同じ行の中は左から結び付く。`? :` と `??` だけは右から結び付く。`F(a < b, c > (d))` のように `<` が 2 通りに読める所は、C# と同じ決まりで 1 つに決まる (規格 6.2.5)。この例の `<b, c>` は型引数である。
 
 ```antlr
 expression : conditional ;
@@ -175,17 +175,20 @@ or         : xor ('|' xor)* ;
 xor        : and ('^' and)* ;
 and        : equality ('&' equality)* ;
 equality   : relational (('==' | '!=') relational)* ;
-relational : shift (('<' | '>' | '<=' | '>=') shift | 'is' 'not'? question)* ;
+relational : shift (('<' | '>' | '<=' | '>=') shift | 'is' question | 'is' 'not' single)* ;
 shift      : additive (('<<' | '>>' | '>>>') additive)* ;
 additive   : multiplicative (('+' | '-') multiplicative)* ;
 multiplicative : choice (('*' | '/' | '%') choice)* ;
 choice     : unary ('switch' '{' arm (',' arm)* ','? '}' | 'with' '{' setting (',' setting)* ','? '}')* ;
 unary      : ('-' | '!' | '~') unary | '(' number_type ')' unary | primary ;
+number_type: 'byte' | 'int' | 'long' | 'float' | 'double' ;
 primary    : literal | interpolated_string | name | 'this' | '(' expression ')' | tuple | list | new
-           | primary '.' name type_arguments?
+           | owner '.' name
            | primary '[' expression (',' expression)? ']'
            | call ;
-call       : primary type_arguments? '(' arguments? ')' ;
+owner      : primary | name type_arguments | number_type ;
+call       : (owner '.')? name type_arguments? '(' arguments? ')' ;
+type_arguments : '<' type (',' type)* '>' ;
 arguments  : argument (',' argument)* ;
 argument   : (name ':')? (expression | lambda) ;
 lambda     : (name | '(' (name (',' name)*)? ')') '=>' expression ;
@@ -234,9 +237,8 @@ format     : ('F' | 'D' | 'X') digit+ ;
 ### 2.6 パターン
 
 ```antlr
-question : named_type ('or' named_type)*
-         | named_type designation
-         | '{' '}' designation ;
+question : single | named_type ('or' named_type)+ ;
+single   : named_type name? | '{' '}' name ;
 pattern  : alternative ('or' alternative)* ;
 alternative
          : question
@@ -248,6 +250,8 @@ value_pattern : '-'? integer | character | string | 'true' | 'false' | 'null' | 
 ```
 
 `question` は `is` の後ろにも `switch` の中にも書ける。残りは `switch` の中だけに書ける。名前を受けるパターン (`Hit h`、`{ } x`、`var n`) は `or` で並べられない。
+
+`is not` の後ろに書くのは 1 つだけである。`x is not A or B` は error で、`x is not A && x is not B` と書く。C# はこれを「`A` でないか、または `B`」と読む。
 
 | 形 | 規格 | SyntaxKind |
 | --- | --- | --- |
@@ -430,7 +434,7 @@ keyword と記号は次のものだけを使う。
 - 1 つの型の中で、1 つの名前のメソッドは 1 つである。フィールドとも同じ名前にできない。型と同じ名前にもできない。
 - 引数は値で渡す。`ref` `out` `in` `params` はない。
 - 引数の既定値は定数か `null` で、既定値のある引数は後ろに並べる (15.6.2)。
-- 中身は `{ }` か `=> 式;` である。戻り値のないメソッドの `=>` には、呼び出しか代入を書く。
+- 中身は `{ }` か `=> 式;` である。戻り値のないメソッドの `=>` に書けるのは、呼び出しだけである。
 - C# が自分で付ける名前 (`ToString` `Equals` `GetHashCode` `GetType` `ReferenceEquals` `MemberwiseClone` `Finalize`、`record struct` の `Deconstruct` と `PrintMembers`、`union` の `Value`) は、メンバーの名前に使えない。
 
 ### 7.3 拡張メソッド
@@ -568,14 +572,17 @@ keyword と記号は次のものだけを使う。
 
 code を直して保存すると、動いているゲームの状態を残したまま、新しい code に入れ替わる。何が残るかは、名前で決まる。
 
+続けられるときは、再起動せずに続ける。直す前と違う値になったものは、どこの何が何になったかを log に出す。再起動するのは、続けるための値がどこにもないときだけで、そのときは理由を出す。
+
 | 状態 | 直した後 |
 | --- | --- |
 | メソッド、ラムダ式、`const`、値だけでできた `static readonly` | 新しいものになる |
 | そのほかの `static` フィールド | いまの値のまま。`=` の右か型を直したものと、初期値でそれを読むものは、初期値に戻る |
 | オブジェクト | 同じオブジェクトのまま。フィールドはいまの値、増えたフィールドは初期値になる。増えたフィールドが `required` なら再起動する |
 | `record struct` | 部品はいまの値。増えた部品は既定値、なければ再起動する |
-| `enum`、`union` | 名前と、ケースの型の名前で対応を取る。順は変わってよい |
-| 使っている型、名前、ケースを消した。実装している `interface` を外した | 理由を出して再起動する |
+| `enum` | 名前で対応を取る。順は変わってよい。使っている名前を消すと、その値は新しい `enum` の最初の名前になる |
+| `union` | ケースの型の名前で対応を取る。順は変わってよい。使っているケースを消すと、それを持つフィールドが初期値に戻る。`T?` なら `null` になる |
+| 使っている型を消した、使っている `interface` をクラスから外した、`required` のフィールドや既定値のない部品を足した、消したケースを `required` のフィールドが持っていた | 理由を出して再起動する |
 
 ## 17. プログラムの入口
 

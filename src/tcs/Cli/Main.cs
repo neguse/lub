@@ -4,6 +4,21 @@ static class Tcs
 {
     static void Main()
     {
-        Console.WriteLine("tcs");
+        var arguments = Host.Arguments();
+        Host.SetExitCode(Run(arguments.FirstOrNull(argument => true) ?? "", arguments.Skip(1)));
+    }
+
+    // Each command takes what stands behind its name and gives the exit code: 1 when the program has mistakes, 2 when the command line has.
+    static int Run(string command, List<string> arguments) => command switch
+    {
+        "check" => Check.Run(arguments),
+        _ => Usage(),
+    };
+
+    static int Usage()
+    {
+        Host.Error("usage: tcs check <file>...");
+        Host.Error("  A file that ends in .ref.cs, or that has --lib in front of it, is a file of a library.");
+        return 2;
     }
 }
