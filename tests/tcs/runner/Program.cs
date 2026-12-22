@@ -80,6 +80,25 @@ static class Program
     // The text as another editor would save it: with a mark in front and two characters at the end of each line.
     static SourceText Windows(SourceText file) => file with { Text = "\uFEFF" + file.Text.ReplaceLineEndings("\r\n") };
 
+    // The same tokens without comments, on as few lines as can be, and with `between` deciding what stands between two of them.
+    static SourceText Joined(SourceText file, Func<char, char, string> between)
+    {
+        var bytes = Encoding.UTF8.GetBytes(file.Text);
+        var text = new StringBuilder();
+        Span? before = null;
+        foreach (var token in Tcs.TokensOf(file.Text))
+        {
+            // The pieces of a $"..." stand as close as they stood.
+            if (before is { } last && token.Start > last.End) text.Append(between((char)bytes[last.End - 1], (char)bytes[token.Start]));
+            text.Append(Encoding.UTF8.GetString(bytes[token.Start..token.End]));
+            before = token;
+        }
+        return file with { Text = text.ToString() };
+    }
+
+    static string Close(char left, char right) => IsSign(left) == IsSign(right) ? " " : "";
+    static bool IsSign(char c) => !char.IsLetterOrDigit(c) && c is not ('_' or '"' or '\'' or '$');
+
     static void Same(string name, SourceText file)
     {
         var parsed = Tcs.Read(file.Text, file.IsLibrary);
@@ -94,6 +113,8 @@ static class Program
         {
             Same(name, file);
             Same($"{name} with CR LF", Windows(file));
+            Same($"{name} on one line", Joined(file, (_, _) => " "));
+            Same($"{name} without spaces", Joined(file, Close));
         }
         if (csharp.Compile(CSharp.Read(file.Text, file.Path), file.IsLibrary).ToArray() is { Length: > 0 } errors) Fail(name, $"the C# compiler refuses it\n  {string.Join("\n  ", errors)}");
     }
