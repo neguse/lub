@@ -63,6 +63,7 @@
     "TestTextureRecordingOrder",
     "TestEmptyContents",
     "TestManyDraws",
+    "TestMeshParts",
     "TestBufferRecordingOrder",
     "TestBufferInts",
     "TestBufferCapacity",

@@ -148,9 +148,10 @@ static class Assignments
         var name = syntax.Name;
         var owner = Lookup.ReadOwner(body, syntax.Of);
         if (name.Text == "" || owner is Operand failed && failed.Form is Failed) return null;
+        Typed? value = owner is Operand read ? Conversions.Settle(body, read) : null;
         var type = owner switch
         {
-            Operand x => Conversions.Settle(body, x) is { } typed ? typed.Type : TypeTable.Unknown,
+            Operand => value is { } typed ? typed.Type : TypeTable.Unknown,
             TypeOwner x => x.Type,
             EitherOwner x => x.Type,
             EnumOwner => TypeTable.Unknown,
@@ -163,14 +164,10 @@ static class Assignments
             return Wrong(body, name.At, $"{body.Show(type)} has no {name.Text}{Habits.Instead(name.Text)}");
         if (AccessOf(member) is { } access && !Lookup.CanSee(body, access, declared.Type)) return Wrong(body, name.At, Lookup.WhyHidden(body, name.Text, declared.Type));
         if (member is StaticMember && owner is Operand) return Wrong(body, name.At, $"{name.Text} belongs to the type; write {Words.Name(declared.Type)}.{name.Text}");
-        if (member is FieldMember field && ValueOf(body, owner) is { } code) return new FieldTarget(code, field.Field, body.Table().Fill(field.Type, declared.Arguments));
-        return ToMember(body, at, member, name.Text, null);
-    }
-
-    static Expression? ValueOf(BodyReader body, Owner owner)
-    {
-        Operand? value = owner switch { Operand x => x, EitherOwner x => Expressions.Read(body, x.Value), TypeOwner or EnumOwner => null };
-        return value is { } read && read.Form is Typed typed ? typed.Code : null;
+        if (member is not FieldMember field) return ToMember(body, at, member, name.Text, null);
+        if (owner is TypeOwner) return Wrong(body, name.At, Lookup.NotOfType(body, type, name.Text));
+        if (owner is EitherOwner either) value = Conversions.Settle(body, Expressions.Read(body, either.Value));
+        return value is { } held ? new FieldTarget(held.Code, field.Field, body.Table().Fill(field.Type, declared.Arguments)) : null;
     }
 
     static Access? AccessOf(Member member) => member switch

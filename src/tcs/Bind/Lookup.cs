@@ -38,7 +38,7 @@ static class Lookup
         if (name.Name == Known.Enum && name.TypeArguments.Count == 0 && OwnMember(body, name.Name) == null) return new EnumOwner();
         if (name.TypeArguments.Count == 0 && OwnMember(body, name.Name) is { } member)
         {
-            if (member is MethodMember) return body.Fail(syntax.At, $"{name.Name} is a method; it is called with ( )");
+            if (member is MethodMember) return body.Fail(syntax.At, WhyMethod(body, name.Name));
             var isStatic = member is StaticMember or ConstMember;
             if (TypeOfMember(member) is not { } known || !IsNamed(body, known, name.Name)) return Expressions.Read(body, syntax);
             body.UseElsewhere(name.Name);
@@ -171,6 +171,11 @@ static class Lookup
         throw new Exception("a member that nobody reads");
     }
 
+    // A method hides the type of its name, as in C#.
+    static string WhyMethod(BodyReader body, string name) => TypeNamed(body, name) is TypeNumber
+        ? $"{name} is a method here, which hides the type {name}; give the method another name"
+        : $"{name} is a method; it is called with ( )";
+
     static string NoName(string name) => $"there is no {name} here{Habits.Instead(name)}";
 
     public static string WhyMaybe(BodyReader body, TypeId inside) => $"this may be null; take the {body.Show(inside)} out with `is {{ }} x` or ??";
@@ -200,10 +205,12 @@ static class Lookup
             case ConstMember x:
                 return CanSee(body, x.Access, declared.Type) ? ReadConst(body, at, name.Text, x) : body.Fail(name.At, WhyHidden(body, name.Text, declared.Type));
             case MethodMember: return body.Fail(name.At, $"{name.Text} is a method; it is called with ( )");
-            case FieldMember or PartMember: return body.Fail(name.At, $"{name.Text} belongs to a value of the type {body.Show(type)}, not to the type");
+            case FieldMember or PartMember: return body.Fail(name.At, NotOfType(body, type, name.Text));
         }
         throw new Exception("a member that nobody reads");
     }
+
+    public static string NotOfType(BodyReader body, TypeId type, string name) => $"{name} belongs to a value of the type {body.Show(type)}, not to the type";
 
     static Constant? LimitOf(NumberKind kind, string name) => kind switch
     {

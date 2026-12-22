@@ -8,16 +8,20 @@ record struct Vertex(Vec3 Position, float Pad, Color Color);
 
 class Flappy17 : IGame
 {
+    const float PlayerX = -2;
+    const float PlayerSize = 0.4f;
     const float Gravity = 8;
     const float FlapSpeed = 3;
     // The cube dies this far above or below the middle of the screen
     const float Ceiling = 3;
 
     // One pair of pipes comes in on the right again and again, with its gap at another height
+    const float PipeWidth = 0.8f;
+    const float PipeLength = 5;
     const float PipeSpeed = 2;
     const float PipeStart = 5;
     const float PipeEnd = -3;
-    const float HalfGap = 1;
+    const float Gap = 2;
 
     // The corners of a cube with sides of 1
     List<Vertex> cube = [];
@@ -49,10 +53,11 @@ class Flappy17 : IGame
         else if (flap) Restart();
 
         var camera = Camera3d.Vp(new Camera3dOptions { Eye = new Vec3(0, 0, -8), Target = Vec3.Zero });
-        var player = Mat4.Translate(new Vec3(-2, playerY, 0)) * Mat4.RotateY(-time * 3) * Mat4.Scale(Vec3.Splat(0.4f));
-        var pipe = Mat4.Scale(new Vec3(0.8f, 5, 0.8f));
-        var pipeAbove = Mat4.Translate(new Vec3(pipeX, gapY + 3.5f, 0)) * pipe;
-        var pipeBelow = Mat4.Translate(new Vec3(pipeX, gapY - 3.5f, 0)) * pipe;
+        var player = Mat4.Translate(new Vec3(PlayerX, playerY, 0)) * Mat4.RotateY(-time * 3) * Mat4.Scale(Vec3.Splat(PlayerSize));
+        var pipe = Mat4.Scale(new Vec3(PipeWidth, PipeLength, PipeWidth));
+        var fromGap = (Gap + PipeLength) / 2;
+        var pipeAbove = Mat4.Translate(new Vec3(pipeX, gapY + fromGap, 0)) * pipe;
+        var pipeBelow = Mat4.Translate(new Vec3(pipeX, gapY - fromGap, 0)) * pipe;
 
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.05f, 0.05f, 0.15f) });
         List<Mat4> models = [player, pipeAbove, pipeBelow];
@@ -82,9 +87,10 @@ class Flappy17 : IGame
             Audio.Play(Sfx.Blip(660, 990, 0.12f, 0.35f));
         }
 
-        var atPipe = Math.Abs(pipeX) < 1;
-        var outsideGap = playerY > gapY + HalfGap || playerY < gapY - HalfGap;
-        dead = Math.Abs(playerY) > Ceiling || (atPipe && outsideGap);
+        // The cube is taken for one that does not turn
+        var atPipe = Math.Abs(pipeX - PlayerX) < (PipeWidth + PlayerSize) / 2;
+        var inGap = Math.Abs(playerY - gapY) < (Gap - PlayerSize) / 2;
+        dead = Math.Abs(playerY) > Ceiling || (atPipe && !inGap);
         if (dead) Audio.Play(Sfx.Noise(0.3f, 0.5f));
 
         // The faster the cube moves, the louder and higher the wind. A voice sounds for as long as it is declared

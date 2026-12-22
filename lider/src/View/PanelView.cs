@@ -75,7 +75,6 @@ class PanelView
     int drawnDensity = 0;
     // Layer texture density (matched to the text density in Declare)
     int density = 1;
-    // Number of drawn commands (read with Cmd* after Draw)
     // The commands of the editor view that are in the textures
     List<DrawCommand> drawn = [];
     // Current clip
@@ -797,10 +796,10 @@ class PanelView
         Quad3d.Curved(on, running, new Color(1, 1, 1, 1), angle, y * k, r, w * k, h * k, 0, 1);
     }
 
-    // To the right of declaration line text, shows "= value" for a field or instance marks for a class, and remembers where the marks are (to select by pressing)
     // Width of one character of the text used to draw values (ValueAt uses it to find where it drew)
     float valueCellW = 1;
 
+    // To the right of declaration line text, shows "= value" for a field or instance marks for a class, and remembers where the marks are (to select by pressing)
     void RenderField(MonoText text, FieldValue f, float x0, float lh)
     {
         valueCellW = text.CellW;

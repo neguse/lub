@@ -8,7 +8,7 @@ class Hello00 : IGame
     {
         Console.WriteLine("[hello] Init");
         // An enum prints as its name
-        Console.WriteLine($"STORAGE=Storage RGBA8={GfxPixelFormat.Rgba8} CLEAR={GfxLoadAction.Clear}");
+        Console.WriteLine($"RGBA8={GfxPixelFormat.Rgba8} CLEAR={GfxLoadAction.Clear}");
     }
 
     public void Frame(float dt)

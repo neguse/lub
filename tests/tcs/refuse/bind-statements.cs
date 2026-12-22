@@ -37,6 +37,8 @@ static class Tools
         bat[0] = 3; //! [ ]
         all.Count = 3; //! only read
         bat.Bite = 3; //! Bite
+        Bat.Hp = 3; //! Hp belongs to a value of the type Bat, not to the type
+        Bat.Hp++; //! Hp belongs to a value of the type Bat, not to the type
         Bat = bat; //! Bat
     }
 }
