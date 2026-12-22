@@ -4,7 +4,7 @@ enum AfterRoll { KeepPins, NewPins, GameOver }
 // The rolls of one game, and what they count by the official rules of ten frames.
 class ScoreSheet
 {
-    const int lastFrame = 9;
+    const int LastFrame = 9;
 
     // How many pins each roll brought down, frame by frame
     List<List<int>> frames = [[], [], [], [], [], [], [], [], [], []];
@@ -16,7 +16,7 @@ class ScoreSheet
     {
         var rolls = frames[Frame];
         rolls.Add(fallen);
-        if (Frame < lastFrame)
+        if (Frame < LastFrame)
         {
             if (rolls.Count < 2 && !IsStrike(rolls)) return AfterRoll.KeepPins;
             Frame++;
@@ -39,7 +39,7 @@ class ScoreSheet
         }
         var total = all.Sum(roll => roll);
         var next = 0; // The first roll behind the frame
-        foreach (var rolls in frames.Take(lastFrame))
+        foreach (var rolls in frames.Take(LastFrame))
         {
             next += rolls.Count;
             if (IsStrike(rolls)) total += At(all, next) + At(all, next + 1);
