@@ -1,38 +1,16 @@
 #pragma once
-// State of the Box2D immediate-mode layer.
-// The API is lub_phys2d_* in include/lub/lub_api.h, the tcs VM surface is
-// src/gen/vm_api_gen.c (generated code).
+// State of the immediate-mode layer over Box2D.
+// Its functions are lub_phys2d_* in include/lub/lub_api.h.
 #include "phys_common.h"
-#include <stdbool.h>
-#include <stdint.h>
 
-typedef struct PhysWorld PhysWorld;
-
-#define PHYS2D_WORLD_BUCKETS 256
-
-typedef struct PhysDebugArray {
-  float *items;
-  int count;
-  int cap;
-} PhysDebugArray;
-
-typedef struct PhysDebugBuffer {
-  PhysDebugArray segments;
-  PhysDebugArray circles;
-  PhysDebugArray capsules;
-  PhysDebugArray polygons;
-  PhysDebugArray points;
-  bool failed;
-} PhysDebugBuffer;
+#define PHYS2D_WORLD_BUCKETS 256u
 
 typedef struct PhysState {
-  PhysWorld *worlds[PHYS2D_WORLD_BUCKETS];
+  struct PhysEntry *worlds[PHYS2D_WORLD_BUCKETS];
   PhysHandles handles;
-  // Reentry depth of callbacks (filter / pre_solve / friction / restitution /
-  // query visitor). While > 0, APIs that change physics are rejected.
+  // Above 0 while Step runs a function of the game, which must not call back
+  // into the world that is being solved.
   int callback_depth;
-  PhysScratch scratch;
-  PhysDebugBuffer debug;
 } PhysState;
 
 void phys2d_state_init(PhysState *state);
