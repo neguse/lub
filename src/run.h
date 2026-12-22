@@ -35,6 +35,9 @@ typedef struct RunKind {
   // NULL for a program that has no other apps and nothing to look at
   const LubAppHooks *apps;
   const LubDebugHooks *debug;
+  // What is to do when the game has ended well. false makes the run fail. NULL
+  // for nothing
+  bool (*finish)(void);
 } RunKind;
 
 // SDL_AppInit, SDL_AppEvent, SDL_AppIterate and SDL_AppQuit. run_end ends the

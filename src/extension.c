@@ -86,6 +86,10 @@ void externals_add_beside(Externals *externals, const char *reference) {
   }
 }
 
+void extension_link_beside(const char *reference) {
+  externals_add_beside(&linked, reference);
+}
+
 void externals_free(Externals *externals) {
   free(externals->items);
   *externals = (Externals){0};
