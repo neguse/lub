@@ -23,3 +23,4 @@ longs 2 3 none
 40 keys, wrong 0
 3000 keys, wrong 0
 1249975000 500 4900 key 100
+299998 299999

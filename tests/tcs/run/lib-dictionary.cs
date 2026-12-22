@@ -25,6 +25,7 @@ static class Program
         AgainstPairs(40, 2);
         AgainstPairs(3000, 3);
         Grow();
+        Shrink();
     }
 
     static string Row(Dictionary<string, int> map) => map.Pairs().Select(pair => $"{pair.Key}={pair.Value}").Join(" ");
@@ -161,5 +162,19 @@ static class Program
         for (var i = 0; i < 50000; i++)
             if (i % 100 != 0) map.Remove($"key {i}");
         Console.WriteLine($"{sum} {map.Count} {map["key 4900"]} {map.Pairs()[1].Key}");
+    }
+
+    // What it takes to remove an entry goes by how many there are, and not by how many there were once: otherwise this takes minutes.
+    static void Shrink()
+    {
+        Dictionary<int, int> map = [];
+        for (var i = 0; i < 300000; i++) map[i] = i;
+        for (var i = 0; i < 300000; i++) map.Remove(i);
+        for (var i = 0; i < 300000; i++)
+        {
+            map[i] = i;
+            map.Remove(i - 2);
+        }
+        Console.WriteLine(map.Pairs().Select(pair => $"{pair.Key}").Join(" "));
     }
 }

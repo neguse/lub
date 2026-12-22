@@ -54,7 +54,7 @@ partial class Dictionary<K, V> : IRehash
     /// 全部取り除く。
     public void Clear()
     {
-        foreach (var link in links) heads[link.Hash & (heads.Count - 1)] = 0;
+        EmptyHeads();
         links.Clear();
         keys.Clear();
         values.Clear();
@@ -142,17 +142,17 @@ partial class Dictionary<K, V> : IRehash
         return -1;
     }
 
+    // By way of the entries: a dictionary that was large once has many more heads than that.
+    void EmptyHeads()
+    {
+        foreach (var link in links) heads[link.Hash & (heads.Count - 1)] = 0;
+    }
+
     // Closes the gaps of the removed entries, and puts every entry under one of `size` heads.
     void Arrange(int size)
     {
-        if (size == heads.Count)
-        {
-            for (var i = 0; i < size; i++) heads[i] = 0;
-        }
-        else
-        {
-            heads = Lists.Repeat(0, size);
-        }
+        if (size == heads.Count) EmptyHeads();
+        else heads = Lists.Repeat(0, size);
         var count = 0;
         for (var i = 0; i < links.Count; i++)
         {
