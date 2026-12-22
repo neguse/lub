@@ -3,42 +3,11 @@ import type { FormatRequest } from "./format";
 
 const ASSETS = import.meta.env.BASE_URL + "format/";
 
-type Part = { name: string; integrity: string };
-
-// A file that web/scripts/gen-format.mjs has cut, put together again as it arrives
-async function fetchParts(parts: Part[]): Promise<Response> {
-  const responses = await Promise.all(
-    parts.map(async ({ name, integrity }) => {
-      const response = await fetch(ASSETS + name, { integrity });
-      if (!response.ok) throw new Error(`fetch ${name} -> ${response.status}`);
-      return response;
-    }),
-  );
-  const whole = new Blob(
-    await Promise.all(responses.map((response) => response.blob())),
-    { type: "application/wasm" },
-  );
-  return new Response(whole);
-}
-
 let formatter: Promise<any> | null = null;
 
 async function start(): Promise<any> {
-  const [{ dotnet }, parts] = await Promise.all([
-    import(/* @vite-ignore */ ASSETS + "dotnet.js"),
-    fetch(ASSETS + "parts.json").then((response) => {
-      if (!response.ok)
-        throw new Error(
-          `fetch parts.json -> ${response.status}; run npm run gen-format`,
-        );
-      return response.json() as Promise<Record<string, Part[]>>;
-    }),
-  ]);
-  const { getAssemblyExports, getConfig } = await dotnet
-    .withResourceLoader((_type: string, name: string) =>
-      parts[name] ? fetchParts(parts[name]) : undefined,
-    )
-    .create();
+  const { dotnet } = await import(/* @vite-ignore */ ASSETS + "dotnet.js");
+  const { getAssemblyExports, getConfig } = await dotnet.create();
   return (await getAssemblyExports(getConfig().mainAssemblyName)).Formatter;
 }
 

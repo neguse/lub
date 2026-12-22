@@ -147,8 +147,7 @@ public static class Web
                 if (!files.ContainsKey(key) && File.Exists(path)) files[key] = Convert.ToBase64String(File.ReadAllBytes(path));
             }
         }
-        // A path is from the directory of the module. The tests of App.Use open it once more in .lub/, where it is in the repository
-        files["/tests/cs/all.tcsb"] = files["/tests/cs/.lub/all.tcsb"] = Convert.ToBase64String(File.ReadAllBytes(Prepare.AllTcsb(site)));
+        files["/tests/cs/all.tcsb"] = Convert.ToBase64String(File.ReadAllBytes(Prepare.AllTcsb(site)));
         return files;
     }
 
