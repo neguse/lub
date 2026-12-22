@@ -44,12 +44,8 @@ class Screen
     public Layout Layout = new Full { };
     // Windows (in layout order)
     public List<Window> Windows = [];
-    // Window shown by the single-window rule (Full) (the first one if null)
-    public Window? Focus = null;
     // Window placed at the center of the surface by the single-row rule (Strip) (the first one if null or not on this screen)
     public Window? Origin = null;
-    // Window being grabbed and moved (arrangement rules do not move it, and reorder based on its position)
-    public Window? Held = null;
 
     // Distance from the viewpoint. Screens further back are drawn first
     public float Distance() => Math.Sqrt(Position.X * Position.X + Position.Y * Position.Y + Position.Z * Position.Z);
@@ -101,9 +97,9 @@ class Screen
         Position = new Vec3(depth * Math.Sin(a), y, depth * Math.Cos(a));
     }
 
-    // Lays out the windows (with the arrangement rule).
+    // Lays out the windows (with the arrangement rule). The rule does not move the one that is grabbed (held), and reorders the windows by its position.
     // Stowed windows (Window.Away) are removed from the order before it is passed to the rule, and put back in their original places after layout
-    public void Arrange()
+    public void Arrange(Window? held = null)
     {
         List<Window> away = [];
         List<int> at = [];
@@ -120,7 +116,7 @@ class Screen
             window.ViewportRect = null;
             window.ContentRect = null;
         }
-        Layout.Arrange(this);
+        Layout.Arrange(this, held);
         for (var i = 0; i < away.Count; i++)
             Windows.Insert(Math.Min(at[i], Windows.Count), away[i]);
     }
@@ -136,9 +132,9 @@ class Screen
     // On a plane screen, lays out the windows and sets their rectangles on the display (ViewportRect).
     // origin is the display position where the center of the screen surface appears (display coordinates), and perM is the length 1 meter on the surface covers on the display.
     // It is a plane facing the viewer, so the rectangles are axis-aligned and snapped to pixels
-    public void Project(Vec2 origin, float perM)
+    public void Project(Vec2 origin, float perM, Window? held)
     {
-        Arrange();
+        Arrange(held);
         foreach (var window in Windows)
         {
             if (window.Position is not { } at)

@@ -91,7 +91,7 @@ class Stage
             foreach (var window in screen.Windows)
                 if (window.Content is GameView or Inspector)
                     window.TitleBar = !Hidden ? bar : 0;
-            screen.Project(middle, perM);
+            screen.Project(middle, perM, Grab.Window);
         }
         // A game placed in Space fills the display (in XR it draws to the eyes itself)
         if (Work.InSpace is { } inSpace)

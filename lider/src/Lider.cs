@@ -698,8 +698,6 @@ class Lider : IGame
         if (GrabbableAt(w, ray) is not { } window || window.Position == null || Stage.Eye.Meet(Stage.ScreenFor(window), ray) is not { } at)
             return;
         Stage.Grab.Start(window, at.X, at.Y);
-        // From the next layout on, the arrangement rule does not move this window
-        Stage.ScreenFor(window).Held = window;
     }
 
     // The window that a grab at ray takes: that of a title, the inspector, or a panel

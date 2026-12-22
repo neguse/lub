@@ -498,10 +498,7 @@ class Workspace
     public void Arrange(Window? held)
     {
         foreach (var screen in Screens)
-        {
-            screen.Held = screen.Windows.FirstOrNull(window => window == held);
-            screen.Arrange();
-        }
+            screen.Arrange(held);
     }
 
     // Code windows on screen (in arrangement order)
