@@ -53,14 +53,16 @@ int main(void) {
     failures++;
   if (lub_xr_view(lub_api_ctx(&app), 0, .1f, NAN, &view) != LUB_ERROR)
     failures++;
-  if (lub_xr_view(lub_api_ctx(&app), 0, .1f, 100, &view) != LUB_NOT_FOUND)
+  if (lub_xr_view(lub_api_ctx(&app), 0, .1f, 100, &view) != LUB_NONE)
     failures++;
-  if (lub_xr_active(lub_api_ctx(&app)) || lub_xr_focused(lub_api_ctx(&app)))
+  bool active = true, focused = true;
+  if (lub_xr_active(lub_api_ctx(&app), &active) != LUB_OK || active ||
+      lub_xr_focused(lub_api_ctx(&app), &focused) != LUB_OK || focused)
     failures++;
-  if (lub_gfx_xr_eye_of(LUB_GFX_XR_EYE_TEX(0)) != 0 ||
-      lub_gfx_xr_eye_of(LUB_GFX_XR_EYE_TEX(1)) != 1 ||
-      lub_gfx_xr_eye_of(lub_gfx_main_tex(lub_api_ctx(&app))) != -1 ||
-      lub_gfx_xr_eye_of(0) != -1 || lub_gfx_xr_eye_of(7) != -1)
+  if (lub_xr_eye_of(LUB_XR_EYE_TEX(0)) != 0 ||
+      lub_xr_eye_of(LUB_XR_EYE_TEX(1)) != 1 ||
+      lub_xr_eye_of(LUB_MAIN_TEX) != -1 || lub_xr_eye_of(0) != -1 ||
+      lub_xr_eye_of(7) != -1)
     failures++;
   printf("XR_MATH failures=%d\n", failures);
   return failures ? 1 : 0;

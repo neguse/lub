@@ -1,5 +1,5 @@
-// Gfx.UseBuffer / UseBufferArray do not read data when the given version
-// matches the stored version, for INDEX buffers as well as STORAGE buffers.
+// Gfx.UseBuffer and Gfx.UseIndices do not read data when the given version
+// matches the stored version.
 // Verified deterministically by making the data page unreadable on the
 // matching-version call: any read faults immediately.
 #include "api_internal.h"
@@ -97,13 +97,13 @@ static void free_page(void *page, size_t size) {
 
 int main(void) {
   size_t page_size = 0;
-  float *data = (float *)alloc_page(&page_size);
+  int32_t *data = (int32_t *)alloc_page(&page_size);
   CHECK(data != NULL);
   if (!data)
     return 1;
-  data[0] = 0.0f;
-  data[1] = 1.0f;
-  data[2] = 2.0f;
+  data[0] = 0;
+  data[1] = 1;
+  data[2] = 2;
 
   Process proc;
   memset(&proc, 0, sizeof(proc));
@@ -121,66 +121,63 @@ int main(void) {
   g_backend = &fake_backend;
   LubContext *ctx = lub_api_ctx(&app);
 
-  int32_t ver1 = 1;
-  int32_t ver2 = 2;
-  LubHandle h_ib = 0, h_iba = 0, h_sb = 0;
+  LubBufferRef indices = {0}, floats = {0};
 
-  // Initial declarations read and upload the index and storage data.
-  CHECK(lub_gfx_use_buffer(ctx, lub_str_c("ib"), SGL_BUFFER_INDEX, data, 3,
-                           &ver1, &h_ib) == LUB_OK);
-  CHECK(h_ib != 0 && make_calls == 1);
+  // Initial declarations read and upload the data.
+  CHECK(lub_gfx_use_indices(ctx, lub_str_c("ib"), data, 3, 1, &indices) ==
+        LUB_OK);
+  CHECK(indices.id != 0 && make_calls == 1);
   CHECK(uploaded_bytes == 3 * sizeof(uint32_t));
   CHECK(uploaded[0] == 0 && uploaded[1] == 1 && uploaded[2] == 2);
 
-  CHECK(lub_gfx_use_buffer_array(ctx, lub_str_c("iba"), SGL_BUFFER_INDEX, data,
-                                 3, &ver1, &h_iba) == LUB_OK);
-  CHECK(h_iba != 0 && make_calls == 2);
-
-  CHECK(lub_gfx_use_buffer(ctx, lub_str_c("sb"), SGL_BUFFER_STORAGE, data, 3,
-                           &ver1, &h_sb) == LUB_OK);
-  CHECK(h_sb != 0 && make_calls == 3);
+  CHECK(lub_gfx_use_buffer(ctx, lub_str_c("sb"), data, 3, 4, 1, &floats) ==
+        LUB_OK);
+  CHECK(floats.id != 0 && make_calls == 2);
 
   // Next frame: re-assert with the same version while the data page is
-  // unreadable. Neither INDEX nor STORAGE may touch data.
+  // unreadable.
   app.resource_frame = 2;
   app.declare_epoch = 2;
   CHECK(set_page_readable(data, page_size, false));
 
-  LubHandle h2 = 0;
-  CHECK(lub_gfx_use_buffer(ctx, lub_str_c("ib"), SGL_BUFFER_INDEX, data, 3,
-                           &ver1, &h2) == LUB_OK);
-  CHECK(h2 == h_ib);
+  LubBufferRef again = {0};
+  CHECK(lub_gfx_use_indices(ctx, lub_str_c("ib"), data, 3, 1, &again) ==
+        LUB_OK);
+  CHECK(again.id == indices.id);
 
-  h2 = 0;
-  CHECK(lub_gfx_use_buffer_array(ctx, lub_str_c("iba"), SGL_BUFFER_INDEX, data,
-                                 3, &ver1, &h2) == LUB_OK);
-  CHECK(h2 == h_iba);
+  again.id = 0;
+  CHECK(lub_gfx_use_buffer(ctx, lub_str_c("sb"), data, 3, 4, 1, &again) ==
+        LUB_OK);
+  CHECK(again.id == floats.id);
+  CHECK(make_calls == 2 && update_calls == 0);
 
-  h2 = 0;
-  CHECK(lub_gfx_use_buffer(ctx, lub_str_c("sb"), SGL_BUFFER_STORAGE, data, 3,
-                           &ver1, &h2) == LUB_OK);
-  CHECK(h2 == h_sb);
-  CHECK(make_calls == 3 && update_calls == 0);
-
-  // Empty data (count <= 0) is still rejected even when the version matches.
-  CHECK(lub_gfx_use_buffer(ctx, lub_str_c("ib"), SGL_BUFFER_INDEX, data, 0,
-                           &ver1, &h2) == LUB_ERROR);
+  // Empty data is still rejected even when the version matches.
+  CHECK(lub_gfx_use_indices(ctx, lub_str_c("ib"), data, 0, 1, &again) ==
+        LUB_ERROR);
 
   // Declaring a different version in the same frame still conflicts.
   CHECK(set_page_readable(data, page_size, true));
-  CHECK(lub_gfx_use_buffer(ctx, lub_str_c("ib"), SGL_BUFFER_INDEX, data, 3,
-                           &ver2, &h2) == LUB_ERROR);
+  CHECK(lub_gfx_use_indices(ctx, lub_str_c("ib"), data, 3, 2, &again) ==
+        LUB_ERROR);
 
   // Next frame: bumping the version reads the new data and updates the buffer.
   app.resource_frame = 3;
   app.declare_epoch = 3;
-  data[0] = 3.0f;
-  data[1] = 4.0f;
-  data[2] = 5.0f;
-  CHECK(lub_gfx_use_buffer(ctx, lub_str_c("ib"), SGL_BUFFER_INDEX, data, 3,
-                           &ver2, &h2) == LUB_OK);
-  CHECK(h2 == h_ib && update_calls == 1);
+  data[0] = 3;
+  data[1] = 4;
+  data[2] = 5;
+  CHECK(lub_gfx_use_indices(ctx, lub_str_c("ib"), data, 3, 2, &again) ==
+        LUB_OK);
+  CHECK(again.id == indices.id && update_calls == 1);
   CHECK(uploaded[0] == 3 && uploaded[1] == 4 && uploaded[2] == 5);
+
+  // KeepBuffer uses what is there, and there is nothing under a new version.
+  app.resource_frame = 4;
+  app.declare_epoch = 4;
+  CHECK(lub_gfx_keep_buffer(ctx, lub_str_c("ib"), 2, &again) == LUB_OK);
+  CHECK(again.id == indices.id);
+  CHECK(lub_gfx_keep_buffer(ctx, lub_str_c("sb"), 7, &again) == LUB_NONE);
+  CHECK(make_calls == 2 && update_calls == 1);
 
   res_table_shutdown(&app.res);
   g_backend = saved_backend;

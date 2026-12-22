@@ -3,8 +3,7 @@
 // first free slot. Checks axis normalization, button edges, release on unplug,
 // and out-of-range arguments.
 #include "api_internal.h"
-#include "host_api.h"
-#include <lub/lub_host.h>
+#include "game_host.h"
 #include <math.h>
 #include <stdio.h>
 
@@ -31,9 +30,47 @@ static SDL_JoystickID attach_pad(const char *name) {
 
 static void poll(LubContext *ctx) {
   SDL_UpdateJoysticks();
-  LubEventData event;
-  while (lub_host_poll_event(ctx, &event)) {
-  }
+  SDL_Event event;
+  while (SDL_PollEvent(&event))
+    game_host_sdl_event(lub_api_app(ctx), &event);
+}
+
+static bool connected(LubContext *ctx, int slot) {
+  bool out = false;
+  check(lub_input_gamepad_connected(ctx, slot, &out) == LUB_OK, "Connected");
+  return out;
+}
+
+static float axis(LubContext *ctx, int slot, int which) {
+  float out = 0;
+  check(lub_input_gamepad_axis(ctx, slot, (LubInputPadAxis)which, &out) ==
+            LUB_OK,
+        "Axis");
+  return out;
+}
+
+static bool down(LubContext *ctx, int slot, int button) {
+  bool out = false;
+  check(lub_input_gamepad_down(ctx, slot, (LubInputPadButton)button, &out) ==
+            LUB_OK,
+        "Down");
+  return out;
+}
+
+static bool pressed(LubContext *ctx, int slot, int button) {
+  bool out = false;
+  check(lub_input_gamepad_pressed(ctx, slot, (LubInputPadButton)button, &out) ==
+            LUB_OK,
+        "Pressed");
+  return out;
+}
+
+static bool released(LubContext *ctx, int slot, int button) {
+  bool out = false;
+  check(lub_input_gamepad_released(ctx, slot, (LubInputPadButton)button,
+                                   &out) == LUB_OK,
+        "Released");
+  return out;
 }
 
 static bool near(float actual, float expected) {
@@ -48,30 +85,21 @@ int main(void) {
   if (!ctx)
     return 1;
 
-  check(!lub_input_gamepad_connected(ctx, 0) &&
-            !lub_input_gamepad_connected(ctx, -1) &&
-            !lub_input_gamepad_connected(ctx, 4),
+  check(!connected(ctx, 0) && !connected(ctx, -1) && !connected(ctx, 4),
         "no pad and out-of-range players are disconnected");
-  check(lub_input_gamepad_axis(ctx, 0, 0) == 0 &&
-            lub_input_gamepad_axis(ctx, 4, 0) == 0 &&
-            !lub_input_gamepad_down(ctx, 0, 0) &&
-            !lub_input_gamepad_pressed(ctx, -1, 0) &&
-            !lub_input_gamepad_released(ctx, 4, 0),
+  check(axis(ctx, 0, 0) == 0 && axis(ctx, 4, 0) == 0 && !down(ctx, 0, 0) &&
+            !pressed(ctx, -1, 0) && !released(ctx, 4, 0),
         "an unavailable pad reads as neutral");
 
   SDL_JoystickID first = attach_pad("lub virtual one");
   SDL_JoystickID second = attach_pad("lub virtual two");
   check(first && second, "attach virtual pads");
   poll(ctx);
-  check(lub_input_gamepad_connected(ctx, 0) &&
-            lub_input_gamepad_connected(ctx, 1) &&
-            !lub_input_gamepad_connected(ctx, 2),
+  check(connected(ctx, 0) && connected(ctx, 1) && !connected(ctx, 2),
         "hotplug fills slots in order");
-  check(lub_input_gamepad_axis(ctx, 0, -1) == 0 &&
-            lub_input_gamepad_axis(ctx, 0, SDL_GAMEPAD_AXIS_COUNT) == 0 &&
-            !lub_input_gamepad_down(ctx, 0, -1) &&
-            !lub_input_gamepad_down(ctx, 0, SDL_GAMEPAD_BUTTON_COUNT) &&
-            !lub_input_gamepad_pressed(ctx, 0, SDL_GAMEPAD_BUTTON_COUNT),
+  check(axis(ctx, 0, -1) == 0 && axis(ctx, 0, SDL_GAMEPAD_AXIS_COUNT) == 0 &&
+            !down(ctx, 0, -1) && !down(ctx, 0, SDL_GAMEPAD_BUTTON_COUNT) &&
+            !pressed(ctx, 0, SDL_GAMEPAD_BUTTON_COUNT),
         "out-of-range axes and buttons read as neutral");
 
   SDL_Joystick *joy = SDL_OpenJoystick(first);
@@ -83,26 +111,24 @@ int main(void) {
     SDL_SetJoystickVirtualAxis(joy, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767);
     SDL_SetJoystickVirtualButton(joy, SDL_GAMEPAD_BUTTON_SOUTH, true);
     poll(ctx);
-    check(near(lub_input_gamepad_axis(ctx, 0, SDL_GAMEPAD_AXIS_LEFTX), -1),
+    check(near(axis(ctx, 0, SDL_GAMEPAD_AXIS_LEFTX), -1),
           "stick axis reaches -1");
-    check(near(lub_input_gamepad_axis(ctx, 0, SDL_GAMEPAD_AXIS_RIGHTX), 1),
+    check(near(axis(ctx, 0, SDL_GAMEPAD_AXIS_RIGHTX), 1),
           "stick axis reaches 1");
-    check(
-        lub_input_gamepad_axis(ctx, 0, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) == 0 &&
-            near(lub_input_gamepad_axis(ctx, 0, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER),
-                 1),
-        "triggers read 0..1");
-    check(lub_input_gamepad_axis(ctx, 1, SDL_GAMEPAD_AXIS_LEFTX) == 0,
+    check(axis(ctx, 0, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) == 0 &&
+              near(axis(ctx, 0, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), 1),
+          "triggers read 0..1");
+    check(axis(ctx, 1, SDL_GAMEPAD_AXIS_LEFTX) == 0,
           "the other pad is unaffected");
-    check(lub_input_gamepad_down(ctx, 0, SDL_GAMEPAD_BUTTON_SOUTH) &&
-              lub_input_gamepad_pressed(ctx, 0, SDL_GAMEPAD_BUTTON_SOUTH) &&
-              !lub_input_gamepad_released(ctx, 0, SDL_GAMEPAD_BUTTON_SOUTH),
+    check(down(ctx, 0, SDL_GAMEPAD_BUTTON_SOUTH) &&
+              pressed(ctx, 0, SDL_GAMEPAD_BUTTON_SOUTH) &&
+              !released(ctx, 0, SDL_GAMEPAD_BUTTON_SOUTH),
           "press is down and latched");
     SDL_SetJoystickVirtualButton(joy, SDL_GAMEPAD_BUTTON_SOUTH, false);
     poll(ctx);
-    check(!lub_input_gamepad_down(ctx, 0, SDL_GAMEPAD_BUTTON_SOUTH) &&
-              lub_input_gamepad_pressed(ctx, 0, SDL_GAMEPAD_BUTTON_SOUTH) &&
-              lub_input_gamepad_released(ctx, 0, SDL_GAMEPAD_BUTTON_SOUTH),
+    check(!down(ctx, 0, SDL_GAMEPAD_BUTTON_SOUTH) &&
+              pressed(ctx, 0, SDL_GAMEPAD_BUTTON_SOUTH) &&
+              released(ctx, 0, SDL_GAMEPAD_BUTTON_SOUTH),
           "press and release in one frame keep both edges");
     SDL_SetJoystickVirtualButton(joy, SDL_GAMEPAD_BUTTON_EAST, true);
     poll(ctx);
@@ -110,18 +136,15 @@ int main(void) {
 
   check(SDL_DetachVirtualJoystick(first), "detach the first pad");
   poll(ctx);
-  check(!lub_input_gamepad_connected(ctx, 0) &&
-            lub_input_gamepad_connected(ctx, 1),
+  check(!connected(ctx, 0) && connected(ctx, 1),
         "unplugging does not move the other pad");
-  check(lub_input_gamepad_released(ctx, 0, SDL_GAMEPAD_BUTTON_EAST),
+  check(released(ctx, 0, SDL_GAMEPAD_BUTTON_EAST),
         "unplugging releases held buttons");
   if (joy)
     SDL_CloseJoystick(joy);
   check(attach_pad("lub virtual three") != 0, "attach a third pad");
   poll(ctx);
-  check(lub_input_gamepad_connected(ctx, 0) &&
-            lub_input_gamepad_connected(ctx, 1) &&
-            !lub_input_gamepad_connected(ctx, 2),
+  check(connected(ctx, 0) && connected(ctx, 1) && !connected(ctx, 2),
         "a new pad fills the vacated slot");
 
   // SDL_Quit (inside lub_host_destroy) also detaches the remaining virtual
