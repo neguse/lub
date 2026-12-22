@@ -194,6 +194,11 @@ sealed partial class Author
     // A tuple can not be asked for one: only what a method gives back has it.
     Ex Exact(Ex e, Type type) => e.Natural == type || type.Kind == Kind.Tuple ? e : new($"Aid.Is<{type}>({e.Text})", Level.Primary, type);
 
+    // Whether C# may leave the ? out of a T that nobody writes down, because it knows from the code in front that the value is there. tcs refuses that,
+    // unless the ? comes from what a method gives back.
+    static bool LosesMaybe(Type type) => type.Kind == Kind.Maybe && type.Of[0].Kind is Kind.String or Kind.List or Kind.Dictionary or Kind.HashSet or Kind.Queue or Kind.Grid or Kind.Class or Kind.Interface or Kind.Func;
+    static bool IsMade(Ex e) => e.Level == Level.Primary && e.Text[^1] == ')' && e.Text[0] != '(';
+
     // What C# works out itself, it also refuses where nothing comes of it: 5 / 0, (byte)300.
     Ex NotConstant(Ex e) => IsConstant(e) ? new($"Aid.Is({e.Text})", Level.Primary, e.Natural) : e;
 

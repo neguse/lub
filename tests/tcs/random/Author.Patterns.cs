@@ -9,6 +9,9 @@ sealed partial class Author
     // IsNear: the patterns name 0, 1, 2 and so on, and what is looked at should be one of them.
     sealed record Column(Type Type, IReadOnlyList<Atom> Atoms, bool IsNear = false);
 
+    // What a line takes in one column. Without a Pattern those are the names of the atoms, with `or` between them.
+    sealed record Taken(string? Pattern, Variable? Variable, IReadOnlyList<int> Atoms);
+
     sealed record Row(string Pattern, IReadOnlyList<Variable> Known);
 
     Type? SomeSwitched(Body b)
@@ -65,53 +68,52 @@ sealed partial class Author
         List<Row> rows = [];
         for (var left = chance.From(1, 7); left > 0 && open.Count > 0; left--)
         {
-            List<string> patterns = [];
-            List<Variable> known = [];
-            List<HashSet<int>> gets = [];
+            List<Taken> parts = [];
             foreach (var column in columns)
             {
-                // Of an `or` that is a whole line, each side has to get something.
-                if (PatternFor(b, column, columns.Count == 1 ? open : null) is not var (pattern, variable, atoms)) return (rows, open.Count == 0);
-                patterns.Add(pattern);
-                gets.Add(atoms);
-                if (variable != null) known.Add(variable);
+                if (PatternFor(b, column, columns.Count == 1 ? open : null) is not { } part) return (rows, open.Count == 0);
+                parts.Add(part);
             }
-            var got = open.Where(mix => IsIn(mix, columns, gets)).ToArray();
+            int[][] got = [.. open.Select(mix => AtomsOf(mix, columns)).Where(atoms => atoms.Zip(parts).All(one => one.Second.Atoms.Contains(one.First)))];
             if (got.Length == 0) continue;
-            open.ExceptWith(got);
-            rows.Add(new(columns.Count == 1 ? patterns[0] : $"({string.Join(", ", patterns)})", known));
+            open.RemoveWhere(mix => AtomsOf(mix, columns).Zip(parts).All(one => one.Second.Atoms.Contains(one.First)));
+            // Of an `or`, each side has to get something.
+            string[] patterns = [.. parts.Select((part, i) => part.Pattern ?? string.Join(" or ", part.Atoms.Where(atom => got.Any(atoms => atoms[i] == atom)).Select(atom => columns[i].Atoms[atom].Text)))];
+            rows.Add(new(columns.Count == 1 ? patterns[0] : $"({string.Join(", ", patterns)})", [.. parts.Select(part => part.Variable).OfType<Variable>()]));
         }
         return (rows, open.Count == 0);
     }
 
-    static bool IsIn(int mix, IReadOnlyList<Column> columns, List<HashSet<int>> gets)
+    // One atom of each column.
+    static int[] AtomsOf(int mix, IReadOnlyList<Column> columns)
     {
+        var atoms = new int[columns.Count];
         for (var i = 0; i < columns.Count; i++)
         {
-            if (!gets[i].Contains(mix % columns[i].Atoms.Count)) return false;
+            atoms[i] = mix % columns[i].Atoms.Count;
             mix /= columns[i].Atoms.Count;
         }
-        return true;
+        return atoms;
     }
 
     // Whether a part or a field has the name of the type. A pattern of that word alone asks for it.
     static bool IsHidden(Body b, Type type) => b.In!.Parts.Any(part => part.Name == type.Name);
 
     // alone: what is left for the only column of the line.
-    (string Pattern, Variable? Variable, HashSet<int> Atoms)? PatternFor(Body b, Column column, HashSet<int>? alone)
+    Taken? PatternFor(Body b, Column column, HashSet<int>? alone)
     {
         var isAlone = alone != null;
-        HashSet<int> all = [.. Enumerable.Range(0, column.Atoms.Count)];
-        if (!isAlone && chance.Is(0.25)) return ("_", null, all);
+        int[] all = [.. Enumerable.Range(0, column.Atoms.Count)];
+        if (!isAlone && chance.Is(0.25)) return new("_", null, all);
         if (chance.Is(isAlone ? 0.05 : 0.12))
         {
             var name = b.NewName("v");
-            return ($"var {name}", new(name, column.Type), all);
+            return new($"var {name}", new(name, column.Type), all);
         }
         if (column.Type.Kind == Kind.Maybe && chance.Is(0.15))
         {
             var name = b.NewName("v");
-            return ($"{{ }} {name}", new(name, column.Type.Of[0]), [.. all.Where(atom => atom > 0)]);
+            return new($"{{ }} {name}", new(name, column.Type.Of[0]), [.. all.Where(atom => atom > 0)]);
         }
         var named = all.Where(atom => column.Atoms[atom].Text != null && (alone == null || alone.Contains(atom))).ToArray();
         if (named.Length == 0) return null;
@@ -119,10 +121,10 @@ sealed partial class Author
         if (column.Atoms[first].Case is { } one && (chance.Is(0.75) || IsHidden(b, one)))
         {
             var name = b.NewName("v");
-            return ($"{one} {name}", new(name, one), [first]);
+            return new($"{one} {name}", new(name, one), [first]);
         }
         var some = chance.Is(0.3) ? chance.Mixed(named.Where(atom => column.Atoms[atom].Case is not { } other || !IsHidden(b, other))).Take(chance.From(1, 3)).ToArray() : [first];
-        return (string.Join(" or ", some.Select(atom => column.Atoms[atom].Text)), null, [.. some]);
+        return new(null, null, some);
     }
 
     // What is looked at: one value, or two or three side by side.

@@ -113,7 +113,7 @@ sealed partial class Author
         foreach (var variable in method.Variables) meanings.TryAdd(variable, chance.Is(0.2) && Find(b, path => path.Type.Kind == Kind.Variable) is { } open ? open.Type : SomeArgument());
 
         // Without type arguments, what is handed over has to say what they are.
-        var isInferred = method.Variables.Count > 0 && method.Variables.All(variable => method.Parameters.Any(part => Says(part.Type, variable))) && chance.Is(0.6);
+        var isInferred = method.Variables.Count > 0 && method.Variables.All(variable => method.Parameters.Any(part => Says(part.Type, variable))) && !method.Variables.Any(variable => LosesMaybe(meanings[variable])) && chance.Is(0.6);
         var typeArguments = method.Variables.Count == 0 || isInferred ? "" : $"<{string.Join(", ", method.Variables.Select(variable => meanings[variable]))}>";
         // Whether an argument may set what the method is called on.
         var setsThis = false;

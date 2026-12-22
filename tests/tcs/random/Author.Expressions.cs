@@ -135,7 +135,11 @@ sealed partial class Author
         }
         if (wanted.Kind != Kind.Tuple)
         {
-            forms.Add(new("ask in order", 0.6, () => new Ex($"Aid.At({chance.Below(100)}, {Exactly(b, wanted, Less(depth)).Text})", Level.Primary, wanted)));
+            forms.Add(new("ask in order", 0.6, () =>
+            {
+                var value = Exactly(b, wanted, Less(depth));
+                return new Ex($"Aid.At{(LosesMaybe(wanted) && !IsMade(value) ? $"<{wanted}>" : "")}({chance.Below(100)}, {value.Text})", Level.Primary, wanted);
+            }));
             forms.Add(new("item", 1.4, () => ItemOf(b, wanted, depth)));
             forms.Add(new("item of a grid", 0.4, () => Find(b, path => path.Type == types.Grid(wanted)) is { } grid ? new Ex($"{grid.Text}[{InGrid(b, grid.Text, depth)}]", Level.Primary, wanted) : null));
             forms.Add(new("from a queue", 0.3, () => Find(b, path => path.Type == types.Queue(wanted)) is { } queue
@@ -604,17 +608,19 @@ sealed partial class Author
             new("select", 1.2, () =>
             {
                 var from = SomeType(b);
-                return new Ex($"{Receiver(Exactly(b, types.List(from), Less(depth)))}.Select({Lambda(b, [from], of, depth)})", Level.Primary, wanted);
+                return new Ex($"{Receiver(Exactly(b, types.List(from), Less(depth)))}.Select{(LosesMaybe(of) ? $"<{from}, {of}>" : "")}({Lambda(b, [from], of, depth)})", Level.Primary, wanted);
             }),
             new("order", 0.7, () => new Ex($"{Same()}.{chance.Pick<string>(["OrderBy", "OrderByDescending"])}({Lambda(b, [of], SomeOrdered(), depth)})", Level.Primary, wanted)),
             new("take and skip", 0.5, () => new Ex($"{Same()}.{chance.Pick<string>(["Take", "Skip"])}({Exactly(b, types.Int, Less(depth)).Text})", Level.Primary, wanted)),
-            new("repeat", 0.5, () => new Ex($"Lists.Repeat({Exactly(b, of, Less(depth)).Text}, {chance.Below(4)})", Level.Primary, wanted)),
+            new("repeat", 0.5, () => new Ex($"Lists.Repeat{(LosesMaybe(of) ? $"<{of}>" : "")}({Exactly(b, of, Less(depth)).Text}, {chance.Below(4)})", Level.Primary, wanted)),
             new("items", 0.6, () => Find(b, path => path.Type.Kind is Kind.HashSet or Kind.Queue && path.Type.Of[0] == of) is { } from ? new Ex($"{from.Text}.Items()", Level.Primary, wanted) : null),
             new("pairs", 0.6, () =>
             {
                 if (Find(b, path => path.Type.Kind == Kind.Dictionary) is not { } map) return null;
                 var name = b.NewName("x");
                 var made = InLambda(b, [new($"{name}.Key", map.Type.Of[0]), new($"{name}.Value", map.Type.Of[1])], () => Exactly(b, of, Less(depth)));
+                // Nothing can say here that the T is a T?: a pair is a tuple, and no type argument is one.
+                if (LosesMaybe(of) && !IsMade(made)) made = new($"Aid.Is<{of}>({made.Text})", Level.Primary, of);
                 return new Ex($"{map.Text}.Pairs().Select({name} => {Commas([made])})", Level.Primary, wanted);
             }),
         ];
