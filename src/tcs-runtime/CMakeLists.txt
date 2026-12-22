@@ -3,6 +3,8 @@
 # Fused multiply-add and fast-math stay off: every machine gives the same bits.
 file(GLOB TCS_RUNTIME_SOURCES CONFIGURE_DEPENDS
   ${CMAKE_CURRENT_SOURCE_DIR}/*.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/fmt/*.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/math/*.c
   ${CMAKE_CURRENT_SOURCE_DIR}/utf8/*.c)
 add_library(tcs-runtime STATIC ${TCS_RUNTIME_SOURCES})
 set_target_properties(tcs-runtime PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON)
