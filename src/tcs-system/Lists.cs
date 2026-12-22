@@ -3,13 +3,16 @@ namespace TinySystem;
 // Work on a whole list. Each function runs at once. One that gives a result leaves its list alone; one that changes its list gives nothing.
 static class Lists
 {
+    /// 同じものを `count` 個並べたもの。
     public static List<T> Repeat<T>(T item, int count)
     {
+        if (count < 0) throw new Exception($"a list of {count} items");
         List<T> all = [];
         for (var i = 0; i < count; i++) all.Add(item);
         return all;
     }
 
+    /// `test` に合うものだけを並べたもの。
     public static List<T> Where<T>(this List<T> list, Func<T, bool> test)
     {
         List<T> found = [];
@@ -18,6 +21,7 @@ static class Lists
         return found;
     }
 
+    /// 1 つずつ `make` で作り変えたもの。
     public static List<R> Select<T, R>(this List<T> list, Func<T, R> make)
     {
         List<R> made = [];
@@ -25,8 +29,11 @@ static class Lists
         return made;
     }
 
+    /// `test` に合うものがあるか。
     public static bool Any<T>(this List<T> list, Func<T, bool> test) => list.IndexOrNull(test) != null;
 
+    /// 全部が `test` に合うか。
+    /// 空の並びなら `true`。
     public static bool All<T>(this List<T> list, Func<T, bool> test)
     {
         foreach (var item in list)
@@ -34,6 +41,7 @@ static class Lists
         return true;
     }
 
+    /// `test` に合うものの数。
     public static int Count<T>(this List<T> list, Func<T, bool> test)
     {
         var count = 0;
@@ -42,6 +50,8 @@ static class Lists
         return count;
     }
 
+    /// `test` に合う最初の要素の番号。
+    /// なければ `null`。
     public static int? IndexOrNull<T>(this List<T> list, Func<T, bool> test)
     {
         for (var i = 0; i < list.Count; i++)
@@ -49,6 +59,7 @@ static class Lists
         return null;
     }
 
+    /// `wanted` と等しいものがあるか。
     public static bool Contains<T>(this List<T> list, T wanted)
     {
         foreach (var item in list)
@@ -56,6 +67,20 @@ static class Lists
         return false;
     }
 
+    /// `wanted` と等しい最初の要素を取り除く。
+    /// なければ何もしない。
+    public static void Remove<T>(this List<T> list, T wanted)
+    {
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (!Keys.Same(list[i], wanted)) continue;
+            list.RemoveAt(i);
+            return;
+        }
+    }
+
+    /// 先頭から `count` 個。
+    /// 足りなければ、あるだけ。
     public static List<T> Take<T>(this List<T> list, int count)
     {
         List<T> first = [];
@@ -63,6 +88,7 @@ static class Lists
         return first;
     }
 
+    /// 先頭の `count` 個を除いた残り。
     public static List<T> Skip<T>(this List<T> list, int count)
     {
         List<T> rest = [];
@@ -70,10 +96,14 @@ static class Lists
         return rest;
     }
 
-    // Both orders keep items with equal keys as they stood.
+    /// `key` の小さい順に並べたもの。
+    /// `key` が等しいものは、元の順のまま並ぶ。
     public static List<T> OrderBy<T, K>(this List<T> list, Func<T, K> key) => Merge.Sort(list, list.Select(key), 1);
+    /// `key` の大きい順に並べたもの。
+    /// `key` が等しいものは、元の順のまま並ぶ。
     public static List<T> OrderByDescending<T, K>(this List<T> list, Func<T, K> key) => Merge.Sort(list, list.Select(key), -1);
 
+    /// `number` の合計。
     public static int Sum<T>(this List<T> list, Func<T, int> number)
     {
         var sum = 0;
@@ -88,11 +118,12 @@ static class Lists
         return sum;
     }
 
+    // As in C#, the sum is kept in a double and rounded once.
     public static float Sum<T>(this List<T> list, Func<T, float> number)
     {
-        var sum = 0f;
+        var sum = 0.0;
         foreach (var item in list) sum += number(item);
-        return sum;
+        return (float)sum;
     }
 
     public static double Sum<T>(this List<T> list, Func<T, double> number)
