@@ -25,7 +25,7 @@ class Contents
 
     public FixedValue ValueOf(ValueNumber value)
     {
-        For.Values.Add(value);
+        For.Values = Few.With(For.Values, value);
         return Facts.ValueOf(value).For(For);
     }
 

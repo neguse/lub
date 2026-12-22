@@ -124,9 +124,11 @@ enum { TCS_LARGE_SIZES = 16 }; // from 32 KB on, each twice the one before
 
 struct TcsHeap {
   char *room, *room_end; // the next new thing goes here
-  char *statics;         // laid out as TcsProgram.statics says
-  int32_t place; // where the C of `tcs c` stands, set before it calls C that
-                 // may stop
+  char *looked_at; // `room` at the last tcs_new_at. What ends there does not
+                   // become longer where it stands
+  char *statics;   // laid out as TcsProgram.statics says
+  int32_t place;   // where the C of `tcs c` stands, set before it calls C that
+                   // may stop
   bool stopping; // a Func that C called has stopped. Whoever called that C goes
                  // on with tcs_stop_on
   const TcsProgram *program;
@@ -155,8 +157,9 @@ struct TcsHeap {
   TcsMemory memory;
   bool stress;
   bool started; // the statics have values
-  bool paused;  // the call of the host is not over yet (tcs_vm.h). What is new
-                // stays where it is
+  bool clears_later;
+  bool paused; // the call of the host is not over yet (tcs_vm.h). What is new
+               // stays where it is
   TcsCollects collects; // of tcs_on_collect
 
   // What tcs_save works out about the program the first time.
@@ -225,7 +228,8 @@ typedef struct TcsNewAt {
   char *room;
   TcsLarge *large;
 } TcsNewAt;
-static inline TcsNewAt tcs_new_at(const TcsHeap *heap) {
+static inline TcsNewAt tcs_new_at(TcsHeap *heap) {
+  heap->looked_at = heap->room;
   return (TcsNewAt){heap->chunk, heap->room, heap->new_large};
 }
 // The bytes of a block that is new, with its header.

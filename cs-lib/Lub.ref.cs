@@ -1090,13 +1090,13 @@ record struct InspectNode(string Path, string Name, string Text, string Type, st
 record struct InspectInstance(string Type, string Path, string Id);
 
 /// `Sys.TakeProfile` の 1 件 (前に取り出してからの和)。
-/// Site は "file:line"。Ms はその行を実行していた時間の見積もり (0.25 ms ごとに、いま実行している行に足したもの) で、行が呼んだ API と cs-lib の時間を含み、ゲームの関数の時間は含まない。
+/// Site は "file:line"。Seconds はその行を実行していた秒の見積もり (0.25 ms ごとに、いま実行している行に足したもの) で、行が呼んだ API と cs-lib の時間を含み、ゲームの関数の時間は含まない。
 /// Bytes と Allocs はその行が作った物の byte と数で、呼んだ先の数え方は時間と同じ。
-record struct ProfileLine(string Site, float Ms, int Bytes, int Allocs);
+record struct ProfileLine(string Site, float Seconds, int Bytes, int Allocs);
 
 /// `Sys.TakeGcPauses` の 1 件。
-/// Ms は GC が止めた時間 (行の時間には入らない)、LiveKb は回収の後に生きている KB。
-record struct GcPause(float Ms, int LiveKb);
+/// Seconds は GC が止めた秒 (行の時間には入らない)、LiveBytes は回収の後に生きている byte (2^31 - 1 で頭打ち)。
+record struct GcPause(float Seconds, int LiveBytes);
 
 /// `Sys.TakeKept` の 1 件。
 /// Site は作った行 ("file:line")、Holder はそれを持つ field ("型.field"。static は "class.field")。
@@ -1106,8 +1106,8 @@ record struct KeptObject(string Site, string Holder, int Count, int Bytes);
 
 /// `Sys.TakeGpuPasses` の 1 件 (1 frame の 1 つの pass)。
 /// Site は pass を始めた行 ("file:line"。負荷を数えていない間は空)、Target は描き先 (texture の key、MainTex は "main"、XR の眼は "xr0" と "xr1"、depth だけの pass は depth の key)。
-/// Ms は pass の GPU の時間で、測れない backend (metal、webgpu、sdlgpu) と測れなかった pass では -1。Draws はその pass の draw の数。
-record struct GpuPass(string Site, string Target, float Ms, int Draws);
+/// Seconds は pass の GPU の秒で、測れない backend (metal、webgpu、sdlgpu) と測れなかった pass では null。Draws はその pass の draw の数。
+record struct GpuPass(string Site, string Target, float? Seconds, int Draws);
 
 /// 時計と、動いている app の観察。
 /// 観察の関数は、`App.Self` か、`App.Use` で開いた app を受ける。閉じた app では、何も無いときと同じ結果になる。
@@ -1280,7 +1280,7 @@ class ShapeOptions
 record struct StepInfo(int Steps, float Alpha, bool Dropped, int ContactBegins, int ContactEnds, int ContactHits,
     int SensorBegins, int SensorEnds, int BodyEvents, int JointEvents);
 
-/// `Step` の中の時間 (ms)。
+/// `Step` の中の時間 (秒)。
 record struct PhysicsProfile(float Step, float Pairs, float Collide, float Solve, float SolverSetup, float Constraints,
     float PrepareConstraints, float IntegrateVelocities, float WarmStart, float SolveImpulses, float IntegratePositions,
     float RelaxImpulses, float Restitution, float StoreImpulses, float SplitIslands, float Transforms, float SensorHits,

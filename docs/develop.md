@@ -210,3 +210,12 @@ cmake -S . -B build-game -G Ninja -DCMAKE_BUILD_TYPE=Release -DLUB_GAME_C=/tmp/g
 cmake --build build-game --target lub
 cd templates/game && ../../build-game/lub
 ```
+
+Android のアプリも、同じ C から作る。shader のコンパイラは Android に無いので、`lub export android` が書いたディレクトリをデータとして入れる。
+
+```sh
+build/lub export android templates/game/Game.csproj -o /tmp/game-data
+bash scripts/build-android.sh --game /tmp/game.c --assets /tmp/game-data --package com.example.game --label Game -o /tmp/game.apk
+```
+
+Android の SDK と NDK の場所は `ANDROID_HOME` で渡す。要る版は、`scripts/build-android.sh` の始めに書いてある。

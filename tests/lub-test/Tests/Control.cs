@@ -304,7 +304,7 @@ public static class Control
                 var lines = lub.Lines.Count;
                 await lub.Write("""{"cmd":"run","frames":1000000}""");
                 await lub.Blocked(TimeSpan.FromMinutes(2));
-                lub.Signal("INT");
+                lub.Signal("TERM"); // a job in the background of a shell has INT ignored
                 await lub.Exit(TimeSpan.FromMinutes(1));
                 var rest = lub.Lines.Skip(lines).Select(l => JsonNode.Parse(l) as JsonObject ?? throw new TestFailed("not a JSON object on stdout: " + l)).ToList();
                 var digests = rest.Where(e => e["event"]?.GetValue<string>() == "digest").Select(Frame).ToList();

@@ -28,9 +28,9 @@ static class Ball
     {
         var ring = Sdf.Torus(Radius, 0.0035f)
             .Rotate(new Vec3(1, 0, 0.35f).Normalize(), 1)
-            .Paint(0xEAC780, 0.5f, 0.18f);
+            .Paint(Color.Hex(0xEAC780), 0.5f, 0.18f);
         return Sdf.Sphere(Radius)
-            .Paint(0x194878, 0.35f, 0.12f)
+            .Paint(Color.Hex(0x194878), 0.35f, 0.12f)
             .Smin(ring, 0.002f)
             .Ssub(Sdf.Sphere(0.015f).Move(0.024f, 0.098f, 0.027f), 0.002f)
             .Ssub(Sdf.Sphere(0.015f).Move(-0.024f, 0.098f, 0.027f), 0.002f)

@@ -165,6 +165,8 @@ C の関数は、ライブラリのファイルに `partial` のメソッドと�
 | `tests/tcs/live/live.sh` | 直している間の `Binder`。`accept` と `run` のプログラムと tcs 自身を、でたらめに直し続ける。1 度直すたびに、直す前からの `Binder` と新しい `Binder` が、番号のほかは同じ結果を出すことを確かめる。違えば、直した列を短くして出す |
 | `tests/tcs/live/measure.sh` | C にした tcs が、tcs 自身を直して保存するたびにかかる時間。直し方ごと、layer ごとに出す |
 | `tests/tcs/vm/reload.sh` | 動いているプログラムの入れ替え。`tests/tcs/vm/rules` は、言語仕様の 16 章の決まりを 1 つずつ、log に出る文と入れ替えた後の出力で確かめる。`tests/tcs/vm/worlds` と `run` のプログラムは、でたらめに直し続ける。1 度直すたびに、継ぎ足した program が新しく読んだ program と同じに動くことと、状態の移し方が違っても同じ状態になることを確かめる |
+| `tests/tcs/vm/debug.sh` | 動いているプログラムを覗く道具。`tests/tcs/vm/debug` のプログラムを、頼まれた所や breakpoint で止め、1 文ずつ進め、変数を読み書きし、通った行と値と費用を見て、その記録を比べる。C からの呼び出しの中、入れ替えの後、1 つの program を 2 つの heap で動かすときも確かめる |
+| `tests/tcs/vm/damage.sh` | 壊れた module、patch、保存した状態。でたらめに壊し、VM が断るか、受け取って動かせることを、sanitizer を付けて確かめる。落ちた回だけをもう一度動かせる |
 | `tests/tcs/vm/measure.sh` | 動いているプログラムを入れ替える時間。初めての読み込み、メソッドの直し、`static` の初期値の直し、生きているクラスへのフィールドの追加を測る |
 | `tests/tcs/speed.sh <commit>` | 保存と入れ替えにかかる命令の数を、その commit と比べる。3% より増えていれば失敗する。上の 2 つの `measure.sh` のプログラムを valgrind で数える |
 | `scripts/tcs-spec.sh` | 言語仕様の対応の文書に抜けがなく、例と合っていることを調べる |

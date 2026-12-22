@@ -5,14 +5,23 @@ using Shapes;
 namespace Bind;
 
 // What one piece of source became: a method with its lambdas, or an initial value. It depends on that source and on the facts alone. Its T's
-// stay as they are, and its calls count in Uses; Gatherer gives the numbers of the program.
+// stay as they are, and its calls count in Uses; Gatherer gives the numbers of the program. A piece without T's goes into the program once: then
+// its Functions and its Uses are gone, and it is read again when they are needed again.
 class Written
 {
+    public bool IsTaken = false;
     public required Home Home; // where its name stood when it was read
     public List<Use> Uses = [];
     public List<Template> Functions = []; // the piece itself, then its lambdas
     public List<string> Consts = []; // the names and the values of those in an initial value, in the order in which they stand there
     public required List<Finding>? Findings; // null unless the tests ask for them
+
+    public void Take()
+    {
+        IsTaken = true;
+        Functions = [];
+        if (Findings == null) Uses = [];
+    }
 }
 
 // What an expression turned out to be: its own type, or with IsPlaced the type it gets from the place where it stands.

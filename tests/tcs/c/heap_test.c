@@ -1,14 +1,20 @@
-// The heap without a VM. The small program changes its state by chance, once
-// under a heap that collects now and then and once under one that collects
-// everything after each call. Both have to come to the same state.
+// The heap without a VM. The small program changes its state by chance: under a
+// heap that collects now and then, under one that collects everything after
+// each call, and under one that the host clears after some of the calls. All
+// have to come to the same state.
 #include "small_program.h"
 
 static void random_changes(void) {
   int host;
   TcsHeap *lazy = tcs_heap_new(&program, &host);
   TcsHeap *keen = tcs_heap_new(&program, &host);
+  TcsHeap *later = tcs_heap_new(&program, &host);
   CHECK(tcs_host(lazy) == &host);
   tcs_stress(keen, true);
+  tcs_clear_later(later);
+  chance = 1;
+  CHECK(tcs_start(later));
+  CHECK(later->memory.returns == 0);
   chance = 1;
   CHECK(tcs_start(lazy));
   chance = 1;
@@ -17,8 +23,8 @@ static void random_changes(void) {
   for (int round = 0; round < 400; round++) {
     uint32_t seed = chance;
     bool is_many = round % 50 == 49;
-    for (int i = 0; i < 2; i++) {
-      TcsHeap *heap = i == 0 ? lazy : keen;
+    for (int i = 0; i < 3; i++) {
+      TcsHeap *heap = i == 0 ? lazy : i == 1 ? keen : later;
       chance = seed;
       if (is_many)
         CHECK(tcs_game_frame(heap, &games[0], 0.5f));
@@ -26,8 +32,12 @@ static void random_changes(void) {
         CHECK(tcs_main(heap));
     }
     CHECK(state_of(lazy) == state_of(keen));
+    CHECK(state_of(lazy) == state_of(later));
+    if (round % 7 == 3)
+      tcs_clear(later);
     if (round % 10 == 0) {
       CHECK(tcs_heap_check(keen));
+      CHECK(round % 30 || tcs_heap_check(later));
       CHECK(tcs_heap_check(lazy));
       CHECK(state_of(lazy) == state_of(keen));
     }
@@ -37,6 +47,7 @@ static void random_changes(void) {
   CHECK(lazy->memory.old_blocks == keen->memory.old_blocks);
   tcs_heap_free(lazy);
   tcs_heap_free(keen);
+  tcs_heap_free(later);
 }
 
 static void collects_by_itself(void) {

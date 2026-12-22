@@ -16,6 +16,7 @@ namespace Bind;
 class Gatherer
 {
     public required DeclarationReader Declared;
+    public required Bodies Bodies;
     public required TypeChecks Checks;
     public required TypeTable Table;
     public required Numbered<TypeInfo> Types;
@@ -48,11 +49,12 @@ class Gatherer
     HashSet<TypeId> bad = [];
     bool hasOtherTypes = true; // whether a type has been written since MarkBoxes looked at them
 
-    public static Gatherer Make(DeclarationReader declared, TypeChecks checks)
+    public static Gatherer Make(DeclarationReader declared, Bodies bodies, TypeChecks checks)
     {
         var gatherer = new Gatherer
         {
             Declared = declared,
+            Bodies = bodies,
             Checks = checks,
             Table = declared.Table,
             Types = new Numbered<TypeInfo> { Hole = new TypeInfo { Name = "", Shape = Plain.None } },
@@ -90,14 +92,19 @@ class Gatherer
     {
         var declared = Declared.Methods[method.Number.Number];
         var row = Table.Row(arguments);
-        if ((row == 0 ? declared.Entry : declared.Entries.GetOrNull(row)) is { } known)
+        if ((row == 0 ? declared.Entry : (declared.Entries ?? []).GetOrNull(row)) is { } known)
         {
             Rename(known, method);
             return known;
         }
         var entry = new Entry { Source = new MethodSource(declared), Arguments = arguments };
         if (row == 0) declared.Entry = entry;
-        else declared.Entries[row] = entry;
+        else
+        {
+            var all = declared.Entries ?? [];
+            all[row] = entry;
+            declared.Entries = all;
+        }
         Rename(entry, method);
         return entry;
     }
@@ -177,7 +184,7 @@ class Gatherer
         entry.Reading = null;
         entry.Written = null;
         entry.Needs = [];
-        entry.Faults = [];
+        entry.Faults = null;
         entry.Functions = [];
         entry.Type = null;
         entry.External = null;
@@ -222,6 +229,7 @@ class Gatherer
                 entry.Type = AsBefore(entry.Number, new TypeInfo { Name = entry.Name, Shape = new ShapeWriter { To = to }.Write(x.Type) });
                 break;
         }
+        if (now is { } taken && entry.Arguments.Count == 0) taken.Take();
         AskLost(entry, before, turn);
     }
 
@@ -306,12 +314,13 @@ class Gatherer
             if (entry.Piece != source) source.Entries.Add(entry);
             entry.Piece = source;
             // A wrong body is only left out.
-            if (source.Reading is not { } own || own.Errors.Count > 0) return;
-            reading = own;
+            if (source.Reading is not { } own || own.Errors != null) return;
+            if (source.Written is { } written && written.IsTaken && !Holds(entry, written)) Bodies.Read(source);
+            reading = source.Reading;
         }
         var now = piece is { } one ? one.Written : null;
         if (!Holds(entry, now)) Write(entry, now);
-        foreach (var fault in entry.Faults) errors.Add(new Error(PlaceOf(at, reading, fault.At), fault.Text));
+        foreach (var fault in entry.Faults ?? []) errors.Add(new Error(PlaceOf(at, reading, fault.At), fault.Text));
         foreach (var need in entry.Needs) Ask(need.Entry, PlaceOf(at, reading, need.At), entry);
     }
 

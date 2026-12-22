@@ -45,7 +45,7 @@ class Wrestler
     public required string Name;
     public required float HomeX;
     public required Color Color;
-    public required int BodyRgb;
+    public required Color BodyColor;
 
     // The character. The wrestler pushes in pulses, and Counter is how likely he answers a deep lean of the opponent.
     public required float Push;

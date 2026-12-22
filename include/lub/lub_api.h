@@ -825,14 +825,14 @@ typedef struct LubInspectInstance {
 
 typedef struct LubProfileLine {
   LubStr site;
-  float ms;
+  float seconds;
   int32_t bytes;
   int32_t allocs;
 } LubProfileLine;
 
 typedef struct LubGcPause {
-  float ms;
-  int32_t live_kb;
+  float seconds;
+  int32_t live_bytes;
 } LubGcPause;
 
 typedef struct LubKeptObject {
@@ -845,7 +845,7 @@ typedef struct LubKeptObject {
 typedef struct LubGpuPass {
   LubStr site;
   LubStr target;
-  float ms;
+  bool has_seconds; float seconds;
   int32_t draws;
 } LubGpuPass;
 

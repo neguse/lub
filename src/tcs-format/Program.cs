@@ -12,6 +12,6 @@ public static partial class Formatter
     public static string Format(string text, int width)
     {
         var result = CSharpFormatter.Format(text, new CodeFormatterOptions { Width = width });
-        return result.CompilationErrors.Any() ? text : result.Code;
+        return result.ErrorDiagnostics.Any() ? text : result.Code;
     }
 }

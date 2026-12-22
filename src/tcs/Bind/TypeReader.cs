@@ -27,7 +27,7 @@ class TypeReader
 
     TypeId Wrong(Place at, string text)
     {
-        Contents.For.Errors.Add(new Error(at, text));
+        Contents.For.Wrong(at, text);
         return TypeTable.Unknown;
     }
 
@@ -75,7 +75,7 @@ class TypeReader
         var inside = type == table.Library.List && AllowsTuple(use) ? use : TypeUse.Argument;
         var made = table.MakeDeclared(type, named.Arguments.Select(argument => Read(argument, inside)));
         // One with a T in it is asked for when the T has a type.
-        if (wanted > 0 && made != TypeTable.Unknown && !table.IsOpen(made)) Contents.For.Mentions.Add(new Mention(made, at));
+        if (wanted > 0 && made != TypeTable.Unknown && !table.IsOpen(made)) Contents.For.Mentions = Few.With(Contents.For.Mentions, new Mention(made, at));
         return made;
     }
 

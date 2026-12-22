@@ -1644,7 +1644,7 @@ internal struct LubInspectInstance {
 
 internal struct LubProfileLine {
     public LubNative.LubStr site;
-    public float ms;
+    public float seconds;
     public int bytes;
     public int allocs;
 }
@@ -1659,7 +1659,7 @@ internal struct LubKeptObject {
 internal struct LubGpuPass {
     public LubNative.LubStr site;
     public LubNative.LubStr target;
-    public float ms;
+    public bool has_seconds; public float seconds;
     public int draws;
 }
 
@@ -2798,11 +2798,11 @@ internal static InspectNode Out_InspectNode(LubNative.LubInspectNode from) => ne
 
 internal static InspectInstance Out_InspectInstance(LubNative.LubInspectInstance from) => new(LubCall.String(from.type), LubCall.String(from.path), LubCall.String(from.id));
 
-internal static ProfileLine Out_ProfileLine(LubNative.LubProfileLine from) => new(LubCall.String(from.site), from.ms, from.bytes, from.allocs);
+internal static ProfileLine Out_ProfileLine(LubNative.LubProfileLine from) => new(LubCall.String(from.site), from.seconds, from.bytes, from.allocs);
 
 internal static KeptObject Out_KeptObject(LubNative.LubKeptObject from) => new(LubCall.String(from.site), LubCall.String(from.holder), from.count, from.bytes);
 
-internal static GpuPass Out_GpuPass(LubNative.LubGpuPass from) => new(LubCall.String(from.site), LubCall.String(from.target), from.ms, from.draws);
+internal static GpuPass Out_GpuPass(LubNative.LubGpuPass from) => new(LubCall.String(from.site), LubCall.String(from.target), from.has_seconds ? from.seconds : null, from.draws);
 
 internal static void In_WorldOptions2d(LubCall call, WorldOptions2d from, out LubNative.LubWorldOptions2d to) {
     to = default;

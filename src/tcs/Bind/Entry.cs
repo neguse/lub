@@ -20,7 +20,7 @@ class Entry
     public Written? Written = null; // what its piece was then
     // What it uses, each once, in the order in which it comes to it, and where.
     public List<Need> Needs = [];
-    public List<Fault> Faults = [];
+    public List<Fault>? Faults = null;
     public List<MadeFunction> Functions = [];
     public TypeInfo? Type = null;
     public DraftStatic? Draft = null; // of a static, before all that it reads is known

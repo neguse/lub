@@ -60,8 +60,9 @@ if (ray.IntersectPlane(Vec3.Zero, Vec3.Up) is { } distance) Console.WriteLine($"
 
 ## 回転と行列
 
-- 角度はラジアンで、`MathUtil.Radians(90)` で度から直せる。`Fov` だけは度で書く。
+- 角度はどれもラジアンで、`MathUtil.Radians(90)` で度から直せる。
 - `Mat4.RotateZ(angle)` は +X を +Y の向きへ、`RotateX` は +Y を +Z の向きへ、`RotateY` は +Z を +X の向きへ回す。
+- `SpriteBatch.Sprite` と `MeshText.Char` の角度も +X を +Y の向きへ回す。2D の画面は +Y が下なので、右回りになる。+Y が上のワールドの角度は、符号を変えて渡す。
 - 行列は、先に効かせるものほど右に書く。`vp * Mat4.Translate(at) * Mat4.RotateY(angle)` は、回してから動かし、画面に映す。`Quat` の `a * b` も、`b` で回してから `a` で回す。
 - 位置に掛けるときは `m.MulPoint(v)`、向きに掛けるときは `m.MulDir(v)` を使う。
 - `Vec2`、`Vec3`、`Color`、`Mat4` などは `record struct` である。部品を変えるには `at = at with { X = 3 };` と書く。

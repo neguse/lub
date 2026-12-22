@@ -7,7 +7,8 @@ class TestWindowSize : IGame
 {
     public void Init()
     {
-        App.Config(new ConfigOptions {
+        App.Config(new ConfigOptions
+        {
             Width = 360,
             Height = 640,
         });

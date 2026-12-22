@@ -21,10 +21,10 @@ class Scene
     Mesh3d glove = new Mesh3d { Key = "bb24_glove" };
     bool made = false;
 
-    public static int ColorOf(Team team) => team switch
+    public static Color ColorOf(Team team) => team switch
     {
-        Team.Red => 0xD94038,
-        Team.Blue => 0x4073E0,
+        Team.Red => Color.Hex(0xD94038),
+        Team.Blue => Color.Hex(0x4073E0),
     };
 
     // The meshes are made once, and again when the code of a running game has changed.
@@ -36,12 +36,12 @@ class Scene
         List<float> sphere = [];
         Shapes.Sphere(sphere, 0, 0, 0, Ball.Radius, new Color(0.96f, 0.96f, 0.94f), 8, 12);
         ball.Rebuild(Shapes3d.FromInterleaved(sphere));
-        var grip = Sdf.Capsule(new Vec3(0, 0, 0.08f), new Vec3(0, 0, 0.45f), 0.035f).Paint(0x283648);
-        var barrel = Sdf.Capsule(new Vec3(0, 0, 0.40f), new Vec3(0, 0, 0.94f), 0.075f).Paint(0xDDA75F, 0, 0.4f);
+        var grip = Sdf.Capsule(new Vec3(0, 0, 0.08f), new Vec3(0, 0, 0.45f), 0.035f).Paint(Color.Hex(0x283648));
+        var barrel = Sdf.Capsule(new Vec3(0, 0, 0.40f), new Vec3(0, 0, 0.94f), 0.075f).Paint(Color.Hex(0xDDA75F), 0, 0.4f);
         bat.Rebuild(Sdf.ToMesh(grip.Smin(barrel, 0.06f), 40));
         var palm = Sdf.Sphere(0.17f).Subtract(Sdf.Sphere(0.14f).Move(0, 0, 0.11f));
         var thumb = Sdf.Capsule(new Vec3(-0.12f, -0.08f, 0), new Vec3(-0.15f, 0.10f, 0.04f), 0.06f);
-        glove.Rebuild(Sdf.ToMesh(palm.Smin(thumb, 0.04f).Paint(0xAD683B, 0, 0.75f), 32));
+        glove.Rebuild(Sdf.ToMesh(palm.Smin(thumb, 0.04f).Paint(Color.Hex(0xAD683B), 0, 0.75f), 32));
         made = true;
     }
 

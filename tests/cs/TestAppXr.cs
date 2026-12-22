@@ -50,7 +50,7 @@ class TestAppXr : IGame
         var rt = Gfx.UseTextureEmpty("child", 8, 8, GfxPixelFormat.Rgba8, opts);
         var left = Gfx.UseTextureEmpty("left", 8, 8, GfxPixelFormat.Rgba8, opts);
         var right = Gfx.UseTextureEmpty("right", 4, 4, GfxPixelFormat.Rgba8, opts);
-        var child = App.Use("child", ".lub/all.tcsb", "TestAppXrChild");
+        var child = App.Use("child", "all.tcsb", "TestAppXrChild");
         var input = new StepInput { };
         if (frame >= 4)
         {

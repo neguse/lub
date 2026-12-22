@@ -75,7 +75,7 @@ class Eye
     {
         Eye = new Vec3(0, 0, 0),
         Target = new Vec3(0, 0, 1),
-        Fov = degrees,
+        Fov = MathUtil.Radians(degrees),
         Near = Near,
         Far = Far,
         Aspect = (float)DisplayW / DisplayH,
