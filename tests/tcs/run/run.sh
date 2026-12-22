@@ -3,7 +3,7 @@
 #
 # It runs in every way that VARIANTS names, and a warning of the C compiler counts as a failure:
 #   gcc clang                -O2
-#   gcc-check clang-check    -O1 with the address and the undefined behavior sanitizer
+#   gcc-check clang-check    -O1 with the address and the undefined behavior sanitizer; the memory ends at one place after the other as well
 #   emcc                     -O2, and node runs it
 #   vm vm-check              the tcs VM, built like gcc and like gcc-check
 # LUB_TCS is the tcs to use (scripts/build-tcs-dotnet.sh).
@@ -89,6 +89,8 @@ for name in "${names[@]}"; do
       fail "$name ($variant): ends with $got instead of $end" && head -20 "$program.stops"
     elif ! diff "$out/$name.expected" "$program.out" >"$out/$name.log" || ! diff "$out/$name.expected-stops" "$program.stops" >"$out/$name.log"; then
       fail "$name ($variant): says something else" && head -10 "$out/$name.log"
+    elif [[ $variant == *-check ]] && ! timeout 300 "${run[@]}" short >"$program.out" 2>"$program.stops"; then
+      fail "$name ($variant): is broken when the memory ends" && head -20 "$program.stops"
     else
       echo "ok $name ($variant)"
     fi

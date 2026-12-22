@@ -41,7 +41,14 @@ static bool is_broken(const unsigned char *s, size_t size, uint32_t code) {
 
 bool tcs_utf8_is_valid(const unsigned char *s, size_t length) {
   uint32_t code;
-  for (size_t at = 0, size; at < length; at += size) {
+  size_t at = 0;
+  /* Most texts are ASCII from end to end. */
+  for (uint64_t eight; length - at >= 8; at += 8) {
+    memcpy(&eight, s + at, 8);
+    if (eight & UINT64_C(0x8080808080808080))
+      break;
+  }
+  for (size_t size; at < length; at += size) {
     size = tcs_utf8_decode(s + at, length - at, &code);
     if (is_broken(s + at, size, code))
       return false;

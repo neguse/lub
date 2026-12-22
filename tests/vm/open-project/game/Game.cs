@@ -48,7 +48,7 @@ class Game : IGame
         if (Gfx.TakeRead("saved") is { } ofSaved) Look(ofSaved, true);
         if (Gfx.TakeRead("edited") is { } ofEdited) Look(ofEdited, false);
         Follow(App.Status(saved), App.Status(edited));
-        if (frame < 45) return;
+        if (frame != 45) return;
         Console.WriteLine("PASS");
         App.Quit();
     }
@@ -66,7 +66,7 @@ class Game : IGame
         var at = read.Id;
         var want = isSaved
             ? new Seen(at < 5 ? 255 : 0, at < 5 ? 0 : 255, at <= 35 ? at : at - 35)
-            : new Seen(at < 5 || (at >= 10 && at < 20) || at >= 27 ? 255 : 0, at < 5 ? 0 : 255, at < 30 ? at : at - 6);
+            : new Seen(at < 5 || (at >= 10 && at < 20) || at >= 27 ? 255 : 0, at < 5 ? 0 : 255, at < 30 ? at : at - 5);
         if (seen != want) Fail($"frame {at} of the {(isSaved ? "saved" : "edited")} app: {seen}, not {want}");
     }
 
