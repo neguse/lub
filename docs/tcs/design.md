@@ -164,6 +164,6 @@ C の関数は、ライブラリのファイルに `partial` のメソッドと�
 | `tests/tcs/library` | 標準ライブラリの試験。C で書いた関数を .NET と C の両方で呼び、結果が 1 ビットも違わないことを確かめる。言語仕様の 19 章の名前が宣言と同じことも調べる。`scripts/tcs-lib-test.sh` が動かす |
 | `tests/tcs/self` | tcs 自身の source。.NET の tcs、C にした tcs、tcs VM の上の tcs の 3 つが、同じ C と同じ module を書くことを確かめる。`tests/tcs/self/self.sh` が動かす |
 | `scripts/tcs-spec.sh` | 言語仕様の対応の文書に抜けがなく、例と合っていることを調べる |
-| `scripts/tcs-test.sh` | `accept` と `refuse` を試し、リポジトリにある TinyC# の全部について、tcs の読んだ木を C# のコンパイラの木と比べる。名前の一部を渡すと、それを含むものだけを試す |
+| `scripts/tcs-test.sh` | `accept` と `refuse` を試し、リポジトリにある TinyC# の全部について、tcs の読んだ木を C# のコンパイラの木と比べる。でたらめに作った Module と計画を `Packer` に書かせ、型だけを頼りに読み戻して、同じものになることも確かめる。名前の一部を渡すと、それを含むものだけを試す |
 
 名前が `.ref.cs` で終わるファイルは、ライブラリのファイルとして読む。
