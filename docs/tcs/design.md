@@ -16,9 +16,7 @@ flowchart LR
     ast -->|Bind| il[IL]
     il -->|Emit| module[Module]
     module -->|WriteC| c[C のソース]
-    module -->|Plan| plan[reload の計画]
     module -->|Pack| vm[VM]
-    plan -->|Pack| vm
     text -->|Parse| error[error]
     ast -->|Bind| error
     vm --> runtime[runtime]
@@ -31,11 +29,10 @@ flowchart LR
 | Parse | 1 ファイルのソース | AST、error | 文法どおりに読む。名前の意味は知らない |
 | Bind | 全部のファイルの AST | IL か、error | 意味を決める。名前、型、全部書いた `switch`、どの道も `return` で終わること |
 | Emit | 関数 1 つの IL | 関数 1 つの命令列 | 式を、レジスタに対する命令の並びにする |
-| Plan | VM が持つ Module と、新しい Module | reload の計画 | 状態のどれを残し、どれを初期値に戻すかを決める |
-| Pack | 新しい Module、その中で VM が持っていないものの番号、計画 | byte の並び | VM が読む形にする |
+| Pack | 新しい Module、その中で VM が持っていないものの番号 | byte の並び | VM が読む形にする |
 | WriteC | Module | C のソース | 命令ごとに C を書く |
 
-- layer の間を渡るのは、AST (`src/tcs/Contract/Syntax.cs`)、IL (`Il.cs`)、Module (`Code.cs`)、計画 (`Plan.cs`) だけである。型のデータ (`Shapes.cs`) は IL と Module が共有する。入口の一覧は `Layers.cs` にある。
+- layer の間を渡るのは、AST (`src/tcs/Contract/Syntax.cs`)、IL (`Il.cs`)、Module (`Code.cs`) だけである。型のデータ (`Shapes.cs`) は IL と Module が共有する。入口の一覧は `Layers.cs` にある。
 - error にできるのは Parse と Bind だけである。Bind を通ったプログラムは、その先のどこでも止まらない。IL がいつも守っていることは `Sound.cs` に code で書いてあり、テストは Bind のたびに調べる。
 - 型引数は Bind が消す。IL に `T` はなく、使った型ごとに別の関数がある。
 - VM も C も、同じ Module から作る。2 つが違ってよいのは、1 つの命令をどう実行するかだけである。
@@ -64,7 +61,7 @@ VM も同じである。本体だけを直したときは、その関数の code
 | 場所 | 中身 |
 | --- | --- |
 | `src/tcs/Contract` | layer の間を渡るデータの型 |
-| `src/tcs/Parse`、`Bind`、`Emit`、`Pack`、`WriteC`、`Reload` | それぞれの layer。名前空間は folder と同じ |
+| `src/tcs/Parse`、`Bind`、`Emit`、`Pack`、`WriteC` | それぞれの layer。名前空間は folder と同じ |
 | `src/tcs/Live` | 直しているプログラムと、それを動かす VM のための `Session` |
 | `src/tcs/Cli` | 命令 (`tcs check`、`tcs c`、`tcs vm`) と、lub の中での受け答え |
 | `src/tcs-system` | 標準ライブラリ。TinyC# で書いたものと、C で書いた関数の宣言 (`*.ref.cs`) |
@@ -119,7 +116,6 @@ C の関数は、ライブラリのファイルに `partial` のメソッドと�
 1. `tcsb` の 4 文字と、形の版の番号。
 2. `Files` `Types` `Statics` `Functions` `Homes` `Externals` を、この順に。それぞれ、Module の並びの長さ、書いてあるものの個数、そして番号とその中身の並び。
 3. `StaticOrder`、`Games`、`Main`。いつも全部。
-4. reload の計画。状態を変えなくてよければ 0。
 
 中身の書き方は型だけから分かるので、項目ごとの表はない。
 
@@ -139,12 +135,14 @@ C の関数は、ライブラリのファイルに `partial` のメソッドと�
 ## 8. reload
 
 1. `Session` は、保存したファイルだけを受け取り、変わった関数だけを作り直して、VM に渡す byte にする。error なら、動いているゲームはそのまま続く。
-2. 型の形か `static` の初期値が変わったときだけ、`Planner` が、VM の持つ Module と新しい Module を見て計画を作る。状態は見ない。計画は、変わる型と、初期値に戻す `static` だけを言う。
-3. VM は、フレームの間に入れ替える。計画がなければ、関数の code を入れ替えて終わりである。
-4. 計画があれば、変わる型の値を持ちうるものだけをたどり、計画どおりに新しい型の形に写す。もとの状態には、写し終わるまで触らない。
-5. 名前やケースが消えて行き先のなくなった値は、計画が言う値か初期値になる。どこの何がどう変わったかを log に出す。
+2. VM は、フレームの間に入れ替える。型の形も `static` の初期値も変わっていなければ、関数の code を入れ替えて終わりである。
+3. 変わっていれば、VM は古い型と新しい型を名前で比べ、変わる型ごとの移し方と、初期値に戻す `static` を先に決める。このとき状態は見ない。compiler は何も決めない。両方のプログラムの型を持っているのは VM だけだからである。
+4. 変わる型の値を持ちうるものだけをたどり、決めたとおりに新しい型の形に写す。もとの状態には、写し終わるまで触らない。
+5. 名前やケースが消えて行き先のなくなった値は、初期値か、新しい `enum` の最初の名前になる。どこの何がどう変わったかを log に出す。
 6. hash の順に鍵を並べているもの (`Dictionary` と `HashSet`) は、鍵の hash が変わりうるときだけ、写した後に並べ直す。
 7. 続けようのないものに当たれば、写したものを捨てる。もとの状態はそのまま残り、理由を出して再起動する。
+
+保存した状態を読み込むときも同じ道を通る。保存したときのプログラムから、いまのプログラムへ移すだけである。だから、直す前に保存した状態も、同じゲームのほかの版が保存した状態も読み込める。
 
 決まりは [言語仕様の 16 章](language.md#16-hot-reload-で残るもの) にある。
 

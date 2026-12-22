@@ -1,13 +1,12 @@
 using Code;
 using Common;
-using Reload;
 using Shapes;
 
 namespace Pack;
 
 // A Patch as bytes. First the lists of the Module, in its order: how long the list is, how many entries of it the Patch names, and each of them
-// behind its number. The Homes are as many as the functions. Then the order of the statics, the games, the Main and the Plan. Inside of an entry
-// everything stands in the order in which the contract declares it, and the number before a case is its place in the declaration of its union.
+// behind its number. The Homes are as many as the functions. Then the order of the statics, the games and the Main. Inside of an entry everything
+// stands in the order in which the contract declares it, and the number before a case is its place in the declaration of its union.
 static class Packer
 {
     // Goes up when the bytes of the same Patch become other ones.
@@ -44,8 +43,6 @@ static class Packer
             to.WriteInt(game.Frame);
         }
         to.WriteOptionalInt(module.Main);
-        to.WriteBool(patch.Plan != null);
-        if (patch.Plan is { } plan) WritePlan(to, plan);
         return to.Bytes;
     }
 
@@ -369,110 +366,6 @@ static class Packer
                 to.WriteInt(44);
                 to.WriteInt(x.Text);
                 break;
-        }
-    }
-
-    // ---- The plan of a reload
-
-    static void WritePlan(ByteWriter to, Plan plan)
-    {
-        to.WriteInts(plan.Again);
-        to.WriteInt(plan.Types.Count);
-        foreach (var one in plan.Types)
-        {
-            WriteType(to, one.Type);
-            WriteChange(to, one.Change);
-        }
-        to.WriteInt(plan.Rehashes.Count);
-        foreach (var one in plan.Rehashes)
-        {
-            WriteType(to, one.Class);
-            to.WriteInt(one.Function);
-        }
-        to.WriteInt(plan.Notes.Count);
-        foreach (var note in plan.Notes) to.WriteString(note);
-    }
-
-    // A case that holds only the reason.
-    static void WriteWhy(ByteWriter to, int number, string why)
-    {
-        to.WriteInt(number);
-        to.WriteString(why);
-    }
-
-    static void WriteChange(ByteWriter to, Change change)
-    {
-        switch (change)
-        {
-            case Lost x: WriteWhy(to, 0, x.Why); break;
-            case Gone x: WriteWhy(to, 1, x.Why); break;
-            case EnumPlan x:
-                to.WriteInt(2);
-                to.WriteInt(x.Names.Count);
-                foreach (var name in x.Names) WriteNamePlan(to, name);
-                break;
-            case ValuePlan x:
-                to.WriteInt(3);
-                to.WriteInt(x.Parts.Count);
-                foreach (var part in x.Parts) WritePartPlan(to, part);
-                break;
-            case UnionPlan x:
-                to.WriteInt(4);
-                to.WriteInt(x.Cases.Count);
-                foreach (var one in x.Cases) WriteCasePlan(to, one);
-                break;
-            case ClassPlan x:
-                to.WriteInt(5);
-                to.WriteInts(x.AsMade);
-                break;
-            case InterfacePlan x:
-                to.WriteInt(6);
-                to.WriteInt(x.Refusals.Count);
-                foreach (var refusal in x.Refusals) WriteWhy(to, refusal.Class.Number, refusal.Why);
-                break;
-        }
-    }
-
-    static void WriteNamePlan(ByteWriter to, NamePlan plan)
-    {
-        switch (plan)
-        {
-            case To x:
-                to.WriteInt(0);
-                to.WriteInt(x.Number);
-                break;
-            case Instead x:
-                to.WriteInt(1);
-                WriteWhy(to, x.Number, x.Why);
-                break;
-        }
-    }
-
-    static void WriteCasePlan(ByteWriter to, CasePlan plan)
-    {
-        switch (plan)
-        {
-            case To x:
-                to.WriteInt(0);
-                to.WriteInt(x.Number);
-                break;
-            case Gone x: WriteWhy(to, 1, x.Why); break;
-        }
-    }
-
-    static void WritePartPlan(ByteWriter to, PartPlan plan)
-    {
-        switch (plan)
-        {
-            case From x:
-                to.WriteInt(0);
-                to.WriteInt(x.Old);
-                break;
-            case Fill x:
-                to.WriteInt(1);
-                to.WriteInt(x.Function);
-                break;
-            case Lost x: WriteWhy(to, 2, x.Why); break;
         }
     }
 

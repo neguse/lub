@@ -4,21 +4,19 @@
 
 type Member = {
   name: string;
+  // ctor: a value of an enum, or a case of a union
   kind: "method" | "var" | "field" | "ctor";
   signature: string;
   doc: string;
 };
 type ApiType = {
-  kind: "class" | "struct" | "typedef" | "abstract" | "enum";
+  kind: "class" | "struct" | "interface" | "union" | "enum";
   path: string;
   name: string;
   module: string;
   file: string;
   doc: string;
   members: Member[];
-  alias?: string;
-  underlying?: string;
-  isEnum?: boolean;
 };
 type ApiModule = {
   module: string;
@@ -52,11 +50,6 @@ function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-function kindLabel(t: ApiType): string {
-  if (t.isEnum) return "enum abstract";
-  return t.kind;
-}
-
 function renderType(t: ApiType, isMain: boolean): string {
   const h = isMain ? "h1" : "h2";
   const parts: string[] = [];
@@ -65,42 +58,27 @@ function renderType(t: ApiType, isMain: boolean): string {
   );
   parts.push(
     `<${h} class="type-header"><span>${esc(t.name)}</span>` +
-      `<span class="kind">${kindLabel(t)}</span>` +
+      `<span class="kind">${t.kind}</span>` +
       (isMain && t.file
         ? `<a class="src" href="${GITHUB_BLOB}${esc(t.file)}" target="_blank" rel="noopener">source</a>`
         : "") +
       `</${h}>`,
   );
-  if (t.alias)
-    parts.push(
-      `<pre class="sig"><code>= ${linkifySig(esc(t.alias), t.path)}</code></pre>`,
-    );
-  if (t.underlying && !t.isEnum && t.underlying !== "Dynamic")
-    parts.push(
-      `<p><span class="badge">underlying: ${esc(t.underlying)}</span></p>`,
-    );
   if (t.doc) parts.push(`<div class="tdoc">${t.doc}</div>`);
-  if (t.isEnum && t.members.length) {
-    // enum abstract: the list of values goes into a single block
-    const vals = t.members.map((m) => esc(m.name)).join(", ");
-    parts.push(`<pre class="sig"><code>${vals}</code></pre>`);
-    for (const m of t.members) {
-      if (!m.doc) continue;
-      parts.push(
-        `<div class="member" id="${esc(t.path + "." + m.name)}">` +
-          `<pre class="sig"><code>${esc(m.name)}</code></pre>` +
-          `<div class="mdoc">${m.doc}</div></div>`,
-      );
-    }
-  } else {
-    for (const m of t.members) {
-      parts.push(
-        `<div class="member" id="${esc(t.path + "." + m.name)}">` +
-          `<pre class="sig"><code>${linkifySig(esc(m.signature), t.path)}</code></pre>` +
-          (m.doc ? `<div class="mdoc">${m.doc}</div>` : "") +
-          `</div>`,
-      );
-    }
+  // The values of an enum and the cases of a union go into a single block, and only those with a text of their own get a place below it
+  const cases = t.members.filter((m) => m.kind === "ctor");
+  if (cases.length) {
+    const names = cases.map((m) => linkifySig(esc(m.name), t.path)).join(", ");
+    parts.push(`<pre class="sig"><code>${names}</code></pre>`);
+  }
+  for (const m of t.members) {
+    if (m.kind === "ctor" && !m.doc) continue;
+    parts.push(
+      `<div class="member" id="${esc(t.path + "." + m.name)}">` +
+        `<pre class="sig"><code>${linkifySig(esc(m.signature), t.path)}</code></pre>` +
+        (m.doc ? `<div class="mdoc">${m.doc}</div>` : "") +
+        `</div>`,
+    );
   }
   parts.push("</section>");
   return parts.join("\n");

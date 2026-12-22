@@ -6,7 +6,7 @@ class Dog : INamed { public string Name() => "dog"; public int Legs = 4; }
 class Cat : INamed { public string Name() => "cat"; }
 union Pet(Dog, Cat, int);
 union Outer(Pet, string);
-record struct Cell(int X, float Y = 2.5f, int? Z = null, string Name = "cell");
+record struct Cell(int X, float Y = 2.5f, int? Z = null, string Name = "cell", Side Side = Side.Right);
 enum Side { Left, Right }
 
 static class Program
@@ -22,6 +22,7 @@ static class Program
     static string Show(double d) => $"{d}";
     static T Same<T>(T one, T other, bool isFirst) => isFirst ? one : other;
     static int Count(List<int> all) => all.Count;
+    static string Left(int n, Side side = Side.Right, int? most = null, string text = "x") => $"{n} {side} {most ?? -1} {text}";
     static float Half(bool isFloat, int n) => isFloat ? 0.5f : n;
 
     static void Sides()
@@ -91,7 +92,7 @@ static class Program
         Console.WriteLine($"{none is Dog} {some is Dog} {some is Dog d && d.Legs == 4} {some is not int} {none is not int} {none == null}");
         Cell cell = new Cell(1);
         Cell? maybe = cell with { Z = 4 };
-        Console.WriteLine($"{cell.Name} {cell.Y} {cell.Z ?? -1} {(maybe is { } m ? m.Z ?? 0 : -2)} {maybe == cell} {maybe != null}");
+        Console.WriteLine($"{cell.Name} {cell.Side} {cell.Y} {cell.Z ?? -1} {(maybe is { } m ? m.Z ?? 0 : -2)} {maybe == cell} {maybe != null}");
         Console.WriteLine($"{Same(1, 2L, true)} {Same(there, new Dog { }, false).Name()} {Same<int?>(1, null, false) ?? -1} {Same(None(), 5, false) ?? -1}");
     }
 
@@ -117,6 +118,7 @@ static class Program
         Arms();
         Missing();
         Unions();
+        Console.WriteLine($"{Left(1)}, {Left(2, text: "y")}, {Left(3, most: 4)}, {Left(5, Side.Left)}");
         Console.WriteLine($"{(Side.Left < Side.Right ? "less" : "more")} {Side.Left == Side.Right} {calls}");
     }
 }

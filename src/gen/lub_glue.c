@@ -106,7 +106,7 @@ typedef struct { G_ShapeView2d a; G_ShapeView2d b; LubVec2 normal; int32_t point
 typedef struct { int32_t has; LubBodyRef2d value; } G_Maybe_BodyRef2d;
 typedef struct { int32_t has; LubShapeRef2d value; } G_Maybe_ShapeRef2d;
 typedef struct { int32_t has; LubJointRef2d value; } G_Maybe_JointRef2d;
-typedef struct { TcsString * joint; LubPhys2dJointType type; TcsString * a; TcsString * b; bool valid; } G_JointView2d;
+typedef struct { TcsString * joint; LubPhys2dJointType type; TcsString * a; TcsString * b; } G_JointView2d;
 typedef struct { int32_t has; float value; } G_Maybe_float;
 typedef struct { G_JointView2d view; LubVec2 force; float torque; float linear_separation; float angular_separation; G_Maybe_float angle; G_Maybe_float translation; G_Maybe_float speed; G_Maybe_float length; G_Maybe_float motor_force; G_Maybe_float motor_torque; } G_JointInfo2d;
 typedef struct { G_ShapeView2d view; LubPhys2dShapeKind kind; float density; float friction; float restitution; LubCollisionFilter filter; bool sensor; bool contact_events; bool hit_events; bool sensor_events; bool pre_solve; LubBounds2d bounds; } G_ShapeInfo2d;
@@ -114,10 +114,10 @@ typedef struct { G_ShapeView2d shape; LubVec2 point; LubVec2 normal; float fract
 typedef struct { int32_t has; G_RayHit2d value; } G_Maybe_RayHit2d;
 typedef struct { G_ShapeView2d a; G_ShapeView2d b; LubVec2 point; LubVec2 normal; float approach_speed; } G_ContactEvent2d;
 typedef struct { G_ShapeView2d sensor; G_ShapeView2d visitor; } G_SensorEvent2d;
-typedef struct { TcsString * body; bool valid; LubVec2 position; float angle; bool fell_asleep; } G_BodyEvent2d;
-typedef struct { G_ShapeView2d shape; bool hit; LubVec2 point; LubVec2 normal; float offset; } G_MoverPlane2d;
+typedef struct { TcsString * body; LubVec2 position; float angle; bool fell_asleep; } G_BodyEvent2d;
+typedef struct { G_ShapeView2d shape; LubVec2 point; LubVec2 normal; float depth; } G_MoverPlane2d;
 typedef struct { int32_t has; LubBounds2d value; } G_Maybe_Bounds2d;
-typedef struct { bool shapes; bool joints; bool joint_extras; bool bounds; bool mass; bool contacts; bool graph_colors; bool contact_normals; bool contact_forces; bool contact_features; bool friction_forces; bool islands; G_Maybe_Bounds2d area; } G_DebugOptions2d;
+typedef struct { bool shapes; bool joints; bool joint_extras; bool bounds; bool mass; bool contacts; bool graph_colors; bool contact_normals; bool contact_forces; bool friction_forces; bool islands; G_Maybe_Bounds2d area; } G_DebugOptions2d;
 typedef struct { TcsList * segments; TcsList * circles; TcsList * capsules; TcsList * polygons; TcsList * points; } G_DebugShapes2d;
 typedef struct { TcsList * points; bool solid; LubColor color; } G_DebugPolygon2d;
 typedef struct { int32_t version; LubVec3 gravity; float fixed_dt; int32_t substeps; int32_t max_steps; bool sleep; bool continuous; float hit_event_threshold; } G_WorldOptions3d;
@@ -150,7 +150,7 @@ typedef struct { G_ShapeView3d a; G_ShapeView3d b; LubVec3 normal; int32_t point
 typedef struct { int32_t has; LubBodyRef3d value; } G_Maybe_BodyRef3d;
 typedef struct { int32_t has; LubShapeRef3d value; } G_Maybe_ShapeRef3d;
 typedef struct { int32_t has; LubJointRef3d value; } G_Maybe_JointRef3d;
-typedef struct { TcsString * joint; LubPhys3dJointType type; TcsString * a; TcsString * b; bool valid; } G_JointView3d;
+typedef struct { TcsString * joint; LubPhys3dJointType type; TcsString * a; TcsString * b; } G_JointView3d;
 typedef struct { int32_t has; LubVec3 value; } G_Maybe_Vec3;
 typedef struct { G_JointView3d view; LubVec3 force; LubVec3 torque; float linear_separation; float angular_separation; G_Maybe_float angle; G_Maybe_float translation; G_Maybe_float speed; G_Maybe_float length; G_Maybe_float motor_force; G_Maybe_float motor_torque; G_Maybe_Vec3 motor_torque_vector; } G_JointInfo3d;
 typedef struct { G_ShapeView3d view; LubPhys3dShapeKind kind; float density; float friction; float restitution; LubCollisionFilter filter; bool sensor; bool contact_events; bool hit_events; bool sensor_events; bool pre_solve; LubBounds3d bounds; } G_ShapeInfo3d;
@@ -158,8 +158,8 @@ typedef struct { G_ShapeView3d shape; LubVec3 point; LubVec3 normal; float fract
 typedef struct { int32_t has; G_RayHit3d value; } G_Maybe_RayHit3d;
 typedef struct { G_ShapeView3d a; G_ShapeView3d b; LubVec3 point; LubVec3 normal; float approach_speed; } G_ContactEvent3d;
 typedef struct { G_ShapeView3d sensor; G_ShapeView3d visitor; } G_SensorEvent3d;
-typedef struct { TcsString * body; bool valid; LubVec3 position; LubQuat rotation; bool fell_asleep; } G_BodyEvent3d;
-typedef struct { G_ShapeView3d shape; LubVec3 point; LubVec3 normal; float offset; } G_MoverPlane3d;
+typedef struct { TcsString * body; LubVec3 position; LubQuat rotation; bool fell_asleep; } G_BodyEvent3d;
+typedef struct { G_ShapeView3d shape; LubVec3 point; LubVec3 normal; float depth; } G_MoverPlane3d;
 
 static void in_ConfigOptions(LubContext *ctx, const G_ConfigOptions *from, LubConfigOptions *to) {
   (void)ctx;
@@ -1110,7 +1110,6 @@ static void out_JointView2d(TcsHeap *heap, const LubJointView2d *from, G_JointVi
   to->type = from->type;
   to->a = string(heap, from->a);
   to->b = string(heap, from->b);
-  to->valid = from->valid;
 }
 
 static void out_JointInfo2d(TcsHeap *heap, const LubJointInfo2d *from, G_JointInfo2d *to) {
@@ -1194,7 +1193,6 @@ static void out_BodyEvent2d(TcsHeap *heap, const LubBodyEvent2d *from, G_BodyEve
   (void)heap;
   memset(to, 0, sizeof(*to));
   to->body = string(heap, from->body);
-  to->valid = from->valid;
   to->position = from->position;
   to->angle = from->angle;
   to->fell_asleep = from->fell_asleep;
@@ -1204,10 +1202,9 @@ static void out_MoverPlane2d(TcsHeap *heap, const LubMoverPlane2d *from, G_Mover
   (void)heap;
   memset(to, 0, sizeof(*to));
   out_ShapeView2d(heap, &from->shape, &to->shape);
-  to->hit = from->hit;
   to->point = from->point;
   to->normal = from->normal;
-  to->offset = from->offset;
+  to->depth = from->depth;
 }
 
 static void in_DebugOptions2d(LubContext *ctx, const G_DebugOptions2d *from, LubDebugOptions2d *to) {
@@ -1222,7 +1219,6 @@ static void in_DebugOptions2d(LubContext *ctx, const G_DebugOptions2d *from, Lub
   to->graph_colors = from->graph_colors;
   to->contact_normals = from->contact_normals;
   to->contact_forces = from->contact_forces;
-  to->contact_features = from->contact_features;
   to->friction_forces = from->friction_forces;
   to->islands = from->islands;
   if (from->area.has) {
@@ -1750,7 +1746,6 @@ static void out_JointView3d(TcsHeap *heap, const LubJointView3d *from, G_JointVi
   to->type = from->type;
   to->a = string(heap, from->a);
   to->b = string(heap, from->b);
-  to->valid = from->valid;
 }
 
 static void out_JointInfo3d(TcsHeap *heap, const LubJointInfo3d *from, G_JointInfo3d *to) {
@@ -1841,7 +1836,6 @@ static void out_BodyEvent3d(TcsHeap *heap, const LubBodyEvent3d *from, G_BodyEve
   (void)heap;
   memset(to, 0, sizeof(*to));
   to->body = string(heap, from->body);
-  to->valid = from->valid;
   to->position = from->position;
   to->rotation = from->rotation;
   to->fell_asleep = from->fell_asleep;
@@ -1853,7 +1847,7 @@ static void out_MoverPlane3d(TcsHeap *heap, const LubMoverPlane3d *from, G_Mover
   out_ShapeView3d(heap, &from->shape, &to->shape);
   to->point = from->point;
   to->normal = from->normal;
-  to->offset = from->offset;
+  to->depth = from->depth;
 }
 
 
@@ -2084,39 +2078,6 @@ void Lub_App_Drop(TcsHeap *heap, void *into, void *const *arguments, const TcsSi
   int32_t const *p_slot = arguments[0];
   assert(types->parameters[0]->size == sizeof(*p_slot));
   done(heap, ctx, lub_app_drop(ctx, *p_slot));
-}
-
-void Lub_Bytes_At(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
-  (void)into;
-  (void)arguments;
-  (void)types;
-  LubContext *ctx = tcs_host(heap);
-  LubBytes const *p_bytes = arguments[0];
-  assert(types->parameters[0]->size == sizeof(*p_bytes));
-  int32_t const *p_index = arguments[1];
-  assert(types->parameters[1]->size == sizeof(*p_index));
-  uint8_t r_out;
-  memset(&r_out, 0, sizeof(r_out));
-  done(heap, ctx, lub_bytes_at(ctx, *p_bytes, *p_index, &r_out));
-  uint8_t *to = into;
-  assert(types->result->size == sizeof(*to));
-  (*to) = r_out;
-}
-
-void Lub_Bytes_ToList(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
-  (void)into;
-  (void)arguments;
-  (void)types;
-  LubContext *ctx = tcs_host(heap);
-  LubBytes const *p_bytes = arguments[0];
-  assert(types->parameters[0]->size == sizeof(*p_bytes));
-  const uint8_t *r_out = NULL;
-  int32_t r_out_count = 0;
-  done(heap, ctx, lub_bytes_to_list(ctx, *p_bytes, &r_out, &r_out_count));
-  TcsList **to = into;
-  assert(types->result->size == sizeof(*to));
-  (*to) = tcs_list(heap, types->result, r_out_count);
-  if (r_out_count > 0) memcpy((*to)->items, r_out, (size_t)r_out_count * sizeof(*r_out));
 }
 
 void Lub_Xr_Active(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
@@ -2819,6 +2780,39 @@ void Lub_Input_GamepadReleased(TcsHeap *heap, void *into, void *const *arguments
   bool *to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = r_out;
+}
+
+void Lub_Bytes_At(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
+  (void)into;
+  (void)arguments;
+  (void)types;
+  LubContext *ctx = tcs_host(heap);
+  LubBytes const *p_bytes = arguments[0];
+  assert(types->parameters[0]->size == sizeof(*p_bytes));
+  int32_t const *p_index = arguments[1];
+  assert(types->parameters[1]->size == sizeof(*p_index));
+  uint8_t r_out;
+  memset(&r_out, 0, sizeof(r_out));
+  done(heap, ctx, lub_bytes_at(ctx, *p_bytes, *p_index, &r_out));
+  uint8_t *to = into;
+  assert(types->result->size == sizeof(*to));
+  (*to) = r_out;
+}
+
+void Lub_Bytes_ToList(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
+  (void)into;
+  (void)arguments;
+  (void)types;
+  LubContext *ctx = tcs_host(heap);
+  LubBytes const *p_bytes = arguments[0];
+  assert(types->parameters[0]->size == sizeof(*p_bytes));
+  const uint8_t *r_out = NULL;
+  int32_t r_out_count = 0;
+  done(heap, ctx, lub_bytes_to_list(ctx, *p_bytes, &r_out, &r_out_count));
+  TcsList **to = into;
+  assert(types->result->size == sizeof(*to));
+  (*to) = tcs_list(heap, types->result, r_out_count);
+  if (r_out_count > 0) memcpy((*to)->items, r_out, (size_t)r_out_count * sizeof(*r_out));
 }
 
 void Lub_Io_LoadText(TcsHeap *heap, void *into, void *const *arguments, const TcsSignature *types) {
@@ -5670,8 +5664,6 @@ const TcsExternal lub_externals[] = {
   {"Lub_App_Save", Lub_App_Save},
   {"Lub_App_Load", Lub_App_Load},
   {"Lub_App_Drop", Lub_App_Drop},
-  {"Lub_Bytes_At", Lub_Bytes_At},
-  {"Lub_Bytes_ToList", Lub_Bytes_ToList},
   {"Lub_Xr_Active", Lub_Xr_Active},
   {"Lub_Xr_Focused", Lub_Xr_Focused},
   {"Lub_Xr_View", Lub_Xr_View},
@@ -5712,6 +5704,8 @@ const TcsExternal lub_externals[] = {
   {"Lub_Input_GamepadDown", Lub_Input_GamepadDown},
   {"Lub_Input_GamepadPressed", Lub_Input_GamepadPressed},
   {"Lub_Input_GamepadReleased", Lub_Input_GamepadReleased},
+  {"Lub_Bytes_At", Lub_Bytes_At},
+  {"Lub_Bytes_ToList", Lub_Bytes_ToList},
   {"Lub_Io_LoadText", Lub_Io_LoadText},
   {"Lub_Io_LoadBytes", Lub_Io_LoadBytes},
   {"Lub_Io_LoadGltf", Lub_Io_LoadGltf},
