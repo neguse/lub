@@ -519,6 +519,7 @@ struct Vm {
   char *notes; // of tcs_vm_notes
 
   bool is_watching;
+  bool has_begun;  // a call of the host, while it is watched
   int32_t watches; // of TcsWatch
   char **folders;
   int32_t folder_count;
@@ -583,6 +584,8 @@ void vm_step(Vm *vm, const char *to);
 // Which of the marks of a function are there to pause at.
 void vm_set_breaks(Vm *vm, const Written *written);
 void vm_begins(Vm *vm);
+// Whether things count for the statement that made them.
+void vm_count_made(Vm *vm, bool on);
 void vm_ended(TcsHeap *heap);
 char *vm_local(TcsHeap *heap, int32_t frame, int32_t local, const char **name,
                const TcsType **type);
