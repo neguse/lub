@@ -26,7 +26,6 @@ class Entry
     public Static? Static = null;
     public External? External = null;
     public Entry? Maker = null; // of a type that is a class
-    public bool IsCode = false; // a static that never changes and is made of values alone
     public bool RunsFirst = false; // an initial value of a static comes through here
     // Of a static, see StaticOrder.
     public List<Entry> Reads = [];
@@ -50,7 +49,7 @@ record struct Need(Entry Entry, Place At);
 // What is wrong only with these types.
 record struct Fault(Place At, string Text);
 
-record struct DraftStatic(string Name, TypeId Type, bool IsReadonly);
+record struct DraftStatic(string Name, TypeId Type, bool IsReadonly, string Written);
 
 // Of: the value that the function gives when it stands for one that is left out. It stands elsewhere than the rest.
 record struct MadeFunction(int Number, Function Function, KnownValue? Of);
