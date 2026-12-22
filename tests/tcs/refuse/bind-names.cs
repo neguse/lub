@@ -78,6 +78,57 @@ static class Bags
         _ = i;
     }
 }
+//---- the name stands for a type or a member above its local
+enum Kind { Bat }
+class Dog { }
+union Pet(Dog, int);
+static class Bags
+{
+    static int count = 0;
+    static void Ask(Pet pet)
+    {
+        if (pet is not Dog) return;
+        var Dog = 3; //! Dog
+    }
+    static bool Any(Pet pet)
+    {
+        var isAny = pet is Dog or int;
+        var Dog = 3; //! Dog
+        return isAny;
+    }
+    static int Which(Pet pet)
+    {
+        var which = pet switch { Dog or int => 1 };
+        var Dog = which; //! Dog
+        return Dog;
+    }
+    static void Sections(Pet pet)
+    {
+        switch (pet)
+        {
+            case Dog: break;
+            case int: break;
+        }
+        var Dog = 3; //! Dog
+    }
+    static void Names()
+    {
+        foreach (var kind in Enum.GetValues<Kind>()) { }
+        var Enum = 3; //! Enum
+    }
+    static void Fields()
+    {
+        count = 3;
+        var count = 4; //! count
+    }
+    // Behind an `is` alone C# only looks for a type.
+    static bool Is(Pet pet)
+    {
+        var isDog = pet is Dog;
+        var Dog = 3;
+        return isDog && pet is Dog;
+    }
+}
 //---- a pattern gives a name that is there
 static class Bags
 {

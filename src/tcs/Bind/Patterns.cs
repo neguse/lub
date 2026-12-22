@@ -24,7 +24,7 @@ static class Patterns
         return null;
     }
 
-    // IsAlone: the single type directly behind `is`, where C# only looks for a type.
+    // IsAlone: directly behind `is`. C# only looks for a type there, unless an `or` follows.
     public static Fit? ReadQuestion(BodyReader body, Place at, Question question, TypeId on, bool isAlone) => question switch
     {
         CasePattern cases => ReadCases(body, at, cases, on, isAlone),
@@ -48,7 +48,11 @@ static class Patterns
         List<TypeId> before = [];
         foreach (var syntax in pattern.Cases)
         {
-            if (pattern.Gets == null && !isAlone && HiddenBy(body, syntax) is { } name) return Wrong(body, syntax.At, $"{name} is a member or a local here, and C# reads that; give it another name");
+            if (pattern.Gets == null && !(isAlone && pattern.Cases.Count == 1))
+            {
+                if (HiddenBy(body, syntax) is { } name) return Wrong(body, syntax.At, $"{name} is a member or a local here, and C# reads that; give it another name");
+                if (WordOf(syntax) is { } word) body.UseElsewhere(word);
+            }
             var type = body.Reader.Read(syntax, TypeUse.Argument);
             if (type == TypeTable.Unknown) return ReadLost(body, pattern);
             if (before.Contains(type)) return Wrong(body, syntax.At, $"{body.Show(type)} stands here twice");
