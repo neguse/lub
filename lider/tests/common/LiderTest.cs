@@ -230,6 +230,7 @@ class LiderTest
     // How often the draft took over the state of the saved version
     public int DraftCopies() => lider.Game.Draft is { } draft ? draft.Copies : 0;
     public AppStatus DraftStatus() => (lider.Game.Draft ?? throw new Exception("there is no draft")).Version.Status();
+    public int DraftPictureW() => lider.Game.Draft is { } draft ? draft.Version.Map.W : 0;
     public bool WatchesDraft() => lider.Game.Draft is { } draft && lider.Game.Watched() == draft.Version;
 
     public void SaveState(string name) => lider.SaveState(name);

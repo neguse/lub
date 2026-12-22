@@ -344,7 +344,7 @@ class PanelView
         var titleY = TitleY(y, scale);
         Quad3d.CurvedSolid(on, Theme.Hairline, angle + FrameAngle, (titleY + FrameY - TitleH * 0.5f * scale) * k, plate, plateW, 0.0015f);
         Layer(on, back, Flat ? new Color(1, 1, 1, 0.5f) : white, angle, y, scale, r + BackGap, null);
-        if (trace is { } glowing)
+        if (trace is { } glowing && (traceDrawn || inlineDrawn))
             Layer(on, glowing, white, angle, y, scale, r, null);
         // Bands of lines moving between layers and of error lines (line number, top and bottom v in the texture, whether in the front layer)
         List<int> strips = [];

@@ -81,7 +81,9 @@ class OpenGame
             draft.Version.Skip();
             return;
         }
-        draft.Version.Declare(Project, w, h);
+        // While time stands still it does not draw, so its picture stays as it is, in its size
+        var still = Position() >= 0 && draft.Version.Picture != null;
+        draft.Version.Declare(Project, still ? draft.Version.Map.W : w, still ? draft.Version.Map.H : h);
         draft.PassTexts(Dir(), dt, docs);
         // A draft that took the state of the saved version is at its frame already
         if (draft.CopyFrom(Saved) || Position() >= 0)
