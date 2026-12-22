@@ -1418,12 +1418,19 @@ internal struct LubBuildError {
     public LubNative.LubStr text;
 }
 
+internal struct LubReloadNote {
+    public LubNative.LubStr path;
+    public int more;
+    public LubNative.LubStr declared;
+    public LubNative.LubStr text;
+}
+
 internal struct LubAppStatus {
     public bool running;
     public int reloads;
     public int restarts;
     public LubNative.LubBuildError* build_errors; public int build_errors_count;
-    public LubNative.LubStr* reload_notes; public int reload_notes_count;
+    public LubNative.LubReloadNote* reload_notes; public int reload_notes_count;
 }
 
 internal struct LubXrInput {
@@ -2554,7 +2561,9 @@ internal static void In_StepInput(LubCall call, StepInput from, out LubNative.Lu
 
 internal static BuildError Out_BuildError(LubNative.LubBuildError from) => new(LubCall.String(from.path), from.line, from.column, LubCall.String(from.text));
 
-internal static AppStatus Out_AppStatus(LubNative.LubAppStatus from) => new(from.running, from.reloads, from.restarts, LubCall.List(from.build_errors, from.build_errors_count, &LubConvert.Out_BuildError), LubCall.List(from.reload_notes, from.reload_notes_count, &LubCall.String));
+internal static ReloadNote Out_ReloadNote(LubNative.LubReloadNote from) => new(LubCall.String(from.path), from.more, LubCall.String(from.declared), LubCall.String(from.text));
+
+internal static AppStatus Out_AppStatus(LubNative.LubAppStatus from) => new(from.running, from.reloads, from.restarts, LubCall.List(from.build_errors, from.build_errors_count, &LubConvert.Out_BuildError), LubCall.List(from.reload_notes, from.reload_notes_count, &LubConvert.Out_ReloadNote));
 
 internal static XrInput Out_XrInput(LubNative.LubXrInput from) => new(from.active, from.stick, from.trigger, from.grip, from.primary, from.secondary, from.menu, from.stick_click, from.has_aim_pose ? from.aim_pose : null, from.has_grip_pose ? from.grip_pose : null);
 
