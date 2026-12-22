@@ -1,146 +1,191 @@
-# `Lub API` と `Lubx API`
+# エンジンと Lubx
 
-ゲームから使う API は、最小限の土台である `Lub API` (`using Lub;`) と、その上に純粋な C# で書かれた便利層の `Lubx API` (`using Lubx;`) の 2 層に分かれている。
+API は 2 つの層に分かれている。
 
-## 2 層の役割と使い分け
+- `Lub` はエンジンである。`Gfx`、`Input`、`Io`、`Audio`、`Phys2d`、`Phys3d`、`Xr` など、OS や GPU に触る機能がここにある。
+- `Lubx` は、`Lub` の上に TinyC# で書いたライブラリである。スプライト、文字、3D の描画、カメラなど、どのゲームでも書くことになるものがある。
 
-- `Lub API` (`cs-lib/Lub.ref.cs`): `liblub` が直接提供する機能。起動設定 (`App`)、GPU 描画 (`Gfx`)、入力 (`Input`)、ファイル入出力 (`Io`)、物理 (`Phys2d` / `Phys3d`)、音 (`Audio`)、XR (`Xr`)、ホスト連携 (`Host`)、計測 (`Profiler` / `Sys`) など。
-- `Lubx API` (`cs-lib/lubx/`): `Lub API` を組み合わせて作る便利部品。`SpriteBatch` / `Atlas` / `Shapes` / `Text` (2D)、`Renderer3d` / `Mesh3d` / `Shapes3d` / `Bones` (3D)、`Camera2d` / `Camera3d`、`FixedStep`、`Assets`、`Sfx`、`Rand`、`XrAnchor` など。
+まず `Lubx` で書き、思いどおりにならない所だけ `Lub` を直接使う。`Lubx` のソースは、配布物の `cs-lib/lubx/` で読める。動きを変えたいものは、ソースを自分のゲームに写し、名前を変えて直す。
 
-使い分けの目安:
+| すること | `Lubx` のクラス |
+| --- | --- |
+| 2D の絵 | `SpriteBatch`、`Atlas`、`Camera2d` |
+| 文字 | `Text` (決まった大きさ)、`MeshText` (大きな題名) |
+| 3D の絵 | `Renderer3d`、`Mesh3d`、`Camera3d` |
+| 3D の形を作る | `Shapes3d` (立方体、球、円柱)、`Sdf` (球や箱の足し引き)、`Bones` (骨で動かす) |
+| ファイルを使えるものにする | `Assets` |
+| 効果音を式から作る | `Sfx` |
+| 決まった間隔で進める | `FixedStep` |
+| XR で立つ位置を決める | `XrAnchor` |
 
-- まず `Lubx API` から書き始める。
-- 描画やリソースを細かく制御したくなったら `Gfx` などの `Lub API` へ降りる。
-- `Lubx API` に無い機能や挙動を変えたい部品があるときは、該当する C# ソースを読んで自分のプロジェクトへ写して改造する。ゲーム固有の表現を自分で組み立てるのが想定された使い方。
+どのクラスとメソッドにも、宣言のすぐ上に説明がある。エンジンの API は `cs-lib/Lub.ref.cs` にまとまっていて、[lub.neguse.net/docs](https://lub.neguse.net/docs) でも読める。
 
-`cs-lib` は lub の中に埋め込まれていて、ゲームの build はそこから読む (ゲームからは `cs-lib/...` の path で読める)。
-lub 自身の `cs-lib` を直すときは、`lub Game.csproj --mount cs-lib=<cs-lib の directory>` で起動する。
-その directory の `cs-lib` で build し、保存するとゲームの code と同じに hot reload する。
+## 2D (`SpriteBatch`)
 
-## `key` の付け方
-
-リソースの `key` はアプリ全体で 1 つの名前空間を共有する文字列で、フレームやホットリロードを跨いで同じ対象を指す。
-
-- 複数のゲームやモジュールを共存させるときは、`game_a/floor` のように親の名前を `/` で繋いで衝突を避ける (エンジン側にスコープ機能はなく、単なる文字列の連結)。
-- `Lubx` でリソースを宣言する部品 (`SpriteBatch` / `Atlas` / `Text` / `MeshText` / `Mesh3d` / `Renderer3d` / `Assets` / `Sfx.Synth`) は、先頭引数に `key` を取る。
-- 内部に複数リソースを持つ部品は、その `key` の配下 (`new Renderer3d("game_a/ren")` なら `game_a/ren/hdr` 等) に宣言する。
-
-```csharp
-var batch = new SpriteBatch("game_a/ui", 320, 180);
-var ren = new Renderer3d("game_a/ren");
-var floor = Assets.Shader("game_a/floor", vsPath, fsPath);
-```
-
-- 同じ `key` を渡した部品は同じリソースを共有するため、中身の違うものに同じ `key` を渡さない。
-- `Sfx.Blip` / `Sfx.Noise`、`SpriteBatch.Rect` / `Disc`、`SpriteBatch` のシェーダのように内容が固定のものは共通の `key` を使うため、呼び出し側で `key` を指定しない。
-
-## 2D 描画 (`SpriteBatch` / `Atlas` / `Text`)
-
-2D の図形・画像・文字は `SpriteBatch` で論理解像度のピクセル座標 (左上原点、+Y 下) にまとめて描く:
+決めた大きさの画面のピクセルで、図形、画像、文字を置く。画面の左上が (0, 0) で、下へ行くほど Y が増える。
 
 ```csharp
-static readonly SpriteBatch batch = new SpriteBatch("game/ui", 320, 180);
-static readonly Atlas sheet = Atlas.FromPng("game/sheet", "data/sheet.png");
-static Text? font;
-static float angle;
+using Lub;
+using Lubx;
 
-public static void OnFrame(float dt)
+class Game : IGame
 {
-    angle += dt;
-    if (!sheet.Ensure()) return;
-    // Text は内部で読むため、フォントファイルが読める状態になるまで待つ
-    Io.LoadBytes("data/font.ttf", out var ttf, out _, out _, out _);
-    if (ttf == null) return;
-    font ??= new Text("game/font", "data/font.ttf", 16);
-    font.Ensure();
+    SpriteBatch batch = new SpriteBatch { Key = "screen", LogicalW = 320, LogicalH = 180 };
+    Atlas? sheet = null;
+    Text? font = null;
+    float angle = 0;
 
-    Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0.1f, 0.1f, 0.15f, 1 } });
-    batch.Begin();
-    batch.Rect(8, 8, 120, 32, Color.Rgb(0.2f, 0.2f, 0.3f, 0.9f));
-    batch.Disc(280, 90, 12, Color.Rgb(1, 0.8f, 0.2f));
-    batch.Quad(sheet, new Rect(0, 0, 16, 16), 40, 80, 16, 16);
-    batch.Sprite(sheet, new Rect(16, 0, 16, 16), 160, 90, 16, 16, angle);
-    font.Draw(batch, "SCORE 100", 16, 28);
-    batch.Flush();
-    Gfx.EndPass();
+    public void Init()
+    {
+        sheet = Atlas.FromPng("sheet", "data/sheet.png");
+    }
+
+    public void Frame(float dt)
+    {
+        angle += dt;
+        // 文字は、フォントのファイルが読めてから作る
+        if (font == null && Io.LoadBytes("data/font.ttf").Data != null) font = Text.Make("font", "data/font.ttf", 16);
+        if (sheet is not { } pictures || font is not { } letters) return;
+
+        batch.Begin();
+        batch.Rect(8, 8, 120, 32, new Color(0.2f, 0.2f, 0.3f));
+        batch.Disc(280, 90, 12, new Color(1, 0.8f, 0.2f));
+        // 画像の左上の 16 × 16 を、(40, 80) に置く
+        batch.Quad(pictures, new Rect(0, 0, 16, 16), 40, 80, 16, 16);
+        // となりの 16 × 16 を、(160, 90) を中心に回す
+        batch.Sprite(pictures, new Rect(16, 0, 16, 16), 160, 90, 32, 32, angle);
+        letters.Draw(batch, "SCORE 100", 16, 28);
+
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.1f, 0.1f, 0.15f) });
+        batch.Flush();
+        Gfx.EndPass();
+    }
 }
 ```
 
-- `Begin` → `Rect` / `Disc` / `Quad` (左上指定) / `Sprite` (中心と回転角指定) / `Text.Draw` → `Flush` の順でパス内に書く。
-- `Atlas.Ensure()` と `Text.Ensure()` は毎フレーム呼んでテクスチャ宣言を維持する。
+`SpriteBatch` は `Begin` から `Flush` までに置いたものを、画像ごとにまとめて描く。だから、違う画像を置いた順に重ねるには、重ねる層ごとに `Begin` から `Flush` までを分ける。同じ画像の中では、置いた順に重なる。
 
-### 重なり順
-
-`SpriteBatch` は `Begin` から `Flush` までに積んだスプライトをアトラス単位で 1 回の draw にまとめる。
-そのため描画の重なり順は、呼んだ順ではなく `Begin` の後に各アトラスが初めて登場した順になる (同じアトラス内は呼んだ順)。
-`Text` の文字もフォントのアトラスの 1 つとして同じ扱いになる。
-
-異なるアトラスの絵を呼んだ順に重ねたいときは、層ごとに `Begin` と `Flush` を分ける:
-
-```csharp
-batch.Begin();
-batch.Quad(bg, src, 0, 0, 320, 180);      // 背景のアトラス
-batch.Flush();
-batch.Begin();
-batch.Quad(chara, src, 100, 80, 16, 16); // 背景の上に重ねるアトラス
-batch.Flush();
+```csharp members
+void DrawLayers(SpriteBatch batch, Atlas background, Atlas characters)
+{
+    batch.Begin();
+    batch.Quad(background, new Rect(0, 0, 320, 180), 0, 0, 320, 180);
+    batch.Flush();
+    batch.Begin();
+    batch.Quad(characters, new Rect(0, 0, 16, 16), 100, 80, 16, 16);
+    batch.Flush();
+}
 ```
 
-## `Renderer3d` のカメラとシェーダ差し替え
+ドット絵をぼかさずに大きくするには、`Atlas.FromPng` に `new TextureOptions { Filter = GfxFilter.Nearest }` を渡す。
 
-`Renderer3d.Begin` に渡す `Camera` の `Fov`・`Near`・`Far` は、省略すると 60 度・0.1・100 になる。太陽や星など遠い背景を置くときは `Far` を広げる。
+## 3D (`Renderer3d`)
 
-### シェーダの差し替え (`Draw3dOpts.Shader`)
+`Mesh3d` に形を入れ、`Renderer3d` に置く場所を渡すと、光と影を付けて描く。
 
-`Draw3dOpts.Shader` に自前のシェーダを渡すと、その draw だけ `Renderer3d` の既定シェーダの代わりに使われる:
+```csharp
+using Lub;
+using Lubx;
 
-- 差し替えたシェーダは forward パスでのみ使われる。出力先は linear HDR で、後段で `Renderer3d` が AgX トーンマップを掛ける。
-- 頂点色と `Tint` は sRGB 値のため、既定シェーダは `pow(color, 2.2)` で linear に直してからライティングしている。
-- 影パスは差し替えに関わらず組み込みシェーダでメッシュを描くため、差し替えシェーダ内で頂点を動かしても影は動かない。
-- `Blend` を指定した draw は不透明オブジェクトの後に深度書き込みなしで描かれ、影を落とさない。
+class Game : IGame
+{
+    Renderer3d renderer = new Renderer3d { Key = "scene" };
+    Mesh3d floor = new Mesh3d { Key = "floor" };
+    Mesh3d ball = new Mesh3d { Key = "ball" };
+    float time = 0;
 
-### 頂点と uniform の規約
+    public void Init() { }
 
-`Renderer3d` は `Mesh3d` の頂点を `verts`、インデックスを `indices` として渡す:
+    public void Frame(float dt)
+    {
+        time += dt;
+        if (ball.Data == null || App.Reloaded())
+        {
+            floor.Rebuild(Shapes3d.Cube());
+            ball.Rebuild(Shapes3d.Sphere(16, 24));
+        }
+
+        renderer.Begin(new Camera { Eye = new Vec3(0, 4, -8), Target = new Vec3(0, 1, 0) });
+        renderer.Draw(floor, Mat4.Scale(new Vec3(5, 0.1f, 5)), new Draw3dOptions { Tint = new Color(0.5f, 0.6f, 0.5f) });
+        renderer.Draw(ball, Mat4.Translate(new Vec3(0, 1 + Math.Abs(Math.Sin(time * 3)) * 2, 0)),
+            new Draw3dOptions { Tint = new Color(0.9f, 0.4f, 0.3f) });
+        renderer.End();
+    }
+}
+```
+
+- 形は、`Shapes3d` と `Sdf` で作るか、glTF のファイルから読む ([ファイルとアセット](09-io.md))。`Rebuild` は GPU に送り直すので、形が変わったときだけ呼ぶ。
+- 光は `renderer.Light`、影の届く範囲は `renderer.Shadow`、霧は `renderer.Fog`、輪郭線は `renderer.Outline` で変える。
+- 透ける物には、`Tint` の透明度と一緒に `Blend = Blends.Alpha` を渡す。
+- `End` の後に 2D を重ねるときは、`Load = GfxLoadAction.Load` で pass を始める。
+
+### 自分のシェーダで塗る
+
+`Draw3dOptions.Shader` に渡したシェーダは、その物だけに使われる。`Renderer3d` が渡す値の宣言は `Renderer3d.ShaderUniforms` にあり、シェーダのソースの前に付ける。値は `r3d.mvp` のように読む。
+
+```csharp members
+// ファイルが読めるまでは null で、いつものシェーダで描かれる
+ShaderRef? Stripes()
+{
+    var vertex = Io.LoadText("data/stripes.vs.slang");
+    var fragment = Io.LoadText("data/stripes.fs.slang");
+    if (vertex.Text is not { } vs || fragment.Text is not { } fs) return null;
+    return Gfx.UseShader("stripes", $"{Renderer3d.ShaderUniforms}{vs}", $"{Renderer3d.ShaderUniforms}{fs}",
+        vertex.Version * 31 + fragment.Version);
+}
+
+void DrawStriped(Renderer3d renderer, Mesh3d mesh) =>
+    renderer.Draw(mesh, Mat4.Identity, new Draw3dOptions { Tint = new Color(0.2f, 0.5f, 0.9f), Shader = Stripes() });
+```
 
 ```slang
-struct V {
-  float3 pos;
+struct Vertex {
+  float3 position;
   float pad0;
   float3 normal;
   float pad1;
   float3 color;
   float pad2;
-  float2 mr; // metallic, roughness
+  float2 metal_rough;
   float2 pad3;
 };
-StructuredBuffer<V> verts;
+StructuredBuffer<Vertex> verts;
+
+struct Output {
+  float3 world : TEXCOORD0;
+  float3 normal : TEXCOORD1;
+  float4 position : SV_Position;
+};
+
+[shader("vertex")] Output vs_main(uint index : LUB_VERTEX_ID) {
+  Vertex v = verts[index];
+  Output o;
+  o.world = mul(r3d.model, float4(v.position, 1.0)).xyz;
+  o.normal = mul(r3d.model, float4(v.normal, 0.0)).xyz;
+  o.position = mul(r3d.mvp, float4(v.position, 1.0));
+  return o;
+}
 ```
 
-スキニング付きメッシュ (`Mesh3d.Skinned`) は `V` の末尾に `float4 skin;` (`j0, w0, j1, w1`) が付き、uniform に `bones` が加わる。
+```slang
+struct Input {
+  float3 world : TEXCOORD0;
+  float3 normal : TEXCOORD1;
+};
 
-| uniform 名 | 型 | 内容 |
-| --- | --- | --- |
-| `mvp` | `float4x4` | model から clip への変換 |
-| `model` | `float4x4` | model から world への変換 |
-| `light_mvp` | `float4x4` | world から shadow map の clip への変換 |
-| `tint` | `float4` | `Draw3dOpts.Tint` (sRGB、既定は白) |
-| `light_dir` | `float4` | 光源へ向かう向き (world、正規化済み) |
-| `light_col` | `float4` | 光の色 × 強さ |
-| `sky_col` | `float4` | 半球環境光の上の色 (`w` は強さ) |
-| `ground_col` | `float4` | 半球環境光の下の色 |
-| `cam_pos` | `float4` | カメラ位置 (world) |
-| `shadow_p` | `float4` | `x` = 1 / shadow map 一辺、`y` = bias、`z` = 影有効なら 1 |
-| `bones` | `float4x4[16]` | スキニング付きメッシュのみ |
-
-頂点・フラグメント双方のソース先頭に `Renderer3d.ShaderUniforms` (スキニング時は `Renderer3d.SkinnedShaderUniforms`) を連結して宣言し、シェーダからは `r3d.mvp` のように参照する:
-
-```csharp
-var sh = Gfx.UseShader("surface",
-    Renderer3d.ShaderUniforms + vs,
-    Renderer3d.ShaderUniforms + fs, version);
+[shader("fragment")] float4 fs_main(Input i) : SV_Target {
+  float light = max(dot(normalize(i.normal), r3d.light_dir.xyz), 0.0) + 0.2;
+  float3 color = frac(i.world.y * 4.0) < 0.5 ? r3d.tint.rgb : float3(1.0, 1.0, 1.0);
+  return float4(pow(color, float3(2.2, 2.2, 2.2)) * light, 1.0);
+}
 ```
 
-- uniform の並びは完全一致が必須のため、独自 uniform を足したい場合は `Renderer3d` を写して拡張する。
-- テクスチャには影用の `shadow_map` (`LUB_TEXTURE2D(shadow_map)`) が渡されるほか、`Draw3dOpts.Textures` で追加のテクスチャを渡せる。
-- `lub export` で書き出すときは、`OnExport` 内で `Renderer3d` の `Begin` / `End` を 1 回呼び、差し替えシェーダも `Gfx.UseShader` (または `Assets.Shader`) で宣言しておく。
+- 返す色は、明るさに比例する値 (リニア) である。`Tint` と頂点の色は見た目の値 (sRGB) なので、`pow(color, 2.2)` で直してから光を掛ける。
+- 影は `Renderer3d` が自分のシェーダで描くので、頂点を動かしても影は動かない。
+- 骨のある mesh では、`Renderer3d.SkinnedShaderUniforms` を付ける。
+
+## `key` の付け方
+
+`key` は、フレームをまたいで同じものだと知らせるための名前である。ゲーム全体で 1 つなので、同じ種類の中で重ならないように付ける。
+`Lubx` のクラスは、渡した `Key` の後に自分の名前を足して使う。`Renderer3d { Key = "scene" }` は、`scene/hdr` のような `key` を使う。
+たくさんある物には、`$"enemy/{id}"` のように番号を入れる。リストの何番目かを番号にすると、途中の 1 つが消えたときに後ろの全部が別の物になるので、物ごとに変わらない番号を持たせる。

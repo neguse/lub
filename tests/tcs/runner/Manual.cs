@@ -5,7 +5,8 @@ namespace TcsTests;
 //   csharp members      what stands in a class of a game
 //   csharp statements   what stands in Frame of that class
 //
-// A line that ends in `// error: text` gives one error with that text in it, and no other line gives any. A block knows the types of the files above it in its page.
+// A line that ends in `// error: text` gives one error with that text in it, and no other line gives any.
+// A file with the class of a game begins a program, and a block knows the types of the files above it that belong to the same one.
 record Block(string Title, SourceText[] Files, IReadOnlyList<Mistake> Expected)
 {
     const string Fence = "```";
@@ -30,6 +31,7 @@ record Block(string Title, SourceText[] Files, IReadOnlyList<Mistake> Expected)
             do i++;
             while (lines[i].Trim() != Fence);
             if (!what.StartsWith('c')) continue;
+            if (what == "csharp" && lines[(start + 1)..i].Any(line => line.EndsWith(" : IGame"))) above.Clear();
             if (!Around.TryGetValue(what, out var around)) throw new InvalidDataException($"line {start + 1}: {what} is none of {string.Join(", ", Around.Keys)}");
             // The lines keep the numbers that they have in the page.
             var own = Enumerable.Repeat("", start).Append(around.Before).Concat(lines[(start + 1)..i]).Append(around.After);

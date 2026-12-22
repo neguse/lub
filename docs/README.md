@@ -9,7 +9,7 @@ lub のドキュメントは全て「live doc」つまり履歴を含まず lub 
 
 `docs/manual` の C# の例は、`tcs check` が受け入れるものだけを書き、`scripts/tcs-test.sh docs/manual` で確かめる。
 ファイル 1 つなら `csharp`、クラスの中だけなら `csharp members`、`Frame` の中だけなら `csharp statements` と、囲みの 1 行目に書く。後ろの語はサイトにも GitHub にも出ない。
-同じページの上にある `csharp` の例の型は、下の例でも使える。
+`: IGame` のクラスがあるファイルから新しいプログラムが始まり、下の例でも、その型と、続く `csharp` の型を使える。
 error になる例には、その行の終わりに `// error: ` と、出る文を書く。その行にその error が出ることも確かめられる。
 
 ## 用語
