@@ -288,6 +288,27 @@ sealed class Row
             }
     }
 
+    // One of rows/: `==== what happens` begins a state and `---- Name.cs` a file in it. A file of which a state says nothing stays as it was.
+    public static Row Read(string path, Doc[] library)
+    {
+        var files = new List<Doc>(library);
+        var states = new List<Doc[]>();
+        foreach (var state in Sections(File.ReadAllText(path), "==== "))
+        {
+            foreach (var (name, text) in Sections(state.Text, "---- "))
+            {
+                var number = files.FindIndex(file => file.Path == name);
+                if (number < 0) files.Add(new Doc(files.Count, name, false, text));
+                else files[number] = files[number].With(text);
+            }
+            states.Add([.. files]);
+        }
+        return new Row { States = states };
+    }
+
+    static IEnumerable<(string Name, string Text)> Sections(string text, string mark) =>
+        $"\n{text}".Split($"\n{mark}").Skip(1).Select(section => (section.Split('\n')[0], section[section.Split('\n')[0].Length..]));
+
     public static Row Load(string folder)
     {
         var states = new List<Doc[]>();

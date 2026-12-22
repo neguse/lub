@@ -34,11 +34,14 @@ sealed partial class Check(string root)
         Sections();
         NamedKinds(kinds);
 
+        var cases = Examples.OfStandard(root);
+        Clauses(ofStandard, cases);
+
         var examples = new Examples(root);
-        var accepted = Examples.Accepted(root);
+        Example[] accepted = [.. Examples.Accepted(root), .. cases.Where(one => !one.IsRefused)];
         Problems.AddRange(examples.Complaints(accepted));
-        var used = examples.UsesOf(accepted);
-        var refused = examples.UsesOf(Examples.Refused(root));
+        var used = examples.UsersOf(accepted);
+        var refused = examples.UsersOf([.. Examples.Refused(root), .. cases.Where(one => one.IsRefused)]);
         Truth(kinds, used.SyntaxKinds, refused.SyntaxKinds);
         Truth(features, used.Features, refused.Features);
         Truth(conversions, used.ConversionKinds, refused.ConversionKinds);
@@ -128,16 +131,37 @@ sealed partial class Check(string root)
 
     static bool IsIn(Row row) => row["印"] is In or Partly;
 
-    // The marks against what the examples use.
-    void Truth(Dictionary<string, Row> items, HashSet<string> accepted, HashSet<string> refused)
+    // The mark of a clause sums up the cases that name it, of which each is taken or refused, and the marks of the clauses below it.
+    void Clauses(Dictionary<string, Row> items, Example[] cases)
+    {
+        var rows = items.Where(item => Number.IsMatch(NumberOf(item.Key))).ToDictionary(item => NumberOf(item.Key), item => item.Value);
+        var below = rows.Keys.Where(number => number.Contains('.')).ToLookup(number => number[..number.LastIndexOf('.')]);
+        var shown = cases.SelectMany(one => NumbersOf(one).Select(number => (Number: number, one.IsRefused))).ToLookup(one => one.Number, one => one.IsRefused);
+        foreach (var one in cases)
+            foreach (var number in NumbersOf(one).Where(number => !rows.ContainsKey(number))) Problems.Add($"{one.Name}: the standard has no clause {number}");
+        foreach (var (number, row) in rows)
+        {
+            var marks = below[number].Select(other => rows[other]["印"]!).Where(mark => mark != Beside).Concat(shown[number].Select(isRefused => isRefused ? Out : In)).ToHashSet();
+            var sum = marks.Count switch { 0 => Beside, 1 => marks.Single(), _ => Partly };
+            if (row["印"] == sum) continue;
+            var by = below[number].Any() ? "with the clauses below it, " : "";
+            Report(standard, row.Line, $"{number} is marked {row["印"]}, but {by}{shown[number].Count(isRefused => !isRefused)} cases of tests/tcs/standard that are taken and {shown[number].Count(isRefused => isRefused)} that are refused make it {sum}");
+        }
+
+        static string NumberOf(string heading) => heading.Split(' ')[0];
+        static string[] NumbersOf(Example one) => one.Title.Split(':')[0].Split(", ");
+    }
+
+    // The marks of the lists of the compiler against what the examples use.
+    void Truth(Dictionary<string, Row> items, Dictionary<string, string> accepted, Dictionary<string, string> refused)
     {
         foreach (var (item, row) in items)
         {
             var mark = row["印"];
-            if (IsIn(row) && !accepted.Contains(item)) Report(roslyn, row.Line, $"{item} is marked {mark}, but nothing in tests/tcs/accept uses it");
-            if (mark is Out or Beside && accepted.Contains(item)) Report(roslyn, row.Line, $"{item} is marked {mark}, but tests/tcs/accept uses it");
-            if (mark == Out && !refused.Contains(item)) Report(roslyn, row.Line, $"{item} is marked {mark}, but no case of tests/tcs/refuse uses it");
-            if (mark == Beside && refused.Contains(item)) Report(roslyn, row.Line, $"{item} is marked {mark}, but a case of tests/tcs/refuse uses it");
+            if (IsIn(row) && !accepted.ContainsKey(item)) Report(roslyn, row.Line, $"{item} is marked {mark}, but no example that is taken uses it");
+            if (mark is Out or Beside && accepted.TryGetValue(item, out var by)) Report(roslyn, row.Line, $"{item} is marked {mark}, but {by} uses it and is taken");
+            if (mark == Out && !refused.ContainsKey(item)) Report(roslyn, row.Line, $"{item} is marked {mark}, but no example that is refused uses it");
+            if (mark == Beside && refused.TryGetValue(item, out by)) Report(roslyn, row.Line, $"{item} is marked {mark}, but {by} uses it");
         }
     }
 

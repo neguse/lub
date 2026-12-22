@@ -11,7 +11,8 @@ namespace TcsSpec;
 static class Compiler
 {
     const BindingFlags Any = BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-    const string FeaturePrefix = "IDS_Feature";
+    const string Prefix = "IDS_";
+    const string FeaturePrefix = Prefix + "Feature";
 
     static readonly Type MessageId = Internal("MessageID");
     static readonly Type BoundNode = Internal("BoundNode");
@@ -26,9 +27,17 @@ static class Compiler
     public static IReadOnlyList<string> BoundKinds { get; } = Enum.GetNames(Internal("BoundKind"));
 
     // The name of each feature with the version of C# that brought it.
-    public static IReadOnlyDictionary<string, LanguageVersion> Features { get; } = Enum.GetNames(MessageId).Where(name => name.StartsWith(FeaturePrefix))
-        .ToDictionary(name => name[FeaturePrefix.Length..], name => (LanguageVersion)Internal("MessageIDExtensions").GetMethod("RequiredVersion", Any)!
-            .Invoke(null, [Enum.Parse(MessageId, name)])!);
+    public static IReadOnlyDictionary<string, LanguageVersion> Features { get; } = Enum.GetNames(MessageId).Select(name => (Name: name, Version: VersionOf(name)))
+        .Where(feature => feature.Version != null).ToDictionary(feature => NameOf(feature.Name), feature => feature.Version!.Value);
+
+    // A few of the features have a name that does not say so (IDS_TopLevelStatements). What is no feature has no version.
+    static string NameOf(string id) => id.StartsWith(FeaturePrefix) ? id[FeaturePrefix.Length..] : id[Prefix.Length..];
+
+    static LanguageVersion? VersionOf(string id)
+    {
+        try { return (LanguageVersion)Internal("MessageIDExtensions").GetMethod("RequiredVersion", Any)!.Invoke(null, [Enum.Parse(MessageId, id)])!; }
+        catch (TargetInvocationException) { return null; }
+    }
 
     // The features for which the compiler has a message of its own, by its number.
     public static IReadOnlyDictionary<string, string[]> OwnMessages { get; } = new Dictionary<string, string[]>
@@ -36,6 +45,7 @@ static class Compiler
         ["CS0120"] = ["ImprovedOverloadCandidates"],
         ["CS0136"] = ["NameShadowingInNestedFunctions"],
         ["CS0171"] = ["AutoDefaultStructs"],
+        ["CS1984"] = ["AwaitInCatchAndFinally"],
         ["CS8704"] = ["ImplicitImplementationOfNonPublicMembers"],
         ["CS0853"] = ["ExpressionOptionalAndNamedArguments"],
         ["CS1738"] = ["NonTrailingNamedArguments"],
@@ -49,11 +59,12 @@ static class Compiler
         ["CS8967"] = ["NewLinesInInterpolations"],
     };
 
-    // The features that no message tells of, with the kind of syntax or of conversion that they brought.
+    // The features that no message tells of, or that one names for something else, with the kind of syntax or of conversion that they brought.
     public static IReadOnlyDictionary<string, string> OwnKinds { get; } = new Dictionary<string, string>
     {
         ["ModuleAttrLoc"] = "ModuleKeyword",
         ["Dynamic"] = "ImplicitDynamic",
+        ["TopLevelStatements"] = "GlobalStatement",
         ["FieldKeyword"] = "FieldExpression",
         ["ImprovedInterpolatedStrings"] = "InterpolatedStringHandler",
         ["FirstClassSpan"] = "ImplicitSpan",
@@ -69,7 +80,7 @@ static class Compiler
         foreach (var argument in arguments)
         {
             var id = argument?.GetType().GetFields(Any).FirstOrDefault(f => f.FieldType == MessageId)?.GetValue(argument)?.ToString();
-            if (id != null && id.StartsWith(FeaturePrefix)) yield return id[FeaturePrefix.Length..];
+            if (id != null && id.StartsWith(Prefix) && Features.ContainsKey(NameOf(id)) && !OwnKinds.ContainsKey(NameOf(id))) yield return NameOf(id);
         }
     }
 

@@ -10,7 +10,8 @@ namespace LiveTests;
 //
 // Takes the programs in tests/tcs/run and tests/tcs/accept and tcs itself through rows of random edits. After each edit a Binder that has seen
 // all of them has to say what a new one says, and whatever is as it was before the edit has to be the very same object, with its old number. A row
-// in which it is not so is made short, printed and kept in the folder of --out; --again runs it once more.
+// in which it is not so is made short, printed and kept in the folder of --out; --again runs it once more. The rows in rows/ were wrong once, and
+// go first.
 static class Program
 {
     const int Threads = 3;
@@ -42,10 +43,17 @@ static class Program
             return 1;
         }
 
+        var failures = 0;
+        var known = Directory.GetFiles(Path.Combine(root, "tests", "tcs", "live", "rows"), "*.txt").Order(StringComparer.Ordinal).Where(path => $"rows/{Path.GetFileNameWithoutExtension(path)}".Contains(part)).ToArray();
+        foreach (var path in known)
+            if (Row.Read(path, Docs(Library(root), [])) is var row && row.Fails() is var (at, why))
+            {
+                failures++;
+                Console.WriteLine($"FAIL rows/{Path.GetFileNameWithoutExtension(path)} in the state {at}\n{why}");
+            }
         var programs = Programs(root).Where(program => program.Name.Contains(part)).ToArray();
         var jobs = programs.SelectMany(program => Enumerable.Range(seed, rows).Select(number => (program.Name, program.Files, Seed: number))).ToArray();
         var totals = new ConcurrentQueue<(int Edits, int Right)>();
-        var failures = 0;
         var watch = Stopwatch.StartNew();
         Parallel.ForEach(Partitioner.Create(jobs, EnumerablePartitionerOptions.NoBuffering), new ParallelOptions { MaxDegreeOfParallelism = Threads }, job =>
         {
@@ -59,8 +67,8 @@ static class Program
             var text = small.Text();
             Console.WriteLine($"FAIL {job.Name} with the seed {job.Seed} after {row.States.Count - 1} edits, kept in {folder}\n{small.Fails()?.Why ?? why}\n{(text.Length > 6000 ? text[..6000] : text)}");
         });
-        Console.WriteLine($"{jobs.Length} rows, {totals.Sum(total => total.Edits)} edits, {totals.Sum(total => total.Right)} right programs, {failures} failures, {watch.Elapsed.TotalSeconds:F0} s");
-        return failures == 0 && jobs.Length > 0 ? 0 : 1;
+        Console.WriteLine($"{known.Length} rows of rows/ and {jobs.Length} others, {totals.Sum(total => total.Edits)} edits, {totals.Sum(total => total.Right)} right programs, {failures} failures, {watch.Elapsed.TotalSeconds:F0} s");
+        return failures == 0 && known.Length + jobs.Length > 0 ? 0 : 1;
     }
 
     // Edits until something is wrong or it is enough. The row grows by each edit.
@@ -99,8 +107,7 @@ static class Program
     // A row has its files for itself, because each is read when it is first asked for.
     static IEnumerable<(string Name, Func<Doc[]> Files)> Programs(string root)
     {
-        var system = Path.Combine(root, "src", "tcs-system");
-        string[] library = [.. Files(system), .. Files(Path.Combine(system, "tcs"))];
+        var library = Library(root);
         var self = Path.Combine(root, "src", "tcs");
         string[] own = [.. Directory.GetFiles(self, "*.cs", SearchOption.AllDirectories).Where(path => !IsIn(path, "dotnet") && !IsIn(path, "bin") && !IsIn(path, "obj")).Order(StringComparer.Ordinal)];
         yield return ("tcs", () => Docs(library, own));
@@ -108,6 +115,12 @@ static class Program
         string[] beside = [.. library, .. Files(run).Where(IsLibrary)];
         foreach (var path in Files(run).Where(path => !IsLibrary(path))) yield return ($"run/{Path.GetFileNameWithoutExtension(path)}", () => Docs(beside, [path]));
         foreach (var path in Files(Path.Combine(root, "tests", "tcs", "accept"))) yield return ($"accept/{Path.GetFileNameWithoutExtension(path)}", () => Docs(library, [path]));
+    }
+
+    static string[] Library(string root)
+    {
+        var system = Path.Combine(root, "src", "tcs-system");
+        return [.. Files(system), .. Files(Path.Combine(system, "tcs"))];
     }
 
     static string[] Files(string folder) => [.. Directory.GetFiles(folder, "*.cs").Order(StringComparer.Ordinal)];

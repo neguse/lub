@@ -7,14 +7,23 @@ using Microsoft.CodeAnalysis.Text;
 
 namespace TcsSpec;
 
-// A program of tests/tcs: a file of accept/, or a case of a file of refuse/. A program of a library may use the forms that only a library may.
-record Example(string Name, string Text, bool IsLibrary);
+// A program of tests/tcs: a file of accept/, or a case of a file of refuse/ or standard/. A program of a library may use the forms that only a
+// library may.
+record Example(string Name, string Text, bool IsLibrary)
+{
+    // As tests/tcs/runner takes a case: with a line that says which error it gives, it is refused.
+    public bool IsRefused => Text.Contains("//!");
+    public string Title => Name[(Name.IndexOf(": ") + 2)..];
+}
 
 // What a program uses of the lists of the C# compiler.
 record Uses(HashSet<string> SyntaxKinds, HashSet<string> Features, HashSet<string> ConversionKinds, HashSet<string> BoundKinds)
 {
     public Uses() : this([], [], [], []) { }
 }
+
+// The same for several programs, each item with the first one that uses it.
+record Users(Dictionary<string, string> SyntaxKinds, Dictionary<string, string> Features, Dictionary<string, string> ConversionKinds, Dictionary<string, string> BoundKinds);
 
 // The examples of tests/tcs, compiled together with src/tcs-system as a game is compiled.
 sealed class Examples
@@ -26,7 +35,7 @@ sealed class Examples
     const string NoBody = "CS8795";
 
     static readonly LanguageVersion Current = LanguageVersion.CSharp15;
-    static readonly ParallelOptions Parallelism = new() { MaxDegreeOfParallelism = 4 };
+    const int Threads = 4;
 
     readonly string system;
     // The sources of the library, as a game has them. A program compiled with these is compiled as a game is.
@@ -63,6 +72,9 @@ sealed class Examples
     // Only the cases of the specification. The files beside them hold text that is no C#, and on some of it the C# compiler does not come to an end.
     public static Example[] Refused(string root) => [.. Files(root, "refuse").Where(path => Path.GetFileName(path).StartsWith("spec-")).SelectMany(path => Cases(path, File.ReadAllLines(path)))];
 
+    // Those that say with the title which clauses of the standard they show: `12.8.17.2, 15.11: an object is made with { }`.
+    public static Example[] OfStandard(string root) => [.. Files(root, "standard").SelectMany(path => Cases(path, File.ReadAllLines(path)))];
+
     static IEnumerable<string> Files(string root, string folder) => Directory.GetFiles(Path.Combine(root, "tests", "tcs", folder), "*.cs").Order(StringComparer.Ordinal);
 
     static IEnumerable<Example> Cases(string path, string[] lines)
@@ -73,7 +85,7 @@ sealed class Examples
     }
 
     // Everything that the compiler has to say against the programs.
-    public IEnumerable<string> Complaints(Example[] examples) => examples.AsParallel().AsOrdered().WithDegreeOfParallelism(Parallelism.MaxDegreeOfParallelism).SelectMany(Complaints);
+    public IEnumerable<string> Complaints(Example[] examples) => examples.AsParallel().AsOrdered().WithDegreeOfParallelism(Threads).SelectMany(Complaints);
 
     IEnumerable<string> Complaints(Example example)
     {
@@ -84,21 +96,18 @@ sealed class Examples
     }
 
     // What the programs use, all together.
-    public Uses UsesOf(Example[] examples)
+    public Users UsersOf(Example[] examples)
     {
-        var uses = new Uses();
-        Parallel.ForEach(examples, Parallelism, example =>
+        (Example Example, Uses Uses)[] all = [.. examples.AsParallel().AsOrdered().WithDegreeOfParallelism(Threads).Select(example => (example, UsesOf(example)))];
+        return new(First(uses => uses.SyntaxKinds), First(uses => uses.Features), First(uses => uses.ConversionKinds), First(uses => uses.BoundKinds));
+
+        Dictionary<string, string> First(Func<Uses, HashSet<string>> itemsOf)
         {
-            var own = UsesOf(example);
-            lock (uses)
-            {
-                uses.SyntaxKinds.UnionWith(own.SyntaxKinds);
-                uses.Features.UnionWith(own.Features);
-                uses.ConversionKinds.UnionWith(own.ConversionKinds);
-                uses.BoundKinds.UnionWith(own.BoundKinds);
-            }
-        });
-        return uses;
+            var first = new Dictionary<string, string>();
+            foreach (var (example, uses) in all)
+                foreach (var item in itemsOf(uses)) first.TryAdd(item, example.Name);
+            return first;
+        }
     }
 
     Uses UsesOf(Example example)

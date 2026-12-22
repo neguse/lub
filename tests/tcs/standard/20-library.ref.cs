@@ -1,0 +1,17 @@
+//---- 20.4: a name behind the highest number
+namespace Sound;
+
+enum Channel { Left = 2147483647, Right } //! highest number
+//---- 20.4: numbers of an enum
+namespace Sound;
+
+enum Channel { Left = 1, Right, Both = 0x10, None = -1 }
+//---- 20.4: a number that is worked out
+namespace Sound;
+
+enum Channel
+{
+    Left = 1,
+    Right = 2,
+    Both = Left | Right, //! a whole number of the kind int
+}

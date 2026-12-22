@@ -1,8 +1,3 @@
-//---- the usings that every C# file begins with
-using System; //! leave this line out
-using System.Collections.Generic; //! leave this line out
-using System.Linq; //! leave this line out
-class Player { }
 //---- one item of a List
 static class Bats
 {
@@ -101,4 +96,23 @@ class Bats
     static void Look(IEnumerable<int> bats) { } //! write List<T>
     static void Call(Action done) { } //! no type Action; give back what happened as data
     static void Pick(Predicate<int> test) { } //! write Func<T, bool>
+}
+//---- the parts of a T? by the names of .NET
+static class Bats
+{
+    static bool Has(int? hp) => hp.HasValue; //! may be null
+    static int Hp(int? hp) => hp.Value; //! may be null
+}
+//---- what a union holds, by the name of .NET
+union Outcome(int, string);
+static class Outcomes { static bool Has(Outcome outcome) => outcome.Value != null; } //! Value
+//---- a Func that is called by the name of .NET
+static class Steps { static int Run(Func<int, int> step) => step.Invoke(3); } //! Invoke
+//---- Equals for what can not be compared
+union Drop(int, string);
+static class Drops
+{
+    static bool A(Drop a, Drop b) => a.Equals(b); //! can not be compared; ask with is or switch
+    static bool B(List<int> a, List<int> b) => a.Equals(b); //! can not be compared; compare what is in it
+    static bool C<T>(T a, T b) => a.Equals(b); //! T can be a type that can not be compared
 }

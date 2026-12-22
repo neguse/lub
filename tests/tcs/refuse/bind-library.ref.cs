@@ -39,3 +39,6 @@ class Other<T> : IGame //! type parameters
     public void Init() { }
     public void Frame(float dt) { }
 }
+//---- a name of an enum behind the highest number
+enum Key { Space = 32, Last = 2147483647, None } //! highest number
+enum Side { Left = 2147483647, Right = -1, Both }

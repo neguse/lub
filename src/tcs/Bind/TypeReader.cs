@@ -109,7 +109,7 @@ class TypeReader
 
     TypeId ReadTuple(Place at, TupleType tuple, TypeUse use)
     {
-        if (!AllowsTuple(use)) return Wrong(at, "a tuple stands only as a result or a local; declare a record struct");
+        if (!AllowsTuple(use)) return Wrong(at, "a tuple stands only as a result, as a local and in the < > of a call; declare a record struct");
         List<string> names = [];
         foreach (var element in tuple.Elements)
         {

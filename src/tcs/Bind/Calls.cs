@@ -98,7 +98,12 @@ static class Calls
         return Finish(body, at, new Callee(name.Text, name.At, methods.Methods, declared.Arguments, null, false), syntax.TypeArguments, arguments);
     }
 
-    static string NoMethod(BodyReader body, TypeId type, string name) => $"{body.Show(type)} has no method {name}{Habits.Instead(name)}";
+    static string NoMethod(BodyReader body, TypeId type, string name)
+    {
+        // Not every type has the == that stands in its place.
+        var way = name == "Equals" && Operators.NoEquality(body, type) is { } why ? $"; {why}" : Habits.Instead(name);
+        return $"{body.Show(type)} has no method {name}{way}";
+    }
 
     // float.IsNaN(x), double.IsFinite(x)
     static Operand ReadNumberTest(BodyReader body, Place at, Name name, TypeId type, NumberKind kind, List<ArgumentSyntax> arguments)
@@ -230,7 +235,8 @@ static class Calls
         List<TypeId> types = [];
         if (written.Count > 0)
         {
-            var given = written.Select(syntax => body.Reader.Read(syntax, TypeUse.Argument));
+            // What a T stands for is only handed on, as a local is.
+            var given = written.Select(syntax => body.Reader.Read(syntax, TypeUse.Local));
             if (written.Count != method.OwnVariables)
             {
                 body.Wrong(callee.At, $"{callee.Name} takes {Words.Counted(method.OwnVariables, "type")}, not {written.Count}");

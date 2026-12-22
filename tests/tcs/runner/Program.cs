@@ -10,6 +10,8 @@ namespace TcsTests;
 //   accept/*.cs   tcs and the C# compiler take the file, and both read the same tree, with the same types, constants and methods in it
 //   refuse/*.cs   cases, each behind a line `//---- title`. A line that ends in `//! text` gives one error with that text in it, one that ends in
 //                 `//! one //! two` gives two, and a line that is nothing but `//! text` speaks of the next line. No other line gives any
+//   standard/*.cs cases like those of refuse/, whose titles begin with the clauses of the C# standard that they show (tools/tcs-spec). One without
+//                 a `//!` is taken like a file of accept/
 //   run/*.cs      programs that print: taken like those of accept/. run/run.sh runs them
 //   the repo      all TinyC# in it: tcs reads the tree that the C# compiler reads, and takes itself, the engine with lubx, and every game as it
 //                 takes a file of accept/. A game is a folder with a .csproj, with all that stands in it and below, and with the same of
@@ -74,6 +76,11 @@ static class Program
         foreach (var file in accept) all.Add((file.NameIn(tests), name => Accept(name, file, tcs, csharp.Value)));
         foreach (var file in Files(Path.Combine(tests, "refuse"), ""))
             foreach (var one in Case.Split(file)) all.Add(($"{file.NameIn(tests)}: {one.Title}", name => Refuse(name, one, tcs)));
+        foreach (var file in Files(Path.Combine(tests, "standard"), ""))
+            foreach (var one in Case.Split(file))
+                all.Add(($"{file.NameIn(tests)}: {one.Title}", one.Expected.Count > 0
+                    ? name => Refuse(name, one, tcs)
+                    : name => Accept(name, [file with { Text = one.Text }], [], tcs, csharp.Value)));
         // A part of the edits of one file is one test, so that a long file does not hold up the others.
         foreach (var file in accept.Where(file => file.NameIn(tests).StartsWith("accept/parse-")))
             foreach (var edits in EditsOf(file).Chunk(100)) all.Add(($"edits of {file.NameIn(tests)}", name => Array.ForEach(edits, edit => Edited(name, file, edit))));

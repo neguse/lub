@@ -492,6 +492,7 @@ class DeclarationReader
         {
             var name = member.Name;
             if (member.Number is { } number) next = NumberOf(reading, number) ?? next;
+            else if (next == int.MinValue) reading.Wrong(name.At, "the name in front of it has the highest number there is; write one here too");
             if (name.Text == "value__") reading.Wrong(name.At, WrongName(name));
             if (names.Any(other => other.Name == name.Text)) reading.Wrong(name.At, $"there is already {Words.A(name.Text)}");
             else names.Add(new EnumName(name.Text, next));
