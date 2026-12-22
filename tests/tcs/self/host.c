@@ -16,7 +16,7 @@
 static int count, code;
 static char **words;
 
-NATIVE(Cli_Host_Arguments) {
+NATIVE(Machine_Host_Arguments) {
   UNUSED;
   TcsList *all = tcs_list(heap, types->result, count - 1);
   for (int i = 1; i < count; i++)
@@ -24,7 +24,7 @@ NATIVE(Cli_Host_Arguments) {
   *(TcsList **)into = all;
 }
 
-NATIVE(Cli_Host_ReadOrNull) {
+NATIVE(Machine_Host_ReadOrNull) {
   UNUSED;
   *(TcsList **)into = NULL;
   FILE *file = fopen(TEXT(0), "rb");
@@ -41,7 +41,7 @@ NATIVE(Cli_Host_ReadOrNull) {
   fclose(file);
 }
 
-NATIVE(Cli_Host_Write) {
+NATIVE(Machine_Host_Write) {
   UNUSED;
   const TcsList *bytes = *(TcsList **)arguments[1];
   size_t size = (size_t)bytes->count;
@@ -50,12 +50,12 @@ NATIVE(Cli_Host_Write) {
   *(bool *)into = file && fclose(file) == 0 && is_whole;
 }
 
-NATIVE(Cli_Host_Error) {
+NATIVE(Machine_Host_Error) {
   UNUSED;
   fprintf(stderr, "%s\n", TEXT(0));
 }
 
-NATIVE(Cli_Host_SetExitCode) {
+NATIVE(Machine_Host_SetExitCode) {
   UNUSED;
   code = *(int32_t *)arguments[0];
 }
@@ -65,8 +65,9 @@ NATIVE(Cli_Host_SetExitCode) {
 
 #define ROW(name) {#name, name}
 static const TcsExternal externals[] = {
-    ROW(Cli_Host_Arguments), ROW(Cli_Host_ReadOrNull), ROW(Cli_Host_Write),
-    ROW(Cli_Host_Error), ROW(Cli_Host_SetExitCode)};
+    ROW(Machine_Host_Arguments), ROW(Machine_Host_ReadOrNull),
+    ROW(Machine_Host_Write), ROW(Machine_Host_Error),
+    ROW(Machine_Host_SetExitCode)};
 
 static TcsProgram *load(const char *path) {
   static uint8_t bytes[1 << 24];
