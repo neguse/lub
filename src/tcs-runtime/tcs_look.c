@@ -1549,7 +1549,9 @@ static void put_json(Json *json, Place place, int32_t depth) {
     return;
   }
   if (name && of.type->kind == TCS_VALUE) {
-    put_members(json, &of, &is_first, depth);
+    // One that has a memory of its own can have another one of its kind inside.
+    if (depth > 0 || of.owner == place.owner)
+      put_members(json, &of, &is_first, depth);
     put(json->into, "}", 1);
     return;
   }

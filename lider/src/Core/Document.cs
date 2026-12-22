@@ -1,5 +1,4 @@
 // One open file: its text in the editor (View), beside the version the game is running (LiveLines) and the version that has been saved but not yet applied by a reload chunk.
-// Saves, whether by the editor's Ctrl+S or by Save, are picked up by Sync from changes in the save count of the text.
 using Lub;
 using LiderEditor;
 
@@ -7,8 +6,6 @@ namespace LiderCore;
 
 class Document
 {
-    // The path as the list of files has it ("" for a file without a name)
-    public required string Path;
     // The view that edits it
     public required DocView View;
     // The version the game is running: the last loaded content, or the content applied by a reload chunk after a save (shown in the back layer as the old version of changed lines)
@@ -23,14 +20,17 @@ class Document
     public int Saved = 0;
     public int Landed = 0;
 
-    public static Document Make(string path, DocView view)
+    public static Document Make(DocView view)
     {
-        var document = new Document { Path = path, View = view };
+        var document = new Document { View = view };
         document.LiveLines = document.Lines();
         document.saves = view.Doc.Saves;
         document.changeId = view.Doc.ChangeId();
         return document;
     }
+
+    // "" for a file without a name
+    public string Path() => View.Doc.Path;
 
     public bool Dirty() => View.Doc.IsDirty();
     // Cursor line and byte column (both from 0)
@@ -45,8 +45,8 @@ class Document
     // The lines as they are now
     public List<string> Lines() => [.. View.Doc.Lines];
 
-    // Picks up changes to the editor's text and saves (after passing keys, and every frame)
-    public void Sync()
+    // Picks up what the editor changed in the text, and its saves. true if it was saved
+    public bool Sync()
     {
         var change = View.Doc.ChangeId();
         if (change != changeId)
@@ -60,20 +60,16 @@ class Document
             saved = Lines();
             Saved++;
             Revision++;
+            return true;
         }
-    }
-
-    public void Save()
-    {
-        View.Doc.Save();
-        Sync();
+        return false;
     }
 
     // The game took in saved source: what was saved before that is what it runs now.
     // Returns the fields whose initial value changed with it and is not taken over by running objects ("Type.Field")
     public List<string> Reloaded()
     {
-        Sync();
+        _ = Sync();
         if (saved is not { } lines)
             return [];
         var changed = Declarations.ChangedValues(LiveLines, lines);
@@ -178,30 +174,8 @@ class Document
         return LiveLine(line) < 0;
     }
 
-    // Types at the cursor (may contain newlines)
-    public void Type(string s)
-    {
-        View.Doc.TextInput(s);
-        Sync();
-    }
-
     public void MoveTo(int line, int col)
     {
         View.Doc.SetCaret(line + 1, col + 1);
-    }
-
-    // Moves to the first occurrence of text (false if there is none)
-    public bool Find(string text)
-    {
-        var n = LineCount();
-        for (var i = 0; i < n; i++)
-        {
-            if (Text(i).IndexOrNull(text) is { } at)
-            {
-                MoveTo(i, at);
-                return true;
-            }
-        }
-        return false;
     }
 }

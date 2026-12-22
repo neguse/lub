@@ -26,7 +26,7 @@ class Constants
             {
                 if (value.Reading is { } before && !before.IsStale) continue;
                 Read(value);
-                if (value.Reading is { } reading && reading.Values.Count > 0) canHaveCircles = true;
+                if (value.Reading is { } reading && reading.Values != null) canHaveCircles = true;
             }
             if (canHaveCircles) FindCircles();
         }
@@ -60,7 +60,7 @@ class Constants
 
     void FindCircles()
     {
-        var edges = Declared.Values.Select(value => value.Reading is { } reading ? reading.Values.Select(needed => needed.Number) : []);
+        var edges = Declared.Values.Select(value => value.Reading is { } reading && reading.Values is { } needed ? needed.Select(one => one.Number) : []);
         var components = Components.Find(edges);
         hasCircles = false;
         for (var i = 0; i < edges.Count; i++)
@@ -78,7 +78,7 @@ class Constants
     public void AddErrors(List<DeclaredType> types, List<Error> errors)
     {
         if (!hasCircles) return;
-        var components = Components.Find(Declared.Values.Select(value => value.Reading is { } reading ? reading.Values.Select(needed => needed.Number) : []));
+        var components = Components.Find(Declared.Values.Select(value => value.Reading is { } reading && reading.Values is { } needed ? needed.Select(one => one.Number) : []));
         HashSet<int> said = [];
         foreach (var type in types)
             foreach (var field in type.Fields)

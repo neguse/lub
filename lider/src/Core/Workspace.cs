@@ -180,7 +180,6 @@ class Workspace
     // Called every frame while lider is shown
     public void Tick(float dt)
     {
-        TakeDeleted();
         if (FollowDisk)
             foreach (var doc in Docs)
                 doc.View.Doc.FollowDisk();
@@ -225,13 +224,13 @@ class Workspace
     {
         if (DocAt(path) is { } open)
             return open;
-        var doc = Document.Make(path, Editor.Open(path));
+        var doc = Document.Make(Editor.Open(path));
         Docs.Add(doc);
         return doc;
     }
 
     // The open file with this path (null if it is not open)
-    public Document? DocAt(string path) => path == "" ? null : Docs.FirstOrNull(doc => doc.Path == path);
+    public Document? DocAt(string path) => path == "" ? null : Docs.FirstOrNull(doc => doc.Path() == path);
 
     // Path of a file directly under Root (written the same way as Walk)
     public string PathOf(string name)
@@ -258,30 +257,32 @@ class Workspace
             Editor.AskDelete(path, view);
     }
 
-    // Cleans up the windows and Documents of files the user chose to delete
-    void TakeDeleted()
+    // Shows the files that the user opened in the editor, and closes those that the user deleted there
+    void TakeFiles()
     {
+        foreach (var path in Editor.Opened)
+            FocusOn(path);
+        Editor.Opened.Clear();
         if (Editor.Deleted.Count == 0)
             return;
         foreach (var path in Editor.Deleted)
         {
-            if (Docs.FirstOrNull(doc => doc.View.Doc.Path == path) is not { } doc)
+            if (DocAt(path) is not { } doc)
                 continue;
             CloseTabOf(doc);
             Docs.Remove(doc);
             Editor.Close(doc.View);
             if (Drafts is { } drafts)
-                drafts.Forget(this, doc.Path);
+                drafts.Forget(this, path);
         }
         Editor.Deleted.Clear();
         Rescan();
     }
 
-    // Lets the editor follow the focus, and the open files their text and their saves.
-    // When an unnamed file was saved with a name, uses that file's path
+    // Lets the editor follow the focus, and the open files their text and their saves
     public void Sync()
     {
-        TakeOpened();
+        TakeFiles();
         if (FocusWindow is { } window)
         {
             var view = window.Code().View();
@@ -290,18 +291,17 @@ class Workspace
             Editor.Focus(view);
         }
         Editor.Step();
+        var isNew = false;
         foreach (var doc in Docs)
         {
             if (doc.View != Editor.Window)
                 doc.View.Step(false);
-            doc.Sync();
+            // A file that was saved under a new name is not in the list yet
+            if (doc.Sync() && !Files.Contains(doc.Path()))
+                isNew = true;
         }
-        var named = Docs.Where(doc => doc.Path == "" && doc.View.Doc.Path != "");
-        // The new file is not in the list yet, so rescans before using the path from the list
-        if (named.Count > 0)
+        if (isNew)
             Rescan();
-        foreach (var doc in named)
-            doc.Path = Resolve(doc.View.Doc.Path) ?? doc.View.Doc.Path;
     }
 
     // The game took in saved source. started tells whether it started over with it
@@ -463,7 +463,7 @@ class Workspace
     const int MaxHistory = 100;
 
     // Cursor position of the focused window
-    public Place? Here() => Focus() is { } doc && doc.Path != "" ? new Place { Path = doc.Path, Line = doc.Line(), Col = doc.Col() } : null;
+    public Place? Here() => Focus() is { } doc && doc.Path() != "" ? new Place { Path = doc.Path(), Line = doc.Line(), Col = doc.Col() } : null;
 
     // Remembers the place before a jump
     public void Remember(Place? from)
@@ -559,7 +559,7 @@ class Workspace
 
     string TabTitle(Document doc)
     {
-        var path = doc.Path == "" ? "untitled" : Relative(doc.Path);
+        var path = doc.Path() == "" ? "untitled" : Relative(doc.Path());
         return doc.Dirty() ? $"{path} *" : path;
     }
 
@@ -606,25 +606,19 @@ class Workspace
         Editor.SetMods(new Mods((mods & KeyMods.Ctrl) != 0, (mods & KeyMods.Shift) != 0, (mods & KeyMods.Alt) != 0));
     }
 
-    // Types as a key in the US layout, with only the commands of the editor
-    public bool UsKey(Key key, bool down) => Type(key, down, UsLayout.Code(key, Editor.Mods.Shift), UsLayout.Code(key, false), name => Editor.Run(name));
-
-    // Passes key to the editor view of the focused window, and also passes the character for printable keys (not while Ctrl is held).
+    // Passes key, which went down, to the editor view of the focused window, and also passes the character for printable keys (not while Ctrl is held).
     // typed and plain are the parts of the same names of KeyDownEvent.
     // Keys become commands through the table (Keymap), which run runs by name (false if the command does not apply), and characters that did not become commands go into the focused Code.
-    // true if the key was handled
-    public bool Type(Key key, bool down, int typed, int plain, Func<string, bool> run)
+    public void Type(Key key, int typed, int plain, Func<string, bool> run)
     {
         // Modifier key state comes through SetMods (lub knows which physical keys are modifier keys)
         if (key == Key.LeftShift || key == Key.RightShift || key == Key.LeftCtrl || key == Key.RightCtrl || key == Key.LeftAlt || key == Key.RightAlt)
-            return true;
-        if (down && key == Key.Escape && ShownAsset != "" && !Editor.Modal())
+            return;
+        if (key == Key.Escape && ShownAsset != "" && !Editor.Modal())
         {
             ShownAsset = "";
-            return true;
+            return;
         }
-        if (!down)
-            return true;
         sinceKey = 0;
         // While focus is not on Code, removes the editor's focus so the commands inside the editor do not take effect
         var doc = other == null ? Focus() : null;
@@ -635,17 +629,6 @@ class Workspace
         var used = Keymap.NameOf(key, plain) is { } name && Editor.Key(name, run);
         if (!used && doc != null && !Editor.Mods.Ctrl && typed != 0)
             Editor.Text(Texts.CharOf(typed));
-        if (doc is { } typedInto)
-            typedInto.Sync();
-        TakeOpened();
-        return true;
-    }
-
-    // Shows the files that were opened by editor commands in tabs and moves focus to them
-    void TakeOpened()
-    {
-        foreach (var path in Editor.Opened)
-            FocusOn(path == "" ? "" : Resolve(path) ?? path);
-        Editor.Opened.Clear();
+        TakeFiles();
     }
 }

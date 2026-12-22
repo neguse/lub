@@ -70,7 +70,7 @@ class TestWhatis : IGame
         }
         else if (stage == 3 && lider.Work().Focus() is { } focus)
         {
-            Test.Check(focus.Path.EndsWith("game/Game.cs"), $"the click opened {focus.Path}");
+            Test.Check(focus.Path().EndsWith("game/Game.cs"), $"the click opened {focus.Path()}");
             Test.Pass();
         }
     }

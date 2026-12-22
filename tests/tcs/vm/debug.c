@@ -11,9 +11,10 @@
 //   into, over, out, go, give up   when it has paused
 //   stack
 //   look <path>, inside <path>     a value, and what is inside of it
+//   json <depth> [path], objects <depth>
 //   set <path> <value>
 //   lines, values, costs, kept     what has come together
-//   save, load                     a state
+//   save, load                     a state; `cut <bytes>` leaves only so many
 //   edit                           goes on in the next program
 //   heap <number>                  another one with the same program
 #include "tcs_c.h"
@@ -114,6 +115,25 @@ static void show_node(void *context, const TcsNode *node) {
   puts("");
 }
 
+static void why_not(bool is_good) {
+  if (!is_good)
+    printf("no: %s\n", tcs_why(heap));
+}
+
+static void show_object(void *context, const TcsNode *node) {
+  (void)context;
+  printf("%s (%s) id %u\n", node->path, node->type, (unsigned)node->id);
+}
+
+static void show_json(const char *what) {
+  const char *path = strchr(what, ' ');
+  TcsBytes json = {0};
+  why_not(tcs_write_json(heap, path ? path + 1 : "", atoi(what), 5, &json));
+  if (json.size)
+    printf("%s\n", (const char *)json.bytes);
+  free(json.bytes);
+}
+
 static void show_line(void *context, const TcsLine *line) {
   int32_t *count = context;
   printf("%s%d", (*count)++ ? " " : "", (int)line->line);
@@ -176,11 +196,6 @@ static TcsHeap *open_heap(void) {
   if (!tcs_start(made))
     printf("no start: %s\n", tcs_stopped(made)->text);
   return made;
-}
-
-static void why_not(bool is_good) {
-  if (!is_good)
-    printf("no: %s\n", tcs_why(heap));
 }
 
 static void edit(void) {
@@ -251,6 +266,10 @@ static void obey(const char *line) {
     why_not(tcs_look_at(heap, rest, show_node, NULL));
   } else if (is(line, "inside", &rest)) {
     why_not(tcs_look(heap, rest, 0, 100, show_node, NULL));
+  } else if (is(line, "json", &rest)) {
+    show_json(rest);
+  } else if (is(line, "objects", &rest)) {
+    why_not(tcs_objects(heap, atoi(rest), 5, show_object, NULL));
   } else if (is(line, "set", &rest)) {
     const char *end = strchr(rest, ' ');
     char path[200];
@@ -267,6 +286,8 @@ static void obey(const char *line) {
     tcs_vm_take_kept(heap, show_kept, NULL);
   } else if (is(line, "save", &rest)) {
     why_not(tcs_save(heap, &saved));
+  } else if (is(line, "cut", &rest)) {
+    saved.size = (size_t)atoi(rest);
   } else if (is(line, "load", &rest)) {
     why_not(tcs_load(heap, saved.bytes, saved.size));
   } else if (is(line, "edit", &rest)) {

@@ -21,7 +21,7 @@ class EntryWriter
 
     public void Wrong(Place at, string text)
     {
-        Entry.Faults.Add(new Fault(at, text));
+        Entry.Faults = Few.With(Entry.Faults, new Fault(at, text));
     }
 
     // The number of a type without a T.

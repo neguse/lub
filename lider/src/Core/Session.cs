@@ -18,7 +18,7 @@ static class Session
     }
 
     // Line 1 is "<Sys.Seconds when written> <index of the focused window>".
-    // Per window, "window <shown tab> <width> <height> <scale> <whether the size was set>", followed per tab by "tab <line> <column> <top line> <path from Root>" (line and column from 0, top line from 1)
+    // Per window, "window <shown tab> <width> <height> <scale> <whether the size was set>", followed per tab by "tab <line> <column> <top line> <path>" (line and column from 0, top line from 1)
     public static void Save(Workspace w, float now)
     {
         List<string> lines = [$"{now} {(w.FocusWindow is { } focusWindow ? w.Windows().IndexOrNull(item => item == focusWindow) ?? -1 : -1)}"];
@@ -26,7 +26,7 @@ static class Session
         {
             lines.Add($"window {window.Code().Tab} {window.WidthPx} {window.HeightPx} {window.Scale} {(window.Sized ? 1 : 0)}");
             foreach (var doc in window.Code().Tabs)
-                lines.Add($"tab {doc.Line()} {doc.Col()} {doc.View.FirstVisibleLine()} {w.Relative(doc.Path)}");
+                lines.Add($"tab {doc.Line()} {doc.Col()} {doc.View.FirstVisibleLine()} {doc.Path()}");
         }
         _ = Io.SaveText(PathIn(w), lines.Join("\n"));
     }
@@ -59,11 +59,12 @@ static class Session
             if (f[0] == "tab" && f.Count >= 5 && f[4] != "")
             {
                 // The path may contain spaces
-                var rel = f[4];
+                var file = f[4];
                 for (var k = 5; k < f.Count; k++)
-                    rel = $"{rel} {f[k]}";
-                // Files outside Root are written with their path as is
-                var doc = w.Open(rel.StartsWith("/") ? rel : w.PathOf(rel));
+                    file = $"{file} {f[k]}";
+                if (!Paths.Exists(file))
+                    continue;
+                var doc = w.Open(file);
                 doc.MoveTo(f[1].ToIntOrNull() ?? 0, f[2].ToIntOrNull() ?? 0);
                 doc.View.ScrollToTop(f[3].ToIntOrNull() ?? 1);
                 docs.Add(doc);

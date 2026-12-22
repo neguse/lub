@@ -52,9 +52,9 @@ class TestState : IGame
             // After recording, add a field to the class and save
             w.FocusOn(Options.TestFile);
             var doc = lider.FocusFile();
-            Test.Check(doc.Find("public int A = 5;"), "no field to edit");
-            doc.Type("public int B = 7;\n    ");
-            doc.Save();
+            Test.Check(Ed.GoTo(doc, "public int A = 5;"), "no field to edit");
+            Ed.Put(doc, "public int B = 7;\n    ");
+            Ed.SaveFile(doc);
             stage = 3;
         }
         else if (stage == 3 && lider.NumberOf($"{LiderTest.Game}.T", "B") == 7)

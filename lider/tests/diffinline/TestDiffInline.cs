@@ -48,7 +48,7 @@ class TestDiffInline : IGame
                 Ed.Press(Key.Delete);
             }
             doc.MoveTo(7, doc.Text(7).ByteCount() - 1);
-            doc.Type("0");
+            Ed.Put(doc, "0");
             Ed.Step();
         }
         if (frames == 8)
@@ -66,7 +66,7 @@ class TestDiffInline : IGame
             Test.Check(Ed.CursorLine(view) == 8, $"clicking line 8 went to line {Ed.CursorLine(view)}");
             Ed.Click(view, Ed.TextX(view) + 4, Ed.LineY(view, 9) + lh * 0.5f);
             Test.Check(Ed.CursorLine(view) == 9, $"clicking line 9 went to line {Ed.CursorLine(view)}");
-            doc.Save();
+            Ed.SaveFile(doc);
             _ = doc.Reloaded();
         }
         if (frames == 10)

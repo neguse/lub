@@ -82,7 +82,7 @@ class TestRedraw : IGame
         }
         if (frames == typedAt)
         {
-            doc.Type("1");
+            Ed.Put(doc, "1");
             Ed.Step();
             Ed.Prepare(part, text, log);
             Test.Check(text.Version == lastVersion, "typing drew a new glyph");

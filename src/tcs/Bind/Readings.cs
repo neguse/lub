@@ -13,9 +13,10 @@ class Reading
     // Where the name of the piece stood when it was read. All places in here, and in what was made of it, are of that time.
     public required int Start;
     public int Shift = 0; // how far it has moved since then
-    public List<Error> Errors = [];
-    public List<Mention> Mentions = [];
-    public List<ValueNumber> Values = []; // the values that it asked for
+    // Each is null where there is nothing, as it is for most.
+    public List<Error>? Errors = null;
+    public List<Mention>? Mentions = null;
+    public List<ValueNumber>? Values = null; // the values that it asked for
     public bool IsStale = false;
     public bool IsGone = false;
 
@@ -35,11 +36,27 @@ class Reading
         if (Work is KnownValue value) Backlog.MovedValues.Add(value);
     }
 
+    public void Wrong(Place at, string text)
+    {
+        Errors = Few.With(Errors, new Error(at, text));
+    }
+
     public Place Placed(Place at) => new Place(at.File, at.Start + Shift, at.End + Shift);
 
     public void AddErrors(List<Error> to)
     {
-        foreach (var error in Errors) to.Add(error with { At = Placed(error.At) });
+        foreach (var error in Errors ?? []) to.Add(error with { At = Placed(error.At) });
+    }
+}
+
+// Lists of which most would be empty.
+static class Few
+{
+    public static List<T> With<T>(List<T>? all, T one)
+    {
+        var some = all ?? [];
+        some.Add(one);
+        return some;
     }
 }
 
@@ -93,16 +110,20 @@ class Backlog
     // Everything has been read.
     public void End(Reading reading)
     {
-        if (reading.Errors.Count > 0) Count(reading.Work, 1);
-        if (reading.Mentions.Count > 0) Read.Add(reading);
+        if (reading.Errors != null) Count(reading.Work, 1);
+        if (reading.Mentions != null) Read.Add(reading);
     }
 
     // Nothing is left of it.
     public void Drop(Reading? reading)
     {
         if (reading is not { } old || old.IsGone) return;
+        if (old.Errors != null) Count(old.Work, -1);
+        // Whoever has given an answer to it still has it for a while.
         old.IsGone = true;
-        if (old.Errors.Count > 0) Count(old.Work, -1);
+        old.Errors = null;
+        old.Mentions = null;
+        old.Values = null;
     }
 
     void Count(Work work, int more)

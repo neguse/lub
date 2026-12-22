@@ -71,6 +71,7 @@ class Steps
         var names = new Names { Table = table, Facts = facts };
         var declared = new DeclarationReader { Names = names, Table = table, Facts = facts, Backlog = new Backlog { } };
         var types = new TypeChecks { Declared = declared };
+        var bodies = new Bodies { Declared = declared, IsTold = isTold };
         return new Steps
         {
             Table = table,
@@ -78,9 +79,9 @@ class Steps
             Declared = declared,
             Constants = new Constants { Declared = declared },
             Checks = new DeclarationChecks { Declared = declared },
-            Bodies = new Bodies { Declared = declared, IsTold = isTold },
+            Bodies = bodies,
             Types = types,
-            Gatherer = Gatherer.Make(declared, types),
+            Gatherer = Gatherer.Make(declared, bodies, types),
         };
     }
 
