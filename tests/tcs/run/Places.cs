@@ -81,9 +81,13 @@ static class Program
     static List<int> someInts = [1, 2, 3];
     static List<Deep> someDeeps = [];
 
+    // No way leads to its result.
+    static Deep Never(string why) => throw new Exception(why);
+
     static void Main()
     {
         Statics();
+        Console.WriteLine($"{(aDeep.Long == 0L ? Never("no number") : aDeep).Long}");
         Through("bool", true, false, x => $"{x}");
         Through("byte", (byte)7, (byte)255, x => $"{x}");
         Through("int", 1, int.MinValue, x => $"{x}");

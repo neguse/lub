@@ -70,6 +70,7 @@ class CFunction
         List<string> all = ["  (void)h;"];
         var keeps = Unit.KeptBy(Number);
         if (Unit.IsLambda(Number)) all.Add("  (void)func;");
+        if (Types.IsLarge(Function.Result)) all.Add("  (void)to;");
         for (var i = 0; i < Function.Registers.Count; i++)
         {
             var type = Function.Registers[i].Type;
