@@ -20,14 +20,14 @@ class TestFields : IGame
     LiderTest lider = new LiderTest { };
     FieldValues fields = new FieldValues { };
     List<Declaration> decls = [
-        new Declaration { Name = "Depot.Limit", Line = 0, Const = true },
-        new Declaration { Name = "Depot.Calm", Line = 1 },
-        new Declaration { Name = "Depot.Ticks", Line = 2 },
-        new Declaration { Name = "Solo.Power", Line = 3 },
-        new Declaration { Name = "Mote.Hp", Line = 4 },
-        new Declaration { Name = "Mote.Name", Line = 7 },
-        new Declaration { Name = "Depot", Line = 5, IsType = true },
-        new Declaration { Name = "Mote", Line = 6, IsType = true },
+        new Declaration("Depot.Limit", DeclarationKind.Const, 0, 0),
+        new Declaration("Depot.Calm", DeclarationKind.Static, 1, 1),
+        new Declaration("Depot.Ticks", DeclarationKind.Static, 2, 2),
+        new Declaration("Solo.Power", DeclarationKind.Field, 3, 3),
+        new Declaration("Mote.Hp", DeclarationKind.Field, 4, 4),
+        new Declaration("Mote.Name", DeclarationKind.Field, 7, 7),
+        new Declaration("Depot", DeclarationKind.Type, 5, 5),
+        new Declaration("Mote", DeclarationKind.Type, 6, 6),
     ];
     int frames = 0;
     // The stage being checked, and the frame where counting started for that stage (the frame where the game's change was seen, or where the stage was entered; 0 if not yet)

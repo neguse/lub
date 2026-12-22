@@ -304,13 +304,23 @@ class Workspace
             Rescan();
     }
 
+    Dictionary<string, DeclarationReader> readers = [];
+
+    // What reads the declarations of the file: any version of its text, and the quicker the less is different from the one of the last time
+    public DeclarationReader ReaderOf(string path)
+    {
+        var reader = readers.GetOrNull(path) ?? new DeclarationReader { };
+        readers[path] = reader;
+        return reader;
+    }
+
     // The game took in saved source. started tells whether it started over with it, notes what it could not keep
     public void Reloaded(bool started, List<ReloadNote> notes)
     {
         ReloadNotes = notes;
         InitChanged = [];
         foreach (var doc in Docs)
-            foreach (var name in doc.Reloaded())
+            foreach (var name in doc.Reloaded(ReaderOf(doc.Path())))
                 if (!started)
                     InitChanged.Add(name);
         ErrorsVersion++;

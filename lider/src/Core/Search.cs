@@ -177,7 +177,7 @@ class Search
     {
         var name = "";
         foreach (var d in DeclarationsIn(path))
-            if (d.IsCode && d.Line + 1 <= line)
+            if (d.Kind == DeclarationKind.Method && d.Line + 1 <= line)
                 name = d.Name;
         return name;
     }
@@ -323,7 +323,7 @@ class Search
             lines = TextBuffer.Lines(text);
         }
         file.Items.Clear();
-        file.Declarations = Declarations.Scan(lines);
+        file.Declarations = w.ReaderOf(path).Read(lines);
         foreach (var d in file.Declarations)
             file.Items.Add(new SearchItem { Text = d.Name, Path = path, Line = d.Line, Where = $"{w.Relative(path)}:{d.Line + 1}" });
         return true;

@@ -293,7 +293,7 @@ class InspectTree
         foreach (var m in MembersOf(walk, cls))
         {
             var name = m.Decl.Name.Slice(cls.ByteCount() + 1);
-            if (m.Decl.IsCode)
+            if (m.Decl.Kind == DeclarationKind.Method)
             {
                 if (methods)
                     Rows.Add(new InspectRow
@@ -335,7 +335,7 @@ class InspectTree
             for (var i = 0; i < decls.Count; i++)
             {
                 var d = decls[i];
-                if (d.IsType || !d.Name.StartsWith($"{cls}."))
+                if (d.Kind == DeclarationKind.Type || !d.Name.StartsWith($"{cls}."))
                     continue;
                 var glows = known ?? MethodGlows(w, path, decls);
                 known = glows;
@@ -355,7 +355,7 @@ class InspectTree
             {
                 var at = -1;
                 for (var i = 0; i < decls.Count; i++)
-                    if (decls[i].IsCode && decls[i].Line + 1 <= line)
+                    if (decls[i].Kind == DeclarationKind.Method && decls[i].Line + 1 <= line)
                         at = i;
                 if (at >= 0)
                     ages[at] = Math.Min(ages[at], w.Trace.Frame - passed);
@@ -428,6 +428,6 @@ class Walk
 // A direct declaration of a class and, for methods, its recent-execution strength
 class Member
 {
-    public Declaration Decl = new Declaration { };
+    public required Declaration Decl;
     public required float Glow;
 }
