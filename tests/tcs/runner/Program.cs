@@ -13,12 +13,16 @@ namespace TcsTests;
 //   the repo      all TinyC# in it: tcs reads the tree that the C# compiler reads, and takes itself as it takes a file of accept/
 //   edits         accept/parse-*.cs with one token taken out, doubled or moved: never a crash, few errors for one mistake, and what tcs still
 //                 takes, the C# compiler reads as the same tree
+//   pack          made-up programs with every kind of instruction and type: what Pack writes is read back as the same
 //
 // A file that ends in .ref.cs is a file of a library.
 static class Program
 {
     // As many as one removed token can give: the place itself, and what the text behind it then is.
     const int MostErrors = 3;
+
+    // So many that every case of every union comes up.
+    const int MadeUp = 100;
 
     const int MostShown = 200;
     const int Threads = 4;
@@ -62,6 +66,15 @@ static class Program
         // A part of the edits of one file is one test, so that a long file does not hold up the others.
         foreach (var file in accept.Where(file => file.NameIn(tests).StartsWith("accept/parse-")))
             foreach (var edits in EditsOf(file).Chunk(100)) all.Add(($"edits of {file.NameIn(tests)}", name => Array.ForEach(edits, edit => Edited(name, file, edit))));
+        for (var i = 0; i < MadeUp; i++)
+        {
+            var seed = i;
+            all.Add(($"pack {seed}", name =>
+            {
+                if (Packed.Difference(seed) is { } difference) Fail(name, difference);
+            }
+            ));
+        }
 
         var chosen = all.Where(test => test.Name.Contains(part)).ToArray();
         Parallel.ForEach(chosen, new ParallelOptions { MaxDegreeOfParallelism = Threads }, test =>

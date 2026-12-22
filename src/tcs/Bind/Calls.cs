@@ -292,11 +292,16 @@ static class Calls
             return new Operand(at, new NoResult(method.Name.Text, [.. arguments.First, OnList(at, method.Name.Text, values)]));
         Expression code = body.Declarations.Members[method.In.Number].Content is InterfaceContent asked && asked.Methods.IndexOrNull(one => one == number) is { } place
             ? new CallInterface(values[0], place, values.Skip(1), result)
+            : IsFilled(body.Declarations, method) ? new NewFilled(values[0], values[1], result)
             : new Call(body.Use(TargetOf(body.Declarations, number, method), types, at), values, result);
         return result == Types.None
             ? new Operand(at, new NoResult(method.Name.Text, [.. arguments.First, Writer.Make(at, new Evaluate(code))]))
             : Operands.Of(at, result, Writer.After(arguments.First, code));
     }
+
+    // The one method that Lists leaves to the runtime.
+    static bool IsFilled(Declarations declarations, Method method) =>
+        method.Body is NoBody && declarations.Names.Types[method.In.Number].WholeName == $"{NameTable.Library}.Lists";
 
     static Statement OnList(Place at, string name, List<Expression> values) => Writer.Make(at, name switch
     {

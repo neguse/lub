@@ -19,6 +19,7 @@ static class Program
         Edges();
         Itself();
         Kinds();
+        Filled();
         Long();
         Graph();
         Library();
@@ -77,6 +78,34 @@ static class Program
         Console.WriteLine($"{rows[1][1]} {copy[copy.Count - 1]} {rows.Count}");
         rows[rows[2][0] - 199] = [9, 9];
         Console.WriteLine($"{rows.Select(row => Of(row)).Join(" ")}");
+    }
+
+    // The same item many times, of every kind and size.
+    static void Filled()
+    {
+        var node = new Node { Value = 4 };
+        List<int> row = [1];
+        var bools = Lists.Repeat(true, 3);
+        var bytes = Lists.Repeat((byte)200, 300);
+        var longs = Lists.Repeat(1L << 40, 2);
+        var floats = Lists.Repeat(-0f, 5);
+        var doubles = Lists.Repeat(0.1, 2);
+        var strings = Lists.Repeat($"{row.Count}!", 1000);
+        var points = Lists.Repeat(new Point(1, 2), 3);
+        var tags = Lists.Repeat(new Tagged(new Point(3, 4), "t"), 2);
+        List<int?> maybes = Lists.Repeat<int?>(null, 2);
+        var nodes = Lists.Repeat(node, 3);
+        var rows = Lists.Repeat(row, 2);
+        var none = Lists.Repeat("", 0);
+        nodes[1].Value++;
+        rows[0].Add(2);
+        points[1] = new Point(5, 6);
+        points.Add(points[0]);
+        maybes[1] = 7;
+        none.Add("one");
+        floats[4] = 1f / floats[0];
+        Console.WriteLine($"{bools.Select(x => $"{x}").Join(" ")} {bytes.Count} {bytes.Sum(x => x)} {longs[1]} {floats.Select(x => $"{x}").Join(" ")} {doubles[1]} {strings.Count} {strings[999]}");
+        Console.WriteLine($"{points.Select(x => $"{x}").Join(" ")} {tags[1]} {maybes.Select(x => $"{x ?? -1}").Join(" ")} {nodes[2].Value} {Of(rows[1])} {none.Count}");
     }
 
     static void Kinds()

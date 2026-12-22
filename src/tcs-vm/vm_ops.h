@@ -143,6 +143,7 @@
   OP(NEW_BOX, "WpRnI.", PURE)                                                  \
   OP(NEW_OBJECT, "WpI.I.", PURE)                                               \
   OP(NEW_LIST, "WpRnI.", PURE)                                                 \
+  OP(NEW_FILLED, "WpR4RnI.", PURE) /* d: the type of the list */               \
   OP(NEW_STRING, "WpRnI.", PURE)                                               \
   OP(NEW_FUNC, "WpRnI.", PURE)                                                 \
   OP(CHECK_CASE, "R4I.", 0)                                                    \
