@@ -35,6 +35,8 @@ C# と違う答えを出すことはない。TinyC# の規則が C# の規則よ
 
 記法は C# 規格の 6.2.2 と同じである。右の列は、C# 規格の節と、Roslyn の `SyntaxKind` である。
 
+文、式、型、パターンは 200 段まで、`$"…"` の `{ }` は 100 段まで入れ子にできる。`a + b + c` のように左へ続くものも、1 つごとに 1 段である。それより深ければ error である。
+
 ### 2.1 ファイル
 
 ```antlr
@@ -119,8 +121,7 @@ declaration
           : ('var' | type) name '=' expression ';'
           | 'var' '(' designation (',' designation)+ ')' '=' expression ';' ;
 embedded  : block
-          | place '=' expression ';'
-          | place ('+=' | '-=' | '*=' | '/=' | '%=' | '&=' | '|=' | '^=' | '<<=' | '>>=' | '>>>=') expression ';'
+          | place assignment_operator expression ';'
           | place ('++' | '--') ';'
           | '_' '=' expression ';'
           | call ';'
@@ -135,6 +136,7 @@ section   : ('case' pattern | 'default') ':' statement+ ;
 loop      : 'while' '(' expression ')' embedded
           | 'for' '(' ('var' | type) name '=' expression ';' expression ';' step ')' embedded
           | 'foreach' '(' 'var' (name | '(' designation (',' designation)+ ')') 'in' expression ')' embedded ;
+assignment_operator : '=' | '+=' | '-=' | '*=' | '/=' | '%=' | '&=' | '|=' | '^=' | '<<=' | '>>=' | '>>>=' ;
 step      : place assignment_operator expression | place ('++' | '--') | call ;
 place     : name | expression '.' name | expression '[' expression (',' expression)? ']' ;
 designation : name | '_' ;
@@ -710,6 +712,22 @@ class Game : IGame
 | `enum` の番号 | C の側の番号と合わせる | 20.4 | `EqualsValueClause` |
 | 引数の型の `Func<…>?` | 渡さなくてもよい関数 | 8.9.3 | `NullableType` |
 | `[Initial]` | メソッドの前に書けば、そのメソッドを初期値 (7.1) の中で呼べる。クラスの前に書けば、その `static` のメソッド全部。ほかの属性はない | 23.3 | `AttributeList`、`Attribute` |
+
+2 章の文法は、ライブラリのファイルでは次の所が変わる。
+
+```antlr
+type_front     : initial? 'internal'? 'static'? 'partial'? ;
+member_front   : initial? ('public' | 'internal')? 'static'? ;
+partial_method : initial? ('public' | 'internal') 'static'? 'partial' signature_head constraint* ';' ;
+initial        : '[' 'Initial' ']' ;
+constraint     : 'where' name ':' ('struct' | 'class') ;
+enum_member    : name ('=' expression)? ;
+```
+
+- `type_front` は型の前に書く。`initial` と `static` は `class` だけ、`partial` は `class` と `record struct` と `union` だけに付く。
+- `member_front` はメンバーの前に書く。`initial` が付くのはメソッドだけである。
+- `partial_method` は `partial` の型の中に書く。`public` も `internal` もない、中身のないメソッドは、C# が黙って消すので書けない。
+- `constraint` は、型とメソッドの `{` `;` `=>` の前に書く。
 
 言語が名前で知っている型と、その特別な書き方は次のとおりである。
 

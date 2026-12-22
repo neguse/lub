@@ -148,6 +148,6 @@ static class Cases
             hash = (hash ^ part) * odd;
             hash ^= hash >> 32;
         }
-        return (int)(hash ^ hash >> 29);
+        return (int)(hash * odd >> 32);
     }
 }

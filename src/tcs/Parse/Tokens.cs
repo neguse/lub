@@ -26,6 +26,7 @@ class Tokens
     public Token Now() => Source.Tokens[at];
     public TokenKind KindAt(int number) => failed || number >= Source.Tokens.Count ? TokenKind.End : Source.Tokens[number].Kind;
     public TokenKind Ahead(int count) => KindAt(at + count);
+    public string TextAhead(int count) => Ahead(count) == TokenKind.End ? "" : Source.Tokens[at + count].Text;
     public bool Is(TokenKind kind) => KindAt(at) == kind;
     public bool Failed() => failed;
     // Whether nothing stands between the token `count` steps ahead and the one before it.
@@ -60,6 +61,14 @@ class Tokens
         else if (IsWord(token.Kind) && !token.StartsLine) Fail($"expected {what}; {token.Text} is a word of C# and no name");
         else Stop(Here(), $"expected {what}");
         return new Name(Here(), "");
+    }
+
+    // A name that is made here; ExpectName also reads those that are looked up.
+    public Name NewName(string what)
+    {
+        var name = ExpectName(what);
+        if (name.Text.Contains("__")) Refuse(name.At, $"{name.Text} has two _ in a row; C# keeps such names for itself");
+        return name;
     }
 
     public static bool IsWord(TokenKind kind) => kind >= TokenKind.Foreign && kind <= TokenKind.With;
@@ -137,6 +146,12 @@ class Tokens
     {
         if (failed) return;
         if (Now().Kind != TokenKind.Wrong) errors.Add(new Error(place, text));
+        failed = true;
+    }
+
+    // What follows belongs to a mistake that has been told. It is stepped over like after a Fail.
+    public void GiveUp()
+    {
         failed = true;
     }
 

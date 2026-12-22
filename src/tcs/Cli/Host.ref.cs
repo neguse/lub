@@ -1,4 +1,4 @@
-namespace Cli;
+namespace Machine;
 
 // What tcs needs from the machine that it runs on.
 static partial class Host

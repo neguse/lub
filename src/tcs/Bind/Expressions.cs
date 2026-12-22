@@ -105,12 +105,18 @@ static class Expressions
     public static Condition ReadTest(BodyReader body, ExpressionSyntax syntax)
     {
         var condition = ReadBoth(body, syntax);
-        _ = body.Note(condition.Value);
         body.Set = condition.WhenTrue;
         return condition;
     }
 
     static Condition ReadBoth(BodyReader body, ExpressionSyntax syntax)
+    {
+        var condition = ReadWays(body, syntax);
+        _ = body.Note(condition.Value);
+        return condition;
+    }
+
+    static Condition ReadWays(BodyReader body, ExpressionSyntax syntax)
     {
         switch (syntax.Form)
         {
@@ -162,9 +168,9 @@ static class Expressions
         if (operand.Form is NullOperand) operand = body.Fail(operand.At, "null is nothing that could be asked");
         var of = Conversions.Settle(body, operand);
         var before = body.Set;
-        if (body.Purpose != Purpose.Run) return new Condition(body.Fail(at, "an initial value asks nothing with is"), before, before);
         // The names are there also when something is wrong, so that they are not missing further down.
         var fit = Patterns.ReadQuestion(body, at, syntax.Question, of is { } known ? known.Type : TypeTable.Unknown, true);
+        if (body.Purpose != Purpose.Run) return new Condition(body.Fail(at, "an initial value asks nothing with is"), null, null);
         if (of is not { } value || fit is not { } right) return new Condition(Operands.Fail(at), null, null);
         List<Statement> first = [];
         var held = body.Hold(first, at, value.Code);
@@ -199,7 +205,7 @@ static class Expressions
         var other = ReadOutcome(body, syntax.Else);
         body.Set = Flow.Join(before, body.Set);
         if (left is not { } value) return Operands.Fail(at);
-        if (body.Table().InMaybe(value.Type) is not { } inside) return body.Fail(syntax.Of.At, $"a {body.Show(value.Type)} is always there, so nothing stands behind a ??");
+        if (body.Table().InMaybe(value.Type) is not { } inside) return body.Fail(syntax.Of.At, $"{body.A(value.Type)} is always there, so nothing stands behind a ??");
         if (body.Purpose != Purpose.Run) return body.Fail(at, "an initial value has no ??");
         List<Statement> first = [];
         var held = body.Hold(first, at, value.Code);
@@ -211,6 +217,7 @@ static class Expressions
                 return Operands.Of(at, inside, Writer.After(first, content));
             case Operand right:
                 if (right.Form is Failed) return Operands.Fail(at);
+                if (right.Form is NullOperand) return body.Fail(right.At, "?? null changes nothing; leave it out");
                 if (!Conversions.Can(body, right, inside) && Conversions.Can(body, right, value.Type))
                     return Operands.Of(at, value.Type, Writer.After(first, new Conditional(new IsCase(held, 1), held, Conversions.To(body, right, value.Type))));
                 if (!Conversions.Can(body, right, inside) && right.Form is Typed typed && Conversions.CanChange(body.Contents, inside, typed.Type))
@@ -264,7 +271,7 @@ static class Expressions
         body.Set = isRight ? behind : before;
         if (!isRight) return Operands.Fail(at);
         if (body.Purpose != Purpose.Run) return body.Fail(at, "an initial value has no switch");
-        _ = Patterns.AskCovering(body, at, fits, syntax.Arms.Select(arm => arm.Pattern.At), subject.Type);
+        _ = Patterns.AskCovering(body, at, fits, syntax.Arms.Select(arm => arm.Pattern.At), subject.Type, "_");
         if (branches.All(branch => branch is StopBranch)) return body.Fail(at, "no arm gives a value; write throw as a statement");
         return Choices.SettleSwitch(body, at, new SwitchOperand(first, subject, fits, branches));
     }

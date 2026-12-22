@@ -45,7 +45,8 @@ static class Constants
         // It has been marked as wrong when it asked for itself.
         if (field.Value is BeingRead) field.Value = value is Constant found ? found : new NoConstant();
         if (field.Value is NoConstant && value is NullConstant) declarations.ConstErrors.Add(new Error(field.Initial.At, "a const is never null"));
-        return field.Value is Constant known ? known : null;
+        if (field.Value is Constant known) return known;
+        return null;
     }
 
     static void ReadDefault(Declarations declarations, DefaultValue value, TypeId type, Site site)
@@ -78,9 +79,14 @@ static class Constants
             }
             return Numbers.KindOf(type) is { } kind ? Numbers.Change(value, kind) : value;
         }
-        if (operand.Form is CharacterOperand character && Numbers.KindOf(type) is { } wide)
+        if (operand.Form is CharacterOperand character)
         {
-            if (wide != NumberKind.Byte) return Numbers.Change(character.Number, wide);
+            if (Numbers.KindOf(type) is { } wide && wide != NumberKind.Byte) return Numbers.Change(character.Number, wide);
+            _ = Conversions.To(body, operand, type);
+            return null;
+        }
+        if (operand.Form is NullOperand)
+        {
             _ = Conversions.To(body, operand, type);
             return null;
         }

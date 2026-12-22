@@ -5,14 +5,16 @@
 #   gcc clang                -O2
 #   gcc-check clang-check    -O1 with the address and the undefined behavior sanitizer
 #   emcc                     -O2, and node runs it
-# TCS is the command that turns C# files into a C file: `$TCS <out.c> <files ...>`.
+# LUB_TCS is the tcs to use (scripts/build-tcs-dotnet.sh).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 src=$(cd "$here/../../../src" && pwd)
 runtime=$src/tcs-runtime
 out=${OUT:-$(mktemp -d)}
 mkdir -p "$out"
-: "${TCS:?the command that turns C# files into a C file}"
+tcs=${LUB_TCS:-$("$here/../../../scripts/build-tcs-dotnet.sh")} || exit 1
+libraries=()
+for file in "$src"/tcs-system/*.cs "$src"/tcs-system/tcs/*.cs "$here"/*.ref.cs; do libraries+=(--lib "$file"); done
 
 flags="-std=c17 -Wall -Wextra -Werror -ffp-contract=off -I $runtime"
 emcc_link="-sALLOW_MEMORY_GROWTH -sEXIT_RUNTIME"
@@ -37,7 +39,7 @@ variants=${VARIANTS:-gcc}
 }
 for variant in $variants; do
   mkdir -p "$out/$variant"
-  for file in "$here/host.c" "$runtime"/*.c "$runtime"/{fmt,math,utf8}/*.c; do
+  for file in "$here"/{host,engine}.c "$runtime"/*.c "$runtime"/{fmt,math,utf8}/*.c; do
     compile "$variant" -c -o "$out/$variant/$(basename "$file" .c).o" "$file" || exit 1
   done
 done
@@ -48,13 +50,14 @@ fail() {
   failed=1
 }
 names=("$@")
-[ $# -gt 0 ] || for file in "$here"/*.cs; do names+=("$(basename "$file" .cs)"); done
+[ $# -gt 0 ] || for file in "$here"/*.cs; do [[ $file == *.ref.cs ]] || names+=("$(basename "$file" .cs)"); done
 for name in "${names[@]}"; do
   times=$(sed -n 's,^// Runs \([0-9]*\) times\.$,\1,p' "$here/$name.cs")
   times=${times:-3}
-  dotnet "$out/dotnet/run.dll" "$name" "$times" >"$out/$name.expected" 2>"$out/$name.expected-stops"
+  space=$(sed -n 's,^namespace \([A-Za-z]*\);.*,\1,p' "$here/$name.cs")
+  dotnet "$out/dotnet/run.dll" "$space" "$times" >"$out/$name.expected" 2>"$out/$name.expected-stops"
   end=$?
-  $TCS "$out/$name.c" "$here/$name.cs" >"$out/$name.log" 2>&1 || {
+  $tcs c "$out/$name.c" "${libraries[@]}" "$here/$name.cs" >"$out/$name.log" 2>&1 || {
     fail "$name: not compiled" && head -5 "$out/$name.log"
     continue
   }

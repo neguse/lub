@@ -1,3 +1,5 @@
+using Machine;
+
 namespace Cli;
 
 static class Tcs

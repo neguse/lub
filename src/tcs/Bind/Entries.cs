@@ -17,7 +17,7 @@ static class Entries
             var method = declarations.Methods[i];
             if (method.Name.Text != "Main" || method.Kind != MethodKind.Static || declarations.Names.Types[method.In.Number].IsLibrary) continue;
             if (method.Variables.Count > 0 || method.Parameters.Count > 0 || method.Result != Types.None)
-                errors.Add(new Error(method.Name.At, "a program begins with `static void Main()`: it takes nothing, gives nothing and has no types to fill in"));
+                errors.Add(new Error(method.Name.At, "a program begins with `static void Main()`: it takes nothing, gives nothing and has no type parameters"));
             else if (found != null) errors.Add(new Error(method.Name.At, "there is already a Main, and a program begins in one place"));
             else found = new MethodNumber(i);
         }
@@ -34,7 +34,7 @@ static class Entries
             var declared = declarations.Names.Types[i];
             if (declarations.Members[i].Content is not ClassContent content) continue;
             if (!content.Interfaces.Any(one => declarations.Table.Of(one) is Declared x && x.Type == asked)) continue;
-            if (declared.Heading.Parameters.Count > 0) errors.Add(new Error(declared.Heading.Name.At, "the class of a game has no types to fill in"));
+            if (declared.Heading.Parameters.Count > 0) errors.Add(new Error(declared.Heading.Name.At, "the class of a game has no type parameters"));
             foreach (var field in content.Fields)
                 if (field.Initial == null) errors.Add(new Error(field.Name.At, "the engine makes the game with new and nothing in it, so no field is required"));
             games.Add(new TypeNumber(i));

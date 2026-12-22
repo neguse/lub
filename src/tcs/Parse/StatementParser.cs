@@ -130,7 +130,7 @@ static class StatementParser
     {
         TypeSyntax? type = null;
         if (!tokens.Take(TokenKind.Var)) type = TypeParser.ReadType(tokens);
-        var name = tokens.ExpectName("the name of the variable");
+        var name = tokens.NewName("the name of the variable");
         if (tokens.Is(TokenKind.Comma)) tokens.Fail(NoSecond);
         if (tokens.Is(TokenKind.Semicolon))
         {
@@ -230,6 +230,8 @@ static class StatementParser
         tokens.Expect(TokenKind.OpenBrace);
         while (tokens.Is(TokenKind.Case) || tokens.Is(TokenKind.Default)) sections.Add(ReadSection(tokens));
         if (sections.Count == 0) tokens.Lack("case or default");
+        for (var i = 0; i < sections.Count - 1; i++)
+            if (IsRest(sections[i].Pattern)) tokens.Refuse(sections[i].Pattern.At, "default stands behind all the others");
         tokens.Expect(TokenKind.CloseBrace);
         return new SwitchSyntax(on, sections);
     }
@@ -243,7 +245,7 @@ static class StatementParser
         {
             tokens.Expect(TokenKind.Case);
             pattern = PatternParser.ReadPattern(tokens);
-            if (pattern.Form is AnyPattern any && any.Gets == null) tokens.Refuse(pattern.At, "in a switch with statements the rest is written default:");
+            if (IsRest(pattern)) tokens.Refuse(pattern.At, "in a switch with statements the rest is written default:");
         }
         tokens.Expect(TokenKind.Colon);
         var isWhole = !tokens.Failed();
@@ -253,12 +255,14 @@ static class StatementParser
         return new SectionSyntax(pattern, statements);
     }
 
+    static bool IsRest(PatternSyntax pattern) => pattern.Form is AnyPattern any && any.Gets == null;
+
     // Whether a loop with a name stands here, or what looks like one.
     static bool IsLabel(Tokens tokens) => tokens.Is(TokenKind.Name) && tokens.Ahead(1) == TokenKind.Colon;
 
     static StatementForm ReadLabeled(Tokens tokens)
     {
-        var label = tokens.ExpectName("a name");
+        var label = tokens.NewName("a name");
         tokens.Expect(TokenKind.Colon);
         if (tokens.Is(TokenKind.While) || tokens.Is(TokenKind.For) || tokens.Is(TokenKind.Foreach)) return ReadLoop(tokens, label);
         tokens.Refuse(label.At, "only a loop has a name");
@@ -281,7 +285,7 @@ static class StatementParser
         tokens.Expect(TokenKind.For);
         var open = tokens.Position();
         tokens.Expect(TokenKind.OpenParen);
-        if (!IsDeclaration(tokens)) tokens.Fail("a for makes its own variable: for (var i = 0; i < 3; i++); all else is a while");
+        if (!IsDeclaration(tokens)) tokens.Fail($"{NoWord(tokens)}a for makes its own variable: for (var i = 0; i < 3; i++); all else is a while");
         var counter = ReadLocal(tokens);
         if (tokens.Is(TokenKind.Comma)) tokens.Fail(NoSecond);
         tokens.Expect(TokenKind.Semicolon);
@@ -297,6 +301,11 @@ static class StatementParser
         return new ForSyntax(label, counter, condition, step, ReadEmbedded(tokens));
     }
 
+    const string WithVar = "a foreach is written with var: foreach (var x in xs)";
+
+    // What is said first about a word that only C# has.
+    static string NoWord(Tokens tokens) => tokens.Is(TokenKind.Foreign) ? $"there is no {tokens.Now().Text}; " : "";
+
     // 'foreach' '(' 'var' (name | '(' designation (',' designation)+ ')') 'in' expression ')' embedded
     static ForeachSyntax ReadForeach(Tokens tokens, Name? label)
     {
@@ -304,15 +313,16 @@ static class StatementParser
         var open = tokens.Position();
         tokens.Expect(TokenKind.OpenParen);
         List<Name> names = [];
+        if (tokens.Is(TokenKind.Foreign)) tokens.Fail($"{NoWord(tokens)}{WithVar}");
         if (!tokens.Take(TokenKind.Var) && !tokens.Failed())
         {
-            tokens.Refuse(tokens.Of(tokens.Now()), "a foreach is written with var: foreach (var x in xs)");
+            tokens.Refuse(tokens.Of(tokens.Now()), WithVar);
             if (tokens.Is(TokenKind.OpenParen)) tokens.SkipBrackets();
             else if (tokens.Ahead(1) != TokenKind.In) _ = TypeParser.ReadType(tokens);
-            names.Add(tokens.Is(TokenKind.In) ? new Name(tokens.Here(), "") : tokens.ExpectName("the name of the variable"));
+            names.Add(tokens.Is(TokenKind.In) ? new Name(tokens.Here(), "") : tokens.NewName("the name of the variable"));
         }
         else if (tokens.Is(TokenKind.OpenParen)) names = ReadDesignations(tokens);
-        else names.Add(tokens.ExpectName("the name of the variable"));
+        else names.Add(tokens.NewName("the name of the variable"));
         tokens.Expect(TokenKind.In);
         var list = ExpressionParser.ReadExpression(tokens);
         tokens.Close(open);
@@ -345,9 +355,14 @@ static class StatementParser
     static BlockSyntax ReadForeign(Tokens tokens)
     {
         var token = tokens.Now();
-        if (tokens.Ahead(1) != TokenKind.OpenBrace && tokens.Ahead(1) != TokenKind.OpenParen) tokens.Fail(Words.Advice(token.Text));
+        if (token.Text != "do" && tokens.Ahead(1) != TokenKind.OpenBrace && tokens.Ahead(1) != TokenKind.OpenParen) tokens.Fail(Words.Advice(token.Text));
         tokens.Refuse(tokens.Of(token), Words.Advice(token.Text));
-        ReadForeignBlock(tokens);
+        if (token.Text == "do" && tokens.Ahead(1) != TokenKind.OpenBrace)
+        {
+            _ = tokens.Next();
+            _ = ReadOne(tokens);
+        }
+        else ReadForeignBlock(tokens);
         while (tokens.Now().Text == "catch" || tokens.Now().Text == "finally") ReadForeignBlock(tokens);
         if (token.Text == "do" && tokens.Is(TokenKind.While)) ReadForeignBlock(tokens);
         _ = tokens.Take(TokenKind.Semicolon);
@@ -358,6 +373,11 @@ static class StatementParser
     {
         _ = tokens.Next();
         if (tokens.Is(TokenKind.OpenParen)) tokens.SkipBrackets();
+        if (tokens.TextAhead(0) == "when")
+        {
+            _ = tokens.Next();
+            if (tokens.Is(TokenKind.OpenParen)) tokens.SkipBrackets();
+        }
         if (tokens.Is(TokenKind.OpenBrace)) _ = ReadBlock(tokens);
     }
 

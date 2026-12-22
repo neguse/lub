@@ -68,7 +68,8 @@ internal static partial class Keys
             hash ^= hash >> 32;
         }
         foreach (var unit in text) hash = (hash ^ unit) * Odd;
-        return (int)(hash >> 32);
+        // A product mixes upwards only, and a dictionary looks at the lowest bits.
+        return (int)(hash * Odd >> 32);
     }
 
     public static partial int Order<T>(T a, T b)

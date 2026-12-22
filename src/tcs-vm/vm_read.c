@@ -854,6 +854,31 @@ static void check_functions(Reader *reader) {
   }
 }
 
+// An interface names the classes that have it.
+static void set_classes(Reader *reader) {
+  Module *module = reader->module;
+  int32_t count = module->program.type_count;
+  for (int32_t i = 0; i < count; i++)
+    for (int32_t k = 0; k < module->shapes[i].implementation_count; k++)
+      module->types[module->shapes[i].implementations[k].interface]
+          .member_count++;
+  for (int32_t i = 0; i < count; i++) {
+    TcsType *type = &module->types[i];
+    if (type->kind != TCS_INTERFACE)
+      continue;
+    type->members = take(reader, (size_t)type->member_count, sizeof(TcsMember));
+    type->member_count = 0;
+  }
+  for (int32_t i = 0; i < count; i++)
+    for (int32_t k = 0; k < module->shapes[i].implementation_count; k++) {
+      TcsType *type =
+          &module->types[module->shapes[i].implementations[k].interface];
+      TcsMember *classes = (TcsMember *)type->members;
+      classes[type->member_count++] =
+          (TcsMember){.name = module->types[i].name, .type = &module->types[i]};
+    }
+}
+
 static void read_games(Reader *reader) {
   Module *module = reader->module;
   int32_t count = read_count(reader);
@@ -893,6 +918,7 @@ static void read_module(Reader *reader, const TcsExternal *externals,
   if (reader->at != reader->end)
     bad(reader, "the module goes on behind its end");
   check_functions(reader);
+  set_classes(reader);
 }
 
 TcsProgram *tcs_vm_load(const uint8_t *bytes, size_t size,
