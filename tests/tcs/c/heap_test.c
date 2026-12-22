@@ -108,8 +108,35 @@ static void strings(void) {
   tcs_heap_free(heap);
 }
 
+// What a call has given back lies ready for the next one, if it needs as much
+// again, and what is in use is not given out twice.
+static void room_for_the_next_call(void) {
+  enum { MANY = 100000 };
+  TcsHeap *heap = tcs_heap_new(&program, NULL);
+  chance = 7;
+  CHECK(tcs_start(heap));
+  void *items = tcs_list(heap, &types[NUMBERS], MANY)->items;
+  tcs_collect(heap, false);
+  CHECK(tcs_list(heap, &types[NUMBERS], MANY / 4)->items != items);
+  TcsList *kept = tcs_list(heap, &types[NUMBERS], MANY - 100);
+  CHECK(kept->items == items);
+  ((Node **)statics_of(heap)->all->items)[0]->numbers = kept;
+  tcs_wrote(heap, ((Node **)statics_of(heap)->all->items)[0]);
+  size_t before = heap->memory.old_bytes;
+  tcs_collect(heap, false);
+  CHECK(heap->memory.old_bytes > before + (MANY - 100) * sizeof(int32_t));
+  CHECK(tcs_list(heap, &types[NUMBERS], MANY)->items != items);
+  CHECK(tcs_heap_check(heap));
+  tcs_collect(heap, false);
+  tcs_collect(heap, false); // needed nothing
+  for (int i = 0; i < TCS_LARGE_SIZES; i++)
+    CHECK(!heap->spare_large[i]);
+  tcs_heap_free(heap);
+}
+
 int main(void) {
   random_changes();
+  room_for_the_next_call();
   collects_by_itself();
   stops();
   watching();
