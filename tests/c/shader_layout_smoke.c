@@ -163,6 +163,42 @@ static void expect_fs(const char *label, const char *decls, const char *body,
   expect_graphics(label, kQuadVs, fs, pairs, err_needle);
 }
 
+// SDL_GPU runs on Vulkan 1.0, which takes SPIR-V 1.0 only.
+static void expect_spirv_1_0(const char *label, const char *vs,
+                             const char *fs) {
+  ShaderBlob b[2] = {{0}, {0}};
+  ShaderReflection refl;
+  char err[1024] = {0};
+  int ok = shader_compile(vs, fs, SHADER_TARGET_SDLGPU, &b[0], &b[1], &refl,
+                          err, sizeof(err));
+  for (int i = 0; ok && i < 2; i++) {
+    uint32_t version = ((const uint32_t *)b[i].spirv)[1];
+    CHECK(version == 0x00010000, "%s: SPIR-V version %x in stage %d", label,
+          (unsigned)version, i);
+    shader_blob_free(&b[i]);
+  }
+  report(label, ok, NULL, err);
+}
+
+static void run_spirv_version(void) {
+  // Functions that other stages have too, in newer versions of SPIR-V
+  expect_spirv_1_0(
+      "spirv version of derivatives", kQuadVs,
+      "struct FSIn { float2 uv : TEXCOORD0; };\n"
+      "StructuredBuffer<float4> tints;\n"
+      "[shader(\"fragment\")] float4 fs_main(FSIn i)\n"
+      "    : SV_Target {\n"
+      "  return tints[int(i.uv.x)] * (ddx(i.uv.x) + ddy(i.uv.y) +\n"
+      "                               fwidth(i.uv.x)); }\n");
+  // The stage still has to have what it uses
+  expect_graphics("derivative in the vertex stage",
+                  "struct VSOut { float4 pos : SV_Position; };\n"
+                  "[shader(\"vertex\")] VSOut vs_main(uint vid :\n"
+                  "    LUB_VERTEX_ID) {\n"
+                  "  VSOut o; o.pos = ddx(float4(vid, 0, 0, 1)); return o; }\n",
+                  kFs, NULL, "'vertex' stage");
+}
+
 static void run_texture_target(ShaderTargetBackend target) {
   g_target = target;
   expect_fs("macro texture", "LUB_TEXTURE2D(a);", "LUB_SAMPLE(a, i.uv)", NULL,
@@ -596,6 +632,7 @@ static void run_shared_stage(ShaderTargetBackend target) {
 int main(void) {
   run_target(SHADER_TARGET_SDLGPU);
   run_texture_target(SHADER_TARGET_SDLGPU);
+  run_spirv_version();
   run_texture_target(SHADER_TARGET_WGSL);
   run_wgsl_groups();
   run_storage_format_target(SHADER_TARGET_SDLGPU);

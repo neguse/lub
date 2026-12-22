@@ -1803,19 +1803,33 @@ static bool compile_wgsl_stage_native(const char *src, const char *entry,
   return true;
 }
 
-// Compiles one stage for every target but WGSL.
-static bool compile_native_stage(ShaderTargetBackend target,
-                                 SglShaderStage stage, const char *src,
-                                 CompiledStage *out, char *err_buf,
-                                 size_t err_buf_size) {
+// What Slang makes of one stage. The session has to outlive the rest.
+struct LinkedStage {
+  ComPtr<ISession> session;
+  ComPtr<IComponentType> linked;
+  ComPtr<IBlob> code;
+};
+
+// Has Slang compile one stage. `capabilities` is whether Slang works out what
+// every function needs: with it, a function that the stage doesn't have is an
+// error, and the code asks for all that the functions need.
+static bool link_native_stage(ShaderTargetBackend target, SglShaderStage stage,
+                              const std::string &source, bool capabilities,
+                              LinkedStage *out, char *err_buf,
+                              size_t err_buf_size) {
   TargetDesc slang_target = {};
   configure_target(&slang_target, target);
+  slang::CompilerOptionEntry ignore = {
+      slang::CompilerOptionName::IgnoreCapabilities,
+      {slang::CompilerOptionValueKind::Int, !capabilities, 0, nullptr, nullptr},
+  };
   SessionDesc sd = {};
   sd.targets = &slang_target;
   sd.targetCount = 1;
   sd.defaultMatrixLayoutMode = SLANG_MATRIX_LAYOUT_ROW_MAJOR;
-  ComPtr<ISession> session;
-  if (SLANG_FAILED(g_slang.g->createSession(sd, session.writeRef()))) {
+  sd.compilerOptionEntries = &ignore;
+  sd.compilerOptionEntryCount = 1;
+  if (SLANG_FAILED(g_slang.g->createSession(sd, out->session.writeRef()))) {
     if (err_buf && err_buf_size)
       snprintf(err_buf, err_buf_size, "createSession failed");
     return false;
@@ -1825,9 +1839,8 @@ static bool compile_native_stage(ShaderTargetBackend target,
   std::string name = stage == SGL_STAGE_VERTEX     ? "user_vs"
                      : stage == SGL_STAGE_FRAGMENT ? "user_fs"
                                                    : "user_cs";
-  std::string source = std::string(prelude_for_target(target)) + src;
   ComPtr<IBlob> diag;
-  IModule *modRaw = session->loadModuleFromSourceString(
+  IModule *modRaw = out->session->loadModuleFromSourceString(
       name.c_str(), (name + ".slang").c_str(), source.c_str(), diag.writeRef());
   if (!modRaw) {
     copy_diag(diag.get(), err_buf, err_buf_size);
@@ -1847,23 +1860,41 @@ static bool compile_native_stage(ShaderTargetBackend target,
 
   IComponentType *components[] = {module.get(), ep.get()};
   ComPtr<IComponentType> composite;
-  if (SLANG_FAILED(session->createCompositeComponentType(
-          components, 2, composite.writeRef(), diag.writeRef()))) {
+  if (SLANG_FAILED(out->session->createCompositeComponentType(
+          components, 2, composite.writeRef(), diag.writeRef())) ||
+      SLANG_FAILED(composite->link(out->linked.writeRef(), diag.writeRef())) ||
+      SLANG_FAILED(out->linked->getEntryPointCode(0, 0, out->code.writeRef(),
+                                                  diag.writeRef()))) {
     copy_diag(diag.get(), err_buf, err_buf_size);
     return false;
   }
-  ComPtr<IComponentType> linked;
-  if (SLANG_FAILED(composite->link(linked.writeRef(), diag.writeRef()))) {
-    copy_diag(diag.get(), err_buf, err_buf_size);
+  return true;
+}
+
+// Compiles one stage for every target but WGSL.
+static bool compile_native_stage(ShaderTargetBackend target,
+                                 SglShaderStage stage, const char *src,
+                                 CompiledStage *out, char *err_buf,
+                                 size_t err_buf_size) {
+  std::string source = std::string(prelude_for_target(target)) + src;
+  LinkedStage checked, plain;
+  if (!link_native_stage(target, stage, source, true, &checked, err_buf,
+                         err_buf_size))
     return false;
-  }
-  ComPtr<IBlob> code;
-  if (SLANG_FAILED(
-          linked->getEntryPointCode(0, 0, code.writeRef(), diag.writeRef()))) {
-    copy_diag(diag.get(), err_buf, err_buf_size);
+  // SDL_GPU runs on Vulkan 1.0, which takes SPIR-V 1.0. Slang writes the newest
+  // version that a function needs in any stage: ddx is made for the ray tracing
+  // stages too, and those need 1.4. Without the capabilities Slang keeps to the
+  // version of the profile. The errors they give are out of the way by then.
+  static const uint32_t kSpirv1_0 = 0x00010000;
+  bool too_new =
+      target == SHADER_TARGET_SDLGPU &&
+      ((const uint32_t *)checked.code->getBufferPointer())[1] > kSpirv1_0;
+  if (too_new && !link_native_stage(target, stage, source, false, &plain,
+                                    err_buf, err_buf_size))
     return false;
-  }
-  ProgramLayout *layout = linked->getLayout(0, diag.writeRef());
+  const LinkedStage &made = too_new ? plain : checked;
+  ComPtr<IBlob> diag;
+  ProgramLayout *layout = made.linked->getLayout(0, diag.writeRef());
   if (!layout) {
     copy_diag(diag.get(), err_buf, err_buf_size);
     return false;
@@ -1877,13 +1908,13 @@ static bool compile_native_stage(ShaderTargetBackend target,
       out->refl.workgroup[i] = (int)sizes[i];
   }
   ComPtr<slang::IMetadata> md;
-  linked->getEntryPointMetadata(0, 0, md.writeRef(), diag.writeRef());
+  made.linked->getEntryPointMetadata(0, 0, md.writeRef(), diag.writeRef());
   if (!fill_global_reflection(layout, &out->refl, stage, target, md.get(),
                               err_buf, err_buf_size))
     return false;
 
-  out->code.assign((const char *)code->getBufferPointer(),
-                   code->getBufferSize());
+  out->code.assign((const char *)made.code->getBufferPointer(),
+                   made.code->getBufferSize());
   if (target == SHADER_TARGET_METAL)
     msl_pack_buffer_structs(out->code);
   return true;
