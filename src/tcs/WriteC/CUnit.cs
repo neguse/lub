@@ -56,6 +56,9 @@ class CUnit
         _ => false,
     };
 
+    // What a function of the program takes first is the heap, then, for a lambda, the Func, then the place for a large result, and then its
+    // parameters, a large one by its place. Nobody changes it there: a register of the caller stands still during the call.
+
     // The number and, for whoever reads the C, the name.
     public string NameOf(int function)
     {
@@ -68,8 +71,13 @@ class CUnit
         var function = FunctionOf(number);
         List<string> parameters = ["TcsHeap *h"];
         if (IsLambda(number)) parameters.Add("TcsFunc *func");
-        for (var i = KeptBy(number); i < function.ParameterCount; i++) parameters.Add($"{Types.Name(function.Registers[i].Type)} r{i}");
-        return $"static {Types.Name(function.Result)} {NameOf(number)}({parameters.Join(", ")})";
+        if (Types.IsLarge(function.Result)) parameters.Add($"{Types.Name(function.Result)} *to");
+        for (var i = KeptBy(number); i < function.ParameterCount; i++)
+        {
+            var type = function.Registers[i].Type;
+            parameters.Add($"{Types.Handed(type)}{(Types.IsLarge(type) ? "a" : "r")}{i}");
+        }
+        return $"static {Types.Result(function.Result)} {NameOf(number)}({parameters.Join(", ")})";
     }
 
     public string StringOf(string text)

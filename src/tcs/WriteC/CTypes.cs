@@ -9,6 +9,8 @@ class CTypes
     public required List<TypeInfo> Infos;
     // For each type whether a value of it can hold a pointer; empty until somebody asks.
     Dictionary<TypeId, bool> withPointers = [];
+    // For each struct the bytes that it takes; empty until somebody asks.
+    Dictionary<TypeId, int> sizes = [];
 
     public TypeInfo InfoOf(TypeId type) => Infos[type.Number];
     public Shape ShapeOf(TypeId type) => InfoOf(type).Shape;
@@ -55,6 +57,36 @@ class CTypes
         MaybeShape x => !IsPointer(x.Of),
         _ => false,
     };
+
+    // A struct that takes more than two registers of a machine. Functions hand it to each other by its place.
+    public bool IsLarge(TypeId type) => IsStruct(type) && SizeOf(type) > 16;
+
+    // About as many bytes as it takes where a pointer has 8.
+    int SizeOf(TypeId type)
+    {
+        if (sizes.GetOrNull(type) is { } known) return known;
+        var size = ShapeOf(type) switch
+        {
+            Plain x => x switch
+            {
+                Plain.None => 0,
+                Plain.Bool or Plain.Byte => 1,
+                Plain.Int or Plain.Float => 4,
+                Plain.Long or Plain.Double or Plain.String => 8,
+            },
+            EnumShape => 4,
+            ClassShape or InterfaceShape or ListShape or FuncShape => 8,
+            MaybeShape x => IsPointer(x.Of) ? 8 : SizeOf(x.Of) + 4,
+            ValueShape x => x.Parts.Sum(part => SizeOf(part.Type)),
+            UnionShape x => 8 + (x.Cases.Select(one => one.IsBoxed ? 8 : SizeOf(one.Type)).MaxByOrNull(bytes => bytes) ?? 0),
+        };
+        sizes[type] = size;
+        return size;
+    }
+
+    // As a parameter, and as what stands in front of the name of a function.
+    public string Handed(TypeId type) => IsLarge(type) ? $"const {Name(type)} *" : $"{Name(type)} ";
+    public string Result(TypeId type) => IsLarge(type) ? "void" : Name(type);
 
     // Whether the collector finds something behind a value of the type.
     public bool HasPointers(TypeId type)
