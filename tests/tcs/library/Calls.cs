@@ -36,7 +36,7 @@ static class Calls
     public static string Write(Declared[] functions)
     {
         var text = new System.Text.StringBuilder();
-        void Line(string line) => text.Append(line).Append('\n');
+        void Line(string line) => _ = text.Append(line).Append('\n');
         Line("// Written by tests/tcs/library.");
         Line("#include \"library_test.h\"");
         foreach (var (name, value) in new[] { ("Int", "int32_t"), ("Long", "int64_t"), ("Float", "float"), ("Double", "double") })

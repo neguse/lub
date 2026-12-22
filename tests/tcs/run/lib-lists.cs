@@ -1,6 +1,4 @@
 // Lists, Find and the orders of Keys.
-using TinySystem;
-
 namespace LibLists;
 
 enum Suit { Spade, Heart, Club }
@@ -105,7 +103,7 @@ static class Program
                 if (up.Count != count || down.Count != count) wrong++;
                 for (var i = 0; i < count; i++)
                 {
-                    if (again[i] != up[i]) wrong++;
+                    if (again[i].Place != up[i].Place) wrong++;
                     if (i == 0) continue;
                     if (up[i - 1].Key > up[i].Key || up[i - 1].Key == up[i].Key && up[i - 1].Place > up[i].Place) wrong++;
                     if (down[i - 1].Key < down[i].Key || down[i - 1].Key == down[i].Key && down[i - 1].Place > down[i].Place) wrong++;

@@ -124,7 +124,7 @@ sealed class Inputs(int count)
     string Text(string[] chars, int most)
     {
         var text = new StringBuilder();
-        for (var n = chance.Next(most + 1); n > 0; n--) text.Append(chars[chance.Next(chars.Length)]);
+        for (var n = chance.Next(most + 1); n > 0; n--) _ = text.Append(chars[chance.Next(chars.Length)]);
         return text.ToString();
     }
 

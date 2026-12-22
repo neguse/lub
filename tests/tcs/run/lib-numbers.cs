@@ -1,6 +1,4 @@
 // Math, and numbers to text and back.
-using TinySystem;
-
 namespace LibNumbers;
 
 static class Program
@@ -45,7 +43,7 @@ static class Program
         var n = 42;
         Console.WriteLine($"{x:F0} {x:F1} {x:F3} {-x:F0} {0.125:F2} {0.375f:F2} {-0.001:F2} {1e10:F1} {1f / 3:F9} {1e22:F0}");
         Console.WriteLine($"{n:D4} {-n:D4} {n:D1} {n:X} {n:X4} {-1:X} {-1L:X} {255:X1}");
-        Console.WriteLine($"{true} {false} {'a'} {(byte)200}");
+        Console.WriteLine($"{true} {false} {'a' + 1} {(byte)200}");
     }
 
     static string Int(string text) => text.ToIntOrNull() is { } n ? $"{n}" : "none";

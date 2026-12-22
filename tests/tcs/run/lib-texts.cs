@@ -1,6 +1,4 @@
 // Texts: strings, the places in them, and what an editor does with a line.
-using TinySystem;
-
 namespace LibTexts;
 
 static class Program

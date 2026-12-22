@@ -1,12 +1,12 @@
 // Dictionary, HashSet and the hashes of Keys.
-using TinySystem;
-
 namespace LibDictionary;
 
 enum Suit { Spade, Heart, Club }
 record struct Card(Suit Suit, int Rank);
+record struct Place(int X, int Y);
+record struct Entry(int Key, int Value);
 record struct Spot(string Room, Card? Card, float Height);
-record struct Gone;
+record struct Gone();
 union Target(Card, string, Gone);
 class Hero
 {
@@ -58,8 +58,8 @@ static class Program
         Console.WriteLine($"cards {Shown(cards.GetOrNull(new Card(Suit.Club, 3)))} {Shown(cards.GetOrNull(new Card(Suit.Club, 4)))}");
         Dictionary<Suit, int> suits = [(Suit.Spade, 1), (Suit.Club, 2)];
         Console.WriteLine($"suits {Shown(suits.GetOrNull(Suit.Club))} {Shown(suits.GetOrNull(Suit.Heart))}");
-        Dictionary<(int X, int Y), int> places = [((1, 2), 1), ((2, 1), 2), ((-1, 2), 3)];
-        Console.WriteLine($"places {Shown(places.GetOrNull((2, 1)))} {Shown(places.GetOrNull((-1, 2)))} {Shown(places.GetOrNull((2, 2)))}");
+        Dictionary<Place, int> places = [(new Place(1, 2), 1), (new Place(2, 1), 2), (new Place(-1, 2), 3)];
+        Console.WriteLine($"places {Shown(places.GetOrNull(new Place(2, 1)))} {Shown(places.GetOrNull(new Place(-1, 2)))} {Shown(places.GetOrNull(new Place(2, 2)))}");
         Dictionary<Spot, int> spots = [];
         spots[new Spot("hall", null, 0f)] = 1;
         spots[new Spot("hall", new Card(Suit.Heart, 1), 1.5f)] = 2;
@@ -113,7 +113,7 @@ static class Program
     {
         var random = new Random { Seed = seed };
         Dictionary<int, int> map = [];
-        List<(int Key, int Value)> pairs = [];
+        List<Entry> pairs = [];
         var wrong = 0;
         for (var step = 0; step < 20000; step++)
         {
@@ -125,8 +125,8 @@ static class Program
             if (random.Next(10) < adds)
             {
                 map[key] = step;
-                if (at is { } place) pairs[place] = (key, step);
-                else pairs.Add((key, step));
+                if (at is { } place) pairs[place] = new Entry(key, step);
+                else pairs.Add(new Entry(key, step));
             }
             else
             {
@@ -134,7 +134,7 @@ static class Program
                 if (at is { } place) pairs.RemoveAt(place);
             }
             if (map.Count != pairs.Count) wrong++;
-            if (step % 100 == 0 && !Same(map.Pairs(), pairs)) wrong++;
+            if (step % 100 == 0 && !Same(map.Pairs().Select(pair => new Entry(pair.Key, pair.Value)), pairs)) wrong++;
             if (random.Next(5000) == 0)
             {
                 map.Clear();
@@ -144,7 +144,7 @@ static class Program
         Console.WriteLine($"{keys} keys, wrong {wrong}");
     }
 
-    static bool Same(List<(int Key, int Value)> a, List<(int Key, int Value)> b)
+    static bool Same(List<Entry> a, List<Entry> b)
     {
         if (a.Count != b.Count) return false;
         for (var i = 0; i < a.Count; i++)

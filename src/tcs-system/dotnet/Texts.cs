@@ -84,7 +84,7 @@ static partial class Texts
 
     internal static partial int Code(string text, int at)
     {
-        Rune.DecodeFromUtf8(System.MemoryExtensions.AsSpan(Bytes(text), at), out var rune, out _);
+        _ = Rune.DecodeFromUtf8(System.MemoryExtensions.AsSpan(Bytes(text), at), out var rune, out _);
         return rune.Value;
     }
 
