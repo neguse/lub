@@ -1,0 +1,444 @@
+// What becomes of a state when another program is put under it: the rules of
+// chapter 16 of docs/tcs/language.md, as far as they follow from the two
+// programs alone. vm_move.c carries it out, and what depends on the state
+// stands here as something that it meets or does not meet.
+//
+// The two programs come from the same Session and have the same number for the
+// same name, or they know nothing of each other. The types and the statics go
+// by their names, so both are one case. What is gone has the name "" and is
+// like nothing.
+#include "vm.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+static const char library[] = "TinySystem.";
+static const char asks_rehash[] = "TinySystem.IRehash";
+
+typedef struct Planner {
+  Reader reader; // for its arena, and for the way back
+  Plan *plan;
+  const Program *was, *now;
+} Planner;
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((format(printf, 2, 3)))
+#endif
+static const char *text(Planner *p, const char *format, ...) {
+  va_list values;
+  va_start(values, format);
+  int length = vsnprintf(NULL, 0, format, values);
+  va_end(values);
+  size_t size = (size_t)(length > 0 ? length : 0) + 1;
+  char *to = take_room(&p->reader, size, 1);
+  va_start(values, format);
+  vsnprintf(to, size, format, values);
+  va_end(values);
+  return to;
+}
+
+// ---- Which one is which
+
+// The numbers of the new ones by their names.
+typedef struct Names {
+  const char *(*name)(const Program *program, int32_t number);
+  int32_t *rows; // a number + 1, or 0
+  uint32_t space;
+} Names;
+
+static const char *type_name(const Program *program, int32_t number) {
+  return program->shapes[number]->name;
+}
+static const char *static_name(const Program *program, int32_t number) {
+  return program->statics[number]->name;
+}
+
+static int32_t *row_of(const Names *names, const Program *program,
+                       const char *name) {
+  uint32_t at = 2166136261u;
+  for (const char *it = name; *it; it++)
+    at = (at ^ (uint8_t)*it) * 16777619u;
+  for (;; at++) {
+    int32_t *row = &names->rows[at & (names->space - 1)];
+    if (*row == 0 || strcmp(names->name(program, *row - 1), name) == 0)
+      return row;
+  }
+}
+
+// For each of the first program the one of that name in the second one, or -1.
+static int32_t *match(Planner *p, const Program *from, int32_t from_count,
+                      const Program *to, int32_t to_count,
+                      const char *(*name)(const Program *, int32_t)) {
+  int32_t *numbers =
+      take_room(&p->reader, (size_t)from_count + 1, sizeof(int32_t));
+  if (from->family == to->family) {
+    for (int32_t i = 0; i < from_count; i++)
+      numbers[i] = i < to_count && name(from, i)[0] && name(to, i)[0] ? i : -1;
+    return numbers;
+  }
+  Names names = {.name = name, .space = 16};
+  while (names.space < (uint32_t)to_count * 2)
+    names.space *= 2;
+  names.rows = take_room(&p->reader, names.space, sizeof(int32_t));
+  for (int32_t i = 0; i < to_count; i++)
+    if (name(to, i)[0])
+      *row_of(&names, to, name(to, i)) = i + 1;
+  for (int32_t i = 0; i < from_count; i++)
+    numbers[i] = name(from, i)[0] ? *row_of(&names, to, name(from, i)) - 1 : -1;
+  return numbers;
+}
+
+// The part, the field or the name of an enum with this name, or -1. It mostly
+// stands where it stood.
+static int32_t part_of(const Shape *shape, const char *name, int32_t near) {
+  if (near < shape->part_count && strcmp(shape->parts[near].name, name) == 0)
+    return near;
+  for (int32_t i = 0; i < shape->part_count; i++)
+    if (strcmp(shape->parts[i].name, name) == 0)
+      return i;
+  return -1;
+}
+
+// ---- Types
+
+static const char *kind_of(const Shape *shape) {
+  switch (shape->kind) {
+  case TCS_ENUM:
+    return "an enum";
+  case TCS_VALUE:
+    return "a record struct";
+  case TCS_UNION:
+    return "a union";
+  case TCS_CLASS:
+    return "a class";
+  case TCS_INTERFACE:
+    return "an interface";
+  default:
+    return "another kind of type";
+  }
+}
+
+static void new_entries(Planner *p, TypePlan *to, int32_t count) {
+  to->entry_count = count;
+  to->entries = take_room(&p->reader, (size_t)count, sizeof(Entry));
+}
+
+static void plan_enum(Planner *p, TypePlan *to, const Shape *was,
+                      const Shape *now) {
+  if (now->part_count == 0) {
+    to->type = NULL;
+    to->why = text(p, "%s has no names", now->name);
+    return;
+  }
+  new_entries(p, to, was->part_count);
+  for (int32_t i = 0; i < was->part_count; i++) {
+    int32_t there = part_of(now, was->parts[i].name, i);
+    Entry *entry = &to->entries[i];
+    if (there >= 0) {
+      *entry = (Entry){.kind = TO, .number = now->parts[there].number};
+      to->is_same &= entry->number == was->parts[i].number;
+      continue;
+    }
+    to->is_same = false;
+    *entry = (Entry){.kind = INSTEAD, .number = now->parts[0].number};
+    entry->why = text(p, "%s.%s is gone, so it is %s now", was->name,
+                      was->parts[i].name, now->parts[0].name);
+  }
+}
+
+static void plan_union(Planner *p, TypePlan *to, const Shape *was,
+                       const Shape *now) {
+  new_entries(p, to, was->part_count);
+  for (int32_t i = 0; i < was->part_count; i++) {
+    int32_t type = p->plan->type_to[was->parts[i].type];
+    int32_t there = 0;
+    while (there < now->part_count && now->parts[there].type != type)
+      there++;
+    to->is_same &= there == i;
+    if (there < now->part_count) {
+      to->entries[i] = (Entry){.kind = TO, .number = there};
+      continue;
+    }
+    p->plan->can_go = true;
+    to->entries[i] =
+        (Entry){.kind = GONE,
+                .why = text(p, "%s is no %s any more",
+                            type_name(p->was, was->parts[i].type), was->name)};
+  }
+}
+
+// Where the parts of a value and the fields of an object come from.
+static void plan_parts(Planner *p, TypePlan *to, const Shape *was,
+                       const Shape *now) {
+  bool is_class = now->kind == TCS_CLASS;
+  new_entries(p, to, now->part_count);
+  to->is_same &= was->part_count == now->part_count;
+  for (int32_t i = 0; i < now->part_count; i++) {
+    const Part *part = &now->parts[i];
+    Entry *entry = &to->entries[i];
+    if (!part->name[0]) { // A field that is gone gets nothing.
+      *entry = (Entry){.kind = FROM, .number = -1};
+      continue;
+    }
+    int32_t from = part_of(was, part->name, i);
+    if (from >= 0 && p->plan->type_to[was->parts[from].type] == part->type) {
+      *entry = (Entry){.kind = FROM, .number = from};
+      to->is_same &= from == i;
+      continue;
+    }
+    to->is_same = false;
+    const char *what = from >= 0 ? "has another type" : "is new";
+    if (is_class ? part->is_required : part->number < 0) {
+      entry->kind = LOST;
+      entry->why = text(p,
+                        is_class ? "%s.%s %s, and a required field has no "
+                                   "initial value"
+                                 : "%s.%s %s, and there is no value behind a = "
+                                   "for it",
+                        now->name, part->name, what);
+      continue;
+    }
+    *entry = (Entry){.kind = INITIAL, .number = part->number};
+    if (from >= 0)
+      entry->why = text(p, "%s.%s has another type", now->name, part->name);
+  }
+}
+
+static int32_t rehash_of(const Program *program, const Shape *shape) {
+  for (int32_t i = 0; i < shape->implementation_count; i++) {
+    const Implementation *one = &shape->implementations[i];
+    if (strcmp(type_name(program, one->interface), asks_rehash) == 0 &&
+        one->function_count == 1 &&
+        program->routines[one->functions[0]]->result == TCS_INT &&
+        program->routines[one->functions[0]]->parameter_count == 1)
+      return one->functions[0];
+  }
+  return -1;
+}
+
+// What a type of the library is made of is its own business. The parts have to
+// fit each other, and nobody but the library knows how.
+static void plan_library(Planner *p, TypePlan *to, const Shape *now) {
+  to->is_library = strncmp(now->name, library, sizeof library - 1) == 0;
+  if (!to->is_library || to->is_same)
+    return;
+  to->gone = text(p, "%s is made of other parts now", now->name);
+  p->plan->can_go = true;
+}
+
+static void plan_class(Planner *p, TypePlan *to, const Shape *was,
+                       const Shape *now) {
+  plan_parts(p, to, was, now);
+  plan_library(p, to, now);
+  to->is_same = true; // To hold the object is to hold the same one.
+  to->rehash = rehash_of(p->now, now);
+}
+
+static void plan_type(Planner *p, int32_t number) {
+  TypePlan *to = &p->plan->types[number];
+  const Shape *was = p->was->shapes[number];
+  int32_t there = p->plan->type_to[number];
+  to->rehash = -1;
+  to->is_same = true;
+  if (there < 0) {
+    to->why = text(p, "%s is gone", was->name);
+    return;
+  }
+  const Shape *now = p->now->shapes[there];
+  to->type = &p->now->base.types[there];
+  if (was->kind != now->kind) {
+    to->type = NULL;
+    to->why =
+        text(p, "%s was %s and is %s", was->name, kind_of(was), kind_of(now));
+    return;
+  }
+  switch (was->kind) {
+  case TCS_ENUM:
+    plan_enum(p, to, was, now);
+    break;
+  case TCS_UNION:
+    plan_union(p, to, was, now);
+    break;
+  case TCS_VALUE:
+    plan_parts(p, to, was, now);
+    plan_library(p, to, now);
+    break;
+  case TCS_CLASS:
+    plan_class(p, to, was, now);
+    break;
+  case TCS_MAYBE:
+  case TCS_LIST:
+    // Always so, unless a program names its types in a way of its own.
+    if (p->plan->type_to[was->of] != now->of &&
+        p->plan->type_to[was->of] >= 0) {
+      to->type = NULL;
+      to->why = text(p, "%s is made of something else", was->name);
+    }
+    break;
+  default:
+    break;
+  }
+}
+
+static bool has_interface(const Shape *class, int32_t interface) {
+  for (int32_t i = 0; i < class->implementation_count; i++)
+    if (class->implementations[i].interface == interface)
+      return true;
+  return false;
+}
+
+// The classes whose objects an interface had, and that it can not have now.
+static void plan_interface(Planner *p, int32_t number) {
+  TypePlan *to = &p->plan->types[number];
+  const TcsType *was = &p->was->base.types[number];
+  if (!to->type)
+    return;
+  int32_t interface = p->plan->type_to[number];
+  to->refusals =
+      take_room(&p->reader, (size_t)was->member_count, sizeof(Refusal));
+  for (int32_t i = 0; i < was->member_count; i++) {
+    int32_t class = (int32_t)(was->members[i].type - p->was->base.types);
+    const TypePlan *own = &p->plan->types[class];
+    const char *why = own->why;
+    if (own->type) {
+      if (has_interface(p->now->shapes[p->plan->type_to[class]], interface))
+        continue;
+      why = text(p, "%s is no %s any more", own->type->name, to->type->name);
+    }
+    to->refusals[to->refusal_count++] = (Refusal){class, why};
+  }
+}
+
+// A value is the same only when all that is in it is.
+static bool holds_same(const Plan *plan, const TcsType *type) {
+  const TcsType *types = plan->was->base.types;
+  if (type->kind == TCS_ENUM)
+    return true;
+  if (type->kind == TCS_LIST)
+    return plan->types[type->of - types].is_same;
+  if (type->kind != TCS_VALUE && type->kind != TCS_MAYBE &&
+      type->kind != TCS_UNION)
+    return true;
+  for (int32_t i = 0; i < type->member_count; i++)
+    if (!plan->types[type->members[i].type - types].is_same)
+      return false;
+  return true;
+}
+
+static void find_same(const Plan *plan) {
+  int32_t count = plan->was->base.type_count;
+  // Until nothing changes, for a type can stand before those that it is made
+  // of.
+  for (bool is_done = false; !is_done;) {
+    is_done = true;
+    for (int32_t i = 0; i < count; i++) {
+      TypePlan *it = &plan->types[i];
+      if (it->is_same && !holds_same(plan, &plan->was->base.types[i]))
+        it->is_same = is_done = false;
+    }
+  }
+  for (int32_t i = 0; i < count; i++) {
+    const TcsType *type = &plan->was->base.types[i];
+    plan->types[i].is_copy =
+        plan->types[i].is_same && plan->types[i].type && !type->has_pointers;
+  }
+}
+
+// A key counts as another one when anything in the object can be: that costs a
+// little time, and never leaves a key where nobody finds it.
+static bool has_same_fields(const Plan *plan, const TcsType *class) {
+  for (int32_t i = 0; i < class->member_count; i++)
+    if (!plan->types[class->members[i].type - plan->was->base.types].is_same)
+      return false;
+  return true;
+}
+
+static void plan_types(Planner *p) {
+  Plan *plan = p->plan;
+  int32_t count = p->was->base.type_count;
+  plan->type_to =
+      match(p, p->was, count, p->now, p->now->base.type_count, type_name);
+  for (int32_t i = 0; i <= TCS_STRING; i++)
+    plan->type_to[i] = i;
+  plan->types = take_room(&p->reader, (size_t)count, sizeof(TypePlan));
+  for (int32_t i = 0; i < count; i++)
+    plan_type(p, i);
+  for (int32_t i = 0; i < count; i++)
+    if (p->was->shapes[i]->kind == TCS_INTERFACE)
+      plan_interface(p, i);
+  find_same(plan);
+  for (int32_t i = 0; i < count; i++)
+    if (plan->types[i].rehash >= 0 &&
+        has_same_fields(plan, &p->was->base.types[i]))
+      plan->types[i].rehash = -1;
+}
+
+// ---- Statics
+
+static bool is_constant(const Program *program, const Static *one) {
+  return one->is_readonly && program->types->is_data[one->type];
+}
+
+// Why the static has to begin again, whatever it holds. NULL: it does not.
+static const char *why_again(const Planner *p, const Static *old,
+                             const Static *now) {
+  const Plan *plan = p->plan;
+  if ((plan->type_to ? plan->type_to[old->type] : old->type) != now->type)
+    return "it has another type";
+  if (old != now && strcmp(old->written, now->written) != 0)
+    return "what stands behind its = is something else";
+  if (is_constant(p->now, now) && !is_constant(p->was, old))
+    return "it is readonly";
+  return NULL;
+}
+
+static void plan_statics(Planner *p, bool renews) {
+  Plan *plan = p->plan;
+  const Program *was = p->was, *now = p->now;
+  int32_t count = now->base.static_count;
+  plan->statics = take_room(&p->reader, (size_t)count, sizeof(StaticPlan));
+  const int32_t *from =
+      match(p, now, count, was, was->base.static_count, static_name);
+  for (int32_t i = 0; i < count; i++) {
+    const Static *one = now->statics[i];
+    StaticPlan *to = &plan->statics[i];
+    if (!one->name[0])
+      continue;
+    to->from = from[i];
+    const Static *old = to->from < 0 ? NULL : was->statics[to->from];
+    if (old)
+      to->why = why_again(p, old, one);
+    to->is_constant = is_constant(now, one);
+    to->is_made = to->is_constant && (renews || old != one);
+    // One that was gone in between has another place.
+    plan->has_changes |=
+        !old || to->why || to->is_made ||
+        was->base.statics[to->from].offset != now->base.statics[i].offset;
+  }
+}
+
+static bool try_plan(Planner *p, bool renews) {
+  jmp_buf back;
+  p->reader.back = &back;
+  if (setjmp(back) != 0)
+    return false;
+  if (p->was->types != p->now->types)
+    plan_types(p);
+  plan_statics(p, renews);
+  return true;
+}
+
+bool vm_make_plan(Plan *plan, const Program *was, const Program *now,
+                  bool renews) {
+  char why[WHY];
+  *plan = (Plan){.was = was, .now = now};
+  Planner planner = {.reader = {.arena = &plan->arena, .why = why},
+                     .plan = plan,
+                     .was = was,
+                     .now = now};
+  if (try_plan(&planner, renews))
+    return true;
+  arena_free(&plan->arena);
+  return false;
+}

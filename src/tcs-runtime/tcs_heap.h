@@ -251,11 +251,18 @@ void tcs_list_append(TcsHeap *heap, TcsList *list, const TcsList *from);
 
 // ---- Calls and stops
 
+typedef void TcsBody(TcsHeap *heap, void *context, void *into,
+                     void *const *arguments);
+
 // Calls the program from the outside. False when a bug stopped it.
-bool tcs_enter(TcsHeap *heap,
-               void (*body)(TcsHeap *heap, void *context, void *into,
-                            void *const *arguments),
-               void *context, void *into, void *const *arguments);
+bool tcs_enter(TcsHeap *heap, TcsBody *body, void *context, void *into,
+               void *const *arguments);
+
+// The two halves of it, for who has to put things in order before what nobody
+// holds goes away.
+bool tcs_try(TcsHeap *heap, TcsBody *body, void *context, void *into,
+             void *const *arguments);
+void tcs_finish(TcsHeap *heap);
 
 // Goes on with a stop that a function of the engine lay in between of. To be
 // called when `stopping` is set behind a call of such a function.
@@ -285,6 +292,12 @@ void *tcs_take_old(TcsHeap *heap, const TcsType *type, size_t size,
 
 // A heap that nothing can run in, to put things into.
 TcsHeap *tcs_heap_aside(const TcsProgram *program);
+
+// A state that tcs_save wrote under `program`, in a heap aside, with an eye on
+// what `heap` keeps one on. NULL when the bytes are none; then tcs_why of
+// `heap` says why.
+TcsHeap *tcs_load_aside(TcsHeap *heap, const TcsProgram *program,
+                        const uint8_t *bytes, size_t size);
 
 // Puts everything that `from` holds, its program too, in the place of what
 // `heap` holds, and gives `from` back. What the host set stays: `host`,

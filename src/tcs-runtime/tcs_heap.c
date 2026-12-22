@@ -728,8 +728,7 @@ void tcs_list_append(TcsHeap *heap, TcsList *list, const TcsList *from) {
 
 // ---- Calls and stops
 
-static void leave(TcsHeap *heap) {
-  heap->entry = heap->entry->outer;
+void tcs_finish(TcsHeap *heap) {
   if (heap->entry || heap->paused)
     return;
   if (heap->program->ended)
@@ -737,22 +736,27 @@ static void leave(TcsHeap *heap) {
   tcs_collect(heap, false);
 }
 
-bool tcs_enter(TcsHeap *heap,
-               void (*body)(TcsHeap *heap, void *context, void *into,
-                            void *const *arguments),
-               void *context, void *into, void *const *arguments) {
+bool tcs_try(TcsHeap *heap, TcsBody *body, void *context, void *into,
+             void *const *arguments) {
   TcsEntry entry;
   entry.outer = heap->entry;
   if (!entry.outer)
     heap->has_stopped = false;
   heap->entry = &entry;
   if (setjmp(entry.back) != 0) {
-    leave(heap);
+    heap->entry = heap->entry->outer;
     return false;
   }
   body(heap, context, into, arguments);
-  leave(heap);
+  heap->entry = entry.outer;
   return true;
+}
+
+bool tcs_enter(TcsHeap *heap, TcsBody *body, void *context, void *into,
+               void *const *arguments) {
+  bool is_good = tcs_try(heap, body, context, into, arguments);
+  tcs_finish(heap);
+  return is_good;
 }
 
 static void run_func(TcsHeap *heap, void *func, void *into,
