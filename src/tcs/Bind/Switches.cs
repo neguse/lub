@@ -39,7 +39,7 @@ static class Switches
     {
         if (subject.Type == Types.Int) return subject.Code;
         if (subject.Type == Types.Byte) return new Convert(NumberKind.Byte, NumberKind.Int, subject.Code);
-        return contents.EnumOf(subject.Type) != null || contents.CasesOf(subject.Type) != null || contents.Table.InMaybe(subject.Type) != null ? subject.Code : null;
+        return contents.IsEnum(subject.Type) || contents.CasesOf(subject.Type) != null || contents.Table.InMaybe(subject.Type) != null ? subject.Code : null;
     }
 
     static List<Statement> ByNumber(Place at, Subject subject, Expression on, List<Fit> fits, List<ArmCode> arms)

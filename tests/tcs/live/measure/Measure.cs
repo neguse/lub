@@ -10,7 +10,7 @@ using Syntax;
 
 namespace Measure;
 
-// Text that takes the place of what stands from Start to End of a file.
+// Text that takes the place of what stands from Start to End of a file. One file behind the last is a new one.
 record struct Change(int File, int Start, int End, string Text);
 
 // One edit of a program and the way back, both of them measured.
@@ -53,7 +53,7 @@ static class Measurement
     {
         var arguments = Host.Arguments();
         files = Sources.ReadOrNull(arguments.Skip(1)) ?? throw new Exception("the files can not be read");
-        samples.Add(Measured("the first time", files));
+        samples.Add(Measured("the first time", files, []));
         edits = new Maker { Files = files, Most = arguments[0].ToIntOrNull() ?? 10 }.All();
     }
 
@@ -66,7 +66,11 @@ static class Measurement
             var own = edit.Changes.Where(change => change.File == i);
             if (own.Count > 0) changed.Add(isBack ? files[i] : files[i] with { Text = Changed(files[i].Text.Utf8(), own) });
         }
-        samples.Add(Measured(isBack && edit.IsMistake ? $"{edit.Kind}, taken back" : edit.Kind, changed));
+        List<string> gone = [];
+        foreach (var change in edit.Changes)
+            if (change.File == files.Count && isBack) gone.Add("Zz.cs");
+            else if (change.File == files.Count) changed.Add(new SourceFile("Zz.cs", change.Text, false));
+        samples.Add(Measured(isBack && edit.IsMistake ? $"{edit.Kind}, taken back" : edit.Kind, changed, gone));
     }
 
     static string Changed(List<byte> old, List<Change> changes)
@@ -83,10 +87,10 @@ static class Measurement
         return bytes.ToTextOrNull() ?? throw new Exception("a change has cut a character");
     }
 
-    static Sample Measured(string kind, List<SourceFile> changed)
+    static Sample Measured(string kind, List<SourceFile> changed, List<string> gone)
     {
         var start = Clock.Now();
-        session.Read(changed, []);
+        session.Read(changed, gone);
         var parsed = Clock.Now();
         var bound = session.Bind();
         var known = Clock.Now();

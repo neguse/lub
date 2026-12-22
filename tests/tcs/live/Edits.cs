@@ -70,6 +70,8 @@ sealed class Edits(Random random, Doc[] first)
         ("a type away", 4, x => x.DeleteType),
         ("a type twice", 4, x => x.CopyType),
         ("a type moved", 5, x => x.MoveType),
+        ("a type with a name of the library", 4, x => x.AddLikeLibrary),
+        ("a type with a name of the library away", 4, x => x.DeleteLikeLibrary),
         ("a file away", 2, x => x.DeleteFile),
         ("a new file", 2, x => x.AddFile),
         ("another namespace", 4, x => x.ChangeNamespace),
@@ -388,7 +390,7 @@ sealed class Edits(Random random, Doc[] first)
     {
         if (File(now) is not { } file) return null;
         // Every second time the parts of a value, which there are not many of.
-        var heads = file.Outline.Types.Where(type => type.Type is ValueDeclaration).Select(type => Bind.NameTable.HeadingOf(type.Type).Name.At).ToHashSet();
+        var heads = file.Outline.Types.Where(type => type.Type is ValueDeclaration).Select(type => Bind.Names.HeadingOf(type.Type).Name.At).ToHashSet();
         var all = file.Outline.Parameters.Where(one => heads.Contains(one.Head)).ToList();
         if (all.Count == 0 || Chance(0.5)) all = file.Outline.Parameters;
         if (Any(random, all) is not var (head, list)) return null;
@@ -499,7 +501,7 @@ sealed class Edits(Random random, Doc[] first)
     Doc[]? ChangeVariables(Doc[] now)
     {
         if (Type(now, type => type is not EnumDeclaration) is not var (file, type, at)) return null;
-        var heading = Bind.NameTable.HeadingOf(type);
+        var heading = Bind.Names.HeadingOf(type);
         if (heading.Parameters.Count == 0) return With(now, file.With((heading.Name.At.End, heading.Name.At.End, "<T>")));
         var last = heading.Parameters[heading.Parameters.Count - 1].Name.At;
         if (Chance(0.5)) return With(now, file.With((last.End, last.End, ", T9")));
@@ -537,6 +539,24 @@ sealed class Edits(Random random, Doc[] first)
         return into == file
             ? With(now, file.With((at.Start, at.End, ""), (file.Bytes.Length, file.Bytes.Length, $"\n{text}\n")))
             : With(now, file.With((at.Start, at.End, "")), into.With((into.Bytes.Length, into.Bytes.Length, $"\n{text}\n")));
+    }
+
+    // What a library file means stays the same.
+    Doc[]? AddLikeLibrary(Doc[] now)
+    {
+        if (Any([.. now.Where(doc => doc.IsLibrary && doc.Outline.Types.Count > 0)]) is not { } from || Any(from.Outline.Types) is not var (type, at)) return null;
+        if (Any([.. now.Where(doc => !doc.IsLibrary && doc.Text != "")]) is not { } into) return null;
+        var parameters = Bind.Names.HeadingOf(type).Parameters;
+        var name = parameters.Count == 0 ? at.Name : $"{at.Name}<{string.Join(", ", parameters.Select(parameter => parameter.Name.Text))}>";
+        var text = Chance(0.5) ? $"class {name} {{ public int Size = 1; public static int Of(int a) => a; }}" : $"record struct {name}(int Size) {{ public static int Of(int a) => a; }}";
+        return With(now, into.With((into.Bytes.Length, into.Bytes.Length, $"\n{text}\n")));
+    }
+
+    Doc[]? DeleteLikeLibrary(Doc[] now)
+    {
+        var names = now.Where(doc => doc.IsLibrary).SelectMany(doc => doc.Outline.Types).Select(type => type.At.Name).ToHashSet();
+        var all = now.Where(doc => !doc.IsLibrary).SelectMany(doc => doc.Outline.Types.Where(type => names.Contains(type.At.Name)).Select(type => (Doc: doc, type.At))).ToList();
+        return Any(random, all) is var (file, one) ? With(now, file.With((one.Start, one.End, ""))) : null;
     }
 
     // ---- Files
