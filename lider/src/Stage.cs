@@ -79,7 +79,7 @@ class Stage
                 continue;
             // The px where the middle of the screen appears, and the px that 1 meter on it covers.
             // XR has no display: the layout inside the windows is then the one seen with the default field of view
-            var perM = h / (2 * screen.Position.Z * Math.Tan(Space.FlatFov * 0.5f * Math.PI / 180));
+            var perM = h / (2 * screen.Position.Z * Math.Tan(Space.FlatFov * 0.5f));
             var middle = new Vec2(w * 0.5f + screen.Position.X * perM, h * 0.5f - screen.Position.Y * perM);
             if (Eye.Unrolled())
             {

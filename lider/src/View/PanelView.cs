@@ -45,13 +45,13 @@ class PanelView
     // With an integer, pixels stay aligned when shifted for scrolling. It is not raised if only slightly short (texture size grows with the square)
     public static int DensityFor(int viewportH)
     {
-        var visible = 2 * Space.R * Math.Tan(Space.FlatFov * 0.5f * Math.PI / 180);
+        var visible = 2 * Space.R * Math.Tan(Space.FlatFov * 0.5f);
         var d = viewportH * BaseH * Space.FlatScale / visible / BasePxH;
         return Math.Max(1, Math.Min(MaxDensity, (int)Math.Ceiling(d - 0.25f)));
     }
 
     // Layer spacing (m).
-    // Gives about 0.1° of parallax at 1.6 m
+    // Gives about 0.1 degrees of parallax at 1.6 m
     public const float FrontGap = 0.06f;
     public const float BackGap = 0.04f;
     public const float PlateGap = 0.08f;

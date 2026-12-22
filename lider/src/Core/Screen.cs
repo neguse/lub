@@ -125,11 +125,11 @@ class Screen
             Windows.Insert(Math.Min(at[i], Windows.Count), away[i]);
     }
 
-    // Keeping the current distance, sizes it to exactly cover a view with vertical field of view fov (degrees) and aspect ratio aspect, and places it straight ahead
+    // Keeping the current distance, sizes it to exactly cover a view with vertical field of view fov and aspect ratio aspect, and places it straight ahead
     public void Fill(float fov, float aspect)
     {
         Position = new Vec3(0, 0, Position.Z);
-        var height = 2 * Position.Z * Math.Tan(fov * 0.5f * Math.PI / 180);
+        var height = 2 * Position.Z * Math.Tan(fov * 0.5f);
         Size = new Vec2(height * aspect, height);
     }
 
