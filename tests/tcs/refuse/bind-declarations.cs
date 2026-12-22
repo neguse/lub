@@ -219,9 +219,17 @@ interface IActor
     void Act<T>(T one); //! type
     void Move(int by = 3); //! value
 }
+//---- a class that implements a method with types to fill in
+interface IActor { void Act<T>(T one); } //! type
+class Bat : IActor { public void Act<T>(T one) { } }
+class Slime : IActor { public void Act(int one) { } }
 //---- types that grow without an end
 static class Deep { public static int Count<T>(T one, int depth) => depth == 0 ? 0 : Count<List<T>>([one], depth - 1); } //! end
 class Tree<T> { List<Tree<List<T>>> all = []; } //! end
+interface IStep<T> { void Go(IStep<List<T>> next); } //! end
+class Step<T> : IStep<T> { public void Go(IStep<List<T>> next) { } }
+interface IWay<T> { void Go(List<IWay<Pair<T>>> all); } //! end
+record struct Pair<T>(T One, int Two);
 
 //---- a value that holds itself is asked what is in it
 record struct Loop(int X, Loop Next) //! would have a Loop in it

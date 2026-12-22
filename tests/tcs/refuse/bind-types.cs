@@ -80,6 +80,12 @@ static class Bags
     static int C(int? a) => a ?? null; //! null
     static long D(int? a, long b) => a ?? b;
     static int E(int? a, long b) => a ?? b; //! long
+    static int F(int? a, byte? b) => (a ?? b) ?? 3; //! byte?
+    static string G(int? a, byte? b)
+    {
+        var c = a ?? b; //! byte?
+        return $"{c ?? 3}";
+    }
 }
 //---- one T? is not another
 class Bat : IActor { public void Act() { } }
