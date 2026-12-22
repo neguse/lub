@@ -6,21 +6,21 @@
 //   - During input, F7 converts to katakana, F9 to full-width Latin letters, F10 to half-width Latin letters, and F6 to hiragana
 //   - Confirming writes the learned data to liderdata/jamo-user.dat (lider's data directory)
 //   - With kana mode turned off, typing produces ASCII
-using System;
 using Lub;
 using LiderEditor;
 
-public static class TestIme
+class TestIme : IGame
 {
-    static bool ran;
+    bool ran = false;
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 320, Height = 180 });
+        App.Config(new ConfigOptions { Width = 320, Height = 180 });
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
+        if (App.TakeError() is { } error) _ = Ed.OnError(error);
         if (ran)
             return;
         ran = true;
@@ -41,7 +41,7 @@ public static class TestIme
         var removed = EditorHost.RemovedCount(id);
         Ed.Type("kyouhaiitenkidesune");
         Ed.Check(EditorHost.ImeComposing() && EditorHost.Modal(), "typing romaji did not start a composition");
-        Ed.Check(EditorHost.Line(id, 3) == "    // きょうはいいてんきですね", "the preedit is not inline: " + EditorHost.Line(id, 3));
+        Ed.Check(EditorHost.Line(id, 3) == "    // きょうはいいてんきですね", $"the preedit is not inline: {EditorHost.Line(id, 3)}");
         Ed.Press(Ed.Space);
         EditorHost.Step();
         var n = EditorHost.Draw(id, 640, 360);
@@ -49,39 +49,34 @@ public static class TestIme
         for (var i = 0; i < n; i++)
             if (EditorHost.CmdKind(i) == 2 && EditorHost.CmdLine(i) == -1 && EditorHost.CmdText(i).StartsWith("1 "))
                 candidates++;
-        Ed.Check(candidates == 1, "the candidate list is not drawn in the front layer (" + candidates + " first candidates)");
+        Ed.Check(candidates == 1, $"the candidate list is not drawn in the front layer ({candidates} first candidates)");
         Ed.Press(Ed.Return);
         Ed.Check(!EditorHost.ImeComposing(), "Return did not commit");
-        Ed.Check(EditorHost.Line(id, 3) == "    // 今日はいい天気ですね", "committed: " + EditorHost.Line(id, 3));
+        Ed.Check(EditorHost.Line(id, 3) == "    // 今日はいい天気ですね", $"committed: {EditorHost.Line(id, 3)}");
         Ed.Check(EditorHost.RemovedCount(id) == removed, "replacing the preedit was counted as removing");
 
         Ed.Type("aiu");
         Ed.Press(Ed.Escape);
-        Ed.Check(!EditorHost.ImeComposing() && EditorHost.Line(id, 3) == "    // 今日はいい天気ですね", "after Escape: " + EditorHost.Line(id, 3));
+        Ed.Check(!EditorHost.ImeComposing() && EditorHost.Line(id, 3) == "    // 今日はいい天気ですね", $"after Escape: {EditorHost.Line(id, 3)}");
 
         Ed.Type("aiu");
         Ed.Press(Ed.F7);
-        Ed.Check(EditorHost.Line(id, 3) == "    // 今日はいい天気ですねアイウ", "after F7: " + EditorHost.Line(id, 3));
+        Ed.Check(EditorHost.Line(id, 3) == "    // 今日はいい天気ですねアイウ", $"after F7: {EditorHost.Line(id, 3)}");
         Ed.Press(Ed.F9);
-        Ed.Check(EditorHost.Line(id, 3) == "    // 今日はいい天気ですねａｉｕ", "after F9: " + EditorHost.Line(id, 3));
+        Ed.Check(EditorHost.Line(id, 3) == "    // 今日はいい天気ですねａｉｕ", $"after F9: {EditorHost.Line(id, 3)}");
         Ed.Press(Ed.F10);
-        Ed.Check(EditorHost.Line(id, 3) == "    // 今日はいい天気ですねaiu", "after F10: " + EditorHost.Line(id, 3));
+        Ed.Check(EditorHost.Line(id, 3) == "    // 今日はいい天気ですねaiu", $"after F10: {EditorHost.Line(id, 3)}");
         Ed.Press(Ed.F6);
-        Ed.Check(EditorHost.Line(id, 3) == "    // 今日はいい天気ですねあいう", "after F6: " + EditorHost.Line(id, 3));
+        Ed.Check(EditorHost.Line(id, 3) == "    // 今日はいい天気ですねあいう", $"after F6: {EditorHost.Line(id, 3)}");
         Ed.Press(Ed.Return);
-        var stat = Disk.Stat(Ime.UserPath);
-        Ed.Check(stat != null && stat.Size > 0, "the learned data was not written to '" + Ime.UserPath + "'");
+        var statOrNull = Disk.Stat(Ime.UserPath);
+        Ed.Check(statOrNull is { } stat && stat.Size > 0, $"the learned data was not written to '{Ime.UserPath}'");
 
         Ed.Mods(true, false);
         Ed.Press(Ed.Space);
         Ed.Mods(false, false);
         Ed.Type("a");
-        Ed.Check(!EditorHost.ImeEnabled() && EditorHost.Line(id, 3) == "    // 今日はいい天気ですねあいうa", "after the kana mode off: " + EditorHost.Line(id, 3));
+        Ed.Check(!EditorHost.ImeEnabled() && EditorHost.Line(id, 3) == "    // 今日はいい天気ですねあいうa", $"after the kana mode off: {EditorHost.Line(id, 3)}");
         Ed.Pass();
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Ed.OnError(message);
     }
 }

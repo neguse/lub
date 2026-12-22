@@ -1,5 +1,5 @@
 // The file TestReloadNotes edits in a window (goes into the game build).
-public class ReloadNotesTarget
+class ReloadNotesTarget
 {
     public int Hp = 40;
 

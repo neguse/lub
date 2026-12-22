@@ -1,5 +1,6 @@
 // Flappy Bird in several files, to run behind lider. Space or a click makes the bird flap.
-// The rules are those of samples/17_flappy, with many pipes. When nobody flaps for a while, Pilot does it, so that the game goes on while its code is edited.
+// The rules are those of samples/17_flappy, with many pipes.
+// When nobody flaps for a while, Pilot does it, so that the game goes on while its code is edited.
 using Lub;
 
 enum Phase { Ready, Play, Over }

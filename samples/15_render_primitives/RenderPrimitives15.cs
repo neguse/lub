@@ -1,4 +1,5 @@
-// Textures that are not made of ordinary colors: with one or two channels of floats, with a depth texture beside them, and written by a compute shader.
+// Textures that are not made of ordinary colors: with one or two channels of floats, with a depth texture beside them,
+// and written by a compute shader.
 // Five panels on the screen show what is in them.
 // Run: lub samples/15_render_primitives/RenderPrimitives15.csproj
 using Lub;
@@ -45,7 +46,8 @@ class RenderPrimitives15 : IGame
         time += dt;
 
         if (Assets.Shader("rp15_fill", "data/15_quad.vs.slang", "data/15_fill.fs.slang") is not { } fill) return;
-        if (Assets.Shader("rp15_depth_scene", "data/15_depth_scene.vs.slang", "data/15_depth_scene.fs.slang") is not { } depthScene) return;
+        if (Assets.Shader("rp15_depth_scene", "data/15_depth_scene.vs.slang", "data/15_depth_scene.fs.slang")
+            is not { } depthScene) return;
         if (Assets.Shader("rp15_present", "data/15_present.vs.slang", "data/15_present.fs.slang") is not { } present) return;
         var source = Io.LoadText("data/15_storage.cs.slang");
         if (source.Text is not { } text) return;

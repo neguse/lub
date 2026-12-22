@@ -1,5 +1,5 @@
 // The file tests/reopen opens.
-public static class ReopenTarget
+static class ReopenTarget
 {
     public static int One()
     {

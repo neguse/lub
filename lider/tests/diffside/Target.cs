@@ -1,7 +1,7 @@
 // The file tests/diffside opens and edits.
-public static class DiffSideTarget
+static class DiffSideTarget
 {
-    public static int Hp;
+    public static int Hp = 0;
 
     public static void Step()
     {

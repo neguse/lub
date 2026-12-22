@@ -1,18 +1,17 @@
 // Commands from key names (the default keymap of Lite XL's core/keymap.lua).
 // Combines the pressed key with the modifier keys into a name ("ctrl+shift+left") and tries the listed commands in order until one takes effect.
-// Key names are looked up by lub's EventData.Plain (the character without modifiers), so even on JIS, Ctrl+[ works with the key labeled [.
+// Commands are held by name, so the commands of lider, which the editor does not know, stand beside those of the editor.
+// Key names are looked up by the character without modifiers (KeyDownEvent.Plain), so even on JIS, Ctrl+[ works with the key labeled [.
 // The table is the default bindings with the user's changes layered on top. The changes are read and written as text with one "key command" per line (a line without a command unbinds that key).
-using System;
-using System.Collections.Generic;
 
 namespace LiderEditor;
 
-public static class Keymap
+static class Keymap
 {
-    static readonly Dictionary<string, string> map = new Dictionary<string, string>();
+    static readonly Dictionary<string, string> map = [];
     // Default bindings and the user's changes (key to list of commands; empty unbinds that key)
-    static readonly Dictionary<string, string> defaults = new Dictionary<string, string>();
-    static readonly Dictionary<string, string> changes = new Dictionary<string, string>();
+    static readonly Dictionary<string, string> defaults = [];
+    static readonly Dictionary<string, string> changes = [];
 
     static void Add(string stroke, string commands)
     {
@@ -24,18 +23,18 @@ public static class Keymap
     static void Rebuild()
     {
         map.Clear();
-        foreach (var pair in defaults)
-            if (!changes.ContainsKey(pair.Key))
-                map[pair.Key] = pair.Value;
-        foreach (var pair in changes)
-            if (pair.Value != "")
-                map[pair.Key] = pair.Value;
+        foreach (var (key, value) in defaults.Pairs())
+            if (!changes.ContainsKey(key))
+                map[key] = value;
+        foreach (var (key, value) in changes.Pairs())
+            if (value != "")
+                map[key] = value;
     }
 
     // Sets the binding of stroke to commands (unbinds if empty). If it becomes the same as the default, removes it from the changes
     static void Change(string stroke, string commands)
     {
-        var same = defaults.TryGetValue(stroke, out var was) ? was == commands : commands == "";
+        var same = defaults.GetOrNull(stroke) is { } was ? was == commands : commands == "";
         if (same)
             changes.Remove(stroke);
         else
@@ -46,10 +45,10 @@ public static class Keymap
     public static void Bind(string stroke, string name)
     {
         Init();
-        var old = new List<string>();
-        foreach (var pair in map)
-            if (pair.Value == name && pair.Key != stroke)
-                old.Add(pair.Key);
+        List<string> old = [];
+        foreach (var (key, value) in map.Pairs())
+            if (value == name && key != stroke)
+                old.Add(key);
         foreach (var key in old)
             Change(key, "");
         Change(stroke, name);
@@ -69,14 +68,14 @@ public static class Keymap
     {
         Init();
         changes.Clear();
-        foreach (var raw in text.Split('\n'))
+        foreach (var raw in text.SplitBy("\n"))
         {
             var line = raw.Trim();
             if (line == "" || line.StartsWith("#"))
                 continue;
             var stroke = "";
-            var commands = new List<string>();
-            foreach (var word in line.Split(' '))
+            List<string> commands = [];
+            foreach (var word in line.SplitBy(" "))
             {
                 if (word == "")
                     continue;
@@ -85,7 +84,7 @@ public static class Keymap
                 else
                     commands.Add(word);
             }
-            Change(stroke, string.Join(" ", commands));
+            Change(stroke, commands.Join(" "));
         }
         Rebuild();
     }
@@ -93,9 +92,9 @@ public static class Keymap
     // Lines of the changes
     public static List<string> Lines()
     {
-        var lines = new List<string>();
-        foreach (var pair in changes)
-            lines.Add(pair.Value == "" ? pair.Key : pair.Key + " " + pair.Value);
+        List<string> lines = [];
+        foreach (var (key, value) in changes.Pairs())
+            lines.Add(value == "" ? key : $"{key} {value}");
         return lines;
     }
 
@@ -103,7 +102,7 @@ public static class Keymap
     public static string CommandsOf(string stroke)
     {
         Init();
-        return map.TryGetValue(stroke, out var commands) ? commands : "";
+        return map.GetOrNull(stroke) ?? "";
     }
 
     // Whether the key can be bound to a command.
@@ -113,26 +112,25 @@ public static class Keymap
         if (stroke.Contains("ctrl+") || stroke.Contains("alt+"))
             return true;
         var key = stroke.Replace("shift+", "");
-        return key.StartsWith("f") && int.TryParse(key.Replace("f", ""), out _);
+        return key.StartsWith("f") && key.Replace("f", "").ToIntOrNull() != null;
     }
 
     // How key names are written when shown to people (names not here are uppercased)
-    static readonly Dictionary<string, string> shownNames = new Dictionary<string, string>
-    {
-        { "ctrl", "Ctrl" }, { "shift", "Shift" }, { "alt", "Alt" }, { "altgr", "AltGr" },
-        { "return", "Enter" }, { "escape", "Esc" }, { "tab", "Tab" }, { "space", "Space" },
-        { "backspace", "Backspace" }, { "delete", "Delete" }, { "insert", "Insert" },
-        { "home", "Home" }, { "end", "End" }, { "pageup", "PageUp" }, { "pagedown", "PageDown" },
-        { "left", "←" }, { "right", "→" }, { "up", "↑" }, { "down", "↓" },
-    };
+    static readonly Dictionary<string, string> shownNames = [
+        ("ctrl", "Ctrl"), ("shift", "Shift"), ("alt", "Alt"), ("altgr", "AltGr"),
+        ("return", "Enter"), ("escape", "Esc"), ("tab", "Tab"), ("space", "Space"),
+        ("backspace", "Backspace"), ("delete", "Delete"), ("insert", "Insert"),
+        ("home", "Home"), ("end", "End"), ("pageup", "PageUp"), ("pagedown", "PageDown"),
+        ("left", "←"), ("right", "→"), ("up", "↑"), ("down", "↓"),
+    ];
 
     // Turns stroke into the form shown to people ("ctrl+shift+left" becomes "Ctrl+Shift+←")
     public static string Shown(string stroke)
     {
         if (stroke == "")
             return "";
-        var parts = new List<string>();
-        foreach (var part in stroke.Split('+'))
+        List<string> parts = [];
+        foreach (var part in stroke.SplitBy("+"))
         {
             // When the key is +, as in "ctrl++"
             if (part == "")
@@ -141,9 +139,9 @@ public static class Keymap
                     parts.Add("+");
                 continue;
             }
-            parts.Add(shownNames.TryGetValue(part, out var shown) ? shown : part.ToUpper());
+            parts.Add(shownNames.GetOrNull(part) ?? part.ToUpperAscii());
         }
-        return string.Join("+", parts);
+        return parts.Join("+");
     }
 
     // Display form of the key bound to command name ("" if none)
@@ -266,7 +264,7 @@ public static class Keymap
         Add("shift+alt+up", "window:move-back");
         Add("shift+alt+down", "window:move-forward");
         for (var i = 1; i <= 9; i++)
-            Add("alt+" + i, "window:focus-" + i);
+            Add($"alt+{i}", $"window:focus-{i}");
         Add("alt+pageup", "window:grow");
         Add("alt+pagedown", "window:shrink");
         Add("shift+alt+pageup", "window:widen");
@@ -284,13 +282,12 @@ public static class Keymap
     {
         Init();
         // Looks first at keys bound only to that command
-        foreach (var pair in map)
-            if (pair.Value == name)
-                return pair.Key;
-        foreach (var pair in map)
-            foreach (var command in pair.Value.Split(' '))
-                if (command == name)
-                    return pair.Key;
+        foreach (var (key, value) in map.Pairs())
+            if (value == name)
+                return key;
+        foreach (var (key, value) in map.Pairs())
+            if (value.SplitBy(" ").Contains(name))
+                return key;
         return "";
     }
 
@@ -298,12 +295,7 @@ public static class Keymap
     public static bool Binds(string key, string name)
     {
         Init();
-        if (!map.TryGetValue(Stroke(key), out var commands))
-            return false;
-        foreach (var command in commands.Split(' '))
-            if (command == name)
-                return true;
-        return false;
+        return map.GetOrNull(Stroke(key)) is { } commands && commands.SplitBy(" ").Contains(name);
     }
 
     // Changes state from a modifier key name. true if it is a modifier key
@@ -332,44 +324,31 @@ public static class Keymap
     {
         var s = "";
         if (EditorCore.Ctrl)
-            s += "ctrl+";
+            s = $"{s}ctrl+";
         if (EditorCore.Shift)
-            s += "shift+";
+            s = $"{s}shift+";
         if (EditorCore.Alt)
-            s += "alt+";
+            s = $"{s}alt+";
         if (EditorCore.AltGr)
-            s += "altgr+";
-        return s + key;
+            s = $"{s}altgr+";
+        return $"{s}{key}";
     }
 
-    // A key was pressed. true if it became a command
-    public static bool OnKeyPressed(string key)
-    {
-        if (TrackModifier(key, true))
-            return false;
-        return Perform(Stroke(key), 0, 0, 0);
-    }
+    // A key was pressed. true if it became a command. run runs the command of a name, and tells whether it applied
+    public static bool OnKeyPressed(string key, Func<string, bool> run) => !TrackModifier(key, true) && Perform(Stroke(key), run);
 
     public static void OnKeyReleased(string key)
     {
-        TrackModifier(key, false);
+        _ = TrackModifier(key, false);
     }
 
-    static bool Perform(string stroke, float x, float y, int clicks)
-    {
-        if (!map.TryGetValue(stroke, out var commands))
-            return false;
-        foreach (var name in commands.Split(' '))
-            if (Commands.Perform(name, x, y, clicks))
-                return true;
-        return false;
-    }
+    // Runs the first command of stroke that applies. false if there is none
+    static bool Perform(string stroke, Func<string, bool> run) => map.GetOrNull(stroke) is { } commands && commands.SplitBy(" ").Any(run);
 
     // The left button was pressed (clicks is the number of consecutive presses). true if it did not become a command
-    public static bool OnMousePressed(float x, float y, int clicks)
+    public static bool OnMousePressed(int clicks, Func<string, bool> run)
     {
         var n = (clicks - 1) % 3 + 1;
-        return !(Perform(Stroke(n + "lclick"), x, y, clicks) || Perform(Stroke("lclick"), x, y, clicks)
-            || Perform(Stroke(n + "click"), x, y, clicks) || Perform(Stroke("click"), x, y, clicks));
+        return !(Perform(Stroke($"{n}lclick"), run) || Perform(Stroke("lclick"), run) || Perform(Stroke($"{n}click"), run) || Perform(Stroke("click"), run));
     }
 }

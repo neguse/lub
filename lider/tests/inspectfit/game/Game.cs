@@ -1,12 +1,18 @@
 // The game ../TestInspectFit.cs opens in lider. Holds one value to show in the inspector.
-public static class Stage
+using Lub;
+
+static class Stage
 {
     public static int ClearTicks = 4980;
 }
 
-public static class Game
+class Game : IGame
 {
-    public static void OnFrame(float dt)
+    public void Init()
+    {
+    }
+
+    public void Frame(float dt)
     {
         Stage.ClearTicks = 4980;
     }

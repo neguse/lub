@@ -85,7 +85,6 @@
     "TestUniformMatch",
     "TestGpuPassTime",
     "TestOpenApp",
-    "TestAppInputs",
     "TestAppState",
     "TestAppInput",
     "TestAppXr",
@@ -129,7 +128,6 @@
     "TestInspectSet": "App.Use is available only on the tcs VM player",
     "TestAppTimeline": "App.Use is available only on the tcs VM player",
     "TestAppPick": "App.Use is available only on the tcs VM player",
-    "TestAppInputs": "App.Inputs is collected only by the player that can read a .csproj, and returns null on .NET execution",
     "TestPick": "checks the Site of Gfx.Pick. Only the tcs VM player creates Site"
   },
   "_dotnetSkip": "Runtime tests not run on .NET execution, with the reason",

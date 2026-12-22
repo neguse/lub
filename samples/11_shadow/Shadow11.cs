@@ -1,4 +1,5 @@
-// Shadows: the first pass draws how far away everything is from the light, and the second asks for each pixel whether something is nearer to the light.
+// Shadows: the first pass draws how far away everything is from the light.
+// The second asks for each pixel whether something else is nearer to the light.
 // Run: lub samples/11_shadow/Shadow11.csproj
 using Lub;
 using Lubx;
@@ -15,8 +16,10 @@ class Shadow11 : IGame
     {
         time += dt;
 
-        if (Assets.Shader("shadow_depth_shader", "data/11_shadow_depth.vs.slang", "data/11_shadow_depth.fs.slang") is not { } depth) return;
-        if (Assets.Shader("shadow_scene_shader", "data/11_shadow_scene.vs.slang", "data/11_shadow_scene.fs.slang") is not { } lit) return;
+        if (Assets.Shader("shadow_depth_shader", "data/11_shadow_depth.vs.slang", "data/11_shadow_depth.fs.slang")
+            is not { } depth) return;
+        if (Assets.Shader("shadow_scene_shader", "data/11_shadow_scene.vs.slang", "data/11_shadow_scene.fs.slang")
+            is not { } lit) return;
 
         // The distance is packed into the color. The depth texture only sorts what is in front.
         var shadowMap = Assets.RenderTarget("shadow_map", ShadowSize, ShadowSize, GfxPixelFormat.Rgba8, GfxFilter.Nearest);
@@ -97,6 +100,7 @@ class Shadow11 : IGame
 
     // Lies flat at the height y
     static void AddRectangle(List<float> vertices, float left, float right, float front, float back, float y, Color color) =>
-        Shapes.Quad(vertices, new Vec3(left, y, front), new Vec3(right, y, front), new Vec3(right, y, back), new Vec3(left, y, back),
+        Shapes.Quad(vertices,
+            new Vec3(left, y, front), new Vec3(right, y, front), new Vec3(right, y, back), new Vec3(left, y, back),
             Vec3.Up, color);
 }
