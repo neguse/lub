@@ -112,6 +112,5 @@ dotnet run -p:Web=true --project tests/lub-test -- --label web-site --web-url ht
 
 ## 制約
 
-- shader に syntax error がある場合: 既存の shader を維持して Slang diagnostic を log に流すのみ (次の保存で復帰)。初回 compile 失敗のみ load を止める。
 - web の `--capture` は、指定した frame の swapchain を buffer に copy し、map が終わるまで次の frame を始めずに待ってから PNG を書く。
 - sdlgpu backend は web 非対応。web は `webgpu` のみ。
