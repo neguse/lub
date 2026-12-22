@@ -20,7 +20,7 @@ class Specializer
     public static void Write(EntryWriter to, Written written, int number, string name)
     {
         List<int> numbers = [number];
-        for (var i = 1; i < written.Functions.Count; i++) numbers.Add(to.To.Functions.NumberOf($"{name}#{i - 1}"));
+        for (var i = 1; i < written.Functions.Count; i++) numbers.Add(to.Entries.Functions.NumberOf($"{name}#{i - 1}"));
         var writer = new Specializer { To = to, Written = written, Arguments = to.Entry.Arguments, Numbers = numbers };
         for (var i = 0; i < numbers.Count; i++) to.Add(numbers[i], writer.Function(i == 0 ? name : $"{name}#{i - 1}", written.Functions[i]), null);
     }

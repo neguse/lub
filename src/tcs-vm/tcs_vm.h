@@ -51,10 +51,21 @@ bool tcs_vm_reload(TcsHeap *heap, const TcsProgram *now);
 bool tcs_vm_load_state(TcsHeap *heap, const TcsProgram *was,
                        const uint8_t *state, size_t size);
 
-// What the writer has to know about the last of these that went well: a line
-// for each thing that could not keep its value, with why, and with what it is
-// now. "" when all did.
-const char *tcs_vm_notes(TcsHeap *heap);
+// Something that could not keep its value.
+typedef struct TcsNote {
+  const char *path; // where it is (tcs_state.h). The same can have happened in
+  int32_t more;     // several places: then of the first one, and how many more
+  // What the source declares in another way than before, so that this came of
+  // it: Actor.Hp, Game.score or the type Color, without the namespace. "" when
+  // the game does not declare it
+  const char *declared;
+  // For the writer, in one line: where, why, and what is there now
+  const char *text;
+} TcsNote;
+
+// What the last of these two that went well could not keep. Good until the next
+// one.
+const TcsNote *tcs_vm_notes(TcsHeap *heap, int32_t *count);
 
 // ---- From any thread
 

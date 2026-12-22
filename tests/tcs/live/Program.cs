@@ -5,12 +5,12 @@ using Layers;
 
 namespace LiveTests;
 
-// tcs-live-tests <root of the repository> [--edits n] [--rows n] [--seed n] [--kept] [--out folder] [part of a name]
+// tcs-live-tests <root of the repository> [--edits n] [--rows n] [--seed n] [--out folder] [part of a name]
 // tcs-live-tests <root> --again <folder>
 //
 // Takes the programs in tests/tcs/run and tests/tcs/accept and tcs itself through rows of random edits. After each edit a Binder that has seen
-// all of them has to say what a new one says. A row in which it does not is made short, printed and kept in the folder of --out; --again runs it
-// once more. --kept also asks that whatever is as it was before an edit is the very same object, with its old number.
+// all of them has to say what a new one says, and whatever is as it was before the edit has to be the very same object, with its old number. A row
+// in which it is not so is made short, printed and kept in the folder of --out; --again runs it once more.
 static class Program
 {
     const int Threads = 3;
@@ -20,14 +20,12 @@ static class Program
         var root = arguments[0];
         int edits = 200, rows = 1, seed = 1;
         string output = Path.Combine(Path.GetTempPath(), "tcs-live"), part = "", again = "";
-        var isKept = false;
         for (var i = 1; i < arguments.Length; i++)
             switch (arguments[i])
             {
                 case "--edits": edits = int.Parse(arguments[++i]); break;
                 case "--rows": rows = int.Parse(arguments[++i]); break;
                 case "--seed": seed = int.Parse(arguments[++i]); break;
-                case "--kept": isKept = true; break;
                 case "--out": output = arguments[++i]; break;
                 case "--again": again = arguments[++i]; break;
                 default: part = arguments[i]; break;
@@ -35,7 +33,7 @@ static class Program
         if (again != "")
         {
             var row = Row.Load(again);
-            if (row.Fails(isKept) is not var (at, why))
+            if (row.Fails() is not var (at, why))
             {
                 Console.WriteLine($"{row.States.Count} states, nothing is wrong");
                 return 0;
@@ -52,28 +50,28 @@ static class Program
         Parallel.ForEach(Partitioner.Create(jobs, EnumerablePartitionerOptions.NoBuffering), new ParallelOptions { MaxDegreeOfParallelism = Threads }, job =>
         {
             var row = new Row { States = [job.Files()] };
-            if (Run(row, job.Seed, edits, isKept, totals) is not { } why) return;
+            if (Run(row, job.Seed, edits, totals) is not { } why) return;
             Interlocked.Increment(ref failures);
             var folder = Path.Combine(output, $"{job.Name}-{job.Seed}".Replace('/', '-'));
             if (Directory.Exists(folder)) Directory.Delete(folder, true);
-            var small = row.Shorter(isKept, TimeSpan.FromMinutes(2));
+            var small = row.Shorter(TimeSpan.FromMinutes(2));
             small.Save(folder);
             var text = small.Text();
-            Console.WriteLine($"FAIL {job.Name} with the seed {job.Seed} after {row.States.Count - 1} edits, kept in {folder}\n{small.Fails(isKept)?.Why ?? why}\n{(text.Length > 6000 ? text[..6000] : text)}");
+            Console.WriteLine($"FAIL {job.Name} with the seed {job.Seed} after {row.States.Count - 1} edits, kept in {folder}\n{small.Fails()?.Why ?? why}\n{(text.Length > 6000 ? text[..6000] : text)}");
         });
         Console.WriteLine($"{jobs.Length} rows, {totals.Sum(total => total.Edits)} edits, {totals.Sum(total => total.Right)} right programs, {failures} failures, {watch.Elapsed.TotalSeconds:F0} s");
         return failures == 0 && jobs.Length > 0 ? 0 : 1;
     }
 
     // Edits until something is wrong or it is enough. The row grows by each edit.
-    static string? Run(Row row, int seed, int edits, bool isKept, ConcurrentQueue<(int, int)> totals)
+    static string? Run(Row row, int seed, int edits, ConcurrentQueue<(int, int)> totals)
     {
         var random = new Random(seed);
         var maker = new Edits(random, row.States[0]);
         var life = new Life();
         if (life.Fresh(row.States[0]) is not { } start) return "a new Binder stops at the program";
         if (start is Refused) return "the program is refused before any edit";
-        if (life.Next(row.States[0], start, isKept) is { } first) return first;
+        if (life.Next(row.States[0], start) is { } first) return first;
         var right = row.States[0];
         var wrong = 0;
         for (var i = 0; i < edits; i++)
@@ -82,7 +80,7 @@ static class Program
             var files = wrong > 0 && random.Next(5) < wrong ? [.. right, .. row.States[^1].Skip(right.Length).Select(doc => doc.With(""))] : maker.Next(row.States[^1]).Files;
             if (life.Fresh(files) is not { } fresh) continue;
             row.States.Add(files);
-            if (life.Next(files, fresh, isKept) is { } why)
+            if (life.Next(files, fresh) is { } why)
             {
                 totals.Enqueue((i + 1, life.Right));
                 return why;

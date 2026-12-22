@@ -60,14 +60,21 @@ record struct AppRef(int Id);
 /// ソースの場所を持たない error では Line と Column は 0 で、.tcsb を読めない error では Path は `App.Use` に渡した module。
 record struct BuildError(string Path, int Line, int Column, string Text);
 
+/// hot reload で値を引き継げなかったこと。
+/// Path は値の場所で、同じ理由の値がほかにもあるときは最初の 1 つの場所。More はほかの値の数。
+/// Declared は、宣言が変わったために値を引き継げなくなった物の名前で、namespace と型引数を除いて書く。
+/// field は "Actor.Hp"、static は "Game.score"、enum や union などの型は "Color"。library の中の物なら ""。
+/// Text は、場所と理由と今の値を人に伝える 1 行で、log に出る物と同じ。
+record struct ReloadNote(string Path, int More, string Declared, string Text);
+
 /// 開いた app の今の様子。
 /// Running は、プログラムがあって動いているか。
 /// 最初の build が通らない間と、.tcsb を読めなかったときは false。
 /// Reloads と Restarts は増えていく数で、前に見た値と比べて、その間に起きたことを知る。
 /// Reloads は hot reload を当てた回数、Restarts は `Init` からやり直した回数 (状態を引き継げない変更と `App.Restart`)。
 /// BuildErrors は最後の build の error で、build が通ると空に戻る。
-/// ReloadNotes は、最後に当てた hot reload で値を引き継げなかった物と理由。1 つが 1 行。
-record struct AppStatus(bool Running, int Reloads, int Restarts, List<BuildError> BuildErrors, List<string> ReloadNotes);
+/// ReloadNotes は、最後に当てた hot reload で値を引き継げなかったこと。
+record struct AppStatus(bool Running, int Reloads, int Restarts, List<BuildError> BuildErrors, List<ReloadNote> ReloadNotes);
 
 /// 開いた app に見せる XR の片眼。
 /// Target は描き先で、`Target = true` で宣言した color の texture。

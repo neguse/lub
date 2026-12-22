@@ -17,6 +17,7 @@
 //   save, load                     a state; `cut <bytes>` leaves only so many,
 //                                  and `byte <at> <value>` damages one
 //   edit                           goes on in the next program
+//   notes                          what that could not keep, as data
 //   heap <number>                  another one with the same program
 #include "tcs_c.h"
 #include "vm.h"
@@ -208,11 +209,21 @@ static void edit(void) {
     if (!heaps[i])
       continue;
     bool is_good = tcs_vm_reload(heaps[i], programs[at_program]);
-    if (heaps[i] == heap)
-      printf("%s", is_good ? tcs_vm_notes(heap) : "");
+    int32_t count;
+    const TcsNote *notes = tcs_vm_notes(heaps[i], &count);
+    for (int32_t k = 0; is_good && heaps[i] == heap && k < count; k++)
+      puts(notes[k].text);
     if (!is_good)
       printf("again: %s\n", tcs_why(heaps[i]));
   }
+}
+
+static void show_notes(void) {
+  int32_t count;
+  const TcsNote *notes = tcs_vm_notes(heap, &count);
+  for (int32_t i = 0; i < count; i++)
+    printf("%s and %d more: %s\n", notes[i].path, (int)notes[i].more,
+           notes[i].declared[0] ? notes[i].declared : "of the library");
 }
 
 static void watch(const char *what) {
@@ -298,6 +309,8 @@ static void obey(const char *line) {
     why_not(tcs_load(heap, saved.bytes, saved.size));
   } else if (is(line, "edit", &rest)) {
     edit();
+  } else if (is(line, "notes", &rest)) {
+    show_notes();
   } else if (is(line, "heap", &rest)) {
     int32_t number = atoi(rest) - 1;
     if (!heaps[number])

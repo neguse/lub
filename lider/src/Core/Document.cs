@@ -12,11 +12,10 @@ class Document
     public List<string> LiveLines = [];
     // Content that has been saved but not yet applied by a reload chunk
     List<string>? saved = null;
-    int saves = 0;
     int changeId = 0;
     // Incremented whenever the text or LiveLines changes (the window boards and search reload on it)
     public int Revision = 0;
-    // Number of saves picked up, and number of times saved content entered the game (the reload was applied)
+    // Doc.Saves as of the last Sync, and number of times saved content entered the game (the reload was applied)
     public int Saved = 0;
     public int Landed = 0;
 
@@ -24,7 +23,7 @@ class Document
     {
         var document = new Document { View = view };
         document.LiveLines = document.Lines();
-        document.saves = view.Doc.Saves;
+        document.Saved = view.Doc.Saves;
         document.changeId = view.Doc.ChangeId();
         return document;
     }
@@ -54,11 +53,10 @@ class Document
             changeId = change;
             Revision++;
         }
-        if (saves != View.Doc.Saves)
+        if (Saved != View.Doc.Saves)
         {
-            saves = View.Doc.Saves;
+            Saved = View.Doc.Saves;
             saved = Lines();
-            Saved++;
             Revision++;
             return true;
         }

@@ -37,6 +37,7 @@ typedef struct { bool keyboard; bool mouse; bool gamepad; G_Maybe_Vec2 mouse_at;
 typedef struct { int32_t which; union { LubKeyDownEvent key_down_event; LubKeyUpEvent key_up_event; LubMouseDownEvent mouse_down_event; LubMouseUpEvent mouse_up_event; LubMouseMoveEvent mouse_move_event; LubMouseWheelEvent mouse_wheel_event; LubWindowResizeEvent window_resize_event; } of; } G_InputEvent;
 typedef struct { bool running; int32_t reloads; int32_t restarts; TcsList * build_errors; TcsList * reload_notes; } G_AppStatus;
 typedef struct { TcsString * path; int32_t line; int32_t column; TcsString * text; } G_BuildError;
+typedef struct { TcsString * path; int32_t more; TcsString * declared; TcsString * text; } G_ReloadNote;
 typedef struct { int32_t has; LubXrView value; } G_Maybe_XrView;
 typedef struct { int32_t has; LubXrPose value; } G_Maybe_XrPose;
 typedef struct { bool active; LubVec2 stick; float trigger; float grip; bool primary; bool secondary; bool menu; bool stick_click; G_Maybe_XrPose aim_pose; G_Maybe_XrPose grip_pose; } G_XrInput;
@@ -254,6 +255,15 @@ static void out_BuildError(TcsHeap *heap, const LubBuildError *from, G_BuildErro
   to->text = string(heap, from->text);
 }
 
+static void out_ReloadNote(TcsHeap *heap, const LubReloadNote *from, G_ReloadNote *to) {
+  (void)heap;
+  memset(to, 0, sizeof(*to));
+  to->path = string(heap, from->path);
+  to->more = from->more;
+  to->declared = string(heap, from->declared);
+  to->text = string(heap, from->text);
+}
+
 static void out_AppStatus(TcsHeap *heap, const TcsType *type, const LubAppStatus *from, G_AppStatus *to) {
   (void)heap;
   memset(to, 0, sizeof(*to));
@@ -266,7 +276,7 @@ static void out_AppStatus(TcsHeap *heap, const TcsType *type, const LubAppStatus
   }
   to->reload_notes = tcs_list(heap, type->members[4].type, from->reload_notes_count);
   for (int32_t i4 = 0; i4 < from->reload_notes_count; i4++) {
-    ((TcsString **)to->reload_notes->items)[i4] = string(heap, from->reload_notes[i4]);
+    out_ReloadNote(heap, &from->reload_notes[i4], &((G_ReloadNote *)to->reload_notes->items)[i4]);
   }
 }
 

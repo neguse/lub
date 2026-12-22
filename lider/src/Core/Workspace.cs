@@ -304,9 +304,10 @@ class Workspace
             Rescan();
     }
 
-    // The game took in saved source. started tells whether it started over with it
-    public void Reloaded(bool started)
+    // The game took in saved source. started tells whether it started over with it, notes what it could not keep
+    public void Reloaded(bool started, List<string> notes)
     {
+        ReloadNotes = notes;
         InitChanged = [];
         foreach (var doc in Docs)
             foreach (var name in doc.Reloaded())
@@ -318,9 +319,11 @@ class Workspace
 
     // Fields whose initial value changed with the last reload ("Type.Field"): the running objects keep the value they had
     public List<string> InitChanged = [];
+    // Values that did not go through the last reload, in the words of lub: "WHERE: WHY, so it has its initial value again"
+    public List<string> ReloadNotes = [];
 
     // Errors of the build of the last saved version. The paths are those of the list.
-    // ErrorsVersion goes up every time Errors or InitChanged changes
+    // ErrorsVersion goes up every time Errors, InitChanged or ReloadNotes changes
     public List<BuildError> Errors = [];
     public int ErrorsVersion = 0;
     // Number of builds that failed, and number of times the errors were gone after that
@@ -498,10 +501,7 @@ class Workspace
     public void Arrange(Window? held)
     {
         foreach (var screen in Screens)
-        {
-            screen.Held = screen.Windows.FirstOrNull(window => window == held);
-            screen.Arrange();
-        }
+            screen.Arrange(held);
     }
 
     // Code windows on screen (in arrangement order)

@@ -89,6 +89,9 @@ class Backlog
     // How many have something wrong: of the declarations, and of the bodies.
     public int WrongDeclarations = 0;
     public int WrongPieces = 0;
+    // How much has ever been made: of the source, and of the program. Only the measurement asks for it.
+    public int ReadCount = 0;
+    public int WrittenCount = 0;
 
     public void Add(Work work)
     {
@@ -105,7 +108,12 @@ class Backlog
         }
     }
 
-    public Reading Begin(Work work, int start) => new Reading { Work = work, Backlog = this, Start = start };
+    public Reading Begin(Work work, int start)
+    {
+        if (work is Entry) WrittenCount++;
+        else ReadCount++;
+        return new Reading { Work = work, Backlog = this, Start = start };
+    }
 
     // Everything has been read.
     public void End(Reading reading)
