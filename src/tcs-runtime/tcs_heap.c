@@ -441,6 +441,13 @@ static void collect_new(TcsHeap *heap) {
     heap->room = heap->room_end = NULL;
 }
 
+// All that is old now is taken for alive.
+static void set_enough(TcsHeap *heap) {
+  size_t bytes = heap->memory.old_bytes;
+  heap->old_added = 0;
+  heap->old_enough = bytes > LEAST_ENOUGH ? bytes : LEAST_ENOUGH;
+}
+
 static void collect_old(TcsHeap *heap) {
   walk_statics(heap, MARK);
   walk_pending(heap, MARK);
@@ -501,8 +508,7 @@ static void collect_old(TcsHeap *heap) {
   heap->memory.old_bytes = bytes;
   heap->memory.old_blocks = blocks;
   heap->memory.collections++;
-  heap->old_added = 0;
-  heap->old_enough = bytes > LEAST_ENOUGH ? bytes : LEAST_ENOUGH;
+  set_enough(heap);
 }
 
 void tcs_collect(TcsHeap *heap, bool all) {
@@ -511,8 +517,16 @@ void tcs_collect(TcsHeap *heap, bool all) {
   heap->memory.new_bytes = new_bytes(heap);
   heap->memory.kept_bytes = 0;
   heap->memory.returns++;
+  size_t before = heap->memory.old_bytes;
   collect_new(heap);
-  if (all || heap->stress || heap->old_added >= heap->old_enough)
+  bool is_due = heap->old_added >= heap->old_enough;
+  // What has become old just now is alive. When it is most of all, there is
+  // little to be found.
+  if (is_due && before < heap->memory.old_bytes / 2)
+    set_enough(heap);
+  else if (is_due)
+    all = true;
+  if (all || heap->stress)
     collect_old(heap);
   if (heap->collects)
     heap->collects(heap->host, false);
@@ -943,12 +957,9 @@ void tcs_heap_replace(TcsHeap *heap, TcsHeap *from) {
   heap->watched_count = from->watched_count;
   heap->watched_space = from->watched_space;
   heap->new_in_full = from->new_in_full;
-  heap->old_added = 0;
-  heap->old_enough = from->memory.old_bytes > LEAST_ENOUGH
-                         ? from->memory.old_bytes
-                         : LEAST_ENOUGH;
   heap->memory.old_bytes = from->memory.old_bytes;
   heap->memory.old_blocks = from->memory.old_blocks;
+  set_enough(heap);
   heap->started = from->started;
   heap->has_stopped = false;
   heap->forms = from->forms;
