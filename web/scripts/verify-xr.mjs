@@ -26,6 +26,19 @@ for (const sources of [
   assert.equal(right.primary, true);
   assert.equal(right.secondary, false);
 }
+// The poses come from the spaces of the controller that is read. A space without a pose gives null
+const aim = "aim",
+  held = { position: { x: 1, y: 2, z: 3 } };
+const [, posed] = readInputs(
+  [
+    { ...live, targetRaySpace: aim, gripSpace: "grip" },
+    { ...placeholder, gripSpace: "placeholder" },
+  ],
+  (space) => (space === "grip" ? held : null),
+);
+assert.equal(posed.gripPose, held);
+assert.equal(posed.aimPose, null);
+assert.equal(readInputs([live])[1].aimPose, null);
 assert.deepEqual(readInputs([]), [null, null]);
 assert.deepEqual(readInputs([{ ...live, gamepad: { ...pad, mapping: "" } }]), [
   null,
