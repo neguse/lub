@@ -15,7 +15,7 @@ record struct EnumName(string Name, int Number); // a value of the enum is this 
 record struct ValueShape(List<Part> Parts); // a record struct or a tuple
 record struct MaybeShape(TypeId Of); // T?: read as a union whose case 0 is None and whose case 1 is a T
 record struct UnionShape(List<UnionCase> Cases);
-record struct UnionCase(TypeId Type, bool IsBoxed); // IsBoxed: a value of the case can hold the union itself, so the union holds a reference to it
+record struct UnionCase(TypeId Type, bool IsBoxed); // IsBoxed: a value of the case can hold the union itself, so the union holds a reference to it. Only for a value with parts or a union
 record struct ClassShape(List<Field> Fields, int Maker, List<Implementation> Implements);
 record struct InterfaceShape(List<FuncShape> Methods);
 record struct ListShape(TypeId Item);

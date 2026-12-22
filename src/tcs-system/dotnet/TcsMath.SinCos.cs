@@ -9,7 +9,7 @@ internal static partial class TcsMath
     {
         int e = (int)((u >> 23) & 0xff), i;
         ulong m = (u & (~0u >> 9)) | 1u << 23;
-        Mul64(m, 0xfe5163abdebbc562ul, out ulong p0h);
+        _ = Mul64(m, 0xfe5163abdebbc562ul, out ulong p0h);
         ulong p1l = Mul64(m, 0xdb6295993c439041ul, out ulong p1h);
         p1l += p0h;
         p1h += p1l < p0h ? 1ul : 0ul;

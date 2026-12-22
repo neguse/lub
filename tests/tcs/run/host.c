@@ -1,10 +1,24 @@
-// Runs the program that `tcs c` wrote, from its Main to the end. A bug that
-// stops it goes to stderr, and the program ends with 3.
-#include "tcs.h"
+// Runs the program that `tcs c` wrote: `program [times]`. Main runs that many
+// times, one after the other with the same statics, and with more than one run
+// everything that is not in use is given back in between. A bug ends only the
+// run that it is in. Its text and its place go to stderr, and the program ends
+// with 3.
+#include "tcs_heap.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 
-int main(void) {
+static void say(const TcsStop *stop) {
+  fflush(stdout);
+  fprintf(stderr, "stopped: %s\n", stop->text);
+  if (stop->caller_count == 0)
+    return;
+  const char *file = strrchr(stop->callers[0].at.path, '/');
+  fprintf(stderr, "  at %s:%d\n", file ? file + 1 : stop->callers[0].at.path,
+          (int)stop->callers[0].at.line);
+}
+
+int main(int argc, char **argv) {
   if (!tcs_has_main(&tcs_program)) {
     fprintf(stderr, "no Main\n");
     return 2;
@@ -14,16 +28,24 @@ int main(void) {
     fprintf(stderr, "out of memory\n");
     return 2;
   }
-  bool is_done = tcs_start(heap) && tcs_main(heap);
-  fflush(stdout);
-  if (!is_done) {
-    const TcsStop *stop = tcs_stopped(heap);
-    fprintf(stderr, "stopped: %s\n", stop->text);
-    for (int32_t i = 0; i < stop->caller_count; i++)
-      fprintf(stderr, "  at %s (%s:%d:%d)\n", stop->callers[i].function,
-              stop->callers[i].at.path, (int)stop->callers[i].at.line,
-              (int)stop->callers[i].at.column);
+  int times = argc > 1 ? atoi(argv[1]) : 1;
+  tcs_stress(heap, times > 1);
+  int end = 0;
+  if (!tcs_start(heap)) {
+    say(tcs_stopped(heap));
+    times = 0;
+    end = 3;
+  }
+  for (int i = 0; i < times; i++) {
+    if (!tcs_main(heap)) {
+      say(tcs_stopped(heap));
+      end = 3;
+    }
+    if (times > 1 && !tcs_heap_check(heap)) {
+      fprintf(stderr, "the heap is broken\n");
+      return 4;
+    }
   }
   tcs_heap_free(heap);
-  return is_done ? 0 : 3;
+  return end;
 }

@@ -1,0 +1,80 @@
+#!/bin/bash
+# tests/tcs/run/run.sh [names ...]: each program here (or those named) on .NET and through C, which have to say the same.
+#
+# The C is built in every way that VARIANTS names, and a warning of the C compiler counts as a failure:
+#   gcc clang                -O2
+#   gcc-check clang-check    -O1 with the address and the undefined behavior sanitizer
+#   emcc                     -O2, and node runs it
+# TCS is the command that turns C# files into a C file: `$TCS <out.c> <files ...>`.
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+src=$(cd "$here/../../../src" && pwd)
+runtime=$src/tcs-runtime
+out=${OUT:-$(mktemp -d)}
+mkdir -p "$out"
+: "${TCS:?the command that turns C# files into a C file}"
+
+flags="-std=c17 -Wall -Wextra -Werror -ffp-contract=off -I $runtime"
+emcc_link="-sALLOW_MEMORY_GROWTH -sEXIT_RUNTIME"
+checks="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
+compile() { # variant, C files
+  local variant=$1
+  shift
+  case $variant in
+    gcc) gcc $flags -O2 "$@" ;;
+    clang) clang $flags -O2 "$@" ;;
+    gcc-check) gcc $flags $checks "$@" ;;
+    clang-check) clang $flags $checks "$@" ;;
+    emcc) emcc $flags -O2 "$@" ;;
+    *) echo "no such variant: $variant" && return 1 ;;
+  esac
+}
+
+variants=${VARIANTS:-gcc}
+(cd "$here/dotnet" && dotnet build -c Release -v q -o "$out/dotnet" >"$out/dotnet.log" 2>&1) || {
+  grep -E "error" "$out/dotnet.log" | sort -u | head -20
+  exit 1
+}
+for variant in $variants; do
+  mkdir -p "$out/$variant"
+  for file in "$here/host.c" "$runtime"/*.c "$runtime"/{fmt,math,utf8}/*.c; do
+    compile "$variant" -c -o "$out/$variant/$(basename "$file" .c).o" "$file" || exit 1
+  done
+done
+
+failed=0
+fail() {
+  echo "FAIL $*"
+  failed=1
+}
+names=("$@")
+[ $# -gt 0 ] || for file in "$here"/*.cs; do names+=("$(basename "$file" .cs)"); done
+for name in "${names[@]}"; do
+  times=$(sed -n 's,^// Runs \([0-9]*\) times\.$,\1,p' "$here/$name.cs")
+  times=${times:-3}
+  dotnet "$out/dotnet/run.dll" "$name" "$times" >"$out/$name.expected" 2>"$out/$name.expected-stops"
+  end=$?
+  $TCS "$out/$name.c" "$here/$name.cs" >"$out/$name.log" 2>&1 || {
+    fail "$name: not compiled" && head -5 "$out/$name.log"
+    continue
+  }
+  for variant in $variants; do
+    program=$out/$variant/$name
+    run=("$program.program")
+    [ "$variant" != emcc ] || run=(node "$program.program")
+    compile "$variant" -o "$program.program" "$out/$name.c" "$out/$variant"/*.o -lm $([ "$variant" != emcc ] || echo "$emcc_link") 2>"$out/$name.log" || {
+      fail "$name: C of $variant" && head -20 "$out/$name.log"
+      continue
+    }
+    timeout 300 "${run[@]}" "$times" >"$program.out" 2>"$program.stops"
+    got=$?
+    if [ $got != $end ]; then
+      fail "$name ($variant): ends with $got instead of $end" && head -20 "$program.stops"
+    elif ! diff "$out/$name.expected" "$program.out" >"$out/$name.log" || ! diff "$out/$name.expected-stops" "$program.stops" >"$out/$name.log"; then
+      fail "$name ($variant): says something else" && head -10 "$out/$name.log"
+    else
+      echo "ok $name ($variant)"
+    fi
+  done
+done
+exit $failed

@@ -16,7 +16,7 @@ static class CWriter
             if (unit.Calls.IsReached(i))
             {
                 heads.Add($"{unit.HeadOf(i)};");
-                foreach (var line in CFunction.Write(unit, i)) bodies.Add(line);
+                foreach (var line in CFunction.Lines(unit, i)) bodies.Add(line);
             }
         List<string> program = Program(unit);
         List<string> lines =
