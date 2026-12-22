@@ -128,7 +128,7 @@ class TestKeys : IGame
         var asciiW = 0.0f;
         for (var i = 0; i < n; i++)
         {
-            if (Ed.CmdKind(i) != Ed.Glyphs)
+            if (Ed.CmdKind(i) != DrawKind.Text)
                 continue;
             if (Ed.CmdText(i) == wide)
                 wideW = Ed.CmdW(i);

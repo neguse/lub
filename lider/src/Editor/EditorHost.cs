@@ -24,8 +24,8 @@ static class EditorHost
     // Passes the column width and line height (px) and starts the editor the first time (from the second time on, only changes the dimensions). Returns the error message on failure ("" on success)
     public static string Init(float cellW, float lineH)
     {
-        DrawList.CellW = cellW;
-        DrawList.LineH = lineH;
+        EditorCore.Metrics.CellW = cellW;
+        EditorCore.Metrics.LineH = lineH;
         EditorCore.Boot();
         return "";
     }
@@ -262,105 +262,35 @@ static class EditorHost
             EditorCore.UpdateViews();
     }
 
-    // Number of commands that drew the view at w x h px. Commands are read with Cmd* (i from 0).
-    // Also draws the CommandView (bottom strip), NagView (top strip), and IME candidates opened from this view (all with line number -1)
-    public static int Draw(int id, float w, float h)
+    // Draws the view at w x h px, with the bars that were opened from it and the candidates of the conversion in front. The list is also view.Drawn
+    public static DrawList Draw(int id, float w, float h)
     {
-        DrawList.Clear(w, h);
+        var list = DrawList.Of(EditorCore.Metrics, w, h);
         if (EditorCore.ViewOf(id) is not { } view)
-            return 0;
+            return list;
+        view.Drawn = list;
         view.PosX = 0;
         view.PosY = 0;
         view.SizeX = w;
         view.SizeY = h;
         EditorCore.RootW = w;
         EditorCore.RootH = h;
-        DrawList.SetClip(0, 0, w, h);
-        view.Carets.Clear();
-        view.Draw();
-        DrawList.Overlay = true;
+        view.Draw(list);
+        list.Line = DrawList.InFront;
         var command = OwnedOverlay(view) && EditorCore.Active == EditorCore.CommandId;
         if (command)
-            EditorCore.Command.Draw(w, h);
+            EditorCore.Command.Draw(list, w, h);
         if (OwnedOverlay(view) && EditorCore.Active == EditorCore.NagId)
-            EditorCore.Nag.Draw(w);
+            EditorCore.Nag.Draw(list, w);
         if (EditorCore.Active == id)
-            Ime.DrawCandidates(w, h);
+            Ime.DrawCandidates(list, w, h);
         if (command)
-            EditorCore.Command.DrawSuggestions();
-        DrawList.Overlay = false;
-        return DrawList.Count;
+            EditorCore.Command.DrawSuggestions(list);
+        return list;
     }
 
-    // 1 = rect, 2 = text, 3 = clip (the area that clips the following rects and texts)
-    public static int CmdKind(int i)
-    {
-        return i >= 0 && i < DrawList.Count ? DrawList.Kind[i] : 0;
-    }
-
-    public static float CmdX(int i)
-    {
-        return i >= 0 && i < DrawList.Count ? DrawList.X[i] : 0;
-    }
-
-    public static float CmdY(int i)
-    {
-        return i >= 0 && i < DrawList.Count ? DrawList.Y[i] : 0;
-    }
-
-    public static float CmdW(int i)
-    {
-        return i >= 0 && i < DrawList.Count ? DrawList.W[i] : 0;
-    }
-
-    public static float CmdH(int i)
-    {
-        return i >= 0 && i < DrawList.Count ? DrawList.H[i] : 0;
-    }
-
-    // Color with RGBA packed into 32 bits (R in the top 8 bits)
-    public static int CmdColor(int i)
-    {
-        return i >= 0 && i < DrawList.Count ? DrawList.Color[i] : 0;
-    }
-
-    public static string CmdText(int i)
-    {
-        return i >= 0 && i < DrawList.Count ? DrawList.Text[i] : "";
-    }
-
-    public static int CmdFont(int i)
-    {
-        return i >= 0 && i < DrawList.Count ? DrawList.Font[i] : 0;
-    }
-
-    // Text line drawn by the command. 0 for things not attached to a line such as the gutter, -1 for the strips and IME candidates
-    public static int CmdLine(int i)
-    {
-        return i >= 0 && i < DrawList.Count ? DrawList.Line[i] : 0;
-    }
-
-    // From the font id, the name of the file the original Lite XL loaded ("JetBrainsMono-Regular.ttf", "icons.ttf" for icons)
-    public static string FontName(int id)
-    {
-        return Style.FontName(id);
-    }
-
-    // Number of cursors drawn by the last Draw, and the top-left of the i-th (from 0) (px within the view). Cursors are not turned into commands
-    public static int CaretCount(int id)
-    {
-        return EditorCore.ViewOf(id) is { } view ? view.Carets.Count / 2 : 0;
-    }
-
-    public static float CaretX(int id, int i)
-    {
-        return EditorCore.ViewOf(id) is { } view && i * 2 < view.Carets.Count ? view.Carets[i * 2] : 0;
-    }
-
-    public static float CaretY(int id, int i)
-    {
-        return EditorCore.ViewOf(id) is { } view && i * 2 + 1 < view.Carets.Count ? view.Carets[i * 2 + 1] : 0;
-    }
+    // Top left of the cursors as they were drawn last (px in the view)
+    public static List<Vec2> Carets(int id) => EditorCore.ViewOf(id) is { } view ? view.Drawn.Carets : [];
 
     // Cursor width (px) and color (packed the same way as CmdColor)
     public static float CaretWidth()
@@ -388,7 +318,7 @@ static class EditorHost
         if (EditorCore.ViewOf(id) is not { } view)
             return 0;
         var doc = view.Doc;
-        var sig = $"{doc.ChangeId()};{doc.Selections.Select(item => $"{item}").Join(",")};{(int)Math.Floor(view.ScrollX)};{(int)Math.Floor(view.ScrollY)};{(EditorCore.Active == id ? "a" : "")};{view.GapsVersion};{DocView.LineNumbers}{DocView.MinNumberWidth}";
+        var sig = $"{doc.ChangeId()};{doc.Selections.Select(item => $"{item}").Join(",")};{(int)Math.Floor(view.ScrollX)};{(int)Math.Floor(view.ScrollY)};{(EditorCore.Active == id ? "a" : "")};{view.GapsVersion};{EditorCore.Metrics.LineNumbers}{EditorCore.Metrics.MinNumberWidth}";
         if (OwnedOverlay(view))
         {
             if (EditorCore.Active == EditorCore.CommandId)

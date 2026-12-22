@@ -365,7 +365,7 @@ static class Ime
     }
 
     // Draws the candidate list of the clause being converted below the composing text (above if it does not fit)
-    public static void DrawCandidates(float w, float h)
+    public static void DrawCandidates(DrawList list, float w, float h)
     {
         if (!Converting())
             return;
@@ -375,7 +375,7 @@ static class Ime
             return;
         var sel = Math.Max(0, Jamo.Selected(f));
         var before = sel / Page * Page;
-        var lh = DrawList.FontHeight();
+        var lh = list.Metrics.LineH;
         List<string> texts = [];
         List<int> indices = [];
         var width = 0.0f;
@@ -384,7 +384,7 @@ static class Ime
             var t = $"{j - before + 1} {Jamo.Candidate(f, j)}";
             texts.Add(t);
             indices.Add(j);
-            width = Math.Max(width, DrawList.Width(t));
+            width = Math.Max(width, list.Metrics.Width(t));
         }
         width += Style.PaddingX * 2;
         var boxH = texts.Count * lh;
@@ -392,14 +392,14 @@ static class Ime
         var y = LocY + LocH;
         if (y + boxH > h)
             y = LocY - boxH;
-        DrawList.Rect(x, y, width, boxH, Style.Background3);
+        list.Rect(x, y, width, boxH, Style.Background3);
         for (var i = 0; i < texts.Count; i++)
         {
             var iy = y + i * lh;
             var selected = indices[i] == sel;
             if (selected)
-                DrawList.Rect(x, iy, width, lh, Style.Selection);
-            _ = DrawList.DrawText(Style.CodeFont, texts[i], x + Style.PaddingX, iy, selected ? Style.Accent : Style.Text);
+                list.Rect(x, iy, width, lh, Style.Selection);
+            _ = list.Text(texts[i], x + Style.PaddingX, iy, selected ? Style.Accent : Style.Text);
         }
     }
 }

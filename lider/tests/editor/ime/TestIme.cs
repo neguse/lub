@@ -7,6 +7,7 @@
 //   - Confirming writes the learned data to liderdata/jamo-user.dat (lider's data directory)
 //   - With kana mode turned off, typing produces ASCII
 using Lub;
+using LiderEditor;
 
 class TestIme : IGame
 {
@@ -47,7 +48,7 @@ class TestIme : IGame
         var n = Ed.Draw(id);
         var candidates = 0;
         for (var i = 0; i < n; i++)
-            if (Ed.CmdKind(i) == Ed.Glyphs && Ed.CmdLine(i) == -1 && Ed.CmdText(i).StartsWith("1 "))
+            if (Ed.CmdKind(i) == DrawKind.Text && Ed.CmdLine(i) == -1 && Ed.CmdText(i).StartsWith("1 "))
                 candidates++;
         Test.Check(candidates == 1, $"the candidate list is not drawn in the front layer ({candidates} first candidates)");
         Ed.Press(Key.Enter);

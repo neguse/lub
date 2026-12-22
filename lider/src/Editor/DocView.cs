@@ -2,6 +2,7 @@
 // One per window, and one for the CommandView input field (Bar).
 // Positions are px within the view. Scrolling is not animated and moves to the destination at once (lider redraws only when something changes).
 using LiderCore;
+using Lub;
 
 namespace LiderEditor;
 
@@ -9,6 +10,7 @@ class DocView
 {
     public int Id = 0;
     public required Doc Doc;
+    public required Metrics Metrics;
     // Whether this is the CommandView input field (1 line, label in the gutter, no scrolling)
     public required bool Bar;
     public string Label = "";
@@ -54,31 +56,22 @@ class DocView
     // Goes up every time gaps changes (line heights change, so everything drawn is redrawn)
     public int GapsVersion = 0;
 
-    // Top-left of the cursors drawn by the last Draw (a sequence of x, y)
-    public List<float> Carets = [];
+    // What it drew last
+    public DrawList Drawn = new DrawList { Metrics = new Metrics { } };
     // A number that goes up every time the appearance changes, and the string that determines it
     public int Version = 0;
     public string Signature = "";
 
-    public int Font()
-    {
-        return Bar ? Style.Font : Style.CodeFont;
-    }
-
     public float LineHeight()
     {
-        return Math.Floor(DrawList.FontHeight() * (Bar ? 1.2f : 1.0f));
+        return Math.Floor(Metrics.LineH * (Bar ? 1.2f : 1.0f));
     }
-
-    // Whether to draw line numbers (turned off while lider shows load, since it draws the load numbers where the line numbers are), and the minimum width of the line number column
-    public static bool LineNumbers = true;
-    public static float MinNumberWidth = 0;
 
     public float GutterWidth()
     {
         if (Bar)
             return BarGutter;
-        return Math.Max(DrawList.Width($"{Doc.Lines.Count}"), MinNumberWidth) + Style.PaddingX * 2;
+        return Math.Max(Metrics.Width($"{Doc.Lines.Count}"), Metrics.MinNumberWidth) + Style.PaddingX * 2;
     }
 
     public float GutterPadding()
@@ -211,7 +204,7 @@ class DocView
         var cells = Str.Columns(s.Slice(0, Str.CharStart(s, Math.Min(col - 1, s.ByteCount()))), Style.TabSize);
         if (col > Doc.LineSize(line))
             cells++;
-        return cells * DrawList.CellW;
+        return cells * Metrics.CellW;
     }
 
     // Column at x px on line line (the next column if right of the middle of the character)
@@ -221,14 +214,14 @@ class DocView
         var xoffset = 0.0f;
         for (var at = 0; at < s.ByteCount(); at = s.NextAt(at))
         {
-            var w = (s.ByteAt(at) == '\t' ? Style.TabSize : Cells.OfCode(s.CodeAt(at))) * DrawList.CellW;
+            var w = (s.ByteAt(at) == '\t' ? Style.TabSize : Cells.OfCode(s.CodeAt(at))) * Metrics.CellW;
             if (xoffset + w >= x)
                 return (x <= xoffset + w / 2 ? at : s.NextAt(at)) + 1;
             xoffset += w;
         }
         // 1 column for the newline
         var end = s.ByteCount() + 1;
-        return xoffset + DrawList.CellW / 2 < x && x <= xoffset + DrawList.CellW ? end + 1 : end;
+        return xoffset + Metrics.CellW / 2 < x && x <= xoffset + Metrics.CellW ? end + 1 : end;
     }
 
     public (int Line, int Col) ResolvePixelPosition(float x, float y)
@@ -273,7 +266,7 @@ class DocView
         ToY = Math.Max(Math.Min(ToY, ly - lh), ly - SizeY + overscroll);
         var gw = GutterWidth();
         var xoffset = ColXOffset(line, col);
-        var xmargin = 3 * DrawList.CellW;
+        var xmargin = 3 * Metrics.CellW;
         var xsup = xoffset + gw + xmargin;
         var xinf = xoffset - xmargin;
         var scrollW = ScrollableSize() > SizeY ? Style.ScrollbarSize : 0;
@@ -470,43 +463,48 @@ class DocView
 
     // Drawing ------------------------------------------------------------------
 
-    public void Draw()
+    public void Draw(DrawList list)
     {
-        DrawList.Rect(PosX, PosY, SizeX, SizeY, Style.Background);
+        list.Rect(PosX, PosY, SizeX, SizeY, Style.Background);
         var minline = FirstVisibleLine();
         var maxline = LastVisibleLine();
         var gw = GutterWidth();
         var gpad = GutterPadding();
         for (var i = minline; i <= maxline; i++)
-            DrawLineGutter(i, PosX, LineY(i), gw - gpad);
+            DrawLineGutter(list, i, PosX, LineY(i), gw - gpad);
         var x = LineX();
-        DrawList.PushClip(PosX + gw, PosY, SizeX - gw, SizeY);
+        list.PushClip(PosX + gw, PosY, SizeX - gw, SizeY);
         for (var i = minline; i <= maxline; i++)
         {
-            DrawList.Tag = i;
-            DrawLineBody(i, x, LineY(i));
-            DrawList.Tag = 0;
+            Mark(list, i);
+            DrawLineBody(list, i, x, LineY(i));
         }
-        var tagLine = Doc.GetSelection(false).Line1;
-        DrawList.Tag = tagLine;
-        DrawOverlay(minline, maxline);
-        DrawList.Tag = 0;
-        DrawList.PopClip();
-        DrawScrollbar();
+        Mark(list, Doc.GetSelection(false).Line1);
+        DrawOverlay(list, minline, maxline);
+        Mark(list, 0);
+        list.PopClip();
+        DrawScrollbar(list);
     }
 
-    void DrawLineGutter(int line, float x, float y, float width)
+    // What comes next draws this line of the text. The line of the input field is none of it
+    void Mark(DrawList list, int line)
+    {
+        if (!Bar)
+            list.Line = line;
+    }
+
+    void DrawLineGutter(DrawList list, int line, float x, float y, float width)
     {
         var lh = LineHeight();
         if (Bar)
         {
-            var yoffset = (lh - DrawList.FontHeight()) / 2;
-            DrawList.PushClip(PosX, PosY, BarGutter, SizeY);
-            _ = DrawList.DrawText(Font(), Label, x + Style.PaddingX, y + yoffset, Style.Text);
-            DrawList.PopClip();
+            var yoffset = (lh - Metrics.LineH) / 2;
+            list.PushClip(PosX, PosY, BarGutter, SizeY);
+            _ = list.Text(Label, x + Style.PaddingX, y + yoffset, Style.Text);
+            list.PopClip();
             return;
         }
-        if (!LineNumbers)
+        if (!Metrics.LineNumbers)
             return;
         var color = Style.LineNumber;
         for (var idx = 1; idx <= Doc.SelectionCount(); idx++)
@@ -518,10 +516,10 @@ class DocView
                 break;
             }
         }
-        _ = DrawList.DrawAligned(Font(), color, $"{line}", 2, x + Style.PaddingX, y, width, lh);
+        _ = list.TextIn(new Area(x + Style.PaddingX, y, width, lh), $"{line}", color, Align.Right);
     }
 
-    void DrawLineBody(int line, float x, float y)
+    void DrawLineBody(DrawList list, int line, float x, float y)
     {
         var lh = LineHeight();
         if (!Bar && EditorCore.IsActive(this))
@@ -531,7 +529,7 @@ class DocView
                 var l1 = Doc.GetSelectionIdx(idx, false).Line1;
                 if (l1 == line)
                 {
-                    DrawList.Rect(x + ScrollX, y, SizeX, lh, Style.LineHighlight);
+                    list.Rect(x + ScrollX, y, SizeX, lh, Style.LineHighlight);
                     break;
                 }
             }
@@ -548,36 +546,35 @@ class DocView
             var x1 = x + ColXOffset(line, c1);
             var x2 = x + ColXOffset(line, c2);
             if (x1 != x2)
-                DrawList.Rect(x1, y, x2 - x1, lh, Style.Selection);
+                list.Rect(x1, y, x2 - x1, lh, Style.Selection);
         }
-        DrawLineText(line, x, y);
+        DrawLineText(list, line, x, y);
     }
 
-    void DrawLineText(int line, float x, float y)
+    void DrawLineText(DrawList list, int line, float x, float y)
     {
         var tx = x;
-        var ty = y + (LineHeight() - DrawList.FontHeight()) / 2;
+        var ty = y + (LineHeight() - Metrics.LineH) / 2;
         foreach (var part in Doc.Highlighter.PartsOf(Doc.Lines, line))
         {
-            tx = DrawList.DrawText(Font(), part.Text, tx, ty, Style.Syntax(part.Color));
+            tx = list.Text(part.Text, tx, ty, Style.Syntax(part.Color));
             if (tx > PosX + SizeX)
                 break;
         }
     }
 
-    void DrawCaret(float x, float y)
+    void DrawCaret(DrawList list, float x, float y)
     {
         // The cursor of a window view is not turned into a command; only its position is recorded (lider draws it outside the texture and slides it)
         if (!Bar)
         {
-            Carets.Add(x);
-            Carets.Add(y);
+            list.Carets.Add(new Vec2(x, y));
             return;
         }
-        DrawList.Rect(x, y, Style.CaretWidth, LineHeight(), Style.Caret);
+        list.Rect(x, y, Style.CaretWidth, LineHeight(), Style.Caret);
     }
 
-    void DrawOverlay(int minline, int maxline)
+    void DrawOverlay(DrawList list, int minline, int maxline)
     {
         if (!EditorCore.IsActive(this))
             return;
@@ -587,38 +584,38 @@ class DocView
             if (l1 < minline || l1 > maxline)
                 continue;
             if (EditorCore.ImeEditing)
-                DrawImeDecoration(l1, c1, l2, c2);
+                DrawImeDecoration(list, l1, c1, l2, c2);
             else
-                DrawCaret(ColX(l1, c1), LineY(l1));
+                DrawCaret(list, ColX(l1, c1), LineY(l1));
         }
     }
 
-    void DrawImeDecoration(int line1, int col1, int line2, int col2)
+    void DrawImeDecoration(DrawList list, int line1, int col1, int line2, int col2)
     {
         var x = LineX();
         var y = LineY(line1);
         var lh = LineHeight();
         var x1 = ColXOffset(line1, col1);
         var x2 = ColXOffset(line2, col2);
-        DrawList.Rect(x + Math.Min(x1, x2), y + lh - 1, Math.Abs(x1 - x2), 1, Style.Text);
+        list.Rect(x + Math.Min(x1, x2), y + lh - 1, Math.Abs(x1 - x2), 1, Style.Text);
         var from = Math.Min(col1, col2) + ImeFrom;
         var to = from + ImeSize;
         x1 = ColXOffset(line1, from);
         if (from != to)
         {
             x2 = ColXOffset(line1, to);
-            DrawList.Rect(x + Math.Min(x1, x2), y + lh - Style.CaretWidth, Math.Abs(x1 - x2), Style.CaretWidth, Style.Caret);
+            list.Rect(x + Math.Min(x1, x2), y + lh - Style.CaretWidth, Math.Abs(x1 - x2), Style.CaretWidth, Style.Caret);
         }
-        DrawCaret(x + x1, y);
+        DrawCaret(list, x + x1, y);
     }
 
-    void DrawScrollbar()
+    void DrawScrollbar(DrawList list)
     {
         var sz = ScrollableSize();
         if (sz <= SizeY)
             return;
         var along = Math.Max(20, SizeY * SizeY / sz);
         var y = PosY + ScrollY * (SizeY - along) / (sz - SizeY);
-        DrawList.Rect(PosX + SizeX - Style.ScrollbarSize, y, Style.ScrollbarSize, along, Style.Scrollbar);
+        list.Rect(PosX + SizeX - Style.ScrollbarSize, y, Style.ScrollbarSize, along, Style.Scrollbar);
     }
 }

@@ -75,9 +75,8 @@ class PanelView
     // Layer texture density (matched to the text density in Declare)
     int density = 1;
     // Number of drawn commands (read with Cmd* after Draw)
-    int count = 0;
-    // Font id → whether it is the icon font
-    Dictionary<int, bool> icon = [];
+    // The commands of the editor view that are in the textures
+    List<DrawCommand> drawn = [];
     // Current clip
     float clipX = 0;
     float clipY = 0;
@@ -98,8 +97,7 @@ class PanelView
     const float ScrollbarColumn = 16;
     // Commands not drawn (scrollbar), and the rect (x, y, width, height) and color of the scrollbar drawn on the board
     List<bool> skip = [];
-    List<float> scrollbars = [];
-    List<int> scrollbarColors = [];
+    List<DrawCommand> scrollbars = [];
     Dictionary<int, int>? drawnHashes = null;
     Dictionary<int, List<string>>? drawnTexts = null;
     int drawnMiscHash = 0;
@@ -467,15 +465,11 @@ class PanelView
     {
         var k = r / Space.R;
         var span = W() * scale / Space.R;
-        for (var i = 0; i < scrollbarColors.Count; i++)
+        foreach (var bar in scrollbars)
         {
-            var x0 = scrollbars[i * 4];
-            var y0 = scrollbars[i * 4 + 1];
-            var w = scrollbars[i * 4 + 2];
-            var h = scrollbars[i * 4 + 3];
-            var a = angle + ((x0 + w * 0.5f) / PxW - 0.5f) * span;
-            var cy = y * k + (0.5f - (y0 + h * 0.5f) / PxH) * H() * scale * k;
-            Quad3d.CurvedSolid(vp, Unpack(scrollbarColors[i]), a, cy, r, w / PxW * span * r, h / PxH * H() * scale * k);
+            var a = angle + ((bar.X + bar.W * 0.5f) / PxW - 0.5f) * span;
+            var cy = y * k + (0.5f - (bar.Y + bar.H * 0.5f) / PxH) * H() * scale * k;
+            Quad3d.CurvedSolid(vp, Unpack(bar.Color), a, cy, r, bar.W / PxW * span * r, bar.H / PxH * H() * scale * k);
         }
     }
 
@@ -931,7 +925,7 @@ class PanelView
 
     void Render(Document doc, MonoText text, TextureRef face, TextureRef front, TextureRef back, bool part)
     {
-        count = EditorHost.Draw(View, PxW, PxH);
+        drawn = EditorHost.Draw(View, PxW, PxH).Commands;
         var lh = EditorHost.LineHeight(View);
         var x0 = EditorHost.TextX(View);
         var first = EditorHost.FirstLine(View);
@@ -951,37 +945,31 @@ class PanelView
         drawnFront = nowFront;
         // Line number → whether it goes in front
         Dictionary<int, bool> lifted = [];
-        var layer = Lists.Repeat(false, count);
+        var layer = Lists.Repeat(false, drawn.Count);
         var barX0 = 1e9f;
         var barY0 = 1e9f;
         var barX1 = -1e9f;
         var barY1 = -1e9f;
-        skip = Lists.Repeat(false, count);
+        skip = Lists.Repeat(false, drawn.Count);
         scrollbars.Clear();
-        scrollbarColors.Clear();
-        for (var i = 0; i < count; i++)
+        for (var i = 0; i < drawn.Count; i++)
         {
-            var line = EditorHost.CmdLine(i);
-            var up = lifted.GetOrNull(line) ?? Front(doc, line);
-            lifted[line] = up;
+            var c = drawn[i];
+            var up = lifted.GetOrNull(c.Line) ?? Front(doc, c.Line);
+            lifted[c.Line] = up;
             layer[i] = up;
-            if (line == 0 && EditorHost.CmdKind(i) == 1
-                && (EditorHost.CmdX(i) >= PxW - ScrollbarColumn || EditorHost.CmdY(i) >= PxH - ScrollbarColumn))
+            if (c.Line == 0 && c.Kind == DrawKind.Rect && (c.X >= PxW - ScrollbarColumn || c.Y >= PxH - ScrollbarColumn))
             {
                 skip[i] = true;
-                scrollbars.Add(EditorHost.CmdX(i));
-                scrollbars.Add(EditorHost.CmdY(i));
-                scrollbars.Add(EditorHost.CmdW(i));
-                scrollbars.Add(EditorHost.CmdH(i));
-                scrollbarColors.Add(EditorHost.CmdColor(i));
+                scrollbars.Add(c);
             }
             // The band background is the bounding box of the band's commands (the scrollbar and size-less rects are not counted)
-            if (line < 0 && EditorHost.CmdKind(i) != 3 && EditorHost.CmdW(i) > 0 && EditorHost.CmdH(i) > 0)
+            if (c.Line < 0 && c.Kind != DrawKind.Clip && c.W > 0 && c.H > 0)
             {
-                barX0 = Math.Min(barX0, EditorHost.CmdX(i));
-                barY0 = Math.Min(barY0, EditorHost.CmdY(i));
-                barX1 = Math.Max(barX1, EditorHost.CmdX(i) + EditorHost.CmdW(i));
-                barY1 = Math.Max(barY1, EditorHost.CmdY(i) + EditorHost.CmdH(i));
+                barX0 = Math.Min(barX0, c.X);
+                barY0 = Math.Min(barY0, c.Y);
+                barX1 = Math.Max(barX1, c.X + c.W);
+                barY1 = Math.Max(barY1, c.Y + c.H);
             }
         }
 
@@ -1049,43 +1037,41 @@ class PanelView
         }
         var miscHash = 0;
         List<string> miscTexts = [];
-        for (var i = 0; i < count; i++)
+        for (var i = 0; i < drawn.Count; i++)
         {
             if (skip[i])
                 continue;
-            var kind = EditorHost.CmdKind(i);
-            var y = EditorHost.CmdY(i);
-            var line = EditorHost.CmdLine(i);
-            if (line == 0 && kind != 3 && lh > 0)
+            var c = drawn[i];
+            var line = c.Line;
+            if (line == 0 && c.Kind != DrawKind.Clip && lh > 0)
             {
                 // The last line whose top edge is at most y (there are blank lines, so search instead of dividing by the line height)
                 var at = first;
-                for (var l = first + 1; l <= last && tops[l] <= y + 0.001f * lh; l++)
+                for (var l = first + 1; l <= last && tops[l] <= c.Y + 0.001f * lh; l++)
                     at = l;
-                if (tops.GetOrNull(at) is { } t && y >= t - 0.01f && y + EditorHost.CmdH(i) <= t + lh + 0.01f)
+                if (tops.GetOrNull(at) is { } t && c.Y >= t - 0.01f && c.Y + c.H <= t + lh + 0.01f)
                     line = at;
             }
             // Clips and size-less rects draw nothing by themselves, so they are not compared (their order changes with scrolling)
-            if (line == 0 && (kind == 3 || (kind == 1 && (EditorHost.CmdW(i) <= 0 || EditorHost.CmdH(i) <= 0))))
+            if (line == 0 && (c.Kind == DrawKind.Clip || (c.Kind == DrawKind.Rect && (c.W <= 0 || c.H <= 0))))
                 continue;
             var top = line > 0 && tops.GetOrNull(line) is { } lineTop ? lineTop : 0;
-            var h = kind;
-            h = h * 31 + (int)(EditorHost.CmdX(i) * 64);
-            h = h * 31 + (int)((y - top) * 64);
-            h = h * 31 + (int)(EditorHost.CmdW(i) * 64);
-            h = h * 31 + (int)(EditorHost.CmdH(i) * 64);
-            h = h * 31 + EditorHost.CmdColor(i);
-            h = h * 31 + EditorHost.CmdFont(i);
+            var h = c.Kind switch { DrawKind.Rect => 1, DrawKind.Text => 2, DrawKind.Clip => 3 };
+            h = h * 31 + (int)(c.X * 64);
+            h = h * 31 + (int)((c.Y - top) * 64);
+            h = h * 31 + (int)(c.W * 64);
+            h = h * 31 + (int)(c.H * 64);
+            h = h * 31 + c.Color;
             h = h * 31 + (layer[i] ? 1 : 0);
             if (line > 0 && hashes.GetOrNull(line) is { } had)
             {
                 hashes[line] = had * 1000003 + h;
-                texts[line].Add(EditorHost.CmdText(i));
+                texts[line].Add(c.Text);
             }
             else
             {
                 miscHash = miscHash * 1000003 + h;
-                miscTexts.Add(EditorHost.CmdText(i));
+                miscTexts.Add(c.Text);
             }
         }
         var hashesBefore = drawnHashes;
@@ -1134,13 +1120,10 @@ class PanelView
         foreach (var line in changed)
         {
             var top = EditorHost.LineY(View, line);
-            for (var i = 0; i < count; i++)
+            for (var i = 0; i < drawn.Count; i++)
             {
-                if (EditorHost.CmdKind(i) != 2)
-                    continue;
-                var y = EditorHost.CmdY(i);
-                var h = EditorHost.CmdH(i);
-                if (y + h > top && y < top + lh && (y < top - 0.01f || y + h > top + lh + 0.01f))
+                var c = drawn[i];
+                if (c.Kind == DrawKind.Text && c.Y + c.H > top && c.Y < top + lh && (c.Y < top - 0.01f || c.Y + c.H > top + lh + 0.01f))
                     return false;
             }
         }
@@ -1297,62 +1280,49 @@ class PanelView
         clipY = 0;
         clipW = PxW;
         clipH = PxH;
-        for (var i = 0; i < count; i++)
+        for (var i = 0; i < drawn.Count; i++)
         {
-            var kind = EditorHost.CmdKind(i);
-            var x = EditorHost.CmdX(i);
-            var y = EditorHost.CmdY(i);
-            var w = EditorHost.CmdW(i);
-            var h = EditorHost.CmdH(i);
-            if (kind == 3)
+            var c = drawn[i];
+            if (c.Kind == DrawKind.Clip)
             {
-                clipX = x;
-                clipY = y;
-                clipW = w;
-                clipH = h;
+                clipX = c.X;
+                clipY = c.Y;
+                clipW = c.W;
+                clipH = c.H;
                 continue;
             }
             if (layer[i] != front || skip[i])
                 continue;
-            var color = Unpack(EditorHost.CmdColor(i));
             if (bands is not { } within)
             {
-                DrawCommand(text, kind, i, x, y, w, h, color, clipY, clipY + clipH);
+                Paint(text, c, clipY, clipY + clipH);
                 continue;
             }
             foreach (var top in within)
             {
                 var y0 = Math.Max(clipY, top);
                 var y1 = Math.Min(clipY + clipH, top + bandH);
-                if (y + h > y0 && y < y1)
-                    DrawCommand(text, kind, i, x, y, w, h, color, y0, y1);
+                if (c.Y + c.H > y0 && c.Y < y1)
+                    Paint(text, c, y0, y1);
             }
         }
     }
 
-    // Draws command i (kind 1 is rect, 2 is text), clipped to the current clip in x and to y0..y1 in y
-    void DrawCommand(MonoText text, int kind, int i, float x, float y, float w, float h, Color color, float y0, float y1)
+    // Draws a rect or a text, clipped to the current clip in x and to y0..y1 in y
+    void Paint(MonoText text, DrawCommand c, float y0, float y1)
     {
-        if (kind == 1)
+        var color = Unpack(c.Color);
+        if (c.Kind == DrawKind.Rect)
         {
-            var x1 = Math.Max(x, clipX);
-            var top = Math.Max(y, y0);
-            var x2 = Math.Min(x + w, clipX + clipW);
-            var bottom = Math.Min(y + h, y1);
+            var x1 = Math.Max(c.X, clipX);
+            var top = Math.Max(c.Y, y0);
+            var x2 = Math.Min(c.X + c.W, clipX + clipW);
+            var bottom = Math.Min(c.Y + c.H, y1);
             if (x2 > x1 && bottom > top)
                 Batch.Rect(x1, top, x2 - x1, bottom - top, color);
         }
-        else if (kind == 2 && !Icon(EditorHost.CmdFont(i)) && y + h > y0 && y < y1)
-        {
-            text.Draw(Batch, EditorHost.CmdText(i), x, y, color, clipX, clipX + clipW);
-        }
-    }
-
-    bool Icon(int font)
-    {
-        var yes = icon.GetOrNull(font) ?? EditorHost.FontName(font) == "icons.ttf";
-        icon[font] = yes;
-        return yes;
+        else if (c.Y + c.H > y0 && c.Y < y1)
+            text.Draw(Batch, c.Text, c.X, c.Y, color, clipX, clipX + clipW);
     }
 
     // Color packed as RGBA into 32 bits (R in the top 8 bits)

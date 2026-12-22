@@ -17,7 +17,8 @@ static class EditorCore
     public static int Active = 0;
     public static int LastActive = 0;
     static int nextActive = NoView;
-    public static CommandView Command = new CommandView { };
+    public static readonly Metrics Metrics = new Metrics { };
+    public static CommandView Command = new CommandView { View = new DocView { Doc = new Doc { SingleLine = true }, Metrics = new Metrics { }, Bar = true, SizeY = 0 } };
     public static NagView Nag = new NagView { };
     // Views of docs opened by commands (Ctrl+N, Ctrl+O, Ctrl+P) that lider has not yet put into windows
     public static readonly List<int> Opened = [];
@@ -55,6 +56,7 @@ static class EditorCore
         if (Booted)
             return;
         Booted = true;
+        Command.View.Metrics = Metrics;
         Paths.Init();
         Keymap.Init();
     }
@@ -143,7 +145,7 @@ static class EditorCore
     public static int AddView(Doc doc)
     {
         nextView++;
-        Views[nextView] = new DocView { Id = nextView, Doc = doc, Bar = false, SizeX = RootW, SizeY = RootH };
+        Views[nextView] = new DocView { Id = nextView, Doc = doc, Metrics = Metrics, Bar = false, SizeX = RootW, SizeY = RootH };
         return nextView;
     }
 
@@ -158,7 +160,6 @@ static class EditorCore
     public static void UpdateViews()
     {
         Command.Update();
-        Nag.Update();
         foreach (var (key, value) in Views.Pairs())
             value.Update();
     }

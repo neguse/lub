@@ -2950,8 +2950,8 @@ class Lider : IGame
         Costs.Viewing = InspectBoard.Shown && InspectBoard.Load;
         // While viewing the profile, show load numbers in place of line numbers (line numbers are not drawn, and the column is wide enough for 4 digits)
         var numbersOff = Costs.Enabled && Costs.Viewing;
-        DocView.LineNumbers = !numbersOff;
-        DocView.MinNumberWidth = numbersOff && text != null ? PanelView.NumberCells * PanelText().CellW : 0;
+        EditorCore.Metrics.LineNumbers = !numbersOff;
+        EditorCore.Metrics.MinNumberWidth = numbersOff && text != null ? PanelView.NumberCells * PanelText().CellW : 0;
         LogFocus(w);
         if (!LiderShown() || !Quad3d.Ensure())
             return;
@@ -3569,13 +3569,13 @@ class Lider : IGame
     void FollowCaret(Window window, WindowMotion m, float dt)
     {
         var id = window.Code().ViewId();
-        if (EditorHost.CaretCount(id) == 0)
+        if (EditorHost.Carets(id).FirstOrNull(caret => true) is not { } first)
         {
             m.CaretShown = false;
             return;
         }
-        var x = EditorHost.CaretX(id, 0);
-        var y = EditorHost.CaretY(id, 0) + EditorHost.ScrollY(id);
+        var x = first.X;
+        var y = first.Y + EditorHost.ScrollY(id);
         var line = EditorHost.CursorLine(id);
         var col = EditorHost.CursorCol(id);
         var length = EditorHost.Line(id, line).ByteCount();
@@ -3758,8 +3758,9 @@ class Lider : IGame
                 if (window == w.FocusWindow)
                     LogCaret(vp);
                 // Cursors from the second one on (multiple selections) do not slide
-                for (var i = 1; i < EditorHost.CaretCount(id); i++)
-                    panel.DrawCaret(vp, window.Code().Doc(), angle, y, scale, m.Z.Value, EditorHost.CaretX(id, i), EditorHost.CaretY(id, i));
+                var carets = EditorHost.Carets(id);
+                for (var i = 1; i < carets.Count; i++)
+                    panel.DrawCaret(vp, window.Code().Doc(), angle, y, scale, m.Z.Value, carets[i].X, carets[i].Y);
             }
             var r = Space.R + m.Z.Value - PanelView.FrontGap - 0.005f;
             var width = window.UnscaledSize().X * scale * r / Space.R;
