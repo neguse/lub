@@ -399,6 +399,7 @@ static class Packer
             case ClassPlan x:
                 WriteTwo(to, 8, x.Type, x.Fields.Count);
                 foreach (var field in x.Fields) WriteFieldPlan(to, field);
+                to.WriteOptionalInt(x.Renew);
                 break;
             case ByItsClass x:
                 WriteTwo(to, 9, x.Type, x.Refusals.Count);

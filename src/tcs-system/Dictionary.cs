@@ -4,10 +4,16 @@ namespace TinySystem;
 // 0 ends the chain, and -1 marks an entry that was removed and is in no chain.
 internal record struct Link(int Hash, int Next);
 
+// What has to be put in order when a reload has changed what it holds. Planner asks for it by this name.
+internal interface IRenewed
+{
+    void Renew();
+}
+
 /// キーから値を引く。
 /// 並びは、キーを最初に足した順である。
 /// ほかのキーを取り除いても、残りの順は変わらない。
-partial class Dictionary<K, V>
+partial class Dictionary<K, V> : IRenewed
 {
     // By the low bits of the hash, the number + 1 of the first entry. Always a power of two, and never fewer than the entries.
     List<int> heads = [0, 0, 0, 0];
@@ -62,6 +68,21 @@ partial class Dictionary<K, V>
         for (var i = 0; i < links.Count; i++)
             if (links[i].Next >= 0) pairs.Add((keys[i], values[i]));
         return pairs;
+    }
+
+    // Sets every key again. Two keys that have become the same one leave one entry.
+    public void Renew()
+    {
+        var oldLinks = links;
+        var oldKeys = keys;
+        var oldValues = values;
+        heads = [0, 0, 0, 0];
+        links = [];
+        keys = [];
+        values = [];
+        removed = 0;
+        for (var i = 0; i < oldLinks.Count; i++)
+            if (oldLinks[i].Next >= 0) Set(oldKeys[i], oldValues[i]);
     }
 
     internal List<K> AllKeys()

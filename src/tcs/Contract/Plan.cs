@@ -32,7 +32,9 @@ record struct ValuePlan(int Type, List<PartPlan> Parts); // for each part of the
 record struct MaybePlan(int Type); // what is there goes as its own type says
 record struct UnionPlan(int Type, List<CasePlan> Cases); // for each case of the old union; the content goes as that case's type says
 record struct ListPlan(int Type); // its items, each as the type of the items says
-record struct ClassPlan(int Type, List<FieldPlan> Fields); // an object of the class Type, made by its Maker; then for each of its fields
+// An object of the class Type, made by its Maker; then for each of its fields. Renew is the function that puts its insides in order when what they
+// go by, the hash of a key, may be another one now. It is called with the object when everything has moved.
+record struct ClassPlan(int Type, List<FieldPlan> Fields, int? Renew);
 record struct ByItsClass(int Type, List<Refusal> Refusals); // an interface: the object goes as its own class says, unless that is refused
 
 union NamePlan(To, Instead);
