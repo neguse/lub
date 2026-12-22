@@ -5,6 +5,7 @@ namespace Syntax;
 // The AST: what Parse hands to Bind. It says what one file says, and no more: no name is looked up and no type is known yet.
 // A form that TinyC# does not have can not be said in these types, so they are the closed list of forms (docs/tcs/language.md, chapter 2).
 // What Bind still has to refuse is meaning: a name that is not there, a tuple type in a field, a Func that is no parameter.
+// In a file with mistakes "" stands for a name that could not be read. An Error has said so, and nobody says anything more about it.
 class FileSyntax
 {
     public required int File;
@@ -20,7 +21,7 @@ record struct Name(Place At, string Text);
 
 record struct TypeSyntax(Place At, TypeForm Form);
 union TypeForm(NamedType, MaybeType, TupleType);
-record struct NamedType(string Name, List<TypeSyntax> Arguments); // also int, string, void in front of a method
+record struct NamedType(string Name, List<TypeSyntax> Arguments); // also int and string
 record struct MaybeType(TypeSyntax Of);
 record struct TupleType(List<TupleElement> Elements);
 record struct TupleElement(TypeSyntax Type, Name Name);
@@ -78,11 +79,11 @@ record struct ForeachSyntax(Name? Label, List<Name> Names, ExpressionSyntax List
 record struct BreakSyntax(Name? Label);
 record struct ContinueSyntax(Name? Label);
 record struct ReturnSyntax(ExpressionSyntax? Value);
-record struct ThrowSyntax(Place At, ExpressionSyntax Text); // throw new Exception(text)
+record struct ThrowSyntax(Place At, ExpressionSyntax Text); // throw new Exception(text), without the ; of a statement
 
 // ---- Expressions
 
-record struct ExpressionSyntax(Place At, ExpressionForm Form);
+record struct ExpressionSyntax(Place At, ExpressionForm Form); // the place of (x) is that of x
 union ExpressionForm(
     NumberSyntax, CharacterSyntax, StringSyntax, BoolSyntax, NullSyntax, InterpolationSyntax, NameSyntax, ThisSyntax, MemberSyntax, IndexSyntax,
     InvocationSyntax, NewValueSyntax, NewObjectSyntax, WithSyntax, ListSyntax, TupleSyntax, UnarySyntax, BinarySyntax, CoalesceSyntax,
@@ -130,8 +131,8 @@ enum BinaryOperator
 // ---- Patterns. `is` asks only which case a union holds, or whether there is something; a switch asks for values as well.
 
 union Question(CasePattern, SomePattern);
-record struct CasePattern(List<TypeSyntax> Cases, Name? Gets); // Hit h, Hit or Died (without a name); in a switch a bare word may turn out to be a const
-record struct SomePattern(Name Gets); // { } x
+record struct CasePattern(List<TypeSyntax> Cases, Name? Gets); // Hit h, Hit _, Hit or Died (without a name); in a switch a bare word may turn out to be a const
+record struct SomePattern(Name Gets); // { } x, { } _
 
 record struct PatternSyntax(Place At, PatternForm Form);
 union PatternForm(Question, ConstantPattern, OrPattern, AnyPattern, TuplePattern);
