@@ -247,3 +247,18 @@ static class Use
     static int F(List<Bat> all) => all.All(); //! List<Bat?>
     static int G(int? n) => n.Far(); //! may be null
 }
+//---- types with a name that C# gives a member
+class Equals { public const int Most = 3; } //! Equals is a name that C# gives by itself
+class GetType { } //! GetType
+static class ReferenceEquals { } //! ReferenceEquals
+interface MemberwiseClone { } //! MemberwiseClone
+enum Finalize { A } //! Finalize
+union Value(int, string); //! Value is a name that C# gives by itself
+record struct Deconstruct(int X); //! Deconstruct
+record struct PrintMembers(); //! PrintMembers
+record struct get_X(int X); //! get_X
+enum op_Equality { A } //! op_Equality
+//---- T's with such a name
+class Bag<Value, Finalize> { } //! Value is a name that C# gives by itself //! Finalize
+union Some<Value>(Value, string); //! Value
+static class Tools { static int F<GetHashCode, T>(T x) => 1; } //! GetHashCode

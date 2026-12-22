@@ -117,6 +117,75 @@ static class Tools
     }
     static int G() => nothing; //! nothing
 }
+//---- where no way leads
+static class Tools
+{
+    // A jump that nobody comes to is no way out.
+    static int Out(int n)
+    {
+        while (true)
+        {
+            return 3;
+            break;
+        }
+    }
+    static int Sections(int n)
+    {
+        switch (n)
+        {
+            case 1:
+                return 3;
+                break;
+            default:
+                return 4;
+                break;
+        }
+    }
+    static int A(int? a)
+    {
+        return 3;
+        if (a is not { } b) return b; //! b has no value here
+        return b;
+    }
+    static void B(int? a, List<int> all)
+    {
+        if (a is not { } b) return;
+        return;
+        _ = b + 1;
+        while (true)
+        {
+            if (a is not { } c) _ = c; //! c has no value here
+            else _ = c;
+            _ = all.Any(one => true);
+        }
+    }
+    static int C(int? a, bool isOpen)
+    {
+        while (isOpen)
+        {
+            if (a is { } b) break;
+            continue;
+            return b; //! b has no value here
+        }
+        return 3;
+    }
+    static int D(int? a)
+    {
+        while (true) { }
+        return a is { } b ? 3 : b; //! b has no value here
+    }
+    static int E(int? a, int n)
+    {
+        switch (n)
+        {
+            case 1:
+                throw new Exception("");
+                if (a is { } b) return b;
+                return b; //! b has no value here
+            default: return 3;
+        }
+    }
+}
 //---- ways that do not end
 static class Tools
 {

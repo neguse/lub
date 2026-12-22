@@ -14,7 +14,7 @@ static class Patterns
         Question question => ReadQuestion(body, pattern.At, question, on, false),
         ConstantPattern constant => ReadConstant(body, constant.Value, on),
         OrPattern either => ReadOr(body, either, on),
-        AnyPattern any => new AnyFit(any.Gets is { } name ? body.Declare(name, on, new LocalRule(true, false)) : null),
+        AnyPattern any => new AnyFit(any.Gets is { } name ? body.Declare(name, on, new LocalRule(HasValue.InPattern, false)) : null),
         TuplePattern tuple => ReadTuple(body, pattern.At, tuple, on),
     };
 
@@ -33,7 +33,7 @@ static class Patterns
 
     static Fit? ReadSome(BodyReader body, SomePattern some, TypeId on)
     {
-        var local = body.Declare(some.Gets, body.Table().InMaybe(on) ?? TypeTable.Unknown, new LocalRule(true, false));
+        var local = body.Declare(some.Gets, body.Table().InMaybe(on) ?? TypeTable.Unknown, new LocalRule(HasValue.InPattern, false));
         if (on == TypeTable.Unknown) return null;
         if (body.Table().InMaybe(on) == null) return Wrong(body, some.Gets.At, $"{body.A(on)} is always there; only a type with a ? may be null");
         return new OneFit(Fits.Case(1), [new AnyFit(local)]);
@@ -62,7 +62,7 @@ static class Patterns
                 _ = ReadLost(body, pattern);
                 return Wrong(body, syntax.At, $"{body.Show(inside)} has no case {body.Show(type)}");
             }
-            int? local = pattern.Gets is { } gets ? body.Declare(gets, type, new LocalRule(true, false)) : null;
+            int? local = pattern.Gets is { } gets ? body.Declare(gets, type, new LocalRule(HasValue.InPattern, false)) : null;
             fits.Add(new OneFit(Fits.Case(number), [new AnyFit(local)]));
         }
         var fit = fits.Count == 1 ? fits[0] : new EitherFit(fits);
@@ -72,11 +72,15 @@ static class Patterns
     // The name that the pattern gives is there, though nothing is known of it.
     static Fit? ReadLost(BodyReader body, CasePattern pattern)
     {
-        if (pattern.Gets is { } gets) _ = body.Declare(gets, TypeTable.Unknown, new LocalRule(true, false));
+        if (pattern.Gets is { } gets) _ = body.Declare(gets, TypeTable.Unknown, new LocalRule(HasValue.InPattern, false));
         return null;
     }
 
-    static string? HiddenBy(BodyReader body, TypeSyntax syntax) => WordOf(syntax) is { } word && Lookup.IsMemberOrLocal(body, word) ? word : null;
+    static string? HiddenBy(BodyReader body, TypeSyntax syntax)
+    {
+        if (WordOf(syntax) is { } word) return Lookup.IsMemberOrLocal(body, word) ? word : null;
+        return syntax.Form is NamedType named && Lookup.IsMethodWith(body, named.Name, named.Arguments.Count) ? named.Name : null;
+    }
 
     static string? WordOf(TypeSyntax syntax) => syntax.Form is NamedType named && named.Arguments.Count == 0 ? named.Name : null;
 
@@ -180,11 +184,8 @@ static class Patterns
         List<Fit> above = [];
         for (var i = 0; i < fits.Count; i++)
         {
-            foreach (var way in fits[i] is EitherFit either ? either.Ways : [fits[i]])
-            {
-                if (covering.Example(above, way, on) == null) body.Wrong(places[i], "the lines above take all of this already");
-                above.Add(way);
-            }
+            if (!covering.IsNeeded(above, fits[i], on)) body.Wrong(places[i], "the lines above take all of this already");
+            above.Add(fits[i]);
         }
         if (covering.Example(above, new AnyFit(null), on) is { } missing) body.Wrong(at, $"the switch leaves out {(missing == "_" ? rest : missing)}");
         return above;

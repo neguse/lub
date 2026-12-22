@@ -17,7 +17,7 @@ static class Arguments
             switch (argument.Value)
             {
                 case ExpressionSyntax value: all.Add(new Given(argument.Name, value.At, Expressions.Read(body, value))); break;
-                case LambdaSyntax lambda: all.Add(new Given(argument.Name, lambda.At, new Waiting(lambda, body.Set))); break;
+                case LambdaSyntax lambda: all.Add(new Given(argument.Name, lambda.At, new Waiting(lambda, body.Here))); break;
             }
         return all;
     }
@@ -117,7 +117,7 @@ static class Arguments
 record struct Given(Name? Name, Place At, GivenValue Value);
 union GivenValue(Operand, Waiting);
 // Set: what was certain where the lambda stands.
-record struct Waiting(LambdaSyntax Syntax, List<int>? Set);
+record struct Waiting(LambdaSyntax Syntax, Certain Here);
 
 // A parameter or a part that wants a value.
 record struct Slot(string Name, TypeId Type, ValueNumber? Default);

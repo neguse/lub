@@ -20,9 +20,13 @@ static class Program
         }
     }
 
+    // Each side of each `or` takes something that is left, though not each pair of them does.
+    static int Sides(Room? room, int n) => (room, n) switch { (string, 1) => 1, (int or string, 1 or 2) => 2, _ => 3 };
+
     static void Main()
     {
         Console.WriteLine($"{NumberOf(Door.Open)} {NumberOf(Door.Shut)} {NumberOf(null)} {Turned(true)} {Turned(null)}");
         Console.WriteLine($"{NameOf(4)} {NameOf("kitchen")} {NameOf(null)}");
+        Console.WriteLine($"{Sides("a", 1)} {Sides("a", 2)} {Sides(1, 1)} {Sides(1, 2)} {Sides(1, 3)} {Sides(null, 1)}");
     }
 }

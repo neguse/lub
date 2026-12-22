@@ -10,6 +10,9 @@ static class Lookup
 {
     public static bool IsMemberOrLocal(BodyReader body, string name) => body.HasLocal(name) || OwnMember(body, name) != null;
 
+    // Whether it is a method with so many T's of its own. C# reads such a name with < > behind it as the method, and not as a type.
+    public static bool IsMethodWith(BodyReader body, string name, int count) => OwnMember(body, name) is MethodMember x && x.Methods.Any(method => method.OwnVariables == count);
+
     // What the name means in the type to which the body belongs.
     public static Member? OwnMember(BodyReader body, string name) => body.Where().IsHead ? null : body.Contents.MemberOf(body.Where().In, name);
 
@@ -48,6 +51,7 @@ static class Lookup
             body.UseElsewhere(name.Name);
             return isStatic || body.HasThis() ? new EitherOwner(known, syntax) : new TypeOwner(known);
         }
+        if (name.TypeArguments.Count > 0 && IsMethodWith(body, name.Name, name.TypeArguments.Count)) return body.Fail(syntax.At, WhyMethod(body, name.Name));
         body.UseElsewhere(name.Name);
         if (name.TypeArguments.Count == 0 && TypeNamed(body, name.Name) is NoType && !IsVariable(body, name.Name))
             return body.Fail(syntax.At, NoName(name.Name));

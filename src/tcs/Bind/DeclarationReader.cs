@@ -386,7 +386,8 @@ class DeclarationReader
         for (var i = 0; i < parameters.Count; i++)
         {
             var own = parameters[i].Name;
-            if (own.Text == name) reading.Wrong(own.At, $"{name} is the name of the type itself");
+            if (Reserved.IsType(own.Text)) reading.Wrong(own.At, WrongName(own));
+            else if (own.Text == name) reading.Wrong(own.At, $"{name} is the name of the type itself");
             else if (parameters.Take(i).Any(other => other.Name.Text == own.Text)) reading.Wrong(own.At, $"there is already {Words.A(own.Text)}");
         }
     }
@@ -666,6 +667,7 @@ class DeclarationReader
             var own = parameter.Name;
             if (variables.Any(other => Table.Show(other) == own.Text)) reading.Wrong(own.At, $"there is already {Words.A(own.Text)}");
             if (own.Text == signature.Name.Text) reading.Wrong(own.At, $"{own.Text} is the name of the method itself");
+            if (Reserved.IsType(own.Text)) reading.Wrong(own.At, WrongName(own));
             variables.Add(Table.MakeVariable(variables.Count, own.Text, parameter.Constraint));
         }
         return variables;

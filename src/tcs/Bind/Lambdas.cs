@@ -22,12 +22,12 @@ static class Lambdas
         var function = body.To.Functions.Count;
         body.To.Functions.Add(new Template([], [], 0, TypeTable.Unknown, []));
         inside.Scopes.Enter();
-        for (var i = 0; i < parameters.Count; i++) _ = inside.Declare(lambda.Syntax.Parameters[i], parameters[i], new LocalRule(false, true));
+        for (var i = 0; i < parameters.Count; i++) _ = inside.Declare(lambda.Syntax.Parameters[i], parameters[i], new LocalRule(HasValue.Always, true));
         // It is read later than what stands behind it, and still knows only what was certain here.
-        var set = body.Set;
-        body.Set = lambda.Set;
+        var here = body.Here;
+        body.Here = lambda.Here;
         var value = Expressions.Read(inside, lambda.Syntax.Value);
-        body.Set = set;
+        body.Here = here;
         return new ReadLambda(function, inside, parameters, value);
     }
 

@@ -219,6 +219,7 @@ static class Program
         var used = CSharp.TypeNames(system.Concat(engine).Concat(inNet).Select(file => file.Text));
         // What the language keeps for itself: a game can not have a type with such a name.
         foreach (var kept in new[] { "Exception", "Enum", "Func", "System", "Microsoft", "TinySystem", "TinyInside", "Lub", "Lubx" }) used.Remove(kept);
+        foreach (var kept in used.Keys.Where(Bind.Reserved.IsType).ToArray()) used.Remove(kept);
         Try(new SourceText("Game.cs", string.Join("\n", used.Select(one => $"class {one.Key}{one.Value} {{ }}")), false));
         // What only the library uses is not in the way of a game that has the name in another namespace.
         var inside = CSharp.DeclaredIn("TinyInside", system.Concat(inNet).Select(file => file.Text));

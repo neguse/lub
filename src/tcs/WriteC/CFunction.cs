@@ -55,6 +55,9 @@ class CFunction
             Write(Function.Instructions[i]);
             foreach (var holder in Reads.Behind[i]) ReadAgain(holder);
         }
+        // A function that gives something and never ends: C wants a `return` in it all the same.
+        if (!Types.IsNone(Function.Result) && !Types.IsLarge(Function.Result) && !Function.Instructions.Any(instruction => instruction is ReturnOp))
+            Say($"return ({Types.Name(Function.Result)}){{0}};");
     }
 
     void ReadAgain(int holder)

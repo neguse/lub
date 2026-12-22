@@ -71,6 +71,17 @@ static class Program
         return $"{h.By} {h}";
     }
     static string Maybe(Event? e) => e is Hit or Miss ? "hit or miss" : e is { } x ? Early(x) : "null";
+    // Behind a return a name has a value where its pattern fits, as everywhere.
+    static int Behind(int? n)
+    {
+        return 3;
+        if (n is not { } some) return 4;
+        return some;
+    }
+    static int Endless(int n)
+    {
+        while (true) n = n + 1;
+    }
     static void Main()
     {
         Tree tree = new Pair { Left = 1, Right = new Pair { Left = 2, Right = 3 } };
@@ -78,6 +89,8 @@ static class Program
         List<Event> all = [new Hit(1), new Miss(), new Words("w"), new Hit(9)];
         foreach (var e in all) Console.WriteLine($"{Say(e)} {Early(e)} {Maybe(e)}");
         Console.WriteLine($"{Find(all)} {Maybe(null)} {Loops()}");
+        Kind Kind = Kind.B;
+        Console.WriteLine($"{Of(Kind, true)} {Kind == Kind.B} {Behind(1)} {(all.Count > 100 ? Endless(1) : 2)}");
         foreach (var kind in Enum.GetValues<Kind>()) Console.WriteLine($"{kind} {Of(kind, true)} {Of(kind, false)}");
         Console.WriteLine($"{Number(null)} {Number(0)} {Number(2)} {Number(-1)} {Number(9)} {Word("a")} {Word("c")} {Word("zz")}");
         List<INamed> named = [new Dog { Called = "Rex" }, new Cat { }];

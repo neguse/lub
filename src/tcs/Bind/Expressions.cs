@@ -97,15 +97,15 @@ static class Expressions
     static Operand ReadCondition(BodyReader body, ExpressionSyntax syntax)
     {
         var condition = ReadBoth(body, syntax);
-        body.Set = Flow.Join(condition.WhenTrue, condition.WhenFalse);
+        body.Here = condition.WhenTrue.Join(condition.WhenFalse);
         return condition.Value;
     }
 
-    // As the code of a bool, with what is certain when it is true and when it is false. Set is left on the true way.
+    // As the code of a bool, with what is certain when it is true and when it is false. Behind it stands the true way.
     public static Condition ReadTest(BodyReader body, ExpressionSyntax syntax)
     {
         var condition = ReadBoth(body, syntax);
-        body.Set = condition.WhenTrue;
+        body.Here = condition.WhenTrue;
         return condition;
     }
 
@@ -135,23 +135,23 @@ static class Expressions
             default: break;
         }
         var plain = Read(body, syntax);
-        return new Condition(plain, body.Set, body.Set);
+        return new Condition(plain, body.Here, body.Here);
     }
 
     static Condition ReadAnd(BodyReader body, Place at, BinarySyntax syntax)
     {
         var left = ReadBoth(body, syntax.Left);
-        body.Set = left.WhenTrue;
+        body.Here = left.WhenTrue;
         var right = ReadBoth(body, syntax.Right);
-        return new Condition(Both(body, at, true, left.Value, right.Value), right.WhenTrue, Flow.Join(left.WhenFalse, right.WhenFalse));
+        return new Condition(Both(body, at, true, left.Value, right.Value), right.WhenTrue, left.WhenFalse.Join(right.WhenFalse));
     }
 
     static Condition ReadOr(BodyReader body, Place at, BinarySyntax syntax)
     {
         var left = ReadBoth(body, syntax.Left);
-        body.Set = left.WhenFalse;
+        body.Here = left.WhenFalse;
         var right = ReadBoth(body, syntax.Right);
-        return new Condition(Both(body, at, false, left.Value, right.Value), Flow.Join(left.WhenTrue, right.WhenTrue), right.WhenFalse);
+        return new Condition(Both(body, at, false, left.Value, right.Value), left.WhenTrue.Join(right.WhenTrue), right.WhenFalse);
     }
 
     static Operand Both(BodyReader body, Place at, bool isAnd, Operand left, Operand right)
@@ -167,18 +167,19 @@ static class Expressions
         var operand = Read(body, syntax.Of);
         if (operand.Form is NullOperand) operand = body.Fail(operand.At, "null is nothing that could be asked");
         var of = Conversions.Settle(body, operand);
-        var before = body.Set;
+        var before = body.Here;
         // The names are there also when something is wrong, so that they are not missing further down.
+        var lost = before with { Set = null };
         var fit = Patterns.ReadQuestion(body, at, syntax.Question, of is { } known ? known.Type : TypeTable.Unknown, !syntax.IsNot);
-        if (body.Purpose != Purpose.Run) return new Condition(body.Fail(at, "an initial value asks nothing with is"), null, null);
-        if (of is not { } value || fit is not { } right) return new Condition(Operands.Fail(at), null, null);
+        if (body.Purpose != Purpose.Run) return new Condition(body.Fail(at, "an initial value asks nothing with is"), lost, lost);
+        if (of is not { } value || fit is not { } right) return new Condition(Operands.Fail(at), lost, lost);
         List<Statement> first = [];
         var held = body.Hold(first, at, value.Code);
         var taken = Switches.Taken(at, right, held, value.Type, body.Contents);
         var test = Switches.Asks(body.Contents, right, held, value.Type) ?? new BoolLiteral(true);
         var fits = taken.Count == 0 ? test : new And(test, new Sequence(taken, new BoolLiteral(true)));
         var set = before;
-        foreach (var local in Switches.LocalsOf(right)) set = Flow.With(set, local);
+        foreach (var local in Switches.LocalsOf(right)) set = set.With(local);
         var answer = Operands.Of(at, Types.Bool, Writer.After(first, syntax.IsNot ? new Not(fits) : fits));
         return syntax.IsNot ? new Condition(answer, before, set) : new Condition(answer, set, before);
     }
@@ -192,7 +193,7 @@ static class Expressions
             case ExpressionSyntax value: return Read(body, value);
             case ThrowSyntax stop:
                 var text = ReadAs(body, stop.Text, Types.String);
-                body.Set = null;
+                body.Here = body.Here.Left();
                 return new StopBranch(stop.At, text);
         }
         throw new Exception("neither a value nor a throw");
@@ -201,9 +202,9 @@ static class Expressions
     static Operand ReadCoalesce(BodyReader body, Place at, CoalesceSyntax syntax)
     {
         var left = Conversions.Settle(body, Read(body, syntax.Of));
-        var before = body.Set;
+        var before = body.Here;
         var other = ReadOutcome(body, syntax.Else);
-        body.Set = Flow.Join(before, body.Set);
+        body.Here = before.Join(body.Here);
         if (left is not { } value) return Operands.Fail(at);
         if (body.Table().InMaybe(value.Type) is not { } inside) return body.Fail(syntax.Of.At, $"{body.A(value.Type)} is always there, so nothing stands behind a ??");
         if (body.Purpose != Purpose.Run) return body.Fail(at, "an initial value has no ??");
@@ -233,10 +234,10 @@ static class Expressions
     {
         var condition = ReadTest(body, syntax.Condition);
         var then = ReadOutcome(body, syntax.Then);
-        var behindThen = body.Set;
-        body.Set = condition.WhenFalse;
+        var behindThen = body.Here;
+        body.Here = condition.WhenFalse;
         var other = ReadOutcome(body, syntax.Else);
-        body.Set = Flow.Join(behindThen, body.Set);
+        body.Here = behindThen.Join(body.Here);
         var code = Conversions.To(body, condition.Value, Types.Bool);
         if (condition.Value.Form is Failed) return Operands.Fail(at);
         if (condition.Value.Form is Typed test && test.Constant is bool known && Choices.Known(body, at, known, then, other) is { } value) return value;
@@ -247,30 +248,30 @@ static class Expressions
     {
         List<Statement> first = [];
         var subject = ReadSubject(body, syntax.On, first);
-        var before = body.Set;
-        List<int>? behind = null;
+        var before = body.Here;
+        var behind = before.Left();
         List<Fit> fits = [];
         List<Branch> branches = [];
         var isRight = subject.Type != TypeTable.Unknown;
         foreach (var arm in syntax.Arms)
         {
-            body.Set = before;
+            body.Here = before;
             body.Scopes.Enter();
             if (Patterns.Read(body, arm.Pattern, subject.Type) is { } fit)
             {
                 fits.Add(fit);
-                foreach (var local in Switches.LocalsOf(fit)) body.Set = Flow.With(body.Set, local);
+                foreach (var local in Switches.LocalsOf(fit)) body.Here = body.Here.With(local);
             }
             else
             {
                 isRight = false;
-                body.Set = null; // the names of the pattern are there, but what they stand for is not known
+                body.Here = before with { Set = null }; // the names of the pattern are there, but what they stand for is not known
             }
             branches.Add(ReadOutcome(body, arm.Value));
             body.Scopes.Leave();
-            behind = Flow.Join(behind, body.Set);
+            behind = behind.Join(body.Here);
         }
-        body.Set = isRight ? behind : before;
+        body.Here = isRight ? behind : before;
         if (!isRight) return Operands.Fail(at);
         if (body.Purpose != Purpose.Run) return body.Fail(at, "an initial value has no switch");
         _ = Patterns.AskCovering(body, at, fits, syntax.Arms.Select(arm => arm.Pattern.At), subject.Type, "_");
@@ -308,4 +309,4 @@ static class Expressions
 }
 
 // A bool, with what is certain when it is true and when it is false.
-record struct Condition(Operand Value, List<int>? WhenTrue, List<int>? WhenFalse);
+record struct Condition(Operand Value, Certain WhenTrue, Certain WhenFalse);

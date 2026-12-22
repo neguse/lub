@@ -31,6 +31,7 @@ static class Statements
     static List<Statement> Read(BodyReader body, StatementSyntax statement)
     {
         var at = statement.At;
+        body.Here = body.Here.Supposed();
         switch (statement.Form)
         {
             case BlockSyntax x: return ReadBlock(body, x.Statements);
@@ -65,7 +66,7 @@ static class Statements
     public static List<Statement> ReadThrow(BodyReader body, Place at, ThrowSyntax syntax)
     {
         var text = Expressions.ReadAs(body, syntax.Text, Types.String);
-        body.Set = null;
+        body.Here = body.Here.Left();
         return [Writer.Make(at, new Stop(text))];
     }
 
@@ -82,7 +83,7 @@ static class Statements
             else code = Conversions.To(body, operand, body.Result);
         }
         else if (body.Result != Types.None && body.Result != TypeTable.Unknown) body.Wrong(at, $"return gives {body.A(body.Result)} here");
-        body.Set = null;
+        body.Here = body.Here.Left();
         return [Writer.Make(at, new Return(code))];
     }
 
@@ -90,18 +91,25 @@ static class Statements
 
     static List<Statement> ReadLocal(BodyReader body, Place at, LocalSyntax syntax)
     {
-        // The type is read first, as it is written, and the name is there only behind the value.
-        TypeId? type = syntax.Type is { } written ? body.Reader.Read(written, TypeUse.Local) : null;
-        var operand = Expressions.Read(body, syntax.Value);
+        if (syntax.Type is { } written) return ReadTypedLocal(body, at, body.Reader.Read(written, TypeUse.Local), syntax);
+        var type = TypeTable.Unknown;
         var code = Writer.Broken;
-        if (type is { } wanted) code = Conversions.To(body, operand, wanted);
-        else if (Conversions.Settle(body, operand) is { } value)
+        if (Conversions.Settle(body, Expressions.Read(body, syntax.Value)) is { } value)
         {
             type = value.Type;
             code = value.Code;
-            if (value.Type != TypeTable.Unknown && body.Table().Of(value.Type) is Callable) body.Wrong(syntax.Name.At, "a Func is not kept in a variable");
+            if (type != TypeTable.Unknown && body.Table().Of(type) is Callable) body.Wrong(syntax.Name.At, "a Func is not kept in a variable");
         }
-        return [Writer.Make(at, new StoreLocal(body.Declare(syntax.Name, type ?? TypeTable.Unknown, new LocalRule(false, false)), code))];
+        return [Writer.Make(at, new StoreLocal(body.Declare(syntax.Name, type, new LocalRule(HasValue.Always, false)), code))];
+    }
+
+    // With its type in front the local is there in its own value already, so that `Kind Kind = Kind.Bat;` can mean the type.
+    static List<Statement> ReadTypedLocal(BodyReader body, Place at, TypeId type, LocalSyntax syntax)
+    {
+        var local = body.Declare(syntax.Name, type, new LocalRule(HasValue.NotYet, false));
+        var code = Conversions.To(body, Expressions.Read(body, syntax.Value), type);
+        body.Rules[local] = new LocalRule(HasValue.Always, false);
+        return [Writer.Make(at, new StoreLocal(local, code))];
     }
 
     static List<Statement> ReadDeconstruct(BodyReader body, Place at, DeconstructSyntax syntax)
@@ -114,7 +122,7 @@ static class Statements
         {
             var type = tuple is { } parts ? parts[i] : TypeTable.Unknown;
             if (syntax.Names[i].Text == "_") continue;
-            code.Add(Writer.Make(at, new StoreLocal(body.Declare(syntax.Names[i], type, new LocalRule(false, false)), tuple == null ? Writer.Broken : Conversions.Part(held, i, type))));
+            code.Add(Writer.Make(at, new StoreLocal(body.Declare(syntax.Names[i], type, new LocalRule(HasValue.Always, false)), tuple == null ? Writer.Broken : Conversions.Part(held, i, type))));
         }
         return code;
     }
@@ -139,18 +147,17 @@ static class Statements
         var condition = Expressions.ReadTest(body, syntax.Condition);
         var code = Conversions.To(body, condition.Value, Types.Bool);
         var then = ReadInside(body, syntax.Then);
-        var behindThen = body.Set;
-        body.Set = condition.WhenFalse;
+        var behindThen = body.Here;
+        body.Here = condition.WhenFalse;
         List<Statement> other = syntax.Else is { } written ? ReadInside(body, written) : [];
-        body.Set = Flow.Join(behindThen, body.Set);
+        body.Here = behindThen.Join(body.Here);
         return [Writer.Make(at, new If(code, then, other))];
     }
 
     static Exit Begin(BodyReader body, Name? label, bool isLoop)
     {
-        if (label is { } name && body.Exits.Any(exit => exit.Label == name.Text)) body.Wrong(name.At, $"a loop around this one is named {name.Text} already");
-        else if (label is { } again && !body.Scopes.DeclareLabel(again.Text)) body.Wrong(again.At, $"there is already a loop named {again.Text} here");
-        var exit = new Exit { Label = label is { } own ? own.Text : null, IsLoop = isLoop, Number = body.NextLoop };
+        if (label is { } name && !body.Scopes.DeclareLabel(name.Text)) body.Wrong(name.At, $"another loop in this block is named {name.Text} already");
+        var exit = new Exit { Label = label is { } own ? own.Text : null, IsLoop = isLoop, Number = body.NextLoop, Behind = body.Here.Left(), AtStep = body.Here.Left() };
         body.NextLoop++;
         body.Exits.Add(exit);
         return exit;
@@ -173,7 +180,7 @@ static class Statements
         body.Scopes.Leave();
         End(body);
         var isEndless = syntax.Condition.Form is BoolSyntax always && always.Value;
-        body.Set = isEndless ? exit.Behind : Flow.Join(exit.Behind, condition.WhenFalse);
+        body.Here = isEndless ? exit.Behind : exit.Behind.Join(condition.WhenFalse);
         return [Writer.Make(at, new Loop(exit.Number, isEndless ? inside : [LeaveUnless(syntax.Condition.At, code, exit.Number), .. inside], []))];
     }
 
@@ -185,11 +192,11 @@ static class Statements
         var condition = Expressions.ReadTest(body, syntax.Condition);
         var code = Conversions.To(body, condition.Value, Types.Bool);
         var inside = ReadInside(body, syntax.Body);
-        body.Set = Flow.Join(body.Set, exit.AtStep);
+        body.Here = body.Here.Join(exit.AtStep);
         var step = ReadInside(body, syntax.Step);
         body.Scopes.Leave();
         End(body);
-        body.Set = Flow.Join(exit.Behind, condition.WhenFalse);
+        body.Here = exit.Behind.Join(condition.WhenFalse);
         return [.. counter, Writer.Make(at, new Loop(exit.Number, [LeaveUnless(syntax.Condition.At, code, exit.Number), .. inside], step))];
     }
 
@@ -202,10 +209,10 @@ static class Statements
         var list = Conversions.Settle(body, operand);
         var item = list is { } known ? ItemOf(body, syntax.List.At, known.Type) : TypeTable.Unknown;
         var held = list is { } value ? body.Hold(first, syntax.List.At, value.Code) : Writer.Broken;
-        var before = body.Set;
+        var before = body.Here;
         var assigned = body.Assigned.Count;
         List<Statement> inside = [];
-        var each = syntax.Names.Count == 1 ? body.Declare(syntax.Names[0], item, new LocalRule(false, true)) : body.AddTemporary(item);
+        var each = syntax.Names.Count == 1 ? body.Declare(syntax.Names[0], item, new LocalRule(HasValue.Always, true)) : body.AddTemporary(item);
         if (syntax.Names.Count > 1)
         {
             var parts = TakeApart(body, at, syntax.Names.Count, item);
@@ -213,13 +220,13 @@ static class Statements
             {
                 if (syntax.Names[i].Text == "_") continue;
                 var type = parts is { } types ? types[i] : TypeTable.Unknown;
-                inside.Add(Writer.Make(at, new StoreLocal(body.Declare(syntax.Names[i], type, new LocalRule(false, true)), new LoadPart(body.Load(each), i, type))));
+                inside.Add(Writer.Make(at, new StoreLocal(body.Declare(syntax.Names[i], type, new LocalRule(HasValue.Always, true)), new LoadPart(body.Load(each), i, type))));
             }
         }
         foreach (var statement in ReadInside(body, syntax.Body)) inside.Add(statement);
         body.Scopes.Leave();
         End(body);
-        body.Set = Flow.Join(before, exit.Behind);
+        body.Here = before.Join(exit.Behind);
         // It walks the list that was there at the start, also when the variable gets another one on the way.
         if (held is LoadLocal variable && body.Assigned.Skip(assigned).Contains(variable.Local))
         {
@@ -249,9 +256,9 @@ static class Statements
     {
         var exit = label is { } name ? body.Exits.FirstOrNull(one => one.Label == name.Text) : LastOf(body, false);
         if (exit is not { } found) return NoExit(body, at, label, "break");
-        found.Behind = Flow.Join(found.Behind, body.Set);
+        found.Behind = found.Behind.Join(body.Here);
         found.IsLeft = true;
-        body.Set = null;
+        body.Here = body.Here.Left();
         return [Writer.Make(at, new Break(found.Number))];
     }
 
@@ -259,8 +266,8 @@ static class Statements
     {
         var exit = label is { } name ? body.Exits.FirstOrNull(one => one.Label == name.Text) : LastOf(body, true);
         if (exit is not { } found) return NoExit(body, at, label, "continue");
-        found.AtStep = Flow.Join(found.AtStep, body.Set);
-        body.Set = null;
+        found.AtStep = found.AtStep.Join(body.Here);
+        body.Here = body.Here.Left();
         return [Writer.Make(at, new Continue(found.Number))];
     }
 
@@ -275,7 +282,7 @@ static class Statements
     {
         if (label is { } name) body.Wrong(name.At, $"no loop around this {word} is named {name.Text}");
         else body.Wrong(at, word == "break" ? "break stands only in a loop or a switch" : "continue stands only in a loop");
-        body.Set = null;
+        body.Here = body.Here.Left();
         return [];
     }
 
@@ -285,7 +292,7 @@ static class Statements
     {
         List<Statement> code = [];
         var subject = Expressions.ReadSubject(body, syntax.On, code);
-        var before = body.Set;
+        var before = body.Here;
         var exit = Begin(body, null, false);
         body.Scopes.Enter();
         List<Fit> fits = [];
@@ -293,26 +300,26 @@ static class Statements
         var isRight = subject.Type != TypeTable.Unknown;
         foreach (var section in syntax.Sections)
         {
-            body.Set = before;
+            body.Here = before;
             body.Scopes.Enter();
             if (Patterns.Read(body, section.Pattern, subject.Type) is { } fit)
             {
                 fits.Add(fit);
-                foreach (var local in Switches.LocalsOf(fit)) body.Set = Flow.With(body.Set, local);
+                foreach (var local in Switches.LocalsOf(fit)) body.Here = body.Here.With(local);
             }
             else
             {
                 isRight = false;
-                body.Set = null;
+                body.Here = before with { Set = null };
             }
             body.Scopes.Pass();
-            arms.Add(ReadSection(body, section, exit, before == null || !isRight));
+            arms.Add(ReadSection(body, section, exit, isRight));
             body.Scopes.Leave();
         }
         body.Scopes.Leave();
         End(body);
         // Without a default C# sees a way around all sections, also where they are for everything there is.
-        body.Set = fits.Any(fit => fit is AnyFit) && isRight ? exit.Behind : Flow.Join(before, exit.Behind);
+        body.Here = fits.Any(fit => fit is AnyFit) && isRight ? exit.Behind : before.Join(exit.Behind);
         if (!isRight) return [];
         _ = Patterns.AskCovering(body, at, fits, syntax.Sections.Select(section => section.Pattern.At), subject.Type, "default");
         var chosen = Switches.Write(body, at, subject, fits, arms);
@@ -320,7 +327,7 @@ static class Statements
         return [.. code, Writer.Make(at, new Loop(exit.Number, [.. chosen, Writer.Make(at, new Break(exit.Number))], []))];
     }
 
-    static ArmCode ReadSection(BodyReader body, SectionSyntax section, Exit exit, bool isUnreachable)
+    static ArmCode ReadSection(BodyReader body, SectionSyntax section, Exit exit, bool isRight)
     {
         var count = section.Statements.Count;
         List<Statement> all = [];
@@ -330,12 +337,12 @@ static class Statements
             if (i == count - 1 && statement.Form is BreakSyntax last && last.Label == null)
             {
                 // Behind the last statement the switch is left anyway.
-                exit.Behind = Flow.Join(exit.Behind, body.Set);
+                exit.Behind = exit.Behind.Join(body.Here);
                 return new ArmCode(all, true);
             }
             foreach (var one in Read(body, statement)) all.Add(one);
         }
-        if (body.Set != null && !isUnreachable) body.Wrong(section.Pattern.At, "a section ends with break, return, throw or continue");
+        if (body.Here.IsReached() && isRight) body.Wrong(section.Pattern.At, "a section ends with break, return, throw or continue");
         return new ArmCode(all, false);
     }
 }

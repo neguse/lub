@@ -26,6 +26,9 @@ static class Reserved
             TypeKind.Class or TypeKind.Enum or TypeKind.Interface => false,
         };
 
+    // A type, or a T. Where C# has a member of that name it does not look for the type.
+    public static bool IsType(string name) => IsMember(name, TypeKind.Value) || IsMember(name, TypeKind.Union);
+
     // The parts Item1, Item2, ... are the names that C# gives itself.
     public static bool IsTuplePart(string name) => OfTuple.Contains(name) || name.StartsWith("Item") && name.Slice(4).ToIntOrNull() != null;
 

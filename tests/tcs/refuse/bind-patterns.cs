@@ -123,6 +123,10 @@ static class Tools
         }
     }
     static int J(int n) => n switch { 1 or 1 => 1, _ => 2 }; //! already
+    static int K(Some? some) => some switch { int => 1, int or string => 2, null => 3 }; //! already
+    static int L(int a, int b) => (a, b) switch { (1, _) => 1, (1 or 2, _) => 2, _ => 3 }; //! already
+    static int M(int a, int b) => (a, b) switch { (1, _) or (1 or 2, _) => 1, _ => 2 }; //! already
+    static int N(int a, Some? some) => (a, some) switch { (1, int) => 1, (1 or 2, int or string) => 2, (2, string) => 3, _ => 4 }; //! already
 }
 //---- the number of patterns in a tuple
 static class Tools

@@ -111,6 +111,50 @@ static class Rooms
     static int Types(Enemy enemy) => enemy.Kind == Kind.Bat ? Enemy.Count() : enemy.Random.Seed;
 }
 
+static class Own
+{
+    // With its type in front a local is there in its own value already, and stands for its type there.
+    static int Typed()
+    {
+        Kind Kind = Kind.Bat;
+        Enemy Enemy = Enemy.Make(Kind);
+        return Enemy.Act(Kind == Kind.Bat ? 1 : 2);
+    }
+
+    // Two loops that do not meet have one name, and one has the name of a local.
+    static int Loops(List<int> all)
+    {
+        var sum = 0;
+        if (all.Count > 3)
+        {
+        sum: foreach (var one in all) { if (one == 3) continue sum; sum += one; }
+        }
+        else
+        {
+        sum: foreach (var one in all) { if (one == 4) break sum; sum += one; }
+        }
+        return sum;
+    }
+}
+
+record struct Crate<T>(T X)
+{
+    public static int Two() => 2;
+}
+union Held(Crate<int>, string);
+
+// A method hides the type of its name only when it has as many T's.
+static class Hall
+{
+    static int Crate<T, U>(T x, U y) => 1;
+    static int Of(Held held) => Crate<int>.Two() + (held switch { Crate<int> => 1, string => 2 }) + Crate(1, 2);
+}
+static class Shed
+{
+    static int Crate(int x) => 1;
+    static int Of(Held held) => Crate<int>.Two() + (held switch { Crate<int> => 1, string => 2 }) + Crate(1);
+}
+
 static class Reading
 {
     // The names of parameters may differ from those of the interface, and an object goes where its interface stands.

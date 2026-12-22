@@ -9,7 +9,9 @@ namespace Parse;
 // and one mistake gives one error. What could not be read is a name without text, "".
 class Tokens
 {
-    const int DeepestNesting = 200;
+    public const int DeepestNesting = 200;
+    // .NET takes names of 1023 bytes, and C# makes longer ones of some.
+    const int LongestName = 255;
 
     public required int File;
     public required bool IsLibrary;
@@ -83,6 +85,7 @@ class Tokens
     {
         var name = ExpectName(what);
         if (name.Text.Contains("__")) Refuse(name.At, $"{name.Text} has two _ in a row; C# keeps such names for itself");
+        else if (name.Text.ByteCount() > LongestName) Refuse(name.At, $"a name has at most {LongestName} letters");
         return name;
     }
 

@@ -91,7 +91,7 @@ static class Assignments
         if (target is LocalTarget local)
         {
             // From here on it has a value for certain.
-            body.Set = Flow.With(body.Set, local.Local);
+            body.Here = body.Here.With(local.Local);
             body.Assigned.Add(local.Local);
         }
         return target switch

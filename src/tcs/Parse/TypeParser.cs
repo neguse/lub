@@ -4,8 +4,6 @@ namespace Parse;
 
 static class TypeParser
 {
-    const int DeepestLook = 50;
-
     // Most names have no type arguments. All of these have the same list, to which nobody adds.
     public static readonly List<TypeSyntax> NoArguments = [];
 
@@ -120,7 +118,7 @@ static class TypeParser
 
     static int? Look(Tokens tokens, int from, int depth)
     {
-        if (depth == DeepestLook) return null;
+        if (depth > Tokens.DeepestNesting) return null;
         if ((tokens.KindAt(from) == TokenKind.OpenParen ? LookTuple(tokens, from, depth) : LookNamed(tokens, from, depth)) is not { } at) return null;
         var end = at;
         if (tokens.KindAt(end) == TokenKind.Question || tokens.KindAt(end) == TokenKind.QuestionQuestion) end++;

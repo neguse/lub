@@ -227,6 +227,51 @@ static class Bags
         }
     }
 }
+//---- a loop behind another block with a loop of its name, and in another section of a switch
+static class Bags
+{
+    static void Show(List<int> all)
+    {
+        foreach (var a in all)
+        {
+            inner: foreach (var b in all) break inner;
+        }
+        if (all.Count > 3)
+        {
+            inner: foreach (var b in all) break inner;
+        }
+        inner: foreach (var b in all) break inner; //! inner
+        switch (all.Count)
+        {
+            case 1:
+                one: foreach (var a in all) break one;
+                break;
+            default:
+                one: foreach (var a in all) break one; //! one
+                break;
+        }
+    }
+}
+//---- a local in its own value
+enum Kind { Bat, Slime }
+class Cave
+{
+    int hp = 3;
+    void Show(List<int> all)
+    {
+        int n = n + 1; //! n has no value yet
+        int count = all.Count(one => one == count); //! count has no value yet
+        int hp = hp; //! hp has no value yet
+        Kind Kind = Kind; //! Kind has no value yet
+        int? some = all.FirstOrNull(one => one > 3) is { } some ? some : null; //! already a some //! some has no value yet
+        _ = n + count + hp;
+    }
+    void Var()
+    {
+        var hp = hp; //! hp
+        var Kind = Kind.Bat; //! Kind
+    }
+}
 //---- a jump to a loop that is not there
 static class Bags
 {
@@ -283,6 +328,21 @@ class Enemy
     static bool Is(Kind kind) => kind == Kind.Bat; //! hides the type Kind; give the method another name
     static int Weigh() => 3;
     static int Weight() => Weigh.Bat; //! Weigh is a method; it is called with ( )
+}
+//---- a method with as many T's hides the type of its name
+record struct Box<T>(T X) { public static int Two() => 2; }
+union Held(Box<int>, string);
+class Cave
+{
+    static int Box<T>(T x) => 1;
+    int A() => Box<int>.Two(); //! Box is a method here, which hides the type Box
+    int B(Held held) => held switch { Box<int> => 1, string => 2 }; //! Box is a member or a local here
+    bool C(Held held) => held is not Box<int>; //! Box is a member or a local here
+    bool D(Held held) => held is Box<int> or string; //! Box is a member or a local here
+    bool E(Held held) => held is Box<int>;
+    int F(Held held) => held switch { Box<int> box => box.X, string => 2 };
+    int G() => Box(1) + Box<string>("");
+    Box<int> H() => new Box<int>(3);
 }
 //---- a type where a value stands
 enum Kind { Bat, Slime }

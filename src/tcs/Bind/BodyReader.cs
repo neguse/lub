@@ -8,8 +8,10 @@ namespace Bind;
 // Why source is read. An initial value and a const can hold less than a method.
 enum Purpose { Run, Initial, Constant }
 
-// What a local may be used for. IsPattern: a pattern gives it, so it has a value only where the pattern fits.
-record struct LocalRule(bool IsPattern, bool IsFixed);
+// Where a local has a value: everywhere, only where its pattern fits, or not yet, because its own value is being read.
+enum HasValue { Always, InPattern, NotYet }
+
+record struct LocalRule(HasValue Has, bool IsFixed);
 
 // The function that is being read: a method, a lambda in it or an initial value.
 class BodyReader
@@ -25,7 +27,7 @@ class BodyReader
     public List<Local> Locals = [];
     public List<LocalRule> Rules = [];
     public int? This = null;
-    public List<int>? Set = []; // see Flow
+    public Certain Here = new Certain([], Way.Real);
     public List<int> Assigned = []; // the locals that the assignments so far have set, one after the other
     public List<Exit> Exits = [];
     public int NextLoop = 0;
@@ -95,7 +97,7 @@ class BodyReader
     }
 
     // One without a name, for what is read more than once.
-    public int AddTemporary(TypeId type) => Add("", type, new LocalRule(false, true));
+    public int AddTemporary(TypeId type) => Add("", type, new LocalRule(HasValue.Always, true));
 
     public Expression Load(int local) => new LoadLocal(local, Locals[local].Type);
 
@@ -121,7 +123,14 @@ class BodyReader
 
     public void AskValue(int local, Place at)
     {
-        if (Rules[local].IsPattern && !Flow.IsSet(Set, local)) Wrong(at, $"{Locals[local].Name} has no value here; it has one only where its pattern fits");
+        switch (Rules[local].Has)
+        {
+            case HasValue.Always: break;
+            case HasValue.InPattern:
+                if (!Here.IsSet(local)) Wrong(at, $"{Locals[local].Name} has no value here; it has one only where its pattern fits");
+                break;
+            case HasValue.NotYet: Wrong(at, $"{Locals[local].Name} has no value yet; this is where it gets one"); break;
+        }
     }
 
     public int? FindOwn(string name, Place at)
@@ -147,7 +156,7 @@ class BodyReader
         for (var i = 0; i < Kept.Count; i++)
             if (Kept[i] == outer) return Keeps[i];
         if (Around is not { } around) throw new Exception("only a lambda keeps something");
-        var local = Add(around.Locals[outer].Name, around.Locals[outer].Type, new LocalRule(false, true));
+        var local = Add(around.Locals[outer].Name, around.Locals[outer].Type, new LocalRule(HasValue.Always, true));
         Kept.Add(outer);
         Keeps.Add(local);
         return local;

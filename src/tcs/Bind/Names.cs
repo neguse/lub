@@ -135,6 +135,7 @@ class Names
         var name = heading.Name.Text;
         var space = file.Scope.Namespace;
         if (Known.IsKnown(name)) return Refused(heading.Name.At, $"{name} is a name of the language; give the type another one");
+        if (Reserved.IsType(name)) return Refused(heading.Name.At, $"{name} is a name that C# gives by itself; give the type another one");
         if (spaces[space].GetOrNull(name) is { } there && Types[there.Number] is { } first)
         {
             if (!file.Parsed.IsLibrary || !Files[first.Sources[0].File].Parsed.IsLibrary || !IsStatic(declaration) || !IsStatic(DeclarationOf(first.Sources[0])))

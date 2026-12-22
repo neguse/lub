@@ -59,16 +59,16 @@ class Bodies
     {
         var name = declared.Syntax.Signature.Name;
         var body = Start(piece, name, method.In, method.Variables, Purpose.Run, method.Result);
-        if (method.Kind == MethodKind.Instance) body.This = body.Declare(new Name(name.At, "this"), Lookup.OwnType(body), new LocalRule(false, true));
+        if (method.Kind == MethodKind.Instance) body.This = body.Declare(new Name(name.At, "this"), Lookup.OwnType(body), new LocalRule(HasValue.Always, true));
         var parameters = declared.Syntax.Signature.Parameters;
-        for (var i = 0; i < parameters.Count; i++) _ = body.Declare(parameters[i].Name, method.Parameters[i].Type, new LocalRule(false, false));
+        for (var i = 0; i < parameters.Count; i++) _ = body.Declare(parameters[i].Name, method.Parameters[i].Type, new LocalRule(HasValue.Always, false));
         // What the declaration has said about them is not said again.
         body.Contents.For.Errors = null;
         var count = body.Locals.Count;
         var code = ReadBody(body, declared.Syntax.Body, method.Result);
-        if (body.Set != null && method.Result != Types.None && method.Result != TypeTable.Unknown && declared.Syntax.Body is BlockSyntax)
+        if (body.Here.IsReached() && method.Result != Types.None && method.Result != TypeTable.Unknown && declared.Syntax.Body is BlockSyntax)
             body.Wrong(name.At, $"not every way through {name.Text} ends with return");
-        if (body.Set != null && method.Result == Types.None) code.Add(Writer.End(name.At));
+        if (body.Here.IsReached() && method.Result == Types.None) code.Add(Writer.End(name.At));
         body.Finish(0, code, method.Result, count);
         End(piece, body);
     }
@@ -116,7 +116,7 @@ class Bodies
         var name = Names.HeadingOf(Declared.Names.DeclarationOf(type.Sources[0])).Name;
         var body = Start(piece, name, type.Number, head.Variables, Purpose.Initial, Types.None);
         // Not body.This: an initial value does not see the object.
-        var self = body.Declare(new Name(name.At, "this"), Lookup.OwnType(body), new LocalRule(false, true));
+        var self = body.Declare(new Name(name.At, "this"), Lookup.OwnType(body), new LocalRule(HasValue.Always, true));
         List<Statement> code = [];
         foreach (var field in type.Fields)
             if (field.Syntax.Kind == FieldKind.Instance && field.Syntax.Initial is { } initial)

@@ -17,6 +17,42 @@ class Covering
         return found is { } values ? values[0] : null;
     }
 
+    // Whether the line, and each side of each `or` in it, takes something that is left: by the lines above and by the sides in front of it.
+    public bool IsNeeded(List<Fit> above, Fit line, TypeId on) =>
+        (line is EitherFit || Example(above, line, on) != null) && AreNeeded(above, line, fit => fit, on);
+
+    // The same for all of an `or` in this part of a line. `whole` puts something else in the place of the part and gives the line.
+    bool AreNeeded(List<Fit> above, Fit part, Func<Fit, Fit> whole, TypeId on)
+    {
+        switch (part)
+        {
+            case AnyFit: return true;
+            case EitherFit either:
+                List<Fit> before = [.. above];
+                foreach (var way in either.Ways)
+                {
+                    if (Example(before, whole(way), on) == null || !AreNeeded(before, way, whole, on)) return false;
+                    before.Add(whole(way));
+                }
+                return true;
+            case OneFit one:
+                for (var i = 0; i < one.Inside.Count; i++)
+                {
+                    var place = i;
+                    if (!AreNeeded(above, one.Inside[i], inside => whole(new OneFit(one.Head, With(one.Inside, place, inside))), on)) return false;
+                }
+                return true;
+        }
+        throw new Exception("a fit that is none of the three");
+    }
+
+    static List<Fit> With(List<Fit> inside, int place, Fit fit)
+    {
+        List<Fit> all = [.. inside];
+        all[place] = fit;
+        return all;
+    }
+
     // One text for each column.
     List<string>? Find(List<Row> above, Row? line, Column? columns)
     {
