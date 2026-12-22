@@ -1,119 +1,225 @@
 # 描画とシェーダ
 
-`Gfx` は毎フレーム宣言する immediate な GPU API。
+`Gfx` は、自分で書いたシェーダを GPU で動かして描く API である。ゲームは毎フレーム、シェーダとデータを宣言し、描き先を決め、シェーダに値を渡して描く。
+スプライト、文字、3D の物を描くだけなら、シェーダを書かなくても `Lubx` で足りる ([エンジンと Lubx](10-lub-and-lubx.md))。このページは、自分のシェーダで描くときに読む。
 
-## `Use*` — `key` と `version` によるリソース宣言
+## 三角形を描く
 
-```csharp
-Io.LoadText("data/cube.vs.slang", out var vs, out var vsVersion, out _, out _);
-Io.LoadText("data/cube.fs.slang", out var fs, out var fsVersion, out _, out _);
-if (vs == null || fs == null) return;
-var shader = Gfx.UseShader("cube", vs, fs, vsVersion * 31 + fsVersion);
-```
-
-- 毎フレーム同じ `key` で呼ぶ。`version` が一致すればキャッシュを返し、変わっていれば作り直す。
-- GPU リソースは `key` で識別され、ホットリロードやリスタートを跨いで引き継がれる。同じ `key` の異なる内容に同じ `version` を再利用してはならない (単純な static カウンタはリスタートで初期値に戻り衝突するため、内容ハッシュを使うか `version` を省略する)。
-- `version` を渡して一致した宣言はデータ (`UseBuffer` の配列など) を読まないため、data に `null` を渡せる。一致するリソースが無ければ何も変えず `null` を返すため、`UseBuffer(key, type, null, v) ?? UseBuffer(key, type, Build(), v)` と書ける (`UseTexture` は `px = null` が空テクスチャ宣言になる点だけ例外)。
-- `version` を省略すると「内容が変わった」宣言になり、毎回アップロードして新しい実効 `version` を発行する (data に `null` は不可)。毎フレーム再アップロードを避けたいときは前回の戻り値参照の `Version` を渡す。
-- 複数ファイルを束ねるときは `a * 31 + b` のように順序依存で結合する (XOR は同一内容や入れ替えで打ち消し合う)。
-- 同じ `key` で方式 (定数 / 省略 / ハッシュ) を混ぜない。また 1 フレーム内で同じ `key` の `UseShader` / `UseBuffer` を別 `version` で宣言するとエラーになる。
-- 1 フレーム内で同じ `key` の `UseTexture` (または `version` 省略の `UseBuffer`) を書き換えた場合、書き換え前に記録した draw は古い内容、書き換え後の draw は新しい内容を読む。
-- 戻り値の参照は宣言したフレーム内だけで使う。
-
-## Pass と Draw
+回る三角形を描くゲームの全部である。
 
 ```csharp
-Gfx.BeginPass(new PassOpts
+using Lub;
+using Lubx;
+
+record struct Vertex(Vec3 Position, float Pad, Color Color);
+
+class Game : IGame
 {
-    Target = Gfx.MainTex,
-    ClearColor = new float[] { 0.05f, 0.05f, 0.15f, 1.0f },
-});
-var bindings = new Bindings();
-bindings.Set("verts", buf);
-bindings.Set("mvp", mvp);
-Gfx.Draw(36, bindings, new DrawOpts { Shader = shader });
-Gfx.EndPass();
-```
+    static readonly List<Vertex> Triangle = [
+        new Vertex(new Vec3(0, 0.5f, 0), 0, new Color(1, 0, 0)),
+        new Vertex(new Vec3(-0.5f, -0.5f, 0), 0, new Color(0, 1, 0)),
+        new Vertex(new Vec3(0.5f, -0.5f, 0), 0, new Color(0, 0, 1)),
+    ];
 
-- 描画は `BeginPass` / `EndPass` で囲む。画面へは `Target = Gfx.MainTex`、オフスクリーンへは `UseTexture(..., Target = true)`、MRT は `Targets`、深度のみは `DepthTarget` を使う。
-- `Bindings.Set(name, value)` にはバッファ・テクスチャ・数値 (`float` / `Vec2`〜`Vec4` / `Mat4` / `List<float>` / `float[]`)・`FrameBuffer` 範囲を渡せる。予約名は `indices` (indexed draw) のみ。
-- uniform はシェーダが宣言した全フィールドと名前・要素数がちょうど一致する必要がある (欠落・余分・サイズ不一致はエラー。前の draw の値は引き継がない)。フィールド名は 31 文字まで。
-- `Bindings` は `Draw` 時点の中身でスナップショットされる。同じインスタンスを使い回すほうが速く、不要な名前を外すには `Clear()` する。
-- `DrawOpts` の既定は blend なし / `Cull.Back` / `Primitive.Triangles` / `Depth = true`。
-- `Blend` は値型 (struct) で、よく使う組は `Blends.Alpha` / `Additive` / `Multiply` にある。すべてのグラフィックスバックエンドで一致する組み合わせのみ受け付ける (alpha 係数は `Zero` / `One` / `*Alpha`、`Min` / `Max` の係数は `One`)。
-- コンピュートは `UseShaderCompute` + `Dispatch`。`RWTexture2D<float4>` は `Rgba32f`、`RWTexture2D<float>` は `R32f` (他形式は `[format("rgba16f")]` のように明示)。
+    float angle = 0;
 
-## 毎フレーム変わるデータ (`FrameBuffer`)
+    public void Init() { }
 
-1 フレーム内で draw ごとに内容が変わるデータは `key` 宣言ではなく `FrameBuffer` を使う:
+    public void Frame(float dt)
+    {
+        angle += dt;
+        if (Assets.Shader("triangle", "data/triangle.vs.slang", "data/triangle.fs.slang") is not { } shader) return;
 
-```csharp
-foreach (var batch in batches)
-{
-    bindings.Set("insts", Gfx.FrameBuffer(Gfx.BufferType.Storage, batch.Floats));
-    Gfx.Draw(4, bindings, opts, batch.Count);
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.1f, 0.1f, 0.2f) });
+        Gfx.Draw(shader, 3,
+            [new Binding("verts", Gfx.FrameData(Triangle)), new Binding("turn", Mat4.RotateZ(angle))],
+            new DrawOptions { Cull = GfxCull.None });
+        Gfx.EndPass();
+    }
 }
 ```
 
-- 呼ぶたびに新しい範囲を返し、そのフレームの間だけ有効 (前フレームの範囲が残った `Bindings` はエラー)。
-- 読み取り専用の `StructuredBuffer` と `indices` に使える (コンピュート書き込み先には `UseBufferEmpty` を使う)。
-- 1 回のサイズ上限は 128 MiB。大きいデータでは `float[]` と個数を渡す `FrameBufferArray` / `UseBufferArray` が速い。
-- 手書きの静的頂点列は C# の `List<float>` にして `version` 省略の `UseBuffer` で渡すと、書き換えがホットリロードで即反映される。
-
-## 読み戻し (`Readback`) とピック (`Pick`)
-
-- `Gfx.Readback(key)` のキューに `Gfx.ReadTexture` で積み、毎フレーム poll して結果を受け取る。完了フレームは既定では GPU 完了次第だが、`ConfigOpts.ReadbackFixedLatency = true` で常に 2 フレーム後に固定できる。
-- `Gfx.Pick(target, x, y)` は指定画素に一番手前で描いた draw を次フレームで調べ、`Gfx.PickResult()` に `PickHit` (`Draw` 番号と `Site` 呼び出し位置) を返す。fragment の `discard` や透明は考慮せず、Slang を持たないプレイヤー (Web 等) では `Draw = -1` になる。
-
-## Slang シェーダの規約
-
-シェーダは [Slang](https://shader-slang.org/) で書き、文字列のまま `UseShader` に渡す。どのグラフィックスバックエンドでも同じ結果にするため、以下の規約を守る:
-
-### 頂点入力 (vertex pulling)
-
-頂点入力レイアウトは持たず、頂点シェーダが `StructuredBuffer<V>` から `LUB_VERTEX_ID` (インスタンシングは `LUB_INSTANCE_ID`) で読む:
+`data/triangle.vs.slang` は頂点ごとに、`data/triangle.fs.slang` は塗る画素ごとに動く。シェーダは [Slang](https://shader-slang.org/) で書く。
 
 ```slang
-struct V { float3 pos; float pad0; float4 col; };
-StructuredBuffer<V> verts;
-struct VSOut { float4 col : COLOR0; float4 pos : SV_Position; };
+struct Vertex {
+  float3 position;
+  float pad;
+  float4 color;
+};
+StructuredBuffer<Vertex> verts;
 
-[shader("vertex")] VSOut vs_main(uint vid : LUB_VERTEX_ID) {
-  V v = verts[vid];
-  VSOut o;
-  o.pos = mul(mvp, float4(v.pos, 1.0));
-  o.col = v.col;
+struct Uniforms {
+  float4x4 turn;
+};
+ConstantBuffer<Uniforms> uniforms;
+
+struct Output {
+  float4 color : COLOR;
+  float4 position : SV_Position;
+};
+
+[shader("vertex")] Output vs_main(uint index : LUB_VERTEX_ID) {
+  Vertex v = verts[index];
+  Output o;
+  o.color = v.color;
+  o.position = mul(uniforms.turn, float4(v.position, 1.0));
   return o;
 }
 ```
 
-### 構造体レイアウトと varying
-
-- `StructuredBuffer<T>` の要素 `T` は、`float3` の直後に `float` を置き、構造体サイズを `float3`/`float4` を含むなら 16 バイト倍数、`float2` までなら 8 バイト倍数にする (`Io.Interleave*` や `Lubx.Shapes` はこの規約で頂点列を返す)。
-- Metal 互換のため、`verts[i].nrm` を直接演算せず `V v = verts[i];` とローカル変数に受けてから使う。
-- VS→FS の varying は、FS 入力に VS 出力の先頭から使う分だけ同じ順で並べ、VS 出力の `SV_Position` は末尾に置く。
-
-| ヘルパ | float / 頂点 | 構造体レイアウト |
-| --- | --- | --- |
-| `Io.InterleavePn` | 8 | `float3 pos; float pad0; float3 nrm; float pad1;` |
-| `Io.InterleavePnu` | 12 | `pn` + `float2 uv; float2 pad2;` |
-| `Io.InterleavePnut` | 16 | `pnu` + `float4 tangent;` |
-| `Io.InterleavePncm` | 16 | `pn` + `float3 albedo; float pad2; float2 mr; float2 pad3;` |
-| `Io.InterleavePncmw` | 20 | `pncm` + `float4 skin;` (`j0, w0, j1, w1`) |
-| `Lubx.Shapes` | 12 | `pn` + `float4 color;` |
-
-### テクスチャとサンプラ
-
 ```slang
-LUB_TEXTURE2D(albedo);
-struct FSIn { float2 uv : TEXCOORD0; };
-[shader("fragment")] float4 fs_main(FSIn i) : SV_Target {
-  return LUB_SAMPLE(albedo, i.uv);
+struct Input {
+  float4 color : COLOR;
+};
+
+[shader("fragment")] float4 fs_main(Input i) : SV_Target { return i.color; }
+```
+
+C# とシェーダは、名前でつながる。`new Binding("verts", …)` はシェーダの `verts` に、`new Binding("turn", …)` は `ConstantBuffer` の中の `turn` に入る。
+頂点は、シェーダが `StructuredBuffer` から自分で読む。`record struct` は書いた順にそのまま渡るので、シェーダの `struct` を同じ並びで書く。
+
+## 資源と `version`
+
+シェーダ、バッファ、テクスチャは、名前 (`key`) と `version` で宣言する。`version` は中身の番号である。前と同じ番号なら GPU にあるものが使われ、違えば渡した中身で作り直される。
+
+| 中身 | 渡し方 | `version` |
+| --- | --- | --- |
+| ファイル | `Io` や `Png` で読んで渡す | 読んだ結果の `Version`。2 つのファイルから作るなら `a.Version * 31 + b.Version` |
+| コードで作る大きなデータ | `Gfx.UseBuffer`、`Gfx.UseIndices`、`Gfx.UseTexture` | 中身を変えるたびに変える番号 |
+| 小さいデータ、毎フレーム変わるデータ | `Gfx.FrameData`、`Gfx.FrameIndices` | 要らない |
+
+GPU にあるものは、ホットリロードでも `App.Restart` でも残る。`version` が同じなら、コードの中の頂点を書き換えて保存しても、描かれるのは前のままである。手で書いた頂点を `Gfx.FrameData` で渡せば、保存してすぐに変わる。
+
+作るのに時間のかかるデータは、残っているかを先に尋ねると、作るのが 1 回で済む。
+
+```csharp members
+int version = 1;
+
+BufferRef Terrain() => Gfx.KeepBuffer("terrain", version) ?? Gfx.UseBuffer("terrain", MakeTerrain(), version);
+
+List<Vec4> MakeTerrain()
+{
+    List<Vec4> points = [];
+    for (var i = 0; i < 100_000; i++) points.Add(new Vec4(i % 300, Math.Sin(i * 0.1f), i / 300, 1));
+    return points;
 }
 ```
 
-- `LUB_TEXTURE2D(name)` でテクスチャとサンプラの組を宣言し、`LUB_SAMPLE(name, uv)` で読む。
-- 分岐やループの後でサンプリングするときは明示 LOD の `LUB_SAMPLE_LOD(name, uv)` を使う (WebGPU が非一様制御フローでの暗黙 LOD を拒否するため)。
-- `Texture2D tex; SamplerState tex_sampler;` のように別宣言することもできるが、サンプラ名はテクスチャ名で始める (複数テクスチャでのサンプラ共有やテクスチャ配列はエラー)。
-- 1 シェーダ (VS + FS 合計) の上限はテクスチャ 8 枚、`StructuredBuffer` / `RWStructuredBuffer` 4 つ、`RWTexture2D` 4 枚。
-- Web (WGSL) ではベクトル式への単項 `-` (`exp(-tau)`) が変換時に括弧を失うことがあるため、`exp(tau * -1.0)` のように `-1.0` を掛けて書く (スカラーの `-x` はそのままでよい)。
+- 同じフレームに、同じ `key` のバッファやシェーダを違う `version` で宣言すると、エラーになる。
+- 書き換えたシェーダがコンパイルできなければ、理由がログに出て、前のシェーダのまま描かれる。
+
+## 毎フレーム変わるデータ (`Gfx.FrameData`)
+
+`Gfx.FrameData` は、渡した `List` をこのフレームの間だけ GPU に置く。`key` が無く、呼ぶたびに別の場所に置かれるので、draw ごとに違うデータを渡せる。
+
+```csharp
+using Lub;
+
+record struct Star(Vec2 Position, float Size, float Brightness);
+
+class Sky
+{
+    List<Star> stars = [new Star(new Vec2(0.2f, 0.1f), 0.01f, 1), new Star(new Vec2(-0.4f, 0.6f), 0.02f, 0.5f)];
+
+    public void Draw(ShaderRef shader) =>
+        Gfx.Draw(shader, 6, [new Binding("stars", Gfx.FrameData(stars))], new DrawOptions { Depth = false }, stars.Count);
+}
+```
+
+最後の引数は、同じものを描く数である。シェーダは `LUB_INSTANCE_ID` で、何個目を描いているかを知る。
+1 回に渡せるのは 128 MiB までで、コンピュートシェーダが書き込むバッファには使えない。
+
+## 描き先 (pass)
+
+`Gfx.BeginPass` から `Gfx.EndPass` までの間に描いたものが、`PassOptions` の描き先に入る。
+
+| 描き先 | 書き方 |
+| --- | --- |
+| 画面 | `Target = Gfx.MainTex` |
+| テクスチャ | `Target` に `Assets.RenderTarget(…)`。後の pass で、シェーダに渡して読める |
+| 同時に何枚か | 2 枚目からを `ExtraTargets` に並べる。シェーダは `SV_Target1`、`SV_Target2` に書く |
+| 深度だけ | `Target` を書かず、`DepthTarget` に深度のテクスチャを渡す |
+
+次の例は、小さなテクスチャに描いてから、それを画面いっぱいに広げる。
+
+```csharp members
+void DrawLowResolution(ShaderRef scene, ShaderRef copy)
+{
+    var small = Assets.RenderTarget("small", 320, 180, GfxPixelFormat.Rgba8, GfxFilter.Nearest);
+    var depth = Assets.RenderTarget("small_depth", 320, 180, GfxPixelFormat.Depth32f);
+
+    Gfx.BeginPass(new PassOptions { Target = small, DepthTarget = depth });
+    Gfx.Draw(scene, 36, [], new DrawOptions { });
+    Gfx.EndPass();
+
+    Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
+    Gfx.Draw(copy, 3, [new Binding("picture", small)], new DrawOptions { Depth = false });
+    Gfx.EndPass();
+}
+```
+
+画面はいつも自分の深度を持つ。テクスチャに描くときは、物の前後を見るなら `DepthTarget` も渡す。
+pass は始めに描き先を塗りつぶす。同じフレームに描いたものへ描き足すときは、`Load = GfxLoadAction.Load` にする。
+
+## 描き方の設定 (`DrawOptions`)
+
+何も書かなければ、不透明な三角形を、裏向きのものを除いて、奥行きを比べながら描く。
+
+- 半透明にするには `Blend = Blends.Alpha` を渡す。足し合わせる `Blends.Additive`、掛け合わせる `Blends.Multiply` もある。
+- 裏向きの三角形も描くには `Cull = GfxCull.None` にする。
+- 2D のように描いた順に重ねるときは `Depth = false` にする。半透明の物を描くときに、奥行きは見るが書かないなら `DepthWrite = false` にする。
+- `indices` という名前のバッファを渡すと、頂点の番号の列として使われる。`Gfx.Draw` に渡す数は、番号の数になる。
+
+シェーダが宣言した uniform は、全部渡す。足りない名前、シェーダに無い名前、大きさの違う値があると、その名前を並べたエラーになる。
+
+## コンピュートシェーダ
+
+`Gfx.Dispatch` は、描く代わりに計算だけをするシェーダを動かす。pass の外で呼ぶ。結果はバッファかテクスチャに書かれ、後の draw で読める。
+
+```csharp members
+const int Particles = 10_000;
+
+void MoveParticles(ShaderRef move, float dt)
+{
+    // 1 つが float4 の列。空で作られ、次のフレームにも中身が残る
+    var particles = Gfx.UseBufferEmpty("particles", Particles * 4 * 4);
+    Gfx.Dispatch(move, Particles / 100, 1, 1, [new Binding("particles", particles), new Binding("dt", dt)]);
+}
+```
+
+シェーダは `Gfx.UseComputeShader` で宣言する。入り口の名前は `cs_main`、書き込むバッファは `RWStructuredBuffer` である。
+テクスチャに書くときは、`TextureOptions { Storage = true }` で宣言し、シェーダで `RWTexture2D<float4>` (`Rgba32f`) か `RWTexture2D<float>` (`R32f`) にする。ほかの形は `[format("rgba16f")]` のように書く。
+
+## 画素を読み戻す
+
+描いた結果をゲームで調べるには、`Gfx.RequestRead` で頼み、何フレームか後に `Gfx.TakeRead` で受け取る。GPU が描き終わるのを待たないためである。
+
+```csharp members
+void ReadCenter(TextureRef picture)
+{
+    if (Gfx.TakeRead("center") is { } read)
+    {
+        var at = read.Height / 2 * read.Stride + read.Width / 2 * 4;
+        Console.WriteLine($"red: {read.Pixels.At(at)}");
+    }
+    _ = Gfx.RequestRead("center", picture, 0);
+}
+```
+
+`Gfx.Pick` は、画面のある画素に一番手前で描いた draw を調べる。結果は後のフレームで `Gfx.PickResult` が返し、draw の番号と、それを呼んだソースの行が入る。クリックした物を知るには、当たり判定の方が向く ([物理](06-physics.md) の `Raycast`)。`Pick` は、描いたコードを探す道具である。
+
+## シェーダの決まり
+
+どのグラフィックスバックエンドでも同じ絵になるように、次のとおりに書く。
+
+- 入り口の名前は `vs_main`、`fs_main`、`cs_main` にする。頂点の番号は `LUB_VERTEX_ID`、何個目かは `LUB_INSTANCE_ID` で受ける。
+- `struct` の中で、`float3` と `float4` は 16 バイト、`float2` は 8 バイトの倍数の位置から始まる。`float3` の後が空くので、`float` を 1 つ置いて埋め、C# の `record struct` にも同じ所に `float` を置く。全体の大きさも、`float3` か `float4` があれば 16 の倍数、`float2` までなら 8 の倍数に揃える。
+- `verts[i].position` を直接計算に使わず、`Vertex v = verts[i];` と受けてから使う。
+- 頂点シェーダが返す `struct` では、`SV_Position` を最後に置く。フラグメントシェーダが受ける `struct` は、返す方の始めから同じ順に並べる。
+- テクスチャは `LUB_TEXTURE2D(picture);` で宣言し、`LUB_SAMPLE(picture, uv)` で読む。`if` やループの中では `LUB_SAMPLE_LOD(picture, uv)` で読む。テクスチャの配列は使えない。
+- ベクトルの式の符号を変えるときは、`exp(-(a + b))` ではなく `exp((a + b) * -1.0)` と書く。Web のシェーダに変換するときに、`-` の後の括弧が落ちることがある。
+- uniform とテクスチャの名前は 31 文字までにする。
+- 頂点とフラグメントを合わせて、テクスチャは 8 枚、`StructuredBuffer` は 4 つ、`RWTexture2D` は 4 枚まで使える。
+
+glTF などの `MeshData` を頂点の列にするには、`Mesh.Interleave(mesh, MeshLayout.PositionNormal)` を使う。並びは `MeshLayout` の説明に書いてある。
