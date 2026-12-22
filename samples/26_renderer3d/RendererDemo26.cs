@@ -1,158 +1,121 @@
-// Entry written in TinyC#, equivalent to lub's samples/26_renderer3d.
-// Run: lub samples/26_renderer3d/RendererDemo26.csproj (transpile + watch + hot reload)
-//
-// Minimal demo of Lubx.Renderer3d.
-// Shows that just submitting primitives (floor, box, cylinder, sphere) and a skinned SDF character produces a picture with shadows + hemispheric ambient + AgX tonemap.
-// Poses are deterministic animation driven by time (no random numbers).
-//
-// options are passed as the Camera / Draw3dOpts / Renderer3dFog / Renderer3dOutline classes.
-
-using System;
-using System.Collections.Generic;
+// A scene drawn with Renderer3d of Lubx, which makes the light, the shadows, the haze around bright things and the colors of the picture.
+// Run: lub samples/26_renderer3d/RendererDemo26.csproj
+// Words after -- change the picture: style (fog, lines around things, dark corners), nossao (no dark in the gaps between things), and
+// debug=ao, debug=bloom or debug=hdr (a picture from the middle of the work instead of the last one).
 using Lub;
 using Lubx;
 
-public static class RendererDemo26
+class RendererDemo26 : IGame
 {
-    static float t = 0.0f;
+    Renderer3d renderer = new Renderer3d { Key = "demo26" };
+    Mesh3d cube = new Mesh3d { Key = "demo26_cube" };
+    Mesh3d cylinder = new Mesh3d { Key = "demo26_cyl" };
+    Mesh3d ball = new Mesh3d { Key = "demo26_sph" };
+    Mesh3d snowman = new Mesh3d { Key = "demo26_chara" };
+    float time = 0;
 
-    static Renderer3d? ren = null;
-    static Mesh3d? cube = null;
-    static Mesh3d? cyl = null;
-    static Mesh3d? sph = null;
-    static Mesh3d? chara = null;
-    static bool built = false;
-
-    public static void OnInit()
+    public void Init()
     {
+        // The shadows reach this far around the point that the camera looks at
+        renderer.Shadow.Extent = 7;
+        foreach (var word in App.Args()) Set(word);
     }
 
-    public static void OnEvent(EventData e)
+    void Set(string word)
     {
-    }
-
-    public static void OnQuit()
-    {
-    }
-
-    // SDF snowman with bones.
-    // It waves its arms.
-    static SdfNode CharaModel()
-    {
-        var body = Sdf.Sphere(0.5f).Move(0, 0.5f, 0)
-            .Bone("body", new Vec3(0, 0.3f, 0));
-        var head = Sdf.Sphere(0.32f).Move(0, 1.05f, 0)
-            .Bone("head", new Vec3(0, 0.8f, 0));
-        var armL = Sdf.Capsule(new Vec3(0.42f, 0.75f, 0),
-            new Vec3(0.95f, 1.05f, 0), 0.09f)
-            .Bone("arm_l", new Vec3(0.42f, 0.75f, 0));
-        var armR = Sdf.Capsule(new Vec3(-0.42f, 0.75f, 0),
-            new Vec3(-0.95f, 1.05f, 0), 0.09f)
-            .Bone("arm_r", new Vec3(-0.42f, 0.75f, 0));
-        var trunk = body.Smin(head, 0.08f).Smin(armL, 0.05f).Smin(armR, 0.05f)
-            .Paint(0xF2EEE6);
-        var eye = Sdf.Sphere(0.045f).Move(0.11f, 1.14f, -0.27f).MirrorX()
-            .Paint(0x24211E, 0.0f, 0.3f);
-        var nose = Sdf.Capsule(new Vec3(0, 1.02f, -0.30f),
-            new Vec3(0, 1.0f, -0.48f), 0.05f).Paint(0xE07830);
-        return trunk.Union(eye).Union(nose);
-    }
-
-    static void Build()
-    {
-        if (built) return;
-        ren = new Renderer3d("demo26");
-        var cubeM = new Mesh3d("demo26_cube");
-        cubeM.Rebuild(Shapes3d.Cube());
-        var cylM = new Mesh3d("demo26_cyl");
-        cylM.Rebuild(Shapes3d.Cylinder(28));
-        var sphM = new Mesh3d("demo26_sph");
-        sphM.Rebuild(Shapes3d.Sphere(14, 24));
-        var charaM = new Mesh3d("demo26_chara");
-        charaM.Rebuild(Sdf.Mesh(CharaModel(), 48));
-        cube = cubeM;
-        cyl = cylM;
-        sph = sphM;
-        chara = charaM;
-        built = true;
-    }
-
-    public static void OnFrame(float dt)
-    {
-        t = t + dt;
-        Build();
-        var r = ren;
-        var cubeM = cube;
-        var cylM = cyl;
-        var sphM = sph;
-        var charaM = chara;
-        if (r == null || cubeM == null || cylM == null || sphM == null
-            || charaM == null)
-            return;
-
-        r.Shadow.Extent = 7.0f;
-        if (Environment.GetEnvironmentVariable("LUB_R3D_NOSSAO") != null)
-            r.Ssao.Enabled = false;
-        r.DebugView = Environment.GetEnvironmentVariable("LUB_R3D_DEBUG");
-        if (Environment.GetEnvironmentVariable("LUB_R3D_STYLE") != null)
+        switch (word)
         {
-            r.Fog = new Renderer3dFog(Color.Rgb(0.55f, 0.6f, 0.7f), 0.045f);
-            r.Outline = new Renderer3dOutline(Color.Rgb(0.1f, 0.08f, 0.12f), 0.4f);
-            r.Vignette = 0.35f;
+            case "style":
+                renderer.Fog = new Renderer3dFog { Color = new Color(0.55f, 0.6f, 0.7f), Density = 0.045f };
+                renderer.Outline = new Renderer3dOutline { Color = new Color(0.1f, 0.08f, 0.12f), Threshold = 0.4f };
+                renderer.Vignette = 0.35f;
+                break;
+            case "nossao":
+                renderer.Ssao.Enabled = false;
+                break;
+            case "debug=ao":
+                renderer.DebugView = Renderer3dDebugView.Ao;
+                break;
+            case "debug=bloom":
+                renderer.DebugView = Renderer3dDebugView.Bloom;
+                break;
+            case "debug=hdr":
+                renderer.DebugView = Renderer3dDebugView.Hdr;
+                break;
+            default:
+                Console.WriteLine($"unknown word: {word}");
+                break;
         }
-        r.Begin(new Camera
+    }
+
+    public void Frame(float dt)
+    {
+        time += dt;
+        if (snowman.Data == null) MakeMeshes();
+
+        // The camera goes around the scene
+        renderer.Begin(new Camera
         {
-            Eye = new Vec3((float)Math.Cos(t * 0.3f) * 7.5f, 4.2f,
-                (float)Math.Sin(t * 0.3f) * 7.5f),
+            Eye = new Vec3(Math.Cos(time * 0.3f) * 7.5f, 4.2f, Math.Sin(time * 0.3f) * 7.5f),
             Target = new Vec3(0, 0.7f, 0),
             Fov = 42,
         });
 
-        // Floor (thin box)
-        r.Draw(cubeM, Mat4.Translate(new Vec3(0, -0.1f, 0))
-            * Mat4.Scale(new Vec3(5.5f, 0.1f, 5.5f)),
-            new Draw3dOpts { Tint = Color.Hex(0x76816F) });
-        // Box, cylinder, sphere
-        r.Draw(cubeM, Mat4.Translate(new Vec3(-2.2f, 0.5f, 1.2f))
-            * Mat4.RotateY(-t * 0.7f) * Mat4.Scale(new Vec3(0.5f, 0.5f, 0.5f)),
-            new Draw3dOpts { Tint = Color.Hex(0xE8A33D) });
-        r.Draw(cylM, Mat4.Translate(new Vec3(2.1f, 0.6f, 1.4f))
-            * Mat4.Scale(new Vec3(0.45f, 1.2f, 0.45f)),
-            new Draw3dOpts { Tint = Color.Hex(0x4FB8C4) });
-        r.Draw(sphM, Mat4.Translate(new Vec3(1.6f,
-            0.55f + Math.Abs((float)Math.Sin(t * 2.0f)) * 0.8f, -1.6f))
-            * Mat4.Scale(new Vec3(0.55f, 0.55f, 0.55f)),
-            new Draw3dOpts { Tint = Color.Hex(0xE85C5C) });
-        // Translucent panel
-        r.Draw(cubeM, Mat4.Translate(new Vec3(0, 0.9f, 2.6f))
-            * Mat4.Scale(new Vec3(1.6f, 0.9f, 0.04f)),
-            new Draw3dOpts
-            {
-                Tint = Color.Rgb(0.55f, 0.75f, 0.95f, 0.35f),
-                Blend = Blends.Alpha,
-            });
+        // Before they are scaled, the cube and the ball are 2 high and the cylinder 1
+        Draw(cube, new Vec3(0, -0.1f, 0), new Vec3(5.5f, 0.1f, 5.5f), Color.Hex(0x76816F));
+        renderer.Draw(cube, Mat4.Translate(new Vec3(-2.2f, 0.5f, 1.2f)) * Mat4.RotateY(-time * 0.7f) * Mat4.Scale(Vec3.Splat(0.5f)),
+            new Draw3dOptions { Tint = Color.Hex(0xE8A33D) });
+        Draw(cylinder, new Vec3(2.1f, 0.6f, 1.4f), new Vec3(0.45f, 1.2f, 0.45f), Color.Hex(0x4FB8C4));
+        Draw(ball, new Vec3(1.6f, 0.55f + Math.Abs(Math.Sin(time * 2)) * 0.8f, -1.6f), Vec3.Splat(0.55f), Color.Hex(0xE85C5C));
+        // A pane of glass
+        renderer.Draw(cube, Mat4.Translate(new Vec3(0, 0.9f, 2.6f)) * Mat4.Scale(new Vec3(1.6f, 0.9f, 0.04f)),
+            new Draw3dOptions { Tint = new Color(0.55f, 0.75f, 0.95f, 0.35f), Blend = Blends.Alpha });
+        // A lamp. It is brighter than white, so there is a haze of light around it.
+        Draw(ball, new Vec3(-1.9f, 2.6f, -1.9f), Vec3.Splat(0.22f), new Color(5, 4.2f, 2.4f));
 
-        // High-brightness lamp (picked up by bloom)
-        r.Draw(sphM, Mat4.Translate(new Vec3(-1.9f, 2.6f, -1.9f))
-            * Mat4.Scale(new Vec3(0.22f, 0.22f, 0.22f)),
-            new Draw3dOpts { Tint = Color.Rgb(5.0f, 4.2f, 2.4f) });
+        renderer.Draw(snowman, Mat4.RotateY(Math.PI), new Draw3dOptions { Bones = Pose() });
+        renderer.End();
+    }
 
-        // skinned character (arm waving)
-        float wave = (float)Math.Sin(t * 3.0f) * 0.5f;
-        var bones = Bones.Pack(charaM.Data, (name, x, y, z) =>
+    // In the first frame, and not in Init: nothing can be sent to the GPU before it
+    void MakeMeshes()
+    {
+        cube.Rebuild(Shapes3d.Cube());
+        cylinder.Rebuild(Shapes3d.Cylinder(28));
+        ball.Rebuild(Shapes3d.Sphere(14, 24));
+        snowman.Rebuild(Sdf.ToMesh(Snowman(), 48));
+    }
+
+    void Draw(Mesh3d mesh, Vec3 position, Vec3 size, Color color)
+    {
+        renderer.Draw(mesh, Mat4.Translate(position) * Mat4.Scale(size), new Draw3dOptions { Tint = color });
+    }
+
+    // 19_sdf shows how such a shape is made
+    static SdfShape Snowman()
+    {
+        var body = Sdf.Sphere(0.5f).Move(0, 0.5f, 0).Bone("body", new Vec3(0, 0.3f, 0));
+        var head = Sdf.Sphere(0.32f).Move(0, 1.05f, 0).Bone("head", new Vec3(0, 0.8f, 0));
+        var left = Sdf.Capsule(new Vec3(0.42f, 0.75f, 0), new Vec3(0.95f, 1.05f, 0), 0.09f)
+            .Bone("arm_l", new Vec3(0.42f, 0.75f, 0));
+        var right = Sdf.Capsule(new Vec3(-0.42f, 0.75f, 0), new Vec3(-0.95f, 1.05f, 0), 0.09f)
+            .Bone("arm_r", new Vec3(-0.42f, 0.75f, 0));
+        var eyes = Sdf.Sphere(0.045f).Move(0.11f, 1.14f, -0.27f).MirrorX().Paint(0x24211E, 0, 0.3f);
+        var nose = Sdf.Capsule(new Vec3(0, 1.02f, -0.30f), new Vec3(0, 1, -0.48f), 0.05f).Paint(0xE07830);
+        return body.Smin(head, 0.08f).Smin(left, 0.05f).Smin(right, 0.05f).Paint(0xF2EEE6).Union(eyes).Union(nose);
+    }
+
+    // The snowman waves both arms to the same side
+    List<float> Pose()
+    {
+        var wave = Math.Sin(time * 3) * 0.5f;
+        var nod = -Math.Sin(time * 1.7f) * 0.12f;
+        return Bones.Pack(snowman.Data, (bone, x, y, z) => bone switch
         {
-            if (name == "arm_l")
-                return Bones.PivotRot(x, y, z, Mat4.RotateZ(-0.3f - wave * 0.6f));
-            if (name == "arm_r")
-                return Bones.PivotRot(x, y, z, Mat4.RotateZ(0.3f - wave * 0.6f));
-            if (name == "head")
-                return Bones.PivotRot(x, y, z,
-                    Mat4.RotateX(-(float)Math.Sin(t * 1.7f) * 0.12f));
-            return null;
+            "arm_l" => Bones.PivotRot(x, y, z, Mat4.RotateZ(-0.3f - wave * 0.6f)),
+            "arm_r" => Bones.PivotRot(x, y, z, Mat4.RotateZ(0.3f - wave * 0.6f)),
+            "head" => Bones.PivotRot(x, y, z, Mat4.RotateX(nod)),
+            _ => null,
         });
-        r.Draw(charaM, Mat4.Translate(new Vec3(0, 0, 0))
-            * Mat4.RotateY((float)Math.PI), new Draw3dOpts { Bones = bones });
-
-        r.End();
     }
 }
