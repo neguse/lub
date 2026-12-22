@@ -169,7 +169,7 @@ static class Expressions
         var of = Conversions.Settle(body, operand);
         var before = body.Set;
         // The names are there also when something is wrong, so that they are not missing further down.
-        var fit = Patterns.ReadQuestion(body, at, syntax.Question, of is { } known ? known.Type : TypeTable.Unknown, true);
+        var fit = Patterns.ReadQuestion(body, at, syntax.Question, of is { } known ? known.Type : TypeTable.Unknown, !syntax.IsNot);
         if (body.Purpose != Purpose.Run) return new Condition(body.Fail(at, "an initial value asks nothing with is"), null, null);
         if (of is not { } value || fit is not { } right) return new Condition(Operands.Fail(at), null, null);
         List<Statement> first = [];

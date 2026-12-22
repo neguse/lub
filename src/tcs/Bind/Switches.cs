@@ -21,7 +21,7 @@ static class Switches
     {
         if (fits.Count == 0) return [];
         if (fits[0] is AnyFit) return arms[0].Code;
-        if (fits.All(fit => IsFlat(fit)) && NumberOn(body.Contents, subject) is { } number) return ByNumber(at, subject, number, fits, arms);
+        if (fits.All(fit => IsFlat(fit)) && NumberOn(body.Contents, subject) is { } number) return ByNumber(body, at, subject, number, fits, arms);
         if (body.Table().InMaybe(subject.Type) is { } inside && ByMaybe(body, at, subject, inside, fits, arms) is { } split) return split;
         return OneByOne(body, at, subject, fits, arms);
     }
@@ -42,7 +42,7 @@ static class Switches
         return contents.IsEnum(subject.Type) || contents.CasesOf(subject.Type) != null || contents.Table.InMaybe(subject.Type) != null ? subject.Code : null;
     }
 
-    static List<Statement> ByNumber(Place at, Subject subject, Expression on, List<Fit> fits, List<ArmCode> arms)
+    static List<Statement> ByNumber(BodyReader body, Place at, Subject subject, Expression on, List<Fit> fits, List<ArmCode> arms)
     {
         List<Arm> numbered = [];
         List<Statement>? rest = null;
@@ -50,6 +50,9 @@ static class Switches
             // To the IL a byte is an int, of which there are more than arms: so with all of them written, the last one takes the rest.
             if (fits[i] is AnyFit || i == fits.Count - 1 && subject.Type == Types.Byte) rest = arms[i].Code;
             else numbered.Add(new Arm(NumbersOf(fits[i]), arms[i].Code));
+        // Of a T?, the line for everything may be there for null alone.
+        var covering = new Covering { Contents = body.Contents };
+        if (subject.Type != Types.Byte && covering.CountOf(subject.Type) is { } all && numbered.Sum(arm => arm.Numbers.Count) == all) rest = null;
         return [Writer.Make(at, new Switch(on, numbered, rest))];
     }
 

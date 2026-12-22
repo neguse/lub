@@ -153,3 +153,15 @@ class Cave
     int A(Some some) => some switch { Bat => 1, string => 2 }; //! Bat
     int B(Some some) => some switch { Bat bat => 1, string => 2 };
 }
+//---- a member with the name of a case
+record struct Hit(int Power);
+union Some(Hit, int);
+class Held
+{
+    public Hit Hit = new Hit(1);
+    public Some Some = 2;
+    bool A() => this.Some is Hit;
+    bool B() => this.Some is Hit hit;
+    bool C() => this.Some is not Hit; //! Hit is a member or a local here
+    int D() => this.Some switch { Hit => 1, int => 2 }; //! Hit is a member or a local here
+}

@@ -60,8 +60,6 @@ static WGPUTextureFormat sgl_to_wgpu_fmt(SglPixelFormat fmt) {
   switch (fmt) {
   case SGL_PF_RGBA8:
     return WGPUTextureFormat_RGBA8Unorm;
-  case SGL_PF_RGBA8_SRGB:
-    return WGPUTextureFormat_RGBA8UnormSrgb;
   case SGL_PF_BGRA8:
     return WGPUTextureFormat_BGRA8Unorm;
   case SGL_PF_R8:
@@ -351,7 +349,7 @@ static WgBuffer *g_dummy_sbuf; // Zero-filled
 #define WG_DUMMY_SBUF_BYTES 256
 // A storage texture layout fixes the format, so one is created per format the
 // first time it is needed.
-static WgImage *g_dummy_storage[SGL_PF_RGBA8_SRGB + 1];
+static WgImage *g_dummy_storage[SGL_PF_BGRA8 + 1];
 
 static BackendImage wg_make_image(const ImageDesc *d);
 static BackendBuffer wg_make_buffer(SglBufferType type, const void *data,
@@ -634,7 +632,7 @@ static bool wg_prepare_xr(Process *proc, int width, int height) {
         .usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc,
         .dimension = WGPUTextureDimension_2D,
         .size = {(uint32_t)width, (uint32_t)height, 1},
-        .format = WGPUTextureFormat_RGBA8UnormSrgb,
+        .format = WGPUTextureFormat_RGBA8Unorm,
         .mipLevelCount = 1,
         .sampleCount = 1,
     };

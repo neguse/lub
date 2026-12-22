@@ -24,7 +24,7 @@ static class Patterns
         return null;
     }
 
-    // IsAlone: the single type behind `is`, where C# only looks for a type.
+    // IsAlone: the single type directly behind `is`, where C# only looks for a type.
     public static Fit? ReadQuestion(BodyReader body, Place at, Question question, TypeId on, bool isAlone) => question switch
     {
         CasePattern cases => ReadCases(body, at, cases, on, isAlone),
