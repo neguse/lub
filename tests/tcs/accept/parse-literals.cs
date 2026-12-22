@@ -34,7 +34,7 @@ static class Every
         var k = 16777217f + 0.30000001f;
         float l = 3;
         byte m = 255;
-        var n = 1 .Self() + 1.Self() + 0xF.Self();
+        var n = 1.Self() + 1.Self() + 0xF.Self();
     }
 
     static int Self(this int x) => x;

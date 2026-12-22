@@ -64,6 +64,7 @@ static class PatternParser
     static CasePattern ReadCases(Tokens tokens)
     {
         List<TypeSyntax> cases = [TypeParser.ReadNamedType(tokens)];
+        if (tokens.Is(TokenKind.OpenBracket)) TypeParser.RefuseArray(tokens);
         if (tokens.Is(TokenKind.Underscore)) tokens.Fail("a type alone asks the same; leave out the _");
         if (tokens.Is(TokenKind.Name))
         {

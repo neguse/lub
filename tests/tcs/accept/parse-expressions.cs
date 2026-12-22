@@ -58,7 +58,7 @@ static class Every
         var a = cell with { X = 1 };
         var b = cell with { X = 1, Y = a.X, };
         var c = box.At with { X = 3 } with { Y = 4 };
-        var d = b switch { _ => 1 } + 1;
+        var d = b.X switch { _ => 1 } + 1;
         var e = -c.X switch { 1 => 2, _ => 3, } * 2;
         return (cell with { X = 2 }).X + d + e;
     }
@@ -88,7 +88,7 @@ static class Every
         var b = new Look("b", 3, IsBold: true);
         var c = new Box { Width = 3, Cells = [new Cell(1, 2), b == a ? new Cell(1, 1) : new Cell(2, 2)] };
         var d = new Box { Width = c.Width, Inner = new Box { }, };
-        var e = new List<List<int>> { };
+        List<List<int>> e = [];
         List<Cell> f = [];
         List<int> g = [1];
         List<int> h = [1, 2, .. g, .. d.Width > 1 ? g : more, 3,];

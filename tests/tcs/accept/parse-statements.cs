@@ -22,7 +22,7 @@ static class Every
 {
     const int Most = int.MaxValue;
     static int total = 0;
-    static readonly Grid<int> Board = Grid<int>.Make(3, 3, 0);
+    static readonly Cell Corner = new Cell(3, 4);
 
     static void Locals(List<int> list)
     {
@@ -41,7 +41,7 @@ static class Every
         c.Add(a);
     }
 
-    static void Places(Counter counter, List<Cell> cells, Dictionary<string, int> map)
+    static void Places(Grid<int> board, Counter counter, List<Cell> cells, Dictionary<string, int> map)
     {
         total = 1;
         counter.Count = 2;
@@ -49,7 +49,7 @@ static class Every
         counter.Self().Items[0] = 4;
         cells[cells.Count - 1] = new Cell(1, 2);
         map["one"] = 1;
-        Board[1, 2] = 3;
+        board[1, 2] = 3;
         Every.total = 4;
         total += 1;
         total -= 2;
@@ -64,7 +64,7 @@ static class Every
         total >>>= 3;
         total++;
         counter.Items[0]--;
-        Board[0, 0]++;
+        board[0, 0]++;
         counter.Add(1);
         Every.Locals([1]);
         cells.Select(cell => cell.X).Add(3);
@@ -101,10 +101,10 @@ static class Every
         {
             case 1: return "one";
             case -2 or 3:
-            {
-                total = 1;
-                break;
-            }
+                {
+                    total = 1;
+                    break;
+                }
             case Most:
                 total = 2;
                 total = 3;
@@ -124,8 +124,8 @@ static class Every
         {
             case null: throw new Exception("no text");
             case { } some: return some;
-            default: return "";
         }
+        return "";
     }
 
     static int Loops(List<List<int>> rows)
@@ -146,11 +146,11 @@ static class Every
         for (long j = 1; j < 100; j = j * 2) total++;
         for (var step = 0; step < 3; Step(step)) step++;
         foreach (var row in rows) total += row.Count;
-        foreach (var (key, value) in new Dictionary<int, int> { }.Pairs()) total += key * value;
+        foreach (var (key, value) in Pairs()) total += key * value;
         foreach (var (_, value) in Pairs()) total += value;
-        rows: foreach (var row in rows)
+    rows: foreach (var row in rows)
         {
-            columns: foreach (var cell in row)
+        columns: foreach (var cell in row)
             {
                 if (cell == 0) continue rows;
                 if (cell == 1) continue columns;
@@ -158,15 +158,15 @@ static class Every
                 break columns;
             }
         }
-        outer: while (true)
+    outer: while (true)
             for (var j = 0; j < 3; j++)
                 break outer;
-        again: for (var j = 0; j < 3; j++) continue again;
+    again: for (var j = 0; j < 3; j++) continue again;
         return total;
     }
 
     static List<(int Key, int Value)> Pairs() => [];
-    static void Step(int step) => Places(new Counter { }, [], []);
+    static void Step(int step) => Places(Grid<int>.Make(3, 3, 0), new Counter { }, [], []);
 
     static void Leave(bool isEarly)
     {

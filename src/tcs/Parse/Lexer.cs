@@ -239,8 +239,14 @@ class Lexer
     {
         var start = at;
         at++;
+        var known = mistakes.Count;
         var code = AtLineEnd() || Byte(at) == '\'' ? 0 : Byte(at) == '\\' ? Escape() : WholeCharacter();
-        if (at > start + 1 && Byte(at) == '\'') at++;
+        if (mistakes.Count > known)
+        {
+            while (!AtLineEnd() && Byte(at) != '\'') at++;
+            if (!AtLineEnd()) at++;
+        }
+        else if (at > start + 1 && Byte(at) == '\'') at++;
         else
         {
             while (!AtLineEnd() && Byte(at) != '\'') at++;
@@ -381,7 +387,11 @@ class Lexer
                 bytes.Add(Source[at]);
                 at++;
             }
-            if (AtLineEnd()) Refuse(start, at, "this string has no end; write \"\"\"");
+            if (AtLineEnd())
+            {
+                Refuse(firstLine, at, "behind the first \"\"\" of a string of several lines stands nothing; without them, write \"\"\" at the end of this line");
+                RawLines(start, quotes, bytes);
+            }
             else if (Quotes() != 3 || quotes != 3) Refuse(start, at, "a raw string stands between three \" and three \"");
         }
         AddString(start, bytes);
@@ -421,7 +431,7 @@ class Lexer
                 return;
             }
         }
-        Refuse(start, start + quotes, "this string has no end; write \"\"\" on a line of its own");
+        Refuse(start, at, "this string has no end; write \"\"\" on a line of its own");
     }
 
     // The line that begins at `line`, with the end of the line as it stands in the file, but not beyond `end`. The `width` bytes at `spaces` are
@@ -482,6 +492,7 @@ class Lexer
     void Interpolation()
     {
         var start = at;
+        var known = mistakes.Count;
         at += 2;
         Add(TokenKind.InterpolationStart, start);
         InterpolationText();
@@ -489,7 +500,7 @@ class Lexer
         var end = at;
         if (Byte(at) == '"') at++;
         Add(TokenKind.InterpolationEnd, end);
-        if (holes == 0 && (end == at || Slice(start, at).Contains("\n"))) Refuse(start, start + 2, "$\"...\" ends on the line where it begins");
+        if (holes == 0 && mistakes.Count == known && (end == at || Slice(start, at).Contains("\n"))) Refuse(start, at, "$\"...\" ends on the line where it begins");
     }
 
     void InterpolationText()
@@ -525,8 +536,8 @@ class Lexer
         Add(TokenKind.HoleStart, start);
         if (holes == DeepestNesting)
         {
-            Refuse(start, at, "this is nested too deeply");
             while (!AtLineEnd()) at++;
+            Refuse(start, at, "this is nested too deeply");
             return false;
         }
         holes++;
@@ -548,10 +559,10 @@ class Lexer
 
     void Format()
     {
-        at++;
         var start = at;
+        at++;
         while (!AtLineEnd() && Byte(at) != '}' && Byte(at) != '"') at++;
-        AddText(TokenKind.HoleFormat, start, Slice(start, at));
+        AddText(TokenKind.HoleFormat, start, Slice(start + 1, at));
     }
 
     // ---- Signs
