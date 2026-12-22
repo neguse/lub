@@ -152,7 +152,7 @@ public static class Web
         return files;
     }
 
-    private static string Script(Site site, string name) => "(() => {\n" + File.ReadAllText(site.Path_("tests", "lub-test", "Web", name)) + "\n})();";
+    public static string Script(Site site, string name) => "(() => {\n" + File.ReadAllText(site.Path_("tests", "lub-test", "Web", name)) + "\n})();";
 
     private static async Task One(Run run, string name, string[] common, Launch[] launches)
     {
