@@ -83,10 +83,10 @@ class TestScreens : IGame
                 // Grab the moved window at its visible center and drag it to the right
                 var center = lider.ViewportPoint(Space.At(lider.WindowAngle(window), lider.WindowY(window), Space.R));
                 Test.Check(center.X > 0 && center.X < 1280 && center.Y > 0 && center.Y < 720, $"the window is off the viewport: {center.X} {center.Y}");
-                windowX = Position(window).X;
+                windowX = LiderTest.PositionOf(window).X;
                 lider.MouseDown(center.X, center.Y, MouseButton.Right);
                 lider.MouseMove(center.X + 60, center.Y);
-                Test.Check(Position(window).X > windowX + 0.01f, "the window was not grabbed where it is drawn");
+                Test.Check(LiderTest.PositionOf(window).X > windowX + 0.01f, "the window was not grabbed where it is drawn");
                 lider.MouseUp(center.X + 60, center.Y, MouseButton.Right);
                 break;
             case 3:
@@ -108,8 +108,6 @@ class TestScreens : IGame
                 break;
         }
     }
-
-    static Vec3 Position(Window window) => window.Position ?? throw new Exception("the window is not placed");
 
     // Display px of the center of screen's name tag
     Vec2 TagPx(Screen screen)

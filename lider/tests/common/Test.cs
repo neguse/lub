@@ -36,6 +36,8 @@ static class Test
     // The first line that has part in it (-1 if none has)
     public static int LineWith(List<string> lines, string part) => lines.IndexOrNull(line => line.Contains(part)) ?? -1;
 
+    // The text of the file at path ("" if there is none)
+    public static string FileText(string path) => Io.LoadText(path).Text ?? "";
     public static bool Exists(string path) => Io.Stat(path).Kind != IoKind.Missing;
 
     // The character that key types on a US keyboard (0 if none)

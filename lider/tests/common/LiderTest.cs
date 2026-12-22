@@ -72,6 +72,11 @@ class LiderTest
 
     // ---- Places. Angles and heights are those of the cylinder around the viewer, px those of the display
 
+    // Where the whole window and its content are in the viewport (a window of a plane screen)
+    public static PixelRect WholeOf(Window window) => window.ViewportRect ?? throw new Exception("the window is not in the viewport");
+    public static PixelRect ContentOf(Window window) => window.ContentRect ?? throw new Exception("the window shows no content");
+    // Where a window is on its screen, as it is now
+    public static Vec3 PositionOf(Window window) => window.Position ?? throw new Exception("the window is not placed");
     public float WindowAngle(Window window) => lider.WindowAngle(Work(), window);
     public float WindowY(Window window) => lider.WindowY(Work(), window);
     public float BoardAngle() => lider.BoardAngle();
