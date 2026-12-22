@@ -20,8 +20,8 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `GlobalNamespace` | 2 | 入らない | `global::` はない。型の名前は 1 語 [4.1](language.md#41-名前空間と型) |
 | `FixedBuffer` | 2 | 入らない | `List` [19](language.md#19-標準ライブラリ) |
 | `Pragma` | 2 | 入らない | `#` で始まる行はない [3](language.md#3-字句) |
-| `StaticClasses` | 2 | 入る | [6.2](language.md#62-static-class) |
-| `PartialTypes` | 2 | 一部 | ライブラリのファイルだけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
+| `StaticClasses` | 2 | 一部 | 型引数は付かない [6.7](language.md#67-型引数) |
+| `PartialTypes` | 2 | 一部 | ライブラリのファイルだけで、`partial` の型も 1 か所にだけ書く [18](language.md#18-ライブラリのファイルだけに書けるもの) |
 | `PropertyAccessorMods` | 2 | 入らない | フィールドかメソッド [6.1](language.md#61-class) |
 | `ExternAlias` | 2 | 入らない | ライブラリの別名はない |
 | `Iterators` | 2 | 入らない | `List` に足すか、どこまで進んだかをフィールドに持つ [20](language.md#20-c-から無くしたものとその代わり) |
@@ -44,10 +44,10 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `OptionalParameter` | 4 | 一部 | [7.2](language.md#72-メソッド) |
 | `TypeVariance` | 4 | 入らない | `List<Bat>` は `List<IActor>` にならない [10](language.md#10-変換) |
 | `Async` | 5 | 入らない | どこまで進んだかをフィールドに持つ [20](language.md#20-c-から無くしたものとその代わり) |
-| `ExceptionFilter` | 6 | 入らない | 失敗は `T?` か `union` で返す [8](language.md#8-文) |
+| `ExceptionFilter` | 6 | 入らない | 失敗は `T?` か `union` で返す [20](language.md#20-c-から無くしたものとその代わり) |
 | `AutoPropertyInitializer` | 6 | 入らない | フィールド [7.1](language.md#71-フィールド) |
 | `NullPropagatingOperator` | 6 | 入らない | `if (x is { } v)` [5.3](language.md#53-t) |
-| `ExpressionBodiedMethod` | 6 | 入る | [7.2](language.md#72-メソッド) |
+| `ExpressionBodiedMethod` | 6 | 一部 | 戻り値のないメソッドの `=>` の右は、呼び出しと `throw` だけ [7.2](language.md#72-メソッド) |
 | `ExpressionBodiedProperty` | 6 | 入らない | メソッド [7.2](language.md#72-メソッド) |
 | `ExpressionBodiedIndexer` | 6 | 入らない | メソッド [7.2](language.md#72-メソッド) |
 | `Nameof` | 6 | 入らない | 名前を文字列で書く |
@@ -55,6 +55,7 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `UsingStatic` | 6 | 入らない | 型の名前を書く [4.2](language.md#42-メソッドの中の名前) |
 | `InterpolatedStrings` | 6 | 一部 | 形式は `F` `D` `X` だけ [14](language.md#14-等しさキー順序表示) |
 | `ReadonlyAutoImplementedProperties` | 6 | 入らない | `record struct` の部品 [6.3](language.md#63-record-struct) |
+| `AwaitInCatchAndFinally` | 6 | 入らない | どこまで進んだかをフィールドに持つ [20](language.md#20-c-から無くしたものとその代わり) |
 
 ### C# 7
 
@@ -121,14 +122,16 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `ReadOnlyMembers` | 8.0 | 入らない | `record struct` のメソッドは、いつも何も変えない [6.3](language.md#63-record-struct) |
 | `NestedStackalloc` | 8.0 | 入らない | `List` [19](language.md#19-標準ライブラリ) |
 | `NullPointerConstantPattern` | 8.0 | 入らない | ポインターはない |
+| `OverrideWithConstraints` | 8.0 | 入らない | 継承はない [6.1](language.md#61-class) |
+| `DefaultInterfaceImplementation` | 8.0 | 入らない | 中身は、クラスか拡張メソッドに書く [6.6](language.md#66-interface) |
 
 ### C# 9
 
 | 機能 | 版 | 印 | TinyC# |
 | --- | --- | --- | --- |
 | `TypePattern` | 9.0 | 一部 | `union` のケース [13](language.md#13-パターンと-switch) |
-| `OrPattern` | 9.0 | 入る | [13](language.md#13-パターンと-switch) |
-| `NotPattern` | 9.0 | 一部 | `is not` のすぐ後ろの 1 つだけ [2.6](language.md#26-パターン) |
+| `OrPattern` | 9.0 | 一部 | `a or b`。`is` の後ろでは `union` のケースだけを並べ、`is not` の後ろでは並べない [2.6](language.md#26-パターン) |
+| `NotPattern` | 9.0 | 一部 | `is not` のすぐ後ろの、`union` のケースか `{ } x` の 1 つだけ。`is not null` は `!= null` と書く [2.6](language.md#26-パターン) |
 | `AndPattern` | 9.0 | 入らない | `if` か `? :` [13](language.md#13-パターンと-switch) |
 | `RelationalPattern` | 9.0 | 入らない | `if` か `? :` [13](language.md#13-パターンと-switch) |
 | `ParenthesizedPattern` | 9.0 | 入らない | `( )` で囲まない [2.6](language.md#26-パターン) |
@@ -150,6 +153,7 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `ExtensionGetEnumerator` | 9.0 | 入らない | `foreach` で回すのは `List` だけ [8](language.md#8-文) |
 | `ExtensionGetAsyncEnumerator` | 9.0 | 入らない | `foreach` で回すのは `List` だけ [8](language.md#8-文) |
 | `VarianceSafetyForStaticInterfaceMembers` | 9.0 | 入らない | `interface` に `static` のメンバーはない [6.6](language.md#66-interface) |
+| `TopLevelStatements` | 9.0 | 入らない | `static void Main()` [17](language.md#17-プログラムの入口) |
 
 ### C# 10
 
@@ -172,13 +176,14 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `ImprovedInterpolatedStrings` | 10.0 | 入らない | `$"…"` は、いつも `string` になる [14](language.md#14-等しさキー順序表示) |
 | `ParameterlessStructConstructors` | 10.0 | 入らない | コンストラクタはない [6.3](language.md#63-record-struct) |
 | `StructFieldInitializers` | 10.0 | 入らない | `record struct` の部品の既定値 [6.3](language.md#63-record-struct) |
+| `AsyncMethodBuilderOverride` | 10.0 | 入らない | どこまで進んだかをフィールドに持つ [20](language.md#20-c-から無くしたものとその代わり) |
 
 ### C# 11
 
 | 機能 | 版 | 印 | TinyC# |
 | --- | --- | --- | --- |
 | `RawStringLiterals` | 11.0 | 一部 | `"` は 3 つずつ。`$` は付かない [3](language.md#3-字句) |
-| `UnsignedRightShift` | 11.0 | 入る | [9.1](language.md#91-演算子の表) |
+| `UnsignedRightShift` | 11.0 | 一部 | 整数だけ [9.1](language.md#91-演算子の表)。`operator >>>` は書けない [7.4](language.md#74-演算子) |
 | `RequiredMembers` | 11.0 | 一部 | `public required` のフィールド [7.1](language.md#71-フィールド) |
 | `StaticAbstractMembersInInterfaces` | 11.0 | 入らない | ラムダ式で受け取る [6.7](language.md#67-型引数) |
 | `GenericAttributes` | 11.0 | 入らない | 属性はない [18](language.md#18-ライブラリのファイルだけに書けるもの) |
@@ -257,16 +262,16 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 
 | SyntaxKind | 印 | TinyC# |
 | --- | --- | --- |
-| `TildeToken` | 入る | `~` [3](language.md#3-字句) |
+| `TildeToken` | 一部 | 計算だけ [9.1](language.md#91-演算子の表)。デストラクタの `~` はない |
 | `ExclamationToken` | 一部 | `!x` だけ。`x!` はない [9.1](language.md#91-演算子の表) |
 | `PercentToken` | 入る | `%` [3](language.md#3-字句) |
-| `CaretToken` | 入る | `^` [3](language.md#3-字句) |
+| `CaretToken` | 一部 | 計算だけ [9.1](language.md#91-演算子の表)。`xs[^1]` はない |
 | `AmpersandToken` | 一部 | 計算だけ [9.1](language.md#91-演算子の表) |
 | `AsteriskToken` | 一部 | 計算だけ [9.1](language.md#91-演算子の表) |
 | `OpenParenToken` | 入る | `(` [3](language.md#3-字句) |
 | `CloseParenToken` | 入る | `)` [3](language.md#3-字句) |
 | `MinusToken` | 入る | `-` [3](language.md#3-字句) |
-| `PlusToken` | 入る | `+` [3](language.md#3-字句) |
+| `PlusToken` | 一部 | 2 つの間だけ [9.1](language.md#91-演算子の表)。前の `+x` はない |
 | `EqualsToken` | 入る | `=` [3](language.md#3-字句) |
 | `OpenBraceToken` | 入る | `{` [3](language.md#3-字句) |
 | `CloseBraceToken` | 入る | `}` [3](language.md#3-字句) |
@@ -275,25 +280,25 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `BarToken` | 入る | `\|` [3](language.md#3-字句) |
 | `ColonToken` | 入る | `:` [3](language.md#3-字句) |
 | `SemicolonToken` | 入る | `;` [3](language.md#3-字句) |
-| `LessThanToken` | 入る | `<` [3](language.md#3-字句) |
+| `LessThanToken` | 一部 | 比べる式と型引数だけ [9.1](language.md#91-演算子の表)。パターンの `< 3` はない |
 | `CommaToken` | 入る | `,` [3](language.md#3-字句) |
-| `GreaterThanToken` | 入る | `>` [3](language.md#3-字句) |
+| `GreaterThanToken` | 一部 | 比べる式と型引数だけ [9.1](language.md#91-演算子の表)。パターンの `> 3` はない |
 | `DotToken` | 入る | `.` [3](language.md#3-字句) |
 | `QuestionToken` | 一部 | `T?` と `? :` だけ。`?.` はない [5.3](language.md#53-t) |
 | `SlashToken` | 入る | `/` [3](language.md#3-字句) |
 | `DotDotToken` | 一部 | `[ ]` の中だけ [9](language.md#9-式) |
 | `BarBarToken` | 入る | `\|\|` [3](language.md#3-字句) |
 | `AmpersandAmpersandToken` | 入る | `&&` [3](language.md#3-字句) |
-| `MinusMinusToken` | 入る | `--` [3](language.md#3-字句) |
-| `PlusPlusToken` | 入る | `++` [3](language.md#3-字句) |
+| `MinusMinusToken` | 一部 | 文の `x--;` だけ [8](language.md#8-文)。前に付けることと、値として使うことはない |
+| `PlusPlusToken` | 一部 | 文の `x++;` だけ [8](language.md#8-文)。前に付けることと、値として使うことはない |
 | `QuestionQuestionToken` | 一部 | `x ?? y` [5.3](language.md#53-t) |
 | `ExclamationEqualsToken` | 入る | `!=` [3](language.md#3-字句) |
 | `EqualsEqualsToken` | 入る | `==` [3](language.md#3-字句) |
 | `EqualsGreaterThanToken` | 入る | `=>` [3](language.md#3-字句) |
-| `LessThanEqualsToken` | 入る | `<=` [3](language.md#3-字句) |
+| `LessThanEqualsToken` | 一部 | 比べる式だけ [9.1](language.md#91-演算子の表)。パターンの `<= 3` はない |
 | `LessThanLessThanToken` | 入る | `<<` [3](language.md#3-字句) |
 | `LessThanLessThanEqualsToken` | 入る | `<<=` [3](language.md#3-字句) |
-| `GreaterThanEqualsToken` | 入る | `>=` [3](language.md#3-字句) |
+| `GreaterThanEqualsToken` | 一部 | 比べる式だけ [9.1](language.md#91-演算子の表)。パターンの `>= 3` はない |
 | `GreaterThanGreaterThanToken` | 入る | `>>` [3](language.md#3-字句) |
 | `GreaterThanGreaterThanEqualsToken` | 入る | `>>=` [3](language.md#3-字句) |
 | `SlashEqualsToken` | 入る | `/=` [3](language.md#3-字句) |
@@ -341,10 +346,10 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `BreakKeyword` | 入る | `break` [3](language.md#3-字句) |
 | `ContinueKeyword` | 入る | `continue` [3](language.md#3-字句) |
 | `ReturnKeyword` | 入る | `return` [3](language.md#3-字句) |
-| `ThrowKeyword` | 入る | `throw` [3](language.md#3-字句) |
-| `ConstKeyword` | 入る | `const` [3](language.md#3-字句) |
-| `IsKeyword` | 入る | `is` [3](language.md#3-字句) |
-| `NamespaceKeyword` | 入る | `namespace` [3](language.md#3-字句) |
+| `ThrowKeyword` | 一部 | `throw new Exception(…)` だけ [8](language.md#8-文) |
+| `ConstKeyword` | 一部 | フィールドだけ [7.1](language.md#71-フィールド)。メソッドの中の `const` はない |
+| `IsKeyword` | 一部 | `union` のケースと、`{ } x` を問うときだけ [13](language.md#13-パターンと-switch)。`x is 3`、`x is null`、クラスを問う `is` はない |
+| `NamespaceKeyword` | 一部 | ファイルの先頭の `namespace Cave;` だけ [4.1](language.md#41-名前空間と型)。`{ }` は付かない |
 | `ClassKeyword` | 入る | `class` [3](language.md#3-字句) |
 | `InterfaceKeyword` | 入る | `interface` [3](language.md#3-字句) |
 | `EnumKeyword` | 入る | `enum` [3](language.md#3-字句) |
@@ -370,9 +375,9 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `TypeOfKeyword` | 入らない | 型を値として持たない。`union` [6.4](language.md#64-union) |
 | `SizeOfKeyword` | 入らない | メモリの大きさは見えない |
 | `DoKeyword` | 入らない | `while` [8](language.md#8-文) |
-| `TryKeyword` | 入らない | 失敗は `T?` か `union` で返す [8](language.md#8-文) |
-| `CatchKeyword` | 入らない | 失敗は `T?` か `union` で返す [8](language.md#8-文) |
-| `FinallyKeyword` | 入らない | 失敗は `T?` か `union` で返す [8](language.md#8-文) |
+| `TryKeyword` | 入らない | 失敗は `T?` か `union` で返す [20](language.md#20-c-から無くしたものとその代わり) |
+| `CatchKeyword` | 入らない | 失敗は `T?` か `union` で返す [20](language.md#20-c-から無くしたものとその代わり) |
+| `FinallyKeyword` | 入らない | 失敗は `T?` か `union` で返す [20](language.md#20-c-から無くしたものとその代わり) |
 | `LockKeyword` | 入らない | 同時に動くものがない |
 | `GotoKeyword` | 入らない | 名前の付いた `break` [8](language.md#8-文) |
 | `PrivateKeyword` | 入らない | 何も付けないメンバーは、その型の中だけで見える [4.1](language.md#41-名前空間と型) |
@@ -516,7 +521,7 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 
 | SyntaxKind | 印 | TinyC# |
 | --- | --- | --- |
-| `EndOfLineTrivia` | 入る | LF か CR LF [3](language.md#3-字句) |
+| `EndOfLineTrivia` | 一部 | LF か CR LF だけ [3](language.md#3-字句) |
 | `WhitespaceTrivia` | 一部 | スペースとタブ [3](language.md#3-字句) |
 | `SingleLineCommentTrivia` | 入る | `//`。`///` も注釈 [3](language.md#3-字句) |
 | `MultiLineCommentTrivia` | 入る | `/* */` [3](language.md#3-字句) |
@@ -619,12 +624,12 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 
 | SyntaxKind | 印 | TinyC# |
 | --- | --- | --- |
-| `ParenthesizedExpression` | 入る | `(x)` [2.5](language.md#25-式) |
-| `ConditionalExpression` | 入る | `a ? b : c` [2.5](language.md#25-式) |
+| `ParenthesizedExpression` | 一部 | `(x)` [2.5](language.md#25-式)。代入と `++` の左は `( )` で囲まない |
+| `ConditionalExpression` | 一部 | `a ? b : c`。片方が `null` のときは、`var` では受けられない [11](language.md#11-型の推論) |
 | `InvocationExpression` | 一部 | `F(x)` `a.F(x)`。変数にしまった関数はない [7.2](language.md#72-メソッド) |
 | `ElementAccessExpression` | 一部 | `List`、`Dictionary`、`Grid` の `a[i]` [18](language.md#18-ライブラリのファイルだけに書けるもの) |
 | `ArgumentList` | 入る | `(a, b)` [9](language.md#9-式) |
-| `BracketedArgumentList` | 入る | `[i]` `[x, y]` [2.5](language.md#25-式) |
+| `BracketedArgumentList` | 一部 | `[i]` `[x, y]` [2.5](language.md#25-式)。値だけで、引数の名前は付けない |
 | `Argument` | 一部 | 値だけ。`ref` `out` `in` はない [9](language.md#9-式) |
 | `NameColon` | 一部 | 名前を付けた引数 `by: 3` [9](language.md#9-式) |
 | `CastExpression` | 一部 | 数どうしの `(int)x` [10](language.md#10-変換) |
@@ -634,30 +639,30 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `ObjectInitializerExpression` | 一部 | `{ Hp = 3 }`。クラスだけ [9](language.md#9-式) |
 | `CollectionExpression` | 一部 | `[a, .. b]` [9](language.md#9-式) |
 | `ExpressionElement` | 入る | `[ ]` の中の値 [9](language.md#9-式) |
-| `SpreadElement` | 入る | `..` に続けた `List` [9](language.md#9-式) |
+| `SpreadElement` | 一部 | `..` に続けた `List` だけ [9](language.md#9-式)。`HashSet` と `Queue` は `.Items()`、`Dictionary` は `.Pairs()` を付ける |
 | `InterpolatedStringExpression` | 一部 | `$"…"` [14](language.md#14-等しさキー順序表示) |
 | `InterpolatedStringText` | 入る | `{ }` の外の文字 [2.5](language.md#25-式) |
 | `Interpolation` | 一部 | `{x}` [14](language.md#14-等しさキー順序表示) |
 | `InterpolationFormatClause` | 一部 | `:F2` `:D3` `:X2` [14](language.md#14-等しさキー順序表示) |
 | `TupleExpression` | 一部 | `(a, b)`。部品に名前は付けない [5.5](language.md#55-タプル) |
-| `DeclarationExpression` | 一部 | `var (a, b) = …;` だけ [5.5](language.md#55-タプル) |
+| `DeclarationExpression` | 一部 | `var (a, b) = …;` と `foreach (var (a, b) in …)` だけ [5.5](language.md#55-タプル) |
 | `SingleVariableDesignation` | 一部 | パターンの `x` と、`var (a, b)` の中の名前 [2.6](language.md#26-パターン) |
 | `ParenthesizedVariableDesignation` | 一部 | `var (a, b)` の `(a, b)`。中に `( )` は書けない [5.5](language.md#55-タプル) |
 | `DiscardDesignation` | 一部 | `var (a, _)` の `_` [5.5](language.md#55-タプル) |
 | `ThrowExpression` | 一部 | `??`、`? :`、`=>` の右の `throw new Exception(…)` [9](language.md#9-式) |
 | `WithExpression` | 一部 | `record struct` だけ [9](language.md#9-式) |
-| `WithInitializerExpression` | 入る | `{ X = 3 }` [9](language.md#9-式) |
+| `WithInitializerExpression` | 一部 | `{ X = 3 }`。空の `{ }` は書けない [9](language.md#9-式) |
 | `SwitchExpression` | 一部 | [13](language.md#13-パターンと-switch) |
 | `SwitchExpressionArm` | 一部 | `パターン => 値`。`when` はない [13](language.md#13-パターンと-switch) |
-| `IsPatternExpression` | 一部 | `x is Hit h` [13](language.md#13-パターンと-switch) |
+| `IsPatternExpression` | 一部 | `x is Hit h`、`x is not Hit`、`x is { } v` [13](language.md#13-パターンと-switch) |
 | `IsExpression` | 一部 | `x is Hit`。`union` だけ [13](language.md#13-パターンと-switch) |
-| `SimpleMemberAccessExpression` | 入る | `a.B` [2.5](language.md#25-式) |
+| `SimpleMemberAccessExpression` | 一部 | `a.B` [2.5](language.md#25-式)。名前空間は前に付けない [4.1](language.md#41-名前空間と型) |
 | `ThisExpression` | 一部 | オブジェクトか値の中だけ [4.2](language.md#42-メソッドの中の名前) |
-| `AddExpression` | 一部 | 数だけ。文字列は `$"…"` [9.1](language.md#91-演算子の表) |
-| `SubtractExpression` | 入る | [9.1](language.md#91-演算子の表) |
-| `MultiplyExpression` | 入る | [9.1](language.md#91-演算子の表) |
-| `DivideExpression` | 入る | [9.1](language.md#91-演算子の表) |
-| `ModuloExpression` | 入る | [9.1](language.md#91-演算子の表) |
+| `AddExpression` | 一部 | 数と、`operator +` を書いた `record struct` [9.1](language.md#91-演算子の表)。文字列は `$"…"`、`T?` は取り出してから |
+| `SubtractExpression` | 一部 | 数と、`operator -` を書いた `record struct` [9.1](language.md#91-演算子の表)。`enum` どうしの差はなく、`T?` は取り出してから |
+| `MultiplyExpression` | 一部 | 数と、`operator *` を書いた `record struct` [9.1](language.md#91-演算子の表)。`T?` は取り出してから |
+| `DivideExpression` | 一部 | 数と、`operator /` を書いた `record struct` [9.1](language.md#91-演算子の表)。`T?` は取り出してから |
+| `ModuloExpression` | 一部 | 数と、`operator %` を書いた `record struct` [9.1](language.md#91-演算子の表)。`T?` は取り出してから |
 | `LeftShiftExpression` | 一部 | 右は `int` か `byte` [9.1](language.md#91-演算子の表) |
 | `RightShiftExpression` | 一部 | 右は `int` か `byte` [9.1](language.md#91-演算子の表) |
 | `UnsignedRightShiftExpression` | 一部 | 右は `int` か `byte` [9.1](language.md#91-演算子の表) |
@@ -685,7 +690,7 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `LeftShiftAssignmentExpression` | 一部 | 文だけ [8](language.md#8-文) |
 | `RightShiftAssignmentExpression` | 一部 | 文だけ [8](language.md#8-文) |
 | `UnsignedRightShiftAssignmentExpression` | 一部 | 文だけ [8](language.md#8-文) |
-| `UnaryMinusExpression` | 入る | [9.1](language.md#91-演算子の表) |
+| `UnaryMinusExpression` | 一部 | 数と、前の `-` を書いた `record struct` [9.1](language.md#91-演算子の表)。`T?` は取り出してから |
 | `BitwiseNotExpression` | 一部 | 整数だけ [9.1](language.md#91-演算子の表) |
 | `LogicalNotExpression` | 一部 | `bool` だけ [9.1](language.md#91-演算子の表) |
 | `PostIncrementExpression` | 一部 | 文だけ [8](language.md#8-文) |
@@ -768,7 +773,7 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `LocalDeclarationStatement` | 一部 | 値がいる。`const` と `using` は付かない [8](language.md#8-文) |
 | `VariableDeclaration` | 一部 | 1 つずつ書く [8](language.md#8-文) |
 | `VariableDeclarator` | 一部 | 1 つずつ書く [8](language.md#8-文) |
-| `EqualsValueClause` | 一部 | 変数、フィールド、引数の既定値の `= 値` [2.4](language.md#24-文) |
+| `EqualsValueClause` | 一部 | 変数、フィールド、引数の既定値の `= 値` [2.4](language.md#24-文)。`enum` の番号はライブラリのファイルだけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
 | `ExpressionStatement` | 一部 | 代入、`x++;`、呼び出し [8](language.md#8-文) |
 | `IfStatement` | 入る | [8](language.md#8-文) |
 | `ElseClause` | 入る | [8](language.md#8-文) |
@@ -801,11 +806,11 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `UncheckedStatement` | 入らない | 整数はいつも折り返す [15](language.md#15-動き) |
 | `UnsafeStatement` | 入らない | ポインターはない |
 | `LockStatement` | 入らない | 同時に動くものがない |
-| `TryStatement` | 入らない | 失敗は `T?` か `union` で返す [8](language.md#8-文) |
-| `CatchClause` | 入らない | 失敗は `T?` か `union` で返す [8](language.md#8-文) |
-| `CatchDeclaration` | 入らない | 失敗は `T?` か `union` で返す [8](language.md#8-文) |
-| `CatchFilterClause` | 入らない | 失敗は `T?` か `union` で返す [8](language.md#8-文) |
-| `FinallyClause` | 入らない | 失敗は `T?` か `union` で返す [8](language.md#8-文) |
+| `TryStatement` | 入らない | 失敗は `T?` か `union` で返す [20](language.md#20-c-から無くしたものとその代わり) |
+| `CatchClause` | 入らない | 失敗は `T?` か `union` で返す [20](language.md#20-c-から無くしたものとその代わり) |
+| `CatchDeclaration` | 入らない | 失敗は `T?` か `union` で返す [20](language.md#20-c-から無くしたものとその代わり) |
+| `CatchFilterClause` | 入らない | 失敗は `T?` か `union` で返す [20](language.md#20-c-から無くしたものとその代わり) |
+| `FinallyClause` | 入らない | 失敗は `T?` か `union` で返す [20](language.md#20-c-から無くしたものとその代わり) |
 
 ### 宣言
 
@@ -829,7 +834,7 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `Parameter` | 一部 | `ref` `out` `in` `params` はない [7.2](language.md#72-メソッド) |
 | `TypeParameterList` | 一部 | `out` `in` はない [6.7](language.md#67-型引数) |
 | `TypeParameter` | 一部 | `out` `in` はない [6.7](language.md#67-型引数) |
-| `ArrowExpressionClause` | 一部 | メソッドだけ [7.2](language.md#72-メソッド) |
+| `ArrowExpressionClause` | 一部 | メソッドと演算子だけ [7.2](language.md#72-メソッド) |
 | `AttributeList` | 一部 | ライブラリのファイルの `[Initial]` だけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
 | `Attribute` | 一部 | ライブラリのファイルの `[Initial]` だけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
 | `TypeParameterConstraintClause` | 一部 | ライブラリのファイルだけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
@@ -866,7 +871,7 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `ExplicitInterfaceSpecifier` | 入らない | `public` のメソッドで実装する [6.1](language.md#61-class) |
 | `ConstructorConstraint` | 入らない | 作るラムダ式を渡す [6.7](language.md#67-型引数) |
 | `TypeConstraint` | 入らない | ラムダ式か `interface` で受け取る [6.7](language.md#67-型引数) |
-| `DefaultConstraint` | 入らない | 継承はない [6.7](language.md#67-型引数) |
+| `DefaultConstraint` | 入らない | 継承はない [6.1](language.md#61-class) |
 | `AllowsConstraintClause` | 入らない | 型引数の条件はない [6.7](language.md#67-型引数) |
 | `RefStructConstraint` | 入らない | 型引数の条件はない [6.7](language.md#67-型引数) |
 | `IncompleteMember` | 入らない | C# も読めない、途中までのメンバー |
@@ -884,15 +889,15 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `Subpattern` | 一部 | `(a, b)` の中。名前は付けない [13](language.md#13-パターンと-switch) |
 | `DiscardPattern` | 一部 | `switch` の中の `_` [13](language.md#13-パターンと-switch) |
 | `VarPattern` | 一部 | `switch` の中の `var n` [13](language.md#13-パターンと-switch) |
-| `OrPattern` | 入る | `a or b` [13](language.md#13-パターンと-switch) |
-| `NotPattern` | 一部 | `is not` のすぐ後ろの 1 つだけ [2.6](language.md#26-パターン) |
+| `OrPattern` | 一部 | `a or b`。`is` の後ろでは `union` のケースだけを並べ、`is not` の後ろでは並べない [2.6](language.md#26-パターン) |
+| `NotPattern` | 一部 | `is not` のすぐ後ろの、`union` のケースか `{ } x` の 1 つだけ。`is not null` は `!= null` と書く [2.6](language.md#26-パターン) |
 | `AndPattern` | 入らない | `if` か `? :` [13](language.md#13-パターンと-switch) |
 | `RelationalPattern` | 入らない | `if` か `? :` [13](language.md#13-パターンと-switch) |
 | `ParenthesizedPattern` | 入らない | `( )` で囲まない [2.6](language.md#26-パターン) |
 | `ListPattern` | 入らない | `xs.Count` と `xs[i]` を `if` で調べる [13](language.md#13-パターンと-switch) |
 | `SlicePattern` | 入らない | `Skip` と `Take` [19](language.md#19-標準ライブラリ) |
 | `WhenClause` | 入らない | `if` か `? :` [13](language.md#13-パターンと-switch) |
-| `InterpolationAlignmentClause` | 入らない | 文字数でそろえるメソッド [20](language.md#20-c-から無くしたものとその代わり) |
+| `InterpolationAlignmentClause` | 入らない | 足りない分の空白を `Lists.Repeat` で足す [20](language.md#20-c-から無くしたものとその代わり) |
 
 ## ConversionKind
 
@@ -934,7 +939,7 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 
 | ConversionKind | 印 | TinyC# |
 | --- | --- | --- |
-| `ExplicitNumeric` | 一部 | 数どうしの `(int)x` [10](language.md#10-変換) |
+| `ExplicitNumeric` | 一部 | 数どうしの `(int)x`。`byte` の `b += 1;` が結果を戻すときも同じ [10](language.md#10-変換) |
 | `ExplicitNullable` | 一部 | 省いた `K?` の引数に、C# が `enum` の既定値を入れるときだけ [7.2](language.md#72-メソッド)。取り出すのは `x is { } v` か `??` [5.3](language.md#53-t) |
 | `ExplicitTupleLiteral` | 入らない | 部品を 1 つずつ変える [10](language.md#10-変換) |
 | `ExplicitTuple` | 入らない | 部品を 1 つずつ変える [10](language.md#10-変換) |
@@ -969,24 +974,24 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `Local` | 入る | [8](language.md#8-文) |
 | `Parameter` | 一部 | [7.2](language.md#72-メソッド) |
 | `ThisReference` | 一部 | [4.2](language.md#42-メソッドの中の名前) |
-| `FieldAccess` | 一部 | フィールド、`record struct` の部品、`enum` の名前 [7.1](language.md#71-フィールド) |
-| `PropertyAccess` | 一部 | ライブラリの `x.Count` だけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
+| `FieldAccess` | 一部 | フィールド、タプルの部品、`enum` の名前 [7.1](language.md#71-フィールド)。`record struct` の部品は `PropertyAccess` になる |
+| `PropertyAccess` | 一部 | `record struct` の部品と、ライブラリの `x.Count` [18](language.md#18-ライブラリのファイルだけに書けるもの) |
 | `IndexerAccess` | 一部 | ライブラリの `x[i]` だけ [18](language.md#18-ライブラリのファイルだけに書けるもの) |
 | `Call` | 一部 | [7.2](language.md#72-メソッド) |
 | `UnaryOperator` | 一部 | `-` `!` `~` [9.1](language.md#91-演算子の表) |
 | `BinaryOperator` | 一部 | [9.1](language.md#91-演算子の表) |
 | `NullCoalescingOperator` | 一部 | [5.3](language.md#53-t) |
-| `ConditionalOperator` | 入る | [11](language.md#11-型の推論) |
+| `ConditionalOperator` | 一部 | `a ? b : c`。片方が `null` のときは、`var` では受けられない [11](language.md#11-型の推論) |
 | `Conversion` | 一部 | [10](language.md#10-変換) |
 | `IncrementOperator` | 一部 | 文の `x++;` `x--;` だけ [8](language.md#8-文) |
-| `AssignmentOperator` | 一部 | 文だけ [8](language.md#8-文) |
+| `AssignmentOperator` | 一部 | 文の `x = y;` と、`new` と `with` の中 [8](language.md#8-文) |
 | `CompoundAssignmentOperator` | 一部 | 文だけ [8](language.md#8-文) |
-| `DeconstructionAssignmentOperator` | 一部 | `var (a, b) = …;` だけ [5.5](language.md#55-タプル) |
+| `DeconstructionAssignmentOperator` | 一部 | `var (a, b) = …;` と `foreach (var (a, b) in …)` だけ [5.5](language.md#55-タプル) |
 | `TupleLiteral` | 一部 | [5.5](language.md#55-タプル) |
 | `ConvertedTupleLiteral` | 一部 | [5.5](language.md#55-タプル) |
 | `ObjectCreationExpression` | 一部 | `new Bat { … }` と `new Cell(1, 2)` [9](language.md#9-式) |
 | `ObjectInitializerExpression` | 一部 | [9](language.md#9-式) |
-| `ObjectInitializerMember` | 一部 | フィールドだけ [9](language.md#9-式) |
+| `ObjectInitializerMember` | 一部 | `new` の `{ }` のフィールドと、`with` の `{ }` の部品 [9](language.md#9-式) |
 | `WithExpression` | 一部 | `record struct` だけ [9](language.md#9-式) |
 | `UnconvertedCollectionExpression` | 一部 | 型の決まっていない `[ ]` [9](language.md#9-式) |
 | `CollectionExpression` | 一部 | `[a, .. b]` [9](language.md#9-式) |
@@ -1059,8 +1064,8 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `DoStatement` | 入らない | `while` [8](language.md#8-文) |
 | `GotoStatement` | 入らない | 名前の付いた `break` [8](language.md#8-文) |
 | `LockStatement` | 入らない | 同時に動くものがない |
-| `TryStatement` | 入らない | 失敗は `T?` か `union` で返す [8](language.md#8-文) |
-| `CatchBlock` | 入らない | 失敗は `T?` か `union` で返す [8](language.md#8-文) |
+| `TryStatement` | 入らない | 失敗は `T?` か `union` で返す [20](language.md#20-c-から無くしたものとその代わり) |
+| `CatchBlock` | 入らない | 失敗は `T?` か `union` で返す [20](language.md#20-c-から無くしたものとその代わり) |
 | `FixedStatement` | 入らない | ポインターはない |
 | `FixedLocalCollectionInitializer` | 入らない | ポインターはない |
 | `ConstructorMethodBody` | 入らない | コンストラクタはない [6.1](language.md#61-class) |
@@ -1130,7 +1135,7 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 
 | BoundKind | 印 | TinyC# |
 | --- | --- | --- |
-| `ValuePlaceholder` | 一部 | 要素を 1 つずつ変えるときの、変える前の値 [10](language.md#10-変換) |
+| `ValuePlaceholder` | 一部 | 型を変える前の値。`x += y`、`x ?? y`、`[ ]` の要素で使う [10](language.md#10-変換) |
 | `DeconstructValuePlaceholder` | 一部 | ばらす前のタプル [5.5](language.md#55-タプル) |
 | `ObjectOrCollectionValuePlaceholder` | 一部 | 作っている途中のオブジェクト [9](language.md#9-式) |
 | `CollectionBuilderElementsPlaceholder` | 一部 | `[ ]` の中の値の並び [9](language.md#9-式) |
@@ -1146,7 +1151,7 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `TupleOperandPlaceholder` | 対象外 | ほかの項目の中にしまわれ、木には出てこない |
 | `DisposableValuePlaceholder` | 対象外 | ほかの項目の中にしまわれ、木には出てこない |
 | `InterpolatedStringArgumentPlaceholder` | 対象外 | ほかの項目の中にしまわれ、木には出てこない |
-| `CapturedReceiverPlaceholder` | 対象外 | ほかの項目の中にしまわれ、木には出てこない |
+| `CapturedReceiverPlaceholder` | 対象外 | 変数への参照がどこまで使えるかを調べる間だけ |
 
 ### 意味を決める途中だけの項目
 
@@ -1227,10 +1232,10 @@ C# のコンパイラ Roslyn が自分の中に持つ 4 つの一覧の項目全
 | `StateMachineScope` | 対象外 | 意味を決めた後、code にするために書き直したもの |
 | `SwitchDispatch` | 対象外 | 意味を決めた後、code にするために書き直したもの |
 | `LabelStatement` | 対象外 | 意味を決めた後、code にするために書き直したもの |
-| `StatementList` | 対象外 | 意味を決めた後、code にするために書き直したもの |
+| `StatementList` | 入らない | `for` の進める所に 2 つ並べること。1 つだけを書く [2.4](language.md#24-文) |
 | `ConditionalGoto` | 対象外 | 意味を決めた後、code にするために書き直したもの |
 | `SequencePointExpression` | 対象外 | 意味を決めた後、code にするために書き直したもの |
-| `Sequence` | 対象外 | 意味を決めた後、code にするために書き直したもの |
+| `Sequence` | 対象外 | 意味を決めた後、code にするために書き直したもの。その前には、コンストラクタの `: this(…)` に書いた `out var x` にだけ出る |
 | `SpillSequence` | 対象外 | 意味を決めた後、code にするために書き直したもの |
 | `LoweredConditionalAccess` | 対象外 | 意味を決めた後、code にするために書き直したもの |
 | `ComplexConditionalReceiver` | 対象外 | 意味を決めた後、code にするために書き直したもの |

@@ -3,5 +3,7 @@ third_party/** -whitespace
 lider/src/data/UDEVGothic-LICENSE*.txt -whitespace
 # The test types after the trailing whitespace.
 lider/tests/ime/Target.cs -whitespace
+# It shows which characters end a line.
+tests/tcs/standard/06-lexical.cs -text -whitespace
 # cmd sometimes misreads goto and labels with LF-only line endings, so batch files are checked out with CRLF.
 *.cmd text eol=crlf
