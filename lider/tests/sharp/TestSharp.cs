@@ -56,10 +56,10 @@ class TestSharp : IGame
         var fine = drawing.Fine;
         var part = drawing.Part;
         Ed.Step();
-        _ = drawing.Low.Prepare(doc, drawing.Coarse, log);
-        _ = part.Prepare(doc, fine, log);
+        Ed.Prepare(drawing.Low, drawing.Coarse, log);
+        Ed.Prepare(part, fine, log);
         if (drawing.Whole is { } whole)
-            _ = whole.Prepare(doc, fine, log);
+            Ed.Prepare(whole, fine, log);
         if (step == 0)
         {
             // Draw until the glyph atlas is complete, and redraw on the frame where the atlas arrives
@@ -84,7 +84,7 @@ class TestSharp : IGame
             Test.Check(Math.Abs(high.InkEnd - low.InkEnd * Density) <= 6, $"text ends at {high.InkEnd} and {low.InkEnd}");
             doc.Type("1");
             Ed.Step();
-            _ = part.Prepare(doc, fine, log);
+            Ed.Prepare(part, fine, log);
             Test.Check(part.RedrawnLines == 1, $"typing one character redrew {part.RedrawnLines} lines (-1 is all)");
             CompareWithWhole(drawing, "test_sharp_full");
             step = 2;
@@ -92,11 +92,11 @@ class TestSharp : IGame
         else if (step == 2)
         {
             reads.CheckLayers("typing");
-            var top = Ed.FirstLine(doc.Id);
-            Ed.Scroll(doc.Id, -1.3f);
+            var top = Ed.FirstLine(doc.View);
+            Ed.Scroll(doc.View, -1.3f);
             Ed.Step();
-            _ = part.Prepare(doc, fine, log);
-            Test.Check(Ed.FirstLine(doc.Id) > top, "scrolling did not move the view");
+            Ed.Prepare(part, fine, log);
+            Test.Check(Ed.FirstLine(doc.View) > top, "scrolling did not move the view");
             Test.Check(part.RedrawnLines >= 0, "scrolling redrew everything");
             CompareWithWhole(drawing, "test_sharp_scrolled");
             step = 3;
@@ -126,16 +126,16 @@ class TestSharp : IGame
             Coarse = coarse,
             Fine = fine,
             Doc = doc,
-            Low = PanelView.Make("test_sharp_low", doc.Id),
-            Part = PanelView.Make("test_sharp_partial", doc.Id),
+            Low = PanelView.Make("test_sharp_low", doc),
+            Part = PanelView.Make("test_sharp_partial", doc),
         };
     }
 
     // Draws another board from scratch and asks for the pixels of it and of the one that redraws a part
     void CompareWithWhole(Drawing drawing, string key)
     {
-        var whole = PanelView.Make(key, drawing.Doc.Id);
-        _ = whole.Prepare(drawing.Doc, drawing.Fine, log);
+        var whole = PanelView.Make(key, drawing.Doc);
+        Ed.Prepare(whole, drawing.Fine, log);
         drawing.Whole = whole;
         reads.AskLayers(drawing.Part, whole);
     }

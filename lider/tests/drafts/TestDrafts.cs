@@ -36,7 +36,7 @@ class TestDrafts : IGame
         w.Drafts = drafts;
         drafts.Restore(w);
 
-        var doc = w.Docs[path];
+        var doc = w.Open(path);
         Test.Check(w.WindowOf(doc) != null, "no window for the restored file");
         Test.Check(doc.Text(2) == "    public static int One() { return 2; }", $"restored: {doc.Text(2)}");
         Test.Check(doc.Dirty(), "the restored file is not dirty");

@@ -1,6 +1,5 @@
-// One open file. The text, cursor and editing are held by the editor core's view (EditorHost, Id), and this exposes what lider looks at.
-// lider holds the version the game is running (LiveLines) and the version that has been saved but not yet applied by a reload chunk.
-// Saves, whether by the editor's Ctrl+S or by Save, are picked up by Sync from changes in the editor's save count.
+// One open file: its text in the editor (View), beside the version the game is running (LiveLines) and the version that has been saved but not yet applied by a reload chunk.
+// Saves, whether by the editor's Ctrl+S or by Save, are picked up by Sync from changes in the save count of the text.
 using Lub;
 using LiderEditor;
 
@@ -8,9 +7,10 @@ namespace LiderCore;
 
 class Document
 {
+    // The path as the list of files has it ("" for a file without a name)
     public required string Path;
-    // Id of the editor view
-    public required int Id;
+    // The view that edits it
+    public required DocView View;
     // The version the game is running: the last loaded content, or the content applied by a reload chunk after a save (shown in the back layer as the old version of changed lines)
     public List<string> LiveLines = [];
     // Content that has been saved but not yet applied by a reload chunk
@@ -23,84 +23,40 @@ class Document
     public int Saved = 0;
     public int Landed = 0;
 
-    static Document Make(string path, int id)
+    public static Document Make(string path, DocView view)
     {
-        var document = new Document { Path = path, Id = id };
+        var document = new Document { Path = path, View = view };
         document.LiveLines = document.Lines();
-        document.saves = EditorHost.SaveCount(id);
-        document.changeId = EditorHost.ChangeId(id);
+        document.saves = view.Doc.Saves;
+        document.changeId = view.Doc.ChangeId();
         return document;
     }
 
-    public static bool Booted = false;
-
-    // Starts the editor core (from the second call on, only changes the column width and line height).
-    // Starts loading the kana-kanji conversion dictionary (dict/mozc.dict: the mount lub edit gives) in the background
-    public static void Boot(float cellW, float lineH)
-    {
-        var err = EditorHost.Init(cellW, lineH);
-        if (err != "")
-            Console.WriteLine($"editor: {err}");
-        if (Booted)
-            return;
-        Booted = true;
-        EditorHost.ImeDict("dict/mozc.dict");
-    }
-
-    // The doc for a view (id) the editor opened. The path of an unnamed doc is ""
-    public static Document Adopt(string path, int id)
-    {
-        return Document.Make(path, id);
-    }
-
-    public static Document? Open(string path)
-    {
-        if (!Booted)
-            Boot(8, 16);
-        var id = EditorHost.Open(path);
-        if (id == 0)
-            return null;
-        return Document.Make(path, id);
-    }
-
-    public bool Dirty() => EditorHost.Dirty(Id);
+    public bool Dirty() => View.Doc.IsDirty();
     // Cursor line and byte column (both from 0)
-    public int Line() => EditorHost.CursorLine(Id) - 1;
-    public int Col() => EditorHost.CursorCol(Id) - 1;
+    public int Line() => View.Doc.Selected().Line1 - 1;
+    public int Col() => View.Doc.Selected().Col1 - 1;
 
-    public int LineCount()
-    {
-        return EditorHost.LineCount(Id);
-    }
+    public int LineCount() => View.Doc.Lines.Count;
 
-    // Line number line (from 0, without the newline)
-    public string Text(int line)
-    {
-        return EditorHost.Line(Id, line + 1);
-    }
+    // Line number line (from 0, without the newline; "" if there is none)
+    public string Text(int line) => line >= 0 && line < LineCount() ? View.Doc.Lines[line] : "";
 
-    public List<string> Lines()
-    {
-        List<string> lines = [];
-        var n = LineCount();
-        for (var i = 0; i < n; i++)
-            lines.Add(Text(i));
-        return lines;
-    }
+    // The lines as they are now
+    public List<string> Lines() => [.. View.Doc.Lines];
 
     // Picks up changes to the editor's text and saves (after passing keys, and every frame)
     public void Sync()
     {
-        var id = EditorHost.ChangeId(Id);
-        if (id != changeId)
+        var change = View.Doc.ChangeId();
+        if (change != changeId)
         {
-            changeId = id;
+            changeId = change;
             Revision++;
         }
-        var n = EditorHost.SaveCount(Id);
-        if (n != saves)
+        if (saves != View.Doc.Saves)
         {
-            saves = n;
+            saves = View.Doc.Saves;
             saved = Lines();
             Saved++;
             Revision++;
@@ -109,7 +65,7 @@ class Document
 
     public void Save()
     {
-        EditorHost.Save(Id);
+        View.Doc.Save();
         Sync();
     }
 
@@ -141,7 +97,7 @@ class Document
 
     void MatchLive()
     {
-        var change = EditorHost.ChangeId(Id);
+        var change = View.Doc.ChangeId();
         if (change == liveChange && Landed == liveLanded)
             return;
         live = LineDiff.Match(LiveLines, Lines());
@@ -189,7 +145,7 @@ class Document
         return live;
     }
 
-    // In the inline form, the number of lines inserted above line number line (from 1) (passed to EditorHost.SetGaps)
+    // In the inline form, the number of lines inserted above line number line (from 1) (passed to DocView.SetGaps)
     public List<int> InlineGaps()
     {
         MatchLive();
@@ -225,13 +181,13 @@ class Document
     // Types at the cursor (may contain newlines)
     public void Type(string s)
     {
-        EditorHost.Insert(Id, s);
+        View.Doc.TextInput(s);
         Sync();
     }
 
     public void MoveTo(int line, int col)
     {
-        EditorHost.SetCursor(Id, line + 1, col + 1);
+        View.Doc.SetCaret(line + 1, col + 1);
     }
 
     // Moves to the first occurrence of text (false if there is none)

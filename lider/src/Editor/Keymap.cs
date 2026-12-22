@@ -2,6 +2,7 @@
 // Commands are held by name, so the commands of lider, which the editor does not know, stand beside those of the editor.
 // Key names are looked up by the character without modifiers (KeyDownEvent.Plain), so even on JIS, Ctrl+[ works with the key labeled [.
 // The user's changes lie over the defaults. They are read and written as text with one "key command" per line (a line without a command unbinds the key).
+using Lub;
 
 namespace LiderEditor;
 
@@ -216,6 +217,92 @@ class Keymap
             lines.Add(commands == "" ? stroke : $"{stroke} {commands}");
         return lines;
     }
+
+    // Name of the key (the name the keymap looks up; null if none).
+    // plain is the character the key types without modifiers. Symbol positions differ by layout, so the keymap looks up by this character.
+    // It is used only when it is ASCII, so that Ctrl+S and the like work even on non-ASCII layouts
+    public static string? NameOf(Key key, int plain) => plain > 32 && plain < 127 ? Texts.CharOf(plain).ToLowerAscii() : KeyName(key);
+
+    static string? KeyName(Key key) => key switch
+    {
+        Key.A => "a",
+        Key.B => "b",
+        Key.C => "c",
+        Key.D => "d",
+        Key.E => "e",
+        Key.F => "f",
+        Key.G => "g",
+        Key.H => "h",
+        Key.I => "i",
+        Key.J => "j",
+        Key.K => "k",
+        Key.L => "l",
+        Key.M => "m",
+        Key.N => "n",
+        Key.O => "o",
+        Key.P => "p",
+        Key.Q => "q",
+        Key.R => "r",
+        Key.S => "s",
+        Key.T => "t",
+        Key.U => "u",
+        Key.V => "v",
+        Key.W => "w",
+        Key.X => "x",
+        Key.Y => "y",
+        Key.Z => "z",
+        Key.Digit1 => "1",
+        Key.Digit2 => "2",
+        Key.Digit3 => "3",
+        Key.Digit4 => "4",
+        Key.Digit5 => "5",
+        Key.Digit6 => "6",
+        Key.Digit7 => "7",
+        Key.Digit8 => "8",
+        Key.Digit9 => "9",
+        Key.Digit0 => "0",
+        Key.F1 => "f1",
+        Key.F2 => "f2",
+        Key.F3 => "f3",
+        Key.F4 => "f4",
+        Key.F5 => "f5",
+        Key.F6 => "f6",
+        Key.F7 => "f7",
+        Key.F8 => "f8",
+        Key.F9 => "f9",
+        Key.F10 => "f10",
+        Key.F11 => "f11",
+        Key.F12 => "f12",
+        Key.Enter => "return",
+        Key.Escape => "escape",
+        Key.Backspace => "backspace",
+        Key.Tab => "tab",
+        Key.Space => "space",
+        Key.Minus => "-",
+        Key.Equals => "=",
+        Key.LeftBracket => "[",
+        Key.RightBracket => "]",
+        Key.Backslash => "\\",
+        Key.Semicolon => ";",
+        Key.Apostrophe => "'",
+        Key.Grave => "`",
+        Key.Comma => ",",
+        Key.Period => ".",
+        Key.Slash => "/",
+        Key.CapsLock => "capslock",
+        Key.Insert => "insert",
+        Key.Home => "home",
+        Key.PageUp => "pageup",
+        Key.Delete => "delete",
+        Key.End => "end",
+        Key.PageDown => "pagedown",
+        Key.Right => "right",
+        Key.Left => "left",
+        Key.Down => "down",
+        Key.Up => "up",
+        Key.KeypadEnter => "keypad enter",
+        _ => null,
+    };
 
     // Whether the key can be bound to a command.
     // Keys without modifiers or with only Shift are input to the content, so only keys with Ctrl or Alt and F keys can be bound

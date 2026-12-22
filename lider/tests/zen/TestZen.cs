@@ -56,7 +56,7 @@ class TestZen : IGame
         if (frames == 10)
         {
             Test.Check(window.PxW == PanelView.BasePxW + 64 && lider.Panel(window).PxW == window.PxW, $"the panel width: {lider.Panel(window).PxW}");
-            Test.Check(Longest(window.Code().ViewId(), window.PxW) > PanelView.BasePxW, "the long line is cut at the old width");
+            Test.Check(Longest(window.Code().View(), window.PxW) > PanelView.BasePxW, "the long line is cut at the old width");
             // Drag the right edge
             var scale = window.Scale;
             var angle = lider.WindowAngle(window);
@@ -90,10 +90,10 @@ class TestZen : IGame
     }
 
     // Make it visible down to the last line, and measure the right edge of the draw commands
-    static float Longest(int id, int pxW)
+    static float Longest(DocView view, int pxW)
     {
-        Ed.ScrollToLine(id, 90);
-        var n = Ed.Draw(id, pxW, PanelView.BasePxH);
+        Ed.ScrollToTop(view, 90);
+        var n = Ed.Draw(view, pxW, PanelView.BasePxH);
         var right = 0f;
         for (var i = 0; i < n; i++)
             if (Ed.CmdKind(i) == DrawKind.Text)

@@ -6,6 +6,7 @@
 //   - The rule that stacks the hint windows from an edge (Stack) stacks them from the bottom without changing their size
 using Lub;
 using LiderCore;
+using LiderEditor;
 
 class TestHints : IGame
 {
@@ -74,7 +75,7 @@ class TestHints : IGame
     void Expect(HintContext c, string want)
     {
         var got = "";
-        foreach (var h in HintRules.For(c))
+        foreach (var h in HintRules.For(c, new Keymap { }))
             got = $"{got}{(got == "" ? "" : "|")}{Name(h.Icon)}{(h.Key == "" ? "" : $" {h.Key}")}:{h.Label}";
         Test.Check(got == want, $"got {got}, want {want}");
     }

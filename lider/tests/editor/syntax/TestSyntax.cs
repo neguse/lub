@@ -13,10 +13,10 @@ class TestSyntax : IGame
         App.Config(new ConfigOptions { Width = 320, Height = 180 });
     }
 
-    static Dictionary<string, int> Colors(int id)
+    static Dictionary<string, int> Colors(DocView view)
     {
         Dictionary<string, int> colors = [];
-        var n = Ed.Draw(id);
+        var n = Ed.Draw(view);
         for (var i = 0; i < n; i++)
             if (Ed.CmdKind(i) == DrawKind.Text && Ed.CmdLine(i) > 0)
                 colors[Ed.CmdText(i).Trim()] = Ed.CmdColor(i);
@@ -29,9 +29,8 @@ class TestSyntax : IGame
         if (ran)
             return;
         ran = true;
-        Ed.Boot();
-        var id = Ed.Open(Ed.Write("Target.cs", Text));
-        var colors = Colors(id);
+        var view = Ed.Open(Ed.Write("Target.cs", Text));
+        var colors = Colors(view);
         List<string> names = ["Target", "// note", "public", "string", "\"text\\\"q\"", "0x1F", "Value", "+"];
         foreach (var name in names)
             Test.Check(colors.ContainsKey(name), $"no text command for '{name}'");
@@ -46,11 +45,11 @@ class TestSyntax : IGame
         Test.Check(colors.ContainsKey("int") && colors["int"] == colors["string"], $"after the block comment: {(colors.ContainsKey("int") ? "" : "no int")}");
         Test.Check(colors.ContainsKey("'\\''") && colors["'\\''"] == colors["\"text\\\"q\""], "the escaped char literal is not a string");
         // Highlighting splits a line's commands per word, and leading whitespace belongs to the word
-        Test.Check(Ed.Command(id, "    public", 5) >= 0, "the indent is not merged into 'public'");
+        Test.Check(Ed.Command(view, "    public", 5) >= 0, "the indent is not merged into 'public'");
         // Opening a comment turns the following lines to the comment color
-        Ed.SetCursor(id, 3, 1);
-        Ed.Insert(id, "/*");
-        colors = Colors(id);
+        Ed.SetCursor(view, 3, 1);
+        Ed.Insert(view, "/*");
+        colors = Colors(view);
         Test.Check(colors.ContainsKey("/*{") && colors.ContainsKey("public static int Value() { return 0x1F + 2.5f; }"), "opening a comment did not color the following lines");
         var plain = Ed.Open(Ed.Write("notes.txt", "public static int x = 1;\n"));
         Test.Check(Ed.Command(plain, "public static int x = 1;", 1) >= 0, "a .txt file was colored");

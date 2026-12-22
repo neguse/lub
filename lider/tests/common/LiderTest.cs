@@ -16,6 +16,7 @@ class LiderTest
     {
         App.Config(new ConfigOptions { Width = width, Height = height });
         lider.Init();
+        Ed.Use(Work().Editor);
         if (overlay)
             Arrange(Lider.Overlay);
     }
@@ -186,14 +187,14 @@ class LiderTest
     public Osk Keyboard() => lider.Keyboard;
     // The command that waits for a new key
     public string? KeyFor() => lider.Search.KeyFor();
-    public Mods HeldMods() => EditorCore.Mods;
-    public string StrokeOf(string command) => EditorCore.Keymap.StrokeOf(command);
-    public string ShownStrokeOf(string command) => EditorCore.Keymap.ShownOf(command);
-    public string CommandsOf(string stroke) => EditorCore.Keymap.CommandsOf(stroke);
+    public Mods HeldMods() => Work().Editor.Mods;
+    public string StrokeOf(string command) => Work().Editor.Keymap.StrokeOf(command);
+    public string ShownStrokeOf(string command) => Work().Editor.Keymap.ShownOf(command);
+    public string CommandsOf(string stroke) => Work().Editor.Keymap.CommandsOf(stroke);
     // The lines of the key file
-    public string KeyFile() => EditorCore.Keymap.Lines().Select(line => $"{line}\n").Join("");
-    public void LoadKeyFile(string text) => EditorCore.Keymap.Load(text);
-    public void ResetKeys() => EditorCore.Keymap.Reset();
+    public string KeyFile() => Work().Editor.Keymap.Lines().Select(line => $"{line}\n").Join("");
+    public void LoadKeyFile(string text) => Work().Editor.Keymap.Load(text);
+    public void ResetKeys() => Work().Editor.Keymap.Reset();
 
     // ---- The inspector and the marks of instances
 

@@ -1,5 +1,6 @@
 // What a window shows (its content).
 using Lub;
+using LiderEditor;
 
 namespace LiderCore;
 
@@ -27,7 +28,7 @@ class Code
 
     public Document Doc() => Tabs[Tab];
     // Editor view of the shown tab
-    public int ViewId() => Doc().Id;
+    public DocView View() => Doc().View;
 }
 
 // The game's value tree and the load list (a picture drawn by InspectView)

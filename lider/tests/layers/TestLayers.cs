@@ -32,14 +32,14 @@ class TestLayers : IGame
         var text = MonoText.Make("test_layers_mono", "data/UDEVGothic-Regular.ttf", 15);
         var doc = Ed.OpenFile(Options.TestFile, text);
         var log = new TraceLog { };
-        var panel = PanelView.Make("test_layers", doc.Id);
-        _ = panel.Prepare(doc, text, log);
+        var panel = PanelView.Make("test_layers", doc);
+        Ed.Prepare(panel, text, log);
         Test.Check(!panel.Moving(5), "a line moved on the first draw");
 
         doc.MoveTo(4, doc.Text(4).ByteCount());
         doc.Type("x");
         Ed.Step();
-        _ = panel.Prepare(doc, text, log);
+        Ed.Prepare(panel, text, log);
         Test.Check(panel.Moving(5) && panel.MovingToFront(5), "the typed line 5 did not start to float");
         Test.Check(!panel.Moving(4), "an untouched line moved");
         Test.Check(panel.Step(PanelView.MoveSeconds * 0.5f) == 0 && panel.Moving(5), "the floating line stopped halfway");
@@ -47,11 +47,11 @@ class TestLayers : IGame
 
         doc.Save();
         _ = doc.Reloaded();
-        _ = panel.Prepare(doc, text, log);
+        Ed.Prepare(panel, text, log);
         Test.Check(panel.Moving(5) && !panel.MovingToFront(5), "the reloaded line 5 did not start to sink");
         var sank = panel.Step(PanelView.MoveSeconds + 0.01f);
         Test.Check(sank == 1 && !panel.Moving(5), $"sinking ended with {sank} lines, want 1");
-        Test.Check(panel.SankAt > Ed.LineY(doc.Id, 5) && panel.SankAt < Ed.LineY(doc.Id, 6),
+        Test.Check(panel.SankAt > Ed.LineY(doc.View, 5) && panel.SankAt < Ed.LineY(doc.View, 6),
             $"the sunk lines are at y {panel.SankAt}, not on line 5");
         Test.Pass();
     }

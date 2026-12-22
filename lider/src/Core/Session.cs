@@ -12,10 +12,6 @@ static class Session
     // Seconds allowed between writing and reading
     public const float Seconds = 10;
 
-    // View ids and top lines (from 1) of restored tabs. Applied by ScrollTops once the line height is known
-    static readonly List<int> topIds = [];
-    static readonly List<int> topLines = [];
-
     static string PathIn(Workspace w)
     {
         return $"{w.Root}/.lub/lider-session.txt";
@@ -30,7 +26,7 @@ static class Session
         {
             lines.Add($"window {window.Code().Tab} {window.WidthPx} {window.HeightPx} {window.Scale} {(window.Sized ? 1 : 0)}");
             foreach (var doc in window.Code().Tabs)
-                lines.Add($"tab {doc.Line()} {doc.Col()} {EditorHost.FirstLine(doc.Id)} {w.Relative(doc.Path)}");
+                lines.Add($"tab {doc.Line()} {doc.Col()} {doc.View.FirstVisibleLine()} {w.Relative(doc.Path)}");
         }
         _ = Io.SaveText(PathIn(w), lines.Join("\n"));
     }
@@ -67,11 +63,9 @@ static class Session
                 for (var k = 5; k < f.Count; k++)
                     rel = $"{rel} {f[k]}";
                 // Files outside Root are written with their path as is
-                if (w.Open(rel.StartsWith("/") ? rel : w.PathOf(rel)) is not { } doc)
-                    continue;
+                var doc = w.Open(rel.StartsWith("/") ? rel : w.PathOf(rel));
                 doc.MoveTo(f[1].ToIntOrNull() ?? 0, f[2].ToIntOrNull() ?? 0);
-                topIds.Add(doc.Id);
-                topLines.Add(f[3].ToIntOrNull() ?? 0);
+                doc.View.ScrollToTop(f[3].ToIntOrNull() ?? 1);
                 docs.Add(doc);
             }
             if (f[0] != "window")
@@ -98,14 +92,5 @@ static class Session
         if (w.CodeScreen.Windows.Count > 0)
             w.FocusWindow = w.CodeScreen.Windows[focused];
         return true;
-    }
-
-    // Scrolls restored tabs to their top lines (once, after the editor's line height is known)
-    public static void ScrollTops()
-    {
-        for (var i = 0; i < topIds.Count; i++)
-            EditorHost.ScrollToLine(topIds[i], topLines[i]);
-        topIds.Clear();
-        topLines.Clear();
     }
 }

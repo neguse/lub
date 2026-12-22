@@ -30,7 +30,7 @@ class TestSyntax : IGame
         var w = lider.Work();
         w.FocusOn(path);
         var doc = lider.FocusFile();
-        var n = Ed.Draw(doc.Id, PanelView.BasePxW, PanelView.BasePxH);
+        var n = Ed.Draw(doc.View, PanelView.BasePxW, PanelView.BasePxH);
         Dictionary<string, int> colors = [];
         for (var i = 0; i < n; i++)
             if (Ed.CmdKind(i) == DrawKind.Text && Ed.CmdLine(i) > 0)

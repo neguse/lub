@@ -4,7 +4,6 @@
 using Lub;
 using Lubx;
 using LiderCore;
-using LiderEditor;
 
 class ScreenTags
 {
@@ -19,7 +18,7 @@ class ScreenTags
     const float OutlineW = 0.004f;
     const float OutlinePad = 0.02f;
 
-    public bool Lit(Stage stage) => Held != null || (EditorCore.Mods.Alt && !stage.Work.OnGame() && !stage.Hidden);
+    public bool Lit(Stage stage) => Held != null || (stage.Work.Editor.Mods.Alt && !stage.Work.OnGame() && !stage.Hidden);
 
     // ---- Where they are. A rectangle is given on the surface of the screen: center x and y, width, height
 

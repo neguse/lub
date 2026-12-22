@@ -60,9 +60,9 @@ class TestDiffSide : IGame
         {
             Test.Check(doc.Differs() && panel.OldShown, "the board is not shown after typing");
             // The cursor is on the added line (which has no counterpart), so the '{' above it is aligned
-            var lh = Ed.LineHeight(window.Code().ViewId());
-            Test.Check(Math.Abs(panel.OldTop(doc) + 6 * lh - Ed.LineY(window.Code().ViewId(), 7)) < 0.5f,
-                $"the live line 7 is at {panel.OldTop(doc) + 6 * lh}, want {Ed.LineY(window.Code().ViewId(), 7)}");
+            var lh = Ed.LineHeight(window.Code().View());
+            Test.Check(Math.Abs(panel.OldTop() + 6 * lh - Ed.LineY(window.Code().View(), 7)) < 0.5f,
+                $"the live line 7 is at {panel.OldTop() + 6 * lh}, want {Ed.LineY(window.Code().View(), 7)}");
             oldSpan = (PanelView.OldW * window.Scale + PanelView.OldGap) / Space.R;
             Test.Check(Math.Abs(boardBefore - lider.BoardAngle()) < oldSpan * 0.01f, $"the inspector moved by {boardBefore - lider.BoardAngle()}");
             lider.Run("code:diff-side");

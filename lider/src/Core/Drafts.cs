@@ -27,8 +27,6 @@ class Drafts
 
     public void Restore(Workspace w)
     {
-        if (!Document.Booted)
-            Document.Boot(8, 16);
         foreach (var e in Io.ListDirectory(Dir) ?? [])
         {
             var path = w.PathOf(PathOf(e.Name));
@@ -39,8 +37,8 @@ class Drafts
                 continue;
             }
             w.FocusOn(path);
-            var doc = w.Docs[path];
-            if (EditorHost.Restore(doc.Id, draft))
+            var doc = w.Open(path);
+            if (doc.View.Doc.Restore(Io.LoadText(draft).Text ?? ""))
             {
                 doc.Sync();
                 written[path] = doc.Revision;
@@ -56,8 +54,9 @@ class Drafts
         if (since < WriteSeconds)
             return;
         since = 0;
-        foreach (var (path, doc) in w.Docs.Pairs())
+        foreach (var doc in w.Docs)
         {
+            var path = doc.Path;
             if (doc.Dirty())
             {
                 if (w.Files.Contains(path) && (written.GetOrNull(path) is not { } revision || revision != doc.Revision))

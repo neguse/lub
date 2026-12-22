@@ -92,7 +92,7 @@ class TestWindows : IGame
         Test.Check(lider.FocusWindow() == next, "pressing the title changed the focus to the wrong window");
         PressTitle(first, 0.5f);
         Test.Check(lider.FocusWindow() == first, "pressing the title did not move the focus");
-        Ed.Insert(next.Code().ViewId(), "// x\n");
+        Ed.Insert(next.Code().View(), "// x\n");
         Test.Check(w.Title(next) == "Second.cs *", $"the title does not mark the unsaved text: {w.Title(next)}");
         PressTitle(next, 0.99f);
         Test.Check(w.Windows().Count == 1 && lider.FocusWindow() == first, "the close mark did not close a window without focus");

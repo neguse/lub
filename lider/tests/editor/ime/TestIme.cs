@@ -24,7 +24,6 @@ class TestIme : IGame
         if (ran)
             return;
         ran = true;
-        Ed.Boot();
         var dict = "dict/mozc.dict";
         if (Io.Stat(dict).Kind == IoKind.Missing)
         {
@@ -32,20 +31,19 @@ class TestIme : IGame
             Test.Pass();
             return;
         }
-        Ed.ImeDict(dict);
-        var id = Ed.Open(Ed.Write("Ime.cs", "class A\n{\n    // \n}\n"));
-        Ed.SetCursor(id, 3, 8);
+        var view = Ed.Open(Ed.Write("Ime.cs", "class A\n{\n    // \n}\n"));
+        Ed.SetCursor(view, 3, 8);
         Ed.Mods(true, false);
         Ed.Press(Key.Space);
         Ed.Mods(false, false);
         Test.Check(Ed.ImeEnabled(), "Ctrl+Space did not turn the kana mode on");
-        var removed = Ed.RemovedCount(id);
+        var removed = Ed.RemovedCount(view);
         Ed.Type("kyouhaiitenkidesune");
         Test.Check(Ed.ImeComposing() && Ed.Modal(), "typing romaji did not start a composition");
-        Test.Check(Ed.Line(id, 3) == "    // きょうはいいてんきですね", $"the preedit is not inline: {Ed.Line(id, 3)}");
+        Test.Check(Ed.Line(view, 3) == "    // きょうはいいてんきですね", $"the preedit is not inline: {Ed.Line(view, 3)}");
         Ed.Press(Key.Space);
         Ed.Step();
-        var n = Ed.Draw(id);
+        var n = Ed.Draw(view);
         var candidates = 0;
         for (var i = 0; i < n; i++)
             if (Ed.CmdKind(i) == DrawKind.Text && Ed.CmdLine(i) == -1 && Ed.CmdText(i).StartsWith("1 "))
@@ -53,22 +51,22 @@ class TestIme : IGame
         Test.Check(candidates == 1, $"the candidate list is not drawn in the front layer ({candidates} first candidates)");
         Ed.Press(Key.Enter);
         Test.Check(!Ed.ImeComposing(), "Return did not commit");
-        Test.Check(Ed.Line(id, 3) == "    // 今日はいい天気ですね", $"committed: {Ed.Line(id, 3)}");
-        Test.Check(Ed.RemovedCount(id) == removed, "replacing the preedit was counted as removing");
+        Test.Check(Ed.Line(view, 3) == "    // 今日はいい天気ですね", $"committed: {Ed.Line(view, 3)}");
+        Test.Check(Ed.RemovedCount(view) == removed, "replacing the preedit was counted as removing");
 
         Ed.Type("aiu");
         Ed.Press(Key.Escape);
-        Test.Check(!Ed.ImeComposing() && Ed.Line(id, 3) == "    // 今日はいい天気ですね", $"after Escape: {Ed.Line(id, 3)}");
+        Test.Check(!Ed.ImeComposing() && Ed.Line(view, 3) == "    // 今日はいい天気ですね", $"after Escape: {Ed.Line(view, 3)}");
 
         Ed.Type("aiu");
         Ed.Press(Key.F7);
-        Test.Check(Ed.Line(id, 3) == "    // 今日はいい天気ですねアイウ", $"after F7: {Ed.Line(id, 3)}");
+        Test.Check(Ed.Line(view, 3) == "    // 今日はいい天気ですねアイウ", $"after F7: {Ed.Line(view, 3)}");
         Ed.Press(Key.F9);
-        Test.Check(Ed.Line(id, 3) == "    // 今日はいい天気ですねａｉｕ", $"after F9: {Ed.Line(id, 3)}");
+        Test.Check(Ed.Line(view, 3) == "    // 今日はいい天気ですねａｉｕ", $"after F9: {Ed.Line(view, 3)}");
         Ed.Press(Key.F10);
-        Test.Check(Ed.Line(id, 3) == "    // 今日はいい天気ですねaiu", $"after F10: {Ed.Line(id, 3)}");
+        Test.Check(Ed.Line(view, 3) == "    // 今日はいい天気ですねaiu", $"after F10: {Ed.Line(view, 3)}");
         Ed.Press(Key.F6);
-        Test.Check(Ed.Line(id, 3) == "    // 今日はいい天気ですねあいう", $"after F6: {Ed.Line(id, 3)}");
+        Test.Check(Ed.Line(view, 3) == "    // 今日はいい天気ですねあいう", $"after F6: {Ed.Line(view, 3)}");
         Ed.Press(Key.Enter);
         Test.Check(Io.Stat(Ed.ImeUserPath()).Size > 0, $"the learned data was not written to '{Ed.ImeUserPath()}'");
 
@@ -76,7 +74,7 @@ class TestIme : IGame
         Ed.Press(Key.Space);
         Ed.Mods(false, false);
         Ed.Type("a");
-        Test.Check(!Ed.ImeEnabled() && Ed.Line(id, 3) == "    // 今日はいい天気ですねあいうa", $"after the kana mode off: {Ed.Line(id, 3)}");
+        Test.Check(!Ed.ImeEnabled() && Ed.Line(view, 3) == "    // 今日はいい天気ですねあいうa", $"after the kana mode off: {Ed.Line(view, 3)}");
         Test.Pass();
     }
 }

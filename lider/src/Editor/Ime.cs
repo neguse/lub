@@ -23,22 +23,26 @@ class Ime
 
     // Kana mode
     public bool Enabled = false;
-    string dict = "";
+    // The dictionary, in the mount that lub edit gives
+    const string Dict = "dict/mozc.dict";
+    bool preloaded = false;
     bool opened = false;
 
-    // Receives the dictionary path and starts loading it in the background
-    public void SetDict(string path)
+    // Starts to load the dictionary in the background, when there is something to type into
+    public void Preload()
     {
-        dict = path;
-        Jamo.Preload(path);
+        if (preloaded)
+            return;
+        preloaded = true;
+        Jamo.Preload(Dict);
         LogMode();
     }
 
     bool Open()
     {
-        if (!opened && dict != "")
+        if (!opened)
         {
-            opened = Jamo.Open(dict);
+            opened = Jamo.Open(Dict);
             if (opened)
                 Jamo.LoadUserData(UserPath);
         }
@@ -86,7 +90,7 @@ class Ime
         return committed;
     }
 
-    // With --ime-log, at startup (when the dictionary is received) and on every Ctrl+Space, writes the kana mode to standard output
+    // With --ime-log, when the dictionary begins to load and on every Ctrl+Space, writes the kana mode to standard output
     // as "lider_ime_mode on" or "lider_ime_mode off" (also when it did not change, so the recording tool knows the mode without test typing)
     void LogMode()
     {

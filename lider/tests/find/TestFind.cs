@@ -1,9 +1,9 @@
-// Uses the editor's CommandView (search, go to line) and NagView in lider's window. Keys are fed through Workspace.Key.
+// Uses the editor's bars in lider's window: the one that asks for a text (search, go to line), and the one that asks whether to delete a file. Keys are fed through Workspace.Key.
 //   - Ctrl+F shows the search bar at the bottom of the window, searches for the typed text, and Return selects the match. F3 finds the next one
 //   - Ctrl+G goes to a line
 //   - Escape while the bar is shown closes the bar, not the window
-//   - NagView appears at the top of the window, can be answered with keys, and after answering, typing goes into the text
-//   - Clicking a position (uv) on the board moves the cursor before the character there
+//   - The question is at the top of the window, can be answered with keys, and after answering, typing goes into the text
+//   - Clicking a position on the board moves the cursor before the character there
 using Lub;
 using LiderCore;
 using LiderEditor;
@@ -42,15 +42,15 @@ class TestFind : IGame
         lider.PressInCode(Key.F, KeyMods.Ctrl);
         Ed.Step();
         Test.Check(Ed.Modal(), "Ctrl+F did not open the find bar");
-        var label = Ed.Command(doc.Id, "Find Text: ", w: PanelView.BasePxW, h: PanelView.BasePxH);
+        var label = Ed.Command(doc.View, "Find Text: ", w: PanelView.BasePxW, h: PanelView.BasePxH);
         Test.Check(label >= 0 && Ed.CmdLine(label) == -1 && Ed.CmdY(label) > PanelView.BasePxH / 2,
             "the find bar is not drawn at the bottom of the panel");
         lider.TypeInCode("return");
         lider.PressInCode(Return);
         Test.Check(!Ed.Modal(), "Return did not close the find bar");
-        Test.Check(doc.Line() == 5 && Ed.Selection(doc.Id) == "return", $"found '{Ed.Selection(doc.Id)}' on line {doc.Line()}, want 'return' on 5");
+        Test.Check(doc.Line() == 5 && Ed.Selection(doc.View) == "return", $"found '{Ed.Selection(doc.View)}' on line {doc.Line()}, want 'return' on 5");
         lider.PressInCode(F3);
-        Test.Check(doc.Line() == 10 && Ed.Selection(doc.Id) == "return", $"F3 found '{Ed.Selection(doc.Id)}' on line {doc.Line()}, want 'return' on 10");
+        Test.Check(doc.Line() == 10 && Ed.Selection(doc.View) == "return", $"F3 found '{Ed.Selection(doc.View)}' on line {doc.Line()}, want 'return' on 10");
 
         lider.PressInCode(Key.G, KeyMods.Ctrl);
         lider.TypeInCode("3");
@@ -61,19 +61,19 @@ class TestFind : IGame
         lider.PressInCode(Escape);
         Test.Check(!Ed.Modal() && w.Windows().Count == 1 && lider.FocusFile() == doc, "Escape on the find bar closed the window or left the bar open");
 
-        Ed.Ask(doc.Id, "Check", "Answer this?", ["Yes", "No"]);
+        Ed.AskDelete(doc.View);
         Ed.Step();
-        Test.Check(Ed.Modal(), "the NagView did not take the keys");
-        var message = Ed.Command(doc.Id, "Answer this?", w: PanelView.BasePxW, h: PanelView.BasePxH);
+        Test.Check(Ed.Modal(), "the question did not take the keys");
+        var message = Ed.Command(doc.View, $"{Ed.Path(doc.View)} を消しますか", w: PanelView.BasePxW, h: PanelView.BasePxH);
         Test.Check(message >= 0 && Ed.CmdLine(message) == -1 && Ed.CmdY(message) < PanelView.BasePxH / 2,
-            "the NagView is not drawn at the top of the panel");
+            "the question is not drawn at the top of the panel");
         lider.PressInCode(Right);
         lider.PressInCode(Return);
-        Test.Check(Ed.LastAnswer() == "No", $"answered '{Ed.LastAnswer()}', want 'No'");
-        Test.Check(!Ed.Modal(), "the NagView kept the keys after the answer");
+        Test.Check(Test.Exists(Ed.Path(doc.View)), "the answer to the right of yes deleted the file");
+        Test.Check(!Ed.Modal(), "the question kept the keys after the answer");
         doc.MoveTo(0, 0);
         lider.TypeInCode("x");
-        Test.Check(doc.Text(0).StartsWith("x//"), $"typed after the NagView: {doc.Text(0)}");
+        Test.Check(doc.Text(0).StartsWith("x//"), $"typed after the question: {doc.Text(0)}");
 
         ClickReturn(doc);
 
@@ -88,14 +88,14 @@ class TestFind : IGame
     void ClickReturn(Document doc)
     {
         // Highlighting makes per-word commands, so look at the command for "        return" on line 11, including the leading indentation
-        var i = Ed.Command(doc.Id, "        return", 11, w: PanelView.BasePxW, h: PanelView.BasePxH);
+        var i = Ed.Command(doc.View, "        return", 11, w: PanelView.BasePxW, h: PanelView.BasePxH);
         Test.Check(i >= 0, "no text command for line 11");
         if (Test.Failed)
             return;
         var cell = Ed.CmdW(i) / 14;
         var x = Ed.CmdX(i) + cell * 8.25f;
-        var y = Ed.CmdY(i) + Ed.LineHeight(doc.Id) * 0.5f;
-        PanelView.Click(doc, new Vec2(x / PanelView.BasePxW, y / PanelView.BasePxH));
+        var y = Ed.CmdY(i) + Ed.LineHeight(doc.View) * 0.5f;
+        Ed.Click(doc.View, x, y);
         Test.Check(doc.Line() == 10 && doc.Col() == 8, $"clicked at {doc.Line()}:{doc.Col()}, want 10:8");
     }
 }
