@@ -162,6 +162,17 @@ static inline int64_t tcs_shift_right_unsigned_long(int64_t a, int32_t by) {
   return (int64_t)((uint64_t)a >> (by & 63));
 }
 
+// ---- <= and >= of real numbers. Where gcc 16 has seen both of them fail for
+// two values, it takes the two to be equal, though one of them is not a number.
+// It does not do so with these, which come to the same instructions.
+#if defined(__GNUC__) && !defined(__clang__)
+#define TCS_AT_MOST(a, b) __builtin_islessequal(a, b)
+#define TCS_AT_LEAST(a, b) __builtin_isgreaterequal(a, b)
+#else
+#define TCS_AT_MOST(a, b) ((a) <= (b))
+#define TCS_AT_LEAST(a, b) ((a) >= (b))
+#endif
+
 // ---- From real numbers to whole ones: towards 0, the nearest one that there
 // is, and 0 for what is not a number. Of the values that C converts, only the
 // lowest number itself goes the long way.

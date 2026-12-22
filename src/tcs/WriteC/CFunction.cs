@@ -171,9 +171,9 @@ class CFunction
             case ArithmeticOp x: Set(x.Into, Calculated(x)); break;
             case NegateOp x: Set(x.Into, CText.IsReal(x.Number) ? $"-{R(x.Of)}" : $"tcs_negate_{CText.KindName(x.Number)}({R(x.Of)})"); break;
             case ConvertOp x: Set(x.Into, CText.Converted(x.From, x.To, R(x.Of))); break;
-            case CompareOp x: Set(x.Into, $"{R(x.Left)} {CText.Related(x.Relation)} {R(x.Right)}"); break;
+            case CompareOp x: Set(x.Into, CText.Compared(x.Relation, x.Number, R(x.Left), R(x.Right))); break;
             case EqualOp x:
-                Set(x.Into, TypeOf(x.Left) == Il.Types.String ? $"tcs_same_string({R(x.Left)}, {R(x.Right)})" : $"{R(x.Left)} == {R(x.Right)}");
+                Set(x.Into, TypeOf(x.Left) == Il.Types.String ? $"tcs_same_string({R(x.Left)}, {R(x.Right)})" : CText.Compared(Relation.Equal, NumberKind.Int, R(x.Left), R(x.Right)));
                 break;
             case NotOp x: Set(x.Into, $"!{R(x.Of)}"); break;
             case NewValueOp x: WriteValue(x); break;

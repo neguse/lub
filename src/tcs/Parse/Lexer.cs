@@ -1,0 +1,607 @@
+using Common;
+
+namespace Parse;
+
+// A mistake in a token, by its first byte and the one behind it.
+record struct Mistake(int Start, int End, string Text);
+
+// Docs holds the text of the `///` lines in front of a token, by the number of the token.
+record struct Lexed(List<Token> Tokens, Dictionary<int, string> Docs, List<int> LineStarts, List<Mistake> Mistakes)
+{
+    // How far the line of a byte is indented, for a byte that is the first of its line behind the spaces.
+    public int ColumnAt(int start) => start - LineStarts[Lines.At(LineStarts, start)];
+}
+
+// A sign, and what is wrong with it when only C# has it. Then Kind is the one that comes nearest.
+record struct Sign(TokenKind Kind, int Length, string? Wrong);
+
+// Cuts the text of a file into tokens. A mistake in a token is reported here, and the token stands for what was meant.
+class Lexer
+{
+    const int DeepestNesting = 100;
+
+    public required List<byte> Source;
+    int at = 0;
+    bool startsLine = true;
+    int holes = 0; // how many holes of $"..." the lexer stands in
+    List<Token> tokens = [];
+    Dictionary<int, string> docs = [];
+    List<int> lineStarts = [0];
+    List<Mistake> mistakes = [];
+
+    public static Lexed Read(string text)
+    {
+        var lexer = new Lexer { Source = text.Utf8() };
+        lexer.FindLines();
+        // The mark that some editors put in front of UTF-8.
+        if (lexer.Byte(0) == 0xEF && lexer.Byte(1) == 0xBB && lexer.Byte(2) == 0xBF) lexer.at = 3;
+        while (lexer.at < lexer.Source.Count) lexer.Next();
+        lexer.Add(TokenKind.End, lexer.at);
+        return new Lexed(lexer.tokens, lexer.docs, lexer.lineStarts, lexer.mistakes);
+    }
+
+    // 0 behind the last byte. A 0 in the text has been refused by FindLines.
+    int Byte(int place)
+    {
+        if (place < Source.Count) return Source[place];
+        return 0;
+    }
+
+    // C# also ends a line, and with it a comment or a string, at a CR alone and at three characters that nobody sees. So these stand nowhere.
+    void FindLines()
+    {
+        for (var i = 0; i < Source.Count; i++)
+        {
+            int b = Source[i];
+            if (b == '\n') lineStarts.Add(i + 1);
+            else if (b < ' ' && b != '\t' && !(b == '\r' && Byte(i + 1) == '\n'))
+                Refuse(i, i + 1, "a control character can not stand in a file; in a string write \\u and its number");
+            else if (b == 0xC2 && Byte(i + 1) == 0x85 || b == 0xE2 && Byte(i + 1) == 0x80 && (Byte(i + 2) == 0xA8 || Byte(i + 2) == 0xA9))
+                Refuse(i, i + (b == 0xC2 ? 2 : 3), "C# ends a line at this character; in a string write \\u0085, \\u2028 or \\u2029");
+        }
+    }
+
+    void Refuse(int start, int end, string text)
+    {
+        mistakes.Add(new Mistake(start, end, text));
+    }
+
+    void Add(TokenKind kind, int start)
+    {
+        AddText(kind, start, "");
+    }
+
+    void AddText(TokenKind kind, int start, string text)
+    {
+        tokens.Add(new Token(kind, start, at, startsLine, text, 0));
+        startsLine = false;
+    }
+
+    string Slice(int start, int end)
+    {
+        List<byte> bytes = [];
+        for (var i = start; i < end; i++) bytes.Add(Source[i]);
+        return bytes.ToTextOrNull() ?? "";
+    }
+
+    static bool IsDigit(int b) => b >= '0' && b <= '9';
+    static bool IsLetter(int b) => b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b == '_';
+    bool AtLineEnd() => at >= Source.Count || Byte(at) == '\n' || Byte(at) == '\r';
+    bool StandsHere(int first, int second, int third) => Byte(at) == first && Byte(at + 1) == second && Byte(at + 2) == third;
+
+    // One token, or one piece of what stands between two.
+    void Next()
+    {
+        var b = Byte(at);
+        if (b == '\n')
+        {
+            at++;
+            startsLine = true;
+        }
+        else if (b <= ' ') at++;
+        else if (b == '/' && Byte(at + 1) == '/') LineComment();
+        else if (b == '/' && Byte(at + 1) == '*') BlockComment();
+        else if (IsLetter(b) || b >= 0x80) Word();
+        else if (IsDigit(b)) Number();
+        else if (StandsHere('"', '"', '"')) RawString();
+        else if (b == '"') String();
+        else if (b == '\'') Character();
+        else if (StandsHere('$', '"', '"') && Byte(at + 3) == '"') Prefix();
+        else if (b == '$' && Byte(at + 1) == '"') Interpolation();
+        else if (b == '$' || b == '@') Prefix();
+        else if (b == '#' && startsLine) Directive();
+        else ReadSign();
+    }
+
+    void LineComment()
+    {
+        var start = at;
+        while (!AtLineEnd()) at++;
+        if (!startsLine || Byte(start + 2) != '/' || Byte(start + 3) == '/') return;
+        var line = Slice(Byte(start + 3) == ' ' ? start + 4 : start + 3, at);
+        docs[tokens.Count] = docs.GetOrNull(tokens.Count) is { } before ? $"{before}\n{line}" : line;
+    }
+
+    void BlockComment()
+    {
+        var start = at;
+        at += 2;
+        while (at < Source.Count && !(Byte(at) == '*' && Byte(at + 1) == '/'))
+        {
+            if (Byte(at) == '\n') startsLine = true;
+            at++;
+        }
+        if (at < Source.Count) at += 2;
+        else Refuse(start, start + 2, "this comment has no end; write */");
+    }
+
+    void Directive()
+    {
+        var start = at;
+        while (!AtLineEnd()) at++;
+        Refuse(start, at, "there are no lines with #; write a const bool and if");
+    }
+
+    void Word()
+    {
+        var start = at;
+        var isEnglish = true;
+        while (IsLetter(Byte(at)) || IsDigit(Byte(at)) || Byte(at) >= 0x80)
+        {
+            if (Byte(at) >= 0x80) isEnglish = false;
+            at++;
+        }
+        var text = Slice(start, at);
+        if (isEnglish) AddText(Words.KindOf(text), start, text);
+        else
+        {
+            Refuse(start, at, "outside of strings and comments there are only the letters a to z, digits and signs");
+            AddText(TokenKind.Name, start, text);
+        }
+    }
+
+    // ---- Numbers
+
+    // digits, digits.digits, digits e digits, 0x digits, and behind them f or L. One with a mistake is read as 0. Whether a whole number fits is up
+    // to the parser, which knows of a minus in front.
+    void Number()
+    {
+        var start = at;
+        var isHex = Byte(at) == '0' && (Byte(at + 1) == 'x' || Byte(at + 1) == 'X');
+        var isReal = false;
+        var isOldExponent = false;
+        if (isHex) at += 2;
+        var areDigits = Digits(isHex);
+        if (!isHex && Byte(at) == '.' && IsDigit(Byte(at + 1)))
+        {
+            isReal = true;
+            at++;
+            areDigits = Digits(false) && areDigits;
+        }
+        if (!isHex && (Byte(at) == 'e' || Byte(at) == 'E') && (IsDigit(Byte(at + 1)) || Byte(at + 1) == '+' || Byte(at + 1) == '-'))
+        {
+            isReal = true;
+            isOldExponent = Byte(at) == 'E' || Byte(at + 1) == '+';
+            at += IsDigit(Byte(at + 1)) ? 1 : 2;
+            areDigits = Digits(false) && areDigits;
+        }
+        var suffixStart = at;
+        while (IsLetter(Byte(at)) || IsDigit(Byte(at))) at++;
+        var suffix = Slice(suffixStart, at);
+        var kind = isReal || suffix == "f" ? TokenKind.RealLiteral : TokenKind.IntegerLiteral;
+        var isFloat = suffix == "f";
+        var mistake = !areDigits ? "a _ in a number stands between two digits"
+            : isHex && Byte(start + 1) == 'X' ? "a number in base 16 begins with 0x"
+            : isOldExponent ? "an exponent is written e9 or e-9"
+            : WrongSuffix(suffix, isReal) is { } wrong ? wrong
+            : kind == TokenKind.IntegerLiteral || IsFinite(Slice(start, suffixStart), isFloat) ? ""
+            : isFloat ? "this number does not fit into a float"
+            : "this number does not fit into a double";
+        if (mistake != "") Refuse(start, at, mistake);
+        AddText(kind, start, mistake == "" ? Slice(start, at) : isReal ? "0.0" : "0");
+    }
+
+    // Steps over digits with _ between them. false when there is none, or when a _ stands at one of their ends.
+    bool Digits(bool isHex)
+    {
+        var first = Byte(at);
+        var last = 0;
+        while (IsDigit(Byte(at)) || Byte(at) == '_' || isHex && (Byte(at) >= 'a' && Byte(at) <= 'f' || Byte(at) >= 'A' && Byte(at) <= 'F'))
+        {
+            last = Byte(at);
+            at++;
+        }
+        return last != 0 && last != '_' && first != '_';
+    }
+
+    static string? WrongSuffix(string suffix, bool isReal) => suffix switch
+    {
+        "" or "f" => null,
+        "L" => isReal ? "L stands only behind a whole number" : null,
+        "l" => "the suffix of a long is L",
+        "F" => "the suffix of a float is f",
+        "d" or "D" => "a double has no suffix; write 1.0",
+        "m" or "M" => "there is no decimal; write a double or a long",
+        "u" or "U" or "ul" or "UL" or "uL" or "Ul" or "lu" or "LU" or "lU" or "Lu" => "there are no numbers without a sign; write an int or a long",
+        _ => "this is no number",
+    };
+
+    static bool IsFinite(string digits, bool isFloat)
+    {
+        var text = digits.Replace("_", "");
+        if (isFloat) return text.ToFloatOrNull() is { } f && float.IsFinite(f);
+        return text.ToDoubleOrNull() is { } d && double.IsFinite(d);
+    }
+
+    // ---- Characters and strings
+
+    void Character()
+    {
+        var start = at;
+        at++;
+        var code = AtLineEnd() || Byte(at) == '\'' ? 0 : Byte(at) == '\\' ? Escape() : WholeCharacter();
+        if (at > start + 1 && Byte(at) == '\'') at++;
+        else
+        {
+            while (!AtLineEnd() && Byte(at) != '\'') at++;
+            while (Byte(at) == '\'') at++;
+            Refuse(start, at, "between two ' stands one character; a string is written with \"");
+        }
+        if (code > 0xFFFF) Refuse(start, at, "a character above \\uFFFF can not stand between two '; write its number");
+        tokens.Add(new Token(TokenKind.CharacterLiteral, start, at, startsLine, "", code));
+        startsLine = false;
+    }
+
+    // The number of the character that begins here, and a step over all its bytes.
+    int WholeCharacter()
+    {
+        var first = Byte(at);
+        var count = first < 0x80 ? 1 : first < 0xE0 ? 2 : first < 0xF0 ? 3 : 4;
+        var code = count == 1 ? first : first & (0xFF >>> (count + 1));
+        for (var i = 1; i < count; i++) code = code << 6 | Byte(at + i) & 0x3F;
+        at += count;
+        return code;
+    }
+
+    // The number of the character that a \ stands for.
+    int Escape()
+    {
+        var start = at;
+        var letter = Byte(at + 1);
+        at += 2;
+        switch (letter)
+        {
+            case '\\' or '"' or '\'': return letter;
+            case '0': return 0;
+            case 'n': return '\n';
+            case 'r': return '\r';
+            case 't': return '\t';
+            case 'u': return EscapedNumber(start, 4);
+            case 'U': return EscapedNumber(start, 8);
+            default:
+                at = start + 1;
+                if (!AtLineEnd()) Refuse(start, at, "behind \\ stands one of \\ \" ' 0 n r t, u with 4 digits or U with 8 digits");
+                return '\\';
+        }
+    }
+
+    int EscapedNumber(int start, int count)
+    {
+        var code = 0L;
+        for (var i = 0; i < count; i++)
+        {
+            var digit = HexDigit(Byte(at));
+            if (digit < 0)
+            {
+                Refuse(start, at, $"here stand {count} digits in base 16");
+                return 0;
+            }
+            code = code * 16 + digit;
+            at++;
+        }
+        if (code > 0x10FFFF || code >= 0xD800 && code <= 0xDFFF)
+        {
+            Refuse(start, at, "there is no character with this number; one above \\uFFFF is written \\U0001F44D");
+            return 0;
+        }
+        return (int)code;
+    }
+
+    // The value of a digit in base 16, or -1.
+    public static int HexDigit(int b) =>
+        IsDigit(b) ? b - '0' : b >= 'a' && b <= 'f' ? b - 'a' + 10 : b >= 'A' && b <= 'F' ? b - 'A' + 10 : -1;
+
+    static void AddCharacter(List<byte> bytes, int code)
+    {
+        if (code < 0x80) bytes.Add((byte)code);
+        else if (code < 0x800)
+        {
+            bytes.Add((byte)(0xC0 | code >>> 6));
+            bytes.Add((byte)(0x80 | code & 0x3F));
+        }
+        else if (code < 0x10000)
+        {
+            bytes.Add((byte)(0xE0 | code >>> 12));
+            bytes.Add((byte)(0x80 | code >>> 6 & 0x3F));
+            bytes.Add((byte)(0x80 | code & 0x3F));
+        }
+        else
+        {
+            bytes.Add((byte)(0xF0 | code >>> 18));
+            bytes.Add((byte)(0x80 | code >>> 12 & 0x3F));
+            bytes.Add((byte)(0x80 | code >>> 6 & 0x3F));
+            bytes.Add((byte)(0x80 | code & 0x3F));
+        }
+    }
+
+    void String()
+    {
+        var start = at;
+        List<byte> bytes = [];
+        at++;
+        while (!AtLineEnd() && Byte(at) != '"')
+        {
+            if (Byte(at) == '\\') AddCharacter(bytes, Escape());
+            else
+            {
+                bytes.Add(Source[at]);
+                at++;
+            }
+        }
+        if (!AtLineEnd()) at++;
+        else if (holes == 0) Refuse(start, at, "a string ends with \" on the line where it begins");
+        AddString(start, bytes);
+    }
+
+    void AddString(int start, List<byte> bytes)
+    {
+        if (Byte(at) == 'u' && Byte(at + 1) == '8')
+        {
+            at += 2;
+            Refuse(start, at, "there is no u8; write \"text\".Utf8()");
+        }
+        AddText(TokenKind.StringLiteral, start, bytes.ToTextOrNull() ?? "");
+    }
+
+    // """text""" on one line, or lines between a """ that ends its line and one that begins its own. The spaces in front of that one are taken
+    // away from every line.
+    void RawString()
+    {
+        var start = at;
+        var quotes = Quotes();
+        List<byte> bytes = [];
+        var firstLine = at;
+        while (Byte(at) == ' ' || Byte(at) == '\t') at++;
+        if (AtLineEnd()) RawLines(start, quotes, bytes);
+        else
+        {
+            at = firstLine;
+            while (!AtLineEnd() && !StandsHere('"', '"', '"'))
+            {
+                bytes.Add(Source[at]);
+                at++;
+            }
+            if (AtLineEnd()) Refuse(start, at, "this string has no end; write \"\"\"");
+            else if (Quotes() != 3 || quotes != 3) Refuse(start, at, "a raw string stands between three \" and three \"");
+        }
+        AddString(start, bytes);
+    }
+
+    // Steps over the " that stand here and counts them.
+    int Quotes()
+    {
+        var start = at;
+        while (Byte(at) == '"') at++;
+        return at - start;
+    }
+
+    void RawLines(int start, int quotes, List<byte> bytes)
+    {
+        List<int> lines = [];
+        while (at < Source.Count)
+        {
+            var end = at;
+            at += Byte(at) == '\r' ? 2 : 1;
+            var line = at;
+            while (Byte(at) == ' ' || Byte(at) == '\t') at++;
+            if (StandsHere('"', '"', '"'))
+            {
+                var close = at;
+                if (Quotes() != 3 || quotes != 3) Refuse(start, start + quotes, "a raw string stands between three \" and three \"");
+                else if (lines.Count == 0) Refuse(start, start + quotes, "between the two \"\"\" stands at least one line");
+                else foreach (var first in lines) RawLine(first, end, line, close - line, bytes);
+                return;
+            }
+            lines.Add(line);
+            while (!AtLineEnd() && !StandsHere('"', '"', '"')) at++;
+            if (!AtLineEnd())
+            {
+                Refuse(at, at + 3, "the \"\"\" that ends this string stands on a line of its own");
+                _ = Quotes();
+                return;
+            }
+        }
+        Refuse(start, start + quotes, "this string has no end; write \"\"\" on a line of its own");
+    }
+
+    // The line that begins at `line`, with the end of the line as it stands in the file, but not beyond `end`. The `width` bytes at `spaces` are
+    // those that stand in front of the closing quotes.
+    void RawLine(int line, int end, int spaces, int width, List<byte> bytes)
+    {
+        var from = line;
+        while (from < line + width && Byte(from) == Byte(spaces + from - line)) from++;
+        if (from < line + width && Byte(from) != '\r' && Byte(from) != '\n')
+            Refuse(line, from + 1, "a line of this string begins with the same spaces and tabs as the \"\"\" that ends it");
+        for (var i = from; i < end; i++)
+        {
+            bytes.Add(Source[i]);
+            if (Source[i] == '\n') return;
+        }
+    }
+
+    // $"...", @"..." and @name of C#.
+    void Prefix()
+    {
+        var start = at;
+        var isVerbatim = false;
+        while (Byte(at) == '$' || Byte(at) == '@')
+        {
+            if (Byte(at) == '@') isVerbatim = true;
+            at++;
+        }
+        if (Byte(at) == '"' && !isVerbatim)
+        {
+            Refuse(start, at, "there is no $ in front of \"\"\"; write $\"...\" for each line");
+            RawString();
+        }
+        else if (Byte(at) == '"')
+        {
+            at++;
+            while (at < Source.Count && (Byte(at) != '"' || Byte(at + 1) == '"')) at += Byte(at) == '"' ? 2 : 1;
+            at++;
+            Refuse(start, start + 2, "there is no @\"...\"; write \"\"\"");
+            AddText(TokenKind.StringLiteral, start, "");
+        }
+        else if (IsLetter(Byte(at)))
+        {
+            var word = at;
+            while (IsLetter(Byte(at)) || IsDigit(Byte(at))) at++;
+            Refuse(start, at, "a name has no @; take another word");
+            AddText(TokenKind.Name, start, Slice(word, at));
+        }
+        else
+        {
+            Refuse(start, at, "this sign is not in the language");
+            Add(TokenKind.Wrong, start);
+        }
+    }
+
+    // ---- $"..."
+
+    // What is still open inside of a hole when the line ends is reported once, by the string on the outside.
+    void Interpolation()
+    {
+        var start = at;
+        at += 2;
+        Add(TokenKind.InterpolationStart, start);
+        InterpolationText();
+        while (Byte(at) == '{' && Hole()) InterpolationText();
+        var end = at;
+        if (Byte(at) == '"') at++;
+        Add(TokenKind.InterpolationEnd, end);
+        if (holes == 0 && (end == at || Slice(start, at).Contains("\n"))) Refuse(start, start + 2, "$\"...\" ends on the line where it begins");
+    }
+
+    void InterpolationText()
+    {
+        var start = at;
+        List<byte> bytes = [];
+        while (!AtLineEnd() && Byte(at) != '"' && (Byte(at) != '{' || Byte(at + 1) == '{'))
+        {
+            var from = at;
+            var b = Byte(at);
+            if (b == '\\')
+            {
+                var code = Escape();
+                if (code == '{' || code == '}') Refuse(from, at, "in $\"...\" a brace is written {{ or }}");
+                AddCharacter(bytes, code);
+            }
+            else
+            {
+                bytes.Add(Source[at]);
+                at++;
+                if (b == '}' && Byte(at) != '}') Refuse(from, at, "in $\"...\" a brace is written {{ or }}");
+                else if (b == '{' || b == '}') at++;
+            }
+        }
+        if (at > start) AddText(TokenKind.InterpolationText, start, bytes.ToTextOrNull() ?? "");
+    }
+
+    // {value} or {value:format}. false when the line ends before the }.
+    bool Hole()
+    {
+        var start = at;
+        at++;
+        Add(TokenKind.HoleStart, start);
+        if (holes == DeepestNesting)
+        {
+            Refuse(start, at, "this is nested too deeply");
+            while (!AtLineEnd()) at++;
+            return false;
+        }
+        holes++;
+        var open = 0;
+        while (!AtLineEnd() && (open > 0 || Byte(at) != '}'))
+        {
+            var b = Byte(at);
+            if (b == '(' || b == '[' || b == '{') open++;
+            if ((b == ')' || b == ']' || b == '}') && open > 0) open--;
+            if (b == ':' && open == 0 && Byte(at + 1) != ':') Format();
+            else Next();
+        }
+        holes--;
+        if (AtLineEnd()) return false;
+        at++;
+        Add(TokenKind.HoleEnd, at - 1);
+        return true;
+    }
+
+    void Format()
+    {
+        at++;
+        var start = at;
+        while (!AtLineEnd() && Byte(at) != '}' && Byte(at) != '"') at++;
+        AddText(TokenKind.HoleFormat, start, Slice(start, at));
+    }
+
+    // ---- Signs
+
+    void ReadSign()
+    {
+        var start = at;
+        var sign = SignAt(Byte(at), Byte(at + 1), Byte(at + 2));
+        at += sign.Length;
+        if (sign.Wrong is { } wrong) Refuse(start, at, wrong);
+        Add(sign.Kind, start);
+    }
+
+    static Sign One(TokenKind kind) => new Sign(kind, 1, null);
+    static Sign Two(TokenKind kind) => new Sign(kind, 2, null);
+
+    // The longest sign that begins with these three bytes.
+    static Sign SignAt(int a, int b, int c) => a switch
+    {
+        '{' => One(TokenKind.OpenBrace),
+        '}' => One(TokenKind.CloseBrace),
+        '[' => One(TokenKind.OpenBracket),
+        ']' => One(TokenKind.CloseBracket),
+        '(' => One(TokenKind.OpenParen),
+        ')' => One(TokenKind.CloseParen),
+        ',' => One(TokenKind.Comma),
+        ';' => One(TokenKind.Semicolon),
+        '~' => One(TokenKind.Tilde),
+        '.' => b == '.' ? Two(TokenKind.DotDot) : One(TokenKind.Dot),
+        ':' => b == ':' ? new Sign(TokenKind.Dot, 2, "there is no ::; a type has a name of one word that no other has") : One(TokenKind.Colon),
+        '?' => b != '?' ? One(TokenKind.Question)
+            : c == '=' ? new Sign(TokenKind.Equal, 3, "there is no ??=; write if (x == null) x = y;")
+            : Two(TokenKind.QuestionQuestion),
+        '=' => b == '=' ? Two(TokenKind.EqualEqual) : b == '>' ? Two(TokenKind.Arrow) : One(TokenKind.Equal),
+        '!' => b == '=' ? Two(TokenKind.ExclamationEqual) : One(TokenKind.Exclamation),
+        '<' => b == '<' ? (c == '=' ? new Sign(TokenKind.LessLessEqual, 3, null) : Two(TokenKind.LessLess))
+            : b == '=' ? Two(TokenKind.LessEqual)
+            : One(TokenKind.Less),
+        '>' => b == '=' ? Two(TokenKind.GreaterEqual) : One(TokenKind.Greater),
+        '+' => b == '+' ? Two(TokenKind.PlusPlus) : b == '=' ? Two(TokenKind.PlusEqual) : One(TokenKind.Plus),
+        '-' => b == '-' ? Two(TokenKind.MinusMinus)
+            : b == '=' ? Two(TokenKind.MinusEqual)
+            : b == '>' ? new Sign(TokenKind.Dot, 2, "there is no ->; write a point")
+            : One(TokenKind.Minus),
+        '*' => b == '=' ? Two(TokenKind.StarEqual) : One(TokenKind.Star),
+        '/' => b == '=' ? Two(TokenKind.SlashEqual) : One(TokenKind.Slash),
+        '%' => b == '=' ? Two(TokenKind.PercentEqual) : One(TokenKind.Percent),
+        '&' => b == '&' ? Two(TokenKind.AmpersandAmpersand) : b == '=' ? Two(TokenKind.AmpersandEqual) : One(TokenKind.Ampersand),
+        '|' => b == '|' ? Two(TokenKind.BarBar) : b == '=' ? Two(TokenKind.BarEqual) : One(TokenKind.Bar),
+        '^' => b == '=' ? Two(TokenKind.CaretEqual) : One(TokenKind.Caret),
+        _ => new Sign(TokenKind.Wrong, 1, "this sign is not in the language"),
+    };
+}

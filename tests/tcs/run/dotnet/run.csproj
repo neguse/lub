@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The programs of tests/tcs/run on .NET, all in one: `run <name>` runs the Main of the namespace of that name -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace></RootNamespace>
+    <StartupObject>Host</StartupObject>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <!-- NaN is not equal to itself, and that is asked here -->
+    <NoWarn>$(NoWarn);CS1718</NoWarn>
+    <!-- The place of a bug is read from the calls that are open, so none of them may be left out -->
+    <Optimize>false</Optimize>
+  </PropertyGroup>
+  <Import Project="../../../../src/tcs-system/tcs-system.props" />
+  <ItemGroup>
+    <Compile Include="Host.cs" />
+    <Compile Include="../*.cs" />
+  </ItemGroup>
+</Project>
