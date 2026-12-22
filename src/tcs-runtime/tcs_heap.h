@@ -64,6 +64,7 @@ typedef struct TcsStatic {
   const TcsType *type;
   uint32_t offset; // in TcsHeap.statics
   bool is_readonly;
+  const char *file; // where it is declared. The C of `tcs c` does not say it
 } TcsStatic;
 
 struct TcsProgram {

@@ -7,9 +7,10 @@
 Program *program_of_vm(TcsProgram *tcs);
 
 // The program in this file: a .csproj is a project, everything else a module.
-// path is of this machine and absolute. NULL without memory.
-Origin *origin_of(const char *path);
-Origin *module_open(const char *path);
+// path is of this machine and absolute, and name is what whoever opened it
+// calls it. NULL without memory.
+Origin *origin_of(const char *path, const char *name);
+Origin *module_open(const char *path, const char *name);
 Origin *live_open(const char *csproj);
 
 // What an editor has for a source of a project (project_edit). Nothing for a

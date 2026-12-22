@@ -30,7 +30,8 @@ class Box2d16 : IGame
     public void Frame(float dt)
     {
         // step catches up when the screen is slow, so the world takes one step at a time
-        var world = Phys2d.World("box2d16", new WorldOptions2d { Gravity = new Vec2(0, -10), FixedDt = step.TickDt(), MaxSteps = 1 });
+        var world = Phys2d.World("box2d16",
+            new WorldOptions2d { Gravity = new Vec2(0, -10), FixedDt = step.TickDt(), MaxSteps = 1 });
         step.Add(dt);
         while (step.Next()) Tick(world);
 

@@ -6,7 +6,7 @@ namespace UseLubx;
 /// `Mesh3d`、`Shapes`、`Shapes3d`、`Sdf`、`SdfPanel`、`Bones`、`Renderer3d`: 立体。
 class UseSolids
 {
-    const string glowVs = """
+    const string GlowVs = """
         struct VSOut { float4 color : COLOR; float4 pos : SV_Position; };
         struct V { float3 pos; float pad0; float3 normal; float pad1; float3 color; float pad2; float2 mr; float2 pad3; };
         StructuredBuffer<V> verts;
@@ -17,7 +17,7 @@ class UseSolids
           return o;
         }
         """;
-    const string glowFs = """
+    const string GlowFs = """
         LUB_TEXTURE2D(pattern);
         struct FSIn { float4 color : COLOR; };
         [shader("fragment")] float4 fs_main(FSIn i) : SV_Target {
@@ -160,7 +160,7 @@ class UseSolids
             new Draw3dOptions { Tint = new Color(0.4f, 0.7f, 1, 0.5f), Blend = Blends.Alpha });
         if (pattern is { } white && white.Ensure() && white.Texture is { } texture)
         {
-            var glow = Gfx.UseShader("use_glow", $"{Renderer3d.ShaderUniforms}{glowVs}", glowFs, 1);
+            var glow = Gfx.UseShader("use_glow", $"{Renderer3d.ShaderUniforms}{GlowVs}", GlowFs, 1);
             var options = new Draw3dOptions { Shader = glow };
             options.Textures["pattern"] = texture;
             ren.Draw(cube, Mat4.Translate(new Vec3(5, -2.2f, 1)) * Mat4.Scale(new Vec3(0.5f, 0.5f, 0.5f)), options);

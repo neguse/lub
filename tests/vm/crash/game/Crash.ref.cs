@@ -1,5 +1,5 @@
-// The native extension (Crash.so, crash.c) registers these as host functions.
-public static class Crash
+// The C of these is in crash.c.
+static partial class Crash
 {
-    public static void Now() { }
+    public static partial void Now();
 }

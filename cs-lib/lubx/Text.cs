@@ -27,7 +27,7 @@ class Text
     public required int AtlasSize;
 
     // A new glyph sends its page to the GPU again, so a page is not made larger than this
-    const int maxPageSize = 256;
+    const int MaxPageSize = 256;
     List<TextPage> pages = [];
     // null for a character that the font does not have, or that found no place
     Dictionary<int, TextGlyph?> glyphs = [];
@@ -48,7 +48,7 @@ class Text
             Key = key,
             TtfPath = ttfPath,
             AtlasSize = atlasSize,
-            pages = [TextPage.Make(key, Math.Min(atlasSize, maxPageSize))],
+            pages = [TextPage.Make(key, Math.Min(atlasSize, MaxPageSize))],
         };
     }
 

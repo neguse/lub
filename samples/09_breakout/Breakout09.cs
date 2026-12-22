@@ -277,8 +277,12 @@ class Breakout09 : IGame
 
     static void AddBox(List<Vertex> vertices, Box box, Color color)
     {
-        AddTriangle(vertices, new Vec2(box.Left, box.Bottom), new Vec2(box.Right, box.Bottom), new Vec2(box.Right, box.Top), color);
-        AddTriangle(vertices, new Vec2(box.Left, box.Bottom), new Vec2(box.Right, box.Top), new Vec2(box.Left, box.Top), color);
+        var a = new Vec2(box.Left, box.Bottom);
+        var b = new Vec2(box.Right, box.Bottom);
+        var c = new Vec2(box.Right, box.Top);
+        var d = new Vec2(box.Left, box.Top);
+        AddTriangle(vertices, a, b, c, color);
+        AddTriangle(vertices, a, c, d, color);
     }
 
     static void AddCircle(List<Vertex> vertices, float x, float y, float radius, Color color)

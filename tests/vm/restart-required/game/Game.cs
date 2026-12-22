@@ -1,51 +1,40 @@
-// Checks a save that a diff cannot carry over: changing the value of an enum member and saving makes tcs signal a restart, and the player recreates the VM and starts from OnInit.
-// The statics of the recreated VM get the values of the new initializers.
-// The player logs `lub: restarted` each time it recreates the VM (../expect.txt).
-using System;
+// Saves a change that its state can not follow: a `required` field that the objects it holds do not have. The game has a last frame and begins
+// anew with the saved code, and lub says why (../expect.txt).
 using Lub;
 
-public enum Phase
+class Crate
 {
-    First,
-    Second,
+    public int Weight = 1;/* more */
 }
 
-public static class Game
+class Game : IGame
 {
-    static int Version = 1;
-    static int frames;
+    const int Version = 1;
+    Crate crate = new Crate { /* more */ };
+    int frame = 0;
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 64, Height = 64 });
-        if (Version == 2)
-        {
-            Console.WriteLine("PASS");
-            App.Quit(0);
-        }
+        App.Config(new ConfigOptions { Width = 64, Height = 64 });
+        if (Version == 1) return;
+        Console.WriteLine($"PASS {frame}");
+        App.Quit();
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        frames++;
-        if (frames == 3)
-        {
-            // The strings to replace are written split up, so this line is not rewritten
-            string path = Environment.GetEnvironmentVariable("GAME_CS") ?? "";
-            Io.LoadText(path, out var text, out _, out _, out _);
-            if (text == null)
-            {
-                Console.WriteLine("FAIL cannot read " + path);
-                App.Quit(1);
-                return;
-            }
-            text = text.Replace("Version = " + "1;", "Version = " + "2;");
-            Io.SaveText(path, text.Replace("    First,\n" + "    Second,", "    Second,\n" + "    First,"));
-        }
-        if (Sys.Seconds() > 60)
-        {
-            Console.WriteLine("FAIL the enum change did not restart the VM");
-            App.Quit(1);
-        }
+        frame += 1;
+        if (App.Quitting() && Version == 1) Console.WriteLine($"the last frame is {(frame > 5 ? "a later one" : "too early")}");
+        if (frame == 5) Save();
+        if (frame > 500) App.Quit(1);
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
+        Gfx.EndPass();
+    }
+
+    void Save()
+    {
+        var text = Io.LoadText("Game.cs").Text ?? "";
+        text = text.Replace("Version = 1;", "Version = 2;").Replace("= 1;/* more */", "= 1; public required int Height;").Replace("{ /* more */ }", "{ Height = 2 }");
+        _ = Io.SaveText("Game.cs", text);
     }
 }

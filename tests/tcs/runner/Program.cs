@@ -10,7 +10,8 @@ namespace TcsTests;
 //   refuse/*.cs   cases, each behind a line `//---- title`. A line that ends in `//! text` gives one error with that text in it, one that ends in
 //                 `//! one //! two` gives two, and a line that is nothing but `//! text` speaks of the next line. No other line gives any
 //   run/*.cs      programs that print: taken like those of accept/. run/run.sh runs them
-//   the repo      all TinyC# in it: tcs reads the tree that the C# compiler reads, and takes itself as it takes a file of accept/
+//   the repo      all TinyC# in it: tcs reads the tree that the C# compiler reads, and takes itself, the engine with lubx, and every game as it
+//                 takes a file of accept/. A game is a folder with a .csproj, with all that stands in it and below (src/project.c)
 //   edits         accept/parse-*.cs with one token taken out, doubled or moved: never a crash, few errors for one mistake, and what tcs still
 //                 takes, the C# compiler reads as the same tree
 //   pack          made-up programs with every kind of instruction and type: what Pack writes is read back as the same
@@ -30,7 +31,10 @@ static class Program
 
     // Where TinyC# stands in the repository besides tcs and its library, each folder without those in it.
     static readonly string[] Engine = ["cs-lib", "cs-lib/lub", "cs-lib/lubx"];
-    static readonly string[] Programs = ["tests/dotnet/Lubx", "tests/tcs/run"];
+    static readonly string[] Programs = ["tests/tcs/run"];
+
+    // The folders that games stand in.
+    static readonly string[] Games = ["samples", "templates", "lider/samples", "lider/src", "tests/cs", "tests/vm", "tests/dotnet/Lubx"];
 
     static readonly ConcurrentQueue<string> failures = [];
 
@@ -43,7 +47,9 @@ static class Program
         var library = Files(system, "").Concat(Files(Path.Combine(system, "tcs"), "")).Select(file => file with { IsLibrary = true }).ToArray();
         var self = Files(Path.Combine(root, "src", "tcs"), "*").Where(file => !file.IsIn("dotnet")).ToArray();
         var engine = Engine.SelectMany(folder => Files(Path.Combine(root, folder), "")).Select(file => file with { IsLibrary = true }).ToArray();
-        SourceText[] repo = [.. self, .. library, .. engine, .. Programs.SelectMany(folder => Files(Path.Combine(root, folder), ""))];
+        var games = Games.SelectMany(folder => Directory.GetFiles(Path.Combine(root, folder), "*.csproj", SearchOption.AllDirectories))
+            .Select(project => Path.GetDirectoryName(project)!).Distinct().Order(StringComparer.Ordinal).Select(folder => (Folder: folder, Files: Files(folder, "*").ToArray())).ToArray();
+        SourceText[] repo = [.. self, .. library, .. engine, .. Programs.SelectMany(folder => Files(Path.Combine(root, folder), "")), .. games.SelectMany(game => game.Files)];
         var watch = Stopwatch.StartNew();
         foreach (var file in repo) Tcs.Read(file.Text, file.IsLibrary);
         var reading = watch.ElapsedMilliseconds;
@@ -76,7 +82,14 @@ static class Program
             ));
         }
 
-        SourceText[] inNet = [.. Files(Path.Combine(system, "dotnet"), ""), .. Files(Path.Combine(root, "dotnet", "Lub"), "")];
+        var engineInNet = Files(Path.Combine(root, "dotnet", "Lub"), "").ToArray();
+        var csharpOfEngine = new Lazy<CSharp>(() => csharp.Value.And(engineInNet));
+        all.Add(("the engine", name => Accept(name, engine, [], tcs, csharpOfEngine.Value)));
+        var tcsWithEngine = new Tcs([.. library, .. engine]);
+        var csharpWithEngine = new Lazy<CSharp>(() => csharpOfEngine.Value.And(engine));
+        foreach (var game in games)
+            all.Add(($"{Path.GetRelativePath(root, game.Folder).Replace('\\', '/')} as a game", name => Accept(name, game.Files, [], tcsWithEngine, csharpWithEngine.Value)));
+        SourceText[] inNet = [.. Files(Path.Combine(system, "dotnet"), ""), .. engineInNet];
         all.Add(("names of a game", name => AnyNames(name, library, engine, inNet, tcs, csharp.Value)));
 
         var chosen = all.Where(test => test.Name.Contains(part)).ToArray();
