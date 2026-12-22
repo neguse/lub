@@ -118,28 +118,45 @@ class Lexer
     void Next()
     {
         var b = Byte(at);
-        if (IsLetter(b) || b >= 0x80) Word();
-        else if (b == ' ')
+        if (IsLetter(b) || b >= 0x80)
         {
-            while (Byte(at) == ' ') at++;
+            Word();
+            return;
         }
-        else if (b == '\n')
+        switch (b)
         {
-            at++;
-            startsLine = true;
+            case ' ': Spaces(); break;
+            case '\n':
+                at++;
+                startsLine = true;
+                break;
+            case '"':
+                if (StandsHere('"', '"', '"')) RawString();
+                else String();
+                break;
+            case '\'': Character(); break;
+            case '$':
+                if (Byte(at + 1) == '"' && !(Byte(at + 2) == '"' && Byte(at + 3) == '"')) Interpolation();
+                else Prefix();
+                break;
+            case '@': Prefix(); break;
+            default:
+                if (IsDigit(b)) Number();
+                else if (b < ' ') at++;
+                else if (b == '/' && Byte(at + 1) == '/') LineComment();
+                else if (b == '/' && Byte(at + 1) == '*') BlockComment();
+                else if (b == '#' && startsLine) Directive();
+                else ReadSign();
+                break;
         }
-        else if (b < ' ') at++;
-        else if (b == '/' && Byte(at + 1) == '/') LineComment();
-        else if (b == '/' && Byte(at + 1) == '*') BlockComment();
-        else if (IsDigit(b)) Number();
-        else if (StandsHere('"', '"', '"')) RawString();
-        else if (b == '"') String();
-        else if (b == '\'') Character();
-        else if (StandsHere('$', '"', '"') && Byte(at + 3) == '"') Prefix();
-        else if (b == '$' && Byte(at + 1) == '"') Interpolation();
-        else if (b == '$' || b == '@') Prefix();
-        else if (b == '#' && startsLine) Directive();
-        else ReadSign();
+    }
+
+    void Spaces()
+    {
+        var source = Source;
+        var end = at + 1;
+        while (end < source.Count && source[end] == ' ') end++;
+        at = end;
     }
 
     void LineComment()
@@ -176,18 +193,18 @@ class Lexer
         var source = Source;
         var start = at;
         var end = start;
-        var hash = 0;
+        var key = 0L;
         var isEnglish = true;
         while (end < source.Count)
         {
             int b = source[end];
             if (b >= 0x80) isEnglish = false;
             else if (!IsLetter(b) && !IsDigit(b)) break;
-            hash = WordTable.NextHash(hash, b);
+            key = WordTable.NextKey(key, b);
             end++;
         }
         at = end;
-        var word = Seen.Read(start, end, hash);
+        var word = Seen.Read(start, end, key);
         if (!isEnglish) Refuse(start, end, "outside of strings and comments there are only the letters a to z, digits and signs");
         AddText(word.Kind, start, word.Text);
     }
