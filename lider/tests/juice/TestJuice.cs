@@ -25,7 +25,8 @@ class TestJuice : IGame
     {
         Test.CheckError();
         TestFrame(dt);
-        lider.Frame(dt);
+        // The shake and the flash fade within a few frames, so what is left of them may not depend on the clock
+        lider.Frame(1.0f / 60);
     }
 
     void TestFrame(float dt)

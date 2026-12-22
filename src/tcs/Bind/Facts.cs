@@ -148,11 +148,13 @@ class HeadFact
         return answer;
     }
 
-    public void Set(TypeHead? now)
+    // Whether it is another one.
+    public bool Set(TypeHead? now)
     {
-        if (Alike.Heads(answer, now)) return;
+        if (Alike.Heads(answer, now)) return false;
         answer = now;
         asked.Changed();
+        return true;
     }
 }
 

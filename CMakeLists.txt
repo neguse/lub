@@ -406,7 +406,7 @@ if(LUB_HAS_COMPILER)
     DEPENDS ${TCS_SYSTEM_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Pack.cmake"
     COMMENT "Packing the standard library of TinyC#"
     VERBATIM)
-  add_library(lub_compiler STATIC src/compiler.c "${TCS_C}" src/project.c src/watch.c "${TCS_SYSTEM_PACK_C}")
+  add_library(lub_compiler STATIC EXCLUDE_FROM_ALL src/compiler.c "${TCS_C}" src/project.c src/watch.c "${TCS_SYSTEM_PACK_C}")
   target_include_directories(lub_compiler PRIVATE src)
   target_link_libraries(lub_compiler PUBLIC tcs-runtime SDL3::SDL3)
   # As in tcs-runtime: every machine gives the same bits
@@ -419,18 +419,26 @@ if(LUB_HAS_COMPILER)
   endif()
 endif()
 
-# The player (include/lub/lub_player.h): runs a .tcsb, and a .csproj where the compiler is. A player with C of its own links the same library.
+# The player (include/lub/lub_player.h): runs a .tcsb, and with the compiler a .csproj. A player with C of its own links the same library.
 add_subdirectory(src/tcs-vm)
 include(cmake/LubVmPlayer.cmake)
-add_library(lub_vm_player STATIC ${LUB_PLAYER_SOURCES} src/launch.c src/launch_edit.c src/module.c src/extension.c src/opened.c src/debug.c)
+set(LUB_VM_PLAYER_SOURCES ${LUB_PLAYER_SOURCES} src/launch.c src/launch_edit.c src/module.c src/extension.c src/opened.c src/debug.c)
+add_library(lub_vm_player STATIC ${LUB_VM_PLAYER_SOURCES})
 target_link_libraries(lub_vm_player PUBLIC lub_objs tcs-vm)
+set(LUB_LIVE_PLAYER lub_vm_player)
+if(LUB_WASM)
+  # An exported game carries the player of the web, which is therefore one without the compiler. lider has one with it
+  set(LUB_LIVE_PLAYER lub_live_player)
+  add_library(lub_live_player STATIC EXCLUDE_FROM_ALL ${LUB_VM_PLAYER_SOURCES})
+  target_link_libraries(lub_live_player PUBLIC lub_objs tcs-vm)
+endif()
 if(LUB_HAS_COMPILER)
-  target_sources(lub_vm_player PRIVATE src/live.c src/build_once.c)
+  target_sources(${LUB_LIVE_PLAYER} PRIVATE src/live.c src/build_once.c)
   if(NOT LUB_WASM)
-    target_sources(lub_vm_player PRIVATE src/launch_export.c)
+    target_sources(${LUB_LIVE_PLAYER} PRIVATE src/launch_export.c)
   endif()
-  target_link_libraries(lub_vm_player PUBLIC lub_compiler)
-  target_compile_definitions(lub_vm_player PUBLIC LUB_HAS_COMPILER=1)
+  target_link_libraries(${LUB_LIVE_PLAYER} PUBLIC lub_compiler)
+  target_compile_definitions(${LUB_LIVE_PLAYER} PUBLIC LUB_HAS_COMPILER=1)
 endif()
 
 # lider (lider/), the editor that `lub edit` runs (src/launch_edit.c), is part of the players that compile: the native lub, and on the web lub_edit.
@@ -507,7 +515,7 @@ if(LUB_HAS_COMPILER AND NOT LUB_GAME_C)
   add_dependencies(lub_editor lub_jamo)
   set_source_files_properties(src/jamo_extension.c PROPERTIES COMPILE_DEFINITIONS LUB_EXTENSION_LINKED)
   target_include_directories(lub_editor PRIVATE "${JAMO_ROOT}/jamo-core/include")
-  target_link_libraries(lub_editor PUBLIC lub_vm_player lub_compiler "${JAMO_LIB}")
+  target_link_libraries(lub_editor PUBLIC ${LUB_LIVE_PLAYER} "${JAMO_LIB}")
   target_compile_definitions(lub_editor INTERFACE LUB_EDITOR=1)
   if(UNIX AND NOT APPLE AND NOT LUB_WASM)
     target_link_libraries(lub_editor PUBLIC pthread dl m)
@@ -520,7 +528,7 @@ if(LUB_HAS_COMPILER AND NOT LUB_GAME_C)
 endif()
 
 if(LUB_WASM)
-  # The player of the web, and the one that compiles and has lider in it, in edit/lub.{js,wasm}. tcs calls itself for what is inside of what it
+  # The player of the web, and the one with lider in it, in edit/lub.{js,wasm}. tcs calls itself for what is inside of what it
   # reads, so its stack is larger
   add_executable(lub_vm src/main.c)
   target_link_libraries(lub_vm PRIVATE lub_vm_player)
@@ -711,13 +719,13 @@ if(LUB_WASM)
   if(TARGET lub_vm)
     lub_vm_player_link_options(lub_vm "${CMAKE_CURRENT_BINARY_DIR}/vm")
   endif()
-  # The tcs2c web player (scripts/web-tcs-host-build.sh) is lub.{js,wasm} in the build dir
+  # A game made with tcs c is lub.{js,wasm} in the build dir
   if(TARGET lub)
     lub_vm_player_link_options(lub "${CMAKE_CURRENT_BINARY_DIR}")
   endif()
 endif()
 
-if(LUB_HAS_COMPILER)
+if(LUB_HAS_COMPILER AND NOT LUB_WASM)
   add_executable(lub_compiler_smoke tests/c/compiler_smoke.c)
   target_link_libraries(lub_compiler_smoke PRIVATE lub_compiler)
   add_executable(lub_project_smoke tests/c/project_smoke.c src/files.c src/csproj.c src/path_util.c "${CS_LIB_PACK_C}")
@@ -853,7 +861,7 @@ endif()
 # Users pass this build directory as lub_DIR (example: tests/cmake/player).
 # lubConfig.cmake searches for the third-party libraries in <build>/deps/.
 set(LUB_EXPORT_TARGETS lub_vm_player lub_objs tcs-vm tcs-runtime tess2)
-if(TARGET lub_compiler)
+if(LUB_HAS_COMPILER AND NOT LUB_WASM)
   list(APPEND LUB_EXPORT_TARGETS lub_compiler)
 endif()
 export(TARGETS ${LUB_EXPORT_TARGETS} NAMESPACE lub:: FILE "${CMAKE_CURRENT_BINARY_DIR}/lubTargets.cmake")

@@ -66,6 +66,7 @@ class Lider : IGame
     CylinderPoint? pointer = null;
     // Interaction feedback: particles, and the light that flows when focus moves
     Particles particles = new Particles { };
+    public Cues Cues = new Cues { };
     List<Ring> rings = [];
     // Strength of sound and effects (command juice:cycle: 2 everything, 1 no sound, 0 also tones down effects)
     public int Juice = 2;
@@ -450,7 +451,13 @@ class Lider : IGame
     public void SetJuice(int juice)
     {
         Juice = juice;
-        Cues.Muted = juice < 2;
+    }
+
+    // Plays a sound of Cues
+    void Sound(string name, float volume, float pitch = 1)
+    {
+        if (Juice == 2)
+            Cues.Play(name, volume, pitch);
     }
 
     // A key while search is shown. Returns true if the search took it (modifier keys go on to Workspace)
@@ -2857,7 +2864,7 @@ class Lider : IGame
             seenJumps = w.Jumps;
             if (w.FocusWindow is { } focusWindow && Stage.MotionOf(focusWindow) is { } arrived)
                 arrived.Arrive = Juice > 0 ? 1 : 0;
-            Cues.Play(Cues.Move, 0.25f);
+            Sound(Cues.Move, 0.25f);
         }
         Stage.Step(dt);
         foreach (var window in w.Windows())
@@ -2884,7 +2891,7 @@ class Lider : IGame
                 m.SeenSaved = window.Code().Doc().Saved;
                 m.Wave = 1;
                 m.SavedAt = now;
-                Cues.Play(Cues.Save, 0.35f);
+                Sound(Cues.Save, 0.35f);
             }
             if (window.Code().Doc().Landed != m.SeenLanded)
             {
@@ -2908,7 +2915,7 @@ class Lider : IGame
             if (removed != m.SeenRemoved)
             {
                 m.SeenRemoved = removed;
-                Cues.Play(Cues.Key, 0.1f, 0.68f + Cues.Random() * 0.1f);
+                Sound(Cues.Key, 0.1f, 0.68f + Cues.Random() * 0.1f);
                 BurstAt(window, m, EditorHost.RemovedX(window.Code().ViewId()), EditorHost.RemovedY(window.Code().ViewId()),
                     new Color(0.95f, 0.75f, 0.35f, 1), 8, 0.35f);
             }
@@ -2925,7 +2932,7 @@ class Lider : IGame
                 {
                     m.Alarm = 1;
                     m.Shake = Juice > 0 ? 1 : 0;
-                    Cues.Play(Cues.Error, 0.7f);
+                    Sound(Cues.Error, 0.7f);
                     particles.Burst(m.Angle.Value, m.Y.Value, Space.R - PanelView.FrontGap, 16, 0.35f, 0.5f,
                         new Color(1.0f, 0.3f, 0.25f, 1), 0.6f);
                 }
@@ -2945,7 +2952,7 @@ class Lider : IGame
                 comet = 0;
             }
             shownFocus = w.FocusWindow;
-            Cues.Play(Cues.Move, 0.15f, 1.3f);
+            Sound(Cues.Move, 0.15f, 1.3f);
         }
         comet = Math.Min(1, comet + dt / 0.3f);
         Cold = Ease.Toward(Cold, Paused() ? 1 : 0, dt, 0.4f);
@@ -2969,7 +2976,7 @@ class Lider : IGame
     // Shortened while saving repeatedly. When an error is fixed, celebrate bigger than that
     void Land(WindowMotion m, bool repeat, bool celebrate)
     {
-        Cues.Play(celebrate ? Cues.Fixed : Cues.Land, celebrate ? 1 : repeat ? 0.45f : 0.8f);
+        Sound(celebrate ? Cues.Fixed : Cues.Land, celebrate ? 1 : repeat ? 0.45f : 0.8f);
         if (Juice == 0)
         {
             particles.Burst(m.Angle.Value, m.Y.Value, Space.R - PanelView.FrontGap, 8, 0.6f, -1.2f, new Color(0.4f, 0.95f, 1.0f, 1), 0.4f);
@@ -3016,7 +3023,7 @@ class Lider : IGame
         else if (line == m.TypedLine && col > m.TypedCol && length - m.TypedLength == col - m.TypedCol && x > m.TypedX)
         {
             Landings.Add(new Landing { Window = window, Line = line, X0 = m.TypedX, X1 = x });
-            Cues.Play(Cues.Key, 0.12f, 0.92f + Cues.Random() * 0.16f);
+            Sound(Cues.Key, 0.12f, 0.92f + Cues.Random() * 0.16f);
         }
         m.CaretX.Step(x, dt);
         m.CaretY.Step(y, dt);

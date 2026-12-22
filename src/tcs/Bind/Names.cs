@@ -14,16 +14,19 @@ class Names
     public List<DeclaredType?> Types = []; // by TypeNumber; null for one that only somebody has asked for
     public List<DeclaredType> InOrder = []; // those that are there now, in the order of the text
     public bool HasOtherTypes = false; // whether this time one has come, gone or changed its place among the others
+    public bool HasOtherHeads = false; // whether one that was in the program has gone or is declared in another way
     public List<Error> Errors = [];
     // By namespace and by name. The namespace "" holds the types that stand outside of any.
     Dictionary<string, Dictionary<string, TypeNumber>> spaces = [];
     Dictionary<string, FileScope> scopes = [];
+    HashSet<string> others = []; // the names that can mean something else since the last time
 
     // Takes the files over. `touched` gets every type of which something may be different: its source stands in a file that was read again, or it
     // is there no more.
     public void Update(List<Parsed> files, List<DeclaredType> touched)
     {
         HasOtherTypes = false;
+        HasOtherHeads = false;
         List<int> changed = [];
         for (var i = 0; i < files.Count; i++)
             if (i >= Files.Count || Files[i].Parsed.Syntax != files[i].Syntax) changed.Add(i);
@@ -45,7 +48,7 @@ class Names
             if (type.Sources.Count == 0) Touch([type], touched);
         foreach (var type in InOrder)
             if (!Alike.All(type.Before, type.Sources, (one, other) => one.File == other.File)) Touch([type], touched);
-        foreach (var (_, scope) in scopes.Pairs()) scope.Refresh();
+        foreach (var (_, scope) in scopes.Pairs()) scope.Refresh(others);
     }
 
     // The declarations have been compared with what stood in the files before.
@@ -83,6 +86,8 @@ class Names
     void Declare()
     {
         Errors = [];
+        others = [];
+        var before = spaces;
         spaces = [("", [])];
         foreach (var type in InOrder) type.Sources = [];
         InOrder = [];
@@ -96,6 +101,20 @@ class Names
         AskNamespaces();
         foreach (var type in Types)
             if (type is { } one) SetHead(one);
+        AddOthers(before, spaces);
+        AddOthers(spaces, before);
+    }
+
+    // The names in `ones` that are not there in `rest` or stand for another type. A namespace is a name too.
+    void AddOthers(Dictionary<string, Dictionary<string, TypeNumber>> ones, Dictionary<string, Dictionary<string, TypeNumber>> rest)
+    {
+        foreach (var (space, types) in ones.Pairs())
+        {
+            var there = rest.GetOrNull(space) ?? [];
+            if (!rest.ContainsKey(space)) others.Add(space);
+            foreach (var (name, type) in types.Pairs())
+                if (there.GetOrNull(name) != type) others.Add(name);
+        }
     }
 
     void DeclareFile(int number)
@@ -149,8 +168,11 @@ class Names
 
     void SetHead(DeclaredType type)
     {
+        var before = type.Head;
         type.Head = type.Sources.Count == 0 ? null : HeadOf(type);
-        type.Facts.Head.Set(type.Head);
+        if (!type.Facts.Head.Set(type.Head)) return;
+        others.Add(Table.NameOf(type.Number));
+        if (before != null && type.IsUsed) HasOtherHeads = true;
     }
 
     TypeHead HeadOf(DeclaredType type)
@@ -315,10 +337,11 @@ class FileScope
         return fact.For(reading);
     }
 
-    public void Refresh()
+    public void Refresh(HashSet<string> others)
     {
         if (names is not { } all) return;
-        foreach (var (name, fact) in found.Pairs()) fact.Set(all.Find(this, name));
+        foreach (var name in others.Items())
+            if (found.GetOrNull(name) is { } fact) fact.Set(all.Find(this, name));
     }
 
     // A library file with a namespace. It does not look outside of any namespace, where the types of a game stand.

@@ -79,14 +79,13 @@ class TestInspector : IGame
         if (frames == 26)
         {
             Test.Check(tree.Crumbs().Join("|") == "全体|Busy|Crates", $"the node crumbs are {tree.Crumbs().Join("|")}");
-            var crateOrNull = Found(tree, "Busy.Crates[0]");
-            Test.Check(crateOrNull is { } crate && crate.Depth == 0 && crate.Id != "", "the node scope does not list the crates");
+            var crate = Row(tree, "Busy.Crates[0]");
+            Test.Check(crate.Depth == 0 && crate.Id != "", "the node scope does not list the crates");
             if (Test.Failed)
                 return;
             // Narrowing to an instance also selects it in the editor
-            var c = crateOrNull ?? throw new Exception("no crate");
-            lider.EnterScope(c);
-            Test.Check(lider.Fields().IsSelected("Crate", c.Id), "the editor did not select the crate");
+            lider.EnterScope(crate);
+            Test.Check(lider.Fields().IsSelected("Crate", crate.Id), "the editor did not select the crate");
             return;
         }
         if (frames == 28)

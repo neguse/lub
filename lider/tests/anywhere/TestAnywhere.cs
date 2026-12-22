@@ -47,13 +47,13 @@ class TestAnywhere : IGame
                 framesBefore = lider.GameFrames();
                 break;
             case 1:
-                var gameNow = game ?? throw new Exception("no game");
-                Test.Check(gameNow.Position != null && gameNow.ContentRect == null, "the game is not placed on the code screen");
+                var moved = game ?? throw new Exception("no game");
+                Test.Check(moved.Position != null && moved.ContentRect == null, "the game is not placed on the code screen");
                 Test.Check(lider.GameFrames() > framesBefore, "the game stopped after it moved");
-                var px = (int)(gameNow.Size.X * PanelView.BasePxW / PanelView.BaseW * lider.PixelRatio());
-                Test.Check(gameNow.Size.X > 0 && lider.GameInput().W == px, $"the picture is {lider.GameInput().W} px wide, want {px}");
+                var px = (int)(moved.Size.X * PanelView.BasePxW / PanelView.BaseW * lider.PixelRatio());
+                Test.Check(moved.Size.X > 0 && lider.GameInput().W == px, $"the picture is {lider.GameInput().W} px wide, want {px}");
                 // Point slightly to the bottom right of the image's middle
-                var at = lider.ViewportPoint(Space.At(lider.WindowAngle(gameNow) + gameNow.Size.X * 0.25f / Space.R, lider.WindowY(gameNow) - gameNow.Size.Y * 0.25f, Space.R));
+                var at = lider.ViewportPoint(Space.At(lider.WindowAngle(moved) + moved.Size.X * 0.25f / Space.R, lider.WindowY(moved) - moved.Size.Y * 0.25f, Space.R));
                 lider.MouseMove(at.X, at.Y);
                 Test.Near(lider.GameInput().At().X, lider.GameInput().W * 0.75f, "the pointed x in the picture", lider.GameInput().W * 0.02f);
                 Test.Near(lider.GameInput().At().Y, lider.GameInput().H * 0.75f, "the pointed y in the picture", lider.GameInput().H * 0.02f);

@@ -66,8 +66,8 @@ class TestKeymap : IGame
                 Test.Check(lider.StrokeOf(Toggle) == "alt+o" && lider.CommandsOf("alt+i") == "", $"the keys after the change: {lider.StrokeOf(Toggle)} / {lider.CommandsOf("alt+i")}");
                 break;
             case 1:
-                var textOrNull = Io.LoadText("liderdata/keys.txt").Text;
-                Test.Check(textOrNull is { } text && text.Contains($"alt+o {Toggle}\n") && text.Contains("alt+i\n"), $"the file: {textOrNull ?? ""}");
+                var text = Test.FileText("liderdata/keys.txt");
+                Test.Check(text.Contains($"alt+o {Toggle}\n") && text.Contains("alt+i\n"), $"the file: {text}");
                 // Works with the new key, and not with the previous key
                 var shown = lider.Inspector().Shown;
                 var focused = w.Focused();
@@ -87,9 +87,8 @@ class TestKeymap : IGame
                 // Reloading from the file's lines gives the same assignments
                 lider.ResetKeys();
                 Test.Check(lider.StrokeOf(Toggle) == "alt+i", "Reset did not put the key back");
-                var t = textOrNull ?? throw new Exception("no text");
-                lider.LoadKeyFile(t);
-                Test.Check(lider.StrokeOf(Toggle) == "alt+o" && lider.CommandsOf("alt+i") == "" && lider.KeyFile() == t, $"reading the file back gave: {lider.KeyFile()}");
+                lider.LoadKeyFile(text);
+                Test.Check(lider.StrokeOf(Toggle) == "alt+o" && lider.CommandsOf("alt+i") == "" && lider.KeyFile() == text, $"reading the file back gave: {lider.KeyFile()}");
                 break;
             case 2:
                 // Esc cancels without assigning
@@ -100,8 +99,8 @@ class TestKeymap : IGame
                 Test.Check(lider.StrokeOf(Toggle) == "alt+i" && lider.KeyFile() == "", "keys:reset did not put the keys back");
                 break;
             case 3:
-                var afterOrNull = Io.LoadText("liderdata/keys.txt").Text;
-                Test.Check(afterOrNull is { } after && after.Trim() == "", $"the file after the reset: {afterOrNull ?? ""}");
+                var after = Test.FileText("liderdata/keys.txt");
+                Test.Check(after.Trim() == "", $"the file after the reset: {after}");
                 Test.Pass();
                 break;
             default:

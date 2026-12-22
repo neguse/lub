@@ -29,7 +29,10 @@ class Reading
     // The name of the piece stands here now.
     public void Move(int start)
     {
+        if (Shift == start - Start) return;
         Shift = start - Start;
+        if (Work is Piece piece) Backlog.MovedPieces.Add(piece);
+        if (Work is KnownValue value) Backlog.MovedValues.Add(value);
     }
 
     public Place Placed(Place at) => new Place(at.File, at.Start + Shift, at.End + Shift);
@@ -48,7 +51,7 @@ union Work(DeclaredType, InterfaceCheck, DeclaredField, DeclaredMethod, KnownVal
 record struct InterfaceCheck(DeclaredType Type);
 
 // What has to be read again before there is a program. An answer that becomes another one puts it here at once, so nothing is lost when a Bind
-// ends early because something else is wrong. An Entry finds out by itself, when the walk through the program comes to it.
+// ends early because something else is wrong.
 class Backlog
 {
     public List<DeclaredType> Types = [];
@@ -58,6 +61,13 @@ class Backlog
     public List<KnownValue> Values = [];
     public List<Piece> Pieces = [];
     public List<TypeCheck> Checks = [];
+    public List<Entry> Entries = [];
+    // Pieces that have come or gone since the last walk through the program.
+    public List<Piece> Came = [];
+    public List<Piece> Gone = [];
+    // What says the same, but stands elsewhere now.
+    public List<Piece> MovedPieces = [];
+    public List<KnownValue> MovedValues = [];
     public List<Reading> Read = []; // what TypeChecks has not seen yet
     // How many of the readings that hold have found something wrong: in the declarations, and in the bodies.
     public int WrongDeclarations = 0;
@@ -74,7 +84,7 @@ class Backlog
             case KnownValue x: Values.Add(x); break;
             case Piece x: Pieces.Add(x); break;
             case TypeCheck x: Checks.Add(x); break;
-            case Entry: break;
+            case Entry x: Entries.Add(x); break;
         }
     }
 
