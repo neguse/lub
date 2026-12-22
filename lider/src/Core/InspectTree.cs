@@ -54,7 +54,7 @@ class InspectTree
 {
     public const int ChunkSize = 100;
     public const int MaxColumns = 8;
-    // Key that weakly holds the scoped instance (Sys.InspectPin; TraceLog.Take also uses it to look up the lines for that instance)
+    // Key that weakly holds the scoped instance (Sys.InspectPin; InspectorPanel.TakeTrace also uses it to look up the lines for that instance)
     public const string ScopePin = "lider_scope";
 
     public List<InspectRow> Rows = [];

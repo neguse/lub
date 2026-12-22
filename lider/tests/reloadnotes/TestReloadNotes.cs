@@ -1,4 +1,4 @@
-// When the initial value of a field is changed and saved, the game's reload notice (Lider.GameReloadNotes) arrives, and "Shift+F5 で作り直すと入る" appears at the bottom edge of the window that declares that field.
+// When the initial value of a field is changed and saved, the field is noted (Workspace.InitChanged), and "Shift+F5 で作り直すと入る" appears at the bottom edge of the window that declares that field.
 // It disappears when the next reload is applied.
 // The window rewrites and saves game/Target.cs (part of the game build lider opens), so this goes through lub's watch and tcs.
 // The rewrite happens after the game starts running.
