@@ -37,8 +37,10 @@ record struct Local(string Name, TypeId Type);
 // and the values of the consts in it. Reads are the statics that the initial value reads.
 record struct Static(string Name, TypeId Type, bool IsReadonly, int Initial, string Written, List<int> Reads);
 
-// A function written in C, by its name there. One of the runtime is called like any C function, with the types as they are in C. All others,
-// of the engine and of extensions, have one shape: void name(TcsHeap *, void *into, void *const *arguments).
+// A function written in C, by its name there. One of the runtime is called like any C function, with the types as they are in C. It takes the
+// heap first. Behind it, when the result is a list, comes the type of that list, and when the result is a struct in C, the place where the result
+// goes (void *), instead of a result. All others, of the engine and of extensions, have one shape:
+// void name(TcsHeap *, void *into, void *const *arguments, const TcsSignature *types).
 record struct External(string Name, bool IsRuntime, List<TypeId> Parameters, TypeId Result);
 
 // A class that implements IGame, for the host to run. Start makes the object, keeps it in a static and calls its Init; Frame takes the float
