@@ -61,7 +61,8 @@ class TestUnboundBindings : IGame
         targets.Clear();
         for (int i = 0; i < names.Count; i++)
         {
-            var rt = Gfx.UseTextureEmpty($"rt_{names[i]}", 1, 1, GfxPixelFormat.Rgba8, new TextureOptions {
+            var rt = Gfx.UseTextureEmpty($"rt_{names[i]}", 1, 1, GfxPixelFormat.Rgba8, new TextureOptions
+            {
                 Target = true,
                 Filter = GfxFilter.Nearest,
                 Wrap = GfxWrap.Clamp,

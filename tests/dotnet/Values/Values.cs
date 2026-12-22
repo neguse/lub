@@ -177,8 +177,13 @@ class Values : IGame
         Gfx.Draw(shader, 3, [
             new Binding("corners", buffer), new Binding("turn", Mat4.Identity), new Binding("tints", tints),
             new Binding("shift", Vec2.Zero), new Binding("strength", 0.5f), new Binding("picture", picture),
-        ], new DrawOptions { Blend = new Blend(GfxBlendFactor.One, GfxBlendFactor.One, GfxBlendOp.Add, GfxBlendFactor.One, GfxBlendFactor.Zero, GfxBlendOp.Add),
-            Cull = GfxCull.None, Depth = false, DepthWrite = false });
+        ], new DrawOptions
+        {
+            Blend = new Blend(GfxBlendFactor.One, GfxBlendFactor.One, GfxBlendOp.Add, GfxBlendFactor.One, GfxBlendFactor.Zero, GfxBlendOp.Add),
+            Cull = GfxCull.None,
+            Depth = false,
+            DepthWrite = false
+        });
         Gfx.EndPass();
         if (frame == 1)
         {
@@ -243,7 +248,10 @@ class Values : IGame
         Phys2d.Shape(crate, "pill", new CapsuleShape2d(new Vec2(0, 0), new Vec2(0, 1), 0.2f), new ShapeOptions { });
         Phys2d.Joint(world, "hinge", new JointOptions2d
         {
-            BodyA = ground, BodyB = crate, AnchorA = new Vec2(5, 4), AnchorB = new Vec2(0, 1),
+            BodyA = ground,
+            BodyB = crate,
+            AnchorA = new Vec2(5, 4),
+            AnchorB = new Vec2(0, 1),
             Kind = new RevoluteJoint2d { Limit = new JointLimit(-1, 1), Motor = new JointMotor(2, 50) },
         });
         Line($"{Phys2d.StepInfo(world)}");
@@ -283,8 +291,10 @@ class Values : IGame
         var ground = Phys3d.Body(world, "ground", new BodyOptions3d { });
         Phys3d.Shape(ground, "land", new MeshShape3d
         {
-            Positions = [new Vec3(-5, 0, -5), new Vec3(-5, 0, 5), new Vec3(5, 0, 5), new Vec3(5, 0, -5)], Indices = [0, 1, 2, 0, 2, 3],
-            Materials = [new SurfaceMaterial(0.5f, 0, 21), new SurfaceMaterial(0.5f, 0, 22)], MaterialIndices = [0, 1],
+            Positions = [new Vec3(-5, 0, -5), new Vec3(-5, 0, 5), new Vec3(5, 0, 5), new Vec3(5, 0, -5)],
+            Indices = [0, 1, 2, 0, 2, 3],
+            Materials = [new SurfaceMaterial(0.5f, 0, 21), new SurfaceMaterial(0.5f, 0, 22)],
+            MaterialIndices = [0, 1],
         }, new ShapeOptions { Tag = "land" });
         List<float> heights = [];
         for (var i = 0; i < 16; i++) heights.Add(i % 3 * 0.1f);

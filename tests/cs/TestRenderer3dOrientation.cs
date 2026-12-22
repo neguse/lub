@@ -13,7 +13,8 @@ class TestRenderer3dOrientation : IGame
 
     public void Init()
     {
-        App.Config(new ConfigOptions {
+        App.Config(new ConfigOptions
+        {
             Width = W,
             Height = H,
         });

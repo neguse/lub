@@ -37,7 +37,8 @@ class TestAppXr : IGame
 
     public void Init()
     {
-        App.Config(new ConfigOptions {
+        App.Config(new ConfigOptions
+        {
             ReadbackFixedLatency = true,
         });
     }

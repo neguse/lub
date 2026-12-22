@@ -115,10 +115,11 @@ class TestManyDraws : IGame
         for (var t = 0; t < ntex; t++)
         {
             List<byte> pixels = [0, (byte)t, 0, 255, 255, (byte)t, 0, 255];
-            texs.Add(Gfx.UseTexture($"tex{t}", 2, 1, GfxPixelFormat.Rgba8, pixels, 1, new TextureOptions {
-                    Filter = Nearest(t) ? GfxFilter.Nearest : GfxFilter.Linear,
-                    Wrap = Clamp(t) ? GfxWrap.Clamp : GfxWrap.Repeat,
-                }));
+            texs.Add(Gfx.UseTexture($"tex{t}", 2, 1, GfxPixelFormat.Rgba8, pixels, 1, new TextureOptions
+            {
+                Filter = Nearest(t) ? GfxFilter.Nearest : GfxFilter.Linear,
+                Wrap = Clamp(t) ? GfxWrap.Clamp : GfxWrap.Repeat,
+            }));
         }
         List<BufferRef> counts = [];
         counts.Add(Gfx.UseBuffer("count0", [0f, 0, 0, 0], 1));

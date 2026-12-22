@@ -68,7 +68,8 @@ class TestPhysicsBox3dLocks : IGame
             var ground = Box(w, "ground", 0, -50, 0, false, true);
             var held = Box(w, "held", 1, 2, 3);
             var free = Box(w, "free", 5, 2, 3);
-            Phys3d.Joint(w, "lock", new JointOptions3d {
+            Phys3d.Joint(w, "lock", new JointOptions3d
+            {
                 BodyA = ground,
                 BodyB = held,
                 AnchorA = new Vec3(1, 52, 3),
@@ -104,7 +105,8 @@ class TestPhysicsBox3dLocks : IGame
             Phys3d.Begin(w);
             var ground = Box(w, "ground", 0, -50, 0, false, true);
             var held = Box(w, "held", 1, 2, 3);
-            Phys3d.Joint(w, "lock", new JointOptions3d {
+            Phys3d.Joint(w, "lock", new JointOptions3d
+            {
                 BodyA = ground,
                 BodyB = held,
                 AnchorA = new Vec3(1, 52, 3),
@@ -133,7 +135,8 @@ class TestPhysicsBox3dLocks : IGame
             var ground = Box(w, "ground", 0, -50, 0, false, true);
             var held = Box(w, "held", 1, 2, 3);
             var free = Box(w, "free", 5, 2, 3);
-            Phys3d.Joint(w, "lock", new JointOptions3d {
+            Phys3d.Joint(w, "lock", new JointOptions3d
+            {
                 BodyA = ground,
                 BodyB = held,
                 AnchorA = new Vec3(1, 52, 3),

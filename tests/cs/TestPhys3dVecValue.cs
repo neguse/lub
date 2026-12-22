@@ -43,14 +43,16 @@ class TestPhys3dVecValue : IGame
         Phys3d.Shape(hung, "ball", new SphereShape3d { Radius = 0.25f }, new ShapeOptions { });
         var fixedBody = Phys3d.Body(worldNow, "fixed", new BodyOptions3d { Type = Phys3dBodyType.Dynamic, Position = new Vec3(10, 1, 0) });
         Phys3d.Shape(fixedBody, "ball", new SphereShape3d { Radius = 0.25f }, new ShapeOptions { });
-        Phys3d.Joint(worldNow, "spherical", new JointOptions3d {
+        Phys3d.Joint(worldNow, "spherical", new JointOptions3d
+        {
             BodyA = anchor,
             BodyB = hung,
             AnchorB = new Vec3(0, 1, 0),
             Kind = new SphericalJoint3d { },
         });
         spherical = Phys3d.FindJoint(worldNow, "spherical");
-        Phys3d.Joint(worldNow, "weld", new JointOptions3d {
+        Phys3d.Joint(worldNow, "weld", new JointOptions3d
+        {
             BodyA = anchor,
             BodyB = fixedBody,
             AnchorA = new Vec3(0, 1, 0),

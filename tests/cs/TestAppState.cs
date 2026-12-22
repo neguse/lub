@@ -42,7 +42,8 @@ class TestAppState : IGame
 
     public void Init()
     {
-        App.Config(new ConfigOptions {
+        App.Config(new ConfigOptions
+        {
             ReadbackFixedLatency = true,
         });
         for (var i = 0; i < frames; i++)
@@ -93,10 +94,10 @@ class TestAppState : IGame
             Check.That(e2 == null, $"Load into another app: {e2 ?? ""}");
         }
         if (frame == saveAt)
-            {
-                var e3 = App.Save(a, 1);
-                Check.That(e3 == null, $"Save: {e3 ?? ""}");
-            }
+        {
+            var e3 = App.Save(a, 1);
+            Check.That(e3 == null, $"Save: {e3 ?? ""}");
+        }
         if (frame == rewindAt)
         {
             var e4 = App.Load(a, 1);

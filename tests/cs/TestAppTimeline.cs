@@ -36,7 +36,8 @@ class TestAppTimeline : IGame
 
     public void Init()
     {
-        App.Config(new ConfigOptions {
+        App.Config(new ConfigOptions
+        {
             ReadbackFixedLatency = true,
         });
         for (var i = 0; i < frames; i++) red[i] = -1;

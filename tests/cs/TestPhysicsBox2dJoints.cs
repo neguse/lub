@@ -43,7 +43,8 @@ class TestPhysicsBox2dJoints : IGame
     public void Frame(float dt)
     {
         if (Check.Over()) return;
-        var worldNow = Phys2d.World("joints", new WorldOptions2d {
+        var worldNow = Phys2d.World("joints", new WorldOptions2d
+        {
             Gravity = new Vec2(0, 0),
             FixedDt = 1.0f / 60.0f,
             Substeps = 4,
@@ -77,7 +78,8 @@ class TestPhysicsBox2dJoints : IGame
         Joint("weld_joint", ground, panel, new WeldJoint2d { LinearSpring = new JointSpring(2.0f, 0), AngularSpring = new JointSpring(2.0f, 0) });
         Joint("motor_joint", ground, motorBody, new MotorJoint2d { Velocity = new Vec2(0.5f, 0), MaxForce = 50.0f, MaxTorque = 5.0f });
         Joint("drag_joint", hand, dragBody, new MotorJoint2d { LinearSpring = new JointSpring(4.0f, 1.0f), MaxSpringForce = 100.0f });
-        Phys2d.Joint(worldNow, "framed_joint", new JointOptions2d {
+        Phys2d.Joint(worldNow, "framed_joint", new JointOptions2d
+        {
             BodyA = ground,
             BodyB = framed,
             AnchorA = new Vec2(-2.0f, -1.0f),
@@ -117,14 +119,16 @@ class TestPhysicsBox2dJoints : IGame
             Check.That(Near(framedInfo.LinearSeparation, 0.11f, 1e-5f), $"separation from the axis: got {framedInfo.LinearSeparation}");
             Check.That(Near(Math.Abs(framedInfo.AngularSeparation), 0.25f, 0.002f), $"separation from the rest angle: got {framedInfo.AngularSeparation}");
         }
-        Phys2d.Joint(worldNow, "turned_joint", new JointOptions2d {
+        Phys2d.Joint(worldNow, "turned_joint", new JointOptions2d
+        {
             BodyA = ground,
             BodyB = turned,
             AnchorA = new Vec2(0, -2),
             RestAngle = 0.25f,
             Kind = new RevoluteJoint2d { },
         });
-        Phys2d.Joint(worldNow, "rested_joint", new JointOptions2d {
+        Phys2d.Joint(worldNow, "rested_joint", new JointOptions2d
+        {
             BodyA = ground,
             BodyB = rested,
             AnchorA = new Vec2(1, -2),

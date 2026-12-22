@@ -14,7 +14,8 @@ class TestRenderer3dViewport : IGame
 
     public void Init()
     {
-        App.Config(new ConfigOptions {
+        App.Config(new ConfigOptions
+        {
             Width = 64,
             Height = 64,
         });

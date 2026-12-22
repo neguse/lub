@@ -49,7 +49,8 @@ class TestPhysicsBox2dPhase2 : IGame
         if (Check.Over()) return;
         frame = frame + 1;
 
-        var world = Phys2d.World("phase2", new WorldOptions2d {
+        var world = Phys2d.World("phase2", new WorldOptions2d
+        {
             Gravity = new Vec2(0, 0),
             FixedDt = 1.0f / 60.0f,
             Substeps = 4,

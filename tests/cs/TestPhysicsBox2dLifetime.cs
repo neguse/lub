@@ -48,7 +48,8 @@ class TestPhysicsBox2dLifetime : IGame
         if (Check.Over()) return;
         frame++;
 
-        var world = Phys2d.World("lifetime", new WorldOptions2d {
+        var world = Phys2d.World("lifetime", new WorldOptions2d
+        {
             Gravity = new Vec2(0, 0),
             FixedDt = 1.0f / 60.0f,
             Substeps = 4,
@@ -67,7 +68,8 @@ class TestPhysicsBox2dLifetime : IGame
             Phys2d.Shape(recreate, "solid", new BoxShape2d { HalfSize = new Vec2(0.1f, 0.1f) }, new ShapeOptions { });
             var jointA = Phys2d.Body(world, "joint_a", Dyn(10, 0));
             var jointB = Phys2d.Body(world, "joint_b", Dyn(12, 0));
-            Phys2d.Joint(world, "stale_joint", new JointOptions2d {
+            Phys2d.Joint(world, "stale_joint", new JointOptions2d
+            {
                 BodyA = jointA,
                 BodyB = jointB,
                 Kind = new DistanceJoint2d { Length = 2 },
@@ -75,7 +77,8 @@ class TestPhysicsBox2dLifetime : IGame
             staleJointRef = Phys2d.FindJoint(world, "stale_joint");
             var versionedJointA = Phys2d.Body(world, "versioned_joint_a", Dyn(14, 0));
             var versionedJointB = Phys2d.Body(world, "versioned_joint_b", Dyn(16, 0));
-            Phys2d.Joint(world, "versioned_joint", new JointOptions2d {
+            Phys2d.Joint(world, "versioned_joint", new JointOptions2d
+            {
                 Version = 1,
                 BodyA = versionedJointA,
                 BodyB = versionedJointB,
@@ -119,7 +122,8 @@ class TestPhysicsBox2dLifetime : IGame
             _ = Phys2d.Body(world, "explicit_body", Dyn(-4, 0, 1));
             var versionedJointA = Phys2d.Body(world, "versioned_joint_a", Dyn(14, 0));
             var versionedJointB = Phys2d.Body(world, "versioned_joint_b", Dyn(16, 0));
-            Phys2d.Joint(world, "versioned_joint", new JointOptions2d {
+            Phys2d.Joint(world, "versioned_joint", new JointOptions2d
+            {
                 Version = 1,
                 BodyA = versionedJointA,
                 BodyB = versionedJointB,

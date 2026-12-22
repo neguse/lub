@@ -16,7 +16,8 @@ class TestPhysicsBox2d : IGame
         if (Check.Over()) return;
         frame = frame + 1;
 
-        var world = Phys2d.World("smoke", new WorldOptions2d {
+        var world = Phys2d.World("smoke", new WorldOptions2d
+        {
             Gravity = new Vec2(0, -10),
             FixedDt = 1.0f / 60.0f,
             Substeps = 4,

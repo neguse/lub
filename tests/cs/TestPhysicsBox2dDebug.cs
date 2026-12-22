@@ -11,7 +11,8 @@ class TestPhysicsBox2dDebug : IGame
     public void Frame(float dt)
     {
         if (Check.Over()) return;
-        var world = Phys2d.World("debug", new WorldOptions2d {
+        var world = Phys2d.World("debug", new WorldOptions2d
+        {
             Gravity = new Vec2(0, -10),
             FixedDt = 1.0f / 60.0f,
             Substeps = 4,
