@@ -114,7 +114,7 @@ class TestEdit : IGame
                 line = l + 1;
         var n = Ed.Draw(doc.Id, PanelView.BasePxW, PanelView.BasePxH);
         for (var i = 0; i < n; i++)
-            if (line > 0 && Ed.CmdKind(i) == Ed.Glyphs && Ed.CmdLine(i) == line)
+            if (line > 0 && Ed.CmdKind(i) == DrawKind.Text && Ed.CmdLine(i) == line)
                 return PanelView.Front(doc, Ed.CmdLine(i));
         Test.Check(false, $"no text command for '{text}'");
         return false;

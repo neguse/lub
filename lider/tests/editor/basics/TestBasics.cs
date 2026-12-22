@@ -8,6 +8,7 @@
 //   - Scrolling by one wheel notch moves the first visible line
 // Finally, prints the time taken by Step and Draw of a 1280 x 720 view.
 using Lub;
+using LiderEditor;
 
 class TestBasics : IGame
 {
@@ -107,10 +108,10 @@ class TestBasics : IGame
     void CheckDraw()
     {
         var n = Ed.Draw(id, 1280, 720);
-        Test.Check(n > 0 && Ed.CmdKind(0) == Ed.Clip && Ed.CmdW(0) == 1280 && Ed.CmdH(0) == 720, "the first command is not the clip of the view");
+        Test.Check(n > 0 && Ed.CmdKind(0) == DrawKind.Clip && Ed.CmdW(0) == 1280 && Ed.CmdH(0) == 720, "the first command is not the clip of the view");
         var found = -1;
         for (var i = 0; i < n; i++)
-            if (Ed.CmdKind(i) == Ed.Glyphs && Ed.CmdText(i) == "// abc 日ほんご")
+            if (Ed.CmdKind(i) == DrawKind.Text && Ed.CmdText(i) == "// abc 日ほんご")
                 found = i;
         Test.Check(found >= 0, $"no text command for the typed line in {n} commands");
         if (Test.Failed)
@@ -123,18 +124,17 @@ class TestBasics : IGame
         Test.Check(y == 7, $"typed line at y {y}");
         Test.Check(Ed.CmdLine(found) == 1, $"typed line is tagged {Ed.CmdLine(found)}");
         Test.Check(w == 15 * Ed.CellW, $"typed line is {w} px wide, want {15 * Ed.CellW}");
-        Test.Check(Ed.CmdFont(found) == "JetBrainsMono-Regular.ttf", $"typed line in font {Ed.CmdFont(found)}");
         Test.Check(Ed.TextX(id) == x && Ed.LineY(id, 1) == y && Ed.LineHeight(id) == Ed.LineH, "TextX, LineY or LineHeight do not match the command");
         // Line 2 is one line height lower
         var below = -1;
         for (var i = 0; i < n; i++)
-            if (Ed.CmdKind(i) == Ed.Glyphs && Ed.CmdText(i) == "// TestBasics が開いて書き換える file。")
+            if (Ed.CmdKind(i) == DrawKind.Text && Ed.CmdText(i) == "// TestBasics が開いて書き換える file。")
                 below = i;
         Test.Check(below >= 0 && Ed.CmdY(below) == y + Ed.LineH && Ed.CmdX(below) == x, "line 2 is not one line below line 1");
         // Line numbers are right-aligned in the gutter and are not attached to the line
         var number = -1;
         for (var i = 0; i < n; i++)
-            if (Ed.CmdKind(i) == Ed.Glyphs && Ed.CmdText(i) == "9")
+            if (Ed.CmdKind(i) == DrawKind.Text && Ed.CmdText(i) == "9")
                 number = i;
         Test.Check(number >= 0 && Ed.CmdLine(number) == 0 && Ed.CmdX(number) == 14, "the line number 9 is not in the gutter");
         // The cursor is not drawn as a command (before "本" on line 1)

@@ -1,6 +1,7 @@
 // C# highlighting: comments, keywords, types, strings, numbers, function names, and plain names are told apart by the color of the drawn commands.
 // Comments and strings that span lines give the next line the same color, which returns to normal after they close. Files other than .cs are not highlighted.
 using Lub;
+using LiderEditor;
 
 class TestSyntax : IGame
 {
@@ -17,7 +18,7 @@ class TestSyntax : IGame
         Dictionary<string, int> colors = [];
         var n = Ed.Draw(id);
         for (var i = 0; i < n; i++)
-            if (Ed.CmdKind(i) == Ed.Glyphs && Ed.CmdLine(i) > 0)
+            if (Ed.CmdKind(i) == DrawKind.Text && Ed.CmdLine(i) > 0)
                 colors[Ed.CmdText(i).Trim()] = Ed.CmdColor(i);
         return colors;
     }

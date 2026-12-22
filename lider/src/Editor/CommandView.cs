@@ -20,7 +20,7 @@ class CommandView
 {
     const int MaxSuggestions = 10;
 
-    public DocView View = new DocView { Doc = new Doc { SingleLine = true }, Bar = true, SizeY = 0 };
+    public required DocView View;
     public FieldKind Kind = FieldKind.None;
     public string Label = "";
     public bool ShowSuggestions = true;
@@ -247,7 +247,7 @@ class CommandView
 
     float SuggestionLineHeight()
     {
-        return DrawList.FontHeight() + Style.PaddingY;
+        return View.Metrics.LineH + Style.PaddingY;
     }
 
     public void Update()
@@ -271,28 +271,28 @@ class CommandView
             }
             lastChangeId = View.Doc.ChangeId();
         }
-        View.BarGutter = DrawList.Width(Label) + Style.PaddingX;
+        View.BarGutter = View.Metrics.Width(Label) + Style.PaddingX;
         var slh = SuggestionLineHeight();
         suggestionsHeight = ShowSuggestions ? Math.Min(Suggestions.Count, MaxSuggestions) * slh : 0;
         selectionOffset = (SuggestionIdx - suggestionsOffset + 1) * slh;
-        View.SizeY = EditorCore.Active == EditorCore.CommandId ? DrawList.FontHeight() + Style.PaddingY * 2 : 0;
+        View.SizeY = EditorCore.Active == EditorCore.CommandId ? View.Metrics.LineH + Style.PaddingY * 2 : 0;
     }
 
     // Draws the strip at the bottom edge of the window (lider paints the strip background in the command frame)
-    public void Draw(float w, float h)
+    public void Draw(DrawList list, float w, float h)
     {
-        var barH = Math.Max(View.SizeY, DrawList.FontHeight() + Style.PaddingY * 2);
+        var barH = Math.Max(View.SizeY, View.Metrics.LineH + Style.PaddingY * 2);
         View.SizeX = w;
         View.SizeY = barH;
         View.PosX = 0;
         View.PosY = h - barH;
-        DrawList.PushClip(0, h - barH, w, barH);
-        View.Draw();
-        DrawList.PopClip();
+        list.PushClip(0, h - barH, w, barH);
+        View.Draw(list);
+        list.PopClip();
     }
 
     // Draws the suggestion box above the strip (drawn after the strip)
-    public void DrawSuggestions()
+    public void DrawSuggestions(DrawList list)
     {
         if (!ShowSuggestions)
             return;
@@ -303,12 +303,12 @@ class CommandView
         var rx = View.PosX;
         var ry = View.PosY - bh - dh;
         var rw = View.SizeX;
-        DrawList.PushClip(rx, ry, rw, bh);
+        list.PushClip(rx, ry, rw, bh);
         if (Suggestions.Count > 0)
         {
-            DrawList.Rect(rx, ry, rw, bh, Style.Background3);
-            DrawList.Rect(rx, ry - dh, rw, dh, Style.Divider);
-            DrawList.Rect(rx, View.PosY - selectionOffset - dh, rw, lh, Style.LineHighlight);
+            list.Rect(rx, ry, rw, bh, Style.Background3);
+            list.Rect(rx, ry - dh, rw, dh, Style.Divider);
+            list.Rect(rx, View.PosY - selectionOffset - dh, rw, lh, Style.LineHighlight);
         }
         var first = Math.Max(suggestionsOffset, 1);
         var last = Math.Min(suggestionsOffset + MaxSuggestions, Suggestions.Count);
@@ -317,10 +317,10 @@ class CommandView
             var item = Suggestions[i - 1];
             var color = i == SuggestionIdx ? Style.Accent : Style.Text;
             var y = View.PosY - (i - first + 1) * lh - dh;
-            _ = DrawList.DrawAligned(Style.Font, color, item.Text, 0, x, y, 0, lh);
+            _ = list.TextIn(new Area(x, y, 0, lh), item.Text, color, Align.Left);
             if (item.Info != "")
-                _ = DrawList.DrawAligned(Style.Font, Style.Dim, item.Info, 2, x, y, View.SizeX - x - Style.PaddingX, lh);
+                _ = list.TextIn(new Area(x, y, View.SizeX - x - Style.PaddingX, lh), item.Info, Style.Dim, Align.Right);
         }
-        DrawList.PopClip();
+        list.PopClip();
     }
 }

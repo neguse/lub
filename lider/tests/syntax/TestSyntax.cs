@@ -33,7 +33,7 @@ class TestSyntax : IGame
         var n = Ed.Draw(doc.Id, PanelView.BasePxW, PanelView.BasePxH);
         Dictionary<string, int> colors = [];
         for (var i = 0; i < n; i++)
-            if (Ed.CmdKind(i) == Ed.Glyphs && Ed.CmdLine(i) > 0)
+            if (Ed.CmdKind(i) == DrawKind.Text && Ed.CmdLine(i) > 0)
                 colors[Ed.CmdText(i).Trim()] = Ed.CmdColor(i);
         List<string> names = ["Target", "// File whose syntax colors TestSyntax checks.", "public", "string", "\"text\"", "0x1F"];
         foreach (var name in names)

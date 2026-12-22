@@ -14,6 +14,8 @@ static class Ed
 
     static bool ctrl = false;
     static bool shift = false;
+    // The commands of the last Draw
+    static List<DrawCommand> drawn = [];
 
     public static void Boot()
     {
@@ -45,7 +47,11 @@ static class Ed
     public static void Focus(int id) => EditorHost.Focus(id);
     public static void Step() => EditorHost.Step();
     // The number of draw commands
-    public static int Draw(int id, float w = ViewW, float h = ViewH) => EditorHost.Draw(id, w, h);
+    public static int Draw(int id, float w = ViewW, float h = ViewH)
+    {
+        drawn = EditorHost.Draw(id, w, h).Commands;
+        return drawn.Count;
+    }
     // The view that a command opened (0 if none did)
     public static int TakeOpened() => EditorHost.TakeOpened();
 
@@ -162,33 +168,27 @@ static class Ed
     public static float LineY(int id, int line) => EditorHost.LineY(id, line);
     public static float LineHeight(int id) => EditorHost.LineHeight(id);
     public static float ScrollY(int id) => EditorHost.ScrollY(id);
-    public static int CaretCount(int id) => EditorHost.CaretCount(id);
-    public static float CaretX(int id, int i) => EditorHost.CaretX(id, i);
-    public static float CaretY(int id, int i) => EditorHost.CaretY(id, i);
+    public static int CaretCount(int id) => EditorHost.Carets(id).Count;
+    public static float CaretX(int id, int i) => EditorHost.Carets(id)[i].X;
+    public static float CaretY(int id, int i) => EditorHost.Carets(id)[i].Y;
     public static float CaretWidth() => EditorHost.CaretWidth();
 
-    // The commands of the last Draw
-    public const int Rect = 1;
-    public const int Glyphs = 2;
-    public const int Clip = 3;
-
-    public static int CmdKind(int i) => EditorHost.CmdKind(i);
-    public static float CmdX(int i) => EditorHost.CmdX(i);
-    public static float CmdY(int i) => EditorHost.CmdY(i);
-    public static float CmdW(int i) => EditorHost.CmdW(i);
-    public static float CmdH(int i) => EditorHost.CmdH(i);
-    public static int CmdColor(int i) => EditorHost.CmdColor(i);
-    public static string CmdText(int i) => EditorHost.CmdText(i);
+    public static DrawKind CmdKind(int i) => drawn[i].Kind;
+    public static float CmdX(int i) => drawn[i].X;
+    public static float CmdY(int i) => drawn[i].Y;
+    public static float CmdW(int i) => drawn[i].W;
+    public static float CmdH(int i) => drawn[i].H;
+    public static int CmdColor(int i) => drawn[i].Color;
+    public static string CmdText(int i) => drawn[i].Text;
     // The line of the text that the command draws (0 for none, -1 for the bars in front)
-    public static int CmdLine(int i) => EditorHost.CmdLine(i);
-    public static string CmdFont(int i) => EditorHost.FontName(EditorHost.CmdFont(i));
+    public static int CmdLine(int i) => drawn[i].Line;
 
     // The command that draws the characters of text (-1 if none does). With a line, only among the commands of that line
     public static int Command(int id, string text, int line = 0, float w = ViewW, float h = ViewH)
     {
         var n = Draw(id, w, h);
         for (var i = 0; i < n; i++)
-            if (CmdKind(i) == Glyphs && CmdText(i) == text && (line == 0 || CmdLine(i) == line))
+            if (CmdKind(i) == DrawKind.Text && CmdText(i) == text && (line == 0 || CmdLine(i) == line))
                 return i;
         return -1;
     }

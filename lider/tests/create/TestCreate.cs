@@ -73,7 +73,7 @@ class TestCreate : IGame
         var n = Ed.Draw(doc.Id, PanelView.BasePxW, PanelView.BasePxH);
         var tallest = 0f;
         for (var i = 0; i < n; i++)
-            if (Ed.CmdLine(i) < 0 && Ed.CmdKind(i) == Ed.Rect)
+            if (Ed.CmdLine(i) < 0 && Ed.CmdKind(i) == DrawKind.Rect)
                 tallest = Math.Max(tallest, Ed.CmdH(i));
         Test.Check(tallest > 0 && tallest < PanelView.BasePxH / 2, $"the question covers the window: {tallest}");
         lider.PressInCode(Key.N);

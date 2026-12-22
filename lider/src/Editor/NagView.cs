@@ -31,9 +31,6 @@ class NagView
     public NagRequest? Current = null;
     public int Hovered = 0;
     List<NagRequest> queue = [];
-    float showHeight = 0;
-    float targetHeight = 0;
-    public float SizeX = 800;
     // The last chosen answer
     public string LastAnswer = "";
 
@@ -41,26 +38,6 @@ class NagView
     {
         queue.Add(request);
         Next();
-    }
-
-    List<string> MessageLines()
-    {
-        List<string> lines = [];
-        if (Current is { } current)
-            foreach (var l in current.Message.SplitBy("\n"))
-                lines.Add(l);
-        return lines;
-    }
-
-    float MessageHeight()
-    {
-        return MessageLines().Count * DrawList.FontHeight();
-    }
-
-    float ButtonsHeight()
-    {
-        var lh = DrawList.FontHeight();
-        return lh + 2 * BorderWidth + lh;
     }
 
     void Next()
@@ -71,7 +48,6 @@ class NagView
             Current = current;
             queue.RemoveAt(0);
             Visible = true;
-            targetHeight = Math.Max(MessageHeight(), ButtonsHeight());
             Hovered = current.Yes;
             ForceFocus = true;
             EditorCore.SetActive(EditorCore.NagId);
@@ -80,6 +56,7 @@ class NagView
         else
         {
             ForceFocus = false;
+            Current = null;
             EditorCore.RestoreActive();
             Visible = false;
         }
@@ -153,67 +130,45 @@ class NagView
             SelectNo();
     }
 
-    public void Update()
-    {
-        if (!Visible && showHeight <= 0)
-            return;
-        if (Visible && EditorCore.Active == EditorCore.NagId && Current != null)
-            showHeight = targetHeight + 2 * Style.PaddingY;
-        else
-        {
-            showHeight = 0;
-            Current = null;
-        }
-    }
-
     public string Signature()
     {
         return $"{(Current is { } current ? current.Title : "")}|{Hovered}";
     }
 
-    // Drawn at the top edge of the window
-    public void Draw(float w)
+    // Draws it at the top edge of a view that is w px wide
+    public void Draw(DrawList list, float w)
     {
-        if ((!Visible && showHeight <= 0) || Current is not { } current)
+        if (Current is not { } current)
             return;
-        SizeX = w;
-        float ox = 0;
-        float oy = 0;
-        DrawList.Rect(ox, oy, SizeX, showHeight, Style.Nagbar);
-        ox += Style.PaddingX;
-        DrawList.PushClip(ox, oy, SizeX, showHeight);
-        if (queue.Count > 0)
-        {
-            ox = DrawList.DrawAligned(Style.Font, Style.NagbarText, $"[{queue.Count}]", 0, ox, oy, SizeX, showHeight);
-            ox += Style.PaddingX;
-        }
-        var lh = DrawList.FontHeight();
-        var lines = MessageLines();
-        oy = oy + Style.PaddingY + (targetHeight - MessageHeight()) / 2;
+        var lh = list.Metrics.LineH;
+        var lines = current.Message.SplitBy("\n");
+        // A button is a line with half a line above and below, and its border
+        var bh = 2 * lh + 2 * BorderWidth;
+        var inside = Math.Max(lines.Count * lh, bh);
+        var h = inside + 2 * Style.PaddingY;
+        list.Rect(0, 0, w, h, Style.Nagbar);
+        list.PushClip(Style.PaddingX, 0, w, h);
+        var y = Style.PaddingY + (inside - lines.Count * lh) / 2;
         foreach (var line in lines)
         {
-            _ = DrawList.DrawText(Style.Font, line, ox, oy, Style.NagbarText);
-            oy += lh;
+            _ = list.Text(line, Style.PaddingX, y, Style.NagbarText);
+            y += lh;
         }
-        // Lays out the answer buttons from the right
-        var bh = ButtonsHeight();
-        var bx = SizeX;
-        var by = showHeight - bh - Style.PaddingY;
+        // The answers, from the right
+        var bx = w;
+        var by = h - bh - Style.PaddingY;
         for (var i = current.Options.Count; i >= 1; i--)
         {
             var text = current.Options[i - 1];
-            var bw = DrawList.Width(text) + 2 * BorderWidth + Style.PaddingX;
+            var bw = list.Metrics.Width(text) + 2 * BorderWidth + Style.PaddingX;
             bx = bx - bw - Style.PaddingX;
-            var fw = bw - 2 * BorderWidth;
-            var fh = bh - 2 * BorderWidth;
-            var fx = bx + BorderWidth;
-            var fy = by + BorderWidth;
-            DrawList.Rect(bx, by, bw, bh, Style.NagbarText);
-            DrawList.Rect(fx, fy, fw, fh, Style.Nagbar);
+            var button = new Area(bx + BorderWidth, by + BorderWidth, bw - 2 * BorderWidth, bh - 2 * BorderWidth);
+            list.Rect(bx, by, bw, bh, Style.NagbarText);
+            list.Rect(button.X, button.Y, button.W, button.H, Style.Nagbar);
             if (i == Hovered)
-                DrawList.Rect(fx + UnderlineMargin, fy + fh - UnderlineMargin - UnderlineWidth, fw - 2 * UnderlineMargin, UnderlineWidth, Style.NagbarText);
-            _ = DrawList.DrawAligned(Style.Font, Style.NagbarText, text, 1, fx, fy, fw, fh);
+                list.Rect(button.X + UnderlineMargin, button.Y + button.H - UnderlineMargin - UnderlineWidth, button.W - 2 * UnderlineMargin, UnderlineWidth, Style.NagbarText);
+            _ = list.TextIn(button, text, Style.NagbarText, Align.Center);
         }
-        DrawList.PopClip();
+        list.PopClip();
     }
 }

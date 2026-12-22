@@ -85,7 +85,7 @@ class TestMotion : IGame
         var x = Ed.CaretX(id, 0);
         Test.Check(Math.Abs(x - Ed.TextX(id)) < 0.5f, $"the caret at column 1 is at x {x}, want {Ed.TextX(id)}");
         for (var i = 0; i < n; i++)
-            Test.Check(!(Ed.CmdKind(i) == Ed.Rect && Ed.CmdX(i) == x && Ed.CmdW(i) == Ed.CaretWidth()),
+            Test.Check(!(Ed.CmdKind(i) == DrawKind.Rect && Ed.CmdX(i) == x && Ed.CmdW(i) == Ed.CaretWidth()),
                 "the caret was drawn into the window texture");
         var m = lider.MotionOf(w) ?? throw new Exception("no motion");
         var y = Ed.CaretY(id, 0) + Ed.ScrollY(id);

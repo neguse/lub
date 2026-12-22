@@ -96,7 +96,7 @@ class TestZen : IGame
         var n = Ed.Draw(id, pxW, PanelView.BasePxH);
         var right = 0f;
         for (var i = 0; i < n; i++)
-            if (Ed.CmdKind(i) == Ed.Glyphs)
+            if (Ed.CmdKind(i) == DrawKind.Text)
                 right = Math.Max(right, Ed.CmdX(i) + Ed.CmdW(i));
         return right;
     }

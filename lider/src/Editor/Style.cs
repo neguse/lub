@@ -1,4 +1,4 @@
-// Editor colors, padding, and font ids.
+// Colors and padding of the editor.
 // Colors are Lite XL's default colors (colors/default.lua) with lider's colors layered on top (a night indigo background, no warm colors for text).
 // Colors are numbers with RGBA packed into 32 bits (R in the top 8 bits).
 
@@ -16,24 +16,6 @@ static class Style
     public const string TabText = "    ";
     // px moved per wheel notch
     public const float WheelScroll = 50;
-
-    // Font ids. lider draws with its own monospace font, so the names are used only to tell them apart
-    public const int Font = 1;
-    public const int BigFont = 2;
-    public const int IconFont = 3;
-    public const int IconBigFont = 4;
-    public const int CodeFont = 5;
-
-    public static string FontName(int id)
-    {
-        if (id == Font || id == BigFont)
-            return "FiraSans-Regular.ttf";
-        if (id == IconFont || id == IconBigFont)
-            return "icons.ttf";
-        if (id == CodeFont)
-            return "JetBrainsMono-Regular.ttf";
-        return "";
-    }
 
     // No background is painted on the surface (the back layers and the glow of executed lines show through)
     public const int Background = 0;
