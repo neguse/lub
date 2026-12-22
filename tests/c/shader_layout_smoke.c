@@ -1,9 +1,9 @@
 // Buffer layout smoke: StructuredBuffer<T> element structs must have the same
 // layout on every target, so shader_compile rejects a struct whose std430
 // layout differs from tight packing and accepts one that is already aligned.
-// Runs on the SDL_GPU (SPIR-V) target, where std430 applies, and on Apple
-// also on the Metal target, which must give the same verdicts and emit the
-// packed twin struct that makes the MSL layout tight. It also checks that
+// Runs on the SDL_GPU (SPIR-V) target, where std430 applies, and on the Metal
+// target, which must give the same verdicts and declare the elements with the
+// packed vector types that make the MSL layout tight. It also checks that
 // separately declared textures and samplers pair up, and that shapes lub
 // can't bind fail the compile instead of reaching the GPU. The WGSL target
 // (what the web player runs) checks the pairing and the bind groups the
@@ -60,7 +60,7 @@ static void expect(const char *label, const char *members, int should_pass,
             label, refl.storage_bufs[0].elem_stride, stride);
       if (g_target == SHADER_TARGET_METAL && strstr(members, "float3"))
         CHECK(strstr((const char *)vsb.spirv, "packed_float3 pos") != NULL,
-              "%s: MSL lacks the packed twin struct", label);
+              "%s: MSL does not pack float3", label);
     }
   } else {
     CHECK(!ok, "%s: compile should have failed", label);
@@ -161,6 +161,38 @@ static void expect_fs(const char *label, const char *decls, const char *body,
            "  return %s; }\n",
            decls, body);
   expect_graphics(label, kQuadVs, fs, pairs, err_needle);
+}
+
+// Every vector that an MSL buffer holds is packed, also the ones inside of
+// nested structs and arrays, and elements that are vectors themselves.
+static void run_msl_packing(void) {
+  const char *cs =
+      "struct Bone { float3 tip; float w; };\n"
+      "struct Limb { Bone root; Bone rest[2]; float4x4 bind; };\n"
+      "StructuredBuffer<Limb> src;\n"
+      "StructuredBuffer<float3> loose;\n"
+      "RWStructuredBuffer<Limb> dst;\n"
+      "[shader(\"compute\")][numthreads(1, 1, 1)]\n"
+      "void cs_main(uint3 id : SV_DispatchThreadID) {\n"
+      "  Limb l = src[id.x];\n"
+      "  l.rest[1].tip = mul(l.bind, float4(src[id.y].root.tip, 1)).xyz;\n"
+      "  dst[id.x] = l;\n"
+      "  dst[id.x].rest[0].tip.y += loose[id.x].y; }\n";
+  const char *want[] = {"packed_float3 tip", "packed_float3 device*",
+                        "packed_float4, int(4)>"};
+  const char *label = "msl packing";
+  ShaderBlob b = {0};
+  ShaderReflection refl;
+  char err[1024] = {0};
+  int ok = shader_compile_compute(cs, SHADER_TARGET_METAL, &b, &refl, err,
+                                  sizeof(err));
+  if (ok) {
+    const char *msl = (const char *)b.spirv;
+    for (int i = 0; i < 3; i++)
+      CHECK(strstr(msl, want[i]) != NULL, "%s: MSL lacks '%s'", label, want[i]);
+    shader_blob_free(&b);
+  }
+  report(label, ok, NULL, err);
 }
 
 // SDL_GPU runs on Vulkan 1.0, which takes SPIR-V 1.0 only.
@@ -641,12 +673,11 @@ int main(void) {
   run_ub_limit_target(SHADER_TARGET_WGSL);
   run_shared_stage(SHADER_TARGET_SDLGPU);
   run_shared_stage(SHADER_TARGET_WGSL);
-#ifdef __APPLE__
   run_target(SHADER_TARGET_METAL);
+  run_msl_packing();
   run_texture_target(SHADER_TARGET_METAL);
   run_ub_limit_target(SHADER_TARGET_METAL);
   run_shared_stage(SHADER_TARGET_METAL);
-#endif
   if (g_failures) {
     printf("%d failure(s)\n", g_failures);
     return 1;

@@ -106,7 +106,7 @@ target_include_directories(tess2 PUBLIC third_party/libtess2/Include)
 # from the shader cache (src/shader_cache.h), which a player with Slang
 # fills. iOS and Android have no Slang prebuilt, so they are always built
 # this way.
-set(SLANG_VERSION "2026.8.1")
+set(SLANG_VERSION "2026.24.2")
 # The prebuilt lib/ (and bin/ on Windows) is fetched for the target architecture.
 # A cross build points this at its own tree so it does not mix with the host's libraries.
 set(SLANG_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/slang" CACHE PATH "Slang prebuilt lib/ and bin/")
