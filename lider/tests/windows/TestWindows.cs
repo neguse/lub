@@ -189,7 +189,7 @@ class TestWindows : IGame
     void PressTitle(Window window, float u)
     {
         var a = lider.WindowAngle(window) + (u - 0.5f) * PanelView.BaseW * window.Scale / Space.R;
-        var at = Space.At(a, lider.Panel(window).TitleY(lider.WindowY(window), window.Scale), Space.R);
+        var at = lider.PointAt(a, lider.Panel(window).TitleY(lider.WindowY(window), window.Scale));
         lider.ClickAlong(at);
     }
 }

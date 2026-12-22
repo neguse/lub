@@ -48,6 +48,8 @@ class LiderTest
     public PanelView Panel(Window window) => lider.Panel(window);
     public TitleView TitleOf(Window window) => lider.TitleOf(window);
     public WindowMotion? MotionOf(Window window) => lider.Stage.MotionOf(window);
+    // Whether the running version is shown beside a changed file (else between its lines)
+    public bool DiffBeside() => lider.DiffBeside;
     public void ShowTab(Window window, int tab) => lider.ShowTab(window, tab);
     // Without lider's windows, only the game
     public bool Hidden() => lider.Stage.Hidden;
@@ -80,6 +82,9 @@ class LiderTest
     public float WindowAngle(Window window) => lider.Stage.AngleOf(window);
     public float WindowY(Window window) => lider.Stage.HeightOf(window);
     public float BoardAngle() => lider.Stage.AngleOf(lider.InspectWindow);
+    // The point of the space at that angle and height of the cylinder around the viewer, which is unrolled outside XR
+    public Vec3 PointAt(float angle, float y) => lider.Stage.Eye.Around().At(angle, y, Space.R);
+    public bool Unrolled() => lider.Stage.Eye.Unrolled();
     // Px of a point of the space, and of a point of a screen
     public Vec2 ViewportPoint(Vec3 point) => lider.ViewportPoint(point);
     public Vec2 SurfacePx(Screen screen, float x, float y) => lider.Stage.Eye.PxAt(screen, x, y);

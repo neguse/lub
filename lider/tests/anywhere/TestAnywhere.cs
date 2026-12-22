@@ -53,7 +53,7 @@ class TestAnywhere : IGame
                 var px = (int)(moved.Size.X * PanelView.BasePxW / PanelView.BaseW * lider.PixelRatio());
                 Test.Check(moved.Size.X > 0 && lider.GameInput().W == px, $"the picture is {lider.GameInput().W} px wide, want {px}");
                 // Point slightly to the bottom right of the image's middle
-                var at = lider.ViewportPoint(Space.At(lider.WindowAngle(moved) + moved.Size.X * 0.25f / Space.R, lider.WindowY(moved) - moved.Size.Y * 0.25f, Space.R));
+                var at = lider.ViewportPoint(lider.PointAt(lider.WindowAngle(moved) + moved.Size.X * 0.25f / Space.R, lider.WindowY(moved) - moved.Size.Y * 0.25f));
                 lider.MouseMove(at.X, at.Y);
                 Test.Near(lider.GameInput().At().X, lider.GameInput().W * 0.75f, "the pointed x in the picture", lider.GameInput().W * 0.02f);
                 Test.Near(lider.GameInput().At().Y, lider.GameInput().H * 0.75f, "the pointed y in the picture", lider.GameInput().H * 0.02f);

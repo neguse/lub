@@ -54,7 +54,7 @@ class TestDiffInline : IGame
         if (frames == 8)
         {
             Test.Check(doc.Text(7) == "        Hp = 20;" && doc.Text(8) == "    }", $"the edit went wrong: {doc.Text(7)} / {doc.Text(8)}");
-            Test.Check(!PanelView.SideBySide && panel.Inline && !panel.OldShown, "code:diff-side did not switch to inline");
+            Test.Check(!lider.DiffBeside() && panel.Inline && !panel.OldShown, "code:diff-side did not switch to inline");
             var olds = doc.InlineOld();
             Test.Check(olds.Count == 2 && olds[0] == 7 && olds[1] == 8 && doc.InlineAt()[0] == 8 && doc.InlineAt()[1] == 8,
                 "the live lines Hp = 1 and Hp = 2 are not above line 8");

@@ -214,7 +214,7 @@ class TestFields : IGame
         var a = lider.WindowAngle(window) + (px / PanelView.BasePxW - 0.5f) * PanelView.BaseW * window.Scale / Space.R;
         var y = (0.5f - py / PanelView.BasePxH) * PanelView.BaseH * window.Scale;
         var line = window.Code().Doc().Line();
-        lider.ClickAlong(Space.At(a, y, Space.R));
+        lider.ClickAlong(lider.PointAt(a, y));
         Test.Check(window.Code().Doc().Line() == line, "pressing the mark moved the cursor");
         Test.Check(lider.Fields().IsSelected("Mote", Id(0)), "pressing the mark did not select the instance");
         lider.Fields().Toggle("Mote", Id(0));
