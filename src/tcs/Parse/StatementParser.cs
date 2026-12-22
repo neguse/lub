@@ -179,8 +179,7 @@ static class StatementParser
         if (tokens.Take(TokenKind.PlusPlus) || tokens.Take(TokenKind.MinusMinus))
         {
             RefuseTarget(tokens, value, isWhole);
-            var one = new ExpressionSyntax(tokens.Of(token), new NumberSyntax("1"));
-            return new AssignSyntax(value, token.Kind == TokenKind.PlusPlus ? BinaryOperator.Add : BinaryOperator.Subtract, one);
+            return new StepSyntax(value, token.Kind == TokenKind.PlusPlus ? BinaryOperator.Add : BinaryOperator.Subtract);
         }
         var isEnd = tokens.Is(TokenKind.Semicolon) || tokens.Is(TokenKind.CloseParen);
         if (isEnd && first.Kind != TokenKind.PlusPlus && first.Kind != TokenKind.MinusMinus && !(isWhole && value.Form is InvocationSyntax))

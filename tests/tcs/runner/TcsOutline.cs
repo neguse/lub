@@ -160,6 +160,7 @@ sealed class TcsOutline
                 Expression(x.Target);
                 Expression(x.Value);
                 break;
+            case StepSyntax x: Expression(x.Target); break;
             case CallSyntax x: Expression(x.Call); break;
             case DiscardSyntax x: Expression(x.Value); break;
             case IfSyntax x:
@@ -208,6 +209,7 @@ sealed class TcsOutline
         LocalSyntax => "local",
         DeconstructSyntax => "deconstruct",
         AssignSyntax x => $"assign {x.Operator}",
+        StepSyntax x => $"step {x.Operator}",
         CallSyntax => "evaluate",
         DiscardSyntax => "discard",
         IfSyntax => "if",

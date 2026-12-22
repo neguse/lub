@@ -27,6 +27,7 @@ static class Bats
         var b = bats.Any(); //! Any needs a value for test; write xs.Count > 0
         var c = bats.Sum(); //! Sum needs a value for number; write xs.Sum(x => x)
         var d = bats.Length; //! no Length; a List has Count
+        bats.Length = 0; //! no Length; a List has Count
         var e = bats.Average(); //! write xs.Sum(x => ...) / xs.Count
     }
 }
