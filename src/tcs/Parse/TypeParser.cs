@@ -1,0 +1,165 @@
+using Syntax;
+
+namespace Parse;
+
+static class TypeParser
+{
+    const int DeepestLook = 50;
+
+    // byte int long float double
+    public static bool IsNumber(TokenKind kind) =>
+        kind == TokenKind.Byte || kind == TokenKind.Int || kind == TokenKind.Long || kind == TokenKind.Float || kind == TokenKind.Double;
+
+    // Whether it is a word that names a type.
+    public static bool IsBuiltIn(TokenKind kind) =>
+        IsNumber(kind) || kind == TokenKind.Bool || kind == TokenKind.String || kind == TokenKind.ForeignType;
+
+    // named_type '?'? | tuple_type '?'?
+    public static TypeSyntax ReadType(Tokens tokens)
+    {
+        var start = tokens.Position();
+        tokens.Deeper();
+        TypeForm form = tokens.Is(TokenKind.OpenParen) ? ReadTuple(tokens) : ReadNamed(tokens);
+        var type = new TypeSyntax(tokens.Since(start), form);
+        var question = tokens.Now();
+        if (tokens.Is(TokenKind.Question) || tokens.Is(TokenKind.QuestionQuestion))
+        {
+            _ = tokens.Next();
+            if (question.Kind == TokenKind.QuestionQuestion) tokens.Refuse(tokens.Of(question), "one ? is enough: what is not there is not there");
+            if (form is NamedType named && named.Name == "Func" && !tokens.IsLibrary)
+                tokens.Refuse(tokens.Of(question), "a Func is always there; a Func<...>? stands only in the files of a library");
+            type = new TypeSyntax(tokens.Since(start), new MaybeType(type));
+        }
+        RefuseArray(tokens);
+        tokens.Higher(1);
+        return type;
+    }
+
+    static void RefuseArray(Tokens tokens)
+    {
+        while (tokens.Is(TokenKind.OpenBracket))
+        {
+            tokens.Refuse(tokens.Of(tokens.Now()), "there are no arrays; write List<T> or Grid<T>");
+            tokens.SkipBrackets();
+            _ = tokens.Take(TokenKind.Question);
+        }
+    }
+
+    // name type_arguments?
+    public static NamedType ReadNamed(Tokens tokens)
+    {
+        var token = tokens.Now();
+        if (tokens.Take(TokenKind.ForeignType))
+        {
+            tokens.Refuse(tokens.Of(token), Words.Advice(token.Text));
+            return new NamedType("", []);
+        }
+        if (IsBuiltIn(tokens.Ahead(0))) return new NamedType(tokens.Next().Text, []);
+        var start = tokens.Position();
+        var name = tokens.ExpectName("a type");
+        while (tokens.Is(TokenKind.Dot) && tokens.Ahead(1) == TokenKind.Name)
+        {
+            _ = tokens.Next();
+            _ = tokens.Next();
+            tokens.Refuse(tokens.Since(start), "a type has a name of one word that no other has; nothing stands in front of it");
+            name = new Name(name.At, "");
+        }
+        List<TypeSyntax> arguments = [];
+        if (tokens.Is(TokenKind.Less)) arguments = ReadArguments(tokens);
+        return new NamedType(name.Text, arguments);
+    }
+
+    // A named type that is a type of its own, without a ? behind it.
+    public static TypeSyntax ReadNamedType(Tokens tokens)
+    {
+        var start = tokens.Position();
+        var named = ReadNamed(tokens);
+        return new TypeSyntax(tokens.Since(start), named);
+    }
+
+    // '<' type (',' type)* '>'
+    public static List<TypeSyntax> ReadArguments(Tokens tokens)
+    {
+        tokens.Expect(TokenKind.Less);
+        List<TypeSyntax> arguments = [ReadType(tokens)];
+        while (tokens.Take(TokenKind.Comma)) arguments.Add(ReadType(tokens));
+        tokens.Expect(TokenKind.Greater);
+        return arguments;
+    }
+
+    // '(' type name (',' type name)+ ')'
+    static TupleType ReadTuple(Tokens tokens)
+    {
+        var start = tokens.Position();
+        tokens.Expect(TokenKind.OpenParen);
+        List<TupleElement> elements = [ReadElement(tokens)];
+        while (tokens.Take(TokenKind.Comma)) elements.Add(ReadElement(tokens));
+        tokens.Expect(TokenKind.CloseParen);
+        if (elements.Count == 1) tokens.Refuse(tokens.Since(start), "a tuple has two parts or more");
+        return new TupleType(elements);
+    }
+
+    static TupleElement ReadElement(Tokens tokens)
+    {
+        var type = ReadType(tokens);
+        if (!tokens.Is(TokenKind.Comma) && !tokens.Is(TokenKind.CloseParen)) return new TupleElement(type, tokens.ExpectName("a name for this part"));
+        tokens.Refuse(type.At, "each part of a tuple has a name: (int Low, int High)");
+        return new TupleElement(type, new Name(type.At, ""));
+    }
+
+    // ---- Looking ahead, without reading
+
+    // The number of the token behind the type that would begin at token number `from`. null when none can begin there. What only C# has, such as
+    // int[] or A.B, counts as a type, so that ReadType can say what is wrong with it.
+    public static int? Behind(Tokens tokens, int from) => Look(tokens, from, 0);
+
+    static int? Look(Tokens tokens, int from, int depth)
+    {
+        if (depth == DeepestLook) return null;
+        if ((tokens.KindAt(from) == TokenKind.OpenParen ? LookTuple(tokens, from, depth) : LookNamed(tokens, from, depth)) is not { } at) return null;
+        var end = at;
+        if (tokens.KindAt(end) == TokenKind.Question || tokens.KindAt(end) == TokenKind.QuestionQuestion) end++;
+        while (tokens.KindAt(end) == TokenKind.OpenBracket && (tokens.KindAt(end + 1) == TokenKind.CloseBracket || tokens.KindAt(end + 1) == TokenKind.Comma))
+        {
+            if (tokens.Match(end) is not { } close) return null;
+            end = close + 1;
+        }
+        return end;
+    }
+
+    public static int? BehindNamed(Tokens tokens, int from) => LookNamed(tokens, from, 0);
+
+    static int? LookNamed(Tokens tokens, int from, int depth)
+    {
+        if (IsBuiltIn(tokens.KindAt(from))) return from + 1;
+        if (tokens.KindAt(from) != TokenKind.Name) return null;
+        var end = from + 1;
+        while (tokens.KindAt(end) == TokenKind.Dot && tokens.KindAt(end + 1) == TokenKind.Name) end += 2;
+        return tokens.KindAt(end) == TokenKind.Less ? LookArguments(tokens, end, depth) : end;
+    }
+
+    // The number of the token behind the type arguments that would begin with the < at token number `from`.
+    public static int? BehindArguments(Tokens tokens, int from) => LookArguments(tokens, from, 0);
+
+    static int? LookArguments(Tokens tokens, int from, int depth)
+    {
+        var at = from;
+        while (at == from || tokens.KindAt(at) == TokenKind.Comma)
+        {
+            if (Look(tokens, at + 1, depth + 1) is not { } end) return null;
+            at = end;
+        }
+        return tokens.KindAt(at) == TokenKind.Greater ? at + 1 : null;
+    }
+
+    static int? LookTuple(Tokens tokens, int from, int depth)
+    {
+        var at = from;
+        while (at == from || tokens.KindAt(at) == TokenKind.Comma)
+        {
+            if (Look(tokens, at + 1, depth + 1) is not { } end) return null;
+            at = tokens.KindAt(end) == TokenKind.Name ? end + 1 : end;
+        }
+        return tokens.KindAt(at) == TokenKind.CloseParen ? at + 1 : null;
+    }
+}
