@@ -9,89 +9,70 @@ using LiderCore;
 
 class TestWhatis : IGame
 {
-    Lider lider = new Lider { };
+    LiderTest lider = new LiderTest { };
     int frames = 0;
     int stage = 0;
     int nextAt = 25;
-    bool failed = false;
 
     public void Init()
     {
-        TestInit();
-        lider.Init();
+        lider.Init(640, 360);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame(dt);
         lider.Frame(dt);
-    }
-
-    static void TestInit()
-    {
-        App.Config(new ConfigOptions { Width = 640, Height = 360 });
     }
 
     void TestFrame(float dt)
     {
         // Change the ratio before pointing, so that the game's texture is recreated
-        Lider.PixelRatio = 2;
+        lider.SetPixelRatio(2);
         // Wait for the game build
-        if (failed || GameApp.Frames == 0)
+        if (Test.Failed || lider.GameFrames() == 0)
             return;
         frames++;
         if (frames > 400)
         {
-            Check(false, $"stage {stage} did not finish: {Lider.What.Join(" / ")}");
+            Test.Check(false, $"stage {stage} did not finish: {lider.What().Join(" / ")}");
             return;
         }
         if (frames < nextAt)
             return;
         var (w, h) = Gfx.Size();
         // Middle of the game view (depending on the arrangement, the view covers only part of the screen)
-        var pictureOrNull = Lider.Screens[0].Windows[0].ContentRect;
+        var pictureOrNull = lider.Backdrop().Windows[0].ContentRect;
         var at = pictureOrNull is { } picture ? new Vec2(picture.X + picture.W * 0.5f, picture.Y + picture.H * 0.5f) : new Vec2(w / 2, h / 2);
-        var what = Lider.What.Join(" / ");
+        var what = lider.What().Join(" / ");
         if (stage == 0)
         {
             // The code of the pointed object can be inspected or opened only while the game is paused
-            Lider.TogglePause();
-            Lider.HoverAt(at.X, at.Y);
+            lider.TogglePause();
+            lider.HoverAt(at.X, at.Y);
             stage = 1;
         }
         else if (stage == 1 && what != "")
         {
-            Check(what.StartsWith("Game.Quad (game/Game.cs:"), $"what: {what}");
-            Check(what.Contains(" / ← Game.OnFrame (game/Game.cs:"), $"the caller is missing: {what}");
+            Test.Check(what.StartsWith("Game.Quad (game/Game.cs:"), $"what: {what}");
+            Test.Check(what.Contains(" / ← Game.Frame (game/Game.cs:"), $"the caller is missing: {what}");
             // Top-left corner of the view (where there is no object)
-            Lider.HoverAt(at.X - (pictureOrNull is { } p ? p.W : w) * 0.5f + 1, at.Y - (pictureOrNull is { } pictureNow ? pictureNow.H : h) * 0.5f + 1);
+            lider.HoverAt(at.X - (pictureOrNull is { } p ? p.W : w) * 0.5f + 1, at.Y - (pictureOrNull is { } pictureNow ? pictureNow.H : h) * 0.5f + 1);
             stage = 2;
             nextAt = frames + 10;
         }
         else if (stage == 2)
         {
-            Check(what == "", $"the empty place has a what: {what}");
+            Test.Check(what == "", $"the empty place has a what: {what}");
             // The footprint board is in front, so use a middle click, which picks the game object behind it
-            lider.OnEvent(new MouseDownEvent(MouseButton.Middle, new Vec2(at.X, at.Y)));
+            lider.MouseDown(at.X, at.Y, MouseButton.Middle);
             stage = 3;
         }
-        else if (stage == 3 && (Lider.Work ?? throw new Exception("no work")).Focus() is { } focus)
+        else if (stage == 3 && lider.Work().Focus() is { } focus)
         {
-            var work = Lider.Work ?? throw new Exception("no work");
-            Check(focus.Path.EndsWith("game/Game.cs"), $"the click opened {focus.Path}");
-            if (failed)
-                return;
-            Console.WriteLine("PASS");
-            App.Quit(0);
+            Test.Check(focus.Path.EndsWith("game/Game.cs"), $"the click opened {focus.Path}");
+            Test.Pass();
         }
-    }
-
-    void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
     }
 }

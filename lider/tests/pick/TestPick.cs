@@ -12,105 +12,78 @@ using LiderCore;
 
 class TestPick : IGame
 {
-    Lider lider = new Lider { };
+    LiderTest lider = new LiderTest { };
     const int DrawLine = 11;
     int frames = 0;
     float waited = 0;
     int phase = 0;
-    bool failed = false;
 
     public void Init()
     {
-        TestInit();
-        lider.Init();
+        lider.Init(640, 360);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame(dt);
         lider.Frame(dt);
-    }
-
-    static void TestInit()
-    {
-        App.Config(new ConfigOptions { Width = 640, Height = 360 });
     }
 
     void TestFrame(float dt)
     {
         // Wait for the game build
-        if (GameApp.Frames == 0 || failed)
+        if (lider.GameFrames() == 0 || Test.Failed)
             return;
         frames++;
         var (w, h) = Gfx.Size();
         // Middle of the game view (depending on the arrangement, the view covers only part of the screen)
-        var at = Lider.Screens[0].Windows[0].ContentRect is { } picture ? new Vec2(picture.X + picture.W * 0.5f, picture.Y + picture.H * 0.5f) : new Vec2(w / 2, h / 2);
+        var at = lider.Backdrop().Windows[0].ContentRect is { } picture ? new Vec2(picture.X + picture.W * 0.5f, picture.Y + picture.H * 0.5f) : new Vec2(w / 2, h / 2);
         if (frames == 3)
         {
-            Lider.FocusGame();
-            Click(1, at.X, at.Y);
+            lider.FocusGame();
+            lider.MouseDown(at.X, at.Y);
         }
         // Game objects can be pointed at and inspected only while paused
         if (frames == 13)
         {
-            Lider.FocusCode();
-            Lider.TogglePause();
+            lider.FocusCode();
+            lider.TogglePause();
         }
         if (frames < 23)
         {
-            Check(Lider.Work is not { } work || work.Focus() == null, $"a click on the running game opened {(Lider.Work is { } workNow && workNow.Focus() is { } found ? found.Path : "")}");
+            Test.Check(lider.Work().Focus() == null, $"a click on the running game opened {(lider.Work().Focus() is { } found ? found.Path : "")}");
             return;
         }
         if (frames == 23)
-            Click(1, at.X, at.Y);
+            lider.MouseDown(at.X, at.Y);
         if (frames <= 23)
             return;
         waited += dt;
-        var focusOrNull = Lider.Work is { } w2 ? w2.Focus() : null;
-        if (focusOrNull is not { } focus || !focus.Path.EndsWith("Game.cs"))
+        if (lider.Work().Focus() is not { } focus || !focus.Path.EndsWith("Game.cs"))
         {
-            Check(waited < 30, "the drawing code was not opened in 30 seconds");
+            Test.Check(waited < 30, "the drawing code was not opened in 30 seconds");
             return;
         }
-        var w0 = Lider.Work ?? throw new Exception("no work");
         if (phase == 1 && focus.Line() == 0)
         {
-            Check(waited < 30, "the middle click did not pick through the panel in 30 seconds");
+            Test.Check(waited < 30, "the middle click did not pick through the panel in 30 seconds");
             return;
         }
-        Check(focus.Line() == DrawLine - 1, $"opened line {focus.Line() + 1}, want {DrawLine}");
-        if (failed)
+        Test.Check(focus.Line() == DrawLine - 1, $"opened line {focus.Line() + 1}, want {DrawLine}");
+        if (Test.Failed)
             return;
         if (phase == 0)
         {
             // While paused, the state is reloaded every frame, but instance ids do not change, so it can narrow to the pressed instance
-            var shown = "";
-            foreach (var n in GameApp.Inspect("Game", 0, 10))
-                if (n.Name == "Shown")
-                    shown = n.Id;
-            Check(shown != "" && Lider.Inspector.Tree.ScopeId == shown && Lider.Inspector.Tree.ScopeClass == "Quad", $"opening did not scope to the drawing quad: {Lider.Inspector.Tree.Crumbs().Join("|")}");
+            var shown = lider.Values(LiderTest.Game).FirstOrNull(node => node.Name == "Shown") is { } quad ? quad.Id : "";
+            Test.Check(shown != "" && lider.Inspector().Tree.ScopeId == shown && lider.Inspector().Tree.ScopeClass == "Quad", $"opening did not scope to the drawing quad: {lider.Inspector().Tree.Crumbs().Join("|")}");
             phase = 1;
             waited = 0;
             focus.MoveTo(0, 0);
-            Click(2, at.X, at.Y);
+            lider.MouseDown(at.X, at.Y, MouseButton.Middle);
             return;
         }
-        Console.WriteLine("PASS");
-        App.Quit(0);
-    }
-
-    void Click(int button, float x, float y)
-    {
-        // TODO(tcs): a button is one of the enum MouseButton now
-        lider.OnEvent(new MouseDownEvent(button, new Vec2(x, y)));
-    }
-
-    void Check(bool cond, string message)
-    {
-        if (cond || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
+        Test.Pass();
     }
 }

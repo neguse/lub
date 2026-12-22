@@ -8,26 +8,20 @@ using LiderEditor;
 
 class TestFollow : IGame
 {
-    Lider lider = new Lider { };
+    LiderTest lider = new LiderTest { };
     const string Formatted = "public static class Target\n{\n    static int One(int a, int b)\n    {\n        return a + b;\n    }\n}\n";
     bool ran = false;
-    bool failed = false;
 
     public void Init()
     {
-        TestInit();
-        lider.Init();
+        lider.Init(640, 360);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame(dt);
         lider.Frame(dt);
-    }
-
-    static void TestInit()
-    {
-        App.Config(new ConfigOptions { Width = 640, Height = 360 });
     }
 
     void TestFrame(float dt)
@@ -35,44 +29,32 @@ class TestFollow : IGame
         if (ran)
             return;
         ran = true;
-        var w = Lider.Work ?? throw new Exception("no work");
+        var w = lider.Work();
         var path = Options.TestFile;
-        Check(!w.FollowDisk, "following without --follow-disk");
+        Test.Check(!w.FollowDisk, "following without --follow-disk");
         w.FocusOn(path);
-        var doc = w.Focus() ?? throw new Exception("no focus");
+        var doc = lider.FocusFile();
         w.FollowDisk = true;
         w.Tick(0);
 
         // Put the cursor on the character b of a line where only whitespace changes
-        Check(doc.Find("b)"), "no 'b)'");
+        Test.Check(doc.Find("b)"), "no 'b)'");
         var saved = doc.Saved;
         _ = Io.SaveText(path, Formatted);
         w.Tick(0);
         doc.Sync();
-        Check(doc.Text(2) == "    static int One(int a, int b)", $"line 3: {doc.Text(2)}");
-        Check(doc.Text(4) == "        return a + b;", $"line 5: {doc.Text(4)}");
-        Check(!EditorHost.Dirty(doc.Id), "the formatted file is dirty");
-        Check(doc.Saved > saved, "not treated as a save");
-        Check(doc.Text(2).ByteAt(doc.Col()) == 'b', $"the cursor moved to column {doc.Col()}");
+        Test.Check(doc.Text(2) == "    static int One(int a, int b)", $"line 3: {doc.Text(2)}");
+        Test.Check(doc.Text(4) == "        return a + b;", $"line 5: {doc.Text(4)}");
+        Test.Check(!Ed.Dirty(doc.Id), "the formatted file is dirty");
+        Test.Check(doc.Saved > saved, "not treated as a save");
+        Test.Check(doc.Text(2).ByteAt(doc.Col()) == 'b', $"the cursor moved to column {doc.Col()}");
 
         // Not copied into a window that is being edited
         doc.Type("// typing\n");
         var typed = doc.Lines().Count;
         _ = Io.SaveText(path, "public static class Target\n{\n}\n");
         w.Tick(0);
-        Check(doc.Lines().Count == typed, "overwrote a dirty window");
-        if (failed)
-            return;
-        Console.WriteLine("PASS");
-        App.Quit(0);
-    }
-
-    void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
+        Test.Check(doc.Lines().Count == typed, "overwrote a dirty window");
+        Test.Pass();
     }
 }

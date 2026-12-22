@@ -8,56 +8,48 @@ using LiderCore;
 
 class TestArea : IGame
 {
-    Lider lider = new Lider { };
+    LiderTest lider = new LiderTest { };
     const float X = 320;
     const float Y = 0;
     const float W = 800;
     const float H = 540;
     int frames = 0;
     float waited = 0;
-    bool failed = false;
     bool pausing = false;
 
     public void Init()
     {
-        TestInit();
-        lider.Init();
-        // Check in the overlay arrangement (the code panels laid out in a single row on the cylinder screen in space)
-        _ = Lider.Arrange(Lider.Overlay);
+        lider.Init(1280, 720, overlay: true);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame(dt);
         lider.Frame(dt);
-    }
-
-    static void TestInit()
-    {
-        App.Config(new ConfigOptions { Width = 1280, Height = 720 });
     }
 
     void TestFrame(float dt)
     {
         frames++;
         waited += dt;
-        if (failed)
+        if (Test.Failed)
             return;
         if (pausing)
         {
             Pause();
             return;
         }
-        var w = Lider.Work ?? throw new Exception("no work");
+        var w = lider.Work();
         if (frames == 2)
         {
-            Lider.SetArea(X, Y, W, H);
+            lider.SetArea(X, Y, W, H);
             return;
         }
         if (frames == 4)
         {
-            var alone = Lider.BoardViewport();
-            Check(Near(alone.X, X), $"without a window, the inspector's left edge is at {alone.X}, want {X}");
+            var alone = lider.BoardViewport();
+            Test.Check(Near(alone.X, X), $"without a window, the inspector's left edge is at {alone.X}, want {X}");
             w.FocusOn(Options.TestFile);
             waited = 0;
             return;
@@ -65,21 +57,21 @@ class TestArea : IGame
         // Wait until the panel opens and stops (2 seconds)
         if (frames < 5 || waited < 2)
             return;
-        var window = w.FocusWindow ?? throw new Exception("no focus window");
-        var angle = Lider.WindowAngle(w, window);
+        var window = lider.FocusWindow();
+        var angle = lider.WindowAngle(window);
         var half = window.UnscaledSize().X * window.Scale * 0.5f;
-        var y = Lider.WindowY(w, window);
+        var y = lider.WindowY(window);
         var top = y + (window.UnscaledSize().Y + PanelView.TitleH) * 0.5f * window.Scale;
         var bottom = y - window.UnscaledSize().Y * 0.5f * window.Scale;
-        var left = Lider.ViewportPoint(Space.At(angle - half / Space.R, top, Space.R));
-        var right = Lider.ViewportPoint(Space.At(angle + half / Space.R, bottom, Space.R));
-        Check(Near(right.X, X + W), $"the window's right edge is at {right.X}, want {X + W}");
-        Check(left.X > X && left.Y >= Y - 2 && right.Y <= Y + H + 2, $"the window is outside the area: {left.X},{left.Y} - {right.X},{right.Y}");
-        var board = Lider.BoardViewport();
-        Check(board.X >= X - 2 && board.Z <= left.X && board.Y >= Y - 2 && board.W <= Y + H + 2,
+        var left = lider.ViewportPoint(Space.At(angle - half / Space.R, top, Space.R));
+        var right = lider.ViewportPoint(Space.At(angle + half / Space.R, bottom, Space.R));
+        Test.Check(Near(right.X, X + W), $"the window's right edge is at {right.X}, want {X + W}");
+        Test.Check(left.X > X && left.Y >= Y - 2 && right.Y <= Y + H + 2, $"the window is outside the area: {left.X},{left.Y} - {right.X},{right.Y}");
+        var board = lider.BoardViewport();
+        Test.Check(board.X >= X - 2 && board.Z <= left.X && board.Y >= Y - 2 && board.W <= Y + H + 2,
             $"the inspector is outside the area or over the window: {board.X},{board.Y} - {board.Z},{board.W} (window from {left.X})");
         // Pausing needs recorded frames, so wait until the game starts running
-        if (failed || GameApp.Frames == 0)
+        if (Test.Failed || lider.GameFrames() == 0)
             return;
         pausing = true;
     }
@@ -92,14 +84,13 @@ class TestArea : IGame
         after++;
         if (after == 2)
         {
-            lider.OnEvent(new KeyDownEvent(Keys.F5, 0, 0, 0));
-            lider.OnEvent(new KeyUpEvent(Keys.F5, 0, 0, 0));
+            lider.Press(Key.F5);
             return;
         }
         if (after < 5)
             return;
-        var band = Lider.TimelineViewport();
-        var fail = GameApp.Position() != 0 ? "F5 did not pause"
+        var band = lider.TimelineViewport();
+        var fail = lider.FramesBack() != 0 ? "F5 did not pause"
             : band.X < X - 2 || band.Z > X + W + 2 || band.Y < Y + H - 60 || band.W > Y + H + 2
             ? $"the timeline is not at the bottom of the area: {band.X},{band.Y} - {band.Z},{band.W}" : "";
         Console.WriteLine(fail == "" ? "PASS" : $"FAIL {fail}");
@@ -109,14 +100,5 @@ class TestArea : IGame
     static bool Near(float a, float b)
     {
         return Math.Abs(a - b) < 4;
-    }
-
-    void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
     }
 }

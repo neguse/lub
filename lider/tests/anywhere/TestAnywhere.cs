@@ -7,23 +7,20 @@ using LiderCore;
 
 class TestAnywhere : IGame
 {
-    Lider lider = new Lider { };
+    LiderTest lider = new LiderTest { };
     int frames = 0;
     int stage = 0;
     int framesBefore = 0;
-    bool failed = false;
     Window? game = null;
 
     public void Init()
     {
-        App.Config(new ConfigOptions { Width = 1280, Height = 720 });
-        lider.Init();
-        // Check in the overlay arrangement (the code panels laid out in a single row on the cylinder screen in space)
-        _ = Lider.Arrange(Lider.Overlay);
+        lider.Init(1280, 720, overlay: true);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame();
         lider.Frame(dt);
     }
@@ -31,63 +28,46 @@ class TestAnywhere : IGame
     void TestFrame()
     {
         // Wait for the game build
-        if (failed || GameApp.Frames == 0)
+        if (Test.Failed || lider.GameFrames() == 0)
             return;
         frames++;
         if (frames % 10 != 0)
             return;
-        var w = Lider.Work ?? throw new Exception("no work");
+        var w = lider.Work();
         var now = stage;
         stage++;
         switch (now)
         {
             case 0:
-                var g = Lider.Screens[0].Windows[0];
+                var g = lider.Backdrop().Windows[0];
                 game = g;
-                // TODO(tcs): a question about the kind of a class: a union, an enum of kinds or a method of an interface
-                Check(g.Content is GameView && g.ContentRect != null, "the game is not on the backdrop at first");
-                Lider.MoveToNextScreen(w, g);
-                Check(w.ScreenOf(g) == w.CodeScreen, "the game did not move to the code screen");
-                framesBefore = GameApp.Frames;
+                Test.Check(g.Content is GameView && g.ContentRect != null, "the game is not on the backdrop at first");
+                lider.MoveToNextScreen(g);
+                Test.Check(w.ScreenOf(g) == w.CodeScreen, "the game did not move to the code screen");
+                framesBefore = lider.GameFrames();
                 break;
             case 1:
-                Check((game ?? throw new Exception("no game")).Position != null && (game ?? throw new Exception("no game")).ContentRect == null, "the game is not placed on the code screen");
-                Check(GameApp.Frames > framesBefore, "the game stopped after it moved");
                 var gameNow = game ?? throw new Exception("no game");
-                var px = (int)(gameNow.Size.X * PanelView.BasePxW / PanelView.BaseW * Lider.PixelRatio);
-                Check(gameNow.Size.X > 0 && GameApp.Map.W == px, $"the picture is {GameApp.Map.W} px wide, want {px}");
+                Test.Check(gameNow.Position != null && gameNow.ContentRect == null, "the game is not placed on the code screen");
+                Test.Check(lider.GameFrames() > framesBefore, "the game stopped after it moved");
+                var px = (int)(gameNow.Size.X * PanelView.BasePxW / PanelView.BaseW * lider.PixelRatio());
+                Test.Check(gameNow.Size.X > 0 && lider.GameInput().W == px, $"the picture is {lider.GameInput().W} px wide, want {px}");
                 // Point slightly to the bottom right of the image's middle
-                var at = Lider.ViewportPoint(Space.At(Lider.WindowAngle(w, gameNow) + gameNow.Size.X * 0.25f / Space.R, Lider.WindowY(w, gameNow) - gameNow.Size.Y * 0.25f, Space.R));
-                lider.OnEvent(new MouseMoveEvent(new Vec2(at.X, at.Y), new Vec2(0, 0)));
-                Near(GameApp.Map.X(), GameApp.Map.W * 0.75f, GameApp.Map.W * 0.02f, "the pointed x in the picture");
-                Near(GameApp.Map.Y(), GameApp.Map.H * 0.75f, GameApp.Map.H * 0.02f, "the pointed y in the picture");
+                var at = lider.ViewportPoint(Space.At(lider.WindowAngle(gameNow) + gameNow.Size.X * 0.25f / Space.R, lider.WindowY(gameNow) - gameNow.Size.Y * 0.25f, Space.R));
+                lider.MouseMove(at.X, at.Y);
+                Test.Near(lider.GameInput().At().X, lider.GameInput().W * 0.75f, "the pointed x in the picture", lider.GameInput().W * 0.02f);
+                Test.Near(lider.GameInput().At().Y, lider.GameInput().H * 0.75f, "the pointed y in the picture", lider.GameInput().H * 0.02f);
                 // Move the inspector to the next screen
-                w.FocusTo(Lider.InspectWindow);
-                Check(Lider.Run("window:move-to-next-screen"), "window:move-to-next-screen did not run");
-                Check(w.ScreenOf(Lider.InspectWindow) == Lider.Screens[0], "the inspector did not move to the backdrop");
+                w.FocusTo(lider.InspectWindow());
+                lider.Run("window:move-to-next-screen");
+                Test.Check(w.ScreenOf(lider.InspectWindow()) == lider.Backdrop(), "the inspector did not move to the backdrop");
                 break;
             case 2:
-                Check(w.ScreenOf(Lider.InspectWindow) == Lider.Screens[0], "the inspector did not stay on the backdrop");
-                if (!failed)
-                {
-                    Console.WriteLine("PASS");
-                    App.Quit(0);
-                }
+                Test.Check(w.ScreenOf(lider.InspectWindow()) == lider.Backdrop(), "the inspector did not stay on the backdrop");
+                Test.Pass();
+                break;
+            default:
                 break;
         }
-    }
-
-    void Near(float got, float want, float within, string message)
-    {
-        Check(Math.Abs(got - want) <= within, $"{message}: {got}, want {want}");
-    }
-
-    void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
     }
 }

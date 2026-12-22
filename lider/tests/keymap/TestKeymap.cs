@@ -11,34 +11,33 @@ using LiderEditor;
 
 class TestKeymap : IGame
 {
-    Lider lider = new Lider { };
+    LiderTest lider = new LiderTest { };
     const string Toggle = "inspector:toggle";
     // Key numbers are in order starting from A
-    const int KeyI = Keys.A + 8;
-    const int KeyO = Keys.A + 14;
+    const Key KeyI = Key.I;
+    const Key KeyO = Key.O;
     int frames = 0;
     int stage = 0;
     float waited = 0;
-    bool failed = false;
 
     public void Init()
     {
-        App.Config(new ConfigOptions { Width = 1280, Height = 720 });
-        lider.Init();
+        lider.Init(1280, 720);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame(dt);
         lider.Frame(dt);
     }
 
     void TestFrame(float dt)
     {
-        if (failed)
+        if (Test.Failed)
             return;
         frames++;
-        var w = Lider.Work ?? throw new Exception("no work");
+        var w = lider.Work();
         if (frames == 2)
             w.FocusOn(Options.TestFile);
         if (frames < 6)
@@ -47,66 +46,65 @@ class TestKeymap : IGame
         if (waited < 0.4f)
             return;
         waited = 0;
-        var search = Lider.Search;
+        var search = lider.Search();
         var now = stage;
         stage++;
         switch (now)
         {
             case 0:
-                Check(Keymap.StrokeOf(Toggle) == "alt+i" && Keymap.ShownOf(Toggle) == "Alt+I", $"the key at first: {Keymap.StrokeOf(Toggle)}");
+                Test.Check(lider.StrokeOf(Toggle) == "alt+i" && lider.ShownStrokeOf(Toggle) == "Alt+I", $"the key at first: {lider.StrokeOf(Toggle)}");
                 Pick(w);
-                Check(Lider.KeyFor == Toggle && search.Shown && search.Prompt.Contains(Toggle) && search.Prompt.Contains("Alt+I"), $"not waiting for a key: {search.Prompt}");
+                Test.Check(lider.KeyFor() == Toggle && search.Shown && search.Prompt.Contains(Toggle) && search.Prompt.Contains("Alt+I"), $"not waiting for a key: {search.Prompt}");
                 // Character keys without modifiers cannot be assigned
-                Key(Keys.A, 0, 'a');
-                Check(Lider.KeyFor == Toggle && search.Prompt.Contains("割り当てられない"), $"a plain letter was taken: {search.Prompt}");
+                lider.Press(Key.A);
+                Test.Check(lider.KeyFor() == Toggle && search.Prompt.Contains("割り当てられない"), $"a plain letter was taken: {search.Prompt}");
                 // The key that moves focus to the game cannot be taken
-                Key(Keys.F1, 0, 0);
-                Check(Lider.KeyFor == Toggle && Keymap.StrokeOf("focus:game") == "f1", "the key of focus:game was taken");
-                Key(KeyO, Keys.ModAlt, 'o');
-                Check(Lider.KeyFor == null && !search.Shown, "still waiting after a key");
-                Check(Keymap.StrokeOf(Toggle) == "alt+o" && Keymap.CommandsOf("alt+i") == "", $"the keys after the change: {Keymap.StrokeOf(Toggle)} / {Keymap.CommandsOf("alt+i")}");
+                lider.Press(Key.F1);
+                Test.Check(lider.KeyFor() == Toggle && lider.StrokeOf("focus:game") == "f1", "the key of focus:game was taken");
+                lider.Press(KeyO, KeyMods.Alt);
+                Test.Check(lider.KeyFor() == null && !search.Shown, "still waiting after a key");
+                Test.Check(lider.StrokeOf(Toggle) == "alt+o" && lider.CommandsOf("alt+i") == "", $"the keys after the change: {lider.StrokeOf(Toggle)} / {lider.CommandsOf("alt+i")}");
                 break;
             case 1:
                 var textOrNull = Io.LoadText("liderdata/keys.txt").Text;
-                Check(textOrNull is { } text && text.Contains($"alt+o {Toggle}\n") && text.Contains("alt+i\n"), $"the file: {textOrNull ?? ""}");
+                Test.Check(textOrNull is { } text && text.Contains($"alt+o {Toggle}\n") && text.Contains("alt+i\n"), $"the file: {textOrNull ?? ""}");
                 // Works with the new key, and not with the previous key
-                var shown = Lider.Inspector.Shown;
+                var shown = lider.Inspector().Shown;
                 var focused = w.Focused();
-                Key(KeyI, Keys.ModAlt, 'i');
-                Check(Lider.Inspector.Shown == shown && w.Focused() == focused, "the old key still works");
-                Key(KeyO, Keys.ModAlt, 'o');
-                Check(w.Focused() == Lider.InspectWindow, "the new key did not move the focus to the inspector");
+                lider.Press(KeyI, KeyMods.Alt);
+                Test.Check(lider.Inspector().Shown == shown && w.Focused() == focused, "the old key still works");
+                lider.Press(KeyO, KeyMods.Alt);
+                Test.Check(w.Focused() == lider.InspectWindow(), "the new key did not move the focus to the inspector");
                 // The current key appears on the command's row in search
                 search.Open(w, $">{Toggle}");
-                Check(search.Results.Count > 0 && search.Results[0].Where.Contains("[Alt+O]"), $"the search shows: {(search.Results.Count > 0 ? search.Results[0].Where : "")}");
+                Test.Check(search.Results.Count > 0 && search.Results[0].Where.Contains("[Alt+O]"), $"the search shows: {(search.Results.Count > 0 ? search.Results[0].Where : "")}");
                 search.Cancel(w);
                 // It also appears in the hints
                 var hints = "";
                 foreach (var hint in HintRules.For(new HintContext { Target = HintTarget.Nothing }))
                     hints = $"{hints}{hint.Key}|";
-                Check(hints.Contains("Alt+O|") && !hints.Contains("Alt+I|"), $"the hints show: {hints}");
+                Test.Check(hints.Contains("Alt+O|") && !hints.Contains("Alt+I|"), $"the hints show: {hints}");
                 // Reloading from the file's lines gives the same assignments
-                Keymap.Reset();
-                Check(Keymap.StrokeOf(Toggle) == "alt+i", "Reset did not put the key back");
+                lider.ResetKeys();
+                Test.Check(lider.StrokeOf(Toggle) == "alt+i", "Reset did not put the key back");
                 var t = textOrNull ?? throw new Exception("no text");
-                Keymap.Load(t);
-                Check(Keymap.StrokeOf(Toggle) == "alt+o" && Keymap.CommandsOf("alt+i") == "" && $"{Keymap.Lines().Join("\n")}\n" == t, $"reading the file back gave: {Keymap.Lines().Join(" / ")}");
+                lider.LoadKeyFile(t);
+                Test.Check(lider.StrokeOf(Toggle) == "alt+o" && lider.CommandsOf("alt+i") == "" && lider.KeyFile() == t, $"reading the file back gave: {lider.KeyFile()}");
                 break;
             case 2:
                 // Esc cancels without assigning
                 Pick(w);
-                Key(Keys.Escape, 0, 0);
-                Check(Lider.KeyFor == null && !search.Shown && Keymap.StrokeOf(Toggle) == "alt+o", $"Esc changed the key: {Keymap.StrokeOf(Toggle)}");
-                Check(Lider.Run("keys:reset") && Keymap.StrokeOf(Toggle) == "alt+i" && Keymap.Lines().Count == 0, "keys:reset did not put the keys back");
+                lider.Press(Key.Escape);
+                Test.Check(lider.KeyFor() == null && !search.Shown && lider.StrokeOf(Toggle) == "alt+o", $"Esc changed the key: {lider.StrokeOf(Toggle)}");
+                lider.Run("keys:reset");
+                Test.Check(lider.StrokeOf(Toggle) == "alt+i" && lider.KeyFile() == "", "keys:reset did not put the keys back");
                 break;
             case 3:
                 var afterOrNull = Io.LoadText("liderdata/keys.txt").Text;
-                Check(afterOrNull is { } after && after.Trim() == "", $"the file after the reset: {afterOrNull ?? ""}");
-                if (!failed)
-                {
-                    Console.WriteLine("PASS");
-                    App.Quit(0);
-                }
+                Test.Check(afterOrNull is { } after && after.Trim() == "", $"the file after the reset: {afterOrNull ?? ""}");
+                Test.Pass();
+                break;
+            default:
                 break;
         }
     }
@@ -114,24 +112,9 @@ class TestKeymap : IGame
     // Call keys:set and choose the command in the search field
     void Pick(Workspace w)
     {
-        Check(Lider.Run("keys:set"), "keys:set did not run");
-        Lider.Search.Type(w, Toggle);
-        Check(Lider.Search.Results.Count > 0 && Lider.Search.Results[0].Command == Toggle, "the command is not the first result");
-        Lider.Search.Commit(w);
-    }
-
-    void Key(int key, int mods, int plain)
-    {
-        lider.OnEvent(new KeyDownEvent(key, mods, mods == 0 ? plain : 0, plain));
-        lider.OnEvent(new KeyUpEvent(key, 0, 0, 0));
-    }
-
-    void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
+        lider.Run("keys:set");
+        lider.Search().Type(w, Toggle);
+        Test.Check(lider.Search().Results.Count > 0 && lider.Search().Results[0].Command == Toggle, "the command is not the first result");
+        lider.Search().Commit(w);
     }
 }

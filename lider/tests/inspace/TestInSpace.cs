@@ -8,21 +8,20 @@ using LiderCore;
 
 class TestInSpace : IGame
 {
-    Lider lider = new Lider { };
+    LiderTest lider = new LiderTest { };
     int frames = 0;
     int stage = 0;
     float waited = 0;
-    bool failed = false;
     int framesBefore = 0;
 
     public void Init()
     {
-        App.Config(new ConfigOptions { Width = 1280, Height = 720 });
-        lider.Init();
+        lider.Init(1280, 720);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame(dt);
         lider.Frame(dt);
     }
@@ -30,11 +29,11 @@ class TestInSpace : IGame
     void TestFrame(float dt)
     {
         // Wait for the game build
-        if (failed || GameApp.Frames == 0)
+        if (Test.Failed || lider.GameFrames() == 0)
             return;
         frames++;
-        var w = Lider.Work ?? throw new Exception("no work");
-        var backdrop = Lider.Screens[0];
+        var w = lider.Work();
+        var backdrop = lider.Backdrop();
         if (frames < 6)
             return;
         waited += dt;
@@ -46,74 +45,58 @@ class TestInSpace : IGame
         switch (now)
         {
             case 0:
-                // TODO(tcs): a question about the kind of a class: a union, an enum of kinds or a method of an interface
-                Check(backdrop.Windows[0].Content is GameView && w.InSpace == null, "the game is not on the backdrop at first");
+                Test.Check(backdrop.Windows[0].Content is GameView && w.InSpace == null, "the game is not on the backdrop at first");
                 break;
             case 1:
                 var game = backdrop.Windows[0];
                 var bar = game.ViewportRect;
-                Check(bar != null && game.TitleBar > 0, "the game window has no title bar");
-                if (failed)
+                Test.Check(bar != null && game.TitleBar > 0, "the game window has no title bar");
+                if (Test.Failed)
                     return;
                 // The marker at the right end of the bar (the saved version has no close marker, so the right end is the marker that moves it out to Space)
                 var b = bar ?? throw new Exception("no bar");
-                Press(b.X + b.W - game.TitleBar * 0.5f, b.Y + game.TitleBar * 0.5f);
-                Check(w.InSpace == game && w.ScreenOf(game) == null, "pressing the mark did not put the game in the space");
-                framesBefore = GameApp.Frames;
+                lider.Click(b.X + b.W - game.TitleBar * 0.5f, b.Y + game.TitleBar * 0.5f);
+                Test.Check(w.InSpace == game && w.ScreenOf(game) == null, "pressing the mark did not put the game in the space");
+                framesBefore = lider.GameFrames();
                 break;
             case 2:
                 var spaced = w.InSpace ?? throw new Exception("no in space");
-                Check(GameApp.Frames > framesBefore, "the game stopped in the space");
-                Check(spaced.ContentRect is { } contentRect && contentRect.X == 0 && Math.Abs(contentRect.W - 1280) <= 1 && Math.Abs(contentRect.H - 720) <= 1, "the game in the space does not fill the viewport");
-                Check(GameApp.Map.W == (int)(1280 * Lider.PixelRatio), $"the picture is {GameApp.Map.W} px wide");
-                Check(Lider.SpaceTagOf() == null, "the space tag is out without Alt");
+                Test.Check(lider.GameFrames() > framesBefore, "the game stopped in the space");
+                Test.Check(spaced.ContentRect is { } contentRect && contentRect.X == 0 && Math.Abs(contentRect.W - 1280) <= 1 && Math.Abs(contentRect.H - 720) <= 1, "the game in the space does not fill the viewport");
+                Test.Check(lider.GameInput().W == (int)(1280 * lider.PixelRatio()), $"the picture is {lider.GameInput().W} px wide");
+                Test.Check(lider.SpaceTagOf() == null, "the space tag is out without Alt");
                 // Recording the arrangement also writes the things placed in Space
-                Lider.SaveArrangement("spaced");
+                lider.SaveArrangement("spaced");
                 var textOrNull = Io.LoadText($"{w.Root}/.lider/arrangements.txt").Text;
-                Check(textOrNull is { } text && text.Contains("arrangement spaced\nspace game:saved\n") && text.Contains("window game:saved\n"), $"the file: {textOrNull ?? ""}");
+                Test.Check(textOrNull is { } text && text.Contains("arrangement spaced\nspace game:saved\n") && text.Contains("window game:saved\n"), $"the file: {textOrNull ?? ""}");
                 List<Arrangement> read = textOrNull is { } t ? Arrangement.Read(t) : [];
-                Check(read.Count == 1 && read[0].Space == "game:saved" && $"{read[0].Lines().Join("\n")}\n" == textOrNull, "reading the file back gave different lines");
-                w.SetMods(Keys.ModAlt);
+                Test.Check(read.Count == 1 && read[0].Space == "game:saved" && $"{read[0].Lines().Join("\n")}\n" == textOrNull, "reading the file back gave different lines");
+                w.SetMods(KeyMods.Alt);
                 break;
             case 3:
-                var tag = Lider.SpaceTagOf();
-                Check(tag != null, "the space tag is not out while Alt is down");
-                if (failed)
+                if (lider.SpaceTagOf() is not { } tag)
+                {
+                    Test.Check(false, "the space tag is not out while Alt is down");
                     return;
-                var tagNow = tag ?? throw new Exception("no tag");
-                var at = Lider.SurfacePx(backdrop, tagNow.X, tagNow.Y);
+                }
+                var at = lider.SurfacePx(backdrop, tag.X, tag.Y);
                 var was = w.InSpace ?? throw new Exception("no in space");
-                Press(at.X, at.Y);
-                Check(w.InSpace == null && backdrop.Windows[0] == was, "pressing the space tag did not put the game back first on the backdrop");
+                lider.Click(at.X, at.Y);
+                Test.Check(w.InSpace == null && backdrop.Windows[0] == was, "pressing the space tag did not put the game back first on the backdrop");
                 w.SetMods(0);
                 break;
             case 4:
                 var back = backdrop.Windows[0];
-                Check(back.ContentRect is { } cr && Math.Abs(cr.W - 640) <= 1, "the game is not the left half again");
+                Test.Check(back.ContentRect is { } cr && Math.Abs(cr.W - 640) <= 1, "the game is not the left half again");
                 // Restoring the recorded arrangement places it in Space
-                Check(Lider.Arrange("spaced") && w.InSpace == back && w.ScreenOf(back) == null, "the arrangement did not put the game in the space");
-                Check(Lider.Arrange(Lider.SideBySide) && w.InSpace == null && backdrop.Windows[0] == back, "side-by-side did not take the game out of the space");
-                if (!failed)
-                {
-                    Console.WriteLine("PASS");
-                    App.Quit(0);
-                }
+                lider.Arrange("spaced");
+                Test.Check(w.InSpace == back && w.ScreenOf(back) == null, "the arrangement did not put the game in the space");
+                lider.Arrange(Lider.SideBySide);
+                Test.Check(w.InSpace == null && backdrop.Windows[0] == back, "side-by-side did not take the game out of the space");
+                Test.Pass();
+                break;
+            default:
                 break;
         }
-    }
-
-    void Press(float x, float y)
-    {
-        lider.OnEvent(new MouseDownEvent(MouseButton.Left, new Vec2(x, y)));
-        lider.OnEvent(new MouseUpEvent(MouseButton.Left, new Vec2(x, y)));
-    }
-
-    void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
     }
 }
