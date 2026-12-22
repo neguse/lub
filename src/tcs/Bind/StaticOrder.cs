@@ -160,6 +160,7 @@ class Reach
                 foreach (var field in x.Fields) Value(field.Value);
                 break;
             case NewList x: Every(x.Items); break;
+            case NewFilled x: Every([x.Item, x.Count]); break;
             case NewString x: Every(x.Pieces); break;
             case NewFunc x:
                 Add(x.Function);

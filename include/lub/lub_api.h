@@ -300,11 +300,6 @@ typedef struct LubAppStatus {
   LubStr reload_notes;
 } LubAppStatus;
 
-typedef struct LubBytes {
-  int32_t id;
-  int32_t count;
-} LubBytes;
-
 typedef enum LubXrEye {
   LUB_XR_EYE_LEFT = 0,
   LUB_XR_EYE_RIGHT = 1,
@@ -408,6 +403,11 @@ typedef enum LubGfxPixelFormat {
   LUB_GFX_PIXEL_FORMAT_DEPTH24_STENCIL8 = 10,
   LUB_GFX_PIXEL_FORMAT_DEPTH32F = 11,
 } LubGfxPixelFormat;
+
+typedef struct LubBytes {
+  int32_t id;
+  int32_t count;
+} LubBytes;
 
 typedef struct LubByteSource {
   enum {
@@ -1152,7 +1152,6 @@ typedef struct LubJointView2d {
   LubPhys2dJointType type;
   LubStr a;
   LubStr b;
-  bool valid;
 } LubJointView2d;
 
 typedef struct LubJointInfo2d {
@@ -1235,7 +1234,6 @@ typedef struct LubSensorEvent2d {
 
 typedef struct LubBodyEvent2d {
   LubStr body;
-  bool valid;
   LubVec2 position;
   float angle;
   bool fell_asleep;
@@ -1679,7 +1677,6 @@ typedef struct LubJointView3d {
   LubPhys3dJointType type;
   LubStr a;
   LubStr b;
-  bool valid;
 } LubJointView3d;
 
 typedef struct LubJointInfo3d {
@@ -1769,7 +1766,6 @@ typedef struct LubSensorEvent3d {
 
 typedef struct LubBodyEvent3d {
   LubStr body;
-  bool valid;
   LubVec3 position;
   LubQuat rotation;
   bool fell_asleep;
@@ -1799,11 +1795,6 @@ LUB_API LubStatus lub_app_status(LubContext *ctx, LubAppRef app, LubAppStatus *o
 LUB_API LubStatus lub_app_save(LubContext *ctx, LubAppRef app, int32_t slot, LubStr *out);
 LUB_API LubStatus lub_app_load(LubContext *ctx, LubAppRef app, int32_t slot, LubStr *out);
 LUB_API LubStatus lub_app_drop(LubContext *ctx, int32_t slot);
-
-// ---- Bytes
-
-LUB_API LubStatus lub_bytes_at(LubContext *ctx, LubBytes bytes, int32_t index, uint8_t *out);
-LUB_API LubStatus lub_bytes_to_list(LubContext *ctx, LubBytes bytes, const uint8_t **out, int32_t *out_count);
 
 // ---- Xr
 
@@ -1853,6 +1844,11 @@ LUB_API LubStatus lub_input_gamepad_axis(LubContext *ctx, int32_t slot, LubInput
 LUB_API LubStatus lub_input_gamepad_down(LubContext *ctx, int32_t slot, LubInputPadButton button, bool *out);
 LUB_API LubStatus lub_input_gamepad_pressed(LubContext *ctx, int32_t slot, LubInputPadButton button, bool *out);
 LUB_API LubStatus lub_input_gamepad_released(LubContext *ctx, int32_t slot, LubInputPadButton button, bool *out);
+
+// ---- Bytes
+
+LUB_API LubStatus lub_bytes_at(LubContext *ctx, LubBytes bytes, int32_t index, uint8_t *out);
+LUB_API LubStatus lub_bytes_to_list(LubContext *ctx, LubBytes bytes, const uint8_t **out, int32_t *out_count);
 
 // ---- Io
 

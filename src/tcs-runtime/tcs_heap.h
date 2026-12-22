@@ -236,6 +236,9 @@ void tcs_each_new(TcsHeap *heap, TcsNewAt from,
 TcsString *tcs_string_space(TcsHeap *heap, size_t count);
 // A list with room for `space` items, none of them there yet.
 TcsList *tcs_list_space(TcsHeap *heap, const TcsType *type, int32_t space);
+// A list of `count` times the item, without items when `count` is not above 0.
+TcsList *tcs_list_filled(TcsHeap *heap, const TcsType *type, const void *item,
+                         int32_t count);
 // Makes room for `more` items behind the last one.
 void tcs_list_grow(TcsHeap *heap, TcsList *list, int32_t more);
 // Opens a gap at `at`, which is not checked, and gives its place. The caller

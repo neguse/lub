@@ -77,5 +77,5 @@ public static class Enemies
 ## `.csproj` の扱い
 
 `lub` CLI は `.csproj` のファイル名をエントリクラス名とみなし、同じディレクトリ配下の `*.cs` (`bin/`・`obj/`・`.` 始まりを除く) を入力にする。
-また `Lub API` の宣言 (`cs-lib/lub_stub.cs`) と `Lubx API` (`cs-lib/`) を自動で読み込む。lub は cs-lib を自分の中に埋め込んで持つので、置き場所を指定しなくてよい。
+また `Lub API` の宣言 (`cs-lib/Lub.ref.cs`) と `Lubx API` (`cs-lib/`) を自動で読み込む。lub は cs-lib を自分の中に埋め込んで持つので、置き場所を指定しなくてよい。
 一方で通常の C# エディタや `.NET` ツールでは実プロジェクトとしてそのまま開け、Roslyn アナライザが `TCS1001〜1003` の診断を出す。

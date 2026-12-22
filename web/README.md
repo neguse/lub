@@ -10,7 +10,7 @@
 - `player.html` (`player/main.ts`): エディタを通らない tcs VM の player (`build/wasm/vm/lub.js`)。
   page を開いて postMessage (`setFiles`) で bytecode と file を渡すと起動する。`tests/cs` の検査が使う。
   `argv` に `--control` を入れると、`window.lubControl.send(line)` で `--control` の命令を送れる (`docs/manual/11-export-and-run.md` の「Web の player から動かす」)。
-- `docs.html` (`docs/main.ts`): ガイド (`docs/manual/*.md`) と API reference (`cs-lib/lub_stub.cs` の doc comment)。
+- `docs.html` (`docs/main.ts`): ガイド (`docs/manual/*.md`) と API reference (`cs-lib/Lub.ref.cs` の説明)。
 - `lider.html`: 前の lider の page の URL。query と hash を付けたまま入口へ移る。
 
 ## 前提アセット(ローカルビルド由来・gitignore)

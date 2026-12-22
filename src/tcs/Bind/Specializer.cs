@@ -115,6 +115,7 @@ class Specializer
         NewCase x => x with { Of = Value(x.Of), Type = Type(x.Type) },
         NewObject x => new NewObject(x.Fields.Select(field => field with { Value = Value(field.Value) }), Type(x.Type)),
         NewList x => new NewList(Every(x.Items), Type(x.Type)),
+        NewFilled x => new NewFilled(Value(x.Item), Value(x.Count), Type(x.Type)),
         NewString x => new NewString(Every(x.Pieces)),
         NewFunc x => new NewFunc(FunctionOf(x.Function), Every(x.Keeps), Type(x.Type)),
         IsCase x => x with { Union = Value(x.Union) },

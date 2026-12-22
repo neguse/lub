@@ -9,7 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 
-static App app;
+static App app, other;
 static LubContext *ctx;
 static const char *section;
 static int failures;
@@ -272,7 +272,6 @@ static void test_fall_and_rest(void) {
     CHECK(info.body_events == count);
     for (int32_t i = 0; i < count; ++i) {
       IS(moves[i].body, "ball");
-      CHECK(moves[i].valid);
       NEAR(moves[i].position.y, state_of(ball).position.y, 0);
       slept = slept || moves[i].fell_asleep;
     }
@@ -975,8 +974,8 @@ static void test_distance_joint(void) {
   run = joint_frames("distance", 300, -10, V(0, -2), &o);
   NEAR(run.info.length, 2 + sag(1), 0.01);
 
-  // A spring without force leaves the limit and the motor to hold it.
-  d->spring.hertz = 0;
+  // Without a spring, the limit and the motor alone hold it.
+  d->has_spring = false;
   d->has_limit = true;
   d->limit = (LubJointLimit){1, 3};
   run = joint_frames("distance", 120, -10, V(0, -2), &o);
@@ -990,7 +989,7 @@ static void test_distance_joint(void) {
   NEAR(run.info.length, 1, 0.01);
 
   // null turns them off again.
-  d->has_spring = d->has_limit = d->has_motor = false;
+  d->has_limit = d->has_motor = false;
   run = joint_frames("distance", 120, -10, V(0, -2), &o);
   NEAR(run.info.length, 2, 0.01);
 }
@@ -1304,7 +1303,7 @@ static void test_refs(void) {
   const LubJointView2d *joints;
   int32_t count;
   OK(lub_phys2d_body_joints(ctx, b, &joints, &count));
-  CHECK(count == 1 && joints[0].valid);
+  CHECK(count == 1);
   IS(joints[0].joint, "joint");
 
   // The body is made anew: its ref stays, those of what was on it do not.
@@ -1750,7 +1749,7 @@ static void test_queries(void) {
   IS(views[0].body, "middle");
   REFUSED(lub_phys2d_overlap_bounds(ctx, world, (LubBounds2d){{1, 0}, {0, 0}},
                                     ALL, &views, &count),
-          "min");
+          "Min");
 
   LubCapsuleShape2d mover = {{0, -0.5f}, {0, 0.5f}, 0.5f};
   float fraction;
@@ -1795,7 +1794,7 @@ static void test_queries(void) {
   }
   mover.radius = 0.01f;
   REFUSED(lub_phys2d_cast_mover(ctx, world, mover, V(1, 0), ALL, &fraction),
-          "radius");
+          "Radius");
 
   section = "queries of one shape";
   bool inside;
@@ -2208,6 +2207,42 @@ static void test_step_functions(void) {
   NEAR(asked.ground.value, 0.25, 0);
 }
 
+// Another app has worlds of its own, and may be stepped from in there.
+static float steps_an_app(void *user, LubMaterialValue a, LubMaterialValue b) {
+  LubContext *outer = ctx;
+  ctx = lub_api_ctx(&other);
+  ask_step("inner", FRICTION, user, 1);
+  ctx = outer;
+  return sqrtf(a.value * b.value);
+}
+
+static void test_app_in_app(void) {
+  section = "an app that is stepped from a function of Step";
+  phys2d_state_init(&other.phys);
+  Asked inner = {.friction_answer = 1};
+  LubBodyRef2d a = {0}, b = {0};
+  for (int frame = 0; frame < 30; ++frame) {
+    LubWorldRef2d world = begin("outer", -10);
+    plain_shape(fixed_body(world, "ground", 0, -0.5f), "top", box(50, 0.5f));
+    LubBodyOptions2d o = body_options(LUB_PHYS2D_BODY_TYPE_DYNAMIC, 0, 0.5f);
+    o.velocity = V(6, 0);
+    a = declare_body(world, "a", &o);
+    plain_shape(a, "skin", box(0.5f, 0.5f));
+    o.position.x = -10;
+    b = declare_body(world, "b", &o);
+    plain_shape(b, "skin", box(0.5f, 0.5f));
+    LubStepInfo info;
+    OK(lub_phys2d_step(ctx, world, DT, NULL, NULL, NULL, NULL, steps_an_app,
+                       &inner, NULL, NULL, &info));
+    end_frame();
+  }
+  CHECK(inner.friction > 0);
+  NEAR(state_of(a).velocity.x, 6 - 0.6f * 10 * 0.5f, 0.1f);
+  NEAR(state_of(b).velocity.x, 6 - 0.6f * 10 * 0.5f, 0.1f);
+  phys2d_state_shutdown(&other.phys);
+  app_frame_garbage_free(&other);
+}
+
 // ---------------------------------------------------------------- digest
 
 static void test_digest(void) {
@@ -2293,39 +2328,39 @@ static void test_mistakes(void) {
   memset(longer, 'k', sizeof(longer));
   REFUSED(lub_phys2d_world(ctx, (LubStr){longer, 400}, &w, &world), "longer");
   w.fixed_dt = 0;
-  REFUSED(lub_phys2d_world(ctx, S("w"), &w, &world), "fixed_dt");
+  REFUSED(lub_phys2d_world(ctx, S("w"), &w, &world), "FixedDt");
   w = world_options(NAN);
-  REFUSED(lub_phys2d_world(ctx, S("w"), &w, &world), "gravity");
+  REFUSED(lub_phys2d_world(ctx, S("w"), &w, &world), "Gravity");
   w = world_options(0);
   w.max_steps = 0;
-  REFUSED(lub_phys2d_world(ctx, S("w"), &w, &world), "max_steps");
+  REFUSED(lub_phys2d_world(ctx, S("w"), &w, &world), "MaxSteps");
 
   world = begin("mistakes", 0);
   LubBodyRef2d a = moving_body(world, "a", 0, 0);
   LubBodyRef2d b = moving_body(world, "b", 2, 0);
   LubBodyRef2d body;
   LubBodyOptions2d bo = body_options(LUB_PHYS2D_BODY_TYPE_DYNAMIC, INFINITY, 0);
-  REFUSED(lub_phys2d_body(ctx, world, S("c"), &bo, &body), "position");
+  REFUSED(lub_phys2d_body(ctx, world, S("c"), &bo, &body), "Position");
   bo = body_options((LubPhys2dBodyType)3, 0, 0);
-  REFUSED(lub_phys2d_body(ctx, world, S("c"), &bo, &body), "type");
+  REFUSED(lub_phys2d_body(ctx, world, S("c"), &bo, &body), "Type");
   bo = body_options(LUB_PHYS2D_BODY_TYPE_DYNAMIC, 0, 0);
   bo.linear_damping = -1;
-  REFUSED(lub_phys2d_body(ctx, world, S("c"), &bo, &body), "linear_damping");
+  REFUSED(lub_phys2d_body(ctx, world, S("c"), &bo, &body), "LinearDamping");
 
   LubVec2 line[] = {{0, 0}, {1, 0}, {2, 0}, {2, 0.001f}, {4, 0}};
   struct {
     LubShape2d form;
     const char *text;
   } forms[] = {
-      {box(0, 1), "half_size"},
+      {box(0, 1), "HalfSize"},
       {box(NAN, 1), "NaN"},
-      {circle(0, 0, 0), "radius"},
-      {capsule(V(0, 0), V(0, 0), 1), "a and b"},
-      {capsule(V(0, 0), V(1, 0), 0), "radius"},
-      {segment(V(1, 1), V(1, 1)), "a and b"},
+      {circle(0, 0, 0), "Radius"},
+      {capsule(V(0, 0), V(0, 0), 1), "A and B"},
+      {capsule(V(0, 0), V(1, 0), 0), "Radius"},
+      {segment(V(1, 1), V(1, 1)), "A and B"},
       {polygon(line, 2, 0), "3 to 8"},
       {polygon(line, 3, 0), "area"},
-      {polygon(line, 3, -1), "radius"},
+      {polygon(line, 3, -1), "Radius"},
       {{.which = 9}, "form"},
   };
   LubShapeOptions so = shape_options();
@@ -2338,7 +2373,7 @@ static void test_mistakes(void) {
   CHECK(info.kind == LUB_PHYS2D_SHAPE_KIND_BOX);
   so.friction = -1;
   LubShape2d good = box(1, 1);
-  REFUSED(lub_phys2d_shape(ctx, a, S("skin"), &good, &so, &shape), "friction");
+  REFUSED(lub_phys2d_shape(ctx, a, S("skin"), &good, &so, &shape), "Friction");
 
   LubChainOptions2d co = chain_options();
   LubChainRef2d chain;
@@ -2356,19 +2391,19 @@ static void test_mistakes(void) {
   LubJointOptions2d jo = joint_options(a, a, distance_joint(1));
   REFUSED(lub_phys2d_joint(ctx, world, S("j"), &jo, &joint), "both 'a'");
   jo = joint_options(a, (LubBodyRef2d){0}, distance_joint(1));
-  REFUSED(lub_phys2d_joint(ctx, world, S("j"), &jo, &joint), "body_b");
+  REFUSED(lub_phys2d_joint(ctx, world, S("j"), &jo, &joint), "BodyB");
   jo = joint_options(a, b, distance_joint(0));
-  REFUSED(lub_phys2d_joint(ctx, world, S("j"), &jo, &joint), "length");
+  REFUSED(lub_phys2d_joint(ctx, world, S("j"), &jo, &joint), "Length");
   jo = joint_options(a, b, prismatic_joint(V(0, 0)));
-  REFUSED(lub_phys2d_joint(ctx, world, S("j"), &jo, &joint), "axis");
+  REFUSED(lub_phys2d_joint(ctx, world, S("j"), &jo, &joint), "Axis");
   jo = joint_options(a, b, revolute_joint());
   jo.kind.of.revolute_joint2d.has_limit = true;
   jo.kind.of.revolute_joint2d.limit = (LubJointLimit){1, 0};
-  REFUSED(lub_phys2d_joint(ctx, world, S("j"), &jo, &joint), "lower");
+  REFUSED(lub_phys2d_joint(ctx, world, S("j"), &jo, &joint), "Lower");
   jo.kind.of.revolute_joint2d.has_limit = false;
   jo.kind.of.revolute_joint2d.has_spring = true;
   jo.kind.of.revolute_joint2d.spring.hertz = -1;
-  REFUSED(lub_phys2d_joint(ctx, world, S("j"), &jo, &joint), "hertz");
+  REFUSED(lub_phys2d_joint(ctx, world, S("j"), &jo, &joint), "Hertz");
   step(world, 0);
   OK(lub_phys2d_begin(ctx, world, true));
   moving_body(world, "a", 0, 0);
@@ -2413,6 +2448,7 @@ int main(void) {
   test_queries();
   test_events();
   test_step_functions();
+  test_app_in_app();
   test_digest();
   test_debug();
   test_mistakes();

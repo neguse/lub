@@ -1,17 +1,18 @@
 namespace TinySystem;
 
 // Work on a whole list. Each function runs at once. One that gives a result leaves its list alone; one that changes its list gives nothing.
-static class Lists
+static partial class Lists
 {
     /// 同じものを `count` 個並べたもの。
     [Initial]
     public static List<T> Repeat<T>(T item, int count)
     {
         if (count < 0) throw new Exception($"a list of {count} items");
-        List<T> all = [];
-        for (var i = 0; i < count; i++) all.Add(item);
-        return all;
+        return Filled(item, count);
     }
+
+    // No items when count is not above 0.
+    internal static partial List<T> Filled<T>(T item, int count);
 
     /// `test` に合うものだけを並べたもの。
     public static List<T> Where<T>(this List<T> list, Func<T, bool> test)
