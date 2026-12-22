@@ -114,7 +114,7 @@ class Covering
     // ---- What heads there are
 
     // How many a value of the type can have; null when there is no end of them.
-    int? CountOf(TypeId type)
+    public int? CountOf(TypeId type)
     {
         if (type == Types.Bool) return 2;
         if (type == Types.Byte) return 256;
