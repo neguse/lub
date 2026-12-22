@@ -13,7 +13,7 @@ lub を利用者がどう使うかと、それぞれを確かめる手順の正�
 
 - 入力は `--control` の `key` / `text` / `mouse` / `pad` か、OS の入力 (`os-input.sh`) で入れる。ゲームの値を書き換えて代えない。
 - `--virtual` で動かす。dt は 1/60 に決まり、同じ命令の列が同じ値と同じ画像になる。
-- key の名前は `Input.KeyDown` と同じで、修飾 key は `"left ctrl"`、`"left shift"`、`"left alt"`。
+- key の名前は `"a"`、`"space"`、`"left"`、`"enter"` のように書き、修飾 key は `"left ctrl"`、`"left shift"`、`"left alt"`。
 - 撮る path は名前だけ (`<name>.png`)。`drive.py` が `$R` の下に書く。
 
 ## 証拠と、確かめなかったことの報告
@@ -35,7 +35,7 @@ H1 の題と、利用者に見える動きを書く 1 段落の後に、次の 4
 ## Features
 
 - [template のゲームを遊ぶ](./template-game.md): 落ちる、space や click で羽ばたく、画面に出る。
-- [hot reload](./hot-reload.md): 動いているゲームの source を直すと、止めずに次の frame から新しいコードになる。直した source が通らなければ古いコードのまま動く。
+- [hot reload](./hot-reload.md): 動いているゲームの source を直すと、止めずに次の frame から新しいコードになる。直した source に間違いがあれば、古いコードのまま動く。
 - [lider で編集する](./lider.md): `lub edit` でファイルを開き、打ち、保存し、ゲームに当てる。
 - [OS の入力 (窓あり)](./os-input.md): 本物のキーボードとマウスの入力が SDL を通ってゲームに届く。
 - [Web の player](./web-player.md): browser の player page で同じ命令を `window.lubControl` から送る。

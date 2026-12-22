@@ -1,24 +1,29 @@
-// Prints each OS input event it gets, and quits on Escape: the game of features/os-input.md.
-using System;
+// Prints each input event it gets, but for the moves of the mouse, and quits on Escape: the game of features/os-input.md.
 using Lub;
 
-public static class Game
+class Game : IGame
 {
-    public static void OnInit()
-    {
-        App.Config(new ConfigOpts { Width = 1280, Height = 720 });
-    }
+    public void Init() => App.Config(new ConfigOptions { Width = 1280, Height = 720 });
 
-    public static void OnEvent(EventData e)
+    public void Frame(float dt)
     {
-        if (e.Kind == EventKind.MouseMotion) return;
-        Console.WriteLine("ev " + (int)e.Kind + " key=" + e.Key + " typed=" + e.Typed + " button=" + e.Button + " x=" + e.X + " y=" + e.Y + " dy=" + e.Dy);
-        if (e.Kind == EventKind.KeyDown && e.Key == 41) App.Quit(0);
-    }
+        foreach (var e in Input.Events()) Print(e);
+        if (Input.KeyPressed(Key.Escape)) App.Quit();
 
-    public static void OnFrame(float dt)
-    {
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0.05f, 0.05f, 0.15f, 1.0f } });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.05f, 0.05f, 0.15f) });
         Gfx.EndPass();
+    }
+
+    static void Print(InputEvent e)
+    {
+        switch (e)
+        {
+            case KeyDownEvent key: Console.WriteLine($"{key}"); break;
+            case KeyUpEvent key: Console.WriteLine($"{key}"); break;
+            case MouseDownEvent button: Console.WriteLine($"{button}"); break;
+            case MouseUpEvent button: Console.WriteLine($"{button}"); break;
+            case MouseWheelEvent wheel: Console.WriteLine($"{wheel}"); break;
+            case MouseMoveEvent or WindowResizeEvent: break;
+        }
     }
 }
