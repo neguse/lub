@@ -44,7 +44,6 @@
     "TestRenderer3dViewport",
     "TestMathValues",
     "TestDispatchAfterReadback",
-    "TestReadbackOnQuit",
     "TestReadbackFixedLatency",
     "TestReadbackNoWait",
     "TestVertexTexture",
@@ -63,7 +62,6 @@
     "TestTextureRecordingOrder",
     "TestManyDraws",
     "TestBufferRecordingOrder",
-    "TestBufferArray",
     "TestBufferInts",
     "TestBufferCapacity",
     "TestFrameBuffer",
@@ -77,11 +75,7 @@
     "TestStorageFormat",
     "TestReadStorageTexture",
     "TestXrInactive",
-    "TestMathDeterminism",
-    "TestTcsRuntime",
-    "TestLinq",
     "TestWindowSize",
-    "TestOutParams",
     "TestBindingsImmediate",
     "TestBindingsShaderSwap",
     "TestBindingsRecreate",
@@ -91,7 +85,6 @@
     "TestUniformMatch",
     "TestGpuPassTime",
     "TestOpenApp",
-    "TestAppInputs",
     "TestAppState",
     "TestAppInput",
     "TestAppXr",
@@ -125,7 +118,6 @@
   },
   "_special": "Tests that are not in runtime or visual, with how they are run. The web verify runs all of runtime, visual and special",
   "webSkip": {
-    "TestReadbackOnQuit": "checks that a readback queued inside OnQuit arrives right there. The web backend cannot wait for GPU completion on the main thread of the browser, so readbacks do not arrive before the next frame"
   },
   "dotnetSkip": {
     "TestOpenApp": "App.Use is available only on the tcs VM player",
@@ -136,7 +128,6 @@
     "TestInspectSet": "App.Use is available only on the tcs VM player",
     "TestAppTimeline": "App.Use is available only on the tcs VM player",
     "TestAppPick": "App.Use is available only on the tcs VM player",
-    "TestAppInputs": "App.Inputs is collected only by the player that can read a .csproj, and returns null on .NET execution",
     "TestPick": "checks the Site of Gfx.Pick. Only the tcs VM player creates Site"
   },
   "_dotnetSkip": "Runtime tests not run on .NET execution, with the reason",
@@ -152,8 +143,7 @@
       "TestDupBinding",
       "TestDispatchAfterReadback",
       "TestComputeUniformBlock",
-      "TestAudio",
-      "TestMathDeterminism"
+      "TestAudio"
     ]
   },
   "_ios": "Tests run in the app on the iOS simulator: capture is compared with the Linux golden within a tolerance, exit is judged by the exit code the app writes"

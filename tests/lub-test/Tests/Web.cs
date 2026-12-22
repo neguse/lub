@@ -26,9 +26,9 @@ public static class Web
     /// <summary>What the page reported after a run.</summary>
     private sealed record Report(List<string> Log, List<string> GpuErrors, int DestroyedBuffers, int DestroyedTextures, int CaptureBytes);
 
-    /// <summary>One opening of the page: launch arguments after the common ones, environment of the runtime, the page, a script inserted before the page's own,
+    /// <summary>One opening of the page: launch arguments after the common ones, words for the game (App.Args), the page, a script inserted before the page's own,
     /// the expected exit code, and a further check of what the page reported (null if it passes).</summary>
-    private sealed record Launch(string Label = "", string[]? Args = null, Dictionary<string, string>? Env = null, string PageUrl = Page, string? Init = null,
+    private sealed record Launch(string Label = "", string[]? Args = null, string[]? Words = null, string PageUrl = Page, string? Init = null,
         int ExitCode = 0, Func<Report, string?>? Check = null, string? Entry = null);
 
     private static readonly string[] FixedDt = ["--fixed-dt", CsRuntime.FixedDt];
@@ -42,11 +42,10 @@ public static class Web
     private static Dictionary<string, Launch[]> Launches() => new()
     {
         ["TestFixedDt"] = [.. new[] { "0.0125", CsRuntime.FixedDt }.Select(dt => new Launch(dt, ["--fixed-dt", dt]))],
-        // The test checks the capture PNG in OnQuit, through the mount out (the top of the page's file system)
-        ["TestReadbackCapture"] = [.. new[] { "0", "1" }.Select(noLoad => new Launch("no-load=" + noLoad,
-            ["--capture", "/readback.png", "--capture-frame", "5", "--mount", "out=/", .. FixedDt],
-            new() { ["LUB_READBACK_CAPTURE_TEST_OUT"] = "out/readback.png", ["LUB_READBACK_CAPTURE_TEST_NO_LOAD"] = noLoad }))],
-        ["TestBindingsDigest"] = [.. new[] { "new", "reuse", "clear" }.Select(mode => new Launch(mode, Env: new() { ["LUB_TEST_BINDINGS_MODE"] = mode }))],
+        // The test checks the capture PNG in its last frame, through the mount out (the top of the page's file system)
+        ["TestReadbackCapture"] = [.. new[] { "load", "no-load" }.Select(word => new Launch(word,
+            ["--capture", "/readback.png", "--capture-frame", "5", "--mount", "out=/", .. FixedDt], ["out=out/readback.png", word]))],
+        ["TestBindingsDigest"] = [.. new[] { "new", "reuse", "clear" }.Select(mode => new Launch(mode, Words: ["mode=" + mode]))],
         ["TestTextureRecordingOrder"] = [new(Check: Destroys)],
         ["TestBufferRecordingOrder"] = [new(Check: Destroys)],
         // The GPU time of a pass is measured with timestamp-query (the swiftshader of chromium has it)
@@ -60,12 +59,12 @@ public static class Web
         // The game reaches /save of the page's file system through the mount top
         ["TestSaveDir"] =
         [
-            new("write", ["--mount", "top=/"], new() { ["LUB_SAVE_TEST"] = "write" }),
-            new("read", Env: new() { ["LUB_SAVE_TEST"] = "read" }),
-            new("mount-fails", ["--mount", "top=/"], new() { ["LUB_SAVE_TEST"] = "mount-fails" }),
-            new("load-fails", Env: new() { ["LUB_SAVE_TEST"] = "load-fails" }, Init: "block-indexeddb.js"),
+            new("write", ["--mount", "top=/"], ["save=write"]),
+            new("read", Words: ["save=read"]),
+            new("mount-fails", ["--mount", "top=/"], ["save=mount-fails"]),
+            new("load-fails", Words: ["save=load-fails"], Init: "block-indexeddb.js"),
         ],
-        ["TestXrCapture"] = [new(Args: ["--capture", "/xr.png", "--capture-frame", "4", "--mount", "out=/"], Env: new() { ["LUB_XR_CAPTURE_TEST_OUT"] = "out/xr.png" }, Init: "mock-xr.js")],
+        ["TestXrCapture"] = [new(Args: ["--capture", "/xr.png", "--capture-frame", "4", "--mount", "out=/"], Words: ["out=out/xr.png"], Init: "mock-xr.js")],
     };
 
     public static IEnumerable<Test> All(Site site)
@@ -195,8 +194,8 @@ public static class Web
             if (launch.Init != null) await page.AddInitScriptAsync(Script(site, launch.Init));
             await page.GotoAsync(site.WebUrl!.TrimEnd('/') + "/" + launch.PageUrl, new() { WaitUntil = WaitUntilState.Load });
             var entry = launch.Entry ?? name;
-            string[] argv = ["tests/cs/.lub/all.tcsb", "--entry", entry, .. common, .. launch.Args ?? []];
-            var env = new Dictionary<string, string>(launch.Env ?? []) { ["LUB_EXIT_FILE"] = ExitFile };
+            string[] argv = ["tests/cs/.lub/all.tcsb", "--entry", entry, .. common, .. launch.Args ?? [], .. launch.Words is { } words ? ["--", .. words] : Array.Empty<string>()];
+            var env = new Dictionary<string, string> { ["LUB_EXIT_FILE"] = ExitFile };
             // The module stays base64 (the page decodes .tcsb itself); the other files become bytes here
             await page.EvaluateAsync("""
                 ({ files, entry, argv, env }) => {

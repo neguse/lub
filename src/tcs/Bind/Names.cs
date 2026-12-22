@@ -1,5 +1,6 @@
 using Common;
 using Layers;
+using Shapes;
 using Syntax;
 
 namespace Bind;
@@ -7,107 +8,181 @@ namespace Bind;
 // The first step: which types there are, and which one a name means in a file. It looks at the heads of the declarations only.
 class Names
 {
-    public required List<DeclaredType> Types;
+    public required TypeTable Table;
+    public required Facts Facts;
+    public List<FileNames> Files = [];
+    public List<DeclaredType?> Types = []; // by TypeNumber; null for one that only somebody has asked for
+    public List<DeclaredType> InOrder = []; // those that are there now, in the order of the text
+    public bool HasOtherTypes = false; // whether this time one has come, gone or changed its place among the others
+    public List<Error> Errors = [];
     // By namespace and by name. The namespace "" holds the types that stand outside of any.
-    public required Dictionary<string, Dictionary<string, TypeNumber>> Namespaces;
-    public required List<FileNames> Files;
-    public required LibraryTypes Library;
-}
+    Dictionary<string, Dictionary<string, TypeNumber>> spaces = [];
+    Dictionary<string, FileScope> scopes = [];
 
-// The types of the library that the language treats in a way of its own.
-record struct LibraryTypes(TypeNumber? List, TypeNumber? Dictionary, TypeNumber? HashSet, TypeNumber? Queue, TypeNumber? Grid);
-
-// A declared type, by its place in Names.Types.
-record struct TypeNumber(int Number);
-
-// Sources: where it is written. Only a static class of the library stands in several files.
-record struct DeclaredType(string Name, string WholeName, Heading Heading, Declaration Declaration, List<DeclaredAt> Sources, bool IsLibrary);
-record struct DeclaredAt(int File, Declaration Declaration);
-
-// The namespace of a file and the ones it uses, TinySystem always among them.
-record struct FileNames(string Namespace, List<string> Uses, bool IsLibrary);
-
-// What a name means as a type.
-union TypeByName(TypeNumber, NoType, UnclearType);
-record struct NoType();
-record struct UnclearType(string Why);
-
-static class NameTable
-{
-    public const string Library = "TinySystem";
-
-    public static Names Make(List<Parsed> files, List<Error> errors)
+    // Takes the files over. `touched` gets every type of which something may be different: its source stands in a file that was read again, or it
+    // is there no more.
+    public void Update(List<Parsed> files, List<DeclaredType> touched)
     {
-        var names = new Names { Types = [], Namespaces = [("", [])], Files = [], Library = new LibraryTypes(null, null, null, null, null) };
-        foreach (var file in files)
+        HasOtherTypes = false;
+        List<int> changed = [];
+        for (var i = 0; i < files.Count; i++)
+            if (i >= Files.Count || Files[i].Parsed.Syntax != files[i].Syntax) changed.Add(i);
+        var isSame = Errors.Count == 0 && changed.All(i => i < Files.Count && HasSameHeads(Files[i].Parsed, files[i]));
+        foreach (var i in changed)
         {
-            var space = file.Syntax.Namespace is { } own ? own.Text : "";
-            if (!names.Namespaces.ContainsKey(space)) names.Namespaces[space] = [];
-            names.Files.Add(new FileNames(space, UsesOf(file.Syntax), file.IsLibrary));
+            if (i < Files.Count) Files[i].Take(files[i]);
+            else Files.Add(new FileNames { Parsed = files[i], Before = "", Scope = ScopeOf(files[i]) });
         }
-        foreach (var file in files)
-        {
-            if (!file.IsLibrary && file.Syntax.Namespace is { } own && WhyNotNamespace(names, own.Text) is { } why) errors.Add(new Error(own.At, why));
-            foreach (var use in file.Syntax.Usings)
-                if (!names.Namespaces.ContainsKey(use.Text)) errors.Add(new Error(use.At, $"there is no namespace {use.Text}"));
-            foreach (var declaration in file.Syntax.Types) Declare(names, file, declaration, errors);
-        }
-        AskNamespaces(names, files, errors);
-        names.Library = new LibraryTypes(
-            InNamespace(names, Library, "List"), InNamespace(names, Library, "Dictionary"), InNamespace(names, Library, "HashSet"),
-            InNamespace(names, Library, "Queue"), InNamespace(names, Library, "Grid"));
-        return names;
+        foreach (var i in changed) Touch(Files[i].Types, touched);
+        if (isSame) return;
+        // One type away or a new one can change what a name means in any file.
+        HasOtherTypes = true;
+        foreach (var type in InOrder) type.Before = type.Sources;
+        var before = InOrder;
+        Declare();
+        foreach (var i in changed) Touch(Files[i].Types, touched);
+        foreach (var type in before)
+            if (type.Sources.Count == 0) Touch([type], touched);
+        foreach (var type in InOrder)
+            if (!Alike.All(type.Before, type.Sources, (one, other) => one.File == other.File)) Touch([type], touched);
+        foreach (var (_, scope) in scopes.Pairs()) scope.Refresh();
     }
 
-    // A namespace and a type of one name would stand in each other's way.
-    static void AskNamespaces(Names names, List<Parsed> files, List<Error> errors)
+    // The declarations have been compared with what stood in the files before.
+    public void Settle()
     {
-        HashSet<string> types = [];
-        foreach (var type in names.Types) types.Add(type.Name);
-        HashSet<string> said = [];
-        foreach (var file in files)
-            if (file.Syntax.Namespace is { } own && types.Contains(own.Text) && !said.Contains(own.Text))
+        foreach (var file in Files) file.Settle();
+    }
+
+    static void Touch(List<DeclaredType?> types, List<DeclaredType> touched)
+    {
+        foreach (var type in types)
+            if (type is { } one && !one.IsTouched)
             {
-                said.Add(own.Text);
-                errors.Add(new Error(own.At, $"there is a type {own.Text} too; give the namespace or the type another name"));
+                one.IsTouched = true;
+                touched.Add(one);
             }
     }
 
-    static string? WhyNotNamespace(Names names, string name)
+    static bool HasSameHeads(Parsed one, Parsed other) =>
+        one.IsLibrary == other.IsLibrary && SpaceOf(one) == SpaceOf(other) && Alike.All(one.Syntax.Usings, other.Syntax.Usings, (a, b) => a.Text == b.Text)
+        && Alike.All(one.Syntax.Types, other.Syntax.Types, (a, b) => IsSameHead(a, b));
+
+    static bool IsSameHead(Declaration one, Declaration other)
     {
-        if (IsOfNet(name)) return $"{name} belongs to .NET; give the namespace another name";
-        for (var i = 0; i < names.Files.Count; i++)
-            if (names.Files[i].IsLibrary && names.Files[i].Namespace == name) return $"{name} is the namespace of a library; give this one another name";
+        var a = HeadingOf(one);
+        var b = HeadingOf(other);
+        return a.Name.Text == b.Name.Text && KindOf(one) == KindOf(other) && IsStatic(one) == IsStatic(other) && a.IsInternal == b.IsInternal && a.IsForInitial == b.IsForInitial
+            && Alike.All(a.Parameters, b.Parameters, (x, y) => x.Name.Text == y.Name.Text && x.Constraint == y.Constraint);
+    }
+
+    static string SpaceOf(Parsed file) => file.Syntax.Namespace is { } own ? own.Text : "";
+
+    // ---- All types anew
+
+    void Declare()
+    {
+        Errors = [];
+        spaces = [("", [])];
+        foreach (var type in InOrder) type.Sources = [];
+        InOrder = [];
+        foreach (var file in Files)
+        {
+            var space = SpaceOf(file.Parsed);
+            if (!spaces.ContainsKey(space)) spaces[space] = [];
+            file.SetScope(ScopeOf(file.Parsed));
+        }
+        for (var i = 0; i < Files.Count; i++) DeclareFile(i);
+        AskNamespaces();
+        foreach (var type in Types)
+            if (type is { } one) SetHead(one);
+    }
+
+    void DeclareFile(int number)
+    {
+        var file = Files[number];
+        var syntax = file.Parsed.Syntax;
+        if (!file.Parsed.IsLibrary && syntax.Namespace is { } own && WhyNotNamespace(own.Text) is { } why) Errors.Add(new Error(own.At, why));
+        foreach (var use in syntax.Usings)
+            if (!spaces.ContainsKey(use.Text)) Errors.Add(new Error(use.At, $"there is no namespace {use.Text}"));
+        file.Types = [];
+        for (var i = 0; i < syntax.Types.Count; i++) file.Types.Add(DeclaredOrNull(file, new DeclaredAt(number, i)));
+    }
+
+    DeclaredType? DeclaredOrNull(FileNames file, DeclaredAt at)
+    {
+        var declaration = file.Parsed.Syntax.Types[at.Index];
+        var heading = HeadingOf(declaration);
+        var name = heading.Name.Text;
+        var space = file.Scope.Namespace;
+        if (Known.IsKnown(name)) return Refused(heading.Name.At, $"{name} is a name of the language; give the type another one");
+        if (spaces[space].GetOrNull(name) is { } there && Types[there.Number] is { } first)
+        {
+            if (!file.Parsed.IsLibrary || !Files[first.Sources[0].File].Parsed.IsLibrary || !IsStatic(declaration) || !IsStatic(DeclarationOf(first.Sources[0])))
+                return Refused(heading.Name.At, $"there is already a type {name}");
+            first.Sources.Add(at);
+            return first;
+        }
+        if (IsOfNet(name)) return Refused(heading.Name.At, $"{name} is a namespace of .NET; give the type another name");
+        var type = TypeOf(Table.Named(space, name), space);
+        spaces[space][name] = type.Number;
+        type.Sources = [at];
+        InOrder.Add(type);
+        return type;
+    }
+
+    DeclaredType? Refused(Place at, string text)
+    {
+        Errors.Add(new Error(at, text));
         return null;
     }
 
-    static List<string> UsesOf(FileSyntax file)
+    // A type that comes back is the one that it was.
+    DeclaredType TypeOf(TypeNumber number, string space)
     {
-        List<string> uses = [Library];
-        foreach (var use in file.Usings)
-            if (!uses.Contains(use.Text)) uses.Add(use.Text);
-        return uses;
+        while (Types.Count <= number.Number) Types.Add(null);
+        if (Types[number.Number] is { } known) return known;
+        var type = new DeclaredType { Number = number, Space = space, Facts = Facts.Of(number) };
+        Types[number.Number] = type;
+        return type;
     }
 
-    static void Declare(Names names, Parsed file, Declaration declaration, List<Error> errors)
+    void SetHead(DeclaredType type)
     {
+        type.Head = type.Sources.Count == 0 ? null : HeadOf(type);
+        type.Facts.Head.Set(type.Head);
+    }
+
+    TypeHead HeadOf(DeclaredType type)
+    {
+        var declaration = DeclarationOf(type.Sources[0]);
         var heading = HeadingOf(declaration);
-        var name = heading.Name.Text;
-        var space = names.Files[file.Syntax.File].Namespace;
-        if (Known.IsKnown(name)) errors.Add(new Error(heading.Name.At, $"{name} is a name of the language; give the type another one"));
-        else if (names.Namespaces[space].GetOrNull(name) is { } there)
-        {
-            if (file.IsLibrary && names.Types[there.Number].IsLibrary && IsStatic(declaration) && IsStatic(names.Types[there.Number].Declaration))
-                names.Types[there.Number].Sources.Add(new DeclaredAt(file.Syntax.File, declaration));
-            else errors.Add(new Error(heading.Name.At, $"there is already a type {name}"));
-        }
-        else if (IsOfNet(name)) errors.Add(new Error(heading.Name.At, $"{name} is a namespace of .NET; give the type another name"));
-        else
-        {
-            names.Namespaces[space][name] = new TypeNumber(names.Types.Count);
-            var whole = space == "" ? name : $"{space}.{name}";
-            names.Types.Add(new DeclaredType(name, whole, heading, declaration, [new DeclaredAt(file.Syntax.File, declaration)], file.IsLibrary));
-        }
+        List<TypeId> variables = [];
+        foreach (var parameter in heading.Parameters) variables.Add(Table.MakeVariable(variables.Count, parameter.Name.Text, parameter.Constraint));
+        return new TypeHead(KindOf(declaration), IsStatic(declaration), Files[type.Sources[0].File].Parsed.IsLibrary, heading.IsInternal,
+            type.Sources.Any(source => HeadingOf(DeclarationOf(source)).IsForInitial), Table.MakeDeclared(type.Number, variables), variables);
+    }
+
+    public Declaration DeclarationOf(DeclaredAt at) => Files[at.File].Parsed.Syntax.Types[at.Index];
+
+    // A namespace and a type of one name would stand in each other's way.
+    void AskNamespaces()
+    {
+        HashSet<string> types = [];
+        foreach (var type in InOrder) types.Add(Table.NameOf(type.Number));
+        HashSet<string> said = [];
+        foreach (var file in Files)
+            if (file.Parsed.Syntax.Namespace is { } own && types.Contains(own.Text) && !said.Contains(own.Text))
+            {
+                said.Add(own.Text);
+                Errors.Add(new Error(own.At, $"there is a type {own.Text} too; give the namespace or the type another name"));
+            }
+    }
+
+    string? WhyNotNamespace(string name)
+    {
+        if (IsOfNet(name)) return $"{name} belongs to .NET; give the namespace another name";
+        return Files.Any(file => file.Parsed.IsLibrary && SpaceOf(file.Parsed) == name) ? $"{name} is the namespace of a library; give this one another name" : null;
     }
 
     static bool IsStatic(Declaration declaration) => declaration is ClassDeclaration d && d.IsStatic;
@@ -121,42 +196,147 @@ static class NameTable
         InterfaceDeclaration d => d.Heading,
     };
 
-    static bool IsNamespace(Names names, string name) => name != "" && names.Namespaces.ContainsKey(name) || IsOfNet(name);
+    static TypeKind KindOf(Declaration declaration) => declaration switch
+    {
+        ClassDeclaration => TypeKind.Class,
+        ValueDeclaration => TypeKind.Value,
+        UnionDeclaration => TypeKind.Union,
+        EnumDeclaration => TypeKind.Enum,
+        InterfaceDeclaration => TypeKind.Interface,
+    };
+
+    // ---- What a name means
+
+    // Files with the same namespace and the same usings have one.
+    FileScope ScopeOf(Parsed file)
+    {
+        var isClosed = file.IsLibrary && SpaceOf(file) != "";
+        List<string> uses = isClosed ? [] : [Known.Library];
+        foreach (var use in file.Syntax.Usings)
+            if (!uses.Contains(use.Text)) uses.Add(use.Text);
+        var key = $"{(file.IsLibrary ? "library " : "")}{SpaceOf(file)}:{uses.Join(",")}";
+        if (scopes.GetOrNull(key) is { } known) return known;
+        var scope = FileScope.Make(this, SpaceOf(file), uses, file.IsLibrary);
+        scopes[key] = scope;
+        return scope;
+    }
+
+    bool IsNamespace(string name) => name != "" && spaces.ContainsKey(name) || IsOfNet(name);
     // The namespaces that .NET brings, which every program can see.
     static bool IsOfNet(string name) => name == "System" || name == "Microsoft";
 
-    public static TypeByName Find(Names names, int file, string name)
+    public TypeByName Find(FileScope from, string name)
     {
-        var from = names.Files[file];
-        var found = FindAny(names, from, name);
-        return found is TypeNumber type && names.Types[type.Number].Heading.IsInternal && !from.IsLibrary
+        var found = FindAny(from, name);
+        return found is TypeNumber type && Types[type.Number] is { } declared && declared.Head is { } head && head.IsInternal && !from.IsLibrary
             ? new UnclearType($"{name} is a name that only the library uses; take another one")
             : found;
     }
 
     // The order of C#: the own namespace, then outside of any namespace, where also the namespaces themselves are names, then what is used.
-    static TypeByName FindAny(Names names, FileNames from, string name)
+    // A using behind the namespace, as in a library file, comes before what is outside; there tcs does not look at all.
+    TypeByName FindAny(FileScope from, string name)
     {
-        if (InNamespace(names, from.Namespace, name) is { } own) return own;
-        if (InNamespace(names, "", name) is { } outside) return outside;
-        if (IsNamespace(names, name)) return new UnclearType($"{name} is a namespace, and it hides a type of that name");
+        if (InNamespace(from.Namespace, name) is { } own) return own;
+        if (!from.IsClosed())
+        {
+            if (InNamespace("", name) is { } outside) return outside;
+            if (IsNamespace(name)) return new UnclearType($"{name} is a namespace, and it hides a type of that name");
+        }
         TypeNumber? found = null;
         foreach (var use in from.Uses)
-            if (use != from.Namespace && InNamespace(names, use, name) is { } used)
+            if (use != from.Namespace && InNamespace(use, name) is { } used)
             {
-                if (found is { } other) return new UnclearType($"{name} is {names.Types[other.Number].WholeName} or {names.Types[used.Number].WholeName}");
+                if (found is { } other) return new UnclearType($"{name} is {Table.WholeNameOf(other)} or {Table.WholeNameOf(used)}");
                 found = used;
             }
         return found is { } only ? only : new NoType();
     }
 
-    static TypeNumber? InNamespace(Names names, string space, string name) =>
-        names.Namespaces.GetOrNull(space) is { } types ? types.GetOrNull(name) : null;
+    TypeNumber? InNamespace(string space, string name) => spaces.GetOrNull(space) is { } types ? types.GetOrNull(name) : null;
+}
+
+class FileNames
+{
+    public required Parsed Parsed;
+    public required string Before; // the text to which the readings of the declarations belong
+    public required FileScope Scope;
+    public bool HasOtherScope = false;
+    public List<DeclaredType?> Types = []; // in the order of the syntax; null for one that can not be
+
+    public void Take(Parsed now)
+    {
+        Before = Parsed.Text;
+        Parsed = now;
+    }
+
+    public void SetScope(FileScope now)
+    {
+        if (Scope != now) HasOtherScope = true;
+        Scope = now;
+    }
+
+    public void Settle()
+    {
+        Before = Parsed.Text;
+        HasOtherScope = false;
+    }
+
+    // Whether the text at `now` is the one that stood at `before`, and still means the same names.
+    public bool SaysTheSame(Place before, Place now)
+    {
+        var size = now.End - now.Start;
+        return !HasOtherScope && before.File == now.File && before.End - before.Start == size && Before.Slice(before.Start, size) == Parsed.Text.Slice(now.Start, size);
+    }
+}
+
+// What decides which type a name means in a file: its namespace and the ones it uses. A game always uses TinySystem.
+class FileScope
+{
+    public required string Namespace;
+    public required List<string> Uses;
+    public required bool IsLibrary;
+    Names? names = null;
+    Dictionary<string, NameFact> found = [];
+
+    public static FileScope Make(Names names, string space, List<string> uses, bool isLibrary)
+    {
+        var scope = new FileScope { Namespace = space, Uses = uses, IsLibrary = isLibrary };
+        scope.names = names;
+        return scope;
+    }
+
+    public TypeByName Find(string name, Reading reading)
+    {
+        if (found.GetOrNull(name) is { } known) return known.For(reading);
+        var fact = new NameFact { };
+        found[name] = fact;
+        if (names is { } all) fact.Set(all.Find(this, name));
+        return fact.For(reading);
+    }
+
+    public void Refresh()
+    {
+        if (names is not { } all) return;
+        foreach (var (name, fact) in found.Pairs()) fact.Set(all.Find(this, name));
+    }
+
+    // A library file with a namespace. It does not look outside of any namespace, where the types of a game stand.
+    public bool IsClosed() => IsLibrary && Namespace != "";
+
+    // The namespaces in which an extension method is looked for, one step after the other.
+    public List<List<string>> Levels()
+    {
+        var used = Uses.Where(use => use != Namespace);
+        if (IsClosed()) return [[Namespace], used];
+        return Namespace == "" ? [[""], used] : [[Namespace], [""], used];
+    }
 }
 
 // The names that the language knows without a declaration.
 static class Known
 {
+    public const string Library = "TinySystem";
     public const string Exception = "Exception";
     public const string Enum = "Enum";
     public const string Func = "Func";

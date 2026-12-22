@@ -1,92 +1,90 @@
-// A game split into several files, for running with lider layered on top.
-// The rules (gravity, jump strength, pipe speed and gap) match lub's samples/17_flappy, and many pipes scroll by.
-// While the player does not jump by hand, Pilot jumps instead, so the game keeps running while you write code in lider (lider takes the input).
-// Jump by hand with Space or left click.
-using System;
+// Flappy Bird in several files, to run behind lider. Space or a click makes the bird flap.
+// The rules are those of samples/17_flappy, with many pipes.
+// When nobody flaps for a while, Pilot does it, so that the game goes on while its code is edited.
 using Lub;
 
-public enum Phase
+enum Phase { Ready, Play, Over }
+
+class Flappy : IGame
 {
-    Ready,
-    Play,
-    Over,
-}
+    // The bird dies this far above or below the middle
+    const float Ceiling = 3;
+    // Seconds before the next round can begin
+    const float OverWait = 1;
 
-public static class Flappy
-{
-    // The game ends when the bird goes above or below this height
-    const float Ceiling = 3.0f;
+    static readonly Color Soil = new Color(0.45f, 0.35f, 0.25f);
 
-    // Seconds after the end before the next round can start
-    const float OverWait = 1.0f;
+    Phase phase = Phase.Ready;
+    Bird bird = new Bird { };
+    PipeField field = new PipeField { };
+    Pilot pilot = new Pilot { };
+    Render render = new Render { };
+    int score = 0;
+    int best = 0;
+    // Seconds since the end of the round
+    float overFor = 0;
 
-    public static Phase State;
-    public static Bird Bird = new Bird();
-    public static PipeField Field = new PipeField();
-    public static Pilot Pilot = new Pilot();
-    public static int Score;
-    public static int Best;
-    static float overFor;
-
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 1280, Height = 720 });
+        App.Config(new ConfigOptions { Width = 1280, Height = 720 });
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        var manual = Input.KeyPressed("space") || Input.MousePressed();
-        Step(dt, Pilot.Flap(manual, dt, Bird, Field.Next()));
-        Render.Frame();
+        var manual = Input.KeyPressed(Key.Space) || Input.MousePressed();
+        Step(dt, pilot.Flap(manual, dt, bird, field.Next()));
+
+        foreach (var view in render.Views())
+        {
+            Gfx.BeginPass(new PassOptions { Target = view.Target, ClearColor = Render.Background });
+            Draw(view);
+            Gfx.EndPass();
+        }
     }
 
-    static void Step(float dt, bool flap)
+    void Step(float dt, bool flap)
     {
-        switch (State)
+        switch (phase)
         {
             case Phase.Ready:
-                Bird.Hover(dt);
-                if (flap || Pilot.InCharge())
+                bird.Hover(dt);
+                if (flap || pilot.InCharge())
                 {
-                    State = Phase.Play;
-                    Bird.Flap();
+                    phase = Phase.Play;
+                    bird.Flap();
                 }
                 break;
             case Phase.Play:
-                if (flap)
-                    Bird.Flap();
-                Bird.Step(dt);
-                Score += Field.Step(dt);
-                if (Bird.Y > Ceiling || Bird.Y < -Ceiling || Field.Hits(Bird))
+                if (flap) bird.Flap();
+                bird.Step(dt);
+                score += field.Step(dt);
+                if (Math.Abs(bird.Y) > Ceiling || field.Hits(bird))
                 {
-                    State = Phase.Over;
-                    Best = Math.Max(Best, Score);
+                    phase = Phase.Over;
+                    best = Math.Max(best, score);
                     overFor = 0;
                 }
                 break;
             case Phase.Over:
                 overFor += dt;
-                if ((flap || Pilot.InCharge()) && overFor >= OverWait)
-                    Restart();
+                if ((flap || pilot.InCharge()) && overFor >= OverWait) Restart();
                 break;
         }
     }
 
-    static void Restart()
+    void Restart()
     {
-        State = Phase.Ready;
-        Score = 0;
-        Bird.Reset();
-        Field.Reset();
+        phase = Phase.Ready;
+        score = 0;
+        bird.Reset();
+        field.Reset();
     }
 
-    public static void Draw(Mat4 vp)
+    void Draw(View view)
     {
-        var ground =
-            Mat4.Translate(new Vec3(0, -Ceiling - 2.5f, 0))
-            * Mat4.Scale(new Vec3(14, 5, 1.5f));
-        Gfx.Draw(36, Render.Cube(vp * ground, Render.GroundColor), Render.Opts);
-        Field.Draw(vp);
-        Bird.Draw(vp, State == Phase.Over);
+        var ground = Mat4.Translate(new Vec3(0, -Ceiling - 2.5f, 0)) * Mat4.Scale(new Vec3(14, 5, 1.5f));
+        Gfx.Draw(view.Shader, Render.CubeVertices, view.Cube(ground, Soil), Render.Options);
+        field.Draw(view);
+        bird.Draw(view, phase == Phase.Over);
     }
 }

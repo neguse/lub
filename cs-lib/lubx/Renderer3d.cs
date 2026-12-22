@@ -1,6 +1,7 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
+using TinySystem;
 
 /// 3D の mesh を、光と影を付けて描く。
 ///
@@ -91,7 +92,7 @@ class Renderer3d
     public Renderer3dDebugView DebugView = Renderer3dDebugView.Off;
 
     // The corners of the whole target: clip position, uv. The first row of a target is up in both.
-    static readonly List<Vec4> quad = [
+    static readonly List<Vec4> Quad = [
         new Vec4(-1, -1, 0, 1),
         new Vec4(1, -1, 1, 1),
         new Vec4(1, 1, 1, 0),
@@ -167,7 +168,7 @@ class Renderer3d
         var hdr = Image("hdr", w, h, GfxPixelFormat.Rgba16f);
         var depth = Image("depth", w, h, GfxPixelFormat.Depth32f);
         var shadowMap = Image("sm", Shadow.Size, Shadow.Size, GfxPixelFormat.Depth32f);
-        var corners = Gfx.UseBuffer($"{Key}/quad", quad, 2);
+        var corners = Gfx.UseBuffer($"{Key}/quad", Quad, 2);
 
         var toLight = LightViewProj();
         if (Shadow.Enabled) ShadowPass(shadowMap, toLight, shadowStatic, shadowSkinned);
@@ -248,7 +249,7 @@ class Renderer3d
             new Binding("scene", debug ?? ldr),
         ];
         if (finish) bindings.Add(new Binding("px", pixel));
-        Gfx.Draw(finish ? fxaa : plain, quad.Count, bindings, new DrawOptions { Depth = false, Cull = GfxCull.None });
+        Gfx.Draw(finish ? fxaa : plain, Quad.Count, bindings, new DrawOptions { Depth = false, Cull = GfxCull.None });
         Gfx.EndPass();
     }
 
@@ -335,7 +336,7 @@ class Renderer3d
     {
         Gfx.BeginPass(new PassOptions { Target = target, Load = add ? GfxLoadAction.Load : GfxLoadAction.Clear });
         bindings.Add(new Binding("verts", corners));
-        Gfx.Draw(shader, quad.Count, bindings,
+        Gfx.Draw(shader, Quad.Count, bindings,
             new DrawOptions { Depth = false, Cull = GfxCull.None, Blend = add ? Blends.Additive : null });
         Gfx.EndPass();
     }

@@ -18,9 +18,9 @@ public static class Tools
         yield return new Test("tools.gen-builtins", ["tools"], run => run.Must("python3", ["-I", "src/tcs/Compiler/gen-builtins.py", "--check"]));
         // The shape of the compiler (src/tcs/shape.py): every predicate marked enforced holds, and every one that holds is marked enforced
         yield return new Test("tools.tcs-shape", ["tools", "tcs"], run => run.Must("python3", ["-I", "src/tcs/shape.py", "--check"]));
-        // tcs vm does not stop on warnings, so the warnings of tests/cs are checked with tcs check
+        // What .NET accepts and tcs refuses is not TinyC#
         yield return new Test("tools.cs-tests-check", ["tools"], run =>
-            run.MustTcs(["check", .. Prepare.Sources(site, site.Path_("tests", "cs")), "--ref", "cs-lib/lub_stub.cs"]));
+            run.MustTcs(["check", .. Prepare.Sources(site, site.Path_("tests", "cs"))]));
         // tests/cs and lider put the stubs of the host API in Compile for the IDE and mark them TinyCsRef, so the analyzer reads them
         // as --ref declarations (the input of tcs check). A real build shows that MSBuild hands the mark to the analyzer:
         // read as game code, the stubs and their callers get TCS diagnostics.
@@ -35,14 +35,14 @@ public static class Tools
                 run.Check(!output.Text.Contains("warning TCS") && !output.Text.Contains("error TCS"), project + ": the build reports TCS diagnostics");
             });
         }
-        // The samples are examples: they are checked (tcs check fails on warnings too) and converted, not built with .NET
+        // The samples are examples: they are checked and converted, not built with .NET
         foreach (var dir in Directory.GetDirectories(site.Path_("samples")).Order(StringComparer.Ordinal))
         {
             if (Directory.GetFiles(dir, "*.cs").Length == 0) continue;
             var sample = Path.GetFileName(dir);
             yield return new Test("samples." + sample, ["tools", "samples"], async run =>
             {
-                await run.MustTcs(["check", .. Prepare.Sources(site, dir), "--ref", "cs-lib/lub_stub.cs"]);
+                await run.MustTcs(["check", .. Prepare.Sources(site, dir)]);
                 await Prepare.SampleModule(run, sample);
             });
         }

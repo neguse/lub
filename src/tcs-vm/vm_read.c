@@ -929,8 +929,11 @@ static void place_statics(Maker *m) {
       continue;
     }
     const TcsType *type = &program->base.types[one->type];
-    all[i] = (TcsStatic){
-        .name = one->name, .type = type, .is_readonly = one->is_readonly};
+    int32_t file = program->homes[one->initial].file;
+    all[i] = (TcsStatic){.name = one->name,
+                         .type = type,
+                         .is_readonly = one->is_readonly,
+                         .file = file < 0 ? NULL : program->files[file]->path};
     if (type->kind == TCS_FUNC ||
         (type->kind == TCS_MAYBE && type->of->kind == TCS_FUNC))
       bad(&m->reader, "%s can not hold a Func", one->name);
@@ -1282,9 +1285,9 @@ static void read_patch(Maker *m, const uint8_t *bytes, size_t size,
   read_types(m);
   Layout layout = lay_out(m);
   read_statics(m);
-  place_statics(m);
   read_routines(m);
   read_homes(m);
+  place_statics(m);
   read_externals(m);
   read_order(m);
   read_games(m);

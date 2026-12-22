@@ -1,14 +1,12 @@
 // App.Use / App.Step: open another app in the same process and have it draw its
 // picture into a texture. The opened app has its own App (resource table,
 // physics, audio, recorded input) and shares the Process (window, backend) with
-// the opener. The app's internals (tcs VM and entry calls) are created by the
-// player through LubAppHooks. On a host without the hook, this is an error. The
-// opened app is not put in the same VM as the opener so that recreation,
-// reload, and state saving all work on one unit, the app's VM, and no rule is
-// needed to tell which object belongs to which side. It is not a separate
-// process so that the opened app's picture can be placed on the opener's screen
-// and its state read with function calls within the same frame (a tcs VM fault
-// stops inside the VM, and Step returns false).
+// the opener. Its program is run by the player through LubAppHooks
+// (src/game_host.h). It has a heap of its own, so that a reload, a restart and
+// a saved state are about one app as a whole, and no rule is needed to tell
+// which object belongs to which side. It is no process of its own, so that its
+// picture can be placed on the opener's screen and its state be read within the
+// same frame.
 #include "api_internal.h"
 #include "backend.h"
 #include "pick.h"
@@ -28,8 +26,7 @@ typedef struct OpenApp {
   // Same value for the lifetime of the entry (1-based serial number)
   int32_t id;
   App *app;
-  // Player state. Created on the first Step (NULL = not opened yet)
-  void *player;
+  void *player; // of LubAppHooks
   // Depth for the main pass and for the eyes of StepInput.Eyes
   Depth depth, eye_depth[2];
   int64_t last_seen_frame;
@@ -41,9 +38,8 @@ typedef struct OpenApp {
 // What App.Save and StepInput.Keep wrote
 typedef struct StateSlot {
   int32_t slot;
-  // State written by App.Save (NULL if none)
-  uint8_t *bytes;
-  size_t size;
+  // What App.Save has written, of the player of the opener (NULL if none)
+  void *state;
   // Input written by StepInput.Keep (NULL if none)
   InputState *input;
   LubInputEvent *events;
@@ -75,18 +71,21 @@ static bool depth_fit(Depth *depth, int w, int h) {
   return depth->image != 0;
 }
 
-// One frame of the opened app, whose main target is set: Frame, and behind the
-// last one what App.Restart asked for. false when Frame did not run to its end.
+// One frame of the opened app, whose main target is set: what is new in its
+// program, Frame, and behind the last one the restart that was asked for. false
+// when Frame did not run to its end.
 static bool open_app_frame(App *owner, OpenApp *o, float dt, bool closes) {
   App *child = o->app;
+  ui_set_enabled(false);
+  if (!closes)
+    owner->host.apps->update(o->player);
   bool ends = closes || child->quit_requested;
   child->quitting = ends || child->restart_requested;
   child->in_init = false;
   child->stopped = false;
   child->declare_epoch++;
-  ui_set_enabled(false);
   pick_frame_begin(child);
-  if (!owner->host.apps->step(o->player, dt))
+  if (!owner->host.apps->frame(o->player, dt))
     child->stopped = true;
   bool ok = !child->stopped;
   if (pass_state_in_pass(&child->pass))
@@ -110,7 +109,7 @@ static bool open_app_frame(App *owner, OpenApp *o, float dt, bool closes) {
 // own, which nobody sees.
 static void open_app_last_frame(App *owner, OpenApp *o) {
   App *child = o->app;
-  if (!o->player || child->ended || !child->main_w)
+  if (child->ended || !child->main_w)
     return;
   ImageDesc id = {.fmt = child->main_fmt,
                   .w = child->main_w,
@@ -128,8 +127,7 @@ static void open_app_last_frame(App *owner, OpenApp *o) {
 }
 
 static void open_app_close(App *owner, OpenApp *o) {
-  if (o->player)
-    owner->host.apps->close(o->player);
+  owner->host.apps->close(o->player);
   if (o->depth.image)
     g_backend->destroy_image(o->depth.image);
   for (int i = 0; i < 2; ++i)
@@ -218,6 +216,13 @@ LubStatus lub_app_use(LubContext *ctx, LubStr key, LubStr module, LubStr entry,
     char root[FILES_PATH_MAX];
     files_project_dir(want.module, root, sizeof(root));
     files_view(&want.app->view, root, true);
+    want.player = app->host.apps->open(app, want.app, want.module, module_path,
+                                       want.entry);
+    if (!want.player) {
+      app_shutdown(want.app);
+      free(want.app);
+      return lub_api_fail(app, "app_use: out of memory");
+    }
     want.id = ++s->next_id;
     o = &s->e[s->n++];
     *o = want;
@@ -248,16 +253,12 @@ static LubStatus closed(App *app, const char *function) {
       function);
 }
 
-// Load the module and call Init (if not done yet).
 // The ImGui context belongs to the opener, so Ui.* in the opened app does
 // nothing
-static bool open_app_player(App *app, OpenApp *o) {
-  if (o->player)
-    return true;
+static void open_app_update(App *app, OpenApp *o) {
   ui_set_enabled(false);
-  o->player = app->host.apps->open(app, o->app, o->module, o->entry);
+  app->host.apps->update(o->player);
   ui_set_enabled(true);
-  return o->player != NULL;
 }
 
 static StateSlot *state_find(struct OpenApps *s, int32_t slot) {
@@ -287,8 +288,9 @@ static StateSlot *state_get(struct OpenApps *s, int32_t slot) {
   return st;
 }
 
-static void state_free(StateSlot *st) {
-  free(st->bytes);
+static void state_free(App *app, StateSlot *st) {
+  if (st->state)
+    app->host.apps->drop(st->state);
   free(st->input);
   free(st->events);
 }
@@ -423,7 +425,7 @@ LubStatus lub_app_step(LubContext *ctx, LubAppRef ref, LubTextureRef target,
   child->main_w = te->u.tex.w;
   child->main_h = te->u.tex.h_;
   *out = false;
-  if (open_app_player(app, o) && !child->ended) {
+  if (!child->ended) {
     child->replaying = input->has_replay;
     *out = open_app_frame(app, o, dt, false);
     child->replaying = false;
@@ -434,74 +436,22 @@ LubStatus lub_app_step(LubContext *ctx, LubAppRef ref, LubTextureRef target,
   return LUB_OK;
 }
 
-// The parent directory of a folded path ("a/b" -> "a", "a" -> "")
-static void dir_of(const char *path, char *out, size_t cap) {
-  SDL_strlcpy(out, path, cap);
-  char *slash = SDL_strrchr(out, '/');
-  if (slash)
-    *slash = '\0';
-  else
-    out[0] = '\0';
-}
-
-// The paths of this machine, or cs-lib/... of the pack, as paths of the game:
-// one under the directory of the .csproj from where the game named the .csproj
-// (real_dir is where that is), the rest from the closest directory of the view.
-// false (after a line that says which) for one that the game cannot name.
-static bool paths_in_view(App *app, const LubStr **paths, int32_t count,
-                          const char *real_dir, const char *given_dir) {
-  LubStr *out =
-      (LubStr *)lub_api_frame_memory(app, (size_t)count * sizeof(*out));
-  size_t dir_len = SDL_strlen(real_dir);
-  for (int32_t i = 0; i < count; i++) {
-    char real[FILES_PATH_MAX], norm[FILES_PATH_MAX], game[FILES_PATH_MAX];
-    SDL_snprintf(real, sizeof(real), "%.*s", (int)(*paths)[i].len,
-                 (*paths)[i].ptr);
-    files_normalize(real, norm, sizeof(norm));
-    if (SDL_strncmp(norm, real_dir, dir_len) == 0 &&
-        (norm[dir_len] == '/' || !norm[dir_len])) {
-      const char *rest = norm + dir_len + (norm[dir_len] ? 1 : 0);
-      SDL_snprintf(game, sizeof(game), "%s%s%s", given_dir,
-                   given_dir[0] && rest[0] ? "/" : "", rest);
-      // The directory of a .csproj at the top of the root is the root
-      if (!game[0])
-        SDL_strlcpy(game, ".", sizeof(game));
-    } else if (!files_view_path(&app->view, real, game, sizeof(game))) {
-      SDL_Log("app_inputs: %s is outside what the game can name (its "
-              "project and its mounts)",
-              real);
-      return false;
-    }
-    out[i] = lub_api_frame_str(app, game);
-  }
-  *paths = out;
-  return true;
-}
-
-LubStatus lub_app_inputs(LubContext *ctx, LubStr csproj,
-                         LubProjectInputs *out) {
+LubStatus lub_app_edit(LubContext *ctx, LubAppRef ref, LubStr path,
+                       const LubStr *text) {
   App *app = lub_api_app(ctx);
-  // The .csproj is a path of the game, and so are the inputs it gives: lub
-  // collects them where they really are (src/files.h), and the game gets them
-  // by the names it can use
-  char path[1024], real[FILES_PATH_MAX];
-  memset(out, 0, sizeof(*out));
-  if (!app->host.apps || !app->host.apps->inputs ||
-      !lub_str_copy(csproj, path, sizeof(path)) ||
-      !files_real_path(&app->view, path, real, sizeof(real)) ||
-      !app->host.apps->inputs(app, real, out))
-    return LUB_NONE;
-  char real_dir[FILES_PATH_MAX], norm[FILES_PATH_MAX], given_dir[1024];
-  dir_of(real, real_dir, sizeof(real_dir));
-  files_normalize(path, norm, sizeof(norm));
-  dir_of(norm, given_dir, sizeof(given_dir));
-  return paths_in_view(app, &out->dirs, out->dirs_count, real_dir, given_dir) &&
-                 paths_in_view(app, &out->sources, out->sources_count, real_dir,
-                               given_dir) &&
-                 paths_in_view(app, &out->refs, out->refs_count, real_dir,
-                               given_dir)
-             ? LUB_OK
-             : LUB_NONE;
+  OpenApp *o = open_app_find(app, ref);
+  if (!o)
+    return closed(app, "app_edit");
+  char *copied = NULL;
+  char name[FILES_PATH_MAX];
+  if (path.len <= 0 || !lub_str_copy(path, name, sizeof(name)))
+    return lub_api_fail(app, "app_edit: path must be 1 to %d bytes",
+                        FILES_PATH_MAX - 1);
+  if (text && !(copied = SDL_strndup(text->ptr, (size_t)text->len)))
+    return lub_api_fail(app, "app_edit: out of memory");
+  app->host.apps->edit(o->player, name, copied);
+  SDL_free(copied);
+  return LUB_OK;
 }
 
 LubStatus lub_app_status(LubContext *ctx, LubAppRef ref, LubAppStatus *out) {
@@ -510,8 +460,7 @@ LubStatus lub_app_status(LubContext *ctx, LubAppRef ref, LubAppStatus *out) {
   OpenApp *o = open_app_find(app, ref);
   if (!o)
     return closed(app, "app_status");
-  if (o->player)
-    app->host.apps->status(o->player, app, out);
+  app->host.apps->status(o->player, app, out);
   return LUB_OK;
 }
 
@@ -521,20 +470,17 @@ LubStatus lub_app_save(LubContext *ctx, LubAppRef ref, int32_t slot,
   OpenApp *o = open_app_find(app, ref);
   if (!o)
     return closed(app, "app_save");
-  uint8_t *bytes = NULL;
-  size_t size = 0;
   char error[1024] = "out of memory";
-  if (open_app_player(app, o) &&
-      app->host.apps->save(o->player, &bytes, &size, error, sizeof(error))) {
-    StateSlot *st = state_get(app->open_apps, slot);
-    if (st) {
-      free(st->bytes);
-      st->bytes = bytes;
-      st->size = size;
+  StateSlot *st = state_get(app->open_apps, slot);
+  if (st) {
+    open_app_update(app, o);
+    void *state = app->host.apps->save(o->player, error, sizeof(error));
+    if (state) {
+      if (st->state)
+        app->host.apps->drop(st->state);
+      st->state = state;
       return LUB_NONE;
     }
-    free(bytes);
-    SDL_strlcpy(error, "out of memory", sizeof(error));
   }
   *out = lub_api_frame_str(app, error);
   return LUB_OK;
@@ -547,22 +493,24 @@ LubStatus lub_app_load(LubContext *ctx, LubAppRef ref, int32_t slot,
   if (!o)
     return closed(app, "app_load");
   const StateSlot *st = state_find(app->open_apps, slot);
-  char error[1024] = "out of memory";
-  if (!st || !st->bytes)
+  char error[1024];
+  if (!st || !st->state) {
     SDL_snprintf(error, sizeof(error), "slot %d is empty", (int)slot);
-  else if (open_app_player(app, o) &&
-           app->host.apps->load(o->player, st->bytes, st->size, error,
-                                sizeof(error)))
-    return LUB_NONE;
+  } else {
+    open_app_update(app, o);
+    if (app->host.apps->load(o->player, st->state, error, sizeof(error)))
+      return LUB_NONE;
+  }
   *out = lub_api_frame_str(app, error);
   return LUB_OK;
 }
 
 LubStatus lub_app_drop(LubContext *ctx, int32_t slot) {
-  struct OpenApps *s = lub_api_app(ctx)->open_apps;
+  App *app = lub_api_app(ctx);
+  struct OpenApps *s = app->open_apps;
   StateSlot *st = state_find(s, slot);
   if (st) {
-    state_free(st);
+    state_free(app, st);
     *st = s->states[--s->nstates];
   }
   return LUB_OK;
@@ -575,7 +523,7 @@ void api_app_shutdown(App *app) {
   for (int i = 0; i < s->n; ++i)
     open_app_close(app, &s->e[i]);
   for (int i = 0; i < s->nstates; ++i)
-    state_free(&s->states[i]);
+    state_free(app, &s->states[i]);
   free(s->states);
   free(s->e);
   free(s);

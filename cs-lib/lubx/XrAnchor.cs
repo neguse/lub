@@ -1,6 +1,7 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
+using TinySystem;
 
 /// XR で見る人を、ゲームの空間の好きな所に立たせる。
 /// `Xr.View` の眼は、頭が始めにあった所を原点とする空間にいる。

@@ -55,8 +55,10 @@ static class CWriter
             var type = new TypeId(i);
             if (unit.Types.ShapeOf(type) is FuncShape form && unit.Calls.LambdasOf(type).Any(lambda => unit.Calls.IsReached(lambda)))
             {
-                List<string> parameters = ["TcsHeap *", "TcsFunc *", .. form.Parameters.Select(parameter => unit.Types.Name(parameter))];
-                lines.Add($"typedef {unit.Types.Name(form.Result)} (*F{i})({parameters.Join(", ")}); // {unit.Types.InfoOf(type).Name}");
+                List<string> parameters = ["TcsHeap *", "TcsFunc *"];
+                if (unit.Types.IsLarge(form.Result)) parameters.Add($"{unit.Types.Name(form.Result)} *");
+                foreach (var parameter in form.Parameters) parameters.Add(unit.Types.Handed(parameter));
+                lines.Add($"typedef {unit.Types.Result(form.Result)} (*F{i})({parameters.Join(", ")}); // {unit.Types.InfoOf(type).Name}");
                 foreach (var lambda in unit.Calls.LambdasOf(type))
                     if (unit.Calls.IsReached(lambda)) lines = [.. lines, .. Func(unit, lambda, type, form)];
             }
@@ -92,10 +94,17 @@ static class CWriter
     static string FromC(CUnit unit, int lambda, FuncShape form)
     {
         List<string> arguments = ["h", "func"];
-        for (var i = 0; i < form.Parameters.Count; i++) arguments.Add($"*({unit.Types.Name(form.Parameters[i])} *)arguments[{i}]");
+        var isLarge = unit.Types.IsLarge(form.Result);
+        if (isLarge) arguments.Add("&to");
+        for (var i = 0; i < form.Parameters.Count; i++)
+        {
+            var type = form.Parameters[i];
+            arguments.Add(unit.Types.IsLarge(type) ? $"arguments[{i}]" : $"*({unit.Types.Name(type)} *)arguments[{i}]");
+        }
         var call = $"{unit.NameOf(lambda)}({arguments.Join(", ")});";
-        var isNone = unit.Types.IsNone(form.Result);
-        return $"static void c{lambda}(TcsHeap *h, TcsFunc *func, void *into, void *const *arguments) {{ {(isNone ? "(void)into; " : $"*({unit.Types.Name(form.Result)} *)into = ")}{call}{(form.Parameters.Count == 0 ? " (void)arguments;" : "")} }}";
+        var result = unit.Types.Name(form.Result);
+        var body = unit.Types.IsNone(form.Result) ? $"(void)into; {call}" : isLarge ? $"{result} to; {call} *({result} *)into = to;" : $"*({result} *)into = {call}";
+        return $"static void c{lambda}(TcsHeap *h, TcsFunc *func, void *into, void *const *arguments) {{ {body}{(form.Parameters.Count == 0 ? " (void)arguments;" : "")} }}";
     }
 
     // ---- Interfaces
@@ -109,26 +118,28 @@ static class CWriter
         foreach (var key in unit.Methods.Items())
         {
             var form = unit.Types.ShapeOf(key.Interface) is InterfaceShape shape ? shape.Methods[key.Method] : throw new Exception("not an interface");
-            List<string> parameters = ["TcsHeap *h", "void *object"];
+            var isLarge = unit.Types.IsLarge(form.Result);
+            List<string> parameters = isLarge ? ["TcsHeap *h", $"{unit.Types.Name(form.Result)} *to", "void *object"] : ["TcsHeap *h", "void *object"];
             List<string> arguments = [];
             foreach (var type in form.Parameters)
             {
-                parameters.Add($"{unit.Types.Name(type)} a{arguments.Count}");
+                parameters.Add($"{unit.Types.Handed(type)}a{arguments.Count}");
                 arguments.Add($", a{arguments.Count}");
             }
-            var isNone = unit.Types.IsNone(form.Result);
+            var isNone = isLarge || unit.Types.IsNone(form.Result);
             var classes = unit.Calls.ImplementersOf(key.Interface);
-            lines.Add($"static {unit.Types.Name(form.Result)} {MethodName(key)}({parameters.Join(", ")}) {{ // {unit.Types.InfoOf(key.Interface).Name}");
+            lines.Add($"static {unit.Types.Result(form.Result)} {MethodName(key)}({parameters.Join(", ")}) {{ // {unit.Types.InfoOf(key.Interface).Name}");
             if (classes.Count == 0)
             {
                 foreach (var argument in arguments.Select(argument => argument.Replace(", ", ""))) lines.Add($"  (void){argument};");
                 lines.Add("  (void)object;");
+                if (isLarge) lines.Add("  (void)to;");
                 lines.Add("  tcs_stop(h, \"no class has this interface\");");
             }
             if (classes.Count > 1) lines.Add("  const TcsType *type = tcs_type_of(object);");
             for (var i = 0; i < classes.Count; i++)
             {
-                var call = $"{unit.NameOf(classes[i].Functions[key.Method])}(h, object{arguments.Join("")})";
+                var call = $"{unit.NameOf(classes[i].Functions[key.Method])}(h, {(isLarge ? "to, " : "")}object{arguments.Join("")})";
                 var line = isNone ? $"{{ {call}; return; }}" : $"return {call};";
                 lines.Add(i == classes.Count - 1 ? $"  {line}" : $"  if (type == &types[{classes[i].Class.Number}]) {line}");
             }
@@ -161,11 +172,17 @@ static class CWriter
         List<string> lines = [];
         List<string> statics = [];
         foreach (var one in module.Statics)
-            statics.Add($"  {{{CText.Quoted(one.Name)}, &types[{one.Type.Number}], offsetof(Statics, s{statics.Count}), {(one.IsReadonly ? "true" : "false")}}}");
+            statics.Add($"  {{{CText.Quoted(one.Name)}, &types[{one.Type.Number}], offsetof(Statics, s{statics.Count}), {(one.IsReadonly ? "true" : "false")}, NULL}}");
         if (statics.Count > 0) lines.Add($"static const TcsStatic statics[] = {{\n{statics.Join(",\n")}}};");
         lines.Add("static void start(TcsHeap *h) {");
         lines.Add("  (void)h;");
-        foreach (var number in module.StaticOrder) lines.Add($"  ((Statics *)(void *)h->statics)->s{number} = {unit.NameOf(unit.StaticOf(number).Initial)}(h);");
+        foreach (var number in module.StaticOrder)
+        {
+            var place = $"((Statics *)(void *)h->statics)->s{number}";
+            var initial = unit.NameOf(unit.StaticOf(number).Initial);
+            // Not right into the static, which would stay half made if the program stopped.
+            lines.Add(unit.Types.IsLarge(unit.StaticOf(number).Type) ? $"  {{ {unit.Types.Name(unit.StaticOf(number).Type)} to; {initial}(h, &to); {place} = to; }}" : $"  {place} = {initial}(h);");
+        }
         lines.Add("}");
         List<string> games = [];
         lines.Add("static void call(TcsHeap *h, int32_t function, void *into, void *const *arguments) {");

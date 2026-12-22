@@ -30,7 +30,7 @@ flowchart LR
 | Bind | 全部のファイルの AST | IL か、error | 意味を決める。名前、型、全部書いた `switch`、どの道も `return` で終わること |
 | Emit | 関数 1 つの IL | 関数 1 つの命令列 | 式を、レジスタに対する命令の並びにする |
 | Pack | 新しい Module、その中で VM が持っていないものの番号 | byte の並び | VM が読む形にする |
-| WriteC | Module | C のソース | 命令ごとに C を書く |
+| WriteC | Module | C のソース | 命令ごとに C を書く。大きな値は場所で渡し、置く所で作る |
 
 - layer の間を渡るのは、AST (`src/tcs/Contract/Syntax.cs`)、IL (`Il.cs`)、Module (`Code.cs`) だけである。型のデータ (`Shapes.cs`) は IL と Module が共有する。入口の一覧は `Layers.cs` にある。
 - error にできるのは Parse と Bind だけである。Bind を通ったプログラムは、その先のどこでも止まらない。IL がいつも守っていることは `Sound.cs` に code で書いてあり、テストは Bind のたびに調べる。

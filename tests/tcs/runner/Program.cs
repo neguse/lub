@@ -10,10 +10,12 @@ namespace TcsTests;
 //   refuse/*.cs   cases, each behind a line `//---- title`. A line that ends in `//! text` gives one error with that text in it, one that ends in
 //                 `//! one //! two` gives two, and a line that is nothing but `//! text` speaks of the next line. No other line gives any
 //   run/*.cs      programs that print: taken like those of accept/. run/run.sh runs them
-//   the repo      all TinyC# in it: tcs reads the tree that the C# compiler reads, and takes itself as it takes a file of accept/
+//   the repo      all TinyC# in it: tcs reads the tree that the C# compiler reads, and takes itself, the engine with lubx, and every game as it
+//                 takes a file of accept/. A game is a folder with a .csproj, with all that stands in it and below (src/project.c)
 //   edits         accept/parse-*.cs with one token taken out, doubled or moved: never a crash, few errors for one mistake, and what tcs still
 //                 takes, the C# compiler reads as the same tree
 //   pack          made-up programs with every kind of instruction and type: what Pack writes is read back as the same
+//   names         a game with a type for each name that stands in the library, the engine and lubx: they mean what they meant, to tcs and to C#
 //
 // A file that ends in .ref.cs is a file of a library.
 static class Program
@@ -27,8 +29,12 @@ static class Program
     const int MostShown = 200;
     const int Threads = 4;
 
-    // Where TinyC# stands in the repository besides tcs and the library, each folder without those in it.
-    static readonly string[] TinyCSharp = ["cs-lib", "cs-lib/lub", "cs-lib/lubx", "tests/dotnet/Lubx", "tests/tcs/run"];
+    // Where TinyC# stands in the repository besides tcs and its library, each folder without those in it.
+    static readonly string[] Engine = ["cs-lib", "cs-lib/lub", "cs-lib/lubx"];
+    static readonly string[] Programs = ["tests/tcs/run"];
+
+    // The folders that games stand in.
+    static readonly string[] Games = ["samples", "templates", "lider/samples", "lider/src", "tests/cs", "tests/vm", "tests/dotnet/Lubx"];
 
     static readonly ConcurrentQueue<string> failures = [];
 
@@ -40,10 +46,10 @@ static class Program
         var system = Path.Combine(root, "src", "tcs-system");
         var library = Files(system, "").Concat(Files(Path.Combine(system, "tcs"), "")).Select(file => file with { IsLibrary = true }).ToArray();
         var self = Files(Path.Combine(root, "src", "tcs"), "*").Where(file => !file.IsIn("dotnet")).ToArray();
-        var repo = self
-            .Concat(library)
-            .Concat(TinyCSharp.SelectMany(folder => Files(Path.Combine(root, folder), "")))
-            .ToArray();
+        var engine = Engine.SelectMany(folder => Files(Path.Combine(root, folder), "")).Select(file => file with { IsLibrary = true }).ToArray();
+        var games = Games.SelectMany(folder => Directory.GetFiles(Path.Combine(root, folder), "*.csproj", SearchOption.AllDirectories))
+            .Select(project => Path.GetDirectoryName(project)!).Distinct().Order(StringComparer.Ordinal).Select(folder => (Folder: folder, Files: Files(folder, "*").ToArray())).ToArray();
+        SourceText[] repo = [.. self, .. library, .. engine, .. Programs.SelectMany(folder => Files(Path.Combine(root, folder), "")), .. games.SelectMany(game => game.Files)];
         var watch = Stopwatch.StartNew();
         foreach (var file in repo) Tcs.Read(file.Text, file.IsLibrary);
         var reading = watch.ElapsedMilliseconds;
@@ -56,10 +62,10 @@ static class Program
         all.Add(("src/tcs", name => Accept(name, self, Files(Path.Combine(root, "src", "tcs", "dotnet"), "").ToArray(), tcs, csharp.Value)));
         foreach (var file in repo) all.Add((file.NameIn(root), name => Same(name, file)));
         // Each of the programs that run is taken like a file of accept/, with the small engine that they share.
-        var engine = Files(Path.Combine(tests, "run"), "").Where(file => file.IsLibrary).ToArray();
-        var engineInNet = Files(Path.Combine(tests, "run", "dotnet"), "").Where(file => Path.GetFileName(file.Path) == "Engine.cs").ToArray();
+        var toy = Files(Path.Combine(tests, "run"), "").Where(file => file.IsLibrary).ToArray();
+        var toyInNet = Files(Path.Combine(tests, "run", "dotnet"), "").Where(file => Path.GetFileName(file.Path) == "Engine.cs").ToArray();
         foreach (var file in Files(Path.Combine(tests, "run"), "").Where(file => !file.IsLibrary))
-            all.Add(($"{file.NameIn(tests)} as a program", name => Accept(name, [.. engine, file], engineInNet, tcs, csharp.Value)));
+            all.Add(($"{file.NameIn(tests)} as a program", name => Accept(name, [.. toy, file], toyInNet, tcs, csharp.Value)));
         foreach (var file in accept) all.Add((file.NameIn(tests), name => Accept(name, file, tcs, csharp.Value)));
         foreach (var file in Files(Path.Combine(tests, "refuse"), ""))
             foreach (var one in Case.Split(file)) all.Add(($"{file.NameIn(tests)}: {one.Title}", name => Refuse(name, one, tcs)));
@@ -75,6 +81,16 @@ static class Program
             }
             ));
         }
+
+        var engineInNet = Files(Path.Combine(root, "dotnet", "Lub"), "").ToArray();
+        var csharpOfEngine = new Lazy<CSharp>(() => csharp.Value.And(engineInNet));
+        all.Add(("the engine", name => Accept(name, engine, [], tcs, csharpOfEngine.Value)));
+        var tcsWithEngine = new Tcs([.. library, .. engine]);
+        var csharpWithEngine = new Lazy<CSharp>(() => csharpOfEngine.Value.And(engine));
+        foreach (var game in games)
+            all.Add(($"{Path.GetRelativePath(root, game.Folder).Replace('\\', '/')} as a game", name => Accept(name, game.Files, [], tcsWithEngine, csharpWithEngine.Value)));
+        SourceText[] inNet = [.. Files(Path.Combine(system, "dotnet"), ""), .. engineInNet];
+        all.Add(("names of a game", name => AnyNames(name, library, engine, inNet, tcs, csharp.Value)));
 
         var chosen = all.Where(test => test.Name.Contains(part)).ToArray();
         Parallel.ForEach(chosen, new ParallelOptions { MaxDegreeOfParallelism = Threads }, test =>
@@ -164,6 +180,18 @@ static class Program
             else if (meaning.Differences(tcs.Count + i, file.Text, trees[i]) is { Count: > 0 } differences)
                 Fail(own, $"{differences.Count} differences to C#\n  {string.Join("\n  ", differences.Take(MostShown))}");
         });
+    }
+
+    // `inNet` holds the files that only the C# compiler reads, those of the library among them.
+    static void AnyNames(string name, SourceText[] system, SourceText[] engine, SourceText[] inNet, Tcs tcs, CSharp csharp)
+    {
+        var used = CSharp.TypeNames(system.Concat(engine).Concat(inNet).Select(file => file.Text));
+        // What the language keeps for itself: a game can not have a type with such a name.
+        foreach (var kept in new[] { "Exception", "Enum", "Func", "System", "Microsoft", "TinySystem", "Lub", "Lubx" }) used.Remove(kept);
+        var game = new SourceText("Game.cs", string.Join("\n", used.Select(one => $"class {one.Key}{one.Value} {{ }}")), false);
+        if (tcs.Check(tcs.With([.. engine, game])) is { Count: > 0 } mistakes) Fail(name, Show(mistakes));
+        var beside = inNet.Where(file => !file.IsIn("tcs-system")).Concat(engine).Append(game).Select(file => CSharp.Read(file.Text, file.Path)).ToArray();
+        if (csharp.Broken(beside).Take(MostShown).ToArray() is { Length: > 0 } broken) Fail(name, $"the C# compiler refuses it\n  {string.Join("\n  ", broken)}");
     }
 
     static void Refuse(string name, Case one, Tcs tcs)

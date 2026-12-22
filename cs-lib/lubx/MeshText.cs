@@ -1,6 +1,7 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
+using TinySystem;
 
 /// 文字の輪郭を mesh にして描く。
 /// いくら大きくしても縁がなめらかなので、題名のような大きい文字に使う。小さい文字は `Text` のほうが速い。
@@ -8,7 +9,7 @@ namespace Lubx;
 /// pass の中で描く。
 class MeshText
 {
-    const string vs = """
+    const string Vs = """
         struct Uniforms {
           float4 psr;      // position (px), scale (px per em), rotation (radians)
           float4 tint;
@@ -41,7 +42,7 @@ class MeshText
         }
         """;
 
-    const string fs = """
+    const string Fs = """
         struct FSIn {
           float4 color : COLOR;
         };
@@ -66,7 +67,7 @@ class MeshText
     public void Glyph(
         int cp, float x, float y, float size, float angle = 0, Color? tint = null, bool centered = false)
     {
-        var shader = Gfx.UseShader($"{Key}/shader", vs, fs, 1);
+        var shader = Gfx.UseShader($"{Key}/shader", Vs, Fs, 1);
         if (Find(cp) is not { } glyph || glyph.Verts is not { } verts || glyph.Indices is not { } indices) return;
         var center = centered ? glyph.Center : Vec2.Zero;
         Gfx.Draw(shader, glyph.IndexCount,

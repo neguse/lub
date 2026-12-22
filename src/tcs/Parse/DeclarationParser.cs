@@ -15,7 +15,7 @@ record struct Members(List<FieldDeclaration> Fields, List<MethodDeclaration> Met
 
 static class DeclarationParser
 {
-    // using* namespace? type_declaration*
+    // using* namespace? type_declaration*, and in a library file namespace? using* type_declaration*
     public static FileSyntax ReadFile(Tokens tokens)
     {
         List<Name> usings = [];
@@ -28,13 +28,14 @@ static class DeclarationParser
             var token = tokens.Now();
             if (tokens.Is(TokenKind.Using))
             {
-                if (space != null || types.Count > 0) tokens.Refuse(tokens.Of(token), "a using stands at the head of the file");
+                if (types.Count > 0 || !tokens.IsLibrary && space != null) tokens.Refuse(tokens.Of(token), "a using stands at the head of the file");
                 usings.Add(ReadUsing(tokens));
             }
             else if (tokens.Is(TokenKind.Namespace))
             {
                 if (space != null) tokens.Refuse(tokens.Of(token), "a file has one namespace");
                 else if (types.Count > 0) tokens.Refuse(tokens.Of(token), "the namespace stands in front of all types");
+                else if (tokens.IsLibrary && usings.Count > 0) tokens.Refuse(tokens.Of(token), "in a library file the namespace stands in front of the usings, so that no type of a game hides what they name");
                 space = ReadNamespace(tokens);
                 if (tokens.Take(TokenKind.OpenBrace)) isBlock = true;
                 else tokens.EndStatement();
@@ -159,7 +160,7 @@ static class DeclarationParser
         }
     }
 
-    const string InitialPlace = "the only attribute is [Initial], in front of a class or a method";
+    const string InitialPlace = "the only attribute is [Initial], in front of a class, a record struct, a method or an operator";
 
     // ---- Types
 
@@ -167,7 +168,7 @@ static class DeclarationParser
     {
         var token = tokens.Now();
         if (front.IsStatic && !tokens.Is(TokenKind.Class) && IsTypeWord(tokens.Kind())) tokens.Refuse(tokens.Of(token), "only a class can be static");
-        if (front.IsForInitial && !tokens.Is(TokenKind.Class)) tokens.Refuse(tokens.Of(token), InitialPlace);
+        if (front.IsForInitial && !tokens.Is(TokenKind.Class) && !tokens.Is(TokenKind.Record)) tokens.Refuse(tokens.Of(token), InitialPlace);
         switch (tokens.Kind())
         {
             case TokenKind.Class: types.Add(ReadClass(tokens, front)); break;
@@ -219,6 +220,7 @@ static class DeclarationParser
     // ('where' name ':' ('struct' | 'class'))*, in a library file
     static List<TypeParameter> ReadConstraints(Tokens tokens, List<TypeParameter> parameters)
     {
+        if (!tokens.Is(TokenKind.Where)) return parameters;
         Dictionary<string, Constraint> constraints = [];
         while (tokens.Is(TokenKind.Where))
         {

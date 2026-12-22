@@ -51,7 +51,7 @@ NATIVE(Machine_Host_Error) {
 NATIVE(Machine_Clock_Now) {
   UNUSED;
   struct timespec now;
-  clock_gettime(CLOCK_MONOTONIC, &now);
+  clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &now);
   *(double *)into = (double)now.tv_sec * 1e3 + (double)now.tv_nsec / 1e6;
 }
 

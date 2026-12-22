@@ -1,5 +1,5 @@
 // The file tests/search looks up.
-public static class Radar
+static class Radar
 {
     public static int Range = 3;
 

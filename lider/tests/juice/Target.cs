@@ -1,5 +1,5 @@
 // The file tests/juice opens.
-public static class JuiceTarget
+static class JuiceTarget
 {
     public static int One()
     {

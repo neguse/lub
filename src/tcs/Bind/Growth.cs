@@ -1,7 +1,6 @@
 using Common;
 using Il;
 using Shapes;
-using Syntax;
 
 namespace Bind;
 
@@ -9,27 +8,21 @@ namespace Bind;
 // declaration, and an edge from a T to the one that it is filled into. Such an edge on a circle that puts the T into another type never stops.
 class Growth
 {
-    public required Declarations Declarations;
-    public required Pieces Pieces;
-    public required List<Error> Errors;
+    public required DeclarationReader Declared;
     List<int> firstOfMethod = [];
     List<int> firstOfType = [];
     List<List<int>> edges = [];
     List<GrowingEdge> growing = [];
 
-    // Whether it ends. What does not is an error.
-    public static bool Ask(Declarations declarations, Pieces pieces, List<Error> errors)
+    // What does not end, as errors.
+    public static List<Error> Find(DeclarationReader declared)
     {
-        var growth = new Growth { Declarations = declarations, Pieces = pieces, Errors = errors };
-        growth.AddNodes();
-        growth.AddEdges();
-        return growth.Report();
-    }
-
-    void AddNodes()
-    {
-        foreach (var method in Declarations.Methods) firstOfMethod.Add(AddFor(method.Variables.Count));
-        foreach (var members in Declarations.Members) firstOfType.Add(AddFor(members.Variables.Count));
+        var growth = new Growth { Declared = declared };
+        foreach (var method in declared.Methods) growth.firstOfMethod.Add(growth.AddFor(method.IsThere && method.Method is { } own ? own.Variables.Count : 0));
+        foreach (var type in declared.Names.Types) growth.firstOfType.Add(growth.AddFor(type is { } one && one.Head is { } head ? head.Variables.Count : 0));
+        foreach (var type in declared.Names.InOrder)
+            if (type.Head is { } head) growth.AddType(type, head);
+        return growth.Errors();
     }
 
     int AddFor(int variables)
@@ -39,105 +32,119 @@ class Growth
         return first;
     }
 
-    void AddEdges()
+    void AddType(DeclaredType type, TypeHead head)
     {
-        for (var i = 0; i < Declarations.Methods.Count; i++)
-            if (Pieces.Methods[i] is { } written && Declarations.Methods[i].Variables.Count > 0) AddPiece(firstOfMethod[i], written, Declarations.Methods[i].Name.At);
-        for (var i = 0; i < Declarations.Members.Count; i++)
-        {
-            var members = Declarations.Members[i];
-            if (members.Variables.Count == 0) continue;
-            var at = Declarations.Names.Types[i].Heading.Name.At;
-            if (Pieces.Makers[i] is { } maker) AddPiece(firstOfType[i], maker, at);
-            foreach (var type in TypesIn(members.Content)) AddType(firstOfType[i], Declarations.Table, type, at);
-            // What a class does for an interface may run as soon as there is an object.
-            if (members.Content is ClassContent content && content.Interfaces.Count > 0)
-                foreach (var method in members.Methods)
-                    for (var v = 0; v < members.Variables.Count; v++) edges[firstOfType[i] + v].Add(firstOfMethod[method.Number] + v);
-        }
+        foreach (var method in type.Methods)
+            if (method.Method is { } own && own.Variables.Count > 0 && method.Body is { } body) AddPiece(firstOfMethod[own.Number.Number], body, method.Syntax.Signature.Name.At);
+        if (head.Variables.Count == 0) return;
+        var from = firstOfType[type.Number.Number];
+        var at = Names.HeadingOf(Declared.Names.DeclarationOf(type.Sources[0])).Name.At;
+        if (type.Maker is { } maker) AddPiece(from, maker, at);
+        foreach (var held in TypesIn(type.Content)) AddTypes(from, held, at);
+        // What a class does for an interface may run as soon as there is an object.
+        if (type.Interfaces.Count == 0) return;
+        foreach (var one in type.Interfaces) AddTypes(from, one, at);
+        foreach (var method in type.Methods)
+            for (var i = 0; i < head.Variables.Count; i++) edges[from + i].Add(firstOfMethod[method.Number.Number] + i);
     }
 
-    static List<TypeId> TypesIn(Content content) => content switch
+    static List<TypeId> TypesIn(Content? content) => content switch
     {
         ClassContent x => x.Fields.Select(field => field.Type),
         ValueContent x => x.Parts.Select(part => part.Type),
         UnionContent x => x.Cases,
-        EnumContent or InterfaceContent => [],
+        InterfaceContent x => TypesOf(x.Methods),
+        EnumContent or null => [],
     };
 
-    void AddPiece(int from, Written written, Place at)
+    static List<TypeId> TypesOf(List<Method> methods)
     {
+        List<TypeId> types = [];
+        foreach (var method in methods)
+        {
+            types.Add(method.Result);
+            foreach (var parameter in method.Parameters) types.Add(parameter.Type);
+        }
+        return types;
+    }
+
+    // `name` is where the name of the piece stands.
+    void AddPiece(int from, Piece piece, Place name)
+    {
+        if (piece.Written is not { } written || piece.Reading is not { } reading) return;
         foreach (var use in written.Uses)
-            if (use.Target is MethodNumber method)
-                for (var i = 0; i < use.Arguments.Count; i++) AddInto(from, written.Table, use.Arguments[i], firstOfMethod[method.Number] + i, use.At);
-        for (var i = written.Table.BaseCount; i < written.Table.Count(); i++) AddType(from, written.Table, new TypeId(i), at);
+            if (use.Target is Method method)
+                for (var i = 0; i < use.Arguments.Count; i++) AddInto(from, use.Arguments[i], firstOfMethod[method.Number.Number] + i, reading.Placed(use.At));
+        foreach (var type in OpenTypes.In(Declared.Table, written)) AddTypes(from, type, name);
     }
 
     // For every type with arguments in here.
-    void AddType(int from, TypeTable table, TypeId type, Place at)
+    void AddTypes(int from, TypeId type, Place at)
     {
+        var table = Declared.Table;
         if (!table.IsOpen(type)) return;
         switch (table.Of(type))
         {
             case Declared x:
                 for (var i = 0; i < x.Arguments.Count; i++)
                 {
-                    AddInto(from, table, x.Arguments[i], firstOfType[x.Type.Number] + i, at);
-                    AddType(from, table, x.Arguments[i], at);
+                    AddInto(from, x.Arguments[i], firstOfType[x.Type.Number] + i, at);
+                    AddTypes(from, x.Arguments[i], at);
                 }
                 break;
-            case Maybe x: AddType(from, table, x.Of, at); break;
+            case Maybe x: AddTypes(from, x.Of, at); break;
             case Tuple x:
-                foreach (var part in x.Types) AddType(from, table, part, at);
+                foreach (var part in x.Types) AddTypes(from, part, at);
                 break;
-            case Callable or Variable or Plain or Missing: break;
+            case Callable x:
+                foreach (var parameter in x.Parameters) AddTypes(from, parameter, at);
+                AddTypes(from, x.Result, at);
+                break;
+            case Variable or Plain or Missing: break;
         }
     }
 
-    void AddInto(int from, TypeTable table, TypeId type, int to, Place at)
+    void AddInto(int from, TypeId type, int to, Place at)
     {
         List<int> found = [];
-        AddVariables(found, table, type);
+        AddVariables(found, type);
         foreach (var variable in found)
         {
             edges[from + variable].Add(to);
-            if (table.Of(type) is not Variable) growing.Add(new GrowingEdge(from + variable, to, at));
+            if (Declared.Table.Of(type) is not Variable) growing.Add(new GrowingEdge(from + variable, to, at));
         }
     }
 
-    static void AddVariables(List<int> found, TypeTable table, TypeId type)
+    void AddVariables(List<int> found, TypeId type)
     {
+        var table = Declared.Table;
         if (!table.IsOpen(type)) return;
         switch (table.Of(type))
         {
             case Variable x: found.Add(x.Index); break;
             case Declared x:
-                foreach (var argument in x.Arguments) AddVariables(found, table, argument);
+                foreach (var argument in x.Arguments) AddVariables(found, argument);
                 break;
-            case Maybe x: AddVariables(found, table, x.Of); break;
+            case Maybe x: AddVariables(found, x.Of); break;
             case Tuple x:
-                foreach (var part in x.Types) AddVariables(found, table, part);
+                foreach (var part in x.Types) AddVariables(found, part);
                 break;
             case Callable x:
-                foreach (var parameter in x.Parameters) AddVariables(found, table, parameter);
-                AddVariables(found, table, x.Result);
+                foreach (var parameter in x.Parameters) AddVariables(found, parameter);
+                AddVariables(found, x.Result);
                 break;
             case Plain or Missing: break;
         }
     }
 
-    bool Report()
+    List<Error> Errors()
     {
-        if (growing.Count == 0) return true;
+        if (growing.Count == 0) return [];
         var components = Components.Find(edges);
-        var isFinite = true;
+        List<Error> errors = [];
         foreach (var edge in growing)
-            if (components[edge.From] == components[edge.To])
-            {
-                isFinite = false;
-                Errors.Add(new Error(edge.At, "this leads back here with ever larger types, without an end"));
-            }
-        return isFinite;
+            if (components[edge.From] == components[edge.To]) errors.Add(new Error(edge.At, "this leads back here with ever larger types, without an end"));
+        return errors;
     }
 }
 

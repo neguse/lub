@@ -1,42 +1,23 @@
-// Entry of lub's samples/00c_buffer.
-// Run: lub samples/00c_buffer/Buffer00c.csproj (transpile + watch + hot reload)
-using System;
-using System.Collections.Generic;
+// A buffer on the GPU, declared in every frame. Nothing draws it yet: 01_triangle does.
+// Run: lub samples/00c_buffer/Buffer00c.csproj
 using Lub;
 
-public static class Buffer00c
+class Buffer00c : IGame
 {
-    static List<float> data = new List<float>
-    {
-         0.0f,  0.5f, 0.0f,
-        -0.5f, -0.5f, 0.0f,
-         0.5f, -0.5f, 0.0f,
-    };
+    static readonly List<Vec3> Triangle = [
+        new Vec3(0, 0.5f, 0),
+        new Vec3(-0.5f, -0.5f, 0),
+        new Vec3(0.5f, -0.5f, 0),
+    ];
 
-    public static void OnInit()
-    {
-    }
+    public void Init() { }
 
-    public static void OnEvent(EventData e)
+    public void Frame(float dt)
     {
-    }
+        // The list is only read when the version is another one than in the last frame
+        _ = Gfx.UseBuffer("tri", Triangle, 1);
 
-    public static void OnQuit()
-    {
-    }
-
-    public static void OnFrame(float dt)
-    {
-        var b = Gfx.UseBuffer("tri", Gfx.BufferType.Storage, data, 1);
-        if (b != null)
-        {
-            // buffer registered
-        }
-        Gfx.BeginPass(new PassOpts
-        {
-            Target = Gfx.MainTex,
-            ClearColor = new float[] { 0.1f, 0.1f, 0.2f, 1.0f },
-        });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.1f, 0.1f, 0.2f) });
         Gfx.EndPass();
     }
 }

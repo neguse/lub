@@ -1,5 +1,5 @@
 // The file TestArea opens.
-public static class AreaTarget
+static class AreaTarget
 {
-    public static int A;
+    public static int A = 0;
 }

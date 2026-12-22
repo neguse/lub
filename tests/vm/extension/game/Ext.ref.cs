@@ -1,10 +1,10 @@
-// The native extension (Ext.so, ext.c) registers these as host functions.
-public static class Ext
+// The C of these is in ext.c.
+record struct Pair(int Id, string Name);
+
+static partial class Ext
 {
-    public static int Add(int a, int b) { return 0; }
-    public static bool Greet(string name, out string? text)
-    {
-        text = null;
-        return false;
-    }
+    public static partial int Add(int a, int b);
+    public static partial string? Greet(string name);
+    public static partial List<Pair> Pairs(int count);
+    public static partial string RealPath(string path);
 }

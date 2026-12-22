@@ -1,6 +1,7 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
+using TinySystem;
 
 /// `Sdf` の形の数を、画面の部品 (`Ui`) で動かして確かめる。
 ///
@@ -12,7 +13,7 @@ namespace Lubx;
 static class SdfPanel
 {
     // The fields that begin with the two ends of a stick
-    static readonly List<string> ends = ["ax", "ay", "az", "bx", "by", "bz"];
+    static readonly List<string> Ends = ["ax", "ay", "az", "bx", "by", "bz"];
 
     /// shape とその元の形の部品を、木にして置く。`Ui.BeginWindow` と `Ui.EndWindow` の間で呼ぶ。
     /// どれかの数が変わった frame は true。
@@ -37,10 +38,10 @@ static class SdfPanel
         MeshSdfOp.RoundBox or MeshSdfOp.BoxFrame => Drag(shape, 0, ["hx", "hy", "hz", "e"], 0.005f, path),
         MeshSdfOp.Ellipsoid => Drag(shape, 0, ["rx", "ry", "rz"], 0.005f, path),
         MeshSdfOp.Capsule or MeshSdfOp.CappedCylinder =>
-            Drag(shape, 0, ends, 0.01f, path) | Drag(shape, 6, ["r"], 0.005f, path),
+            Drag(shape, 0, Ends, 0.01f, path) | Drag(shape, 6, ["r"], 0.005f, path),
         MeshSdfOp.RoundCone or MeshSdfOp.CappedCone =>
-            Drag(shape, 0, ends, 0.01f, path) | Drag(shape, 6, ["ra", "rb"], 0.005f, path),
-        MeshSdfOp.Vesica => Drag(shape, 0, ends, 0.01f, path) | Drag(shape, 6, ["w"], 0.005f, path),
+            Drag(shape, 0, Ends, 0.01f, path) | Drag(shape, 6, ["ra", "rb"], 0.005f, path),
+        MeshSdfOp.Vesica => Drag(shape, 0, Ends, 0.01f, path) | Drag(shape, 6, ["w"], 0.005f, path),
         MeshSdfOp.RoundedCylinder => Drag(shape, 0, ["r", "h", "e"], 0.005f, path),
         MeshSdfOp.Torus => Drag(shape, 0, ["rmajor", "rminor"], 0.005f, path),
         MeshSdfOp.CappedTorus => Drag(shape, 0, ["angle", "rmajor", "rminor"], 0.005f, path),

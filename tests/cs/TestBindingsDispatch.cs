@@ -1,72 +1,61 @@
-// Gfx.Dispatch, and Set and Clear with float[].
-// Uses the same shader as TestComputeUniformBlock, and Clears and reuses the same Bindings.
+// Gfx.Dispatch with one list that is cleared and filled again.
+// Uses the same shader as TestComputeUniformBlock.
 // Expected: the center pixel is (128, 128, 255).
-using System;
-using System.Collections.Generic;
 using Lub;
 
-public static class TestBindingsDispatch
+class TestBindingsDispatch : IGame
 {
-    static Readback? rb;
-    static Bindings? kept;
-    static int frames;
-    static bool requested;
+    List<Binding> kept = [];
+    int frames = 0;
+    bool requested = false;
 
-    static readonly List<float> zeros = new List<float> { 0, 0, 0, 0, 0, 0, 0, 0 };
+    static readonly List<float> zeros = [0, 0, 0, 0, 0, 0, 0, 0];
 
-    public static void OnInit()
+    public void Init()
     {
-        rb = Gfx.Readback("bindings_dispatch");
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
+        if (Check.Over()) return;
         frames++;
         Check.That(frames < 300, "test_bindings_dispatch: readback never became ready");
 
-        Io.LoadText("data/test_compute_uniform_block.cs.slang", out var cs, out var verCs, out _, out _);
-        Io.LoadText("data/test_compute_uniform_block.vs.slang", out var vs, out var verVs, out _, out _);
-        Io.LoadText("data/test_compute_uniform_block.fs.slang", out var fs, out var verFs, out _, out _);
-        if (cs == null || vs == null || fs == null)
+        var csFile = Io.LoadText("data/test_compute_uniform_block.cs.slang");
+        var vsFile = Io.LoadText("data/test_compute_uniform_block.vs.slang");
+        var fsFile = Io.LoadText("data/test_compute_uniform_block.fs.slang");
+        if (csFile.Text is not { } cs || vsFile.Text is not { } vs || fsFile.Text is not { } fs)
             return;
-        var shC = Gfx.UseShaderCompute("cs", cs, verCs);
-        var shR = Gfx.UseShader("sh", vs, fs, verVs ^ verFs);
-        var mark = Gfx.UseBuffer("mark", Gfx.BufferType.Storage, zeros, 1);
-        var val = Gfx.UseBuffer("val", Gfx.BufferType.Storage, zeros, 1);
+        var shC = Gfx.UseComputeShader("cs", cs, csFile.Version);
+        var shR = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
+        var mark = Gfx.UseBuffer("mark", zeros, 1);
+        var val = Gfx.UseBuffer("val", zeros, 1);
         var rt = BindingsTestUtil.Target("rt", 4, 4);
-        if (shC == null || shR == null || mark == null || val == null) return;
-
-        if (kept == null) kept = new Bindings();
-        kept.Clear();
-        kept.Set("out_buf", mark);
-        kept.Set("value", new Vec4(0, 0, 0, 0));
-        Gfx.Dispatch(2, 1, 1, kept, new DispatchOpts { Shader = shC });
-        kept.Clear();
-        kept.Set("out_buf", val);
-        kept.Set("value", new float[] { 0, 0.5f, 1, 0 });
-        Gfx.Dispatch(1, 1, 1, kept, new DispatchOpts { Shader = shC });
 
         kept.Clear();
-        kept.Set("mark", mark);
-        kept.Set("val", val);
-        Gfx.BeginPass(new PassOpts { Target = rt, ClearColor = new float[] { 0, 0, 0, 1 } });
-        Gfx.Draw(6, kept, BindingsTestUtil.Opts(shR));
+        kept.Add(new Binding("out_buf", mark));
+        kept.Add(new Binding("value", new Vec4(0, 0, 0, 0)));
+        Gfx.Dispatch(shC, 2, 1, 1, kept);
+        kept.Clear();
+        kept.Add(new Binding("out_buf", val));
+        kept.Add(new Binding("value", new Vec4(0, 0.5f, 1, 0)));
+        Gfx.Dispatch(shC, 1, 1, 1, kept);
+
+        kept.Clear();
+        kept.Add(new Binding("mark", mark));
+        kept.Add(new Binding("val", val));
+        Gfx.BeginPass(new PassOptions { Target = rt, ClearColor = new Color(0, 0, 0) });
+        Gfx.Draw(shR, 6, kept, BindingsTestUtil.Flat());
         Gfx.EndPass();
         BindingsTestUtil.EmptyMainPass();
 
-        int? req = requested ? null : 1;
+        if (!requested) _ = Gfx.RequestRead("bindings_dispatch", rt, 1);
         requested = true;
-        var bytes = BindingsTestRead.Read(rb!, rt, req, out var stride);
-        if (bytes == null)
-            return;
-        var off = 2 * stride + 2 * 4;
-        Check.That(Math.Abs(bytes.Get(off) - 128) <= 3 && Math.Abs(bytes.Get(off + 1) - 128) <= 3 && Math.Abs(bytes.Get(off + 2) - 255) <= 3,
-            $"test_bindings_dispatch: pixel ({bytes.Get(off)}, {bytes.Get(off + 1)}, {bytes.Get(off + 2)}), want (128, 128, 255)");
+        if (Gfx.TakeRead("bindings_dispatch") is not { } read) return;
+        var bytes = read.Pixels;
+        var off = 2 * read.Stride + 2 * 4;
+        Check.That(Math.Abs(bytes.At(off) - 128) <= 3 && Math.Abs(bytes.At(off + 1) - 128) <= 3 && Math.Abs(bytes.At(off + 2) - 255) <= 3,
+            $"test_bindings_dispatch: pixel ({bytes.At(off)}, {bytes.At(off + 1)}, {bytes.At(off + 2)}), want (128, 128, 255)");
         Check.Pass();
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Check.OnError(message);
     }
 }

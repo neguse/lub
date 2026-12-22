@@ -4,60 +4,57 @@
 //   frame 8..9: pause 3 back (frame 4). Keeps drawing the same color as frame 4.
 //   frame 10: pause 1 back (frame 6). Same color as frame 6.
 //   frame 11..: resume. Advances from the state of frame 6 with the current input.
-using System;
-using System.Collections.Generic;
 using Lub;
 using Lubx;
 
-public static class TestAppTimelineChild
+class TestAppTimelineChild : IGame
 {
-    static int frame;
-    static int sum;
+    int frame = 0;
+    int sum = 0;
 
-    public static void OnFrame(float dt)
+    public void Init()
     {
-        Input.MousePos(out var x, out _);
+    }
+
+    public void Frame(float dt)
+    {
+        var x = Input.MousePos().X;
         sum = (sum * 5 + (int)x + 1) % 256;
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { sum / 255.0f, frame / 255.0f, 0, 1 } });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(sum / 255.0f, frame / 255.0f, 0) });
         Gfx.EndPass();
         frame++;
     }
 }
 
-public static class TestAppTimeline
+class TestAppTimeline : IGame
 {
     const int frames = 16;
-    static Readback? rb;
-    static int frame;
-    static AppTimeline timeline = new AppTimeline(8, 100);
-    static int[] red = new int[frames];
-    static int[] green = new int[frames];
+    int frame = 0;
+    AppTimeline timeline = new AppTimeline { Capacity = 8, FirstSlot = 100 };
+    List<int> red = Lists.Repeat(0, frames);
+    List<int> green = Lists.Repeat(0, frames);
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts
-        {
+        App.Config(new ConfigOptions {
             ReadbackFixedLatency = true,
         });
-        rb = Gfx.Readback("app_timeline");
         for (var i = 0; i < frames; i++) red[i] = -1;
     }
 
     // The red of frame k of the opened app when advanced without pausing (mouse x is k % 5)
-    static int Sum(int upTo, int[] xs)
+    static int Sum(int upTo, List<int> xs)
     {
         var s = 0;
         for (var k = 0; k <= upTo; k++) s = (s * 5 + xs[k] + 1) % 256;
         return s;
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        Check.Frame();
-        var rt = Gfx.UseTexture("child", 4, 4, Gfx.PixelFormat.Rgba8, null, 1,
-            new TextureOpts { Target = true, Filter = Gfx.Filter.Nearest });
-        Check.That(rt != null, "UseTexture failed");
-        if (rt == null) return;
+        if (Check.Over()) return;
+        var rt = Gfx.UseTextureEmpty("child", 4, 4, GfxPixelFormat.Rgba8,
+            new TextureOptions { Target = true, Filter = GfxFilter.Nearest });
         var child = App.Use("child", ".lub/all.tcsb", "TestAppTimelineChild");
         if (frame == 8)
         {
@@ -73,21 +70,22 @@ public static class TestAppTimeline
             Check.That(timeline.Count == 6, $"Count after Resume is {timeline.Count}, want 6");
         }
         // Input passed while paused is not used (frames are recreated from the recorded input)
-        Check.That(timeline.Step(child, rt, dt, new StepInput { MouseX = frame % 5, MouseY = 0 }), $"frame {frame}: Step failed");
-        Gfx.BeginPass(new PassOpts { Target = Gfx.MainTex, ClearColor = new float[] { 0, 0, 0, 1 } });
+        Check.That(timeline.Step(child, rt, dt, new StepInput { MouseAt = new Vec2(frame % 5, 0) }), $"frame {frame}: Step failed");
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         Gfx.EndPass();
-        Gfx.ReadTexture(rb!, rt, frame, out var st, out var bytes, out _, out _, out _, out _, out var id, out _, out var err);
+        _ = Gfx.RequestRead("app_timeline", rt, frame);
+        var readOrNull = Gfx.TakeRead("app_timeline");
         if (frame >= 2)
         {
-            Check.That(st == Gfx.ReadbackStatus.Ready, $"frame {frame}: got {st} {err}, want Ready");
-            if (st != Gfx.ReadbackStatus.Ready) return;
-            red[id] = bytes!.Get(0);
-            green[id] = bytes.Get(1);
+            Check.That(readOrNull != null, $"frame {frame}: the picture is not there");
+            if (readOrNull is not { } read) return;
+            red[read.Id] = read.Pixels.At(0);
+            green[read.Id] = read.Pixels.At(1);
         }
         frame++;
         if (frame < frames) return;
         // The sequence of mouse x seen by the opened app. Frames 0..7 as is; after resuming, the input of frames 11.. follows the state of frame 6
-        var xs = new int[frames];
+        var xs = Lists.Repeat(0, frames);
         for (var k = 0; k < 8; k++) xs[k] = k % 5;
         for (var k = 0; k < 8; k++)
             Check.That(red[k] == Sum(k, xs) && green[k] == k, $"frame {k}: drew {red[k]},{green[k]}, want {Sum(k, xs)},{k}");
@@ -104,6 +102,4 @@ public static class TestAppTimeline
         }
         Check.Pass();
     }
-
-    public static ErrorAction OnError(string message) { return Check.OnError(message); }
 }

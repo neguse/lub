@@ -2,6 +2,7 @@
 #include "player.h"
 #include "api_internal.h"
 #include "game_host.h"
+#include "path_util.h"
 #include "watchdog.h"
 #include <SDL3/SDL.h>
 #include <signal.h>
@@ -18,7 +19,9 @@ typedef struct Text {
 struct Player {
   App *app;
   Origin *origin;
-  char game_name[256];
+  char entry[256], name[256]; // of the game (player_new)
+  char title[FILES_PATH_MAX]; // what the log calls it
+  Observer *observer;
   // The newest program. The heap runs an older one until a restart
   Program *newest;
   Program *program;
@@ -26,6 +29,7 @@ struct Player {
   bool is_running; // the statics have their first values
   TcsGame game;
   int32_t reloads, restarts;
+  uint64_t restart_for; // when the change came that asks for a restart, or 0
   BuildError *errors;
   int32_t error_count;
   Text error_text, notes;
@@ -87,15 +91,19 @@ void program_drop(Program *program) {
   free(program);
 }
 
-// The game with this name: the whole one, or what is behind the last dot.
-static bool find_game(const TcsProgram *program, const char *name,
+static bool is_called(const TcsGame *game, const char *name) {
+  const char *dot = strrchr(game->name, '.');
+  return strcmp(game->name, name) == 0 || (dot && strcmp(dot + 1, name) == 0);
+}
+
+static bool find_game(const Player *p, const TcsProgram *program,
                       TcsGame *out) {
   int32_t count;
   const TcsGame *games = tcs_games(program, &count);
+  const char *name = p->entry[0] ? p->entry : p->name;
+  bool is_only = count == 1 && !p->entry[0];
   for (int32_t i = 0; i < count; i++) {
-    const char *dot = strrchr(games[i].name, '.');
-    if (strcmp(games[i].name, name) != 0 &&
-        strcmp(dot ? dot + 1 : games[i].name, name) != 0)
+    if (!is_only && !is_called(&games[i], name))
       continue;
     *out = games[i];
     return true;
@@ -112,7 +120,7 @@ static const char *running_what;
 
 static void put_caller(void *context, const TcsCaller *caller, uint32_t self) {
   (void)self;
-  if (caller->at.line > 0) // not the call into the game itself
+  if (caller->at.line > 0) // as in put_site
     add_text((Text *)context, "\n  at %s (%s:%d)", caller->function,
              caller->at.path, (int)caller->at.line);
 }
@@ -139,6 +147,8 @@ static bool call(Player *p, Call which, float dt) {
   const char *outer_what = running_what;
   running = p;
   running_what = call_names[which];
+  if (p->observer)
+    p->observer->before(p->observer, p->heap);
   watchdog_enter(running_what);
   bool went_well = which == STATICS ? tcs_start(p->heap)
                    : which == INIT  ? tcs_game_start(p->heap, &p->game)
@@ -156,15 +166,22 @@ static void write_line(void *host, const char *line, int32_t count) {
   control_write(host, "\n", 1);
 }
 
+static void end_heap(Player *p) {
+  if (p->observer && p->heap)
+    p->observer->ends(p->observer, p->heap);
+  tcs_heap_free(p->heap);
+  p->heap = NULL;
+  p->is_running = false;
+}
+
 // Starts a heap of its own for the newest program, in the place of the one
 // that is there.
 static bool start(Player *p) {
-  if (!find_game(p->newest->tcs, p->game_name, &p->game))
+  if (!find_game(p, p->newest->tcs, &p->game))
     return false; // player_take has looked
-  tcs_heap_free(p->heap);
+  end_heap(p);
   program_drop(p->program);
   p->program = program_keep(p->newest);
-  p->is_running = false;
   p->heap = tcs_heap_new(p->program->tcs, lub_api_ctx(p->app));
   if (!p->heap) {
     SDL_Log("lub: out of memory");
@@ -209,9 +226,8 @@ void player_refuse(Player *p, ReloadEnd end, const BuildError *errors,
       add_text(&p->error_text, "%s: error: ", e->path);
     add_text(&p->error_text, "%s\n", e->text);
   }
-  SDL_Log("lub: %s\n%s",
-          p->is_running ? "the game goes on as it was, because of this:"
-                        : "the game can not start, because of this:",
+  SDL_Log("lub: %s %s, because of this:\n%s", p->title,
+          p->is_running ? "goes on as it was" : "can not start",
           text_of(&p->error_text));
   p->end = p->trouble = end;
 }
@@ -225,39 +241,45 @@ static void refuse_for(Player *p, const char *format, ...) {
   player_refuse(p, RELOAD_FAILED, &(BuildError){"", 0, 0, text}, 1);
 }
 
-// A game of another name is nearly always the reason why there is none.
-static void refuse_name(Player *p, const TcsProgram *program) {
+static void refuse_games(Player *p, const TcsProgram *program) {
   int32_t count;
   const TcsGame *games = tcs_games(program, &count);
   Text names = {0};
   for (int32_t i = 0; i < count; i++)
     add_text(&names, "%s%s", i ? ", " : "", games[i].name);
-  refuse_for(p,
-             "there is no class %s : IGame, which is the game to run. The "
-             "games of this program: %s",
-             p->game_name, count ? text_of(&names) : "none");
+  if (!count)
+    refuse_for(p, "there is no game in the program, a class : IGame");
+  else if (p->entry[0])
+    refuse_for(p, "there is no class %s : IGame. The games of the program: %s",
+               p->entry, text_of(&names));
+  else
+    refuse_for(p,
+               "the program has several games, and none is called %s: --entry "
+               "says which one to run: %s",
+               p->name, text_of(&names));
   free(names.text);
 }
 
 void player_take(Player *p, Program *program, const char *changed,
                  uint64_t began) {
   TcsGame game;
-  if (!find_game(program->tcs, p->game_name, &game)) {
-    refuse_name(p, program->tcs);
+  if (!find_game(p, program->tcs, &game)) {
+    refuse_games(p, program->tcs);
     return;
   }
   forget_errors(p);
   program_drop(p->newest);
   p->newest = program_keep(program);
   if (!p->is_running) {
+    p->restart_for = began;
     player_restart(p);
     return;
   }
   if (!program->ops->reload(p->heap, program->tcs)) {
-    SDL_Log("lub: %s: the game starts again, because its state can not go on: "
-            "%s",
-            changed, tcs_why(p->heap));
+    SDL_Log("lub: %s: %s starts again, because its state can not go on: %s",
+            changed, p->title, tcs_why(p->heap));
     p->app->restart_requested = true;
+    p->restart_for = began;
     return;
   }
   program_drop(p->program);
@@ -275,20 +297,25 @@ void player_take(Player *p, Program *program, const char *changed,
 
 // ---- player.h
 
-Player *player_new(App *app, Origin *origin, const char *game) {
+Player *player_new(App *app, Origin *origin, const char *entry,
+                   const char *module) {
   Player *p = (Player *)calloc(1, sizeof(Player));
   if (!p)
     return NULL;
   p->app = app;
   p->origin = origin;
-  SDL_strlcpy(p->game_name, game, sizeof p->game_name);
+  SDL_strlcpy(p->entry, entry, sizeof p->entry);
+  path_basename_noext(module, p->name, sizeof p->name);
+  SDL_strlcpy(p->title, app->opened_by ? module : "the game", sizeof p->title);
   return p;
 }
 
 void player_free(Player *p) {
   if (!p)
     return;
-  tcs_heap_free(p->heap);
+  end_heap(p);
+  if (p->observer)
+    p->observer->free(p->observer);
   program_drop(p->program);
   program_drop(p->newest);
   p->origin->free(p->origin);
@@ -313,11 +340,28 @@ void player_restart(Player *p) {
     return;
   bool is_first = !p->heap;
   p->end = start(p) ? RELOAD_RESTARTED : RELOAD_FAILED;
-  p->restarts += !is_first && p->end == RELOAD_RESTARTED;
+  if (!is_first && p->end == RELOAD_RESTARTED) {
+    p->restarts++;
+    if (p->restart_for)
+      SDL_Log("lub: restarted (%.1f ms)",
+              (double)(SDL_GetTicksNS() - p->restart_for) / 1e6);
+    else
+      SDL_Log("lub: restarted");
+  }
+  p->restart_for = 0;
 }
 
 TcsHeap *player_heap(const Player *p) { return p->is_running ? p->heap : NULL; }
-const Program *player_program(const Player *p) { return p->program; }
+Program *player_program(const Player *p) { return p->program; }
+
+int32_t player_folders(Player *p, const char *const **out) {
+  static const char *const all[] = {""};
+  *out = all;
+  return p->origin->folders ? p->origin->folders(p->origin, out) : 1;
+}
+
+void player_observe(Player *p, Observer *observer) { p->observer = observer; }
+Observer *player_observer(const Player *p) { return p->observer; }
 
 ReloadEnd player_end(const Player *p, const char **errors) {
   *errors = p->error_count ? text_of(&p->error_text) : NULL;
@@ -347,6 +391,8 @@ typedef struct Sites {
 
 static void put_site(void *context, const TcsCaller *caller, uint32_t self) {
   Sites *sites = (Sites *)context;
+  if (caller->at.line <= 0) // the call into the game itself
+    return;
   char id[16] = "";
   if (self)
     snprintf(id, sizeof id, "\t%u", (unsigned)self);
@@ -370,8 +416,9 @@ static void print_caller(void *context, const TcsCaller *caller,
                          uint32_t self) {
   (void)context;
   (void)self;
-  fprintf(stderr, "  at %s (%s:%d)\n", caller->function, caller->at.path,
-          (int)caller->at.line);
+  if (caller->at.line > 0) // as in put_site
+    fprintf(stderr, "  at %s (%s:%d)\n", caller->function, caller->at.path,
+            (int)caller->at.line);
 }
 
 // Prints more than a signal handler may: the process ends anyway.

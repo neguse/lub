@@ -1,169 +1,106 @@
-// Entry of lub's samples/11_shadow.
-// Run: lub samples/11_shadow/Shadow11.csproj (transpile + watch + hot reload) Shadow mapping: render light-space depth into an offscreen target with a depth attachment, then use it as a comparison sampler in the scene pass.
-using System;
-using System.Collections.Generic;
+// Shadows: the first pass draws how far away everything is from the light.
+// The second asks for each pixel whether something else is nearer to the light.
+// Run: lub samples/11_shadow/Shadow11.csproj
 using Lub;
 using Lubx;
 
-public static class Shadow11
+class Shadow11 : IGame
 {
-    const int shadowSize = 1024;
+    const int ShadowSize = 1024;
 
-    static float tAccum = 0;
+    float time = 0;
 
-    public static void OnInit()
+    public void Init() { }
+
+    public void Frame(float dt)
     {
-    }
+        time += dt;
 
-    public static void OnEvent(EventData e)
-    {
-    }
+        if (Assets.Shader("shadow_depth_shader", "data/11_shadow_depth.vs.slang", "data/11_shadow_depth.fs.slang")
+            is not { } depth) return;
+        if (Assets.Shader("shadow_scene_shader", "data/11_shadow_scene.vs.slang", "data/11_shadow_scene.fs.slang")
+            is not { } lit) return;
 
-    public static void OnQuit()
-    {
-    }
+        // The distance is packed into the color. The depth texture only sorts what is in front.
+        var shadowMap = Assets.RenderTarget("shadow_map", ShadowSize, ShadowSize, GfxPixelFormat.Rgba8, GfxFilter.Nearest);
+        var shadowDepth = Assets.RenderTarget("shadow_depth", ShadowSize, ShadowSize, GfxPixelFormat.Depth16, GfxFilter.Nearest);
 
-    static void AddFloor(List<float> dst)
-    {
-        var n = new List<float> { 0, 1, 0 };
-        Shapes.Quad(dst, new List<float> { -2.3f, 0, -1.55f },
-            new List<float> { 2.3f, 0, -1.55f },
-            new List<float> { 2.3f, 0, 1.75f },
-            new List<float> { -2.3f, 0, 1.75f }, n,
-            new List<float> { 0.50f, 0.55f, 0.50f, 1.0f });
+        // Only the things throw shadows, not the floor
+        List<float> things = [];
+        AddThings(things, time);
+        List<float> floor = [];
+        AddFloor(floor);
+        List<float> all = [.. floor, .. things];
+        var thingVertices = Gfx.FrameData(things);
+        var allVertices = Gfx.FrameData(all);
 
-        var line = new List<float> { 0.38f, 0.42f, 0.39f, 1.0f };
-        for (int i = -4; i <= 4; i++)
-        {
-            float x = i * 0.48f;
-            Shapes.Quad(dst, new List<float> { x - 0.005f, 0.003f, -1.55f },
-                new List<float> { x + 0.005f, 0.003f, -1.55f },
-                new List<float> { x + 0.005f, 0.003f, 1.75f },
-                new List<float> { x - 0.005f, 0.003f, 1.75f }, n, line);
-        }
-        for (int i = -3; i <= 3; i++)
-        {
-            float z = i * 0.48f;
-            Shapes.Quad(dst, new List<float> { -2.3f, 0.003f, z - 0.005f },
-                new List<float> { 2.3f, 0.003f, z - 0.005f },
-                new List<float> { 2.3f, 0.003f, z + 0.005f },
-                new List<float> { -2.3f, 0.003f, z + 0.005f }, n, line);
-        }
-    }
+        var light = LightView();
 
-    static void AddCasters(List<float> dst, float t)
-    {
-        Shapes.Box(dst, -0.05f, 0.12f, 0.48f, 0.88f, 0.24f, 0.34f,
-            new List<float> { 0.95f, 0.76f, 0.38f, 1.0f });
-        Shapes.Box(dst, -0.58f, 0.52f + (float)Math.Sin(t * 1.4f) * 0.07f, -0.12f,
-            0.42f, 0.42f, 0.42f, new List<float> { 0.18f, 0.72f, 0.78f, 1.0f });
-        Shapes.Sphere(dst, 0.62f + (float)Math.Cos(t * 1.1f) * 0.20f,
-            0.58f + (float)Math.Sin(t * 1.7f) * 0.08f,
-            -0.18f + (float)Math.Sin(t * 0.8f) * 0.22f, 0.22f,
-            new List<float> { 0.95f, 0.28f, 0.34f, 1.0f }, null, null);
-        Shapes.Box(dst, 0.92f, 0.34f, 0.36f, 0.18f, 0.68f, 0.18f,
-            new List<float> { 0.48f, 0.39f, 0.86f, 1.0f });
-    }
-
-    static Mat4 CameraMvp(float t)
-    {
-        var eye = new Vec3(2.0f + (float)Math.Sin(t * 0.25f) * 0.12f, 1.35f, -2.85f);
-        var view = Mat4.LookAtLh(eye, new Vec3(0.05f, 0.34f, 0.12f),
-            new Vec3(0, 1, 0));
-        return Mat4.PerspectiveLh(52, 16.0f / 9.0f, 0.1f, 40.0f).Mul(view);
-    }
-
-    static Mat4 LightMvp()
-    {
-        var lightPos = new Vec3(-2.0f, 3.3f, -1.5f);
-        var view = Mat4.LookAtLh(lightPos, new Vec3(0.08f, 0.24f, 0.08f),
-            new Vec3(0, 1, 0));
-        return Mat4.OrthoLh(3.4f, 3.4f, 0.1f, 7.0f).Mul(view);
-    }
-
-    public static void OnFrame(float dt)
-    {
-        tAccum = tAccum + dt;
-
-        Io.LoadText("data/11_shadow_depth.vs.slang",
-            out var dvs, out var dvsv, out _, out _);
-        Io.LoadText("data/11_shadow_depth.fs.slang",
-            out var dfs, out var dfsv, out _, out _);
-        Io.LoadText("data/11_shadow_scene.vs.slang",
-            out var svs, out var svsv, out _, out _);
-        Io.LoadText("data/11_shadow_scene.fs.slang",
-            out var sfs, out var sfsv, out _, out _);
-        if (dvs == null || dfs == null || svs == null || sfs == null) return;
-
-        var depthShader = Gfx.UseShader("shadow_depth_shader", dvs, dfs,
-            dvsv * 31 + dfsv);
-        var sceneShader = Gfx.UseShader("shadow_scene_shader", svs, sfs,
-            svsv * 31 + sfsv);
-
-        var shadowMap = Gfx.UseTexture("shadow_map", shadowSize,
-            shadowSize, Gfx.PixelFormat.Rgba8, null, 1,
-            new TextureOpts { Target = true, Filter = Gfx.Filter.Nearest, Wrap = Gfx.Wrap.Clamp });
-        var shadowDepth = Gfx.UseTexture("shadow_depth", shadowSize,
-            shadowSize, Gfx.PixelFormat.Depth16, null, 1,
-            new TextureOpts { Target = true, Filter = Gfx.Filter.Nearest, Wrap = Gfx.Wrap.Clamp });
-
-        // scene is floor + casters.
-        var casters = new List<float>();
-        var scene = new List<float>();
-        AddFloor(scene);
-        AddCasters(casters, tAccum);
-        foreach (var f in casters)
-        {
-            scene.Add(f);
-        }
-        var casterBuf = Gfx.UseBuffer("shadow_casters", Gfx.BufferType.Storage, casters);
-        var sceneBuf = Gfx.UseBuffer("shadow_scene", Gfx.BufferType.Storage, scene);
-        if (depthShader == null || sceneShader == null || shadowMap == null
-            || shadowDepth == null || casterBuf == null || sceneBuf == null)
-        {
-            return;
-        }
-
-        var lmvp = LightMvp();
-
-        Gfx.BeginPass(new PassOpts
-        {
-            Target = shadowMap,
-            DepthTarget = shadowDepth,
-            ClearColor = new float[] { 1.0f, 1.0f, 1.0f, 1.0f },
-            ClearDepth = 1,
-        });
-        var bindings = new Bindings();
-        bindings.Set("verts", casterBuf);
-        bindings.Set("light_mvp", lmvp);
-        Gfx.Draw(casters.Count / Shapes.Stride, bindings,
-            new DrawOpts
-            {
-                Shader = depthShader,
-                Depth = true,
-                DepthWrite = true,
-                Cull = Gfx.Cull.None,
-            });
+        Gfx.BeginPass(new PassOptions { Target = shadowMap, DepthTarget = shadowDepth, ClearColor = Color.White });
+        Gfx.Draw(depth, things.Count / Shapes.Stride, [new Binding("verts", thingVertices), new Binding("light_mvp", light)],
+            new DrawOptions { Cull = GfxCull.None });
         Gfx.EndPass();
 
-        Gfx.BeginPass(new PassOpts
-        {
-            Target = Gfx.MainTex,
-            ClearColor = new float[] { 0.09f, 0.12f, 0.15f, 1.0f },
-        });
-        bindings.Clear();
-        bindings.Set("verts", sceneBuf);
-        bindings.Set("shadow_map", shadowMap);
-        bindings.Set("mvp", CameraMvp(tAccum));
-        bindings.Set("light_mvp", lmvp);
-        Gfx.Draw(scene.Count / Shapes.Stride, bindings,
-            new DrawOpts
-            {
-                Shader = sceneShader,
-                Depth = true,
-                DepthWrite = true,
-                Cull = Gfx.Cull.None,
-            });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.09f, 0.12f, 0.15f) });
+        Gfx.Draw(lit, all.Count / Shapes.Stride,
+            [
+                new Binding("verts", allVertices),
+                new Binding("shadow_map", shadowMap),
+                new Binding("mvp", CameraView(time)),
+                new Binding("light_mvp", light),
+            ],
+            new DrawOptions { Cull = GfxCull.None });
         Gfx.EndPass();
     }
+
+    // The camera sways a little
+    static Mat4 CameraView(float time)
+    {
+        var eye = new Vec3(2 + Math.Sin(time * 0.25f) * 0.12f, 1.35f, -2.85f);
+        return Mat4.PerspectiveLh(52, 16f / 9, 0.1f, 40) * Mat4.LookAtLh(eye, new Vec3(0.05f, 0.34f, 0.12f), Vec3.Up);
+    }
+
+    // The light shines from one direction, so it sees without perspective
+    static Mat4 LightView() =>
+        Mat4.OrthoLh(3.4f, 3.4f, 0.1f, 7) * Mat4.LookAtLh(new Vec3(-2, 3.3f, -1.5f), new Vec3(0.08f, 0.24f, 0.08f), Vec3.Up);
+
+    static void AddThings(List<float> vertices, float time)
+    {
+        var yellow = new Color(0.95f, 0.76f, 0.38f);
+        var blue = new Color(0.18f, 0.72f, 0.78f);
+        var red = new Color(0.95f, 0.28f, 0.34f);
+        var purple = new Color(0.48f, 0.39f, 0.86f);
+        Shapes.Box(vertices, -0.05f, 0.12f, 0.48f, 0.88f, 0.24f, 0.34f, yellow);
+        Shapes.Box(vertices, -0.58f, 0.52f + Math.Sin(time * 1.4f) * 0.07f, -0.12f, 0.42f, 0.42f, 0.42f, blue);
+        Shapes.Sphere(vertices,
+            0.62f + Math.Cos(time * 1.1f) * 0.20f,
+            0.58f + Math.Sin(time * 1.7f) * 0.08f,
+            -0.18f + Math.Sin(time * 0.8f) * 0.22f,
+            0.22f, red);
+        Shapes.Box(vertices, 0.92f, 0.34f, 0.36f, 0.18f, 0.68f, 0.18f, purple);
+    }
+
+    // A slab with thin lines on it, every 0.48
+    static void AddFloor(List<float> vertices)
+    {
+        AddRectangle(vertices, -2.3f, 2.3f, -1.55f, 1.75f, 0, new Color(0.50f, 0.55f, 0.50f));
+
+        var line = new Color(0.38f, 0.42f, 0.39f);
+        for (var i = -4; i <= 4; i++)
+        {
+            var x = i * 0.48f;
+            AddRectangle(vertices, x - 0.005f, x + 0.005f, -1.55f, 1.75f, 0.003f, line);
+        }
+        for (var i = -3; i <= 3; i++)
+        {
+            var z = i * 0.48f;
+            AddRectangle(vertices, -2.3f, 2.3f, z - 0.005f, z + 0.005f, 0.003f, line);
+        }
+    }
+
+    // Lies flat at the height y
+    static void AddRectangle(List<float> vertices, float left, float right, float front, float back, float y, Color color) =>
+        Shapes.Quad(vertices,
+            new Vec3(left, y, front), new Vec3(right, y, front), new Vec3(right, y, back), new Vec3(left, y, back),
+            Vec3.Up, color);
 }

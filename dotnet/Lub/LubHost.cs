@@ -1,9 +1,11 @@
 // Runs a game on .NET: the loop of include/lub/lub_host.h around the class that is an IGame.
+
+namespace Lub;
+
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
-
-namespace Lub;
+using TinySystem;
 
 static unsafe partial class LubNative
 {

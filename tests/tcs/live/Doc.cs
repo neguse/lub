@@ -69,7 +69,7 @@ sealed class Outline
         var pieces = Top();
         foreach (var type in doc.Parsed.Syntax.Types)
         {
-            var heading = Bind.NameTable.HeadingOf(type);
+            var heading = Bind.Names.HeadingOf(type);
             if (pieces.FirstOrDefault(piece => piece.Start <= heading.Name.At.Start && heading.Name.At.End <= piece.End) is not { } at) continue;
             Types.Add((type, at with { Name = heading.Name.Text }));
             var number = Types.Count - 1;

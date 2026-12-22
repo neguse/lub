@@ -1,471 +1,314 @@
-// Entry of lub's samples/13_sprites.
-// Run: lub samples/13_sprites/Sprites13.csproj (transpile + watch + hot reload).
-// Benchmark: LUB_SPRITE_SCORE_FRAME=3600 lub samples/13_sprites/Sprites13.csproj prints SPRITES13_SCORE at that frame and quits.
-// With a score frame, one workload tick advances per rendered frame (the score frame is a count of rendered frames, not wall time).
-// Run it with a Release build on a real desktop GPU for comparable scores (lavapipe is for correctness only).
-// Settings (environment variables): LUB_SPRITE_TARGET_FPS (the FPS to keep, default 60), LUB_SPRITE_BURST (sprites spawned per accepted spawn tick, default 1),
-// LUB_SPRITE_MAX (the most live sprites, default 200000), LUB_SPRITE_INSTANCED (default true).
-// CPU profile of the frames before the score: LUB_PROFILE=1 LUB_PROFILE_START_FRAME=3300 LUB_PROFILE_FRAME=3600 LUB_PROFILE_LABEL=sprites13.
-
-using System;
-using System.Collections.Generic;
+// Many sprites in one draw: more of them come for as long as the screen keeps up, and each lives for a few seconds.
+// Run: lub samples/13_sprites/Sprites13.csproj
+// As a benchmark: lub samples/13_sprites/Sprites13.csproj -- score-frame=3600
+// prints SPRITES13_SCORE at that frame and quits. The world then takes one tick for each picture, however long the picture took.
+// Only scores of a Release build on a real GPU can be compared.
+// More words after --: target-fps=60 (below this, fewer sprites come), burst=1 (how many come at a time),
+// max=200000 (how many there can be), and instanced=0 (six vertices for each sprite, and not one instance).
+// Where the time of the CPU goes: LUB_PROFILE=1 LUB_PROFILE_START_FRAME=3300 LUB_PROFILE_FRAME=3600 before the command.
 using Lub;
 using Lubx;
-using TinySystem.Text;
 
-public class BenchSprite13
+class Sprite
 {
-    public float X;
-    public float Y;
-    public float TimeInit;
-    public float TimeLeft;
-    public float R;
-    public float Dr;
-    public float Cr;
-    public float Sr;
-    public float StepCr;
-    public float StepSr;
-    public float TintS;
-    public float TintC;
-    public float TintStepS;
-    public float TintStepC;
-    public float Scale;
-    public int Kind;
+    // From 0 to 1 over the screen
+    public required Vec2 Position;
+    // The cosine and the sine of the angle, and of what the sprite turns by in a tick. With them a turn is four
+    // multiplications, where the angle would need a sine and a cosine for each sprite and tick.
+    public required Vec2 Angle;
+    public required Vec2 Turn;
+    // The same for the color, which goes around the hues three times as fast
+    public required Vec2 Hue;
+    public required Vec2 HueTurn;
+    public required float Size;
+    public required Rect Picture;
+    // Seconds
+    public required float Life;
+    public required float Left;
 
-    public BenchSprite13(float x, float y, float timeInit, float r,
-        float dr, float scale, int kind)
+    public static Vec2 Direction(float angle) => new Vec2(Math.Cos(angle), Math.Sin(angle));
+
+    public void Tick(float dt)
     {
-        this.X = x;
-        this.Y = y;
-        this.TimeInit = timeInit;
-        this.TimeLeft = timeInit;
-        this.R = r;
-        this.Dr = dr;
-        this.Cr = (float)Math.Cos(r);
-        this.Sr = (float)Math.Sin(r);
-        float step = dr / 60.0f;
-        this.StepCr = (float)Math.Cos(step);
-        this.StepSr = (float)Math.Sin(step);
-        float phase = r * 3.0f;
-        this.TintS = (float)Math.Sin(phase);
-        this.TintC = (float)Math.Cos(phase);
-        float tintStep = step * 3.0f;
-        this.TintStepS = (float)Math.Sin(tintStep);
-        this.TintStepC = (float)Math.Cos(tintStep);
-        this.Scale = scale;
-        this.Kind = kind;
+        Left -= dt;
+        Angle = Turned(Angle, Turn);
+        Hue = Turned(Hue, HueTurn);
     }
 
-    public void Update(float dt)
-    {
-        R = R + dt * Dr;
-        TimeLeft = TimeLeft - dt;
-        float nextCr = Cr * StepCr - Sr * StepSr;
-        Sr = Cr * StepSr + Sr * StepCr;
-        Cr = nextCr;
-        float nextTintS = TintS * TintStepC + TintC * TintStepS;
-        TintC = TintC * TintStepC - TintS * TintStepS;
-        TintS = nextTintS;
-    }
-
-    public bool Dead()
-    {
-        return TimeLeft < 0;
-    }
+    static Vec2 Turned(Vec2 a, Vec2 by) => new Vec2(a.X * by.X - a.Y * by.Y, a.X * by.Y + a.Y * by.X);
 }
 
-public static class Sprites13
+class Sprites13 : IGame
 {
-    const int w = 640;
-    const int h = 480;
-    const float tickDt = 1.0f / 60.0f;
-    const int texW = 80;
-    const int texH = 16;
-    const int cell = 16;
-    const float sqrt3Half = 0.8660254037844386f;
+    const int Width = 640;
+    const int Height = 480;
 
-    static List<BenchSprite13> sprites = new List<BenchSprite13>();
-    static SpriteBatch? batch = null;
-    static Atlas? atlas = null;
-    static FpsMeter? meter = null;
-    static int tick = 0;
-    static int rng = 305419896;
-    static float timeMultiply = 4.0f;
-    static float targetFps = 60.0f;
-    static int maxSprites = 200000;
-    static int burst = 1;
-    static int scoreFrame = 0;
-    static bool scorePrinted = false;
-    static bool useInstancing = true;
-    static FixedStep? step = null;
+    // The atlas has five pictures side by side: a disc, a diamond, a square, a star, and one white pixel to draw rectangles with
+    const int Cell = 16;
+    static readonly List<Rect> Pictures = [
+        new Rect(0, 0, Cell, Cell),
+        new Rect(Cell, 0, Cell, Cell),
+        new Rect(Cell * 2, 0, Cell, Cell),
+        new Rect(Cell * 3, 0, Cell, Cell),
+    ];
+    static readonly Rect White = new Rect(Cell * 4, 0, 1, 1);
 
-    static List<Rect> spriteRects = new List<Rect>();
-    static Rect? whiteRect = null;
+    float targetFps = 60;
+    int maxSprites = 200000;
+    int burst = 1;
+    // 0: this is no benchmark
+    int scoreFrame = 0;
 
-    public static void OnInit()
+    SpriteBatch batch = new SpriteBatch { Key = "sprites13_batch", LogicalW = Width, LogicalH = Height };
+    Atlas? atlas = null;
+    FpsMeter meter = new FpsMeter { };
+    FixedStep step = new FixedStep { };
+
+    List<Sprite> sprites = [];
+    int ticks = 0;
+    // The longest life of a new sprite, less 2 seconds. It grows while the screen keeps up.
+    float lifetime = 4;
+    int random = 0x12345678;
+
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = w, Height = h });
-
-        spriteRects = new List<Rect>
+        App.Config(new ConfigOptions { Width = Width, Height = Height });
+        foreach (var word in App.Args())
         {
-            new Rect(0, 0, cell, cell),
-            new Rect(16, 0, cell, cell),
-            new Rect(32, 0, cell, cell),
-            new Rect(48, 0, cell, cell),
-        };
-        var wr = new Rect(64, 0, 1, 1);
-        whiteRect = wr;
-
-        targetFps = EnvFloat("LUB_SPRITE_TARGET_FPS", 60.0f);
-        maxSprites = EnvInt("LUB_SPRITE_MAX", 200000);
-        burst = EnvInt("LUB_SPRITE_BURST", 1);
-        scoreFrame = EnvInt("LUB_SPRITE_SCORE_FRAME", 0);
-        useInstancing = EnvBool("LUB_SPRITE_INSTANCED", true);
-        if (burst < 1)
-            burst = 1;
-
-        batch = new SpriteBatch("sprites13_batch", w, h, useInstancing);
-        atlas = Atlas.FromPixels("sprites13_atlas", texW, texH,
-            BuildAtlas(wr), 1,
-            new TextureOpts { Filter = Gfx.Filter.Linear, Wrap = Gfx.Wrap.Clamp });
-        meter = new FpsMeter(targetFps);
+            if (word.Cut("=") is { } setting) Set(setting.Before, setting.After);
+            else Console.WriteLine($"unknown word: {word}");
+        }
+        meter.Fps = targetFps;
+        atlas = Atlas.FromPixels("sprites13_atlas", Cell * 5, Cell, Pixels(), 1);
     }
 
-    // Hand-written because it returns whether the value could be read.
-    // Reads a leading [+-]?digits[.digits] and ignores the characters after it.
-    // false if there is no digit at all (parse failure).
-    // Decimal only (no hex/exponent).
-    static bool ParseDec(string s, out float value, out int intPart)
+    void Set(string name, string value)
     {
-        value = 0.0f;
-        intPart = 0;
-        var bytes = new Utf8Bytes(s);
-        int n = bytes.Length;
-        int i = 0;
-        int sign = 1;
-        if (i < n)
+        switch (name)
         {
-            int c = (int)bytes[i];
-            if (c == 45)
-            {
-                sign = -1;
-                i = i + 1;
-            }
-            else if (c == 43)
-            {
-                i = i + 1;
-            }
-        }
-        int ip = 0;
-        bool any = false;
-        while (i < n)
-        {
-            int c = (int)bytes[i];
-            if (c < 48 || c > 57)
+            case "target-fps":
+                targetFps = value.ToFloatOrNull() ?? targetFps;
                 break;
-            ip = ip * 10 + (c - 48);
-            any = true;
-            i = i + 1;
-        }
-        float v = ip;
-        if (i < n && (int)bytes[i] == 46)
-        {
-            i = i + 1;
-            float f = 0.1f;
-            while (i < n)
-            {
-                int c = (int)bytes[i];
-                if (c < 48 || c > 57)
-                    break;
-                v = v + (c - 48) * f;
-                f = f * 0.1f;
-                any = true;
-                i = i + 1;
-            }
-        }
-        if (!any)
-            return false;
-        value = sign * v;
-        intPart = sign * ip;
-        return true;
-    }
-
-    static float EnvFloat(string name, float fallback)
-    {
-        var s = Environment.GetEnvironmentVariable(name);
-        if (s == null)
-            return fallback;
-        return ParseDec(s, out var value, out _) ? value : fallback;
-    }
-
-    static int EnvInt(string name, int fallback)
-    {
-        var s = Environment.GetEnvironmentVariable(name);
-        if (s == null)
-            return fallback;
-        return ParseDec(s, out _, out var intPart) ? intPart : fallback;
-    }
-
-    static bool EnvBool(string name, bool fallback)
-    {
-        var s = Environment.GetEnvironmentVariable(name);
-        if (s == null)
-            return fallback;
-        return s != "0" && s != "false" && s != "FALSE";
-    }
-
-    // Linear congruential generator (mod 2^32).
-    // In f32 the low bits of rng * 1664525 are lost and the values collapse into a few kinds, so compute with an integer that wraps at 32 bits and map the top 24 bits to [0, 1)
-    static float Rand01()
-    {
-        rng = rng * 1664525 + 1013904223;
-        return ((rng >> 8) & 0xffffff) / 16777216f;
-    }
-
-    static void SpawnOne()
-    {
-        float life = Rand01() * timeMultiply + 2.0f;
-        sprites.Add(new BenchSprite13(Rand01(), Rand01(), life,
-            Rand01() * (float)Math.PI * 2.0f, Rand01() * (float)Math.PI * 2.0f,
-            Rand01() * 120.0f + 80.0f,
-            (int)Math.Floor(Rand01() * spriteRects.Count)));
-    }
-
-    static void UpdateSprites(float fps)
-    {
-        tick = tick + 1;
-
-        int write = 0;
-        for (int i = 0; i < sprites.Count; i++)
-        {
-            var s = sprites[i];
-            s.Update(tickDt);
-            if (!s.Dead())
-            {
-                sprites[write] = s;
-                write = write + 1;
-            }
-        }
-        // Shrink sprites to write entries (from the end)
-        while (sprites.Count > write)
-            sprites.RemoveAt(sprites.Count - 1);
-
-        var spawn = false;
-        if (sprites.Count < maxSprites)
-        {
-            if (fps > targetFps)
-            {
-                spawn = true;
-                timeMultiply = timeMultiply + 0.7f * tickDt;
-            }
-            else if (fps > targetFps * 0.5f && tick % 2 == 0)
-            {
-                spawn = true;
-                timeMultiply = timeMultiply + 0.2f * tickDt;
-            }
-            else if (fps > targetFps * 0.25f && tick % 4 == 0)
-            {
-                spawn = true;
-                timeMultiply = timeMultiply - 0.3f * tickDt;
-            }
-        }
-
-        if (timeMultiply < 1.0f)
-            timeMultiply = 1.0f;
-
-        if (spawn)
-        {
-            int n = burst;
-            while (n > 0 && sprites.Count < maxSprites)
-            {
-                SpawnOne();
-                n = n - 1;
-            }
+            case "max":
+                maxSprites = value.ToIntOrNull() ?? maxSprites;
+                break;
+            case "burst":
+                burst = Math.Max(value.ToIntOrNull() ?? burst, 1);
+                break;
+            case "score-frame":
+                scoreFrame = value.ToIntOrNull() ?? scoreFrame;
+                break;
+            case "instanced":
+                batch.Instanced = value != "0";
+                break;
+            default:
+                Console.WriteLine($"unknown word: {name}={value}");
+                break;
         }
     }
 
-    static void SetPx(List<int> px, int x, int y, int r, int g, int b, int a)
+    public void Frame(float dt)
     {
-        int i = (y * texW + x) * 4;
-        px[i] = r;
-        px[i + 1] = g;
-        px[i + 2] = b;
-        px[i + 3] = a;
-    }
+        if (atlas is not { } pictures) return;
+        var fps = meter.Tick();
 
-    static List<int> BuildAtlas(Rect whiteRect)
-    {
-        var px = new List<int>();
-        for (int i = 0; i < texW * texH * 4; i++)
-            px.Add(0);
-        for (int y = 0; y < cell; y++)
-        {
-            for (int x = 0; x < cell; x++)
-            {
-                float nx = (x + 0.5f - cell * 0.5f) / (cell * 0.5f);
-                float ny = (y + 0.5f - cell * 0.5f) / (cell * 0.5f);
-                float d = (float)Math.Sqrt(nx * nx + ny * ny);
-                if (d < 0.92f)
-                    SetPx(px, x, y, 255, 255, 255, 255);
-                if (Math.Abs(nx) + Math.Abs(ny) < 1.1f)
-                    SetPx(px, 16 + x, y, 255, 255, 255, 255);
-                if (Math.Max(Math.Abs(nx), Math.Abs(ny)) < 0.78f)
-                    SetPx(px, 32 + x, y, 255, 255, 255, 255);
-                if (Math.Abs(nx) < 0.24f || Math.Abs(ny) < 0.24f
-                    || Math.Abs(nx - ny) < 0.16f || Math.Abs(nx + ny) < 0.16f)
-                    SetPx(px, 48 + x, y, 255, 255, 255, 255);
-            }
-        }
-        SetPx(px, whiteRect.X, whiteRect.Y, 255, 255, 255, 255);
-        return px;
-    }
-
-    static void DrawSprites(SpriteBatch batch, Atlas atlas)
-    {
-        foreach (var s in sprites)
-        {
-            float age = (s.TimeInit - s.TimeLeft) / s.TimeInit;
-            float pulse = (float)Math.Sin((float)Math.PI * age);
-            if (pulse <= 0)
-                continue;
-            float size = pulse * s.Scale;
-            float a = pulse < 0.18f ? pulse / 0.18f : 1.0f;
-            float ts = s.TintS;
-            float tc = s.TintC;
-            float red = 0.58f + 0.42f * ts;
-            float green = 0.58f + 0.42f * (-0.5f * ts + sqrt3Half * tc);
-            float blue = 0.58f + 0.42f * (-0.5f * ts - sqrt3Half * tc);
-            batch.SpriteColor(atlas, spriteRects[s.Kind], s.X * w, s.Y * h,
-                size, size, s.Cr, s.Sr, red, green, blue, a);
-        }
-    }
-
-    static List<int> GlyphRows(string ch)
-    {
-        switch (ch)
-        {
-            case "0": return new List<int> { 7, 5, 5, 5, 7 };
-            case "1": return new List<int> { 2, 6, 2, 2, 7 };
-            case "2": return new List<int> { 7, 1, 7, 4, 7 };
-            case "3": return new List<int> { 7, 1, 7, 1, 7 };
-            case "4": return new List<int> { 5, 5, 7, 1, 1 };
-            case "5": return new List<int> { 7, 4, 7, 1, 7 };
-            case "6": return new List<int> { 7, 4, 7, 5, 7 };
-            case "7": return new List<int> { 7, 1, 2, 2, 2 };
-            case "8": return new List<int> { 7, 5, 7, 5, 7 };
-            case "9": return new List<int> { 7, 5, 7, 1, 7 };
-            case "A": return new List<int> { 2, 5, 7, 5, 5 };
-            case "E": return new List<int> { 7, 4, 6, 4, 7 };
-            case "F": return new List<int> { 7, 4, 6, 4, 4 };
-            case "G": return new List<int> { 7, 4, 5, 5, 7 };
-            case "I": return new List<int> { 7, 2, 2, 2, 7 };
-            case "P": return new List<int> { 6, 5, 6, 4, 4 };
-            case "R": return new List<int> { 6, 5, 6, 5, 5 };
-            case "S": return new List<int> { 7, 4, 7, 1, 7 };
-            case "T": return new List<int> { 7, 2, 2, 2, 2 };
-            case ":": return new List<int> { 0, 2, 0, 2, 0 };
-            default: return new List<int> { 0, 0, 0, 0, 0 };
-        }
-    }
-
-    static void DrawText(SpriteBatch batch, Atlas atlas, Rect whiteRect,
-        int x, int y, string text, int scale, Color color)
-    {
-        int cursor = x;
-        foreach (var rune in text.EnumerateRunes())
-        {
-            var rows = GlyphRows(rune.ToString());
-            for (int row = 0; row < 5; row++)
-            {
-                int bits = rows[row];
-                for (int col = 0; col < 3; col++)
-                {
-                    if ((bits & (1 << (2 - col))) != 0)
-                        batch.Quad(atlas, whiteRect, cursor + col * scale,
-                            y + row * scale, scale, scale, color);
-                }
-            }
-            cursor = cursor + 4 * scale;
-        }
-    }
-
-    static void DrawHud(SpriteBatch batch, Atlas atlas, Rect whiteRect,
-        float fps)
-    {
-        batch.Quad(atlas, whiteRect, 8, 8, 248, 46,
-            Color.Rgb(0.0f, 0.0f, 0.0f, 0.56f));
-        DrawText(batch, atlas, whiteRect, 16, 16,
-            "SPRITES:" + sprites.Count, 3, Color.Rgb(0.90f, 0.96f, 1.0f, 1.0f));
-        DrawText(batch, atlas, whiteRect, 16, 36,
-            "FPS:" + (int)Math.Floor(fps + 0.5f)
-            + " TARGET:" + (int)Math.Floor(targetFps + 0.5f), 2,
-            Color.Rgb(0.78f, 1.0f, 0.70f, 1.0f));
-    }
-
-    static string FpsText(float fps)
-    {
-        return "" + (float)Math.Floor(fps * 100.0f + 0.5f) / 100.0f;
-    }
-
-    static void MaybePrintScore(float fps)
-    {
-        if (scoreFrame <= 0 || scorePrinted || tick < scoreFrame)
-            return;
-        scorePrinted = true;
-        Console.WriteLine("SPRITES13_SCORE frame=" + tick + " sprites="
-            + sprites.Count + " fps=" + FpsText(fps) + " target="
-            + FpsText(targetFps) + " time_multiply=" + FpsText(timeMultiply)
-            + " burst=" + burst + " instanced="
-            + (useInstancing ? "true" : "false"));
-        App.Quit();
-    }
-
-    public static void OnFrame(float dt)
-    {
-        var b = batch;
-        var a = atlas;
-        var m = meter;
-        var wr = whiteRect;
-        if (b == null || a == null || m == null || wr == null)
-            return;
-
-        float fps = m.Tick();
         Profiler.BeginScope("sprites.update");
         if (scoreFrame > 0)
         {
-            // The canonical score is intentionally one workload tick per rendered
-            // frame. Interactive mode below uses a real-time 60 Hz simulation.
-            UpdateSprites(fps);
+            Tick(fps);
         }
         else
         {
-            var stepNow = step ?? new FixedStep();
-            step = stepNow;
-            stepNow.Frame(dt, _ => UpdateSprites(fps));
+            step.Add(dt);
+            while (step.Next()) Tick(fps);
         }
         Profiler.EndScope("sprites.update");
 
         Profiler.BeginScope("gfx.begin_pass");
-        Gfx.BeginPass(new PassOpts
-        {
-            Target = Gfx.MainTex,
-            ClearColor = new float[] { 0.03f, 0.035f, 0.045f, 1.0f },
-        });
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.03f, 0.035f, 0.045f) });
         Profiler.EndScope("gfx.begin_pass");
 
-        b.Begin();
+        batch.Begin();
         Profiler.BeginScope("sprites.draw");
-        DrawSprites(b, a);
+        foreach (var sprite in sprites) DrawSprite(pictures, sprite);
         Profiler.EndScope("sprites.draw");
         Profiler.BeginScope("sprites.hud");
-        DrawHud(b, a, wr.Value, fps);
+        batch.Quad(pictures, White, 8, 8, 248, 46, new Color(0, 0, 0, 0.56f));
+        DrawText(pictures, 16, 16, $"SPRITES:{sprites.Count}", 3, new Color(0.90f, 0.96f, 1));
+        DrawText(pictures, 16, 36, $"FPS:{Rounded(fps)} TARGET:{Rounded(targetFps)}", 2, new Color(0.78f, 1, 0.70f));
         Profiler.EndScope("sprites.hud");
         Profiler.BeginScope("batch.flush");
-        b.Flush(Blends.Alpha);
+        batch.Flush();
         Profiler.EndScope("batch.flush");
         Profiler.BeginScope("gfx.end_pass");
         Gfx.EndPass();
         Profiler.EndScope("gfx.end_pass");
-        MaybePrintScore(fps);
+
+        // One tick is one frame here, so this happens once
+        if (scoreFrame > 0 && ticks == scoreFrame)
+        {
+            var result = $"frame={ticks} sprites={sprites.Count} fps={Hundredths(fps)}";
+            var instanced = batch.Instanced ? "true" : "false";
+            var settings = $"target={Hundredths(targetFps)} time_multiply={Hundredths(lifetime)} burst={burst} instanced={instanced}";
+            Console.WriteLine($"SPRITES13_SCORE {result} {settings}");
+            App.Quit();
+        }
     }
+
+    void Tick(float fps)
+    {
+        ticks++;
+
+        // Those that live on move to the front of the list, in their order, and the rest is cut off
+        var alive = 0;
+        for (var i = 0; i < sprites.Count; i++)
+        {
+            var sprite = sprites[i];
+            sprite.Tick(step.TickDt());
+            if (sprite.Left < 0) continue;
+            sprites[alive] = sprite;
+            alive++;
+        }
+        while (sprites.Count > alive) sprites.RemoveAt(sprites.Count - 1);
+
+        // The slower the screen, the fewer new ones, so the number settles where the screen just keeps up
+        if (sprites.Count >= maxSprites) return;
+        if (fps > targetFps) Spawn(0.7f);
+        else if (fps > targetFps * 0.5f && ticks % 2 == 0) Spawn(0.2f);
+        else if (fps > targetFps * 0.25f && ticks % 4 == 0) Spawn(-0.3f);
+    }
+
+    // `growth` is what the lifetime changes by in a second
+    void Spawn(float growth)
+    {
+        lifetime = Math.Max(lifetime + growth * step.TickDt(), 1);
+        for (var i = 0; i < burst && sprites.Count < maxSprites; i++) sprites.Add(NewSprite());
+    }
+
+    Sprite NewSprite()
+    {
+        var life = Random() * lifetime + 2;
+        var x = Random();
+        var y = Random();
+        var angle = Random() * Math.PI * 2;
+        var turn = Random() * Math.PI * 2 / 60;
+        var size = Random() * 120 + 80;
+        var picture = Pictures[(int)(Random() * Pictures.Count)];
+        return new Sprite
+        {
+            Position = new Vec2(x, y),
+            Angle = Sprite.Direction(angle),
+            Turn = Sprite.Direction(turn),
+            Hue = Sprite.Direction(angle * 3),
+            HueTurn = Sprite.Direction(turn * 3),
+            Size = size,
+            Picture = picture,
+            Life = life,
+            Left = life,
+        };
+    }
+
+    // From 0 to 1, always in the same order, so that every run has the same work.
+    // The lower bits of such a random number are not very random: only the upper 24 are used, as many as a float can hold.
+    float Random()
+    {
+        random = random * 1664525 + 1013904223;
+        return (random >>> 8) / 16777216f;
+    }
+
+    // A sprite grows and shrinks again over its life
+    void DrawSprite(Atlas pictures, Sprite sprite)
+    {
+        var age = (sprite.Life - sprite.Left) / sprite.Life;
+        var pulse = Math.Sin(Math.PI * age);
+        if (pulse <= 0) return;
+        var size = pulse * sprite.Size;
+        var alpha = pulse < 0.18f ? pulse / 0.18f : 1;
+        // The sines of three angles that are a third of a circle apart
+        var sin = sprite.Hue.Y;
+        var cos = sprite.Hue.X;
+        var red = 0.58f + 0.42f * sin;
+        var green = 0.58f + 0.42f * (-0.5f * sin + 0.8660254f * cos);
+        var blue = 0.58f + 0.42f * (-0.5f * sin - 0.8660254f * cos);
+        batch.SpriteColor(pictures, sprite.Picture, sprite.Position.X * Width, sprite.Position.Y * Height, size, size,
+            sprite.Angle.X, sprite.Angle.Y, red, green, blue, alpha);
+    }
+
+    void DrawText(Atlas pictures, int x, int y, string text, int scale, Color color)
+    {
+        var left = x;
+        foreach (var letter in text.Chars())
+        {
+            var rows = Glyph(letter);
+            for (var row = 0; row < rows.Count; row++)
+            {
+                for (var column = 0; column < 3; column++)
+                {
+                    if ((rows[row] & (4 >> column)) == 0) continue;
+                    batch.Quad(pictures, White, left + column * scale, y + row * scale, scale, scale, color);
+                }
+            }
+            left += 4 * scale;
+        }
+    }
+
+    // Five rows of three pixels. In the number of a row, 4 is the left pixel, 2 the middle one and 1 the right one.
+    static List<int> Glyph(string letter) => letter switch
+    {
+        "0" => [7, 5, 5, 5, 7],
+        "1" => [2, 6, 2, 2, 7],
+        "2" => [7, 1, 7, 4, 7],
+        "3" => [7, 1, 7, 1, 7],
+        "4" => [5, 5, 7, 1, 1],
+        "5" => [7, 4, 7, 1, 7],
+        "6" => [7, 4, 7, 5, 7],
+        "7" => [7, 1, 2, 2, 2],
+        "8" => [7, 5, 7, 5, 7],
+        "9" => [7, 5, 7, 1, 7],
+        "A" => [2, 5, 7, 5, 5],
+        "E" => [7, 4, 6, 4, 7],
+        "F" => [7, 4, 6, 4, 4],
+        "G" => [7, 4, 5, 5, 7],
+        "I" => [7, 2, 2, 2, 7],
+        "P" => [6, 5, 6, 4, 4],
+        "R" => [6, 5, 6, 5, 5],
+        "S" => [7, 4, 7, 1, 7],
+        "T" => [7, 2, 2, 2, 2],
+        ":" => [0, 2, 0, 2, 0],
+        _ => [],
+    };
+
+    // The pixels of the atlas, row by row: white where a picture is, and clear elsewhere
+    static List<byte> Pixels()
+    {
+        List<byte> pixels = [];
+        for (var y = 0; y < Cell; y++)
+        {
+            for (var x = 0; x < Cell * 5; x++)
+            {
+                var value = (byte)(IsWhite(x / Cell, x % Cell, y) ? 255 : 0);
+                for (var channel = 0; channel < 4; channel++) pixels.Add(value);
+            }
+        }
+        return pixels;
+    }
+
+    static bool IsWhite(int picture, int column, int row)
+    {
+        // From the middle of the cell, which goes from -1 to 1
+        var x = (column + 0.5f - Cell * 0.5f) / (Cell * 0.5f);
+        var y = (row + 0.5f - Cell * 0.5f) / (Cell * 0.5f);
+        return picture switch
+        {
+            0 => new Vec2(x, y).Length() < 0.92f,
+            1 => Math.Abs(x) + Math.Abs(y) < 1.1f,
+            2 => Math.Max(Math.Abs(x), Math.Abs(y)) < 0.78f,
+            3 => Math.Abs(x) < 0.24f || Math.Abs(y) < 0.24f || Math.Abs(x - y) < 0.16f || Math.Abs(x + y) < 0.16f,
+            _ => column == 0 && row == 0,
+        };
+    }
+
+    static int Rounded(float value) => (int)Math.Floor(value + 0.5f);
+
+    static float Hundredths(float value) => Math.Floor(value * 100 + 0.5f) / 100;
 }

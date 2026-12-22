@@ -5,45 +5,34 @@
 //   - When a value that has not changed for a while changes, Glow is set, and a value that changes every frame does not set it
 //   - The jump target of a row is the class for roots and instances, class.field for fields, and none for element values
 // The game builds the list on the first frame and changes Shelf.Calm at a fixed frame. Glow is checked on the frame where the Calm change is seen.
-using System;
-using System.Collections.Generic;
 using Lub;
 using LiderCore;
 
-public static class TestInspect
+class TestInspect : IGame
 {
-    static int frames;
-    static bool failed;
-    static readonly InspectTree tree = new InspectTree();
+    Lider lider = new Lider { };
+    int frames = 0;
+    bool failed = false;
+    InspectTree tree = new InspectTree { };
 
-    public static void OnInit()
+    public void Init()
     {
         TestInit();
-        Lider.OnInit();
+        lider.Init();
     }
 
-    public static void OnEvent(EventData e)
-    {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
         TestFrame(dt);
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
     }
 
     static void TestInit()
     {
-        App.Config(new ConfigOpts { Width = 640, Height = 360 });
+        App.Config(new ConfigOptions { Width = 640, Height = 360 });
     }
 
-    static void TestFrame(float dt)
+    void TestFrame(float dt)
     {
         // Wait for the game build
         if (failed || GameApp.Frames == 0)
@@ -52,7 +41,7 @@ public static class TestInspect
         if (frames == 1)
         {
             tree.Refresh();
-            Check(Names(0) == "Game", "the first roots are " + Names(0));
+            Check(Names(0) == "Game", $"the first roots are {Names(0)}");
             Check(Find("Shelf") >= 0 && !tree.Rows[Find("Shelf")].Open, "Shelf is not a closed root");
             tree.Toggle("Shelf");
             tree.Toggle("Shelf.Crates");
@@ -64,19 +53,19 @@ public static class TestInspect
             if (at < 0)
                 return;
             var header = tree.Rows[at];
-            Check(header.Name == "Crate" && string.Join(" ", header.Cells!) == "Hp Name Next", "the columns are " + string.Join(" ", header.Cells!));
+            Check(header.Name == "Crate" && (header.Cells ?? throw new Exception("no cells")).Join(" ") == "Hp Name Next", $"the columns are {(header.Cells ?? throw new Exception("no cells")).Join(" ")}");
             var first = tree.Rows[at + 1];
-            Check(first.Key == "Shelf.Crates[0]" && string.Join("|", first.Cells!) == "3|\"a\"|Crate", "the first crate is " + string.Join("|", first.Cells!));
-            Check(first.Target == "Crate", "the crate row goes to " + first.Target);
-            Check(tree.Rows[Find("Shelf")].Target == "Shelf", "the root goes to " + tree.Rows[Find("Shelf")].Target);
-            Check(tree.Rows[Find("Shelf.Ticks")].Target == "Shelf.Ticks", "the static field goes to " + tree.Rows[Find("Shelf.Ticks")].Target);
+            Check(first.Key == "Shelf.Crates[0]" && (first.Cells ?? throw new Exception("no cells")).Join("|") == "3|\"a\"|Crate", $"the first crate is {(first.Cells ?? throw new Exception("no cells")).Join("|")}");
+            Check(first.Target == "Crate", $"the crate row goes to {first.Target}");
+            Check(tree.Rows[Find("Shelf")].Target == "Shelf", $"the root goes to {tree.Rows[Find("Shelf")].Target}");
+            Check(tree.Rows[Find("Shelf.Ticks")].Target == "Shelf.Ticks", $"the static field goes to {tree.Rows[Find("Shelf.Ticks")].Target}");
             var last = tree.Rows[at + 3];
-            Check(last.Key == "Shelf.Crates[2]" && string.Join("|", last.Cells!) == "9|\"\"|", "the last crate is " + string.Join("|", last.Cells!));
+            Check(last.Key == "Shelf.Crates[2]" && (last.Cells ?? throw new Exception("no cells")).Join("|") == "9|\"\"|", $"the last crate is {(last.Cells ?? throw new Exception("no cells")).Join("|")}");
             var chunks = Find("Shelf.Many#0");
             Check(chunks >= 0 && tree.Rows[chunks].Name == "[0…99]" && tree.Rows[chunks + 2].Name == "[200…249]", "Many is not split by 100");
             Check(tree.Rows[chunks + 3].Name == "[200]" && tree.Rows[chunks + 3].Text == "400" && tree.Rows[chunks + 3].Depth == tree.Rows[chunks].Depth + 1, "the opened chunk does not start with Many[200]");
             Check(Find("Shelf.Many[249]") == chunks + 52, "the opened chunk does not hold 50 items");
-            Check(tree.Rows[Find("Shelf.Many[249]")].Target == "", "an item of ints has a target: " + tree.Rows[Find("Shelf.Many[249]")].Target);
+            Check(tree.Rows[Find("Shelf.Many[249]")].Target == "", $"an item of ints has a target: {tree.Rows[Find("Shelf.Many[249]")].Target}");
         }
         if (frames >= 2)
             tree.Refresh();
@@ -98,7 +87,7 @@ public static class TestInspect
         }
     }
 
-    static int Find(string key)
+    int Find(string key)
     {
         for (var i = 0; i < tree.Rows.Count; i++)
             if (tree.Rows[i].Key == key)
@@ -106,18 +95,18 @@ public static class TestInspect
         return -1;
     }
 
-    static string Names(int at)
+    string Names(int at)
     {
         return at < tree.Rows.Count ? tree.Rows[at].Name : "";
     }
 
     // Report only the first failure and exit
-    static void Check(bool cond, string message)
+    void Check(bool cond, string message)
     {
         if (cond || failed)
             return;
         failed = true;
-        Console.WriteLine("FAIL " + message);
+        Console.WriteLine($"FAIL {message}");
         App.Quit(1);
     }
 }

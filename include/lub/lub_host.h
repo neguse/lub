@@ -47,11 +47,10 @@ typedef struct LubHostOpts {
   // game's Config. Neither a display nor a GPU is needed when the backend's
   // device does not need them.
   bool headless;
-  // Where the run writes (src/state_dir.h): the build of a project, the saves
-  // (save/<name>/) and the temporary files of the programs lub starts.
-  // len 0 = where lub always writes (the project's .lub/, the user's data
-  // directory), or with state_dir_temporary a fresh private temporary
-  // directory, removed when the run ends.
+  // Where the run writes (src/state_dir.h): the saves (save/<name>/) and the
+  // data of the user. len 0 = the user's data directory, or with
+  // state_dir_temporary a fresh private temporary directory, removed when the
+  // run ends.
   LubStr state_dir;
   bool state_dir_temporary;
   // A person is debugging, and the game may stop at a breakpoint:

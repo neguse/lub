@@ -1,6 +1,6 @@
-using Lub;
-
 namespace Lubx;
+
+using Lub;
 
 /// file を読んで、GPU や音の資源として宣言する。
 /// 毎 frame 呼び、null の間 (まだ読めていない) は使うのを飛ばす。

@@ -29,9 +29,9 @@ bool run_options(RunOptions *out, int argc, char **argv, int first);
 bool run_add_line(LubStr *lines, const char *line);
 
 typedef struct RunKind {
-  // The program that the options name, and the name of the game in it. NULL
-  // after a line that says why
-  Origin *(*open)(const RunOptions *options, const char **game);
+  // The program that the options name, and the file it is from (player_new).
+  // NULL after a line that says why
+  Origin *(*open)(const RunOptions *options, const char **module);
   // NULL for a program that has no other apps and nothing to look at
   const LubAppHooks *apps;
   const LubDebugHooks *debug;

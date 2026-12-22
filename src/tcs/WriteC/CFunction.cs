@@ -11,7 +11,8 @@ class CFunction
     public required CTypes Types;
     public required int Number;
     public required Routine Function;
-    public required ListReads Reads;
+    public required Reads Reads;
+    public required Values Values;
     List<string> lines = [];
     // What has to be known at the top once all lines are there.
     HashSet<int> read = [];
@@ -26,7 +27,7 @@ class CFunction
     public static List<string> Lines(CUnit unit, int number)
     {
         var function = unit.FunctionOf(number);
-        var writer = new CFunction { Unit = unit, Types = unit.Types, Number = number, Function = function, Reads = ListReads.Of(unit, function) };
+        var writer = new CFunction { Unit = unit, Types = unit.Types, Number = number, Function = function, Reads = Reads.Of(unit, function), Values = Values.Of(unit.Types, function) };
         writer.FindNew();
         writer.WriteLines();
         return [$"// {function.Name}", $"{unit.HeadOf(number)} {{", .. writer.Variables(), .. writer.lines, "}"];
@@ -46,20 +47,21 @@ class CFunction
     void WriteLines()
     {
         var targets = Registers.JumpsTo(Function.Instructions);
-        foreach (var list in Reads.AtStart) ReadAgain(list);
+        foreach (var holder in Reads.AtStart) ReadAgain(holder);
         for (var i = 0; i < Function.Instructions.Count; i++)
         {
             at = i;
             if (targets.ContainsKey(i)) lines.Add($"L{i}:;");
             Write(Function.Instructions[i]);
-            foreach (var list in Reads.Behind[i]) ReadAgain(list);
+            foreach (var holder in Reads.Behind[i]) ReadAgain(holder);
         }
     }
 
-    void ReadAgain(int list)
+    void ReadAgain(int holder)
     {
-        Say($"n{list} = {R(list)}->count;");
-        if (Reads.WithItems.Contains(list)) Say($"i{list} = r{list}->items;");
+        if (Reads.Funcs.Contains(holder)) Say($"c{holder} = (F{TypeOf(holder).Number})((TcsCode *)(void *){R(holder)})->code;");
+        if (Reads.Lists.Contains(holder)) Say($"n{holder} = {R(holder)}->count;");
+        if (Reads.WithItems.Contains(holder)) Say($"i{holder} = r{holder}->items;");
     }
 
     // What stands at the top: the values that a lambda keeps, and all variables. A variable that nothing reads says so.
@@ -71,14 +73,19 @@ class CFunction
         for (var i = 0; i < Function.Registers.Count; i++)
         {
             var type = Function.Registers[i].Type;
-            var isUsed = read.Contains(i) || written.Contains(i);
+            var isParameter = i < Function.ParameterCount;
+            if (!isParameter && !read.Contains(i) && !written.Contains(i) || Values.Result == i) continue;
+            var isElsewhere = IsReadInPlace(i);
             if (i < keeps)
             {
-                if (isUsed) all.Add($"  {Types.Name(type)} r{i} = (({KeepsName(Number)} *)(void *)func)->r{i};");
+                if (read.Contains(i) && !isElsewhere) all.Add($"  {Types.Name(type)} r{i} = {Kept(i)};");
+                continue;
             }
-            else if (i >= Function.ParameterCount && isUsed) all.Add($"  {Types.Name(type)} r{i};");
-            if (!read.Contains(i) && (isUsed || i >= keeps && i < Function.ParameterCount)) all.Add($"  (void)r{i};");
+            if (!isParameter) all.Add($"  {Types.Name(type)} r{i};");
+            else if (Types.IsLarge(type) && !isElsewhere) all.Add($"  {Types.Name(type)} r{i} = *a{i};");
+            if (!read.Contains(i)) all.Add($"  (void){(isElsewhere ? "a" : "r")}{i};");
         }
+        foreach (var func in Reads.Funcs.Items()) all.Add($"  F{TypeOf(func).Number} c{func};");
         foreach (var list in Reads.Lists.Items()) all.Add($"  int32_t n{list};");
         foreach (var list in Reads.WithItems.Items()) all.Add($"  {Types.Name(ItemOf(list))} *i{list};");
         return [.. all, .. funcs];
@@ -89,15 +96,35 @@ class CFunction
     // As something to read, and as something to set.
     string R(int register)
     {
+        if (Values.NameOrNull(register) is { } from) return PartOf(from);
         read.Add(register);
-        return $"r{register}";
+        return NameOf(register);
     }
 
     string W(int register)
     {
         written.Add(register);
-        return $"r{register}";
+        return NameOf(register);
     }
+
+    string NameOf(int register)
+    {
+        if (register == Values.Result) return "(*to)";
+        if (!IsReadInPlace(register)) return $"r{register}";
+        return register < Unit.KeptBy(Number) ? Kept(register) : $"(*a{register})";
+    }
+
+    string Kept(int register) => $"(({KeepsName(Number)} *)(void *)func)->r{register}";
+
+    // A large value that the function was handed and leaves alone.
+    bool IsReadInPlace(int register) => register < Function.ParameterCount && Types.IsLarge(TypeOf(register)) && Values.IsSetOnce(register);
+
+    string PartOf(Instruction instruction) => instruction switch
+    {
+        LoadPartOp x => $"{R(x.Value)}.p{x.Part}",
+        LoadCaseOp x => Content(x),
+        _ => throw new Exception("not a part of a value"),
+    };
 
     List<string> Rs(List<int> registers) => registers.Select(register => R(register));
 
@@ -119,6 +146,7 @@ class CFunction
     {
         // Nothing sets a register without a value, except for calls, which are made all the same.
         if (Registers.IntoOf(instruction) is { } nothing && Types.IsNone(TypeOf(nothing)) && !(instruction is CallOp or CallExternalOp or CallInterfaceOp or CallFuncOp)) return;
+        if (Values.IsMadeElsewhere(at) || Registers.IntoOf(instruction) is { } into && Values.NameOrNull(into) != null) return;
         switch (instruction)
         {
             case IntOp x: Set(x.Into, Types.IsBool(TypeOf(x.Into)) ? x.Value == 0 ? "false" : "true" : CText.OfInt(x.Value)); break;
@@ -127,30 +155,30 @@ class CFunction
             case DoubleOp x: Set(x.Into, CText.OfDouble(x.Value)); break;
             case StringOp x: Set(x.Into, Unit.StringOf(x.Value)); break;
             case CopyOp x:
-                if (x.Into != x.From) Set(x.Into, R(x.From));
+                if (x.Into != x.From) Put(W(x.Into), x.From);
                 break;
             case LoadStaticOp x: Set(x.Into, $"((Statics *)(void *)h->statics)->s{x.Static}"); break;
-            case StoreStaticOp x: Say($"((Statics *)(void *)h->statics)->s{x.Static} = {R(x.From)};"); break;
+            case StoreStaticOp x: Put($"((Statics *)(void *)h->statics)->s{x.Static}", x.From); break;
             case LoadFieldOp x: Set(x.Into, $"{R(x.Object)}->f{x.Field}"); break;
             case StoreFieldOp x:
-                Say($"{R(x.Object)}->f{x.Field} = {R(x.From)};");
+                Put($"{R(x.Object)}->f{x.Field}", x.From);
                 TellHeap(x.Object, TypeOf(x.From));
                 break;
-            case LoadPartOp x: Set(x.Into, $"{R(x.Value)}.p{x.Part}"); break;
+            case LoadPartOp x: Set(x.Into, PartOf(x)); break;
             case LoadItemOp x:
                 CheckIndex(x.List, x.At);
                 Set(x.Into, $"i{x.List}[{R(x.At)}]");
                 break;
             case StoreItemOp x:
                 CheckIndex(x.List, x.At);
-                Say($"i{x.List}[{R(x.At)}] = {R(x.From)};");
+                Put($"i{x.List}[{R(x.At)}]", x.From);
                 TellHeap(x.List, TypeOf(x.From));
                 break;
             case LoadCountOp x: Set(x.Into, $"n{x.List}"); break;
-            case LoadCaseOp x: Set(x.Into, Content(x)); break;
+            case LoadCaseOp x: Set(x.Into, PartOf(x)); break;
             case AddItemOp x:
                 Say($"tcs_room(h, {R(x.List)}, {Place()});");
-                Say($"(({Types.Name(ItemOf(x.List))} *)r{x.List}->items)[r{x.List}->count++] = {R(x.From)};");
+                PutItem(x.List, $"&(({Types.Name(ItemOf(x.List))} *)r{x.List}->items)[r{x.List}->count++]", x.From);
                 TellHeap(x.List, TypeOf(x.From));
                 break;
             case AddItemsOp x:
@@ -160,7 +188,7 @@ class CFunction
             case InsertItemOp x:
                 Say($"if (TCS_UNLIKELY((uint32_t){R(x.At)} > (uint32_t){R(x.List)}->count)) tcs_stop_outside(h, {Place()}, r{x.At}, r{x.List}->count);");
                 Say($"h->place = {Place()};");
-                Say($"*({Types.Name(ItemOf(x.List))} *)tcs_list_gap(h, r{x.List}, r{x.At}) = {R(x.From)};");
+                PutItem(x.List, $"({Types.Name(ItemOf(x.List))} *)tcs_list_gap(h, r{x.List}, r{x.At})", x.From);
                 TellHeap(x.List, TypeOf(x.From));
                 break;
             case RemoveItemOp x:
@@ -176,8 +204,8 @@ class CFunction
                 Set(x.Into, Types.IsString(TypeOf(x.Left)) ? $"tcs_same_string({R(x.Left)}, {R(x.Right)})" : CText.Compared(Relation.Equal, NumberKind.Int, R(x.Left), R(x.Right)));
                 break;
             case NotOp x: Set(x.Into, $"!{R(x.Of)}"); break;
-            case NewValueOp x: WriteValue(x); break;
-            case NewCaseOp x: WriteCase(x); break;
+            case NewValueOp x: WriteValue(W(x.Into), x); break;
+            case NewCaseOp x: WriteCase(W(x.Into), x); break;
             case NewObjectOp x:
                 Set(x.Into, $"tcs_new(h, {TypeData(x.Into)}, sizeof(T{TypeOf(x.Into).Number}), {Place()})");
                 if (Types.ShapeOf(TypeOf(x.Into)) is ClassShape made) Say($"{Unit.NameOf(made.Maker)}(h, {R(x.Into)});");
@@ -192,22 +220,74 @@ class CFunction
             case IsCaseOp x: Set(x.Into, IsCase(x)); break;
             case EnumNumberOp x: Set(x.Into, R(x.Of)); break;
             case AsInterfaceOp x: Set(x.Into, R(x.Object)); break;
-            case CallOp x: SetResult(x.Into, $"{Unit.NameOf(x.Function)}({Handed(["h"], x.Arguments)})"); break;
+            case CallOp x: Call(Unit.NameOf(x.Function), ["h"], x.Into, x.Arguments); break;
             case CallExternalOp x: WriteExternal(x); break;
             case CallInterfaceOp x:
                 var method = new MethodKey(TypeOf(x.Object), x.Method);
                 Unit.Methods.Add(method);
-                SetResult(x.Into, $"{CWriter.MethodName(method)}({Handed(["h", R(x.Object)], x.Arguments)})");
+                Call(CWriter.MethodName(method), ["h"], x.Into, [x.Object, .. x.Arguments]);
                 break;
             case CallFuncOp x:
-                SetResult(x.Into, $"((F{TypeOf(x.Func).Number})((TcsCode *)(void *){R(x.Func)})->code)({Handed(["h", R(x.Func)], x.Arguments)})");
+                Call($"c{x.Func}", ["h", R(x.Func)], x.Into, x.Arguments);
                 break;
             case JumpOp x: Say($"goto L{x.To};"); break;
             case JumpIfOp x: Say($"if ({(x.Wanted ? "" : "!")}{R(x.Condition)}) goto L{x.To};"); break;
             case SwitchOp x: WriteSwitch(x); break;
-            case ReturnOp x: Say(Types.IsNone(Function.Result) ? "return;" : $"return {R(x.Value)};"); break;
+            case ReturnOp x: WriteReturn(x); break;
             case StopOp x: Say($"tcs_stop_text(h, {Place()}, {R(x.Text)});"); break;
         }
+    }
+
+    // What the register holds goes to the place. If nothing has made it yet, it is made there.
+    void Put(string place, int from)
+    {
+        if (Values.MadeFor(at, from) is not { } made)
+        {
+            Say($"{place} = {R(from)};");
+            return;
+        }
+        var outer = at;
+        at = made;
+        if (Function.Instructions[made] is NewValueOp value) WriteValue(place, value);
+        if (Function.Instructions[made] is NewCaseOp one) WriteCase(place, one);
+        at = outer;
+    }
+
+    // To find the place changes the list, so it is done once.
+    void PutItem(int list, string place, int from)
+    {
+        Say($"{{ {Types.Name(ItemOf(list))} *item = {place};");
+        Put("(*item)", from);
+        Say("}");
+    }
+
+    void WriteReturn(ReturnOp x)
+    {
+        if (Types.IsNone(Function.Result))
+        {
+            Say("return;");
+            return;
+        }
+        var isLarge = Types.IsLarge(Function.Result);
+        // Where the register is the place, there is nothing to put.
+        if (Values.MadeFor(at, x.Value) != null) Put(isLarge ? "(*to)" : W(x.Value), x.Value);
+        else if (isLarge && x.Value != Values.Result) Put("(*to)", x.Value);
+        Say(isLarge ? "return;" : $"return {R(x.Value)};");
+    }
+
+    // A call of a function that tcs writes.
+    void Call(string function, List<string> first, int into, List<int> arguments)
+    {
+        var handed = arguments.Select(register => Types.IsLarge(TypeOf(register)) ? $"&{R(register)}" : R(register));
+        var isLarge = Types.IsLarge(TypeOf(into));
+        // A function that wrote right into what it also reads would find it changed.
+        var isApart = isLarge && arguments.Contains(into);
+        List<string> all = [.. first];
+        if (isLarge) all.Add(isApart ? "&into" : $"&{W(into)}");
+        var call = $"{function}({all.Join(", ")}{handed.Select(one => $", {one}").Join("")})";
+        if (isApart) Say($"{{ {CTypeOf(into)} into; {call}; {W(into)} = into; }}");
+        else if (isLarge) Say($"{call};");
+        else SetResult(into, call);
     }
 
     string Handed(List<string> first, List<int> arguments)
@@ -261,35 +341,30 @@ class CFunction
     }
 
     // Member by member: a register is never a part of a value of its own type, so the first one that is set harms none of those that follow.
-    void WriteValue(NewValueOp x)
+    void WriteValue(string place, NewValueOp x)
     {
-        for (var i = 0; i < x.Parts.Count; i++) Say($"{W(x.Into)}.p{i} = {R(x.Parts[i])};");
-        if (x.Parts.Count == 0) Say($"{W(x.Into)}.unused = 0;");
+        for (var i = 0; i < x.Parts.Count; i++) Put($"{place}.p{i}", x.Parts[i]);
+        if (x.Parts.Count == 0) Say($"{place}.unused = 0;");
     }
 
-    void WriteCase(NewCaseOp x)
+    void WriteCase(string place, NewCaseOp x)
     {
         var type = TypeOf(x.Into);
         if (Types.ShapeOf(type) is MaybeShape)
         {
-            if (Types.IsPointer(type)) Set(x.Into, x.Case == 0 ? "NULL" : R(x.Of));
-            else if (x.Case == 0) Set(x.Into, $"(T{type.Number}){{0}}");
+            if (Types.IsPointer(type)) Say($"{place} = {(x.Case == 0 ? "NULL" : R(x.Of))};");
+            else if (x.Case == 0) Say($"{place} = (T{type.Number}){{0}};");
             else
             {
-                Say($"{W(x.Into)}.has = 1;");
-                Say($"r{x.Into}.value = {R(x.Of)};");
+                Say($"{place}.has = 1;");
+                Put($"{place}.value", x.Of);
             }
             return;
         }
         var one = UnionOf(x.Into).Cases[x.Case];
-        Say($"{W(x.Into)}.which = {x.Case};");
-        if (!one.IsBoxed)
-        {
-            Say($"r{x.Into}.of.c{x.Case} = {R(x.Of)};");
-            return;
-        }
-        Say($"r{x.Into}.of.c{x.Case} = tcs_new(h, &types[{one.Type.Number}], sizeof({Types.Name(one.Type)}), {Place()});");
-        Say($"*r{x.Into}.of.c{x.Case} = {R(x.Of)};");
+        Say($"{place}.which = {x.Case};");
+        if (one.IsBoxed) Say($"{place}.of.c{x.Case} = tcs_new(h, &types[{one.Type.Number}], sizeof({Types.Name(one.Type)}), {Place()});");
+        Put(one.IsBoxed ? $"(*{place}.of.c{x.Case})" : $"{place}.of.c{x.Case}", x.Of);
     }
 
     string IsCase(IsCaseOp x)
@@ -303,7 +378,8 @@ class CFunction
     {
         var type = TypeOf(x.Union);
         if (Types.ShapeOf(type) is MaybeShape) return Types.IsPointer(type) ? R(x.Union) : $"{R(x.Union)}.value";
-        return $"{(UnionOf(x.Union).Cases[x.Case].IsBoxed ? "*" : "")}{R(x.Union)}.of.c{x.Case}";
+        var content = $"{R(x.Union)}.of.c{x.Case}";
+        return UnionOf(x.Union).Cases[x.Case].IsBoxed ? $"(*{content})" : content;
     }
 
     void WriteList(NewListOp x)
@@ -315,7 +391,7 @@ class CFunction
         }
         Say($"h->place = {Place()};");
         Set(x.Into, $"tcs_list_space(h, {TypeData(x.Into)}, {x.Items.Count})");
-        for (var i = 0; i < x.Items.Count; i++) Say($"(({Types.Name(ItemOf(x.Into))} *)r{x.Into}->items)[{i}] = {R(x.Items[i])};");
+        for (var i = 0; i < x.Items.Count; i++) Put($"(({Types.Name(ItemOf(x.Into))} *)r{x.Into}->items)[{i}]", x.Items[i]);
         Say($"r{x.Into}->count = {x.Items.Count};");
     }
 

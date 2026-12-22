@@ -5,66 +5,90 @@ using Syntax;
 
 namespace Bind;
 
-// The values that are known before the program runs: the consts, and what stands behind the `=` of a parameter or a part. A const is read when
-// the first one asks for it.
-static class Constants
+// The values that are known before the program runs: the consts, and what stands behind the `=` of a parameter or a part. One is read again
+// whenever one that it needs has become another one, until nothing changes any more. That would never end where a value needs itself, so all
+// values on such a circle have none.
+class Constants
 {
-    public static void ReadAll(Declarations declarations)
+    public required DeclarationReader Declared;
+    // Whether the last search has found a circle.
+    bool hasCircles = false;
+
+    public void Update()
     {
-        for (var i = 0; i < declarations.Consts.Count; i++) _ = Read(declarations, new ConstNumber(i));
-        foreach (var method in declarations.Methods)
-            foreach (var parameter in method.Parameters)
-                if (parameter.Default is { } value) ReadDefault(declarations, value, parameter.Type, new Site(method.File, IsLibrary(declarations, method.In), method.In, method.Variables));
-        for (var i = 0; i < declarations.Members.Count; i++)
-            if (declarations.Members[i].Content is ValueContent content)
-                foreach (var part in content.Parts)
-                    if (part.Default is { } value) ReadDefault(declarations, value, part.Type, SiteOf(declarations, new TypeNumber(i)));
-    }
-
-    static bool IsLibrary(Declarations declarations, TypeNumber type) => declarations.Names.Types[type.Number].IsLibrary;
-
-    static Site SiteOf(Declarations declarations, TypeNumber type) =>
-        new Site(declarations.Names.Types[type.Number].Sources[0].File, IsLibrary(declarations, type), type, declarations.Members[type.Number].Variables);
-
-    // null when it has none; that is said where it is declared.
-    public static Constant? Read(Declarations declarations, ConstNumber number)
-    {
-        var field = declarations.Consts[number.Number];
-        switch (field.Value)
+        var backlog = Declared.Backlog;
+        while (backlog.Values.Count > 0)
         {
-            case Constant there: return there;
-            case NotRead: break;
-            case BeingRead:
-                declarations.ConstErrors.Add(new Error(field.Name.At, $"{field.Name.Text} needs its own value"));
-                field.Value = new NoConstant();
-                return null;
-            case NullConstant or NoConstant: return null;
+            var values = backlog.Values;
+            backlog.Values = [];
+            var canHaveCircles = hasCircles;
+            foreach (var value in values)
+            {
+                if (value.Reading is { } before && !before.IsStale) continue;
+                Read(value);
+                if (value.Reading is { } reading && reading.Values.Count > 0) canHaveCircles = true;
+            }
+            if (canHaveCircles) FindCircles();
         }
-        field.Value = new BeingRead();
-        var value = Evaluate(declarations, field.Initial, field.Type, new Site(field.File, IsLibrary(declarations, field.In), field.In, []));
-        // It has been marked as wrong when it asked for itself.
-        if (field.Value is BeingRead) field.Value = value is Constant found ? found : new NoConstant();
-        if (field.Value is NoConstant && value is NullConstant) declarations.ConstErrors.Add(new Error(field.Initial.At, "a const is never null"));
-        if (field.Value is Constant known) return known;
-        return null;
     }
 
-    static void ReadDefault(Declarations declarations, DefaultValue value, TypeId type, Site site)
+    void Read(KnownValue value)
     {
-        if (type == TypeTable.Unknown) value.Value = new NoConstant();
-        else value.Value = Evaluate(declarations, value.Syntax, type, site);
+        Declared.Backlog.Drop(value.Reading);
+        value.Reading = null;
+        value.Found = value.Syntax is { } syntax && value.Site is { } site && value.Type != TypeTable.Unknown ? Evaluate(value, syntax, site) : new NoConstant();
+        if (!value.IsCircle) value.Fact.Set(value.Found);
     }
 
-    static ConstState Evaluate(Declarations declarations, ExpressionSyntax syntax, TypeId type, Site site)
+    FixedValue Evaluate(KnownValue value, ExpressionSyntax syntax, Site site)
     {
-        var body = BodyReader.Start(declarations, site, syntax.At, Purpose.Constant, type);
+        var start = value.Name.At.Start;
+        var reading = Declared.Backlog.Begin(value, start);
+        value.Reading = reading;
+        value.Fact.SetPlace(new Span(syntax.At.Start - start, syntax.At.End - start));
+        var contents = new Contents { Table = Declared.Table, Facts = Declared.Facts, For = reading };
+        var body = BodyReader.Start(contents, site, value.Name.At, Purpose.Constant, value.Type, false);
         var operand = Expressions.Read(body, syntax);
-        var state = operand.Form is NullOperand && body.Table().InMaybe(type) != null ? new NullConstant() : StateOf(Of(body, operand, body.Table().InMaybe(type) ?? type));
-        foreach (var error in body.To.Errors) declarations.ConstErrors.Add(error);
-        return state;
+        var type = contents.Table.InMaybe(value.Type) ?? value.Type;
+        FixedValue found = operand.Form is NullOperand && type != value.Type ? new NullConstant() : Of(body, operand, type) is { } known ? known : new NoConstant();
+        Declared.Backlog.End(reading);
+        return found;
     }
 
-    static ConstState StateOf(Constant? value) => value is { } known ? known : new NoConstant();
+    // ---- Values that need themselves
+
+    void FindCircles()
+    {
+        var edges = Declared.Values.Select(value => value.Reading is { } reading ? reading.Values.Select(needed => needed.Number) : []);
+        var components = Components.Find(edges);
+        hasCircles = false;
+        for (var i = 0; i < edges.Count; i++)
+        {
+            var value = Declared.Values[i];
+            var isCircle = edges[i].Any(needed => components[needed] == components[i]);
+            if (isCircle) hasCircles = true;
+            if (isCircle == value.IsCircle) continue;
+            value.IsCircle = isCircle;
+            value.Fact.Set(isCircle ? new NoConstant() : value.Found);
+        }
+    }
+
+    // What is said of each circle once, at the const that stands first in the text.
+    public void AddErrors(List<DeclaredType> types, List<Error> errors)
+    {
+        if (!hasCircles) return;
+        var components = Components.Find(Declared.Values.Select(value => value.Reading is { } reading ? reading.Values.Select(needed => needed.Number) : []));
+        HashSet<int> said = [];
+        foreach (var type in types)
+            foreach (var field in type.Fields)
+                if (field.Value is { } value && value.IsCircle && !said.Contains(components[value.Number.Number]))
+                {
+                    said.Add(components[value.Number.Number]);
+                    errors.Add(new Error(value.Name.At, $"{value.Name.Text} needs its own value"));
+                }
+    }
+
+    // ---- What an operand says
 
     // The value of the operand as this type, or an error.
     public static Constant? Of(BodyReader body, Operand operand, TypeId type)
@@ -99,11 +123,22 @@ static class Constants
         return null;
     }
 
+    public static string Show(Constant value) => value switch
+    {
+        bool x => $"{x}",
+        int x => $"{x}",
+        long x => $"{x}",
+        float x => $"{x}",
+        double x => $"{x}",
+        string x => $"\"{x}\"",
+        EnumConstant x => $"{x.Number}",
+    };
+
     // What stands for a parameter or a part that is left out.
-    public static Expression Default(DefaultValue value, TypeTable table, TypeId type) => value.Value switch
+    public static Expression Default(FixedValue value, TypeTable table, TypeId type) => value switch
     {
         Constant known => table.InMaybe(type) is { } inside ? new NewCase(1, Numbers.Literal(known, inside), type) : Numbers.Literal(known, type),
         NullConstant => new NewCase(0, Writer.Nothing, type),
-        NotRead or BeingRead or NoConstant => Writer.Broken,
+        NoConstant => Writer.Broken,
     };
 }

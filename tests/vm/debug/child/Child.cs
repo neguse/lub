@@ -1,47 +1,39 @@
-using System.Collections.Generic;
+// The app that ../game/Game.cs looks at. It names the lines below by their numbers.
 using Lub;
 
-public struct Pos
-{
-    public float X;
-    public float Y;
-}
+record struct Pos(float X, float Y);
 
-public class Player
+class Player
 {
     public int Hp = 3;
-    public Pos At;
-    public List<int> Items = new List<int>();
+    public Pos At = new Pos(0, 0);
+    public List<int> Items = [];
 }
 
-public static class Child
+static class Score
 {
-    public static int Score;
-    public static Player P = new Player();
-    public static Dictionary<string, int> Counts = new Dictionary<string, int>();
+    public static int Best = 0;
+}
 
-    public static void OnInit()
+class Child : IGame
+{
+    int score = 0;
+    Player player = new Player { };
+    Dictionary<string, int> counts = [];
+
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 64, Height = 64 });
-        P.Items.Add(7);
-        Counts["a"] = 1;
+        player.Items.Add(7);
+        counts["a"] = 1;
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        Score = Score + 1;
-        P.At.X = Score * 2;
-        int doubled = Score * 2;
-        P.Hp = doubled;
-    }
-
-    // Native values (Bindings has a block without type markers as a field) can also be inspected through the inspection interface
-    public static Bindings B = MakeBindings();
-
-    static Bindings MakeBindings()
-    {
-        var b = new Bindings();
-        b.Set("u", new List<float> { 1, 2, 3, 4 });
-        return b;
+        score = score + 1;
+        var doubled = score * 2;
+        player.At = player.At with { X = doubled };
+        player.Hp = doubled;
+        if (score > 1000)
+            score = 0;
     }
 }
