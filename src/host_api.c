@@ -585,6 +585,10 @@ void game_host_reloaded(App *app) { app->reloaded = true; }
 void lub_host_stopped(LubContext *ctx, LubStr why) {
   App *app = lub_api_app(ctx);
   app->stopped = true;
+#ifndef __EMSCRIPTEN__
+  if (export_active())
+    export_fail();
+#endif
   SDL_Log("the game stopped: %.*s", (int)why.len, why.ptr);
   free(app->error);
   app->error = (char *)malloc((size_t)why.len + 1);

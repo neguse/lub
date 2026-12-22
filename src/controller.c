@@ -53,9 +53,6 @@ typedef struct Controller {
   // Input for the next frame
   InputEvent *queue;
   int32_t nqueue, capqueue;
-  // From the input of a frame to its end: what the game writes meanwhile
-  // belongs to that frame
-  bool stepping;
   // What the game has written of a line that has no newline yet
   char *partial;
   size_t partial_len, partial_cap;
@@ -84,7 +81,7 @@ bool control_on(void) { return g_ctl.on; }
 // number of frames run so far
 static int64_t control_frame(void) {
   App *app = lub_api_app(g_ctl.ctx);
-  return (int64_t)app->frame_index + (g_ctl.stepping ? 1 : 0);
+  return (int64_t)app->frame_index + (app->proc->in_frame ? 1 : 0);
 }
 
 #ifdef __EMSCRIPTEN__
@@ -197,10 +194,9 @@ void control_write(void *user, const char *text, size_t len) {
 
 static void control_digest(void *user, uint64_t frame, uint64_t hash) {
   (void)user;
-  (void)frame;
   control_line_printf(
       &g_ctl.line, "{\"event\":\"digest\",\"frame\":%lld,\"hash\":\"%016llx\"}",
-      (long long)control_frame(), (unsigned long long)hash);
+      (long long)frame + 1, (unsigned long long)hash);
   control_send();
 }
 
@@ -456,13 +452,10 @@ void control_hang(const char *error) {
 // does. It is given once even if the frame has to start again.
 static bool control_step(void) {
   App *app = lub_api_app(g_ctl.ctx);
-  g_ctl.stepping = true;
   for (int32_t i = 0; i < g_ctl.nqueue; i++)
     game_host_input(app, &g_ctl.queue[i]);
   g_ctl.nqueue = 0;
-  bool ran = g_ctl.player.frame(g_ctl.player.user);
-  g_ctl.stepping = false;
-  return ran;
+  return g_ctl.player.frame(g_ctl.player.user);
 }
 
 static void control_queue(const ControlCmd *cmd) {
