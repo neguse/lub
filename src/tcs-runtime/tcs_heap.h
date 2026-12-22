@@ -365,7 +365,8 @@ void tcs_walk_end(TcsWalk *walk);
 void tcs_tidy(void *object);
 // The path of a place in `holder`, behind what `into` holds. It ends with a NUL
 // that `size` does not count. A value and its first part lie at the same
-// offset: `type` says which one is meant, NULL the innermost one.
+// offset: `type` says which one is meant, NULL the innermost one. Of a long
+// path it writes the start and the end, with … in between.
 void tcs_write_path(const TcsWalk *walk, int32_t holder, size_t offset,
                     const TcsType *type, TcsBytes *into);
 // The value as TcsNode.text has it, in the same way.
