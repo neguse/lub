@@ -10,64 +10,60 @@ using LiderEditor;
 
 class TestTabs : IGame
 {
-    Lider lider = new Lider { };
-    const int Tab = 43;
-    const int W = 26;
+    LiderTest lider = new LiderTest { };
     int frames = 0;
-    bool failed = false;
     Window? first = null;
 
     public void Init()
     {
-        App.Config(new ConfigOptions { Width = 640, Height = 360 });
-        lider.Init();
+        lider.Init(640, 360);
     }
 
     public void Frame(float dt)
     {
-        Test(dt);
+        Test.CheckError();
+        TestFrame(dt);
         lider.Frame(dt);
     }
 
-    void Test(float dt)
+    void TestFrame(float dt)
     {
         frames++;
-        if (failed)
+        if (Test.Failed)
             return;
-        var w = Lider.Work ?? throw new Exception("no work");
+        var w = lider.Work();
         var target = Options.TestFile;
         var second = target.Replace("Target.cs", "Second.cs");
         var third = target.Replace("Target.cs", "Third.cs");
         if (frames == 1)
         {
             w.FocusOn(target);
-            var focusWindow = w.FocusWindow ?? throw new Exception("no focus window");
-            first = focusWindow;
+            first = lider.FocusWindow();
             w.FocusOn(second);
-            Check(w.Windows().Count == 1 && focusWindow.Code().Tabs.Count == 2 && (w.Focus() ?? throw new Exception("no focus")).Path == second, $"opening a second file did not add a tab: {Shape(w)}");
+            Test.Check(w.Windows().Count == 1 && lider.FocusWindow().Code().Tabs.Count == 2 && lider.FocusFile().Path == second, $"opening a second file did not add a tab: {Shape(w)}");
             w.FocusOn(target);
-            Check(w.Windows().Count == 1 && focusWindow.Code().Tab == 0 && (w.Focus() ?? throw new Exception("no focus")).Path == target, $"opening an open file did not show its tab: {Shape(w)}");
+            Test.Check(w.Windows().Count == 1 && lider.FocusWindow().Code().Tab == 0 && lider.FocusFile().Path == target, $"opening an open file did not show its tab: {Shape(w)}");
             w.FocusOn(third);
-            Check(Shape(w) == "[Target.cs *Third.cs Second.cs]", $"a new tab goes right of the current tab: {Shape(w)}");
+            Test.Check(Shape(w) == "[Target.cs *Third.cs Second.cs]", $"a new tab goes right of the current tab: {Shape(w)}");
 
-            Press(Tab, Keys.ModCtrl);
-            Press(Tab, Keys.ModCtrl);
-            Check(Shape(w) == "[*Target.cs Third.cs Second.cs]", $"Ctrl+Tab did not wrap to the first tab: {Shape(w)}");
-            Press(Tab, Keys.ModCtrl | Keys.ModShift);
-            Check(Shape(w) == "[Target.cs Third.cs *Second.cs]", $"Ctrl+Shift+Tab did not wrap to the last tab: {Shape(w)}");
+            lider.Press(Key.Tab, KeyMods.Ctrl);
+            lider.Press(Key.Tab, KeyMods.Ctrl);
+            Test.Check(Shape(w) == "[*Target.cs Third.cs Second.cs]", $"Ctrl+Tab did not wrap to the first tab: {Shape(w)}");
+            lider.Press(Key.Tab, KeyMods.Ctrl | KeyMods.Shift);
+            Test.Check(Shape(w) == "[Target.cs Third.cs *Second.cs]", $"Ctrl+Shift+Tab did not wrap to the last tab: {Shape(w)}");
 
-            Press(Keys.Right, Keys.ModCtrl | Keys.ModAlt);
-            Check(Shape(w) == "[Target.cs *Third.cs] [*Second.cs]", $"Ctrl+Alt+Right did not move the tab to a new window: {Shape(w)}");
-            Check(focusWindow == w.Windows()[1], "the focus did not follow the moved tab");
-            Press(Keys.Left, Keys.ModCtrl | Keys.ModAlt);
-            Check(Shape(w) == "[Target.cs Third.cs *Second.cs]", $"Ctrl+Alt+Left did not move the tab back and close the empty window: {Shape(w)}");
+            lider.Press(Key.Right, KeyMods.Ctrl | KeyMods.Alt);
+            Test.Check(Shape(w) == "[Target.cs *Third.cs] [*Second.cs]", $"Ctrl+Alt+Right did not move the tab to a new window: {Shape(w)}");
+            Test.Check(lider.FocusWindow() == w.Windows()[1], "the focus did not follow the moved tab");
+            lider.Press(Key.Left, KeyMods.Ctrl | KeyMods.Alt);
+            Test.Check(Shape(w) == "[Target.cs Third.cs *Second.cs]", $"Ctrl+Alt+Left did not move the tab back and close the empty window: {Shape(w)}");
 
-            Press(W, Keys.ModCtrl);
-            Check(Shape(w) == "[Target.cs *Third.cs]", $"Ctrl+W did not close the tab: {Shape(w)}");
-            Press(Keys.Escape, 0);
-            Check(Shape(w) == "[Target.cs *Third.cs]", $"Escape closed the tab: {Shape(w)}");
-            Press(W, Keys.ModCtrl);
-            Check(Shape(w) == "[*Target.cs]", $"Ctrl+W did not close the tab: {Shape(w)}");
+            lider.Press(Key.W, KeyMods.Ctrl);
+            Test.Check(Shape(w) == "[Target.cs *Third.cs]", $"Ctrl+W did not close the tab: {Shape(w)}");
+            lider.Press(Key.Escape);
+            Test.Check(Shape(w) == "[Target.cs *Third.cs]", $"Escape closed the tab: {Shape(w)}");
+            lider.Press(Key.W, KeyMods.Ctrl);
+            Test.Check(Shape(w) == "[*Target.cs]", $"Ctrl+W did not close the tab: {Shape(w)}");
             w.FocusOn(second);
             return;
         }
@@ -75,22 +71,19 @@ class TestTabs : IGame
         {
             // Press the second tab in the title bar (its position after 1 frame has been drawn)
             var f = first ?? throw new Exception("no first");
-            var panel = Lider.TitleOf(f);
+            var panel = lider.TitleOf(f);
             var labels = panel.Tabs;
-            Check(labels.Count == 2 && labels[0] == "Target.cs" && labels[1] == "Second.cs", $"the title shows {labels.Join("|")}");
-            if (failed)
+            Test.Check(labels.Count == 2 && labels[0] == "Target.cs" && labels[1] == "Second.cs", $"the title shows {labels.Join("|")}");
+            if (Test.Failed)
                 return;
             var at = panel.TabAt(panel.TabX(0) / panel.PxW);
-            Check(at == 0, $"the title at the first tab is tab {at}");
-            Lider.ShowTab(f, at);
-            Check(Shape(w) == "[*Target.cs Second.cs]", $"pressing the first tab did not show it: {Shape(w)}");
-            Press(W, Keys.ModCtrl);
-            Press(W, Keys.ModCtrl);
-            Check(w.Windows().Count == 0 && w.FocusWindow == null, $"closing the last tab did not close the window: {Shape(w)}");
-            if (failed)
-                return;
-            Console.WriteLine("PASS");
-            App.Quit(0);
+            Test.Check(at == 0, $"the title at the first tab is tab {at}");
+            lider.ShowTab(f, at);
+            Test.Check(Shape(w) == "[*Target.cs Second.cs]", $"pressing the first tab did not show it: {Shape(w)}");
+            lider.Press(Key.W, KeyMods.Ctrl);
+            lider.Press(Key.W, KeyMods.Ctrl);
+            Test.Check(w.Windows().Count == 0 && w.FocusWindow == null, $"closing the last tab did not close the window: {Shape(w)}");
+            Test.Pass();
         }
     }
 
@@ -104,25 +97,10 @@ class TestTabs : IGame
             for (var i = 0; i < window.Code().Tabs.Count; i++)
             {
                 var p = window.Code().Tabs[i].Path;
-                tabs.Add($"{(i == window.Code().Tab ? "*" : "")}{p.Slice(Utf8.LastIndexOf(p, "/") + 1)}");
+                tabs.Add($"{(i == window.Code().Tab ? "*" : "")}{p.Slice((p.LastIndexOrNull("/") ?? -1) + 1)}");
             }
             s = $"{s}{(s == "" ? "" : " ")}[{tabs.Join(" ")}]";
         }
         return s;
-    }
-
-    void Press(int key, int mods)
-    {
-        lider.OnEvent(new KeyDownEvent(key, mods, 0, 0));
-        lider.OnEvent(new KeyUpEvent(key, mods, 0, 0));
-    }
-
-    void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
     }
 }

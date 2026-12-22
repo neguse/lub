@@ -8,51 +8,44 @@ using LiderEditor;
 
 class TestReloadNotes : IGame
 {
-    Lider lider = new Lider { };
-    const int Delete = 76;
+    LiderTest lider = new LiderTest { };
     int frames = 0;
     int stage = 0;
     int reloads = 0;
     float waited = 0;
-    bool failed = false;
     Document? doc = null;
 
     public void Init()
     {
-        TestInit();
-        lider.Init();
+        lider.Init(320, 180);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame(dt);
         lider.Frame(dt);
-    }
-
-    static void TestInit()
-    {
-        App.Config(new ConfigOptions { Width = 320, Height = 180 });
     }
 
     void TestFrame(float dt)
     {
         frames++;
-        if (failed || frames < 3)
+        if (Test.Failed || frames < 3)
             return;
-        var w = Lider.Work ?? throw new Exception("no work");
+        var w = lider.Work();
         waited += dt;
         // Wait for the game build
-        if (GameApp.Frames == 0)
+        if (lider.GameFrames() == 0)
         {
-            Check(waited < 60, "the game did not start in 60 seconds");
+            Test.Check(waited < 60, "the game did not start in 60 seconds");
             return;
         }
-        Check(waited < 60, $"stage {stage} did not finish in 60 seconds ({w.InitChanged.Count} notes, {Lider.Reloads} reloads)");
+        Test.Check(waited < 60, $"stage {stage} did not finish in 60 seconds ({w.InitChanged.Count} notes, {lider.Reloads()} reloads)");
         if (stage == 0)
         {
             w.FocusOn(Options.TestFile);
-            doc = w.Focus() ?? throw new Exception("no focus");
-            Lider.Search.Refresh(w);
+            doc = lider.FocusFile();
+            lider.Search().Refresh(w);
             Replace("Hp = 40", "40", "100");
             stage = 1;
             waited = 0;
@@ -62,57 +55,28 @@ class TestReloadNotes : IGame
         {
             if (w.InitChanged.Count == 0)
                 return;
-            var notices = Lider.InitNotices(w, w.FocusWindow ?? throw new Exception("no focus window"));
-            Check(w.InitChanged.Count == 1 && w.InitChanged[0] == "ReloadNotesTarget.Hp", $"got the notes {w.InitChanged.Join(", ")}");
-            Check(notices.Count == 1 && notices[0].StartsWith("4: ReloadNotesTarget.Hp ") && notices[0].Contains("Shift+F5"), $"the window shows {notices.Join(", ")}");
-            if (failed)
+            var notices = lider.InitNotices(lider.FocusWindow());
+            Test.Check(w.InitChanged.Count == 1 && w.InitChanged[0] == "ReloadNotesTarget.Hp", $"got the notes {w.InitChanged.Join(", ")}");
+            Test.Check(notices.Count == 1 && notices[0].StartsWith("4: ReloadNotesTarget.Hp ") && notices[0].Contains("Shift+F5"), $"the window shows {notices.Join(", ")}");
+            if (Test.Failed)
                 return;
-            reloads = Lider.Reloads;
+            reloads = lider.Reloads();
             Replace("Hp * 2", "2", "3");
             stage = 2;
             waited = 0;
             return;
         }
-        if (Lider.Reloads == reloads)
+        if (lider.Reloads() == reloads)
             return;
-        Check(w.InitChanged.Count == 0, "the note stayed after the next reload");
-        if (failed)
-            return;
-        Console.WriteLine("PASS");
-        App.Quit(0);
+        Test.Check(w.InitChanged.Count == 0, "the note stayed after the next reload");
+        Test.Pass();
     }
 
-    // Retype from as to in line, and save
+    // Types to in the place of from in line, and saves
     void Replace(string line, string from, string to)
     {
         var d = doc ?? throw new Exception("no doc");
-        var at = IndexOf(d.Lines(), line);
-        var col = Utf8.IndexOf(d.Text(at), from);
-        EditorHost.Focus(d.Id);
-        d.MoveTo(at, col);
-        for (var i = 0; i < from.ByteCount(); i++)
-        {
-            EditorHost.Key(Delete, true);
-            EditorHost.Key(Delete, false);
-        }
-        d.Type(to);
+        Ed.Retype(d, line, from, to);
         d.Save();
-    }
-
-    static int IndexOf(List<string> lines, string part)
-    {
-        for (var i = 0; i < lines.Count; i++)
-            if (lines[i].Contains(part))
-                return i;
-        return -1;
-    }
-
-    void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
     }
 }

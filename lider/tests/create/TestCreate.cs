@@ -9,32 +9,26 @@ using LiderEditor;
 
 class TestCreate : IGame
 {
-    Lider lider = new Lider { };
+    LiderTest lider = new LiderTest { };
     bool ran = false;
     int waited = 0;
     Document? asked = null;
-    bool failed = false;
 
     public void Init()
     {
-        TestInit();
-        lider.Init();
+        lider.Init(640, 360);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame(dt);
         lider.Frame(dt);
     }
 
-    static void TestInit()
-    {
-        App.Config(new ConfigOptions { Width = 640, Height = 360 });
-    }
-
     void TestFrame(float dt)
     {
-        var w = Lider.Work ?? throw new Exception("no work");
+        var w = lider.Work();
         if (asked is { } a)
         {
             waited++;
@@ -46,13 +40,13 @@ class TestCreate : IGame
         if (ran)
             return;
         ran = true;
-        var search = Lider.Search;
+        var search = lider.Search();
         w.FocusOn(Options.TestFile);
 
-        Check(!Offers(w, "Target"), "offered a file that exists");
-        Check(!Offers(w, "a b"), "offered a name with a space");
-        Check(!Offers(w, "1st"), "offered a name that starts with a digit");
-        Check(Offers(w, "Fresh.cs"), "did not offer Fresh.cs");
+        Test.Check(!Offers(w, "Target"), "offered a file that exists");
+        Test.Check(!Offers(w, "a b"), "offered a name with a space");
+        Test.Check(!Offers(w, "1st"), "offered a name that starts with a digit");
+        Test.Check(Offers(w, "Fresh.cs"), "did not offer Fresh.cs");
         search.Cancel(w);
 
         search.Open(w);
@@ -60,53 +54,49 @@ class TestCreate : IGame
         search.Selected = search.Results.Count - 1;
         search.Commit(w);
         var fresh = w.PathOf("Fresh.cs");
-        Check(!search.Shown, "the search stayed open");
-        Check(w.Files.Contains(fresh), "the file is not listed");
-        Check(w.Focus() is { } focus && focus.Path == fresh, "the new file is not focused");
-        var f = w.Focus() ?? throw new Exception("no focus");
-        Check(f.Text(0) == "public class Fresh", $"the new file has {f.Text(0)}");
+        Test.Check(!search.Shown, "the search stayed open");
+        Test.Check(w.Files.Contains(fresh), "the file is not listed");
+        Test.Check(w.Focus() is { } focus && focus.Path == fresh, "the new file is not focused");
+        Test.Check(lider.FocusFile().Text(0) == "public class Fresh", $"the new file has {lider.FocusFile().Text(0)}");
 
-        asked = f;
-        EditorHost.Focus(f.Id);
-        _ = Lider.Run("file:delete");
-        Check(EditorHost.Modal(), "Alt+Delete did not ask");
+        asked = lider.FocusFile();
+        Ed.Focus(lider.FocusFile().Id);
+        lider.Run("file:delete");
+        Test.Check(Ed.Modal(), "Alt+Delete did not ask");
     }
 
     void Finish(Workspace w, Document doc)
     {
-        var search = Lider.Search;
+        var search = lider.Search();
         var fresh = w.PathOf("Fresh.cs");
         asked = null;
-        var n = EditorHost.Draw(doc.Id, PanelView.BasePxW, PanelView.BasePxH);
+        var n = Ed.Draw(doc.Id, PanelView.BasePxW, PanelView.BasePxH);
         var tallest = 0f;
         for (var i = 0; i < n; i++)
-            if (EditorHost.CmdLine(i) < 0 && EditorHost.CmdKind(i) == 1)
-                tallest = Math.Max(tallest, EditorHost.CmdH(i));
-        Check(tallest > 0 && tallest < PanelView.BasePxH / 2, $"the question covers the window: {tallest}");
-        Press(w, 17); // n
+            if (Ed.CmdLine(i) < 0 && Ed.CmdKind(i) == Ed.Rect)
+                tallest = Math.Max(tallest, Ed.CmdH(i));
+        Test.Check(tallest > 0 && tallest < PanelView.BasePxH / 2, $"the question covers the window: {tallest}");
+        lider.PressInCode(Key.N);
         w.Tick(0);
-        Check(!EditorHost.Modal(), "the question stayed");
-        Check(w.Files.Contains(fresh) && w.FocusWindow != null && w.Focus() == doc, "answering no deleted the file");
+        Test.Check(!Ed.Modal(), "the question stayed");
+        Test.Check(w.Files.Contains(fresh) && w.FocusWindow != null && w.Focus() == doc, "answering no deleted the file");
 
-        _ = Lider.Run("file:delete");
-        Press(w, 28); // y
+        lider.Run("file:delete");
+        lider.PressInCode(Key.Y);
         w.Tick(0);
-        Check(!EditorHost.Modal(), "the question stayed after yes");
-        Check(!w.Files.Contains(fresh), "the deleted file is listed");
-        Check(w.WindowOf(doc) == null && !w.Docs.ContainsKey(fresh), "the window of the deleted file stayed");
+        Test.Check(!Ed.Modal(), "the question stayed after yes");
+        Test.Check(!w.Files.Contains(fresh), "the deleted file is listed");
+        Test.Check(w.WindowOf(doc) == null && !w.Docs.ContainsKey(fresh), "the window of the deleted file stayed");
         search.Open(w);
         search.Type(w, "Fresh");
-        Check(Offers(w, "Fresh"), "the deleted file is not offered again");
+        Test.Check(Offers(w, "Fresh"), "the deleted file is not offered again");
         search.Cancel(w);
-        if (failed)
-            return;
-        Console.WriteLine("PASS");
-        App.Quit(0);
+        Test.Pass();
     }
 
-    static bool Offers(Workspace w, string query)
+    bool Offers(Workspace w, string query)
     {
-        var search = Lider.Search;
+        var search = lider.Search();
         search.Cancel(w);
         search.Open(w);
         search.Type(w, query);
@@ -114,20 +104,5 @@ class TestCreate : IGame
             if (r.Create)
                 return true;
         return false;
-    }
-
-    static void Press(Workspace w, int key)
-    {
-        _ = w.Key(key, true);
-        _ = w.Key(key, false);
-    }
-
-    void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
     }
 }

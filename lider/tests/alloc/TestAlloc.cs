@@ -24,6 +24,7 @@ class TestAlloc : IGame
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         if (done)
             return;
         var target = Gfx.UseTextureEmpty("test_alloc_target", 320, 180, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });

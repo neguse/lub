@@ -30,7 +30,8 @@ class LiderTest
     }
 
     // The command of that name, as from the search or a key
-    public void Run(string command) => Test.Check(lider.Run(command), $"{command} did not run");
+    public void Run(string command) => Test.Check(TryRun(command), $"{command} did not run");
+    public bool TryRun(string command) => lider.Run(command);
 
     // ---- Windows
 
@@ -206,15 +207,17 @@ class LiderTest
     public List<InspectNode> DraftValues(string path) => DraftGame.Ref is { } app ? Sys.Inspect(app, path, 0, 100) : [];
     public List<InspectNode> WatchedValues(string path) => Watched.Inspect(path, 0, 100);
 
-    // The text of the value name below path, "" if there is none
-    public string TextOf(string path, string name) => Values(path).FirstOrNull(node => node.Name == name) is { } value ? value.Text : "";
-    // The number at the same place, -1 if there is none
-    public int NumberOf(string path, string name) => TextOf(path, name).ToIntOrNull() ?? -1;
+    // The value name among values: its text ("" if there is none), and its number (-1 if there is none)
+    public static string TextIn(List<InspectNode> values, string name) => values.FirstOrNull(node => node.Name == name) is { } value ? value.Text : "";
+    public static int NumberIn(List<InspectNode> values, string name) => TextIn(values, name).ToIntOrNull() ?? -1;
+    public int NumberOf(string path, string name) => NumberIn(Values(path), name);
 
     // The version with the unsaved text, beside the saved one
     public bool DraftShown() => DraftGame.Shown();
     public string DraftLabel() => DraftGame.Label();
+    // How often the draft took over the state of the saved version
     public int DraftCopies() => DraftGame.Copies;
+    public AppStatus DraftStatus() => DraftGame.Status();
     public bool WatchesDraft() => Watched.Version == GameVersion.Draft;
 
     public void SaveState(string name) => lider.SaveState(name);

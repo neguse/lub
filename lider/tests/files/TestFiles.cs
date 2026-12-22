@@ -5,65 +5,43 @@ using LiderCore;
 
 class TestFiles : IGame
 {
-    Lider lider = new Lider { };
+    LiderTest lider = new LiderTest { };
     int frames = 0;
     float waited = 0;
     string added = "";
-    bool failed = false;
 
     public void Init()
     {
-        TestInit();
-        lider.Init();
+        lider.Init(640, 360);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame(dt);
         lider.Frame(dt);
     }
 
-    static void TestInit()
-    {
-        App.Config(new ConfigOptions { Width = 640, Height = 360 });
-    }
-
     void TestFrame(float dt)
     {
-        if (failed)
+        if (Test.Failed)
             return;
         frames++;
-        var w = Lider.Work;
         var root = Options.Root;
-        Check(w != null && root != "", "--root or the workspace is missing");
-        if (failed)
-            return;
+        var w = lider.Work();
         if (frames == 1)
         {
             added = $"{root}/added/Added.cs";
-            var wNow = w ?? throw new Exception("no w");
-            Check(!wNow.Files.Contains(added), $"the workspace lists {added} before it is saved");
+            Test.Check(!w.Files.Contains(added), $"the workspace lists {added} before it is saved");
             _ = Io.SaveText(added, "public static class Added\n{\n}\n");
             return;
         }
         waited += dt;
-        var wNow2 = w ?? throw new Exception("no w");
-        if (!wNow2.Files.Contains(added))
+        if (!w.Files.Contains(added))
         {
-            Check(waited < 10, $"the workspace did not list {added} in 10 seconds");
+            Test.Check(waited < 10, $"the workspace did not list {added} in 10 seconds");
             return;
         }
-        Console.WriteLine("PASS");
-        App.Quit(0);
-    }
-
-    // Report only the first failure and exit
-    void Check(bool cond, string message)
-    {
-        if (cond || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
+        Test.Pass();
     }
 }
