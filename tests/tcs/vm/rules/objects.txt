@@ -481,3 +481,25 @@ static class Game
 again: Cave.Game.all[0]: Cave.INamed was an interface and is a class
 ----
 2
+==== a game with another name starts again
+class Cat : IGame
+{
+    int at = 0;
+    public void Init() { at = 7; }
+    public void Frame(float dt)
+    {
+        at += 1;
+        Console.WriteLine($"{at}");
+    }
+}
+----
+class Lion : IGame
+{
+    int at = 0;
+    public void Init() { at = 7; }
+    public void Frame(float dt) { at += 1; }
+}
+----
+again: there is no game Cave.Cat any more
+----
+8
