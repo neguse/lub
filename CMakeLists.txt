@@ -255,7 +255,6 @@ set(LUB_SOURCES
   src/input.c
   src/api_core.c
   src/api_gfx.c
-  src/api_bindings.c
   src/api_sys.c
   src/api_audio.c
   src/api_app.c
@@ -346,6 +345,10 @@ if(LUB_HAS_OPENXR)
   target_compile_definitions(lub_objs PUBLIC LUB_HAS_OPENXR=1)
   target_link_libraries(lub_objs PUBLIC OpenXR::openxr_loader)
 endif()
+# The programs that run a game: lub with the tcs VM player and lider, and a game made with tcs c. Without them only the shared library is built,
+# which .NET execution uses and which needs no tcs.
+option(LUB_PLAYERS "Build the programs that run a game beside the shared library" OFF)
+if(LUB_PLAYERS)
 set(LUB_TCS_GAME "" CACHE FILEPATH "tcs2c game source")
 set(LUB_TCS_BINDING "" CACHE FILEPATH "lub-gen tcs binding")
 set(LUB_TCS_HOST "${CMAKE_CURRENT_SOURCE_DIR}/src/tcs_host.c" CACHE FILEPATH "tcs2c host entry point")
@@ -371,7 +374,9 @@ endif()
 if(TARGET lub)
   target_link_libraries(lub PRIVATE lub_objs)
 endif()
+endif()
 
+if(LUB_PLAYERS)
 # The tcs compiler in the process (lub_compiler): src/tcs converted to C by src/tcs/to-c.sh, with the library shipped with tcs embedded (src/tcs_compiler.c).
 # The desktop players link it and build a .csproj with it on a worker thread (src/tcs_worker.c). The web, iOS and Android players do not compile and do not carry it;
 # on the web it is built only for a player that asks for it (lider, which runs it on the main thread).
@@ -578,7 +583,8 @@ elseif(NOT LUB_TCS_GAME)
     target_link_libraries(lub PRIVATE lub_editor)
   endif()
 endif()
-if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS" AND TARGET lub)
   # The iOS player is an app bundle.
   # .tcsb, data, and cache/shader/ are placed inside the bundle (the tests of label ios in tests/lub-test).
   # Info.plist is written with CMake variables, so both the Xcode and Ninja generators produce the same bundle.
@@ -600,6 +606,13 @@ if(NOT LUB_WASM AND NOT ANDROID)
     # Make LUB_API in include/lub/lub_api.h dllexport
     target_compile_definitions(lub_objs PUBLIC LUB_BUILD_SHARED)
   endif()
+endif()
+
+# Where the libraries that lub loads at run time go: beside the program, or beside the shared library when there is none
+if(TARGET lub)
+  set(LUB_MAIN lub)
+else()
+  set(LUB_MAIN lub_shared)
 endif()
 
 target_include_directories(lub_objs PUBLIC
@@ -662,7 +675,7 @@ endif()
 if(UNIX AND NOT APPLE AND NOT LUB_WASM AND NOT ANDROID)
   # Slang's prebuilt shared libs live next to the source tree; make them
   # discoverable at runtime so the smoke test doesn't need LD_LIBRARY_PATH.
-  set_target_properties(lub lub_shared PROPERTIES
+  set_target_properties(${LUB_MAIN} lub_shared PROPERTIES
       BUILD_RPATH "${SLANG_ROOT}/lib"
       INSTALL_RPATH "${SLANG_ROOT}/lib"
   )
@@ -673,39 +686,41 @@ if(WIN32)
   # lub.dll's lub.lib / lub.exp: both targets link into the same directory,
   # possibly at the same time, and a shared name is a build race
   # (LNK1104 cannot open file 'lub.exp').
-  set_target_properties(lub PROPERTIES ENABLE_EXPORTS ON ARCHIVE_OUTPUT_NAME lub_exe)
+  if(TARGET lub)
+    set_target_properties(lub PROPERTIES ENABLE_EXPORTS ON ARCHIVE_OUTPUT_NAME lub_exe)
+  endif()
   # Agility SDK headers ahead of the Windows SDK ones, so D3D12_SDK_VERSION is
   # the shipped runtime's.
   target_include_directories(lub_objs BEFORE PUBLIC "${LUB_AGILITY_ROOT}/build/native/include")
   # On Windows the Slang runtime is a set of DLLs in ${SLANG_ROOT}/bin/.
   # Copy them next to lub.exe so it can resolve them at runtime without
   # putting ${SLANG_ROOT}/bin on PATH.
-  add_custom_command(TARGET lub POST_BUILD
+  add_custom_command(TARGET ${LUB_MAIN} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
       "${SLANG_ROOT}/bin"
-      "$<TARGET_FILE_DIR:lub>"
+      "$<TARGET_FILE_DIR:${LUB_MAIN}>"
     VERBATIM)
   # Agility SDK runtime under D3D12/ (where the D3D12SDKPath export points).
   # d3d12SDKLayers.dll is its debug layer; it stays out of shipped builds.
-  add_custom_command(TARGET lub POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:lub>/D3D12"
+  add_custom_command(TARGET ${LUB_MAIN} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${LUB_MAIN}>/D3D12"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
       "${LUB_AGILITY_ROOT}/build/native/bin/${LUB_WIN_ARCH}/D3D12Core.dll"
       "${LUB_AGILITY_ROOT}/build/native/bin/${LUB_WIN_ARCH}/d3d12SDKLayers.dll"
-      "$<TARGET_FILE_DIR:lub>/D3D12"
+      "$<TARGET_FILE_DIR:${LUB_MAIN}>/D3D12"
     VERBATIM)
   if(LUB_FETCH_WARP)
-    add_custom_command(TARGET lub POST_BUILD
+    add_custom_command(TARGET ${LUB_MAIN} POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${LUB_WARP_ROOT}/build/native/bin/${LUB_WIN_ARCH}/d3d10warp.dll"
-        "$<TARGET_FILE_DIR:lub>"
+        "$<TARGET_FILE_DIR:${LUB_MAIN}>"
       VERBATIM)
   endif()
   # SDL3 builds as a shared library; copy the import-side DLL too.
-  add_custom_command(TARGET lub POST_BUILD
+  add_custom_command(TARGET ${LUB_MAIN} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
       "$<TARGET_FILE:SDL3::SDL3>"
-      "$<TARGET_FILE_DIR:lub>"
+      "$<TARGET_FILE_DIR:${LUB_MAIN}>"
     VERBATIM)
 endif()
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -741,7 +756,9 @@ if(LUB_WASM)
   # to track the newer Dawn ABI.
   target_compile_options(lub_objs PUBLIC --use-port=emdawnwebgpu)
   # The tcs VM player is vm/lub.{js,wasm} (read by the web site's player page and by export)
-  lub_vm_player_link_options(lub_vm "${CMAKE_CURRENT_BINARY_DIR}/vm")
+  if(TARGET lub_vm)
+    lub_vm_player_link_options(lub_vm "${CMAKE_CURRENT_BINARY_DIR}/vm")
+  endif()
   # The tcs2c web player (scripts/web-tcs-host-build.sh) is lub.{js,wasm} in the build dir
   if(TARGET lub)
     lub_vm_player_link_options(lub "${CMAKE_CURRENT_BINARY_DIR}")
@@ -763,14 +780,6 @@ if(LUB_HAS_COMPILER)
   target_link_libraries(lub_tcs_sources_smoke PRIVATE SDL3::SDL3 lub_compiler)
   target_include_directories(lub_tcs_sources_smoke PRIVATE src)
 
-  # The file layer (src/files.h)
-  add_executable(lub_files_smoke
-    tests/c/files_smoke.c
-    src/files.c
-    "${CS_LIB_PACK_C}"
-  )
-  target_link_libraries(lub_files_smoke PRIVATE SDL3::SDL3)
-
   # The test includes vm_project.c (to call its static functions directly)
   add_executable(lub_vm_project_smoke
     tests/c/vm_project_smoke.c
@@ -791,6 +800,14 @@ if(LUB_HAS_OPENXR)
   target_include_directories(lub_xr_math_smoke PRIVATE third_party/openxr/src/common)
 endif()
 if(NOT LUB_WASM)
+  # The file layer (src/files.h)
+  add_executable(lub_files_smoke
+    tests/c/files_smoke.c
+    src/files.c
+    "${CS_LIB_PACK_C}"
+  )
+  target_link_libraries(lub_files_smoke PRIVATE SDL3::SDL3)
+
   add_executable(lub_physics_box2d_smoke
     tests/c/physics_box2d_smoke.c
     src/physics_box2d.c
@@ -878,7 +895,7 @@ if(LUB_HAS_SLANG)
       BUILD_RPATH "${SLANG_ROOT}/lib")
   endif()
   if(WIN32)
-    add_dependencies(lub_shader_layout_smoke lub) # slang DLLs land via lub's post-build copy
+    add_dependencies(lub_shader_layout_smoke ${LUB_MAIN}) # slang DLLs land via its post-build copy
   endif()
 
   # Slang -> DXIL compile smoke (Windows only; needs dxcompiler.dll from the
@@ -897,10 +914,11 @@ if(LUB_HAS_SLANG)
     )
     target_link_directories(lub_shader_d3d12_smoke PRIVATE "${SLANG_ROOT}/lib")
     target_link_libraries(lub_shader_d3d12_smoke PRIVATE slang SDL3::SDL3)
-    add_dependencies(lub_shader_d3d12_smoke lub) # slang DLLs land via lub's post-build copy
+    add_dependencies(lub_shader_d3d12_smoke ${LUB_MAIN}) # slang DLLs land via its post-build copy
   endif()
 endif()
 
+if(LUB_PLAYERS)
 # Write out the build tree targets so that outside projects can use the player library (lub::lub_vm_player) via find_package(lub).
 # Users pass this build directory as lub_DIR (example: tests/cmake/player).
 # lubConfig.cmake searches for the third-party libraries in <build>/deps/.
@@ -910,3 +928,4 @@ if(TARGET lub_compiler)
 endif()
 export(TARGETS ${LUB_EXPORT_TARGETS} NAMESPACE lub:: FILE "${CMAKE_CURRENT_BINARY_DIR}/lubTargets.cmake")
 configure_file(cmake/lubConfig.cmake.in "${CMAKE_CURRENT_BINARY_DIR}/lubConfig.cmake" @ONLY)
+endif()

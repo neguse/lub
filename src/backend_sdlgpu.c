@@ -1457,7 +1457,7 @@ static bool sg_request_readback_image(Process *proc, BackendImage image, int w,
     return false;
   }
   gpu_stats_create(GPU_STAT_TRANSFER_BUFFER, req->tb_bytes);
-  // Outside a frame (e.g. OnQuit) no frame submit follows, so the readback
+  // Outside a frame no frame submit follows, so the readback
   // gets its own command buffer, submitted and waited for right away.
   bool outside_frame = g_cmd == NULL;
   if (!sg_acquire_command_buffer("sg_request_readback_image")) {

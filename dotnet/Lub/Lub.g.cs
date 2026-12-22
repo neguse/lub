@@ -23,6 +23,12 @@ namespace Lub {
             call.Done(LubNative.lub_app_quitting(call.Context, &r_out));
             return r_out;
         }
+        public static partial bool Exporting() {
+            using var call = LubCall.Begin();
+            bool r_out = default;
+            call.Done(LubNative.lub_app_exporting(call.Context, &r_out));
+            return r_out;
+        }
         public static partial bool Reloaded() {
             using var call = LubCall.Begin();
             bool r_out = default;
@@ -2236,6 +2242,7 @@ internal struct LubMoverPlane3d {
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_config(void* ctx, LubNative.LubConfigOptions* a_options);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_quit(void* ctx, int a_code);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_quitting(void* ctx, bool* r_out);
+[DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_exporting(void* ctx, bool* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_reloaded(void* ctx, bool* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_take_error(void* ctx, LubNative.LubStr* r_out);
 [DllImport(LubLibrary.Name, CallingConvention = CallingConvention.Cdecl)] internal static extern int lub_app_args(void* ctx, LubNative.LubStr** r_out, int* r_out_count);

@@ -3211,8 +3211,8 @@ static bool cache_miss(const char *key, char *err_buf, size_t err_buf_size) {
   if (err_buf && err_buf_size)
     snprintf(err_buf, err_buf_size,
              "this player has no shader compiler and cache/shader/%s.lubshader "
-             "is missing; export the game with `lub export` and have its "
-             "OnExport use this shader",
+             "is missing; export the game with `lub export` and have it use "
+             "this shader when App.Exporting() is true",
              key);
   return false;
 }

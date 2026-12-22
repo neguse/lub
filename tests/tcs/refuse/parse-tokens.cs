@@ -114,3 +114,31 @@ class A
         return c;
     }
 }
+//---- raw strings with more " around them, and with words in front and behind
+class A
+{
+    const string B = """"a """ b""""; //! between three " and three "
+    //! between three " and three "
+    const string C = """"
+        a """ b
+        """";
+    //! there is no $ in front of
+    const string D = $"""
+        a
+        """;
+    //! there is no u8
+    const string E = """
+        a
+        """u8;
+    static int F = 1 //! expected ;
+}
+//---- a hole that ends on another line
+class A
+{
+    static string B(int c) => $"{c //! ends on the line where it begins
+        }";
+    static string D(int c) => $"a {Go(c, //! ends on the line where it begins
+        1, 2)} b";
+    static string E(int c) => $"{c; //! ends on the line where it begins
+    static int F = 1 //! expected ;
+}

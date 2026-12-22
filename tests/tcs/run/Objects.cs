@@ -5,7 +5,7 @@ interface IShape
 {
     double Area();
     IShape Grown(double by);
-    void Mark(List<string> marks, string with);
+    void Mark(List<string> marks, string sign);
     string Name(int times, bool isLoud);
 }
 interface INamed
@@ -30,10 +30,10 @@ class Circle : IShape, INamed
     public int Marks = 0;
     public double Area() => Radius * Radius * 3.0;
     public IShape Grown(double by) => new Circle { Radius = Radius * by, Marks = Marks };
-    public void Mark(List<string> marks, string with)
+    public void Mark(List<string> marks, string sign)
     {
         Marks++;
-        marks.Add($"{with}{Marks}");
+        marks.Add($"{sign}{Marks}");
     }
     public string Name(int times, bool isLoud) => isLoud ? $"CIRCLE {times}" : $"circle {times}";
 }
@@ -46,14 +46,14 @@ class Square : INamed, IShape
         Side *= by;
         return this;
     }
-    public void Mark(List<string> marks, string with) => marks.Add(with);
+    public void Mark(List<string> marks, string sign) => marks.Add(sign);
     public string Name(int times, bool isLoud) => $"square {times} {isLoud}";
 }
 class Fixed : IShape
 {
     public double Area() => 1;
     public IShape Grown(double by) => this;
-    public void Mark(List<string> marks, string with)
+    public void Mark(List<string> marks, string sign)
     {
     }
     public string Name(int times, bool isLoud) => "fixed";
@@ -114,7 +114,7 @@ class Counter
 static class Program
 {
     static readonly Offset up = new Offset(0, 1);
-    static readonly List<Offset> around = [up, new Offset(1, 0), up with { Y = -1 }];
+    static readonly List<Offset> around = [up, new Offset(1, 0), new Offset(0, -1)];
     const int Lives = 3;
     const string Title = "title";
     const float Third = 1f / 3f;

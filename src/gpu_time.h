@@ -45,9 +45,9 @@ void gpu_time_frame_end(struct Process *proc);
 // timestamps are GPU_TIME_NONE
 void gpu_time_resolved(uint64_t frame, const uint64_t *ns, uint32_t count);
 // Hand over, oldest first, the passes begun by app that arrived since the last
-// take (valid until the next call)
-void gpu_time_take(const struct App *app, const LubGpuPass **out,
-                   int32_t *count);
+// take, in the frame memory of asker
+void gpu_time_take(const struct App *app, struct App *asker,
+                   const LubGpuPass **out, int32_t *count);
 // Call when app ends
 void gpu_time_forget(struct App *app);
 
