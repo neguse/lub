@@ -138,6 +138,28 @@ class TypeTable
     // T for a List<T>
     public TypeId? InList(TypeId type) => Of(type) is Declared x && x.Type == Names.Library.List ? x.Arguments[0] : null;
 
+    // The type as C# tells it from the others: without the ? of an object and without the names in a tuple.
+    public TypeId Bare(TypeId type) => Of(type) switch
+    {
+        Maybe x => IsObject(x.Of) ? Bare(x.Of) : MakeMaybe(Bare(x.Of)),
+        Tuple x => MakeTuple(BareAll(x.Types), x.Names.Select(name => "")),
+        Declared x => x.Arguments.Count == 0 ? type : MakeDeclared(x.Type, BareAll(x.Arguments)),
+        Callable x => MakeCallable(BareAll(x.Parameters), Bare(x.Result)),
+        Plain or Variable or Missing => type,
+    };
+
+    List<TypeId> BareAll(List<TypeId> types) => types.Select(type => Bare(type));
+
+    // What is an object in .NET, where null is one more value of the type itself.
+    bool IsObject(TypeId type) => Of(type) switch
+    {
+        Plain x => x == Plain.String,
+        Declared x => Names.Types[x.Type.Number].Declaration is ClassDeclaration or InterfaceDeclaration,
+        Callable => true,
+        Variable x => x.Constraint == Constraint.Class,
+        Maybe or Tuple or Missing => false,
+    };
+
     public string Show(TypeId type) => Name(type, false);
     public string A(TypeId type) => Words.A(Show(type));
     // With the namespaces: the name by which a program goes on after a reload.

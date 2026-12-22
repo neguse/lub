@@ -1,0 +1,99 @@
+// Chapters 5 to 7: declarations of every kind, and what may stand in them.
+interface IFirst { int Get(); }
+interface ISecond { int Get(); string Other(int by); }
+interface IBox<T> { T Open(); void Fill(T one); }
+interface IPair { (int Low, int High) Pair(); }
+
+// One method does what two interfaces ask for.
+class Both : IFirst, ISecond, IPair
+{
+    public int Get() => 3;
+    public string Other(int amount) => $"{amount}";
+    public (int Low, int High) Pair() => (1, 2);
+}
+class Numbers<K> : IBox<int>, IBox2<K>
+{
+    int held = 0;
+    public int Open() => held;
+    public void Fill(int one) => Set(one);
+    void Set(int one) { held = one; }
+    public K Same(K one) => one;
+}
+interface IBox2<T> { T Same(T one); }
+
+record struct Nothing();
+record struct Cell(int X, int Y = 2, string? Name = null, Kind Kind = Kind.Slime, float Size = 1);
+// Around a list, a class or a union a value can hold itself.
+record struct Leaf(List<Leaf> Below, Node? Up, Tree Around);
+class Node { public Leaf? Leaf = null; public Node? Next = null; }
+union Tree(int, Leaf, Pair<Tree>);
+class Pair<T> { public required T Left; public required T Right; public Pair<T>? Next = null; }
+record struct Money(long Cents)
+{
+    public static readonly Money None = new Money(0);
+    const int Digits = 2;
+    public static Money operator +(Money a, Money b) => new Money(a.Cents + b.Cents);
+    public static Money operator -(Money a, Money b) => new Money(a.Cents - b.Cents);
+    public static Money operator -(Money a) => new Money(-a.Cents);
+    public static Money operator *(Money a, long by) => new Money(a.Cents * by);
+    public static Money operator *(long by, Money a) => a * by;
+    public static double operator /(Money a, Money b) => (double)a.Cents / b.Cents;
+    public static bool operator %(Money a, int by) => a.Cents % by == 0;
+    public string Show() => $"{Cents / 100}.{Cents % 100:D2}, {Digits}";
+}
+enum Kind { Bat, Slime }
+
+static class More
+{
+    public static string Name(this Kind kind) => kind switch { Kind.Bat => "bat", Kind.Slime => "slime" };
+    public static int Total(this List<int> all) => all.Sum(one => one);
+    public static T Last<T>(this List<T> all) => all[all.Count - 1];
+    public static int Of(this IFirst first, int by) => first.Get() * by;
+    public static bool Is(this int? number, int other) => number == other;
+    public static bool IsThere(this Both? both) => both != null;
+    public static Cell Moved(this Cell cell, int by) => cell with { X = cell.X + by, Y = by };
+}
+
+static class Use
+{
+    const int Lives = 3;
+    const string Title = "cave";
+    const byte Small = Lives * 80;
+    static readonly int? Never = null;
+    static readonly List<Kind> kinds = [Kind.Bat];
+    static int score = Lives;
+
+    static int Many(int a, int b = Lives, long c = 4, string d = Title, Kind e = Kind.Slime, int? f = null, float g = 'a', byte h = 7) => a + b;
+
+    static void Calls(List<int> all, Both both, Money money)
+    {
+        _ = Many(1);
+        _ = Many(1, 2, 3);
+        _ = Many(1, c: 3, b: 2);
+        _ = Many(b: 1, a: 2, f: 4, h: 8);
+        _ = Many(1, e: Kind.Bat, d: "other");
+        _ = all.Total() + all.Last() + More.Total(all) + all.Select(one => $"{one}").Last().Utf8().Count;
+        Both? none = null;
+        _ = both.IsThere() || none.IsThere();
+        _ = both.Of(3) + (all.FirstOrNull(one => one > 3).Is(4) ? 1 : 0) + new Cell(1).Moved(3).X;
+        _ = ((money + money * 3 - 2 * money) / -money, money % 3);
+        money += money;
+        money *= 3;
+        score += Small;
+        kinds.Add(Kind.Slime);
+        _ = Never ?? score;
+    }
+
+    static void Boxes(Numbers<string> box)
+    {
+        IBox<int> ints = box;
+        ints.Fill(3);
+        IBox2<string> same = box;
+        _ = same.Same("a");
+        _ = ints.Open();
+        _ = new Pair<Pair<int>> { Left = new Pair<int> { Left = 1, Right = 2 }, Right = new Pair<int> { Right = 1, Left = 2 } };
+        Tree tree = new Leaf([], null, 3);
+        tree = new Pair<Tree> { Left = tree, Right = 4 };
+        _ = new Nothing() == new Nothing();
+    }
+}
