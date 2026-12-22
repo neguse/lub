@@ -5,61 +5,55 @@
 // Every frame, checks the versions of the input files (the Io.LoadText version; reloaded when the modification time changes) and the unsaved texts, and recompiles everything that changed in one batch.
 // If the game has not read the previous diff yet, waits until it does.
 // When tcs faults in the session, the next change opens the session again with every file.
-using System;
-using System.Collections.Generic;
 using Lub;
 using LiderEditor;
 
 namespace LiderCore;
 
-public class GameBuild
+class GameBuild
 {
     // Interval for searching for inputs again (seconds)
     public const float ScanSeconds = 2;
 
     // The game (.csproj or directory)
-    public readonly string Project;
+    public required string Project;
     // Version name (saved or draft)
-    public readonly string Name;
+    public required string Name;
     // Texts used in place of files on disk (full path, as App.Inputs names it → text)
-    public Dictionary<string, string> Unsaved = new Dictionary<string, string>();
+    public Dictionary<string, string> Unsaved = [];
     public string Entry = "";
     // Path of the compiled module (opened by GameApp). "" until the inputs are collected
     public string ModulePath = "";
     string batchPath = "";
-    readonly TcsSession session;
-    bool opened;
+    public required TcsSession Session;
+    bool opened = false;
     // tcs faulted in the session: the next change opens it again
-    bool faulted;
+    bool faulted = false;
     // Versions of the files passed to the compile ("d" plus the version for disk, "u" plus the text for unsaved text)
-    readonly Dictionary<string, string> sent = new Dictionary<string, string>();
-    List<string> sources = new List<string>();
-    List<string> refs = new List<string>();
-    List<string> traces = new List<string>();
+    Dictionary<string, string> sent = [];
+    List<string> sources = [];
+    List<string> refs = [];
+    List<string> traces = [];
     float sinceScan = ScanSeconds;
     // The last build diagnostic and the applied-diff notice not handed over yet
     public string PendingErrors = "";
     public string PendingNotes = "";
     // Number of successful compiles
-    public int Revision;
+    public int Revision = 0;
     // Number of results received, and the kind of the last result
-    public int Results;
+    public int Results = 0;
     public string LastKind = "";
 
-    public GameBuild(string project, string name = "saved")
-    {
-        Project = project;
-        Name = name;
-        session = new TcsSession(name);
-    }
+    public static GameBuild Make(string project, string name = "saved") =>
+        new GameBuild { Project = project, Name = name, Session = new TcsSession { Name = name } };
 
     // If the game is a .tcsb (already compiled), does not compile
-    public bool Needed => Project != "" && !Project.EndsWith(".tcsb");
+    public bool Needed() => Project != "" && !Project.EndsWith(".tcsb");
 
     // Called every frame
     public void Tick(float dt)
     {
-        if (!Needed)
+        if (!Needed())
             return;
         sinceScan += dt;
         if (sinceScan >= ScanSeconds)
@@ -78,19 +72,19 @@ public class GameBuild
         // The game has not read the previous diff yet
         if (Disk.Stat(batchPath) != null)
             return;
-        var paths = new List<string>();
-        var texts = new List<string>();
+        List<string> paths = [];
+        List<string> texts = [];
         foreach (var path in sources)
         {
-            var text = Version(path, out var key);
-            if (text == null || (sent.TryGetValue(path, out var seen) && seen == key))
+            var (text, key) = Version(path);
+            if (text == null || (sent.GetOrNull(path) is { } seen && seen == key))
                 continue;
             sent[path] = key;
             paths.Add(path);
             texts.Add(text);
         }
-        var removed = new List<string>();
-        foreach (var path in sent.Keys)
+        List<string> removed = [];
+        foreach (var path in sent.Pairs().Select(pair => pair.Key))
             if (!sources.Contains(path))
                 removed.Add(path);
         foreach (var path in removed)
@@ -102,31 +96,30 @@ public class GameBuild
             Open();
             return;
         }
-        session.Update(removed, paths, texts);
+        Session.Update(removed, paths, texts);
         Take();
     }
 
     void Open()
     {
-        var paths = new List<string>();
-        var texts = new List<string>();
+        List<string> paths = [];
+        List<string> texts = [];
         foreach (var path in sources)
         {
-            var text = Version(path, out var key);
+            var (text, key) = Version(path);
             if (text == null)
                 continue;
             paths.Add(path);
             texts.Add(text);
             sent[path] = key;
         }
-        var refTexts = new List<string>();
+        List<string> refTexts = [];
         foreach (var path in refs)
         {
-            var text = Read(path);
-            if (text != null)
+            if (Read(path) is { } text)
                 refTexts.Add(text);
         }
-        session.Open(Entry, ModulePath, batchPath, new List<string>(), traces, refTexts, paths, texts);
+        Session.Open(Entry, ModulePath, batchPath, [], traces, refTexts, paths, texts);
         opened = true;
         faulted = false;
         Take();
@@ -134,21 +127,21 @@ public class GameBuild
 
     void Take()
     {
-        foreach (var r in session.Take())
+        foreach (var r in Session.Take())
         {
-            Console.WriteLine("lider: build " + Name + " " + r.Kind + " (revision " + r.Revision + ")");
+            Console.WriteLine($"lider: build {Name} {r.Kind} (revision {r.Revision})");
             Results++;
             LastKind = r.Kind;
             faulted = r.Kind == "faulted";
             if (r.Kind == "error" || faulted)
             {
-                PendingErrors = string.Join("\n", r.Errors);
+                PendingErrors = r.Errors.Join("\n");
                 Console.WriteLine(PendingErrors);
                 continue;
             }
             Revision = r.Revision;
             if (r.Notes.Count > 0)
-                PendingNotes = string.Join("\n", r.Notes);
+                PendingNotes = r.Notes.Join("\n");
         }
     }
 
@@ -157,17 +150,16 @@ public class GameBuild
     {
         if (Project.EndsWith(".csproj"))
         {
-            var inputs = App.Inputs(Project);
-            if (inputs == null)
+            if (App.Inputs(Project) is not { } inputs)
                 return false;
             Set(inputs.Entry, Lines(inputs.Sources), Lines(inputs.Refs), Lines(inputs.Dirs), DirOf(Project));
             return true;
         }
         // Directory (web): the .cs files under it and cs-lib
-        var found = new List<string>();
-        var refFiles = new List<string>();
+        List<string> found = [];
+        List<string> refFiles = [];
         Walk(Project, found, refFiles, 0);
-        var libFound = new List<string>();
+        List<string> libFound = [];
         Walk("cs-lib", libFound, refFiles, 0);
         foreach (var path in libFound)
             if (path.EndsWith("/lub_stub.cs"))
@@ -177,7 +169,7 @@ public class GameBuild
         var entry = Options.Entry != "" ? Options.Entry : EntryIn(found);
         if (entry == "")
             return false;
-        Set(entry, found, refFiles, new List<string> { Project }, Project);
+        Set(entry, found, refFiles, [Project], Project);
         return true;
     }
 
@@ -193,9 +185,9 @@ public class GameBuild
         sources = found;
         refs = refFiles;
         traces = dirs;
-        var stem = dir + "/.lub/" + entry + (Name == "saved" ? "" : "." + Name);
-        ModulePath = stem + ".tcsb";
-        batchPath = stem + ".batch";
+        var stem = $"{dir}/.lub/{entry}{(Name == "saved" ? "" : $".{Name}")}";
+        ModulePath = $"{stem}.tcsb";
+        batchPath = $"{stem}.batch";
     }
 
     // Name of the static class with OnFrame (the first in path order; "" if none)
@@ -203,8 +195,7 @@ public class GameBuild
     {
         foreach (var path in paths)
         {
-            var text = Read(path);
-            if (text == null)
+            if (Read(path) is not { } text)
                 continue;
             var at = Utf8.IndexOf(text, "static void OnFrame(");
             if (at < 0)
@@ -213,13 +204,13 @@ public class GameBuild
             if (cls < 0)
                 continue;
             var name = "";
-            var rest = Utf8.Sub(text, cls + Utf8.Bytes("static class "));
+            var rest = Utf8.From(text, cls + Utf8.Bytes("static class "));
             for (var i = 0; i < Utf8.Bytes(rest); i++)
             {
                 var c = Utf8.At(rest, i);
                 if (!(c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')))
                     break;
-                name += Utf8.Encode(c);
+                name = $"{name}{Utf8.Encode(c)}";
             }
             if (name != "")
                 return name;
@@ -236,7 +227,7 @@ public class GameBuild
         {
             if (e.Name.StartsWith("."))
                 continue;
-            var path = dir + "/" + e.Name;
+            var path = $"{dir}/{e.Name}";
             if (e.IsDir)
             {
                 if (e.Name != "bin" && e.Name != "obj")
@@ -251,8 +242,8 @@ public class GameBuild
 
     static List<string> Lines(string text)
     {
-        var lines = new List<string>();
-        foreach (var line in text.Split('\n'))
+        List<string> lines = [];
+        foreach (var line in text.SplitBy("\n"))
             if (line != "")
                 lines.Add(line);
         return lines;
@@ -265,21 +256,21 @@ public class GameBuild
     }
 
     // The text of path and a stamp for checking whether it changed. null if unreadable
-    string? Version(string path, out string key)
+    (string? Version, string Key) Version(string path)
     {
-        if (Unsaved.TryGetValue(path, out var text))
+        if (Unsaved.GetOrNull(path) is { } text)
         {
-            key = "u" + text;
-            return text;
+            return (text, $"u{text}");
         }
-        Io.LoadText(path, out var disk, out var version, out var status, out _);
-        key = "d" + version;
-        return status == Io.Status.Ready ? disk : null;
+        var diskFile = Io.LoadText(path);
+        var disk = diskFile.Text;
+        return (diskFile.Status == IoStatus.Ready ? disk : null, $"d{diskFile.Version}");
     }
 
     static string? Read(string path)
     {
-        Io.LoadText(path, out var text, out _, out var status, out _);
-        return status == Io.Status.Ready ? text : null;
+        var file = Io.LoadText(path);
+        var text = file.Text;
+        return file.Status == IoStatus.Ready ? text : null;
     }
 }

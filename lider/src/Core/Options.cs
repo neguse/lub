@@ -21,35 +21,33 @@
 //   --test-file FILE   the file a test of lider (lider/tests) opens and edits; lider itself does nothing with it
 // An argument lider does not know, an option without its value, a value lider cannot read, or a second GAME is an error (Error), and lider ends (Lider.OnInit).
 // The fields are read when the class is first used, so a test that runs only part of lider reads them too.
-using System;
-using System.Collections.Generic;
 using Lub;
 
 namespace LiderCore;
 
-public static class Options
+static class Options
 {
     public static string Game = "";
     public static string Entry = "";
     public static string Root = "";
     public static string Open = "";
-    public static bool Active;
-    public static int Width;
-    public static int Height;
+    public static bool Active = false;
+    public static int Width = 0;
+    public static int Height = 0;
     public static int Rewind = 600;
-    public static bool AreaSet;
-    public static float AreaX;
-    public static float AreaY;
-    public static float AreaW;
-    public static float AreaH;
-    public static bool InlineDiff;
+    public static bool AreaSet = false;
+    public static float AreaX = 0;
+    public static float AreaY = 0;
+    public static float AreaW = 0;
+    public static float AreaH = 0;
+    public static bool InlineDiff = false;
     public static string Drafts = "";
-    public static bool FollowDisk;
+    public static bool FollowDisk = false;
     public static float PixelRatio = 1;
     public static bool Hints = true;
     public static bool Profile = true;
-    public static bool ImeLog;
-    public static bool CaretLog;
+    public static bool ImeLog = false;
+    public static bool CaretLog = false;
     public static string TestFile = "";
     // Why the arguments are not all right, "" when they are (Lider.OnInit ends lider with it).
     // Last, so that the initializers above have run when it fills them in
@@ -64,7 +62,7 @@ public static class Options
             if (!arg.StartsWith("--"))
             {
                 if (Game != "")
-                    return "a second game " + arg;
+                    return $"a second game {arg}";
                 Game = arg;
             }
             else if (arg == "--active")
@@ -82,7 +80,7 @@ public static class Options
             else if (i + 1 >= args.Count)
                 return arg == "--entry" || arg == "--root" || arg == "--open" || arg == "--drafts" || arg == "--test-file" || arg == "--size"
                     || arg == "--rewind" || arg == "--area" || arg == "--diff" || arg == "--pixel-ratio"
-                    ? arg + " needs a value" : "unknown argument " + arg;
+                    ? $"{arg} needs a value" : $"unknown argument {arg}";
             else
             {
                 i++;
@@ -109,24 +107,24 @@ public static class Options
             TestFile = value;
         else if (option == "--size")
         {
-            var size = value.Split('x');
-            if (size.Length != 2 || !int.TryParse(size[0], out var w) || !int.TryParse(size[1], out var h) || w <= 0 || h <= 0)
-                return "--size " + value + ": give WIDTHxHEIGHT";
+            var size = value.SplitBy("x");
+            if (size.Count != 2 || size[0].ToIntOrNull() is not { } w || size[1].ToIntOrNull() is not { } h || w <= 0 || h <= 0)
+                return $"--size {value}: give WIDTHxHEIGHT";
             Width = w;
             Height = h;
         }
         else if (option == "--rewind")
         {
-            if (!int.TryParse(value, out var frames) || frames < 0)
-                return "--rewind " + value + ": give a number of frames";
+            if (value.ToIntOrNull() is not { } frames || frames < 0)
+                return $"--rewind {value}: give a number of frames";
             Rewind = frames;
         }
         else if (option == "--area")
         {
-            var area = value.Split(',');
-            if (area.Length != 4 || !float.TryParse(area[0], out var x) || !float.TryParse(area[1], out var y)
-                || !float.TryParse(area[2], out var w) || !float.TryParse(area[3], out var h))
-                return "--area " + value + ": give X,Y,W,H";
+            var area = value.SplitBy(",");
+            if (area.Count != 4 || area[0].ToFloatOrNull() is not { } x || area[1].ToFloatOrNull() is not { } y
+                || area[2].ToFloatOrNull() is not { } w || area[3].ToFloatOrNull() is not { } h)
+                return $"--area {value}: give X,Y,W,H";
             AreaSet = true;
             AreaX = x;
             AreaY = y;
@@ -136,17 +134,17 @@ public static class Options
         else if (option == "--diff")
         {
             if (value != "inline")
-                return "--diff " + value + ": lider knows inline";
+                return $"--diff {value}: lider knows inline";
             InlineDiff = true;
         }
         else if (option == "--pixel-ratio")
         {
-            if (!float.TryParse(value, out var ratio) || ratio <= 0)
-                return "--pixel-ratio " + value + ": give a number";
+            if (value.ToFloatOrNull() is not { } ratio || ratio <= 0)
+                return $"--pixel-ratio {value}: give a number";
             PixelRatio = ratio;
         }
         else
-            return "unknown argument " + option;
+            return $"unknown argument {option}";
         return "";
     }
 }

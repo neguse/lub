@@ -1,5 +1,5 @@
 // The file TestInSpace opens.
-public static class Target
+static class Target
 {
     // 0
     // 1

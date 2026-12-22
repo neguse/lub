@@ -2,51 +2,40 @@
 //   - Images and sounds are listed in search, and selecting one shows it on a board without opening a panel. Images show their size and sounds their length, and sounds are played once
 //   - It stays shown after confirming, and Escape closes it (the panel is not closed). Canceling the search closes it
 //   - Alt+Delete asks for confirmation, deletes the file, and closes the board
-using System;
-using System.Collections.Generic;
 using Lub;
 using LiderCore;
 using LiderEditor;
 
-public static class TestAsset
+class TestAsset : IGame
 {
-    static int stage;
-    static float next;
-    static bool failed;
+    Lider lider = new Lider { };
+    int stage = 0;
+    float next = 0;
+    bool failed = false;
 
-    public static void OnInit()
+    public void Init()
     {
         TestInit();
-        Lider.OnInit();
+        lider.Init();
     }
 
-    public static void OnEvent(EventData e)
-    {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
         TestFrame(dt);
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
     }
 
     static void TestInit()
     {
-        App.Config(new ConfigOpts { Width = 640, Height = 360 });
+        App.Config(new ConfigOptions { Width = 640, Height = 360 });
     }
 
-    static void TestFrame(float dt)
+    void TestFrame(float dt)
     {
         if (failed || Sys.Seconds() < next)
             return;
         next = Sys.Seconds() + 0.3f;
-        var w = Lider.Work!;
+        var w = Lider.Work ?? throw new Exception("no work");
         var s = Lider.Search;
         var board = Lider.AssetBoard;
         if (stage == 0)
@@ -55,30 +44,30 @@ public static class TestAsset
             w.Rescan();
             s.Open(w);
             s.Type(w, "pic");
-            var count = w.Windows.Count;
+            var count = w.Windows().Count;
             Check(s.Results.Count > 0 && s.Results[0].Asset && s.Results[0].Text == "pic.png", "the image is not listed");
             s.Move(w, 0);
-            Check(w.ShownAsset == w.PathOf("pic.png") && w.Windows.Count == count, "choosing the image: " + w.ShownAsset);
+            Check(w.ShownAsset == w.PathOf("pic.png") && w.Windows().Count == count, $"choosing the image: {w.ShownAsset}");
         }
         else if (stage == 1)
         {
-            Check(board.Info == "8 x 4", "the image info: " + board.Info);
+            Check(board.Info == "8 x 4", $"the image info: {board.Info}");
             s.Cancel(w);
             Check(w.ShownAsset == "", "Cancel kept the image");
             s.Open(w);
             s.Type(w, "beep");
             s.Commit(w);
-            Check(w.ShownAsset == w.PathOf("beep.wav") && !s.Shown, "Commit did not keep the sound: " + w.ShownAsset);
+            Check(w.ShownAsset == w.PathOf("beep.wav") && !s.Shown, $"Commit did not keep the sound: {w.ShownAsset}");
         }
         else if (stage == 2)
         {
-            Check(board.Info == "0.10 秒", "the sound info: " + board.Info);
+            Check(board.Info == "0.10 秒", $"the sound info: {board.Info}");
             Check(board.Played, "the sound did not play");
-            var windows = w.Windows.Count;
+            var windows = w.Windows().Count;
             Press(w, Keys.Escape);
-            Check(w.ShownAsset == "" && w.Windows.Count == windows, "Escape: " + w.ShownAsset + " windows " + w.Windows.Count);
+            Check(w.ShownAsset == "" && w.Windows().Count == windows, $"Escape: {w.ShownAsset} windows {w.Windows().Count}");
             w.ShownAsset = w.PathOf("beep.wav");
-            Lider.Run("file:delete");
+            _ = Lider.Run("file:delete");
             Check(EditorHost.Modal(), "file:delete did not ask");
             Press(w, 28); // y
             w.Rescan();
@@ -94,16 +83,16 @@ public static class TestAsset
 
     static void Press(Workspace w, int key)
     {
-        w.Key(key, true);
-        w.Key(key, false);
+        _ = w.Key(key, true);
+        _ = w.Key(key, false);
     }
 
-    static void Check(bool ok, string message)
+    void Check(bool ok, string message)
     {
         if (ok || failed)
             return;
         failed = true;
-        Console.WriteLine("FAIL " + message);
+        Console.WriteLine($"FAIL {message}");
         App.Quit(1);
     }
 }

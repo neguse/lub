@@ -6,38 +6,42 @@
 //   - AddFrame: add Hp 20
 //   - CalmFrame: set Calm to 1
 //   - ManyFrame: add 4 instances with Hp 30 to 33
-using System.Collections.Generic;
+using Lub;
 
-public class Mote
+class Mote
 {
-    public int Hp;
+    public required int Hp;
     public string Name = "x";
 }
 
-public class Solo
+class Solo
 {
     public int Power = 7;
 }
 
-public static class Depot
+static class Depot
 {
     public const int Limit = 5;
-    public static int Calm;
-    public static int Ticks;
-    public static Solo One = new Solo();
-    public static List<Mote> Motes = new List<Mote>();
+    public static int Calm = 0;
+    public static int Ticks = 0;
+    public static Solo One = new Solo { };
+    public static List<Mote> Motes = [];
 }
 
-public static class Game
+class Game : IGame
 {
     const int ShiftFrame = 40;
     const int DropFrame = 80;
     const int AddFrame = 120;
     const int CalmFrame = 200;
     const int ManyFrame = 240;
-    static int frames;
+    int frames = 0;
 
-    public static void OnFrame(float dt)
+    public void Init()
+    {
+    }
+
+    public void Frame(float dt)
     {
         frames++;
         Depot.Ticks = frames;

@@ -1,5 +1,5 @@
 // Stand-in control while nobody jumps by hand. Jumps when about to fall below the middle of the next pipe's gap.
-public class Pilot
+class Pilot
 {
     // Seconds after the last manual jump before it starts jumping instead
     const float Idle = 3.0f;
@@ -15,7 +15,7 @@ public class Pilot
         return SinceManual >= Idle;
     }
 
-    public bool Flap(bool manual, float dt, Bird bird, Pipe? next)
+    public bool Flap(bool manual, float dt, Bird bird, Pipe? nextOrNull)
     {
         if (manual)
         {
@@ -25,7 +25,7 @@ public class Pilot
         SinceManual += dt;
         if (!InCharge())
             return false;
-        var target = next == null ? 0 : next.GapY;
+        var target = nextOrNull is { } next ? next.GapY : 0;
         return bird.Vy <= 0 && bird.Y < target - Below;
     }
 }

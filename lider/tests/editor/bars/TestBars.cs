@@ -6,29 +6,28 @@
 //   - NagView appears at the top of the window, an answer is chosen with left/right and given with Return, and y and n also answer. After answering, typing goes into the text
 //   - Ctrl+N opens a doc without a name (TakeOpened), and Ctrl+S asks for a name and saves
 //   - Ctrl+O opens a file by typing its path, and Ctrl+P opens one by typing part of its name
-using System;
-using System.Collections.Generic;
 using Lub;
 using LiderEditor;
 
-public static class TestBars
+class TestBars : IGame
 {
     const string Text = "class A\n{\n    int F()\n    {\n        return 1;\n    }\n    int G()\n    {\n        return 2;\n    }\n}\n";
-    static bool ran;
+    bool ran = false;
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 320, Height = 180 });
+        App.Config(new ConfigOptions { Width = 320, Height = 180 });
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
+        if (App.TakeError() is { } error) _ = Ed.OnError(error);
         if (ran)
             return;
         ran = true;
         Ed.Boot();
         var path = Ed.Write("Bars.cs", Text);
-        Ed.Write("other.cs", "// other\npublic static class Other\n{\n}\n");
+        _ = Ed.Write("other.cs", "// other\npublic static class Other\n{\n}\n");
         var id = Ed.Open(path);
 
         Ed.Ctrl(9);
@@ -39,11 +38,11 @@ public static class TestBars
         Ed.Check(EditorHost.Selection(id) == "return" && EditorHost.CursorLine(id) == 5, "typing did not preview the match");
         Ed.Press(Ed.Return);
         Ed.Check(!EditorHost.Modal(), "Return did not close the find bar");
-        Ed.Check(EditorHost.CursorLine(id) == 5 && EditorHost.Selection(id) == "return", "found '" + EditorHost.Selection(id) + "' on line " + EditorHost.CursorLine(id));
+        Ed.Check(EditorHost.CursorLine(id) == 5 && EditorHost.Selection(id) == "return", $"found '{EditorHost.Selection(id)}' on line {EditorHost.CursorLine(id)}");
         Ed.Press(Ed.F3);
-        Ed.Check(EditorHost.CursorLine(id) == 9 && EditorHost.Selection(id) == "return", "F3 found '" + EditorHost.Selection(id) + "' on line " + EditorHost.CursorLine(id));
+        Ed.Check(EditorHost.CursorLine(id) == 9 && EditorHost.Selection(id) == "return", $"F3 found '{EditorHost.Selection(id)}' on line {EditorHost.CursorLine(id)}");
         Ed.Shift(Ed.F3);
-        Ed.Check(EditorHost.CursorLine(id) == 5, "Shift+F3 moved to line " + EditorHost.CursorLine(id));
+        Ed.Check(EditorHost.CursorLine(id) == 5, $"Shift+F3 moved to line {EditorHost.CursorLine(id)}");
 
         // Escape closes the bar and restores the selection
         EditorHost.SetCursor(id, 1, 1);
@@ -68,38 +67,38 @@ public static class TestBars
         // The typed int is selected, so typing replaces it
         Ed.Type("long");
         Ed.Press(Ed.Return);
-        Ed.Check(EditorHost.Line(id, 3) == "    long F()" && EditorHost.Line(id, 7) == "    long G()", "replaced: " + EditorHost.Line(id, 3) + " / " + EditorHost.Line(id, 7));
+        Ed.Check(EditorHost.Line(id, 3) == "    long F()" && EditorHost.Line(id, 7) == "    long G()", $"replaced: {EditorHost.Line(id, 3)} / {EditorHost.Line(id, 7)}");
 
         // The confirmation bar
-        EditorHost.Ask(id, "Check", "Answer this?", new List<string> { "Yes", "No" });
+        EditorHost.Ask(id, "Check", "Answer this?", ["Yes", "No"]);
         EditorHost.Step();
         Ed.Check(EditorHost.Modal(), "the NagView did not take the keys");
         var message = Ed.Command(id, "Answer this?", 0);
         Ed.Check(message >= 0 && EditorHost.CmdLine(message) == -1 && EditorHost.CmdY(message) < 360 / 2, "the NagView is not drawn at the top");
         Ed.Press(Ed.Right);
         Ed.Press(Ed.Return);
-        Ed.Check(EditorHost.LastAnswer() == "No", "answered '" + EditorHost.LastAnswer() + "', want 'No'");
+        Ed.Check(EditorHost.LastAnswer() == "No", $"answered '{EditorHost.LastAnswer()}', want 'No'");
         Ed.Check(!EditorHost.Modal(), "the NagView kept the keys after the answer");
-        EditorHost.Ask(id, "Check", "Again?", new List<string> { "Yes", "No" });
+        EditorHost.Ask(id, "Check", "Again?", ["Yes", "No"]);
         Ed.Type("y");
-        Ed.Check(EditorHost.LastAnswer() == "Yes" && !EditorHost.Modal(), "y answered '" + EditorHost.LastAnswer() + "'");
+        Ed.Check(EditorHost.LastAnswer() == "Yes" && !EditorHost.Modal(), $"y answered '{EditorHost.LastAnswer()}'");
         EditorHost.SetCursor(id, 1, 1);
         Ed.Type("x");
-        Ed.Check(EditorHost.Line(id, 1) == "xclass A", "typed after the NagView: " + EditorHost.Line(id, 1));
+        Ed.Check(EditorHost.Line(id, 1) == "xclass A", $"typed after the NagView: {EditorHost.Line(id, 1)}");
 
         // Ctrl+N, and saving under a name
         Ed.Ctrl(17);
         var untitled = EditorHost.TakeOpened();
         Ed.Check(untitled > 0 && untitled != id && EditorHost.Path(untitled) == "", "Ctrl+N did not open a new doc");
         Ed.Type("z");
-        Ed.Check(EditorHost.Line(untitled, 1) == "z" && EditorHost.Line(id, 1) == "xclass A", "typed into the new doc: " + EditorHost.Line(untitled, 1));
+        Ed.Check(EditorHost.Line(untitled, 1) == "z" && EditorHost.Line(id, 1) == "xclass A", $"typed into the new doc: {EditorHost.Line(untitled, 1)}");
         Ed.Check(EditorHost.Dirty(untitled), "the new doc is not dirty");
         Ed.Ctrl(22);
         Ed.Check(EditorHost.Modal(), "Ctrl+S on the new doc did not ask for a name");
         Ed.Type("made.cs");
         Ed.Press(Ed.Return);
-        Ed.Check(EditorHost.Path(untitled) == "made.cs" && !EditorHost.Dirty(untitled), "saved the new doc as '" + EditorHost.Path(untitled) + "'");
-        Ed.Check(Ed.Read("made.cs") == "z\n", "made.cs has '" + Ed.Read("made.cs") + "'");
+        Ed.Check(EditorHost.Path(untitled) == "made.cs" && !EditorHost.Dirty(untitled), $"saved the new doc as '{EditorHost.Path(untitled)}'");
+        Ed.Check(Ed.Read("made.cs") == "z\n", $"made.cs has '{Ed.Read("made.cs")}'");
 
         // Ctrl+O and Ctrl+P
         EditorHost.Focus(id);
@@ -108,19 +107,14 @@ public static class TestBars
         Ed.Type("other.cs");
         Ed.Press(Ed.Return);
         var other = EditorHost.TakeOpened();
-        Ed.Check(other > 0 && EditorHost.Line(other, 1) == "// other", "Ctrl+O opened '" + EditorHost.Path(other) + "'");
+        Ed.Check(other > 0 && EditorHost.Line(other, 1) == "// other", $"Ctrl+O opened '{EditorHost.Path(other)}'");
         EditorHost.Focus(id);
         Ed.Ctrl(19);
         Ed.Type("othe");
         Ed.Press(Ed.Return);
         var found = EditorHost.TakeOpened();
-        Ed.Check(found > 0 && EditorHost.Path(found) == EditorHost.Path(other), "Ctrl+P othe opened '" + EditorHost.Path(found) + "'");
-        Ed.Check(EditorHost.LastError() == "", "error: " + EditorHost.LastError());
+        Ed.Check(found > 0 && EditorHost.Path(found) == EditorHost.Path(other), $"Ctrl+P othe opened '{EditorHost.Path(found)}'");
+        Ed.Check(EditorHost.LastError() == "", $"error: {EditorHost.LastError()}");
         Ed.Pass();
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Ed.OnError(message);
     }
 }

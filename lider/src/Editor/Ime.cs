@@ -8,29 +8,27 @@
 // Pressing Ctrl commits (the composing text is already in the text, so Ctrl+S and the like work as is).
 // Learning data is read on open and written on every commit, in jamo-user.dat of lider's data directory (the mount liderdata).
 // jamo is the native extension in src/Jamo.ref.cs, which lub links for lub edit (native and web).
-using System;
-using System.Collections.Generic;
 using LiderCore;
 
 namespace LiderEditor;
 
-public static class Ime
+static class Ime
 {
     const int NBest = 9;
     const int Page = 9;
 
-    public static bool Enabled;
-    public static bool Composing;
-    static string? dict;
-    static bool opened;
-    static bool ctrl;
-    static bool shift;
+    public static bool Enabled = false;
+    public static bool Composing = false;
+    static string? dict = null;
+    static bool opened = false;
+    static bool ctrl = false;
+    static bool shift = false;
 
     // Position of the composing text (where the candidate box goes)
-    public static float LocX;
-    public static float LocY;
-    public static float LocW;
-    public static float LocH;
+    public static float LocX = 0;
+    public static float LocY = 0;
+    public static float LocW = 0;
+    public static float LocH = 0;
 
     public const string UserPath = "liderdata/jamo-user.dat";
 
@@ -43,7 +41,7 @@ public static class Ime
             return false;
         }
         dict = path;
-        Jamo.Preload(path);
+        _ = Jamo.Preload(path);
         LogMode();
         return true;
     }
@@ -52,11 +50,11 @@ public static class Ime
     {
         if (opened)
             return true;
-        if (dict == null)
+        if (dict is not { } d)
             return false;
-        opened = Jamo.Open(dict);
+        opened = Jamo.Open(d);
         if (opened)
-            Jamo.LoadUserData(UserPath);
+            _ = Jamo.LoadUserData(UserPath);
         return opened;
     }
 
@@ -93,18 +91,18 @@ public static class Ime
                 }
             }
         }
-        EditorCore.ActiveDocView()?.OnImeTextEditing(text, startByte, lengthBytes);
+        if (EditorCore.ActiveDocView() is { } activeDocView) activeDocView.OnImeTextEditing(text, startByte, lengthBytes);
         EditorCore.Redraw = true;
     }
 
     // Byte position before character n (the end if beyond the character count)
     static int CharOffset(string text, int n)
     {
-        var u = new TinySystem.Text.Utf8Bytes(text);
+        var u = text;
         var at = 0;
-        for (var i = 0; i < n && at < u.Length; i++)
-            at += Math.Max(1, Str.RuneBytes(u[at]));
-        return Math.Min(at, u.Length);
+        for (var i = 0; i < n && at < u.ByteCount(); i++)
+            at += Math.Max(1, Str.RuneBytes(u.ByteAt(at)));
+        return Math.Min(at, u.ByteCount());
     }
 
     static void SetPreedit(string text, int from, int len)
@@ -115,7 +113,7 @@ public static class Ime
     static void Sync()
     {
         // tcs's Lua output breaks when the return value of a host function returning bool is discarded (so the return value is used)
-        var text = Jamo.Preedit(out var preedit) ? preedit ?? "" : "";
+        var text = Jamo.Preedit() is { } preedit ? preedit ?? "" : "";
         if (text == "")
         {
             if (Composing)
@@ -124,7 +122,7 @@ public static class Ime
             return;
         }
         Composing = true;
-        Jamo.FocusedRange(out var from, out var len);
+        var (from, len) = Jamo.FocusedRange();
         SetPreedit(text, from, len);
     }
 
@@ -142,9 +140,9 @@ public static class Ime
     {
         if (!Composing)
             return;
-        var text = Jamo.Commit(out var committed) ? committed ?? "" : "";
+        var text = Jamo.Commit() is { } committed ? committed ?? "" : "";
         Insert(text);
-        Jamo.SaveUserData(UserPath);
+        _ = Jamo.SaveUserData(UserPath);
     }
 
     public static void Cancel()
@@ -176,7 +174,7 @@ public static class Ime
     static void LogMode()
     {
         if (Options.ImeLog)
-            Console.WriteLine("lider_ime_mode " + (Enabled ? "on" : "off"));
+            Console.WriteLine($"lider_ime_mode {(Enabled ? "on" : "off")}");
     }
 
     static void LogCandidates()
@@ -184,10 +182,10 @@ public static class Ime
         if (!Options.ImeLog)
             return;
         var f = Jamo.Focus();
-        var list = new List<string>();
+        List<string> list = [];
         for (var j = 0; j < Jamo.CandidateCount(f); j++)
-            list.Add(Jamo.Candidate(f, j, out var c) ? c ?? "" : "");
-        Console.WriteLine("lider_ime " + Jamo.ClauseCount() + " " + f + " " + string.Join("\t", list));
+            list.Add(Jamo.Candidate(f, j) is { } c ? c ?? "" : "");
+        Console.WriteLine($"lider_ime {Jamo.ClauseCount()} {f} {list.Join("\t")}");
     }
 
     static void MoveCandidate(int delta)
@@ -197,7 +195,7 @@ public static class Ime
         if (n > 0)
         {
             var sel = Math.Max(0, Jamo.Selected(f));
-            Jamo.Select(f, ((sel + delta) % n + n) % n);
+            _ = Jamo.Select(f, ((sel + delta) % n + n) % n);
             Sync();
         }
     }
@@ -218,22 +216,22 @@ public static class Ime
             Cancel();
         else if (k == "backspace")
         {
-            Jamo.Backspace();
+            _ = Jamo.Backspace();
             Sync();
         }
         else if (k == "delete")
         {
-            Jamo.DeleteForward();
+            _ = Jamo.DeleteForward();
             Sync();
         }
         else if (k == "left")
         {
-            Jamo.MoveCursor(-1);
+            _ = Jamo.MoveCursor(-1);
             Sync();
         }
         else if (k == "right")
         {
-            Jamo.MoveCursor(1);
+            _ = Jamo.MoveCursor(1);
             Sync();
         }
         else if (k != "up" && k != "down")
@@ -252,16 +250,16 @@ public static class Ime
             Commit();
         else if (k == "escape" || k == "backspace")
         {
-            Jamo.Revert();
+            _ = Jamo.Revert();
             Sync();
         }
         else if (k == "left" || k == "right")
         {
             var dir = k == "left" ? -1 : 1;
             if (shift)
-                Jamo.Resize(dir, NBest);
+                _ = Jamo.Resize(dir, NBest);
             else
-                Jamo.SetFocus(Math.Max(0, Math.Min(f + dir, Jamo.ClauseCount() - 1)));
+                _ = Jamo.SetFocus(Math.Max(0, Math.Min(f + dir, Jamo.ClauseCount() - 1)));
             Sync();
             LogCandidates();
         }
@@ -270,7 +268,7 @@ public static class Ime
             var j = Math.Max(0, Jamo.Selected(f)) / Page * Page + int.Parse(k) - 1;
             if (j < Jamo.CandidateCount(f))
             {
-                Jamo.Select(f, j);
+                _ = Jamo.Select(f, j);
                 Sync();
             }
         }
@@ -317,7 +315,7 @@ public static class Ime
         var kind = TransformOf(k);
         if (kind >= 0)
         {
-            Jamo.Transform(kind);
+            _ = Jamo.Transform(kind);
             Sync();
             return true;
         }
@@ -354,7 +352,7 @@ public static class Ime
             Commit();
         if (!Composing && (!viewHasDoc || !Starts(text)))
             return false;
-        Jamo.Input(text);
+        _ = Jamo.Input(text);
         Sync();
         return true;
     }
@@ -369,9 +367,9 @@ public static class Ime
     {
         if (!Composing)
             return Enabled ? "on" : "off";
-        var text = Jamo.Preedit(out var preedit) ? preedit ?? "" : "";
+        var text = Jamo.Preedit() is { } preedit ? preedit ?? "" : "";
         var f = Jamo.Focus();
-        return text + "|" + (Jamo.Converting() ? "c" : "i") + "|" + f + "|" + Jamo.Selected(f);
+        return $"{text}|{(Jamo.Converting() ? "c" : "i")}|{f}|{Jamo.Selected(f)}";
     }
 
     // Draws the candidate list of the clause being converted below the composing text (above if it does not fit)
@@ -386,13 +384,13 @@ public static class Ime
         var sel = Math.Max(0, Jamo.Selected(f));
         var before = sel / Page * Page;
         var lh = DrawList.FontHeight();
-        var texts = new List<string>();
-        var indices = new List<int>();
+        List<string> texts = [];
+        List<int> indices = [];
         var width = 0.0f;
         for (var j = before; j < Math.Min(n, before + Page); j++)
         {
-            var c = Jamo.Candidate(f, j, out var candidate) ? candidate ?? "" : "";
-            var t = (j - before + 1) + " " + c;
+            var c = Jamo.Candidate(f, j) is { } candidate ? candidate ?? "" : "";
+            var t = $"{j - before + 1} {c}";
             texts.Add(t);
             indices.Add(j);
             width = Math.Max(width, DrawList.Width(t));
@@ -410,7 +408,7 @@ public static class Ime
             var selected = indices[i] == sel;
             if (selected)
                 DrawList.Rect(x, iy, width, lh, Style.Selection);
-            DrawList.DrawText(Style.CodeFont, texts[i], x + Style.PaddingX, iy, selected ? Style.Accent : Style.Text);
+            _ = DrawList.DrawText(Style.CodeFont, texts[i], x + Style.PaddingX, iy, selected ? Style.Accent : Style.Text);
         }
     }
 }

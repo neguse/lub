@@ -2,21 +2,19 @@
 // Coordinates are left-handed like lub's 3D world (+X right, +Y up, +Z forward), in meters.
 // For the XR view (right-handed, forward -Z), Z is flipped.
 // In non-XR you cannot turn your head to read, so the cylinder is unrolled onto the plane z = r. Angle a becomes x = r * a.
-using System;
-using System.Collections.Generic;
 using Lub;
 using Lubx;
 
 namespace LiderCore;
 
-public static class Space
+static class Space
 {
     // Cylinder radius (the distance at which the reading surface is placed).
     // TODO: decide by measuring the Frame's focal distance
     public const float R = 1.6f;
 
     // Whether the cylinder is unrolled flat (outside XR)
-    public static bool Flat;
+    public static bool Flat = false;
     // Size of panels opened flat. With the default field of view, the panel height is 90% of the display
     public const float FlatScale = 1.5f;
     // Default field of view in non-XR (degrees)
@@ -25,7 +23,7 @@ public static class Space
     // Point on the surface at angle a, height y, radius r
     public static Vec3 At(float a, float y, float r)
     {
-        return Flat ? new Vec3(r * a, y, r) : new Vec3(r * (float)Math.Sin(a), y, r * (float)Math.Cos(a));
+        return Flat ? new Vec3(r * a, y, r) : new Vec3(r * Math.Sin(a), y, r * Math.Cos(a));
     }
 
     // Facing direction of the surface at angle a (angle around the Y axis)
@@ -46,12 +44,11 @@ public static class Space
     {
         var center = At(a, y, r);
         var face = Facing(a);
-        var normal = new Vec3(-(float)Math.Sin(face), 0, -(float)Math.Cos(face));
-        var t = ray.IntersectPlane(center, normal);
-        if (t == null)
+        var normal = new Vec3(-Math.Sin(face), 0, -Math.Cos(face));
+        if (ray.IntersectPlane(center, normal) is not { } t)
             return null;
-        var d = ray.At(t.Value) - center;
-        var right = new Vec3((float)Math.Cos(face), 0, -(float)Math.Sin(face));
+        var d = ray.At(t) - center;
+        var right = new Vec3(Math.Cos(face), 0, -Math.Sin(face));
         var u = d.Dot(right) / w + 0.5f;
         var v = 0.5f - d.Y / h;
         if (u < 0 || u > 1 || v < 0 || v > 1)
@@ -65,14 +62,13 @@ public static class Space
     // null if it does not hit
     public static Vec2? HitCurved(Ray ray, float angle, float y, float r, float w, float h)
     {
-        var p = OnCylinderAt(ray, r);
-        if (p == null)
+        if (OnCylinderAt(ray, r) is not { } p)
             return null;
         var da = p.Angle - angle;
         while (!Flat && da > Math.PI)
-            da -= 2 * (float)Math.PI;
+            da -= 2 * Math.PI;
         while (!Flat && da < -Math.PI)
-            da += 2 * (float)Math.PI;
+            da += 2 * Math.PI;
         var u = da / (w / r) + 0.5f;
         var v = 0.5f - (p.Y - y) / h;
         if (u < 0 || u > 1 || v < 0 || v > 1)
@@ -98,9 +94,9 @@ public static class Space
     {
         var d = target - gaze;
         while (d > Math.PI)
-            d -= 2 * (float)Math.PI;
+            d -= 2 * Math.PI;
         while (d < -Math.PI)
-            d += 2 * (float)Math.PI;
+            d += 2 * Math.PI;
         if (Math.Abs(d) <= fov + half)
             return 0;
         return d > 0 ? 1 : -1;
@@ -116,7 +112,7 @@ public static class Space
             if (d.Z < 1e-5f)
                 return null;
             var hit = ray.At((r - o.Z) / d.Z);
-            return new CylinderPoint(hit.X / r, hit.Y);
+            return new CylinderPoint { Angle = hit.X / r, Y = hit.Y };
         }
         var qa = d.X * d.X + d.Z * d.Z;
         if (qa < 1e-8f)
@@ -126,17 +122,17 @@ public static class Space
         var disc = qb * qb - 4 * qa * qc;
         if (disc < 0)
             return null;
-        var t = (-qb + (float)Math.Sqrt(disc)) / (2 * qa);
+        var t = (-qb + Math.Sqrt(disc)) / (2 * qa);
         if (t < 0)
             return null;
         var p = ray.At(t);
-        return new CylinderPoint((float)Math.Atan2(p.X, p.Z), p.Y);
+        return new CylinderPoint { Angle = Math.Atan2(p.X, p.Z), Y = p.Y };
     }
 
     // Converts an XR eye matrix (anchor space, right-handed) into a form usable in lider's space
-    public static Mat4 FromXr(float[] viewProjection)
+    public static Mat4 FromXr(List<float> viewProjection)
     {
-        var values = new List<float>();
+        List<float> values = [];
         for (var i = 0; i < 16; i++)
             values.Add(viewProjection[i]);
         var m = Mat4.FromList(values, 0);
@@ -145,27 +141,15 @@ public static class Space
 }
 
 // Panel hit by a ray, and the position within it (top left 0,0, bottom right 1,1)
-public class WindowHit
+class WindowHit
 {
-    public Window Window;
-    public Vec2 Uv;
-
-    public WindowHit(Window window, Vec2 uv)
-    {
-        Window = window;
-        Uv = uv;
-    }
+    public required Window Window;
+    public required Vec2 Uv;
 }
 
 // Point on the cylinder (angle and height)
-public class CylinderPoint
+class CylinderPoint
 {
-    public float Angle;
-    public float Y;
-
-    public CylinderPoint(float angle, float y)
-    {
-        Angle = angle;
-        Y = y;
-    }
+    public required float Angle;
+    public required float Y;
 }

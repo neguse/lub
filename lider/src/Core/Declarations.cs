@@ -1,37 +1,36 @@
 // Picks up the names and lines of declarations (types, methods, constructors, properties, fields) from C# source.
 // It only looks at syntax, so it does not check types. It does not read inside strings and comments, and skips method bodies and initializers.
 // Enum members, operators and indexers are not picked up.
-using System.Collections.Generic;
 
 namespace LiderCore;
 
-public class Declaration
+class Declaration
 {
     // "Outer.Inner.Member" (namespace not included)
     public string Name = "";
     // From 0
-    public int Line;
+    public int Line = 0;
     // A const field
-    public bool Const;
+    public bool Const = false;
     // A type declaration
-    public bool IsType;
+    public bool IsType = false;
     // A declaration with statements (method, constructor, property with a body)
-    public bool IsCode;
+    public bool IsCode = false;
 }
 
-public static class Declarations
+static class Declarations
 {
-    static readonly List<string> typeWords = new List<string> { "class", "struct", "interface", "enum", "record" };
-    static readonly List<string> skipWords = new List<string> { "using", "namespace", "extern", "global" };
+    static readonly List<string> typeWords = ["class", "struct", "interface", "enum", "record"];
+    static readonly List<string> skipWords = ["using", "namespace", "extern", "global"];
     // List cannot hold null, so this marks a '{' that is not a type
     const string Body = "{";
 
     public static List<Declaration> Scan(List<string> lines)
     {
-        var found = new List<Declaration>();
-        var s = string.Join("\n", lines);
+        List<Declaration> found = [];
+        var s = lines.Join("\n");
         // Type name for each open '{' ("" for a namespace, Body for bodies and initializers)
-        var stack = new List<string>();
+        List<string> stack = [];
         var head = "";
         // Whether head is still only whitespace (calling Trim every time stalls on every keystroke in long files)
         var headEmpty = true;
@@ -95,12 +94,11 @@ public static class Declarations
                     stack.Add(Body);
                     continue;
                 }
-                var type = TypeName(head);
-                if (type != null)
+                if (TypeName(head) is { } type)
                 {
                     Add(found, stack, type, headLine);
                     found[found.Count - 1].IsType = true;
-                    stack.Add((" " + head + " ").Contains(" enum ") ? Body : type);
+                    stack.Add(($" {head} ").Contains(" enum ") ? Body : type);
                 }
                 else if (FirstWord(head) == "namespace")
                     stack.Add("");
@@ -131,8 +129,7 @@ public static class Declarations
             {
                 if (!skipping)
                 {
-                    var type = TypeName(head);
-                    if (type != null)
+                    if (TypeName(head) is { } type)
                     {
                         Add(found, stack, type, headLine);
                         found[found.Count - 1].IsType = true;
@@ -181,7 +178,7 @@ public static class Declarations
                 headEmpty = false;
             }
             // Appends byte by byte (a UTF-8 character becomes whole again once its following bytes are appended)
-            head += c == '\n' ? " " : Utf8.Sub(s, i, 1);
+            head = $"{head}{(c == '\n' ? " " : Utf8.Sub(s, i, 1))}";
         }
         return found;
     }
@@ -217,6 +214,7 @@ public static class Declarations
 
     static bool IsWordChar(int c)
     {
+        // TODO(tcs): there is no char: compare the number of the character, or keep a text of those that count
         return char.IsLetterOrDigit((char)c) || c == '_';
     }
 
@@ -281,6 +279,7 @@ public static class Declarations
                 break;
             if (depth == 0 && i + 7 <= Utf8.Bytes(head) && Utf8.Sub(head, i, 7) == " where ")
                 break;
+            // TODO(tcs): take depth++ out of the expression
             if (Utf8.At(head, i) == '(' && depth++ == 0)
                 open = i;
             else if (Utf8.At(head, i) == ')')
@@ -302,10 +301,11 @@ public static class Declarations
         while (start > 0 && IsWordChar(Utf8.At(head, start - 1)))
             start--;
         var name = Utf8.Sub(head, start, end - start);
+        // TODO(tcs): there is no char: compare the number of the character with '0' and '9'
         if (name == "" || char.IsDigit((char)Utf8.At(name, 0)) || name == "this" || name == "base" || name == "new" || Utf8.Sub(head, 0, start).Contains("operator"))
             return;
         Add(found, stack, name, line);
-        found[found.Count - 1].Const = (" " + head + " ").Contains(" const ");
+        found[found.Count - 1].Const = ($" {head} ").Contains(" const ");
         found[found.Count - 1].IsCode = open >= 0 || body;
     }
 
@@ -314,7 +314,7 @@ public static class Declarations
         var full = name;
         for (var i = stack.Count - 1; i >= 0; i--)
             if (stack[i] != Body && stack[i] != "")
-                full = stack[i] + "." + full;
+                full = $"{stack[i]}.{full}";
         found.Add(new Declaration { Name = full, Line = line });
     }
 }

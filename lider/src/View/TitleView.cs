@@ -1,41 +1,43 @@
 // Title band: tabs and name from the left, marks at the right end (close mark etc.).
 // Used for window titles and screen name tags.
-using System.Collections.Generic;
 using Lub;
 using Lubx;
 using LiderCore;
 
-public class TitleView
+class TitleView
 {
     // Close mark
     public const string Close = "×";
 
-    readonly string key;
-    readonly SpriteBatch batch;
-    readonly DeclareGap gap = new DeclareGap();
+    public required string Key;
+    public required SpriteBatch Batch;
+    DeclareGap gap = new DeclareGap { };
     // Names of the tabs to lay out, and the shown tab (empty for bands without tabs)
-    public List<string> Tabs = new List<string>();
-    public int Tab;
+    public List<string> Tabs = [];
+    public int Tab = 0;
     // Name shown after the tabs
     public string Label = "";
     // Marks laid out from the right end to the left (each takes a width equal to the band height)
-    public List<string> Marks = new List<string>();
+    public List<string> Marks = [];
     // Mark being pointed at (-1 if none)
     public int Lit = -1;
     // Whether it has focus
-    public bool Focused;
+    public bool Focused = false;
     // Band width (px)
     public int PxW = 1;
-    public TextureRef? Texture;
+    public TextureRef? Texture = null;
     string drawn = "";
     // Left ends and widths of the last drawn tabs (px)
-    readonly List<float> tabX = new List<float>();
-    readonly List<float> tabW = new List<float>();
+    List<float> tabX = [];
+    List<float> tabW = [];
 
-    public TitleView(string key)
+    public static TitleView Make(string key)
     {
-        this.key = key;
-        batch = new SpriteBatch(key, 1, PanelView.TitlePx);
+        return new TitleView
+        {
+            Key = key,
+            Batch = new SpriteBatch { Key = key, LogicalW = 1, LogicalH = PanelView.TitlePx },
+        };
     }
 
     // Mark at a horizontal position in the band (0..1) ("" if none)
@@ -54,7 +56,7 @@ public class TitleView
     // Horizontal position in the band (0..1) of the middle of mark
     public float MarkU(string mark)
     {
-        return 1 - (Marks.IndexOf(mark) + 0.5f) * PanelView.TitlePx / PxW;
+        return 1 - ((Marks.IndexOrNull(item => item == mark) ?? -1) + 0.5f) * PanelView.TitlePx / PxW;
     }
 
     // Left end of the i-th tab (px; 0 before drawing)
@@ -79,26 +81,42 @@ public class TitleView
         if (gap.Lapsed())
             drawn = "";
         var density = text.Density;
-        batch.LogicalW = PxW;
-        Texture = Assets.RenderTarget(key + "_tex", PxW * density, PanelView.TitlePx * density, Gfx.PixelFormat.Rgba8);
-        batch.Ensure();
+        Batch.LogicalW = PxW;
+        Texture = Assets.RenderTarget($"{Key}_tex", PxW * density, PanelView.TitlePx * density, GfxPixelFormat.Rgba8);
+        _ = Batch.Ensure();
         text.Glyphs.Ensure();
-        var state = Label + "\n" + string.Join("\n", Tabs) + "\n" + string.Join("\n", Marks) + "\n" + Tab + Focused + Lit + PxW + "x" + density + text.Version;
+        // TODO(tcs): a long text with values in it: is a list of its parts the best way to write it?
+        // TODO(tcs): give this list a name: [ … ] needs a place with a type
+        var state = [
+            Label,
+            "\n",
+            Tabs.Join("\n"),
+            "\n",
+            Marks.Join("\n"),
+            "\n",
+            $"{Tab}",
+            $"{Focused}",
+            $"{Lit}",
+            $"{PxW}",
+            "x",
+            $"{density}",
+            $"{text.Version}",
+        ].Join("");
         if (Texture == null || state == drawn)
             return;
         drawn = state;
-        Gfx.BeginPass(new PassOpts { Target = Texture, ClearColor = new float[] { 0, 0, 0, 0 } });
-        batch.Begin();
+        Gfx.BeginPass(new PassOptions { Target = Texture, ClearColor = new Color(0, 0, 0, 0) });
+        Batch.Begin();
         var ink = Focused ? Theme.Ink : Theme.Muted;
         var y = (PanelView.TitlePx - text.LineH) * 0.5f;
         var side = PanelView.TitlePx;
         var right = PxW - side * Marks.Count;
         // SpriteBatch draws in the order atlases are first used, so fill first (transparent) even when nothing is pointed at
-        batch.Rect(0, 0, 1, 1, Color.Rgb(0, 0, 0, 0));
+        Batch.Rect(0, 0, 1, 1, new Color(0, 0, 0, 0));
         // Background of the pointed mark: red for the close mark, the accent color for others
         if (Lit >= 0 && Lit < Marks.Count)
-            batch.Rect(PxW - side * (Lit + 1) + 3, 3, side - 6, side - 6,
-                Marks[Lit] == Close ? Color.Rgb(0.9f, 0.3f, 0.35f, 1) : Color.Rgb(Theme.Accent.R, Theme.Accent.G, Theme.Accent.B, 0.8f));
+            Batch.Rect(PxW - side * (Lit + 1) + 3, 3, side - 6, side - 6,
+                Marks[Lit] == Close ? new Color(0.9f, 0.3f, 0.35f, 1) : new Color(Theme.Accent.R, Theme.Accent.G, Theme.Accent.B, 0.8f));
         // Tabs lay out their names, and only the shown tab gets a brighter background. The name follows after them
         tabX.Clear();
         tabW.Clear();
@@ -109,18 +127,18 @@ public class TitleView
             var w = (Utf8.Cells(label, Utf8.Bytes(label)) + 2) * text.CellW;
             tabX.Add(x);
             tabW.Add(w);
-            batch.Rect(x, 3, w, side - 6, i == Tab ? Theme.TabCurrent : Color.Rgb(0, 0, 0, 0));
-            text.Draw(batch, label, x + text.CellW, y, i == Tab ? ink : Theme.Muted, 0, right);
+            Batch.Rect(x, 3, w, side - 6, i == Tab ? Theme.TabCurrent : new Color(0, 0, 0, 0));
+            text.Draw(Batch, label, x + text.CellW, y, i == Tab ? ink : Theme.Muted, 0, right);
             x += w + 2;
         }
         if (Label != "")
-            text.Draw(batch, Label, x + text.CellW, y, ink, 0, right);
+            text.Draw(Batch, Label, x + text.CellW, y, ink, 0, right);
         for (var i = 0; i < Marks.Count; i++)
         {
             var cells = Utf8.Cells(Marks[i], Utf8.Bytes(Marks[i]));
-            text.Draw(batch, Marks[i], PxW - side * (i + 0.5f) - cells * text.CellW * 0.5f, y, ink);
+            text.Draw(Batch, Marks[i], PxW - side * (i + 0.5f) - cells * text.CellW * 0.5f, y, ink);
         }
-        batch.Flush();
+        Batch.Flush();
         Gfx.EndPass();
     }
 }

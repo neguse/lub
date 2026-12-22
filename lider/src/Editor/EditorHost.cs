@@ -4,24 +4,22 @@
 // Keys and characters go into the focused view immediately through the keymap and commands.
 // CommandView (find, go to line, open file) and NagView (confirmation) opened from that view are drawn together with the view (the bottom strip and the top strip).
 // Docs opened by commands (Ctrl+N, Ctrl+O, Ctrl+P) are created as window views and passed to lider through TakeOpened.
-using System;
-using System.Collections.Generic;
 using Lub;
 
 namespace LiderEditor;
 
-public static class EditorHost
+static class EditorHost
 {
     // Fuzzy score when text does not contain query
-    public const int NoMatch = LiderEditor.Fuzzy.NoMatch;
+    public const int NoMatch = Fuzzy.NoMatch;
 
-    static int focused;
+    static int focused = 0;
     // The previous press position, used to count consecutive presses
-    static int pressView;
-    static float pressX;
-    static float pressY;
+    static int pressView = 0;
+    static float pressX = 0;
+    static float pressY = 0;
     static float pressAt = -1;
-    static int pressClicks;
+    static int pressClicks = 0;
 
     // Passes the column width and line height (px) and starts the editor the first time (from the second time on, only changes the dimensions). Returns the error message on failure ("" on success)
     public static string Init(float cellW, float lineH)
@@ -42,8 +40,7 @@ public static class EditorHost
 
     public static void Close(int id)
     {
-        var view = EditorCore.ViewOf(id);
-        if (view == null)
+        if (EditorCore.ViewOf(id) is not { } view)
             return;
         if (id == focused)
             Ime.Commit();
@@ -52,8 +49,8 @@ public static class EditorHost
             EditorCore.SetActive(0);
         if (id == focused)
             focused = 0;
-        foreach (var pair in EditorCore.Views)
-            if (pair.Value.Doc == view.Doc)
+        foreach (var (key, value) in EditorCore.Views.Pairs())
+            if (value.Doc == view.Doc)
                 return;
         EditorCore.Docs.Remove(view.Doc);
     }
@@ -74,7 +71,7 @@ public static class EditorHost
     // Full path of the file of the view's doc ("" for an unnamed doc)
     public static string Path(int id)
     {
-        return EditorCore.ViewOf(id)?.Doc.AbsFilename ?? "";
+        return (EditorCore.ViewOf(id) is { } viewOf ? viewOf.Doc.AbsFilename : null) ?? "";
     }
 
     // Whether CommandView or NagView was opened from this view
@@ -87,8 +84,7 @@ public static class EditorHost
     // Commits the composing text to the previous view and closes the previous view's CommandView
     public static void Focus(int id)
     {
-        var view = EditorCore.ViewOf(id);
-        if (view == null)
+        if (EditorCore.ViewOf(id) is not { } view)
             return;
         if (id != focused)
             Ime.Commit();
@@ -104,15 +100,16 @@ public static class EditorHost
             return;
         Ime.Commit();
         focused = 0;
-        var active = EditorCore.ViewOf(EditorCore.Active);
-        if (active != null && !OwnedOverlay(active))
+        if (EditorCore.ViewOf(EditorCore.Active) is { } active && !OwnedOverlay(active))
             EditorCore.SetActive(0);
     }
 
     // Name of the key (the name the keymap looks up; null if none)
     public static string? NameOf(int scancode, int plain)
     {
-        return plain > 32 && plain < 127 ? ((char)plain).ToString().ToLower() : KeyName(scancode);
+        // TODO(tcs): $"{x}" writes a value
+        // TODO(tcs): there is no char: a character is a string (s.Chars()), its number an int (s.CodeAt(at))
+        return plain > 32 && plain < 127 ? ((char)plain).ToString().ToLowerAscii() : KeyName(scancode);
     }
 
     // A key with an SDL scancode was pressed / released. Goes through the keymap immediately
@@ -124,14 +121,16 @@ public static class EditorHost
     // Key name from an SDL scancode
     static string? KeyName(int scancode)
     {
+        // TODO(tcs): $"{x}" writes a value
+        // TODO(tcs): there is no char: a character is a string (s.Chars()), its number an int (s.CodeAt(at))
         if (scancode >= 4 && scancode <= 29)
             return ((char)('a' + scancode - 4)).ToString();
         if (scancode >= 30 && scancode <= 38)
-            return (scancode - 29).ToString();
+            return $"{scancode - 29}";
         if (scancode == 39)
             return "0";
         if (scancode >= 58 && scancode <= 69)
-            return "f" + (scancode - 57);
+            return $"f{scancode - 57}";
         switch (scancode)
         {
             case 40: return "return";
@@ -178,8 +177,7 @@ public static class EditorHost
     // It is used only when it is ASCII, so that Ctrl+S and the like work even on non-ASCII layouts
     public static void KeyNamed(int scancode, bool down, int plain)
     {
-        var name = NameOf(scancode, plain);
-        if (name == null || !EditorCore.Booted)
+        if (NameOf(scancode, plain) is not { } name || !EditorCore.Booted)
             return;
         if (down)
         {
@@ -239,8 +237,7 @@ public static class EditorHost
     public static int Draw(int id, float w, float h)
     {
         DrawList.Clear(w, h);
-        var view = EditorCore.ViewOf(id);
-        if (view == null)
+        if (EditorCore.ViewOf(id) is not { } view)
             return 0;
         view.PosX = 0;
         view.PosY = 0;
@@ -322,20 +319,17 @@ public static class EditorHost
     // Number of cursors drawn by the last Draw, and the top-left of the i-th (from 0) (px within the view). Cursors are not turned into commands
     public static int CaretCount(int id)
     {
-        var view = EditorCore.ViewOf(id);
-        return view != null ? view.Carets.Count / 2 : 0;
+        return EditorCore.ViewOf(id) is { } view ? view.Carets.Count / 2 : 0;
     }
 
     public static float CaretX(int id, int i)
     {
-        var view = EditorCore.ViewOf(id);
-        return view != null && i * 2 < view.Carets.Count ? view.Carets[i * 2] : 0;
+        return EditorCore.ViewOf(id) is { } view && i * 2 < view.Carets.Count ? view.Carets[i * 2] : 0;
     }
 
     public static float CaretY(int id, int i)
     {
-        var view = EditorCore.ViewOf(id);
-        return view != null && i * 2 + 1 < view.Carets.Count ? view.Carets[i * 2 + 1] : 0;
+        return EditorCore.ViewOf(id) is { } view && i * 2 + 1 < view.Carets.Count ? view.Carets[i * 2 + 1] : 0;
     }
 
     // Cursor width (px) and color (packed the same way as CmdColor)
@@ -361,24 +355,22 @@ public static class EditorHost
     // A number that goes up every time the view's appearance (text, selection, scroll, focus, strips, IME) changes
     public static int Version(int id)
     {
-        var view = EditorCore.ViewOf(id);
-        if (view == null)
+        if (EditorCore.ViewOf(id) is not { } view)
             return 0;
         var doc = view.Doc;
-        var sig = doc.ChangeId() + ";" + string.Join(",", doc.Selections) + ";" + (int)Math.Floor(view.ScrollX) + ";"
-            + (int)Math.Floor(view.ScrollY) + ";" + (EditorCore.Active == id ? "a" : "") + ";" + view.GapsVersion + ";" + DocView.LineNumbers + DocView.MinNumberWidth;
+        var sig = $"{doc.ChangeId()};{doc.Selections.Select(item => $"{item}").Join(",")};{(int)Math.Floor(view.ScrollX)};{(int)Math.Floor(view.ScrollY)};{(EditorCore.Active == id ? "a" : "")};{view.GapsVersion};{DocView.LineNumbers}{DocView.MinNumberWidth}";
         if (OwnedOverlay(view))
         {
             if (EditorCore.Active == EditorCore.CommandId)
             {
                 var c = EditorCore.Command;
-                sig += ";" + c.Label + c.GetText() + "|" + string.Join(",", c.View.Doc.Selections) + "|" + c.SuggestionIdx + "|" + c.Suggestions.Count;
+                sig = $"{sig};{c.Label}{c.GetText()}|{c.View.Doc.Selections.Select(item => $"{item}").Join(",")}|{c.SuggestionIdx}|{c.Suggestions.Count}";
             }
             else
-                sig += ";" + EditorCore.Nag.Signature();
+                sig = $"{sig};{EditorCore.Nag.Signature()}";
         }
         if (id == focused)
-            sig += ";" + Ime.Signature();
+            sig = $"{sig};{Ime.Signature()}";
         if (sig != view.Signature)
         {
             view.Signature = sig;
@@ -390,28 +382,24 @@ public static class EditorHost
     // First and last visible lines (with the size of the last Draw and the current scroll)
     public static int FirstLine(int id)
     {
-        var view = EditorCore.ViewOf(id);
-        return view != null ? view.FirstVisibleLine() : 1;
+        return EditorCore.ViewOf(id) is { } view ? view.FirstVisibleLine() : 1;
     }
 
     public static int LastLine(int id)
     {
-        var view = EditorCore.ViewOf(id);
-        return view != null ? view.LastVisibleLine() : 0;
+        return EditorCore.ViewOf(id) is { } view ? view.LastVisibleLine() : 0;
     }
 
     // y of the top edge of line line, and x of the left edge of the text (px within the view)
     public static float LineY(int id, int line)
     {
-        var view = EditorCore.ViewOf(id);
-        return view != null ? view.LineY(line) : 0;
+        return EditorCore.ViewOf(id) is { } view ? view.LineY(line) : 0;
     }
 
     // Leaves gaps[line] non-text lines empty above line line (from 1; line count + 1 is below the last line) (lider draws there)
-    public static void SetGaps(int id, int[] gaps)
+    public static void SetGaps(int id, List<int> gaps)
     {
-        var view = EditorCore.ViewOf(id);
-        if (view == null)
+        if (EditorCore.ViewOf(id) is not { } view)
             return;
         var before = view.GapsVersion;
         view.SetGaps(gaps);
@@ -422,28 +410,24 @@ public static class EditorHost
     // A number that goes up every time the empty lines change
     public static int GapsVersion(int id)
     {
-        var view = EditorCore.ViewOf(id);
-        return view != null ? view.GapsVersion : 0;
+        return EditorCore.ViewOf(id) is { } view ? view.GapsVersion : 0;
     }
 
     public static float TextX(int id)
     {
-        var view = EditorCore.ViewOf(id);
-        return view != null ? view.LineX() : 0;
+        return EditorCore.ViewOf(id) is { } view ? view.LineX() : 0;
     }
 
     public static float LineHeight(int id)
     {
-        var view = EditorCore.ViewOf(id);
-        return view != null ? view.LineHeight() : 0;
+        return EditorCore.ViewOf(id) is { } view ? view.LineHeight() : 0;
     }
 
     // Presses the left button at (x, y) px in the view.
     // Pressing again near the same spot in the same view within 0.4 seconds selects a word on the second press and a line on the third
     public static void Press(int id, float x, float y)
     {
-        var view = EditorCore.ViewOf(id);
-        if (view == null)
+        if (EditorCore.ViewOf(id) is not { } view)
             return;
         Focus(id);
         Ime.Commit();
@@ -458,15 +442,14 @@ public static class EditorHost
         pressAt = now;
         view.OnMouseMoved(x, y);
         if (!view.OnMousePressed(x, y, pressClicks))
-            Keymap.OnMousePressed(x, y, pressClicks);
+            _ = Keymap.OnMousePressed(x, y, pressClicks);
         EditorCore.Redraw = true;
     }
 
     // Moves to (x, y) px while held (selects from the pressed position to there)
     public static void Drag(int id, float x, float y)
     {
-        var view = EditorCore.ViewOf(id);
-        if (view == null)
+        if (EditorCore.ViewOf(id) is not { } view)
             return;
         view.OnMouseMoved(x, y);
         EditorCore.Redraw = true;
@@ -474,8 +457,7 @@ public static class EditorHost
 
     public static void Release(int id, float x, float y)
     {
-        var view = EditorCore.ViewOf(id);
-        if (view == null)
+        if (EditorCore.ViewOf(id) is not { } view)
             return;
         view.OnMouseReleased();
         EditorCore.Redraw = true;
@@ -491,8 +473,7 @@ public static class EditorHost
     // Scrolls so line line (from 1) is at the top of the view
     public static void ScrollToLine(int id, int line)
     {
-        var view = EditorCore.ViewOf(id);
-        if (view == null)
+        if (EditorCore.ViewOf(id) is not { } view)
             return;
         var y = view.Row(line) * view.LineHeight();
         view.ToY = y;
@@ -504,11 +485,10 @@ public static class EditorHost
     // The destination is a whole px and the fraction carries over to the next call (lider shifts the panel texture by the scrolled amount, so fractional px would blur the text)
     public static void Scroll(int id, float notches)
     {
-        var view = EditorCore.ViewOf(id);
-        if (view == null)
+        if (EditorCore.ViewOf(id) is not { } view)
             return;
         var px = view.ScrollRest + notches * -Style.WheelScroll;
-        var whole = px >= 0 ? (float)Math.Floor(px) : -(float)Math.Floor(-px);
+        var whole = px >= 0 ? Math.Floor(px) : -Math.Floor(-px);
         view.ScrollRest = px - whole;
         view.ToY += whole;
         EditorCore.Redraw = true;
@@ -517,115 +497,102 @@ public static class EditorHost
     // Current vertical scroll (px)
     public static float ScrollY(int id)
     {
-        var view = EditorCore.ViewOf(id);
-        return view != null ? view.ScrollY : 0;
+        return EditorCore.ViewOf(id) is { } view ? view.ScrollY : 0;
     }
 
     static Doc? DocOf(int id)
     {
-        return EditorCore.ViewOf(id)?.Doc;
+        return EditorCore.ViewOf(id) is { } viewOf ? viewOf.Doc : null;
     }
 
     public static int LineCount(int id)
     {
-        var doc = DocOf(id);
-        return doc != null ? doc.Lines.Count : 0;
+        return DocOf(id) is { } doc ? doc.Lines.Count : 0;
     }
 
     // Line n (excluding the newline)
     public static string Line(int id, int n)
     {
-        var doc = DocOf(id);
-        if (doc == null || n < 1 || n > doc.Lines.Count)
+        if (DocOf(id) is not { } doc || n < 1 || n > doc.Lines.Count)
             return "";
         return doc.Lines[n - 1];
     }
 
     public static int CursorLine(int id)
     {
-        var doc = DocOf(id);
-        if (doc == null)
+        if (DocOf(id) is not { } doc)
             return 0;
-        doc.GetSelection(false, out var line, out _, out _, out _);
+        var line = doc.GetSelection(false).Line1;
         return line;
     }
 
     public static int CursorCol(int id)
     {
-        var doc = DocOf(id);
-        if (doc == null)
+        if (DocOf(id) is not { } doc)
             return 0;
-        doc.GetSelection(false, out _, out var col, out _, out _);
+        var col = doc.GetSelection(false).Col1;
         return col;
     }
 
     public static string Selection(int id)
     {
-        var doc = DocOf(id);
-        if (doc == null)
+        if (DocOf(id) is not { } doc)
             return "";
-        doc.GetSelection(false, out var l1, out var c1, out var l2, out var c2);
+        var (l1, c1, l2, c2) = doc.GetSelection(false);
         return doc.GetText(l1, c1, l2, c2);
     }
 
     public static bool Dirty(int id)
     {
-        var doc = DocOf(id);
-        return doc != null && doc.IsDirty();
+        return DocOf(id) is { } doc && doc.IsDirty();
     }
 
     // A number that changes every time the text changes (undo returns it to the earlier number)
     public static int ChangeId(int id)
     {
-        var doc = DocOf(id);
-        return doc != null ? doc.ChangeId() : 0;
+        return DocOf(id) is { } doc ? doc.ChangeId() : 0;
     }
 
     // Number of saves (counts Ctrl+S and also copying in external changes)
     public static int SaveCount(int id)
     {
-        var doc = DocOf(id);
-        return doc != null ? doc.Saves : 0;
+        return DocOf(id) is { } doc ? doc.Saves : 0;
     }
 
     // Number of times something was removed from the text (also counts undone insertions; does not count replacing the composing text), and the top-left of the last removed place (px within the view)
     public static int RemovedCount(int id)
     {
-        var doc = DocOf(id);
-        return doc != null ? doc.Removed : 0;
+        return DocOf(id) is { } doc ? doc.Removed : 0;
     }
 
     public static float RemovedX(int id)
     {
-        var view = EditorCore.ViewOf(id);
-        if (view == null || view.Doc.Removed == 0)
+        if (EditorCore.ViewOf(id) is not { } view || view.Doc.Removed == 0)
             return 0;
         return view.ColX(view.Doc.RemovedLine, view.Doc.RemovedCol);
     }
 
     public static float RemovedY(int id)
     {
-        var view = EditorCore.ViewOf(id);
-        if (view == null || view.Doc.Removed == 0)
+        if (EditorCore.ViewOf(id) is not { } view || view.Doc.Removed == 0)
             return 0;
         return view.LineY(view.Doc.RemovedLine);
     }
 
     public static void SetCursor(int id, int line, int col)
     {
-        DocOf(id)?.SetSelection(line, col);
+        if (DocOf(id) is { } docOf) docOf.SetCaret(line, col);
     }
 
     // Types at the cursor (without going through the keymap)
     public static void Insert(int id, string text)
     {
-        DocOf(id)?.TextInput(text);
+        if (DocOf(id) is { } docOf) docOf.TextInput(text);
     }
 
     public static void Save(int id)
     {
-        var doc = DocOf(id);
-        if (doc != null && !doc.Save(null, null))
+        if (DocOf(id) is { } doc && !doc.Save(null, null))
             EditorCore.Error("no filename set to default to");
     }
 
@@ -660,9 +627,9 @@ public static class EditorHost
     }
 
     // Score of whether text contains the characters of query in order (higher is better; NoMatch if it does not contain them). Whitespace is ignored
-    public static int Fuzzy(string text, string query)
+    public static int FuzzyMatch(string text, string query)
     {
-        return LiderEditor.Fuzzy.Match(text, query, false);
+        return Fuzzy.Match(text, query, false);
     }
 
     // The last error (an error that happened inside the editor)
@@ -689,8 +656,8 @@ public static class EditorHost
         EditorCore.Nag.Show(new NagRequest
         {
             Title = "file を消す",
-            Message = path + " を消しますか",
-            Options = new List<string> { "消す", "消さない" },
+            Message = $"{path} を消しますか",
+            Options = ["消す", "消さない"],
             Yes = 1,
             No = 2,
             Action = action,
@@ -702,8 +669,8 @@ public static class EditorHost
     // Asks whether to delete the view's file; if the answer is yes, deletes the file and remembers the id (does not ask for an unnamed doc)
     public static void AskDelete(int id)
     {
-        var path = DocOf(id)?.AbsFilename;
-        if (path != null)
+        var pathOrNull = DocOf(id) is { } docOf ? docOf.AbsFilename : null;
+        if (pathOrNull is { } path)
             AskDeletePath(path, NagView.ActionDeleteView, id);
     }
 
@@ -715,7 +682,7 @@ public static class EditorHost
 
     public static void RemoveFile(string path)
     {
-        Paths.Remove(path);
+        _ = Paths.Remove(path);
     }
 
     // ids of the views of deleted files, one at a time (0 if none)
@@ -732,19 +699,17 @@ public static class EditorHost
     // Keeps it in undo and keeps the cursor on the same character. Treated the same as a save
     public static void FollowDisk(int id)
     {
-        var doc = DocOf(id);
-        var path = doc?.AbsFilename;
-        if (doc == null || path == null || doc.IsDirty())
+        var docOrNull = DocOf(id);
+        var pathOrNull = docOrNull is { } d ? d.AbsFilename : null;
+        if (docOrNull is not { } doc || pathOrNull is not { } path || doc.IsDirty())
             return;
-        var info = Disk.Stat(path);
-        if (info == null)
+        if (Disk.Stat(path) is not { } info)
             return;
-        var stamp = info.Version + ":" + info.Size;
+        var stamp = $"{info.Version}:{info.Size}";
         if (stamp == doc.DiskStamp)
             return;
         doc.DiskStamp = stamp;
-        Io.LoadText(path, out var text, out _, out _, out _);
-        if (text == null)
+        if (Io.LoadText(path).Text is not { } text)
             return;
         var lines = Doc.SplitFile(text);
         var old = doc.Lines;
@@ -756,11 +721,11 @@ public static class EditorHost
         var tail = 0;
         while (tail < old.Count - first + 1 && tail < lines.Count - first + 1 && old[old.Count - 1 - tail] == lines[lines.Count - 1 - tail])
             tail++;
-        doc.GetSelection(false, out var cl, out var cc, out _, out _);
+        var (cl, cc, _, _) = doc.GetSelection(false);
         var ink = InkBefore(doc, cl, cc);
         var middle = "";
         for (var i = first; i <= lines.Count - tail; i++)
-            middle += lines[i - 1] + "\n";
+            middle = $"{middle}{lines[i - 1]}\n";
         // The doc keeps the newline of the last line, so if no lines remain, replaces up to just before the newline
         var oldCount = old.Count;
         if (tail > 0)
@@ -777,8 +742,8 @@ public static class EditorHost
         }
         doc.Clean();
         doc.Saves++;
-        InkPosition(doc, ink, out var nl, out var nc);
-        doc.SetSelection(nl, nc);
+        var (nl, nc) = InkPosition(doc, ink);
+        doc.SetCaret(nl, nc);
         EditorCore.Redraw = true;
     }
 
@@ -789,45 +754,43 @@ public static class EditorHost
         for (var i = 1; i <= line && i <= doc.Lines.Count; i++)
         {
             var s = i == line ? Str.Slice(doc.Lines[i - 1], 0, col - 1) : doc.Lines[i - 1];
-            var u = new TinySystem.Text.Utf8Bytes(s);
-            for (var j = 0; j < u.Length; j++)
-                if (!Str.IsSpace(u[j]))
+            var u = s;
+            for (var j = 0; j < u.ByteCount(); j++)
+                if (!Str.IsSpace(u.ByteAt(j)))
                     n++;
         }
         return n;
     }
 
     // The position where the number of non-whitespace bytes reaches n
-    static void InkPosition(Doc doc, int n, out int line, out int col)
+    static (int Line, int Col) InkPosition(Doc doc, int n)
     {
+        int line = 0;
         for (var i = 1; i <= doc.Lines.Count; i++)
         {
-            var u = new TinySystem.Text.Utf8Bytes(doc.Lines[i - 1]);
-            for (var c = 1; c <= u.Length; c++)
+            var u = doc.Lines[i - 1];
+            for (var c = 1; c <= u.ByteCount(); c++)
             {
-                var ink = !Str.IsSpace(u[c - 1]);
+                var ink = !Str.IsSpace(u.ByteAt(c - 1));
                 if (n <= 0 && ink)
                 {
                     line = i;
-                    col = c;
-                    return;
+                    return (line, c);
                 }
                 if (ink)
                     n--;
             }
         }
         line = doc.Lines.Count;
-        col = doc.LineSize(line);
+        return (line, doc.LineSize(line));
     }
 
     // Puts the text of path into doc as an unsaved edit (undo returns to the current text). false if the text is the same or empty
     public static bool Restore(int id, string path)
     {
-        var doc = DocOf(id);
-        if (doc == null)
+        if (DocOf(id) is not { } doc)
             return false;
-        Io.LoadText(path, out var text, out _, out _, out _);
-        if (text == null || text == "" || text == doc.GetAllText())
+        if (Io.LoadText(path).Text is not { } text || text == "" || text == doc.GetAllText())
             return false;
         doc.Remove(1, 1, doc.Lines.Count, Str.Huge);
         doc.Insert(1, 1, text);

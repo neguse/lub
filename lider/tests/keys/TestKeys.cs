@@ -7,45 +7,35 @@
 //   - Keys typed while hidden do not go into the Document
 //   - Characters and the editor's key names are determined by the character lub passes, not by the physical position (JIS layout)
 //   - Even if F1 is held down and repeated KeyDowns arrive, it toggles only once
-using System;
 using Lub;
 using LiderCore;
 using LiderEditor;
 
-public static class TestKeys
+class TestKeys : IGame
 {
-    static bool ran;
-    static bool failed;
+    Lider lider = new Lider { };
+    bool ran = false;
+    bool failed = false;
 
-    public static void OnInit()
+    public void Init()
     {
         TestInit();
-        Lider.OnInit();
+        lider.Init();
     }
 
-    public static void OnEvent(EventData e)
-    {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
         TestFrame(dt);
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
     }
 
     static void TestInit()
     {
-        App.Config(new ConfigOpts { Width = 640, Height = 360 });
+        App.Config(new ConfigOptions { Width = 640, Height = 360 });
     }
 
     // Feed only once on the first frame
-    static void TestFrame(float dt)
+    void TestFrame(float dt)
     {
         if (ran)
             return;
@@ -55,58 +45,61 @@ public static class TestKeys
         Check(path != "" && w != null, "--test-file or the workspace is missing");
         if (failed)
             return;
-        w!.FocusOn(path!);
-        var doc = w.Focus;
-        Check(doc != null, "cannot open " + path);
-        Check(doc!.Find("static int"), "no 'static int' in " + path);
+        var wNow = w ?? throw new Exception("no w");
+        // TODO(tcs): take the value out with is { } or is not { }
+        wNow.FocusOn(path!);
+        var doc = wNow.Focus();
+        Check(doc != null, $"cannot open {path}");
+        var docNow = doc ?? throw new Exception("no doc");
+        Check(docNow.Find("static int"), $"no 'static int' in {path}");
         if (failed)
             return;
 
         // From column 11 of the ASCII line, go down through the short line `    {` to `        return 1;`
-        var line = doc.Line;
-        Press(w, Keys.Down);
-        Press(w, Keys.Down);
-        Check(doc.Line == line + 2 && doc.Col == 11, "Down twice moved to " + doc.Line + ":" + doc.Col + ", want " + (line + 2) + ":11");
+        var line = docNow.Line();
+        Press(wNow, Keys.Down);
+        Press(wNow, Keys.Down);
+        Check(docNow.Line() == line + 2 && docNow.Col() == 11, $"Down twice moved to {docNow.Line()}:{docNow.Col()}, want {line + 2}:11");
 
         // Go up to the Japanese line and type. Column 11 is after "日本" (full-width characters are 2 columns)
-        Press(w, Keys.Up);
-        Press(w, Keys.Up);
-        Press(w, Keys.Up);
-        Press(w, Keys.A);
-        Check(doc.Line == line - 1, "Up moved to line " + doc.Line + ", want " + (line - 1));
-        Check(doc.Text(doc.Line) == "    // 日本a語のコメント", "typed after Up: " + doc.Text(doc.Line));
-        CheckCells(doc, doc.Text(doc.Line), 2);
+        Press(wNow, Keys.Up);
+        Press(wNow, Keys.Up);
+        Press(wNow, Keys.Up);
+        Press(wNow, Keys.A);
+        Check(docNow.Line() == line - 1, $"Up moved to line {docNow.Line()}, want {line - 1}");
+        Check(docNow.Text(docNow.Line()) == "    // 日本a語のコメント", $"typed after Up: {docNow.Text(docNow.Line())}");
+        CheckCells(docNow, docNow.Text(docNow.Line()), 2);
 
         // Go down at column 12 after typing, and go up at column 11 after moving left by one
-        Press(w, Keys.Down);
-        Check(doc.Col == 12, "Down after typing moved to column " + doc.Col + ", want 12");
-        Press(w, Keys.Left);
-        Press(w, Keys.Up);
-        Press(w, Keys.Right);
-        Check(doc.Line == line - 1 && doc.Col == 14, "Left, Up, Right moved to " + doc.Line + ":" + doc.Col + ", want " + (line - 1) + ":14");
+        Press(wNow, Keys.Down);
+        Check(docNow.Col() == 12, $"Down after typing moved to column {docNow.Col()}, want 12");
+        Press(wNow, Keys.Left);
+        Press(wNow, Keys.Up);
+        Press(wNow, Keys.Right);
+        Check(docNow.Line() == line - 1 && docNow.Col() == 14, $"Left, Up, Right moved to {docNow.Line()}:{docNow.Col()}, want {line - 1}:14");
 
         // With any physical key, if Mods is Ctrl it works as Ctrl (for setups that map CapsLock to Ctrl)
         var caps = 57;
         Send(EventKind.KeyDown, caps, Keys.ModCtrl);
-        Check(w.Ctrl, "Mods did not make Ctrl down");
+        Check(wNow.Ctrl, "Mods did not make Ctrl down");
         Send(EventKind.KeyUp, caps);
-        Check(!w.Ctrl, "Mods did not make Ctrl up");
+        Check(!wNow.Ctrl, "Mods did not make Ctrl up");
 
         // Feed them in the order they arrive from lub.
         // The a typed while hidden belongs to the game and does not go into the Document
         Send(EventKind.KeyDown, Keys.F1);
         Send(EventKind.KeyDown, Keys.LeftCtrl, Keys.ModCtrl);
         Send(EventKind.KeyUp, Keys.LeftCtrl);
-        Check(!w.Ctrl, "Ctrl stayed down after it was released while hidden");
+        Check(!wNow.Ctrl, "Ctrl stayed down after it was released while hidden");
         Send(EventKind.KeyUp, Keys.F1);
         Send(EventKind.KeyDown, Keys.A);
         Send(EventKind.KeyUp, Keys.A);
         Send(EventKind.KeyDown, Keys.F1);
         Send(EventKind.KeyUp, Keys.F1);
-        Check(!w.OnGame, "lider is not active after pressing F1 twice");
+        Check(!wNow.OnGame(), "lider is not active after pressing F1 twice");
         Send(EventKind.KeyDown, Keys.A);
         Send(EventKind.KeyUp, Keys.A);
-        Check(doc.Text(doc.Line) == "    // 日本aa語のコメント", "typed after F1: " + doc.Text(doc.Line));
+        Check(docNow.Text(docNow.Line()) == "    // 日本aa語のコメント", $"typed after F1: {docNow.Text(docNow.Line())}");
 
         // JIS layout: the US [ position is @, Shift+2 is ", and the ¥ and "ろ" keys. Hankaku/Zenkaku does not type a character
         Type(47, 0, '@', '@');
@@ -115,23 +108,23 @@ public static class TestKeys
         Type(135, Keys.ModShift, '_', '\\');
         Type(53, 0, 0, 0);
         Type(137, 0, 0xA5, 0xA5);
-        Check(doc.Text(doc.Line) == "    // 日本aa@\"\\_¥語のコメント", "typed on JIS: " + doc.Text(doc.Line));
+        Check(docNow.Text(docNow.Line()) == "    // 日本aa@\"\\_¥語のコメント", $"typed on JIS: {docNow.Text(docNow.Line())}");
 
         // The keymap is also looked up by logical key: Ctrl with the JIS @ does nothing, and Ctrl with the [ at the US ] position moves to the previous block
-        var jisLine = doc.Line;
+        var jisLine = docNow.Line();
         Type(47, Keys.ModCtrl, '@', '@');
-        Check(doc.Line == jisLine, "Ctrl+@ ran the binding of Ctrl+[: line " + doc.Line);
-        var deep = doc.Find("return 1;");
+        Check(docNow.Line() == jisLine, $"Ctrl+@ ran the binding of Ctrl+[: line {docNow.Line()}");
+        var deep = docNow.Find("return 1;");
         Check(deep, "no 'return 1;'");
-        var bodyLine = doc.Line;
+        var bodyLine = docNow.Line();
         Type(48, Keys.ModCtrl, '[', '[');
-        Check(doc.Line < bodyLine, "Ctrl+[ on JIS did not move from line " + bodyLine);
+        Check(docNow.Line() < bodyLine, $"Ctrl+[ on JIS did not move from line {bodyLine}");
         Send(EventKind.KeyUp, Keys.LeftCtrl);
 
         Send(EventKind.KeyDown, Keys.F1);
         Send(EventKind.KeyDown, Keys.F1);
         Send(EventKind.KeyUp, Keys.F1);
-        Check(w.OnGame, "holding F1 toggled lider more than once");
+        Check(wNow.OnGame(), "holding F1 toggled lider more than once");
         if (failed)
             return;
         Console.WriteLine("PASS");
@@ -140,7 +133,7 @@ public static class TestKeys
 
     // lider's columns (Utf8.Cells, the columns where MonoText places characters) match the width the editor drew: width of the full-width line = number of columns x the column width derived from the ASCII line (line asciiLine, 1-based).
     // The ASCII line is split into per-word commands by highlighting, so the widths of the text commands on that line are added up
-    static void CheckCells(Document doc, string wide, int asciiLine)
+    void CheckCells(Document doc, string wide, int asciiLine)
     {
         var n = EditorHost.Draw(doc.Id, PanelView.BasePxW, PanelView.BasePxH);
         var ascii = doc.Text(asciiLine - 1);
@@ -156,38 +149,38 @@ public static class TestKeys
                 asciiW += EditorHost.CmdW(i);
         }
         var cell = asciiW / Utf8.Bytes(ascii);
-        Check(wideW > 0 && cell > 0 && System.Math.Abs(wideW - Utf8.Cells(wide, Utf8.Bytes(wide)) * cell) < 0.01f,
-            "'" + wide + "' is " + wideW + " px wide in the editor, " + Utf8.Cells(wide, Utf8.Bytes(wide)) + " cells of " + cell + " px in lider");
+        Check(wideW > 0 && cell > 0 && Math.Abs(wideW - Utf8.Cells(wide, Utf8.Bytes(wide)) * cell) < 0.01f,
+            $"'{wide}' is {wideW} px wide in the editor, {Utf8.Cells(wide, Utf8.Bytes(wide))} cells of {cell} px in lider");
     }
 
-    static void Send(EventKind kind, int key, int mods = 0)
+    void Send(EventKind kind, int key, int mods = 0)
     {
-        Lider.OnEvent(new EventData
-        {
+        // TODO(tcs): an InputEvent is one of several record structs: new KeyDownEvent(…), new MouseMoveEvent(…)
+        lider.OnEvent(new InputEvent {
             Kind = kind, Key = key, Mods = mods,
             Typed = Keys.UsChar(key, (mods & Keys.ModShift) != 0), Plain = Keys.UsChar(key, false),
         });
     }
 
-    static void Type(int key, int mods, int typed, int plain)
+    void Type(int key, int mods, int typed, int plain)
     {
-        Lider.OnEvent(new EventData { Kind = EventKind.KeyDown, Key = key, Mods = mods, Typed = typed, Plain = plain });
-        Lider.OnEvent(new EventData { Kind = EventKind.KeyUp, Key = key, Mods = mods, Typed = typed, Plain = plain });
+        lider.OnEvent(new KeyDownEvent(key, mods, typed, plain));
+        lider.OnEvent(new KeyUpEvent(key, mods, typed, plain));
     }
 
     static void Press(Workspace w, int key)
     {
-        w.Key(key, true);
-        w.Key(key, false);
+        _ = w.Key(key, true);
+        _ = w.Key(key, false);
     }
 
     // Report only the first failure and exit
-    static void Check(bool cond, string message)
+    void Check(bool cond, string message)
     {
         if (cond || failed)
             return;
         failed = true;
-        Console.WriteLine("FAIL " + message);
+        Console.WriteLine($"FAIL {message}");
         App.Quit(1);
     }
 }

@@ -1,11 +1,9 @@
 // List of commands that drew a view (rect, text, clip). Read by lider on the side that draws into the window texture.
 // Fonts are measured with the dimensions of lider's single monospace font: width is the sum per character, full-width characters take 2 columns, and tab takes Style.TabSize columns.
-using System;
-using System.Collections.Generic;
 
 namespace LiderEditor;
 
-public static class DrawList
+static class DrawList
 {
     public const int KindRect = 1;
     public const int KindText = 2;
@@ -15,23 +13,23 @@ public static class DrawList
     public static float CellW = 8;
     public static float LineH = 16;
 
-    public static int Count;
-    public static readonly List<int> Kind = new List<int>();
-    public static readonly List<float> X = new List<float>();
-    public static readonly List<float> Y = new List<float>();
-    public static readonly List<float> W = new List<float>();
-    public static readonly List<float> H = new List<float>();
-    public static readonly List<int> Color = new List<int>();
-    public static readonly List<string> Text = new List<string>();
-    public static readonly List<int> Font = new List<int>();
-    public static readonly List<int> Line = new List<int>();
+    public static int Count = 0;
+    public static readonly List<int> Kind = [];
+    public static readonly List<float> X = [];
+    public static readonly List<float> Y = [];
+    public static readonly List<float> W = [];
+    public static readonly List<float> H = [];
+    public static readonly List<int> Color = [];
+    public static readonly List<string> Text = [];
+    public static readonly List<int> Font = [];
+    public static readonly List<int> Line = [];
 
     // Line number attached to commands (the line while drawing a text line, otherwise 0). -1 during Overlay
-    public static int Tag;
-    public static bool Overlay;
+    public static int Tag = 0;
+    public static bool Overlay = false;
 
     // Stack of clip rectangles (a sequence of x, y, w, h)
-    static readonly List<float> clips = new List<float>();
+    static readonly List<float> clips = [];
 
     public static void Clear(float w, float h)
     {
@@ -149,6 +147,6 @@ public static class DrawList
 
     public static float Round(float n)
     {
-        return n >= 0 ? (float)Math.Floor(n + 0.5f) : (float)Math.Ceiling(n - 0.5f);
+        return n >= 0 ? Math.Floor(n + 0.5f) : Math.Ceiling(n - 0.5f);
     }
 }

@@ -1,16 +1,15 @@
 using Lub;
 
-public static class Game
+class Game : IGame
 {
-    public static void OnInit() { }
+    public void Init() { }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
         Gfx.BeginPass(
-            new PassOpts
-            {
+            new PassOptions {
                 Target = Gfx.MainTex,
-                ClearColor = new float[] { 0.1f, 0.12f, 0.18f, 1 },
+                ClearColor = new Color(0.1f, 0.12f, 0.18f),
             }
         );
         Gfx.EndPass();

@@ -1,12 +1,10 @@
 // Editor colors, padding, and font ids.
 // Colors are Lite XL's default colors (colors/default.lua) with lider's colors layered on top (a night indigo background, no warm colors for text).
 // Colors are numbers with RGBA packed into 32 bits (R in the top 8 bits).
-using System.Collections.Generic;
-using TinySystem.Text;
 
 namespace LiderEditor;
 
-public static class Style
+static class Style
 {
     public const float PaddingX = 14;
     public const float PaddingY = 7;
@@ -55,13 +53,11 @@ public static class Style
     public static readonly int NagbarText = Hex("#e8ecf6");
 
     // Colors per token kind (TokenType). Amber is reserved for execution and values, so text uses no warm colors
-    static List<int>? syntax;
+    static List<int>? syntax = null;
 
     public static int Syntax(int type)
     {
-        if (syntax == null)
-            syntax = new List<int>
-            {
+        var syntaxNow = syntax ?? [
                 Hex("#ccd4ee"), // normal
                 Hex("#ccd4ee"), // symbol
                 Hex("#606c92"), // comment
@@ -72,8 +68,9 @@ public static class Style
                 Hex("#8fd0a8"), // string
                 Hex("#93a9d6"), // operator
                 Hex("#8fb4ff"), // function
-            };
-        return syntax[type];
+            ];
+        syntax = syntaxNow;
+        return syntaxNow[type];
     }
 
     public static int Rgba(int r, int g, int b, int a)
@@ -84,11 +81,11 @@ public static class Style
     // "#rrggbb" or "#rrggbbaa"
     public static int Hex(string s)
     {
-        var u = new Utf8Bytes(s);
-        var r = Digit(u[1]) * 16 + Digit(u[2]);
-        var g = Digit(u[3]) * 16 + Digit(u[4]);
-        var b = Digit(u[5]) * 16 + Digit(u[6]);
-        var a = u.Length >= 9 ? Digit(u[7]) * 16 + Digit(u[8]) : 255;
+        var u = s;
+        var r = Digit(u.ByteAt(1)) * 16 + Digit(u.ByteAt(2));
+        var g = Digit(u.ByteAt(3)) * 16 + Digit(u.ByteAt(4));
+        var b = Digit(u.ByteAt(5)) * 16 + Digit(u.ByteAt(6));
+        var a = u.ByteCount() >= 9 ? Digit(u.ByteAt(7)) * 16 + Digit(u.ByteAt(8)) : 255;
         return Rgba(r, g, b, a);
     }
 

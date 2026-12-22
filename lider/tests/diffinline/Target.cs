@@ -1,7 +1,7 @@
 // The file tests/diffinline opens and edits.
-public static class DiffInlineTarget
+static class DiffInlineTarget
 {
-    public static int Hp;
+    public static int Hp = 0;
 
     public static void Step()
     {

@@ -3,54 +3,51 @@
 // If there are several, up to MaxMarks instance marks are listed on the class declaration line. Clicking one selects it.
 // Instances are identified by their table address (InspectNode.Id). The index in a list changes as elements are added or removed, so it is not used to mark an instance.
 // lub holds the selected instance weakly, and the selection is cleared when it is collected or no longer reachable from statics (it does not move to another instance).
-using TinySystem.Text;
-using System;
-using System.Collections.Generic;
 using Lub;
 
 namespace LiderCore;
 
 // One clickable mark on a class declaration line
-public class FieldMark
+class FieldMark
 {
     public string Class = "";
     // Instance Id. "" is the mark that shows more
     public string Id = "";
     // Text to show ("#a3f2", "… 全 9 個")
     public string Text = "";
-    public bool Selected;
+    public bool Selected = false;
     // Where it was drawn in the window (set by PanelView when drawing)
-    public float X0;
-    public float X1;
+    public float X0 = 0;
+    public float X1 = 0;
 }
 
-public class FieldValue
+class FieldValue
 {
     // Line (from 1)
-    public int Line;
+    public required int Line;
     // Value ("" for class lines)
     public string Text = "";
     // Path of the value node (the Path of Watched.Inspect; "" for class lines)
     public string Path = "";
     // Strength of the highlight after a change (0 to 1)
-    public float Glow;
+    public float Glow = 0;
     // For numbers, the values of recent frames (oldest first; null if not a number)
-    public List<float>? History;
+    public List<float>? History = null;
     // The field's class, or the class of the declaration
     public string Class = "";
     // Marks on the class line (marks for the several instances, and the mark that shows more)
-    public readonly List<FieldMark> Marks = new List<FieldMark>();
+    public List<FieldMark> Marks = [];
 }
 
 // An instance found by walking from statics
-public class FoundInstance
+class FoundInstance
 {
     public string Class = "";
     public string Path = "";
     public string Id = "";
 }
 
-public class FieldValues
+class FieldValues
 {
     // Interval for searching for instances again, and the limits on walk depth and children per node
     const int DiscoverFrames = 15;
@@ -60,45 +57,42 @@ public class FieldValues
     const int MaxMarks = 4;
 
     // class → found instances (in the order found)
-    Dictionary<string, List<FoundInstance>> instances = new Dictionary<string, List<FoundInstance>>();
+    Dictionary<string, List<FoundInstance>> instances = [];
     // class → Id of the selected instance
-    readonly Dictionary<string, string> selected = new Dictionary<string, string>();
+    Dictionary<string, string> selected = [];
     // class → index of the first listed instance
-    readonly Dictionary<string, int> pages = new Dictionary<string, int>();
-    readonly ValueFlash flash = new ValueFlash();
-    int frame;
+    Dictionary<string, int> pages = [];
+    ValueFlash flash = new ValueFlash { };
+    int frame = 0;
 
     // Called every frame
     public void Refresh()
     {
         flash.Tick();
-        if (frame++ % DiscoverFrames == 0)
+        var now = frame;
+        frame++;
+        if (now % DiscoverFrames == 0)
         {
             Discover();
             Forget();
         }
     }
 
-    // History of numeric values over recent frames (one per frame the game advanced; appended only while shown)
-    class History
-    {
-        public List<float> Values = new List<float>();
-        // The last frame appended (GameApp.Frames)
-        public int Frame = -1;
-    }
-
-    readonly Dictionary<string, History> histories = new Dictionary<string, History>();
+    Dictionary<string, History> histories = [];
 
     // Appends the current value to key's history and returns it (null if not a number)
     List<float>? Sample(string key, string text)
     {
-        if (!float.TryParse(text, out var v))
+        if (text.ToFloatOrNull() is not { } v)
             return null;
-        if (!histories.TryGetValue(key, out var h))
+        var hOrNull = histories.GetOrNull(key);
+        if (hOrNull == null)
         {
-            h = new History();
-            histories[key] = h;
+            var hNow = new History { };
+            hOrNull = hNow;
+            histories[key] = hNow;
         }
+        var h = hOrNull ?? throw new Exception("no h");
         if (h.Frame != GameApp.Frames)
         {
             h.Frame = GameApp.Frames;
@@ -112,10 +106,10 @@ public class FieldValues
     // Discards histories that have not been shown for a while
     void Forget()
     {
-        var gone = new List<string>();
-        foreach (var pair in histories)
-            if (GameApp.Frames - pair.Value.Frame > TraceLog.Fade)
-                gone.Add(pair.Key);
+        List<string> gone = [];
+        foreach (var (key2, value) in histories.Pairs())
+            if (GameApp.Frames - value.Frame > TraceLog.Fade)
+                gone.Add(key2);
         foreach (var key in gone)
             histories.Remove(key);
     }
@@ -123,20 +117,23 @@ public class FieldValues
     // Finds instances by walking from statics (each instance once, at the first path found), and clears the selection of instances that were collected or are no longer reachable
     void Discover()
     {
-        instances = new Dictionary<string, List<FoundInstance>>();
+        instances = [];
         foreach (var n in Watched.InspectInstances(MaxDepth, MaxChildren))
         {
-            if (!instances.TryGetValue(n.Type, out var list))
+            var listOrNull = instances.GetOrNull(n.Type);
+            if (listOrNull == null)
             {
-                list = new List<FoundInstance>();
-                instances[n.Type] = list;
+                List<FoundInstance> listNow = [];
+                listOrNull = listNow;
+                instances[n.Type] = listNow;
             }
+            var list = listOrNull ?? throw new Exception("no list");
             list.Add(new FoundInstance { Path = n.Path, Id = n.Id });
         }
-        var gone = new List<string>();
-        foreach (var pair in selected)
-            if (!Watched.InspectPinned(pair.Key, pair.Value) || !instances.TryGetValue(pair.Key, out var found) || IndexOf(found, pair.Value) < 0)
-                gone.Add(pair.Key);
+        List<string> gone = [];
+        foreach (var (key, value) in selected.Pairs())
+            if (!Watched.InspectPinned(key, value) || instances.GetOrNull(key) is not { } found || IndexOf(found, value) < 0)
+                gone.Add(key);
         foreach (var cls in gone)
         {
             selected.Remove(cls);
@@ -155,8 +152,8 @@ public class FieldValues
     // Current values of the fields among the declarations on lines first to last (from 1)
     public List<FieldValue> For(List<Declaration> declarations, int first, int last)
     {
-        var shown = new List<FieldValue>();
-        var read = new Dictionary<string, List<InspectNode>>();
+        List<FieldValue> shown = [];
+        Dictionary<string, List<InspectNode>> read = [];
         foreach (var d in declarations)
         {
             if (d.Const || d.Line + 1 < first || d.Line + 1 > last)
@@ -165,7 +162,7 @@ public class FieldValues
             if (d.IsType)
             {
                 var type = parts.Last;
-                if (instances.TryGetValue(type, out var all) && all.Count > 1)
+                if (instances.GetOrNull(type) is { } all && all.Count > 1)
                     shown.Add(ClassLine(d.Line + 1, type, all));
                 continue;
             }
@@ -174,55 +171,50 @@ public class FieldValues
             var cls = parts.Class;
             var field = parts.Last;
             var value = new FieldValue { Line = d.Line + 1, Class = cls };
-            var node = Child(read, cls, field);
-            if (node != null)
+            var nodeOrNull = Child(read, cls, field);
+            if (nodeOrNull is { } n)
             {
-                value.Text = node.Text;
-                value.Path = node.Path;
-                value.Glow = flash.Track(node.Path, node.Text);
-                value.History = Sample(node.Path, node.Text);
+                value.Text = n.Text;
+                value.Path = n.Path;
+                value.Glow = flash.Track(n.Path, n.Text);
+                value.History = Sample(n.Path, n.Text);
                 shown.Add(value);
                 continue;
             }
-            if (!instances.TryGetValue(cls, out var list) || list.Count == 0 || !IsField(read, list[0].Path, field))
+            if (instances.GetOrNull(cls) is not { } list || list.Count == 0 || !IsField(read, list[0].Path, field))
                 continue;
-            var one = list.Count == 1 ? list[0] : null;
-            if (one == null && selected.TryGetValue(cls, out var id) && IndexOf(list, id) >= 0)
-                one = list[IndexOf(list, id)];
-            if (one == null)
+            var oneOrNull = list.Count == 1 ? list[0] : null;
+            if (oneOrNull == null && selected.GetOrNull(cls) is { } id && IndexOf(list, id) >= 0)
+                oneOrNull = list[IndexOf(list, id)];
+            if (oneOrNull is not { } one)
                 continue;
             // Even if the order shifts before the next search, it does not read a different instance
             var path = Fresh(read, one);
-            node = path != "" ? Child(read, path, field) : null;
-            if (node == null)
+            nodeOrNull = path != "" ? Child(read, path, field) : null;
+            if (nodeOrNull is not { } node)
                 continue;
             value.Text = node.Text;
             value.Path = node.Path;
             // Remembered per instance so it does not light up when the order shifts and the path changes
-            value.Glow = flash.Track(one.Id + "." + field, node.Text);
+            value.Glow = flash.Track($"{one.Id}.{field}", node.Text);
             // Remembered per instance so it follows the same instance even if the order shifts
-            value.History = Sample(one.Id + "." + field, node.Text);
+            value.History = Sample($"{one.Id}.{field}", node.Text);
             shown.Add(value);
         }
         return shown;
     }
 
-    // The last part of a declaration name and the part before it (the class; "" if there is only one part). Cached per name to avoid splitting every frame
-    class NameParts
-    {
-        public string Class = "";
-        public string Last = "";
-    }
-
-    readonly Dictionary<string, NameParts> names = new Dictionary<string, NameParts>();
+    Dictionary<string, NameParts> names = [];
 
     NameParts PartsOf(string name)
     {
-        if (names.TryGetValue(name, out var parts))
-            return parts;
-        parts = new NameParts();
+        var partsOrNull = names.GetOrNull(name);
+        if (partsOrNull is { } p)
+            return p;
+        var parts = new NameParts { };
+        partsOrNull = parts;
         var dot = LastDot(name);
-        parts.Last = Utf8.Sub(name, dot + 1);
+        parts.Last = Utf8.From(name, dot + 1);
         if (dot >= 0)
         {
             var start = LastDot(Utf8.Sub(name, 0, dot)) + 1;
@@ -236,17 +228,18 @@ public class FieldValues
     FieldValue ClassLine(int line, string cls, List<FoundInstance> list)
     {
         var row = new FieldValue { Line = line, Class = cls };
-        var start = pages.TryGetValue(cls, out var page) && page < list.Count ? page : 0;
+        var start = pages.GetOrNull(cls) is { } page && page < list.Count ? page : 0;
         var end = Math.Min(list.Count, start + MaxMarks);
-        var chosen = selected.TryGetValue(cls, out var id) ? IndexOf(list, id) : -1;
+        var idOrNull = selected.GetOrNull(cls);
+        var chosen = idOrNull is { } id ? IndexOf(list, id) : -1;
         var inside = chosen >= start && chosen < end;
         for (var i = start; i < end; i++)
         {
             var found = !inside && chosen >= 0 && i == end - 1 ? list[chosen] : list[i];
-            row.Marks.Add(new FieldMark { Class = cls, Id = found.Id, Text = Tag(found.Id), Selected = found.Id == id });
+            row.Marks.Add(new FieldMark { Class = cls, Id = found.Id, Text = Tag(found.Id), Selected = found.Id == idOrNull });
         }
         if (list.Count > MaxMarks)
-            row.Marks.Add(new FieldMark { Class = cls, Text = "… 全 " + list.Count + " 個" });
+            row.Marks.Add(new FieldMark { Class = cls, Text = $"… 全 {list.Count} 個" });
         return row;
     }
 
@@ -266,7 +259,7 @@ public class FieldValues
         if (cut <= 0)
             return path;
         var parent = Utf8.Sub(path, 0, cut);
-        Child(read, parent, "");
+        _ = Child(read, parent, "");
         foreach (var c in read[parent])
             if (c.Id == found.Id)
             {
@@ -284,11 +277,14 @@ public class FieldValues
     // The child node of path named name (children looked up are recorded in read)
     static InspectNode? Child(Dictionary<string, List<InspectNode>> read, string path, string name)
     {
-        if (!read.TryGetValue(path, out var children))
+        var childrenOrNull = read.GetOrNull(path);
+        if (childrenOrNull == null)
         {
-            children = Watched.Inspect(path, 0, MaxChildren);
-            read[path] = children;
+            var c = Watched.Inspect(path, 0, MaxChildren);
+            childrenOrNull = c;
+            read[path] = c;
         }
+        var children = childrenOrNull ?? throw new Exception("no children");
         foreach (var c in children)
             if (c.Name == name)
                 return c;
@@ -306,26 +302,26 @@ public class FieldValues
     // A mark made by shortening the instance Id ("#a3f2"). Used only for display (two can match by chance)
     public static string Tag(string id)
     {
-        const string digits = "0123456789abcdef";
+        var digits = "0123456789abcdef";
         var h = 0;
-        var u = new Utf8Bytes(id);
-        for (var i = 0; i < u.Length; i++)
-            h = (h * 33 + u[i]) % 65521;
+        var u = id;
+        for (var i = 0; i < u.ByteCount(); i++)
+            h = (h * 33 + u.ByteAt(i)) % 65521;
         h = h * 31 % 65521;
         var s = "#";
         for (var shift = 12; shift >= 0; shift -= 4)
-            s += Utf8.Sub(digits, (h >> shift) & 15, 1);
+            s = $"{s}{Utf8.Sub(digits, (h >> shift) & 15, 1)}";
         return s;
     }
 
     // The instance found from statics whose Id is id (null if none)
     public FoundInstance? Find(string id)
     {
-        foreach (var pair in instances)
+        foreach (var (key, value) in instances.Pairs())
         {
-            var at = IndexOf(pair.Value, id);
+            var at = IndexOf(value, id);
             if (at >= 0)
-                return new FoundInstance { Class = pair.Key, Path = pair.Value[at].Path, Id = id };
+                return new FoundInstance { Class = key, Path = value[at].Path, Id = id };
         }
         return null;
     }
@@ -333,14 +329,14 @@ public class FieldValues
     // Path of instance id of class cls ("" if not listed)
     public string PathOf(string cls, string id)
     {
-        if (instances.TryGetValue(cls, out var list) && IndexOf(list, id) >= 0)
+        if (instances.GetOrNull(cls) is { } list && IndexOf(list, id) >= 0)
             return list[IndexOf(list, id)].Path;
         return "";
     }
 
     public bool IsSelected(string cls, string id)
     {
-        return selected.TryGetValue(cls, out var now) && now == id;
+        return selected.GetOrNull(cls) is { } now && now == id;
     }
 
     void Choose(string cls, FoundInstance found)
@@ -355,11 +351,11 @@ public class FieldValues
         var at = path;
         while (at != "")
         {
-            foreach (var pair in instances)
-                foreach (var found in pair.Value)
+            foreach (var (key, value) in instances.Pairs())
+                foreach (var found in value)
                     if (found.Path == at)
                     {
-                        Choose(pair.Key, found);
+                        Choose(key, found);
                         return;
                     }
             var dot = LastDot(at);
@@ -370,7 +366,7 @@ public class FieldValues
     // Selects an instance (deselects it if already selected)
     public void Toggle(string cls, string id)
     {
-        if (!instances.TryGetValue(cls, out var list) || IndexOf(list, id) < 0)
+        if (instances.GetOrNull(cls) is not { } list || IndexOf(list, id) < 0)
             return;
         if (IsSelected(cls, id))
         {
@@ -384,19 +380,34 @@ public class FieldValues
     // Lists the next instances on the class line (after the last comes the first)
     public void NextPage(string cls)
     {
-        if (!instances.TryGetValue(cls, out var list))
+        if (instances.GetOrNull(cls) is not { } list)
             return;
-        var next = (pages.TryGetValue(cls, out var page) ? page : 0) + MaxMarks;
+        var next = (pages.GetOrNull(cls) ?? 0) + MaxMarks;
         pages[cls] = next < list.Count ? next : 0;
     }
 }
 
+// History of numeric values over recent frames (one per frame the game advanced; appended only while shown)
+class History
+{
+    public List<float> Values = [];
+    // The last frame appended (GameApp.Frames)
+    public int Frame = -1;
+}
+
+// The last part of a declaration name and the part before it (the class; "" if there is only one part). Cached per name to avoid splitting every frame
+class NameParts
+{
+    public string Class = "";
+    public string Last = "";
+}
+
 // Remembers values, and when a value that has not changed for a while (SteadyFrames) changes, returns a highlight strength for the following SteadyFrames
-public class ValueFlash
+class ValueFlash
 {
     public const int SteadyFrames = 20;
-    readonly Dictionary<string, SeenValue> seen = new Dictionary<string, SeenValue>();
-    int frame;
+    Dictionary<string, SeenValue> seen = [];
+    int frame = 0;
 
     public void Tick()
     {
@@ -404,21 +415,24 @@ public class ValueFlash
         // Forgets values that are no longer looked up
         if (frame % 60 != 0)
             return;
-        var stale = new List<string>();
-        foreach (var pair in seen)
-            if (frame - pair.Value.LastFrame > 60)
-                stale.Add(pair.Key);
+        List<string> stale = [];
+        foreach (var (key, value) in seen.Pairs())
+            if (frame - value.LastFrame > 60)
+                stale.Add(key);
         foreach (var k in stale)
             seen.Remove(k);
     }
 
     public float Track(string path, string text)
     {
-        if (!seen.TryGetValue(path, out var v))
+        var vOrNull = seen.GetOrNull(path);
+        if (vOrNull == null)
         {
-            v = new SeenValue { Text = text, Since = frame };
-            seen[path] = v;
+            var vNow = new SeenValue { Text = text, Since = frame };
+            vOrNull = vNow;
+            seen[path] = vNow;
         }
+        var v = vOrNull ?? throw new Exception("no v");
         v.LastFrame = frame;
         if (v.Text != text)
         {
@@ -436,8 +450,8 @@ class SeenValue
 {
     public string Text = "";
     // The frame when it became the current Text
-    public int Since;
+    public required int Since;
     // The frame when it changed after a steady period (-1 = none)
     public int ChangedAt = -1;
-    public int LastFrame;
+    public int LastFrame = 0;
 }

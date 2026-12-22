@@ -1,19 +1,17 @@
 // Input field in the strip at the bottom of the window (Lite XL's core/commandview.lua). Find, replace, go to line, open file, save as.
 // Builds suggestions from the typed text, selects with up/down, and confirms with Return. Escape closes it.
-using System;
-using System.Collections.Generic;
 
 namespace LiderEditor;
 
-public class Suggestion
+class Suggestion
 {
     public string Text = "";
     public string Info = "";
     // Line of the go-to-line suggestion (0 = none)
-    public int Line;
+    public int Line = 0;
 }
 
-public class CommandView
+class CommandView
 {
     public const int None = 0;
     public const int Find = 1;
@@ -26,30 +24,33 @@ public class CommandView
 
     const int MaxSuggestions = 10;
 
-    public readonly DocView View;
-    public int Kind;
+    public required DocView View;
+    public int Kind = 0;
     public string Label = "";
     public bool ShowSuggestions = true;
     public bool Typeahead = true;
-    public List<Suggestion> Suggestions = new List<Suggestion>();
+    public List<Suggestion> Suggestions = [];
     public int SuggestionIdx = 1;
     int suggestionsOffset = 1;
-    float suggestionsHeight;
-    float selectionOffset;
-    int lastChangeId;
+    float suggestionsHeight = 0;
+    float selectionOffset = 0;
+    int lastChangeId = 0;
     string lastText = "";
-    string? saveSuggestion;
+    string? saveSuggestion = null;
 
     // Data for the opened command
     public string ReplaceOld = "";
-    public int GoToView;
-    List<Suggestion>? goToItems;
-    List<string>? projectFiles;
+    public int GoToView = 0;
+    List<Suggestion>? goToItems = null;
+    List<string>? projectFiles = null;
 
-    public CommandView()
+    public static CommandView Make()
     {
-        View = new DocView(new Doc { SingleLine = true }, true);
-        View.SizeY = 0;
+        var doc = Doc.Make();
+        doc.SingleLine = true;
+        var itsView = new DocView { Doc = doc, Bar = true };
+        itsView.SizeY = 0;
+        return new CommandView { View = itsView };
     }
 
     public bool IsOpen()
@@ -93,7 +94,7 @@ public class CommandView
             SetText(text ?? "", selectText);
         EditorCore.SetActive(EditorCore.CommandId);
         UpdateSuggestions();
-        Label = label + ": ";
+        Label = $"{label}: ";
         View.Label = Label;
     }
 
@@ -103,8 +104,10 @@ public class CommandView
         if (EditorCore.Active == EditorCore.CommandId)
             EditorCore.SetActive(EditorCore.LastActive);
         Kind = None;
-        View.Doc = new Doc { SingleLine = true };
-        Suggestions = new List<Suggestion>();
+        var doc = Doc.Make();
+        doc.SingleLine = true;
+        View.Doc = doc;
+        Suggestions = [];
         goToItems = null;
         projectFiles = null;
         if (!submitted)
@@ -152,8 +155,8 @@ public class CommandView
             if (text == current)
             {
                 var n = SuggestionIdx + dir;
-                if (n == 0 && saveSuggestion != null)
-                    SetText(saveSuggestion, false);
+                if (n == 0 && saveSuggestion is { } ss)
+                    SetText(ss, false);
                 else
                 {
                     SuggestionIdx = Overflow(n, Suggestions.Count);
@@ -166,7 +169,7 @@ public class CommandView
                 Complete();
             }
             lastChangeId = View.Doc.ChangeId();
-            Suggest(GetText());
+            _ = Suggest(GetText());
         }
         var maxVisible = Math.Min(MaxSuggestions, Suggestions.Count);
         if (dir > 0)
@@ -188,7 +191,7 @@ public class CommandView
     // Suggestions of the current command (search selects and shows the matches found here)
     List<Suggestion> Suggest(string text)
     {
-        var res = new List<Suggestion>();
+        List<Suggestion> res = [];
         if (Kind == Find)
         {
             Commands.UpdatePreview(text);
@@ -224,22 +227,21 @@ public class CommandView
 
     static bool AllDigits(string text)
     {
-        var u = new TinySystem.Text.Utf8Bytes(text);
-        for (var i = 0; i < u.Length; i++)
-            if (u[i] < '0' || u[i] > '9')
+        var u = text;
+        for (var i = 0; i < u.ByteCount(); i++)
+            if (u.ByteAt(i) < '0' || u.ByteAt(i) > '9')
                 return false;
         return true;
     }
 
     List<Suggestion> GoToItems()
     {
-        if (goToItems != null)
-            return goToItems;
-        var items = new List<Suggestion>();
-        var view = EditorCore.ViewOf(GoToView);
-        if (view != null)
+        if (goToItems is { } gti)
+            return gti;
+        List<Suggestion> items = [];
+        if (EditorCore.ViewOf(GoToView) is { } view)
             for (var i = 1; i <= view.Doc.Lines.Count; i++)
-                items.Add(new Suggestion { Text = view.Doc.Lines[i - 1], Line = i, Info = "line: " + i });
+                items.Add(new Suggestion { Text = view.Doc.Lines[i - 1], Line = i, Info = $"line: {i}" });
         goToItems = items;
         return items;
     }
@@ -247,8 +249,8 @@ public class CommandView
     // Items matching query, highest score first (ties keep the original order)
     static List<Suggestion> FuzzyItems(List<Suggestion> items, string query, bool files)
     {
-        var scored = new List<Suggestion>();
-        var scores = new List<int>();
+        List<Suggestion> scored = [];
+        List<int> scores = [];
         foreach (var item in items)
         {
             var score = Fuzzy.Match(item.Text, query, files);
@@ -265,15 +267,15 @@ public class CommandView
 
     List<Suggestion> FuzzyFiles(string query)
     {
-        if (projectFiles == null)
-            projectFiles = Paths.ProjectFiles() ?? new List<string>();
-        var items = new List<Suggestion>();
-        foreach (var f in projectFiles)
+        var pf = projectFiles ?? Paths.ProjectFiles() ?? [];
+        projectFiles = pf;
+        List<Suggestion> items = [];
+        foreach (var f in pf)
             items.Add(new Suggestion { Text = f });
         if (query != "")
             return FuzzyItems(items, query, true);
         // If empty, recently opened files (from the second, with the first one last) followed by all files
-        var res = new List<Suggestion>();
+        List<Suggestion> res = [];
         var recents = EditorCore.VisitedFiles;
         for (var i = 1; i < recents.Count; i++)
             res.Add(new Suggestion { Text = recents[i] });
@@ -345,7 +347,7 @@ public class CommandView
         var lh = SuggestionLineHeight();
         var dh = Style.DividerSize;
         var x = View.LineX();
-        var bh = (float)Math.Ceiling(suggestionsHeight);
+        var bh = Math.Ceiling(suggestionsHeight);
         var rx = View.PosX;
         var ry = View.PosY - bh - dh;
         var rw = View.SizeX;
@@ -363,9 +365,9 @@ public class CommandView
             var item = Suggestions[i - 1];
             var color = i == SuggestionIdx ? Style.Accent : Style.Text;
             var y = View.PosY - (i - first + 1) * lh - dh;
-            DrawList.DrawAligned(Style.Font, color, item.Text, 0, x, y, 0, lh);
+            _ = DrawList.DrawAligned(Style.Font, color, item.Text, 0, x, y, 0, lh);
             if (item.Info != "")
-                DrawList.DrawAligned(Style.Font, Style.Dim, item.Info, 2, x, y, View.SizeX - x - Style.PaddingX, lh);
+                _ = DrawList.DrawAligned(Style.Font, Style.Dim, item.Info, 2, x, y, View.SizeX - x - Style.PaddingX, lh);
         }
         DrawList.PopClip();
     }

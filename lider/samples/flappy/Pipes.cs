@@ -1,23 +1,15 @@
 // Pipes that scroll in from the right. Between the upper and lower pipe is a gap the bird can pass through.
-using System;
-using System.Collections.Generic;
 using Lub;
 
-public class Pipe
+class Pipe
 {
     public const float Width = 0.8f;
     public const float Gap = 2.0f;
     const float Length = 5.0f;
 
-    public float X;
-    public float GapY;
-    public bool Passed;
-
-    public Pipe(float x, float gapY)
-    {
-        X = x;
-        GapY = gapY;
-    }
+    public required float X;
+    public required float GapY;
+    public bool Passed = false;
 
     public bool Hits(Bird bird)
     {
@@ -31,22 +23,26 @@ public class Pipe
     {
         var scale = Mat4.Scale(new Vec3(Width, Length, Width));
         var top = Mat4.Translate(new Vec3(X, GapY + (Gap + Length) * 0.5f, 0)) * scale;
-        Gfx.Draw(36, Render.Cube(vp * top, Render.PipeColor), Render.Opts);
+        // TODO(tcs): the shader is an argument of its own now
+        // TODO(tcs): Shader of DrawOptions is gone
+        Gfx.Draw(Render.Opts.Shader, 36, Render.Cube(vp * top, Render.PipeColor), Render.Opts);
         var bottom =
             Mat4.Translate(new Vec3(X, GapY - (Gap + Length) * 0.5f, 0)) * scale;
-        Gfx.Draw(36, Render.Cube(vp * bottom, Render.PipeColor), Render.Opts);
+        // TODO(tcs): the shader is an argument of its own now
+        // TODO(tcs): Shader of DrawOptions is gone
+        Gfx.Draw(Render.Opts.Shader, 36, Render.Cube(vp * bottom, Render.PipeColor), Render.Opts);
     }
 }
 
-public class PipeField
+class PipeField
 {
     const float Speed = 2.0f;
     const float Spacing = 4.0f;
     const float SpawnX = 7.0f;
     const float EndX = -7.0f;
 
-    public List<Pipe> Pipes = new List<Pipe>();
-    float t;
+    public List<Pipe> Pipes = [];
+    float t = 0;
 
     public void Reset()
     {
@@ -59,9 +55,10 @@ public class PipeField
         t += dt;
         foreach (var pipe in Pipes)
             pipe.X -= Speed * dt;
+        // TODO(tcs): there is no RemoveAll any more: a loop, or Where, Select, OrderBy
         Pipes.RemoveAll(p => p.X < EndX);
         if (Pipes.Count == 0 || Pipes[Pipes.Count - 1].X < SpawnX - Spacing)
-            Pipes.Add(new Pipe(SpawnX, (float)Math.Sin(t * 1.7f) * 1.5f));
+            Pipes.Add(new Pipe { X = SpawnX, GapY = Math.Sin(t * 1.7f) * 1.5f });
         var passed = 0;
         foreach (var pipe in Pipes)
         {

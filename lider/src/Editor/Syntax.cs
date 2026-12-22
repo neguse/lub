@@ -19,13 +19,10 @@
 // Joins adjacent tokens of the same kind, or a token after a whitespace-only token, into one (Lite XL's push_token).
 // Being in the middle of a multi-line pattern is passed to the next line as the end-of-line state (the pattern number, 0 = none).
 // The text has no newlines, so the newline at the end of a line is not made a token (Lite XL removes it when drawing).
-using System;
-using System.Collections.Generic;
-using TinySystem.Text;
 
 namespace LiderEditor;
 
-public static class TokenType
+static class TokenType
 {
     public const int Normal = 0;
     public const int Symbol = 1;
@@ -40,29 +37,24 @@ public static class TokenType
 }
 
 // Tokens of one line
-public class LineTokens
+class LineTokens
 {
     public string Text = "";
-    public int InitState;
-    public int State;
-    public List<int> Types = new List<int>();
-    public List<string> Texts = new List<string>();
+    public required int InitState;
+    public int State = 0;
+    public List<int> Types = [];
+    public List<string> Texts = [];
 }
 
 // Rebuilds the tokens of each doc line as far as needed and remembers them.
 // Lines from the edited one onward are marked for rebuilding, and when requested they are rebuilt in order from the previous line's state
-public class Highlighter
+class Highlighter
 {
-    readonly Doc doc;
-    readonly List<LineTokens?> lines = new List<LineTokens?>();
-    public bool CSharp;
+    public required Doc Doc;
+    List<LineTokens?> lines = [];
+    public bool CSharp = false;
     // For lines from here on, the previous line's state may have changed
     int firstInvalid = 1;
-
-    public Highlighter(Doc doc)
-    {
-        this.doc = doc;
-    }
 
     public void SetCSharp(bool on)
     {
@@ -95,22 +87,21 @@ public class Highlighter
     // Tokens of line idx (from 1)
     public LineTokens GetLine(int idx)
     {
-        while (lines.Count < doc.Lines.Count)
+        while (lines.Count < Doc.Lines.Count)
             lines.Add(null);
-        while (lines.Count > doc.Lines.Count)
+        while (lines.Count > Doc.Lines.Count)
             lines.RemoveAt(lines.Count - 1);
         for (var i = Math.Max(1, firstInvalid); i <= idx; i++)
             Ensure(i);
         firstInvalid = Math.Max(firstInvalid, idx + 1);
-        return lines[idx - 1]!;
+        return lines[idx - 1] ?? throw new Exception("no line");
     }
 
     void Ensure(int i)
     {
-        var state = i > 1 ? lines[i - 2]!.State : 0;
-        var text = doc.Lines[i - 1];
-        var line = lines[i - 1];
-        if (line != null && line.InitState == state && line.Text == text)
+        var state = i > 1 ? (lines[i - 2] ?? throw new Exception("no line")).State : 0;
+        var text = Doc.Lines[i - 1];
+        if (lines[i - 1] is { } line && line.InitState == state && line.Text == text)
             return;
         var t = new LineTokens { Text = text, InitState = state };
         t.State = CSharp ? CSharpSyntax.Tokenize(text, state, t.Types, t.Texts) : Plain(text, t.Types, t.Texts);
@@ -128,7 +119,7 @@ public class Highlighter
     }
 }
 
-public static class CSharpSyntax
+static class CSharpSyntax
 {
     // Number of the multi-line pattern (state)
     const int BlockComment = 2;
@@ -137,18 +128,18 @@ public static class CSharpSyntax
     const int PlainString = 5;
     const int CharLiteral = 6;
 
-    static Dictionary<string, int>? symbols;
+    static Dictionary<string, int>? symbols = null;
 
     static Dictionary<string, int> Symbols()
     {
-        if (symbols != null)
-            return symbols;
-        var s = new Dictionary<string, int>();
+        if (symbols is { } symbolsNow)
+            return symbolsNow;
+        Dictionary<string, int> s = [];
         var keywords = "abstract as async await base break case catch checked class const continue default delegate do else enum event explicit extern finally fixed for foreach get goto if implicit in init interface internal is lock namespace new operator out override params partial private protected public readonly record ref required return sealed set sizeof stackalloc static struct switch this throw try typeof unchecked unsafe using value virtual volatile when where while yield";
-        foreach (var w in keywords.Split(' '))
+        foreach (var w in keywords.SplitBy(" "))
             s[w] = TokenType.Keyword;
         var types = "bool byte char decimal double dynamic float int long nint nuint object sbyte short string uint ulong ushort var void";
-        foreach (var w in types.Split(' '))
+        foreach (var w in types.SplitBy(" "))
             s[w] = TokenType.Keyword2;
         s["true"] = TokenType.Literal;
         s["false"] = TokenType.Literal;
@@ -159,18 +150,18 @@ public static class CSharpSyntax
 
     static bool IsWhitespace(string text)
     {
-        var u = new Utf8Bytes(text);
+        var u = text;
         var i = 0;
-        while (i < u.Length)
+        while (i < u.ByteCount())
         {
-            int b = u[i];
+            int b = u.ByteAt(i);
             if (Str.IsSpace(b))
             {
                 i++;
                 continue;
             }
             // Full-width space (U+3000)
-            if (b == 0xE3 && i + 2 < u.Length && u[i + 1] == 0x80 && u[i + 2] == 0x80)
+            if (b == 0xE3 && i + 2 < u.ByteCount() && u.ByteAt(i + 1) == 0x80 && u.ByteAt(i + 2) == 0x80)
             {
                 i += 3;
                 continue;
@@ -186,7 +177,7 @@ public static class CSharpSyntax
         if (n > 0 && (types[n - 1] == type || IsWhitespace(texts[n - 1])))
         {
             types[n - 1] = type;
-            texts[n - 1] = texts[n - 1] + text;
+            texts[n - 1] = $"{texts[n - 1]}{text}";
             return;
         }
         types.Add(type);
@@ -196,7 +187,7 @@ public static class CSharpSyntax
     // The kind from the name table if present, otherwise type
     static void PushNamed(List<int> types, List<string> texts, int type, string text)
     {
-        if (Symbols().TryGetValue(text, out var t))
+        if (Symbols().GetOrNull(text) is { } t)
             type = t;
         Push(types, texts, type, text);
     }
@@ -212,9 +203,9 @@ public static class CSharpSyntax
     }
 
     // Lua's %a (outside ASCII, treated as a letter except for symbols and full-width punctuation)
-    static bool IsAlphaAt(Utf8Bytes u, int at)
+    static bool IsAlphaAt(string u, int at)
     {
-        int b = u[at];
+        int b = u.ByteAt(at);
         if (b < 0x80)
             return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z');
         var cp = Str.Decode(u, at);
@@ -227,36 +218,36 @@ public static class CSharpSyntax
         return cp >= 0xA0;
     }
 
-    static bool IsIdentStart(Utf8Bytes u, int at)
+    static bool IsIdentStart(string u, int at)
     {
-        return u[at] == '_' || IsAlphaAt(u, at);
+        return u.ByteAt(at) == '_' || IsAlphaAt(u, at);
     }
 
-    static bool IsIdentPart(Utf8Bytes u, int at)
+    static bool IsIdentPart(string u, int at)
     {
-        return u[at] == '_' || IsDigit(u[at]) || IsAlphaAt(u, at);
+        return u.ByteAt(at) == '_' || IsDigit(u.ByteAt(at)) || IsAlphaAt(u, at);
     }
 
-    static int CharLen(Utf8Bytes u, int at)
+    static int CharLen(string u, int at)
     {
-        var n = Math.Max(1, Str.RuneBytes(u[at]));
-        return Math.Min(n, u.Length - at);
+        var n = Math.Max(1, Str.RuneBytes(u.ByteAt(at)));
+        return Math.Min(n, u.ByteCount() - at);
     }
 
     // End of the name continuing from at
-    static int IdentEnd(Utf8Bytes u, int at)
+    static int IdentEnd(string u, int at)
     {
         var i = at;
-        while (i < u.Length && IsIdentPart(u, i))
+        while (i < u.ByteCount() && IsIdentPart(u, i))
             i += CharLen(u, i);
         return i;
     }
 
     // Number of \ immediately before at
-    static int Backslashes(Utf8Bytes u, int at)
+    static int Backslashes(string u, int at)
     {
         var count = 0;
-        for (var i = at - 1; i >= 0 && u[i] == '\\'; i--)
+        for (var i = at - 1; i >= 0 && u.ByteAt(i) == '\\'; i--)
             count++;
         return count;
     }
@@ -284,7 +275,7 @@ public static class CSharpSyntax
     }
 
     // Where the state's closing mark starts from from onward (skips escaped ones; -1 if none)
-    static int FindClose(string text, Utf8Bytes u, int state, int from)
+    static int FindClose(string text, string u, int state, int from)
     {
         var close = Closer(state);
         var at = Str.Find(text, close, from);
@@ -294,30 +285,34 @@ public static class CSharpSyntax
     }
 
     // End of the number starting at at (-1 if not a number)
-    static int NumberEnd(Utf8Bytes u, int at)
+    static int NumberEnd(string u, int at)
     {
-        var n = u.Length;
-        int b = u[at];
-        if (b == '0' && at + 1 < n && (u[at + 1] == 'x' || u[at + 1] == 'X'))
+        var n = u.ByteCount();
+        int b = u.ByteAt(at);
+        if (b == '0' && at + 1 < n && (u.ByteAt(at + 1) == 'x' || u.ByteAt(at + 1) == 'X'))
         {
             var i = at + 2;
-            while (i < n && (IsHex(u[i]) || u[i] == '_'))
+            while (i < n && (IsHex(u.ByteAt(i)) || u.ByteAt(i) == '_'))
                 i++;
             if (i > at + 2)
             {
-                while (i < n && "uUlL".Contains(((char)u[i]).ToString()))
+                // TODO(tcs): $"{x}" writes a value
+                // TODO(tcs): there is no char: a character is a string (s.Chars()), its number an int (s.CodeAt(at))
+                while (i < n && "uUlL".Contains(((char)u.ByteAt(i)).ToString()))
                     i++;
                 return i;
             }
         }
-        if (b == '0' && at + 1 < n && (u[at + 1] == 'b' || u[at + 1] == 'B'))
+        if (b == '0' && at + 1 < n && (u.ByteAt(at + 1) == 'b' || u.ByteAt(at + 1) == 'B'))
         {
             var i = at + 2;
-            while (i < n && (u[i] == '0' || u[i] == '1' || u[i] == '_'))
+            while (i < n && (u.ByteAt(i) == '0' || u.ByteAt(i) == '1' || u.ByteAt(i) == '_'))
                 i++;
             if (i > at + 2)
             {
-                while (i < n && "uUlL".Contains(((char)u[i]).ToString()))
+                // TODO(tcs): $"{x}" writes a value
+                // TODO(tcs): there is no char: a character is a string (s.Chars()), its number an int (s.CodeAt(at))
+                while (i < n && "uUlL".Contains(((char)u.ByteAt(i)).ToString()))
                     i++;
                 return i;
             }
@@ -325,40 +320,46 @@ public static class CSharpSyntax
         if (IsDigit(b))
         {
             var i = at + 1;
-            while (i < n && (IsDigit(u[i]) || u[i] == '_'))
+            while (i < n && (IsDigit(u.ByteAt(i)) || u.ByteAt(i) == '_'))
                 i++;
-            if (i < n && u[i] == '.')
+            if (i < n && u.ByteAt(i) == '.')
                 i++;
-            while (i < n && (IsDigit(u[i]) || u[i] == '_'))
+            while (i < n && (IsDigit(u.ByteAt(i)) || u.ByteAt(i) == '_'))
                 i++;
             var mantissa = i;
             // Form with an exponent
-            if (i < n && (u[i] == 'e' || u[i] == 'E'))
+            if (i < n && (u.ByteAt(i) == 'e' || u.ByteAt(i) == 'E'))
             {
                 var j = i + 1;
-                if (j < n && (u[j] == '+' || u[j] == '-'))
+                if (j < n && (u.ByteAt(j) == '+' || u.ByteAt(j) == '-'))
                     j++;
                 var digits = j;
-                while (j < n && IsDigit(u[j]))
+                while (j < n && IsDigit(u.ByteAt(j)))
                     j++;
                 if (j > digits)
                 {
-                    if (j < n && "fFdDmM".Contains(((char)u[j]).ToString()))
+                    // TODO(tcs): $"{x}" writes a value
+                    // TODO(tcs): there is no char: a character is a string (s.Chars()), its number an int (s.CodeAt(at))
+                    if (j < n && "fFdDmM".Contains(((char)u.ByteAt(j)).ToString()))
                         j++;
                     return j;
                 }
             }
             i = mantissa;
-            while (i < n && "fFdDmMuUlL".Contains(((char)u[i]).ToString()))
+            // TODO(tcs): $"{x}" writes a value
+            // TODO(tcs): there is no char: a character is a string (s.Chars()), its number an int (s.CodeAt(at))
+            while (i < n && "fFdDmMuUlL".Contains(((char)u.ByteAt(i)).ToString()))
                 i++;
             return i;
         }
-        if (b == '.' && at + 1 < n && IsDigit(u[at + 1]))
+        if (b == '.' && at + 1 < n && IsDigit(u.ByteAt(at + 1)))
         {
             var i = at + 2;
-            while (i < n && (IsDigit(u[i]) || u[i] == '_'))
+            while (i < n && (IsDigit(u.ByteAt(i)) || u.ByteAt(i) == '_'))
                 i++;
-            if (i < n && "fFdDmM".Contains(((char)u[i]).ToString()))
+            // TODO(tcs): $"{x}" writes a value
+            // TODO(tcs): there is no char: a character is a string (s.Chars()), its number an int (s.CodeAt(at))
+            if (i < n && "fFdDmM".Contains(((char)u.ByteAt(i)).ToString()))
                 i++;
             return i;
         }
@@ -367,14 +368,16 @@ public static class CSharpSyntax
 
     static bool IsOperator(int b)
     {
+        // TODO(tcs): $"{x}" writes a value
+        // TODO(tcs): there is no char: a character is a string (s.Chars()), its number an int (s.CodeAt(at))
         return b < 0x80 && "+-=/*^%<>!~|&?:".Contains(((char)b).ToString());
     }
 
     // Adds the tokens of text to types and texts and returns the end-of-line state
     public static int Tokenize(string text, int state, List<int> types, List<string> texts)
     {
-        var u = new Utf8Bytes(text);
-        var n = u.Length;
+        var u = text;
+        var n = u.ByteCount();
         var i = 0;
         while (i < n)
         {
@@ -394,14 +397,14 @@ public static class CSharpSyntax
                 i = s + close;
                 continue;
             }
-            int b = u[i];
+            int b = u.ByteAt(i);
             // Comment
-            if (b == '/' && i + 1 < n && u[i + 1] == '/')
+            if (b == '/' && i + 1 < n && u.ByteAt(i + 1) == '/')
             {
                 PushNamed(types, texts, TokenType.Comment, Str.From(text, i));
                 break;
             }
-            if (b == '/' && i + 1 < n && u[i + 1] == '*')
+            if (b == '/' && i + 1 < n && u.ByteAt(i + 1) == '*')
             {
                 PushNamed(types, texts, TokenType.Comment, "/*");
                 state = BlockComment;
@@ -419,9 +422,9 @@ public static class CSharpSyntax
             if (b == '$' || b == '@')
             {
                 var j = i;
-                while (j < n && (u[j] == '$' || u[j] == '@'))
+                while (j < n && (u.ByteAt(j) == '$' || u.ByteAt(j) == '@'))
                     j++;
-                if (j < n && u[j] == '"' && Backslashes(u, i) % 2 == 0)
+                if (j < n && u.ByteAt(j) == '"' && Backslashes(u, i) % 2 == 0)
                 {
                     PushNamed(types, texts, TokenType.String, Str.Slice(text, i, j + 1 - i));
                     state = MarkedString;
@@ -440,9 +443,9 @@ public static class CSharpSyntax
             if (i == 0)
             {
                 var j = 0;
-                while (j < n && Str.IsSpace(u[j]))
+                while (j < n && Str.IsSpace(u.ByteAt(j)))
                     j++;
-                if (j + 1 < n && u[j] == '#' && IsIdentStart(u, j + 1))
+                if (j + 1 < n && u.ByteAt(j) == '#' && IsIdentStart(u, j + 1))
                 {
                     var end = IdentEnd(u, j + 1);
                     PushNamed(types, texts, TokenType.Keyword, Str.Slice(text, 0, end));
@@ -466,7 +469,7 @@ public static class CSharpSyntax
             if (IsIdentStart(u, i))
             {
                 var end = IdentEnd(u, i);
-                var type = end < n && u[end] == '(' ? TokenType.Function : TokenType.Symbol;
+                var type = end < n && u.ByteAt(end) == '(' ? TokenType.Function : TokenType.Symbol;
                 PushNamed(types, texts, type, Str.Slice(text, i, end - i));
                 i = end;
                 continue;

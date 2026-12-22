@@ -1,30 +1,27 @@
 // Editing commands (the parts lider uses of Lite XL's core/commands/doc.lua, findreplace.lua, command.lua, dialog.lua, and core.lua).
 // Commands are called by name and check whether they apply to the active view at that time (predicate). Returns true if one took effect.
-using System;
-using System.Collections.Generic;
 
 namespace LiderEditor;
 
-public static class Commands
+static class Commands
 {
     // Search state (last_view, last_sel, last_text in findreplace.lua)
-    static int lastFindView;
-    static List<int> lastSel = new List<int>();
+    static int lastFindView = 0;
+    static List<int> lastSel = [];
     static string lastText = "";
-    static bool hasLastFind;
-    static bool foundExpression;
-    static bool caseSensitive;
+    static bool hasLastFind = false;
+    static bool foundExpression = false;
+    static bool caseSensitive = false;
 
     public static bool Perform(string name, float x = 0, float y = 0, int clicks = 0)
     {
-        var dv = EditorCore.ActiveDocView();
-        var window = EditorCore.ActiveWindowView();
+        var dvOrNull = EditorCore.ActiveDocView();
+        var windowOrNull = EditorCore.ActiveWindowView();
         var command = EditorCore.Active == EditorCore.CommandId;
         var nag = EditorCore.Active == EditorCore.NagId;
 
         // Commands listed in the table (lider operations)
-        var listed = CommandTable.Find(name);
-        if (listed != null)
+        if (CommandTable.Find(name) is { } listed)
         {
             if ((command || nag) && !listed.OverModal)
                 return false;
@@ -36,24 +33,24 @@ public static class Commands
 
         if (name.StartsWith("doc:move-to-") || name.StartsWith("doc:select-to-") || name.StartsWith("doc:delete-to-"))
         {
-            if (dv == null)
+            if (dvOrNull is not { } dvNow)
                 return false;
             var prefix = name.StartsWith("doc:move-to-") ? "doc:move-to-" : name.StartsWith("doc:select-to-") ? "doc:select-to-" : "doc:delete-to-";
             var move = Translate.Parse(Str.From(name, Str.Len(prefix)));
             if (name == "doc:select-to-cursor")
-                return SelectToCursor(dv, x, y);
+                return SelectToCursor(dvNow, x, y);
             if (move == Move.None)
                 return false;
             if (name == "doc:move-to-previous-char")
-                MoveToPreviousChar(dv);
+                MoveToPreviousChar(dvNow);
             else if (name == "doc:move-to-next-char")
-                MoveToNextChar(dv);
+                MoveToNextChar(dvNow);
             else if (prefix == "doc:move-to-")
-                dv.Doc.MoveToCursor(0, move, dv);
+                dvNow.Doc.MoveToCursor(0, move, dvNow);
             else if (prefix == "doc:select-to-")
-                dv.Doc.SelectToCursor(0, move, dv);
+                dvNow.Doc.SelectToCursor(0, move, dvNow);
             else
-                dv.Doc.DeleteToCursor(0, move, dv);
+                dvNow.Doc.DeleteToCursor(0, move, dvNow);
             return true;
         }
 
@@ -126,20 +123,19 @@ public static class Commands
 
             // find-replace
             case "find-replace:find":
-                if (window == null)
+                if (windowOrNull is not { } w)
                     return false;
-                StartFind(window);
+                StartFind(w);
                 return true;
             case "find-replace:replace":
-                if (window == null)
+                if (windowOrNull is not { } window)
                     return false;
                 StartReplace(window);
                 return true;
-            case "find-replace:repeat-find":
-            case "find-replace:previous-find":
+            case "find-replace:repeat-find" or "find-replace:previous-find":
             {
-                var target = command && EditorCore.ViewOf(lastFindView) != null ? EditorCore.ViewOf(lastFindView) : dv;
-                if (target == null)
+                var targetOrNull = command && EditorCore.ViewOf(lastFindView) != null ? EditorCore.ViewOf(lastFindView) : dvOrNull;
+                if (targetOrNull is not { } target)
                     return false;
                 RepeatFind(target, name == "find-replace:previous-find");
                 return true;
@@ -151,13 +147,9 @@ public static class Commands
                 if (lastSel.Count == 4 && hasLastFind)
                     UpdatePreview(lastText);
                 return true;
-            case "find-replace:select-next":
-            case "find-replace:select-previous":
-            case "find-replace:select-add-next":
-            case "find-replace:select-add-all":
+            case "find-replace:select-next" or "find-replace:select-previous" or "find-replace:select-add-next" or "find-replace:select-add-all":
             {
-                var target = FindTarget();
-                if (target == null || !HasUniqueSelection(target.Doc))
+                if (FindTarget() is not { } target || !HasUniqueSelection(target.Doc))
                     return false;
                 if (name == "find-replace:select-next")
                     SelectNext(target.Doc, false);
@@ -170,7 +162,7 @@ public static class Commands
         }
 
         // doc commands work in DocView (including the CommandView input field)
-        if (!name.StartsWith("doc:") || dv == null)
+        if (!name.StartsWith("doc:") || dvOrNull is not { } dv)
             return false;
         var doc = dv.Doc;
         switch (name)
@@ -178,8 +170,8 @@ public static class Commands
             case "doc:select-none":
             {
                 var idx = doc.HasSelectionIdx(doc.LastSelection) ? doc.LastSelection : 1;
-                doc.GetSelectionIdx(idx, false, out var l1, out var c1, out _, out _, out _);
-                doc.SetSelection(l1, c1);
+                var (l1, c1, _, _, _) = doc.GetSelectionIdx(idx, false);
+                doc.SetCaret(l1, c1);
                 return true;
             }
             case "doc:cut":
@@ -203,18 +195,18 @@ public static class Commands
             case "doc:newline-below":
                 for (var idx = doc.SelectionCount(); idx >= 1; idx--)
                 {
-                    doc.GetSelectionIdx(idx, false, out var line, out _, out _, out _, out _);
+                    var line = doc.GetSelectionIdx(idx, false).Line1;
                     var indent = Str.Slice(doc.Lines[line - 1], 0, Str.IndentLength(doc.Lines[line - 1]));
-                    doc.Insert(line, Str.Huge, "\n" + indent);
+                    doc.Insert(line, Str.Huge, $"\n{indent}");
                     doc.SetCursor(idx, line + 1, Str.Huge);
                 }
                 return true;
             case "doc:newline-above":
                 for (var idx = doc.SelectionCount(); idx >= 1; idx--)
                 {
-                    doc.GetSelectionIdx(idx, false, out var line, out _, out _, out _, out _);
+                    var line = doc.GetSelectionIdx(idx, false).Line1;
                     var indent = Str.Slice(doc.Lines[line - 1], 0, Str.IndentLength(doc.Lines[line - 1]));
-                    doc.Insert(line, 1, indent + "\n");
+                    doc.Insert(line, 1, $"{indent}\n");
                     doc.SetCursor(idx, line, Str.Huge);
                 }
                 return true;
@@ -223,7 +215,7 @@ public static class Commands
                 {
                     if (!doc.HasSelectionIdx(idx))
                         continue;
-                    doc.GetSelectionIdx(idx, true, out var l1, out var c1, out var l2, out var c2, out _);
+                    var (l1, c1, l2, c2, _) = doc.GetSelectionIdx(idx, true);
                     if (l1 == l2 && c1 == c2 && Str.BlankFrom(doc.Lines[l1 - 1], c1 - 1))
                         doc.Remove(l1, c1, l1, Str.Huge);
                     doc.DeleteToCursor(idx, Move.NextChar, dv);
@@ -234,7 +226,7 @@ public static class Commands
                 {
                     if (!doc.HasSelectionIdx(idx))
                         continue;
-                    doc.GetSelectionIdx(idx, true, out var l1, out var c1, out var l2, out var c2, out _);
+                    var (l1, c1, l2, c2, _) = doc.GetSelectionIdx(idx, true);
                     if (l1 == l2 && c1 == c2)
                     {
                         var text = doc.GetText(l1, 1, l1, c1);
@@ -254,7 +246,7 @@ public static class Commands
             case "doc:select-lines":
                 for (var idx = 1; idx <= doc.SelectionCount(); idx++)
                 {
-                    doc.GetSelectionIdx(idx, true, out var l1, out _, out var l2, out _, out _);
+                    var (l1, _, l2, _, _) = doc.GetSelectionIdx(idx, true);
                     AppendLineIfLastLine(doc, l2);
                     doc.SetSelections(idx, l1, 1, l2 + 1, 1);
                 }
@@ -262,28 +254,27 @@ public static class Commands
             case "doc:select-word":
                 for (var idx = 1; idx <= doc.SelectionCount(); idx++)
                 {
-                    doc.GetSelectionIdx(idx, true, out var l1, out var c1, out _, out _, out _);
-                    doc.Translate(Move.StartOfWord, dv, l1, c1, out var sl, out var sc);
-                    doc.Translate(Move.EndOfWord, dv, sl, sc, out var el, out var ec);
+                    var (l1, c1, _, _, _) = doc.GetSelectionIdx(idx, true);
+                    var (sl, sc) = doc.Translate(Move.StartOfWord, dv, l1, c1);
+                    var (el, ec) = doc.Translate(Move.EndOfWord, dv, sl, sc);
                     doc.SetSelections(idx, el, ec, sl, sc);
                 }
                 return true;
             case "doc:join-lines":
                 JoinLines(doc);
                 return true;
-            case "doc:indent":
-            case "doc:unindent":
+            case "doc:indent" or "doc:unindent":
                 for (var idx = 1; idx <= doc.SelectionCount(); idx++)
                 {
-                    MultilineSelection(doc, idx, out var l1, out var c1, out var l2, out var c2);
-                    doc.IndentText(name == "doc:unindent", l1, c1, l2, c2, out var r1, out var rc1, out var r2, out var rc2);
+                    var (l1, c1, l2, c2) = MultilineSelection(doc, idx);
+                    var (r1, rc1, r2, rc2) = doc.IndentText(name == "doc:unindent", l1, c1, l2, c2);
                     doc.SetSelections(idx, r1, rc1, r2, rc2);
                 }
                 return true;
             case "doc:duplicate-lines":
                 for (var idx = 1; idx <= doc.SelectionCount(); idx++)
                 {
-                    MultilineSelection(doc, idx, out var l1, out var c1, out var l2, out var c2);
+                    var (l1, c1, l2, c2) = MultilineSelection(doc, idx);
                     AppendLineIfLastLine(doc, l2);
                     var text = doc.GetText(l1, 1, l2 + 1, 1);
                     doc.Insert(l2 + 1, 1, text);
@@ -294,7 +285,7 @@ public static class Commands
             case "doc:delete-lines":
                 for (var idx = 1; idx <= doc.SelectionCount(); idx++)
                 {
-                    MultilineSelection(doc, idx, out var l1, out var c1, out var l2, out _);
+                    var (l1, c1, l2, _) = MultilineSelection(doc, idx);
                     AppendLineIfLastLine(doc, l2);
                     doc.Remove(l1, 1, l2 + 1, 1);
                     doc.SetCursor(idx, l1, c1);
@@ -303,11 +294,11 @@ public static class Commands
             case "doc:move-lines-up":
                 for (var idx = 1; idx <= doc.SelectionCount(); idx++)
                 {
-                    MultilineSelection(doc, idx, out var l1, out var c1, out var l2, out var c2);
+                    var (l1, c1, l2, c2) = MultilineSelection(doc, idx);
                     AppendLineIfLastLine(doc, l2);
                     if (l1 > 1)
                     {
-                        var text = doc.Lines[l1 - 2] + "\n";
+                        var text = $"{doc.Lines[l1 - 2]}\n";
                         doc.Insert(l2 + 1, 1, text);
                         doc.Remove(l1 - 1, 1, l1, 1);
                         doc.SetSelections(idx, l1 - 1, c1, l2 - 1, c2);
@@ -317,11 +308,11 @@ public static class Commands
             case "doc:move-lines-down":
                 for (var idx = 1; idx <= doc.SelectionCount(); idx++)
                 {
-                    MultilineSelection(doc, idx, out var l1, out var c1, out var l2, out var c2);
+                    var (l1, c1, l2, c2) = MultilineSelection(doc, idx);
                     AppendLineIfLastLine(doc, l2 + 1);
                     if (l2 < doc.Lines.Count)
                     {
-                        var text = doc.Lines[l2] + "\n";
+                        var text = $"{doc.Lines[l2]}\n";
                         doc.Remove(l2 + 1, 1, l2 + 2, 1);
                         doc.Insert(l1, 1, text);
                         doc.SetSelections(idx, l1 + 1, c1, l2 + 1, c2);
@@ -333,8 +324,8 @@ public static class Commands
                     return true;
                 for (var idx = 1; idx <= doc.SelectionCount(); idx++)
                 {
-                    MultilineSelection(doc, idx, out var l1, out var c1, out var l2, out var c2);
-                    LineComment(doc, l1, c1, l2, c2, out var r1, out var rc1, out var r2, out var rc2);
+                    var (l1, c1, l2, c2) = MultilineSelection(doc, idx);
+                    var (r1, rc1, r2, rc2) = LineComment(doc, l1, c1, l2, c2);
                     doc.SetSelections(idx, r1, rc1, r2, rc2);
                 }
                 return true;
@@ -343,24 +334,24 @@ public static class Commands
                     return true;
                 for (var idx = 1; idx <= doc.SelectionCount(); idx++)
                 {
-                    MultilineSelection(doc, idx, out var l1, out var c1, out var l2, out var c2);
+                    var (l1, c1, l2, c2) = MultilineSelection(doc, idx);
                     if (l1 == l2 && c1 == c2)
                     {
                         c1 = 1;
                         c2 = doc.LineSize(l2);
                     }
-                    BlockComment(doc, l1, c1, l2, c2, out var r1, out var rc1, out var r2, out var rc2);
+                    var (r1, rc1, r2, rc2) = BlockComment(doc, l1, c1, l2, c2);
                     doc.SetSelections(idx, r1, rc1, r2, rc2);
                 }
                 return true;
             case "doc:go-to-line":
-                if (window == null || command)
+                if (windowOrNull is not { } w || command)
                     return false;
-                EditorCore.Command.GoToView = window.Id;
+                EditorCore.Command.GoToView = w.Id;
                 EditorCore.Command.Enter("Go To Line", CommandView.GoToLine, null, false, true);
                 return true;
             case "doc:save":
-                if (window == null)
+                if (windowOrNull is not { } window)
                     return false;
                 if (doc.Filename != null)
                     SaveDoc(doc, null);
@@ -368,24 +359,21 @@ public static class Commands
                     SaveAs(window);
                 return true;
             case "doc:save-as":
-                if (window == null)
+                if (windowOrNull is not { } windowNow)
                     return false;
-                SaveAs(window);
+                SaveAs(windowNow);
                 return true;
-            case "doc:set-cursor":
-            case "doc:set-cursor-word":
-            case "doc:set-cursor-line":
-            case "doc:split-cursor":
+            case "doc:set-cursor" or "doc:set-cursor-word" or "doc:set-cursor-line" or "doc:split-cursor":
             {
                 if (!InView(dv, x, y))
                     return false;
-                dv.ResolvePixelPosition(x, y, out var line, out var col);
+                var (line, col) = dv.ResolvePixelPosition(x, y);
                 if (name == "doc:split-cursor")
                 {
                     var removal = 0;
                     for (var idx = 1; idx <= doc.SelectionCount(); idx++)
                     {
-                        doc.GetSelectionIdx(idx, true, out var l1, out var c1, out _, out _, out _);
+                        var (l1, c1, _, _, _) = doc.GetSelectionIdx(idx, true);
                         if (l1 == line && c1 == col && doc.SelectionCount() > 1)
                             removal = idx;
                     }
@@ -399,14 +387,13 @@ public static class Commands
                 doc.SetSelection(line, col, line, col);
                 var snap = name == "doc:set-cursor-word" ? 2 : name == "doc:set-cursor-line" ? 3 : 1;
                 if (snap == 2)
-                    Perform("doc:select-word");
+                    _ = Perform("doc:select-word");
                 else if (snap == 3)
-                    Perform("doc:select-lines");
+                    _ = Perform("doc:select-lines");
                 dv.StartMouseSelection(line, col, snap);
                 return true;
             }
-            case "doc:create-cursor-previous-line":
-            case "doc:create-cursor-next-line":
+            case "doc:create-cursor-previous-line" or "doc:create-cursor-next-line":
                 SplitCursor(dv, name == "doc:create-cursor-previous-line" ? -1 : 1);
                 doc.MergeCursors();
                 return true;
@@ -422,8 +409,8 @@ public static class Commands
     static bool SelectToCursor(DocView dv, float x, float y)
     {
         var doc = dv.Doc;
-        doc.GetSelection(false, out _, out _, out var line1, out var col1);
-        dv.ResolvePixelPosition(x, y, out var line2, out var col2);
+        var (_, _, line1, col1) = doc.GetSelection(false);
+        var (line2, col2) = dv.ResolvePixelPosition(x, y);
         dv.StartMouseSelection(line1, col1, 0);
         doc.SetSelection(line2, col2, line1, col1);
         return true;
@@ -434,7 +421,7 @@ public static class Commands
         var doc = dv.Doc;
         for (var idx = 1; idx <= doc.SelectionCount(); idx++)
         {
-            doc.GetSelectionIdx(idx, true, out var l1, out var c1, out var l2, out var c2, out _);
+            var (l1, c1, l2, c2, _) = doc.GetSelectionIdx(idx, true);
             if (l1 != l2 || c1 != c2)
                 doc.SetCursor(idx, l1, c1);
             else
@@ -448,7 +435,7 @@ public static class Commands
         var doc = dv.Doc;
         for (var idx = 1; idx <= doc.SelectionCount(); idx++)
         {
-            doc.GetSelectionIdx(idx, true, out var l1, out var c1, out var l2, out var c2, out _);
+            var (l1, c1, l2, c2, _) = doc.GetSelectionIdx(idx, true);
             if (l1 != l2 || c1 != c2)
                 doc.SetCursor(idx, l2, c2);
             else
@@ -458,18 +445,15 @@ public static class Commands
     }
 
     // If the selection ends at the start of the next line, ends it at the end of the previous line instead
-    static void MultilineSelection(Doc doc, int idx, out int l1, out int c1, out int l2, out int c2)
+    static (int L1, int C1, int L2, int C2) MultilineSelection(Doc doc, int idx)
     {
-        doc.GetSelectionIdx(idx, true, out var a, out var b, out var c, out var d, out _);
+        var (a, b, c, d, _) = doc.GetSelectionIdx(idx, true);
         if (c > a && d == 1)
         {
             c--;
             d = doc.LineSize(c);
         }
-        l1 = a;
-        c1 = b;
-        l2 = c;
-        c2 = d;
+        return (a, b, c, d);
     }
 
     static void AppendLineIfLastLine(Doc doc, int line)
@@ -484,7 +468,7 @@ public static class Commands
         {
             if (!doc.HasSelectionIdx(idx))
                 continue;
-            doc.GetSelectionIdx(idx, false, out var line, out var col, out _, out _, out _);
+            var (line, col, _, _, _) = doc.GetSelectionIdx(idx, false);
             var text = doc.Lines[line - 1];
             var indentLen = Str.IndentLength(text);
             var indent = Str.Slice(text, 0, indentLen);
@@ -493,7 +477,7 @@ public static class Commands
             // Empties lines that contain only whitespace
             if (text != "" && Str.FirstInk(text) < 0)
                 doc.Remove(line, 1, line, Str.Huge);
-            doc.TextInput("\n" + indent, idx);
+            doc.TextInput($"\n{indent}", idx);
         }
     }
 
@@ -501,18 +485,18 @@ public static class Commands
     {
         for (var idx = 1; idx <= doc.SelectionCount(); idx++)
         {
-            doc.GetSelectionIdx(idx, true, out var l1, out var c1, out var l2, out var c2, out _);
+            var (l1, c1, l2, c2, _) = doc.GetSelectionIdx(idx, true);
             if (l1 == l2)
                 l2++;
             var text = doc.GetText(l1, 1, l2, Str.Huge);
             // Turns the newline and the next line's indentation into one space (adds no space after a whitespace-only line)
-            var parts = text.Split('\n');
+            var parts = text.SplitBy("\n");
             var joined = parts[0];
             var prevBlank = Str.FirstInk(parts[0]) < 0;
-            for (var i = 1; i < parts.Length; i++)
+            for (var i = 1; i < parts.Count; i++)
             {
                 var part = Str.From(parts[i], Str.IndentLength(parts[i]));
-                joined += (prevBlank ? "" : " ") + part;
+                joined = $"{joined}{(prevBlank ? "" : " ")}{part}";
                 prevBlank = Str.FirstInk(part) < 0;
             }
             doc.Insert(l1, 1, joined);
@@ -522,7 +506,7 @@ public static class Commands
         }
     }
 
-    static void LineComment(Doc doc, int line1, int col1, int line2, int col2, out int r1, out int rc1, out int r2, out int rc2)
+    static (int R1, int Rc1, int R2, int Rc2) LineComment(Doc doc, int line1, int col1, int line2, int col2)
     {
         var start = "// ";
         var startLen = Str.Len(start);
@@ -555,13 +539,10 @@ public static class Commands
         var sign = uncomment ? -1 : 1;
         col1 += (col1 > startOffset ? startLen : 0) * sign;
         col2 += (col2 > startOffset ? startLen : 0) * sign;
-        r1 = line1;
-        rc1 = col1;
-        r2 = line2;
-        rc2 = col2;
+        return (line1, col1, line2, col2);
     }
 
-    static void BlockComment(Doc doc, int line1, int col1, int line2, int col2, out int r1, out int rc1, out int r2, out int rc2)
+    static (int R1, int Rc1, int R2, int Rc2) BlockComment(Doc doc, int line1, int col1, int line2, int col2)
     {
         var open = "/*";
         var close = "*/";
@@ -589,27 +570,20 @@ public static class Commands
             doc.Remove(line1, col1, line1, col1 + startLen);
             col2 -= line1 == line2 ? startLen : 0;
             doc.Remove(line2, col2 - stopLen, line2, col2);
-            r1 = line1;
-            rc1 = col1;
-            r2 = line2;
-            rc2 = col2 - stopLen;
-            return;
+            return (line1, col1, line2, col2 - stopLen);
         }
-        doc.Insert(line1, col1, open + " ");
+        doc.Insert(line1, col1, $"{open} ");
         col2 += line1 == line2 ? 3 : 0;
-        doc.Insert(line2, col2, " " + close);
-        r1 = line1;
-        rc1 = col1;
-        r2 = line2;
-        rc2 = col2 + 3;
+        doc.Insert(line2, col2, $" {close}");
+        return (line1, col1, line2, col2 + 3);
     }
 
     static void CutOrCopy(Doc doc, bool delete)
     {
         var full = "";
         var n = doc.SelectionCount();
-        var clips = new List<string>();
-        var whole = new List<bool>();
+        List<string> clips = [];
+        List<bool> whole = [];
         for (var i = 0; i < n; i++)
         {
             clips.Add("");
@@ -619,12 +593,12 @@ public static class Commands
         {
             if (!doc.HasSelectionIdx(idx))
                 continue;
-            doc.GetSelectionIdx(idx, true, out var l1, out var c1, out var l2, out var c2, out _);
-            string text;
+            var (l1, c1, l2, c2, _) = doc.GetSelectionIdx(idx, true);
+            string text = "";
             if (l1 != l2 || c1 != c2)
             {
                 text = doc.GetText(l1, c1, l2, c2);
-                full = full == "" ? text : text + " " + full;
+                full = full == "" ? text : $"{text} {full}";
                 whole[idx - 1] = false;
                 if (delete)
                     doc.DeleteToCursorLineCol(idx, 0, 0);
@@ -633,7 +607,7 @@ public static class Commands
             {
                 // The whole line if nothing is selected
                 text = doc.Lines[l1 - 1];
-                full = full == "" ? text + "\n" : text + "\n" + full;
+                full = full == "" ? $"{text}\n" : $"{text}\n{full}";
                 whole[idx - 1] = true;
                 if (delete)
                 {
@@ -661,8 +635,8 @@ public static class Commands
         value = value.Replace("\r", "");
         if (wholeLine)
         {
-            doc.GetSelectionIdx(idx, false, out var l1, out var c1, out _, out _, out _);
-            doc.Insert(l1, 1, value + "\n");
+            var (l1, c1, _, _, _) = doc.GetSelectionIdx(idx, false);
+            doc.Insert(l1, 1, $"{value}\n");
             if (c1 == 1)
                 doc.MoveToCursorBytes(idx, Str.Len(value) + 1);
         }
@@ -675,8 +649,8 @@ public static class Commands
         var clipboard = EditorCore.Clipboard;
         if (EditorCore.CursorClipboardFull != clipboard || EditorCore.CursorClipboard.Count == 0)
         {
-            EditorCore.CursorClipboard = new List<string>();
-            EditorCore.CursorClipboardWholeLine = new List<bool>();
+            EditorCore.CursorClipboard = [];
+            EditorCore.CursorClipboardWholeLine = [];
             for (var idx = 1; idx <= doc.SelectionCount(); idx++)
                 InsertPaste(doc, clipboard, false, idx);
             return;
@@ -691,7 +665,7 @@ public static class Commands
                 InsertPaste(doc, EditorCore.CursorClipboard[idx - 1], onlyWhole, idx);
             return;
         }
-        var selections = new List<int>();
+        List<int> selections = [];
         for (var idx = 1; idx <= doc.SelectionCount(); idx++)
         {
             for (var cb = 0; cb < EditorCore.CursorClipboard.Count; cb++)
@@ -714,7 +688,7 @@ public static class Commands
 
     static void AddSel(Doc doc, int idx, List<int> list)
     {
-        doc.GetSelectionIdx(idx, false, out var a, out var b, out var c, out var d, out _);
+        var (a, b, c, d, _) = doc.GetSelectionIdx(idx, false);
         list.Add(a);
         list.Add(b);
         list.Add(c);
@@ -724,14 +698,14 @@ public static class Commands
     static void SplitCursor(DocView dv, int direction)
     {
         var doc = dv.Doc;
-        var lines = new List<int>();
-        var cols = new List<int>();
+        List<int> lines = [];
+        List<int> cols = [];
         for (var idx = 1; idx <= doc.SelectionCount(); idx++)
         {
-            doc.GetSelectionIdx(idx, false, out var l1, out var c1, out _, out _, out _);
+            var (l1, c1, _, _, _) = doc.GetSelectionIdx(idx, false);
             if (l1 + direction >= 1 && l1 + direction <= doc.Lines.Count)
             {
-                doc.Translate(direction < 0 ? Move.PreviousLine : Move.NextLine, dv, l1, c1, out var l, out var c);
+                var (l, c) = doc.Translate(direction < 0 ? Move.PreviousLine : Move.NextLine, dv, l1, c1);
                 lines.Add(l);
                 cols.Add(c);
             }
@@ -746,29 +720,29 @@ public static class Commands
 
     // Save ------------------------------------------------------------------
 
-    static void SaveDoc(Doc doc, string? filename)
+    static void SaveDoc(Doc doc, string? filenameOrNull)
     {
         string? abs = null;
-        if (filename != null)
+        if (filenameOrNull is { } f)
         {
-            filename = Paths.ToProject(filename);
+            var filename = Paths.ToProject(f);
+            filenameOrNull = filename;
             abs = Paths.Absolute(filename);
         }
-        if (!doc.Save(filename, abs))
+        if (!doc.Save(filenameOrNull, abs))
             EditorCore.Error("no filename set to default to");
     }
 
     static void SaveAs(DocView dv)
     {
         string? text = null;
-        var last = EditorCore.ViewOf(EditorCore.LastActive);
+        var lastOrNull = EditorCore.ViewOf(EditorCore.LastActive);
         if (dv.Doc.Filename != null)
             text = dv.Doc.Filename;
-        else if (last != null && last.Doc.AbsFilename != null)
+        else if (lastOrNull is { } last && last.Doc.AbsFilename is { } absFilename)
         {
-            var dir = Paths.Dirname(last.Doc.AbsFilename);
-            if (dir != null)
-                text = Paths.ToProject(dir) + "/";
+            if (Paths.Dirname(absFilename) is { } dir)
+                text = $"{Paths.ToProject(dir)}/";
         }
         EditorCore.Command.Enter("Save As", CommandView.SaveAs, text, false, true);
     }
@@ -776,14 +750,14 @@ public static class Commands
     static void OpenFile()
     {
         string? text = null;
-        var dv = EditorCore.ActiveWindowView();
-        if (dv != null && dv.Doc.AbsFilename != null)
+        if (EditorCore.ActiveWindowView() is { } dv && dv.Doc.AbsFilename is { } absFilename)
         {
-            var dir = Paths.Dirname(dv.Doc.AbsFilename);
-            if (dir != null)
+            var dirOrNull = Paths.Dirname(absFilename);
+            if (dirOrNull is { } d)
             {
-                dir = Paths.ToProject(dir);
-                text = dir == Paths.ProjectDir ? "" : dir + "/";
+                var dir = Paths.ToProject(d);
+                dirOrNull = dir;
+                text = dir == Paths.ProjectDir ? "" : $"{dir}/";
             }
         }
         EditorCore.Command.Enter("Open File", CommandView.OpenFile, text, false, true);
@@ -800,12 +774,12 @@ public static class Commands
     }
 
     // Return was pressed in CommandView
-    public static void SubmitCommand(int kind, string text, Suggestion? item, string replaceOld, int goToView)
+    public static void SubmitCommand(int kind, string text, Suggestion? itemOrNull, string replaceOld, int goToView)
     {
         if (kind == CommandView.Find)
         {
             EditorCore.AddPreviousFind(EditorCore.PreviousFind, text);
-            var view = EditorCore.ViewOf(lastFindView);
+            var viewOrNull = EditorCore.ViewOf(lastFindView);
             if (foundExpression)
             {
                 hasLastFind = true;
@@ -813,8 +787,8 @@ public static class Commands
             }
             else
             {
-                EditorCore.Error("Couldn't find \"" + text + "\"");
-                if (view != null && lastSel.Count == 4)
+                EditorCore.Error($"Couldn't find \"{text}\"");
+                if (viewOrNull is { } view && lastSel.Count == 4)
                 {
                     view.Doc.SetSelection(lastSel[0], lastSel[1], lastSel[2], lastSel[3]);
                     view.ScrollToMakeVisible(lastSel[0], lastSel[1]);
@@ -825,29 +799,29 @@ public static class Commands
         {
             EditorCore.AddPreviousFind(EditorCore.PreviousFind, text);
             EditorCore.Command.ReplaceOld = text;
-            EditorCore.Command.Enter("Replace Text \"" + text + "\" With", CommandView.ReplaceWith, text, true, false);
+            EditorCore.Command.Enter($"Replace Text \"{text}\" With", CommandView.ReplaceWith, text, true, false);
         }
         else if (kind == CommandView.ReplaceWith)
         {
             EditorCore.AddPreviousFind(EditorCore.PreviousReplace, text);
-            var dv = FindTarget();
-            if (dv != null && replaceOld != "")
+            if (FindTarget() is { } dv && replaceOld != "")
                 Replace(dv.Doc, replaceOld, text);
         }
         else if (kind == CommandView.GoToLine)
         {
-            var view = EditorCore.ViewOf(goToView);
-            var line = item != null && item.Line > 0 ? item.Line : 0;
+            var viewOrNull = EditorCore.ViewOf(goToView);
+            var line = itemOrNull is { } item && item.Line > 0 ? item.Line : 0;
+            // TODO(tcs): line gets its value from what this gives now
             if (line == 0 && !int.TryParse(text, out line))
                 line = 0;
-            if (line <= 0 && item == null)
+            if (line <= 0 && itemOrNull == null)
             {
                 EditorCore.Error("Invalid line number or unmatched string");
                 return;
             }
-            if (view != null)
+            if (viewOrNull is { } view)
             {
-                view.Doc.SetSelection(line, 1);
+                view.Doc.SetCaret(line, 1);
                 view.ScrollToLine(line, true, false);
             }
         }
@@ -858,13 +832,12 @@ public static class Commands
         }
         else if (kind == CommandView.FindFile)
         {
-            var name = item != null ? item.Text : text;
+            var name = itemOrNull is { } item ? item.Text : text;
             EditorCore.OpenDocView(EditorCore.OpenDoc(Paths.Absolute(name)));
         }
         else if (kind == CommandView.SaveAs)
         {
-            var dv = EditorCore.ActiveWindowView();
-            if (dv != null)
+            if (EditorCore.ActiveWindowView() is { } dv)
                 SaveDoc(dv.Doc, text);
         }
     }
@@ -874,8 +847,7 @@ public static class Commands
     {
         if (kind == CommandView.Find && explicitly)
         {
-            var view = EditorCore.ViewOf(lastFindView);
-            if (view != null && lastSel.Count == 4)
+            if (EditorCore.ViewOf(lastFindView) is { } view && lastSel.Count == 4)
             {
                 view.Doc.SetSelection(lastSel[0], lastSel[1], lastSel[2], lastSel[3]);
                 view.ScrollToMakeVisible(lastSel[0], lastSel[1]);
@@ -897,8 +869,8 @@ public static class Commands
     static void StartFind(DocView dv)
     {
         lastFindView = dv.Id;
-        dv.Doc.GetSelection(false, out var l1, out var c1, out var l2, out var c2);
-        lastSel = new List<int> { l1, c1, l2, c2 };
+        var (l1, c1, l2, c2) = dv.Doc.GetSelection(false);
+        lastSel = [l1, c1, l2, c2];
         var text = dv.Doc.GetText(l1, c1, l2, c2);
         foundExpression = false;
         EditorCore.Command.Enter("Find Text", CommandView.Find, text, true, false);
@@ -907,7 +879,7 @@ public static class Commands
     static void StartReplace(DocView dv)
     {
         lastFindView = dv.Id;
-        dv.Doc.GetSelection(false, out var l1, out var c1, out var l2, out var c2);
+        var (l1, c1, l2, c2) = dv.Doc.GetSelection(false);
         var selected = dv.Doc.GetText(l1, c1, l2, c2);
         EditorCore.Command.Enter("Find To Replace Text", CommandView.ReplaceFind, l1 == l2 ? selected : "", true, false);
     }
@@ -915,13 +887,12 @@ public static class Commands
     // Searches for the typed text from where the search started and selects it
     public static void UpdatePreview(string text)
     {
-        var view = EditorCore.ViewOf(lastFindView);
-        if (view == null || lastSel.Count != 4)
+        if (EditorCore.ViewOf(lastFindView) is not { } view || lastSel.Count != 4)
             return;
-        if (text != "" && view.Doc.Find(lastSel[0], lastSel[1], text, !caseSensitive, true, false, out var l1, out var c1, out var l2, out var c2))
+        if (text != "" && view.Doc.Find(lastSel[0], lastSel[1], text, !caseSensitive, true, false) is { } found)
         {
-            view.Doc.SetSelection(l2, c2, l1, c1);
-            view.ScrollToLine(l2, true, false);
+            view.Doc.SetSelection(found.L2, found.C2, found.L1, found.C1);
+            view.ScrollToLine(found.L2, true, false);
             foundExpression = true;
         }
         else
@@ -940,16 +911,16 @@ public static class Commands
             EditorCore.Error("No find to continue from");
             return;
         }
-        dv.Doc.GetSelection(true, out var sl1, out var sc1, out var sl2, out var sc2);
+        var (sl1, sc1, sl2, sc2) = dv.Doc.GetSelection(true);
         var line = reverse ? sl1 : sl2;
         var col = reverse ? sc1 : sc2;
-        if (dv.Doc.Find(line, col, lastText, !caseSensitive, true, reverse, out var l1, out var c1, out var l2, out var c2))
+        if (dv.Doc.Find(line, col, lastText, !caseSensitive, true, reverse) is { } found)
         {
-            dv.Doc.SetSelection(l2, c2, l1, c1);
-            dv.ScrollToLine(l2, true, false);
+            dv.Doc.SetSelection(found.L2, found.C2, found.L1, found.C1);
+            dv.ScrollToLine(found.L2, true, false);
         }
         else
-            EditorCore.Error("Couldn't find \"" + lastText + "\"");
+            EditorCore.Error($"Couldn't find \"{lastText}\"");
     }
 
     static bool HasUniqueSelection(Doc doc)
@@ -957,7 +928,7 @@ public static class Commands
         string? text = null;
         for (var idx = doc.SelectionCount(); idx >= 1; idx--)
         {
-            doc.GetSelectionIdx(idx, true, out var l1, out var c1, out var l2, out var c2, out _);
+            var (l1, c1, l2, c2, _) = doc.GetSelectionIdx(idx, true);
             if (l1 == l2 && c1 == c2)
                 return false;
             var s = doc.GetText(l1, c1, l2, c2);
@@ -970,12 +941,12 @@ public static class Commands
 
     static void SelectNext(Doc doc, bool reverse)
     {
-        doc.GetSelection(true, out var l1, out var c1, out var l2, out var c2);
+        var (l1, c1, l2, c2) = doc.GetSelection(true);
         var text = doc.GetText(l1, c1, l2, c2);
         var line = reverse ? l1 : l2;
         var col = reverse ? c1 : c2;
-        if (doc.Find(line, col, text, false, true, reverse, out var a, out var b, out var c, out var d))
-            doc.SetSelection(c, d, a, b);
+        if (doc.Find(line, col, text, false, true, reverse) is { } found)
+            doc.SetSelection(found.L2, found.C2, found.L1, found.C1);
     }
 
     static bool InSelection(int line, int col, int l1, int c1, int l2, int c2)
@@ -993,7 +964,7 @@ public static class Commands
     {
         for (var idx = 1; idx <= doc.SelectionCount(); idx++)
         {
-            doc.GetSelectionIdx(idx, true, out var l1, out var c1, out var l2, out var c2, out _);
+            var (l1, c1, l2, c2, _) = doc.GetSelectionIdx(idx, true);
             if (InSelection(line, col, l1, c1, l2, c2))
                 return true;
         }
@@ -1007,7 +978,7 @@ public static class Commands
         var ic1 = -1;
         for (var idx = doc.SelectionCount(); idx >= 1; idx--)
         {
-            doc.GetSelectionIdx(idx, true, out var l1, out var c1, out var l2, out var c2, out _);
+            var (l1, c1, l2, c2, _) = doc.GetSelectionIdx(idx, true);
             if (il1 < 0)
             {
                 il1 = l1;
@@ -1016,13 +987,12 @@ public static class Commands
             var text = doc.GetText(l1, c1, l2, c2);
             while (true)
             {
-                var found = doc.Find(l2, c2, text, false, true, false, out var f1, out var fc1, out var f2, out var fc2);
-                if (!found)
+                if (doc.Find(l2, c2, text, false, true, false) is not { } found)
                     break;
-                l1 = f1;
-                c1 = fc1;
-                l2 = f2;
-                c2 = fc2;
+                l1 = found.L1;
+                c1 = found.C1;
+                l2 = found.L2;
+                c2 = found.C2;
                 if (l1 == il1 && c1 == ic1)
                     break;
                 if (!InAnySelection(doc, l2, c2))
@@ -1043,37 +1013,37 @@ public static class Commands
     }
 
     // Replaces old with new within the selection (or the whole text if none) (case-sensitive)
-    static void Replace(Doc doc, string old, string with)
+    static void Replace(Doc doc, string old, string other)
     {
         var any = false;
         for (var idx = 1; idx <= doc.SelectionCount(); idx++)
         {
-            doc.GetSelectionIdx(idx, true, out var l1, out var c1, out var l2, out var c2, out _);
+            var (l1, c1, l2, c2, _) = doc.GetSelectionIdx(idx, true);
             if (l1 != l2 || c1 != c2)
             {
-                ReplaceRange(doc, idx, l1, c1, l2, c2, old, with);
+                ReplaceRange(doc, idx, l1, c1, l2, c2, old, other);
                 any = true;
             }
         }
         if (!any)
         {
-            doc.GetSelectionIdx(1, false, out var a, out var b, out var c, out var d, out _);
+            var (a, b, c, d, _) = doc.GetSelectionIdx(1, false);
             doc.SetSelection(a, b, c, d);
-            ReplaceRange(doc, 1, 1, 1, doc.Lines.Count, doc.LineSize(doc.Lines.Count), old, with);
+            ReplaceRange(doc, 1, 1, 1, doc.Lines.Count, doc.LineSize(doc.Lines.Count), old, other);
         }
     }
 
-    static void ReplaceRange(Doc doc, int idx, int line1, int col1, int line2, int col2, string old, string with)
+    static void ReplaceRange(Doc doc, int idx, int line1, int col1, int line2, int col2, string old, string other)
     {
         var oldText = doc.GetText(line1, col1, line2, col2);
-        var newText = oldText.Replace(old, with);
+        var newText = oldText.Replace(old, other);
         if (oldText == newText)
             return;
         doc.Insert(line2, col2, newText);
         doc.Remove(line1, col1, line2, col2);
         if (line1 == line2 && col1 == col2)
         {
-            doc.OffsetBytes(line1, col1, Str.Len(newText), out var e1, out var e2);
+            var (e1, e2) = doc.OffsetBytes(line1, col1, Str.Len(newText));
             doc.SetSelections(idx, line1, col1, e1, e2);
         }
     }

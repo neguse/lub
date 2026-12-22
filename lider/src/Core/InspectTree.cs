@@ -4,59 +4,57 @@
 // Sequences with more than ChunkSize elements are split into nodes of ChunkSize each.
 // Values are looked up again on every Refresh, and when a value that has not changed for a while (SteadyFrames) changes, Glow is set for the following SteadyFrames.
 // Scope: everything / class / instance / a node below it. Only the children of the scoped node are listed, and the breadcrumbs (Crumbs) go back up a level.
-using System;
-using System.Collections.Generic;
 using Lub;
 
 namespace LiderCore;
 
-public class InspectRow
+class InspectRow
 {
     // Key for opening and closing (the node's Path; for a chunk, the sequence's Path + "#" + the chunk index; for a method, "class.method()")
     public string Key = "";
-    public int Depth;
+    public required int Depth;
     public string Name = "";
     // Id of the instance ("" otherwise)
     public string Id = "";
     // Whether the instance with Id is selected (set by InspectView)
-    public bool Selected;
+    public bool Selected = false;
     // Name, and the instance mark
-    public string Label => Id == "" ? Name : Name + " " + FieldValues.Tag(Id);
+    public string Label() => Id == "" ? Name : $"{Name} {FieldValues.Tag(Id)}";
     public string Text = "";
     // Name of the declaration to jump to (the class for class and instance, "class.member" for fields and methods; "" if none)
     public string Target = "";
     // Whether the file of Target's class is executing (set by InspectView)
-    public bool Running;
-    public bool Openable;
-    public bool Open;
+    public bool Running = false;
+    public bool Openable = false;
+    public bool Open = false;
     // The same table as an ancestor (cannot be opened)
-    public bool Cycle;
+    public bool Cycle = false;
     // Column names for a table header, per-column values for a table row ("" for missing fields). null otherwise
-    public List<string>? Cells;
-    public bool Header;
+    public List<string>? Cells = null;
+    public bool Header = false;
     // A method line (Glow is the recent-execution strength)
-    public bool Method;
+    public bool Method = false;
     // A line that can be scoped into with ≫ (class, instance, node with children)
-    public bool Scopable;
+    public bool Scopable = false;
     // Highlight strength from a change in the Text and Cells values, or the recent-execution strength for methods (0 to 1)
-    public float Glow;
-    public List<float>? CellGlow;
+    public float Glow = 0;
+    public List<float>? CellGlow = null;
     // The drawn value (Text, or the per-column values of a table row; values that did not fit the width end with …; set by InspectView)
-    public readonly List<string> Shown = new List<string>();
+    public List<string> Shown = [];
 }
 
-public class InspectTree
+class InspectTree
 {
     public const int ChunkSize = 100;
     public const int MaxColumns = 8;
     // Key that weakly holds the scoped instance (Sys.InspectPin; TraceLog.Take also uses it to look up the lines for that instance)
     public const string ScopePin = "lider_scope";
 
-    public readonly List<InspectRow> Rows = new List<InspectRow>();
-    readonly Dictionary<string, bool> opened = new Dictionary<string, bool>();
-    readonly ValueFlash flash = new ValueFlash();
-    Workspace? work;
-    Search? search;
+    public List<InspectRow> Rows = [];
+    Dictionary<string, bool> opened = [];
+    ValueFlash flash = new ValueFlash { };
+    Workspace? work = null;
+    Search? search = null;
 
     // Scope: class (ScopeClass), instance (ScopeBase is its Path, ScopeId its Id), and a node below it (ScopePath). For everything, all are ""
     public string ScopeClass = "";
@@ -71,6 +69,7 @@ public class InspectTree
 
     public void Toggle(string key)
     {
+        // TODO(tcs): Remove does not say whether it was there: ask before
         if (!opened.Remove(key))
             opened[key] = true;
     }
@@ -78,7 +77,7 @@ public class InspectTree
     // Breadcrumb names (the first is everything)
     public List<string> Crumbs()
     {
-        var crumbs = new List<string> { "全体" };
+        List<string> crumbs = ["全体"];
         if (ScopeClass == "")
             return crumbs;
         crumbs.Add(ScopeClass);
@@ -86,7 +85,7 @@ public class InspectTree
             crumbs.Add(FieldValues.Tag(ScopeId));
         var under = ScopeBase != "" ? ScopeBase : ScopeClass;
         if (ScopePath != "" && ScopePath != under)
-            crumbs.Add(ScopePath.StartsWith(under + ".") ? Utf8.Sub(ScopePath, Utf8.Bytes(under) + 1) : ScopePath);
+            crumbs.Add(ScopePath.StartsWith($"{under}.") ? Utf8.From(ScopePath, Utf8.Bytes(under) + 1) : ScopePath);
         return crumbs;
     }
 
@@ -142,7 +141,7 @@ public class InspectTree
     {
         if (ScopeBase == "" || path == ScopeBase)
             return;
-        ScopePath = path + Utf8.Sub(ScopePath, Utf8.Bytes(ScopeBase));
+        ScopePath = $"{path}{Utf8.From(ScopePath, Utf8.Bytes(ScopeBase))}";
         ScopeBase = path;
     }
 
@@ -179,7 +178,7 @@ public class InspectTree
     void AddNode(InspectNode n, int depth, string owner)
     {
         var root = depth == 0 && ScopeClass == "";
-        var target = root ? n.Name : n.Type != "" ? n.Type : owner != "" && !n.Name.StartsWith("[") ? owner + "." + n.Name : "";
+        var target = root ? n.Name : n.Type != "" ? n.Type : owner != "" && !n.Name.StartsWith("[") ? $"{owner}.{n.Name}" : "";
         var row = new InspectRow
         {
             Key = n.Path,
@@ -216,13 +215,13 @@ public class InspectTree
         for (var at = 0; at < n.Count; at += ChunkSize)
         {
             var len = Math.Min(ChunkSize, n.Count - at);
-            var key = n.Path + "#" + at / ChunkSize;
+            var key = $"{n.Path}#{at / ChunkSize}";
             var chunk = new InspectRow
             {
                 Key = key,
                 Depth = depth + 1,
-                Name = "[" + at + "…" + (at + len - 1) + "]",
-                Text = len + " 個",
+                Name = $"[{at}…{at + len - 1}]",
+                Text = $"{len} 個",
                 Openable = true,
                 Open = IsOpen(key),
             };
@@ -237,18 +236,18 @@ public class InspectTree
     void AddMembers(string cls, string path, int depth, bool methods)
     {
         var fields = Watched.Inspect(path, 0, 1000);
-        var used = new Dictionary<string, bool>();
+        Dictionary<string, bool> used = [];
         foreach (var m in Members(cls))
         {
-            var name = Utf8.Sub(m.Decl.Name, Utf8.Bytes(cls) + 1);
+            var name = Utf8.From(m.Decl.Name, Utf8.Bytes(cls) + 1);
             if (m.Decl.IsCode)
             {
                 if (methods)
                     Rows.Add(new InspectRow
                     {
-                        Key = cls + "." + name + "()",
+                        Key = $"{cls}.{name}()",
                         Depth = depth,
-                        Name = name + "()",
+                        Name = $"{name}()",
                         Target = m.Decl.Name,
                         Method = true,
                         Glow = m.Glow,
@@ -271,20 +270,20 @@ public class InspectTree
     // Methods get their recent-execution strength
     List<Member> Members(string cls)
     {
-        var members = new List<Member>();
-        if (work == null || search == null)
+        List<Member> members = [];
+        if (work is not { } w || search is not { } s)
             return members;
-        foreach (var path in work.Files)
+        foreach (var path in w.Files)
         {
-            var decls = search.DeclarationsIn(path);
-            List<float>? glows = null;
+            var decls = s.DeclarationsIn(path);
+            List<float>? glowsOrNull = null;
             for (var i = 0; i < decls.Count; i++)
             {
                 var d = decls[i];
-                if (d.IsType || !d.Name.StartsWith(cls + ".") || Utf8.IndexOf(d.Name, ".", Utf8.Bytes(cls) + 1) >= 0)
+                if (d.IsType || !d.Name.StartsWith($"{cls}.") || Utf8.IndexOf(d.Name, ".", Utf8.Bytes(cls) + 1) >= 0)
                     continue;
-                if (glows == null)
-                    glows = MethodGlows(work, path, decls);
+                var glows = glowsOrNull ?? MethodGlows(w, path, decls);
+                glowsOrNull = glows;
                 members.Add(new Member { Decl = d, Glow = glows[i] });
             }
         }
@@ -295,21 +294,20 @@ public class InspectTree
     // An executed line counts toward the nearest method before it (lines in local functions and lambdas count toward the enclosing method)
     public static List<float> MethodGlows(Workspace w, string path, List<Declaration> decls)
     {
-        var ages = new List<int>();
+        List<int> ages = [];
         foreach (var d in decls)
             ages.Add(TraceLog.Fade);
-        var lines = w.Trace.LinesOf(path);
-        if (lines != null)
-            foreach (var pair in lines)
+        if (w.Trace.LinesOf(path) is { } lines)
+            foreach (var (key, value) in lines.Pairs())
             {
                 var at = -1;
                 for (var i = 0; i < decls.Count; i++)
-                    if (decls[i].IsCode && decls[i].Line + 1 <= pair.Key)
+                    if (decls[i].IsCode && decls[i].Line + 1 <= key)
                         at = i;
                 if (at >= 0)
-                    ages[at] = Math.Min(ages[at], w.Trace.Frame - pair.Value);
+                    ages[at] = Math.Min(ages[at], w.Trace.Frame - value);
             }
-        var glows = new List<float>();
+        List<float> glows = [];
         foreach (var age in ages)
             glows.Add(age >= TraceLog.Fade ? 0 : TraceLog.Glow(age));
         return glows;
@@ -325,14 +323,14 @@ public class InspectTree
                 AddNode(c, depth, owner);
             return;
         }
-        var columns = new List<string>();
+        List<string> columns = [];
         foreach (var f in Watched.Inspect(children[0].Path, 0, MaxColumns))
             columns.Add(f.Name);
-        Rows.Add(new InspectRow { Key = path + "#columns", Depth = depth, Name = children[0].Type, Cells = columns, Header = true });
+        Rows.Add(new InspectRow { Key = $"{path}#columns", Depth = depth, Name = children[0].Type, Cells = columns, Header = true });
         foreach (var c in children)
         {
-            var cells = new List<string>();
-            var glow = new List<float>();
+            List<string> cells = [];
+            List<float> glow = [];
             var fields = Watched.Inspect(c.Path, 0, MaxColumns);
             foreach (var col in columns)
             {
@@ -341,7 +339,7 @@ public class InspectTree
                     if (f.Name == col)
                         text = f.Text;
                 cells.Add(text);
-                glow.Add(flash.Track(c.Path + "." + col, text));
+                glow.Add(flash.Track($"{c.Path}.{col}", text));
             }
             var row = new InspectRow
             {
@@ -386,6 +384,6 @@ public class InspectTree
 // A direct declaration of a class and, for methods, its recent-execution strength
 class Member
 {
-    public Declaration Decl = new Declaration();
-    public float Glow;
+    public Declaration Decl = new Declaration { };
+    public required float Glow;
 }

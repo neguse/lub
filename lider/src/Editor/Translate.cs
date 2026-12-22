@@ -1,9 +1,8 @@
 // Cursor movement (Lite XL's core/doc/translate.lua, and the line and page moves of DocView.translate).
-using System;
 
 namespace LiderEditor;
 
-public enum Move
+enum Move
 {
     None,
     PreviousChar,
@@ -25,14 +24,14 @@ public enum Move
     NextPage,
 }
 
-public static class Translate
+static class Translate
 {
     // Result of Run. The tcs VM does not yet accept out on static methods of another class, so results are returned in fields (Doc.Translate turns them into out)
-    public static int Line;
-    public static int Col;
+    public static int Line = 0;
+    public static int Col = 0;
     // Results of the inner functions
-    static int rl;
-    static int rc;
+    static int rl = 0;
+    static int rc = 0;
 
     // Word separator characters (Lite XL's config.non_word_chars)
     const string NonWord = " \t\n/\\()\"':,.;<>~!@#$%^&*|+=[]{}`?-";
@@ -41,6 +40,8 @@ public static class Translate
     {
         if (b < 0 || b >= 0x80)
             return false;
+        // TODO(tcs): $"{x}" writes a value
+        // TODO(tcs): there is no char: a character is a string (s.Chars()), its number an int (s.CodeAt(at))
         return NonWord.Contains(((char)b).ToString());
     }
 
@@ -71,9 +72,9 @@ public static class Translate
     }
 
     // Puts (line, col) moved by move into Line and Col (clamps into range first, like Doc.position_offset)
-    public static void Run(Doc doc, Move move, DocView? dv, int line, int col)
+    public static void Run(Doc doc, Move move, DocView? dvOrNull, int line, int col)
     {
-        doc.SanitizePosition(line, col, out var sl, out var sc);
+        var (sl, sc) = doc.SanitizePosition(line, col);
         line = sl;
         col = sc;
         switch (move)
@@ -146,30 +147,30 @@ public static class Translate
                 return;
             }
             case Move.PreviousLine:
-                if (line == 1 || dv == null)
+                if (line == 1 || dvOrNull is not { } d)
                 {
                     Line = 1;
                     Col = 1;
                     return;
                 }
-                dv.MoveToLineOffset(line, col, -1, out var ml, out var mc);
+                var (ml, mc) = d.MoveToLineOffset(line, col, -1);
                 Line = ml;
                 Col = mc;
                 return;
             case Move.NextLine:
-                if (line == doc.Lines.Count || dv == null)
+                if (line == doc.Lines.Count || dvOrNull is not { } dv)
                 {
                     Line = doc.Lines.Count;
                     Col = Str.Huge;
                     return;
                 }
-                dv.MoveToLineOffset(line, col, 1, out var ml, out var mc);
+                _ = dv.MoveToLineOffset(line, col, 1);
                 Line = ml;
                 Col = mc;
                 return;
             case Move.PreviousPage:
             {
-                var span = dv == null ? 0 : dv.LastVisibleLine() - dv.FirstVisibleLine();
+                var span = dvOrNull is { } dvNow ? dvNow.LastVisibleLine() - dvNow.FirstVisibleLine() : 0;
                 Line = line - span;
                 Col = 1;
                 return;
@@ -182,7 +183,7 @@ public static class Translate
                     Col = doc.LineSize(line);
                     return;
                 }
-                var span = dv == null ? 0 : dv.LastVisibleLine() - dv.FirstVisibleLine();
+                var span = dvOrNull is { } dvNow ? dvNow.LastVisibleLine() - dvNow.FirstVisibleLine() : 0;
                 Line = line + span;
                 Col = 1;
                 return;
@@ -194,30 +195,32 @@ public static class Translate
 
     static void PreviousChar(Doc doc, int line, int col)
     {
-        do
+        while (true)
         {
-            doc.OffsetBytes(line, col, -1, out var nl, out var nc);
+            var (nl, nc) = doc.OffsetBytes(line, col, -1);
             var moved = nl != line || nc != col;
             line = nl;
             col = nc;
             if (!moved)
                 break;
-        } while (Str.IsCont(doc.GetChar(line, col)));
+            if (!Str.IsCont(doc.GetChar(line, col))) break;
+        }
         rl = line;
         rc = col;
     }
 
     static void NextChar(Doc doc, int line, int col)
     {
-        do
+        while (true)
         {
-            doc.OffsetBytes(line, col, 1, out var nl, out var nc);
+            var (nl, nc) = doc.OffsetBytes(line, col, 1);
             var moved = nl != line || nc != col;
             line = nl;
             col = nc;
             if (!moved)
                 break;
-        } while (Str.IsCont(doc.GetChar(line, col)));
+            if (!Str.IsCont(doc.GetChar(line, col))) break;
+        }
         rl = line;
         rc = col;
     }
@@ -227,7 +230,7 @@ public static class Translate
         var prev = -1;
         while (line > 1 || col > 1)
         {
-            doc.OffsetBytes(line, col, -1, out var pl, out var pc);
+            var (pl, pc) = doc.OffsetBytes(line, col, -1);
             var ch = doc.GetChar(pl, pc);
             if ((prev >= 0 && prev != ch) || !IsNonWord(ch))
                 break;
@@ -248,7 +251,7 @@ public static class Translate
             var ch = doc.GetChar(line, col);
             if ((prev >= 0 && prev != ch) || !IsNonWord(ch))
                 break;
-            doc.OffsetBytes(line, col, 1, out var nl, out var nc);
+            var (nl, nc) = doc.OffsetBytes(line, col, 1);
             line = nl;
             col = nc;
             prev = ch;
@@ -260,7 +263,7 @@ public static class Translate
     {
         while (true)
         {
-            doc.OffsetBytes(line, col, -1, out var l2, out var c2);
+            var (l2, c2) = doc.OffsetBytes(line, col, -1);
             var ch = doc.GetChar(l2, c2);
             if (IsNonWord(ch) || (line == l2 && col == c2))
                 break;
@@ -275,7 +278,7 @@ public static class Translate
     {
         while (true)
         {
-            doc.OffsetBytes(line, col, 1, out var l2, out var c2);
+            var (l2, c2) = doc.OffsetBytes(line, col, 1);
             var ch = doc.GetChar(line, col);
             if (IsNonWord(ch) || (line == l2 && col == c2))
                 break;

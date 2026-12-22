@@ -1,18 +1,17 @@
 // The bird. It falls under gravity and gains upward speed when it jumps.
-using System;
 using Lub;
 
-public class Bird
+class Bird
 {
     public const float X = -2.0f;
     public const float Size = 0.4f;
     const float Gravity = 8.0f;
     const float FlapSpeed = 3.0f;
 
-    public float Y;
-    public float Vy;
-    public int Flaps;
-    float spin;
+    public float Y = 0;
+    public float Vy = 0;
+    public int Flaps = 0;
+    float spin = 0;
 
     public void Reset()
     {
@@ -25,7 +24,7 @@ public class Bird
     public void Hover(float dt)
     {
         spin += dt;
-        Y = (float)Math.Sin(spin * 4) * 0.15f;
+        Y = Math.Sin(spin * 4) * 0.15f;
     }
 
     public void Flap()
@@ -47,10 +46,8 @@ public class Bird
             Mat4.Translate(new Vec3(X, Y, 0))
             * Mat4.RotateY(-spin)
             * Mat4.Scale(new Vec3(Size, Size, Size));
-        Gfx.Draw(
-            36,
-            Render.Cube(vp * model, dead ? Render.DeadColor : Render.BirdColor),
-            Render.Opts
-        );
+        // TODO(tcs): the shader is an argument of its own now
+        // TODO(tcs): Shader of DrawOptions is gone
+        Gfx.Draw(Render.Opts.Shader, 36, Render.Cube(vp * model, dead ? Render.DeadColor : Render.BirdColor), Render.Opts);
     }
 }

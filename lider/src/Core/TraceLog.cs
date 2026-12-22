@@ -1,8 +1,6 @@
 // Record of executed lines and assigned values.
 // Receives the "file:line" keys returned by lub's Sys.TakeTraceFor and the values returned by Sys.TakeValues every frame, and remembers the last frame each line was passed and the last value of each assignment target.
 // Looked up by Age (how many frames ago) so that older entries can be shown fainter.
-using System;
-using System.Collections.Generic;
 using Lub;
 
 namespace LiderCore;
@@ -11,63 +9,63 @@ namespace LiderCore;
 class TracedFile
 {
     // Line → last frame it was passed
-    public Dictionary<int, int> Lines = new Dictionary<int, int>();
+    public Dictionary<int, int> Lines = [];
     // Last frame any line was passed
-    public int Last;
+    public int Last = 0;
     // Line → values of the assignment targets on that line
-    public readonly Dictionary<int, List<TracedValue>> Values = new Dictionary<int, List<TracedValue>>();
+    public Dictionary<int, List<TracedValue>> Values = [];
 }
 
 // Value of one assignment target (one Sys.TakeValues site)
-public class TracedValue
+class TracedValue
 {
-    public int Line;
-    public int Col;
+    public int Line = 0;
+    public int Col = 0;
     public string Label = "";
     public string Text = "";
     // Last frame it was assigned, and the frame Text changed (-1 if it has not changed)
-    public int At;
+    public int At = 0;
     public int ChangedAt = -1;
     // Number of frames the Text before the last change lasted (1 for a value that changes every frame)
-    public int Steady;
+    public int Steady = 0;
     // Frame the current Text started
-    public int Since;
+    public int Since = 0;
     // For numbers, keeps the assigned values and their frames in a ring of up to Fade entries (Next is written next, Count is the number held)
-    public readonly float[] Samples = new float[TraceLog.Fade];
-    public readonly int[] SampleAt = new int[TraceLog.Fade];
-    public int Next;
-    public int Count;
+    public List<float> Samples = Lists.Repeat(0.0f, TraceLog.Fade);
+    public List<int> SampleAt = Lists.Repeat(0, TraceLog.Fade);
+    public int Next = 0;
+    public int Count = 0;
 }
 
 // Result of reading one trace key ("file:line") (File is null for an unreadable key)
 class TraceSite
 {
-    public TracedFile? File;
-    public int Line;
+    public TracedFile? File = null;
+    public int Line = 0;
 }
 
-public class TraceLog
+class TraceLog
 {
     // Number of frames until it fades out
     public const int Fade = 90;
 
-    public int Frame;
+    public int Frame = 0;
     // Record per file (the path in the trace key)
-    readonly Dictionary<string, TracedFile> files = new Dictionary<string, TracedFile>();
-    readonly List<string> names = new List<string>();
+    Dictionary<string, TracedFile> files = [];
+    List<string> names = [];
     // Keys already read (the same key arrives every frame, so it is read only the first time)
-    readonly Dictionary<string, TraceSite> sites = new Dictionary<string, TraceSite>();
+    Dictionary<string, TraceSite> sites = [];
     // Sites of values already read (null for an unreadable site)
-    readonly Dictionary<string, TracedValue?> valueSites = new Dictionary<string, TracedValue?>();
+    Dictionary<string, TracedValue?> valueSites = [];
     // lider path → trace path (the same file if the endings match, even when written differently)
-    Dictionary<string, string> alias = new Dictionary<string, string>();
+    Dictionary<string, string> alias = [];
 
     // When the filter changes, clears the marks of earlier lines (so marks from the previous instance do not remain).
     // Keeps the file and the last frame it was passed (for the mark of the running file)
     public void ForgetLines()
     {
         foreach (var name in names)
-            files[name].Lines = new Dictionary<int, int>();
+            files[name].Lines = [];
     }
 
     // When narrowed to one instance, pin is the key that instance was registered with (Sys.InspectPin).
@@ -83,12 +81,13 @@ public class TraceLog
 
     public void Value(string site, string text)
     {
-        if (!valueSites.TryGetValue(site, out var v))
+        var vOrNull = valueSites.GetOrNull(site);
+        if (vOrNull == null)
         {
-            v = ReadValue(site);
-            valueSites[site] = v;
+            vOrNull = ReadValue(site);
+            valueSites[site] = vOrNull;
         }
-        if (v == null)
+        if (vOrNull is not { } v)
             return;
         if (v.At == 0)
             v.Since = Frame;
@@ -100,7 +99,7 @@ public class TraceLog
         }
         v.Text = text;
         v.At = Frame;
-        if (float.TryParse(text, out var f))
+        if (text.ToFloatOrNull() is { } f)
         {
             v.Samples[v.Next] = f;
             v.SampleAt[v.Next] = Frame;
@@ -117,54 +116,63 @@ public class TraceLog
             return null;
         var rest = Utf8.Sub(site, 0, c3);
         var c2 = LastColon(rest);
-        if (c2 <= 0 || !int.TryParse(Utf8.Sub(rest, c2 + 1), out var col))
+        if (c2 <= 0 || Utf8.From(rest, c2 + 1).ToIntOrNull() is not { } col)
             return null;
         var place = Read(Utf8.Sub(rest, 0, c2));
-        if (place.File == null)
+        if (place.File is not { } file)
             return null;
-        var v = new TracedValue();
+        var v = new TracedValue { };
         v.Line = place.Line;
         v.Col = col;
-        v.Label = Utf8.Sub(site, c3 + 1);
-        if (!place.File.Values.TryGetValue(v.Line, out var list))
+        v.Label = Utf8.From(site, c3 + 1);
+        var listOrNull = file.Values.GetOrNull(v.Line);
+        if (listOrNull == null)
         {
-            list = new List<TracedValue>();
-            place.File.Values[v.Line] = list;
+            List<TracedValue> listNow = [];
+            listOrNull = listNow;
+            file.Values[v.Line] = listNow;
         }
+        var list = listOrNull ?? throw new Exception("no list");
         list.Add(v);
+        // TODO(tcs): there is no Sort any more: a loop, or Where, Select, OrderBy
         list.Sort((a, b) => a.Col - b.Col);
         return v;
     }
 
     public void Hit(string key)
     {
-        if (!sites.TryGetValue(key, out var site))
+        var siteOrNull = sites.GetOrNull(key);
+        if (siteOrNull == null)
         {
-            site = Read(key);
-            sites[key] = site;
+            var s = Read(key);
+            siteOrNull = s;
+            sites[key] = s;
         }
-        if (site.File == null)
+        var site = siteOrNull ?? throw new Exception("no site");
+        if (site.File is not { } file)
             return;
-        site.File.Lines[site.Line] = Frame;
-        site.File.Last = Frame;
+        file.Lines[site.Line] = Frame;
+        file.Last = Frame;
     }
 
     TraceSite Read(string key)
     {
-        var site = new TraceSite();
+        var site = new TraceSite { };
         var colon = LastColon(key);
-        if (colon <= 0 || !int.TryParse(Utf8.Sub(key, colon + 1), out var line))
+        if (colon <= 0 || Utf8.From(key, colon + 1).ToIntOrNull() is not { } line)
             return site;
         var name = Utf8.Sub(key, 0, colon);
-        if (!files.TryGetValue(name, out var file))
+        var fileOrNull = files.GetOrNull(name);
+        if (fileOrNull == null)
         {
-            file = new TracedFile();
+            var file = new TracedFile { };
+            fileOrNull = file;
             files[name] = file;
             names.Add(name);
             // When a new file arrives, retries the lookups that were not found
-            alias = new Dictionary<string, string>();
+            alias = [];
         }
-        site.File = file;
+        site.File = fileOrNull;
         site.Line = line;
         return site;
     }
@@ -180,11 +188,14 @@ public class TraceLog
 
     TracedFile? Find(string path)
     {
-        if (!alias.TryGetValue(path, out var name))
+        var nameOrNull = alias.GetOrNull(path);
+        if (nameOrNull == null)
         {
-            name = Match(path, names) ?? "";
-            alias[path] = name;
+            var n = Match(path, names) ?? "";
+            nameOrNull = n;
+            alias[path] = n;
         }
+        var name = nameOrNull ?? throw new Exception("no name");
         if (name == "")
             return null;
         return files[name];
@@ -195,7 +206,7 @@ public class TraceLog
     {
         if (a == b)
             return true;
-        return Utf8.Bytes(a) > Utf8.Bytes(b) ? a.EndsWith("/" + b) : b.EndsWith("/" + a);
+        return Utf8.Bytes(a) > Utf8.Bytes(b) ? a.EndsWith($"/{b}") : b.EndsWith($"/{a}");
     }
 
     // The entry in paths that is the same file as path: the same path, or if there is none, the one with the longest SamePath match.
@@ -229,8 +240,7 @@ public class TraceLog
     // How many frames ago it was passed (-1 if not passed, also -1 if earlier than Fade)
     public int Age(string path, int line)
     {
-        var file = Find(path);
-        if (file == null || !file.Lines.TryGetValue(line, out var at))
+        if (Find(path) is not { } file || file.Lines.GetOrNull(line) is not { } at)
             return -1;
         var age = Frame - at;
         return age < Fade ? age : -1;
@@ -239,22 +249,20 @@ public class TraceLog
     // Whether any part of this file was passed within Fade
     public bool Active(string path)
     {
-        var file = Find(path);
-        return file != null && Frame - file.Last < Fade;
+        return Find(path) is { } file && Frame - file.Last < Fade;
     }
 
     // Executed lines of the file at path → last frame passed (null if there is no record)
     public Dictionary<int, int>? LinesOf(string path)
     {
-        return Find(path)?.Lines;
+        return Find(path) is { } found ? found.Lines : null;
     }
 
     // Values assigned to the targets on line line within Fade frames (in column order)
     public List<TracedValue> ValuesAt(string path, int line)
     {
-        var shown = new List<TracedValue>();
-        var file = Find(path);
-        if (file == null || !file.Values.TryGetValue(line, out var list))
+        List<TracedValue> shown = [];
+        if (Find(path) is not { } file || file.Values.GetOrNull(line) is not { } list)
             return shown;
         foreach (var v in list)
             if (Frame - v.At < Fade)

@@ -1,10 +1,9 @@
 // SDL scancodes (EventData.Key). Characters depend on the keyboard layout, so they are received through EventData.Typed.
 // lub's KeyDown also delivers key repeats while a key is held.
-using TinySystem.Text;
 
 namespace LiderCore;
 
-public static class Keys
+static class Keys
 {
     // Bits of EventData.Mods
     public const int ModShift = 1;
@@ -57,11 +56,12 @@ public static class Keys
     // The character the key types on a US layout (0 for non-printable keys). Used by tests to type without a keyboard
     public static int UsChar(int key, bool shift)
     {
+        // TODO(tcs): 'x' is a number now: compare it with s.ByteAt(at) or s.CodeAt(at), or write "x"
         if (key >= 4 && key <= 29)
             return (shift ? 'A' : 'a') + key - 4;
         if (key >= 30 && key <= 56)
         {
-            int c = new Utf8Bytes(shift ? Shifted : Plain)[key - 30];
+            int c = (shift ? Shifted : Plain).ByteAt(key - 30);
             return c >= 32 && c < 127 ? c : 0;
         }
         return 0;

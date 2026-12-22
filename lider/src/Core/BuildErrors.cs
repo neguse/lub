@@ -1,29 +1,21 @@
 // Error lines when tcs stops the build with a compile error (lub's OnBuildFailed).
 // The line format is `path(line,col): error ID: message`. Lines in another format become errors without a path
-using System.Collections.Generic;
 
 namespace LiderCore;
 
-public class BuildError
+class BuildError
 {
     // The path passed to tcs (Workspace converts it to the list's path). "" for lines in another format
-    public string Path;
+    public required string Path;
     // From 0. -1 for lines in another format
-    public readonly int Line;
+    public required int Line;
     // The latter part of `error ID: message` (the line as is for lines in another format)
-    public readonly string Message;
-
-    public BuildError(string path, int line, string message)
-    {
-        Path = path;
-        Line = line;
-        Message = message;
-    }
+    public required string Message;
 
     public static List<BuildError> Parse(string text)
     {
-        var errors = new List<BuildError>();
-        foreach (var raw in text.Split('\n'))
+        List<BuildError> errors = [];
+        foreach (var raw in text.SplitBy("\n"))
         {
             var s = raw.Trim();
             if (s == "")
@@ -40,12 +32,12 @@ public class BuildError
         while (open > 0 && Utf8.At(s, open) != '(')
             open--;
         var comma = open > 0 ? Utf8.IndexOf(s, ",", open) : -1;
-        if (open <= 0 || comma < 0 || comma > close || !int.TryParse(Utf8.Sub(s, open + 1, comma - open - 1), out var line))
-            return new BuildError("", -1, s);
-        var message = Utf8.Sub(s, close + 3);
+        if (open <= 0 || comma < 0 || comma > close || Utf8.Sub(s, open + 1, comma - open - 1).ToIntOrNull() is not { } line)
+            return new BuildError { Path = "", Line = -1, Message = s };
+        var message = Utf8.From(s, close + 3);
         var at = Utf8.IndexOf(message, ": ");
         if (message.StartsWith("error ") && at > 0)
-            message = Utf8.Sub(message, at + 2);
-        return new BuildError(Utf8.Sub(s, 0, open), line - 1, message);
+            message = Utf8.From(message, at + 2);
+        return new BuildError { Path = Utf8.Sub(s, 0, open), Line = line - 1, Message = message };
     }
 }

@@ -2,10 +2,10 @@
 // Boards that redraw only when their contents change need to redraw when their declaration lapsed.
 namespace LiderCore;
 
-public class DeclareGap
+class DeclareGap
 {
     // lider's frame number (advances even while lider is hidden)
-    public static int Frame;
+    public static int Frame = 0;
     int last = -1;
 
     // Call when declaring. true if it was not declared in the previous frame

@@ -1,24 +1,22 @@
 // Confirmation strip at the top of the window (Lite XL's core/nagview.lua). Takes keys until answered.
 // Left/right selects the answer and Return confirms. y and n also answer, and Escape is "no".
-using System;
-using System.Collections.Generic;
 
 namespace LiderEditor;
 
-public class NagRequest
+class NagRequest
 {
     public string Title = "";
     public string Message = "";
-    public List<string> Options = new List<string>();
-    public int Yes;
-    public int No;
+    public List<string> Options = [];
+    public required int Yes;
+    public required int No;
     // What to do on answer (0 = nothing, 1 = delete the view's file, 2 = delete the file)
-    public int Action;
-    public int View;
+    public int Action = 0;
+    public int View = 0;
     public string Path = "";
 }
 
-public class NagView
+class NagView
 {
     public const int ActionNone = 0;
     public const int ActionDeleteView = 1;
@@ -28,13 +26,13 @@ public class NagView
     const float UnderlineWidth = 2;
     const float UnderlineMargin = 1;
 
-    public bool Visible;
-    public bool ForceFocus;
-    public NagRequest? Current;
-    public int Hovered;
-    readonly List<NagRequest> queue = new List<NagRequest>();
-    float showHeight;
-    float targetHeight;
+    public bool Visible = false;
+    public bool ForceFocus = false;
+    public NagRequest? Current = null;
+    public int Hovered = 0;
+    List<NagRequest> queue = [];
+    float showHeight = 0;
+    float targetHeight = 0;
     public float SizeX = 800;
     // The last chosen answer
     public string LastAnswer = "";
@@ -47,9 +45,9 @@ public class NagView
 
     List<string> MessageLines()
     {
-        var lines = new List<string>();
-        if (Current != null)
-            foreach (var l in Current.Message.Split('\n'))
+        List<string> lines = [];
+        if (Current is { } current)
+            foreach (var l in current.Message.SplitBy("\n"))
                 lines.Add(l);
         return lines;
     }
@@ -69,11 +67,12 @@ public class NagView
     {
         if (queue.Count > 0)
         {
-            Current = queue[0];
+            var current = queue[0];
+            Current = current;
             queue.RemoveAt(0);
             Visible = true;
             targetHeight = Math.Max(MessageHeight(), ButtonsHeight());
-            Hovered = Current.Yes;
+            Hovered = current.Yes;
             ForceFocus = true;
             EditorCore.SetActive(EditorCore.NagId);
             EditorCore.Redraw = true;
@@ -97,41 +96,40 @@ public class NagView
 
     public void PreviousEntry()
     {
-        if (Current == null)
+        if (Current is not { } current)
             return;
         var hover = Hovered != 0 ? Hovered : 1;
-        ChangeHovered(hover == 1 ? Current.Options.Count : hover - 1);
+        ChangeHovered(hover == 1 ? current.Options.Count : hover - 1);
     }
 
     public void NextEntry()
     {
-        if (Current == null)
+        if (Current is not { } current)
             return;
         var hover = Hovered != 0 ? Hovered : 1;
-        ChangeHovered(hover == Current.Options.Count ? 1 : hover + 1);
+        ChangeHovered(hover == current.Options.Count ? 1 : hover + 1);
     }
 
     public void SelectYes()
     {
-        if (Current == null)
+        if (Current is not { } current)
             return;
-        ChangeHovered(Current.Yes);
+        ChangeHovered(current.Yes);
         Select();
     }
 
     public void SelectNo()
     {
-        if (Current == null)
+        if (Current is not { } current)
             return;
-        ChangeHovered(Current.No);
+        ChangeHovered(current.No);
         Select();
     }
 
     public void Select()
     {
-        if (Current == null || Hovered < 1 || Hovered > Current.Options.Count)
+        if (Current is not { } r || Hovered < 1 || Hovered > r.Options.Count)
             return;
-        var r = Current;
         var yes = Hovered == r.Yes;
         LastAnswer = r.Options[Hovered - 1];
         if (yes && r.Action == ActionDeleteView)
@@ -140,7 +138,7 @@ public class NagView
                 EditorCore.Deleted.Add(r.View);
         }
         else if (yes && r.Action == ActionDeleteFile)
-            Paths.Remove(r.Path);
+            _ = Paths.Remove(r.Path);
         Next();
     }
 
@@ -170,13 +168,13 @@ public class NagView
 
     public string Signature()
     {
-        return (Current != null ? Current.Title : "") + "|" + Hovered;
+        return $"{(Current is { } current ? current.Title : "")}|{Hovered}";
     }
 
     // Drawn at the top edge of the window
     public void Draw(float w)
     {
-        if ((!Visible && showHeight <= 0) || Current == null)
+        if ((!Visible && showHeight <= 0) || Current is not { } current)
             return;
         SizeX = w;
         float ox = 0;
@@ -186,7 +184,7 @@ public class NagView
         DrawList.PushClip(ox, oy, SizeX, showHeight);
         if (queue.Count > 0)
         {
-            ox = DrawList.DrawAligned(Style.Font, Style.NagbarText, "[" + queue.Count + "]", 0, ox, oy, SizeX, showHeight);
+            ox = DrawList.DrawAligned(Style.Font, Style.NagbarText, $"[{queue.Count}]", 0, ox, oy, SizeX, showHeight);
             ox += Style.PaddingX;
         }
         var lh = DrawList.FontHeight();
@@ -194,16 +192,16 @@ public class NagView
         oy = oy + Style.PaddingY + (targetHeight - MessageHeight()) / 2;
         foreach (var line in lines)
         {
-            DrawList.DrawText(Style.Font, line, ox, oy, Style.NagbarText);
+            _ = DrawList.DrawText(Style.Font, line, ox, oy, Style.NagbarText);
             oy += lh;
         }
         // Lays out the answer buttons from the right
         var bh = ButtonsHeight();
         var bx = SizeX;
         var by = showHeight - bh - Style.PaddingY;
-        for (var i = Current.Options.Count; i >= 1; i--)
+        for (var i = current.Options.Count; i >= 1; i--)
         {
-            var text = Current.Options[i - 1];
+            var text = current.Options[i - 1];
             var bw = DrawList.Width(text) + 2 * BorderWidth + Style.PaddingX;
             bx = bx - bw - Style.PaddingX;
             var fw = bw - 2 * BorderWidth;
@@ -214,7 +212,7 @@ public class NagView
             DrawList.Rect(fx, fy, fw, fh, Style.Nagbar);
             if (i == Hovered)
                 DrawList.Rect(fx + UnderlineMargin, fy + fh - UnderlineMargin - UnderlineWidth, fw - 2 * UnderlineMargin, UnderlineWidth, Style.NagbarText);
-            DrawList.DrawAligned(Style.Font, Style.NagbarText, text, 1, fx, fy, fw, fh);
+            _ = DrawList.DrawAligned(Style.Font, Style.NagbarText, text, 1, fx, fy, fw, fh);
         }
         DrawList.PopClip();
     }

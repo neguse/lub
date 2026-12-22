@@ -1,13 +1,10 @@
 // Conversion between UTF-8 byte columns and display columns.
 // East Asian full-width characters (Unicode East Asian Width W or F) take 2 columns; other characters take 1.
 // Counts the same way as the width in the editor core (src/Editor).
-using System;
-using System.Collections.Generic;
-using TinySystem.Text;
 
 namespace LiderCore;
 
-public static class Utf8
+static class Utf8
 {
     // Byte count of a character, from its first byte
     public static int RuneBytes(int lead)
@@ -24,25 +21,26 @@ public static class Utf8
     }
 
     // Codepoint of the character starting at byte at of s
-    public static int Decode(string s, int at)
+    public static int CodeAt(string s, int at)
     {
-        return Decode(new Utf8Bytes(s), at);
+        return Decode(s, at);
     }
 
-    public static int Decode(Utf8Bytes u, int at)
+    public static int Decode(string u, int at)
     {
-        int lead = u[at];
+        int lead = u.ByteAt(at);
         var n = RuneBytes(lead);
-        if (n == 1 || at + n > u.Length)
+        if (n == 1 || at + n > u.ByteCount())
             return lead;
         var cp = lead & (0x7F >> n);
         for (var i = 1; i < n; i++)
-            cp = (cp << 6) | (u[at + i] & 0x3F);
+            cp = (cp << 6) | (u.ByteAt(at + i) & 0x3F);
         return cp;
     }
 
     public static string Encode(int cp)
     {
+        // TODO(tcs): there is no char: make the text from its UTF-8 bytes
         return char.ConvertFromUtf32(cp);
     }
 
@@ -52,7 +50,7 @@ public static class Utf8
         if (cp < 0x1100)
             return 1;
         var lo = 0;
-        var hi = Wide.Length / 3;
+        var hi = Wide.Count / 3;
         while (lo < hi)
         {
             var mid = (lo + hi) / 2;
@@ -70,13 +68,13 @@ public static class Utf8
     // Column count from the start of s up to byte byteCol
     public static int Cells(string s, int byteCol)
     {
-        var u = new Utf8Bytes(s);
+        var u = s;
         var cell = 0;
         var at = 0;
-        while (at < byteCol && at < u.Length)
+        while (at < byteCol && at < u.ByteCount())
         {
             cell += CellWidth(Decode(u, at));
-            at += RuneBytes(u[at]);
+            at += RuneBytes(u.ByteAt(at));
         }
         return cell;
     }
@@ -84,7 +82,7 @@ public static class Utf8
     // Column count of the whole s
     public static int Width(string s)
     {
-        return Cells(s, new Utf8Bytes(s).Length);
+        return Cells(s, s.ByteCount());
     }
 
     // Fits s into cells columns.
@@ -93,20 +91,20 @@ public static class Utf8
     {
         if (cells <= 0)
             return "";
-        var u = new Utf8Bytes(s);
+        var u = s;
         var cell = 0;
         var at = 0;
         // Byte count of the head that fits in cells - 1 columns
         var head = -1;
-        while (at < u.Length)
+        while (at < u.ByteCount())
         {
             var w = CellWidth(Decode(u, at));
             if (head < 0 && cell + w > cells - 1)
                 head = at;
             cell += w;
             if (cell > cells)
-                return u.Slice(0, head).ToString() + "…";
-            at += RuneBytes(u[at]);
+                return $"{u.Slice(0, head)}…";
+            at += RuneBytes(u.ByteAt(at));
         }
         return s;
     }
@@ -114,51 +112,51 @@ public static class Utf8
     // Byte count of s
     public static int Bytes(string s)
     {
-        return new Utf8Bytes(s).Length;
+        return s.ByteCount();
     }
 
     // Bytes of s (used to look at ASCII characters one by one)
     public static List<int> ByteList(string s)
     {
-        var u = new Utf8Bytes(s);
-        var list = new List<int>();
-        for (var i = 0; i < u.Length; i++)
-            list.Add(u[i]);
+        var u = s;
+        List<int> list = [];
+        for (var i = 0; i < u.ByteCount(); i++)
+            list.Add(u.ByteAt(i));
         return list;
     }
 
     // Byte i of s (from 0)
     public static int At(string s, int i)
     {
-        return new Utf8Bytes(s)[i];
+        return s.ByteAt(i);
     }
 
     // count bytes of s from byte start (from 0)
     public static string Sub(string s, int start, int count)
     {
-        return new Utf8Bytes(s).Slice(start, count).ToString();
+        return s.Slice(start, count);
     }
 
     // s from byte start (from 0) to the end
-    public static string Sub(string s, int start)
+    public static string From(string s, int start)
     {
-        var u = new Utf8Bytes(s);
-        return u.Slice(start, u.Length - start).ToString();
+        var u = s;
+        return u.Slice(start, u.ByteCount() - start);
     }
 
     // Byte position of the first occurrence of needle in s from byte from onward (-1 if none)
     public static int IndexOf(string s, string needle, int from = 0)
     {
-        var h = new Utf8Bytes(s);
-        var n = new Utf8Bytes(needle);
-        if (n.Length == 0)
-            return from <= h.Length ? from : -1;
-        for (var i = from; i + n.Length <= h.Length; i++)
+        var h = s;
+        var n = needle;
+        if (n.ByteCount() == 0)
+            return from <= h.ByteCount() ? from : -1;
+        for (var i = from; i + n.ByteCount() <= h.ByteCount(); i++)
         {
             var j = 0;
-            while (j < n.Length && h[i + j] == n[j])
+            while (j < n.ByteCount() && h.ByteAt(i + j) == n.ByteAt(j))
                 j++;
-            if (j == n.Length)
+            if (j == n.ByteCount())
                 return i;
         }
         return -1;
@@ -178,8 +176,7 @@ public static class Utf8
     }
 
     // List of full-width ranges (first, last, step). Same as doublewidth_table in src/unidata.h of Lite XL 2.1.8
-    static readonly int[] Wide = new int[]
-    {
+    static readonly List<int> Wide = [
         0x1100, 0x115F, 0x1,  0x231A, 0x231B, 0x1,  0x2329, 0x232A, 0x1,  0x23E9, 0x23EC, 0x1,
         0x23F0, 0x23F3, 0x3,  0x25FD, 0x25FE, 0x1,  0x2614, 0x2615, 0x1,  0x2648, 0x2653, 0x1,
         0x267F, 0x2693, 0x14,  0x26A1, 0x26AA, 0x9,  0x26AB, 0x26BD, 0x12,  0x26BE, 0x26C4, 0x6,
@@ -208,5 +205,5 @@ public static class Utf8
         0x1F947, 0x1F9FF, 0x1,  0x1FA70, 0x1FA7C, 0x1,  0x1FA80, 0x1FA88, 0x1,  0x1FA90, 0x1FABD, 0x1,
         0x1FABF, 0x1FAC5, 0x1,  0x1FACE, 0x1FADB, 0x1,  0x1FAE0, 0x1FAE8, 0x1,  0x1FAF0, 0x1FAF8, 0x1,
         0x20000, 0x2FFFD, 0x1,  0x30000, 0x3FFFD, 0x1,
-    };
+    ];
 }

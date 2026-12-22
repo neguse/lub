@@ -1,53 +1,54 @@
 // File system operations in the form lider uses, on lub's Io (Stat, List, Remove).
-using System.Collections.Generic;
 using Lub;
 
 /// <summary>Result of Disk.Stat.</summary>
-public class FileStat
+class FileStat
 {
-    public bool IsDir;
-    public int Size;
+    public bool IsDir = false;
+    public int Size = 0;
     // Changes when the content may have changed (Io.Stat)
-    public int Version;
+    public int Version = 0;
 }
 
 /// <summary>One entry of Disk.ListDir. Name is the name only (without the directory path).</summary>
-public class DirEntry
+class DirEntry
 {
     public string Name = "";
-    public bool IsDir;
+    public bool IsDir = false;
 }
 
-public static class Disk
+static class Disk
 {
     /// <summary>Returns null if it does not exist.</summary>
     public static FileStat? Stat(string path)
     {
-        Io.Stat(path, out var kind, out var size, out var version);
-        if (kind == Io.Kind.Missing)
+        var stat = Io.Stat(path);
+        if (stat.Kind == IoKind.Missing)
             return null;
-        var st = new FileStat();
-        st.IsDir = kind == Io.Kind.Directory;
-        st.Size = size;
-        st.Version = version;
+        var st = new FileStat { };
+        st.IsDir = stat.Kind == IoKind.Directory;
+        st.Size = stat.Size;
+        st.Version = stat.Version;
         return st;
     }
 
     /// <summary>In ascending order of name. Empty if not a directory.</summary>
     public static List<DirEntry> ListDir(string path)
     {
-        var entries = new List<DirEntry>();
-        Io.List(path, out var names);
-        if (names == null || names == "")
+        List<DirEntry> entries = [];
+        // TODO(tcs): List gives its results in another way now
+        // TODO(tcs): Io.ListDirectory(path) gives a List<IoEntry>?, IoEntry(string Name, IoKind Kind)
+        Io.List(path, out var namesOrNull);
+        if (namesOrNull is not { } names || names == "")
             return entries;
-        foreach (var line in names.Split('\n'))
+        foreach (var line in names.SplitBy("\n"))
         {
             if (line == "")
                 continue;
-            var e = new DirEntry();
+            var e = new DirEntry { };
             e.IsDir = line.EndsWith("/");
-            var bytes = new TinySystem.Text.Utf8Bytes(line);
-            e.Name = e.IsDir ? bytes.Slice(0, bytes.Length - 1).ToString() : line;
+            var bytes = line;
+            e.Name = e.IsDir ? bytes.Slice(0, bytes.ByteCount() - 1) : line;
             entries.Add(e);
         }
         return entries;
@@ -56,6 +57,6 @@ public static class Disk
     /// <summary>Returns true if deleted.</summary>
     public static bool Remove(string path)
     {
-        return Io.Remove(path, out _);
+        return Io.Remove(path) == null;
     }
 }

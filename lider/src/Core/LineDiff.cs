@@ -1,20 +1,19 @@
 // Matches the lines of two versions with the Myers diff.
 // Strips identical leading and trailing lines first and compares only the remaining middle (diffs while typing are small, so this is usually enough).
 // If the middle differs by more than MaxEdits, all middle lines are treated as unmatched.
-using System.Collections.Generic;
 
 namespace LiderCore;
 
-public static class LineDiff
+static class LineDiff
 {
     public const int MaxEdits = 400;
 
     // For each line of after, the index of the same line in before (-1 if it matches none)
-    public static int[] Match(List<string> before, List<string> after)
+    public static List<int> Match(List<string> before, List<string> after)
     {
         var n = before.Count;
         var m = after.Count;
-        var map = new int[m];
+        var map = Lists.Repeat(0, m);
         for (var i = 0; i < m; i++)
             map[i] = -1;
         var head = 0;
@@ -37,12 +36,12 @@ public static class LineDiff
         // v[k + off]: the furthest x on diagonal k (x - y). trace[d] is the part of v for k in -d..d before the d-th edit
         var max = a + b;
         var off = max + 1;
-        var v = new int[2 * max + 3];
-        var trace = new List<int[]>();
+        var v = Lists.Repeat(0, 2 * max + 3);
+        List<List<int>> trace = [];
         var edits = -1;
         for (var d = 0; d <= max && d <= MaxEdits; d++)
         {
-            var snap = new int[2 * d + 1];
+            var snap = Lists.Repeat(0, 2 * d + 1);
             for (var k = -d; k <= d; k++)
                 snap[k + d] = v[k + off];
             trace.Add(snap);

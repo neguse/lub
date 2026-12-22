@@ -1,21 +1,21 @@
 // Horizontal scrolling.
 //   - When the cursor goes past the right side of the window, scroll horizontally until the cursor is visible
 //   - When the cursor comes back to where it is visible without scrolling, scroll back to the left edge so the start of lines is not cut off
-using System;
 using Lub;
 using LiderEditor;
 
-public static class TestHscroll
+class TestHscroll : IGame
 {
-    static bool ran;
+    bool ran = false;
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 320, Height = 180 });
+        App.Config(new ConfigOptions { Width = 320, Height = 180 });
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
+        if (App.TakeError() is { } error) _ = Ed.OnError(error);
         if (ran)
             return;
         ran = true;
@@ -26,19 +26,14 @@ public static class TestHscroll
         // To the end of line 4 (a line longer than the window)
         EditorHost.SetCursor(id, 4, 78);
         EditorHost.Step();
-        EditorHost.Draw(id, 640, 360);
-        Ed.Check(EditorHost.TextX(id) < left, "the end of the long line did not scroll: text at " + EditorHost.TextX(id) + ", left " + left);
+        _ = EditorHost.Draw(id, 640, 360);
+        Ed.Check(EditorHost.TextX(id) < left, $"the end of the long line did not scroll: text at {EditorHost.TextX(id)}, left {left}");
         // To the end of the short line below (column 9): visible without scrolling
         Ed.Press(Ed.Down);
         EditorHost.Step();
-        EditorHost.Draw(id, 640, 360);
+        _ = EditorHost.Draw(id, 640, 360);
         Ed.CheckCursor(id, 5, 15);
-        Ed.Check(EditorHost.TextX(id) == left, "the view stayed scrolled on a short line: text at " + EditorHost.TextX(id) + ", want " + left);
+        Ed.Check(EditorHost.TextX(id) == left, $"the view stayed scrolled on a short line: text at {EditorHost.TextX(id)}, want {left}");
         Ed.Pass();
-    }
-
-    public static ErrorAction OnError(string message)
-    {
-        return Ed.OnError(message);
     }
 }

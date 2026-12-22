@@ -2,17 +2,16 @@
 // The rules (gravity, jump strength, pipe speed and gap) match lub's samples/17_flappy, and many pipes scroll by.
 // While the player does not jump by hand, Pilot jumps instead, so the game keeps running while you write code in lider (lider takes the input).
 // Jump by hand with Space or left click.
-using System;
 using Lub;
 
-public enum Phase
+enum Phase
 {
     Ready,
     Play,
     Over,
 }
 
-public static class Flappy
+class Flappy : IGame
 {
     // The game ends when the bird goes above or below this height
     const float Ceiling = 3.0f;
@@ -20,27 +19,27 @@ public static class Flappy
     // Seconds after the end before the next round can start
     const float OverWait = 1.0f;
 
-    public static Phase State;
-    public static Bird Bird = new Bird();
-    public static PipeField Field = new PipeField();
-    public static Pilot Pilot = new Pilot();
-    public static int Score;
-    public static int Best;
-    static float overFor;
+    public static Phase State = Phase.Ready;
+    public static Bird Bird = new Bird { };
+    public static PipeField Field = new PipeField { };
+    public Pilot Pilot = new Pilot { };
+    public int Score = 0;
+    public int Best = 0;
+    float overFor = 0;
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 1280, Height = 720 });
+        App.Config(new ConfigOptions { Width = 1280, Height = 720 });
     }
 
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
-        var manual = Input.KeyPressed("space") || Input.MousePressed();
+        var manual = Input.KeyPressed(Key.Space) || Input.MousePressed();
         Step(dt, Pilot.Flap(manual, dt, Bird, Field.Next()));
         Render.Frame();
     }
 
-    static void Step(float dt, bool flap)
+    void Step(float dt, bool flap)
     {
         switch (State)
         {
@@ -72,7 +71,7 @@ public static class Flappy
         }
     }
 
-    static void Restart()
+    void Restart()
     {
         State = Phase.Ready;
         Score = 0;
@@ -85,7 +84,9 @@ public static class Flappy
         var ground =
             Mat4.Translate(new Vec3(0, -Ceiling - 2.5f, 0))
             * Mat4.Scale(new Vec3(14, 5, 1.5f));
-        Gfx.Draw(36, Render.Cube(vp * ground, Render.GroundColor), Render.Opts);
+        // TODO(tcs): the shader is an argument of its own now
+        // TODO(tcs): Shader of DrawOptions is gone
+        Gfx.Draw(Render.Opts.Shader, 36, Render.Cube(vp * ground, Render.GroundColor), Render.Opts);
         Field.Draw(vp);
         Bird.Draw(vp, State == Phase.Over);
     }

@@ -1,25 +1,18 @@
 // Writes unsaved text to the drafts dir and, on the next launch, puts it back into the windows still unsaved.
 // Drafts are not the files themselves, so they do not enter the game. lider's --drafts is the dir (if missing, no drafts are made)
-using System;
-using System.Collections.Generic;
 using Lub;
 using LiderEditor;
 
 namespace LiderCore;
 
-public class Drafts
+class Drafts
 {
     public const float WriteSeconds = 1;
 
-    readonly string dir;
+    public required string Dir;
     // Path of the written draft file and the Document.Revision at the time of writing
-    readonly Dictionary<string, int> written = new Dictionary<string, int>();
-    float since;
-
-    public Drafts(string dir)
-    {
-        this.dir = dir;
-    }
+    Dictionary<string, int> written = [];
+    float since = 0;
 
     // The dir is flat, so each draft is named after its path from Root with '/' replaced by %2F
     public static string NameOf(string relative)
@@ -36,10 +29,10 @@ public class Drafts
     {
         if (!Document.Booted)
             Document.Boot(8, 16);
-        foreach (var e in Disk.ListDir(dir))
+        foreach (var e in Disk.ListDir(Dir))
         {
             var path = w.PathOf(PathOf(e.Name));
-            var draft = dir + "/" + e.Name;
+            var draft = $"{Dir}/{e.Name}";
             if (!w.Files.Contains(path))
             {
                 EditorHost.RemoveFile(draft);
@@ -63,15 +56,15 @@ public class Drafts
         if (since < WriteSeconds)
             return;
         since = 0;
-        foreach (var pair in w.Docs)
+        foreach (var (key, value) in w.Docs.Pairs())
         {
-            var path = pair.Key;
-            var doc = pair.Value;
-            if (doc.Dirty)
+            var path = key;
+            var doc = value;
+            if (doc.Dirty())
             {
-                if (w.Files.Contains(path) && (!written.TryGetValue(path, out var revision) || revision != doc.Revision))
+                if (w.Files.Contains(path) && (written.GetOrNull(path) is not { } revision || revision != doc.Revision))
                 {
-                    Io.SaveText(DraftOf(w, path), string.Join("\n", doc.Lines()));
+                    _ = Io.SaveText(DraftOf(w, path), doc.Lines().Join("\n"));
                     written[path] = doc.Revision;
                 }
             }
@@ -89,6 +82,6 @@ public class Drafts
 
     string DraftOf(Workspace w, string path)
     {
-        return dir + "/" + NameOf(w.Relative(path));
+        return $"{Dir}/{NameOf(w.Relative(path))}";
     }
 }
