@@ -1,6 +1,7 @@
 // lubx components take the key as their first argument and declare resources under that key or key + "/name".
 // Checks that using the same component under 2 paths in one app does not conflict, and that the same path refers to the same resource.
-// Only the SpriteBatch shader has constant contents, so a single one (lubx/sprite/instanced) is shared regardless of the path.
+// The shaders of SpriteBatch (lubx/sprite/instanced) and of the passes in which Renderer3d makes a picture from pictures (lubx/renderer3d/...) are always
+// the same, so all paths share them.
 using Lub;
 using Lubx;
 
@@ -67,7 +68,6 @@ class TestLubxKeysGame
         if (Mesh.Ib is { } ib && Gfx.KeepBuffer($"{Root}/mesh/ib", ib.Version) != null) n++;
         if (Gfx.KeepBuffer($"{Root}/mesh_text/v:65", Io.LoadBytes(MeshText.Path).Version) != null) n++;
         if (Gfx.KeepBuffer($"{Root}/batch/quad", 1) != null) n++;
-        if (Gfx.KeepBuffer($"{Root}/ren/quad", 2) != null) n++;
         if (Atlas.Texture is { } texture && Gfx.KeepTexture($"{Root}/atlas", texture.Version) != null) n++;
         if (Gfx.KeepTexture($"{Root}/rt", 1) != null) n++;
         if (Gfx.KeepTexture($"{Root}/ren/hdr", 1) != null) n++;
@@ -78,7 +78,7 @@ class TestLubxKeysGame
     // To ask for a resource of another kind is an error, so this ends the frame when one is still there, whatever its version is.
     public void CheckGone()
     {
-        List<string> buffers = ["/mesh/vb", "/mesh/ib", "/mesh_text/v:65", "/batch/quad", "/ren/quad"];
+        List<string> buffers = ["/mesh/vb", "/mesh/ib", "/mesh_text/v:65", "/batch/quad"];
         foreach (var name in buffers) _ = Gfx.KeepTexture($"{Root}{name}", 0);
         List<string> others = ["/atlas", "/text", "/rt", "/ren/hdr", "/mesh_text/shader", "/ren/lit_s"];
         foreach (var name in others) _ = Gfx.KeepBuffer($"{Root}{name}", 0);
@@ -88,7 +88,7 @@ class TestLubxKeysGame
 class TestLubxKeys : IGame
 {
     const int sweepFrames = 2;
-    const int allResources = 8;
+    const int allResources = 7;
     const string fontPath = "data/fonts/MPLUS1p-subset.ttf";
     const string vsPath = "data/test_dup_binding.vs.slang";
     const string fsPathA = "data/test_dup_binding.fs.slang";
