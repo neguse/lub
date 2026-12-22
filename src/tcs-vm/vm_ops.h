@@ -167,12 +167,18 @@
                                                                                \
   /* Only in functions that are watched (vm_watch.c). MARK: a statement        \
      begins. a: its number, b: where `this` is, or 0. MARK_AGAIN: it goes on   \
-     after a call. VALUE: a: the number of a Site, c: where the value goes. */ \
+     after a call. VALUE: a: the number of a Site. c and d: the Mark, the      \
+     Site. */                                                                  \
   OP(MARK, "I.I.", 0)                                                          \
   OP(MARK_AGAIN, "I.I.", 0)                                                    \
-  OP(VALUE, "I.RnI.", 0)                                                       \
+  OP(VALUE, "I.Rn", 0)                                                         \
   OP(ZERO_FRAME, "I.I.", 0)                                                    \
   OP(ZERO_OBJECT, "RpI.", 0)                                                   \
+                                                                               \
+  /* c and d: the Function. WRITE: it has no code yet. OWNER: what stands in   \
+     front of this is its code. Nobody runs it. */                             \
+  OP(WRITE, "", END)                                                           \
+  OP(OWNER, "", END)                                                           \
                                                                                \
   /* Rows of a table: TARGET behind a SWITCH, ARGUMENT, the place of a         \
      register, behind a CALL_EXTERNAL. */                                      \
