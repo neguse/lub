@@ -177,7 +177,7 @@ static class Ed
     public static void Ask(int id, string title, string message, List<string> answers) => EditorHost.Ask(id, title, message, answers);
     public static string LastAnswer() => EditorHost.LastAnswer();
     public static string LastError() => EditorHost.LastError();
-    public static bool ImeDict(string path) => EditorHost.ImeDict(path);
+    public static void ImeDict(string path) => EditorHost.ImeDict(path);
     public static bool ImeEnabled() => EditorHost.ImeEnabled();
     public static bool ImeComposing() => EditorHost.ImeComposing();
     public static string ImeUserPath() => Ime.UserPath;

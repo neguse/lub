@@ -32,18 +32,12 @@ static class Ime
 
     public const string UserPath = "liderdata/jamo-user.dat";
 
-    // Receives the dictionary path and starts loading it in the background. false if there is no jamo
-    public static bool SetDict(string path)
+    // Receives the dictionary path and starts loading it in the background
+    public static void SetDict(string path)
     {
-        if (!Jamo.Available())
-        {
-            LogMode();
-            return false;
-        }
         dict = path;
-        _ = Jamo.Preload(path);
+        Jamo.Preload(path);
         LogMode();
-        return true;
     }
 
     static bool Ensure()
@@ -54,7 +48,7 @@ static class Ime
             return false;
         opened = Jamo.Open(d);
         if (opened)
-            _ = Jamo.LoadUserData(UserPath);
+            Jamo.LoadUserData(UserPath);
         return opened;
     }
 
@@ -111,7 +105,7 @@ static class Ime
 
     static void Sync()
     {
-        var text = Jamo.Preedit() ?? "";
+        var text = Jamo.Preedit();
         if (text == "")
         {
             if (Composing)
@@ -138,9 +132,9 @@ static class Ime
     {
         if (!Composing)
             return;
-        var text = Jamo.Commit() ?? "";
+        var text = Jamo.Commit();
         Insert(text);
-        _ = Jamo.SaveUserData(UserPath);
+        Jamo.SaveUserData(UserPath);
     }
 
     public static void Cancel()
@@ -182,7 +176,7 @@ static class Ime
         var f = Jamo.Focus();
         List<string> list = [];
         for (var j = 0; j < Jamo.CandidateCount(f); j++)
-            list.Add(Jamo.Candidate(f, j) ?? "");
+            list.Add(Jamo.Candidate(f, j));
         Console.WriteLine($"lider_ime {Jamo.ClauseCount()} {f} {list.Join("\t")}");
     }
 
@@ -193,7 +187,7 @@ static class Ime
         if (n > 0)
         {
             var sel = Math.Max(0, Jamo.Selected(f));
-            _ = Jamo.Select(f, ((sel + delta) % n + n) % n);
+            Jamo.Select(f, ((sel + delta) % n + n) % n);
             Sync();
         }
     }
@@ -214,22 +208,22 @@ static class Ime
             Cancel();
         else if (k == "backspace")
         {
-            _ = Jamo.Backspace();
+            Jamo.Backspace();
             Sync();
         }
         else if (k == "delete")
         {
-            _ = Jamo.DeleteForward();
+            Jamo.DeleteForward();
             Sync();
         }
         else if (k == "left")
         {
-            _ = Jamo.MoveCursor(-1);
+            Jamo.MoveCursor(-1);
             Sync();
         }
         else if (k == "right")
         {
-            _ = Jamo.MoveCursor(1);
+            Jamo.MoveCursor(1);
             Sync();
         }
         else if (k != "up" && k != "down")
@@ -248,16 +242,16 @@ static class Ime
             Commit();
         else if (k == "escape" || k == "backspace")
         {
-            _ = Jamo.Revert();
+            Jamo.Revert();
             Sync();
         }
         else if (k == "left" || k == "right")
         {
             var dir = k == "left" ? -1 : 1;
             if (shift)
-                _ = Jamo.Resize(dir, NBest);
+                Jamo.Resize(dir, NBest);
             else
-                _ = Jamo.SetFocus(Math.Max(0, Math.Min(f + dir, Jamo.ClauseCount() - 1)));
+                Jamo.SetFocus(Math.Max(0, Math.Min(f + dir, Jamo.ClauseCount() - 1)));
             Sync();
             LogCandidates();
         }
@@ -266,7 +260,7 @@ static class Ime
             var j = Math.Max(0, Jamo.Selected(f)) / Page * Page + number - 1;
             if (j < Jamo.CandidateCount(f))
             {
-                _ = Jamo.Select(f, j);
+                Jamo.Select(f, j);
                 Sync();
             }
         }
@@ -313,7 +307,7 @@ static class Ime
         var kind = TransformOf(k);
         if (kind >= 0)
         {
-            _ = Jamo.Transform(kind);
+            Jamo.Transform(kind);
             Sync();
             return true;
         }
@@ -350,7 +344,7 @@ static class Ime
             Commit();
         if (!Composing && (!viewHasDoc || !Starts(text)))
             return false;
-        _ = Jamo.Input(text);
+        Jamo.Input(text);
         Sync();
         return true;
     }
@@ -365,7 +359,7 @@ static class Ime
     {
         if (!Composing)
             return Enabled ? "on" : "off";
-        var text = Jamo.Preedit() ?? "";
+        var text = Jamo.Preedit();
         var f = Jamo.Focus();
         return $"{text}|{(Jamo.Converting() ? "c" : "i")}|{f}|{Jamo.Selected(f)}";
     }
@@ -387,7 +381,7 @@ static class Ime
         var width = 0.0f;
         for (var j = before; j < Math.Min(n, before + Page); j++)
         {
-            var t = $"{j - before + 1} {Jamo.Candidate(f, j) ?? ""}";
+            var t = $"{j - before + 1} {Jamo.Candidate(f, j)}";
             texts.Add(t);
             indices.Add(j);
             width = Math.Max(width, DrawList.Width(t));
