@@ -25,8 +25,10 @@ TcsProgram *tcs_vm_load(const uint8_t *bytes, size_t size,
 // What becomes of `was` with the Patch that tcs wrote after the one that made
 // `was`. Every Patch goes to the program of the one before it, whether a heap
 // could take that one or not. NULL as in tcs_vm_load; then `was` is as good as
-// before. A program and those that Patches made of it belong to one thread at a
-// time, with the heaps that run them.
+// before. A heap keeps the code of the functions that are not in the Patch, and
+// counts on tcs that they still fit to the others. A program and those that
+// Patches made of it belong to one thread at a time, with the heaps that run
+// them.
 TcsProgram *tcs_vm_patch(const TcsProgram *was, const uint8_t *bytes,
                          size_t size, char **why);
 
