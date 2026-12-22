@@ -1,105 +1,97 @@
 # ライフサイクルとホットリロード
 
-## エントリポイント
+## lub がゲームを呼ぶ所
 
-エントリクラス (`static class`) には次の static メソッドを定義する (`OnFrame` 以外は任意):
+lub は、ゲームのオブジェクトを 1 つ作り、`Init` を 1 回呼び、それから終わるまで毎フレーム `Frame` を呼ぶ。呼ぶのはこの 2 つだけである。
+終わるときも、ホットリロードした後も、いつもの `Frame` が呼ばれる。いまがどのフレームかは、`Frame` の中で尋ねる。
 
-| メソッド | 呼ばれるタイミング |
+| 尋ねる | `true` になるフレーム |
 | --- | --- |
-| `OnInit()` | 起動時に 1 回だけ。ホットリロード後は呼ばれない。`App.Config` はここでのみ有効 |
-| `OnEvent(EventData e)` | 入力やウィンドウのイベントごと |
-| `OnFrame(float dt)` | 毎フレーム。`dt` は直近フレームの実測秒 |
-| `OnQuit()` | 終了時に 1 回 |
-| `OnError(string message)` | 他のコールバックが失敗したとき。`ErrorAction` を返す |
-| `OnReload()` | 編集が生きたまま反映された直後に 1 回 |
-| `OnReloadNotes(string notes)` | `OnReload()` の直後、移行に関する通知事項があるとき (`tcs VM` モード) |
-| `OnBuildFailed(string errors)` | ホットリロード時のビルドが失敗したとき (`tcs VM` モード) |
-| `OnExport()` | `lub export` 実行時だけ `OnInit` の直後に 1 回 (`OnFrame` は呼ばれない) |
+| `App.Quitting()` | 終わる前と、始めからやり直す前の、最後のフレーム |
+| `App.Reloaded()` | ホットリロードした後の、最初のフレーム |
+| `App.Exporting()` | `lub export` が動かす、1 回だけのフレーム |
 
-描画は `OnInit` の後に始まるため、`OnInit` 内で `Gfx.Use*` / `BeginPass` / `Draw` / `Dispatch` を呼ぶとエラーになる。リソース宣言と描画は `OnFrame` に書く。
+- `App.Config` は `Init` の中でだけ呼べる。反対に、`Gfx` は `Init` が終わってから始まるので、描くことも、テクスチャなどを宣言することも `Frame` でする。
+- ゲームを終えるには `App.Quit()` を呼ぶ。`App.Quit(1)` のように、終了コードも渡せる。
+- OS に強制終了されたときは、`App.Quitting()` のフレームは来ない。失って困るものは、終わるときではなく、変わったときに保存する。
+- 始めからやり直すには `App.Restart(App.Self)` を呼ぶ。フィールドは初期値に戻り、`Init` から始まる。
 
-### エラー時の処置 (`OnError`)
+## 使うものを毎フレーム宣言する
 
-コールバック内でエラーが起きるとそのコールバックは打ち切られ、`OnError(message)` があれば戻り値で処置を決める:
+テクスチャ、バッファ、シェーダ、音は、作って後で捨てるのではなく、使っている間、毎フレーム同じ名前 (`key`) で宣言する。
 
-- `ErrorAction.Log`: ログを出して次フレームへ進む (`OnError` が無いときの既定)
-- `ErrorAction.Abort`: 終了コード 1 で終了する
+```csharp statements
+if (Assets.Shader("cube", "data/cube.vs.slang", "data/cube.fs.slang") is not { } shader) return;
+```
 
-`OnError` 自身が失敗した場合は `Abort` になる。通常の終了は `App.Quit()` (終了コード付きは `App.Quit(code)`) を使う。
+- 初めて宣言したフレームで作られ、次のフレームからは同じものが返る。元のファイルを書き換えれば、次のフレームから新しいものになる。
+- 宣言しないフレームが 120 続くと、捨てられる。続ける数は `ConfigOptions.ResourceSweepAfterFrames` で変えられる。
+- 返ってきた値 (`ShaderRef` など) は、そのフレームの中だけで使う。フィールドにしまわない。
 
-### 返らないコールバック
+どこで作り、いつ捨てるかを覚えておかなくてよいので、コードをどう直しても、消えたものを使ったり、捨て忘れたりしない。
 
-lub が呼んだコールバック (`OnInit`、`OnFrame`、`OnEvent`、`OnReload`、`OnQuit`、`OnError` など) が 10 秒たっても返らないと、ゲームは止まったとみなし、lub は終了コード 1 で終わる。
-`tcs VM` は動いているコードを途中で止められないので、そのコールバックを打ち切って続けることはしない。
-終わる前に、返らなかったコールバックと秒数を標準エラーに 1 行書く (`lub: OnFrame has not returned in 10 seconds, so lub ends (exit code 1); ...`)。
-build を待つ間、`--control` の命令を待つ間、GPU を待つ間はコールバックの外なので数えない。
-コールバックの中でも、lub がシェーダと pipeline を GPU のために変換する間 (初めて使う frame に多い) と、`--control` の program が標準出力を読むのを待つ間は数えない。
-窓のある実行でも同じで、`--control` や `--headless` によらない。
-人がデバッグしていてコールバックが breakpoint で止まりうるときは、`--debug` を付けると時間を見ない。
-`tcs VM` の player と `tcs C` の実行ファイルが見る。`.NET` モード (デバッガを付けて調べるためのモード) と Web の player は見ない。
+## 決まった速さで進める (`FixedStep`)
 
-## 毎フレーム宣言モデル (immediate)
+`Frame` は画面に合わせて呼ばれるので、1 秒に 60 回の機械も、144 回の機械もある。
+見た目の動きは `速さ * dt` でよい。当たり判定や物理のように、刻みの大きさで結果が変わるものは、`FixedStep` で 1/60 秒ずつ進めると、どの機械でも同じ動きになる。
 
-`Gfx.Use*`・`Audio.Snd`・`Assets.*` などのリソースは「作って解放する」のではなく、使うあいだ毎フレーム同じ `key` で宣言し続ける。
+```csharp members
+FixedStep step = new FixedStep { };
+float y = 0;
+float speed = 0;
 
-- 無ければ作り、同じ `key` と `version` ならキャッシュを再利用する。
-- 宣言が `ConfigOpts.ResourceSweepAfterFrames` (既定 120) フレーム途切れたリソースは自動破棄される。破棄済みの参照を使うとエラーになる。
-- `OnFrame` がエラーで終わったフレームや、ホットリロード待ちのフレームは破棄までの数に含めない。
-
-リソース宣言を 1 つの関数 (例: `LoadResources()`) にまとめ、`OnFrame` の冒頭と `OnExport` の両方から呼ぶのが定型:
-
-```csharp
-public static void OnFrame(float dt)
+public void Frame(float dt)
 {
-    if (!LoadResources())
-    {
-        DrawLoading();
-        return;
-    }
-    Update(dt);
-    Draw();
+    step.Add(dt);
+    while (step.Next()) Tick();
 }
 
-public static void OnExport()
+void Tick()
 {
-    LoadResources();
+    if (step.KeyPressed(Key.Space)) speed = 5;
+    speed -= 9.8f * step.TickDt();
+    y += speed * step.TickDt();
 }
 ```
 
-## 可変 `dt` と固定 tick (`FixedStep`)
+- 速い画面では `Tick` が 1 回も呼ばれないフレームがあり、遅い画面では 1 フレームに何回か続けて呼ばれる。
+- 押した瞬間は、`Input.KeyPressed` ではなく `step.KeyPressed` で読む。`Tick` のないフレームに押したものも、次の `Tick` に届く。押している間を見る `Input.KeyDown` は、そのままでよい。
+- 1 秒の回数は `new FixedStep { Hz = 30 }` のように変えられる。
 
-見た目だけの連続アニメーションは実測の `dt` を使う。
-物理やフレーム単位のゲームルールは描画レートから切り離し、`Lubx.FixedStep` で固定 60 Hz の tick に乗せる:
+## プログラムが止まったとき
 
-```csharp
-static FixedStep? step; // 既定 60 Hz、catch-up 上限 8
+範囲の外を読んだり、`throw new Exception("…")` を実行したりすると、`Frame` はそこで終わる。
+ゲームは落ちない。理由と場所がログに出て、次のフレームがまた始めから呼ばれる。だから、動かしたままコードを直せる。
 
-public static void OnFrame(float dt)
-{
-    step ??= new FixedStep();
-    step.Frame(dt, tickDt => Update(step.KeyPressed("space")));
-    DrawCurrentState();
-}
+```text
+the game stopped: index 9 is outside a list of 2
+  at Game.Frame (Game.cs:12)
 ```
 
-- `step.KeyPressed` / `step.MousePressed` などは tick 粒度で配送され、tick が 0 回だったフレームの押下も次の tick まで失われない。
-- 60 Hz より低い頻度 (例: 20 Hz) で動かしたい更新は、tick カウンタの剰余で間引く。
-- クリック時のマウス座標などフレームごとの値が必要な入力は、描画側で座標を保持して tick で消費する。
+- 止まるまでに変えたフィールドは、変わったままになる。
+- 止まったことをゲームから知るには、次のフレームで `App.TakeError()` を読む。止まっていれば理由の文字列、止まっていなければ `null` を返す。
+- 終わらないループのように、`Init` か `Frame` が 10 秒たっても返らなければ、lub は終了コード 1 で終わる。デバッガで止めるときは `--debug` を付けると、時間を見ない。Web と `dotnet run` では、時間を見ない。
 
-## ホットリロード
+## ホットリロードで残るもの
 
-`tcs VM` モード (`lub Game.csproj` や `lider`) では、ソースを保存するたびに差分が動いているゲームへ反映される。
+ソースを保存すると、次のフレームからは新しいコードで動く。フィールドの値も、`List` の中身も、オブジェクトも残る。
+ログには `lub: reloaded Game.cs (3.1 ms)` のように出る。
 
-| 編集内容 | 挙動 |
+| 直したもの | どうなるか |
 | --- | --- |
-| メソッド・プロパティ・演算子の中身、メソッド追加・削除、enum メンバ追加 | live 反映 (static / インスタンスの状態を保持。既存インスタンスも次の呼び出しから新コード) |
-| static フィールド追加 (定数・初期化子なし) | live 反映 (追加分だけ初期化) |
-| static フィールド / const の初期値や型の変更 | live 反映 (その static と、それを初期化子で読む static だけ再評価。空白やコメントのみの変更では保持) |
-| インスタンスフィールドの追加・削除 | live 反映 (既存インスタンスを移行。追加は初期化子、削除は破棄) |
-| インスタンスフィールドの初期値変更 | live 反映 (既存インスタンスは今の値のまま。`OnReloadNotes` で通知。全体へ反映したいときは `App.Restart()`) |
-| 型の削除・種別変更・継承変更、static 初期化子の削除、enum メンバ削除・値変更 | 自動リスタート (`OnQuit` → 新 VM で `OnInit`。C# の状態と物理ワールドは初期化) |
-| コンパイルエラー | 何も変えず直前のコードのまま動作継続 (`OnBuildFailed` とログで通知) |
+| メソッド、`const` | 新しいものになる |
+| `class` に足したフィールド | もうあるオブジェクトでは、初期値が入る |
+| `class` のフィールドの初期値 | もうあるオブジェクトの値は変わらない。新しく作るオブジェクトから効く |
+| `static` フィールドの初期値 | 新しい初期値になる |
+| フィールドの型 | 初期値になる。どれが戻ったかがログに出る |
+| フィールドや型の名前 | 消して別のものを足したことになり、値は残らない |
 
-- ログには live 反映で `lub: reloaded`、リスタートで `lub: restarted` が出る。
-- live 反映の直後には `OnReload()` が 1 回呼ばれる。コードから一度だけ生成したデータ (手続きメッシュ等) を再構築するきっかけに使う。
-- `App.Restart()` を呼ぶとフレーム末尾で手動リスタートできる (`tcs C` モードでは何もしない)。リスタートしても `App.Config` のグラフィックスバックエンドとウィンドウサイズはプロセス再起動まで変わらない。
+- ゲームのクラスのフィールドも、もうあるオブジェクトのフィールドである。`int lives = 3;` を `5` に直しても、いまの `lives` は変わらない。始めから試すときは `App.Restart` を使う。
+- `Init` で作った表のように、コードから計算して持っているものは、計算の式を直しても古いままである。`App.Reloaded()` のフレームで作り直す。
+- コードに間違いがあれば、`lub: the game goes on as it was, because of this:` の後に間違いの場所が出て、前のコードのまま動き続ける。
+
+値を引き継ぎようのない直し方もある。`required` のフィールドを足したとき、いまあるオブジェクトに入れる値はどこにもない。
+そのときは、`App.Quitting()` が `true` のフレームを 1 回動かしてから、`Init` からやり直す。ログには `lub: Game.cs: the game starts again, because its state can not go on:` の後に理由が出る。
+どう直すと何が残るかの全部は、[TinyC# の言語仕様](https://github.com/neguse/lub/blob/master/docs/tcs/language.md) の 16 章にある。
+
+`App.Config` に渡すグラフィックスバックエンドとウィンドウの大きさは、直してもやり直しても変わらない。lub を起動し直すと変わる。
