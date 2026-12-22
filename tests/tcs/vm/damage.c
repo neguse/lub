@@ -210,12 +210,15 @@ static void damage_patch(int at) {
   free(why);
   free(bytes.all);
   if (is_taken(program) && heap->started) {
+    // Code that stays is only right with a Patch that tcs has written.
+    vm_forget_code(heap->runner);
     set_clock(heap);
     bool is_good = tcs_vm_reload(heap, program);
     set_clock(NULL);
     look_at(heap);
     run_once(heap);
     // And back.
+    vm_forget_code(heap->runner);
     if (is_good && tcs_vm_reload(heap, programs[at - 1]))
       run_once(heap);
     look_at(heap);

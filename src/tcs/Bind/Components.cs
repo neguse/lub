@@ -6,15 +6,15 @@ static class Components
 {
     public static List<int> Find(List<List<int>> edges)
     {
-        var walk = new Walk { Edges = edges, Found = Lists.Repeat(-1, edges.Count), Order = Lists.Repeat(-1, edges.Count), Low = Lists.Repeat(0, edges.Count) };
+        var search = new Search { Edges = edges, Found = Lists.Repeat(-1, edges.Count), Order = Lists.Repeat(-1, edges.Count), Low = Lists.Repeat(0, edges.Count) };
         for (var i = 0; i < edges.Count; i++)
-            if (walk.Order[i] < 0) walk.From(i);
-        return walk.Found;
+            if (search.Order[i] < 0) search.From(i);
+        return search.Found;
     }
 }
 
-// Tarjan's walk, with a list in place of the calls so that a long chain is no problem.
-class Walk
+// Tarjan's search, with a list in place of the calls so that a long chain is no problem.
+class Search
 {
     public required List<List<int>> Edges;
     public required List<int> Found;

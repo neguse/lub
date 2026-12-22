@@ -8,7 +8,7 @@ static class Words
     // What stands in an error until it is whole: the number of a type between two of the first, and the second in front of what gets an article.
     const string Mark = "\u0001";
     const string Article = "\u0002";
-    static readonly List<string> vowels = ["a", "e", "i", "o", "u", "A", "E", "I", "O"];
+    static readonly List<string> Vowels = ["a", "e", "i", "o", "u", "A", "E", "I", "O"];
 
     // A declared type. How it is written depends on the others in the same error.
     public static string Name(TypeNumber type) => $"{Mark}{type.Number}{Mark}";
@@ -34,7 +34,7 @@ static class Words
         return types.Any(other => other != type && table.NameOf(other) == name) ? table.WholeNameOf(type) : name;
     }
 
-    static string WithArticle(string rest) => vowels.Any(vowel => rest.StartsWith(vowel)) ? $"an {rest}" : $"a {rest}";
+    static string WithArticle(string rest) => Vowels.Any(vowel => rest.StartsWith(vowel)) ? $"an {rest}" : $"a {rest}";
 
     public static string Counted(int count, string what) => count == 0 ? $"no {what}" : count == 1 ? $"1 {what}" : $"{count} {what}s";
 }
