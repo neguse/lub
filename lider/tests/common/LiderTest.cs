@@ -50,7 +50,7 @@ class LiderTest
     public Window SearchWindow() => lider.SearchWindow;
     public Window KeyboardWindow() => lider.KeyboardWindow;
     public PanelView Panel(Window window) => lider.Panels.Of(window);
-    public TitleView TitleOf(Window window) => lider.TitleOf(window);
+    public TitleView TitleOf(Window window) => lider.Titles.Of(lider.Stage, lider.Game, lider.Effects, window);
     public WindowMotion? MotionOf(Window window) => lider.Stage.MotionOf(window);
     // What the effects show on it
     public Reaction ReactionOf(Window window) => lider.Effects.ReactionOf(lider.Stage, window) ?? throw new Exception("the window has no reaction");

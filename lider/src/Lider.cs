@@ -36,6 +36,7 @@ class Lider : IGame
     public ScreenTags Tags = new ScreenTags { };
     public Edges Edges = new Edges { };
     public CodePanels Panels = new CodePanels { };
+    public Titles Titles = new Titles { };
     public Effects Effects = new Effects { };
     public RecordingLog Log = new RecordingLog { };
     public Fonts Fonts = new Fonts { };
@@ -218,7 +219,7 @@ class Lider : IGame
     // Whether the ray points at a lider element (a window, its title and edges, the search board)
     bool OverLider(Workspace w, Ray ray)
     {
-        return Search.Shown || OskUv(w, ray) != null || Tags.At(Stage, ray) != null || Tags.OnSpaceTag(Stage, ray) || Inspector.At(Stage, ray) != null || TitleAt(w, ray) != null || Stage.CodeAt(ray) != null
+        return Search.Shown || OskUv(w, ray) != null || Tags.At(Stage, ray) != null || Tags.OnSpaceTag(Stage, ray) || Inspector.At(Stage, ray) != null || Stage.TitleAt(ray) != null || Stage.CodeAt(ray) != null
             || Edges.At(Stage, ray) != null;
     }
 
@@ -486,7 +487,7 @@ class Lider : IGame
     // The window that a grab at ray takes: that of a title, the inspector, or a panel
     Window? GrabbableAt(Workspace w, Ray ray)
     {
-        if (TitleAt(w, ray) is { } title)
+        if (Stage.TitleAt(ray) is { } title)
             return title.Window;
         if (Inspector.At(Stage, ray) != null)
             return Inspector.Window;
@@ -745,13 +746,13 @@ class Lider : IGame
             Edges.Grab(edge);
             return;
         }
-        if (TitleAt(w, ray) is { } head)
+        if (Stage.TitleAt(ray) is { } head)
         {
-            var title = TitleOf(head.Window);
+            var title = Titles.Of(Stage, Game, Effects, head.Window);
             var mark = title.MarkAt(head.Uv.X);
             if (mark == TitleView.Close)
                 Close(w, head.Window);
-            else if (mark == SpaceMark)
+            else if (mark == TitleView.ToSpace)
                 w.PutInSpace(head.Window);
             else if (title.TabAt(head.Uv.X) >= 0)
                 ShowTab(head.Window, title.TabAt(head.Uv.X));
@@ -784,7 +785,7 @@ class Lider : IGame
     // With --no-hints, operation hints are not shown
     void ShowHints(Workspace w, Ray ray)
     {
-        HoverMarks(w, ray);
+        Titles.Point(Stage, Game, Effects, ray);
         if (!Options.Hints)
         {
             // Operation hints are not shown, but the load tag is
@@ -810,12 +811,11 @@ class Lider : IGame
             Juice = Effects.Juice,
         };
         var onBoard = Inspector.At(Stage, ray);
-        var closing = markHover is { } marked && TitleOf(marked).Marks[markHoverAt] == TitleView.Close;
         var edge = onBoard == null ? Edges.At(Stage, ray) : null;
         Edges.Point(edge);
         if (edge != null)
             c.Target = HintTarget.Edge;
-        else if (closing)
+        else if (Titles.OnClose())
             c.Target = HintTarget.Close;
         else if (onBoard is { } uv)
             Inspector.Hint(c, Game, uv);
@@ -923,8 +923,7 @@ class Lider : IGame
     void HideHints()
     {
         hintCard.Shown = false;
-        markHover = null;
-        markHoverAt = -1;
+        Titles.PointAway();
         Edges.Point(null);
         pointer = null;
         What = [];
@@ -940,146 +939,6 @@ class Lider : IGame
         Pictures.Point(Stage, Game, pickX, pickY);
         if (Pictures.Pointed is { } on && on == GameWindows.Of(Stage, Game.Watched()))
             Game.Watched().Pick(Pictures.Uv);
-    }
-
-    // Window title band. The same one is attached to windows of any content, and placement, hit testing, and drawing are handled in one path
-    Dictionary<Window, TitleView> titles = [];
-    int titleCount = 0;
-    // Title mark being pointed at (window and mark number)
-    Window? markHover = null;
-    int markHoverAt = -1;
-    // Mark to move to Space
-    public const string SpaceMark = "↑";
-
-    // window's title band. Its contents (tabs, name, marks, width) are decided from the current state of the window
-    public TitleView TitleOf(Window window)
-    {
-        var title = titles.GetOrNull(window) ?? TitleView.Make($"lider_title_{titleCount}");
-        if (!titles.ContainsKey(window))
-        {
-            titles[window] = title;
-            titleCount++;
-        }
-        // A panel in its closing animation does not change its contents
-        var w = Stage.Work;
-        if (window.Content is Code && !w.Windows().Contains(window))
-            return title;
-        title.Marks.Clear();
-        if (window.Content is Code)
-        {
-            title.Tabs = w.TabTitles(window);
-            title.Tab = window.Code().Tab;
-            // Show the seconds it took to apply the change after the tabs
-            title.Label = Effects.LandSeconds(Stage, window) is { } seconds ? $"{(int)(seconds * 100) / 100.0f}s" : "";
-            title.PxW = window.PxW;
-            title.Marks.Add(TitleView.Close);
-        }
-        else if (window == Inspector.Window)
-        {
-            // While versions are side by side, also show the name of the version being viewed
-            title.Label = $"{(Inspector.Board.Load ? "Load" : "Inspector")}{(Game.Draft != null ? $": {Game.NameOf(Game.Watched())}" : "")}";
-            title.PxW = BarPxW(window) ?? Inspector.Board.PxW;
-            title.Marks.Add(TitleView.Close);
-        }
-        else
-        {
-            title.Label = window.Content is GameView view && view.Version is { } version ? Game.NameOf(version) : "";
-            title.PxW = BarPxW(window) ?? Math.Max(1, (int)(window.Size.X * PanelView.BasePxW / PanelView.BaseW));
-            if (Pictures.IsDraft(window))
-                title.Marks.Add(TitleView.Close);
-            title.Marks.Add(SpaceMark);
-        }
-        title.Focused = window == w.Focused();
-        title.Lit = window == markHover ? markHoverAt : -1;
-        return title;
-    }
-
-    // For a window with a band height taken at the top edge of its rectangle, the width of the band image (px, at the scale where the band height is PanelView.TitlePx; null if none is taken)
-    static int? BarPxW(Window window)
-    {
-        if (window.ViewportRect is not { } viewportRect || window.TitleBar <= 0)
-            return null;
-        return Math.Max(1, (int)(viewportRect.W * PanelView.TitlePx / window.TitleBar));
-    }
-
-    // Windows with a title band. Order of drawing in front: images on non-flat screens (inspector, game image), Code (focused window first), images on flat screens
-    List<Window> Titled(Workspace w)
-    {
-        List<Window> all = [];
-        List<bool> planes = [false, true];
-        foreach (var plane in planes)
-        {
-            foreach (var screen in Stage.Work.Screens)
-                foreach (var window in screen.Windows)
-                    if ((window.Content is GameView || window.Content is Inspector) && screen.OnPlane() == plane)
-                        all.Add(window);
-            if (plane)
-                break;
-            if (w.FocusWindow is { } focusWindow)
-                all.Add(focusWindow);
-            foreach (var window in w.Windows())
-                if (window != w.FocusWindow)
-                    all.Add(window);
-        }
-        return all;
-    }
-
-    // Title band the ray hits (windows drawn in front are checked first).
-    // Images on flat screens are drawn before Code, so bands hidden behind Code cannot be pointed at
-    WindowHit? TitleAt(Workspace w, Ray ray)
-    {
-        foreach (var window in Titled(w))
-        {
-            if (Stage.TitlePlace(window) is not { } place || Stage.Hit(place, ray) is not { } uv)
-                continue;
-            if (window.Content is not Code && Stage.ScreenFor(window).OnPlane() && Stage.CodeAt(ray) != null)
-                return null;
-            return new WindowHit { Window = window, Uv = uv };
-        }
-        return null;
-    }
-
-    // Remembers the title mark the ray points at (its background is highlighted)
-    void HoverMarks(Workspace w, Ray ray)
-    {
-        markHover = null;
-        markHoverAt = -1;
-        if (TitleAt(w, ray) is not { } head)
-            return;
-        var at = TitleOf(head.Window).MarkIndexAt(head.Uv.X);
-        if (at < 0)
-            return;
-        markHover = head.Window;
-        markHoverAt = at;
-    }
-
-    // Redraws the title band textures (call outside the pass to the screen)
-    void PrepareTitles(Workspace w, MonoText text)
-    {
-        var live = Titled(w);
-        // Panels in their closing animation keep being drawn too
-        foreach (var (window, _) in Stage.Motions.Pairs())
-            if (!live.Contains(window))
-                live.Add(window);
-        foreach (var (window, _) in titles.Pairs())
-            if (!live.Contains(window))
-                titles.Remove(window);
-        foreach (var window in live)
-            if (Stage.TitlePlace(window) != null)
-                TitleOf(window).Prepare(text);
-    }
-
-    // Draws window's title band (world is the view-projection in world coordinates)
-    void DrawTitle(Workspace w, Window window, Canvas world)
-    {
-        if (Stage.TitlePlace(window) is not { } place || titles.GetOrNull(window) is not { } title || title.Texture is not { } texture)
-            return;
-        var on = Stage.Eye.CanvasOf(place.Screen, world);
-        var k = place.R / Space.R;
-        // For Code, the board (PanelView) also draws the title background
-        if (window.Content is not Code)
-            Theme.Plate(on, Theme.Surface, place.Angle, place.Y, Space.R, place.W, place.H);
-        Quad3d.Curved(on, texture, new Color(1, 1, 1, 1), place.Angle, place.Y * k, place.R, place.W * k, place.H * k, 0, 1);
     }
 
     // When the Gfx.Pick result arrives: for a click, opens the first file in the caller chain that is in the list, at that line; when only pointing, puts it in What
@@ -1156,7 +1015,7 @@ class Lider : IGame
         var moved = mx != hoverX || my != hoverY;
         hoverX = mx;
         hoverY = my;
-        var game = Game.Paused() && Inspector.At(Stage, ray) == null && TitleAt(w, ray) == null && Stage.CodeAt(ray) == null && !Search.Shown;
+        var game = Game.Paused() && Inspector.At(Stage, ray) == null && Stage.TitleAt(ray) == null && Stage.CodeAt(ray) == null && !Search.Shown;
         if (moved || !game)
         {
             hoverStill = 0;
@@ -1488,7 +1347,7 @@ class Lider : IGame
         if (Search.Shown || Inspector.Board.Shown)
             Search.Refresh(w);
         Inspector.Board.Prepare(panelText, Game.Watched(), w, Search, Fields, Costs);
-        PrepareTitles(w, panelText);
+        Titles.Prepare(Stage, Game, Effects, panelText);
         if (Search.Shown)
             searchView.Prepare(Search, panelText);
         Tags.Prepare(Stage, Game, panelText);
@@ -1730,11 +1589,11 @@ class Lider : IGame
             if (screen.Shown && screen.OnPlane())
                 foreach (var window in screen.Windows)
                     if (window.Content is not Code)
-                        DrawTitle(w, window, world);
+                        Titles.Draw(Stage, window, world);
         foreach (var (window, m) in Stage.Motions.Pairs())
         {
             Panels.Draw(Stage, window, m, Effects.ShakeOf(m), Effects.AlarmOf(m), world);
-            DrawTitle(w, window, world);
+            Titles.Draw(Stage, window, world);
             Panels.DrawOld(Stage, window, m, world);
             if (Effects.DrawOn(Stage, Panels, window, m, world) is { } caret && window == w.FocusWindow)
             {
@@ -1756,7 +1615,7 @@ class Lider : IGame
                 var on = Stage.Eye.CanvasOf(screen, world);
                 Theme.Plate(on, Theme.Surface, a, y, Space.R, window.Size.X, window.Size.Y);
                 Quad3d.Curved(on, picture, new Color(1, 1, 1, 1), a, y, Space.R, window.Size.X, window.Size.Y, 0, 1);
-                DrawTitle(w, window, world);
+                Titles.Draw(Stage, window, world);
             }
         }
         // Lights and marks attached to panels move together with the code screen
@@ -1764,7 +1623,7 @@ class Lider : IGame
         Effects.DrawFlying(row);
         // The inspector on a non-flat screen is drawn on a surface in space (images on flat screens are shown through the same path as the game image)
         if (Inspector.DrawRound(Stage, world))
-            DrawTitle(w, Inspector.Window, world);
+            Titles.Draw(Stage, Inspector.Window, world);
         Effects.DrawFront(Stage, row);
         Edges.Draw(Stage, world);
         // The on-screen keyboard is drawn in front of other windows

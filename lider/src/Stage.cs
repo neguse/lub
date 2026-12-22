@@ -207,6 +207,39 @@ class Stage
         return null;
     }
 
+    // Windows that can have a title, those in front first: the pictures and the inspector on screens around the viewer, code (the focused one first), and those on flat screens
+    public List<Window> Titled()
+    {
+        List<Window> around = [];
+        List<Window> flat = [];
+        foreach (var screen in Work.Screens)
+            foreach (var window in screen.Windows)
+                if (window.Content is GameView or Inspector)
+                    (screen.OnPlane() ? flat : around).Add(window);
+        if (Work.FocusWindow is { } focus)
+            around.Add(focus);
+        foreach (var window in Work.Windows())
+            if (window != Work.FocusWindow)
+                around.Add(window);
+        foreach (var window in flat)
+            around.Add(window);
+        return around;
+    }
+
+    // Title that ray hits. Flat screens are behind the code: a title there does not count where text is in front of it
+    public WindowHit? TitleAt(Ray ray)
+    {
+        foreach (var window in Titled())
+        {
+            if (TitlePlace(window) is not { } place || Hit(place, ray) is not { } uv)
+                continue;
+            if (window.Content is not Code && ScreenFor(window).OnPlane() && CodeAt(ray) != null)
+                return null;
+            return new WindowHit { Window = window, Uv = uv };
+        }
+        return null;
+    }
+
     // ---- How the windows move
 
     public WindowMotion? MotionOf(Window window) => Motions.GetOrNull(window);
