@@ -170,8 +170,9 @@ static class Commands
     static string DirOf(Editor editor, string path) =>
         Paths.Dirname(path) is { } dir && dir != editor.ProjectDir ? $"{Paths.ToProject(editor.ProjectDir, dir)}/" : "";
 
-    // The dir of the file that had the focus last
-    static string LastDir(Editor editor) => editor.Recent.FirstOrNull(view => view.Doc.Path != "") is { } last ? DirOf(editor, last.Doc.Path) : "";
+    // The dir of the file that had the focus last. The project dir itself is its full path
+    static string LastDir(Editor editor) =>
+        editor.Recent.FirstOrNull(view => view.Doc.Path != "") is { } last && Paths.Dirname(last.Doc.Path) is { } dir ? $"{Paths.ToProject(editor.ProjectDir, dir)}/" : "";
 
     // Commands on a text (also that of a prompt)
     static bool RunInText(Editor editor, DocView dv, EditorCommand command)

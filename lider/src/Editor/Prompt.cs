@@ -116,8 +116,9 @@ class Prompt
                 Editor.Opened.Add(Paths.Absolute(Editor.ProjectDir, item is { } file ? file.Text : text));
                 break;
             case PromptKind.SaveAs:
+                // A full path is taken too: LastDir offers one
                 if (text != "")
-                    From.Doc.SaveAs(Paths.Absolute(Editor.ProjectDir, text));
+                    From.Doc.SaveAs(Paths.Absolute(Editor.ProjectDir, Paths.ToProject(Editor.ProjectDir, text)));
                 break;
         }
     }
