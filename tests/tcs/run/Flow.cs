@@ -13,6 +13,8 @@ union Term(Number, Sum, Product);
 
 static class Program
 {
+    const int Most = int.MaxValue;
+
     static List<T> Of<T>(List<T> all) => all;
 
     static void Main()
@@ -127,7 +129,7 @@ static class Program
                     seen.Add("one");
                     break;
                 case 3: continue;
-                case int.MaxValue: seen.Add("most"); break;
+                case Most: seen.Add("most"); break;
                 case 4: { seen.Add("four"); break; }
                 default: seen.Add("more"); break;
             }

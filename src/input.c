@@ -1,5 +1,6 @@
 #include "input.h"
 #include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_mouse.h>
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
@@ -111,41 +112,45 @@ void input_frame_clear(InputState *in) {
   memset(in->pad_released, 0, sizeof(in->pad_released));
 }
 
-void input_event_data(const InputEvent *e, LubEventData *out) {
+// Key and MouseButton have the numbers of SDL.
+_Static_assert((int)LUB_KEY_A == (int)SDL_SCANCODE_A &&
+                   (int)LUB_KEY_RIGHT_SUPER == (int)SDL_SCANCODE_RGUI,
+               "Key follows SDL_Scancode");
+_Static_assert((int)LUB_MOUSE_BUTTON_X2 == SDL_BUTTON_X2,
+               "MouseButton follows SDL");
+
+bool input_event(const InputEvent *e, LubInputEvent *out) {
   memset(out, 0, sizeof(*out));
-  out->mods = e->mods;
+  LubVec2 at = {e->x, e->y}, moved = {e->dx, e->dy};
   switch (e->kind) {
   case INPUT_KEY_DOWN:
+    out->which = LUB_INPUT_EVENT_KEY_DOWN_EVENT;
+    out->of.key_down_event =
+        (LubKeyDownEvent){(LubKey)e->code, e->mods, e->typed, e->plain};
+    return true;
   case INPUT_KEY_UP:
-    out->kind = e->kind == INPUT_KEY_DOWN ? LUB_EVENT_KIND_KEY_DOWN
-                                          : LUB_EVENT_KIND_KEY_UP;
-    out->key = e->code;
-    out->typed = e->typed;
-    out->plain = e->plain;
-    return;
+    out->which = LUB_INPUT_EVENT_KEY_UP_EVENT;
+    out->of.key_up_event =
+        (LubKeyUpEvent){(LubKey)e->code, e->mods, e->typed, e->plain};
+    return true;
   case INPUT_MOUSE_DOWN:
+    out->which = LUB_INPUT_EVENT_MOUSE_DOWN_EVENT;
+    out->of.mouse_down_event = (LubMouseDownEvent){(LubMouseButton)e->code, at};
+    return true;
   case INPUT_MOUSE_UP:
-    out->kind = e->kind == INPUT_MOUSE_DOWN ? LUB_EVENT_KIND_MOUSE_BUTTON_DOWN
-                                            : LUB_EVENT_KIND_MOUSE_BUTTON_UP;
-    out->button = e->code;
-    out->x = e->x;
-    out->y = e->y;
-    return;
+    out->which = LUB_INPUT_EVENT_MOUSE_UP_EVENT;
+    out->of.mouse_up_event = (LubMouseUpEvent){(LubMouseButton)e->code, at};
+    return true;
   case INPUT_MOUSE_MOVE:
-    out->kind = LUB_EVENT_KIND_MOUSE_MOTION;
-    out->x = e->x;
-    out->y = e->y;
-    out->dx = e->dx;
-    out->dy = e->dy;
-    return;
+    out->which = LUB_INPUT_EVENT_MOUSE_MOVE_EVENT;
+    out->of.mouse_move_event = (LubMouseMoveEvent){at, moved};
+    return true;
   case INPUT_MOUSE_WHEEL:
-    out->kind = LUB_EVENT_KIND_MOUSE_WHEEL;
-    out->dx = e->dx;
-    out->dy = e->dy;
-    return;
+    out->which = LUB_INPUT_EVENT_MOUSE_WHEEL_EVENT;
+    out->of.mouse_wheel_event = (LubMouseWheelEvent){moved};
+    return true;
   default:
-    out->kind = LUB_EVENT_KIND_OTHER;
-    return;
+    return false;
   }
 }
 

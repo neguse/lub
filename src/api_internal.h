@@ -13,12 +13,28 @@ static inline LubContext *lub_api_ctx(App *app) { return (LubContext *)app; }
 // Write the message to last_error and return LUB_ERROR.
 LubStatus lub_api_fail(App *app, const char *fmt, ...);
 
-// Special handle that refers to the render target of one XR eye (lub_xr_view
-// returns it in XrView.target). Like main_tex (-1), it is not in the resource
-// table, and begin_pass resolves it.
-#define LUB_GFX_XR_EYE_TEX(eye) ((LubHandle)(-2 - (eye)))
-static inline int lub_gfx_xr_eye_of(LubHandle h) {
-  return h == -2 || h == -3 ? (int)(-2 - h) : -1;
+// Memory that is good until the end of the frame, for what a function of the
+// API gives back. Never NULL.
+void *lub_api_frame_memory(App *app, size_t size);
+void *lub_api_frame_copy(App *app, const void *from, size_t size);
+LubStr lub_api_frame_str(App *app, const char *text);
+
+// Bytes: an id of this frame for memory that is good until its end.
+LubBytes lub_api_bytes(App *app, const void *ptr, int32_t count);
+// What the id stands for. false (after lub_api_fail) for one of another frame.
+bool lub_api_bytes_of(App *app, LubBytes bytes, const uint8_t **ptr,
+                      int32_t *count);
+// The bytes of an argument, whichever way the game gave them.
+bool lub_api_source(App *app, const LubByteSource *source, const uint8_t **ptr,
+                    int32_t *count);
+
+// Ids of textures that are not in the resource table: the main target
+// (Gfx.MainTex) and the render target of an XR eye (XrView.Target).
+// begin_pass resolves them.
+#define LUB_MAIN_TEX (-1)
+#define LUB_XR_EYE_TEX(eye) (-2 - (eye))
+static inline int lub_xr_eye_of(int32_t id) {
+  return id == -2 || id == -3 ? (int)(-2 - id) : -1;
 }
 
 static inline LubStr lub_str_c(const char *s) {
@@ -72,19 +88,29 @@ void app_frame_garbage_push(App *app, void *ptr);
 // Hand over data that needs a release function other than free (stb bitmaps,
 // etc.).
 void app_frame_garbage_push_fn(App *app, void *ptr, void (*free_fn)(void *));
-// Release all handed-over data (called by app_frame_end and app_shutdown).
+// Release all handed-over data, and start lub_api_frame_memory and
+// lub_api_bytes over (app_frame_end).
 void app_frame_garbage_drain(App *app);
+// The same, for good (app_shutdown).
+void app_frame_garbage_free(App *app);
 
 // Release the state owned by api_*.c (readback queues, decode / poll views).
 // Called by app_shutdown.
 void api_gfx_shutdown(App *app);
 void api_audio_shutdown(App *app);
 // Sweep of apps opened with App.Use, and the cleanup that closes all of them
-// (api_app.c). The app the inspection APIs look at: the app itself if handle is
-// 0, otherwise the app opened with App.Use (NULL if closed)
-App *api_app_observed(App *app, LubHandle handle);
-void api_app_frame_end(App *app);
+// (api_app.c). The app the inspection APIs look at: the app itself for
+// App.Self, otherwise the app opened with App.Use (NULL if closed)
+App *api_app_observed(App *app, LubAppRef ref);
+// Before the frame of the opener is submitted: the last frame of the apps that
+// are not declared any more, or of all of them.
+void api_app_close_unused(App *app, bool all);
 void api_app_shutdown(App *app);
 void api_io_shutdown(App *app);
 
 uint64_t lub_io_fnv1a64(const void *data, size_t len);
+
+// Hand the arrays of m over to the frame, as positions, normals and indices of
+// out (whose rest becomes empty). m becomes empty.
+struct SnMesh;
+void api_mesh_take(App *app, struct SnMesh *m, LubMeshData *out);

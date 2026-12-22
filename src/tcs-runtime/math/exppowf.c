@@ -1,6 +1,6 @@
 /* expf / powf. src/math/expf.c, powf.c, exp2f_data.c, and
    powf_data.c of musl 1.2.6 (derived from Arm's optimized-routines), rewritten
-   in the runtime/math style. The computation steps are unchanged, and the
+   in the style of this folder. The computation steps are unchanged, and the
    results are identical to the original implementation bit for bit. Changes:
    the tables were turned from structs into arrays (the 2^(i/N) table exp2f_tab
    is shared by both), and expressions that raise floating-point exceptions were

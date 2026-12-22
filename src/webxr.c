@@ -42,8 +42,8 @@ EM_JS(bool, read_input, (int hand, float *values, unsigned char *buttons), {
 
 bool lubwebxr_view(int eye, float near_plane, float far_plane, LubXrView *out) {
   int size[2];
-  if (!read_view(eye, near_plane, far_plane, size, out->position,
-                 out->orientation, out->view_projection))
+  if (!read_view(eye, near_plane, far_plane, size, &out->position.x,
+                 &out->orientation.x, &out->view_projection.m00))
     return false;
   out->width = size[0];
   out->height = size[1];
@@ -56,8 +56,7 @@ bool lubwebxr_input(int hand, LubXrInput *out) {
   float values[4] = {0};
   unsigned char buttons[4] = {0};
   out->active = read_input(hand, values, buttons);
-  out->stick_x = values[0];
-  out->stick_y = values[1];
+  out->stick = (LubVec2){values[0], values[1]};
   out->trigger = values[2];
   out->grip = values[3];
   out->primary = buttons[0];

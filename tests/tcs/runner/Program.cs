@@ -35,7 +35,8 @@ static class Program
         var tests = Path.Combine(root, "tests", "tcs");
         var system = Path.Combine(root, "src", "tcs-system");
         var library = Files(system, "").Concat(Files(Path.Combine(system, "tcs"), "")).Select(file => file with { IsLibrary = true }).ToArray();
-        var repo = Files(Path.Combine(root, "src", "tcs"), "*").Where(file => !file.IsIn("dotnet"))
+        var self = Files(Path.Combine(root, "src", "tcs"), "*").Where(file => !file.IsIn("dotnet")).ToArray();
+        var repo = self
             .Concat(library)
             .Concat(TinyCSharp.SelectMany(folder => Files(Path.Combine(root, folder), "")))
             .ToArray();
@@ -48,7 +49,7 @@ static class Program
         var accept = Files(Path.Combine(tests, "accept"), "");
         var all = new List<(string Name, Action<string> Run)>();
         // The longest one first, so that the others run beside it.
-        all.Add(("src/tcs", name => Accept(name, repo.Except(library).ToArray(), Files(Path.Combine(root, "src", "tcs", "dotnet"), "").ToArray(), tcs, csharp.Value)));
+        all.Add(("src/tcs", name => Accept(name, self, Files(Path.Combine(root, "src", "tcs", "dotnet"), "").ToArray(), tcs, csharp.Value)));
         foreach (var file in repo) all.Add((file.NameIn(root), name => Same(name, file)));
         foreach (var file in accept) all.Add((file.NameIn(tests), name => Accept(name, file, tcs, csharp.Value)));
         foreach (var file in Files(Path.Combine(tests, "refuse"), ""))
