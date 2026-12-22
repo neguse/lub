@@ -8,7 +8,7 @@ static class Parser
 {
     public static Parsed Parse(int file, SourceFile source)
     {
-        var lexed = Lexer.Read(source.Text);
+        var lexed = Braces.Mend(Lexer.Read(source.Text));
         var tokens = new Tokens { File = file, IsLibrary = source.IsLibrary, Source = lexed };
         var syntax = DeclarationParser.ReadFile(tokens);
         return new Parsed(new FileInfo(source.Path, lexed.LineStarts), source.IsLibrary, syntax, tokens.Errors());

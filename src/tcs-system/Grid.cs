@@ -10,6 +10,7 @@ partial class Grid<T>
     List<T> cells = [];
 
     /// 全部のマスが `fill` の盤を作る。
+    [Initial]
     public static Grid<T> Make(int width, int height, T fill)
     {
         if (width < 0 || height < 0 || (long)width * height > int.MaxValue) throw new Exception($"a grid of {width} x {height}");

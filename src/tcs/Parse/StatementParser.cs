@@ -1,3 +1,4 @@
+using Common;
 using Syntax;
 
 namespace Parse;
@@ -13,29 +14,30 @@ static class StatementParser
         return new BlockSyntax(statements);
     }
 
-    // All up to the end of the block or of the section of a switch. A mistake stays in its statement.
+    // Up to the end of the block or of the section of a switch.
     static List<StatementSyntax> ReadStatements(Tokens tokens)
     {
         List<StatementSyntax> statements = [];
         while (!tokens.Is(TokenKind.CloseBrace) && !tokens.Is(TokenKind.Case) && !tokens.Is(TokenKind.Default) && !tokens.Is(TokenKind.End))
-        {
-            var start = tokens.Position();
-            statements.Add(ReadStatement(tokens));
-            tokens.GoOn(start);
-        }
+            statements.Add(ReadOne(tokens));
         return statements;
+    }
+
+    // A statement whose mistakes stay in it.
+    static StatementSyntax ReadOne(Tokens tokens)
+    {
+        var start = tokens.Position();
+        var statement = ReadStatement(tokens);
+        tokens.GoOn(start);
+        return statement;
     }
 
     // The statement of an if or a loop.
     static StatementSyntax ReadEmbedded(Tokens tokens)
     {
-        var start = tokens.Position();
-        var token = tokens.Now();
-        if (IsDeclaration(tokens)) tokens.Refuse(tokens.Of(token), "a variable is made in a block; write { }");
-        if (IsLabel(tokens)) tokens.Refuse(tokens.Of(token), "a loop with a name stands in a block; write { }");
-        var statement = ReadStatement(tokens);
-        tokens.GoOn(start);
-        return statement;
+        if (IsLabel(tokens)) tokens.Refuse(tokens.Of(tokens.Now()), "a loop with a name stands in a block; write { }");
+        else if (IsDeclaration(tokens)) tokens.Refuse(tokens.Of(tokens.Now()), "a variable is made in a block; write { }");
+        return ReadOne(tokens);
     }
 
     static StatementSyntax ReadStatement(Tokens tokens)
@@ -86,7 +88,7 @@ static class StatementParser
                 if (IsMethod(tokens)) return RefuseMethod(tokens);
                 if (IsDeclaration(tokens)) return ReadDeclaration(tokens);
                 if (!ExpressionParser.BeginsValue(tokens.Ahead(0)) && !tokens.Is(TokenKind.PlusPlus) && !tokens.Is(TokenKind.MinusMinus) && !tokens.Is(TokenKind.Underscore))
-                    tokens.Fail("expected a statement");
+                    tokens.Lack("a statement");
                 var action = ReadAction(tokens);
                 tokens.EndStatement();
                 return action;
@@ -219,11 +221,15 @@ static class StatementParser
     static SwitchSyntax ReadSwitch(Tokens tokens)
     {
         tokens.Expect(TokenKind.Switch);
-        var on = ReadCondition(tokens);
+        var open = tokens.Position();
+        tokens.Expect(TokenKind.OpenParen);
+        var on = ExpressionParser.ReadExpression(tokens);
+        if (tokens.Is(TokenKind.Comma)) tokens.Fail("a tuple has ( ) of its own: switch ((a, b))");
+        tokens.Close(open);
         List<SectionSyntax> sections = [];
         tokens.Expect(TokenKind.OpenBrace);
         while (tokens.Is(TokenKind.Case) || tokens.Is(TokenKind.Default)) sections.Add(ReadSection(tokens));
-        if (sections.Count == 0) tokens.Fail("expected case or default");
+        if (sections.Count == 0) tokens.Lack("case or default");
         tokens.Expect(TokenKind.CloseBrace);
         return new SwitchSyntax(on, sections);
     }
@@ -240,9 +246,10 @@ static class StatementParser
             if (pattern.Form is AnyPattern any && any.Gets == null) tokens.Refuse(pattern.At, "in a switch with statements the rest is written default:");
         }
         tokens.Expect(TokenKind.Colon);
+        var isWhole = !tokens.Failed();
         tokens.GoOn(start);
         var statements = ReadStatements(tokens);
-        if (statements.Count == 0) tokens.Refuse(tokens.Since(start), "a section of a switch has statements; one case can ask for several values: case 1 or 2:");
+        if (isWhole && statements.Count == 0) tokens.Refuse(tokens.Since(start), "a section of a switch has statements; one case can ask for several values: case 1 or 2:");
         return new SectionSyntax(pattern, statements);
     }
 
@@ -296,13 +303,15 @@ static class StatementParser
         tokens.Expect(TokenKind.Foreach);
         var open = tokens.Position();
         tokens.Expect(TokenKind.OpenParen);
+        List<Name> names = [];
         if (!tokens.Take(TokenKind.Var) && !tokens.Failed())
         {
-            var type = TypeParser.ReadType(tokens);
-            tokens.Refuse(type.At, "a foreach is written with var; the type follows from the List");
+            tokens.Refuse(tokens.Of(tokens.Now()), "a foreach is written with var: foreach (var x in xs)");
+            if (tokens.Is(TokenKind.OpenParen)) tokens.SkipBrackets();
+            else if (tokens.Ahead(1) != TokenKind.In) _ = TypeParser.ReadType(tokens);
+            names.Add(tokens.Is(TokenKind.In) ? new Name(tokens.Here(), "") : tokens.ExpectName("the name of the variable"));
         }
-        List<Name> names = [];
-        if (tokens.Is(TokenKind.OpenParen)) names = ReadDesignations(tokens);
+        else if (tokens.Is(TokenKind.OpenParen)) names = ReadDesignations(tokens);
         else names.Add(tokens.ExpectName("the name of the variable"));
         tokens.Expect(TokenKind.In);
         var list = ExpressionParser.ReadExpression(tokens);
@@ -336,17 +345,20 @@ static class StatementParser
     static BlockSyntax ReadForeign(Tokens tokens)
     {
         var token = tokens.Now();
-        var isDo = token.Text == "do";
         if (tokens.Ahead(1) != TokenKind.OpenBrace && tokens.Ahead(1) != TokenKind.OpenParen) tokens.Fail(Words.Advice(token.Text));
         tokens.Refuse(tokens.Of(token), Words.Advice(token.Text));
-        while (tokens.Is(TokenKind.Foreign) || isDo && tokens.Is(TokenKind.While))
-        {
-            _ = tokens.Next();
-            if (tokens.Is(TokenKind.OpenParen)) tokens.SkipBrackets();
-            if (tokens.Is(TokenKind.OpenBrace)) _ = ReadBlock(tokens);
-        }
+        ReadForeignBlock(tokens);
+        while (tokens.Now().Text == "catch" || tokens.Now().Text == "finally") ReadForeignBlock(tokens);
+        if (token.Text == "do" && tokens.Is(TokenKind.While)) ReadForeignBlock(tokens);
         _ = tokens.Take(TokenKind.Semicolon);
         return new BlockSyntax([]);
+    }
+
+    static void ReadForeignBlock(Tokens tokens)
+    {
+        _ = tokens.Next();
+        if (tokens.Is(TokenKind.OpenParen)) tokens.SkipBrackets();
+        if (tokens.Is(TokenKind.OpenBrace)) _ = ReadBlock(tokens);
     }
 
     // type name '(' or void: a method in a method.
@@ -362,9 +374,9 @@ static class StatementParser
         tokens.Refuse(tokens.Of(tokens.Now()), "a method stands in a type, not in another method");
         _ = tokens.Take(TokenKind.Static);
         if (!tokens.Take(TokenKind.Void)) _ = TypeParser.ReadType(tokens);
-        _ = tokens.ExpectName("the name of the method");
+        _ = tokens.Take(TokenKind.Name);
         if (tokens.Is(TokenKind.Less)) _ = TypeParser.ReadArguments(tokens);
-        if (!tokens.Is(TokenKind.OpenParen)) tokens.Fail("expected (");
+        if (!tokens.Is(TokenKind.OpenParen)) tokens.Lack("(");
         tokens.SkipBrackets();
         if (tokens.Is(TokenKind.OpenBrace)) return ReadBlock(tokens);
         tokens.Expect(TokenKind.Arrow);

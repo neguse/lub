@@ -23,7 +23,7 @@ class CFunction
     // The instruction that is being written.
     int at = 0;
 
-    public static List<string> Write(CUnit unit, int number)
+    public static List<string> Lines(CUnit unit, int number)
     {
         var function = unit.FunctionOf(number);
         var writer = new CFunction { Unit = unit, Types = unit.Types, Number = number, Function = function, Reads = ListReads.Of(unit, function) };
@@ -121,7 +121,7 @@ class CFunction
         if (Registers.IntoOf(instruction) is { } nothing && Types.IsNone(TypeOf(nothing)) && !(instruction is CallOp or CallExternalOp or CallInterfaceOp or CallFuncOp)) return;
         switch (instruction)
         {
-            case IntOp x: Set(x.Into, TypeOf(x.Into) == Il.Types.Bool ? x.Value == 0 ? "false" : "true" : CText.OfInt(x.Value)); break;
+            case IntOp x: Set(x.Into, Types.IsBool(TypeOf(x.Into)) ? x.Value == 0 ? "false" : "true" : CText.OfInt(x.Value)); break;
             case LongOp x: Set(x.Into, CText.OfLong(x.Value)); break;
             case FloatOp x: Set(x.Into, CText.OfFloat(x.Value)); break;
             case DoubleOp x: Set(x.Into, CText.OfDouble(x.Value)); break;
@@ -171,9 +171,9 @@ class CFunction
             case ArithmeticOp x: Set(x.Into, Calculated(x)); break;
             case NegateOp x: Set(x.Into, CText.IsReal(x.Number) ? $"-{R(x.Of)}" : $"tcs_negate_{CText.KindName(x.Number)}({R(x.Of)})"); break;
             case ConvertOp x: Set(x.Into, CText.Converted(x.From, x.To, R(x.Of))); break;
-            case CompareOp x: Set(x.Into, $"{R(x.Left)} {CText.Related(x.Relation)} {R(x.Right)}"); break;
+            case CompareOp x: Set(x.Into, CText.Compared(x.Relation, x.Number, R(x.Left), R(x.Right))); break;
             case EqualOp x:
-                Set(x.Into, TypeOf(x.Left) == Il.Types.String ? $"tcs_same_string({R(x.Left)}, {R(x.Right)})" : $"{R(x.Left)} == {R(x.Right)}");
+                Set(x.Into, Types.IsString(TypeOf(x.Left)) ? $"tcs_same_string({R(x.Left)}, {R(x.Right)})" : CText.Compared(Relation.Equal, NumberKind.Int, R(x.Left), R(x.Right)));
                 break;
             case NotOp x: Set(x.Into, $"!{R(x.Of)}"); break;
             case NewValueOp x: WriteValue(x); break;

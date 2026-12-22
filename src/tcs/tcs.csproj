@@ -5,5 +5,9 @@
     <TargetFramework>net11.0</TargetFramework>
     <RootNamespace></RootNamespace>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="tcs-tests" />
+    <InternalsVisibleTo Include="lub-gen" />
+  </ItemGroup>
   <Import Project="../tcs-system/tcs-system.props" />
 </Project>

@@ -1,10 +1,16 @@
+using Common;
+
 namespace Parse;
 
 // A mistake in a token, by its first byte and the one behind it.
 record struct Mistake(int Start, int End, string Text);
 
 // Docs holds the text of the `///` lines in front of a token, by the number of the token.
-record struct Lexed(List<Token> Tokens, Dictionary<int, string> Docs, List<int> LineStarts, List<Mistake> Mistakes);
+record struct Lexed(List<Token> Tokens, Dictionary<int, string> Docs, List<int> LineStarts, List<Mistake> Mistakes)
+{
+    // How far the line of a byte is indented, for a byte that is the first of its line behind the spaces.
+    public int ColumnAt(int start) => start - LineStarts[Lines.At(LineStarts, start)];
+}
 
 // A sign, and what is wrong with it when only C# has it. Then Kind is the one that comes nearest.
 record struct Sign(TokenKind Kind, int Length, string? Wrong);
@@ -156,13 +162,14 @@ class Lexer
 
     // ---- Numbers
 
-    // digits, digits.digits, digits e digits, 0x digits, and behind them f or L. Whether a whole number fits is up to the parser, which knows
-    // of a minus in front.
+    // digits, digits.digits, digits e digits, 0x digits, and behind them f or L. One with a mistake is read as 0. Whether a whole number fits is up
+    // to the parser, which knows of a minus in front.
     void Number()
     {
         var start = at;
         var isHex = Byte(at) == '0' && (Byte(at + 1) == 'x' || Byte(at + 1) == 'X');
         var isReal = false;
+        var isOldExponent = false;
         if (isHex) at += 2;
         var areDigits = Digits(isHex);
         if (!isHex && Byte(at) == '.' && IsDigit(Byte(at + 1)))
@@ -174,7 +181,7 @@ class Lexer
         if (!isHex && (Byte(at) == 'e' || Byte(at) == 'E') && (IsDigit(Byte(at + 1)) || Byte(at + 1) == '+' || Byte(at + 1) == '-'))
         {
             isReal = true;
-            if (Byte(at) == 'E' || Byte(at + 1) == '+') Refuse(start, at + 2, "an exponent is written e9 or e-9");
+            isOldExponent = Byte(at) == 'E' || Byte(at + 1) == '+';
             at += IsDigit(Byte(at + 1)) ? 1 : 2;
             areDigits = Digits(false) && areDigits;
         }
@@ -182,12 +189,16 @@ class Lexer
         while (IsLetter(Byte(at)) || IsDigit(Byte(at))) at++;
         var suffix = Slice(suffixStart, at);
         var kind = isReal || suffix == "f" ? TokenKind.RealLiteral : TokenKind.IntegerLiteral;
-        if (!areDigits) Refuse(start, at, "a _ in a number stands between two digits");
-        else if (isHex && Byte(start + 1) == 'X') Refuse(start, at, "a number in base 16 begins with 0x");
-        else if (WrongSuffix(suffix, isReal) is { } wrong) Refuse(start, at, wrong);
-        else if (kind == TokenKind.RealLiteral && !IsFinite(Slice(start, suffixStart), suffix == "f"))
-            Refuse(start, at, suffix == "f" ? "this number does not fit into a float" : "this number does not fit into a double");
-        AddText(kind, start, Slice(start, at));
+        var isFloat = suffix == "f";
+        var mistake = !areDigits ? "a _ in a number stands between two digits"
+            : isHex && Byte(start + 1) == 'X' ? "a number in base 16 begins with 0x"
+            : isOldExponent ? "an exponent is written e9 or e-9"
+            : WrongSuffix(suffix, isReal) is { } wrong ? wrong
+            : kind == TokenKind.IntegerLiteral || IsFinite(Slice(start, suffixStart), isFloat) ? ""
+            : isFloat ? "this number does not fit into a float"
+            : "this number does not fit into a double";
+        if (mistake != "") Refuse(start, at, mistake);
+        AddText(kind, start, mistake == "" ? Slice(start, at) : isReal ? "0.0" : "0");
     }
 
     // Steps over digits with _ between them. false when there is none, or when a _ stands at one of their ends.
@@ -228,8 +239,14 @@ class Lexer
     {
         var start = at;
         at++;
+        var known = mistakes.Count;
         var code = AtLineEnd() || Byte(at) == '\'' ? 0 : Byte(at) == '\\' ? Escape() : WholeCharacter();
-        if (at > start + 1 && Byte(at) == '\'') at++;
+        if (mistakes.Count > known)
+        {
+            while (!AtLineEnd() && Byte(at) != '\'') at++;
+            if (!AtLineEnd()) at++;
+        }
+        else if (at > start + 1 && Byte(at) == '\'') at++;
         else
         {
             while (!AtLineEnd() && Byte(at) != '\'') at++;
@@ -370,7 +387,11 @@ class Lexer
                 bytes.Add(Source[at]);
                 at++;
             }
-            if (AtLineEnd()) Refuse(start, at, "this string has no end; write \"\"\"");
+            if (AtLineEnd())
+            {
+                Refuse(firstLine, at, "behind the first \"\"\" of a string of several lines stands nothing; without them, write \"\"\" at the end of this line");
+                RawLines(start, quotes, bytes);
+            }
             else if (Quotes() != 3 || quotes != 3) Refuse(start, at, "a raw string stands between three \" and three \"");
         }
         AddString(start, bytes);
@@ -410,7 +431,7 @@ class Lexer
                 return;
             }
         }
-        Refuse(start, start + quotes, "this string has no end; write \"\"\" on a line of its own");
+        Refuse(start, at, "this string has no end; write \"\"\" on a line of its own");
     }
 
     // The line that begins at `line`, with the end of the line as it stands in the file, but not beyond `end`. The `width` bytes at `spaces` are
@@ -471,6 +492,7 @@ class Lexer
     void Interpolation()
     {
         var start = at;
+        var known = mistakes.Count;
         at += 2;
         Add(TokenKind.InterpolationStart, start);
         InterpolationText();
@@ -478,7 +500,7 @@ class Lexer
         var end = at;
         if (Byte(at) == '"') at++;
         Add(TokenKind.InterpolationEnd, end);
-        if (holes == 0 && (end == at || Slice(start, at).Contains("\n"))) Refuse(start, start + 2, "$\"...\" ends on the line where it begins");
+        if (holes == 0 && mistakes.Count == known && (end == at || Slice(start, at).Contains("\n"))) Refuse(start, at, "$\"...\" ends on the line where it begins");
     }
 
     void InterpolationText()
@@ -514,8 +536,8 @@ class Lexer
         Add(TokenKind.HoleStart, start);
         if (holes == DeepestNesting)
         {
-            Refuse(start, at, "this is nested too deeply");
             while (!AtLineEnd()) at++;
+            Refuse(start, at, "this is nested too deeply");
             return false;
         }
         holes++;
@@ -537,10 +559,10 @@ class Lexer
 
     void Format()
     {
-        at++;
         var start = at;
+        at++;
         while (!AtLineEnd() && Byte(at) != '}' && Byte(at) != '"') at++;
-        AddText(TokenKind.HoleFormat, start, Slice(start, at));
+        AddText(TokenKind.HoleFormat, start, Slice(start + 1, at));
     }
 
     // ---- Signs

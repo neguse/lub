@@ -1,0 +1,922 @@
+// Runs Code.
+#include "vm.h"
+
+#include "tcs_c.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+enum {
+  STACK = 4 * 1024 * 1024,
+  MOST_DEEP = 200 // calls from C into the program inside of each other: each
+                  // takes from the stack of C too
+};
+
+// Another thread may write `attention` and `limit`. What it wants is written
+// before the first, and read behind it.
+#if defined(__GNUC__) || defined(__clang__)
+static inline int32_t wanted(const Vm *vm) {
+  return __atomic_load_n(&vm->attention, __ATOMIC_RELAXED);
+}
+static inline char *limit_of(const Vm *vm) {
+  return __atomic_load_n(&vm->limit, __ATOMIC_RELAXED);
+}
+static void set_limit(Vm *vm, char *limit) {
+  __atomic_store_n(&vm->limit, limit, __ATOMIC_RELAXED);
+}
+static void want(Vm *vm, int32_t what) {
+  __atomic_fetch_or(&vm->attention, what, __ATOMIC_ACQ_REL);
+}
+static int32_t take_wanted(Vm *vm) {
+  return __atomic_exchange_n(&vm->attention, 0, __ATOMIC_ACQ_REL);
+}
+#else
+#include <intrin.h>
+static inline int32_t wanted(const Vm *vm) {
+  return *(const volatile int32_t *)&vm->attention;
+}
+static inline char *limit_of(const Vm *vm) {
+  return *(char *const volatile *)&vm->limit;
+}
+static void set_limit(Vm *vm, char *limit) {
+  *(char *volatile *)&vm->limit = limit;
+}
+static void want(Vm *vm, int32_t what) {
+  _InterlockedOr((volatile long *)&vm->attention, what);
+}
+static int32_t take_wanted(Vm *vm) {
+  return _InterlockedExchange((volatile long *)&vm->attention, 0);
+}
+#endif
+
+// ---- What rarely happens
+
+TCS_STOPS static void stop_outside(Vm *vm, int32_t at, int32_t count) {
+  tcs_stop(vm->heap, "index %d is outside a list of %d", (int)at, (int)count);
+}
+
+TCS_STOPS static void stop_divide(Vm *vm, bool by_zero) {
+  tcs_stop(vm->heap, "%s",
+           by_zero ? "divided by zero" : "the lowest number divided by -1");
+}
+
+TCS_STOPS static void stop_case(Vm *vm) {
+  tcs_stop(vm->heap, "the value is another case than the program takes it for");
+}
+
+// Somebody wants something, or the stack is full.
+TCS_COLD static void look_up(Vm *vm) {
+  set_limit(vm, vm->stack_end);
+  int32_t wants = take_wanted(vm);
+  if (wants & INTERRUPT)
+    tcs_stop(vm->heap, "%s", vm->interrupt);
+}
+
+TCS_COLD static void look_up_for(Vm *vm, const char *end) {
+  look_up(vm);
+  if (end > vm->stack_end)
+    tcs_stop(vm->heap, "the calls are nested too deep");
+}
+
+void tcs_vm_interrupt(TcsHeap *heap, const char *text) {
+  Vm *vm = vm_of(heap);
+  vm->interrupt = text;
+  want(vm, INTERRUPT);
+  set_limit(vm, vm->stack);
+}
+
+static void *new_list(TcsHeap *heap, const TcsType *type, const char *items,
+                      uint32_t size) {
+  int32_t count = (int32_t)(size / type->of->size);
+  TcsList *list = tcs_list_space(heap, type, count);
+  memcpy(list->items, items, size);
+  list->count = count;
+  return list;
+}
+
+static void *new_string(TcsHeap *heap, const char *pieces, uint32_t count) {
+  TcsString *const *from = (TcsString *const *)(const void *)pieces;
+  size_t whole = 0;
+  for (uint32_t i = 0; i < count; i++)
+    whole += (size_t)from[i]->count;
+  TcsString *made = tcs_string_space(heap, whole);
+  char *to = made->bytes;
+  for (uint32_t i = 0; i < count; i++) {
+    memcpy(to, from[i]->bytes, (size_t)from[i]->count);
+    to += from[i]->count;
+  }
+  return made;
+}
+
+static void call_lambda(TcsHeap *heap, TcsFunc *func, void *into,
+                        void *const *arguments);
+
+// ---- The loop
+
+typedef struct Bytes12 {
+  uint32_t of[3];
+} Bytes12;
+typedef struct Bytes16 {
+  uint32_t of[4];
+} Bytes16;
+typedef struct Bytes8 {
+  uint32_t of[2];
+} Bytes8;
+
+// A value of any size. Most of those that are not one of the usual ones lie
+// between two and four times 8 bytes, and a call for them would take longer
+// than the copy. All is read before anything is written.
+static inline void copy_bytes(void *to, const void *from, uint32_t size) {
+  if (TCS_LIKELY(size - 16 <= 16)) {
+    Bytes16 first, last;
+    memcpy(&first, from, 16);
+    memcpy(&last, (const char *)from + size - 16, 16);
+    memcpy(to, &first, 16);
+    memcpy((char *)to + size - 16, &last, 16);
+    return;
+  }
+  memmove(to, from, size);
+}
+
+#define AT(type, offset) (*(type *)(void *)(frame + (offset)))
+#define A(type) AT(type, pc->a)
+#define B(type) AT(type, pc->b)
+#define C(type) AT(type, pc->c)
+
+#ifdef VM_THREADED
+#define CASE(name)                                                             \
+  name:
+#define GO goto * pc->op
+#else
+#define CASE(name) case name##_OPERATION:
+#define GO goto next
+#endif
+#define NEXT                                                                   \
+  do {                                                                         \
+    pc++;                                                                      \
+    GO;                                                                        \
+  } while (0)
+
+// Where the program stands, for whoever has to say it.
+#define SAVE (vm->pc = pc, vm->frame = frame)
+
+// A loop without a call comes by here, so that it can be interrupted.
+#define JUMP_BY(offset)                                                        \
+  do {                                                                         \
+    if (TCS_UNLIKELY(wanted(vm))) {                                            \
+      SAVE;                                                                    \
+      look_up(vm);                                                             \
+    }                                                                          \
+    pc += (int32_t)(offset);                                                   \
+    GO;                                                                        \
+  } while (0)
+
+#define SIZED(OP)                                                              \
+  OP(1, uint8_t)                                                               \
+  OP(4, uint32_t)                                                              \
+  OP(8, Bytes8)                                                                \
+  OP(12, Bytes12)                                                              \
+  OP(16, Bytes16)
+
+#define BINARY(name, type, expression)                                         \
+  CASE(name) {                                                                 \
+    type a = B(type), b = C(type);                                             \
+    A(type) = (expression);                                                    \
+    NEXT;                                                                      \
+  }
+#define SHIFT(name, type, expression)                                          \
+  CASE(name) {                                                                 \
+    type a = B(type);                                                          \
+    int32_t b = C(int32_t);                                                    \
+    A(type) = (expression);                                                    \
+    NEXT;                                                                      \
+  }
+#define UNARY(name, to, from, expression)                                      \
+  CASE(name) {                                                                 \
+    from a = B(from);                                                          \
+    A(to) = (expression);                                                      \
+    NEXT;                                                                      \
+  }
+#define DIVIDE(name, type, lowest, expression)                                 \
+  CASE(name) {                                                                 \
+    type a = B(type), b = C(type);                                             \
+    if (TCS_UNLIKELY(b == 0 || (b == -1 && a == lowest))) {                    \
+      SAVE;                                                                    \
+      stop_divide(vm, b == 0);                                                 \
+    }                                                                          \
+    A(type) = (expression);                                                    \
+    NEXT;                                                                      \
+  }
+#define CONSTANT(name, type, constant, expression)                             \
+  CASE(name) {                                                                 \
+    type a = B(type), b = (constant);                                          \
+    A(type) = (expression);                                                    \
+    NEXT;                                                                      \
+  }
+#define RELATION(name, type, relation)                                         \
+  CASE(name) {                                                                 \
+    A(bool) = B(type) relation C(type);                                        \
+    NEXT;                                                                      \
+  }                                                                            \
+  CASE(JUMP_##name) {                                                          \
+    if (A(type) relation B(type))                                              \
+      JUMP_BY(pc->c);                                                          \
+    NEXT;                                                                      \
+  }
+#define RELATIONS(kind, type)                                                  \
+  RELATION(EQUAL_##kind, type, ==)                                             \
+  RELATION(UNEQUAL_##kind, type, !=)                                           \
+  RELATION(LESS_##kind, type, <)                                               \
+  RELATION(LESS_OR_EQUAL_##kind, type, <=)
+#define JUMP_IF(name, condition, offset)                                       \
+  CASE(name) {                                                                 \
+    if (condition)                                                             \
+      JUMP_BY(offset);                                                         \
+    NEXT;                                                                      \
+  }
+
+static inline float float_of(uint32_t bits) {
+  float value;
+  memcpy(&value, &bits, sizeof value);
+  return value;
+}
+
+// Runs until the code `leave` of the Vm is reached. Without a Vm it says what
+// `op` of a Code has to be.
+static const void *run(Vm *vm, const Code *pc, char *frame, Operation which) {
+#ifdef VM_THREADED
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpedantic"
+  static const void *const labels[] = {
+#define OP(name, form, traits) &&name,
+      VM_OPS(OP)
+#undef OP
+  };
+  if (!vm)
+    return labels[which];
+#else
+  if (!vm)
+    return NULL;
+  (void)which;
+#endif
+  TcsHeap *heap = vm->heap;
+  char *statics = heap->statics;
+  const TcsType *types = vm->module->program.types;
+
+#ifdef VM_THREADED
+  GO;
+#else
+next:
+  switch (pc->op) {
+#endif
+
+#define OP(n, type)                                                            \
+  CASE(COPY_##n) {                                                             \
+    A(type) = B(type);                                                         \
+    NEXT;                                                                      \
+  }                                                                            \
+  CASE(LOAD_STATIC_##n) {                                                      \
+    A(type) = *(type *)(void *)(statics + pc->b);                              \
+    NEXT;                                                                      \
+  }                                                                            \
+  CASE(STORE_STATIC_##n) {                                                     \
+    *(type *)(void *)(statics + pc->b) = A(type);                              \
+    NEXT;                                                                      \
+  }                                                                            \
+  CASE(LOAD_##n) {                                                             \
+    A(type) = *(type *)(void *)(B(char *) + pc->c);                            \
+    NEXT;                                                                      \
+  }                                                                            \
+  CASE(STORE_##n) {                                                            \
+    *(type *)(void *)(A(char *) + pc->b) = C(type);                            \
+    NEXT;                                                                      \
+  }                                                                            \
+  CASE(ITEM_##n) {                                                             \
+    const TcsList *list = B(TcsList *);                                        \
+    uint32_t at = C(uint32_t);                                                 \
+    if (TCS_UNLIKELY(at >= (uint32_t)list->count))                             \
+      goto outside;                                                            \
+    A(type) = ((type *)list->items)[at];                                       \
+    NEXT;                                                                      \
+  }                                                                            \
+  CASE(ITEM_PART_##n) {                                                        \
+    const TcsList *list = B(TcsList *);                                        \
+    uint32_t at = C(uint32_t);                                                 \
+    if (TCS_UNLIKELY(at >= (uint32_t)list->count))                             \
+      goto outside;                                                            \
+    A(type) =                                                                  \
+        *(type *)(void *)((char *)list->items +                                \
+                          (size_t)at * (pc->d & 0xFFFF) + (pc->d >> 16));      \
+    NEXT;                                                                      \
+  }                                                                            \
+  CASE(SET_ITEM_##n) {                                                         \
+    const TcsList *list = A(TcsList *);                                        \
+    uint32_t at = B(uint32_t);                                                 \
+    if (TCS_UNLIKELY(at >= (uint32_t)list->count))                             \
+      goto set_outside;                                                        \
+    ((type *)list->items)[at] = C(type);                                       \
+    NEXT;                                                                      \
+  }                                                                            \
+  CASE(ADD_ITEM_##n) {                                                         \
+    TcsList *list = A(TcsList *);                                              \
+    if (TCS_UNLIKELY(list->count == list->space)) {                            \
+      SAVE;                                                                    \
+      tcs_list_grow(heap, list, 1);                                            \
+    }                                                                          \
+    ((type *)list->items)[list->count++] = B(type);                            \
+    NEXT;                                                                      \
+  }                                                                            \
+  CASE(RETURN_##n) {                                                           \
+    const Frame *here = (const Frame *)(void *)frame;                          \
+    type value = A(type);                                                      \
+    pc = here->back;                                                           \
+    frame = here->caller;                                                      \
+    AT(type, pc[-1].a) = value;                                                \
+    GO;                                                                        \
+  }
+  SIZED(OP)
+#undef OP
+
+  CASE(COPY_N) {
+    copy_bytes(frame + pc->a, frame + pc->b, pc->d);
+    NEXT;
+  }
+  CASE(LOAD_STATIC_N) {
+    copy_bytes(frame + pc->a, statics + pc->b, pc->d);
+    NEXT;
+  }
+  CASE(STORE_STATIC_N) {
+    copy_bytes(statics + pc->b, frame + pc->a, pc->d);
+    NEXT;
+  }
+  CASE(LOAD_N) {
+    // The register for the object can be part of the one for what it holds.
+    const char *from = B(char *) + pc->c;
+    copy_bytes(frame + pc->a, from, pc->d);
+    NEXT;
+  }
+  CASE(STORE_N) {
+    copy_bytes(A(char *) + pc->b, frame + pc->c, pc->d);
+    NEXT;
+  }
+  CASE(STORE_POINTER) {
+    char *object = A(char *);
+    *(void **)(void *)(object + pc->b) = C(void *);
+    tcs_wrote(heap, object);
+    NEXT;
+  }
+  CASE(STORE_POINTERS) {
+    char *object = A(char *);
+    copy_bytes(object + pc->b, frame + pc->c, pc->d);
+    tcs_wrote(heap, object);
+    NEXT;
+  }
+  CASE(STORE_INT) {
+    *(uint32_t *)(void *)(A(char *) + pc->b) = pc->c;
+    NEXT;
+  }
+  CASE(STORE_BYTE) {
+    *(uint8_t *)(A(char *) + pc->b) = (uint8_t)pc->c;
+    NEXT;
+  }
+  CASE(ITEM_N) {
+    const TcsList *list = B(TcsList *);
+    uint32_t at = C(uint32_t);
+    if (TCS_UNLIKELY(at >= (uint32_t)list->count))
+      goto outside;
+    copy_bytes(frame + pc->a, (char *)list->items + (size_t)at * pc->d, pc->d);
+    NEXT;
+  }
+  CASE(SET_ITEM_N) {
+    const TcsList *list = A(TcsList *);
+    uint32_t at = B(uint32_t);
+    if (TCS_UNLIKELY(at >= (uint32_t)list->count))
+      goto set_outside;
+    copy_bytes((char *)list->items + (size_t)at * pc->d, frame + pc->c, pc->d);
+    NEXT;
+  }
+  CASE(SET_ITEM_POINTER) {
+    TcsList *list = A(TcsList *);
+    uint32_t at = B(uint32_t);
+    if (TCS_UNLIKELY(at >= (uint32_t)list->count))
+      goto set_outside;
+    ((void **)list->items)[at] = C(void *);
+    tcs_wrote(heap, list);
+    NEXT;
+  }
+  CASE(SET_ITEM_POINTERS) {
+    TcsList *list = A(TcsList *);
+    uint32_t at = B(uint32_t);
+    if (TCS_UNLIKELY(at >= (uint32_t)list->count))
+      goto set_outside;
+    copy_bytes((char *)list->items + (size_t)at * pc->d, frame + pc->c, pc->d);
+    tcs_wrote(heap, list);
+    NEXT;
+  }
+  CASE(ADD_ITEM_N) {
+    TcsList *list = A(TcsList *);
+    if (TCS_UNLIKELY(list->count == list->space)) {
+      SAVE;
+      tcs_list_grow(heap, list, 1);
+    }
+    copy_bytes((char *)list->items + (size_t)list->count * pc->d, frame + pc->b,
+               pc->d);
+    list->count++;
+    NEXT;
+  }
+  CASE(ADD_ITEM_POINTER) {
+    TcsList *list = A(TcsList *);
+    if (TCS_UNLIKELY(list->count == list->space)) {
+      SAVE;
+      tcs_list_grow(heap, list, 1);
+    }
+    ((void **)list->items)[list->count++] = B(void *);
+    tcs_wrote(heap, list);
+    NEXT;
+  }
+  CASE(ADD_ITEM_POINTERS) {
+    TcsList *list = A(TcsList *);
+    if (TCS_UNLIKELY(list->count == list->space)) {
+      SAVE;
+      tcs_list_grow(heap, list, 1);
+    }
+    copy_bytes((char *)list->items + (size_t)list->count * pc->d, frame + pc->b,
+               pc->d);
+    list->count++;
+    tcs_wrote(heap, list);
+    NEXT;
+  }
+  CASE(APPEND) {
+    SAVE;
+    tcs_list_append(heap, A(TcsList *), B(TcsList *));
+    NEXT;
+  }
+  CASE(INSERT) {
+    TcsList *list = A(TcsList *);
+    int32_t at = B(int32_t);
+    SAVE;
+    if (TCS_UNLIKELY((uint32_t)at > (uint32_t)list->count))
+      goto set_outside;
+    memcpy(tcs_list_gap(heap, list, at), frame + pc->c, pc->d);
+    tcs_wrote(heap, list);
+    NEXT;
+  }
+  CASE(REMOVE) {
+    TcsList *list = A(TcsList *);
+    uint32_t at = B(uint32_t);
+    if (TCS_UNLIKELY(at >= (uint32_t)list->count))
+      goto set_outside;
+    tcs_list_close(list, (int32_t)at);
+    NEXT;
+  }
+  CASE(CLEAR) {
+    A(TcsList *)->count = 0;
+    NEXT;
+  }
+
+  CASE(INT) {
+    A(uint32_t) = pc->b;
+    NEXT;
+  }
+  CASE(BYTE) {
+    A(uint8_t) = (uint8_t)pc->b;
+    NEXT;
+  }
+  CASE(WIDE) {
+    memcpy(frame + pc->a, &pc->c, 8);
+    NEXT;
+  }
+  CASE(POINTER) {
+    A(void *) = (void *)(uintptr_t)wide_of(pc);
+    NEXT;
+  }
+
+  BINARY(ADD_INT, int32_t, tcs_add_int(a, b))
+  BINARY(SUBTRACT_INT, int32_t, tcs_subtract_int(a, b))
+  BINARY(MULTIPLY_INT, int32_t, tcs_multiply_int(a, b))
+  DIVIDE(DIVIDE_INT, int32_t, INT32_MIN, a / b)
+  DIVIDE(REMAINDER_INT, int32_t, INT32_MIN, a % b)
+  BINARY(AND_INT, int32_t, a &b)
+  BINARY(OR_INT, int32_t, a | b)
+  BINARY(XOR_INT, int32_t, a ^ b)
+  SHIFT(SHIFT_LEFT_INT, int32_t, tcs_shift_left_int(a, b))
+  SHIFT(SHIFT_RIGHT_INT, int32_t, tcs_shift_right_int(a, b))
+  SHIFT(SHIFT_RIGHT_UNSIGNED_INT, int32_t, tcs_shift_right_unsigned_int(a, b))
+  UNARY(NEGATE_INT, int32_t, int32_t, tcs_negate_int(a))
+  BINARY(ADD_LONG, int64_t, tcs_add_long(a, b))
+  BINARY(SUBTRACT_LONG, int64_t, tcs_subtract_long(a, b))
+  BINARY(MULTIPLY_LONG, int64_t, tcs_multiply_long(a, b))
+  DIVIDE(DIVIDE_LONG, int64_t, INT64_MIN, a / b)
+  DIVIDE(REMAINDER_LONG, int64_t, INT64_MIN, a % b)
+  BINARY(AND_LONG, int64_t, a &b)
+  BINARY(OR_LONG, int64_t, a | b)
+  BINARY(XOR_LONG, int64_t, a ^ b)
+  SHIFT(SHIFT_LEFT_LONG, int64_t, tcs_shift_left_long(a, b))
+  SHIFT(SHIFT_RIGHT_LONG, int64_t, tcs_shift_right_long(a, b))
+  SHIFT(SHIFT_RIGHT_UNSIGNED_LONG, int64_t, tcs_shift_right_unsigned_long(a, b))
+  UNARY(NEGATE_LONG, int64_t, int64_t, tcs_negate_long(a))
+  BINARY(ADD_FLOAT, float, a + b)
+  BINARY(SUBTRACT_FLOAT, float, a - b)
+  BINARY(MULTIPLY_FLOAT, float, a *b)
+  BINARY(DIVIDE_FLOAT, float, a / b)
+  BINARY(REMAINDER_FLOAT, float, fmodf(a, b))
+  UNARY(NEGATE_FLOAT, float, float, -a)
+  BINARY(ADD_DOUBLE, double, a + b)
+  BINARY(SUBTRACT_DOUBLE, double, a - b)
+  BINARY(MULTIPLY_DOUBLE, double, a *b)
+  BINARY(DIVIDE_DOUBLE, double, a / b)
+  BINARY(REMAINDER_DOUBLE, double, fmod(a, b))
+  UNARY(NEGATE_DOUBLE, double, double, -a)
+
+  CONSTANT(ADD_INT_K, int32_t, (int32_t)pc->c, tcs_add_int(a, b))
+  CONSTANT(MULTIPLY_INT_K, int32_t, (int32_t)pc->c, tcs_multiply_int(a, b))
+  CONSTANT(DIVIDE_INT_K, int32_t, (int32_t)pc->c, a / b)
+  CONSTANT(REMAINDER_INT_K, int32_t, (int32_t)pc->c, a % b)
+  CONSTANT(AND_INT_K, int32_t, (int32_t)pc->c, a &b)
+  CONSTANT(SHIFT_LEFT_INT_K, int32_t, (int32_t)pc->c, tcs_shift_left_int(a, b))
+  CONSTANT(SHIFT_RIGHT_INT_K, int32_t, (int32_t)pc->c,
+           tcs_shift_right_int(a, b))
+  CONSTANT(SHIFT_RIGHT_UNSIGNED_INT_K, int32_t, (int32_t)pc->c,
+           tcs_shift_right_unsigned_int(a, b))
+  CONSTANT(ADD_FLOAT_K, float, float_of(pc->c), a + b)
+  CONSTANT(MULTIPLY_FLOAT_K, float, float_of(pc->c), a *b)
+
+  UNARY(BYTE_TO_INT, int32_t, uint8_t, a)
+  UNARY(INT_TO_LONG, int64_t, int32_t, a)
+  UNARY(INT_TO_FLOAT, float, int32_t, (float)a)
+  UNARY(INT_TO_DOUBLE, double, int32_t, a)
+  UNARY(LONG_TO_FLOAT, float, int64_t, (float)a)
+  UNARY(LONG_TO_DOUBLE, double, int64_t, (double)a)
+  UNARY(FLOAT_TO_BYTE, uint8_t, float, tcs_float_to_byte(a))
+  UNARY(FLOAT_TO_INT, int32_t, float, tcs_float_to_int(a))
+  UNARY(FLOAT_TO_LONG, int64_t, float, tcs_float_to_long(a))
+  UNARY(FLOAT_TO_DOUBLE, double, float, a)
+  UNARY(DOUBLE_TO_BYTE, uint8_t, double, tcs_double_to_byte(a))
+  UNARY(DOUBLE_TO_INT, int32_t, double, tcs_double_to_int(a))
+  UNARY(DOUBLE_TO_LONG, int64_t, double, tcs_double_to_long(a))
+  UNARY(DOUBLE_TO_FLOAT, float, double, (float)a)
+
+  RELATIONS(INT, int32_t)
+  RELATIONS(LONG, int64_t)
+  RELATIONS(FLOAT, float)
+  RELATIONS(DOUBLE, double)
+  JUMP_IF(JUMP_NOT_LESS_FLOAT, !(A(float) < B(float)), pc->c)
+  JUMP_IF(JUMP_NOT_LESS_OR_EQUAL_FLOAT, !(A(float) <= B(float)), pc->c)
+  JUMP_IF(JUMP_NOT_LESS_DOUBLE, !(A(double) < B(double)), pc->c)
+  JUMP_IF(JUMP_NOT_LESS_OR_EQUAL_DOUBLE, !(A(double) <= B(double)), pc->c)
+  UNARY(EQUAL_INT_K, bool, uint32_t, a == pc->c)
+  UNARY(UNEQUAL_INT_K, bool, uint32_t, a != pc->c)
+  JUMP_IF(JUMP_EQUAL_INT_K, A(uint32_t) == pc->b, pc->c)
+  JUMP_IF(JUMP_UNEQUAL_INT_K, A(uint32_t) != pc->b, pc->c)
+  JUMP_IF(JUMP_LESS_INT_K, A(int32_t) < (int32_t)pc->b, pc->c)
+  JUMP_IF(JUMP_LESS_OR_EQUAL_INT_K, A(int32_t) <= (int32_t)pc->b, pc->c)
+  JUMP_IF(JUMP_GREATER_INT_K, A(int32_t) > (int32_t)pc->b, pc->c)
+  JUMP_IF(JUMP_GREATER_OR_EQUAL_INT_K, A(int32_t) >= (int32_t)pc->b, pc->c)
+  JUMP_IF(JUMP_LESS_COUNT, A(int32_t) < B(TcsList *)->count, pc->c)
+  CASE(EQUAL_BYTE) {
+    A(bool) = B(uint8_t) == C(uint8_t);
+    NEXT;
+  }
+  CASE(EQUAL_POINTER) {
+    A(bool) = B(void *) == C(void *);
+    NEXT;
+  }
+  CASE(EQUAL_STRING) {
+    A(bool) = tcs_same_string(B(TcsString *), C(TcsString *));
+    NEXT;
+  }
+  UNARY(IS_NULL, bool, const void *, a == NULL)
+  UNARY(IS_THERE, bool, const void *, a != NULL)
+  UNARY(NOT, bool, bool, !a)
+
+  CASE(NEW_BOX) {
+    SAVE;
+    void *box = tcs_take(heap, &types[pc->c], pc->d);
+    memcpy(box, frame + pc->b, pc->d);
+    A(void *) = box;
+    NEXT;
+  }
+  CASE(NEW_OBJECT) {
+    SAVE;
+    A(void *) = tcs_take(heap, &types[pc->b], pc->c);
+    NEXT;
+  }
+  CASE(NEW_LIST) {
+    SAVE;
+    if (pc->d)
+      A(void *) = new_list(heap, &types[pc->c], frame + pc->b, pc->d);
+    else
+      A(void *) = tcs_new_list(heap, &types[pc->c], 0);
+    NEXT;
+  }
+  CASE(NEW_STRING) {
+    SAVE;
+    A(void *) = new_string(heap, frame + pc->b, pc->c);
+    NEXT;
+  }
+  CASE(NEW_FUNC) {
+    Lambda *lambda = &B(Lambda);
+    lambda->function = &vm->set->functions[pc->c];
+    lambda->head.call = call_lambda;
+    lambda->head.result_size = lambda->function->result_size;
+    A(void *) = lambda;
+    NEXT;
+  }
+  CASE(CHECK_CASE) {
+    if (TCS_UNLIKELY(A(uint32_t) != pc->b)) {
+      SAVE;
+      stop_case(vm);
+    }
+    NEXT;
+  }
+  CASE(CHECK_THERE) {
+    if (TCS_UNLIKELY(!A(void *))) {
+      SAVE;
+      stop_case(vm);
+    }
+    NEXT;
+  }
+
+#define CALL_IT(put_more)                                                      \
+  do {                                                                         \
+    char *new_frame = frame + pc->b;                                           \
+    if (TCS_UNLIKELY(new_frame + function->need > limit_of(vm))) {             \
+      SAVE;                                                                    \
+      look_up_for(vm, new_frame + function->need);                             \
+    }                                                                          \
+    put_more;                                                                  \
+    Frame *head = (Frame *)(void *)new_frame;                                  \
+    head->back = pc + 1;                                                       \
+    head->caller = frame;                                                      \
+    frame = new_frame;                                                         \
+    pc = function->code;                                                       \
+    GO;                                                                        \
+  } while (0)
+  CASE(CALL_FUNCTION) {
+    const Function *function = (const Function *)(uintptr_t)wide_of(pc);
+    CALL_IT((void)0);
+  }
+  CASE(CALL_INTERFACE) {
+    const void *object =
+        *(void **)(void *)(frame + pc->b + (uint32_t)sizeof(Frame));
+    size_t type = (size_t)(tcs_type_of(object) - types);
+    const Function *function =
+        vm->set->methods[type * (size_t)vm->module->method_count + pc->c];
+    CALL_IT((void)0);
+  }
+  CASE(CALL_FUNC) {
+    const Lambda *lambda = C(const Lambda *);
+    const Function *function = lambda->function;
+    CALL_IT(if (function->keep_size)
+                memcpy(new_frame + function->keep_at,
+                       (const char *)lambda + KEEPS, function->keep_size));
+  }
+  CASE(CALL_EXTERNAL) {
+    const External *external = &vm->module->externals[pc->d];
+    void **arguments = &B(void *);
+    uint32_t count = pc->c;
+    for (uint32_t i = 0; i < count; i++)
+      arguments[i] = frame + pc[1 + i].a;
+    SAVE;
+    char *top = vm->top;
+    vm->top = (char *)(arguments + count);
+    external->call(heap, pc->a ? frame + pc->a : NULL, arguments,
+                   &external->types);
+    vm->top = top;
+    if (TCS_UNLIKELY(heap->stopping))
+      tcs_stop_on(heap);
+    pc += 1 + count;
+    GO;
+  }
+
+  CASE(JUMP) { JUMP_BY(pc->a); }
+  JUMP_IF(JUMP_TRUE, A(bool), pc->b)
+  JUMP_IF(JUMP_FALSE, !A(bool), pc->b)
+  JUMP_IF(JUMP_NULL, !A(void *), pc->b)
+  JUMP_IF(JUMP_THERE, A(void *) != NULL, pc->b)
+  CASE(SWITCH) {
+    uint32_t at = A(uint32_t) - pc->b;
+    if (at >= pc->c)
+      JUMP_BY(pc->d);
+    pc += 1 + at;
+    JUMP_BY(pc->a);
+  }
+  CASE(RETURN_NONE) {
+    const Frame *here = (const Frame *)(void *)frame;
+    pc = here->back;
+    frame = here->caller;
+    GO;
+  }
+  CASE(RETURN_N) {
+    const Frame *here = (const Frame *)(void *)frame;
+    const char *from = frame + pc->a;
+    uint32_t size = pc->d;
+    pc = here->back;
+    frame = here->caller;
+    copy_bytes(frame + pc[-1].a, from, size);
+    GO;
+  }
+  CASE(STOP) {
+    SAVE;
+    tcs_stop(heap, "%s", A(TcsString *)->bytes);
+  }
+  CASE(LEAVE) { return NULL; }
+
+  CASE(ITEM_PART_N)
+  CASE(TARGET)
+  CASE(ARGUMENT)
+  CASE(BEGIN)
+  CASE(LABEL)
+  CASE(GONE) { abort(); }
+#ifndef VM_THREADED
+default:
+  abort();
+}
+#endif
+
+outside: SAVE;
+stop_outside(vm, C(int32_t), B(TcsList *)->count);
+set_outside: SAVE;
+stop_outside(vm, B(int32_t), A(TcsList *)->count);
+#ifdef VM_THREADED
+#pragma GCC diagnostic pop
+#endif
+}
+
+void set_op(Code *code, Operation op) {
+#ifdef VM_THREADED
+  code->op = run(NULL, NULL, NULL, op);
+#else
+    code->op = (uint32_t)op;
+#endif
+}
+
+// ---- Calls from C
+
+// Where the frame of the function will be. In front of it stands one that says
+// where the program was, and has room for the result.
+static char *call_from_c(Vm *vm, const Function *function) {
+  if (!vm->heap->entry->outer) {
+    vm->top = vm->stack;
+    vm->pc = NULL;
+    vm->frame = NULL;
+    vm->depth = 0;
+    set_limit(vm, vm->stack_end);
+    take_wanted(vm);
+  }
+  char *outer = vm->top;
+  size_t size = sizeof(Frame) + ((function->result_size + 7) & ~7u);
+  if (vm->depth >= MOST_DEEP ||
+      size + function->need > (size_t)(vm->stack_end - outer))
+    tcs_stop(vm->heap, "the calls are nested too deep");
+  *(Frame *)(void *)outer = (Frame){vm->pc, vm->frame};
+  *(Frame *)(void *)(outer + size) = (Frame){&vm->leave[1], outer};
+  return outer + size;
+}
+
+static void run_from_c(Vm *vm, const Function *function, char *frame,
+                       void *into) {
+  char *outer = ((Frame *)(void *)frame)->caller;
+  vm->depth++;
+  run(vm, function->code, frame, LEAVE_OPERATION);
+  vm->depth--;
+  if (into && function->result_size)
+    memcpy(into, outer + sizeof(Frame), function->result_size);
+  vm->pc = ((Frame *)(void *)outer)->back;
+  vm->frame = ((Frame *)(void *)outer)->caller;
+  vm->top = outer;
+}
+
+void vm_call(TcsHeap *heap, int32_t number, void *into,
+             void *const *arguments) {
+  Vm *vm = vm_of(heap);
+  const Routine *routine = &vm->module->routines[number];
+  const Function *function = &vm->set->functions[number];
+  char *frame = call_from_c(vm, function);
+  for (int32_t i = 0; i < routine->parameter_count; i++)
+    memcpy(frame + routine->registers[i].offset, arguments[i],
+           vm->module->types[routine->registers[i].type].size);
+  run_from_c(vm, function, frame, into);
+}
+
+static void call_lambda(TcsHeap *heap, TcsFunc *func, void *into,
+                        void *const *arguments) {
+  Vm *vm = vm_of(heap);
+  const Lambda *lambda = (const Lambda *)(const void *)func;
+  const Function *function = lambda->function;
+  const Routine *routine = &vm->module->routines[function->number];
+  char *frame = call_from_c(vm, function);
+  int32_t keeps = routine->keeps < 0 ? 0 : routine->keeps;
+  for (int32_t i = keeps; i < routine->parameter_count; i++)
+    memcpy(frame + routine->registers[i].offset, arguments[i - keeps],
+           vm->module->types[routine->registers[i].type].size);
+  if (function->keep_size)
+    memcpy(frame + function->keep_at, (const char *)lambda + KEEPS,
+           function->keep_size);
+  run_from_c(vm, function, frame, into);
+}
+
+void vm_start(TcsHeap *heap) {
+  const Module *module = vm_of(heap)->module;
+  for (int32_t i = 0; i < module->program.static_count; i++) {
+    int32_t number = module->static_order[i];
+    vm_call(heap, module->initials[number].function,
+            heap->statics + module->program.statics[number].offset, NULL);
+  }
+}
+
+// ---- Who called whom
+
+static TcsPlace place_of(const Module *module, const Spot *spot) {
+  const File *file = &module->files[spot->file];
+  int32_t low = 0, high = file->line_count;
+  while (high - low > 1) {
+    int32_t middle = low + (high - low) / 2;
+    if (file->lines[middle] <= spot->start)
+      low = middle;
+    else
+      high = middle;
+  }
+  int32_t first = file->line_count ? file->lines[low] : 0;
+  return (TcsPlace){.path = file->path,
+                    .start = spot->start,
+                    .end = spot->end,
+                    .line = low + 1,
+                    .column = spot->start - first + 1};
+}
+
+void vm_callers(TcsHeap *heap, TcsStop *stop) {
+  Vm *vm = vm_of(heap);
+  const Module *module = vm->module;
+  const CodeSet *set = vm->set;
+  const Code *pc = vm->pc;
+  const char *frame = vm->frame;
+  int32_t count = 0;
+  while (frame) {
+    if (pc >= set->code && pc < set->code + set->code_count) {
+      for (int32_t at = set->spots[pc - set->code]; at >= 0;
+           at = module->spots[at].caller) {
+        if (count == vm->caller_space) {
+          int32_t space = count * 2 + 16;
+          TcsCaller *callers =
+              realloc(vm->callers, (size_t)space * sizeof(TcsCaller));
+          if (!callers)
+            break;
+          vm->callers = callers;
+          vm->caller_space = space;
+        }
+        const Spot *spot = &module->spots[at];
+        vm->callers[count++] = (TcsCaller){
+            module->routines[spot->function].name, place_of(module, spot)};
+      }
+    }
+    const Frame *here = (const Frame *)(const void *)frame;
+    pc = here->back;
+    frame = here->caller;
+    // A call from C stands in between: its frame says where the program was,
+    // and that is not behind a call.
+    if (pc == &vm->leave[1]) {
+      const Frame *outer = (const Frame *)(const void *)frame;
+      pc = outer->back;
+      frame = outer->caller;
+    } else {
+      pc--;
+    }
+  }
+  stop->callers = vm->callers;
+  stop->caller_count = count;
+}
+
+// ---- What the VM has for one heap
+
+bool vm_attach(TcsHeap *heap) {
+  Vm *vm = calloc(1, sizeof *vm);
+  if (!vm)
+    return false;
+  vm->stack = malloc(STACK);
+  if (!vm->stack) {
+    free(vm);
+    return false;
+  }
+  vm->heap = heap;
+  vm->module = (const Module *)(const void *)heap->program;
+  vm->set = &vm->module->plain;
+  vm->stack_end = vm->limit = vm->stack + STACK;
+  vm->top = vm->stack;
+  for (int i = 0; i < 2; i++) {
+    set_op(&vm->leave[i], LEAVE_OPERATION);
+    vm->leave[i].a = sizeof(Frame);
+  }
+  heap->runner = vm;
+  return true;
+}
+
+void vm_detach(TcsHeap *heap) {
+  Vm *vm = vm_of(heap);
+  if (!vm)
+    return;
+  free(vm->callers);
+  free(vm->stack);
+  free(vm);
+  heap->runner = NULL;
+}

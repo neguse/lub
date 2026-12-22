@@ -6,22 +6,14 @@ namespace WriteC;
 static class CText
 {
     const string AsTheyAre = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 !#$%&'()*+,-./:;<=>@[]^_`{|}~";
-    static readonly HashSet<string> plain = PlainOnes();
 
-    static HashSet<string> PlainOnes()
-    {
-        HashSet<string> all = [];
-        foreach (var one in AsTheyAre.Chars()) all.Add(one);
-        return all;
-    }
-
-    public static string Quoted(string text) => $"\"{text.Chars().Select(one => plain.Contains(one) ? one : Octal(one)).Join("")}\"";
+    public static string Quoted(string text) => $"\"{text.Chars().Select(one => AsTheyAre.Contains(one) ? one : Octal(one)).Join("")}\"";
 
     // Three digits always, so that a digit behind them is not taken for one of them.
     static string Octal(string text)
     {
         List<string> bytes = [];
-        foreach (int b in text.Utf8()) bytes.Add($"\\{b / 64}{b / 8 % 8}{b % 8}");
+        foreach (var b in text.Utf8()) bytes.Add($"\\{b / 64}{b / 8 % 8}{b % 8}");
         return bytes.Join("");
     }
 
@@ -58,7 +50,16 @@ static class CText
     public static string Converted(NumberKind from, NumberKind to, string value) =>
         IsReal(from) && !IsReal(to) ? $"tcs_{KindName(from)}_to_{KindName(to)}({value})" : $"({CName(to)}){value}";
 
-    public static string Related(Relation relation) => relation switch
+    public static string Compared(Relation relation, NumberKind number, string left, string right)
+    {
+        // C compilers warn about this one.
+        if (!IsReal(number) && left == right) return relation == Relation.Equal || relation == Relation.LessOrEqual || relation == Relation.GreaterOrEqual ? "true" : "false";
+        if (IsReal(number) && relation == Relation.LessOrEqual) return $"TCS_AT_MOST({left}, {right})";
+        if (IsReal(number) && relation == Relation.GreaterOrEqual) return $"TCS_AT_LEAST({left}, {right})";
+        return $"{left} {Sign(relation)} {right}";
+    }
+
+    static string Sign(Relation relation) => relation switch
     {
         Relation.Equal => "==",
         Relation.Unequal => "!=",
