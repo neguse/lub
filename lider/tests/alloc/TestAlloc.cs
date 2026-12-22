@@ -1,5 +1,5 @@
 // lider's drawing and search, called every frame, do not allocate (checked with the per-line allocations of Sys.ProfileLines).
-//   - Search.Find does not create a string per declaration, even for a name that matches no declaration
+//   - Search.Find allocates nothing, even for a name that matches no declaration
 //   - MonoText.Draw does not create a string per character, even when the density is not 1 (only for characters seen for the first time)
 // Per-line load is attached only to apps opened from a .csproj with App.Use, so this entry does not run lider; it opens an app that calls lider's search and drawing (probe/TestAllocProbe.cs) and counts.
 // The opened app also counts lider source lines, so allocations inside lider are attributed to lider lines, and allocations inside lub's cs-lib to the calling line.
@@ -11,9 +11,9 @@ using LiderCore;
 
 class TestAlloc : IGame
 {
-    const int ControlLine = 31;
-    const int FindLine = 32;
-    const int DrawLine = 37;
+    const int ControlLine = 33;
+    const int FindLine = 34;
+    const int DrawLine = 38;
     int frames = 0;
     bool done = false;
 
@@ -24,6 +24,7 @@ class TestAlloc : IGame
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         if (done)
             return;
         var target = Gfx.UseTextureEmpty("test_alloc_target", 320, 180, GfxPixelFormat.Rgba8, new TextureOptions { Target = true });
@@ -39,15 +40,15 @@ class TestAlloc : IGame
             Sys.ProfileLines(probe, true);
         if (frames < 8)
             return;
-        int control = 0;
-        int find = 0;
-        int draw = 0;
-        int inside = 0;
+        var control = 0;
+        var find = 0;
+        var draw = 0;
+        var inside = "";
         foreach (var p in Sys.TakeProfile(probe))
         {
             // lider source lines
-            if (!p.Site.Contains("TestAllocProbe.cs:"))
-                inside += p.Allocs;
+            if (!p.Site.Contains("TestAllocProbe.cs:") && p.Allocs > 0)
+                inside = $"{inside} {p.Allocs} at {p.Site}";
             if (p.Site.EndsWith($"TestAllocProbe.cs:{ControlLine}"))
                 control = p.Allocs;
             if (p.Site.EndsWith($"TestAllocProbe.cs:{FindLine}"))
@@ -56,19 +57,10 @@ class TestAlloc : IGame
                 draw = p.Allocs;
         }
         Sys.ProfileLines(probe, false);
-        var scanned = false;
-        foreach (var n in Sys.Inspect(probe, "TestAllocProbe", 0, 100))
-            if (n.Name == "Scanned" && n.Text == "true")
-                scanned = true;
-        var got = $"control {control}, Search.Find {find}, MonoText.Draw {draw}, inside lider {inside}{(scanned ? "" : " (no declarations scanned)")}";
+        var scanned = LiderTest.TextIn(Sys.Inspect(probe, "game(TestAllocProbe)", 0, 100), "Scanned") == "true";
         done = true;
-        if (control == 0 || find != 0 || draw != 0 || inside != 0 || !scanned)
-        {
-            Console.WriteLine($"FAIL allocations over 4 frames: {got}");
-            App.Quit(1);
-            return;
-        }
-        Console.WriteLine($"PASS {got}");
-        App.Quit(0);
+        Test.Check(control != 0 && find == 0 && draw == 0 && inside == "" && scanned,
+            $"allocations over 4 frames: control {control}, Search.Find {find}, MonoText.Draw {draw}, inside lider{(inside == "" ? " 0" : inside)}{(scanned ? "" : " (no declarations scanned)")}");
+        Test.Pass();
     }
 }

@@ -425,19 +425,21 @@ endif()
 # The player (include/lub/lub_player.h): runs a .tcsb, and a .csproj where the compiler is. A player with C of its own links the same library.
 add_subdirectory(src/tcs-vm)
 include(cmake/LubVmPlayer.cmake)
-add_library(lub_vm_player STATIC ${LUB_PLAYER_SOURCES} src/launch.c src/module.c src/extension.c src/opened.c src/debug.c)
+add_library(lub_vm_player STATIC ${LUB_PLAYER_SOURCES} src/launch.c src/launch_edit.c src/module.c src/extension.c src/opened.c src/debug.c)
 target_link_libraries(lub_vm_player PUBLIC lub_objs tcs-vm)
 if(LUB_HAS_COMPILER)
-  target_sources(lub_vm_player PRIVATE src/live.c)
+  target_sources(lub_vm_player PRIVATE src/live.c src/build_once.c)
+  if(NOT LUB_WASM)
+    target_sources(lub_vm_player PRIVATE src/launch_export.c)
+  endif()
   target_link_libraries(lub_vm_player PUBLIC lub_compiler)
   target_compile_definitions(lub_vm_player PUBLIC LUB_HAS_COMPILER=1)
 endif()
 
-# lider (lider/), the editor `lub edit` runs (src/vm_player.c), is part of the players that compile: the native lub, and on the web the editor lub_edit.
-# lub_editor carries it: a pack (cmake/Pack.cmake) of lider's module, made from lider/src and cs-lib with the .NET tcs as the tcs compiler above is,
-# its project (the mounts it declares) and its font; and jamo, the kana-kanji conversion it calls (Rust, built with cargo; src/jamo_extension.c).
-# lider's dictionary is not in the pack: jamo maps it from a file, and it is made from mozc, outside this build (lider/scripts/build-dict.sh).
-# The plain players (the web lub_vm, iOS, a game made with tcs c, .NET's liblub) do not carry lider.
+# lider (lider/), the editor that `lub edit` runs (src/launch_edit.c), is part of the players that compile: the native lub, and on the web lub_edit.
+# lub_editor carries it: a pack (cmake/Pack.cmake) of its module, which tcs on .NET makes as it makes the C of tcs above, its project (the mounts it declares)
+# and its font; and jamo, the kana-kanji conversion it calls (Rust, built with cargo; src/jamo_extension.c).
+# Its dictionary is not in the pack: jamo maps it from a file, and it is made from mozc, outside this build (lider/scripts/build-dict.sh).
 option(LUB_LIDER "Put lider into the players that compile" OFF)
 if(LUB_LIDER AND LUB_HAS_COMPILER AND NOT LUB_GAME_C)
   set(JAMO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/jamo")
@@ -472,25 +474,17 @@ if(LUB_LIDER AND LUB_HAS_COMPILER AND NOT LUB_GAME_C)
     VERBATIM)
   add_custom_target(lub_jamo DEPENDS "${JAMO_LIB}")
 
-  # lider's module: what lider/scripts tells tcs vm, with paths from the root so that the command line stays short
-  file(GLOB_RECURSE LIDER_CS CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/lider/src/*.cs")
-  list(FILTER LIDER_CS EXCLUDE REGEX "/(bin|obj|\\.lub)/")
-  list(SORT LIDER_CS)
-  set(LIDER_SOURCES ${LIDER_CS})
-  list(FILTER LIDER_SOURCES EXCLUDE REGEX "\\.ref\\.cs$")
-  set(LIDER_REFS ${LIDER_CS})
-  list(FILTER LIDER_REFS INCLUDE REGEX "\\.ref\\.cs$")
-  list(TRANSFORM LIDER_REFS PREPEND "--ref;")
-  file(GLOB_RECURSE LIDER_CS_LIB RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/cs-lib/*.cs")
-  list(FILTER LIDER_CS_LIB EXCLUDE REGEX "/lub_stub\\.cs$")
-  list(SORT LIDER_CS_LIB)
+  # The paths are those of the repository, so that the command line stays short
+  file(GLOB_RECURSE LIDER_SOURCES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "lider/src/*.cs")
+  list(FILTER LIDER_SOURCES EXCLUDE REGEX "/(bin|obj)/")
+  file(GLOB_RECURSE LIDER_LIBRARY CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" "cs-lib/*.cs")
+  list(TRANSFORM LIDER_LIBRARY PREPEND "--lib;")
   set(LIDER_PACK_DIR "${CMAKE_CURRENT_BINARY_DIR}/lider-pack")
   set(LIDER_PACKED "${LIDER_PACK_DIR}/Lider.tcsb" "${LIDER_PACK_DIR}/Lider.csproj" "${LIDER_PACK_DIR}/data/UDEVGothic-Regular.ttf")
   add_custom_command(OUTPUT "${LIDER_PACK_DIR}/Lider.tcsb"
-    COMMAND "${BASH}" scripts/tcs.sh vm ${LIDER_SOURCES} ${LIDER_CS_LIB} --ref cs-lib/lub_stub.cs ${LIDER_REFS}
-      --export "Lider.*" -o "${LIDER_PACK_DIR}/Lider.tcsb"
+    COMMAND "${BASH}" scripts/tcs.sh vm "${LIDER_PACK_DIR}/Lider.tcsb" ${TCS_SYSTEM_LIBRARY} ${LIDER_LIBRARY} ${LIDER_SOURCES}
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    DEPENDS ${LIDER_CS} ${CS_LIB_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/scripts/tcs.sh"
+    DEPENDS ${LIDER_SOURCES} ${CS_LIB_SOURCES} ${TCS_SYSTEM_SOURCES} ${TCS_SOURCES} scripts/tcs.sh
     COMMENT "Building lider (Lider.tcsb)"
     VERBATIM)
   add_custom_command(OUTPUT "${LIDER_PACK_DIR}/Lider.csproj" "${LIDER_PACK_DIR}/data/UDEVGothic-Regular.ttf"
@@ -515,7 +509,7 @@ if(LUB_LIDER AND LUB_HAS_COMPILER AND NOT LUB_GAME_C)
     add_library(lub_editor STATIC src/jamo_extension.c "${LIDER_PACK_C}")
   endif()
   add_dependencies(lub_editor lub_jamo)
-  set_source_files_properties(src/jamo_extension.c PROPERTIES COMPILE_DEFINITIONS lub_vm_extension=lub_vm_extension_jamo)
+  set_source_files_properties(src/jamo_extension.c PROPERTIES COMPILE_DEFINITIONS LUB_EXTENSION_LINKED)
   target_include_directories(lub_editor PRIVATE "${JAMO_ROOT}/jamo-core/include")
   target_link_libraries(lub_editor PUBLIC lub_vm_player lub_compiler "${JAMO_LIB}")
   target_compile_definitions(lub_editor INTERFACE LUB_EDITOR=1)

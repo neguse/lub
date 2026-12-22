@@ -9,14 +9,15 @@ using LiderEditor;
 
 class TestRedraw : IGame
 {
-    Lider lider = new Lider { };
+    LiderTest lider = new LiderTest { };
     int frames = 0;
-    bool failed = false;
     MonoText? text = null;
     Document? doc = null;
     PanelView? part = null;
     PanelView? warm = null;
     PanelView? closing = null;
+    // A texture that is dropped and declared again is another one
+    TextureRef? closingFace = null;
     PanelView? full = null;
     TraceLog log = new TraceLog { };
     int stableAt = 0;
@@ -31,34 +32,28 @@ class TestRedraw : IGame
 
     public void Init()
     {
-        TestInit();
-        lider.Init();
+        lider.Init(320, 180);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame(dt);
         lider.Frame(dt);
-    }
-
-    static void TestInit()
-    {
-        App.Config(new ConfigOptions { Width = 320, Height = 180 });
     }
 
     void TestFrame(float dt)
     {
         frames++;
-        if (failed || frames < 3)
+        if (Test.Failed || frames < 3)
             return;
-        Check(frames < 900, "the readback did not arrive");
+        Test.Check(frames < 900, "the readback did not arrive");
         if (frames == 3)
         {
-            Lider.FocusGame();
+            lider.FocusGame();
             var t = MonoText.Make("test_redraw_mono", "data/UDEVGothic-Regular.ttf", 15);
             text = t;
-            Document.Boot(t.CellW, t.LineH);
-            var d = Document.Open(Options.TestFile) ?? throw new Exception("no open");
+            var d = Ed.OpenFile(Options.TestFile, t);
             doc = d;
             d.MoveTo(10, d.Text(10).ByteCount());
             warm = PanelView.Make("test_redraw_warm", d.Id);
@@ -67,7 +62,7 @@ class TestRedraw : IGame
         if (stableAt == 0)
         {
             // Draw on another board until the glyph atlas is complete (no new glyphs appear)
-            EditorHost.Step();
+            Ed.Step();
             var w = warm ?? throw new Exception("no warm");
             var d = doc ?? throw new Exception("no doc");
             var t = text ?? throw new Exception("no text");
@@ -81,6 +76,7 @@ class TestRedraw : IGame
                 var c = PanelView.Make("test_redraw_closing", d.Id);
                 closing = c;
                 _ = c.Prepare(d, t, log);
+                closingFace = c.FaceTexture;
             }
             lastVersion = t.Version;
             return;
@@ -89,16 +85,16 @@ class TestRedraw : IGame
         {
             var d = doc ?? throw new Exception("no doc");
             d.Type("1");
-            EditorHost.Step();
+            Ed.Step();
             var p = part ?? throw new Exception("no part");
             var t = text ?? throw new Exception("no text");
             _ = p.Prepare(d, t, log);
-            Check(t.Version == lastVersion, "typing drew a new glyph");
-            Check(p.RedrawnLines == 1, $"typing one character redrew {p.RedrawnLines} lines (-1 is all)");
+            Test.Check(t.Version == lastVersion, "typing drew a new glyph");
+            Test.Check(p.RedrawnLines == 1, $"typing one character redrew {p.RedrawnLines} lines (-1 is all)");
             var f = PanelView.Make("test_redraw_full", d.Id);
             full = f;
             _ = f.Prepare(d, t, log);
-            Check(f.RedrawnLines == -1, "a new panel did not draw everything");
+            Test.Check(f.RedrawnLines == -1, "a new panel did not draw everything");
             Want(p.FaceTexture ?? throw new Exception("no face texture"), f.FaceTexture ?? throw new Exception("no face texture"), p.FrontTexture ?? throw new Exception("no front texture"), f.FrontTexture ?? throw new Exception("no front texture"), p.BackTexture ?? throw new Exception("no back texture"), f.BackTexture ?? throw new Exception("no back texture"));
             return;
         }
@@ -111,13 +107,13 @@ class TestRedraw : IGame
         var fullNow = full ?? throw new Exception("no full");
         _ = fullNow.Prepare(docNow, textNow, log);
         Poll();
-        if (pending > 0 || failed)
+        if (pending > 0 || Test.Failed)
             return;
         if (comparedAt == 0)
         {
-            Check(hashes[0] == hashes[1], "the face layer differs after redrawing one line");
-            Check(hashes[2] == hashes[3], "the front layer differs after redrawing one line");
-            Check(hashes[4] == hashes[5], "the back layer differs after redrawing one line");
+            Test.Check(hashes[0] == hashes[1], "the face layer differs after redrawing one line");
+            Test.Check(hashes[2] == hashes[3], "the front layer differs after redrawing one line");
+            Test.Check(hashes[4] == hashes[5], "the back layer differs after redrawing one line");
             comparedAt = frames;
             return;
         }
@@ -127,22 +123,13 @@ class TestRedraw : IGame
             return;
         if (scrolledAt == 0)
         {
-            // TODO(tcs): Gfx.KeepShader(key, version) asks whether it is still there
-            // TODO(tcs): Gfx.LookupShader is gone
-            Check(Gfx.LookupShader("lider_panel_clear") != null && Gfx.LookupShader("lubx/sprite/instanced") != null,
-                "the shaders for redrawing were dropped while nothing was typed");
-            // TODO(tcs): Gfx.KeepTexture(key, version) asks whether it is still there
-            // TODO(tcs): Gfx.LookupTexture is gone
-            _ = Gfx.LookupTexture("test_redraw_mono");
-            // TODO(tcs): Gfx.KeepTexture(key, version) asks whether it is still there
-            // TODO(tcs): Gfx.LookupTexture is gone
-            _ = Gfx.LookupTexture("test_redraw_closing_face");
-            var top = EditorHost.FirstLine(docNow.Id);
-            EditorHost.Scroll(docNow.Id, -1.3f);
-            EditorHost.Step();
+            Test.Check(closingNow.FaceTexture == closingFace, "the textures of a panel kept by Declare were dropped");
+            var top = Ed.FirstLine(docNow.Id);
+            Ed.Scroll(docNow.Id, -1.3f);
+            Ed.Step();
             _ = partNow.Prepare(docNow, textNow, log);
-            Check(EditorHost.FirstLine(docNow.Id) > top, "scrolling did not move the view");
-            Check(partNow.RedrawnLines >= 0, "scrolling redrew everything");
+            Test.Check(Ed.FirstLine(docNow.Id) > top, "scrolling did not move the view");
+            Test.Check(partNow.RedrawnLines >= 0, "scrolling redrew everything");
             var after = PanelView.Make("test_redraw_scrolled", docNow.Id);
             _ = after.Prepare(docNow, textNow, log);
             scrolledAt = frames;
@@ -155,15 +142,12 @@ class TestRedraw : IGame
         var s = scrolled ?? throw new Exception("no scrolled");
         _ = s.Prepare(docNow, textNow, log);
         Poll();
-        if (pending > 0 || failed)
+        if (pending > 0 || Test.Failed)
             return;
-        Check(hashes[0] == hashes[1], "the face layer differs after scrolling");
-        Check(hashes[2] == hashes[3], "the front layer differs after scrolling");
-        Check(hashes[4] == hashes[5], "the back layer differs after scrolling");
-        if (failed)
-            return;
-        Console.WriteLine("PASS");
-        App.Quit(0);
+        Test.Check(hashes[0] == hashes[1], "the face layer differs after scrolling");
+        Test.Check(hashes[2] == hashes[3], "the front layer differs after scrolling");
+        Test.Check(hashes[4] == hashes[5], "the back layer differs after scrolling");
+        Test.Pass();
     }
 
     void Want(TextureRef a, TextureRef b, TextureRef c, TextureRef d, TextureRef e, TextureRef f)
@@ -196,14 +180,5 @@ class TestRedraw : IGame
             hash = hash * 31 + read.Pixels.At(k);
         hashes[i] = hash == 0 ? 1 : hash;
         pending--;
-    }
-
-    void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
     }
 }

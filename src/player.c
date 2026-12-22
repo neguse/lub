@@ -189,8 +189,7 @@ static bool start(Player *p) {
   }
   if (control_on())
     tcs_on_write(p->heap, write_line);
-  // Init may call App.Config
-  p->app->in_init = true;
+  game_host_begins(p->app);
   p->is_running = call(p, STATICS, 0);
   if (p->is_running)
     call(p, INIT, 0);
@@ -364,7 +363,9 @@ void player_observe(Player *p, Observer *observer) { p->observer = observer; }
 Observer *player_observer(const Player *p) { return p->observer; }
 
 ReloadEnd player_end(const Player *p, const char **errors) {
-  *errors = p->error_count ? text_of(&p->error_text) : NULL;
+  *errors = p->error_count            ? text_of(&p->error_text)
+            : p->end == RELOAD_FAILED ? p->app->error // it stopped as it began
+                                      : NULL;
   return p->end;
 }
 

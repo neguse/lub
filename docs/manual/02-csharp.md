@@ -1,81 +1,166 @@
 # TinyC# で書く
 
-lub のゲームコードは、C# のサブセットである TinyC# (`tcs`) で書く。
-`record`・パターンマッチング・ラムダ・LINQ メソッドチェーン・nullable 型チェックなどモダンな C# の書き味を保ちつつ、`tcs VM` / `tcs C` / `.NET` のすべての実行モードで同じ結果になる小さな仕様に絞っている。
+ゲームは TinyC# で書く。
+TinyC# は C# の一部で、書いたものは C# でも同じ意味になる。だから、わからないことは C# の本で調べられ、IDE の補完も効く。
+C# には同じことを書く方法がいくつもあるが、TinyC# には 1 つずつしかない。ほかの書き方をすると、代わりに何を書くかを error が教える。
 
-書ける形と標準ライブラリの全部は [docs/tcs/language.md](https://github.com/neguse/lub/blob/master/docs/tcs/language.md) にある (リリースアーカイブには、その版を `manual/tinycs.md` として同梱する)。
+## プログラムの形
 
-## 使える主な機能
-
-- `class` / `record class` / `struct` / `record struct` / `enum` / `interface`、メソッド・プロパティ・フィールド
-- `if` / `for` / `foreach` / `while` / `switch` 式 (パターンマッチング)
-- ラムダ、コレクション初期化子、文字列補間 (`$"..."`)
-- ジェネリクス (自作の class やメソッドを含む)
-- `List<T>` / `Dictionary<K, V>`
-- LINQ メソッドチェーン (`using TinySystem.Linq;`)
-- 演算子オーバーロード (`+ - * / %` と単項 `-`)、整数ビット演算子
-- `Math` / `Random` / `String` の実用サブセット
-
-`Random` は `TinySystem.Random` で、`TinySystem.Random` と書くか、`using Random = TinySystem.Random;` で別名を付けて使う。
-雛形のように `using System;` があるファイルで `Random` とだけ書くと、`System.Random` とみなされて `TCS1002` になる。
-`using TinySystem;` を足して `Random` とだけ書くと、`lub check` は通るが、`dotnet build` では `System.Random` と区別できず `CS0104` になる。
-
-## 使えない主な機能
-
-- `async` / `await` / `Task`、`try` / `throw`、リフレクション、`dynamic`
-- `double` / `long` (数値は `int` と `float` の 2 型。実数リテラルには `1.5f` のように `f` を付ける。`Math.Sin` 等を呼ぶときも `(float)` で受ける)
-- LINQ クエリ構文 (`from x in y select`)
-
-未対応の構文や API を使うとコンパイル時に診断が出る:
-- `TCS1001` (未対応構文) / `TCS1002` (未対応 API): エラーとなり、ホットリロード中は直前のコードが動き続ける。
-
-## 文字列と文字 (UTF-8)
-
-文字列はすべての実行モードで UTF-8 として扱う。
-`.NET` の `string` だけが UTF-16 で位置がずれるため、`s.Length`・`s[i]`・`Substring`・`IndexOf`・`foreach (char c in s)` は `TCS1002` で禁止している。
-文字数やバイト位置は `using TinySystem.Text;` を使う:
-
-- `s.RuneCount()` / `s.RuneSubstring(start, count)`: 文字 (codepoint) 単位の長さと切り出し。
-- `new Utf8Bytes(s)`: UTF-8 バイト列。`Length`・`[i]`・`Slice(start, count)`・`ToString()` が使える。
-- `char.ConvertFromUtf32(n)` / `s.EnumerateRunes()`: codepoint と 1 文字文字列の変換。
+2 つの石が落ちていくプログラムである。
 
 ```csharp
-string a = char.ConvertFromUtf32(0x3042); // "あ"
+using Lub;
+using Lubx;
 
-foreach (var r in "aあ".EnumerateRunes())
+class Stone
 {
-    int codepoint = r.Value;
-    string one = r.ToString();
+    public required Vec2 At;
+    public float Speed = 40;
 }
-```
 
-`char.ConvertFromUtf32` は範囲外 (負数・サロゲート・`0x10FFFF` 超) でエラーになる。`(char)x` は 0〜255 (1 バイト) のみ有効。
-
-## LINQ と `readonly record struct`
-
-LINQ は `using TinySystem.Linq;` を使う (`System.Linq` は `TCS1002` になる)。
-`List<T>` と Dictionary の `Keys` / `Values` に対して、`Where` / `Select` / `Any` / `All` / `Count(pred)` / `FirstOrDefault` / `Sum` / `Min` / `Max` / `MinBy` / `MaxBy` / `OrderBy` / `OrderByDescending` が使える。
-すべて即時評価で、列を返すメソッドは新しい `List<T>` を返す。`First` / `Last` / `Take` / `Skip` / `ToList` / `Count()` / `ToDictionary` は無いため、添字やループで書く。
-
-値を運ぶ struct には `readonly record struct` を使うと不要なコピーを避けられる:
-
-```csharp
-using System.Collections.Generic;
-using TinySystem.Linq;
-
-public readonly record struct Enemy(string Name, int Hp);
-
-public static class Enemies
+class Game : IGame
 {
-    public static List<string> AliveNames(List<Enemy> enemies)
+    SpriteBatch batch = new SpriteBatch { Key = "stones", LogicalW = 320, LogicalH = 180 };
+    List<Stone> stones = [new Stone { At = new Vec2(80, 0) }, new Stone { At = new Vec2(200, 0), Speed = 70 }];
+
+    public void Init() { }
+
+    public void Frame(float dt)
     {
-        return enemies.Where(e => e.Hp > 0).OrderByDescending(e => e.Hp).Select(e => e.Name);
+        foreach (var stone in stones) stone.At += new Vec2(0, stone.Speed * dt);
+
+        batch.Begin();
+        foreach (var stone in stones) batch.Disc(stone.At.X, stone.At.Y, 6);
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
+        batch.Flush();
+        Gfx.EndPass();
     }
 }
 ```
 
-## `.csproj` の扱い
+- ゲームは `: IGame` を付けたクラスである。lub はそのオブジェクトを 1 つ作り、始めに `Init` を 1 回、そのあと毎フレーム `Frame` を呼ぶ。`dt` は前のフレームからの秒である。
+- 次のフレームまで覚えておくものは、フィールドに置く。ゲームを動かしたままコードを直しても、フィールドの値は残る。
+- フィールドには初期値を書く。初期値の代わりに `required` を付けると、`new Stone { At = … }` で入れ忘れたときに error になる。
+- `public` は、ほかの型から使うものにだけ付ける。
 
-`lub` CLI は `.csproj` のファイル名をエントリクラス名とみなし、同じディレクトリ配下の `*.cs` (`bin/`・`obj/`・`.` 始まりを除く) を入力にする。
-また `Lub API` の宣言 (`cs-lib/Lub.ref.cs`) と `Lubx API` (`cs-lib/`) を自動で読み込む。lub は cs-lib を自分の中に埋め込んで持つので、置き場所を指定しなくてよい。
-一方で通常の C# エディタや `.NET` ツールでは実プロジェクトとしてそのまま開け、Roslyn アナライザが `TCS1001〜1003` の診断を出す。
+## 型を選ぶ
+
+| 型 | 何を表すか | 例 |
+| --- | --- | --- |
+| `class` | 動いている間に変わるもの。渡した先でフィールドを変えれば、元のものが変わる | 敵、プレイヤー、上の `Stone` |
+| `record struct` | 変わらない値。部品が全部同じなら等しい | `record struct Cell(int X, int Y);`、`Vec2`、`Color` |
+| `enum` | 決まった名前のどれか | `enum Weapon { Sword, Bow }` |
+| `union` | 決まった型のどれか。型ごとに違うデータを持てる | `union Scene(Title, Playing, Result);` |
+| `interface` | メソッドの名前だけを決め、中身は `class` に任せる。相手がどのクラスかを知らずに呼ぶときに使う | `interface IStage { void Step(float dt); }` |
+
+`record struct` の部品は変えられない。`with` で一部だけ違う値を作り、入れ直す。
+
+```csharp statements
+var stone = new Stone { At = new Vec2(80, 0) };
+stone.Speed += 10;
+stone.At = stone.At with { X = 100 };
+stone.At.X = 100; // error: a part of a record struct never changes; write v = v with { X = ... }
+```
+
+## `union` と `switch`
+
+ゲームの場面のように、どれか 1 つで、それぞれ違うデータを持つものは `union` にする。
+`switch` で分け、`case` の型の後ろに名前を書くと、中身を使える。
+
+```csharp
+union Scene(Title, Playing, Result);
+record struct Title();
+class Playing { public int Score = 0; public float Left = 30; }
+record struct Result(int Score);
+```
+
+```csharp members
+Scene scene = new Title();
+
+public void Frame(float dt)
+{
+    switch (scene)
+    {
+        case Title or Result:
+            if (Input.KeyPressed(Key.Space)) scene = new Playing { };
+            break;
+        case Playing playing:
+            playing.Left -= dt;
+            if (playing.Left < 0) scene = new Result(playing.Score);
+            break;
+    }
+}
+```
+
+`union` と `enum` の `switch` には、全部の場合を書く。後で場面を足せば、直していない `switch` が全部 error になる。
+値を選ぶときは、`var damage = weapon switch { Weapon.Sword => 3, Weapon.Bow => 2 };` と書く。
+
+## 無いかもしれない値
+
+`Stone` と書いた所には、必ず `Stone` が入っている。無いこともある所は `Stone?` と書き、無いときの値は `null` である。
+`Stone?` は、有るかを確かめて取り出してから使う。
+
+```csharp members
+List<Stone> stones = [];
+
+void Push(float power)
+{
+    var lowest = stones.MaxByOrNull(stone => stone.At.Y);
+    lowest.Speed += power; // error: this may be null; take the Stone out with `is { } x` or ??
+    if (lowest is not { } stone) return;
+    stone.Speed += power;
+}
+```
+
+`x is { } y` は、`x` が有るかを調べ、有れば中身を `y` に入れる。`is not` と書いて先に抜ければ、その後ろで `y` を使える。
+代わりの値があるなら `x ?? 0` と書く。
+
+## `List` と `Dictionary`
+
+```csharp statements
+List<int> scores = [30, 10, 20];
+scores.Add(50);
+var best = scores.OrderByDescending(score => score).Take(3);
+
+Dictionary<string, int> coins = [];
+coins["red"] = 3;
+var blue = coins.GetOrNull("blue") ?? 0;
+foreach (var (color, count) in coins.Pairs()) Console.WriteLine($"{color}: {count}");
+```
+
+- `Where`、`Select`、`OrderBy` などは、その場で新しい `List` を作って返す。
+- 見つからないかもしれないメソッドは、名前が `OrNull` で終わり、`?` の付いた型を返す。
+- `foreach` で回している `List` には、足すことも消すこともできない。消すときは `stones = stones.Where(stone => stone.At.Y < 180);` のように、残すものだけの `List` に替える。
+- 範囲の外の `scores[9]` や、無いキーの `coins["blue"]` を読むと、プログラムの間違いとして、そのフレームが途中で止まる。
+- 縦と横に並ぶものは `Grid<T>` に入れる。`Grid<int>.Make(8, 6, 0)` で作り、`grid[x, y]` で読み書きする。
+
+## 数と文字列
+
+個数は `int`、位置や時間は `float` で持つ。`float` の数には `1.5f` のように `f` を付ける。
+`int` は自動で `float` になる。`float` を `int` にするには `(int)x` と書き、小数点以下は捨てられる。`int` どうしの割り算も小数点以下を捨てるので、割合は `(float)hp / maxHp` と求める。
+
+文字列は、`$"SCORE {score:D5}"` のように `{ }` に値を入れて作る。`:D5` は 5 桁になるまで 0 で埋め、`:F1` は小数点以下を 1 桁にする。
+文字列の中身は UTF-8 である。`text.Chars()` で 1 文字ずつの `List` になり、文字の数は `text.Chars().Count` である。
+
+## C# にあって TinyC# に無いもの
+
+左の書き方をすると、`Game.cs(9,16): error: there are no properties; write a field or a method` のように、場所と、代わりに書くものが出る。
+
+| C# | TinyC# |
+| --- | --- |
+| 継承、`abstract`、`virtual` | 種類が決まっていれば `union` か `enum` と `switch`。決まっていなければ `interface` |
+| `struct`、`record class` | `record struct`、`class` |
+| コンストラクター | `new Stone { Speed = 70 }`。手順が要るなら、作って返す `static` のメソッド |
+| プロパティ `int Hp { get; set; }` | フィールドか、メソッド |
+| 配列 `int[]` | `List<int>`、`Grid<int>` |
+| `ref`、`out` | `T?`、タプル `(int Low, int High)`、`record struct` を返す |
+| `if (x != null) x.F();`、`x?.F()` | `if (x is { } y) y.F();` |
+| `try`、`catch` | 失敗することがあるメソッドは、`T?` か `union` を返す |
+| `event`、`Action` | 起きたことを `List` に入れておき、使う側が読む。ラムダ式は引数にだけ書ける |
+| メソッドの中のメソッド、`x => { … }` | 型の中のメソッド |
+| `yield`、`async`、`await` | どこまで進んだかをフィールドに持ち、毎フレーム少しずつ進める |
+| `"hp " + hp`、`hp.ToString()` | `$"hp {hp}"` |
+| `xs.Length`、`xs[^1]`、`xs.First()` | `xs.Count`、`xs[xs.Count - 1]`、`xs[0]` |
+| `private`、型の前の `public` | 書かない |
+
+書けるものと標準ライブラリの全部は、[TinyC# の言語仕様](https://github.com/neguse/lub/blob/master/docs/tcs/language.md) にある。リリースには、その版の仕様が `manual/tinycs.md` として入っている。

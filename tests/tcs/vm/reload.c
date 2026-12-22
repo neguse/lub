@@ -285,6 +285,8 @@ static int by_static_name(const void *a, const void *b) {
 static void dump_thing(Dump *dump, int32_t number) {
   const char *at = dump->things[number];
   const TcsType *type = tcs_type_of(at);
+  // One way to go on can keep what was taken out of a container.
+  tcs_tidy(TCS_BLOCK(at) + 1);
   put(&dump->text, "#%d %s", (int)number + 1, type->name);
   if (type->kind == TCS_LIST) {
     const TcsList *list = (const TcsList *)(const void *)at;
@@ -471,8 +473,15 @@ static void begin_again(Run *run, const TcsProgram *program) {
   play(run);
 }
 
+// The state as the writer of the game sees it.
+static void write_all(TcsHeap *heap, TcsBytes *into) {
+  if (!tcs_write_json(heap, "", 5, 1000, into))
+    FAIL("the state can not be shown: %s", tcs_why(heap));
+}
+
 static void go_on(Run *run, const Two *was, const Two *now, bool says) {
-  TcsBytes before = {0}, between = {0}, after = {0};
+  TcsBytes seen = {0}, before = {0}, between = {0}, after = {0};
+  write_all(run->heap, &seen);
   tcs_save(run->heap, &before);
   Run through, loaded, named;
   open_run(&through, was->fresh);
@@ -533,9 +542,9 @@ static void go_on(Run *run, const Two *was, const Two *now, bool says) {
   } else if (!is_good) {
     if (says)
       printf("again: %s\n", tcs_why(run->heap));
-    tcs_save(run->heap, &after);
-    if (after.size != before.size ||
-        memcmp(after.bytes, before.bytes, after.size) != 0)
+    write_all(run->heap, &after);
+    if (after.size != seen.size ||
+        memcmp(after.bytes, seen.bytes, after.size) != 0)
       FAIL("the state has changed, though it did not go on");
     play(run);
     if (says)
@@ -545,6 +554,7 @@ static void go_on(Run *run, const Two *was, const Two *now, bool says) {
   close_run(&through);
   close_run(&loaded);
   close_run(&named);
+  free(seen.bytes);
   free(before.bytes);
   free(between.bytes);
   free(after.bytes);

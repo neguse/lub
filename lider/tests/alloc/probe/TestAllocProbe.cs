@@ -10,39 +10,34 @@ class TestAllocProbe : IGame
 {
     Workspace? work = null;
     Search search = new Search { };
-    SpriteBatch? sb = null;
+    SpriteBatch batch = new SpriteBatch { Key = "test_alloc_sb", LogicalW = 320, LogicalH = 180 };
     MonoText? mono = null;
-    List<int>? keep = null;
+    List<int> kept = [];
     // Whether search has finished reading declarations (read by TestAlloc.cs)
     bool Scanned = false;
 
     public void Init()
     {
+        work = Workspace.Make(".");
+        mono = MonoText.Make("test_alloc_mono", "data/UDEVGothic-Regular.ttf", 15, 2);
     }
 
     public void Frame(float dt)
     {
-        if (work == null)
-        {
-            var workNow = Workspace.Make(".");
-            work = workNow;
-            search.Open(workNow);
-        }
-        var w = work ?? throw new Exception("no work");
+        if (work is not { } w || mono is not { } text)
+            return;
+        if (!search.Shown)
+            search.Open(w);
         if (!Scanned)
             search.Refresh(w);
-        var s = sb ?? new SpriteBatch { Key = "test_alloc_sb", LogicalW = 320, LogicalH = 180 };
-        sb = s;
-        var m = mono ?? MonoText.Make("test_alloc_mono", "data/UDEVGothic-Regular.ttf", 15, 2);
-        mono = m;
-        keep = Lists.Repeat(0, 8);
+        kept = Lists.Repeat(0, 8);
         _ = search.Find("NoSuchDeclaration");
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
-        s.Begin();
-        _ = m.Glyphs.DrawGlyph(s, 'x', 0, 0);
-        m.Draw(s, "abcdef", 0, 20, new Color(1, 1, 1));
-        m.Draw(s, "fedcba", 0, 40, new Color(1, 1, 1));
-        s.Flush();
+        batch.Begin();
+        _ = text.Glyphs.DrawGlyph(batch, 'x', 0, 0);
+        text.Draw(batch, "abcdef", 0, 20, new Color(1, 1, 1));
+        text.Draw(batch, "fedcba", 0, 40, new Color(1, 1, 1));
+        batch.Flush();
         Gfx.EndPass();
         Scanned = search.Find("TestAllocProbe") != null;
     }

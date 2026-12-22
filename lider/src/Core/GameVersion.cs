@@ -87,15 +87,13 @@ class GameVersion
         input.Eyes = [new StepEye(picture, view), new StepEye(spare, view)];
     }
 
+    public AppStatus Status() => Ref is { } app ? App.Status(app) : new AppStatus(false, 0, 0, [], []);
+
     // What happened to it since the last call (after a Step)
     public Change Changed()
     {
-        var change = new Change { };
-        if (Ref is not { } app)
-            return change;
-        var status = App.Status(app);
-        change.Started = status.Running && !Running;
-        change.Restarted = status.Restarts != restarts;
+        var status = Status();
+        var change = new Change { Started = status.Running && !Running, Restarted = status.Restarts != restarts };
         change.Reloaded = change.Restarted || status.Reloads != reloads;
         if (!Same(status.BuildErrors, errors))
             change.Errors = status.BuildErrors;
@@ -173,6 +171,7 @@ class GameVersion
 
     public bool InspectPinned(string key, string id) => Ref is { } app && Sys.InspectPinned(app, key, id);
 
+    // The lines passed in the last frame, and only by the instance that is pinned under key unless it is empty
     public List<string> TakeTraceFor(string key) => Ref is { } app ? Sys.TakeTraceFor(app, key) : [];
 
     public List<TraceValue> TakeValues() => Ref is { } app ? Sys.TakeValues(app) : [];

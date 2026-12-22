@@ -8,98 +8,72 @@ using LiderEditor;
 
 class TestDiffInline : IGame
 {
-    Lider lider = new Lider { };
+    LiderTest lider = new LiderTest { };
     int frames = 0;
-    bool failed = false;
 
     public void Init()
     {
-        TestInit();
-        lider.Init();
+        lider.Init(1280, 720);
     }
 
     public void Frame(float dt)
     {
+        Test.CheckError();
         TestFrame(dt);
         lider.Frame(dt);
     }
 
-    static void TestInit()
-    {
-        App.Config(new ConfigOptions { Width = 1280, Height = 720 });
-    }
-
     void TestFrame(float dt)
     {
-        if (failed)
+        if (Test.Failed)
             return;
         frames++;
-        var w = Lider.Work ?? throw new Exception("no work");
+        var w = lider.Work();
         if (frames == 2)
             w.FocusOn(Options.TestFile);
         if (frames < 6)
             return;
-        var window = w.FocusWindow ?? throw new Exception("no focus window");
+        var window = lider.FocusWindow();
         var doc = window.Code().Doc();
-        var panel = Lider.Panel(window);
+        var panel = lider.Panel(window);
         var id = window.Code().ViewId();
-        var lh = EditorHost.LineHeight(id);
+        var lh = Ed.LineHeight(id);
         if (frames == 6)
         {
-            _ = Lider.Run("code:diff-side");
+            lider.Run("code:diff-side");
             // Delete Hp = 1 (line 8) and change Hp = 2 to Hp = 20
             doc.MoveTo(6, doc.Text(6).ByteCount());
             for (var i = 0; i < doc.Text(7).ByteCount() + 1; i++)
             {
-                EditorHost.Key(Keys.Delete, true);
-                EditorHost.Key(Keys.Delete, false);
+                Ed.Press(Key.Delete);
             }
             doc.MoveTo(7, doc.Text(7).ByteCount() - 1);
             doc.Type("0");
-            EditorHost.Step();
+            Ed.Step();
         }
         if (frames == 8)
         {
-            Check(doc.Text(7) == "        Hp = 20;" && doc.Text(8) == "    }", $"the edit went wrong: {doc.Text(7)} / {doc.Text(8)}");
-            Check(!PanelView.SideBySide && panel.Inline && !panel.OldShown, "code:diff-side did not switch to inline");
+            Test.Check(doc.Text(7) == "        Hp = 20;" && doc.Text(8) == "    }", $"the edit went wrong: {doc.Text(7)} / {doc.Text(8)}");
+            Test.Check(!PanelView.SideBySide && panel.Inline && !panel.OldShown, "code:diff-side did not switch to inline");
             var olds = doc.InlineOld();
-            Check(olds.Count == 2 && olds[0] == 7 && olds[1] == 8 && doc.InlineAt()[0] == 8 && doc.InlineAt()[1] == 8,
+            Test.Check(olds.Count == 2 && olds[0] == 7 && olds[1] == 8 && doc.InlineAt()[0] == 8 && doc.InlineAt()[1] == 8,
                 "the live lines Hp = 1 and Hp = 2 are not above line 8");
-            Check(Math.Abs(EditorHost.LineY(id, 8) - EditorHost.LineY(id, 7) - 3 * lh) < 0.01f, "line 8 is not 2 rows lower");
-            Check(Math.Abs(EditorHost.LineY(id, 9) - EditorHost.LineY(id, 8) - lh) < 0.01f, "line 9 does not follow line 8");
-            Check(Math.Abs(panel.InlineY(doc, 0) - (EditorHost.LineY(id, 8) - 2 * lh)) < 0.01f
-                && Math.Abs(panel.InlineY(doc, 1) - (EditorHost.LineY(id, 8) - lh)) < 0.01f, "the live lines are not in the gap");
-            EditorHost.Click(id, EditorHost.TextX(id) + 4, EditorHost.LineY(id, 8) + lh * 0.5f);
-            Check(EditorHost.CursorLine(id) == 8, $"clicking line 8 went to line {EditorHost.CursorLine(id)}");
-            EditorHost.Click(id, EditorHost.TextX(id) + 4, EditorHost.LineY(id, 9) + lh * 0.5f);
-            Check(EditorHost.CursorLine(id) == 9, $"clicking line 9 went to line {EditorHost.CursorLine(id)}");
+            Test.Check(Math.Abs(Ed.LineY(id, 8) - Ed.LineY(id, 7) - 3 * lh) < 0.01f, "line 8 is not 2 rows lower");
+            Test.Check(Math.Abs(Ed.LineY(id, 9) - Ed.LineY(id, 8) - lh) < 0.01f, "line 9 does not follow line 8");
+            Test.Check(Math.Abs(panel.InlineY(doc, 0) - (Ed.LineY(id, 8) - 2 * lh)) < 0.01f
+                && Math.Abs(panel.InlineY(doc, 1) - (Ed.LineY(id, 8) - lh)) < 0.01f, "the live lines are not in the gap");
+            Ed.Click(id, Ed.TextX(id) + 4, Ed.LineY(id, 8) + lh * 0.5f);
+            Test.Check(Ed.CursorLine(id) == 8, $"clicking line 8 went to line {Ed.CursorLine(id)}");
+            Ed.Click(id, Ed.TextX(id) + 4, Ed.LineY(id, 9) + lh * 0.5f);
+            Test.Check(Ed.CursorLine(id) == 9, $"clicking line 9 went to line {Ed.CursorLine(id)}");
             doc.Save();
-            doc.Reloaded();
+            _ = doc.Reloaded();
         }
         if (frames == 10)
         {
-            Check(!panel.Inline && Math.Abs(EditorHost.LineY(id, 8) - EditorHost.LineY(id, 7) - lh) < 0.01f, "the gap is left after the reload");
-            _ = Lider.Run("code:diff-side");
-            if (!failed)
-            {
-                Console.WriteLine("PASS");
-                App.Quit(0);
-            }
+            Test.Check(!panel.Inline && Math.Abs(Ed.LineY(id, 8) - Ed.LineY(id, 7) - lh) < 0.01f, "the gap is left after the reload");
+            lider.Run("code:diff-side");
+            Test.Pass();
         }
-    }
-
-    void Press(int key)
-    {
-        lider.OnEvent(new KeyDownEvent(key, 0, 0, 0));
-        lider.OnEvent(new KeyUpEvent(key, 0, 0, 0));
-    }
-
-    void Check(bool ok, string message)
-    {
-        if (ok || failed)
-            return;
-        failed = true;
-        Console.WriteLine($"FAIL {message}");
-        App.Quit(1);
     }
 }

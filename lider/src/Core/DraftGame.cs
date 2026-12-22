@@ -26,7 +26,7 @@ class DraftGame
     // Label of its window (also says so if the build failed)
     public string Label()
     {
-        var status = Version.Ref is { } app ? App.Status(app) : new AppStatus(false, 0, 0, [], []);
+        var status = Version.Status();
         if (status.BuildErrors.Count == 0)
             return "編集中";
         return status.Running ? "編集中 (変換エラー: 最後に通った版)" : "編集中 (変換エラー)";
