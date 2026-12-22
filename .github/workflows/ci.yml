@@ -370,7 +370,7 @@ jobs:
         run: cmake -S . -B build-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Build
-        run: cmake --build build-release
+        run: cmake --build build-release -- -k 0
 
       - name: ccache stats
         run: ccache -s
