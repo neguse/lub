@@ -1,6 +1,7 @@
 // Drafts of unsaved text.
 //   - A draft comes back to the window still unsaved, and does not change the file or the game's version. A draft whose original file is missing is discarded
 //   - Written on typing and deleted on saving. Kept while unsaved even if the window is closed, and deleted when the file is deleted
+//   - A draft that cannot be written is told, and tried again until it can. One that cannot be read is left alone
 //   - Ctrl+P candidates get an unsaved mark
 using Lub;
 using LiderCore;
@@ -85,6 +86,21 @@ class TestDrafts : IGame
         Test.Check(Test.Exists($"{dir}/Other.cs"), "no draft of the other file");
         drafts.Forget(w, other);
         Test.Check(!Test.Exists($"{dir}/Other.cs"), "forgetting kept the draft");
+
+        // Nothing can be written below a file
+        drafts.Dir = path;
+        Ed.Put(lider.FocusFile(), "// more\n");
+        w.Tick(Drafts.WriteSeconds);
+        Test.Check(lider.NoticesOf(lider.FocusWindow()).Any(line => line.Contains("Other.cs に書けません: ")), "did not tell that the draft could not be written");
+        drafts.Dir = dir;
+        w.Tick(Drafts.WriteSeconds);
+        Test.Check(Test.Exists($"{dir}/Other.cs") && lider.NoticesOf(lider.FocusWindow()).Count == 0, "did not write the draft when it could");
+
+        // A picture is no text
+        List<byte> pixel = [255, 0, 0, 255];
+        Test.Check(Png.Save(draft, pixel, 1, 1, 4) == null, "cannot write a picture as a draft");
+        drafts.Restore(w);
+        Test.Check(Test.Exists(draft), "removed a draft that it could not read");
         Test.Pass();
     }
 

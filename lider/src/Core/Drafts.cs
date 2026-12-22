@@ -10,6 +10,8 @@ class Drafts
     public const float WriteSeconds = 1;
 
     public required string Dir;
+    // Why a draft could not be written ("" if all could). It is tried again every WriteSeconds
+    public string Notice = "";
     // Path of the written draft file and the Document.Revision at the time of writing
     Dictionary<string, int> written = [];
     float since = 0;
@@ -36,9 +38,11 @@ class Drafts
                 _ = Io.Remove(draft);
                 continue;
             }
+            if (Io.LoadText(draft).Text is not { } text)
+                continue;
             w.FocusOn(path);
             var doc = w.Open(path);
-            if (doc.View.Doc.Restore(Io.LoadText(draft).Text ?? ""))
+            if (doc.View.Doc.Restore(text))
             {
                 _ = doc.Sync();
                 written[path] = doc.Revision;
@@ -54,6 +58,7 @@ class Drafts
         if (since < WriteSeconds)
             return;
         since = 0;
+        Notice = "";
         foreach (var doc in w.Docs)
         {
             var path = doc.Path();
@@ -61,8 +66,11 @@ class Drafts
             {
                 if (w.Files.Contains(path) && (written.GetOrNull(path) is not { } revision || revision != doc.Revision))
                 {
-                    _ = Io.SaveText(DraftOf(w, path), doc.Lines().Join("\n"));
-                    written[path] = doc.Revision;
+                    var draft = DraftOf(w, path);
+                    if (Io.SaveText(draft, doc.Lines().Join("\n")) is { } error)
+                        Notice = $"{draft} に書けません: {error}";
+                    else
+                        written[path] = doc.Revision;
                 }
             }
             else if (written.ContainsKey(path))

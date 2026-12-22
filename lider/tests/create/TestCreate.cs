@@ -1,6 +1,7 @@
 // Creates a file with Ctrl+P and deletes it with Alt+Delete.
 //   - Typing a new type name shows a "create" entry at the end of the candidates, and confirming creates and opens a file containing only the type declaration
 //   - No "create" entry for a name whose file already exists, or for characters that cannot form a type name
+//   - A file that cannot be created opens no window, and the focused one says why
 //   - Even while asking, the band background does not cover the whole panel (the text stays visible)
 //   - Alt+Delete asks before deleting, and nothing happens if the answer is not to delete. Deleting closes the panel and removes the file from the list
 using Lub;
@@ -49,11 +50,16 @@ class TestCreate : IGame
         Test.Check(Offers(w, "Fresh.cs"), "did not offer Fresh.cs");
         search.Cancel(w);
 
-        search.Open(w);
-        search.Type(w, "Fresh");
-        search.Selected = search.Results.Count - 1;
-        search.Commit(w);
+        // A directory has the name of the file
         var fresh = w.PathOf("Fresh.cs");
+        _ = Ed.Write($"{fresh}/inside", "");
+        Create(w);
+        Test.Check(w.Focus() is { } still && still.Path() == Options.TestFile, "focused a file that could not be created");
+        Test.Check(lider.NoticesOf(lider.FocusWindow()).Any(line => line.StartsWith($"{fresh} に書けません: ")), "did not tell why the file could not be created");
+        Test.Check(Io.Remove($"{fresh}/inside") == null && Io.Remove(fresh) == null, $"cannot remove {fresh}");
+
+        Create(w);
+        Test.Check(lider.NoticesOf(lider.FocusWindow()).Count == 0, "still tells why the file could not be created");
         Test.Check(!search.Shown, "the search stayed open");
         Test.Check(w.Files.Contains(fresh), "the file is not listed");
         Test.Check(w.Focus() is { } focus && focus.Path() == fresh, "the new file is not focused");
@@ -92,6 +98,16 @@ class TestCreate : IGame
         Test.Check(Offers(w, "Fresh"), "the deleted file is not offered again");
         search.Cancel(w);
         Test.Pass();
+    }
+
+    // Creates Fresh.cs by the last of the candidates
+    void Create(Workspace w)
+    {
+        var search = lider.Search();
+        search.Open(w);
+        search.Type(w, "Fresh");
+        search.Selected = search.Results.Count - 1;
+        search.Commit(w);
     }
 
     bool Offers(Workspace w, string query)

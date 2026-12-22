@@ -891,6 +891,10 @@ class Lider : IGame
             notices.Add(draft.Notice);
         if (StateNotice != "")
             notices.Add(StateNotice);
+        if (Stage.Work.Editor.Notice != "")
+            notices.Add(Stage.Work.Editor.Notice);
+        if (Stage.Work.Drafts is { } drafts && drafts.Notice != "")
+            notices.Add(drafts.Notice);
         return notices;
     }
 
@@ -1003,7 +1007,7 @@ class Lider : IGame
                 screen.Anchor = screen.Anchor == ScreenAnchor.View ? ScreenAnchor.World : ScreenAnchor.View;
                 return true;
             case LiderCommand.SetKey: Search.Ask(w, "key を変える命令", AskedName.Command); return true;
-            case LiderCommand.ResetKeys: KeyFile.Reset(w.Editor.Keymap); return true;
+            case LiderCommand.ResetKeys: KeyFile.Reset(w.Editor); return true;
             case LiderCommand.ToggleKeyboard: Keyboard.Keys.Shown = !Keyboard.Keys.Shown; return true;
             case LiderCommand.Pause: Game.TogglePause(); return true;
             case LiderCommand.Restart: Game.Saved.Restart(); return true;

@@ -32,7 +32,7 @@ class Confirmation
     public void Answer(bool yes)
     {
         Editor.Confirmation = null;
-        if (yes && Io.Remove(Path) == null)
+        if (yes && Editor.Delete(Path))
             Editor.Deleted.Add(Path);
     }
 

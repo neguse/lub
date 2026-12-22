@@ -75,7 +75,7 @@ class Arrangements
         foreach (var arrangement in recorded)
             foreach (var line in arrangement.Lines())
                 lines.Add(line);
-        _ = Io.SaveText(PathIn(w), $"{lines.Join("\n")}\n");
+        _ = w.Editor.Write(PathIn(w), $"{lines.Join("\n")}\n");
     }
 
     void Keep(Arrangement arrangement)

@@ -4,6 +4,7 @@
 //   - Restore puts a draft in as unsaved edits, and undo goes back to the original. A draft with the same text, or an empty draft, is not put in
 //   - The removal count and position (Doc.Removed, DocView.RemovedAt) increase on each removal and on each insertion reverted by undo
 //   - ChangeId changes on edits and goes back to the previous number on undo. Saving makes the doc no longer Dirty, and undo makes it Dirty
+//   - A file that cannot be written or deleted is told until the next one that can. A text that was not saved stays Dirty, and keeps its file when it was to get another one
 using Lub;
 using LiderEditor;
 
@@ -91,6 +92,30 @@ class TestFiles : IGame
             var removed = Ed.RemovedCount(view);
             Ed.Ctrl(Key.Z);
             Test.Check(Ed.RemovedCount(view) == removed + 1, "undoing the insert was not counted");
+        }
+        else if (stage == 5)
+        {
+            // No file can be written below shut, which is a file itself now
+            var kept = Ed.Open(Ed.Write("shut/Kept.cs", "class K\n{\n}\n"));
+            Ed.Insert(kept, "// typed\n");
+            Test.Check(Io.Remove("shut/Kept.cs") == null && Io.Remove("shut") == null, "cannot remove shut/Kept.cs");
+            _ = Ed.Write("shut", "");
+            Ed.Ctrl(Key.S);
+            Test.Check(Ed.Dirty(kept) && Ed.SaveCount(kept) == 0, "a text that could not be saved counts as saved");
+            Test.Check(Ed.Notice().StartsWith("shut/Kept.cs に書けません: "), $"told of the save: '{Ed.Notice()}'");
+            Ed.AskDelete(kept);
+            Ed.Type("y");
+            Test.Check(Ed.Notice().StartsWith("shut/Kept.cs を消せません: ") && Ed.DeletedCount() == 0, $"told of the deletion: '{Ed.Notice()}', deleted {Ed.DeletedCount()}");
+            Test.Check(Io.Remove("shut") == null, "cannot remove shut");
+            Ed.Ctrl(Key.S);
+            Test.Check(!Ed.Dirty(kept) && Ed.Notice() == "" && Ed.Read("shut/Kept.cs") == "// typed\nclass K\n{\n}\n", $"saved at last: '{Ed.Notice()}', '{Ed.Read("shut/Kept.cs")}'");
+
+            Ed.Focus(view);
+            Ed.Insert(view, "// more\n");
+            Ed.SaveAs(view, "shut/Kept.cs/Other.cs");
+            Test.Check(Ed.Path(view) == path && Ed.Dirty(view) && Ed.Notice() != "", $"saved below a file, as '{Ed.Path(view)}': '{Ed.Notice()}'");
+            Ed.SaveAs(view, "Other.cs");
+            Test.Check(Ed.Path(view) == "Other.cs" && !Ed.Dirty(view) && Ed.Notice() == "", $"saved as '{Ed.Path(view)}': '{Ed.Notice()}'");
             Test.Pass();
             return;
         }

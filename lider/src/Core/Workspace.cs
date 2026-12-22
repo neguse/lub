@@ -241,7 +241,8 @@ class Workspace
     // Creates a file with only a type declaration and opens it in a window
     public void Create(string path, string typeName)
     {
-        _ = Io.SaveText(path, $"class {typeName}\n{{\n}}\n");
+        if (!Editor.Write(path, $"class {typeName}\n{{\n}}\n"))
+            return;
         Rescan();
         FocusOn(path);
     }

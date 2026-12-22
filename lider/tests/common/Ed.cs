@@ -73,7 +73,11 @@ static class Ed
     }
 
     public static string Read(string path) => Io.LoadText(path).Text ?? "";
-    public static void Save(DocView view) => view.Doc.Save();
+    public static void Save(DocView view) => editor.Save(view.Doc);
+    public static void SaveAs(DocView view, string path) => editor.SaveAs(view.Doc, path);
+    // Why the last file could not be written or deleted ("" if it could)
+    public static string Notice() => editor.Notice;
+    public static int DeletedCount() => editor.Deleted.Count;
     public static void FollowDisk(DocView view) => view.Doc.FollowDisk();
     // Takes the text of the file draft as unsaved edits
     public static bool Restore(DocView view, string draft) => view.Doc.Restore(Read(draft));
@@ -154,7 +158,7 @@ static class Ed
 
     public static void SaveFile(Document doc)
     {
-        doc.View.Doc.Save();
+        editor.Save(doc.View.Doc);
         _ = doc.Sync();
     }
 

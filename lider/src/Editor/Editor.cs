@@ -32,6 +32,8 @@ class Editor
     // Files that the user asked to open, by their full paths ("" for a new one), and files that the user deleted. The workspace takes them
     public List<string> Opened = [];
     public List<string> Deleted = [];
+    // Why the last file could not be written or deleted ("" if it could)
+    public string Notice = "";
 
     // A view of the file at path, a full path ("" for a new file without a name)
     public DocView Open(string path)
@@ -80,6 +82,36 @@ class Editor
 
     // Whether the next key is for the editor and not for the window around it
     public bool Modal() => Ime.Composing() || Asks();
+
+    // Files --------------------------------------------------------------------
+
+    // Saves doc to its file. A doc without a name has nowhere to go
+    public void Save(Doc doc)
+    {
+        if (doc.Path != "")
+            SaveAs(doc, doc.Path);
+    }
+
+    // Saves doc to the file at path, a full path, which is its file from now on. If that fails, doc stays as it is
+    public void SaveAs(Doc doc, string path)
+    {
+        if (Write(path, doc.Content()))
+            doc.SavedAs(path);
+    }
+
+    // Writes text to the file at path. false if that failed
+    public bool Write(string path, string text)
+    {
+        Notice = Io.SaveText(path, text) is { } error ? $"{path} に書けません: {error}" : "";
+        return Notice == "";
+    }
+
+    // Deletes the file at path. false if that failed
+    public bool Delete(string path)
+    {
+        Notice = Io.Remove(path) is { } error ? $"{path} を消せません: {error}" : "";
+        return Notice == "";
+    }
 
     // Keys ---------------------------------------------------------------------
 

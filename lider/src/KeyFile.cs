@@ -26,15 +26,15 @@ class KeyFile
             keys.Bind("f1", FocusGame);
     }
 
-    static void Save(Keymap keys)
+    static void Save(Editor editor)
     {
-        _ = Io.SaveText(Path, $"{keys.Lines().Join("\n")}\n");
+        _ = editor.Write(Path, $"{editor.Keymap.Lines().Join("\n")}\n");
     }
 
-    public static void Reset(Keymap keys)
+    public static void Reset(Editor editor)
     {
-        keys.Reset();
-        Save(keys);
+        editor.Keymap.Reset();
+        Save(editor);
     }
 
     // Asks for the key of a command
@@ -55,7 +55,7 @@ class KeyFile
         if (command != FocusGame && editor.Keymap.Binds(stroke, FocusGame))
             return $"{Keymap.Shown(stroke)} は {FocusGame} の key なので割り当てられない";
         editor.Keymap.Bind(stroke, command);
-        Save(editor.Keymap);
+        Save(editor);
         return "";
     }
 }

@@ -28,7 +28,8 @@ static class Session
             foreach (var doc in window.Code().Tabs)
                 lines.Add($"tab {doc.Line()} {doc.Col()} {doc.View.FirstVisibleLine()} {doc.Path()}");
         }
-        _ = Io.SaveText(PathIn(w), lines.Join("\n"));
+        if (Io.SaveText(PathIn(w), lines.Join("\n")) is { } error)
+            Console.WriteLine($"lider: {PathIn(w)} に書けません: {error}");
     }
 
     // If a layout was written before recreation, arranges the windows that way (the file is deleted after reading). true if restored.

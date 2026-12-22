@@ -101,22 +101,13 @@ class Doc
         return $"{Lines.Join(nl)}{nl}";
     }
 
-    // Saves to the file. A doc without a name has nowhere to go
-    public void Save()
+    // The content is in the file at path now, a full path, which is the file of the doc from now on
+    public void SavedAs(string path)
     {
-        if (Path == "")
-            return;
-        _ = Io.SaveText(Path, Content());
+        SetPath(path);
         NewFile = false;
         Clean();
         Saves++;
-    }
-
-    // Saves to the file at path, a full path, which is the file of the doc from now on
-    public void SaveAs(string path)
-    {
-        SetPath(path);
-        Save();
     }
 
     // If the file of an unedited doc changed on disk, copies in only the changed lines.
