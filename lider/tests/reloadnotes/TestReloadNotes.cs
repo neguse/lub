@@ -87,6 +87,14 @@ class TestReloadNotes : IGame
             w.FocusOn(Options.TestFile.Replace("Target.cs", "Game.cs"));
             var elsewhere = lider.NoticesOf(lider.FocusWindow());
             Test.Check(elsewhere.Count == 1 && elsewhere[0].Contains("Target.cs:6: "), $"a field of a file that no window shows: the window shows {elsewhere.Join(", ")}");
+            w.FocusOn(Options.TestFile);
+            Ed.Retype(doc ?? throw new Exception("no doc"), "Mood Mood", "Angry", "Calm");
+            Save("enum Mood", "Angry", "Cross");
+        }
+        else if (stage == 5)
+        {
+            // The type is what has lost it, not the field of the same name
+            Test.Check(shown.Any(line => line.StartsWith("15: ") && line.Contains("Mood.Angry is gone")), $"an enum without the value: the window shows {shown.Join(", ")}");
             stage++;
             Test.Pass();
         }

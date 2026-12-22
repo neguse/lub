@@ -5,4 +5,6 @@ static class Beacon
     {
         return 1;
     }
+
+    public static int Siren = 2;
 }

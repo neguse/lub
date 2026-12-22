@@ -182,38 +182,13 @@ class Search
         return name;
     }
 
-    // Declarations of a name (Member of Type.Member also matches). Called every frame, so it allocates nothing
+    // The declaration of a type or of a Type.Member. Called every frame, so it allocates nothing
     public SearchItem? Find(string name)
     {
-        var n = name.ByteCount();
         foreach (var file in files)
             foreach (var item in file.Items)
-            {
                 if (item.Text == name)
                     return item;
-                var t = item.Text.ByteCount();
-                if (t > n && item.Text.ByteAt(t - n - 1) == '.' && item.Text.EndsWith(name))
-                    return item;
-            }
-        return null;
-    }
-
-    // The declaration of the field that a line of Workspace.ReloadNotes is about (null if the files read so far do not have it).
-    // The reason names it when it is a field of an object: "Game.all[0]: Actor.Hp has another type, ...". Otherwise the value itself is named: "Game.score: it has another type, ..."
-    public SearchItem? FindNoted(string note)
-    {
-        var words = note.SplitBy(": ");
-        var reason = words.Count > 1 ? words[1].SplitBy(" ")[0] : "";
-        return FindMember(reason) ?? FindMember(words[0].SplitBy(" ")[0].SplitBy("[")[0]);
-    }
-
-    // The member in a name as the program has it, with its namespace before it or members of members after it: the first "Type.Member" in it that is declared
-    SearchItem? FindMember(string name)
-    {
-        var parts = name.SplitBy(".");
-        for (var i = 0; i + 1 < parts.Count; i++)
-            if (Find($"{parts[i]}.{parts[i + 1]}") is { } item)
-                return item;
         return null;
     }
 
