@@ -213,7 +213,11 @@ static class ExpressionParser
         var start = tokens.Position();
         var value = ReadAtom(tokens);
         var isParenthesized = tokens.IsParenthesized(start, value.At);
-        if (isParenthesized && value.Form is NameSyntax or MemberSyntax && BeginsValue(tokens.Kind()) && !IsInfixToo(tokens.Kind())) tokens.Fail(NoCast);
+        if (isParenthesized && value.Form is NameSyntax or MemberSyntax)
+        {
+            if (tokens.Is(TokenKind.With)) tokens.Refuse(tokens.Of(tokens.Now()), "C# reads a name in ( ) in front of with as a cast; take the ( ) away");
+            else if (BeginsValue(tokens.Kind()) && !IsInfixToo(tokens.Kind())) tokens.Fail(NoCast);
+        }
         if (tokens.Is(TokenKind.OpenParen) && (isParenthesized || !(value.Form is NameSyntax or MemberSyntax))) tokens.Fail(NoCall);
         var steps = 0;
         while (CanBeSuffix(tokens.Kind()) && ReadSuffix(tokens, value) is { } form)
@@ -293,7 +297,7 @@ static class ExpressionParser
             case TokenKind.Name:
                 if (token.Text == "from" && tokens.Ahead(1) == TokenKind.Name && tokens.Ahead(2) == TokenKind.In)
                     tokens.Fail("there are no queries; write xs.Where(x => ...).Select(x => ...)");
-                if (token.Text == "from" && tokens.Ahead(1) == TokenKind.With) tokens.Refuse(tokens.Of(token), "C# reads from as the beginning of a query here; write (from) with { ... }");
+                if (token.Text == "from" && tokens.Ahead(1) == TokenKind.With) tokens.Refuse(tokens.Of(token), "C# reads from as the beginning of a query here; give it another name");
                 _ = tokens.Next();
                 var types = ReadCallTypes(tokens);
                 return new ExpressionSyntax(tokens.Since(start), new NameSyntax(token.Text, types));
