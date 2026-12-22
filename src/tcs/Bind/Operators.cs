@@ -129,7 +129,7 @@ static class Operators
     {
         if (Conversions.Settle(body, NumberOf(left)) is not { } a || Conversions.Settle(body, NumberOf(right)) is not { } b) return Operands.Fail(at);
         if (Numbers.KindOf(a.Type) is { } x && Numbers.KindOf(b.Type) is { } y) return Compared(at, by, Numbers.Common(x, y), a, x, b, y);
-        if (a.Type != b.Type || body.Contents.EnumOf(a.Type) == null) return Wrong(body, at, Sign(by), a, b);
+        if (a.Type != b.Type || !body.Contents.IsEnum(a.Type)) return Wrong(body, at, Sign(by), a, b);
         if (a.Constant is EnumConstant one && b.Constant is EnumConstant other) return Operands.Known(at, Types.Bool, Folding.Compare(by, one.Number, other.Number));
         return Operands.Of(at, Types.Bool, new Compare(by, NumberKind.Int, new EnumNumber(a.Code), new EnumNumber(b.Code)));
     }
@@ -224,7 +224,7 @@ static class Operators
     static Expression AreEqual(BodyReader body, Place at, Expression a, Expression b, TypeId type)
     {
         if (Numbers.KindOf(type) is { } kind) return new Compare(Relation.Equal, kind, a, b);
-        return body.Contents.ValueOf(type) == null ? new Equal(a, b) : new Call(body.Use(Ability.Same, [type], at), [a, b], Types.Bool);
+        return body.Contents.KindOf(type) != TypeKind.Value ? new Equal(a, b) : new Call(body.Use(Ability.Same, [type], at), [a, b], Types.Bool);
     }
 
     // ---- One side
@@ -254,14 +254,14 @@ static class Operators
         if (to == TypeTable.Unknown || Conversions.Settle(body, NumberOf(of)) is not { } value) return Operands.Fail(at);
         if (Numbers.KindOf(to) is not { } wanted) return body.Fail(at, $"only numbers are converted by a type in front, not to {body.Show(to)}");
         if (Numbers.KindOf(value.Type) is not { } given)
-            return body.Fail(at, body.Table().InMaybe(value.Type) is { } inside ? Lookup.WhyMaybe(body, inside) : body.Contents.EnumOf(value.Type) != null ? $"the enum {body.Show(value.Type)} has no numbers; a switch gives one for each name" : $"{body.A(value.Type)} does not become {body.A(to)}");
+            return body.Fail(at, body.Table().InMaybe(value.Type) is { } inside ? Lookup.WhyMaybe(body, inside) : body.Contents.IsEnum(value.Type) ? $"the enum {body.Show(value.Type)} has no numbers; a switch gives one for each name" : $"{body.A(value.Type)} does not become {body.A(to)}");
         if (value.Constant is not { } known) return Operands.Of(at, to, given == wanted ? value.Code : new Convert(given, wanted, value.Code));
         return Numbers.Fits(known, wanted) ? Operands.Known(at, to, Numbers.Change(known, wanted)) : body.Fail(at, $"this number does not fit into {body.A(to)}");
     }
 
     // ---- The operators that a record struct has written
 
-    public static bool HasOperators(BodyReader body, TypeId type) => body.Contents.MembersOf(type) is { } members && members.Operators.Count > 0;
+    public static bool HasOperators(BodyReader body, TypeId type) => body.Contents.ValueIn(type) is { } content && content.HasOperators;
 
     static Operand Written(BodyReader body, Place at, string sign, List<Operand> sides)
     {
@@ -287,23 +287,22 @@ static class Operators
     static List<WrittenOperator> Fitting(BodyReader body, string sign, List<Operand> sides, TypeId type)
     {
         List<WrittenOperator> found = [];
-        if (body.Contents.MembersOf(type) is not { } members) return found;
+        if (body.Contents.MemberIn(type, sign) is not { } member || member is not MethodMember methods) return found;
         var arguments = body.Contents.ArgumentsOf(type);
-        foreach (var number in members.Operators)
+        foreach (var method in methods.Methods)
         {
-            var method = body.Declarations.Methods[number.Number];
-            if (method.Name.Text != sign || method.Parameters.Count != sides.Count) continue;
+            if (method.Parameters.Count != sides.Count) continue;
             var parameters = method.Parameters.Select(parameter => body.Table().Fill(parameter.Type, arguments));
             var fits = true;
             for (var i = 0; i < sides.Count; i++)
                 if (!Conversions.Can(body, sides[i], parameters[i])) fits = false;
-            if (fits) found.Add(new WrittenOperator(number, arguments, parameters, body.Table().Fill(method.Result, arguments)));
+            if (fits) found.Add(new WrittenOperator(method, arguments, parameters, body.Table().Fill(method.Result, arguments)));
         }
         return found;
     }
 }
 
-record struct WrittenOperator(MethodNumber Method, List<TypeId> Arguments, List<TypeId> Parameters, TypeId Result);
+record struct WrittenOperator(Method Method, List<TypeId> Arguments, List<TypeId> Parameters, TypeId Result);
 
 record struct Pair(Typed Left, Typed Right)
 {

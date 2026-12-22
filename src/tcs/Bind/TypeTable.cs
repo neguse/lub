@@ -12,41 +12,64 @@ record struct Callable(List<TypeId> Parameters, TypeId Result); // Func<Cell, bo
 record struct Variable(int Index, string Name, Constraint Constraint); // a T: those of the type come first, then those of the method
 record struct Missing(); // what was wrong before. Nothing more is said about it
 
-// The types that the declarations speak of, or that one body speaks of: the table of a body stands on that of the declarations and adds its own
-// types behind it. Two types are the same exactly when they have the same number in one table.
+// A declared type, by the number that its whole name has got when it first came up. It says nothing about whether the type is there now.
+record struct TypeNumber(int Number);
+record struct TypeName(string Name, string Whole);
+
+// All types that have come up while the program is being edited. Two types are the same exactly when they have the same number, and a number
+// always means the same type, so what was made of a piece of source fits for as long as that piece says the same.
 class TypeTable
 {
-    public required Names Names;
-    public required TypeTable? Base;
-    public required int BaseCount;
-    public required int BaseRows;
     List<Structure> structures = [];
     List<bool> opens = [];
     Dictionary<TypeKey, TypeId> numbers = [];
     // Lists of types as numbers, so that a key needs no list in it.
     Dictionary<RowKey, int> rows = [];
+    // Declared types, by their TypeNumber, and their numbers by namespace and name.
+    List<TypeName> names = [];
+    Dictionary<string, Dictionary<string, TypeNumber>> declared = [];
+    public required LibraryTypes Library;
 
     // Behind the types of Plain, which have the numbers of Il.Types.
     public static readonly TypeId Unknown = new TypeId(8);
 
-    public static TypeTable Make(Names names)
+    public static TypeTable Make()
     {
-        var table = new TypeTable { Names = names, Base = null, BaseCount = 0, BaseRows = 0 };
+        var none = new TypeNumber(-1);
+        var table = new TypeTable { Library = new LibraryTypes(none, none, none, none, none) };
         foreach (var plain in Enum.GetValues<Plain>()) _ = table.Add(plain, false);
         _ = table.Add(new Missing(), false);
+        table.Library = new LibraryTypes(
+            table.Named(Known.Library, "List"), table.Named(Known.Library, "Dictionary"), table.Named(Known.Library, "HashSet"),
+            table.Named(Known.Library, "Queue"), table.Named(Known.Library, "Grid"));
         return table;
     }
 
-    public static TypeTable Over(TypeTable of) =>
-        new TypeTable { Names = of.Names, Base = of, BaseCount = of.Count(), BaseRows = of.BaseRows + of.rows.Count };
+    // ---- Declared types
 
-    public int Count() => BaseCount + structures.Count;
+    public TypeNumber Named(string space, string name)
+    {
+        if (!declared.ContainsKey(space)) declared[space] = [];
+        var inside = declared[space];
+        if (inside.GetOrNull(name) is { } known) return known;
+        var number = new TypeNumber(names.Count);
+        inside[name] = number;
+        names.Add(new TypeName(name, space == "" ? name : $"{space}.{name}"));
+        return number;
+    }
 
-    public Structure Of(TypeId type) =>
-        Base is { } below && type.Number < BaseCount ? below.Of(type) : structures[type.Number - BaseCount];
+    public string NameOf(TypeNumber type) => names[type.Number].Name;
+    public string WholeNameOf(TypeNumber type) => names[type.Number].Whole;
+
+    // ---- Types
+
+    public Structure Of(TypeId type) => structures[type.Number];
 
     // Whether a T stands in it.
-    public bool IsOpen(TypeId type) => Base is { } below && type.Number < BaseCount ? below.IsOpen(type) : opens[type.Number - BaseCount];
+    public bool IsOpen(TypeId type) => opens[type.Number];
+
+    // How many there are. Their numbers are those below it.
+    public int Count() => structures.Count;
 
     // ---- Making types
 
@@ -55,7 +78,7 @@ class TypeTable
             ? Unknown
             : Find(new TypeKey(Kind.Declared, type.Number, Row(arguments)), new Declared(type, arguments), arguments.Any(argument => IsOpen(argument)));
 
-    public TypeId MakeList(TypeId item) => Names.Library.List is { } list ? MakeDeclared(list, [item]) : throw new Exception("the library has no List");
+    public TypeId MakeList(TypeId item) => MakeDeclared(Library.List, [item]);
 
     public TypeId MakeMaybe(TypeId of) => IsUnknown(of) ? Unknown : Find(new TypeKey(Kind.Maybe, of.Number, 0), new Maybe(of), IsOpen(of));
 
@@ -90,17 +113,15 @@ class TypeTable
 
     int Longer(RowKey key)
     {
-        if (Base is { } below && below.rows.GetOrNull(key) is { } known) return known;
-        if (rows.GetOrNull(key) is { } own) return own;
-        var row = BaseRows + rows.Count + 1;
+        if (rows.GetOrNull(key) is { } known) return known;
+        var row = rows.Count + 1;
         rows[key] = row;
         return row;
     }
 
     TypeId Find(TypeKey key, Structure structure, bool isOpen)
     {
-        if (Base is { } below && below.numbers.GetOrNull(key) is { } known) return known;
-        if (numbers.GetOrNull(key) is { } own) return own;
+        if (numbers.GetOrNull(key) is { } known) return known;
         var type = Add(structure, isOpen);
         numbers[key] = type;
         return type;
@@ -110,25 +131,20 @@ class TypeTable
     {
         structures.Add(structure);
         opens.Add(isOpen);
-        return new TypeId(BaseCount + structures.Count - 1);
+        return new TypeId(structures.Count - 1);
     }
 
     // The type with these types in the place of its T's.
-    public TypeId Fill(TypeId type, List<TypeId> variables) => IsOpen(type) ? Rebuild(this, type, variables) : type;
-
-    // The type of another table in this one, with these types of this table in the place of its T's.
-    public TypeId Rebuild(TypeTable from, TypeId type, List<TypeId> variables) => from.Of(type) switch
+    public TypeId Fill(TypeId type, List<TypeId> variables) => !IsOpen(type) ? type : Of(type) switch
     {
-        Plain => type,
-        Missing => type,
-        Declared x => MakeDeclared(x.Type, RebuildAll(from, x.Arguments, variables)),
-        Maybe x => MakeMaybe(Rebuild(from, x.Of, variables)),
-        Tuple x => MakeTuple(RebuildAll(from, x.Types, variables), x.Names),
-        Callable x => MakeCallable(RebuildAll(from, x.Parameters, variables), Rebuild(from, x.Result, variables)),
+        Declared x => MakeDeclared(x.Type, FillAll(x.Arguments, variables)),
+        Maybe x => MakeMaybe(Fill(x.Of, variables)),
+        Tuple x => MakeTuple(FillAll(x.Types, variables), x.Names),
+        Callable x => MakeCallable(FillAll(x.Parameters, variables), Fill(x.Result, variables)),
         Variable x => variables[x.Index],
+        Plain or Missing => type,
     };
 
-    public List<TypeId> RebuildAll(TypeTable from, List<TypeId> types, List<TypeId> variables) => types.Select(type => Rebuild(from, type, variables));
     public List<TypeId> FillAll(List<TypeId> types, List<TypeId> variables) => types.Select(type => Fill(type, variables));
 
     // ---- Asking
@@ -136,29 +152,7 @@ class TypeTable
     // T for a T?
     public TypeId? InMaybe(TypeId type) => Of(type) is Maybe maybe ? maybe.Of : null;
     // T for a List<T>
-    public TypeId? InList(TypeId type) => Of(type) is Declared x && x.Type == Names.Library.List ? x.Arguments[0] : null;
-
-    // The type as C# tells it from the others: without the ? of an object and without the names in a tuple.
-    public TypeId Bare(TypeId type) => Of(type) switch
-    {
-        Maybe x => IsObject(x.Of) ? Bare(x.Of) : MakeMaybe(Bare(x.Of)),
-        Tuple x => MakeTuple(BareAll(x.Types), x.Names.Select(name => "")),
-        Declared x => x.Arguments.Count == 0 ? type : MakeDeclared(x.Type, BareAll(x.Arguments)),
-        Callable x => MakeCallable(BareAll(x.Parameters), Bare(x.Result)),
-        Plain or Variable or Missing => type,
-    };
-
-    List<TypeId> BareAll(List<TypeId> types) => types.Select(type => Bare(type));
-
-    // What is an object in .NET, where null is one more value of the type itself.
-    bool IsObject(TypeId type) => Of(type) switch
-    {
-        Plain x => x == Plain.String,
-        Declared x => Names.Types[x.Type.Number].Declaration is ClassDeclaration or InterfaceDeclaration,
-        Callable => true,
-        Variable x => x.Constraint == Constraint.Class,
-        Maybe or Tuple or Missing => false,
-    };
+    public TypeId? InList(TypeId type) => Of(type) is Declared x && x.Type == Library.List ? x.Arguments[0] : null;
 
     public string Show(TypeId type) => Name(type, false);
     public string A(TypeId type) => Words.A(Show(type));
@@ -176,7 +170,7 @@ class TypeTable
         Missing => "?",
     };
 
-    string DeclaredName(TypeNumber type, bool isWhole) => isWhole ? Names.Types[type.Number].WholeName : Names.Types[type.Number].Name;
+    string DeclaredName(TypeNumber type, bool isWhole) => isWhole ? WholeNameOf(type) : NameOf(type);
 
     public string InBrackets(List<TypeId> types, bool isWhole) => types.Count == 0 ? "" : $"<{types.Select(type => Name(type, isWhole)).Join(", ")}>";
 
@@ -207,3 +201,5 @@ class TypeTable
 enum Kind { Declared, Maybe, Tuple, Callable, Variable }
 record struct TypeKey(Kind Kind, int First, int Second);
 record struct RowKey(int Before, int Item, string Name);
+// The types of the library that the language treats in a way of its own.
+record struct LibraryTypes(TypeNumber List, TypeNumber Dictionary, TypeNumber HashSet, TypeNumber Queue, TypeNumber Grid);

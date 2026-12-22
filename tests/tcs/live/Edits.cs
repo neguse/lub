@@ -388,7 +388,7 @@ sealed class Edits(Random random, Doc[] first)
     {
         if (File(now) is not { } file) return null;
         // Every second time the parts of a value, which there are not many of.
-        var heads = file.Outline.Types.Where(type => type.Type is ValueDeclaration).Select(type => Bind.NameTable.HeadingOf(type.Type).Name.At).ToHashSet();
+        var heads = file.Outline.Types.Where(type => type.Type is ValueDeclaration).Select(type => Bind.Names.HeadingOf(type.Type).Name.At).ToHashSet();
         var all = file.Outline.Parameters.Where(one => heads.Contains(one.Head)).ToList();
         if (all.Count == 0 || Chance(0.5)) all = file.Outline.Parameters;
         if (Any(random, all) is not var (head, list)) return null;
@@ -499,7 +499,7 @@ sealed class Edits(Random random, Doc[] first)
     Doc[]? ChangeVariables(Doc[] now)
     {
         if (Type(now, type => type is not EnumDeclaration) is not var (file, type, at)) return null;
-        var heading = Bind.NameTable.HeadingOf(type);
+        var heading = Bind.Names.HeadingOf(type);
         if (heading.Parameters.Count == 0) return With(now, file.With((heading.Name.At.End, heading.Name.At.End, "<T>")));
         var last = heading.Parameters[heading.Parameters.Count - 1].Name.At;
         if (Chance(0.5)) return With(now, file.With((last.End, last.End, ", T9")));

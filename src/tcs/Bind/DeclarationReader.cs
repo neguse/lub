@@ -5,202 +5,420 @@ using Syntax;
 
 namespace Bind;
 
-// The second step: what each type holds and what each method takes and gives. It looks into no body.
+// The second step: what each type holds and what each method takes and gives. It looks into no body. What it reads of one declaration stands
+// for as long as its text and the facts do. Then the members of each type are put together again, and that says which facts are others.
 class DeclarationReader
 {
-    public required Declarations To;
-    public required List<Error> Errors;
-    public required List<Mention> Mentions;
+    public required Names Names;
+    public required TypeTable Table;
+    public required Facts Facts;
+    public required Backlog Backlog;
+    public List<DeclaredMethod> Methods = []; // by MethodNumber
+    public List<DeclaredField> Statics = []; // by StaticNumber
+    public List<KnownValue> Values = []; // by ValueNumber
+    // What the later steps look at only when it has become something else.
+    public bool HasOtherSizes = true; // of record structs
+    public bool HasOtherOrder = true; // of statics
+    public bool HasOtherGrowth = true; // of the types that stand for T's
+    List<DeclaredType> loose = [];
+    bool hasOtherExtensions = false;
 
-    public static Declarations Read(Names names, List<Error> errors, List<Mention> mentions)
+    public void Update(List<DeclaredType> touched)
     {
-        var types = TypeTable.Make(names);
-        var to = new Declarations
-        {
-            Names = names,
-            Table = types,
-            Members = [],
-            Methods = [],
-            Statics = [],
-            Consts = [],
-            Extensions = [],
-            GameInterface = null,
-            ConstErrors = [],
-        };
-        var reader = new DeclarationReader { To = to, Errors = errors, Mentions = mentions };
-        for (var i = 0; i < names.Types.Count; i++) reader.Prepare(new TypeNumber(i), names.Types[i]);
-        for (var i = 0; i < names.Types.Count; i++) reader.ReadType(new TypeNumber(i), names.Types[i]);
-        return to;
+        hasOtherExtensions = hasOtherExtensions || Names.HasOtherTypes;
+        HasOtherSizes = HasOtherSizes || Names.HasOtherTypes;
+        HasOtherOrder = HasOtherOrder || Names.HasOtherTypes;
+        foreach (var type in touched) Match(type);
+        Names.Settle();
+        ReadStale();
+        foreach (var type in loose) PutTogether(type);
+        loose = [];
+        if (hasOtherExtensions) FindExtensions();
+        hasOtherExtensions = false;
     }
 
-    void Wrong(Place at, string text) => Errors.Add(new Error(at, text));
-
-    TypeReader TypesFor(int file, TypeNumber type, List<TypeId> variables) => new TypeReader
+    void Loosen(DeclaredType type)
     {
-        Names = To.Names,
-        Table = To.Table,
-        Site = new Site(file, To.Names.Files[file].IsLibrary, type, variables),
-        Errors = Errors,
-        Mentions = Mentions,
+        if (type.IsLoose) return;
+        type.IsLoose = true;
+        loose.Add(type);
+    }
+
+    // What has got an answer that is another one now. When it was read again already, or is there no more, nothing is left to do.
+    void ReadStale()
+    {
+        var types = Backlog.Types;
+        Backlog.Types = [];
+        foreach (var type in types)
+            if (type.Reading is { } reading && reading.IsStale) ReadType(type);
+        var fields = Backlog.Fields;
+        Backlog.Fields = [];
+        foreach (var field in fields)
+            if (field.Reading is { } reading && reading.IsStale) ReadField(TypeOf(field.In), field);
+        var methods = Backlog.Methods;
+        Backlog.Methods = [];
+        foreach (var method in methods)
+            if (method.Reading is { } reading && reading.IsStale) ReadMethod(TypeOf(method.In), method);
+    }
+
+    DeclaredType TypeOf(TypeNumber number) => Names.Types[number.Number] is { } type ? type : throw new Exception("nobody has declared this type");
+
+    // ---- What the source says now, beside what it said before
+
+    void Match(DeclaredType type)
+    {
+        type.IsTouched = false;
+        var fields = type.Fields;
+        var methods = type.Methods;
+        foreach (var field in fields) field.IsThere = false;
+        foreach (var method in methods) method.IsThere = false;
+        type.Fields = [];
+        type.Methods = [];
+        type.Misfits = [];
+        foreach (var source in type.Sources) MatchSource(type, Names.Files[source.File], Names.DeclarationOf(source));
+        foreach (var field in fields)
+            if (!field.IsThere) DropField(field);
+        foreach (var method in methods)
+            if (!method.IsThere) DropMethod(method);
+        ReadType(type);
+        foreach (var field in type.Fields)
+            if (field.Reading == null) ReadField(type, field);
+        foreach (var method in type.Methods)
+            if (method.Reading == null || method.Method is { } before && before.IsAlone != IsAlone(type, method)) ReadMethod(type, method);
+    }
+
+    void MatchSource(DeclaredType type, FileNames file, Declaration declaration)
+    {
+        switch (declaration)
+        {
+            case ClassDeclaration d:
+                MatchFields(type, file, d.Fields);
+                MatchMethods(type, file, d.Methods);
+                break;
+            case ValueDeclaration d:
+                MatchFields(type, file, d.Fields);
+                MatchMethods(type, file, d.Methods);
+                break;
+            case UnionDeclaration d:
+                MatchFields(type, file, d.Fields);
+                MatchMethods(type, file, d.Methods);
+                break;
+            case InterfaceDeclaration d:
+                for (var i = 0; i < d.Methods.Count; i++) MatchMethod(type, file, new MethodSyntax(null, d.Methods[i], MethodKind.Instance, Access.Public, new NoBody(), i));
+                break;
+            case EnumDeclaration: break;
+        }
+    }
+
+    void MatchFields(DeclaredType type, FileNames file, List<FieldDeclaration> fields)
+    {
+        foreach (var field in fields)
+            if (field.Kind == FieldKind.Instance && type.Head is { } head && head.IsStatic) Misfit(type, field.Name.At, "a static class has no objects; write static in front of the field");
+            else MatchField(type, file, field);
+    }
+
+    static void Misfit(DeclaredType type, Place at, string text)
+    {
+        type.Misfits.Add(new Error(at, text));
+    }
+
+    // The first of this name, then the second, as they stand in the text.
+    void MatchField(DeclaredType type, FileNames file, FieldDeclaration syntax)
+    {
+        var name = syntax.Name.Text;
+        if (!type.FieldsByName.ContainsKey(name)) type.FieldsByName[name] = [];
+        var all = type.FieldsByName[name];
+        if (all.FirstOrNull(one => !one.IsThere) is not { } field)
+        {
+            field = new DeclaredField { In = type.Number, Syntax = syntax };
+            all.Add(field);
+        }
+        field.IsThere = true;
+        type.Fields.Add(field);
+        var isSame = field.Reading is { } reading && file.SaysTheSame(field.Syntax.At, syntax.At);
+        field.Syntax = syntax;
+        if (!isSame)
+        {
+            Backlog.Drop(field.Reading);
+            field.Reading = null;
+            return;
+        }
+        var start = syntax.Name.At.Start;
+        Move(field.Reading, start);
+        if (field.Initial is { } initial) Move(initial.Reading, start);
+        if (field.Value is { } value) MoveValue(value, syntax.Name, syntax.Initial);
+    }
+
+    static void Move(Reading? reading, int start)
+    {
+        if (reading is { } there) there.Move(start);
+    }
+
+    static void MoveValue(KnownValue value, Name name, ExpressionSyntax? syntax)
+    {
+        value.Name = name;
+        value.Syntax = syntax;
+        Move(value.Reading, name.At.Start);
+    }
+
+    void MatchMethods(DeclaredType type, FileNames file, List<MethodDeclaration> methods)
+    {
+        foreach (var method in methods)
+        {
+            var at = method.Signature.Name.At;
+            if (WhyNoMethod(type, method.Kind) is { } why) Misfit(type, at, why);
+            else MatchMethod(type, file, new MethodSyntax(method.At, method.Signature, method.Kind, method.Access, method.Body, null));
+        }
+    }
+
+    static string? WhyNoMethod(DeclaredType type, MethodKind kind)
+    {
+        if (type.Head is not { } head) return null;
+        if (kind == MethodKind.Operator && head.Kind != TypeKind.Value) return "only a record struct has operators";
+        if (kind == MethodKind.Extension && !head.IsStatic) return "an extension method stands in a static class";
+        return kind == MethodKind.Instance && head.IsStatic ? "a static class has no objects; write static in front of the method" : null;
+    }
+
+    void MatchMethod(DeclaredType type, FileNames file, MethodSyntax syntax)
+    {
+        var name = syntax.Signature.Name;
+        if (!type.MethodsByName.ContainsKey(name.Text)) type.MethodsByName[name.Text] = [];
+        var all = type.MethodsByName[name.Text];
+        if (all.FirstOrNull(one => !one.IsThere) is not { } method)
+        {
+            method = new DeclaredMethod { Number = new MethodNumber(Methods.Count), In = type.Number, Syntax = syntax };
+            Methods.Add(method);
+            all.Add(method);
+        }
+        method.IsThere = true;
+        type.Methods.Add(method);
+        var isSame = method.Reading != null && method.Syntax.Whole is { } before && syntax.Whole is { } now && file.SaysTheSame(before, now);
+        method.Syntax = syntax;
+        if (!isSame)
+        {
+            Backlog.Drop(method.Reading);
+            method.Reading = null;
+            return;
+        }
+        Move(method.Reading, name.At.Start);
+        if (method.Body is { } body) Move(body.Reading, name.At.Start);
+        for (var i = 0; i < syntax.Signature.Parameters.Count; i++)
+            if (method.Defaults[i] is { } value) MoveValue(value, syntax.Signature.Parameters[i].Name, syntax.Signature.Parameters[i].Default);
+    }
+
+    void DropField(DeclaredField field)
+    {
+        Backlog.Drop(field.Reading);
+        field.Reading = null;
+        DropPiece(field.Initial);
+        if (field.Value is { } value) DropValue(value);
+    }
+
+    void DropMethod(DeclaredMethod method)
+    {
+        Backlog.Drop(method.Reading);
+        method.Reading = null;
+        DropPiece(method.Body);
+        foreach (var one in method.Defaults)
+            if (one is { } value) DropValue(value);
+    }
+
+    void DropPiece(Piece? piece)
+    {
+        if (piece is not { } gone) return;
+        Backlog.Drop(gone.Reading);
+        gone.Reading = null;
+        gone.Written = null;
+        gone.IsThere = false;
+    }
+
+    // Constants gives it no value, as it has no source.
+    void DropValue(KnownValue value)
+    {
+        value.Syntax = null;
+        Renew(value);
+    }
+
+    // It is read by the step that is there for it.
+    void Renew(KnownValue value)
+    {
+        Backlog.Drop(value.Reading);
+        value.Reading = null;
+        Backlog.Values.Add(value);
+    }
+
+    void RenewPiece(Piece piece)
+    {
+        Backlog.Drop(piece.Reading);
+        piece.Reading = null;
+        piece.Written = null;
+        piece.IsThere = true;
+        Backlog.Pieces.Add(piece);
+    }
+
+    // ---- The parts of a declaration, read
+
+    TypeReader ReaderFor(Reading reading, FileScope scope, TypeNumber type, List<TypeId> variables) => new TypeReader
+    {
+        Contents = new Contents { Table = Table, Facts = Facts, For = reading },
+        Site = new Site(scope, type, variables),
     };
 
-    // ---- The types themselves
-
-    void Prepare(TypeNumber type, DeclaredType declared)
+    static void Wrong(Reading reading, Place at, string text)
     {
-        var variables = VariablesOf(declared.Heading.Parameters, []);
-        foreach (var parameter in declared.Heading.Parameters)
-            if (parameter.Name.Text == declared.Name) Wrong(parameter.Name.At, $"{declared.Name} is the name of the type itself");
-        To.Members.Add(new TypeMembers { Self = To.Table.MakeDeclared(type, variables), Variables = variables, Content = new EnumContent([]) });
-        if (declared.IsLibrary && declared.Name == "IGame" && declared.Declaration is InterfaceDeclaration) To.GameInterface = type;
+        reading.Errors.Add(new Error(at, text));
     }
 
-    // Behind the ones that are there already.
-    List<TypeId> VariablesOf(List<TypeParameter> parameters, List<TypeId> before)
+    // Everything but the fields and the methods.
+    void ReadType(DeclaredType type)
     {
-        List<TypeId> variables = [.. before];
-        foreach (var parameter in parameters)
+        Backlog.Drop(type.Reading);
+        type.Reading = null;
+        Loosen(type);
+        type.Content = null;
+        type.Interfaces = [];
+        if (type.Head is not { } head)
         {
-            if (variables.Any(other => To.Table.Show(other) == parameter.Name.Text)) Wrong(parameter.Name.At, $"there is already {Words.A(parameter.Name.Text)}");
-            variables.Add(To.Table.MakeVariable(variables.Count, parameter.Name.Text, parameter.Constraint));
+            foreach (var (_, value) in type.DefaultsByName.Pairs()) DropValue(value);
+            return;
         }
-        return variables;
-    }
-
-    void ReadType(TypeNumber type, DeclaredType declared)
-    {
-        var members = To.Members[type.Number];
-        foreach (var source in declared.Sources)
+        var reading = Backlog.Begin(type, 0);
+        type.Reading = reading;
+        foreach (var source in type.Sources)
         {
-            var reader = TypesFor(source.File, type, members.Variables);
-            switch (source.Declaration)
+            var declaration = Names.DeclarationOf(source);
+            AskVariables(reading, type, head, Names.HeadingOf(declaration).Parameters);
+            var reader = ReaderFor(reading, Names.Files[source.File].Scope, type.Number, head.Variables);
+            // The T's stand in all that is read here.
+            _ = reader.Contents.HeadOf(type.Number);
+            switch (declaration)
             {
-                case ClassDeclaration d: ReadClass(type, d, members, reader); break;
-                case ValueDeclaration d: ReadValue(type, d, members, reader); break;
-                case UnionDeclaration d: ReadUnion(type, d, members, reader); break;
-                case EnumDeclaration d: ReadEnum(type, d, members); break;
-                case InterfaceDeclaration d: ReadInterface(type, d, members, reader); break;
+                case ClassDeclaration d: ReadInterfaces(type, d, reader); break;
+                case ValueDeclaration d: ReadParts(type, d, reader); break;
+                case UnionDeclaration d: ReadCases(type, d, reader); break;
+                case EnumDeclaration d: ReadEnum(type, d, reading); break;
+                case InterfaceDeclaration d: AskSignatures(reading, d); break;
             }
         }
+        Backlog.End(reading);
     }
 
-    void ReadClass(TypeNumber type, ClassDeclaration d, TypeMembers members, TypeReader reader)
+    void AskVariables(Reading reading, DeclaredType type, TypeHead head, List<TypeParameter> parameters)
     {
-        if (d.IsStatic && d.Heading.Parameters.Count > 0) Wrong(d.Heading.Parameters[0].Name.At, "a static class has no type parameters; its methods have them");
-        List<TypeId> interfaces = [];
+        if (head.IsStatic && parameters.Count > 0) Wrong(reading, parameters[0].Name.At, "a static class has no type parameters; its methods have them");
+        var name = Table.NameOf(type.Number);
+        for (var i = 0; i < parameters.Count; i++)
+        {
+            var own = parameters[i].Name;
+            if (own.Text == name) Wrong(reading, own.At, $"{name} is the name of the type itself");
+            else if (parameters.Take(i).Any(other => other.Name.Text == own.Text)) Wrong(reading, own.At, $"there is already {Words.A(own.Text)}");
+        }
+    }
+
+    void ReadInterfaces(DeclaredType type, ClassDeclaration d, TypeReader reader)
+    {
+        var reading = reader.Contents.For;
         foreach (var syntax in d.Interfaces)
         {
             var asked = reader.Read(syntax, TypeUse.Argument);
             if (asked == TypeTable.Unknown) continue;
-            if (!IsInterface(asked)) Wrong(syntax.At, $"{To.Table.Show(asked)} is no interface; a class only implements interfaces");
-            else if (interfaces.Any(other => To.Table.Bare(other) == To.Table.Bare(asked))) Wrong(syntax.At, $"{To.Table.Show(asked)} stands here twice");
-            else interfaces.Add(asked);
+            if (!reader.Contents.IsInterface(asked)) Wrong(reading, syntax.At, $"{Table.Show(asked)} is no interface; a class only implements interfaces");
+            else if (type.Interfaces.Any(other => reader.Contents.Bare(other) == reader.Contents.Bare(asked))) Wrong(reading, syntax.At, $"{Table.Show(asked)} stands here twice");
+            else type.Interfaces.Add(asked);
         }
-        if (d.IsStatic && d.Interfaces.Count > 0) Wrong(d.Interfaces[0].At, "a static class has no objects that could implement an interface");
-
-        List<InstanceField> fields = [];
-        foreach (var field in d.Fields)
-        {
-            if (field.Kind != FieldKind.Instance) AddStatic(type, field, members, reader);
-            else if (d.IsStatic) Wrong(field.Name.At, "a static class has no objects; write static in front of the field");
-            else
-            {
-                AddMember(type, members, field.Name, new FieldMember(fields.Count));
-                fields.Add(new InstanceField(field.Name, reader.Read(field.Type, TypeUse.Field), field.Access, field.Initial));
-            }
-        }
-        foreach (var method in d.Methods)
-        {
-            var signature = method.Signature;
-            if (method.Kind == MethodKind.Operator) Wrong(signature.Name.At, "only a record struct has operators");
-            else if (method.Kind == MethodKind.Extension && !d.IsStatic) Wrong(signature.Name.At, "an extension method stands in a static class");
-            else if (method.Kind == MethodKind.Instance && d.IsStatic) Wrong(signature.Name.At, "a static class has no objects; write static in front of the method");
-            else AddMethod(type, method, members, reader);
-        }
-        members.Content = new ClassContent(d.IsStatic, fields, interfaces);
+        if (d.IsStatic && d.Interfaces.Count > 0) Wrong(reading, d.Interfaces[0].At, "a static class has no objects that could implement an interface");
     }
 
-    bool IsInterface(TypeId type) => To.Table.Of(type) is Declared x && To.Names.Types[x.Type.Number].Declaration is InterfaceDeclaration;
-
-    void ReadValue(TypeNumber type, ValueDeclaration d, TypeMembers members, TypeReader reader)
+    void ReadParts(DeclaredType type, ValueDeclaration d, TypeReader reader)
     {
         List<ValuePart> parts = [];
-        foreach (var parameter in d.Parts)
+        HashSet<string> withDefault = [];
+        foreach (var part in d.Parts)
         {
-            if (parameter.Name.Text == "Deconstruct" || parameter.Name.Text == "PrintMembers") WrongName(parameter.Name);
-            AddMember(type, members, parameter.Name, new PartMember(parts.Count));
-            parts.Add(new ValuePart(parameter.Name, reader.Read(parameter.Type, TypeUse.Field), DefaultOf(parameter)));
-        }
-        AskDefaults(d.Parts, "part");
-        members.Content = new ValueContent(parts);
-        foreach (var field in d.Fields) AddStatic(type, field, members, reader);
-        foreach (var method in d.Methods)
-        {
-            var name = method.Signature.Name;
-            if (method.Kind == MethodKind.Extension) Wrong(name.At, "an extension method stands in a static class");
-            else if (method.Kind == MethodKind.Operator) AddOperator(type, method, members, reader);
-            else
+            var read = reader.Read(part.Type, TypeUse.Field);
+            ValueNumber? number = null;
+            if (part.Default is { } syntax && !withDefault.Contains(part.Name.Text))
             {
-                if (name.Text == "Deconstruct" || name.Text == "PrintMembers") WrongName(name);
-                AddMethod(type, method, members, reader);
+                withDefault.Add(part.Name.Text);
+                number = SetDefault(DefaultOf(type, part.Name), part.Name, syntax, read, reader.Site);
             }
+            parts.Add(new ValuePart(part.Name.Text, read, number));
+        }
+        foreach (var (name, value) in type.DefaultsByName.Pairs())
+            if (!withDefault.Contains(name)) DropValue(value);
+        type.PartNames = d.Parts.Select(part => part.Name);
+        AskDefaults(reader.Contents.For, d.Parts, "part");
+        type.Content = new ValueContent(parts, false);
+    }
+
+    KnownValue DefaultOf(DeclaredType type, Name name)
+    {
+        if (type.DefaultsByName.GetOrNull(name.Text) is { } known) return known;
+        var value = NewValue(name, false);
+        type.DefaultsByName[name.Text] = value;
+        return value;
+    }
+
+    KnownValue NewValue(Name name, bool isConst)
+    {
+        var number = Facts.AddValue();
+        var value = new KnownValue { Number = number, Fact = Facts.ValueOf(number), Name = name, IsConst = isConst };
+        Values.Add(value);
+        return value;
+    }
+
+    ValueNumber SetDefault(KnownValue value, Name name, ExpressionSyntax? syntax, TypeId type, Site site)
+    {
+        value.Name = name;
+        value.Syntax = syntax;
+        value.Type = type;
+        value.Site = site;
+        Renew(value);
+        return value.Number;
+    }
+
+    static void AskDefaults(Reading reading, List<ParameterSyntax> parameters, string what)
+    {
+        var isLeftOut = false;
+        foreach (var parameter in parameters)
+        {
+            if (parameter.Default != null) isLeftOut = true;
+            else if (isLeftOut) Wrong(reading, parameter.Name.At, $"a {what} without a value stands in front of those that have one");
         }
     }
 
-    void ReadUnion(TypeNumber type, UnionDeclaration d, TypeMembers members, TypeReader reader)
+    void ReadCases(DeclaredType type, UnionDeclaration d, TypeReader reader)
     {
         List<TypeId> cases = [];
         foreach (var syntax in d.Cases)
         {
             var one = reader.Read(syntax, TypeUse.Case);
             if (one == TypeTable.Unknown) continue;
-            if (NoCase(To, To.Table, one) is { } why) Wrong(syntax.At, why);
-            else if (cases.Any(other => To.Table.Bare(other) == To.Table.Bare(one))) Wrong(syntax.At, $"{To.Table.Show(one)} is a case already");
+            if (reader.Contents.NoCase(one) is { } why) Wrong(reader.Contents.For, syntax.At, why);
+            else if (cases.Any(other => reader.Contents.Bare(other) == reader.Contents.Bare(one))) Wrong(reader.Contents.For, syntax.At, $"{Table.Show(one)} is a case already");
             else cases.Add(one);
         }
-        members.Content = new UnionContent(cases);
-        foreach (var field in d.Fields) AddStatic(type, field, members, reader);
-        foreach (var method in d.Methods)
-        {
-            var name = method.Signature.Name;
-            if (name.Text == "Value") WrongName(name);
-            if (method.Kind == MethodKind.Extension) Wrong(name.At, "an extension method stands in a static class");
-            else if (method.Kind == MethodKind.Operator) Wrong(name.At, "only a record struct has operators");
-            else AddMethod(type, method, members, reader);
-        }
+        type.Content = new UnionContent(cases);
     }
 
-    // Why a union can not have this case. A T says it only when it is known what it stands for.
-    public static string? NoCase(Declarations declarations, TypeTable types, TypeId type) => types.Of(type) switch
-    {
-        Maybe => $"{types.Show(type)} is no case; put the ? behind the union",
-        Tuple => "a tuple is no case; declare a record struct",
-        Callable => "a Func is no case",
-        Declared x => declarations.Names.Types[x.Type.Number].Declaration is InterfaceDeclaration ? $"the interface {types.Show(type)} is no case; name the classes" : null,
-        _ => null,
-    };
-
-    void ReadEnum(TypeNumber type, EnumDeclaration d, TypeMembers members)
+    static void ReadEnum(DeclaredType type, EnumDeclaration d, Reading reading)
     {
         List<EnumName> names = [];
         var next = 0;
         foreach (var member in d.Members)
         {
-            if (member.Number is { } number) next = NumberOf(number) ?? next;
-            if (member.Name.Text == "value__") WrongName(member.Name);
-            if (members.ByName.ContainsKey(member.Name.Text)) Wrong(member.Name.At, $"there is already {Words.A(member.Name.Text)}");
-            else
-            {
-                members.ByName[member.Name.Text] = new EnumNameMember(next);
-                names.Add(new EnumName(member.Name.Text, next));
-            }
+            var name = member.Name;
+            if (member.Number is { } number) next = NumberOf(reading, number) ?? next;
+            if (name.Text == "value__") Wrong(reading, name.At, WrongName(name));
+            if (names.Any(other => other.Name == name.Text)) Wrong(reading, name.At, $"there is already {Words.A(name.Text)}");
+            else names.Add(new EnumName(name.Text, next));
             next++;
         }
-        members.Content = new EnumContent(names);
+        type.Content = new EnumContent(names);
     }
 
     // The number behind a name of an enum, only in the library: a literal, with a minus or without.
-    int? NumberOf(ExpressionSyntax syntax)
+    static int? NumberOf(Reading reading, ExpressionSyntax syntax)
     {
         var number = syntax.Form switch
         {
@@ -209,216 +427,259 @@ class DeclarationReader
             _ => null,
         };
         if (number is { } known && known is int fits) return fits;
-        Wrong(syntax.At, "the number of a name is a whole number of the kind int");
+        Wrong(reading, syntax.At, "the number of a name is a whole number of the kind int");
         return null;
     }
 
-    void ReadInterface(TypeNumber type, InterfaceDeclaration d, TypeMembers members, TypeReader reader)
+    static void AskSignatures(Reading reading, InterfaceDeclaration d)
     {
-        List<MethodNumber> methods = [];
         foreach (var signature in d.Methods)
         {
-            if (signature.TypeParameters.Count > 0) Wrong(signature.TypeParameters[0].Name.At, "a method of an interface has no type parameters");
+            if (signature.TypeParameters.Count > 0) Wrong(reading, signature.TypeParameters[0].Name.At, "a method of an interface has no type parameters");
             foreach (var parameter in signature.Parameters)
-                if (parameter.Default is { } value) Wrong(value.At, "a method of an interface has no values for what is left out");
-            methods.Add(Add(type, signature, MethodKind.Instance, Access.Public, new NoBody(), members, reader));
+                if (parameter.Default is { } value) Wrong(reading, value.At, "a method of an interface has no values for what is left out");
         }
-        members.Content = new InterfaceContent(methods);
     }
 
-    // ---- Members
+    // ---- A field
 
-    void WrongName(Name name) => Wrong(name.At, $"{name.Text} is a name that C# gives by itself; take another one");
-
-    void AddMember(TypeNumber type, TypeMembers members, Name name, Member member)
+    void ReadField(DeclaredType type, DeclaredField field)
     {
-        if (Reserved.IsMember(name.Text, To.Names.Types[type.Number].Declaration)) WrongName(name);
-        else if (name.Text == To.Names.Types[type.Number].Name) Wrong(name.At, $"{name.Text} is the name of the type itself");
-        else if (members.ByName.ContainsKey(name.Text) || members.Variables.Any(variable => To.Table.Show(variable) == name.Text))
-            Wrong(name.At, $"there is already {Words.A(name.Text)} in {To.Names.Types[type.Number].Name}");
-        else members.ByName[name.Text] = member;
-    }
-
-    void AddStatic(TypeNumber type, FieldDeclaration field, TypeMembers members, TypeReader reader)
-    {
-        if (members.Variables.Count > 0) Wrong(field.Name.At, "a type with type parameters has no static fields and no consts; put them into a static class");
-        var read = reader.Read(field.Type, TypeUse.Field);
-        var known = read == TypeTable.Unknown || CanBeConst(read);
-        if (field.Initial is not { } initial) return;
-        if (field.Kind == FieldKind.Const)
+        Backlog.Drop(field.Reading);
+        Loosen(type);
+        var syntax = field.Syntax;
+        var reading = Backlog.Begin(field, syntax.Name.At.Start);
+        field.Reading = reading;
+        if (type.Head is not { } head) return;
+        var reader = ReaderFor(reading, Names.Files[syntax.At.File].Scope, type.Number, head.Variables);
+        _ = reader.Contents.HeadOf(type.Number);
+        field.Type = reader.Read(syntax.Type, TypeUse.Field);
+        var isPlain = field.Type != TypeTable.Unknown && (Table.Of(field.Type) is Plain || reader.Contents.IsEnum(field.Type));
+        var isConst = syntax.Kind == FieldKind.Const;
+        if (syntax.Kind != FieldKind.Instance && head.Variables.Count > 0)
+            Wrong(reading, syntax.Name.At, "a type with type parameters has no static fields and no consts; put them into a static class");
+        if (isConst && !isPlain && field.Type != TypeTable.Unknown) Wrong(reading, syntax.Type.At, "a const is a number, a bool, a string or a name of an enum; write static readonly");
+        if (syntax.Kind == FieldKind.StaticReadonly && isPlain) Wrong(reading, syntax.Name.At, $"write const for {Table.A(field.Type)}");
+        // The T's of the type say nothing in here, as there are none.
+        var site = reader.Site with { Variables = [] };
+        if (isConst)
         {
-            if (!known) Wrong(field.Type.At, "a const is a number, a bool, a string or a name of an enum; write static readonly");
-            AddMember(type, members, field.Name, new ConstMember(new ConstNumber(To.Consts.Count)));
-            To.Consts.Add(new ConstField { Name = field.Name, In = type, File = reader.Site.File, Type = read, Access = field.Access, Initial = initial, Value = known ? new NotRead() : new NoConstant() });
-            return;
+            var value = field.Value ?? NewValue(syntax.Name, true);
+            field.Value = value;
+            _ = SetDefault(value, syntax.Name, syntax.Initial, isPlain ? field.Type : TypeTable.Unknown, site);
         }
-        if (field.Kind == FieldKind.StaticReadonly && known && read != TypeTable.Unknown) Wrong(field.Name.At, $"write const for {To.Table.A(read)}");
-        AddMember(type, members, field.Name, new StaticMember(new StaticNumber(To.Statics.Count)));
-        To.Statics.Add(new StaticField(field.Name, type, reader.Site.File, read, field.Access, field.Kind == FieldKind.StaticReadonly, initial));
+        else if (field.Value is { } gone) DropValue(gone);
+        if (syntax.Kind == FieldKind.Static || syntax.Kind == FieldKind.StaticReadonly)
+        {
+            if (field.Static == null)
+            {
+                field.Static = new StaticNumber(Statics.Count);
+                Statics.Add(field);
+            }
+            var initial = field.Initial ?? new Piece { Of = field };
+            field.Initial = initial;
+            RenewPiece(initial);
+        }
+        else DropPiece(field.Initial);
+        Backlog.End(reading);
     }
 
-    bool CanBeConst(TypeId type) => To.Table.Of(type) switch
-    {
-        Plain => true,
-        Declared x => To.Names.Types[x.Type.Number].Declaration is EnumDeclaration,
-        _ => false,
-    };
+    // ---- A method
 
-    void AddMethod(TypeNumber type, MethodDeclaration method, TypeMembers members, TypeReader reader)
-    {
-        _ = Add(type, method.Signature, method.Kind, method.Access, method.Body, members, reader);
-    }
+    // Whether it is the only one of its name. Of the operators none is, as their names say too little.
+    static bool IsAlone(DeclaredType type, DeclaredMethod method) =>
+        method.Syntax.Kind != MethodKind.Operator && type.MethodsByName[method.Syntax.Signature.Name.Text].Count(other => other.IsThere) == 1;
 
-    MethodNumber Add(TypeNumber type, Signature signature, MethodKind kind, Access access, Body body, TypeMembers members, TypeReader reader)
+    void ReadMethod(DeclaredType type, DeclaredMethod method)
     {
-        var number = new MethodNumber(To.Methods.Count);
-        To.Methods.Add(MethodOf(type, signature, kind, access, body, members, reader));
-        members.Methods.Add(number);
+        // Its text can be the same, when only an answer or another method of its name has changed.
+        var isNew = method.Reading == null;
+        Backlog.Drop(method.Reading);
+        Loosen(type);
+        var syntax = method.Syntax;
+        var signature = syntax.Signature;
         var name = signature.Name;
-        if (members.ByName.GetOrNull(name.Text) is { } there && there is MethodMember same && AreForNumbers(same.Methods[0], number) && !HasSame(same.Methods, number)) AddByWidth(same.Methods, number);
-        else AddMember(type, members, name, new MethodMember([number]));
-        if (kind == MethodKind.Extension) AddExtension(type, number);
-        return number;
-    }
-
-    Method MethodOf(TypeNumber type, Signature signature, MethodKind kind, Access access, Body body, TypeMembers members, TypeReader reader)
-    {
-        var declared = To.Names.Types[type.Number];
-        var variables = signature.TypeParameters.Count == 0 ? members.Variables : VariablesOf(signature.TypeParameters, members.Variables);
-        foreach (var own in signature.TypeParameters)
-            if (own.Name.Text == signature.Name.Text) Wrong(own.Name.At, $"{own.Name.Text} is the name of the method itself");
-        var types = signature.TypeParameters.Count == 0 ? reader : TypesFor(reader.Site.File, type, variables);
+        var reading = Backlog.Begin(method, name.At.Start);
+        method.Reading = reading;
+        if (type.Head is not { } head) return;
+        var variables = VariablesOf(reading, head.Variables, signature);
+        var reader = ReaderFor(reading, Names.Files[name.At.File].Scope, type.Number, variables);
+        _ = reader.Contents.HeadOf(type.Number);
         List<Parameter> parameters = [];
-        foreach (var parameter in signature.Parameters)
+        for (var i = 0; i < signature.Parameters.Count; i++)
         {
-            var name = parameter.Name;
-            if (parameters.Any(other => other.Name.Text == name.Text)) Wrong(name.At, $"there are two parameters {name.Text}");
-            if (signature.TypeParameters.Any(own => own.Name.Text == name.Text)) Wrong(name.At, $"{name.Text} is a type parameter");
-            parameters.Add(new Parameter(name, types.Read(parameter.Type, TypeUse.Parameter), DefaultOf(parameter)));
+            var parameter = signature.Parameters[i];
+            var own = parameter.Name;
+            if (parameters.Any(other => other.Name == own.Text)) Wrong(reading, own.At, $"there are two parameters {own.Text}");
+            if (signature.TypeParameters.Any(other => other.Name.Text == own.Text)) Wrong(reading, own.At, $"{own.Text} is a type parameter");
+            var read = reader.Read(parameter.Type, TypeUse.Parameter);
+            if (i == method.Defaults.Count) method.Defaults.Add(null);
+            ValueNumber? number = null;
+            if (parameter.Default is { } value)
+            {
+                var held = method.Defaults[i] ?? NewValue(own, false);
+                method.Defaults[i] = held;
+                number = SetDefault(held, own, value, read, reader.Site);
+            }
+            else if (method.Defaults[i] is { } gone) DropValue(gone);
+            parameters.Add(new Parameter(own.Text, read, number));
         }
-        AskDefaults(signature.Parameters, "parameter");
-        var result = signature.Result is { } written ? types.Read(written, TypeUse.Result) : Types.None;
-        var isForInitial = signature.IsForInitial || declared.Sources.Any(source => NameTable.HeadingOf(source.Declaration).IsForInitial);
-        return new Method(signature.Name, type, reader.Site.File, kind, access, variables, signature.TypeParameters.Count, parameters, result, body, isForInitial);
-    }
-
-    static DefaultValue? DefaultOf(ParameterSyntax parameter) =>
-        parameter.Default is { } value ? new DefaultValue { Syntax = value } : null;
-
-    void AskDefaults(List<ParameterSyntax> parameters, string what)
-    {
-        var isLeftOut = false;
-        foreach (var parameter in parameters)
+        for (var i = signature.Parameters.Count; i < method.Defaults.Count; i++)
+            if (method.Defaults[i] is { } gone) DropValue(gone);
+        method.BareTypes = parameters.Select(parameter => reader.Contents.Bare(parameter.Type));
+        AskDefaults(reading, signature.Parameters, "parameter");
+        var made = new Method
         {
-            if (parameter.Default != null) isLeftOut = true;
-            else if (isLeftOut) Wrong(parameter.Name.At, $"a {what} without a value stands in front of those that have one");
+            Number = method.Number,
+            Name = name.Text,
+            In = type.Number,
+            Kind = syntax.Kind,
+            Access = syntax.Kind == MethodKind.Operator ? Access.Public : syntax.Access,
+            Variables = variables,
+            OwnVariables = signature.TypeParameters.Count,
+            Parameters = parameters,
+            Result = signature.Result is { } written ? reader.Read(written, TypeUse.Result) : Types.None,
+            HasBody = syntax.Body is not NoBody,
+            Asked = syntax.Asked,
+            IsForInitial = signature.IsForInitial || head.IsForInitial,
+            IsAlone = IsAlone(type, method),
+        };
+        if (syntax.Kind == MethodKind.Extension) AskExtension(reader.Contents, head, made, name);
+        if (syntax.Kind == MethodKind.Operator) AskOperator(reading, head, made, signature);
+        var isOther = method.Method is not { } before || !Alike.Methods(before, made);
+        if (isOther) method.Method = made;
+        if (made.HasBody)
+        {
+            var body = method.Body ?? new Piece { Of = method };
+            method.Body = body;
+            if (isNew || isOther) RenewPiece(body);
         }
+        else DropPiece(method.Body);
+        Backlog.End(reading);
     }
 
-    // ---- Several methods of one name: only in the library, where only the kinds of numbers differ
-
-    bool HasSame(List<MethodNumber> methods, MethodNumber number)
+    // The T's of the type, and behind them its own.
+    List<TypeId> VariablesOf(Reading reading, List<TypeId> ofType, Signature signature)
     {
-        var parameters = To.Methods[number.Number].Parameters.Select(parameter => parameter.Type);
-        return methods.Any(other => AreSame(To.Methods[other.Number].Parameters.Select(parameter => parameter.Type), parameters));
-    }
-
-    bool AreSame(List<TypeId> ones, List<TypeId> others)
-    {
-        for (var i = 0; i < ones.Count; i++)
-            if (To.Table.Bare(ones[i]) != To.Table.Bare(others[i])) return false;
-        return true;
-    }
-
-    bool AreForNumbers(MethodNumber one, MethodNumber other)
-    {
-        var a = To.Methods[one.Number];
-        var b = To.Methods[other.Number];
-        if (!To.Names.Types[a.In.Number].IsLibrary || a.Kind != b.Kind || a.OwnVariables != b.OwnVariables || a.Parameters.Count != b.Parameters.Count) return false;
-        for (var i = 0; i < a.Parameters.Count; i++)
-            if (!AreAlike(a.Parameters[i].Type, b.Parameters[i].Type)) return false;
-        return true;
-    }
-
-    // The narrower kinds of numbers come first, so that the first method that takes the arguments is the right one.
-    void AddByWidth(List<MethodNumber> methods, MethodNumber number)
-    {
-        var width = WidthOf(To.Methods[number.Number]);
-        var at = 0;
-        while (at < methods.Count && WidthOf(To.Methods[methods[at].Number]) <= width) at++;
-        methods.Insert(at, number);
-    }
-
-    int WidthOf(Method method) => method.Parameters.Sum(parameter => WidthIn(parameter.Type));
-
-    int WidthIn(TypeId type)
-    {
-        if (Numbers.KindOf(type) is { } kind) return kind switch { NumberKind.Byte => 1, NumberKind.Int => 2, NumberKind.Long => 3, NumberKind.Float => 4, NumberKind.Double => 5 };
-        return To.Table.Of(type) switch
+        List<TypeId> variables = [.. ofType];
+        foreach (var parameter in signature.TypeParameters)
         {
-            Declared x => x.Arguments.Sum(argument => WidthIn(argument)),
-            Maybe x => WidthIn(x.Of),
-            Callable x => WidthIn(x.Result) + x.Parameters.Sum(parameter => WidthIn(parameter)),
-            _ => 0,
-        };
+            var own = parameter.Name;
+            if (variables.Any(other => Table.Show(other) == own.Text)) Wrong(reading, own.At, $"there is already {Words.A(own.Text)}");
+            if (own.Text == signature.Name.Text) Wrong(reading, own.At, $"{own.Text} is the name of the method itself");
+            variables.Add(Table.MakeVariable(variables.Count, own.Text, parameter.Constraint));
+        }
+        return variables;
     }
 
-    bool AreAlike(TypeId one, TypeId other)
+    void AskExtension(Contents contents, TypeHead head, Method method, Name name)
     {
-        if (one == other || Numbers.KindOf(one) != null && Numbers.KindOf(other) != null) return true;
-        return To.Table.Of(one) switch
-        {
-            Declared a => To.Table.Of(other) is Declared b && a.Type == b.Type && AreAllAlike(a.Arguments, b.Arguments),
-            Maybe a => To.Table.Of(other) is Maybe b && AreAlike(a.Of, b.Of),
-            Callable a => To.Table.Of(other) is Callable b && AreAlike(a.Result, b.Result) && AreAllAlike(a.Parameters, b.Parameters),
-            _ => false,
-        };
-    }
-
-    bool AreAllAlike(List<TypeId> ones, List<TypeId> others)
-    {
-        if (ones.Count != others.Count) return false;
-        for (var i = 0; i < ones.Count; i++)
-            if (!AreAlike(ones[i], others[i])) return false;
-        return true;
-    }
-
-    // ---- Extensions and operators
-
-    void AddExtension(TypeNumber type, MethodNumber number)
-    {
-        var method = To.Methods[number.Number];
         if (method.Parameters.Count == 0) return;
         var extended = method.Parameters[0].Type;
-        if (To.Table.Of(extended) is Variable) Wrong(method.Name.At, "an extension method for every type is not possible; name a type behind this");
-        var declared = To.Names.Types[type.Number];
-        if (!declared.IsLibrary && Reserved.IsExtension(method.Name.Text, new Contents { Declarations = To, Table = To.Table }, extended)) WrongName(method.Name);
-        var space = To.Names.Files[method.File].Namespace;
-        if (!To.Extensions.ContainsKey(space)) To.Extensions[space] = [];
-        var byName = To.Extensions[space];
-        if (byName.GetOrNull(method.Name.Text) is { } others) others.Add(number);
-        else byName[method.Name.Text] = [number];
+        if (Table.Of(extended) is Variable) Wrong(contents.For, name.At, "an extension method for every type is not possible; name a type behind this");
+        if (!head.IsLibrary && Reserved.IsExtension(name.Text, contents, extended)) Wrong(contents.For, name.At, WrongName(name));
     }
 
-    void AddOperator(TypeNumber type, MethodDeclaration declaration, TypeMembers members, TypeReader reader)
+    void AskOperator(Reading reading, TypeHead head, Method method, Signature signature)
     {
-        var signature = declaration.Signature;
         var at = signature.Name.At;
         var count = signature.Parameters.Count;
-        if (signature.TypeParameters.Count > 0) Wrong(at, "an operator has no type parameters");
-        if (signature.Parameters.FirstOrNull(parameter => parameter.Default != null) is { } left) Wrong(left.Name.At, "an operator takes both sides; no value stands for one");
-        var method = MethodOf(type, signature, MethodKind.Operator, Access.Public, declaration.Body, members, reader);
-        if (method.Result == Types.None) Wrong(at, "an operator gives a result");
-        if (count != 2 && !(count == 1 && signature.Name.Text == "-")) Wrong(at, $"{signature.Name.Text} takes two values; only - can also stand in front of one");
-        else if (!method.Parameters.Any(parameter => parameter.Type == members.Self || parameter.Type == TypeTable.Unknown))
-            Wrong(at, $"one side of the operator is {To.Table.A(members.Self)}");
-        else if (members.Operators.Any(other => IsSameOperator(To.Methods[other.Number], method))) Wrong(at, $"there is already a {signature.Name.Text} for these types");
-        members.Operators.Add(new MethodNumber(To.Methods.Count));
-        members.Methods.Add(new MethodNumber(To.Methods.Count));
-        To.Methods.Add(method);
+        if (signature.TypeParameters.Count > 0) Wrong(reading, at, "an operator has no type parameters");
+        if (signature.Parameters.FirstOrNull(parameter => parameter.Default != null) is { } left) Wrong(reading, left.Name.At, "an operator takes both sides; no value stands for one");
+        if (method.Result == Types.None) Wrong(reading, at, "an operator gives a result");
+        if (count != 2 && !(count == 1 && signature.Name.Text == "-")) Wrong(reading, at, $"{signature.Name.Text} takes two values; only - can also stand in front of one");
+        else if (!method.Parameters.Any(parameter => parameter.Type == head.Self || parameter.Type == TypeTable.Unknown))
+            Wrong(reading, at, $"one side of the operator is {Table.A(head.Self)}");
     }
 
-    bool IsSameOperator(Method one, Method other) =>
-        one.Name.Text == other.Name.Text && one.Parameters.Count == other.Parameters.Count
-        && AreSame(one.Parameters.Select(parameter => parameter.Type), other.Parameters.Select(parameter => parameter.Type));
+    static string WrongName(Name name) => $"{name.Text} is a name that C# gives by itself; take another one";
+
+    // ---- All members of a type, put together: what each name means, and which facts are others now
+
+    void PutTogether(DeclaredType type)
+    {
+        type.IsLoose = false;
+        var facts = type.Facts;
+        if (type.Head is not { } head)
+        {
+            type.Errors = [];
+            _ = facts.Content.Set(null);
+            facts.Interfaces.Set([]);
+            facts.Required.Set([]);
+            _ = facts.Order.Set([]);
+            facts.SetMembers([]);
+            SetExtensions(type, []);
+            DropPiece(type.Maker);
+            type.MakerFields = [];
+            return;
+        }
+        var members = Members.Of(Table, type, head);
+        type.Errors = members.Errors;
+        type.Content = head.Kind switch
+        {
+            TypeKind.Class => new ClassContent(members.Fields, type.FieldNumbers.Count),
+            TypeKind.Interface => new InterfaceContent(members.Asked),
+            TypeKind.Value => type.Content is ValueContent x ? x with { HasOperators = members.HasOperators } : type.Content,
+            TypeKind.Union or TypeKind.Enum => type.Content,
+        };
+        if (facts.Content.Set(type.Content))
+        {
+            HasOtherSizes = true;
+            HasOtherGrowth = HasOtherGrowth || head.Variables.Count > 0;
+        }
+        facts.Interfaces.Set(type.Interfaces);
+        facts.Required.Set(members.Required);
+        if (facts.Order.Set(members.Statics)) HasOtherOrder = true;
+        facts.SetMembers(members.ByName);
+        SetExtensions(type, members.Extensions);
+        SetMaker(type, head);
+    }
+
+    // All initial values in the objects of a class are one piece, under the name of the class.
+    void SetMaker(DeclaredType type, TypeHead head)
+    {
+        if (head.Kind != TypeKind.Class || head.IsStatic)
+        {
+            DropPiece(type.Maker);
+            type.MakerFields = [];
+            return;
+        }
+        var start = Names.HeadingOf(Names.DeclarationOf(type.Sources[0])).Name.At.Start;
+        List<MakerField> fields = [];
+        foreach (var field in type.Fields)
+            if (field.Syntax.Kind == FieldKind.Instance && field.Syntax.Initial != null && field.Reading is { } reading)
+                fields.Add(new MakerField(field.Number, reading, field.Syntax.Name.At.Start - start));
+        var maker = type.Maker ?? new Piece { Of = type };
+        type.Maker = maker;
+        if (maker.Reading is { } made && Alike.All(type.MakerFields, fields, (one, other) => one == other))
+        {
+            made.Move(start);
+            return;
+        }
+        type.MakerFields = fields;
+        RenewPiece(maker);
+    }
+
+    // ---- Which types have an extension method of a name
+
+    void SetExtensions(DeclaredType type, List<string> names)
+    {
+        if (Alike.Names(type.Extensions, names)) return;
+        type.Extensions = names;
+        hasOtherExtensions = true;
+    }
+
+    void FindExtensions()
+    {
+        Dictionary<string, Dictionary<string, List<TypeNumber>>> all = [];
+        foreach (var type in Names.InOrder)
+            foreach (var name in type.Extensions)
+            {
+                if (!all.ContainsKey(type.Space)) all[type.Space] = [];
+                var inside = all[type.Space];
+                if (!inside.ContainsKey(name)) inside[name] = [];
+                inside[name].Add(type.Number);
+            }
+        Facts.SetExtensions(all);
+    }
 }

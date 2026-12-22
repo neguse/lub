@@ -14,7 +14,6 @@ record struct LocalRule(bool IsPattern, bool IsFixed);
 // The function that is being read: a method, a lambda in it or an initial value.
 class BodyReader
 {
-    public required Declarations Declarations;
     public required Written To;
     public required TypeReader Reader;
     public required Contents Contents;
@@ -33,20 +32,17 @@ class BodyReader
     public List<int> Kept = [];
     public List<int> Keeps = [];
 
-    // `name` is where the name of the piece stands.
-    public static BodyReader Start(Declarations declarations, Site site, Place name, Purpose purpose, TypeId result)
+    // `name` is where the name of the piece stands. `isTold`: whether what each expression turned out to be is kept for the tests.
+    public static BodyReader Start(Contents contents, Site site, Place name, Purpose purpose, TypeId result, bool isTold)
     {
-        var types = TypeTable.Over(declarations.Table);
-        var to = new Written { Home = new Home(name.File, name.Start), Table = types, Readings = declarations.KeepsReadings ? [] : null };
         var body = new BodyReader
         {
-            Declarations = declarations,
-            To = to,
+            To = new Written { Home = new Home(name.File, name.Start), Findings = isTold ? [] : null },
             Purpose = purpose,
             Around = null,
             Result = result,
-            Contents = new Contents { Declarations = declarations, Table = types },
-            Reader = new TypeReader { Names = declarations.Names, Table = types, Site = site, Errors = to.Errors, Mentions = to.Mentions },
+            Contents = contents,
+            Reader = new TypeReader { Contents = contents, Site = site },
         };
         body.Scopes.Enter();
         return body;
@@ -54,7 +50,6 @@ class BodyReader
 
     public static BodyReader Inside(BodyReader around) => new BodyReader
     {
-        Declarations = around.Declarations,
         To = around.To,
         Reader = around.Reader,
         Contents = around.Contents,
@@ -63,12 +58,15 @@ class BodyReader
         Result = TypeTable.Unknown,
     };
 
-    public TypeTable Table() => To.Table;
-    public string Show(TypeId type) => To.Table.Show(type);
-    public string A(TypeId type) => To.Table.A(type);
+    public TypeTable Table() => Contents.Table;
+    public string Show(TypeId type) => Contents.Table.Show(type);
+    public string A(TypeId type) => Contents.Table.A(type);
     public Site Where() => Reader.Site;
 
-    public void Wrong(Place at, string text) => To.Errors.Add(new Error(at, text));
+    public void Wrong(Place at, string text)
+    {
+        Contents.For.Errors.Add(new Error(at, text));
+    }
 
     public Operand Fail(Place at, string text)
     {
@@ -163,13 +161,13 @@ class BodyReader
 
     public Operand Note(Operand operand)
     {
-        if (To.Readings is { } readings && operand.Form is Typed typed) readings.Add(new Reading(operand.At, typed.Type, typed.Constant, false));
+        if (To.Findings is { } findings && operand.Form is Typed typed) findings.Add(new Finding(operand.At, typed.Type, typed.Constant, false));
         return operand;
     }
 
     public void NotePlace(Place at, TypeId type)
     {
-        if (To.Readings is { } readings) readings.Add(new Reading(at, type, null, true));
+        if (To.Findings is { } findings) findings.Add(new Finding(at, type, null, true));
     }
 
     // A call of a function with these types for its T's, as a number in Uses.

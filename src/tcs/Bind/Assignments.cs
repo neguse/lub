@@ -117,7 +117,7 @@ static class Assignments
         var name = syntax.Name;
         if (body.FindOwn(name, at) is { } local)
             return body.Rules[local].IsFixed ? Wrong(body, at, $"{name} is not set here; take another variable") : new LocalTarget(local, body.Locals[local].Type);
-        if (Lookup.OwnMembers(body).ByName.GetOrNull(name) is not { } member)
+        if (Lookup.OwnMember(body, name) is not { } member)
         {
             _ = Lookup.ReadName(body, at, syntax);
             return null;
@@ -148,24 +148,20 @@ static class Assignments
         if (body.Table().InMaybe(type) is { } inside) return Wrong(body, syntax.Of.At, Lookup.WhyMaybe(body, inside));
         if (body.Table().Of(type) is Tuple) return Wrong(body, at, "a part of a tuple never changes");
         if (name.Text == "Count" && body.Contents.ContainerOf(type) != ContainerKind.None) return Wrong(body, at, "Count is only read; Add and Remove change it");
-        if (body.Table().Of(type) is not Declared declared || body.Contents.MembersOf(type) is not { } members || members.ByName.GetOrNull(name.Text) is not { } member)
+        if (body.Table().Of(type) is not Declared declared || body.Contents.MemberOf(declared.Type, name.Text) is not { } member)
             return Wrong(body, name.At, $"{body.Show(type)} has no {name.Text}");
-        if (AccessOf(body, members, member) is { } access && !Lookup.CanSee(body, access, declared.Type)) return Wrong(body, name.At, Lookup.WhyHidden(body, name.Text, declared.Type));
-        if (member is StaticMember && owner is Operand) return Wrong(body, name.At, $"{name.Text} belongs to the type; write {body.Declarations.Names.Types[declared.Type.Number].Name}.{name.Text}");
-        if (member is FieldMember && members.Content is ClassContent content && self is { } code)
-        {
-            var field = member is FieldMember x ? x.Field : 0;
-            return new FieldTarget(code, field, body.Table().Fill(content.Fields[field].Type, declared.Arguments));
-        }
+        if (AccessOf(member) is { } access && !Lookup.CanSee(body, access, declared.Type)) return Wrong(body, name.At, Lookup.WhyHidden(body, name.Text, declared.Type));
+        if (member is StaticMember && owner is Operand) return Wrong(body, name.At, $"{name.Text} belongs to the type; write {body.Table().NameOf(declared.Type)}.{name.Text}");
+        if (member is FieldMember field && self is { } code) return new FieldTarget(code, field.Field, body.Table().Fill(field.Type, declared.Arguments));
         return ToMember(body, at, member, name.Text, null);
     }
 
     static Expression? NoCode() => null;
 
-    static Access? AccessOf(BodyReader body, TypeMembers members, Member member) => member switch
+    static Access? AccessOf(Member member) => member switch
     {
-        FieldMember x => members.Content is ClassContent content ? content.Fields[x.Field].Access : null,
-        StaticMember x => body.Declarations.Statics[x.Static.Number].Access,
+        FieldMember x => x.Access,
+        StaticMember x => x.Access,
         PartMember or ConstMember or EnumNameMember or MethodMember => null,
     };
 
@@ -173,12 +169,10 @@ static class Assignments
     {
         switch (member)
         {
-            case StaticMember x:
-                var field = body.Declarations.Statics[x.Static.Number];
-                return field.IsReadonly ? Wrong(body, at, $"{name} is readonly") : new StaticTarget(x.Static, field.Type);
+            case StaticMember x: return x.IsReadonly ? Wrong(body, at, $"{name} is readonly") : new StaticTarget(x.Static, x.Type);
             case FieldMember x:
                 if (self is not { } code) return Wrong(body, at, $"{name} belongs to an object, and there is no `this` here");
-                return Lookup.OwnMembers(body).Content is ClassContent content ? new FieldTarget(code, x.Field, content.Fields[x.Field].Type) : null;
+                return new FieldTarget(code, x.Field, x.Type);
             case PartMember: return Wrong(body, at, $"a part of a record struct never changes; write v = v with {{ {name} = ... }}");
             case ConstMember: return Wrong(body, at, $"{name} is a const");
             case EnumNameMember: return Wrong(body, at, $"{name} is a name of an enum");
