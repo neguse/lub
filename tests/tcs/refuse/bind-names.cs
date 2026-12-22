@@ -163,7 +163,7 @@ static class Bags
     }
 }
 //---- the parameters of a lambda with one name
-static class Bags { static List<int> Sums(List<int> all) => all.SelectTwo((a, a) => 3); } //! SelectTwo
+static class Bags { static List<int> Sums(List<int> all) => all.SelectTwo((a, a) => 3); } //! SelectTwo //! already
 static class Pairs { static int Fold(Func<int, int, int> add) => add(1, 2); static int Three() => Fold((a, a) => 3); } //! a
 //---- a loop in a loop with its name
 static class Bags

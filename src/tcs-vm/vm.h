@@ -81,9 +81,7 @@ typedef struct Function {
                      // types alone
   uint32_t frame_size;
   uint32_t taken; // how far the parameters go that a caller puts into the frame
-  bool is_lambda;
-  uint8_t change;          // of vm_run_program
-  struct Body *body;       // what is written into others, once somebody asks
+  bool is_settled; // `keeps` is what some code of this program counts on
   struct Written *written; // what `code` is a part of
 } Function;
 
@@ -180,14 +178,6 @@ typedef struct Routine {
                                                     // bytes
 } Routine;
 
-// Whether both are called in the same way.
-static inline bool has_same_form(const Routine *a, const Routine *b) {
-  return a->parameter_count == b->parameter_count && a->result == b->result &&
-         (a->parameter_count == 0 ||
-          memcmp(a->types, b->types,
-                 (size_t)a->parameter_count * sizeof(int32_t)) == 0);
-}
-
 // Where the places of a function count from. The file is -1 when tcs wrote it.
 typedef struct Home {
   int32_t file, start;
@@ -270,12 +260,9 @@ static inline const Program *program_of(const TcsProgram *program) {
 
 // ---- Code that is written
 
-// A statement, and for the code of a function that was written into another
-// one, the statement that calls it. The bytes count from the Home of the
-// function.
+// A statement. The bytes count from the Home of the function.
 typedef struct Spot {
-  int32_t function, start, end;
-  int32_t caller; // the number of a Spot, or -1
+  int32_t start, end;
 } Spot;
 
 typedef struct Mark {
@@ -290,7 +277,6 @@ typedef struct Mark {
 // A place where something gets a value.
 typedef struct Site {
   int32_t spot;
-  int32_t function;
   const char *name;
   const TcsType *type;
   uint8_t has_value;
@@ -305,10 +291,6 @@ typedef struct Written {
   int32_t code_count;
   Spot *spots;
   int32_t spot_count;
-  // The functions that are written into it, and behind them those whose
-  // parameters and results it counts on.
-  int32_t *others;
-  int32_t inside_count, other_count;
   // Only when it is watched.
   Mark *marks;
   int32_t mark_count;
@@ -558,19 +540,19 @@ void set_op(Code *code, Operation op);
 // Tells the runtime how the program is run.
 void vm_set_program(TcsProgram *program);
 
-TcsPlace vm_place(const Program *program, const Spot *spot);
+TcsPlace vm_place(const Program *program, int32_t function, const Spot *spot);
 
-// The functions that are under way, the last one first. `frame` is NULL for one
-// that was written into the next one.
+// The functions that are under way, the last one first.
 typedef struct Callers {
   const Vm *vm;
-  const Code *pc;
-  char *frame, *own;
-  const Written *written;
-  int32_t spot;
+  const Code *pc; // of the next one
+  char *next;
+  const Function *function; // of the one that vm_next_caller came to
+  const Spot *spot;
+  char *frame;
 } Callers;
-Callers vm_first_caller(const Vm *vm);
-bool vm_next_caller(Callers *it, const Spot **spot, char **frame);
+Callers vm_callers_of(const Vm *vm);
+bool vm_next_caller(Callers *it);
 
 // ---- Watching (vm_watch.c)
 

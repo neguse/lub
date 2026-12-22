@@ -30,10 +30,11 @@ class Gatherer
     List<Entry> rewritten = []; // those that are not in the last program as they are now
     List<int> left = []; // the functions that these had there
     int turn = 0; // of the last writer
-    static readonly Place nowhere = new Place(0, 0, 0);
+    static readonly Place Nowhere = new Place(0, 0, 0);
     int walk = 0; // the number of the walk, see Entry.Walk
     List<Entry> visited = []; // where this walk has been
     int counted = 0; // how many of them the last program had
+    int walked = 0; // and how many there were when it had come to everything
     bool isSettled = false; // whether the walk has come to everything
     bool isAnew = true; // whether it has begun again since the last program
     bool hasLost = false; // whether an entry does not use any more what the walk has found through it
@@ -262,8 +263,8 @@ class Gatherer
         {
             Name = name,
             IsRuntime = type.Space == Known.Library,
-            Parameters = parameters.Select(one => to.Type(one, nowhere)),
-            Result = to.Type(Table.Fill(method.Result, entry.Arguments), nowhere),
+            Parameters = parameters.Select(one => to.Type(one, Nowhere)),
+            Result = to.Type(Table.Fill(method.Result, entry.Arguments), Nowhere),
         };
         var last = Externals.Last(entry.Number);
         entry.External = SameIl.IsExternal(last, made) ? last : made;
@@ -361,13 +362,75 @@ class Gatherer
         {
             if (entry.Walk != walk) continue;
             if (entry.Source is MethodSource declared && declared.Method.Method is { } method) Rename(entry, method);
-            if (entry.Source is TypeSource type) FollowType(entry, type.Type, nowhere);
+            if (entry.Source is TypeSource type) FollowType(entry, type.Type, Nowhere);
             else Follow(entry, null);
         }
         Run();
         if (errors.Count > 0 || hasLost) return false;
         return !HasOtherStatics() || Order.Find(visited, 0) == null && Order.Wrong.Count == 0;
     }
+
+    // The walk comes only once to what is wrong with some types inside of something with T's, and says it at the first place that has led there.
+    // This says it at all the others.
+    void SayElsewhere()
+    {
+        var leading = FindLeading();
+        if (leading.Count == 0) return;
+        HashSet<Error> said = [];
+        foreach (var error in errors) said.Add(error);
+        foreach (var entry in visited)
+        {
+            if (entry.Arguments.Count > 0 || PieceOf(entry) is not { } piece || IsLeftOut(entry)) continue;
+            if (!entry.Needs.Any(need => leading.Contains(need.Entry))) continue;
+            // Its Needs have each only once.
+            if (piece.Written is { } written && written.IsTaken) Bodies.Read(piece);
+            if (piece.Reading is not { } reading) continue;
+            List<Need> all = [.. entry.Needs];
+            foreach (var use in piece.Written is { } now ? now.Uses : [])
+                if (use.Target is Method method) all.Add(new Need(EntryOfMethod(method, use.Arguments), use.At));
+                else if (use.Target is Ability ability) all.Add(new Need(EntryOfAnswer(ability, use.Arguments[0]), use.At));
+            foreach (var need in all)
+            {
+                List<string> texts = [];
+                FindWrong(need.Entry, leading, [], texts);
+                foreach (var text in texts)
+                {
+                    var error = new Error(reading.Placed(need.At), text);
+                    if (!said.Contains(error)) errors.Add(error);
+                    said.Add(error);
+                }
+            }
+        }
+    }
+
+    // What is wrong by itself, and all that has its place from where it is asked for and leads there.
+    HashSet<Entry> FindLeading()
+    {
+        HashSet<Entry> leading = [];
+        var inside = visited.Where(entry => (entry.Arguments.Count > 0 || PieceOf(entry) == null) && !IsLeftOut(entry));
+        foreach (var entry in inside)
+            if (entry.Faults != null) leading.Add(entry);
+        var before = 0;
+        while (before < leading.Count)
+        {
+            before = leading.Count;
+            foreach (var entry in inside)
+                if (entry.Needs.Any(need => leading.Contains(need.Entry))) leading.Add(entry);
+        }
+        return leading;
+    }
+
+    static void FindWrong(Entry entry, HashSet<Entry> leading, HashSet<Entry> been, List<string> texts)
+    {
+        if (!leading.Contains(entry) || been.Contains(entry)) return;
+        been.Add(entry);
+        foreach (var fault in entry.Faults ?? []) texts.Add(fault.Text);
+        foreach (var need in entry.Needs) FindWrong(need.Entry, leading, been, texts);
+    }
+
+    // Whether the walk does not go into it: into a wrong body, or into what belongs to a type that can not be.
+    bool IsLeftOut(Entry entry) =>
+        bad.Count > 0 && IsInBadType(entry) || entry.Source is TypeSource type && bad.Contains(type.Type) || PieceOf(entry) is { } piece && (piece.Reading is not { } reading || reading.Errors != null);
 
     void ForgetBacklog()
     {
@@ -404,10 +467,11 @@ class Gatherer
         isAnew = true;
         ForgetBacklog();
         var before = wrong.Count;
-        for (var i = 0; i < Enum.GetValues<Plain>().Count; i++) Ask(EntryOfType(new TypeId(i)), nowhere, null);
+        for (var i = 0; i < Enum.GetValues<Plain>().Count; i++) Ask(EntryOfType(new TypeId(i)), Nowhere, null);
         AskRoots();
         foreach (var game in games) Ask(EntryOfGame(game), Names.HeadingOf(Declared.Names.DeclarationOf(game.Sources[0])).Name.At, null);
         Run();
+        if (wrong.Count > before) SayElsewhere();
         if (wrong.Count > before || said.Count > 0) return;
         errors = [];
         var rooted = visited.Count;
@@ -430,6 +494,7 @@ class Gatherer
         }
         // What was in the last program and can not stay now may come back before there is another one.
         isSettled = wrong.Count == 0 || Kept.All(entry => entry.Walk == walk);
+        walked = visited.Count;
         Declared.HasOtherNames = false;
     }
 
@@ -441,7 +506,9 @@ class Gatherer
         var isOther = Declared.HasOtherNames || begin != main || !Alike.All(all, games, (one, other) => one == other);
         main = begin;
         games = all;
-        if (!isSettled || isOther || said.Count > 0 || !GoOn()) WalkAll(said, wrong);
+        // What leaves and comes back is in `visited` more than once.
+        var isLong = visited.Count > walked * 2;
+        if (!isSettled || isOther || isLong || said.Count > 0 || !GoOn()) WalkAll(said, wrong);
         if (wrong.Count > 0) return new Refused(wrong);
         MarkBoxes();
         return Finish(files);
@@ -482,7 +549,7 @@ class Gatherer
     {
         if (entry.Walk == walk || !IsDeclared(entry)) return;
         var first = visited.Count;
-        Ask(entry, nowhere, null);
+        Ask(entry, Nowhere, null);
         Run();
         if (errors.Count == 0) return;
         errors = [];
