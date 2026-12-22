@@ -36,6 +36,18 @@ class A
         c = c + 1;
     }
 }
+//---- a catch and a finally that stand before the end of the try
+class A
+{
+    static void B(int c)
+    {
+        try { c++; catch } (Exception e) { c--; } //! there is no try //! there is no catch //! expected )
+    }
+    static void F(int c)
+    {
+        try { c++; finally } { c--; } //! there is no try //! there is no finally
+    }
+}
 //---- variables
 class A
 {

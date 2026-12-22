@@ -362,7 +362,7 @@ static class StatementParser
             _ = ReadOne(tokens);
         }
         else ReadForeignBlock(tokens);
-        while (tokens.Now().Text == "catch" || tokens.Now().Text == "finally") ReadForeignBlock(tokens);
+        while (tokens.TextAhead(0) == "catch" || tokens.TextAhead(0) == "finally") ReadForeignBlock(tokens);
         if (token.Text == "do" && tokens.Is(TokenKind.While)) ReadForeignBlock(tokens);
         _ = tokens.Take(TokenKind.Semicolon);
         return new BlockSyntax([]);
