@@ -672,14 +672,9 @@ TcsList *tcs_list(TcsHeap *heap, const TcsType *type, int32_t count) {
   return list;
 }
 
-TcsList *tcs_list_filled(TcsHeap *heap, const TcsType *type, const void *item,
-                         int32_t count) {
-  TcsList *list = tcs_list_space(heap, type, count);
-  if (count <= 0)
-    return list;
-  size_t size = type->of->size, all = (size_t)count * size;
-  char *items = list->items;
-  list->count = count;
+void tcs_fill(void *space, const void *item, size_t size, int32_t count) {
+  size_t all = (size_t)count * size;
+  char *items = space;
   // A size that is a constant lets the C compiler write many at once.
   switch (size) {
   case 1:
@@ -697,7 +692,6 @@ TcsList *tcs_list_filled(TcsHeap *heap, const TcsType *type, const void *item,
     for (size_t at = 0; at < all; at += size)
       memcpy(items + at, item, size);
   }
-  return list;
 }
 
 void tcs_list_grow(TcsHeap *heap, TcsList *list, int32_t more) {
