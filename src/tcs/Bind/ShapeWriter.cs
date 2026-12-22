@@ -8,9 +8,9 @@ namespace Bind;
 class ShapeWriter
 {
     public required EntryWriter To;
-    static readonly Place nowhere = new Place(0, 0, 0);
+    static readonly Place Nowhere = new Place(0, 0, 0);
 
-    TypeId Number(TypeId type) => To.Type(type, nowhere);
+    TypeId Number(TypeId type) => To.Type(type, Nowhere);
 
     public Shape Write(TypeId type)
     {
@@ -80,7 +80,7 @@ class ShapeWriter
         List<Implementation> implements = [];
         foreach (var one in To.Contents.InterfacesOf(type) ?? [])
             if (To.Contents.ContentIn(one) is { } asked && asked is InterfaceContent wanted)
-                implements.Add(new Implementation(Number(one), wanted.Methods.Select(method => To.Function(To.Contents.MethodIn(declared.Type, method.Name), declared.Arguments, nowhere))));
-        return new ClassShape(fields, To.Maker(type, nowhere), implements);
+                implements.Add(new Implementation(Number(one), wanted.Methods.Select(method => To.Function(To.Contents.MethodIn(declared.Type, method.Name), declared.Arguments, Nowhere))));
+        return new ClassShape(fields, To.Maker(type, Nowhere), implements);
     }
 }
