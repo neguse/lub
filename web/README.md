@@ -97,6 +97,7 @@ dotnet run -p:Web=true --project tests/lub-test -- --label web-site --web-url ht
 | label | file | 中身 |
 | --- | --- | --- |
 | `web-site` | `Tests/WebSite.cs` | 入口の page。起動、保存した編集の反映、通らない build の診断、通らない project での起動、並べる表示、サンプル、メニューと Doc の page、保存した .cs の整形、同じ origin の 404 |
+| `web-site` | `Tests/WebXr.cs` | 入口の page の lider を XR で。両目の絵とその色とずれ、見つめた窓の focus、両手の trigger と grip と stick とボタン、画面のキーボード、XR の始まりと終わり。headset は page に入れる偽物 (`Web/mock-headset.js`) |
 | `web` | `Tests/Web.cs` | `tests/cs` の test を全部 player の page で走らせ、終了コードを確かめる。走らせない test とその理由は `tests/cs/tests.json` の `webSkip` |
 | `web-export` | `Tests/WebExport.cs` | `lub export web` が書いた page を 1 枚だけで開き、テストが PASS を出すことと、shader の cache と写した file を確かめる。web の player (`build/wasm/vm/`) が要る |
 

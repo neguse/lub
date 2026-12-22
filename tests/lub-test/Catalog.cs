@@ -20,6 +20,7 @@ public static class Catalog
         tests.AddRange(Tests.WebControl.All(site));
         tests.AddRange(Tests.WebTcsPlayer.All(site));
         tests.AddRange(Tests.WebSite.All(site));
+        tests.AddRange(Tests.WebXr.All(site));
 #endif
         tests.AddRange(Tests.Leaks.All(site));
         tests.AddRange(Tests.Ios.All(site));
