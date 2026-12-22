@@ -11,7 +11,7 @@ static partial class Math
     public static partial float Abs(float x);
     public static partial double Abs(double x);
 
-    /// -1, 0 or 1.
+    /// 負なら -1、0 なら 0、正なら 1。
     public static partial int Sign(int x);
     public static partial int Sign(long x);
     public static partial int Sign(float x);
@@ -27,7 +27,8 @@ static partial class Math
     public static partial float Max(float a, float b);
     public static partial double Max(double a, double b);
 
-    /// The number between `low` and `high` that is nearest to x. `low` where the two are the wrong way round.
+    /// `low` から `high` までの数のうち、`x` に最も近いもの。
+    /// `low` が `high` より大きければ `low` になる。
     public static partial int Clamp(int x, int low, int high);
     public static partial long Clamp(long x, long low, long high);
     public static partial float Clamp(float x, float low, float high);
@@ -36,11 +37,14 @@ static partial class Math
     public static partial float Sqrt(float x);
     public static partial double Sqrt(double x);
 
-    /// The next whole number below, above, and the nearest one. A number in the middle goes to the even one.
+    /// `x` 以下で最も大きい整数。
     public static partial float Floor(float x);
     public static partial double Floor(double x);
+    /// `x` 以上で最も小さい整数。
     public static partial float Ceiling(float x);
     public static partial double Ceiling(double x);
+    /// `x` に最も近い整数。
+    /// ちょうど真ん中なら偶数のほうになる。
     public static partial float Round(float x);
     public static partial double Round(double x);
 
@@ -50,6 +54,6 @@ static partial class Math
     public static partial float Atan2(float y, float x);
     public static partial float Pow(float x, float y);
     public static partial float Exp(float x);
-    /// The natural one.
+    /// 自然対数。
     public static partial float Log(float x);
 }
