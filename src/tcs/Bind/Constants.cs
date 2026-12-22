@@ -51,9 +51,15 @@ static class Constants
 
     static void ReadDefault(Declarations declarations, DefaultValue value, TypeId type, Site site)
     {
-        if (type == TypeTable.Unknown) value.Value = new NoConstant();
-        else value.Value = Evaluate(declarations, value.Syntax, type, site);
+        value.Value = type == TypeTable.Unknown ? new NoConstant() : Evaluate(declarations, value.Syntax, type, site);
+        // C# has no constant that is a case of a union.
+        if (value.Value is not Constant || !IsUnion(declarations, type)) return;
+        declarations.ConstErrors.Add(new Error(value.Syntax.At, $"only null stands for a union that is left out; write {Words.A(declarations.Table.Show(declarations.Table.InMaybe(type) ?? type))}? with null"));
+        value.Value = new NoConstant();
     }
+
+    static bool IsUnion(Declarations declarations, TypeId type) =>
+        declarations.Table.Of(declarations.Table.InMaybe(type) ?? type) is Declared x && declarations.Names.Types[x.Type.Number].Declaration is UnionDeclaration;
 
     static ConstState Evaluate(Declarations declarations, ExpressionSyntax syntax, TypeId type, Site site)
     {
