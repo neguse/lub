@@ -10,6 +10,7 @@ static partial class B
     public static int H(); //! a method has a body
 }
 partial enum I { J } //! an enum is not partial
+partial interface L { void M(); } //! an interface is not partial
 private class K { } //! there is no private
 //---- a partial method in a type that is none
 static class A
