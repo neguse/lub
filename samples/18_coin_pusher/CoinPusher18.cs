@@ -290,7 +290,7 @@ class CoinPusher18 : IGame
         {
             Eye = new Vec3(0, 3.3f, 4.4f),
             Target = new Vec3(0, -0.35f, -0.35f),
-            Fov = 44,
+            Fov = MathUtil.Radians(44),
             Far = 50,
         });
     }

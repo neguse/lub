@@ -78,9 +78,10 @@ typedef struct { int32_t has; LubDecodedAudio value; } G_Maybe_DecodedAudio;
 typedef struct { TcsString * site; TcsString * text; } G_TraceValue;
 typedef struct { TcsString * path; TcsString * name; TcsString * text; TcsString * type; TcsString * id; int32_t count; bool cycle; } G_InspectNode;
 typedef struct { TcsString * type; TcsString * path; TcsString * id; } G_InspectInstance;
-typedef struct { TcsString * site; float ms; int32_t bytes; int32_t allocs; } G_ProfileLine;
+typedef struct { TcsString * site; float seconds; int32_t bytes; int32_t allocs; } G_ProfileLine;
 typedef struct { TcsString * site; TcsString * holder; int32_t count; int32_t bytes; } G_KeptObject;
-typedef struct { TcsString * site; TcsString * target; float ms; int32_t draws; } G_GpuPass;
+typedef struct { int32_t has; float value; } G_Maybe_float;
+typedef struct { TcsString * site; TcsString * target; G_Maybe_float seconds; int32_t draws; } G_GpuPass;
 typedef struct { int32_t version; LubVec2 gravity; float fixed_dt; int32_t substeps; int32_t max_steps; bool sleep; bool continuous; float hit_event_threshold; } G_WorldOptions2d;
 typedef struct { int32_t version; LubPhys2dBodyType type; LubVec2 position; float angle; LubVec2 velocity; float angular_velocity; bool awake; bool fixed_rotation; bool bullet; bool enabled; bool sleep; float sleep_threshold; float gravity_scale; float linear_damping; float angular_damping; } G_BodyOptions2d;
 typedef struct { LubVec2 half_size; LubVec2 center; float angle; } G_BoxShape2d;
@@ -107,7 +108,6 @@ typedef struct { int32_t has; LubShapeRef2d value; } G_Maybe_ShapeRef2d;
 typedef struct { int32_t has; LubChainRef2d value; } G_Maybe_ChainRef2d;
 typedef struct { int32_t has; LubJointRef2d value; } G_Maybe_JointRef2d;
 typedef struct { TcsString * joint; LubPhys2dJointType type; TcsString * a; TcsString * b; } G_JointView2d;
-typedef struct { int32_t has; float value; } G_Maybe_float;
 typedef struct { G_JointView2d view; LubVec2 force; float torque; float linear_separation; float angular_separation; G_Maybe_float angle; G_Maybe_float translation; G_Maybe_float speed; G_Maybe_float length; G_Maybe_float motor_force; G_Maybe_float motor_torque; } G_JointInfo2d;
 typedef struct { G_ShapeView2d view; LubPhys2dShapeKind kind; float density; float friction; float restitution; LubCollisionFilter filter; bool sensor; bool contact_events; bool hit_events; bool sensor_events; bool pre_solve; LubBounds2d bounds; } G_ShapeInfo2d;
 typedef struct { G_ShapeView2d shape; LubVec2 point; LubVec2 normal; float fraction; } G_RayHit2d;
@@ -732,7 +732,7 @@ static void out_ProfileLine(TcsHeap *heap, const LubProfileLine *from, G_Profile
   (void)heap;
   memset(to, 0, sizeof(*to));
   to->site = string(heap, from->site);
-  to->ms = from->ms;
+  to->seconds = from->seconds;
   to->bytes = from->bytes;
   to->allocs = from->allocs;
 }
@@ -751,7 +751,10 @@ static void out_GpuPass(TcsHeap *heap, const LubGpuPass *from, G_GpuPass *to) {
   memset(to, 0, sizeof(*to));
   to->site = string(heap, from->site);
   to->target = string(heap, from->target);
-  to->ms = from->ms;
+  if (from->has_seconds) {
+    to->seconds.has = 1;
+    to->seconds.value = from->seconds;
+  }
   to->draws = from->draws;
 }
 

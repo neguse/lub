@@ -2273,7 +2273,7 @@ class Lider : IGame
     {
         Eye = new Vec3(0, 0, 0),
         Target = new Vec3(0, 0, 1),
-        Fov = degrees,
+        Fov = MathUtil.Radians(degrees),
         Near = 0.05f,
         Far = 100,
         Aspect = (float)viewportW / viewportH,

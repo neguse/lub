@@ -187,7 +187,7 @@ class Sponza14 : IGame
         var toView = Mat4.LookAtLh(eye, eye + Forward(), Vec3.Up);
         var toWorld = toView.RigidInverse(eye);
         // It turns the picture upside down, and the last pass turns it back
-        var proj = Mat4.PerspectiveLh(55, (float)width / height, 0.05f, 80);
+        var proj = Mat4.PerspectiveLh(MathUtil.Radians(55), (float)width / height, 0.05f, 80);
         proj = proj with { M11 = -proj.M11 };
         var viewProj = proj * toView;
         var model = Mat4.ScaleTrans(SceneScale, Vec3.Zero);

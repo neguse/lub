@@ -273,7 +273,7 @@ class Iroha21 : IGame
         {
             var kind = Kinds[ball.Level];
             fonts.Large.Char(kind.Letter, camera.Sx(ball.At.X), camera.Sy(ball.At.Y),
-                LetterSize(kind.Radius), ball.Angle, Ink, centered: true);
+                LetterSize(kind.Radius), -ball.Angle, Ink, centered: true);
         }
         if (over) DrawGameOver(fonts);
         else

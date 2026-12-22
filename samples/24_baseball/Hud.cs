@@ -44,7 +44,7 @@ class Hud
     void DrawBoard(Text font, ScoreBoard board, Runners runners)
     {
         batch.Rect(20, 16, 616, 52, Ink with { A = 0.95f });
-        batch.Rect(20, 16, 5, 52, Color.Hex(Scene.ColorOf(board.Batting)));
+        batch.Rect(20, 16, 5, 52, Scene.ColorOf(board.Batting));
         DrawBase(runners, 1, 612, 47);
         DrawBase(runners, 2, 596, 31);
         DrawBase(runners, 3, 580, 47);

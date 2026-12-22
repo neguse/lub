@@ -57,8 +57,8 @@ static void collects(void *host, bool begins) {
     d->pause_count--;
   }
   d->pauses[(d->pause_first + d->pause_count++) % PAUSES] =
-      (LubGcPause){(float)((double)(now - d->collecting) / 1e6),
-                   (int32_t)(tcs_memory(d->heap)->old_bytes / 1024)};
+      (LubGcPause){(float)((double)(now - d->collecting) / 1e9),
+                   (int32_t)SDL_min(tcs_memory(d->heap)->old_bytes, INT32_MAX)};
 }
 
 // ---- The time of the lines
@@ -414,7 +414,7 @@ static void add_costs(void *context, const TcsLine *line) {
   LubProfileLine *item =
       (LubProfileLine *)next_item(list, sizeof(LubProfileLine));
   *item = (LubProfileLine){site_of(list->asker, line->path, line->line),
-                           (float)line->microseconds / 1000.0f,
+                           (float)((double)line->microseconds / 1e6),
                            (int32_t)line->bytes, line->made};
 }
 
