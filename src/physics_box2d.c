@@ -1350,7 +1350,9 @@ static void apply_distance_joint(b2JointId id, const LubDistanceJoint2d *o) {
   if (b2DistanceJoint_GetRestLength(id) != length)
     b2DistanceJoint_SetRestLength(id, length);
   JointParts p = JOINT_PARTS(*o);
-  b2DistanceJoint_EnableSpring(id, p.spring_on);
+  // Without its spring the joint of the library is a rod, whatever its limit
+  // and motor say. A spring of 0 Hz leaves the bodies to those two.
+  b2DistanceJoint_EnableSpring(id, p.spring_on || p.limit_on || p.motor_on);
   b2DistanceJoint_SetSpringHertz(id, p.spring.hertz);
   b2DistanceJoint_SetSpringDampingRatio(id, p.spring.damping_ratio);
   b2DistanceJoint_EnableLimit(id, p.limit_on);

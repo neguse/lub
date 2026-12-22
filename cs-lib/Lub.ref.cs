@@ -1419,9 +1419,9 @@ class ChainOptions2d
     public bool SensorEvents = false;
 }
 
-/// 2 つの取り付け位置の間を Length に保つ。
-/// Spring があれば、ばねで寄せる。
-/// Limit は長さの範囲、Motor は伸び縮みの速さで、どちらも Spring があるときだけ効く (ばねが要らなければ Hertz を 0 にする)。
+/// 2 つの取り付け位置の間の長さを決める。
+/// Spring は Length に寄せるばね、Limit は長さの範囲、Motor は伸び縮みの速さ。
+/// どれも無ければ、Length のままの棒になる。
 class DistanceJoint2d
 {
     public float Length = 1;
@@ -1992,9 +1992,9 @@ record struct CompoundShape3d(List<CompoundPart3d> Parts);
 union Shape3d(SphereShape3d, BoxShape3d, CapsuleShape3d, CylinderShape3d, ConeShape3d, HullShape3d, MeshShape3d,
     HeightFieldShape3d, CompoundShape3d);
 
-/// 2 つの取り付け位置の間を Length に保つ。
-/// Spring があれば、ばねで寄せる。
-/// Limit は長さの範囲、Motor は伸び縮みの速さで、どちらも Spring があるときだけ効く (ばねが要らなければ Hertz を 0 にする)。
+/// 2 つの取り付け位置の間の長さを決める。
+/// Spring は Length に寄せるばね、Limit は長さの範囲、Motor は伸び縮みの速さ。
+/// どれも無ければ、Length のままの棒になる。
 class DistanceJoint3d
 {
     public float Length = 1;
