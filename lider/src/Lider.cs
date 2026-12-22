@@ -1,23 +1,7 @@
-// The lider entry point.
-// lub edit runs it (lub edit Game.csproj); it opens and runs the game (Options.Game) in a separate VM (OpenGame). It shows the game image on screen and draws the code space on top of it.
-// Arrangements (which windows go on which screen, by which rule) can be recorded and restored by name (Arrangement).
-// Two are built in: the game image on the left with the code panels on the right, and the code panels overlaid on the game image; at startup the side-by-side one is used. Alt+L switches to the next arrangement.
-// The keyboard goes to the focused window, and the mouse goes to the window it points at.
-// F1 moves focus between the game image and Code (while focus is on the game, the panels stay in place, faded). Focus also moves to a window you press.
-// At startup only the game image is shown and focus is on the game (the command screen:hide switches to the game image only and back).
-// Operations are named commands; key bindings live in Keymap, and commands can also be called by name from the Ctrl+P search.
-// Key bindings can be changed with the command keys:set (pick a command, then the next key pressed is bound to it). Changes are written to a per-user file. The command keys:reset restores the defaults.
-// Left click on a panel places the cursor. While the game is paused, left click on empty space opens the code that drew the game object, and middle click points at the game object even if code is in front of it.
-// Panels are laid out in one horizontal row. In non-XR, right-drag on a panel reorders it (the wheel while dragging resizes it), and right-drag outside the panels moves the row.
-// While Alt is held, screen outlines and name tags are shown. A movable screen is moved along its surface by right-dragging its tag, and nearer or farther with the wheel while dragging (the command screen:anchor switches between fixing it to the view and placing it in the world).
-// Alt + arrow moves to the adjacent window, Alt + Shift + arrow reorders, and Alt + number moves to the panel with that number. In non-XR the view slides until the focused panel is visible.
-// lider reads its font in data/ of its project, and the rest through its mounts: work/ (the game's directory, or the directory lider was started in),
-// liderdata/ the user's data directory of lider (key bindings, kana-kanji learning data), and dict/ the kana-kanji dictionary (lub edit).
-// What it is told at start (the game, the file to open, ...) are its arguments (Options).
-// Time: F5 pauses / resumes the game; while paused, F6 steps back 1 frame and F7 steps forward 1 frame. Shift+F5 recreates the game from the start.
-// Ctrl+E jumps through the compile error lines in order.
-// Alt+D shows the saved version and the draft version (compiled from the unsaved text) of the game side by side. Alt+D again goes back.
-// While they are side by side, input goes to both games, and the command game:copy-to-draft copies the current state of the saved version into the draft version (DraftGame).
+// lider: `lub edit Game.csproj` runs it. It runs the game as an app of its own (OpenGame), shows its picture, and draws the space with the code on top.
+// What each part does is in the file of its name; here is what they do together: what a frame does, who gets an input, and what the commands do.
+// The windows and where they are seen are in Stage, which each part is handed. What a part wants to have done by another one, it returns.
+// How lider is used is in ../README.md.
 using Lub;
 using Lubx;
 using LiderCore;
@@ -27,39 +11,41 @@ class Lider : IGame
 {
     public Stage Stage = new Stage { };
     public OpenGame Game = new OpenGame { };
+    // Number of times the game took in saved source
+    public int Reloads = 0;
+
+    // What is known about the code: its files and declarations, the values of its fields in the game, and what its lines cost
+    public Search Search = new Search { };
+    public FieldValues Fields = new FieldValues { };
+    public LoadProfile Costs = new LoadProfile { };
+    // How often the declarations are read again while nobody looks for them (frames), and the frames until then
+    const int RereadFrames = 15;
+    int rereadIn = 0;
+
+    // What is seen
     public GameWindows Pictures = new GameWindows { };
-    // The recorded frames of the game, over the bottom edge of its picture
     TimelineView Timeline = new TimelineView { };
-    // Alt+I shows it and moves focus to it, or hides it if it has focus; the left hand's X also toggles it
-    public InspectorPanel Inspector = new InspectorPanel { };
-    public Slide Slide = new Slide { };
-    public ScreenTags Tags = new ScreenTags { };
-    public Edges Edges = new Edges { };
     public CodePanels Panels = new CodePanels { };
+    public InspectorPanel Inspector = new InspectorPanel { };
     public Titles Titles = new Titles { };
-    public Picks Picks = new Picks { };
+    public Edges Edges = new Edges { };
+    public ScreenTags Tags = new ScreenTags { };
     public OnScreenKeyboard Keyboard = new OnScreenKeyboard { };
-    Hands Hands = new Hands { };
     public Palette Palette = new Palette { };
     HintPanel Hints = new HintPanel { };
+    public Effects Effects = new Effects { };
+    public Fonts Fonts = new Fonts { };
+
+    // What the user moves and asks with
+    Hands Hands = new Hands { };
+    public Slide Slide = new Slide { };
+    public Picks Picks = new Picks { };
+
+    // What has a name, or is kept in a file
     public Arrangements Arrangements = new Arrangements { };
     SavedStates States = new SavedStates { };
     KeyFile Keys = new KeyFile { };
-    public Effects Effects = new Effects { };
     public RecordingLog Log = new RecordingLog { };
-    public Fonts Fonts = new Fonts { };
-    // Number of times the game took in saved source
-    public int Reloads = 0;
-    // Search for files and declarations (Ctrl+P). Angle on the cylinder where the board goes, and the height of its top edge
-    public Search Search = new Search { };
-    // Current values shown on field declaration lines
-    public FieldValues Fields = new FieldValues { };
-    // Per-line load (shown in the panel's line column or tag, and in the load list on the inspector board)
-    public LoadProfile Costs = new LoadProfile { };
-
-    int fieldFrames = 0;
-    // Interval for reloading declarations
-    const int ScanFrames = 15;
 
     public void Init()
     {
@@ -84,10 +70,9 @@ class Lider : IGame
         // Show the difference between the text and the running version inside the panel (inline) from the start (can be switched with the command code:diff-side)
         if (Options.InlineDiff)
             Panels.Beside = false;
-        // Record from startup, even when lider is not shown, so it can go back to frames before pausing.
-        // While recording, the whole game state (statics and the objects reachable from them) is copied before each game step, so every frame is heavier by that much.
-        // --rewind 0 disables recording
-        Record(Options.Rewind);
+        // From the start, also while lider is not shown, so that one can go back to frames before the pause.
+        // The whole state of the game is copied before each of its steps, which makes every frame heavier by that much
+        Game.Keep(Options.Rewind);
         var work = Stage.Work;
         work.OpenFolder(Options.Root != "" ? Paths.Normalize(Options.Root) : Game.Dir());
         // The columns and lines of the editor are those of the characters that lider draws
@@ -110,72 +95,205 @@ class Lider : IGame
             work.FocusOn(Options.Open);
     }
 
-    // What the focused code window is to say, besides what belongs to its file
-    public List<string> Notices()
+    // ---- The frame
+
+    public void Frame(float dt)
     {
-        List<string> notices = [];
-        if (Game.Draft is { } draft && draft.Notice != "")
-            notices.Add(draft.Notice);
-        if (StateNotice != "")
-            notices.Add(StateNotice);
-        return notices;
+        var w = Stage.Work;
+        // The last frame before lider ends or starts over
+        if (App.Quitting())
+            Session.Save(w, Sys.Seconds());
+        foreach (var e in Input.Events())
+            TakeEvent(e);
+        TakeAnswer(w);
+        StepGame(w, dt);
+        TakeNews(w);
+        if (Stage.Hidden || !Quad3d.Ensure())
+            return;
+        Prepare(w, dt);
+        if (Xr.Active())
+            DrawEyes(w, dt);
+        else
+            DrawDisplay(w, dt);
     }
 
-    // Sets the number of frames to record (--rewind; 0 disables recording)
-    public void Record(int frames)
+    // Runs the versions of the game by one frame, and copies their pictures to the display
+    void StepGame(Workspace w, float dt)
     {
-        Game.Keep(frames);
-    }
-
-    // Moves focus to the game image window (the keyboard reaches the game)
-    public void FocusGame()
-    {
-        var work = Stage.Work;
-        work.FocusTo(Pictures.Saved);
-        if (Search.Shown)
-            Search.Cancel(work);
-    }
-
-    // Moves focus to the Code window (hidden screens are shown)
-    public void FocusCode()
-    {
-        var work = Stage.Work;
-        SetHidden(false);
-        work.FocusCode();
-    }
-
-    // Shows only the game image / restores. When switching to the game image only, moves focus to the game
-    public void SetHidden(bool on)
-    {
-        Stage.Hidden = on;
+        var (width, height) = Gfx.Size();
+        var display = !Xr.Active();
+        if (display)
+            Stage.Eye.Stand(width, height);
         Stage.PutAway();
-        if (on)
-            FocusGame();
+        GameWindows.Watch(w, Game);
+        Stage.Project(width, height);
+        // The keyboard is with the game while its window has the focus, the mouse while it is on its picture
+        var mouse = Input.MousePos();
+        Pictures.Point(Stage, Game, mouse.X, mouse.Y);
+        Pictures.Step(Stage, Game, Fonts.PixelRatio, w.OnGame(), MouseForGame(w, mouse.X, mouse.Y), dt);
+        // XR draws only to the eyes (DrawScene)
+        if (display)
+            ScreenView.Draw(w.Screens, width, height, w.InSpace is { } behind ? behind.Content.Picture() : null);
+        Timeline.Step(Game, dt);
+        if (display)
+            Timeline.Draw(TimelinePlace(), width, height);
     }
 
-    // Whether mouse input at screen (x, y) belongs to the game.
-    // While the game runs, it goes to the game unless it points at a lider element. While paused, lider takes it over the game image too (to inspect the code that drew it)
-    bool MouseForGame(Workspace w, float x, float y)
+    // Takes what happened to the game, and what was read from files. It goes on while only the game is shown
+    void TakeNews(Workspace w)
     {
-        if (Stage.Hidden)
-            return true;
+        var change = Game.Saved.Changed();
+        if (change.Reloaded)
+        {
+            Reloads++;
+            w.Reloaded(change.Restarted);
+        }
+        if (change.Errors is { } errors)
+            w.TakeErrors(errors);
+        Game.EndStep();
+        Stage.FitCode();
+        Inspector.Board.Lapse();
+        if (Arrangements.Load(w))
+            ListCommands();
+        Keys.Load(w.Editor.Keymap);
+        Inspector.Arrange(Stage, Slide.Area != null);
+        Inspector.TakeTrace(w, Game);
+        Costs.Refresh(Game.Watched());
+        Costs.Viewing = Inspector.Board.Shown && Inspector.Board.Load;
+        Log.TakeFocus(!w.OnGame() && !Search.Shown && w.Focus() is { } typed ? typed.Path() : "");
+    }
+
+    // Brings everything that is seen up to date: the textures, which are drawn outside the pass to the display, and the places of the windows
+    void Prepare(Workspace w, float dt)
+    {
+        PanelView.DeclareShaders();
+        Effects.Cues.Declare();
+        Stage.Fade(dt);
+        w.Tick(dt);
+        w.Sync();
+        if (Picks.Take(w, Search) is { } drawn)
+            GoToDrawn(w, drawn);
+        Fields.Refresh(Game);
+        Inspector.FollowScope(Game, Fields);
+        if (Search.Shown || Inspector.Board.Shown || rereadIn == 0)
+        {
+            Search.Refresh(w);
+            rereadIn = RereadFrames;
+        }
+        rereadIn--;
+        var text = Fonts.OnPanels(Stage.Eye.Unrolled());
+        // The hints have their own characters. Declared in every frame, also when no hint is drawn
+        Fonts.Plain().Glyphs.Ensure();
+        Panels.Prepare(Stage, text, Search, Fields, Costs, Notices());
+        Stage.Arrange();
+        Inspector.Board.Prepare(text, Game.Watched(), w, Search, Fields, Costs);
+        Titles.Prepare(Stage, Game, Effects, text);
+        Tags.Prepare(Stage, Game, text);
+        Keyboard.Prepare(w, text);
+        Palette.Prepare(Stage, Search, text);
+        Stage.Step(dt);
+        Effects.Step(Stage, Panels, Game.Paused(), dt);
+    }
+
+    // Outside XR: what the mouse does where it is, and the scene over the pictures on the display
+    void DrawDisplay(Workspace w, float dt)
+    {
+        var mouse = Input.MousePos();
+        var ray = Stage.Eye.RayAt(mouse.X, mouse.Y);
+        var forGame = MouseForGame(w, mouse.X, mouse.Y);
+        if (!forGame && Input.MouseDown(MouseButton.Right) && !Stage.Grab.Holding() && Tags.Held == null)
+            Slide.Drag(Stage, Input.MouseDelta().X);
+        Slide.Step(Stage, Inspector, Panels.OldW(Stage), dt);
+        Keyboard.Point(Stage, 0, null);
+        Keyboard.Point(Stage, 1, ray);
+        if (forGame)
+        {
+            HideHints();
+            ShowGameHints(w);
+        }
+        else
+        {
+            var bare = Game.Paused() && !Search.Shown && Inspector.At(Stage, ray) == null && Stage.TitleAt(ray) == null && Stage.CodeAt(ray) == null;
+            Picks.Rest(Stage, Game, Pictures, bare, mouse.X, mouse.Y, dt);
+            ShowHints(w, ray);
+        }
+        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, Load = GfxLoadAction.Load });
+        DrawScene(w, Stage.Eye.World);
+        Gfx.EndPass();
+    }
+
+    // In XR: what the hands do, and the scene for each eye
+    void DrawEyes(Workspace w, float dt)
+    {
+        var eyes = Stage.Eye.Look();
+        if (eyes.Count == 0)
+            return;
+        StepHands(w, dt);
+        foreach (var eye in eyes)
+        {
+            // On top of a game that is placed in Space and draws to the eyes itself, else on black
+            Gfx.BeginPass(new PassOptions { Target = eye.Target, Load = w.InSpace != null ? GfxLoadAction.Load : GfxLoadAction.Clear, ClearColor = new Color(0, 0, 0) });
+            DrawScene(w, Stage.Eye.Through(eye));
+            Gfx.EndPass();
+        }
+    }
+
+    // Draws the space, from the back to the front
+    void DrawScene(Workspace w, Mat4 vp)
+    {
+        var world = new Canvas(vp, Stage.Eye.Around(), Stage.Opacity);
+        Effects.DrawCold(world);
+        // Zen dims the game
+        if (Stage.ZenShown())
+            Quad3d.CurvedSolid(world, new Color(0, 0, 0, 0.55f), 0, 0, Space.R + 2, 2 * Math.PI * (Space.R + 2), 40);
+        Panels.DrawLight(Stage, world);
+        // Flat screens are behind the code. Outside XR their pictures are on the display already
         if (Stage.Eye.InXr)
-            return w.OnGame();
-        if (Pictures.Held)
-            return true;
-        if (Game.Paused() || Panels.Holding() || Edges.Holding() || Stage.Grab.Holding() || Tags.Held != null)
-            return false;
-        return !OverLider(w, Stage.Eye.RayAt(x, y));
+            ScreenView.DrawFlat(Stage, world);
+        foreach (var screen in w.Screens)
+            if (screen.Shown && screen.OnPlane())
+                foreach (var window in screen.Windows)
+                    if (window.Content is not Code)
+                        Titles.Draw(Stage, window, world);
+        foreach (var (window, m) in Stage.Motions.Pairs())
+        {
+            Panels.Draw(Stage, window, m, Effects.ShakeOf(m), Effects.AlarmOf(m), world);
+            Titles.Draw(Stage, window, world);
+            Panels.DrawOld(Stage, window, m, world);
+            if (Effects.DrawOn(Stage, Panels, window, m, world) is { } caret && window == w.FocusWindow)
+            {
+                var on = Stage.Eye.CanvasOf(Stage.ScreenFor(window), world);
+                Log.TakeCaret(Stage.Eye.PxOf(on.Vp, caret.Top), Stage.Eye.PxOf(on.Vp, caret.Bottom));
+            }
+        }
+        // Pictures of the game on screens around the viewer
+        foreach (var screen in w.Screens)
+            if (screen.Shown && !screen.OnPlane())
+                foreach (var window in screen.Windows)
+                    if (ScreenView.DrawRound(Stage, screen, window, world))
+                        Titles.Draw(Stage, window, world);
+        // What flies goes with the row of the code windows
+        var row = Stage.Eye.CanvasOf(w.CodeScreen, world);
+        Effects.DrawFlying(row);
+        if (Inspector.DrawRound(Stage, world))
+            Titles.Draw(Stage, Inspector.Window, world);
+        Effects.DrawFront(Stage, row);
+        Edges.Draw(Stage, world);
+        Keyboard.Draw(Stage, world);
+        Tags.Draw(Stage, world);
+        // In front of the keyboard, on which the hands type
+        if (Stage.Eye.InXr)
+            Hands.Draw(Stage, world);
+        Hints.Draw(Stage, world);
+        Palette.Draw(Stage, world);
     }
 
-    // Whether the ray points at a lider element (a window, its title and edges, the search board)
-    bool OverLider(Workspace w, Ray ray)
-    {
-        return Search.Shown || Keyboard.UvAt(Stage, ray) != null || Tags.At(Stage, ray) != null || Tags.OnSpaceTag(Stage, ray) || Inspector.At(Stage, ray) != null || Stage.TitleAt(ray) != null || Stage.CodeAt(ray) != null
-            || Edges.At(Stage, ray) != null;
-    }
+    // Where the bar of the recorded frames is on the display (null if not shown)
+    public PixelRect? TimelinePlace() => Timeline.Place(Game, Pictures.Saved.ContentRect, Slide.Area);
 
-    // Takes one input event. The keyboard goes to the focused window, the mouse to the pointed window, and everything else to the game
+    // ---- Who gets an input
+
+    // The keyboard goes to the window that has the focus, the mouse to what it points at, and the rest to the game
     public void TakeEvent(InputEvent e)
     {
         switch (e)
@@ -225,6 +343,99 @@ class Lider : IGame
     // Whether the key moves focus between the game and Code
     bool LeavesGame(Key key, int plain) =>
         Keymap.NameOf(key, plain) is { } name && Stage.Work.Editor.Keymap.Binds(Stage.Work.Editor.Mods.Stroke(name), "focus:game");
+
+    // A key while search is shown. Returns true if the search took it (modifier keys go on to Workspace)
+    bool SearchKey(Workspace w, KeyDownEvent pressedKey)
+    {
+        var key = pressedKey.Key;
+        if (key == Key.LeftShift || key == Key.RightShift || key == Key.LeftCtrl || key == Key.RightCtrl || key == Key.LeftAlt || key == Key.RightAlt)
+            return false;
+        // While waiting for a key, bind it to the selected command
+        if (Search.KeyFor() is { } command)
+        {
+            var refused = KeyFile.Take(w.Editor, command, pressedKey);
+            if (refused != "")
+                Search.Prompt = refused;
+            else
+                Search.Cancel(w);
+            return true;
+        }
+        // The key that moves focus to the game works even while search is shown (search is closed)
+        if (LeavesGame(key, pressedKey.Plain))
+            return false;
+        if (key == Key.Escape || (w.Editor.Mods.Ctrl && key == Key.P))
+            Search.Cancel(w);
+        else if (key == Key.Enter)
+            Search.Commit(w);
+        else if (key == Key.Up)
+            Search.Move(w, -1);
+        else if (key == Key.Down)
+            Search.Move(w, 1);
+        else if (key == Key.Backspace)
+            Search.Backspace(w);
+        else if (!w.Editor.Mods.Ctrl && pressedKey.Typed != 0)
+            Search.Type(w, Texts.CharOf(pressedKey.Typed));
+        return true;
+    }
+
+    // Does what was chosen in the search or answered to it
+    void TakeAnswer(Workspace w)
+    {
+        if (Search.TakeAnswer() is not { } answer)
+            return;
+        switch (answer)
+        {
+            case ChosenCommand chosen:
+                _ = Run(chosen.Name);
+                break;
+            case Reply reply:
+                TakeReply(w, reply.Question, reply.Text);
+                break;
+        }
+    }
+
+    void TakeReply(Workspace w, Question question, string text)
+    {
+        switch (question)
+        {
+            case AskedName asked:
+                switch (asked)
+                {
+                    case AskedName.Command: Search.Ask(w, KeyFile.PromptFor(w.Editor.Keymap, text), new AskedKey(text)); break;
+                    case AskedName.Arrangement: RecordArrangement(text); break;
+                    case AskedName.State: SaveState(text); break;
+                }
+                break;
+            case AskedValue asked:
+                SetValue(asked.Path, text);
+                break;
+            // KeyFile takes the key for this one
+            case AskedKey:
+                break;
+        }
+    }
+
+    // Whether the mouse at the display point (x, y) is with the game: while the game runs, wherever nothing of lider is under it.
+    // While the game is paused, lider has the mouse on the picture too, to look up the code that drew it
+    bool MouseForGame(Workspace w, float x, float y)
+    {
+        if (Stage.Hidden)
+            return true;
+        if (Stage.Eye.InXr)
+            return w.OnGame();
+        if (Pictures.Held)
+            return true;
+        if (Game.Paused() || Panels.Holding() || Edges.Holding() || Stage.Grab.Holding() || Tags.Held != null)
+            return false;
+        return !OverLider(w, Stage.Eye.RayAt(x, y));
+    }
+
+    // Whether the ray points at a lider element (a window, its title and edges, the search board)
+    bool OverLider(Workspace w, Ray ray)
+    {
+        return Search.Shown || Keyboard.UvAt(Stage, ray) != null || Tags.At(Stage, ray) != null || Tags.OnSpaceTag(Stage, ray) || Inspector.At(Stage, ray) != null || Stage.TitleAt(ray) != null || Stage.CodeAt(ray) != null
+            || Edges.At(Stage, ray) != null;
+    }
 
     public void MouseDown(MouseDownEvent mouse)
     {
@@ -330,75 +541,153 @@ class Lider : IGame
             Stage.Eye.Zoom(notches);
     }
 
-    // A key while search is shown. Returns true if the search took it (modifier keys go on to Workspace)
-    bool SearchKey(Workspace w, KeyDownEvent pressedKey)
+    // What the controllers do. While the focus is on the game, only the on-screen keyboard is pressed, so that the key that brings the focus back can be typed
+    void StepHands(Workspace w, float dt)
     {
-        var key = pressedKey.Key;
-        if (key == Key.LeftShift || key == Key.RightShift || key == Key.LeftCtrl || key == Key.RightCtrl || key == Key.LeftAlt || key == Key.RightAlt)
-            return false;
-        // While waiting for a key, bind it to the selected command
-        if (Search.KeyFor() is { } command)
+        var pointer = Hands.Pointer(Stage);
+        Hands.Aim(Stage);
+        if (Hands.KeyboardPressed())
+            Keyboard.Keys.Shown = !Keyboard.Keys.Shown;
+        for (var hand = 0; hand < 2; hand++)
+            Keyboard.Point(Stage, hand, Hands.RayOf(Stage, hand));
+        var typing = w.OnGame();
+        for (var hand = 1; hand >= 0; hand--)
         {
-            var refused = KeyFile.Take(w.Editor, command, pressedKey);
-            if (refused != "")
-                Search.Prompt = refused;
-            else
-                Search.Cancel(w);
-            return true;
+            var move = Hands.Trigger(Stage, hand, typing);
+            if (move == TriggerMove.Released)
+                Panels.Release();
+            if (Hands.RayOf(Stage, hand) is not { } ray)
+                continue;
+            if (move == TriggerMove.Pressed && !TypeOnScreen(hand, ray) && !typing)
+                _ = Click(w, ray);
+            else if (move == TriggerMove.Held && !typing)
+                Panels.Drag(Stage, ray);
         }
-        // The key that moves focus to the game works even while search is shown (search is closed)
-        if (LeavesGame(key, pressedKey.Plain))
+        if (w.OnGame())
+        {
+            HideHints();
+            return;
+        }
+        if (!Search.Shown)
+            w.Look(Stage.CodeAt(Stage.Eye.Gaze) is { } seen ? seen.Window : null, dt);
+        Hands.Grab(Stage, pointer);
+        if (Hands.InspectorPressed())
+            Inspector.Board.Shown = !Inspector.Board.Shown;
+        // The stick scrolls the inspector while the pointer is on it, else the focused window
+        var notches = Hands.Notches(dt);
+        if (Inspector.At(Stage, pointer) != null)
+            Inspector.Board.Scroll -= notches * 3;
+        else if (notches != 0 && w.FocusWindow is { } focus)
+            focus.Code().View().Scroll(notches);
+        var steps = Hands.FrameSteps(Game.Position() >= 0, dt);
+        if (steps < 0)
+            Game.StepBack();
+        else if (steps > 0)
+            Game.StepForward();
+        ShowHints(w, pointer);
+    }
+
+    // Presses the key of the on-screen keyboard at which a pointer points, the same as a key of a real one. false if ray does not hit it
+    bool TypeOnScreen(int pointer, Ray ray)
+    {
+        if (Keyboard.Press(Stage, pointer, ray) is not { } events)
             return false;
-        if (key == Key.Escape || (w.Editor.Mods.Ctrl && key == Key.P))
-            Search.Cancel(w);
-        else if (key == Key.Enter)
-            Search.Commit(w);
-        else if (key == Key.Up)
-            Search.Move(w, -1);
-        else if (key == Key.Down)
-            Search.Move(w, 1);
-        else if (key == Key.Backspace)
-            Search.Backspace(w);
-        else if (!w.Editor.Mods.Ctrl && pressedKey.Typed != 0)
-            Search.Type(w, Texts.CharOf(pressedKey.Typed));
+        foreach (var e in events)
+            TakeEvent(e);
         return true;
     }
 
-    // Does what was chosen in the search or answered to it
-    void TakeAnswer(Workspace w)
+    // ---- What a press does
+
+    // Clicks at screen (x, y) (in VR, the head direction)
+    public void ClickAt(float x, float y)
     {
-        if (Search.TakeAnswer() is not { } answer)
-            return;
-        switch (answer)
+        var w = Stage.Work;
+        // Pressing the Space tag returns the game placed in Space to the window on its original screen
+        if (Tags.OnSpaceTag(Stage, Stage.Eye.Pointed(x, y)))
         {
-            case ChosenCommand chosen:
-                _ = Run(chosen.Name);
-                break;
-            case Reply reply:
-                TakeReply(w, reply.Question, reply.Text);
-                break;
+            w.TakeFromSpace();
+            return;
         }
+        // What was drawn there in the paused game is looked up when nothing of lider is in front
+        if (!Click(w, Stage.Eye.Pointed(x, y)) && Game.Paused())
+            Picks.Ask(Stage, Game, Pictures, x, y, false);
     }
 
-    void TakeReply(Workspace w, Question question, string text)
+    // Finds the code that drew the game object behind, even if a code board is in front (middle button). Works only while the game is paused
+    public void PickAt(float x, float y)
     {
-        switch (question)
+        if (Game.Paused())
+            Picks.Ask(Stage, Game, Pictures, x, y, false);
+    }
+
+    // At the pointed place, does one of the following: a title mark runs its action (close, move to Space); a tab shows that tab; a title moves focus to that window; a panel moves focus to it and moves the cursor. false if nothing of lider is there
+    public bool Click(Workspace w, Ray ray)
+    {
+        if (TypeOnScreen(1, ray))
+            return true;
+        if (Inspector.At(Stage, ray) is { } uv)
         {
-            case AskedName asked:
-                switch (asked)
-                {
-                    case AskedName.Command: Search.Ask(w, KeyFile.PromptFor(w.Editor.Keymap, text), new AskedKey(text)); break;
-                    case AskedName.Arrangement: RecordArrangement(text); break;
-                    case AskedName.State: SaveState(text); break;
-                }
-                break;
-            case AskedValue asked:
-                SetValue(asked.Path, text);
-                break;
-            // KeyFile takes the key for this one
-            case AskedKey:
-                break;
+            // Focus moves to the pressed window (if a line that jumps to code is pressed, focus moves to the opened Code)
+            w.FocusTo(Inspector.Window);
+            if (Inspector.Board.Load)
+                Inspector.PressLoad(w, Costs, Search, uv);
+            else if (Inspector.PressTree(w, Game, Fields, Search, uv) is { } row)
+                EditValue(w, row.Key, row.Text);
+            return true;
         }
+        if (Edges.At(Stage, ray) is { } edge)
+        {
+            // A Code window with its own size also takes focus when dragged. Dragging a section border does not move focus
+            if (edge.Window.Content is Code && Stage.ScreenFor(edge.Window).Layout is Strip)
+                w.FocusTo(edge.Window);
+            Edges.Grab(edge);
+            return true;
+        }
+        if (Stage.TitleAt(ray) is { } head)
+        {
+            var title = Titles.Of(Stage, Game, Effects, head.Window);
+            var mark = title.MarkAt(head.Uv.X);
+            if (mark == TitleView.Close)
+                Close(w, head.Window);
+            else if (mark == TitleView.ToSpace)
+                w.PutInSpace(head.Window);
+            else if (title.TabAt(head.Uv.X) >= 0)
+                ShowTab(head.Window, title.TabAt(head.Uv.X));
+            else
+                w.FocusTo(head.Window);
+            return true;
+        }
+        if (Stage.CodeAt(ray) is { } hit)
+        {
+            w.FocusTo(hit.Window);
+            if (Panels.MarkAt(hit) is { } instance)
+            {
+                if (instance.Id != "")
+                    Inspector.ToggleInstance(Game, Fields, instance.Class, instance.Id);
+                else
+                    Fields.NextPage(instance.Class);
+            }
+            // While paused, pressing the value after a line rewrites that value
+            else if (Game.Paused() && Panels.ValueAt(hit) is { } value)
+                EditValue(w, value.Path, value.Text);
+            else
+                Panels.Press(w, hit, name => RunByKey(name, false));
+            return true;
+        }
+        return false;
+    }
+
+    // Goes to the code that drew what was clicked in the picture of the game. The inspector then shows the instance that drew it
+    void GoToDrawn(Workspace w, PickedCode drawn)
+    {
+        w.Remember(w.Here());
+        w.FocusCode();
+        w.FocusOn(drawn.At.Path);
+        if (w.Focus() is { } doc)
+            doc.MoveTo(drawn.At.Line, 0);
+        if (drawn.Self != "")
+            Inspector.ScopeToInstance(Game, Fields, drawn.Self);
     }
 
     // Grab the window pointed at with the mouse (any window content, on any screen).
@@ -421,6 +710,111 @@ class Lider : IGame
         if (Inspector.At(Stage, ray) != null)
             return Inspector.Window;
         return Stage.CodeAt(ray) is { } hit ? hit.Window : null;
+    }
+
+    // ---- What can be done where the pointer is
+
+    // Shows hints for operations on what the ray points at, in a fixed place at the bottom right (call outside the pass to the screen).
+    // With --no-hints, operation hints are not shown
+    void ShowHints(Workspace w, Ray ray)
+    {
+        Titles.Point(Stage, Game, Effects, ray);
+        if (!Options.Hints)
+        {
+            // Operation hints are not shown, but the load tag is
+            HideHints();
+            var detail = DetailHints(w, ray);
+            if (detail.Count > 0)
+                Hints.Show(Stage, detail, Fonts.Plain());
+            return;
+        }
+        var c = new HintContext
+        {
+            Vr = Stage.Eye.InXr,
+            InspectShown = Inspector.Board.Shown,
+            Zen = Stage.Zen,
+            Differs = w.FocusWindow is { } focusWindow && focusWindow.Code().Doc().Differs(),
+            SideBySide = Panels.Beside,
+            Paused = Game.Paused(),
+            Errors = w.NextError() != null,
+            What = Picks.What,
+            Juice = Effects.Juice,
+        };
+        var onBoard = Inspector.At(Stage, ray);
+        var edge = onBoard == null ? Edges.At(Stage, ray) : null;
+        Edges.Point(edge);
+        if (edge != null)
+            c.Target = HintTarget.Edge;
+        else if (Titles.OnClose())
+            c.Target = HintTarget.Close;
+        else if (onBoard is { } uv)
+            Inspector.Hint(c, Game, uv);
+        else if (Stage.CodeAt(ray) is { } over)
+            Panels.Hint(c, Game, over);
+        var hints = DetailHints(w, ray);
+        foreach (var h in HintRules.For(c, w.Editor.Keymap))
+            hints.Add(h);
+        Hints.Show(Stage, hints, Fonts.Plain());
+    }
+
+    // Hints while the mouse belongs to the game: shows only operations that do not depend on what is pointed at
+    void ShowGameHints(Workspace w)
+    {
+        if (!Options.Hints)
+            return;
+        Hints.Show(Stage, HintRules.For(new HintContext
+        {
+            InspectShown = Inspector.Board.Shown,
+            Zen = Stage.Zen,
+            Paused = Game.Paused(),
+            Errors = w.NextError() != null,
+        }, w.Editor.Keymap), Fonts.Plain());
+    }
+
+    // If pointing at a row of the load list or at the load to the right of a panel line, shows that line's load as a text-only line (above the hint tag)
+    List<Hint> DetailHints(Workspace w, Ray ray)
+    {
+        if (!Costs.Enabled)
+            return [];
+        var lines = Inspector.At(Stage, ray) is { } uv ? Inspector.LoadAt(uv) : Stage.CodeAt(ray) is { } over ? Panels.LoadAt(w, Costs, Search, over) : [];
+        return lines.Select(line => new Hint { Icon = HintIcon.None, Key = "", Label = line });
+    }
+
+    // While the mouse and controllers belong to the game, clears the hints and highlight for the pointed thing
+    void HideHints()
+    {
+        Hints.Hide();
+        Titles.PointAway();
+        Edges.Point(null);
+        Picks.What = [];
+    }
+
+    // ---- The focus and the windows
+
+    // Moves focus to the game image window (the keyboard reaches the game)
+    public void FocusGame()
+    {
+        var work = Stage.Work;
+        work.FocusTo(Pictures.Saved);
+        if (Search.Shown)
+            Search.Cancel(work);
+    }
+
+    // Moves focus to the Code window (hidden screens are shown)
+    public void FocusCode()
+    {
+        var work = Stage.Work;
+        SetHidden(false);
+        work.FocusCode();
+    }
+
+    // Shows only the game image / restores. When switching to the game image only, moves focus to the game
+    public void SetHidden(bool on)
+    {
+        Stage.Hidden = on;
+        Stage.PutAway();
+        if (on)
+            FocusGame();
     }
 
     // Closes a window (works for any window content). If it had focus, focus goes back to the Code window
@@ -464,15 +858,6 @@ class Lider : IGame
         Stage.Work.FocusWindow = window;
     }
 
-    // The commands of lider with the arrangements and the states that have a name now
-    List<Command> commands = [];
-
-    void ListCommands()
-    {
-        commands = LiderCommands.All(Arrangements.All.Select(arrangement => arrangement.Name), States.Names);
-        Search.Commands = commands.Select(command => LiderCommands.InfoOf(command));
-    }
-
     // Puts the windows as in the arrangement of that name (false if there is none)
     public bool Arrange(string name)
     {
@@ -495,6 +880,22 @@ class Lider : IGame
         ListCommands();
     }
 
+    // ---- The state of the game
+
+    // Reason a state could not be recorded or restored, or a value could not be written (shown in the focused window; cleared the next time it succeeds)
+    public string StateNotice = "";
+
+    // What the focused code window is to say, besides what belongs to its file
+    public List<string> Notices()
+    {
+        List<string> notices = [];
+        if (Game.Draft is { } draft && draft.Notice != "")
+            notices.Add(draft.Notice);
+        if (StateNotice != "")
+            notices.Add(StateNotice);
+        return notices;
+    }
+
     // Records the state of the game under that name. The command state:load:NAME goes back to it
     public void SaveState(string name)
     {
@@ -511,6 +912,34 @@ class Lider : IGame
             return false;
         StateNotice = notice;
         return true;
+    }
+
+    // A value was pressed while paused: a bool is toggled; for anything else, the user types a new value in the search field
+    public void EditValue(Workspace w, string path, string text)
+    {
+        if (!Game.Paused())
+            return;
+        if (text == "true" || text == "false")
+            SetValue(path, text == "true" ? "false" : "true");
+        else
+            Search.Ask(w, $"{path} (今 {text}) =", new AskedValue(path));
+    }
+
+    // Rewrites the value at path in the game of the version lider is looking at to the value of text (only while paused). If it cannot be written, reports the reason
+    public void SetValue(string path, string text)
+    {
+        StateNotice = Game.Set(path, text) is not { } error ? "" : $"{path} に書けません: {error}";
+    }
+
+    // ---- The commands
+
+    // The commands of lider with the arrangements and the states that have a name now
+    List<Command> commands = [];
+
+    void ListCommands()
+    {
+        commands = LiderCommands.All(Arrangements.All.Select(arrangement => arrangement.Name), States.Names);
+        Search.Commands = commands.Select(command => LiderCommands.InfoOf(command));
     }
 
     // The command of a name (null if there is none)
@@ -652,422 +1081,5 @@ class Lider : IGame
         }
         Stage.LiftByKey(window);
         return true;
-    }
-
-    // Where the bar of the recorded frames is on the display (null if not shown)
-    public PixelRect? TimelinePlace() => Timeline.Place(Game, Pictures.Saved.ContentRect, Slide.Area);
-
-    // Clicks at screen (x, y) (in VR, the head direction)
-    public void ClickAt(float x, float y)
-    {
-        var w = Stage.Work;
-        // Pressing the Space tag returns the game placed in Space to the window on its original screen
-        if (Tags.OnSpaceTag(Stage, Stage.Eye.Pointed(x, y)))
-        {
-            w.TakeFromSpace();
-            return;
-        }
-        // What was drawn there in the paused game is looked up when nothing of lider is in front
-        if (!Click(w, Stage.Eye.Pointed(x, y)) && Game.Paused())
-            Picks.Ask(Stage, Game, Pictures, x, y, false);
-    }
-
-    // Finds the code that drew the game object behind, even if a code board is in front (middle button). Works only while the game is paused
-    public void PickAt(float x, float y)
-    {
-        if (Game.Paused())
-            Picks.Ask(Stage, Game, Pictures, x, y, false);
-    }
-
-    // At the pointed place, does one of the following: a title mark runs its action (close, move to Space); a tab shows that tab; a title moves focus to that window; a panel moves focus to it and moves the cursor. false if nothing of lider is there
-    public bool Click(Workspace w, Ray ray)
-    {
-        if (TypeOnScreen(1, ray))
-            return true;
-        if (Inspector.At(Stage, ray) is { } uv)
-        {
-            // Focus moves to the pressed window (if a line that jumps to code is pressed, focus moves to the opened Code)
-            w.FocusTo(Inspector.Window);
-            if (Inspector.Board.Load)
-                Inspector.PressLoad(w, Costs, Search, uv);
-            else if (Inspector.PressTree(w, Game, Fields, Search, uv) is { } row)
-                EditValue(w, row.Key, row.Text);
-            return true;
-        }
-        if (Edges.At(Stage, ray) is { } edge)
-        {
-            // A Code window with its own size also takes focus when dragged. Dragging a section border does not move focus
-            if (edge.Window.Content is Code && Stage.ScreenFor(edge.Window).Layout is Strip)
-                w.FocusTo(edge.Window);
-            Edges.Grab(edge);
-            return true;
-        }
-        if (Stage.TitleAt(ray) is { } head)
-        {
-            var title = Titles.Of(Stage, Game, Effects, head.Window);
-            var mark = title.MarkAt(head.Uv.X);
-            if (mark == TitleView.Close)
-                Close(w, head.Window);
-            else if (mark == TitleView.ToSpace)
-                w.PutInSpace(head.Window);
-            else if (title.TabAt(head.Uv.X) >= 0)
-                ShowTab(head.Window, title.TabAt(head.Uv.X));
-            else
-                w.FocusTo(head.Window);
-            return true;
-        }
-        if (Stage.CodeAt(ray) is { } hit)
-        {
-            w.FocusTo(hit.Window);
-            if (Panels.MarkAt(hit) is { } instance)
-            {
-                if (instance.Id != "")
-                    Inspector.ToggleInstance(Game, Fields, instance.Class, instance.Id);
-                else
-                    Fields.NextPage(instance.Class);
-            }
-            // While paused, pressing the value after a line rewrites that value
-            else if (Game.Paused() && Panels.ValueAt(hit) is { } value)
-                EditValue(w, value.Path, value.Text);
-            else
-                Panels.Press(w, hit, name => RunByKey(name, false));
-            return true;
-        }
-        return false;
-    }
-
-    // Shows hints for operations on what the ray points at, in a fixed place at the bottom right (call outside the pass to the screen).
-    // With --no-hints, operation hints are not shown
-    void ShowHints(Workspace w, Ray ray)
-    {
-        Titles.Point(Stage, Game, Effects, ray);
-        if (!Options.Hints)
-        {
-            // Operation hints are not shown, but the load tag is
-            HideHints();
-            var detail = DetailHints(w, ray);
-            if (detail.Count > 0)
-                Hints.Show(Stage, detail, Fonts.Plain());
-            return;
-        }
-        var c = new HintContext
-        {
-            Vr = Stage.Eye.InXr,
-            InspectShown = Inspector.Board.Shown,
-            Zen = Stage.Zen,
-            Differs = w.FocusWindow is { } focusWindow && focusWindow.Code().Doc().Differs(),
-            SideBySide = Panels.Beside,
-            Paused = Game.Paused(),
-            Errors = w.NextError() != null,
-            What = Picks.What,
-            Juice = Effects.Juice,
-        };
-        var onBoard = Inspector.At(Stage, ray);
-        var edge = onBoard == null ? Edges.At(Stage, ray) : null;
-        Edges.Point(edge);
-        if (edge != null)
-            c.Target = HintTarget.Edge;
-        else if (Titles.OnClose())
-            c.Target = HintTarget.Close;
-        else if (onBoard is { } uv)
-            Inspector.Hint(c, Game, uv);
-        else if (Stage.CodeAt(ray) is { } over)
-            Panels.Hint(c, Game, over);
-        var hints = DetailHints(w, ray);
-        foreach (var h in HintRules.For(c, w.Editor.Keymap))
-            hints.Add(h);
-        Hints.Show(Stage, hints, Fonts.Plain());
-    }
-
-    // Hints while the mouse belongs to the game: shows only operations that do not depend on what is pointed at
-    void ShowGameHints(Workspace w)
-    {
-        if (!Options.Hints)
-            return;
-        Hints.Show(Stage, HintRules.For(new HintContext
-        {
-            InspectShown = Inspector.Board.Shown,
-            Zen = Stage.Zen,
-            Paused = Game.Paused(),
-            Errors = w.NextError() != null,
-        }, w.Editor.Keymap), Fonts.Plain());
-    }
-
-    // Presses the key of the on-screen keyboard at which a pointer points, the same as a key of a real one. false if ray does not hit it
-    bool TypeOnScreen(int pointer, Ray ray)
-    {
-        if (Keyboard.Press(Stage, pointer, ray) is not { } events)
-            return false;
-        foreach (var e in events)
-            TakeEvent(e);
-        return true;
-    }
-
-    // If pointing at a row of the load list or at the load to the right of a panel line, shows that line's load as a text-only line (above the hint tag)
-    List<Hint> DetailHints(Workspace w, Ray ray)
-    {
-        if (!Costs.Enabled)
-            return [];
-        var lines = Inspector.At(Stage, ray) is { } uv ? Inspector.LoadAt(uv) : Stage.CodeAt(ray) is { } over ? Panels.LoadAt(w, Costs, Search, over) : [];
-        return lines.Select(line => new Hint { Icon = HintIcon.None, Key = "", Label = line });
-    }
-
-    // While the mouse and controllers belong to the game, clears the hints and highlight for the pointed thing
-    void HideHints()
-    {
-        Hints.Hide();
-        Titles.PointAway();
-        Edges.Point(null);
-        Picks.What = [];
-    }
-
-    public void Frame(float dt)
-    {
-        var w = Stage.Work;
-        // The last frame before lider ends or starts over
-        if (App.Quitting())
-            Session.Save(w, Sys.Seconds());
-        foreach (var e in Input.Events())
-            TakeEvent(e);
-        TakeAnswer(w);
-        var (sw, sh) = Gfx.Size();
-        var xr = Xr.Active();
-        if (!xr)
-            Stage.Eye.Stand(sw, sh);
-        Stage.PutAway();
-        GameWindows.Watch(w, Game);
-        Stage.Project(sw, sh);
-        // Input goes to both games, as the position within the image of the game window the mouse is over
-        var at = Input.MousePos();
-        Pictures.Point(Stage, Game, at.X, at.Y);
-        // The keyboard is shown to the game only when focus is on the game, and the mouse only while it points at the game
-        Pictures.Step(Stage, Game, Fonts.PixelRatio, w.OnGame(), MouseForGame(w, at.X, at.Y), dt);
-        // XR has no display (it can only draw to the left and right eyes), so images pasted on the display are drawn as surfaces in space inside the pass to the eyes (DrawScene)
-        if (!xr)
-            ScreenView.Draw(Stage.Work.Screens, sw, sh, w.InSpace is { } behind ? behind.Content.Picture() : null);
-        Timeline.Step(Game, dt);
-        if (!xr)
-            Timeline.Draw(TimelinePlace(), sw, sh);
-        var change = Game.Saved.Changed();
-        if (change.Reloaded)
-        {
-            Reloads++;
-            w.Reloaded(change.Restarted);
-        }
-        if (change.Errors is { } errors)
-            w.TakeErrors(errors);
-        Game.EndStep();
-        DeclareFrame(w, dt);
-    }
-
-    // Reason a state could not be recorded or restored, or a value could not be written (shown in the focused window; cleared the next time it succeeds)
-    public string StateNotice = "";
-
-    // A value was pressed while paused: a bool is toggled; for anything else, the user types a new value in the search field
-    public void EditValue(Workspace w, string path, string text)
-    {
-        if (!Game.Paused())
-            return;
-        if (text == "true" || text == "false")
-            SetValue(path, text == "true" ? "false" : "true");
-        else
-            Search.Ask(w, $"{path} (今 {text}) =", new AskedValue(path));
-    }
-
-    // Rewrites the value at path in the game of the version lider is looking at to the value of text (only while paused). If it cannot be written, reports the reason
-    public void SetValue(string path, string text)
-    {
-        StateNotice = Game.Set(path, text) is not { } error ? "" : $"{path} に書けません: {error}";
-    }
-
-    void DeclareFrame(Workspace w, float dt)
-    {
-        Stage.FitCode();
-        Inspector.Board.Lapse();
-        if (Arrangements.Load(w))
-            ListCommands();
-        Keys.Load(w.Editor.Keymap);
-        Inspector.Arrange(Stage, Slide.Area != null);
-        // Records are received and discarded even while lider is not shown (not accumulated)
-        Inspector.TakeTrace(w, Game);
-        Costs.Refresh(Game.Watched());
-        Costs.Viewing = Inspector.Board.Shown && Inspector.Board.Load;
-        Log.TakeFocus(!w.OnGame() && !Search.Shown && w.Focus() is { } typed ? typed.Path() : "");
-        if (Stage.Hidden || !Quad3d.Ensure())
-            return;
-        PanelView.DeclareShaders();
-        Stage.Fade(dt);
-        var panelText = Fonts.OnPanels(Stage.Eye.Unrolled());
-        w.Tick(dt);
-        w.Sync();
-        // A click on something in the picture of the game goes to the code that drew it
-        if (Picks.Take(w, Search) is { } drawn)
-        {
-            w.Remember(w.Here());
-            w.FocusCode();
-            w.FocusOn(drawn.At.Path);
-            if (w.Focus() is { } doc)
-                doc.MoveTo(drawn.At.Line, 0);
-            // The inspector then shows the instance that drew it
-            if (drawn.Self != "")
-                Inspector.ScopeToInstance(Game, Fields, drawn.Self);
-        }
-
-        Effects.Cues.Declare();
-        Fields.Refresh(Game);
-        Inspector.FollowScope(Game, Fields);
-        // Collect the field declarations of the panels and the method declarations of the inspector
-        var now = fieldFrames;
-        fieldFrames++;
-        if (now % ScanFrames == 0)
-            Search.Refresh(w);
-        // The textures are drawn outside the pass to the display
-        Panels.Prepare(Stage, panelText, Search, Fields, Costs, Notices());
-        Stage.Arrange();
-        // Keep the atlas even for text other than the panel body text, since hints and inspect use it
-        Fonts.Plain().Glyphs.Ensure();
-        if (Search.Shown || Inspector.Board.Shown)
-            Search.Refresh(w);
-        Inspector.Board.Prepare(panelText, Game.Watched(), w, Search, Fields, Costs);
-        Titles.Prepare(Stage, Game, Effects, panelText);
-        Tags.Prepare(Stage, Game, panelText);
-        Keyboard.Prepare(w, panelText);
-        Palette.Prepare(Stage, Search, panelText);
-        Stage.Step(dt);
-        Effects.Step(Stage, Panels, Game.Paused(), dt);
-
-        if (Xr.Active())
-        {
-            var eyes = Stage.Eye.Look();
-            if (eyes.Count == 0)
-                return;
-            StepHands(w, dt);
-            foreach (var eye in eyes)
-            {
-                // On top of a game that is placed in Space and draws to the eyes itself, else on black
-                Gfx.BeginPass(new PassOptions { Target = eye.Target, Load = w.InSpace != null ? GfxLoadAction.Load : GfxLoadAction.Clear, ClearColor = new Color(0, 0, 0) });
-                DrawScene(w, Stage.Eye.Through(eye));
-                Gfx.EndPass();
-            }
-            return;
-        }
-
-        var mouse = Input.MousePos();
-        var forGame = MouseForGame(w, mouse.X, mouse.Y);
-        if (!forGame && Input.MouseDown(MouseButton.Right) && !Stage.Grab.Holding() && Tags.Held == null)
-            Slide.Drag(Stage, Input.MouseDelta().X);
-        Slide.Step(Stage, Inspector, Panels.OldW(Stage), dt);
-        Keyboard.Point(Stage, 0, null);
-        Keyboard.Point(Stage, 1, Stage.Eye.RayAt(mouse.X, mouse.Y));
-        if (!forGame)
-        {
-            var ray = Stage.Eye.RayAt(mouse.X, mouse.Y);
-            var bare = Game.Paused() && !Search.Shown && Inspector.At(Stage, ray) == null && Stage.TitleAt(ray) == null && Stage.CodeAt(ray) == null;
-            Picks.Rest(Stage, Game, Pictures, bare, mouse.X, mouse.Y, dt);
-            ShowHints(w, ray);
-        }
-        else
-        {
-            HideHints();
-            ShowGameHints(w);
-        }
-        Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, Load = GfxLoadAction.Load });
-        DrawScene(w, Stage.Eye.World);
-        Gfx.EndPass();
-    }
-
-    // What the controllers do. While the focus is on the game, only the on-screen keyboard is pressed, so that the key that brings the focus back can be typed
-    void StepHands(Workspace w, float dt)
-    {
-        var pointer = Hands.Pointer(Stage);
-        Hands.Aim(Stage);
-        if (Hands.KeyboardPressed())
-            Keyboard.Keys.Shown = !Keyboard.Keys.Shown;
-        for (var hand = 0; hand < 2; hand++)
-            Keyboard.Point(Stage, hand, Hands.RayOf(Stage, hand));
-        var typing = w.OnGame();
-        for (var hand = 1; hand >= 0; hand--)
-        {
-            var move = Hands.Trigger(Stage, hand, typing);
-            if (move == TriggerMove.Released)
-                Panels.Release();
-            if (Hands.RayOf(Stage, hand) is not { } ray)
-                continue;
-            if (move == TriggerMove.Pressed && !TypeOnScreen(hand, ray) && !typing)
-                _ = Click(w, ray);
-            else if (move == TriggerMove.Held && !typing)
-                Panels.Drag(Stage, ray);
-        }
-        if (w.OnGame())
-        {
-            HideHints();
-            return;
-        }
-        if (!Search.Shown)
-            w.Look(Stage.CodeAt(Stage.Eye.Gaze) is { } seen ? seen.Window : null, dt);
-        Hands.Grab(Stage, pointer);
-        if (Hands.InspectorPressed())
-            Inspector.Board.Shown = !Inspector.Board.Shown;
-        // The stick scrolls the inspector while the pointer is on it, else the focused window
-        var notches = Hands.Notches(dt);
-        if (Inspector.At(Stage, pointer) != null)
-            Inspector.Board.Scroll -= notches * 3;
-        else if (notches != 0 && w.FocusWindow is { } focus)
-            focus.Code().View().Scroll(notches);
-        var steps = Hands.FrameSteps(Game.Position() >= 0, dt);
-        if (steps < 0)
-            Game.StepBack();
-        else if (steps > 0)
-            Game.StepForward();
-        ShowHints(w, pointer);
-    }
-
-    void DrawScene(Workspace w, Mat4 vp)
-    {
-        var world = new Canvas(vp, Stage.Eye.Around(), Stage.Opacity);
-        Effects.DrawCold(world);
-        if (Stage.ZenShown())
-            Quad3d.CurvedSolid(world, new Color(0, 0, 0, 0.55f), 0, 0, Space.R + 2, 2 * Math.PI * (Space.R + 2), 40);
-        Panels.DrawLight(Stage, world);
-        // Outside XR, the pictures on flat screens are on the display already
-        if (Stage.Eye.InXr)
-            ScreenView.DrawFlat(Stage, world);
-        // Titles of images on flat screens (game image, inspector) are drawn before everything else, like the images
-        foreach (var screen in Stage.Work.Screens)
-            if (screen.Shown && screen.OnPlane())
-                foreach (var window in screen.Windows)
-                    if (window.Content is not Code)
-                        Titles.Draw(Stage, window, world);
-        foreach (var (window, m) in Stage.Motions.Pairs())
-        {
-            Panels.Draw(Stage, window, m, Effects.ShakeOf(m), Effects.AlarmOf(m), world);
-            Titles.Draw(Stage, window, world);
-            Panels.DrawOld(Stage, window, m, world);
-            if (Effects.DrawOn(Stage, Panels, window, m, world) is { } caret && window == w.FocusWindow)
-            {
-                var on = Stage.Eye.CanvasOf(Stage.ScreenFor(window), world);
-                Log.TakeCaret(Stage.Eye.PxOf(on.Vp, caret.Top), Stage.Eye.PxOf(on.Vp, caret.Bottom));
-            }
-        }
-        foreach (var screen in Stage.Work.Screens)
-            if (screen.Shown && !screen.OnPlane())
-                foreach (var window in screen.Windows)
-                    if (ScreenView.DrawRound(Stage, screen, window, world))
-                        Titles.Draw(Stage, window, world);
-        // Lights and marks attached to panels move together with the code screen
-        var row = Stage.Eye.CanvasOf(w.CodeScreen, world);
-        Effects.DrawFlying(row);
-        // The inspector on a non-flat screen is drawn on a surface in space (images on flat screens are shown through the same path as the game image)
-        if (Inspector.DrawRound(Stage, world))
-            Titles.Draw(Stage, Inspector.Window, world);
-        Effects.DrawFront(Stage, row);
-        Edges.Draw(Stage, world);
-        Keyboard.Draw(Stage, world);
-        Tags.Draw(Stage, world);
-        // In front of the keyboard, on which the hands type
-        if (Stage.Eye.InXr)
-            Hands.Draw(Stage, world);
-        Hints.Draw(Stage, world);
-        Palette.Draw(Stage, world);
     }
 }
