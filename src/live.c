@@ -1,0 +1,219 @@
+// A program that is being edited (vm_origin.h): what the project says is new
+// goes to the compiler, what the compiler makes of it goes to the VM, and the
+// player goes on in the program that comes out. All of it happens in one call
+// at the border of a frame.
+#include "compiler.h"
+#include "extension.h"
+#include "project.h"
+#include "tcs-vm/tcs_vm.h"
+#include "vm_origin.h"
+#include <SDL3/SDL.h>
+#include <stdlib.h>
+#include <string.h>
+
+// Several files are often written one after the other, and one of them with
+// more than one stroke. What is wrong in between nobody wants to read.
+#define SETTLED_MS 100
+
+typedef struct Live {
+  Origin origin;
+  Project *project;
+  Compiler *compiler;
+  // The C that the program can call. A patch looks its new functions up here
+  Externals externals;
+  // What the next patch goes to. NULL: the compiler and the VM begin anew
+  Program *newest;
+  bool has_built;    // once, with whatever result
+  bool is_broken;    // the .csproj has mistakes
+  uint64_t looked;   // when the last change was seen, in ms
+  ReloadEnd trouble; // errors that wait until nothing has changed for a while
+  BuildError *errors;
+  int32_t error_count;
+  char changed[256]; // the names of the files since the last program
+  int32_t changed_count;
+} Live;
+
+static void forget_errors(Live *live) {
+  for (int32_t i = 0; i < live->error_count; i++) {
+    SDL_free((void *)live->errors[i].path);
+    SDL_free((void *)live->errors[i].text);
+  }
+  free(live->errors);
+  live->errors = NULL;
+  live->error_count = 0;
+  live->trouble = RELOAD_NONE;
+}
+
+static void keep_errors(Live *live, ReloadEnd end, const BuildError *errors,
+                        int32_t count) {
+  forget_errors(live);
+  live->trouble = end;
+  live->errors = (BuildError *)calloc((size_t)count + 1, sizeof(BuildError));
+  for (int32_t i = 0; live->errors && i < count; i++)
+    live->errors[live->error_count++] =
+        (BuildError){SDL_strdup(errors[i].path), errors[i].line,
+                     errors[i].column, SDL_strdup(errors[i].text)};
+}
+
+static void keep_error(Live *live, ReloadEnd end, const char *text) {
+  keep_errors(live, end, &(BuildError){"", 0, 0, text}, 1);
+}
+
+// Names for the line in the log: Game.cs, World.cs and 18 more.
+static void name_changed(Live *live, const ProjectChange *change) {
+  static const int32_t most = 3;
+  for (int32_t i = 0; i < change->count; i++) {
+    if (live->changed_count++ >= most)
+      continue;
+    const char *path = change->files[i].path;
+    const char *slash = strrchr(path, '/');
+    SDL_strlcat(live->changed, live->changed_count > 1 ? ", " : "",
+                sizeof live->changed);
+    SDL_strlcat(live->changed, slash ? slash + 1 : path, sizeof live->changed);
+  }
+  if (live->changed_count <= most)
+    return;
+  char *more = strstr(live->changed, " and ");
+  if (more)
+    *more = 0;
+  char text[32];
+  SDL_snprintf(text, sizeof text, " and %d more",
+               (int)(live->changed_count - most));
+  SDL_strlcat(live->changed, text, sizeof live->changed);
+}
+
+static bool is_known(const Live *live, const ProjectChange *change) {
+  bool is_same = live->error_count == change->error_count;
+  for (int32_t i = 0; is_same && i < change->error_count; i++)
+    is_same = strcmp(live->errors[i].path, change->errors[i].path) == 0 &&
+              strcmp(live->errors[i].text, change->errors[i].text) == 0;
+  return is_same;
+}
+
+// The compiler and the VM have the same picture of the program only as long as
+// each patch arrives. After one that did not, both begin anew.
+static void begin_anew(Live *live) {
+  program_drop(live->newest);
+  live->newest = NULL;
+  compiler_free(live->compiler);
+  live->compiler = compiler_new();
+}
+
+// The first program, or the next one after a patch.
+static TcsProgram *next_program(Live *live, const Build *build, char **why) {
+  if (live->newest)
+    return tcs_vm_patch(live->newest->tcs, build->bytes, build->size, why);
+  externals_free(&live->externals);
+  externals_begin(&live->externals);
+  int32_t count;
+  const SourceText *sources = project_sources(live->project, &count);
+  for (int32_t i = 0; i < count; i++) {
+    const char *path = sources[i].path;
+    size_t size = strlen(path);
+    if (!sources[i].is_library && sources[i].text && size > 7 &&
+        strcmp(path + size - 7, ".ref.cs") == 0)
+      externals_add_beside(&live->externals, path);
+  }
+  return tcs_vm_load(build->bytes, build->size, live->externals.items,
+                     live->externals.count, why);
+}
+
+// Builds what has changed. NULL when there are errors, which are kept then.
+static Program *build(Live *live) {
+  bool is_new = compiler_is_new(live->compiler);
+  if (is_new && live->newest)
+    begin_anew(live); // tcs had a bug and has forgotten what it sent
+  ProjectChange change = project_change(live->project, is_new);
+  bool was_broken = live->is_broken;
+  live->is_broken = change.error_count > 0;
+  // A project that is broken is looked at again and again
+  if (live->is_broken && was_broken && is_known(live, &change))
+    return NULL;
+  if (live->is_broken || change.count)
+    live->looked = SDL_GetTicks();
+  if (live->is_broken) {
+    keep_errors(live, RELOAD_BUILD_FAILED, change.errors, change.error_count);
+    return NULL;
+  }
+  if (!change.count)
+    return was_broken ? live->newest : NULL;
+  name_changed(live, &change);
+  Build made = compiler_build(live->compiler, change.files, change.count);
+  if (!made.bytes) {
+    keep_errors(live, RELOAD_BUILD_FAILED, made.errors, made.error_count);
+    return NULL;
+  }
+  char *why = NULL;
+  TcsProgram *tcs = next_program(live, &made, &why);
+  if (!tcs && live->newest) {
+    // It may need C that was not there when the program was loaded
+    free(why);
+    why = NULL;
+    begin_anew(live);
+    change = project_change(live->project, true);
+    made = compiler_build(live->compiler, change.files, change.count);
+    if (made.bytes)
+      tcs = next_program(live, &made, &why);
+  }
+  Program *program = tcs ? program_of_vm(tcs) : NULL;
+  if (!program) {
+    keep_error(live, RELOAD_FAILED, why ? why : "out of memory");
+    free(why);
+    begin_anew(live);
+    return NULL;
+  }
+  program_drop(live->newest);
+  live->newest = program;
+  return program;
+}
+
+static void update(Origin *origin, Player *player) {
+  Live *live = (Live *)origin;
+  if (project_may_have_changed(live->project)) {
+    uint64_t began = SDL_GetTicksNS();
+    Program *program = build(live);
+    if (program) {
+      forget_errors(live);
+      player_take(player, program, live->changed, began);
+      live->changed[0] = 0;
+      live->changed_count = 0;
+    }
+  }
+  // The first time nobody is in the middle of writing
+  if (live->trouble != RELOAD_NONE &&
+      (!live->has_built || SDL_GetTicks() - live->looked >= SETTLED_MS)) {
+    player_refuse(player, live->trouble, live->errors, live->error_count);
+    live->trouble = RELOAD_NONE;
+  }
+  live->has_built = true;
+}
+
+static void close_live(Origin *origin) {
+  Live *live = (Live *)origin;
+  program_drop(live->newest);
+  compiler_free(live->compiler);
+  project_free(live->project);
+  externals_free(&live->externals);
+  forget_errors(live);
+  free(live);
+}
+
+Origin *live_open(const char *csproj) {
+  Live *live = (Live *)calloc(1, sizeof(Live));
+  if (!live)
+    return NULL;
+  live->origin = (Origin){update, close_live, true};
+  live->project = project_new(csproj);
+  live->compiler = compiler_new();
+  return &live->origin;
+}
+
+Project *live_project(Origin *origin) {
+  return origin->update == update ? ((Live *)origin)->project : NULL;
+}
+
+void live_edit(Origin *origin, const char *path, const char *text) {
+  Project *project = live_project(origin);
+  if (project)
+    project_edit(project, path, text);
+}
