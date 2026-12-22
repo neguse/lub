@@ -1,4 +1,4 @@
-# Settings for the web player executable (used by the web lub_vm, the tcs2c web lub, and custom players that use find_package(lub)).
+# Settings for the executable of a player on the web: that of lub, a game made with tcs c, and a player of one's own (find_package(lub)).
 # Output is <dir>/lub.{js,wasm}.
 function(lub_vm_player_link_options target dir)
   # Also called from outside projects, so check EMSCRIPTEN rather than lub's variable (LUB_WASM)

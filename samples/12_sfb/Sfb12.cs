@@ -1,933 +1,493 @@
-// Entry of lub's samples/12_sfb.
-// Run: lub samples/12_sfb/Sfb12.csproj (transpile + watch + hot reload)
+// A tour of screen effects, after the tutorial "3D Game Shaders For Beginners".
+// The scene is drawn once into textures that hold the lit color, the normal and the position of what each pixel shows,
+// and every pass after that fills a texture from the ones before it. Frame lists the passes: shadows, geometry, ambient occlusion (SSAO), fog,
+// bloom, outlines, water with reflections, depth of field, motion blur, one effect of your choice, and color grading.
 //
-// 3D-game-shaders-for-beginners style showcase.
-//
-// A deferred-ish pipeline: one geometry pass fills a G-buffer
-//   gColor    (RGBA8)   Blinn-Phong lit color
-//   gNormal   (RGBA16F) view-space normal
-//   gPosition (RGBA16F) view-space position + linear depth in .w
-// then a chain of full-screen post passes reads the G-buffer to add fog,
-// outline, SSAO, bloom, DoF, and screen-space toy effects. Each post pass is a
-// fullscreen quad draw sampling the previous result (ping-pong between two
-// RGBA8 work textures).
+// Run: lub samples/12_sfb/Sfb12.csproj
+// Drag to look around, W A S D to move, E and Q to go up and down.
+// Words after --: mode=1 to mode=8 shows an effect (1 posterize, 2 pixelize, 3 color fringes, 4 sharpen, 5 dilate) or a texture (6 normal, 7 depth, 8 shadow map),
+// gltf puts an avocado from a glTF file in the place of the sphere, cam=yaw,pitch,x,y,z begins at another place,
+// spin turns the camera by itself, and nowater leaves the water out.
 
-using System;
-using System.Collections.Generic;
 using Lub;
 using Lubx;
 
-public static class Sfb12
+enum Pass
 {
-    // render-target size; set from Gfx.Size() each frame so the whole post
-    // chain runs at the real drawable resolution (smaller = faster on weak
-    // devices).
-    static int rtW = 1280;
-    static int rtH = 720;
-    const float waterY = 0.12f; // world height of the water plane
+    Geometry, HeroGeometry, Shadow, HeroShadow, Present, Ssao, Fog, Bright, BlurX, BlurY, Combine, Outline, Dof, Motion, Water, Screen, Grade,
+}
 
-    static float tAccum = 0;
+// The shader of a pass. Vertex and Fragment are the files data/12_<Vertex>.vs.slang and data/12_<Fragment>.fs.slang.
+record struct PassShader(Pass Pass, string Key, string Vertex, string Fragment);
 
-    public static void OnInit()
+// The same as V in data/12_quad.vs.slang
+record struct ScreenVertex(Vec2 Position, Vec2 Uv);
+
+// The same as V in data/12_mat.vs.slang, and as MeshLayout.PositionNormalUv
+record struct HeroVertex(Vec3 Position, float Pad0, Vec3 Normal, float Pad1, Vec2 Uv, Vec2 Pad2);
+
+// The one thing in the scene that has textures. Its vertices are where the model was made, and Pose brings them into the scene.
+record struct Hero(List<Binding> Buffers, int Count, Mat4 Pose);
+
+class Sfb12 : IGame
+{
+    const int ShadowSize = 1024;
+    // The side of the textures that are made here, in pixels
+    const int TextureSize = 64;
+    // The table for the color grading has this many steps of red, green and blue
+    const int LutSize = 16;
+    const int SphereRings = 24;
+    const int SphereSegments = 48;
+    const float WaterY = 0.12f;
+
+    static readonly List<PassShader> PassShaders =
+    [
+        new PassShader(Pass.Geometry, "sfb_gbuf", "gbuffer", "gbuffer"),
+        new PassShader(Pass.HeroGeometry, "sfb_mat", "mat", "mat"),
+        new PassShader(Pass.Shadow, "sfb_shflat", "shadow_flat", "shadow"),
+        new PassShader(Pass.HeroShadow, "sfb_shhero", "shadow_hero", "shadow"),
+        new PassShader(Pass.Present, "sfb_present", "quad", "present"),
+        new PassShader(Pass.Ssao, "sfb_ssao", "quad", "ssao"),
+        new PassShader(Pass.Fog, "sfb_fog", "quad", "fog"),
+        new PassShader(Pass.Bright, "sfb_bright", "quad", "bright"),
+        new PassShader(Pass.BlurX, "sfb_blurh", "quad", "blur_h"),
+        new PassShader(Pass.BlurY, "sfb_blurv", "quad", "blur_v"),
+        new PassShader(Pass.Combine, "sfb_combine", "quad", "combine"),
+        new PassShader(Pass.Outline, "sfb_outline", "quad", "outline"),
+        new PassShader(Pass.Dof, "sfb_dof", "quad", "dof"),
+        new PassShader(Pass.Motion, "sfb_motion", "quad", "motion"),
+        new PassShader(Pass.Water, "sfb_water", "water", "water"),
+        new PassShader(Pass.Screen, "sfb_screen", "quad", "screen"),
+        new PassShader(Pass.Grade, "sfb_grade", "quad", "grade"),
+    ];
+
+    // Two triangles that cover the target
+    static readonly List<ScreenVertex> Screen =
+    [
+        new ScreenVertex(new Vec2(-1, -1), new Vec2(0, 1)),
+        new ScreenVertex(new Vec2(1, -1), new Vec2(1, 1)),
+        new ScreenVertex(new Vec2(1, 1), new Vec2(1, 0)),
+        new ScreenVertex(new Vec2(-1, -1), new Vec2(0, 1)),
+        new ScreenVertex(new Vec2(1, 1), new Vec2(1, 0)),
+        new ScreenVertex(new Vec2(-1, 1), new Vec2(0, 0)),
+    ];
+    // The same, but it shows the texture upside down
+    static readonly List<ScreenVertex> ScreenFlipped =
+    [
+        new ScreenVertex(new Vec2(-1, -1), new Vec2(0, 0)),
+        new ScreenVertex(new Vec2(1, -1), new Vec2(1, 0)),
+        new ScreenVertex(new Vec2(1, 1), new Vec2(1, 1)),
+        new ScreenVertex(new Vec2(-1, -1), new Vec2(0, 0)),
+        new ScreenVertex(new Vec2(1, 1), new Vec2(1, 1)),
+        new ScreenVertex(new Vec2(-1, 1), new Vec2(0, 1)),
+    ];
+
+    static readonly DrawOptions Solid = new DrawOptions { Depth = true, DepthWrite = true, Cull = GfxCull.None };
+    static readonly DrawOptions Flat = new DrawOptions { Depth = false, Cull = GfxCull.None };
+
+    // The direction toward the light
+    static readonly Vec3 Sun = new Vec3(-0.48f, 1, -0.32f).Normalize();
+
+    int mode = 0;
+    bool avocado = false;
+    bool spin = false;
+    bool water = true;
+
+    // The camera. Angles are in radians.
+    Vec3 eye = new Vec3(2, 1.35f, -2.85f);
+    float yaw = -0.581f;
+    float pitch = -0.277f;
+    float time = 0;
+    // From the world to the screen, in the frame before. The motion blur needs it.
+    Mat4? lastViewProj = null;
+
+    Dictionary<Pass, ShaderRef> shaders = [];
+    List<HeroVertex> sphere = [];
+    // Pixels: the colors and the bumps of the hero, the direction in which the water flows, its ripples, and the colors after the grading
+    List<byte> checker = [];
+    List<byte> bumps = [];
+    List<byte> flow = [];
+    List<byte> ripples = [];
+    List<byte> lut = [];
+
+    public void Init()
     {
-    }
-
-    public static void OnEvent(EventData e)
-    {
-    }
-
-    public static void OnQuit()
-    {
-    }
-
-    // Reads env variables in the "-1.25" format.
-    static float ParseNum(string s)
-    {
-        return float.Parse(s);
-    }
-
-    // ---- geometry (world-space, model baked on CPU) ----
-
-    static void AddFloor(List<float> dst)
-    {
-        var n = new List<float> { 0, 1, 0 };
-        Shapes.Quad(dst, new List<float> { -2.3f, 0, -1.55f },
-            new List<float> { 2.3f, 0, -1.55f },
-            new List<float> { 2.3f, 0, 1.75f },
-            new List<float> { -2.3f, 0, 1.75f }, n,
-            new List<float> { 0.50f, 0.55f, 0.50f, 1.0f });
-        var line = new List<float> { 0.36f, 0.40f, 0.37f, 1.0f };
-        for (int i = -4; i < 5; i++)
+        foreach (var word in App.Args())
         {
-            var x = i * 0.48f;
-            Shapes.Quad(dst, new List<float> { x - 0.005f, 0.003f, -1.55f },
-                new List<float> { x + 0.005f, 0.003f, -1.55f },
-                new List<float> { x + 0.005f, 0.003f, 1.75f },
-                new List<float> { x - 0.005f, 0.003f, 1.75f }, n, line);
-        }
-        for (int i = -3; i < 4; i++)
-        {
-            var z = i * 0.48f;
-            Shapes.Quad(dst, new List<float> { -2.3f, 0.003f, z - 0.005f },
-                new List<float> { 2.3f, 0.003f, z - 0.005f },
-                new List<float> { 2.3f, 0.003f, z + 0.005f },
-                new List<float> { -2.3f, 0.003f, z + 0.005f }, n, line);
-        }
-    }
-
-    // ---- textured hero object (material demo) ----
-    const int texN = 64;
-    static List<int>? albedoPx = null;
-    static List<int>? normalPx = null;
-
-    // Procedural albedo (checker) + normal map (grid of bumps), generated once.
-    static void GenTextures()
-    {
-        if (albedoPx != null) return;
-        albedoPx = new List<int>();
-        normalPx = new List<int>();
-        for (int y = 0; y < texN; y++)
-        {
-            for (int x = 0; x < texN; x++)
+            switch (word)
             {
-                var c = (((x >> 3) + (y >> 3)) & 1) == 0;
-                if (c)
-                {
-                    albedoPx.Add(210);
-                    albedoPx.Add(175);
-                    albedoPx.Add(95);
-                    albedoPx.Add(255);
-                }
-                else
-                {
-                    albedoPx.Add(70);
-                    albedoPx.Add(120);
-                    albedoPx.Add(160);
-                    albedoPx.Add(255);
-                }
-                var nx = (float)Math.Sin((float)x / texN * (float)Math.PI * 8) * 0.6f;
-                var ny = (float)Math.Sin((float)y / texN * (float)Math.PI * 8) * 0.6f;
-                var l = (float)Math.Sqrt(nx * nx + ny * ny + 1.0f);
-                normalPx.Add((int)Math.Floor((nx / l * 0.5f + 0.5f) * 255));
-                normalPx.Add((int)Math.Floor((ny / l * 0.5f + 0.5f) * 255));
-                normalPx.Add((int)Math.Floor((1.0f / l * 0.5f + 0.5f) * 255));
-                normalPx.Add(255);
-            }
-        }
-    }
-
-    static List<int>? flowPx = null;
-    static List<int>? waterNrmPx = null;
-    static List<int>? lutPx = null;
-    const int lutN = 16;
-
-    // Flow map (RG = flow direction) + ripple normal map for the water surface.
-    static void GenWaterTextures()
-    {
-        if (flowPx != null) return;
-        flowPx = new List<int>();
-        waterNrmPx = new List<int>();
-        for (int y = 0; y < texN; y++)
-        {
-            for (int x = 0; x < texN; x++)
-            {
-                var fx = 0.7f;
-                var fy = 0.35f * (float)Math.Sin((float)y / texN * (float)Math.PI * 2);
-                var fl = (float)Math.Sqrt(fx * fx + fy * fy);
-                flowPx.Add((int)Math.Floor((fx / fl * 0.5f + 0.5f) * 255));
-                flowPx.Add((int)Math.Floor((fy / fl * 0.5f + 0.5f) * 255));
-                flowPx.Add(128);
-                flowPx.Add(255);
-                var nx = (float)Math.Sin((float)x / texN * (float)Math.PI * 12) * 0.4f;
-                var ny = (float)Math.Sin((float)y / texN * (float)Math.PI * 12 + 1.7f) * 0.4f;
-                var l = (float)Math.Sqrt(nx * nx + ny * ny + 1.0f);
-                waterNrmPx.Add((int)Math.Floor((nx / l * 0.5f + 0.5f) * 255));
-                waterNrmPx.Add((int)Math.Floor((ny / l * 0.5f + 0.5f) * 255));
-                waterNrmPx.Add((int)Math.Floor((1.0f / l * 0.5f + 0.5f) * 255));
-                waterNrmPx.Add(255);
-            }
-        }
-    }
-
-    // 16^3 color lookup table flattened into a 256x16 texture. This is a real
-    // LUT sample in the grade pass, with a deliberately subtle teal/warm grade.
-    static void GenLut()
-    {
-        if (lutPx != null) return;
-        lutPx = new List<int>();
-        for (int g = 0; g < lutN; g++)
-        {
-            for (int b = 0; b < lutN; b++)
-            {
-                for (int r = 0; r < lutN; r++)
-                {
-                    var rr = (float)r / (lutN - 1);
-                    var gg = (float)g / (lutN - 1);
-                    var bb = (float)b / (lutN - 1);
-                    var lum = rr * 0.2126f + gg * 0.7152f + bb * 0.0722f;
-                    var shadow = 1.0f - lum;
-                    var high = lum;
-                    var nr = rr * 1.03f + high * 0.035f - shadow * 0.025f;
-                    var ng = gg * 1.01f + shadow * 0.025f + high * 0.010f;
-                    var nb = bb * 0.98f + shadow * 0.060f - high * 0.020f;
-                    lutPx.Add((int)Math.Floor(MathUtil.Saturate(nr) * 255));
-                    lutPx.Add((int)Math.Floor(MathUtil.Saturate(ng) * 255));
-                    lutPx.Add((int)Math.Floor(MathUtil.Saturate(nb) * 255));
-                    lutPx.Add(255);
-                }
-            }
-        }
-    }
-
-    static void PushHero(List<float> dst, float cx, float cy, float cz,
-        float r, int seg, int ring, int segs, int rings)
-    {
-        var u0 = (float)seg / segs * (float)Math.PI * 2;
-        var v0 = -(float)Math.PI * 0.5f + (float)ring / rings * (float)Math.PI;
-        var cv = (float)Math.Cos(v0);
-        var nx = (float)Math.Cos(u0) * cv;
-        var ny = (float)Math.Sin(v0);
-        var nz = (float)Math.Sin(u0) * cv;
-        dst.Add(cx + nx * r);
-        dst.Add(cy + ny * r);
-        dst.Add(cz + nz * r);
-        dst.Add(0.0f);
-        dst.Add(nx);
-        dst.Add(ny);
-        dst.Add(nz);
-        dst.Add(0.0f);
-        dst.Add((float)seg / segs * 3.0f);
-        dst.Add((float)ring / rings * 3.0f);
-        dst.Add(0.0f);
-        dst.Add(0.0f);
-    }
-
-    // UV-sphere for the material shader, in the same padded layout as
-    // Io.InterleavePnu (pos.xyz pad, normal.xyz pad, uv.xy pad pad) so
-    // 12_mat.vs / 12_shadow_hero.vs read either hero source.
-    const int heroStride = 12;
-
-    static List<float> BuildHero()
-    {
-        var dst = new List<float>();
-        var cx = 0.1f;
-        var cy = 0.5f;
-        var cz = -0.95f;
-        var r = 0.45f;
-        var rings = 24;
-        var segs = 48;
-        for (int ring = 0; ring < rings; ring++)
-        {
-            for (int seg = 0; seg < segs; seg++)
-            {
-                PushHero(dst, cx, cy, cz, r, seg, ring, segs, rings);
-                PushHero(dst, cx, cy, cz, r, seg + 1, ring, segs, rings);
-                PushHero(dst, cx, cy, cz, r, seg + 1, ring + 1, segs, rings);
-                PushHero(dst, cx, cy, cz, r, seg, ring, segs, rings);
-                PushHero(dst, cx, cy, cz, r, seg + 1, ring + 1, segs, rings);
-                PushHero(dst, cx, cy, cz, r, seg, ring + 1, segs, rings);
-            }
-        }
-        return dst;
-    }
-
-    static List<float> BuildScene(float t)
-    {
-        var dst = new List<float>();
-        AddFloor(dst);
-        Shapes.Box(dst, -0.05f, 0.12f, 0.48f, 0.88f, 0.24f, 0.34f,
-            new List<float> { 0.95f, 0.76f, 0.38f, 1.0f });
-        Shapes.Box(dst, -0.58f, 0.52f + (float)Math.Sin(t * 1.4f) * 0.07f, -0.12f,
-            0.42f, 0.42f, 0.42f, new List<float> { 0.18f, 0.72f, 0.78f, 1.0f });
-        Shapes.Sphere(dst, 0.62f + (float)Math.Cos(t * 1.1f) * 0.20f,
-            0.58f + (float)Math.Sin(t * 1.7f) * 0.08f, -0.18f + (float)Math.Sin(t * 0.8f) * 0.22f,
-            0.22f, new List<float> { 0.95f, 0.28f, 0.34f, 1.0f }, 14, 28);
-        Shapes.Box(dst, 0.92f, 0.34f, 0.36f, 0.18f, 0.68f, 0.18f,
-            new List<float> { 0.48f, 0.39f, 0.86f, 1.0f });
-        return dst;
-    }
-
-    // ---- matrix math (row-major, matches Slang ROW_MAJOR) ----
-    // ---- free-fly camera (WASD move, Q/E down/up, left-drag to look) ----
-    // Persists across frames. With no input (headless golden) it stays at the
-    // initial pose, so captures remain deterministic.
-    static float camEyeX = 2.0f;
-    static float camEyeY = 1.35f;
-    static float camEyeZ = -2.85f;
-    static float camYaw = -0.581f; // looks toward the scene centre
-    static float camPitch = -0.277f;
-    static Mat4? prevViewProj = null; // last frame's proj*view (motion blur)
-    // last frame's camera pose, to detect whether the camera actually moved
-    // (motion blur only runs when it did, so a still camera stays a clean
-    // no-op).
-    static float pcEyeX = 2.0f;
-    static float pcEyeY = 1.35f;
-    static float pcEyeZ = -2.85f;
-    static float pcYaw = -0.581f;
-    static float pcPitch = -0.277f;
-
-    static Vec3 ForwardDir()
-    {
-        var cp = (float)Math.Cos(camPitch);
-        return new Vec3((float)Math.Sin(camYaw) * cp, (float)Math.Sin(camPitch),
-            (float)Math.Cos(camYaw) * cp);
-    }
-
-    static Mat4 UpdateCamera(float dt)
-    {
-        var up = new Vec3(0, 1, 0);
-
-        // LUB_SFB_CAM="yaw,pitch,ex,ey,ez" pins the camera to a fixed pose
-        // (testing).
-        var camStr = Environment.GetEnvironmentVariable("LUB_SFB_CAM");
-        if (camStr != null)
-        {
-            var p = camStr.Split(",");
-            if (p.Length >= 5)
-            {
-                camYaw = ParseNum(p[0]);
-                camPitch = ParseNum(p[1]);
-                camEyeX = ParseNum(p[2]);
-                camEyeY = ParseNum(p[3]);
-                camEyeZ = ParseNum(p[4]);
+                case "gltf":
+                    avocado = true;
+                    break;
+                case "spin":
+                    spin = true;
+                    break;
+                case "nowater":
+                    water = false;
+                    break;
+                default:
+                    if (word.Cut("=") is { } setting) Set(setting.Before, setting.After);
+                    else Console.WriteLine($"unknown word: {word}");
+                    break;
             }
         }
 
-        // LUB_SFB_SPIN auto-orbits the camera (deterministic) so motion blur is
-        // visible in a headless capture; default (unset) keeps the golden still.
-        if (Environment.GetEnvironmentVariable("LUB_SFB_SPIN") != null)
-        {
-            camYaw = camYaw + 1.2f * dt;
-        }
-
-        // Mouse look: consume the delta every frame (so it never jumps), apply
-        // only while the left button is held.
-        Input.MouseDelta(out var mdx, out var mdy);
-        if (Input.MouseDown(1))
-        {
-            camYaw = camYaw + mdx * 0.003f;
-            camPitch = camPitch - mdy * 0.003f;
-            if (camPitch > 1.5f) camPitch = 1.5f;
-            if (camPitch < -1.5f) camPitch = -1.5f;
-        }
-
-        var fwd = ForwardDir();
-        var right = up.Cross(fwd).Normalize();
-        var spd = 2.0f * dt;
-        if (Input.KeyDown("w"))
-        {
-            camEyeX += fwd.X * spd;
-            camEyeY += fwd.Y * spd;
-            camEyeZ += fwd.Z * spd;
-        }
-        if (Input.KeyDown("s"))
-        {
-            camEyeX -= fwd.X * spd;
-            camEyeY -= fwd.Y * spd;
-            camEyeZ -= fwd.Z * spd;
-        }
-        if (Input.KeyDown("d"))
-        {
-            camEyeX += right.X * spd;
-            camEyeY += right.Y * spd;
-            camEyeZ += right.Z * spd;
-        }
-        if (Input.KeyDown("a"))
-        {
-            camEyeX -= right.X * spd;
-            camEyeY -= right.Y * spd;
-            camEyeZ -= right.Z * spd;
-        }
-        if (Input.KeyDown("e")) camEyeY += spd;
-        if (Input.KeyDown("q")) camEyeY -= spd;
-
-        var eye = new Vec3(camEyeX, camEyeY, camEyeZ);
-        var target = new Vec3(camEyeX + fwd.X, camEyeY + fwd.Y,
-            camEyeZ + fwd.Z);
-        return Mat4.LookAtLh(eye, target, up);
+        sphere = Sphere(new Vec3(0.1f, 0.5f, -0.95f), 0.45f);
+        checker = Paint(TextureSize, TextureSize, (x, y) => CheckerPixel(x, y));
+        bumps = Paint(TextureSize, TextureSize, (x, y) => NormalPixel(Wave(x, 8, 0) * 0.6f, Wave(y, 8, 0) * 0.6f));
+        flow = Paint(TextureSize, TextureSize, (x, y) => FlowPixel(y));
+        ripples = Paint(TextureSize, TextureSize, (x, y) => NormalPixel(Wave(x, 12, 0) * 0.4f, Wave(y, 12, 1.7f) * 0.4f));
+        // Red goes from left to right in each of the squares, green from top to bottom, and each square has another blue
+        lut = Paint(LutSize * LutSize, LutSize, (x, y) => GradedPixel(x % LutSize, y, x / LutSize));
     }
 
-    // ---- fullscreen quad (pos.xy, uv) ----
-    // Quad used for the final present (offscreen -> swapchain). The runtime
-    // y-flips the swapchain, so this maps clip y = -1 to uv.y = 0.
-    static List<float> quadVerts = new List<float>
+    void Set(string name, string value)
     {
-        -1, -1, 0, 0,
-        1, -1, 1, 0,
-        1, 1, 1, 1,
-        -1, -1, 0, 0,
-        1, 1, 1, 1,
-        -1, 1, 0, 1,
-    };
-
-    // Quad used for offscreen -> offscreen post passes. Offscreen targets are
-    // not y-flipped, so we flip uv.y here to keep every intermediate blit an
-    // identity (no orientation drift no matter how many passes we chain).
-    static List<float> quadVertsFlip = new List<float>
-    {
-        -1, -1, 0, 1,
-        1, -1, 1, 1,
-        1, 1, 1, 0,
-        -1, -1, 0, 1,
-        1, 1, 1, 0,
-        -1, 1, 0, 0,
-    };
-
-    public static void OnFrame(float dt)
-    {
-        tAccum = tAccum + dt;
-
-        // size the offscreen chain to the real drawable (canvas/swapchain).
-        Gfx.Size(out var szw, out var szh);
-        rtW = szw;
-        rtH = szh;
-
-        var gShader = Shader2("sfb_gbuf", "12_gbuffer.vs.slang",
-            "12_gbuffer.fs.slang");
-        var matShader = Shader2("sfb_mat", "12_mat.vs.slang",
-            "12_mat.fs.slang");
-        var shFlatShader = Shader2("sfb_shflat", "12_shadow_flat.vs.slang",
-            "12_shadow.fs.slang");
-        var shHeroShader = Shader2("sfb_shhero", "12_shadow_hero.vs.slang",
-            "12_shadow.fs.slang");
-        var pShader = FsShader("sfb_present", "12_present.fs.slang");
-        var ssaoShader = Shader2("sfb_ssao", "12_ssao.vs.slang",
-            "12_ssao.fs.slang");
-        var fogShader = FsShader("sfb_fog", "12_fog.fs.slang");
-        var brightShader = FsShader("sfb_bright", "12_bright.fs.slang");
-        var blurHShader = FsShader("sfb_blurh", "12_blur_h.fs.slang");
-        var blurVShader = FsShader("sfb_blurv", "12_blur_v.fs.slang");
-        var combineShader = FsShader("sfb_combine", "12_combine.fs.slang");
-        var outlineShader = FsShader("sfb_outline", "12_outline.fs.slang");
-        var dofShader = FsShader("sfb_dof", "12_dof.fs.slang");
-        var motionShader = Shader2("sfb_motion", "12_motion.vs.slang",
-            "12_motion.fs.slang");
-        var waterShader = Shader2("sfb_water", "12_water.vs.slang",
-            "12_water.fs.slang");
-        var screenShader = Shader2("sfb_screen", "12_screen.vs.slang",
-            "12_screen.fs.slang");
-        var gradeShader = Shader2("sfb_grade", "12_grade.vs.slang",
-            "12_grade.fs.slang");
-        if (gShader == null || matShader == null || shFlatShader == null
-            || shHeroShader == null || pShader == null || ssaoShader == null
-            || fogShader == null || brightShader == null
-            || blurHShader == null || blurVShader == null
-            || combineShader == null || outlineShader == null
-            || dofShader == null || motionShader == null
-            || waterShader == null || screenShader == null
-            || gradeShader == null)
+        switch (name)
         {
-            return;
+            case "mode":
+                mode = value.ToIntOrNull() ?? mode;
+                break;
+            case "cam":
+                var numbers = value.SplitBy(",").Select(number => number.ToFloatOrNull() ?? 0);
+                if (numbers.Count != 5) break;
+                yaw = numbers[0];
+                pitch = numbers[1];
+                eye = new Vec3(numbers[2], numbers[3], numbers[4]);
+                break;
+            default:
+                Console.WriteLine($"unknown word: {name}={value}");
+                break;
         }
-
-        // effect isolation mode (LUB_SFB_MODE): 0=composite, 1=posterize,
-        // 2=pixelize, 3=chromatic, 4=sharpen, 5=dilation, 6=normal, 7=depth,
-        // 8=shadow map. (LUB_SFB_NOWATER=1 skips the water plane.)
-        var modeStr = Environment.GetEnvironmentVariable("LUB_SFB_MODE");
-        var mode = modeStr == null ? 0 : (int)ParseNum(modeStr);
-
-        // G-buffer + work targets.
-        var gColor = Target("sfb_gColor", rtW, rtH, Gfx.PixelFormat.Rgba8, Gfx.Filter.Linear);
-        var gNormal = Target("sfb_gNormal", rtW, rtH, Gfx.PixelFormat.Rgba16f,
-            Gfx.Filter.Nearest);
-        var gPosition = Target("sfb_gPosition", rtW, rtH, Gfx.PixelFormat.Rgba16f,
-            Gfx.Filter.Nearest);
-        var gDepth = Target("sfb_gDepth", rtW, rtH, Gfx.PixelFormat.Depth32f,
-            Gfx.Filter.Nearest);
-        var shadowMap = Target("sfb_shadow", 1024, 1024, Gfx.PixelFormat.Rgba8,
-            Gfx.Filter.Nearest);
-        var shadowDepth = Target("sfb_shadowD", 1024, 1024, Gfx.PixelFormat.Depth32f,
-            Gfx.Filter.Nearest);
-        var texA = Target("sfb_texA", rtW, rtH, Gfx.PixelFormat.Rgba8, Gfx.Filter.Linear);
-        var texB = Target("sfb_texB", rtW, rtH, Gfx.PixelFormat.Rgba8, Gfx.Filter.Linear);
-        var bloomA = Target("sfb_bloomA", rtW, rtH, Gfx.PixelFormat.Rgba8, Gfx.Filter.Linear);
-        var bloomB = Target("sfb_bloomB", rtW, rtH, Gfx.PixelFormat.Rgba8, Gfx.Filter.Linear);
-        if (gColor == null || gNormal == null || gPosition == null
-            || gDepth == null || shadowMap == null || shadowDepth == null
-            || texA == null || texB == null || bloomA == null
-            || bloomB == null)
-        {
-            return;
-        }
-
-        // Scene + camera.
-        var scene = BuildScene(tAccum);
-        var sceneBuf = Gfx.UseBuffer("sfb_scene", Gfx.BufferType.Storage, scene);
-        var quadBuf = Gfx.UseBuffer("sfb_quad", Gfx.BufferType.Storage, quadVerts, 1);
-        var quadBufF = Gfx.UseBuffer("sfb_quadF", Gfx.BufferType.Storage, quadVertsFlip,
-            1);
-
-        // Textured hero (material demo): generated albedo + normal map. The
-        // hero is a procedural UV sphere by default, or the vendored CC0
-        // Avocado glTF when LUB_SFB_GLTF is set (exercises the loader's
-        // UV/index path + Io.InterleavePnu).
-        GenTextures();
-        BufferRef? heroBuf = null;
-        BufferRef? heroIdx = null;
-        var heroCount = 0;
-        var heroModel = Mat4.Identity();
-        if (Environment.GetEnvironmentVariable("LUB_SFB_GLTF") != null)
-        {
-            Io.LoadGltf("data/12_avocado.gltf",
-                out var meshObj, out var meshVer, out _, out _);
-            if (meshObj != null)
-            {
-                var mesh = meshObj;
-                heroBuf = Gfx.UseBuffer("sfb_hero", Gfx.BufferType.Storage,
-                    Io.InterleavePnu(mesh.Mesh), meshVer);
-                heroIdx = Gfx.UseBufferInts("sfb_heroIdx", Gfx.BufferType.Index, mesh.Mesh.Indices, meshVer);
-                heroCount = mesh.Mesh.IndexCount;
-                heroModel = Mat4.ScaleTrans(8.5f, new Vec3(0.1f, 0.0f, -0.7f));
-            }
-        }
-        if (heroBuf == null)
-        {
-            var heroMesh = BuildHero();
-            heroBuf = Gfx.UseBuffer("sfb_hero", Gfx.BufferType.Storage, heroMesh, 1);
-            heroCount = heroMesh.Count / heroStride;
-        }
-        var albedoTex = Gfx.UseTexture("sfb_albedo", texN, texN, Gfx.PixelFormat.Rgba8,
-            albedoPx, 1, new TextureOpts { Filter = Gfx.Filter.Linear, Wrap = Gfx.Wrap.Repeat });
-        var normalTex = Gfx.UseTexture("sfb_normalmap", texN, texN,
-            Gfx.PixelFormat.Rgba8, normalPx, 1,
-            new TextureOpts { Filter = Gfx.Filter.Linear, Wrap = Gfx.Wrap.Repeat });
-
-        GenWaterTextures();
-        var flowTex = Gfx.UseTexture("sfb_flow", texN, texN, Gfx.PixelFormat.Rgba8,
-            flowPx, 1, new TextureOpts { Filter = Gfx.Filter.Linear, Wrap = Gfx.Wrap.Repeat });
-        var waterNrmTex = Gfx.UseTexture("sfb_waternrm", texN, texN,
-            Gfx.PixelFormat.Rgba8, waterNrmPx, 1,
-            new TextureOpts { Filter = Gfx.Filter.Linear, Wrap = Gfx.Wrap.Repeat });
-        GenLut();
-        var lutTex = Gfx.UseTexture("sfb_lut", lutN * lutN, lutN,
-            Gfx.PixelFormat.Rgba8, lutPx, 1,
-            new TextureOpts { Filter = Gfx.Filter.Linear, Wrap = Gfx.Wrap.Clamp });
-        if (sceneBuf == null || quadBuf == null || quadBufF == null
-            || heroBuf == null || albedoTex == null || normalTex == null
-            || flowTex == null || waterNrmTex == null || lutTex == null)
-        {
-            return;
-        }
-
-        var view = UpdateCamera(dt);
-        var proj = Mat4.PerspectiveLh(52, (float)rtW / rtH, 0.1f, 40.0f);
-        // Offscreen targets are stored y-down vs the swapchain (the runtime
-        // only y-flips the default framebuffer). Pre-flip clip-space Y so the
-        // G-buffer is screen-oriented; cull is NONE so the winding change is
-        // harmless.
-        proj.M11 = -proj.M11;
-        // direction toward the light
-        var worldLight = new Vec3(-0.48f, 1.0f, -0.32f).Normalize();
-        var lightView = view.Mat3MulVec3(worldLight).Normalize();
-        // directional shadow: orthographic light camera looking at the scene
-        // centre.
-        var lightLook = Mat4.LookAtLh(
-            new Vec3(0.1f + worldLight.X * 6.0f, 0.3f + worldLight.Y * 6.0f,
-                worldLight.Z * 6.0f),
-            new Vec3(0.1f, 0.3f, 0.0f), new Vec3(0, 1, 0));
-        var lightMvp = Mat4.OrthoLh(5.5f, 5.5f, 0.1f, 12.0f).Mul(lightLook);
-
-        // Reprojection for motion blur: maps a current view-space point to
-        // last frame's clip space = prevViewProj * inverse(currentView). Still
-        // camera => reproj == proj => zero velocity.
-        var viewProj = proj.Mul(view);
-        var invView = view.RigidInverse(new Vec3(camEyeX, camEyeY, camEyeZ));
-        var reproj = (prevViewProj ?? viewProj).Mul(invView);
-        prevViewProj = viewProj;
-
-        var camMoved = Math.Abs(camEyeX - pcEyeX)
-            + Math.Abs(camEyeY - pcEyeY) + Math.Abs(camEyeZ - pcEyeZ)
-            + Math.Abs(camYaw - pcYaw) + Math.Abs(camPitch - pcPitch) > 1e-6f;
-        pcEyeX = camEyeX;
-        pcEyeY = camEyeY;
-        pcEyeZ = camEyeZ;
-        pcYaw = camYaw;
-        pcPitch = camPitch;
-
-        // shadow depth pass (light POV) -> shadowMap, then the G-buffer
-        // samples it.
-        ShadowPass(shadowMap, shadowDepth, shFlatShader, sceneBuf,
-            scene.Count / Shapes.Stride, shHeroShader, heroBuf, heroCount,
-            heroIdx, heroModel, lightMvp);
-
-        GeometryPass(gShader, sceneBuf, scene.Count / Shapes.Stride, matShader,
-            heroBuf, heroCount, heroIdx, heroModel, albedoTex, normalTex,
-            shadowMap, lightMvp, gColor, gNormal, gPosition, gDepth, proj,
-            view, lightView);
-
-        // SSAO folds AO into the lit color; fog -> bloom -> outline build the
-        // look. (proj[0], proj[5]) are the two projection scalars SSAO needs
-        // to project a view-space sample point back to uv.
-        SsaoPass(texA, ssaoShader, quadBufF, gColor, gNormal, gPosition,
-            proj.M00, proj.M11);
-        BlitFog(texB, fogShader, quadBufF, texA, gPosition);
-        Blit(bloomA, brightShader, quadBufF, texB);
-        Blit(bloomB, blurHShader, quadBufF, bloomA);
-        Blit(bloomA, blurVShader, quadBufF, bloomB);
-        BlitCombine(texA, combineShader, quadBufF, texB, bloomA);
-        // texB = beauty
-        BlitOutline(texB, outlineShader, quadBufF, texA, gNormal, gPosition);
-
-        // Water: composite a flow-mapped, refracting, foaming plane at
-        // y = WATER_Y over the scene (reflection/refraction/foam/flow).
-        // texB -> texA.
-        if (Environment.GetEnvironmentVariable("LUB_SFB_NOWATER") != null)
-        {
-            Blit(texA, pShader, quadBufF, texB);
-        }
-        else
-        {
-            WaterPass(texA, waterShader, quadBufF, texB, gPosition, flowTex,
-                waterNrmTex, invView, tAccum, waterY, proj.M00, proj.M11);
-        }
-
-        // Depth of field: blur a copy of the beauty (texA) through the bloom
-        // buffers, then lerp by circle-of-confusion -> texB.
-        Blit(bloomB, blurHShader, quadBufF, texA);
-        Blit(bloomA, blurVShader, quadBufF, bloomB);
-        // texB = beauty
-        BlitDof(texB, dofShader, quadBufF, texA, bloomA, gPosition);
-
-        // Camera motion blur, only when the camera actually moved (keeps a
-        // still camera a clean, deterministic no-op).
-        var beauty = texB;
-        if (camMoved)
-        {
-            MotionPass(texA, motionShader, quadBufF, texB, gPosition, reproj);
-            beauty = texA;
-        }
-        var outBuf = beauty == texB ? texA : texB;
-
-        // Parameterised screen effect runs offscreen; debug modes sample the
-        // raw G-buffer.
-        var screenSrc = mode == 6 ? gNormal
-            : mode == 7 ? gPosition
-            : mode == 8 ? shadowMap
-            : beauty;
-        ScreenPass(outBuf, screenShader, quadBufF, screenSrc, mode);
-        var gradeOut = outBuf == texA ? texB : texA;
-        GradePass(gradeOut, gradeShader, quadBufF, outBuf, lutTex, tAccum);
-        Present(pShader, quadBuf, gradeOut);
     }
 
-    // ---- resource + pass helpers ----
-
-    static TextureRef? Target(string key, int w, int h, Gfx.PixelFormat fmt,
-        Gfx.Filter filter)
+    public void Frame(float dt)
     {
-        return Gfx.UseTexture(key, w, h, fmt, null, 1,
-            new TextureOpts { Target = true, Filter = filter, Wrap = Gfx.Wrap.Clamp });
-    }
+        time += dt;
+        if (!LoadShaders()) return;
 
-    static ShaderRef? FsShader(string key, string fsPath)
-    {
-        return Shader2(key, "12_quad.vs.slang", fsPath);
-    }
+        var (width, height) = Gfx.Size();
+        var color = Assets.RenderTarget("sfb_gColor", width, height, GfxPixelFormat.Rgba8);
+        var normal = Assets.RenderTarget("sfb_gNormal", width, height, GfxPixelFormat.Rgba16f, GfxFilter.Nearest);
+        var position = Assets.RenderTarget("sfb_gPosition", width, height, GfxPixelFormat.Rgba16f, GfxFilter.Nearest);
+        var depth = Assets.RenderTarget("sfb_gDepth", width, height, GfxPixelFormat.Depth32f, GfxFilter.Nearest);
+        var shadow = Assets.RenderTarget("sfb_shadow", ShadowSize, ShadowSize, GfxPixelFormat.Rgba8, GfxFilter.Nearest);
+        var shadowDepth = Assets.RenderTarget("sfb_shadowD", ShadowSize, ShadowSize, GfxPixelFormat.Depth32f, GfxFilter.Nearest);
+        // A pass cannot read the texture that it fills, so the picture goes back and forth between a and b
+        var a = Assets.RenderTarget("sfb_texA", width, height, GfxPixelFormat.Rgba8);
+        var b = Assets.RenderTarget("sfb_texB", width, height, GfxPixelFormat.Rgba8);
+        var blurred = Assets.RenderTarget("sfb_bloomA", width, height, GfxPixelFormat.Rgba8);
+        var halfBlurred = Assets.RenderTarget("sfb_bloomB", width, height, GfxPixelFormat.Rgba8);
 
-    static ShaderRef? Shader2(string key, string vsPath, string fsPath)
-    {
-        Io.LoadText("data/" + vsPath,
-            out var vs, out var vsv, out _, out _);
-        Io.LoadText("data/" + fsPath,
-            out var fs, out var fsv, out _, out _);
-        if (vs == null || fs == null) return null;
-        return Gfx.UseShader(key, vs, fs, vsv * 31 + fsv);
-    }
+        var things = Things();
+        var thingsCount = things.Count / Shapes.Stride;
+        var thingsBuffer = new Binding("verts", Gfx.FrameData(things));
+        var screenFlipped = Gfx.UseBuffer("sfb_quad", ScreenFlipped, 1);
+        var screen = Gfx.UseBuffer("sfb_quadF", Screen, 1);
+        var hero = DeclareHero();
+        var checkerTexture = DeclareTexture("sfb_albedo", TextureSize, checker, GfxWrap.Repeat);
+        var bumpsTexture = DeclareTexture("sfb_normalmap", TextureSize, bumps, GfxWrap.Repeat);
+        var flowTexture = DeclareTexture("sfb_flow", TextureSize, flow, GfxWrap.Repeat);
+        var ripplesTexture = DeclareTexture("sfb_waternrm", TextureSize, ripples, GfxWrap.Repeat);
+        var lutTexture = DeclareTexture("sfb_lut", LutSize, lut, GfxWrap.Clamp);
 
-    static float[] Black()
-    {
-        return new float[] { 0.0f, 0.0f, 0.0f, 1.0f };
-    }
+        MoveCamera(dt);
+        var toView = Mat4.LookAtLh(eye, eye + Forward(), Vec3.Up);
+        var toWorld = toView.RigidInverse(eye);
+        // It turns the picture upside down, and the last pass turns it back
+        var proj = Mat4.PerspectiveLh(52, (float)width / height, 0.1f, 40);
+        proj = proj with { M11 = -proj.M11 };
+        var viewProj = proj * toView;
+        var middle = new Vec3(0.1f, 0.3f, 0);
+        var toSun = new Binding("light_mvp", Mat4.OrthoLh(5.5f, 5.5f, 0.1f, 12) * Mat4.LookAtLh(middle + Sun * 6, middle, Vec3.Up));
 
-    // shadow depth pass: render flat + hero from the light's POV into
-    // shadowMap.
-    static void ShadowPass(TextureRef shadowMap, TextureRef shadowDepth,
-        ShaderRef flatShader, BufferRef sceneBuf, int count,
-        ShaderRef heroShader, BufferRef heroBuf, int heroCount,
-        BufferRef? heroIdx, Mat4 heroModel, Mat4 lightMvp)
-    {
-        Gfx.BeginPass(new PassOpts
+        // The shadow map: how far from the sun the nearest surface is
+        Gfx.BeginPass(new PassOptions { Target = shadow, DepthTarget = shadowDepth, ClearColor = Color.White, ClearDepth = 1 });
+        Gfx.Draw(shaders[Pass.Shadow], thingsCount, [thingsBuffer, toSun], Solid);
+        Gfx.Draw(shaders[Pass.HeroShadow], hero.Count, [.. hero.Buffers, toSun, new Binding("model", hero.Pose)], Solid);
+        Gfx.EndPass();
+
+        Gfx.BeginPass(new PassOptions
         {
-            Target = shadowMap,
-            DepthTarget = shadowDepth,
-            ClearColor = new float[] { 1.0f, 1.0f, 1.0f, 1.0f },
+            Target = color,
+            ClearColor = new Color(0.09f, 0.12f, 0.15f),
+            ExtraTargets =
+            [
+                new ColorTarget(normal, new Color(0.5f, 0.5f, 1, 0)),
+                new ColorTarget(position, new Color(0, 0, 0, 0)),
+            ],
+            DepthTarget = depth,
             ClearDepth = 1,
         });
-        var bindings = new Bindings();
-        bindings.Set("verts", sceneBuf);
-        bindings.Set("light_mvp", lightMvp);
-        Gfx.Draw(count, bindings,
-            new DrawOpts
-            {
-                Shader = flatShader,
-                Depth = true,
-                DepthWrite = true,
-                Cull = Gfx.Cull.None,
-            });
-        var opts = new DrawOpts
+        List<Binding> seen =
+        [
+            new Binding("shadow_map", shadow),
+            new Binding("proj", proj),
+            new Binding("view", toView),
+            toSun,
+            new Binding("light_dir_view", Vec4.FromVec3(toView.MulDir(Sun).Normalize(), 0)),
+        ];
+        Gfx.Draw(shaders[Pass.Geometry], thingsCount, [thingsBuffer, .. seen], Solid);
+        List<Binding> material =
+        [
+            new Binding("albedo", checkerTexture),
+            new Binding("normalmap", bumpsTexture),
+            new Binding("model", hero.Pose),
+        ];
+        Gfx.Draw(shaders[Pass.HeroGeometry], hero.Count, [.. hero.Buffers, .. material, .. seen], Solid);
+        Gfx.EndPass();
+
+        var scenePosition = new Binding("gpos", position);
+        Fill(a, Pass.Ssao, screen,
+        [
+            new Binding("scene", color),
+            new Binding("gnormal", normal),
+            scenePosition,
+            new Binding("params", new Vec4(proj.M00, proj.M11, 0, 0)),
+        ]);
+        Fill(b, Pass.Fog, screen, [new Binding("scene", a), scenePosition]);
+
+        // Bloom: what is bright is blurred and added again
+        Fill(blurred, Pass.Bright, screen, [new Binding("scene", b)]);
+        Fill(halfBlurred, Pass.BlurX, screen, [new Binding("scene", blurred)]);
+        Fill(blurred, Pass.BlurY, screen, [new Binding("scene", halfBlurred)]);
+        Fill(a, Pass.Combine, screen, [new Binding("scene", b), new Binding("bloom", blurred)]);
+        Fill(b, Pass.Outline, screen, [new Binding("scene", a), new Binding("gnormal", normal), scenePosition]);
+
+        if (water)
         {
-            Shader = heroShader,
-            Depth = true,
-            DepthWrite = true,
-            Cull = Gfx.Cull.None,
+            Fill(a, Pass.Water, screen,
+            [
+                new Binding("scene", b),
+                scenePosition,
+                new Binding("flowmap", flowTexture),
+                new Binding("waternormal", ripplesTexture),
+                .. RowBindings("ir", toWorld).Take(3),
+                new Binding("params", new Vec4(time, WaterY, proj.M00, proj.M11)),
+            ]);
+        }
+        else Fill(a, Pass.Present, screen, [new Binding("scene", b)]);
+
+        // Depth of field: the farther something is from the distance in focus, the more of the blurred picture it gets
+        Fill(halfBlurred, Pass.BlurX, screen, [new Binding("scene", a)]);
+        Fill(blurred, Pass.BlurY, screen, [new Binding("scene", halfBlurred)]);
+        Fill(b, Pass.Dof, screen, [new Binding("scene", a), new Binding("blurred", blurred), scenePosition]);
+
+        var picture = b;
+        var free = a;
+        if (lastViewProj is { } last && last != viewProj)
+        {
+            Fill(a, Pass.Motion, screen, [new Binding("scene", b), scenePosition, .. RowBindings("r", last * toWorld)]);
+            picture = a;
+            free = b;
+        }
+        lastViewProj = viewProj;
+
+        var shown = mode switch
+        {
+            6 => normal,
+            7 => position,
+            8 => shadow,
+            _ => picture,
         };
-        if (heroIdx != null)
-        {
-            bindings.Clear();
-            bindings.Set("verts", heroBuf);
-            bindings.Set("indices", heroIdx);
-            bindings.Set("light_mvp", lightMvp);
-            bindings.Set("model", heroModel);
-            Gfx.Draw(heroCount, bindings, opts);
-        }
-        else
-        {
-            bindings.Clear();
-            bindings.Set("verts", heroBuf);
-            bindings.Set("light_mvp", lightMvp);
-            bindings.Set("model", heroModel);
-            Gfx.Draw(heroCount, bindings, opts);
-        }
-        Gfx.EndPass();
+        // The second number is how wide the color fringes are
+        Fill(free, Pass.Screen, screen, [new Binding("scene", shown), new Binding("params", new Vec4(mode, 0.004f, 0, 0))]);
+        // How much grain there is, how much the table changes the colors, and the gamma
+        Fill(picture, Pass.Grade, screen,
+            [new Binding("scene", free), new Binding("lut", lutTexture), new Binding("params", new Vec4(time, 0.025f, 0.65f, 2.2f))]);
+        Fill(Gfx.MainTex, Pass.Present, screenFlipped, [new Binding("scene", picture)]);
     }
 
-    static void GeometryPass(ShaderRef shader, BufferRef sceneBuf, int count,
-        ShaderRef matShader, BufferRef heroBuf, int heroCount,
-        BufferRef? heroIdx, Mat4 heroModel, TextureRef albedoTex,
-        TextureRef normalTex, TextureRef shadowMap, Mat4 lightMvp,
-        TextureRef gColor, TextureRef gNormal, TextureRef gPosition,
-        TextureRef gDepth, Mat4 proj, Mat4 view, Vec3 lightView)
+    // --- Camera ---
+
+    void MoveCamera(float dt)
     {
-        var lt = new float[] { lightView.X, lightView.Y, lightView.Z, 0.0f };
-        Gfx.BeginPass(new PassOpts
+        if (spin) yaw += 1.2f * dt;
+        if (Input.MouseDown())
         {
-            Targets = new List<TextureRef> { gColor, gNormal, gPosition },
-            DepthTarget = gDepth,
-            ClearColors = new List<float[]>
+            var delta = Input.MouseDelta();
+            yaw += delta.X * 0.003f;
+            pitch = Math.Clamp(pitch - delta.Y * 0.003f, -1.5f, 1.5f);
+        }
+        var forward = Forward();
+        var right = Vec3.Up.Cross(forward).Normalize();
+        var distance = 2 * dt;
+        if (Input.KeyDown(Key.W)) eye += forward * distance;
+        if (Input.KeyDown(Key.S)) eye -= forward * distance;
+        if (Input.KeyDown(Key.D)) eye += right * distance;
+        if (Input.KeyDown(Key.A)) eye -= right * distance;
+        if (Input.KeyDown(Key.E)) eye += Vec3.Up * distance;
+        if (Input.KeyDown(Key.Q)) eye -= Vec3.Up * distance;
+    }
+
+    Vec3 Forward() => new Vec3(Math.Sin(yaw) * Math.Cos(pitch), Math.Sin(pitch), Math.Cos(yaw) * Math.Cos(pitch));
+
+    // --- Scene ---
+
+    // Everything but the hero, as triangles with a color. It moves, so it is made in every frame.
+    List<float> Things()
+    {
+        List<float> triangles = [];
+        AddFloor(triangles);
+        Shapes.Box(triangles, -0.05f, 0.12f, 0.48f, 0.88f, 0.24f, 0.34f, new Color(0.95f, 0.76f, 0.38f));
+        Shapes.Box(triangles, -0.58f, 0.52f + Math.Sin(time * 1.4f) * 0.07f, -0.12f, 0.42f, 0.42f, 0.42f, new Color(0.18f, 0.72f, 0.78f));
+        Shapes.Sphere(triangles,
+            0.62f + Math.Cos(time * 1.1f) * 0.20f, 0.58f + Math.Sin(time * 1.7f) * 0.08f, -0.18f + Math.Sin(time * 0.8f) * 0.22f,
+            0.22f, new Color(0.95f, 0.28f, 0.34f), 14, 28);
+        Shapes.Box(triangles, 0.92f, 0.34f, 0.36f, 0.18f, 0.68f, 0.18f, new Color(0.48f, 0.39f, 0.86f));
+        return triangles;
+    }
+
+    static void AddFloor(List<float> triangles)
+    {
+        AddRug(triangles, -2.3f, 2.3f, -1.55f, 1.75f, 0, new Color(0.50f, 0.55f, 0.50f));
+        var line = new Color(0.36f, 0.40f, 0.37f);
+        for (var i = -4; i <= 4; i++) AddRug(triangles, i * 0.48f - 0.005f, i * 0.48f + 0.005f, -1.55f, 1.75f, 0.003f, line);
+        for (var i = -3; i <= 3; i++) AddRug(triangles, -2.3f, 2.3f, i * 0.48f - 0.005f, i * 0.48f + 0.005f, 0.003f, line);
+    }
+
+    static void AddRug(List<float> triangles, float left, float right, float front, float back, float y, Color color)
+    {
+        Shapes.Quad(triangles,
+            new Vec3(left, y, front), new Vec3(right, y, front), new Vec3(right, y, back), new Vec3(left, y, back), Vec3.Up, color);
+    }
+
+    // The sphere, or the avocado when it is asked for.
+    Hero DeclareHero()
+    {
+        if (avocado)
+        {
+            var file = Io.LoadGltf("data/12_avocado.gltf");
+            if (file.Primitives.Count > 0)
             {
-                new float[] { 0.09f, 0.12f, 0.15f, 1.0f },
-                new float[] { 0.5f, 0.5f, 1.0f, 0.0f },
-                new float[] { 0.0f, 0.0f, 0.0f, 0.0f },
-            },
-            ClearDepth = 1,
-        });
-        // flat-shaded scene objects
-        var bindings = new Bindings();
-        bindings.Set("verts", sceneBuf);
-        bindings.Set("shadow_map", shadowMap);
-        bindings.Set("proj", proj);
-        bindings.Set("view", view);
-        bindings.Set("light_mvp", lightMvp);
-        bindings.Set("light_dir_view", lt);
-        Gfx.Draw(count, bindings,
-            new DrawOpts
+                var mesh = file.Primitives[0].Mesh;
+                var vertices = Gfx.UseBuffer("sfb_hero", Mesh.Interleave(mesh, MeshLayout.PositionNormalUv), file.Version);
+                var indices = Gfx.UseIndices("sfb_heroIdx", mesh.Indices, file.Version);
+                return new Hero([new Binding("verts", vertices), new Binding("indices", indices)], mesh.Indices.Count,
+                    Mat4.ScaleTrans(8.5f, new Vec3(0.1f, 0, -0.7f)));
+            }
+        }
+        return new Hero([new Binding("verts", Gfx.UseBuffer("sfb_hero", sphere, 1))], sphere.Count, Mat4.Identity);
+    }
+
+    static List<HeroVertex> Sphere(Vec3 center, float radius)
+    {
+        List<HeroVertex> triangles = [];
+        for (var ring = 0; ring < SphereRings; ring++)
+        {
+            for (var segment = 0; segment < SphereSegments; segment++)
             {
-                Shader = shader,
-                Depth = true,
-                DepthWrite = true,
-                Cull = Gfx.Cull.None,
-            });
-        // textured + normal-mapped hero (same G-buffer); indexed for glTF
-        // meshes.
-        var opts = new DrawOpts
-        {
-            Shader = matShader,
-            Depth = true,
-            DepthWrite = true,
-            Cull = Gfx.Cull.None,
-        };
-        if (heroIdx != null)
-        {
-            bindings.Clear();
-            bindings.Set("verts", heroBuf);
-            bindings.Set("indices", heroIdx);
-            bindings.Set("albedo", albedoTex);
-            bindings.Set("normalmap", normalTex);
-            bindings.Set("shadow_map", shadowMap);
-            bindings.Set("proj", proj);
-            bindings.Set("view", view);
-            bindings.Set("model", heroModel);
-            bindings.Set("light_mvp", lightMvp);
-            bindings.Set("light_dir_view", lt);
-            Gfx.Draw(heroCount, bindings, opts);
+                var a = SphereVertex(center, radius, (float)segment / SphereSegments, (float)ring / SphereRings);
+                var b = SphereVertex(center, radius, (float)(segment + 1) / SphereSegments, (float)ring / SphereRings);
+                var c = SphereVertex(center, radius, (float)(segment + 1) / SphereSegments, (float)(ring + 1) / SphereRings);
+                var d = SphereVertex(center, radius, (float)segment / SphereSegments, (float)(ring + 1) / SphereRings);
+                List<HeroVertex> square = [a, b, c, a, c, d];
+                foreach (var vertex in square) triangles.Add(vertex);
+            }
         }
-        else
+        return triangles;
+    }
+
+    // around and up go from 0 to 1, and the texture is repeated three times on each way.
+    static HeroVertex SphereVertex(Vec3 center, float radius, float around, float up)
+    {
+        var longitude = around * Math.PI * 2;
+        var latitude = -Math.PI * 0.5f + up * Math.PI;
+        var normal = new Vec3(Math.Cos(longitude) * Math.Cos(latitude), Math.Sin(latitude), Math.Sin(longitude) * Math.Cos(latitude));
+        return new HeroVertex(center + normal * radius, 0, normal, 0, new Vec2(around * 3, up * 3), Vec2.Zero);
+    }
+
+    // --- Textures ---
+
+    // pixel gives the four bytes of the pixel at (x, y): red, green, blue and alpha.
+    static List<byte> Paint(int width, int height, Func<int, int, List<byte>> pixel)
+    {
+        List<byte> pixels = [];
+        for (var y = 0; y < height; y++)
         {
-            bindings.Clear();
-            bindings.Set("verts", heroBuf);
-            bindings.Set("albedo", albedoTex);
-            bindings.Set("normalmap", normalTex);
-            bindings.Set("shadow_map", shadowMap);
-            bindings.Set("proj", proj);
-            bindings.Set("view", view);
-            bindings.Set("model", heroModel);
-            bindings.Set("light_mvp", lightMvp);
-            bindings.Set("light_dir_view", lt);
-            Gfx.Draw(heroCount, bindings, opts);
+            for (var x = 0; x < width; x++)
+            {
+                foreach (var value in pixel(x, y)) pixels.Add(value);
+            }
         }
-        Gfx.EndPass();
+        return pixels;
     }
 
-    // single-texture blit, no uniform block (bright / blur / passthrough).
-    static void Blit(TextureRef targ, ShaderRef shader, BufferRef quad,
-        TextureRef tex)
+    static List<byte> CheckerPixel(int x, int y)
     {
-        Gfx.BeginPass(new PassOpts { Target = targ, ClearColor = Black() });
-        var bindings = new Bindings();
-        bindings.Set("verts", quad);
-        bindings.Set("scene", tex);
-        Gfx.Draw(6, bindings,
-            new DrawOpts { Shader = shader, Depth = false, Cull = Gfx.Cull.None });
-        Gfx.EndPass();
+        if ((x / 8 + y / 8) % 2 == 0) return [210, 175, 95, 255];
+        return [70, 120, 160, 255];
     }
 
-    static void BlitFog(TextureRef targ, ShaderRef shader, BufferRef quad,
-        TextureRef tex, TextureRef gPosition)
+    // From -1 to 1, with halfWaves of half a wave over the texture.
+    static float Wave(int at, float halfWaves, float phase) => Math.Sin((float)at / TextureSize * Math.PI * halfWaves + phase);
+
+    // A normal map holds a direction in its colors, and 0.5 stands for 0. slopeX and slopeY say how far it leans to the side.
+    static List<byte> NormalPixel(float slopeX, float slopeY)
     {
-        Gfx.BeginPass(new PassOpts { Target = targ, ClearColor = Black() });
-        var bindings = new Bindings();
-        bindings.Set("verts", quad);
-        bindings.Set("scene", tex);
-        bindings.Set("gpos", gPosition);
-        Gfx.Draw(6, bindings,
-            new DrawOpts { Shader = shader, Depth = false, Cull = Gfx.Cull.None });
-        Gfx.EndPass();
+        var normal = new Vec3(slopeX, slopeY, 1).Normalize();
+        return [ToByte(normal.X * 0.5f + 0.5f), ToByte(normal.Y * 0.5f + 0.5f), ToByte(normal.Z * 0.5f + 0.5f), 255];
     }
 
-    static void BlitCombine(TextureRef targ, ShaderRef shader, BufferRef quad,
-        TextureRef baseTex, TextureRef bloom)
+    static List<byte> FlowPixel(int y)
     {
-        Gfx.BeginPass(new PassOpts { Target = targ, ClearColor = Black() });
-        var bindings = new Bindings();
-        bindings.Set("verts", quad);
-        bindings.Set("scene", baseTex);
-        bindings.Set("bloom", bloom);
-        Gfx.Draw(6, bindings,
-            new DrawOpts { Shader = shader, Depth = false, Cull = Gfx.Cull.None });
-        Gfx.EndPass();
+        var direction = new Vec2(0.7f, 0.35f * Wave(y, 2, 0)).Normalize();
+        return [ToByte(direction.X * 0.5f + 0.5f), ToByte(direction.Y * 0.5f + 0.5f), 128, 255];
     }
 
-    static void BlitOutline(TextureRef targ, ShaderRef shader, BufferRef quad,
-        TextureRef tex, TextureRef gNormal, TextureRef gPosition)
+    // What becomes of a color: dark colors get a little more blue and green, and bright ones a little more red.
+    static List<byte> GradedPixel(int redStep, int greenStep, int blueStep)
     {
-        Gfx.BeginPass(new PassOpts { Target = targ, ClearColor = Black() });
-        var bindings = new Bindings();
-        bindings.Set("verts", quad);
-        bindings.Set("scene", tex);
-        bindings.Set("gnormal", gNormal);
-        bindings.Set("gpos", gPosition);
-        Gfx.Draw(6, bindings,
-            new DrawOpts { Shader = shader, Depth = false, Cull = Gfx.Cull.None });
-        Gfx.EndPass();
+        var red = (float)redStep / (LutSize - 1);
+        var green = (float)greenStep / (LutSize - 1);
+        var blue = (float)blueStep / (LutSize - 1);
+        var bright = red * 0.2126f + green * 0.7152f + blue * 0.0722f;
+        var dark = 1 - bright;
+        return
+        [
+            ToByte(red * 1.03f + bright * 0.035f - dark * 0.025f),
+            ToByte(green * 1.01f + dark * 0.025f + bright * 0.010f),
+            ToByte(blue * 0.98f + dark * 0.060f - bright * 0.020f),
+            255,
+        ];
     }
 
-    static void BlitDof(TextureRef targ, ShaderRef shader, BufferRef quad,
-        TextureRef tex, TextureRef blurred, TextureRef gPosition)
-    {
-        Gfx.BeginPass(new PassOpts { Target = targ, ClearColor = Black() });
-        var bindings = new Bindings();
-        bindings.Set("verts", quad);
-        bindings.Set("scene", tex);
-        bindings.Set("blurred", blurred);
-        bindings.Set("gpos", gPosition);
-        Gfx.Draw(6, bindings,
-            new DrawOpts { Shader = shader, Depth = false, Cull = Gfx.Cull.None });
-        Gfx.EndPass();
-    }
+    static byte ToByte(float value) => (byte)(Math.Clamp(value, 0, 1) * 255);
 
-    static void SsaoPass(TextureRef targ, ShaderRef shader, BufferRef quad,
-        TextureRef gColor, TextureRef gNormal, TextureRef gPosition,
-        float p00, float p11)
-    {
-        Gfx.BeginPass(new PassOpts { Target = targ, ClearColor = Black() });
-        var bindings = new Bindings();
-        bindings.Set("verts", quad);
-        bindings.Set("scene", gColor);
-        bindings.Set("gnormal", gNormal);
-        bindings.Set("gpos", gPosition);
-        bindings.Set("params", new Vec4(p00, p11, 0.0f, 0.0f));
-        Gfx.Draw(6, bindings,
-            new DrawOpts { Shader = shader, Depth = false, Cull = Gfx.Cull.None });
-        Gfx.EndPass();
-    }
+    // --- Passes ---
 
-    static void ScreenPass(TextureRef targ, ShaderRef shader, BufferRef quad,
-        TextureRef tex, int mode)
+    // False until all of them are read.
+    bool LoadShaders()
     {
-        Gfx.BeginPass(new PassOpts { Target = targ, ClearColor = Black() });
-        var bindings = new Bindings();
-        bindings.Set("verts", quad);
-        bindings.Set("scene", tex);
-        bindings.Set("params", new Vec4(mode, 0.004f, 0.0f, 0.0f));
-        Gfx.Draw(6, bindings,
-            new DrawOpts { Shader = shader, Depth = false, Cull = Gfx.Cull.None });
-        Gfx.EndPass();
-    }
-
-    static void GradePass(TextureRef targ, ShaderRef shader, BufferRef quad,
-        TextureRef tex, TextureRef lut, float time)
-    {
-        Gfx.BeginPass(new PassOpts { Target = targ, ClearColor = Black() });
-        var bindings = new Bindings();
-        bindings.Set("verts", quad);
-        bindings.Set("scene", tex);
-        bindings.Set("lut", lut);
-        bindings.Set("params", new Vec4(time, 0.025f, 0.65f, 2.2f));
-        Gfx.Draw(6, bindings,
-            new DrawOpts { Shader = shader, Depth = false, Cull = Gfx.Cull.None });
-        Gfx.EndPass();
-    }
-
-    static void WaterPass(TextureRef targ, ShaderRef shader, BufferRef quad,
-        TextureRef tex, TextureRef gPosition, TextureRef flowTex,
-        TextureRef wnTex, Mat4 iv, float time, float waterY, float p00,
-        float p11)
-    {
-        Gfx.BeginPass(new PassOpts { Target = targ, ClearColor = Black() });
-        var bindings = new Bindings();
-        bindings.Set("verts", quad);
-        bindings.Set("scene", tex);
-        bindings.Set("gpos", gPosition);
-        bindings.Set("flowmap", flowTex);
-        bindings.Set("waternormal", wnTex);
-        bindings.Set("ir0", new Vec4(iv.M00, iv.M01, iv.M02, iv.M03));
-        bindings.Set("ir1", new Vec4(iv.M10, iv.M11, iv.M12, iv.M13));
-        bindings.Set("ir2", new Vec4(iv.M20, iv.M21, iv.M22, iv.M23));
-        bindings.Set("params", new Vec4(time, waterY, p00, p11));
-        Gfx.Draw(6, bindings,
-            new DrawOpts { Shader = shader, Depth = false, Cull = Gfx.Cull.None });
-        Gfx.EndPass();
-    }
-
-    static void MotionPass(TextureRef targ, ShaderRef shader, BufferRef quad,
-        TextureRef tex, TextureRef gPosition, Mat4 m)
-    {
-        Gfx.BeginPass(new PassOpts { Target = targ, ClearColor = Black() });
-        var bindings = new Bindings();
-        bindings.Set("verts", quad);
-        bindings.Set("scene", tex);
-        bindings.Set("gpos", gPosition);
-        bindings.Set("r0", new Vec4(m.M00, m.M01, m.M02, m.M03));
-        bindings.Set("r1", new Vec4(m.M10, m.M11, m.M12, m.M13));
-        bindings.Set("r2", new Vec4(m.M20, m.M21, m.M22, m.M23));
-        bindings.Set("r3", new Vec4(m.M30, m.M31, m.M32, m.M33));
-        Gfx.Draw(6, bindings,
-            new DrawOpts { Shader = shader, Depth = false, Cull = Gfx.Cull.None });
-        Gfx.EndPass();
-    }
-
-    static void Present(ShaderRef shader, BufferRef quad, TextureRef tex)
-    {
-        Gfx.BeginPass(new PassOpts
+        shaders = [];
+        foreach (var pass in PassShaders)
         {
-            Target = Gfx.MainTex,
-            ClearColor = Black(),
-        });
-        var bindings = new Bindings();
-        bindings.Set("verts", quad);
-        bindings.Set("scene", tex);
-        Gfx.Draw(6, bindings,
-            new DrawOpts { Shader = shader, Depth = false, Cull = Gfx.Cull.None });
+            if (Assets.Shader(pass.Key, $"data/12_{pass.Vertex}.vs.slang", $"data/12_{pass.Fragment}.fs.slang") is { } shader)
+            {
+                shaders[pass.Pass] = shader;
+            }
+        }
+        return shaders.Count == PassShaders.Count;
+    }
+
+    static TextureRef DeclareTexture(string key, int height, List<byte> pixels, GfxWrap wrap) =>
+        Gfx.UseTexture(key, pixels.Count / 4 / height, height, GfxPixelFormat.Rgba8, pixels, 1,
+            new TextureOptions { Filter = GfxFilter.Linear, Wrap = wrap });
+
+    // Runs the shader of a pass for every pixel of target.
+    void Fill(TextureRef target, Pass pass, BufferRef screen, List<Binding> bindings)
+    {
+        Gfx.BeginPass(new PassOptions { Target = target, ClearColor = Color.Black });
+        Gfx.Draw(shaders[pass], 6, [new Binding("verts", screen), .. bindings], Flat);
         Gfx.EndPass();
     }
+
+    // The rows of m as four values, name0 to name3.
+    static List<Binding> RowBindings(string name, Mat4 m) =>
+    [
+        new Binding($"{name}0", new Vec4(m.M00, m.M01, m.M02, m.M03)),
+        new Binding($"{name}1", new Vec4(m.M10, m.M11, m.M12, m.M13)),
+        new Binding($"{name}2", new Vec4(m.M20, m.M21, m.M22, m.M23)),
+        new Binding($"{name}3", new Vec4(m.M30, m.M31, m.M32, m.M33)),
+    ];
 }

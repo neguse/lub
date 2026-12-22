@@ -259,21 +259,20 @@ static bool open_state_dir(const LubHostOpts *opts) {
 #ifndef __EMSCRIPTEN__
 static void write_exit_file(int32_t code);
 
-// A hook of the game has not returned, and the tcs VM cannot stop it, so the
-// run ends here, on the watchdog's thread, while the main thread is still in
-// the hook. The program that drives lub reads a failed answer, not the end of
-// stdout. The line on stderr comes last: a stderr that nobody reads would
-// keep it waiting. tcs runs on a thread of lub (src/tcs_worker.c), so it ends
-// here too.
-static void hang(const char *hook, int seconds) {
+// A call into the game has not returned, and nothing can stop it, so the run
+// ends here, on the watchdog's thread, while the main thread is still in the
+// call. The program that drives lub reads a failed answer, not the end of
+// stdout. The line on stderr comes last: a stderr that nobody reads would keep
+// it waiting.
+static void hang(const char *call, int seconds) {
   char why[160];
   SDL_snprintf(why, sizeof(why),
                "%s has not returned in %d seconds, so lub ends (exit code 1)",
-               hook, seconds);
+               call, seconds);
   control_hang(why);
   state_dir_close();
   write_exit_file(1);
-  SDL_Log("lub: %s; --debug lets a hook take as long as it takes", why);
+  SDL_Log("lub: %s; --debug lets a call take as long as it takes", why);
   _Exit(1);
 }
 #endif

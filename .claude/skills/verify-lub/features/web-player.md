@@ -22,7 +22,7 @@ Preconditions:
 - emsdk で `emcmake cmake --preset wasm-release` と `cmake --build build/wasm` が通る。
 - `web/` で `npm ci`、`npm run gen-tcs -- --publish` (dotnet の `wasm-tools` workload が要る)、`npm run build`。
 - `npm run preview -- --port 4173` で site が出ている。
-- 確かめるゲームの `.tcsb` (`lub Game.csproj` が作る `game/.lub/Game.tcsb`)。
+- 確かめるゲームの `.tcsb` (`$LUB export web Game.csproj -o $R/dist` が作る `$R/dist/Game.tcsb`)。
 
 - **起動.** headless の Chromium (Playwright) で `http://localhost:4173/player.html` を開き、`window.postMessage({ type: "setFiles", files: { "/control/Game.tcsb": <bytes> }, entry: "Game", argv: ["control/Game.tcsb", "--control", "--fixed-dt", "0.02"], env: {} }, "*")`。
 - **命令.** `await window.lubControl.send('{"cmd":"run","frames":10,"capture":"/ten.png"}')` の最後の要素が `{"ok":true,"frame":10}`。PNG は `window.FS.readFile("/ten.png")`。
