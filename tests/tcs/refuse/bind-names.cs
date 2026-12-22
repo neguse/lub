@@ -224,6 +224,15 @@ static class Bags
     static int C(Bag bag) => bag.Size(); //! Size
     static int D(int size) => size(); //! size
 }
+//---- a method hides the type of its name
+enum Kind { Bat, Slime }
+class Enemy
+{
+    public Kind Kind() => Kind.Bat; //! hides the type Kind; give the method another name
+    static bool Is(Kind kind) => kind == Kind.Bat; //! hides the type Kind; give the method another name
+    static int Weigh() => 3;
+    static int Weight() => Weigh.Bat; //! Weigh is a method; it is called with ( )
+}
 //---- a type where a value stands
 enum Kind { Bat, Slime }
 static class Kinds
