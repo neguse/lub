@@ -4,61 +4,50 @@
 //   - The height is determined by the height of the hit point
 //   - Pointing outside the board does not hit
 //   - A ray starting slightly away from the origin (at the eye position) also hits the same place on the cylinder
-using System;
 using Lub;
 using LiderCore;
 
-public static class TestSpace
+class TestSpace : IGame
 {
-    static bool ran;
-    static bool failed;
+    Lider lider = new Lider { };
+    bool ran = false;
+    bool failed = false;
 
-    public static void OnInit()
+    public void Init()
     {
         TestInit();
-        Lider.OnInit();
+        lider.Init();
     }
 
-    public static void OnEvent(EventData e)
-    {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
         TestFrame(dt);
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
     }
 
     static void TestInit()
     {
-        App.Config(new ConfigOpts { Width = 320, Height = 180 });
+        App.Config(new ConfigOptions { Width = 320, Height = 180 });
     }
 
     static Ray Toward(Vec3 origin, float angle, float y, float r)
     {
-        var target = new Vec3(r * (float)Math.Sin(angle), y, r * (float)Math.Cos(angle));
+        var target = new Vec3(r * Math.Sin(angle), y, r * Math.Cos(angle));
         return new Ray(origin, target - origin);
     }
 
-    static void Near(Vec2? uv, float u, float v, string what)
+    void Near(Vec2? uv, float u, float v, string what)
     {
-        if (uv == null)
+        if (uv is not { } hit)
         {
-            Fail(what + ": no hit");
+            Fail($"{what}: no hit");
             return;
         }
-        var hit = uv.Value;
         if (Math.Abs(hit.X - u) > 0.002f || Math.Abs(hit.Y - v) > 0.002f)
-            Fail(what + ": hit at " + hit.X + "," + hit.Y + ", want " + u + "," + v);
+            Fail($"{what}: hit at {hit.X},{hit.Y}, want {u},{v}");
     }
 
-    static void TestFrame(float dt)
+    void TestFrame(float dt)
     {
         if (ran)
             return;
@@ -82,12 +71,12 @@ public static class TestSpace
         App.Quit(0);
     }
 
-    static void Fail(string message)
+    void Fail(string message)
     {
         if (failed)
             return;
         failed = true;
-        Console.WriteLine("FAIL " + message);
+        Console.WriteLine($"FAIL {message}");
         App.Quit(1);
     }
 }

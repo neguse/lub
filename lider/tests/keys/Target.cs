@@ -1,5 +1,5 @@
 // The file TestKeys opens in lider.
-public static class Target
+static class Target
 {
     // 日本語のコメント
     public static int Value()

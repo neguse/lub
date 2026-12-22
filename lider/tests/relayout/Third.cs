@@ -1,4 +1,4 @@
 // File that TestRelayout opens.
-public static class RelayoutThird
+static class RelayoutThird
 {
 }

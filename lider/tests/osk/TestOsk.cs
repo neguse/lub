@@ -4,45 +4,35 @@
 //   - Shift applies only to the next keystroke
 //   - Pressing Ctrl and then P opens search. Esc closes it
 //   - F1 moves focus to the game, the keyboard can still be pressed meanwhile, and F1 again goes back
-using System;
 using Lub;
 using LiderCore;
 
-public static class TestOsk
+class TestOsk : IGame
 {
-    static int frames;
-    static int stage;
-    static float waited;
-    static bool failed;
+    Lider lider = new Lider { };
+    int frames = 0;
+    int stage = 0;
+    float waited = 0;
+    bool failed = false;
 
-    public static void OnInit()
+    public void Init()
     {
-        App.Config(new ConfigOpts { Width = 1280, Height = 720 });
-        Lider.OnInit();
+        App.Config(new ConfigOptions { Width = 1280, Height = 720 });
+        lider.Init();
     }
 
-    public static void OnEvent(EventData e)
-    {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
         TestFrame(dt);
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
     }
 
-    static void TestFrame(float dt)
+    void TestFrame(float dt)
     {
         if (failed)
             return;
         frames++;
-        var w = Lider.Work!;
+        var w = Lider.Work ?? throw new Exception("no work");
         if (frames == 2)
             w.FocusOn(Options.TestFile);
         if (frames < 6)
@@ -53,8 +43,11 @@ public static class TestOsk
         waited = 0;
         var osk = Lider.Keyboard;
         var window = Lider.KeyboardWindow;
-        var doc = w.FocusWindow!.Code.Doc;
-        switch (stage++)
+        var focusWindow = w.FocusWindow ?? throw new Exception("no focus window");
+        var doc = focusWindow.Code().Doc();
+        var now = stage;
+        stage++;
+        switch (now)
         {
             case 0:
                 Check(!osk.Shown && w.ScreenOf(window) == null, "the keyboard is out at first");
@@ -71,18 +64,18 @@ public static class TestOsk
                 Press("1");
                 break;
             case 2:
-                Check(doc.Text(0).StartsWith("hI1"), "typed '" + doc.Text(0) + "', want 'hI1'");
+                Check(doc.Text(0).StartsWith("hI1"), $"typed '{doc.Text(0)}', want 'hI1'");
                 Press("Ctrl");
                 Press("p");
                 Check(Lider.Search.Shown, "Ctrl then P did not open the search");
                 Press("Esc");
                 Check(!Lider.Search.Shown, "Esc did not close the search");
                 Press("F1");
-                Check(w.OnGame, "F1 did not move the focus to the game");
+                Check(w.OnGame(), "F1 did not move the focus to the game");
                 break;
             case 3:
                 Press("F1");
-                Check(!w.OnGame, "F1 on the keyboard did not bring the focus back from the game");
+                Check(!w.OnGame(), "F1 on the keyboard did not bring the focus back from the game");
                 Check(Lider.Run("keyboard:toggle") && !osk.Shown, "keyboard:toggle did not hide the keyboard");
                 break;
             case 4:
@@ -97,12 +90,12 @@ public static class TestOsk
     }
 
     // Press the middle of the key labeled with the character, with the left mouse button
-    static void Press(string label)
+    void Press(string label)
     {
         var osk = Lider.Keyboard;
         var window = Lider.KeyboardWindow;
-        var screen = Lider.Work!.ScreenOf(window);
-        if (screen == null || window.Position == null)
+        var work = Lider.Work ?? throw new Exception("no work");
+        if (work.ScreenOf(window) is not { } screen || window.Position is not { } position)
         {
             Check(false, "the keyboard is not out");
             return;
@@ -116,23 +109,23 @@ public static class TestOsk
                 {
                     var u = (left + key.W * 0.5f) / Osk.Units;
                     var v = (r + 0.5f) / osk.Rows.Count;
-                    var at = Lider.SurfacePx(screen, window.Position.Value.X + (u - 0.5f) * window.Size.X, window.Position.Value.Y + (0.5f - v) * window.Size.Y);
-                    Lider.OnEvent(new EventData { Kind = EventKind.MouseButtonDown, Button = 1, X = at.X, Y = at.Y });
-                    Lider.OnEvent(new EventData { Kind = EventKind.MouseButtonUp, Button = 1, X = at.X, Y = at.Y });
+                    var at = Lider.SurfacePx(screen, position.X + (u - 0.5f) * window.Size.X, position.Y + (0.5f - v) * window.Size.Y);
+                    lider.OnEvent(new MouseDownEvent(MouseButton.Left, new Vec2(at.X, at.Y)));
+                    lider.OnEvent(new MouseUpEvent(MouseButton.Left, new Vec2(at.X, at.Y)));
                     return;
                 }
                 left += key.W;
             }
         }
-        Check(false, "no key " + label);
+        Check(false, $"no key {label}");
     }
 
-    static void Check(bool ok, string message)
+    void Check(bool ok, string message)
     {
         if (ok || failed)
             return;
         failed = true;
-        Console.WriteLine("FAIL " + message);
+        Console.WriteLine($"FAIL {message}");
         App.Quit(1);
     }
 }

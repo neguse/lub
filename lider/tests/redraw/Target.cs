@@ -1,5 +1,5 @@
 // The file TestRedraw draws in a window and types one character into.
-public static class RedrawTarget
+static class RedrawTarget
 {
     public static int Value0() { return 0; } // コメント 0
     public static int Value1() { return 1; } // コメント 1

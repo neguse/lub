@@ -1,18 +1,16 @@
 // Incremental fuzzy search that looks up files, declarations and commands in one field.
-// Commands (CommandTable) are looked up by name and run when confirmed. Starting with ">" lists only commands.
+// Commands are looked up by name. Starting with ">" lists only commands.
+// What was chosen among the commands, and what was typed when the field asks for something (Question), waits in TakeAnswer for lider to act on.
 // Selecting a candidate with up/down shows that location in a window (opening one temporarily if there is none). Return confirms, and Escape goes back to where it was before opening.
 // On confirm, the location at the time of opening is kept in the Workspace history (Ctrl+- goes back).
-using TinySystem.Text;
-using System;
-using System.Collections.Generic;
 using Lub;
 using LiderEditor;
 
 namespace LiderCore;
 
-public class SearchItem
+class SearchItem
 {
-    // Text to match (the path from Root for files, Outer.Member for declarations)
+    // Text to match (the path from Root for files, Type.Member for declarations)
     public string Text = "";
     public string Path = "";
     // Declaration line (from 0). -1 for files
@@ -20,14 +18,43 @@ public class SearchItem
     // Location shown on the right (the declaration's file and line)
     public string Where = "";
     // Creates this file on confirm
-    public bool Create;
+    public bool Create = false;
     // An image or sound file (shown on a board, not in a window)
-    public bool Asset;
+    public bool Asset = false;
     // A file with unsaved edits
-    public bool Dirty;
-    // Name of the command run on confirm (CommandTable; empty if not a command)
+    public bool Dirty = false;
+    // Name of the command (empty if not a command)
     public string Command = "";
 }
+
+// A command by its name. Label says what it does (shown in the search; empty for the commands of the editor, which it does not list).
+// Repeats: it runs again while its key is held. OverField: it also works while an input field of the editor is shown
+record struct CommandInfo(string Name, string Label, bool Repeats = false, bool OverField = false);
+
+// What the field asks for other than a place to go to
+enum AskedName
+{
+    // The command whose key is to change
+    Command,
+    Arrangement,
+    State,
+}
+
+// The key for a command. The field takes no text: lider takes the next key that is pressed
+record struct AskedKey(string Command);
+
+// A new value for what is at Path
+record struct AskedValue(string Path);
+
+union Question(AskedName, AskedKey, AskedValue);
+
+// A command was chosen, to be run
+record struct ChosenCommand(string Name);
+
+// What was typed or chosen for a question
+record struct Reply(Question Question, string Text);
+
+union Answer(ChosenCommand, Reply);
 
 // Declarations of one file and the version when it was read
 class ScannedFile
@@ -36,80 +63,80 @@ class ScannedFile
     public int Revision = -1;
     // Version that changed while typing, and the time it was noticed
     public int ChangedRevision = -1;
-    public float ChangedAt;
-    public List<SearchItem> Items = new List<SearchItem>();
-    public List<Declaration> Declarations = new List<Declaration>();
+    public float ChangedAt = 0;
+    public List<SearchItem> Items = [];
+    public List<Declaration> Declarations = [];
 }
 
 // As content, the search board (drawn by SearchView; it has no picture to copy to the display)
-public class Search : IContent
+class Search
 {
     // Window showing the search (focus is put on it while shown; set by whoever places it; if none, focus does not move)
-    public Window? Window;
+    public Window? Window = null;
     // The non-Code window that had focus before the search was shown
-    Window? focusFrom;
-
-    public TextureRef? Texture()
-    {
-        return null;
-    }
+    Window? focusFrom = null;
 
     // When the field is shown as a specific prompt (asking for text, or asking to choose a command), a description of what to enter (empty otherwise)
     public string Prompt = "";
-    Action<string>? asked;
+    Question? question = null;
+    Answer? answer = null;
+    // The commands to look up (Lider sets them)
+    public List<CommandInfo> Commands = [];
 
-    // Shows the field as a text prompt. On Return, passes the typed text (trimmed; not called if empty) to done
-    public void Ask(Workspace w, string prompt, Action<string> done)
+    // Shows the field as a prompt for the question. A command is chosen from the list, anything else is typed
+    public void Ask(Workspace w, string prompt, Question asked)
     {
-        Open(w);
+        Open(w, IsChosen(asked) ? ">" : "");
         Prompt = prompt;
-        asked = done;
-        Results.Clear();
+        question = asked;
+        Filter(w);
     }
 
-    Action<string>? picked;
+    static bool IsChosen(Question asked) => asked is AskedName name && name == AskedName.Command;
 
-    // Shows the field as a command prompt. The chosen command is not run; its name is passed to done
-    public void Pick(Workspace w, string prompt, Action<string> done)
+    // The command that waits for its key (null if none does)
+    public string? KeyFor() => Shown && question is AskedKey key ? key.Command : null;
+
+    // What was chosen or typed since the last call (null if nothing)
+    public Answer? TakeAnswer()
     {
-        Open(w, ">");
-        Prompt = prompt;
-        picked = done;
+        var taken = answer;
+        answer = null;
+        return taken;
     }
 
     public const int MaxResults = 10;
 
-    public bool Shown;
+    public bool Shown = false;
     public string Query = "";
-    public int Selected;
-    public readonly List<SearchItem> Results = new List<SearchItem>();
-    readonly Dictionary<string, ScannedFile> scanned = new Dictionary<string, ScannedFile>();
+    public int Selected = 0;
+    public List<SearchItem> Results = [];
+    Dictionary<string, ScannedFile> scanned = [];
     // The tab that had focus before the search, and the tab opened temporarily by selection
-    Document? origin;
-    Document? opened;
+    Document? origin = null;
+    Document? opened = null;
     // Cursor and top line of that file before the selected candidate was shown
-    Document? moved;
-    int movedLine;
-    int movedCol;
-    int movedFirst;
-    bool dirty;
+    Document? moved = null;
+    int movedLine = 0;
+    int movedCol = 0;
+    int movedFirst = 0;
+    bool dirty = false;
     // When to reload without waiting for typing to finish
-    bool forced;
+    bool forced = false;
     const float QuietSeconds = 0.5f;
     // Location at the time the search was opened
-    Place? from;
+    Place? from = null;
     // Whether some files have not been read yet
-    bool pending;
+    bool pending = false;
     // Word whose definition to jump to (once reading is done and there is exactly one declaration, jumps there directly)
-    string? jumpWord;
+    string? jumpWord = null;
 
     // Jumps to the declaration of the word at the cursor. If there is not exactly one, leaves the search open with that word entered
     public void Jump(Workspace w)
     {
-        var doc = w.Focus;
-        if (doc == null)
+        if (w.Focus() is not { } doc)
             return;
-        var word = WordAt(doc.Text(doc.Line), doc.Col);
+        var word = WordAt(doc.Text(doc.Line()), doc.Col());
         Open(w, word);
         if (word != "")
             jumpWord = word;
@@ -119,28 +146,28 @@ public class Search : IContent
     // The word at col in line (or just left of it)
     public static string WordAt(string line, int col)
     {
-        var start = Math.Min(col, Utf8.Bytes(line));
-        if (start == Utf8.Bytes(line) || !IsWordChar(Utf8.At(line, start)))
+        var start = Math.Min(col, line.ByteCount());
+        if (start == line.ByteCount() || !IsWordChar(line.ByteAt(start)))
             start--;
-        if (start < 0 || !IsWordChar(Utf8.At(line, start)))
+        if (start < 0 || !IsWordChar(line.ByteAt(start)))
             return "";
         var end = start;
-        while (start > 0 && IsWordChar(Utf8.At(line, start - 1)))
+        while (start > 0 && IsWordChar(line.ByteAt(start - 1)))
             start--;
-        while (end + 1 < Utf8.Bytes(line) && IsWordChar(Utf8.At(line, end + 1)))
+        while (end + 1 < line.ByteCount() && IsWordChar(line.ByteAt(end + 1)))
             end++;
-        return Utf8.Sub(line, start, end - start + 1);
+        return line.Slice(start, end - start + 1);
     }
 
     static bool IsWordChar(int c)
     {
-        return char.IsLetterOrDigit((char)c) || c == '_';
+        return Lexer.IsNameByte(c);
     }
 
     // Declarations of the file at path (empty if not read)
     public List<Declaration> DeclarationsIn(string path)
     {
-        return scanned.TryGetValue(path, out var file) ? file.Declarations : new List<Declaration>();
+        return scanned.GetOrNull(path) is { } file ? file.Declarations : [];
     }
 
     // Name of the method containing line line (from 1) of path ("" if not read or outside a method)
@@ -153,18 +180,17 @@ public class Search : IContent
         return name;
     }
 
-    // Declarations of a name (Inner of Outer.Inner also matches). Called every frame, so no string is created per declaration
+    // Declarations of a name (Member of Type.Member also matches). Called every frame, so no string is created per declaration
     public SearchItem? Find(string name)
     {
-        var n = Utf8.Bytes(name);
-        // Values creates a List of the values, so the dictionary is iterated directly
-        foreach (var pair in scanned)
-            foreach (var item in pair.Value.Items)
+        var n = name.ByteCount();
+        foreach (var (_, file) in scanned.Pairs())
+            foreach (var item in file.Items)
             {
                 if (item.Text == name)
                     return item;
-                var t = Utf8.Bytes(item.Text);
-                if (t > n && Utf8.At(item.Text, t - n - 1) == '.' && item.Text.EndsWith(name))
+                var t = item.Text.ByteCount();
+                if (t > n && item.Text.ByteAt(t - n - 1) == '.' && item.Text.EndsWith(name))
                     return item;
             }
         return null;
@@ -173,7 +199,7 @@ public class Search : IContent
     // Jumps to line line of path (from 0; -1 just opens the file)
     public void GoToPlace(Workspace w, string path, int line)
     {
-        origin = w.Focus;
+        origin = w.Focus();
         from = w.Here();
         Preview(w, new SearchItem { Path = path, Line = line });
         Finish(w);
@@ -185,10 +211,9 @@ public class Search : IContent
         forced = true;
         Refresh(w);
         forced = false;
-        var item = Find(name);
-        if (item == null)
+        if (Find(name) is not { } item)
             return;
-        origin = w.Focus;
+        origin = w.Focus();
         from = w.Here();
         Preview(w, item);
         Finish(w);
@@ -199,19 +224,19 @@ public class Search : IContent
         Shown = true;
         Query = query;
         Prompt = "";
-        asked = null;
-        picked = null;
+        question = null;
+        answer = null;
         jumpWord = null;
         from = w.Here();
         Selected = 0;
-        origin = w.Focus;
+        origin = w.Focus();
         opened = null;
         moved = null;
         dirty = true;
-        if (Window != null && w.Focused != Window)
+        if (Window is { } window && w.Focused() != window)
         {
-            focusFrom = w.Focused != w.FocusWindow ? w.Focused : null;
-            w.FocusTo(Window);
+            focusFrom = w.Focused() != w.FocusWindow ? w.Focused() : null;
+            w.FocusTo(window);
         }
         Refresh(w);
     }
@@ -219,11 +244,11 @@ public class Search : IContent
     // Restores focus when the search closes: to the opened Code on confirm, or to the window from before the search on cancel
     void Unfocus(Workspace w, bool committed)
     {
-        if (Window == null || w.Focused != Window)
+        if (Window == null || w.Focused() != Window)
             return;
         w.FocusCode();
-        if (!committed && focusFrom != null && w.ScreenOf(focusFrom) != null)
-            w.FocusTo(focusFrom);
+        if (!committed && focusFrom is { } ff && w.ScreenOf(ff) != null)
+            w.FocusTo(ff);
         focusFrom = null;
     }
 
@@ -238,25 +263,25 @@ public class Search : IContent
             dirty = false;
             Filter(w);
         }
-        if (jumpWord != null && !pending)
-            TryJump(w, jumpWord);
+        if (jumpWord is { } jw && !pending)
+            TryJump(w, jw);
     }
 
     // If exactly one declaration has exactly the name word, jumps there. If there is none or several, leaves the search open
     void TryJump(Workspace w, string word)
     {
         jumpWord = null;
-        SearchItem? found = null;
+        SearchItem? only = null;
         foreach (var path in w.Files)
-            if (scanned.TryGetValue(path, out var file))
+            if (scanned.GetOrNull(path) is { } file)
                 foreach (var item in file.Items)
-                    if (item.Text == word || item.Text.EndsWith("." + word))
+                    if (item.Text == word || item.Text.EndsWith($".{word}"))
                     {
-                        if (found != null)
+                        if (only != null)
                             return;
-                        found = item;
+                        only = item;
                     }
-        if (found == null)
+        if (only is not { } found)
             return;
         Preview(w, found);
         Finish(w);
@@ -264,13 +289,10 @@ public class Search : IContent
 
     bool Scan(Workspace w, string path)
     {
-        if (!scanned.TryGetValue(path, out var file))
-        {
-            file = new ScannedFile();
-            scanned[path] = file;
-        }
-        List<string> lines;
-        if (w.Docs.TryGetValue(path, out var doc))
+        var file = scanned.GetOrNull(path) ?? new ScannedFile { };
+        scanned[path] = file;
+        List<string> lines = [];
+        if (w.Docs.GetOrNull(path) is { } doc)
         {
             if (file.Revision == doc.Revision)
                 return false;
@@ -287,44 +309,44 @@ public class Search : IContent
         }
         else
         {
-            Io.LoadText(path, out var text, out var version, out var status, out _);
-            if (status == Io.Status.Pending)
+            var loaded = Io.LoadText(path);
+            if (loaded.Status == IoStatus.Pending)
                 pending = true;
-            if (status != Io.Status.Ready || text == null || version == file.Version)
+            if (loaded.Status != IoStatus.Ready || loaded.Text is not { } text || loaded.Version == file.Version)
                 return false;
-            file.Version = version;
+            file.Version = loaded.Version;
             lines = TextBuffer.Lines(text);
         }
         file.Items.Clear();
         file.Declarations = Declarations.Scan(lines);
         foreach (var d in file.Declarations)
-            file.Items.Add(new SearchItem { Text = d.Name, Path = path, Line = d.Line, Where = w.Relative(path) + ":" + (d.Line + 1) });
+            file.Items.Add(new SearchItem { Text = d.Name, Path = path, Line = d.Line, Where = $"{w.Relative(path)}:{d.Line + 1}" });
         return true;
     }
 
     // Keeps up to MaxResults, highest score first. If the text is empty, lists only files
     void Filter(Workspace w)
     {
-        var scores = new List<int>();
+        List<int> scores = [];
         Results.Clear();
-        if (asked != null)
+        if (question is { } q && !IsChosen(q))
             return;
         // Starting with ">" lists only commands
         if (Query.StartsWith(">"))
         {
-            RankCommands(Utf8.Sub(Query, 1).Trim(), scores);
+            RankCommands(Query.Slice(1).Trim(), scores);
             Selected = Math.Min(Selected, Math.Max(0, Results.Count - 1));
             return;
         }
         foreach (var path in w.Files)
-            Rank(new SearchItem { Text = w.Relative(path), Path = path, Dirty = w.Docs.TryGetValue(path, out var doc) && doc.Dirty }, scores);
+            RankByQuery(new SearchItem { Text = w.Relative(path), Path = path, Dirty = w.Docs.GetOrNull(path) is { } doc && doc.Dirty() }, scores);
         foreach (var path in w.AssetFiles)
-            Rank(new SearchItem { Text = w.Relative(path), Path = path, Asset = true }, scores);
+            RankByQuery(new SearchItem { Text = w.Relative(path), Path = path, Asset = true }, scores);
         if (Query.Trim() != "")
             foreach (var path in w.Files)
-                if (scanned.TryGetValue(path, out var file))
+                if (scanned.GetOrNull(path) is { } file)
                     foreach (var item in file.Items)
-                        Rank(item, scores);
+                        RankByQuery(item, scores);
         if (Query.Trim() != "")
             RankCommands(Query, scores);
         OfferCreate(w);
@@ -336,46 +358,40 @@ public class Search : IContent
     {
         var name = Query.Trim();
         if (name.EndsWith(".cs"))
-            name = Utf8.Sub(name, 0, Utf8.Bytes(name) - 3);
+            name = name.Slice(0, name.ByteCount() - 3);
         if (!IsTypeName(name))
             return;
-        var path = w.PathOf(name + ".cs");
+        var path = w.PathOf($"{name}.cs");
         if (w.Files.Contains(path))
             return;
         if (Results.Count == MaxResults)
             Results.RemoveAt(MaxResults - 1);
-        Results.Add(new SearchItem { Text = name + ".cs", Path = path, Where = "新しく作る", Create = true });
+        Results.Add(new SearchItem { Text = $"{name}.cs", Path = path, Where = "新しく作る", Create = true });
     }
 
     static bool IsTypeName(string name)
     {
-        if (name == "" || char.IsDigit((char)Utf8.At(name, 0)))
-            return false;
-        var u = new Utf8Bytes(name);
-        for (var i = 0; i < u.Length; i++)
-            if (u[i] >= 128 || !IsWordChar(u[i]))
-                return false;
-        return true;
+        return name != "" && !Lexer.IsDigit(name.ByteAt(0)) && Lexer.NameEnd(name, 0) == name.ByteCount();
     }
 
     // Looks up commands by name. Shows what each does and its assigned keys on the right
     void RankCommands(string query, List<int> scores)
     {
-        foreach (var command in CommandTable.All)
+        foreach (var command in Commands)
         {
             var stroke = Keymap.ShownOf(command.Name);
-            Rank(new SearchItem { Text = command.Name, Where = command.Label + (stroke != "" ? "  [" + stroke + "]" : ""), Command = command.Name }, scores, query);
+            Rank(new SearchItem { Text = command.Name, Where = $"{command.Label}{(stroke != "" ? $"  [{stroke}]" : "")}", Command = command.Name }, scores, query);
         }
     }
 
-    void Rank(SearchItem item, List<int> scores)
+    void RankByQuery(SearchItem item, List<int> scores)
     {
         Rank(item, scores, Query);
     }
 
     void Rank(SearchItem item, List<int> scores, string query)
     {
-        var score = EditorHost.Fuzzy(item.Text, query);
+        var score = EditorHost.FuzzyMatch(item.Text, query);
         if (score == EditorHost.NoMatch)
             return;
         var at = Results.Count;
@@ -401,7 +417,7 @@ public class Search : IContent
 
     public void Type(Workspace w, string text)
     {
-        Query += text;
+        Query = $"{Query}{text}";
         Selected = 0;
         Filter(w);
     }
@@ -410,8 +426,7 @@ public class Search : IContent
     {
         if (Query == "")
             return;
-        // No need to delete a whole UTF-8 character (only ASCII can be typed)
-        Query = Utf8.Sub(Query, 0, Utf8.Bytes(Query) - 1);
+        Query = Query.Slice(0, Query.PreviousAt(Query.ByteCount()));
         Selected = 0;
         Filter(w);
     }
@@ -428,13 +443,12 @@ public class Search : IContent
     // Moves to the selected candidate and closes
     public void Commit(Workspace w)
     {
-        if (asked != null)
+        if (question is { } q && !IsChosen(q))
         {
-            var done = asked;
             var typed = Query.Trim();
             Cancel(w);
             if (typed != "")
-                done(typed);
+                answer = new Reply(q, typed);
             return;
         }
         if (Results.Count == 0)
@@ -445,19 +459,15 @@ public class Search : IContent
         var item = Results[Selected];
         if (item.Command != "")
         {
-            // Goes back to where it was before the search opened, then runs the command (passes the name instead if a command is being chosen)
-            var pick = picked;
+            // Goes back to where it was before the search opened
             Cancel(w);
-            if (pick != null)
-                pick(item.Command);
-            else
-                CommandTable.Run(item.Command);
+            answer = question is { } asked ? new Reply(asked, item.Command) : new ChosenCommand(item.Command);
             return;
         }
         if (item.Create)
         {
             Cancel(w);
-            w.Create(item.Path, Utf8.Sub(item.Text, 0, Utf8.Bytes(item.Text) - 3));
+            w.Create(item.Path, item.Text.Slice(0, item.Text.ByteCount() - 3));
             return;
         }
         Preview(w, item);
@@ -488,8 +498,8 @@ public class Search : IContent
     // Returns focus to the tab from when it was opened (leaves it as is if that tab is already closed)
     void Restore(Workspace w)
     {
-        if (origin != null && w.WindowOf(origin) != null)
-            w.Show(origin);
+        if (origin is { } originNow && w.WindowOf(originNow) != null)
+            w.Show(originNow);
     }
 
     void Preview(Workspace w, SearchItem item)
@@ -498,17 +508,16 @@ public class Search : IContent
         w.ShownAsset = item.Asset ? item.Path : "";
         if (item.Create || item.Asset || item.Command != "")
             return;
-        var had = w.Docs.TryGetValue(item.Path, out var open) && w.WindowOf(open) != null;
+        var had = w.Docs.GetOrNull(item.Path) is { } open && w.WindowOf(open) != null;
         w.FocusOn(item.Path);
-        var doc = w.Focus;
-        if (doc == null)
+        if (w.Focus() is not { } doc)
             return;
         opened = had ? null : doc;
         if (item.Line < 0)
             return;
         moved = doc;
-        movedLine = doc.Line;
-        movedCol = doc.Col;
+        movedLine = doc.Line();
+        movedCol = doc.Col();
         movedFirst = EditorHost.FirstLine(doc.Id);
         doc.MoveTo(item.Line, 0);
         EditorHost.ScrollToLine(doc.Id, Math.Max(1, item.Line + 1 - Workspace.ContextLines));
@@ -516,17 +525,15 @@ public class Search : IContent
 
     void Undo(Workspace w)
     {
-        if (moved != null)
+        if (moved is { } m)
         {
-            moved.MoveTo(movedLine, movedCol);
-            EditorHost.ScrollToLine(moved.Id, Math.Max(1, movedFirst));
+            m.MoveTo(movedLine, movedCol);
+            EditorHost.ScrollToLine(m.Id, Math.Max(1, movedFirst));
             moved = null;
         }
-        if (opened != null)
+        if (opened is { } openedNow)
         {
-            var window = w.WindowOf(opened);
-            if (window != null)
-                w.CloseTab(window, window.Code.Tabs.IndexOf(opened));
+            w.CloseTabOf(openedNow);
             opened = null;
             Restore(w);
         }

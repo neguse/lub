@@ -8,50 +8,39 @@
 //   - When the narrowed instance can no longer be traced, it goes back to the class
 // The game removes the first Crate at a fixed frame, and stops running Tick from a later fixed frame. Both are waited for by watching the game's values.
 // Frames are counted from when the game starts running.
-using System;
-using System.Collections.Generic;
 using Lub;
 using LiderCore;
 using LiderEditor;
 
-public static class TestInspector
+class TestInspector : IGame
 {
-    static int frames;
-    static bool failed;
-    static int removedAt;
-    static int stopAt;
-    static string first = "";
+    Lider lider = new Lider { };
+    int frames = 0;
+    bool failed = false;
+    int removedAt = 0;
+    int stopAt = 0;
+    string first = "";
 
-    public static void OnInit()
+    public void Init()
     {
         TestInit();
-        Lider.OnInit();
+        lider.Init();
         // Check in the overlay layout (code windows lined up in a horizontal row on the cylindrical screen in space)
-        Lider.Arrange(Lider.Overlay);
+        _ = Lider.Arrange(Lider.Overlay);
     }
 
-    public static void OnEvent(EventData e)
-    {
-        Lider.OnEvent(e);
-    }
-
-    public static void OnQuit()
-    {
-        Lider.OnQuit();
-    }
-
-    public static void OnFrame(float dt)
+    public void Frame(float dt)
     {
         TestFrame(dt);
-        Lider.OnFrame(dt);
+        lider.Frame(dt);
     }
 
     static void TestInit()
     {
-        App.Config(new ConfigOpts { Width = 640, Height = 360 });
+        App.Config(new ConfigOptions { Width = 640, Height = 360 });
     }
 
-    static void TestFrame(float dt)
+    void TestFrame(float dt)
     {
         // Wait for the game build
         if (GameApp.Frames == 0)
@@ -59,7 +48,7 @@ public static class TestInspector
         frames++;
         if (failed || frames < 20)
             return;
-        var w = Lider.Work!;
+        var w = Lider.Work ?? throw new Exception("no work");
         var view = Lider.Inspector;
         var tree = view.Tree;
         if (frames == 20)
@@ -70,49 +59,50 @@ public static class TestInspector
         }
         if (frames == 22)
         {
-            Check(Keys(tree, 1, "Busy.") == "Busy.Count Busy.Stop Busy.Crates Busy.Tick() Busy.Never()", "the members of Busy are " + Keys(tree, 1, "Busy."));
-            Check(Row(tree, "Busy.Tick()")!.Method && Row(tree, "Busy.Tick()")!.Glow > 0.5f, "the running method does not glow");
-            Check(Row(tree, "Busy.Never()")!.Glow == 0, "the method that never ran glows");
-            Check(Row(tree, "Busy.Tick()")!.Target == "Busy.Tick", "the method row goes to " + Row(tree, "Busy.Tick()")!.Target);
+            Check(Keys(tree, 1, "Busy.") == "Busy.Count Busy.Stop Busy.Crates Busy.Tick() Busy.Never()", $"the members of Busy are {Keys(tree, 1, "Busy.")}");
+            Check((Row(tree, "Busy.Tick()") ?? throw new Exception("no row")).Method && (Row(tree, "Busy.Tick()") ?? throw new Exception("no row")).Glow > 0.5f, "the running method does not glow");
+            Check((Row(tree, "Busy.Never()") ?? throw new Exception("no row")).Glow == 0, "the method that never ran glows");
+            Check((Row(tree, "Busy.Tick()") ?? throw new Exception("no row")).Target == "Busy.Tick", $"the method row goes to {(Row(tree, "Busy.Tick()") ?? throw new Exception("no row")).Target}");
             if (failed)
                 return;
             // Pressing → jumps to the declaration
-            w.FocusOn(Options.Root + "/Target.cs");
-            var before = w.Focus;
-            Press(w, view, tree.Rows.IndexOf(Row(tree, "Busy.Tick()")!), 1 - 0.5f * 32 / InspectView.PxW);
-            Check(w.Focus != before && w.Focus!.Path.EndsWith("game/Game.cs") && w.Focus.Text(w.Focus.Line).Contains("void Tick"), "pressing → did not jump to the method");
+            w.FocusOn($"{Options.Root}/Target.cs");
+            var before = w.Focus();
+            Press(w, view, tree.Rows.IndexOrNull(item => item == Row(tree, "Busy.Tick()")) ?? -1, 1 - 0.5f * 32 / InspectView.PxW);
+            Check(w.Focus() != before && (w.Focus() ?? throw new Exception("no focus")).Path.EndsWith("game/Game.cs") && (w.Focus() ?? throw new Exception("no focus")).Text((w.Focus() ?? throw new Exception("no focus")).Line()).Contains("void Tick"), "pressing → did not jump to the method");
             w.Back();
-            Check(w.Focus == before, "going back did not return");
+            Check(w.Focus() == before, "going back did not return");
             // Narrow to the class with ≫
-            Press(w, view, tree.Rows.IndexOf(Row(tree, "Busy")!), 1 - 1.5f * 32 / InspectView.PxW);
-            Check(string.Join("|", tree.Crumbs()) == "全体|Busy", "the crumbs are " + string.Join("|", tree.Crumbs()));
+            Press(w, view, tree.Rows.IndexOrNull(item => item == Row(tree, "Busy")) ?? -1, 1 - 1.5f * 32 / InspectView.PxW);
+            Check(tree.Crumbs().Join("|") == "全体|Busy", $"the crumbs are {tree.Crumbs().Join("|")}");
             return;
         }
         if (frames == 24)
         {
-            Check(Keys(tree, 0, "") == "Busy.Count Busy.Stop Busy.Crates Busy.Tick() Busy.Never()", "the class scope lists " + Keys(tree, 0, ""));
+            Check(Keys(tree, 0, "") == "Busy.Count Busy.Stop Busy.Crates Busy.Tick() Busy.Never()", $"the class scope lists {Keys(tree, 0, "")}");
             // Narrow to a node
-            Lider.EnterScope(Row(tree, "Busy.Crates")!);
+            Lider.EnterScope(Row(tree, "Busy.Crates") ?? throw new Exception("no row"));
             return;
         }
         if (frames == 26)
         {
-            Check(string.Join("|", tree.Crumbs()) == "全体|Busy|Crates", "the node crumbs are " + string.Join("|", tree.Crumbs()));
-            var crate = Row(tree, "Busy.Crates[0]");
-            Check(crate != null && crate.Depth == 0 && crate.Id != "", "the node scope does not list the crates");
+            Check(tree.Crumbs().Join("|") == "全体|Busy|Crates", $"the node crumbs are {tree.Crumbs().Join("|")}");
+            var crateOrNull = Row(tree, "Busy.Crates[0]");
+            Check(crateOrNull is { } crate && crate.Depth == 0 && crate.Id != "", "the node scope does not list the crates");
             if (failed)
                 return;
             // Narrowing to an instance also selects it in the editor
-            Lider.EnterScope(crate!);
-            Check(Lider.Fields.IsSelected("Crate", crate!.Id), "the editor did not select the crate");
+            var c = crateOrNull ?? throw new Exception("no crate");
+            Lider.EnterScope(c);
+            Check(Lider.Fields.IsSelected("Crate", c.Id), "the editor did not select the crate");
             return;
         }
         if (frames == 28)
         {
             var id = tree.ScopeId;
-            Check(string.Join("|", tree.Crumbs()) == "全体|Crate|" + FieldValues.Tag(id), "the instance crumbs are " + string.Join("|", tree.Crumbs()));
-            Check(Keys(tree, 0, "") == "Busy.Crates[0].Hp Busy.Crates[0].Name Crate.Hit()", "the instance scope lists " + Keys(tree, 0, ""));
-            Check(Row(tree, "Crate.Hit()")!.Glow == 0, "Hit glows for the crate that did not run it");
+            Check(tree.Crumbs().Join("|") == $"全体|Crate|{FieldValues.Tag(id)}", $"the instance crumbs are {tree.Crumbs().Join("|")}");
+            Check(Keys(tree, 0, "") == "Busy.Crates[0].Hp Busy.Crates[0].Name Crate.Hit()", $"the instance scope lists {Keys(tree, 0, "")}");
+            Check((Row(tree, "Crate.Hit()") ?? throw new Exception("no row")).Glow == 0, "Hit glows for the crate that did not run it");
             // Press the whole breadcrumb
             var uv = view.CrumbCenter(0);
             Lider.Click(w, RayAt(uv), false);
@@ -131,7 +121,7 @@ public static class TestInspector
         }
         if (frames == 32)
         {
-            Check(Row(tree, "Crate.Hit()") != null && Row(tree, "Crate.Hit()")!.Glow > 0.5f, "Hit does not glow for the crate that runs it");
+            Check(Row(tree, "Crate.Hit()") != null && (Row(tree, "Crate.Hit()") ?? throw new Exception("no row")).Glow > 0.5f, "Hit does not glow for the crate that runs it");
             Lider.ScopeToInstance(first);
             return;
         }
@@ -152,21 +142,21 @@ public static class TestInspector
         if (removedAt > 0 && frames == removedAt + 20)
         {
             // When the narrowed instance can no longer be traced, it goes back to the class (tracing again from the statics happens every 15 frames)
-            Check(tree.ScopeId == "" && tree.ScopeClass == "Crate", "a lost instance did not go back to the class: " + string.Join("|", tree.Crumbs()));
+            Check(tree.ScopeId == "" && tree.ScopeClass == "Crate", $"a lost instance did not go back to the class: {tree.Crumbs().Join("|")}");
             tree.ScopeTo(0);
             return;
         }
         if (removedAt > 0 && frames > removedAt + 20 && stopAt == 0)
         {
             // Wait until the game stops running Tick
-            if (Row(tree, "Busy.Stop") != null && Row(tree, "Busy.Stop")!.Text == "true")
+            if (Row(tree, "Busy.Stop") != null && (Row(tree, "Busy.Stop") ?? throw new Exception("no row")).Text == "true")
                 stopAt = frames;
             Check(frames < 600, "the game did not stop");
             return;
         }
         if (stopAt > 0 && frames == stopAt + TraceLog.Fade + 2)
         {
-            Check(Row(tree, "Busy.Tick()") != null && Row(tree, "Busy.Tick()")!.Glow == 0, "the method still glows after it stopped");
+            Check(Row(tree, "Busy.Tick()") != null && (Row(tree, "Busy.Tick()") ?? throw new Exception("no row")).Glow == 0, "the method still glows after it stopped");
             if (failed)
                 return;
             Console.WriteLine("PASS");
@@ -177,11 +167,11 @@ public static class TestInspector
     // Keys of the rows at depth whose key starts with prefix
     static string Keys(InspectTree tree, int depth, string prefix)
     {
-        var keys = new List<string>();
+        List<string> keys = [];
         foreach (var r in tree.Rows)
             if (r.Depth == depth && r.Key.StartsWith(prefix))
                 keys.Add(r.Key);
-        return string.Join(" ", keys);
+        return keys.Join(" ");
     }
 
     static InspectRow? Row(InspectTree tree, string key)
@@ -195,7 +185,7 @@ public static class TestInspector
     // Press at horizontal position u on the i-th row of the board
     static void Press(Workspace w, InspectView view, int i, float u)
     {
-        var lineH = EditorHost.LineHeight(w.FocusWindow != null ? w.FocusWindow.Code.ViewId : 0);
+        var lineH = EditorHost.LineHeight(w.FocusWindow is { } focusWindow ? focusWindow.Code().ViewId() : 0);
         Lider.Click(w, RayAt(new Vec2(u, (view.RowY(i) + lineH * 0.5f) / InspectView.PxH)), false);
     }
 
@@ -204,17 +194,17 @@ public static class TestInspector
     {
         var scale = Space.Flat ? 1.4f : 1;
         var r = Space.R;
-        var angle = Lider.BoardAngle + (uv.X - 0.5f) * InspectView.W * scale / r;
-        var y = (0.5f - uv.Y) * InspectView.H * scale;
+        var angle = Lider.BoardAngle() + (uv.X - 0.5f) * InspectView.W() * scale / r;
+        var y = (0.5f - uv.Y) * InspectView.H() * scale;
         return new Ray(new Vec3(0, 0, 0), Space.At(angle, y, r));
     }
 
-    static void Check(bool ok, string message)
+    void Check(bool ok, string message)
     {
         if (ok || failed)
             return;
         failed = true;
-        Console.WriteLine("FAIL " + message);
+        Console.WriteLine($"FAIL {message}");
         App.Quit(1);
     }
 }
