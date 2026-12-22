@@ -7,23 +7,24 @@ record struct Picture(int Width, int Height, int InkEnd, int Hash);
 
 class TextureReads
 {
-    // What the keys of the reads begin with
     public required string Key;
-    int rounds = 0;
     List<TextureRef> textures = [];
-    List<Picture?> pictures = [];
+    // What has come back, in the order of textures
+    List<Picture> pictures = [];
 
-    // Asks for the pixels. What was asked for before is forgotten
+    // Asks for the pixels. What came before is forgotten
     public void Ask(List<TextureRef> asked)
     {
-        rounds++;
         textures = asked;
         pictures = [];
-        for (var i = 0; i < asked.Count; i++)
-        {
-            _ = Gfx.RequestRead(KeyOf(i), asked[i], i);
-            pictures.Add(null);
-        }
+        AskNext();
+    }
+
+    // One at a time: reading a picture through takes long, and a Frame may not
+    void AskNext()
+    {
+        if (pictures.Count < textures.Count)
+            _ = Gfx.RequestRead(Key, textures[pictures.Count], pictures.Count);
     }
 
     // The face, the front and the back of the one board, each beside that of the other
@@ -39,13 +40,15 @@ class TextureReads
     // Takes what has come since the last frame. True when all has come
     public bool Done()
     {
-        for (var i = 0; i < pictures.Count; i++)
-            if (pictures[i] == null && Gfx.TakeRead(KeyOf(i)) is { } read)
-                pictures[i] = PictureOf(read);
-        return pictures.All(picture => picture != null);
+        if (pictures.Count < textures.Count && Gfx.TakeRead(Key) is { } read)
+        {
+            pictures.Add(PictureOf(read));
+            AskNext();
+        }
+        return pictures.Count == textures.Count;
     }
 
-    public Picture At(int i) => pictures[i] ?? throw new Exception($"texture {i} has not come back");
+    public Picture At(int i) => pictures[i];
 
     public void CheckLayers(string after)
     {
@@ -54,11 +57,10 @@ class TextureReads
         Test.Check(At(4) == At(5), $"the back layer differs after {after}");
     }
 
-    string KeyOf(int i) => $"{Key}_read_{rounds}_{i}";
-
     // The hash is made of every byte. The ink ends at the last column that is not transparent
     static Picture PictureOf(TextureRead read)
     {
+        var bytes = read.Pixels.ToList();
         var hash = 17;
         var inkEnd = 0;
         for (var y = 0; y < read.Height; y++)
@@ -66,8 +68,8 @@ class TextureReads
             {
                 var at = y * read.Stride + x * 4;
                 for (var i = 0; i < 4; i++)
-                    hash = hash * 31 + read.Pixels.At(at + i);
-                if (read.Pixels.At(at + 3) > 0)
+                    hash = hash * 31 + bytes[at + i];
+                if (bytes[at + 3] > 0)
                     inkEnd = Math.Max(inkEnd, x);
             }
         return new Picture(read.Width, read.Height, inkEnd, hash);
