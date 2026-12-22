@@ -1,26 +1,45 @@
 using System.Text;
+using Bind;
 using Common;
+using Il;
 using Layers;
 using Parse;
 
 namespace TcsTests;
 
-// tcs, as the tests use it.
-static class Tcs
+// tcs, as the tests use it: a file is a program together with the library.
+sealed class Tcs(IEnumerable<SourceText> library)
 {
+    // The library is read once. The file that a test is about comes behind it.
+    readonly Parsed[] system = library.Select((file, number) => Parser.Parse(number, new SourceFile(file.Path, file.Text, true))).ToArray();
+
     public static bool IsLibrary(string path) => path.EndsWith(".ref.cs");
 
-    public static Parsed Read(string text, bool isLibrary, string path = "") => Parser.Parse(0, new SourceFile(path, text, isLibrary));
+    public static Parsed Read(string text, bool isLibrary, int number = 0) => Parser.Parse(number, new SourceFile("", text, isLibrary));
 
-    // The part of tcs that can refuse a program. Bind joins it here; until then a mistake that only Bind can see waits.
-    public const bool HasBind = false;
-    public static IReadOnlyList<Mistake> Check(string text, bool isLibrary)
+    // What Parse says about the text alone.
+    public static IReadOnlyList<Mistake> Misread(Parsed parsed)
     {
-        var parsed = Read(text, isLibrary);
         var mistakes = new List<Mistake>();
-        foreach (var error in parsed.Errors) mistakes.Add(new(Lines.At(parsed.File.LineStarts, error.At.Start) + 1, error.Text));
+        foreach (var error in parsed.Errors) mistakes.Add(Of(parsed, error));
         return mistakes;
     }
+
+    // What tcs says about the program.
+    public IReadOnlyList<Mistake> Check(string text, bool isLibrary)
+    {
+        Parsed[] files = [.. system, Read(text, isLibrary, system.Length)];
+        if (Binder.Bind([.. files]) is not Refused refused) return [];
+        var mistakes = new List<Mistake>();
+        foreach (var error in refused.Errors)
+        {
+            var file = files[error.At.File];
+            mistakes.Add(error.At.File == system.Length ? Of(file, error) : new(0, $"{file.File.Path}: {error.Text}"));
+        }
+        return mistakes;
+    }
+
+    static Mistake Of(Parsed parsed, Error error) => new(Lines.At(parsed.File.LineStarts, error.At.Start) + 1, error.Text);
 
     // Where the tokens of the text stand.
     public static IReadOnlyList<Span> TokensOf(string text)
@@ -58,5 +77,5 @@ static class Tcs
     }
 }
 
-// What tcs says about line Line, counted from 1.
+// What tcs says about line Line, counted from 1. Line 0 is in the library.
 readonly record struct Mistake(int Line, string Text);

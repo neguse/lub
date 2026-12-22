@@ -21,7 +21,7 @@ static class CText
     static string Octal(string text)
     {
         List<string> bytes = [];
-        foreach (int b in text.Utf8()) bytes.Add($"\\{b / 64}{b / 8 % 8}{b % 8}");
+        foreach (var b in text.Utf8()) bytes.Add($"\\{b / 64}{b / 8 % 8}{b % 8}");
         return bytes.Join("");
     }
 
