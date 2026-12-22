@@ -257,7 +257,7 @@ class LiderTest
     // What went wrong with a state or a value, "" if nothing did
     public string StateNotice() => lider.StateNotice;
     // What window says about changed initial values that the running objects do not take
-    public List<string> InitNotices(Window window) => CodePanels.NoticesOf(Work(), lider.Search, window, lider.Notices());
+    public List<string> NoticesOf(Window window) => CodePanels.NoticesOf(Work(), lider.Search, window, lider.Notices());
     // The code that drew what is under the pointer, the nearest first
     public List<string> What() => lider.Picks.What;
     public void HoverAt(float x, float y) => lider.Picks.Ask(lider.Stage, lider.Game, lider.Pictures, x, y, true);

@@ -146,7 +146,7 @@ class Lider : IGame
         if (change.Reloaded)
         {
             Reloads++;
-            w.Reloaded(change.Restarted);
+            w.Reloaded(change.Restarted, change.Notes);
         }
         if (change.Errors is { } errors)
             w.TakeErrors(errors);

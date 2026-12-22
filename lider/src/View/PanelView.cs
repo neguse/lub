@@ -1242,21 +1242,29 @@ class PanelView
 
     float bandH = 0;
 
-    // Shows compile error messages (up to 3) in the band at the bottom of the panel as "line: message". If there are no errors, shows the notices in yellow
+    // Most rows that the band at the bottom of the panel has for errors, and for notices
+    const int MaxErrorRows = 3;
+    const int MaxNoticeRows = 6;
+
+    // Shows the errors in the band at the bottom of the panel, a row for each. If there are none, shows the notices in yellow, in as many rows as they need
     void ErrorBar(MonoText text)
     {
         var notice = Errors.Count == 0;
-        var n = Math.Min(3, notice ? Notices.Count : Errors.Count);
+        List<string> rows = [];
+        foreach (var error in Errors)
+            rows.Add($"{(error.Line > 0 ? $"{error.Line}: " : "")}{error.Text}");
+        if (notice)
+            foreach (var line in Notices)
+                foreach (var row in Cells.Wrap(line, (int)((PxW - 16) / text.CellW)))
+                    rows.Add(row);
+        var n = Math.Min(notice ? MaxNoticeRows : MaxErrorRows, rows.Count);
         if (n == 0)
             return;
         var lh = text.LineH;
         var y0 = PxH - n * lh - 8;
         Batch.Rect(0, y0, PxW, n * lh + 8, notice ? new Color(0.3f, 0.22f, 0.04f, 0.94f) : new Color(0.32f, 0.06f, 0.06f, 0.94f));
         for (var i = 0; i < n; i++)
-        {
-            var s = notice ? Notices[i] : $"{(Errors[i].Line > 0 ? $"{Errors[i].Line}: " : "")}{Errors[i].Text}";
-            text.Draw(Batch, s, 8, y0 + 4 + i * lh, notice ? new Color(1.0f, 0.93f, 0.7f) : new Color(1.0f, 0.85f, 0.82f), 0, PxW - 8);
-        }
+            text.Draw(Batch, rows[i], 8, y0 + 4 + i * lh, notice ? new Color(1.0f, 0.93f, 0.7f) : new Color(1.0f, 0.85f, 0.82f), 0, PxW - 8);
     }
 
     // Draws the commands in the list that belong to the front layer (front) or to the surface. Clipping follows all commands.

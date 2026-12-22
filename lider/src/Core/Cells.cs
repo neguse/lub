@@ -59,6 +59,33 @@ static class Cells
         return text;
     }
 
+    // Breaks text into rows of at most cells columns, after a space where there is one in the row
+    public static List<string> Wrap(string text, int cells)
+    {
+        List<string> rows = [];
+        // Where the row begins, how many columns it has so far, and where it would end after its last space
+        var start = 0;
+        var used = 0;
+        int? gap = null;
+        for (var at = 0; at < text.ByteCount(); at = text.NextAt(at))
+        {
+            var w = OfCode(text.CodeAt(at));
+            if (used + w > cells && at > start)
+            {
+                var end = gap ?? at;
+                rows.Add(text.Slice(start, end - start));
+                start = end;
+                used = Of(text.Slice(start, at - start));
+                gap = null;
+            }
+            used += w;
+            if (text.ByteAt(at) == ' ')
+                gap = at + 1;
+        }
+        rows.Add(text.Slice(start));
+        return rows;
+    }
+
     // List of full-width ranges (first, last, step). Same as doublewidth_table in src/unidata.h of Lite XL 2.1.8
     static readonly List<int> wide = [
         0x1100, 0x115F, 0x1,  0x231A, 0x231B, 0x1,  0x2329, 0x232A, 0x1,  0x23E9, 0x23EC, 0x1,
