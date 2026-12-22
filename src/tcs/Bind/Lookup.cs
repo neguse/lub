@@ -24,7 +24,6 @@ static class Lookup
         Access.Internal => body.Where().Scope.IsLibrary,
     };
 
-
     // What the name means as a type here.
     public static TypeByName TypeNamed(BodyReader body, string name) => body.Contents.TypeNamed(body.Where().Scope, name);
 
@@ -82,7 +81,7 @@ static class Lookup
         var name = syntax.Name;
         if (name == "") return Operands.Fail(at);
         if (syntax.TypeArguments.Count > 0) return body.Fail(at, $"{name}<...> is a type or a method, not a value");
-        if (body.FindLocal(name, at) is { } local) return ReadLocal(body, at, local);
+        if (body.FindLocal(name, at) is { } local) return Operands.Of(at, body.Locals[local].Type, body.Load(local));
         if (OwnMember(body, name) is not { } member)
         {
             if (TypeReader.PlainNamed(name) == null && !IsVariable(body, name) && TypeNamed(body, name) is NoType)
@@ -102,13 +101,6 @@ static class Lookup
                 return ReadMember(body, at, new Typed(OwnType(body), self, null), new Name(at, name));
         }
         throw new Exception("a member that nobody reads");
-    }
-
-    static Operand ReadLocal(BodyReader body, Place at, int local)
-    {
-        var type = body.Locals[local].Type;
-        // Any other place would keep the function, or ask it something.
-        return Operands.Of(at, type, body.Load(local));
     }
 
     static Operand ReadConst(BodyReader body, Place at, string name, ConstMember member)
