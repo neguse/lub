@@ -35,7 +35,7 @@ static class TypeParser
         return type;
     }
 
-    static void RefuseArray(Tokens tokens)
+    public static void RefuseArray(Tokens tokens)
     {
         while (tokens.Is(TokenKind.OpenBracket))
         {
@@ -94,6 +94,8 @@ static class TypeParser
         tokens.Expect(TokenKind.OpenParen);
         List<TupleElement> elements = [ReadElement(tokens)];
         while (tokens.Take(TokenKind.Comma)) elements.Add(ReadElement(tokens));
+        if (elements.FirstOrNull(element => element.Name.Text == "") is { } nameless)
+            tokens.Refuse(nameless.Type.At, "each part of a tuple has a name: (int Low, int High)");
         tokens.Expect(TokenKind.CloseParen);
         if (elements.Count == 1) tokens.Refuse(tokens.Since(start), "a tuple has two parts or more");
         return new TupleType(elements);
@@ -103,7 +105,6 @@ static class TypeParser
     {
         var type = ReadType(tokens);
         if (!tokens.Is(TokenKind.Comma) && !tokens.Is(TokenKind.CloseParen)) return new TupleElement(type, tokens.ExpectName("a name for this part"));
-        tokens.Refuse(type.At, "each part of a tuple has a name: (int Low, int High)");
         return new TupleElement(type, new Name(type.At, ""));
     }
 

@@ -645,7 +645,8 @@ sealed class CSharpOutline
     {
         switch (piece)
         {
-            case InterpolatedStringTextSyntax x: o.Line($"text {Outline.Quote(x.TextToken.ValueText)}"); break;
+            // The compiler takes {{ for { only after it has the tree.
+            case InterpolatedStringTextSyntax x: o.Line($"text {Outline.Quote(x.TextToken.ValueText.Replace("{{", "{").Replace("}}", "}"))}"); break;
             case InterpolationSyntax { AlignmentClause: null } x:
                 o.Line(x.FormatClause is { } format ? $"hole {FormatOf(format.FormatStringToken.ValueText)}" : "hole");
                 o.In(() => Expression(x.Expression));

@@ -1,0 +1,4 @@
+is_global = true
+# A result that nobody uses is an error in TinyC# unless it is written as `_ = F();`
+csharp_style_unused_value_expression_statement_preference = discard_variable
+dotnet_diagnostic.IDE0058.severity = error

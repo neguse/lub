@@ -130,7 +130,8 @@ struct TcsHeap {
                  // on with tcs_stop_on
   const TcsProgram *program;
   void *host;
-  void *runner; // what the VM keeps for this heap
+  TcsWriter write; // NULL: to the standard output
+  void *runner;    // what the VM keeps for this heap
   TcsEntry *entry;
 
   uint32_t last_id;

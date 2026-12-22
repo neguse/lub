@@ -1,4 +1,6 @@
+using Bind;
 using Common;
+using Il;
 using Layers;
 using Parse;
 
@@ -10,13 +12,34 @@ static class Check
     public static int Run(List<string> arguments)
     {
         if (Sources.ReadOrNull(arguments) is not { } files) return 2;
+        return BindOrNull(files) == null ? 1 : 0;
+    }
+
+    // tcs il <file>...: what Bind makes of the program, as text, and whether it keeps what it promises.
+    public static int ShowIl(List<string> arguments)
+    {
+        if (Sources.ReadOrNull(arguments) is not { } files) return 2;
+        if (BindOrNull(files) is not { } program) return 1;
+        foreach (var function in program.Functions)
+            foreach (var line in IlText.Lines(program, function)) Console.WriteLine(line);
+        var wrong = Sound.Check(program);
+        foreach (var line in wrong) Host.Error($"unsound: {line}");
+        return wrong.Count == 0 ? 0 : 3;
+    }
+
+    // null when the program has mistakes. Then they have been written out.
+    public static Program? BindOrNull(List<SourceFile> files)
+    {
         List<Parsed> parsed = [];
         foreach (var file in files) parsed.Add(Parser.Parse(parsed.Count, file));
-        List<Error> errors = [];
-        foreach (var file in parsed)
-            foreach (var error in file.Errors) errors.Add(error);
-        Report(files, parsed.Select(file => file.File), errors);
-        return errors.Count == 0 ? 0 : 1;
+        switch (Binder.Bind(parsed))
+        {
+            case Program program: return program;
+            case Refused refused:
+                Report(files, parsed.Select(file => file.File), refused.Errors);
+                return null;
+        }
+        throw new Exception("neither a program nor refused");
     }
 
     // path(line,column): error: text. Lines and columns count from 1, and a column is a character.

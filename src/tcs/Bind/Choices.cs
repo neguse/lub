@@ -1,0 +1,71 @@
+using Common;
+using Il;
+using Shapes;
+
+namespace Bind;
+
+// c ? a : b and the switch that gives a value. Everything in them has been read; here they get their type.
+static class Choices
+{
+    // With the type of its sides when these agree on one, otherwise with that of the place where it stands.
+    public static Operand Settle(BodyReader body, Place at, ChoiceOperand choice)
+    {
+        var operand = new Operand(at, choice);
+        if (choice.Then is StopBranch && choice.Else is StopBranch) return body.Fail(at, "both sides stop; write throw as a statement");
+        if (HasFailed([choice.Then, choice.Else])) return Operands.Fail(at);
+        return Conversions.Common(body, ValuesOf([choice.Then, choice.Else])) is { } type ? Operands.Of(at, type, Finish(body, at, choice, type)) : operand;
+    }
+
+    // With a condition that is known, two constants of one type are the constant of its side.
+    public static Operand? Known(BodyReader body, Place at, bool condition, Branch then, Branch other)
+    {
+        if (then is not Operand a || other is not Operand b || a.Form is not Typed x || b.Form is not Typed y) return null;
+        if (x.Constant == null || y.Constant == null || Conversions.Common(body, [a, b]) is not { } type) return null;
+        return Constants.Of(body, condition ? a : b, type) is { } value ? Operands.Known(at, type, value) : null;
+    }
+
+    public static Operand SettleSwitch(BodyReader body, Place at, SwitchOperand choice)
+    {
+        if (HasFailed(choice.Branches)) return Operands.Fail(at);
+        return Conversions.Common(body, ValuesOf(choice.Branches)) is { } type
+            ? Operands.Of(at, type, FinishSwitch(body, at, choice, type))
+            : new Operand(at, choice);
+    }
+
+    static bool HasFailed(List<Branch> branches) => ValuesOf(branches).Any(value => value.Form is Failed);
+
+    static List<Operand> ValuesOf(List<Branch> branches)
+    {
+        List<Operand> values = [];
+        foreach (var branch in branches)
+            if (branch is Operand value) values.Add(value);
+        return values;
+    }
+
+    public static Expression Finish(BodyReader body, Place at, ChoiceOperand choice, TypeId type)
+    {
+        if (choice.Then is Operand then)
+        {
+            var thenCode = Conversions.To(body, then, type);
+            if (choice.Else is Operand other) return new Conditional(choice.Condition, thenCode, Conversions.To(body, other, type));
+            return new Sequence([Writer.Make(at, new If(choice.Condition, [], StopOf(choice.Else)))], thenCode);
+        }
+        return choice.Else is Operand only
+            ? new Sequence([Writer.Make(at, new If(choice.Condition, StopOf(choice.Then), []))], Conversions.To(body, only, type))
+            : Writer.Broken;
+    }
+
+    public static Expression FinishSwitch(BodyReader body, Place at, SwitchOperand choice, TypeId type)
+    {
+        var result = body.AddTemporary(type);
+        List<ArmCode> arms = [];
+        foreach (var branch in choice.Branches)
+            arms.Add(branch is Operand value
+                ? new ArmCode([Writer.Make(value.At, new StoreLocal(result, Conversions.To(body, value, type)))], true)
+                : new ArmCode(StopOf(branch), false));
+        List<Statement> code = [.. choice.First, .. Switches.Write(body, at, choice.Subject, choice.Fits, arms)];
+        return new Sequence(code, body.Load(result));
+    }
+
+    public static List<Statement> StopOf(Branch branch) => branch is StopBranch stop ? [Writer.Make(stop.At, new Stop(stop.Text))] : [];
+}

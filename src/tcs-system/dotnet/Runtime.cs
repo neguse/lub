@@ -4,6 +4,7 @@ global using TinySystem;
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace TinySystem;
 
@@ -21,7 +22,7 @@ static class Enum
 {
     // All the names of an enum, in the order they are declared. The list is the caller's own.
     public static List<E> GetValues<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] E>() where E : struct, System.Enum =>
-        List<E>.Of((E[])Names<E>.All.Clone());
+        ListBuilder.Create(new System.ReadOnlySpan<E>(Names<E>.All));
 
     static class Names<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields)] E> where E : struct, System.Enum
     {
@@ -40,7 +41,8 @@ internal static partial class Keys
     public static partial bool Same<T>(T a, T b)
     {
         if (!typeof(T).IsValueType) return ReferenceEquals(a, b) || a is string x && b is string y && string.Equals(x, y);
-        if (a is IUnion v && b is IUnion w) return Equals(v.Value, w.Value);
+        // The cast is written out because only this way .NET does not put the union on the heap first.
+        if (a is IUnion) return Equals(((IUnion)a!).Value, ((IUnion)b!).Value);
         return System.Collections.Generic.EqualityComparer<T>.Default.Equals(a, b);
     }
 
@@ -48,10 +50,25 @@ internal static partial class Keys
     public static partial int Hash<T>(T a)
     {
         if (a is null) return 0;
+        if (a is string text) return Hash(System.MemoryExtensions.AsSpan(text));
         // The hash of a whole number on .NET is the number, and that of a value is a sum of products. Neither mixes the upper bits into the lower ones.
-        var hash = a is IUnion v ? v.Value!.GetHashCode() : a.GetHashCode();
-        var mixed = (ulong)(uint)hash * 0x9E3779B97F4A7C15;
-        return (int)(mixed >> 32);
+        var hash = a is IUnion ? ((IUnion)a).Value!.GetHashCode() : a.GetHashCode();
+        return (int)((ulong)(uint)hash * Odd >> 32);
+    }
+
+    const ulong Odd = 0x9E3779B97F4A7C15;
+
+    // The hash that string has itself is made for servers, which have to keep strangers from guessing it. That makes it slow.
+    static int Hash(System.ReadOnlySpan<char> text)
+    {
+        var hash = (ulong)text.Length;
+        for (; text.Length >= 4; text = text[4..])
+        {
+            hash = (hash ^ MemoryMarshal.Read<ulong>(MemoryMarshal.AsBytes(text))) * Odd;
+            hash ^= hash >> 32;
+        }
+        foreach (var unit in text) hash = (hash ^ unit) * Odd;
+        return (int)(hash >> 32);
     }
 
     public static partial int Order<T>(T a, T b)

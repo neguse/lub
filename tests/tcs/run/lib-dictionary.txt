@@ -1,0 +1,25 @@
+2: a=3 b=2
+3: a=3 b=12 c=4
+12 4 none True False
+3: b=12 c=4 a=5
+0: False
+1: z=6
+Ann none
+cards 2 none
+suits 2 none
+places 2 3 none
+spots 1 1 2 none
+targets 1 2 3 none none
+heroes 1 none
+reals 1 2 3 none
+longs 2 3 none
+5:changed 3:3 1:4 8:5 6:6 4:7 2:8 0:new
+5:changed 3:3 1:4
+5: the cat and dog bird
+4 False True: the and dog bird
+0 False 0
+2: 3 1
+3 keys, wrong 0
+40 keys, wrong 0
+3000 keys, wrong 0
+1249975000 500 4900 key 100
