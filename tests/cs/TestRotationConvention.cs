@@ -86,7 +86,7 @@ class TestRotationConvention : IGame
         // Matches the matrix product
         var a = Quat.FromAxisAngle(axes[3], 1.1f);
         var b = Quat.FromAxisAngle(y, -0.6f);
-        Near((a * b) * p, a * b * p, "Quat.Mul applies b first");
+        Near((a * b) * p, a * (b * p), "Quat.Mul applies b first");
         Near((a * b).ToMat4().MulDir(p), (a.ToMat4() * b.ToMat4()).MulDir(p), "Quat.Mul matches Mat4.Mul");
         // FromEuler: applied in the order roll (X) → pitch (Y) → yaw (Z)
         var e = Quat.FromEuler(0.4f, -0.3f, 0.9f);
