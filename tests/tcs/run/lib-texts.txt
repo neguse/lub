@@ -12,7 +12,7 @@ azÉİ k AZéı K
 0 10 none 3 none
 10 1 none
 0 11 11
-<aé><あ😀><><aéあ😀a>
+<aé><あ😀><><aéあ😀a><😀a><>
 97 A9 E9 3042 1F600
 9 True True True
 var 名前 = couXnt_2 + 1;

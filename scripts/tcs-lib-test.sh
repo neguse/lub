@@ -12,7 +12,9 @@ Tests the standard library of TinyC#:
   - chapter 19 of docs/tcs/language.md names what src/tcs-system declares
   - .NET and C give the same bits, with every C compiler of gcc and clang that
     is there, under the address and undefined behaviour sanitizers
-  - tests/tcs/run/lib-*.cs print on .NET what stands next to them
+  - tests/tcs/run/lib-*.cs print on .NET what stands next to them, one of them
+    also trimmed and compiled ahead of time
+  - tcs-system.props makes the C# compiler refuse what TinyC# refuses
 
 --count N       about N calls of each function of one float (default 2000000)
 --all-floats    every bit pattern of a float instead, without the sanitizers.
@@ -33,7 +35,15 @@ done
 
 out="$repo_root/build-tcs-lib"
 mkdir -p "$out"
-dotnet build tests/tcs/library -c Release -v quiet -nologo -clp:NoSummary
+
+quietly() { # what it says is shown only when it fails
+  "$@" >"$out/log.txt" 2>&1 || {
+    cat "$out/log.txt" >&2
+    return 1
+  }
+}
+
+quietly dotnet build tests/tcs/library -c Release -nologo
 library="$repo_root/tests/tcs/library/bin/Release/net11.0/library"
 
 "$library" names src/tcs-system docs/tcs/language.md
@@ -70,10 +80,9 @@ for compiler in gcc clang; do
 done
 $compared || { echo "neither gcc nor clang is there" >&2; exit 1; }
 
-for program in tests/tcs/run/lib-*.cs; do
-  name="$(basename "$program" .cs)"
-  mkdir -p "$out/run/$name"
-  cat >"$out/run/$name/$name.csproj" <<EOT
+write_project() { # <directory> <source file>
+  mkdir -p "$1"
+  cat >"$1/$(basename "$1").csproj" <<EOT
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -81,13 +90,34 @@ for program in tests/tcs/run/lib-*.cs; do
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="$repo_root/$program" />
+    <Compile Include="$repo_root/$2" />
   </ItemGroup>
   <Import Project="$repo_root/src/tcs-system/tcs-system.props" />
 </Project>
 EOT
-  dotnet build "$out/run/$name" -c Release -v quiet -nologo -clp:NoSummary
+}
+
+for program in tests/tcs/run/lib-*.cs; do
+  name="$(basename "$program" .cs)"
+  write_project "$out/run/$name" "$program"
+  quietly dotnet build "$out/run/$name" -c Release -nologo
   "$out/run/$name/bin/Release/net11.0/$name" >"$out/run/$name/output.txt"
   diff -u "${program%.cs}.txt" "$out/run/$name/output.txt"
   echo "$name: as expected"
 done
+
+# As a game is handed out: trimmed, and compiled ahead of time.
+quietly dotnet publish "$out/run/lib-rest" -c Release -nologo --use-current-runtime --self-contained -p:PublishTrimmed=true \
+  -p:PublishReadyToRun=true -o "$out/published"
+"$out/published/lib-rest" >"$out/published/output.txt"
+diff -u tests/tcs/run/lib-rest.txt "$out/published/output.txt"
+echo "lib-rest, trimmed and ReadyToRun: as expected"
+
+write_project "$out/refused" tests/tcs/props/refused.cs
+if dotnet build "$out/refused" -nologo >"$out/refused/errors.txt" 2>&1; then
+  echo "tests/tcs/props/refused.cs builds" >&2
+  exit 1
+fi
+diff -u <(grep -n '//!$' tests/tcs/props/refused.cs | cut -d: -f1) \
+  <(sed -n 's/.*refused\.cs(\([0-9]*\),[0-9]*): error.*/\1/p' "$out/refused/errors.txt" | sort -nu)
+echo "refused.cs: an error in every marked line and no other"

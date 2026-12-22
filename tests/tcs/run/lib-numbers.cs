@@ -1,6 +1,4 @@
 // Math, and numbers to text and back.
-using TinySystem;
-
 namespace LibNumbers;
 
 static class Program
@@ -33,19 +31,19 @@ static class Program
         Console.WriteLine($"sqrt {Math.Sqrt(2f)} {Math.Sqrt(2.0)} {Math.Sqrt(-1f)}");
         Console.WriteLine($"sin {Math.Sin(0f)} {Math.Sin(Math.PI / 2)} cos {Math.Cos(0f)} tan {Math.Tan(0f)} atan2 {Math.Atan2(1f, 0f)} {Math.Atan2(0f, -1f)}");
         Console.WriteLine($"pow {Math.Pow(2f, 10f)} {Math.Pow(9f, 0.5f)} {Math.Pow(-2f, 3f)} exp {Math.Exp(0f)} log {Math.Log(1f)} {Math.Log(0f)}");
-        Console.WriteLine($"bits {Bits.OfFloat(1f):X8} {Bits.OfDouble(-2.0):X16} {Bits.ToFloat(0x40490FDB)} {Bits.ToDouble(0x3FF8000000000000)} {Bits.OfFloat(0f / 0f):X}");
+        Console.WriteLine($"bits {Bits.OfFloat(1f):X8} {Bits.OfDouble(-2.0):X16} {Bits.ToFloat(0x40490FDB)} {Bits.ToDouble(0x3FF8000000000000L)} {Bits.OfFloat(0f / 0f):X1}");
     }
 
     static void Written()
     {
         Console.WriteLine($"{0.1f} {0.1} {0.1f + 0.2f} {0.1 + 0.2} {1f / 3} {1.0 / 3} {(double)0.1f}");
-        Console.WriteLine($"{100000000f} {1000000000f} {1000000000000000.0} {10000000000000000.0} {100000000000000000.0} {0.0001f} {0.00001f} {-0f} {1.5E-10}");
+        Console.WriteLine($"{100000000f} {1000000000f} {1000000000000000.0} {10000000000000000.0} {100000000000000000.0} {0.0001f} {0.00001f} {-0f} {1.5e-10}");
         Console.WriteLine($"{1f / 0f} {-1.0 / 0.0} {0f / 0f} {float.MaxValue} {double.MaxValue}");
         var x = 2.5;
         var n = 42;
         Console.WriteLine($"{x:F0} {x:F1} {x:F3} {-x:F0} {0.125:F2} {0.375f:F2} {-0.001:F2} {1e10:F1} {1f / 3:F9} {1e22:F0}");
-        Console.WriteLine($"{n:D4} {-n:D4} {n:D1} {n:X} {n:X4} {-1:X} {-1L:X} {255:X1}");
-        Console.WriteLine($"{true} {false} {'a'} {(byte)200}");
+        Console.WriteLine($"{n:D4} {-n:D4} {n:D1} {n:X1} {n:X4} {-1:X1} {-1L:X2} {255:X1}");
+        Console.WriteLine($"{true} {false} {'a' + 1} {(byte)200}");
     }
 
     static string Int(string text) => text.ToIntOrNull() is { } n ? $"{n}" : "none";

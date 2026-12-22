@@ -1,6 +1,4 @@
 // Queue, Grid, Random and Enum.
-using TinySystem;
-
 namespace LibRest;
 
 enum Direction { Up, Right, Down, Left }
