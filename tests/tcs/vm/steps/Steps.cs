@@ -1,10 +1,9 @@
 using System.Text;
-using Code;
 using Common;
 using Layers;
 using Live;
-using LiveTests;
 using Pack;
+using LiveTests;
 
 namespace VmTests;
 
@@ -14,7 +13,7 @@ namespace VmTests;
 // tcs-vm-tests measure <root> <folder>
 //
 // Writes files for reload.c, debug.c and measure.c: a program, and what each edit makes of it. For each step there is a line `step <bytes> <bytes>` and behind it a
-// Patch that fits the program of the step before (Kept.cs), and one that holds everything.
+// Patch from the Session that has seen all steps so far, and one with everything, which owes nothing to them.
 //
 // `rules` takes tests/tcs/vm/rules/*.txt, and `debug` tests/tcs/vm/debug/*.txt. `rows` takes the programs in worlds and in tests/tcs/run through random edits
 // (tests/tcs/live/Edits.cs). `measure` makes one edit of each kind in a program of the size of tcs, and takes it back.
@@ -47,7 +46,7 @@ static class Steps
     }
 
     // The same with debug/*.txt, but `----` stands between the programs, each an edit of the one before, and in front of what debug.c is to do and
-    // writes then.
+    // writes then. One that begins with `// wrong` is refused, and is no step.
     static int Debug(string root, string folder)
     {
         var debug = Path.Combine(root, "tests", "tcs", "vm", "debug");
@@ -70,8 +69,9 @@ static class Steps
                 foreach (var text in programs)
                 {
                     var file = new Doc(system.Length, "Cave.cs", false, text);
-                    if (writer.Add([.. system, file])) continue;
-                    Console.Error.WriteLine($"{name} ({title}): {writer.Why}");
+                    var isWrong = text.StartsWith("// wrong");
+                    if (writer.Add([.. system, file]) != isWrong) continue;
+                    Console.Error.WriteLine($"{name} ({title}): {(isWrong ? "nothing is wrong" : writer.Why)}");
                     refused++;
                 }
                 writer.Close();
@@ -172,7 +172,8 @@ static class Steps
 sealed class Writer(string path)
 {
     readonly FileStream into = File.Create(path);
-    readonly Kept kept = new();
+    readonly Session session = new Session { };
+    Doc[] given = []; // to the Session
 
     public Doc[] Right { get; private set; } = [];
     public int Count { get; private set; }
@@ -180,24 +181,25 @@ sealed class Writer(string path)
 
     public bool Add(Doc[] files)
     {
-        var session = new Session { };
-        session.Read([.. files.Select(Source)], []);
-        Patch module;
-        switch (session.Bind())
+        SourceFile[] changed = [.. files.Where((file, i) => i >= given.Length || file.Text != given[i].Text).Select(Source)];
+        given = files;
+        // It keeps what has once been in the program, and so the new one has to know of that.
+        var whole = Kept.Bind([.. files.Select(file => file.Parsed)], session.Binder);
+        switch (session.Update([.. changed], []), whole)
         {
-            case Refused refused:
+            case (Refused refused, Refused):
                 Why = string.Join("; ", refused.Errors.Select(error => $"{files[error.At.File].Path}: {error.Text} at \"{files[error.At.File].Of(error.At)}\""));
                 return false;
-            case Il.Program program: module = session.Take(program); break;
-            default: throw new InvalidOperationException("neither a program nor refused");
+            case (TinySystem.List<byte> patch, Il.Program program):
+                var all = Packer.Pack(new Session { }.Take(program));
+                into.Write(Encoding.UTF8.GetBytes($"step {patch.Count} {all.Count}\n"));
+                into.Write([.. patch]);
+                into.Write([.. all]);
+                Right = files;
+                Count++;
+                return true;
+            default: throw new InvalidOperationException($"{path}, step {Count}: one Session refuses it, and the other one does not");
         }
-        var (patch, whole) = (kept.Next(module.Module), Packer.Pack(module));
-        into.Write(Encoding.UTF8.GetBytes($"step {patch.Count} {whole.Count}\n"));
-        into.Write([.. patch]);
-        into.Write([.. whole]);
-        Right = files;
-        Count++;
-        return true;
     }
 
     static SourceFile Source(Doc doc) => new(doc.Path, doc.Text, doc.IsLibrary);

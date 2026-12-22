@@ -12,7 +12,7 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../live/Doc.cs;../../live/Edits.cs" />
+    <Compile Include="../../live/Doc.cs;../../live/Edits.cs;../../live/Row.cs;../../live/Same.cs" />
     <ProjectReference Include="../../../../src/tcs/tcs.csproj" />
   </ItemGroup>
 </Project>
