@@ -20,7 +20,7 @@ static class Assets
         Tell(vsPath, vs.Error);
         Tell(fsPath, fs.Error);
         if (vs.Text is not { } vsText || fs.Text is not { } fsText) return null;
-        return Gfx.UseShader(key, vsText, fsText, vs.Version * 31 + fs.Version);
+        return Gfx.UseShader(key, vsText, fsText);
     }
 
     /// compute の Slang の file から、shader を宣言する。
@@ -28,7 +28,7 @@ static class Assets
     {
         var file = Io.LoadText(path);
         Tell(path, file.Error);
-        return file.Text is { } text ? Gfx.UseComputeShader(key, text, file.Version) : null;
+        return file.Text is { } text ? Gfx.UseComputeShader(key, text) : null;
     }
 
     /// 音の file (wav など) を宣言する。

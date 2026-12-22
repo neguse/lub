@@ -16,11 +16,11 @@ class TestFrameBufferLimit : IGame
     public void Frame(float dt)
     {
         if (Check.Over()) return;
-        var vsFile = Io.LoadText("data/test_buffer_recording_order.vs.slang");
-        var fsFile = Io.LoadText("data/test_buffer_recording_order.fs.slang");
-        if (vsFile.Text is not { } vs || fsFile.Text is not { } fs)
+        var vsOrNull = Io.LoadText("data/test_buffer_recording_order.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_buffer_recording_order.fs.slang").Text;
+        if (vsOrNull is not { } vs || fsOrNull is not { } fs)
             return;
-        var sh = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
+        var sh = Gfx.UseShader("sh", vs, fs);
         frame++;
         if (frame == 1)
         {

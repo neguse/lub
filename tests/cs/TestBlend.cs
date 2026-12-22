@@ -57,11 +57,11 @@ class TestBlend : IGame
     {
         if (Check.Over()) return;
         Check.That(frame < 300, "test_blend: readback never became ready");
-        var vsFile = Io.LoadText("data/test_buffer_recording_order.vs.slang");
-        var fsFile = Io.LoadText("data/test_buffer_recording_order.fs.slang");
-        if (vsFile.Text is not { } vs || fsFile.Text is not { } fs)
+        var vsOrNull = Io.LoadText("data/test_buffer_recording_order.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_buffer_recording_order.fs.slang").Text;
+        if (vsOrNull is not { } vs || fsOrNull is not { } fs)
             return;
-        var sh = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
+        var sh = Gfx.UseShader("sh", vs, fs);
         var rtOpts = new TextureOptions { Target = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp };
         List<float> red = [1, 0, 0, 1];
         frame++;

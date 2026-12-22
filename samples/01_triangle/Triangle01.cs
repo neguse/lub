@@ -17,13 +17,13 @@ class Triangle01 : IGame
 
     public void Frame(float dt)
     {
-        var vertex = Io.LoadText("data/01_triangle.vs.slang");
-        var fragment = Io.LoadText("data/01_triangle.fs.slang");
-        // A file that can not be read has no text
-        if (vertex.Text is not { } vs || fragment.Text is not { } fs) return;
+        var vertex = Io.LoadText("data/01_triangle.vs.slang").Text;
+        var fragment = Io.LoadText("data/01_triangle.fs.slang").Text;
+        // Null for a file that can not be read
+        if (vertex is not { } vs || fragment is not { } fs) return;
 
-        // A saved file has another version, so the shader is compiled again
-        var shader = Gfx.UseShader("tri_shader", vs, fs, vertex.Version * 31 + fragment.Version);
+        // When a file is saved, its text is another one, and the shader is compiled again
+        var shader = Gfx.UseShader("tri_shader", vs, fs);
         var vertices = Gfx.UseBuffer("tri_verts", Triangle, 1);
 
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0.1f, 0.1f, 0.2f) });

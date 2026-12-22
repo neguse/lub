@@ -122,11 +122,8 @@ class Game : IGame
 // ファイルが読めるまでは null で、いつものシェーダで描かれる
 ShaderRef? Stripes()
 {
-    var vertex = Io.LoadText("data/stripes.vs.slang");
-    var fragment = Io.LoadText("data/stripes.fs.slang");
-    if (vertex.Text is not { } vs || fragment.Text is not { } fs) return null;
-    return Gfx.UseShader("stripes", $"{Renderer3d.ShaderUniforms}{vs}", $"{Renderer3d.ShaderUniforms}{fs}",
-        vertex.Version * 31 + fragment.Version);
+    if (Io.LoadText("data/stripes.vs.slang").Text is not { } vs || Io.LoadText("data/stripes.fs.slang").Text is not { } fs) return null;
+    return Gfx.UseShader("stripes", $"{Renderer3d.ShaderUniforms}{vs}", $"{Renderer3d.ShaderUniforms}{fs}");
 }
 
 void DrawStriped(Renderer3d renderer, Mesh3d mesh) =>

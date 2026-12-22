@@ -33,13 +33,13 @@ class TestComputeUniformBlock : IGame
         frames++;
         Check.That(frames < 300, "test_compute_uniform_block: readback never became ready");
 
-        var csFile = Io.LoadText("data/test_compute_uniform_block.cs.slang");
-        var vsFile = Io.LoadText("data/test_compute_uniform_block.vs.slang");
-        var fsFile = Io.LoadText("data/test_compute_uniform_block.fs.slang");
-        if (csFile.Text is not { } cs || vsFile.Text is not { } vs || fsFile.Text is not { } fs)
+        var csOrNull = Io.LoadText("data/test_compute_uniform_block.cs.slang").Text;
+        var vsOrNull = Io.LoadText("data/test_compute_uniform_block.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_compute_uniform_block.fs.slang").Text;
+        if (csOrNull is not { } cs || vsOrNull is not { } vs || fsOrNull is not { } fs)
             return;
-        var shC = Gfx.UseComputeShader("cs", cs, csFile.Version);
-        var shR = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
+        var shC = Gfx.UseComputeShader("cs", cs);
+        var shR = Gfx.UseShader("sh", vs, fs);
         var mark = Gfx.UseBuffer("mark", zeros, 1);
         var val = Gfx.UseBuffer("val", zeros, 1);
         var rt = Gfx.UseTextureEmpty("rt", 4, 4, GfxPixelFormat.Rgba8,

@@ -106,8 +106,8 @@ class SpriteBatch
 
     // The source is always the same, so all batches share one shader.
     ShaderRef UseShader() => Instanced
-        ? Gfx.UseShader("lubx/sprite/instanced", InstancedVs, Fs, 1)
-        : Gfx.UseShader("lubx/sprite/legacy", VertexVs, Fs, 1);
+        ? Gfx.UseShader("lubx/sprite/instanced", InstancedVs, Fs)
+        : Gfx.UseShader("lubx/sprite/legacy", VertexVs, Fs);
 
     /// 絵を集め始める。前に集めたものは捨てる。
     public void Begin()

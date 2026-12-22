@@ -38,7 +38,7 @@ class TestSweptRefError : IGame
             return;
         }
         // frame 2..5: do not declare (only the shader is declared every frame to keep it alive)
-        var shaderNow = Gfx.UseShader("swept_sh", vs, fs, 1);
+        var shaderNow = Gfx.UseShader("swept_sh", vs, fs);
         shader = shaderNow;
         if (frame < 6)
             return;

@@ -33,7 +33,7 @@ class TestBindingsImmediate : IGame
         if (Check.Over()) return;
         frames++;
         Check.That(frames < 300, "test_bindings_immediate: readback never became ready");
-        var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Fs, 1);
+        var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Fs);
         var white = Solid("white", 255, 255, 255);
         var cyan = Solid("cyan", 0, 255, 255);
         var rt = BindingsTestUtil.Target("rt", 4, 1);

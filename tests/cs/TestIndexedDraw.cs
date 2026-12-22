@@ -12,11 +12,11 @@ class TestIndexedDraw : IGame
     public void Frame(float dt)
     {
         if (Check.Over()) return;
-        var vsFile = Io.LoadText("data/test_indexed_draw.vs.slang");
-        var fsFile = Io.LoadText("data/test_indexed_draw.fs.slang");
-        if (vsFile.Text is not { } vs || fsFile.Text is not { } fs)
+        var vsOrNull = Io.LoadText("data/test_indexed_draw.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_indexed_draw.fs.slang").Text;
+        if (vsOrNull is not { } vs || fsOrNull is not { } fs)
             return;
-        var s = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
+        var s = Gfx.UseShader("sh", vs, fs);
 
         List<float> verts = [-0.6f, -0.6f, 0.6f, -0.6f, 0.6f, 0.6f, -0.6f, 0.6f];
         var vb = Gfx.UseBuffer("vb", verts, 1);

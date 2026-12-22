@@ -58,7 +58,7 @@ class TestBindingsShaderSwap : IGame
         if (Check.Over()) return;
         frames++;
         Check.That(frames < 600, "test_bindings_shader_swap: readback never became ready");
-        var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Source(version), version);
+        var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Source(version));
         List<byte> pixels = [0, 0, 255, 255];
         var blue = Gfx.UseTexture("blue", 1, 1, GfxPixelFormat.Rgba8, pixels, 1,
             new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });

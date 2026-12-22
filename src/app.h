@@ -121,7 +121,7 @@ typedef struct App {
   PipelineCache pip_cache;
   uint64_t frame_index;
   // A counter that advances by 1 on each call of Frame. Used to check whether
-  // declarations of different versions for the same key are in the same call (a
+  // declarations of different contents for the same key are in the same call (a
   // contradiction). 0 is used for "not declared yet", so it starts at 1.
   uint64_t declare_epoch;
   // Frame number used to count resource lifetimes.

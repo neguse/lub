@@ -38,13 +38,13 @@ class TestTextureRecordingOrder : IGame
         frames++;
         Check.That(frames < 300, "test_texture_recording_order: readback never became ready");
 
-        var vsFile = Io.LoadText("data/test_texture_recording_order.vs.slang");
-        var fsFile = Io.LoadText("data/test_texture_recording_order.fs.slang");
-        var csFile = Io.LoadText("data/test_texture_recording_order.cs.slang");
-        if (vsFile.Text is not { } vs || fsFile.Text is not { } fs || csFile.Text is not { } cs)
+        var vsOrNull = Io.LoadText("data/test_texture_recording_order.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_texture_recording_order.fs.slang").Text;
+        var csOrNull = Io.LoadText("data/test_texture_recording_order.cs.slang").Text;
+        if (vsOrNull is not { } vs || fsOrNull is not { } fs || csOrNull is not { } cs)
             return;
-        var sh = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
-        var shC = Gfx.UseComputeShader("cs", cs, csFile.Version);
+        var sh = Gfx.UseShader("sh", vs, fs);
+        var shC = Gfx.UseComputeShader("cs", cs);
         var texOpts = new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp };
         var before = frames * 2;
         var after = frames * 2 + 1;

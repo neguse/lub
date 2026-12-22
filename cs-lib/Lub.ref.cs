@@ -280,8 +280,8 @@ static partial class Xr
 record struct TextureRef(int Id, int Version);
 
 /// `Gfx.UseShader` で宣言した shader。
-/// 寿命と Version は `TextureRef` と同じ。
-record struct ShaderRef(int Id, int Version);
+/// 寿命は `TextureRef` と同じ。
+record struct ShaderRef(int Id);
 
 /// `Gfx.UseBuffer` で宣言した buffer。
 /// 寿命と Version は `TextureRef` と同じ。
@@ -415,10 +415,11 @@ record struct PickHit(int Draw, List<PickCaller> Callers);
 
 /// GPU で描く。
 /// 資源は毎 frame key で宣言し、宣言が途切れると破棄される (`ConfigOptions.ResourceSweepAfterFrames`)。
-/// version は中身の番号で、同じ番号は同じ中身という約束。
+/// buffer と texture の version は中身の番号で、同じ番号は同じ中身という約束。
 /// 前と同じ version なら data を読まず、違えば作り直す。
+/// shader に番号は無く、ソースが前と違えば作り直す。
 /// data を作るのが重いときは、`KeepBuffer` と `KeepTexture` で前のものが残っているかを先に見る。
-/// 同じ key の buffer か shader を同じ frame に違う version で宣言すると error。
+/// 同じ key の buffer を同じ frame に違う version で、または shader を違うソースで宣言すると error。
 static partial class Gfx
 {
     /// 画面。
@@ -434,11 +435,11 @@ static partial class Gfx
     /// 描く shader を宣言する (Slang)。
     /// vertex は `vs_main`、fragment は `fs_main` を持つ。
     /// 作り直しで compile できなければ、ログに出して前の shader のまま描く。
-    public static partial ShaderRef UseShader(string key, string vertex, string fragment, int version);
+    public static partial ShaderRef UseShader(string key, string vertex, string fragment);
 
     /// compute shader を宣言する。
     /// source は `cs_main` を持つ。
-    public static partial ShaderRef UseComputeShader(string key, string source, int version);
+    public static partial ShaderRef UseComputeShader(string key, string source);
 
     /// shader が読む buffer を宣言する。
     /// T は数だけでできた型 (`float`、`int`、`Vec3`、自分の `record struct`) で、そのまま詰めて渡し、shader は同じ並びの struct の `StructuredBuffer` で読む。

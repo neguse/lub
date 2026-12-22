@@ -85,8 +85,8 @@ class TestBindingsDigest : IGame
             Check.Pass();
             return;
         }
-        var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Fs, 1);
-        var sh1 = Gfx.UseShader("sh1", BindingsTestUtil.Vs, Fs1, 1);
+        var sh = Gfx.UseShader("sh", BindingsTestUtil.Vs, Fs);
+        var sh1 = Gfx.UseShader("sh1", BindingsTestUtil.Vs, Fs1);
         List<byte> pixels = [255, 255, 255, 255];
         var tex = Gfx.UseTexture("tex", 1, 1, GfxPixelFormat.Rgba8, pixels, 1,
             new TextureOptions { Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });

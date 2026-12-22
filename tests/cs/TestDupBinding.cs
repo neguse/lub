@@ -24,11 +24,11 @@ class TestDupBinding : IGame
         frames++;
         Check.That(frames < 300, "test_dup_binding: readback never became ready");
 
-        var vsFile = Io.LoadText("data/test_dup_binding.vs.slang");
-        var fsFile = Io.LoadText("data/test_dup_binding.fs.slang");
-        if (vsFile.Text is not { } vs || fsFile.Text is not { } fs)
+        var vsOrNull = Io.LoadText("data/test_dup_binding.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_dup_binding.fs.slang").Text;
+        if (vsOrNull is not { } vs || fsOrNull is not { } fs)
             return;
-        var sh = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
+        var sh = Gfx.UseShader("sh", vs, fs);
         var item = Gfx.UseBuffer("item", [1f, 0, 0, 0, 0, 0, 1, 0], 1);
         List<byte> pixels = [0, 128, 0, 255];
         var tex = Gfx.UseTexture("tex", 1, 1, GfxPixelFormat.Rgba8, pixels, 1, new TextureOptions

@@ -25,7 +25,7 @@ class Game : IGame
 
     static void Quad()
     {
-        var sh = Gfx.UseShader("test_whatis_quad", Vs, Fs, 1);
+        var sh = Gfx.UseShader("test_whatis_quad", Vs, Fs);
         Gfx.Draw(sh, 4, [], new DrawOptions { Primitive = GfxPrimitive.TriangleStrip, Cull = GfxCull.None });
     }
 }

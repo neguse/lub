@@ -1219,8 +1219,8 @@ class PanelView
     // Declares the panel shaders. lider calls it every frame, even in frames without panels, so they are not created in the frame where a file is first opened
     public static void DeclareShaders()
     {
-        clear = Gfx.UseShader("lider_panel_clear", ClearVs, ClearFs, 1);
-        copy = Gfx.UseShader("lider_panel_copy", CopyVs, CopyFs, 1);
+        clear = Gfx.UseShader("lider_panel_clear", ClearVs, ClearFs);
+        copy = Gfx.UseShader("lider_panel_copy", CopyVs, CopyFs);
     }
 
     // Keeps the previous contents of target, makes bands transparent (top edge y of each band, height lh), then starts drawing

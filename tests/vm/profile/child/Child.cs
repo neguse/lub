@@ -15,7 +15,7 @@ class Child : IGame
         for (var i = 0; i < 200_000; i++)
             sum = sum * 31 + i;
         many = Lists.Repeat(0, 100_000);
-        var shader = Gfx.UseShader("full", Vertex, Fragment, 1);
+        var shader = Gfx.UseShader("full", Vertex, Fragment);
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
         Gfx.Draw(shader, 3, [], new DrawOptions { Cull = GfxCull.None });
         Gfx.Draw(shader, 3, [], new DrawOptions { Cull = GfxCull.None });

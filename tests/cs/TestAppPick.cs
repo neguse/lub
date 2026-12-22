@@ -34,7 +34,7 @@ class TestAppPickChild : IGame
             new DrawOptions { Primitive = GfxPrimitive.TriangleStrip, Cull = GfxCull.None });
     }
 
-    public static ShaderRef Shader(string key) { return Gfx.UseShader(key, Vs, Fs, 1); }
+    public static ShaderRef Shader(string key) { return Gfx.UseShader(key, Vs, Fs); }
 
     public void Init()
     {

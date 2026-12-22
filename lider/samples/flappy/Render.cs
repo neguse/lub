@@ -48,7 +48,7 @@ class Render
     // Where to draw in this frame: the screen, or both eyes. Empty when XR can not show this frame.
     public List<View> Views()
     {
-        var shader = Gfx.UseShader("flappy_cube", Vs, Fs, 1);
+        var shader = Gfx.UseShader("flappy_cube", Vs, Fs);
         if (!Xr.Active())
         {
             var camera = Camera3d.Vp(new Camera3dOptions { Eye = new Vec3(0, 0, -8), Target = Vec3.Zero });

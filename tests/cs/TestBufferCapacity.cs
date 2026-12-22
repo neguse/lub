@@ -32,11 +32,11 @@ class TestBufferCapacity : IGame
         if (Check.Over()) return;
         frames++;
         Check.That(frames < 600, "test_buffer_capacity: readback never became ready");
-        var vsFile = Io.LoadText("data/test_buffer_capacity.vs.slang");
-        var fsFile = Io.LoadText("data/test_buffer_capacity.fs.slang");
-        if (vsFile.Text is not { } vs || fsFile.Text is not { } fs)
+        var vsOrNull = Io.LoadText("data/test_buffer_capacity.vs.slang").Text;
+        var fsOrNull = Io.LoadText("data/test_buffer_capacity.fs.slang").Text;
+        if (vsOrNull is not { } vs || fsOrNull is not { } fs)
             return;
-        var sh = Gfx.UseShader("sh", vs, fs, vsFile.Version ^ fsFile.Version);
+        var sh = Gfx.UseShader("sh", vs, fs);
         var rt = Gfx.UseTextureEmpty("rt", 4, 4, GfxPixelFormat.Rgba8,
             new TextureOptions { Target = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
         var col = Gfx.UseBuffer("col", Colors(sizes[step]), step + 1);

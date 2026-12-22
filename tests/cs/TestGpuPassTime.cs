@@ -33,7 +33,7 @@ class TestGpuPassTime : IGame
         frame++;
         if (frame == 1)
             Sys.ProfileLines(App.Self, true);
-        var sh = Gfx.UseShader("gpu_pass_time", Vs, Fs, 1);
+        var sh = Gfx.UseShader("gpu_pass_time", Vs, Fs);
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex });
         Gfx.Draw(sh, 4, [new Binding("rect", new Vec4(-0.5f, -0.5f, 0.5f, 0.5f))],
             new DrawOptions { Primitive = GfxPrimitive.TriangleStrip, Cull = GfxCull.None, Depth = false });

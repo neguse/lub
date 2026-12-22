@@ -34,7 +34,7 @@ static class ScreenView
     // behind is the game image placed in Space (null if none). Copied full-screen, behind every screen
     public static void Draw(List<Screen> screens, float viewportW, float viewportH, TextureRef? behind)
     {
-        var shader = Gfx.UseShader("lider_screen", Vs, Fs, 1);
+        var shader = Gfx.UseShader("lider_screen", Vs, Fs);
         Gfx.BeginPass(new PassOptions { Target = Gfx.MainTex, ClearColor = new Color(0, 0, 0) });
         if (behind is { } game)
         {

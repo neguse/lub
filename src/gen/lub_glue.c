@@ -2200,11 +2200,9 @@ void Lub_Gfx_UseShader(TcsHeap *heap, void *into, void *const *arguments, const 
   assert(types->parameters[1]->size == sizeof(*p_vertex));
   TcsString *const *p_fragment = arguments[2];
   assert(types->parameters[2]->size == sizeof(*p_fragment));
-  int32_t const *p_version = arguments[3];
-  assert(types->parameters[3]->size == sizeof(*p_version));
   LubShaderRef r_out;
   memset(&r_out, 0, sizeof(r_out));
-  done(heap, ctx, lub_gfx_use_shader(ctx, text((*p_key)), text((*p_vertex)), text((*p_fragment)), *p_version, &r_out));
+  done(heap, ctx, lub_gfx_use_shader(ctx, text((*p_key)), text((*p_vertex)), text((*p_fragment)), &r_out));
   LubShaderRef *to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = r_out;
@@ -2219,11 +2217,9 @@ void Lub_Gfx_UseComputeShader(TcsHeap *heap, void *into, void *const *arguments,
   assert(types->parameters[0]->size == sizeof(*p_key));
   TcsString *const *p_source = arguments[1];
   assert(types->parameters[1]->size == sizeof(*p_source));
-  int32_t const *p_version = arguments[2];
-  assert(types->parameters[2]->size == sizeof(*p_version));
   LubShaderRef r_out;
   memset(&r_out, 0, sizeof(r_out));
-  done(heap, ctx, lub_gfx_use_compute_shader(ctx, text((*p_key)), text((*p_source)), *p_version, &r_out));
+  done(heap, ctx, lub_gfx_use_compute_shader(ctx, text((*p_key)), text((*p_source)), &r_out));
   LubShaderRef *to = into;
   assert(types->result->size == sizeof(*to));
   (*to) = r_out;

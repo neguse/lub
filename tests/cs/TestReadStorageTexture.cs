@@ -24,7 +24,7 @@ class TestReadStorageTexture : IGame
         if (Check.Over()) return;
         frames++;
         Check.That(frames < 300, "test_read_storage_texture: readback never became ready");
-        var sh = Gfx.UseComputeShader("cs", Cs, 1);
+        var sh = Gfx.UseComputeShader("cs", Cs);
         var tex = Gfx.UseTextureEmpty("storage_only", Width, 1, GfxPixelFormat.Rgba8,
             new TextureOptions { Storage = true, Filter = GfxFilter.Nearest, Wrap = GfxWrap.Clamp });
         if (frames == 1)

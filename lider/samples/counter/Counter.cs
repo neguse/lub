@@ -72,7 +72,7 @@ class Counter : IGame
 
     void DrawBoard(TextureRef screen)
     {
-        var shader = Gfx.UseShader("counter_screen_quad", BoardVs, BoardFs, 1);
+        var shader = Gfx.UseShader("counter_screen_quad", BoardVs, BoardFs);
         if (Xr.View(XrEye.Left, 0.05f, 100) is not { } left || Xr.View(XrEye.Right, 0.05f, 100) is not { } right) return;
         if (!anchor.IsSet()) anchor.Recenter(left, right);
 

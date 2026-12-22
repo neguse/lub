@@ -385,7 +385,6 @@ typedef struct LubPassOptions {
 
 typedef struct LubShaderRef {
   int32_t id;
-  int32_t version;
 } LubShaderRef;
 
 typedef struct LubBufferRef {
@@ -1836,8 +1835,8 @@ LUB_API LubStatus lub_xr_input(LubContext *ctx, LubXrHand hand, LubXrInput *out)
 
 LUB_API LubStatus lub_gfx_begin_pass(LubContext *ctx, const LubPassOptions *options);
 LUB_API LubStatus lub_gfx_end_pass(LubContext *ctx);
-LUB_API LubStatus lub_gfx_use_shader(LubContext *ctx, LubStr key, LubStr vertex, LubStr fragment, int32_t version, LubShaderRef *out);
-LUB_API LubStatus lub_gfx_use_compute_shader(LubContext *ctx, LubStr key, LubStr source, int32_t version, LubShaderRef *out);
+LUB_API LubStatus lub_gfx_use_shader(LubContext *ctx, LubStr key, LubStr vertex, LubStr fragment, LubShaderRef *out);
+LUB_API LubStatus lub_gfx_use_compute_shader(LubContext *ctx, LubStr key, LubStr source, LubShaderRef *out);
 LUB_API LubStatus lub_gfx_use_buffer(LubContext *ctx, LubStr key, const void *data, int32_t data_count, int32_t data_size, int32_t version, LubBufferRef *out);
 LUB_API LubStatus lub_gfx_use_indices(LubContext *ctx, LubStr key, const int32_t *indices, int32_t indices_count, int32_t version, LubBufferRef *out);
 LUB_API LubStatus lub_gfx_use_buffer_empty(LubContext *ctx, LubStr key, int32_t bytes, LubBufferRef *out);

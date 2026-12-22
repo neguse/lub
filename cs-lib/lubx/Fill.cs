@@ -48,6 +48,8 @@ class Fill
     /// fragment shader の file。`Source` に書くなら null。
     public string? Path = null;
     /// fragment shader のソース。file から読むなら null。
+    /// `static readonly` に置いた `Fill` は、ソースを直して保存すると新しい shader になる。
+    /// ゲームの object が持つ `Fill` は、保存しても前のソースのまま残る。
     public string? Source = null;
 
     /// shader を読めたか。
@@ -76,10 +78,10 @@ class Fill
 
     ShaderRef? Shader()
     {
-        if (Source is { } written) return Gfx.UseShader(Key, Vs, written, 1);
+        if (Source is { } written) return Gfx.UseShader(Key, Vs, written);
         if (Path is not { } path) return null;
         var file = Io.LoadText(path);
         Assets.Tell(path, file.Error);
-        return file.Text is { } text ? Gfx.UseShader(Key, Vs, text, file.Version) : null;
+        return file.Text is { } text ? Gfx.UseShader(Key, Vs, text) : null;
     }
 }
