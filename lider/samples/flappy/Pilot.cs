@@ -1,31 +1,27 @@
-// Stand-in control while nobody jumps by hand. Jumps when about to fall below the middle of the next pipe's gap.
+// Flaps for a player who does not: when the bird is about to fall below the middle of the next gap.
 class Pilot
 {
-    // Seconds after the last manual jump before it starts jumping instead
-    const float Idle = 3.0f;
-
-    // Jumps this far below the middle of the gap
+    // Seconds after the last flap of the player
+    const float Idle = 3;
+    // How far below the middle of the gap the bird may fall
     const float Below = 0.3f;
 
-    public float SinceManual = Idle;
+    float sinceManual = Idle;
 
-    // While it is in control, it also starts and restarts the game in the player's place
-    public bool InCharge()
-    {
-        return SinceManual >= Idle;
-    }
+    // While it is, it also starts the rounds
+    public bool InCharge() => sinceManual >= Idle;
 
-    public bool Flap(bool manual, float dt, Bird bird, Pipe? nextOrNull)
+    // Whether the bird flaps in this frame. `next` is the pipe that comes next.
+    public bool Flap(bool manual, float dt, Bird bird, Pipe? next)
     {
         if (manual)
         {
-            SinceManual = 0;
+            sinceManual = 0;
             return true;
         }
-        SinceManual += dt;
-        if (!InCharge())
-            return false;
-        var target = nextOrNull is { } next ? next.GapY : 0;
-        return bird.Vy <= 0 && bird.Y < target - Below;
+        sinceManual += dt;
+        if (!InCharge()) return false;
+        var middle = next is { } pipe ? pipe.GapY : 0;
+        return bird.VelocityY <= 0 && bird.Y < middle - Below;
     }
 }

@@ -1,100 +1,79 @@
-// Pipes that scroll in from the right. Between the upper and lower pipe is a gap the bird can pass through.
+// The pipes come in on the right, in pairs: one above and one below the gap for the bird.
 using Lub;
 
 class Pipe
 {
     public const float Width = 0.8f;
-    public const float Gap = 2.0f;
-    const float Length = 5.0f;
+    const float Gap = 2;
+    const float Length = 5;
+
+    static readonly Color Green = new Color(0.35f, 0.8f, 0.4f);
 
     public required float X;
+    // The middle of the gap
     public required float GapY;
+    // Whether the bird has got a point for it
     public bool Passed = false;
 
     public bool Hits(Bird bird)
     {
-        if (Math.Abs(X - Bird.X) > (Width + Bird.Size) * 0.5f)
-            return false;
+        if (Math.Abs(X - Bird.X) > (Width + Bird.Size) * 0.5f) return false;
         var room = (Gap - Bird.Size) * 0.5f;
         return bird.Y > GapY + room || bird.Y < GapY - room;
     }
 
-    public void Draw(Mat4 vp)
+    public void Draw(View view)
     {
-        var scale = Mat4.Scale(new Vec3(Width, Length, Width));
-        var top = Mat4.Translate(new Vec3(X, GapY + (Gap + Length) * 0.5f, 0)) * scale;
-        // TODO(tcs): the shader is an argument of its own now
-        // TODO(tcs): Shader of DrawOptions is gone
-        Gfx.Draw(Render.Opts.Shader, 36, Render.Cube(vp * top, Render.PipeColor), Render.Opts);
-        var bottom =
-            Mat4.Translate(new Vec3(X, GapY - (Gap + Length) * 0.5f, 0)) * scale;
-        // TODO(tcs): the shader is an argument of its own now
-        // TODO(tcs): Shader of DrawOptions is gone
-        Gfx.Draw(Render.Opts.Shader, 36, Render.Cube(vp * bottom, Render.PipeColor), Render.Opts);
+        var size = Mat4.Scale(new Vec3(Width, Length, Width));
+        var above = Mat4.Translate(new Vec3(X, GapY + (Gap + Length) * 0.5f, 0)) * size;
+        Gfx.Draw(view.Shader, Render.CubeVertices, view.Cube(above, Green), Render.Options);
+        var below = Mat4.Translate(new Vec3(X, GapY - (Gap + Length) * 0.5f, 0)) * size;
+        Gfx.Draw(view.Shader, Render.CubeVertices, view.Cube(below, Green), Render.Options);
     }
 }
 
 class PipeField
 {
-    const float Speed = 2.0f;
-    const float Spacing = 4.0f;
-    const float SpawnX = 7.0f;
-    const float EndX = -7.0f;
+    const float Speed = 2;
+    const float Spacing = 4;
+    const float StartX = 7;
+    const float EndX = -7;
 
-    public List<Pipe> Pipes = [];
-    float t = 0;
+    // From left to right
+    List<Pipe> pipes = [];
+    float time = 0;
 
     public void Reset()
     {
-        Pipes.Clear();
+        pipes.Clear();
     }
 
-    // Scrolls the pipes and returns the number of pipes that passed the bird
+    // Moves the pipes and says how many of them the bird has passed in this frame
     public int Step(float dt)
     {
-        t += dt;
-        foreach (var pipe in Pipes)
-            pipe.X -= Speed * dt;
-        // TODO(tcs): there is no RemoveAll any more: a loop, or Where, Select, OrderBy
-        Pipes.RemoveAll(p => p.X < EndX);
-        if (Pipes.Count == 0 || Pipes[Pipes.Count - 1].X < SpawnX - Spacing)
-            Pipes.Add(new Pipe { X = SpawnX, GapY = Math.Sin(t * 1.7f) * 1.5f });
+        time += dt;
+        foreach (var pipe in pipes) pipe.X -= Speed * dt;
+        if (pipes.Count > 0 && pipes[0].X < EndX) pipes.RemoveAt(0);
+        if (pipes.Count == 0 || pipes[pipes.Count - 1].X < StartX - Spacing)
+            pipes.Add(new Pipe { X = StartX, GapY = Math.Sin(time * 1.7f) * 1.5f });
+
         var passed = 0;
-        foreach (var pipe in Pipes)
+        foreach (var pipe in pipes)
         {
-            if (!pipe.Passed && pipe.X < Bird.X)
-            {
-                pipe.Passed = true;
-                passed++;
-            }
+            if (pipe.Passed || pipe.X >= Bird.X) continue;
+            pipe.Passed = true;
+            passed++;
         }
         return passed;
     }
 
-    // The nearest pipe the bird has not fully passed yet
-    public Pipe? Next()
-    {
-        foreach (var pipe in Pipes)
-        {
-            if (pipe.X + Pipe.Width * 0.5f > Bird.X - Bird.Size * 0.5f)
-                return pipe;
-        }
-        return null;
-    }
+    // The first pipe that is not behind the bird
+    public Pipe? Next() => pipes.FirstOrNull(pipe => pipe.X + Pipe.Width * 0.5f > Bird.X - Bird.Size * 0.5f);
 
-    public bool Hits(Bird bird)
-    {
-        foreach (var pipe in Pipes)
-        {
-            if (pipe.Hits(bird))
-                return true;
-        }
-        return false;
-    }
+    public bool Hits(Bird bird) => pipes.Any(pipe => pipe.Hits(bird));
 
-    public void Draw(Mat4 vp)
+    public void Draw(View view)
     {
-        foreach (var pipe in Pipes)
-            pipe.Draw(vp);
+        foreach (var pipe in pipes) pipe.Draw(view);
     }
 }
