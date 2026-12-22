@@ -1,4 +1,5 @@
-// What the objects need to draw themselves. Each of them is a cube with sides of 1, stretched and colored, and calls Gfx.Draw in a method of its own: lider shows that line for what is picked in the picture.
+// What the objects need to draw themselves. Each of them is a cube with sides of 1, stretched and colored.
+// Each calls Gfx.Draw in a method of its own: lider shows that line for what is picked in the picture.
 // The screen is seen by one camera. In XR there is a view for each eye, and the game stands small in front of the player.
 using Lub;
 using Lubx;

@@ -3,8 +3,8 @@
 // As a benchmark: lub samples/13_sprites/Sprites13.csproj -- score-frame=3600
 // prints SPRITES13_SCORE at that frame and quits. The world then takes one tick for each picture, however long the picture took.
 // Only scores of a Release build on a real GPU can be compared.
-// More words after --: target-fps=60 (below this, fewer sprites come), burst=1 (how many come at a time), max=200000 (how many there can be),
-// and instanced=0 (six vertices for each sprite, and not one instance).
+// More words after --: target-fps=60 (below this, fewer sprites come), burst=1 (how many come at a time),
+// max=200000 (how many there can be), and instanced=0 (six vertices for each sprite, and not one instance).
 // Where the time of the CPU goes: LUB_PROFILE=1 LUB_PROFILE_START_FRAME=3300 LUB_PROFILE_FRAME=3600 before the command.
 using Lub;
 using Lubx;
@@ -147,8 +147,10 @@ class Sprites13 : IGame
         // One tick is one frame here, so this happens once
         if (scoreFrame > 0 && ticks == scoreFrame)
         {
+            var result = $"frame={ticks} sprites={sprites.Count} fps={Hundredths(fps)}";
             var instanced = batch.Instanced ? "true" : "false";
-            Console.WriteLine($"SPRITES13_SCORE frame={ticks} sprites={sprites.Count} fps={Hundredths(fps)} target={Hundredths(targetFps)} time_multiply={Hundredths(lifetime)} burst={burst} instanced={instanced}");
+            var settings = $"target={Hundredths(targetFps)} time_multiply={Hundredths(lifetime)} burst={burst} instanced={instanced}";
+            Console.WriteLine($"SPRITES13_SCORE {result} {settings}");
             App.Quit();
         }
     }
