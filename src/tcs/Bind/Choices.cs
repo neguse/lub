@@ -44,6 +44,7 @@ static class Choices
 
     public static Expression Finish(BodyReader body, Place at, ChoiceOperand choice, TypeId type)
     {
+        AskNulls(body, ValuesOf([choice.Then, choice.Else]), type);
         if (choice.Then is Operand then)
         {
             var thenCode = Conversions.To(body, then, type);
@@ -57,6 +58,7 @@ static class Choices
 
     public static Expression FinishSwitch(BodyReader body, Place at, SwitchOperand choice, TypeId type)
     {
+        AskNulls(body, ValuesOf(choice.Branches), type);
         var result = body.AddTemporary(type);
         List<ArmCode> arms = [];
         foreach (var branch in choice.Branches)
@@ -66,6 +68,56 @@ static class Choices
         List<Statement> code = [.. choice.First, .. Switches.Write(body, at, choice.Subject, choice.Fits, arms)];
         return new Sequence(code, body.Load(result));
     }
+
+    // ---- Where C# reads a null in another way
+
+    // C# first looks for a type among the sides, and there a null counts as a string, as an object, and as a union that can hold one of these.
+    // What then comes to the place is a union that is there and holds nothing. The place would take the null itself, so here is no right answer.
+    static void AskNulls(BodyReader body, List<Operand> values, TypeId to)
+    {
+        foreach (var value in values)
+            if (Conversions.TypeOf(body, value) is { } type && values.All(other => FallsInto(body, other, type)))
+                foreach (var other in values)
+                    if (IsLost(body, other, type, to))
+                    {
+                        body.Wrong(other.At, $"in C# this null becomes a {body.Show(type)} without anything in it; write the two ways with if");
+                        return;
+                    }
+    }
+
+    // Whether C# may convert it to this type. More than TinyC# does, but never less.
+    static bool FallsInto(BodyReader body, Operand operand, TypeId type) => operand.Form switch
+    {
+        NullOperand => TakesNull(body, type) || body.Table().InMaybe(type) != null,
+        TupleOperand tuple => body.Table().Of(type) is Tuple wanted && wanted.Types.Count == tuple.Elements.Count
+            && AllOf(tuple.Elements, (element, i) => FallsInto(body, element, wanted.Types[i])),
+        Typed typed => Conversions.Can(body, operand, type) || body.Contents.CasesOf(type) != null && body.Table().InMaybe(typed.Type) == null,
+        CharacterOperand or ListOperand or ChoiceOperand or SwitchOperand or NoResult or Failed => true,
+    };
+
+    static bool IsLost(BodyReader body, Operand operand, TypeId type, TypeId to)
+    {
+        var table = body.Table();
+        switch (operand.Form)
+        {
+            case NullOperand: return TakesNull(body, type) && !(IsObject(body, type) && IsObject(body, table.InMaybe(to) ?? to));
+            case TupleOperand tuple:
+                return table.Of(type) is Tuple parts && table.Of(table.InMaybe(to) ?? to) is Tuple wanted && parts.Types.Count == wanted.Types.Count
+                    && !AllOf(tuple.Elements, (element, i) => !IsLost(body, element, parts.Types[i], wanted.Types[i]));
+            default: return false;
+        }
+    }
+
+    static bool AllOf(List<Operand> elements, Func<Operand, int, bool> test)
+    {
+        for (var i = 0; i < elements.Count; i++)
+            if (!test(elements[i], i)) return false;
+        return true;
+    }
+
+    static bool TakesNull(BodyReader body, TypeId type) => IsObject(body, type) || body.Contents.CasesOf(type) is { } cases && cases.Any(one => IsObject(body, one));
+
+    static bool IsObject(BodyReader body, TypeId type) => type == Types.String || body.Contents.IsClass(type) || body.Contents.IsInterface(type);
 
     public static List<Statement> StopOf(Branch branch) => branch is StopBranch stop ? [Writer.Make(stop.At, new Stop(stop.Text))] : [];
 }
