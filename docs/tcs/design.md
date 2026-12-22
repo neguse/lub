@@ -164,6 +164,6 @@ C の関数は、ライブラリのファイルに `partial` のメソッドと�
 | `tests/tcs/live/live.sh` | 直している間の `Binder`。`accept` と `run` のプログラムと tcs 自身を、でたらめに直し続ける。1 度直すたびに、直す前からの `Binder` と新しい `Binder` が、番号のほかは同じ結果を出すことを確かめる。違えば、直した列を短くして出す |
 | `tests/tcs/live/measure.sh` | C にした tcs が、tcs 自身を直して保存するたびにかかる時間。直し方ごと、layer ごとに出す |
 | `scripts/tcs-spec.sh` | 言語仕様の対応の文書に抜けがなく、例と合っていることを調べる |
-| `scripts/tcs-test.sh` | `accept` と `refuse` を試し、リポジトリにある TinyC# の全部について、tcs の読んだ木を C# のコンパイラの木と比べる。でたらめに作った Module を `Packer` に書かせ、型だけを頼りに読み戻して、同じものになることも確かめる。名前の一部を渡すと、それを含むものだけを試す |
+| `scripts/tcs-test.sh` | `accept` と `refuse` を試し、リポジトリにある TinyC# の全部について、tcs の読んだ木を C# のコンパイラの木と比べる。でたらめに作った Module を `Packer` に書かせ、型だけを頼りに読み戻して、同じものになることも確かめる。マニュアル (`docs/manual`) の C# の例も、engine と lubx と一緒に読ませる。名前の一部を渡すと、それを含むものだけを試す |
 
 名前が `.ref.cs` で終わるファイルは、ライブラリのファイルとして読む。

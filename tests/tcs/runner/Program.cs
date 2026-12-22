@@ -15,6 +15,7 @@ namespace TcsTests;
 //                 takes, the C# compiler reads as the same tree
 //   pack          made-up programs with every kind of instruction and type: what Pack writes is read back as the same
 //   names         a game with a type for each name that stands in the library, the engine and lubx: they mean what they meant, to tcs and to C#
+//   docs/manual   tcs takes the C# in the pages, as a part of a game (Block says how)
 //
 // A file that ends in .ref.cs is a file of a library.
 static class Program
@@ -76,6 +77,10 @@ static class Program
             ));
         }
 
+        foreach (var page in Files(Path.Combine(root, "docs", "manual"), "", "*.md"))
+            foreach (var block in Block.Split(page))
+                all.Add(($"{page.NameIn(root)} {block.Title}", name => Judge(name, tcs.Check(tcs.With([.. engine, .. block.Files])), block.Expected)));
+
         SourceText[] inNet = [.. Files(Path.Combine(system, "dotnet"), ""), .. Files(Path.Combine(root, "dotnet", "Lub"), "")];
         all.Add(("names of a game", name => AnyNames(name, library, engine, inNet, tcs, csharp.Value)));
 
@@ -100,9 +105,9 @@ static class Program
 
     static void Fail(string name, string why) => failures.Enqueue($"FAIL {name}\n  {why}");
 
-    // The .cs files of the folder; those of the folders in it too, when `below` is "*".
-    static IEnumerable<SourceText> Files(string folder, string below) =>
-        Directory.GetFiles(folder, "*.cs", below == "*" ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly)
+    // The files of the folder with such a name; those of the folders in it too, when `below` is "*".
+    static IEnumerable<SourceText> Files(string folder, string below, string named = "*.cs") =>
+        Directory.GetFiles(folder, named, below == "*" ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly)
             .Order(StringComparer.Ordinal)
             .Select(path => new SourceText(path, File.ReadAllText(path), Tcs.IsLibrary(path)))
             .Where(file => !file.IsIn("obj") && !file.IsIn("bin"))
@@ -186,18 +191,21 @@ static class Program
         var mistakes = tcs.Check(one.Text, one.IsLibrary);
         TcsOutline.Of(Tcs.Read(one.Text, one.IsLibrary).Syntax);
         if (one.Expected.Count == 0) Fail(name, "no line says //!");
-        else
+        else Judge(name, mistakes, one.Expected);
+    }
+
+    // Each line gives as many errors as it has to, with the texts it has to have, in this order.
+    static void Judge(string name, IReadOnlyList<Mistake> mistakes, IReadOnlyList<Mistake> expected)
+    {
+        var wrong = new List<string>();
+        foreach (var line in expected.Concat(mistakes).Select(mistake => mistake.Line).Distinct().Order())
         {
-            var wrong = new List<string>();
-            foreach (var line in one.Expected.Concat(mistakes).Select(mistake => mistake.Line).Distinct().Order())
-            {
-                var expected = one.Expected.Where(mistake => mistake.Line == line).ToArray();
-                var said = mistakes.Where(mistake => mistake.Line == line).ToArray();
-                if (expected.Length == said.Length && expected.Zip(said).All(pair => pair.Second.Text.Contains(pair.First.Text))) continue;
-                wrong.Add($"line {line}: expected {TextsOf(expected)}\n    tcs says {TextsOf(said)}");
-            }
-            if (wrong.Count > 0) Fail(name, string.Join("\n  ", wrong));
+            var wanted = expected.Where(mistake => mistake.Line == line).ToArray();
+            var said = mistakes.Where(mistake => mistake.Line == line).ToArray();
+            if (wanted.Length == said.Length && wanted.Zip(said).All(pair => pair.Second.Text.Contains(pair.First.Text))) continue;
+            wrong.Add($"line {line}: expected {TextsOf(wanted)}\n    tcs says {TextsOf(said)}");
         }
+        if (wrong.Count > 0) Fail(name, string.Join("\n  ", wrong));
     }
 
     static string TextsOf(Mistake[] mistakes) => mistakes.Length == 0 ? "nothing" : string.Join(" | ", mistakes.Select(mistake => mistake.Text));
