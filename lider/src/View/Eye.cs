@@ -19,6 +19,8 @@ class Eye
     public float Fov = Space.FlatFov;
     // View-projection of the world outside XR, as the last frame was drawn
     public Mat4 World = Mat4.Zero;
+    // How far the row is slid to the side outside XR, in proportion to the depth
+    public float SlidX = 0;
     // Whether anything was drawn with World yet (until then the row is not slid)
     bool slid = false;
     // View-projection of what is fixed to the view (outside XR the camera with the default field of view, in XR the eye being drawn), and the matrix from the view to lider's space (identity outside XR)
@@ -56,6 +58,7 @@ class Eye
     public void Slide(float x, float y)
     {
         World = Camera(Fov) * (Mat4.Identity with { M02 = x, M12 = y });
+        SlidX = x;
         slid = true;
     }
 

@@ -113,13 +113,6 @@ static class Space
     public static Mat4 FromXr(Mat4 viewProjection) => viewProjection * Mat4.Scale(new Vec3(1, 1, -1));
 }
 
-// Panel hit by a ray, and the position within it (top left 0,0, bottom right 1,1)
-class WindowHit
-{
-    public required Window Window;
-    public required Vec2 Uv;
-}
-
 // Point on the cylinder (angle and height)
 class CylinderPoint
 {
