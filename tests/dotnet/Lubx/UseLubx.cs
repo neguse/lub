@@ -1,5 +1,7 @@
 // Every part of cs-lib/lubx, each used once.
 // The left half of the picture is what stands in space. The right half is flat, once with instances and once without, and both have to look the same.
+// AppTimeline needs an app that the program can open, which only the player of lub has. There the program opens itself with these two words behind --
+//   UseLubx.csproj "game(UseLubx.UseLubxGame).frame"
 using Lub;
 
 namespace UseLubx;
@@ -11,7 +13,7 @@ class UseLubxGame : IGame
     UseAssets assets = new UseAssets { };
     UseSprites sprites = new UseSprites { };
     UseSolids solids = new UseSolids { };
-    UseAppTimeline timeline = new UseAppTimeline { };
+    UseAppTimeline? timeline = null;
     int frame = 0;
     int whole = 0;
 
@@ -20,6 +22,8 @@ class UseLubxGame : IGame
         App.Config(new ConfigOptions { Width = 640, Height = 360 });
         fixedStep.Init();
         sprites.Init();
+        // The .csproj of an app, and the path of a number in it
+        if (App.Args().Count == 2) timeline = new UseAppTimeline { Number = App.Args()[1] };
     }
 
     public void Frame(float dt)
@@ -44,8 +48,7 @@ class UseLubxGame : IGame
         // The panel lies over the picture, so it is only shown for a moment
         if (whole < 3) Ui.Render();
         Gfx.EndPass();
-        // The player that can open an app gets it as the argument
-        if (App.Args().Count > 0) timeline.Frame(App.Use("child", App.Args()[0], ""), dt);
+        if (timeline is { } frames) frames.Frame(App.Use("child", App.Args()[0], ""), dt);
 
         if (files && pictures) whole += 1;
         if (whole == 30)
