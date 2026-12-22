@@ -80,7 +80,7 @@ static class Calls
             case EitherOwner x:
                 var isOfType = body.Contents.MemberIn(x.Type, name) is { } member && member is MethodMember methods && methods.Methods[0].Kind != MethodKind.Instance;
                 if (isOfType) return ReadOnType(body, at, syntax, x.Type, arguments);
-                return x.Value.Form is Typed held ? ReadOnValue(body, at, syntax, new Receiver(syntax.Of.At, held.Type, held.Code), arguments) : Lost(body, at, arguments);
+                return Expressions.Read(body, x.Value).Form is Typed held ? ReadOnValue(body, at, syntax, new Receiver(syntax.Of.At, held.Type, held.Code), arguments) : Lost(body, at, arguments);
         }
         throw new Exception("an owner that nobody reads");
     }

@@ -32,21 +32,17 @@ static class Lookup
     public static Owner ReadOwner(BodyReader body, ExpressionSyntax syntax)
     {
         if (syntax.Form is not NameSyntax name) return Expressions.Read(body, syntax);
-        if (name.TypeArguments.Count == 0 && body.HasLocal(name.Name))
-        {
-            var local = Expressions.Read(body, syntax);
-            return IsNamedLikeItsType(body, local, name.Name) ? new EitherOwner(TypeOf(local), local) : local;
-        }
+        if (name.TypeArguments.Count == 0 && body.TypeOfLocal(name.Name) is { } type)
+            return IsNamed(body, type, name.Name) ? new EitherOwner(type, syntax) : Expressions.Read(body, syntax);
         if (name.TypeArguments.Count == 0 && TypeReader.PlainNamed(name.Name) is { } plain) return new TypeOwner(plain);
         if (name.Name == Known.Enum && name.TypeArguments.Count == 0 && OwnMember(body, name.Name) == null) return new EnumOwner();
         if (name.TypeArguments.Count == 0 && OwnMember(body, name.Name) is { } member)
         {
             if (member is MethodMember) return body.Fail(syntax.At, $"{name.Name} is a method; it is called with ( )");
-            var type = TypeOfMember(member);
             var isStatic = member is StaticMember or ConstMember;
-            if (type is { } known && IsNamed(body, known, name.Name))
-                return isStatic || body.HasThis() ? new EitherOwner(known, Expressions.Read(body, syntax)) : new TypeOwner(known);
-            return Expressions.Read(body, syntax);
+            if (TypeOfMember(member) is not { } known || !IsNamed(body, known, name.Name)) return Expressions.Read(body, syntax);
+            body.UseElsewhere(name.Name);
+            return isStatic || body.HasThis() ? new EitherOwner(known, syntax) : new TypeOwner(known);
         }
         body.UseElsewhere(name.Name);
         if (name.TypeArguments.Count == 0 && TypeNamed(body, name.Name) is NoType && !IsVariable(body, name.Name))
@@ -56,10 +52,6 @@ static class Lookup
     }
 
     public static bool IsVariable(BodyReader body, string name) => body.Where().Variables.Any(variable => body.Show(variable) == name);
-
-    static TypeId TypeOf(Operand operand) => operand.Form is Typed typed ? typed.Type : TypeTable.Unknown;
-
-    static bool IsNamedLikeItsType(BodyReader body, Operand operand, string name) => operand.Form is Typed typed && IsNamed(body, typed.Type, name);
 
     // `Kind Kind`: the name is that of the type which it means at this place.
     static bool IsNamed(BodyReader body, TypeId type, string name) =>
@@ -143,7 +135,7 @@ static class Lookup
                 // The member decides: one of the type itself, or one of the value.
                 var isOfType = body.Contents.MemberIn(x.Type, name.Text) is { } member && member is StaticMember or ConstMember or EnumNameMember;
                 if (isOfType) return ReadStaticMember(body, at, x.Type, name);
-                return x.Value.Form is Typed held ? ReadMember(body, at, held, name) : Operands.Fail(at);
+                return Expressions.Read(body, x.Value).Form is Typed held ? ReadMember(body, at, held, name) : Operands.Fail(at);
         }
         throw new Exception("an owner that nobody reads");
     }
@@ -245,8 +237,9 @@ static class Lookup
     };
 }
 
-// What stands in front of a point: a value, a type, or a member that has the name of its type and can be read as either.
+// What stands in front of a point: a value, a type, or a member or local that has the name of its type and can be read as either. That one is
+// read only when it is meant: reading it is using it.
 union Owner(Operand, TypeOwner, EitherOwner, EnumOwner);
 record struct TypeOwner(TypeId Type);
-record struct EitherOwner(TypeId Type, Operand Value);
+record struct EitherOwner(TypeId Type, ExpressionSyntax Value);
 record struct EnumOwner(); // Enum, in front of GetValues

@@ -129,7 +129,10 @@ class BodyReader
         return Scopes.Find(name);
     }
 
-    public bool HasLocal(string name) => Scopes.Find(name) != null || Around is { } around && around.HasLocal(name);
+    public bool HasLocal(string name) => TypeOfLocal(name) != null;
+
+    // The type of the local of this name, without using the local; null when there is none.
+    public TypeId? TypeOfLocal(string name) => Scopes.Find(name) is { } own ? Locals[own].Type : Around is { } around ? around.TypeOfLocal(name) : null;
 
     // The name stands for something else than a local here, so no local further down in the same block can have it.
     public void UseElsewhere(string name)

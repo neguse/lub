@@ -301,12 +301,6 @@ static class Program
 // The bytes At of a file become Instead.
 record Edit(string What, Span At, byte[] Instead);
 
-record SourceText(string Path, string Text, bool IsLibrary)
-{
-    public string NameIn(string root) => System.IO.Path.GetRelativePath(root, Path).Replace('\\', '/');
-    public bool IsIn(string folder) => Path.Replace('\\', '/').Contains($"/{folder}/");
-}
-
 // One case of a file in refuse/. Its lines keep the numbers they have in the file.
 record Case(string Title, string Text, bool IsLibrary, IReadOnlyList<Mistake> Expected)
 {
