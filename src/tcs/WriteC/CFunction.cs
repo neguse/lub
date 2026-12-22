@@ -69,7 +69,7 @@ class CFunction
     {
         List<string> all = ["  (void)h;"];
         var keeps = Unit.KeptBy(Number);
-        if (Unit.IsLambda(Number) && keeps == 0) all.Add("  (void)func;");
+        if (Unit.IsLambda(Number)) all.Add("  (void)func;");
         for (var i = 0; i < Function.Registers.Count; i++)
         {
             var type = Function.Registers[i].Type;
