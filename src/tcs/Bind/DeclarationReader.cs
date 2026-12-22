@@ -416,7 +416,7 @@ class DeclarationReader
             if (part.Default is { } syntax && !withDefault.Contains(part.Name.Text))
             {
                 withDefault.Add(part.Name.Text);
-                number = SetDefault(DefaultOf(type, part.Name), part.Name, syntax, read, reader.Site);
+                number = SetDefault(DefaultOf(type, part.Name), part.Name, syntax, read, reader.Site with { IsHead = true });
             }
             parts.Add(new ValuePart(part.Name.Text, read, number));
         }

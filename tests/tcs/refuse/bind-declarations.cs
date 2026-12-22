@@ -127,6 +127,16 @@ record struct Cell(int X = "3"); //! string
 record struct Room(int Size, Cell At = Cells.Start); //! before the program runs
 record struct Way(int Length = 3, int Width); //! without a value
 static class Cells { public static readonly Cell Start = new Cell(3); }
+//---- the value of a part does not see the members by their names alone
+enum Side { Left, Right }
+record struct Two(int A, int B = Most) { public const int Most = 3; } //! write Two.Most
+record struct Edge(int A, int B = Side) { public const int Side = 3; } //! Side is a type
+record struct Cell(int Side, Side Other = Side.Right, int Most = Cell.Top) { const int Top = 3; }
+static class Cells
+{
+    const int Top = 4;
+    static int Add(int a, int b = Top) => a + b;
+}
 //---- fields in a value and in a union
 record struct Cell(int X)
 {

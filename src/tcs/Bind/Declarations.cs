@@ -100,8 +100,9 @@ class KnownValue
     public List<Entry> Entries = []; // the types that have it for a part
 }
 
-// Where source stands, and by that what the names in it mean. Variables are the T's that it can name.
-record struct Site(FileScope Scope, TypeNumber In, List<TypeId> Variables);
+// Where source stands, and by that what the names in it mean. Variables are the T's that it can name. IsHead: between the ( ) of a record struct,
+// where C# does not know the members by their names alone.
+record struct Site(FileScope Scope, TypeNumber In, List<TypeId> Variables, bool IsHead = false);
 
 // Source that says what the program does: a method with its lambdas, all initial values in the objects of a class, or that of a static.
 class Piece

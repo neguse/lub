@@ -7,6 +7,7 @@ class Cat : INamed { public string Name() => "cat"; }
 union Pet(Dog, Cat, int);
 union Outer(Pet, string);
 record struct Cell(int X, float Y = 2.5f, int? Z = null, string Name = "cell", Side Side = Side.Right);
+record struct Edge(int Side, Side Other = Side.Right, int Most = Edge.Top) { const int Top = 3; }
 enum Side { Left, Right }
 
 static class OfInt { public static string Kind(this int n) => "int"; }
@@ -100,6 +101,7 @@ static class Program
         Pet? none = null;
         Pet? some = new Dog { };
         Console.WriteLine($"{none is Dog} {some is Dog} {some is Dog d && d.Legs == 4} {some is not int} {none is not int} {none == null}");
+        Console.WriteLine($"{new Edge(7)}");
         Cell cell = new Cell(1);
         Cell? maybe = cell with { Z = 4 };
         Console.WriteLine($"{cell.Name} {cell.Side} {cell.Y} {cell.Z ?? -1} {(maybe is { } m ? m.Z ?? 0 : -2)} {maybe == cell} {maybe != null}");

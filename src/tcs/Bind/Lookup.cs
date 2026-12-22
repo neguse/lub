@@ -11,7 +11,7 @@ static class Lookup
     public static bool IsMemberOrLocal(BodyReader body, string name) => body.HasLocal(name) || OwnMember(body, name) != null;
 
     // What the name means in the type to which the body belongs.
-    public static Member? OwnMember(BodyReader body, string name) => body.Contents.MemberOf(body.Where().In, name);
+    public static Member? OwnMember(BodyReader body, string name) => body.Where().IsHead ? null : body.Contents.MemberOf(body.Where().In, name);
 
     // That type itself, with its T's in their places.
     public static TypeId OwnType(BodyReader body) => body.Contents.HeadOf(body.Where().In) is { } head ? head.Self : TypeTable.Unknown;
@@ -81,7 +81,7 @@ static class Lookup
         if (OwnMember(body, name) is not { } member)
         {
             if (TypeReader.PlainNamed(name) == null && !IsVariable(body, name) && TypeNamed(body, name) is NoType)
-                return body.Fail(at, NoName(name));
+                return body.Fail(at, body.Where().IsHead && body.Contents.MemberOf(body.Where().In, name) != null ? $"write {body.Show(OwnType(body))}.{name} between the ( )" : NoName(name));
             body.UseElsewhere(name);
             return body.Fail(at, $"{name} is a type, not a value");
         }
