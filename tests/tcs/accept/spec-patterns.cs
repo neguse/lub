@@ -89,7 +89,8 @@ static class Watching
             case true:
                 return "wet";
             case false:
-                return "dry";
+                break;
         }
+        return "dry";
     }
 }
