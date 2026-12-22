@@ -59,6 +59,13 @@ static class Every
         bool => "bool",
     };
 
+    static int OfLimits(long number) => number switch
+    {
+        int.MaxValue or int.MinValue => 1,
+        long.MaxValue => 2,
+        _ => 3,
+    };
+
     static int OfNumbers(int number) => number switch
     {
         0 => 0,

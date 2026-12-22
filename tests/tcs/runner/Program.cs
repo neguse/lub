@@ -8,7 +8,7 @@ namespace TcsTests;
 //
 //   accept/*.cs   tcs and the C# compiler take the file, and both read the same tree
 //   refuse/*.cs   cases, each behind a line `//---- title`. A line that ends in `//! text` gives one error with that text in it, one that ends in `//! text //! text` two in that order,
-//                 and no other line gives any
+//                 and no other line gives any. A line with nothing but `//! text` speaks of the next one
 //   run/*.cs      programs that print; nothing runs them yet
 //   the repo      all TinyC# in it: tcs reads the tree that the C# compiler reads
 //   edits         accept/parse-*.cs with one token taken out, doubled or moved: never a crash, few errors for one mistake, and what tcs still
@@ -205,7 +205,7 @@ record Case(string Title, string Text, bool IsLibrary, IReadOnlyList<Mistake> Ex
             var own = lines[..end].Select((line, number) => number < starts[i] ? "" : line).ToArray();
             var expected = own.Index()
                 .Where(line => line.Item.Contains(Mark))
-                .SelectMany(line => line.Item.Split(Mark).Skip(1).Select(text => new Mistake(line.Index + 1, text.Trim())));
+                .SelectMany(line => line.Item.Split(Mark).Skip(1).Select(text => new Mistake(line.Item.TrimStart().StartsWith(Mark) ? line.Index + 2 : line.Index + 1, text.Trim())));
             yield return new Case(lines[starts[i]][Begin.Length..].Trim(), string.Join('\n', own), file.IsLibrary, expected.ToArray());
         }
     }

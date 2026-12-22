@@ -69,7 +69,7 @@ static class DeclarationParser
     static Name ReadNamespaceName(Tokens tokens)
     {
         var start = tokens.Position();
-        var name = tokens.ExpectName("the name of a namespace");
+        var name = tokens.NewName("the name of a namespace");
         while (tokens.Take(TokenKind.Dot))
         {
             _ = tokens.ExpectName("a name");
@@ -180,7 +180,8 @@ static class DeclarationParser
                 tokens.Refuse(tokens.Of(token), "there is no ; behind a type");
                 break;
             default:
-                tokens.Fail(token.Kind == TokenKind.Foreign ? Words.Advice(token.Text)
+                tokens.Fail(token.Text == "global" && tokens.Ahead(1) == TokenKind.Using ? "a using is for one file; write it in every file that needs it"
+                    : token.Kind == TokenKind.Foreign ? Words.Advice(token.Text)
                     : token.Text == "file" ? "there is no file; every type is seen everywhere"
                     : "in a file stand types; fields, methods and statements stand in a type");
                 break;
@@ -190,10 +191,10 @@ static class DeclarationParser
     static bool IsTypeWord(TokenKind kind) =>
         kind == TokenKind.Class || kind == TokenKind.Record || kind == TokenKind.Struct || kind == TokenKind.Union || kind == TokenKind.Enum || kind == TokenKind.Interface;
 
-    static Name ReadTypeName(Tokens tokens)
+    static Name ReadTypeName(Tokens tokens, string what)
     {
-        var name = tokens.ExpectName("the name of the type");
-        if (!Words.CanNameType(name.Text)) tokens.Refuse(name.At, $"{name.Text} means something else in C#; take another name for the type");
+        var name = tokens.NewName(what);
+        if (Words.AgainstType(name.Text) is { } wrong) tokens.Refuse(name.At, wrong);
         return name;
     }
 
@@ -202,12 +203,17 @@ static class DeclarationParser
     {
         List<TypeParameter> parameters = [];
         if (!tokens.Take(TokenKind.Less)) return parameters;
-        if (tokens.Is(TokenKind.In)) tokens.Fail("a type parameter has nothing in front; List<Bat> is no List<IActor>");
-        RefuseAttributes(tokens);
-        parameters.Add(new TypeParameter(tokens.ExpectName("the name of a type parameter"), Constraint.None));
-        while (tokens.Take(TokenKind.Comma)) parameters.Add(new TypeParameter(tokens.ExpectName("the name of a type parameter"), Constraint.None));
+        parameters.Add(ReadTypeParameter(tokens));
+        while (tokens.Take(TokenKind.Comma)) parameters.Add(ReadTypeParameter(tokens));
         tokens.Expect(TokenKind.Greater);
         return parameters;
+    }
+
+    static TypeParameter ReadTypeParameter(Tokens tokens)
+    {
+        RefuseAttributes(tokens);
+        if (tokens.Is(TokenKind.In) || tokens.TextAhead(0) == "out") tokens.Refuse(tokens.Of(tokens.Next()), "a type parameter has no in and no out; List<Bat> is no List<IActor>");
+        return new TypeParameter(ReadTypeName(tokens, "the name of a type parameter"), Constraint.None);
     }
 
     // ('where' name ':' ('struct' | 'class'))*, in a library file
@@ -240,7 +246,7 @@ static class DeclarationParser
     static ClassDeclaration ReadClass(Tokens tokens, Front front)
     {
         tokens.Expect(TokenKind.Class);
-        var name = ReadTypeName(tokens);
+        var name = ReadTypeName(tokens, "the name of the type");
         var start = tokens.Position();
         var parameters = ReadTypeParameters(tokens);
         if (front.IsStatic && parameters.Count > 0) tokens.Refuse(tokens.Since(start), "a static class has no type parameters; its methods have them");
@@ -273,15 +279,14 @@ static class DeclarationParser
             tokens.Refuse(tokens.Of(token), isRecord ? "a record is a record struct" : "a struct is a record struct with its parts in ( ): record struct Cell(int X, int Y);");
             _ = tokens.Take(TokenKind.Class);
         }
-        var name = ReadTypeName(tokens);
+        var name = ReadTypeName(tokens, "the name of the type");
         var parameters = ReadTypeParameters(tokens);
         List<ParameterSyntax> parts = [];
         if (isRecord && isStruct || tokens.Is(TokenKind.OpenParen)) parts = ReadParameters(tokens, false);
+        if (!isRecord || !isStruct) tokens.GiveUp();
         if (tokens.Is(TokenKind.Colon)) tokens.Fail("only a class implements an interface");
         parameters = ReadConstraints(tokens, parameters);
-        var members = new Members([], []);
-        if (isRecord && isStruct) members = ReadOptionalMembers(tokens, new Holder(HolderKind.Value, name.Text, front.IsPartial));
-        else if (!tokens.Take(TokenKind.Semicolon)) tokens.SkipBrackets();
+        var members = ReadOptionalMembers(tokens, new Holder(HolderKind.Value, name.Text, front.IsPartial));
         return new ValueDeclaration(Head(front, name, parameters), parts, members.Fields, members.Methods);
     }
 
@@ -289,7 +294,7 @@ static class DeclarationParser
     static UnionDeclaration ReadUnion(Tokens tokens, Front front)
     {
         tokens.Expect(TokenKind.Union);
-        var name = ReadTypeName(tokens);
+        var name = ReadTypeName(tokens, "the name of the type");
         var parameters = ReadTypeParameters(tokens);
         var open = tokens.Position();
         tokens.Expect(TokenKind.OpenParen);
@@ -315,7 +320,7 @@ static class DeclarationParser
     {
         tokens.Expect(TokenKind.Enum);
         if (front.IsPartial) tokens.Refuse(tokens.Since(tokens.Position() - 1), "an enum is not partial");
-        var name = ReadTypeName(tokens);
+        var name = ReadTypeName(tokens, "the name of the type");
         if (tokens.Is(TokenKind.Less)) tokens.Fail("an enum has no type parameters");
         if (tokens.Take(TokenKind.Colon))
         {
@@ -328,7 +333,7 @@ static class DeclarationParser
         {
             var doc = tokens.Doc();
             RefuseAttributes(tokens);
-            var member = tokens.ExpectName("a name");
+            var member = tokens.NewName("a name");
             var equal = tokens.Now();
             ExpressionSyntax? number = null;
             if (tokens.Take(TokenKind.Equal))
@@ -347,7 +352,7 @@ static class DeclarationParser
     static InterfaceDeclaration ReadInterface(Tokens tokens, Front front)
     {
         tokens.Expect(TokenKind.Interface);
-        var name = ReadTypeName(tokens);
+        var name = ReadTypeName(tokens, "the name of the type");
         var parameters = ReadTypeParameters(tokens);
         if (tokens.Is(TokenKind.Colon)) tokens.Fail("an interface takes no other one in");
         parameters = ReadConstraints(tokens, parameters);
@@ -368,19 +373,31 @@ static class DeclarationParser
     {
         var doc = tokens.Doc();
         RefuseAttributes(tokens);
-        if (Rank(tokens) != null)
+        var isWhole = Rank(tokens) == null;
+        if (!isWhole)
         {
             tokens.Refuse(tokens.Of(tokens.Now()), "a method of an interface has no word in front; everybody can call it");
             while (Rank(tokens) != null) _ = tokens.Next();
         }
+        if (tokens.Is(TokenKind.Name) && tokens.Ahead(1) == TokenKind.OpenParen)
+        {
+            if (isWhole) tokens.Refuse(tokens.Of(tokens.Now()), NoResult);
+            tokens.GiveUp();
+            return null;
+        }
         var result = ReadResult(tokens);
-        var name = tokens.ExpectName("the name of a method");
+        var name = tokens.NewName("the name of a method");
         if (tokens.Is(TokenKind.OpenBrace) || tokens.Is(TokenKind.Arrow))
         {
             RefuseProperty(tokens, name);
             return null;
         }
-        if (tokens.Is(TokenKind.Equal) || tokens.Is(TokenKind.Semicolon)) tokens.Fail("an interface holds only methods");
+        if (tokens.Is(TokenKind.Equal) || tokens.Is(TokenKind.Semicolon))
+        {
+            if (isWhole) tokens.Refuse(name.At, "an interface holds only methods");
+            tokens.GiveUp();
+            return null;
+        }
         var signature = ReadMethodHead(tokens, false, doc, result, name, false);
         if (tokens.Is(TokenKind.OpenBrace) || tokens.Is(TokenKind.Arrow))
         {
@@ -447,7 +464,7 @@ static class DeclarationParser
             SkipProperty(tokens);
             return;
         }
-        var name = tokens.ExpectName("a name");
+        var name = tokens.NewName("a name");
         if (tokens.Is(TokenKind.Dot)) tokens.Fail("a method has a name of one word; write it without the interface, and public");
         if (tokens.Is(TokenKind.OpenParen) || tokens.Is(TokenKind.Less)) members.Methods.Add(ReadMethod(tokens, holder, front, result, name));
         else if (tokens.Is(TokenKind.OpenBrace) || tokens.Is(TokenKind.Arrow)) RefuseProperty(tokens, name);
@@ -461,18 +478,19 @@ static class DeclarationParser
         return TypeParser.ReadType(tokens);
     }
 
+    const string NoResult = "in front of the name of a method stands the type of its result, or void";
+
     static void RefuseConstructor(Tokens tokens, Holder holder)
     {
         var name = tokens.Next();
-        tokens.Refuse(tokens.Of(name), name.Text == holder.Name
-            ? "there are no constructors; write new Enemy { Hp = 3 }, or a static method that makes one"
-            : "in front of the name of a method stands the type of its result, or void");
-        tokens.SkipBrackets();
-        if (tokens.Take(TokenKind.Colon))
+        if (name.Text == holder.Name)
         {
-            _ = tokens.Next();
-            if (tokens.Is(TokenKind.OpenParen)) tokens.SkipBrackets();
+            tokens.Refuse(tokens.Of(name), "there are no constructors; write new Enemy { Hp = 3 }, or a static method that makes one");
+            tokens.GiveUp();
+            return;
         }
+        tokens.Refuse(tokens.Of(name), NoResult);
+        tokens.SkipBrackets();
         _ = ReadBody(tokens);
     }
 
@@ -603,7 +621,7 @@ static class DeclarationParser
         else if (tokens.Is(TokenKind.Foreign) && (word.Text == "ref" || word.Text == "out" || word.Text == "params" || word.Text == "scoped"))
             tokens.Refuse(tokens.Of(tokens.Next()), Words.Advice(word.Text));
         var type = TypeParser.ReadType(tokens);
-        var name = tokens.ExpectName("the name of a parameter");
+        var name = tokens.NewName("the name of a parameter");
         ExpressionSyntax? value = null;
         if (tokens.Take(TokenKind.Equal)) value = ExpressionParser.ReadExpression(tokens);
         return new ParameterSyntax(type, name, value);
@@ -619,7 +637,7 @@ static class DeclarationParser
         else if (result == null) tokens.Refuse(tokens.Of(word), "an operator has a result");
         if (SignOf(sign.Kind) is not { } text)
         {
-            tokens.Fail("only + - * / and % can be written for a type");
+            tokens.Fail(sign.Kind == TokenKind.Foreign ? Words.Advice(sign.Text) : "only + - * / and % can be written for a type");
             return null;
         }
         var name = new Name(tokens.Of(tokens.Next()), text);

@@ -22,7 +22,7 @@ class A
     static int T(int c) => c switch { Hit _ => 1, _ => 2 }; //! leave out the _
     static int U(int c) => c switch { - => 1, _ => 2 }; //! a whole number
     static int V(int c) => c switch { 1 + 2 => 1, _ => 2 }; //! expected =>
-    static int W(int c) => c switch { int.MaxValue => 1, _ => 2 }; //! a name of its own with const
+    static int W(string? c) => c switch { string.Empty => 1, _ => 2 }; //! there is no string.Empty
     static int X(int c) => c switch { 2147483648 => 1, _ => 2 }; //! does not fit into an int
     static int Y(int c) => c switch { A.B.C => 1, _ => 2 }; //! expected =>
     static int Z(int c) => c switch { }; //! expected a type
