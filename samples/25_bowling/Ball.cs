@@ -5,7 +5,7 @@ static class Ball
 {
     public const string Key = "ball";
     public const float Radius = 0.108f; // 8.5 in across
-    const float density = 1190; // 6.3 kg, a ball of 14 lb
+    const float Density = 1190; // 6.3 kg, a ball of 14 lb
 
     // The ball starts with the speed and the spin of the throw. From there on only the physics moves it.
     public static void Declare(WorldRef3d world, Throw thrown)
@@ -20,7 +20,7 @@ static class Ball
             AngularVelocity = thrown.Spin(),
         });
         _ = Phys3d.Shape(body, "solid", new SphereShape3d { Radius = Radius },
-            new ShapeOptions { Density = density, Friction = 0.2f, Restitution = 0.03f });
+            new ShapeOptions { Density = Density, Friction = 0.2f, Restitution = 0.03f });
     }
 
     // Three finger holes and a ring let one see how it turns.

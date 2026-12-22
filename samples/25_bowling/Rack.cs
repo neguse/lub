@@ -13,9 +13,9 @@ class Pin
 // The ten pins, in four rows with the 1 pin in front.
 class Rack
 {
-    const float spacing = 0.3048f; // 12 in between two pins of a row
-    const float rowDepth = 0.2639f; // 12 in * sin 60 degrees
-    const float density = 620; // 1.5 kg, a quarter of the ball
+    const float Spacing = 0.3048f; // 12 in between two pins of a row
+    const float RowDepth = 0.2639f; // 12 in * sin 60 degrees
+    const float Density = 620; // 1.5 kg, a quarter of the ball
 
     public List<Pin> Pins = [];
     // Another number puts up all pins again, also the ones that still stand
@@ -29,7 +29,7 @@ class Rack
         {
             for (var i = 0; i <= row; i++)
             {
-                var spot = new Vec3((i - row * 0.5f) * spacing, 0.001f, Lane.PinZ + row * rowDepth);
+                var spot = new Vec3((i - row * 0.5f) * Spacing, 0.001f, Lane.PinZ + row * RowDepth);
                 Pins.Add(new Pin { Key = $"pin:{Pins.Count}", Spot = spot });
             }
         }
@@ -41,7 +41,7 @@ class Rack
     // All are of one density, and the wide foot brings the center of mass down to where a real pin has it (0.16 m).
     public void Declare(WorldRef3d world)
     {
-        var options = new ShapeOptions { Version = sets, Density = density, Friction = 0.35f, Restitution = 0.3f };
+        var options = new ShapeOptions { Version = sets, Density = Density, Friction = 0.35f, Restitution = 0.3f };
         foreach (var pin in Standing())
         {
             var body = Phys3d.Body(world, pin.Key, new BodyOptions3d
